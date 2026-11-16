@@ -1045,47 +1045,67 @@ package body Adi.Widget.Html_View is
    --  then by the order written.
    function Sheet_Rules_For (Self : Html_View; E : Positive) return Style_Rules is
       Doc   : View_Document (Self'Unrestricted_Access);
-      Hits  : array (1 .. Natural (Self.Sheet_Rules.Length)) of Positive;
-      Count : Natural := 0;
+      Tag   : constant String := Lower (Doc.Tag_Of (E));
+      Id    : constant String := Lower (Doc.Id_Of (E));
+      Class_Value : constant String :=
+        (if E <= Natural (Self.Nodes.Length)
+         then Lower (To_String (Self.Nodes (E).Attrs.Class_Attr)) else "");
+      Candidates : Rule_Index_Vectors.Vector;
       Result : Style_Rules := Empty_Style;
+
+      procedure Add (Map : Rule_Buckets.Map; Key : String) is
+         Position : constant Rule_Buckets.Cursor :=
+           (if Key = "" then Rule_Buckets.No_Element else Map.Find (Key));
+      begin
+         if Rule_Buckets.Has_Element (Position) then
+            Candidates.Append (Rule_Buckets.Element (Position));
+         end if;
+      end Add;
 
       function Before (L, R : Positive) return Boolean is
         (Adi.HTML_Selectors."<" (Self.Sheet_Rules (L).Weight, Self.Sheet_Rules (R).Weight)
          or else (not Adi.HTML_Selectors."<" (Self.Sheet_Rules (R).Weight,
                                               Self.Sheet_Rules (L).Weight)
                   and then L < R));
-      --  The subject's type and id turn most rules away before matching.
-      Tag : constant String := Lower (Doc.Tag_Of (E));
-      Id  : constant String := Lower (Doc.Id_Of (E));
+
+      package Sort_Hits is new Rule_Index_Vectors.Generic_Sorting ("<" => Before);
+      Hits : Rule_Index_Vectors.Vector;
    begin
-      for I in 1 .. Natural (Self.Sheet_Rules.Length) loop
-         if (Length (Self.Sheet_Rules (I).Tag) = 0
-             or else To_String (Self.Sheet_Rules (I).Tag) = Tag)
-           and then (Length (Self.Sheet_Rules (I).Id) = 0
-                     or else To_String (Self.Sheet_Rules (I).Id) = Id)
-           and then Adi.HTML_Selectors.Matches (Self.Sheet_Rules (I).Selector, Doc, E)
+      Candidates.Append (Self.Any_Element);
+      Add (Self.By_Tag, Tag);
+      Add (Self.By_Id, Id);
+      declare
+         I : Natural := Class_Value'First;
+      begin
+         while I <= Class_Value'Last loop
+            while I <= Class_Value'Last and then Is_Whitespace (Class_Value (I)) loop
+               I := I + 1;
+            end loop;
+            declare
+               Start : constant Natural := I;
+            begin
+               while I <= Class_Value'Last and then not Is_Whitespace (Class_Value (I)) loop
+                  I := I + 1;
+               end loop;
+               if I > Start then
+                  Add (Self.By_Class, Class_Value (Start .. I - 1));
+               end if;
+            end;
+         end loop;
+      end;
+
+      --  A class written twice files its rules twice.
+      for Index of Candidates loop
+         if not Hits.Contains (Index)
+           and then Adi.HTML_Selectors.Matches (Self.Sheet_Rules (Index).Selector, Doc, E)
          then
-            Count := Count + 1;
-            Hits (Count) := I;
+            Hits.Append (Index);
          end if;
       end loop;
 
-      --  Insertion sort: the hits are few and nearly in order already.
-      for I in 2 .. Count loop
-         declare
-            H : constant Positive := Hits (I);
-            J : Natural := I - 1;
-         begin
-            while J >= 1 and then Before (H, Hits (J)) loop
-               Hits (J + 1) := Hits (J);
-               J := J - 1;
-            end loop;
-            Hits (J + 1) := H;
-         end;
-      end loop;
-
-      for I in 1 .. Count loop
-         Result := Merge (Result, Self.Sheet_Rules (Hits (I)).Rules);
+      Sort_Hits.Sort (Hits);
+      for Index of Hits loop
+         Result := Merge (Result, Self.Sheet_Rules (Index).Rules);
       end loop;
       return Result;
    end Sheet_Rules_For;
@@ -1093,7 +1113,7 @@ package body Adi.Widget.Html_View is
    --  An element's rules: its tag's defaults, then presentational
    --  attributes, then the sheet in cascade order, then its style
    --  attribute.
-   function Element_Cascade_Rules
+   function Compute_Cascade_Rules
      (Self    : in out Html_View;
       Element : Positive) return Style_Rules
    is
@@ -1134,6 +1154,43 @@ package body Adi.Widget.Html_View is
       end if;
 
       return Result;
+   end Compute_Cascade_Rules;
+
+   function Element_Cascade_Rules
+     (Self    : in out Html_View;
+      Element : Positive) return Style_Rules
+   is
+      use type Ada.Containers.Count_Type;
+      Inside : constant Boolean := Get_States (Self) (State_Hovered);
+   begin
+      --  What the pointer is over is part of the cascade only for a sheet
+      --  that selects on it.
+      if Self.Dynamic_Rules
+        and then (Self.Cascade_Hover /= Self.Hovered_Node
+                  or else Self.Cascade_Active /= Self.Active_Node
+                  or else Self.Cascade_Inside /= Inside)
+      then
+         Self.Cascades.Clear;
+         Self.Cascade_Hover := Self.Hovered_Node;
+         Self.Cascade_Active := Self.Active_Node;
+         Self.Cascade_Inside := Inside;
+      end if;
+
+      --  Grown with entries that say they hold nothing, one at a time:
+      --  Set_Length does not promise to initialise what it adds, and
+      --  appending many at once builds them on the stack.
+      if Self.Cascades.Length < Self.Nodes.Length then
+         Self.Cascades.Reserve_Capacity (Self.Nodes.Length);
+         while Self.Cascades.Length < Self.Nodes.Length loop
+            Self.Cascades.Append (Cascade_Entry'(Valid => False, Rules => <>));
+         end loop;
+      end if;
+
+      if not Self.Cascades (Element).Valid then
+         Self.Cascades.Replace_Element
+           (Element, (Valid => True, Rules => Compute_Cascade_Rules (Self, Element)));
+      end if;
+      return Self.Cascades (Element).Rules;
    end Element_Cascade_Rules;
 
    function Resolve_Element_Style
@@ -1254,6 +1311,11 @@ package body Adi.Widget.Html_View is
       end if;
       Self.Sheet_Rules.Clear;
       Self.Dynamic_Rules := False;
+      Self.By_Id.Clear;
+      Self.By_Class.Clear;
+      Self.By_Tag.Clear;
+      Self.Any_Element.Clear;
+      Self.Cascades.Clear;
       for I in 1 .. Adi.CSS_Parser.Written_Count (Self.CSS_Sheet) loop
          declare
             Sel : Adi.HTML_Selectors.Selector;
@@ -1269,6 +1331,33 @@ package body Adi.Widget.Html_View is
                    Rules    => Adi.CSS_Parser.Written_Rules (Self.CSS_Sheet, I)));
                Self.Dynamic_Rules :=
                  Self.Dynamic_Rules or else Adi.HTML_Selectors.Is_Dynamic (Sel);
+               declare
+                  Index : constant Positive := Positive (Self.Sheet_Rules.Last_Index);
+
+                  procedure File (Map : in out Rule_Buckets.Map; Key : String) is
+                     Position : constant Rule_Buckets.Cursor := Map.Find (Key);
+                  begin
+                     if Rule_Buckets.Has_Element (Position) then
+                        Map.Reference (Position).Append (Index);
+                     else
+                        Map.Insert (Key, Rule_Index_Vectors.To_Vector (Index, 1));
+                     end if;
+                  end File;
+
+                  Id    : constant String := Adi.HTML_Selectors.Subject_Id (Sel);
+                  Class : constant String := Adi.HTML_Selectors.Subject_Class (Sel);
+                  Tag   : constant String := Adi.HTML_Selectors.Subject_Tag (Sel);
+               begin
+                  if Id /= "" then
+                     File (Self.By_Id, Id);
+                  elsif Class /= "" then
+                     File (Self.By_Class, Class);
+                  elsif Tag /= "" then
+                     File (Self.By_Tag, Tag);
+                  else
+                     Self.Any_Element.Append (Index);
+                  end if;
+               end;
             end if;
          end;
       end loop;
@@ -1312,6 +1401,7 @@ package body Adi.Widget.Html_View is
       --  the previous one.
       Self.Doc_Generation := Self.Doc_Generation + 1;
       Self.Nodes.Clear;
+      Self.Cascades.Clear;
       Self.Hovered_Node := 0;
       Self.Active_Node := 0;
 

@@ -9,6 +9,8 @@ with Adi.CSS_Styles;
 with Adi.Font;
 with Adi.Image;
 private with Adi.HTML_Selectors;
+private with Ada.Containers.Indefinite_Hashed_Maps;
+private with Ada.Strings.Hash;
 with Adi.Signal;
 
 package Adi.Widget.Html_View is
@@ -280,6 +282,30 @@ private
    package Sheet_Rule_Vectors is new Ada.Containers.Vectors
      (Index_Type => Positive, Element_Type => Sheet_Rule);
 
+   --  Sheet rules by what their subject must be: each rule sits under its
+   --  subject's id, else its first class, else its type, else with the
+   --  rules any element may match. An element is matched only against
+   --  the rules under its own id, classes and type, and those.
+   package Rule_Index_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Positive);
+
+   package Rule_Buckets is new Ada.Containers.Indefinite_Hashed_Maps
+     (Key_Type        => String,
+      Element_Type    => Rule_Index_Vectors.Vector,
+      Hash            => Ada.Strings.Hash,
+      Equivalent_Keys => "=",
+      "="             => Rule_Index_Vectors."=");
+
+   --  An element's cascaded rules, kept while nothing they depend on
+   --  changes: layout and its measuring passes ask for them many times.
+   type Cascade_Entry is record
+      Valid : Boolean := False;
+      Rules : Adi.CSS_Styles.Style_Rules;
+   end record;
+
+   package Cascade_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Cascade_Entry);
+
    type Html_View is new Widget with record
       Source          : Unbounded_String := Null_Unbounded_String;
       Nodes           : Node_Vectors.Vector;
@@ -297,6 +323,14 @@ private
       --  selects on :hover or :active.
       Sheet_Rules     : Sheet_Rule_Vectors.Vector;
       Dynamic_Rules   : Boolean := False;
+      By_Id, By_Class, By_Tag : Rule_Buckets.Map;
+      Any_Element     : Rule_Index_Vectors.Vector;
+      --  Each element's cascade, and the pointer state it was taken in
+      --  when the sheet selects on it.
+      Cascades        : Cascade_Vectors.Vector;
+      Cascade_Hover   : Natural := 0;
+      Cascade_Active  : Natural := 0;
+      Cascade_Inside  : Boolean := False;
       --  The a element under the pointer and the one pressed, or 0.
       Hovered_Node    : Natural := 0;
       Active_Node     : Natural := 0;

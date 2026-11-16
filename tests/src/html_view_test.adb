@@ -502,6 +502,20 @@ procedure Html_View_Test is
       Assert (Find_Text_Item_Index (W, "deepest") > 0, "the deepest text shows");
       Assert (Find_Text_Item_Index (W, "sibling") > 0, "and what follows it");
 
+      --  A large document, set twice: what layout keeps per element is
+      --  built for it each time without exhausting the stack.
+      declare
+         Para : constant String := "<p>x</p>";
+         Many : constant String (1 .. Para'Length * 20_000) :=
+           [for I in 1 .. Para'Length * 20_000 => Para ((I - 1) mod Para'Length + 1)];
+      begin
+         Adi.Widget.Html_View.Set_HTML (W, "<style>p { color: red; }</style>" & Many & "<p>last</p>");
+         Adi.Widget.Build_Items (+W);
+         Adi.Widget.Html_View.Set_HTML (W, "<style>p { color: red; }</style>" & Many & "<p>end</p>");
+         Adi.Widget.Build_Items (+W);
+         Assert (Adi.Widget.Get_Scroll_Max_Offset_Y (+W) > 100_000.0,
+                 "a large document is laid out a second time");
+      end;
       New_Line;
    end Test_Deep_Nesting_Is_Bounded;
 

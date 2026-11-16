@@ -36,6 +36,8 @@ package Adi.HTML_Selectors is
    --  any: an element without them cannot match.
    function Subject_Tag (S : Selector) return String;
    function Subject_Id (S : Selector) return String;
+   --  A class the last compound requires, lower case, or "".
+   function Subject_Class (S : Selector) return String;
 
    --  Whether any compound names :hover or :active, so a change in which
    --  element is under the pointer can change what the selector matches.

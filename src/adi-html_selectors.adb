@@ -280,6 +280,10 @@ package body Adi.HTML_Selectors is
    function Subject_Id (S : Selector) return String is
      (if S.Parts.Is_Empty then "" else To_String (S.Parts.Last_Element.Id));
 
+   function Subject_Class (S : Selector) return String is
+     (if S.Parts.Is_Empty or else S.Parts.Last_Element.Classes.Is_Empty then ""
+      else To_String (S.Parts.Last_Element.Classes.First_Element));
+
    function Is_Dynamic (S : Selector) return Boolean is
      (for some C of S.Parts => C.Pseudos (Hover) or else C.Pseudos (Active));
 

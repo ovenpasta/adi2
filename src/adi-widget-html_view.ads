@@ -8,6 +8,7 @@ with Adi.CSS_Parser;
 with Adi.CSS_Styles;
 with Adi.Font;
 with Adi.Image;
+private with Adi.CSS_Media;
 private with Adi.HTML_Selectors;
 private with Ada.Containers.Indefinite_Hashed_Maps;
 private with Ada.Strings.Hash;
@@ -331,6 +332,12 @@ private
       Cascade_Hover   : Natural := 0;
       Cascade_Active  : Natural := 0;
       Cascade_Inside  : Boolean := False;
+      --  The document's own CSS, the media queries of it and the default
+      --  sheet, and how they answered for the viewport the sheet was
+      --  loaded for: a viewport that answers otherwise reloads it.
+      Document_CSS    : Unbounded_String;
+      Media_Queries   : Adi.CSS_Media.Query_List;
+      Media_Answers   : Unbounded_String;
       --  The a element under the pointer and the one pressed, or 0.
       Hovered_Node    : Natural := 0;
       Active_Node     : Natural := 0;

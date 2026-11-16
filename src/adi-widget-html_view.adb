@@ -1290,25 +1290,51 @@ package body Adi.Widget.Html_View is
       return "";
    end Load_Text_Resource;
 
+   function Html_Length_To_Px
+     (L               : Length_Value;
+      Scale           : Pixel_Type;
+      Container_Size  : Pixel_Type := 0.0;
+      Font_Size       : Pixel_Type := Default_Root_Font_Size_Px;
+      Root_Font_Size  : Pixel_Type := Default_Root_Font_Size_Px;
+      Viewport_Width  : Pixel_Type := 0.0;
+      Viewport_Height : Pixel_Type := 0.0) return Pixel_Type;
+
+   --  The viewport media queries are asked about: the content box in
+   --  CSS pixels, before the view has a size a common desktop one.
+   function Media_Viewport (Self : Html_View) return Adi.CSS_Media.Viewport is
+      Main_Style : constant Resolved_Style := Get_Resolved_Part_Style (Self, Main_Part);
+      Content    : constant Rectangle := Content_Box (Self.Geometry, Main_Style);
+      One_Px     : constant Pixel_Type :=
+        Pixel_Type'Max (0.01, Html_Length_To_Px (Px (1.0), Self.Content_Scale));
+   begin
+      if Content.Width <= 0.0 then
+         return (Width => 1024.0, Height => 768.0, Ratio => Float (One_Px));
+      end if;
+      return (Width  => Float (Content.Width / One_Px),
+              Height => Float (Content.Height / One_Px),
+              Ratio  => Float (One_Px));
+   end Media_Viewport;
+
    procedure Load_Combined_CSS
      (Self     : in out Html_View;
       CSS_Text : String)
    is
       Success : Boolean := True;
+      Combined : constant String :=
+        (if Length (Self.Default_CSS) > 0
+         then To_String (Self.Default_CSS) & ASCII.LF & CSS_Text
+         else CSS_Text);
+      View : constant Adi.CSS_Media.Viewport := Media_Viewport (Self);
    begin
       --  Anything that rebuilds the document invalidates a layout of
       --  the previous one.
       Self.Doc_Generation := Self.Doc_Generation + 1;
-      if Length (Self.Default_CSS) > 0 then
-         declare
-            Combined : constant String :=
-              To_String (Self.Default_CSS) & ASCII.LF & CSS_Text;
-         begin
-            Adi.CSS_Parser.Load_Rules (Self.CSS_Sheet, Combined, Success);
-         end;
-      else
-         Adi.CSS_Parser.Load_Rules (Self.CSS_Sheet, CSS_Text, Success);
-      end if;
+      Self.Document_CSS := To_Unbounded_String (CSS_Text);
+      Self.Media_Queries := Adi.CSS_Media.Queries (Combined);
+      Self.Media_Answers :=
+        To_Unbounded_String (Adi.CSS_Media.Answers (Self.Media_Queries, View));
+      Adi.CSS_Parser.Load_Rules
+        (Self.CSS_Sheet, Adi.CSS_Media.Apply (Combined, View), Success);
       Self.Sheet_Rules.Clear;
       Self.Dynamic_Rules := False;
       Self.By_Id.Clear;
@@ -6520,9 +6546,23 @@ package body Adi.Widget.Html_View is
                 It.Cached_TTF_Text = null and then It.Cached_Font = null);
    end Unrendered;
 
-   procedure Layout_And_Build (Self : in out Html_View) is
-      Key : constant Cache_Key := Current_Key (Self);
+   --  The sheet again for a viewport whose media queries answer
+   --  otherwise than the one it was loaded for.
+   procedure Follow_Media (Self : in out Html_View) is
    begin
+      if Adi.CSS_Media.Answers (Self.Media_Queries, Media_Viewport (Self))
+           /= To_String (Self.Media_Answers)
+      then
+         Load_Combined_CSS (Self, To_String (Self.Document_CSS));
+      end if;
+   end Follow_Media;
+
+   procedure Layout_And_Build (Self : in out Html_View) is
+   begin
+      Follow_Media (Self);
+      declare
+         Key : constant Cache_Key := Current_Key (Self);
+      begin
       if not Self.Layout_Key.Valid or else Self.Layout_Key /= Key then
          Self.Layout_Passes := Self.Layout_Passes + 1;
          Layout_Document (Self, Self.Layout_Cache);
@@ -6534,6 +6574,7 @@ package body Adi.Widget.Html_View is
       pragma Assert (Unrendered (Self.Layout_Cache),
                      "the cached layout must still be unrendered");
       Emit_Items (Self, Self.Layout_Cache);
+      end;
    end Layout_And_Build;
 
 

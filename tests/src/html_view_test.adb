@@ -2095,6 +2095,59 @@ procedure Html_View_Test is
       New_Line;
    end Test_Tables;
 
+   --  @media blocks apply as the view's width answers them, and again
+   --  when a resize changes the answer.
+   procedure Test_Media_Queries is
+      W : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+
+      function Height_Of (Needle : String) return Adi.Core.Pixel_Type is
+         Idx : constant Natural := Find_Text_Item_Index (W, Needle);
+      begin
+         Assert (Idx > 0, Needle & " exists");
+         return (if Idx > 0 then Adi.Widget.Get_Item (+W, Positive (Idx)).Geometry.Height else 0.0);
+      end Height_Of;
+
+      procedure Expect (What : String; Got, Want : Adi.Core.Pixel_Type) is
+      begin
+         Assert (abs (Got - Want) < 0.01, What & ":" & Got'Image & " /=" & Want'Image);
+      end Expect;
+
+      procedure Size (Width : Adi.Core.Pixel_Type) is
+      begin
+         Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => Width, Height => 400.0));
+         Adi.Widget.Build_Items (+W);
+      end Size;
+   begin
+      Put_Line ("Test: media queries");
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
+      Adi.Widget.Html_View.Set_HTML
+        (W, "<style>body { font-size: 16px; line-height: 1.0; } p { margin: 0; }"
+            & "@font-face { font-family: x; src: url(y.woff); }"
+            & "@media (min-width: 500px) { .wide { font-size: 32px; } }"
+            & "@media screen and (max-width: 499px) { .narrow { font-size: 24px; } }"
+            & "@media print { .print { font-size: 40px; } }"
+            & "@supports (display: grid) { .sup { font-size: 40px; } }"
+            & ".after { font-size: 20px; }</style>"
+            & "<p class='wide'>wide</p><p class='narrow'>narrow</p>"
+            & "<p class='print'>print</p><p class='sup'>sup</p><p class='after'>after</p>");
+      Adi.Widget.Build_Items (+W);
+      Expect ("a min-width block applies to a wide view", Height_Of ("wide"), 32.0);
+      Expect ("a max-width block does not", Height_Of ("narrow"), 16.0);
+      Expect ("print never applies", Height_Of ("print"), 16.0);
+      Expect ("supports blocks are dropped", Height_Of ("sup"), 16.0);
+      Expect ("rules after dropped blocks still apply", Height_Of ("after"), 20.0);
+
+      Size (400.0);
+      Expect ("narrowed past the breakpoint, the wide rule goes", Height_Of ("wide"), 16.0);
+      Expect ("and the narrow one comes", Height_Of ("narrow"), 24.0);
+
+      Size (700.0);
+      Expect ("widened again, back", Height_Of ("wide"), 32.0);
+      Expect ("both ways", Height_Of ("narrow"), 16.0);
+      New_Line;
+   end Test_Media_Queries;
+
    --  A block's content is inset by the border it draws, and at a content
    --  scale the drawn width follows it.
    procedure Test_Border_Insets_At_Scale is
@@ -3952,6 +4005,7 @@ begin
    Test_Overflow_Clip;
    Test_Vertical_Align;
    Test_Tables;
+   Test_Media_Queries;
    Test_Border_Insets_At_Scale;
    Test_Character_References;
    Test_Marker_Beside_Opening_Block;

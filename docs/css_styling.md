@@ -1824,7 +1824,7 @@ the default face.
 ## Limitations
 
 - **Selectors are one compound** — a widget's tag, classes, id, `[property]` conditions and pseudo-classes. Descendant and child combinators (`.parent .child`, `.parent > .child`) are outside the grammar
-- **`@media`** is outside the grammar
+- **`@media`** is outside the grammar of widget stylesheets; the HTML view resolves it (`docs/html_view_spec.md`)
 - **One `box-shadow` per rule**
 - **Grid rows are counted** — `grid-template-rows` yields a row count; rows share the height equally
 - **Named grid lines** (`[line-name]`) are outside the grammar

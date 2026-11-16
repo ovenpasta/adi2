@@ -456,6 +456,55 @@ procedure Html_View_Test is
       New_Line;
    end Test_Assets_Changed_Asks_Again;
 
+   procedure Test_Script_And_Title_Are_Not_Content is
+      W : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+   begin
+      Put_Line ("Test: script and title text is not content");
+      Adi.Widget.Set_Geometry
+        (+W, (X => 0.0, Y => 0.0, Width => 400.0, Height => 200.0));
+      Adi.Widget.Html_View.Set_HTML
+        (W, "<html><head><title>Page title</title>"
+            & "<script>if (a < b && c > d) { document.write('<p>injected</p>'); }</script>"
+            & "</head><body><SCRIPT type='module'>var hidden = 1;</SCRIPT><p>visible</p></body></html>");
+      Adi.Widget.Build_Items (+W);
+      Assert (Find_Text_Item_Index (W, "visible") > 0, "the body's content shows");
+      Assert (Find_Text_Item_Index (W, "title") = 0, "the title does not");
+      Assert (Find_Text_Item_Index (W, "injected") = 0,
+              "markup inside a script is not parsed");
+      Assert (Find_Text_Item_Index (W, "hidden") = 0, "nor is any script's text shown");
+      Assert (Find_Text_Item_Index (W, "document") = 0, "whatever its case");
+
+      Adi.Widget.Html_View.Set_HTML
+        (W, "<p>before</p><script>var x = '<p>after</p>';");
+      Adi.Widget.Build_Items (+W);
+      Assert (Find_Text_Item_Index (W, "before") > 0, "content before an unclosed script shows");
+      Assert (Find_Text_Item_Index (W, "after") = 0 and then Find_Text_Item_Index (W, "var") = 0,
+              "nothing of an unclosed script does");
+      New_Line;
+   end Test_Script_And_Title_Are_Not_Content;
+
+   --  A document nested deeper than layout should recurse still lays out:
+   --  past the cap no element opens, and the text goes on.
+   procedure Test_Deep_Nesting_Is_Bounded is
+      W : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+      Depth : constant := 50_000;
+      Tag   : constant String := "<div>";
+      Open  : constant String (1 .. 5 * Depth) :=
+        [for I in 1 .. 5 * Depth => Tag ((I - 1) mod 5 + 1)];
+   begin
+      Put_Line ("Test: deep nesting is bounded");
+      Adi.Widget.Set_Geometry
+        (+W, (X => 0.0, Y => 0.0, Width => 400.0, Height => 200.0));
+      Adi.Widget.Html_View.Set_HTML (W, Open & "deepest" & "<p>sibling</p>");
+      Adi.Widget.Build_Items (+W);
+      Assert (Find_Text_Item_Index (W, "deepest") > 0, "the deepest text shows");
+      Assert (Find_Text_Item_Index (W, "sibling") > 0, "and what follows it");
+
+      New_Line;
+   end Test_Deep_Nesting_Is_Bounded;
+
    procedure Test_Heading_Line_Height_Is_Local is
       W : constant Adi.Widget.Html_View.Html_View_Handle :=
         Adi.Widget.Html_View.Create_Handle;
@@ -3871,6 +3920,8 @@ begin
    Test_Embedded_And_Linked_CSS;
    Test_Released_Asset_Is_Asked_For_Again;
    Test_Assets_Changed_Asks_Again;
+   Test_Script_And_Title_Are_Not_Content;
+   Test_Deep_Nesting_Is_Bounded;
    Test_Heading_Line_Height_Is_Local;
    Test_Cascade_Precedence;
    Test_SVG_Named_Colors;

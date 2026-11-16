@@ -1285,6 +1285,10 @@ package body Adi.Widget.Html_View is
       end if;
    end Load_Combined_CSS;
 
+   --  How deep elements nest at most: layout recurses through them, and
+   --  a document is not trusted to bound itself.
+   Max_Depth : constant := 256;
+
    procedure Parse_HTML (Self : in out Html_View; Source : String) is
       Stack      : Node_Index_Vectors.Vector;
       CSS_Buffer : Unbounded_String := Null_Unbounded_String;
@@ -1456,6 +1460,28 @@ package body Adi.Widget.Html_View is
                                  Consumed_Tag := True;
                               end;
 
+                           --  A script's text is code and a title's is not
+                           --  page content: neither is parsed or shown.
+                           elsif (Name = "script" or else Name = "title")
+                             and then not Closing
+                           then
+                              declare
+                                 Close_Pos : constant Natural :=
+                                   Fix.Index (Lower_Source, "</" & Name, From => End_Pos + 1);
+                                 Gt : constant Natural :=
+                                   (if Close_Pos = 0 then 0
+                                    else Fix.Index (Source, ">", From => Close_Pos));
+                              begin
+                                 --  Unclosed: the rest of the source is its text.
+                                 if Close_Pos = 0 or else Gt = 0 then
+                                    Text_Start := Source'Last + 1;
+                                    exit;
+                                 end if;
+                                 I := Gt + 1;
+                                 Text_Start := I;
+                                 Consumed_Tag := True;
+                              end;
+
                            elsif Name = "link" and then not Closing then
                               declare
                                  Rel  : constant String := Lower (Extract_Attribute (Raw_Tag, "rel"));
@@ -1618,15 +1644,19 @@ package body Adi.Widget.Html_View is
                                     Raw_Attrs  => To_Unbounded_String (Attribute_Text (Raw_Tag)));
                                  New_Node_Idx : Positive;
                               begin
-                                 New_Node_Idx :=
-                                   Append_Element_Node
-                                     (Self,
-                                      Parent => Natural (Current_Parent),
-                                      Tag    => Name,
-                                      Attrs  => Attrs);
+                                 --  Past Max_Depth an element is not opened;
+                                 --  its text goes to the deepest one open.
+                                 if Natural (Stack.Length) < Max_Depth then
+                                    New_Node_Idx :=
+                                      Append_Element_Node
+                                        (Self,
+                                         Parent => Natural (Current_Parent),
+                                         Tag    => Name,
+                                         Attrs  => Attrs);
 
-                                 if not Is_Self_Closing (Raw_Tag, Name) then
-                                    Stack.Append (New_Item => Natural (New_Node_Idx));
+                                    if not Is_Self_Closing (Raw_Tag, Name) then
+                                       Stack.Append (New_Item => Natural (New_Node_Idx));
+                                    end if;
                                  end if;
                               end;
                            end if;

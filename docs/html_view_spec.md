@@ -130,6 +130,7 @@ Package: `Adi.Widget.Html_View`
   - Node kinds: `Element_Node`, `Text_Node`, `Line_Break_Node`.
   - Element stores: tag kind, filtered attributes, inline style text, children.
 - Tag names are ASCII case-insensitive (`DIV`, `Div`, `div` are equivalent).
+- The text of `script` and `title` is neither parsed nor shown; nothing runs.
 
 ### Layout Boxes
 - Convert parse tree into layout boxes/runs:

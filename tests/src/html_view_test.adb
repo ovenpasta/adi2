@@ -394,6 +394,68 @@ procedure Html_View_Test is
       New_Line;
    end Test_Released_Asset_Is_Asked_For_Again;
 
+   --  A callback with nothing to give yet, as while a fetch runs, and
+   --  the image it has once the fetch is done.
+   Late_Owner : Adi.Image.Image_Owner;
+   Late_Ready : Boolean := False;
+   Late_Hits  : Natural := 0;
+
+   function Late_Asset
+     (Self : Adi.Widget.Html_View.Html_View_Handle;
+      URI  : String) return Adi.Image.Image_Handle
+   is
+      pragma Unreferenced (Self, URI);
+   begin
+      Late_Hits := Late_Hits + 1;
+      return (if Late_Ready then Adi.Image.To_Handle (Late_Owner)
+              else Adi.Image.Null_Image_Handle);
+   end Late_Asset;
+
+   procedure Test_Assets_Changed_Asks_Again is
+      W : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+      Q : constant Character := '"';
+
+      function Has_Image return Boolean is
+        (for some I in 1 .. Adi.Widget.Item_Count (+W) =>
+           Adi.Widget."=" (Adi.Widget.Get_Item (+W, I).Kind, Adi.Widget.Image_Item));
+   begin
+      Put_Line ("Test: Assets_Changed asks again for missing images");
+      Adi.Widget.Html_View.Set_On_Load_Asset (W, Late_Asset'Unrestricted_Access);
+      Adi.Widget.Html_View.Set_HTML
+        (W, "<p><img src='late.svg' alt='waiting'></p>"
+            & "<div style='height: 600px'></div><p>end</p>");
+      Adi.Widget.Set_Geometry
+        (+W, (X => 0.0, Y => 0.0, Width => 200.0, Height => 100.0));
+      Adi.Widget.Build_Items (+W);
+      Assert (not Has_Image, "nothing to show while the image is on its way");
+      Assert (Find_Text_Item_Index (W, "waiting") > 0, "but its alt text");
+
+      Adi.Widget.Set_Scroll_Offset_Y (+W, 20.0);
+      Adi.Widget.Build_Items (+W);
+      declare
+         Asked : constant Natural := Late_Hits;
+      begin
+         Late_Owner := Adi.Image.Load_SVG_From_String
+           ("<svg xmlns=" & Q & "http://www.w3.org/2000/svg" & Q
+            & " width=" & Q & "8" & Q & " height=" & Q & "8" & Q & ">"
+            & "<rect width=" & Q & "8" & Q & " height=" & Q & "8" & Q & "/></svg>");
+         Late_Ready := True;
+         Adi.Widget.Build_Items (+W);
+         Assert (Late_Hits = Asked, "an unchanged view does not ask again on its own");
+
+         Adi.Widget.Html_View.Assets_Changed (W);
+         Adi.Widget.Build_Items (+W);
+         Assert (Late_Hits > Asked, "Assets_Changed asks again");
+      end;
+      Assert (Has_Image, "and the image that arrived is shown");
+      Assert (abs (Adi.Widget.Get_Scroll_Offset_Y (+W) - 20.0) < 0.01,
+              "where the reader had scrolled to");
+
+      Adi.Image.Release (Late_Owner);
+      New_Line;
+   end Test_Assets_Changed_Asks_Again;
+
    procedure Test_Heading_Line_Height_Is_Local is
       W : constant Adi.Widget.Html_View.Html_View_Handle :=
         Adi.Widget.Html_View.Create_Handle;
@@ -3808,6 +3870,7 @@ begin
    Test_Callback_Registration_And_Mouse_Safety;
    Test_Embedded_And_Linked_CSS;
    Test_Released_Asset_Is_Asked_For_Again;
+   Test_Assets_Changed_Asks_Again;
    Test_Heading_Line_Height_Is_Local;
    Test_Cascade_Precedence;
    Test_SVG_Named_Colors;

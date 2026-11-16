@@ -6477,6 +6477,23 @@ package body Adi.Widget.Html_View is
    -- Handle methods --
    --------------------
 
+   procedure Assets_Changed (Self : in out Html_View) is
+   begin
+      Self.Layout_Key.Valid := False;
+      --  An image that arrives may change the document's height.
+      Self.Cached_Content_W := 0.0;
+      Self.Cached_Content_H := 0.0;
+      Mark_Dirty (Self);
+   end Assets_Changed;
+
+   procedure Assets_Changed (H : Html_View_Handle) is
+      Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
+   begin
+      if Ptr /= null then
+         Assets_Changed (Html_View (Ptr.all));
+      end if;
+   end Assets_Changed;
+
    procedure Set_HTML (H : Html_View_Handle; Source : String) is
       Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
    begin

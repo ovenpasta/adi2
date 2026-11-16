@@ -80,6 +80,12 @@ package Adi.Widget.Html_View is
      (Self     : in out Html_View;
       Callback : Resource_Load_Callback);
 
+   --  Lays the document out again on the next frame, asking the asset
+   --  callback again for every image it answered with none: for images
+   --  that arrive after the page, as a fetch completes. The document,
+   --  its scroll position and the images it has stay as they are.
+   procedure Assets_Changed (Self : in out Html_View);
+
    procedure Set_Default_Stylesheet
      (Self : in out Html_View;
       Path : String);
@@ -105,6 +111,7 @@ package Adi.Widget.Html_View is
      (H : Html_View_Handle; Callback : Asset_Load_Callback);
    procedure Set_On_Load_Resource
      (H : Html_View_Handle; Callback : Resource_Load_Callback);
+   procedure Assets_Changed (H : Html_View_Handle);
    procedure Set_Default_Stylesheet
      (H : Html_View_Handle; Path : String);
    procedure Set_Default_Stylesheet_String

@@ -77,6 +77,7 @@ Package: `Adi.Widget.Html_View`
     whose image has since been released is dropped and the callback
     asked again, so an owner may be let go and the image reloaded on the
     next request.
+  - A callback with nothing to give yet, such as one fetching the image, answers with no handle and calls `Assets_Changed` once it has it: the view lays the document out again and asks again for every image it got none for, keeping the document and its scroll position.
   - Callback may implement custom URI schemes (e.g. `app://`, in-memory bundles, virtual FS).
   - Widget does not take ownership of callback internals; image lifetime follows normal `Adi.Image` ownership conventions.
 

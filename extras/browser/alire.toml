@@ -1,0 +1,25 @@
+name = "adi_browser"
+description = "A small web browser: Adi's HTML view over the AHT client"
+version = "0.1.0-dev"
+
+authors = ["Aldo Nicolas Bruno"]
+maintainers = ["Aldo Nicolas Bruno <ovenpasta@pizzahack.eu>"]
+licenses = "Apache-2.0"
+tags = ["gui", "browser", "http", "adi", "sdl", "demo"]
+
+executables = ["adi_browser"]
+project-files = ["adi_browser.gpr"]
+
+#  AHT is POSIX-only.
+[available.'case(os)']
+windows = false
+'...' = true
+
+[[depends-on]]
+adi2 = "~0.9.0"
+aht = "~0.1.0-dev"
+
+#  Neither is in the community index yet.
+[[pins]]
+adi2 = { path = "../.." }
+aht = { url = "https://github.com/ovenpasta/aht.git", commit = "c6dc5e5e34d14bda9dbc7072f54ccbf50359efa4" }

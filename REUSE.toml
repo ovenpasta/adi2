@@ -176,7 +176,7 @@ SPDX-FileCopyrightText = "Google LLC"
 SPDX-License-Identifier = "CC-BY-4.0"
 
 [[annotations]]
-path = "examples/assets/icons.svg"
+path = ["examples/assets/icons.svg", "extras/browser/assets/icons.svg"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "Google LLC"
 SPDX-License-Identifier = "Apache-2.0"

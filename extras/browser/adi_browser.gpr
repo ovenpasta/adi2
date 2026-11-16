@@ -1,0 +1,16 @@
+with "adi.gpr";
+with "aht.gpr";
+
+project Adi_Browser is
+
+   for Source_Dirs use ("src", "generated", "tests");
+   for Object_Dir use "obj";
+   for Exec_Dir use "bin";
+   for Main use ("adi_browser.adb", "browser_tests.adb");
+
+   package Compiler is
+      for Default_Switches ("Ada") use
+        ("-gnat2022", "-gnatX0", "-gnatwa", "-gnatW8", "-g", "-O2");
+   end Compiler;
+
+end Adi_Browser;

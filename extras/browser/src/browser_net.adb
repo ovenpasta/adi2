@@ -1,0 +1,379 @@
+--  Copyright (C) 2026 Aldo Nicolas Bruno
+--  SPDX-License-Identifier: Apache-2.0
+
+pragma Ada_2022;
+
+with Ada.Containers.Vectors;
+with Ada.Exceptions;
+with Ada.Unchecked_Deallocation;
+
+with AHT.Bytes;
+with AHT.HTTP;
+with AHT.HTTP.Client;
+with AHT.HTTP.Request;
+with AHT.HTTP.Response;
+with AHT.Transport;
+with AHT.Transport.TLS;
+with AHT.URL;
+
+with Adi.Dispatch;
+
+with Browser_URLs;
+
+package body Browser_Net is
+
+   Worker_Count  : constant := 4;
+   Max_Redirects : constant := 5;
+   --  Reading a response, and reaching the server: a server that never
+   --  answers a connection holds a worker no longer than the latter.
+   Timeout       : constant := 20;
+   Reach_Timeout : constant Duration := 8.0;
+
+   type Cancel_Access is access AHT.HTTP.Client.Cancel_Handle;
+   procedure Free is new Ada.Unchecked_Deallocation
+     (AHT.HTTP.Client.Cancel_Handle, Cancel_Access);
+
+   type Job is record
+      Id            : Positive := 1;
+      Kind          : Request_Kind := Page;
+      URL           : Unbounded_String;
+      Generation    : Natural := 0;
+      Allow_Private : Boolean := False;
+   end record;
+
+   package Job_Vectors is new Ada.Containers.Vectors (Positive, Job);
+
+   type Running_Job is record
+      Id         : Positive := 1;
+      Kind       : Request_Kind := Page;
+      Generation : Natural := 0;
+      Handle     : Cancel_Access;
+   end record;
+
+   package Running_Vectors is new Ada.Containers.Vectors (Positive, Running_Job);
+
+   package Result_Vectors is new Ada.Containers.Vectors (Positive, Result);
+
+   protected Queue is
+      --  The next job, pages first, or Done once stopping. Stylesheets
+      --  and images take at most all workers but one.
+      entry Get (J : out Job; Done : out Boolean);
+      procedure Put (J : Job);
+      procedure Cancel_Before (Generation : Natural);
+      --  A job's cancel handle while it runs. Cancelling calls into the
+      --  handle's own protected object, never blocking.
+      procedure Running (J : Job; Handle : Cancel_Access);
+      procedure Finished (J : Job);
+      function Is_Current (Generation : Natural) return Boolean;
+      function Next_Id return Positive;
+      procedure Stop;
+   private
+      Jobs     : Job_Vectors.Vector;
+      Active   : Running_Vectors.Vector;
+      Oldest   : Natural := 0;
+      Ids      : Positive := 1;
+      Stopping : Boolean := False;
+      --  Queued pages and other requests, and other requests being fetched.
+      Pages, Subresources, Busy_Subresources : Natural := 0;
+   end Queue;
+
+   protected Results is
+      procedure Put (R : Result);
+      procedure Take (R : out Result; Found : out Boolean);
+   private
+      Waiting : Result_Vectors.Vector;
+   end Results;
+
+   protected body Queue is
+
+      entry Get (J : out Job; Done : out Boolean)
+        when Stopping or else Pages > 0
+             or else (Subresources > 0 and then Busy_Subresources < Worker_Count - 1)
+      is
+      begin
+         Done := Stopping;
+         if Stopping then
+            return;
+         end if;
+         for K in 1 .. Natural (Jobs.Length) loop
+            if Jobs (K).Kind = Page or else Pages = 0 then
+               J := Jobs (K);
+               Jobs.Delete (K);
+               if J.Kind = Page then
+                  Pages := Pages - 1;
+               else
+                  Subresources := Subresources - 1;
+                  Busy_Subresources := Busy_Subresources + 1;
+               end if;
+               return;
+            end if;
+         end loop;
+      end Get;
+
+      procedure Put (J : Job) is
+      begin
+         if not Stopping and then J.Generation >= Oldest then
+            Jobs.Append (J);
+            Ids := Ids + 1;
+            if J.Kind = Page then
+               Pages := Pages + 1;
+            else
+               Subresources := Subresources + 1;
+            end if;
+         end if;
+      end Put;
+
+      procedure Cancel_Before (Generation : Natural) is
+         K : Positive := 1;
+      begin
+         Oldest := Natural'Max (Oldest, Generation);
+         while K <= Natural (Jobs.Length) loop
+            if Jobs (K).Generation < Oldest then
+               if Jobs (K).Kind = Page then
+                  Pages := Pages - 1;
+               else
+                  Subresources := Subresources - 1;
+               end if;
+               Jobs.Delete (K);
+            else
+               K := K + 1;
+            end if;
+         end loop;
+         for R of Active loop
+            if R.Generation < Oldest then
+               AHT.HTTP.Client.Cancel (R.Handle.all);
+            end if;
+         end loop;
+      end Cancel_Before;
+
+      procedure Running (J : Job; Handle : Cancel_Access) is
+      begin
+         Active.Append
+           (Running_Job'(Id => J.Id, Kind => J.Kind, Generation => J.Generation,
+                         Handle => Handle));
+         if J.Generation < Oldest or else Stopping then
+            AHT.HTTP.Client.Cancel (Handle.all);
+         end if;
+      end Running;
+
+      procedure Finished (J : Job) is
+      begin
+         for K in 1 .. Natural (Active.Length) loop
+            if Active (K).Id = J.Id then
+               Active.Delete (K);
+               exit;
+            end if;
+         end loop;
+         if J.Kind /= Page then
+            Busy_Subresources := Busy_Subresources - 1;
+         end if;
+      end Finished;
+
+      function Is_Current (Generation : Natural) return Boolean is
+        (not Stopping and then Generation >= Oldest);
+
+      function Next_Id return Positive is (Ids);
+
+      procedure Stop is
+      begin
+         Stopping := True;
+         Jobs.Clear;
+         Pages := 0;
+         Subresources := 0;
+         for R of Active loop
+            AHT.HTTP.Client.Cancel (R.Handle.all);
+         end loop;
+      end Stop;
+
+   end Queue;
+
+   protected body Results is
+
+      procedure Put (R : Result) is
+      begin
+         Waiting.Append (R);
+      end Put;
+
+      procedure Take (R : out Result; Found : out Boolean) is
+      begin
+         Found := not Waiting.Is_Empty;
+         if Found then
+            R := Waiting.First_Element;
+            Waiting.Delete_First;
+         end if;
+      end Take;
+
+   end Results;
+
+   Notify_Target : Notify_Proc := null;
+   pragma Atomic (Notify_Target);
+
+   Too_Large : exception;
+
+   function Accept_Header (Kind : Request_Kind) return String is
+     (case Kind is
+         when Page       => "text/html, text/plain;q=0.8, image/*;q=0.5",
+         when Stylesheet => "text/css",
+         when Image      => "image/png, image/jpeg, image/gif, image/svg+xml");
+
+   --  One request, redirects and all, into R. Nothing raises out of it.
+   procedure Fetch
+     (J      : Job;
+      Cancel : in out AHT.HTTP.Client.Cancel_Handle;
+      R      : out Result)
+   is
+      Client : AHT.HTTP.Client.Client_Type;
+      URL    : Unbounded_String := J.URL;
+      Hops   : Natural := 0;
+   begin
+      R := (Kind => J.Kind, Generation => J.Generation, URL => J.URL, others => <>);
+      Client.User_Agent := To_Unbounded_String ("AdiBrowser/0.1");
+      Client.Timeout_Seconds := Timeout;
+      Client.Resolve_Timeout := AHT.HTTP.Client.Seconds (Reach_Timeout);
+      Client.Connect_Timeout := AHT.HTTP.Client.Seconds (Reach_Timeout);
+      Client.Handshake_Deadline := AHT.HTTP.Client.Seconds (Reach_Timeout);
+
+      loop
+         if not Browser_URLs.Is_Web (To_String (URL)) then
+            R.Error := To_Unbounded_String ("Only http and https addresses are fetched.");
+            return;
+         elsif not J.Allow_Private and then Browser_URLs.Is_Private (To_String (URL)) then
+            R.Error := To_Unbounded_String
+              ("A public page cannot reach an address on this machine or its network.");
+            return;
+         end if;
+
+         declare
+            Req  : AHT.HTTP.Request.Request_Type;
+            Resp : AHT.HTTP.Response.Response_Type;
+            Body_Text : Unbounded_String;
+
+            procedure Sink (Chunk : AHT.Bytes.Byte_Array) is
+            begin
+               if Length (Body_Text) + Chunk'Length > Limit (J.Kind) then
+                  raise Too_Large;
+               end if;
+               for B of Chunk loop
+                  Append (Body_Text, Character'Val (Integer (B)));
+               end loop;
+            end Sink;
+         begin
+            Req.Target := AHT.URL.Parse (To_String (URL));
+            Req.Headers.Set ("accept", Accept_Header (J.Kind));
+            Req.Headers.Set ("accept-encoding", "identity");
+            AHT.HTTP.Client.Send_Streaming (Client, Req, Resp, Sink'Access, Cancel);
+
+            if Natural (Resp.Status) in 301 | 302 | 303 | 307 | 308
+              and then Resp.Headers.Get ("location") /= ""
+            then
+               Hops := Hops + 1;
+               if Hops > Max_Redirects then
+                  R.Error := To_Unbounded_String ("Too many redirects.");
+                  return;
+               end if;
+               URL := To_Unbounded_String
+                 (Browser_URLs.Resolve (To_String (URL), Resp.Headers.Get ("location")));
+            else
+               R.OK := True;
+               R.Status := Natural (Resp.Status);
+               R.Final_URL := URL;
+               R.Content_Type := To_Unbounded_String (Resp.Headers.Get ("content-type"));
+               R.Data := Body_Text;
+               return;
+            end if;
+         end;
+      end loop;
+   exception
+      when Too_Large =>
+         R.Error := To_Unbounded_String
+           ("Larger than" & Natural'Image (Limit (J.Kind) / 2**20) & " MiB.");
+      when AHT.Transport.Aborted_Error =>
+         R.Error := To_Unbounded_String ("Cancelled.");
+      when AHT.Transport.Timeout_Error =>
+         R.Error := To_Unbounded_String ("Timed out.");
+      when E : AHT.Transport.TLS.TLS_Error =>
+         R.Error := To_Unbounded_String
+           ("The secure connection failed: " & Ada.Exceptions.Exception_Message (E));
+      when E : AHT.Transport.Transport_Error =>
+         R.Error := To_Unbounded_String
+           ("Could not connect: " & Ada.Exceptions.Exception_Message (E));
+      when E : AHT.URL.Parse_Error =>
+         R.Error := To_Unbounded_String
+           ("Not a valid address: " & Ada.Exceptions.Exception_Message (E));
+      when E : AHT.HTTP.HTTP_Error | AHT.HTTP.Protocol_Error =>
+         R.Error := To_Unbounded_String
+           ("The server's response could not be read: " & Ada.Exceptions.Exception_Message (E));
+      when E : others =>
+         R.Error := To_Unbounded_String (Ada.Exceptions.Exception_Message (E));
+   end Fetch;
+
+   task type Worker;
+
+   task body Worker is
+      J    : Job;
+      Done : Boolean;
+   begin
+      loop
+         Queue.Get (J, Done);
+         exit when Done;
+         declare
+            Handle : Cancel_Access := new AHT.HTTP.Client.Cancel_Handle;
+            R      : Result;
+         begin
+            Queue.Running (J, Handle);
+            Fetch (J, Handle.all, R);
+            Queue.Finished (J);
+            Free (Handle);
+            if Queue.Is_Current (J.Generation) and then Notify_Target /= null then
+               Results.Put (R);
+               Adi.Dispatch.Post (Adi.Dispatch.Deferred_Proc (Notify_Target));
+            end if;
+         exception
+            --  A worker that dies leaves the pool short for good: whatever
+            --  went wrong, this job is dropped and the worker goes on.
+            when others =>
+               Queue.Finished (J);
+         end;
+      end loop;
+   end Worker;
+
+   Pool : array (1 .. Worker_Count) of Worker;
+   pragma Unreferenced (Pool);
+
+   procedure Start (Notify : Notify_Proc) is
+   begin
+      Notify_Target := Notify;
+   end Start;
+
+   procedure Request
+     (Kind          : Request_Kind;
+      URL           : String;
+      Generation    : Natural;
+      Allow_Private : Boolean) is
+   begin
+      Queue.Put
+        (Job'(Id            => Queue.Next_Id,
+              Kind          => Kind,
+              URL           => To_Unbounded_String (URL),
+              Generation    => Generation,
+              Allow_Private => Allow_Private));
+   end Request;
+
+   procedure Cancel_Before (Generation : Natural) is
+   begin
+      Queue.Cancel_Before (Generation);
+   end Cancel_Before;
+
+   function Take (R : out Result) return Boolean is
+      Found : Boolean;
+   begin
+      Results.Take (R, Found);
+      return Found;
+   end Take;
+
+   procedure Stop is
+   begin
+      Queue.Stop;
+   end Stop;
+
+end Browser_Net;

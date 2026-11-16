@@ -1,0 +1,44 @@
+--  Copyright (C) 2026 Aldo Nicolas Bruno
+--  SPDX-License-Identifier: Apache-2.0
+
+pragma Ada_2022;
+
+--  What the browser shows, and what it makes of the bytes it gets:
+--  pages of its own, text from the network made safe to show, and the
+--  kind of an image before anything decodes it.
+package Browser_Pages is
+
+   --  S with the characters HTML gives meaning to escaped.
+   function Escape (S : String) return String;
+
+   --  A page of the browser's own, telling the reader why there is no
+   --  page. Title and Detail are text, escaped here.
+   function Message_Page (Title, Detail : String) return String;
+
+   --  Plain text shown as it is.
+   function Text_Page (Text : String) return String;
+
+   --  The media type of a Content-Type value, lower case, without
+   --  parameters; and its charset parameter, lower case, or "".
+   function Media_Type_Of (Content_Type : String) return String;
+   function Charset_Of (Content_Type : String) return String;
+
+   --  Data in Charset as UTF-8: Latin-1 and Windows-1252 converted,
+   --  anything else taken as UTF-8. Sequences that are not UTF-8, and
+   --  NUL, become U+FFFD.
+   function To_UTF8 (Data : String; Charset : String) return String;
+
+   --  What an image claims to be and its first bytes agree on. None
+   --  for anything the browser will not decode.
+   type Image_Kind is (None, Raster, SVG);
+   function Sniff_Image (Data : String; Media_Type : String) return Image_Kind;
+
+   --  Whether an image's own header keeps it to a size worth decoding:
+   --  at most Max_Pixels for a PNG, GIF or JPEG, read before anything
+   --  decodes it, and no side over Max_SVG_Side for an SVG's declared
+   --  size or viewBox. A tiny file can declare an enormous image.
+   Max_Pixels   : constant := 16 * 2**20;
+   Max_SVG_Side : constant := 8192.0;
+   function Size_Acceptable (Data : String; Kind : Image_Kind) return Boolean;
+
+end Browser_Pages;

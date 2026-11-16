@@ -1,0 +1,103 @@
+--  Copyright (C) 2026 Aldo Nicolas Bruno
+--  SPDX-License-Identifier: Apache-2.0
+
+pragma Ada_2022;
+
+with Ada.Command_Line;
+with Ada.Directories;
+with Ada.Streams.Stream_IO;
+
+with Adi.App;
+with Adi.Assets;
+with Adi.RLottie;
+with Adi.Widget.RLottie;
+with Adi.Layout_Util;
+with Adi.MCP;
+with Adi.OS;
+with Adi.Widget.Context_Menu;
+with Adi.Window;
+
+with Browser_Net;
+with Browser_Session;
+with Browser_Styles;
+with Browser_UI;
+with Browser_URLs;
+
+--  adi_browser [URL]: opens URL, or the start page.
+procedure Adi_Browser is
+
+   package UI is new Browser_UI.Instance;
+
+   function Read_Asset (Name : String) return String is
+      use Ada.Streams.Stream_IO;
+      Path : constant String := Adi.OS.Base_Path & "../assets/" & Name;
+      F    : File_Type;
+   begin
+      if not Ada.Directories.Exists (Path) then
+         return "";
+      end if;
+      Open (F, In_File, Path);
+      declare
+         Buffer : String (1 .. Natural (Ada.Directories.Size (Path)));
+      begin
+         String'Read (Stream (F), Buffer);
+         Close (F);
+         return Buffer;
+      end;
+   end Read_Asset;
+
+   A : Adi.App.App;
+   W : Adi.Window.Window_Handle;
+   Spinner : Adi.RLottie.Animation_Handle;
+
+begin
+   A.Init;
+   Adi.Layout_Util.Set_Px_Maps_To_Dip (True);
+   A.Set_Target_FPS (60);
+
+   UI.On_Back    := Browser_Session.On_Back'Access;
+   UI.On_Forward := Browser_Session.On_Forward'Access;
+   UI.On_Reload  := Browser_Session.On_Reload'Access;
+   UI.On_Go      := Browser_Session.On_Go'Access;
+
+   Adi.Widget.Context_Menu.Set_Default_Menu_Styles
+     (Browser_Styles.Context_Menu_Class_Part_Styles);
+   Adi.Widget.Context_Menu.Set_Default_Item_Styles
+     (Browser_Styles.Context_Menu_Item_Class_Part_Styles);
+
+   --  Icons and the spinner come from the assets beside the binary.
+   Adi.Assets.Add_Path (Adi.OS.Base_Path & "../assets/");
+
+   W := UI.Build;
+
+   Spinner := Adi.RLottie.Load_From_File (Adi.OS.Base_Path & "../assets/spinner.json");
+   Adi.Widget.RLottie.Set_Animation (UI.Spinner, Spinner);
+
+   Browser_Session.Attach
+     (View        => UI.View,
+      Address     => UI.Address,
+      Status      => UI.Status,
+      Back        => UI.Back_Button,
+      Forward     => UI.Forward_Button,
+      Reload      => UI.Reload_Button,
+      Spinner     => UI.Spinner,
+      Default_CSS => Read_Asset ("default.css"));
+
+   if Ada.Command_Line.Argument_Count >= 1 then
+      Browser_Session.Go_To (Browser_URLs.From_Input (Ada.Command_Line.Argument (1)));
+   else
+      Browser_Session.Show_Start;
+   end if;
+
+   Adi.Window.Connect_Frame (W, Browser_Session.Tick'Access);
+   Adi.MCP.Initialize (W);
+   A.Add_Window (W);
+   A.Run;
+   Adi.MCP.Finalize;
+   Browser_Net.Stop;
+exception
+   --  The workers wait for Stop: without it the program never ends.
+   when others =>
+      Browser_Net.Stop;
+      raise;
+end Adi_Browser;

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<adi>
+  <link rel="stylesheet" href="css/browser.css"/>
+
+  <callback name="On_Back"    type="Adi.Widget.Button.Click_Callback"/>
+  <callback name="On_Forward" type="Adi.Widget.Button.Click_Callback"/>
+  <callback name="On_Reload"  type="Adi.Widget.Button.Click_Callback"/>
+  <callback name="On_Go"      type="Adi.Widget.Button.Click_Callback"/>
+
+  <window title="Adi Browser" width="1024dp" height="720dp">
+    <box class="page">
+      <box class="toolbar">
+        <button id="Back_Button" text="" icon="icons.svg?id=back" class="nav" on-clicked="On_Back"/>
+        <button id="Forward_Button" text="" icon="icons.svg?id=forward" class="nav" on-clicked="On_Forward"/>
+        <!-- Reload, or Stop while a page is loading. -->
+        <button id="Reload_Button" text="" icon="icons.svg?id=reload" class="nav" on-clicked="On_Reload"/>
+        <text-input id="Address" class="address"/>
+        <rlottie id="Spinner" looping="true" class="spinner"/>
+        <button id="Go_Button" text="Go" class="go" on-clicked="On_Go"/>
+      </box>
+      <html-view id="View" class="view"/>
+      <label id="Status" text="" icon="icons.svg?id=info" class="status"/>
+    </box>
+  </window>
+</adi>

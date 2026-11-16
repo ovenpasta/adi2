@@ -1,0 +1,65 @@
+--  Copyright (C) 2026 Aldo Nicolas Bruno
+--  SPDX-License-Identifier: Apache-2.0
+
+pragma Ada_2022;
+
+with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
+
+--  Fetching off the main thread. Requests queue to a few worker tasks;
+--  each result is posted to the main thread through Adi.Dispatch, which
+--  runs Notify there. Every request carries the page generation it was
+--  made for, and a newer navigation cancels the older ones.
+--
+--  Only http and https are fetched. TLS certificates are verified
+--  against the system's trust store, without exception. Redirects are
+--  followed to http or https only, five at most. A response larger
+--  than its kind allows is cut off as an error, and every request is
+--  bounded in time. One worker is always left free for pages.
+package Browser_Net is
+
+   type Request_Kind is (Page, Stylesheet, Image);
+
+   --  The most bytes each kind may bring.
+   Limit : constant array (Request_Kind) of Positive :=
+     [Page => 8 * 2**20, Stylesheet => 2**20, Image => 4 * 2**20];
+
+   type Result is record
+      Kind         : Request_Kind := Page;
+      Generation   : Natural := 0;
+      --  What was asked for, and where it came from after redirects.
+      URL          : Unbounded_String;
+      Final_URL    : Unbounded_String;
+      OK           : Boolean := False;
+      Status       : Natural := 0;
+      Content_Type : Unbounded_String;
+      --  The body, one Character per byte.
+      Data         : Unbounded_String;
+      --  Why there is no body, for the reader.
+      Error        : Unbounded_String;
+   end record;
+
+   --  Runs on the main thread once a result is waiting. Library level.
+   type Notify_Proc is access procedure;
+
+   procedure Start (Notify : Notify_Proc);
+
+   --  Allow_Private lets the request, and its redirects, reach a host on
+   --  this machine or its network: a page there may load from it, but a
+   --  public page may not reach into it.
+   procedure Request
+     (Kind          : Request_Kind;
+      URL           : String;
+      Generation    : Natural;
+      Allow_Private : Boolean);
+
+   --  Cancels what is queued or running for generations before
+   --  Generation; their results are not delivered.
+   procedure Cancel_Before (Generation : Natural);
+
+   --  The next waiting result, if any. Main thread.
+   function Take (R : out Result) return Boolean;
+
+   --  Cancels everything and lets the workers end.
+   procedure Stop;
+
+end Browser_Net;

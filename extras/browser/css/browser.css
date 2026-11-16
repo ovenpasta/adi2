@@ -1,0 +1,204 @@
+/* A plain browser frame: a toolbar, the page, a status line. */
+
+:root {
+    background-color: #f3f4f7;
+}
+
+.page {
+    display: flex;
+    flex-direction: column;
+    background-color: #f3f4f7;
+}
+
+.toolbar {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+    padding: 7px 10px;
+    background-color: #eceef3;
+    border-bottom: 1px solid #d3d7df;
+    box-shadow: 0px 1px 4px 0px rgba(31, 38, 51, 0.10);
+}
+
+/* Icon buttons: flat until the pointer finds them. */
+.nav {
+    padding: 6px;
+    border-radius: 8px;
+    background-color: rgba(31, 38, 51, 0.0);
+    transition: background-color 150ms ease-out;
+}
+
+.nav::icon {
+    width: 20px;
+    height: 20px;
+    color: #3b4252;
+    transition: color 150ms ease-out;
+}
+
+.nav:hover {
+    background-color: rgba(31, 38, 51, 0.08);
+}
+
+.nav:pressed {
+    background-color: rgba(31, 38, 51, 0.16);
+}
+
+.nav:focus {
+    background-color: rgba(59, 130, 246, 0.12);
+}
+
+.nav:disabled::icon {
+    color: #b3b9c5;
+}
+
+.nav:disabled {
+    background-color: rgba(31, 38, 51, 0.0);
+}
+
+/* The address bar: its border answers hover and focus, and a soft ring
+ * marks it while it has the keyboard. */
+.address {
+    flex-grow: 1;
+    min-height: 32px;
+    margin: 0px 4px;
+    padding: 5px 12px;
+    background-color: #ffffff;
+    border: 1px solid #c9ced8;
+    border-radius: 16px;
+    transition: border-color 150ms ease-out, box-shadow 150ms ease-out;
+}
+
+.address:hover {
+    border-color: #a9b1c0;
+}
+
+.address:focus {
+    border-color: #3b82f6;
+    box-shadow: 0px 0px 0px 3px rgba(59, 130, 246, 0.22);
+}
+
+.address::text {
+    color: #1f2633;
+    font-size: 14px;
+}
+
+.address::cursor {
+    background-color: #3b82f6;
+    width: 1px;
+}
+
+.address::selected {
+    background-color: rgba(59, 130, 246, 0.25);
+}
+
+.spinner {
+    width: 22px;
+    height: 22px;
+    margin: 0px 4px;
+}
+
+/* Go is the one primary action. */
+.go {
+    padding: 6px 16px;
+    border-radius: 16px;
+    background-color: #3b82f6;
+    box-shadow: 0px 1px 3px 0px rgba(59, 130, 246, 0.45);
+    transition: background-color 150ms ease-out, box-shadow 150ms ease-out;
+}
+
+.go::label {
+    color: #ffffff;
+    font-weight: 600;
+}
+
+.go:hover {
+    background-color: #2f6fdd;
+    box-shadow: 0px 2px 6px 0px rgba(59, 130, 246, 0.50);
+}
+
+.go:pressed {
+    background-color: #255bb8;
+    box-shadow: 0px 0px 0px 0px rgba(59, 130, 246, 0.0);
+}
+
+/* No height: 100%. The view fills what the toolbar and status leave
+ * through flex-grow, and scrolls its own document. */
+.view {
+    flex-grow: 1;
+    min-height: 0;
+    overflow: auto;
+    background-color: #ffffff;
+}
+
+.view::scroll {
+    width: 10px;
+    padding: 2px;
+    background-color: rgba(31, 38, 51, 0.06);
+    border-radius: 5px;
+}
+
+.view::knob {
+    min-height: 28px;
+    background-color: rgba(31, 38, 51, 0.32);
+    border-radius: 4px;
+    transition: background-color 150ms ease-out;
+}
+
+.view:hover::knob {
+    background-color: rgba(31, 38, 51, 0.45);
+}
+
+.status {
+    padding: 4px 10px;
+    gap: 6px;
+    background-color: #eceef3;
+    border-top: 1px solid #d3d7df;
+}
+
+.status::label {
+    font-size: 12px;
+    color: #4a5263;
+}
+
+.status::icon {
+    width: 14px;
+    height: 14px;
+    color: #6b7385;
+}
+
+/* The address bar's right-click menu. A menu is an overlay no element
+ * here carries, so these reach it through the context menu defaults. */
+.context-menu {
+    width: 190px;
+    padding: 5px;
+    background-color: #ffffff;
+    border: 1px solid #c9ced8;
+    border-radius: 8px;
+    box-shadow: 0px 8px 22px 0px rgba(31, 38, 51, 0.22);
+}
+
+.context-menu-item {
+    min-height: 26px;
+    padding: 5px 10px;
+    background-color: rgba(255, 255, 255, 0.0);
+    border-radius: 5px;
+    transition: background-color 120ms ease-out;
+}
+
+.context-menu-item:hover {
+    background-color: rgba(59, 130, 246, 0.14);
+}
+
+.context-menu-item:disabled {
+    background-color: rgba(255, 255, 255, 0.0);
+}
+
+.context-menu-item::label {
+    color: #1f2633;
+    font-size: 13px;
+}
+
+.context-menu-item:disabled::label {
+    color: #a3aab8;
+}

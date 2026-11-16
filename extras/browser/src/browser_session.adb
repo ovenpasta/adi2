@@ -1,0 +1,570 @@
+--  Copyright (C) 2026 Aldo Nicolas Bruno
+--  SPDX-License-Identifier: Apache-2.0
+
+pragma Ada_2022;
+
+with Ada.Containers;
+with Ada.Containers.Indefinite_Hashed_Maps;
+with Ada.Containers.Indefinite_Hashed_Sets;
+with Ada.Containers.Indefinite_Vectors;
+with Ada.Real_Time;
+with Ada.Strings.Hash;
+with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
+with System.Storage_Elements;
+
+with Adi.Assets;
+with Adi.Image;
+
+with Browser_Net;
+with Browser_Pages;
+with Browser_URLs;
+
+package body Browser_Session is
+
+   use Adi.Widget.Html_View;
+   use type Ada.Containers.Count_Type;
+
+   package String_Vectors is new Ada.Containers.Indefinite_Vectors (Positive, String);
+   package String_Sets is new Ada.Containers.Indefinite_Hashed_Sets
+     (String, Ada.Strings.Hash, "=");
+   package Sheet_Maps is new Ada.Containers.Indefinite_Hashed_Maps
+     (String, String, Ada.Strings.Hash, "=");
+   package Image_Maps is new Ada.Containers.Indefinite_Hashed_Maps
+     (String, Adi.Image.Image_Owner, Ada.Strings.Hash, "=", Adi.Image."=");
+
+   View_H    : Html_View_Handle;
+   Address_H : Adi.Widget.Text_Input.Text_Input_Handle;
+   Status_H  : Adi.Widget.Label.Label_Handle;
+   Back_H, Forward_H, Reload_H : Adi.Widget.Button.Button_Handle;
+   Spinner_H : Adi.Widget.RLottie.RLottie_Handle;
+   --  Whether the Reload button shows Stop.
+   Showing_Stop : Boolean := False;
+
+   --  Every navigation is a new generation; what arrives for an older
+   --  one is dropped.
+   Generation : Natural := 0;
+
+   History  : String_Vectors.Vector;
+   Position : Natural := 0;
+   --  Where the history stood before the navigation in flight, so Stop
+   --  can put it back; and whether that navigation added an entry.
+   Prev_Position : Natural := 0;
+   Added_Entry   : Boolean := False;
+
+   --  The page shown: its address, the base of what it refers to, and
+   --  its source, set again once its stylesheets are in.
+   Current_URL : Unbounded_String;
+   Source      : Unbounded_String;
+   Loading     : Boolean := False;
+   --  What the status line says of the page itself, ahead of how its
+   --  resources are coming along; and whether it failed outright.
+   Page_Note   : Unbounded_String;
+   Page_Failed : Boolean := False;
+   --  Stopped: the page asks for nothing more until the next navigation.
+   Stopped     : Boolean := False;
+   --  Images in since the last layout, and when that was.
+   Relayout_Due  : Boolean := False;
+   Last_Relayout : Ada.Real_Time.Time := Ada.Real_Time.Clock;
+
+   Sheets         : Sheet_Maps.Map;
+   Sheets_Waiting : String_Sets.Set;
+   Images         : Image_Maps.Map;
+   Images_Waiting : String_Sets.Set;
+   Images_Failed  : String_Sets.Set;
+   Requested      : Natural := 0;
+   --  Bytes the page's resources brought, and the most those still on
+   --  their way may bring: a request is charged its kind's limit until
+   --  it is back.
+   Page_Bytes     : Natural := 0;
+   Reserved       : Natural := 0;
+
+   --  What the status line's icon says.
+   type Status_Kind is (Neutral, Secure, Insecure, Failure);
+
+   procedure Set_Status (Text : String; Kind : Status_Kind := Neutral) is
+   begin
+      Adi.Widget.Label.Set_Text (Status_H, Text);
+      Adi.Widget.Label.Set_Icon
+        (Status_H,
+         Adi.Assets.Get_Image
+           (case Kind is
+               when Neutral  => "icons.svg?id=info",
+               when Secure   => "icons.svg?id=lock",
+               when Insecure => "icons.svg?id=lock_open",
+               when Failure  => "icons.svg?id=error"));
+   end Set_Status;
+
+   function Busy return Boolean is
+     (Loading or else not Sheets_Waiting.Is_Empty or else not Images_Waiting.Is_Empty);
+
+   procedure Update_Buttons is
+   begin
+      --  Reload is Stop while anything loads, and the spinner turns.
+      if Busy /= Showing_Stop then
+         Showing_Stop := Busy;
+         Adi.Widget.Button.Set_Icon
+           (Reload_H, Adi.Assets.Get_Image
+                        (if Busy then "icons.svg?id=stop" else "icons.svg?id=reload"));
+         Adi.Widget.Set_Visible (Adi.Widget.RLottie."+" (Spinner_H), Busy);
+         if Busy then
+            Adi.Widget.RLottie.Start (Spinner_H);
+         else
+            Adi.Widget.RLottie.Stop (Spinner_H);
+         end if;
+      end if;
+      Adi.Widget.Set_Disabled (Adi.Widget.Button."+" (Back_H), Position <= 1);
+      Adi.Widget.Set_Disabled
+        (Adi.Widget.Button."+" (Forward_H), Position >= Natural (History.Length));
+      Adi.Widget.Set_Disabled (Adi.Widget.Button."+" (Reload_H), Position = 0 and then not Busy);
+   end Update_Buttons;
+
+   function Security_Note return String is
+     (if Browser_URLs.Scheme_Of (To_String (Current_URL)) = "https" then ""
+      else "  -  Not secure: this page came over plain http.");
+
+   function Page_Kind return Status_Kind is
+     (if Page_Failed then Failure
+      elsif Browser_URLs.Scheme_Of (To_String (Current_URL)) = "https" then Secure
+      else Insecure);
+
+   --  Stylesheets and images still on their way, for the status line.
+   function Progress return String is
+     (if Sheets_Waiting.Is_Empty and then Images_Waiting.Is_Empty then "Done."
+      else "Loading" & Natural'Image (Natural (Sheets_Waiting.Length + Images_Waiting.Length))
+           & " more resources...");
+
+   procedure Display (HTML : String) is
+   begin
+      Source := To_Unbounded_String (HTML);
+      Set_HTML (View_H, HTML);
+   end Display;
+
+   ---------------------------------------------------------------------------
+   --  What the view asks for while it parses and lays out a page.
+   ---------------------------------------------------------------------------
+
+   --  Whether the page may ask for one more resource of Kind at URL: not
+   --  while it is being replaced, within its counts and bytes, and not
+   --  into a private network from a public page.
+   function May_Request (Kind : Browser_Net.Request_Kind; URL : String) return Boolean is
+     (not Loading
+      and then not Stopped
+      and then Browser_URLs.Is_Web (URL)
+      and then (Browser_URLs.Is_Private (To_String (Current_URL))
+                or else not Browser_URLs.Is_Private (URL))
+      and then Requested < Max_Stylesheets + Max_Images
+      and then Page_Bytes + Reserved + Browser_Net.Limit (Kind) <= Max_Page_Bytes);
+
+   procedure Request (Kind : Browser_Net.Request_Kind; URL : String) is
+   begin
+      Requested := Requested + 1;
+      Reserved := Reserved + Browser_Net.Limit (Kind);
+      Browser_Net.Request
+        (Kind, URL, Generation,
+         Allow_Private => Browser_URLs.Is_Private (To_String (Current_URL)));
+   end Request;
+
+   --  A request of Kind is back with Bytes.
+   procedure Returned (Kind : Browser_Net.Request_Kind; Bytes : Natural) is
+   begin
+      Reserved := Reserved - Natural'Min (Reserved, Browser_Net.Limit (Kind));
+      Page_Bytes := Page_Bytes + Bytes;
+   end Returned;
+
+   function Load_Resource (Self : Html_View_Handle; URI : String) return String is
+      pragma Unreferenced (Self);
+      URL : constant String := Browser_URLs.Resolve (To_String (Current_URL), URI);
+   begin
+      if Sheets.Contains (URL) then
+         return Sheets.Element (URL);
+      elsif not Sheets_Waiting.Contains (URL)
+        and then Natural (Sheets.Length + Sheets_Waiting.Length) < Max_Stylesheets
+        and then May_Request (Browser_Net.Stylesheet, URL)
+      then
+         Sheets_Waiting.Include (URL);
+         Request (Browser_Net.Stylesheet, URL);
+      end if;
+      return "";
+   end Load_Resource;
+
+   function Load_Asset (Self : Html_View_Handle; URI : String) return Adi.Image.Image_Handle is
+      pragma Unreferenced (Self);
+      URL : constant String := Browser_URLs.Resolve (To_String (Current_URL), URI);
+   begin
+      if Images.Contains (URL) then
+         return Adi.Image.To_Handle (Images.Element (URL));
+      elsif not Images_Waiting.Contains (URL)
+        and then not Images_Failed.Contains (URL)
+        and then Natural (Images.Length + Images_Waiting.Length + Images_Failed.Length)
+                   < Max_Images
+        and then May_Request (Browser_Net.Image, URL)
+      then
+         Images_Waiting.Include (URL);
+         Request (Browser_Net.Image, URL);
+      end if;
+      return Adi.Image.Null_Image_Handle;
+   end Load_Asset;
+
+   procedure Link_Clicked (Self : Html_View_Handle; Href : String) is
+      pragma Unreferenced (Self);
+      URL : constant String := Browser_URLs.Resolve (To_String (Current_URL), Href);
+   begin
+      if Browser_URLs.Without_Fragment (URL)
+           = Browser_URLs.Without_Fragment (To_String (Current_URL))
+        and then URL /= Browser_URLs.Without_Fragment (URL)
+      then
+         Set_Status ("Links within a page are not followed yet.");
+      elsif not Browser_URLs.Is_Web (URL) then
+         Set_Status ("Blocked a link to " & Browser_URLs.Scheme_Of (URL)
+                     & ": only http and https addresses are opened.", Failure);
+      else
+         Go_To (URL);
+      end if;
+   end Link_Clicked;
+
+   ---------------------------------------------------------------------------
+   --  What the network brings back.
+   ---------------------------------------------------------------------------
+
+   function Decode_Image (R : Browser_Net.Result; Owner : out Adi.Image.Image_Owner) return Boolean is
+      Media : constant String :=
+        Browser_Pages.Media_Type_Of (To_String (R.Content_Type));
+      Data  : constant String := To_String (R.Data);
+   begin
+      Owner := Adi.Image.Null_Image_Owner;
+      if not R.OK or else R.Status not in 200 .. 299 or else Data'Length = 0 then
+         return False;
+      end if;
+      if not Browser_Pages.Size_Acceptable (Data, Browser_Pages.Sniff_Image (Data, Media)) then
+         return False;
+      end if;
+      case Browser_Pages.Sniff_Image (Data, Media) is
+         when Browser_Pages.None =>
+            return False;
+         when Browser_Pages.SVG =>
+            Owner := Adi.Image.Load_SVG_From_String (Browser_Pages.To_UTF8 (Data, ""));
+         when Browser_Pages.Raster =>
+            Owner := Adi.Image.Load_From_Memory
+              (Data'Address, System.Storage_Elements.Storage_Count (Data'Length));
+      end case;
+      return Adi.Image.Is_Valid (Adi.Image.To_Handle (Owner));
+   end Decode_Image;
+
+   procedure Show_Page (R : Browser_Net.Result) is
+      Media   : constant String := Browser_Pages.Media_Type_Of (To_String (R.Content_Type));
+      Charset : constant String := Browser_Pages.Charset_Of (To_String (R.Content_Type));
+      Final   : constant String := To_String (R.Final_URL);
+      Old_Images : Image_Maps.Map;
+   begin
+      Current_URL := R.Final_URL;
+      if Position > 0 then
+         History.Replace_Element (Position, Final);
+      end if;
+      Adi.Widget.Text_Input.Set_Text (Address_H, Final);
+
+      --  The old page's images go once the view lets go of them.
+      Image_Maps.Move (Old_Images, Images);
+      Sheets.Clear;
+      Sheets_Waiting.Clear;
+      Images_Waiting.Clear;
+      Images_Failed.Clear;
+      Requested := 0;
+      Reserved := 0;
+      Page_Bytes := Length (R.Data);
+
+      if Media in "text/html" | "application/xhtml+xml" | "" then
+         Display (Browser_Pages.To_UTF8 (To_String (R.Data), Charset));
+      elsif Media = "text/plain" then
+         Display (Browser_Pages.Text_Page (Browser_Pages.To_UTF8 (To_String (R.Data), Charset)));
+      elsif Media'Length > 6 and then Media (Media'First .. Media'First + 5) = "image/" then
+         declare
+            Owner : Adi.Image.Image_Owner;
+         begin
+            if Decode_Image (R, Owner) then
+               Images.Include (Final, Owner);
+               Display ("<p style='text-align: center'><img src=""" & Browser_Pages.Escape (Final)
+                        & """></p>");
+            else
+               Display (Browser_Pages.Message_Page
+                          ("This image cannot be shown",
+                           "It is not a PNG, JPEG, GIF or SVG image, or it is damaged."));
+            end if;
+         end;
+      else
+         Display (Browser_Pages.Message_Page
+                    ("This page cannot be shown",
+                     "The server sent " & Media & ", which this browser does not display."));
+      end if;
+      Old_Images.Clear;
+
+      Page_Failed := False;
+      Page_Note := To_Unbounded_String
+        (if R.Status >= 400 then "HTTP" & Natural'Image (R.Status) & ".  " else "");
+   end Show_Page;
+
+   --  Runs on the main thread when results are waiting.
+   procedure Take_Results is
+      R : Browser_Net.Result;
+      Images_Arrived : Boolean := False;
+      Sheets_Arrived : Boolean := False;
+   begin
+      while Browser_Net.Take (R) loop
+         if R.Generation = Generation then
+            case R.Kind is
+               when Browser_Net.Page =>
+                  Loading := False;
+                  if R.OK then
+                     Show_Page (R);
+                  else
+                     --  The page that failed is the one shown now, with
+                     --  its reason.
+                     Current_URL := R.URL;
+                     Display (Browser_Pages.Message_Page
+                                ("This page cannot be opened", To_String (R.Error)));
+                     Page_Failed := True;
+                     Page_Note := To_Unbounded_String ("Failed: " & To_String (R.Error));
+                  end if;
+
+               when Browser_Net.Stylesheet =>
+                  Sheets_Waiting.Exclude (To_String (R.URL));
+                  Returned (R.Kind, Length (R.Data));
+                  if R.OK and then R.Status in 200 .. 299
+                    and then Browser_Pages.Media_Type_Of (To_String (R.Content_Type))
+                             in "text/css" | ""
+                  then
+                     Sheets.Include
+                       (To_String (R.URL),
+                        Browser_Pages.To_UTF8
+                          (To_String (R.Data),
+                           Browser_Pages.Charset_Of (To_String (R.Content_Type))));
+                     Sheets_Arrived := True;
+                  else
+                     --  Asked for no more: an empty sheet answers it.
+                     Sheets.Include (To_String (R.URL), "");
+                  end if;
+
+               when Browser_Net.Image =>
+                  Images_Waiting.Exclude (To_String (R.URL));
+                  Returned (R.Kind, Length (R.Data));
+                  declare
+                     Owner : Adi.Image.Image_Owner;
+                  begin
+                     if Decode_Image (R, Owner) then
+                        Images.Include (To_String (R.URL), Owner);
+                        Images_Arrived := True;
+                     else
+                        Images_Failed.Include (To_String (R.URL));
+                     end if;
+                  end;
+            end case;
+         end if;
+      end loop;
+
+      --  The page parsed before its sheets were in: once the last one
+      --  is, parse it again with them. Its images are kept.
+      if Sheets_Arrived and then Sheets_Waiting.Is_Empty then
+         Set_HTML (View_H, To_String (Source));
+         Relayout_Due := False;
+      elsif Images_Arrived then
+         Relayout_Due := True;
+         Tick (Adi.Window.Null_Window_Handle);
+      end if;
+
+      if not Loading then
+         Set_Status ((if Page_Failed then To_String (Page_Note)
+                      else To_String (Page_Note) & Progress & Security_Note),
+                     Page_Kind);
+      end if;
+      Update_Buttons;
+   end Take_Results;
+
+   procedure Tick (W : Adi.Window.Window_Handle) is
+      pragma Unreferenced (W);
+      use type Ada.Real_Time.Time;
+      use type Ada.Real_Time.Time_Span;
+      Now : constant Ada.Real_Time.Time := Ada.Real_Time.Clock;
+   begin
+      if Relayout_Due
+        and then (Images_Waiting.Is_Empty
+                  or else Now - Last_Relayout >= Ada.Real_Time.To_Time_Span (Relayout_Interval))
+      then
+         Assets_Changed (View_H);
+         Relayout_Due := False;
+         Last_Relayout := Now;
+      end if;
+   end Tick;
+
+   ---------------------------------------------------------------------------
+   --  Navigation.
+   ---------------------------------------------------------------------------
+
+   type Navigation is (New_Entry, Traverse);
+
+   --  From is where the history stood before this navigation.
+   procedure Navigate (URL : String; How : Navigation; From : Natural) is
+   begin
+      if not Browser_URLs.Is_Web (URL) then
+         Set_Status ("Only http and https addresses are opened.", Failure);
+         return;
+      end if;
+
+      Generation := Generation + 1;
+      Browser_Net.Cancel_Before (Generation);
+      Loading := True;
+      Stopped := False;
+      Prev_Position := From;
+      Added_Entry := How = New_Entry;
+
+      if How = New_Entry then
+         while Natural (History.Length) > Position loop
+            History.Delete_Last;
+         end loop;
+         History.Append (URL);
+         Position := Natural (History.Length);
+      end if;
+
+      --  What the old page still waits for will not come.
+      Sheets_Waiting.Clear;
+      Images_Waiting.Clear;
+
+      Adi.Widget.Text_Input.Set_Text (Address_H, URL);
+      Set_Status ("Loading " & URL & " ...");
+      Browser_Net.Request
+        (Browser_Net.Page, URL, Generation,
+         Allow_Private => Browser_URLs.Is_Private (URL));
+      Update_Buttons;
+   end Navigate;
+
+   procedure Go_To (URL : String) is
+   begin
+      Navigate (URL, New_Entry, From => Position);
+   end Go_To;
+
+   procedure Go_To_Typed is
+      URL : constant String :=
+        Browser_URLs.From_Input (Adi.Widget.Text_Input.Get_Text (Address_H));
+   begin
+      if URL = "" then
+         Set_Status ("That is not an address.", Failure);
+      else
+         Go_To (URL);
+      end if;
+   end Go_To_Typed;
+
+   procedure Back is
+   begin
+      if Position > 1 then
+         Position := Position - 1;
+         Navigate (History (Position), Traverse, From => Position + 1);
+      end if;
+   end Back;
+
+   procedure Forward is
+   begin
+      if Position < Natural (History.Length) then
+         Position := Position + 1;
+         Navigate (History (Position), Traverse, From => Position - 1);
+      end if;
+   end Forward;
+
+   procedure Reload is
+   begin
+      if Position > 0 then
+         Navigate (History (Position), Traverse, From => Position);
+      end if;
+   end Reload;
+
+   procedure Stop is
+   begin
+      if not Busy then
+         return;
+      end if;
+      Generation := Generation + 1;
+      Browser_Net.Cancel_Before (Generation);
+      Sheets_Waiting.Clear;
+      Images_Waiting.Clear;
+      Stopped := True;
+
+      --  The page asked for never came: back to the one shown.
+      if Loading then
+         Loading := False;
+         if Added_Entry and then Position > 0 then
+            History.Delete (Position);
+         end if;
+         Position := Prev_Position;
+         Adi.Widget.Text_Input.Set_Text (Address_H, To_String (Current_URL));
+      end if;
+
+      Set_Status ("Stopped.", (if Position = 0 then Neutral else Page_Kind));
+      Update_Buttons;
+   end Stop;
+
+   procedure Show_Start is
+   begin
+      Display
+        ("<div style='margin: 40px auto; max-width: 620px'>"
+         & "<h1>Adi Browser</h1>"
+         & "<p>A small browser: Adi's HTML view over the AHT client. Type an address "
+         & "above and press <b>Go</b>.</p>"
+         & "<p>It opens http and https pages, with their stylesheets and their PNG, "
+         & "JPEG, GIF and SVG images. It runs no scripts, sends no cookies, verifies "
+         & "every certificate, and caps what a page may bring.</p>"
+         & "<p>Try <a href='https://example.com/'>example.com</a>.</p></div>");
+      Set_Status ("Ready.");
+   end Show_Start;
+
+   procedure On_Back (W : Adi.Widget.Widget_Handle) is
+      pragma Unreferenced (W);
+   begin
+      Back;
+   end On_Back;
+
+   procedure On_Forward (W : Adi.Widget.Widget_Handle) is
+      pragma Unreferenced (W);
+   begin
+      Forward;
+   end On_Forward;
+
+   procedure On_Reload (W : Adi.Widget.Widget_Handle) is
+      pragma Unreferenced (W);
+   begin
+      if Busy then
+         Stop;
+      else
+         Reload;
+      end if;
+   end On_Reload;
+
+   procedure On_Go (W : Adi.Widget.Widget_Handle) is
+      pragma Unreferenced (W);
+   begin
+      Go_To_Typed;
+   end On_Go;
+
+
+   procedure Attach
+     (View    : Html_View_Handle;
+      Address : Adi.Widget.Text_Input.Text_Input_Handle;
+      Status  : Adi.Widget.Label.Label_Handle;
+      Back, Forward, Reload : Adi.Widget.Button.Button_Handle;
+      Spinner : Adi.Widget.RLottie.RLottie_Handle;
+      Default_CSS : String) is
+   begin
+      Spinner_H := Spinner;
+      Adi.Widget.Set_Visible (Adi.Widget.RLottie."+" (Spinner_H), False);
+      View_H := View;
+      Address_H := Address;
+      Status_H := Status;
+      Back_H := Back;
+      Forward_H := Forward;
+      Reload_H := Reload;
+
+      Set_Default_Stylesheet_String (View_H, Default_CSS);
+      Set_On_Load_Asset (View_H, Load_Asset'Access);
+      Set_On_Load_Resource (View_H, Load_Resource'Access);
+      Connect_Link_Click (View_H, Link_Clicked'Access);
+      Browser_Net.Start (Take_Results'Access);
+      Update_Buttons;
+   end Attach;
+
+end Browser_Session;

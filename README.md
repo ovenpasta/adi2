@@ -208,6 +208,22 @@ How the widget works, and the other ways to hand it a surface —
 Direct3D, Vulkan, or plain CPU pixels — in
 [`docs/texture_view.md`](docs/texture_view.md).
 
+### `browser`
+
+![adi_browser](extras/browser/screenshot.png)
+
+A small web browser: the HTML view over [AHT](https://github.com/ovenpasta/aht), with an address bar, back, forward, and reload that turns into stop while a page loads, and a status line. It opens http and https pages with their stylesheets and PNG, JPEG, GIF and SVG images, fetched off the main thread.
+
+It runs no scripts and sends no cookies. Only http and https are fetched or followed; certificates are always verified; redirects stop at five; a page, its sheets and its images are each capped in size and number; images are decoded only when their type and their first bytes agree. Linux and macOS, as AHT is.
+
+```bash
+cd extras/browser
+./gen.sh
+alr build
+./bin/adi_browser https://example.com/
+./bin/browser_tests
+```
+
 ---
 
 ## Roadmap

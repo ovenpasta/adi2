@@ -3,7 +3,11 @@
 
 pragma Ada_2022;
 
+with Ada.Containers.Indefinite_Hashed_Maps;
+with Ada.Containers.Vectors;
 with Ada.Finalization;
+with Ada.Strings.Hash;
+with Ada.Strings.Unbounded;
 
 with Adi.CSS_Styles;
 with Adi.Handle_Store;
@@ -14,6 +18,33 @@ package Adi.CSS_Parser is
    pragma Elaborate_Body;
 
    type Selector_Kind is (Tag_Selector, Class_Selector, Id_Selector);
+
+   --  Custom properties by name, their values as written.
+   package Custom_Property_Maps is new Ada.Containers.Indefinite_Hashed_Maps
+     (Key_Type        => String,
+      Element_Type    => Ada.Strings.Unbounded.Unbounded_String,
+      Hash            => Ada.Strings.Hash,
+      Equivalent_Keys => "=",
+      "="             => Ada.Strings.Unbounded."=");
+
+   --  Text with each var() in it replaced by Values' value for its name,
+   --  else by its fallback; one with neither stays as written. A value
+   --  that names others is replaced in turn, ten deep at most.
+   function Substitute_Vars
+     (Text : String; Values : Custom_Property_Maps.Map) return String;
+
+   --  A declaration as written, its !important dropped.
+   type Declaration is record
+      Name  : Ada.Strings.Unbounded.Unbounded_String;
+      Value : Ada.Strings.Unbounded.Unbounded_String;
+   end record;
+
+   package Declaration_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Declaration);
+
+   --  Name: Value as a document's rule reads it; a declaration it drops
+   --  is no rule.
+   function Declaration_Rules (Name, Value : String) return Adi.CSS_Styles.Style_Rules;
 
    type Stylesheet_Metadata is record
       Has_Root_Style     : Boolean := False;
@@ -200,6 +231,20 @@ package Adi.CSS_Parser is
    --  follow the rest of its block as a rule of their own.
    function Written_Important (Sheet : Rule_Sheet; Index : Positive) return Boolean
      with Pre => Index <= Written_Count (Sheet);
+   --  The rule's custom properties (--name: value), and, for a rule one
+   --  of whose declarations names a var(), every other declaration of it,
+   --  as written, in order: the document holding the element a rule
+   --  matches resolves them, which a sheet alone cannot.
+   --  Only a document's sheet keeps them; :root is one of its rules,
+   --  and @property gives initial values (Initial_Values).
+   function Written_Customs (Sheet : Rule_Sheet; Index : Positive)
+     return Declaration_Vectors.Vector
+     with Pre => Index <= Written_Count (Sheet);
+   function Written_Pending (Sheet : Rule_Sheet; Index : Positive)
+     return Declaration_Vectors.Vector
+     with Pre => Index <= Written_Count (Sheet);
+   --  The initial values @property rules give custom properties.
+   function Initial_Values (Sheet : Rule_Sheet) return Custom_Property_Maps.Map;
 
 private
 

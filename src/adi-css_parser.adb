@@ -129,11 +129,7 @@ package body Adi.CSS_Parser is
 
    --  Custom properties by name: a sheet may define thousands, and each
    --  var() looks one up.
-   package Variable_Maps is new Ada.Containers.Indefinite_Hashed_Maps
-     (Key_Type        => String,
-      Element_Type    => Unbounded_String,
-      Hash            => Ada.Strings.Hash,
-      Equivalent_Keys => "=");
+   package Variable_Maps renames Custom_Property_Maps;
 
    --  Where a selector sits in Selectors, by its lowered and trimmed
    --  name. One map per kind, so a lookup hashes the name as given
@@ -180,6 +176,9 @@ package body Adi.CSS_Parser is
       --  The block's !important declarations, which a parse keeping
       --  every selector holds as a rule of their own after the rest.
       Important : Boolean := False;
+      --  Kept as written by a parse keeping every selector: its custom
+      --  properties, and its declarations that name a var().
+      Customs, Pending : Declaration_Vectors.Vector;
    end record;
 
    package Parsed_Rule_Vectors is new Ada.Containers.Indefinite_Vectors
@@ -214,6 +213,7 @@ package body Adi.CSS_Parser is
       Selector  : Unbounded_String;
       Rules     : Rule_Slots;
       Important : Boolean := False;
+      Customs, Pending : Declaration_Vectors.Vector;
    end record;
 
    package Written_Rule_Vectors is new Ada.Containers.Vectors
@@ -227,6 +227,7 @@ package body Adi.CSS_Parser is
       Has_Root_Size : Boolean := False;
       Root_Size     : Length_Value := Default_Font_Size;
       Last_Error    : Unbounded_String;
+      Initial       : Custom_Property_Maps.Map;
    end record;
 
    type Stylesheet_Impl_Ptr is access all Stylesheet_Impl;
@@ -5477,8 +5478,20 @@ package body Adi.CSS_Parser is
       Intern_Root  : Boolean;
       Keep_All     : Boolean) return Boolean
    is
+      --  A document's custom properties are its elements', resolved
+      --  where they apply: its sheet keeps them as written.
+      function Document_Text return String is
+         Step1 : constant String := Strip_Comments (CSS);
+      begin
+         Out_Vars.Clear;
+         Out_Metadata := (others => <>);
+         Collect_At_Property_Defaults (Step1, Out_Vars);
+         return Extract_At_Property_Blocks (Step1);
+      end Document_Text;
+
       Clean : constant String :=
-        Preprocess_Custom_Properties (CSS, Out_Vars, Out_Metadata, Intern_Root);
+        (if Keep_All then Document_Text
+         else Preprocess_Custom_Properties (CSS, Out_Vars, Out_Metadata, Intern_Root));
       Pos : Natural := (if Clean'Length = 0 then 0 else Clean'First);
    begin
       Out_Rules.Clear;
@@ -5638,6 +5651,12 @@ package body Adi.CSS_Parser is
                               Decl_Pos : Positive := Props_Block'First;
                               Weighty  : Parsed_Rule := Rule;
                               Weighty_Count : Natural := 0;
+                              --  Every declaration but the custom ones, in
+                              --  order: a block naming a var() is read
+                              --  whole where it applies, so the last
+                              --  declaration of a property still wins.
+                              Rule_All, Weighty_All : Declaration_Vectors.Vector;
+                              Rule_Var, Weighty_Var : Boolean := False;
                            begin
                               Weighty.Important := True;
                               while Decl_Pos <= Props_Block'Last loop
@@ -5677,16 +5696,42 @@ package body Adi.CSS_Parser is
                                                 & "' has no effect in a widget stylesheet;"
                                                 & " the declaration applies without it");
                                           end if;
-                                          if Bang > 0 and then Keep_All then
-                                             Weighty_Count := Weighty_Count + 1;
-                                             Apply_Declaration
-                                               (Weighty.Style, Sel_Text,
-                                                Trimmed (Decl (Decl'First .. Sep - 1)), Plain);
-                                          else
-                                             Apply_Declaration
-                                               (Rule.Style, Sel_Text,
-                                                Trimmed (Decl (Decl'First .. Sep - 1)), Plain);
-                                          end if;
+                                          declare
+                                             Name : constant String :=
+                                               Trimmed (Decl (Decl'First .. Sep - 1));
+                                             Custom : constant Boolean :=
+                                               Keep_All and then Name'Length > 2
+                                               and then Name (Name'First .. Name'First + 1) = "--";
+                                             Uses_Var : constant Boolean :=
+                                               Keep_All and then Fix.Index (Lower (Plain), "var(") > 0;
+                                             Kept : constant Declaration :=
+                                               (Name  => To_Unbounded_String
+                                                           (if Custom then Name else Lower (Name)),
+                                                Value => To_Unbounded_String (Plain));
+                                          begin
+                                             if Bang > 0 and then Keep_All then
+                                                Weighty_Count := Weighty_Count + 1;
+                                                if Custom then
+                                                   Weighty.Customs.Append (Kept);
+                                                else
+                                                   Weighty_All.Append (Kept);
+                                                   Weighty_Var := Weighty_Var or else Uses_Var;
+                                                   if not Uses_Var then
+                                                      Apply_Declaration (Weighty.Style, Sel_Text, Name, Plain);
+                                                   end if;
+                                                end if;
+                                             elsif Custom then
+                                                Rule.Customs.Append (Kept);
+                                             else
+                                                if Keep_All then
+                                                   Rule_All.Append (Kept);
+                                                   Rule_Var := Rule_Var or else Uses_Var;
+                                                end if;
+                                                if not Uses_Var then
+                                                   Apply_Declaration (Rule.Style, Sel_Text, Name, Plain);
+                                                end if;
+                                             end if;
+                                          end;
                                        end;
                                     end if;
 
@@ -5698,6 +5743,12 @@ package body Adi.CSS_Parser is
                                  end;
                               end loop;
 
+                              if Rule_Var then
+                                 Rule.Pending := Rule_All;
+                              end if;
+                              if Weighty_Var then
+                                 Weighty.Pending := Weighty_All;
+                              end if;
                               Out_Rules.Append (Rule);
                               if Weighty_Count > 0 then
                                  Out_Rules.Append (Weighty);
@@ -6424,10 +6475,15 @@ package body Adi.CSS_Parser is
       Sheet.Data.Last_Error := Null_Unbounded_String;
       Sheet.Data.Has_Root_Size := Metadata.Has_Root_Font_Size;
       Sheet.Data.Root_Size     := Metadata.Root_Font_Size;
+      Sheet.Data.Initial       := Vars;
 
       for R of Parsed loop
          Sheet.Data.Written.Append
-           (Written_Rule'(Selector => R.Text, Rules => R.Style, Important => R.Important));
+           (Written_Rule'(Selector  => R.Text,
+                          Rules     => R.Style,
+                          Important => R.Important,
+                          Customs   => R.Customs,
+                          Pending   => R.Pending));
       end loop;
 
       for R of Parsed loop
@@ -6506,6 +6562,37 @@ package body Adi.CSS_Parser is
 
    function Written_Important (Sheet : Rule_Sheet; Index : Positive) return Boolean is
      (Sheet.Data.Written (Index).Important);
+
+   function Written_Customs (Sheet : Rule_Sheet; Index : Positive)
+     return Declaration_Vectors.Vector is (Sheet.Data.Written (Index).Customs);
+
+   function Written_Pending (Sheet : Rule_Sheet; Index : Positive)
+     return Declaration_Vectors.Vector is (Sheet.Data.Written (Index).Pending);
+
+   function Initial_Values (Sheet : Rule_Sheet) return Custom_Property_Maps.Map is
+     (if Sheet.Data = null then Custom_Property_Maps.Empty_Map else Sheet.Data.Initial);
+
+   function Substitute_Vars
+     (Text : String; Values : Custom_Property_Maps.Map) return String is
+     (Resolve_Var_References (Text, Values));
+
+   function Declaration_Rules (Name, Value : String) return Style_Rules is
+      Slots         : Rule_Slots;
+      Was_Document  : constant Boolean := Document_Sheet;
+      Was_Reporting : constant Boolean := Reporting;
+   begin
+      Document_Sheet := True;
+      Reporting := False;
+      Apply_Declaration (Slots, "", Name, Value);
+      Document_Sheet := Was_Document;
+      Reporting := Was_Reporting;
+      return Rules_Of (Slots);
+   exception
+      when others =>
+         Document_Sheet := Was_Document;
+         Reporting := Was_Reporting;
+         raise;
+   end Declaration_Rules;
 
 begin
    Adi.Widget.Window_Bridge.Install_Destroy_Notice

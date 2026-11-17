@@ -2942,6 +2942,134 @@ procedure Html_View_Test is
       New_Line;
    end Test_Pseudo_Elements;
 
+   procedure Test_Custom_Properties is
+      use type Adi.Core.Pixel_Type;
+      W : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+
+      procedure Load (CSS, Body_HTML : String) is
+      begin
+         Adi.Widget.Html_View.Set_HTML
+           (W, "<style>body { margin: 0; font-size: 16px; line-height: 1.0; } p { margin: 0; }"
+               & " .box { height: 5px; }" & CSS & "</style>" & Body_HTML);
+         Adi.Widget.Build_Items (+W);
+      end Load;
+
+      function Panel (R, G, B : Natural) return Adi.Core.Rectangle is
+      begin
+         for I in 1 .. Adi.Widget.Item_Count (+W) loop
+            declare
+               It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, I);
+            begin
+               if Adi.Widget."=" (It.Kind, Adi.Widget.Panel_Item)
+                 and then It.Has_Style_Override
+                 and then Adi.CSS_Styles."="
+                   (Ref (It.Style_Override).Background_Color, Adi.CSS_Styles.RGB (R, G, B))
+               then
+                  return It.Geometry;
+               end if;
+            end;
+         end loop;
+         return (0.0, 0.0, -1.0, 0.0);
+      end Panel;
+
+      function Near (A, B : Adi.Core.Pixel_Type) return Boolean is (abs (A - B) < 1.0);
+   begin
+      Put_Line ("Test: custom properties");
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
+
+      Load (":root { --paint: rgb(1, 2, 3); } .a { background: var(--paint); }",
+            "<div class='a box'></div>");
+      Assert (Panel (1, 2, 3).Width > 0.0, "a :root property reaches every element");
+
+      Load (".outer { --w: 120px; } .w { width: var(--w); background: rgb(4, 5, 6); }"
+            & " .narrow { --w: 50px; } .n { width: var(--w); background: rgb(7, 8, 9); }",
+            "<div class='outer'><div><div class='w box'></div></div>"
+            & "<div class='narrow'><div class='n box'></div></div></div>");
+      Assert (Near (Panel (4, 5, 6).Width, 120.0), "an ancestor's property is inherited:"
+              & Panel (4, 5, 6).Width'Image);
+      Assert (Near (Panel (7, 8, 9).Width, 50.0), "and a nearer one overrides it");
+
+      Load (".w { width: var(--w); background: rgb(4, 5, 6); }",
+            "<div style='--w: 70px'><div class='w box'></div></div>");
+      Assert (Near (Panel (4, 5, 6).Width, 70.0), "a style attribute declares one");
+
+      Load (".w { width: var(--missing, 33px); background: rgb(4, 5, 6); }"
+            & " .c { --a: var(--b); --b: var(--a); width: var(--a, 44px); background: rgb(7, 8, 9); }",
+            "<div class='w box'></div><div class='c box'></div>");
+      Assert (Near (Panel (4, 5, 6).Width, 33.0), "a missing one takes the fallback");
+      Assert (Near (Panel (7, 8, 9).Width, 44.0), "so does one in a cycle");
+
+      Load (".w { --x: 10px; --y: calc(var(--x) * 3); width: var(--y); background: rgb(4, 5, 6); }",
+            "<div class='w box'></div>");
+      Assert (Near (Panel (4, 5, 6).Width, 30.0), "a value names another, calc() and all:"
+              & Panel (4, 5, 6).Width'Image);
+
+      Load (".w { --w: 90px; width: 20px; width: var(--nope); background: rgb(4, 5, 6); }"
+            & " .s { --w: 80px; width: var(--w) !important; background: rgb(7, 8, 9); }",
+            "<div class='w box'></div><div class='s box' style='width: 10px'></div>");
+      Assert (Near (Panel (4, 5, 6).Width, 600.0),
+              "one that does not settle is unset, not the width before it:"
+              & Panel (4, 5, 6).Width'Image);
+      Assert (Near (Panel (7, 8, 9).Width, 80.0), "!important holds with a var()");
+
+      --  An image's max-width, and what a percentage one asks of a flex
+      --  item's minimum.
+      Load (".n { width: 100px; } svg { max-width: 100%; }"
+            & " .f { display: flex; } .i { flex: 1; background: rgb(4, 5, 6); }",
+            "<div class='n'><svg width='400' height='200'><rect width='400' height='200'/></svg></div>"
+            & "<div class='f'><div class='i box'><svg width='2000' height='10'>"
+            & "<rect width='2000' height='10'/></svg></div></div>");
+      declare
+         First : constant Natural := Find_First_Image_Item_Index (W);
+         G     : constant Adi.Core.Rectangle :=
+           (if First = 0 then (0.0, 0.0, 0.0, 0.0) else Adi.Widget.Get_Item (+W, First).Geometry);
+      begin
+         Assert (Near (G.Width, 100.0) and then Near (G.Height, 50.0),
+                 "max-width caps an image, keeping its ratio:" & G.Width'Image & G.Height'Image);
+      end;
+      Assert (Panel (4, 5, 6).Width <= 600.5,
+              "a wide image does not widen the flex item it sits in:" & Panel (4, 5, 6).Width'Image);
+
+      Load (".o { --x: 70px; width: var(--x); width: 15px; background: rgb(4, 5, 6); }"
+            & " .r { --c: red; width: 20px; width: var(--c); background: rgb(7, 8, 9); }",
+            "<div class='o box'></div><div class='r box'></div>");
+      Assert (Near (Panel (4, 5, 6).Width, 15.0),
+              "the last declaration of a property wins, var() or not:" & Panel (4, 5, 6).Width'Image);
+      Assert (Near (Panel (7, 8, 9).Width, 20.0),
+              "one that reads as nothing once replaced is dropped, as one Adi cannot read:"
+              & Panel (7, 8, 9).Width'Image);
+
+      Load (".w { --a: var(--missing); --b: var(--a, 55px); --z: var(--a, 66px);"
+            & " width: var(--b); background: rgb(4, 5, 6); }"
+            & " .p { --a: 11px; } .q { --a: var(--a-self-cycle); --a-self-cycle: var(--a);"
+            & " width: var(--a); background: rgb(7, 8, 9); }",
+            "<div class='w box'></div><div class='p'><div class='q box'></div></div>");
+      Assert (Near (Panel (4, 5, 6).Width, 55.0),
+              "an invalid property makes another fall back, whatever order they hash in:"
+              & Panel (4, 5, 6).Width'Image);
+      Assert (Near (Panel (7, 8, 9).Width, 11.0),
+              "and one in a cycle keeps its parent's value:" & Panel (7, 8, 9).Width'Image);
+
+      Load (".m::before { --c: 'ownvar'; content: var(--c); }", "<p class='m'>x</p>");
+      Assert (Find_Text_Item_Index (W, "ownvar") > 0, "a pseudo-element declares its own");
+
+      Load ("svg { max-width: 100px; height: 300px; }",
+            "<svg width='400' height='200'><rect width='400' height='200'/></svg>");
+      declare
+         First : constant Natural := Find_First_Image_Item_Index (W);
+         G     : constant Adi.Core.Rectangle :=
+           (if First = 0 then (0.0, 0.0, 0.0, 0.0) else Adi.Widget.Get_Item (+W, First).Geometry);
+      begin
+         Assert (Near (G.Width, 100.0) and then Near (G.Height, 300.0),
+                 "max-width leaves a declared height alone:" & G.Width'Image & G.Height'Image);
+      end;
+
+      Load (".m { --t: 'fromvar'; } .m::before { content: var(--t); }", "<p class='m'>x</p>");
+      Assert (Find_Text_Item_Index (W, "fromvar") > 0, "a pseudo-element takes its element's");
+      New_Line;
+   end Test_Custom_Properties;
+
    procedure Test_Display_Table is
       W : constant Adi.Widget.Html_View.Html_View_Handle :=
         Adi.Widget.Html_View.Create_Handle;
@@ -4933,6 +5061,7 @@ begin
    Test_Display_Table;
    Test_Floats;
    Test_Pseudo_Elements;
+   Test_Custom_Properties;
    Test_Link_Media;
    Test_Visibility_And_Opacity;
    Test_Grid_Template_Areas;

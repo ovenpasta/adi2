@@ -1079,6 +1079,9 @@ Custom properties use a flat, root-scoped model (no per-selector inheritance):
 - Custom properties in non-`:root` selectors are stripped with a `non-root-custom-property-ignored` diagnostic
 - `var()` resolves from the single root-scoped map only
 
+These hold for widget stylesheets. In an HTML view's document, custom
+properties follow the tree: see `docs/html_view_spec.md`.
+
 ### Ada Access
 
 - Runtime (`Adi.CSS_Parser`, `Adi.CSS_Source`): custom properties are available by string name via `Has_Custom_Property` / `Get_Custom_Property`

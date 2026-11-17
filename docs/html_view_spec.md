@@ -326,6 +326,8 @@ The renderer implements CSS-style vertical margin collapsing:
 - Visuals: `color`, `background-color`, `border*`, `box-shadow`, `opacity`, `visibility`.
 - Images: `object-fit`.
 - Lengths: `calc()`, `min()`, `max()`, `clamp()` wherever a length goes; a `line-height` expression is worked out against the element's own font, as an `em` one is.
+- Custom properties follow the tree: an element's are its parent's, with those its rules and `style` attribute declare in cascade order over them, `:root`'s reaching every element and `@property` giving initial values. A value naming others is resolved against the element's own, a fallback where one is missing; one that cannot be, in a cycle or naming one it lacks, keeps the parent's value. A pseudo-element's start from its element's. A declaration naming a `var()` is read once its element's values replace it, in the order its rule wrote it, and one that cannot be replaced is `unset`; one that reads as nothing once replaced is dropped, as a value Adi does not read need not be one CSS calls invalid. `@property`'s `inherits: false` is not read: every custom property inherits.
+- Images: `max-width` caps an image's width, its height keeping the ratio; one sized by a percentage `width` or `max-width` gives a container measuring its minimum no width.
 
 ## Unit Resolution Semantics
 - Supported length units include: `px`, `dip`/`dp`, `em`, `rem`, `%`, `vw`, `vh`.

@@ -4,7 +4,6 @@
 pragma Ada_2022;
 
 with Ada.Characters.Handling;
-with Ada.Real_Time;
 with Ada.Unchecked_Deallocation;
 with Ada.Containers.Ordered_Maps;
 with Ada.Strings.Hash;
@@ -13,6 +12,7 @@ with Ada.Streams.Stream_IO;
 with Ada.Strings;
 with Ada.Strings.Fixed;
 with Ada.Strings.UTF_Encoding.Wide_Wide_Strings;
+with Adi.Clock;
 with Adi.CSS_Styles;        use Adi.CSS_Styles;
 with Adi.CSS_Calc;
 with Adi.HTML_Floats;
@@ -838,20 +838,18 @@ package body Adi.Widget.Html_View is
    end Tag_Default_Style;
 
    --  A style attribute's declarations, and its !important ones apart.
-   procedure Parse_Inline_Style_Rules
+   --  A style attribute's declarations, parsed once per text.
+   function Inline_Style
      (Self        : in out Html_View;
-      Inline_Text : String;
-      Rules       : out Style_Rules;
-      Important   : out Style_Rules)
+      Inline_Text : String) return Inline_Style_Cache_Entry
    is
-      Key : constant String := Trimmed (Inline_Text);
-      Tmp : Adi.CSS_Parser.Rule_Sheet;
-      Ok  : Boolean := True;
+      Key    : constant String := Trimmed (Inline_Text);
+      Tmp    : Adi.CSS_Parser.Rule_Sheet;
+      Ok     : Boolean := True;
+      Result : Inline_Style_Cache_Entry;
    begin
-      Rules := Empty_Style;
-      Important := Empty_Style;
       if Key'Length = 0 then
-         return;
+         return Result;
       end if;
 
       declare
@@ -859,9 +857,7 @@ package body Adi.Widget.Html_View is
            Self.Inline_Style_Cache.Find (Key);
       begin
          if Inline_Style_Cache_Maps.Has_Element (Position) then
-            Rules := Self.Inline_Style_Cache (Position).Rules;
-            Important := Self.Inline_Style_Cache (Position).Important;
-            return;
+            return Self.Inline_Style_Cache (Position);
          end if;
       end;
 
@@ -874,18 +870,22 @@ package body Adi.Widget.Html_View is
       if Ok then
          for I in 1 .. Adi.CSS_Parser.Written_Count (Tmp) loop
             if Adi.CSS_Parser.Written_Important (Tmp, I) then
-               Important := Merge (Important, Adi.CSS_Parser.Written_Rules (Tmp, I));
+               Result.Important := Merge (Result.Important, Adi.CSS_Parser.Written_Rules (Tmp, I));
+               Result.Important_Customs.Append (Adi.CSS_Parser.Written_Customs (Tmp, I));
+               Result.Important_Pending.Append (Adi.CSS_Parser.Written_Pending (Tmp, I));
             else
-               Rules := Merge (Rules, Adi.CSS_Parser.Written_Rules (Tmp, I));
+               Result.Rules := Merge (Result.Rules, Adi.CSS_Parser.Written_Rules (Tmp, I));
+               Result.Customs.Append (Adi.CSS_Parser.Written_Customs (Tmp, I));
+               Result.Pending.Append (Adi.CSS_Parser.Written_Pending (Tmp, I));
             end if;
          end loop;
       else
          Adi.Log.Debug ("Html_View: inline style parse failed: " & Key);
       end if;
 
-      Self.Inline_Style_Cache.Insert
-        (Key, Inline_Style_Cache_Entry'(Rules => Rules, Important => Important));
-   end Parse_Inline_Style_Rules;
+      Self.Inline_Style_Cache.Insert (Key, Result);
+      return Result;
+   end Inline_Style;
 
    --  An HTML dimension attribute: digits with an optional fraction, then
    --  an optional `%`, after leading whitespace; anything after is
@@ -1075,8 +1075,8 @@ package body Adi.Widget.Html_View is
    end In_State;
 
    --  The time from Start to now.
-   function Since (Start : Ada.Real_Time.Time) return Duration is
-     (Ada.Real_Time.To_Duration (Ada.Real_Time."-" (Ada.Real_Time.Clock, Start)));
+   function Since (Start : Adi.Clock.Time) return Duration is
+     (Adi.Clock.To_Duration (Adi.Clock."-" (Adi.Clock.Now, Start)));
 
    --  The names of the attributes a start tag's text holds, lower case.
    procedure Each_Attribute_Name
@@ -1286,11 +1286,55 @@ package body Adi.Widget.Html_View is
       return Unique;
    end Matching_Rules;
 
-   --  Hits' rules for Pseudo, normal or !important, merged in order.
+   --  The custom properties of set Id.
+   --  No set but the initial one, which is set 1 and what 0 names.
+   procedure Reset_Custom_Sets (Self : in out Html_View) is
+   begin
+      Self.Custom_Sets.Clear;
+      Self.Custom_Sets.Append (Self.Initial_Customs);
+   end Reset_Custom_Sets;
+
+   --  Set Id, read in place: a set can hold thousands of properties.
+   function Values_Ref (Self : aliased Html_View; Id : Natural)
+     return Custom_Set_Vectors.Constant_Reference_Type is
+     (Self.Custom_Sets.Constant_Reference (Natural'Max (1, Id)));
+
+   --  A declaration naming a var(), its var()s replaced from Values and
+   --  then read. One Values cannot settle is unset, as CSS has a value
+   --  invalid where it is computed.
+   function Resolved_Rules
+     (Self   : in out Html_View;
+      D      : Adi.CSS_Parser.Declaration;
+      Values : Adi.CSS_Parser.Custom_Property_Maps.Map) return Style_Rules
+   is
+      Name : constant String := To_String (D.Name);
+      Text : constant String := Adi.CSS_Parser.Substitute_Vars (To_String (D.Value), Values);
+      Key  : constant String := Name & ":" & Text;
+      Position : constant Declaration_Rule_Maps.Cursor := Self.Declaration_Cache.Find (Key);
+   begin
+      if Declaration_Rule_Maps.Has_Element (Position) then
+         return Declaration_Rule_Maps.Element (Position);
+      end if;
+      declare
+         --  One that reads as nothing once replaced is dropped: a value
+         --  Adi does not read is not always one CSS calls invalid.
+         Settles : constant Boolean := Ada.Strings.Fixed.Index (Lower (Text), "var(") = 0;
+         Rules   : constant Style_Rules :=
+           Adi.CSS_Parser.Declaration_Rules (Name, (if Settles then Text else "unset"));
+      begin
+         Self.Declaration_Cache.Insert (Key, Rules);
+         return Rules;
+      end;
+   end Resolved_Rules;
+
+   --  Hits' rules for Pseudo, normal or !important, merged in order, each
+   --  rule's declarations naming a var() settled from Values after the
+   --  rest of it.
    function Merged
-     (Self      : Html_View;
+     (Self      : in out Html_View;
       Hits      : Rule_Index_Vectors.Vector;
       Important : Boolean;
+      Values    : Adi.CSS_Parser.Custom_Property_Maps.Map;
       Pseudo    : Adi.HTML_Selectors.Pseudo_Element := Adi.HTML_Selectors.No_Pseudo)
       return Style_Rules
    is
@@ -1302,42 +1346,272 @@ package body Adi.Widget.Html_View is
            and then Self.Sheet_Rules (R).Pseudo = Pseudo
          then
             Result := Merge (Result, Self.Sheet_Rules (R).Rules);
+            for D of Self.Sheet_Rules (R).Pending loop
+               Result := Merge (Result, Resolved_Rules (Self, D, Values));
+            end loop;
          end if;
       end loop;
       return Result;
    end Merged;
 
+   --  Declarations naming a var(), settled from Values and merged.
+   function Settled
+     (Self    : in out Html_View;
+      Pending : Adi.CSS_Parser.Declaration_Vectors.Vector;
+      Values  : Adi.CSS_Parser.Custom_Property_Maps.Map) return Style_Rules
+   is
+      Result : Style_Rules := Empty_Style;
+   begin
+      for D of Pending loop
+         Result := Merge (Result, Resolved_Rules (Self, D, Values));
+      end loop;
+      return Result;
+   end Settled;
+
+   --  The custom properties of an element whose parent's are set Parent,
+   --  whose rules are Hits (and Extra, for element 1), those for Pseudo
+   --  alone, and whose style attribute is Inline: Parent's set where it
+   --  declares none, else a new one. A declared value has each var() in
+   --  it replaced: by the value the element has for the name, else by
+   --  the fallback. One that cannot be, naming a property it lacks
+   --  without a fallback or in a cycle, is invalid, and the property
+   --  keeps the parent's value, as an unset one does.
+   function Customs_Of
+     (Self   : in out Html_View;
+      Parent : Natural;
+      Hits   : Rule_Index_Vectors.Vector;
+      Extra  : Rule_Index_Vectors.Vector;
+      Inline : Inline_Style_Cache_Entry;
+      Pseudo : Adi.HTML_Selectors.Pseudo_Element := Adi.HTML_Selectors.No_Pseudo)
+      return Natural
+   is
+      use Adi.CSS_Parser;
+      use type Adi.HTML_Selectors.Pseudo_Element;
+
+      type Progress is (Visiting, Valid, Invalid);
+      package Progress_Maps is new Ada.Containers.Indefinite_Hashed_Maps
+        (Key_Type => String, Element_Type => Progress,
+         Hash => Ada.Strings.Hash, Equivalent_Keys => "=");
+
+      Declared : Custom_Property_Maps.Map;
+      Resolved : Custom_Property_Maps.Map;
+      State    : Progress_Maps.Map;
+
+      procedure Take (Customs : Declaration_Vectors.Vector) is
+      begin
+         for D of Customs loop
+            Declared.Include (To_String (D.Name), D.Value);
+         end loop;
+      end Take;
+
+      procedure Take_Rules (From : Rule_Index_Vectors.Vector; Important : Boolean) is
+      begin
+         for R of From loop
+            if Self.Sheet_Rules (R).Important = Important
+              and then Self.Sheet_Rules (R).Pseudo = Pseudo
+            then
+               Take (Self.Sheet_Rules (R).Customs);
+            end if;
+         end loop;
+      end Take_Rules;
+
+      function Resolve_Name (Name : String; OK : out Boolean) return String;
+
+      --  Text with every var() replaced; OK False when one cannot be.
+      function Resolve_Text (Text : String; OK : out Boolean) return String is
+         Result : Unbounded_String;
+         I      : Natural := Text'First;
+      begin
+         OK := True;
+         while I <= Text'Last loop
+            if I + 3 <= Text'Last
+              and then Lower (Text (I .. I + 3)) = "var("
+              and then (I = Text'First
+                        or else Text (I - 1) not in 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '-' | '_')
+            then
+               declare
+                  Depth : Natural := 1;
+                  J     : Natural := I + 4;
+                  Comma : Natural := 0;
+               begin
+                  while J <= Text'Last and then Depth > 0 loop
+                     if Text (J) = '(' then
+                        Depth := Depth + 1;
+                     elsif Text (J) = ')' then
+                        Depth := Depth - 1;
+                     elsif Text (J) = ',' and then Depth = 1 and then Comma = 0 then
+                        Comma := J;
+                     end if;
+                     J := J + 1;
+                  end loop;
+                  if Depth > 0 then
+                     OK := False;
+                     return "";
+                  end if;
+                  declare
+                     --  J is past the closing parenthesis.
+                     Name : constant String :=
+                       Ada.Strings.Fixed.Trim
+                         (Text (I + 4 .. (if Comma > 0 then Comma - 1 else J - 2)), Ada.Strings.Both);
+                     Has_Fallback : constant Boolean := Comma > 0;
+                     Name_OK : Boolean;
+                     Value   : constant String := Resolve_Name (Name, Name_OK);
+                  begin
+                     if Name_OK then
+                        Append (Result, Value);
+                     elsif Has_Fallback then
+                        declare
+                           Fallback_OK : Boolean;
+                           Fallback : constant String :=
+                             Resolve_Text
+                               (Ada.Strings.Fixed.Trim (Text (Comma + 1 .. J - 2), Ada.Strings.Both),
+                                Fallback_OK);
+                        begin
+                           if not Fallback_OK then
+                              OK := False;
+                              return "";
+                           end if;
+                           Append (Result, Fallback);
+                        end;
+                     else
+                        OK := False;
+                        return "";
+                     end if;
+                  end;
+                  I := J;
+               end;
+            else
+               Append (Result, Text (I));
+               I := I + 1;
+            end if;
+         end loop;
+         return To_String (Result);
+      end Resolve_Text;
+
+      --  The element's value for Name: declared here, resolved, else the
+      --  parent's; OK False when it has none or it is invalid.
+      function Resolve_Name (Name : String; OK : out Boolean) return String is
+      begin
+         if not Declared.Contains (Name) then
+            declare
+               From_Parent : Custom_Property_Maps.Map renames Values_Ref (Self, Parent).Element.all;
+            begin
+               OK := From_Parent.Contains (Name);
+               return (if OK then To_String (From_Parent (Name)) else "");
+            end;
+         elsif State.Contains (Name) then
+            case State (Name) is
+               when Valid =>
+                  OK := True;
+                  return To_String (Resolved (Name));
+               when Visiting | Invalid =>
+                  --  Visiting again: a cycle, every member of it invalid.
+                  State.Include (Name, Invalid);
+                  OK := False;
+                  return "";
+            end case;
+         end if;
+         State.Include (Name, Visiting);
+         declare
+            Text : constant String := Resolve_Text (To_String (Declared (Name)), OK);
+         begin
+            if OK and then State (Name) = Visiting then
+               State.Include (Name, Valid);
+               Resolved.Include (Name, To_Unbounded_String (Text));
+               return Text;
+            end if;
+            State.Include (Name, Invalid);
+            OK := False;
+            return "";
+         end;
+      end Resolve_Name;
+   begin
+      Take_Rules (Extra, False);
+      Take_Rules (Hits, False);
+      Take (Inline.Customs);
+      Take_Rules (Extra, True);
+      Take_Rules (Hits, True);
+      Take (Inline.Important_Customs);
+      if Declared.Is_Empty then
+         return Parent;
+      end if;
+
+      --  Each declared name settles, valid or not; State records which.
+      for Position in Declared.Iterate loop
+         declare
+            OK : Boolean;
+            pragma Warnings (Off, OK);
+            Ignore : constant String := Resolve_Name (Custom_Property_Maps.Key (Position), OK);
+            pragma Unreferenced (Ignore);
+         begin
+            null;
+         end;
+      end loop;
+
+      declare
+         Values : Custom_Property_Maps.Map := Values_Ref (Self, Parent).Element.all;
+      begin
+         for Position in Resolved.Iterate loop
+            if State (Custom_Property_Maps.Key (Position)) = Valid then
+               Values.Include (Custom_Property_Maps.Key (Position), Resolved (Position));
+            end if;
+         end loop;
+         Self.Custom_Sets.Append (Values);
+         return Natural (Self.Custom_Sets.Last_Index);
+      end;
+   end Customs_Of;
+
    --  Element E's pseudo-element's rules: the sheet's, its !important
    --  ones last. It is inline unless they say otherwise.
    function Pseudo_Rules
-     (Self   : Html_View;
+     (Self   : in out Html_View;
       Hits   : Rule_Index_Vectors.Vector;
-      Pseudo : Adi.HTML_Selectors.Pseudo_Element) return Style_Rules is
-     (Merge
-        (Merge (Default_Content_Style, Merged (Self, Hits, False, Pseudo)),
-         Merged (Self, Hits, True, Pseudo)));
-
-   function Pseudo_Rules
-     (Self   : Html_View;
-      E      : Positive;
-      Pseudo : Adi.HTML_Selectors.Pseudo_Element) return Style_Rules is
-     (Pseudo_Rules (Self, Matching_Rules (Self, E, Self.Pseudo_Index), Pseudo));
+      Pseudo : Adi.HTML_Selectors.Pseudo_Element;
+      Values : Adi.CSS_Parser.Custom_Property_Maps.Map) return Style_Rules
+   is
+      Normal : constant Style_Rules := Merged (Self, Hits, False, Values, Pseudo);
+   begin
+      return Merge (Merge (Default_Content_Style, Normal), Merged (Self, Hits, True, Values, Pseudo));
+   end Pseudo_Rules;
 
    --  An element's rules: its tag's defaults, then presentational
    --  attributes, then the sheet in cascade order, then its style
    --  attribute.
+   procedure Ensure_Cascade (Self : in out Html_View; Element : Positive);
+
+   --  An element's rules: its tag's defaults, then presentational
+   --  attributes, then the sheet in cascade order, then its style
+   --  attribute; and its custom properties, which settle the
+   --  declarations naming a var().
    function Compute_Cascade_Rules
      (Self    : in out Html_View;
-      Element : Positive) return Style_Rules
+      Element : Positive) return Cascade_Entry
    is
       Tag    : constant String := To_String (Self.Nodes (Element).Tag_Name);
       Attrs  : constant Element_Attributes := Self.Nodes (Element).Attrs;
+      Parent : constant Natural := Self.Nodes (Element).Parent;
       Result : Style_Rules := Tag_Default_Style (Tag);
+      No_Hits : Rule_Index_Vectors.Vector;
    begin
+      --  The parent's custom properties first: an element's start from them.
+      if Parent /= 0 then
+         Ensure_Cascade (Self, Parent);
+      end if;
+
       if Self.Nodes (Element).Generated then
-         return Pseudo_Rules
-           (Self, Self.Nodes (Element).Parent,
-            (if Tag = "::before" then Adi.HTML_Selectors.Before else Adi.HTML_Selectors.After));
+         declare
+            Pseudo  : constant Adi.HTML_Selectors.Pseudo_Element :=
+              (if Tag = "::before" then Adi.HTML_Selectors.Before else Adi.HTML_Selectors.After);
+            Hits    : constant Rule_Index_Vectors.Vector :=
+              Matching_Rules (Self, Parent, Self.Pseudo_Index);
+            Customs : constant Natural :=
+              Customs_Of (Self, Self.Cascades (Parent).Customs, Hits, No_Hits, (others => <>), Pseudo);
+            Values  : Adi.CSS_Parser.Custom_Property_Maps.Map renames
+              Values_Ref (Self, Customs).Element.all;
+            Rules   : constant Style_Rules := Pseudo_Rules (Self, Hits, Pseudo, Values);
+         begin
+            return (Valid => True, Customs => Customs, Rules => Rules);
+         end;
       end if;
 
       --  The parse root is body, and the html element above it has no box
@@ -1348,14 +1622,28 @@ package body Adi.Widget.Html_View is
               Matching_Rules (Self, Natural (Self.Nodes.Length) + 1, Self.Element_Index);
             Body_Hits : constant Rule_Index_Vectors.Vector :=
               Matching_Rules (Self, 1, Self.Element_Index);
+            Inline    : constant Inline_Style_Cache_Entry :=
+              Inline_Style (Self, To_String (Attrs.Style_Attr));
+            Customs   : constant Natural := Customs_Of (Self, 0, Body_Hits, Html_Hits, Inline);
+            Values    : Adi.CSS_Parser.Custom_Property_Maps.Map renames
+              Values_Ref (Self, Customs).Element.all;
+            Html_Normal : constant Style_Rules := Merged (Self, Html_Hits, False, Values);
+            Body_Normal : constant Style_Rules := Merged (Self, Body_Hits, False, Values);
+            Html_Strong : constant Style_Rules := Merged (Self, Html_Hits, True, Values);
+            Body_Strong : constant Style_Rules := Merged (Self, Body_Hits, True, Values);
          begin
-            return Merge
-              (Merge
-                 (Merge
-                    (Merge (Tag_Default_Style ("body"), Merged (Self, Html_Hits, False)),
-                     Merged (Self, Body_Hits, False)),
-                  Merged (Self, Html_Hits, True)),
-               Merged (Self, Body_Hits, True));
+            return
+              (Valid   => True,
+               Customs => Customs,
+               Rules   =>
+                 Merge
+                   (Merge
+                      (Merge
+                         (Merge (Merge (Merge (Tag_Default_Style ("body"), Html_Normal), Body_Normal),
+                                 Merge (Inline.Rules, Settled (Self, Inline.Pending, Values))),
+                          Html_Strong),
+                       Body_Strong),
+                    Merge (Inline.Important, Settled (Self, Inline.Important_Pending, Values))));
          end;
       end if;
 
@@ -1379,23 +1667,29 @@ package body Adi.Widget.Html_View is
       --  The style attribute over the sheet, the sheet's !important over
       --  both, and the attribute's own !important over everything.
       declare
-         Hits : constant Rule_Index_Vectors.Vector :=
+         Hits    : constant Rule_Index_Vectors.Vector :=
            Matching_Rules (Self, Element, Self.Element_Index);
-         Inline, Inline_Important : Style_Rules;
+         Inline  : constant Inline_Style_Cache_Entry :=
+           Inline_Style (Self, To_String (Attrs.Style_Attr));
+         Customs : constant Natural :=
+           Customs_Of (Self, (if Parent = 0 then 0 else Self.Cascades (Parent).Customs),
+                       Hits, No_Hits, Inline);
+         Values  : Adi.CSS_Parser.Custom_Property_Maps.Map renames
+           Values_Ref (Self, Customs).Element.all;
+         Normal  : constant Style_Rules := Merged (Self, Hits, False, Values);
+         Strong  : constant Style_Rules := Merged (Self, Hits, True, Values);
       begin
-         Result := Merge (Result, Merged (Self, Hits, False));
-         Parse_Inline_Style_Rules
-           (Self, To_String (Attrs.Style_Attr), Inline, Inline_Important);
-         return Merge
-           (Merge (Merge (Result, Inline), Merged (Self, Hits, True)),
-            Inline_Important);
+         Result := Merge (Result, Normal);
+         Result := Merge (Merge (Result, Inline.Rules), Settled (Self, Inline.Pending, Values));
+         Result := Merge (Result, Strong);
+         Result := Merge (Merge (Result, Inline.Important), Settled (Self, Inline.Important_Pending, Values));
+         return (Valid => True, Rules => Result, Customs => Customs);
       end;
    end Compute_Cascade_Rules;
 
-   function Element_Cascade_Rules
-     (Self    : in out Html_View;
-      Element : Positive) return Style_Rules
-   is
+   --  Element's cascade computed, if it is not: every cascade dropped
+   --  first when the pointer has moved and the sheet selects on it.
+   procedure Ensure_Cascade (Self : in out Html_View; Element : Positive) is
       use type Ada.Containers.Count_Type;
       Inside : constant Boolean := Get_States (Self) (State_Hovered);
    begin
@@ -1407,6 +1701,7 @@ package body Adi.Widget.Html_View is
                   or else Self.Cascade_Inside /= Inside)
       then
          Self.Cascades.Clear;
+         Reset_Custom_Sets (Self);
          Self.Cascade_Hover := Self.Hovered_Node;
          Self.Cascade_Active := Self.Active_Node;
          Self.Cascade_Inside := Inside;
@@ -1418,20 +1713,42 @@ package body Adi.Widget.Html_View is
       if Self.Cascades.Length < Self.Nodes.Length then
          Self.Cascades.Reserve_Capacity (Self.Nodes.Length);
          while Self.Cascades.Length < Self.Nodes.Length loop
-            Self.Cascades.Append (Cascade_Entry'(Valid => False, Rules => <>));
+            Self.Cascades.Append (Cascade_Entry'(Valid => False, Rules => <>, Customs => 0));
          end loop;
       end if;
 
-      if not Self.Cascades (Element).Valid then
-         declare
-            Started : constant Ada.Real_Time.Time := Ada.Real_Time.Clock;
-         begin
-            Self.Cascades.Replace_Element
-              (Element, (Valid => True, Rules => Compute_Cascade_Rules (Self, Element)));
-            Self.Stats.Cascade_Time := Self.Stats.Cascade_Time + Since (Started);
-            Self.Stats.Cascades := Self.Stats.Cascades + 1;
-         end;
+      if Self.Cascades (Element).Valid then
+         return;
       end if;
+
+      --  Its ancestors first, from the top: each cascade starts from its
+      --  parent's, and a deep element must not recurse through them all.
+      declare
+         Chain : Node_Index_Vectors.Vector;
+         P     : Natural := Element;
+      begin
+         while P /= 0 and then not Self.Cascades (P).Valid loop
+            Chain.Append (P);
+            P := Self.Nodes (P).Parent;
+         end loop;
+         for K in reverse Chain.First_Index .. Chain.Last_Index loop
+            declare
+               Started : constant Adi.Clock.Time := Adi.Clock.Now;
+               Entry_At : constant Positive := Chain (K);
+            begin
+               Self.Cascades.Replace_Element (Entry_At, Compute_Cascade_Rules (Self, Entry_At));
+               Self.Stats.Cascade_Time := Self.Stats.Cascade_Time + Since (Started);
+               Self.Stats.Cascades := Self.Stats.Cascades + 1;
+            end;
+         end loop;
+      end;
+   end Ensure_Cascade;
+
+   function Element_Cascade_Rules
+     (Self    : in out Html_View;
+      Element : Positive) return Style_Rules is
+   begin
+      Ensure_Cascade (Self, Element);
       return Self.Cascades (Element).Rules;
    end Element_Cascade_Rules;
 
@@ -1612,7 +1929,7 @@ package body Adi.Widget.Html_View is
      (Self     : in out Html_View;
       CSS_Text : String)
    is
-      Started : constant Ada.Real_Time.Time := Ada.Real_Time.Clock;
+      Started : constant Adi.Clock.Time := Adi.Clock.Now;
       Success : Boolean := True;
       Combined : constant String :=
         (if Length (Self.Default_CSS) > 0
@@ -1637,7 +1954,10 @@ package body Adi.Widget.Html_View is
       Self.Has_Pseudo_Rules := False;
       Self.Element_Index := (others => <>);
       Self.Pseudo_Index := (others => <>);
+      Self.Initial_Customs := Adi.CSS_Parser.Initial_Values (Self.CSS_Sheet);
+      Self.Declaration_Cache.Clear;
       Self.Cascades.Clear;
+      Reset_Custom_Sets (Self);
       for I in 1 .. Adi.CSS_Parser.Written_Count (Self.CSS_Sheet) loop
          declare
             Sel : Adi.HTML_Selectors.Selector;
@@ -1653,7 +1973,9 @@ package body Adi.Widget.Html_View is
                    Rules    => Adi.CSS_Parser.Written_Rules (Self.CSS_Sheet, I),
                    Important => Adi.CSS_Parser.Written_Important (Self.CSS_Sheet, I),
                    Pseudo   => Adi.HTML_Selectors.Pseudo_Of (Sel),
-                   Ancestors => <>));
+                   Ancestors => <>,
+                   Customs  => Adi.CSS_Parser.Written_Customs (Self.CSS_Sheet, I),
+                   Pending  => Adi.CSS_Parser.Written_Pending (Self.CSS_Sheet, I)));
                Self.Has_Pseudo_Rules :=
                  Self.Has_Pseudo_Rules
                  or else Adi.HTML_Selectors."/="
@@ -1718,12 +2040,26 @@ package body Adi.Widget.Html_View is
          Adi.Log.Error
            ("Html_View CSS parse failed: " &
             Adi.CSS_Parser.Last_Error (Self.CSS_Sheet));
-      elsif Adi.CSS_Parser.Has_Root_Font_Size (Self.CSS_Sheet) then
-         Self.Root_Font_Size :=
-           Adi.CSS_Parser.Root_Font_Size (Self.CSS_Sheet);
-      else
-         Self.Root_Font_Size := Default_Font_Size;
       end if;
+
+      --  rem is of the html element's font-size, which the rules matching
+      --  it (:root among them) decide.
+      declare
+         Html    : constant Positive := Natural (Self.Nodes.Length) + 1;
+         Hits    : constant Rule_Index_Vectors.Vector :=
+           Matching_Rules (Self, Html, Self.Element_Index);
+         No_Hits : Rule_Index_Vectors.Vector;
+         Customs : constant Natural := Customs_Of (Self, 0, Hits, No_Hits, (others => <>));
+         Values  : Adi.CSS_Parser.Custom_Property_Maps.Map renames
+           Values_Ref (Self, Customs).Element.all;
+         Normal  : constant Style_Rules := Merged (Self, Hits, False, Values);
+         Root    : constant Style_Rules := Merge (Normal, Merged (Self, Hits, True, Values));
+      begin
+         Self.Root_Font_Size :=
+           (if Opt_Font_Size.Is_Set (Root.Font_Size) then Root.Font_Size.Value
+            else Default_Font_Size);
+      end;
+      Reset_Custom_Sets (Self);
    end Load_Combined_CSS;
 
    --  How deep elements nest at most: layout recurses through them, and
@@ -1779,6 +2115,7 @@ package body Adi.Widget.Html_View is
       Self.Nodes.Clear;
       Self.Pseudo_Nodes.Clear;
       Self.Cascades.Clear;
+      Reset_Custom_Sets (Self);
       Self.Hovered_Node := 0;
       Self.Active_Node := 0;
 
@@ -2509,7 +2846,7 @@ package body Adi.Widget.Html_View is
       Viewport_Width : Pixel_Type;
       Viewport_Height : Pixel_Type) return Size_2D
    is
-      Started : constant Ada.Real_Time.Time := Ada.Real_Time.Clock;
+      Started : constant Adi.Clock.Time := Adi.Clock.Now;
       Font_Px : constant Pixel_Type :=
         Html_Font_Size_To_Px
           (Style, Scale, Root_Font_Size, Viewport_Width, Viewport_Height);
@@ -2720,7 +3057,12 @@ package body Adi.Widget.Html_View is
       Hits : Rule_Index_Vectors.Vector;
 
       function Make (Pseudo : Adi.HTML_Selectors.Pseudo_Element; Tag : String) return Natural is
-         Rules : constant Style_Rules := Pseudo_Rules (Self, Hits, Pseudo);
+         No_Hits : Rule_Index_Vectors.Vector;
+         Customs : constant Natural :=
+           Customs_Of (Self, Self.Cascades (Index).Customs, Hits, No_Hits, (others => <>), Pseudo);
+         Values  : Adi.CSS_Parser.Custom_Property_Maps.Map renames
+           Values_Ref (Self, Customs).Element.all;
+         Rules   : constant Style_Rules := Pseudo_Rules (Self, Hits, Pseudo, Values);
       begin
          if not Opt_Content.Is_Set (Rules.Content)
            or else Rules.Content.Value.Kind /= Content_Text
@@ -2760,6 +3102,7 @@ package body Adi.Widget.Html_View is
             Pair : Pseudo_Pair;
          begin
             Hits := Matching_Rules (Self, Index, Self.Pseudo_Index);
+            Ensure_Cascade (Self, Index);
             Pair.Before := Make (Adi.HTML_Selectors.Before, "::before");
             Pair.After := Make (Adi.HTML_Selectors.After, "::after");
             Self.Pseudo_Nodes.Insert (Index, Pair);
@@ -4593,6 +4936,36 @@ package body Adi.Widget.Html_View is
                W := W * (Target_H / H);
             end if;
             H := Target_H;
+         end if;
+
+         --  max-width caps the width, the height keeping the ratio.
+         if Style.Max_Width.Kind = Fixed then
+            declare
+               Limit : constant Pixel_Type :=
+                 Pixel_Type'Max
+                   (0.0,
+                    Local_Length_To_Px
+                      (Style.Max_Width.Size, Container_Size => Block_Width, Font_Size => Font_Px));
+            begin
+               if W > Limit then
+                  --  A declared height stands; an automatic one keeps
+                  --  the ratio.
+                  if W > 0.0 and then Target_H <= 0.0 then
+                     H := H * (Limit / W);
+                  end if;
+                  W := Limit;
+               end if;
+            end;
+         end if;
+
+         --  An image sized by a percentage gives way to its container: it
+         --  asks for no width of a minimum it is measured for.
+         if Flow.Sizing = Min_Content_Sizing
+           and then ((Style.Width.Kind = Fixed and then Adi.CSS_Calc.Has_Percent (Style.Width.Size))
+                     or else (Style.Max_Width.Kind = Fixed
+                              and then Adi.CSS_Calc.Has_Percent (Style.Max_Width.Size)))
+         then
+            W := 0.0;
          end if;
 
          W := Pixel_Type'Max (0.0, W);
@@ -7566,7 +7939,7 @@ package body Adi.Widget.Html_View is
          Self.Stats.Cascades := 0;
          Self.Stats.Trials := 0;
          declare
-            Started  : constant Ada.Real_Time.Time := Ada.Real_Time.Clock;
+            Started  : constant Adi.Clock.Time := Adi.Clock.Now;
             Measures : constant Natural := Text_Measures;
             Spent    : constant Duration := Text_Time;
          begin
@@ -7584,7 +7957,7 @@ package body Adi.Widget.Html_View is
       pragma Assert (Unrendered (Self.Layout_Cache),
                      "the cached layout must still be unrendered");
       declare
-         Started : constant Ada.Real_Time.Time := Ada.Real_Time.Clock;
+         Started : constant Adi.Clock.Time := Adi.Clock.Now;
       begin
          Emit_Items (Self, Self.Layout_Cache);
          Self.Stats.Emit_Time := Since (Started);
@@ -7803,7 +8176,7 @@ package body Adi.Widget.Html_View is
       Self.Inline_Style_Cache.Clear;
       Set_Scroll_Offset_Y (Self, 0.0);
       declare
-         Started : constant Ada.Real_Time.Time := Ada.Real_Time.Clock;
+         Started : constant Adi.Clock.Time := Adi.Clock.Now;
       begin
          Parse_HTML (Self, Source);
          --  Parse_HTML ends by loading the style, timed apart.

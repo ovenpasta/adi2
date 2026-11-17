@@ -247,6 +247,10 @@ private
       Rules       : Adi.CSS_Styles.Style_Rules := Adi.CSS_Styles.Empty_Style;
       --  Its !important declarations, which win over every rule.
       Important   : Adi.CSS_Styles.Style_Rules := Adi.CSS_Styles.Empty_Style;
+      --  Its custom properties, and its declarations naming a var(),
+      --  normal and !important.
+      Customs, Important_Customs : Adi.CSS_Parser.Declaration_Vectors.Vector;
+      Pending, Important_Pending : Adi.CSS_Parser.Declaration_Vectors.Vector;
    end record;
 
    --  By the attribute's text, trimmed: a page may write thousands.
@@ -332,6 +336,9 @@ private
       --  The names its subject's ancestors must carry: an element whose
       --  ancestors lack a bit of it is not tried.
       Ancestors : Name_Signature := [others => 0];
+      --  Its custom properties, and its declarations naming a var(), as
+      --  written: an element's values settle them.
+      Customs, Pending : Adi.CSS_Parser.Declaration_Vectors.Vector;
    end record;
 
    package Sheet_Rule_Vectors is new Ada.Containers.Vectors
@@ -372,7 +379,23 @@ private
    type Cascade_Entry is record
       Valid : Boolean := False;
       Rules : Adi.CSS_Styles.Style_Rules;
+      --  Its custom properties: an index into Custom_Sets, or 0 for the
+      --  initial ones.
+      Customs : Natural := 0;
    end record;
+
+   package Custom_Set_Vectors is new Ada.Containers.Vectors
+     (Index_Type   => Positive,
+      Element_Type => Adi.CSS_Parser.Custom_Property_Maps.Map,
+      "="          => Adi.CSS_Parser.Custom_Property_Maps."=");
+
+   --  A declaration naming a var(), by its name and resolved value.
+   package Declaration_Rule_Maps is new Ada.Containers.Indefinite_Hashed_Maps
+     (Key_Type        => String,
+      Element_Type    => Adi.CSS_Styles.Style_Rules,
+      Hash            => Ada.Strings.Hash,
+      Equivalent_Keys => "=",
+      "="             => Adi.CSS_Styles."=");
 
    package Cascade_Vectors is new Ada.Containers.Vectors
      (Index_Type => Positive, Element_Type => Cascade_Entry);
@@ -405,6 +428,11 @@ private
       --  Each element's cascade, and the pointer state it was taken in
       --  when the sheet selects on it.
       Cascades        : Cascade_Vectors.Vector;
+      --  The custom properties elements declare, each element's set its
+      --  parent's with its own, and those @property starts them at.
+      Custom_Sets      : Custom_Set_Vectors.Vector;
+      Initial_Customs  : Adi.CSS_Parser.Custom_Property_Maps.Map;
+      Declaration_Cache : Declaration_Rule_Maps.Map;
       Cascade_Hover   : Natural := 0;
       Cascade_Active  : Natural := 0;
       Cascade_Inside  : Boolean := False;

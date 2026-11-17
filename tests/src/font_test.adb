@@ -1032,6 +1032,44 @@ begin
          "and a reopened face measures identically");
    end;
 
+   Test_Support.Section ("a face's metrics are read once and leave with it");
+   declare
+      Probe : constant Font_Handle := Adi.Font.Load (Probe_Path);
+      function Attrs (Skip : Natural) return Adi.Font.Font_Attributes is
+        (Adi.Font.Make_Attributes
+           (Family     => Probe,
+            Size       => 19.0,
+            Weight     => Weight_Normal,
+            Style      => Style_Normal,
+            Decoration => Decoration_None,
+            Line_Skip  => Skip));
+      use type Adi.Font.Font_Metrics;
+      First, Again, Set_Skip : Adi.Font.Font_Metrics;
+   begin
+      Drain;
+      First := Adi.Font.Metrics (Attrs (0));
+      Test_Support.Assert
+        (First.Valid and then First.Ascent > 0.0 and then First.Descent > 0.0
+         and then First.Line_Skip > 0.0 and then First.M_Height > 0.0,
+         "an open face has an ascent, a descent, a line skip and an M's height");
+      declare
+         use type Adi.Core.Size_2D;
+      begin
+         Test_Support.Assert
+           (Adi.Font.M_Cell (Attrs (0)) = Adi.Font.Measure_Text (Attrs (0), "M")
+            and then First.M_Width > 0.0,
+            "the M's size is what Measure_Text answers");
+      end;
+      Test_Support.Assert (Adi.Font.Metrics (Attrs (0)) = First, "asked again, the same");
+      Set_Skip := Adi.Font.Metrics (Attrs (31));
+      Test_Support.Assert (Set_Skip.Line_Skip = 31.0,
+                           "a line skip override is the line skip");
+      Sweep;
+      Test_Support.Assert (Adi.Font.Testing.Sized_Fonts_Held = 0, "the faces are closed");
+      Again := Adi.Font.Metrics (Attrs (0));
+      Test_Support.Assert (Again = First, "and reopened, measure the same");
+   end;
+
    Test_Support.Section ("a closed face takes its line skip with it");
    declare
       Probe : constant Font_Handle := Adi.Font.Load (Probe_Path);

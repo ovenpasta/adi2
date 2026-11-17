@@ -178,6 +178,8 @@ package body Adi.Font is
       Pins      : Natural := 0;
       Last_Used : Frame_Serial := 0;
       Serial    : Open_Serial := 0;
+      --  Read on the first Metrics call.
+      Measured  : Font_Metrics;
    end record;
 
    package Sized_Font_Maps is new Ada.Containers.Ordered_Maps
@@ -1887,7 +1889,9 @@ package body Adi.Font is
                           Decoration => Decoration));
    end Get_TTF_Font;
 
-   function Get_TTF_Font (Attrs : Font_Attributes) return TTF_Font_Access
+   --  The record of the face Attrs opens, opened if it is not yet, or
+   --  No_Element when none opens.
+   function Face_Of (Attrs : Font_Attributes) return Sized_Font_Maps.Cursor
    is
       Norm   : constant Font_Attributes := Make_Attributes
         (Family     => Attrs.Family,
@@ -1911,19 +1915,18 @@ package body Adi.Font is
       Cursor : constant Sized_Font_Maps.Cursor := Sized_Cache.Find (Key);
    begin
       if Sized_Font_Maps.Has_Element (Cursor) then
-         Log ("cache hit: family=" & Font_Handle'Image (Key.Attrs.Family)
-              & ", size_q=" & Natural'Image (Key.Size_Q)
-              & ", weight=" & Key.Attrs.Weight'Image
-              & ", style=" & Key.Attrs.Style'Image
-              & ", deco=" & Key.Attrs.Decoration'Image
-              & ", gen=" & Natural'Image (Key.Generation));
-         declare
-            E : Face_Record renames
-              Sized_Cache.Reference (Cursor).Element.all;
-         begin
-            E.Last_Used := Frame_Now;
-            return E.Font;
-         end;
+         --  A layout asks for a face per run of text: the message is
+         --  built only when it is wanted.
+         if Debug_Font_Loading then
+            Log ("cache hit: family=" & Font_Handle'Image (Key.Attrs.Family)
+                 & ", size_q=" & Natural'Image (Key.Size_Q)
+                 & ", weight=" & Key.Attrs.Weight'Image
+                 & ", style=" & Key.Attrs.Style'Image
+                 & ", deco=" & Key.Attrs.Decoration'Image
+                 & ", gen=" & Natural'Image (Key.Generation));
+         end if;
+         Sized_Cache.Reference (Cursor).Last_Used := Frame_Now;
+         return Cursor;
       end if;
 
       declare
@@ -1975,16 +1978,57 @@ package body Adi.Font is
                (Font      => F,
                 Pins      => 0,
                 Last_Used => Frame_Now,
-                Serial    => Next_Serial));
+                Serial    => Next_Serial,
+                Measured  => <>));
             Face_Index.Insert (F, Key);
 
             --  A frame that opens many faces need not wait for the next
             --  one. Nothing this frame reached is a candidate.
             Trim_Idle;
+            return Sized_Cache.Find (Key);
          end if;
-         return F;
+         return Sized_Font_Maps.No_Element;
       end;
+   end Face_Of;
+
+   function Get_TTF_Font (Attrs : Font_Attributes) return TTF_Font_Access is
+      Cursor : constant Sized_Font_Maps.Cursor := Face_Of (Attrs);
+   begin
+      return (if Sized_Font_Maps.Has_Element (Cursor)
+              then Sized_Font_Maps.Element (Cursor).Font else null);
    end Get_TTF_Font;
+
+   function Metrics (Attrs : Font_Attributes) return Font_Metrics is
+      Cursor : constant Sized_Font_Maps.Cursor := Face_Of (Attrs);
+   begin
+      if not Sized_Font_Maps.Has_Element (Cursor) then
+         return (others => <>);
+      elsif Sized_Font_Maps.Element (Cursor).Measured.Valid then
+         return Sized_Font_Maps.Element (Cursor).Measured;
+      end if;
+      declare
+         F : constant TTF_Font_Access := Sized_Font_Maps.Element (Cursor).Font;
+         --  Measured before the record is written: measuring asks for
+         --  the face again, and finds it.
+         M : constant Size_2D := Measure_Text (Attrs, "M");
+         Measured : constant Font_Metrics :=
+           (Valid     => True,
+            Ascent    => Float (TTF_GetFontAscent (F)),
+            Descent   => abs Float (TTF_GetFontDescent (F)),
+            Line_Skip => Float (TTF_GetFontLineSkip (F)),
+            M_Width   => Float (M.Width),
+            M_Height  => Float (M.Height));
+      begin
+         Sized_Cache.Reference (Cursor).Measured := Measured;
+         return Measured;
+      end;
+   end Metrics;
+
+   function M_Cell (Attrs : Font_Attributes) return Size_2D is
+      M : constant Font_Metrics := Metrics (Attrs);
+   begin
+      return (Width  => Pixel_Type (M.M_Width), Height => Pixel_Type (M.M_Height));
+   end M_Cell;
 
    function Measure_Text (Handle    : Font_Handle;
                           Content   : String;

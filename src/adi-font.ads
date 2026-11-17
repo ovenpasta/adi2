@@ -228,6 +228,26 @@ package Adi.Font is
 
    function Get_TTF_Font (Attrs : Font_Attributes) return TTF_Font_Access;
 
+   --  The face Attrs opens, measured once, when first asked, and kept
+   --  with it until it is evicted: its ascent and descent, both
+   --  positive; its line skip as set, an override included; and the
+   --  size an "M" measures, a widget's character cell. Valid is False
+   --  when no face opens.
+   type Font_Metrics is record
+      Valid     : Boolean := False;
+      Ascent    : Float := 0.0;
+      Descent   : Float := 0.0;
+      Line_Skip : Float := 0.0;
+      M_Width   : Float := 0.0;
+      M_Height  : Float := 0.0;
+   end record;
+
+   function Metrics (Attrs : Font_Attributes) return Font_Metrics;
+
+   --  An "M" in the face Attrs opens, as Measure_Text sizes it, read
+   --  from Metrics; (0, 0) when no face opens.
+   function M_Cell (Attrs : Font_Attributes) return Size_2D;
+
    ---------------------------------------------------------------------------
    --  Sized-face residency
    --

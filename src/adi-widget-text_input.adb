@@ -749,8 +749,7 @@ package body Adi.Widget.Text_Input is
       --  Measure a representative character for consistent sizing.
       --  Width is based on Min_Visible_Chars so the input does not grow
       --  with its content; long text scrolls horizontally instead.
-      Char_Size   : constant Size_2D :=
-        Adi.Font.Measure_Text (Attrs => Font_Attrs, Content => "M");
+      Char_Size   : constant Size_2D := Adi.Font.M_Cell (Font_Attrs);
       Content_W   : constant Pixel_Type :=
         Char_Size.Width * Pixel_Type (W.Min_Visible_Chars);
       Outer  : constant Size_2D :=
@@ -777,8 +776,7 @@ package body Adi.Widget.Text_Input is
       --  One character is the least that can be shown; content scrolls
       --  horizontally, so width shrinks freely below the preferred size
       --  but a caret still needs a row to sit in.
-      Char_Size : constant Size_2D :=
-        Adi.Font.Measure_Text (Attrs => Font_Attrs, Content => "M");
+      Char_Size : constant Size_2D := Adi.Font.M_Cell (Font_Attrs);
    begin
       return Outer_Size ((Char_Size.Width, Char_Size.Height), Main_Style);
    end Get_Content_Min_Size;

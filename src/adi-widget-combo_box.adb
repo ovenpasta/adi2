@@ -847,8 +847,7 @@ package body Adi.Widget.Combo_Box is
       --  The selected text is elided when there is no room, so width
       --  shrinks freely; height cannot go below one text row, and the
       --  drop-down indicator has to keep its box.
-      Char_Size : constant Size_2D :=
-        Adi.Font.Measure_Text (Attrs => Label_Attrs, Content => "M");
+      Char_Size : constant Size_2D := Adi.Font.M_Cell (Label_Attrs);
       Ind_H     : constant Pixel_Type :=
         (if Ind_Style.Display = Display_None then 0.0 else 16.0);
    begin

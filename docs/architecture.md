@@ -195,6 +195,14 @@
 - Variant-aware cache with `Register_Variant` and fallback probing
 - Platform font paths and generic-family candidates selected on `Adi.Build_Target.Platform`, a per-platform spec under `config/`
 
+#### Face metrics
+
+`Adi.Font.Metrics` answers an open face's ascent, descent, line skip (an
+override included) and the size of an "M", read the first time they are
+asked for and kept on the face's own record, so they leave with it when
+it is evicted; `M_Cell` is the "M". Text inputs and combo boxes size
+their character cell from it, and the HTML view its line boxes.
+
 #### Sized-face budget
 
 Each distinct key — family, quantized size, weight, style, decoration,

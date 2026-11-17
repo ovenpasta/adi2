@@ -47,7 +47,9 @@ package Browser_Session is
    procedure Stop;
 
    --  Each frame: lays the page out again for images that came in since,
-   --  at most every Relayout_Interval while they keep coming.
+   --  at most every Relayout_Interval while they keep coming, and no
+   --  sooner than three times the last layout took, so a slow page leaves
+   --  the window answering most of the time.
    procedure Tick (W : Adi.Window.Window_Handle);
    Relayout_Interval : constant Duration := 0.4;
 

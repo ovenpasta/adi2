@@ -427,7 +427,11 @@ package body Browser_Session is
    begin
       if Relayout_Due
         and then (Images_Waiting.Is_Empty
-                  or else Now - Last_Relayout >= Ada.Real_Time.To_Time_Span (Relayout_Interval))
+                  or else Now - Last_Relayout
+                          >= Ada.Real_Time.To_Time_Span
+                               (Duration'Max
+                                  (Relayout_Interval,
+                                   3.0 * Adi.Widget.Html_View.Statistics (View_H).Layout_Time)))
       then
          Assets_Changed (View_H);
          Relayout_Due := False;

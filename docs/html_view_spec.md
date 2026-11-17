@@ -150,6 +150,7 @@ Package: `Adi.Widget.Html_View`
 
 ### Tables
 - `table` is a block whose content is its `caption`s, laid out above, and its rows: `tr` directly or in `thead`, `tbody` and `tfoot`, in document order. Other content directly in a table is ignored.
+- An element with `display: table` or `inline-table` and no width is as wide as its content within its line, and `auto` margins centre it; `table` has it by default. A child with `display: table-caption` widens it to the caption's narrowest, not its widest, and wraps to its width. Table markup displayed otherwise keeps its cell grid and sizes as that display does. `inline-table` and `table-caption` are laid out as blocks.
 - Cells (`td`, `th`) sit on a grid by `colspan` and `rowspan` (`rowspan="0"` spans the remaining rows); a span stops at a column another cell holds. Spans are at most 256 columns, tables 1024. A start tag closes the open cell, row or row group it cannot sit in, so end tags may be left out; an implied `</li>` does not reach through a table.
 - Columns are as wide as their cells' max-content widths when the table has room, else share it by how much more than their min-content width they want. A cell's declared `width` (or `width` attribute), percentages of the table's, sets its column's; room left over goes to columns without one. A spanning cell spreads what its columns lack over them.
 - A table without a width is as wide as its content within the room it has, and no narrower than a caption's min-content width, so `margin: auto` centres it; with one, its columns share it.

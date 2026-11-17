@@ -39,6 +39,11 @@ package body Adi.CSS_Parser is
    --  either way.
    Reporting : Boolean := True;
 
+   --  Whether the sheet being read is a document's, for the HTML view,
+   --  rather than a widget stylesheet: some values only a document lays
+   --  out (display: table), which a widget sheet refuses.
+   Document_Sheet : Boolean := False;
+
    procedure Report (Message : String) is
    begin
       if Reporting then
@@ -3274,6 +3279,15 @@ package body Adi.CSS_Parser is
             & Selector & "'; the declaration is dropped");
       end Bad_Value;
 
+      --  A value only a document lays out, in a widget stylesheet.
+      procedure Widget_Refused is
+      begin
+         Invalid_Declarations := Invalid_Declarations + 1;
+         Report
+           ("css: '" & P & ": " & V & "' in '" & Selector
+            & "' is laid out by the HTML view only; a widget stylesheet drops it");
+      end Widget_Refused;
+
       --  A keyword whose value comes from outside the rule: `inherit`,
       --  and `unset` where the property inherits. The property is one
       --  the parser carries and the value is one it can hold none of,
@@ -3896,6 +3910,15 @@ package body Adi.CSS_Parser is
          elsif LV = "inline-flex" then Take (Prop_Display, Intern (Display_Value'(Inline_Flex)));
          elsif LV = "grid" then Take (Prop_Display, Intern (Display_Value'(Grid)));
          elsif LV = "inline-grid" then Take (Prop_Display, Intern (Display_Value'(Inline_Grid)));
+         elsif LV in "table" | "inline-table" | "table-caption" then
+            if Document_Sheet then
+               Take (Prop_Display,
+                     Intern (Display_Value'(if LV = "table" then Table
+                                            elsif LV = "inline-table" then Inline_Table
+                                            else Table_Caption)));
+            else
+               Widget_Refused;
+            end if;
          else
             Bad_Value;
          end if;
@@ -5231,6 +5254,16 @@ package body Adi.CSS_Parser is
       end;
    end Preprocess_Custom_Properties;
 
+   function Parse_Rules_Of
+     (CSS          : String;
+      Out_Rules    : out Parsed_Rule_Vectors.Vector;
+      Out_Vars     : out Variable_Vectors.Vector;
+      Out_Metadata : out Stylesheet_Metadata;
+      Out_Error    : out Unbounded_String;
+      Intern_Root  : Boolean;
+      Keep_All     : Boolean) return Boolean;
+
+   --  A parse that keeps every selector is a document's.
    function Parse_Rules
      (CSS          : String;
       Out_Rules    : out Parsed_Rule_Vectors.Vector;
@@ -5239,6 +5272,29 @@ package body Adi.CSS_Parser is
       Out_Error    : out Unbounded_String;
       Intern_Root  : Boolean := True;
       Keep_All     : Boolean := False) return Boolean
+   is
+      Was : constant Boolean := Document_Sheet;
+      OK  : Boolean;
+   begin
+      Document_Sheet := Keep_All;
+      OK := Parse_Rules_Of (CSS, Out_Rules, Out_Vars, Out_Metadata, Out_Error,
+                            Intern_Root, Keep_All);
+      Document_Sheet := Was;
+      return OK;
+   exception
+      when others =>
+         Document_Sheet := Was;
+         raise;
+   end Parse_Rules;
+
+   function Parse_Rules_Of
+     (CSS          : String;
+      Out_Rules    : out Parsed_Rule_Vectors.Vector;
+      Out_Vars     : out Variable_Vectors.Vector;
+      Out_Metadata : out Stylesheet_Metadata;
+      Out_Error    : out Unbounded_String;
+      Intern_Root  : Boolean;
+      Keep_All     : Boolean) return Boolean
    is
       Clean : constant String :=
         Preprocess_Custom_Properties (CSS, Out_Vars, Out_Metadata, Intern_Root);
@@ -5488,7 +5544,7 @@ package body Adi.CSS_Parser is
       when E : others =>
          Out_Error := To_Unbounded_String ("Parse error: " & Ada.Exceptions.Exception_Message (E));
          return False;
-   end Parse_Rules;
+   end Parse_Rules_Of;
 
    function Find_Selector_Index (Impl : Stylesheet_Impl;
                                  Kind : Selector_Kind;

@@ -1273,6 +1273,14 @@ class TestGenerateStyleRulesAda(unittest.TestCase):
         for prop, bad in (("padding-block", "1px 2px 3px"), ("margin-inline", "red")):
             self.assertEqual(self._gen({prop: bad}), "", (prop, bad))
 
+    def test_html_only_values_are_refused(self):
+        rules, diags = css_to_ada.parse_css_with_diagnostics(
+            ".t { display: table; color: red; } .u { display: inline-table; }"
+            " .v { display: table-caption; }")
+        self.assertEqual([d.code for d in diags], ["html-view-only"] * 3)
+        self.assertNotIn("display", rules[0].properties)
+        self.assertIn("color", rules[0].properties)
+
     def test_at_rules_are_dropped_and_reported(self):
         rules, diags = css_to_ada.parse_css_with_diagnostics(
             "@media (min-width: 1px) { .m { order: 2; } } .n { order: 3; }"

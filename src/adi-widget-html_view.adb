@@ -766,10 +766,16 @@ package body Adi.Widget.Html_View is
         or else Tag = "aside"
         or else Tag = "figure"
         or else Tag = "figcaption"
-        or else Tag = "table"
-        or else Tag = "caption"
       then
          return Block_Base;
+
+      --  A table's caption wraps to the table's width.
+      elsif Tag = "caption" then
+         return (Display => Set (Table_Caption), others => <>);
+
+      --  A table is as wide as its content unless told otherwise.
+      elsif Tag = "table" then
+         return (Display => Set (Table), others => <>);
 
       --  Pre: block with whitespace preservation (structural, not visual)
       elsif Tag = "pre" then
@@ -2696,6 +2702,9 @@ package body Adi.Widget.Html_View is
         (Index_Type => Positive, Element_Type => Containing_Block);
 
       Absolutes : Absolute_Vectors.Vector;
+      --  The table whose widest content is being measured, whose
+      --  captions that measure passes over; 0 for none.
+      Captionless : Natural := 0;
       --  The positioned blocks, and the ones open around the flow,
       --  innermost last.
       Containing      : Containing_Vectors.Vector;
@@ -4024,7 +4033,8 @@ package body Adi.Widget.Html_View is
       is
       begin
          if Opt_Display.Is_Set (Rules.Display) then
-            return Style.Display in Block | Flex | Inline_Flex | Grid | Inline_Grid;
+            return Style.Display in Block | Flex | Inline_Flex | Grid | Inline_Grid
+                                  | Table | Inline_Table | Table_Caption;
          end if;
 
          return Is_Block_Tag (Tag);
@@ -4381,13 +4391,17 @@ package body Adi.Widget.Html_View is
          --  modes.
          Width  : Long_Integer;
          Base   : Long_Integer;
+         --  The table whose captions the trial passes over, as
+         --  Captionless says.
+         Captionless : Natural;
       end record;
 
       function "<" (L, R : Trial_Key) return Boolean is
         (if L.Node /= R.Node then L.Node < R.Node
          elsif L.Sizing /= R.Sizing then L.Sizing < R.Sizing
          elsif L.Width /= R.Width then L.Width < R.Width
-         else L.Base < R.Base);
+         elsif L.Base /= R.Base then L.Base < R.Base
+         else L.Captionless < R.Captionless);
 
       function Sixty_Fourths (P : Pixel_Type) return Long_Integer is
         (Long_Integer (Long_Float'Rounding (Long_Float (P) * 64.0)));
@@ -4418,7 +4432,8 @@ package body Adi.Widget.Html_View is
                        else Parent.Children.Element (Src.First)),
             Sizing => Sizing,
             Width  => (if Sizing = Normal_Sizing then Sixty_Fourths (Width) else 0),
-            Base   => Sixty_Fourths (Pct_Base));
+            Base   => Sixty_Fourths (Pct_Base),
+            Captionless => Captionless);
          Found : constant Trial_Maps.Cursor := Trials.Find (Key);
       begin
          if Trial_Maps.Has_Element (Found) then
@@ -5782,7 +5797,12 @@ package body Adi.Widget.Html_View is
                      end;
                   end if;
 
-                  if Style.Display = Display_None then
+                  --  A caption of the table being measured for its widest
+                  --  content does not widen it.
+                  if Style.Display = Display_None
+                    or else (Style.Display = Table_Caption
+                             and then Captionless /= 0 and then N.Parent = Captionless)
+                  then
                      null;
 
                   elsif Tag = "img" then
@@ -5978,12 +5998,35 @@ package body Adi.Widget.Html_View is
                                     Fit_Min, Fit_Max : Pixel_Type := -1.0;
                                  begin
                                     --  A table without a width is as wide as
-                                    --  its content, within the room it has.
-                                    if Tag = "table" and then Style.Width.Kind /= Fixed then
+                                    --  its content, within the room it has:
+                                    --  any element displayed as one, and not
+                                    --  table markup displayed as a block.
+                                    if Style.Display in Table | Inline_Table
+                                      and then Style.Width.Kind /= Fixed
+                                    then
                                        Content_Widths
                                          (N, (Element => Node_Index, First => 1, Last => 1),
                                           Parent_Style, Margin_Edges, Local_Container_W,
                                           Fit_Min, Fit_Max);
+                                       --  Its captions wrap to its width: they
+                                       --  widen it to their narrowest, not
+                                       --  their widest.
+                                       declare
+                                          Saved : constant Natural := Captionless;
+                                          Bare_Min, Bare_Max : Pixel_Type;
+                                       begin
+                                          Captionless := Node_Index;
+                                          Content_Widths
+                                            (N, (Element => Node_Index, First => 1, Last => 1),
+                                             Parent_Style, Margin_Edges, Local_Container_W,
+                                             Bare_Min, Bare_Max);
+                                          Captionless := Saved;
+                                          Fit_Max := Pixel_Type'Max (Bare_Max, Fit_Min);
+                                       exception
+                                          when others =>
+                                             Captionless := Saved;
+                                             raise;
+                                       end;
                                     end if;
                                     Size_Block_Width
                                       (Style, Pixel_Type'Max (0.0, Prev_Line_Right - Prev_Line_Left),

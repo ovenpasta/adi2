@@ -532,7 +532,7 @@ The policy approximates CSS `overflow-wrap: normal`: flooring the whole column a
 
 | Property | Values | Example |
 |----------|--------|---------|
-| `display` | `none`, `block`, `inline`, `inline-block`, `flex`, `inline-flex`, `grid`, `inline-grid` | `display: flex;` |
+| `display` | `none`, `block`, `inline`, `inline-block`, `flex`, `inline-flex`, `grid`, `inline-grid`; `table`, `inline-table`, `table-caption` in the HTML view only | `display: flex;` |
 | `position` | `static`, `relative`, `absolute`, `fixed`, `sticky` | `position: relative;` |
 | `top` | `auto`, length (`px`, `%`, `dp`/`dip`, `em`, `rem`, `vw`, `vh`) | `top: 10px;` |
 | `right` | `auto`, length | `right: 20%;` |
@@ -1866,6 +1866,7 @@ differ:
 | `@media` and other at-rules | reported and dropped, a block with what it nests | `@media` resolved against the view; `@layer` applied; the rest dropped |
 | What is dropped | reported (runtime warning, `css_to_ada.py` diagnostic) | dropped quietly: the CSS is written for browsers |
 | `inherit` | into parts only | from the parent element |
+| `display: table`, `inline-table`, `table-caption` | refused (runtime report, `html-view-only` diagnostic) | sized to content |
 
 A selector outside the widget grammar is reported and its rule dropped,
 so a feature the HTML view has and widgets do not never passes silently.

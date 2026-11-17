@@ -2558,6 +2558,87 @@ procedure Html_View_Test is
       New_Line;
    end Test_Link_Media;
 
+   --  display: table sizes an element to its content, whatever its tag;
+   --  table markup displayed as a block fills its line.
+   procedure Test_Display_Table is
+      W : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+
+      function Panel_Width_At (Y_Min : Adi.Core.Pixel_Type; Wide : Boolean) return Adi.Core.Pixel_Type is
+         Best : Adi.Core.Pixel_Type := (if Wide then 0.0 else Adi.Core.Pixel_Type'Last);
+      begin
+         for I in 2 .. Adi.Widget.Item_Count (+W) loop
+            declare
+               It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, I);
+            begin
+               if Adi.Widget."=" (It.Kind, Adi.Widget.Panel_Item) and then It.Geometry.Y >= Y_Min
+                 and then It.Geometry.Height < 100.0
+               then
+                  Best := (if Wide then Adi.Core.Pixel_Type'Max (Best, It.Geometry.Width)
+                           else Adi.Core.Pixel_Type'Min (Best, It.Geometry.Width));
+               end if;
+            end;
+         end loop;
+         return Best;
+      end Panel_Width_At;
+   begin
+      Put_Line ("Test: display: table");
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
+      Adi.Widget.Html_View.Set_HTML
+        (W, "<style>body { margin: 0; font-size: 16px; line-height: 1.0; }"
+            & " .t { display: table; margin: 0 auto; background: rgb(1, 2, 3); }</style>"
+            & "<div class='t'>shortcell</div>");
+      Adi.Widget.Build_Items (+W);
+      declare
+         Text : constant Adi.Core.Rectangle :=
+           Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, "shortcell")).Geometry;
+         Box_W : constant Adi.Core.Pixel_Type := Panel_Width_At (0.0, Wide => False);
+      begin
+         Assert (Box_W < 200.0, "a div displayed as a table is as wide as its content:" & Box_W'Image);
+         Assert (abs ((Text.X + Text.Width / 2.0) - 300.0) < 2.0,
+                 "and auto margins centre it:" & Text.X'Image);
+      end;
+
+      Adi.Widget.Html_View.Set_HTML
+        (W, "<style>body { margin: 0; } table { background: rgb(1, 2, 3); }</style>"
+            & "<table style='display: block'><tr><td>cellword</td></tr></table>");
+      Adi.Widget.Build_Items (+W);
+      Assert (Panel_Width_At (0.0, Wide => True) > 590.0,
+              "table markup displayed as a block fills its line");
+      Assert (Find_Text_Item_Index (W, "cellword") > 0, "and still lays out its cells");
+
+      --  A caption wraps to its table's width rather than widening it:
+      --  the figure is as wide as its image.
+      Adi.Widget.Html_View.Set_HTML
+        (W, "<style>body { margin: 0; font-size: 16px; line-height: 1.0; }"
+            & " figure { display: table; margin: 0; } figcaption { display: table-caption; }</style>"
+            & "<figure><svg width='100' height='40'><rect width='100' height='40'/></svg>"
+            & "<figcaption>captionstart a long caption that would be far wider than the"
+            & " picture it sits under if it set the width captionend</figcaption></figure>");
+      Adi.Widget.Build_Items (+W);
+      declare
+         Last : constant Adi.Core.Rectangle :=
+           Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, "captionend")).Geometry;
+         First : constant Adi.Core.Rectangle :=
+           Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, "captionstart")).Geometry;
+      begin
+         Assert (Last.Y > First.Y + 30.0, "the caption wraps over several lines");
+         Assert (Last.X + Last.Width <= 140.0, "within about the image's width:" & Last.X'Image);
+      end;
+
+      --  So does a table's own caption element.
+      Adi.Widget.Html_View.Set_HTML
+        (W, "<style>body { margin: 0; font-size: 16px; line-height: 1.0; }</style>"
+            & "<table><caption>capfirst a caption far longer than the single narrow cell of this"
+            & " table, which must not set its width caplast</caption>"
+            & "<tr><td>cellonly</td></tr></table>");
+      Adi.Widget.Build_Items (+W);
+      Assert (Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, "caplast")).Geometry.Y
+                > Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, "capfirst")).Geometry.Y + 30.0,
+              "a caption element wraps to its table's width");
+      New_Line;
+   end Test_Display_Table;
+
    procedure Test_Media_Queries is
       W : constant Adi.Widget.Html_View.Html_View_Handle :=
         Adi.Widget.Html_View.Create_Handle;
@@ -4467,6 +4548,7 @@ begin
    Test_Vertical_Align;
    Test_Tables;
    Test_Media_Queries;
+   Test_Display_Table;
    Test_Link_Media;
    Test_Visibility_And_Opacity;
    Test_Grid_Template_Areas;

@@ -2137,6 +2137,15 @@ def _drop_at_rules(css: str, diagnostics: list) -> str:
     return "".join(out)
 
 
+#  Declarations only the HTML view lays out, which a widget stylesheet
+#  refuses: Adi.CSS_Parser's Widget_Refused.
+HTML_ONLY_VALUES = {"display": {"table", "inline-table", "table-caption"}}
+
+
+def is_html_only(name: str, value: str) -> bool:
+    return value.strip().lower() in HTML_ONLY_VALUES.get(name.lower(), set())
+
+
 def strip_important(value: str) -> str:
     """A value without its "!important": a widget sheet reads the
     declaration and has no use for its importance, as Adi.CSS_Parser."""
@@ -2877,6 +2886,20 @@ def parse_stylesheet_with_diagnostics(
                         )
                     )
                     set_css_property(properties, raw_name, prop_value)
+                    continue
+
+                if is_html_only(raw_name, prop_value):
+                    #  Adi.CSS_Parser refuses the same in a widget sheet.
+                    diagnostics.append(
+                        CssDiagnostic(
+                            code="html-view-only",
+                            message=(f"'{raw_name}: {prop_value}' is laid out by the"
+                                     " HTML view only; a widget stylesheet drops it"),
+                            selector=selector_text,
+                            property_name=raw_name,
+                            property_value=prop_value,
+                        )
+                    )
                     continue
 
                 canonical_name = canonical_property_name(raw_name)

@@ -2949,6 +2949,17 @@ procedure Css_Parser_Test is
                               No_States, No_States).Order /= 2,
             "and none inside it applies");
       end;
+      declare
+         S : constant Resolved_Style := Load ("display: flex; display: table;");
+      begin
+         Test_Support.Assert (Dropped = 1 and then S.Display = Flex,
+                              "a widget sheet refuses display: table");
+      end;
+      declare
+         S : constant Resolved_Style := Load ("display: table-caption;");
+      begin
+         Test_Support.Assert (Dropped = 1, "a widget sheet refuses display: table-caption");
+      end;
       Bad ("grid-row-end: -1");
       Bad ("grid-column-end: 3");
       Bad ("grid-column-start: 0");

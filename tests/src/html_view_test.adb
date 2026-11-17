@@ -2795,6 +2795,23 @@ procedure Html_View_Test is
                  & Second_Start'Image);
       end;
 
+      --  A line breaks at the space before an element that does not
+      --  wrap, and not at the spaces inside it.
+      Load ("<p style='width: 200px'>alpha beta gamma"
+            & " <span style='white-space: nowrap'>nowrapone nowraptwo</span></p>");
+      Assert (Text ("nowrapone").Y > Text ("alpha").Y,
+              "the unwrapped element moves to the next line");
+      Assert (Near (Text ("nowraptwo").Y, Text ("nowrapone").Y),
+              "whole");
+      Assert (Text ("nowrapone").X < 1.0, "to its start:" & Text ("nowrapone").X'Image);
+      Load ("<pre style='width: 100px; white-space: pre'>foo <span>   prestaysonthislinefarpastitsend</span></pre>");
+      Assert (Near (Text ("prestays").Y, Text ("foo").Y),
+              "preformatted text does not wrap at its own spaces");
+      Load ("<div style='white-space: nowrap; width: 100px'>"
+            & "<svg width='10' height='10'><rect width='10' height='10'/></svg>"
+            & " afterimagenowrapwordfarpasttheend</div>");
+      Assert (Text ("afterimage").Y < 15.0, "nor nowrap text after an image");
+
       --  calc() in a document: a width of the containing block less a
       --  length, a float beside it sized the same way.
       Load ("<div class='b' style='width: calc(100% - 100px); height: 10px'></div>"

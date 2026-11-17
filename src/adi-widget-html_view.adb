@@ -2672,6 +2672,9 @@ package body Adi.Widget.Html_View is
          --  The line's content ends in a space, which a following one
          --  collapses into.
          Ends_In_Space  : Boolean := False;
+         --  The pending space was written where lines may wrap: a line
+         --  may break at it whatever follows it.
+         Space_Breaks   : Boolean := True;
 
          --  The floats of the block formatting context being laid out.
          Floats         : Adi.HTML_Floats.Float_Area;
@@ -2828,10 +2831,13 @@ package body Adi.Widget.Html_View is
       Pending_Tops : Pending_Top_Vectors.Vector renames Flow.Pending_Tops;
       Line_Runs    : Line_Run_Vectors.Vector renames Flow.Line_Runs;
 
+      --  Space_Break: Text starts with a space a line may break at,
+      --  whether or not Style lets Text itself wrap.
       procedure Add_Text_Run
-        (Text  : String;
-         Href  : String;
-         Style : Resolved_Style);
+        (Text        : String;
+         Href        : String;
+         Style       : Resolved_Style;
+         Space_Break : Boolean := False);
 
       procedure Add_Image_Run
         (Img        : Adi.Image.Image_Handle;
@@ -3556,9 +3562,10 @@ package body Adi.Widget.Html_View is
       end Add_Link_Fragment;
 
       procedure Add_Text_Run
-        (Text  : String;
-         Href  : String;
-         Style : Resolved_Style)
+        (Text        : String;
+         Href        : String;
+         Style       : Resolved_Style;
+         Space_Break : Boolean := False)
       is
          Slice_First : Integer := Text'First;
          Slice_Last  : constant Integer := Text'Last;
@@ -3578,7 +3585,7 @@ package body Adi.Widget.Html_View is
             Place_Pending_Markers;
          end if;
 
-         if Wrap_Allowed (Style)
+         if (Wrap_Allowed (Style) or else Space_Break)
            and then X > Line_Start
             and then X
               + Measure_Text
@@ -4025,6 +4032,7 @@ package body Adi.Widget.Html_View is
                --  and bump Y by a line height for nothing.
                if Has_Line_Content and then not Flow.Ends_In_Space then
                   Pending_Space := True;
+                  Flow.Space_Breaks := Wrap_Allowed (Style);
                end if;
                Start := Start + 1;
             else
@@ -4038,7 +4046,9 @@ package body Adi.Widget.Html_View is
                     (if Pending_Space and then X > Line_Start then " " else "");
                   Word : constant String := Text (Start .. Stop - 1);
                begin
-                  Add_Text_Run (Prefix & Word, Href, Style);
+                  Add_Text_Run
+                    (Prefix & Word, Href, Style,
+                     Space_Break => Prefix'Length > 0 and then Flow.Space_Breaks);
                end;
 
                Pending_Space := False;
@@ -6102,6 +6112,7 @@ package body Adi.Widget.Html_View is
                         end if;
 
                         Pending_Space := True;
+                        Flow.Space_Breaks := Wrap_Allowed (Style);
                      end;
 
                   elsif Tag = "svg" then
@@ -6124,6 +6135,7 @@ package body Adi.Widget.Html_View is
                         end if;
 
                         Pending_Space := True;
+                        Flow.Space_Breaks := Wrap_Allowed (Style);
                      end;
 
                   elsif Tag = "hr" then

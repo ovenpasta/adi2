@@ -1406,6 +1406,9 @@ package body Adi.Widget.Html_View is
 
    procedure Parse_HTML (Self : in out Html_View; Source : String) is
       Stack      : Node_Index_Vectors.Vector;
+      package Name_Vectors is new Ada.Containers.Vectors (Positive, Unbounded_String);
+      --  Elements past Max_Depth, not opened but waiting for their end.
+      Unopened   : Name_Vectors.Vector;
       CSS_Buffer : Unbounded_String := Null_Unbounded_String;
 
       procedure Append_CSS (S : String) is
@@ -1422,6 +1425,17 @@ package body Adi.Widget.Html_View is
       begin
          return Positive (Stack.Element (Positive (Stack.Last_Index)));
       end Current_Parent;
+
+      --  The innermost element named Name left unopened, or 0.
+      function Unopened_Index (Name : String) return Natural is
+      begin
+         for U in reverse 1 .. Natural (Unopened.Length) loop
+            if To_String (Unopened (U)) = Name then
+               return U;
+            end if;
+         end loop;
+         return 0;
+      end Unopened_Index;
    begin
       --  Anything that rebuilds the document invalidates a layout of
       --  the previous one.
@@ -1675,18 +1689,31 @@ package body Adi.Widget.Html_View is
                                  end if;
                               end;
 
+                           --  The closing tag of an element left unopened past
+                           --  Max_Depth closes it, and those left unopened
+                           --  inside it, but nothing that is open.
+                           elsif Closing and then Unopened_Index (Name) > 0 then
+                              declare
+                                 Match : constant Positive := Unopened_Index (Name);
+                              begin
+                                 while Natural (Unopened.Length) >= Match loop
+                                    Unopened.Delete_Last;
+                                 end loop;
+                              end;
+
                            elsif Closing then
                               declare
                                  Match_Pos : Natural := 0;
                               begin
                                  for S_Pos in reverse 1 .. Natural (Stack.Length) loop
                                     declare
+                                       --  Read in place: a copy of the node would
+                                       --  copy its children too.
                                        Candidate_Idx : constant Positive :=
                                          Positive (Stack.Element (Positive (S_Pos)));
-                                       Candidate : constant Node := Self.Nodes.Element (Candidate_Idx);
                                     begin
-                                       if Candidate.Kind = Element_Node
-                                         and then To_String (Candidate.Tag_Name) = Name
+                                       if Self.Nodes (Candidate_Idx).Kind = Element_Node
+                                         and then To_String (Self.Nodes (Candidate_Idx).Tag_Name) = Name
                                        then
                                           Match_Pos := S_Pos;
                                           exit;
@@ -1698,6 +1725,8 @@ package body Adi.Widget.Html_View is
                                     while Natural (Stack.Length) >= Match_Pos loop
                                        Stack.Delete_Last;
                                     end loop;
+                                    --  What was left unopened sat inside them.
+                                    Unopened.Clear;
                                  end if;
                               end;
 
@@ -1707,7 +1736,25 @@ package body Adi.Widget.Html_View is
                               --  open li in its list, a cell the open cell in its
                               --  row, a row the open row in its table section, a
                               --  section the open section in its table.
-                              if Implied_Scope (Name) /= "" then
+                              --  Inside elements left unopened, it closes
+                              --  among them alone.
+                              if Implied_Scope (Name) /= "" and then not Unopened.Is_Empty then
+                                 for U in reverse 1 .. Natural (Unopened.Length) loop
+                                    declare
+                                       T : constant String := To_String (Unopened (U));
+                                    begin
+                                       if Closed_By (Name, T) then
+                                          while Natural (Unopened.Length) >= U loop
+                                             Unopened.Delete_Last;
+                                          end loop;
+                                          exit;
+                                       end if;
+                                       exit when Ada.Strings.Fixed.Index
+                                                   (Implied_Scope (Name), " " & T & " ") > 0;
+                                    end;
+                                 end loop;
+
+                              elsif Implied_Scope (Name) /= "" then
                                  declare
                                     Implied_Pos : Natural := 0;
                                  begin
@@ -1715,13 +1762,11 @@ package body Adi.Widget.Html_View is
                                        declare
                                           Candidate_Idx : constant Positive :=
                                             Positive (Stack.Element (Positive (S_Pos)));
-                                          Candidate : constant Node :=
-                                            Self.Nodes.Element (Candidate_Idx);
                                        begin
-                                          if Candidate.Kind = Element_Node then
+                                          if Self.Nodes (Candidate_Idx).Kind = Element_Node then
                                              declare
                                                 T : constant String :=
-                                                  To_String (Candidate.Tag_Name);
+                                                  To_String (Self.Nodes (Candidate_Idx).Tag_Name);
                                              begin
                                                 if Closed_By (Name, T) then
                                                    Implied_Pos := S_Pos;
@@ -1773,6 +1818,8 @@ package body Adi.Widget.Html_View is
                                     if not Is_Self_Closing (Raw_Tag, Name) then
                                        Stack.Append (New_Item => Natural (New_Node_Idx));
                                     end if;
+                                 elsif not Is_Self_Closing (Raw_Tag, Name) then
+                                    Unopened.Append (To_Unbounded_String (Name));
                                  end if;
                               end;
                            end if;

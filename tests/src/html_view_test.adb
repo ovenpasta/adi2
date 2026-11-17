@@ -1,5 +1,6 @@
 pragma Ada_2022;
 
+with Ada.Calendar;
 with Ada.Exceptions;
 with Ada.Strings.Fixed;
 with Ada.Strings.UTF_Encoding.Wide_Wide_Strings;
@@ -515,6 +516,74 @@ procedure Html_View_Test is
          Adi.Widget.Build_Items (+W);
          Assert (Adi.Widget.Get_Scroll_Max_Offset_Y (+W) > 100_000.0,
                  "a large document is laid out a second time");
+      end;
+
+      --  A closing tag for an element left unopened past the cap closes
+      --  nothing that is open: what follows stays as deep as it was.
+      declare
+         Open  : constant String := "<div style='padding-left: 1px'>";
+         Close : constant String := "</div>";
+         Opens : constant String (1 .. Open'Length * 300) :=
+           [for I in 1 .. Open'Length * 300 => Open ((I - 1) mod Open'Length + 1)];
+         Closes : constant String (1 .. Close'Length * 44) :=
+           [for I in 1 .. Close'Length * 44 => Close ((I - 1) mod Close'Length + 1)];
+      begin
+         Adi.Widget.Html_View.Set_HTML (W, Opens & "<p>deeptext</p>" & Closes & "<p>midtext</p>");
+         Adi.Widget.Build_Items (+W);
+         --  Past the cap the paragraphs are not opened either, so both
+         --  words share a line at the depth the cap stopped at.
+         Assert (Find_Text_Item_Index (W, "midtext") > 0
+                 and then Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, "midtext")).Geometry.X
+                          >= Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, "deeptext")).Geometry.X,
+                 "closing tags of unopened elements leave the open ones open");
+      end;
+
+      --  An element past the cap is closed with what closes its open
+      --  ancestors: a later element of its name opens and closes as usual.
+      declare
+         Open  : constant String := "<div style='padding-left: 1px'>";
+         Opens : constant String (1 .. Open'Length * 300) :=
+           [for I in 1 .. Open'Length * 300 => Open ((I - 1) mod Open'Length + 1)];
+      begin
+         Adi.Widget.Html_View.Set_HTML
+           (W, "<p>firsttext</p><section>" & Opens & "<p>deeptext</p></section>"
+               & "<div style='padding-left: 50px'>indented</div><p>aftertext</p>");
+         Adi.Widget.Build_Items (+W);
+         Assert (Find_Text_Item_Index (W, "aftertext") > 0
+                 and then Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, "aftertext")).Geometry.X
+                          = Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, "firsttext")).Geometry.X,
+                 "an element closed by an ancestor's end leaves later ones to close");
+      end;
+
+      --  A closing tag past the cap closes the unopened elements inside
+      --  the one it names, and still nothing open.
+      declare
+         Open  : constant String := "<div style='padding-left: 1px'>";
+         Close : constant String := "</div>";
+         Opens : constant String (1 .. Open'Length * 300) :=
+           [for I in 1 .. Open'Length * 300 => Open ((I - 1) mod Open'Length + 1)];
+         Closes : constant String (1 .. Close'Length * 44) :=
+           [for I in 1 .. Close'Length * 44 => Close ((I - 1) mod Close'Length + 1)];
+      begin
+         Adi.Widget.Html_View.Set_HTML
+           (W, Opens & "<p>deeptext</p><span><i>" & Closes & "<p>midtext</p>");
+         Adi.Widget.Build_Items (+W);
+         Assert (Find_Text_Item_Index (W, "midtext") > 0
+                 and then Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, "midtext")).Geometry.X
+                          >= Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, "deeptext")).Geometry.X,
+                 "unopened elements inside the one closed do not close open ones");
+      end;
+
+      --  Unmatched closing tags in bulk parse in linear time.
+      declare
+         Stray : constant String := "</x>";
+         Many  : constant String (1 .. Stray'Length * 100_000) :=
+           [for I in 1 .. Stray'Length * 100_000 => Stray ((I - 1) mod Stray'Length + 1)];
+         Started : constant Ada.Calendar.Time := Ada.Calendar.Clock;
+         use type Ada.Calendar.Time;
+      begin
+         Adi.Widget.Html_View.Set_HTML (W, "<div><p>a</p>" & Many & "<p>strayend</p></div>");
+         Assert (Ada.Calendar.Clock - Started < 5.0, "100k stray closing tags parse quickly");
       end;
       New_Line;
    end Test_Deep_Nesting_Is_Bounded;

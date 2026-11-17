@@ -73,6 +73,8 @@ begin
    Folds ("calc(3pix)", Pix (3.0));
    Folds ("calc(10vw)", Vw (10.0));
    Folds ("calc(7vh)", Vh (7.0));
+   Folds ("calc(2ex)", Em (1.0));
+   Folds ("calc(4ch + 1em)", Em (3.0));
    --  A division by zero is zero, folded as it is evaluated.
    Folds ("calc(100% / (1 - 1))", Px (0.0));
    Folds ("min(10px / (1 - 1), 5px)", Px (0.0));

@@ -770,6 +770,13 @@ package body Adi.CSS_Parser is
       return True;
    end Parse_Grid_Tracks;
 
+   --  Halves F, and answers True: a step of a Boolean expression.
+   function Set_Half (F : in out Float) return Boolean is
+   begin
+      F := F * 0.5;
+      return True;
+   end Set_Half;
+
    function Parse_Length (Input : String; L : out Parsed_Length) return Boolean is
       V : constant String := Lower (Trimmed (Input));
       Number : Unbounded_String := To_Unbounded_String (V);
@@ -814,6 +821,12 @@ package body Adi.CSS_Parser is
       elsif Ends_With (V, "vh") then
          Number := To_Unbounded_String (V (V'First .. V'Last - 2));
          L.Unit := Vh;
+      elsif Ends_With (V, "ex") or else Ends_With (V, "ch") then
+         --  Half an em, as browsers take them without a font's metrics.
+         Number := To_Unbounded_String (V (V'First .. V'Last - 2));
+         L.Unit := Em;
+         return Parse_Number (To_String (Number), L.Amount)
+           and then Set_Half (L.Amount);
       else
          L.Unit := Px;
       end if;

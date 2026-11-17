@@ -508,6 +508,8 @@ package body Adi.CSS_Calc is
          elsif Takes ("em") then return +Em (Value);
          elsif Takes ("vw") then return +Vw (Value);
          elsif Takes ("vh") then return +Vh (Value);
+         --  Half an em, as Adi.CSS_Parser reads them.
+         elsif Takes ("ex") or else Takes ("ch") then return +Em (Value * 0.5);
          elsif not At_End and then S (P) in 'a' .. 'z' then
             raise Refused;
          end if;

@@ -2856,6 +2856,14 @@ class TestCalcGrammar(unittest.TestCase):
         self.assertEqual(to_ada("calc(100% / (1 - 1))"), ("length", 0.0, "Px"))
         self.assertIsNone(to_ada("calc(\u0661px + 1%)"))
 
+    def test_ex_and_ch_are_half_an_em(self):
+        self.assertEqual(parse_length("0.7ex"), css_to_ada.ParsedLength(0.35, "Em"))
+        self.assertEqual(parse_length("2ch"), css_to_ada.ParsedLength(1.0, "Em"))
+        from css_calc import to_ada
+        self.assertEqual(to_ada("calc(4ch + 1em)"), ("length", 3.0, "Em"))
+        self.assertEqual(to_ada("calc(2ex + 1%)"),
+                         ("calc", 0.0, "((+Em (1.0)) + (+Pct (1.0)))"))
+
     def test_a_refused_expression_is_reported(self):
         _, diags = css_to_ada.parse_css_with_diagnostics(
             ".a { width: calc(10px+5px); padding: calc(1px * 2px); }")

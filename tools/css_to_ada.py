@@ -622,12 +622,15 @@ def parse_length(value: str) -> Optional[ParsedLength]:
     if value == "0":
         return ParsedLength(0.0, "Px")
     
-    match = re.match(r'^(-?\d*\.?\d+)(pix|px|em|rem|%|dip|dp|vw|vh)?$', value)
+    match = re.match(r'^(-?\d*\.?\d+)(pix|px|em|rem|%|dip|dp|vw|vh|ex|ch)?$', value)
     if not match:
         return None
     
     amount = float(match.group(1))
     unit_str = match.group(2) or "px"
+    if unit_str in ("ex", "ch"):
+        # Half an em, as Adi.CSS_Parser reads them.
+        return ParsedLength(amount * 0.5, "Em")
     
     unit_map = {
         "px": "Px",

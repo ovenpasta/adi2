@@ -2987,6 +2987,19 @@ procedure Css_Parser_Test is
             "a margin shorthand reads an expression among its values");
       end;
       declare
+         S : constant Resolved_Style :=
+           Load ("padding: 0.7ex 1.4ex; width: 2ch; top: 3ex;");
+      begin
+         Test_Support.Assert
+           (Dropped = 0
+            and then S.Padding.Kind = Axis
+            and then S.Padding.Vertical = Em (0.35)
+            and then S.Padding.Horizontal = Em (0.7)
+            and then S.Width.Kind = Fixed and then S.Width.Size = Em (1.0)
+            and then S.Top.Kind = Fixed and then S.Top.Length = Em (1.5),
+            "ex and ch read as half an em");
+      end;
+      declare
          S : constant Resolved_Style := Load ("width: calc(10px + 5px);");
       begin
          Test_Support.Assert

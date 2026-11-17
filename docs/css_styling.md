@@ -878,6 +878,7 @@ Duration formats: `100ms`, `0.3s`.
 | `%` | Percentage of parent |
 | `vw` | Viewport width percentage |
 | `vh` | Viewport height percentage |
+| `ex` / `ch` | Half an `em`, the fallback browsers use without the font's metrics |
 
 `dp`/`dip` lengths follow the active OS display scale and the current app-level UI scale. Font-related length conversion also applies the current text scale. Application code should normally set those user scales via `Adi.Window.Set_UI_Scale` and `Adi.Window.Set_Text_Scale`.
 

@@ -22,7 +22,7 @@ from typing import Optional
 MAX_EXPRESSION_NODES = 256
 MAX_DEPTH = 32
 
-_UNITS = ("pix", "px", "dip", "dp", "rem", "em", "vw", "vh")
+_UNITS = ("pix", "px", "dip", "dp", "rem", "em", "vw", "vh", "ex", "ch")
 _FUNCTIONS = ("calc(", "min(", "max(", "clamp(")
 _SPACE = " \t\n\r\f"
 
@@ -112,6 +112,10 @@ def parse_math(text: str):
             if rest.startswith(unit) and (len(rest) == len(unit)
                                           or not "a" <= rest[len(unit)] <= "z"):
                 state["p"] += len(unit)
+                if unit in ("ex", "ch"):
+                    # Half an em, as Adi.CSS_Parser reads them.
+                    return {"kind": "leaf", "length": True, "value": f32(value * 0.5),
+                            "unit": "em"}
                 return {"kind": "leaf", "length": True, "value": value,
                         "unit": "dip" if unit == "dp" else unit}
         if not at_end() and "a" <= ch() <= "z":

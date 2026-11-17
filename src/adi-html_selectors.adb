@@ -279,6 +279,67 @@ package body Adi.HTML_Selectors is
          return True;
       end Read_Function;
 
+      --  The argument of an :nth-* pseudo-class: An+B, odd or even, at I's
+      --  opening parenthesis.
+      function Read_Nth (Name : String; Into : in out Compound) return Boolean is
+         Close : constant Natural := Ada.Strings.Fixed.Index (Text (I .. Limit), ")");
+         Test  : Nth_Test :=
+           (From_End => Name in "nth-last-child" | "nth-last-of-type",
+            Of_Type  => Name in "nth-of-type" | "nth-last-of-type",
+            A | B    => 0);
+      begin
+         if Close = 0 then
+            return False;
+         end if;
+         declare
+            Raw : constant String := Lower (Text (I + 1 .. Close - 1));
+            Arg : String (1 .. Raw'Length);
+            Len : Natural := 0;
+         begin
+            for C of Raw loop
+               if not Is_Space (C) then
+                  Len := Len + 1;
+                  Arg (Len) := C;
+               end if;
+            end loop;
+            if Len = 0 then
+               return False;
+            end if;
+            declare
+               V : constant String := Arg (1 .. Len);
+               N : constant Natural := Ada.Strings.Fixed.Index (V, "n");
+
+               function Number (S : String; Default : Integer) return Integer is
+                 (if S = "" or else S = "+" then Default
+                  elsif S = "-" then -Default
+                  else Integer'Value (S));
+            begin
+               if V = "odd" then
+                  Test.A := 2;
+                  Test.B := 1;
+               elsif V = "even" then
+                  Test.A := 2;
+                  Test.B := 0;
+               elsif N = 0 then
+                  Test.B := Integer'Value (V);
+               else
+                  Test.A := Number (V (V'First .. N - 1), 1);
+                  Test.B := Number (V (N + 1 .. V'Last), 0);
+                  --  "n-1" leaves "-1", "n+1" "+1": a sign is required.
+                  if N < V'Last and then V (N + 1) not in '+' | '-' then
+                     return False;
+                  end if;
+               end if;
+            exception
+               when Constraint_Error =>
+                  return False;
+            end;
+         end;
+         Into.Nths.Append (Test);
+         I := Close + 1;
+         return True;
+      end Read_Nth;
+
       function Read_Pseudo (Into : in out Compound) return Boolean is
          Double : Boolean := False;
       begin
@@ -305,7 +366,9 @@ package body Adi.HTML_Selectors is
                return False;
             end if;
             if not At_End and then Text (I) = '(' then
-               if Name in "is" | "matches" | "any" then
+               if Name in "nth-child" | "nth-last-child" | "nth-of-type" | "nth-last-of-type" then
+                  return Read_Nth (Name, Into);
+               elsif Name in "is" | "matches" | "any" then
                   return Read_Function (Is_Any, Into);
                elsif Name = "where" then
                   return Read_Function (Where_Any, Into);
@@ -325,6 +388,28 @@ package body Adi.HTML_Selectors is
                Into.Pseudos (First_Child) := True;
             elsif Name = "last-child" then
                Into.Pseudos (Last_Child) := True;
+            elsif Name in "focus" | "focus-visible" | "focus-within" | "target"
+                        | "indeterminate" | "placeholder-shown" | "popover-open"
+            then
+               Into.Pseudos (Never) := True;
+            elsif Name = "disabled" then
+               Into.Pseudos (Disabled) := True;
+            elsif Name = "enabled" then
+               Into.Pseudos (Enabled) := True;
+            elsif Name = "checked" then
+               Into.Pseudos (Checked) := True;
+            elsif Name = "root" then
+               Into.Pseudos (Root) := True;
+            elsif Name = "empty" then
+               Into.Pseudos (Empty) := True;
+            elsif Name = "first-of-type" then
+               Into.Pseudos (First_Of_Type) := True;
+            elsif Name = "last-of-type" then
+               Into.Pseudos (Last_Of_Type) := True;
+            elsif Name = "only-child" then
+               Into.Pseudos (Only_Child) := True;
+            elsif Name = "only-of-type" then
+               Into.Pseudos (Only_Of_Type) := True;
             else
                return False;
             end if;
@@ -487,7 +572,8 @@ package body Adi.HTML_Selectors is
                Result.Ids := Result.Ids + 1;
             end if;
             Result.Classes := Result.Classes
-              + Natural (C.Classes.Length) + Natural (C.Attributes.Length);
+              + Natural (C.Classes.Length) + Natural (C.Attributes.Length)
+              + Natural (C.Nths.Length);
             for P in Pseudo_Class loop
                if C.Pseudos (P) then
                   Result.Classes := Result.Classes + 1;
@@ -673,6 +759,86 @@ package body Adi.HTML_Selectors is
         or else (C.Pseudos (Last_Child) and then D.Next_Sibling_Of (E) /= 0)
       then
          return False;
+      end if;
+
+      if C.Pseudos (Never)
+        or else (C.Pseudos (Root) and then D.Parent_Of (E) /= 0)
+        or else (C.Pseudos (Empty) and then not D.Has_No_Children (E))
+        or else (C.Pseudos (Only_Child)
+                 and then (D.Previous_Sibling_Of (E) /= 0 or else D.Next_Sibling_Of (E) /= 0))
+      then
+         return False;
+      end if;
+
+      if C.Pseudos (Disabled) or else C.Pseudos (Enabled) or else C.Pseudos (Checked) then
+         declare
+            Tag : constant String := Lower (D.Tag_Of (E));
+
+            function Has_Attribute (Name : String) return Boolean is
+               Found : Boolean;
+               Value : constant String := D.Attribute_Of (E, Name, Found);
+               pragma Unreferenced (Value);
+            begin
+               return Found;
+            end Has_Attribute;
+
+            Off      : constant Boolean := Has_Attribute ("disabled");
+            On       : constant Boolean := Has_Attribute ("checked");
+            Selected : constant Boolean := Has_Attribute ("selected");
+            Control  : constant Boolean :=
+              Tag in "button" | "input" | "select" | "textarea" | "option" | "optgroup" | "fieldset";
+         begin
+            if (C.Pseudos (Disabled) and then not (Control and then Off))
+              or else (C.Pseudos (Enabled) and then not (Control and then not Off))
+              or else (C.Pseudos (Checked)
+                       and then not ((Tag = "input" and then On) or else (Tag = "option" and then Selected)))
+            then
+               return False;
+            end if;
+         end;
+      end if;
+
+      if C.Pseudos (First_Of_Type) or else C.Pseudos (Last_Of_Type)
+        or else C.Pseudos (Only_Of_Type) or else not C.Nths.Is_Empty
+      then
+         declare
+            Tag : constant String := Lower (D.Tag_Of (E));
+
+            --  E's position among its element siblings, 1 for the first,
+            --  from the start or from the end, of all or of E's type.
+            function Position (From_End, Of_Type : Boolean) return Positive is
+               P     : Positive := 1;
+               Other : Natural :=
+                 (if From_End then D.Next_Sibling_Of (E) else D.Previous_Sibling_Of (E));
+            begin
+               while Other /= 0 loop
+                  if not Of_Type or else Lower (D.Tag_Of (Other)) = Tag then
+                     P := P + 1;
+                  end if;
+                  Other := (if From_End then D.Next_Sibling_Of (Other)
+                            else D.Previous_Sibling_Of (Other));
+               end loop;
+               return P;
+            end Position;
+
+            --  An+B names P for some n >= 0.
+            function Names (T : Nth_Test; P : Positive) return Boolean is
+              (if T.A = 0 then P = T.B
+               else (P - T.B) mod abs T.A = 0 and then (P - T.B) / T.A >= 0);
+         begin
+            if (C.Pseudos (First_Of_Type) and then Position (False, True) /= 1)
+              or else (C.Pseudos (Last_Of_Type) and then Position (True, True) /= 1)
+              or else (C.Pseudos (Only_Of_Type)
+                       and then (Position (False, True) /= 1 or else Position (True, True) /= 1))
+            then
+               return False;
+            end if;
+            for T of C.Nths loop
+               if not Names (T, Position (T.From_End, T.Of_Type)) then
+                  return False;
+               end if;
+            end loop;
+         end;
       end if;
 
       if C.Pseudos (Link) then

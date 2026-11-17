@@ -949,6 +949,7 @@ package body Adi.Widget.Html_View is
    overriding function In_State
      (D : View_Document; E : Positive; State : Adi.HTML_Selectors.Dynamic_State)
       return Boolean;
+   overriding function Has_No_Children (D : View_Document; E : Positive) return Boolean;
 
    --  Past the last node. Generated nodes, appended during a layout,
    --  move it: a cascade taken for element 1 is good for the node count
@@ -1046,6 +1047,12 @@ package body Adi.Widget.Html_View is
    overriding function Next_Sibling_Of
      (D : View_Document; E : Positive) return Natural is
      (Element_Sibling (D, E, +1));
+
+   --  The html element above body holds it.
+   overriding function Has_No_Children (D : View_Document; E : Positive) return Boolean is
+     (E <= Natural (D.View.Nodes.Length)
+      and then D.View.Nodes (E).Kind = Element_Node
+      and then D.View.Nodes (E).Children.Is_Empty);
 
    --  The hovered or pressed element, and every element it is inside.
    overriding function In_State

@@ -14,7 +14,12 @@ private with Ada.Strings.Unbounded;
 --  type selector or *, then any of .class, #id, [attr], [attr=value] (and
 --  ~=, |=, ^=, $= and *= in place of =) and
 --  the pseudo-classes :hover, :active, :link, :visited, :first-child,
---  :last-child, :is(), :where() and :not(). Names match
+--  :last-child, :only-child, :first-of-type, :last-of-type,
+--  :only-of-type, :nth-child(), :nth-last-child(), :nth-of-type(),
+--  :nth-last-of-type() (An+B, odd, even), :root, :empty, :disabled,
+--  :enabled, :checked; :focus, :focus-visible, :focus-within, :target,
+--  :indeterminate, :placeholder-shown and :popover-open, which no
+--  element of a document is in; and :is(), :where() and :not(). Names match
 --  case-insensitively, CSS escapes decoded. A selector may end in
 --  ::before or ::after (or :before, :after): it then matches the element
 --  the pseudo-element is of, and says which. Any other pseudo-element or
@@ -85,6 +90,8 @@ package Adi.HTML_Selectors is
    function Next_Sibling_Of (D : Document; E : Positive) return Natural is abstract;
    function In_State
      (D : Document; E : Positive; State : Dynamic_State) return Boolean is abstract;
+   --  E holds no node at all.
+   function Has_No_Children (D : Document; E : Positive) return Boolean is abstract;
 
    function Matches
      (S : Selector; D : Document'Class; E : Positive) return Boolean;
@@ -95,7 +102,11 @@ private
 
    type Combinator is (None, Descendant, Child, Next_Sibling, Later_Sibling);
 
-   type Pseudo_Class is (Hover, Active, Link, Visited, First_Child, Last_Child);
+   --  Never: a state a document never shows (:focus, :target, ...).
+   type Pseudo_Class is
+     (Hover, Active, Link, Visited, First_Child, Last_Child, Never,
+      Disabled, Enabled, Checked, Root, Empty,
+      First_Of_Type, Last_Of_Type, Only_Child, Only_Of_Type);
    type Pseudo_Set is array (Pseudo_Class) of Boolean;
 
    --  [a=v], [a~=v] (a word of the value), [a|=v] (v or v-...), [a^=v],
@@ -125,6 +136,17 @@ private
    package Function_Vectors is new Ada.Containers.Vectors
      (Index_Type => Positive, Element_Type => Selector_Function);
 
+   --  :nth-child(An+B) and its kin: positions counted from the first or
+   --  the last sibling, among all of them or those of the same type.
+   type Nth_Test is record
+      From_End : Boolean := False;
+      Of_Type  : Boolean := False;
+      A, B     : Integer := 0;
+   end record;
+
+   package Nth_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Nth_Test);
+
    --  One compound, and how it joins the compound written before it.
    type Compound is record
       Joined_By  : Combinator := None;
@@ -134,6 +156,7 @@ private
       Attributes : Attribute_Vectors.Vector;
       Pseudos    : Pseudo_Set := [others => False];
       Functions  : Function_Vectors.Vector;
+      Nths       : Nth_Vectors.Vector;
    end record;
 
    package Compound_Vectors is new Ada.Containers.Vectors

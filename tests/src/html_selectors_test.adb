@@ -62,6 +62,8 @@ procedure Html_Selectors_Test is
      (D : Fixed_Document; E : Positive) return Natural;
    overriding function In_State
      (D : Fixed_Document; E : Positive; State : Dynamic_State) return Boolean;
+   overriding function Has_No_Children (D : Fixed_Document; E : Positive) return Boolean is
+     (for all K in Tree'Range => Tree (K).Parent /= E);
 
    overriding function Attribute_Of
      (D : Fixed_Document; E : Positive; Name : String; Found : out Boolean)
@@ -194,6 +196,42 @@ begin
    Expect ("p:first-child", 4, True);
    Expect ("p:last-child", 6, True);
 
+   Section ("structural and state pseudo-classes");
+   Expect (":root", 1, True);
+   Expect (":root", 2, False);
+   Expect ("a:empty", 5, True);
+   Expect ("p:empty", 4, False);
+   Expect ("p:first-of-type", 4, True);
+   Expect ("p:first-of-type", 6, False);
+   Expect ("p:last-of-type", 6, True);
+   Expect ("div:only-of-type", 3, True);
+   Expect ("p:only-of-type", 4, False);
+   Expect ("a:only-child", 5, True);
+   Expect ("li:only-child", 8, False);
+   Expect ("li:nth-child(2)", 9, True);
+   Expect ("li:nth-child(2)", 8, False);
+   Expect ("li:nth-child(odd)", 8, True);
+   Expect ("li:nth-child(even)", 9, True);
+   Expect ("li:nth-child( 2n + 1 )", 8, True);
+   Expect ("li:nth-child(2n+1)", 9, False);
+   Expect ("li:nth-child(-n+1)", 8, True);
+   Expect ("li:nth-child(-n+1)", 9, False);
+   Expect ("li:nth-child(n)", 9, True);
+   Expect ("li:nth-last-child(1)", 9, True);
+   Expect ("li:nth-last-child(1)", 8, False);
+   Expect ("p:nth-of-type(2)", 6, True);
+   Expect ("p:nth-last-of-type(2)", 4, True);
+   Expect ("a:focus", 5, False);
+   Expect ("a:not(:focus)", 5, True);
+   Expect ("a:focus-visible", 5, False);
+   Expect ("a:disabled", 5, False);
+   Expect ("a:checked", 5, False);
+   Rejects ("li:nth-child()");
+   Rejects ("li:nth-child(foo)");
+   Rejects ("li:nth-child(2n1)");
+   Assert (Weight ("p:nth-child(2)") = (Ids => 0, Classes => 1, Types => 1),
+           ":nth-child weighs as a class");
+
    Section ("outside the grammar");
    Rejects ("");
    Rejects ("   ");
@@ -204,7 +242,7 @@ begin
    Expect ("p:is(::before)", 4, False);
    Rejects ("p::before()");
    Rejects ("p::hover");
-   Rejects ("a:nth-child(2)");
+   Expect ("a:nth-child(2)", 5, False);
    Rejects ("> p");
    Rejects ("p >");
    Rejects ("p..x");
@@ -257,7 +295,8 @@ begin
    Expect (":is(ul > li)", 9, True);
    Expect (":is(:nth-child(2), .first)", 4, True);
    Expect ("p:is(.second:not(.extra))", 6, False);
-   Rejects ("p:not(:nth-child(2))");
+   Expect ("p:not(:nth-child(2))", 4, True);
+   Expect ("p:not(:nth-child(2))", 6, False);
    Rejects ("p:not()");
    Rejects ("p:is(.x");
 

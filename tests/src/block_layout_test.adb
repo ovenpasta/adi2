@@ -1,6 +1,7 @@
 pragma Ada_2022;
 
 with Adi.Core;           use Adi.Core;
+with Adi.CSS_Calc;   use Adi.CSS_Calc;
 with Adi.CSS_Styles;     use Adi.CSS_Styles;
 with Adi.Widget;         use Adi.Widget;
 with Adi.Widget.Box;
@@ -234,6 +235,56 @@ procedure Block_Layout_Test is
                        & " fills the padded content width");
       end loop;
    end Test_Percentage_Width_Resolves_Against_The_Content_Box;
+
+   ---------------------------------------------------------------------------
+   --  A calc() width resolves its percentage against the same content
+   --  box, and a calc() padding takes its em from the widget's font.
+   ---------------------------------------------------------------------------
+
+   procedure Test_Calc_Lengths is
+      Pad_Px    : constant Pixel_Type := 10.0;
+      Box_W     : constant Pixel_Type := 200.0;
+      Content_W : constant Pixel_Type := Box_W - 2.0 * Pad_Px;
+
+      Box  : constant Widget_Handle :=
+        Adi.Widget.Box."+" (Adi.Widget.Box.Create_Handle);
+      Less : constant Widget_Handle :=
+        Adi.Widget.Label."+" (Adi.Widget.Label.Create_Handle (""));
+      Capped : constant Widget_Handle :=
+        Adi.Widget.Label."+" (Adi.Widget.Label.Create_Handle (""));
+
+      Box_Rules : constant Style_Rules :=
+        (Padding => Set (CSS_Box (Calc ((+Px (5.0)) * Num (2.0)))), others => <>);
+      Less_Rules : constant Style_Rules :=
+        (Width  => Set (Size (Calc (+Pct (100.0) - (+Px (30.0))))),
+         Height => Set (Size (Px (20.0))),
+         others => <>);
+      Capped_Rules : constant Style_Rules :=
+        (Width  => Set (Size (Calc (Min (+Pct (50.0), +Px (60.0))))),
+         Height => Set (Size (Px (20.0))),
+         others => <>);
+   begin
+      Section ("calc() lengths in a block container");
+
+      Set_Part_Style (Box, Main_Part, From (Box_Rules).Build);
+      Set_Part_Style (Less, Main_Part, From (Less_Rules).Build);
+      Set_Part_Style (Capped, Main_Part, From (Capped_Rules).Build);
+
+      Add_Child (Box, Less);
+      Add_Child (Box, Capped);
+      Set_Geometry (Box, (0.0, 0.0, Box_W, 300.0));
+
+      Assert_Close (Get_Preferred_Size (Less).Width, 0.0,
+                    "the preferred size leaves a calc() with a percentage unresolved");
+      Layout (Box);
+      Assert_Close (Get_Geometry (Less).Width, Content_W - 30.0,
+                    "calc(100% - 30px) is the content width less 30");
+      Assert_Close (Get_Geometry (Less).X, Pad_Px, "after a calc() padding");
+      Assert_Close (Get_Geometry (Capped).Width, 60.0, "min(50%, 60px) takes the smaller");
+      Set_Geometry (Box, (0.0, 0.0, 100.0, 300.0));
+      Layout (Box);
+      Assert_Close (Get_Geometry (Capped).Width, 40.0, "and follows the container below it");
+   end Test_Calc_Lengths;
 
    ---------------------------------------------------------------------------
    --  min-width and max-width bound the width the child ends up with,
@@ -477,6 +528,7 @@ begin
    Test_Sized_Children_Stack;
    Test_Declared_Width_Is_Honoured;
    Test_Percentage_Width_Resolves_Against_The_Content_Box;
+   Test_Calc_Lengths;
    Test_Width_Is_Clamped_By_Its_Limits;
    Test_A_Child_Is_Measured_At_The_Width_It_Gets;
    Test_Percentage_Height_Is_Stable_Across_Passes;

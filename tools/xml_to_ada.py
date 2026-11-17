@@ -958,7 +958,7 @@ def generate_spec(app: XmlApp, package_name: str,
     lines.append("")
     lines.append(f"end {package_name};")
 
-    return "\n".join(lines) + "\n"
+    return css_to_ada.with_calc_context("\n".join(lines)) + "\n"
 
 
 def dynamic_sources_call(app, indent: str, result: str) -> list[str]:
@@ -2179,7 +2179,7 @@ def generate_body(app: XmlApp, package_name: str,
     lines.append("")
     lines.append(f"end {package_name};")
 
-    return "\n".join(lines) + "\n"
+    return css_to_ada.with_calc_context("\n".join(lines)) + "\n"
 
 
 # ── Main ──────────────────────────────────────────────────────────────────────

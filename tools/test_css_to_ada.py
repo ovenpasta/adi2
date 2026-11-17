@@ -2790,6 +2790,78 @@ class TestWidgetPropertySelectors(unittest.TestCase):
             )
 
 
+class TestCalcGrammar(unittest.TestCase):
+    """tools/css_calc.py against tests/src/css_calc_test.adb's cases."""
+
+    @staticmethod
+    def _ada_cases():
+        adb = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "tests", "src", "css_calc_test.adb",
+        )
+        with open(adb, "r", encoding="utf-8") as f:
+            source = f.read()
+        read = re.findall(r'(?:Folds|Is_Kept) \("([^"]*)",', source)
+        refused = re.findall(r'Refused \("([^"]*)"\);', source)
+        assert len(read) > 20 and len(refused) > 15, (len(read), len(refused))
+        return read, refused
+
+    def test_the_two_grammars_read_the_same_texts(self):
+        from css_calc import is_valid_math_length
+        read, refused = self._ada_cases()
+        for text in read:
+            self.assertTrue(is_valid_math_length(text), text)
+        for text in refused:
+            self.assertFalse(is_valid_math_length(text), text)
+
+    def test_the_bounds(self):
+        from css_calc import is_valid_math_length
+        self.assertFalse(is_valid_math_length("calc(" + "(" * 40 + "1px" + ")" * 40 + ")"))
+        chain = " + ".join(["1px + 1%"] * 200)
+        self.assertFalse(is_valid_math_length(f"calc({chain})"))
+        self.assertTrue(is_valid_math_length("calc(" + " + ".join(["1px + 1%"] * 20) + ")"))
+
+    def test_a_sheet_builds_calc_in_ada(self):
+        rules, diags = css_to_ada.parse_css_with_diagnostics(
+            ".a { width: calc(100% - 16px); padding: max(4px, 1em) calc(2px * 3);"
+            " margin: 0 clamp(10px, 50%, 20em); }")
+        self.assertEqual(diags, [])
+        steps = css_to_ada.generate_style_chain_ada(rules[0].properties)
+        self.assertIn("Width (Size (Calc (((+Pct (100.0)) - (+Px (16.0))))))", steps)
+        self.assertIn("Padding (CSS_Box (Calc (Max ((+Px (4.0)), (+Em (1.0)))), Px (6.0), "
+                      "Calc (Max ((+Px (4.0)), (+Em (1.0)))), Px (6.0)))", steps)
+        self.assertTrue(any("Max ((+Px (10.0)), Min ((+Pct (50.0)), (+Em (20.0))))" in step
+                            for step in steps), steps)
+
+    def test_the_package_comes_before_the_unit(self):
+        code = css_to_ada.with_calc_context(
+            "with Adi.CSS_Styles;\n\npackage P is\n   X : L := Calc (((+Px (1.0)) + (+Pct (1.0))));\nend P;")
+        lines = code.split("\n")
+        unit = lines.index("package P is")
+        self.assertEqual(lines[unit - 3:unit],
+                         ["with Adi.CSS_Calc; use Adi.CSS_Calc;",
+                          "pragma Elaborate_All (Adi.CSS_Calc);", ""])
+        self.assertEqual(css_to_ada.with_calc_context("package P is\nend P;"),
+                         "package P is\nend P;")
+
+    def test_numbers_are_ada_floats(self):
+        from css_calc import ada_real, f32, to_ada
+        for v in (0.1, -2.5, 1e-5, 1e20, 1.0 / 3.0, 16.0):
+            literal = ada_real(f32(v))
+            self.assertEqual(f32(float(literal)), f32(v), literal)
+            self.assertRegex(literal, r"^-?[0-9]+\.[0-9]+(E[+-][0-9]+)?$")
+        # Float overflows where a double would not.
+        self.assertIsNone(to_ada("calc(1e39px)"))
+        self.assertIsNone(to_ada("calc(1e30px * 1e10)"))
+        self.assertEqual(to_ada("calc(100% / (1 - 1))"), ("length", 0.0, "Px"))
+        self.assertIsNone(to_ada("calc(\u0661px + 1%)"))
+
+    def test_a_refused_expression_is_reported(self):
+        _, diags = css_to_ada.parse_css_with_diagnostics(
+            ".a { width: calc(10px+5px); padding: calc(1px * 2px); }")
+        self.assertEqual([d.code for d in diags], ["invalid-property-value"] * 2)
+
+
 class TestRuntimeParserVocabulary(unittest.TestCase):
     """Decl_Table in src/adi-css_parser.adb, against css_spec."""
 

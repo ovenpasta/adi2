@@ -2794,6 +2794,15 @@ procedure Html_View_Test is
          Assert (Second_Start < 110.0, "the second line starts beside the first float:"
                  & Second_Start'Image);
       end;
+
+      --  calc() in a document: a width of the containing block less a
+      --  length, a float beside it sized the same way.
+      Load ("<div class='b' style='width: calc(100% - 100px); height: 10px'></div>"
+            & "<div class='l' style='width: max(10%, 2em)'></div>");
+      Assert (Near (Panel (7, 8, 9).Width, 500.0), "width: calc(100% - 100px) is 500:"
+              & Panel (7, 8, 9).Width'Image);
+      Assert (Near (Panel (1, 2, 3).Width, 60.0), "max(10%, 2em) is 60:"
+              & Panel (1, 2, 3).Width'Image);
       New_Line;
    end Test_Floats;
 

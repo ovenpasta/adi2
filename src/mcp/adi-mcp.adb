@@ -16,6 +16,7 @@ with Adi.Clock;
 with Adi.Core;                   use Adi.Core;
 with Adi.Font;
 with Adi.CSS_Styles;             use Adi.CSS_Styles;
+with Adi.CSS_Calc;
 with Adi.Resolved_Styles;
 with Adi.Screenshot;
 with Adi.SDL.Events;             use Adi.SDL.Events;
@@ -822,6 +823,7 @@ package body Adi.MCP is
          when Pct     => return Amt & "%";
          when Vw      => return Amt & "vw";
          when Vh      => return Amt & "vh";
+         when Calc    => return Adi.CSS_Calc.Image (L);
       end case;
    end Serialize_Length;
 

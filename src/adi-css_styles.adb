@@ -451,20 +451,24 @@ package body Adi.CSS_Styles is
    end To_Border_Radius;
 
    function Get_Border_Radius_Px (R : Border_Radius_Value) return Corner_Pixels is
+      --  An expression's number names it, and is no radius:
+      --  Adi.Layout_Util.Resolve_Border_Radius_Px evaluates it.
+      function Raw (L : Length_Value) return Float is
+        (if L.Unit = Calc then 0.0 else L.Amount);
    begin
       case R.Kind is
          when Gap_Uniform =>
             declare
-               V : constant Float := R.All_Corners.Amount;
+               V : constant Float := Raw (R.All_Corners);
             begin
                return (V, V, V, V);
             end;
          when Per_Corner =>
             return (
-               Top_Left     => R.Corners (Top_Left).Amount,
-               Top_Right    => R.Corners (Top_Right).Amount,
-               Bottom_Right => R.Corners (Bottom_Right).Amount,
-               Bottom_Left  => R.Corners (Bottom_Left).Amount);
+               Top_Left     => Raw (R.Corners (Top_Left)),
+               Top_Right    => Raw (R.Corners (Top_Right)),
+               Bottom_Right => Raw (R.Corners (Bottom_Right)),
+               Bottom_Left  => Raw (R.Corners (Bottom_Left)));
       end case;
    end Get_Border_Radius_Px;
 

@@ -78,7 +78,9 @@ package Adi.CSS_Styles is
    --  Pix is an Adi extension: one renderer pixel, outside the DIP and UI
    --  scales and the px -> dip mapping. A font size in pix still takes
    --  the accessibility text scale.
-   type CSS_Unit is (Px, Dip, Em, Root_Em, Pct, Vw, Vh, Pix);
+   --  Calc is a calc(), min(), max() or clamp() expression: Amount names
+   --  it in Adi.CSS_Calc's table, and only Adi.CSS_Calc reads it.
+   type CSS_Unit is (Px, Dip, Em, Root_Em, Pct, Vw, Vh, Pix, Calc);
 
    type Length_Value is record
       Amount : Float := 0.0;

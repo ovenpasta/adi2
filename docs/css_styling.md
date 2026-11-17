@@ -881,6 +881,36 @@ Duration formats: `100ms`, `0.3s`.
 
 `dp`/`dip` lengths follow the active OS display scale and the current app-level UI scale. Font-related length conversion also applies the current text scale. Application code should normally set those user scales via `Adi.Window.Set_UI_Scale` and `Adi.Window.Set_Text_Scale`.
 
+#### `calc()`, `min()`, `max()`, `clamp()`
+
+Wherever a length goes, an expression can: `width: calc(100% - 16px)`,
+`padding: max(4px, 1em)`, `font-size: clamp(12px, 2vw, 20px)`. It takes
+`+` and `-` (white space on both sides), `*` and `/` by a number,
+parentheses, and the four functions nested, `min()` and `max()` with any
+number of arguments; each length is converted as it would be alone, so a
+percentage is of the container and an `em` of the font. An expression in
+one unit is that length; `calc(2px * 3)` is `6px`.
+
+In Ada, `Adi.CSS_Calc` builds the same length from typed parts:
+`Calc (+Pct (100.0) - (+Px (16.0)))`, with `Num` for a number and `Min`,
+`Max` and `Clamp`; unary `+` binds looser than `*`, so a length it
+converts is parenthesised before one: `(+Px (2.0)) * Num (3.0)`. A part
+CSS would refuse — a length times a length, a length plus a number —
+raises `Constraint_Error`. `tools/css_to_ada.py` writes a sheet's
+expressions so, folding the ones in one unit to plain lengths, and withs
+`Adi.CSS_Calc` for a sheet that has one; nothing is parsed at run time.
+An expression the grammar refuses, or one past what a 32-bit `Float`
+holds, is dropped and reported (`invalid-property-value`).
+
+A division by zero is zero. Expressions live in one table shared by
+every style, each kept once; it is never emptied, holds at most
+`Adi.CSS_Calc.Max_Nodes` nodes, and, like the style value stores, is for
+the task that loads styles. Not supported: `var()` inside an
+expression, `e`, `pi` and `infinity`, expressions in grid track sizes,
+and in the number-valued properties (`opacity`, `flex-grow`, a unitless
+`line-height`). A transition into or out of an expression jumps at the
+halfway point; a window extent cannot be one.
+
 The root font size (for `rem`) is stored per-window as a `CSS_Styles.Length_Value` and re-evaluated every frame, so expressing it in `dip` units (e.g. `16dip`) keeps `rem`-based sizes correctly scaled across monitor changes. Use `Set_Root_Font_Size` to set it directly, or call `CSS_Source.Attach_Window` to have `:root { font-size }` in the stylesheet drive it automatically — including on hot-reload.
 
 ### Pixels and high-DPI displays

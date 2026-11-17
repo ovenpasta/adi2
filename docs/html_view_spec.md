@@ -320,6 +320,7 @@ The renderer implements CSS-style vertical margin collapsing:
 - Grid: `grid-template`, `grid-template-columns`, `grid-template-rows`, `grid-template-areas`, `grid-area`, `grid-column`, `grid-row`, `gap`.
 - Visuals: `color`, `background-color`, `border*`, `box-shadow`, `opacity`, `visibility`.
 - Images: `object-fit`.
+- Lengths: `calc()`, `min()`, `max()`, `clamp()` wherever a length goes; a `line-height` expression is worked out against the element's own font, as an `em` one is.
 
 ## Unit Resolution Semantics
 - Supported length units include: `px`, `dip`/`dp`, `em`, `rem`, `%`, `vw`, `vh`.

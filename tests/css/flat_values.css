@@ -28,3 +28,11 @@
   list-style-image: url(img/c/*keep*/d.svg);
   font-family: Flat/**/Comment/* x */Family, monospace;
 }
+
+.flat-calc {
+  width: calc(100% - 16px);
+  padding: max(4px, 1em) calc(2px * 3);
+  margin: 0 clamp(10px, 50%, 20em);
+  font-size: calc(1rem + 0.1em);
+  top: calc(-2.5em + 1% / 3);
+}

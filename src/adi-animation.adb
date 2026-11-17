@@ -65,10 +65,11 @@ package body Adi.Animation is
 
    function Lerp_Length (A, B : Length_Value; T : Float) return Length_Value is
    begin
-      if A.Unit = B.Unit then
+      --  An expression's number names it: two are not blended.
+      if A.Unit = B.Unit and then A.Unit /= Calc then
          return (Amount => Lerp_Float (A.Amount, B.Amount, T), Unit => A.Unit);
       else
-         --  Different units: snap at halfway
+         --  Different units, or expressions: snap at halfway
          if T < 0.5 then
             return A;
          else

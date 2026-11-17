@@ -24,6 +24,8 @@ with Interfaces.C.Strings;
 with Interfaces;
 with System;
 
+with Adi.CSS_Calc;
+
 package body Adi.Widget is
    Wheel_Step_Px       : constant Pixel_Type := 36.0;
    Wheel_Impulse_Px_S  : constant Pixel_Type := 820.0;
@@ -5313,11 +5315,11 @@ package body Adi.Widget is
       --  fill naturally covers the outline's inner aliased edge — same
       --  layering principle that makes border inner-edge AA work.
       if Style.Outline_Style /= Outline_None
-        and then Style.Outline_Width.Amount > 0.0
+        and then Adi.CSS_Calc.Plain_Amount (Style.Outline_Width) > 0.0
       then
          declare
-            OW : constant Float := Style.Outline_Width.Amount;
-            OO : constant Float := Style.Outline_Offset.Amount;
+            OW : constant Float := Adi.CSS_Calc.Plain_Amount (Style.Outline_Width);
+            OO : constant Float := Adi.CSS_Calc.Plain_Amount (Style.Outline_Offset);
             Expand : constant Float := Float (Outline_Expansion (Style));
             Outline_Outer : aliased constant SDL_FRect :=
               (x => Rect.x - Expand,
@@ -7167,9 +7169,9 @@ package body Adi.Widget is
          --  height: 50% child already at 200 would come back as 100,
          --  then 50.
          Sized_W : constant Boolean :=
-           Style.Width.Kind = Fixed and then Style.Width.Size.Unit /= Pct;
+           Style.Width.Kind = Fixed and then not Adi.CSS_Calc.Has_Percent (Style.Width.Size);
          Sized_H : constant Boolean :=
-           Style.Height.Kind = Fixed and then Style.Height.Size.Unit /= Pct;
+           Style.Height.Kind = Fixed and then not Adi.CSS_Calc.Has_Percent (Style.Height.Size);
 
          Pref_W, Pref_H : Pixel_Type := 0.0;
          Need_Content_W : Boolean := False;
@@ -7284,7 +7286,7 @@ package body Adi.Widget is
       --  knows nothing about, so it is left to the layout pass that does.
       case Style.Height.Kind is
          when Fixed =>
-            if Style.Height.Size.Unit /= Pct then
+            if not Adi.CSS_Calc.Has_Percent (Style.Height.Size) then
                Pref_H := Size_To_Px (Style.Height, W.Geometry.Height);
             else
                Need_Content_H := True;
@@ -7361,7 +7363,7 @@ package body Adi.Widget is
       --  A percentage needs a container to resolve against.
       function Declared_Px (S : Size_Value; Of_Size : Pixel_Type)
         return Pixel_Type is
-        (if S.Kind = Fixed and then (S.Size.Unit /= Pct or else Of_Size > 0.0)
+        (if S.Kind = Fixed and then (not Adi.CSS_Calc.Has_Percent (S.Size) or else Of_Size > 0.0)
          then Size_To_Px (S, Of_Size) else Pixel_Type'Last);
 
       function Max_Px (S : Size_Value; Of_Size : Pixel_Type)
@@ -7381,7 +7383,7 @@ package body Adi.Widget is
            (if Is_Row_Direction (Direction) then Child_Style.Height
             else Child_Style.Width);
       begin
-         if Declared_Cross.Kind = Fixed and then Declared_Cross.Size.Unit = Pct
+         if Declared_Cross.Kind = Fixed and then Adi.CSS_Calc.Has_Percent (Declared_Cross.Size)
          then
             Sizes.Preferred := Make_Size
               (Get_Main_Size (Sizes.Preferred, Direction),
@@ -7499,12 +7501,12 @@ package body Adi.Widget is
      (Style : Adi.CSS_Styles.Resolved_Style) return Pixel_Type is
    begin
       if Style.Outline_Style = Outline_None
-        or else Style.Outline_Width.Amount <= 0.0
+        or else Adi.CSS_Calc.Plain_Amount (Style.Outline_Width) <= 0.0
       then
          return 0.0;
       end if;
-      return Pixel_Type (Style.Outline_Offset.Amount
-                         + Style.Outline_Width.Amount);
+      return Pixel_Type (Adi.CSS_Calc.Plain_Amount (Style.Outline_Offset)
+                         + Adi.CSS_Calc.Plain_Amount (Style.Outline_Width));
    end Outline_Expansion;
 
    function Resolve_Shadow_Geometry
@@ -7605,7 +7607,7 @@ package body Adi.Widget is
                   else Style.Height);
             begin
                if Main_Size.Kind = Fixed
-                 and then Main_Size.Size.Unit = Pct
+                 and then Adi.CSS_Calc.Has_Percent (Main_Size.Size)
                  and then Container_Main > 0.0
                then
                   return Size_To_Px (Main_Size, Container_Main);

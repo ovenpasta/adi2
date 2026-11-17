@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from typing import Optional, Union
 from enum import Enum
 
+from css_calc import is_math_function, to_ada as calc_to_ada
 from css_spec import (
     HTML_ONLY_PROPERTIES,
     SUPPORTED_PARTS,
@@ -456,7 +457,9 @@ LIST_STYLE_POSITION_MAP = {
 @dataclass
 class ParsedLength:
     amount: float
-    unit: str  # "Px", "Dip", "Em", "Root_Em", "Pct"
+    unit: str  # "Px", "Dip", "Em", "Root_Em", "Pct", "Calc"
+    # The Adi.CSS_Calc.Expr building a kept expression, for "Calc".
+    expr: Optional[str] = None
 
 
 @dataclass
@@ -606,7 +609,16 @@ class PropertyPackageMissing(Exception):
 def parse_length(value: str) -> Optional[ParsedLength]:
     """Parse a CSS length value like '10px', '1.5em', '50%'"""
     value = value.strip().lower()
-    
+
+    if is_math_function(value):
+        built = calc_to_ada(value)
+        if built is None:
+            return None
+        kind, amount, code = built
+        if kind == "length":
+            return ParsedLength(amount, code)
+        return ParsedLength(0.0, "Calc", code)
+
     if value == "0":
         return ParsedLength(0.0, "Px")
     
@@ -1384,7 +1396,7 @@ def parse_selector(selector_str: str) -> Optional[ParsedSelector]:
 
 def parse_box_values(value: str) -> Optional[list[ParsedLength]]:
     """Parse 1-4 length values for padding (no auto allowed)."""
-    parts = value.split()
+    parts = split_css_whitespace_tokens(value)
     lengths = []
 
     for part in parts:
@@ -1405,7 +1417,7 @@ MarginToken = Union[ParsedLength, str]
 
 def parse_margin_box_values(value: str) -> Optional[list[MarginToken]]:
     """Parse 1-4 margin tokens; each token is a length or 'auto'."""
-    parts = value.split()
+    parts = split_css_whitespace_tokens(value)
     tokens: list[MarginToken] = []
 
     for part in parts:
@@ -1517,7 +1529,7 @@ def parse_box_shadow(value: str) -> Optional[ParsedBoxShadow]:
                 break
 
     # Parse lengths: offset-x offset-y [blur-radius] [spread-radius]
-    parts = value.split()
+    parts = split_css_whitespace_tokens(value)
     lengths = []
 
     for part in parts:
@@ -3022,6 +3034,8 @@ def format_float(value: float) -> str:
 
 def generate_length_ada(length: ParsedLength) -> str:
     """Generate Ada code for a length value"""
+    if length.unit == "Calc":
+        return f"Calc ({length.expr})"
     return f"{length.unit} ({format_float(length.amount)})"
 
 
@@ -4854,6 +4868,21 @@ def generate_ada_package(
     lines.extend(generate_selector_registration_decl())
     lines.append(f"end {package_name};")
 
+    return with_calc_context("\n".join(lines))
+
+
+def with_calc_context(code: str) -> str:
+    """Code building a Calc length withs Adi.CSS_Calc, whose Expr builds
+    it, and elaborates it first: the constants call it as they
+    elaborate. Both go before the compilation unit."""
+    if not re.search(r"\bCalc \((?:\(|Min |Max )", code) or "with Adi.CSS_Calc;" in code:
+        return code
+    lines = code.split("\n")
+    for i, line in enumerate(lines):
+        if re.match(r"(private )?package ", line):
+            lines[i:i] = ["with Adi.CSS_Calc; use Adi.CSS_Calc;",
+                          "pragma Elaborate_All (Adi.CSS_Calc);", ""]
+            break
     return "\n".join(lines)
 
 

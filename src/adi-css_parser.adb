@@ -21,6 +21,7 @@ with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ada.Text_IO;
 with Ada.Unchecked_Deallocation;
 
+with Adi.CSS_Calc;
 with Adi.CSS_Styles;    use Adi.CSS_Styles;
 with Adi.Log;
 with Adi.Style_Merge;
@@ -773,7 +774,17 @@ package body Adi.CSS_Parser is
       V : constant String := Lower (Trimmed (Input));
       Number : Unbounded_String := To_Unbounded_String (V);
    begin
-      if V = "0" then
+      if Adi.CSS_Calc.Is_Math_Function (V) then
+         declare
+            Expr : Length_Value;
+         begin
+            if not Adi.CSS_Calc.Parse (V, Expr) then
+               return False;
+            end if;
+            L := (Amount => Expr.Amount, Unit => Expr.Unit);
+            return True;
+         end;
+      elsif V = "0" then
          L := (Amount => 0.0, Unit => Px);
          return True;
       elsif Ends_With (V, "dp") then
@@ -1327,6 +1338,7 @@ package body Adi.CSS_Parser is
          when Pct     => return Pct (L.Amount);
          when Vw      => return Vw (L.Amount);
          when Vh      => return Vh (L.Amount);
+         when Calc    => return (Amount => L.Amount, Unit => Calc);
       end case;
    end To_Length;
 
@@ -1645,8 +1657,17 @@ package body Adi.CSS_Parser is
          declare
             J : Natural := I;
             L : Parsed_Length;
+            --  A function's parentheses hold its spaces.
+            Depth : Natural := 0;
          begin
-            while J <= Input'Last and then not Is_Whitespace (Input (J)) loop
+            while J <= Input'Last
+              and then (Depth > 0 or else not Is_Whitespace (Input (J)))
+            loop
+               if Input (J) = '(' then
+                  Depth := Depth + 1;
+               elsif Input (J) = ')' and then Depth > 0 then
+                  Depth := Depth - 1;
+               end if;
                J := J + 1;
             end loop;
 
@@ -1709,9 +1730,21 @@ package body Adi.CSS_Parser is
             return False;
          end if;
          J := I;
-         while J <= Input'Last and then not Is_Whitespace (Input (J)) loop
-            J := J + 1;
-         end loop;
+         declare
+            --  A function's parentheses hold its spaces.
+            Depth : Natural := 0;
+         begin
+            while J <= Input'Last
+              and then (Depth > 0 or else not Is_Whitespace (Input (J)))
+            loop
+               if Input (J) = '(' then
+                  Depth := Depth + 1;
+               elsif Input (J) = ')' and then Depth > 0 then
+                  Depth := Depth - 1;
+               end if;
+               J := J + 1;
+            end loop;
+         end;
          V := To_Unbounded_String (Lower (Input (I .. J - 1)));
          I := J + 1;
          if V = "auto" then

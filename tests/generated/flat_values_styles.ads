@@ -13,6 +13,9 @@ with Adi.Widget_Styles; use Adi.Widget_Styles;
 --  stores behind Intern_Rules and Build are wanted first.
 pragma Elaborate_All (Adi.Widget_Styles);
 
+with Adi.CSS_Calc; use Adi.CSS_Calc;
+pragma Elaborate_All (Adi.CSS_Calc);
+
 package Flat_Values_Styles is
 
    function Has_Root_Font_Size return Boolean is (False);
@@ -87,6 +90,23 @@ package Flat_Values_Styles is
    Flat_Comment_Class_Part_Styles : constant Part_Style_Array :=
      [
       Main_Part => (Style => Flat_Comment_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
+   --  Style for class 'flat-calc'
+   Flat_Calc_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Width (Size (Calc (((+Pct (100.0)) - (+Px (16.0))))))
+        .Font_Size (Calc (((+Root_Em (1.0)) + (+Em (0.1)))))
+        .Top (Inset (Calc (((+Em (-2.5)) + ((+Pct (1.0)) / Num (3.0))))))
+        .Padding (CSS_Box (Calc (Max ((+Px (4.0)), (+Em (1.0)))), Px (6.0), Calc (Max ((+Px (4.0)), (+Em (1.0)))), Px (6.0)))
+        .Margin (CSS_Box (Px (0.0), Calc (Max ((+Px (10.0)), Min ((+Pct (50.0)), (+Em (20.0))))), Px (0.0), Calc (Max ((+Px (10.0)), Min ((+Pct (50.0)), (+Em (20.0)))))))
+     .Build;
+
+   --  Part styles bundle for class 'flat-calc'
+   Flat_Calc_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => Flat_Calc_Class_Widget, Enabled => True),
       others => <>
    ];
 

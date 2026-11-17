@@ -297,6 +297,9 @@ package body Adi.Window is
                  "window extent cannot use " & L.Unit'Image
                  & ": no font context, and vw/vh would resolve against "
                  & "the viewport being defined";
+            when Calc =>
+               raise Constraint_Error with
+                 "window extent cannot be a calc() expression";
          end case;
       end Check;
    begin

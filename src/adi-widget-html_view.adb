@@ -12,6 +12,7 @@ with Ada.Strings;
 with Ada.Strings.Fixed;
 with Ada.Strings.UTF_Encoding.Wide_Wide_Strings;
 with Adi.CSS_Styles;        use Adi.CSS_Styles;
+with Adi.CSS_Calc;
 with Adi.HTML_Floats;
 with Adi.Log;
 with Adi.Layout_Util;       use Adi.Layout_Util;
@@ -2176,7 +2177,13 @@ package body Adi.Widget.Html_View is
            Root_Font_Size  => Default_Root_Font_Size_Px,
            Viewport_Width  => Viewport_Width,
            Viewport_Height => Viewport_Height);
+      --  An expression scales each of its lengths as they come.
+      function Part (P : Length_Value) return Float is
+        (Float (Html_Root_Font_Size_Px (P, Scale, Viewport_Width, Viewport_Height)));
    begin
+      if Root_Font.Unit = Calc then
+         return Pixel_Type (Adi.CSS_Calc.Evaluate (Root_Font, Part'Access));
+      end if;
       --  Resolved against the default size, which carries no content
       --  scale, so em, rem and % take it here along with px and dip.
       if Root_Font.Unit not in Vw | Vh | Pix then
@@ -2207,8 +2214,15 @@ package body Adi.Widget.Html_View is
            Root_Font_Size  => Root_Font_Size,
            Viewport_Width  => Viewport_Width,
            Viewport_Height => Viewport_Height);
+      --  An expression scales each of its lengths as they come.
+      function Part (P : Length_Value) return Float is
+        (Float (Html_Length_To_Px
+                  (P, Scale, Container_Size, Font_Size, Root_Font_Size,
+                   Viewport_Width, Viewport_Height)));
    begin
-      if L.Unit in Px | Dip then
+      if L.Unit = Calc then
+         return Pixel_Type (Adi.CSS_Calc.Evaluate (L, Part'Access));
+      elsif L.Unit in Px | Dip then
          return Base * Pixel_Type'Max (0.01, Scale);
       end if;
 
@@ -2879,10 +2893,19 @@ package body Adi.Widget.Html_View is
          --  through Parent_Px and Root_Font_Px, an inherited Pix is
          --  already final, and vw/vh resolve against a viewport that is
          --  not scaled here.
+         --  An expression scales each of its lengths so.
          Own_Px : constant Pixel_Type :=
            Pixel_Type'Max
              (1.0,
-              (if Result.Font_Size.Unit in Px | Dip then
+              (if Result.Font_Size.Unit = Calc then
+                  Html_Length_To_Px
+                    (Result.Font_Size, Self.Content_Scale,
+                     Container_Size  => Parent_Px,
+                     Font_Size       => Parent_Px,
+                     Root_Font_Size  => Root_Font_Px,
+                     Viewport_Width  => Content.Width,
+                     Viewport_Height => Content.Height)
+               elsif Result.Font_Size.Unit in Px | Dip then
                   Raw * Pixel_Type'Max (0.01, Self.Content_Scale)
                else
                   Raw));
@@ -2901,6 +2924,30 @@ package body Adi.Widget.Html_View is
                  Pix (Result.Line_Height.Height.Amount
                       / (if Result.Line_Height.Height.Unit = Pct then 100.0 else 1.0)
                       * Float (Own_Px * Get_Active_Text_Scale)));
+
+         --  So is an expression: its em and % as above, its other lengths
+         --  as a line height in them is measured.
+         elsif Result.Line_Height.Kind = LH_Length
+           and then Result.Line_Height.Height.Unit = Calc
+         then
+            declare
+               function Part (P : Length_Value) return Float is
+                 (case P.Unit is
+                     when Em  => P.Amount * Float (Own_Px * Get_Active_Text_Scale),
+                     when Pct => P.Amount / 100.0 * Float (Own_Px * Get_Active_Text_Scale),
+                     when others =>
+                       Float (Html_Length_To_Px
+                                (P, Self.Content_Scale,
+                                 Container_Size  => Own_Px,
+                                 Font_Size       => Own_Px,
+                                 Root_Font_Size  => Root_Font_Px,
+                                 Viewport_Width  => Content.Width,
+                                 Viewport_Height => Content.Height)));
+            begin
+               Result.Line_Height :=
+                 (Kind   => LH_Length,
+                  Height => Pix (Adi.CSS_Calc.Evaluate (Result.Line_Height.Height, Part'Access)));
+            end;
          end if;
       end Cascade_Font_Size;
 
@@ -2926,7 +2973,7 @@ package body Adi.Widget.Html_View is
       function Declared_Px
         (S : Size_Value; Of_Size : Pixel_Type; Style : Resolved_Style)
          return Pixel_Type is
-        (if S.Kind = Fixed and then (S.Size.Unit /= Pct or else Of_Size > 0.0)
+        (if S.Kind = Fixed and then (not Adi.CSS_Calc.Has_Percent (S.Size) or else Of_Size > 0.0)
          then Local_Length_To_Px (S.Size, Of_Size, Local_Font_Size_Px (Style))
          else Pixel_Type'Last);
 
@@ -5138,7 +5185,7 @@ package body Adi.Widget.Html_View is
             --  A grid item's percentage sizes are of its cell, which the
             --  tracks are still being sized from: none, until it has one.
             function Is_Pct (S : Size_Value) return Boolean is
-              (S.Kind = Fixed and then S.Size.Unit = Pct);
+              (S.Kind = Fixed and then Adi.CSS_Calc.Has_Percent (S.Size));
             function Before_Cell (S : Size_Value; Declared : Pixel_Type)
               return Pixel_Type is
               (if Is_Pct (S) then Pixel_Type'Last else Declared);
@@ -6001,7 +6048,7 @@ package body Adi.Widget.Html_View is
                         Of_H : constant Pixel_Type := Pixel_Type'Max (0.0, Block_Def_H);
                         function Px (V : Inset_Value; Of_Size : Pixel_Type) return Pixel_Type is
                           (if V.Kind = Fixed
-                             and then (V.Length.Unit /= Pct or else Of_Size > 0.0)
+                             and then (not Adi.CSS_Calc.Has_Percent (V.Length) or else Of_Size > 0.0)
                            then Local_Length_To_Px (V.Length, Of_Size, Font)
                            else 0.0);
                      begin
@@ -6693,7 +6740,7 @@ package body Adi.Widget.Html_View is
 
                function Px (V : Inset_Value; Of_Size : Pixel_Type) return Pixel_Type is
                  (if V.Kind = Fixed
-                    and then (V.Length.Unit /= Pct or else Of_Size > 0.0)
+                    and then (not Adi.CSS_Calc.Has_Percent (V.Length) or else Of_Size > 0.0)
                   then Local_Length_To_Px (V.Length, Of_Size, Font)
                   else Pixel_Type'Last);
 

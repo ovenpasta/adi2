@@ -9,6 +9,8 @@ with Adi.Layout_Util; use Adi.Layout_Util;
 
 with Adi.Grid_Areas;
 
+with Adi.CSS_Calc;
+
 package body Adi.Widget.Box is
 
    function Child_At
@@ -742,13 +744,13 @@ package body Adi.Widget.Box is
       Result : Size_2D := Effective_Child_Min (Child);
    begin
       if Style.Width.Kind = Fixed
-        and then Style.Width.Size.Unit /= Pct
+        and then not Adi.CSS_Calc.Has_Percent (Style.Width.Size)
       then
          Result.Width :=
            Pixel_Type'Max (Result.Width, Size_To_Px (Style.Width, 0.0));
       end if;
       if Style.Height.Kind = Fixed
-        and then Style.Height.Size.Unit /= Pct
+        and then not Adi.CSS_Calc.Has_Percent (Style.Height.Size)
       then
          Result.Height :=
            Pixel_Type'Max (Result.Height, Size_To_Px (Style.Height, 0.0));
@@ -839,7 +841,7 @@ package body Adi.Widget.Box is
                            else Child_Style.Max_Height);
                         Base_Cap : constant Pixel_Type :=
                           (if Main_Limit.Kind = Fixed
-                             and then Main_Limit.Size.Unit /= Pct
+                             and then not Adi.CSS_Calc.Has_Percent (Main_Limit.Size)
                            then Size_To_Px (Main_Limit)
                            else Pixel_Type'Last);
                         --  A child that cannot shrink is laid out at its
@@ -882,7 +884,7 @@ package body Adi.Widget.Box is
                         Cross_Floor : constant Pixel_Type :=
                           (if Content_Min
                              and then Cross_Declared.Kind = Fixed
-                             and then Cross_Declared.Size.Unit /= Pct
+                             and then not Adi.CSS_Calc.Has_Percent (Cross_Declared.Size)
                            then Get_Cross_Size
                                   (Get_Preferred_Size (Child.all),
                                    Style.Flex_Direction)
@@ -1461,7 +1463,7 @@ overriding procedure Layout (W : in out Box_Widget) is
                            --  would like unconstrained.
                            Child_H : constant Pixel_Type :=
                              (if Child_Style.Height.Kind = Fixed
-                                and then Child_Style.Height.Size.Unit = Pct
+                                and then Adi.CSS_Calc.Has_Percent (Child_Style.Height.Size)
                               then Size_To_Px
                                      (Child_Style.Height,
                                       Pixel_Type'Max (0.0, Content_H))

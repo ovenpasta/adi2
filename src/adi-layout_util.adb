@@ -3,6 +3,8 @@
 
 pragma Ada_2022;
 
+with Adi.CSS_Calc;
+
 package body Adi.Layout_Util is
 
    Active_DIP_Scale : Pixel_Type := 1.0;
@@ -130,6 +132,14 @@ package body Adi.Layout_Util is
             return Pixel_Type (L.Amount / 100.0 * Float (Vw_Size));
          when Vh =>
             return Pixel_Type (L.Amount / 100.0 * Float (Vh_Size));
+         when Calc =>
+            declare
+               function Part (P : Length_Value) return Float is
+                 (Float (Length_To_Px (P, Container_Size, Font_Size, Root_Font_Size,
+                                       Viewport_Width, Viewport_Height)));
+            begin
+               return Pixel_Type (Adi.CSS_Calc.Evaluate (L, Part'Access));
+            end;
       end case;
    end Length_To_Px;
 
@@ -770,7 +780,7 @@ package body Adi.Layout_Util is
         (Minimum_Declared => Minimum.Kind = Fixed,
          Declared_Size    =>
            (if Declared.Kind = Fixed
-              and then (Declared.Size.Unit /= Pct or else Container > 0.0)
+              and then (not Adi.CSS_Calc.Has_Percent (Declared.Size) or else Container > 0.0)
             then Size_To_Px (Declared, Container)
             else Pixel_Type'Last),
          Overflow         => Overflow,

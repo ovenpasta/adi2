@@ -740,6 +740,19 @@ class TestInlineCSSIsCompiledIn(unittest.TestCase):
         self.assertNotIn("_inline.css", body)
         self.assertNotIn("Add_Dynamic_File", body)
 
+    def test_a_calc_length_withs_its_package(self):
+        xml = """<?xml version="1.0" encoding="UTF-8"?>
+<adi>
+  <style>.a::main { width: calc(100% - 16px); }</style>
+  <box class="a"/>
+</adi>"""
+        body = xml_to_ada.generate_body(parse_xml(xml), "My_UI")
+        self.assertIn("Calc (((+Pct (100.0)) - (+Px (16.0))))", body)
+        lines = body.split("\n")
+        unit = next(i for i, l in enumerate(lines) if l.startswith("package body "))
+        self.assertIn("with Adi.CSS_Calc; use Adi.CSS_Calc;", lines[:unit])
+        self.assertIn("pragma Elaborate_All (Adi.CSS_Calc);", lines[:unit])
+
     def test_quotes_in_css_are_doubled(self):
         xml = """<?xml version="1.0" encoding="UTF-8"?>
 <adi>

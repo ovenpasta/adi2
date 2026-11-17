@@ -396,6 +396,9 @@ procedure Style_Flat_Values_Test is
       Compare ("flat-comment",
                Base_Of (Flat_Values_Styles.Flat_Comment_Class_Widget),
                Parsed_Base ("flat-comment"));
+      Compare ("flat-calc",
+               Base_Of (Flat_Values_Styles.Flat_Calc_Class_Widget),
+               Parsed_Base ("flat-calc"));
 
       Expect_Parsed;
    end Test_Pipeline_Agreement;

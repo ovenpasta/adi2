@@ -5,6 +5,7 @@ with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Adi.Core; use Adi.Core;
 with Adi.CSS_Parser;
 with Adi.CSS_Parser.Testing;
+with Adi.CSS_Calc;
 with Adi.CSS_Styles; use Adi.CSS_Styles;
 with Adi.Font;
 with Adi.Layout_Util; use Adi.Layout_Util;
@@ -2960,6 +2961,47 @@ procedure Css_Parser_Test is
       begin
          Test_Support.Assert (Dropped = 1, "a widget sheet refuses display: table-caption");
       end;
+      --  calc(), min(), max() and clamp() wherever a length goes.
+      declare
+         S : constant Resolved_Style :=
+           Load ("width: calc(100% - 16px); top: calc(1em + 1px);"
+                 & " padding: max(4px, 1em) calc(2px * 3);"
+                 & " margin: 0 calc(50% - 10px); font-size: clamp(10px, 2vw, 20px);"
+                 & " border-width: calc(1px + 1px); gap: calc(1em - 2px);");
+      begin
+         Test_Support.Assert (Dropped = 0, "calc() lengths read, dropped:" & Dropped'Image);
+         Test_Support.Assert
+           (S.Width.Kind = Fixed
+            and then Adi.CSS_Calc.Image (S.Width.Size) = "calc(100% - 16px)",
+            "width keeps its expression");
+         Test_Support.Assert
+           (S.Top.Kind = Fixed and then Adi.CSS_Calc.Image (S.Top.Length) = "calc(1em + 1px)",
+            "an inset keeps its expression");
+         Test_Support.Assert
+           (Adi.CSS_Calc.Image (S.Font_Size) = "calc(max(10px, min(2vw, 20px)))",
+            "clamp() is max(MIN, min(VAL, MAX)): " & Adi.CSS_Calc.Image (S.Font_Size));
+         Test_Support.Assert
+           (S.Margin (Right).Kind = Fixed
+            and then Adi.CSS_Calc.Image (S.Margin (Right).Length) = "calc(50% - 10px)"
+            and then S.Margin (Left).Length = S.Margin (Right).Length,
+            "a margin shorthand reads an expression among its values");
+      end;
+      declare
+         S : constant Resolved_Style := Load ("width: calc(10px + 5px);");
+      begin
+         Test_Support.Assert
+           (Dropped = 0 and then S.Width.Kind = Fixed and then S.Width.Size = Px (15.0),
+            "one unit folds to a length");
+      end;
+      declare
+         S : constant Resolved_Style :=
+           Load ("width: 10px; width: calc(10px+5px); padding: calc(1px * 2px);");
+      begin
+         Test_Support.Assert
+           (Dropped = 2 and then S.Width.Kind = Fixed and then S.Width.Size = Px (10.0),
+            "an expression the grammar refuses is dropped and reported");
+      end;
+
       --  float and clear are the HTML view's: a widget sheet refuses
       --  them, CSS-wide keywords too, and a document's reads them.
       declare

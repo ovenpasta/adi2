@@ -2253,6 +2253,53 @@ def _validate_list_style_shorthand(value: str) -> bool:
 CSS_WHITESPACE = " \t\n\r\f"
 
 
+def split_declarations(body: str) -> list[tuple[str, str]]:
+    """The (name, value) declarations of a block, each ended by a ';'
+    outside strings, parentheses and brackets, as in content: ";" or
+    url(data:...;base64,...); a string left open ends with its line."""
+    pieces: list[str] = []
+    depth = 0
+    quote = ""
+    start = 0
+    i = 0
+    while i < len(body):
+        c = body[i]
+        if c == "\\":
+            # An escape: a hex one with the space that may end it, a line
+            # break, or one character.
+            hexdigits = 0
+            while hexdigits < 6 and i + 1 < len(body) and body[i + 1] in "0123456789abcdefABCDEF":
+                i += 1
+                hexdigits += 1
+            if body[i + 1:i + 3] == "\r\n":
+                i += 2
+            elif hexdigits > 0 and i + 1 < len(body) and body[i + 1] in " \t\n\r\f":
+                i += 1
+            elif hexdigits == 0:
+                i += 1
+        elif quote:
+            # A string left open ends with its line, as CSS reads it.
+            if c == quote or c in "\n\r":
+                quote = ""
+        elif c in "\"'":
+            quote = c
+        elif c in "([":
+            depth += 1
+        elif c in ")]" and depth > 0:
+            depth -= 1
+        elif c == ";" and depth == 0:
+            pieces.append(body[start:i])
+            start = i + 1
+        i += 1
+    pieces.append(body[start:])
+    result = []
+    for piece in pieces:
+        m = re.match(r'\s*([\w-]+)\s*:\s*(.*?)\s*$', piece, re.DOTALL)
+        if m:
+            result.append((m.group(1), m.group(2)))
+    return result
+
+
 def _is_ident_start(ch: str) -> bool:
     return (
         "a" <= ch <= "z" or "A" <= ch <= "Z" or ch == "_" or ord(ch) >= 0x80
@@ -2522,9 +2569,7 @@ def collect_root_variables(
     root_pattern = re.compile(r':root\s*\{([^}]*)\}', re.DOTALL)
     for m in root_pattern.finditer(css_content):
         body = m.group(1)
-        for decl in re.finditer(r'([\w-]+)\s*:\s*([^;]+);?', body):
-            prop_name = decl.group(1).strip()
-            prop_value = decl.group(2).strip()
+        for prop_name, prop_value in split_declarations(body):
             if prop_name.startswith('--'):
                 variables[prop_name] = prop_value
             else:
@@ -2874,9 +2919,8 @@ def parse_stylesheet_with_diagnostics(
 
             # Parse properties
             properties: dict[str, str] = {}
-            for prop_match in re.finditer(r'([\w-]+)\s*:\s*([^;]+);?', properties_str):
-                raw_name = prop_match.group(1).strip().lower()
-                written_value = prop_match.group(2).strip()
+            for raw_name, written_value in split_declarations(properties_str):
+                raw_name = raw_name.lower()
                 prop_value = strip_important(written_value)
                 if prop_value != written_value:
                     #  Adi.CSS_Parser reports the same at runtime.

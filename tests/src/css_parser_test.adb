@@ -3002,6 +3002,12 @@ procedure Css_Parser_Test is
          Doc ("content: ""a" & LF & "b"";", Content_Normal, Drops => 1);
          Doc ("content: attr(title);", Content_Normal, Drops => 1);
          Doc ("content: none ""x"";", Content_Normal, Drops => 1);
+         --  A ';' in a string, parentheses or brackets ends nothing.
+         Doc ("content: "";"";", Content_Text, ";");
+         Doc ("content: ""a;b"" 'c;\'d';", Content_Text, "a;bc;'d");
+         Doc ("--u: url(data:image/png;base64,AA==); content: ""ok"";", Content_Text, "ok");
+         --  A string left open ends with its line.
+         Doc ("--f: Bob's;" & LF & " order: 1; content: ""after"";", Content_Text, "after");
       end;
 
       --  calc(), min(), max() and clamp() wherever a length goes.

@@ -1289,6 +1289,21 @@ class TestGenerateStyleRulesAda(unittest.TestCase):
         self.assertEqual([d.code for d in diags], ["html-view-only"] * 5)
         self.assertEqual(list(rules[0].properties), ["color"])
 
+    def test_semicolons_in_strings_and_parentheses_end_nothing(self):
+        self.assertEqual(
+            css_to_ada.split_declarations(
+                'content: ";"; background: url(data:image/png;base64,AA==);'
+                " font-family: 'a\\';b'; order: 2"),
+            [("content", '";"'), ("background", "url(data:image/png;base64,AA==)"),
+             ("font-family", "'a\\';b'"), ("order", "2")])
+        rules, _ = css_to_ada.parse_css_with_diagnostics(
+            '.a { font-family: "x;y"; order: 2; }')
+        self.assertEqual(rules[0].properties.get("order"), "2")
+        # A string left open ends with its line; a ')' with no '(' is text.
+        self.assertEqual(
+            [n for n, _ in css_to_ada.split_declarations("font-family: Bob's;\n order: 2; x: a) ; y: 1")],
+            ["font-family", "x", "y"])
+
     def test_at_rules_are_dropped_and_reported(self):
         rules, diags = css_to_ada.parse_css_with_diagnostics(
             "@media (min-width: 1px) { .m { order: 2; } } .n { order: 3; }"

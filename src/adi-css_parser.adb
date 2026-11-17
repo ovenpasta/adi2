@@ -382,6 +382,63 @@ package body Adi.CSS_Parser is
    function Is_Whitespace (C : Character) return Boolean is
      (C = ' ' or else C = ASCII.HT or else C = ASCII.LF or else C = ASCII.CR);
 
+   --  The ';' at or after From that ends a declaration or statement in
+   --  Text: one outside strings, parentheses and brackets, as in
+   --  content: ";" or url(data:...;base64,...); a string left open ends
+   --  with its line. 0 when none does.
+   function Declaration_End (Text : String; From : Positive) return Natural is
+      Depth : Natural := 0;
+      Quote : Character := ASCII.NUL;
+      I     : Natural := From;
+   begin
+      while I <= Text'Last loop
+         declare
+            C : constant Character := Text (I);
+         begin
+            if C = '\' then
+               --  An escape: a hex one with the space that may end it, a
+               --  line break, or one character.
+               if I + 1 <= Text'Last and then Text (I + 1) in '0' .. '9' | 'a' .. 'f' | 'A' .. 'F' then
+                  declare
+                     Hex_Count : Natural := 0;
+                  begin
+                     while Hex_Count < 6 and then I + 1 <= Text'Last
+                       and then Text (I + 1) in '0' .. '9' | 'a' .. 'f' | 'A' .. 'F'
+                     loop
+                        I := I + 1;
+                        Hex_Count := Hex_Count + 1;
+                     end loop;
+                  end;
+                  if I + 2 <= Text'Last and then Text (I + 1) = ASCII.CR and then Text (I + 2) = ASCII.LF then
+                     I := I + 2;
+                  elsif I + 1 <= Text'Last and then Is_Whitespace (Text (I + 1)) then
+                     I := I + 1;
+                  end if;
+               elsif I + 2 <= Text'Last and then Text (I + 1) = ASCII.CR and then Text (I + 2) = ASCII.LF then
+                  I := I + 2;
+               else
+                  I := I + 1;
+               end if;
+            elsif Quote /= ASCII.NUL then
+               --  A string left open ends with its line, as CSS reads it.
+               if C = Quote or else C = ASCII.LF or else C = ASCII.CR then
+                  Quote := ASCII.NUL;
+               end if;
+            elsif C = '"' or else C = ''' then
+               Quote := C;
+            elsif C = '(' or else C = '[' then
+               Depth := Depth + 1;
+            elsif (C = ')' or else C = ']') and then Depth > 0 then
+               Depth := Depth - 1;
+            elsif C = ';' and then Depth = 0 then
+               return I;
+            end if;
+         end;
+         I := I + 1;
+      end loop;
+      return 0;
+   end Declaration_End;
+
    function Strip_Comments (Content : String) return String is
       Result : Unbounded_String;
       I      : Positive := Content'First;
@@ -5123,7 +5180,7 @@ package body Adi.CSS_Parser is
                               end if;
                            end loop;
                            if Colon > 0 then
-                              Semi := Fix.Index (Body_Str, ";", From => Colon + 1);
+                              Semi := Declaration_End (Body_Str, Colon + 1);
                               if Semi = 0 then
                                  Semi := Body_Str'Last + 1;
                               end if;
@@ -5193,7 +5250,7 @@ package body Adi.CSS_Parser is
 
                         declare
                            Decl_End : constant Natural :=
-                             Fix.Index (Body_Str, ";", From => Decl_Pos);
+                             Declaration_End (Body_Str, Decl_Pos);
                            Decl : constant String :=
                              (if Decl_End = 0
                               then Trimmed (Body_Str (Decl_Pos .. Body_Str'Last))
@@ -5276,7 +5333,7 @@ package body Adi.CSS_Parser is
 
                      declare
                         Decl_End : constant Natural :=
-                          Fix.Index (Body_Str, ";", From => Decl_Pos);
+                          Declaration_End (Body_Str, Decl_Pos);
                         Decl_Str : constant String :=
                           (if Decl_End = 0
                            then Body_Str (Decl_Pos .. Body_Str'Last)
@@ -5357,7 +5414,7 @@ package body Adi.CSS_Parser is
          exit when Pos > Root_CSS'Last;
 
          declare
-            Decl_End : constant Natural := Fix.Index (Root_CSS, ";", From => Pos);
+            Decl_End : constant Natural := Declaration_End (Root_CSS, Pos);
             Decl     : constant String :=
               (if Decl_End = 0
                then Trimmed (Root_CSS (Pos .. Root_CSS'Last))
@@ -5514,7 +5571,7 @@ package body Adi.CSS_Parser is
          if Clean (Pos) = '@' then
             declare
                Brace : constant Natural := Fix.Index (Clean, "{", From => Pos);
-               Semi  : constant Natural := Fix.Index (Clean, ";", From => Pos);
+               Semi  : constant Natural := Declaration_End (Clean, Pos);
                Stop  : Natural;
             begin
                if Semi > 0 and then (Brace = 0 or else Semi < Brace) then
@@ -5668,7 +5725,7 @@ package body Adi.CSS_Parser is
                                  exit when Decl_Pos > Props_Block'Last;
 
                                  declare
-                                    Decl_End : constant Natural := Fix.Index (Props_Block, ";", From => Decl_Pos);
+                                    Decl_End : constant Natural := Declaration_End (Props_Block, Decl_Pos);
                                     Decl : constant String :=
                                       (if Decl_End = 0
                                        then Trimmed (Props_Block (Decl_Pos .. Props_Block'Last))

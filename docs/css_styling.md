@@ -583,6 +583,7 @@ Additional part behavior:
 | `align-content` | `flex-start`, `flex-end`, `center`, `space-between`, `space-around`, `stretch` | `align-content: center;` |
 | `gap` | one or two lengths (`row column`) | `gap: 12px;` / `gap: 4px 14px;` |
 | `row-gap` / `column-gap` | length | `row-gap: 4px;` |
+| `grid-gap`, `grid-row-gap`, `grid-column-gap` | the same as `gap`, `row-gap`, `column-gap` | `grid-gap: 8px;` |
 
 Both axes live in a single `Gap` value, which records *which* axes a rule named. Merging is therefore per axis, within a rule and across the cascade alike — a rule saying only `row-gap` leaves the column gap alone:
 
@@ -619,8 +620,10 @@ Two values are read and have no effect:
 | `grid-template-rows` | track list read for its length, `repeat(N, size)`, or `none` | `grid-template-rows: repeat(2, 1fr);` |
 | `grid-template` | rows `/` columns, or `none`; resets `grid-template-areas` | `grid-template: auto 1fr / 200px 1fr;` |
 | `grid-template-areas` | one quoted string per row, or `none` | `grid-template-areas: 'head head' 'nav main';` |
-| `grid-column` | start / span | `grid-column: 2;` |
+| `grid-column` | start / span, or start / `-1` for the last line | `grid-column: 1 / -1;` |
 | `grid-row` | start / span | `grid-row: 1 / span 2;` |
+| `grid-column-start`, `grid-row-start` | a line, `span N` or `auto` | `grid-column-start: 3;` |
+| `grid-column-end`, `grid-row-end` | `span N` or `auto`; for a column, `-1` | `grid-column-end: span 8;` |
 | `grid-area` | an area name, or row-start / column-start / row-end / column-end | `grid-area: main;` |
 
 Items are placed as CSS Grid's sparse auto-placement places them, with
@@ -629,7 +632,8 @@ overlapping or not. An item with only a row takes the first free columns
 in that row, or the first column when none are free. The rest follow one cursor row by row to the first area
 nothing placed covers; an item with only a column moves down to the first
 row where that column is free. A span is clamped to the columns there
-are.
+are. An end line of `-1` reaches the last column whatever the count; any
+other end line is read only in `grid-column`/`grid-row` after a start.
 
 #### Named areas
 
@@ -1850,7 +1854,7 @@ the default face.
 
 - **Selectors are one compound** — a widget's tag, classes, id, `[property]` conditions and pseudo-classes. Descendant and child combinators (`.parent .child`, `.parent > .child`) are outside the grammar
 - **`@media`** is outside the grammar of widget stylesheets; the HTML view resolves it (`docs/html_view_spec.md`)
-- **One `box-shadow` per rule**
+- **One `box-shadow` per rule** — of a comma-separated list, the first shadow is drawn
 - **Grid rows are counted** — `grid-template-rows` yields a row count; rows share the height equally
 - **Named grid lines** (`[line-name]`) are outside the grammar, and so is the `grid-template` form holding area strings
 - **A named area wins** — while the container names it, an item's `grid-area` name places it whatever its `grid-row` and `grid-column` say

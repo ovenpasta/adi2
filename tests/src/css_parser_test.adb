@@ -2823,6 +2823,71 @@ procedure Css_Parser_Test is
             and then S.Grid_Column_Tracks.Tracks (3) = (Track_Fit_Pix, 3.0),
             "minmax with a length maximum grows up to it");
       end;
+      declare
+         S : constant Resolved_Style := Load
+           ("grid-column-start: 3; grid-column-end: span 8;"
+            & " grid-row-start: 2; grid-row-end: span 2;");
+      begin
+         Test_Support.Assert
+           (Dropped = 0 and then S.Grid_Column = 3 and then S.Grid_Column_Span = 8
+            and then S.Grid_Row = 2 and then S.Grid_Row_Span = 2,
+            "the grid line longhands");
+      end;
+      declare
+         S : constant Resolved_Style := Load ("grid-column: 1 / -1;");
+      begin
+         Test_Support.Assert
+           (Dropped = 0 and then S.Grid_Column = 1 and then S.Grid_Column_Span = Grid_Span_To_End,
+            "a column ending at -1 spans to the last line");
+      end;
+      declare
+         S : constant Resolved_Style := Load ("grid-column-end: -1; grid-area: 2 / 1 / 3 / -1;");
+      begin
+         Test_Support.Assert
+           (Dropped = 0 and then S.Grid_Column_Span = Grid_Span_To_End and then S.Grid_Row = 2,
+            "grid-column-end and grid-area take -1 too");
+      end;
+      declare
+         S : constant Resolved_Style := Load
+           ("grid-gap: 4px 6px; grid-row-gap: 8px;");
+      begin
+         Test_Support.Assert
+           (Dropped = 0 and then S.Gap.Kind = Gap_Separate,
+            "grid-gap and grid-row-gap are gap and row-gap");
+      end;
+      declare
+         S : constant Resolved_Style := Load
+           ("box-shadow: 0 1px 2px 0 rgba(60,64,67,.3),0 1px 3px 1px rgba(60,64,67,.15);");
+      begin
+         Test_Support.Assert
+           (Dropped = 0 and then S.Box_Shadow /= Default_Box_Shadow,
+            "a box-shadow list keeps its first shadow");
+      end;
+      --  A quiet load keeps the count of what it dropped.
+      declare
+         Quiet : Adi.CSS_Parser.Rule_Sheet;
+         OK_Q  : Boolean;
+      begin
+         Adi.CSS_Parser.Testing.Reset_Reports;
+         Adi.CSS_Parser.Load_Rules
+           (Quiet, ".q { grid-row-end: -1; appearance: none; }", OK_Q, Report => False);
+         Test_Support.Assert
+           (OK_Q and then Dropped = 1
+            and then Adi.CSS_Parser.Testing.Unsupported_Count = 1,
+            "a quiet load still counts what it drops");
+      end;
+      declare
+         S : constant Resolved_Style := Load ("box-shadow: 1px 1px red; box-shadow: none, 1px 1px red;");
+      begin
+         Test_Support.Assert (Dropped = 0 and then S.Box_Shadow = No_Shadow,
+                              "a box-shadow list starting with none is none");
+      end;
+      Bad ("grid-column-start: 99999999999");
+      Bad ("grid-row-end: span 99999999999");
+      Bad ("grid-row-end: -1");
+      Bad ("grid-column-end: 3");
+      Bad ("grid-column-start: 0");
+      Bad ("grid-column-start: span 0");
       Bad ("grid-template-columns: minmax(1fr, 2fr)");
       Bad ("grid-template-columns: minmax(0, minmax(0, 1fr))");
       Bad ("grid-template-columns: minmax(10px)");

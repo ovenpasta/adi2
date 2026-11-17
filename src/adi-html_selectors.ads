@@ -11,7 +11,8 @@ private with Ada.Strings.Unbounded;
 --
 --  A selector is compounds joined by combinators: descendant (space),
 --  child (>), next sibling (+) and later sibling (~). A compound is a
---  type selector or *, then any of .class, #id, [attr], [attr=value] and
+--  type selector or *, then any of .class, #id, [attr], [attr=value] (and
+--  ~=, |=, ^=, $= and *= in place of =) and
 --  the pseudo-classes :hover, :active, :link, :visited, :first-child and
 --  :last-child. Names match case-insensitively. A pseudo-element or any
 --  other pseudo-class makes the selector one that matches nothing.
@@ -76,9 +77,14 @@ private
    type Pseudo_Class is (Hover, Active, Link, Visited, First_Child, Last_Child);
    type Pseudo_Set is array (Pseudo_Class) of Boolean;
 
+   --  [a=v], [a~=v] (a word of the value), [a|=v] (v or v-...), [a^=v],
+   --  [a$=v] and [a*=v].
+   type Attribute_Operator is (Equals, Word, Dash, Prefix, Suffix, Contains);
+
    type Attribute_Test is record
       Name      : Unbounded_String;
       Has_Value : Boolean := False;
+      Operator  : Attribute_Operator := Equals;
       Value     : Unbounded_String;
    end record;
 

@@ -2234,6 +2234,21 @@ procedure Html_View_Test is
          Second_At (2.0, "60px 1fr", "pxcell", "as a px track is", 120.0);
          Adi.Widget.Html_View.Set_Content_Scale (W, 1.0);
       end;
+
+      --  Twelve columns of 50px: an item from line 3 spanning 8 starts at
+      --  100 and is 400 wide; one from 1 to -1 covers all twelve.
+      Adi.Widget.Html_View.Set_HTML
+        (W, "<style>body { margin: 0; } p { margin: 0; }"
+            & " .g { display: grid; width: 600px;"
+            & " grid-template-columns: repeat(var(--cols, 12), minmax(0, 1fr)); }"
+            & " .m { grid-column-start: 3; grid-column-end: span 8; }"
+            & " .w { grid-column: 1 / -1; text-align: right; }</style>"
+            & "<div class='g'><p class='m'>middlecell</p><p class='w'>widecell</p></div>");
+      Adi.Widget.Build_Items (+W);
+      Assert (abs (Box_Of ("middlecell").X - 100.0) < 0.5,
+              "grid-column-start places an item:" & Box_Of ("middlecell").X'Image);
+      Assert (Box_Of ("widecell").X + Box_Of ("widecell").Width > 590.0,
+              "a span to -1 reaches the last column");
       New_Line;
    end Test_Grid_Template_Areas;
 
@@ -2325,6 +2340,126 @@ procedure Html_View_Test is
                  "text draws at the product of its ancestors' opacity");
       end;
 
+      --  An inline svg that only uses another file (an icon sprite) is
+      --  not loaded; one drawing for itself is.
+      declare
+         function Images return Natural is
+            N : Natural := 0;
+         begin
+            for I in 1 .. Adi.Widget.Item_Count (+W) loop
+               if Adi.Widget."=" (Adi.Widget.Get_Item (+W, I).Kind, Adi.Widget.Image_Item) then
+                  N := N + 1;
+               end if;
+            end loop;
+            return N;
+         end Images;
+      begin
+         Adi.Widget.Html_View.Set_HTML
+           (W, "<p>a<svg viewBox='0 0 10 10'><use href='/i.svg?v=1#burger'></use></svg>b</p>");
+         Adi.Widget.Build_Items (+W);
+         Assert (Images = 0, "an svg using only another file draws nothing");
+         Adi.Widget.Html_View.Set_HTML
+           (W, "<p>a<svg width='0' height='0'><defs><linearGradient id='g'/></defs>"
+               & "<path d='M0 0h1v1z'/></svg>b</p>");
+         Adi.Widget.Build_Items (+W);
+         Assert (Images = 0, "an svg sized zero draws nothing");
+         Adi.Widget.Html_View.Set_HTML
+           (W, "<p>a<svg width='0' height='0'><linearGradient id='g'/></svg>b"
+               & "<svg viewBox='0 0 10 10'><line x1='0' y1='0' x2='10' y2='10'"
+               & " stroke='black'/></svg></p>");
+         Adi.Widget.Build_Items (+W);
+         Assert (Images = 1, "a line is drawn, a linearGradient is not one");
+         Adi.Widget.Html_View.Set_HTML
+           (W, "<p>a<svg viewBox='0 0 10 10'><defs><symbol id='s'><path d='M0 0h10v10z'/>"
+               & "</symbol></defs><use href='#s'></use></svg>b</p>");
+         Adi.Widget.Build_Items (+W);
+         Assert (Images = 1, "an svg drawing for itself is loaded");
+      end;
+
+      --  A selector list splits at its own commas, not those inside :is()
+      --  or an attribute value: Wikipedia's rule naming
+      --  ":is(p,table,thead + tbody)" under .client-js hides no table.
+      Adi.Widget.Html_View.Set_HTML
+        (W, "<style>.client-js .x:is(p,table,thead + tbody), .y[title=""a,b""] { display: none }"
+            & " .z, .w { display: none }</style>"
+            & "<table><tr><td>tablecell</td></tr></table><p>plainpara</p>"
+            & "<p class='z'>zpara</p><p class='w'>wpara</p>");
+      Adi.Widget.Build_Items (+W);
+      Assert (Find_Text_Item_Index (W, "tablecell") > 0
+              and then Find_Text_Item_Index (W, "plainpara") > 0,
+              "commas inside :is() do not split a selector list");
+      Assert (Find_Text_Item_Index (W, "zpara") = 0 and then Find_Text_Item_Index (W, "wpara") = 0,
+              "commas between selectors still do");
+
+      --  Attribute operators: ~= a word, |= a value or its dash prefix,
+      --  ^= $= *= its start, end and any part.
+      Adi.Widget.Html_View.Set_HTML
+        (W, "<style>[typeof~='mw:File/Thumb'], [lang|=en], [href^='http:'],"
+            & " [href$='.pdf'], [title*=secret], [data~=''] { display: none }</style>"
+            & "<p typeof='mw:File/Thumb x'>wordhit</p><p typeof='mw:File/Thumbnail'>wordmiss</p>"
+            & "<p lang='en-GB'>dashhit</p><p lang='english'>dashmiss</p>"
+            & "<p href='http://a'>prefixhit</p><p href='https://a'>prefixmiss</p>"
+            & "<p href='a/b.pdf'>suffixhit</p><p href='a/b.pdfx'>suffixmiss</p>"
+            & "<p title='top secret'>containshit</p><p data='x'>emptymiss</p>");
+      Adi.Widget.Build_Items (+W);
+      Assert (Find_Text_Item_Index (W, "wordhit") = 0 and then Find_Text_Item_Index (W, "wordmiss") > 0,
+              "~= matches a whole word");
+      Assert (Find_Text_Item_Index (W, "dashhit") = 0 and then Find_Text_Item_Index (W, "dashmiss") > 0,
+              "|= matches a value or its dash prefix");
+      Assert (Find_Text_Item_Index (W, "prefixhit") = 0 and then Find_Text_Item_Index (W, "prefixmiss") > 0,
+              "^= matches the start");
+      Assert (Find_Text_Item_Index (W, "suffixhit") = 0 and then Find_Text_Item_Index (W, "suffixmiss") > 0,
+              "$= matches the end");
+      Assert (Find_Text_Item_Index (W, "containshit") = 0, "*= matches any part");
+      Assert (Find_Text_Item_Index (W, "emptymiss") > 0, "an empty ~= value matches nothing");
+
+      --  background-color: inherit takes the parent's, here none: the
+      --  caption paints no background of its own.
+      Adi.Widget.Html_View.Set_HTML
+        (W, "<style>body { margin: 0; } figure { margin: 0; }"
+            & " figcaption { background-color: inherit; }</style>"
+            & "<figure><figcaption>captiontext</figcaption></figure>");
+      Adi.Widget.Build_Items (+W);
+      for I in 2 .. Adi.Widget.Item_Count (+W) loop
+         declare
+            It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, I);
+         begin
+            if Adi.Widget."=" (It.Kind, Adi.Widget.Panel_Item) and then It.Has_Style_Override then
+               Assert (Adi.CSS_Styles."=" (Adi.Resolved_Styles.Ref (It.Style_Override).Background_Color,
+                                           Adi.CSS_Styles.Default_Background),
+                       "an inherited background is the parent's");
+            end if;
+         end;
+      end loop;
+
+      --  border-color: inherit takes the parent's, edge by edge.
+      Adi.Widget.Html_View.Set_HTML
+        (W, "<style>body { margin: 0; } .o { border: 2px solid rgb(200, 0, 0); padding: 4px; }"
+            & " .i { border: 2px solid; border-color: inherit; }</style>"
+            & "<div class='o'><div class='i'>bordertext</div></div>");
+      Adi.Widget.Build_Items (+W);
+      declare
+         Red_Borders : Natural := 0;
+      begin
+         for I in 2 .. Adi.Widget.Item_Count (+W) loop
+            declare
+               It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, I);
+            begin
+               if Adi.Widget."=" (It.Kind, Adi.Widget.Panel_Item) and then It.Has_Style_Override
+                 and then Adi.CSS_Styles."="
+                   (Adi.Resolved_Styles.Ref (It.Style_Override).Border_Color,
+                    Adi.CSS_Styles.Border_Color (Adi.CSS_Styles.RGB (200, 0, 0),
+                                                 Adi.CSS_Styles.RGB (200, 0, 0),
+                                                 Adi.CSS_Styles.RGB (200, 0, 0),
+                                                 Adi.CSS_Styles.RGB (200, 0, 0)))
+               then
+                  Red_Borders := Red_Borders + 1;
+               end if;
+            end;
+         end loop;
+         Assert (Red_Borders >= 1, "an inherited border colour is the parent's");
+      end;
+
       --  A hidden body paints no canvas; a visible child still shows.
       Adi.Widget.Html_View.Set_HTML
         (W, "<style>body { visibility: hidden; background: red; }</style>"
@@ -2352,6 +2487,40 @@ procedure Html_View_Test is
       end;
       New_Line;
    end Test_Visibility_And_Opacity;
+
+   --  A linked sheet for media the view is not is not fetched; one it
+   --  is applies under its query.
+   procedure Test_Link_Media is
+      W : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+      Asked : Unbounded_String;
+
+      function On_Load_Resource
+        (Self : Adi.Widget.Html_View.Html_View_Handle;
+         URI  : String) return String
+      is
+         pragma Unreferenced (Self);
+      begin
+         Append (Asked, URI & " ");
+         return ".x { font-size: 40px; }";
+      end On_Load_Resource;
+   begin
+      Put_Line ("Test: link media");
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
+      Adi.Widget.Html_View.Set_On_Load_Resource (W, On_Load_Resource'Unrestricted_Access);
+      Adi.Widget.Html_View.Set_HTML
+        (W, "<link rel='stylesheet' href='print.css' media='print'>"
+            & "<link rel='stylesheet' href='huge.css' media='(min-width: 2000px)'>"
+            & "<link rel='stylesheet' href='screen.css' media='screen'>"
+            & "<p class='x'>bigtext</p>");
+      Adi.Widget.Build_Items (+W);
+      Assert (To_String (Asked) = "huge.css screen.css ",
+              "a print sheet is not fetched; one a resize may answer is: "
+              & To_String (Asked));
+      Assert (Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, "bigtext")).Geometry.Height > 30.0,
+              "and it applies");
+      New_Line;
+   end Test_Link_Media;
 
    procedure Test_Media_Queries is
       W : constant Adi.Widget.Html_View.Html_View_Handle :=
@@ -4262,6 +4431,7 @@ begin
    Test_Vertical_Align;
    Test_Tables;
    Test_Media_Queries;
+   Test_Link_Media;
    Test_Visibility_And_Opacity;
    Test_Grid_Template_Areas;
    Test_Border_Insets_At_Scale;

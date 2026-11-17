@@ -34,6 +34,18 @@ with Adi.Grid_Areas;
 
 package body Adi.CSS_Parser is
 
+   --  Whether what a sheet drops is written to the log. A load that asks
+   --  for silence turns it off for its own parse; the counts are kept
+   --  either way.
+   Reporting : Boolean := True;
+
+   procedure Report (Message : String) is
+   begin
+      if Reporting then
+         Adi.Log.Warning (Message);
+      end if;
+   end Report;
+
    package Fix renames Ada.Strings.Fixed;
    package Char renames Ada.Characters.Handling;
 
@@ -494,6 +506,34 @@ package body Adi.CSS_Parser is
       return True;
    end Parse_Natural;
 
+   --  A comma-separated list's first item: the text before the first
+   --  comma outside parentheses.
+   function First_List_Item (V : String) return String is
+      Depth : Natural := 0;
+   begin
+      for K in V'Range loop
+         if V (K) = '(' then
+            Depth := Depth + 1;
+         elsif V (K) = ')' and then Depth > 0 then
+            Depth := Depth - 1;
+         elsif V (K) = ',' and then Depth = 0 then
+            return V (V'First .. K - 1);
+         end if;
+      end loop;
+      return V;
+   end First_List_Item;
+
+   --  "span N" with N positive.
+   function Grid_Span_Of (LV : String; N : out Integer) return Boolean is
+   begin
+      N := 0;
+      return LV'Length > 5
+        and then LV (LV'First .. LV'First + 3) = "span"
+        and then Is_Whitespace (LV (LV'First + 4))
+        and then Parse_Integer (Trimmed (LV (LV'First + 5 .. LV'Last)), N)
+        and then N > 0;
+   end Grid_Span_Of;
+
    --  Parse a "grid-template-columns" or "grid-template-rows" value.
    --  Supports: plain integer N (→ N equal fr tracks), space-separated
    --  size tokens, repeat(N, size), and mixed "repeat(N, size) size...".
@@ -752,7 +792,7 @@ package body Adi.CSS_Parser is
          return True;
       end if;
 
-      Adi.Log.Warning
+      Report
         ("css: a text value of" & Natural'Image (Text'Length)
          & " characters exceeds the" & Natural'Image (Max_CSS_Text_Length)
          & " a style carries; the declaration is dropped");
@@ -2465,7 +2505,7 @@ package body Adi.CSS_Parser is
       begin
          if not Quiet then
             Unsupported_Selectors := Unsupported_Selectors + 1;
-            Adi.Log.Warning
+            Report
               ("css: selector '" & Trimmed (Input) & "' " & Reason
                & "; the rule is dropped");
          end if;
@@ -2654,7 +2694,14 @@ package body Adi.CSS_Parser is
       D_Gap,
       D_Grid_Area,
       D_Grid_Column,
+      D_Grid_Column_End,
+      D_Grid_Column_Gap,
+      D_Grid_Column_Start,
+      D_Grid_Gap,
       D_Grid_Row,
+      D_Grid_Row_End,
+      D_Grid_Row_Gap,
+      D_Grid_Row_Start,
       D_Grid_Template,
       D_Grid_Template_Areas,
       D_Grid_Template_Columns,
@@ -2768,7 +2815,14 @@ package body Adi.CSS_Parser is
       ("gap                       ", D_Gap),
       ("grid-area                 ", D_Grid_Area),
       ("grid-column               ", D_Grid_Column),
+      ("grid-column-end           ", D_Grid_Column_End),
+      ("grid-column-gap           ", D_Grid_Column_Gap),
+      ("grid-column-start         ", D_Grid_Column_Start),
+      ("grid-gap                  ", D_Grid_Gap),
       ("grid-row                  ", D_Grid_Row),
+      ("grid-row-end              ", D_Grid_Row_End),
+      ("grid-row-gap              ", D_Grid_Row_Gap),
+      ("grid-row-start            ", D_Grid_Row_Start),
       ("grid-template             ", D_Grid_Template),
       ("grid-template-areas       ", D_Grid_Template_Areas),
       ("grid-template-columns     ", D_Grid_Template_Columns),
@@ -3001,9 +3055,13 @@ package body Adi.CSS_Parser is
         when D_Bottom          => Whole_Of (Prop_Bottom),
         when D_Box_Shadow      => Whole_Of (Prop_Box_Shadow),
         when D_Color           => Whole_Of (Prop_Color),
-        when D_Column_Gap      => Part_Of (Prop_Gap, Gap_Column_Part),
-        when D_Row_Gap         => Part_Of (Prop_Gap, Gap_Row_Part),
-        when D_Gap             => Whole_Of (Prop_Gap),
+        when D_Column_Gap | D_Grid_Column_Gap => Part_Of (Prop_Gap, Gap_Column_Part),
+        when D_Row_Gap | D_Grid_Row_Gap       => Part_Of (Prop_Gap, Gap_Row_Part),
+        when D_Gap | D_Grid_Gap               => Whole_Of (Prop_Gap),
+        when D_Grid_Column_Start => Whole_Of (Prop_Grid_Column),
+        when D_Grid_Column_End   => Whole_Of (Prop_Grid_Column_Span),
+        when D_Grid_Row_Start    => Whole_Of (Prop_Grid_Row),
+        when D_Grid_Row_End      => Whole_Of (Prop_Grid_Row_Span),
         when D_Cursor          => Whole_Of (Prop_Cursor),
         when D_Display         => Whole_Of (Prop_Display),
         when D_Flex_Basis      => Whole_Of (Prop_Flex_Basis),
@@ -3155,7 +3213,7 @@ package body Adi.CSS_Parser is
       procedure Bad_Value is
       begin
          Invalid_Declarations := Invalid_Declarations + 1;
-         Adi.Log.Warning
+         Report
            ("css: invalid value '" & V & "' for '" & P & "' in '"
             & Selector & "'; the declaration is dropped");
       end Bad_Value;
@@ -3167,7 +3225,7 @@ package body Adi.CSS_Parser is
       procedure Wide_Refused is
       begin
          Invalid_Declarations := Invalid_Declarations + 1;
-         Adi.Log.Warning
+         Report
            ("css: '" & LV & "' for '" & P & "' in '" & Selector
             & "'; Adi carries a value from a widget into its parts and"
             & " no further, so the declaration is dropped and what the"
@@ -3182,7 +3240,7 @@ package body Adi.CSS_Parser is
       if Key = Decl_Unknown then
          if P'Length > 0 then
             Unsupported_Declarations := Unsupported_Declarations + 1;
-            Adi.Log.Warning
+            Report
               ("css: unsupported property '" & P & "' in '" & Selector
                & "'; the declaration is dropped");
          end if;
@@ -3905,7 +3963,7 @@ package body Adi.CSS_Parser is
          else
             Bad_Value;
          end if;
-      elsif Key = D_Gap then
+      elsif Key = D_Gap or else Key = D_Grid_Gap then
          if Parse_Length_List (V, Ls) then
             if Ls.Length = 1 then
                Take (Prop_Gap, Intern (Gap (To_Length (Ls (1)))));
@@ -3916,13 +3974,14 @@ package body Adi.CSS_Parser is
          else
             Bad_Value;
          end if;
-      elsif Key = D_Row_Gap or else Key = D_Column_Gap then
+      elsif Key in D_Row_Gap | D_Column_Gap | D_Grid_Row_Gap | D_Grid_Column_Gap then
          if Parse_Length (V, LVal) then
             --  An axis is a slot of its own, so a longhand leaves the
             --  other axis as it was -- unnamed here, or whatever a
             --  preceding shorthand in this rule set left.
             Take (Prop_Gap,
-                  (if Key = D_Row_Gap then Gap_Row_Part else Gap_Column_Part),
+                  (if Key in D_Row_Gap | D_Grid_Row_Gap then Gap_Row_Part
+                   else Gap_Column_Part),
                   Intern (To_Length (LVal)));
          else
             Bad_Value;
@@ -4084,7 +4143,11 @@ package body Adi.CSS_Parser is
                for K in V'First .. V'Last + 1 loop
                   if K > V'Last or else V (K) = '/' then
                      Count := Count + 1;
-                     if Count > 4
+                     if Count = 4 and then Trimmed (V (Start .. K - 1)) = "-1" then
+                        --  The column end at the last line.
+                        Parts (4) := Natural (Grid_Span_To_End);
+                        Spans (4) := True;
+                     elsif Count > 4
                        or else not Line (V (Start .. K - 1), Parts (Count), Spans (Count))
                        or else (Count <= 2 and then Spans (Count))
                      then
@@ -4126,6 +4189,60 @@ package body Adi.CSS_Parser is
          else
             Bad_Value;
          end if;
+      elsif Key in D_Grid_Column_Start | D_Grid_Row_Start then
+         --  A line, or auto; a span here is read as the item's span.
+         declare
+            Is_Col : constant Boolean := Key = D_Grid_Column_Start;
+            N      : Integer;
+         begin
+            if LV = "auto" then
+               if Is_Col then
+                  Take (Prop_Grid_Column, Intern (Grid_Column_Value (0)));
+               else
+                  Take (Prop_Grid_Row, Intern (Grid_Row_Value (0)));
+               end if;
+            elsif Parse_Integer (V, N) and then N > 0 then
+               if Is_Col then
+                  Take (Prop_Grid_Column, Intern (Grid_Column_Value (N)));
+               else
+                  Take (Prop_Grid_Row, Intern (Grid_Row_Value (N)));
+               end if;
+            elsif Grid_Span_Of (LV, N) then
+               if Is_Col then
+                  Take (Prop_Grid_Column_Span, Intern (Grid_Column_Span_Value (N)));
+               else
+                  Take (Prop_Grid_Row_Span, Intern (Grid_Row_Span_Value (N)));
+               end if;
+            else
+               Bad_Value;
+            end if;
+         end;
+      elsif Key in D_Grid_Column_End | D_Grid_Row_End then
+         --  span N, auto, or for a column -1: the last line. Any other
+         --  line needs the start to make a span of, and is not read.
+         declare
+            Is_Col : constant Boolean := Key = D_Grid_Column_End;
+            N      : Integer;
+         begin
+            if LV = "auto" then
+               if Is_Col then
+                  Take (Prop_Grid_Column_Span, Intern (Grid_Column_Span_Value (1)));
+               else
+                  Take (Prop_Grid_Row_Span, Intern (Grid_Row_Span_Value (1)));
+               end if;
+            elsif Grid_Span_Of (LV, N) then
+               if Is_Col then
+                  Take (Prop_Grid_Column_Span, Intern (Grid_Column_Span_Value (N)));
+               else
+                  Take (Prop_Grid_Row_Span, Intern (Grid_Row_Span_Value (N)));
+               end if;
+            elsif Is_Col and then Parse_Integer (V, N) and then N = -1 then
+               Take (Prop_Grid_Column_Span,
+                     Intern (Grid_Span_To_End));
+            else
+               Bad_Value;
+            end if;
+         end;
       elsif Key = D_Grid_Column or else Key = D_Grid_Row then
          declare
             Slash_Pos   : Natural := 0;
@@ -4176,6 +4293,13 @@ package body Adi.CSS_Parser is
                         end if;
                         Took := True;
                      end if;
+                  elsif Got_Start and then Is_Col and then Parse_Integer (Right, Start_Val)
+                    and then Start_Val = -1
+                  then
+                     --  To the last line, however many columns there are.
+                     Take (Prop_Grid_Column_Span,
+                           Intern (Grid_Span_To_End));
+                     Took := True;
                   elsif Got_Start and then Parse_Integer (Right, Start_Val) then
                      --  "start / end_line" -> span = end - start
                      if Start_Val > Integer (Start_Line) then
@@ -4310,7 +4434,12 @@ package body Adi.CSS_Parser is
             end if;
          end;
       elsif Key = D_Box_Shadow then
-         if Parse_Box_Shadow (V, Shadow_Val) then Take (Prop_Box_Shadow, Intern (Shadow_Val)); else Bad_Value; end if;
+         --  One shadow is held: of a list, the first.
+         if Parse_Box_Shadow (First_List_Item (V), Shadow_Val) then
+            Take (Prop_Box_Shadow, Intern (Shadow_Val));
+         else
+            Bad_Value;
+         end if;
       elsif Key = D_Transition then
          declare
             T : Transition_Spec;
@@ -4978,7 +5107,7 @@ package body Adi.CSS_Parser is
                   --  carrying it.
                   if Selector_Block'Length = 0 then
                      Unsupported_Selectors := Unsupported_Selectors + 1;
-                     Adi.Log.Warning
+                     Report
                        ("css: a rule wants a selector; the rule is dropped");
                   end if;
 
@@ -4989,7 +5118,35 @@ package body Adi.CSS_Parser is
                      exit when Sel_Pos > Selector_Block'Last;
 
                      declare
-                        Comma : constant Natural := Fix.Index (Selector_Block, ",", From => Sel_Pos);
+                        --  The comma ending this selector: one outside
+                        --  parentheses, brackets and quotes, so
+                        --  :is(p, table) and [title="a,b"] stay whole.
+                        function Next_Comma return Natural is
+                           Depth : Natural := 0;
+                           Quote : Character := ' ';
+                        begin
+                           for K in Sel_Pos .. Selector_Block'Last loop
+                              declare
+                                 C : constant Character := Selector_Block (K);
+                              begin
+                                 if Quote /= ' ' then
+                                    if C = Quote then
+                                       Quote := ' ';
+                                    end if;
+                                 elsif C = '"' or else C = ''' then
+                                    Quote := C;
+                                 elsif C = '(' or else C = '[' then
+                                    Depth := Depth + 1;
+                                 elsif (C = ')' or else C = ']') and then Depth > 0 then
+                                    Depth := Depth - 1;
+                                 elsif C = ',' and then Depth = 0 then
+                                    return K;
+                                 end if;
+                              end;
+                           end loop;
+                           return 0;
+                        end Next_Comma;
+                        Comma : constant Natural := Next_Comma;
                         Sel_Text : constant String :=
                           (if Comma = 0
                            then Trimmed (Selector_Block (Sel_Pos .. Selector_Block'Last))
@@ -5741,12 +5898,15 @@ package body Adi.CSS_Parser is
 
    procedure Load_Rules (Sheet       : in out Rule_Sheet;
                          CSS_Content : String;
-                         Success     : out Boolean)
+                         Success     : out Boolean;
+                         Report      : Boolean := True)
    is
       Parsed   : Parsed_Rule_Vectors.Vector;
       Vars     : Variable_Vectors.Vector;
       Metadata : Stylesheet_Metadata;
       Err      : Unbounded_String;
+      Parsed_OK : Boolean;
+      Was_Reporting : constant Boolean := Reporting;
    begin
       if Sheet.Data = null then
          Sheet.Data := new Rule_Sheet_Data;
@@ -5756,9 +5916,17 @@ package body Adi.CSS_Parser is
       --  Nothing is published until the whole parse has succeeded, so a
       --  sheet that fails to load holds what it held, as a Stylesheet
       --  does.
-      if not Parse_Rules (CSS_Content, Parsed, Vars, Metadata, Err,
-                          Intern_Root => False, Keep_All => True)
-      then
+      Reporting := Report;
+      begin
+         Parsed_OK := Parse_Rules (CSS_Content, Parsed, Vars, Metadata, Err,
+                                   Intern_Root => False, Keep_All => True);
+      exception
+         when others =>
+            Reporting := Was_Reporting;
+            raise;
+      end;
+      Reporting := Was_Reporting;
+      if not Parsed_OK then
          Sheet.Data.Last_Error := Err;
          Success := False;
          return;

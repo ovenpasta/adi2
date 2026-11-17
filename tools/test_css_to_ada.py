@@ -1218,6 +1218,56 @@ class TestGenerateStyleRulesAda(unittest.TestCase):
         for value in ("1fr", "1fr / 1fr / 1fr", "'a' 1fr / 1fr", "1fr / red"):
             self.assertNotIn("Grid_", self._gen({"grid-template": value}), value)
 
+    def test_grid_line_longhands(self):
+        ada = self._gen({"grid-column-start": "3", "grid-column-end": "span 8",
+                         "grid-row-start": "2", "grid-row-end": "span 2"})
+        self.assertIn("Grid_Column (Grid_Column_Value (3))", ada)
+        self.assertIn("Grid_Column_Span (Grid_Column_Span_Value (8))", ada)
+        self.assertIn("Grid_Row (Grid_Row_Value (2))", ada)
+        self.assertIn("Grid_Row_Span (Grid_Row_Span_Value (2))", ada)
+        ada = self._gen({"grid-column-end": "-1"})
+        self.assertIn("Grid_Column_Span (Grid_Column_Span_Value (4096))", ada)
+        for prop, value in (("grid-row-end", "-1"), ("grid-column-end", "3"),
+                            ("grid-column-start", "0"), ("grid-column-start", "span 0")):
+            self.assertEqual(self._gen({prop: value}), "", (prop, value))
+
+    def test_grid_column_to_the_last_line(self):
+        ada = self._gen({"grid-column": "1 / -1"})
+        self.assertIn("Grid_Column (Grid_Column_Value (1))", ada)
+        self.assertIn("Grid_Column_Span (Grid_Column_Span_Value (4096))", ada)
+        ada = self._gen({"grid-area": "2 / 1 / 3 / -1"})
+        self.assertIn("Grid_Column_Span (Grid_Column_Span_Value (4096))", ada)
+
+    def test_box_shadow_list_keeps_the_first(self):
+        listed = self._gen({"box-shadow":
+                            "0 1px 2px 0 rgba(60,64,67,.3),0 1px 3px 1px rgba(60,64,67,.15)"})
+        self.assertEqual(listed, self._gen({"box-shadow": "0 1px 2px 0 rgba(60,64,67,.3)"}))
+        self.assertIn("Box_Shadow", listed)
+
+    def test_selector_list_splits_at_top_level_commas(self):
+        self.assertEqual(css_to_ada._split_selector_list(
+            'a, .b:is(p,table) > c, [title="x,y"], d'),
+            ["a", " .b:is(p,table) > c", ' [title="x,y"]', " d"])
+
+    def test_box_shadow_list_starting_with_none(self):
+        self.assertIn("Box_Shadow (No_Shadow)",
+                      self._gen({"box-shadow": "none, 1px 1px red"}))
+
+    def test_grid_numbers_past_ada_integer(self):
+        for prop, value in (("grid-column-start", "99999999999"),
+                            ("grid-row-end", "span 99999999999"),
+                            ("grid-column", "99999999999"),
+                            ("grid-area", "1 / 99999999999"),
+                            ("grid-template-columns", "99999999999"),
+                            ("grid-template-columns", "repeat(99999999999, 1fr)")):
+            self.assertEqual(self._gen({prop: value}), "", (prop, value))
+
+    def test_grid_gap_aliases(self):
+        from css_spec import canonical_property_name
+        self.assertEqual(canonical_property_name("grid-gap"), "gap")
+        self.assertEqual(canonical_property_name("grid-row-gap"), "row-gap")
+        self.assertEqual(canonical_property_name("grid-column-gap"), "column-gap")
+
     def test_grid_text_past_the_limit(self):
         name = "a" * 5000
         self.assertEqual(self._gen({"grid-area": name}), "")
@@ -3237,7 +3287,7 @@ class TestCSSWideKeywords(unittest.TestCase):
         edge fails here whichever pipeline moved it.
         """
         targets = self.ada_wide_targets()
-        self.assertEqual(len(targets), 101)
+        self.assertEqual(len(targets), 108)
         for name, keys in sorted(targets.items()):
             self.assertEqual(self.generated_clear_keys(name), keys, name)
 

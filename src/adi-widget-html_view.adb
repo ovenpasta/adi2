@@ -847,7 +847,8 @@ package body Adi.Widget.Html_View is
       Adi.CSS_Parser.Load_Rules
         (Tmp,
          ".__inline__ { " & Key & " }",
-         Ok);
+         Ok,
+         Report => False);
 
       if Ok then
          Out_Rules := Adi.CSS_Parser.Base_Rules
@@ -1213,6 +1214,44 @@ package body Adi.Widget.Html_View is
          Result.Color := Parent.Color;
       end if;
 
+      --  background-, outline- and border-color do not inherit, but take
+      --  the parent's when told to.
+      if Color_Is_Inherit (Result.Background_Color) then
+         Result.Background_Color := Parent.Background_Color;
+      end if;
+      if Color_Is_Inherit (Result.Outline_Color) then
+         Result.Outline_Color := Parent.Outline_Color;
+      end if;
+
+      --  A border colour told to inherit takes the parent's, edge by edge.
+      declare
+         function Edge_Color (B : Border_Color_Value; E : Edge) return Color_Value is
+           (case B.Kind is
+               when Gap_Uniform => B.All_Edges,
+               when Per_Edge    => B.Edges (E));
+         Any : Boolean := False;
+      begin
+         for E in Edge loop
+            Any := Any or else Color_Is_Inherit (Edge_Color (Result.Border_Color, E));
+         end loop;
+         if Any then
+            Result.Border_Color :=
+              Border_Color
+                (Top    => (if Color_Is_Inherit (Edge_Color (Result.Border_Color, Top))
+                            then Edge_Color (Parent.Border_Color, Top)
+                            else Edge_Color (Result.Border_Color, Top)),
+                 Right  => (if Color_Is_Inherit (Edge_Color (Result.Border_Color, Right))
+                            then Edge_Color (Parent.Border_Color, Right)
+                            else Edge_Color (Result.Border_Color, Right)),
+                 Bottom => (if Color_Is_Inherit (Edge_Color (Result.Border_Color, Bottom))
+                            then Edge_Color (Parent.Border_Color, Bottom)
+                            else Edge_Color (Result.Border_Color, Bottom)),
+                 Left   => (if Color_Is_Inherit (Edge_Color (Result.Border_Color, Left))
+                            then Edge_Color (Parent.Border_Color, Left)
+                            else Edge_Color (Result.Border_Color, Left)));
+         end if;
+      end;
+
       if not Opt_Font.Is_Set (Rules.Font_Family) then
          Result.Font_Family := Parent.Font_Family;
       end if;
@@ -1346,8 +1385,11 @@ package body Adi.Widget.Html_View is
       Self.Media_Queries := Adi.CSS_Media.Queries (Combined);
       Self.Media_Answers :=
         To_Unbounded_String (Adi.CSS_Media.Answers (Self.Media_Queries, View));
+      --  A document's CSS is written for browsers, and what Adi does not
+      --  read of it is no fault to log.
       Adi.CSS_Parser.Load_Rules
-        (Self.CSS_Sheet, Adi.CSS_Media.Apply (Combined, View), Success);
+        (Self.CSS_Sheet, Adi.CSS_Media.Apply (Combined, View), Success,
+         Report => False);
       Self.Sheet_Rules.Clear;
       Self.Dynamic_Rules := False;
       Self.By_Id.Clear;
@@ -1416,6 +1458,16 @@ package body Adi.Widget.Html_View is
    --  How deep elements nest at most: layout recurses through them, and
    --  a document is not trusted to bound itself.
    Max_Depth : constant := 256;
+
+   --  Whether a media query's answer can change with the view's size.
+   function Sized_Query (Media : String) return Boolean is
+      L : constant String := Ada.Characters.Handling.To_Lower (Media);
+   begin
+      return Ada.Strings.Fixed.Index (L, "width") > 0
+        or else Ada.Strings.Fixed.Index (L, "height") > 0
+        or else Ada.Strings.Fixed.Index (L, "aspect") > 0
+        or else Ada.Strings.Fixed.Index (L, "orientation") > 0;
+   end Sized_Query;
 
    procedure Parse_HTML (Self : in out Html_View; Source : String) is
       Stack      : Node_Index_Vectors.Vector;
@@ -1627,14 +1679,27 @@ package body Adi.Widget.Html_View is
 
                            elsif Name = "link" and then not Closing then
                               declare
-                                 Rel  : constant String := Lower (Extract_Attribute (Raw_Tag, "rel"));
-                                 Href : constant String := Extract_Attribute (Raw_Tag, "href");
+                                 Rel   : constant String := Lower (Extract_Attribute (Raw_Tag, "rel"));
+                                 Href  : constant String := Extract_Attribute (Raw_Tag, "href");
+                                 Media : constant String := Extract_Attribute (Raw_Tag, "media");
                               begin
-                                 if Rel = "stylesheet" and then Href'Length > 0 then
+                                 --  A sheet whose media cannot depend on the
+                                 --  view's size, and does not match, print
+                                 --  most often, is not fetched. The rest stay
+                                 --  under their query, for a resize to answer
+                                 --  again.
+                                 if Rel = "stylesheet" and then Href'Length > 0
+                                   and then (Media = ""
+                                             or else Sized_Query (Media)
+                                             or else Adi.CSS_Media.Matches
+                                                       (Media, Media_Viewport (Self)))
+                                 then
                                     declare
                                        CSS_Text : constant String := Load_Text_Resource (Self, Href);
                                     begin
-                                       if CSS_Text'Length > 0 then
+                                       if CSS_Text'Length > 0 and then Media /= "" then
+                                          Append_CSS ("@media " & Media & " {" & CSS_Text & ASCII.LF & "}");
+                                       elsif CSS_Text'Length > 0 then
                                           Append_CSS (CSS_Text);
                                        else
                                           Adi.Log.Debug ("Html_View: stylesheet not found: " & Href);
@@ -1965,6 +2030,70 @@ package body Adi.Widget.Html_View is
       return Img;
    end Resolve_Image;
 
+   --  Whether an inline svg draws nothing of its own: it is sized zero,
+   --  as a container of definitions is, or draws only through <use>
+   --  elements naming another file (an icon sprite), which is not
+   --  fetched.
+   function Draws_Nothing (Source : String) return Boolean is
+      L : constant String := Ada.Characters.Handling.To_Lower (Source);
+      Root_Start : constant Natural := Ada.Strings.Fixed.Index (L, "<svg");
+      Root_End : constant Natural :=
+        (if Root_Start = 0 then 0 else Ada.Strings.Fixed.Index (L, ">", From => Root_Start));
+      Root : constant String :=
+        (if Root_End = 0 then "" else L (Root_Start .. Root_End));
+      --  An element named Tag, not one whose name only starts so
+      --  (<line, not <linearGradient).
+      function Has (Tag : String) return Boolean is
+         K : Natural := L'First;
+      begin
+         loop
+            K := Ada.Strings.Fixed.Index (L, Tag, From => K);
+            exit when K = 0;
+            if K + Tag'Length > L'Last
+              or else L (K + Tag'Length) in ' ' | '>' | '/' | ASCII.HT | ASCII.LF | ASCII.CR
+            then
+               return True;
+            end if;
+            K := K + Tag'Length;
+         end loop;
+         return False;
+      end Has;
+      function Root_Has (Attribute : String) return Boolean is
+        (Ada.Strings.Fixed.Index (Root, Attribute) > 0);
+      K     : Natural := L'First;
+      Found : Boolean := False;
+   begin
+      if Root_Has (" width=""0""") or else Root_Has (" width='0'")
+        or else Root_Has (" height=""0""") or else Root_Has (" height='0'")
+      then
+         return True;
+      end if;
+      if Has ("<path") or else Has ("<rect") or else Has ("<circle")
+        or else Has ("<ellipse") or else Has ("<line") or else Has ("<polyline")
+        or else Has ("<polygon") or else Has ("<text") or else Has ("<image")
+        or else Has ("<foreignobject")
+      then
+         return False;
+      end if;
+      loop
+         K := Ada.Strings.Fixed.Index (L, "<use", From => K);
+         exit when K = 0;
+         Found := True;
+         declare
+            Stop : constant Natural := Ada.Strings.Fixed.Index (L, ">", From => K);
+            Href : constant Natural :=
+              (if Stop = 0 then 0
+               else Ada.Strings.Fixed.Index (L (K .. Stop), "href="));
+         begin
+            if Href = 0 or else Href + 6 > Stop or else L (Href + 6) = '#' then
+               return False;
+            end if;
+            K := Stop;
+         end;
+      end loop;
+      return Found;
+   end Draws_Nothing;
+
    function Resolve_Inline_SVG
      (Self   : in out Html_View;
       Source : String) return Adi.Image.Image_Handle
@@ -1972,7 +2101,7 @@ package body Adi.Widget.Html_View is
       Cache_Key : constant String := "__adi_inline_svg__:" & Source;
       Img       : Adi.Image.Image_Handle := Adi.Image.Null_Image_Handle;
    begin
-      if Source'Length = 0 then
+      if Source'Length = 0 or else Draws_Nothing (Source) then
          return Adi.Image.Null_Image_Handle;
       end if;
 

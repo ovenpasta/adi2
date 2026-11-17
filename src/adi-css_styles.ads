@@ -1017,6 +1017,9 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    Default_Grid_Row : constant Grid_Row_Value := 0;       -- 0 => auto
    Default_Grid_Column_Span : constant Grid_Column_Span_Value := 1;
    Default_Grid_Row_Span : constant Grid_Row_Span_Value := 1;
+   --  A column span that reaches the last line, as an end line of -1
+   --  does: layout cuts every span at the columns there are.
+   Grid_Span_To_End : constant Grid_Column_Span_Value := 4096;
 
    --  grid-template-areas, as its normal form (Adi.Grid_Areas), and an
    --  item's grid-area name. None is the empty text.

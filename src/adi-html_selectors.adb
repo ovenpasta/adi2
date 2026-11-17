@@ -4,6 +4,7 @@
 pragma Ada_2022;
 
 with Ada.Characters.Handling;
+with Ada.Strings.Fixed;
 
 package body Adi.HTML_Selectors is
 
@@ -69,6 +70,15 @@ package body Adi.HTML_Selectors is
             return False;
          end if;
 
+         if Text (I) in '~' | '|' | '^' | '$' | '*'
+           and then I < Text'Last and then Text (I + 1) = '='
+         then
+            Test.Operator :=
+              (case Text (I) is
+                  when '~' => Word, when '|' => Dash, when '^' => Prefix,
+                  when '$' => Suffix, when others => Contains);
+            I := I + 1;
+         end if;
          if Text (I) = '=' then
             I := I + 1;
             if Skip_Spaces then
@@ -291,6 +301,58 @@ package body Adi.HTML_Selectors is
    -- Matching --
    --------------
 
+   --  Whether an attribute's value passes a test of it. An empty value
+   --  matches no ~=, ^=, $= or *= test, as in CSS.
+   function Value_Matches (Value : String; A : Attribute_Test) return Boolean is
+      Want : constant String := To_String (A.Value);
+   begin
+      case A.Operator is
+         when Equals =>
+            return Value = Want;
+         when Dash =>
+            return Value = Want
+              or else (Value'Length > Want'Length
+                       and then Value (Value'First .. Value'First + Want'Length - 1) = Want
+                       and then Value (Value'First + Want'Length) = '-');
+         when Prefix =>
+            return Want'Length > 0 and then Value'Length >= Want'Length
+              and then Value (Value'First .. Value'First + Want'Length - 1) = Want;
+         when Suffix =>
+            return Want'Length > 0 and then Value'Length >= Want'Length
+              and then Value (Value'Last - Want'Length + 1 .. Value'Last) = Want;
+         when Contains =>
+            return Want'Length > 0 and then Ada.Strings.Fixed.Index (Value, Want) > 0;
+         when Word =>
+            if Want'Length = 0
+              or else (for some C of Want => C in ' ' | ASCII.HT | ASCII.LF | ASCII.CR | ASCII.FF)
+            then
+               return False;
+            end if;
+            declare
+               K : Natural := Value'First;
+            begin
+               while K <= Value'Last loop
+                  while K <= Value'Last and then Value (K) in ' ' | ASCII.HT | ASCII.LF | ASCII.CR | ASCII.FF loop
+                     K := K + 1;
+                  end loop;
+                  declare
+                     Start : constant Positive := K;
+                  begin
+                     while K <= Value'Last
+                       and then Value (K) not in ' ' | ASCII.HT | ASCII.LF | ASCII.CR | ASCII.FF
+                     loop
+                        K := K + 1;
+                     end loop;
+                     if K > Start and then Value (Start .. K - 1) = Want then
+                        return True;
+                     end if;
+                  end;
+               end loop;
+               return False;
+            end;
+      end case;
+   end Value_Matches;
+
    function Compound_Matches
      (C : Compound; D : Document'Class; E : Positive) return Boolean is
    begin
@@ -313,7 +375,9 @@ package body Adi.HTML_Selectors is
             Found : Boolean;
             Value : constant String := D.Attribute_Of (E, To_String (A.Name), Found);
          begin
-            if not Found or else (A.Has_Value and then Value /= To_String (A.Value)) then
+            if not Found
+              or else (A.Has_Value and then not Value_Matches (Value, A))
+            then
                return False;
             end if;
          end;

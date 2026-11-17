@@ -153,6 +153,13 @@ begin
    Expect ("a[href=""x""]", 5, True);
    Expect ("a[href='y']", 5, False);
    Expect ("p[href]", 4, False);
+   Expect ("a[href~=x]", 5, True);
+   Expect ("a[href|=x]", 5, True);
+   Expect ("a[href^=x]", 5, True);
+   Expect ("a[href$=x]", 5, True);
+   Expect ("a[href*=x]", 5, True);
+   Expect ("a[href^=y]", 5, False);
+   Rejects ("a[href~x]");
 
    Section ("combinators");
    Expect ("div p", 4, True);
@@ -198,7 +205,6 @@ begin
    Rejects ("p..x");
    Rejects ("#");
    Rejects ("[href");
-   Rejects ("a[href~=x]");
    Rejects ("p ! q");
    Rejects ("p, q");
 

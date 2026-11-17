@@ -737,6 +737,13 @@ def _tokenize_track_list(value: str) -> Optional[list[str]]:
     return tokens if tokens else None
 
 
+def _ada_int(text: str) -> int:
+    """A whole number as Ada's Integer'Value reads it, or 0 past
+    Integer'Last: every caller takes 0 as no value."""
+    v = int(text)
+    return v if v <= 2**31 - 1 else 0
+
+
 def parse_grid_tracks(
     value: str,
 ) -> Optional[tuple[int, Optional[list[tuple[str, float]]]]]:
@@ -762,7 +769,7 @@ def parse_grid_tracks(
     specs: list[tuple[str, float]] = []
 
     if re.match(r'^\d+$', v):
-        n = int(v)
+        n = _ada_int(v)
         if n <= 0:
             return None
         count = n
@@ -771,7 +778,7 @@ def parse_grid_tracks(
         for tok in _tokenize_track_list(v) or []:
             m = re.match(r'^repeat\(\s*(\d+)\s*,\s*(.*)\)$', tok)
             if m:
-                rep_count = int(m.group(1))
+                rep_count = _ada_int(m.group(1))
                 spec = _parse_one_track_token(m.group(2))
                 if spec is None or rep_count <= 0:
                     return None
@@ -878,12 +885,14 @@ def parse_grid_area(value: str):
     lines: list[tuple[int, bool]] = []
     for idx, part in enumerate(parts):
         m = re.match(r"^span\s+(\d+)$", part)
-        if part == "auto":
+        if idx == 3 and part == "-1":
+            lines.append((GRID_SPAN_TO_END, True))
+        elif part == "auto":
             lines.append((0, False))
-        elif m and int(m.group(1)) > 0 and idx >= 2:
-            lines.append((int(m.group(1)), True))
-        elif re.match(r"^\+?\d+$", part) and int(part) > 0:
-            lines.append((int(part), False))
+        elif m and _ada_int(m.group(1)) > 0 and idx >= 2:
+            lines.append((_ada_int(m.group(1)), True))
+        elif re.match(r"^\+?\d+$", part) and _ada_int(part) > 0:
+            lines.append((_ada_int(part), False))
         else:
             return None
 
@@ -925,8 +934,42 @@ def _grid_columns_fields(count: int, track_list) -> list[str]:
     return fields
 
 
-def parse_grid_placement(value: str) -> tuple[Optional[int], Optional[int]]:
-    """Parse grid-row / grid-column into (start, span)."""
+#  Adi.CSS_Styles.Grid_Span_To_End: a column span reaching the last line.
+GRID_SPAN_TO_END = 4096
+
+
+def parse_grid_line_start(value: str):
+    """grid-*-start as ("line", N), ("span", N) or ("auto", 0); None when
+    it is none of them."""
+    v = value.strip().lower()
+    if v == "auto":
+        return ("auto", 0)
+    m = re.match(r"^span\s+\+?(\d+)$", v)
+    if m and _ada_int(m.group(1)) > 0:
+        return ("span", _ada_int(m.group(1)))
+    if re.match(r"^\+?\d+$", v) and _ada_int(v) > 0:
+        return ("line", _ada_int(v))
+    return None
+
+
+def parse_grid_line_end(value: str, column: bool) -> Optional[int]:
+    """grid-*-end as the span it makes: span N, auto (1), or for a column
+    -1, the last line. None for anything else."""
+    v = value.strip().lower()
+    if v == "auto":
+        return 1
+    m = re.match(r"^span\s+\+?(\d+)$", v)
+    if m and _ada_int(m.group(1)) > 0:
+        return _ada_int(m.group(1))
+    if column and v == "-1":
+        return GRID_SPAN_TO_END
+    return None
+
+
+def parse_grid_placement(value: str, column: bool = False
+                         ) -> tuple[Optional[int], Optional[int]]:
+    """Parse grid-row / grid-column into (start, span). For a column an
+    end line of -1 spans to the last line."""
     value = value.strip().lower()
     if not value or value == "auto":
         return (None, None)
@@ -940,16 +983,18 @@ def parse_grid_placement(value: str) -> tuple[Optional[int], Optional[int]]:
 
     m_left_span = re.match(r'^span\s+(\d+)$', left)
     if m_left_span:
-        span = int(m_left_span.group(1))
+        span = _ada_int(m_left_span.group(1))
     elif re.match(r'^\d+$', left):
-        start = int(left)
+        start = _ada_int(left)
 
     if right:
         m_right_span = re.match(r'^span\s+(\d+)$', right)
         if m_right_span:
-            span = int(m_right_span.group(1))
+            span = _ada_int(m_right_span.group(1))
+        elif column and right == "-1" and start is not None:
+            span = GRID_SPAN_TO_END
         elif re.match(r'^\d+$', right) and start is not None:
-            end_line = int(right)
+            end_line = _ada_int(right)
             if end_line > start:
                 span = end_line - start
 
@@ -1401,9 +1446,48 @@ class ParsedObjectPosition:
     y_offset: Optional[ParsedLength] = None
 
 
+def _split_selector_list(text: str) -> list[str]:
+    """A selector list at its commas outside parentheses, brackets and
+    quotes, so :is(p, table) and [title="a,b"] stay whole. Adi.CSS_Parser
+    splits the same way."""
+    parts: list[str] = []
+    depth = 0
+    quote = ""
+    start = 0
+    for i, c in enumerate(text):
+        if quote:
+            if c == quote:
+                quote = ""
+        elif c in "\"'":
+            quote = c
+        elif c in "([":
+            depth += 1
+        elif c in ")]" and depth > 0:
+            depth -= 1
+        elif c == "," and depth == 0:
+            parts.append(text[start:i])
+            start = i + 1
+    parts.append(text[start:])
+    return parts
+
+
+def _first_list_item(value: str) -> str:
+    """A comma-separated list's first item, commas in parentheses aside."""
+    depth = 0
+    for i, c in enumerate(value):
+        if c == "(":
+            depth += 1
+        elif c == ")" and depth > 0:
+            depth -= 1
+        elif c == "," and depth == 0:
+            return value[:i]
+    return value
+
+
 def parse_box_shadow(value: str) -> Optional[ParsedBoxShadow]:
-    """Parse CSS box-shadow value like '2px 4px 10px rgba(0,0,0,0.25)'"""
-    value = value.strip().lower()
+    """Parse CSS box-shadow value like '2px 4px 10px rgba(0,0,0,0.25)'.
+    One shadow is held: of a list, the first."""
+    value = _first_list_item(value).strip().lower()
 
     if value == "none":
         return None
@@ -2233,13 +2317,18 @@ def validate_property_value(property_name: str, value: str) -> bool:
             return False
         rows, cols = value.split("/")
         return parse_grid_tracks(rows) is not None and parse_grid_tracks(cols) is not None
+    if validator == "grid-line-start":
+        return parse_grid_line_start(value) is not None
+    if validator in ("grid-column-end", "grid-row-end"):
+        return parse_grid_line_end(value, validator == "grid-column-end") is not None
     if validator == "grid-placement":
         if low == "auto":
             return True
         start, span = parse_grid_placement(value)
         return start is not None or span is not None
     if validator == "box-shadow":
-        return low == "none" or parse_box_shadow(value) is not None
+        return (_first_list_item(low).strip() == "none"
+                or parse_box_shadow(value) is not None)
     if validator == "outline-style":
         return low in OUTLINE_STYLE_MAP
     if validator == "outline-shorthand":
@@ -2619,7 +2708,7 @@ def parse_stylesheet_with_diagnostics(
         selector_str = match.group(1).strip()
         properties_str = match.group(2).strip()
 
-        segments = [part.strip() for part in selector_str.split(',')]
+        segments = [part.strip() for part in _split_selector_list(selector_str)]
         #  A block with nothing to select is lost whole, where a stray
         #  comma leaves the selectors beside it carrying it.
         #  Adi.CSS_Parser draws the same line.
@@ -2972,6 +3061,10 @@ INITIAL_CLEARS: dict[str, list[str]] = {
     "grid-template": ["Clear (Prop_Grid_Rows)", "Clear (Prop_Grid_Columns)",
                       "Clear (Prop_Grid_Template_Areas)"],
     "grid-template-areas": ["Clear (Prop_Grid_Template_Areas)"],
+    "grid-column-start": ["Clear (Prop_Grid_Column)"],
+    "grid-row-start": ["Clear (Prop_Grid_Row)"],
+    "grid-column-end": ["Clear (Prop_Grid_Column_Span)"],
+    "grid-row-end": ["Clear (Prop_Grid_Row_Span)"],
     "box-shadow": ["Clear (Prop_Box_Shadow)"],
     "outline": ["Clear (Prop_Outline_Width)", "Clear (Prop_Outline_Color)",
                 "Clear (Prop_Outline_Style)"],
@@ -3151,6 +3244,10 @@ GENERATED_PROPERTY_NAMES = {
     "grid-area",
     "grid-template",
     "grid-template-areas",
+    "grid-column-start",
+    "grid-row-start",
+    "grid-column-end",
+    "grid-row-end",
     "box-shadow",
     "outline-width",
     "outline-color",
@@ -3863,6 +3960,26 @@ def generate_style_chain_ada(properties: dict[str, str]) -> list[str]:
                     quoted = " ".join(f"'{row}'" for row in normal.split("/"))
                     ada_field = f'Grid_Template_Areas ("{quoted}")'
 
+        elif prop in ("grid-column-start", "grid-row-start"):
+            parsed_line = parse_grid_line_start(value)
+            if parsed_line is None:
+                continue
+            kind, number = parsed_line
+            axis = "Column" if prop == "grid-column-start" else "Row"
+            if kind == "span":
+                fields.append(f"Grid_{axis}_Span (Grid_{axis}_Span_Value ({number}))")
+            else:
+                fields.append(f"Grid_{axis} (Grid_{axis}_Value ({number}))")
+            continue
+
+        elif prop in ("grid-column-end", "grid-row-end"):
+            span = parse_grid_line_end(value, prop == "grid-column-end")
+            if span is None:
+                continue
+            axis = "Column" if prop == "grid-column-end" else "Row"
+            fields.append(f"Grid_{axis}_Span (Grid_{axis}_Span_Value ({span}))")
+            continue
+
         elif prop == "grid-area":
             parsed_area = parse_grid_area(value)
             if parsed_area is None:
@@ -3893,7 +4010,7 @@ def generate_style_chain_ada(properties: dict[str, str]) -> list[str]:
 
         # Grid item placement
         elif prop == "grid-column":
-            start, span = parse_grid_placement(value)
+            start, span = parse_grid_placement(value, column=True)
             if start is not None:
                 fields.append(f"Grid_Column (Grid_Column_Value ({start}))")
             if span is not None:
@@ -3910,7 +4027,7 @@ def generate_style_chain_ada(properties: dict[str, str]) -> list[str]:
 
         # Box shadow
         elif prop == "box-shadow":
-            if value.lower() == "none":
+            if _first_list_item(value).strip().lower() == "none":
                 ada_field = "Box_Shadow (No_Shadow)"
             else:
                 shadow = parse_box_shadow(value)

@@ -158,9 +158,13 @@ package Adi.CSS_Parser is
    --  is folded into.
    type Rule_Sheet is tagged limited private;
 
+   --  Report False keeps what the sheet drops out of the log, for CSS
+   --  written for browsers rather than for Adi; the counts in Testing
+   --  are kept either way.
    procedure Load_Rules (Sheet       : in out Rule_Sheet;
                          CSS_Content : String;
-                         Success     : out Boolean);
+                         Success     : out Boolean;
+                         Report      : Boolean := True);
 
    function Has (Sheet : Rule_Sheet;
                  Kind  : Selector_Kind;

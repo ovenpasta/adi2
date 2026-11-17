@@ -1702,6 +1702,8 @@ procedure Style_Composer_Test is
         when Prop_Flex_Wrap     => Intern (Flex_Wrap_Value'(Wrap)),
         when Prop_Position      => Intern (Position_Value'(Absolute)),
         when Prop_Visibility    => Intern (Visibility_Hidden),
+        when Prop_Float         => Intern (Float_Right),
+        when Prop_Clear         => Intern (Clear_Both),
         when Prop_Outline_Style => Intern (Outline_Dotted),
         when Prop_Font_Style    => Intern (Style_Italic),
         when Prop_Vertical_Align  => Intern (VA_Middle),
@@ -1801,8 +1803,8 @@ procedure Style_Composer_Test is
          end if;
       end loop;
 
-      Assert (Composable = 68,
-              "all sixty-eight properties compose, not"
+      Assert (Composable = 70,
+              "all seventy properties compose, not"
               & Composable'Image);
 
       Assert (Opt_Grid_Tracks.Resolve

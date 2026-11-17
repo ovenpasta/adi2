@@ -5,9 +5,9 @@ pragma Ada_2022;
 
 package body Adi.HTML_Floats is
 
-   procedure Reset (Area : out Float_Area; Left_Edge, Right_Edge : Pixel_Type) is
+   procedure Reset (Area : out Float_Area) is
    begin
-      Area := (Left => Left_Edge, Right => Pixel_Type'Max (Left_Edge, Right_Edge), others => <>);
+      Area := (others => <>);
    end Reset;
 
    function Is_Empty (Area : Float_Area) return Boolean is (Area.Floats.Is_Empty);
@@ -76,11 +76,12 @@ package body Adi.HTML_Floats is
    end Fit;
 
    function Place
-     (Area   : in out Float_Area;
-      Side   : Float_Side;
-      Width  : Pixel_Type;
-      Height : Pixel_Type;
-      Top    : Pixel_Type) return Rectangle
+     (Area                  : in out Float_Area;
+      Side                  : Float_Side;
+      Width                 : Pixel_Type;
+      Height                : Pixel_Type;
+      Top                   : Pixel_Type;
+      Left_Edge, Right_Edge : Pixel_Type) return Rectangle
    is
       W : constant Pixel_Type := Pixel_Type'Max (0.0, Width);
       H : constant Pixel_Type := Pixel_Type'Max (0.0, Height);
@@ -89,7 +90,7 @@ package body Adi.HTML_Floats is
       Box         : Rectangle;
    begin
       Fit (Area, W, H, Pixel_Type'Max (Top, Area.Last_Top),
-           Area.Left, Area.Right, Y, Start, Stop);
+           Left_Edge, Pixel_Type'Max (Left_Edge, Right_Edge), Y, Start, Stop);
       Box := (X      => (case Side is
                             when Left  => Start,
                             when Right => Stop - W),

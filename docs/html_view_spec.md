@@ -156,7 +156,7 @@ Package: `Adi.Widget.Html_View`
 - A table without a width is as wide as its content within the room it has, and no narrower than a caption's min-content width, so `margin: auto` centres it; with one, its columns share it.
 - Rows are as tall as their tallest cell, a declared row or cell `height` at least; a spanning cell grows its last row. Each cell stretches to its rows and places its content by its `vertical-align`: `middle` by default, as rows and row groups give it, `top`, or `bottom`. Cells have no margins; captions keep theirs.
 - A row's background is drawn beneath its cells. `cellspacing` spaces cells from each other and the table's edge.
-- Not supported: `border-collapse` and `border-spacing` (adjacent cell borders do not merge; cells sit edge to edge without `cellspacing`), `display: table` and its relatives, `col` and `colgroup`, fixed table layout, row group backgrounds, and cells or text outside a `tr` (no row is implied for them).
+- Not supported: `border-collapse` and `border-spacing` (adjacent cell borders do not merge; cells sit edge to edge without `cellspacing`), the other table displays (`table-row`, `table-cell` and the rest), `col` and `colgroup`, fixed table layout, row group backgrounds, and cells or text outside a `tr` (no row is implied for them).
 
 ### Positioning
 - `position: relative` lays an element out where it would be, then moves it, and all it holds, by `left` or else `right`, and `top` or else `bottom`. The flow around it does not move. A percentage `top` or `bottom` is of a declared containing height, else zero.
@@ -164,6 +164,13 @@ Package: `Adi.Widget.Html_View`
 - Absolute elements are laid out after the flow and drawn over it; a link drawn on top takes the click. An absolute child of a flex or grid container is not one of its items.
 - `position: fixed` is placed as absolute against the view's content area and scrolls with the document. `sticky` is laid out as `static`.
 - Positioned elements do not otherwise paint above static ones (`z-index` is not supported); a relatively positioned inline element is not a containing block.
+
+### Floats
+- `float: left` or `right` (`inline-start`, `inline-end`) takes an element out of the flow. It is `width` wide, else as wide as its content within its containing block, and goes at that block's edge: beside the floats before it, no higher than any of them, lower where it does not fit. Met with content already on the line, it goes below the line.
+- The lines beside a float are shortened; block boxes are not, so a block's background runs beneath it. Floats paint above the in-flow blocks around them.
+- `clear: left`, `right` or `both` puts a block, or a float, below the floats on those sides.
+- A block that lays out its own floats grows to hold them, and keeps beside the floats around it, lower down when it is too wide for the room there: the root, a block whose `overflow` is not `visible`, and `display: flex`, `grid` or `table`. A flex or grid item does not float.
+- Not supported: a float beside content already on its line, a line moved down when its first word is wider than the room beside floats, margins collapsing through floats, `shape-outside`.
 
 ### Vertical Alignment
 - `vertical-align` on inline content: `baseline`; `sub` and `super` lower the baseline by 0.3 and raise it by 0.5 of the run's font size; `text-top` and `text-bottom` align with the enclosing block's font; `middle` puts the run's middle half an x-height above the baseline; `top` and `bottom` align with the line's edges. A run off the baseline grows its line. Lengths and percentages are not supported.
@@ -308,7 +315,7 @@ The renderer implements CSS-style vertical margin collapsing:
 ### Runtime property coverage used by Html_View
 - Typography/text flow: `font-size`, `font-weight`, `font-style`, `text-align`, `text-decoration`, `white-space`, `text-wrap-mode`, `text-overflow`, `line-height`.
 - Lists: `list-style`, `list-style-type`, `list-style-image`, `list-style-position`.
-- Box/layout basics: `display`, `margin*`, `padding*`, `width/height/min/max`, `overflow`.
+- Box/layout basics: `display`, `margin*`, `padding*`, `width/height/min/max`, `overflow`, `float`, `clear`.
 - Flex: `flex-direction`, `flex-wrap`, `justify-content`, `align-items`, `align-content`, `align-self`, `flex-grow`, `flex-shrink`, `flex-basis`, `gap`.
 - Grid: `grid-template`, `grid-template-columns`, `grid-template-rows`, `grid-template-areas`, `grid-area`, `grid-column`, `grid-row`, `gap`.
 - Visuals: `color`, `background-color`, `border*`, `box-shadow`, `opacity`, `visibility`.

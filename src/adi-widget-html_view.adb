@@ -12,6 +12,7 @@ with Ada.Strings;
 with Ada.Strings.Fixed;
 with Ada.Strings.UTF_Encoding.Wide_Wide_Strings;
 with Adi.CSS_Styles;        use Adi.CSS_Styles;
+with Adi.HTML_Floats;
 with Adi.Log;
 with Adi.Layout_Util;       use Adi.Layout_Util;
 with Adi.SDL.TTF;           use Adi.SDL.TTF;
@@ -2657,6 +2658,9 @@ package body Adi.Widget.Html_View is
          --  The line's content ends in a space, which a following one
          --  collapses into.
          Ends_In_Space  : Boolean := False;
+
+         --  The floats of the block formatting context being laid out.
+         Floats         : Adi.HTML_Floats.Float_Area;
       end record;
 
       Flow : Flow_State := (Block_Right => Content.Width, others => <>);
@@ -2702,6 +2706,20 @@ package body Adi.Widget.Html_View is
         (Index_Type => Positive, Element_Type => Containing_Block);
 
       Absolutes : Absolute_Vectors.Vector;
+
+      --  Each float's items, which paint above the in-flow blocks around
+      --  it once the layout is done.
+      type Item_Range is record
+         First, Last : Positive := 1;
+      end record;
+
+      package Item_Range_Vectors is new Ada.Containers.Vectors
+        (Index_Type => Positive, Element_Type => Item_Range);
+
+      Float_Ranges : Item_Range_Vectors.Vector;
+      --  The items each absolute added, laid out after the flow: the
+      --  floats inside one paint above the rest of it.
+      Absolute_Ranges : Item_Range_Vectors.Vector;
       --  The table whose widest content is being measured, whose
       --  captions that measure passes over; 0 for none.
       Captionless : Natural := 0;
@@ -2965,10 +2983,36 @@ package body Adi.Widget.Html_View is
       function Block_Width return Pixel_Type is
         (Pixel_Type'Max (0.0, Block_Right - Block_Left));
 
-      --  Where the line being filled may start and must end. The block's
-      --  edges for now; floats will narrow them.
-      function Line_Start return Pixel_Type is (Block_Left);
-      function Line_End return Pixel_Type is (Block_Right);
+      --  Where the line being filled goes down from: below any margin
+      --  still pending above it.
+      function Line_Top return Pixel_Type is (Y + Prev_Block_Margin_Bottom);
+
+      --  Where the line being filled may start and must end: the block's
+      --  edges, less the floats beside the line.
+      procedure Line_Range (Start, Stop : out Pixel_Type) is
+      begin
+         if Adi.HTML_Floats.Is_Empty (Flow.Floats) then
+            Start := Block_Left;
+            Stop := Block_Right;
+         else
+            Adi.HTML_Floats.Free_Range
+              (Flow.Floats, Line_Top, Current_Line_H, Block_Left, Block_Right, Start, Stop);
+         end if;
+      end Line_Range;
+
+      function Line_Start return Pixel_Type is
+         Start, Stop : Pixel_Type;
+      begin
+         Line_Range (Start, Stop);
+         return Start;
+      end Line_Start;
+
+      function Line_End return Pixel_Type is
+         Start, Stop : Pixel_Type;
+      begin
+         Line_Range (Start, Stop);
+         return Stop;
+      end Line_End;
 
       function Current_Line_Width return Pixel_Type is
       begin
@@ -3376,10 +3420,10 @@ package body Adi.Widget.Html_View is
       begin
          Finalize_Line;
          Y := Y + Current_Line_H;
-         X := Line_Start;
          Current_Line_H := Line_Base_H;
          Current_Line_Ascent := Line_Base_Ascent;
          Current_Line_Descent := Line_Base_Descent;
+         X := Line_Start;
          Line_Runs.Clear;
          Pending_Space := False;
          Flow.Ends_In_Space := False;
@@ -3836,6 +3880,33 @@ package body Adi.Widget.Html_View is
          X := X + Width;
       end Add_Image_Run;
 
+      function Clear_Side_Of (Mode : Clear_Kind) return Adi.HTML_Floats.Clear_Side is
+        (case Mode is
+            when Clear_None  => Adi.HTML_Floats.None,
+            when Clear_Left  => Adi.HTML_Floats.Left,
+            when Clear_Right => Adi.HTML_Floats.Right,
+            when Clear_Both  => Adi.HTML_Floats.Both);
+
+      --  clear: a block about to open, Margin_Top above its border edge,
+      --  has that edge below the floats on the sides Mode names.
+      procedure Clear_Floats (Mode : Clear_Kind; Margin_Top : Pixel_Type) is
+      begin
+         if Mode = Clear_None or else Adi.HTML_Floats.Is_Empty (Flow.Floats) then
+            return;
+         end if;
+         declare
+            Natural_Top : constant Pixel_Type :=
+              Y + Pixel_Type'Max (Margin_Top, Prev_Block_Margin_Bottom);
+            Cleared : constant Pixel_Type :=
+              Adi.HTML_Floats.Clear_Y (Flow.Floats, Clear_Side_Of (Mode), Natural_Top);
+         begin
+            if Cleared > Natural_Top then
+               Flush_Pending_Margin;
+               Y := Cleared - Pixel_Type'Max (0.0, Margin_Top);
+            end if;
+         end;
+      end Clear_Floats;
+
       procedure Add_Horizontal_Rule (Style : Resolved_Style) is
          Margin_Edges : Edge_Pixels :=
            Resolve_Margin_Edges (Style.Margin, Style, Block_Width);
@@ -3850,6 +3921,8 @@ package body Adi.Widget.Html_View is
          if Has_Line_Content or else Pending_Space then
             New_Line;
          end if;
+
+         Clear_Floats (Style.Clear_Mode, Margin_Edges.Top);
 
          --  Collapse hr's top margin with anything pending (siblings or a
          --  transparent parent), then commit Y so the rule lands beneath
@@ -4387,7 +4460,8 @@ package body Adi.Widget.Html_View is
             New_Line;
          end if;
 
-         Bottom := Flow.Y;
+         --  Its floats are inside it.
+         Bottom := Adi.HTML_Floats.Bottom (Flow.Floats, Flow.Y);
          Extent := Flow.Extent;
          Flow := Outer;
       end Lay_Out_Item;
@@ -4455,6 +4529,7 @@ package body Adi.Widget.Html_View is
             Link_Mark : constant Ada.Containers.Count_Type := Result.Links.Length;
             Lists     : constant List_Context_Vectors.Vector := List_Stack;
             Abs_Mark  : constant Ada.Containers.Count_Type := Absolutes.Length;
+            Float_Mark : constant Ada.Containers.Count_Type := Float_Ranges.Length;
             Shift_Mark : constant Ada.Containers.Count_Type := Shifts.Length;
             Clip_Mark  : constant Ada.Containers.Count_Type := Clips.Length;
             R         : Trial_Result;
@@ -4465,6 +4540,7 @@ package body Adi.Widget.Html_View is
             Result.Items.Set_Length (Item_Mark);
             Result.Links.Set_Length (Link_Mark);
             Absolutes.Set_Length (Abs_Mark);
+            Float_Ranges.Set_Length (Float_Mark);
             Shifts.Set_Length (Shift_Mark);
             Clips.Set_Length (Clip_Mark);
             List_Stack := Lists;
@@ -4504,6 +4580,136 @@ package body Adi.Widget.Html_View is
            (0.0, Trial (Parent, Src, Parent_Style, Margin, Pct_Base,
                         Normal_Sizing, Width).Bottom));
 
+
+      --  An element displayed as a table: its content's widths, its
+      --  captions wrapping to its width, so that they widen it to their
+      --  narrowest rather than their widest.
+      procedure Table_Content_Widths
+        (Parent       : Node;
+         Element      : Positive;
+         Parent_Style : Resolved_Style;
+         Margin       : Edge_Pixels;
+         Pct_Base     : Pixel_Type;
+         Min_W, Max_W : out Pixel_Type)
+      is
+         Src   : constant Item_Source := (Element => Element, First => 1, Last => 1);
+         Saved : constant Natural := Captionless;
+         Bare_Min, Bare_Max : Pixel_Type;
+      begin
+         Content_Widths (Parent, Src, Parent_Style, Margin, Pct_Base, Min_W, Max_W);
+         Captionless := Element;
+         Content_Widths (Parent, Src, Parent_Style, Margin, Pct_Base, Bare_Min, Bare_Max);
+         Captionless := Saved;
+         Max_W := Pixel_Type'Max (Bare_Max, Min_W);
+      exception
+         when others =>
+            Captionless := Saved;
+            raise;
+      end Table_Content_Widths;
+
+      --  A float: as wide as its width says, or as its content within
+      --  the room its containing block has; placed beside the floats
+      --  before it, at the top of the line when nothing is on the line
+      --  yet and below it otherwise; laid out there in a flow of its own.
+      --  In an intrinsic measure every float is a left one, so that they
+      --  add up rather than reach the measure's far edge.
+      procedure Lay_Out_Float
+        (Element      : Positive;
+         Style        : Resolved_Style;
+         Parent_Style : Resolved_Style;
+         Link         : String)
+      is
+         use type Ada.Containers.Count_Type;
+         N        : constant Node := Self.Nodes (Element);
+         Tag      : constant String := To_String (N.Tag_Name);
+         Src      : constant Item_Source := (Element => Element, First => 1, Last => 1);
+         Normal   : constant Boolean := Flow.Sizing = Normal_Sizing;
+         CB_W     : constant Pixel_Type := Block_Width;
+         Pct_Base : constant Pixel_Type := (if Normal then CB_W else 0.0);
+         M        : constant Edge_Pixels := Resolve_Margin_Edges (Style.Margin, Style, CB_W);
+         --  An atomic float places no margin of its own.
+         Flow_M   : constant Edge_Pixels :=
+           (if Is_Atomic (Tag) and then Tag /= "hr" then Zero_Edges else M);
+         None     : constant Pixel_Type := Pixel_Type'Last;
+         Side     : constant Adi.HTML_Floats.Float_Side :=
+           (if Style.Float_Mode = Float_Right and then Normal
+            then Adi.HTML_Floats.Right else Adi.HTML_Floats.Left);
+         Clear    : constant Adi.HTML_Floats.Clear_Side := Clear_Side_Of (Style.Clear_Mode);
+         Was_Empty : constant Boolean := not Has_Line_Content;
+         Old_Start : constant Pixel_Type := Line_Start;
+         W, H, Decl_H, Lo, Bottom, Extent : Pixel_Type;
+         Box       : Rectangle;
+         Mark      : constant Ada.Containers.Count_Type := Result.Items.Length;
+      begin
+         W := Declared_Px (Style.Width, Pct_Base, Style);
+         if W = None then
+            declare
+               Min_C, Max_C : Pixel_Type;
+            begin
+               if Style.Display in Table | Inline_Table then
+                  Table_Content_Widths (N, Element, Parent_Style, Flow_M, Pct_Base, Min_C, Max_C);
+               else
+                  Content_Widths (N, Src, Parent_Style, Flow_M, Pct_Base, Min_C, Max_C);
+               end if;
+               W := Pixel_Type'Min
+                 (Max_C, Pixel_Type'Max (Min_C, CB_W - M.Left - M.Right));
+            end;
+         end if;
+         W := Pixel_Type'Min (W, Declared_Px (Style.Max_Width, Pct_Base, Style));
+         Lo := Declared_Px (Style.Min_Width, Pct_Base, Style);
+         if Lo /= None then
+            W := Pixel_Type'Max (W, Lo);
+         end if;
+         W := Pixel_Type'Max (0.0, W);
+
+         declare
+            Of_H : constant Pixel_Type := Pixel_Type'Max (0.0, Block_Def_H);
+         begin
+            Decl_H := Declared_Px (Style.Height, Of_H, Style);
+            H := (if Decl_H /= None then Decl_H
+                  else Height_At (N, Src, Parent_Style, Flow_M, Pct_Base, W));
+            H := Pixel_Type'Min (H, Declared_Px (Style.Max_Height, Of_H, Style));
+            Lo := Declared_Px (Style.Min_Height, Of_H, Style);
+            if Lo /= None then
+               H := Pixel_Type'Max (H, Lo);
+            end if;
+         end;
+
+         declare
+            Top : constant Pixel_Type :=
+              Adi.HTML_Floats.Clear_Y
+                (Flow.Floats, Clear,
+                 (if Was_Empty then Line_Top else Y + Current_Line_H));
+         begin
+            Box := Adi.HTML_Floats.Place
+              (Flow.Floats, Side,
+               W + M.Left + M.Right, H + M.Top + M.Bottom, Top,
+               Block_Left, Block_Right);
+         end;
+
+         Lay_Out_Item
+           (N, Src, Parent_Style, Link,
+            (Box.X + M.Left, Box.Y + M.Top, W, 0.0), Flow_M,
+            Pct_Base, Normal_Sizing, Bottom, Extent);
+
+         if Result.Items.Length > Mark then
+            --  A declared height or a limit sizes its panel, the first
+            --  thing a block adds; an atomic float is its own size.
+            if not Is_Atomic (Tag) then
+               Result.Items.Reference (Positive (Mark) + 1).Geometry.Height := H;
+            end if;
+            Float_Ranges.Append
+              (Item_Range'(First => Positive (Mark) + 1, Last => Positive (Result.Items.Length)));
+         end if;
+
+         Flow.Extent :=
+           Pixel_Type'Max (Flow.Extent, Box.X + Box.Width + Flow.Right_Inset);
+
+         --  A line nothing is on yet starts beside it.
+         if Was_Empty then
+            X := X + (Line_Start - Old_Start);
+         end if;
+      end Lay_Out_Float;
 
       function Gap_Px
         (G : Gap_Value; Row_Gap : Boolean; Of_Size : Pixel_Type;
@@ -5775,6 +5981,17 @@ package body Adi.Widget.Html_View is
                      return;
                   end if;
 
+                  --  A float leaves the flow, which goes on beside it. A
+                  --  flex or grid item does not float.
+                  if Style.Display /= Display_None
+                    and then Style.Float_Mode /= Float_None
+                    and then not As_Item
+                  then
+                     Lay_Out_Float (Node_Index, Style, Parent_Style, Active_Link);
+                     Link_Node := Outer_Link_Node;
+                     return;
+                  end if;
+
                   --  A relatively positioned element lays out where it
                   --  would, then moves by its offset with all it holds.
                   if Style.Position = Relative then
@@ -5878,6 +6095,22 @@ package body Adi.Widget.Html_View is
                         Prev_Base_Descent : constant Pixel_Type := Line_Base_Descent;
                         Prev_Block_Left    : constant Pixel_Type := Block_Left;
                         Prev_Block_Right   : constant Pixel_Type := Block_Right;
+                        --  The edges it is laid out between: its containing
+                        --  block's, narrowed by the floats beside it when
+                        --  it lays out floats of its own.
+                        Outer_Left         : Pixel_Type := Block_Left;
+                        Outer_Right        : Pixel_Type := Block_Right;
+                        --  It is a block formatting context of its own: its
+                        --  floats stay inside it, and it keeps clear of the
+                        --  floats around it.
+                        New_Context : constant Boolean :=
+                          not As_Item
+                          and then (Node_Index = 1
+                                    or else Style.Overflow_X /= Overflow_Visible
+                                    or else Style.Overflow_Y /= Overflow_Visible
+                                    or else Style.Display in Flex | Inline_Flex | Grid | Inline_Grid
+                                                           | Table | Inline_Table);
+                        Outer_Floats       : Adi.HTML_Floats.Float_Area;
                         Prev_Line_Align   : constant Text_Align_Value := Current_Line_Align;
                         Local_Container_W : constant Pixel_Type :=
                           (if As_Item and then Flow.Item_Base >= 0.0
@@ -5981,6 +6214,22 @@ package body Adi.Widget.Html_View is
                               Bottom => Padding_Edges.Bottom + Border_Px.Bottom,
                               Left   => Padding_Edges.Left + Border_Px.Left);
 
+                           --  clear puts its border edge below the floats on
+                           --  the sides it names.
+                           if not As_Item then
+                              Clear_Floats (Style.Clear_Mode, Margin_Edges.Top);
+                           end if;
+
+                           --  A new context starts beside the floats at its
+                           --  top; Size_Block_Width below may move it lower.
+                           if New_Context and then not Adi.HTML_Floats.Is_Empty (Flow.Floats) then
+                              Adi.HTML_Floats.Free_Range
+                                (Flow.Floats,
+                                 Y + Pixel_Type'Max (Margin_Edges.Top, Prev_Block_Margin_Bottom), 1.0,
+                                 Prev_Block_Left, Prev_Block_Right, Outer_Left, Outer_Right);
+                              Outer_Right := Pixel_Type'Max (Outer_Left, Outer_Right);
+                           end if;
+
                            declare
                               Of_H     : constant Pixel_Type := Pixel_Type'Max (0.0, Block_Def_H);
                               Insets_H : constant Pixel_Type := Inset_Edges.Top + Inset_Edges.Bottom;
@@ -6014,34 +6263,49 @@ package body Adi.Widget.Html_View is
                                     if Style.Display in Table | Inline_Table
                                       and then Style.Width.Kind /= Fixed
                                     then
-                                       Content_Widths
-                                         (N, (Element => Node_Index, First => 1, Last => 1),
-                                          Parent_Style, Margin_Edges, Local_Container_W,
-                                          Fit_Min, Fit_Max);
-                                       --  Its captions wrap to its width: they
-                                       --  widen it to their narrowest, not
-                                       --  their widest.
-                                       declare
-                                          Saved : constant Natural := Captionless;
-                                          Bare_Min, Bare_Max : Pixel_Type;
-                                       begin
-                                          Captionless := Node_Index;
-                                          Content_Widths
-                                            (N, (Element => Node_Index, First => 1, Last => 1),
-                                             Parent_Style, Margin_Edges, Local_Container_W,
-                                             Bare_Min, Bare_Max);
-                                          Captionless := Saved;
-                                          Fit_Max := Pixel_Type'Max (Bare_Max, Fit_Min);
-                                       exception
-                                          when others =>
-                                             Captionless := Saved;
-                                             raise;
-                                       end;
+                                       Table_Content_Widths
+                                         (N, Node_Index, Parent_Style, Margin_Edges,
+                                          Local_Container_W, Fit_Min, Fit_Max);
                                     end if;
-                                    Size_Block_Width
-                                      (Style, Pixel_Type'Max (0.0, Prev_Block_Right - Prev_Block_Left),
-                                       Local_Container_W, Inset_Edges.Left + Inset_Edges.Right,
-                                       Margin_Edges, Box_W_Set, Box_W, Fit_Min, Fit_Max);
+                                    declare
+                                       Given_Margins : constant Edge_Pixels := Margin_Edges;
+                                    begin
+                                       Size_Block_Width
+                                         (Style, Outer_Right - Outer_Left,
+                                          Local_Container_W, Inset_Edges.Left + Inset_Edges.Right,
+                                          Margin_Edges, Box_W_Set, Box_W, Fit_Min, Fit_Max);
+                                       --  Too wide for the room beside the
+                                       --  floats: lower, where it fits.
+                                       if New_Context and then Box_W_Set
+                                         and then not Adi.HTML_Floats.Is_Empty (Flow.Floats)
+                                         and then Box_W + Given_Margins.Left + Given_Margins.Right
+                                                  > Outer_Right - Outer_Left + 0.5
+                                       then
+                                          declare
+                                             Top : constant Pixel_Type :=
+                                               Y + Pixel_Type'Max
+                                                     (Given_Margins.Top, Prev_Block_Margin_Bottom);
+                                             Fit_Y : Pixel_Type;
+                                          begin
+                                             Adi.HTML_Floats.Fit
+                                               (Flow.Floats,
+                                                Box_W + Given_Margins.Left + Given_Margins.Right, 1.0,
+                                                Top, Prev_Block_Left, Prev_Block_Right,
+                                                Fit_Y, Outer_Left, Outer_Right);
+                                             Outer_Right := Pixel_Type'Max (Outer_Left, Outer_Right);
+                                             if Fit_Y > Top then
+                                                Flush_Pending_Margin;
+                                                Y := Fit_Y - Pixel_Type'Max (0.0, Given_Margins.Top);
+                                             end if;
+                                             Margin_Edges := Given_Margins;
+                                             Size_Block_Width
+                                               (Style, Outer_Right - Outer_Left,
+                                                Local_Container_W,
+                                                Inset_Edges.Left + Inset_Edges.Right,
+                                                Margin_Edges, Box_W_Set, Box_W, Fit_Min, Fit_Max);
+                                          end;
+                                       end if;
+                                    end;
                                  end;
                               end if;
                            end;
@@ -6059,12 +6323,12 @@ package body Adi.Widget.Html_View is
                            begin
                               Prev_Block_Margin_Bottom := Combined;
                               Block_Top_Y := Y + Combined;
-                              Block_Left_X := Prev_Block_Left + Margin_Edges.Left;
+                              Block_Left_X := Outer_Left + Margin_Edges.Left;
                               Panel_Width :=
                                 (if Box_W_Set then Box_W
                                  else Pixel_Type'Max
                                         (0.0,
-                                         (Prev_Block_Right - Prev_Block_Left)
+                                         (Outer_Right - Outer_Left)
                                          - Margin_Edges.Left - Margin_Edges.Right));
 
                               declare
@@ -6128,10 +6392,10 @@ package body Adi.Widget.Html_View is
                               end if;
                            end;
 
-                           Block_Left := Prev_Block_Left + Margin_Edges.Left + Inset_Edges.Left;
+                           Block_Left := Outer_Left + Margin_Edges.Left + Inset_Edges.Left;
                            Block_Right :=
                              (if Box_W_Set then Block_Left_X + Box_W - Inset_Edges.Right
-                              else Prev_Block_Right - Margin_Edges.Right - Inset_Edges.Right);
+                              else Outer_Right - Margin_Edges.Right - Inset_Edges.Right);
                            Flow.Right_Inset :=
                              Prev_Right_Inset + Margin_Edges.Right + Inset_Edges.Right;
                            if Block_Right < Block_Left then
@@ -6210,6 +6474,11 @@ package body Adi.Widget.Html_View is
                            end if;
                         end if;
 
+                        if Block_Flow and then New_Context then
+                           Outer_Floats := Flow.Floats;
+                           Adi.HTML_Floats.Reset (Flow.Floats);
+                        end if;
+
                         if Block_Flow and then Style.Display in Flex | Inline_Flex then
                            Layout_Flex_Container (N, Style, Link_Href);
                         elsif Block_Flow and then Style.Display in Grid | Inline_Grid then
@@ -6241,6 +6510,23 @@ package body Adi.Widget.Html_View is
                              and then Natural (List_Stack.Length) > 0
                            then
                               List_Stack.Delete_Last;
+                           end if;
+
+                           --  A context of its own grows to hold its floats,
+                           --  and the floats around it are back.
+                           if New_Context or else As_Item then
+                              declare
+                                 Floats_End : constant Pixel_Type :=
+                                   Adi.HTML_Floats.Bottom (Flow.Floats, Y);
+                              begin
+                                 if Floats_End > Y then
+                                    Flush_Pending_Margin;
+                                    Y := Pixel_Type'Max (Y, Floats_End);
+                                 end if;
+                              end;
+                           end if;
+                           if New_Context then
+                              Flow.Floats := Outer_Floats;
                            end if;
 
                            --  A declared height or a height limit closes the
@@ -6509,10 +6795,58 @@ package body Adi.Widget.Html_View is
                if H /= None and then Result.Items.Length > Mark then
                   Result.Items.Reference (Positive (Mark) + 1).Geometry.Height := H;
                end if;
+               if Result.Items.Length > Mark then
+                  Absolute_Ranges.Append
+                    (Item_Range'(First => Positive (Mark) + 1,
+                                 Last  => Positive (Result.Items.Length)));
+               end if;
             end;
             I := I + 1;
          end loop;
       end Lay_Out_Absolutes;
+
+      --  Floats paint above the in-flow blocks around them, whose
+      --  backgrounds would otherwise cover them: within the flow, and
+      --  within each absolute's items, their items go after the rest, in
+      --  their own order. The absolutes' items stay after the flow's.
+      procedure Raise_Floats is
+         Count  : constant Natural := Natural (Result.Items.Length);
+         Raised : array (1 .. Count) of Boolean := [others => False];
+         Moved  : Items_List.Vector;
+
+         procedure Lift (First, Last : Natural) is
+            Back : Items_List.Vector;
+         begin
+            for K in First .. Last loop
+               if Raised (K) then
+                  Back.Append (Result.Items (K));
+               else
+                  Moved.Append (Result.Items (K));
+               end if;
+            end loop;
+            Moved.Append_Vector (Back);
+         end Lift;
+
+         Next : Positive := Flow_Items + 1;
+      begin
+         if Float_Ranges.Is_Empty then
+            return;
+         end if;
+         for R of Float_Ranges loop
+            for K in R.First .. Natural'Min (R.Last, Count) loop
+               Raised (K) := True;
+            end loop;
+         end loop;
+         Lift (1, Flow_Items);
+         --  The absolutes' ranges follow one another, from the flow's end.
+         for R of Absolute_Ranges loop
+            Lift (Next, R.First - 1);
+            Lift (R.First, R.Last);
+            Next := R.Last + 1;
+         end loop;
+         Lift (Next, Count);
+         Result.Items := Moved;
+      end Raise_Floats;
 
       --  Each clipping block's padding box, where it ended up, clips the
       --  items inside it on the axes it clips, and the links too, so
@@ -6656,6 +6990,7 @@ package body Adi.Widget.Html_View is
       Lay_Out_Absolutes;
       Apply_Shifts;
       Apply_Clips;
+      Raise_Floats;
 
       declare
          Content_End_Y : Pixel_Type :=

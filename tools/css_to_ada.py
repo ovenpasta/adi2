@@ -22,6 +22,7 @@ from typing import Optional, Union
 from enum import Enum
 
 from css_spec import (
+    HTML_ONLY_PROPERTIES,
     SUPPORTED_PARTS,
     all_supported_properties,
     canonical_property_name,
@@ -2143,7 +2144,8 @@ HTML_ONLY_VALUES = {"display": {"table", "inline-table", "table-caption"}}
 
 
 def is_html_only(name: str, value: str) -> bool:
-    return value.strip().lower() in HTML_ONLY_VALUES.get(name.lower(), set())
+    return (name.lower() in HTML_ONLY_PROPERTIES
+            or value.strip().lower() in HTML_ONLY_VALUES.get(name.lower(), set()))
 
 
 def strip_important(value: str) -> str:
@@ -3425,7 +3427,8 @@ GENERATED_PROPERTY_NAMES = {
 
 
 def assert_property_spec_consistency() -> None:
-    canonical_in_spec = {canonical_property_name(p) for p in all_supported_properties()}
+    canonical_in_spec = {canonical_property_name(p) for p in all_supported_properties()
+                         if p not in HTML_ONLY_PROPERTIES}
     missing_in_generator = canonical_in_spec - GENERATED_PROPERTY_NAMES
     missing_in_spec = GENERATED_PROPERTY_NAMES - canonical_in_spec
     if missing_in_generator or missing_in_spec:

@@ -168,6 +168,17 @@ procedure Parser_Slots_Test is
       end;
    end Slots_For;
 
+   --  The same from a document's sheet, the only kind to carry the
+   --  properties the HTML view alone lays out.
+   function Document_Slots_For (CSS : String; Class : String) return Rule_Slots is
+      Sheet : Adi.CSS_Parser.Rule_Sheet;
+      OK    : Boolean := False;
+   begin
+      Adi.CSS_Parser.Load_Rules (Sheet, CSS, OK);
+      Assert (OK, "the document sheet under test parses");
+      return Slots_Of (Adi.CSS_Parser.Base_Rules (Sheet, Adi.CSS_Parser.Class_Selector, Class));
+   end Document_Slots_For;
+
    function Rules_For (CSS : String; Class : String) return Style_Rules is
      (Rules_Of (Slots_For (CSS, Class)));
 
@@ -221,6 +232,7 @@ procedure Parser_Slots_Test is
      & " text-wrap-mode: nowrap; line-height: 1.5;"
      & " display: flex; position: absolute;"
      & " overflow-x: auto; overflow-y: scroll; visibility: hidden;"
+     & " float: left; clear: both;"
      & " top: 1px; right: 2px; bottom: 3px; left: 4px;"
      & " opacity: 0.5; cursor: pointer;"
      & " box-shadow: 1px 2px 3px 4px red;"
@@ -237,10 +249,10 @@ procedure Parser_Slots_Test is
      & " transition: 0.2s;";
 
    procedure Test_A_Rule_Filling_The_List is
-      Once  : constant Rule_Slots := Slots_For (Whole_Vocabulary & " }",
+      Once  : constant Rule_Slots := Document_Slots_For (Whole_Vocabulary & " }",
                                                 "every");
       Twice : constant Rule_Slots :=
-        Slots_For (Whole_Vocabulary & Whole_Vocabulary (11 .. Whole_Vocabulary'Last)
+        Document_Slots_For (Whole_Vocabulary & Whole_Vocabulary (11 .. Whole_Vocabulary'Last)
                    & " }", "every");
    begin
       Section ("a rule naming the whole vocabulary fills the list");
@@ -560,7 +572,7 @@ procedure Parser_Slots_Test is
    --  here, where naming its own key correctly would still pass above.
    procedure Test_A_Declaration_Loses_No_Key is
       Base_Keys : constant String :=
-        Keys_Of (Slots_For (Whole_Vocabulary & " }", "every"));
+        Keys_Of (Document_Slots_For (Whole_Vocabulary & " }", "every"));
    begin
       Section ("a declaration with a complete value drops no key");
 
@@ -568,7 +580,7 @@ procedure Parser_Slots_Test is
          declare
             Decl : constant String := To_String (E.Decl);
             L    : constant Rule_Slots :=
-              Slots_For (Whole_Vocabulary & " " & Decl & "; }", "every");
+              Document_Slots_For (Whole_Vocabulary & " " & Decl & "; }", "every");
          begin
             Assert (Keys_Of (L) = Base_Keys,
                     "'" & Decl & "' after a rule naming every key leaves"
@@ -587,7 +599,7 @@ procedure Parser_Slots_Test is
    --  eighty-sixth.
    procedure Test_The_Parsers_Keys_Are_Inside_The_Bound is
       Full : constant Rule_Slots :=
-        Slots_For (Whole_Vocabulary & " }", "every");
+        Document_Slots_For (Whole_Vocabulary & " }", "every");
       Base_Keys : constant String := Keys_Of (Full);
 
       function Holds (Key : String) return Boolean is
@@ -661,7 +673,7 @@ procedure Parser_Slots_Test is
    --  rule set held.
    procedure Test_Initial_Loses_No_Key is
       Base_Keys : constant String :=
-        Keys_Of (Slots_For (Whole_Vocabulary & " }", "every"));
+        Keys_Of (Document_Slots_For (Whole_Vocabulary & " }", "every"));
    begin
       Section ("`initial` after a rule naming every key leaves them all");
 
@@ -669,7 +681,7 @@ procedure Parser_Slots_Test is
          declare
             Decl : constant String := To_String (E.Decl);
             L    : constant Rule_Slots :=
-              Slots_For (Whole_Vocabulary & " " & Name_Of (Decl)
+              Document_Slots_For (Whole_Vocabulary & " " & Name_Of (Decl)
                          & ": initial; }", "every");
          begin
             Assert (Keys_Of (L) = Base_Keys,

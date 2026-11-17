@@ -2960,6 +2960,43 @@ procedure Css_Parser_Test is
       begin
          Test_Support.Assert (Dropped = 1, "a widget sheet refuses display: table-caption");
       end;
+      --  float and clear are the HTML view's: a widget sheet refuses
+      --  them, CSS-wide keywords too, and a document's reads them.
+      declare
+         S : constant Resolved_Style :=
+           Load ("float: left; clear: both; float: initial; clear: inherit;");
+      begin
+         Test_Support.Assert
+           (Dropped = 4 and then S.Float_Mode = Float_None and then S.Clear_Mode = Clear_None,
+            "a widget sheet refuses float and clear");
+      end;
+      declare
+         procedure Doc (Decls : String; F : Float_Kind; C : Clear_Kind; Drops : Natural := 0) is
+            Doc_Sheet : Adi.CSS_Parser.Rule_Sheet;
+            OK_D      : Boolean;
+         begin
+            Adi.CSS_Parser.Testing.Reset_Reports;
+            Adi.CSS_Parser.Load_Rules (Doc_Sheet, ".d { " & Decls & " }", OK_D, Report => False);
+            declare
+               R : constant Style_Rules :=
+                 Adi.CSS_Parser.Base_Rules (Doc_Sheet, Adi.CSS_Parser.Class_Selector, "d");
+            begin
+               Test_Support.Assert
+                 (OK_D and then Dropped = Drops
+                  and then Opt_Float.Resolve (R.Float_Mode) = F
+                  and then Opt_Clear.Resolve (R.Clear_Mode) = C,
+                  "a document sheet reads " & Decls);
+            end;
+         end Doc;
+      begin
+         Doc ("float: left; clear: left;", Float_Left, Clear_Left);
+         Doc ("float: RIGHT; clear: right;", Float_Right, Clear_Right);
+         Doc ("float: inline-start; clear: inline-end;", Float_Left, Clear_Right);
+         Doc ("float: inline-end; clear: both;", Float_Right, Clear_Both);
+         Doc ("float: right; float: none; clear: both; clear: none;", Float_None, Clear_None);
+         Doc ("float: right; float: initial;", Float_None, Clear_None);
+         Doc ("float: right; float: center; clear: top;", Float_Right, Clear_None, Drops => 2);
+      end;
       Bad ("grid-row-end: -1");
       Bad ("grid-column-end: 3");
       Bad ("grid-column-start: 0");

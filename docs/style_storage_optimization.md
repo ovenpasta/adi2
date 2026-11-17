@@ -66,7 +66,7 @@ composes past it. The sum does not fold at compile time, so
 on a rule set naming every property.
 
 Three operations walk the list rather than the record, at the three
-properties a rule carries rather than sixty-eight fields:
+properties a rule carries rather than seventy fields:
 
 | | |
 |---|---|
@@ -480,7 +480,7 @@ geometry. `tests/src/style_property_table_test.adb` pins the handle
 comparison against `Adi.CSS_Styles.Layout_Affecting_Diff` property by
 property.
 
-Twenty of the 68 properties stay outside the projection, so the layout
+Twenty of the 70 properties stay outside the projection, so the layout
 entries are a fraction of the style entries.
 
 ### Hashing a resolved style

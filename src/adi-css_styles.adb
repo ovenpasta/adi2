@@ -1029,6 +1029,8 @@ package body Adi.CSS_Styles is
          Overflow_X       => Overflow_X,
          Overflow_Y       => Overflow_Y,
          Visibility       => Opt_Visibility.Resolve (S.Visibility),
+         Float_Mode       => Opt_Float.Resolve (S.Float_Mode),
+         Clear_Mode       => Opt_Clear.Resolve (S.Clear_Mode),
 
          -- Visual
          Opacity          => Opt_Opacity.Resolve (S.Opacity),
@@ -1130,6 +1132,8 @@ package body Adi.CSS_Styles is
          when Prop_Overflow_X => Target.Overflow_X := Source.Overflow_X;
          when Prop_Overflow_Y => Target.Overflow_Y := Source.Overflow_Y;
          when Prop_Visibility => Target.Visibility := Source.Visibility;
+         when Prop_Float => Target.Float_Mode := Source.Float_Mode;
+         when Prop_Clear => Target.Clear_Mode := Source.Clear_Mode;
          when Prop_Top => Target.Top := Source.Top;
          when Prop_Right => Target.Right := Source.Right;
          when Prop_Bottom => Target.Bottom := Source.Bottom;
@@ -1225,6 +1229,8 @@ package body Adi.CSS_Styles is
          when Prop_Overflow_X => return L.Overflow_X /= R.Overflow_X;
          when Prop_Overflow_Y => return L.Overflow_Y /= R.Overflow_Y;
          when Prop_Visibility => return L.Visibility /= R.Visibility;
+         when Prop_Float => return L.Float_Mode /= R.Float_Mode;
+         when Prop_Clear => return L.Clear_Mode /= R.Clear_Mode;
          when Prop_Top => return L.Top /= R.Top;
          when Prop_Right => return L.Right /= R.Right;
          when Prop_Bottom => return L.Bottom /= R.Bottom;
@@ -1552,7 +1558,7 @@ package body Adi.CSS_Styles is
    package Shadow_Values is new Value_Store (Box_Shadow_Value, Value_Hash.Add);
    package Transition_Values is
      new Value_Store (Transition_Spec, Value_Hash.Add);
-   package Float_Values is new Value_Store (Float, Float_Digest);
+   package Float_Kinds is new Value_Store (Float, Float_Digest);
 
    package Inset_Values is new Value_Store (Inset_Value, Value_Hash.Add);
    package Line_Height_Values is
@@ -1591,7 +1597,7 @@ package body Adi.CSS_Styles is
       + Border_Color_Values.Count + Border_Style_Values.Count
       + Border_Radius_Values.Count + Gap_Values.Count
       + Shadow_Values.Count + Transition_Values.Count
-      + Float_Values.Count + Inset_Values.Count
+      + Float_Kinds.Count + Inset_Values.Count
       + Line_Height_Values.Count + Flex_Basis_Values.Count
       + Object_Position_Values.Count + Bg_Image_Values.Count
       + Font_Family_Values.Count + List_Type_Values.Count
@@ -1604,7 +1610,7 @@ package body Adi.CSS_Styles is
       + Border_Color_Values.Bytes + Border_Style_Values.Bytes
       + Border_Radius_Values.Bytes + Gap_Values.Bytes
       + Shadow_Values.Bytes + Transition_Values.Bytes
-      + Float_Values.Bytes + Inset_Values.Bytes
+      + Float_Kinds.Bytes + Inset_Values.Bytes
       + Line_Height_Values.Bytes + Flex_Basis_Values.Bytes
       + Object_Position_Values.Bytes + Bg_Image_Values.Bytes
       + Font_Family_Values.Bytes + List_Type_Values.Bytes
@@ -1707,10 +1713,10 @@ package body Adi.CSS_Styles is
 
    function Intern_Float (V : Float) return Value_Ref is
      (if Fits_Whole (V) then Immediate (Whole (V))
-      else Stored (Float_Values.Intern (V)));
+      else Stored (Float_Kinds.Intern (V)));
 
    function Float_Of (R : Value_Ref) return Float is
-     (if Is_Stored (R) then Float_Values.Get (Stored_Index (R))
+     (if Is_Stored (R) then Float_Kinds.Get (Stored_Index (R))
       else Float (Payload (R)));
 
    function Intern (V : Opacity_Value) return Value_Ref is
@@ -1893,6 +1899,14 @@ package body Adi.CSS_Styles is
      (Immediate (Visibility_Value'Pos (V)));
    function Visibility_Of (R : Value_Ref) return Visibility_Value is
      (Visibility_Value'Val (Payload (R)));
+   function Intern (V : Float_Kind) return Value_Ref is
+     (Immediate (Float_Kind'Pos (V)));
+   function Float_Kind_Of (R : Value_Ref) return Float_Kind is
+     (Float_Kind'Val (Payload (R)));
+   function Intern (V : Clear_Kind) return Value_Ref is
+     (Immediate (Clear_Kind'Pos (V)));
+   function Clear_Of (R : Value_Ref) return Clear_Kind is
+     (Clear_Kind'Val (Payload (R)));
 
    function Intern (V : Outline_Style_Kind) return Value_Ref is
      (Immediate (Outline_Style_Kind'Pos (V)));
@@ -2134,6 +2148,10 @@ package body Adi.CSS_Styles is
             S.Position := Set (Position_Of (R));
          when Prop_Visibility =>
             S.Visibility := Set (Visibility_Of (R));
+         when Prop_Float =>
+            S.Float_Mode := Set (Float_Kind_Of (R));
+         when Prop_Clear =>
+            S.Clear_Mode := Set (Clear_Of (R));
          when Prop_Top =>
             S.Top := Set_Top (Inset_Of (R));
          when Prop_Right =>
@@ -2241,6 +2259,8 @@ package body Adi.CSS_Styles is
             S.Line_Height := Opt_Line_Height.Cleared;
          when Prop_Position         => S.Position := Opt_Position.Cleared;
          when Prop_Visibility       => S.Visibility := Opt_Visibility.Cleared;
+         when Prop_Float            => S.Float_Mode := Opt_Float.Cleared;
+         when Prop_Clear            => S.Clear_Mode := Opt_Clear.Cleared;
          when Prop_Top              => S.Top := Opt_Top.Cleared;
          when Prop_Right            => S.Right := Opt_Right.Cleared;
          when Prop_Bottom           => S.Bottom := Opt_Bottom.Cleared;
@@ -2741,6 +2761,18 @@ package body Adi.CSS_Styles is
                if Opt_Visibility.Is_Set (S.Visibility) then
                   Emit (P, First_Part, Intern (S.Visibility.Value));
                elsif Opt_Visibility.Is_None (S.Visibility) then
+                  Wipe (P, First_Part);
+               end if;
+            when Prop_Float =>
+               if Opt_Float.Is_Set (S.Float_Mode) then
+                  Emit (P, First_Part, Intern (S.Float_Mode.Value));
+               elsif Opt_Float.Is_None (S.Float_Mode) then
+                  Wipe (P, First_Part);
+               end if;
+            when Prop_Clear =>
+               if Opt_Clear.Is_Set (S.Clear_Mode) then
+                  Emit (P, First_Part, Intern (S.Clear_Mode.Value));
+               elsif Opt_Clear.Is_None (S.Clear_Mode) then
                   Wipe (P, First_Part);
                end if;
             when Prop_Top =>

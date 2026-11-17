@@ -891,6 +891,18 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    Default_Visibility : constant Visibility_Value := Visibility_Visible;
 
    -------------------------------------------------
+   -- Float and clear
+   -------------------------------------------------
+
+   --  Laid out by the HTML view; a widget stylesheet refuses both, and a
+   --  widget given one ignores it.
+   type Float_Kind is (Float_None, Float_Left, Float_Right);
+   type Clear_Kind is (Clear_None, Clear_Left, Clear_Right, Clear_Both);
+
+   Default_Float : constant Float_Kind := Float_None;
+   Default_Clear : constant Clear_Kind := Clear_None;
+
+   -------------------------------------------------
    -- Flexbox Layout
    -------------------------------------------------
 
@@ -1139,6 +1151,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    package Opt_Box_Shadow    is new Optional_Values (Box_Shadow_Value, Default_Box_Shadow);
    package Opt_Cursor        is new Optional_Values (Cursor_Value, Default_Cursor);
    package Opt_Visibility    is new Optional_Values (Visibility_Value, Default_Visibility);
+   package Opt_Float         is new Optional_Values (Float_Kind, Default_Float);
+   package Opt_Clear         is new Optional_Values (Clear_Kind, Default_Clear);
 
      package Opt_Font_Family     is new Optional_Values (Font_Family_Value, Default_Font_Family);
      package Opt_Font renames Opt_Font_Family;
@@ -1317,6 +1331,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Overflow_X       : Opt_Overflow.Optional     := Opt_Overflow.Unset;
       Overflow_Y       : Opt_Overflow.Optional     := Opt_Overflow.Unset;
       Visibility       : Opt_Visibility.Optional   := Opt_Visibility.Unset;
+      Float_Mode       : Opt_Float.Optional        := Opt_Float.Unset;
+      Clear_Mode       : Opt_Clear.Optional        := Opt_Clear.Unset;
 
       -- Visual
       Opacity          : Opt_Opacity.Optional      := Opt_Opacity.Unset;
@@ -1416,6 +1432,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       --  Layout
       --  Prop_Overflow is shorthand metadata only (expands to both axes).
       Prop_Display, Prop_Position, Prop_Overflow, Prop_Overflow_X, Prop_Overflow_Y, Prop_Visibility,
+      Prop_Float, Prop_Clear,
       Prop_Top, Prop_Right, Prop_Bottom, Prop_Left,
       --  Visual
       Prop_Opacity, Prop_Cursor, Prop_Box_Shadow,
@@ -1532,6 +1549,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
 
    function Intern (V : Position_Value)            return Value_Ref;
    function Intern (V : Visibility_Value)          return Value_Ref;
+   function Intern (V : Float_Kind)               return Value_Ref;
+   function Intern (V : Clear_Kind)               return Value_Ref;
    function Intern (V : Outline_Style_Kind)        return Value_Ref;
    function Intern (V : Font_Style_Value)          return Value_Ref;
    function Intern (V : Vertical_Align_Value)      return Value_Ref;
@@ -1594,6 +1613,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
 
    function Position_Of            (R : Value_Ref) return Position_Value;
    function Visibility_Of          (R : Value_Ref) return Visibility_Value;
+   function Float_Kind_Of          (R : Value_Ref) return Float_Kind;
+   function Clear_Of               (R : Value_Ref) return Clear_Kind;
    function Outline_Style_Of       (R : Value_Ref) return Outline_Style_Kind;
    function Font_Style_Of          (R : Value_Ref) return Font_Style_Value;
    function Vertical_Align_Of      (R : Value_Ref) return Vertical_Align_Value;
@@ -1703,11 +1724,11 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  A rule set as it is stored and worked on: the properties it names
    --  and nothing else, one eight-byte slot each, in property order. A
    --  rule naming three properties is 24 bytes where the record naming
-   --  all sixty-eight is 1,096.
+   --  all seventy is 1,096.
    --
    --  Merging, inheriting and interning are comparisons of keys, so
    --  none of them names a property: each walks two ordered lists at
-   --  the three properties a rule carries rather than sixty-eight fields.
+   --  the three properties a rule carries rather than seventy fields.
    --  Slots_Of and Rules_Of below convert, which is what leaves the
    --  aggregate as the form an author writes and Adi.CSS_Parser fills.
    type Rule_Slots is private;
@@ -1727,7 +1748,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  is style_property_table_test, which measures it through Slots_Of
    --  on a rule set naming every property. A part added without raising
    --  this fails there rather than indexing past the list.
-   Max_Rule_Slots : constant := 87;
+   Max_Rule_Slots : constant := 89;
 
    function Slots_Of (S : Style_Rules)  return Rule_Slots;
    function Slots_Of (H : Rules_Handle) return Rule_Slots;
@@ -1863,6 +1884,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Overflow_X       : Overflow_Value := Default_Overflow;
       Overflow_Y       : Overflow_Value := Default_Overflow;
       Visibility       : Visibility_Value := Default_Visibility;
+      Float_Mode       : Float_Kind := Default_Float;
+      Clear_Mode       : Clear_Kind := Default_Clear;
 
       -- Visual
       Opacity          : Opacity_Value := Default_Opacity;
@@ -1961,6 +1984,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Prop_Overflow_X          => True,
       Prop_Overflow_Y          => True,
       Prop_Visibility          => False,
+      Prop_Float               => True,
+      Prop_Clear               => True,
       Prop_Top                 => True,
       Prop_Right               => True,
       Prop_Bottom              => True,
@@ -2114,6 +2139,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    function Set_Overflow_X (V : Overflow_Value) return Opt_Overflow.Optional renames Opt_Overflow.Val;
    function Set_Overflow_Y (V : Overflow_Value) return Opt_Overflow.Optional renames Opt_Overflow.Val;
    function Set (V : Visibility_Value) return Opt_Visibility.Optional renames Opt_Visibility.Val;
+   function Set (V : Float_Kind) return Opt_Float.Optional renames Opt_Float.Val;
+   function Set (V : Clear_Kind) return Opt_Clear.Optional renames Opt_Clear.Val;
 
    -- Visual
    function Set (V : Opacity_Value) return Opt_Opacity.Optional renames Opt_Opacity.Val;

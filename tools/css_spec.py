@@ -105,6 +105,9 @@ SUPPORTED_PROPERTIES: dict[str, PropertySpec] = {
     "visibility": PropertySpec("visibility", "visibility"),
     # Layout
     "display": PropertySpec("display", "display"),
+    # The HTML view's only: a widget stylesheet refuses them.
+    "float": PropertySpec("float", "html-only"),
+    "clear": PropertySpec("clear", "html-only"),
     "position": PropertySpec("position", "position"),
     "top": PropertySpec("top", "inset"),
     "right": PropertySpec("right", "inset"),
@@ -186,6 +189,13 @@ INHERITED_PROPERTIES = frozenset({
     "visibility",
     "white-space",
 })
+
+
+#  Laid out by the HTML view only: Adi.CSS_Parser reads them for a
+#  document and refuses them in a widget stylesheet, so the generator,
+#  which writes widget stylesheets, refuses them whatever their value.
+HTML_ONLY_PROPERTIES: frozenset[str] = frozenset(
+    name for name, spec in SUPPORTED_PROPERTIES.items() if spec.validator == "html-only")
 
 
 SUPPORTED_PARTS: dict[str, str] = {

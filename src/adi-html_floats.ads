@@ -18,22 +18,23 @@ package Adi.HTML_Floats is
 
    type Float_Area is private;
 
-   --  No floats, in a context whose content runs from Left_Edge to
-   --  Right_Edge.
-   procedure Reset (Area : out Float_Area; Left_Edge, Right_Edge : Pixel_Type);
+   --  No floats.
+   procedure Reset (Area : out Float_Area);
 
-   --  A float of Width by Height on Side: its box, no higher than Top nor
-   --  than any float placed before it, as far to its side as the floats
-   --  already there allow, and lower down where it does not fit. One
-   --  wider than the context goes below what it would meet, at its own
+   --  A float of Width by Height on Side, in a containing block whose
+   --  content runs from Left_Edge to Right_Edge: its box, no higher than
+   --  Top nor than any float placed before it, as far to its side as the
+   --  floats already there allow, and lower down where it does not fit.
+   --  One wider than the block goes below what it would meet, at its own
    --  edge: a right one then overflows the left edge, as in browsers.
    --  Negative sizes count as zero. The float is then part of the area.
    function Place
-     (Area   : in out Float_Area;
-      Side   : Float_Side;
-      Width  : Pixel_Type;
-      Height : Pixel_Type;
-      Top    : Pixel_Type) return Rectangle;
+     (Area                  : in out Float_Area;
+      Side                  : Float_Side;
+      Width                 : Pixel_Type;
+      Height                : Pixel_Type;
+      Top                   : Pixel_Type;
+      Left_Edge, Right_Edge : Pixel_Type) return Rectangle;
 
    --  The room a line from Y down Height high has between Left_Edge and
    --  Right_Edge: the floats overlapping it cut it from either side.
@@ -74,7 +75,6 @@ private
    package Placed_Vectors is new Ada.Containers.Vectors (Positive, Placed);
 
    type Float_Area is record
-      Left, Right : Pixel_Type := 0.0;
       Floats      : Placed_Vectors.Vector;
       --  No float goes higher than the top of one placed before it.
       Last_Top    : Pixel_Type := Pixel_Type'First;

@@ -134,6 +134,8 @@ package body Adi.Resolved_Styles is
       H := Mix (H, Overflow_Value'Pos (S.Overflow_X));
       H := Mix (H, Overflow_Value'Pos (S.Overflow_Y));
       H := Mix (H, Visibility_Value'Pos (S.Visibility));
+      H := Mix (H, Float_Kind'Pos (S.Float_Mode));
+      H := Mix (H, Clear_Kind'Pos (S.Clear_Mode));
       H := Mix (H, Num (Float (S.Opacity)));
       H := Mix (H, Cursor_Value'Pos (S.Cursor));
       H := Add (H, S.Box_Shadow);

@@ -31,30 +31,30 @@ begin
    Start_Suite ("HTML Floats Test");
 
    Section ("no floats");
-   Reset (Area, 0.0, 600.0);
+   Reset (Area);
    Assert (Is_Empty (Area), "a new area holds no floats");
    Room_Is (Area, 0.0, 16.0, 0.0, 600.0, "a line has the whole width");
    Assert (Near (Bottom (Area, 12.0), 12.0), "the bottom of none is the top given");
    Assert (Near (Clear_Y (Area, Both, 5.0), 5.0), "clearing nothing moves nothing");
 
    Section ("a float and the lines beside it");
-   Box_Is (Place (Area, Left, 100.0, 50.0, 0.0), 0.0, 0.0, 100.0, 50.0, "a left float at the left edge");
+   Box_Is (Place (Area, Left, 100.0, 50.0, 0.0, 0.0, 600.0), 0.0, 0.0, 100.0, 50.0, "a left float at the left edge");
    Room_Is (Area, 10.0, 16.0, 100.0, 600.0, "a line beside it starts after it");
    Room_Is (Area, 45.0, 16.0, 100.0, 600.0, "a line reaching past its bottom still meets it");
    Room_Is (Area, 50.0, 16.0, 0.0, 600.0, "a line below it has the whole width");
 
    Section ("floats on both sides, and stacking");
-   Box_Is (Place (Area, Right, 200.0, 30.0, 0.0), 400.0, 0.0, 200.0, 30.0, "a right float at the right edge");
+   Box_Is (Place (Area, Right, 200.0, 30.0, 0.0, 0.0, 600.0), 400.0, 0.0, 200.0, 30.0, "a right float at the right edge");
    Room_Is (Area, 10.0, 16.0, 100.0, 400.0, "a line between them");
-   Box_Is (Place (Area, Left, 100.0, 20.0, 0.0), 100.0, 0.0, 100.0, 20.0,
+   Box_Is (Place (Area, Left, 100.0, 20.0, 0.0, 0.0, 600.0), 100.0, 0.0, 100.0, 20.0,
            "a second left float beside the first");
    Room_Is (Area, 5.0, 10.0, 200.0, 400.0, "the line narrows to what both leave");
 
    Section ("a float too wide for the room moves down");
    --  At 0 only 200 is free, at 20 300, at 30 500.
-   Box_Is (Place (Area, Left, 350.0, 10.0, 0.0), 100.0, 30.0, 350.0, 10.0,
+   Box_Is (Place (Area, Left, 350.0, 10.0, 0.0, 0.0, 600.0), 100.0, 30.0, 350.0, 10.0,
            "it goes where it first fits");
-   Box_Is (Place (Area, Right, 50.0, 10.0, 0.0), 550.0, 30.0, 50.0, 10.0,
+   Box_Is (Place (Area, Right, 50.0, 10.0, 0.0, 0.0, 600.0), 550.0, 30.0, 50.0, 10.0,
            "and a later float goes no higher than it");
 
    Section ("clear");
@@ -81,21 +81,21 @@ begin
    end;
 
    Section ("a float wider than the context");
-   Reset (Area, 0.0, 600.0);
-   Box_Is (Place (Area, Left, 100.0, 20.0, 0.0), 0.0, 0.0, 100.0, 20.0, "a float first");
-   Box_Is (Place (Area, Left, 700.0, 10.0, 0.0), 0.0, 20.0, 700.0, 10.0,
+   Reset (Area);
+   Box_Is (Place (Area, Left, 100.0, 20.0, 0.0, 0.0, 600.0), 0.0, 0.0, 100.0, 20.0, "a float first");
+   Box_Is (Place (Area, Left, 700.0, 10.0, 0.0, 0.0, 600.0), 0.0, 20.0, 700.0, 10.0,
            "a wider one goes at the edge, below what it would meet");
 
-   Box_Is (Place (Area, Right, 650.0, 10.0, 0.0), -50.0, 30.0, 650.0, 10.0,
+   Box_Is (Place (Area, Right, 650.0, 10.0, 0.0, 0.0, 600.0), -50.0, 30.0, 650.0, 10.0,
            "a wider right float overflows the left edge");
 
    Section ("degenerate sizes and edges");
-   Reset (Area, 0.0, 600.0);
-   Box_Is (Place (Area, Left, 100.0, 0.0, 0.0), 0.0, 0.0, 100.0, 0.0, "a float of no height");
+   Reset (Area);
+   Box_Is (Place (Area, Left, 100.0, 0.0, 0.0, 0.0, 600.0), 0.0, 0.0, 100.0, 0.0, "a float of no height");
    Room_Is (Area, 0.0, 16.0, 0.0, 600.0, "narrows no line");
-   Box_Is (Place (Area, Right, -20.0, 10.0, 0.0), 600.0, 0.0, 0.0, 10.0,
+   Box_Is (Place (Area, Right, -20.0, 10.0, 0.0, 0.0, 600.0), 600.0, 0.0, 0.0, 10.0,
            "a negative width counts as zero");
-   Box_Is (Place (Area, Left, 100.0, 30.0, 0.0), 0.0, 0.0, 100.0, 30.0, "a float");
+   Box_Is (Place (Area, Left, 100.0, 30.0, 0.0, 0.0, 600.0), 0.0, 0.0, 100.0, 30.0, "a float");
    Room_Is (Area, 30.0 - 0.001, 16.0, 0.0, 600.0, "a line ending at its bottom, give or take rounding, is clear");
    Assert (Near (Clear_Y (Area, None, 3.0), 3.0), "clear: none moves nothing");
    declare
@@ -106,10 +106,13 @@ begin
               "Fit keeps to the edges it is given");
    end;
 
-   Section ("an area's edges");
-   Reset (Area, 50.0, 20.0);
-   Room_Is (Area, 0.0, 10.0, 0.0, 600.0, "Free_Range takes the edges it is asked about");
-   Box_Is (Place (Area, Right, 10.0, 10.0, 0.0), 40.0, 0.0, 10.0, 10.0,
+   Section ("containing blocks");
+   Reset (Area);
+   Box_Is (Place (Area, Left, 50.0, 20.0, 0.0, 100.0, 300.0), 100.0, 0.0, 50.0, 20.0,
+           "a float goes at its own block's edge");
+   Room_Is (Area, 0.0, 10.0, 150.0, 600.0, "and narrows the lines of the whole context");
+   Reset (Area);
+   Box_Is (Place (Area, Right, 10.0, 10.0, 0.0, 50.0, 20.0), 40.0, 0.0, 10.0, 10.0,
            "a right edge left of the left one is the left one");
 
    Finish;

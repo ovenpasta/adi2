@@ -9,7 +9,7 @@ with Test_Support;   use Test_Support;
 --  Layout_Affecting_Properties for the layout/repaint decision, and the
 --  snap set Interpolate applies below T = 0.5. Neither changed what the
 --  code does, and this test is what says so — the old lists are kept
---  here and every one of the 68 properties is classified against them.
+--  here and every one of the 70 properties is classified against them.
 
 procedure Style_Property_Table_Test is
 
@@ -46,6 +46,8 @@ procedure Style_Property_Table_Test is
       or else L.Left              /= R.Left
       or else L.Overflow_X        /= R.Overflow_X
       or else L.Overflow_Y        /= R.Overflow_Y
+      or else L.Float_Mode        /= R.Float_Mode
+      or else L.Clear_Mode        /= R.Clear_Mode
       or else L.Flex_Direction    /= R.Flex_Direction
       or else L.Flex_Wrap         /= R.Flex_Wrap
       or else L.Justify_Content   /= R.Justify_Content
@@ -67,7 +69,7 @@ procedure Style_Property_Table_Test is
       or else L.Grid_Row_Span     /= R.Grid_Row_Span
       or else L.Grid_Area         /= R.Grid_Area);
 
-   --  A style that differs from the default in every one of the 68
+   --  A style that differs from the default in every one of the 70
    --  fields, so copying one property's fields out of it is a change
    --  the test can see.
    Contrast : constant Resolved_Style :=
@@ -113,6 +115,8 @@ procedure Style_Property_Table_Test is
       Overflow_X          => Overflow_Hidden,
       Overflow_Y          => Overflow_Scroll,
       Visibility          => Visibility_Hidden,
+      Float_Mode          => Float_Right,
+      Clear_Mode          => Clear_Both,
       Opacity             => 0.5,
       Cursor              => Cursor_Pointer,
       Box_Shadow          => Shadow (Px (1.0), Px (2.0), Px (3.0), Px (4.0),
@@ -150,6 +154,7 @@ procedure Style_Property_Table_Test is
    Reference_Snap : constant CSS_Property_Set :=
      [Prop_Border_Style        | Prop_Display          | Prop_Position     |
       Prop_Visibility          | Prop_Cursor           | Prop_Overflow_X   |
+      Prop_Float               | Prop_Clear            |
       Prop_Overflow_Y          | Prop_Flex_Direction   | Prop_Flex_Wrap    |
       Prop_Justify_Content     | Prop_Align_Items      | Prop_Align_Content |
       Prop_Align_Self          | Prop_Font_Weight      | Prop_Font_Style   |
@@ -207,6 +212,8 @@ procedure Style_Property_Table_Test is
       Overflow_X          => Set_Overflow_X (Overflow_Hidden),
       Overflow_Y          => Set_Overflow_Y (Overflow_Scroll),
       Visibility          => Set (Visibility_Hidden),
+      Float_Mode          => Set (Float_Right),
+      Clear_Mode          => Set (Clear_Both),
       Opacity             => Set (Opacity_Value'(0.5)),
       Cursor              => Set (Cursor_Pointer),
       Box_Shadow          => Set (Shadow (Px (1.0), Px (2.0), Px (3.0),

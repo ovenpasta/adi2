@@ -534,6 +534,8 @@ The policy approximates CSS `overflow-wrap: normal`: flooring the whole column a
 |----------|--------|---------|
 | `display` | `none`, `block`, `inline`, `inline-block`, `flex`, `inline-flex`, `grid`, `inline-grid`; `table`, `inline-table`, `table-caption` in the HTML view only | `display: flex;` |
 | `position` | `static`, `relative`, `absolute`, `fixed`, `sticky` | `position: relative;` |
+| `float` | `none`, `left`, `right`, `inline-start`, `inline-end`; the HTML view only | `float: right;` |
+| `clear` | `none`, `left`, `right`, `both`, `inline-start`, `inline-end`; the HTML view only | `clear: both;` |
 | `top` | `auto`, length (`px`, `%`, `dp`/`dip`, `em`, `rem`, `vw`, `vh`) | `top: 10px;` |
 | `right` | `auto`, length | `right: 20%;` |
 | `bottom` | `auto`, length | `bottom: 5dp;` |
@@ -1362,7 +1364,7 @@ gradients are one entry here as they are one value everywhere else.
 
 ### Which properties compose
 
-`Adi.CSS_Styles.Composable_Properties` is `[others => True]`: all 68
+`Adi.CSS_Styles.Composable_Properties` is `[others => True]`: all 70
 `CSS_Property` literals compose, and every one has a setter. The set has
 no exception because composing asks for a defined expansion rather than a
 field of one's own, which is what lets `Prop_Overflow` in.
@@ -1867,6 +1869,7 @@ differ:
 | What is dropped | reported (runtime warning, `css_to_ada.py` diagnostic) | dropped quietly: the CSS is written for browsers |
 | `inherit` | into parts only | from the parent element |
 | `display: table`, `inline-table`, `table-caption` | refused (runtime report, `html-view-only` diagnostic) | sized to content |
+| `float`, `clear` | refused, any value (runtime report, `html-view-only` diagnostic) | laid out |
 
 A selector outside the widget grammar is reported and its rule dropped,
 so a feature the HTML view has and widgets do not never passes silently.

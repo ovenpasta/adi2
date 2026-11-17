@@ -2560,6 +2560,243 @@ procedure Html_View_Test is
 
    --  display: table sizes an element to its content, whatever its tag;
    --  table markup displayed as a block fills its line.
+   procedure Test_Floats is
+      use type Adi.Core.Pixel_Type;
+      W : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+
+      Head : constant String :=
+        "<style>body { margin: 0; font-size: 16px; line-height: 1.0; } p { margin: 0; }"
+        & " .l { float: left; width: 100px; height: 50px; background: rgb(1, 2, 3); }"
+        & " .r { float: right; width: 100px; height: 50px; background: rgb(4, 5, 6); }"
+        & " .b { background: rgb(7, 8, 9); }</style>";
+
+      procedure Load (Body_HTML : String) is
+      begin
+         Adi.Widget.Html_View.Set_HTML (W, Head & Body_HTML);
+         Adi.Widget.Build_Items (+W);
+      end Load;
+
+      --  The panel painted in rgb(R, G, B), the first from Nth on; 0 for none.
+      function Panel_Index (R, G, B : Natural; Nth : Positive := 1) return Natural is
+         Seen : Natural := 0;
+      begin
+         for I in 1 .. Adi.Widget.Item_Count (+W) loop
+            declare
+               It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, I);
+            begin
+               if Adi.Widget."=" (It.Kind, Adi.Widget.Panel_Item)
+                 and then It.Has_Style_Override
+                 and then Adi.CSS_Styles."="
+                   (Ref (It.Style_Override).Background_Color, Adi.CSS_Styles.RGB (R, G, B))
+               then
+                  Seen := Seen + 1;
+                  if Seen = Nth then
+                     return I;
+                  end if;
+               end if;
+            end;
+         end loop;
+         return 0;
+      end Panel_Index;
+
+      function Panel (R, G, B : Natural; Nth : Positive := 1) return Adi.Core.Rectangle is
+        (if Panel_Index (R, G, B, Nth) = 0 then (0.0, 0.0, 0.0, 0.0)
+         else Adi.Widget.Get_Item (+W, Panel_Index (R, G, B, Nth)).Geometry);
+
+      function Text (Needle : String) return Adi.Core.Rectangle is
+        (if Find_Text_Item_Index (W, Needle) = 0 then (-1.0, -1.0, 0.0, 0.0)
+         else Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, Needle)).Geometry);
+
+      function Near (A, B : Adi.Core.Pixel_Type) return Boolean is (abs (A - B) < 1.0);
+
+      --  Numbered words, wrapping over many lines.
+      function Words (Count : Positive) return String is
+         R : Unbounded_String;
+      begin
+         for K in 1 .. Count loop
+            Append (R, " w" & Ada.Strings.Fixed.Trim (K'Image, Ada.Strings.Left));
+         end loop;
+         return To_String (R);
+      end Words;
+
+      --  Every text item that shares a row with Box keeps out of it.
+      function Text_Clear_Of (Box : Adi.Core.Rectangle) return Boolean is
+      begin
+         for I in 1 .. Adi.Widget.Item_Count (+W) loop
+            declare
+               It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, I);
+               G  : constant Adi.Core.Rectangle := It.Geometry;
+            begin
+               if Adi.Widget."=" (It.Kind, Adi.Widget.Text_Item)
+                 and then G.Y < Box.Y + Box.Height and then Box.Y < G.Y + G.Height
+                 and then G.X < Box.X + Box.Width - 0.5 and then Box.X < G.X + G.Width - 0.5
+               then
+                  return False;
+               end if;
+            end;
+         end loop;
+         return True;
+      end Text_Clear_Of;
+   begin
+      Put_Line ("Test: float and clear");
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
+
+      Load ("<div class='l'></div><p>besideword" & Words (150) & " lastword</p>");
+      declare
+         F : constant Adi.Core.Rectangle := Panel (1, 2, 3);
+      begin
+         Assert (Near (F.X, 0.0) and then Near (F.Y, 0.0) and then Near (F.Width, 100.0)
+                 and then Near (F.Height, 50.0),
+                 "a left float sits at the left edge, its own size:"
+                 & F.X'Image & F.Y'Image & F.Width'Image & F.Height'Image);
+         Assert (Text ("besideword").X >= 100.0, "the lines beside it start after it:"
+                 & Text ("besideword").X'Image);
+         Assert (Text_Clear_Of (F), "no text overlaps it");
+         declare
+            Below_At_Edge : Boolean := False;
+         begin
+            for I in 1 .. Adi.Widget.Item_Count (+W) loop
+               declare
+                  It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, I);
+               begin
+                  if Adi.Widget."=" (It.Kind, Adi.Widget.Text_Item)
+                    and then It.Geometry.Y >= 50.0 and then It.Geometry.X < 1.0
+                  then
+                     Below_At_Edge := True;
+                  end if;
+               end;
+            end loop;
+            Assert (Below_At_Edge, "the lines below it start at the left edge");
+         end;
+      end;
+
+      Load ("<div class='r'></div><p>rightside" & Words (150) & "</p>");
+      Assert (Near (Panel (4, 5, 6).X, 500.0), "a right float sits at the right edge:"
+              & Panel (4, 5, 6).X'Image);
+      Assert (Text_Clear_Of (Panel (4, 5, 6)), "and the lines beside it end before it");
+
+      Load ("<div class='l'></div><div class='l'></div><div class='r'></div><p>three</p>");
+      Assert (Near (Panel (1, 2, 3, 2).X, 100.0) and then Near (Panel (1, 2, 3, 2).Y, 0.0),
+              "a second left float goes beside the first");
+      Assert (Text ("three").X >= 200.0 and then Text ("three").X < 500.0,
+              "a line between floats on both sides fits between them");
+
+      Load ("<div class='l'></div><p style='clear: left'>clearedword</p>"
+            & "<div class='r'></div><p style='clear: both'>clearboth</p>");
+      Assert (Text ("clearedword").Y >= 50.0, "clear: left goes below the left float");
+      Assert (Text ("clearboth").Y >= Panel (4, 5, 6).Y + 50.0,
+              "clear: both goes below every float");
+      Load ("<div class='l'></div><p style='clear: right'>notcleared</p>");
+      Assert (Text ("notcleared").Y < 50.0, "clear: right leaves a left float beside it");
+
+      Load ("<div style='float: right; background: rgb(4, 5, 6)'>shortfloat</div><p>x</p>");
+      Assert (Panel (4, 5, 6).Width < 200.0
+              and then Near (Panel (4, 5, 6).X + Panel (4, 5, 6).Width, 600.0),
+              "a float without a width is as wide as its content:" & Panel (4, 5, 6).Width'Image);
+
+      Load ("<div class='l'></div><div class='b' style='height: 20px'></div>");
+      Assert (Panel_Index (1, 2, 3) > Panel_Index (7, 8, 9),
+              "a float paints above a later block's background");
+      Assert (Near (Panel (7, 8, 9).X, 0.0) and then Near (Panel (7, 8, 9).Width, 600.0),
+              "which still spans its containing block");
+
+      Load ("<div class='l'></div><div class='b' style='overflow: hidden'>bfcword</div>");
+      Assert (Panel (7, 8, 9).X >= 100.0 and then Panel (7, 8, 9).X + Panel (7, 8, 9).Width <= 600.5,
+              "a block with its own context keeps beside the float:" & Panel (7, 8, 9).X'Image);
+      Load ("<div class='l' style='width: 200px'></div>"
+            & "<table class='b' style='width: 450px'><tr><td>tableword</td></tr></table>");
+      Assert (Panel (7, 8, 9).Y >= 50.0, "a table too wide for the room beside it goes below:"
+              & Panel (7, 8, 9).Y'Image);
+
+      Load ("<div class='b' style='overflow: hidden'><div class='l' style='height: 80px'></div></div>"
+            & "<p>afterbfc</p>");
+      Assert (Panel (7, 8, 9).Height >= 80.0, "a context of its own holds its floats:"
+              & Panel (7, 8, 9).Height'Image);
+      Assert (Text ("afterbfc").Y >= 80.0 and then Text ("afterbfc").X < 1.0,
+              "and what follows it comes after them");
+      Load ("<div class='b'><div class='l' style='height: 80px'></div></div><p>beside</p>");
+      Assert (Text ("beside").Y < 80.0 and then Text ("beside").X >= 100.0,
+              "a plain block does not, and what follows flows beside them");
+
+      Load ("<svg width='100' height='40' style='float: right'><rect width='100' height='40'/></svg>"
+            & "<p>imagetext</p>");
+      declare
+         Found : Boolean := False;
+      begin
+         for I in 1 .. Adi.Widget.Item_Count (+W) loop
+            if Adi.Widget."=" (Adi.Widget.Get_Item (+W, I).Kind, Adi.Widget.Image_Item) then
+               Found := Near (Adi.Widget.Get_Item (+W, I).Geometry.X, 500.0);
+            end if;
+         end loop;
+         Assert (Found, "an image floats right");
+         Assert (Text ("imagetext").Y < 40.0, "with the text beside it");
+      end;
+
+      Load ("<div style='display: flex'><div style='float: right'>flexitem</div></div>");
+      Assert (Text ("flexitem").X < 1.0, "a flex item does not float");
+
+      Load ("<div class='b' style='display: table'><div class='r' style='height: 10px'></div>"
+            & "tw</div>");
+      Assert (Panel (7, 8, 9).Width < 300.0,
+              "a right float leaves a shrink-to-fit box its content's width:"
+              & Panel (7, 8, 9).Width'Image);
+
+      Load ("<div class='r' style='clear: right'></div><div class='r' style='clear: right'></div>");
+      Assert (Near (Panel (4, 5, 6, 2).Y, 50.0) and then Near (Panel (4, 5, 6, 2).X, 500.0),
+              "floats that clear their side stack");
+
+      Load ("<p>firstword <span style='float: left; width: 30px; height: 10px;"
+            & " background: rgb(1, 2, 3)'></span>secondword</p>");
+      Assert (Panel (1, 2, 3).Y >= 15.0, "a float met mid-line goes below the line:"
+              & Panel (1, 2, 3).Y'Image);
+
+      Load ("<p style='margin-top: 30px'>nomargin</p>"
+            & "<div class='l' style='margin: 10px'></div><p style='margin-top: 20px'>margined</p>");
+      Assert (Near (Panel (1, 2, 3).X, 10.0), "a float's margins push it in:"
+              & Panel (1, 2, 3).X'Image);
+      Assert (Text ("margined").X >= 120.0, "and the lines beside it start after them:"
+              & Text ("margined").X'Image);
+
+      Load ("<div class='l' style='position: relative; left: 15px; top: 5px'></div>");
+      Assert (Near (Panel (1, 2, 3).X, 15.0) and then Near (Panel (1, 2, 3).Y, 5.0),
+              "a relatively positioned float moves by its offset:"
+              & Panel (1, 2, 3).X'Image & Panel (1, 2, 3).Y'Image);
+
+      Load ("<div class='l'></div><hr style='clear: left; margin: 0'><p>afterrule</p>");
+      Assert (Text ("afterrule").Y >= 50.0, "an hr clears");
+
+      Load ("<div style='position: absolute; left: 0; top: 0; width: 300px'>"
+            & "<div class='l'></div><div class='b' style='height: 20px'></div></div>");
+      Assert (Panel_Index (1, 2, 3) > Panel_Index (7, 8, 9),
+              "a float paints above a later block inside an absolute too");
+
+      --  The line after a tall one starts beside the float there, not
+      --  beside one only the tall line's height would reach.
+      Load ("<div class='l' style='height: 70px'></div>"
+            & "<div style='float: left; clear: left; width: 200px; height: 10px'></div>"
+            & "<p><svg width='50' height='50'><rect width='50' height='50'/></svg>"
+            & Words (60) & "</p>");
+      declare
+         Second_Start : Adi.Core.Pixel_Type := Adi.Core.Pixel_Type'Last;
+      begin
+         for I in 1 .. Adi.Widget.Item_Count (+W) loop
+            declare
+               It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, I);
+            begin
+               if Adi.Widget."=" (It.Kind, Adi.Widget.Text_Item)
+                 and then It.Geometry.Y > 45.0 and then It.Geometry.Y < 68.0
+               then
+                  Second_Start := Adi.Core.Pixel_Type'Min (Second_Start, It.Geometry.X);
+               end if;
+            end;
+         end loop;
+         Assert (Second_Start < 110.0, "the second line starts beside the first float:"
+                 & Second_Start'Image);
+      end;
+      New_Line;
+   end Test_Floats;
+
    procedure Test_Display_Table is
       W : constant Adi.Widget.Html_View.Html_View_Handle :=
         Adi.Widget.Html_View.Create_Handle;
@@ -4549,6 +4786,7 @@ begin
    Test_Tables;
    Test_Media_Queries;
    Test_Display_Table;
+   Test_Floats;
    Test_Link_Media;
    Test_Visibility_And_Opacity;
    Test_Grid_Template_Areas;

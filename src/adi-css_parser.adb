@@ -2704,6 +2704,7 @@ package body Adi.CSS_Parser is
       D_Border_Width,
       D_Bottom,
       D_Box_Shadow,
+      D_Clear,
       D_Color,
       D_Column_Gap,
       D_Cursor,
@@ -2714,6 +2715,7 @@ package body Adi.CSS_Parser is
       D_Flex_Grow,
       D_Flex_Shrink,
       D_Flex_Wrap,
+      D_Float,
       D_Font_Family,
       D_Font_Size,
       D_Font_Style,
@@ -2830,6 +2832,7 @@ package body Adi.CSS_Parser is
       ("border-width              ", D_Border_Width),
       ("bottom                    ", D_Bottom),
       ("box-shadow                ", D_Box_Shadow),
+      ("clear                     ", D_Clear),
       ("color                     ", D_Color),
       ("column-gap                ", D_Column_Gap),
       ("cursor                    ", D_Cursor),
@@ -2840,6 +2843,7 @@ package body Adi.CSS_Parser is
       ("flex-grow                 ", D_Flex_Grow),
       ("flex-shrink               ", D_Flex_Shrink),
       ("flex-wrap                 ", D_Flex_Wrap),
+      ("float                     ", D_Float),
       ("font-family               ", D_Font_Family),
       ("font-size                 ", D_Font_Size),
       ("font-style                ", D_Font_Style),
@@ -3111,6 +3115,8 @@ package body Adi.CSS_Parser is
         when D_Grid_Row_End      => Whole_Of (Prop_Grid_Row_Span),
         when D_Cursor          => Whole_Of (Prop_Cursor),
         when D_Display         => Whole_Of (Prop_Display),
+        when D_Float           => Whole_Of (Prop_Float),
+        when D_Clear           => Whole_Of (Prop_Clear),
         when D_Flex            =>
            Whole_Of (Prop_Flex_Grow, Prop_Flex_Shrink, Prop_Flex_Basis),
         when D_Flex_Basis      => Whole_Of (Prop_Flex_Basis),
@@ -3314,6 +3320,12 @@ package body Adi.CSS_Parser is
               ("css: unsupported property '" & P & "' in '" & Selector
                & "'; the declaration is dropped");
          end if;
+         return;
+      end if;
+
+      --  Floats are the HTML view's, keywords and all.
+      if Key in D_Float | D_Clear and then not Document_Sheet then
+         Widget_Refused;
          return;
       end if;
 
@@ -4006,6 +4018,21 @@ package body Adi.CSS_Parser is
          elsif LV = "crosshair" then Take (Prop_Cursor, Intern (Cursor_Crosshair));
          elsif LV = "grab" then Take (Prop_Cursor, Intern (Cursor_Grab));
          elsif LV = "grabbing" then Take (Prop_Cursor, Intern (Cursor_Grabbing));
+         else
+            Bad_Value;
+         end if;
+      elsif Key = D_Float then
+         if LV = "none" then Take (Prop_Float, Intern (Float_None));
+         elsif LV = "left" or else LV = "inline-start" then Take (Prop_Float, Intern (Float_Left));
+         elsif LV = "right" or else LV = "inline-end" then Take (Prop_Float, Intern (Float_Right));
+         else
+            Bad_Value;
+         end if;
+      elsif Key = D_Clear then
+         if LV = "none" then Take (Prop_Clear, Intern (Clear_None));
+         elsif LV = "left" or else LV = "inline-start" then Take (Prop_Clear, Intern (Clear_Left));
+         elsif LV = "right" or else LV = "inline-end" then Take (Prop_Clear, Intern (Clear_Right));
+         elsif LV = "both" then Take (Prop_Clear, Intern (Clear_Both));
          else
             Bad_Value;
          end if;

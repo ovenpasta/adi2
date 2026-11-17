@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import css_to_ada
 from css_spec import (
     COLOR_READING_VALIDATORS,
+    HTML_ONLY_PROPERTIES,
     SUPPORTED_PARTS,
     all_supported_properties,
     canonical_property_name,
@@ -1280,6 +1281,12 @@ class TestGenerateStyleRulesAda(unittest.TestCase):
         self.assertEqual([d.code for d in diags], ["html-view-only"] * 3)
         self.assertNotIn("display", rules[0].properties)
         self.assertIn("color", rules[0].properties)
+
+    def test_floats_are_refused_whatever_the_value(self):
+        rules, diags = css_to_ada.parse_css_with_diagnostics(
+            ".a { float: left; clear: both; float: none; clear: initial; color: red; }")
+        self.assertEqual([d.code for d in diags], ["html-view-only"] * 4)
+        self.assertEqual(list(rules[0].properties), ["color"])
 
     def test_at_rules_are_dropped_and_reported(self):
         rules, diags = css_to_ada.parse_css_with_diagnostics(
@@ -3293,6 +3300,8 @@ class TestCSSWideKeywords(unittest.TestCase):
 
     def test_initial_reaches_every_property(self):
         for name in all_supported_properties():
+            if name in HTML_ONLY_PROPERTIES:
+                continue
             self.assertTrue(
                 validate_property_value(name, "initial"), name)
             self.assertTrue(self.generated_clear_keys(name), name)
@@ -3354,8 +3363,12 @@ class TestCSSWideKeywords(unittest.TestCase):
         edge fails here whichever pipeline moved it.
         """
         targets = self.ada_wide_targets()
-        self.assertEqual(len(targets), 121)
+        self.assertEqual(len(targets), 123)
         for name, keys in sorted(targets.items()):
+            if name in HTML_ONLY_PROPERTIES:
+                #  The HTML view's alone; the generator refuses it.
+                self.assertEqual(keys, {("Prop_" + name.capitalize(), None)}, name)
+                continue
             self.assertEqual(self.generated_clear_keys(name), keys, name)
 
     def test_the_colour_carve_out_matches_the_parser(self):

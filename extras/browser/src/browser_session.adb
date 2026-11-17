@@ -50,6 +50,9 @@ package body Browser_Session is
    --  The page shown: its address, the base of what it refers to, and
    --  its source, set again once its stylesheets are in.
    Current_URL : Unbounded_String;
+   --  The page shown is on this machine or its network, so it may load
+   --  from there.
+   Page_Local  : Boolean := False;
    Source      : Unbounded_String;
    Loading     : Boolean := False;
    --  What the status line says of the page itself, ahead of how its
@@ -183,7 +186,7 @@ package body Browser_Session is
       and then Browser_URLs.Is_Web (URL)
       --  A secure page loads nothing over plain http.
       and then not Browser_URLs.Downgrades (To_String (Current_URL), URL)
-      and then (Browser_URLs.Is_Local (To_String (Current_URL))
+      and then (Page_Local
                 or else not Browser_URLs.Is_Private (URL))
       and then Requested < Max_Stylesheets + Max_Images
       and then Page_Bytes + Reserved + Browser_Net.Limit (Kind) <= Max_Page_Bytes);
@@ -194,7 +197,7 @@ package body Browser_Session is
       Reserved := Reserved + Browser_Net.Limit (Kind);
       Browser_Net.Request
         (Kind, URL, Generation,
-         Allow_Private => Browser_URLs.Is_Local (To_String (Current_URL)));
+         Allow_Private => Page_Local);
    end Request;
 
    --  A request of Kind is back with Bytes.
@@ -297,6 +300,7 @@ package body Browser_Session is
       Old_Images : Image_Maps.Map;
    begin
       Current_URL := R.Final_URL;
+      Page_Local := R.Local;
       Adi.Widget.Text_Input.Set_Text (Address_H, Final);
 
       --  The old page's images go once the view lets go of them.
@@ -359,6 +363,7 @@ package body Browser_Session is
                      --  The page that failed is the one shown now, with
                      --  its reason.
                      Current_URL := R.URL;
+                     Page_Local := False;
                      Display (Browser_Pages.Message_Page
                                 ("This page cannot be opened", To_String (R.Error)));
                      Page_Failed := True;
@@ -468,7 +473,8 @@ package body Browser_Session is
       Set_Status ("Loading " & URL & " ...");
       Browser_Net.Request
         (Browser_Net.Page, URL, Generation,
-         Allow_Private => Browser_URLs.Is_Local (URL));
+         --  Going somewhere is the reader's choice, wherever it leads.
+         Allow_Private => True);
       Update_Buttons;
    end Navigate;
 

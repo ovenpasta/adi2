@@ -429,7 +429,8 @@ package body Browser_URLs is
       function Private_V6 (G : Groups) return Boolean is
         ((for all K in 1 .. 7 => G (K) = 0)                               --  ::, ::1
          or else G (1) / 512 = 16#FC00# / 512                             --  fc00::/7
-         or else G (1) / 64 = 16#FE80# / 64);                             --  fe80::/10
+         or else G (1) / 64 = 16#FE80# / 64                               --  fe80::/10
+         or else G (1) / 64 = 16#FEC0# / 64);                             --  fec0::/10
 
       --  The IPv4 address an IPv6 one carries: mapped, compatible,
       --  translated, NAT64 and 6to4.
@@ -438,7 +439,8 @@ package body Browser_URLs is
       begin
          if (Zero (1, 5) and then G (6) in 0 | 16#FFFF#)
            or else (Zero (1, 4) and then G (5) = 16#FFFF# and then G (6) = 0)
-           or else (G (1) = 16#64# and then G (2) = 16#FF9B#)
+           or else (G (1) = 16#64# and then G (2) = 16#FF9B#
+                    and then (for all K in 3 .. 6 => G (K) = 0))
          then
             O := [G (7) / 256, G (7) mod 256, G (8) / 256, G (8) mod 256];
             return True;
@@ -479,7 +481,9 @@ package body Browser_URLs is
          elsif Embedded_V4 (G, O) then
             return Place_V4 (O);
          elsif G (1) >= 16#FF00#                                     --  multicast
-           or else (G (1) = 16#2001# and then G (2) = 16#DB8#)       --  documentation
+           or else (G (1) = 16#2001# and then G (2) in 0 | 16#DB8#)  --  Teredo, documentation
+           or else (G (1) = 16#64# and then G (2) = 16#FF9B# and then G (3) = 1)  --  local NAT64
+           or else (G (1) = 16#100# and then (for all K in 2 .. 4 => G (K) = 0))  --  discard
          then
             return Doubtful;
          end if;
@@ -501,5 +505,14 @@ package body Browser_URLs is
 
    function Is_Private (URL : String) return Boolean is (Place_Of (URL) /= Public);
    function Is_Local (URL : String) return Boolean is (Place_Of (URL) = Local);
+
+   function Is_Public_Address (Address : String) return Boolean is
+     (Address /= ""
+      and then (if Ada.Strings.Fixed.Index (Address, ":") > 0
+                then (for all C of Address => C in '0' .. '9' | 'a' .. 'f' | 'A' .. 'F' | '.' | ':')
+                else (for all C of Address => C in '0' .. '9' | '.'))
+      and then Place_Of
+                 (if Ada.Strings.Fixed.Index (Address, ":") > 0
+                  then "http://[" & Address & "]/" else "http://" & Address & "/") = Public);
 
 end Browser_URLs;

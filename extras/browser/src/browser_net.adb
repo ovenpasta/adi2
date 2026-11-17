@@ -10,8 +10,10 @@ with Ada.Unchecked_Deallocation;
 with AHT.Bytes;
 with AHT.HTTP;
 with AHT.HTTP.Client;
+with AHT.HTTP.Connection_Pools;
 with AHT.HTTP.Request;
 with AHT.HTTP.Response;
+with AHT.HTTP.Status;
 with AHT.Transport;
 with AHT.Transport.TLS;
 with AHT.URL;
@@ -28,6 +30,12 @@ package body Browser_Net is
    --  answers a connection holds a worker no longer than the latter.
    Timeout       : constant := 20;
    Reach_Timeout : constant Duration := 8.0;
+
+   --  Idle connections the workers share; each request vets one it is
+   --  handed by the address it leads to.
+   Connections : constant AHT.HTTP.Connection_Pools.Pool_Ref :=
+     AHT.HTTP.Connection_Pools.Create
+       (Max_Idle_Per_Host => Worker_Count, Max_Idle => 16, Idle_Timeout => 30.0);
 
    type Cancel_Access is access AHT.HTTP.Client.Cancel_Handle;
    procedure Free is new Ada.Unchecked_Deallocation
@@ -222,76 +230,98 @@ package body Browser_Net is
       Cancel : in out AHT.HTTP.Client.Cancel_Handle;
       R      : out Result)
    is
-      Client : AHT.HTTP.Client.Client_Type;
-      URL    : Unbounded_String := J.URL;
-      Hops   : Natural := 0;
+      Client    : AHT.HTTP.Client.Client_Type;
+      Body_Text : Unbounded_String;
+      --  What the last hop dialled: any address at all, and any public.
+      Dialled, Dialled_Public : Boolean := False;
+      --  A hop came from the public internet: what follows it is kept
+      --  off the local network, so a public site cannot send a request
+      --  there by redirecting it.
+      Public_Origin : Boolean := False;
+
+      function May_Reach_Local return Boolean is (J.Allow_Private and then not Public_Origin);
+
+      procedure Sink (Chunk : AHT.Bytes.Byte_Array) is
+      begin
+         if Length (Body_Text) + Chunk'Length > Limit (J.Kind) then
+            raise Too_Large;
+         end if;
+         for B of Chunk loop
+            Append (Body_Text, Character'Val (Integer (B)));
+         end loop;
+      end Sink;
+
+      --  Each hop stays on http and https, and off the local network
+      --  unless the request may reach it.
+      function On_Redirect
+        (From, To : AHT.URL.URL_Type;
+         Status   : AHT.HTTP.Status.Status_Code;
+         Hop      : Positive) return AHT.HTTP.Client.Redirect_Decision
+      is
+         pragma Unreferenced (Status, Hop);
+         Target : constant String := AHT.URL.To_String (To);
+      begin
+         Public_Origin := Public_Origin
+           or else (Dialled_Public
+                    and then not Browser_URLs.Is_Private (AHT.URL.To_String (From)));
+         if not Browser_URLs.Is_Web (Target)
+           or else (not May_Reach_Local and then Browser_URLs.Is_Private (Target))
+         then
+            return AHT.HTTP.Client.Refuse;
+         end if;
+         Dialled := False;
+         Dialled_Public := False;
+         return AHT.HTTP.Client.Follow;
+      end On_Redirect;
+
+      --  Where a name really leads, pooled connections included.
+      function On_Address (Host, Address : String) return Boolean is
+         pragma Unreferenced (Host);
+         Public : constant Boolean := Browser_URLs.Is_Public_Address (Address);
+      begin
+         Dialled := True;
+         Dialled_Public := Dialled_Public or else Public;
+         return Public or else May_Reach_Local;
+      end On_Address;
    begin
       R := (Kind => J.Kind, Generation => J.Generation, URL => J.URL, others => <>);
+      if not Browser_URLs.Is_Web (To_String (J.URL)) then
+         R.Error := To_Unbounded_String ("Only http and https addresses are fetched.");
+         return;
+      elsif not J.Allow_Private and then Browser_URLs.Is_Private (To_String (J.URL)) then
+         R.Error := To_Unbounded_String
+           ("A public page cannot reach an address on this machine or its network.");
+         return;
+      end if;
+
       Client.User_Agent := To_Unbounded_String ("AdiBrowser/0.1");
       Client.Timeout_Seconds := Timeout;
       Client.Resolve_Timeout := AHT.HTTP.Client.Seconds (Reach_Timeout);
       Client.Connect_Timeout := AHT.HTTP.Client.Seconds (Reach_Timeout);
       Client.Handshake_Deadline := AHT.HTTP.Client.Seconds (Reach_Timeout);
+      Client.Max_Redirects := Max_Redirects;
+      --  One byte over the limit, so Sink is what finds a body too large.
+      Client.Max_Decoded_Bytes := AHT.HTTP.Response.Decode_Limit (Limit (J.Kind) + 1);
+      Client.Pool := Connections;
 
-      loop
-         if not Browser_URLs.Is_Web (To_String (URL)) then
-            R.Error := To_Unbounded_String ("Only http and https addresses are fetched.");
-            return;
-         elsif not J.Allow_Private and then Browser_URLs.Is_Private (To_String (URL)) then
-            R.Error := To_Unbounded_String
-              ("A public page cannot reach an address on this machine or its network.");
-            return;
-         end if;
-
-         declare
-            Req  : AHT.HTTP.Request.Request_Type;
-            Resp : AHT.HTTP.Response.Response_Type;
-            Body_Text : Unbounded_String;
-
-            procedure Sink (Chunk : AHT.Bytes.Byte_Array) is
-            begin
-               if Length (Body_Text) + Chunk'Length > Limit (J.Kind) then
-                  raise Too_Large;
-               end if;
-               for B of Chunk loop
-                  Append (Body_Text, Character'Val (Integer (B)));
-               end loop;
-            end Sink;
-         begin
-            Req.Target := AHT.URL.Parse (To_String (URL));
-            Req.Headers.Set ("accept", Accept_Header (J.Kind));
-            Req.Headers.Set ("accept-encoding", "identity");
-            AHT.HTTP.Client.Send_Streaming (Client, Req, Resp, Sink'Access, Cancel);
-
-            if Natural (Resp.Status) in 301 | 302 | 303 | 307 | 308
-              and then Resp.Headers.Get ("location") /= ""
-            then
-               Hops := Hops + 1;
-               if Hops > Max_Redirects then
-                  R.Error := To_Unbounded_String ("Too many redirects.");
-                  return;
-               end if;
-               declare
-                  Next : constant String :=
-                    Browser_URLs.Resolve (To_String (URL), Resp.Headers.Get ("location"));
-               begin
-                  --  A secure fetch stays secure.
-                  if Browser_URLs.Downgrades (To_String (URL), Next) then
-                     R.Error := To_Unbounded_String ("Refused a redirect from https to http.");
-                     return;
-                  end if;
-                  URL := To_Unbounded_String (Next);
-               end;
-            else
-               R.OK := True;
-               R.Status := Natural (Resp.Status);
-               R.Final_URL := URL;
-               R.Content_Type := To_Unbounded_String (Resp.Headers.Get ("content-type"));
-               R.Data := Body_Text;
-               return;
-            end if;
-         end;
-      end loop;
+      declare
+         Req  : AHT.HTTP.Request.Request_Type;
+         Resp : AHT.HTTP.Response.Response_Type;
+      begin
+         Req.Target := AHT.URL.Parse (To_String (J.URL));
+         Req.Headers.Set ("accept", Accept_Header (J.Kind));
+         AHT.HTTP.Client.Send_Streaming
+           (Client, Req, Resp, Sink'Access, Cancel,
+            On_Redirect => On_Redirect'Access,
+            On_Address  => On_Address'Access);
+         R.OK := True;
+         R.Status := Natural (Resp.Status);
+         R.Final_URL := To_Unbounded_String (AHT.URL.To_String (Resp.Final_URL));
+         R.Local := Browser_URLs.Is_Local (To_String (R.Final_URL))
+                    or else (Dialled and then not Dialled_Public);
+         R.Content_Type := To_Unbounded_String (Resp.Headers.Get ("content-type"));
+         R.Data := Body_Text;
+      end;
    exception
       when Too_Large =>
          R.Error := To_Unbounded_String
@@ -305,7 +335,12 @@ package body Browser_Net is
            ("The secure connection failed: " & Ada.Exceptions.Exception_Message (E));
       when E : AHT.Transport.Transport_Error =>
          R.Error := To_Unbounded_String
-           ("Could not connect: " & Ada.Exceptions.Exception_Message (E));
+           ((if Dialled and then not May_Reach_Local and then not Dialled_Public
+             then "A public page cannot reach an address on this machine or its network."
+             else "Could not connect: " & Ada.Exceptions.Exception_Message (E)));
+      when E : AHT.HTTP.Redirect_Error =>
+         R.Error := To_Unbounded_String
+           ("Refused a redirect: " & Ada.Exceptions.Exception_Message (E));
       when E : AHT.URL.Parse_Error =>
          R.Error := To_Unbounded_String
            ("Not a valid address: " & Ada.Exceptions.Exception_Message (E));
@@ -393,6 +428,7 @@ package body Browser_Net is
    procedure Stop is
    begin
       Queue.Stop;
+      AHT.HTTP.Connection_Pools.Clear (Connections);
    end Stop;
 
 end Browser_Net;

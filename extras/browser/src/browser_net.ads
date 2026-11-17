@@ -13,9 +13,10 @@ with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 --  Only http and https are fetched. TLS certificates are verified
 --  against the system's trust store, without exception. Redirects are
 --  followed to http or https only, never from https to http, five at
---  most. A response larger
---  than its kind allows is cut off as an error, and every request is
---  bounded in time. One worker is always left free for pages.
+--  most. Bodies may come gzip or deflate coded. A response larger than
+--  its kind allows, decoded, is cut off as an error, and every request
+--  is bounded in time. Connections are kept alive between requests.
+--  One worker is always left free for pages.
 package Browser_Net is
 
    type Request_Kind is (Page, Stylesheet, Image);
@@ -30,6 +31,9 @@ package Browser_Net is
       --  What was asked for, and where it came from after redirects.
       URL          : Unbounded_String;
       Final_URL    : Unbounded_String;
+      --  Final_URL is on this machine or its network: by its name, or
+      --  because every address it was dialled at is.
+      Local        : Boolean := False;
       OK           : Boolean := False;
       Status       : Natural := 0;
       Content_Type : Unbounded_String;
@@ -45,8 +49,10 @@ package Browser_Net is
    procedure Start (Notify : Notify_Proc);
 
    --  Allow_Private lets the request, and its redirects, reach a host on
-   --  this machine or its network: a page there may load from it, but a
-   --  public page may not reach into it.
+   --  this machine or its network, by name or by the address a name
+   --  leads to: a page there may load from it, but a public page may
+   --  not reach into it. Redirects that came through a public host may
+   --  not reach it either way.
    procedure Request
      (Kind          : Request_Kind;
       URL           : String;

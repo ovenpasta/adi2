@@ -285,6 +285,27 @@ begin
    Check (not Is_Private ("https://deadbeef.com/"), "a hex-looking public name");
    Check (not Is_Web ("http://user@/"), "userinfo without a host is not web");
 
+   --  Addresses a resolver gives, for where a name really leads.
+   Check (Is_Public_Address ("93.184.216.34"), "a public IPv4 address");
+   Check (Is_Public_Address ("2606:2800:220:1:248:1893:25c8:1946"), "a public IPv6 address");
+   Check (not Is_Public_Address ("127.0.0.1"), "loopback is not public");
+   Check (not Is_Public_Address ("10.0.0.5"), "a private address is not public");
+   Check (not Is_Public_Address ("::1"), "IPv6 loopback is not public");
+   Check (not Is_Public_Address ("::ffff:192.168.0.1"), "a mapped private address is not public");
+   Check (not Is_Public_Address ("fe80::1%eth0"), "a zoned address is not public");
+   Check (not Is_Public_Address ("100.64.0.1"), "shared space is not public");
+   Check (not Is_Public_Address ("dead.be"), "a name is not an address");
+   Check (not Is_Public_Address ("127.1"), "a short form is not an address");
+   Check (not Is_Public_Address ("fec0::1"), "IPv6 site-local is not public");
+   Check (not Is_Public_Address ("2001:0:4136:e378:8000:63bf:3fff:fdd2"), "Teredo is not public");
+   Check (not Is_Public_Address ("64:ff9b:1::a00:1"), "local-use NAT64 is not public");
+   Check (not Is_Public_Address ("64:ff9b::a00:1"), "NAT64 of a private address is not public");
+   Check (Is_Public_Address ("64:ff9b::808:808"), "NAT64 of a public address is public");
+   Check (not Is_Public_Address ("100::1"), "the discard prefix is not public");
+   Check (not Is_Public_Address ("FE80::1"), "upper case IPv6 is read");
+   Check (Is_Public_Address ("2001:4860:4860::8888"), "a public 2001: address is public");
+   Check (not Is_Public_Address (""), "nothing is not an address");
+
    Check (Downgrades ("https://a/", "http://b/"), "https to http downgrades");
    Check (Downgrades ("HTTPS://a/", "HTTP://b/"), "whatever the case");
    Check (not Downgrades ("https://a/", "https://b/"), "https to https");

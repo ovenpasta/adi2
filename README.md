@@ -214,7 +214,7 @@ Direct3D, Vulkan, or plain CPU pixels — in
 
 A small web browser: the HTML view over [AHT](https://github.com/ovenpasta/aht), with an address bar, back, forward, and reload that turns into stop while a page loads, and a status line. It opens http and https pages with their stylesheets and PNG, JPEG, GIF and SVG images, fetched off the main thread.
 
-It runs no scripts and sends no cookies. Only http and https are fetched or followed; certificates are always verified; redirects stop at five and never leave https for http; a secure page loads nothing over http; a public page reaches nothing on the local network; a page, its sheets and its images are each capped in size and number, and its images in decoded pixels; images are decoded only when their type and their first bytes agree. Linux and macOS, as AHT is.
+It runs no scripts and sends no cookies. Only http and https are fetched or followed; certificates are always verified; redirects stop at five and never leave https for http; a secure page loads nothing over http; a public page reaches nothing on the local network, by name or by the address a name leads to; a page, its sheets and its images are each capped in size and number, and its images in decoded pixels; images are decoded only when their type and their first bytes agree. Linux and macOS, as AHT is.
 
 ```bash
 cd extras/browser

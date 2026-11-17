@@ -51,4 +51,8 @@ package Browser_URLs is
    --  IPv6. Only such a host is let reach others like it.
    function Is_Local (URL : String) return Boolean;
 
+   --  A numeric IPv4 or IPv6 address, as a resolver gives it, on the
+   --  public internet: neither local nor reserved, as for Is_Private.
+   function Is_Public_Address (Address : String) return Boolean;
+
 end Browser_URLs;

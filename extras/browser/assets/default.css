@@ -13,6 +13,9 @@ pre { font-family: monospace; font-size: 0.875em; }
 hr { height: 1px; margin: 0.5em 0px; opacity: 0.25; }
 
 ul, ol { margin: 1em 0px; padding: 0px 0px 0px 40px; }
+ul ul, ul ol, ol ul, ol ol { margin-top: 0px; margin-bottom: 0px; }
+ul ul, ol ul { list-style-type: circle; }
+ul ul ul, ul ol ul, ol ul ul, ol ol ul { list-style-type: square; }
 dd { margin: 0px 0px 0px 40px; }
 
 strong, b { font-weight: 700; }

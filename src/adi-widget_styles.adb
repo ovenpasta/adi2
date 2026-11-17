@@ -10,6 +10,8 @@ with Ada.Strings.Unbounded;   use Ada.Strings.Unbounded;
 with Adi.Log;
 with System;
 
+with Adi.Grid_Areas;
+
 package body Adi.Widget_Styles is
 
    use type Chain_Refs.Var_Access;
@@ -1303,6 +1305,39 @@ package body Adi.Widget_Styles is
 
    function Grid_Row_Span (C : Composer; V : Grid_Row_Span_Value)
      return Composer is (Set_Slot (C, Prop_Grid_Row_Span, Intern (V)));
+
+   function Grid_Template_Areas
+     (C : Composer; V : Grid_Areas_Value) return Composer is
+     (Set_Slot (C, Prop_Grid_Template_Areas, Intern (V)));
+
+   function Grid_Template_Areas
+     (C : Composer; Template : String) return Composer
+   is
+      Normal : constant String := Adi.Grid_Areas.Normal_Form (Template);
+   begin
+      if Normal /= "" then
+         declare
+            V : constant Opt_Grid_Areas.Optional := Set_Grid_Areas (Normal);
+         begin
+            if Opt_Grid_Areas.Is_Set (V) then
+               return Set_Slot (C, Prop_Grid_Template_Areas, Intern (V.Value));
+            end if;
+         end;
+      end if;
+      return C;
+   end Grid_Template_Areas;
+
+   function Grid_Area (C : Composer; V : Grid_Area_Value) return Composer is
+     (Set_Slot (C, Prop_Grid_Area, Intern (V)));
+
+   function Grid_Area (C : Composer; Name : String) return Composer is
+      V : constant Opt_Grid_Area.Optional := Set_Grid_Area (Name);
+   begin
+      if Name /= "" and then Opt_Grid_Area.Is_Set (V) then
+         return Set_Slot (C, Prop_Grid_Area, Intern (V.Value));
+      end if;
+      return C;
+   end Grid_Area;
 
    -------------------------------------------------
    -- Building

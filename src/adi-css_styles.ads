@@ -1018,8 +1018,34 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    Default_Grid_Column_Span : constant Grid_Column_Span_Value := 1;
    Default_Grid_Row_Span : constant Grid_Row_Span_Value := 1;
 
+   --  grid-template-areas, as its normal form (Adi.Grid_Areas), and an
+   --  item's grid-area name. None is the empty text.
+   type Grid_Areas_Value is record
+      Template : CSS_Text_Id := No_CSS_Text;
+   end record;
+   type Grid_Area_Value is record
+      Name : CSS_Text_Id := No_CSS_Text;
+   end record;
+   No_Grid_Areas : constant Grid_Areas_Value := (others => <>);
+   No_Grid_Area  : constant Grid_Area_Value := (others => <>);
+
+   --  A template in the normal form, and a name; "", or text past
+   --  Max_CSS_Text_Length, answers none.
+   function Grid_Areas (Normal : String) return Grid_Areas_Value;
+   function Grid_Area (Name : String) return Grid_Area_Value;
+   function Text_Of (V : Grid_Areas_Value) return String;
+   function Text_Of (V : Grid_Area_Value) return String;
+
    -- Per-column track sizing for grid-template-columns
-   type Grid_Track_Kind is (Track_Auto, Track_Fr, Track_Px, Track_Pix);
+   --  Track_Min_Content is sized to its items' minimum width; Track_Em
+   --  and Track_Rem hold a length in em and rem. The Track_Fit kinds are
+   --  minmax(..., length): a track that starts at its items' minimum and
+   --  grows into free space up to the length, in px, pix, em or rem.
+   type Grid_Track_Kind is
+     (Track_Auto, Track_Fr, Track_Px, Track_Pix, Track_Min_Content, Track_Em, Track_Rem,
+      Track_Fit_Px, Track_Fit_Pix, Track_Fit_Em, Track_Fit_Rem);
+
+   subtype Fit_Track_Kind is Grid_Track_Kind range Track_Fit_Px .. Track_Fit_Rem;
 
    type Grid_Track_Spec is record
       Kind  : Grid_Track_Kind := Track_Fr;
@@ -1095,6 +1121,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    package Opt_Grid_Row      is new Optional_Values (Grid_Row_Value, Default_Grid_Row);
    package Opt_Grid_Col_Span is new Optional_Values (Grid_Column_Span_Value, Default_Grid_Column_Span);
    package Opt_Grid_Row_Span is new Optional_Values (Grid_Row_Span_Value, Default_Grid_Row_Span);
+   package Opt_Grid_Areas    is new Optional_Values (Grid_Areas_Value, No_Grid_Areas);
+   package Opt_Grid_Area     is new Optional_Values (Grid_Area_Value, No_Grid_Area);
 
    package Opt_Text_Align    is new Optional_Values (Text_Align_Value, Default_Text_Align);
    package Opt_Vertical_Align is new Optional_Values (Vertical_Align_Value, Default_Vertical_Align);
@@ -1303,6 +1331,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Grid_Columns     : Opt_Grid_Cols.Optional    := Opt_Grid_Cols.Unset;
       Grid_Rows        : Opt_Grid_Rows.Optional    := Opt_Grid_Rows.Unset;
       Grid_Column_Tracks : Opt_Grid_Tracks.Optional := Opt_Grid_Tracks.Unset;
+      Grid_Template_Areas : Opt_Grid_Areas.Optional := Opt_Grid_Areas.Unset;
 
       -- Flexbox Item
       Align_Self       : Opt_Align_Self.Optional   := Opt_Align_Self.Unset;
@@ -1314,6 +1343,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Grid_Row         : Opt_Grid_Row.Optional     := Opt_Grid_Row.Unset;
       Grid_Column_Span : Opt_Grid_Col_Span.Optional := Opt_Grid_Col_Span.Unset;
       Grid_Row_Span    : Opt_Grid_Row_Span.Optional := Opt_Grid_Row_Span.Unset;
+      Grid_Area        : Opt_Grid_Area.Optional    := Opt_Grid_Area.Unset;
 
       -- Animation
       Transition       : Opt_Transition.Optional   := Opt_Transition.Unset;
@@ -1331,7 +1361,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  A rule set stored once and named by a four-byte handle. What the
    --  store holds is the slot list below -- the properties the rule set
    --  names and nothing else, eight bytes each -- so an entry costs the
-   --  properties it carries rather than the 1,080 bytes of the record.
+   --  properties it carries rather than the 1,096 bytes of the record.
    --  Interning is canonical, so equal rule sets share one handle and
    --  comparing two handles compares two values. The store holds an
    --  entry for the life of the process.
@@ -1388,11 +1418,11 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       --  Flexbox Container
       Prop_Flex_Direction, Prop_Flex_Wrap, Prop_Justify_Content,
       Prop_Align_Items, Prop_Align_Content, Prop_Gap,
-      Prop_Grid_Columns, Prop_Grid_Rows,
+      Prop_Grid_Columns, Prop_Grid_Rows, Prop_Grid_Template_Areas,
       --  Flexbox Item
       Prop_Align_Self, Prop_Flex_Grow, Prop_Flex_Shrink, Prop_Flex_Basis,
       Prop_Order, Prop_Grid_Column, Prop_Grid_Row,
-      Prop_Grid_Column_Span, Prop_Grid_Row_Span,
+      Prop_Grid_Column_Span, Prop_Grid_Row_Span, Prop_Grid_Area,
       --  Animation
       Prop_Transition);
 
@@ -1514,6 +1544,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    function Intern (V : Grid_Row_Value)         return Value_Ref;
    function Intern (V : Grid_Column_Span_Value) return Value_Ref;
    function Intern (V : Grid_Row_Span_Value)    return Value_Ref;
+   function Intern (V : Grid_Areas_Value)       return Value_Ref;
+   function Intern (V : Grid_Area_Value)        return Value_Ref;
 
    --  The value a reference names. Reading one as the wrong type
    --  answers a value rather than an error, so a caller pairs every
@@ -1576,6 +1608,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    function Grid_Row_Of         (R : Value_Ref) return Grid_Row_Value;
    function Grid_Column_Span_Of (R : Value_Ref) return Grid_Column_Span_Value;
    function Grid_Row_Span_Of    (R : Value_Ref) return Grid_Row_Span_Value;
+   function Grid_Areas_Of       (R : Value_Ref) return Grid_Areas_Value;
+   function Grid_Area_Of        (R : Value_Ref) return Grid_Area_Value;
 
    --  What a reference carries where the property's value cascades one
    --  part at a time: one margin side, one border-style edge, and the
@@ -1663,11 +1697,11 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  A rule set as it is stored and worked on: the properties it names
    --  and nothing else, one eight-byte slot each, in property order. A
    --  rule naming three properties is 24 bytes where the record naming
-   --  all sixty-six is 1,080.
+   --  all sixty-eight is 1,096.
    --
    --  Merging, inheriting and interning are comparisons of keys, so
    --  none of them names a property: each walks two ordered lists at
-   --  the three properties a rule carries rather than sixty-six fields.
+   --  the three properties a rule carries rather than sixty-eight fields.
    --  Slots_Of and Rules_Of below convert, which is what leaves the
    --  aggregate as the form an author writes and Adi.CSS_Parser fills.
    type Rule_Slots is private;
@@ -1679,7 +1713,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  from another both stand. Every other property carries one, and
    --  the shorthand `overflow` carries none: it is stored as its two
    --  axes. So a rule set naming the whole vocabulary at once is
-   --  fifty-seven single slots and twenty-eight group slots, and
+   --  fifty-nine single slots and twenty-eight group slots, and
    --  nothing composes past that -- merging and inheriting each answer
    --  with the union of two such lists.
    --
@@ -1687,7 +1721,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  is style_property_table_test, which measures it through Slots_Of
    --  on a rule set naming every property. A part added without raising
    --  this fails there rather than indexing past the list.
-   Max_Rule_Slots : constant := 85;
+   Max_Rule_Slots : constant := 87;
 
    function Slots_Of (S : Style_Rules)  return Rule_Slots;
    function Slots_Of (H : Rules_Handle) return Rule_Slots;
@@ -1843,6 +1877,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Grid_Columns       : Grid_Columns_Value  := Default_Grid_Columns;
       Grid_Rows          : Grid_Rows_Value    := Default_Grid_Rows;
       Grid_Column_Tracks : Grid_Track_List    := Default_Grid_Track_List;
+      Grid_Template_Areas : Grid_Areas_Value  := No_Grid_Areas;
 
       -- Flexbox Item
       Align_Self       : Align_Self_Value := Default_Align_Self;
@@ -1854,6 +1889,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Grid_Row         : Grid_Row_Value := Default_Grid_Row;
       Grid_Column_Span : Grid_Column_Span_Value := Default_Grid_Column_Span;
       Grid_Row_Span    : Grid_Row_Span_Value := Default_Grid_Row_Span;
+      Grid_Area        : Grid_Area_Value := No_Grid_Area;
 
       -- Animation
       Transition       : Transition_Spec := Default_Transition;
@@ -1936,6 +1972,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Prop_Gap                 => True,
       Prop_Grid_Columns        => True,
       Prop_Grid_Rows           => True,
+      Prop_Grid_Template_Areas => True,
       Prop_Align_Self          => True,
       Prop_Flex_Grow           => True,
       Prop_Flex_Shrink         => True,
@@ -1945,6 +1982,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Prop_Grid_Row            => True,
       Prop_Grid_Column_Span    => True,
       Prop_Grid_Row_Span       => True,
+      Prop_Grid_Area           => True,
       Prop_Transition          => False];
 
    function Layout_Affecting_Diff (L, R : Resolved_Style) return Boolean is
@@ -2109,6 +2147,14 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    function Set (V : Grid_Row_Value) return Opt_Grid_Row.Optional renames Opt_Grid_Row.Val;
    function Set (V : Grid_Column_Span_Value) return Opt_Grid_Col_Span.Optional renames Opt_Grid_Col_Span.Val;
    function Set (V : Grid_Row_Span_Value) return Opt_Grid_Row_Span.Optional renames Opt_Grid_Row_Span.Val;
+   function Set (V : Grid_Areas_Value) return Opt_Grid_Areas.Optional renames Opt_Grid_Areas.Val;
+   function Set (V : Grid_Area_Value) return Opt_Grid_Area.Optional renames Opt_Grid_Area.Val;
+
+   --  grid-template-areas from its normal form, and grid-area from a
+   --  name. Text past Max_CSS_Text_Length leaves the property unset and
+   --  reports, as Adi.CSS_Parser leaves the declaration out; "" is none.
+   function Set_Grid_Areas (Normal : String) return Opt_Grid_Areas.Optional;
+   function Set_Grid_Area (Name : String) return Opt_Grid_Area.Optional;
 
    -- Animation
    function Set (V : Transition_Spec) return Opt_Transition.Optional renames Opt_Transition.Val;

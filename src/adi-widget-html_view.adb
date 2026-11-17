@@ -4744,12 +4744,30 @@ package body Adi.Widget.Html_View is
             --  for real, they share the width and content wraps.
             Ctx.Use_Preferred_Floor_X := Flow.Sizing /= Normal_Sizing;
             Ctx.Use_Preferred_Floor_Y := True;
+            --  Track lengths at the view's scale: px scaled as every other
+            --  length is, em and rem of the view's own fonts, which are
+            --  scaled already and so become renderer pixels.
             for T in 1 .. Ctx.Column_Tracks.Count loop
-               if Ctx.Column_Tracks.Tracks (T).Kind = Track_Px then
-                  Ctx.Column_Tracks.Tracks (T).Value :=
-                    Ctx.Column_Tracks.Tracks (T).Value
-                    * Float (Pixel_Type'Max (0.01, Self.Content_Scale));
-               end if;
+               declare
+                  Track : Grid_Track_Spec renames Ctx.Column_Tracks.Tracks (T);
+                  Scale : constant Float := Float (Pixel_Type'Max (0.01, Self.Content_Scale));
+               begin
+                  case Track.Kind is
+                     when Track_Px | Track_Fit_Px =>
+                        Track.Value := Track.Value * Scale;
+                     when Track_Em =>
+                        Track := (Track_Pix, Track.Value * Float (Local_Font_Size_Px (Style)));
+                     when Track_Fit_Em =>
+                        Track := (Track_Fit_Pix, Track.Value * Float (Local_Font_Size_Px (Style)));
+                     when Track_Rem =>
+                        Track := (Track_Pix, Track.Value * Float (Root_Font_Px));
+                     when Track_Fit_Rem =>
+                        Track := (Track_Fit_Pix, Track.Value * Float (Root_Font_Px));
+                     when Track_Auto | Track_Fr | Track_Pix | Track_Fit_Pix
+                        | Track_Min_Content =>
+                        null;
+                  end case;
+               end;
             end loop;
 
             for I in 1 .. Count loop
@@ -4786,7 +4804,7 @@ package body Adi.Widget.Html_View is
                     (if Flow.Sizing = Max_Content_Sizing then Pref_W else Min_W);
                begin
                   Kids (I) := Make_Grid_Child_Info
-                    (S,
+                    (Ctx, S,
                      Preferred => (Pref_W + Across (It.Margin),
                                    (if It.Decl_H /= Pixel_Type'Last
                                     then It.Decl_H + Down (It.Margin) else 0.0)),

@@ -114,6 +114,9 @@ SUPPORTED_PROPERTIES: dict[str, PropertySpec] = {
     "grid-template-rows": PropertySpec("grid-template-rows", "grid-template-rows"),
     "grid-column": PropertySpec("grid-column", "grid-placement"),
     "grid-row": PropertySpec("grid-row", "grid-placement"),
+    "grid-area": PropertySpec("grid-area", "grid-area"),
+    "grid-template": PropertySpec("grid-template", "grid-template"),
+    "grid-template-areas": PropertySpec("grid-template-areas", "grid-template-areas"),
     # Effects and outline
     "box-shadow": PropertySpec("box-shadow", "box-shadow"),
     "outline": PropertySpec("outline", "outline-shorthand"),

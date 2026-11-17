@@ -125,6 +125,18 @@ package body Adi.CSS_Styles is
       return (Kind => Url_Image, URI => Id);
    end Background_Image_URL;
 
+   function Grid_Areas (Normal : String) return Grid_Areas_Value is
+     (if Normal = "" then No_Grid_Areas else (Template => Intern_Text (Normal)));
+
+   function Grid_Area (Name : String) return Grid_Area_Value is
+     (if Name = "" then No_Grid_Area else (Name => Intern_Text (Name)));
+
+   function Text_Of (V : Grid_Areas_Value) return String is
+     (Text_Of (V.Template));
+
+   function Text_Of (V : Grid_Area_Value) return String is
+     (Text_Of (V.Name));
+
    function List_Image (URI : String) return List_Style_Image_Value is
       Id : constant CSS_Text_Id := Intern_Text (URI);
    begin
@@ -174,6 +186,18 @@ package body Adi.CSS_Styles is
      (if Text_Fits_Style (Marker, "list-style-type")
       then Opt_List_Style_Type.Val (List_String (Marker))
       else Opt_List_Style_Type.Unset);
+
+   function Set_Grid_Areas (Normal : String) return Opt_Grid_Areas.Optional is
+     (if Normal = "" then Opt_Grid_Areas.Val (No_Grid_Areas)
+      elsif Text_Fits_Style (Normal, "grid-template-areas")
+      then Opt_Grid_Areas.Val (Grid_Areas (Normal))
+      else Opt_Grid_Areas.Unset);
+
+   function Set_Grid_Area (Name : String) return Opt_Grid_Area.Optional is
+     (if Name = "" then Opt_Grid_Area.Val (No_Grid_Area)
+      elsif Text_Fits_Style (Name, "grid-area")
+      then Opt_Grid_Area.Val (Grid_Area (Name))
+      else Opt_Grid_Area.Unset);
 
    function Set_List_Image (URI : String)
      return Opt_List_Style_Image.Optional is
@@ -1026,6 +1050,7 @@ package body Adi.CSS_Styles is
          Grid_Rows          => Opt_Grid_Rows.Resolve (S.Grid_Rows),
          Grid_Column_Tracks =>
            Opt_Grid_Tracks.Resolve (S.Grid_Column_Tracks),
+         Grid_Template_Areas => Opt_Grid_Areas.Resolve (S.Grid_Template_Areas),
 
          -- Flexbox Item
          Align_Self       => Opt_Align_Self.Resolve (S.Align_Self),
@@ -1037,6 +1062,7 @@ package body Adi.CSS_Styles is
          Grid_Row         => Opt_Grid_Row.Resolve (S.Grid_Row),
          Grid_Column_Span => Opt_Grid_Col_Span.Resolve (S.Grid_Column_Span),
          Grid_Row_Span    => Opt_Grid_Row_Span.Resolve (S.Grid_Row_Span),
+         Grid_Area        => Opt_Grid_Area.Resolve (S.Grid_Area),
 
          -- Animation
          Transition       => Opt_Transition.Resolve (S.Transition)
@@ -1127,6 +1153,8 @@ package body Adi.CSS_Styles is
             Target.Grid_Columns := Source.Grid_Columns;
             Target.Grid_Column_Tracks := Source.Grid_Column_Tracks;
          when Prop_Grid_Rows => Target.Grid_Rows := Source.Grid_Rows;
+         when Prop_Grid_Template_Areas =>
+            Target.Grid_Template_Areas := Source.Grid_Template_Areas;
          when Prop_Align_Self => Target.Align_Self := Source.Align_Self;
          when Prop_Flex_Grow => Target.Flex_Grow := Source.Flex_Grow;
          when Prop_Flex_Shrink => Target.Flex_Shrink := Source.Flex_Shrink;
@@ -1138,6 +1166,7 @@ package body Adi.CSS_Styles is
             Target.Grid_Column_Span := Source.Grid_Column_Span;
          when Prop_Grid_Row_Span =>
             Target.Grid_Row_Span := Source.Grid_Row_Span;
+         when Prop_Grid_Area => Target.Grid_Area := Source.Grid_Area;
          when Prop_Transition => Target.Transition := Source.Transition;
       end case;
    end Copy_Property;
@@ -1218,6 +1247,8 @@ package body Adi.CSS_Styles is
             return L.Grid_Columns /= R.Grid_Columns
               or else L.Grid_Column_Tracks /= R.Grid_Column_Tracks;
          when Prop_Grid_Rows => return L.Grid_Rows /= R.Grid_Rows;
+         when Prop_Grid_Template_Areas =>
+            return L.Grid_Template_Areas /= R.Grid_Template_Areas;
          when Prop_Align_Self => return L.Align_Self /= R.Align_Self;
          when Prop_Flex_Grow => return L.Flex_Grow /= R.Flex_Grow;
          when Prop_Flex_Shrink => return L.Flex_Shrink /= R.Flex_Shrink;
@@ -1228,6 +1259,7 @@ package body Adi.CSS_Styles is
          when Prop_Grid_Column_Span =>
             return L.Grid_Column_Span /= R.Grid_Column_Span;
          when Prop_Grid_Row_Span => return L.Grid_Row_Span /= R.Grid_Row_Span;
+         when Prop_Grid_Area => return L.Grid_Area /= R.Grid_Area;
          when Prop_Transition => return L.Transition /= R.Transition;
       end case;
    end Property_Differs;
@@ -1954,6 +1986,16 @@ package body Adi.CSS_Styles is
    function Grid_Row_Span_Of (R : Value_Ref) return Grid_Row_Span_Value is
      (Grid_Row_Span_Value (Payload (R)));
 
+   function Intern (V : Grid_Areas_Value) return Value_Ref is
+     (Immediate (Natural (V.Template)));
+   function Grid_Areas_Of (R : Value_Ref) return Grid_Areas_Value is
+     ((Template => CSS_Text_Id (Payload (R))));
+
+   function Intern (V : Grid_Area_Value) return Value_Ref is
+     (Immediate (Natural (V.Name)));
+   function Grid_Area_Of (R : Value_Ref) return Grid_Area_Value is
+     ((Name => CSS_Text_Id (Payload (R))));
+
    ---------------------------------------------------------------------
    --  What a slot carries where a chain step carries the whole group:
    --  one margin side, one border-style edge, and the track list.
@@ -2118,6 +2160,8 @@ package body Adi.CSS_Styles is
             S.Grid_Columns := Set (Grid_Columns_Of (R));
          when Prop_Grid_Rows =>
             S.Grid_Rows := Set (Grid_Rows_Of (R));
+         when Prop_Grid_Template_Areas =>
+            S.Grid_Template_Areas := Set (Grid_Areas_Of (R));
          when Prop_Grid_Column =>
             S.Grid_Column := Set (Grid_Column_Of (R));
          when Prop_Grid_Row =>
@@ -2126,6 +2170,8 @@ package body Adi.CSS_Styles is
             S.Grid_Column_Span := Set (Grid_Column_Span_Of (R));
          when Prop_Grid_Row_Span =>
             S.Grid_Row_Span := Set (Grid_Row_Span_Of (R));
+         when Prop_Grid_Area =>
+            S.Grid_Area := Set (Grid_Area_Of (R));
          when Prop_Overflow =>
             --  The shorthand owns no field and is both axes, so one
             --  slot naming it moves both together.
@@ -2214,12 +2260,15 @@ package body Adi.CSS_Styles is
             S.Grid_Columns := Opt_Grid_Cols.Cleared;
             S.Grid_Column_Tracks := Opt_Grid_Tracks.Cleared;
          when Prop_Grid_Rows        => S.Grid_Rows := Opt_Grid_Rows.Cleared;
+         when Prop_Grid_Template_Areas =>
+            S.Grid_Template_Areas := Opt_Grid_Areas.Cleared;
          when Prop_Grid_Column   => S.Grid_Column := Opt_Grid_Column.Cleared;
          when Prop_Grid_Row      => S.Grid_Row := Opt_Grid_Row.Cleared;
          when Prop_Grid_Column_Span =>
             S.Grid_Column_Span := Opt_Grid_Col_Span.Cleared;
          when Prop_Grid_Row_Span =>
             S.Grid_Row_Span := Opt_Grid_Row_Span.Cleared;
+         when Prop_Grid_Area => S.Grid_Area := Opt_Grid_Area.Cleared;
          when Prop_Overflow =>
             S.Overflow_X := Opt_Overflow.Cleared;
             S.Overflow_Y := Opt_Overflow.Cleared;
@@ -2784,6 +2833,12 @@ package body Adi.CSS_Styles is
                elsif Opt_Grid_Rows.Is_None (S.Grid_Rows) then
                   Wipe (P, First_Part);
                end if;
+            when Prop_Grid_Template_Areas =>
+               if Opt_Grid_Areas.Is_Set (S.Grid_Template_Areas) then
+                  Emit (P, First_Part, Intern (S.Grid_Template_Areas.Value));
+               elsif Opt_Grid_Areas.Is_None (S.Grid_Template_Areas) then
+                  Wipe (P, First_Part);
+               end if;
             when Prop_Align_Self =>
                if Opt_Align_Self.Is_Set (S.Align_Self) then
                   Emit (P, First_Part, Intern (S.Align_Self.Value));
@@ -2836,6 +2891,12 @@ package body Adi.CSS_Styles is
                if Opt_Grid_Row_Span.Is_Set (S.Grid_Row_Span) then
                   Emit (P, First_Part, Intern (S.Grid_Row_Span.Value));
                elsif Opt_Grid_Row_Span.Is_None (S.Grid_Row_Span) then
+                  Wipe (P, First_Part);
+               end if;
+            when Prop_Grid_Area =>
+               if Opt_Grid_Area.Is_Set (S.Grid_Area) then
+                  Emit (P, First_Part, Intern (S.Grid_Area.Value));
+               elsif Opt_Grid_Area.Is_None (S.Grid_Area) then
                   Wipe (P, First_Part);
                end if;
             when Prop_Transition =>

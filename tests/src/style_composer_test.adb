@@ -515,6 +515,17 @@ procedure Style_Composer_Test is
       Same (Style_Of.Grid_Row_Span (2).Build,
             (Grid_Row_Span => Set (Grid_Row_Span_Value (2)), others => <>),
             "grid-row span");
+      Same (Style_Of.Grid_Template_Areas ("'a a' 'b c'").Build,
+            (Grid_Template_Areas => Set (Grid_Areas ("a a/b c")), others => <>),
+            "grid-template-areas");
+      Same (Style_Of.Grid_Template_Areas (No_Grid_Areas).Build,
+            (Grid_Template_Areas => Set (No_Grid_Areas), others => <>),
+            "grid-template-areas none");
+      Same (Style_Of.Grid_Template_Areas ("'a b' 'b a'").Build,
+            Empty_Style, "an invalid template names nothing");
+      Same (Style_Of.Grid_Area ("main").Build,
+            (Grid_Area => Set (Grid_Area ("main")), others => <>),
+            "grid-area");
    end Test_Every_Setter;
 
    ---------------------------------------------------------------------
@@ -758,6 +769,12 @@ procedure Style_Composer_Test is
       Same_Clear (Prop_Grid_Row_Span,
                   (Grid_Row_Span => Opt_Grid_Row_Span.Cleared, others => <>),
                   "grid-row span");
+      Same_Clear (Prop_Grid_Template_Areas,
+                  (Grid_Template_Areas => Opt_Grid_Areas.Cleared, others => <>),
+                  "grid-template-areas");
+      Same_Clear (Prop_Grid_Area,
+                  (Grid_Area => Opt_Grid_Area.Cleared, others => <>),
+                  "grid-area");
       Same_Clear (Prop_Transition,
                   (Transition => Opt_Transition.Cleared, others => <>),
                   "transition");
@@ -1712,6 +1729,8 @@ procedure Style_Composer_Test is
         when Prop_Grid_Row         => Intern (Grid_Row_Value (4)),
         when Prop_Grid_Column_Span => Intern (Grid_Column_Span_Value (3)),
         when Prop_Grid_Row_Span    => Intern (Grid_Row_Span_Value (2)),
+        when Prop_Grid_Template_Areas => Intern (Grid_Areas ("a b")),
+        when Prop_Grid_Area        => Intern (Grid_Area ("a")),
         when Prop_Overflow         => Intern (Overflow_Hidden));
 
    --  The fields a property names. Every property names itself, and
@@ -1782,8 +1801,8 @@ procedure Style_Composer_Test is
          end if;
       end loop;
 
-      Assert (Composable = 66,
-              "all sixty-six properties compose, not"
+      Assert (Composable = 68,
+              "all sixty-eight properties compose, not"
               & Composable'Image);
 
       Assert (Opt_Grid_Tracks.Resolve

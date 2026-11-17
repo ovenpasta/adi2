@@ -2659,6 +2659,176 @@ procedure Css_Parser_Test is
    --  grammar reads and the track array cannot hold, which is the cap
    --  and nothing else. tools/test_css_to_ada.py drives this same
    --  table through the generator.
+   --  grid-template-areas, grid-area and grid-template, and the track
+   --  tokens Wikipedia's grid writes.
+   procedure Test_Grid_Areas is
+      use type Adi.CSS_Parser.Testing.Count;
+      Sheet : Adi.CSS_Parser.Stylesheet;
+
+      --  The rule's resolved style, and how many values it dropped.
+      function Load (Decls : String) return Resolved_Style is
+         OK_S : Boolean;
+      begin
+         Adi.CSS_Parser.Testing.Reset_Reports;
+         Adi.CSS_Parser.Load_String (Sheet, ".g { " & Decls & " }", OK_S);
+         Test_Support.Assert (OK_S, "the sheet loads: " & Decls);
+         declare
+            Styles : constant Part_Style_Array :=
+              Adi.CSS_Parser.Styles_For_Class (Sheet, "g");
+         begin
+            return Compute_Resolved (Styles (Main_Part).Style, No_States, No_States);
+         end;
+      end Load;
+
+      function Dropped return Natural is
+        (Natural (Adi.CSS_Parser.Testing.Invalid_Value_Count));
+
+      procedure Areas (Value, Want : String) is
+         S : constant Resolved_Style := Load ("grid-template-areas: " & Value & ";");
+      begin
+         Test_Support.Assert
+           (Dropped = 0 and then Text_Of (S.Grid_Template_Areas) = Want,
+            "grid-template-areas: " & Value & " reads as """ & Want & """, got """
+            & Text_Of (S.Grid_Template_Areas) & """");
+      end Areas;
+
+      procedure Bad (Decl : String) is
+         S : constant Resolved_Style := Load (Decl & ";");
+      begin
+         Test_Support.Assert
+           (Dropped = 1 and then S.Grid_Template_Areas = No_Grid_Areas
+            and then S.Grid_Area = No_Grid_Area
+            and then S.Grid_Column_Tracks.Count = 0,
+            Decl & " is dropped");
+      end Bad;
+   begin
+      Test_Support.Section ("grid-template-areas, grid-area and grid-template");
+
+      Areas ("'a a' 'b c'", "a a/b c");
+      Areas ("""head head"" ""nav main""", "head head/nav main");
+      Areas ("'a ... b'", "a . b");
+      Areas ("'  a   b  '" & ASCII.LF & "  'c d'", "a b/c d");
+      Areas ("'titlebar-cx .' 'titlebar columnEnd'", "titlebar-cx ./titlebar columnEnd");
+      Areas ("'x'", "x");
+      Areas ("none", "");
+
+      Bad ("grid-template-areas: 'a b' 'b a'");
+      Bad ("grid-template-areas: 'a b' 'c'");
+      Bad ("grid-template-areas: a b");
+      Bad ("grid-template-areas: 'a b");
+      Bad ("grid-template-areas: 'a+b'");
+      Bad ("grid-template-areas: ''");
+      Bad ("grid-template-areas: 'a . a'");
+      Bad ("grid-template-areas: '1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17'");
+
+      declare
+         S : constant Resolved_Style := Load ("grid-area: pageContent;");
+      begin
+         Test_Support.Assert
+           (Dropped = 0 and then Text_Of (S.Grid_Area) = "pageContent"
+            and then S.Grid_Row = 0 and then S.Grid_Column = 0
+            and then S.Grid_Row_Span = 1 and then S.Grid_Column_Span = 1,
+            "grid-area: a name names the area, its lines auto");
+      end;
+      declare
+         S : constant Resolved_Style := Load ("grid-area: 2 / 3 / span 2 / 6;");
+      begin
+         Test_Support.Assert
+           (Dropped = 0 and then S.Grid_Area = No_Grid_Area
+            and then S.Grid_Row = 2 and then S.Grid_Column = 3
+            and then S.Grid_Row_Span = 2 and then S.Grid_Column_Span = 3,
+            "grid-area: lines and spans");
+      end;
+      declare
+         S : constant Resolved_Style := Load ("grid-area: main; grid-area: 2;");
+      begin
+         Test_Support.Assert
+           (S.Grid_Area = No_Grid_Area and then S.Grid_Row = 2 and then S.Grid_Column = 0,
+            "grid-area by lines takes the name off");
+      end;
+      declare
+         S : constant Resolved_Style := Load ("grid-row: 3; grid-area: auto;");
+      begin
+         Test_Support.Assert
+           (Dropped = 0 and then S.Grid_Row = 0 and then S.Grid_Area = No_Grid_Area,
+            "grid-area: auto puts every line back to auto");
+      end;
+      Bad ("grid-area: span 2 / 1");
+      Bad ("grid-area: 1 / 2 / 3 / 4 / 5");
+      Bad ("grid-area: a b");
+      Bad ("grid-area: -1");
+      Bad ("grid-area: 2main");
+      Bad ("grid-area: " & [1 .. 5000 => 'a']);
+
+      declare
+         S : constant Resolved_Style := Load
+           ("grid-template-areas: 'a b';"
+            & " grid-template: min-content 1fr min-content / 12.25rem minmax(0,1fr);");
+      begin
+         Test_Support.Assert
+           (Dropped = 0 and then S.Grid_Rows = 3 and then S.Grid_Columns = 2
+            and then S.Grid_Column_Tracks.Count = 2
+            and then S.Grid_Column_Tracks.Tracks (1) = (Track_Rem, 12.25)
+            and then S.Grid_Column_Tracks.Tracks (2) = (Track_Fr, 1.0)
+            and then S.Grid_Template_Areas = No_Grid_Areas,
+            "grid-template: rows / columns, and the areas reset");
+      end;
+      declare
+         S : constant Resolved_Style := Load
+           ("grid-template: auto / 15.5rem minmax(0,1fr);"
+            & " grid-template-areas: 'headerStart headerEnd';");
+      begin
+         Test_Support.Assert
+           (Text_Of (S.Grid_Template_Areas) = "headerStart headerEnd"
+            and then S.Grid_Columns = 2 and then S.Grid_Rows = 1,
+            "areas after grid-template stand");
+      end;
+      declare
+         S : constant Resolved_Style := Load
+           ("grid-template-columns: 1fr; grid-template: none;");
+      begin
+         Test_Support.Assert
+           (Dropped = 0 and then S.Grid_Columns = 0 and then S.Grid_Rows = 0
+            and then S.Grid_Column_Tracks.Count = 0,
+            "grid-template: none");
+      end;
+      Bad ("grid-template: 1fr");
+      Bad ("grid-template: 1fr / 1fr / 1fr");
+      Bad ("grid-template: 'a' 1fr / 1fr");
+      Bad ("grid-template: 1fr / red");
+
+      declare
+         S : constant Resolved_Style := Load
+           ("grid-template-columns: min-content max-content minmax(100px, 2fr) 2em"
+            & " minmax(auto, 30px) repeat(2, minmax(0, 1fr));");
+      begin
+         Test_Support.Assert
+           (Dropped = 0 and then S.Grid_Column_Tracks.Count = 7
+            and then S.Grid_Column_Tracks.Tracks (1).Kind = Track_Min_Content
+            and then S.Grid_Column_Tracks.Tracks (2).Kind = Track_Auto
+            and then S.Grid_Column_Tracks.Tracks (3) = (Track_Fr, 2.0)
+            and then S.Grid_Column_Tracks.Tracks (4) = (Track_Em, 2.0)
+            and then S.Grid_Column_Tracks.Tracks (5) = (Track_Fit_Px, 30.0)
+            and then S.Grid_Column_Tracks.Tracks (6) = (Track_Fr, 1.0)
+            and then S.Grid_Column_Tracks.Tracks (7) = (Track_Fr, 1.0),
+            "min-content, max-content, minmax, em and rem tracks");
+      end;
+      declare
+         S : constant Resolved_Style := Load
+           ("grid-template-columns: minmax(0, 59.25rem) minmax(10px, 2em) minmax(0, 3pix);");
+      begin
+         Test_Support.Assert
+           (S.Grid_Column_Tracks.Tracks (1) = (Track_Fit_Rem, 59.25)
+            and then S.Grid_Column_Tracks.Tracks (2) = (Track_Fit_Em, 2.0)
+            and then S.Grid_Column_Tracks.Tracks (3) = (Track_Fit_Pix, 3.0),
+            "minmax with a length maximum grows up to it");
+      end;
+      Bad ("grid-template-columns: minmax(1fr, 2fr)");
+      Bad ("grid-template-columns: minmax(0, minmax(0, 1fr))");
+      Bad ("grid-template-columns: minmax(10px)");
+      Bad ("grid-template-columns: -2em");
+   end Test_Grid_Areas;
+
    procedure Test_Grid_Template_Track_Grammar is
       use type Adi.CSS_Parser.Testing.Count;
       type Text is access constant String;
@@ -3401,6 +3571,7 @@ begin
    Test_Shadow_Takes_Any_Colour;
    Test_Grid_Template_None;
    Test_Grid_Template_Track_Grammar;
+   Test_Grid_Areas;
    Test_Font_Family_Grammar;
    Test_CSS_Wide_Keywords;
    Test_Var_Resolution;

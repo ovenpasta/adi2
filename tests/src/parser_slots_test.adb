@@ -230,8 +230,9 @@ procedure Parser_Slots_Test is
      & " align-content: center;"
      & " row-gap: 1px; column-gap: 2px;"
      & " grid-template-columns: 1fr 2fr; grid-template-rows: 3;"
+     & " grid-template-areas: 'a b';"
      & " align-self: center; flex-grow: 1; flex-shrink: 2;"
-     & " flex-basis: 10px; order: 3;"
+     & " flex-basis: 10px; order: 3; grid-area: a;"
      & " grid-column: 2 / span 2; grid-row: 3 / span 3;"
      & " transition: 0.2s;";
 
@@ -453,6 +454,11 @@ procedure Parser_Slots_Test is
       D ("gap: 1px", "gap/0 gap/1"),
       D ("grid-column: 2 / span 3", "grid_column/0 grid_column_span/0"),
       D ("grid-row: 2 / span 3", "grid_row/0 grid_row_span/0"),
+      D ("grid-area: main",
+         "grid_column/0 grid_row/0 grid_column_span/0 grid_row_span/0 grid_area/0"),
+      D ("grid-template: 1fr / 1fr 2fr",
+         "grid_columns/0 grid_columns/1 grid_rows/0 grid_template_areas/0"),
+      D ("grid-template-areas: 'a b'", "grid_template_areas/0"),
       D ("grid-template-columns: 1fr 2fr",
          "grid_columns/0 grid_columns/1"),
       D ("grid-template-rows: 3", "grid_rows/0"),
@@ -510,9 +516,9 @@ procedure Parser_Slots_Test is
    begin
       Section ("each declaration names the keys its name means");
 
-      Assert (Vocabulary'Length = 98,
+      Assert (Vocabulary'Length = 101,
               "the table covers the parser's whole vocabulary, not"
-              & Natural'Image (Vocabulary'Length) & " of 98");
+              & Natural'Image (Vocabulary'Length) & " of 101");
 
       for E of Vocabulary loop
          declare

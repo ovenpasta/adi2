@@ -226,7 +226,7 @@ The renderer implements CSS-style vertical margin collapsing:
 
 ### Grid Layout
 - `display: grid` and `inline-grid` place an element's children through `Adi.Layout_Util.Compute_Grid_Layout`, the solver `Adi.Widget.Box` grids use. Items, their own flows, margins and measurement work as for flex. Percentage margins and padding resolve against the container's width; percentage `width`, `min-width` and `max-width` against the item's cell, and count as `auto` while the columns are sized. `inline-grid` is laid out as a block.
-- Container: `grid-template-columns` (track list of `auto`, `fr`, `px`; `repeat(N, size)`; or a column count), `grid-template-rows` (a row count), `gap`/`row-gap`/`column-gap`. Item: `grid-column`, `grid-row` (start and `span`), margins, `width`, `height`, `min-*`/`max-*`.
+- Container: `grid-template-columns` (track list of `auto`, `fr`, `px`, `em`, `rem`, `min-content`, `max-content`, `minmax()`; `repeat(N, size)`; or a column count), `grid-template-rows` (a row count), `grid-template` (rows / columns), `grid-template-areas`, `gap`/`row-gap`/`column-gap`. Track lengths take the view's content scale; `em` tracks are of the container's font and `rem` tracks of the document's root font. Item: `grid-area` (a name or lines), `grid-column`, `grid-row` (start and `span`), margins, `width`, `height`, `min-*`/`max-*`.
 - An item fills its cell less its margins, or keeps a declared width or height from the cell's start.
 - `fr` and counted columns share the width the container has left; an `auto` column takes its widest item's max-content width, capped at the container. Rows are as tall as their content; with a declared container `height`, rows share what is left equally.
 - Measured for its min- or max-content width, every column holds its content and `fr` columns grow to one shared fraction.
@@ -302,7 +302,7 @@ The renderer implements CSS-style vertical margin collapsing:
 - Lists: `list-style`, `list-style-type`, `list-style-image`, `list-style-position`.
 - Box/layout basics: `display`, `margin*`, `padding*`, `width/height/min/max`, `overflow`.
 - Flex: `flex-direction`, `flex-wrap`, `justify-content`, `align-items`, `align-content`, `align-self`, `flex-grow`, `flex-shrink`, `flex-basis`, `gap`.
-- Grid: `grid-template-columns`, `grid-template-rows`, `grid-column`, `grid-row`, `gap`.
+- Grid: `grid-template`, `grid-template-columns`, `grid-template-rows`, `grid-template-areas`, `grid-area`, `grid-column`, `grid-row`, `gap`.
 - Visuals: `color`, `background-color`, `border*`, `box-shadow`, `opacity`, `visibility`.
 - Images: `object-fit`.
 

@@ -1736,10 +1736,12 @@ package body Adi.Layout_Util is
                   begin
                      if Child.Active and then CS = 1
                        and then C in 1 .. Cols
-                       and then Tracks (C).Kind = Track_Auto
+                       and then Tracks (C).Kind in Track_Auto | Track_Min_Content
                      then
                         declare
-                           W : Pixel_Type := Child.Pref_Width;
+                           W : Pixel_Type :=
+                             (if Tracks (C).Kind = Track_Min_Content then Child.Min_Width
+                              else Child.Pref_Width);
                         begin
                            if not Context.Use_Preferred_Floor_X then
                               W := Pixel_Type'Max (W, Child.Min_Width);
@@ -1753,12 +1755,12 @@ package body Adi.Layout_Util is
                --  Pass 2: assign initial widths from track specs.
                for C in 1 .. Cols loop
                   case Tracks (C).Kind is
-                     when Track_Auto => Col_Widths (C) := Auto_W (C);
-                     when Track_Px   =>
-                        Col_Widths (C) := Length_To_Px (Px (Tracks (C).Value));
-                     when Track_Pix  =>
-                        Col_Widths (C) := Length_To_Px (Pix (Tracks (C).Value));
-                     when Track_Fr   => Col_Widths (C) := 0.0;  -- set below
+                     when Track_Auto | Track_Min_Content =>
+                        Col_Widths (C) := Auto_W (C);
+                     when Track_Px | Track_Pix | Track_Em | Track_Rem =>
+                        Col_Widths (C) := Definite_Track_Px (Tracks (C));
+                     when Track_Fr | Fit_Track_Kind =>
+                        Col_Widths (C) := 0.0;  -- set below
                   end case;
                end loop;
 
@@ -1847,8 +1849,16 @@ package body Adi.Layout_Util is
                         --  outright. Flexible ones keep their Pass 3
                         --  allocation here and instead record a floor,
                         --  which Pass 5 honours by freezing.
-                        if Context.Column_Tracks.Count /= Cols
-                          or else Context.Column_Tracks.Tracks (K).Kind /= Track_Fr
+                        if Context.Column_Tracks.Count = Cols
+                          and then Context.Column_Tracks.Tracks (K).Kind = Track_Min_Content
+                        then
+                           --  A min-content track holds its items' minimum,
+                           --  never their preferred width.
+                           Col_Widths (K) :=
+                             Pixel_Type'Max (Col_Widths (K), Min_Per_Col);
+                        elsif Context.Column_Tracks.Count /= Cols
+                          or else Context.Column_Tracks.Tracks (K).Kind
+                                    not in Track_Fr | Fit_Track_Kind
                         then
                            Col_Widths (K) :=
                              Pixel_Type'Max (Col_Widths (K), Req_Per_Col);
@@ -1874,10 +1884,59 @@ package body Adi.Layout_Util is
                Fr_Px      : Pixel_Type;
             begin
                for C in 1 .. Cols loop
-                  if Tracks (C).Kind /= Track_Fr then
+                  if Tracks (C).Kind not in Track_Fr | Fit_Track_Kind then
                      Fixed_Post := Fixed_Post + Col_Widths (C);
                   end if;
                end loop;
+
+               --  Tracks growing up to a length take the free space first,
+               --  each from its items' minimum up to its length, an equal
+               --  share at a time; what they leave goes to the fr tracks.
+               declare
+                  Free  : Pixel_Type := Pixel_Type'Max (0.0, Available_W - Fixed_Post);
+                  Done  : array (1 .. Cols) of Boolean := [others => False];
+                  Open  : Natural := 0;
+               begin
+                  for C in 1 .. Cols loop
+                     if Tracks (C).Kind in Fit_Track_Kind then
+                        Col_Widths (C) := Col_Floors (C);
+                        Free := Free - Col_Floors (C);
+                        Open := Open + 1;
+                     end if;
+                  end loop;
+                  Free := Pixel_Type'Max (0.0, Free);
+                  while Open > 0 and then Free > 0.0 loop
+                     declare
+                        Share : constant Pixel_Type := Free / Pixel_Type (Open);
+                        Given : Pixel_Type := 0.0;
+                     begin
+                        for C in 1 .. Cols loop
+                           if Tracks (C).Kind in Fit_Track_Kind and then not Done (C) then
+                              declare
+                                 Room : constant Pixel_Type := Pixel_Type'Max
+                                   (0.0, Fit_Track_Limit_Px (Tracks (C)) - Col_Widths (C));
+                                 Take : constant Pixel_Type := Pixel_Type'Min (Room, Share);
+                              begin
+                                 Col_Widths (C) := Col_Widths (C) + Take;
+                                 Given := Given + Take;
+                                 if Take >= Room then
+                                    Done (C) := True;
+                                    Open := Open - 1;
+                                 end if;
+                              end;
+                           end if;
+                        end loop;
+                        Free := Free - Given;
+                        exit when Given <= 0.0;
+                     end;
+                  end loop;
+                  for C in 1 .. Cols loop
+                     if Tracks (C).Kind in Fit_Track_Kind then
+                        Fixed_Post := Fixed_Post + Col_Widths (C);
+                     end if;
+                  end loop;
+               end;
+
                --  Freeze-and-redistribute: allocate by fr weight, freeze
                --  any track that lands below its floor, and share the
                --  remainder among those still flexible. Repeats because
@@ -2025,17 +2084,87 @@ package body Adi.Layout_Util is
       return Result;
    end Grid_To_Rectangles;
 
+   function Areas_Of (Style : Resolved_Style) return Adi.Grid_Areas.Area_Map is
+     (Adi.Grid_Areas.Read (Text_Of (Style.Grid_Template_Areas)));
+
+   function Grid_Column_Count
+     (Style : Resolved_Style; Areas : Adi.Grid_Areas.Area_Map) return Positive is
+     (Positive'Max (1, Natural'Max (Natural (Style.Grid_Columns),
+                                    Adi.Grid_Areas.Columns (Areas))));
+
+   function Grid_Row_Count
+     (Style : Resolved_Style; Areas : Adi.Grid_Areas.Area_Map) return Natural is
+     (Natural'Max (Natural (Style.Grid_Rows), Adi.Grid_Areas.Rows (Areas)));
+
+   procedure Place_In_Area
+     (Areas                  : Adi.Grid_Areas.Area_Map;
+      Item                   : Resolved_Style;
+      Column, Row            : in out Natural;
+      Column_Span, Row_Span  : in out Natural)
+   is
+      R, C, RS, CS : Positive;
+   begin
+      if Item.Grid_Area /= No_Grid_Area
+        and then Adi.Grid_Areas.Find (Areas, Text_Of (Item.Grid_Area), R, C, RS, CS)
+      then
+         Column := C;
+         Row := R;
+         Column_Span := CS;
+         Row_Span := RS;
+      end if;
+   end Place_In_Area;
+
+   function Is_Definite_Track (Spec : Grid_Track_Spec) return Boolean is
+     (case Spec.Kind is
+         when Track_Auto | Track_Fr | Track_Min_Content | Fit_Track_Kind => False,
+         when Track_Px | Track_Pix | Track_Em | Track_Rem => True);
+
+   function Track_Length_Px (Kind : Grid_Track_Kind; Value : Float) return Pixel_Type is
+     (case Kind is
+         when Track_Px | Track_Fit_Px   => Length_To_Px (Px (Value)),
+         when Track_Pix | Track_Fit_Pix => Length_To_Px (Pix (Value)),
+         when Track_Em | Track_Fit_Em   => Length_To_Px ((Amount => Value, Unit => Em)),
+         when Track_Rem | Track_Fit_Rem => Length_To_Px ((Amount => Value, Unit => Root_Em)),
+         when Track_Auto | Track_Fr | Track_Min_Content => 0.0);
+
+   function Definite_Track_Px (Spec : Grid_Track_Spec) return Pixel_Type is
+     (if Is_Definite_Track (Spec) then Track_Length_Px (Spec.Kind, Spec.Value) else 0.0);
+
+   function Fit_Track_Limit_Px (Spec : Grid_Track_Spec) return Pixel_Type is
+     (Track_Length_Px (Spec.Kind, Spec.Value));
+
+   function Grid_Tracks
+     (Style : Resolved_Style; Areas : Adi.Grid_Areas.Area_Map) return Grid_Track_List
+   is
+      Result : Grid_Track_List := Style.Grid_Column_Tracks;
+      Want   : constant Positive := Grid_Column_Count (Style, Areas);
+   begin
+      if Result.Count in 1 .. Want - 1 and then Want <= Max_Grid_Tracks then
+         for C in Result.Count + 1 .. Want loop
+            Result.Tracks (C) := (Track_Auto, 0.0);
+         end loop;
+         Result.Count := Want;
+      end if;
+      return Result;
+   end Grid_Tracks;
+
    function Make_Grid_Context
      (Style     : Resolved_Style;
-      Container : Rectangle) return Grid_Layout_Context is
+      Container : Rectangle) return Grid_Layout_Context
+   is
+      Areas : constant Adi.Grid_Areas.Area_Map := Areas_Of (Style);
+   begin
+      return
      ((Container             => Container,
-       Columns               => Natural (Style.Grid_Columns),
-       Explicit_Rows         => Natural (Style.Grid_Rows),
+       Columns               => Grid_Column_Count (Style, Areas),
+       Explicit_Rows         => Grid_Row_Count (Style, Areas),
        Row_Gap               => Get_Row_Gap (Style.Gap),
        Column_Gap            => Get_Column_Gap (Style.Gap),
        Use_Preferred_Floor_X => Style.Overflow_X = Overflow_Visible,
        Use_Preferred_Floor_Y => Style.Overflow_Y = Overflow_Visible,
-       Column_Tracks         => Style.Grid_Column_Tracks));
+       Column_Tracks         => Grid_Tracks (Style, Areas),
+       Areas                 => Areas));
+   end Make_Grid_Context;
 
    function Make_Grid_Child_Info
      (Style     : Resolved_Style;
@@ -2051,5 +2180,19 @@ package body Adi.Layout_Util is
        Pref_Width       => Preferred.Width,
        Pref_Height      => Preferred.Height,
        others           => <>));
+
+   function Make_Grid_Child_Info
+     (Context   : Grid_Layout_Context;
+      Style     : Resolved_Style;
+      Preferred : Size_2D;
+      Minimum   : Size_2D) return Grid_Child_Info
+   is
+      Info : Grid_Child_Info := Make_Grid_Child_Info (Style, Preferred, Minimum);
+   begin
+      Place_In_Area
+        (Context.Areas, Style, Info.Grid_Column, Info.Grid_Row,
+         Info.Grid_Column_Span, Info.Grid_Row_Span);
+      return Info;
+   end Make_Grid_Child_Info;
 
 end Adi.Layout_Util;

@@ -30,6 +30,8 @@ pragma Elaborate_All (Adi.Widget.Window_Bridge);
 with Adi.Widget_Properties;
 with Adi.Widget_Styles; use Adi.Widget_Styles;
 
+with Adi.Grid_Areas;
+
 package body Adi.CSS_Parser is
 
    package Fix renames Ada.Strings.Fixed;
@@ -528,9 +530,57 @@ package body Adi.CSS_Parser is
       function Token_To_Spec
         (T : String; Spec : out Grid_Track_Spec) return Boolean is
       begin
-         if T = "auto" then
+         if T = "auto" or else T = "max-content" then
             Spec := (Track_Auto, 0.0);
             return True;
+         elsif T = "min-content" then
+            Spec := (Track_Min_Content, 0.0);
+            return True;
+         elsif T'Length > 8 and then T (T'First .. T'First + 6) = "minmax("
+           and then T (T'Last) = ')'
+         then
+            --  Sized by its maximum; the minimum must read as a track
+            --  size or a zero.
+            declare
+               Inner : constant String := T (T'First + 7 .. T'Last - 1);
+               Comma : constant Natural := Ada.Strings.Fixed.Index (Inner, ",");
+               Low   : Grid_Track_Spec;
+            begin
+               if Comma = 0 then
+                  return False;
+               end if;
+               declare
+                  Lo : constant String := Trimmed (Inner (Inner'First .. Comma - 1));
+                  Hi : constant String := Trimmed (Inner (Comma + 1 .. Inner'Last));
+               begin
+                  if not ((Lo = "0" or else (Token_To_Spec (Lo, Low) and then Low.Kind /= Track_Fr))
+                          and then Hi'Length > 0
+                          and then (Hi'Length < 7 or else Hi (Hi'First .. Hi'First + 6) /= "minmax(")
+                          and then Token_To_Spec (Hi, Spec))
+                  then
+                     return False;
+                  end if;
+                  --  A length maximum is one the track grows up to.
+                  case Spec.Kind is
+                     when Track_Px  => Spec.Kind := Track_Fit_Px;
+                     when Track_Pix => Spec.Kind := Track_Fit_Pix;
+                     when Track_Em  => Spec.Kind := Track_Fit_Em;
+                     when Track_Rem => Spec.Kind := Track_Fit_Rem;
+                     when others    => null;
+                  end case;
+                  return True;
+               end;
+            end;
+         elsif T'Length > 3 and then T (T'Last - 2 .. T'Last) = "rem" then
+            if Parse_Number (T (T'First .. T'Last - 3), Num) and then Num >= 0.0 then
+               Spec := (Track_Rem, Num);
+               return True;
+            end if;
+         elsif T'Length > 2 and then T (T'Last - 1 .. T'Last) = "em" then
+            if Parse_Number (T (T'First .. T'Last - 2), Num) and then Num >= 0.0 then
+               Spec := (Track_Em, Num);
+               return True;
+            end if;
          elsif T'Length > 2 and then T (T'Last - 1 .. T'Last) = "fr" then
             if Parse_Number (T (T'First .. T'Last - 2), Num) and then Num > 0.0 then
                Spec := (Track_Fr, Num);
@@ -2602,8 +2652,11 @@ package body Adi.CSS_Parser is
       D_Font_Style,
       D_Font_Weight,
       D_Gap,
+      D_Grid_Area,
       D_Grid_Column,
       D_Grid_Row,
+      D_Grid_Template,
+      D_Grid_Template_Areas,
       D_Grid_Template_Columns,
       D_Grid_Template_Rows,
       D_Height,
@@ -2713,8 +2766,11 @@ package body Adi.CSS_Parser is
       ("font-style                ", D_Font_Style),
       ("font-weight               ", D_Font_Weight),
       ("gap                       ", D_Gap),
+      ("grid-area                 ", D_Grid_Area),
       ("grid-column               ", D_Grid_Column),
       ("grid-row                  ", D_Grid_Row),
+      ("grid-template             ", D_Grid_Template),
+      ("grid-template-areas       ", D_Grid_Template_Areas),
       ("grid-template-columns     ", D_Grid_Template_Columns),
       ("grid-template-rows        ", D_Grid_Template_Rows),
       ("height                    ", D_Height),
@@ -2833,7 +2889,7 @@ package body Adi.CSS_Parser is
 
    --  The widest are three: the border and outline shorthands, a
    --  border side, and list-style.
-   Max_Wide_Steps : constant := 3;
+   Max_Wide_Steps : constant := 5;
 
    type Wide_Step_List is array (1 .. Max_Wide_Steps) of Wide_Step;
 
@@ -2855,7 +2911,16 @@ package body Adi.CSS_Parser is
      ((Count => 3,
        Steps => [1 => (P1, First_Part, True),
                  2 => (P2, First_Part, True),
-                 3 => (P3, First_Part, True)]));
+                 3 => (P3, First_Part, True),
+                 others => <>]));
+
+   function Whole_Of (P1, P2, P3, P4, P5 : CSS_Property) return Wide_Target is
+     ((Count => 5,
+       Steps => [1 => (P1, First_Part, True),
+                 2 => (P2, First_Part, True),
+                 3 => (P3, First_Part, True),
+                 4 => (P4, First_Part, True),
+                 5 => (P5, First_Part, True)]));
 
    function Part_Of (P : CSS_Property; Part : Slot_Part) return Wide_Target is
      ((Count => 1, Steps => [1 => (P, Part, False), others => <>]));
@@ -2866,7 +2931,8 @@ package body Adi.CSS_Parser is
      ((Count => 3,
        Steps => [1 => (Prop_Border_Width, Edge_Part (E), False),
                  2 => (Prop_Border_Color, Edge_Part (E), False),
-                 3 => (Prop_Border_Style, Edge_Part (E), False)]));
+                 3 => (Prop_Border_Style, Edge_Part (E), False),
+                 others => <>]));
 
    --  What a declaration name reaches, which is what a CSS-wide keyword
    --  needs and the value dispatch below spells out a value at a time.
@@ -2953,6 +3019,12 @@ package body Adi.CSS_Parser is
            Whole_Of (Prop_Grid_Column, Prop_Grid_Column_Span),
         when D_Grid_Row        =>
            Whole_Of (Prop_Grid_Row, Prop_Grid_Row_Span),
+        when D_Grid_Area       =>
+           Whole_Of (Prop_Grid_Area, Prop_Grid_Row, Prop_Grid_Column,
+                     Prop_Grid_Row_Span, Prop_Grid_Column_Span),
+        when D_Grid_Template   =>
+           Whole_Of (Prop_Grid_Rows, Prop_Grid_Columns, Prop_Grid_Template_Areas),
+        when D_Grid_Template_Areas => Whole_Of (Prop_Grid_Template_Areas),
         when D_Grid_Template_Columns => Whole_Of (Prop_Grid_Columns),
         when D_Grid_Template_Rows    => Whole_Of (Prop_Grid_Rows),
         when D_Height          => Whole_Of (Prop_Height),
@@ -3904,6 +3976,146 @@ package body Adi.CSS_Parser is
          else
             Bad_Value;
          end if;
+      elsif Key = D_Grid_Template_Areas then
+         if LV = "none" then
+            Take (Prop_Grid_Template_Areas, Intern (No_Grid_Areas));
+         else
+            declare
+               Normal : constant String := Adi.Grid_Areas.Normal_Form (V);
+               Areas  : constant Opt_Grid_Areas.Optional :=
+                 (if Normal = "" then Opt_Grid_Areas.Unset else Set_Grid_Areas (Normal));
+            begin
+               if Opt_Grid_Areas.Is_Set (Areas) then
+                  Take (Prop_Grid_Template_Areas, Intern (Areas.Value));
+               else
+                  Bad_Value;
+               end if;
+            end;
+         end if;
+      elsif Key = D_Grid_Template then
+         --  rows / columns, or none. The form with area strings is not
+         --  read.
+         if LV = "none" then
+            Take (Prop_Grid_Rows, Intern (Grid_Rows_Value (0)));
+            Take (Prop_Grid_Columns, Tracks_Part, Intern (Default_Grid_Track_List));
+            Take (Prop_Grid_Columns, First_Part, Intern (Grid_Columns_Value (0)));
+            Take (Prop_Grid_Template_Areas, Intern (No_Grid_Areas));
+         else
+            declare
+               Slash : constant Natural := Ada.Strings.Fixed.Index (V, "/");
+               Row_List, Col_List : Grid_Track_List;
+               Row_N, Col_N       : Natural;
+            begin
+               if Slash > 0
+                 and then Ada.Strings.Fixed.Index (V, "/", Slash + 1) = 0
+                 and then Ada.Strings.Fixed.Index (V, "'") = 0
+                 and then Ada.Strings.Fixed.Index (V, """") = 0
+                 and then Parse_Grid_Tracks (V (V'First .. Slash - 1), Row_List, Row_N)
+                 and then Parse_Grid_Tracks (V (Slash + 1 .. V'Last), Col_List, Col_N)
+               then
+                  Take (Prop_Grid_Rows, Intern (Grid_Rows_Value (Row_N)));
+                  if Col_List.Count > 0 then
+                     Take (Prop_Grid_Columns, Tracks_Part, Intern (Col_List));
+                  end if;
+                  Take (Prop_Grid_Columns, First_Part, Intern (Grid_Columns_Value (Col_N)));
+                  Take (Prop_Grid_Template_Areas, Intern (No_Grid_Areas));
+               else
+                  Bad_Value;
+               end if;
+            end;
+         end if;
+      elsif Key = D_Grid_Area then
+         declare
+            --  A line: a positive number, "span N", or auto (0).
+            function Line (Text : String; Number : out Natural; Span : out Boolean)
+              return Boolean
+            is
+               T : constant String := Lower (Trimmed (Text));
+               I : Integer;
+            begin
+               Number := 0;
+               Span := False;
+               if T = "auto" then
+                  return True;
+               elsif T'Length > 5 and then T (T'First .. T'First + 3) = "span"
+                 and then Is_Whitespace (T (T'First + 4))
+               then
+                  Span := True;
+                  return Parse_Natural (Trimmed (T (T'First + 5 .. T'Last)), Number)
+                    and then Number > 0;
+               end if;
+               if Parse_Integer (T, I) and then I > 0 then
+                  Number := Natural (I);
+                  return True;
+               end if;
+               return False;
+            end Line;
+
+            function Is_Name (T : String) return Boolean is
+              (T'Length > 0
+               and then T (T'First) not in '0' .. '9' | '-'
+               and then (for all C of T =>
+                           C in 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' | '-'
+                           or else Character'Pos (C) >= 128));
+
+            Parts : array (1 .. 4) of Natural := [others => 0];
+            Spans : array (1 .. 4) of Boolean := [others => False];
+            Count : Natural := 0;
+            Start : Positive := V'First;
+            Read  : Boolean := True;
+            Name  : constant String := Trimmed (V);
+         begin
+            if Is_Name (Name) and then Lower (Name) /= "auto" then
+               declare
+                  Area : constant Opt_Grid_Area.Optional := Set_Grid_Area (Name);
+               begin
+                  if Opt_Grid_Area.Is_Set (Area) then
+                     Take (Prop_Grid_Area, Intern (Area.Value));
+                     Take (Prop_Grid_Row, Intern (Grid_Row_Value (0)));
+                     Take (Prop_Grid_Column, Intern (Grid_Column_Value (0)));
+                     Take (Prop_Grid_Row_Span, Intern (Grid_Row_Span_Value (1)));
+                     Take (Prop_Grid_Column_Span, Intern (Grid_Column_Span_Value (1)));
+                  else
+                     Bad_Value;
+                  end if;
+               end;
+            else
+               --  row-start / column-start / row-end / column-end
+               for K in V'First .. V'Last + 1 loop
+                  if K > V'Last or else V (K) = '/' then
+                     Count := Count + 1;
+                     if Count > 4
+                       or else not Line (V (Start .. K - 1), Parts (Count), Spans (Count))
+                       or else (Count <= 2 and then Spans (Count))
+                     then
+                        Read := False;
+                        exit;
+                     end if;
+                     Start := K + 1;
+                  end if;
+               end loop;
+               if Read then
+                  declare
+                     function Span_Of (Start_Line : Natural; End_Part : Positive) return Positive is
+                       (if End_Part > Count or else Parts (End_Part) = 0 then 1
+                        elsif Spans (End_Part) then Parts (End_Part)
+                        elsif Start_Line > 0 and then Parts (End_Part) > Start_Line
+                        then Parts (End_Part) - Start_Line
+                        else 1);
+                  begin
+                     Take (Prop_Grid_Area, Intern (No_Grid_Area));
+                     Take (Prop_Grid_Row, Intern (Grid_Row_Value (Parts (1))));
+                     Take (Prop_Grid_Column, Intern (Grid_Column_Value (Parts (2))));
+                     Take (Prop_Grid_Row_Span,
+                           Intern (Grid_Row_Span_Value (Span_Of (Parts (1), 3))));
+                     Take (Prop_Grid_Column_Span,
+                           Intern (Grid_Column_Span_Value (Span_Of (Parts (2), 4))));
+                  end;
+               else
+                  Bad_Value;
+               end if;
+            end if;
+         end;
       elsif Key = D_Grid_Template_Rows then
          if LV = "none" then
             Take (Prop_Grid_Rows, Intern (Grid_Rows_Value (0)));

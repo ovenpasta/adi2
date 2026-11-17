@@ -182,7 +182,8 @@ package body Adi.Animation is
       Prop_Overflow_X | Prop_Overflow_Y | Prop_Visibility | Prop_Cursor |
       Prop_Object_Fit | Prop_Object_Position | Prop_Flex_Direction |
       Prop_Flex_Wrap | Prop_Justify_Content | Prop_Align_Items |
-      Prop_Align_Content | Prop_Align_Self
+      Prop_Align_Content | Prop_Align_Self | Prop_Grid_Template_Areas |
+      Prop_Grid_Area
         => True,
       Prop_Color | Prop_Background_Color | Prop_Background_Image |
       Prop_Border_Radius | Prop_Border_Width | Prop_Border_Color |

@@ -617,8 +617,11 @@ Two values are read and have no effect:
 |----------|--------|---------|
 | `grid-template-columns` | track list, `repeat(N, size)`, or `none` | `grid-template-columns: auto auto 1fr;` |
 | `grid-template-rows` | track list read for its length, `repeat(N, size)`, or `none` | `grid-template-rows: repeat(2, 1fr);` |
+| `grid-template` | rows `/` columns, or `none`; resets `grid-template-areas` | `grid-template: auto 1fr / 200px 1fr;` |
+| `grid-template-areas` | one quoted string per row, or `none` | `grid-template-areas: 'head head' 'nav main';` |
 | `grid-column` | start / span | `grid-column: 2;` |
 | `grid-row` | start / span | `grid-row: 1 / span 2;` |
+| `grid-area` | an area name, or row-start / column-start / row-end / column-end | `grid-area: main;` |
 
 Items are placed as CSS Grid's sparse auto-placement places them, with
 no implicit columns. An item with both a column and a row goes there,
@@ -627,6 +630,24 @@ in that row, or the first column when none are free. The rest follow one cursor 
 nothing placed covers; an item with only a column moves down to the first
 row where that column is free. A span is clamped to the columns there
 are.
+
+#### Named areas
+
+`grid-template-areas` names the cells of the grid, a run of dots marking
+an empty one; each name must cover one rectangle, every row has as many
+cells, and a template holds at most 16 columns and 32 rows. A template
+that breaks any of these is invalid and the declaration is dropped. Its
+rows and columns count toward the explicit grid alongside the track
+lists; columns it adds past the track list are `auto`.
+
+An item with `grid-area: name` takes that area's rows and columns. The
+name sets the item's lines to `auto`, and a later `grid-row` or
+`grid-column` does not move it off the area: the area wins while the
+container names it. A name the container's template lacks leaves the
+item to auto-placement. `grid-area` given as lines takes the name off.
+
+From Ada, `Grid_Template_Areas ("'head head' 'nav main'")` and
+`Grid_Area ("main")` on a composer chain.
 
 #### `grid-template-columns` track sizing
 
@@ -638,6 +659,10 @@ Column tracks can be specified as a space-separated list of sizing tokens, or vi
 | `Xfr` | Column takes a fractional share of remaining space (e.g. `1fr`, `2fr`) |
 | `Xpx` | Column has a fixed pixel width, following the `px` convention |
 | `Xpix` | Column is exactly X renderer pixels |
+| `Xem`, `Xrem` | Column is X times the default font size, or for `rem` the root font size |
+| `min-content` | Column sizes to its content's minimum width, whatever the overflow |
+| `max-content` | Same as `auto` |
+| `minmax(min, max)` | A length `max` is one the column grows to: from its content's minimum, it takes free space up to `max` before `fr` columns do. Any other `max` sizes the column. `min` must be a size other than `fr`, or `0` |
 | `repeat(N, size)` | Expand `size` token N times |
 
 Mixed forms are supported — `repeat(3, auto) 1fr` is equivalent to `auto auto auto 1fr`.
@@ -1227,9 +1252,9 @@ rather than adding one beside it.
 A chain step is a slot of eight bytes — the rule it names, the
 `CSS_Property` that says how the value reads, and a four-byte value
 reference — where the aggregate for the same rule materialises a whole
-`Style_Rules`, 1,080 bytes on x86-64. A rule naming three properties, the
+`Style_Rules`, 1,096 bytes on x86-64. A rule naming three properties, the
 mean across the stylesheets in this repository, spends 24 bytes against
-1,080.
+1,096.
 
 The slots live in a fixed pool of `Max_Open_Chains` (8) buffers of
 `Max_Chain_Slots` (64) slots each, so the composer itself is 24 bytes and
@@ -1330,7 +1355,7 @@ gradients are one entry here as they are one value everywhere else.
 
 ### Which properties compose
 
-`Adi.CSS_Styles.Composable_Properties` is `[others => True]`: all 66
+`Adi.CSS_Styles.Composable_Properties` is `[others => True]`: all 68
 `CSS_Property` literals compose, and every one has a setter. The set has
 no exception because composing asks for a defined expansion rather than a
 field of one's own, which is what lets `Prop_Overflow` in.
@@ -1393,7 +1418,7 @@ Button_Class_Widget : constant Widget_Style :=
 ```
 
 A chain step is eight bytes, where the `Style_Rules` aggregate the same
-rule was written as materialises 1,080. A side longhand takes a step per
+rule was written as materialises 1,096. A side longhand takes a step per
 side it names, so `padding-right: 14px` emits `.Padding (Right, Px
 (14.0))` and leaves the other three edges to the cascade.
 
@@ -1827,7 +1852,8 @@ the default face.
 - **`@media`** is outside the grammar of widget stylesheets; the HTML view resolves it (`docs/html_view_spec.md`)
 - **One `box-shadow` per rule**
 - **Grid rows are counted** — `grid-template-rows` yields a row count; rows share the height equally
-- **Named grid lines** (`[line-name]`) are outside the grammar
+- **Named grid lines** (`[line-name]`) are outside the grammar, and so is the `grid-template` form holding area strings
+- **A named area wins** — while the container names it, an item's `grid-area` name places it whatever its `grid-row` and `grid-column` say
 - **16 tracks** — a `grid-template-columns` list past `Max_Grid_Tracks` keeps its count and drops its sizes, leaving the tracks to a less specific rule
 - **First transition wins** — Comma-separated transitions use the first entry's timing for all properties
 - **`!important`** is outside the grammar; specificity follows tag < class < id

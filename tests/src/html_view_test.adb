@@ -2166,6 +2166,77 @@ procedure Html_View_Test is
 
    --  @media blocks apply as the view's width answers them, and again
    --  when a resize changes the answer.
+   --  A page grid laid out by named areas, as Wikipedia's is: items in
+   --  source order land on the areas they name.
+   procedure Test_Grid_Template_Areas is
+      W : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+
+      function Box_Of (Needle : String) return Adi.Core.Rectangle is
+         Idx : constant Natural := Find_Text_Item_Index (W, Needle);
+      begin
+         Assert (Idx > 0, Needle & " exists");
+         return (if Idx > 0 then Adi.Widget.Get_Item (+W, Positive (Idx)).Geometry
+                 else (0.0, 0.0, 0.0, 0.0));
+      end Box_Of;
+   begin
+      Put_Line ("Test: grid-template-areas");
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
+      Adi.Widget.Html_View.Set_HTML
+        (W, "<style>body { margin: 0; font-size: 16px; line-height: 1.0; } p { margin: 0; }"
+            & ".page { display: grid; column-gap: 20px;"
+            & " grid-template: min-content 1fr min-content / 7.5rem minmax(0,1fr);"
+            & " grid-template-areas: 'notice notice' 'start content' 'footer footer'; }"
+            & ".n { grid-area: notice; } .s { grid-area: start; }"
+            & ".c { grid-area: content; } .f { grid-area: footer; }</style>"
+            & "<div class='page'>"
+            & "<div class='f'><p>footertext</p></div>"
+            & "<div class='c'><p>contenttext</p></div>"
+            & "<div class='s'><p>starttext</p></div>"
+            & "<div class='n'><p>noticetext</p></div>"
+            & "</div>");
+      Adi.Widget.Build_Items (+W);
+      declare
+         Notice  : constant Adi.Core.Rectangle := Box_Of ("noticetext");
+         Start   : constant Adi.Core.Rectangle := Box_Of ("starttext");
+         Content : constant Adi.Core.Rectangle := Box_Of ("contenttext");
+         Footer  : constant Adi.Core.Rectangle := Box_Of ("footertext");
+      begin
+         Assert (Notice.Y < Start.Y, "the notice row is first");
+         Assert (abs (Start.Y - Content.Y) < 0.5, "start and content share a row");
+         Assert (abs (Start.X) < 0.5, "start is the first column");
+         Assert (abs (Content.X - 140.0) < 0.5,
+                 "content follows a 7.5rem column and the gap:" & Content.X'Image);
+         Assert (Footer.Y > Content.Y, "the footer row is last");
+         Assert (abs (Footer.X) < 0.5, "the footer starts at the left");
+      end;
+
+      --  Track lengths at the view's fonts and scale: rem of the
+      --  document's root, em of the container, and a minmax() px limit
+      --  scaled as a px track is.
+      declare
+         procedure Second_At (Scale : Adi.Core.Pixel_Type; Columns, Want : String;
+                              What : String; X : Adi.Core.Pixel_Type) is
+         begin
+            Adi.Widget.Html_View.Set_Content_Scale (W, Scale);
+            Adi.Widget.Html_View.Set_HTML
+              (W, "<style>:root { font-size: 20px; } body { margin: 0; }"
+                  & " .g { display: grid; font-size: 10px; grid-template-columns: "
+                  & Columns & "; }</style>"
+                  & "<div class='g'><span>first</span><span>" & Want & "</span></div>");
+            Adi.Widget.Build_Items (+W);
+            Assert (abs (Box_Of (Want).X - X) < 0.5, What & ":" & Box_Of (Want).X'Image);
+         end Second_At;
+      begin
+         Second_At (1.0, "5rem 1fr", "remcell", "a rem track is of the root font", 100.0);
+         Second_At (1.0, "3em 1fr", "emcell", "an em track is of the container's font", 30.0);
+         Second_At (2.0, "minmax(0, 60px) 1fr", "fitcell", "a minmax px limit is scaled", 120.0);
+         Second_At (2.0, "60px 1fr", "pxcell", "as a px track is", 120.0);
+         Adi.Widget.Html_View.Set_Content_Scale (W, 1.0);
+      end;
+      New_Line;
+   end Test_Grid_Template_Areas;
+
    procedure Test_Media_Queries is
       W : constant Adi.Widget.Html_View.Html_View_Handle :=
         Adi.Widget.Html_View.Create_Handle;
@@ -4075,6 +4146,7 @@ begin
    Test_Vertical_Align;
    Test_Tables;
    Test_Media_Queries;
+   Test_Grid_Template_Areas;
    Test_Border_Insets_At_Scale;
    Test_Character_References;
    Test_Marker_Beside_Opening_Block;

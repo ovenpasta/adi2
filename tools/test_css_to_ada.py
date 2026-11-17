@@ -1162,6 +1162,94 @@ class TestGenerateStyleRulesAda(unittest.TestCase):
         self.assertIn("1 => (Track_Fr, 1.0)", ada)
         self.assertIn("3 => (Track_Fr, 1.0)", ada)
 
+    def test_grid_template_areas(self):
+        ada = self._gen({"grid-template-areas": "'a a a' \"b ... c\""})
+        self.assertIn("Grid_Template_Areas (\"'a a a' 'b . c'\")", ada)
+        ada = self._gen({"grid-template-areas": "none"})
+        self.assertIn("Grid_Template_Areas (No_Grid_Areas)", ada)
+
+    def test_grid_template_areas_invalid(self):
+        for value in ("'a b' 'b a'", "'a b' 'c'", "a b", "'a b", "'a+b'",
+                      "''", "'a . a'", "'" + " ".join(str(i) for i in range(17)) + "'"):
+            self.assertNotIn("Grid_Template_Areas",
+                             self._gen({"grid-template-areas": value}), value)
+
+    def test_grid_areas_normal_form_matches_ada(self):
+        nf = css_to_ada.grid_areas_normal_form
+        self.assertEqual(nf("'a a' 'b c'"), "a a/b c")
+        self.assertEqual(nf("'  a   b  '\n  'c d'"), "a b/c d")
+        self.assertEqual(nf("'titlebar-cx .' 'titlebar columnEnd'"),
+                         "titlebar-cx ./titlebar columnEnd")
+        self.assertIsNone(nf("'a b' 'b a'"))
+
+    def test_grid_area_name(self):
+        ada = self._gen({"grid-area": "pageContent"})
+        self.assertIn('Grid_Area ("pageContent")', ada)
+        self.assertIn("Grid_Row (Grid_Row_Value (0))", ada)
+        self.assertIn("Grid_Column (Grid_Column_Value (0))", ada)
+        self.assertIn("Grid_Row_Span (Grid_Row_Span_Value (1))", ada)
+        self.assertIn("Grid_Column_Span (Grid_Column_Span_Value (1))", ada)
+
+    def test_grid_area_lines(self):
+        ada = self._gen({"grid-area": "2 / 3 / span 2 / 6"})
+        self.assertIn("Grid_Area (No_Grid_Area)", ada)
+        self.assertIn("Grid_Row (Grid_Row_Value (2))", ada)
+        self.assertIn("Grid_Column (Grid_Column_Value (3))", ada)
+        self.assertIn("Grid_Row_Span (Grid_Row_Span_Value (2))", ada)
+        self.assertIn("Grid_Column_Span (Grid_Column_Span_Value (3))", ada)
+        ada = self._gen({"grid-area": "auto"})
+        self.assertIn("Grid_Row (Grid_Row_Value (0))", ada)
+
+    def test_grid_area_invalid(self):
+        for value in ("span 2 / 1", "1 / 2 / 3 / 4 / 5", "a b", "-1", "2main"):
+            self.assertNotIn("Grid_", self._gen({"grid-area": value}), value)
+
+    def test_grid_template_shorthand(self):
+        ada = self._gen({"grid-template":
+                         "min-content 1fr min-content / 12.25rem minmax(0,1fr)"})
+        self.assertIn("Grid_Rows (Grid_Rows_Value (3))", ada)
+        self.assertIn("Grid_Columns (Grid_Columns_Value (2))", ada)
+        self.assertIn("1 => (Track_Rem, 12.25)", ada)
+        self.assertIn("2 => (Track_Fr, 1.0)", ada)
+        self.assertIn("Grid_Template_Areas (No_Grid_Areas)", ada)
+        ada = self._gen({"grid-template": "none"})
+        self.assertIn("Grid_Columns (Default_Grid_Track_List)", ada)
+        self.assertIn("Grid_Template_Areas (No_Grid_Areas)", ada)
+        for value in ("1fr", "1fr / 1fr / 1fr", "'a' 1fr / 1fr", "1fr / red"):
+            self.assertNotIn("Grid_", self._gen({"grid-template": value}), value)
+
+    def test_grid_text_past_the_limit(self):
+        name = "a" * 5000
+        self.assertEqual(self._gen({"grid-area": name}), "")
+        self.assertNotIn("Grid_Template_Areas",
+                         self._gen({"grid-template-areas": "'" + name + "'"}))
+
+    def test_grid_track_numbers_are_finite(self):
+        for value in ("infem", "nanrem", "infpx", "inffr", "minmax(0, infpx)"):
+            self.assertNotIn("Grid_Columns",
+                             self._gen({"grid-template-columns": value}), value)
+
+    def test_grid_track_tokens(self):
+        ada = self._gen({"grid-template-columns":
+                         "min-content max-content minmax(100px, 2fr) 2em"
+                         " minmax(auto, 30px) repeat(2, minmax(0, 1fr))"})
+        self.assertIn("Count => 7", ada)
+        self.assertIn("1 => (Track_Min_Content, 0.0)", ada)
+        self.assertIn("2 => (Track_Auto, 0.0)", ada)
+        self.assertIn("3 => (Track_Fr, 2.0)", ada)
+        self.assertIn("4 => (Track_Em, 2.0)", ada)
+        self.assertIn("5 => (Track_Fit_Px, 30.0)", ada)
+        self.assertIn("7 => (Track_Fr, 1.0)", ada)
+        ada = self._gen({"grid-template-columns":
+                         "minmax(0, 59.25rem) minmax(10px, 2em) minmax(0, 3pix)"})
+        self.assertIn("1 => (Track_Fit_Rem, 59.25)", ada)
+        self.assertIn("2 => (Track_Fit_Em, 2.0)", ada)
+        self.assertIn("3 => (Track_Fit_Pix, 3.0)", ada)
+        for value in ("minmax(1fr, 2fr)", "minmax(0, minmax(0, 1fr))",
+                      "minmax(10px)", "-2em"):
+            self.assertNotIn("Grid_Columns",
+                             self._gen({"grid-template-columns": value}), value)
+
     def test_grid_template_columns_mixed(self):
         ada = self._gen({"grid-template-columns": "auto auto 1fr"})
         self.assertIn("Grid_Columns (Grid_Columns_Value (3))", ada)
@@ -3149,7 +3237,7 @@ class TestCSSWideKeywords(unittest.TestCase):
         edge fails here whichever pipeline moved it.
         """
         targets = self.ada_wide_targets()
-        self.assertEqual(len(targets), 98)
+        self.assertEqual(len(targets), 101)
         for name, keys in sorted(targets.items()):
             self.assertEqual(self.generated_clear_keys(name), keys, name)
 

@@ -50,7 +50,7 @@ the life of the process.
 of rule sets. What the store holds is a `Rule_Slots` value: the
 properties the rule set names and nothing else, one eight-byte slot each,
 in property order. A rule naming three properties is 24 bytes where the
-`Style_Rules` record is 1,080.
+`Style_Rules` record is 1,096.
 
 A slot is a `CSS_Property`, the part of it the slot carries, whether the
 slot sets or clears, and a `Value_Ref`. A property whose values cascade
@@ -66,7 +66,7 @@ composes past it. The sum does not fold at compile time, so
 on a rule set naming every property.
 
 Three operations walk the list rather than the record, at the three
-properties a rule carries rather than sixty-six fields:
+properties a rule carries rather than sixty-eight fields:
 
 | | |
 |---|---|
@@ -195,7 +195,7 @@ reports and `tests/src/style_handle_test.adb` pins:
 
 | | bytes |
 |---|---|
-| `Style_Rules`, the aggregate | 1,080 |
+| `Style_Rules`, the aggregate | 1,096 |
 | a stored rule set, at the 3.15 properties a rule names | 25 |
 | `State_Rule` | 16 |
 | `Widget_Style` | 4 |
@@ -480,7 +480,7 @@ geometry. `tests/src/style_property_table_test.adb` pins the handle
 comparison against `Adi.CSS_Styles.Layout_Affecting_Diff` property by
 property.
 
-Twenty of the 66 properties stay outside the projection, so the layout
+Twenty of the 68 properties stay outside the projection, so the layout
 entries are a fraction of the style entries.
 
 ### Hashing a resolved style

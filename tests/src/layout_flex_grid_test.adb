@@ -2,6 +2,7 @@ pragma Ada_2022;
 
 with Adi.Core;         use Adi.Core;
 with Adi.CSS_Styles;   use Adi.CSS_Styles;
+with Adi.Grid_Areas;
 with Adi.Layout_Util;  use Adi.Layout_Util;
 with Adi.Widget;       use Adi.Widget;
 with Adi.Widget.Box;   use type Adi.Widget.Box.Box_Handle;
@@ -550,6 +551,223 @@ procedure Layout_Flex_Grid_Test is
       Set_Part_Styles (CH, Parts);
       return CH;
    end Make_Child;
+
+   --  grid-template-areas: the map, items placed by the area they name,
+   --  a box laid out by it, and the min-content, em and rem tracks.
+   procedure Test_Grid_Areas is
+      Map : constant Adi.Grid_Areas.Area_Map :=
+        Adi.Grid_Areas.Read ("head head/nav main/foot foot");
+      R, C, RS, CS : Positive;
+   begin
+      Test_Support.Section ("grid-template-areas");
+      Assert_True (Adi.Grid_Areas.Rows (Map) = 3 and then Adi.Grid_Areas.Columns (Map) = 2,
+                   "the map has the template's rows and columns");
+      Assert_True (Adi.Grid_Areas.Find (Map, "head", R, C, RS, CS)
+                   and then R = 1 and then C = 1 and then RS = 1 and then CS = 2,
+                   "an area spanning a row");
+      Assert_True (Adi.Grid_Areas.Find (Map, "main", R, C, RS, CS)
+                   and then R = 2 and then C = 2 and then RS = 1 and then CS = 1,
+                   "a one-cell area");
+      Assert_True (not Adi.Grid_Areas.Find (Map, "Main", R, C, RS, CS),
+                   "names keep their case");
+      Assert_True (Adi.Grid_Areas.Rows (Adi.Grid_Areas.Read ("a b/b a")) = 0,
+                   "a template that is not one reads as none");
+      Assert_True (Adi.Grid_Areas.Is_Normal ("a ./b b")
+                   and then not Adi.Grid_Areas.Is_Normal ("a  b")
+                   and then not Adi.Grid_Areas.Is_Normal ("a b/c"),
+                   "the normal form is single-spaced and rectangular");
+      declare
+         Tall : constant Adi.Grid_Areas.Area_Map := Adi.Grid_Areas.Read ("a b/a c/a .");
+      begin
+         Assert_True (Adi.Grid_Areas.Find (Tall, "a", R, C, RS, CS)
+                      and then R = 1 and then RS = 3 and then CS = 1,
+                      "an area spanning rows");
+      end;
+
+      --  Items in any order land on their areas; an item naming no area
+      --  of the template is placed as if it named none.
+      declare
+         Container : constant Resolved_Style :=
+           (Display             => Grid,
+            Grid_Columns        => 2,
+            Grid_Column_Tracks  =>
+              (Count  => 2,
+               Tracks => [1 => (Track_Px, 100.0), 2 => (Track_Fr, 1.0), others => <>]),
+            Grid_Template_Areas => Grid_Areas ("head head/nav main/foot foot"),
+            others              => <>);
+         Ctx : constant Grid_Layout_Context :=
+           Make_Grid_Context (Container, (0.0, 0.0, 400.0, 0.0));
+
+         function Item (Area : String) return Grid_Child_Info is
+           (Make_Grid_Child_Info
+              (Ctx, (Grid_Area => Grid_Area (Area), others => <>),
+               Preferred => (10.0, 10.0), Minimum => (0.0, 10.0)));
+
+         Kids : Grid_Child_Info_Array :=
+           [Item ("foot"), Item ("main"), Item ("head"), Item ("nav"), Item ("elsewhere")];
+      begin
+         Assert_True (Ctx.Columns = 2 and then Ctx.Explicit_Rows = 3,
+                      "the areas set the explicit grid");
+         Compute_Grid_Layout (Ctx, Kids);
+         Assert_True (Kids (3).Computed_X = 0.0 and then Kids (3).Computed_Y = 0.0,
+                      "head is first");
+         Assert_Close (Kids (3).Computed_Width, 400.0, "head spans both columns");
+         Assert_Close (Kids (4).Computed_Width, 100.0, "nav is the px column");
+         Assert_Close (Kids (2).Computed_X, 100.0, "main is the second column");
+         Assert_Close (Kids (2).Computed_Width, 300.0, "main takes the fr column");
+         Assert_Close (Kids (2).Computed_Y, Kids (4).Computed_Y, "main sits beside nav");
+         Assert_Close (Kids (1).Computed_Y, 20.0, "foot is the third row");
+         Assert_Close (Kids (5).Computed_Y, 30.0,
+                       "an unknown name is auto-placed, past the areas");
+      end;
+
+      --  Areas wider than the template's columns widen the grid.
+      declare
+         Ctx : constant Grid_Layout_Context :=
+           Make_Grid_Context ((Grid_Columns => 1,
+                               Grid_Template_Areas => Grid_Areas ("a b c"),
+                               others => <>),
+                              (0.0, 0.0, 300.0, 0.0));
+      begin
+         Assert_True (Ctx.Columns = 3, "the areas' columns stand over a smaller template");
+      end;
+
+      --  A box lays its children out by the areas they name.
+      declare
+         Box : constant Widget_Handle := +Adi.Widget.Box.Create_Handle;
+         Side : constant Widget_Handle := Make_Child
+           ((Height => Set (Size (Px (20.0))), others => <>));
+         Body_W : constant Widget_Handle := Make_Child
+           ((Height => Set (Size (Px (20.0))), others => <>));
+      begin
+         Set_Part_Styles
+           (Box, [Main_Part => (Style => Style_Of.Display (Grid)
+                                  .Grid_Columns (Grid_Columns_Value (2))
+                                  .Grid_Columns ((Count  => 2,
+                                                  Tracks => [1 => (Track_Px, 80.0),
+                                                             2 => (Track_Fr, 1.0),
+                                                             others => <>]))
+                                  .Grid_Template_Areas ("'side body'")
+                                  .Build,
+                                Enabled => True),
+                  others => <>]);
+         Set_Part_Styles
+           (Side, [Main_Part => (Style => Style_Of.Height (Size (Px (20.0)))
+                                   .Grid_Area ("side").Build, Enabled => True),
+                   others => <>]);
+         Set_Part_Styles
+           (Body_W, [Main_Part => (Style => Style_Of.Height (Size (Px (20.0)))
+                                     .Grid_Area ("body").Build, Enabled => True),
+                     others => <>]);
+         Set_Geometry (Box, (0.0, 0.0, 300.0, 100.0));
+         Add_Child (Box, Body_W);
+         Add_Child (Box, Side);
+         Layout_Tree (Box);
+         Assert_Close (Get_Geometry (Side).X, 0.0, "a box: the side area is first");
+         Assert_Close (Get_Geometry (Side).Width, 80.0, "a box: the side area's width");
+         Assert_Close (Get_Geometry (Body_W).X, 80.0, "a box: the body area follows");
+         Assert_Close (Get_Geometry (Body_W).Y, Get_Geometry (Side).Y,
+                       "a box: both on one row");
+      end;
+
+      --  min-content sizes to the minimum, not the preferred width; em
+      --  and rem tracks are lengths.
+      declare
+         Ctx : Grid_Layout_Context :=
+           (Container => (0.0, 0.0, 1000.0, 0.0), Columns => 3, others => <>);
+         Kids : Grid_Child_Info_Array :=
+           [1 => (Grid_Column => 1, Grid_Row => 1, Pref_Width => 200.0,
+                  Min_Width => 50.0, others => <>),
+            2 => (Grid_Column => 2, Grid_Row => 1, others => <>),
+            3 => (Grid_Column => 3, Grid_Row => 1, others => <>)];
+         Cols : Adi.Layout_Util.Pixel_Array (1 .. 3);
+      begin
+         Ctx.Column_Tracks :=
+           (Count => 3,
+            Tracks => [1 => (Track_Min_Content, 0.0), 2 => (Track_Em, 2.0),
+                       3 => (Track_Rem, 3.0), others => <>]);
+         Compute_Grid_Layout (Ctx, Kids, Cols);
+         Assert_Close (Cols (1), 50.0, "a min-content column is its content's minimum");
+         Assert_Close (Cols (2), 2.0 * Default_Root_Font_Size_Px, "an em column");
+         Assert_Close (Cols (3), 3.0 * Default_Root_Font_Size_Px, "a rem column");
+      end;
+
+      --  minmax(0, length): the track grows into free space up to its
+      --  length, ahead of fr tracks, and gives way to its neighbours
+      --  down to its items' minimum.
+      declare
+         procedure Check (Width, Item_Min : Pixel_Type; Want_Fit, Want_Side : Pixel_Type;
+                          What : String) is
+            Ctx : Grid_Layout_Context :=
+              (Container => (0.0, 0.0, Width, 0.0), Columns => 3, others => <>);
+            Kids : Grid_Child_Info_Array :=
+              [1 => (Grid_Column => 1, Grid_Row => 1, Min_Width => Item_Min,
+                     Pref_Width => 2000.0, others => <>),
+               2 => (Grid_Column => 2, Grid_Row => 1, Min_Width => 150.0,
+                     Pref_Width => 150.0, others => <>),
+               3 => (Grid_Column => 3, Grid_Row => 1, others => <>)];
+            Cols : Adi.Layout_Util.Pixel_Array (1 .. 3);
+         begin
+            Ctx.Column_Tracks :=
+              (Count => 3,
+               Tracks => [1 => (Track_Fit_Px, 600.0), 2 => (Track_Min_Content, 0.0),
+                          3 => (Track_Fr, 1.0), others => <>]);
+            Compute_Grid_Layout (Ctx, Kids, Cols);
+            Assert_Close (Cols (1), Want_Fit, What & ": the fit track");
+            Assert_Close (Cols (2), 150.0, What & ": the min-content track");
+            Assert_Close (Cols (3), Want_Side, What & ": the fr track takes what is left");
+         end Check;
+      begin
+         Check (1000.0, 0.0, 600.0, 250.0, "room to spare");
+         Check (500.0, 0.0, 350.0, 0.0, "shrunk below its length");
+         Check (300.0, 200.0, 200.0, 0.0, "held at its item's minimum");
+      end;
+
+      --  A min-content track keeps its items' minimum where the preferred
+      --  width floors the other tracks.
+      declare
+         Ctx : Grid_Layout_Context :=
+           (Container => (0.0, 0.0, 1000.0, 0.0), Columns => 2,
+            Use_Preferred_Floor_X => True, others => <>);
+         Kids : Grid_Child_Info_Array :=
+           [1 => (Grid_Column => 1, Grid_Row => 1, Pref_Width => 400.0,
+                  Min_Width => 60.0, others => <>),
+            2 => (Grid_Column => 2, Grid_Row => 1, others => <>)];
+         Cols : Adi.Layout_Util.Pixel_Array (1 .. 2);
+      begin
+         Ctx.Column_Tracks :=
+           (Count => 2, Tracks => [1 => (Track_Min_Content, 0.0), 2 => (Track_Fr, 1.0),
+                                   others => <>]);
+         Compute_Grid_Layout (Ctx, Kids, Cols);
+         Assert_Close (Cols (1), 60.0, "min-content under a preferred floor");
+      end;
+
+      --  Columns the areas add past the track list are auto; the listed
+      --  ones keep their sizes.
+      declare
+         Ctx : constant Grid_Layout_Context :=
+           Make_Grid_Context
+             ((Grid_Columns => 2,
+               Grid_Column_Tracks =>
+                 (Count => 2, Tracks => [1 => (Track_Px, 200.0), 2 => (Track_Fr, 1.0),
+                                         others => <>]),
+               Grid_Template_Areas => Grid_Areas ("a b c"),
+               others => <>),
+              (0.0, 0.0, 600.0, 0.0));
+         Kids : Grid_Child_Info_Array :=
+           [1 => (Grid_Column => 3, Grid_Row => 1, Pref_Width => 50.0, Min_Width => 50.0,
+                  others => <>)];
+         Cols : Adi.Layout_Util.Pixel_Array (1 .. 3);
+      begin
+         Assert_True (Ctx.Column_Tracks.Count = 3
+                      and then Ctx.Column_Tracks.Tracks (3).Kind = Track_Auto,
+                      "an area column past the list is auto");
+         Compute_Grid_Layout (Ctx, Kids, Cols);
+         Assert_Close (Cols (1), 200.0, "the listed px track keeps its size");
+         Assert_Close (Cols (3), 50.0, "the added auto track fits its item");
+         Assert_Close (Cols (2), 350.0, "the fr track takes the rest");
+      end;
+   end Test_Grid_Areas;
 
    procedure Test_Relative_Subtree is
       --  A relative parent's descendants must move with the offset.
@@ -1409,6 +1627,7 @@ begin
 
    --  Position layout tests
    Test_Relative_Subtree;
+   Test_Grid_Areas;
    Test_Relative_Offset_Px;
    Test_Absolute_Basic;
    Test_Absolute_Dual_Inset_Sizing;

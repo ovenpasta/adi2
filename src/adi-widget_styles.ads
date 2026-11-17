@@ -566,6 +566,14 @@ package Adi.Widget_Styles is
      (C : Composer; V : Grid_Columns_Value) return Composer;
    function Grid_Columns (C : Composer; V : Grid_Track_List) return Composer;
    function Grid_Rows (C : Composer; V : Grid_Rows_Value) return Composer;
+   function Grid_Template_Areas
+     (C : Composer; V : Grid_Areas_Value) return Composer;
+   --  The template as a sheet writes it, one quoted string per row:
+   --  "'head head' 'nav main'". One that is not a valid template, or is
+   --  past Max_CSS_Text_Length, names nothing, as Adi.CSS_Parser drops
+   --  the declaration.
+   function Grid_Template_Areas
+     (C : Composer; Template : String) return Composer;
 
    function Align_Self (C : Composer; V : Align_Self_Value) return Composer;
    function Flex_Grow (C : Composer; V : Flex_Grow_Value) return Composer;
@@ -578,6 +586,9 @@ package Adi.Widget_Styles is
      (C : Composer; V : Grid_Column_Span_Value) return Composer;
    function Grid_Row_Span
      (C : Composer; V : Grid_Row_Span_Value) return Composer;
+   function Grid_Area (C : Composer; V : Grid_Area_Value) return Composer;
+   --  The area named Name in the container's grid-template-areas.
+   function Grid_Area (C : Composer; Name : String) return Composer;
 
    function Transition (C : Composer; V : Transition_Spec) return Composer;
 

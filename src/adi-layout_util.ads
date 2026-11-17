@@ -5,6 +5,7 @@ pragma Ada_2022;
 
 with Adi.Core;       use Adi.Core;
 with Adi.CSS_Styles; use Adi.CSS_Styles;
+with Adi.Grid_Areas;
 
 package Adi.Layout_Util is
 
@@ -426,6 +427,8 @@ package Adi.Layout_Util is
       Use_Preferred_Floor_X : Boolean := False;
       Use_Preferred_Floor_Y : Boolean := False;
       Column_Tracks       : Grid_Track_List := Default_Grid_Track_List;
+      --  The container's grid-template-areas, which items name.
+      Areas               : Adi.Grid_Areas.Area_Map := Adi.Grid_Areas.No_Areas;
    end record;
 
    type Grid_Child_Info is record
@@ -473,4 +476,43 @@ package Adi.Layout_Util is
      (Style     : Resolved_Style;
       Preferred : Size_2D;
       Minimum   : Size_2D) return Grid_Child_Info;
+
+   --  The same, an item naming an area of Context's template placed on
+   --  it.
+   function Make_Grid_Child_Info
+     (Context   : Grid_Layout_Context;
+      Style     : Resolved_Style;
+      Preferred : Size_2D;
+      Minimum   : Size_2D) return Grid_Child_Info;
+
+   --  A container's grid-template-areas.
+   function Areas_Of (Style : Resolved_Style) return Adi.Grid_Areas.Area_Map;
+
+   --  The explicit grid of a container: its template's columns and rows,
+   --  or its areas', whichever are more; at least one column.
+   function Grid_Column_Count
+     (Style : Resolved_Style; Areas : Adi.Grid_Areas.Area_Map) return Positive;
+   function Grid_Row_Count
+     (Style : Resolved_Style; Areas : Adi.Grid_Areas.Area_Map) return Natural;
+
+   --  The container's column tracks, as many as its explicit grid has:
+   --  columns its areas add past the track list are auto.
+   function Grid_Tracks
+     (Style : Resolved_Style; Areas : Adi.Grid_Areas.Area_Map) return Grid_Track_List;
+
+   --  An item's lines and spans, from the area of Areas its grid-area
+   --  names, or as they were when it names none there.
+   procedure Place_In_Area
+     (Areas                  : Adi.Grid_Areas.Area_Map;
+      Item                   : Resolved_Style;
+      Column, Row            : in out Natural;
+      Column_Span, Row_Span  : in out Natural);
+
+   --  A definite track's width, in pixels, and whether it is one.
+   function Is_Definite_Track (Spec : Grid_Track_Spec) return Boolean;
+   function Definite_Track_Px (Spec : Grid_Track_Spec) return Pixel_Type;
+
+   --  The most a Track_Fit track grows to, in pixels.
+   function Fit_Track_Limit_Px (Spec : Grid_Track_Spec) return Pixel_Type
+     with Pre => Spec.Kind in Fit_Track_Kind;
 end Adi.Layout_Util;

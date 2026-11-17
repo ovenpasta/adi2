@@ -7,6 +7,8 @@ with Adi.Assets;
 with Adi.CSS_Styles;  use Adi.CSS_Styles;
 with Adi.Layout_Util; use Adi.Layout_Util;
 
+with Adi.Grid_Areas;
+
 package body Adi.Widget.Box is
 
    function Child_At
@@ -146,24 +148,6 @@ package body Adi.Widget.Box is
       end;
    end Build_Items;
 
-   --  A track whose size is a length rather than auto or a flex factor.
-   --  Both resolve here so a pix track sizes and aggregates like a px
-   --  one; only the scaling differs.
-   --
-   --  Written as exhaustive cases without `others` so a new track kind
-   --  is a compile error here rather than a track silently treated as
-   --  indefinite. Two of the three call sites are ifs, which the
-   --  compiler cannot check for us.
-   function Is_Definite_Track (Spec : Grid_Track_Spec) return Boolean is
-     (case Spec.Kind is
-         when Track_Auto | Track_Fr => False,
-         when Track_Px | Track_Pix  => True);
-
-   function Definite_Track_Px (Spec : Grid_Track_Spec) return Pixel_Type is
-     (case Spec.Kind is
-         when Track_Auto | Track_Fr => 0.0,
-         when Track_Px              => Length_To_Px (Px (Spec.Value)),
-         when Track_Pix             => Length_To_Px (Pix (Spec.Value)));
 
    --  How small a child can actually get. Shared with Stack, so both
    --  containers cap and floor a child the same way.
@@ -531,8 +515,9 @@ package body Adi.Widget.Box is
          Result := Make_Size (Main_Sum, Cross_Max, Style.Flex_Direction);
       elsif Style.Display = Grid or else Style.Display = Inline_Grid then
          declare
-            Cols        : constant Natural := Natural'Max (1, Natural (Style.Grid_Columns));
-            Tracks      : constant Grid_Track_List := Style.Grid_Column_Tracks;
+            Areas       : constant Adi.Grid_Areas.Area_Map := Areas_Of (Style);
+            Cols        : constant Natural := Grid_Column_Count (Style, Areas);
+            Tracks      : constant Grid_Track_List := Grid_Tracks (Style, Areas);
             Max_Child_H : Pixel_Type := 0.0;
             Rows        : Natural := 0;
          begin
@@ -573,11 +558,14 @@ package body Adi.Widget.Box is
                                    Min.Width + Margin.Left + Margin.Right;
                                  C  : Natural :=
                                    Natural (Child_Style.Grid_Column);
-                                 R  : constant Natural :=
+                                 R  : Natural :=
                                    Natural (Child_Style.Grid_Row);
                                  CS : Natural :=
                                    Natural (Child_Style.Grid_Column_Span);
+                                 RS : Natural :=
+                                   Natural (Child_Style.Grid_Row_Span);
                               begin
+                                 Place_In_Area (Areas, Child_Style, C, R, CS, RS);
                                  if CS = 0 then
                                     CS := 1;
                                  end if;
@@ -613,8 +601,15 @@ package body Adi.Widget.Box is
                                           Col_Max_W (Sc) := Pixel_Type'Max
                                             (Col_Max_W (Sc),
                                              Eff_W / Pixel_Type (CS));
-                                       elsif Tracks.Tracks (Sc).Kind =
-                                         Track_Fr
+                                       elsif Tracks.Tracks (Sc).Kind in Fit_Track_Kind
+                                       then
+                                          Col_Max_W (Sc) := Pixel_Type'Max
+                                            (Col_Max_W (Sc),
+                                             Pixel_Type'Min
+                                               (Fit_Track_Limit_Px (Tracks.Tracks (Sc)),
+                                                Eff_W / Pixel_Type (CS)));
+                                       elsif Tracks.Tracks (Sc).Kind in
+                                         Track_Fr | Track_Min_Content
                                        then
                                           Col_Max_W (Sc) := Pixel_Type'Max
                                             (Col_Max_W (Sc),
@@ -685,8 +680,8 @@ package body Adi.Widget.Box is
             end if;
 
             if Count > 0 then
-               if Natural (Style.Grid_Rows) > 0 then
-                  Rows := Natural (Style.Grid_Rows);
+               if Grid_Row_Count (Style, Areas) > 0 then
+                  Rows := Grid_Row_Count (Style, Areas);
                else
                   Rows := (Count + Cols - 1) / Cols;
                end if;
@@ -949,8 +944,9 @@ package body Adi.Widget.Box is
          Result := Make_Size (Main_Sum, Cross_Max, Style.Flex_Direction);
       elsif Style.Display = Grid or else Style.Display = Inline_Grid then
          declare
-            Cols   : constant Natural := Natural'Max (1, Natural (Style.Grid_Columns));
-            Tracks : constant Grid_Track_List := Style.Grid_Column_Tracks;
+            Areas  : constant Adi.Grid_Areas.Area_Map := Areas_Of (Style);
+            Cols   : constant Natural := Grid_Column_Count (Style, Areas);
+            Tracks : constant Grid_Track_List := Grid_Tracks (Style, Areas);
             N      : constant Natural := Child_Count (W);
 
             type Child_Min_Info is record
@@ -1000,6 +996,7 @@ package body Adi.Widget.Box is
                               RS : Natural :=
                                 Natural (Child_Style.Grid_Row_Span);
                            begin
+                              Place_In_Area (Areas, Child_Style, C, R, CS, RS);
                               if CS = 0 then
                                  CS := 1;
                               end if;
@@ -1048,8 +1045,8 @@ package body Adi.Widget.Box is
             declare
                Rows : constant Natural :=
                  (if Active_Count = 0 then 0
-                  elsif Natural (Style.Grid_Rows) > 0 then
-                    Natural'Max (Natural (Style.Grid_Rows), Max_Row_End)
+                  elsif Grid_Row_Count (Style, Areas) > 0 then
+                    Natural'Max (Grid_Row_Count (Style, Areas), Max_Row_End)
                   else
                     Natural'Max (1, Max_Row_End));
             begin
@@ -1244,7 +1241,7 @@ overriding procedure Layout (W : in out Box_Widget) is
                            else
                               Children_Info (Positive (I)) :=
                                 Make_Grid_Child_Info
-                                  (Child_Style,
+                                  (Context, Child_Style,
                                    Preferred => Child_Pref,
                                    Minimum   => Child_Min);
                            end if;

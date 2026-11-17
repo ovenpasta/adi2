@@ -157,6 +157,8 @@ package body Adi.Resolved_Styles is
       H := Mix (H, Hash_Type (S.Grid_Row));
       H := Mix (H, Hash_Type (S.Grid_Column_Span));
       H := Mix (H, Hash_Type (S.Grid_Row_Span));
+      H := Mix (H, Hash_Type (S.Grid_Area.Name));
+      H := Mix (H, Hash_Type (S.Grid_Template_Areas.Template));
       H := Add (H, S.Transition);
       return H;
    end Hash;

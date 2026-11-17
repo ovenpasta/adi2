@@ -9,7 +9,7 @@ with Test_Support;   use Test_Support;
 --  Layout_Affecting_Properties for the layout/repaint decision, and the
 --  snap set Interpolate applies below T = 0.5. Neither changed what the
 --  code does, and this test is what says so — the old lists are kept
---  here and every one of the 66 properties is classified against them.
+--  here and every one of the 68 properties is classified against them.
 
 procedure Style_Property_Table_Test is
 
@@ -55,6 +55,7 @@ procedure Style_Property_Table_Test is
       or else L.Grid_Columns      /= R.Grid_Columns
       or else L.Grid_Rows         /= R.Grid_Rows
       or else L.Grid_Column_Tracks /= R.Grid_Column_Tracks
+      or else L.Grid_Template_Areas /= R.Grid_Template_Areas
       or else L.Align_Self        /= R.Align_Self
       or else L.Flex_Grow         /= R.Flex_Grow
       or else L.Flex_Shrink       /= R.Flex_Shrink
@@ -63,9 +64,10 @@ procedure Style_Property_Table_Test is
       or else L.Grid_Column       /= R.Grid_Column
       or else L.Grid_Row          /= R.Grid_Row
       or else L.Grid_Column_Span  /= R.Grid_Column_Span
-      or else L.Grid_Row_Span     /= R.Grid_Row_Span);
+      or else L.Grid_Row_Span     /= R.Grid_Row_Span
+      or else L.Grid_Area         /= R.Grid_Area);
 
-   --  A style that differs from the default in every one of the 66
+   --  A style that differs from the default in every one of the 68
    --  fields, so copying one property's fields out of it is a change
    --  the test can see.
    Contrast : constant Resolved_Style :=
@@ -128,6 +130,7 @@ procedure Style_Property_Table_Test is
       Grid_Column_Tracks  => (Count  => 1,
                               Tracks => [others => (Kind  => Track_Px,
                                                     Value => 20.0)]),
+      Grid_Template_Areas => Grid_Areas ("a b"),
       Align_Self          => Flex_Start,
       Flex_Grow           => 2.0,
       Flex_Shrink         => 3.0,
@@ -137,6 +140,7 @@ procedure Style_Property_Table_Test is
       Grid_Row            => 7,
       Grid_Column_Span    => 2,
       Grid_Row_Span       => 3,
+      Grid_Area           => Grid_Area ("main"),
       Transition          => (Duration   => 0.5,
                               Easing     => Ease_In,
                               Properties => No_Properties));
@@ -153,7 +157,8 @@ procedure Style_Property_Table_Test is
       Prop_Text_Decoration     | Prop_List_Style_Type  |
       Prop_List_Style_Image    | Prop_List_Style_Position |
       Prop_White_Space         | Prop_Text_Overflow    |
-      Prop_Text_Wrap_Mode      | Prop_Object_Fit       | Prop_Object_Position
+      Prop_Text_Wrap_Mode      | Prop_Object_Fit       | Prop_Object_Position |
+      Prop_Grid_Template_Areas | Prop_Grid_Area
         => True,
       others => False];
 
@@ -219,6 +224,7 @@ procedure Style_Property_Table_Test is
       Grid_Column_Tracks  => Set ((Count  => 1,
                                    Tracks => [others => (Kind  => Track_Px,
                                                          Value => 20.0)])),
+      Grid_Template_Areas => Set (Grid_Areas ("a b")),
       Align_Self          => Set (Align_Self_Value'(Flex_Start)),
       Flex_Grow           => Set (Flex_Grow_Value'(2.0)),
       Flex_Shrink         => Set (Flex_Shrink_Value'(3.0)),
@@ -228,6 +234,7 @@ procedure Style_Property_Table_Test is
       Grid_Row            => Set (Grid_Row_Value'(7)),
       Grid_Column_Span    => Set (Grid_Column_Span_Value'(2)),
       Grid_Row_Span       => Set (Grid_Row_Span_Value'(3)),
+      Grid_Area           => Set (Grid_Area ("main")),
       Transition          => Set (Transition_Spec'(Duration   => 0.5,
                                                    Easing     => Ease_In,
                                                    Properties => No_Properties)));

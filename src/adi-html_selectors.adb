@@ -24,10 +24,11 @@ package body Adi.HTML_Selectors is
    -----------
 
    function Parse (Text : String; Result : out Selector) return Boolean is
-      I       : Natural := Text'First;
-      Pending : Combinator := None;
+      I     : Natural := Text'First;
+      --  The last character the sequence being read may use.
+      Limit : Natural := Text'Last;
 
-      function At_End return Boolean is (I > Text'Last);
+      function At_End return Boolean is (I > Limit);
 
       function Skip_Spaces return Boolean is
          Start : constant Natural := I;
@@ -38,16 +39,65 @@ package body Adi.HTML_Selectors is
          return I > Start;
       end Skip_Spaces;
 
-      function Read_Name return String is
-         Start : constant Natural := I;
+      function Is_Hex (C : Character) return Boolean is
+        (C in '0' .. '9' | 'a' .. 'f' | 'A' .. 'F');
+
+      --  A code point as UTF-8.
+      function UTF8 (Code : Natural) return String is
+         function B (V : Natural) return Character is (Character'Val (V));
       begin
-         while not At_End and then Is_Name_Char (Text (I)) loop
-            I := I + 1;
+         if Code < 16#80# then
+            return [B (Code)];
+         elsif Code < 16#800# then
+            return [B (16#C0# + Code / 64), B (16#80# + Code mod 64)];
+         elsif Code < 16#10000# then
+            return [B (16#E0# + Code / 4096), B (16#80# + (Code / 64) mod 64),
+                    B (16#80# + Code mod 64)];
+         elsif Code <= 16#10FFFF# then
+            return [B (16#F0# + Code / 262144), B (16#80# + (Code / 4096) mod 64),
+                    B (16#80# + (Code / 64) mod 64), B (16#80# + Code mod 64)];
+         end if;
+         return UTF8 (16#FFFD#);
+      end UTF8;
+
+      --  A name, its CSS escapes decoded: \: is a colon, \31 a 1.
+      function Read_Name return String is
+         Name : Unbounded_String;
+      begin
+         while not At_End loop
+            if Is_Name_Char (Text (I)) then
+               Append (Name, Text (I));
+               I := I + 1;
+            elsif Text (I) = '\' and then I < Limit then
+               I := I + 1;
+               if Is_Hex (Text (I)) then
+                  declare
+                     Code  : Natural := 0;
+                     Count : Natural := 0;
+                  begin
+                     while not At_End and then Count < 6 and then Is_Hex (Text (I)) loop
+                        Code := Code * 16 + Natural'Value ("16#" & Text (I) & "#");
+                        I := I + 1;
+                        Count := Count + 1;
+                     end loop;
+                     if not At_End and then Is_Space (Text (I)) then
+                        I := I + 1;
+                     end if;
+                     Append (Name, UTF8 (if Code = 0 then 16#FFFD# else Code));
+                  end;
+               else
+                  Append (Name, Text (I));
+                  I := I + 1;
+               end if;
+            else
+               exit;
+            end if;
          end loop;
-         return Text (Start .. I - 1);
+         return To_String (Name);
       end Read_Name;
 
-      --  [name] or [name=value], value an identifier or a quoted string.
+      function Parse_Sequence (R : out Compound_Range) return Boolean;
+
       function Read_Attribute (Into : in out Compound) return Boolean is
          Test : Attribute_Test;
       begin
@@ -126,6 +176,106 @@ package body Adi.HTML_Selectors is
          return True;
       end Read_Attribute;
 
+      --  :is(...), :where(...) or :not(...): the selectors between the
+      --  parentheses, each parsed into Result.Parts. :is and :where pass
+      --  over one they cannot read, as CSS has it; :not cannot.
+      function Read_Function (Kind : Function_Kind; Into : in out Compound) return Boolean is
+         Open  : constant Positive := I;
+         Close : Natural := 0;
+         Depth : Natural := 0;
+         Quote : Character := ' ';
+         F     : Selector_Function := (Kind => Kind, First_Alt => 0, Last_Alt => 0);
+         Saved : constant Natural := Limit;
+      begin
+         declare
+            K : Natural := Open;
+         begin
+            while K <= Limit loop
+               if Text (K) = '\' then
+                  --  An escaped character is part of a name.
+                  K := K + 1;
+               elsif Quote /= ' ' then
+                  if Text (K) = Quote then
+                     Quote := ' ';
+                  end if;
+               elsif Text (K) = '"' or else Text (K) = ''' then
+                  Quote := Text (K);
+               elsif Text (K) = '(' or else Text (K) = '[' then
+                  Depth := Depth + 1;
+               elsif Text (K) = ')' or else Text (K) = ']' then
+                  Depth := Depth - 1;
+                  if Depth = 0 then
+                     Close := K;
+                     exit;
+                  end if;
+               end if;
+               K := K + 1;
+            end loop;
+         end;
+         if Close = 0 then
+            return False;
+         end if;
+
+         declare
+            --  Gathered here and filed together once read: a function
+            --  nested in one of them files its own alternatives first.
+            Mine  : Range_Vectors.Vector;
+            Start : Positive := Open + 1;
+            D     : Natural := 0;
+            Q     : Character := ' ';
+            Escaped : Boolean := False;
+         begin
+            for K in Open + 1 .. Close loop
+               declare
+                  C : constant Character := Text (K);
+               begin
+                  if Escaped then
+                     Escaped := False;
+                  elsif C = '\' then
+                     Escaped := True;
+                  elsif Q /= ' ' then
+                     if C = Q then
+                        Q := ' ';
+                     end if;
+                  elsif C = '"' or else C = ''' then
+                     Q := C;
+                  elsif C = '(' or else C = '[' then
+                     D := D + 1;
+                  elsif (C = ')' or else C = ']') and then D > 0 then
+                     D := D - 1;
+                  elsif (C = ',' and then D = 0) or else K = Close then
+                     declare
+                        R : Compound_Range;
+                     begin
+                        I := Start;
+                        Limit := K - 1;
+                        if Skip_Spaces then
+                           null;
+                        end if;
+                        if not At_End and then Parse_Sequence (R) then
+                           Mine.Append (R);
+                        elsif Kind = Not_Any then
+                           Limit := Saved;
+                           return False;
+                        end if;
+                     end;
+                     Start := K + 1;
+                  end if;
+               end;
+            end loop;
+            F.First_Alt := Natural (Result.Alts.Length) + 1;
+            Result.Alts.Append (Mine);
+            F.Last_Alt := Natural (Result.Alts.Length);
+         end;
+         Limit := Saved;
+         I := Close + 1;
+         if F.Last_Alt < F.First_Alt and then Kind = Not_Any then
+            return False;
+         end if;
+         Into.Functions.Append (F);
+         return True;
+      end Read_Function;
+
       function Read_Pseudo (Into : in out Compound) return Boolean is
       begin
          I := I + 1;
@@ -135,7 +285,16 @@ package body Adi.HTML_Selectors is
          declare
             Name : constant String := Lower (Read_Name);
          begin
-            if Name = "hover" then
+            if not At_End and then Text (I) = '(' then
+               if Name in "is" | "matches" | "any" then
+                  return Read_Function (Is_Any, Into);
+               elsif Name = "where" then
+                  return Read_Function (Where_Any, Into);
+               elsif Name = "not" then
+                  return Read_Function (Not_Any, Into);
+               end if;
+               return False;
+            elsif Name = "hover" then
                Into.Pseudos (Hover) := True;
             elsif Name = "active" then
                Into.Pseudos (Active) := True;
@@ -165,7 +324,7 @@ package body Adi.HTML_Selectors is
          if Text (I) = '*' then
             I := I + 1;
             Named := True;
-         elsif Text (I) in 'a' .. 'z' | 'A' .. 'Z' then
+         elsif Text (I) in 'a' .. 'z' | 'A' .. 'Z' | '\' then
             Into.Tag := To_Unbounded_String (Lower (Read_Name));
             Named := True;
          end if;
@@ -206,53 +365,70 @@ package body Adi.HTML_Selectors is
          return Named;
       end Read_Compound;
 
+      --  Compounds joined by combinators up to Limit, appended to
+      --  Result.Parts together once read, after what they nest, so a
+      --  sequence's compounds stay in one run.
+      function Parse_Sequence (R : out Compound_Range) return Boolean is
+         Seq     : Compound_Vectors.Vector;
+         Pending : Combinator := None;
+      begin
+         R := (0, 0);
+         if Skip_Spaces then
+            null;
+         end if;
+         loop
+            declare
+               C : Compound;
+            begin
+               if not Read_Compound (C) then
+                  return False;
+               end if;
+               C.Joined_By := (if Seq.Is_Empty then None else Pending);
+               Seq.Append (C);
+            end;
+
+            declare
+               Spaced : constant Boolean := Skip_Spaces;
+            begin
+               exit when At_End;
+
+               case Text (I) is
+                  when '>' => Pending := Child;
+                  when '+' => Pending := Next_Sibling;
+                  when '~' => Pending := Later_Sibling;
+                  when others =>
+                     if not Spaced then
+                        return False;
+                     end if;
+                     Pending := Descendant;
+               end case;
+
+               if Pending /= Descendant then
+                  I := I + 1;
+                  if Skip_Spaces then
+                     null;
+                  end if;
+               end if;
+            end;
+         end loop;
+         R.First := Natural (Result.Parts.Length) + 1;
+         Result.Parts.Append (Seq);
+         R.Last := Natural (Result.Parts.Length);
+         return True;
+      end Parse_Sequence;
+
+      Top : Compound_Range;
    begin
       Result := (others => <>);
-      if Skip_Spaces then
-         null;
+      if Parse_Sequence (Top) then
+         Result.Top := Top;
+         Result.Valid := True;
+         return True;
       end if;
-
-      loop
-         declare
-            C : Compound;
-         begin
-            if not Read_Compound (C) then
-               Result := (others => <>);
-               return False;
-            end if;
-            C.Joined_By := (if Result.Parts.Is_Empty then None else Pending);
-            Result.Parts.Append (C);
-         end;
-
-         declare
-            Spaced : constant Boolean := Skip_Spaces;
-         begin
-            exit when At_End;
-
-            case Text (I) is
-               when '>' => Pending := Child;
-               when '+' => Pending := Next_Sibling;
-               when '~' => Pending := Later_Sibling;
-               when others =>
-                  if not Spaced then
-                     Result := (others => <>);
-                     return False;
-                  end if;
-                  Pending := Descendant;
-            end case;
-
-            if Pending /= Descendant then
-               I := I + 1;
-               if Skip_Spaces then
-                  null;
-               end if;
-            end if;
-         end;
-      end loop;
-
-      Result.Valid := True;
-      return True;
+      Result := (others => <>);
+      return False;
    end Parse;
+
 
    -----------------
    -- Specificity --
@@ -263,36 +439,66 @@ package body Adi.HTML_Selectors is
       elsif L.Classes /= R.Classes then L.Classes < R.Classes
       else L.Types < R.Types);
 
-   function Specificity_Of (S : Selector) return Specificity is
+   --  The specificity of the run of compounds R.
+   function Run_Specificity (S : Selector; R : Compound_Range) return Specificity is
       Result : Specificity;
    begin
-      for C of S.Parts loop
-         if Length (C.Id) > 0 then
-            Result.Ids := Result.Ids + 1;
-         end if;
-         Result.Classes := Result.Classes
-           + Natural (C.Classes.Length) + Natural (C.Attributes.Length);
-         for P in Pseudo_Class loop
-            if C.Pseudos (P) then
-               Result.Classes := Result.Classes + 1;
+      for K in R.First .. R.Last loop
+         declare
+            C : Compound renames S.Parts (K);
+         begin
+            if Length (C.Id) > 0 then
+               Result.Ids := Result.Ids + 1;
             end if;
-         end loop;
-         if Length (C.Tag) > 0 then
-            Result.Types := Result.Types + 1;
-         end if;
+            Result.Classes := Result.Classes
+              + Natural (C.Classes.Length) + Natural (C.Attributes.Length);
+            for P in Pseudo_Class loop
+               if C.Pseudos (P) then
+                  Result.Classes := Result.Classes + 1;
+               end if;
+            end loop;
+            if Length (C.Tag) > 0 then
+               Result.Types := Result.Types + 1;
+            end if;
+            --  :is() and :not() weigh as their weightiest selector,
+            --  :where() as nothing.
+            for F of C.Functions loop
+               if F.Kind /= Where_Any then
+                  declare
+                     Most : Specificity;
+                  begin
+                     for A in F.First_Alt .. F.Last_Alt loop
+                        declare
+                           W : constant Specificity := Run_Specificity (S, S.Alts (A));
+                        begin
+                           if Most < W then
+                              Most := W;
+                           end if;
+                        end;
+                     end loop;
+                     Result := (Ids     => Result.Ids + Most.Ids,
+                                Classes => Result.Classes + Most.Classes,
+                                Types   => Result.Types + Most.Types);
+                  end;
+               end if;
+            end loop;
+         end;
       end loop;
       return Result;
-   end Specificity_Of;
+   end Run_Specificity;
+
+   function Specificity_Of (S : Selector) return Specificity is
+     (if S.Valid then Run_Specificity (S, S.Top) else (others => <>));
 
    function Subject_Tag (S : Selector) return String is
-     (if S.Parts.Is_Empty then "" else To_String (S.Parts.Last_Element.Tag));
+     (if not S.Valid then "" else To_String (S.Parts (S.Top.Last).Tag));
 
    function Subject_Id (S : Selector) return String is
-     (if S.Parts.Is_Empty then "" else To_String (S.Parts.Last_Element.Id));
+     (if not S.Valid then "" else To_String (S.Parts (S.Top.Last).Id));
 
    function Subject_Class (S : Selector) return String is
-     (if S.Parts.Is_Empty or else S.Parts.Last_Element.Classes.Is_Empty then ""
-      else To_String (S.Parts.Last_Element.Classes.First_Element));
+     (if not S.Valid or else S.Parts (S.Top.Last).Classes.Is_Empty then ""
+      else To_String (S.Parts (S.Top.Last).Classes.First_Element));
 
    function Is_Dynamic (S : Selector) return Boolean is
      (for some C of S.Parts => C.Pseudos (Hover) or else C.Pseudos (Active));
@@ -353,8 +559,11 @@ package body Adi.HTML_Selectors is
       end case;
    end Value_Matches;
 
+   function Matches_From
+     (S : Selector; First, K : Positive; D : Document'Class; E : Positive) return Boolean;
+
    function Compound_Matches
-     (C : Compound; D : Document'Class; E : Positive) return Boolean is
+     (S : Selector; C : Compound; D : Document'Class; E : Positive) return Boolean is
    begin
       if Length (C.Tag) > 0 and then Lower (D.Tag_Of (E)) /= To_String (C.Tag) then
          return False;
@@ -404,6 +613,22 @@ package body Adi.HTML_Selectors is
          end;
       end if;
 
+      for F of C.Functions loop
+         declare
+            Any : Boolean := False;
+         begin
+            for A in F.First_Alt .. F.Last_Alt loop
+               if Matches_From (S, S.Alts (A).First, S.Alts (A).Last, D, E) then
+                  Any := True;
+                  exit;
+               end if;
+            end loop;
+            if Any = (F.Kind = Not_Any) then
+               return False;
+            end if;
+         end;
+      end loop;
+
       return True;
    end Compound_Matches;
 
@@ -411,14 +636,14 @@ package body Adi.HTML_Selectors is
    --  elements its combinator reaches. Matched right to left, as browsers
    --  do: the last compound is the most selective.
    function Matches_From
-     (S : Selector; K : Positive; D : Document'Class; E : Positive) return Boolean
+     (S : Selector; First, K : Positive; D : Document'Class; E : Positive) return Boolean
    is
       C : Compound renames S.Parts (K);
       P : Natural;
    begin
-      if not Compound_Matches (C, D, E) then
+      if not Compound_Matches (S, C, D, E) then
          return False;
-      elsif K = 1 then
+      elsif K = First then
          return True;
       end if;
 
@@ -427,14 +652,14 @@ package body Adi.HTML_Selectors is
             return True;
          when Child =>
             P := D.Parent_Of (E);
-            return P /= 0 and then Matches_From (S, K - 1, D, P);
+            return P /= 0 and then Matches_From (S, First, K - 1, D, P);
          when Next_Sibling =>
             P := D.Previous_Sibling_Of (E);
-            return P /= 0 and then Matches_From (S, K - 1, D, P);
+            return P /= 0 and then Matches_From (S, First, K - 1, D, P);
          when Descendant =>
             P := D.Parent_Of (E);
             while P /= 0 loop
-               if Matches_From (S, K - 1, D, P) then
+               if Matches_From (S, First, K - 1, D, P) then
                   return True;
                end if;
                P := D.Parent_Of (P);
@@ -443,7 +668,7 @@ package body Adi.HTML_Selectors is
          when Later_Sibling =>
             P := D.Previous_Sibling_Of (E);
             while P /= 0 loop
-               if Matches_From (S, K - 1, D, P) then
+               if Matches_From (S, First, K - 1, D, P) then
                   return True;
                end if;
                P := D.Previous_Sibling_Of (P);
@@ -454,8 +679,6 @@ package body Adi.HTML_Selectors is
 
    function Matches
      (S : Selector; D : Document'Class; E : Positive) return Boolean is
-     (S.Valid
-      and then not S.Parts.Is_Empty
-      and then Matches_From (S, Positive (S.Parts.Last_Index), D, E));
+     (S.Valid and then Matches_From (S, S.Top.First, S.Top.Last, D, E));
 
 end Adi.HTML_Selectors;

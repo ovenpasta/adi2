@@ -2039,8 +2039,114 @@ def parse_border_shorthand_components(
     return width, style, color
 
 
+def parse_flex_shorthand(value: str):
+    """flex as (grow, shrink, basis) with basis "auto", "content" or a
+    parsed length; None when it is not one. Adi.CSS_Parser reads the same:
+    none, auto, or grow [shrink] and a basis in either order; an omitted
+    shrink is 1, an omitted basis 0 after a grow, and a basis alone grows
+    and shrinks by 1."""
+    low = value.strip().lower()
+    if low == "none":
+        return (0.0, 0.0, "auto")
+    if low == "auto":
+        return (1.0, 1.0, "auto")
+    tokens = split_css_whitespace_tokens(value)
+    if not 1 <= len(tokens) <= 3:
+        return None
+    grow, shrink, basis = 1.0, 1.0, None
+    numbers = 0
+    last_was_number = False
+    for tok in tokens:
+        after_number, last_was_number = last_was_number, False
+        number = None
+        if numbers == 0 or (numbers == 1 and after_number):
+            try:
+                number = _finite(tok)
+            except ValueError:
+                number = None
+        if number is not None:
+            if number < 0.0:
+                return None
+            if numbers == 0:
+                grow = number
+            else:
+                shrink = number
+            numbers += 1
+            last_was_number = True
+        elif basis is None and tok.lower() in ("auto", "content"):
+            basis = tok.lower()
+        elif basis is None and parse_length(tok):
+            basis = parse_length(tok)
+        else:
+            return None
+    if basis is None:
+        if numbers == 0:
+            return None
+        basis = parse_length("0px")
+    return (grow, shrink, basis)
+
+
+def _drop_at_rules(css: str, diagnostics: list) -> str:
+    """The sheet without its at-rules (@media, @supports, @import, ...),
+    each reported: outside a widget stylesheet's grammar, as
+    Adi.CSS_Parser has it. A block goes with the blocks nested in it, a
+    statement to its ';'."""
+    out = []
+    i = 0
+    n = len(css)
+    while i < n:
+        #  Only where a rule could start: at the top level, between rules.
+        j = i
+        while j < n and css[j].isspace():
+            j += 1
+        if j < n and css[j] == "@":
+            brace = css.find("{", j)
+            semi = css.find(";", j)
+            if semi >= 0 and (brace < 0 or semi < brace):
+                stop = semi
+                head = css[j:semi]
+            elif brace < 0:
+                stop = n - 1
+                head = css[j:]
+            else:
+                depth = 0
+                stop = n - 1
+                for k in range(brace, n):
+                    if css[k] == "{":
+                        depth += 1
+                    elif css[k] == "}":
+                        depth -= 1
+                        if depth == 0:
+                            stop = k
+                            break
+                head = css[j:brace]
+            diagnostics.append(CssDiagnostic(
+                code="unsupported-at-rule",
+                message=f"'{head.strip()}' is outside a widget stylesheet's grammar;"
+                        " it is dropped",
+                selector=head.strip()))
+            i = stop + 1
+            continue
+        #  A rule: copied through its closing brace.
+        close = css.find("}", j)
+        if close < 0:
+            out.append(css[i:])
+            break
+        out.append(css[i:close + 1])
+        i = close + 1
+    return "".join(out)
+
+
+def strip_important(value: str) -> str:
+    """A value without its "!important": a widget sheet reads the
+    declaration and has no use for its importance, as Adi.CSS_Parser."""
+    m = re.search(r"!\s*important\s*$", value, re.IGNORECASE)
+    return value[:m.start()].strip() if m else value
+
+
 def set_css_property(properties: dict[str, str], name: str, value: str) -> None:
     """Set/override a CSS property while preserving declaration order semantics."""
+    value = strip_important(value)
     # Python dict updates keep the original key position. For CSS cascade semantics
     # (especially shorthand/longhand interactions), move existing keys to the end
     # when overridden so later declarations are emitted later.
@@ -2224,6 +2330,13 @@ def validate_property_value(property_name: str, value: str) -> bool:
         return lengths is not None and 1 <= len(lengths) <= 4
     if validator == "margin-side":
         return low == "auto" or parse_length(value) is not None
+    if validator == "margin-pair":
+        parts = split_css_whitespace_tokens(value)
+        return (1 <= len(parts) <= 2
+                and all(_parse_margin_token(t) is not None for t in parts))
+    if validator == "length-pair":
+        parts = split_css_whitespace_tokens(value)
+        return 1 <= len(parts) <= 2 and all(parse_length(t) for t in parts)
     if validator == "box-1-4-margin":
         tokens = parse_margin_box_values(value)
         return tokens is not None and 1 <= len(tokens) <= 4
@@ -2317,6 +2430,8 @@ def validate_property_value(property_name: str, value: str) -> bool:
             return False
         rows, cols = value.split("/")
         return parse_grid_tracks(rows) is not None and parse_grid_tracks(cols) is not None
+    if validator == "flex":
+        return parse_flex_shorthand(value) is not None
     if validator == "grid-line-start":
         return parse_grid_line_start(value) is not None
     if validator in ("grid-column-end", "grid-row-end"):
@@ -2670,11 +2785,13 @@ def parse_stylesheet_with_diagnostics(
         preprocess_custom_properties_with_metadata(css_content)
     )
     diagnostics.extend(var_diagnostics)
+    css_content = _drop_at_rules(css_content, diagnostics)
 
     rules: list[ParsedRule] = []
 
     validated_root_properties: dict[str, str] = {}
     for raw_name, prop_value in root_properties.items():
+        prop_value = strip_important(prop_value)
         if not is_supported_property(raw_name):
             diagnostics.append(
                 CssDiagnostic(
@@ -2733,7 +2850,21 @@ def parse_stylesheet_with_diagnostics(
             properties: dict[str, str] = {}
             for prop_match in re.finditer(r'([\w-]+)\s*:\s*([^;]+);?', properties_str):
                 raw_name = prop_match.group(1).strip().lower()
-                prop_value = prop_match.group(2).strip()
+                written_value = prop_match.group(2).strip()
+                prop_value = strip_important(written_value)
+                if prop_value != written_value:
+                    #  Adi.CSS_Parser reports the same at runtime.
+                    diagnostics.append(
+                        CssDiagnostic(
+                            code="important-ignored",
+                            message=(f"!important for '{raw_name}' has no effect in a"
+                                     " widget stylesheet; the declaration applies"
+                                     " without it"),
+                            selector=selector_text,
+                            property_name=raw_name,
+                            property_value=written_value,
+                        )
+                    )
 
                 if not is_supported_property(raw_name):
                     diagnostics.append(
@@ -2996,6 +3127,11 @@ INITIAL_GROUPS: dict[str, tuple[str, Optional[int]]] = {
 for _index, _edge in enumerate(("top", "right", "bottom", "left")):
     INITIAL_GROUPS[f"padding-{_edge}"] = ("padding", _index)
     INITIAL_GROUPS[f"margin-{_edge}"] = ("margin", _index)
+INITIAL_GROUPS["margin-block"] = ("margin", (0, 2))
+INITIAL_GROUPS["margin-inline"] = ("margin", (3, 1))
+INITIAL_GROUPS["padding-block"] = ("padding", (0, 2))
+INITIAL_GROUPS["padding-inline"] = ("padding", (3, 1))
+for _edge, _index in (("top", 0), ("right", 1), ("bottom", 2), ("left", 3)):
     INITIAL_GROUPS[f"border-{_edge}-width"] = ("border-width", _index)
     INITIAL_GROUPS[f"border-{_edge}-style"] = ("border-style", _index)
     INITIAL_GROUPS[f"border-{_edge}-color"] = ("border-color", _index)
@@ -3046,6 +3182,8 @@ INITIAL_CLEARS: dict[str, list[str]] = {
     "align-items": ["Clear (Prop_Align_Items)"],
     "align-self": ["Clear (Prop_Align_Self)"],
     "align-content": ["Clear (Prop_Align_Content)"],
+    "flex": ["Clear (Prop_Flex_Grow)", "Clear (Prop_Flex_Shrink)",
+             "Clear (Prop_Flex_Basis)"],
     "flex-grow": ["Clear (Prop_Flex_Grow)"],
     "flex-shrink": ["Clear (Prop_Flex_Shrink)"],
     "flex-basis": ["Clear (Prop_Flex_Basis)"],
@@ -3242,6 +3380,11 @@ GENERATED_PROPERTY_NAMES = {
     "grid-column",
     "grid-row",
     "grid-area",
+    "flex",
+    "margin-block",
+    "margin-inline",
+    "padding-block",
+    "padding-inline",
     "grid-template",
     "grid-template-areas",
     "grid-column-start",
@@ -3349,6 +3492,10 @@ def generate_style_chain_ada(properties: dict[str, str]) -> list[str]:
     def clear_sides(sides, index):
         if index is None:
             return [INITIAL, INITIAL, INITIAL, INITIAL]
+        if isinstance(index, tuple):
+            for one in index:
+                sides = clear_sides(sides, one)
+            return sides
         if sides is None:
             sides = [None, None, None, None]
         sides[index] = INITIAL
@@ -3462,6 +3609,21 @@ def generate_style_chain_ada(properties: dict[str, str]) -> list[str]:
             tokens = parse_margin_box_values(value)
             if tokens:
                 margin_sides = _margin_tokens_to_four(tokens)
+        elif prop in ("margin-block", "margin-inline"):
+            #  start [end], for left-to-right horizontal text.
+            parts = split_css_whitespace_tokens(value)
+            toks = [_parse_margin_token(t) for t in parts]
+            if 1 <= len(toks) <= 2 and all(t is not None for t in toks):
+                first, second = (0, 2) if prop == "margin-block" else (3, 1)
+                ensure_margin_sides()[first] = toks[0]
+                ensure_margin_sides()[second] = toks[-1]
+        elif prop in ("padding-block", "padding-inline"):
+            parts = split_css_whitespace_tokens(value)
+            lens = [parse_length(t) for t in parts]
+            if 1 <= len(lens) <= 2 and all(lens):
+                first, second = (0, 2) if prop == "padding-block" else (3, 1)
+                ensure_padding_sides()[first] = lens[0]
+                ensure_padding_sides()[second] = lens[-1]
         elif prop == "margin-top":
             tok = _parse_margin_token(value)
             if tok is not None:
@@ -3897,6 +4059,21 @@ def generate_style_chain_ada(properties: dict[str, str]) -> list[str]:
                 pass
         
         # Flex basis
+        elif prop == "flex":
+            parsed_flex = parse_flex_shorthand(value)
+            if parsed_flex is None:
+                continue
+            grow, shrink, basis = parsed_flex
+            fields.append(f"Flex_Grow ({format_float(grow)})")
+            fields.append(f"Flex_Shrink ({format_float(shrink)})")
+            if basis == "auto":
+                fields.append("Flex_Basis (Auto_Basis)")
+            elif basis == "content":
+                fields.append("Flex_Basis (Content_Basis)")
+            else:
+                fields.append(f"Flex_Basis (Basis ({generate_length_ada(basis)}))")
+            continue
+
         elif prop == "flex-basis":
             if value.lower() == "auto":
                 ada_field = "Flex_Basis (Auto_Basis)"

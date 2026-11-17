@@ -199,7 +199,6 @@ begin
    Rejects ("   ");
    Rejects ("p::before");
    Rejects ("a:nth-child(2)");
-   Rejects ("p:not(.x)");
    Rejects ("> p");
    Rejects ("p >");
    Rejects ("p..x");
@@ -213,6 +212,31 @@ begin
    Assert (Weight ("a:hover") = (Ids => 0, Classes => 1, Types => 1), "a:hover is 0,1,1");
    Assert (Weight ("a[href].x") = (Ids => 0, Classes => 2, Types => 1), "an attribute counts as a class");
    Assert (Weight ("*") = (Ids => 0, Classes => 0, Types => 0), "* is 0,0,0");
+   Assert (Weight ("p:is(.x, #a)") = (Ids => 1, Classes => 0, Types => 1),
+           ":is weighs as its weightiest selector");
+   Assert (Weight ("p:not(.x)") = (Ids => 0, Classes => 1, Types => 1), ":not weighs as its selector");
+   Assert (Weight (":where(#a .b) p") = (Ids => 0, Classes => 0, Types => 1), ":where weighs nothing");
+
+   Section (":is, :where, :not");
+   Expect ("p:not(.first)", 6, True);
+   Expect ("p:not(.first)", 4, False);
+   Expect ("p:not(.x, .second)", 6, False);
+   Expect (":is(p, li)", 8, True);
+   Expect (":is(p, li)", 3, False);
+   Expect (":where(div p) a", 5, True);
+   Expect ("div :is(.second, a)", 6, True);
+   Expect (":is(ul > li)", 9, True);
+   Expect (":is(:nth-child(2), .first)", 4, True);
+   Expect ("p:is(.second:not(.extra))", 6, False);
+   Rejects ("p:not(:nth-child(2))");
+   Rejects ("p:not()");
+   Rejects ("p:is(.x");
+
+   Section ("escapes");
+   Expect (".second.\65 xtra", 6, True);
+   Expect (".fir\st", 4, True);
+   Expect (":is(.fir\st, .x\))", 4, True);
+   Expect ("\70 .first", 4, True);
    Assert (Weight ("p") < Weight (".x"), "a class outweighs a type");
    Assert (Weight (".x .y .z") < Weight ("#a"), "an id outweighs any number of classes");
    Assert (not (Weight ("p") < Weight ("p")), "equal is not less");

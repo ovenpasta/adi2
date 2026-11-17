@@ -18,7 +18,7 @@ with Adi.Window;
 --  Max_Page_Pixels at most; a secure page loads nothing over http.
 package Browser_Session is
 
-   Max_Stylesheets : constant := 16;
+   Max_Stylesheets : constant := 64;
    Max_Images      : constant := 64;
    Max_Page_Bytes  : constant := 64 * 2**20;
    --  The most pixels a page's images may decode to, all together.

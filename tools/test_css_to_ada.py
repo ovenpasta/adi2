@@ -1262,6 +1262,59 @@ class TestGenerateStyleRulesAda(unittest.TestCase):
                             ("grid-template-columns", "repeat(99999999999, 1fr)")):
             self.assertEqual(self._gen({prop: value}), "", (prop, value))
 
+    def test_logical_sides(self):
+        from css_spec import canonical_property_name
+        self.assertEqual(canonical_property_name("margin-inline-start"), "margin-left")
+        self.assertEqual(canonical_property_name("padding-block-end"), "padding-bottom")
+        ada = self._gen({"padding-block": "1px 2px", "padding-inline": "3px"})
+        self.assertIn("Padding (CSS_Box (Px (1.0), Px (3.0), Px (2.0), Px (3.0)))", ada)
+        ada = self._gen({"margin-inline": "auto"})
+        self.assertIn("Margin", ada)
+        for prop, bad in (("padding-block", "1px 2px 3px"), ("margin-inline", "red")):
+            self.assertEqual(self._gen({prop: bad}), "", (prop, bad))
+
+    def test_at_rules_are_dropped_and_reported(self):
+        rules, diags = css_to_ada.parse_css_with_diagnostics(
+            "@media (min-width: 1px) { .m { order: 2; } } .n { order: 3; }"
+            " @import url(x.css); .o { order: 4; }")
+        names = [r.selector.name for r in rules]
+        self.assertEqual(names, ["n", "o"])
+        self.assertEqual([d.code for d in diags], ["unsupported-at-rule"] * 2)
+
+    def test_important_raises_no_diagnostic(self):
+        _, diags = css_to_ada.parse_css_with_diagnostics(
+            ".a { color: red !important; display: initial !important; }")
+        self.assertFalse([d for d in diags if d.code == "invalid-property-value"],
+                         [d.message for d in diags])
+        ignored = [d for d in diags if d.code == "important-ignored"]
+        self.assertEqual([d.property_name for d in ignored], ["color", "display"])
+
+    def test_flex_shorthand(self):
+        def gen(v):
+            return self._gen({"flex": v})
+        self.assertIn("Flex_Grow (1.0)", gen("1"))
+        self.assertIn("Flex_Shrink (1.0)", gen("1"))
+        self.assertIn("Flex_Basis (Basis (Px (0.0)))", gen("1"))
+        self.assertIn("Flex_Grow (0.0)", gen("none"))
+        self.assertIn("Flex_Basis (Auto_Basis)", gen("none"))
+        self.assertIn("Flex_Shrink (3.0)", gen("2 3"))
+        self.assertIn("Flex_Basis (Basis (Px (10.0)))", gen("10px"))
+        self.assertIn("Flex_Grow (1.0)", gen("10px"))
+        self.assertIn("Flex_Basis (Basis (Px (20.0)))", gen("2 1 20px"))
+        self.assertIn("Flex_Grow (2.0)", gen("20px 2"))
+        self.assertIn("Flex_Basis (Content_Basis)", gen("1 content"))
+        for bad in ("-1", "1 2 3 4", "red", "1 10px 2", "10px 20px", "infpx"):
+            self.assertEqual(gen(bad), "", bad)
+
+    def test_important_is_read_and_ignored(self):
+        self.assertEqual(css_to_ada.strip_important("none !important"), "none")
+        self.assertEqual(css_to_ada.strip_important("none!IMPORTANT"), "none")
+        self.assertEqual(css_to_ada.strip_important("none ! important "), "none")
+        self.assertEqual(css_to_ada.strip_important("none"), "none")
+        props = {}
+        css_to_ada.set_css_property(props, "display", "none!important")
+        self.assertEqual(props["display"], "none")
+
     def test_grid_gap_aliases(self):
         from css_spec import canonical_property_name
         self.assertEqual(canonical_property_name("grid-gap"), "gap")
@@ -3178,7 +3231,13 @@ class TestCSSWideKeywords(unittest.TestCase):
                 r"(?:(?:Edge_Part|Corner_Part)\s*\(\s*(\w+)\s*\)|(\w+))\s*\)",
                 value)
             side = re.search(r"Side_Of\s*\(\s*(\w+)\s*\)", value)
-            if whole:
+            parts = re.search(
+                r"Parts_Of\s*\(\s*(Prop_\w+)\s*,\s*Edge_Part\s*\(\s*(\w+)\s*\)"
+                r"\s*,\s*Edge_Part\s*\(\s*(\w+)\s*\)\s*\)", value)
+            if parts:
+                keys = {(parts.group(1), parts.group(2)),
+                        (parts.group(1), parts.group(3))}
+            elif whole:
                 keys = {(prop.strip(), None)
                         for prop in whole.group(1).split(",")}
             elif part:
@@ -3287,7 +3346,7 @@ class TestCSSWideKeywords(unittest.TestCase):
         edge fails here whichever pipeline moved it.
         """
         targets = self.ada_wide_targets()
-        self.assertEqual(len(targets), 108)
+        self.assertEqual(len(targets), 121)
         for name, keys in sorted(targets.items()):
             self.assertEqual(self.generated_clear_keys(name), keys, name)
 

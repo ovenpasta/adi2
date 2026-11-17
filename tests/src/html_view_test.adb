@@ -2460,6 +2460,42 @@ procedure Html_View_Test is
          Assert (Red_Borders >= 1, "an inherited border colour is the parent's");
       end;
 
+      --  !important wins over a more specific rule and over the style
+      --  attribute; [x-cloak] hides, as Tailwind pages expect.
+      Adi.Widget.Html_View.Set_HTML
+        (W, "<style>body { margin: 0; line-height: 1.0; } p { margin: 0; }"
+            & " .big { font-size: 40px !important; } #k.big { font-size: 10px; }"
+            & " [x-cloak] { display: none!important; } .show { display: block; }</style>"
+            & "<p id='k' class='big' style='font-size: 12px'>importanttext</p>"
+            & "<p class='show' x-cloak>cloaktext</p>");
+      Adi.Widget.Build_Items (+W);
+      Assert (Find_Text_Item_Index (W, "importanttext") > 0
+              and then Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, "importanttext")).Geometry.Height > 30.0,
+              "!important beats specificity and the style attribute");
+      Assert (Find_Text_Item_Index (W, "cloaktext") = 0, "display: none!important hides");
+      Adi.Widget.Html_View.Set_HTML
+        (W, "<style>body { margin: 0; line-height: 1.0; } p { margin: 0; }"
+            & " p { font-size: 40px !important; }</style>"
+            & "<p style='font-size: 10px !important'>inlinewins</p>");
+      Adi.Widget.Build_Items (+W);
+      Assert (Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, "inlinewins")).Geometry.Height < 20.0,
+              "an !important style attribute beats an !important rule");
+
+      --  Tailwind's pattern: an escaped class name under a media query
+      --  undoes a utility, and :where/:not narrow a rule.
+      Adi.Widget.Html_View.Set_HTML
+        (W, "<style>.hidden { display: none } @media (min-width: 48rem) { .md\:block { display: block } }"
+            & " :where(p):not(.keep) { display: none }</style>"
+            & "<div class='hidden md:block'>wideonly</div><p class='keep'>keptpara</p><p>droppara</p>");
+      Adi.Widget.Build_Items (+W);
+      Assert (Find_Text_Item_Index (W, "wideonly") = 0, "a utility hides below the breakpoint");
+      Assert (Find_Text_Item_Index (W, "keptpara") > 0 and then Find_Text_Item_Index (W, "droppara") = 0,
+              ":where and :not select as written");
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 1000.0, Height => 400.0));
+      Adi.Widget.Build_Items (+W);
+      Assert (Find_Text_Item_Index (W, "wideonly") > 0, "an escaped class name matches past the breakpoint");
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
+
       --  A hidden body paints no canvas; a visible child still shows.
       Adi.Widget.Html_View.Set_HTML
         (W, "<style>body { visibility: hidden; background: red; }</style>"

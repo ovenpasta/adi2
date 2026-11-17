@@ -196,6 +196,10 @@ package Adi.CSS_Parser is
    function Written_Rules (Sheet : Rule_Sheet; Index : Positive)
      return Adi.CSS_Styles.Style_Rules
      with Pre => Index <= Written_Count (Sheet);
+   --  Whether the rule holds a block's !important declarations, which
+   --  follow the rest of its block as a rule of their own.
+   function Written_Important (Sheet : Rule_Sheet; Index : Positive) return Boolean
+     with Pre => Index <= Written_Count (Sheet);
 
 private
 

@@ -2884,6 +2884,71 @@ procedure Css_Parser_Test is
       end;
       Bad ("grid-column-start: 99999999999");
       Bad ("grid-row-end: span 99999999999");
+      declare
+         S : constant Resolved_Style := Load ("display: flex !important; order: 3!IMPORTANT;");
+      begin
+         Test_Support.Assert (Dropped = 0 and then S.Display = Flex and then S.Order = 3,
+                              "a widget sheet reads !important declarations");
+      end;
+      declare
+         procedure Flex (Value : String; G, Sh : Float; B : Flex_Basis_Value) is
+            S : constant Resolved_Style := Load ("flex: " & Value & ";");
+         begin
+            Test_Support.Assert
+              (Dropped = 0 and then Float (S.Flex_Grow) = G and then Float (S.Flex_Shrink) = Sh
+               and then S.Flex_Basis = B,
+               "flex: " & Value);
+         end Flex;
+      begin
+         Flex ("1", 1.0, 1.0, Basis (Px (0.0)));
+         Flex ("none", 0.0, 0.0, Auto_Basis);
+         Flex ("auto", 1.0, 1.0, Auto_Basis);
+         Flex ("2 3", 2.0, 3.0, Basis (Px (0.0)));
+         Flex ("10px", 1.0, 1.0, Basis (Px (10.0)));
+         Flex ("2 1 20px", 2.0, 1.0, Basis (Px (20.0)));
+         Flex ("20px 2", 2.0, 1.0, Basis (Px (20.0)));
+         Flex ("1 content", 1.0, 1.0, Content_Basis);
+         Flex ("1 2 3", 1.0, 2.0, Basis (Px (3.0)));
+      end;
+      Bad ("flex: -1");
+      Bad ("flex: 1 2 3 4");
+      Bad ("flex: red");
+      Bad ("flex: 1 10px 2");
+      Bad ("flex: 10px 20px");
+      declare
+         S : constant Resolved_Style := Load
+           ("padding-block: 1px 2px; padding-inline: 3px; margin-inline-start: auto;"
+            & " margin-block-end: 7px; padding-inline-end: 9px;");
+         P : constant Edge_Pixels := Adi.Layout_Util.Get_Padding_Px (S);
+      begin
+         Test_Support.Assert
+           (Dropped = 0 and then P.Top = 1.0 and then P.Bottom = 2.0
+            and then P.Left = 3.0 and then P.Right = 9.0,
+            "logical padding maps to the physical sides");
+         Test_Support.Assert (Adi.Layout_Util.Get_Margin_Px (S).Bottom = 7.0,
+                              "margin-block-end is the bottom");
+      end;
+      Bad ("padding-block: 1px 2px 3px");
+      Bad ("margin-inline: red");
+      --  @media in a widget sheet is reported, not quietly taken.
+      declare
+         OK_M : Boolean;
+      begin
+         Adi.CSS_Parser.Testing.Reset_Reports;
+         Adi.CSS_Parser.Load_String
+           (Sheet, "@media (min-width: 1px) { .m { order: 2; } } .n { order: 3; }", OK_M);
+         Test_Support.Assert
+           (OK_M and then Natural (Adi.CSS_Parser.Testing.Skipped_Selector_Count) = 1,
+            "@media in a widget sheet is reported");
+         Test_Support.Assert
+           (Compute_Resolved (Adi.CSS_Parser.Styles_For_Class (Sheet, "n") (Main_Part).Style,
+                              No_States, No_States).Order = 3,
+            "and the rule after it stands");
+         Test_Support.Assert
+           (Compute_Resolved (Adi.CSS_Parser.Styles_For_Class (Sheet, "m") (Main_Part).Style,
+                              No_States, No_States).Order /= 2,
+            "and none inside it applies");
+      end;
       Bad ("grid-row-end: -1");
       Bad ("grid-column-end: 3");
       Bad ("grid-column-start: 0");

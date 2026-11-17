@@ -26,3 +26,6 @@ u, ins { text-decoration: underline; }
 td, th { padding: 1px; }
 th { font-weight: 700; text-align: center; }
 caption { text-align: center; }
+
+/* The hidden attribute, as browsers have it. */
+[hidden] { display: none; }

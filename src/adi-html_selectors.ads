@@ -13,9 +13,11 @@ private with Ada.Strings.Unbounded;
 --  child (>), next sibling (+) and later sibling (~). A compound is a
 --  type selector or *, then any of .class, #id, [attr], [attr=value] (and
 --  ~=, |=, ^=, $= and *= in place of =) and
---  the pseudo-classes :hover, :active, :link, :visited, :first-child and
---  :last-child. Names match case-insensitively. A pseudo-element or any
---  other pseudo-class makes the selector one that matches nothing.
+--  the pseudo-classes :hover, :active, :link, :visited, :first-child,
+--  :last-child, :is(), :where() and :not(). Names match
+--  case-insensitively, CSS escapes decoded. A pseudo-element or any other
+--  pseudo-class makes the selector one that matches nothing; :is() and
+--  :where() pass over a selector of theirs outside the grammar.
 package Adi.HTML_Selectors is
 
    type Selector is private;
@@ -93,6 +95,17 @@ private
    package Attribute_Vectors is new Ada.Containers.Vectors
      (Index_Type => Positive, Element_Type => Attribute_Test);
 
+   --  :is(), :where() and :not(), each its selectors as a run of Alts.
+   type Function_Kind is (Is_Any, Where_Any, Not_Any);
+
+   type Selector_Function is record
+      Kind                : Function_Kind := Is_Any;
+      First_Alt, Last_Alt : Natural := 0;
+   end record;
+
+   package Function_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Selector_Function);
+
    --  One compound, and how it joins the compound written before it.
    type Compound is record
       Joined_By  : Combinator := None;
@@ -101,13 +114,27 @@ private
       Classes    : Name_Vectors.Vector;
       Attributes : Attribute_Vectors.Vector;
       Pseudos    : Pseudo_Set := [others => False];
+      Functions  : Function_Vectors.Vector;
    end record;
 
    package Compound_Vectors is new Ada.Containers.Vectors
      (Index_Type => Positive, Element_Type => Compound);
 
+   --  A sequence of compounds, as indices into Parts.
+   type Compound_Range is record
+      First, Last : Natural := 0;
+   end record;
+
+   package Range_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Compound_Range);
+
+   --  Every compound the selector holds, those of the selectors in its
+   --  functions too, each sequence in one run, left to right; Top is the
+   --  selector's own, Alts those its functions hold.
    type Selector is record
-      Parts : Compound_Vectors.Vector;  --  as written, left to right
+      Parts : Compound_Vectors.Vector;
+      Top   : Compound_Range;
+      Alts  : Range_Vectors.Vector;
       Valid : Boolean := False;
    end record;
 

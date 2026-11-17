@@ -426,6 +426,8 @@ the value introspection reads back.
 | `padding` | 1–4 lengths | `padding: 12px 24px;` |
 | `padding-top/right/bottom/left` | length | `padding-left: 16px;` |
 | `margin` | 1–4 lengths or `auto` | `margin: 0 auto;` |
+| `margin-block`, `margin-inline`, `padding-block`, `padding-inline` | start [end] | `padding-inline: 8px 4px;` |
+| `margin-`/`padding-` `block-start`, `block-end`, `inline-start`, `inline-end` | as the side they name | `margin-inline-start: auto;` |
 | `margin-top/right/bottom/left` | length or `auto` | `margin-left: auto;` |
 
 `auto` is a margin value only. `padding: auto` and `border-width: auto` are
@@ -602,6 +604,7 @@ Building rules in Ada follows the same shape: `Gap (L)` and `Gap (Row, Column)` 
 | `flex-grow` | number | `flex-grow: 1;` |
 | `flex-shrink` | number | `flex-shrink: 0;` |
 | `flex-basis` | `auto`, `content`, length | `flex-basis: 200px;` |
+| `flex` | `none`, `auto`, or grow [shrink] and a basis in either order | `flex: 1;` / `flex: 0 0 200px;` |
 | `align-self` | `auto`, `flex-start`, `flex-end`, `center`, `baseline`, `stretch` | `align-self: center;` |
 | `order` | integer | `order: -1;` |
 
@@ -1850,6 +1853,23 @@ the default face.
 
 ---
 
+## Widgets and the HTML View
+
+Both read CSS through `Adi.CSS_Parser`, so every property in this document
+means the same in either. What they select with and how they cascade
+differ:
+
+| | Widget stylesheets | HTML view documents |
+|---|---|---|
+| Selectors | one compound: tag, `.class`, `#id`, `::part`, pseudo-classes, `[property]` | `Adi.HTML_Selectors`: combinators, `[attr]` operators, `:is()`, `:where()`, `:not()`, escapes |
+| `!important` | value applied, importance reported and ignored | wins over the cascade and the `style` attribute |
+| `@media` and other at-rules | reported and dropped, a block with what it nests | `@media` resolved against the view; `@layer` applied; the rest dropped |
+| What is dropped | reported (runtime warning, `css_to_ada.py` diagnostic) | dropped quietly: the CSS is written for browsers |
+| `inherit` | into parts only | from the parent element |
+
+A selector outside the widget grammar is reported and its rule dropped,
+so a feature the HTML view has and widgets do not never passes silently.
+
 ## Limitations
 
 - **Selectors are one compound** — a widget's tag, classes, id, `[property]` conditions and pseudo-classes. Descendant and child combinators (`.parent .child`, `.parent > .child`) are outside the grammar
@@ -1860,7 +1880,7 @@ the default face.
 - **A named area wins** — while the container names it, an item's `grid-area` name places it whatever its `grid-row` and `grid-column` say
 - **16 tracks** — a `grid-template-columns` list past `Max_Grid_Tracks` keeps its count and drops its sizes, leaving the tracks to a less specific rule
 - **First transition wins** — Comma-separated transitions use the first entry's timing for all properties
-- **`!important`** is outside the grammar; specificity follows tag < class < id
+- **`!important`** is read and its importance ignored in widget sheets, and reported: a runtime warning, and an `important-ignored` diagnostic from `css_to_ada.py`; specificity follows tag < class < id. The HTML view honours it (`docs/html_view_spec.md`)
 - **Multi-class conflict resolution parts from CSS** — When a widget has multiple classes (`class="foo bar"`), conflicts between rules of equal specificity are resolved by **class-attribute order** (last class wins), where CSS resolves them by stylesheet order. This holds in both dynamic mode (`Multi_Class_Styles` in `src/adi-css_source.adb`) and static mode (`xml_to_ada.py` nests `Merge_Part_Styles` calls left to right). `Set_Part_Styles` replaces rather than merges, so it is unaffected. Put the shared class first and the overriding class last in the `class` attribute.
 
 - **Fonts are keyed by their layout state** — `Sized_Font_Key` covers family, size, weight, style and decoration, plus the resolved line skip and wrap alignment. Both of the latter are font-level state in SDL, applying to every `TTF_Text` built from the font, so each combination is a separate instance with them set once at open and never mutated. Two widgets sharing a family and size at different `line-height` values get different instances rather than fighting over one. The cost is cardinality: alignment × distinct line skips, which is why the skip is stored as the exact integer SDL receives rather than a finer-grained pixel value.

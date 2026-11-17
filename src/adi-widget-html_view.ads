@@ -213,6 +213,8 @@ private
    type Inline_Style_Cache_Entry is record
       Inline_Text : Unbounded_String := Null_Unbounded_String;
       Rules       : Adi.CSS_Styles.Style_Rules := Adi.CSS_Styles.Empty_Style;
+      --  Its !important declarations, which win over every rule.
+      Important   : Adi.CSS_Styles.Style_Rules := Adi.CSS_Styles.Empty_Style;
    end record;
 
    package Inline_Style_Cache_Vectors is new Ada.Containers.Vectors
@@ -281,6 +283,9 @@ private
       Tag, Id  : Unbounded_String;
       Weight   : Adi.HTML_Selectors.Specificity;
       Rules    : Adi.CSS_Styles.Style_Rules;
+      --  The !important declarations of a block, which win over the
+      --  rest of the cascade and the style attribute.
+      Important : Boolean := False;
    end record;
 
    package Sheet_Rule_Vectors is new Ada.Containers.Vectors

@@ -172,6 +172,9 @@ package body Adi.CSS_Parser is
       --  a parse that keeps every selector.
       Text    : Unbounded_String;
       Has_Sel : Boolean := True;
+      --  The block's !important declarations, which a parse keeping
+      --  every selector holds as a rule of their own after the rest.
+      Important : Boolean := False;
    end record;
 
    package Parsed_Rule_Vectors is new Ada.Containers.Indefinite_Vectors
@@ -203,8 +206,9 @@ package body Adi.CSS_Parser is
    Empty_Slots : constant Rule_Slots := Slots_Of (Empty_Style);
 
    type Written_Rule is record
-      Selector : Unbounded_String;
-      Rules    : Rule_Slots;
+      Selector  : Unbounded_String;
+      Rules     : Rule_Slots;
+      Important : Boolean := False;
    end record;
 
    package Written_Rule_Vectors is new Ada.Containers.Vectors
@@ -505,6 +509,23 @@ package body Adi.CSS_Parser is
       Value := Natural (I);
       return True;
    end Parse_Natural;
+
+   --  Where a value's "!important" starts, spaces and case aside; 0 for
+   --  a value without one.
+   function Important_Mark (Value : String) return Natural is
+      L : constant String := Lower (Value);
+      K : Natural := L'Last;
+   begin
+      if L'Length < 10 or else L (L'Last - 8 .. L'Last) /= "important" then
+         return 0;
+      end if;
+      K := L'Last - 9;
+      while K >= L'First and then Is_Whitespace (L (K)) loop
+         K := K - 1;
+      end loop;
+      --  L is indexed from 1, Value from wherever its slice starts.
+      return (if K >= L'First and then L (K) = '!' then Value'First + (K - L'First) else 0);
+   end Important_Mark;
 
    --  A comma-separated list's first item: the text before the first
    --  comma outside parentheses.
@@ -2682,6 +2703,7 @@ package body Adi.CSS_Parser is
       D_Column_Gap,
       D_Cursor,
       D_Display,
+      D_Flex,
       D_Flex_Basis,
       D_Flex_Direction,
       D_Flex_Grow,
@@ -2719,6 +2741,8 @@ package body Adi.CSS_Parser is
       D_Margin_Left,
       D_Margin_Right,
       D_Margin_Top,
+      D_Margin_Block, D_Margin_Block_End, D_Margin_Block_Start,
+      D_Margin_Inline, D_Margin_Inline_End, D_Margin_Inline_Start,
       D_Max_Height,
       D_Max_Width,
       D_Min_Height,
@@ -2740,6 +2764,8 @@ package body Adi.CSS_Parser is
       D_Padding_Left,
       D_Padding_Right,
       D_Padding_Top,
+      D_Padding_Block, D_Padding_Block_End, D_Padding_Block_Start,
+      D_Padding_Inline, D_Padding_Inline_End, D_Padding_Inline_Start,
       D_Position,
       D_Right,
       D_Row_Gap,
@@ -2803,6 +2829,7 @@ package body Adi.CSS_Parser is
       ("column-gap                ", D_Column_Gap),
       ("cursor                    ", D_Cursor),
       ("display                   ", D_Display),
+      ("flex                      ", D_Flex),
       ("flex-basis                ", D_Flex_Basis),
       ("flex-direction            ", D_Flex_Direction),
       ("flex-grow                 ", D_Flex_Grow),
@@ -2836,7 +2863,13 @@ package body Adi.CSS_Parser is
       ("list-style-position       ", D_List_Style_Position),
       ("list-style-type           ", D_List_Style_Type),
       ("margin                    ", D_Margin),
+      ("margin-block              ", D_Margin_Block),
+      ("margin-block-end          ", D_Margin_Block_End),
+      ("margin-block-start        ", D_Margin_Block_Start),
       ("margin-bottom             ", D_Margin_Bottom),
+      ("margin-inline             ", D_Margin_Inline),
+      ("margin-inline-end         ", D_Margin_Inline_End),
+      ("margin-inline-start       ", D_Margin_Inline_Start),
       ("margin-left               ", D_Margin_Left),
       ("margin-right              ", D_Margin_Right),
       ("margin-top                ", D_Margin_Top),
@@ -2857,7 +2890,13 @@ package body Adi.CSS_Parser is
       ("overflow-x                ", D_Overflow_X),
       ("overflow-y                ", D_Overflow_Y),
       ("padding                   ", D_Padding),
+      ("padding-block             ", D_Padding_Block),
+      ("padding-block-end         ", D_Padding_Block_End),
+      ("padding-block-start       ", D_Padding_Block_Start),
       ("padding-bottom            ", D_Padding_Bottom),
+      ("padding-inline            ", D_Padding_Inline),
+      ("padding-inline-end        ", D_Padding_Inline_End),
+      ("padding-inline-start      ", D_Padding_Inline_Start),
       ("padding-left              ", D_Padding_Left),
       ("padding-right             ", D_Padding_Right),
       ("padding-top               ", D_Padding_Top),
@@ -2979,6 +3018,9 @@ package body Adi.CSS_Parser is
    function Part_Of (P : CSS_Property; Part : Slot_Part) return Wide_Target is
      ((Count => 1, Steps => [1 => (P, Part, False), others => <>]));
 
+   function Parts_Of (P : CSS_Property; Part_1, Part_2 : Slot_Part) return Wide_Target is
+     ((Count => 2, Steps => [1 => (P, Part_1, False), 2 => (P, Part_2, False), others => <>]));
+
    --  The three border groups at one edge, which is what a side
    --  shorthand covers.
    function Side_Of (E : Edge) return Wide_Target is
@@ -3064,6 +3106,8 @@ package body Adi.CSS_Parser is
         when D_Grid_Row_End      => Whole_Of (Prop_Grid_Row_Span),
         when D_Cursor          => Whole_Of (Prop_Cursor),
         when D_Display         => Whole_Of (Prop_Display),
+        when D_Flex            =>
+           Whole_Of (Prop_Flex_Grow, Prop_Flex_Shrink, Prop_Flex_Basis),
         when D_Flex_Basis      => Whole_Of (Prop_Flex_Basis),
         when D_Flex_Direction  => Whole_Of (Prop_Flex_Direction),
         when D_Flex_Grow       => Whole_Of (Prop_Flex_Grow),
@@ -3097,6 +3141,12 @@ package body Adi.CSS_Parser is
         when D_List_Style_Type     => Whole_Of (Prop_List_Style_Type),
 
         when D_Margin        => Whole_Of (Prop_Margin),
+        when D_Margin_Block_Start  => Part_Of (Prop_Margin, Edge_Part (Top)),
+        when D_Margin_Block_End    => Part_Of (Prop_Margin, Edge_Part (Bottom)),
+        when D_Margin_Inline_Start => Part_Of (Prop_Margin, Edge_Part (Left)),
+        when D_Margin_Inline_End   => Part_Of (Prop_Margin, Edge_Part (Right)),
+        when D_Margin_Block        => Parts_Of (Prop_Margin, Edge_Part (Top), Edge_Part (Bottom)),
+        when D_Margin_Inline       => Parts_Of (Prop_Margin, Edge_Part (Left), Edge_Part (Right)),
         when D_Margin_Top    => Part_Of (Prop_Margin, Edge_Part (Top)),
         when D_Margin_Right  => Part_Of (Prop_Margin, Edge_Part (Right)),
         when D_Margin_Bottom => Part_Of (Prop_Margin, Edge_Part (Bottom)),
@@ -3124,6 +3174,12 @@ package body Adi.CSS_Parser is
         when D_Overflow_Y => Whole_Of (Prop_Overflow_Y),
 
         when D_Padding        => Whole_Of (Prop_Padding),
+        when D_Padding_Block_Start  => Part_Of (Prop_Padding, Edge_Part (Top)),
+        when D_Padding_Block_End    => Part_Of (Prop_Padding, Edge_Part (Bottom)),
+        when D_Padding_Inline_Start => Part_Of (Prop_Padding, Edge_Part (Left)),
+        when D_Padding_Inline_End   => Part_Of (Prop_Padding, Edge_Part (Right)),
+        when D_Padding_Block        => Parts_Of (Prop_Padding, Edge_Part (Top), Edge_Part (Bottom)),
+        when D_Padding_Inline       => Parts_Of (Prop_Padding, Edge_Part (Left), Edge_Part (Right)),
         when D_Padding_Top    => Part_Of (Prop_Padding, Edge_Part (Top)),
         when D_Padding_Right  => Part_Of (Prop_Padding, Edge_Part (Right)),
         when D_Padding_Bottom => Part_Of (Prop_Padding, Edge_Part (Bottom)),
@@ -3288,25 +3344,25 @@ package body Adi.CSS_Parser is
          if Parse_Color (V, CVal) then Take (Prop_Background_Color, Intern (CVal)); else Bad_Value; end if;
       elsif Key = D_Padding then
          if Parse_Box (V, Box) then Take (Prop_Padding, Intern (Box)); else Bad_Value; end if;
-      elsif Key = D_Padding_Top then
+      elsif Key in D_Padding_Top | D_Padding_Block_Start then
          if Parse_Length (V, LVal) then
             Take (Prop_Padding, Edge_Part (Top), Intern (To_Length (LVal)));
          else
             Bad_Value;
          end if;
-      elsif Key = D_Padding_Right then
+      elsif Key in D_Padding_Right | D_Padding_Inline_End then
          if Parse_Length (V, LVal) then
             Take (Prop_Padding, Edge_Part (Right), Intern (To_Length (LVal)));
          else
             Bad_Value;
          end if;
-      elsif Key = D_Padding_Bottom then
+      elsif Key in D_Padding_Bottom | D_Padding_Block_End then
          if Parse_Length (V, LVal) then
             Take (Prop_Padding, Edge_Part (Bottom), Intern (To_Length (LVal)));
          else
             Bad_Value;
          end if;
-      elsif Key = D_Padding_Left then
+      elsif Key in D_Padding_Left | D_Padding_Inline_Start then
          if Parse_Length (V, LVal) then
             Take (Prop_Padding, Edge_Part (Left), Intern (To_Length (LVal)));
          else
@@ -3326,7 +3382,50 @@ package body Adi.CSS_Parser is
                Bad_Value;
             end if;
          end;
-      elsif Key = D_Margin_Top then
+      elsif Key in D_Margin_Block | D_Margin_Inline | D_Padding_Block | D_Padding_Inline then
+         --  start [end], for left-to-right horizontal text.
+         declare
+            Tokens : Token_Vectors.Vector;
+            Is_Margin : constant Boolean := Key in D_Margin_Block | D_Margin_Inline;
+            First_Edge : constant Edge :=
+              (if Key in D_Margin_Block | D_Padding_Block then Top else Left);
+            Second_Edge : constant Edge :=
+              (if Key in D_Margin_Block | D_Padding_Block then Bottom else Right);
+            Read : Boolean;
+            Values : array (1 .. 2) of Value_Ref := [others => No_Value_Ref];
+         begin
+            Split_Whitespace_Tokens (V, Tokens);
+            Read := Natural (Tokens.Length) in 1 .. 2;
+            if Read then
+               for K in 1 .. Natural (Tokens.Length) loop
+                  declare
+                     Tok : constant String := To_String (Tokens (K));
+                  begin
+                     if Is_Margin and then Lower (Tok) = "auto" then
+                        Values (K) := Intern (Auto_Margin);
+                     elsif Parse_Length (Tok, LVal) then
+                        Values (K) :=
+                          (if Is_Margin then Intern (Margin (To_Length (LVal)))
+                           else Intern (To_Length (LVal)));
+                     else
+                        Read := False;
+                     end if;
+                  end;
+               end loop;
+            end if;
+            if Read then
+               if Natural (Tokens.Length) = 1 then
+                  Values (2) := Values (1);
+               end if;
+               Take ((if Is_Margin then Prop_Margin else Prop_Padding),
+                     Edge_Part (First_Edge), Values (1));
+               Take ((if Is_Margin then Prop_Margin else Prop_Padding),
+                     Edge_Part (Second_Edge), Values (2));
+            else
+               Bad_Value;
+            end if;
+         end;
+      elsif Key in D_Margin_Top | D_Margin_Block_Start then
          if Lower (V) = "auto" then
             Take (Prop_Margin, Edge_Part (Top), Intern (Auto_Margin));
          elsif Parse_Length (V, LVal) then
@@ -3335,7 +3434,7 @@ package body Adi.CSS_Parser is
          else
             Bad_Value;
          end if;
-      elsif Key = D_Margin_Right then
+      elsif Key in D_Margin_Right | D_Margin_Inline_End then
          if Lower (V) = "auto" then
             Take (Prop_Margin, Edge_Part (Right), Intern (Auto_Margin));
          elsif Parse_Length (V, LVal) then
@@ -3344,7 +3443,7 @@ package body Adi.CSS_Parser is
          else
             Bad_Value;
          end if;
-      elsif Key = D_Margin_Bottom then
+      elsif Key in D_Margin_Bottom | D_Margin_Block_End then
          if Lower (V) = "auto" then
             Take (Prop_Margin, Edge_Part (Bottom), Intern (Auto_Margin));
          elsif Parse_Length (V, LVal) then
@@ -3353,7 +3452,7 @@ package body Adi.CSS_Parser is
          else
             Bad_Value;
          end if;
-      elsif Key = D_Margin_Left then
+      elsif Key in D_Margin_Left | D_Margin_Inline_Start then
          if Lower (V) = "auto" then
             Take (Prop_Margin, Edge_Part (Left), Intern (Auto_Margin));
          elsif Parse_Length (V, LVal) then
@@ -4002,6 +4101,80 @@ package body Adi.CSS_Parser is
          else
             Bad_Value;
          end if;
+      elsif Key = D_Flex then
+         --  none, auto, or grow [shrink] and a basis in either order. An
+         --  omitted shrink is 1; an omitted basis is 0 after a grow, and a
+         --  basis alone grows and shrinks by 1.
+         declare
+            Tokens  : Token_Vectors.Vector;
+            Grow    : Float := 1.0;
+            Shrink  : Float := 1.0;
+            Basis_V : Flex_Basis_Value := Auto_Basis;
+            Numbers : Natural := 0;
+            Has_Basis : Boolean := False;
+            Read    : Boolean := True;
+            Num     : Float;
+            Last_Was_Number : Boolean := False;
+         begin
+            if LV = "none" then
+               Grow := 0.0;
+               Shrink := 0.0;
+               Has_Basis := True;
+            elsif LV = "auto" then
+               Has_Basis := True;
+            else
+               Split_Whitespace_Tokens (V, Tokens);
+               if Natural (Tokens.Length) not in 1 .. 3 then
+                  Read := False;
+               end if;
+               for T of Tokens loop
+                  declare
+                     Tok : constant String := To_String (T);
+                     Low : constant String := Lower (Tok);
+                     After_Number : constant Boolean := Last_Was_Number;
+                  begin
+                     Last_Was_Number := False;
+                     --  A bare number is the grow factor, or the shrink
+                     --  factor right after it; any other is the basis.
+                     if (Numbers = 0 or else (Numbers = 1 and then After_Number))
+                       and then Parse_Number (Tok, Num)
+                     then
+                        if Num < 0.0 then
+                           Read := False;
+                        elsif Numbers = 0 then
+                           Grow := Num;
+                        else
+                           Shrink := Num;
+                        end if;
+                        Numbers := Numbers + 1;
+                        Last_Was_Number := True;
+                     elsif not Has_Basis and then Low = "auto" then
+                        Basis_V := Auto_Basis;
+                        Has_Basis := True;
+                     elsif not Has_Basis and then Low = "content" then
+                        Basis_V := Content_Basis;
+                        Has_Basis := True;
+                     elsif not Has_Basis and then Parse_Length (Tok, LVal) then
+                        Basis_V := Basis (To_Length (LVal));
+                        Has_Basis := True;
+                     else
+                        Read := False;
+                     end if;
+                  end;
+               end loop;
+               if Numbers > 0 and then not Has_Basis then
+                  Basis_V := Basis (Px (0.0));
+                  Has_Basis := True;
+               end if;
+            end if;
+            if Read and then Has_Basis then
+               Take (Prop_Flex_Grow, Intern (Flex_Grow_Value (Grow)));
+               Take (Prop_Flex_Shrink, Intern (Flex_Shrink_Value (Shrink)));
+               Take (Prop_Flex_Basis, Intern (Basis_V));
+            else
+               Bad_Value;
+            end if;
+         end;
       elsif Key = D_Flex_Basis then
          if LV = "auto" then Take (Prop_Flex_Basis, Intern (Auto_Basis));
          elsif LV = "content" then Take (Prop_Flex_Basis, Intern (Content_Basis));
@@ -5084,6 +5257,47 @@ package body Adi.CSS_Parser is
          end loop;
          exit when Pos > Clean'Last;
 
+         --  An at-rule (@media, @supports, @keyframes, @import, ...) is
+         --  outside this grammar: reported and passed over whole, a
+         --  block with the blocks nested in it, a statement to its ';'.
+         --  A document's sheet has had them resolved before it gets here.
+         if Clean (Pos) = '@' then
+            declare
+               Brace : constant Natural := Fix.Index (Clean, "{", From => Pos);
+               Semi  : constant Natural := Fix.Index (Clean, ";", From => Pos);
+               Stop  : Natural;
+            begin
+               if Semi > 0 and then (Brace = 0 or else Semi < Brace) then
+                  Stop := Semi;
+               elsif Brace = 0 then
+                  Stop := Clean'Last;
+               else
+                  declare
+                     Depth : Natural := 0;
+                  begin
+                     Stop := Clean'Last;
+                     for K in Brace .. Clean'Last loop
+                        if Clean (K) = '{' then
+                           Depth := Depth + 1;
+                        elsif Clean (K) = '}' then
+                           Depth := Depth - 1;
+                           if Depth = 0 then
+                              Stop := K;
+                              exit;
+                           end if;
+                        end if;
+                     end loop;
+                  end;
+               end if;
+               Unsupported_Selectors := Unsupported_Selectors + 1;
+               Report
+                 ("css: '"
+                  & Trimmed (Clean (Pos .. (if Brace > 0 and then Brace <= Stop then Brace - 1
+                                            else Stop)))
+                  & "' is outside a widget stylesheet's grammar; it is dropped");
+               Pos := Stop + 1;
+            end;
+         else
          declare
             Open_Brace : constant Natural := Fix.Index (Clean, "{", From => Pos);
          begin
@@ -5185,7 +5399,10 @@ package body Adi.CSS_Parser is
 
                            declare
                               Decl_Pos : Positive := Props_Block'First;
+                              Weighty  : Parsed_Rule := Rule;
+                              Weighty_Count : Natural := 0;
                            begin
+                              Weighty.Important := True;
                               while Decl_Pos <= Props_Block'Last loop
                                  while Decl_Pos <= Props_Block'Last and then
                                    (Is_Whitespace (Props_Block (Decl_Pos)) or else Props_Block (Decl_Pos) = ';')
@@ -5203,11 +5420,37 @@ package body Adi.CSS_Parser is
                                     Sep : constant Natural := Fix.Index (Decl, ":");
                                  begin
                                     if Sep > 0 then
-                                       Apply_Declaration (
-                                          Rule.Style,
-                                          Sel_Text,
-                                          Trimmed (Decl (Decl'First .. Sep - 1)),
-                                          Trimmed (Decl (Sep + 1 .. Decl'Last)));
+                                       declare
+                                          Value : constant String :=
+                                            Trimmed (Decl (Sep + 1 .. Decl'Last));
+                                          Bang  : constant Natural := Important_Mark (Value);
+                                          Plain : constant String :=
+                                            (if Bang = 0 then Value
+                                             else Trimmed (Value (Value'First .. Bang - 1)));
+                                       begin
+                                          --  !important wins over the rest of the
+                                          --  cascade where a document is
+                                          --  cascaded; a widget sheet reads the
+                                          --  declaration and has no use for it.
+                                          if Bang > 0 and then not Keep_All then
+                                             Report
+                                               ("css: !important for '"
+                                                & Trimmed (Decl (Decl'First .. Sep - 1))
+                                                & "' in '" & Sel_Text
+                                                & "' has no effect in a widget stylesheet;"
+                                                & " the declaration applies without it");
+                                          end if;
+                                          if Bang > 0 and then Keep_All then
+                                             Weighty_Count := Weighty_Count + 1;
+                                             Apply_Declaration
+                                               (Weighty.Style, Sel_Text,
+                                                Trimmed (Decl (Decl'First .. Sep - 1)), Plain);
+                                          else
+                                             Apply_Declaration
+                                               (Rule.Style, Sel_Text,
+                                                Trimmed (Decl (Decl'First .. Sep - 1)), Plain);
+                                          end if;
+                                       end;
                                     end if;
 
                                     if Decl_End = 0 then
@@ -5217,9 +5460,12 @@ package body Adi.CSS_Parser is
                                     end if;
                                  end;
                               end loop;
-                           end;
 
-                           Out_Rules.Append (Rule);
+                              Out_Rules.Append (Rule);
+                              if Weighty_Count > 0 then
+                                 Out_Rules.Append (Weighty);
+                              end if;
+                           end;
                         end if;
 
                         if Comma = 0 then
@@ -5234,6 +5480,7 @@ package body Adi.CSS_Parser is
                Pos := Close_Brace + 1;
             end;
          end;
+         end if;
       end loop;
 
       return True;
@@ -5942,7 +6189,8 @@ package body Adi.CSS_Parser is
       Sheet.Data.Root_Size     := Metadata.Root_Font_Size;
 
       for R of Parsed loop
-         Sheet.Data.Written.Append (Written_Rule'(Selector => R.Text, Rules => R.Style));
+         Sheet.Data.Written.Append
+           (Written_Rule'(Selector => R.Text, Rules => R.Style, Important => R.Important));
       end loop;
 
       for R of Parsed loop
@@ -6018,6 +6266,9 @@ package body Adi.CSS_Parser is
 
    function Written_Rules (Sheet : Rule_Sheet; Index : Positive) return Style_Rules is
      (Rules_Of (Sheet.Data.Written (Index).Rules));
+
+   function Written_Important (Sheet : Rule_Sheet; Index : Positive) return Boolean is
+     (Sheet.Data.Written (Index).Important);
 
 begin
    Adi.Widget.Window_Bridge.Install_Destroy_Notice

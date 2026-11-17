@@ -825,22 +825,28 @@ package body Adi.Widget.Html_View is
       end if;
    end Tag_Default_Style;
 
-   function Parse_Inline_Style_Rules
+   --  A style attribute's declarations, and its !important ones apart.
+   procedure Parse_Inline_Style_Rules
      (Self        : in out Html_View;
-      Inline_Text : String) return Style_Rules
+      Inline_Text : String;
+      Rules       : out Style_Rules;
+      Important   : out Style_Rules)
    is
       Key : constant String := Trimmed (Inline_Text);
       Tmp : Adi.CSS_Parser.Rule_Sheet;
       Ok  : Boolean := True;
-      Out_Rules : Style_Rules := Empty_Style;
    begin
+      Rules := Empty_Style;
+      Important := Empty_Style;
       if Key'Length = 0 then
-         return Empty_Style;
+         return;
       end if;
 
       for Cache_Entry of Self.Inline_Style_Cache loop
          if To_String (Cache_Entry.Inline_Text) = Key then
-            return Cache_Entry.Rules;
+            Rules := Cache_Entry.Rules;
+            Important := Cache_Entry.Important;
+            return;
          end if;
       end loop;
 
@@ -851,8 +857,13 @@ package body Adi.Widget.Html_View is
          Report => False);
 
       if Ok then
-         Out_Rules := Adi.CSS_Parser.Base_Rules
-           (Tmp, Adi.CSS_Parser.Class_Selector, "__inline__");
+         for I in 1 .. Adi.CSS_Parser.Written_Count (Tmp) loop
+            if Adi.CSS_Parser.Written_Important (Tmp, I) then
+               Important := Merge (Important, Adi.CSS_Parser.Written_Rules (Tmp, I));
+            else
+               Rules := Merge (Rules, Adi.CSS_Parser.Written_Rules (Tmp, I));
+            end if;
+         end loop;
       else
          Adi.Log.Debug ("Html_View: inline style parse failed: " & Key);
       end if;
@@ -861,8 +872,8 @@ package body Adi.Widget.Html_View is
         (New_Item =>
            Inline_Style_Cache_Entry'
              (Inline_Text => To_Unbounded_String (Key),
-              Rules       => Out_Rules));
-      return Out_Rules;
+              Rules       => Rules,
+              Important   => Important));
    end Parse_Inline_Style_Rules;
 
    --  An HTML dimension attribute: digits with an optional fraction, then
@@ -1044,7 +1055,9 @@ package body Adi.Widget.Html_View is
 
    --  The sheet's rules matching element E, merged by specificity and
    --  then by the order written.
-   function Sheet_Rules_For (Self : Html_View; E : Positive) return Style_Rules is
+   function Sheet_Rules_For
+     (Self : Html_View; E : Positive; Important : Boolean := False) return Style_Rules
+   is
       Doc   : View_Document (Self'Unrestricted_Access);
       Tag   : constant String := Lower (Doc.Tag_Of (E));
       Id    : constant String := Lower (Doc.Id_Of (E));
@@ -1097,7 +1110,8 @@ package body Adi.Widget.Html_View is
 
       --  A class written twice files its rules twice.
       for Index of Candidates loop
-         if not Hits.Contains (Index)
+         if Self.Sheet_Rules (Index).Important = Important
+           and then not Hits.Contains (Index)
            and then Adi.HTML_Selectors.Matches (Self.Sheet_Rules (Index).Selector, Doc, E)
          then
             Hits.Append (Index);
@@ -1126,9 +1140,13 @@ package body Adi.Widget.Html_View is
       --  of its own: its rules fold into body's.
       if Element = 1 then
          return Merge
-           (Merge (Tag_Default_Style ("body"),
-                   Sheet_Rules_For (Self, Natural (Self.Nodes.Length) + 1)),
-            Sheet_Rules_For (Self, 1));
+           (Merge
+              (Merge
+                 (Merge (Tag_Default_Style ("body"),
+                         Sheet_Rules_For (Self, Natural (Self.Nodes.Length) + 1)),
+                  Sheet_Rules_For (Self, 1)),
+               Sheet_Rules_For (Self, Natural (Self.Nodes.Length) + 1, Important => True)),
+            Sheet_Rules_For (Self, 1, Important => True));
       end if;
 
       --  img, table and cell width/height sit below every stylesheet rule.
@@ -1150,11 +1168,17 @@ package body Adi.Widget.Html_View is
 
       Result := Merge (Result, Sheet_Rules_For (Self, Element));
 
-      if Length (Attrs.Style_Attr) > 0 then
-         Result := Merge (Result, Parse_Inline_Style_Rules (Self, To_String (Attrs.Style_Attr)));
-      end if;
-
-      return Result;
+      --  The style attribute over the sheet, the sheet's !important over
+      --  both, and the attribute's own !important over everything.
+      declare
+         Inline, Inline_Important : Style_Rules;
+      begin
+         Parse_Inline_Style_Rules
+           (Self, To_String (Attrs.Style_Attr), Inline, Inline_Important);
+         return Merge
+           (Merge (Merge (Result, Inline), Sheet_Rules_For (Self, Element, Important => True)),
+            Inline_Important);
+      end;
    end Compute_Cascade_Rules;
 
    function Element_Cascade_Rules
@@ -1409,7 +1433,8 @@ package body Adi.Widget.Html_View is
                    Tag      => To_Unbounded_String (Adi.HTML_Selectors.Subject_Tag (Sel)),
                    Id       => To_Unbounded_String (Adi.HTML_Selectors.Subject_Id (Sel)),
                    Weight   => Adi.HTML_Selectors.Specificity_Of (Sel),
-                   Rules    => Adi.CSS_Parser.Written_Rules (Self.CSS_Sheet, I)));
+                   Rules    => Adi.CSS_Parser.Written_Rules (Self.CSS_Sheet, I),
+                   Important => Adi.CSS_Parser.Written_Important (Self.CSS_Sheet, I)));
                Self.Dynamic_Rules :=
                  Self.Dynamic_Rules or else Adi.HTML_Selectors.Is_Dynamic (Sel);
                declare
@@ -1702,7 +1727,7 @@ package body Adi.Widget.Html_View is
                                        elsif CSS_Text'Length > 0 then
                                           Append_CSS (CSS_Text);
                                        else
-                                          Adi.Log.Debug ("Html_View: stylesheet not found: " & Href);
+                                          Adi.Log.Debug ("Html_View: stylesheet not available yet: " & Href);
                                        end if;
                                     end;
                                  end if;

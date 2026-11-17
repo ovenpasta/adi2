@@ -442,6 +442,7 @@ procedure Parser_Slots_Test is
       D ("column-gap: 1px", "gap/1"),
       D ("cursor: pointer", "cursor/0"),
       D ("display: flex", "display/0"),
+      D ("flex: 1", "flex_grow/0 flex_shrink/0 flex_basis/0"),
       D ("flex-basis: 10px", "flex_basis/0"),
       D ("flex-direction: column", "flex_direction/0"),
       D ("flex-grow: 1", "flex_grow/0"),
@@ -483,6 +484,12 @@ procedure Parser_Slots_Test is
       D ("margin-left: 1px", "margin/3"),
       D ("margin-right: 1px", "margin/1"),
       D ("margin-top: 1px", "margin/0"),
+      D ("margin-block: 1px", "margin/0 margin/2"),
+      D ("margin-block-start: 1px", "margin/0"),
+      D ("margin-block-end: 1px", "margin/2"),
+      D ("margin-inline: 1px 2px", "margin/1 margin/3"),
+      D ("margin-inline-start: auto", "margin/3"),
+      D ("margin-inline-end: 1px", "margin/1"),
       D ("max-height: 10px", "max_height/0"),
       D ("max-width: 10px", "max_width/0"),
       D ("min-height: 10px", "min_height/0"),
@@ -505,6 +512,12 @@ procedure Parser_Slots_Test is
       D ("padding-left: 1px", "padding/3"),
       D ("padding-right: 1px", "padding/1"),
       D ("padding-top: 1px", "padding/0"),
+      D ("padding-block: 1px", "padding/0 padding/2"),
+      D ("padding-block-start: 1px", "padding/0"),
+      D ("padding-block-end: 1px", "padding/2"),
+      D ("padding-inline: 1px 2px", "padding/1 padding/3"),
+      D ("padding-inline-start: 1px", "padding/3"),
+      D ("padding-inline-end: 1px", "padding/1"),
       D ("position: absolute", "position/0"),
       D ("right: 1px", "right/0"),
       D ("row-gap: 1px", "gap/0"),
@@ -523,9 +536,9 @@ procedure Parser_Slots_Test is
    begin
       Section ("each declaration names the keys its name means");
 
-      Assert (Vocabulary'Length = 108,
+      Assert (Vocabulary'Length = 121,
               "the table covers the parser's whole vocabulary, not"
-              & Natural'Image (Vocabulary'Length) & " of 108");
+              & Natural'Image (Vocabulary'Length) & " of 121");
 
       for E of Vocabulary loop
          declare

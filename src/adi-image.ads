@@ -183,10 +183,14 @@ package Adi.Image is
    -- draw it belongs to avoids the question.
    --
    -- Raster images ignore the size and yield their uploaded surface; only
-   -- SVG rasterizes per size. Residency is the renderer's byte budget, not
-   -- a per-image count, so a widget tracking a window resize competes for
-   -- room against everything else being drawn rather than against seven
-   -- other rasters of itself.
+   -- SVG rasterizes per size, at most Max_SVG_Side a side and
+   -- Max_SVG_Pixels in all, its shape kept. Residency is the renderer's
+   -- byte budget, not a per-image count, so a widget tracking a window
+   -- resize competes for room against everything else being drawn rather
+   -- than against seven other rasters of itself.
+   Max_SVG_Side   : constant := 8192.0;
+   Max_SVG_Pixels : constant := 16.0 * 2.0**20;
+
    function Acquire_Texture
      (H      : Image_Handle;
       Ctx    : in out Adi.Render.Render_Context;

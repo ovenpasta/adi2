@@ -403,6 +403,34 @@ procedure Render_Textures_Test is
    --  What a render item names is only checked when it is drawn, so the
    --  window between building items and drawing them is where an owner
    --  freeing an image would once have left a pointer into nothing.
+   --  An SVG drawn huge is rasterised within the caps, its shape kept.
+   procedure Test_SVG_Raster_Is_Capped is
+      Ctx : Adi.Render.Render_Context;
+      Own : Adi.Image.Image_Owner := Adi.Image.Load_SVG_From_String (Fixture_SVG);
+      Img : constant Adi.Image.Image_Handle := Adi.Image.To_Handle (Own);
+
+      procedure Check (W, H : Float; Want_W, Want_H : Natural; Name : String) is
+         Ref : constant Adi.Texture_Cache.Texture_Ref :=
+           Adi.Image.Acquire_Texture (Img, Ctx, Pixel_Type (W), Pixel_Type (H));
+      begin
+         Assert (Ref.Texture /= null and then Ref.Width = Want_W and then Ref.Height = Want_H,
+                 Name & ": got" & Ref.Width'Image & " x" & Ref.Height'Image);
+      end Check;
+   begin
+      Section ("an SVG rasterises within the size caps");
+
+      Adi.Render.Create (Ctx, Renderer);
+      Check (64.0, 32.0, 64, 32, "a small size is kept");
+      Check (10.2, 3.5, 11, 4, "a fraction rounds up");
+      Check (100_000.0, 50.0, 8192, 4, "the longest side is capped");
+      Check (20_000.0, 10_000.0, 5792, 2896, "the area is capped, shape kept");
+      Check (1.0E12, 1.0E12, 4096, 4096, "a size past Integer is capped too");
+      Check (Float'Last, 10.0, 8192, 1, "the largest Float");
+      Check (0.0, -5.0, 1, 1, "nothing is one pixel");
+      Adi.Render.Destroy (Ctx);
+      Adi.Image.Release (Own);
+   end Test_SVG_Raster_Is_Capped;
+
    procedure Test_Image_Destroyed_Between_Build_And_Draw is
       Ctx : Adi.Render.Render_Context;
       Pic : Adi.Widget.Image.Image_Handle;
@@ -607,6 +635,7 @@ begin
    Test_Advance_Frame_Threads_Through;
 
    Test_Raster_Scale_Mode_Is_Keyed;
+   Test_SVG_Raster_Is_Capped;
    Test_Image_Destroyed_Between_Build_And_Draw;
    Test_Shadow_Is_Cached_And_Charged;
    Test_Distinct_Shapes_Are_Distinct_Entries;

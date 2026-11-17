@@ -13,6 +13,7 @@ with Adi.SDL.IO;    use Adi.SDL.IO;
 with Adi.SDL.Image; use Adi.SDL.Image;
 with Adi.SDL.Pixelformat; use Adi.SDL.Pixelformat;
 with Ada.Characters.Handling;
+with Ada.Numerics.Elementary_Functions;
 with Ada.Strings;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
@@ -609,10 +610,26 @@ package body Adi.Image is
         and then Img.SVG /= null
         and then Adi.SVG.Is_Valid (Img.SVG.all);
 
-      Target_W : constant Positive :=
-        Positive (Integer'Max (1, Integer (Float'Ceiling (Float (Width)))));
-      Target_H : constant Positive :=
-        Positive (Integer'Max (1, Integer (Float'Ceiling (Float (Height)))));
+      --  An SVG is rasterised at the size it is drawn, within Max_SVG_Side
+      --  a side and Max_SVG_Pixels in all, keeping its shape; drawing
+      --  scales it up past that. A size is read within 1 .. 1.0E15, NaN
+      --  as 1.
+      function Want (Size : Pixel_Type) return Float is
+        (if Float (Size) >= 1.0 then Float'Min (1.0E15, Float (Size)) else 1.0);
+      Want_W : constant Float := Want (Width);
+      Want_H : constant Float := Want (Height);
+      Fit    : constant Float :=
+        Float'Min
+          (1.0,
+           Float'Min (Max_SVG_Side / Float'Max (Want_W, Want_H),
+                      Ada.Numerics.Elementary_Functions.Sqrt
+                        (Max_SVG_Pixels / Want_W / Want_H)));
+      --  Rounded up, or down when capped so the caps hold.
+      function Side (Want : Float) return Positive is
+        (Positive (Float'Max (1.0, (if Fit < 1.0 then Float'Floor (Want * Fit)
+                                    else Float'Ceiling (Want)))));
+      Target_W : constant Positive := Side (Want_W);
+      Target_H : constant Positive := Side (Want_H);
 
       Key : constant Adi.Texture_Cache.Texture_Key :=
         (if Is_SVG then SVG_Key (Img, Target_W, Target_H)

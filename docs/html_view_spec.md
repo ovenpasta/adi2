@@ -174,6 +174,11 @@ Package: `Adi.Widget.Html_View`
 - A block whose `overflow-x` or `overflow-y` is not `visible` clips its content to its padding box on that axis: each item inside it carries the clip, and links are cut to it, so what is hidden takes no clicks. Nested clips meet. `scroll` and `auto` clip as `hidden` does; there are no scrollbars inside a document.
 - An absolutely positioned element is clipped by the blocks that clip at or around its containing block, and by no others, as in CSS.
 
+### Visibility and Opacity
+- `visibility: hidden` or `collapse` draws nothing of an element and keeps its space; it is inherited, so a descendant with `visibility: visible` is drawn. A hidden link takes no click.
+- `opacity` multiplies down the tree. An element at opacity 0 is drawn as hidden; between 0 and 1 each background, border, text run and image is drawn at its own product, not composited as a group.
+- The widget's own `opacity` and `visibility` are not the document's to inherit.
+
 ### Inline Boxes
 - An inline element's horizontal margin, border and padding take room on the line before and after its content.
 - A background or border draws a box on each line's fragment of the element: as tall as its font plus vertical padding and border, on the baseline, overlapping the lines around it without changing their height. Side edges and corner rounding are on the first and last fragments only.

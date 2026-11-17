@@ -1261,6 +1261,14 @@ package body Adi.Widget.Html_View is
          Result.Line_Height := Parent.Line_Height;
       end if;
 
+      if not Opt_Visibility.Is_Set (Rules.Visibility) then
+         Result.Visibility := Parent.Visibility;
+      end if;
+
+      --  Opacity is of the element and everything in it, so what an item
+      --  is drawn at is the product down its ancestors.
+      Result.Opacity := Result.Opacity * Parent.Opacity;
+
       --  What sits inside a raised or lowered inline element moves with
       --  it; a block resets this for its own content.
       if not Opt_Vertical_Align.Is_Set (Rules.Vertical_Align) then
@@ -1269,6 +1277,11 @@ package body Adi.Widget.Html_View is
 
       return Result;
    end Resolve_Element_Style;
+
+   --  What an element draws nothing of: hidden, collapsed, or fully
+   --  transparent. It is still laid out.
+   function Is_Unseen (Style : Resolved_Style) return Boolean is
+     (Style.Visibility /= Visibility_Visible or else Style.Opacity <= 0.0);
 
    function Load_Text_Resource
      (Self : in out Html_View;
@@ -2295,7 +2308,12 @@ package body Adi.Widget.Html_View is
         Ref (Get_Resolved_Part_Handle (Self, Main_Part)).all;
       --  Copied: read again 1400+ lines down, well past any call this
       --  function makes in between.
-      Text_Part_Style : constant Resolved_Style := Get_Resolved_Part_Style (Self, Text_Part);
+      --  What the document inherits from the widget. The widget's own
+      --  opacity and visibility are its own, drawn by its renderer, and
+      --  not the page's to inherit.
+      Text_Part_Style : constant Resolved_Style :=
+        (Get_Resolved_Part_Style (Self, Text_Part)
+         with delta Opacity => Opacity_Opaque, Visibility => Visibility_Visible);
       Content          : constant Rectangle := Content_Box (Self.Geometry, Main_Style);
       Root_Font_Px     : constant Pixel_Type :=
         Pixel_Type'Max
@@ -3257,8 +3275,9 @@ package body Adi.Widget.Html_View is
       end Wrap_Allowed;
 
       function Add_Link_Fragment
-        (Geom : Rectangle;
-         Href : String) return Natural is
+        (Geom   : Rectangle;
+         Href   : String;
+         Hidden : Boolean) return Natural is
       begin
          if Href'Length = 0 then
             return 0;
@@ -3267,7 +3286,8 @@ package body Adi.Widget.Html_View is
          Result.Links.Append
            (New_Item => Link_Fragment'(Geometry => Geom,
                                        Href     => To_Unbounded_String (Href),
-                                       Node     => Link_Node));
+                                       Node     => Link_Node,
+                                       Hidden   => Hidden));
          return Natural (Result.Links.Last_Index);
       end Add_Link_Fragment;
 
@@ -3407,7 +3427,7 @@ package body Adi.Widget.Html_View is
             Result.Items.Append (It);
 
             Item_Index := Positive (Result.Items.Last_Index);
-            Link_Index := Add_Link_Fragment (Full_Geom, Href);
+            Link_Index := Add_Link_Fragment (Full_Geom, Href, Is_Unseen (Style));
             Note_Run (Full_Geom.X);
             Flow.Ends_In_Space := False;
             Line_Runs.Append
@@ -3533,7 +3553,8 @@ package body Adi.Widget.Html_View is
                      G.X := G.X + DX;
                      G.Y := G.Y + DY;
                      Result.Links.Append
-                       (Link_Fragment'(Geometry => G, Href => B.Href, Node => B.Node));
+                       (Link_Fragment'(Geometry => G, Href => B.Href, Node => B.Node,
+                                       Hidden => Is_Unseen (B.Style)));
                   end;
                end if;
             end;
@@ -3627,7 +3648,7 @@ package body Adi.Widget.Html_View is
             Result.Items.Append (It);
 
             Item_Index := Positive (Result.Items.Last_Index);
-            Link_Index := Add_Link_Fragment (Full_Geom, Href);
+            Link_Index := Add_Link_Fragment (Full_Geom, Href, Is_Unseen (Style));
             Note_Run (Full_Geom.X);
             Flow.Ends_In_Space := False;
             Line_Runs.Append
@@ -6405,6 +6426,8 @@ package body Adi.Widget.Html_View is
             begin
                Canvas.Background_Color := Document_Style.Background_Color;
                Canvas.Background_Image := Document_Style.Background_Image;
+               Canvas.Opacity := Document_Style.Opacity;
+               Canvas.Visibility := Document_Style.Visibility;
                It.Has_Style_Override := True;
                It.Style_Override := Intern (Canvas);
                Result.Items.Append (It);
@@ -6541,8 +6564,12 @@ package body Adi.Widget.Html_View is
                --  document's size and scroll extent come from the whole
                --  layout, so what is left out costs nothing but the
                --  copy. Order and z-order survive because this walks
-               --  the layout in order and only skips.
-               if Overlaps_Band (Paint_Bounds (It, Placed_Item.Geometry)) then
+               --  the layout in order and only skips. What an unseen
+               --  element holds is left out too.
+               if not (It.Has_Style_Override
+                       and then Is_Unseen (Ref (It.Style_Override).all))
+                 and then Overlaps_Band (Paint_Bounds (It, Placed_Item.Geometry))
+               then
                   Add_Item (Self, Placed_Item);
                end if;
             end if;
@@ -6556,11 +6583,12 @@ package body Adi.Widget.Html_View is
          declare
             Placed_Frag : constant Rectangle := Placed (Frag.Geometry);
          begin
-            if Overlaps_Band (Placed_Frag) then
+            if not Frag.Hidden and then Overlaps_Band (Placed_Frag) then
                Self.Links.Append
                  (Link_Fragment'(Geometry => Clipped (Placed_Frag),
                                  Href     => Frag.Href,
-                                 Node     => Frag.Node));
+                                 Node     => Frag.Node,
+                                 Hidden   => False));
             end if;
          end;
       end loop;

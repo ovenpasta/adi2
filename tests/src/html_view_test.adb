@@ -2237,6 +2237,122 @@ procedure Html_View_Test is
       New_Line;
    end Test_Grid_Template_Areas;
 
+   --  visibility: hidden and opacity: 0 draw nothing of an element and
+   --  leave its space; a visible descendant shows; hidden links take no
+   --  click.
+   procedure Test_Visibility_And_Opacity is
+      W : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+      Clicks : Natural := 0;
+
+      procedure On_Link_Click
+        (Self : Adi.Widget.Html_View.Html_View_Handle;
+         Href : String)
+      is
+         pragma Unreferenced (Self, Href);
+      begin
+         Clicks := Clicks + 1;
+      end On_Link_Click;
+
+      procedure Click (X, Y : Adi.Core.Pixel_Type) is
+      begin
+         Adi.Widget.On_Mouse_Down
+           (+W, X => X, Y => Y, Button => Adi.Core.Left_Button, Clicks => 1);
+         Adi.Widget.On_Mouse_Up (+W, X => X, Y => Y, Button => Adi.Core.Left_Button);
+      end Click;
+
+      function Y_Of (Needle : String) return Adi.Core.Pixel_Type is
+        (Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, Needle)).Geometry.Y);
+
+      Shown_Y : Adi.Core.Pixel_Type;
+   begin
+      Put_Line ("Test: visibility and opacity");
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
+      Adi.Widget.Html_View.Connect_Link_Click (W, On_Link_Click'Unrestricted_Access);
+      Adi.Widget.Html_View.Set_HTML
+        (W, "<style>body { margin: 0; font-size: 16px; line-height: 1.0; } p { margin: 0; }</style>"
+            & "<p>firstline</p><p>afterline</p>");
+      Adi.Widget.Build_Items (+W);
+      Shown_Y := Y_Of ("afterline");
+
+      Adi.Widget.Html_View.Set_HTML
+        (W, "<style>body { margin: 0; font-size: 16px; line-height: 1.0; } p { margin: 0; }</style>"
+            & "<p style='visibility: hidden; background: red'>hiddenline"
+            & " <span style='visibility: visible'>peekword</span></p>"
+            & "<p style='opacity: 0'>clearline</p>"
+            & "<div style='opacity: 0.5'><p style='opacity: 0'>nestedclear</p></div>"
+            & "<p>afterline</p>"
+            & "<p style='visibility: collapse'><a href='a'>hiddenlink</a></p>"
+            & "<p><a href='b'>shownlink</a></p>");
+      Adi.Widget.Build_Items (+W);
+      Assert (Find_Text_Item_Index (W, "hiddenline") = 0, "hidden text is not drawn");
+      Assert (Find_Text_Item_Index (W, "peekword") > 0, "a visible descendant is drawn");
+      Assert (Find_Text_Item_Index (W, "clearline") = 0, "transparent text is not drawn");
+      Assert (Find_Text_Item_Index (W, "nestedclear") = 0,
+              "opacity multiplies down the tree");
+      Assert (Find_Text_Item_Index (W, "afterline") > 0
+              and then Y_Of ("afterline") > Shown_Y + 30.0,
+              "unseen elements keep their space");
+      --  The hidden paragraph's box is the first line; only the page's
+      --  canvas, which covers everything, starts there.
+      for I in 2 .. Adi.Widget.Item_Count (+W) loop
+         declare
+            G : constant Adi.Core.Rectangle := Adi.Widget.Get_Item (+W, I).Geometry;
+         begin
+            Assert (not Adi.Widget."=" (Adi.Widget.Get_Item (+W, I).Kind, Adi.Widget.Panel_Item)
+                    or else G.Y > 1.0 or else G.Height > 20.0,
+                    "a hidden element's background is not drawn");
+         end;
+      end loop;
+
+      Click (5.0, Y_Of ("afterline") + 24.0);
+      Assert (Clicks = 0, "a hidden link takes no click");
+      Click (5.0, Y_Of ("shownlink") + 8.0);
+      Assert (Clicks = 1, "a shown link does");
+
+      --  Partial opacity reaches text as the product down the tree, which
+      --  the item renderer folds into the text colour's alpha.
+      Adi.Widget.Html_View.Set_HTML
+        (W, "<div style='opacity: 0.5'><p style='opacity: 0.5'>halfhalf</p></div>");
+      Adi.Widget.Build_Items (+W);
+      declare
+         Idx : constant Natural := Find_Text_Item_Index (W, "halfhalf");
+         It  : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, Positive'Max (1, Idx));
+      begin
+         Assert (Idx > 0 and then It.Has_Style_Override
+                 and then abs (Float (Adi.Resolved_Styles.Ref (It.Style_Override).Opacity) - 0.25)
+                          < 0.001,
+                 "text draws at the product of its ancestors' opacity");
+      end;
+
+      --  A hidden body paints no canvas; a visible child still shows.
+      Adi.Widget.Html_View.Set_HTML
+        (W, "<style>body { visibility: hidden; background: red; }</style>"
+            & "<p>bodytext <span style='visibility: visible'>stillshown</span></p>");
+      Adi.Widget.Build_Items (+W);
+      Assert (Find_Text_Item_Index (W, "bodytext") = 0
+              and then Find_Text_Item_Index (W, "stillshown") > 0,
+              "a hidden body hides its text, not a visible child");
+      for I in 2 .. Adi.Widget.Item_Count (+W) loop
+         Assert (not Adi.Widget."=" (Adi.Widget.Get_Item (+W, I).Kind, Adi.Widget.Panel_Item)
+                 or else Adi.Widget.Get_Item (+W, I).Geometry.Height < 100.0,
+                 "a hidden body paints no canvas");
+      end loop;
+
+      --  The widget's own opacity and visibility do not pass to the page.
+      declare
+         Faded : constant Adi.Widget_Styles.Widget_Style :=
+           Adi.Widget_Styles.Style_Of.Opacity (0.0).Build;
+      begin
+         Adi.Widget.Set_Part_Style (+W, Adi.Widget.Text_Part, Faded);
+         Adi.Widget.Html_View.Set_HTML (W, "<p>widgettext</p>");
+         Adi.Widget.Build_Items (+W);
+         Assert (Find_Text_Item_Index (W, "widgettext") > 0,
+                 "the widget's text-part opacity is not the page's");
+      end;
+      New_Line;
+   end Test_Visibility_And_Opacity;
+
    procedure Test_Media_Queries is
       W : constant Adi.Widget.Html_View.Html_View_Handle :=
         Adi.Widget.Html_View.Create_Handle;
@@ -4146,6 +4262,7 @@ begin
    Test_Vertical_Align;
    Test_Tables;
    Test_Media_Queries;
+   Test_Visibility_And_Opacity;
    Test_Grid_Template_Areas;
    Test_Border_Insets_At_Scale;
    Test_Character_References;

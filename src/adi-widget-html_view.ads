@@ -186,6 +186,9 @@ private
       Href     : Unbounded_String := Null_Unbounded_String;
       --  The a element the fragment is part of.
       Node     : Natural := 0;
+      --  Drawn invisible: visibility hidden, or no opacity. It answers
+      --  no click.
+      Hidden   : Boolean := False;
    end record;
 
    package Link_Fragment_Vectors is new Ada.Containers.Vectors

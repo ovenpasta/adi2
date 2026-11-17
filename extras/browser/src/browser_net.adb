@@ -164,7 +164,7 @@ package body Browser_Net is
                exit;
             end if;
          end loop;
-         if J.Kind /= Page then
+         if J.Kind /= Page and then Busy_Subresources > 0 then
             Busy_Subresources := Busy_Subresources - 1;
          end if;
       end Finished;
@@ -271,8 +271,17 @@ package body Browser_Net is
                   R.Error := To_Unbounded_String ("Too many redirects.");
                   return;
                end if;
-               URL := To_Unbounded_String
-                 (Browser_URLs.Resolve (To_String (URL), Resp.Headers.Get ("location")));
+               declare
+                  Next : constant String :=
+                    Browser_URLs.Resolve (To_String (URL), Resp.Headers.Get ("location"));
+               begin
+                  --  A secure fetch stays secure.
+                  if Browser_URLs.Downgrades (To_String (URL), Next) then
+                     R.Error := To_Unbounded_String ("Refused a redirect from https to http.");
+                     return;
+                  end if;
+                  URL := To_Unbounded_String (Next);
+               end;
             else
                R.OK := True;
                R.Status := Natural (Resp.Status);
@@ -317,11 +326,23 @@ package body Browser_Net is
          Queue.Get (J, Done);
          exit when Done;
          declare
-            Handle : Cancel_Access := new AHT.HTTP.Client.Cancel_Handle;
-            R      : Result;
+            Handle   : Cancel_Access;
+            R        : Result :=
+              (Kind => J.Kind, Generation => J.Generation, URL => J.URL, others => <>);
          begin
-            Queue.Running (J, Handle);
-            Fetch (J, Handle.all, R);
+            --  Whatever goes wrong, the worker goes on and a result says
+            --  so: a worker that died would leave the pool short, and a
+            --  result never delivered would leave the page waiting.
+            begin
+               Handle := new AHT.HTTP.Client.Cancel_Handle;
+               Queue.Running (J, Handle);
+               Fetch (J, Handle.all, R);
+            exception
+               when others =>
+                  R.OK := False;
+                  R.Data := Null_Unbounded_String;
+                  R.Error := To_Unbounded_String ("The request failed.");
+            end;
             Queue.Finished (J);
             Free (Handle);
             if Queue.Is_Current (J.Generation) and then Notify_Target /= null then
@@ -329,10 +350,8 @@ package body Browser_Net is
                Adi.Dispatch.Post (Adi.Dispatch.Deferred_Proc (Notify_Target));
             end if;
          exception
-            --  A worker that dies leaves the pool short for good: whatever
-            --  went wrong, this job is dropped and the worker goes on.
             when others =>
-               Queue.Finished (J);
+               null;
          end;
       end loop;
    end Worker;

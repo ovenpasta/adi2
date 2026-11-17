@@ -4,6 +4,7 @@
 pragma Ada_2022;
 
 with Ada.Characters.Handling;
+with Ada.Containers.Vectors;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 
@@ -230,7 +231,11 @@ package body Browser_URLs is
          T.Fragment := R.Fragment;
          T.Has_Fragment := R.Has_Fragment;
       end if;
-      return Encode (Join (T));
+      declare
+         Result : constant String := Encode (Join (T));
+      begin
+         return (if Result'Length > Max_Length then "" else Result);
+      end;
    end Resolve;
 
    function Scheme_Of (URL : String) return String is
@@ -245,7 +250,7 @@ package body Browser_URLs is
       return P.Has_Scheme
         and then (P.Scheme = "http" or else P.Scheme = "https")
         and then P.Has_Authority
-        and then Length (P.Authority) > 0;
+        and then Host_Of (URL) /= "";
    end Is_Web;
 
    function From_Input (Text : String) return String is
@@ -287,60 +292,214 @@ package body Browser_URLs is
       end;
    end Host_Of;
 
-   function Is_Private (URL : String) return Boolean is
-      H : constant String := Host_Of (URL);
+   --  Where a host is: on the public internet, on this machine or its
+   --  network, or not known for sure.
+   type Host_Place is (Public, Local, Doubtful);
+
+   function Place_Of (URL : String) return Host_Place is
+      Raw : constant String := Host_Of (URL);
+      --  A trailing dot names the same host.
+      H : constant String :=
+        (if Raw'Length > 1 and then Raw (Raw'Last) = '.' then Raw (Raw'First .. Raw'Last - 1)
+         else Raw);
 
       function Ends (Suffix : String) return Boolean is
         (H'Length >= Suffix'Length
          and then H (H'Last - Suffix'Length + 1 .. H'Last) = Suffix);
 
-      --  The four octets of a dotted IPv4 literal, or False.
       type Octets is array (1 .. 4) of Natural;
-      function IPv4 (O : out Octets) return Boolean is
+
+      --  A canonical dotted quad: four decimal parts without leading
+      --  zeros. Anything else made of digits, dots and hex is a form a
+      --  resolver may still read as an address, and is not trusted.
+      function Dotted_Quad (Text : String; O : out Octets) return Boolean is
          N : Natural := 1;
-         V : Natural := 0;
-         Digits_Seen : Boolean := False;
+         Start : Natural := Text'First;
       begin
          O := [others => 0];
-         for C of H loop
-            if C in '0' .. '9' then
-               V := V * 10 + Character'Pos (C) - 48;
-               Digits_Seen := True;
-               if V > 255 then
-                  return False;
-               end if;
-            elsif C = '.' and then Digits_Seen and then N < 4 then
-               O (N) := V;
-               N := N + 1;
-               V := 0;
-               Digits_Seen := False;
-            else
-               return False;
+         for K in Text'First .. Text'Last + 1 loop
+            if K > Text'Last or else Text (K) = '.' then
+               declare
+                  Part : constant String := Text (Start .. K - 1);
+               begin
+                  if N > 4 or else Part'Length = 0 or else Part'Length > 3
+                    or else (Part'Length > 1 and then Part (Part'First) = '0')
+                    or else (for some C of Part => C not in '0' .. '9')
+                    or else Natural'Value (Part) > 255
+                  then
+                     return False;
+                  end if;
+                  O (N) := Natural'Value (Part);
+                  N := N + 1;
+                  Start := K + 1;
+               end;
             end if;
          end loop;
-         O (4) := V;
-         return N = 4 and then Digits_Seen;
-      end IPv4;
+         return N = 5;
+      end Dotted_Quad;
+
+      --  Loopback, private and link-local.
+      function Local_V4 (O : Octets) return Boolean is
+        (O (1) in 10 | 127
+         or else (O (1) = 172 and then O (2) in 16 .. 31)
+         or else (O (1) = 192 and then O (2) = 168)
+         or else (O (1) = 169 and then O (2) = 254));
+
+      --  This network, multicast and reserved, IETF protocol and
+      --  documentation, shared and benchmark ranges.
+      function Reserved_V4 (O : Octets) return Boolean is
+        (O (1) = 0
+         or else O (1) >= 224
+         or else (O (1) = 192 and then O (2) = 0 and then O (3) in 0 | 2)
+         or else (O (1) = 198 and then O (2) = 51 and then O (3) = 100)
+         or else (O (1) = 203 and then O (2) = 0 and then O (3) = 113)
+         or else (O (1) = 100 and then O (2) in 64 .. 127)
+         or else (O (1) = 198 and then O (2) in 18 .. 19));
+
+      function Place_V4 (O : Octets) return Host_Place is
+        (if Local_V4 (O) then Local elsif Reserved_V4 (O) then Doubtful else Public);
+
+      --  The eight groups of an IPv6 address, False for one that will
+      --  not parse; an embedded dotted quad fills the last two.
+      type Groups is array (1 .. 8) of Natural;
+      function IPv6 (G : out Groups) return Boolean is
+         Gap   : constant Natural := Ada.Strings.Fixed.Index (H, "::");
+         Left  : constant String := (if Gap = 0 then H else H (H'First .. Gap - 1));
+         Right : constant String := (if Gap = 0 then "" else H (Gap + 2 .. H'Last));
+
+         package Natural_Vectors is new Ada.Containers.Vectors (Positive, Natural);
+
+         function Parse (Text : String; V : out Natural_Vectors.Vector) return Boolean is
+            Start : Natural := Text'First;
+         begin
+            V.Clear;
+            if Text = "" then
+               return True;
+            end if;
+            for K in Text'First .. Text'Last + 1 loop
+               if K > Text'Last or else Text (K) = ':' then
+                  declare
+                     Part : constant String := Text (Start .. K - 1);
+                     O    : Octets;
+                  begin
+                     if K > Text'Last and then Ada.Strings.Fixed.Index (Part, ".") > 0 then
+                        if not Dotted_Quad (Part, O) then
+                           return False;
+                        end if;
+                        V.Append (O (1) * 256 + O (2));
+                        V.Append (O (3) * 256 + O (4));
+                     elsif Part'Length in 1 .. 4
+                       and then (for all C of Part => C in '0' .. '9' | 'a' .. 'f')
+                     then
+                        V.Append (Natural'Value ("16#" & Part & "#"));
+                     else
+                        return False;
+                     end if;
+                     Start := K + 1;
+                  end;
+               end if;
+            end loop;
+            return True;
+         end Parse;
+
+         L, R : Natural_Vectors.Vector;
+      begin
+         G := [others => 0];
+         if Ada.Strings.Fixed.Index (Right, "::") > 0
+           or else not Parse (Left, L) or else not Parse (Right, R)
+         then
+            return False;
+         end if;
+         if Gap = 0 then
+            if Natural (L.Length) /= 8 then
+               return False;
+            end if;
+         elsif Natural (L.Length) + Natural (R.Length) > 7 then
+            return False;
+         end if;
+         for K in 1 .. Natural (L.Length) loop
+            G (K) := L (K);
+         end loop;
+         for K in 1 .. Natural (R.Length) loop
+            G (8 - Natural (R.Length) + K) := R (K);
+         end loop;
+         return True;
+      end IPv6;
+
+      function Private_V6 (G : Groups) return Boolean is
+        ((for all K in 1 .. 7 => G (K) = 0)                               --  ::, ::1
+         or else G (1) / 512 = 16#FC00# / 512                             --  fc00::/7
+         or else G (1) / 64 = 16#FE80# / 64);                             --  fe80::/10
+
+      --  The IPv4 address an IPv6 one carries: mapped, compatible,
+      --  translated, NAT64 and 6to4.
+      function Embedded_V4 (G : Groups; O : out Octets) return Boolean is
+         function Zero (A, B : Positive) return Boolean is (for all K in A .. B => G (K) = 0);
+      begin
+         if (Zero (1, 5) and then G (6) in 0 | 16#FFFF#)
+           or else (Zero (1, 4) and then G (5) = 16#FFFF# and then G (6) = 0)
+           or else (G (1) = 16#64# and then G (2) = 16#FF9B#)
+         then
+            O := [G (7) / 256, G (7) mod 256, G (8) / 256, G (8) mod 256];
+            return True;
+         elsif G (1) = 16#2002# then
+            O := [G (2) / 256, G (2) mod 256, G (3) / 256, G (3) mod 256];
+            return True;
+         end if;
+         O := [others => 0];
+         return False;
+      end Embedded_V4;
+
+      --  The last label: a resolver reads a host ending in a number as an
+      --  IPv4 address, whatever comes before it.
+      Last_Dot : constant Natural :=
+        Ada.Strings.Fixed.Index (H, ".", Ada.Strings.Backward);
+      Last_Label : constant String :=
+        (if Last_Dot = 0 then H else H (Last_Dot + 1 .. H'Last));
+      Numeric : constant Boolean :=
+        Last_Label /= ""
+        and then ((for all C of Last_Label => C in '0' .. '9')
+                  or else (Last_Label'Length >= 2
+                           and then Last_Label (Last_Label'First) = '0'
+                           and then Last_Label (Last_Label'First + 1) = 'x'));
 
       O : Octets;
+      G : Groups;
    begin
-      if H = "" then
-         return False;
+      if H = "" or else Ada.Strings.Fixed.Index (H, "%") > 0
+        or else Ada.Strings.Fixed.Index (H, "..") > 0
+        or else H (H'First) = '.' or else H (H'Last) = '.'
+      then
+         return Doubtful;
       elsif Ada.Strings.Fixed.Index (H, ":") > 0 then
-         return H = "::1" or else H = "::"
-           or else (H'Length >= 2 and then H (H'First .. H'First + 1) in "fc" | "fd")
-           or else (H'Length >= 3 and then H (H'First .. H'First + 2) in "fe8" | "fe9" | "fea" | "feb")
-           or else (H'Length > 7 and then H (H'First .. H'First + 6) = "::ffff:");
-      elsif IPv4 (O) then
-         return O (1) in 0 | 10 | 127
-           or else (O (1) = 172 and then O (2) in 16 .. 31)
-           or else (O (1) = 192 and then O (2) = 168)
-           or else (O (1) = 169 and then O (2) = 254)
-           or else (O (1) = 100 and then O (2) in 64 .. 127);
-      else
-         return H = "localhost" or else Ends (".localhost") or else Ends (".local")
-           or else Ada.Strings.Fixed.Index (H, ".") = 0;
+         if not IPv6 (G) then
+            return Doubtful;
+         elsif Private_V6 (G) then
+            return Local;
+         elsif Embedded_V4 (G, O) then
+            return Place_V4 (O);
+         elsif G (1) >= 16#FF00#                                     --  multicast
+           or else (G (1) = 16#2001# and then G (2) = 16#DB8#)       --  documentation
+         then
+            return Doubtful;
+         end if;
+         return Public;
+      elsif Numeric then
+         if not Dotted_Quad (H, O) then
+            return Doubtful;
+         end if;
+         return Place_V4 (O);
+      elsif H = "localhost" or else Ends (".localhost") or else Ends (".local")
+        or else Ends (".internal") or else Ends (".home.arpa")
+        or else H = "localhost.localdomain"
+        or else Ada.Strings.Fixed.Index (H, ".") = 0
+      then
+         return Local;
       end if;
-   end Is_Private;
+      return Public;
+   end Place_Of;
+
+   function Is_Private (URL : String) return Boolean is (Place_Of (URL) /= Public);
+   function Is_Local (URL : String) return Boolean is (Place_Of (URL) = Local);
 
 end Browser_URLs;

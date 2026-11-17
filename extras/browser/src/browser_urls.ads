@@ -24,16 +24,31 @@ package Browser_URLs is
 
    function Without_Fragment (URL : String) return String;
 
+   --  Whether going from From to To leaves https for plain http: a
+   --  secure page loads nothing that way, and a secure fetch is not
+   --  redirected that way.
+   function Downgrades (From, To : String) return Boolean is
+     (Scheme_Of (From) = "https" and then Scheme_Of (To) = "http");
+
    --  The longest URL the browser handles; a longer one resolves to "".
    Max_Length : constant := 8192;
 
    --  The host, lower case, without user info, port or IPv6 brackets.
    function Host_Of (URL : String) return String;
 
-   --  A host on this machine or its local network: localhost, .local
-   --  and single-label names, loopback, private, link-local and shared
-   --  IPv4 addresses, and IPv6 loopback, unique-local and link-local.
-   --  A name that resolves to such an address is not caught here.
+   --  A host that may be on this machine or its local network: what a
+   --  public page is kept from. Fails closed: besides the local hosts of
+   --  Is_Local, an empty host, a percent-encoded one, one with an empty
+   --  label, any host ending in a number other than a canonical dotted
+   --  quad, an IPv6 address that does not parse, and reserved, shared,
+   --  benchmark, multicast and documentation ranges, IPv4 or IPv6.
+   --  A name that resolves to a local address is not caught here.
    function Is_Private (URL : String) return Boolean;
+
+   --  A host known to be on this machine or its local network: localhost,
+   --  .local, .internal, .home.arpa and single-label names; loopback,
+   --  private and link-local addresses, IPv4 or IPv6, or IPv4 carried in
+   --  IPv6. Only such a host is let reach others like it.
+   function Is_Local (URL : String) return Boolean;
 
 end Browser_URLs;

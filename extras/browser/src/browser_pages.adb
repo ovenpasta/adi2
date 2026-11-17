@@ -189,7 +189,7 @@ package body Browser_Pages is
       end if;
    end Sniff_Image;
 
-   function Size_Acceptable (Data : String; Kind : Image_Kind) return Boolean is
+   function Image_Pixels (Data : String; Kind : Image_Kind) return Natural is
       function Byte (K : Natural) return Long_Long_Integer is
         (if K in Data'Range then Long_Long_Integer (Character'Pos (Data (K))) else 0);
       function BE16 (K : Natural) return Long_Long_Integer is (Byte (K) * 256 + Byte (K + 1));
@@ -197,18 +197,20 @@ package body Browser_Pages is
       function BE32 (K : Natural) return Long_Long_Integer is (BE16 (K) * 65536 + BE16 (K + 2));
       F : constant Natural := Data'First;
 
-      function Fits (W, H : Long_Long_Integer) return Boolean is
-        (W > 0 and then H > 0 and then W * H <= Max_Pixels);
+      function Area (W, H : Long_Long_Integer) return Natural is
+        (if W > 0 and then H > 0 and then W <= Max_Pixels and then H <= Max_Pixels
+            and then W * H <= Max_Pixels
+         then Natural (W * H) else 0);
    begin
       case Kind is
          when None =>
-            return False;
+            return 0;
 
          when Raster =>
             if Data'Length >= 24 and then Data (F + 1 .. F + 3) = "PNG" then
-               return Fits (BE32 (F + 16), BE32 (F + 20));
+               return Area (BE32 (F + 16), BE32 (F + 20));
             elsif Data'Length >= 10 and then Data (F .. F + 2) = "GIF" then
-               return Fits (LE16 (F + 6), LE16 (F + 8));
+               return Area (LE16 (F + 6), LE16 (F + 8));
             else
                --  JPEG: the first start-of-frame marker holds the size.
                declare
@@ -216,13 +218,13 @@ package body Browser_Pages is
                begin
                   while K + 8 <= Data'Last loop
                      if Byte (K) /= 16#FF# then
-                        return False;
+                        return 0;
                      end if;
                      declare
                         M : constant Long_Long_Integer := Byte (K + 1);
                      begin
                         if M in 16#C0# .. 16#CF# and then M not in 16#C4# | 16#C8# | 16#CC# then
-                           return Fits (BE16 (K + 7), BE16 (K + 5));
+                           return Area (BE16 (K + 7), BE16 (K + 5));
                         elsif M = 16#FF# then
                            K := K + 1;
                         else
@@ -230,76 +232,257 @@ package body Browser_Pages is
                         end if;
                      end;
                   end loop;
-                  return False;
+                  return 0;
                end;
             end if;
 
          when SVG =>
-            --  The root's width, height and viewBox, where it gives them.
+            --  The root's width and height, else its viewBox, else the
+            --  300 by 150 an SVG without either is drawn at. Read as XML
+            --  is: the root after the prolog, attribute names in their
+            --  case, values in their quotes. Whatever does not read
+            --  plainly is refused.
             declare
-               L     : constant String := Lower (Data (F .. Natural'Min (Data'Last, F + 4095)));
-               Start : constant Natural := Ada.Strings.Fixed.Index (L, "<svg");
-               Stop  : constant Natural :=
-                 (if Start = 0 then 0 else Ada.Strings.Fixed.Index (L, ">", From => Start));
-            begin
-               if Start = 0 or else Stop = 0 then
-                  return False;
-               end if;
-               declare
-                  Tag : constant String := L (Start .. Stop);
+               Last : constant Natural := Natural'Min (Data'Last, F + 65_535);
+               K    : Natural := F;
 
-                  --  The numbers attribute Name gives, in order, or none.
-                  type Numbers is array (1 .. 4) of Long_Float;
-                  procedure Read (Name : String; N : out Numbers; Count : out Natural) is
-                     K : Natural := Ada.Strings.Fixed.Index (Tag, " " & Name & "=");
+               function At_Text (Text : String) return Boolean is
+                 (K + Text'Length - 1 <= Last and then Data (K .. K + Text'Length - 1) = Text);
+
+               function Space (C : Character) return Boolean is
+                 (C in ' ' | ASCII.HT | ASCII.LF | ASCII.CR);
+
+               procedure Skip_Space is
+               begin
+                  while K <= Last and then Space (Data (K)) loop
+                     K := K + 1;
+                  end loop;
+               end Skip_Space;
+
+               --  Past the next Text; False when there is none.
+               function Skip_Past (Text : String) return Boolean is
+                  E : constant Natural := Ada.Strings.Fixed.Index (Data (K .. Last), Text);
+               begin
+                  if E = 0 then
+                     return False;
+                  end if;
+                  K := E + Text'Length;
+                  return True;
+               end Skip_Past;
+
+               Width_Text, Height_Text, Box_Text : Unbounded_String;
+               Has_Width, Has_Height, Has_Box : Boolean := False;
+               Too_Big : constant Long_Float := Max_SVG_Side + 1.0;
+            begin
+               if At_Text (Character'Val (16#EF#) & Character'Val (16#BB#) & Character'Val (16#BF#)) then
+                  K := K + 3;
+               end if;
+
+               --  The prolog: declarations, comments and a DOCTYPE with no
+               --  internal subset.
+               loop
+                  Skip_Space;
+                  if At_Text ("<?") then
+                     exit when not Skip_Past ("?>");
+                  elsif At_Text ("<!--") then
+                     exit when not Skip_Past ("-->");
+                  elsif At_Text ("<!") then
+                     declare
+                        E : constant Natural := Ada.Strings.Fixed.Index (Data (K .. Last), ">");
+                     begin
+                        if E = 0 or else Ada.Strings.Fixed.Index (Data (K .. E), "[") > 0 then
+                           return 0;
+                        end if;
+                        K := E + 1;
+                     end;
+                  else
+                     exit;
+                  end if;
+               end loop;
+
+               if not At_Text ("<svg") or else K + 4 > Last
+                 or else not (Space (Data (K + 4)) or else Data (K + 4) in '/' | '>')
+               then
+                  return 0;
+               end if;
+               K := K + 4;
+
+               --  Its attributes, up to the end of the tag.
+               loop
+                  Skip_Space;
+                  exit when K <= Last and then Data (K) in '/' | '>';
+                  declare
+                     Name_Start : constant Natural := K;
                   begin
-                     N := [others => 0.0];
-                     Count := 0;
-                     if K = 0 then
-                        return;
-                     end if;
-                     K := K + Name'Length + 2;
-                     if K <= Tag'Last and then Tag (K) in '"' | ''' then
+                     while K <= Last and then not Space (Data (K)) and then Data (K) not in '=' | '/' | '>' loop
                         K := K + 1;
+                     end loop;
+                     if K = Name_Start then
+                        return 0;
                      end if;
-                     while K <= Tag'Last and then Count < 4
-                       and then Tag (K) not in '"' | ''' | '>'
-                     loop
-                        if Tag (K) in '0' .. '9' then
-                           Count := Count + 1;
-                           while K <= Tag'Last and then Tag (K) in '0' .. '9' loop
-                              if N (Count) <= Max_SVG_Side * 10.0 then
-                                 N (Count) := N (Count) * 10.0
-                                   + Long_Float (Character'Pos (Tag (K)) - 48);
+                     declare
+                        Name : constant String := Data (Name_Start .. K - 1);
+                     begin
+                        Skip_Space;
+                        if K > Last or else Data (K) /= '=' then
+                           return 0;
+                        end if;
+                        K := K + 1;
+                        Skip_Space;
+                        if K > Last or else Data (K) not in '"' | ''' then
+                           return 0;
+                        end if;
+                        declare
+                           Q : constant Character := Data (K);
+                           E : constant Natural :=
+                             Ada.Strings.Fixed.Index (Data (K + 1 .. Last), [1 => Q]);
+                        begin
+                           if E = 0 then
+                              return 0;
+                           end if;
+                           declare
+                              Value : constant Unbounded_String :=
+                                To_Unbounded_String (Data (K + 1 .. E - 1));
+                           begin
+                              if Name = "width" then
+                                 if Has_Width then
+                                    return 0;
+                                 end if;
+                                 Has_Width := True;
+                                 Width_Text := Value;
+                              elsif Name = "height" then
+                                 if Has_Height then
+                                    return 0;
+                                 end if;
+                                 Has_Height := True;
+                                 Height_Text := Value;
+                              elsif Name = "viewBox" then
+                                 if Has_Box then
+                                    return 0;
+                                 end if;
+                                 Has_Box := True;
+                                 Box_Text := Value;
                               end if;
-                              K := K + 1;
-                           end loop;
-                           --  A fraction does not change which side is too big.
-                           while K <= Tag'Last and then Tag (K) in '.' | '0' .. '9' loop
-                              K := K + 1;
-                           end loop;
+                           end;
+                           K := E + 1;
+                        end;
+                     end;
+                  end;
+               end loop;
+
+               declare
+                  --  A length in pixels: -1 for none (absent or a
+                  --  percentage), Too_Big for anything that will not be
+                  --  read as a plain number, an exponent included.
+                  function Length_Of (Text : String) return Long_Float is
+                     T : constant String := Trim (Text);
+                     J : Natural := T'First;
+                     V : Long_Float := 0.0;
+                     Scale : Long_Float := 1.0;
+                  begin
+                     if T = "" then
+                        return -1.0;
+                     end if;
+                     if T (J) = '+' then
+                        J := J + 1;
+                     end if;
+                     while J <= T'Last and then T (J) in '0' .. '9' loop
+                        if V <= Max_SVG_Side then
+                           V := V * 10.0 + Long_Float (Character'Pos (T (J)) - 48);
+                        end if;
+                        J := J + 1;
+                     end loop;
+                     if J <= T'Last and then T (J) = '.' then
+                        J := J + 1;
+                        while J <= T'Last and then T (J) in '0' .. '9' loop
+                           Scale := Scale / 10.0;
+                           V := V + Scale * Long_Float (Character'Pos (T (J)) - 48);
+                           J := J + 1;
+                        end loop;
+                     end if;
+                     if J = T'First or else (J = T'First + 1 and then T (T'First) in '+' | '.') then
+                        return Too_Big;
+                     end if;
+                     declare
+                        Unit : constant String := Trim (T (J .. T'Last));
+                     begin
+                        return
+                          (if Unit in "" | "px" then V
+                           elsif Unit = "%" then -1.0
+                           elsif Unit in "em" | "rem" then V * 16.0
+                           elsif Unit = "pt" then V * 4.0 / 3.0
+                           elsif Unit = "pc" then V * 16.0
+                           elsif Unit = "in" then V * 96.0
+                           elsif Unit = "cm" then V * 96.0 / 2.54
+                           elsif Unit = "mm" then V * 96.0 / 25.4
+                           else Too_Big);
+                     end;
+                  end Length_Of;
+
+                  --  The viewBox's width and height, or -1 for none.
+                  procedure View_Box (BW, BH : out Long_Float) is
+                     Box    : constant String := To_String (Box_Text);
+                     Values : array (1 .. 4) of Long_Float := [others => 0.0];
+                     N      : Natural := 0;
+                     J      : Natural := Box'First;
+                  begin
+                     BW := -1.0;
+                     BH := -1.0;
+                     while J <= Box'Last loop
+                        if Space (Box (J)) or else Box (J) = ',' then
+                           J := J + 1;
                         else
-                           K := K + 1;
+                           declare
+                              S : constant Natural := J;
+                           begin
+                              while J <= Box'Last and then not Space (Box (J)) and then Box (J) /= ',' loop
+                                 J := J + 1;
+                              end loop;
+                              N := N + 1;
+                              if N > 4 then
+                                 return;
+                              end if;
+                              --  The origin may be negative; the size not.
+                              Values (N) :=
+                                (if N <= 2 and then Box (S) = '-' then Length_Of (Box (S + 1 .. J - 1))
+                                 else Length_Of (Box (S .. J - 1)));
+                           end;
                         end if;
                      end loop;
-                  end Read;
+                     if N = 4 then
+                        BW := Values (3);
+                        BH := Values (4);
+                     end if;
+                  end View_Box;
 
-                  W, H, Box : Numbers;
-                  WN, HN, BN : Natural;
+                  W  : Long_Float := Length_Of (To_String (Width_Text));
+                  H  : Long_Float := Length_Of (To_String (Height_Text));
+                  BW, BH : Long_Float;
                begin
-                  Read ("width", W, WN);
-                  Read ("height", H, HN);
-                  Read ("viewbox", Box, BN);
-                  if WN > 0 or else HN > 0 then
-                     return W (1) <= Max_SVG_Side and then H (1) <= Max_SVG_Side;
-                  elsif BN = 4 then
-                     return Box (3) <= Max_SVG_Side and then Box (4) <= Max_SVG_Side;
-                  else
-                     return True;
+                  View_Box (BW, BH);
+                  if Has_Box and then (BW <= 0.0 or else BH <= 0.0) then
+                     return 0;
                   end if;
+                  --  One side given: the other keeps the viewBox's shape.
+                  if W < 0.0 and then H < 0.0 then
+                     W := (if BW > 0.0 then BW else 300.0);
+                     H := (if BH > 0.0 then BH else 150.0);
+                  elsif W < 0.0 then
+                     W := (if BW > 0.0 then H * BW / BH else 300.0);
+                  elsif H < 0.0 then
+                     H := (if BH > 0.0 then W * BH / BW else 150.0);
+                  end if;
+                  if W > Max_SVG_Side or else H > Max_SVG_Side then
+                     return 0;
+                  end if;
+                  return Natural (Long_Float'Max (1.0, Long_Float'Ceiling (W))
+                                  * Long_Float'Max (1.0, Long_Float'Ceiling (H)));
                end;
             end;
       end case;
-   end Size_Acceptable;
+   end Image_Pixels;
+
+   function Size_Acceptable (Data : String; Kind : Image_Kind) return Boolean is
+     (Image_Pixels (Data, Kind) > 0);
 
 end Browser_Pages;

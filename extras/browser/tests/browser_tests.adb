@@ -6,6 +6,7 @@ pragma Ada_2022;
 with Ada.Command_Line;
 with Ada.Text_IO; use Ada.Text_IO;
 
+with Browser_History;
 with Browser_Pages; use Browser_Pages;
 with Browser_URLs;  use Browser_URLs;
 
@@ -148,6 +149,47 @@ begin
              "a large viewBox without a size");
       Check (Size_Acceptable ("<?xml version='1.0'?>" & ASCII.LF & "<svg viewBox='0 0 24 24'>", SVG),
              "a declaration before the root");
+      Check (not Size_Acceptable ("<svg" & ASCII.LF & "width='100000' height='10'>", SVG),
+             "width after a newline");
+      Check (not Size_Acceptable ("<svg" & ASCII.HT & "width='100000' height='10'>", SVG),
+             "width after a tab");
+      Check (not Size_Acceptable ("<svg width = '100000' height='10'>", SVG),
+             "white space around the equals sign");
+      Check (not Size_Acceptable ("<svg width='1e9' height='10'>", SVG), "an exponent");
+      Check (not Size_Acceptable ("<svg width='9000in' height='1in'>", SVG), "a large unit");
+      Check (not Size_Acceptable ("<svg width='10vw' height='10'>", SVG), "an unknown unit");
+      Check (not Size_Acceptable ("<SVG WIDTH='100000' HEIGHT='10'>", SVG), "upper case");
+      Check (not Size_Acceptable ("<svg data-width='1' width='100000' height='1'>", SVG),
+             "a longer attribute name ending in width");
+      Check (Size_Acceptable ("<svg stroke-width='100000' width='10' height='10'>", SVG),
+             "stroke-width is not width");
+      Check (Size_Acceptable ("<svg width='50%' viewBox='0 0 200 100'>", SVG),
+             "a percentage falls back to the viewBox");
+      Check (Image_Pixels ("<svg/>", SVG) = 300 * 150, "no size at all is 300 by 150");
+      Check (Image_Pixels ("<svg width='24' height='10'>", SVG) = 240, "declared pixels");
+      Check (Image_Pixels (PNG (100, 50), Raster) = 5000, "PNG pixels");
+      Check (Image_Pixels ("not an image", Raster) = 0, "garbage has no pixels");
+      Check (not Size_Acceptable ("<svg width='10' height='10'", SVG), "an unterminated root");
+      Check (not Size_Acceptable ("<svg width='10>' height='10'><svg width='99999'>", SVG),
+             "a quote holding a > ends the value, not the tag");
+      Check (not Size_Acceptable ("<!-- <svg width='1' height='1'> --><svg width='99999' height='1'>", SVG),
+             "a root in a comment is not the root");
+      Check (not Size_Acceptable ("<svg data-x=' width=""1"" ' width='99999' height='1'>", SVG),
+             "an attribute inside another's value is not read");
+      Check (not Size_Acceptable ("<svg WIDTH='1' width='99999' height='1'>", SVG),
+             "attribute names keep their case");
+      Check (not Size_Acceptable ("<svg width='1' width='2' height='1'>", SVG), "a duplicate attribute");
+      Check (not Size_Acceptable ("<!DOCTYPE svg [<!ENTITY a 'b'>]><svg width='1' height='1'>", SVG),
+             "a DOCTYPE with an internal subset");
+      Check (Size_Acceptable ("<!DOCTYPE svg PUBLIC 'x' 'y'><svg width='1' height='1'>", SVG),
+             "a plain DOCTYPE");
+      Check (not Size_Acceptable ("<svg width='8192' viewBox='0 0 1 10'>", SVG),
+             "one side given keeps the viewBox's shape");
+      Check (Image_Pixels ("<svg height='20' viewBox='-5 -5 10 5'>", SVG) = 40 * 20,
+             "a negative origin, width from the shape");
+      Check (not Size_Acceptable ("<svg viewBox='0 0 0 10'>", SVG), "an empty viewBox");
+      Check (not Size_Acceptable ("<svgx width='1' height='1'>", SVG), "a root that is not svg");
+      Check (Image_Pixels ("<svg width='.5' height='+3'>", SVG) = 3, "a leading point and a sign");
    end;
 
    Check (Sniff_Image (ASCII.LF & "  <svg/>", "image/svg+xml") = SVG, "SVG after a newline");
@@ -176,6 +218,130 @@ begin
    Check (not Is_Private ("https://example.com/"), "a public name");
    Check (not Is_Private ("http://93.184.216.34/"), "a public address");
    Expect (Resolve ("https://h/", [1 .. Max_Length + 1 => 'a']), "", "an overlong URL");
+   Expect (Resolve ("https://h/", [for I in 1 .. Max_Length / 2 => (if I mod 2 = 0 then ' ' else 'a')]), "",
+           "a URL overlong once percent-encoded");
+
+   --  Forms a resolver may read as an address, failing closed.
+   Check (Is_Private ("http://127.1/"), "a short dotted form");
+   Check (Is_Private ("http://2130706433/"), "a decimal address");
+   Check (Is_Private ("http://0x7f.1/"), "a hex part");
+   Check (Is_Private ("http://0177.0.0.1/"), "an octal part");
+   Check (Is_Private ("http://0x7f000001/"), "a hex address");
+   Check (Is_Private ("http://localhost./"), "localhost with a trailing dot");
+   Check (Is_Private ("http://router.local./"), ".local with a trailing dot");
+   Check (Is_Private ("http://127.0.0.1./"), "an address with a trailing dot");
+   Check (Is_Private ("http://%31%32%37.0.0.1/"), "a percent-encoded host");
+   Check (Is_Private ("http:///x"), "an empty host");
+   Check (Is_Private ("http://[0:0:0:0:0:0:0:1]/"), "IPv6 loopback written out");
+   Check (Is_Private ("http://[::]/"), "the IPv6 unspecified address");
+   Check (Is_Private ("http://[::ffff:127.0.0.1]/"), "IPv4-mapped IPv6");
+   Check (Is_Private ("http://[::ffff:7f00:1]/"), "IPv4-mapped IPv6 in hex");
+   Check (Is_Private ("http://[64:ff9b::7f00:1]/"), "NAT64");
+   Check (Is_Private ("http://[FE80::1]/"), "IPv6 in upper case");
+   Check (Is_Private ("http://[fe80::1%25eth0]/"), "an IPv6 zone");
+   Check (Is_Private ("http://[1::2::3]/"), "two gaps do not parse");
+   Check (Is_Private ("http://[12345::1]/"), "a long group does not parse");
+   Check (Is_Private ("http://[ff02::1]/"), "IPv6 multicast");
+   Check (Is_Private ("http://192.0.0.1/"), "192.0.0/24");
+   Check (Is_Private ("http://198.18.0.1/"), "198.18/15");
+   Check (Is_Private ("http://100.64.0.1/"), "shared address space");
+   Check (Is_Private ("http://0.0.0.0/"), "0/8");
+   Check (Is_Private ("http://[::127.0.0.1]/"), "IPv4-compatible IPv6");
+   Check (Is_Private ("http://[::ffff:0:10.0.0.1]/"), "IPv4-translated IPv6");
+   Check (Is_Private ("http://[2002:7f00:1::]/"), "6to4 of loopback");
+   Check (not Is_Private ("http://[2002:808:808::]/"), "6to4 of a public address");
+   Check (Is_Private ("http://localhost../"), "an empty label");
+   Check (Is_Private ("http://.example.com/"), "a leading dot");
+   Check (Is_Private ("http://localhost.localdomain/"), "localhost.localdomain");
+   Check (Is_Private ("http://example.123/"), "a name ending in a number");
+   Check (Is_Private ("http://example.0x1/"), "a name ending in a hex number");
+   Check (not Is_Private ("https://cafe.de/"), "hex letters make a name");
+   Check (not Is_Private ("https://bad.cafe/"), "hex letters make a name, last label too");
+
+   --  Only a host known to be local may reach the local network.
+   Check (Is_Local ("http://127.0.0.1/"), "loopback is local");
+   Check (Is_Local ("http://192.168.1.1/"), "a private address is local");
+   Check (Is_Local ("http://[::1]/"), "IPv6 loopback is local");
+   Check (Is_Local ("http://[::ffff:10.0.0.1]/"), "a mapped private address is local");
+   Check (Is_Local ("http://router.local/"), ".local is local");
+   Check (Is_Local ("http://intranet/"), "a single-label name is local");
+   Check (not Is_Local ("http://%31%32%37.0.0.1/"), "a percent-encoded host is not local");
+   Check (not Is_Local ("http://127.1/"), "a short dotted form is not local");
+   Check (not Is_Local ("http://0x7f.0.0.1/"), "a hex form is not local");
+   Check (not Is_Local ("http://localhost../"), "an empty label is not local");
+   Check (not Is_Local ("http://[1::2::3]/"), "an IPv6 address that does not parse is not local");
+   Check (not Is_Local ("http://100.64.0.1/"), "shared space is not local");
+   Check (not Is_Local ("http://224.0.0.1/"), "multicast is not local");
+   Check (not Is_Local ("https://example.com/"), "a public name is not local");
+   Check (not Is_Local ("https://xn--caf-dma.example/"), "an IDN is not local");
+   Check (Is_Private ("http://224.0.0.1/"), "multicast");
+   Check (Is_Private ("http://255.255.255.255/"), "broadcast");
+   Check (Is_Private ("http://256.1.1.1/"), "an octet past 255");
+   Check (Is_Private ("http://db.internal/"), ".internal");
+   Check (Is_Private ("http://x.home.arpa/"), ".home.arpa");
+   Check (not Is_Private ("http://[2606:2800:220:1:248:1893:25c8:1946]/"), "public IPv6");
+   Check (not Is_Private ("http://8.8.8.8/"), "another public address");
+   Check (not Is_Private ("https://cafe.example.com./"), "a public name with a trailing dot");
+   Check (not Is_Private ("https://deadbeef.com/"), "a hex-looking public name");
+   Check (not Is_Web ("http://user@/"), "userinfo without a host is not web");
+
+   Check (Downgrades ("https://a/", "http://b/"), "https to http downgrades");
+   Check (Downgrades ("HTTPS://a/", "HTTP://b/"), "whatever the case");
+   Check (not Downgrades ("https://a/", "https://b/"), "https to https");
+   Check (not Downgrades ("http://a/", "http://b/"), "http to http");
+   Check (not Downgrades ("http://a/", "https://b/"), "http to https");
+
+   --  The history changes only as pages arrive.
+   declare
+      use Browser_History;
+      H : History;
+   begin
+      Start_New (H);
+      Arrived (H, "a");
+      Start_New (H);
+      Arrived (H, "b");
+      Start_New (H);
+      Arrived (H, "c");
+      Check (Position (H) = 3 and then Length (H) = 3, "three pages, three entries");
+
+      --  Two navigations before either page arrives make one entry.
+      Start_New (H);
+      Start_New (H);
+      Arrived (H, "d");
+      Check (Length (H) = 4 and then Entry_At (H, 4) = "d", "overlapping navigations add one entry");
+
+      --  Stopped before its page arrives: nothing changes.
+      Start_New (H);
+      Cancel (H);
+      Arrived (H, "late");
+      Check (Length (H) = 4 and then Position (H) = 4, "a stopped navigation leaves no entry");
+
+      --  Two quick Backs go two entries back.
+      Start_Return (H, Browser_History.Base (H) - 1);
+      Check (Browser_History.Base (H) = 3 and then Position (H) = 4, "a return in flight is where Back counts from");
+      Start_Return (H, Browser_History.Base (H) - 1);
+      Arrived (H, "b");
+      Check (Position (H) = 2 and then Length (H) = 4, "two Backs land two entries back");
+      Check (Can_Back (H) and then Can_Forward (H), "both ways open in the middle");
+
+      --  A return that is stopped leaves the position.
+      Start_Return (H, 1);
+      Cancel (H);
+      Check (Position (H) = 2 and then Browser_History.Base (H) = 2, "a stopped return stays put");
+
+      --  A redirect on a return rewrites that entry.
+      Start_Return (H, 3);
+      Arrived (H, "c2");
+      Check (Position (H) = 3 and then Entry_At (H, 3) = "c2", "the entry takes the final address");
+
+      --  A new page from the middle drops what was ahead.
+      Start_Return (H, 2);
+      Arrived (H, "b");
+      Start_New (H);
+      Arrived (H, "e");
+      Check (Length (H) = 3 and then Entry_At (H, 3) = "e" and then not Can_Forward (H),
+             "a new page drops the forward entries");
+   end;
 
    Put_Line ("Results:" & Passed'Image & " passed," & Failed'Image & " failed");
    if Failed > 0 then

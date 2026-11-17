@@ -41,4 +41,8 @@ package Browser_Pages is
    Max_SVG_Side : constant := 8192.0;
    function Size_Acceptable (Data : String; Kind : Image_Kind) return Boolean;
 
+   --  The pixels an image will decode to, read from its header as above;
+   --  0 for one that is not acceptable.
+   function Image_Pixels (Data : String; Kind : Image_Kind) return Natural;
+
 end Browser_Pages;

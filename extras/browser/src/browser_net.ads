@@ -12,7 +12,8 @@ with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 --
 --  Only http and https are fetched. TLS certificates are verified
 --  against the system's trust store, without exception. Redirects are
---  followed to http or https only, five at most. A response larger
+--  followed to http or https only, never from https to http, five at
+--  most. A response larger
 --  than its kind allows is cut off as an error, and every request is
 --  bounded in time. One worker is always left free for pages.
 package Browser_Net is

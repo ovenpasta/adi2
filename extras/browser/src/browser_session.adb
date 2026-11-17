@@ -6,7 +6,6 @@ pragma Ada_2022;
 with Ada.Containers;
 with Ada.Containers.Indefinite_Hashed_Maps;
 with Ada.Containers.Indefinite_Hashed_Sets;
-with Ada.Containers.Indefinite_Vectors;
 with Ada.Real_Time;
 with Ada.Strings.Hash;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
@@ -15,6 +14,7 @@ with System.Storage_Elements;
 with Adi.Assets;
 with Adi.Image;
 
+with Browser_History;
 with Browser_Net;
 with Browser_Pages;
 with Browser_URLs;
@@ -24,7 +24,6 @@ package body Browser_Session is
    use Adi.Widget.Html_View;
    use type Ada.Containers.Count_Type;
 
-   package String_Vectors is new Ada.Containers.Indefinite_Vectors (Positive, String);
    package String_Sets is new Ada.Containers.Indefinite_Hashed_Sets
      (String, Ada.Strings.Hash, "=");
    package Sheet_Maps is new Ada.Containers.Indefinite_Hashed_Maps
@@ -44,12 +43,9 @@ package body Browser_Session is
    --  one is dropped.
    Generation : Natural := 0;
 
-   History  : String_Vectors.Vector;
-   Position : Natural := 0;
-   --  Where the history stood before the navigation in flight, so Stop
-   --  can put it back; and whether that navigation added an entry.
-   Prev_Position : Natural := 0;
-   Added_Entry   : Boolean := False;
+   History : Browser_History.History;
+
+   function Position return Natural is (Browser_History.Position (History));
 
    --  The page shown: its address, the base of what it refers to, and
    --  its source, set again once its stylesheets are in.
@@ -77,12 +73,22 @@ package body Browser_Session is
    --  it is back.
    Page_Bytes     : Natural := 0;
    Reserved       : Natural := 0;
+   --  The pixels the page's images decode to.
+   Decoded_Pixels : Natural := 0;
+
+   --  A message the reader is told, held a while before the page's
+   --  progress takes the status line back; and that progress as last
+   --  shown, so it is set only when it changes.
+   Note_Until  : Ada.Real_Time.Time := Ada.Real_Time.Clock;
+   Note_Hold   : constant Duration := 3.0;
+   Last_Status : Unbounded_String;
 
    --  What the status line's icon says.
    type Status_Kind is (Neutral, Secure, Insecure, Failure);
 
    procedure Set_Status (Text : String; Kind : Status_Kind := Neutral) is
    begin
+      Last_Status := To_Unbounded_String (Text);
       Adi.Widget.Label.Set_Text (Status_H, Text);
       Adi.Widget.Label.Set_Icon
         (Status_H,
@@ -112,9 +118,10 @@ package body Browser_Session is
             Adi.Widget.RLottie.Stop (Spinner_H);
          end if;
       end if;
-      Adi.Widget.Set_Disabled (Adi.Widget.Button."+" (Back_H), Position <= 1);
       Adi.Widget.Set_Disabled
-        (Adi.Widget.Button."+" (Forward_H), Position >= Natural (History.Length));
+        (Adi.Widget.Button."+" (Back_H), not Browser_History.Can_Back (History));
+      Adi.Widget.Set_Disabled
+        (Adi.Widget.Button."+" (Forward_H), not Browser_History.Can_Forward (History));
       Adi.Widget.Set_Disabled (Adi.Widget.Button."+" (Reload_H), Position = 0 and then not Busy);
    end Update_Buttons;
 
@@ -133,6 +140,30 @@ package body Browser_Session is
       else "Loading" & Natural'Image (Natural (Sheets_Waiting.Length + Images_Waiting.Length))
            & " more resources...");
 
+   --  Tells the reader Text, and keeps it there a while.
+   procedure Note (Text : String; Kind : Status_Kind) is
+      use type Ada.Real_Time.Time;
+   begin
+      Set_Status (Text, Kind);
+      Note_Until := Ada.Real_Time.Clock + Ada.Real_Time.To_Time_Span (Note_Hold);
+   end Note;
+
+   --  The page's state on the status line: not over a note still held,
+   --  nor after Stop, and only when it changed.
+   procedure Show_Progress is
+      use type Ada.Real_Time.Time;
+      Text : constant String :=
+        (if Page_Failed then To_String (Page_Note)
+         else To_String (Page_Note) & Progress & Security_Note);
+   begin
+      if not Loading and then not Stopped and then Position > 0
+        and then Ada.Real_Time.Clock >= Note_Until
+        and then Text /= To_String (Last_Status)
+      then
+         Set_Status (Text, Page_Kind);
+      end if;
+   end Show_Progress;
+
    procedure Display (HTML : String) is
    begin
       Source := To_Unbounded_String (HTML);
@@ -150,7 +181,9 @@ package body Browser_Session is
      (not Loading
       and then not Stopped
       and then Browser_URLs.Is_Web (URL)
-      and then (Browser_URLs.Is_Private (To_String (Current_URL))
+      --  A secure page loads nothing over plain http.
+      and then not Browser_URLs.Downgrades (To_String (Current_URL), URL)
+      and then (Browser_URLs.Is_Local (To_String (Current_URL))
                 or else not Browser_URLs.Is_Private (URL))
       and then Requested < Max_Stylesheets + Max_Images
       and then Page_Bytes + Reserved + Browser_Net.Limit (Kind) <= Max_Page_Bytes);
@@ -161,7 +194,7 @@ package body Browser_Session is
       Reserved := Reserved + Browser_Net.Limit (Kind);
       Browser_Net.Request
         (Kind, URL, Generation,
-         Allow_Private => Browser_URLs.Is_Private (To_String (Current_URL)));
+         Allow_Private => Browser_URLs.Is_Local (To_String (Current_URL)));
    end Request;
 
    --  A request of Kind is back with Bytes.
@@ -213,10 +246,10 @@ package body Browser_Session is
            = Browser_URLs.Without_Fragment (To_String (Current_URL))
         and then URL /= Browser_URLs.Without_Fragment (URL)
       then
-         Set_Status ("Links within a page are not followed yet.");
+         Note ("Links within a page are not followed yet.", Neutral);
       elsif not Browser_URLs.Is_Web (URL) then
-         Set_Status ("Blocked a link to " & Browser_URLs.Scheme_Of (URL)
-                     & ": only http and https addresses are opened.", Failure);
+         Note ("Blocked a link to " & Browser_URLs.Scheme_Of (URL)
+               & ": only http and https addresses are opened.", Failure);
       else
          Go_To (URL);
       end if;
@@ -235,9 +268,16 @@ package body Browser_Session is
       if not R.OK or else R.Status not in 200 .. 299 or else Data'Length = 0 then
          return False;
       end if;
-      if not Browser_Pages.Size_Acceptable (Data, Browser_Pages.Sniff_Image (Data, Media)) then
-         return False;
-      end if;
+      --  Within what one image and the whole page may decode to.
+      declare
+         Pixels : constant Natural :=
+           Browser_Pages.Image_Pixels (Data, Browser_Pages.Sniff_Image (Data, Media));
+      begin
+         if Pixels = 0 or else Pixels > Max_Page_Pixels - Decoded_Pixels then
+            return False;
+         end if;
+         Decoded_Pixels := Decoded_Pixels + Pixels;
+      end;
       case Browser_Pages.Sniff_Image (Data, Media) is
          when Browser_Pages.None =>
             return False;
@@ -257,9 +297,6 @@ package body Browser_Session is
       Old_Images : Image_Maps.Map;
    begin
       Current_URL := R.Final_URL;
-      if Position > 0 then
-         History.Replace_Element (Position, Final);
-      end if;
       Adi.Widget.Text_Input.Set_Text (Address_H, Final);
 
       --  The old page's images go once the view lets go of them.
@@ -270,6 +307,7 @@ package body Browser_Session is
       Images_Failed.Clear;
       Requested := 0;
       Reserved := 0;
+      Decoded_Pixels := 0;
       Page_Bytes := Length (R.Data);
 
       if Media in "text/html" | "application/xhtml+xml" | "" then
@@ -313,6 +351,8 @@ package body Browser_Session is
             case R.Kind is
                when Browser_Net.Page =>
                   Loading := False;
+                  Browser_History.Arrived
+                    (History, To_String (if R.OK then R.Final_URL else R.URL));
                   if R.OK then
                      Show_Page (R);
                   else
@@ -370,11 +410,7 @@ package body Browser_Session is
          Tick (Adi.Window.Null_Window_Handle);
       end if;
 
-      if not Loading then
-         Set_Status ((if Page_Failed then To_String (Page_Note)
-                      else To_String (Page_Note) & Progress & Security_Note),
-                     Page_Kind);
-      end if;
+      Show_Progress;
       Update_Buttons;
    end Take_Results;
 
@@ -392,19 +428,25 @@ package body Browser_Session is
          Relayout_Due := False;
          Last_Relayout := Now;
       end if;
+
+      --  Images a layout asked for start the spinner and Stop, and the
+      --  status line catches up once a held note has had its time.
+      if Busy /= Showing_Stop then
+         Update_Buttons;
+      end if;
+      Show_Progress;
    end Tick;
 
    ---------------------------------------------------------------------------
    --  Navigation.
    ---------------------------------------------------------------------------
 
-   type Navigation is (New_Entry, Traverse);
-
-   --  From is where the history stood before this navigation.
-   procedure Navigate (URL : String; How : Navigation; From : Natural) is
+   --  A navigation to URL: a new entry after the current one, or a
+   --  return to the entry Target.
+   procedure Navigate (URL : String; New_Entry : Boolean; Target : Natural) is
    begin
       if not Browser_URLs.Is_Web (URL) then
-         Set_Status ("Only http and https addresses are opened.", Failure);
+         Note ("Only http and https addresses are opened.", Failure);
          return;
       end if;
 
@@ -412,15 +454,10 @@ package body Browser_Session is
       Browser_Net.Cancel_Before (Generation);
       Loading := True;
       Stopped := False;
-      Prev_Position := From;
-      Added_Entry := How = New_Entry;
-
-      if How = New_Entry then
-         while Natural (History.Length) > Position loop
-            History.Delete_Last;
-         end loop;
-         History.Append (URL);
-         Position := Natural (History.Length);
+      if New_Entry then
+         Browser_History.Start_New (History);
+      else
+         Browser_History.Start_Return (History, Target);
       end if;
 
       --  What the old page still waits for will not come.
@@ -431,13 +468,13 @@ package body Browser_Session is
       Set_Status ("Loading " & URL & " ...");
       Browser_Net.Request
         (Browser_Net.Page, URL, Generation,
-         Allow_Private => Browser_URLs.Is_Private (URL));
+         Allow_Private => Browser_URLs.Is_Local (URL));
       Update_Buttons;
    end Navigate;
 
    procedure Go_To (URL : String) is
    begin
-      Navigate (URL, New_Entry, From => Position);
+      Navigate (URL, New_Entry => True, Target => 0);
    end Go_To;
 
    procedure Go_To_Typed is
@@ -445,7 +482,7 @@ package body Browser_Session is
         Browser_URLs.From_Input (Adi.Widget.Text_Input.Get_Text (Address_H));
    begin
       if URL = "" then
-         Set_Status ("That is not an address.", Failure);
+         Note ("That is not an address.", Failure);
       else
          Go_To (URL);
       end if;
@@ -453,24 +490,31 @@ package body Browser_Session is
 
    procedure Back is
    begin
-      if Position > 1 then
-         Position := Position - 1;
-         Navigate (History (Position), Traverse, From => Position + 1);
+      if Browser_History.Can_Back (History) then
+         declare
+            T : constant Positive := Browser_History.Base (History) - 1;
+         begin
+            Navigate (Browser_History.Entry_At (History, T), New_Entry => False, Target => T);
+         end;
       end if;
    end Back;
 
    procedure Forward is
    begin
-      if Position < Natural (History.Length) then
-         Position := Position + 1;
-         Navigate (History (Position), Traverse, From => Position - 1);
+      if Browser_History.Can_Forward (History) then
+         declare
+            T : constant Positive := Browser_History.Base (History) + 1;
+         begin
+            Navigate (Browser_History.Entry_At (History, T), New_Entry => False, Target => T);
+         end;
       end if;
    end Forward;
 
    procedure Reload is
    begin
       if Position > 0 then
-         Navigate (History (Position), Traverse, From => Position);
+         Navigate (Browser_History.Entry_At (History, Position), New_Entry => False,
+                   Target => Position);
       end if;
    end Reload;
 
@@ -485,13 +529,11 @@ package body Browser_Session is
       Images_Waiting.Clear;
       Stopped := True;
 
-      --  The page asked for never came: back to the one shown.
+      --  The page asked for never came: the history never took it, and
+      --  the address bar goes back to the page shown.
+      Browser_History.Cancel (History);
       if Loading then
          Loading := False;
-         if Added_Entry and then Position > 0 then
-            History.Delete (Position);
-         end if;
-         Position := Prev_Position;
          Adi.Widget.Text_Input.Set_Text (Address_H, To_String (Current_URL));
       end if;
 

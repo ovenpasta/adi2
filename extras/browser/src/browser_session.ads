@@ -14,12 +14,15 @@ with Adi.Window;
 --  The browser on the main thread: what is shown, the history, the
 --  address and status bars, and the page's stylesheets and images as
 --  they arrive. A page brings at most Max_Stylesheets sheets and
---  Max_Images images, and Max_Page_Bytes over all of them.
+--  Max_Images images, Max_Page_Bytes over all of them, decoding to
+--  Max_Page_Pixels at most; a secure page loads nothing over http.
 package Browser_Session is
 
    Max_Stylesheets : constant := 16;
    Max_Images      : constant := 64;
    Max_Page_Bytes  : constant := 64 * 2**20;
+   --  The most pixels a page's images may decode to, all together.
+   Max_Page_Pixels : constant := 32 * 2**20;
 
    procedure Attach
      (View    : Adi.Widget.Html_View.Html_View_Handle;

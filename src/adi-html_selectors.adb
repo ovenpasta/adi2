@@ -30,6 +30,9 @@ package body Adi.HTML_Selectors is
 
       function At_End return Boolean is (I > Limit);
 
+      --  The pseudo-element read, which ends the selector.
+      Element : Pseudo_Element := No_Pseudo;
+
       function Skip_Spaces return Boolean is
          Start : constant Natural := I;
       begin
@@ -277,14 +280,30 @@ package body Adi.HTML_Selectors is
       end Read_Function;
 
       function Read_Pseudo (Into : in out Compound) return Boolean is
+         Double : Boolean := False;
       begin
          I := I + 1;
-         if At_End or else Text (I) = ':' then
+         if not At_End and then Text (I) = ':' then
+            Double := True;
+            I := I + 1;
+         end if;
+         if At_End then
             return False;
          end if;
          declare
             Name : constant String := Lower (Read_Name);
          begin
+            --  A pseudo-element, outside any function: the last thing
+            --  the selector holds.
+            if Name in "before" | "after" then
+               if Limit /= Text'Last or else (not At_End and then Text (I) = '(') then
+                  return False;
+               end if;
+               Element := (if Name = "before" then Before else After);
+               return True;
+            elsif Double then
+               return False;
+            end if;
             if not At_End and then Text (I) = '(' then
                if Name in "is" | "matches" | "any" then
                   return Read_Function (Is_Any, Into);
@@ -356,6 +375,12 @@ package body Adi.HTML_Selectors is
                   if not Read_Pseudo (Into) then
                      return False;
                   end if;
+                  --  Nothing follows a pseudo-element, which alone
+                  --  is any element's.
+                  if Element /= No_Pseudo then
+                     Named := True;
+                     exit;
+                  end if;
                when others =>
                   exit;
             end case;
@@ -386,6 +411,16 @@ package body Adi.HTML_Selectors is
                C.Joined_By := (if Seq.Is_Empty then None else Pending);
                Seq.Append (C);
             end;
+
+            if Element /= No_Pseudo then
+               if Skip_Spaces then
+                  null;
+               end if;
+               if not At_End then
+                  return False;
+               end if;
+               exit;
+            end if;
 
             declare
                Spaced : constant Boolean := Skip_Spaces;
@@ -423,6 +458,7 @@ package body Adi.HTML_Selectors is
       if Parse_Sequence (Top) then
          Result.Top := Top;
          Result.Valid := True;
+         Result.Element := Element;
          return True;
       end if;
       Result := (others => <>);
@@ -487,8 +523,15 @@ package body Adi.HTML_Selectors is
       return Result;
    end Run_Specificity;
 
+   --  A pseudo-element weighs as a type.
    function Specificity_Of (S : Selector) return Specificity is
-     (if S.Valid then Run_Specificity (S, S.Top) else (others => <>));
+     (if not S.Valid then (others => <>)
+      else (Run_Specificity (S, S.Top) with delta
+              Types => Run_Specificity (S, S.Top).Types
+                       + (if S.Element = No_Pseudo then 0 else 1)));
+
+   function Pseudo_Of (S : Selector) return Pseudo_Element is
+     (if S.Valid then S.Element else No_Pseudo);
 
    function Subject_Tag (S : Selector) return String is
      (if not S.Valid then "" else To_String (S.Parts (S.Top.Last).Tag));

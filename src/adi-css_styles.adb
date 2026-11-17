@@ -1035,6 +1035,7 @@ package body Adi.CSS_Styles is
          Visibility       => Opt_Visibility.Resolve (S.Visibility),
          Float_Mode       => Opt_Float.Resolve (S.Float_Mode),
          Clear_Mode       => Opt_Clear.Resolve (S.Clear_Mode),
+         Content          => Opt_Content.Resolve (S.Content),
 
          -- Visual
          Opacity          => Opt_Opacity.Resolve (S.Opacity),
@@ -1138,6 +1139,7 @@ package body Adi.CSS_Styles is
          when Prop_Visibility => Target.Visibility := Source.Visibility;
          when Prop_Float => Target.Float_Mode := Source.Float_Mode;
          when Prop_Clear => Target.Clear_Mode := Source.Clear_Mode;
+         when Prop_Content => Target.Content := Source.Content;
          when Prop_Top => Target.Top := Source.Top;
          when Prop_Right => Target.Right := Source.Right;
          when Prop_Bottom => Target.Bottom := Source.Bottom;
@@ -1235,6 +1237,7 @@ package body Adi.CSS_Styles is
          when Prop_Visibility => return L.Visibility /= R.Visibility;
          when Prop_Float => return L.Float_Mode /= R.Float_Mode;
          when Prop_Clear => return L.Clear_Mode /= R.Clear_Mode;
+         when Prop_Content => return L.Content /= R.Content;
          when Prop_Top => return L.Top /= R.Top;
          when Prop_Right => return L.Right /= R.Right;
          when Prop_Bottom => return L.Bottom /= R.Bottom;
@@ -1442,6 +1445,9 @@ package body Adi.CSS_Styles is
             when others =>
               Mix (Mix (H, 40), List_Style_Type_Kind'Pos (L.Kind)));
 
+      function Add (H : Digest; C : Content_Value) return Digest is
+        (Mix (Mix (Mix (H, 41), Content_Kind'Pos (C.Kind)), Digest (C.Text)));
+
       function Add (H : Digest; L : List_Style_Image_Value) return Digest is
         (case L.Kind is
             when List_Image_URL  => Mix (Mix (H, 41), Digest (L.URI)),
@@ -1579,6 +1585,8 @@ package body Adi.CSS_Styles is
      new Value_Store (List_Style_Type_Value, Value_Hash.Add);
    package List_Image_Values is
      new Value_Store (List_Style_Image_Value, Value_Hash.Add);
+   package Content_Values is
+     new Value_Store (Content_Value, Value_Hash.Add);
 
    --  An order is the one signed value a rule holds, so the reference
    --  carries the non-negative ones outright and the store answers for
@@ -1820,6 +1828,11 @@ package body Adi.CSS_Styles is
      (Stored (Font_Family_Values.Intern (V)));
    function Font_Family_Of (R : Value_Ref) return Font_Family_Value is
      (Font_Family_Values.Get (Stored_Index (R)));
+
+   function Intern (V : Content_Value) return Value_Ref is
+     (Stored (Content_Values.Intern (V)));
+   function Content_Of (R : Value_Ref) return Content_Value is
+     (Content_Values.Get (Stored_Index (R)));
 
    function Intern (V : List_Style_Type_Value) return Value_Ref is
      (Stored (List_Type_Values.Intern (V)));
@@ -2156,6 +2169,8 @@ package body Adi.CSS_Styles is
             S.Float_Mode := Set (Float_Kind_Of (R));
          when Prop_Clear =>
             S.Clear_Mode := Set (Clear_Of (R));
+         when Prop_Content =>
+            S.Content := Set (Content_Of (R));
          when Prop_Top =>
             S.Top := Set_Top (Inset_Of (R));
          when Prop_Right =>
@@ -2265,6 +2280,7 @@ package body Adi.CSS_Styles is
          when Prop_Visibility       => S.Visibility := Opt_Visibility.Cleared;
          when Prop_Float            => S.Float_Mode := Opt_Float.Cleared;
          when Prop_Clear            => S.Clear_Mode := Opt_Clear.Cleared;
+         when Prop_Content          => S.Content := Opt_Content.Cleared;
          when Prop_Top              => S.Top := Opt_Top.Cleared;
          when Prop_Right            => S.Right := Opt_Right.Cleared;
          when Prop_Bottom           => S.Bottom := Opt_Bottom.Cleared;
@@ -2777,6 +2793,12 @@ package body Adi.CSS_Styles is
                if Opt_Clear.Is_Set (S.Clear_Mode) then
                   Emit (P, First_Part, Intern (S.Clear_Mode.Value));
                elsif Opt_Clear.Is_None (S.Clear_Mode) then
+                  Wipe (P, First_Part);
+               end if;
+            when Prop_Content =>
+               if Opt_Content.Is_Set (S.Content) then
+                  Emit (P, First_Part, Intern (S.Content.Value));
+               elsif Opt_Content.Is_None (S.Content) then
                   Wipe (P, First_Part);
                end if;
             when Prop_Top =>

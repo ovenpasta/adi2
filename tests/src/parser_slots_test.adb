@@ -232,7 +232,7 @@ procedure Parser_Slots_Test is
      & " text-wrap-mode: nowrap; line-height: 1.5;"
      & " display: flex; position: absolute;"
      & " overflow-x: auto; overflow-y: scroll; visibility: hidden;"
-     & " float: left; clear: both;"
+     & " float: left; clear: both; content: ""x"";"
      & " top: 1px; right: 2px; bottom: 3px; left: 4px;"
      & " opacity: 0.5; cursor: pointer;"
      & " box-shadow: 1px 2px 3px 4px red;"

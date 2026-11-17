@@ -1292,9 +1292,9 @@ rather than adding one beside it.
 A chain step is a slot of eight bytes — the rule it names, the
 `CSS_Property` that says how the value reads, and a four-byte value
 reference — where the aggregate for the same rule materialises a whole
-`Style_Rules`, 1,096 bytes on x86-64. A rule naming three properties, the
+`Style_Rules`, 1,112 bytes on x86-64. A rule naming three properties, the
 mean across the stylesheets in this repository, spends 24 bytes against
-1,096.
+1,112.
 
 The slots live in a fixed pool of `Max_Open_Chains` (8) buffers of
 `Max_Chain_Slots` (64) slots each, so the composer itself is 24 bytes and
@@ -1395,7 +1395,7 @@ gradients are one entry here as they are one value everywhere else.
 
 ### Which properties compose
 
-`Adi.CSS_Styles.Composable_Properties` is `[others => True]`: all 70
+`Adi.CSS_Styles.Composable_Properties` is `[others => True]`: all 71
 `CSS_Property` literals compose, and every one has a setter. The set has
 no exception because composing asks for a defined expansion rather than a
 field of one's own, which is what lets `Prop_Overflow` in.
@@ -1458,7 +1458,7 @@ Button_Class_Widget : constant Widget_Style :=
 ```
 
 A chain step is eight bytes, where the `Style_Rules` aggregate the same
-rule was written as materialises 1,096. A side longhand takes a step per
+rule was written as materialises 1,112. A side longhand takes a step per
 side it names, so `padding-right: 14px` emits `.Padding (Right, Px
 (14.0))` and leaves the other three edges to the cascade.
 
@@ -1901,6 +1901,7 @@ differ:
 | `inherit` | into parts only | from the parent element |
 | `display: table`, `inline-table`, `table-caption` | refused (runtime report, `html-view-only` diagnostic) | sized to content |
 | `float`, `clear` | refused, any value (runtime report, `html-view-only` diagnostic) | laid out |
+| `content` | refused, any value (runtime report, `html-view-only` diagnostic) | strings, for `::before` and `::after` |
 
 A selector outside the widget grammar is reported and its rule dropped,
 so a feature the HTML view has and widgets do not never passes silently.

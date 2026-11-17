@@ -979,6 +979,125 @@ package body Adi.CSS_Parser is
       return True;
    end Parse_Quoted_String;
 
+   --  content: none, normal, or strings, joined, their escapes decoded
+   --  to UTF-8. attr(), counters, quotes and images are refused.
+   function Parse_Content_Value
+     (Input     : String;
+      Out_Value : out Content_Value) return Boolean
+   is
+      V    : constant String := Trimmed (Input);
+      LV   : constant String := Lower (V);
+      Text : Unbounded_String;
+      I    : Natural := V'First;
+      Any  : Boolean := False;
+
+      procedure Put_Code_Point (Code : Natural) is
+         C : constant Natural :=
+           (if Code = 0 or else Code > 16#10FFFF# or else Code in 16#D800# .. 16#DFFF#
+            then 16#FFFD# else Code);
+      begin
+         if C < 16#80# then
+            Append (Text, Character'Val (C));
+         elsif C < 16#800# then
+            Append (Text, Character'Val (16#C0# + C / 64));
+            Append (Text, Character'Val (16#80# + C mod 64));
+         elsif C < 16#10000# then
+            Append (Text, Character'Val (16#E0# + C / 4096));
+            Append (Text, Character'Val (16#80# + (C / 64) mod 64));
+            Append (Text, Character'Val (16#80# + C mod 64));
+         else
+            Append (Text, Character'Val (16#F0# + C / 262144));
+            Append (Text, Character'Val (16#80# + (C / 4096) mod 64));
+            Append (Text, Character'Val (16#80# + (C / 64) mod 64));
+            Append (Text, Character'Val (16#80# + C mod 64));
+         end if;
+      end Put_Code_Point;
+
+      function Hex (C : Character) return Integer is
+        (case C is
+            when '0' .. '9' => Character'Pos (C) - Character'Pos ('0'),
+            when 'a' .. 'f' => Character'Pos (C) - Character'Pos ('a') + 10,
+            when 'A' .. 'F' => Character'Pos (C) - Character'Pos ('A') + 10,
+            when others     => -1);
+   begin
+      Out_Value := Default_Content;
+      if LV = "none" then
+         Out_Value := (Kind => Content_None, others => <>);
+         return True;
+      elsif LV = "normal" then
+         return True;
+      end if;
+
+      loop
+         while I <= V'Last and then Is_Whitespace (V (I)) loop
+            I := I + 1;
+         end loop;
+         exit when I > V'Last;
+         if V (I) /= '"' and then V (I) /= ''' then
+            return False;
+         end if;
+         declare
+            Quote : constant Character := V (I);
+         begin
+            I := I + 1;
+            loop
+               if I > V'Last then
+                  return False;
+               elsif V (I) = Quote then
+                  I := I + 1;
+                  exit;
+               elsif V (I) = '\' then
+                  I := I + 1;
+                  if I > V'Last then
+                     return False;
+                  elsif Hex (V (I)) >= 0 then
+                     declare
+                        Code  : Natural := 0;
+                        Count : Natural := 0;
+                     begin
+                        while I <= V'Last and then Count < 6 and then Hex (V (I)) >= 0 loop
+                           Code := Code * 16 + Hex (V (I));
+                           Count := Count + 1;
+                           I := I + 1;
+                        end loop;
+                        Put_Code_Point (Code);
+                        --  One white space ends the escape, a CR LF
+                        --  pair being one.
+                        if I < V'Last and then V (I) = ASCII.CR and then V (I + 1) = ASCII.LF then
+                           I := I + 2;
+                        elsif I <= V'Last and then Is_Whitespace (V (I)) then
+                           I := I + 1;
+                        end if;
+                     end;
+                  elsif V (I) in ASCII.LF | ASCII.CR | ASCII.FF then
+                     --  An escaped newline continues the string.
+                     if V (I) = ASCII.CR and then I < V'Last and then V (I + 1) = ASCII.LF then
+                        I := I + 1;
+                     end if;
+                     I := I + 1;
+                  else
+                     Append (Text, V (I));
+                     I := I + 1;
+                  end if;
+               elsif V (I) in ASCII.LF | ASCII.CR | ASCII.FF then
+                  --  A newline unescaped ends a string badly.
+                  return False;
+               else
+                  Append (Text, V (I));
+                  I := I + 1;
+               end if;
+            end loop;
+         end;
+         Any := True;
+      end loop;
+
+      if not Any or else not Fits_In_Style (To_String (Text)) then
+         return False;
+      end if;
+      Out_Value := (Kind => Content_Text, Text => Intern_Text (To_String (Text)));
+      return True;
+   end Parse_Content_Value;
+
    function Parse_URL_Function
      (Input   : String;
       Out_URI : out Unbounded_String) return Boolean
@@ -2753,6 +2872,7 @@ package body Adi.CSS_Parser is
       D_Clear,
       D_Color,
       D_Column_Gap,
+      D_Content,
       D_Cursor,
       D_Display,
       D_Flex,
@@ -2881,6 +3001,7 @@ package body Adi.CSS_Parser is
       ("clear                     ", D_Clear),
       ("color                     ", D_Color),
       ("column-gap                ", D_Column_Gap),
+      ("content                   ", D_Content),
       ("cursor                    ", D_Cursor),
       ("display                   ", D_Display),
       ("flex                      ", D_Flex),
@@ -3163,6 +3284,7 @@ package body Adi.CSS_Parser is
         when D_Display         => Whole_Of (Prop_Display),
         when D_Float           => Whole_Of (Prop_Float),
         when D_Clear           => Whole_Of (Prop_Clear),
+        when D_Content         => Whole_Of (Prop_Content),
         when D_Flex            =>
            Whole_Of (Prop_Flex_Grow, Prop_Flex_Shrink, Prop_Flex_Basis),
         when D_Flex_Basis      => Whole_Of (Prop_Flex_Basis),
@@ -3369,8 +3491,9 @@ package body Adi.CSS_Parser is
          return;
       end if;
 
-      --  Floats are the HTML view's, keywords and all.
-      if Key in D_Float | D_Clear and then not Document_Sheet then
+      --  Floats and generated content are the HTML view's, keywords
+      --  and all.
+      if Key in D_Float | D_Clear | D_Content and then not Document_Sheet then
          Widget_Refused;
          return;
       end if;
@@ -4074,6 +4197,16 @@ package body Adi.CSS_Parser is
          else
             Bad_Value;
          end if;
+      elsif Key = D_Content then
+         declare
+            C : Content_Value;
+         begin
+            if Parse_Content_Value (V, C) then
+               Take (Prop_Content, Intern (C));
+            else
+               Bad_Value;
+            end if;
+         end;
       elsif Key = D_Clear then
          if LV = "none" then Take (Prop_Clear, Intern (Clear_None));
          elsif LV = "left" or else LV = "inline-start" then Take (Prop_Clear, Intern (Clear_Left));

@@ -11,6 +11,7 @@ with Adi.Image;
 private with Adi.CSS_Media;
 private with Adi.HTML_Selectors;
 private with Ada.Containers.Indefinite_Hashed_Maps;
+private with Ada.Containers.Ordered_Maps;
 private with Ada.Strings.Hash;
 with Adi.Signal;
 
@@ -165,6 +166,10 @@ private
       Parent : Natural := 0;
       --  The index among its parent's children, or 0.
       Position : Natural := 0;
+      --  A ::before or ::after, or what it holds: made for a layout, at
+      --  the end of the nodes, and in no element's children. Its element
+      --  is its Parent.
+      Generated : Boolean := False;
       case Kind is
          when Element_Node =>
             Tag_Name : Unbounded_String := Null_Unbounded_String;
@@ -286,6 +291,8 @@ private
       --  The !important declarations of a block, which win over the
       --  rest of the cascade and the style attribute.
       Important : Boolean := False;
+      --  The pseudo-element of its subject the rule is for.
+      Pseudo    : Adi.HTML_Selectors.Pseudo_Element := Adi.HTML_Selectors.No_Pseudo;
    end record;
 
    package Sheet_Rule_Vectors is new Ada.Containers.Vectors
@@ -304,6 +311,14 @@ private
       Hash            => Ada.Strings.Hash,
       Equivalent_Keys => "=",
       "="             => Rule_Index_Vectors."=");
+
+   --  An element's ::before and ::after nodes, 0 where it has none.
+   type Pseudo_Pair is record
+      Before, After : Natural := 0;
+   end record;
+
+   package Pseudo_Node_Maps is new Ada.Containers.Ordered_Maps
+     (Key_Type => Positive, Element_Type => Pseudo_Pair);
 
    --  An element's cascaded rules, kept while nothing they depend on
    --  changes: layout and its measuring passes ask for them many times.
@@ -332,6 +347,10 @@ private
       --  selects on :hover or :active.
       Sheet_Rules     : Sheet_Rule_Vectors.Vector;
       Dynamic_Rules   : Boolean := False;
+      --  Some rule is for a ::before or ::after; and the nodes made for
+      --  them in this layout, by their element's index.
+      Has_Pseudo_Rules : Boolean := False;
+      Pseudo_Nodes     : Pseudo_Node_Maps.Map;
       By_Id, By_Class, By_Tag : Rule_Buckets.Map;
       Any_Element     : Rule_Index_Vectors.Vector;
       --  Each element's cascade, and the pointer state it was taken in

@@ -649,6 +649,7 @@ package body Adi.Widget.Html_View is
              (Kind     => Element_Node,
               Parent   => Parent,
               Position => 0,
+              Generated => False,
               Tag_Name => To_Unbounded_String (Lower (Tag)),
               Attrs    => Attrs,
               Children => <>));
@@ -680,6 +681,7 @@ package body Adi.Widget.Html_View is
              (Kind   => Text_Node,
               Parent => Natural (Parent_Index),
               Position => 0,
+              Generated => False,
               Text   => To_Unbounded_String (Decoded)));
       Idx := Positive (Self.Nodes.Last_Index);
       Append_Child (Self, Parent_Index, Idx);
@@ -696,7 +698,7 @@ package body Adi.Widget.Html_View is
            Node'
              (Kind   => Break_Node,
               Parent => Natural (Parent_Index),
-              Position => 0));
+              Position => 0, Generated => False));
       Idx := Positive (Self.Nodes.Last_Index);
       Append_Child (Self, Parent_Index, Idx);
    end Append_Break_Node;
@@ -947,6 +949,9 @@ package body Adi.Widget.Html_View is
      (D : View_Document; E : Positive; State : Adi.HTML_Selectors.Dynamic_State)
       return Boolean;
 
+   --  Past the last node. Generated nodes, appended during a layout,
+   --  move it: a cascade taken for element 1 is good for the node count
+   --  it was taken at, which Drop_Generated restores before each layout.
    function Html_Element (D : View_Document'Class) return Positive is
      (Natural (D.View.Nodes.Length) + 1);
 
@@ -1061,11 +1066,16 @@ package body Adi.Widget.Html_View is
       return False;
    end In_State;
 
-   --  The sheet's rules matching element E, merged by specificity and
-   --  then by the order written.
+   --  The sheet's rules matching element E, or its pseudo-element
+   --  Pseudo, merged by specificity and then by the order written.
    function Sheet_Rules_For
-     (Self : Html_View; E : Positive; Important : Boolean := False) return Style_Rules
+     (Self      : Html_View;
+      E         : Positive;
+      Important : Boolean := False;
+      Pseudo    : Adi.HTML_Selectors.Pseudo_Element := Adi.HTML_Selectors.No_Pseudo)
+      return Style_Rules
    is
+      use type Adi.HTML_Selectors.Pseudo_Element;
       Doc   : View_Document (Self'Unrestricted_Access);
       Tag   : constant String := Lower (Doc.Tag_Of (E));
       Id    : constant String := Lower (Doc.Id_Of (E));
@@ -1119,6 +1129,7 @@ package body Adi.Widget.Html_View is
       --  A class written twice files its rules twice.
       for Index of Candidates loop
          if Self.Sheet_Rules (Index).Important = Important
+           and then Self.Sheet_Rules (Index).Pseudo = Pseudo
            and then not Hits.Contains (Index)
            and then Adi.HTML_Selectors.Matches (Self.Sheet_Rules (Index).Selector, Doc, E)
          then
@@ -1133,6 +1144,16 @@ package body Adi.Widget.Html_View is
       return Result;
    end Sheet_Rules_For;
 
+   --  Element E's pseudo-element's rules: the sheet's, its !important
+   --  ones last. It is inline unless they say otherwise.
+   function Pseudo_Rules
+     (Self   : Html_View;
+      E      : Positive;
+      Pseudo : Adi.HTML_Selectors.Pseudo_Element) return Style_Rules is
+     (Merge
+        (Merge (Default_Content_Style, Sheet_Rules_For (Self, E, Pseudo => Pseudo)),
+         Sheet_Rules_For (Self, E, Important => True, Pseudo => Pseudo)));
+
    --  An element's rules: its tag's defaults, then presentational
    --  attributes, then the sheet in cascade order, then its style
    --  attribute.
@@ -1144,6 +1165,12 @@ package body Adi.Widget.Html_View is
       Attrs  : constant Element_Attributes := Self.Nodes (Element).Attrs;
       Result : Style_Rules := Tag_Default_Style (Tag);
    begin
+      if Self.Nodes (Element).Generated then
+         return Pseudo_Rules
+           (Self, Self.Nodes (Element).Parent,
+            (if Tag = "::before" then Adi.HTML_Selectors.Before else Adi.HTML_Selectors.After));
+      end if;
+
       --  The parse root is body, and the html element above it has no box
       --  of its own: its rules fold into body's.
       if Element = 1 then
@@ -1424,6 +1451,7 @@ package body Adi.Widget.Html_View is
          Report => False);
       Self.Sheet_Rules.Clear;
       Self.Dynamic_Rules := False;
+      Self.Has_Pseudo_Rules := False;
       Self.By_Id.Clear;
       Self.By_Class.Clear;
       Self.By_Tag.Clear;
@@ -1442,7 +1470,12 @@ package body Adi.Widget.Html_View is
                    Id       => To_Unbounded_String (Adi.HTML_Selectors.Subject_Id (Sel)),
                    Weight   => Adi.HTML_Selectors.Specificity_Of (Sel),
                    Rules    => Adi.CSS_Parser.Written_Rules (Self.CSS_Sheet, I),
-                   Important => Adi.CSS_Parser.Written_Important (Self.CSS_Sheet, I)));
+                   Important => Adi.CSS_Parser.Written_Important (Self.CSS_Sheet, I),
+                   Pseudo   => Adi.HTML_Selectors.Pseudo_Of (Sel)));
+               Self.Has_Pseudo_Rules :=
+                 Self.Has_Pseudo_Rules
+                 or else Adi.HTML_Selectors."/="
+                           (Adi.HTML_Selectors.Pseudo_Of (Sel), Adi.HTML_Selectors.No_Pseudo);
                Self.Dynamic_Rules :=
                  Self.Dynamic_Rules or else Adi.HTML_Selectors.Is_Dynamic (Sel);
                declare
@@ -1539,6 +1572,7 @@ package body Adi.Widget.Html_View is
       --  the previous one.
       Self.Doc_Generation := Self.Doc_Generation + 1;
       Self.Nodes.Clear;
+      Self.Pseudo_Nodes.Clear;
       Self.Cascades.Clear;
       Self.Hovered_Node := 0;
       Self.Active_Node := 0;
@@ -1549,6 +1583,7 @@ package body Adi.Widget.Html_View is
              (Kind     => Element_Node,
               Parent   => 0,
               Position => 0,
+              Generated => False,
               Tag_Name => To_Unbounded_String ("__root__"),
               Attrs    => (others => Null_Unbounded_String),
               Children => <>));
@@ -2476,6 +2511,84 @@ package body Adi.Widget.Html_View is
    begin
       return (if I = 0 then 0 else Self.Links (I).Node);
    end Link_Node_At;
+
+   --  The nodes the last layout made for ::before and ::after, dropped:
+   --  each layout makes its own from the cascade it reads.
+   procedure Drop_Generated (Self : in out Html_View) is
+      use type Ada.Containers.Count_Type;
+   begin
+      while not Self.Nodes.Is_Empty and then Self.Nodes.Last_Element.Generated loop
+         Self.Nodes.Delete_Last;
+      end loop;
+      if Self.Cascades.Length > Self.Nodes.Length then
+         Self.Cascades.Set_Length (Self.Nodes.Length);
+      end if;
+      Self.Pseudo_Nodes.Clear;
+   end Drop_Generated;
+
+   --  Element Index as layout reads it: its ::before first among its
+   --  children and its ::after last, made the first time it is asked
+   --  for where their content is text.
+   function With_Generated (Self : in out Html_View; Index : Positive) return Node is
+      N : Node := Self.Nodes.Element (Index);
+
+      function Make (Pseudo : Adi.HTML_Selectors.Pseudo_Element; Tag : String) return Natural is
+         Rules : constant Style_Rules := Pseudo_Rules (Self, Index, Pseudo);
+      begin
+         if not Opt_Content.Is_Set (Rules.Content)
+           or else Rules.Content.Value.Kind /= Content_Text
+         then
+            return 0;
+         end if;
+         Self.Nodes.Append
+           (Node'(Kind      => Element_Node,
+                  Parent    => Index,
+                  Position  => 0,
+                  Generated => True,
+                  Tag_Name  => To_Unbounded_String (Tag),
+                  Attrs     => <>,
+                  Children  => <>));
+         declare
+            Made : constant Positive := Positive (Self.Nodes.Last_Index);
+            Text : constant String := Text_Of (Rules.Content.Value.Text);
+         begin
+            if Text'Length > 0 then
+               Self.Nodes.Append
+                 (Node'(Kind      => Text_Node,
+                        Parent    => Made,
+                        Position  => 1,
+                        Generated => True,
+                        Text      => To_Unbounded_String (Text)));
+               Self.Nodes.Reference (Made).Children.Append (Positive (Self.Nodes.Last_Index));
+            end if;
+            return Made;
+         end;
+      end Make;
+   begin
+      if N.Kind /= Element_Node or else N.Generated or else not Self.Has_Pseudo_Rules then
+         return N;
+      end if;
+      if not Self.Pseudo_Nodes.Contains (Index) then
+         declare
+            Pair : Pseudo_Pair;
+         begin
+            Pair.Before := Make (Adi.HTML_Selectors.Before, "::before");
+            Pair.After := Make (Adi.HTML_Selectors.After, "::after");
+            Self.Pseudo_Nodes.Insert (Index, Pair);
+         end;
+      end if;
+      declare
+         Pair : constant Pseudo_Pair := Self.Pseudo_Nodes (Index);
+      begin
+         if Pair.Before /= 0 then
+            N.Children.Prepend (Pair.Before);
+         end if;
+         if Pair.After /= 0 then
+            N.Children.Append (Pair.After);
+         end if;
+      end;
+      return N;
+   end With_Generated;
 
    procedure Layout_Document
      (Self : in out Html_View; Result : out Document_Layout) is
@@ -5482,7 +5595,7 @@ package body Adi.Widget.Html_View is
                         G : constant Resolved_Style := Element_Style (Idx, Style);
                      begin
                         if G.Display /= Display_None then
-                           Add_Rows (Self.Nodes (Idx), G);
+                           Add_Rows (Self.Nodes.Element (Idx), G);
                         end if;
                      end;
                   end if;
@@ -5644,7 +5757,7 @@ package body Adi.Widget.Html_View is
                      Decl : constant Pixel_Type := Declared_Px (C.Style.Width, Pct_Base, C.Style);
                   begin
                      Content_Widths
-                       (Self.Nodes (C.Row_Element), Src, C.Row_Style, Zero_Edges, Pct_Base,
+                       (Self.Nodes.Element (C.Row_Element), Src, C.Row_Style, Zero_Edges, Pct_Base,
                         C.Min_W, C.Max_W);
                      if Decl /= Pixel_Type'Last then
                         C.Min_W := Pixel_Type'Max (C.Min_W, Pixel_Type'Min (Decl, C.Max_W));
@@ -5773,7 +5886,7 @@ package body Adi.Widget.Html_View is
                            begin
                               if Pass = 1 then
                                  C.Content_H :=
-                                   Height_At (Self.Nodes (C.Row_Element), Src, C.Row_Style,
+                                   Height_At (Self.Nodes.Element (C.Row_Element), Src, C.Row_Style,
                                               Zero_Edges, Pct_Base, Span_Width (C));
                               end if;
                               for RR in C.Row .. Last loop
@@ -5796,7 +5909,7 @@ package body Adi.Widget.Html_View is
                         for C of Cells loop
                            if C.Row_Span > 1 then
                               C.Content_H :=
-                                Height_At (Self.Nodes (C.Row_Element),
+                                Height_At (Self.Nodes.Element (C.Row_Element),
                                            (Element => C.Element, First => 1, Last => 1),
                                            C.Row_Style, Zero_Edges, Pct_Base, Span_Width (C));
                            end if;
@@ -5852,7 +5965,7 @@ package body Adi.Widget.Html_View is
                         Bottom, Extent : Pixel_Type;
                      begin
                         Lay_Out_Item
-                          (Self.Nodes (C.Row_Element), (Element => C.Element, First => 1, Last => 1),
+                          (Self.Nodes.Element (C.Row_Element), (Element => C.Element, First => 1, Last => 1),
                            C.Row_Style, Link, (Col_X (C.Col), Row_Y (C.Row), W, 0.0),
                            Zero_Edges, Pct_Base, Normal_Sizing, Bottom, Extent);
                         --  The cell's own panel, the first thing it added,
@@ -5995,7 +6108,7 @@ package body Adi.Widget.Html_View is
          Active_Link  : String;
          As_Item      : Boolean := False)
       is
-         N : constant Node := Self.Nodes.Element (Node_Index);
+         N : constant Node := With_Generated (Self, Node_Index);
       begin
          case N.Kind is
             when Text_Node =>
@@ -7259,6 +7372,7 @@ package body Adi.Widget.Html_View is
       begin
       if not Self.Layout_Key.Valid or else Self.Layout_Key /= Key then
          Self.Layout_Passes := Self.Layout_Passes + 1;
+         Drop_Generated (Self);
          Layout_Document (Self, Self.Layout_Cache);
          Self.Layout_Key := Key;
          pragma Assert (Unrendered (Self.Layout_Cache),
@@ -7498,6 +7612,7 @@ package body Adi.Widget.Html_View is
    begin
       Self.Source := Null_Unbounded_String;
       Self.Nodes.Clear;
+      Self.Pseudo_Nodes.Clear;
       Self.Links.Clear;
       Drop_Image_Cache (Self);
       Self.Inline_Style_Cache.Clear;

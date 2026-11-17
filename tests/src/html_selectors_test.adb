@@ -197,7 +197,13 @@ begin
    Section ("outside the grammar");
    Rejects ("");
    Rejects ("   ");
-   Rejects ("p::before");
+   Rejects ("p::first-line");
+   Rejects ("p::before span");
+   Rejects ("p::before.x");
+   Rejects ("p::before > a");
+   Expect ("p:is(::before)", 4, False);
+   Rejects ("p::before()");
+   Rejects ("p::hover");
    Rejects ("a:nth-child(2)");
    Rejects ("> p");
    Rejects ("p >");
@@ -206,6 +212,29 @@ begin
    Rejects ("[href");
    Rejects ("p ! q");
    Rejects ("p, q");
+
+   Section ("pseudo-elements");
+   declare
+      procedure Pseudo (Text : String; E : Positive; Want : Pseudo_Element) is
+         S : Selector;
+      begin
+         Assert (Parse (Text, S), "'" & Text & "' parses");
+         Assert (Pseudo_Of (S) = Want, "'" & Text & "' is " & Want'Image);
+         Assert (Matches (S, Doc, E), "'" & Text & "' matches its element");
+      end Pseudo;
+      S : Selector;
+   begin
+      Pseudo ("p::before", 4, Before);
+      Pseudo ("p::AFTER", 4, After);
+      Pseudo ("p:before", 4, Before);
+      Pseudo ("div > p.first::after", 4, After);
+      Pseudo ("p:hover::before ", 4, Before);
+      Pseudo ("::before", 4, Before);
+      Assert (Parse ("p", S) and then Pseudo_Of (S) = No_Pseudo, "a plain selector has none");
+      Expect ("div::before", 4, False);
+      Assert (Weight ("p::before") = (Ids => 0, Classes => 0, Types => 2),
+              "a pseudo-element weighs as a type");
+   end;
 
    Section ("specificity");
    Assert (Weight ("#a .b c") = (Ids => 1, Classes => 1, Types => 1), "#a .b c is 1,1,1");

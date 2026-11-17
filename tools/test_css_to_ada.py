@@ -1284,8 +1284,9 @@ class TestGenerateStyleRulesAda(unittest.TestCase):
 
     def test_floats_are_refused_whatever_the_value(self):
         rules, diags = css_to_ada.parse_css_with_diagnostics(
-            ".a { float: left; clear: both; float: none; clear: initial; color: red; }")
-        self.assertEqual([d.code for d in diags], ["html-view-only"] * 4)
+            ".a { float: left; clear: both; float: none; clear: initial; color: red;"
+            " content: \"x\"; }")
+        self.assertEqual([d.code for d in diags], ["html-view-only"] * 5)
         self.assertEqual(list(rules[0].properties), ["color"])
 
     def test_at_rules_are_dropped_and_reported(self):
@@ -3443,7 +3444,7 @@ class TestCSSWideKeywords(unittest.TestCase):
         edge fails here whichever pipeline moved it.
         """
         targets = self.ada_wide_targets()
-        self.assertEqual(len(targets), 123)
+        self.assertEqual(len(targets), 124)
         for name, keys in sorted(targets.items()):
             if name in HTML_ONLY_PROPERTIES:
                 #  The HTML view's alone; the generator refuses it.

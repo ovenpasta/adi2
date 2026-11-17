@@ -15,7 +15,9 @@ private with Ada.Strings.Unbounded;
 --  ~=, |=, ^=, $= and *= in place of =) and
 --  the pseudo-classes :hover, :active, :link, :visited, :first-child,
 --  :last-child, :is(), :where() and :not(). Names match
---  case-insensitively, CSS escapes decoded. A pseudo-element or any other
+--  case-insensitively, CSS escapes decoded. A selector may end in
+--  ::before or ::after (or :before, :after): it then matches the element
+--  the pseudo-element is of, and says which. Any other pseudo-element or
 --  pseudo-class makes the selector one that matches nothing; :is() and
 --  :where() pass over a selector of theirs outside the grammar.
 package Adi.HTML_Selectors is
@@ -34,6 +36,11 @@ package Adi.HTML_Selectors is
    function "<" (L, R : Specificity) return Boolean;
 
    function Specificity_Of (S : Selector) return Specificity;
+
+   type Pseudo_Element is (No_Pseudo, Before, After);
+
+   --  The pseudo-element the selector ends in.
+   function Pseudo_Of (S : Selector) return Pseudo_Element;
 
    --  The type and id the last compound requires, lower case, or "" for
    --  any: an element without them cannot match.
@@ -136,6 +143,7 @@ private
       Top   : Compound_Range;
       Alts  : Range_Vectors.Vector;
       Valid : Boolean := False;
+      Element : Pseudo_Element := No_Pseudo;
    end record;
 
 end Adi.HTML_Selectors;

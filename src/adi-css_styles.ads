@@ -905,6 +905,22 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    Default_Clear : constant Clear_Kind := Clear_None;
 
    -------------------------------------------------
+   -- content
+   -------------------------------------------------
+
+   --  What a ::before or ::after holds in the HTML view; a widget
+   --  stylesheet refuses it. Normal and None make no box; Text is the
+   --  strings written, joined and unescaped.
+   type Content_Kind is (Content_Normal, Content_None, Content_Text);
+
+   type Content_Value is record
+      Kind : Content_Kind := Content_Normal;
+      Text : CSS_Text_Id := No_CSS_Text;
+   end record;
+
+   Default_Content : constant Content_Value := (others => <>);
+
+   -------------------------------------------------
    -- Flexbox Layout
    -------------------------------------------------
 
@@ -1155,6 +1171,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    package Opt_Visibility    is new Optional_Values (Visibility_Value, Default_Visibility);
    package Opt_Float         is new Optional_Values (Float_Kind, Default_Float);
    package Opt_Clear         is new Optional_Values (Clear_Kind, Default_Clear);
+   package Opt_Content       is new Optional_Values (Content_Value, Default_Content);
 
      package Opt_Font_Family     is new Optional_Values (Font_Family_Value, Default_Font_Family);
      package Opt_Font renames Opt_Font_Family;
@@ -1269,6 +1286,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       function Add (H : Digest; F : Font_Family_Value) return Digest;
       function Add (H : Digest; L : List_Style_Type_Value) return Digest;
       function Add (H : Digest; L : List_Style_Image_Value) return Digest;
+      function Add (H : Digest; C : Content_Value) return Digest;
       function Add (H : Digest; G : Grid_Track_List) return Digest;
 
    end Value_Hash;
@@ -1335,6 +1353,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Visibility       : Opt_Visibility.Optional   := Opt_Visibility.Unset;
       Float_Mode       : Opt_Float.Optional        := Opt_Float.Unset;
       Clear_Mode       : Opt_Clear.Optional        := Opt_Clear.Unset;
+      Content          : Opt_Content.Optional      := Opt_Content.Unset;
 
       -- Visual
       Opacity          : Opt_Opacity.Optional      := Opt_Opacity.Unset;
@@ -1385,7 +1404,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  A rule set stored once and named by a four-byte handle. What the
    --  store holds is the slot list below -- the properties the rule set
    --  names and nothing else, eight bytes each -- so an entry costs the
-   --  properties it carries rather than the 1,096 bytes of the record.
+   --  properties it carries rather than the 1,112 bytes of the record.
    --  Interning is canonical, so equal rule sets share one handle and
    --  comparing two handles compares two values. The store holds an
    --  entry for the life of the process.
@@ -1434,7 +1453,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       --  Layout
       --  Prop_Overflow is shorthand metadata only (expands to both axes).
       Prop_Display, Prop_Position, Prop_Overflow, Prop_Overflow_X, Prop_Overflow_Y, Prop_Visibility,
-      Prop_Float, Prop_Clear,
+      Prop_Float, Prop_Clear, Prop_Content,
       Prop_Top, Prop_Right, Prop_Bottom, Prop_Left,
       --  Visual
       Prop_Opacity, Prop_Cursor, Prop_Box_Shadow,
@@ -1553,6 +1572,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    function Intern (V : Visibility_Value)          return Value_Ref;
    function Intern (V : Float_Kind)               return Value_Ref;
    function Intern (V : Clear_Kind)               return Value_Ref;
+   function Intern (V : Content_Value)            return Value_Ref;
    function Intern (V : Outline_Style_Kind)        return Value_Ref;
    function Intern (V : Font_Style_Value)          return Value_Ref;
    function Intern (V : Vertical_Align_Value)      return Value_Ref;
@@ -1617,6 +1637,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    function Visibility_Of          (R : Value_Ref) return Visibility_Value;
    function Float_Kind_Of          (R : Value_Ref) return Float_Kind;
    function Clear_Of               (R : Value_Ref) return Clear_Kind;
+   function Content_Of             (R : Value_Ref) return Content_Value;
    function Outline_Style_Of       (R : Value_Ref) return Outline_Style_Kind;
    function Font_Style_Of          (R : Value_Ref) return Font_Style_Value;
    function Vertical_Align_Of      (R : Value_Ref) return Vertical_Align_Value;
@@ -1726,11 +1747,11 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  A rule set as it is stored and worked on: the properties it names
    --  and nothing else, one eight-byte slot each, in property order. A
    --  rule naming three properties is 24 bytes where the record naming
-   --  all seventy is 1,096.
+   --  all seventy-one is 1,112.
    --
    --  Merging, inheriting and interning are comparisons of keys, so
    --  none of them names a property: each walks two ordered lists at
-   --  the three properties a rule carries rather than seventy fields.
+   --  the three properties a rule carries rather than seventy-one fields.
    --  Slots_Of and Rules_Of below convert, which is what leaves the
    --  aggregate as the form an author writes and Adi.CSS_Parser fills.
    type Rule_Slots is private;
@@ -1750,7 +1771,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  is style_property_table_test, which measures it through Slots_Of
    --  on a rule set naming every property. A part added without raising
    --  this fails there rather than indexing past the list.
-   Max_Rule_Slots : constant := 89;
+   Max_Rule_Slots : constant := 90;
 
    function Slots_Of (S : Style_Rules)  return Rule_Slots;
    function Slots_Of (H : Rules_Handle) return Rule_Slots;
@@ -1888,6 +1909,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Visibility       : Visibility_Value := Default_Visibility;
       Float_Mode       : Float_Kind := Default_Float;
       Clear_Mode       : Clear_Kind := Default_Clear;
+      Content          : Content_Value := Default_Content;
 
       -- Visual
       Opacity          : Opacity_Value := Default_Opacity;
@@ -1988,6 +2010,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Prop_Visibility          => False,
       Prop_Float               => True,
       Prop_Clear               => True,
+      Prop_Content             => True,
       Prop_Top                 => True,
       Prop_Right               => True,
       Prop_Bottom              => True,
@@ -2143,6 +2166,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    function Set (V : Visibility_Value) return Opt_Visibility.Optional renames Opt_Visibility.Val;
    function Set (V : Float_Kind) return Opt_Float.Optional renames Opt_Float.Val;
    function Set (V : Clear_Kind) return Opt_Clear.Optional renames Opt_Clear.Val;
+   function Set (V : Content_Value) return Opt_Content.Optional renames Opt_Content.Val;
 
    -- Visual
    function Set (V : Opacity_Value) return Opt_Opacity.Optional renames Opt_Opacity.Val;

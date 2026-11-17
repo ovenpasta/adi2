@@ -2823,6 +2823,110 @@ procedure Html_View_Test is
       New_Line;
    end Test_Floats;
 
+   procedure Test_Pseudo_Elements is
+      use type Adi.Core.Pixel_Type;
+      W : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+
+      procedure Load (CSS, Body_HTML : String) is
+      begin
+         Adi.Widget.Html_View.Set_HTML
+           (W, "<style>body { margin: 0; font-size: 16px; line-height: 1.0; } p { margin: 0; }"
+               & CSS & "</style>" & Body_HTML);
+         Adi.Widget.Build_Items (+W);
+      end Load;
+
+      function Text (Needle : String) return Adi.Core.Rectangle is
+        (if Find_Text_Item_Index (W, Needle) = 0 then (-1.0, -1.0, 0.0, 0.0)
+         else Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, Needle)).Geometry);
+
+      function Count (Needle : String) return Natural is
+         N : Natural := 0;
+      begin
+         for I in 1 .. Adi.Widget.Item_Count (+W) loop
+            declare
+               It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, I);
+            begin
+               if Adi.Widget."=" (It.Kind, Adi.Widget.Text_Item)
+                 and then Ada.Strings.Fixed.Index (To_String (It.Text_Content), Needle) > 0
+               then
+                  N := N + 1;
+               end if;
+            end;
+         end loop;
+         return N;
+      end Count;
+
+      function Panel (R, G, B : Natural) return Adi.Core.Rectangle is
+      begin
+         for I in 1 .. Adi.Widget.Item_Count (+W) loop
+            declare
+               It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, I);
+            begin
+               if Adi.Widget."=" (It.Kind, Adi.Widget.Panel_Item)
+                 and then It.Has_Style_Override
+                 and then Adi.CSS_Styles."="
+                   (Ref (It.Style_Override).Background_Color, Adi.CSS_Styles.RGB (R, G, B))
+               then
+                  return It.Geometry;
+               end if;
+            end;
+         end loop;
+         return (0.0, 0.0, 0.0, 0.0);
+      end Panel;
+   begin
+      Put_Line ("Test: ::before and ::after");
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
+
+      Load (".m::before { content: 'beforetext '; } .m::after { content: ' aftertext'; }",
+            "<p class='m'>middletext</p>");
+      Assert (Text ("beforetext").X >= 0.0 and then Text ("middletext").X > Text ("beforetext").X
+              and then Text ("aftertext").X > Text ("middletext").X,
+              "::before comes before the content and ::after after it");
+      Adi.Widget.Build_Items (+W);
+      Assert (Count ("beforetext") = 1, "a second layout makes it once");
+
+      Load (".m:before { content: ""escaped\2192"" ""joined""; }", "<p class='m'>x</p>");
+      Assert (Count ("escaped" & Character'Val (16#E2#) & Character'Val (16#86#)
+                     & Character'Val (16#92#) & "joined") = 1,
+              "escapes decode to UTF-8, and strings join; the old one-colon form reads");
+
+      Load (".n::before { content: none; } .o::before { content: normal; } .p::before { color: red; }",
+            "<p class='n o p'>alone</p>");
+      Assert (Text ("alone").X < 1.0, "none, normal or no content make no box");
+
+      Load (".f { float: left; width: 100px; height: 50px; background: rgb(1, 2, 3); }"
+            & " .c::before { content: ''; display: block; clear: both; }",
+            "<div class='f'></div><div class='c'>clearedtext</div>");
+      Assert (Text ("clearedtext").Y >= 50.0 and then Text ("clearedtext").X < 1.0,
+              "an empty ::before that clears puts what follows below the float:"
+              & Text ("clearedtext").Y'Image);
+
+      Load (".m::before { content: 'gen'; } b:first-child { display: block; background: rgb(4, 5, 6); }",
+            "<p class='m'><b>bold</b></p>");
+      Assert (Panel (4, 5, 6).Width > 0.0, "selectors do not see it: the b is still a first child");
+
+      Load (".x::after { content: 'flexafter'; } .x { display: flex; }",
+            "<div class='x'><span>flexfirst</span></div>");
+      Assert (Text ("flexafter").X > Text ("flexfirst").X
+              and then abs (Text ("flexafter").Y - Text ("flexfirst").Y) < 1.0,
+              "in a flex container it is an item");
+
+      Load (".m::before { content: 'weak'; } p.m::before { content: 'strong' !important; }"
+            & " #i.m::before { content: 'loses'; }",
+            "<p class='m' id='i'>t</p>");
+      Assert (Count ("strong") = 1 and then Count ("loses") = 0 and then Count ("weak") = 0,
+              "the cascade decides its content, !important included");
+
+      --  In a table, whose cells are measured and laid out from their
+      --  row's node.
+      Load ("td::before { content: 'cellbefore'; } td p::after { content: 'cellafter'; }",
+            "<table><tr><td><p>cellword</p></td><td>other</td></tr></table>");
+      Assert (Count ("cellbefore") = 2 and then Count ("cellafter") = 1,
+              "a table's cells have theirs");
+      New_Line;
+   end Test_Pseudo_Elements;
+
    procedure Test_Display_Table is
       W : constant Adi.Widget.Html_View.Html_View_Handle :=
         Adi.Widget.Html_View.Create_Handle;
@@ -4813,6 +4917,7 @@ begin
    Test_Media_Queries;
    Test_Display_Table;
    Test_Floats;
+   Test_Pseudo_Elements;
    Test_Link_Media;
    Test_Visibility_And_Opacity;
    Test_Grid_Template_Areas;

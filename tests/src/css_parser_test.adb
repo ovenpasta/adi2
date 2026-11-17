@@ -2961,6 +2961,49 @@ procedure Css_Parser_Test is
       begin
          Test_Support.Assert (Dropped = 1, "a widget sheet refuses display: table-caption");
       end;
+      --  content is the HTML view's: a widget sheet refuses it, and a
+      --  document's reads strings, joined and unescaped.
+      declare
+         S : constant Resolved_Style := Load ("content: ""x"";");
+      begin
+         Test_Support.Assert (Dropped = 1 and then S.Content.Kind = Content_Normal,
+                              "a widget sheet refuses content");
+      end;
+      declare
+         procedure Doc (Decl : String; Want_Kind : Content_Kind; Want : String := "";
+                        Drops : Natural := 0) is
+            Doc_Sheet : Adi.CSS_Parser.Rule_Sheet;
+            OK_D      : Boolean;
+         begin
+            Adi.CSS_Parser.Testing.Reset_Reports;
+            Adi.CSS_Parser.Load_Rules (Doc_Sheet, ".d { " & Decl & " }", OK_D, Report => False);
+            declare
+               C : constant Content_Value :=
+                 Opt_Content.Resolve
+                   (Adi.CSS_Parser.Base_Rules (Doc_Sheet, Adi.CSS_Parser.Class_Selector, "d").Content);
+            begin
+               Test_Support.Assert
+                 (OK_D and then Dropped = Drops and then C.Kind = Want_Kind
+                  and then Text_Of (C.Text) = Want,
+                  "content: " & Decl & " reads as """ & Want & """, got """ & Text_Of (C.Text) & """");
+            end;
+         end Doc;
+         CR : constant String := [1 => ASCII.CR];
+         LF : constant String := [1 => ASCII.LF];
+      begin
+         Doc ("content: ""a"" 'b';", Content_Text, "ab");
+         Doc ("content: '';", Content_Text, "");
+         Doc ("content: NONE;", Content_None);
+         Doc ("content: normal;", Content_Normal);
+         Doc ("content: ""\41 B"";", Content_Text, "AB");
+         Doc ("content: ""\41" & CR & LF & "B"";", Content_Text, "AB");
+         Doc ("content: ""a\" & CR & LF & "b"";", Content_Text, "ab");
+         Doc ("content: ""q\""uote"";", Content_Text, "q""uote");
+         Doc ("content: ""a" & LF & "b"";", Content_Normal, Drops => 1);
+         Doc ("content: attr(title);", Content_Normal, Drops => 1);
+         Doc ("content: none ""x"";", Content_Normal, Drops => 1);
+      end;
+
       --  calc(), min(), max() and clamp() wherever a length goes.
       declare
          S : constant Resolved_Style :=

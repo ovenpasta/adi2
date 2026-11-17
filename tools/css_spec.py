@@ -108,6 +108,7 @@ SUPPORTED_PROPERTIES: dict[str, PropertySpec] = {
     # The HTML view's only: a widget stylesheet refuses them.
     "float": PropertySpec("float", "html-only"),
     "clear": PropertySpec("clear", "html-only"),
+    "content": PropertySpec("content", "html-only"),
     "position": PropertySpec("position", "position"),
     "top": PropertySpec("top", "inset"),
     "right": PropertySpec("right", "inset"),

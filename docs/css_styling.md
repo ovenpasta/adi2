@@ -1816,6 +1816,14 @@ H : Font_Handle := Adi.Font.Load_Asset ("fonts/custom.ttf", Name => "My Font");
 
 > `Load` returns the existing handle when the font file's family name matches a loaded font, merging the file in as a weight/style variant of that family. The `Name` parameter forces a distinct registry entry.
 
+#### Face Matching
+
+A request takes the family's face of its weight and style. Italic and oblique stand for each other. Bold italic without a bold-italic face takes the italic face, emboldened. A family with no slanted face that a generic family lists (`sans-serif`, `serif`, `monospace`, ...) takes the slanted face of the next family in that list that has one. SDL_ttf slants a regular face only when nothing has one. Its renderer text engine draws that slant squeezed in SDL_ttf 3.2.2.
+
+#### Glyph Fallback
+
+A character the face has no glyph for is drawn from the platform's coverage faces (Linux: Noto Sans CJK, Source Han Sans, WenQuanYi, Droid Sans Fallback, Noto Sans Symbols, DejaVu Sans; Windows: Microsoft YaHei, Yu Gothic, Malgun Gothic, SimSun, Nirmala UI, Segoe UI; macOS: PingFang, Hiragino Sans GB, Apple SD Gothic Neo, Arial Unicode). The present ones are attached to a face, at its size and style, the first time it measures or draws such a character, through `Adi.Font.Cover`; ASCII text never attaches them. Code calling SDL_ttf on a face directly calls `Cover` first.
+
 #### System Font Search
 
 `Find` searches system font directories for a font by its TTF family name. It scans recursively:

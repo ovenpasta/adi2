@@ -1,3 +1,4 @@
+with Ada.Directories;
 with Ada.Environment_Variables;
 with Ada.Text_IO;          use Ada.Text_IO;
 with Adi.SDL;
@@ -19,6 +20,8 @@ with Adi.Widget.Label;
 with Test_Support;
 
 procedure Font_Test is
+   use type Adi.SDL.Uint32;
+   use type Adi.Build_Target.Platform_Kind;
    Sdl_OK   : Adi.SDL.C_bool;
    Ttf_OK   : Adi.SDL.C_bool;
 
@@ -1172,6 +1175,137 @@ begin
          SDL_DestroySurface (Canvas);
       end if;
       Adi.Font.Set_Face_Budget (Adi.Font.Default_Face_Budget);
+   end;
+
+   --  Slanted requests: a real slanted face before SDL_ttf's slant.
+   declare
+      Dir     : constant String := "vendor/open-sans/static/";
+      Oblique : constant Font_Handle := Adi.Font.Load (Dir & "OpenSans-Regular.ttf", "Slant Oblique");
+      Italics : constant Font_Handle := Adi.Font.Load (Dir & "OpenSans-Regular.ttf", "Slant Italic");
+
+      function Of_Style (H : Font_Handle; W : Font_Weight_Value; S : Font_Style_Value)
+        return TTF_Font_Access
+      is (Adi.Font.Get_TTF_Font
+            (Adi.Font.Make_Attributes
+               (Family => H, Size => 17.0, Weight => W, Style => S,
+                Decoration => Decoration_None)));
+
+      function Flags (F : TTF_Font_Access) return TTF_FontStyleFlags is (TTF_GetFontStyle (F));
+      function Face_Style (F : TTF_Font_Access) return String is
+        (Interfaces.C.Strings.Value (TTF_GetFontStyleName (F)));
+   begin
+      Adi.Font.Register_Variant (Oblique, Weight_Normal, Style_Oblique, Dir & "OpenSans-Italic.ttf");
+      Adi.Font.Register_Variant (Italics, Weight_Normal, Style_Italic, Dir & "OpenSans-Italic.ttf");
+      declare
+         F : constant TTF_Font_Access := Of_Style (Oblique, Weight_Normal, Style_Italic);
+      begin
+         --  A face's own slant is in its flags too: the face names it.
+         Test_Support.Assert
+           (Face_Style (F) = "Italic", "an italic request takes an oblique face: " & Face_Style (F));
+      end;
+      declare
+         F : constant TTF_Font_Access := Of_Style (Italics, Weight_Bold, Style_Italic);
+      begin
+         Test_Support.Assert
+           ((Flags (F) and TTF_STYLE_BOLD) /= 0 and then Face_Style (F) = "Italic",
+            "bold italic without its face emboldens the italic one, never slanting");
+      end;
+      declare
+         F : constant TTF_Font_Access := Of_Style (Italics, Weight_Bold, Style_Normal);
+      begin
+         Test_Support.Assert
+           ((Flags (F) and TTF_STYLE_ITALIC) = 0 and then Face_Style (F) = "Regular",
+            "an upright request never takes the slanted face");
+      end;
+   end;
+
+   --  A family of a generic's list with no slanted face of its own takes
+   --  another's of that list. Checked where the system has such a pair:
+   --  DejaVu Sans without its oblique file, beside Liberation Sans.
+   declare
+      Sans : constant Font_Handle := Adi.Font.Find ("DejaVu Sans");
+   begin
+      if Adi.Build_Target.Platform = Adi.Build_Target.Linux
+        and then Sans /= Null_Font
+        and then not Ada.Directories.Exists ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Oblique.ttf")
+        and then Ada.Directories.Exists ("/usr/share/fonts/truetype/liberation/LiberationSans-Italic.ttf")
+      then
+         declare
+            F : constant TTF_Font_Access :=
+              Adi.Font.Get_TTF_Font
+                (Adi.Font.Make_Attributes
+                   (Family => Sans, Size => 17.0, Weight => Weight_Normal, Style => Style_Italic,
+                    Decoration => Decoration_None));
+            Name : constant String := Interfaces.C.Strings.Value (TTF_GetFontStyleName (F));
+         begin
+            Test_Support.Assert
+              (Name = "Italic",
+               "DejaVu Sans italic takes a slanted face from another family of its list: " & Name);
+         end;
+      else
+         Put_Line ("  (no slantless DejaVu Sans beside Liberation Sans here; partner check skipped)");
+      end if;
+   end;
+
+   --  Glyph coverage: a character the face lacks falls back to a face
+   --  that has it, attached before the face first measures it, as every
+   --  measuring and drawing path does. Checked where the system has a
+   --  CJK face.
+   declare
+      Family : constant Font_Handle := Adi.Font.Load (Probe_Path);
+      Bare   : constant TTF_Font_Access := Face (Family, 3, 19.0);
+      Plain  : constant TTF_Font_Access := Face (Family, 4, 19.0);
+      Joined : constant TTF_Font_Access := Face (Family, 5, 19.0);
+      --  U+4E2D, in UTF-8.
+      Han    : constant String :=
+        [Character'Val (16#E4#), Character'Val (16#B8#), Character'Val (16#AD#)];
+
+      function Width (Font : TTF_Font_Access) return int is
+         W, H   : aliased int := 0;
+         C_Text : Interfaces.C.Strings.chars_ptr := Interfaces.C.Strings.New_String (Han);
+         Ignore : constant Adi.SDL.C_bool :=
+           TTF_GetStringSize (Font, C_Text, Han'Length, W'Access, H'Access);
+      begin
+         Interfaces.C.Strings.Free (C_Text);
+         return W;
+      end Width;
+   begin
+      Adi.Font.Cover (Plain, "plain ASCII");
+      Test_Support.Assert (not Adi.Font.Testing.Covered (Plain), "ASCII attaches nothing");
+      Adi.Font.Cover (Plain, "caf" & [Character'Val (16#C3#), Character'Val (16#A9#)]);
+      Test_Support.Assert
+        (not Adi.Font.Testing.Covered (Plain), "nor text the face has every glyph of");
+      if Adi.Build_Target.Platform = Adi.Build_Target.Linux
+        and then Ada.Directories.Exists ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc")
+      then
+         Adi.Font.Cover (Joined, "x " & Han);
+         Test_Support.Assert
+           (Adi.Font.Testing.Covered (Joined)
+            and then Width (Joined) > Width (Bare) and then Width (Joined) >= 17,
+            "a CJK character the face lacks is drawn from a CJK face:"
+            & Width (Bare)'Image & " ->" & Width (Joined)'Image);
+
+         --  Evicted and opened again, the face is covered again.
+         declare
+            Covered_W : constant int := Width (Joined);
+         begin
+            Adi.Font.Set_Face_Budget (0);
+            Sweep;
+            declare
+               Again : constant TTF_Font_Access := Face (Family, 5, 19.0);
+            begin
+               Test_Support.Assert
+                 (not Adi.Font.Testing.Covered (Again), "a face opened again starts uncovered");
+               Adi.Font.Cover (Again, Han);
+               Test_Support.Assert
+                 (Adi.Font.Testing.Covered (Again) and then Width (Again) = Covered_W,
+                  "and is covered by its first text that needs it");
+            end;
+         end;
+         Adi.Font.Set_Face_Budget (Adi.Font.Default_Face_Budget);
+      else
+         Put_Line ("  (no CJK face here; coverage check skipped)");
+      end if;
    end;
 
    Test_Support.Finish;

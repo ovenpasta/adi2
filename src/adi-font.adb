@@ -180,6 +180,10 @@ package body Adi.Font is
       Serial    : Open_Serial := 0;
       --  Read on the first Metrics call.
       Measured  : Font_Metrics;
+      --  Cover has attached its fallbacks, for the font environment
+      --  Covered_At; see Cover.
+      Covered    : Boolean := False;
+      Covered_At : Font_Generation := 0;
    end record;
 
    package Sized_Font_Maps is new Ada.Containers.Ordered_Maps
@@ -1228,150 +1232,170 @@ package body Adi.Font is
       Mem_Len  : Storage_Count := 0;
    end record;
 
-   function Resolve_Request (Attrs : Font_Attributes)
-      return Resolved_Request
-   is
-      H                  : constant Font_Handle := Canonical_Handle (Attrs.Family);
-      Result             : Resolved_Request :=
-        (Path     => To_Unbounded_String (Get_Path (H)),
-         Flags    => TTF_STYLE_NORMAL,
-         From_Mem => False,
-         Mem_Addr => System.Null_Address,
-         Mem_Len  => 0);
-      Variant_Cursor     : Variant_Maps.Cursor;
-      Mem_Cursor         : Memory_Font_Maps.Cursor;
-      Weight_Matched     : Boolean := False;
-      Style_Matched      : Boolean := False;
+   function Find_With_Prefix (Family : String; Prefix : String) return Font_Handle;
+
+   --  Handle has a face of Style: of Style_Italic or Style_Oblique, an
+   --  italic or oblique one; at any weight.
+   function Has_Style (Handle : Font_Handle; Style : Font_Style_Value) return Boolean is
+      First : constant Variant_Key :=
+        (Handle => Handle, Weight => Font_Weight_Value'First, Style => Font_Style_Value'First);
+      Slanted : constant Boolean := Style /= Style_Normal;
    begin
-      if H /= Null_Font then
-         Mem_Cursor := Memory_Variants.Find ((Handle => H,
-                                              Weight => Attrs.Weight,
-                                              Style  => Attrs.Style));
-         if Memory_Font_Maps.Has_Element (Mem_Cursor) then
-            declare
-               ME : constant Memory_Font_Entry :=
-                 Memory_Font_Maps.Element (Mem_Cursor);
-            begin
-               Result.From_Mem := True;
-               Result.Mem_Addr := ME.Addr;
-               Result.Mem_Len  := ME.Length;
-            end;
-            Weight_Matched := True;
-            Style_Matched := True;
-         elsif Attrs.Style = Style_Oblique then
-            Mem_Cursor := Memory_Variants.Find ((Handle => H,
-                                                 Weight => Attrs.Weight,
-                                                 Style  => Style_Italic));
-            if Memory_Font_Maps.Has_Element (Mem_Cursor) then
-               declare
-                  ME : constant Memory_Font_Entry :=
-                    Memory_Font_Maps.Element (Mem_Cursor);
-               begin
-                  Result.From_Mem := True;
-                  Result.Mem_Addr := ME.Addr;
-                  Result.Mem_Len  := ME.Length;
-               end;
-               Weight_Matched := True;
-               Style_Matched := True;
+      declare
+         P : Variant_Maps.Cursor := Variant_Registry.Ceiling (First);
+      begin
+         while Variant_Maps.Has_Element (P) and then Variant_Maps.Key (P).Handle = Handle loop
+            if (Variant_Maps.Key (P).Style /= Style_Normal) = Slanted then
+               return True;
             end if;
-         end if;
-
-         if not Weight_Matched then
-            Variant_Cursor := Variant_Registry.Find ((Handle => H,
-                                                      Weight => Attrs.Weight,
-                                                      Style  => Attrs.Style));
-            if Variant_Maps.Has_Element (Variant_Cursor) then
-               Result.Path := Variant_Maps.Element (Variant_Cursor);
-               Weight_Matched := True;
-               Style_Matched := True;
-            elsif Attrs.Style = Style_Oblique then
-               Variant_Cursor := Variant_Registry.Find
-                 ((Handle => H,
-                   Weight => Attrs.Weight,
-                   Style  => Style_Italic));
-               if Variant_Maps.Has_Element (Variant_Cursor) then
-                  Result.Path := Variant_Maps.Element (Variant_Cursor);
-                  Weight_Matched := True;
-                  Style_Matched := True;
-               end if;
+            Variant_Maps.Next (P);
+         end loop;
+      end;
+      declare
+         P : Memory_Font_Maps.Cursor := Memory_Variants.Ceiling (First);
+      begin
+         while Memory_Font_Maps.Has_Element (P) and then Memory_Font_Maps.Key (P).Handle = Handle loop
+            if (Memory_Font_Maps.Key (P).Style /= Style_Normal) = Slanted then
+               return True;
             end if;
-         end if;
+            Memory_Font_Maps.Next (P);
+         end loop;
+      end;
+      return False;
+   end Has_Style;
 
-         if not Weight_Matched and then not Memory_Variants.Is_Empty then
-            for Pos in Memory_Variants.Iterate loop
-               declare
-                  K  : constant Variant_Key := Memory_Font_Maps.Key (Pos);
-                  ME : constant Memory_Font_Entry :=
-                    Memory_Font_Maps.Element (Pos);
-               begin
-                  if K.Handle = H then
-                     Result.From_Mem := True;
-                     Result.Mem_Addr := ME.Addr;
-                     Result.Mem_Len  := ME.Length;
-                     exit;
-                  end if;
-               end;
-            end loop;
-         end if;
-      else
-         Find_Fallback;
-         if Default_Fallback_Handle /= Null_Font then
-            Mem_Cursor := Memory_Variants.Find
-              ((Handle => Default_Fallback_Handle,
-                Weight => Attrs.Weight,
-                Style  => Attrs.Style));
-            if Memory_Font_Maps.Has_Element (Mem_Cursor) then
-               declare
-                  ME : constant Memory_Font_Entry :=
-                    Memory_Font_Maps.Element (Mem_Cursor);
-               begin
-                  Result.From_Mem := True;
-                  Result.Mem_Addr := ME.Addr;
-                  Result.Mem_Len  := ME.Length;
-               end;
-               Weight_Matched := True;
-               Style_Matched := True;
-            end if;
+   package Partner_Maps is new Ada.Containers.Ordered_Maps
+     (Key_Type => Font_Handle, Element_Type => Font_Handle);
 
-            if not Weight_Matched then
-               Variant_Cursor := Variant_Registry.Find
-                 ((Handle => Default_Fallback_Handle,
-                   Weight => Attrs.Weight,
-                   Style  => Attrs.Style));
-               if Variant_Maps.Has_Element (Variant_Cursor) then
-                  Result.Path := Variant_Maps.Element (Variant_Cursor);
-                  Weight_Matched := True;
-                  Style_Matched := True;
-               elsif Attrs.Style = Style_Oblique then
-                  Variant_Cursor := Variant_Registry.Find
-                    ((Handle => Default_Fallback_Handle,
-                      Weight => Attrs.Weight,
-                      Style  => Style_Italic));
-                  if Variant_Maps.Has_Element (Variant_Cursor) then
-                     Result.Path := Variant_Maps.Element (Variant_Cursor);
-                     Weight_Matched := True;
-                     Style_Matched := True;
-                  end if;
-               end if;
-            end if;
+   --  Slant_Family's answers, for the font environment of Partners_Of.
+   Partners    : Partner_Maps.Map;
+   Partners_Of : Font_Generation := 0;
+   Partners_Up : Boolean := False;
 
-            if not Weight_Matched and then not Memory_Variants.Is_Empty then
-               for Pos in Memory_Variants.Iterate loop
+   --  The family a slanted request for Handle takes its face from:
+   --  Handle when it has a slanted one; else the first other family, in
+   --  a generic family's list naming Handle, that has one; else Handle,
+   --  slanted by SDL_ttf.
+   function Slant_Family (Handle : Font_Handle) return Font_Handle is
+      Result : Font_Handle := Handle;
+   begin
+      if Handle = Null_Font or else Has_Style (Handle, Style_Italic) then
+         return Handle;
+      end if;
+      if Partners_Up and then Partners_Of = Env_Generation and then Partners.Contains (Handle) then
+         return Partners (Handle);
+      end if;
+
+      Search :
+      for G in Generic_Family loop
+         declare
+            List : constant Fallback_List_Ref := Generic_Candidates (G);
+         begin
+            if (for some FE of List.all => Lookup (FE.Family_Name.all) = Handle) then
+               for FE of List.all loop
                   declare
-                     K  : constant Variant_Key :=
-                       Memory_Font_Maps.Key (Pos);
-                     ME : constant Memory_Font_Entry :=
-                       Memory_Font_Maps.Element (Pos);
+                     C : constant Font_Handle :=
+                       Find_With_Prefix (FE.Family_Name.all, FE.File_Prefix.all);
                   begin
-                     if K.Handle = Default_Fallback_Handle then
-                        Result.From_Mem := True;
-                        Result.Mem_Addr := ME.Addr;
-                        Result.Mem_Len  := ME.Length;
-                        exit;
+                     if C /= Null_Font and then C /= Handle and then Has_Style (C, Style_Italic) then
+                        Result := C;
+                        exit Search;
                      end if;
                   end;
                end loop;
             end if;
+         end;
+      end loop Search;
+
+      --  The search may have loaded families, a new environment.
+      if not Partners_Up or else Partners_Of /= Env_Generation then
+         Partners.Clear;
+         Partners_Of := Env_Generation;
+         Partners_Up := True;
+      end if;
+      Partners.Include (Handle, Result);
+      return Result;
+   end Slant_Family;
+
+   function Resolve_Request (Attrs : Font_Attributes)
+      return Resolved_Request
+   is
+      H              : constant Font_Handle := Effective_Handle (Attrs.Family);
+      Result         : Resolved_Request :=
+        (Path => To_Unbounded_String (Get_Path (H)), others => <>);
+      Weight_Matched : Boolean := False;
+      Style_Matched  : Boolean := False;
+
+      --  Family's face of Weight and Style into Result, an embedded one
+      --  first; italic and oblique stand for each other.
+      function Take (Family : Font_Handle; Weight : Font_Weight_Value) return Boolean is
+         Other : constant Font_Style_Value :=
+           (case Attrs.Style is
+               when Style_Italic  => Style_Oblique,
+               when Style_Oblique => Style_Italic,
+               when others        => Attrs.Style);
+         type Style_Pair is array (1 .. 2) of Font_Style_Value;
+         Styles : constant Style_Pair := [Attrs.Style, Other];
+      begin
+         for S of Styles loop
+            declare
+               M : constant Memory_Font_Maps.Cursor :=
+                 Memory_Variants.Find ((Handle => Family, Weight => Weight, Style => S));
+            begin
+               if Memory_Font_Maps.Has_Element (M) then
+                  Result.From_Mem := True;
+                  Result.Mem_Addr := Memory_Font_Maps.Element (M).Addr;
+                  Result.Mem_Len  := Memory_Font_Maps.Element (M).Length;
+                  return True;
+               end if;
+            end;
+         end loop;
+         for S of Styles loop
+            declare
+               V : constant Variant_Maps.Cursor :=
+                 Variant_Registry.Find ((Handle => Family, Weight => Weight, Style => S));
+            begin
+               if Variant_Maps.Has_Element (V) then
+                  Result.Path := Variant_Maps.Element (V);
+                  return True;
+               end if;
+            end;
+         end loop;
+         return False;
+      end Take;
+   begin
+      if H /= Null_Font then
+         if Take (H, Attrs.Weight) then
+            Weight_Matched := True;
+            Style_Matched := True;
+         elsif Needs_Italic (Attrs.Style) then
+            --  A real slanted face, emboldened if it must be, before a
+            --  slanted regular one: another family's where this has none.
+            declare
+               S : constant Font_Handle := Slant_Family (H);
+            begin
+               if Take (S, Attrs.Weight) then
+                  Weight_Matched := True;
+                  Style_Matched := True;
+               elsif Take (S, Weight_Normal) then
+                  Style_Matched := True;
+               end if;
+            end;
+         end if;
+
+         --  A family held only in memory has no path: any face of it.
+         if not Style_Matched and then not Memory_Variants.Is_Empty then
+            declare
+               P : constant Memory_Font_Maps.Cursor :=
+                 Memory_Variants.Ceiling
+                   ((Handle => H, Weight => Font_Weight_Value'First, Style => Font_Style_Value'First));
+            begin
+               if Memory_Font_Maps.Has_Element (P) and then Memory_Font_Maps.Key (P).Handle = H then
+                  Result.From_Mem := True;
+                  Result.Mem_Addr := Memory_Font_Maps.Element (P).Addr;
+                  Result.Mem_Len  := Memory_Font_Maps.Element (P).Length;
+               end if;
+            end;
          end if;
       end if;
 
@@ -1891,6 +1915,21 @@ package body Adi.Font is
 
    --  The record of the face Attrs opens, opened if it is not yet, or
    --  No_Element when none opens.
+   --  What a face of H in Style is keyed by: H's generation, and for a
+   --  slanted one that of the family its slant comes from too, so a face
+   --  either family gains opens anew.
+   function Face_Generation (H : Font_Handle; Style : Font_Style_Value) return Natural is
+   begin
+      if Style = Style_Normal or else H = Null_Font then
+         return Get_Generation (H);
+      end if;
+      declare
+         S : constant Font_Handle := Slant_Family (H);
+      begin
+         return Get_Generation (H) + (if S = H then 0 else Get_Generation (S));
+      end;
+   end Face_Generation;
+
    function Face_Of (Attrs : Font_Attributes) return Sized_Font_Maps.Cursor
    is
       Norm   : constant Font_Attributes := Make_Attributes
@@ -1911,7 +1950,7 @@ package body Adi.Font is
                         Line_Skip  => Norm.Line_Skip,
                         Wrap_Align => Norm.Wrap_Align),
          Size_Q     => Quantize_Size (Norm.Size),
-         Generation => Get_Generation (H));
+         Generation => Face_Generation (H, Norm.Style));
       Cursor : constant Sized_Font_Maps.Cursor := Sized_Cache.Find (Key);
    begin
       if Sized_Font_Maps.Has_Element (Cursor) then
@@ -1979,7 +2018,9 @@ package body Adi.Font is
                 Pins      => 0,
                 Last_Used => Frame_Now,
                 Serial    => Next_Serial,
-                Measured  => <>));
+                Measured  => <>,
+                Covered   => False,
+                Covered_At => 0));
             Face_Index.Insert (F, Key);
 
             --  A frame that opens many faces need not wait for the next
@@ -1990,6 +2031,169 @@ package body Adi.Font is
          return Sized_Font_Maps.No_Element;
       end;
    end Face_Of;
+
+   ---------------------------------------------------------------------------
+   --  Glyph coverage: faces a face falls back to for characters it lacks.
+   ---------------------------------------------------------------------------
+
+   --  In order of preference; the first present of each answers what it
+   --  holds. Wide-coverage sans faces close each list for the scripts
+   --  a Latin face omits.
+   Linux_Coverage : aliased constant Fallback_Font_List :=
+     [(new String'("NotoSansCJK"),        new String'("noto sans cjk jp")),
+      (new String'("NotoSansCJK"),        new String'("noto sans cjk sc")),
+      (new String'("NotoSansCJK"),        new String'("noto sans cjk tc")),
+      (new String'("NotoSansCJK"),        new String'("noto sans cjk kr")),
+      (new String'("SourceHanSans"),      new String'("source han sans")),
+      (new String'("wqy-zenhei"),         new String'("wenquanyi zen hei")),
+      (new String'("wqy-microhei"),       new String'("wenquanyi micro hei")),
+      (new String'("DroidSansFallback"),  new String'("droid sans fallback")),
+      (new String'("NotoSansSymbols2"),   new String'("noto sans symbols 2")),
+      (new String'("NotoSansSymbols"),    new String'("noto sans symbols")),
+      (new String'("DejaVuSans"),         new String'("dejavu sans")),
+      (new String'("NotoSans"),           new String'("noto sans"))];
+
+   macOS_Coverage : aliased constant Fallback_Font_List :=
+     [(new String'("PingFang"),           new String'("pingfang sc")),
+      (new String'("Hiragino Sans GB"),   new String'("hiragino sans gb")),
+      (new String'("AppleSDGothicNeo"),   new String'("apple sd gothic neo")),
+      (new String'("Arial Unicode"),      new String'("arial unicode ms")),
+      (new String'("Apple Symbols"),      new String'("apple symbols"))];
+
+   Windows_Coverage : aliased constant Fallback_Font_List :=
+     [(new String'("msyh"),               new String'("microsoft yahei")),
+      (new String'("YuGoth"),             new String'("yu gothic")),
+      (new String'("malgun"),             new String'("malgun gothic")),
+      (new String'("simsun"),             new String'("simsun")),
+      (new String'("Nirmala"),            new String'("nirmala ui")),
+      (new String'("seguisym"),           new String'("segoe ui symbol")),
+      (new String'("segoeui"),            new String'("segoe ui"))];
+
+   function Coverage_Candidates return Fallback_List_Ref
+   is (case Adi.Build_Target.Platform is
+          when Adi.Build_Target.Linux   => Linux_Coverage'Access,
+          when Adi.Build_Target.macOS   => macOS_Coverage'Access,
+          when Adi.Build_Target.Windows => Windows_Coverage'Access);
+
+   --  Faces opened to be fallbacks, by the key a face of theirs would
+   --  have. Never closed: a face holding one as its fallback must not
+   --  outlive it, and few sizes of few families are ever asked for.
+   Coverage_Faces : Sized_Font_Maps.Map;
+
+   function Coverage_Face (Attrs : Font_Attributes) return TTF_Font_Access is
+      Key : constant Sized_Font_Key :=
+        (Attrs      => Attrs,
+         Size_Q     => Quantize_Size (Attrs.Size),
+         Generation => Get_Generation (Attrs.Family));
+      Cur : constant Sized_Font_Maps.Cursor := Coverage_Faces.Find (Key);
+   begin
+      if Sized_Font_Maps.Has_Element (Cur) then
+         return Sized_Font_Maps.Element (Cur).Font;
+      end if;
+      declare
+         Request : constant Resolved_Request := Resolve_Request (Attrs);
+         F       : constant TTF_Font_Access :=
+           (if Request.From_Mem
+            then Open_Sized_From_Memory (Request.Mem_Addr, Request.Mem_Len, Attrs.Size, Request.Flags)
+            else Open_Sized (To_String (Request.Path), Attrs.Size, Request.Flags));
+      begin
+         if F /= null then
+            Coverage_Faces.Insert (Key, (Font => F, others => <>));
+         end if;
+         return F;
+      end;
+   end Coverage_Face;
+
+   --  Font lacks a glyph for a character of Content.
+   function Lacks_Glyph (Font : TTF_Font_Access; Content : String) return Boolean is
+      I : Natural := Content'First;
+   begin
+      while I <= Content'Last loop
+         declare
+            B    : constant Natural := Character'Pos (Content (I));
+            Len  : constant Natural :=
+              (if B < 16#80# then 1
+               elsif B >= 16#F0# then 4
+               elsif B >= 16#E0# then 3
+               elsif B >= 16#C0# then 2
+               else 1);
+            Code : Natural :=
+              (case Len is
+                  when 4      => B mod 16#08#,
+                  when 3      => B mod 16#10#,
+                  when 2      => B mod 16#20#,
+                  when others => B);
+         begin
+            if Len > 1 and then I + Len - 1 <= Content'Last then
+               for K in 1 .. Len - 1 loop
+                  Code := Code * 64 + Character'Pos (Content (I + K)) mod 64;
+               end loop;
+               --  Joiners, selectors and spaces draw nothing to fall back for.
+               if Code > 16#A0#
+                 and then Code not in 16#200B# .. 16#200F# | 16#FE00# .. 16#FE0F#
+                 and then not Boolean (TTF_FontHasGlyph (Font, Adi.SDL.Uint32 (Code)))
+               then
+                  return True;
+               end if;
+            end if;
+            I := I + Len;
+         end;
+      end loop;
+      return False;
+   end Lacks_Glyph;
+
+   function Face_Covered (Font : TTF_Font_Access) return Boolean is
+     (Sized_Font_Maps.Has_Element (Find_Face (Font))
+      and then Sized_Font_Maps.Element (Find_Face (Font)).Covered);
+
+   procedure Cover (Font : TTF_Font_Access; Content : String) is
+   begin
+      if Font = null or else (for all C of Content => Character'Pos (C) < 16#80#) then
+         return;
+      end if;
+      declare
+         Cur : constant Sized_Font_Maps.Cursor := Find_Face (Font);
+      begin
+         --  Tried again once the fonts change: a family found since may
+         --  cover what none did.
+         if not Sized_Font_Maps.Has_Element (Cur)
+           or else (Sized_Font_Maps.Element (Cur).Covered
+                    and then Sized_Font_Maps.Element (Cur).Covered_At = Env_Generation)
+           or else not Lacks_Glyph (Font, Content)
+         then
+            return;
+         end if;
+         declare
+            Attrs : constant Font_Attributes := Sized_Font_Maps.Key (Cur).Attrs;
+         begin
+            TTF_ClearFallbackFonts (Font);
+            for FE of Coverage_Candidates.all loop
+               declare
+                  C : constant Font_Handle :=
+                    Find_With_Prefix (FE.Family_Name.all, FE.File_Prefix.all);
+               begin
+                  if C /= Null_Font and then C /= Attrs.Family then
+                     declare
+                        Fallback : constant TTF_Font_Access :=
+                          Coverage_Face ((Attrs with delta Family => C));
+                     begin
+                        if Fallback /= null and then not Boolean (TTF_AddFallbackFont (Font, Fallback)) then
+                           Log ("ERROR: fallback face refused: " & FE.Family_Name.all);
+                        end if;
+                     end;
+                  end if;
+               end;
+            end loop;
+            --  After the search, which may have loaded families.
+            declare
+               E : Face_Record renames Sized_Cache.Reference (Find_Face (Font)).Element.all;
+            begin
+               E.Covered := True;
+               E.Covered_At := Env_Generation;
+            end;
+         end;
+      end;
+   end Cover;
 
    function Get_TTF_Font (Attrs : Font_Attributes) return TTF_Font_Access is
       Cursor : constant Sized_Font_Maps.Cursor := Face_Of (Attrs);
@@ -2072,6 +2276,7 @@ package body Adi.Font is
          return (0.0, 0.0);
       end if;
 
+      Cover (F, Content);
       C_Text := New_String (Content);
       Ok := TTF_GetStringSize (F, C_Text,
                                size_t (Content'Length),
@@ -2137,6 +2342,7 @@ package body Adi.Font is
          return (0.0, 0.0);
       end if;
 
+      Cover (F, Content);
       C_Text := New_String (Content);
       Ok := TTF_GetStringSizeWrapped (F, C_Text,
                                       size_t (Content'Length),

@@ -497,6 +497,18 @@ package Adi.SDL.TTF is
            Convention    => C,
            External_Name => "TTF_FontHasGlyph";
 
+   procedure TTF_ClearFallbackFonts (Font : TTF_Font_Access)
+      with Import        => True,
+           Convention    => C,
+           External_Name => "TTF_ClearFallbackFonts";
+
+   function TTF_AddFallbackFont
+      (Font     : TTF_Font_Access;
+       Fallback : TTF_Font_Access) return C_bool
+      with Import        => True,
+           Convention    => C,
+           External_Name => "TTF_AddFallbackFont";
+
    function TTF_GetGlyphMetrics
       (Font    : TTF_Font_Access;
        Ch      : Uint32;

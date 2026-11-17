@@ -20,6 +20,9 @@ package Adi.Font.Testing is
    --  is what a closed face has to take with it.
    function Line_Skip_Cached (Font : TTF_Font_Access) return Boolean;
 
+   --  Whether Cover has given this face its fallbacks.
+   function Covered (Font : TTF_Font_Access) return Boolean;
+
    --  Whether the font directories have been walked for this name as an
    --  ordinary family, which is how a test tells the two resolution
    --  paths apart: a generic answers from its own candidate table and

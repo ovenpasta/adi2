@@ -228,6 +228,12 @@ package Adi.Font is
 
    function Get_TTF_Font (Attrs : Font_Attributes) return TTF_Font_Access;
 
+   --  Before Font measures or draws Content: when Content holds a
+   --  character Font has no glyph for, the platform's coverage faces
+   --  (CJK, symbols, wide-coverage sans) become its fallbacks, at its
+   --  size and style, once. ASCII Content returns at once.
+   procedure Cover (Font : TTF_Font_Access; Content : String);
+
    --  The face Attrs opens, measured once, when first asked, and kept
    --  with it until it is evicted: its ascent and descent, both
    --  positive; its line skip as set, an override included; and the
@@ -377,6 +383,7 @@ private
    function Face_Pins (Font : TTF_Font_Access) return Natural;
    function Face_Last_Used (Font : TTF_Font_Access) return Natural;
    function Has_Natural_Skip (Font : TTF_Font_Access) return Boolean;
+   function Face_Covered (Font : TTF_Font_Access) return Boolean;
 
    --  Drops a name from the registry, so a test can put back the state
    --  a section before it changed. Registration is one-way for an

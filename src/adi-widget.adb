@@ -5851,6 +5851,7 @@ package body Adi.Widget is
       --  Font_Key_Changed above has already dropped or re-pointed the
       --  cached text. Nothing here mutates the font.
 
+      Adi.Font.Cover (Font, Content);
       Text_Obj := It.Cached_TTF_Text;
 
       if Text_Obj /= null and then (Font_Key_Changed or else Prev_Font /= Font) then

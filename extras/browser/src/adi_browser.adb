@@ -9,6 +9,7 @@ with Ada.Streams.Stream_IO;
 
 with Adi.App;
 with Adi.Assets;
+with Adi.Font;
 with Adi.RLottie;
 with Adi.Widget.RLottie;
 with Adi.Layout_Util;
@@ -54,6 +55,8 @@ begin
    A.Init;
    Adi.Layout_Util.Set_Px_Maps_To_Dip (True);
    A.Set_Target_FPS (60);
+   --  A page's font-family names installed faces, not only generics.
+   Adi.Font.Enable_System_Font_Search;
 
    UI.On_Back    := Browser_Session.On_Back'Access;
    UI.On_Forward := Browser_Session.On_Forward'Access;

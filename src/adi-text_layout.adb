@@ -94,6 +94,7 @@ package body Adi.Text_Layout is
          return 0.0;
       end if;
 
+      Adi.Font.Cover (Font, Segment);
       C_Text := New_String (Segment);
       Ok := TTF_GetStringSize
         (Font, C_Text, size_t (Segment'Length), W'Access, H'Access);
@@ -136,6 +137,7 @@ package body Adi.Text_Layout is
          return Safe_Start;
       end if;
 
+      Adi.Font.Cover (Font, Segment);
       C_Text := New_String (Segment);
       Ok := TTF_MeasureString
         (Font            => Font,
@@ -218,6 +220,7 @@ package body Adi.Text_Layout is
                     (Buffer_Line => I, Start_Column => 0, End_Column => Line_Len));
             else
                Start_Col := 0;
+               Adi.Font.Cover (Font, Line_Text);
                while Start_Col < Line_Len loop
                   C_Text :=
                     New_String

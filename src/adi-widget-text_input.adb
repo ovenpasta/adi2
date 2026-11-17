@@ -250,6 +250,7 @@ package body Adi.Widget.Text_Input is
          return 0.0;
       end if;
 
+      Adi.Font.Cover (Font, Prefix);
       C_Text := New_String (Prefix);
       Ok := TTF_GetStringSize
         (Font, C_Text, size_t (Prefix'Length), W'Access, H'Access);
@@ -297,6 +298,7 @@ package body Adi.Widget.Text_Input is
          return 0;
       end if;
 
+      Adi.Font.Cover (Font, Display_Line);
       C_Text := New_String (Display_Line);
       Ok := TTF_MeasureString
         (Font            => Font,

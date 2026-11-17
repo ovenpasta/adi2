@@ -2613,8 +2613,8 @@ package body Adi.Widget.Html_View is
       --  places the result where the widget currently is and however
       --  far it is scrolled, which is what lets one layout outlive both.
       type Flow_State is record
-         Line_Left  : Pixel_Type := 0.0;
-         Line_Right : Pixel_Type := 0.0;
+         Block_Left  : Pixel_Type := 0.0;
+         Block_Right : Pixel_Type := 0.0;
          X : Pixel_Type := 0.0;
          Y : Pixel_Type := 0.0;
 
@@ -2659,7 +2659,7 @@ package body Adi.Widget.Html_View is
          Ends_In_Space  : Boolean := False;
       end record;
 
-      Flow : Flow_State := (Line_Right => Content.Width, others => <>);
+      Flow : Flow_State := (Block_Right => Content.Width, others => <>);
 
       --  The a element whose content is being laid out, or 0.
       Link_Node : Natural := 0;
@@ -2780,8 +2780,8 @@ package body Adi.Widget.Html_View is
          end loop;
       end Closed_Offsets;
 
-      Line_Left  : Pixel_Type renames Flow.Line_Left;
-      Line_Right : Pixel_Type renames Flow.Line_Right;
+      Block_Left  : Pixel_Type renames Flow.Block_Left;
+      Block_Right : Pixel_Type renames Flow.Block_Right;
       X : Pixel_Type renames Flow.X;
       Y : Pixel_Type renames Flow.Y;
       Line_Base_H       : Pixel_Type renames Flow.Line_Base_H;
@@ -2960,14 +2960,24 @@ package body Adi.Widget.Html_View is
          end if;
       end Size_Block_Width;
 
+      --  The containing block's content edges, and its width: what
+      --  percentages, nested blocks and containers are measured against.
+      function Block_Width return Pixel_Type is
+        (Pixel_Type'Max (0.0, Block_Right - Block_Left));
+
+      --  Where the line being filled may start and must end. The block's
+      --  edges for now; floats will narrow them.
+      function Line_Start return Pixel_Type is (Block_Left);
+      function Line_End return Pixel_Type is (Block_Right);
+
       function Current_Line_Width return Pixel_Type is
       begin
-         return Pixel_Type'Max (0.0, Line_Right - Line_Left);
+         return Pixel_Type'Max (0.0, Line_End - Line_Start);
       end Current_Line_Width;
 
       function Has_Line_Content return Boolean is
       begin
-         return X > Line_Left or else Natural (Line_Runs.Length) > 0;
+         return X > Line_Start or else Natural (Line_Runs.Length) > 0;
       end Has_Line_Content;
 
       --  An HTML integer: leading whitespace, an optional sign, then
@@ -3259,7 +3269,7 @@ package body Adi.Widget.Html_View is
       procedure Emit_Box_Fragments (Shift_X : Pixel_Type);
 
       procedure Finalize_Line is
-         Used_Width : constant Pixel_Type := Pixel_Type'Max (0.0, X - Line_Left);
+         Used_Width : constant Pixel_Type := Pixel_Type'Max (0.0, X - Line_Start);
          Available_Width : constant Pixel_Type := Current_Line_Width;
          Shift_X : Pixel_Type := 0.0;
       begin
@@ -3365,8 +3375,8 @@ package body Adi.Widget.Html_View is
       procedure New_Line is
       begin
          Finalize_Line;
-         X := Line_Left;
          Y := Y + Current_Line_H;
+         X := Line_Start;
          Current_Line_H := Line_Base_H;
          Current_Line_Ascent := Line_Base_Ascent;
          Current_Line_Descent := Line_Base_Descent;
@@ -3478,7 +3488,7 @@ package body Adi.Widget.Html_View is
          end if;
 
          if Wrap_Allowed (Style)
-           and then X > Line_Left
+           and then X > Line_Start
             and then X
               + Measure_Text
                   (Style,
@@ -3486,7 +3496,7 @@ package body Adi.Widget.Html_View is
                    Self.Content_Scale,
                    Root_Font_Px,
                    Content.Width,
-                   Content.Height).Width > Line_Right
+                   Content.Height).Width > Line_End
          then
             Wrap_Line;
             while Slice_First <= Slice_Last and then Text (Slice_First) = ' ' loop
@@ -3747,8 +3757,8 @@ package body Adi.Widget.Html_View is
          end if;
 
          if Wrap_Allowed (Style)
-           and then X > Line_Left
-           and then X + Width > Line_Right
+           and then X > Line_Start
+           and then X + Width > Line_End
          then
             Wrap_Line;
          end if;
@@ -3828,14 +3838,14 @@ package body Adi.Widget.Html_View is
 
       procedure Add_Horizontal_Rule (Style : Resolved_Style) is
          Margin_Edges : Edge_Pixels :=
-           Resolve_Margin_Edges (Style.Margin, Style, Current_Line_Width);
+           Resolve_Margin_Edges (Style.Margin, Style, Block_Width);
          Rule_H : Pixel_Type := 1.0;
          Rule_W : Pixel_Type;
          Sized  : Boolean;
          Rule_Geom : Rectangle;
       begin
          Size_Block_Width
-           (Style, Current_Line_Width, Current_Line_Width, 0.0, Margin_Edges, Sized, Rule_W);
+           (Style, Block_Width, Block_Width, 0.0, Margin_Edges, Sized, Rule_W);
 
          if Has_Line_Content or else Pending_Space then
             New_Line;
@@ -3859,7 +3869,7 @@ package body Adi.Widget.Html_View is
 
           Current_Line_H := Pixel_Type'Max (Current_Line_H, Rule_H);
           Rule_Geom :=
-            (X      => Line_Left + Margin_Edges.Left,
+            (X      => Block_Left + Margin_Edges.Left,
              Y      => Y + (Current_Line_H - Rule_H) / 2.0,
              Width  => Rule_W,
              Height => Rule_H);
@@ -3905,7 +3915,7 @@ package body Adi.Widget.Html_View is
 
                declare
                   Prefix : constant String :=
-                    (if Pending_Space and then X > Line_Left then " " else "");
+                    (if Pending_Space and then X > Line_Start then " " else "");
                   Word : constant String := Text (Start .. Stop - 1);
                begin
                   Add_Text_Run (Prefix & Word, Href, Style);
@@ -4128,7 +4138,7 @@ package body Adi.Widget.Html_View is
          if Style.Width.Kind = Fixed then
             Target_W := Local_Length_To_Px
               (Style.Width.Size,
-               Container_Size => Current_Line_Width,
+               Container_Size => Block_Width,
                Font_Size => Font_Px);
          end if;
 
@@ -4239,7 +4249,7 @@ package body Adi.Widget.Html_View is
               (Element      => Element,
                Parent_Style => Parent_Style,
                Link         => To_Unbounded_String (Link),
-               Static_X     => (if Block_Level then Line_Left else X) + Rel_DX,
+               Static_X     => (if Block_Level then Block_Left else X) + Rel_DX,
                Static_Y     =>
                  (if not Block_Level then Y
                   elsif Has_Line_Content then Y + Current_Line_H
@@ -4346,8 +4356,8 @@ package body Adi.Widget.Html_View is
          Outer : constant Flow_State := Flow;
       begin
          Flow :=
-           (Line_Left            => Box.X - Margin.Left,
-            Line_Right           => Box.X + Box.Width + Margin.Right,
+           (Block_Left            => Box.X - Margin.Left,
+            Block_Right           => Box.X + Box.Width + Margin.Right,
             X                    => Box.X - Margin.Left,
             Y                    => Box.Y - Pixel_Type'Max (0.0, Margin.Top),
             Line_Base_H          => Outer.Line_Base_H,
@@ -4625,14 +4635,14 @@ package body Adi.Widget.Html_View is
          Place_Pending_Markers;
          Finalize_Line;
          Line_Runs.Clear;
-         X := Line_Left;
+         X := Line_Start;
          Current_Line_H := Line_Base_H;
          Current_Line_Ascent := Line_Base_Ascent;
          Current_Line_Descent := Line_Base_Descent;
       end Place_Markers_At_Top;
 
       --  Lay out Parent's children as flex items in the content box the
-      --  enclosing block left open: Line_Left .. Line_Right from Y down.
+      --  enclosing block left open: Block_Left .. Block_Right from Y down.
       --  Leaves Y at the bottom of the container's content.
       procedure Layout_Flex_Container
         (Parent  : Node;
@@ -4641,8 +4651,8 @@ package body Adi.Widget.Html_View is
       is
          Dir     : constant Flex_Direction_Value := Style.Flex_Direction;
          Is_Row  : constant Boolean := Is_Row_Direction (Dir);
-         Left    : constant Pixel_Type := Line_Left;
-         Avail   : constant Pixel_Type := Current_Line_Width;
+         Left    : constant Pixel_Type := Block_Left;
+         Avail   : constant Pixel_Type := Block_Width;
          --  A trial pass sizes content, not a box: percentages of the
          --  container count as nothing there.
          Pct_Base : constant Pixel_Type :=
@@ -4870,7 +4880,7 @@ package body Adi.Widget.Html_View is
             Y := Top + Content_H;
          end;
 
-         X := Line_Left;
+         X := Line_Start;
          Pending_Space := False;
          Prev_Block_Margin_Bottom := 0.0;
       end Layout_Flex_Container;
@@ -4882,8 +4892,8 @@ package body Adi.Widget.Html_View is
          Style   : Resolved_Style;
          Link    : String)
       is
-         Left    : constant Pixel_Type := Line_Left;
-         Avail   : constant Pixel_Type := Current_Line_Width;
+         Left    : constant Pixel_Type := Block_Left;
+         Avail   : constant Pixel_Type := Block_Width;
          Pct_Base : constant Pixel_Type :=
            (if Flow.Sizing = Normal_Sizing then Avail else 0.0);
          Sources : constant Item_Source_Vectors.Vector :=
@@ -5095,7 +5105,7 @@ package body Adi.Widget.Html_View is
             Y := (if Fixed_H /= Pixel_Type'Last then Top + Fixed_H else Bottom_Edge);
          end;
 
-         X := Line_Left;
+         X := Line_Start;
          Pending_Space := False;
          Prev_Block_Margin_Bottom := 0.0;
       end Layout_Grid_Container;
@@ -5111,8 +5121,8 @@ package body Adi.Widget.Html_View is
          Style  : Resolved_Style;
          Link   : String)
       is
-         Left     : constant Pixel_Type := Line_Left;
-         Avail    : constant Pixel_Type := Current_Line_Width;
+         Left     : constant Pixel_Type := Block_Left;
+         Avail    : constant Pixel_Type := Block_Width;
          Measuring : constant Boolean := Flow.Sizing /= Normal_Sizing;
          Pct_Base : constant Pixel_Type := (if Measuring then 0.0 else Avail);
 
@@ -5606,7 +5616,7 @@ package body Adi.Widget.Html_View is
             end;
          end;
 
-         X := Line_Left;
+         X := Line_Start;
          Pending_Space := False;
          Prev_Block_Margin_Bottom := 0.0;
       end Layout_Table_Container;
@@ -5621,7 +5631,7 @@ package body Adi.Widget.Html_View is
          Link         : String;
          Outer_Link   : String)
       is
-         Of_W    : constant Pixel_Type := Current_Line_Width;
+         Of_W    : constant Pixel_Type := Block_Width;
          Margin  : constant Edge_Pixels := Resolve_Margin_Edges (Style.Margin, Style, Of_W);
          Border  : constant Edge_Pixels := Border_Edges (Style);
          Padding : constant Edge_Pixels := Resolve_Box_Edges (Style.Padding, Style, Of_W);
@@ -5748,7 +5758,7 @@ package body Adi.Widget.Html_View is
                   --  Keep separator space preceding a link outside the link run
                   --  so underline/click hit regions do not extend into that
                   --  left-side collapsed gap.
-                  if Tag = "a" and then Pending_Space and then X > Line_Left then
+                  if Tag = "a" and then Pending_Space and then X > Line_Start then
                      Add_Text_Run (" ", "", Parent_Style);
                      Pending_Space := False;
                   end if;
@@ -5770,7 +5780,7 @@ package body Adi.Widget.Html_View is
                   if Style.Position = Relative then
                      declare
                         Font : constant Pixel_Type := Local_Font_Size_Px (Style);
-                        Of_W : constant Pixel_Type := Current_Line_Width;
+                        Of_W : constant Pixel_Type := Block_Width;
                         Of_H : constant Pixel_Type := Pixel_Type'Max (0.0, Block_Def_H);
                         function Px (V : Inset_Value; Of_Size : Pixel_Type) return Pixel_Type is
                           (if V.Kind = Fixed
@@ -5866,12 +5876,12 @@ package body Adi.Widget.Html_View is
                         Prev_Base_H       : constant Pixel_Type := Line_Base_H;
                         Prev_Base_Ascent  : constant Pixel_Type := Line_Base_Ascent;
                         Prev_Base_Descent : constant Pixel_Type := Line_Base_Descent;
-                        Prev_Line_Left    : constant Pixel_Type := Line_Left;
-                        Prev_Line_Right   : constant Pixel_Type := Line_Right;
+                        Prev_Block_Left    : constant Pixel_Type := Block_Left;
+                        Prev_Block_Right   : constant Pixel_Type := Block_Right;
                         Prev_Line_Align   : constant Text_Align_Value := Current_Line_Align;
                         Local_Container_W : constant Pixel_Type :=
                           (if As_Item and then Flow.Item_Base >= 0.0
-                           then Flow.Item_Base else Current_Line_Width);
+                           then Flow.Item_Base else Block_Width);
                         Margin_Edges      : Edge_Pixels := Zero_Edges;
                         Padding_Edges     : Edge_Pixels := Zero_Edges;
                         Border_Px         : Edge_Pixels := Zero_Edges;
@@ -5888,7 +5898,7 @@ package body Adi.Widget.Html_View is
                         Block_Item_Index : Natural := 0;
                         Block_Top_Y      : Pixel_Type := 0.0;
                         Block_Left_X     : Pixel_Type := 0.0;
-                        Block_Width      : Pixel_Type := 0.0;
+                        Panel_Width      : Pixel_Type := 0.0;
                         --  A border-box width that width, min-width or
                         --  max-width decided, and the border-box height
                         --  limits; a flex or grid item's container
@@ -6029,7 +6039,7 @@ package body Adi.Widget.Html_View is
                                        end;
                                     end if;
                                     Size_Block_Width
-                                      (Style, Pixel_Type'Max (0.0, Prev_Line_Right - Prev_Line_Left),
+                                      (Style, Pixel_Type'Max (0.0, Prev_Block_Right - Prev_Block_Left),
                                        Local_Container_W, Inset_Edges.Left + Inset_Edges.Right,
                                        Margin_Edges, Box_W_Set, Box_W, Fit_Min, Fit_Max);
                                  end;
@@ -6049,12 +6059,12 @@ package body Adi.Widget.Html_View is
                            begin
                               Prev_Block_Margin_Bottom := Combined;
                               Block_Top_Y := Y + Combined;
-                              Block_Left_X := Prev_Line_Left + Margin_Edges.Left;
-                              Block_Width :=
+                              Block_Left_X := Prev_Block_Left + Margin_Edges.Left;
+                              Panel_Width :=
                                 (if Box_W_Set then Box_W
                                  else Pixel_Type'Max
                                         (0.0,
-                                         (Prev_Line_Right - Prev_Line_Left)
+                                         (Prev_Block_Right - Prev_Block_Left)
                                          - Margin_Edges.Left - Margin_Edges.Right));
 
                               declare
@@ -6063,7 +6073,7 @@ package body Adi.Widget.Html_View is
                                      (Any_Part,
                                       (X      => Block_Left_X,
                                        Y      => Block_Top_Y,
-                                       Width  => Block_Width,
+                                       Width  => Panel_Width,
                                        Height => 0.0),
                                       0);
                                  Box_Style : Resolved_Style := Panel_Style (Style, Border_Px);
@@ -6118,17 +6128,17 @@ package body Adi.Widget.Html_View is
                               end if;
                            end;
 
-                           Line_Left := Prev_Line_Left + Margin_Edges.Left + Inset_Edges.Left;
-                           Line_Right :=
+                           Block_Left := Prev_Block_Left + Margin_Edges.Left + Inset_Edges.Left;
+                           Block_Right :=
                              (if Box_W_Set then Block_Left_X + Box_W - Inset_Edges.Right
-                              else Prev_Line_Right - Margin_Edges.Right - Inset_Edges.Right);
+                              else Prev_Block_Right - Margin_Edges.Right - Inset_Edges.Right);
                            Flow.Right_Inset :=
                              Prev_Right_Inset + Margin_Edges.Right + Inset_Edges.Right;
-                           if Line_Right < Line_Left then
-                              Line_Right := Line_Left;
+                           if Block_Right < Block_Left then
+                              Block_Right := Block_Left;
                            end if;
 
-                           X := Line_Left;
+                           X := Line_Start;
                            Current_Line_Align := Style.Text_Align;
 
                            Line_Base_H := Pixel_Type'Max
@@ -6174,19 +6184,19 @@ package body Adi.Widget.Html_View is
 
                                  if Style.List_Style_Position = List_Outside then
                                     Marker_Gutter := Marker_W + Marker_Gap;
-                                    Line_Left := Line_Left + Marker_Gutter;
-                                    if Line_Right < Line_Left then
-                                       Line_Right := Line_Left;
+                                    Block_Left := Block_Left + Marker_Gutter;
+                                    if Block_Right < Block_Left then
+                                       Block_Right := Block_Left;
                                     end if;
 
-                                    X := Line_Left;
+                                    X := Line_Start;
                                     Flow.Pending_Markers.Append
                                       (Pending_Marker'
                                          (Marker => Marker,
                                           Width  => Marker_W,
                                           Height => Marker_H,
                                           Gap    => Marker_Gap,
-                                          Left   => Line_Left,
+                                          Left   => Block_Left,
                                           Style  => Style));
                                  else
                                     Add_Inside_Marker_Run
@@ -6302,7 +6312,7 @@ package body Adi.Widget.Html_View is
                                  Result.Items.Reference (Positive (Block_Item_Index)).Geometry :=
                                    (X      => Block_Left_X,
                                     Y      => Final_Top,
-                                    Width  => Block_Width,
+                                    Width  => Panel_Width,
                                     Height => Pixel_Type'Max (0.0, Block_Bottom_Y - Final_Top));
                               end;
                            end if;
@@ -6319,7 +6329,7 @@ package body Adi.Widget.Html_View is
                            --  An empty block still spans its own insets, and
                            --  a sized one its width.
                            Flow.Extent :=
-                             Pixel_Type'Max (Flow.Extent, Line_Left + Flow.Right_Inset);
+                             Pixel_Type'Max (Flow.Extent, Block_Left + Flow.Right_Inset);
                            if Box_W_Set then
                               Flow.Extent :=
                                 Pixel_Type'Max
@@ -6330,8 +6340,8 @@ package body Adi.Widget.Html_View is
                            Block_Def_H := Prev_Def_H;
                            Flow.Open_Boxes := Outer_Boxes;
 
-                           Line_Left := Prev_Line_Left;
-                           Line_Right := Prev_Line_Right;
+                           Block_Left := Prev_Block_Left;
+                           Block_Right := Prev_Block_Right;
                            Current_Line_Align := Prev_Line_Align;
 
                            Line_Base_H := Prev_Base_H;
@@ -6340,7 +6350,7 @@ package body Adi.Widget.Html_View is
                            Current_Line_H := Line_Base_H;
                            Current_Line_Ascent := Line_Base_Ascent;
                            Current_Line_Descent := Line_Base_Descent;
-                           X := Line_Left;
+                           X := Line_Start;
                            Pending_Space := False;
                         end if;
                      end;

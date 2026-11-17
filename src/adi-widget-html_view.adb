@@ -4,8 +4,10 @@
 pragma Ada_2022;
 
 with Ada.Characters.Handling;
+with Ada.Real_Time;
 with Ada.Unchecked_Deallocation;
 with Ada.Containers.Ordered_Maps;
+with Ada.Strings.Hash;
 with Ada.Directories;
 with Ada.Streams.Stream_IO;
 with Ada.Strings;
@@ -852,13 +854,16 @@ package body Adi.Widget.Html_View is
          return;
       end if;
 
-      for Cache_Entry of Self.Inline_Style_Cache loop
-         if To_String (Cache_Entry.Inline_Text) = Key then
-            Rules := Cache_Entry.Rules;
-            Important := Cache_Entry.Important;
+      declare
+         Position : constant Inline_Style_Cache_Maps.Cursor :=
+           Self.Inline_Style_Cache.Find (Key);
+      begin
+         if Inline_Style_Cache_Maps.Has_Element (Position) then
+            Rules := Self.Inline_Style_Cache (Position).Rules;
+            Important := Self.Inline_Style_Cache (Position).Important;
             return;
          end if;
-      end loop;
+      end;
 
       Adi.CSS_Parser.Load_Rules
         (Tmp,
@@ -878,12 +883,8 @@ package body Adi.Widget.Html_View is
          Adi.Log.Debug ("Html_View: inline style parse failed: " & Key);
       end if;
 
-      Self.Inline_Style_Cache.Append
-        (New_Item =>
-           Inline_Style_Cache_Entry'
-             (Inline_Text => To_Unbounded_String (Key),
-              Rules       => Rules,
-              Important   => Important));
+      Self.Inline_Style_Cache.Insert
+        (Key, Inline_Style_Cache_Entry'(Rules => Rules, Important => Important));
    end Parse_Inline_Style_Rules;
 
    --  An HTML dimension attribute: digits with an optional fraction, then
@@ -1066,33 +1067,136 @@ package body Adi.Widget.Html_View is
       return False;
    end In_State;
 
-   --  The sheet's rules matching element E, or its pseudo-element
-   --  Pseudo, merged by specificity and then by the order written.
-   function Sheet_Rules_For
-     (Self      : Html_View;
-      E         : Positive;
-      Important : Boolean := False;
-      Pseudo    : Adi.HTML_Selectors.Pseudo_Element := Adi.HTML_Selectors.No_Pseudo)
-      return Style_Rules
+   --  The time from Start to now.
+   function Since (Start : Ada.Real_Time.Time) return Duration is
+     (Ada.Real_Time.To_Duration (Ada.Real_Time."-" (Ada.Real_Time.Clock, Start)));
+
+   --  The names of the attributes a start tag's text holds, lower case.
+   procedure Each_Attribute_Name
+     (Tag_Content : String;
+      Process     : not null access procedure (Name : String))
    is
-      use type Adi.HTML_Selectors.Pseudo_Element;
+      I : Integer := Tag_Content'First;
+
+      procedure Skip_Spaces is
+      begin
+         while I <= Tag_Content'Last and then Is_Whitespace (Tag_Content (I)) loop
+            I := I + 1;
+         end loop;
+      end Skip_Spaces;
+   begin
+      while I <= Tag_Content'Last loop
+         Skip_Spaces;
+         exit when I > Tag_Content'Last or else Tag_Content (I) = '>';
+         declare
+            Start : constant Integer := I;
+         begin
+            while I <= Tag_Content'Last
+              and then not Is_Whitespace (Tag_Content (I))
+              and then Tag_Content (I) /= '='
+              and then Tag_Content (I) /= '>'
+            loop
+               I := I + 1;
+            end loop;
+            if I = Start then
+               I := I + 1;
+            else
+               Process (Lower (Tag_Content (Start .. I - 1)));
+               Skip_Spaces;
+               --  Past its value.
+               if I <= Tag_Content'Last and then Tag_Content (I) = '=' then
+                  I := I + 1;
+                  Skip_Spaces;
+                  if I <= Tag_Content'Last
+                    and then (Tag_Content (I) = '"' or else Tag_Content (I) = ''')
+                  then
+                     declare
+                        Quote : constant Character := Tag_Content (I);
+                     begin
+                        I := I + 1;
+                        while I <= Tag_Content'Last and then Tag_Content (I) /= Quote loop
+                           I := I + 1;
+                        end loop;
+                        I := I + 1;
+                     end;
+                  else
+                     while I <= Tag_Content'Last
+                       and then not Is_Whitespace (Tag_Content (I))
+                       and then Tag_Content (I) /= '>'
+                     loop
+                        I := I + 1;
+                     end loop;
+                  end if;
+               end if;
+            end if;
+         end;
+      end loop;
+   end Each_Attribute_Name;
+
+   function Ancestor_Key
+     (Kind : Adi.HTML_Selectors.Name_Kind; Name : String) return Ada.Containers.Hash_Type is
+     (Ada.Strings.Hash
+        ((case Kind is
+             when Adi.HTML_Selectors.Tag_Name   => "t:",
+             when Adi.HTML_Selectors.Id_Name    => "i:",
+             when Adi.HTML_Selectors.Class_Name => "c:") & Name));
+
+   --  Key's two bits added to S.
+   procedure Mark (S : in out Name_Signature; Key : Ada.Containers.Hash_Type) is
+      use type Interfaces.Unsigned_64;
+      K      : constant Interfaces.Unsigned_64 := Interfaces.Unsigned_64 (Key);
+      First  : constant Natural := Natural (K mod 256);
+      Second : constant Natural := Natural ((K / 256) mod 256);
+   begin
+      S (First / 64) := S (First / 64) or Interfaces.Shift_Left (1, First mod 64);
+      S (Second / 64) := S (Second / 64) or Interfaces.Shift_Left (1, Second mod 64);
+   end Mark;
+
+   function Covers (Have, Need : Name_Signature) return Boolean is
+     (for all W in Name_Signature'Range => Interfaces."=" (Interfaces."and" (Have (W), Need (W)), Need (W)));
+
+   --  The rules of Index matching element E, by specificity and then by
+   --  the order written, normal and !important alike: each element is
+   --  searched once, and its rules then taken in two parts.
+   function Matching_Rules
+     (Self  : Html_View;
+      E     : Positive;
+      Index : Rule_Index) return Rule_Index_Vectors.Vector
+   is
       Doc   : View_Document (Self'Unrestricted_Access);
       Tag   : constant String := Lower (Doc.Tag_Of (E));
       Id    : constant String := Lower (Doc.Id_Of (E));
+      Real  : constant Boolean := E <= Natural (Self.Nodes.Length);
       Class_Value : constant String :=
-        (if E <= Natural (Self.Nodes.Length)
-         then Lower (To_String (Self.Nodes (E).Attrs.Class_Attr)) else "");
-      Candidates : Rule_Index_Vectors.Vector;
-      Result : Style_Rules := Empty_Style;
+        (if Real then Lower (To_String (Self.Nodes (E).Attrs.Class_Attr)) else "");
+      Hits : Rule_Index_Vectors.Vector;
+      --  The names E's ancestors carry.
+      Present : Name_Signature := [others => 0];
+
+      procedure Try (Rules : Rule_Index_Vectors.Vector) is
+      begin
+         for R of Rules loop
+            if Covers (Present, Self.Sheet_Rules (R).Ancestors)
+              and then Adi.HTML_Selectors.Matches (Self.Sheet_Rules (R).Selector, Doc, E)
+            then
+               Hits.Append (R);
+            end if;
+         end loop;
+      end Try;
 
       procedure Add (Map : Rule_Buckets.Map; Key : String) is
          Position : constant Rule_Buckets.Cursor :=
            (if Key = "" then Rule_Buckets.No_Element else Map.Find (Key));
       begin
          if Rule_Buckets.Has_Element (Position) then
-            Candidates.Append (Rule_Buckets.Element (Position));
+            Try (Map.Constant_Reference (Position));
          end if;
       end Add;
+
+      procedure Add_Attribute (Name : String) is
+      begin
+         Add (Index.By_Attribute, Name);
+      end Add_Attribute;
 
       function Before (L, R : Positive) return Boolean is
         (Adi.HTML_Selectors."<" (Self.Sheet_Rules (L).Weight, Self.Sheet_Rules (R).Weight)
@@ -1101,11 +1205,46 @@ package body Adi.Widget.Html_View is
                   and then L < R));
 
       package Sort_Hits is new Rule_Index_Vectors.Generic_Sorting ("<" => Before);
-      Hits : Rule_Index_Vectors.Vector;
+      Unique : Rule_Index_Vectors.Vector;
    begin
-      Candidates.Append (Self.Any_Element);
-      Add (Self.By_Tag, Tag);
-      Add (Self.By_Id, Id);
+      declare
+         P : Natural := Doc.Parent_Of (E);
+      begin
+         while P /= 0 loop
+            Mark (Present, Ancestor_Key (Adi.HTML_Selectors.Tag_Name, Lower (Doc.Tag_Of (P))));
+            if Doc.Id_Of (P) /= "" then
+               Mark (Present, Ancestor_Key (Adi.HTML_Selectors.Id_Name, Lower (Doc.Id_Of (P))));
+            end if;
+            if P <= Natural (Self.Nodes.Length) then
+               declare
+                  Classes : constant String := Lower (To_String (Self.Nodes (P).Attrs.Class_Attr));
+                  I       : Natural := Classes'First;
+               begin
+                  while I <= Classes'Last loop
+                     while I <= Classes'Last and then Is_Whitespace (Classes (I)) loop
+                        I := I + 1;
+                     end loop;
+                     declare
+                        Start : constant Natural := I;
+                     begin
+                        while I <= Classes'Last and then not Is_Whitespace (Classes (I)) loop
+                           I := I + 1;
+                        end loop;
+                        if I > Start then
+                           Mark (Present,
+                                 Ancestor_Key (Adi.HTML_Selectors.Class_Name, Classes (Start .. I - 1)));
+                        end if;
+                     end;
+                  end loop;
+               end;
+            end if;
+            P := Doc.Parent_Of (P);
+         end loop;
+      end;
+
+      Try (Index.Any);
+      Add (Index.By_Tag, Tag);
+      Add (Index.By_Id, Id);
       declare
          I : Natural := Class_Value'First;
       begin
@@ -1120,39 +1259,62 @@ package body Adi.Widget.Html_View is
                   I := I + 1;
                end loop;
                if I > Start then
-                  Add (Self.By_Class, Class_Value (Start .. I - 1));
+                  Add (Index.By_Class, Class_Value (Start .. I - 1));
                end if;
             end;
          end loop;
       end;
+      if Real and then not Index.By_Attribute.Is_Empty then
+         Each_Attribute_Name
+           (To_String (Self.Nodes (E).Attrs.Raw_Attrs), Add_Attribute'Access);
+      end if;
 
-      --  A class written twice files its rules twice.
-      for Index of Candidates loop
-         if Self.Sheet_Rules (Index).Important = Important
-           and then Self.Sheet_Rules (Index).Pseudo = Pseudo
-           and then not Hits.Contains (Index)
-           and then Adi.HTML_Selectors.Matches (Self.Sheet_Rules (Index).Selector, Doc, E)
-         then
-            Hits.Append (Index);
+      --  A class or an attribute written twice files its rules twice.
+      Sort_Hits.Sort (Hits);
+      for R of Hits loop
+         if Unique.Is_Empty or else Unique.Last_Element /= R then
+            Unique.Append (R);
          end if;
       end loop;
+      return Unique;
+   end Matching_Rules;
 
-      Sort_Hits.Sort (Hits);
-      for Index of Hits loop
-         Result := Merge (Result, Self.Sheet_Rules (Index).Rules);
+   --  Hits' rules for Pseudo, normal or !important, merged in order.
+   function Merged
+     (Self      : Html_View;
+      Hits      : Rule_Index_Vectors.Vector;
+      Important : Boolean;
+      Pseudo    : Adi.HTML_Selectors.Pseudo_Element := Adi.HTML_Selectors.No_Pseudo)
+      return Style_Rules
+   is
+      use type Adi.HTML_Selectors.Pseudo_Element;
+      Result : Style_Rules := Empty_Style;
+   begin
+      for R of Hits loop
+         if Self.Sheet_Rules (R).Important = Important
+           and then Self.Sheet_Rules (R).Pseudo = Pseudo
+         then
+            Result := Merge (Result, Self.Sheet_Rules (R).Rules);
+         end if;
       end loop;
       return Result;
-   end Sheet_Rules_For;
+   end Merged;
 
    --  Element E's pseudo-element's rules: the sheet's, its !important
    --  ones last. It is inline unless they say otherwise.
    function Pseudo_Rules
      (Self   : Html_View;
-      E      : Positive;
+      Hits   : Rule_Index_Vectors.Vector;
       Pseudo : Adi.HTML_Selectors.Pseudo_Element) return Style_Rules is
      (Merge
-        (Merge (Default_Content_Style, Sheet_Rules_For (Self, E, Pseudo => Pseudo)),
-         Sheet_Rules_For (Self, E, Important => True, Pseudo => Pseudo)));
+        (Merge (Default_Content_Style, Merged (Self, Hits, False, Pseudo)),
+         Merged (Self, Hits, True, Pseudo)));
+
+   function Pseudo_Rules
+     (Self   : Html_View;
+      E      : Positive;
+      Pseudo : Adi.HTML_Selectors.Pseudo_Element) return Style_Rules is
+     (Pseudo_Rules (Self, Matching_Rules (Self, E, Self.Pseudo_Index), Pseudo));
 
    --  An element's rules: its tag's defaults, then presentational
    --  attributes, then the sheet in cascade order, then its style
@@ -1174,14 +1336,20 @@ package body Adi.Widget.Html_View is
       --  The parse root is body, and the html element above it has no box
       --  of its own: its rules fold into body's.
       if Element = 1 then
-         return Merge
-           (Merge
+         declare
+            Html_Hits : constant Rule_Index_Vectors.Vector :=
+              Matching_Rules (Self, Natural (Self.Nodes.Length) + 1, Self.Element_Index);
+            Body_Hits : constant Rule_Index_Vectors.Vector :=
+              Matching_Rules (Self, 1, Self.Element_Index);
+         begin
+            return Merge
               (Merge
-                 (Merge (Tag_Default_Style ("body"),
-                         Sheet_Rules_For (Self, Natural (Self.Nodes.Length) + 1)),
-                  Sheet_Rules_For (Self, 1)),
-               Sheet_Rules_For (Self, Natural (Self.Nodes.Length) + 1, Important => True)),
-            Sheet_Rules_For (Self, 1, Important => True));
+                 (Merge
+                    (Merge (Tag_Default_Style ("body"), Merged (Self, Html_Hits, False)),
+                     Merged (Self, Body_Hits, False)),
+                  Merged (Self, Html_Hits, True)),
+               Merged (Self, Body_Hits, True));
+         end;
       end if;
 
       --  img, table and cell width/height sit below every stylesheet rule.
@@ -1201,17 +1369,18 @@ package body Adi.Widget.Html_View is
          end;
       end if;
 
-      Result := Merge (Result, Sheet_Rules_For (Self, Element));
-
       --  The style attribute over the sheet, the sheet's !important over
       --  both, and the attribute's own !important over everything.
       declare
+         Hits : constant Rule_Index_Vectors.Vector :=
+           Matching_Rules (Self, Element, Self.Element_Index);
          Inline, Inline_Important : Style_Rules;
       begin
+         Result := Merge (Result, Merged (Self, Hits, False));
          Parse_Inline_Style_Rules
            (Self, To_String (Attrs.Style_Attr), Inline, Inline_Important);
          return Merge
-           (Merge (Merge (Result, Inline), Sheet_Rules_For (Self, Element, Important => True)),
+           (Merge (Merge (Result, Inline), Merged (Self, Hits, True)),
             Inline_Important);
       end;
    end Compute_Cascade_Rules;
@@ -1247,8 +1416,14 @@ package body Adi.Widget.Html_View is
       end if;
 
       if not Self.Cascades (Element).Valid then
-         Self.Cascades.Replace_Element
-           (Element, (Valid => True, Rules => Compute_Cascade_Rules (Self, Element)));
+         declare
+            Started : constant Ada.Real_Time.Time := Ada.Real_Time.Clock;
+         begin
+            Self.Cascades.Replace_Element
+              (Element, (Valid => True, Rules => Compute_Cascade_Rules (Self, Element)));
+            Self.Stats.Cascade_Time := Self.Stats.Cascade_Time + Since (Started);
+            Self.Stats.Cascades := Self.Stats.Cascades + 1;
+         end;
       end if;
       return Self.Cascades (Element).Rules;
    end Element_Cascade_Rules;
@@ -1430,6 +1605,7 @@ package body Adi.Widget.Html_View is
      (Self     : in out Html_View;
       CSS_Text : String)
    is
+      Started : constant Ada.Real_Time.Time := Ada.Real_Time.Clock;
       Success : Boolean := True;
       Combined : constant String :=
         (if Length (Self.Default_CSS) > 0
@@ -1452,10 +1628,8 @@ package body Adi.Widget.Html_View is
       Self.Sheet_Rules.Clear;
       Self.Dynamic_Rules := False;
       Self.Has_Pseudo_Rules := False;
-      Self.By_Id.Clear;
-      Self.By_Class.Clear;
-      Self.By_Tag.Clear;
-      Self.Any_Element.Clear;
+      Self.Element_Index := (others => <>);
+      Self.Pseudo_Index := (others => <>);
       Self.Cascades.Clear;
       for I in 1 .. Adi.CSS_Parser.Written_Count (Self.CSS_Sheet) loop
          declare
@@ -1471,7 +1645,8 @@ package body Adi.Widget.Html_View is
                    Weight   => Adi.HTML_Selectors.Specificity_Of (Sel),
                    Rules    => Adi.CSS_Parser.Written_Rules (Self.CSS_Sheet, I),
                    Important => Adi.CSS_Parser.Written_Important (Self.CSS_Sheet, I),
-                   Pseudo   => Adi.HTML_Selectors.Pseudo_Of (Sel)));
+                   Pseudo   => Adi.HTML_Selectors.Pseudo_Of (Sel),
+                   Ancestors => <>));
                Self.Has_Pseudo_Rules :=
                  Self.Has_Pseudo_Rules
                  or else Adi.HTML_Selectors."/="
@@ -1494,20 +1669,43 @@ package body Adi.Widget.Html_View is
                   Id    : constant String := Adi.HTML_Selectors.Subject_Id (Sel);
                   Class : constant String := Adi.HTML_Selectors.Subject_Class (Sel);
                   Tag   : constant String := Adi.HTML_Selectors.Subject_Tag (Sel);
+                  Attr  : constant String := Adi.HTML_Selectors.Subject_Attribute (Sel);
+
+                  procedure Note (Kind : Adi.HTML_Selectors.Name_Kind; Name : String) is
+                  begin
+                     Mark (Self.Sheet_Rules.Reference (Index).Ancestors, Ancestor_Key (Kind, Name));
+                  end Note;
+
+                  procedure File_In (Into : in out Rule_Index) is
+                  begin
+                     if Id /= "" then
+                        File (Into.By_Id, Id);
+                     elsif Class /= "" then
+                        File (Into.By_Class, Class);
+                     elsif Tag /= "" then
+                        File (Into.By_Tag, Tag);
+                     elsif Attr /= "" then
+                        File (Into.By_Attribute, Attr);
+                     else
+                        Into.Any.Append (Index);
+                     end if;
+                  end File_In;
                begin
-                  if Id /= "" then
-                     File (Self.By_Id, Id);
-                  elsif Class /= "" then
-                     File (Self.By_Class, Class);
-                  elsif Tag /= "" then
-                     File (Self.By_Tag, Tag);
+                  Adi.HTML_Selectors.Each_Ancestor_Name (Sel, Note'Access);
+                  if Adi.HTML_Selectors."=" (Adi.HTML_Selectors.Pseudo_Of (Sel),
+                                             Adi.HTML_Selectors.No_Pseudo)
+                  then
+                     File_In (Self.Element_Index);
                   else
-                     Self.Any_Element.Append (Index);
+                     File_In (Self.Pseudo_Index);
                   end if;
                end;
             end if;
          end;
       end loop;
+
+      Self.Stats.Style_Time := Since (Started);
+      Self.Stats.Sheet_Rules := Natural (Self.Sheet_Rules.Length);
 
       if not Success then
          Adi.Log.Error
@@ -2291,6 +2489,11 @@ package body Adi.Widget.Html_View is
          * Get_Active_Text_Scale);
    end Html_Font_Size_To_Px;
 
+   --  Text measured, and the time it took, since the view started:
+   --  each layout reports what it added.
+   Text_Measures : Natural := 0;
+   Text_Time     : Duration := 0.0;
+
    function Measure_Text
      (Style : Resolved_Style;
       S     : String;
@@ -2299,6 +2502,7 @@ package body Adi.Widget.Html_View is
       Viewport_Width : Pixel_Type;
       Viewport_Height : Pixel_Type) return Size_2D
    is
+      Started : constant Ada.Real_Time.Time := Ada.Real_Time.Clock;
       Font_Px : constant Pixel_Type :=
         Html_Font_Size_To_Px
           (Style, Scale, Root_Font_Size, Viewport_Width, Viewport_Height);
@@ -2312,6 +2516,8 @@ package body Adi.Widget.Html_View is
       Measured : Size_2D;
    begin
       Measured := Adi.Font.Measure_Text (Attrs => Font_Attrs, Content => S);
+      Text_Measures := Text_Measures + 1;
+      Text_Time := Text_Time + Since (Started);
 
       if S'Length > 0 and then (Measured.Width <= 0.0 or else Measured.Height <= 0.0) then
          return
@@ -2322,37 +2528,37 @@ package body Adi.Widget.Html_View is
       return Measured;
    end Measure_Text;
 
-   function Measure_Line_Height
+   --  The face a style's text is set in, as Adi.Font measured it.
+   function Face_Metrics
+     (Style           : Resolved_Style;
+      Font_Px         : Pixel_Type) return Adi.Font.Font_Metrics is
+     (Adi.Font.Metrics
+        (Adi.Font.Make_Attributes
+           (Family     => Style.Font_Family,
+            Size       => Float (Font_Px),
+            Weight     => Style.Font_Weight,
+            Style      => Style.Font_Style,
+            Decoration => Style.Text_Decoration)));
+
+   --  A line's height in Style's face, Face, at Font_Px.
+   function Line_Height_In
      (Style : Resolved_Style;
+      Face  : Adi.Font.Font_Metrics;
+      Font_Px : Pixel_Type;
       Scale : Pixel_Type;
       Root_Font_Size : Pixel_Type;
       Viewport_Width : Pixel_Type;
       Viewport_Height : Pixel_Type) return Pixel_Type
    is
-      Font_Px : constant Pixel_Type :=
-        Html_Font_Size_To_Px
-          (Style, Scale, Root_Font_Size, Viewport_Width, Viewport_Height);
-      Font_Attrs : constant Adi.Font.Font_Attributes :=
-        Adi.Font.Make_Attributes
-          (Family     => Style.Font_Family,
-           Size       => Float (Font_Px),
-           Weight     => Style.Font_Weight,
-           Style      => Style.Font_Style,
-           Decoration => Style.Text_Decoration);
-      Font : constant TTF_Font_Access := Adi.Font.Get_TTF_Font (Font_Attrs);
-      M_H  : constant Pixel_Type :=
-        Measure_Text
-          (Style,
-           "M",
-           Scale,
-           Root_Font_Size,
-           Viewport_Width,
-           Viewport_Height).Height;
+      --  An M's height, or what a face that does not open would give it.
+      M_H     : constant Pixel_Type :=
+        (if Face.Valid and then Face.M_Height > 0.0 then Pixel_Type (Face.M_Height)
+         else Pixel_Type'Max (1.0, Font_Px * 1.2));
       Natural_Line : Pixel_Type := Pixel_Type'Max (1.0, M_H);
       Result : Pixel_Type := 0.0;
    begin
-      if Font /= null then
-         Natural_Line := Pixel_Type'Max (Natural_Line, Pixel_Type (TTF_GetFontLineSkip (Font)));
+      if Face.Valid then
+         Natural_Line := Pixel_Type'Max (Natural_Line, Pixel_Type (Face.Line_Skip));
       end if;
 
       case Style.Line_Height.Kind is
@@ -2374,7 +2580,33 @@ package body Adi.Widget.Html_View is
       end case;
 
       return Pixel_Type'Max (1.0, Result);
+   end Line_Height_In;
+
+   function Measure_Line_Height
+     (Style : Resolved_Style;
+      Scale : Pixel_Type;
+      Root_Font_Size : Pixel_Type;
+      Viewport_Width : Pixel_Type;
+      Viewport_Height : Pixel_Type) return Pixel_Type
+   is
+      Font_Px : constant Pixel_Type :=
+        Html_Font_Size_To_Px
+          (Style, Scale, Root_Font_Size, Viewport_Width, Viewport_Height);
+   begin
+      return Line_Height_In
+        (Style, Face_Metrics (Style, Font_Px), Font_Px,
+         Scale, Root_Font_Size, Viewport_Width, Viewport_Height);
    end Measure_Line_Height;
+
+   --  The ascent of a line Line_H high in Face.
+   function Ascent_In (Face : Adi.Font.Font_Metrics; Line_H : Pixel_Type) return Pixel_Type is
+      Asc : Pixel_Type := (if Face.Valid then Pixel_Type (Face.Ascent) else Line_H * 0.8);
+   begin
+      if Asc <= 0.0 then
+         Asc := Line_H * 0.8;
+      end if;
+      return Pixel_Type'Min (Line_H, Pixel_Type'Max (1.0, Asc));
+   end Ascent_In;
 
    function Measure_Ascent
      (Style : Resolved_Style;
@@ -2386,31 +2618,11 @@ package body Adi.Widget.Html_View is
       Font_Px : constant Pixel_Type :=
         Html_Font_Size_To_Px
           (Style, Scale, Root_Font_Size, Viewport_Width, Viewport_Height);
-      Font_Attrs : constant Adi.Font.Font_Attributes :=
-        Adi.Font.Make_Attributes
-          (Family     => Style.Font_Family,
-           Size       => Float (Font_Px),
-           Weight     => Style.Font_Weight,
-           Style      => Style.Font_Style,
-           Decoration => Style.Text_Decoration);
-      Font   : constant TTF_Font_Access := Adi.Font.Get_TTF_Font (Font_Attrs);
-      Line_H : constant Pixel_Type :=
-        Measure_Line_Height
-          (Style,
-           Scale,
-           Root_Font_Size,
-           Viewport_Width,
-           Viewport_Height);
-      Asc    : Pixel_Type := Line_H * 0.8;
+      Face    : constant Adi.Font.Font_Metrics := Face_Metrics (Style, Font_Px);
    begin
-      if Font /= null then
-         Asc := Pixel_Type (TTF_GetFontAscent (Font));
-         if Asc <= 0.0 then
-            Asc := Line_H * 0.8;
-         end if;
-      end if;
-
-      return Pixel_Type'Min (Line_H, Pixel_Type'Max (1.0, Asc));
+      return Ascent_In
+        (Face, Line_Height_In (Style, Face, Font_Px, Scale, Root_Font_Size,
+                               Viewport_Width, Viewport_Height));
    end Measure_Ascent;
 
    function Measure_Descent
@@ -2423,51 +2635,17 @@ package body Adi.Widget.Html_View is
       Font_Px : constant Pixel_Type :=
         Html_Font_Size_To_Px
           (Style, Scale, Root_Font_Size, Viewport_Width, Viewport_Height);
-      Font_Attrs : constant Adi.Font.Font_Attributes :=
-        Adi.Font.Make_Attributes
-          (Family     => Style.Font_Family,
-           Size       => Float (Font_Px),
-           Weight     => Style.Font_Weight,
-           Style      => Style.Font_Style,
-           Decoration => Style.Text_Decoration);
-      Font   : constant TTF_Font_Access := Adi.Font.Get_TTF_Font (Font_Attrs);
-      Line_H : constant Pixel_Type :=
-        Measure_Line_Height
-          (Style,
-           Scale,
-           Root_Font_Size,
-           Viewport_Width,
-           Viewport_Height);
-      Desc   : Pixel_Type := 0.0;
+      Face    : constant Adi.Font.Font_Metrics := Face_Metrics (Style, Font_Px);
+      Line_H  : constant Pixel_Type :=
+        Line_Height_In (Style, Face, Font_Px, Scale, Root_Font_Size,
+                        Viewport_Width, Viewport_Height);
+      Desc    : constant Pixel_Type := (if Face.Valid then Pixel_Type (Face.Descent) else 0.0);
    begin
-      if Font = null then
-         return Pixel_Type'Max
-           (0.0,
-            Line_H - Measure_Ascent
-              (Style,
-               Scale,
-               Root_Font_Size,
-               Viewport_Width,
-               Viewport_Height));
-      end if;
-
-      Desc := Pixel_Type (TTF_GetFontDescent (Font));
-      if Desc < 0.0 then
-         Desc := -Desc;
-      end if;
-
+      --  No face, or one that says nothing: what the ascent leaves.
       if Desc <= 0.0 then
-         Desc := Pixel_Type'Max
-           (0.0,
-            Line_H - Measure_Ascent
-              (Style,
-               Scale,
-               Root_Font_Size,
-               Viewport_Width,
-               Viewport_Height));
+         return Pixel_Type'Max (0.0, Line_H - Ascent_In (Face, Line_H));
       end if;
-
-      return Pixel_Type'Min (Line_H, Pixel_Type'Max (0.0, Desc));
+      return Pixel_Type'Min (Line_H, Desc);
    end Measure_Descent;
 
    --  The link fragment under (X, Y), or 0.
@@ -2531,9 +2709,11 @@ package body Adi.Widget.Html_View is
    --  for where their content is text.
    function With_Generated (Self : in out Html_View; Index : Positive) return Node is
       N : Node := Self.Nodes.Element (Index);
+      --  The pseudo-element rules matching it, searched for once.
+      Hits : Rule_Index_Vectors.Vector;
 
       function Make (Pseudo : Adi.HTML_Selectors.Pseudo_Element; Tag : String) return Natural is
-         Rules : constant Style_Rules := Pseudo_Rules (Self, Index, Pseudo);
+         Rules : constant Style_Rules := Pseudo_Rules (Self, Hits, Pseudo);
       begin
          if not Opt_Content.Is_Set (Rules.Content)
            or else Rules.Content.Value.Kind /= Content_Text
@@ -2572,6 +2752,7 @@ package body Adi.Widget.Html_View is
          declare
             Pair : Pseudo_Pair;
          begin
+            Hits := Matching_Rules (Self, Index, Self.Pseudo_Index);
             Pair.Before := Make (Adi.HTML_Selectors.Before, "::before");
             Pair.After := Make (Adi.HTML_Selectors.After, "::after");
             Self.Pseudo_Nodes.Insert (Index, Pair);
@@ -4693,6 +4874,7 @@ package body Adi.Widget.Html_View is
          if Trial_Maps.Has_Element (Found) then
             return Trial_Maps.Element (Found);
          end if;
+         Self.Stats.Trials := Self.Stats.Trials + 1;
 
          declare
             Item_Mark : constant Ada.Containers.Count_Type := Result.Items.Length;
@@ -7373,7 +7555,20 @@ package body Adi.Widget.Html_View is
       if not Self.Layout_Key.Valid or else Self.Layout_Key /= Key then
          Self.Layout_Passes := Self.Layout_Passes + 1;
          Drop_Generated (Self);
-         Layout_Document (Self, Self.Layout_Cache);
+         Self.Stats.Cascade_Time := 0.0;
+         Self.Stats.Cascades := 0;
+         Self.Stats.Trials := 0;
+         declare
+            Started  : constant Ada.Real_Time.Time := Ada.Real_Time.Clock;
+            Measures : constant Natural := Text_Measures;
+            Spent    : constant Duration := Text_Time;
+         begin
+            Layout_Document (Self, Self.Layout_Cache);
+            Self.Stats.Layout_Time := Since (Started);
+            Self.Stats.Text_Measures := Text_Measures - Measures;
+            Self.Stats.Text_Time := Text_Time - Spent;
+         end;
+         Self.Stats.Layouts := Self.Stats.Layouts + 1;
          Self.Layout_Key := Key;
          pragma Assert (Unrendered (Self.Layout_Cache),
                         "a rendered layout must not be cached");
@@ -7381,7 +7576,12 @@ package body Adi.Widget.Html_View is
 
       pragma Assert (Unrendered (Self.Layout_Cache),
                      "the cached layout must still be unrendered");
-      Emit_Items (Self, Self.Layout_Cache);
+      declare
+         Started : constant Ada.Real_Time.Time := Ada.Real_Time.Clock;
+      begin
+         Emit_Items (Self, Self.Layout_Cache);
+         Self.Stats.Emit_Time := Since (Started);
+      end;
       end;
    end Layout_And_Build;
 
@@ -7595,7 +7795,15 @@ package body Adi.Widget.Html_View is
       Drop_Image_Cache (Self);
       Self.Inline_Style_Cache.Clear;
       Set_Scroll_Offset_Y (Self, 0.0);
-      Parse_HTML (Self, Source);
+      declare
+         Started : constant Ada.Real_Time.Time := Ada.Real_Time.Clock;
+      begin
+         Parse_HTML (Self, Source);
+         --  Parse_HTML ends by loading the style, timed apart.
+         Self.Stats.Parse_Time :=
+           Duration'Max (0.0, Since (Started) - Self.Stats.Style_Time);
+         Self.Stats.Nodes := Natural (Self.Nodes.Length);
+      end;
       --  Invalidate measure cache so next layout pass re-measures the
       --  document — the new source may be a different height.
       Self.Cached_Content_W := 0.0;
@@ -7607,6 +7815,14 @@ package body Adi.Widget.Html_View is
    begin
       return To_String (Self.Source);
    end Get_HTML;
+
+   function Statistics (Self : Html_View) return Html_Statistics is (Self.Stats);
+
+   function Statistics (H : Html_View_Handle) return Html_Statistics is
+      Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
+   begin
+      return (if Ptr = null then (others => <>) else Html_View (Ptr.all).Stats);
+   end Statistics;
 
    procedure Clear (Self : in out Html_View) is
    begin

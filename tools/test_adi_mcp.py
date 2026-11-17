@@ -367,6 +367,32 @@ class TestCommandProtocol(unittest.TestCase):
         self.assertEqual(cmd["id"], 5)
         self.assertEqual(cmd["text"], "new value")
 
+    def test_set_html_reads_a_file(self):
+        """set_html sends a file's text as the document."""
+        import tempfile
+        from unittest import mock
+        with tempfile.NamedTemporaryFile("w", suffix=".html", delete=False,
+                                         encoding="utf-8") as f:
+            f.write("<p>from a file</p>")
+            path = f.name
+        try:
+            with mock.patch.object(adi_mcp_server, "send_command",
+                                   return_value={"status": "ok", "id": 18}) as send:
+                adi_mcp_server.set_html(18, file=path)
+            sent = send.call_args[0][0]
+            self.assertEqual(sent, {"command": "set_html", "id": 18,
+                                    "html": "<p>from a file</p>"})
+        finally:
+            os.unlink(path)
+
+    def test_html_stats_drops_the_envelope(self):
+        """html_stats answers the statistics alone."""
+        from unittest import mock
+        reply = {"status": "ok", "req_id": "r", "id": 18, "nodes": 7, "layout_ms": 1.5}
+        with mock.patch.object(adi_mcp_server, "send_command", return_value=reply):
+            stats = json.loads(adi_mcp_server.html_stats(18))
+        self.assertEqual(stats, {"id": 18, "nodes": 7, "layout_ms": 1.5})
+
     def test_set_focus_structure(self):
         """set_focus command includes id field."""
         cmd = {"command": "set_focus", "id": 5}
@@ -588,6 +614,11 @@ class TestCLI(unittest.TestCase):
 
         args = parser.parse_args(["set_text", "7", "hello"])
         self.assertEqual((args.id, args.text), (7, "hello"))
+
+        args = parser.parse_args(["set_html", "18", "--file", "page.html"])
+        self.assertEqual((args.id, args.html, args.file), (18, "", "page.html"))
+        args = parser.parse_args(["html_stats", "18"])
+        self.assertEqual(args.id, 18)
 
         args = parser.parse_args(["find_by_text", "ok"])
         self.assertEqual((args.query, args.exact), ("ok", False))

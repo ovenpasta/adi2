@@ -28,6 +28,7 @@ with Adi.Widget.Introspection;   use Adi.Widget.Introspection;
 with Adi.Widget.Label;
 with Adi.Widget.Text_Input;
 with Adi.Widget.Text_Editor;
+with Adi.Widget.Html_View;
 with Adi.Widget_Properties;
 with Adi.Widget_Styles;          use Adi.Widget_Styles;
 with Ada.Exceptions;
@@ -1631,6 +1632,64 @@ package body Adi.MCP is
             W.Key_Value ("req_id", Req_Id);
             W.Key_Value ("id", Adi.JSON.JSON_Integer (Get_Id (Target)));
             W.End_Object;
+            return W.To_String;
+         end;
+
+      elsif Cmd = "set_html" or else Cmd = "html_stats" then
+         declare
+            Resolved_Path : Unbounded_String;
+            Target        : constant Widget_Handle :=
+              Resolve_Widget (JSON, Resolved_Path);
+            W             : Adi.JSON.JSON_Writer := Adi.JSON.Create;
+         begin
+            if not Is_Valid (Target) then
+               return Error_Response (Req_Id, "widget not found");
+            end if;
+
+            declare
+               R : constant Widget_Ref := Borrow (Target);
+            begin
+               if R.Ptr.all not in Adi.Widget.Html_View.Html_View'Class then
+                  return Error_Response (Req_Id, "widget is not an HTML view");
+               end if;
+
+               declare
+                  View : Adi.Widget.Html_View.Html_View'Class renames
+                    Adi.Widget.Html_View.Html_View'Class (R.Ptr.all);
+               begin
+                  W.Start_Object;
+                  W.Key_Value ("status", "ok");
+                  W.Key_Value ("req_id", Req_Id);
+                  W.Key_Value ("id", Adi.JSON.JSON_Integer (Get_Id (Target)));
+                  if Cmd = "set_html" then
+                     Adi.Widget.Html_View.Set_HTML (View, JSON_Get_String (JSON, "html"));
+                  else
+                     declare
+                        S : constant Adi.Widget.Html_View.Html_Statistics :=
+                          Adi.Widget.Html_View.Statistics (View);
+
+                        procedure Milliseconds (Key : String; D : Duration) is
+                        begin
+                           W.Key_Value (Key, Long_Float (D) * 1000.0);
+                        end Milliseconds;
+                     begin
+                        W.Key_Value ("nodes", Adi.JSON.JSON_Integer (S.Nodes));
+                        W.Key_Value ("sheet_rules", Adi.JSON.JSON_Integer (S.Sheet_Rules));
+                        Milliseconds ("parse_ms", S.Parse_Time);
+                        Milliseconds ("style_ms", S.Style_Time);
+                        Milliseconds ("layout_ms", S.Layout_Time);
+                        Milliseconds ("cascade_ms", S.Cascade_Time);
+                        Milliseconds ("emit_ms", S.Emit_Time);
+                        W.Key_Value ("cascades", Adi.JSON.JSON_Integer (S.Cascades));
+                        W.Key_Value ("trials", Adi.JSON.JSON_Integer (S.Trials));
+                        W.Key_Value ("text_measures", Adi.JSON.JSON_Integer (S.Text_Measures));
+                        Milliseconds ("text_ms", S.Text_Time);
+                        W.Key_Value ("layouts", Adi.JSON.JSON_Integer (S.Layouts));
+                     end;
+                  end if;
+                  W.End_Object;
+               end;
+            end;
             return W.To_String;
          end;
 

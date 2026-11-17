@@ -48,6 +48,18 @@ package Adi.HTML_Selectors is
    function Subject_Id (S : Selector) return String;
    --  A class the last compound requires, lower case, or "".
    function Subject_Class (S : Selector) return String;
+   --  An attribute the last compound requires present, lower case, or "".
+   function Subject_Attribute (S : Selector) return String;
+
+   --  The tags, ids and classes an ancestor of the subject must carry
+   --  for the selector to match it: those of each compound joined to the
+   --  next by a descendant or child combinator, lower case. A matcher
+   --  passes over a selector one of whose names no ancestor has.
+   type Name_Kind is (Tag_Name, Id_Name, Class_Name);
+
+   procedure Each_Ancestor_Name
+     (S       : Selector;
+      Process : not null access procedure (Kind : Name_Kind; Name : String));
 
    --  Whether any compound names :hover or :active, so a change in which
    --  element is under the pointer can change what the selector matches.

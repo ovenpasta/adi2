@@ -111,6 +111,8 @@ Only serving MCP needs the `mcp` package; `--cli` reaches the application throug
 | `quit_app()` | Ask the app to exit through its ordinary quit path; a close handler may refuse |
 | `send_keys(keys)` | Send keystrokes to focused widget. Regular chars as text, special keys via `{Name}` syntax |
 | `set_text(id, text)` | Set widget text directly (model mutation, not input simulation) |
+| `set_html(id, html, file)` | Set an HTML view's document, from `html` or a local `file` the CLI reads; its stylesheets and images load through the view's callbacks |
+| `html_stats(id)` | What an HTML view's document and last layout cost: `nodes`, `sheet_rules`, `parse_ms`, `style_ms`, `layout_ms` and its `cascade_ms`, `emit_ms`, and in the last layout `cascades`, `trials`, `text_measures` and `text_ms`; `layouts` in all |
 | `get_focus()` | Get currently focused widget info |
 | `set_focus(id)` | Set keyboard focus to a widget |
 

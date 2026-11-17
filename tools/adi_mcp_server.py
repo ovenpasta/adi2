@@ -621,6 +621,48 @@ def set_text(id: int, text: str) -> str:
 
 
 @tool
+def set_html(id: int, html: str = "", file: str = "") -> str:
+    """Set an HTML view's document, as Html_View.Set_HTML does.
+
+    Args:
+        id: Unique widget ID of an HTML view.
+        html: The document's HTML.
+        file: A local file to read the HTML from, in place of html.
+
+    Stylesheets and images the document names load through the view's
+    callbacks, as for any document it is given.
+    """
+    if file:
+        with open(file, "r", encoding="utf-8", errors="replace") as f:
+            html = f.read()
+    result = send_command(
+        {"command": "set_html", "id": id, "html": html}, _target_pid
+    )
+    if result.get("status") != "ok":
+        raise RuntimeError(result.get("error", "set_html failed"))
+    return json.dumps({"id": result.get("id")}, indent=2)
+
+
+@tool
+def html_stats(id: int) -> str:
+    """What an HTML view's document and last layout cost.
+
+    Args:
+        id: Unique widget ID of an HTML view.
+
+    Returns nodes and sheet_rules; parse_ms (the last document's tree),
+    style_ms (the last style load), layout_ms (the last layout),
+    cascade_ms (the part of it computing cascades) and emit_ms (its
+    items); cascades and trials (computed in the last layout); layouts.
+    """
+    result = send_command({"command": "html_stats", "id": id}, _target_pid)
+    if result.get("status") != "ok":
+        raise RuntimeError(result.get("error", "html_stats failed"))
+    stats = {k: v for k, v in result.items() if k not in ("status", "req_id")}
+    return json.dumps(stats, indent=2)
+
+
+@tool
 def get_focus() -> str:
     """Get the currently focused widget.
 

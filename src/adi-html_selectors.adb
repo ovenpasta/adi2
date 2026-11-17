@@ -543,6 +543,37 @@ package body Adi.HTML_Selectors is
      (if not S.Valid or else S.Parts (S.Top.Last).Classes.Is_Empty then ""
       else To_String (S.Parts (S.Top.Last).Classes.First_Element));
 
+   function Subject_Attribute (S : Selector) return String is
+     (if not S.Valid or else S.Parts (S.Top.Last).Attributes.Is_Empty then ""
+      else Ada.Characters.Handling.To_Lower
+             (To_String (S.Parts (S.Top.Last).Attributes.First_Element.Name)));
+
+   procedure Each_Ancestor_Name
+     (S       : Selector;
+      Process : not null access procedure (Kind : Name_Kind; Name : String)) is
+   begin
+      if not S.Valid then
+         return;
+      end if;
+      for K in S.Top.First .. S.Top.Last - 1 loop
+         if S.Parts (K + 1).Joined_By in Descendant | Child then
+            declare
+               C : Compound renames S.Parts (K);
+            begin
+               if Length (C.Tag) > 0 then
+                  Process (Tag_Name, To_String (C.Tag));
+               end if;
+               if Length (C.Id) > 0 then
+                  Process (Id_Name, To_String (C.Id));
+               end if;
+               for Class of C.Classes loop
+                  Process (Class_Name, To_String (Class));
+               end loop;
+            end;
+         end if;
+      end loop;
+   end Each_Ancestor_Name;
+
    function Is_Dynamic (S : Selector) return Boolean is
      (for some C of S.Parts => C.Pseudos (Hover) or else C.Pseudos (Active));
 

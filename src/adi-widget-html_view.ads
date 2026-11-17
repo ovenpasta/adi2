@@ -12,6 +12,7 @@ private with Adi.CSS_Media;
 private with Adi.HTML_Selectors;
 private with Ada.Containers.Indefinite_Hashed_Maps;
 private with Ada.Containers.Ordered_Maps;
+private with Interfaces;
 private with Ada.Strings.Hash;
 with Adi.Signal;
 
@@ -61,6 +62,33 @@ package Adi.Widget.Html_View is
      (Self   : in out Html_View;
       Source : String);
    function Get_HTML (Self : Html_View) return String;
+
+   --  What the document and its last layout cost, for development
+   --  tools: Adi.MCP's html_stats reports it.
+   type Html_Statistics is record
+      Nodes        : Natural := 0;
+      Sheet_Rules  : Natural := 0;
+      --  The last document's tree, without its style; the last style
+      --  load, reading the CSS and filing its rules; the last layout,
+      --  and the part of it computing cascades; the last emission of
+      --  its items.
+      Parse_Time   : Duration := 0.0;
+      Style_Time   : Duration := 0.0;
+      Layout_Time  : Duration := 0.0;
+      Cascade_Time : Duration := 0.0;
+      Emit_Time    : Duration := 0.0;
+      --  In the last layout: cascades computed, the trial layouts that
+      --  measured content, and the text measured, with what it took.
+      Cascades     : Natural := 0;
+      Trials       : Natural := 0;
+      Text_Measures : Natural := 0;
+      Text_Time    : Duration := 0.0;
+      --  Layouts since the view was made.
+      Layouts      : Natural := 0;
+   end record;
+
+   function Statistics (Self : Html_View) return Html_Statistics;
+   function Statistics (H : Html_View_Handle) return Html_Statistics;
    procedure Clear (Self : in out Html_View);
 
    procedure Set_Content_Scale
@@ -216,15 +244,17 @@ private
       Element_Type => Cached_Image);
 
    type Inline_Style_Cache_Entry is record
-      Inline_Text : Unbounded_String := Null_Unbounded_String;
       Rules       : Adi.CSS_Styles.Style_Rules := Adi.CSS_Styles.Empty_Style;
       --  Its !important declarations, which win over every rule.
       Important   : Adi.CSS_Styles.Style_Rules := Adi.CSS_Styles.Empty_Style;
    end record;
 
-   package Inline_Style_Cache_Vectors is new Ada.Containers.Vectors
-     (Index_Type   => Positive,
-      Element_Type => Inline_Style_Cache_Entry);
+   --  By the attribute's text, trimmed: a page may write thousands.
+   package Inline_Style_Cache_Maps is new Ada.Containers.Indefinite_Hashed_Maps
+     (Key_Type        => String,
+      Element_Type    => Inline_Style_Cache_Entry,
+      Hash            => Ada.Strings.Hash,
+      Equivalent_Keys => "=");
 
    --  What one layout pass decided, before any of it reaches the
    --  widget. Item is the buffer: entries come from Make_* and so carry
@@ -282,6 +312,12 @@ private
    end record;
 
    --  A rule of the document's sheet, its selector parsed once.
+   --  Names (tags, ids, classes) as bits, two each: a rule's ancestors
+   --  must carry every bit of its mask, an element's carry those of
+   --  every name above it. A bit in common is not a name in common, so
+   --  the mask only turns rules away.
+   type Name_Signature is array (0 .. 3) of Interfaces.Unsigned_64;
+
    type Sheet_Rule is record
       Selector : Adi.HTML_Selectors.Selector;
       --  The subject's type and id, "" for any, to turn rules away early.
@@ -293,6 +329,9 @@ private
       Important : Boolean := False;
       --  The pseudo-element of its subject the rule is for.
       Pseudo    : Adi.HTML_Selectors.Pseudo_Element := Adi.HTML_Selectors.No_Pseudo;
+      --  The names its subject's ancestors must carry: an element whose
+      --  ancestors lack a bit of it is not tried.
+      Ancestors : Name_Signature := [others => 0];
    end record;
 
    package Sheet_Rule_Vectors is new Ada.Containers.Vectors
@@ -311,6 +350,14 @@ private
       Hash            => Ada.Strings.Hash,
       Equivalent_Keys => "=",
       "="             => Rule_Index_Vectors."=");
+
+   --  Rules filed by the subject's id, else its first class, else its
+   --  type, else the first attribute it requires, else with the rules
+   --  any element may match.
+   type Rule_Index is record
+      By_Id, By_Class, By_Tag, By_Attribute : Rule_Buckets.Map;
+      Any : Rule_Index_Vectors.Vector;
+   end record;
 
    --  An element's ::before and ::after nodes, 0 where it has none.
    type Pseudo_Pair is record
@@ -335,7 +382,7 @@ private
       Nodes           : Node_Vectors.Vector;
       Links           : Link_Fragment_Vectors.Vector;
       Image_Cache     : Cached_Image_Vectors.Vector;
-      Inline_Style_Cache : Inline_Style_Cache_Vectors.Vector;
+      Inline_Style_Cache : Inline_Style_Cache_Maps.Map;
       Link_Click      : Link_Click_Signals.Signal;
       On_Load_Asset   : Asset_Load_Callback := null;
       On_Load_Resource : Resource_Load_Callback := null;
@@ -351,8 +398,10 @@ private
       --  them in this layout, by their element's index.
       Has_Pseudo_Rules : Boolean := False;
       Pseudo_Nodes     : Pseudo_Node_Maps.Map;
-      By_Id, By_Class, By_Tag : Rule_Buckets.Map;
-      Any_Element     : Rule_Index_Vectors.Vector;
+      --  The rules for elements, and those for their ::before and
+      --  ::after.
+      Element_Index   : Rule_Index;
+      Pseudo_Index    : Rule_Index;
       --  Each element's cascade, and the pointer state it was taken in
       --  when the sheet selects on it.
       Cascades        : Cascade_Vectors.Vector;
@@ -392,6 +441,7 @@ private
       Layout_Key   : Cache_Key;
 
       Layout_Passes : Pass_Count := 0;
+      Stats         : Html_Statistics;
    end record;
 
    type Html_View_Handle is record

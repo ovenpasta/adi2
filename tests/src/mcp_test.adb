@@ -16,6 +16,7 @@ with Adi.JSON;
 with Adi.Widget;               use Adi.Widget;
 with Adi.Widget.Box;
 with Adi.Widget.Button;
+with Adi.Widget.Html_View;
 use type Adi.Widget.Box.Box_Handle;
 with Adi.Widget.Label;
 with Adi.Widget.Introspection; use Adi.Widget.Introspection;
@@ -1106,6 +1107,36 @@ procedure MCP_Test is
       Assert (Error_Of (Ask ("rs2", """command"": ""resize_window"", ""width"": 0, ""height"": 300"))
               = "resize_window needs a positive width and height",
               "a zero size is refused");
+
+      --  An HTML view's document, set and measured.
+      declare
+         V   : constant Adi.Widget.Html_View.Html_View_Handle :=
+           Adi.Widget.Html_View.Create_Handle;
+         Id  : Natural;
+         One : constant Adi.Widget.Button.Button_Handle :=
+           Adi.Widget.Button.Create_Handle ("not a view");
+      begin
+         Add_Child (+Root, Adi.Widget.Html_View."+" (V));
+         Add_Child (+Root, +One);
+         Id := Natural (Get_Id (Adi.Widget.Html_View."+" (V)));
+         Assert (Error_Of (Ask ("sh1", """command"": ""set_html"", ""id"":" & Id'Image
+                                & ", ""html"": ""<p>set over mcp</p>""")) = "",
+                 "set_html answers");
+         Assert (Adi.Widget.Html_View.Get_HTML (V) = "<p>set over mcp</p>",
+                 "and sets the view's document");
+         Adi.Window.Render (W);
+         declare
+            R : constant String :=
+              Ask ("hs1", """command"": ""html_stats"", ""id"":" & Id'Image);
+         begin
+            Assert (Error_Of (R) = "" and then Int_Of (R, "nodes") > 0
+                    and then Int_Of (R, "layouts") > 0,
+                    "html_stats reports the document and its layouts: " & R);
+         end;
+         Assert (Error_Of (Ask ("hs2", """command"": ""html_stats"", ""id"":"
+                                & Natural (Get_Id (+One))'Image)) = "widget is not an HTML view",
+                 "another widget is refused");
+      end;
       Assert (not Raised, "no command raised");
 
       Adi.MCP.Finalize;

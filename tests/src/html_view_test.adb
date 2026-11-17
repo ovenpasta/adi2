@@ -2918,6 +2918,21 @@ procedure Html_View_Test is
       Assert (Count ("strong") = 1 and then Count ("loses") = 0 and then Count ("weak") = 0,
               "the cascade decides its content, !important included");
 
+      --  Rules found by attribute, and through the ancestor filter.
+      Load ("[data-k] { display: block; background: rgb(4, 5, 6); height: 5px; }"
+            & " [data-v='X']::before { content: 'attrgen'; }"
+            & " .outer .deep span::after { content: 'deepgen'; }"
+            & " #top > p .leaf::after { content: 'childgen'; }"
+            & " .absent span::after { content: 'nevergen'; }",
+            "<div DATA-K='1' data-v='X'></div>"
+            & "<div class='outer'><div><div class='deep'><p><span>s</span></p></div></div></div>"
+            & "<div id='top'><p><b class='leaf'>l</b></p></div>");
+      Assert (Panel (4, 5, 6).Height > 0.0, "a rule filed by attribute name matches it in any case");
+      Assert (Count ("attrgen") = 1, "and so does a pseudo-element one");
+      Assert (Count ("deepgen") = 1 and then Count ("childgen") = 1,
+              "descendant and child rules pass the ancestor filter");
+      Assert (Count ("nevergen") = 0, "one whose ancestors are missing does not");
+
       --  In a table, whose cells are measured and laid out from their
       --  row's node.
       Load ("td::before { content: 'cellbefore'; } td p::after { content: 'cellafter'; }",

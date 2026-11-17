@@ -99,7 +99,7 @@ package body Adi.HTML_Selectors is
          return To_String (Name);
       end Read_Name;
 
-      function Parse_Sequence (R : out Compound_Range) return Boolean;
+      function Parse_Sequence (R : out Compound_Range; Relative : Boolean := False) return Boolean;
 
       function Read_Attribute (Into : in out Compound) return Boolean is
          Test : Attribute_Test;
@@ -179,9 +179,13 @@ package body Adi.HTML_Selectors is
          return True;
       end Read_Attribute;
 
-      --  :is(...), :where(...) or :not(...): the selectors between the
-      --  parentheses, each parsed into Result.Parts. :is and :where pass
-      --  over one they cannot read, as CSS has it; :not cannot.
+      --  Inside a :has(), which may hold no other.
+      In_Has : Boolean := False;
+
+      --  :is(...), :where(...), :not(...) or :has(...): the selectors
+      --  between the parentheses, each parsed into Result.Parts. :is and
+      --  :where pass over one they cannot read, as CSS has it; :not and
+      --  :has cannot.
       function Read_Function (Kind : Function_Kind; Into : in out Compound) return Boolean is
          Open  : constant Positive := I;
          Close : Natural := 0;
@@ -255,9 +259,9 @@ package body Adi.HTML_Selectors is
                         if Skip_Spaces then
                            null;
                         end if;
-                        if not At_End and then Parse_Sequence (R) then
+                        if not At_End and then Parse_Sequence (R, Relative => Kind = Has_Any) then
                            Mine.Append (R);
-                        elsif Kind = Not_Any then
+                        elsif Kind in Not_Any | Has_Any then
                            Limit := Saved;
                            return False;
                         end if;
@@ -272,7 +276,7 @@ package body Adi.HTML_Selectors is
          end;
          Limit := Saved;
          I := Close + 1;
-         if F.Last_Alt < F.First_Alt and then Kind = Not_Any then
+         if F.Last_Alt < F.First_Alt and then Kind in Not_Any | Has_Any then
             return False;
          end if;
          Into.Functions.Append (F);
@@ -374,6 +378,11 @@ package body Adi.HTML_Selectors is
                   return Read_Function (Where_Any, Into);
                elsif Name = "not" then
                   return Read_Function (Not_Any, Into);
+               elsif Name = "has" and then not In_Has then
+                  In_Has := True;
+                  return OK : constant Boolean := Read_Function (Has_Any, Into) do
+                     In_Has := False;
+                  end return;
                end if;
                return False;
             elsif Name = "hover" then
@@ -478,13 +487,26 @@ package body Adi.HTML_Selectors is
       --  Compounds joined by combinators up to Limit, appended to
       --  Result.Parts together once read, after what they nest, so a
       --  sequence's compounds stay in one run.
-      function Parse_Sequence (R : out Compound_Range) return Boolean is
+      --  Relative, it may start with a combinator, which joins its first
+      --  compound to the element it is relative to.
+      function Parse_Sequence (R : out Compound_Range; Relative : Boolean := False) return Boolean is
          Seq     : Compound_Vectors.Vector;
          Pending : Combinator := None;
+         Lead    : Combinator := Descendant;
       begin
          R := (0, 0);
          if Skip_Spaces then
             null;
+         end if;
+         if Relative and then not At_End and then Text (I) in '>' | '+' | '~' then
+            Lead := (case Text (I) is
+                        when '>'    => Child,
+                        when '+'    => Next_Sibling,
+                        when others => Later_Sibling);
+            I := I + 1;
+            if Skip_Spaces then
+               null;
+            end if;
          end if;
          loop
             declare
@@ -493,7 +515,8 @@ package body Adi.HTML_Selectors is
                if not Read_Compound (C) then
                   return False;
                end if;
-               C.Joined_By := (if Seq.Is_Empty then None else Pending);
+               C.Joined_By :=
+                 (if not Seq.Is_Empty then Pending elsif Relative then Lead else None);
                Seq.Append (C);
             end;
 
@@ -720,7 +743,11 @@ package body Adi.HTML_Selectors is
    end Value_Matches;
 
    function Matches_From
-     (S : Selector; First, K : Positive; D : Document'Class; E : Positive) return Boolean;
+     (S : Selector; First, K : Positive; D : Document'Class; E : Positive;
+      Anchor : Natural := 0) return Boolean;
+
+   function Has_Match
+     (S : Selector; R : Compound_Range; D : Document'Class; E : Positive) return Boolean;
 
    function Compound_Matches
      (S : Selector; C : Compound; D : Document'Class; E : Positive) return Boolean is
@@ -858,7 +885,9 @@ package body Adi.HTML_Selectors is
             Any : Boolean := False;
          begin
             for A in F.First_Alt .. F.Last_Alt loop
-               if Matches_From (S, S.Alts (A).First, S.Alts (A).Last, D, E) then
+               if (if F.Kind = Has_Any then Has_Match (S, S.Alts (A), D, E)
+                   else Matches_From (S, S.Alts (A).First, S.Alts (A).Last, D, E))
+               then
                   Any := True;
                   exit;
                end if;
@@ -874,9 +903,12 @@ package body Adi.HTML_Selectors is
 
    --  Compound K matches E, and the compounds before it match the
    --  elements its combinator reaches. Matched right to left, as browsers
-   --  do: the last compound is the most selective.
+   --  do: the last compound is the most selective. With an Anchor, the
+   --  sequence is a :has() argument: its first compound's element must
+   --  stand to Anchor as the combinator it starts with says.
    function Matches_From
-     (S : Selector; First, K : Positive; D : Document'Class; E : Positive) return Boolean
+     (S : Selector; First, K : Positive; D : Document'Class; E : Positive;
+      Anchor : Natural := 0) return Boolean
    is
       C : Compound renames S.Parts (K);
       P : Natural;
@@ -884,7 +916,27 @@ package body Adi.HTML_Selectors is
       if not Compound_Matches (S, C, D, E) then
          return False;
       elsif K = First then
-         return True;
+         if Anchor = 0 then
+            return True;
+         end if;
+         case C.Joined_By is
+            when None | Descendant =>
+               P := D.Parent_Of (E);
+               while P /= 0 and then P /= Anchor loop
+                  P := D.Parent_Of (P);
+               end loop;
+               return P = Anchor;
+            when Child =>
+               return D.Parent_Of (E) = Anchor;
+            when Next_Sibling =>
+               return D.Previous_Sibling_Of (E) = Anchor;
+            when Later_Sibling =>
+               P := D.Previous_Sibling_Of (E);
+               while P /= 0 and then P /= Anchor loop
+                  P := D.Previous_Sibling_Of (P);
+               end loop;
+               return P = Anchor;
+         end case;
       end if;
 
       case C.Joined_By is
@@ -892,14 +944,14 @@ package body Adi.HTML_Selectors is
             return True;
          when Child =>
             P := D.Parent_Of (E);
-            return P /= 0 and then Matches_From (S, First, K - 1, D, P);
+            return P /= 0 and then Matches_From (S, First, K - 1, D, P, Anchor);
          when Next_Sibling =>
             P := D.Previous_Sibling_Of (E);
-            return P /= 0 and then Matches_From (S, First, K - 1, D, P);
+            return P /= 0 and then Matches_From (S, First, K - 1, D, P, Anchor);
          when Descendant =>
             P := D.Parent_Of (E);
-            while P /= 0 loop
-               if Matches_From (S, First, K - 1, D, P) then
+            while P /= 0 and then P /= Anchor loop
+               if Matches_From (S, First, K - 1, D, P, Anchor) then
                   return True;
                end if;
                P := D.Parent_Of (P);
@@ -907,8 +959,8 @@ package body Adi.HTML_Selectors is
             return False;
          when Later_Sibling =>
             P := D.Previous_Sibling_Of (E);
-            while P /= 0 loop
-               if Matches_From (S, First, K - 1, D, P) then
+            while P /= 0 and then P /= Anchor loop
+               if Matches_From (S, First, K - 1, D, P, Anchor) then
                   return True;
                end if;
                P := D.Previous_Sibling_Of (P);
@@ -916,6 +968,82 @@ package body Adi.HTML_Selectors is
             return False;
       end case;
    end Matches_From;
+
+   --  The :has() argument R matches an element E reaches: its last
+   --  compound is tried at each element it could be, in E's subtree for
+   --  one starting with > or a descendant, among E's later siblings and
+   --  theirs for one starting with + or ~; only E's children, or its
+   --  next sibling, when the argument is one compound.
+   function Has_Match
+     (S : Selector; R : Compound_Range; D : Document'Class; E : Positive) return Boolean
+   is
+      Lead : constant Combinator := S.Parts (R.First).Joined_By;
+      Single : constant Boolean := R.First = R.Last;
+
+      function Try (X : Positive) return Boolean is
+        (Matches_From (S, R.First, R.Last, D, X, Anchor => E));
+
+      --  Each element in Root's subtree, Root excluded, in document order.
+      function Any_Below (Root : Positive) return Boolean is
+         X : Natural := D.First_Child_Of (Root);
+      begin
+         while X /= 0 loop
+            if Try (X) then
+               return True;
+            end if;
+            declare
+               Down : constant Natural := D.First_Child_Of (X);
+            begin
+               if Down /= 0 then
+                  X := Down;
+               else
+                  --  The next sibling of X or of its nearest ancestor
+                  --  below Root that has one.
+                  loop
+                     exit when D.Next_Sibling_Of (X) /= 0;
+                     X := D.Parent_Of (X);
+                     exit when X = 0 or else X = Root;
+                  end loop;
+                  X := (if X = 0 or else X = Root then 0 else D.Next_Sibling_Of (X));
+               end if;
+            end;
+         end loop;
+         return False;
+      end Any_Below;
+   begin
+      case Lead is
+         when None | Descendant | Child =>
+            if Single and then Lead = Child then
+               declare
+                  X : Natural := D.First_Child_Of (E);
+               begin
+                  while X /= 0 loop
+                     if Try (X) then
+                        return True;
+                     end if;
+                     X := D.Next_Sibling_Of (X);
+                  end loop;
+                  return False;
+               end;
+            end if;
+            return Any_Below (E);
+         when Next_Sibling | Later_Sibling =>
+            declare
+               X : Natural := D.Next_Sibling_Of (E);
+            begin
+               if Single and then Lead = Next_Sibling then
+                  return X /= 0 and then Try (X);
+               end if;
+               while X /= 0 loop
+                  if Try (X) or else (not Single and then Any_Below (X)) then
+                     return True;
+                  end if;
+                  X := D.Next_Sibling_Of (X);
+               end loop;
+               return False;
+            end;
+      end case;
+   end Has_Match;
 
    function Matches
      (S : Selector; D : Document'Class; E : Positive) return Boolean is

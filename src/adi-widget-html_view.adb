@@ -950,6 +950,7 @@ package body Adi.Widget.Html_View is
      (D : View_Document; E : Positive; State : Adi.HTML_Selectors.Dynamic_State)
       return Boolean;
    overriding function Has_No_Children (D : View_Document; E : Positive) return Boolean;
+   overriding function First_Child_Of (D : View_Document; E : Positive) return Natural;
 
    --  Past the last node. Generated nodes, appended during a layout,
    --  move it: a cascade taken for element 1 is good for the node count
@@ -1047,6 +1048,22 @@ package body Adi.Widget.Html_View is
    overriding function Next_Sibling_Of
      (D : View_Document; E : Positive) return Natural is
      (Element_Sibling (D, E, +1));
+
+   --  The html element above body holds only body.
+   overriding function First_Child_Of (D : View_Document; E : Positive) return Natural is
+   begin
+      if E = Html_Element (D) then
+         return 1;
+      elsif E > Html_Element (D) then
+         return 0;
+      end if;
+      for K of D.View.Nodes (E).Children loop
+         if K > 0 and then D.View.Nodes (K).Kind = Element_Node then
+            return K;
+         end if;
+      end loop;
+      return 0;
+   end First_Child_Of;
 
    --  The html element above body holds it.
    overriding function Has_No_Children (D : View_Document; E : Positive) return Boolean is
@@ -1709,9 +1726,14 @@ package body Adi.Widget.Html_View is
 
       --  Grown with entries that say they hold nothing, one at a time:
       --  Set_Length does not promise to initialise what it adds, and
-      --  appending many at once builds them on the stack.
+      --  appending many at once builds them on the stack. Capacity at
+      --  least doubles: generated nodes arrive one by one, and each
+      --  reallocation initialises every entry.
       if Self.Cascades.Length < Self.Nodes.Length then
-         Self.Cascades.Reserve_Capacity (Self.Nodes.Length);
+         if Self.Cascades.Capacity < Self.Nodes.Length then
+            Self.Cascades.Reserve_Capacity
+              (Ada.Containers.Count_Type'Max (Self.Nodes.Length, 2 * Self.Cascades.Capacity));
+         end if;
          while Self.Cascades.Length < Self.Nodes.Length loop
             Self.Cascades.Append (Cascade_Entry'(Valid => False, Rules => <>, Customs => 0));
          end loop;
@@ -3721,6 +3743,43 @@ package body Adi.Widget.Html_View is
          return X > Line_Start or else Natural (Line_Runs.Length) > 0;
       end Has_Line_Content;
 
+      --  A line nothing is on yet, beside floats leaving it too little
+      --  room for its first content Need wide and Height high, goes down
+      --  to where that fits, or below the floats; what is before the
+      --  content on it, an indent or a box's start, goes along.
+      --  Whether Make_Room could move the line: nothing on it, and floats
+      --  narrowing it. Cheap, so a caller measures only when it is True.
+      function Room_Wanted return Boolean is
+        (Natural (Line_Runs.Length) = 0
+         and then not Adi.HTML_Floats.Is_Empty (Flow.Floats)
+         and then Current_Line_Width < Block_Width);
+
+      procedure Make_Room (Need, Height : Pixel_Type) is
+         Old_Start : constant Pixel_Type := Line_Start;
+         New_Y, Start, Stop : Pixel_Type;
+      begin
+         if not Room_Wanted or else X + Need <= Line_End then
+            return;
+         end if;
+         Adi.HTML_Floats.Fit
+           (Flow.Floats, Need + (X - Old_Start), Pixel_Type'Max (Height, Current_Line_H), Line_Top,
+            Block_Left, Block_Right, New_Y, Start, Stop);
+         if New_Y > Line_Top then
+            Y := New_Y - Prev_Block_Margin_Bottom;
+            declare
+               Shift : constant Pixel_Type := Line_Start - Old_Start;
+            begin
+               X := X + Shift;
+               --  A box already open on the line starts where it now is.
+               for B of Flow.Open_Boxes loop
+                  if B.Frag_X >= 0.0 then
+                     B.Frag_X := B.Frag_X + Shift;
+                  end if;
+               end loop;
+            end;
+         end if;
+      end Make_Room;
+
       --  An HTML integer: leading whitespace, an optional sign, then
       --  digits; anything after them is ignored.
       function Parse_Integer
@@ -4225,6 +4284,29 @@ package body Adi.Widget.Html_View is
          end if;
 
          Flush_Pending_Margin;
+
+         --  Before a marker goes on the line, which it would then hold;
+         --  a leading space is not drawn at the start of a line.
+         if Room_Wanted then
+            declare
+               First : Integer := Text'First;
+            begin
+               while First <= Text'Last and then Text (First) = ' ' loop
+                  First := First + 1;
+               end loop;
+               if First <= Text'Last then
+                  declare
+                     Size : constant Size_2D :=
+                       Measure_Text
+                         (Style, Text (First .. Text'Last), Self.Content_Scale, Root_Font_Px,
+                          Content.Width, Content.Height);
+                  begin
+                     Make_Room (Size.Width, Size.Height);
+                  end;
+               end if;
+            end;
+         end if;
+
          if not Flow.Pending_Markers.Is_Empty then
             Place_Pending_Markers;
          end if;
@@ -4494,6 +4576,7 @@ package body Adi.Widget.Html_View is
          end if;
 
          Flush_Pending_Margin;
+         Make_Room (Width, Height);
          if not Flow.Pending_Markers.Is_Empty then
             Place_Pending_Markers;
          end if;

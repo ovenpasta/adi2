@@ -19,7 +19,9 @@ private with Ada.Strings.Unbounded;
 --  :nth-last-of-type() (An+B, odd, even), :root, :empty, :disabled,
 --  :enabled, :checked; :focus, :focus-visible, :focus-within, :target,
 --  :indeterminate, :placeholder-shown and :popover-open, which no
---  element of a document is in; and :is(), :where() and :not(). Names match
+--  element of a document is in; :is(), :where() and :not(); and :has(),
+--  of relative selectors (> img, + p, ~ li, or a descendant), none of
+--  them holding another :has(). Names match
 --  case-insensitively, CSS escapes decoded. A selector may end in
 --  ::before or ::after (or :before, :after): it then matches the element
 --  the pseudo-element is of, and says which. Any other pseudo-element or
@@ -88,6 +90,8 @@ package Adi.HTML_Selectors is
    --  The element siblings either side, skipping text.
    function Previous_Sibling_Of (D : Document; E : Positive) return Natural is abstract;
    function Next_Sibling_Of (D : Document; E : Positive) return Natural is abstract;
+   --  The first element child, skipping text.
+   function First_Child_Of (D : Document; E : Positive) return Natural is abstract;
    function In_State
      (D : Document; E : Positive; State : Dynamic_State) return Boolean is abstract;
    --  E holds no node at all.
@@ -125,8 +129,10 @@ private
    package Attribute_Vectors is new Ada.Containers.Vectors
      (Index_Type => Positive, Element_Type => Attribute_Test);
 
-   --  :is(), :where() and :not(), each its selectors as a run of Alts.
-   type Function_Kind is (Is_Any, Where_Any, Not_Any);
+   --  :is(), :where(), :not() and :has(), each its selectors as a run of
+   --  Alts. A :has() selector's first compound is joined to the element
+   --  :has() is on by the combinator it starts with, Descendant if none.
+   type Function_Kind is (Is_Any, Where_Any, Not_Any, Has_Any);
 
    type Selector_Function is record
       Kind                : Function_Kind := Is_Any;

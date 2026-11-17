@@ -62,6 +62,7 @@ procedure Html_Selectors_Test is
      (D : Fixed_Document; E : Positive) return Natural;
    overriding function In_State
      (D : Fixed_Document; E : Positive; State : Dynamic_State) return Boolean;
+   overriding function First_Child_Of (D : Fixed_Document; E : Positive) return Natural;
    overriding function Has_No_Children (D : Fixed_Document; E : Positive) return Boolean is
      (for all K in Tree'Range => Tree (K).Parent /= E);
 
@@ -83,6 +84,16 @@ procedure Html_Selectors_Test is
       end loop;
       return 0;
    end Previous_Sibling_Of;
+
+   overriding function First_Child_Of (D : Fixed_Document; E : Positive) return Natural is
+   begin
+      for K in E + 1 .. Tree'Last loop
+         if Tree (K).Parent = E then
+            return K;
+         end if;
+      end loop;
+      return 0;
+   end First_Child_Of;
 
    overriding function Next_Sibling_Of
      (D : Fixed_Document; E : Positive) return Natural is
@@ -308,6 +319,38 @@ begin
    Assert (Weight ("p") < Weight (".x"), "a class outweighs a type");
    Assert (Weight (".x .y .z") < Weight ("#a"), "an id outweighs any number of classes");
    Assert (not (Weight ("p") < Weight ("p")), "equal is not less");
+
+   Section (":has()");
+   Expect ("div:has(> p.first)", 3, True);
+   Expect ("div:has(> a)", 3, False);
+   Expect ("div:has(a)", 3, True);
+   Expect ("body:has(p a)", 2, True);
+   Expect ("body:has(> div > p)", 2, True);
+   Expect ("html:has(> div)", 1, False);
+   Expect ("ul:has(> li + li)", 7, True);
+   Expect ("ul:has(> li + p)", 7, False);
+   Expect ("p:has(+ p)", 4, True);
+   Expect ("p:has(~ p.second)", 4, True);
+   Expect ("p.second:has(+ p)", 6, False);
+   Expect ("div:has(+ ul)", 3, True);
+   Expect ("div:has(~ ul > li)", 3, True);
+   Expect ("div:has(~ ul > p)", 3, False);
+   Expect ("p:has(> b, > a)", 4, True);
+   Expect ("li:not(:has(a))", 8, True);
+   Expect ("div:has(:is(.first, .none) > a)", 3, True);
+   Expect ("div:has(a:hover)", 3, True);
+   Expect ("body:has(> p)", 2, False);
+   Rejects ("div:has()");
+   Rejects ("div:has(:has(a))");
+   Rejects ("div:has(> p, )");
+   Rejects ("div:has(::before)");
+   Assert (Weight ("div:has(> p.first)") = (Ids => 0, Classes => 1, Types => 2),
+           ":has() weighs as its weightiest argument");
+   declare
+      S : Selector;
+   begin
+      Assert (Parse ("div:has(a:hover)", S) and then Is_Dynamic (S), "a :hover in :has() is dynamic");
+   end;
 
    Section ("dynamic");
    declare

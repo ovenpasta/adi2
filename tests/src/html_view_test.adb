@@ -2690,6 +2690,41 @@ procedure Html_View_Test is
       Load ("<div class='l'></div><p style='clear: right'>notcleared</p>");
       Assert (Text ("notcleared").Y < 50.0, "clear: right leaves a left float beside it");
 
+      --  Floats filling the row leave a line no room: it starts below
+      --  the one that ends first, beside the other.
+      Load ("<div class='l' style='width: 200px; height: 100px'></div>"
+            & "<div class='r' style='width: 400px; height: 30px'></div>"
+            & "<p>squeezedword after</p>");
+      Assert (Text ("squeezedword").Y >= 30.0 and then Near (Text ("squeezedword").X, 200.0),
+              "a line floats leave no room starts below them, beside what remains:"
+              & Text ("squeezedword").Y'Image & Text ("squeezedword").X'Image);
+      Load ("<div class='l' style='width: 200px; height: 100px'></div>"
+            & "<div class='r' style='width: 300px; height: 30px'></div>"
+            & "<p>fits</p>");
+      Assert (Text ("fits").Y < 30.0, "one with room enough stays beside them");
+      Load ("<div class='l' style='width: 200px; height: 100px'></div>"
+            & "<div class='r' style='width: 400px; height: 30px'></div>"
+            & "<ul style='margin: 0; list-style-position: inside'><li>listedword</li></ul>");
+      Assert (Text ("listedword").Y >= 30.0,
+              "so does a list item's, its marker with it:" & Text ("listedword").Y'Image);
+      Load ("<div class='l' style='width: 200px; height: 100px'></div>"
+            & "<div class='r' style='width: 400px; height: 30px'></div>"
+            & "<p><span style='padding-left: 10px; background: rgb(7, 8, 9)'>boxedword</span></p>");
+      Assert (Text ("boxedword").Y >= 30.0
+              and then Near (Panel (7, 8, 9).X, 200.0)
+              and then Panel (7, 8, 9).Y >= 30.0,
+              "and an inline box's background goes with its text:"
+              & Panel (7, 8, 9).X'Image & Panel (7, 8, 9).Y'Image);
+      Load ("<div class='l' style='width: 200px; height: 100px'></div>"
+            & "<div class='r' style='width: 400px; height: 30px'></div>"
+            & "<p><svg width='50' height='10'><rect width='50' height='10'/></svg></p>");
+      declare
+         Image : constant Natural := Find_First_Image_Item_Index (W);
+      begin
+         Assert (Image > 0 and then Adi.Widget.Get_Item (+W, Image).Geometry.Y >= 30.0,
+                 "and so does an image");
+      end;
+
       Load ("<div style='float: right; background: rgb(4, 5, 6)'>shortfloat</div><p>x</p>");
       Assert (Panel (4, 5, 6).Width < 200.0
               and then Near (Panel (4, 5, 6).X + Panel (4, 5, 6).Width, 600.0),
@@ -2977,6 +3012,16 @@ procedure Html_View_Test is
    begin
       Put_Line ("Test: custom properties");
       Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
+
+      --  :has(), through the view's own document.
+      Load (".box { height: 10px; } .box:has(> b) { background: rgb(4, 5, 6); }"
+            & " .box:has(+ .later) { background: rgb(7, 8, 9); }"
+            & " body:has(.none) { background: rgb(1, 1, 1); }",
+            "<div class='box'><b>x</b></div><div class='box'></div><p class='later'>y</p>");
+      Assert (Panel (4, 5, 6).Width > 0.0 and then Panel (7, 8, 9).Width > 0.0
+              and then Panel (4, 5, 6).Y < Panel (7, 8, 9).Y,
+              ":has() matches by children and later siblings");
+      Assert (Panel (1, 1, 1).Width < 0.0, "and not by what is absent");
 
       Load (":root { --paint: rgb(1, 2, 3); } .a { background: var(--paint); }",
             "<div class='a box'></div>");

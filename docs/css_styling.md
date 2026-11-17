@@ -1905,7 +1905,7 @@ differ:
 
 | | Widget stylesheets | HTML view documents |
 |---|---|---|
-| Selectors | one compound: tag, `.class`, `#id`, `::part`, pseudo-classes, `[property]` | `Adi.HTML_Selectors`: combinators, `[attr]` operators, `:is()`, `:where()`, `:not()`, escapes |
+| Selectors | one compound: tag, `.class`, `#id`, `::part`, pseudo-classes, `[property]` | `Adi.HTML_Selectors`: combinators, `[attr]` operators, `:is()`, `:where()`, `:not()`, `:has()`, escapes |
 | `!important` | value applied, importance reported and ignored | wins over the cascade and the `style` attribute |
 | `@media` and other at-rules | reported and dropped, a block with what it nests | `@media` resolved against the view; `@layer` applied; the rest dropped |
 | What is dropped | reported (runtime warning, `css_to_ada.py` diagnostic) | dropped quietly: the CSS is written for browsers |

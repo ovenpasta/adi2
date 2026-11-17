@@ -127,14 +127,13 @@ package body Adi.CSS_Parser is
       end return;
    end Snapshot;
 
-   type Variable_Entry is record
-      Name  : Unbounded_String;
-      Value : Unbounded_String;
-   end record;
-
-   package Variable_Vectors is new Ada.Containers.Indefinite_Vectors
-     (Index_Type => Positive,
-      Element_Type => Variable_Entry);
+   --  Custom properties by name: a sheet may define thousands, and each
+   --  var() looks one up.
+   package Variable_Maps is new Ada.Containers.Indefinite_Hashed_Maps
+     (Key_Type        => String,
+      Element_Type    => Unbounded_String,
+      Hash            => Ada.Strings.Hash,
+      Equivalent_Keys => "=");
 
    --  Where a selector sits in Selectors, by its lowered and trimmed
    --  name. One map per kind, so a lookup hashes the name as given
@@ -156,7 +155,7 @@ package body Adi.CSS_Parser is
       --  a root handover restyles from, and what a reload replays.
       Effective      : Binding_Maps.Map;
       Metadata       : Stylesheet_Metadata := (others => <>);
-      Variables      : Variable_Vectors.Vector;
+      Variables      : Variable_Maps.Map;
       Source_Path    : Unbounded_String;
       Last_Modified  : Ada.Calendar.Time :=
         Ada.Calendar.Time_Of (1901, 1, 1, 0.0);
@@ -4877,48 +4876,25 @@ package body Adi.CSS_Parser is
    ---------------------------------------------------------------------------
 
    function Var_Lookup
-     (Vars : Variable_Vectors.Vector;
+     (Vars : Variable_Maps.Map;
       Name : String) return String
    is
+      Position : constant Variable_Maps.Cursor := Vars.Find (Name);
    begin
-      for I in 1 .. Natural (Vars.Length) loop
-         if To_String (Vars.Element (I).Name) = Name then
-            return To_String (Vars.Element (I).Value);
-         end if;
-      end loop;
-      return "";
+      return (if Variable_Maps.Has_Element (Position)
+              then To_String (Variable_Maps.Element (Position)) else "");
    end Var_Lookup;
 
    function Has_Variable
-     (Vars : Variable_Vectors.Vector;
-      Name : String) return Boolean
-   is
-   begin
-      for I in 1 .. Natural (Vars.Length) loop
-         if To_String (Vars.Element (I).Name) = Name then
-            return True;
-         end if;
-      end loop;
-      return False;
-   end Has_Variable;
+     (Vars : Variable_Maps.Map;
+      Name : String) return Boolean is (Vars.Contains (Name));
 
    procedure Set_Variable
-     (Vars  : in out Variable_Vectors.Vector;
+     (Vars  : in out Variable_Maps.Map;
       Name  : String;
-      Value : String)
-   is
+      Value : String) is
    begin
-      for I in 1 .. Natural (Vars.Length) loop
-         if To_String (Vars.Element (I).Name) = Name then
-            Vars.Replace_Element (I,
-              (Name  => To_Unbounded_String (Name),
-               Value => To_Unbounded_String (Value)));
-            return;
-         end if;
-      end loop;
-      Vars.Append
-        (Variable_Entry'(Name  => To_Unbounded_String (Name),
-                         Value => To_Unbounded_String (Value)));
+      Vars.Include (Name, To_Unbounded_String (Value));
    end Set_Variable;
 
    function Find_Var_End (CSS : String; Start : Positive) return Natural is
@@ -4941,7 +4917,7 @@ package body Adi.CSS_Parser is
 
    function Resolve_Var_References
      (CSS  : String;
-      Vars : Variable_Vectors.Vector) return String
+      Vars : Variable_Maps.Map) return String
    is
       Max_Depth : constant := 10;
       Current   : Unbounded_String := To_Unbounded_String (CSS);
@@ -5022,16 +4998,15 @@ package body Adi.CSS_Parser is
    end Resolve_Var_References;
 
    function Resolve_Variable_Map
-     (Vars : Variable_Vectors.Vector) return Variable_Vectors.Vector
+     (Vars : Variable_Maps.Map) return Variable_Maps.Map
    is
-      Result : Variable_Vectors.Vector := Vars;
+      Result : Variable_Maps.Map := Vars;
    begin
-      for I in 1 .. Natural (Result.Length) loop
+      for Position in Result.Iterate loop
          Result.Replace_Element
-           (I,
-            (Name  => Result.Element (I).Name,
-             Value => To_Unbounded_String
-               (Resolve_Var_References (To_String (Result.Element (I).Value), Vars))));
+           (Position,
+            To_Unbounded_String
+              (Resolve_Var_References (To_String (Result (Position)), Vars)));
       end loop;
       return Result;
    end Resolve_Variable_Map;
@@ -5079,7 +5054,7 @@ package body Adi.CSS_Parser is
 
    procedure Collect_At_Property_Defaults
      (CSS  : String;
-      Vars : in out Variable_Vectors.Vector)
+      Vars : in out Variable_Maps.Map)
    is
       I : Positive := CSS'First;
    begin
@@ -5170,7 +5145,7 @@ package body Adi.CSS_Parser is
 
    function Extract_Root_Block
      (CSS  : String;
-      Vars : in out Variable_Vectors.Vector;
+      Vars : in out Variable_Maps.Map;
       Root_Declarations : in out Unbounded_String) return String
    is
       --  Find :root { ... } blocks, extract custom properties into Vars,
@@ -5433,13 +5408,13 @@ package body Adi.CSS_Parser is
 
    function Preprocess_Custom_Properties
      (CSS           : String;
-      Vars          : out Variable_Vectors.Vector;
+      Vars          : out Variable_Maps.Map;
       Metadata      : out Stylesheet_Metadata;
       Intern_Styles : Boolean) return String
    is
       Step1      : constant String := Strip_Comments (CSS);
       Root_Decls : Unbounded_String;
-      Resolved   : Variable_Vectors.Vector;
+      Resolved   : Variable_Maps.Map;
       Root_CSS   : Unbounded_String;
    begin
       Vars.Clear;
@@ -5463,7 +5438,7 @@ package body Adi.CSS_Parser is
    function Parse_Rules_Of
      (CSS          : String;
       Out_Rules    : out Parsed_Rule_Vectors.Vector;
-      Out_Vars     : out Variable_Vectors.Vector;
+      Out_Vars     : out Variable_Maps.Map;
       Out_Metadata : out Stylesheet_Metadata;
       Out_Error    : out Unbounded_String;
       Intern_Root  : Boolean;
@@ -5473,7 +5448,7 @@ package body Adi.CSS_Parser is
    function Parse_Rules
      (CSS          : String;
       Out_Rules    : out Parsed_Rule_Vectors.Vector;
-      Out_Vars     : out Variable_Vectors.Vector;
+      Out_Vars     : out Variable_Maps.Map;
       Out_Metadata : out Stylesheet_Metadata;
       Out_Error    : out Unbounded_String;
       Intern_Root  : Boolean := True;
@@ -5496,7 +5471,7 @@ package body Adi.CSS_Parser is
    function Parse_Rules_Of
      (CSS          : String;
       Out_Rules    : out Parsed_Rule_Vectors.Vector;
-      Out_Vars     : out Variable_Vectors.Vector;
+      Out_Vars     : out Variable_Maps.Map;
       Out_Metadata : out Stylesheet_Metadata;
       Out_Error    : out Unbounded_String;
       Intern_Root  : Boolean;
@@ -5955,7 +5930,7 @@ package body Adi.CSS_Parser is
                           CSS_Content : String;
                           Success     : out Boolean) is
       Rules    : Parsed_Rule_Vectors.Vector;
-      Vars     : Variable_Vectors.Vector;
+      Vars     : Variable_Maps.Map;
       Metadata : Stylesheet_Metadata;
       Err      : Unbounded_String;
    begin
@@ -6411,7 +6386,7 @@ package body Adi.CSS_Parser is
                          Report      : Boolean := True)
    is
       Parsed   : Parsed_Rule_Vectors.Vector;
-      Vars     : Variable_Vectors.Vector;
+      Vars     : Variable_Maps.Map;
       Metadata : Stylesheet_Metadata;
       Err      : Unbounded_String;
       Parsed_OK : Boolean;

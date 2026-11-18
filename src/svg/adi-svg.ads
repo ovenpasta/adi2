@@ -24,10 +24,12 @@ package Adi.SVG is
       Width  : out Pixel_Type;
       Height : out Pixel_Type);
 
+   --  Current is what currentColor paints.
    function Render_ARGB32
-     (Doc    : Document;
-      Width  : Positive;
-      Height : Positive) return Pixel_Buffer_Access;
+     (Doc     : Document;
+      Width   : Positive;
+      Height  : Positive;
+      Current : Color_8 := (R => 0, G => 0, B => 0, A => 255)) return Pixel_Buffer_Access;
 
    procedure Destroy (Doc : in out Document);
 

@@ -87,9 +87,11 @@ package Adi.Image is
    -- Load an SVG image from an SVG source string.
    -- When Tintable is True, the returned image is marked as tintable
    -- so that rendering applies CSS color as a tint via SDL color modulation.
+   --  Current_Color is what the SVG's currentColor paints.
    function Load_SVG_From_String
-      (Source   : String;
-       Tintable : Boolean := False) return Image_Owner;
+      (Source        : String;
+       Tintable      : Boolean := False;
+       Current_Color : Color_8 := (R => 0, G => 0, B => 0, A => 255)) return Image_Owner;
 
    -- Build and load an SVG from a single path command string.
    -- When Tintable is True, the returned image is marked as tintable.
@@ -244,6 +246,8 @@ private
       Group    : Adi.Texture_Cache.Texture_Group_Access := null;
       Tintable : Boolean := False;
       Scaling  : Image_Scale_Mode := Scale_Linear;
+      --  What an SVG's currentColor paints.
+      SVG_Color : Color_8 := (R => 0, G => 0, B => 0, A => 255);
    end record;
 
    type Image_Access is access all Image'Class;

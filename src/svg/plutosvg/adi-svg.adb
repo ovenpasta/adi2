@@ -231,10 +231,21 @@ package body Adi.SVG is
    end Load_From_String;
 
    function Render_ARGB32
-     (Doc    : Document;
-      Width  : Positive;
-      Height : Positive) return Pixel_Buffer_Access
+     (Doc     : Document;
+      Width   : Positive;
+      Height  : Positive;
+      Current : Color_8 := (R => 0, G => 0, B => 0, A => 255)) return Pixel_Buffer_Access
    is
+      --  plutovg_color_t.
+      type Plutovg_Color is record
+         R, G, B, A : Interfaces.C.C_float;
+      end record
+        with Convention => C;
+      Painted : aliased constant Plutovg_Color :=
+        (R => Interfaces.C.C_float (Float (Current.R) / 255.0),
+         G => Interfaces.C.C_float (Float (Current.G) / 255.0),
+         B => Interfaces.C.C_float (Float (Current.B) / 255.0),
+         A => Interfaces.C.C_float (Float (Current.A) / 255.0));
       use System.Storage_Elements;
 
       Handle : constant Plutosvg_Document_Ptr := To_Document_Ptr (Doc.Handle);
@@ -256,7 +267,7 @@ package body Adi.SVG is
            Id            => Interfaces.C.Strings.Null_Ptr,
            Width         => Interfaces.C.int (Width),
            Height        => Interfaces.C.int (Height),
-           Current_Color => System.Null_Address,
+           Current_Color => Painted'Address,
            Palette_Func  => System.Null_Address,
            Closure       => System.Null_Address);
 

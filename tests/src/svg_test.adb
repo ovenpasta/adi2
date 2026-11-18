@@ -273,6 +273,24 @@ procedure Svg_Test is
 
       Release (Doc, Px);
 
+      --  currentColor paints what the caller says, black when it says
+      --  nothing.
+      Doc := Adi.SVG.Load_From_String
+        ("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 10'>"
+         & "<rect width='20' height='10' fill='currentColor'/></svg>");
+      if Doc /= null and then Adi.SVG.Is_Valid (Doc.all) then
+         Px := Adi.SVG.Render_ARGB32 (Doc.all, Width => 20, Height => 10,
+                                      Current => (R => 0, G => 200, B => 0, A => 255));
+         P1 := Pixel_At (Px, Width => 20, X => 10, Y => 5);
+         Assert (Green_Of (P1) > 150 and then Red_Of (P1) < 50, "currentColor paints the color given");
+         Free_Pixels (Px);
+         Px := Adi.SVG.Render_ARGB32 (Doc.all, Width => 20, Height => 10);
+         P1 := Pixel_At (Px, Width => 20, X => 10, Y => 5);
+         Assert (Green_Of (P1) < 50 and then Red_Of (P1) < 50 and then Blue_Of (P1) < 50,
+                 "and black by default");
+      end if;
+      Release (Doc, Px);
+
       New_Line;
    end Test_Color_Forms;
 

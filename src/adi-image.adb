@@ -111,7 +111,9 @@ package body Adi.Image is
             Source   => New_Source,
             Group    => null,
             Tintable => False,
-            Scaling  => Scale_Linear
+            Scaling  => Scale_Linear,
+
+            SVG_Color => (R => 0, G => 0, B => 0, A => 255)
          );
       exception
          when others =>
@@ -246,7 +248,9 @@ package body Adi.Image is
             Source   => New_Source,
             Group    => null,
             Tintable => False,
-            Scaling  => Scale_Linear
+            Scaling  => Scale_Linear,
+
+            SVG_Color => (R => 0, G => 0, B => 0, A => 255)
          );
       exception
          when others =>
@@ -294,7 +298,9 @@ package body Adi.Image is
             Source   => New_Source,
             Group    => null,
             Tintable => False,
-            Scaling  => Scale_Linear
+            Scaling  => Scale_Linear,
+
+            SVG_Color => (R => 0, G => 0, B => 0, A => 255)
          );
       exception
          when others =>
@@ -306,8 +312,9 @@ package body Adi.Image is
    end New_From_Memory;
 
    function New_SVG_From_String
-      (Source   : String;
-       Tintable : Boolean := False) return Image_Access
+      (Source        : String;
+       Tintable      : Boolean := False;
+       Current_Color : Color_8 := (R => 0, G => 0, B => 0, A => 255)) return Image_Access
    is
       Doc    : Adi.SVG.Document_Access := null;
       Result : Image_Access;
@@ -322,8 +329,9 @@ package body Adi.Image is
       if Result = null then
          Adi.Log.Error ("Failed to load SVG image from source string");
       end if;
-      if Result /= null and then Tintable then
-         Result.Tintable := True;
+      if Result /= null then
+         Result.Tintable := Tintable;
+         Result.SVG_Color := Current_Color;
       end if;
       return Result;
    end New_SVG_From_String;
@@ -420,7 +428,9 @@ package body Adi.Image is
          Source   => New_Source,
          Group    => Group,
          Tintable => False,
-         Scaling  => Scale_Linear));
+         Scaling  => Scale_Linear,
+
+         SVG_Color => (R => 0, G => 0, B => 0, A => 255)));
 
    ---------------------------------------------------------------------------
    -- Create_Empty
@@ -438,7 +448,9 @@ package body Adi.Image is
          Source   => New_Source,
          Group    => null,
          Tintable => False,
-         Scaling  => Scale_Linear
+         Scaling  => Scale_Linear,
+
+         SVG_Color => (R => 0, G => 0, B => 0, A => 255)
       );
       return Img;
    end New_Empty;
@@ -562,7 +574,7 @@ package body Adi.Image is
       Texture : SDL_Texture_Ptr;
       Success : Adi.SDL.C_bool;
    begin
-      Pixels := Adi.SVG.Render_ARGB32 (Img.SVG.all, W, H);
+      Pixels := Adi.SVG.Render_ARGB32 (Img.SVG.all, W, H, Img.SVG_Color);
       if Pixels = null then
          return null;
       end if;
@@ -711,9 +723,10 @@ package body Adi.Image is
    is (Publish (New_From_Memory (Data, Length)));
 
    function Load_SVG_From_String
-     (Source   : String;
-      Tintable : Boolean := False) return Image_Owner
-   is (Publish (New_SVG_From_String (Source, Tintable)));
+     (Source        : String;
+      Tintable      : Boolean := False;
+      Current_Color : Color_8 := (R => 0, G => 0, B => 0, A => 255)) return Image_Owner
+   is (Publish (New_SVG_From_String (Source, Tintable, Current_Color)));
 
    function Load_SVG_Path
      (Path_Data : String;

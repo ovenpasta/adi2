@@ -233,6 +233,7 @@ procedure Parser_Slots_Test is
      & " display: flex; position: absolute;"
      & " overflow-x: auto; overflow-y: scroll; visibility: hidden;"
      & " float: left; clear: both; content: ""x"";"
+     & " mask-image: url(m.svg); mask-size: cover; mask-position: right bottom;"
      & " top: 1px; right: 2px; bottom: 3px; left: 4px;"
      & " opacity: 0.5; cursor: pointer;"
      & " box-shadow: 1px 2px 3px 4px red;"

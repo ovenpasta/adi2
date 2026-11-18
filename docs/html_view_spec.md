@@ -167,6 +167,7 @@ Package: `Adi.Widget.Html_View`
 - Positioned elements do not otherwise paint above static ones (`z-index` is not supported); a relatively positioned inline element is not a containing block.
 
 ### `::before` and `::after`
+- `mask-image: url(...)` paints an element's background color through the image's alpha, as icons are drawn: the image, at `mask-size` (`auto`, `contain`, `cover`, or one or two lengths, a missing or `auto` one keeping its ratio) and placed by `mask-position` (`object-position`'s values, `0% 0%` at first) in the padding box, takes the color; the box paints none of its own. One not loaded yet paints nothing. The mask applies to the background alone, not to the element's content; `mask-repeat`, the `mask` shorthand and the `-webkit-` names are not read.
 - A `::before` or `::after` whose `content` is one or more strings is a box of its element's, first or last among its children: inline unless its rules say otherwise, inheriting from the element, and laid out as any child is, so `display`, `float` and `clear` apply. Strings join, their escapes decoded to UTF-8; `content: ""` is an empty box, which is how a `clear` written on one takes effect.
 - `content: none` or `normal`, or no `content`, makes no box. Selectors do not see the boxes: `:first-child` and the sibling combinators read the document's own elements.
 - Not supported: `attr()`, counters, quotes and `url()` in `content` (the declaration is dropped), and other pseudo-elements.

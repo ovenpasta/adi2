@@ -3016,6 +3016,51 @@ procedure Css_Parser_Test is
          Doc ("--f: Bob's;" & LF & " order: 1; content: ""after"";", Content_Text, "after");
       end;
 
+      --  mask-image, mask-size and mask-position are the HTML view's.
+      declare
+         S : constant Resolved_Style := Load ("mask-image: url(a.svg); mask-size: 10px;");
+         pragma Unreferenced (S);
+      begin
+         Test_Support.Assert (Dropped = 2, "a widget sheet refuses masks:" & Dropped'Image);
+      end;
+      declare
+         Doc_Sheet : Adi.CSS_Parser.Rule_Sheet;
+         OK_D      : Boolean;
+      begin
+         Adi.CSS_Parser.Testing.Reset_Reports;
+         Adi.CSS_Parser.Load_Rules
+           (Doc_Sheet,
+            ".d { mask-image: url(""a.svg""); mask-size: calc(1em - 4px) auto;"
+            & " mask-position: right bottom; } .e { mask-size: contain; mask-image: none; }",
+            OK_D, Report => False);
+         declare
+            D : constant Style_Rules :=
+              Adi.CSS_Parser.Base_Rules (Doc_Sheet, Adi.CSS_Parser.Class_Selector, "d");
+            E : constant Style_Rules :=
+              Adi.CSS_Parser.Base_Rules (Doc_Sheet, Adi.CSS_Parser.Class_Selector, "e");
+            Img  : constant Background_Image_Value := Opt_Bg_Image.Resolve (D.Mask_Image);
+            Size : constant Mask_Size_Value := Opt_Mask_Size.Resolve (D.Mask_Size);
+            Pos  : constant Object_Position_Value := Opt_Mask_Pos.Resolve (D.Mask_Position);
+         begin
+            Test_Support.Assert
+              (OK_D and then Dropped = 0 and then Img.Kind = Url_Image
+               and then Text_Of (Img.URI) = "a.svg",
+               "a document reads mask-image's URL");
+            Test_Support.Assert
+              (Size.Kind = Mask_Lengths and then not Size.Auto_Width and then Size.Auto_Height
+               and then Adi.CSS_Calc.Image (Size.Width) = "calc(1em - 4px)",
+               "mask-size takes a length and auto");
+            Test_Support.Assert
+              (Pos.Kind = Keyword_Pos and then Pos.H_Keyword = Pos_Right
+               and then Pos.V_Keyword = Pos_Bottom,
+               "mask-position takes object-position's keywords");
+            Test_Support.Assert
+              (Opt_Mask_Size.Resolve (E.Mask_Size).Kind = Mask_Contain
+               and then Opt_Bg_Image.Resolve (E.Mask_Image).Kind = No_Image,
+               "contain, and none");
+         end;
+      end;
+
       --  calc(), min(), max() and clamp() wherever a length goes.
       declare
          S : constant Resolved_Style :=

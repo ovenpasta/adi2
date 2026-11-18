@@ -921,6 +921,28 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    Default_Content : constant Content_Value := (others => <>);
 
    -------------------------------------------------
+   -- mask-image, mask-size, mask-position
+   -------------------------------------------------
+
+   --  The HTML view paints an element's background through the alpha
+   --  of mask-image, as icons are drawn; a widget stylesheet refuses all
+   --  three. mask-image is a URL or none; mask-position takes
+   --  object-position's values, 0% 0% at first.
+   type Mask_Size_Kind is (Mask_Auto, Mask_Contain, Mask_Cover, Mask_Lengths);
+
+   --  Mask_Lengths: Width and Height, either auto when its flag says,
+   --  which keeps the image's ratio.
+   type Mask_Size_Value is record
+      Kind                    : Mask_Size_Kind := Mask_Auto;
+      Width, Height           : Length_Value := Zero_Length;
+      Auto_Width, Auto_Height : Boolean := True;
+   end record;
+
+   Default_Mask_Size     : constant Mask_Size_Value := (others => <>);
+   Default_Mask_Position : constant Object_Position_Value :=
+     Object_Position (Pct (0.0), Pct (0.0));
+
+   -------------------------------------------------
    -- Flexbox Layout
    -------------------------------------------------
 
@@ -1173,6 +1195,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    package Opt_Float         is new Optional_Values (Float_Kind, Default_Float);
    package Opt_Clear         is new Optional_Values (Clear_Kind, Default_Clear);
    package Opt_Content       is new Optional_Values (Content_Value, Default_Content);
+   package Opt_Mask_Size     is new Optional_Values (Mask_Size_Value, Default_Mask_Size);
+   package Opt_Mask_Pos      is new Optional_Values (Object_Position_Value, Default_Mask_Position);
 
      package Opt_Font_Family     is new Optional_Values (Font_Family_Value, Default_Font_Family);
      package Opt_Font renames Opt_Font_Family;
@@ -1288,6 +1312,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       function Add (H : Digest; L : List_Style_Type_Value) return Digest;
       function Add (H : Digest; L : List_Style_Image_Value) return Digest;
       function Add (H : Digest; C : Content_Value) return Digest;
+      function Add (H : Digest; M : Mask_Size_Value) return Digest;
       function Add (H : Digest; G : Grid_Track_List) return Digest;
 
    end Value_Hash;
@@ -1355,6 +1380,9 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Float_Mode       : Opt_Float.Optional        := Opt_Float.Unset;
       Clear_Mode       : Opt_Clear.Optional        := Opt_Clear.Unset;
       Content          : Opt_Content.Optional      := Opt_Content.Unset;
+      Mask_Image       : Opt_Bg_Image.Optional     := Opt_Bg_Image.Unset;
+      Mask_Size        : Opt_Mask_Size.Optional    := Opt_Mask_Size.Unset;
+      Mask_Position    : Opt_Mask_Pos.Optional     := Opt_Mask_Pos.Unset;
 
       -- Visual
       Opacity          : Opt_Opacity.Optional      := Opt_Opacity.Unset;
@@ -1405,7 +1433,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  A rule set stored once and named by a four-byte handle. What the
    --  store holds is the slot list below -- the properties the rule set
    --  names and nothing else, eight bytes each -- so an entry costs the
-   --  properties it carries rather than the 1,112 bytes of the record.
+   --  properties it carries rather than the 1,192 bytes of the record.
    --  Interning is canonical, so equal rule sets share one handle and
    --  comparing two handles compares two values. The store holds an
    --  entry for the life of the process.
@@ -1455,6 +1483,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       --  Prop_Overflow is shorthand metadata only (expands to both axes).
       Prop_Display, Prop_Position, Prop_Overflow, Prop_Overflow_X, Prop_Overflow_Y, Prop_Visibility,
       Prop_Float, Prop_Clear, Prop_Content,
+      Prop_Mask_Image, Prop_Mask_Size, Prop_Mask_Position,
       Prop_Top, Prop_Right, Prop_Bottom, Prop_Left,
       --  Visual
       Prop_Opacity, Prop_Cursor, Prop_Box_Shadow,
@@ -1574,6 +1603,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    function Intern (V : Float_Kind)               return Value_Ref;
    function Intern (V : Clear_Kind)               return Value_Ref;
    function Intern (V : Content_Value)            return Value_Ref;
+   function Intern (V : Mask_Size_Value)          return Value_Ref;
    function Intern (V : Outline_Style_Kind)        return Value_Ref;
    function Intern (V : Font_Style_Value)          return Value_Ref;
    function Intern (V : Vertical_Align_Value)      return Value_Ref;
@@ -1639,6 +1669,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    function Float_Kind_Of          (R : Value_Ref) return Float_Kind;
    function Clear_Of               (R : Value_Ref) return Clear_Kind;
    function Content_Of             (R : Value_Ref) return Content_Value;
+   function Mask_Size_Of           (R : Value_Ref) return Mask_Size_Value;
    function Outline_Style_Of       (R : Value_Ref) return Outline_Style_Kind;
    function Font_Style_Of          (R : Value_Ref) return Font_Style_Value;
    function Vertical_Align_Of      (R : Value_Ref) return Vertical_Align_Value;
@@ -1748,11 +1779,11 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  A rule set as it is stored and worked on: the properties it names
    --  and nothing else, one eight-byte slot each, in property order. A
    --  rule naming three properties is 24 bytes where the record naming
-   --  all seventy-one is 1,112.
+   --  all seventy-four is 1,192.
    --
    --  Merging, inheriting and interning are comparisons of keys, so
    --  none of them names a property: each walks two ordered lists at
-   --  the three properties a rule carries rather than seventy-one fields.
+   --  the three properties a rule carries rather than seventy-four fields.
    --  Slots_Of and Rules_Of below convert, which is what leaves the
    --  aggregate as the form an author writes and Adi.CSS_Parser fills.
    type Rule_Slots is private;
@@ -1772,7 +1803,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  is style_property_table_test, which measures it through Slots_Of
    --  on a rule set naming every property. A part added without raising
    --  this fails there rather than indexing past the list.
-   Max_Rule_Slots : constant := 90;
+   Max_Rule_Slots : constant := 93;
 
    function Slots_Of (S : Style_Rules)  return Rule_Slots;
    function Slots_Of (H : Rules_Handle) return Rule_Slots;
@@ -1911,6 +1942,9 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Float_Mode       : Float_Kind := Default_Float;
       Clear_Mode       : Clear_Kind := Default_Clear;
       Content          : Content_Value := Default_Content;
+      Mask_Image       : Background_Image_Value := Default_Background_Image;
+      Mask_Size        : Mask_Size_Value := Default_Mask_Size;
+      Mask_Position    : Object_Position_Value := Default_Mask_Position;
 
       -- Visual
       Opacity          : Opacity_Value := Default_Opacity;
@@ -2012,6 +2046,9 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Prop_Float               => True,
       Prop_Clear               => True,
       Prop_Content             => True,
+      Prop_Mask_Image          => False,
+      Prop_Mask_Size           => False,
+      Prop_Mask_Position       => False,
       Prop_Top                 => True,
       Prop_Right               => True,
       Prop_Bottom              => True,
@@ -2168,6 +2205,9 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    function Set (V : Float_Kind) return Opt_Float.Optional renames Opt_Float.Val;
    function Set (V : Clear_Kind) return Opt_Clear.Optional renames Opt_Clear.Val;
    function Set (V : Content_Value) return Opt_Content.Optional renames Opt_Content.Val;
+   function Set (V : Mask_Size_Value) return Opt_Mask_Size.Optional renames Opt_Mask_Size.Val;
+   function Set_Mask_Position (V : Object_Position_Value) return Opt_Mask_Pos.Optional
+     renames Opt_Mask_Pos.Val;
 
    -- Visual
    function Set (V : Opacity_Value) return Opt_Opacity.Optional renames Opt_Opacity.Val;

@@ -1277,8 +1277,9 @@ class TestGenerateStyleRulesAda(unittest.TestCase):
     def test_html_only_values_are_refused(self):
         rules, diags = css_to_ada.parse_css_with_diagnostics(
             ".t { display: table; color: red; } .u { display: inline-table; }"
-            " .v { display: table-caption; } .w { display: contents; }")
-        self.assertEqual([d.code for d in diags], ["html-view-only"] * 4)
+            " .v { display: table-caption; } .w { display: contents; }"
+            " .x { mask-image: url(a.svg); mask-size: 4px; mask-position: center; }")
+        self.assertEqual([d.code for d in diags], ["html-view-only"] * 7)
         self.assertNotIn("display", rules[0].properties)
         self.assertIn("color", rules[0].properties)
 
@@ -3459,11 +3460,12 @@ class TestCSSWideKeywords(unittest.TestCase):
         edge fails here whichever pipeline moved it.
         """
         targets = self.ada_wide_targets()
-        self.assertEqual(len(targets), 124)
+        self.assertEqual(len(targets), 127)
         for name, keys in sorted(targets.items()):
             if name in HTML_ONLY_PROPERTIES:
                 #  The HTML view's alone; the generator refuses it.
-                self.assertEqual(keys, {("Prop_" + name.capitalize(), None)}, name)
+                prop = "Prop_" + "_".join(w.capitalize() for w in name.split("-"))
+                self.assertEqual(keys, {(prop, None)}, name)
                 continue
             self.assertEqual(self.generated_clear_keys(name), keys, name)
 

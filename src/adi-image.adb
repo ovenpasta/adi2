@@ -4,6 +4,7 @@
 pragma Ada_2022;
 
 with Interfaces.C; use Interfaces.C;
+with System.Storage_Elements;
 with Interfaces.C.Strings;
 with Adi.Clock;
 with Adi.Log;
@@ -764,6 +765,80 @@ package body Adi.Image is
       Img.Height := Pixel_Type (Float (Surface.h));
       return Owner;
    end Create_From_Surface;
+
+   function Silhouette
+     (Source        : Image_Handle;
+      Width, Height : Positive) return Image_Owner
+   is
+      Img   : constant Image_Access := Resolve (Source);
+      Surf  : SDL_Surface_Ptr := null;
+      Owner : Image_Owner;
+   begin
+      if Img = null then
+         return Null_Image_Owner;
+      end if;
+
+      if Img.SVG /= null then
+         declare
+            Pixels : Adi.SVG.Pixel_Buffer_Access :=
+              Adi.SVG.Render_ARGB32 (Img.SVG.all, Width, Height);
+         begin
+            if Pixels = null then
+               return Null_Image_Owner;
+            end if;
+            Surf := SDL_Surface_Ptr
+              (SDL_CreateSurface (int (Width), int (Height), SDL_PIXELFORMAT_ARGB8888));
+            if Surf /= null then
+               for Y in 0 .. Height - 1 loop
+                  declare
+                     Row : array (0 .. Width - 1) of Uint32
+                       with Import, Address =>
+                         System.Storage_Elements."+"
+                           (Surf.pixels, System.Storage_Elements.Storage_Offset (Y * Natural (Surf.pitch)));
+                  begin
+                     for X in Row'Range loop
+                        Row (X) := Pixels (Y * Width + X);
+                     end loop;
+                  end;
+               end loop;
+            end if;
+            Free_Pixels (Pixels);
+         end;
+      elsif Img.Surface /= null then
+         Surf := SDL_Surface_Ptr
+           (SDL_CreateSurface (Img.Surface.w, Img.Surface.h, SDL_PIXELFORMAT_ARGB8888));
+         if Surf /= null and then not Boolean (SDL_BlitSurface (Img.Surface, null, Surf, null)) then
+            SDL_DestroySurface (Surf);
+            Surf := null;
+         end if;
+      end if;
+
+      if Surf = null then
+         return Null_Image_Owner;
+      end if;
+
+      --  White, its alpha kept.
+      for Y in 0 .. Natural (Surf.h) - 1 loop
+         declare
+            Row : array (0 .. Natural (Surf.w) - 1) of Uint32
+              with Import, Address =>
+                System.Storage_Elements."+"
+                  (Surf.pixels, System.Storage_Elements.Storage_Offset (Y * Natural (Surf.pitch)));
+         begin
+            for X in Row'Range loop
+               Row (X) := (Row (X) and 16#FF00_0000#) or 16#00FF_FFFF#;
+            end loop;
+         end;
+      end loop;
+
+      Owner := Create_From_Surface (Surf);
+      if Is_Owned (Owner) then
+         Set_Tintable (To_Handle (Owner));
+      else
+         SDL_DestroySurface (Surf);
+      end if;
+      return Owner;
+   end Silhouette;
 
    function Create_Empty return Image_Owner
    is (Publish (New_Empty));

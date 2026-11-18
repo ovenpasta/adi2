@@ -182,6 +182,7 @@ package body Adi.Animation is
       Prop_Text_Wrap_Mode | Prop_Display | Prop_Position |
       Prop_Overflow_X | Prop_Overflow_Y | Prop_Visibility | Prop_Cursor |
       Prop_Float | Prop_Clear | Prop_Content |
+      Prop_Mask_Image | Prop_Mask_Size | Prop_Mask_Position |
       Prop_Object_Fit | Prop_Object_Position | Prop_Flex_Direction |
       Prop_Flex_Wrap | Prop_Justify_Content | Prop_Align_Items |
       Prop_Align_Content | Prop_Align_Self | Prop_Grid_Template_Areas |

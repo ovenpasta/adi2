@@ -132,6 +132,14 @@ package Adi.Image is
    -- those on demand and do not enter into it.
    function Is_Valid (H : Image_Handle) return Boolean;
 
+   --  A white silhouette of Source, its alpha kept: an SVG drawn at
+   --  Width by Height, a raster image at its own size. Tintable, so it
+   --  is drawn in the color it is given. Null when Source is not an
+   --  image this can read.
+   function Silhouette
+     (Source        : Image_Handle;
+      Width, Height : Positive) return Image_Owner;
+
    -- True when the image was loaded as tintable (white-on-transparent).
    -- Tintable images are recolored by CSS color via SDL color modulation.
    function Is_Tintable (H : Image_Handle) return Boolean;

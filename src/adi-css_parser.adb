@@ -2973,6 +2973,9 @@ package body Adi.CSS_Parser is
       D_Margin_Top,
       D_Margin_Block, D_Margin_Block_End, D_Margin_Block_Start,
       D_Margin_Inline, D_Margin_Inline_End, D_Margin_Inline_Start,
+      D_Mask_Image,
+      D_Mask_Position,
+      D_Mask_Size,
       D_Max_Height,
       D_Max_Width,
       D_Min_Height,
@@ -3106,6 +3109,9 @@ package body Adi.CSS_Parser is
       ("margin-left               ", D_Margin_Left),
       ("margin-right              ", D_Margin_Right),
       ("margin-top                ", D_Margin_Top),
+      ("mask-image                ", D_Mask_Image),
+      ("mask-position             ", D_Mask_Position),
+      ("mask-size                 ", D_Mask_Size),
       ("max-height                ", D_Max_Height),
       ("max-width                 ", D_Max_Width),
       ("min-height                ", D_Min_Height),
@@ -3342,6 +3348,9 @@ package body Adi.CSS_Parser is
         when D_Float           => Whole_Of (Prop_Float),
         when D_Clear           => Whole_Of (Prop_Clear),
         when D_Content         => Whole_Of (Prop_Content),
+        when D_Mask_Image      => Whole_Of (Prop_Mask_Image),
+        when D_Mask_Size       => Whole_Of (Prop_Mask_Size),
+        when D_Mask_Position   => Whole_Of (Prop_Mask_Position),
         when D_Flex            =>
            Whole_Of (Prop_Flex_Grow, Prop_Flex_Shrink, Prop_Flex_Basis),
         when D_Flex_Basis      => Whole_Of (Prop_Flex_Basis),
@@ -3548,9 +3557,11 @@ package body Adi.CSS_Parser is
          return;
       end if;
 
-      --  Floats and generated content are the HTML view's, keywords
-      --  and all.
-      if Key in D_Float | D_Clear | D_Content and then not Document_Sheet then
+      --  Floats, generated content and masks are the HTML view's,
+      --  keywords and all.
+      if Key in D_Float | D_Clear | D_Content | D_Mask_Image | D_Mask_Size | D_Mask_Position
+        and then not Document_Sheet
+      then
          Widget_Refused;
          return;
       end if;
@@ -4295,6 +4306,59 @@ package body Adi.CSS_Parser is
          else
             Bad_Value;
          end if;
+      elsif Key = D_Mask_Image then
+         if LV = "none" then
+            Take (Prop_Mask_Image, Intern (No_Background_Image));
+         elsif Parse_URL_Function (V, URI_Text) then
+            Take (Prop_Mask_Image, Intern (Background_Image_URL (To_String (URI_Text))));
+         else
+            Bad_Value;
+         end if;
+      elsif Key = D_Mask_Position then
+         if Parse_Object_Position_Value (V, Object_Pos_Val) then
+            Take (Prop_Mask_Position, Intern (Object_Pos_Val));
+         else
+            Bad_Value;
+         end if;
+      elsif Key = D_Mask_Size then
+         declare
+            Tokens : Token_Vectors.Vector;
+            Size   : Mask_Size_Value;
+            OK     : Boolean := True;
+
+            procedure Side (Tok : String; L : out Length_Value; Auto : out Boolean) is
+               P : Parsed_Length;
+            begin
+               L := Zero_Length;
+               Auto := Lower (Tok) = "auto";
+               if not Auto then
+                  if Parse_Length (Tok, P) then
+                     L := To_Length (P);
+                  else
+                     OK := False;
+                  end if;
+               end if;
+            end Side;
+         begin
+            Split_Whitespace_Tokens (V, Tokens);
+            if LV in "auto" | "contain" | "cover" then
+               Size.Kind := (if LV = "contain" then Mask_Contain
+                             elsif LV = "cover" then Mask_Cover else Mask_Auto);
+            elsif Natural (Tokens.Length) in 1 .. 2 then
+               Size.Kind := Mask_Lengths;
+               Side (To_String (Tokens (1)), Size.Width, Size.Auto_Width);
+               if Tokens.Length = 2 then
+                  Side (To_String (Tokens (2)), Size.Height, Size.Auto_Height);
+               end if;
+            else
+               OK := False;
+            end if;
+            if OK then
+               Take (Prop_Mask_Size, Intern (Size));
+            else
+               Bad_Value;
+            end if;
+         end;
       elsif Key = D_Flex_Direction then
          if LV = "row" then Take (Prop_Flex_Direction, Intern (Flex_Direction_Value'(Row)));
          elsif LV = "row-reverse" then Take (Prop_Flex_Direction, Intern (Flex_Direction_Value'(Row_Reverse)));

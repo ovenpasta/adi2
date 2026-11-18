@@ -291,6 +291,26 @@ procedure Svg_Test is
       end if;
       Release (Doc, Px);
 
+      --  A silhouette keeps an image's shape, in a color it is given.
+      declare
+         Icon : Adi.Image.Image_Owner :=
+           Adi.Image.Load_SVG_From_String
+             ("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 10'>"
+              & "<rect width='10' height='10'/></svg>");
+         Shape : Adi.Image.Image_Owner :=
+           Adi.Image.Silhouette (Adi.Image.To_Handle (Icon), 20, 10);
+         W, H : Adi.Core.Pixel_Type;
+      begin
+         Assert (Adi.Image.Is_Valid (Adi.Image.To_Handle (Shape))
+                 and then Adi.Image.Is_Tintable (Adi.Image.To_Handle (Shape)),
+                 "Silhouette makes a tintable image");
+         Adi.Image.Get_Size (Adi.Image.To_Handle (Shape), W, H);
+         Assert (Nearly_Equal (W, 20.0, 0.5) and then Nearly_Equal (H, 10.0, 0.5),
+                 "at the size asked for");
+         Release_Image (Shape);
+         Release_Image (Icon);
+      end;
+
       New_Line;
    end Test_Color_Forms;
 

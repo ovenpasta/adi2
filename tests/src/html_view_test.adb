@@ -3117,6 +3117,84 @@ procedure Html_View_Test is
       New_Line;
    end Test_Pseudo_Elements;
 
+   --  mask-image paints an element's background through an image's alpha.
+   procedure Test_Masks is
+      use type Adi.Core.Pixel_Type;
+      W : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+      Icon : Adi.Image.Image_Owner :=
+        Adi.Image.Load_SVG_From_String
+          ("<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'>"
+           & "<rect width='20' height='20'/></svg>");
+      Serve : Boolean := True;
+
+      function Loader
+        (Self : Adi.Widget.Html_View.Html_View_Handle;
+         URI  : String) return Adi.Image.Image_Handle
+      is
+         pragma Unreferenced (Self);
+      begin
+         return (if Serve and then URI = "icon.svg" then Adi.Image.To_Handle (Icon)
+                 else Adi.Image.Null_Image_Handle);
+      end Loader;
+
+      --  The item painted in rgb(9, 8, 7), an image's tint or a panel's
+      --  background; Kind says which was found.
+      function Painted (Image : Boolean) return Adi.Core.Rectangle is
+      begin
+         for I in 1 .. Adi.Widget.Item_Count (+W) loop
+            declare
+               It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, I);
+            begin
+               if It.Has_Style_Override then
+                  if Image
+                    and then Adi.Widget."=" (It.Kind, Adi.Widget.Image_Item)
+                    and then Adi.CSS_Styles."=" (Ref (It.Style_Override).Color, Adi.CSS_Styles.RGB (9, 8, 7))
+                  then
+                     return It.Geometry;
+                  elsif not Image
+                    and then Adi.Widget."=" (It.Kind, Adi.Widget.Panel_Item)
+                    and then Adi.CSS_Styles."="
+                      (Ref (It.Style_Override).Background_Color, Adi.CSS_Styles.RGB (9, 8, 7))
+                  then
+                     return It.Geometry;
+                  end if;
+               end if;
+            end;
+         end loop;
+         return (0.0, 0.0, -1.0, 0.0);
+      end Painted;
+
+      function Near (A, B : Adi.Core.Pixel_Type) return Boolean is (abs (A - B) < 1.0);
+
+      Page : constant String :=
+        "<style>body { margin: 0; } .i { width: 40px; height: 30px; background-color: rgb(9, 8, 7);"
+        & " mask-image: url(icon.svg); mask-size: 10px; mask-position: center; }</style>"
+        & "<div class='i'></div>";
+   begin
+      Put_Line ("Test: mask-image");
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
+      Adi.Widget.Html_View.Set_On_Load_Asset (W, Loader'Unrestricted_Access);
+      Adi.Widget.Html_View.Set_HTML (W, Page);
+      Adi.Widget.Build_Items (+W);
+      declare
+         G : constant Adi.Core.Rectangle := Painted (Image => True);
+      begin
+         Assert (Near (G.X, 15.0) and then Near (G.Y, 10.0)
+                 and then Near (G.Width, 10.0) and then Near (G.Height, 10.0),
+                 "the image is drawn mask-size big at mask-position, in the background color:"
+                 & G.X'Image & G.Y'Image & G.Width'Image & G.Height'Image);
+         Assert (Painted (Image => False).Width < 0.0, "and the box paints no color of its own");
+      end;
+
+      Serve := False;
+      Adi.Widget.Html_View.Set_HTML (W, Page & " ");
+      Adi.Widget.Build_Items (+W);
+      Assert (Painted (Image => True).Width < 0.0 and then Painted (Image => False).Width < 0.0,
+              "an image not loaded yet paints nothing");
+      Adi.Image.Release (Icon);
+   end Test_Masks;
+
    procedure Test_Custom_Properties is
       use type Adi.Core.Pixel_Type;
       W : constant Adi.Widget.Html_View.Html_View_Handle :=
@@ -5247,6 +5325,7 @@ begin
    Test_Floats;
    Test_Pseudo_Elements;
    Test_Custom_Properties;
+   Test_Masks;
    Test_Link_Media;
    Test_Visibility_And_Opacity;
    Test_Grid_Template_Areas;

@@ -2735,6 +2735,36 @@ package body Adi.Widget.Html_View is
       return Found;
    end Draws_Nothing;
 
+   --  A white silhouette of Img, the image at URL, at Width by Height,
+   --  made once and kept with the view's images.
+   function Mask_Silhouette
+     (Self          : in out Html_View;
+      URL           : String;
+      Img           : Adi.Image.Image_Handle;
+      Width, Height : Positive) return Adi.Image.Image_Handle
+   is
+      Cache_Key : constant String :=
+        "__adi_mask__:" & Width'Image & Height'Image & ":" & URL;
+      Found     : constant Adi.Image.Image_Handle := Lookup_Image (Self, Cache_Key);
+   begin
+      if Found /= Adi.Image.Null_Image_Handle then
+         return Found;
+      end if;
+      declare
+         Own : constant Adi.Image.Image_Owner := Adi.Image.Silhouette (Img, Width, Height);
+      begin
+         if not Adi.Image.Is_Owned (Own) then
+            return Adi.Image.Null_Image_Handle;
+         end if;
+         Self.Image_Cache.Append
+           (New_Item =>
+              Cached_Image'(Src => To_Unbounded_String (Cache_Key),
+                            Img => Adi.Image.To_Handle (Own),
+                            Own => Own));
+         return Adi.Image.To_Handle (Own);
+      end;
+   end Mask_Silhouette;
+
    --  The color an element's currentColor is.
    function Current_Color_Of (Style : Resolved_Style) return Color_8 is
       R, G, B, A : Adi.SDL.Uint8;
@@ -3468,6 +3498,10 @@ package body Adi.Widget.Html_View is
         (Index_Type => Positive, Element_Type => Clip_Entry);
 
       Clips : Clip_Vectors.Vector;
+
+      --  Panels of elements with a mask-image, each followed by the
+      --  item its mask is drawn in, filled once the layout is final.
+      Masked : Node_Index_Vectors.Vector;
       --  The innermost clip open around the flow, or 0.
       Open_Clip : Natural := 0;
 
@@ -4713,6 +4747,125 @@ package body Adi.Widget.Html_View is
          X := X + Width;
       end Add_Image_Run;
 
+      --  An element with a mask-image paints its background through the
+      --  image's alpha: its panel, Panel, gives up its color to a
+      --  silhouette of the image in the item after it, sized by mask-size
+      --  and placed by mask-position in the panel's padding box. Nothing
+      --  is painted until the image has loaded.
+      procedure Fill_Mask (Panel : Positive) is
+         Style  : constant Resolved_Style := Ref (Result.Items (Panel).Style_Override).all;
+         Border : constant Edge_Pixels := Border_Edges (Style);
+         Outer  : constant Rectangle := Result.Items (Panel).Geometry;
+         Box    : constant Rectangle :=
+           (X      => Outer.X + Border.Left,
+            Y      => Outer.Y + Border.Top,
+            Width  => Pixel_Type'Max (0.0, Outer.Width - Border.Left - Border.Right),
+            Height => Pixel_Type'Max (0.0, Outer.Height - Border.Top - Border.Bottom));
+         URL   : constant String := Text_Of (Style.Mask_Image.URI);
+         Img   : constant Adi.Image.Image_Handle := Resolve_Image (Self, URL);
+         Scale : constant Pixel_Type := Pixel_Type'Max (0.01, Self.Content_Scale);
+         Font  : constant Pixel_Type := Local_Font_Size_Px (Style);
+         Iw, Ih, W, H : Pixel_Type := 0.0;
+
+         --  Where along an axis Free wide the image starts.
+         function Offset (V : Length_Value; Free : Pixel_Type) return Pixel_Type is
+           (Local_Length_To_Px (V, Container_Size => Free, Font_Size => Font));
+
+         function Keyword_Offset (K : Object_Position_Keyword; Free : Pixel_Type) return Pixel_Type is
+           (case K is
+               when Pos_Left | Pos_Top     => 0.0,
+               when Pos_Right | Pos_Bottom => Free,
+               when others                 => Free / 2.0);
+      begin
+         declare
+            P : Item renames Result.Items.Reference (Panel).Element.all;
+         begin
+            if P.Has_Style_Override then
+               declare
+                  Clear : Resolved_Style := Ref (P.Style_Override).all;
+               begin
+                  Clear.Background_Color := Default_Background;
+                  P.Style_Override := Intern (Clear);
+               end;
+            end if;
+         end;
+
+         if not Adi.Image.Is_Valid (Img) or else Box.Width <= 0.0 or else Box.Height <= 0.0 then
+            return;
+         end if;
+         Adi.Image.Get_Size (Img, Iw, Ih);
+         Iw := Iw * Scale;
+         Ih := Ih * Scale;
+         if Iw <= 0.0 or else Ih <= 0.0 then
+            return;
+         end if;
+
+         case Style.Mask_Size.Kind is
+            when Mask_Auto =>
+               W := Iw;
+               H := Ih;
+            when Mask_Contain | Mask_Cover =>
+               declare
+                  R : constant Pixel_Type :=
+                    (if Style.Mask_Size.Kind = Mask_Contain
+                     then Pixel_Type'Min (Box.Width / Iw, Box.Height / Ih)
+                     else Pixel_Type'Max (Box.Width / Iw, Box.Height / Ih));
+               begin
+                  W := Iw * R;
+                  H := Ih * R;
+               end;
+            when Mask_Lengths =>
+               declare
+                  M : Mask_Size_Value renames Style.Mask_Size;
+               begin
+                  if not M.Auto_Width then
+                     W := Local_Length_To_Px (M.Width, Container_Size => Box.Width, Font_Size => Font);
+                  end if;
+                  if not M.Auto_Height then
+                     H := Local_Length_To_Px (M.Height, Container_Size => Box.Height, Font_Size => Font);
+                  end if;
+                  if M.Auto_Width and then M.Auto_Height then
+                     W := Iw;
+                     H := Ih;
+                  elsif M.Auto_Width then
+                     W := H * Iw / Ih;
+                  elsif M.Auto_Height then
+                     H := W * Ih / Iw;
+                  end if;
+               end;
+         end case;
+         if W < 0.5 or else H < 0.5 then
+            return;
+         end if;
+
+         declare
+            P  : Object_Position_Value renames Style.Mask_Position;
+            DX : constant Pixel_Type :=
+              (if P.Kind = Keyword_Pos then Keyword_Offset (P.H_Keyword, Box.Width - W)
+               else Offset (P.X_Offset, Box.Width - W));
+            DY : constant Pixel_Type :=
+              (if P.Kind = Keyword_Pos then Keyword_Offset (P.V_Keyword, Box.Height - H)
+               else Offset (P.Y_Offset, Box.Height - H));
+            PW : constant Positive := Positive (Pixel_Type'Max (1.0, Pixel_Type'Rounding (W)));
+            PH : constant Positive := Positive (Pixel_Type'Max (1.0, Pixel_Type'Rounding (H)));
+            Sil : constant Adi.Image.Image_Handle := Mask_Silhouette (Self, URL, Img, PW, PH);
+         begin
+            if Adi.Image.Is_Valid (Sil) then
+               declare
+                  It       : Item := Make_Image (Any_Part, (Box.X + DX, Box.Y + DY, W, H), Sil, 1);
+                  Override : Resolved_Style := Panel_Style (Style, Zero_Edges);
+               begin
+                  Override.Background_Color := Default_Background;
+                  Override.Color := Style.Background_Color;
+                  Override.Object_Fit := Fit_Fill;
+                  It.Has_Style_Override := True;
+                  It.Style_Override := Intern (Override);
+                  Result.Items.Replace_Element (Panel + 1, It);
+               end;
+            end if;
+         end;
+      end Fill_Mask;
+
       function Clear_Side_Of (Mode : Clear_Kind) return Adi.HTML_Floats.Clear_Side is
         (case Mode is
             when Clear_None  => Adi.HTML_Floats.None,
@@ -5496,6 +5649,7 @@ package body Adi.Widget.Html_View is
             Float_Mark : constant Ada.Containers.Count_Type := Float_Ranges.Length;
             Shift_Mark : constant Ada.Containers.Count_Type := Shifts.Length;
             Clip_Mark  : constant Ada.Containers.Count_Type := Clips.Length;
+            Mask_Mark  : constant Ada.Containers.Count_Type := Masked.Length;
             Unloaded   : constant Natural := Natural (Unloaded_Images.Length);
             R         : Trial_Result;
          begin
@@ -5508,6 +5662,7 @@ package body Adi.Widget.Html_View is
             Float_Ranges.Set_Length (Float_Mark);
             Shifts.Set_Length (Shift_Mark);
             Clips.Set_Length (Clip_Mark);
+            Masked.Set_Length (Mask_Mark);
             List_Stack := Lists;
             --  Each once: an item nested in many measured ones repeats.
             for K in Unloaded + 1 .. Natural (Unloaded_Images.Length) loop
@@ -7394,6 +7549,12 @@ package body Adi.Widget.Html_View is
                                  It.Style_Override := Intern (Box_Style);
                                  Result.Items.Append (It);
                                  Block_Item_Index := Natural (Result.Items.Last_Index);
+                                 if Style.Mask_Image.Kind = Url_Image then
+                                    Result.Items.Append
+                                      (Make_Image (Any_Part, (0.0, 0.0, 0.0, 0.0),
+                                                   Adi.Image.Null_Image_Handle, 1));
+                                    Masked.Append (Block_Item_Index);
+                                 end if;
                                  if Style.Overflow_X /= Overflow_Visible
                                    or else Style.Overflow_Y /= Overflow_Visible
                                  then
@@ -8030,6 +8191,9 @@ package body Adi.Widget.Html_View is
       Flow_Items := Natural (Result.Items.Length);
       Lay_Out_Absolutes;
       Apply_Shifts;
+      for Panel of Masked loop
+         Fill_Mask (Panel);
+      end loop;
       Apply_Clips;
       Raise_Floats;
 

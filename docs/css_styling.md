@@ -1295,9 +1295,9 @@ rather than adding one beside it.
 A chain step is a slot of eight bytes — the rule it names, the
 `CSS_Property` that says how the value reads, and a four-byte value
 reference — where the aggregate for the same rule materialises a whole
-`Style_Rules`, 1,112 bytes on x86-64. A rule naming three properties, the
+`Style_Rules`, 1,192 bytes on x86-64. A rule naming three properties, the
 mean across the stylesheets in this repository, spends 24 bytes against
-1,112.
+1,192.
 
 The slots live in a fixed pool of `Max_Open_Chains` (8) buffers of
 `Max_Chain_Slots` (64) slots each, so the composer itself is 24 bytes and
@@ -1461,7 +1461,7 @@ Button_Class_Widget : constant Widget_Style :=
 ```
 
 A chain step is eight bytes, where the `Style_Rules` aggregate the same
-rule was written as materialises 1,112. A side longhand takes a step per
+rule was written as materialises 1,192. A side longhand takes a step per
 side it names, so `padding-right: 14px` emits `.Padding (Right, Px
 (14.0))` and leaves the other three edges to the cascade.
 
@@ -1910,9 +1910,10 @@ differ:
 | `@media` and other at-rules | reported and dropped, a block with what it nests | `@media` resolved against the view; `@layer` applied; the rest dropped |
 | What is dropped | reported (runtime warning, `css_to_ada.py` diagnostic) | dropped quietly: the CSS is written for browsers |
 | `inherit` | into parts only | from the parent element |
-| `display: table`, `inline-table`, `table-caption` | refused (runtime report, `html-view-only` diagnostic) | sized to content |
+| `display: table`, `inline-table`, `table-caption`, `contents` | refused (runtime report, `html-view-only` diagnostic) | sized to content; `contents` makes no box |
 | `float`, `clear` | refused, any value (runtime report, `html-view-only` diagnostic) | laid out |
 | `content` | refused, any value (runtime report, `html-view-only` diagnostic) | strings, for `::before` and `::after` |
+| `mask-image`, `mask-size`, `mask-position` | refused, any value (runtime report, `html-view-only` diagnostic) | the background painted through the image's alpha |
 
 A selector outside the widget grammar is reported and its rule dropped,
 so a feature the HTML view has and widgets do not never passes silently.

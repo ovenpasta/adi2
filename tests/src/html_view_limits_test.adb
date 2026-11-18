@@ -287,6 +287,43 @@ procedure Html_View_Limits_Test is
       New_Line;
    end Test_Grid_Limits;
 
+   --  A table of one row more than Max_Table_Rows, each 1px tall: the
+   --  rows laid out make the table that many pixels tall, so what
+   --  follows it starts there.
+   procedure Test_Table_Rows is
+      use type Adi.Core.Pixel_Type;
+      W : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+      Page : Unbounded_String := To_Unbounded_String
+        ("<style>body { margin: 0; } tr { height: 1px; }"
+         & " b { display: block; height: 1px; background: rgb(1, 2, 3); }</style><table>");
+      Below : Adi.Core.Pixel_Type := -1.0;
+   begin
+      Put_Line ("Test: table rows");
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
+      Append (Page, (Adi.Widget.Html_View.Max_Table_Rows + 1) * "<tr></tr>");
+      Append (Page, "</table><b></b>");
+      Adi.Widget.Html_View.Set_HTML (W, To_String (Page));
+      Adi.Widget.Build_Items (+W);
+      for I in 1 .. Adi.Widget.Html_View.Testing.Document_Item_Count (W) loop
+         declare
+            It : constant Adi.Widget.Item := Adi.Widget.Html_View.Testing.Document_Item (W, I);
+         begin
+            if Adi.Widget."=" (It.Kind, Adi.Widget.Panel_Item)
+              and then It.Has_Style_Override
+              and then Adi.CSS_Styles."="
+                (Adi.Resolved_Styles.Ref (It.Style_Override).Background_Color,
+                 Adi.CSS_Styles.RGB (1, 2, 3))
+            then
+               Below := It.Geometry.Y;
+            end if;
+         end;
+      end loop;
+      Assert (abs (Below - Adi.Core.Pixel_Type (Adi.Widget.Html_View.Max_Table_Rows)) < 0.5,
+              "Max_Table_Rows rows are laid out, not one more:" & Below'Image);
+      New_Line;
+   end Test_Table_Rows;
+
    --  Custom properties by the hundred thousand.
    procedure Test_Tiny_Properties is
       W : constant Adi.Widget.Html_View.Html_View_Handle :=
@@ -338,6 +375,7 @@ begin
    Start_Suite ("HTML view limits test");
    Test_Large_Documents;
    Test_Grid_Limits;
+   Test_Table_Rows;
    Test_Tiny_Properties;
    Finish;
 end Html_View_Limits_Test;

@@ -7,11 +7,11 @@ adi-css_calc:adi-css_calc.adb:-	32	static	own
 adi-css_calc:adi-css_calc.adb:/	32	static	own
 adi-css_calc:adi-css_calc.adb:Append_Infix	224	static	own
 adi-css_calc:adi-css_calc.adb:Append_Key	208	static	own
-adi-css_calc:adi-css_calc.adb:Calc	384	static	own
+adi-css_calc:adi-css_calc.adb:Calc	432	static	own
 adi-css_calc:adi-css_calc.adb:Checked	32	static	own
 adi-css_calc:adi-css_calc.adb:Clamp	96	static	own
 adi-css_calc:adi-css_calc.adb:Copy	128	static	own
-adi-css_calc:adi-css_calc.adb:Css_Calc	64	static	own
+adi-css_calc:adi-css_calc.adb:Css_Calc	48	static	own
 adi-css_calc:adi-css_calc.adb:Dimension	192	static	own
 adi-css_calc:adi-css_calc.adb:Eval	224	static	own
 adi-css_calc:adi-css_calc.adb:Evaluate	80	static	own
@@ -68,7 +68,7 @@ adi-css_parser:a-convec.adb:Insert	128	dynamic	other
 adi-css_parser:a-convec.adb:Insert	160	dynamic	other
 adi-css_parser:a-convec.adb:Insert	384	dynamic	other
 adi-css_parser:a-convec.adb:Insert	400	dynamic	other
-adi-css_parser:adi-css_parser.adb:Add	48	static	own
+adi-css_parser:adi-css_parser.adb:Add	32	static	own
 adi-css_parser:adi-css_parser.adb:Append	16	static	own
 adi-css_parser:adi-css_parser.adb:Apply	224	static	own
 adi-css_parser:adi-css_parser.adb:Apply_Binding	304	dynamic,bounded	own
@@ -198,7 +198,7 @@ adi-css_parser:adi-css_parser.adb:Reapply_Bindings	288	dynamic,bounded	own
 adi-css_parser:adi-css_parser.adb:Release	48	static	own
 adi-css_parser:adi-css_parser.adb:Reload_If_Changed	160	dynamic	own
 adi-css_parser:adi-css_parser.adb:Report	16	static	own
-adi-css_parser:adi-css_parser.adb:Resolve_Var_References#1	320	dynamic	own
+adi-css_parser:adi-css_parser.adb:Resolve_Var_References#1	928	dynamic	own
 adi-css_parser:adi-css_parser.adb:Resolve_Var_References#2	48	static	own
 adi-css_parser:adi-css_parser.adb:Resolve_Variable_Map	416	static	own
 adi-css_parser:adi-css_parser.adb:Restyle	144	dynamic,bounded	own
@@ -390,13 +390,13 @@ adi-line_breaks:adi-line_breaks.adb:Has_Break	32	static	own
 adi-line_breaks:adi-line_breaks.adb:Next_Break	48	static	own
 adi-widget-html_view:<built-in>:list_marker_run_#SR	832	dynamic	other
 adi-widget-html_view:<built-in>:node_#SR	880	dynamic	other
+adi-widget-html_view:a-convec.adb:4xnn	160	dynamic	other
 adi-widget-html_view:a-convec.adb:Insert	128	dynamic	other
 adi-widget-html_view:a-convec.adb:Insert	128	dynamic	other
 adi-widget-html_view:a-convec.adb:Insert	128	dynamic	other
 adi-widget-html_view:a-convec.adb:Insert	128	dynamic	other
 adi-widget-html_view:a-convec.adb:Insert	128	dynamic	other
 adi-widget-html_view:a-convec.adb:Insert	128	dynamic	other
-adi-widget-html_view:a-convec.adb:Insert	160	dynamic	other
 adi-widget-html_view:a-convec.adb:Insert	160	dynamic	other
 adi-widget-html_view:a-convec.adb:Insert	160	dynamic	other
 adi-widget-html_view:a-convec.adb:Insert	384	dynamic	other
@@ -546,7 +546,7 @@ adi-widget-html_view:adi-widget-html_view.adb:Layout_Flex_Container	2256	dynamic
 adi-widget-html_view:adi-widget-html_view.adb:Layout_Grid_Container	2976	dynamic	own
 adi-widget-html_view:adi-widget-html_view.adb:Layout_Inline_Element	2576	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Layout_Node	6928	dynamic,bounded	own
-adi-widget-html_view:adi-widget-html_view.adb:Layout_Table_Container	18736	dynamic	own
+adi-widget-html_view:adi-widget-html_view.adb:Layout_Table_Container	13568	dynamic	own
 adi-widget-html_view:adi-widget-html_view.adb:Lift	224	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Line_End	32	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Line_Height_In	128	static	own
@@ -624,7 +624,7 @@ adi-widget-html_view:adi-widget-html_view.adb:Resolve_List_Item_Number	384	stati
 adi-widget-html_view:adi-widget-html_view.adb:Resolve_List_Marker	1120	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Resolve_Margin_Edges	112	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Resolve_Name	736	dynamic	own
-adi-widget-html_view:adi-widget-html_view.adb:Resolve_Text	320	dynamic	own
+adi-widget-html_view:adi-widget-html_view.adb:Resolve_Text	336	dynamic	own
 adi-widget-html_view:adi-widget-html_view.adb:Resolved_Rules	1488	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Set_Content_Scale#1	48	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Set_Content_Scale#2	64	static	own

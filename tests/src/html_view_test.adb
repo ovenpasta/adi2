@@ -3464,6 +3464,26 @@ procedure Html_View_Test is
                  "a value past the length cap is invalid:" & Panel (4, 5, 6).Width'Image);
       end;
 
+      --  A value exactly Max_Custom_Length long, a length padded with
+      --  decimals, is valid: the width takes it (37), not the fallback
+      --  (44). One character more is invalid: the fallback. A width that
+      --  read neither would be auto, the view's 600.
+      declare
+         Head : constant String := "calc(37.";
+         Tail : constant String := "px)";
+         CSS  : Unbounded_String := To_Unbounded_String (".e { --x: " & Head);
+      begin
+         Append (CSS, (Adi.Widget.Html_View.Max_Custom_Length - Head'Length - Tail'Length) * '0');
+         Append (CSS, Tail & "; --y: var(--x); --z: var(--x)0; }"
+                 & " .e .a { width: var(--y, 44px); background: rgb(4, 5, 6); }"
+                 & " .e .b { width: var(--z, 44px); background: rgb(7, 8, 9); }");
+         Load (To_String (CSS), "<div class='e'><div class='a box'></div><div class='b box'></div></div>");
+         Assert (Near (Panel (4, 5, 6).Width, 37.0),
+                 "a value at the length cap is valid:" & Panel (4, 5, 6).Width'Image);
+         Assert (Near (Panel (7, 8, 9).Width, 44.0),
+                 "one past it is invalid:" & Panel (7, 8, 9).Width'Image);
+      end;
+
       --  Chains: each name's value is the next's, the last a length.
       declare
          function Chain (Class : String; Names : Positive; Fallback : String) return String is
@@ -3522,6 +3542,18 @@ procedure Html_View_Test is
                  and then Fits, "a short replacement fits");
          Assert (Adi.CSS_Parser.Substitute_Vars ("var(--a)var(--a)", Values, Fits) = ""
                  and then not Fits, "one past Max_Var_Length does not");
+         Assert (Adi.CSS_Parser.Substitute_Vars (To_String (Adi.CSS_Parser.Max_Var_Length * 'x'),
+                                                 Values, Fits)'Length
+                   = Adi.CSS_Parser.Max_Var_Length
+                 and then Fits, "text exactly Max_Var_Length long, naming no var(), fits");
+         Values.Include ("--l", Adi.CSS_Parser.Max_Var_Length * 'x');
+         Assert (Adi.CSS_Parser.Substitute_Vars ("var(--l)", Values, Fits)'Length
+                   = Adi.CSS_Parser.Max_Var_Length
+                 and then Fits, "a replacement exactly Max_Var_Length long fits");
+         Assert (Adi.CSS_Parser.Substitute_Vars ("var(--l)y", Values, Fits) = ""
+                 and then not Fits, "one character more does not");
+         Assert (Adi.CSS_Parser.Substitute_Vars (To_String (Values ("--l") & "y"), Values, Fits) = ""
+                 and then not Fits, "nor does text that long to start with");
          for K in 1 .. 10_000 loop
             Append (Refs, "var(--a)");
          end loop;

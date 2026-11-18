@@ -249,5 +249,56 @@ begin
               "a function name four million letters long is refused");
    end;
 
+   --  Fills the table, which is never emptied: last.
+   Section ("the table holds Max_Nodes");
+   declare
+      L      : Length_Value;
+      K      : Natural := 0;
+      Filled : Boolean := True;
+
+      --  A new expression of Terms + 1 leaves, 2 * Terms + 1 nodes.
+      function Fresh (Terms : Positive) return String is
+         R : Unbounded_String;
+      begin
+         K := K + 1;
+         R := To_Unbounded_String ("calc(" & K'Image (2 .. K'Image'Last) & "px");
+         for T in 1 .. Terms loop
+            Append (R, (case T mod 3 is when 1 => " + 1%", when 2 => " + 1em", when others => " + 1rem"));
+         end loop;
+         Append (R, ")");
+         return To_String (R);
+      end Fresh;
+
+      --  Fresh (Terms) is kept, taking its nodes.
+      function Takes (Terms : Positive) return Boolean is
+         Before : constant Natural := Node_Count;
+      begin
+         return Parse (Fresh (Terms), L) and then Node_Count = Before + 2 * Terms + 1;
+      end Takes;
+
+      Kept : constant Length_Value := Read ("calc(100% - 7px)");
+   begin
+      while Filled and then Max_Nodes - Node_Count > 7 loop
+         Filled := Takes (1);
+      end loop;
+      if Max_Nodes - Node_Count = 6 then
+         Filled := Filled and then Takes (1);
+      end if;
+      Assert (Filled and then Max_Nodes - Node_Count in 3 | 5 | 7,
+              "3, 5 or 7 nodes left:" & Natural'(Max_Nodes - Node_Count)'Image);
+      declare
+         Left  : constant Natural := Max_Nodes - Node_Count;
+         Terms : constant Positive := (Left - 1) / 2;
+      begin
+         Assert (not Parse (Fresh (Terms + 1), L) and then Node_Count = Max_Nodes - Left,
+                 "an expression past what is left is refused whole");
+         Assert (Takes (Terms) and then Node_Count = Max_Nodes,
+                 "one reaching Max_Nodes is kept");
+      end;
+      Assert (not Parse (Fresh (1), L) and then Node_Count = Max_Nodes,
+              "once full, a new one is refused");
+      Assert (Read ("calc(100% - 7px)") = Kept, "and one kept before still reads");
+   end;
+
    Finish;
 end Css_Calc_Test;

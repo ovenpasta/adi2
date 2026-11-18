@@ -54,11 +54,9 @@ BUILD_TREE = ROOT / "obj" / "stack_usage"
 MAX_FRAME = 16 * 1024
 
 #  Frames known to be past it, each at most this large. Layout_Document
-#  is active once per layout, Customs_Of once at a time, and
-#  Layout_Table_Container once per table nested within Html_View.Max_Depth.
+#  is active once per layout, Customs_Of once at a time.
 LARGE_FRAMES = {
     "adi-widget-html_view:adi-widget-html_view.adb:Layout_Document": 70704,
-    "adi-widget-html_view:adi-widget-html_view.adb:Layout_Table_Container": 18736,
     "adi-widget-html_view:adi-widget-html_view.adb:Customs_Of": 17072,
 }
 

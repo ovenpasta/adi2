@@ -11,6 +11,7 @@ with Ada.Strings.Hash;
 with Ada.Strings.Unbounded;
 with Ada.Unchecked_Conversion;
 with Interfaces;
+with Adi.Capped;
 
 package body Adi.CSS_Calc is
 
@@ -22,10 +23,12 @@ package body Adi.CSS_Calc is
       Hash            => Ada.Strings.Hash,
       Equivalent_Keys => "=");
 
-   Nodes : Node_Vectors.Vector;
+   package Node_Tables is new Adi.Capped.Vectors (Node_Vectors, Max_Nodes);
+
+   Nodes : Node_Tables.Capped_Vector;
    Roots : Root_Maps.Map;
 
-   function Node_Count return Natural is (Natural (Nodes.Length));
+   function Node_Count return Natural is (Nodes.Length);
 
    function Is_Math_Function (Text : String) return Boolean is
       T : constant String :=
@@ -271,7 +274,7 @@ package body Adi.CSS_Calc is
          use Ada.Strings.Unbounded;
          Text : Unbounded_String := To_Unbounded_String ("calc");
       begin
-         Append_Infix (Text, Nodes, Valid_Id (L));
+         Append_Infix (Text, Nodes.Contents, Valid_Id (L));
          --  A sum is already parenthesised.
          if Element (Text, 5) /= '(' then
             Insert (Text, 5, "(");
@@ -418,19 +421,21 @@ package body Adi.CSS_Calc is
       declare
          K     : constant String := Key (E.Tree, R);
          Found : constant Root_Maps.Cursor := Roots.Find (K);
-         Base  : constant Natural := Natural (Nodes.Length);
+         Base  : constant Natural := Nodes.Length;
+         Moved : Node_Vectors.Vector;
       begin
          if Root_Maps.Has_Element (Found) then
             return (Amount => Float (Root_Maps.Element (Found)), Unit => Calc);
-         elsif Base + Natural (E.Tree.Length) > Max_Nodes then
-            raise Constraint_Error with "calc(): the expression table is full";
          end if;
          for N of E.Tree loop
-            Nodes.Append
+            Moved.Append
               ((N with delta
                   Left  => (if N.Left = 0 then 0 else N.Left + Base),
                   Right => (if N.Right = 0 then 0 else N.Right + Base)));
          end loop;
+         if not Nodes.Append (Moved) then
+            raise Constraint_Error with "calc(): the expression table is full";
+         end if;
          Roots.Insert (K, Base + R);
          return (Amount => Float (Base + R), Unit => Calc);
       end;

@@ -3,7 +3,9 @@
 Caps on input and work, by the package that enforces them. Each is a
 named constant under a `Limits` heading in that package's spec, which
 holds the authoritative value and comment
-([coding conventions](coding_conventions.md#limits)).
+([coding conventions](coding_conventions.md#limits)). A vector or string
+capped by one is an `Adi.Capped` instance, which refuses an append past
+it whole.
 
 ## `Adi.HTML_Selectors`
 

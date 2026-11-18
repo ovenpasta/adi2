@@ -21,6 +21,7 @@ with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ada.Text_IO;
 with Ada.Unchecked_Deallocation;
 
+with Adi.Capped;
 with Adi.CSS_Calc;
 with Adi.CSS_Styles;    use Adi.CSS_Styles;
 with Adi.Log;
@@ -5053,28 +5054,26 @@ package body Adi.CSS_Parser is
       Limit : Natural;
       Fits  : out Boolean) return String
    is
-      Current   : Unbounded_String := To_Unbounded_String (CSS);
+      package Capped_Text is new Adi.Capped.Strings (Limit);
+
+      Current : Capped_Text.Capped_String;
    begin
-      Fits := CSS'Length <= Limit;
+      Fits := Current.Append (CSS);
       if not Fits then
          return "";
       end if;
       for Iteration in 1 .. Max_Var_Passes loop
          declare
-            Input   : constant String := To_String (Current);
-            Output  : Unbounded_String;
+            Input   : constant String := Current.To_String;
+            Output  : Capped_Text.Capped_String;
             I       : Positive := Input'First;
             Changed : Boolean := False;
 
             --  Output with Piece after it, while within Limit.
             function Add (Piece : String) return Boolean is
             begin
-               if Piece'Length > Limit - Length (Output) then
-                  Fits := False;
-                  return False;
-               end if;
-               Append (Output, Piece);
-               return True;
+               Fits := Output.Append (Piece);
+               return Fits;
             end Add;
          begin
             while I <= Input'Last loop
@@ -5146,7 +5145,7 @@ package body Adi.CSS_Parser is
             exit when not Changed;
          end;
       end loop;
-      return To_String (Current);
+      return Current.To_String;
    end Resolve_Var_References;
 
    function Resolve_Var_References

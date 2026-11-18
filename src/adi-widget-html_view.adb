@@ -16,6 +16,7 @@ with Ada.Strings.UTF_Encoding.Wide_Wide_Strings;
 with Adi.Clock;
 with Adi.Line_Breaks;
 with Adi.CSS_Styles;        use Adi.CSS_Styles;
+with Adi.Capped;
 with Adi.CSS_Calc;
 with Adi.HTML_Floats;
 with Adi.Heap_Arrays;
@@ -42,6 +43,19 @@ package body Adi.Widget.Html_View is
      (Flex_Line_Range, Flex_Line_Array, (others => <>));
    package Heap_Grid_Infos is new Adi.Heap_Arrays
      (Grid_Child_Info, Grid_Child_Info_Array, (others => <>));
+
+   --  A custom property's resolved value.
+   package Custom_Values is new Adi.Capped.Strings (Max_Custom_Length);
+
+   --  A table's rows, as layout reads them. Here rather than in the
+   --  layout, whose frame would hold the instance's dispatch table.
+   type Row_Record is record
+      Element : Positive;
+      Style   : Resolved_Style;
+   end record;
+
+   package Row_Vectors is new Ada.Containers.Vectors (Positive, Row_Record);
+   package Row_Lists is new Adi.Capped.Vectors (Row_Vectors, Max_Table_Rows);
 
    --  A & B, built on the heap: either may be as long as its page.
    function Joined (A, B : String) return String is
@@ -1518,7 +1532,7 @@ package body Adi.Widget.Html_View is
         (Text : String; Level : Natural; Reach : in out Natural; OK : out Boolean)
          return String
       is
-         Result : Unbounded_String;
+         Result : Custom_Values.Capped_String;
          I      : Natural := Text'First;
       begin
          if Level > Max_Custom_Depth then
@@ -1565,7 +1579,10 @@ package body Adi.Widget.Html_View is
                      Value   : constant String := Resolve_Name (Name, Level, Reach, Name_OK);
                   begin
                      if Name_OK then
-                        Append (Result, Value);
+                        if not Result.Append (Value) then
+                           OK := False;
+                           return "";
+                        end if;
                      elsif Has_Fallback and then not Too_Deep then
                         declare
                            Fallback_OK : Boolean;
@@ -1574,11 +1591,10 @@ package body Adi.Widget.Html_View is
                                (Ada.Strings.Fixed.Trim (Text (Comma + 1 .. J - 2), Ada.Strings.Both),
                                 Level + 1, Reach, Fallback_OK);
                         begin
-                           if not Fallback_OK then
+                           if not Fallback_OK or else not Result.Append (Fallback) then
                               OK := False;
                               return "";
                            end if;
-                           Append (Result, Fallback);
                         end;
                      else
                         OK := False;
@@ -1587,16 +1603,14 @@ package body Adi.Widget.Html_View is
                   end;
                   I := J;
                end;
-            else
-               Append (Result, Text (I));
+            elsif Result.Append (Text (I)) then
                I := I + 1;
-            end if;
-            if Length (Result) > Max_Custom_Length then
+            else
                OK := False;
                return "";
             end if;
          end loop;
-         return To_String (Result);
+         return Result.To_String;
       end Resolve_Text;
 
       --  The element's value for Name: declared here, resolved, else the
@@ -6822,11 +6836,6 @@ package body Adi.Widget.Html_View is
          Measuring : constant Boolean := Flow.Sizing /= Normal_Sizing;
          Pct_Base : constant Pixel_Type := (if Measuring then 0.0 else Avail);
 
-         type Row_Record is record
-            Element : Positive;
-            Style   : Resolved_Style;
-         end record;
-
          type Cell_Record is record
             Element          : Positive;
             Row_Element      : Positive;
@@ -6838,16 +6847,14 @@ package body Adi.Widget.Html_View is
             Content_H        : Pixel_Type := 0.0;
          end record;
 
-         package Row_Vectors is new Ada.Containers.Vectors (Positive, Row_Record);
          package Cell_Vectors is new Ada.Containers.Vectors (Positive, Cell_Record);
 
          --  The grid within the Max_Table_* limits.
          Max_Span       : constant := Max_Table_Span;
          Max_Columns    : constant := Max_Table_Columns;
-         Max_Rows       : constant := Max_Table_Rows;
          Max_Grid_Cells : constant := Max_Table_Cells;
 
-         Rows     : Row_Vectors.Vector;
+         Rows     : Row_Lists.Capped_Vector;
          Cells    : Cell_Vectors.Vector;
          Captions : Node_Index_Vectors.Vector;
          Spacing  : Pixel_Type := 0.0;
@@ -6867,8 +6874,10 @@ package body Adi.Widget.Html_View is
          procedure Add_Row (Element : Positive; Group_Style : Resolved_Style) is
             S : constant Resolved_Style := Element_Style (Element, Group_Style);
          begin
-            if S.Display /= Display_None and then Natural (Rows.Length) < Max_Rows then
-               Rows.Append (Row_Record'(Element => Element, Style => S));
+            if S.Display /= Display_None then
+               if not Rows.Append (Row_Record'(Element => Element, Style => S)) then
+                  null;  --  Past Max_Table_Rows: not laid out.
+               end if;
             end if;
          end Add_Row;
 
@@ -6927,12 +6936,12 @@ package body Adi.Widget.Html_View is
          --  Cells on the grid: each takes the first column its row has
          --  free, and holds the rows and columns it spans.
          declare
-            Row_Count : constant Natural := Natural (Rows.Length);
+            Row_Count : constant Natural := Rows.Length;
             type Bool_Grid is array (Positive range <>, Positive range <>) of Boolean;
             Max_Cols  : Natural := 0;
          begin
             --  Columns can be no more than the widest row's spans.
-            for R of Rows loop
+            for R of Rows.Contents loop
                declare
                   Row_Node : constant Node := Self.Nodes (R.Element);
                   Total    : Natural := 0;
@@ -7030,7 +7039,7 @@ package body Adi.Widget.Html_View is
 
          declare
             Col_Count : Natural := 0;
-            Row_Count : constant Natural := Natural (Rows.Length);
+            Row_Count : constant Natural := Rows.Length;
          begin
             for C of Cells loop
                Col_Count := Natural'Max (Col_Count, C.Col + C.Col_Span - 1);

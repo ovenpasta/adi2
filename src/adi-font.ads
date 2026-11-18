@@ -13,6 +13,14 @@ package Adi.Font is
 
    Default_Font_Size_Px : constant Float := Default_Font_Size.Amount;
 
+   ----------------------------------------------------------------------
+   --  Limits. Listed in docs/limits.md.
+   ----------------------------------------------------------------------
+
+   --  The size a face opens at: Make_Attributes and Quantize_Size take a
+   --  larger one as this.
+   Max_Font_Size_Px : constant := 2048.0;
+
    --  SDL aligns wrapped lines three ways, and only per font.
    type Wrap_Alignment is (Wrap_Left, Wrap_Center, Wrap_Right);
 
@@ -231,7 +239,8 @@ package Adi.Font is
    --  Before Font measures or draws Content: when Content holds a
    --  character Font has no glyph for, the platform's coverage faces
    --  (CJK, symbols, wide-coverage sans) become its fallbacks, at its
-   --  size and style, once. ASCII Content returns at once.
+   --  size and style, once. ASCII Content returns at once. A coverage
+   --  face stays open while a face holds it, and closes after the last.
    procedure Cover (Font : TTF_Font_Access; Content : String);
 
    --  The face Attrs opens, measured once, when first asked, and kept
@@ -384,6 +393,7 @@ private
    function Face_Last_Used (Font : TTF_Font_Access) return Natural;
    function Has_Natural_Skip (Font : TTF_Font_Access) return Boolean;
    function Face_Covered (Font : TTF_Font_Access) return Boolean;
+   function Coverage_Faces_Open return Natural;
 
    --  Drops a name from the registry, so a test can put back the state
    --  a section before it changed. Registration is one-way for an

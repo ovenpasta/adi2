@@ -15,6 +15,7 @@ project Tests is
       "text_layout_test",
       "text_overflow_test",
       "html_view_test",
+      "html_view_limits_test",
       "texture_view_test",
       "html_view_snapshot_test",
       "html_view_golden_test",

@@ -507,7 +507,7 @@ A corner longhand takes one length.
 | Property | Values | Example |
 |----------|--------|---------|
 | `font-family` | comma-separated names, the thirteen CSS generic families among them | `font-family: "Open Sans", sans-serif;` |
-| `font-size` | length | `font-size: 16px;` |
+| `font-size` | length; text draws at `Adi.Font.Max_Font_Size_Px` at most ([limits](limits.md)) | `font-size: 16px;` |
 | `font-weight` | `100`–`900`, `thin`, `extra-light`, `light`, `normal`, `medium`, `semi-bold`, `bold`, `extra-bold`, `black` | `font-weight: 700;` |
 | `font-style` | `normal`, `italic`, `oblique` | `font-style: italic;` |
 | `text-align` | `left`, `right`, `center`, `justify`, `start`, `end` | `text-align: center;` |

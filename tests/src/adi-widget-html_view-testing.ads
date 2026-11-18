@@ -26,4 +26,29 @@ package Adi.Widget.Html_View.Testing is
      (H : Html_View_Handle; I : Positive) return Rectangle;
    function Document_Link_Href (H : Html_View_Handle; I : Positive) return String;
 
+   --  Custom property sets the last cascade made, the initial one with
+   --  them.
+   function Custom_Set_Count (H : Html_View_Handle) return Natural;
+
+   --  The most characters, names and values, any of those sets holds.
+   function Largest_Custom_Set (H : Html_View_Handle) return Natural;
+   --  What all of them hold together.
+   function Custom_Total_Bytes (H : Html_View_Handle) return Natural;
+   --  What the view counts all of them as holding, and the first set's
+   --  bytes, the initial one.
+   function Counted_Custom_Total (H : Html_View_Handle) return Natural;
+   function Initial_Custom_Bytes (H : Html_View_Handle) return Natural;
+   --  The most properties any of them holds.
+   function Largest_Custom_Set_Entries (H : Html_View_Handle) return Natural;
+
+   --  Images the view holds: all of them, those it derived (inline SVGs
+   --  and mask silhouettes), and the pixels of its silhouettes.
+   function Image_Cache_Count (H : Html_View_Handle) return Natural;
+   function Derived_Image_Count (H : Html_View_Handle) return Natural;
+   function Mask_Pixel_Count (H : Html_View_Handle) return Natural;
+
+   --  Declarations naming a var() kept read, by what they read once
+   --  replaced.
+   function Declaration_Cache_Count (H : Html_View_Handle) return Natural;
+
 end Adi.Widget.Html_View.Testing;

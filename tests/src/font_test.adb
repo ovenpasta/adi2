@@ -1300,12 +1300,66 @@ begin
                Test_Support.Assert
                  (Adi.Font.Testing.Covered (Again) and then Width (Again) = Covered_W,
                   "and is covered by its first text that needs it");
+
+               --  Pinned, the face keeps its fallbacks open through a
+               --  sweep, and draws from them; let go, both close.
+               Adi.Font.Pin_Face (Again);
+               Sweep;
+               Test_Support.Assert
+                 (Adi.Font.Testing.Resident (Again)
+                  and then Adi.Font.Testing.Coverage_Faces_Open > 0
+                  and then Width (Again) = Covered_W,
+                  "a held face's fallbacks stay open");
+               Adi.Font.Unpin_Face (Again);
+               Sweep;
+               Test_Support.Assert
+                 (not Adi.Font.Testing.Resident (Again)
+                  and then Adi.Font.Testing.Coverage_Faces_Open = 0,
+                  "and close with the last face holding them:"
+                  & Adi.Font.Testing.Coverage_Faces_Open'Image);
             end;
          end;
+
+         --  Faces of many sizes, each covered: their fallbacks go with
+         --  them.
+         Adi.Font.Set_Face_Budget (Adi.Font.Default_Face_Budget);
+         for K in 1 .. 30 loop
+            Adi.Font.Cover (Face (Family, 5, 10.0 + Float (K)), Han);
+         end loop;
+         Test_Support.Assert
+           (Adi.Font.Testing.Coverage_Faces_Open >= 30,
+            "each size covered opens its own fallbacks:"
+            & Adi.Font.Testing.Coverage_Faces_Open'Image);
+         Drain;
+         Test_Support.Assert
+           (Adi.Font.Testing.Coverage_Faces_Open = 0,
+            "which close as the faces are evicted:"
+            & Adi.Font.Testing.Coverage_Faces_Open'Image);
          Adi.Font.Set_Face_Budget (Adi.Font.Default_Face_Budget);
       else
          Put_Line ("  (no CJK face here; coverage check skipped)");
       end if;
+   end;
+
+   --  A size past Max_Font_Size_Px opens at it.
+   declare
+      Family : constant Font_Handle := Adi.Font.Load (Probe_Path);
+      Huge   : constant Adi.Font.Font_Attributes :=
+        Adi.Font.Make_Attributes
+          (Family     => Family,
+           Size       => 1.0E30,
+           Weight     => Weight_Normal,
+           Style      => Style_Normal,
+           Decoration => Decoration_None);
+   begin
+      Test_Support.Assert
+        (Huge.Size = Adi.Font.Max_Font_Size_Px
+         and then Adi.Font.Quantize_Size (1.0E30) = Adi.Font.Quantize_Size (Adi.Font.Max_Font_Size_Px)
+         and then Adi.Font.Quantize_Size (Float'Last) = Adi.Font.Quantize_Size (Adi.Font.Max_Font_Size_Px),
+         "a huge font size is taken as Max_Font_Size_Px:" & Huge.Size'Image);
+      Test_Support.Assert (Face (Family, 0, 1.0E30) /= null, "and a face opens at it");
+      Drain;
+      Adi.Font.Set_Face_Budget (Adi.Font.Default_Face_Budget);
    end;
 
    Test_Support.Finish;

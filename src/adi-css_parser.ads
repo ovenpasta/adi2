@@ -27,11 +27,29 @@ package Adi.CSS_Parser is
       Equivalent_Keys => "=",
       "="             => Ada.Strings.Unbounded."=");
 
+   ----------------------------------------------------------------------
+   --  Limits. Listed in docs/limits.md.
+   ----------------------------------------------------------------------
+
+   --  A document value with its var()s replaced: past it, Substitute_Vars
+   --  stops and reports it does not fit.
+   Max_Var_Length : constant := 65_536;
+   --  Passes that replace var()s brought in by a replacement: what is
+   --  left after them stays as written.
+   Max_Var_Passes : constant := 10;
+   --  Characters of a sheet's text a report quotes: the rest is cut,
+   --  shown as "...".
+   Max_Report_Quote : constant := 200;
+
    --  Text with each var() in it replaced by Values' value for its name,
    --  else by its fallback; one with neither stays as written. A value
-   --  that names others is replaced in turn, ten deep at most.
+   --  that names others is replaced in turn, Max_Var_Passes deep. Fits
+   --  False, with "" returned, once the text would pass Max_Var_Length:
+   --  the replacing stops there.
    function Substitute_Vars
-     (Text : String; Values : Custom_Property_Maps.Map) return String;
+     (Text   : String;
+      Values : Custom_Property_Maps.Map;
+      Fits   : out Boolean) return String;
 
    --  A declaration as written, its !important dropped.
    type Declaration is record

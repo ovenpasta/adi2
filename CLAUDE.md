@@ -14,6 +14,7 @@ Before making changes, read the relevant documentation. Do not guess at APIs or 
 | Architecture & core components | `docs/architecture.md` |
 | Handle ownership model (stores, handles, borrow, lifecycle) | `docs/handle_ownership.md` |
 | Coding conventions | `docs/coding_conventions.md` |
+| Limits on input and work (depths, budgets, cache sizes) and their owners | `docs/limits.md` |
 | CSS styling (selectors, properties, runtime API, code generation) | `docs/css_styling.md` |
 | XML UI system (declarative widgets, code generation, components) | `docs/xml_ui_system.md` |
 | Internal style-storage optimization (interning/prepared rules/global memo/resolved-style store) | `docs/style_storage_optimization.md` |
@@ -171,6 +172,7 @@ Incremental build for examples: `tools/generate_example_bundles.sh`. Full refere
 - **Widget_Style** fluent builder: `From(base).On(When_State(...), style).Build`
 - **Hierarchy calls** (`Add_Child`, `Set_Root`, `Add_Overlay`, `Add_Page`) take `Widget_Handle`; `+` widens a typed handle
 - **Callbacks** use named access types; `'Unrestricted_Access` required for local subprograms
+- **Limits** (depths, budgets, cache sizes) are named constants in the spec of the package that enforces them, listed in `docs/limits.md`; never literals
 
 ## Common Pitfalls
 
@@ -226,7 +228,7 @@ Existing hand-crafted binding modules:
 
 ## Adi Runtime Introspection
 
-`tools/adi_mcp_server.py --cli` inspects a **running** Adi application. It needs the app to call `Adi.MCP.Initialize` and a `development` build profile; release and validation profiles get a no-op stub. Every platform is supported. The IPC directory is `adi_mcp` inside the system temp directory: `TMPDIR`, else `TEMP`, else `TMP`, else `/tmp` (`C:\Windows\Temp` on Windows). The app and the server resolve it the same way.
+`tools/adi_mcp_server.py --cli` inspects a **running** Adi application. It needs the app to call `Adi.MCP.Initialize` and a `development` build profile; release and validation profiles get a no-op stub. Every platform is supported. The IPC directory is `adi_mcp-<uid>`, the user's own at mode 0700, inside the system temp directory: `TMPDIR`, else `TEMP`, else `TMP`, else `/tmp` (on Windows, `adi_mcp` in the user's temp directory, `C:\Windows\Temp` when none is set). The app and the server resolve it the same way.
 
 ```bash
 python3 tools/adi_mcp_server.py --cli --pid <PID> perf_stats
@@ -260,9 +262,9 @@ Each tool below is a subcommand of the same name. `--cli --help` lists them; `--
 | `css_values(id, path, part)` | Resolved CSS values for a widget part |
 | `quit_app()` | Ask the application to exit |
 
-Communication uses file-based IPC via `/tmp/adi_mcp/<PID>/`. Each request carries a unique `req_id` for correlation. See `docs/mcp.md` for setup and usage.
+Communication uses file-based IPC via `$TMPDIR/adi_mcp-<uid>/<PID>/`. Each request carries a unique `req_id` for correlation. See `docs/mcp.md` for setup and usage.
 
-Pass `--pid` whenever more than one Adi application is running — auto-discovery lists the candidates and refuses rather than guessing. `/tmp/adi_mcp/` is shared between applications, so never remove anything under it but the directory of a PID you started.
+Pass `--pid` whenever more than one Adi application is running — auto-discovery lists the candidates and refuses rather than guessing. `adi_mcp-<uid>/` is shared between the user's applications, so never remove anything under it but the directory of a PID you started.
 
 The script also serves these tools over MCP stdio when run without `--cli`; that path needs the `mcp` package, which the command line does not.
 

@@ -21,6 +21,12 @@ All packages rooted under `Adi`. Core types in `Adi.Core`, styles in `Adi.CSS_St
 - Do not call `Ada.Text_IO.Put_Line` directly from library runtime paths.
 - Rationale: `Adi.Log` is a no-op in release/validation builds, and on Windows development builds it redirects to `debug.log` (no console handle available in GUI apps).
 
+## Limits
+- A cap on input or work (a nesting depth, a byte, pixel or entry budget, a cache size) is a named constant in the spec of the package that enforces it, under a `Limits` heading, with a comment saying what it bounds and what happens past it.
+- Code refers to the constant, never to a literal.
+- Limits stay with their owner: the HTML view's in `Adi.Widget.Html_View`, the browser's in `Browser_Session`; there is no shared catch-all package.
+- Each one is listed in `docs/limits.md`.
+
 ## Widget API Conventions
 
 ### Hierarchy calls take handles

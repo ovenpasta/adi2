@@ -608,6 +608,32 @@ package body Adi.Image is
       return Texture;
    end Build_SVG;
 
+   type SVG_Size is record
+      Width, Height : Positive := 1;
+   end record;
+
+   --  The size an SVG is rasterised at for Width by Height: within
+   --  Max_SVG_Side a side and Max_SVG_Pixels in all, keeping its shape.
+   --  A size is read within 1 .. Max_SVG_Request, NaN as 1; a side is rounded up,
+   --  or down when capped so the caps hold.
+   function Fit_SVG (Width, Height : Float) return SVG_Size is
+      function Want (Size : Float) return Float is
+        (if Size >= 1.0 then Float'Min (Max_SVG_Request, Size) else 1.0);
+      Want_W : constant Float := Want (Width);
+      Want_H : constant Float := Want (Height);
+      Fit    : constant Float :=
+        Float'Min
+          (1.0,
+           Float'Min (Max_SVG_Side / Float'Max (Want_W, Want_H),
+                      Ada.Numerics.Elementary_Functions.Sqrt
+                        (Max_SVG_Pixels / Want_W / Want_H)));
+      function Side (Want : Float) return Positive is
+        (Positive (Float'Max (1.0, (if Fit < 1.0 then Float'Floor (Want * Fit)
+                                    else Float'Ceiling (Want)))));
+   begin
+      return (Width => Side (Want_W), Height => Side (Want_H));
+   end Fit_SVG;
+
    function Acquire_Texture
      (Img    : in out Image'Class;
       Ctx    : in out Adi.Render.Render_Context;
@@ -623,26 +649,11 @@ package body Adi.Image is
         and then Img.SVG /= null
         and then Adi.SVG.Is_Valid (Img.SVG.all);
 
-      --  An SVG is rasterised at the size it is drawn, within Max_SVG_Side
-      --  a side and Max_SVG_Pixels in all, keeping its shape; drawing
-      --  scales it up past that. A size is read within 1 .. 1.0E15, NaN
-      --  as 1.
-      function Want (Size : Pixel_Type) return Float is
-        (if Float (Size) >= 1.0 then Float'Min (1.0E15, Float (Size)) else 1.0);
-      Want_W : constant Float := Want (Width);
-      Want_H : constant Float := Want (Height);
-      Fit    : constant Float :=
-        Float'Min
-          (1.0,
-           Float'Min (Max_SVG_Side / Float'Max (Want_W, Want_H),
-                      Ada.Numerics.Elementary_Functions.Sqrt
-                        (Max_SVG_Pixels / Want_W / Want_H)));
-      --  Rounded up, or down when capped so the caps hold.
-      function Side (Want : Float) return Positive is
-        (Positive (Float'Max (1.0, (if Fit < 1.0 then Float'Floor (Want * Fit)
-                                    else Float'Ceiling (Want)))));
-      Target_W : constant Positive := Side (Want_W);
-      Target_H : constant Positive := Side (Want_H);
+      --  An SVG is rasterised at the size it is drawn, within the caps;
+      --  drawing scales it up past that.
+      Target   : constant SVG_Size := Fit_SVG (Float (Width), Float (Height));
+      Target_W : constant Positive := Target.Width;
+      Target_H : constant Positive := Target.Height;
 
       Key : constant Adi.Texture_Cache.Texture_Key :=
         (if Is_SVG then SVG_Key (Img, Target_W, Target_H)
@@ -780,24 +791,27 @@ package body Adi.Image is
 
       if Img.SVG /= null then
          declare
+            Size   : constant SVG_Size := Fit_SVG (Float (Width), Float (Height));
+            W      : constant Positive := Size.Width;
+            H      : constant Positive := Size.Height;
             Pixels : Adi.SVG.Pixel_Buffer_Access :=
-              Adi.SVG.Render_ARGB32 (Img.SVG.all, Width, Height);
+              Adi.SVG.Render_ARGB32 (Img.SVG.all, W, H);
          begin
             if Pixels = null then
                return Null_Image_Owner;
             end if;
             Surf := SDL_Surface_Ptr
-              (SDL_CreateSurface (int (Width), int (Height), SDL_PIXELFORMAT_ARGB8888));
+              (SDL_CreateSurface (int (W), int (H), SDL_PIXELFORMAT_ARGB8888));
             if Surf /= null then
-               for Y in 0 .. Height - 1 loop
+               for Y in 0 .. H - 1 loop
                   declare
-                     Row : array (0 .. Width - 1) of Uint32
+                     Row : array (0 .. W - 1) of Uint32
                        with Import, Address =>
                          System.Storage_Elements."+"
                            (Surf.pixels, System.Storage_Elements.Storage_Offset (Y * Natural (Surf.pitch)));
                   begin
                      for X in Row'Range loop
-                        Row (X) := Pixels (Y * Width + X);
+                        Row (X) := Pixels (Y * W + X);
                      end loop;
                   end;
                end loop;

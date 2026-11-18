@@ -1594,12 +1594,88 @@ procedure Layout_Flex_Grid_Test is
          Compute_Grid_Layout ((Ctx with delta Explicit_Rows => 1), Kids);
          Expect (Kids, 6, 3, 2, "items run past the declared row count");
       end;
+
+      --  Row spans, a column-only span and auto items packed around them.
+      declare
+         Kids : Grid_Child_Info_Array :=
+           [Item (Row_Span => 3), Item (Column => 2, Row_Span => 2), Item, Item, Item];
+      begin
+         Compute_Grid_Layout (Ctx, Kids);
+         Expect (Kids, 2, 2, 1, "a column-only span takes its column in the cursor's row");
+         Expect (Kids, 3, 3, 1, "an auto item takes the cell left in that row");
+         Expect (Kids, 4, 3, 2, "the next skips the cells both spans cover");
+         Expect (Kids, 5, 2, 3, "and the one after finds the cell the shorter span left");
+      end;
+
+      --  A span past Max_Grid_Span is read as it, and lays out at once.
+      declare
+         Kids : Grid_Child_Info_Array :=
+           [Item (Row_Span => Natural'Last), Item (Column_Span => Natural'Last), Item];
+      begin
+         Compute_Grid_Layout (Ctx, Kids);
+         Assert_True (Kids (2).Computed_Y >= Kids (1).Computed_Y + Kids (1).Computed_Height - Eps
+                      and then abs (Kids (2).Computed_Width - 300.0) < Eps,
+                      "a huge column span is cut to the grid and goes below the huge row span");
+         Assert_True (Kids (3).Computed_Y > Kids (2).Computed_Y,
+                      "and the next item after it, the cursor never going back");
+      end;
+
+      --  Row-only items in rows met in any order each continue their row.
+      declare
+         Kids : Grid_Child_Info_Array :=
+           [Item (Row => 2), Item (Row => 1), Item (Row => 2), Item (Row => 1), Item (Row => 2)];
+      begin
+         Compute_Grid_Layout (Ctx, Kids);
+         Expect (Kids, 3, 2, 2, "a row-only item follows the last one placed in its row");
+         Expect (Kids, 4, 2, 1, "in each row");
+         Expect (Kids, 5, 3, 2, "to the row's end");
+      end;
    end Test_Grid_Auto_Placement;
+
+   --  The solvers lay out millions of children without the stack growing
+   --  with them, so this test passes under a 1 MiB stack as well.
+   procedure Test_Huge_Child_Counts is
+      Count : constant := 2_000_000;
+   begin
+      declare
+         Kids : constant Flex_Child_Info_Access :=
+           new Flex_Child_Info_Array'(1 .. Count =>
+                                        (Flex_Basis => 10.0, Content_Main => 10.0,
+                                         Content_Cross => 10.0, others => <>));
+         Ctx : constant Flex_Layout_Context :=
+           (Container       => (0.0, 0.0, 1000.0, 0.0),
+            Direction       => Row,
+            Wrap            => Wrap,
+            Justify_Content => Flex_Start,
+            Align_Items     => Flex_Start,
+            Align_Content   => Flex_Start,
+            Main_Gap        => 0.0,
+            Cross_Gap       => 0.0);
+      begin
+         Compute_Flex_Layout (Ctx, Kids.all);
+         Assert_Close (Kids (Count).Computed_Pos_Main, 990.0, "the last of 2M flex items ends its line");
+         Assert_Close (Kids (Count).Computed_Pos_Cross, 10.0 * Pixel_Type (Count / 100 - 1),
+                       "on the last of the lines");
+      end;
+      declare
+         type Grid_Kids_Access is access Grid_Child_Info_Array;
+         Kids : constant Grid_Kids_Access :=
+           new Grid_Child_Info_Array'(1 .. Count => (Pref_Height => 10.0, others => <>));
+         Ctx : constant Grid_Layout_Context :=
+           (Container => (0.0, 0.0, 200.0, 0.0), Columns => 2,
+            Use_Preferred_Floor_Y => True, others => <>);
+      begin
+         Compute_Grid_Layout (Ctx, Kids.all);
+         Assert_Close (Kids (Count).Computed_X, 100.0, "the last of 2M grid items takes the second column");
+         Assert_Close (Kids (Count).Computed_Y, 10.0 * Pixel_Type (Count / 2 - 1), "of the last row");
+      end;
+   end Test_Huge_Child_Counts;
 
 begin
    Test_Support.Start_Suite ("layout_flex_grid_test");
 
    Test_Grid_Auto_Placement;
+   Test_Huge_Child_Counts;
 
    Test_Grid_Reports_Column_Widths;
 

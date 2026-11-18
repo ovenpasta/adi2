@@ -415,6 +415,14 @@ package Adi.Layout_Util is
    -- Grid Layout Types/Functions
    -------------------------------------------------
 
+   ----------------------------------------------------------------------
+   --  Limits. Listed in docs/limits.md.
+   ----------------------------------------------------------------------
+
+   --  Rows and columns one grid item spans: a longer span is read as
+   --  this.
+   Max_Grid_Span : constant := 65_536;
+
    type Grid_Layout_Context is record
       Container           : Rectangle;
       Columns             : Natural := 1;

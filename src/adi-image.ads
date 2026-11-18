@@ -133,8 +133,9 @@ package Adi.Image is
    function Is_Valid (H : Image_Handle) return Boolean;
 
    --  A white silhouette of Source, its alpha kept: an SVG drawn at
-   --  Width by Height, a raster image at its own size. Tintable, so it
-   --  is drawn in the color it is given. Null when Source is not an
+   --  Width by Height, within Max_SVG_Side a side and Max_SVG_Pixels in
+   --  all, its shape kept; a raster image at its own size. Tintable, so
+   --  it is drawn in the color it is given. Null when Source is not an
    --  image this can read.
    function Silhouette
      (Source        : Image_Handle;
@@ -198,8 +199,17 @@ package Adi.Image is
    -- byte budget, not a per-image count, so a widget tracking a window
    -- resize competes for room against everything else being drawn rather
    -- than against seven other rasters of itself.
+
+   ---------------------------------------------------------------------------
+   -- Limits. Listed in docs/limits.md.
+   ---------------------------------------------------------------------------
+
+   -- An SVG raster's side and pixels, for a texture or a silhouette:
+   -- larger is drawn at the most these allow, its shape kept.
    Max_SVG_Side   : constant := 8192.0;
    Max_SVG_Pixels : constant := 16.0 * 2.0**20;
+   -- A size asked of an SVG: larger is read as this before it is fitted.
+   Max_SVG_Request : constant := 1.0E15;
 
    function Acquire_Texture
      (H      : Image_Handle;

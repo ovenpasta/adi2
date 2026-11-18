@@ -8,6 +8,7 @@ with Ada.Numerics.Elementary_Functions; use Ada.Numerics.Elementary_Functions;
 with Ada.Containers; use Ada.Containers;
 with Ada.Containers.Hashed_Maps;
 with Ada.Unchecked_Conversion;
+with Adi.Heap_Arrays;
 with Adi.Layout_Util; use Adi.Layout_Util;
 with Adi.Log;
 with Adi.Clock;
@@ -27,6 +28,17 @@ with System;
 with Adi.CSS_Calc;
 
 package body Adi.Widget is
+
+   --  Arrays as long as a container's children, held on the heap.
+   type Child_Array is array (Positive range <>) of Widget_Access;
+   package Heap_Children is new Adi.Heap_Arrays (Widget_Access, Child_Array, null);
+   package Heap_Flex_Infos is new Adi.Heap_Arrays
+     (Flex_Child_Info, Flex_Child_Info_Array, (others => <>));
+   package Heap_Flex_Lines is new Adi.Heap_Arrays
+     (Flex_Line_Range, Flex_Line_Array, (others => <>));
+   package Heap_Rectangles is new Adi.Heap_Arrays
+     (Rectangle, Rectangle_Array, (others => 0.0));
+
    Wheel_Step_Px       : constant Pixel_Type := 36.0;
    Wheel_Impulse_Px_S  : constant Pixel_Type := 820.0;
    Max_Scroll_Speed    : constant Pixel_Type := 2200.0;
@@ -7453,11 +7465,13 @@ package body Adi.Widget is
          return [1 .. 0 => <>];
       end if;
 
+      return Result : Flex_Row_Items (1 .. N) do
       declare
-         Infos  : Flex_Child_Info_Array (1 .. N);
-         Result : Flex_Row_Items (1 .. N);
-         Ranges : Flex_Line_Array (1 .. N);
-         Lines  : Natural := 0;
+         Infos_H  : Heap_Flex_Infos.Holder (1, N);
+         Infos    : Flex_Child_Info_Array renames Infos_H.Data.all;
+         Ranges_H : Heap_Flex_Lines.Holder (1, N);
+         Ranges   : Flex_Line_Array renames Ranges_H.Data.all;
+         Lines    : Natural := 0;
          Gap    : constant Pixel_Type :=
            Get_Main_Gap (Style.Gap, Style.Flex_Direction);
          I      : Natural := 0;
@@ -7494,8 +7508,8 @@ package body Adi.Widget is
                Result (K) := (Width => Infos (K).Computed_Main, Line => L);
             end loop;
          end loop;
-         return Result;
       end;
+      end return;
    end Flex_Row_Child_Widths;
 
    function Outline_Expansion
@@ -7802,13 +7816,14 @@ package body Adi.Widget is
       end if;
 
       declare
-         type Child_Array is array (Positive range <>) of Widget_Access;
-         Active_Children  : Child_Array (1 .. Natural'Max (Num_Children, 1));
-         Abs_Children     : Child_Array (1 .. Natural'Max (Num_Absolute, 1));
+         Active_H : Heap_Children.Holder (1, Natural'Max (Num_Children, 1));
+         Abs_H    : Heap_Children.Holder (1, Natural'Max (Num_Absolute, 1));
+         Active_Children  : Child_Array renames Active_H.Data.all;
+         Abs_Children     : Child_Array renames Abs_H.Data.all;
          Abs_Index        : Natural := 0;
          Context : Flex_Layout_Context;
-         Children_Info : Flex_Child_Info_Array
-           (1 .. Natural'Max (Num_Children, 1));
+         Children_Info_H : Heap_Flex_Infos.Holder (1, Natural'Max (Num_Children, 1));
+         Children_Info   : Flex_Child_Info_Array renames Children_Info_H.Data.all;
          Child_Index : Natural := 0;
       begin
          Context := Make_Flex_Context (Style, Content);
@@ -8038,8 +8053,10 @@ package body Adi.Widget is
 
       declare
          Context       : Flex_Layout_Context;
-         Children_Info : Flex_Child_Info_Array (1 .. Num_Items);
-         Rectangles    : Rectangle_Array (1 .. Num_Items);
+         Children_Info_H : Heap_Flex_Infos.Holder (1, Num_Items);
+         Rectangles_H    : Heap_Rectangles.Holder (1, Num_Items);
+         Children_Info   : Flex_Child_Info_Array renames Children_Info_H.Data.all;
+         Rectangles      : Rectangle_Array renames Rectangles_H.Data.all;
          Index         : Positive := 1;
       begin
          Context := Make_Flex_Context (Container_Style, Container_Geom);

@@ -16,6 +16,7 @@ with Adi.Widget;
 with Adi.CSS_Parser.Testing;
 with Adi.Line_Breaks;
 with Adi.Widget.Html_View;
+with Adi.Widget.Html_View.Testing;
 with Test_Support; use Test_Support;
 
 procedure Html_View_Test is
@@ -3192,6 +3193,123 @@ procedure Html_View_Test is
       Adi.Widget.Build_Items (+W);
       Assert (Painted (Image => True).Width < 0.0 and then Painted (Image => False).Width < 0.0,
               "an image not loaded yet paints nothing");
+      Assert (Adi.Widget.Html_View.Testing.Image_Cache_Count (W) = 0,
+              "and is not kept, so it is asked for again");
+      Serve := True;
+
+      --  A huge mask-size: the silhouette is made within the SVG caps.
+      declare
+         procedure Huge (Size : String) is
+            Found  : Boolean := False;
+            Sw, Sh : Adi.Core.Pixel_Type := 0.0;
+         begin
+            Adi.Widget.Html_View.Set_HTML
+              (W, "<style>body { margin: 0; } .i { width: 40px; height: 30px; background-color: rgb(9, 8, 7);"
+                  & " mask-image: url(icon.svg); mask-size: " & Size & "; }</style><div class='i'></div>");
+            Adi.Widget.Build_Items (+W);
+            for I in 1 .. Adi.Widget.Item_Count (+W) loop
+               declare
+                  It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, I);
+               begin
+                  if Adi.Widget."=" (It.Kind, Adi.Widget.Image_Item) then
+                     Found := True;
+                     Adi.Image.Get_Size (It.Image_Source, Sw, Sh);
+                  end if;
+               end;
+            end loop;
+            Assert (Found, "mask-size: " & Size & " lays out and draws");
+            Assert (Sw <= Adi.Core.Pixel_Type (Adi.Image.Max_SVG_Side)
+                    and then Sh <= Adi.Core.Pixel_Type (Adi.Image.Max_SVG_Side)
+                    and then Sw * Sh <= Adi.Core.Pixel_Type (Adi.Image.Max_SVG_Pixels),
+                    "its silhouette is within the SVG caps:" & Sw'Image & Sh'Image);
+         end Huge;
+      begin
+         Huge ("1e9px");
+         Huge ("1e12px");
+         Huge ("1e30px 10px");
+      end;
+
+      --  Masks of a thousand pixels a side, more than the budget holds
+      --  together: the view keeps as many as fit and draws the rest bare.
+      declare
+         Page : Unbounded_String := To_Unbounded_String
+           ("<style>body { margin: 0; } div { width: 10px; height: 10px; background-color: rgb(9, 8, 7);"
+            & " mask-image: url(icon.svg); }");
+      begin
+         for K in 1 .. 40 loop
+            Append (Page, " .m" & K'Image (2 .. K'Image'Last) & " { mask-size:" & Natural'Image (1_000 + K) & "px; }");
+         end loop;
+         Append (Page, "</style>");
+         for K in 1 .. 40 loop
+            Append (Page, "<div class='m" & K'Image (2 .. K'Image'Last) & "'></div>");
+         end loop;
+         Adi.Widget.Html_View.Set_HTML (W, To_String (Page));
+         Adi.Widget.Build_Items (+W);
+         Assert (Adi.Widget.Html_View.Testing.Mask_Pixel_Count (W) <= 32 * 2 ** 20
+                 and then Adi.Widget.Html_View.Testing.Derived_Image_Count (W) in 20 .. 39,
+                 "mask silhouettes stop at the pixel budget:"
+                 & Adi.Widget.Html_View.Testing.Derived_Image_Count (W)'Image
+                 & Adi.Widget.Html_View.Testing.Mask_Pixel_Count (W)'Image);
+      end;
+
+      --  A mask sized by its box, at a new size each layout: those no
+      --  layout uses any more go past the derived-image cap.
+      Adi.Widget.Html_View.Set_HTML
+        (W, "<style>body { margin: 0; } .i { height: 4px; background-color: rgb(9, 8, 7);"
+            & " mask-image: url(icon.svg); mask-size: 100% 100%; }</style><div class='i'></div>");
+      for K in 1 .. 600 loop
+         Adi.Widget.Set_Geometry
+           (+W, (X => 0.0, Y => 0.0, Width => Adi.Core.Pixel_Type (10 + K), Height => 400.0));
+         Adi.Widget.Build_Items (+W);
+      end loop;
+      Assert (Painted (Image => True).Width > 600.0, "the last size is drawn");
+      Assert (Adi.Widget.Html_View.Testing.Derived_Image_Count (W) <= 512,
+              "and the derived images stay within their cap:"
+              & Adi.Widget.Html_View.Testing.Derived_Image_Count (W)'Image);
+
+      --  Inline SVGs, all different, in one layout: the view makes no
+      --  more than it may hold, and parses no more source than a layout
+      --  may.
+      declare
+         Page : Unbounded_String;
+      begin
+         for K in 1 .. 600 loop
+            Append (Page, "<svg width='4' height='4'><rect width='4' height='" & K'Image & "'/></svg>");
+         end loop;
+         Adi.Widget.Html_View.Set_HTML (W, To_String (Page));
+         Adi.Widget.Build_Items (+W);
+         Assert (Adi.Widget.Html_View.Testing.Derived_Image_Count (W) = 512,
+                 "a layout derives 512 images at most:"
+                 & Adi.Widget.Html_View.Testing.Derived_Image_Count (W)'Image);
+      end;
+      declare
+         Pad  : constant String (1 .. 2 ** 20) := [others => ' '];
+         Page : Unbounded_String;
+      begin
+         for K in 1 .. 12 loop
+            Append (Page, "<svg width='4' height='4'><rect width='4' height='" & K'Image & "'/>"
+                    & Pad & "</svg>");
+         end loop;
+         Adi.Widget.Html_View.Set_HTML (W, To_String (Page));
+         Adi.Widget.Build_Items (+W);
+         Assert (Adi.Widget.Html_View.Testing.Derived_Image_Count (W) in 1 .. 8,
+                 "and parses 8 MiB of inline SVG at most:"
+                 & Adi.Widget.Html_View.Testing.Derived_Image_Count (W)'Image);
+      end;
+
+      --  Distinct sources the loader has nothing for keep nothing.
+      declare
+         Page : Unbounded_String;
+      begin
+         for K in 1 .. 2_000 loop
+            Append (Page, "<img src='missing" & K'Image (2 .. K'Image'Last) & ".png'>");
+         end loop;
+         Adi.Widget.Html_View.Set_HTML (W, To_String (Page));
+         Adi.Widget.Build_Items (+W);
+         Assert (Adi.Widget.Html_View.Testing.Image_Cache_Count (W) = 0,
+                 "missing images are not kept:"
+                 & Adi.Widget.Html_View.Testing.Image_Cache_Count (W)'Image);
+      end;
       Adi.Image.Release (Icon);
    end Test_Masks;
 
@@ -3330,8 +3448,277 @@ procedure Html_View_Test is
 
       Load (".m { --t: 'fromvar'; } .m::before { content: var(--t); }", "<p class='m'>x</p>");
       Assert (Find_Text_Item_Index (W, "fromvar") > 0, "a pseudo-element takes its element's");
+
+      --  Each value names the next twice: 2 ** 35 copies of the last
+      --  unless a value's length is capped.
+      declare
+         function N (K : Positive) return String is ("--a" & K'Image (2 .. K'Image'Last));
+         CSS : Unbounded_String := To_Unbounded_String (".e {");
+      begin
+         for K in 1 .. 34 loop
+            Append (CSS, " " & N (K) & ": var(" & N (K + 1) & ") var(" & N (K + 1) & ");");
+         end loop;
+         Append (CSS, " --a35: 1px; width: var(--a1, 44px); background: rgb(4, 5, 6); }");
+         Load (To_String (CSS), "<div class='e box'></div>");
+         Assert (Near (Panel (4, 5, 6).Width, 44.0),
+                 "a value past the length cap is invalid:" & Panel (4, 5, 6).Width'Image);
+      end;
+
+      --  Chains: each name's value is the next's, the last a length.
+      declare
+         function Chain (Class : String; Names : Positive; Fallback : String) return String is
+            CSS : Unbounded_String := To_Unbounded_String ("." & Class & " {");
+            function N (K : Positive) return String is ("--" & Class & K'Image (2 .. K'Image'Last));
+         begin
+            for K in 1 .. Names - 1 loop
+               Append (CSS, " " & N (K) & ": var(" & N (K + 1) & ");");
+            end loop;
+            Append (CSS, " " & N (Names) & ": 12px; width: var(" & N (1) & Fallback & "); }");
+            return To_String (CSS);
+         end Chain;
+      begin
+         Load (Chain ("c", 64, "") & " .c { background: rgb(4, 5, 6); }"
+               & Chain ("d", 65, ", 44px") & " .d { background: rgb(7, 8, 9); }",
+               "<div class='c box'></div><div class='d box'></div>");
+         Assert (Near (Panel (4, 5, 6).Width, 12.0),
+                 "a chain of 64 values resolves:" & Panel (4, 5, 6).Width'Image);
+         Assert (Near (Panel (7, 8, 9).Width, 44.0),
+                 "one of 65 is invalid, whatever order they hash in:" & Panel (7, 8, 9).Width'Image);
+
+         Load (Chain ("c", 5_000, ", 44px") & " .c { background: rgb(4, 5, 6); }",
+               "<div class='c box'></div>");
+         Assert (Near (Panel (4, 5, 6).Width, 44.0),
+                 "so is one of 5,000, without recursing through it:" & Panel (4, 5, 6).Width'Image);
+      end;
+
+      declare
+         Deep : constant Natural := 70;
+         CSS  : Unbounded_String := To_Unbounded_String (".e { --f: ");
+      begin
+         for K in 1 .. Deep loop
+            Append (CSS, "var(--m, ");
+         end loop;
+         Append (CSS, "7px");
+         for K in 1 .. Deep loop
+            Append (CSS, ")");
+         end loop;
+         Append (CSS, "; width: var(--f, 44px); background: rgb(4, 5, 6); }");
+         Load (To_String (CSS), "<div class='e box'></div>");
+         Assert (Near (Panel (4, 5, 6).Width, 44.0),
+                 "and so are fallbacks nested past the depth cap:" & Panel (4, 5, 6).Width'Image);
+      end;
+
+      --  A declaration naming a long value many times: replacing stops
+      --  at the length cap, and the declaration is unset.
+      declare
+         Long : constant String (1 .. 60_000) := [others => 'x'];
+         Refs : Unbounded_String;
+         Values : Adi.CSS_Parser.Custom_Property_Maps.Map;
+         Fits   : Boolean;
+      begin
+         Values.Include ("--a", To_Unbounded_String (Long));
+         Values.Include ("--s", To_Unbounded_String ("7px"));
+         Assert (Adi.CSS_Parser.Substitute_Vars ("var(--s) var(--s, 1px)", Values, Fits) = "7px 7px"
+                 and then Fits, "a short replacement fits");
+         Assert (Adi.CSS_Parser.Substitute_Vars ("var(--a)var(--a)", Values, Fits) = ""
+                 and then not Fits, "one past Max_Var_Length does not");
+         for K in 1 .. 10_000 loop
+            Append (Refs, "var(--a)");
+         end loop;
+         Load (".w { --a: " & Long & "; --w: 30px; width: 20px; width: " & To_String (Refs)
+               & "; background: rgb(4, 5, 6); } .v { width: var(--w); background: rgb(7, 8, 9); }",
+               "<div class='w box'><div class='v box'></div></div>");
+         Assert (Near (Panel (4, 5, 6).Width, 600.0),
+                 "a declaration replaced past the cap is unset:" & Panel (4, 5, 6).Width'Image);
+         Assert (Near (Panel (7, 8, 9).Width, 30.0), "and the rest still read");
+      end;
+
+      --  Many names each resolving long: the set stops at its byte cap.
+      declare
+         Long : constant String (1 .. 60_000) := [others => 'x'];
+         CSS  : Unbounded_String := To_Unbounded_String (".w { --a: " & Long & ";");
+      begin
+         for K in 1 .. 30 loop
+            Append (CSS, " --b" & K'Image (2 .. K'Image'Last) & ": var(--a);");
+         end loop;
+         Append (CSS, " background: rgb(4, 5, 6); }");
+         Load (To_String (CSS), "<div class='w box'></div>");
+         Assert (Adi.Widget.Html_View.Testing.Largest_Custom_Set (W) in 900_000 .. 2 ** 20,
+                 "an element's custom properties stop at 1 MiB:"
+                 & Adi.Widget.Html_View.Testing.Largest_Custom_Set (W)'Image);
+      end;
+
+      --  A big inherited set, and many elements each changing one of
+      --  it: the document's sets stop at their total budget, and those
+      --  past it share their parent's.
+      declare
+         Long : constant String (1 .. 60_000) := [others => 'x'];
+         CSS  : Unbounded_String := To_Unbounded_String (":root {");
+         Page : Unbounded_String;
+      begin
+         for K in 1 .. 16 loop
+            Append (CSS, " --a" & K'Image (2 .. K'Image'Last) & ": " & Long & ";");
+         end loop;
+         Append (CSS, " } .w { width: var(--x, 33px); background: rgb(4, 5, 6); }");
+         for K in 1 .. 100 loop
+            Append (Page, "<div style='--x:" & K'Image & "px'></div>");
+         end loop;
+         Load (To_String (CSS), To_String (Page) & "<div class='w box'></div>");
+         Assert (Adi.Widget.Html_View.Testing.Custom_Total_Bytes (W)
+                   <= Adi.Widget.Html_View.Max_Custom_Total_Bytes
+                 and then Adi.Widget.Html_View.Testing.Custom_Total_Bytes (W)
+                   > Adi.Widget.Html_View.Max_Custom_Total_Bytes - 2 * Adi.Widget.Html_View.Max_Custom_Set_Bytes,
+                 "a document's custom-property sets stop at their budget:"
+                 & Adi.Widget.Html_View.Testing.Custom_Total_Bytes (W)'Image);
+         Assert (Adi.Widget.Html_View.Testing.Custom_Set_Count (W) < 100,
+                 "and the elements past it make no set:"
+                 & Adi.Widget.Html_View.Testing.Custom_Set_Count (W)'Image);
+         Assert (Near (Panel (4, 5, 6).Width, 33.0), "an element of its own still reads");
+
+         --  Each way the sets are reset starts the budget over: the
+         --  cascade again makes the sets it made the first time.
+         declare
+            Sets  : constant Natural := Adi.Widget.Html_View.Testing.Custom_Set_Count (W);
+            Total : constant Natural := Adi.Widget.Html_View.Testing.Counted_Custom_Total (W);
+
+            procedure Expect_Again (How : String) is
+            begin
+               Adi.Widget.Build_Items (+W);
+               Assert (Adi.Widget.Html_View.Testing.Custom_Set_Count (W) = Sets
+                       and then Adi.Widget.Html_View.Testing.Counted_Custom_Total (W) = Total
+                       and then Total = Adi.Widget.Html_View.Testing.Custom_Total_Bytes (W),
+                       How & " starts the budget over:"
+                       & Adi.Widget.Html_View.Testing.Custom_Set_Count (W)'Image
+                       & Adi.Widget.Html_View.Testing.Counted_Custom_Total (W)'Image);
+            end Expect_Again;
+         begin
+            Adi.Widget.Html_View.Set_Default_Stylesheet_String (W, "p { margin: 0; }");
+            Expect_Again ("a stylesheet reload");
+
+            Adi.Widget.Html_View.Set_HTML
+              (W, "<style>a:hover { color: red; }</style><style>body { margin: 0; } .box { height: 5px; }"
+                  & To_String (CSS) & "</style><a href='x'>x</a>" & To_String (Page)
+                  & "<div class='w box'></div>");
+            Adi.Widget.Build_Items (+W);
+            declare
+               Sets  : constant Natural := Adi.Widget.Html_View.Testing.Custom_Set_Count (W);
+               Total : constant Natural := Adi.Widget.Html_View.Testing.Counted_Custom_Total (W);
+            begin
+               Adi.Widget.Set_Hovered (+W);
+               Adi.Widget.Build_Items (+W);
+               Assert (Adi.Widget.Html_View.Testing.Custom_Set_Count (W) = Sets
+                       and then Adi.Widget.Html_View.Testing.Counted_Custom_Total (W) = Total,
+                       "a hover cascade reset starts the budget over:"
+                       & Adi.Widget.Html_View.Testing.Custom_Set_Count (W)'Image
+                       & Adi.Widget.Html_View.Testing.Counted_Custom_Total (W)'Image);
+               Adi.Widget.Set_Hovered (+W, False);
+            end;
+
+            Adi.Widget.Html_View.Set_HTML (W, "<p style='--x: 1px'>a</p><p style='--x: 2px'>b</p>");
+            Assert (Adi.Widget.Html_View.Testing.Counted_Custom_Total (W)
+                      = Adi.Widget.Html_View.Testing.Initial_Custom_Bytes (W)
+                    and then Adi.Widget.Html_View.Testing.Custom_Set_Count (W) = 1,
+                    "a new document starts at the initial set:"
+                    & Adi.Widget.Html_View.Testing.Counted_Custom_Total (W)'Image);
+            Adi.Widget.Build_Items (+W);
+            Assert (Adi.Widget.Html_View.Testing.Custom_Set_Count (W) = 3,
+                    "and its elements make sets again:"
+                    & Adi.Widget.Html_View.Testing.Custom_Set_Count (W)'Image);
+            Adi.Widget.Html_View.Set_Default_Stylesheet_String (W, "");
+         end;
+      end;
+
+      --  An element declaring what it inherits shares its parent's set.
+      declare
+         Nested : Unbounded_String;
+      begin
+         for K in 1 .. 200 loop
+            Append (Nested, "<div>");
+         end loop;
+         Append (Nested, "<div class='w box'></div>");
+         for K in 1 .. 200 loop
+            Append (Nested, "</div>");
+         end loop;
+         Load (":root { --w: 40px; } * { --z: 1px; --w: 40px; } .w { width: var(--w); background: rgb(4, 5, 6); }",
+               To_String (Nested));
+         Assert (Near (Panel (4, 5, 6).Width, 40.0), "a redeclared property reads the same");
+         Assert (Adi.Widget.Html_View.Testing.Custom_Set_Count (W) <= 3,
+                 "and makes no set per element:"
+                 & Adi.Widget.Html_View.Testing.Custom_Set_Count (W)'Image);
+      end;
       New_Line;
    end Test_Custom_Properties;
+
+   --  What a hostile document's tables and var()s may hold.
+   procedure Test_Table_And_Declaration_Caps is
+      use type Adi.Core.Pixel_Type;
+      W : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+
+      function Painted (R, G, B : Natural) return Boolean is
+      begin
+         for I in 1 .. Adi.Widget.Item_Count (+W) loop
+            declare
+               It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, I);
+            begin
+               if Adi.Widget."=" (It.Kind, Adi.Widget.Panel_Item)
+                 and then It.Has_Style_Override
+                 and then Adi.CSS_Styles."="
+                   (Ref (It.Style_Override).Background_Color, Adi.CSS_Styles.RGB (R, G, B))
+               then
+                  return True;
+               end if;
+            end;
+         end loop;
+         return False;
+      end Painted;
+
+      function Rows (Count : Natural) return String is
+         Row    : constant String := "<tr></tr>";
+         Result : String (1 .. Row'Length * Count);
+      begin
+         for K in 0 .. Count - 1 loop
+            Result (K * Row'Length + 1 .. (K + 1) * Row'Length) := Row;
+         end loop;
+         return Result;
+      end Rows;
+
+      Wide : constant String :=
+        "<tr><td colspan=256>a</td><td colspan=256>b</td><td colspan=256>c</td>"
+        & "<td style='background: rgb(4, 5, 6)'>d</td></tr>";
+   begin
+      Put_Line ("Test: table and declaration caps");
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
+
+      Adi.Widget.Html_View.Set_HTML
+        (W, "<style>body { margin: 0; } tr { height: 1px; }</style><table>" & Rows (70_000) & "</table>");
+      Adi.Widget.Build_Items (+W);
+      Assert (Adi.Widget.Measure_Content (+W).Height in 65_536.0 .. 65_537.0,
+              "a table lays out 65,536 rows at most:" & Adi.Widget.Measure_Content (+W).Height'Image);
+
+      Adi.Widget.Html_View.Set_HTML (W, "<table>" & Wide & Rows (100) & "</table>");
+      Adi.Widget.Build_Items (+W);
+      Assert (Painted (4, 5, 6), "a wide row's last cell is drawn in a short table");
+      Adi.Widget.Html_View.Set_HTML (W, "<table>" & Wide & Rows (8_192) & "</table>");
+      Adi.Widget.Build_Items (+W);
+      Assert (not Painted (4, 5, 6), "but not past the grid's cells, in a long one");
+
+      --  Every element reads a value of its own.
+      declare
+         Page : Unbounded_String :=
+           To_Unbounded_String ("<style>body { margin: 0; } div { height: 1px; width: var(--w); }</style>");
+      begin
+         for K in 1 .. 5_000 loop
+            Append (Page, "<div style='--w:" & K'Image & "px'></div>");
+         end loop;
+         Adi.Widget.Html_View.Set_HTML (W, To_String (Page));
+         Adi.Widget.Build_Items (+W);
+         Assert (Adi.Widget.Html_View.Testing.Declaration_Cache_Count (W) in 1 .. 4_096,
+                 "the declarations read stay within their cap:"
+                 & Adi.Widget.Html_View.Testing.Declaration_Cache_Count (W)'Image);
+      end;
+      New_Line;
+   end Test_Table_And_Declaration_Caps;
 
    procedure Test_Display_Table is
       W : constant Adi.Widget.Html_View.Html_View_Handle :=
@@ -5325,6 +5712,7 @@ begin
    Test_Floats;
    Test_Pseudo_Elements;
    Test_Custom_Properties;
+   Test_Table_And_Declaration_Caps;
    Test_Masks;
    Test_Link_Media;
    Test_Visibility_And_Opacity;

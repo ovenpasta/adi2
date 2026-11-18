@@ -18,6 +18,71 @@ with Adi.Signal;
 
 package Adi.Widget.Html_View is
 
+   ----------------------------------------------------------------------
+   --  Limits: what a document may make the view hold or do. Listed in
+   --  docs/limits.md.
+   ----------------------------------------------------------------------
+
+   --  Elements open at once: one past it is not opened, its text going
+   --  to the deepest one open.
+   Max_Depth : constant := 256;
+
+   --  A custom property's resolved value: longer is invalid.
+   Max_Custom_Length : constant := Adi.CSS_Parser.Max_Var_Length;
+   --  References and fallbacks one resolution may nest through: deeper
+   --  is invalid.
+   Max_Custom_Depth : constant := 64;
+   --  Names and values one element's custom-property set holds, each
+   --  property counted Custom_Entry_Bytes more for what holding it
+   --  costs: a value that would pass it is invalid, names settling in
+   --  name order.
+   Max_Custom_Set_Bytes : constant := 2 ** 20;
+   Custom_Entry_Bytes   : constant := 64;
+   --  Names and values all of a document's sets hold, counted as above:
+   --  past it, an element's custom declarations are not applied, and it
+   --  shares its parent's set.
+   Max_Custom_Total_Bytes : constant := 32 * 2 ** 20;
+
+   --  Declarations naming a var() kept read, and their keys' characters:
+   --  past either, all are forgotten.
+   Max_Declarations      : constant := 4096;
+   Max_Declaration_Bytes : constant := 4 * 2 ** 20;
+
+   --  Images the view derives (inline SVGs, mask silhouettes): past it,
+   --  those the current layout does not use go, and once none can, a
+   --  new one draws nothing.
+   Max_Derived_Images : constant := 512;
+   --  Inline SVG source one layout parses: past it, an inline SVG draws
+   --  nothing.
+   Max_Pass_SVG_Bytes : constant := 8 * 2 ** 20;
+   --  Pixels all mask silhouettes hold: past it, a mask draws nothing.
+   Max_Mask_Pixels : constant := 32 * 2 ** 20;
+   --  A mask's drawn width and height: larger is drawn at this.
+   Max_Mask_Extent : constant := 1.0E6;
+
+   --  Table columns one cell spans, columns a table has, and rows it lays
+   --  out: past them, a span is cut, cells are dropped, rows are not laid
+   --  out. A table's grid holds at most Max_Table_Cells, its columns
+   --  fewer as its rows grow; a rowspan adds Max_Rowspan_Columns columns
+   --  at most past the widest row.
+   Max_Table_Span      : constant := 256;
+   Max_Table_Columns   : constant := 1024;
+   Max_Table_Rows      : constant := 65_536;
+   Max_Table_Cells     : constant := 4 * 2 ** 20;
+   Max_Rowspan_Columns : constant := 64;
+
+   --  A grid item's row line and row span, and a grid's declared rows:
+   --  larger are read as this, so a grid has no more rows than its items
+   --  and these allow.
+   Max_Grid_Row_Line : constant := 65_536;
+   --  Rows past their first that a grid's items span together: past it,
+   --  an item spans one row. Placing an item tries its span's rows in
+   --  every column, so the slowest grid grows with the square of this
+   --  times Max_Grid_Columns; at 128 it lays out in about a second.
+   Max_Grid_Row_Spans : constant := 128;
+   --  A grid's columns: more are read as this.
+   Max_Grid_Columns : constant := 1024;
+
    type Html_View is new Widget with private;
 
    --  Typed handle
@@ -228,20 +293,34 @@ private
      (Index_Type   => Positive,
       Element_Type => Link_Fragment);
 
-   --  Two kinds of image reach this cache. One the view built itself,
-   --  from an inline <svg>, and must end; one it was handed by the asset
-   --  callback or the asset cache, which belongs to whoever handed it
-   --  over. Own holds an image only in the first case, and is what tells
-   --  them apart when the cache is dropped.
+   --  Counts document layout passes. Wraps rather than raising; only
+   --  differences between two readings mean anything, and they are read
+   --  through Adi.Widget.Html_View.Testing.
+   type Pass_Count is mod 2 ** 32;
+
+   --  Two kinds of image reach this cache. One the view derived itself,
+   --  from an inline <svg> or as a mask's silhouette, and must end; one
+   --  it was handed by the asset callback or the asset cache, which
+   --  belongs to whoever handed it over. Own holds an image only in the
+   --  first case, and is what tells them apart when the cache is
+   --  dropped. A derived one keeps the layout pass that last used it,
+   --  and a silhouette the pixels it holds.
    type Cached_Image is record
-      Src : Unbounded_String := Null_Unbounded_String;
-      Img : Adi.Image.Image_Handle := Adi.Image.Null_Image_Handle;
-      Own : Adi.Image.Image_Owner := Adi.Image.Null_Image_Owner;
+      Src    : Unbounded_String := Null_Unbounded_String;
+      Img    : Adi.Image.Image_Handle := Adi.Image.Null_Image_Handle;
+      Own    : Adi.Image.Image_Owner := Adi.Image.Null_Image_Owner;
+      Used   : Pass_Count := 0;
+      Pixels : Natural := 0;
    end record;
 
    package Cached_Image_Vectors is new Ada.Containers.Vectors
      (Index_Type   => Positive,
       Element_Type => Cached_Image);
+
+   --  Where each source is in the image cache.
+   package Image_Index_Maps is new Ada.Containers.Indefinite_Hashed_Maps
+     (Key_Type => String, Element_Type => Positive,
+      Hash => Ada.Strings.Hash, Equivalent_Keys => "=");
 
    type Inline_Style_Cache_Entry is record
       Rules       : Adi.CSS_Styles.Style_Rules := Adi.CSS_Styles.Empty_Style;
@@ -282,11 +361,6 @@ private
    --  Wraps rather than raising, as the font counter does: only
    --  equality matters here.
    type Document_Generation is mod 2 ** 32;
-
-   --  Counts document layout passes. Wraps rather than raising; only
-   --  differences between two readings mean anything, and they are read
-   --  through Adi.Widget.Html_View.Testing.
-   type Pass_Count is mod 2 ** 32;
 
    type Cache_Key is record
       Valid       : Boolean := False;
@@ -421,6 +495,9 @@ private
       Customs : Natural := 0;
    end record;
 
+   package Size_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Natural);
+
    package Custom_Set_Vectors is new Ada.Containers.Vectors
      (Index_Type   => Positive,
       Element_Type => Adi.CSS_Parser.Custom_Property_Maps.Map,
@@ -442,6 +519,15 @@ private
       Nodes           : Node_Vectors.Vector;
       Links           : Link_Fragment_Vectors.Vector;
       Image_Cache     : Cached_Image_Vectors.Vector;
+      Image_Index     : Image_Index_Maps.Map;
+      --  The derived images cached, the pixels of the silhouettes among
+      --  them, and the last pass that found none to drop.
+      Derived_Images  : Natural := 0;
+      Mask_Pixels     : Natural := 0;
+      Swept_Pass      : Pass_Count := 0;
+      --  The inline SVG source parsed in layout pass SVG_Pass.
+      SVG_Pass        : Pass_Count := 0;
+      SVG_Parsed      : Natural := 0;
       Inline_Style_Cache : Inline_Style_Cache_Maps.Map;
       Link_Click      : Link_Click_Signals.Signal;
       On_Load_Asset   : Asset_Load_Callback := null;
@@ -468,8 +554,14 @@ private
       --  The custom properties elements declare, each element's set its
       --  parent's with its own, and those @property starts them at.
       Custom_Sets      : Custom_Set_Vectors.Vector;
+      --  The characters, names and values, each set holds.
+      Custom_Set_Bytes : Size_Vectors.Vector;
+      --  What all of them hold, within Max_Custom_Total_Bytes.
+      Custom_Total     : Natural := 0;
       Initial_Customs  : Adi.CSS_Parser.Custom_Property_Maps.Map;
       Declaration_Cache : Declaration_Rule_Maps.Map;
+      --  The characters of the cache's keys.
+      Declaration_Bytes : Natural := 0;
       Cascade_Hover   : Natural := 0;
       Cascade_Active  : Natural := 0;
       Cascade_Inside  : Boolean := False;

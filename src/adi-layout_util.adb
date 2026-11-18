@@ -3,9 +3,45 @@
 
 pragma Ada_2022;
 
+with Ada.Containers.Hashed_Maps;
+with Ada.Containers.Vectors;
 with Adi.CSS_Calc;
+with Adi.Heap_Arrays;
 
 package body Adi.Layout_Util is
+
+   --  Arrays as long as a container's children, held on the heap: a
+   --  container may have more than the stack holds.
+   type Flag_Array is array (Positive range <>) of Boolean;
+   type Natural_Array is array (Positive range <>) of Natural;
+
+   package Heap_Flags is new Adi.Heap_Arrays (Boolean, Flag_Array, False);
+   package Heap_Naturals is new Adi.Heap_Arrays (Natural, Natural_Array, 0);
+   package Heap_Pixels is new Adi.Heap_Arrays (Pixel_Type, Pixel_Array, 0.0);
+   package Heap_Flex_Lines is new Adi.Heap_Arrays
+     (Flex_Line_Range, Flex_Line_Array, (others => <>));
+
+   --  A flex line: items keep their order, so it is a contiguous run of
+   --  them.
+   type Placed_Line is record
+      First, Last : Natural := 0;
+      Cross_Size  : Pixel_Type := 0.0;
+      Cross_Pos   : Pixel_Type := 0.0;
+   end record;
+   type Placed_Line_Array is array (Positive range <>) of Placed_Line;
+   package Heap_Lines is new Adi.Heap_Arrays (Placed_Line, Placed_Line_Array, (others => <>));
+
+   --  The grid items placed so far that cover each row, and a column by
+   --  row.
+   package Index_Vectors is new Ada.Containers.Vectors (Positive, Positive);
+   function Row_Hash (Row : Positive) return Ada.Containers.Hash_Type is
+     (Ada.Containers.Hash_Type'Mod (Row));
+   package Row_Column_Maps is new Ada.Containers.Hashed_Maps
+     (Key_Type => Positive, Element_Type => Positive,
+      Hash => Row_Hash, Equivalent_Keys => "=");
+   package Row_Item_Maps is new Ada.Containers.Hashed_Maps
+     (Key_Type => Positive, Element_Type => Index_Vectors.Vector,
+      Hash => Row_Hash, Equivalent_Keys => "=", "=" => Index_Vectors."=");
 
    Active_DIP_Scale : Pixel_Type := 1.0;
    Active_UI_Scale : Pixel_Type := 1.0;
@@ -616,12 +652,13 @@ package body Adi.Layout_Util is
       Items     : Flex_Item_Array;
       Gap       : Pixel_Type := 0.0) return Pixel_Array is
 
-      Result      : Pixel_Array (Items'Range);
       Total_Gaps  : constant Pixel_Type := Gap * Pixel_Type (Items'Length - 1);
       Space       : constant Pixel_Type := Available - Total_Gaps;
       Total_Grow  : Float := 0.0;
       Total_Min   : Pixel_Type := 0.0;
    begin
+      --  Built where it is returned, off the stack.
+      return Result : Pixel_Array (Items'Range) do
       for I in Items'Range loop
          Total_Grow := Total_Grow + Items (I).Flex_Grow;
          Total_Min := Total_Min + Items (I).Min_Size;
@@ -649,8 +686,7 @@ package body Adi.Layout_Util is
             Result (I) := Items (I).Min_Size;
          end loop;
       end if;
-
-      return Result;
+      end return;
    end Distribute_Flex;
 
 
@@ -991,13 +1027,15 @@ package body Adi.Layout_Util is
       --  child count, since each pass freezes at least one item.
       --  CSS Flexbox 9.7 "Resolving Flexible Lengths".
       declare
-         Frozen : array (Children'Range) of Boolean := [others => False];
+         Frozen_H : Heap_Flags.Holder (Children'First, Children'Last);
+         Frozen   : Flag_Array renames Frozen_H.Data.all;
 
          --  Each item's flex base size, kept aside because every target
          --  is reckoned from it. Computed_Main drifts as the passes go,
-         --  and a share taken from the drift is a share of a share.
-         Base : constant array (Children'Range) of Pixel_Type :=
-           [for I in Children'Range => Flex_Base_Size (Children (I))];
+         --  and a share taken from the drift is a share of a share. Set
+         --  first thing below.
+         Base_H : Heap_Pixels.Holder (Children'First, Children'Last);
+         Base   : Pixel_Array renames Base_H.Data.all;
 
          function Any_Unfrozen return Boolean is
            (for some F of Frozen => not F);
@@ -1017,6 +1055,9 @@ package body Adi.Layout_Util is
          --  CSS Flexbox 9.7 step 3.
          Initial_Free : Pixel_Type := 0.0;
       begin
+         for I in Children'Range loop
+            Base (I) := Flex_Base_Size (Children (I));
+         end loop;
          for I in Children'Range loop
             Sum_Asked := Sum_Asked + Hypothetical_Main_Size (Children (I));
          end loop;
@@ -1081,10 +1122,10 @@ package body Adi.Layout_Util is
                --  on, so it is totalled before anyone is frozen.
                --  CSS Flexbox 9.7 step 4d.
                Violation : Pixel_Type := 0.0;
-               Hit_Floor : array (Children'Range) of Boolean :=
-                 [others => False];
-               Hit_Cap   : array (Children'Range) of Boolean :=
-                 [others => False];
+               Hit_Floor_H : Heap_Flags.Holder (Children'First, Children'Last);
+               Hit_Cap_H   : Heap_Flags.Holder (Children'First, Children'Last);
+               Hit_Floor   : Flag_Array renames Hit_Floor_H.Data.all;
+               Hit_Cap     : Flag_Array renames Hit_Cap_H.Data.all;
             begin
                for I in Children'Range loop
                   Used := Used + (if Frozen (I)
@@ -1234,14 +1275,8 @@ package body Adi.Layout_Util is
       function Cross_After (M : Edge_Pixels) return Pixel_Type is
         (if Is_Row_Direction (Context.Direction) then M.Bottom else M.Right);
 
-      --  Items keep their order, so a line is a contiguous run of them.
-      type Placed_Line is record
-         First, Last : Natural := 0;
-         Cross_Size  : Pixel_Type := 0.0;
-         Cross_Pos   : Pixel_Type := 0.0;
-      end record;
-
-      Lines      : array (1 .. Natural'Max (1, Num_Children)) of Placed_Line;
+      Lines_H    : Heap_Lines.Holder (1, Natural'Max (1, Num_Children));
+      Lines      : Placed_Line_Array renames Lines_H.Data.all;
       Line_Count : Natural := 0;
 
       --  Cross size an item asks for, before stretch offers it the line.
@@ -1334,7 +1369,8 @@ package body Adi.Layout_Util is
 
       --  Step 1: form the lines.
       declare
-         Ranges : Flex_Line_Array (1 .. Num_Children);
+         Ranges_H : Heap_Flex_Lines.Holder (1, Num_Children);
+         Ranges   : Flex_Line_Array renames Ranges_H.Data.all;
       begin
          Form_Flex_Lines
            (Container_Main => Container_Main,
@@ -1524,8 +1560,9 @@ package body Adi.Layout_Util is
       Context  : Flex_Layout_Context;
       Children : Flex_Child_Info_Array) return Rectangle_Array
    is
-      Result : Rectangle_Array(Children'Range);
    begin
+      --  Built where it is returned, off the stack.
+      return Result : Rectangle_Array (Children'Range) do
       for I in Children'Range loop
          declare
             Child : Flex_Child_Info renames Children(I);
@@ -1546,8 +1583,7 @@ package body Adi.Layout_Util is
             Result(I) := (X => X, Y => Y, Width => W, Height => H);
          end;
       end loop;
-
-      return Result;
+      end return;
    end Flex_To_Rectangles;
 
    -------------------------------------------------
@@ -1563,6 +1599,10 @@ package body Adi.Layout_Util is
       Compute_Grid_Layout (Context, Children, Columns);
    end Compute_Grid_Layout;
 
+   --  The last row Span rows from R cover, Natural'Last at most.
+   function Last_Row (R, Span : Positive) return Positive is
+     (if R > Natural'Last - (Span - 1) then Natural'Last else R + (Span - 1));
+
    procedure Compute_Grid_Layout
      (Context  : Grid_Layout_Context;
       Children : in out Grid_Child_Info_Array;
@@ -1570,29 +1610,52 @@ package body Adi.Layout_Util is
    is
       N : constant Natural := Children'Length;
       Cols : constant Natural := Natural'Max (1, Context.Columns);
-      type Nat_Array is array (Children'Range) of Natural;
-      Col_Start : Nat_Array;
-      Row_Start : Nat_Array;
-      Col_Span  : Nat_Array;
-      Row_Span  : Nat_Array;
-      Placed    : array (Children'Range) of Boolean := [others => False];
+      Col_Start_H, Row_Start_H, Col_Span_H, Row_Span_H :
+        Heap_Naturals.Holder (Children'First, Children'Last);
+      Col_Start : Natural_Array renames Col_Start_H.Data.all;
+      Row_Start : Natural_Array renames Row_Start_H.Data.all;
+      Col_Span  : Natural_Array renames Col_Span_H.Data.all;
+      Row_Span  : Natural_Array renames Row_Span_H.Data.all;
+      --  The items placed so far, by the rows they cover.
+      Placed_In : Row_Item_Maps.Map;
       Needed_Rows : Natural := Context.Explicit_Rows;
 
-      --  Whether an area overlaps an item already placed.
+      --  Whether an area overlaps an item already placed: one covering
+      --  one of its rows and overlapping its columns.
       function Taken (R, C, RS, CS : Positive) return Boolean is
-        (for some J in Children'Range =>
-           Placed (J)
-           and then R < Row_Start (J) + Row_Span (J)
-           and then Row_Start (J) < R + RS
-           and then C < Col_Start (J) + Col_Span (J)
-           and then Col_Start (J) < C + CS);
+      begin
+         for Row in R .. Last_Row (R, RS) loop
+            declare
+               Position : constant Row_Item_Maps.Cursor := Placed_In.Find (Row);
+            begin
+               if Row_Item_Maps.Has_Element (Position) then
+                  for J of Placed_In.Constant_Reference (Position) loop
+                     if C < Col_Start (J) + Col_Span (J) and then Col_Start (J) < C + CS then
+                        return True;
+                     end if;
+                  end loop;
+               end if;
+            end;
+         end loop;
+         return False;
+      end Taken;
 
       procedure Place (I : Positive; R, C : Positive) is
       begin
          Row_Start (I) := R;
          Col_Start (I) := C;
-         Placed (I) := True;
-         Needed_Rows := Natural'Max (Needed_Rows, R + Row_Span (I) - 1);
+         for Row in R .. Last_Row (R, Row_Span (I)) loop
+            declare
+               Position : constant Row_Item_Maps.Cursor := Placed_In.Find (Row);
+            begin
+               if Row_Item_Maps.Has_Element (Position) then
+                  Placed_In.Reference (Position).Append (I);
+               else
+                  Placed_In.Insert (Row, Index_Vectors.To_Vector (I, 1));
+               end if;
+            end;
+         end loop;
+         Needed_Rows := Natural'Max (Needed_Rows, Last_Row (R, Row_Span (I)));
       end Place;
    begin
       Columns := [others => 0.0];
@@ -1607,10 +1670,10 @@ package body Adi.Layout_Util is
          begin
             Col_Start (I) := 1;
             Row_Start (I) := 1;
-            Row_Span (I)  := Natural'Max (1, Child.Grid_Row_Span);
+            Row_Span (I)  := Natural'Max (1, Natural'Min (Child.Grid_Row_Span, Max_Grid_Span));
             Col_Span (I)  := Natural'Max
               (1, Natural'Min
-                    (Child.Grid_Column_Span,
+                    (Natural'Min (Child.Grid_Column_Span, Max_Grid_Span),
                      (if Child.Grid_Column > 0
                       then Cols - Natural'Min (Child.Grid_Column, Cols) + 1
                       else Cols)));
@@ -1638,11 +1701,8 @@ package body Adi.Layout_Util is
       --  the ones this step already placed in that row; failing that,
       --  the first column.
       declare
-         type Row_Cursor is record
-            Row, Column : Positive := 1;
-         end record;
-         Cursors : array (Children'Range) of Row_Cursor;
-         Used    : Natural := 0;
+         --  Each row's column after the last item this step placed in it.
+         Cursors : Row_Column_Maps.Map;
       begin
          for I in Children'Range loop
             if Children (I).Active
@@ -1654,11 +1714,9 @@ package body Adi.Layout_Util is
                   From  : Positive := 1;
                   Found : Natural := 0;
                begin
-                  for K in 1 .. Used loop
-                     if Cursors (K).Row = R then
-                        From := Cursors (K).Column;
-                     end if;
-                  end loop;
+                  if Cursors.Contains (R) then
+                     From := Cursors.Element (R);
+                  end if;
                   for C in From .. Cols - Col_Span (I) + 1 loop
                      if not Taken (R, C, Row_Span (I), Col_Span (I)) then
                         Found := C;
@@ -1666,8 +1724,7 @@ package body Adi.Layout_Util is
                      end if;
                   end loop;
                   Place (I, R, (if Found > 0 then Found else 1));
-                  Used := Used + 1;
-                  Cursors (Used) := (Row => R, Column => Col_Start (I) + Col_Span (I));
+                  Cursors.Include (R, Col_Start (I) + Col_Span (I));
                end;
             end if;
          end loop;
@@ -1721,7 +1778,10 @@ package body Adi.Layout_Util is
            Pixel_Type'Max
              (0.0, Context.Container.Height - Pixel_Type (Rows - 1) * Context.Row_Gap);
          Col_Widths  : Pixel_Array (1 .. Cols) := [others => 0.0];
-         Row_Heights : Pixel_Array (1 .. Rows) := [others => 0.0];
+         Row_Heights_H : Heap_Pixels.Holder (1, Rows);
+         Row_Heights : Pixel_Array renames Row_Heights_H.Data.all;
+         Row_Tops_H  : Heap_Pixels.Holder (1, Rows);
+         Row_Tops    : Pixel_Array renames Row_Tops_H.Data.all;
          --  Smallest each column may become. Bare Nfr behaves as
          --  minmax(auto, Nfr), so a flexible track may not shrink below
          --  its items' minimum contribution. Taken from Min_Width only:
@@ -1877,7 +1937,7 @@ package body Adi.Layout_Util is
                              Pixel_Type'Max (Col_Floors (K), Min_Per_Col);
                         end if;
                      end loop;
-                     for K in R .. R + RS - 1 loop
+                     for K in R .. Last_Row (R, RS) loop
                         Row_Heights (K) := Pixel_Type'Max (Row_Heights (K), Req_Per_Row);
                      end loop;
                   end;
@@ -2033,6 +2093,13 @@ package body Adi.Layout_Util is
             end if;
          end;
 
+         --  Where each row starts, summed once in the order an item's
+         --  own sum would take, rather than again for every item.
+         Row_Tops (1) := Context.Container.Y;
+         for K in 1 .. Rows - 1 loop
+            Row_Tops (K + 1) := Row_Tops (K) + Row_Heights (K) + Context.Row_Gap;
+         end loop;
+
          for I in Children'Range loop
             declare
                Child : Grid_Child_Info renames Children (I);
@@ -2051,14 +2118,12 @@ package body Adi.Layout_Util is
                   for K in 1 .. C - 1 loop
                      X0 := X0 + Col_Widths (K) + Context.Column_Gap;
                   end loop;
-                  for K in 1 .. R - 1 loop
-                     Y0 := Y0 + Row_Heights (K) + Context.Row_Gap;
-                  end loop;
+                  Y0 := Row_Tops (R);
 
                   for K in C .. C + CS - 1 loop
                      CW := CW + Col_Widths (K);
                   end loop;
-                  for K in R .. R + RS - 1 loop
+                  for K in R .. Last_Row (R, RS) loop
                      CH := CH + Row_Heights (K);
                   end loop;
                else
@@ -2082,16 +2147,17 @@ package body Adi.Layout_Util is
    function Grid_To_Rectangles(
       Children : Grid_Child_Info_Array) return Rectangle_Array
    is
-      Result : Rectangle_Array (Children'Range);
    begin
-      for I in Children'Range loop
-         Result (I) :=
-           (X => Children (I).Computed_X,
-            Y => Children (I).Computed_Y,
-            Width => Children (I).Computed_Width,
-            Height => Children (I).Computed_Height);
-      end loop;
-      return Result;
+      --  Built where it is returned, off the stack.
+      return Result : Rectangle_Array (Children'Range) do
+         for I in Children'Range loop
+            Result (I) :=
+              (X => Children (I).Computed_X,
+               Y => Children (I).Computed_Y,
+               Width => Children (I).Computed_Width,
+               Height => Children (I).Computed_Height);
+         end loop;
+      end return;
    end Grid_To_Rectangles;
 
    function Areas_Of (Style : Resolved_Style) return Adi.Grid_Areas.Area_Map is

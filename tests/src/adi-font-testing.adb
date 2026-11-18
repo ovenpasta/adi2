@@ -23,6 +23,9 @@ package body Adi.Font.Testing is
    function Covered (Font : TTF_Font_Access) return Boolean is
      (Adi.Font.Face_Covered (Font));
 
+   function Coverage_Faces_Open return Natural is
+     (Adi.Font.Coverage_Faces_Open);
+
    function Searched_As_Family (Name : String) return Boolean is
      (Adi.Font.Family_Search_Missed (Name));
 

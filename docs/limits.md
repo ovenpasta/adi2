@@ -1,0 +1,84 @@
+# Limits
+
+Caps on input and work, by the package that enforces them. Each is a
+named constant under a `Limits` heading in that package's spec, which
+holds the authoritative value and comment
+([coding conventions](coding_conventions.md#limits)).
+
+## `Adi.HTML_Selectors`
+
+| Constant | Value | Bounds | Past it |
+|----------|-------|--------|---------|
+| `Max_Selector_Length` | 4,096 | a selector's characters | outside the grammar: matches nothing |
+| `Max_Nesting` | 16 | `:is()`, `:where()`, `:not()`, `:has()` nesting | outside the grammar |
+| `Remember_After` | 64 | compounds a match tries before it remembers failures | failures are remembered |
+| `Max_Failures` | 2²⁰ | failures one match remembers | once it has remembered that many, the match gives up: no match |
+
+## `Adi.CSS_Parser`
+
+| Constant | Value | Bounds | Past it |
+|----------|-------|--------|---------|
+| `Max_Var_Length` | 65,536 | a document value with its `var()`s replaced | `Substitute_Vars` stops; the declaration is `unset` |
+| `Max_Var_Passes` | 10 | passes replacing `var()`s a replacement brought in | the rest stays as written |
+| `Max_Report_Quote` | 200 | characters of a sheet's text a report quotes | cut, shown as `...` |
+
+## `Adi.Widget.Html_View`
+
+| Constant | Value | Bounds | Past it |
+|----------|-------|--------|---------|
+| `Max_Depth` | 256 | elements open at once | not opened; text goes to the deepest open |
+| `Max_Custom_Length` | `Max_Var_Length` | a custom property's resolved value | invalid |
+| `Max_Custom_Depth` | 64 | references and fallbacks one resolution nests | invalid |
+| `Custom_Entry_Bytes` | 64 | what holding one property costs, counted with its name and value | — |
+| `Max_Custom_Set_Bytes` | 1 MiB | names and values in one element's set | invalid, names settling in name order |
+| `Max_Custom_Total_Bytes` | 32 MiB | names and values in all of a document's sets | the element's custom declarations are not applied |
+| `Max_Declarations` | 4,096 | declarations naming a `var()` kept read | all forgotten |
+| `Max_Declaration_Bytes` | 4 MiB | characters of their keys | all forgotten |
+| `Max_Derived_Images` | 512 | inline SVGs and mask silhouettes held | unused ones go; then a new one draws nothing |
+| `Max_Pass_SVG_Bytes` | 8 MiB | inline SVG source one layout parses | the inline SVG draws nothing |
+| `Max_Mask_Pixels` | 32 Mi | pixels of all mask silhouettes | the mask draws nothing |
+| `Max_Mask_Extent` | 1,000,000 | a mask's drawn width and height | drawn at it |
+| `Max_Table_Span` | 256 | columns one cell spans | the span is cut |
+| `Max_Table_Columns` | 1,024 | a table's columns | the cell is dropped |
+| `Max_Table_Rows` | 65,536 | rows a table lays out | not laid out |
+| `Max_Table_Cells` | 4 Mi | a table's grid cells | fewer columns |
+| `Max_Rowspan_Columns` | 64 | columns a rowspan adds past the widest row | the cell is dropped |
+| `Max_Grid_Row_Line` | 65,536 | a grid item's row line and row span, a grid's declared rows | read as it |
+| `Max_Grid_Row_Spans` | 128 | rows past their first a grid's items span together (one-row items cost nothing), the slowest grid within it laying out in about a second | the item spans one row |
+| `Max_Grid_Columns` | 1,024 | a grid's columns | read as it |
+
+## `Adi.Layout_Util`
+
+| Constant | Value | Bounds | Past it |
+|----------|-------|--------|---------|
+| `Max_Grid_Span` | 65,536 | rows and columns one grid item spans, widgets and documents alike | read as it |
+
+## `Adi.Font`
+
+| Constant | Value | Bounds | Past it |
+|----------|-------|--------|---------|
+| `Max_Font_Size_Px` | 2,048 | the size a face opens at | taken as it |
+
+## `Adi.Image`
+
+| Constant | Value | Bounds | Past it |
+|----------|-------|--------|---------|
+| `Max_SVG_Side` | 8,192 | an SVG raster's side | drawn at the most allowed, shape kept |
+| `Max_SVG_Pixels` | 16 Mi | an SVG raster's pixels | drawn at the most allowed, shape kept |
+| `Max_SVG_Request` | 10¹⁵ | a size asked of an SVG | read as it |
+
+## Browser (`extras/browser`)
+
+| Constant | Value | Bounds | Past it |
+|----------|-------|--------|---------|
+| `Browser_Session.Max_Stylesheets` | 64 | stylesheets a page asks for | not fetched |
+| `Browser_Session.Max_Images` | 256 | images a page asks for | not fetched |
+| `Browser_Session.Max_Page_Bytes` | 64 MiB | bytes a page and what it asks for bring | not fetched |
+| `Browser_Session.Max_Page_Pixels` | 32 Mi | pixels a page's images decode to | not decoded |
+| `Browser_Net.Limit` | 8 / 1 / 4 MiB | a page, stylesheet or image, decoded | the fetch fails |
+| `Browser_Net.Max_Redirects` | 5 | redirects one fetch follows | the fetch fails |
+| `Browser_Net.Timeout` | 20 s | reading a response | times out |
+| `Browser_Net.Reach_Timeout` | 8 s | resolving, connecting, handshaking | times out |
+| `Browser_Net.Max_Idle_Connections` | 16 | idle connections kept | closed |
+| `Browser_Net.Idle_Seconds` | 30 s | how long one is kept | closed |
+| `Browser_URLs.Max_Length` | 8,192 | a URL's characters | resolves to `""` |

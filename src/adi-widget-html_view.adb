@@ -5,6 +5,7 @@ pragma Ada_2022;
 
 with Ada.Characters.Handling;
 with Ada.Unchecked_Deallocation;
+with Ada.Containers.Indefinite_Ordered_Sets;
 with Ada.Containers.Ordered_Maps;
 with Ada.Strings.Hash;
 with Ada.Directories;
@@ -17,14 +18,38 @@ with Adi.Line_Breaks;
 with Adi.CSS_Styles;        use Adi.CSS_Styles;
 with Adi.CSS_Calc;
 with Adi.HTML_Floats;
+with Adi.Heap_Arrays;
 with Adi.Log;
 with Adi.Layout_Util;       use Adi.Layout_Util;
+with Adi.SDL.Surface;
 with Adi.SDL.TTF;           use Adi.SDL.TTF;
 
 package body Adi.Widget.Html_View is
 
    package Fix renames Ada.Strings.Fixed;
    package Char renames Ada.Characters.Handling;
+
+   --  Arrays a document sizes, held on the heap.
+   type Flag_Array is array (Positive range <>) of Boolean;
+   package Heap_Flags is new Adi.Heap_Arrays (Boolean, Flag_Array, False);
+   package Heap_Pixels is new Adi.Heap_Arrays
+     (Pixel_Type, Adi.Layout_Util.Pixel_Array, 0.0);
+   package Heap_Rectangles is new Adi.Heap_Arrays
+     (Rectangle, Adi.Layout_Util.Rectangle_Array, (others => 0.0));
+   package Heap_Flex_Infos is new Adi.Heap_Arrays
+     (Flex_Child_Info, Flex_Child_Info_Array, (others => <>));
+   package Heap_Flex_Lines is new Adi.Heap_Arrays
+     (Flex_Line_Range, Flex_Line_Array, (others => <>));
+   package Heap_Grid_Infos is new Adi.Heap_Arrays
+     (Grid_Child_Info, Grid_Child_Info_Array, (others => <>));
+
+   --  A & B, built on the heap: either may be as long as its page.
+   function Joined (A, B : String) return String is
+      Result : Unbounded_String := To_Unbounded_String (A);
+   begin
+      Append (Result, B);
+      return To_String (Result);
+   end Joined;
 
    --  Cached SVG marker images (created lazily on first use)
    Marker_White : constant Color_8 := (R => 255, G => 255, B => 255, A => 255);
@@ -599,7 +624,7 @@ package body Adi.Widget.Html_View is
             begin
                if Semi > I + 1 then
                   declare
-                     Ref_Text : constant String := S (I + 1 .. Semi - 1);
+                     Ref_Text : String renames S (I + 1 .. Semi - 1);
                   begin
                      Code :=
                        (if Ref_Text (Ref_Text'First) = '#'
@@ -627,15 +652,19 @@ package body Adi.Widget.Html_View is
       Parent_Index : Positive;
       Child_Index  : Positive)
    is
-      Parent_Node : Node := Self.Nodes.Element (Parent_Index);
+      Position : Natural;
    begin
-      if Parent_Node.Kind /= Element_Node then
-         return;
-      end if;
-
-      Parent_Node.Children.Append (Natural (Child_Index));
-      Self.Nodes.Replace_Element (Parent_Index, Parent_Node);
-      Self.Nodes (Child_Index).Position := Parent_Node.Children.Last_Index;
+      --  In place: a copy of the parent would copy all its children.
+      declare
+         Parent_Node : Node renames Self.Nodes.Reference (Parent_Index).Element.all;
+      begin
+         if Parent_Node.Kind /= Element_Node then
+            return;
+         end if;
+         Parent_Node.Children.Append (Natural (Child_Index));
+         Position := Parent_Node.Children.Last_Index;
+      end;
+      Self.Nodes (Child_Index).Position := Position;
    end Append_Child;
 
    function Append_Element_Node
@@ -862,11 +891,14 @@ package body Adi.Widget.Html_View is
          end if;
       end;
 
-      Adi.CSS_Parser.Load_Rules
-        (Tmp,
-         ".__inline__ { " & Key & " }",
-         Ok,
-         Report => False);
+      declare
+         --  Built on the heap: an attribute may be as large as its page.
+         Sheet : Unbounded_String := To_Unbounded_String (".__inline__ { ");
+      begin
+         Append (Sheet, Key);
+         Append (Sheet, " }");
+         Adi.CSS_Parser.Load_Rules (Tmp, To_String (Sheet), Ok, Report => False);
+      end;
 
       if Ok then
          for I in 1 .. Adi.CSS_Parser.Written_Count (Tmp) loop
@@ -881,7 +913,8 @@ package body Adi.Widget.Html_View is
             end if;
          end loop;
       else
-         Adi.Log.Debug ("Html_View: inline style parse failed: " & Key);
+         Adi.Log.Debug ("Html_View: inline style parse failed: "
+                        & Key (Key'First .. Natural'Min (Key'Last, Key'First + 79)));
       end if;
 
       Self.Inline_Style_Cache.Insert (Key, Result);
@@ -1307,9 +1340,17 @@ package body Adi.Widget.Html_View is
    --  The custom properties of set Id.
    --  No set but the initial one, which is set 1 and what 0 names.
    procedure Reset_Custom_Sets (Self : in out Html_View) is
+      Bytes : Natural := 0;
    begin
+      for Position in Self.Initial_Customs.Iterate loop
+         Bytes := Bytes + Custom_Entry_Bytes + Adi.CSS_Parser.Custom_Property_Maps.Key (Position)'Length
+           + Length (Adi.CSS_Parser.Custom_Property_Maps.Element (Position));
+      end loop;
       Self.Custom_Sets.Clear;
       Self.Custom_Sets.Append (Self.Initial_Customs);
+      Self.Custom_Set_Bytes.Clear;
+      Self.Custom_Set_Bytes.Append (Bytes);
+      Self.Custom_Total := Natural'Min (Bytes, Max_Custom_Total_Bytes);
    end Reset_Custom_Sets;
 
    --  Set Id, read in place: a set can hold thousands of properties.
@@ -1318,19 +1359,23 @@ package body Adi.Widget.Html_View is
      (Self.Custom_Sets.Constant_Reference (Natural'Max (1, Id)));
 
    --  A declaration naming a var(), its var()s replaced from Values and
-   --  then read. One Values cannot settle is unset, as CSS has a value
-   --  invalid where it is computed.
+   --  then read. One Values cannot settle, or that would pass
+   --  Max_Var_Length replaced, is unset, as CSS has a value invalid where
+   --  it is computed.
    function Resolved_Rules
      (Self   : in out Html_View;
       D      : Adi.CSS_Parser.Declaration;
       Values : Adi.CSS_Parser.Custom_Property_Maps.Map) return Style_Rules
    is
       Name : constant String := To_String (D.Name);
-      Text : constant String := Adi.CSS_Parser.Substitute_Vars (To_String (D.Value), Values);
+      Fits : Boolean;
+      Text : constant String := Adi.CSS_Parser.Substitute_Vars (To_String (D.Value), Values, Fits);
       Key  : constant String := Name & ":" & Text;
       Position : constant Declaration_Rule_Maps.Cursor := Self.Declaration_Cache.Find (Key);
    begin
-      if Declaration_Rule_Maps.Has_Element (Position) then
+      if not Fits then
+         return Adi.CSS_Parser.Declaration_Rules (Name, "unset");
+      elsif Declaration_Rule_Maps.Has_Element (Position) then
          return Declaration_Rule_Maps.Element (Position);
       end if;
       declare
@@ -1340,7 +1385,18 @@ package body Adi.Widget.Html_View is
          Rules   : constant Style_Rules :=
            Adi.CSS_Parser.Declaration_Rules (Name, (if Settles then Text else "unset"));
       begin
-         Self.Declaration_Cache.Insert (Key, Rules);
+         --  All forgotten once Max_Declarations, or keys of
+         --  Max_Declaration_Bytes, would be kept.
+         if Natural (Self.Declaration_Cache.Length) >= Max_Declarations
+           or else Key'Length > Max_Declaration_Bytes - Self.Declaration_Bytes
+         then
+            Self.Declaration_Cache.Clear;
+            Self.Declaration_Bytes := 0;
+         end if;
+         if Key'Length <= Max_Declaration_Bytes then
+            Self.Declaration_Cache.Insert (Key, Rules);
+            Self.Declaration_Bytes := Self.Declaration_Bytes + Key'Length;
+         end if;
          return Rules;
       end;
    end Resolved_Rules;
@@ -1386,14 +1442,17 @@ package body Adi.Widget.Html_View is
       return Result;
    end Settled;
 
+
    --  The custom properties of an element whose parent's are set Parent,
    --  whose rules are Hits (and Extra, for element 1), those for Pseudo
    --  alone, and whose style attribute is Inline: Parent's set where it
-   --  declares none, else a new one. A declared value has each var() in
-   --  it replaced: by the value the element has for the name, else by
-   --  the fallback. One that cannot be, naming a property it lacks
-   --  without a fallback or in a cycle, is invalid, and the property
-   --  keeps the parent's value, as an unset one does.
+   --  declares none, changes nothing in it or would take the document
+   --  past Max_Custom_Total_Bytes, else a new one. A declared
+   --  value has each var() in it replaced: by the value the element has
+   --  for the name, else by the fallback. One that cannot be, naming a
+   --  property it lacks without a fallback, in a cycle, too long or too
+   --  deep, is invalid, and the property keeps the parent's value, as an
+   --  unset one does.
    function Customs_Of
      (Self   : in out Html_View;
       Parent : Natural;
@@ -1410,10 +1469,26 @@ package body Adi.Widget.Html_View is
       package Progress_Maps is new Ada.Containers.Indefinite_Hashed_Maps
         (Key_Type => String, Element_Type => Progress,
          Hash => Ada.Strings.Hash, Equivalent_Keys => "=");
+      package Height_Maps is new Ada.Containers.Indefinite_Hashed_Maps
+        (Key_Type => String, Element_Type => Natural,
+         Hash => Ada.Strings.Hash, Equivalent_Keys => "=");
 
       Declared : Custom_Property_Maps.Map;
       Resolved : Custom_Property_Maps.Map;
       State    : Progress_Maps.Map;
+      --  How deep a valid value's resolution reached below it.
+      Height   : Height_Maps.Map;
+      --  A resolution went past Max_Custom_Depth: every value on its way
+      --  gives up, and only the one it started from is invalid.
+      Too_Deep : Boolean := False;
+
+      --  What the parent's set holds, what this one may add to it, and
+      --  what its valid values have added so far.
+      Parent_Bytes : constant Natural :=
+        Self.Custom_Set_Bytes.Element (Natural'Max (1, Parent));
+      Available    : constant Natural :=
+        Max_Custom_Set_Bytes - Natural'Min (Max_Custom_Set_Bytes, Parent_Bytes);
+      Used         : Natural := 0;
 
       procedure Take (Customs : Declaration_Vectors.Vector) is
       begin
@@ -1433,13 +1508,27 @@ package body Adi.Widget.Html_View is
          end loop;
       end Take_Rules;
 
-      function Resolve_Name (Name : String; OK : out Boolean) return String;
+      function Resolve_Name
+        (Name : String; Level : Natural; Reach : in out Natural; OK : out Boolean)
+         return String;
 
       --  Text with every var() replaced; OK False when one cannot be.
-      function Resolve_Text (Text : String; OK : out Boolean) return String is
+      --  Level is how deep it is read, Reach the deepest reached.
+      function Resolve_Text
+        (Text : String; Level : Natural; Reach : in out Natural; OK : out Boolean)
+         return String
+      is
          Result : Unbounded_String;
          I      : Natural := Text'First;
       begin
+         if Level > Max_Custom_Depth then
+            Too_Deep := True;
+         end if;
+         if Too_Deep then
+            OK := False;
+            return "";
+         end if;
+         Reach := Natural'Max (Reach, Level);
          OK := True;
          while I <= Text'Last loop
             if I + 3 <= Text'Last
@@ -1473,17 +1562,17 @@ package body Adi.Widget.Html_View is
                          (Text (I + 4 .. (if Comma > 0 then Comma - 1 else J - 2)), Ada.Strings.Both);
                      Has_Fallback : constant Boolean := Comma > 0;
                      Name_OK : Boolean;
-                     Value   : constant String := Resolve_Name (Name, Name_OK);
+                     Value   : constant String := Resolve_Name (Name, Level, Reach, Name_OK);
                   begin
                      if Name_OK then
                         Append (Result, Value);
-                     elsif Has_Fallback then
+                     elsif Has_Fallback and then not Too_Deep then
                         declare
                            Fallback_OK : Boolean;
                            Fallback : constant String :=
                              Resolve_Text
                                (Ada.Strings.Fixed.Trim (Text (Comma + 1 .. J - 2), Ada.Strings.Both),
-                                Fallback_OK);
+                                Level + 1, Reach, Fallback_OK);
                         begin
                            if not Fallback_OK then
                               OK := False;
@@ -1502,13 +1591,19 @@ package body Adi.Widget.Html_View is
                Append (Result, Text (I));
                I := I + 1;
             end if;
+            if Length (Result) > Max_Custom_Length then
+               OK := False;
+               return "";
+            end if;
          end loop;
          return To_String (Result);
       end Resolve_Text;
 
       --  The element's value for Name: declared here, resolved, else the
       --  parent's; OK False when it has none or it is invalid.
-      function Resolve_Name (Name : String; OK : out Boolean) return String is
+      function Resolve_Name
+        (Name : String; Level : Natural; Reach : in out Natural; OK : out Boolean)
+         return String is
       begin
          if not Declared.Contains (Name) then
             declare
@@ -1520,6 +1615,12 @@ package body Adi.Widget.Html_View is
          elsif State.Contains (Name) then
             case State (Name) is
                when Valid =>
+                  if Level + Height (Name) > Max_Custom_Depth then
+                     Too_Deep := True;
+                     OK := False;
+                     return "";
+                  end if;
+                  Reach := Natural'Max (Reach, Level + Height (Name));
                   OK := True;
                   return To_String (Resolved (Name));
                when Visiting | Invalid =>
@@ -1531,11 +1632,24 @@ package body Adi.Widget.Html_View is
          end if;
          State.Include (Name, Visiting);
          declare
-            Text : constant String := Resolve_Text (To_String (Declared (Name)), OK);
+            Below : Natural := Level + 1;
+            Text  : constant String := Resolve_Text (To_String (Declared (Name)), Level + 1, Below, OK);
          begin
-            if OK and then State (Name) = Visiting then
+            if Too_Deep then
+               --  Settled by a resolution that starts nearer.
+               if State (Name) = Visiting then
+                  State.Delete (Name);
+               end if;
+               OK := False;
+               return "";
+            elsif OK and then State (Name) = Visiting
+              and then Custom_Entry_Bytes + Name'Length + Text'Length <= Available - Used
+            then
+               Used := Used + Custom_Entry_Bytes + Name'Length + Text'Length;
                State.Include (Name, Valid);
                Resolved.Include (Name, To_Unbounded_String (Text));
+               Height.Include (Name, Below - Level);
+               Reach := Natural'Max (Reach, Below);
                return Text;
             end if;
             State.Include (Name, Invalid);
@@ -1543,6 +1657,10 @@ package body Adi.Widget.Html_View is
             return "";
          end;
       end Resolve_Name;
+
+      package Name_Sets is new Ada.Containers.Indefinite_Ordered_Sets (String);
+      Names   : Name_Sets.Set;
+      Changed : Boolean := False;
    begin
       Take_Rules (Extra, False);
       Take_Rules (Hits, False);
@@ -1554,27 +1672,83 @@ package body Adi.Widget.Html_View is
          return Parent;
       end if;
 
-      --  Each declared name settles, valid or not; State records which.
+      --  Each declared name settles, valid or not, in name order; State
+      --  records which.
       for Position in Declared.Iterate loop
+         Names.Insert (Custom_Property_Maps.Key (Position));
+      end loop;
+      for Name of Names loop
          declare
-            OK : Boolean;
+            OK    : Boolean;
+            Reach : Natural := 0;
             pragma Warnings (Off, OK);
-            Ignore : constant String := Resolve_Name (Custom_Property_Maps.Key (Position), OK);
+            Ignore : constant String := Resolve_Name (Name, 0, Reach, OK);
             pragma Unreferenced (Ignore);
          begin
-            null;
+            if Too_Deep then
+               State.Include (Name, Invalid);
+               Too_Deep := False;
+            end if;
          end;
       end loop;
 
       declare
-         Values : Custom_Property_Maps.Map := Values_Ref (Self, Parent).Element.all;
+         From_Parent : Custom_Property_Maps.Map renames Values_Ref (Self, Parent).Element.all;
       begin
          for Position in Resolved.Iterate loop
-            if State (Custom_Property_Maps.Key (Position)) = Valid then
-               Values.Include (Custom_Property_Maps.Key (Position), Resolved (Position));
-            end if;
+            declare
+               Name : constant String := Custom_Property_Maps.Key (Position);
+            begin
+               if State (Name) = Valid
+                 and then (not From_Parent.Contains (Name)
+                           or else From_Parent (Name) /= Resolved (Position))
+               then
+                  Changed := True;
+                  exit;
+               end if;
+            end;
          end loop;
-         Self.Custom_Sets.Append (Values);
+      end;
+      if not Changed then
+         return Parent;
+      end if;
+
+      declare
+         Bytes : Natural := Parent_Bytes;
+      begin
+         declare
+            From_Parent : Custom_Property_Maps.Map renames Values_Ref (Self, Parent).Element.all;
+         begin
+            for Position in Resolved.Iterate loop
+               declare
+                  Name : constant String := Custom_Property_Maps.Key (Position);
+               begin
+                  if State (Name) = Valid then
+                     if From_Parent.Contains (Name) then
+                        Bytes := Bytes - Natural'Min
+                          (Bytes, Custom_Entry_Bytes + Name'Length + Length (From_Parent (Name)));
+                     end if;
+                     Bytes := Bytes + Custom_Entry_Bytes + Name'Length + Length (Resolved (Position));
+                  end if;
+               end;
+            end loop;
+         end;
+         --  Past the document's budget the element declares nothing.
+         if Bytes > Max_Custom_Total_Bytes - Self.Custom_Total then
+            return Parent;
+         end if;
+         declare
+            Values : Custom_Property_Maps.Map := Values_Ref (Self, Parent).Element.all;
+         begin
+            for Position in Resolved.Iterate loop
+               if State (Custom_Property_Maps.Key (Position)) = Valid then
+                  Values.Include (Custom_Property_Maps.Key (Position), Resolved (Position));
+               end if;
+            end loop;
+            Self.Custom_Sets.Append (Values);
+         end;
+         Self.Custom_Set_Bytes.Append (Bytes);
+         Self.Custom_Total := Self.Custom_Total + Bytes;
          return Natural (Self.Custom_Sets.Last_Index);
       end;
    end Customs_Of;
@@ -1954,16 +2128,38 @@ package body Adi.Widget.Html_View is
               Ratio  => Float (One_Px));
    end Media_Viewport;
 
+   --  The default sheet, then CSS_Text: Combined. Page-sized text is
+   --  passed by reference or built on the heap, never copied onto the
+   --  stack.
+   procedure Load_Sheets
+     (Self     : in out Html_View;
+      CSS_Text : String;
+      Combined : String);
+
    procedure Load_Combined_CSS
      (Self     : in out Html_View;
-      CSS_Text : String)
+      CSS_Text : String) is
+   begin
+      if Length (Self.Default_CSS) = 0 then
+         Load_Sheets (Self, CSS_Text, CSS_Text);
+      else
+         declare
+            Combined : Unbounded_String := Self.Default_CSS;
+         begin
+            Append (Combined, ASCII.LF);
+            Append (Combined, CSS_Text);
+            Load_Sheets (Self, CSS_Text, To_String (Combined));
+         end;
+      end if;
+   end Load_Combined_CSS;
+
+   procedure Load_Sheets
+     (Self     : in out Html_View;
+      CSS_Text : String;
+      Combined : String)
    is
       Started : constant Adi.Clock.Time := Adi.Clock.Now;
       Success : Boolean := True;
-      Combined : constant String :=
-        (if Length (Self.Default_CSS) > 0
-         then To_String (Self.Default_CSS) & ASCII.LF & CSS_Text
-         else CSS_Text);
       View : constant Adi.CSS_Media.Viewport := Media_Viewport (Self);
    begin
       --  Anything that rebuilds the document invalidates a layout of
@@ -1985,6 +2181,7 @@ package body Adi.Widget.Html_View is
       Self.Pseudo_Index := (others => <>);
       Self.Initial_Customs := Adi.CSS_Parser.Initial_Values (Self.CSS_Sheet);
       Self.Declaration_Cache.Clear;
+      Self.Declaration_Bytes := 0;
       Self.Cascades.Clear;
       Self.Generated_Current := False;
       Reset_Custom_Sets (Self);
@@ -2090,11 +2287,7 @@ package body Adi.Widget.Html_View is
             else Default_Font_Size);
       end;
       Reset_Custom_Sets (Self);
-   end Load_Combined_CSS;
-
-   --  How deep elements nest at most: layout recurses through them, and
-   --  a document is not trusted to bound itself.
-   Max_Depth : constant := 256;
+   end Load_Sheets;
 
    --  Whether a media query's answer can change with the view's size.
    function Sized_Query (Media : String) return Boolean is
@@ -2208,7 +2401,7 @@ package body Adi.Widget.Html_View is
                         exit when Tag_End = 0;
 
                         declare
-                           Raw_Tag  : constant String := Source (L + 1 .. Tag_End - 1);
+                           Raw_Tag  : String renames Source (L + 1 .. Tag_End - 1);
                            Tag_Name : constant String := Extract_Tag_Name (Raw_Tag);
                         begin
                            if Tag_Name = "svg" then
@@ -2267,7 +2460,7 @@ package body Adi.Widget.Html_View is
                         Text_Start := I;
                      else
                         declare
-                           Raw_Tag      : constant String := Source (I + 1 .. End_Pos - 1);
+                           Raw_Tag      : String renames Source (I + 1 .. End_Pos - 1);
                            Name         : constant String := Extract_Tag_Name (Raw_Tag);
                            Closing      : constant Boolean := Is_Closing_Tag (Raw_Tag);
                            Consumed_Tag : Boolean := False;
@@ -2343,7 +2536,8 @@ package body Adi.Widget.Html_View is
                                        elsif CSS_Text'Length > 0 then
                                           Append_CSS (CSS_Text);
                                        else
-                                          Adi.Log.Debug ("Html_View: stylesheet not available yet: " & Href);
+                                          Adi.Log.Debug ("Html_View: stylesheet not available yet: "
+                                                         & Href (Href'First .. Natural'Min (Href'Last, Href'First + 79)));
                                        end if;
                                     end;
                                  end if;
@@ -2580,6 +2774,7 @@ package body Adi.Widget.Html_View is
       Load_Combined_CSS (Self, To_String (CSS_Buffer));
    end Parse_HTML;
 
+
    --  Where this source is cached, or zero. Separate from what is
    --  cached there, because a stale borrowed entry has to be replaced
    --  rather than merely missed.
@@ -2587,15 +2782,13 @@ package body Adi.Widget.Html_View is
      (Self : Html_View;
       Src  : String) return Natural
    is
+      Position : constant Image_Index_Maps.Cursor := Self.Image_Index.Find (Src);
    begin
-      for I in 1 .. Natural (Self.Image_Cache.Length) loop
-         if To_String (Self.Image_Cache.Element (Positive (I)).Src) = Src then
-            return I;
-         end if;
-      end loop;
-      return 0;
+      return (if Image_Index_Maps.Has_Element (Position)
+              then Image_Index_Maps.Element (Position) else 0);
    end Cache_Index;
 
+   --  The image cached for Src, marked used by this pass.
    function Lookup_Image
      (Self : in out Html_View;
       Src  : String) return Adi.Image.Image_Handle
@@ -2605,8 +2798,82 @@ package body Adi.Widget.Html_View is
       if At_Index = 0 then
          return Adi.Image.Null_Image_Handle;
       end if;
-      return Self.Image_Cache.Element (Positive (At_Index)).Img;
+      Self.Image_Cache.Reference (At_Index).Used := Self.Layout_Passes;
+      return Self.Image_Cache.Element (At_Index).Img;
    end Lookup_Image;
+
+   procedure Add_Image
+     (Self   : in out Html_View;
+      Src    : String;
+      Img    : Adi.Image.Image_Handle;
+      Own    : Adi.Image.Image_Owner := Adi.Image.Null_Image_Owner;
+      Pixels : Natural := 0) is
+   begin
+      Self.Image_Cache.Append
+        (New_Item =>
+           Cached_Image'(Src    => To_Unbounded_String (Src),
+                         Img    => Img,
+                         Own    => Own,
+                         Used   => Self.Layout_Passes,
+                         Pixels => Pixels));
+      Self.Image_Index.Include (Src, Self.Image_Cache.Last_Index);
+      if Adi.Image.Is_Owned (Own) then
+         Self.Derived_Images := Self.Derived_Images + 1;
+         Self.Mask_Pixels := Self.Mask_Pixels + Pixels;
+      end if;
+   end Add_Image;
+
+   --  Entry I gone, the last moved into its place; an image the view
+   --  derived is released.
+   procedure Remove_Image (Self : in out Html_View; I : Positive) is
+      procedure Give_Up (C : in out Cached_Image) is
+      begin
+         if Adi.Image.Is_Owned (C.Own) then
+            Self.Derived_Images := Self.Derived_Images - 1;
+            Self.Mask_Pixels := Self.Mask_Pixels - C.Pixels;
+         end if;
+         Adi.Image.Release (C.Own);
+         C.Img := Adi.Image.Null_Image_Handle;
+      end Give_Up;
+      Last : constant Positive := Self.Image_Cache.Last_Index;
+   begin
+      Self.Image_Index.Delete (To_String (Self.Image_Cache (I).Src));
+      Self.Image_Cache.Update_Element (I, Give_Up'Access);
+      if I /= Last then
+         Self.Image_Cache.Replace_Element (I, Self.Image_Cache.Last_Element);
+         Self.Image_Index.Replace (To_String (Self.Image_Cache (I).Src), I);
+      end if;
+      Self.Image_Cache.Delete_Last;
+   end Remove_Image;
+
+   --  Past Max_Derived_Images, or with the mask budget unable to take
+   --  Pixels more, the derived images no item of this pass uses go, once
+   --  a pass.
+   procedure Make_Room (Self : in out Html_View; Pixels : Natural := 0) is
+   begin
+      if (Self.Derived_Images >= Max_Derived_Images
+          or else Pixels > Max_Mask_Pixels - Self.Mask_Pixels)
+        and then Self.Swept_Pass /= Self.Layout_Passes
+      then
+         for I in reverse 1 .. Self.Image_Cache.Last_Index loop
+            if Adi.Image.Is_Owned (Self.Image_Cache (I).Own)
+              and then Self.Image_Cache (I).Used /= Self.Layout_Passes
+            then
+               Remove_Image (Self, I);
+            end if;
+         end loop;
+         Self.Swept_Pass := Self.Layout_Passes;
+      end if;
+   end Make_Room;
+
+   --  Whether one more derived image fits, of Pixels if a silhouette,
+   --  once room is made.
+   function May_Derive (Self : in out Html_View; Pixels : Natural := 0) return Boolean is
+   begin
+      Make_Room (Self, Pixels);
+      return Self.Derived_Images < Max_Derived_Images
+        and then Pixels <= Max_Mask_Pixels - Self.Mask_Pixels;
+   end May_Derive;
 
    --  A vector finalises the elements it drops when it likes, so the
    --  images this view built are released here rather than by Clear.
@@ -2625,8 +2892,13 @@ package body Adi.Widget.Html_View is
          Self.Image_Cache.Update_Element (I, Give_Up'Access);
       end loop;
       Self.Image_Cache.Clear;
+      Self.Image_Index.Clear;
+      Self.Derived_Images := 0;
+      Self.Mask_Pixels := 0;
    end Drop_Image_Cache;
 
+   --  The image at Src, as the asset callback answers for it. One it
+   --  answers with none for is not kept, so it is asked again.
    function Resolve_Image
      (Self : in out Html_View;
       Src  : String) return Adi.Image.Image_Handle
@@ -2641,7 +2913,7 @@ package body Adi.Widget.Html_View is
          At_Index : constant Natural := Cache_Index (Self, Src);
       begin
          if At_Index /= 0 then
-            Img := Self.Image_Cache.Element (Positive (At_Index)).Img;
+            Img := Self.Image_Cache.Element (At_Index).Img;
 
             --  A borrowed image whose owner has let go. Asking again is
             --  the only way this view can recover: it cannot reload what
@@ -2649,7 +2921,7 @@ package body Adi.Widget.Html_View is
             if Adi.Image.Is_Valid (Img) then
                return Img;
             end if;
-            Self.Image_Cache.Delete (Positive (At_Index));
+            Remove_Image (Self, At_Index);
          end if;
       end;
 
@@ -2663,11 +2935,9 @@ package body Adi.Widget.Html_View is
       end if;
 
       --  Borrowed: whoever answered the callback owns it.
-      Self.Image_Cache.Append
-        (New_Item =>
-           Cached_Image'(Src => To_Unbounded_String (Src),
-                         Img => Img,
-                         Own => Adi.Image.Null_Image_Owner));
+      if Adi.Image.Is_Valid (Img) then
+         Add_Image (Self, Src, Img);
+      end if;
       return Img;
    end Resolve_Image;
 
@@ -2680,8 +2950,8 @@ package body Adi.Widget.Html_View is
       Root_Start : constant Natural := Ada.Strings.Fixed.Index (L, "<svg");
       Root_End : constant Natural :=
         (if Root_Start = 0 then 0 else Ada.Strings.Fixed.Index (L, ">", From => Root_Start));
-      Root : constant String :=
-        (if Root_End = 0 then "" else L (Root_Start .. Root_End));
+      Root : String renames
+        L ((if Root_End = 0 then L'First else Root_Start) .. (if Root_End = 0 then L'First - 1 else Root_End));
       --  An element named Tag, not one whose name only starts so
       --  (<line, not <linearGradient).
       function Has (Tag : String) return Boolean is
@@ -2736,31 +3006,60 @@ package body Adi.Widget.Html_View is
    end Draws_Nothing;
 
    --  A white silhouette of Img, the image at URL, at Width by Height,
-   --  made once and kept with the view's images.
+   --  made once and kept with the view's images while the mask budget
+   --  holds it; none past it.
    function Mask_Silhouette
      (Self          : in out Html_View;
       URL           : String;
       Img           : Adi.Image.Image_Handle;
       Width, Height : Positive) return Adi.Image.Image_Handle
    is
+      use type Adi.SDL.Surface.SDL_Surface_Ptr;
+
       Cache_Key : constant String :=
-        "__adi_mask__:" & Width'Image & Height'Image & ":" & URL;
+        Joined ("__adi_mask__:" & Width'Image & Height'Image & ":", URL);
       Found     : constant Adi.Image.Image_Handle := Lookup_Image (Self, Cache_Key);
+
+      --  W by H pixels, as a count the budget can compare, capped past
+      --  it; NaN as none.
+      function Count (W, H : Pixel_Type) return Natural is
+         function Side (V : Pixel_Type) return Long_Long_Integer is
+           (if V >= 0.0 then Long_Long_Integer (Pixel_Type'Ceiling (Pixel_Type'Min (V, Max_Mask_Extent)))
+            else 0);
+      begin
+         return Natural (Long_Long_Integer'Min
+                           (Long_Long_Integer (Max_Mask_Pixels) + 1, Side (W) * Side (H)));
+      end Count;
+
+      Iw, Ih : Pixel_Type;
    begin
       if Found /= Adi.Image.Null_Image_Handle then
          return Found;
       end if;
+      --  An SVG is drawn at Width by Height within Adi.Image's caps, a
+      --  raster image at its own size.
+      Adi.Image.Get_Size (Img, Iw, Ih);
+      if not May_Derive
+        (Self,
+         (if Adi.Image.Get_Surface (Img) /= null then Count (Iw, Ih)
+          else Natural'Min (Natural (Adi.Image.Max_SVG_Pixels),
+                            Count (Pixel_Type (Width), Pixel_Type (Height)))))
+      then
+         return Adi.Image.Null_Image_Handle;
+      end if;
       declare
-         Own : constant Adi.Image.Image_Owner := Adi.Image.Silhouette (Img, Width, Height);
+         Own : Adi.Image.Image_Owner := Adi.Image.Silhouette (Img, Width, Height);
+         Sw, Sh : Pixel_Type;
       begin
          if not Adi.Image.Is_Owned (Own) then
             return Adi.Image.Null_Image_Handle;
          end if;
-         Self.Image_Cache.Append
-           (New_Item =>
-              Cached_Image'(Src => To_Unbounded_String (Cache_Key),
-                            Img => Adi.Image.To_Handle (Own),
-                            Own => Own));
+         Adi.Image.Get_Size (Adi.Image.To_Handle (Own), Sw, Sh);
+         if not May_Derive (Self, Count (Sw, Sh)) then
+            Adi.Image.Release (Own);
+            return Adi.Image.Null_Image_Handle;
+         end if;
+         Add_Image (Self, Cache_Key, Adi.Image.To_Handle (Own), Own, Count (Sw, Sh));
          return Adi.Image.To_Handle (Own);
       end;
    end Mask_Silhouette;
@@ -2775,14 +3074,22 @@ package body Adi.Widget.Html_View is
 
    --  Source drawn with currentColor painting Color, built once per
    --  source and color.
+   --  The cache key of Source drawn in Color, built on the heap: a
+   --  source may be as large as its page.
+   function Inline_SVG_Key (Source : String; Color : Color_8) return String is
+      Key : Unbounded_String := To_Unbounded_String
+        ("__adi_inline_svg__:" & Color.R'Image & Color.G'Image & Color.B'Image & Color.A'Image & ":");
+   begin
+      Append (Key, Source);
+      return To_String (Key);
+   end Inline_SVG_Key;
+
    function Resolve_Inline_SVG
      (Self   : in out Html_View;
       Source : String;
       Color  : Color_8) return Adi.Image.Image_Handle
    is
-      Cache_Key : constant String :=
-        "__adi_inline_svg__:" & Color.R'Image & Color.G'Image & Color.B'Image & Color.A'Image
-        & ":" & Source;
+      Cache_Key : constant String := Inline_SVG_Key (Source, Color);
       Img       : Adi.Image.Image_Handle := Adi.Image.Null_Image_Handle;
    begin
       if Source'Length = 0 or else Draws_Nothing (Source) then
@@ -2795,17 +3102,23 @@ package body Adi.Widget.Html_View is
       end if;
 
       --  Built here, so this view owns it and must end it when the
-      --  cache goes.
+      --  cache goes; within what this layout may parse.
+      if Self.SVG_Pass /= Self.Layout_Passes then
+         Self.SVG_Pass := Self.Layout_Passes;
+         Self.SVG_Parsed := 0;
+      end if;
+      if Source'Length > Max_Pass_SVG_Bytes - Self.SVG_Parsed or else not May_Derive (Self) then
+         return Adi.Image.Null_Image_Handle;
+      end if;
+      Self.SVG_Parsed := Self.SVG_Parsed + Source'Length;
       declare
          Own : constant Adi.Image.Image_Owner :=
            Adi.Image.Load_SVG_From_String (Source => Source, Current_Color => Color);
       begin
          Img := Adi.Image.To_Handle (Own);
-         Self.Image_Cache.Append
-           (New_Item =>
-              Cached_Image'(Src => To_Unbounded_String (Cache_Key),
-                            Img => Img,
-                            Own => Own));
+         if Adi.Image.Is_Owned (Own) then
+            Add_Image (Self, Cache_Key, Img, Own);
+         end if;
       end;
       return Img;
    end Resolve_Inline_SVG;
@@ -4414,7 +4727,7 @@ package body Adi.Widget.Html_View is
          end if;
 
          declare
-            S : constant String := Text (Slice_First .. Slice_Last);
+            S : String renames Text (Slice_First .. Slice_Last);
          begin
             Draw_Text := To_Unbounded_String (S);
          end;
@@ -4834,9 +5147,12 @@ package body Adi.Widget.Html_View is
                   end if;
                end;
          end case;
-         if W < 0.5 or else H < 0.5 then
+         --  NaN too.
+         if not (W >= 0.5 and then H >= 0.5) then
             return;
          end if;
+         W := Pixel_Type'Min (W, Max_Mask_Extent);
+         H := Pixel_Type'Min (H, Max_Mask_Extent);
 
          declare
             P  : Object_Position_Value renames Style.Mask_Position;
@@ -4956,42 +5272,63 @@ package body Adi.Widget.Html_View is
          Href         : String;
          Style        : Resolved_Style)
       is
+         --  The last bytes of the pieces it may end with, its end last,
+         --  found once: each piece starts after one of them.
+         Ends  : Node_Index_Vectors.Vector;
          First : Integer := Word'First;
+         Start : Positive;
          Lead  : Boolean := True;
+         B     : Natural := Adi.Line_Breaks.Next_Break (Word, Word'First);
       begin
+         while B /= 0 loop
+            Ends.Append (B);
+            B := Adi.Line_Breaks.Next_Break (Word (B + 1 .. Word'Last), B + 1);
+         end loop;
+         Ends.Append (Word'Last);
+         Start := Ends.First_Index;
+
          while First <= Word'Last loop
             declare
-               --  The last bytes of the pieces it may end with, its end last.
-               Ends : Node_Index_Vectors.Vector;
-               B    : Natural := Adi.Line_Breaks.Next_Break (Word (First .. Word'Last), First);
                Head : constant String := (if Lead then Prefix else "");
                Room : constant Pixel_Type := Line_End - X;
+               Last : constant Positive := Ends.Last_Index;
 
-               function Fits (Last : Positive) return Boolean is
+               function Fits (Index : Positive) return Boolean is
                  (Measure_Text
-                    (Style, Head & Word (First .. Last), Self.Content_Scale, Root_Font_Px,
-                     Content.Width, Content.Height).Width <= Room);
+                    (Style, Joined (Head, Word (First .. Ends (Index))), Self.Content_Scale,
+                     Root_Font_Px, Content.Width, Content.Height).Width <= Room);
 
-               Lo, Hi, Pick : Natural;
+               --  The longest piece that fits, else the shortest: pieces
+               --  of twice the length are tried until one does not fit,
+               --  then the gap is halved, so a piece costs measurements of
+               --  about its own length rather than the rest of the word.
+               Good  : Natural := 0;
+               Bad   : Positive := Last + 1;
+               Probe : Positive := Start;
+               Step  : Positive := 1;
+               Pick  : Positive := Start;
+               Lo, Hi : Natural;
             begin
-               while B /= 0 loop
-                  Ends.Append (B);
-                  B := Adi.Line_Breaks.Next_Break (Word (B + 1 .. Word'Last), B + 1);
+               loop
+                  if Fits (Probe) then
+                     Good := Probe;
+                     exit when Probe = Last;
+                     Probe := Natural'Min (Last, Probe + Step);
+                     Step := Step * 2;
+                  else
+                     Bad := Probe;
+                     exit;
+                  end if;
                end loop;
-               Ends.Append (Word'Last);
-
-               --  The longest piece that fits, else the shortest.
-               Pick := Ends.First_Index;
-               if Fits (Ends.Last_Element) then
-                  Pick := Ends.Last_Index;
-               else
-                  Lo := Ends.First_Index;
-                  Hi := Ends.Last_Index - 1;
+               if Good /= 0 then
+                  Pick := Good;
+                  Lo := Good + 1;
+                  Hi := Bad - 1;
                   while Lo <= Hi loop
                      declare
-                        Mid : constant Natural := (Lo + Hi) / 2;
+                        Mid : constant Positive := (Lo + Hi) / 2;
                      begin
-                        if Fits (Ends (Mid)) then
+                        if Fits (Mid) then
                            Pick := Mid;
                            Lo := Mid + 1;
                         else
@@ -5002,9 +5339,10 @@ package body Adi.Widget.Html_View is
                end if;
 
                Add_Text_Run
-                 (Head & Word (First .. Ends (Pick)), Href, Style,
+                 (Joined (Head, Word (First .. Ends (Pick))), Href, Style,
                   Space_Break => Head'Length > 0 and then Flow.Space_Breaks);
                First := Ends (Pick) + 1;
+               Start := Pick + 1;
                Lead := False;
             end;
          end loop;
@@ -5038,13 +5376,13 @@ package body Adi.Widget.Html_View is
                declare
                   Prefix : constant String :=
                     (if Pending_Space and then X > Line_Start then " " else "");
-                  Word : constant String := Text (Start .. Stop - 1);
+                  Word : String renames Text (Start .. Stop - 1);
                begin
                   if Wrap_Allowed (Style) and then Adi.Line_Breaks.Has_Break (Word) then
                      Add_Breakable_Word (Prefix, Word, Href, Style);
                   else
                      Add_Text_Run
-                       (Prefix & Word, Href, Style,
+                       (Joined (Prefix, Word), Href, Style,
                         Space_Break => Prefix'Length > 0 and then Flow.Space_Breaks);
                   end if;
                end;
@@ -5576,8 +5914,9 @@ package body Adi.Widget.Html_View is
             --  A run inside an element of display: contents.
             declare
                Holder : constant Node := With_Generated (Self, Src.Holder);
-               Held   : constant String :=
+               function Held_Link return String is
                  (if Length (Src.Held_Link) > 0 then To_String (Src.Held_Link) else Link);
+               Held   : constant String := Held_Link;
             begin
                for K in Src.First .. Src.Last loop
                   if Holder.Children.Element (K) > 0 then
@@ -5880,8 +6219,9 @@ package body Adi.Widget.Html_View is
          Pct_Base : Pixel_Type;
          Of_H     : Pixel_Type) return Item_Measure_Array
       is
-         Items : Item_Measure_Array (1 .. Natural (Sources.Length));
       begin
+         --  Built where it is returned, off the stack.
+         return Items : Item_Measure_Array (1 .. Natural (Sources.Length)) do
          for I in Items'Range loop
             declare
                Src : constant Item_Source := Sources.Element (I);
@@ -5902,7 +6242,7 @@ package body Adi.Widget.Html_View is
                It.Decl_H := Declared_Px (It.Style.Height, Of_H, It.Style);
             end;
          end loop;
-         return Items;
+         end return;
       end Measure_Items;
 
       --  Lay each item out at its border box and make its panel that box.
@@ -6018,7 +6358,8 @@ package body Adi.Widget.Html_View is
          declare
             Items     : constant Item_Measure_Array :=
               Measure_Items (Parent, Style, Sources, Pct_Base, Of_H);
-            Infos     : Flex_Child_Info_Array (1 .. Count);
+            Infos_H   : Heap_Flex_Infos.Holder (1, Count);
+            Infos     : Flex_Child_Info_Array renames Infos_H.Data.all;
             Ctx       : Flex_Layout_Context;
             Content_H : Pixel_Type := 0.0;
 
@@ -6035,7 +6376,8 @@ package body Adi.Widget.Html_View is
 
             --  Cross size of the lines the items form, gaps included.
             function Lines_Cross return Pixel_Type is
-               Ranges : Flex_Line_Array (1 .. Count);
+               Ranges_H : Heap_Flex_Lines.Holder (1, Count);
+               Ranges   : Flex_Line_Array renames Ranges_H.Data.all;
                Lines  : Natural;
                Total  : Pixel_Type := 0.0;
             begin
@@ -6254,12 +6596,19 @@ package body Adi.Widget.Html_View is
          declare
             Items : constant Item_Measure_Array :=
               Measure_Items (Parent, Style, Sources, Pct_Base, Of_H);
-            Kids  : Grid_Child_Info_Array (1 .. Count);
+            Kids_H : Heap_Grid_Infos.Holder (1, Count);
+            Kids   : Grid_Child_Info_Array renames Kids_H.Data.all;
+            --  Its columns and declared rows within the view's limits.
+            function Bounded (C : Grid_Layout_Context) return Grid_Layout_Context is
+              ((C with delta Columns       => Natural'Min (C.Columns, Max_Grid_Columns),
+                             Explicit_Rows => Natural'Min (C.Explicit_Rows, Max_Grid_Row_Line)));
             Ctx   : Grid_Layout_Context :=
-              Make_Grid_Context (Style, (Left, Top, Pct_Base, Of_H));
+              Bounded (Make_Grid_Context (Style, (Left, Top, Pct_Base, Of_H)));
             Cols  : Layout_Util.Pixel_Array (1 .. Natural'Max (1, Ctx.Columns));
-            Box_W : array (1 .. Count) of Pixel_Type;
+            Box_W_H : Heap_Pixels.Holder (1, Count);
+            Box_W   : Layout_Util.Pixel_Array renames Box_W_H.Data.all;
             Bottom_Edge : Pixel_Type := Top;
+            Row_Spans   : Natural := 0;
 
             function Src (I : Positive) return Item_Source is (Sources.Element (I));
             function Across (M : Edge_Pixels) return Pixel_Type is (M.Left + M.Right);
@@ -6306,6 +6655,8 @@ package body Adi.Widget.Html_View is
                end;
             end loop;
 
+            --  The row spans the grid's items take so far.
+            Row_Spans := 0;
             for I in 1 .. Count loop
                declare
                   It     : Item_Measure renames Items (I);
@@ -6346,6 +6697,14 @@ package body Adi.Widget.Html_View is
                                     then It.Decl_H + Down (It.Margin) else 0.0)),
                      Minimum   => (Floor_W + Across (It.Margin),
                                    Minimum_Px (S.Min_Height, Of_H, S) + Down (It.Margin)));
+                  Kids (I).Grid_Row := Natural'Min (Kids (I).Grid_Row, Max_Grid_Row_Line);
+                  Kids (I).Grid_Row_Span := Natural'Min (Kids (I).Grid_Row_Span, Max_Grid_Row_Line);
+                  --  The rows past its first an item spans are charged to
+                  --  the grid's budget; past it, the item spans one.
+                  if Natural'Max (1, Kids (I).Grid_Row_Span) - 1 > Max_Grid_Row_Spans - Row_Spans then
+                     Kids (I).Grid_Row_Span := 1;
+                  end if;
+                  Row_Spans := Row_Spans + (Natural'Max (1, Kids (I).Grid_Row_Span) - 1);
                end;
             end loop;
 
@@ -6411,7 +6770,8 @@ package body Adi.Widget.Html_View is
 
             declare
                Cells : constant Rectangle_Array := Grid_To_Rectangles (Kids);
-               Boxes : Rectangle_Array (1 .. Count);
+               Boxes_H : Heap_Rectangles.Holder (1, Count);
+               Boxes   : Rectangle_Array renames Boxes_H.Data.all;
             begin
                for I in 1 .. Count loop
                   declare
@@ -6481,10 +6841,11 @@ package body Adi.Widget.Html_View is
          package Row_Vectors is new Ada.Containers.Vectors (Positive, Row_Record);
          package Cell_Vectors is new Ada.Containers.Vectors (Positive, Cell_Record);
 
-         --  Bounds a hostile document's grid: no span is wider than
-         --  Max_Span columns, and no table than Max_Columns.
-         Max_Span    : constant := 256;
-         Max_Columns : constant := 1024;
+         --  The grid within the Max_Table_* limits.
+         Max_Span       : constant := Max_Table_Span;
+         Max_Columns    : constant := Max_Table_Columns;
+         Max_Rows       : constant := Max_Table_Rows;
+         Max_Grid_Cells : constant := Max_Table_Cells;
 
          Rows     : Row_Vectors.Vector;
          Cells    : Cell_Vectors.Vector;
@@ -6506,7 +6867,7 @@ package body Adi.Widget.Html_View is
          procedure Add_Row (Element : Positive; Group_Style : Resolved_Style) is
             S : constant Resolved_Style := Element_Style (Element, Group_Style);
          begin
-            if S.Display /= Display_None then
+            if S.Display /= Display_None and then Natural (Rows.Length) < Max_Rows then
                Rows.Append (Row_Record'(Element => Element, Style => S));
             end if;
          end Add_Row;
@@ -6587,7 +6948,8 @@ package body Adi.Widget.Html_View is
                end;
             end loop;
             --  A rowspan can push a row's cells past its own count.
-            Max_Cols := Natural'Min (Max_Columns, Max_Cols + Natural'Min (64, Row_Count));
+            Max_Cols := Natural'Min (Max_Columns, Max_Cols + Natural'Min (Max_Rowspan_Columns, Row_Count));
+            Max_Cols := Natural'Min (Max_Cols, Max_Grid_Cells / Natural'Max (1, Row_Count));
 
             declare
                type Bool_Grid_Access is access Bool_Grid;
@@ -6678,7 +7040,10 @@ package body Adi.Widget.Html_View is
                type Px_Array is array (Positive range <>) of Pixel_Type;
                Col_Min, Col_Max, Col_W, Col_X : Px_Array (1 .. Natural'Max (1, Col_Count)) :=
                  [others => 0.0];
-               Row_H, Row_Y : Px_Array (1 .. Natural'Max (1, Row_Count)) := [others => 0.0];
+               Row_H_H : Heap_Pixels.Holder (1, Natural'Max (1, Row_Count));
+               Row_Y_H : Heap_Pixels.Holder (1, Natural'Max (1, Row_Count));
+               Row_H   : Layout_Util.Pixel_Array renames Row_H_H.Data.all;
+               Row_Y   : Layout_Util.Pixel_Array renames Row_Y_H.Data.all;
                --  Columns a single cell declares a width for keep it;
                --  room left over goes to the others.
                Declared : array (1 .. Natural'Max (1, Col_Count)) of Boolean := [others => False];
@@ -7134,8 +7499,9 @@ package body Adi.Widget.Html_View is
                   Tag : constant String := To_String (N.Tag_Name);
                   Rules : constant Style_Rules := Element_Cascade_Rules (Self, Node_Index);
                   Style : Resolved_Style := Resolve_Element_Style (Rules, Parent_Style, True);
-                  Link_Href : constant String :=
+                  function Own_Link return String is
                     (if Tag = "a" then To_String (N.Attrs.Href_Attr) else Active_Link);
+                  Link_Href : constant String := Own_Link;
                   Outer_Link_Node : constant Natural := Link_Node;
                   Rel_Shift : Natural := 0;
                begin
@@ -8012,9 +8378,10 @@ package body Adi.Widget.Html_View is
       --  within each absolute's items, their items go after the rest, in
       --  their own order. The absolutes' items stay after the flow's.
       procedure Raise_Floats is
-         Count  : constant Natural := Natural (Result.Items.Length);
-         Raised : array (1 .. Count) of Boolean := [others => False];
-         Moved  : Items_List.Vector;
+         Count    : constant Natural := Natural (Result.Items.Length);
+         Raised_H : Heap_Flags.Holder (1, Count);
+         Raised   : Flag_Array renames Raised_H.Data.all;
+         Moved    : Items_List.Vector;
 
          procedure Lift (First, Last : Natural) is
             Back : Items_List.Vector;

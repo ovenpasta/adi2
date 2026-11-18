@@ -52,6 +52,13 @@ package body Adi.CSS_Parser is
       end if;
    end Report;
 
+   --  Text a report quotes, its first Max_Report_Quote characters: the
+   --  text is a sheet's, as long as it, and a report is built whether
+   --  or not it is logged.
+   function Shown (Text : String) return String is
+     (if Text'Length <= Max_Report_Quote then Text
+      else Text (Text'First .. Text'First + Max_Report_Quote - 1) & "...");
+
    package Fix renames Ada.Strings.Fixed;
    package Char renames Ada.Characters.Handling;
 
@@ -2754,7 +2761,7 @@ package body Adi.CSS_Parser is
          if not Quiet then
             Unsupported_Selectors := Unsupported_Selectors + 1;
             Report
-              ("css: selector '" & Trimmed (Input) & "' " & Reason
+              ("css: selector '" & Shown (Trimmed (Input)) & "' " & Reason
                & "; the rule is dropped");
          end if;
          return False;
@@ -3515,8 +3522,8 @@ package body Adi.CSS_Parser is
       begin
          Invalid_Declarations := Invalid_Declarations + 1;
          Report
-           ("css: invalid value '" & V & "' for '" & P & "' in '"
-            & Selector & "'; the declaration is dropped");
+           ("css: invalid value '" & Shown (V) & "' for '" & Shown (P) & "' in '"
+            & Shown (Selector) & "'; the declaration is dropped");
       end Bad_Value;
 
       --  A value only a document lays out, in a widget stylesheet.
@@ -3524,7 +3531,7 @@ package body Adi.CSS_Parser is
       begin
          Invalid_Declarations := Invalid_Declarations + 1;
          Report
-           ("css: '" & P & ": " & V & "' in '" & Selector
+           ("css: '" & Shown (P) & ": " & Shown (V) & "' in '" & Shown (Selector)
             & "' is laid out by the HTML view only; a widget stylesheet drops it");
       end Widget_Refused;
 
@@ -3536,7 +3543,7 @@ package body Adi.CSS_Parser is
       begin
          Invalid_Declarations := Invalid_Declarations + 1;
          Report
-           ("css: '" & LV & "' for '" & P & "' in '" & Selector
+           ("css: '" & Shown (LV) & "' for '" & Shown (P) & "' in '" & Shown (Selector)
             & "'; Adi carries a value from a widget into its parts and"
             & " no further, so the declaration is dropped and what the"
             & " cascade already gave the property stands");
@@ -3551,7 +3558,7 @@ package body Adi.CSS_Parser is
          if P'Length > 0 then
             Unsupported_Declarations := Unsupported_Declarations + 1;
             Report
-              ("css: unsupported property '" & P & "' in '" & Selector
+              ("css: unsupported property '" & Shown (P) & "' in '" & Shown (Selector)
                & "'; the declaration is dropped");
          end if;
          return;
@@ -5038,19 +5045,37 @@ package body Adi.CSS_Parser is
       return 0;
    end Find_Var_End;
 
+   --  CSS with its var()s replaced from Vars; Fits False, with "" for
+   --  the text, as soon as the text would pass Limit characters.
    function Resolve_Var_References
-     (CSS  : String;
-      Vars : Variable_Maps.Map) return String
+     (CSS   : String;
+      Vars  : Variable_Maps.Map;
+      Limit : Natural;
+      Fits  : out Boolean) return String
    is
-      Max_Depth : constant := 10;
       Current   : Unbounded_String := To_Unbounded_String (CSS);
    begin
-      for Iteration in 1 .. Max_Depth loop
+      Fits := CSS'Length <= Limit;
+      if not Fits then
+         return "";
+      end if;
+      for Iteration in 1 .. Max_Var_Passes loop
          declare
             Input   : constant String := To_String (Current);
             Output  : Unbounded_String;
             I       : Positive := Input'First;
             Changed : Boolean := False;
+
+            --  Output with Piece after it, while within Limit.
+            function Add (Piece : String) return Boolean is
+            begin
+               if Piece'Length > Limit - Length (Output) then
+                  Fits := False;
+                  return False;
+               end if;
+               Append (Output, Piece);
+               return True;
+            end Add;
          begin
             while I <= Input'Last loop
                if I + 3 <= Input'Last
@@ -5064,7 +5089,9 @@ package body Adi.CSS_Parser is
                      End_Pos : constant Natural := Find_Var_End (Input, I + 4);
                   begin
                      if End_Pos = 0 then
-                        Append (Output, Input (I .. Input'Last));
+                        if not Add (Input (I .. Input'Last)) then
+                           return "";
+                        end if;
                         I := Input'Last + 1;
                      else
                         declare
@@ -5093,22 +5120,24 @@ package body Adi.CSS_Parser is
                                  then Trimmed (Inner (Comma_Pos + 1 .. Inner'Last))
                                  else "");
                            begin
-                              if Has_Variable (Vars, Var_Name) then
-                                 Append (Output, Var_Lookup (Vars, Var_Name));
-                                 Changed := True;
-                              elsif Comma_Pos > 0 then
-                                 Append (Output, Fallback);
-                                 Changed := True;
-                              else
-                                 Append (Output, Input (I .. End_Pos));
+                              if not Add (if Has_Variable (Vars, Var_Name)
+                                          then Var_Lookup (Vars, Var_Name)
+                                          elsif Comma_Pos > 0 then Fallback
+                                          else Input (I .. End_Pos))
+                              then
+                                 return "";
                               end if;
+                              Changed := Changed
+                                or else Has_Variable (Vars, Var_Name) or else Comma_Pos > 0;
                            end;
                         end;
                         I := End_Pos + 1;
                      end if;
                   end;
                else
-                  Append (Output, Input (I));
+                  if not Add (Input (I .. I)) then
+                     return "";
+                  end if;
                   I := I + 1;
                end if;
             end loop;
@@ -5118,6 +5147,15 @@ package body Adi.CSS_Parser is
          end;
       end loop;
       return To_String (Current);
+   end Resolve_Var_References;
+
+   function Resolve_Var_References
+     (CSS  : String;
+      Vars : Variable_Maps.Map) return String
+   is
+      Fits : Boolean;
+   begin
+      return Resolve_Var_References (CSS, Vars, Natural'Last, Fits);
    end Resolve_Var_References;
 
    function Resolve_Variable_Map
@@ -5664,8 +5702,8 @@ package body Adi.CSS_Parser is
                Unsupported_Selectors := Unsupported_Selectors + 1;
                Report
                  ("css: '"
-                  & Trimmed (Clean (Pos .. (if Brace > 0 and then Brace <= Stop then Brace - 1
-                                            else Stop)))
+                  & Shown (Trimmed (Clean (Pos .. (if Brace > 0 and then Brace <= Stop then Brace - 1
+                                                   else Stop))))
                   & "' is outside a widget stylesheet's grammar; it is dropped");
                Pos := Stop + 1;
             end;
@@ -5802,9 +5840,13 @@ package body Adi.CSS_Parser is
                                           Value : constant String :=
                                             Trimmed (Decl (Sep + 1 .. Decl'Last));
                                           Bang  : constant Natural := Important_Mark (Value);
-                                          Plain : constant String :=
+                                          --  A function result, kept where it is
+                                          --  returned: a value may be as long as its
+                                          --  sheet.
+                                          function Plain_Value return String is
                                             (if Bang = 0 then Value
                                              else Trimmed (Value (Value'First .. Bang - 1)));
+                                          Plain : constant String := Plain_Value;
                                        begin
                                           --  !important wins over the rest of the
                                           --  cascade where a document is
@@ -5813,8 +5855,8 @@ package body Adi.CSS_Parser is
                                           if Bang > 0 and then not Keep_All then
                                              Report
                                                ("css: !important for '"
-                                                & Trimmed (Decl (Decl'First .. Sep - 1))
-                                                & "' in '" & Sel_Text
+                                                & Shown (Trimmed (Decl (Decl'First .. Sep - 1)))
+                                                & "' in '" & Shown (Sel_Text)
                                                 & "' has no effect in a widget stylesheet;"
                                                 & " the declaration applies without it");
                                           end if;
@@ -6695,8 +6737,10 @@ package body Adi.CSS_Parser is
      (if Sheet.Data = null then Custom_Property_Maps.Empty_Map else Sheet.Data.Initial);
 
    function Substitute_Vars
-     (Text : String; Values : Custom_Property_Maps.Map) return String is
-     (Resolve_Var_References (Text, Values));
+     (Text   : String;
+      Values : Custom_Property_Maps.Map;
+      Fits   : out Boolean) return String is
+     (Resolve_Var_References (Text, Values, Max_Var_Length, Fits));
 
    function Declaration_Rules (Name, Value : String) return Style_Rules is
       Slots         : Rule_Slots;

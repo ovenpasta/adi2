@@ -23,6 +23,9 @@ package Adi.Font.Testing is
    --  Whether Cover has given this face its fallbacks.
    function Covered (Font : TTF_Font_Access) return Boolean;
 
+   --  Coverage faces open, which close once no face holds them.
+   function Coverage_Faces_Open return Natural;
+
    --  Whether the font directories have been walked for this name as an
    --  ordinary family, which is how a test tells the two resolution
    --  paths apart: a generic answers from its own candidate table and

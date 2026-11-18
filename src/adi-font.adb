@@ -173,8 +173,12 @@ package body Adi.Font is
    --  the order it imposes is total.
    type Open_Serial is range 0 .. 2 ** 62;
 
+   package Key_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Sized_Font_Key);
+
    type Face_Record is record
       Font      : TTF_Font_Access := null;
+      --  For a coverage face, the faces holding it as a fallback.
       Pins      : Natural := 0;
       Last_Used : Frame_Serial := 0;
       Serial    : Open_Serial := 0;
@@ -184,6 +188,8 @@ package body Adi.Font is
       --  Covered_At; see Cover.
       Covered    : Boolean := False;
       Covered_At : Font_Generation := 0;
+      --  The coverage faces Cover attached, open while this holds them.
+      Fallbacks  : Key_Vectors.Vector;
    end record;
 
    package Sized_Font_Maps is new Ada.Containers.Ordered_Maps
@@ -191,6 +197,10 @@ package body Adi.Font is
       Element_Type => Face_Record);
 
    Sized_Cache : Sized_Font_Maps.Map;
+
+   --  Faces opened to be fallbacks, by the key a face of theirs would
+   --  have. One closes once no face holds it.
+   Coverage_Faces : Sized_Font_Maps.Map;
 
    --  Each font's natural line skip, read once: TTF_SetFontLineSkip later
    --  overwrites what TTF_GetFontLineSkip answers. Keyed by pointer address.
@@ -935,6 +945,32 @@ package body Adi.Font is
       return Total;
    end Idle_Face_Bytes;
 
+   --  Each of Held, a coverage face, held once less, and closed once
+   --  nothing holds it. The faces that held them have let go of them.
+   procedure Release_Fallbacks (Held : Key_Vectors.Vector) is
+   begin
+      for Key of Held loop
+         declare
+            Cur : constant Sized_Font_Maps.Cursor := Coverage_Faces.Find (Key);
+         begin
+            if Sized_Font_Maps.Has_Element (Cur) then
+               declare
+                  E : Face_Record := Sized_Font_Maps.Element (Cur);
+               begin
+                  E.Pins := E.Pins - Natural'Min (1, E.Pins);
+                  if E.Pins > 0 then
+                     Coverage_Faces.Replace_Element (Cur, E);
+                  else
+                     Natural_Skip_Cache.Exclude (E.Font);
+                     Coverage_Faces.Delete (Key);
+                     TTF_CloseFont (E.Font);
+                  end if;
+               end;
+            end if;
+         end;
+      end loop;
+   end Release_Fallbacks;
+
    --  The line-skip cache keys on the pointer and a face opened later
    --  can land on the address this one gives up, so its entry goes
    --  before the close rather than after it.
@@ -945,12 +981,16 @@ package body Adi.Font is
          return;
       end if;
       declare
-         F : constant TTF_Font_Access := Sized_Font_Maps.Element (Cur).Font;
+         F    : constant TTF_Font_Access := Sized_Font_Maps.Element (Cur).Font;
+         Held : constant Key_Vectors.Vector := Sized_Font_Maps.Element (Cur).Fallbacks;
       begin
          Natural_Skip_Cache.Exclude (F);
          Face_Index.Exclude (F);
          Sized_Cache.Delete (Key);
+         --  Its fallbacks are let go before they can close.
+         TTF_ClearFallbackFonts (F);
          TTF_CloseFont (F);
+         Release_Fallbacks (Held);
          Log ("close face: family=" & Font_Handle'Image (Key.Attrs.Family)
               & ", size_q=" & Natural'Image (Key.Size_Q));
       end;
@@ -1129,7 +1169,10 @@ package body Adi.Font is
    Size_Quantum : constant := 2.0;  --  steps per pixel (1/2 px grain)
 
    function Quantize_Size (Size : Float) return Natural is
-      Q : constant Integer := Integer (Float'Rounding (Size * Size_Quantum));
+      --  NaN as 0.
+      Clamped : constant Float :=
+        (if Size >= 0.0 then Float'Min (Size, Max_Font_Size_Px) else 0.0);
+      Q : constant Integer := Integer (Float'Rounding (Clamped * Size_Quantum));
    begin
       if Q < 1 then
          return 1;
@@ -1158,7 +1201,7 @@ package body Adi.Font is
       return Font_Attributes
    is
       Actual_Size : constant Float :=
-        (if Size > 0.0 then Size else Default_Font_Size_Px);
+        (if Size > 0.0 then Float'Min (Size, Max_Font_Size_Px) else Default_Font_Size_Px);
    begin
       return (Family     => Canonical_Handle (Family),
               Size       => Actual_Size,
@@ -2020,7 +2063,8 @@ package body Adi.Font is
                 Serial    => Next_Serial,
                 Measured  => <>,
                 Covered   => False,
-                Covered_At => 0));
+                Covered_At => 0,
+                Fallbacks => <>));
             Face_Index.Insert (F, Key);
 
             --  A frame that opens many faces need not wait for the next
@@ -2075,20 +2119,24 @@ package body Adi.Font is
           when Adi.Build_Target.macOS   => macOS_Coverage'Access,
           when Adi.Build_Target.Windows => Windows_Coverage'Access);
 
-   --  Faces opened to be fallbacks, by the key a face of theirs would
-   --  have. Never closed: a face holding one as its fallback must not
-   --  outlive it, and few sizes of few families are ever asked for.
-   Coverage_Faces : Sized_Font_Maps.Map;
-
-   function Coverage_Face (Attrs : Font_Attributes) return TTF_Font_Access is
-      Key : constant Sized_Font_Key :=
-        (Attrs      => Attrs,
-         Size_Q     => Quantize_Size (Attrs.Size),
-         Generation => Get_Generation (Attrs.Family));
-      Cur : constant Sized_Font_Maps.Cursor := Coverage_Faces.Find (Key);
+   --  The coverage face for Attrs, opened if none is, held once more;
+   --  Key is what Release_Fallbacks lets it go by.
+   function Coverage_Face
+     (Attrs : Font_Attributes; Key : out Sized_Font_Key) return TTF_Font_Access
+   is
+      Cur : Sized_Font_Maps.Cursor;
    begin
+      Key := (Attrs      => Attrs,
+              Size_Q     => Quantize_Size (Attrs.Size),
+              Generation => Get_Generation (Attrs.Family));
+      Cur := Coverage_Faces.Find (Key);
       if Sized_Font_Maps.Has_Element (Cur) then
-         return Sized_Font_Maps.Element (Cur).Font;
+         declare
+            E : Face_Record renames Coverage_Faces.Reference (Cur).Element.all;
+         begin
+            E.Pins := E.Pins + 1;
+            return E.Font;
+         end;
       end if;
       declare
          Request : constant Resolved_Request := Resolve_Request (Attrs);
@@ -2098,7 +2146,7 @@ package body Adi.Font is
             else Open_Sized (To_String (Request.Path), Attrs.Size, Request.Flags));
       begin
          if F /= null then
-            Coverage_Faces.Insert (Key, (Font => F, others => <>));
+            Coverage_Faces.Insert (Key, (Font => F, Pins => 1, others => <>));
          end if;
          return F;
       end;
@@ -2142,6 +2190,8 @@ package body Adi.Font is
       return False;
    end Lacks_Glyph;
 
+   function Coverage_Faces_Open return Natural is (Natural (Coverage_Faces.Length));
+
    function Face_Covered (Font : TTF_Font_Access) return Boolean is
      (Sized_Font_Maps.Has_Element (Find_Face (Font))
       and then Sized_Font_Maps.Element (Find_Face (Font)).Covered);
@@ -2165,31 +2215,52 @@ package body Adi.Font is
          end if;
          declare
             Attrs : constant Font_Attributes := Sized_Font_Maps.Key (Cur).Attrs;
+            Old   : constant Key_Vectors.Vector := Sized_Font_Maps.Element (Cur).Fallbacks;
+            Held  : Key_Vectors.Vector;
          begin
             TTF_ClearFallbackFonts (Font);
-            for FE of Coverage_Candidates.all loop
-               declare
-                  C : constant Font_Handle :=
-                    Find_With_Prefix (FE.Family_Name.all, FE.File_Prefix.all);
-               begin
-                  if C /= Null_Font and then C /= Attrs.Family then
-                     declare
-                        Fallback : constant TTF_Font_Access :=
-                          Coverage_Face ((Attrs with delta Family => C));
-                     begin
-                        if Fallback /= null and then not Boolean (TTF_AddFallbackFont (Font, Fallback)) then
-                           Log ("ERROR: fallback face refused: " & FE.Family_Name.all);
-                        end if;
-                     end;
+            begin
+               for FE of Coverage_Candidates.all loop
+                  declare
+                     C : constant Font_Handle :=
+                       Find_With_Prefix (FE.Family_Name.all, FE.File_Prefix.all);
+                  begin
+                     if C /= Null_Font and then C /= Attrs.Family then
+                        declare
+                           Key      : Sized_Font_Key;
+                           Fallback : constant TTF_Font_Access :=
+                             Coverage_Face ((Attrs with delta Family => C), Key);
+                        begin
+                           if Fallback /= null then
+                              Held.Append (Key);
+                              if not Boolean (TTF_AddFallbackFont (Font, Fallback)) then
+                                 Log ("ERROR: fallback face refused: " & FE.Family_Name.all);
+                              end if;
+                           end if;
+                        end;
+                     end if;
+                  end;
+               end loop;
+            exception
+               when others =>
+                  --  The face is left with no fallbacks, holding none.
+                  TTF_ClearFallbackFonts (Font);
+                  Release_Fallbacks (Held);
+                  Release_Fallbacks (Old);
+                  if Sized_Font_Maps.Has_Element (Find_Face (Font)) then
+                     Sized_Cache.Reference (Find_Face (Font)).Fallbacks.Clear;
                   end if;
-               end;
-            end loop;
+                  raise;
+            end;
+            --  Held before the old ones go, so one in both stays open.
+            Release_Fallbacks (Old);
             --  After the search, which may have loaded families.
             declare
                E : Face_Record renames Sized_Cache.Reference (Find_Face (Font)).Element.all;
             begin
                E.Covered := True;
                E.Covered_At := Env_Generation;
+               E.Fallbacks := Held;
             end;
          end;
       end;

@@ -19,7 +19,7 @@ with Adi.Window;
 package Browser_Session is
 
    Max_Stylesheets : constant := 64;
-   Max_Images      : constant := 64;
+   Max_Images      : constant := 256;
    Max_Page_Bytes  : constant := 64 * 2**20;
    --  The most pixels a page's images may decode to, all together.
    Max_Page_Pixels : constant := 32 * 2**20;

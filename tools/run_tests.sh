@@ -19,12 +19,13 @@
 #  headroom on a loaded machine.
 #
 #  Each Ada test, the browser's included, runs under a stack of
-#  STACK_KIB KiB (ulimit -s), well below the 8 MiB a Linux main thread
-#  gets, so a page-sized copy on the stack fails a test instead of a
-#  user's run. The suite needs 512 KiB at most. LARGE_STACK_TESTS run
-#  under LARGE_STACK_KIB instead: laying out a document nested
-#  Adi.Widget.Html_View.Max_Depth deep takes about 3 MiB. On Windows, or
-#  where ulimit -s cannot be set, tests run without a limit, with a note.
+#  STACK_KIB KiB (ulimit -s), below the 8 MiB a Linux main thread gets
+#  and Windows' 1-2 MiB, so a page-sized copy on the stack fails a test
+#  instead of a user's run.
+#  html_view_depth_test lays out documents nested
+#  Adi.Widget.Html_View.Max_Depth deep in each layout mode within it. On
+#  Windows, or where ulimit -s cannot be set, tests run without a limit,
+#  with a note.
 #
 #  tools/stack_usage.py compares the stack frames of the hostile-input
 #  units with their baseline, under STACK_USAGE_TIMEOUT: it recompiles
@@ -39,8 +40,6 @@ PYTHON="${PYTHON:-python3}"
 TEST_TIMEOUT="${TEST_TIMEOUT:-120}"
 TREE_TIMEOUT="${TREE_TIMEOUT:-900}"
 STACK_KIB="${STACK_KIB:-1024}"
-LARGE_STACK_KIB="${LARGE_STACK_KIB:-4096}"
-LARGE_STACK_TESTS="html_view_test"
 STACK_USAGE_TIMEOUT="${STACK_USAGE_TIMEOUT:-900}"
 export SDL_VIDEODRIVER="${SDL_VIDEODRIVER:-dummy}"
 
@@ -95,8 +94,8 @@ run_one () {
 }
 
 #  Whether ulimit -s can lower the stack here: not on Windows, nor where
-#  even STACK_KIB cannot be set. A hard limit below a test's stack is
-#  what that test gets.
+#  even STACK_KIB cannot be set. A hard limit below STACK_KIB is what the
+#  tests get.
 STACK_LIMITS=1
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*)
@@ -109,13 +108,10 @@ if [[ $STACK_LIMITS -eq 1 ]] && ! (ulimit -s "$STACK_KIB") 2>/dev/null \
   STACK_LIMITS=0
   echo "NOTE: ulimit -s cannot be set here: tests run without a stack limit"
 fi
-if [[ $STACK_LIMITS -eq 1 && $HARD_STACK_KIB != unlimited ]]; then
-  for want in "$STACK_KIB" "$LARGE_STACK_KIB"; do
-    if [[ $HARD_STACK_KIB -lt $want ]]; then
-      echo "NOTE: the hard stack limit, ${HARD_STACK_KIB} KiB, is below ${want} KiB:" \
-           "tests meant for ${want} KiB run under ${HARD_STACK_KIB} KiB"
-    fi
-  done
+if [[ $STACK_LIMITS -eq 1 && $HARD_STACK_KIB != unlimited \
+      && $HARD_STACK_KIB -lt $STACK_KIB ]]; then
+  echo "NOTE: the hard stack limit, ${HARD_STACK_KIB} KiB, is below ${STACK_KIB} KiB:" \
+       "tests run under ${HARD_STACK_KIB} KiB"
 fi
 
 #  Sets WITH_STACK to the words that run a command under a stack of $1
@@ -156,9 +152,7 @@ for t in $kinds; do
     fail=1
     continue
   fi
-  stack=$STACK_KIB
-  [[ " $LARGE_STACK_TESTS " == *" $t "* ]] && stack=$LARGE_STACK_KIB
-  with_stack "$stack"
+  with_stack "$STACK_KIB"
   run_one "$t" "$TEST_TIMEOUT" ${WITH_STACK[@]+"${WITH_STACK[@]}"} "tests/bin/$t" || fail=1
 done
 

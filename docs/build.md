@@ -97,12 +97,11 @@ ADI_SKIP_TREE_GOLDENS=1 alr exec -- tools/run_tests.sh
 ```
 
 Each Ada test, the browser's included, runs under `ulimit -s $STACK_KIB`
-(1024 KiB by default, set at the top of `tools/run_tests.sh`): the suite
-needs 512 KiB at most, so a page-sized copy on the stack fails a test
-rather than a user's run. The tests in `LARGE_STACK_TESTS` get
-`LARGE_STACK_KIB` (4096 KiB) instead: `html_view_test` lays out a
-document `Html_View.Max_Depth` deep, which takes about 3 MiB. A hard
-limit below either is what those tests get, with a note. On Windows
+(1024 KiB by default, set at the top of `tools/run_tests.sh`): below the
+8 MiB a Linux main thread gets and Windows' 1–2 MiB, so a page-sized copy
+on the stack fails a test rather than a user's run. `html_view_depth_test` lays out
+documents nested `Html_View.Max_Depth` deep in every layout mode within
+it. A hard limit below it is what the tests get, with a note. On Windows
 (MSYS, Git Bash), or where `ulimit -s` cannot be set, tests run without
 a limit, with a note.
 
@@ -116,7 +115,6 @@ build` has fetched AHT. An AHT pin it cannot read in
 | Variable | Default | Effect |
 |----------|---------|--------|
 | `STACK_KIB` | 1024 | stack of each Ada test, in KiB |
-| `LARGE_STACK_KIB` | 4096 | stack of the tests in `LARGE_STACK_TESTS` |
 | `TEST_TIMEOUT` | 120 | seconds per test |
 | `STACK_USAGE_TIMEOUT` | 900 | seconds for `stack_usage.py`, which recompiles its units each run |
 | `TREE_TIMEOUT` | 900 | seconds for the widget-tree goldens |

@@ -53,10 +53,9 @@ BUILD_TREE = ROOT / "obj" / "stack_usage"
 #  A frame past this many bytes fails, baseline or not.
 MAX_FRAME = 16 * 1024
 
-#  Frames known to be past it, each at most this large. Layout_Document
-#  is active once per layout, Customs_Of once at a time.
+#  Frames known to be past it, each at most this large. Customs_Of is
+#  active once at a time.
 LARGE_FRAMES = {
-    "adi-widget-html_view:adi-widget-html_view.adb:Layout_Document": 70704,
     "adi-widget-html_view:adi-widget-html_view.adb:Customs_Of": 17072,
 }
 

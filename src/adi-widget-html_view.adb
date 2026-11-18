@@ -57,6 +57,33 @@ package body Adi.Widget.Html_View is
    package Row_Vectors is new Ada.Containers.Vectors (Positive, Row_Record);
    package Row_Lists is new Adi.Capped.Vectors (Row_Vectors, Max_Table_Rows);
 
+   --  A table's cells, as layout reads them.
+   type Table_Cell is record
+      Element            : Positive;
+      Row_Element        : Positive;
+      Row_Style          : Resolved_Style;
+      Style              : Resolved_Style;
+      Row, Col           : Positive := 1;
+      Row_Span, Col_Span : Positive := 1;
+      Min_W, Max_W       : Pixel_Type := 0.0;
+      Content_H          : Pixel_Type := 0.0;
+   end record;
+
+   package Table_Cell_Vectors is new Ada.Containers.Vectors (Positive, Table_Cell);
+
+   --  A table's columns and rows as layout sizes them: each column's
+   --  narrowest and widest content, its width and start, and whether a
+   --  single cell declares its width, and as a percentage; each row's
+   --  height and start.
+   type Table_Sizes (Cols, Rows : Positive) is limited record
+      Col_Min, Col_Max, Col_W, Col_X : Heap_Pixels.Holder (1, Cols);
+      Declared, Pct_Col              : Heap_Flags.Holder (1, Cols);
+      Row_H, Row_Y                   : Heap_Pixels.Holder (1, Rows);
+   end record;
+
+   type Table_Sizes_Access is access Table_Sizes;
+   procedure Free is new Ada.Unchecked_Deallocation (Table_Sizes, Table_Sizes_Access);
+
    --  A & B, built on the heap: either may be as long as its page.
    function Joined (A, B : String) return String is
       Result : Unbounded_String := To_Unbounded_String (A);
@@ -748,7 +775,6 @@ package body Adi.Widget.Html_View is
       Idx := Positive (Self.Nodes.Last_Index);
       Append_Child (Self, Parent_Index, Idx);
    end Append_Break_Node;
-
 
    function Default_Content_Style return Style_Rules is
    begin
@@ -1455,7 +1481,6 @@ package body Adi.Widget.Html_View is
       end loop;
       return Result;
    end Settled;
-
 
    --  The custom properties of an element whose parent's are set Parent,
    --  whose rules are Hits (and Extra, for element 1), those for Pseudo
@@ -2788,7 +2813,6 @@ package body Adi.Widget.Html_View is
       Load_Combined_CSS (Self, To_String (CSS_Buffer));
    end Parse_HTML;
 
-
    --  Where this source is cached, or zero. Separate from what is
    --  cached there, because a stale borrowed entry has to be replaced
    --  rather than merely missed.
@@ -3522,6 +3546,468 @@ package body Adi.Widget.Html_View is
       return N;
    end With_Generated;
 
+   ---------------------------------------------------------------------------
+   --  Layout_Document's types, here rather than in its frame, where an
+   --  instance or an access type would hold its dispatch tables.
+   ---------------------------------------------------------------------------
+
+   --  Panels whose top Y was tentatively set while a margin was still
+   --  pending. Their Geometry.Y is rewritten to the committed Y when
+   --  Flush_Pending_Margin actually advances Y.
+   package Pending_Top_Vectors is new Ada.Containers.Vectors
+     (Index_Type   => Positive,
+      Element_Type => Positive);
+
+   type List_Marker_Kind is (No_Marker, Text_Marker, Image_Marker);
+
+   type List_Marker_Run (Kind : List_Marker_Kind := No_Marker) is record
+      case Kind is
+         when No_Marker =>
+            null;
+         when Text_Marker =>
+            Text : Unbounded_String := Null_Unbounded_String;
+         when Image_Marker =>
+            Img : Adi.Image.Image_Handle := Adi.Image.Null_Image_Handle;
+      end case;
+   end record;
+
+   type List_Context is record
+      Node_Index  : Positive := 1;
+      Ordered     : Boolean := False;
+      Next_Number : Integer := 1;
+   end record;
+
+   package List_Context_Vectors is new Ada.Containers.Vectors
+     (Index_Type   => Positive,
+      Element_Type => List_Context);
+
+   type Line_Run_Record is record
+      Item_Index : Positive := 1;
+      Link_Index : Natural := 0;
+      --  vertical-align: top or bottom place the run against the
+      --  finished line; it is Height tall.
+      Align      : Vertical_Align_Value := VA_Baseline;
+      Height     : Pixel_Type := 0.0;
+   end record;
+
+   package Line_Run_Vectors is new Ada.Containers.Vectors
+     (Index_Type   => Positive,
+      Element_Type => Line_Run_Record);
+
+   --  Normal_Sizing lays out for real. The other two are trial passes
+   --  that only measure how far content reaches (Flow_State.Extent):
+   --  at zero width for the min-content size, at unbounded width for
+   --  the max-content size.
+
+   --  An outside list marker, and where its item's content starts.
+   type Pending_Marker is record
+      Marker : List_Marker_Run;
+      Width  : Pixel_Type := 0.0;
+      Height : Pixel_Type := 0.0;
+      Gap    : Pixel_Type := 0.0;
+      Left   : Pixel_Type := 0.0;
+      Style  : Resolved_Style;
+   end record;
+
+   package Pending_Marker_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Pending_Marker);
+
+   --  An inline element with a box: one that draws a background or a
+   --  border, or a link's padded or bordered element, whose box is in
+   --  the link's hit area. Its line fragments sit on the baseline, as
+   --  tall as its font with its vertical padding and border, and do
+   --  not change the line's height.
+   type Inline_Box is record
+      Style   : Resolved_Style;
+      Drawn   : Boolean := True;
+      --  The link it is in, and that link's a element; "" and 0 when
+      --  none.
+      Href    : Unbounded_String;
+      Node    : Natural := 0;
+      Border  : Edge_Pixels := Zero_Edges;
+      Padding : Edge_Pixels := Zero_Edges;
+      Ascent  : Pixel_Type := 0.0;
+      Descent : Pixel_Type := 0.0;
+      --  Where its fragment on the current line starts; negative
+      --  until its content reaches the line.
+      Frag_X  : Pixel_Type := -1.0;
+      --  No fragment of it is on an earlier line.
+      First   : Boolean := True;
+      --  The item kept for its fragment on the current line, ahead of
+      --  the fragment's content so it draws beneath it; 0 while none.
+      Slot    : Natural := 0;
+      --  Its start margin, and its start border and padding.
+      Lead, Edge  : Pixel_Type := 0.0;
+      --  Any of its content is laid out.
+      Has_Content : Boolean := False;
+      --  A wrap is moving it, start edge and all, to the next line.
+      Carry       : Boolean := False;
+      --  The relative range open around it.
+      Shift       : Natural := 0;
+      --  vertical-align: top or bottom put it against the line's edge.
+      Align       : Vertical_Align_Value := VA_Baseline;
+   end record;
+
+   package Inline_Box_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Inline_Box);
+
+   --  A fragment of an inline box on the current line, drawn once the
+   --  line's baseline is final. The side edges are on its first and
+   --  last fragments only.
+   type Box_Fragment is record
+      Box       : Inline_Box;
+      Slot      : Natural := 0;
+      X1, X2    : Pixel_Type := 0.0;
+      Has_Left  : Boolean := True;
+      Has_Right : Boolean := True;
+   end record;
+
+   package Box_Fragment_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Box_Fragment);
+
+   --  The flow cursor, in one record so it can be saved and restored
+   --  whole. Document space: the origin is the top-left of the
+   --  content box and the scroll offset is not in it. Emit_Items
+   --  places the result where the widget currently is and however
+   --  far it is scrolled, which is what lets one layout outlive both.
+   type Flow_State is record
+      Block_Left  : Pixel_Type := 0.0;
+      Block_Right : Pixel_Type := 0.0;
+      X : Pixel_Type := 0.0;
+      Y : Pixel_Type := 0.0;
+
+      Line_Base_H       : Pixel_Type := 1.0;
+      Line_Base_Ascent  : Pixel_Type := 1.0;
+      Line_Base_Descent : Pixel_Type := 0.0;
+      Current_Line_H       : Pixel_Type := 1.0;
+      Current_Line_Ascent  : Pixel_Type := 1.0;
+      Current_Line_Descent : Pixel_Type := 0.0;
+      Current_Line_Align   : Text_Align_Value := Text_Start;
+      Pending_Space : Boolean := False;
+
+      --  Vertical margin collapsing: the margins pending, adjacent ones
+      --  and those reaching through transparent parents, as the largest
+      --  positive and the most negative of them, whose sum is the gap.
+      Pending_Pos : Pixel_Type := 0.0;
+      Pending_Neg : Pixel_Type := 0.0;
+
+      Pending_Tops : Pending_Top_Vectors.Vector;
+      Line_Runs    : Line_Run_Vectors.Vector;
+
+      --  Right margins and padding of the open blocks, from the line's
+      --  right edge out to the box being laid out.
+      Right_Inset : Pixel_Type := 0.0;
+      --  The furthest any content reached, right insets included.
+      Extent      : Pixel_Type := 0.0;
+      Sizing      : Sizing_Mode := Normal_Sizing;
+      --  What a flex or grid item's own percentage margins and
+      --  padding resolve against: its container's width. Negative
+      --  outside Lay_Out_Item.
+      Item_Base   : Pixel_Type := -1.0;
+
+      --  Outside list markers waiting for the first line their items
+      --  put content on.
+      Pending_Markers : Pending_Marker_Vectors.Vector;
+
+      --  The inline boxes open around the content, innermost last,
+      --  and the fragments the current line has closed.
+      Open_Boxes     : Inline_Box_Vectors.Vector;
+      Line_Fragments : Box_Fragment_Vectors.Vector;
+      --  The line's content ends in a space, which a following one
+      --  collapses into.
+      Ends_In_Space  : Boolean := False;
+      --  The pending space was written where lines may wrap: a line
+      --  may break at it whatever follows it.
+      Space_Breaks   : Boolean := True;
+
+      --  The floats of the block formatting context being laid out.
+      Floats         : Adi.HTML_Floats.Float_Area;
+   end record;
+
+   --  Absolutely positioned elements, out of the flow and laid out
+   --  after it, over it: each with where the flow would have put it and
+   --  its containing block, an index into Containing or 0 for the view.
+   type Absolute_Entry is record
+      Element      : Positive;
+      Parent_Style : Resolved_Style;
+      Link         : Unbounded_String;
+      Static_X     : Pixel_Type := 0.0;
+      Static_Y     : Pixel_Type := 0.0;
+      Block        : Natural := 0;
+      --  The a element it is in, or 0.
+      Link_Node    : Natural := 0;
+   end record;
+
+   package Absolute_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Absolute_Entry);
+
+   --  A positioned block: its panel, its border, and the relative
+   --  offsets open around it, which move it once the layout is done.
+   --  Its padding box is read from the panel when its absolutes are
+   --  laid out, after anything that sizes the panel late.
+   type Containing_Block is record
+      Panel  : Positive := 1;
+      Border : Edge_Pixels := Zero_Edges;
+      DX, DY : Pixel_Type := 0.0;
+      --  The innermost clip at it or around it: what clips the
+      --  absolutes it contains.
+      Clip   : Natural := 0;
+   end record;
+
+   package Containing_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Containing_Block);
+
+   --  Each float's items, which paint above the in-flow blocks around
+   --  it once the layout is done.
+   type Item_Range is record
+      First, Last : Positive := 1;
+   end record;
+
+   package Item_Range_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Item_Range);
+
+   --  A relatively positioned element's items and links, moved by its
+   --  offset once the layout is done; and the sum of the offsets open
+   --  around the flow, which what is placed later must take on.
+   type Shift_Entry is record
+      First_Item, Last_Item : Natural := 0;
+      First_Link, Last_Link : Natural := 0;
+      DX, DY                : Pixel_Type := 0.0;
+      --  The entry open around it, and whether its range is closed.
+      Parent                : Natural := 0;
+      Closed                : Boolean := False;
+   end record;
+
+   package Shift_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Shift_Entry);
+
+   --  A block that clips what overflows it, on one axis or both: its
+   --  panel and border, and the items and links inside it. Applied
+   --  once everything has moved, the panel with the rest.
+   type Clip_Entry is record
+      Panel                 : Positive := 1;
+      Border                : Edge_Pixels := Zero_Edges;
+      Clip_X, Clip_Y        : Boolean := True;
+      First_Item, Last_Item : Natural := 0;
+      First_Link, Last_Link : Natural := 0;
+      --  The clip open around it, or 0.
+      Parent                : Natural := 0;
+   end record;
+
+   package Clip_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Clip_Entry);
+
+   --  One flex or grid item: an element child, or a run of text and
+   --  breaks among the children of Holder (the container when 0), First
+   --  to Last. Held in an element of display: contents, it inherits
+   --  from that element's style and is in its link.
+   type Item_Source is record
+      Element     : Natural := 0;
+      First, Last : Positive := 1;
+      Holder      : Natural := 0;
+      --  The holder's style, interned; unset while Holder is 0.
+      Held_Style  : Resolved_Handle := Default_Handle;
+      Held_Link   : Unbounded_String;
+   end record;
+
+   package Item_Source_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Item_Source);
+
+   type Flow_State_Access is access Flow_State;
+
+   procedure Free is new Ada.Unchecked_Deallocation (Flow_State, Flow_State_Access);
+
+   --  What a trial undoes: how long what layout makes was before it,
+   --  and the list contexts open.
+   type Trial_Marks is record
+      Items, Links, Absolutes, Floats, Shifts, Clips, Masks : Ada.Containers.Count_Type := 0;
+      Unloaded : Natural := 0;
+      Lists    : List_Context_Vectors.Vector;
+   end record;
+
+   --  What a flex or grid container learns about each of its items
+   --  before it places them.
+   type Item_Measure is record
+      Style       : Resolved_Style;
+      --  What the solver places the item by.
+      Margin      : Edge_Pixels := Zero_Edges;
+      --  What the item's own flow places it by: an atomic item places
+      --  nothing, and hr keeps its margins in its own flow.
+      Flow_Margin : Edge_Pixels := Zero_Edges;
+      Min_C       : Pixel_Type := 0.0;
+      Max_C       : Pixel_Type := 0.0;
+      Decl_W      : Pixel_Type := Pixel_Type'Last;
+      Decl_H      : Pixel_Type := Pixel_Type'Last;
+   end record;
+
+   type Item_Measure_Array is array (Positive range <>) of Item_Measure;
+
+   --  What a flex container keeps while its items are measured and
+   --  laid out: on the heap.
+   type Flex_State (Count : Natural) is limited record
+      Dir        : Flex_Direction_Value := Row;
+      Is_Row     : Boolean := True;
+      Left       : Pixel_Type := 0.0;
+      Avail      : Pixel_Type := 0.0;
+      --  A trial pass sizes content, not a box: percentages of the
+      --  container count as nothing there.
+      Pct_Base   : Pixel_Type := 0.0;
+      Fixed_H    : Pixel_Type := 0.0;
+      --  Lines are laid out in no less than min-height asks for.
+      Min_H      : Pixel_Type := 0.0;
+      Of_H       : Pixel_Type := 0.0;
+      Column_Gap : Pixel_Type := 0.0;
+      Row_Gap    : Pixel_Type := 0.0;
+      Main_Gap   : Pixel_Type := 0.0;
+      Cross_Gap  : Pixel_Type := 0.0;
+      Top        : Pixel_Type := 0.0;
+      Ctx        : Flex_Layout_Context;
+      Infos_H    : Heap_Flex_Infos.Holder (1, Count);
+   end record;
+
+   type Flex_State_Access is access Flex_State;
+
+   procedure Free is new Ada.Unchecked_Deallocation (Flex_State, Flex_State_Access);
+
+   --  What a grid container keeps while its items are measured and
+   --  laid out: on the heap.
+   type Grid_State (Count : Positive) is limited record
+      Left, Avail, Pct_Base, Of_H, Top : Pixel_Type := 0.0;
+      Ctx         : Grid_Layout_Context;
+      Cols        : Heap_Pixels.Array_Access;
+      Kids_H      : Heap_Grid_Infos.Holder (1, Count);
+      Box_W_H     : Heap_Pixels.Holder (1, Count);
+      Boxes_H     : Heap_Rectangles.Holder (1, Count);
+      Bottom_Edge : Pixel_Type := 0.0;
+   end record;
+
+   type Grid_State_Access is access Grid_State;
+
+   procedure Free is new Ada.Unchecked_Deallocation (Grid_State, Grid_State_Access);
+
+   procedure Free is new Ada.Unchecked_Deallocation
+     (Layout_Util.Pixel_Array, Heap_Pixels.Array_Access);
+
+   procedure Release (G : in out Grid_State_Access) is
+   begin
+      if G /= null then
+         Free (G.Cols);
+         Free (G);
+      end if;
+   end Release;
+
+   --  The rows, captions and cells Collect_Table found, and the table's
+   --  sizes; on the heap, held while its cells are laid out.
+   type Table_State is limited record
+      Left, Avail : Pixel_Type := 0.0;
+      Measuring   : Boolean := False;
+      Pct_Base    : Pixel_Type := 0.0;
+      Rows        : Row_Lists.Capped_Vector;
+      Cells       : Table_Cell_Vectors.Vector;
+      Captions    : Node_Index_Vectors.Vector;
+      Spacing     : Pixel_Type := 0.0;
+      Col_Count   : Natural := 0;
+      Row_Count   : Natural := 0;
+      Sizes       : Table_Sizes_Access;
+      Used_W      : Pixel_Type := 0.0;
+      Top         : Pixel_Type := 0.0;
+   end record;
+
+   type Table_State_Access is access Table_State;
+
+   procedure Free is new Ada.Unchecked_Deallocation (Table_State, Table_State_Access);
+
+   procedure Release (T : in out Table_State_Access) is
+   begin
+      if T /= null then
+         Free (T.Sizes);
+         Free (T);
+      end if;
+   end Release;
+
+   --  What an inline element's end adds after its content: its end
+   --  edges, and its box closed when it has one.
+   type Inline_Ends is record
+      Boxed         : Boolean := False;
+      Margin_Right  : Pixel_Type := 0.0;
+      Border_Right  : Pixel_Type := 0.0;
+      Padding_Right : Pixel_Type := 0.0;
+   end record;
+
+   --  What Layout_Node does with an element Begin_Element opened: lay
+   --  out its children in its place, lay it out as a float, or as a
+   --  box; or nothing more.
+   type Element_Step is (Step_Done, Step_Contents, Step_Float, Step_Box);
+
+   --  What laying out an element keeps while its content is laid out.
+   --  On the heap: elements nest Max_Depth deep, each level holding
+   --  one, and Layout_Node's frame holds only the access.
+   type Element_State is record
+      N               : Node;
+      Style           : Resolved_Style;
+      Link_Href       : Unbounded_String;
+      Outer_Link_Node : Natural := 0;
+      Rel_Shift       : Natural := 0;
+      Step            : Element_Step := Step_Done;
+      --  A box: laid out as a block, or inline.
+      Block_Flow        : Boolean := False;
+      Prev_Right_Inset  : Pixel_Type := 0.0;
+      Prev_Base_H       : Pixel_Type := 0.0;
+      Prev_Base_Ascent  : Pixel_Type := 0.0;
+      Prev_Base_Descent : Pixel_Type := 0.0;
+      Prev_Block_Left   : Pixel_Type := 0.0;
+      Prev_Block_Right  : Pixel_Type := 0.0;
+      --  The edges it is laid out between: its containing block's,
+      --  narrowed by the floats beside it when it lays out floats of
+      --  its own.
+      Outer_Left        : Pixel_Type := 0.0;
+      Outer_Right       : Pixel_Type := 0.0;
+      --  It is a block formatting context of its own: its floats stay
+      --  inside it, and it keeps clear of the floats around it.
+      New_Context       : Boolean := False;
+      Outer_Floats      : Adi.HTML_Floats.Float_Area;
+      Prev_Line_Align   : Text_Align_Value := Text_Start;
+      Local_Container_W : Pixel_Type := 0.0;
+      Margin_Edges      : Edge_Pixels := Zero_Edges;
+      Padding_Edges     : Edge_Pixels := Zero_Edges;
+      Border_Px         : Edge_Pixels := Zero_Edges;
+      --  Padding and border together: what separates the content from
+      --  the panel's edge.
+      Inset_Edges       : Edge_Pixels := Zero_Edges;
+      List_Context_Pushed : Boolean := False;
+      Block_Item_Index  : Natural := 0;
+      Block_Top_Y       : Pixel_Type := 0.0;
+      Block_Left_X      : Pixel_Type := 0.0;
+      Panel_Width       : Pixel_Type := 0.0;
+      --  A border-box width that width, min-width or max-width
+      --  decided, and the border-box height limits; a flex or grid
+      --  item's container decides those instead.
+      Box_W_Set         : Boolean := False;
+      Box_W             : Pixel_Type := 0.0;
+      Height_Set        : Boolean := False;
+      Decl_Box_H        : Pixel_Type := Pixel_Type'Last;
+      Min_Box_H         : Pixel_Type := 0.0;
+      Max_Box_H         : Pixel_Type := Pixel_Type'Last;
+      Prev_Def_H        : Pixel_Type := 0.0;
+      Prev_Min_H        : Pixel_Type := 0.0;
+      Box_Closed        : Boolean := False;
+      --  Inline boxes open around this block: it splits them, and its
+      --  own lines are not part of them.
+      Outer_Boxes       : Inline_Box_Vectors.Vector;
+      --  This block's entry in Containing when it is positioned, and
+      --  in Clips when it clips; 0 otherwise.
+      Containing_Index  : Natural := 0;
+      Clip_Index        : Natural := 0;
+      --  A table sized by its content, and its content's widths.
+      Measure_Table     : Boolean := False;
+      Fit_Min, Fit_Max  : Pixel_Type := -1.0;
+   end record;
+
+   type Element_State_Access is access Element_State;
+
+   procedure Free is new Ada.Unchecked_Deallocation
+     (Element_State, Element_State_Access);
+
    procedure Layout_Document
      (Self : in out Html_View; Result : out Document_Layout) is
       Main_Style       : Resolved_Style renames
@@ -3550,180 +4036,7 @@ package body Adi.Widget.Html_View is
       Canvas_Index     : Natural := 0;
       Flow_Items       : Natural := 0;
 
-      --  Panels whose top Y was tentatively set while a margin was still
-      --  pending. Their Geometry.Y is rewritten to the committed Y when
-      --  Flush_Pending_Margin actually advances Y.
-      package Pending_Top_Vectors is new Ada.Containers.Vectors
-        (Index_Type   => Positive,
-         Element_Type => Positive);
-
-      type List_Marker_Kind is (No_Marker, Text_Marker, Image_Marker);
-
-      type List_Marker_Run (Kind : List_Marker_Kind := No_Marker) is record
-         case Kind is
-            when No_Marker =>
-               null;
-            when Text_Marker =>
-               Text : Unbounded_String := Null_Unbounded_String;
-            when Image_Marker =>
-               Img : Adi.Image.Image_Handle := Adi.Image.Null_Image_Handle;
-         end case;
-      end record;
-
-      type List_Context is record
-         Node_Index  : Positive := 1;
-         Ordered     : Boolean := False;
-         Next_Number : Integer := 1;
-      end record;
-
-      package List_Context_Vectors is new Ada.Containers.Vectors
-        (Index_Type   => Positive,
-         Element_Type => List_Context);
-
       List_Stack : List_Context_Vectors.Vector;
-
-      type Line_Run_Record is record
-         Item_Index : Positive := 1;
-         Link_Index : Natural := 0;
-         --  vertical-align: top or bottom place the run against the
-         --  finished line; it is Height tall.
-         Align      : Vertical_Align_Value := VA_Baseline;
-         Height     : Pixel_Type := 0.0;
-      end record;
-
-      package Line_Run_Vectors is new Ada.Containers.Vectors
-        (Index_Type   => Positive,
-         Element_Type => Line_Run_Record);
-
-      --  Normal_Sizing lays out for real. The other two are trial passes
-      --  that only measure how far content reaches (Flow_State.Extent):
-      --  at zero width for the min-content size, at unbounded width for
-      --  the max-content size.
-
-      --  An outside list marker, and where its item's content starts.
-      type Pending_Marker is record
-         Marker : List_Marker_Run;
-         Width  : Pixel_Type := 0.0;
-         Height : Pixel_Type := 0.0;
-         Gap    : Pixel_Type := 0.0;
-         Left   : Pixel_Type := 0.0;
-         Style  : Resolved_Style;
-      end record;
-
-      package Pending_Marker_Vectors is new Ada.Containers.Vectors
-        (Index_Type => Positive, Element_Type => Pending_Marker);
-
-      --  An inline element with a box: one that draws a background or a
-      --  border, or a link's padded or bordered element, whose box is in
-      --  the link's hit area. Its line fragments sit on the baseline, as
-      --  tall as its font with its vertical padding and border, and do
-      --  not change the line's height.
-      type Inline_Box is record
-         Style   : Resolved_Style;
-         Drawn   : Boolean := True;
-         --  The link it is in, and that link's a element; "" and 0 when
-         --  none.
-         Href    : Unbounded_String;
-         Node    : Natural := 0;
-         Border  : Edge_Pixels := Zero_Edges;
-         Padding : Edge_Pixels := Zero_Edges;
-         Ascent  : Pixel_Type := 0.0;
-         Descent : Pixel_Type := 0.0;
-         --  Where its fragment on the current line starts; negative
-         --  until its content reaches the line.
-         Frag_X  : Pixel_Type := -1.0;
-         --  No fragment of it is on an earlier line.
-         First   : Boolean := True;
-         --  The item kept for its fragment on the current line, ahead of
-         --  the fragment's content so it draws beneath it; 0 while none.
-         Slot    : Natural := 0;
-         --  Its start margin, and its start border and padding.
-         Lead, Edge  : Pixel_Type := 0.0;
-         --  Any of its content is laid out.
-         Has_Content : Boolean := False;
-         --  A wrap is moving it, start edge and all, to the next line.
-         Carry       : Boolean := False;
-         --  The relative range open around it.
-         Shift       : Natural := 0;
-         --  vertical-align: top or bottom put it against the line's edge.
-         Align       : Vertical_Align_Value := VA_Baseline;
-      end record;
-
-      package Inline_Box_Vectors is new Ada.Containers.Vectors
-        (Index_Type => Positive, Element_Type => Inline_Box);
-
-      --  A fragment of an inline box on the current line, drawn once the
-      --  line's baseline is final. The side edges are on its first and
-      --  last fragments only.
-      type Box_Fragment is record
-         Box       : Inline_Box;
-         Slot      : Natural := 0;
-         X1, X2    : Pixel_Type := 0.0;
-         Has_Left  : Boolean := True;
-         Has_Right : Boolean := True;
-      end record;
-
-      package Box_Fragment_Vectors is new Ada.Containers.Vectors
-        (Index_Type => Positive, Element_Type => Box_Fragment);
-
-      --  The flow cursor, in one record so it can be saved and restored
-      --  whole. Document space: the origin is the top-left of the
-      --  content box and the scroll offset is not in it. Emit_Items
-      --  places the result where the widget currently is and however
-      --  far it is scrolled, which is what lets one layout outlive both.
-      type Flow_State is record
-         Block_Left  : Pixel_Type := 0.0;
-         Block_Right : Pixel_Type := 0.0;
-         X : Pixel_Type := 0.0;
-         Y : Pixel_Type := 0.0;
-
-         Line_Base_H       : Pixel_Type := 1.0;
-         Line_Base_Ascent  : Pixel_Type := 1.0;
-         Line_Base_Descent : Pixel_Type := 0.0;
-         Current_Line_H       : Pixel_Type := 1.0;
-         Current_Line_Ascent  : Pixel_Type := 1.0;
-         Current_Line_Descent : Pixel_Type := 0.0;
-         Current_Line_Align   : Text_Align_Value := Text_Start;
-         Pending_Space : Boolean := False;
-
-         --  Vertical margin collapsing: the margins pending, adjacent ones
-         --  and those reaching through transparent parents, as the largest
-         --  positive and the most negative of them, whose sum is the gap.
-         Pending_Pos : Pixel_Type := 0.0;
-         Pending_Neg : Pixel_Type := 0.0;
-
-         Pending_Tops : Pending_Top_Vectors.Vector;
-         Line_Runs    : Line_Run_Vectors.Vector;
-
-         --  Right margins and padding of the open blocks, from the line's
-         --  right edge out to the box being laid out.
-         Right_Inset : Pixel_Type := 0.0;
-         --  The furthest any content reached, right insets included.
-         Extent      : Pixel_Type := 0.0;
-         Sizing      : Sizing_Mode := Normal_Sizing;
-         --  What a flex or grid item's own percentage margins and
-         --  padding resolve against: its container's width. Negative
-         --  outside Lay_Out_Item.
-         Item_Base   : Pixel_Type := -1.0;
-
-         --  Outside list markers waiting for the first line their items
-         --  put content on.
-         Pending_Markers : Pending_Marker_Vectors.Vector;
-
-         --  The inline boxes open around the content, innermost last,
-         --  and the fragments the current line has closed.
-         Open_Boxes     : Inline_Box_Vectors.Vector;
-         Line_Fragments : Box_Fragment_Vectors.Vector;
-         --  The line's content ends in a space, which a following one
-         --  collapses into.
-         Ends_In_Space  : Boolean := False;
-         --  The pending space was written where lines may wrap: a line
-         --  may break at it whatever follows it.
-         Space_Breaks   : Boolean := True;
-
-         --  The floats of the block formatting context being laid out.
-         Floats         : Adi.HTML_Floats.Float_Area;
-      end record;
 
       Flow : Flow_State := (Block_Right => Content.Width, others => <>);
 
@@ -3737,50 +4050,9 @@ package body Adi.Widget.Html_View is
       --  for none: what a flex container lays its lines out in, at least.
       Block_Min_H : Pixel_Type := 0.0;
 
-      --  Absolutely positioned elements, out of the flow and laid out
-      --  after it, over it: each with where the flow would have put it and
-      --  its containing block, an index into Containing or 0 for the view.
-      type Absolute_Entry is record
-         Element      : Positive;
-         Parent_Style : Resolved_Style;
-         Link         : Unbounded_String;
-         Static_X     : Pixel_Type := 0.0;
-         Static_Y     : Pixel_Type := 0.0;
-         Block        : Natural := 0;
-         --  The a element it is in, or 0.
-         Link_Node    : Natural := 0;
-      end record;
-
-      package Absolute_Vectors is new Ada.Containers.Vectors
-        (Index_Type => Positive, Element_Type => Absolute_Entry);
-
-      --  A positioned block: its panel, its border, and the relative
-      --  offsets open around it, which move it once the layout is done.
-      --  Its padding box is read from the panel when its absolutes are
-      --  laid out, after anything that sizes the panel late.
-      type Containing_Block is record
-         Panel  : Positive := 1;
-         Border : Edge_Pixels := Zero_Edges;
-         DX, DY : Pixel_Type := 0.0;
-         --  The innermost clip at it or around it: what clips the
-         --  absolutes it contains.
-         Clip   : Natural := 0;
-      end record;
-
-      package Containing_Vectors is new Ada.Containers.Vectors
-        (Index_Type => Positive, Element_Type => Containing_Block);
-
       Absolutes : Absolute_Vectors.Vector;
 
-      --  Each float's items, which paint above the in-flow blocks around
-      --  it once the layout is done.
-      type Item_Range is record
-         First, Last : Positive := 1;
-      end record;
-
-      package Item_Range_Vectors is new Ada.Containers.Vectors
-        (Index_Type => Positive, Element_Type => Item_Range);
-
+      --  Each float's items.
       Float_Ranges : Item_Range_Vectors.Vector;
       --  The items each absolute added, laid out after the flow: the
       --  floats inside one paint above the rest of it.
@@ -3792,37 +4064,6 @@ package body Adi.Widget.Html_View is
       --  innermost last.
       Containing      : Containing_Vectors.Vector;
       Open_Containing : Node_Index_Vectors.Vector;
-
-      --  A relatively positioned element's items and links, moved by its
-      --  offset once the layout is done; and the sum of the offsets open
-      --  around the flow, which what is placed later must take on.
-      type Shift_Entry is record
-         First_Item, Last_Item : Natural := 0;
-         First_Link, Last_Link : Natural := 0;
-         DX, DY                : Pixel_Type := 0.0;
-         --  The entry open around it, and whether its range is closed.
-         Parent                : Natural := 0;
-         Closed                : Boolean := False;
-      end record;
-
-      package Shift_Vectors is new Ada.Containers.Vectors
-        (Index_Type => Positive, Element_Type => Shift_Entry);
-
-      --  A block that clips what overflows it, on one axis or both: its
-      --  panel and border, and the items and links inside it. Applied
-      --  once everything has moved, the panel with the rest.
-      type Clip_Entry is record
-         Panel                 : Positive := 1;
-         Border                : Edge_Pixels := Zero_Edges;
-         Clip_X, Clip_Y        : Boolean := True;
-         First_Item, Last_Item : Natural := 0;
-         First_Link, Last_Link : Natural := 0;
-         --  The clip open around it, or 0.
-         Parent                : Natural := 0;
-      end record;
-
-      package Clip_Vectors is new Ada.Containers.Vectors
-        (Index_Type => Positive, Element_Type => Clip_Entry);
 
       Clips : Clip_Vectors.Vector;
 
@@ -3933,7 +4174,6 @@ package body Adi.Widget.Html_View is
         (M               : Margin_Sides;
          Style           : Resolved_Style;
          Container_Width : Pixel_Type) return Edge_Pixels;
-
 
       function Local_Font_Size_Px (Style : Resolved_Style) return Pixel_Type is
       begin
@@ -5717,23 +5957,6 @@ package body Adi.Widget.Html_View is
          Active_Link  : String;
          As_Item      : Boolean := False);
 
-      --  One flex or grid item: an element child, or a run of text and
-      --  breaks between element children (an anonymous item).
-      --  An item: an element, or a run of text among the children of
-      --  Holder (the container when 0), First to Last. Held in an element
-      --  of display: contents, it inherits from that element's style and
-      --  is in its link.
-      type Item_Source is record
-         Element     : Natural := 0;
-         First, Last : Positive := 1;
-         Holder      : Natural := 0;
-         Held_Style  : Resolved_Style;
-         Held_Link   : Unbounded_String;
-      end record;
-
-      package Item_Source_Vectors is new Ada.Containers.Vectors
-        (Index_Type => Positive, Element_Type => Item_Source);
-
       function Is_Atomic (Tag : String) return Boolean is
         (Tag = "img" or else Tag = "svg" or else Tag = "hr");
 
@@ -5808,10 +6031,65 @@ package body Adi.Widget.Html_View is
       is
          Result_Items : Item_Source_Vectors.Vector;
 
+         --  What a child of a holder is to Gather.
+         type Child_Kind is (Not_Element, Contents_Child, Item_Child, No_Item);
+
+         --  Child Idx of a holder of style Holder_Style: its kind; for a
+         --  text node, whether it holds more than white space; for an
+         --  element of display: contents, its style interned and its
+         --  link.
+         procedure Classify
+           (Idx          : Positive;
+            Holder_Style : Resolved_Style;
+            Holder_Link  : Unbounded_String;
+            Kind         : out Child_Kind;
+            Has_Text     : out Boolean;
+            Style_H      : out Resolved_Handle;
+            Link         : out Unbounded_String)
+         with No_Inline
+         is
+            C : constant Node := Self.Nodes.Element (Idx);
+         begin
+            Has_Text := False;
+            Style_H := Default_Handle;
+            Link := Holder_Link;
+            if C.Kind = Element_Node then
+               declare
+                  S : constant Resolved_Style := Element_Style (Idx, Holder_Style);
+               begin
+                  if S.Display = Display_Contents then
+                     Kind := Contents_Child;
+                     Style_H := Intern (S);
+                     if To_String (C.Tag_Name) = "a" then
+                        Link := C.Attrs.Href_Attr;
+                     end if;
+                  --  An absolutely positioned child is not an item.
+                  elsif S.Display /= Display_None
+                    and then S.Position not in Absolute | Fixed
+                  then
+                     Kind := Item_Child;
+                  else
+                     Kind := No_Item;
+                  end if;
+               end;
+            else
+               Kind := Not_Element;
+               Has_Text :=
+                 C.Kind = Text_Node
+                 and then (for some Ch of To_String (C.Text) => not Is_Whitespace (Ch));
+            end if;
+         end Classify;
+
+         function Generated_Children (Idx : Positive) return Node_Index_Vectors.Vector is
+           (With_Generated (Self, Idx).Children)
+         with No_Inline;
+
+         --  Holder_Style is what Held names when Holder_Index is not 0.
          procedure Gather
-           (Holder       : Node;
+           (Children     : Node_Index_Vectors.Vector;
             Holder_Index : Natural;
             Holder_Style : Resolved_Style;
+            Held         : Resolved_Handle;
             Holder_Link  : Unbounded_String)
          is
             Run_First    : Natural := 0;
@@ -5822,81 +6100,70 @@ package body Adi.Widget.Html_View is
                if Run_First > 0 and then Run_Has_Text then
                   Result_Items.Append
                     (Item_Source'(Element => 0, First => Run_First, Last => Last,
-                                  Holder => Holder_Index, Held_Style => Holder_Style,
+                                  Holder => Holder_Index, Held_Style => Held,
                                   Held_Link => Holder_Link));
                end if;
                Run_First := 0;
                Run_Has_Text := False;
             end Close_Run;
          begin
-            for K in 1 .. Natural (Holder.Children.Length) loop
+            for K in 1 .. Natural (Children.Length) loop
                declare
-                  Idx : constant Natural := Holder.Children.Element (K);
+                  Idx : constant Natural := Children.Element (K);
                begin
                   if Idx > 0 then
                      declare
-                        C : constant Node := Self.Nodes.Element (Idx);
+                        Kind     : Child_Kind;
+                        Has_Text : Boolean;
+                        Style_H  : Resolved_Handle;
+                        Link     : Unbounded_String;
                      begin
-                        if C.Kind = Element_Node then
-                           Close_Run (K - 1);
-                           declare
-                              S : constant Resolved_Style := Element_Style (Idx, Holder_Style);
-                           begin
-                              if S.Display = Display_Contents then
-                                 Gather
-                                   (With_Generated (Self, Idx), Idx, S,
-                                    (if To_String (C.Tag_Name) = "a" then C.Attrs.Href_Attr
-                                     else Holder_Link));
-                              --  An absolutely positioned child is not an item.
-                              elsif S.Display /= Display_None
-                                and then S.Position not in Absolute | Fixed
-                              then
-                                 Result_Items.Append
-                                   (Item_Source'(Element => Idx, First => K, Last => K,
-                                                 Holder => Holder_Index, Held_Style => Holder_Style,
-                                                 Held_Link => Holder_Link));
+                        Classify (Idx, Holder_Style, Holder_Link, Kind, Has_Text, Style_H, Link);
+                        case Kind is
+                           when Contents_Child =>
+                              Close_Run (K - 1);
+                              Gather (Generated_Children (Idx), Idx, Ref (Style_H).all, Style_H, Link);
+                           when Item_Child =>
+                              Close_Run (K - 1);
+                              Result_Items.Append
+                                (Item_Source'(Element => Idx, First => K, Last => K,
+                                              Holder => Holder_Index, Held_Style => Held,
+                                              Held_Link => Holder_Link));
+                           when No_Item =>
+                              Close_Run (K - 1);
+                           when Not_Element =>
+                              if Run_First = 0 then
+                                 Run_First := K;
                               end if;
-                           end;
-                        else
-                           if Run_First = 0 then
-                              Run_First := K;
-                           end if;
-                           if C.Kind = Text_Node
-                             and then (for some Ch of To_String (C.Text) =>
-                                         not Is_Whitespace (Ch))
-                           then
-                              Run_Has_Text := True;
-                           end if;
-                        end if;
+                              if Has_Text then
+                                 Run_Has_Text := True;
+                              end if;
+                        end case;
                      end;
                   end if;
                end;
             end loop;
-            Close_Run (Natural (Holder.Children.Length));
+            Close_Run (Natural (Children.Length));
          end Gather;
       begin
-         Gather (Parent, 0, Parent_Style, Null_Unbounded_String);
+         Gather (Parent.Children, 0, Parent_Style, Default_Handle, Null_Unbounded_String);
          return Result_Items;
       end Item_Sources;
 
-      --  Lay out one item with its border box at Box.X, Box.Y, Box.Width,
-      --  in a flow of its own, and report where it ended. Box.Height is
-      --  not read: the content decides. Margin is the item's as its own
-      --  block entry will resolve it against Pct_Base; zero for an
-      --  atomic item, which places none.
-      procedure Lay_Out_Item
-        (Parent       : Node;
-         Src          : Item_Source;
-         Parent_Style : Resolved_Style;
-         Link         : String;
-         Box          : Rectangle;
-         Margin       : Edge_Pixels;
-         Pct_Base     : Pixel_Type;
-         Sizing       : Sizing_Mode;
-         Bottom       : out Pixel_Type;
-         Extent       : out Pixel_Type)
+      --  The link an item's content is in: its holder's, else Link.
+      function Held_Link_Of (Src : Item_Source; Link : String) return String is
+        (if Length (Src.Held_Link) > 0 then To_String (Src.Held_Link) else Link);
+
+      --  Starts the flow of its own an item is laid out in, from Outer,
+      --  the flow around it.
+      procedure Open_Item_Flow
+        (Outer    : Flow_State;
+         Box      : Rectangle;
+         Margin   : Edge_Pixels;
+         Pct_Base : Pixel_Type;
+         Sizing   : Sizing_Mode)
+      with No_Inline
       is
-         Outer : constant Flow_State := Flow;
       begin
          Flow :=
            (Block_Left            => Box.X - Margin.Left,
@@ -5914,38 +6181,28 @@ package body Adi.Widget.Html_View is
             Sizing               => Sizing,
             Item_Base            => Pct_Base,
             others               => <>);
+      end Open_Item_Flow;
 
-         if Src.Element > 0 then
-            if Src.Holder > 0 then
-               Layout_Node
-                 (Src.Element, Src.Held_Style,
-                  (if Length (Src.Held_Link) > 0 then To_String (Src.Held_Link) else Link),
-                  As_Item => True);
-            else
-               Layout_Node (Src.Element, Parent_Style, Link, As_Item => True);
+      --  A run of text and breaks inside an element of display: contents.
+      procedure Lay_Out_Held_Run (Src : Item_Source; Link : String) with No_Inline is
+         Holder : constant Node := With_Generated (Self, Src.Holder);
+         Held   : constant String := Held_Link_Of (Src, Link);
+      begin
+         for K in Src.First .. Src.Last loop
+            if Holder.Children.Element (K) > 0 then
+               Layout_Node (Holder.Children.Element (K), Ref (Src.Held_Style).all, Held);
             end if;
-         elsif Src.Holder > 0 then
-            --  A run inside an element of display: contents.
-            declare
-               Holder : constant Node := With_Generated (Self, Src.Holder);
-               function Held_Link return String is
-                 (if Length (Src.Held_Link) > 0 then To_String (Src.Held_Link) else Link);
-               Held   : constant String := Held_Link;
-            begin
-               for K in Src.First .. Src.Last loop
-                  if Holder.Children.Element (K) > 0 then
-                     Layout_Node (Holder.Children.Element (K), Src.Held_Style, Held);
-                  end if;
-               end loop;
-            end;
-         else
-            for K in Src.First .. Src.Last loop
-               if Parent.Children.Element (K) > 0 then
-                  Layout_Node (Parent.Children.Element (K), Parent_Style, Link);
-               end if;
-            end loop;
-         end if;
+         end loop;
+      end Lay_Out_Held_Run;
 
+      --  Ends an item's flow: where it ended, and the flow around it back.
+      procedure Close_Item_Flow
+        (Outer  : Flow_State;
+         Bottom : out Pixel_Type;
+         Extent : out Pixel_Type)
+      with No_Inline
+      is
+      begin
          --  Text, or an image, left on an unfinished line.
          if Has_Line_Content or else Pending_Space then
             New_Line;
@@ -5955,6 +6212,54 @@ package body Adi.Widget.Html_View is
          Bottom := Adi.HTML_Floats.Bottom (Flow.Floats, Flow.Y);
          Extent := Flow.Extent;
          Flow := Outer;
+      end Close_Item_Flow;
+
+      --  Lay out one item with its border box at Box.X, Box.Y, Box.Width,
+      --  in a flow of its own, and report where it ended. Box.Height is
+      --  not read: the content decides. Margin is the item's as its own
+      --  block entry will resolve it against Pct_Base; zero for an
+      --  atomic item, which places none. The flow around it waits on the
+      --  heap.
+      procedure Lay_Out_Item
+        (Parent       : Node;
+         Src          : Item_Source;
+         Parent_Style : Resolved_Style;
+         Link         : String;
+         Box          : Rectangle;
+         Margin       : Edge_Pixels;
+         Pct_Base     : Pixel_Type;
+         Sizing       : Sizing_Mode;
+         Bottom       : out Pixel_Type;
+         Extent       : out Pixel_Type)
+      is
+         Outer : Flow_State_Access := new Flow_State'(Flow);
+      begin
+         Open_Item_Flow (Outer.all, Box, Margin, Pct_Base, Sizing);
+
+         if Src.Element > 0 then
+            if Src.Holder > 0 then
+               Layout_Node
+                 (Src.Element, Ref (Src.Held_Style).all, Held_Link_Of (Src, Link),
+                  As_Item => True);
+            else
+               Layout_Node (Src.Element, Parent_Style, Link, As_Item => True);
+            end if;
+         elsif Src.Holder > 0 then
+            Lay_Out_Held_Run (Src, Link);
+         else
+            for K in Src.First .. Src.Last loop
+               if Parent.Children.Element (K) > 0 then
+                  Layout_Node (Parent.Children.Element (K), Parent_Style, Link);
+               end if;
+            end loop;
+         end if;
+
+         Close_Item_Flow (Outer.all, Bottom, Extent);
+         Free (Outer);
+      exception
+         when others =>
+            Free (Outer);
+            raise;
       end Lay_Out_Item;
 
       function Sixty_Fourths (P : Pixel_Type) return Long_Integer is
@@ -5964,6 +6269,75 @@ package body Adi.Widget.Html_View is
       --  which it holds.
       Unloaded_Images : Source_Vectors.Vector;
 
+      function First_Node (Parent : Node; Src : Item_Source) return Positive is
+        (if Src.Element > 0 then Src.Element
+         elsif Src.Holder > 0
+         then With_Generated (Self, Src.Holder).Children.Element (Src.First)
+         else Parent.Children.Element (Src.First))
+      with No_Inline;
+
+      function Trial_Key_Of
+        (Parent   : Node;
+         Src      : Item_Source;
+         Pct_Base : Pixel_Type;
+         Sizing   : Sizing_Mode;
+         Width    : Pixel_Type) return Trial_Key
+      is
+        ((Node   => First_Node (Parent, Src),
+          Sizing => Sizing,
+          Width  => (if Sizing = Normal_Sizing then Sixty_Fourths (Width) else 0),
+          Base   => Sixty_Fourths (Pct_Base),
+          Captionless => Captionless));
+
+      --  The measurement kept for Key, if any, in R.
+      function Kept_Trial (Key : Trial_Key; R : in out Trial_Result) return Boolean
+      with No_Inline
+      is
+         Found : constant Trial_Maps.Cursor := Self.Trials.Find (Key);
+      begin
+         if Trial_Maps.Has_Element (Found) then
+            Unloaded_Images.Append_Vector (Trial_Maps.Element (Found).Unloaded);
+            R := Trial_Maps.Element (Found);
+            return True;
+         end if;
+         return False;
+      end Kept_Trial;
+
+      procedure Mark_Trial (M : out Trial_Marks) with No_Inline is
+      begin
+         Self.Stats.Trials := Self.Stats.Trials + 1;
+         M.Items := Result.Items.Length;
+         M.Links := Result.Links.Length;
+         M.Lists := List_Stack;
+         M.Absolutes := Absolutes.Length;
+         M.Floats := Float_Ranges.Length;
+         M.Shifts := Shifts.Length;
+         M.Clips := Clips.Length;
+         M.Masks := Masked.Length;
+         M.Unloaded := Natural (Unloaded_Images.Length);
+      end Mark_Trial;
+
+      --  Throws away what a trial laid out, and keeps its result for Key.
+      procedure Undo_Trial (M : Trial_Marks; Key : Trial_Key; R : in out Trial_Result)
+      with No_Inline
+      is
+      begin
+         Result.Items.Set_Length (M.Items);
+         Result.Links.Set_Length (M.Links);
+         Absolutes.Set_Length (M.Absolutes);
+         Float_Ranges.Set_Length (M.Floats);
+         Shifts.Set_Length (M.Shifts);
+         Clips.Set_Length (M.Clips);
+         Masked.Set_Length (M.Masks);
+         List_Stack := M.Lists;
+         --  Each once: an item nested in many measured ones repeats.
+         for K in M.Unloaded + 1 .. Natural (Unloaded_Images.Length) loop
+            if not R.Unloaded.Contains (Unloaded_Images (K)) then
+               R.Unloaded.Append (Unloaded_Images (K));
+            end if;
+         end loop;
+         Self.Trials.Insert (Key, R);
+      end Undo_Trial;
 
       --  Lay Src out at Width and throw the result away, keeping only
       --  how tall it came out and how far its content reached.
@@ -5977,55 +6351,19 @@ package body Adi.Widget.Html_View is
          Width        : Pixel_Type) return Trial_Result
       is
          --  Margin follows from Pct_Base, so the key need not carry it.
-         Key : constant Trial_Key :=
-           (Node   => (if Src.Element > 0 then Src.Element
-                       elsif Src.Holder > 0
-                       then With_Generated (Self, Src.Holder).Children.Element (Src.First)
-                       else Parent.Children.Element (Src.First)),
-            Sizing => Sizing,
-            Width  => (if Sizing = Normal_Sizing then Sixty_Fourths (Width) else 0),
-            Base   => Sixty_Fourths (Pct_Base),
-            Captionless => Captionless);
-         Found : constant Trial_Maps.Cursor := Self.Trials.Find (Key);
+         Key   : constant Trial_Key := Trial_Key_Of (Parent, Src, Pct_Base, Sizing, Width);
+         Marks : Trial_Marks;
+         R     : Trial_Result;
       begin
-         if Trial_Maps.Has_Element (Found) then
-            Unloaded_Images.Append_Vector (Trial_Maps.Element (Found).Unloaded);
-            return Trial_Maps.Element (Found);
-         end if;
-         Self.Stats.Trials := Self.Stats.Trials + 1;
-
-         declare
-            Item_Mark : constant Ada.Containers.Count_Type := Result.Items.Length;
-            Link_Mark : constant Ada.Containers.Count_Type := Result.Links.Length;
-            Lists     : constant List_Context_Vectors.Vector := List_Stack;
-            Abs_Mark  : constant Ada.Containers.Count_Type := Absolutes.Length;
-            Float_Mark : constant Ada.Containers.Count_Type := Float_Ranges.Length;
-            Shift_Mark : constant Ada.Containers.Count_Type := Shifts.Length;
-            Clip_Mark  : constant Ada.Containers.Count_Type := Clips.Length;
-            Mask_Mark  : constant Ada.Containers.Count_Type := Masked.Length;
-            Unloaded   : constant Natural := Natural (Unloaded_Images.Length);
-            R         : Trial_Result;
-         begin
-            Lay_Out_Item
-              (Parent, Src, Parent_Style, "", (0.0, 0.0, Width, 0.0), Margin,
-               Pct_Base, Sizing, R.Bottom, R.Extent);
-            Result.Items.Set_Length (Item_Mark);
-            Result.Links.Set_Length (Link_Mark);
-            Absolutes.Set_Length (Abs_Mark);
-            Float_Ranges.Set_Length (Float_Mark);
-            Shifts.Set_Length (Shift_Mark);
-            Clips.Set_Length (Clip_Mark);
-            Masked.Set_Length (Mask_Mark);
-            List_Stack := Lists;
-            --  Each once: an item nested in many measured ones repeats.
-            for K in Unloaded + 1 .. Natural (Unloaded_Images.Length) loop
-               if not R.Unloaded.Contains (Unloaded_Images (K)) then
-                  R.Unloaded.Append (Unloaded_Images (K));
-               end if;
-            end loop;
-            Self.Trials.Insert (Key, R);
+         if Kept_Trial (Key, R) then
             return R;
-         end;
+         end if;
+         Mark_Trial (Marks);
+         Lay_Out_Item
+           (Parent, Src, Parent_Style, "", (0.0, 0.0, Width, 0.0), Margin,
+            Pct_Base, Sizing, R.Bottom, R.Extent);
+         Undo_Trial (Marks, Key, R);
+         return R;
       end Trial;
 
       Unbounded_Width : constant Pixel_Type := 1.0E6;
@@ -6059,7 +6397,6 @@ package body Adi.Widget.Html_View is
            (0.0, Trial (Parent, Src, Parent_Style, Margin, Pct_Base,
                         Normal_Sizing, Width).Bottom));
 
-
       --  An element displayed as a table: its content's widths, its
       --  captions wrapping to its width, so that they widen it to their
       --  narrowest rather than their widest.
@@ -6091,15 +6428,16 @@ package body Adi.Widget.Html_View is
       --  before it, at the top of the line when nothing is on the line
       --  yet and below it otherwise; laid out there in a flow of its own.
       --  In an intrinsic measure every float is a left one, so that they
-      --  add up rather than reach the measure's far edge.
+      --  add up rather than reach the measure's far edge. N is the
+      --  element's node, what its measures take as their parent.
       procedure Lay_Out_Float
         (Element      : Positive;
+         N            : Node;
          Style        : Resolved_Style;
          Parent_Style : Resolved_Style;
          Link         : String)
       is
          use type Ada.Containers.Count_Type;
-         N        : constant Node := Self.Nodes (Element);
          Tag      : constant String := To_String (N.Tag_Name);
          Src      : constant Item_Source := (Element => Element, First => 1, Last => 1, others => <>);
          Normal   : constant Boolean := Flow.Sizing = Normal_Sizing;
@@ -6202,27 +6540,30 @@ package body Adi.Widget.Html_View is
          return Local_Length_To_Px (L, Of_Size, Local_Font_Size_Px (Style));
       end Gap_Px;
 
-      --  What a flex or grid container learns about each of its items
-      --  before it places them.
-      type Item_Measure is record
-         Style       : Resolved_Style;
-         --  What the solver places the item by.
-         Margin      : Edge_Pixels := Zero_Edges;
-         --  What the item's own flow places it by: an atomic item places
-         --  nothing, and hr keeps its margins in its own flow.
-         Flow_Margin : Edge_Pixels := Zero_Edges;
-         Min_C       : Pixel_Type := 0.0;
-         Max_C       : Pixel_Type := 0.0;
-         Decl_W      : Pixel_Type := Pixel_Type'Last;
-         Decl_H      : Pixel_Type := Pixel_Type'Last;
-      end record;
-
-      type Item_Measure_Array is array (Positive range <>) of Item_Measure;
-
       function Tag_Of (Src : Item_Source) return String is
         (if Src.Element > 0
          then To_String (Self.Nodes.Element (Src.Element).Tag_Name)
          else "");
+
+      --  An item's style and margins.
+      procedure Measure_Style
+        (It       : in out Item_Measure;
+         Src      : Item_Source;
+         Style    : Resolved_Style;
+         Pct_Base : Pixel_Type)
+      with No_Inline
+      is
+      begin
+         It.Style :=
+           (if Src.Element > 0 then Element_Style (Src.Element, Style)
+            else Resolve_Element_Style (Empty_Style, Style, True));
+         It.Margin :=
+           (if Src.Element > 0 and then Tag_Of (Src) /= "hr"
+            then Resolve_Margin_Edges (It.Style.Margin, It.Style, Pct_Base)
+            else Zero_Edges);
+         It.Flow_Margin :=
+           (if Is_Atomic (Tag_Of (Src)) then Zero_Edges else It.Margin);
+      end Measure_Style;
 
       --  Styles, margins, declared sizes and min-/max-content widths.
       --  Percentages resolve against Pct_Base across and Of_H down.
@@ -6241,15 +6582,7 @@ package body Adi.Widget.Html_View is
                Src : constant Item_Source := Sources.Element (I);
                It  : Item_Measure renames Items (I);
             begin
-               It.Style :=
-                 (if Src.Element > 0 then Element_Style (Src.Element, Style)
-                  else Resolve_Element_Style (Empty_Style, Style, True));
-               It.Margin :=
-                 (if Src.Element > 0 and then Tag_Of (Src) /= "hr"
-                  then Resolve_Margin_Edges (It.Style.Margin, It.Style, Pct_Base)
-                  else Zero_Edges);
-               It.Flow_Margin :=
-                 (if Is_Atomic (Tag_Of (Src)) then Zero_Edges else It.Margin);
+               Measure_Style (It, Src, Style, Pct_Base);
                Content_Widths
                  (Parent, Src, Style, It.Flow_Margin, Pct_Base, It.Min_C, It.Max_C);
                It.Decl_W := Declared_Px (It.Style.Width, Pct_Base, It.Style);
@@ -6327,314 +6660,368 @@ package body Adi.Widget.Html_View is
          Current_Line_Descent := Line_Base_Descent;
       end Place_Markers_At_Top;
 
+      procedure Start_Flex (F : in out Flex_State; Style : Resolved_Style) with No_Inline is
+      begin
+         F.Dir := Style.Flex_Direction;
+         F.Is_Row := Is_Row_Direction (F.Dir);
+         F.Left := Block_Left;
+         F.Avail := Block_Width;
+         F.Pct_Base := (if Flow.Sizing = Normal_Sizing then F.Avail else 0.0);
+         F.Fixed_H := Fixed_Content_Height;
+         F.Min_H := Block_Min_H;
+         F.Of_H := (if F.Fixed_H = Pixel_Type'Last then 0.0 else F.Fixed_H);
+         F.Column_Gap := Gap_Px (Style.Gap, False, F.Pct_Base, Style);
+         F.Row_Gap := Gap_Px (Style.Gap, True, F.Of_H, Style);
+         F.Main_Gap := (if F.Is_Row then F.Column_Gap else F.Row_Gap);
+         F.Cross_Gap := (if F.Is_Row then F.Row_Gap else F.Column_Gap);
+      end Start_Flex;
+
+      --  A trial pass only wants to know how wide the container's
+      --  content gets.
+      procedure Measure_Flex_Extent
+        (F : Flex_State; Items : Item_Measure_Array; Style : Resolved_Style)
+      with No_Inline
+      is
+         Wide : Pixel_Type := 0.0;
+      begin
+         for I in 1 .. F.Count loop
+            declare
+               Own : constant Pixel_Type :=
+                 (if Items (I).Decl_W /= Pixel_Type'Last then Items (I).Decl_W
+                  elsif Flow.Sizing = Min_Content_Sizing then Items (I).Min_C
+                  else Items (I).Max_C)
+                 + Items (I).Margin.Left + Items (I).Margin.Right;
+            begin
+               if F.Is_Row
+                 and then (Flow.Sizing = Max_Content_Sizing
+                           or else Style.Flex_Wrap = No_Wrap)
+               then
+                  Wide := Wide + Own + (if I > 1 then F.Main_Gap else 0.0);
+               else
+                  Wide := Pixel_Type'Max (Wide, Own);
+               end if;
+            end;
+         end loop;
+         Flow.Extent :=
+           Pixel_Type'Max (Flow.Extent, F.Left + Wide + Flow.Right_Inset);
+      end Measure_Flex_Extent;
+
+      function Stretches
+        (Items : Item_Measure_Array; I : Positive; Style : Resolved_Style) return Boolean
+      is
+        ((Items (I).Style.Align_Self = Stretch
+          or else (Items (I).Style.Align_Self = Auto
+                   and then Style.Align_Items = Stretch))
+         and then Items (I).Decl_W = Pixel_Type'Last);
+
+      --  Item I's sizes as far as its preferred height, and the width
+      --  that height is measured at when it is not declared.
+      procedure Start_Flex_Item
+        (F      : Flex_State;
+         Items  : Item_Measure_Array;
+         I      : Positive;
+         Style  : Resolved_Style;
+         Sizes  : out Flex_Item_Sizes;
+         Across : out Pixel_Type)
+      with No_Inline
+      is
+         Avail    : constant Pixel_Type := F.Avail;
+         Pct_Base : constant Pixel_Type := F.Pct_Base;
+         Of_H     : constant Pixel_Type := F.Of_H;
+         It    : Item_Measure renames Items (I);
+         S     : Resolved_Style renames It.Style;
+         M     : Edge_Pixels renames It.Margin;
+         Max_W : constant Pixel_Type := Declared_Px (S.Max_Width, Pct_Base, S);
+         Max_H : constant Pixel_Type := Declared_Px (S.Max_Height, Of_H, S);
+         Min_W : constant Pixel_Type := Minimum_Px (S.Min_Width, Pct_Base, S);
+         Min_H : constant Pixel_Type := Minimum_Px (S.Min_Height, Of_H, S);
+
+         function Clamp_W (W : Pixel_Type) return Pixel_Type is
+           (Pixel_Type'Max (Min_W, Pixel_Type'Min (Max_W, W)));
+      begin
+         Sizes.Demand   := (Min_W, Min_H);
+         Sizes.Declared := (It.Decl_W, It.Decl_H);
+         Sizes.Max      := (Max_W, Max_H);
+         Sizes.Margin   := M;
+
+         if F.Is_Row then
+            declare
+               Pref_W : constant Pixel_Type :=
+                 (if It.Decl_W /= Pixel_Type'Last then It.Decl_W else It.Max_C);
+            begin
+               Sizes.Base :=
+                 (case S.Flex_Basis.Kind is
+                     when Fixed =>
+                        Local_Length_To_Px
+                          (S.Flex_Basis.Size, Pct_Base, Local_Font_Size_Px (S)),
+                     when CSS_Styles.Content => It.Max_C,
+                     when Auto => Pref_W);
+               Sizes.Content_Min := (It.Min_C, 0.0);
+               Sizes.Preferred.Width := Pref_W;
+               Across :=
+                 Clamp_W (Pixel_Type'Min
+                            (Sizes.Base,
+                             Pixel_Type'Max
+                               (0.0, Avail - M.Left - M.Right)));
+            end;
+         else
+            declare
+               Room : constant Pixel_Type :=
+                 Pixel_Type'Max (0.0, Avail - M.Left - M.Right);
+            begin
+               Sizes.Preferred.Width := Clamp_W
+                 (if It.Decl_W /= Pixel_Type'Last then It.Decl_W
+                  elsif Stretches (Items, I, Style) then Room
+                  else Pixel_Type'Min (It.Max_C, Pixel_Type'Max (It.Min_C, Room)));
+               Across := Sizes.Preferred.Width;
+            end;
+         end if;
+      end Start_Flex_Item;
+
+      --  Item I's sizes from its preferred height H, and what the solver
+      --  places it by.
+      procedure Finish_Flex_Item
+        (F     : in out Flex_State;
+         It    : Item_Measure;
+         I     : Positive;
+         Sizes : in out Flex_Item_Sizes;
+         H     : Pixel_Type)
+      with No_Inline
+      is
+         S : Resolved_Style renames It.Style;
+      begin
+         if F.Is_Row then
+            Sizes.Preferred.Height := H;
+         else
+            Sizes.Base :=
+              (if S.Flex_Basis.Kind = Fixed
+               then Local_Length_To_Px
+                      (S.Flex_Basis.Size, F.Of_H, Local_Font_Size_Px (S))
+               else H);
+            Sizes.Content_Min := (It.Min_C, H);
+            Sizes.Preferred.Height := H;
+         end if;
+         F.Infos_H.Data (I) := Make_Flex_Child_Info (S, F.Dir, Sizes);
+      end Finish_Flex_Item;
+
+      --  Cross size of the lines the items form, gaps included.
+      function Lines_Cross
+        (F : Flex_State; Items : Item_Measure_Array; Style : Resolved_Style) return Pixel_Type
+      is
+         Infos    : Flex_Child_Info_Array renames F.Infos_H.Data.all;
+         Ranges_H : Heap_Flex_Lines.Holder (1, F.Count);
+         Ranges   : Flex_Line_Array renames Ranges_H.Data.all;
+         Lines  : Natural;
+         Total  : Pixel_Type := 0.0;
+      begin
+         Form_Flex_Lines
+           (Get_Main_Size ((F.Ctx.Container.Width, F.Ctx.Container.Height), F.Dir),
+            F.Main_Gap, F.Dir, Style.Flex_Wrap, Infos, Ranges, Lines);
+         for L in 1 .. Lines loop
+            declare
+               Deepest : Pixel_Type := 0.0;
+            begin
+               for I in Ranges (L).First .. Ranges (L).Last loop
+                  Deepest := Pixel_Type'Max
+                    (Deepest,
+                     Pixel_Type'Max
+                       (Infos (I).Min_Cross,
+                        Pixel_Type'Min (Infos (I).Max_Cross, Infos (I).Content_Cross))
+                     + (if F.Is_Row
+                        then Items (I).Margin.Top + Items (I).Margin.Bottom
+                        else Items (I).Margin.Left + Items (I).Margin.Right));
+               end loop;
+               Total := Total + Deepest;
+            end;
+         end loop;
+         return Total + F.Cross_Gap * Pixel_Type (Natural'Max (0, Lines - 1));
+      end Lines_Cross;
+
+      --  The container's lines, the items' main sizes given out.
+      procedure Start_Flex_Lines
+        (F : in out Flex_State; Items : Item_Measure_Array; Style : Resolved_Style)
+      with No_Inline
+      is
+         Infos : Flex_Child_Info_Array renames F.Infos_H.Data.all;
+      begin
+         F.Ctx := Make_Flex_Context (Style, (F.Left, F.Top, F.Avail, 0.0));
+         F.Ctx.Main_Gap  := F.Main_Gap;
+         F.Ctx.Cross_Gap := F.Cross_Gap;
+
+         if F.Is_Row then
+            F.Ctx.Container.Height :=
+              (if F.Fixed_H /= Pixel_Type'Last then F.Fixed_H
+               else Pixel_Type'Max (Lines_Cross (F, Items, Style), F.Min_H));
+            Compute_Flex_Layout (F.Ctx, Infos);
+         else
+            if F.Fixed_H /= Pixel_Type'Last then
+               F.Ctx.Container.Height := F.Fixed_H;
+            else
+               for I in 1 .. F.Count loop
+                  F.Ctx.Container.Height := F.Ctx.Container.Height
+                    + Hypothetical_Main_Size (Infos (I))
+                    + Items (I).Margin.Top + Items (I).Margin.Bottom
+                    + (if I > 1 then F.Main_Gap else 0.0);
+               end loop;
+               F.Ctx.Container.Height := Pixel_Type'Max (F.Ctx.Container.Height, F.Min_H);
+            end if;
+            Compute_Flex_Layout (F.Ctx, Infos);
+         end if;
+      end Start_Flex_Lines;
+
+      --  Item I's height at the width given out; True when it is not
+      --  what the lines were formed by.
+      function Reheight (F : in out Flex_State; I : Positive; H : Pixel_Type) return Boolean
+      with No_Inline
+      is
+         Info : Flex_Child_Info renames F.Infos_H.Data (I);
+      begin
+         if abs (H - Info.Content_Cross) > 0.5 then
+            Info.Content_Cross := H;
+            return True;
+         end if;
+         return False;
+      end Reheight;
+
+      --  The lines again, from the heights the widths gave.
+      procedure Reform_Flex_Lines
+        (F : in out Flex_State; Items : Item_Measure_Array; Style : Resolved_Style)
+      with No_Inline
+      is
+      begin
+         if F.Fixed_H = Pixel_Type'Last then
+            F.Ctx.Container.Height := Pixel_Type'Max (Lines_Cross (F, Items, Style), F.Min_H);
+         end if;
+         Compute_Flex_Layout (F.Ctx, F.Infos_H.Data.all);
+      end Reform_Flex_Lines;
+
       --  Lay out Parent's children as flex items in the content box the
       --  enclosing block left open: Block_Left .. Block_Right from Y down.
-      --  Leaves Y at the bottom of the container's content.
+      --  Leaves Y at the bottom of the container's content. What the
+      --  container keeps while its items are laid out is on the heap.
       procedure Layout_Flex_Container
         (Parent  : Node;
          Style   : Resolved_Style;
          Link    : String)
       is
-         Dir     : constant Flex_Direction_Value := Style.Flex_Direction;
-         Is_Row  : constant Boolean := Is_Row_Direction (Dir);
-         Left    : constant Pixel_Type := Block_Left;
-         Avail   : constant Pixel_Type := Block_Width;
-         --  A trial pass sizes content, not a box: percentages of the
-         --  container count as nothing there.
-         Pct_Base : constant Pixel_Type :=
-           (if Flow.Sizing = Normal_Sizing then Avail else 0.0);
          Sources : constant Item_Source_Vectors.Vector :=
            Item_Sources (Parent, Style);
-         Count   : constant Natural := Natural (Sources.Length);
-
-         Fixed_H : constant Pixel_Type := Fixed_Content_Height;
-         --  Lines are laid out in no less than min-height asks for.
-         Min_H   : constant Pixel_Type := Block_Min_H;
-         Of_H : constant Pixel_Type :=
-           (if Fixed_H = Pixel_Type'Last then 0.0 else Fixed_H);
-
-         Column_Gap : constant Pixel_Type := Gap_Px (Style.Gap, False, Pct_Base, Style);
-         Row_Gap    : constant Pixel_Type := Gap_Px (Style.Gap, True, Of_H, Style);
-         Main_Gap   : constant Pixel_Type := (if Is_Row then Column_Gap else Row_Gap);
-         Cross_Gap  : constant Pixel_Type := (if Is_Row then Row_Gap else Column_Gap);
-         Top        : Pixel_Type;
+         F : Flex_State_Access := new Flex_State (Natural (Sources.Length));
       begin
+         Start_Flex (F.all, Style);
          Enqueue_Absolute_Children (Parent, Style, Link);
          Flush_Pending_Margin;
          Place_Markers_At_Top;
-         Top := Y;
+         F.Top := Y;
 
-         if Count = 0 then
-            Y := Top + Of_H;
-            return;
-         end if;
-
-         declare
-            Items     : constant Item_Measure_Array :=
-              Measure_Items (Parent, Style, Sources, Pct_Base, Of_H);
-            Infos_H   : Heap_Flex_Infos.Holder (1, Count);
-            Infos     : Flex_Child_Info_Array renames Infos_H.Data.all;
-            Ctx       : Flex_Layout_Context;
-            Content_H : Pixel_Type := 0.0;
-
-            function Src (I : Positive) return Item_Source is (Sources.Element (I));
-
-            function Stretches (I : Positive) return Boolean is
-              ((Items (I).Style.Align_Self = Stretch
-                or else (Items (I).Style.Align_Self = Auto
-                         and then Style.Align_Items = Stretch))
-               and then Items (I).Decl_W = Pixel_Type'Last);
-
-            function Height_Of (I : Positive; Width : Pixel_Type) return Pixel_Type is
-              (Height_At (Parent, Src (I), Style, Items (I).Flow_Margin, Pct_Base, Width));
-
-            --  Cross size of the lines the items form, gaps included.
-            function Lines_Cross return Pixel_Type is
-               Ranges_H : Heap_Flex_Lines.Holder (1, Count);
-               Ranges   : Flex_Line_Array renames Ranges_H.Data.all;
-               Lines  : Natural;
-               Total  : Pixel_Type := 0.0;
-            begin
-               Form_Flex_Lines
-                 (Get_Main_Size ((Ctx.Container.Width, Ctx.Container.Height), Dir),
-                  Main_Gap, Dir, Style.Flex_Wrap, Infos, Ranges, Lines);
-               for L in 1 .. Lines loop
-                  declare
-                     Deepest : Pixel_Type := 0.0;
-                  begin
-                     for I in Ranges (L).First .. Ranges (L).Last loop
-                        Deepest := Pixel_Type'Max
-                          (Deepest,
-                           Pixel_Type'Max
-                             (Infos (I).Min_Cross,
-                              Pixel_Type'Min (Infos (I).Max_Cross, Infos (I).Content_Cross))
-                           + (if Is_Row
-                              then Items (I).Margin.Top + Items (I).Margin.Bottom
-                              else Items (I).Margin.Left + Items (I).Margin.Right));
-                     end loop;
-                     Total := Total + Deepest;
-                  end;
-               end loop;
-               return Total + Cross_Gap * Pixel_Type (Natural'Max (0, Lines - 1));
-            end Lines_Cross;
-         begin
-            --  A trial pass only wants to know how wide the container's
-            --  content gets.
-            if Flow.Sizing /= Normal_Sizing then
-               declare
-                  Wide : Pixel_Type := 0.0;
-               begin
-                  for I in 1 .. Count loop
-                     declare
-                        Own : constant Pixel_Type :=
-                          (if Items (I).Decl_W /= Pixel_Type'Last then Items (I).Decl_W
-                           elsif Flow.Sizing = Min_Content_Sizing then Items (I).Min_C
-                           else Items (I).Max_C)
-                          + Items (I).Margin.Left + Items (I).Margin.Right;
-                     begin
-                        if Is_Row
-                          and then (Flow.Sizing = Max_Content_Sizing
-                                    or else Style.Flex_Wrap = No_Wrap)
-                        then
-                           Wide := Wide + Own + (if I > 1 then Main_Gap else 0.0);
-                        else
-                           Wide := Pixel_Type'Max (Wide, Own);
-                        end if;
-                     end;
-                  end loop;
-                  Flow.Extent :=
-                    Pixel_Type'Max (Flow.Extent, Left + Wide + Flow.Right_Inset);
-                  Y := Top + Of_H;
-                  return;
-               end;
-            end if;
-
-            for I in 1 .. Count loop
-               declare
-                  It    : Item_Measure renames Items (I);
-                  S     : Resolved_Style renames It.Style;
-                  M     : Edge_Pixels renames It.Margin;
-                  Max_W : constant Pixel_Type := Declared_Px (S.Max_Width, Pct_Base, S);
-                  Max_H : constant Pixel_Type := Declared_Px (S.Max_Height, Of_H, S);
-                  Min_W : constant Pixel_Type := Minimum_Px (S.Min_Width, Pct_Base, S);
-                  Min_H : constant Pixel_Type := Minimum_Px (S.Min_Height, Of_H, S);
-                  Sizes : Flex_Item_Sizes;
-
-                  function Clamp_W (W : Pixel_Type) return Pixel_Type is
-                    (Pixel_Type'Max (Min_W, Pixel_Type'Min (Max_W, W)));
-               begin
-                  Sizes.Demand   := (Min_W, Min_H);
-                  Sizes.Declared := (It.Decl_W, It.Decl_H);
-                  Sizes.Max      := (Max_W, Max_H);
-                  Sizes.Margin   := M;
-
-                  if Is_Row then
-                     declare
-                        Pref_W : constant Pixel_Type :=
-                          (if It.Decl_W /= Pixel_Type'Last then It.Decl_W else It.Max_C);
-                     begin
-                        Sizes.Base :=
-                          (case S.Flex_Basis.Kind is
-                              when Fixed =>
-                                 Local_Length_To_Px
-                                   (S.Flex_Basis.Size, Pct_Base, Local_Font_Size_Px (S)),
-                              when CSS_Styles.Content => It.Max_C,
-                              when Auto => Pref_W);
-                        Sizes.Content_Min := (It.Min_C, 0.0);
-                        Sizes.Preferred :=
-                          (Pref_W,
-                           (if It.Decl_H /= Pixel_Type'Last then It.Decl_H
-                            else Height_Of
-                                   (I, Clamp_W (Pixel_Type'Min
-                                                  (Sizes.Base,
-                                                   Pixel_Type'Max
-                                                     (0.0, Avail - M.Left - M.Right))))));
-                     end;
-                  else
-                     declare
-                        Room : constant Pixel_Type :=
-                          Pixel_Type'Max (0.0, Avail - M.Left - M.Right);
-                        W : constant Pixel_Type := Clamp_W
-                          (if It.Decl_W /= Pixel_Type'Last then It.Decl_W
-                           elsif Stretches (I) then Room
-                           else Pixel_Type'Min (It.Max_C, Pixel_Type'Max (It.Min_C, Room)));
-                        H : constant Pixel_Type :=
-                          (if It.Decl_H /= Pixel_Type'Last then It.Decl_H
-                           else Height_Of (I, W));
-                     begin
-                        Sizes.Base :=
-                          (if S.Flex_Basis.Kind = Fixed
-                           then Local_Length_To_Px
-                                  (S.Flex_Basis.Size, Of_H, Local_Font_Size_Px (S))
-                           else H);
-                        Sizes.Content_Min := (It.Min_C, H);
-                        Sizes.Preferred := (W, H);
-                     end;
-                  end if;
-
-                  Infos (I) := Make_Flex_Child_Info (S, Dir, Sizes);
-               end;
-            end loop;
-
-            Ctx := Make_Flex_Context (Style, (Left, Top, Avail, 0.0));
-            Ctx.Main_Gap  := Main_Gap;
-            Ctx.Cross_Gap := Cross_Gap;
-
-            if Is_Row then
-               Ctx.Container.Height :=
-                 (if Fixed_H /= Pixel_Type'Last then Fixed_H
-                  else Pixel_Type'Max (Lines_Cross, Min_H));
-               Compute_Flex_Layout (Ctx, Infos);
-
-               --  Heights depend on the widths just given out.
-               declare
-                  Changed : Boolean := False;
-               begin
-                  for I in 1 .. Count loop
-                     if Items (I).Decl_H = Pixel_Type'Last then
-                        declare
-                           H : constant Pixel_Type := Height_Of (I, Infos (I).Computed_Main);
-                        begin
-                           if abs (H - Infos (I).Content_Cross) > 0.5 then
-                              Infos (I).Content_Cross := H;
-                              Changed := True;
-                           end if;
-                        end;
-                     end if;
-                  end loop;
-                  if Changed then
-                     if Fixed_H = Pixel_Type'Last then
-                        Ctx.Container.Height := Pixel_Type'Max (Lines_Cross, Min_H);
-                     end if;
-                     Compute_Flex_Layout (Ctx, Infos);
-                  end if;
-               end;
-            else
-               if Fixed_H /= Pixel_Type'Last then
-                  Ctx.Container.Height := Fixed_H;
-               else
-                  for I in 1 .. Count loop
-                     Ctx.Container.Height := Ctx.Container.Height
-                       + Hypothetical_Main_Size (Infos (I))
-                       + Items (I).Margin.Top + Items (I).Margin.Bottom
-                       + (if I > 1 then Main_Gap else 0.0);
-                  end loop;
-                  Ctx.Container.Height := Pixel_Type'Max (Ctx.Container.Height, Min_H);
-               end if;
-               Compute_Flex_Layout (Ctx, Infos);
-            end if;
-            Content_H := Ctx.Container.Height;
-
-            Place_Items
-              (Parent, Style, Link, Sources, Items,
-               Flex_To_Rectangles (Ctx, Infos), Pct_Base);
-
-            Y := Top + Content_H;
-         end;
-
-         X := Line_Start;
-         Pending_Space := False;
-         Set_Pending (0.0);
-      end Layout_Flex_Container;
-
-      --  Lay out Parent's children as grid items, as Layout_Flex_Container
-      --  does for flex items.
-      procedure Layout_Grid_Container
-        (Parent  : Node;
-         Style   : Resolved_Style;
-         Link    : String)
-      is
-         Left    : constant Pixel_Type := Block_Left;
-         Avail   : constant Pixel_Type := Block_Width;
-         Pct_Base : constant Pixel_Type :=
-           (if Flow.Sizing = Normal_Sizing then Avail else 0.0);
-         Sources : constant Item_Source_Vectors.Vector :=
-           Item_Sources (Parent, Style);
-         Count   : constant Natural := Natural (Sources.Length);
-
-         Fixed_H : constant Pixel_Type := Fixed_Content_Height;
-         Of_H : constant Pixel_Type :=
-           (if Fixed_H = Pixel_Type'Last then 0.0 else Fixed_H);
-         Top     : Pixel_Type;
-      begin
-         Enqueue_Absolute_Children (Parent, Style, Link);
-         Flush_Pending_Margin;
-         Place_Markers_At_Top;
-         Top := Y;
-
-         if Count = 0 then
-            Y := Top + Of_H;
+         if F.Count = 0 then
+            Y := F.Top + F.Of_H;
+            Free (F);
             return;
          end if;
 
          declare
             Items : constant Item_Measure_Array :=
-              Measure_Items (Parent, Style, Sources, Pct_Base, Of_H);
-            Kids_H : Heap_Grid_Infos.Holder (1, Count);
-            Kids   : Grid_Child_Info_Array renames Kids_H.Data.all;
-            --  Its columns and declared rows within the view's limits.
-            function Bounded (C : Grid_Layout_Context) return Grid_Layout_Context is
-              ((C with delta Columns       => Natural'Min (C.Columns, Max_Grid_Columns),
-                             Explicit_Rows => Natural'Min (C.Explicit_Rows, Max_Grid_Row_Line)));
-            Ctx   : Grid_Layout_Context :=
-              Bounded (Make_Grid_Context (Style, (Left, Top, Pct_Base, Of_H)));
-            Cols  : Layout_Util.Pixel_Array (1 .. Natural'Max (1, Ctx.Columns));
-            Box_W_H : Heap_Pixels.Holder (1, Count);
-            Box_W   : Layout_Util.Pixel_Array renames Box_W_H.Data.all;
-            Bottom_Edge : Pixel_Type := Top;
-            Row_Spans   : Natural := 0;
+              Measure_Items (Parent, Style, Sources, F.Pct_Base, F.Of_H);
+         begin
+            if Flow.Sizing /= Normal_Sizing then
+               Measure_Flex_Extent (F.all, Items, Style);
+               Y := F.Top + F.Of_H;
+               Free (F);
+               return;
+            end if;
 
-            function Src (I : Positive) return Item_Source is (Sources.Element (I));
-            function Across (M : Edge_Pixels) return Pixel_Type is (M.Left + M.Right);
-            function Down (M : Edge_Pixels) return Pixel_Type is (M.Top + M.Bottom);
+            for I in 1 .. F.Count loop
+               declare
+                  Sizes  : Flex_Item_Sizes;
+                  Across : Pixel_Type;
+               begin
+                  Start_Flex_Item (F.all, Items, I, Style, Sizes, Across);
+                  Finish_Flex_Item
+                    (F.all, Items (I), I, Sizes,
+                     (if Items (I).Decl_H /= Pixel_Type'Last then Items (I).Decl_H
+                      else Height_At (Parent, Sources.Element (I), Style,
+                                      Items (I).Flow_Margin, F.Pct_Base, Across)));
+               end;
+            end loop;
 
-            --  A grid item's percentage sizes are of its cell, which the
-            --  tracks are still being sized from: none, until it has one.
-            function Is_Pct (S : Size_Value) return Boolean is
-              (S.Kind = Fixed and then Adi.CSS_Calc.Has_Percent (S.Size));
-            function Before_Cell (S : Size_Value; Declared : Pixel_Type)
-              return Pixel_Type is
-              (if Is_Pct (S) then Pixel_Type'Last else Declared);
+            Start_Flex_Lines (F.all, Items, Style);
+
+            --  Heights depend on the widths just given out.
+            if F.Is_Row then
+               declare
+                  Changed : Boolean := False;
+               begin
+                  for I in 1 .. F.Count loop
+                     if Items (I).Decl_H = Pixel_Type'Last then
+                        if Reheight
+                          (F.all, I,
+                           Height_At (Parent, Sources.Element (I), Style, Items (I).Flow_Margin,
+                                      F.Pct_Base, F.Infos_H.Data (I).Computed_Main))
+                        then
+                           Changed := True;
+                        end if;
+                     end if;
+                  end loop;
+                  if Changed then
+                     Reform_Flex_Lines (F.all, Items, Style);
+                  end if;
+               end;
+            end if;
+
+            Place_Items
+              (Parent, Style, Link, Sources, Items,
+               Flex_To_Rectangles (F.Ctx, F.Infos_H.Data.all), F.Pct_Base);
+
+            Y := F.Top + F.Ctx.Container.Height;
+         end;
+
+         X := Line_Start;
+         Pending_Space := False;
+         Set_Pending (0.0);
+         Free (F);
+      exception
+         when others =>
+            Free (F);
+            raise;
+      end Layout_Flex_Container;
+
+      function Across (M : Edge_Pixels) return Pixel_Type is (M.Left + M.Right);
+      function Down (M : Edge_Pixels) return Pixel_Type is (M.Top + M.Bottom);
+
+      --  A grid item's percentage sizes are of its cell, which the
+      --  tracks are still being sized from: none, until it has one.
+      function Is_Pct (S : Size_Value) return Boolean is
+        (S.Kind = Fixed and then Adi.CSS_Calc.Has_Percent (S.Size));
+      function Before_Cell (S : Size_Value; Declared : Pixel_Type)
+        return Pixel_Type is
+        (if Is_Pct (S) then Pixel_Type'Last else Declared);
+
+      --  A grid's tracks and its items' places on them, from what its
+      --  items need across.
+      procedure Size_Grid
+        (G     : in out Grid_State;
+         Items : Item_Measure_Array;
+         Style : Resolved_Style)
+      with No_Inline
+      is
+         Count    : constant Positive := G.Count;
+         Avail    : constant Pixel_Type := G.Avail;
+         Pct_Base : constant Pixel_Type := G.Pct_Base;
+         Of_H     : constant Pixel_Type := G.Of_H;
+         Kids     : Grid_Child_Info_Array renames G.Kids_H.Data.all;
+         --  Its columns and declared rows within the view's limits.
+         function Bounded (C : Grid_Layout_Context) return Grid_Layout_Context is
+           ((C with delta Columns       => Natural'Min (C.Columns, Max_Grid_Columns),
+                          Explicit_Rows => Natural'Min (C.Explicit_Rows, Max_Grid_Row_Line)));
+         Row_Spans : Natural := 0;
+      begin
+         G.Ctx := Bounded (Make_Grid_Context (Style, (G.Left, G.Top, Pct_Base, Of_H)));
+         G.Cols := new Layout_Util.Pixel_Array (1 .. Natural'Max (1, G.Ctx.Columns));
+         G.Bottom_Edge := G.Top;
+         declare
+            Ctx  : Grid_Layout_Context renames G.Ctx;
+            Cols : Layout_Util.Pixel_Array renames G.Cols.all;
          begin
             Ctx.Column_Gap := Gap_Px (Style.Gap, False, Pct_Base, Style);
             Ctx.Row_Gap    := Gap_Px (Style.Gap, True, Of_H, Style);
@@ -6723,141 +7110,192 @@ package body Adi.Widget.Html_View is
             end loop;
 
             Compute_Grid_Layout (Ctx, Kids, Cols);
+         end;
+      end Size_Grid;
 
-            --  Measured, each column holds its own content; flexible
-            --  columns then grow to one shared fraction, as wide as the
-            --  widest of them needs per fr, which is what they get when
-            --  the container is laid out at the width reported here.
-            if Flow.Sizing /= Normal_Sizing then
+      --  Measured, each column holds its own content; flexible
+      --  columns then grow to one shared fraction, as wide as the
+      --  widest of them needs per fr, which is what they get when
+      --  the container is laid out at the width reported here.
+      procedure Measure_Grid_Extent (G : Grid_State) with No_Inline is
+         Ctx      : Grid_Layout_Context renames G.Ctx;
+         Cols     : Layout_Util.Pixel_Array renames G.Cols.all;
+         Listed   : constant Boolean := Ctx.Column_Tracks.Count = Cols'Length;
+         Fraction : Pixel_Type := 0.0;
+         Wide     : Pixel_Type :=
+           Ctx.Column_Gap * Pixel_Type (Cols'Length - 1);
+
+         function Fr (C : Positive) return Pixel_Type is
+           (if not Listed then 1.0
+            elsif Ctx.Column_Tracks.Tracks (C).Kind = Track_Fr
+            then Pixel_Type (Ctx.Column_Tracks.Tracks (C).Value)
+            else 0.0);
+      begin
+         for C in Cols'Range loop
+            if Fr (C) > 0.0 then
+               Fraction := Pixel_Type'Max (Fraction, Cols (C) / Fr (C));
+            end if;
+         end loop;
+         for C in Cols'Range loop
+            Wide := Wide
+              + (if Fr (C) > 0.0
+                 then Pixel_Type'Max (Cols (C), Fraction * Fr (C))
+                 else Cols (C));
+         end loop;
+         Flow.Extent :=
+           Pixel_Type'Max (Flow.Extent, G.Left + Wide + Flow.Right_Inset);
+      end Measure_Grid_Extent;
+
+      --  Item I's border-box width in its cell.
+      procedure Size_Grid_Box (G : in out Grid_State; It : Item_Measure; I : Positive)
+      with No_Inline
+      is
+         S    : Resolved_Style renames It.Style;
+         Cell : constant Pixel_Type := G.Kids_H.Data (I).Computed_Width;
+      begin
+         G.Box_W_H.Data (I) := Pixel_Type'Max
+           (Minimum_Px (S.Min_Width, Cell, S),
+            Pixel_Type'Min
+              (Declared_Px (S.Max_Width, Cell, S),
+               (if Declared_Px (S.Width, Cell, S) /= Pixel_Type'Last
+                then Declared_Px (S.Width, Cell, S)
+                else Pixel_Type'Max (0.0, Cell - Across (It.Margin)))));
+      end Size_Grid_Box;
+
+      --  The rows from the heights its items need, and each item's box.
+      procedure Place_Grid_Boxes (G : in out Grid_State; Items : Item_Measure_Array)
+      with No_Inline
+      is
+         Kids  : Grid_Child_Info_Array renames G.Kids_H.Data.all;
+         Box_W : Layout_Util.Pixel_Array renames G.Box_W_H.Data.all;
+         Boxes : Rectangle_Array renames G.Boxes_H.Data.all;
+         Of_H  : constant Pixel_Type := G.Of_H;
+      begin
+         Compute_Grid_Layout (G.Ctx, Kids);
+
+         declare
+            Cells : constant Rectangle_Array := Grid_To_Rectangles (Kids);
+         begin
+            for I in 1 .. G.Count loop
                declare
-                  Listed   : constant Boolean := Ctx.Column_Tracks.Count = Cols'Length;
-                  Fraction : Pixel_Type := 0.0;
-                  Wide     : Pixel_Type :=
-                    Ctx.Column_Gap * Pixel_Type (Cols'Length - 1);
-
-                  function Fr (C : Positive) return Pixel_Type is
-                    (if not Listed then 1.0
-                     elsif Ctx.Column_Tracks.Tracks (C).Kind = Track_Fr
-                     then Pixel_Type (Ctx.Column_Tracks.Tracks (C).Value)
-                     else 0.0);
+                  It : Item_Measure renames Items (I);
+                  S  : Resolved_Style renames It.Style;
+                  M  : Edge_Pixels renames It.Margin;
                begin
-                  for C in Cols'Range loop
-                     if Fr (C) > 0.0 then
-                        Fraction := Pixel_Type'Max (Fraction, Cols (C) / Fr (C));
-                     end if;
-                  end loop;
-                  for C in Cols'Range loop
-                     Wide := Wide
-                       + (if Fr (C) > 0.0
-                          then Pixel_Type'Max (Cols (C), Fraction * Fr (C))
-                          else Cols (C));
-                  end loop;
-                  Flow.Extent :=
-                    Pixel_Type'Max (Flow.Extent, Left + Wide + Flow.Right_Inset);
-                  Y := Top + Of_H;
-                  return;
+                  Boxes (I) :=
+                    (X      => Cells (I).X + M.Left,
+                     Y      => Cells (I).Y + M.Top,
+                     Width  => Box_W (I),
+                     Height =>
+                       (if It.Decl_H /= Pixel_Type'Last then It.Decl_H
+                        else Pixel_Type'Max
+                               (Minimum_Px (S.Min_Height, Of_H, S),
+                                Pixel_Type'Min
+                                  (Declared_Px (S.Max_Height, Of_H, S),
+                                   Pixel_Type'Max (0.0, Cells (I).Height - Down (M))))));
+                  G.Bottom_Edge := Pixel_Type'Max
+                    (G.Bottom_Edge, Cells (I).Y + Cells (I).Height);
                end;
+            end loop;
+         end;
+      end Place_Grid_Boxes;
+
+      --  Lay out Parent's children as grid items, as Layout_Flex_Container
+      --  does for flex items. What the grid keeps while its items are
+      --  laid out is on the heap.
+      procedure Layout_Grid_Container
+        (Parent  : Node;
+         Style   : Resolved_Style;
+         Link    : String)
+      is
+         Left    : constant Pixel_Type := Block_Left;
+         Avail   : constant Pixel_Type := Block_Width;
+         Pct_Base : constant Pixel_Type :=
+           (if Flow.Sizing = Normal_Sizing then Avail else 0.0);
+         Sources : constant Item_Source_Vectors.Vector :=
+           Item_Sources (Parent, Style);
+         Count   : constant Natural := Natural (Sources.Length);
+
+         Fixed_H : constant Pixel_Type := Fixed_Content_Height;
+         Of_H : constant Pixel_Type :=
+           (if Fixed_H = Pixel_Type'Last then 0.0 else Fixed_H);
+         Top     : Pixel_Type;
+         G       : Grid_State_Access;
+      begin
+         Enqueue_Absolute_Children (Parent, Style, Link);
+         Flush_Pending_Margin;
+         Place_Markers_At_Top;
+         Top := Y;
+
+         if Count = 0 then
+            Y := Top + Of_H;
+            return;
+         end if;
+
+         declare
+            Items : constant Item_Measure_Array :=
+              Measure_Items (Parent, Style, Sources, Pct_Base, Of_H);
+         begin
+            G := new Grid_State (Count);
+            G.Left := Left;
+            G.Avail := Avail;
+            G.Pct_Base := Pct_Base;
+            G.Of_H := Of_H;
+            G.Top := Top;
+            Size_Grid (G.all, Items, Style);
+
+            if Flow.Sizing /= Normal_Sizing then
+               Measure_Grid_Extent (G.all);
+               Y := Top + Of_H;
+               Release (G);
+               return;
             end if;
 
             --  Rows grow to what each item needs at its column's width.
             for I in 1 .. Count loop
-               declare
-                  It   : Item_Measure renames Items (I);
-                  S    : Resolved_Style renames It.Style;
-                  Cell : constant Pixel_Type := Kids (I).Computed_Width;
-               begin
-                  Box_W (I) := Pixel_Type'Max
-                    (Minimum_Px (S.Min_Width, Cell, S),
-                     Pixel_Type'Min
-                       (Declared_Px (S.Max_Width, Cell, S),
-                        (if Declared_Px (S.Width, Cell, S) /= Pixel_Type'Last
-                         then Declared_Px (S.Width, Cell, S)
-                         else Pixel_Type'Max (0.0, Cell - Across (It.Margin)))));
-                  if It.Decl_H = Pixel_Type'Last then
-                     Kids (I).Pref_Height :=
-                       Height_At (Parent, Src (I), Style, It.Flow_Margin, Pct_Base, Box_W (I))
-                       + Down (It.Margin);
-                  end if;
-               end;
+               Size_Grid_Box (G.all, Items (I), I);
+               if Items (I).Decl_H = Pixel_Type'Last then
+                  G.Kids_H.Data (I).Pref_Height :=
+                    Height_At (Parent, Sources.Element (I), Style, Items (I).Flow_Margin,
+                               Pct_Base, G.Box_W_H.Data (I))
+                    + Down (Items (I).Margin);
+               end if;
             end loop;
-            Compute_Grid_Layout (Ctx, Kids);
 
-            declare
-               Cells : constant Rectangle_Array := Grid_To_Rectangles (Kids);
-               Boxes_H : Heap_Rectangles.Holder (1, Count);
-               Boxes   : Rectangle_Array renames Boxes_H.Data.all;
-            begin
-               for I in 1 .. Count loop
-                  declare
-                     It : Item_Measure renames Items (I);
-                     S  : Resolved_Style renames It.Style;
-                     M  : Edge_Pixels renames It.Margin;
-                  begin
-                     Boxes (I) :=
-                       (X      => Cells (I).X + M.Left,
-                        Y      => Cells (I).Y + M.Top,
-                        Width  => Box_W (I),
-                        Height =>
-                          (if It.Decl_H /= Pixel_Type'Last then It.Decl_H
-                           else Pixel_Type'Max
-                                  (Minimum_Px (S.Min_Height, Of_H, S),
-                                   Pixel_Type'Min
-                                     (Declared_Px (S.Max_Height, Of_H, S),
-                                      Pixel_Type'Max (0.0, Cells (I).Height - Down (M))))));
-                     Bottom_Edge := Pixel_Type'Max
-                       (Bottom_Edge, Cells (I).Y + Cells (I).Height);
-                  end;
-               end loop;
+            Place_Grid_Boxes (G.all, Items);
+            Place_Items (Parent, Style, Link, Sources, Items, G.Boxes_H.Data.all, Pct_Base);
 
-               Place_Items (Parent, Style, Link, Sources, Items, Boxes, Pct_Base);
-            end;
-
-            Y := (if Fixed_H /= Pixel_Type'Last then Top + Fixed_H else Bottom_Edge);
+            Y := (if Fixed_H /= Pixel_Type'Last then Top + Fixed_H else G.Bottom_Edge);
+            Release (G);
          end;
 
          X := Line_Start;
          Pending_Space := False;
          Set_Pending (0.0);
+      exception
+         when others =>
+            Release (G);
+            raise;
       end Layout_Grid_Container;
 
-      --  Lay out a table's captions and rows in the content box its block
-      --  left open, as Layout_Grid_Container does for grid items. Cells
-      --  sit on a grid by colspan and rowspan; columns share the width by
-      --  their cells' min- and max-content widths; rows are as tall as
-      --  their tallest cell, and every cell stretches to its rows, its
-      --  content placed by its vertical-align. cellspacing spaces cells.
-      procedure Layout_Table_Container
-        (Parent : Node;
-         Style  : Resolved_Style;
-         Link   : String)
+      --  A table's cellspacing, captions, and rows in document order, in
+      --  or out of a group; then its cells on the grid, each taking the
+      --  first column its row has free and holding the rows and columns
+      --  it spans; then the sizes it is laid out by.
+      procedure Collect_Table
+        (T      : in out Table_State;
+         Parent : Node;
+         Style  : Resolved_Style)
+      with No_Inline
       is
-         Left     : constant Pixel_Type := Block_Left;
-         Avail    : constant Pixel_Type := Block_Width;
-         Measuring : constant Boolean := Flow.Sizing /= Normal_Sizing;
-         Pct_Base : constant Pixel_Type := (if Measuring then 0.0 else Avail);
-
-         type Cell_Record is record
-            Element          : Positive;
-            Row_Element      : Positive;
-            Row_Style        : Resolved_Style;
-            Style            : Resolved_Style;
-            Row, Col         : Positive := 1;
-            Row_Span, Col_Span : Positive := 1;
-            Min_W, Max_W     : Pixel_Type := 0.0;
-            Content_H        : Pixel_Type := 0.0;
-         end record;
-
-         package Cell_Vectors is new Ada.Containers.Vectors (Positive, Cell_Record);
-
          --  The grid within the Max_Table_* limits.
          Max_Span       : constant := Max_Table_Span;
          Max_Columns    : constant := Max_Table_Columns;
          Max_Grid_Cells : constant := Max_Table_Cells;
 
-         Rows     : Row_Lists.Capped_Vector;
-         Cells    : Cell_Vectors.Vector;
-         Captions : Node_Index_Vectors.Vector;
-         Spacing  : Pixel_Type := 0.0;
+         Rows     : Row_Lists.Capped_Vector renames T.Rows;
+         Cells    : Table_Cell_Vectors.Vector renames T.Cells;
+         Captions : Node_Index_Vectors.Vector renames T.Captions;
 
          function Span_Attribute (Element : Positive; Name : String) return Integer is
             Found : Boolean;
@@ -6892,10 +7330,6 @@ package body Adi.Widget.Html_View is
             end loop;
          end Add_Rows;
       begin
-         Enqueue_Absolute_Children (Parent, Style, Link);
-         Flush_Pending_Margin;
-         Place_Markers_At_Top;
-
          declare
             V : Integer;
             Found : Boolean;
@@ -6904,7 +7338,7 @@ package body Adi.Widget.Html_View is
                 (To_String (Parent.Attrs.Raw_Attrs), "cellspacing", Found);
          begin
             if Found and then Parse_Integer (Trimmed (Text), V) and then V > 0 then
-               Spacing := Pixel_Type (V) * Pixel_Type'Max (0.01, Self.Content_Scale);
+               T.Spacing := Pixel_Type (V) * Pixel_Type'Max (0.01, Self.Content_Scale);
             end if;
          end;
 
@@ -7016,7 +7450,7 @@ package body Adi.Widget.Html_View is
                                     end loop;
                                  end loop;
                                  Cells.Append
-                                   (Cell_Record'
+                                   (Table_Cell'
                                       (Element     => Idx,
                                        Row_Element => R.Element,
                                        Row_Style   => R.Style,
@@ -7034,364 +7468,477 @@ package body Adi.Widget.Html_View is
                   end;
                end loop;
                Free (Grid);
+            exception
+               when others =>
+                  Free (Grid);
+                  raise;
             end;
          end;
 
-         declare
-            Col_Count : Natural := 0;
-            Row_Count : constant Natural := Rows.Length;
-         begin
-            for C of Cells loop
-               Col_Count := Natural'Max (Col_Count, C.Col + C.Col_Span - 1);
+         T.Row_Count := Rows.Length;
+         for C of Cells loop
+            T.Col_Count := Natural'Max (T.Col_Count, C.Col + C.Col_Span - 1);
+         end loop;
+         T.Sizes := new Table_Sizes
+           (Cols => Natural'Max (1, T.Col_Count), Rows => Natural'Max (1, T.Row_Count));
+         T.Top := Y;
+      end Collect_Table;
+
+      --  What a spanning cell needs beyond its columns, spread evenly
+      --  over them.
+      procedure Widen
+        (Cols : in out Layout_Util.Pixel_Array; Spacing : Pixel_Type;
+         C    : Table_Cell; Need : Pixel_Type)
+      is
+         Have : Pixel_Type := Spacing * Pixel_Type (C.Col_Span - 1);
+      begin
+         for K in C.Col .. C.Col + C.Col_Span - 1 loop
+            Have := Have + Cols (K);
+         end loop;
+         if Need > Have then
+            for K in C.Col .. C.Col + C.Col_Span - 1 loop
+               Cols (K) := Cols (K) + (Need - Have) / Pixel_Type (C.Col_Span);
             end loop;
+         end if;
+      end Widen;
 
+      --  A cell's width across its columns and the spacing between them.
+      function Span_Width (T : Table_State; C : Table_Cell) return Pixel_Type is
+         Col_W : Layout_Util.Pixel_Array renames T.Sizes.Col_W.Data.all;
+         W     : Pixel_Type := T.Spacing * Pixel_Type (C.Col_Span - 1);
+      begin
+         for K in C.Col .. C.Col + C.Col_Span - 1 loop
+            W := W + Col_W (K);
+         end loop;
+         return W;
+      end Span_Width;
+
+      --  A cell's declared width, once its content's widths are known:
+      --  a length is a minimum too; a percentage of the table only what
+      --  the column would have, which the other columns' minimums come
+      --  out of.
+      procedure Declare_Cell_Width (T : in out Table_State; CI : Positive) with No_Inline is
+         C        : Table_Cell renames T.Cells (CI);
+         Declared : Flag_Array renames T.Sizes.Declared.Data.all;
+         Pct_Col  : Flag_Array renames T.Sizes.Pct_Col.Data.all;
+         Decl     : constant Pixel_Type := Declared_Px (C.Style.Width, T.Pct_Base, C.Style);
+      begin
+         if Decl /= Pixel_Type'Last then
+            if not (C.Style.Width.Kind = Fixed
+                    and then Adi.CSS_Calc.Has_Percent (C.Style.Width.Size))
+            then
+               C.Min_W := Pixel_Type'Max (C.Min_W, Pixel_Type'Min (Decl, C.Max_W));
+            end if;
+            C.Max_W := Pixel_Type'Max (C.Min_W, Decl);
+            if C.Col_Span = 1 then
+               Declared (C.Col) := True;
+               Pct_Col (C.Col) := Pct_Col (C.Col)
+                 or else (C.Style.Width.Kind = Fixed
+                          and then Adi.CSS_Calc.Has_Percent (C.Style.Width.Size));
+            end if;
+         end if;
+      end Declare_Cell_Width;
+
+      --  The columns' widths from their cells' widths: those of single
+      --  cells first, then what spans add; and the table's width, as wide
+      --  as the box when laid out for real, else as its content allows
+      --  within it.
+      procedure Share_Columns (T : in out Table_State) with No_Inline is
+         Col_Count : constant Natural := T.Col_Count;
+         Spacing   : constant Pixel_Type := T.Spacing;
+         Col_Min   : Layout_Util.Pixel_Array renames T.Sizes.Col_Min.Data.all;
+         Col_Max   : Layout_Util.Pixel_Array renames T.Sizes.Col_Max.Data.all;
+         Col_W     : Layout_Util.Pixel_Array renames T.Sizes.Col_W.Data.all;
+         Declared  : Flag_Array renames T.Sizes.Declared.Data.all;
+         Pct_Col   : Flag_Array renames T.Sizes.Pct_Col.Data.all;
+         Sum_Min, Sum_Max : Pixel_Type := 0.0;
+      begin
+         for Pass in 1 .. 2 loop
+            for C of T.Cells loop
+               if (Pass = 1) = (C.Col_Span = 1) then
+                  Widen (Col_Min, Spacing, C, C.Min_W);
+                  Widen (Col_Max, Spacing, C, C.Max_W);
+               end if;
+            end loop;
+         end loop;
+
+         for K in 1 .. Col_Count loop
+            Col_Max (K) := Pixel_Type'Max (Col_Max (K), Col_Min (K));
+            Sum_Min := Sum_Min + Col_Min (K);
+            Sum_Max := Sum_Max + Col_Max (K);
+         end loop;
+
+         declare
+            Gaps  : constant Pixel_Type := Spacing * Pixel_Type (Col_Count + 1);
+            Space : Pixel_Type;
+         begin
+            T.Used_W :=
+              (if T.Measuring
+               then Pixel_Type'Max (Sum_Min + Gaps, Pixel_Type'Min (T.Avail, Sum_Max + Gaps))
+               else Pixel_Type'Max (Sum_Min + Gaps, T.Avail));
+            Space := T.Used_W - Gaps;
             declare
-               type Px_Array is array (Positive range <>) of Pixel_Type;
-               Col_Min, Col_Max, Col_W, Col_X : Px_Array (1 .. Natural'Max (1, Col_Count)) :=
-                 [others => 0.0];
-               Row_H_H : Heap_Pixels.Holder (1, Natural'Max (1, Row_Count));
-               Row_Y_H : Heap_Pixels.Holder (1, Natural'Max (1, Row_Count));
-               Row_H   : Layout_Util.Pixel_Array renames Row_H_H.Data.all;
-               Row_Y   : Layout_Util.Pixel_Array renames Row_Y_H.Data.all;
-               --  Columns a single cell declares a width for keep it;
-               --  room left over goes to the others.
-               Declared : array (1 .. Natural'Max (1, Col_Count)) of Boolean := [others => False];
-               --  Of those, the ones declared as a percentage.
-               Pct_Col  : array (1 .. Natural'Max (1, Col_Count)) of Boolean := [others => False];
-               Sum_Min, Sum_Max : Pixel_Type := 0.0;
-               Used_W : Pixel_Type;
-               Top    : Pixel_Type := Y;
-
-               function Span_Width (C : Cell_Record) return Pixel_Type is
-                  W : Pixel_Type := Spacing * Pixel_Type (C.Col_Span - 1);
-               begin
-                  for K in C.Col .. C.Col + C.Col_Span - 1 loop
-                     W := W + Col_W (K);
-                  end loop;
-                  return W;
-               end Span_Width;
-
-               --  Spreads what a spanning cell needs beyond its columns
-               --  evenly over them.
-               procedure Widen (Cols : in out Px_Array; C : Cell_Record; Need : Pixel_Type) is
-                  Have : Pixel_Type := Spacing * Pixel_Type (C.Col_Span - 1);
-               begin
-                  for K in C.Col .. C.Col + C.Col_Span - 1 loop
-                     Have := Have + Cols (K);
-                  end loop;
-                  if Need > Have then
-                     for K in C.Col .. C.Col + C.Col_Span - 1 loop
-                        Cols (K) := Cols (K) + (Need - Have) / Pixel_Type (C.Col_Span);
-                     end loop;
-                  end if;
-               end Widen;
+               --  What the columns that take the room left over want.
+               All_Declared : constant Boolean :=
+                 (for all K in 1 .. Col_Count => Declared (K));
+               Grow_Max : Pixel_Type := 0.0;
+               Grow_N   : Natural := 0;
             begin
-               --  What each cell needs across.
-               for C of Cells loop
-                  declare
-                     Src : constant Item_Source := (Element => C.Element, First => 1, Last => 1, others => <>);
-                     Decl : constant Pixel_Type := Declared_Px (C.Style.Width, Pct_Base, C.Style);
-                  begin
-                     Content_Widths
-                       (Self.Nodes.Element (C.Row_Element), Src, C.Row_Style, Zero_Edges, Pct_Base,
-                        C.Min_W, C.Max_W);
-                     if Decl /= Pixel_Type'Last then
-                        --  A length is a minimum too; a percentage of the
-                        --  table only what the column would have, which
-                        --  the other columns' minimums come out of.
-                        if not (C.Style.Width.Kind = Fixed
-                                and then Adi.CSS_Calc.Has_Percent (C.Style.Width.Size))
-                        then
-                           C.Min_W := Pixel_Type'Max (C.Min_W, Pixel_Type'Min (Decl, C.Max_W));
-                        end if;
-                        C.Max_W := Pixel_Type'Max (C.Min_W, Decl);
-                        if C.Col_Span = 1 then
-                           Declared (C.Col) := True;
-                           Pct_Col (C.Col) := Pct_Col (C.Col)
-                             or else (C.Style.Width.Kind = Fixed
-                                      and then Adi.CSS_Calc.Has_Percent (C.Style.Width.Size));
-                        end if;
-                     end if;
-                  end;
-               end loop;
-
-               --  Columns from single cells first, then what spans adds.
-               for Pass in 1 .. 2 loop
-                  for C of Cells loop
-                     if (Pass = 1) = (C.Col_Span = 1) then
-                        Widen (Col_Min, C, C.Min_W);
-                        Widen (Col_Max, C, C.Max_W);
-                     end if;
-                  end loop;
-               end loop;
-
                for K in 1 .. Col_Count loop
-                  Col_Max (K) := Pixel_Type'Max (Col_Max (K), Col_Min (K));
-                  Sum_Min := Sum_Min + Col_Min (K);
-                  Sum_Max := Sum_Max + Col_Max (K);
+                  if All_Declared or else not Declared (K) then
+                     Grow_Max := Grow_Max + Col_Max (K);
+                     Grow_N := Grow_N + 1;
+                  end if;
                end loop;
-
-               --  As wide as the box when laid out for real, else as its
-               --  content allows within it.
-               declare
-                  Gaps  : constant Pixel_Type := Spacing * Pixel_Type (Col_Count + 1);
-                  Space : Pixel_Type;
-               begin
-                  Used_W :=
-                    (if Measuring
-                     then Pixel_Type'Max (Sum_Min + Gaps, Pixel_Type'Min (Avail, Sum_Max + Gaps))
-                     else Pixel_Type'Max (Sum_Min + Gaps, Avail));
-                  Space := Used_W - Gaps;
+               if Space >= Sum_Max then
+                  for K in 1 .. Col_Count loop
+                     Col_W (K) :=
+                       (if not All_Declared and then Declared (K) then Col_Max (K)
+                        elsif Grow_Max > 0.0
+                        then Col_Max (K) + (Space - Sum_Max) * Col_Max (K) / Grow_Max
+                        else Col_Max (K) + (Space - Sum_Max) / Pixel_Type (Grow_N));
+                  end loop;
+               else
+                  --  Each column from its minimum toward what it
+                  --  wants, as far as the room goes: those of a
+                  --  declared length first, then those of a
+                  --  percentage, then the rest, each group sharing
+                  --  by what it still wants.
                   declare
-                     --  What the columns that take the room left over want.
-                     All_Declared : constant Boolean :=
-                       (for all K in 1 .. Col_Count => Declared (K));
-                     Grow_Max : Pixel_Type := 0.0;
-                     Grow_N   : Natural := 0;
+                     Left_Over : Pixel_Type := Space - Sum_Min;
+
+                     function In_Phase (K : Positive; Phase : Positive) return Boolean is
+                       (case Phase is
+                           when 1      => Declared (K) and then not Pct_Col (K),
+                           when 2      => Pct_Col (K),
+                           when others => not Declared (K));
                   begin
                      for K in 1 .. Col_Count loop
-                        if All_Declared or else not Declared (K) then
-                           Grow_Max := Grow_Max + Col_Max (K);
-                           Grow_N := Grow_N + 1;
-                        end if;
+                        Col_W (K) := Col_Min (K);
                      end loop;
-                     if Space >= Sum_Max then
-                        for K in 1 .. Col_Count loop
-                           Col_W (K) :=
-                             (if not All_Declared and then Declared (K) then Col_Max (K)
-                              elsif Grow_Max > 0.0
-                              then Col_Max (K) + (Space - Sum_Max) * Col_Max (K) / Grow_Max
-                              else Col_Max (K) + (Space - Sum_Max) / Pixel_Type (Grow_N));
-                        end loop;
-                     else
-                        --  Each column from its minimum toward what it
-                        --  wants, as far as the room goes: those of a
-                        --  declared length first, then those of a
-                        --  percentage, then the rest, each group sharing
-                        --  by what it still wants.
+                     for Phase in 1 .. 3 loop
                         declare
-                           Left_Over : Pixel_Type := Space - Sum_Min;
-
-                           function In_Phase (K : Positive; Phase : Positive) return Boolean is
-                             (case Phase is
-                                 when 1      => Declared (K) and then not Pct_Col (K),
-                                 when 2      => Pct_Col (K),
-                                 when others => not Declared (K));
+                           Want : Pixel_Type := 0.0;
                         begin
                            for K in 1 .. Col_Count loop
-                              Col_W (K) := Col_Min (K);
+                              if In_Phase (K, Phase) then
+                                 Want := Want + (Col_Max (K) - Col_W (K));
+                              end if;
                            end loop;
-                           for Phase in 1 .. 3 loop
+                           if Want > 0.0 and then Left_Over > 0.0 then
                               declare
-                                 Want : Pixel_Type := 0.0;
+                                 Share : constant Pixel_Type :=
+                                   Pixel_Type'Min (1.0, Left_Over / Want);
                               begin
                                  for K in 1 .. Col_Count loop
                                     if In_Phase (K, Phase) then
-                                       Want := Want + (Col_Max (K) - Col_W (K));
+                                       Col_W (K) := Col_W (K) + (Col_Max (K) - Col_W (K)) * Share;
                                     end if;
                                  end loop;
-                                 if Want > 0.0 and then Left_Over > 0.0 then
-                                    declare
-                                       Share : constant Pixel_Type :=
-                                         Pixel_Type'Min (1.0, Left_Over / Want);
-                                    begin
-                                       for K in 1 .. Col_Count loop
-                                          if In_Phase (K, Phase) then
-                                             Col_W (K) := Col_W (K) + (Col_Max (K) - Col_W (K)) * Share;
-                                          end if;
-                                       end loop;
-                                       Left_Over := Left_Over - Pixel_Type'Min (Left_Over, Want);
-                                    end;
-                                 end if;
+                                 Left_Over := Left_Over - Pixel_Type'Min (Left_Over, Want);
                               end;
-                           end loop;
-                        end;
-                     end if;
-                  end;
-               end;
-
-               --  A caption is no narrower than its content can be.
-               for Idx of Captions loop
-                  declare
-                     Min_C, Max_C : Pixel_Type;
-                  begin
-                     Content_Widths
-                       (Parent, (Element => Idx, First => 1, Last => 1, others => <>), Style, Zero_Edges,
-                        Pct_Base, Min_C, Max_C);
-                     Used_W := Pixel_Type'Max (Used_W, Min_C);
-                  end;
-               end loop;
-
-               Flow.Extent := Pixel_Type'Max (Flow.Extent, Left + Used_W + Flow.Right_Inset);
-
-               --  Captions above the rows, with their margins.
-               for Idx of Captions loop
-                  declare
-                     S : constant Resolved_Style := Element_Style (Idx, Style);
-                     M : constant Edge_Pixels := Resolve_Margin_Edges (S.Margin, S, Used_W);
-                     Bottom, Extent : Pixel_Type;
-                  begin
-                     Lay_Out_Item
-                       (Parent, (Element => Idx, First => 1, Last => 1, others => <>), Style, Link,
-                        (Left + M.Left, Top + M.Top, Pixel_Type'Max (0.0, Used_W - M.Left - M.Right), 0.0),
-                        M, Pct_Base, Flow.Sizing, Bottom, Extent);
-                     Top := Bottom + M.Bottom;
-                  end;
-               end loop;
-
-               if Measuring then
-                  Y := Top;
-               else
-                  Col_X (1) := Left + Spacing;
-                  for K in 2 .. Col_Count loop
-                     Col_X (K) := Col_X (K - 1) + Col_W (K - 1) + Spacing;
-                  end loop;
-
-                  --  Rows as tall as their cells, a declared row height at
-                  --  least; a spanning cell grows its last row.
-                  for RI in 1 .. Row_Count loop
-                     declare
-                        D : constant Pixel_Type :=
-                          Declared_Px (Rows (RI).Style.Height, 0.0, Rows (RI).Style);
-                     begin
-                        if D /= Pixel_Type'Last then
-                           Row_H (RI) := D;
-                        end if;
-                     end;
-                  end loop;
-                  for Pass in 1 .. 2 loop
-                     for C of Cells loop
-                        if (Pass = 1) = (C.Row_Span = 1) then
-                           declare
-                              Src : constant Item_Source :=
-                                (Element => C.Element, First => 1, Last => 1, others => <>);
-                              Decl : constant Pixel_Type :=
-                                Declared_Px (C.Style.Height, 0.0, C.Style);
-                              Have : Pixel_Type := Spacing * Pixel_Type (C.Row_Span - 1);
-                              Last : constant Positive := C.Row + C.Row_Span - 1;
-                           begin
-                              if Pass = 1 then
-                                 C.Content_H :=
-                                   Height_At (Self.Nodes.Element (C.Row_Element), Src, C.Row_Style,
-                                              Zero_Edges, Pct_Base, Span_Width (C));
-                              end if;
-                              for RR in C.Row .. Last loop
-                                 Have := Have + Row_H (RR);
-                              end loop;
-                              declare
-                                 Need : constant Pixel_Type :=
-                                   Pixel_Type'Max
-                                     (C.Content_H, (if Decl = Pixel_Type'Last then 0.0 else Decl));
-                              begin
-                                 if Need > Have then
-                                    Row_H (Last) := Row_H (Last) + Need - Have;
-                                 end if;
-                              end;
-                           end;
-                        end if;
-                     end loop;
-                     --  Spanning cells measure at the widths now known.
-                     if Pass = 1 then
-                        for C of Cells loop
-                           if C.Row_Span > 1 then
-                              C.Content_H :=
-                                Height_At (Self.Nodes.Element (C.Row_Element),
-                                           (Element => C.Element, First => 1, Last => 1, others => <>),
-                                           C.Row_Style, Zero_Edges, Pct_Base, Span_Width (C));
                            end if;
-                        end loop;
-                     end if;
-                  end loop;
-
-                  Row_Y (1) := Top + Spacing;
-                  for RI in 2 .. Row_Count loop
-                     Row_Y (RI) := Row_Y (RI - 1) + Row_H (RI - 1) + Spacing;
-                  end loop;
-
-                  --  Row backgrounds, beneath their cells.
-                  for RI in 1 .. Row_Count loop
-                     declare
-                        S : constant Resolved_Style := Rows (RI).Style;
-                     begin
-                        if S.Background_Color /= Default_Background
-                          or else S.Background_Image /= Default_Background_Image
-                        then
-                           declare
-                              It : Item :=
-                                Make_Panel
-                                  (Any_Part,
-                                   (Left + Spacing, Row_Y (RI),
-                                    Pixel_Type'Max (0.0, Used_W - 2.0 * Spacing), Row_H (RI)),
-                                   0);
-                           begin
-                              It.Has_Style_Override := True;
-                              It.Style_Override := Intern (Panel_Style (S, Zero_Edges));
-                              Result.Items.Append (It);
-                           end;
-                        end if;
-                     end;
-                  end loop;
-
-                  --  Cells, stretched to their rows, their content where
-                  --  their vertical-align puts it.
-                  for C of Cells loop
-                     declare
-                        Last : constant Positive := C.Row + C.Row_Span - 1;
-                        H    : constant Pixel_Type :=
-                          Row_Y (Last) + Row_H (Last) - Row_Y (C.Row);
-                        W    : constant Pixel_Type := Span_Width (C);
-                        Off  : constant Pixel_Type :=
-                          (case C.Style.Vertical_Align is
-                              when VA_Middle => (H - C.Content_H) / 2.0,
-                              when VA_Bottom | VA_Text_Bottom => H - C.Content_H,
-                              when others => 0.0);
-                        Mark : constant Ada.Containers.Count_Type := Result.Items.Length;
-                        Link_Mark : constant Natural := Natural (Result.Links.Length);
-                        Down : constant Pixel_Type := Pixel_Type'Max (0.0, Off);
-                        Bottom, Extent : Pixel_Type;
-                     begin
-                        Lay_Out_Item
-                          (Self.Nodes.Element (C.Row_Element), (Element => C.Element, First => 1, Last => 1, others => <>),
-                           C.Row_Style, Link, (Col_X (C.Col), Row_Y (C.Row), W, 0.0),
-                           Zero_Edges, Pct_Base, Normal_Sizing, Bottom, Extent);
-                        --  The cell's own panel, the first thing it added,
-                        --  fills its rows; what it holds moves down by its
-                        --  alignment.
-                        if Natural (Result.Items.Length) > Natural (Mark) then
-                           Result.Items.Reference (Positive (Mark) + 1).Geometry :=
-                             (Col_X (C.Col), Row_Y (C.Row), W, H);
-                           for K in Positive (Mark) + 2 .. Natural (Result.Items.Length) loop
-                              Result.Items.Reference (K).Geometry.Y :=
-                                Result.Items (K).Geometry.Y + Down;
-                           end loop;
-                           for K in Link_Mark + 1 .. Natural (Result.Links.Length) loop
-                              Result.Links.Reference (K).Geometry.Y :=
-                                Result.Links (K).Geometry.Y + Down;
-                           end loop;
-                        end if;
-                     end;
-                  end loop;
-
-                  Y := (if Row_Count > 0 then Row_Y (Row_Count) + Row_H (Row_Count) + Spacing
-                        else Top);
+                        end;
+                     end loop;
+                  end;
                end if;
             end;
          end;
+      end Share_Columns;
+
+      --  The rows' declared heights, and where the columns start.
+      procedure Start_Rows (T : in out Table_State) with No_Inline is
+         Col_W : Layout_Util.Pixel_Array renames T.Sizes.Col_W.Data.all;
+         Col_X : Layout_Util.Pixel_Array renames T.Sizes.Col_X.Data.all;
+         Row_H : Layout_Util.Pixel_Array renames T.Sizes.Row_H.Data.all;
+      begin
+         Col_X (1) := T.Left + T.Spacing;
+         for K in 2 .. T.Col_Count loop
+            Col_X (K) := Col_X (K - 1) + Col_W (K - 1) + T.Spacing;
+         end loop;
+
+         --  Rows as tall as their cells, a declared row height at
+         --  least; a spanning cell grows its last row.
+         for RI in 1 .. T.Row_Count loop
+            declare
+               D : constant Pixel_Type :=
+                 Declared_Px (T.Rows (RI).Style.Height, 0.0, T.Rows (RI).Style);
+            begin
+               if D /= Pixel_Type'Last then
+                  Row_H (RI) := D;
+               end if;
+            end;
+         end loop;
+      end Start_Rows;
+
+      --  A cell's rows grown to what it needs, its content's height or a
+      --  declared height.
+      procedure Fit_Cell_Rows (T : in out Table_State; CI : Positive) with No_Inline is
+         C    : Table_Cell renames T.Cells (CI);
+         Row_H : Layout_Util.Pixel_Array renames T.Sizes.Row_H.Data.all;
+         Decl : constant Pixel_Type := Declared_Px (C.Style.Height, 0.0, C.Style);
+         Have : Pixel_Type := T.Spacing * Pixel_Type (C.Row_Span - 1);
+         Last : constant Positive := C.Row + C.Row_Span - 1;
+      begin
+         for RR in C.Row .. Last loop
+            Have := Have + Row_H (RR);
+         end loop;
+         declare
+            Need : constant Pixel_Type :=
+              Pixel_Type'Max
+                (C.Content_H, (if Decl = Pixel_Type'Last then 0.0 else Decl));
+         begin
+            if Need > Have then
+               Row_H (Last) := Row_H (Last) + Need - Have;
+            end if;
+         end;
+      end Fit_Cell_Rows;
+
+      --  Where the rows start, and the backgrounds of those that draw
+      --  one, beneath their cells.
+      procedure Place_Rows (T : in out Table_State) with No_Inline is
+         Row_H : Layout_Util.Pixel_Array renames T.Sizes.Row_H.Data.all;
+         Row_Y : Layout_Util.Pixel_Array renames T.Sizes.Row_Y.Data.all;
+      begin
+         Row_Y (1) := T.Top + T.Spacing;
+         for RI in 2 .. T.Row_Count loop
+            Row_Y (RI) := Row_Y (RI - 1) + Row_H (RI - 1) + T.Spacing;
+         end loop;
+
+         for RI in 1 .. T.Row_Count loop
+            declare
+               S : constant Resolved_Style := T.Rows (RI).Style;
+            begin
+               if S.Background_Color /= Default_Background
+                 or else S.Background_Image /= Default_Background_Image
+               then
+                  declare
+                     It : Item :=
+                       Make_Panel
+                         (Any_Part,
+                          (T.Left + T.Spacing, Row_Y (RI),
+                           Pixel_Type'Max (0.0, T.Used_W - 2.0 * T.Spacing), Row_H (RI)),
+                          0);
+                  begin
+                     It.Has_Style_Override := True;
+                     It.Style_Override := Intern (Panel_Style (S, Zero_Edges));
+                     Result.Items.Append (It);
+                  end;
+               end if;
+            end;
+         end loop;
+      end Place_Rows;
+
+      --  A cell laid out: its own panel, the first thing it added, fills
+      --  its rows; what it holds moves down by its vertical-align.
+      procedure Stretch_Cell
+        (T         : Table_State;
+         C         : Table_Cell;
+         Mark      : Natural;
+         Link_Mark : Natural)
+      with No_Inline
+      is
+         Row_H : Layout_Util.Pixel_Array renames T.Sizes.Row_H.Data.all;
+         Row_Y : Layout_Util.Pixel_Array renames T.Sizes.Row_Y.Data.all;
+         Col_X : Layout_Util.Pixel_Array renames T.Sizes.Col_X.Data.all;
+         Last : constant Positive := C.Row + C.Row_Span - 1;
+         H    : constant Pixel_Type :=
+           Row_Y (Last) + Row_H (Last) - Row_Y (C.Row);
+         W    : constant Pixel_Type := Span_Width (T, C);
+         Off  : constant Pixel_Type :=
+           (case C.Style.Vertical_Align is
+               when VA_Middle => (H - C.Content_H) / 2.0,
+               when VA_Bottom | VA_Text_Bottom => H - C.Content_H,
+               when others => 0.0);
+         Down : constant Pixel_Type := Pixel_Type'Max (0.0, Off);
+      begin
+         if Natural (Result.Items.Length) > Mark then
+            Result.Items.Reference (Mark + 1).Geometry :=
+              (Col_X (C.Col), Row_Y (C.Row), W, H);
+            for K in Mark + 2 .. Natural (Result.Items.Length) loop
+               Result.Items.Reference (K).Geometry.Y :=
+                 Result.Items (K).Geometry.Y + Down;
+            end loop;
+            for K in Link_Mark + 1 .. Natural (Result.Links.Length) loop
+               Result.Links.Reference (K).Geometry.Y :=
+                 Result.Links (K).Geometry.Y + Down;
+            end loop;
+         end if;
+      end Stretch_Cell;
+
+      --  The source of item an element is.
+      function Element_Source (Element : Positive) return Item_Source is
+        ((Element => Element, First => 1, Last => 1, others => <>));
+
+      --  The margins of a caption, of style S, in a table Used_W wide.
+      function Caption_Margins (Idx : Positive; Style : Resolved_Style; Used_W : Pixel_Type)
+        return Edge_Pixels
+      with No_Inline
+      is
+         S : constant Resolved_Style := Element_Style (Idx, Style);
+      begin
+         return Resolve_Margin_Edges (S.Margin, S, Used_W);
+      end Caption_Margins;
+
+      --  What each cell needs across.
+      procedure Measure_Table_Cells (T : in out Table_State; Parent : Node) with No_Inline is
+      begin
+         for CI in 1 .. Natural (T.Cells.Length) loop
+            Content_Widths
+              (Parent, Element_Source (T.Cells (CI).Element), T.Cells (CI).Row_Style,
+               Zero_Edges, T.Pct_Base, T.Cells (CI).Min_W, T.Cells (CI).Max_W);
+            Declare_Cell_Width (T, CI);
+         end loop;
+      end Measure_Table_Cells;
+
+      --  The captions: none narrower than its content can be; then each
+      --  above the rows, with its margins.
+      procedure Lay_Out_Captions
+        (T : in out Table_State; Parent : Node; Style : Resolved_Style; Link : String)
+      with No_Inline
+      is
+      begin
+         for Idx of T.Captions loop
+            declare
+               Min_C, Max_C : Pixel_Type;
+            begin
+               Content_Widths
+                 (Parent, Element_Source (Idx), Style, Zero_Edges,
+                  T.Pct_Base, Min_C, Max_C);
+               T.Used_W := Pixel_Type'Max (T.Used_W, Min_C);
+            end;
+         end loop;
+
+         Flow.Extent := Pixel_Type'Max (Flow.Extent, T.Left + T.Used_W + Flow.Right_Inset);
+
+         for Idx of T.Captions loop
+            declare
+               M : constant Edge_Pixels := Caption_Margins (Idx, Style, T.Used_W);
+               Bottom, Extent : Pixel_Type;
+            begin
+               Lay_Out_Item
+                 (Parent, Element_Source (Idx), Style, Link,
+                  (T.Left + M.Left, T.Top + M.Top,
+                   Pixel_Type'Max (0.0, T.Used_W - M.Left - M.Right), 0.0),
+                  M, T.Pct_Base, Flow.Sizing, Bottom, Extent);
+               T.Top := Bottom + M.Bottom;
+            end;
+         end loop;
+      end Lay_Out_Captions;
+
+      --  Rows as tall as their cells: single-row cells first, then those
+      --  spanning rows, measured at the widths now known.
+      procedure Fit_Table_Rows (T : in out Table_State; Parent : Node) with No_Inline is
+      begin
+         for Pass in 1 .. 2 loop
+            for CI in 1 .. Natural (T.Cells.Length) loop
+               if (Pass = 1) = (T.Cells (CI).Row_Span = 1) then
+                  if Pass = 1 then
+                     T.Cells (CI).Content_H :=
+                       Height_At (Parent, Element_Source (T.Cells (CI).Element),
+                                  T.Cells (CI).Row_Style, Zero_Edges, T.Pct_Base,
+                                  Span_Width (T, T.Cells (CI)));
+                  end if;
+                  Fit_Cell_Rows (T, CI);
+               end if;
+            end loop;
+            if Pass = 1 then
+               for CI in 1 .. Natural (T.Cells.Length) loop
+                  if T.Cells (CI).Row_Span > 1 then
+                     T.Cells (CI).Content_H :=
+                       Height_At (Parent, Element_Source (T.Cells (CI).Element),
+                                  T.Cells (CI).Row_Style, Zero_Edges, T.Pct_Base,
+                                  Span_Width (T, T.Cells (CI)));
+                  end if;
+               end loop;
+            end if;
+         end loop;
+      end Fit_Table_Rows;
+
+      --  Cells, stretched to their rows, their content where their
+      --  vertical-align puts it.
+      procedure Lay_Out_Table_Cells (T : in out Table_State; Parent : Node; Link : String)
+      with No_Inline
+      is
+      begin
+         for CI in 1 .. Natural (T.Cells.Length) loop
+            declare
+               Mark      : constant Natural := Natural (Result.Items.Length);
+               Link_Mark : constant Natural := Natural (Result.Links.Length);
+               Bottom, Extent : Pixel_Type;
+            begin
+               Lay_Out_Item
+                 (Parent, Element_Source (T.Cells (CI).Element),
+                  T.Cells (CI).Row_Style, Link,
+                  (T.Sizes.Col_X.Data (T.Cells (CI).Col), T.Sizes.Row_Y.Data (T.Cells (CI).Row),
+                   Span_Width (T, T.Cells (CI)), 0.0),
+                  Zero_Edges, T.Pct_Base, Normal_Sizing, Bottom, Extent);
+               Stretch_Cell (T, T.Cells (CI), Mark, Link_Mark);
+            end;
+         end loop;
+      end Lay_Out_Table_Cells;
+
+      --  Lay out a table's captions and rows in the content box its block
+      --  left open, as Layout_Grid_Container does for grid items. Cells
+      --  sit on a grid by colspan and rowspan; columns share the width by
+      --  their cells' min- and max-content widths; rows are as tall as
+      --  their tallest cell, and every cell stretches to its rows, its
+      --  content placed by its vertical-align. cellspacing spaces cells.
+      --  What the table holds is on the heap; a cell, an element item,
+      --  is measured and laid out with the table as its parent, which an
+      --  element item's layout does not read.
+      procedure Layout_Table_Container
+        (Parent : Node;
+         Style  : Resolved_Style;
+         Link   : String)
+      is
+         T : Table_State_Access := new Table_State;
+      begin
+         T.Left := Block_Left;
+         T.Avail := Block_Width;
+         T.Measuring := Flow.Sizing /= Normal_Sizing;
+         T.Pct_Base := (if T.Measuring then 0.0 else T.Avail);
+
+         Enqueue_Absolute_Children (Parent, Style, Link);
+         Flush_Pending_Margin;
+         Place_Markers_At_Top;
+
+         Collect_Table (T.all, Parent, Style);
+         Measure_Table_Cells (T.all, Parent);
+         Share_Columns (T.all);
+         Lay_Out_Captions (T.all, Parent, Style, Link);
+
+         if T.Measuring then
+            Y := T.Top;
+         else
+            Start_Rows (T.all);
+            Fit_Table_Rows (T.all, Parent);
+            Place_Rows (T.all);
+            Lay_Out_Table_Cells (T.all, Parent, Link);
+            Y := (if T.Row_Count > 0
+                  then T.Sizes.Row_Y.Data (T.Row_Count) + T.Sizes.Row_H.Data (T.Row_Count) + T.Spacing
+                  else T.Top);
+         end if;
 
          X := Line_Start;
          Pending_Space := False;
          Set_Pending (0.0);
+         Release (T);
+      exception
+         when others =>
+            Release (T);
+            raise;
       end Layout_Table_Container;
 
-      --  An inline element's content. Its horizontal margin, border and
-      --  padding take room on the line at its start and end; a background
-      --  or border draws a box around each line's fragment of it.
-      procedure Layout_Inline_Element
-        (Parent       : Node;
-         Style        : Resolved_Style;
-         Outer_Style  : Resolved_Style;
-         Link         : String;
-         Outer_Link   : String)
+      --  An inline element's start: its start edges, and its box opened
+      --  when it draws one.
+      procedure Open_Inline
+        (Style       : Resolved_Style;
+         Outer_Style : Resolved_Style;
+         Link        : String;
+         Outer_Link  : String;
+         Ends        : out Inline_Ends)
+      with No_Inline
       is
          Of_W    : constant Pixel_Type := Block_Width;
          Margin  : constant Edge_Pixels := Resolve_Margin_Edges (Style.Margin, Style, Of_W);
@@ -7419,6 +7966,10 @@ package body Adi.Widget.Html_View is
          Box_Ascent   : constant Pixel_Type := Font_Ascent - Box_Shift;
          Box_Descent  : constant Pixel_Type := Font_Descent + Box_Shift;
       begin
+         Ends := (Boxed         => Boxed,
+                  Margin_Right  => Margin.Right,
+                  Border_Right  => Border.Right,
+                  Padding_Right => Padding.Right);
          if Drawn or else Offsets then
             --  A space before the element is outside its box.
             if Pending_Space and then Has_Line_Content then
@@ -7451,22 +8002,20 @@ package body Adi.Widget.Html_View is
             Reserve_Box_Slots;
          end if;
          X := X + Border.Left + Padding.Left;
+      end Open_Inline;
 
-         for Child_Idx of Parent.Children loop
-            if Child_Idx > 0 then
-               Layout_Node (Positive (Child_Idx), Style, Link);
-            end if;
-         end loop;
-
+      procedure Close_Inline (Ends : Inline_Ends) with No_Inline is
+         Boxed : Boolean renames Ends.Boxed;
+      begin
          --  Its end edges start a fragment of their own on a line its
          --  content has not reached, after a block inside it.
          if Boxed and then Flow.Open_Boxes.Last_Element.Frag_X < 0.0
-           and then Padding.Right + Border.Right > 0.0
+           and then Ends.Padding_Right + Ends.Border_Right > 0.0
          then
             Reserve_Box_Slots;
             Note_Run (X);
          end if;
-         X := X + Padding.Right + Border.Right;
+         X := X + Ends.Padding_Right + Ends.Border_Right;
          if Boxed then
             declare
                B : constant Inline_Box := Flow.Open_Boxes.Last_Element;
@@ -7485,754 +8034,878 @@ package body Adi.Widget.Html_View is
                end if;
             end;
          end if;
-         X := X + Margin.Right;
+         X := X + Ends.Margin_Right;
+      end Close_Inline;
+
+      --  An inline element's content. Its horizontal margin, border and
+      --  padding take room on the line at its start and end; a background
+      --  or border draws a box around each line's fragment of it.
+      procedure Layout_Inline_Element
+        (Parent       : Node;
+         Style        : Resolved_Style;
+         Outer_Style  : Resolved_Style;
+         Link         : String;
+         Outer_Link   : String)
+      is
+         Ends : Inline_Ends;
+      begin
+         Open_Inline (Style, Outer_Style, Link, Outer_Link, Ends);
+         for K in 1 .. Natural (Parent.Children.Length) loop
+            if Parent.Children.Element (K) > 0 then
+               Layout_Node (Parent.Children.Element (K), Style, Link);
+            end if;
+         end loop;
+         Close_Inline (Ends);
       end Layout_Inline_Element;
 
-      procedure Layout_Node
+      --  A text node or a line break.
+      procedure Lay_Out_Leaf
         (Node_Index   : Positive;
          Parent_Style : Resolved_Style;
-         Active_Link  : String;
-         As_Item      : Boolean := False)
+         Active_Link  : String)
+      with No_Inline
       is
          N : constant Node := With_Generated (Self, Node_Index);
       begin
          case N.Kind is
             when Text_Node =>
                Process_Text_Node (To_String (N.Text), Active_Link, Parent_Style);
-
             when Break_Node =>
                Forced_Break;
-
             when Element_Node =>
-               declare
-                  Tag : constant String := To_String (N.Tag_Name);
-                  Rules : constant Style_Rules := Element_Cascade_Rules (Self, Node_Index);
-                  Style : Resolved_Style := Resolve_Element_Style (Rules, Parent_Style, True);
-                  function Own_Link return String is
-                    (if Tag = "a" then To_String (N.Attrs.Href_Attr) else Active_Link);
-                  Link_Href : constant String := Own_Link;
-                  Outer_Link_Node : constant Natural := Link_Node;
-                  Rel_Shift : Natural := 0;
-               begin
-                  if Tag = "a" then
-                     Link_Node := Node_Index;
-                  end if;
-                  Cascade_Font_Size (Style, Parent_Style);
-                  --  Keep separator space preceding a link outside the link run
-                  --  so underline/click hit regions do not extend into that
-                  --  left-side collapsed gap.
-                  if Tag = "a" and then Pending_Space and then X > Line_Start then
-                     Add_Text_Run (" ", "", Parent_Style);
-                     Pending_Space := False;
-                  end if;
-
-                  --  An element of display: contents makes no box: its
-                  --  children are laid out in its place.
-                  if Style.Display = Display_Contents then
-                     for C of N.Children loop
-                        if C > 0 then
-                           Layout_Node (C, Style, Link_Href);
-                        end if;
-                     end loop;
-                     Link_Node := Outer_Link_Node;
-                     return;
-                  end if;
-
-                  if Style.Display /= Display_None
-                    and then Style.Position in Absolute | Fixed
-                    and then not As_Item
-                  then
-                     Enqueue_Absolute
-                       (Node_Index, Parent_Style, Active_Link,
-                        Block_Level => Is_Block_Element (Tag, Rules, Style),
-                        Fixed       => Style.Position = Fixed);
-                     Link_Node := Outer_Link_Node;
-                     return;
-                  end if;
-
-                  --  A float leaves the flow, which goes on beside it. A
-                  --  flex or grid item does not float.
-                  if Style.Display /= Display_None
-                    and then Style.Float_Mode /= Float_None
-                    and then not As_Item
-                  then
-                     Lay_Out_Float (Node_Index, Style, Parent_Style, Active_Link);
-                     Link_Node := Outer_Link_Node;
-                     return;
-                  end if;
-
-                  --  A relatively positioned element lays out where it
-                  --  would, then moves by its offset with all it holds.
-                  if Style.Position = Relative then
-                     declare
-                        Font : constant Pixel_Type := Local_Font_Size_Px (Style);
-                        Of_W : constant Pixel_Type := Block_Width;
-                        Of_H : constant Pixel_Type := Pixel_Type'Max (0.0, Block_Def_H);
-                        function Px (V : Inset_Value; Of_Size : Pixel_Type) return Pixel_Type is
-                          (if V.Kind = Fixed
-                             and then (not Adi.CSS_Calc.Has_Percent (V.Length) or else Of_Size > 0.0)
-                           then Local_Length_To_Px (V.Length, Of_Size, Font)
-                           else 0.0);
-                     begin
-                        Shifts.Append
-                          (Shift_Entry'
-                             (DX         =>
-                                (if Style.Left.Kind = Fixed then Px (Style.Left, Of_W)
-                                 else -Px (Style.Right, Of_W)),
-                              DY         =>
-                                (if Style.Top.Kind = Fixed then Px (Style.Top, Of_H)
-                                 else -Px (Style.Bottom, Of_H)),
-                              First_Item => Natural (Result.Items.Length) + 1,
-                              First_Link => Natural (Result.Links.Length) + 1,
-                              Parent     => Open_Shift,
-                              others     => <>));
-                        Rel_Shift := Natural (Shifts.Last_Index);
-                        Open_Shift := Rel_Shift;
-                        Rel_DX := Rel_DX + Shifts (Rel_Shift).DX;
-                        Rel_DY := Rel_DY + Shifts (Rel_Shift).DY;
-                     end;
-                  end if;
-
-                  --  A caption of the table being measured for its widest
-                  --  content does not widen it.
-                  if Style.Display = Display_None
-                    or else (Style.Display = Table_Caption
-                             and then Captionless /= 0 and then N.Parent = Captionless)
-                  then
-                     null;
-
-                  elsif Tag = "img" then
-                     declare
-                        Src : constant String := To_String (N.Attrs.Src_Attr);
-                        Alt : constant String := To_String (N.Attrs.Alt_Attr);
-                        Img : constant Adi.Image.Image_Handle := Resolve_Image (Self, Src);
-                        W   : Pixel_Type := 0.0;
-                        H   : Pixel_Type := 0.0;
-                       begin
-                        if Adi.Image.Is_Valid (Img) then
-                           Adi.Image.Get_Size (Img, W, H);
-                           W := W * Pixel_Type'Max (0.01, Self.Content_Scale);
-                           H := H * Pixel_Type'Max (0.01, Self.Content_Scale);
-                        elsif Src'Length > 0 then
-                           Unloaded_Images.Append (To_Unbounded_String (Src));
-                        end if;
-
-                        Resolve_Image_Run_Size (Style, W, H);
-
-                        if W > 0.0 then
-                           Add_Image_Run (Img, W, H, Link_Href, Style);
-                        elsif Alt'Length > 0 then
-                           Add_Text_Run (Alt, Link_Href, Style);
-                        end if;
-
-                        Pending_Space := True;
-                        Flow.Space_Breaks := Wrap_Allowed (Style);
-                     end;
-
-                  elsif Tag = "svg" then
-                     declare
-                        Src : constant String := To_String (N.Attrs.Svg_Source_Attr);
-                        Img : constant Adi.Image.Image_Handle :=
-                          Resolve_Inline_SVG (Self, Src, Current_Color_Of (Style));
-                        W   : Pixel_Type := 0.0;
-                        H   : Pixel_Type := 0.0;
-                     begin
-                        if Adi.Image.Is_Valid (Img) then
-                           Adi.Image.Get_Size (Img, W, H);
-                           W := W * Pixel_Type'Max (0.01, Self.Content_Scale);
-                           H := H * Pixel_Type'Max (0.01, Self.Content_Scale);
-                        end if;
-
-                        Resolve_Image_Run_Size (Style, W, H);
-
-                        if W > 0.0 then
-                           Add_Image_Run (Img, W, H, Link_Href, Style);
-                        end if;
-
-                        Pending_Space := True;
-                        Flow.Space_Breaks := Wrap_Allowed (Style);
-                     end;
-
-                  elsif Tag = "hr" then
-                     Add_Horizontal_Rule (Style);
-
-                  else
-                     declare
-                        --  A flex or grid item is a block whatever its tag,
-                        --  and its margins do not collapse with what is
-                        --  inside it.
-                        Block_Flow : constant Boolean :=
-                          As_Item or else Is_Block_Element (Tag, Rules, Style);
-                        Prev_Right_Inset  : constant Pixel_Type := Flow.Right_Inset;
-                        Prev_Base_H       : constant Pixel_Type := Line_Base_H;
-                        Prev_Base_Ascent  : constant Pixel_Type := Line_Base_Ascent;
-                        Prev_Base_Descent : constant Pixel_Type := Line_Base_Descent;
-                        Prev_Block_Left    : constant Pixel_Type := Block_Left;
-                        Prev_Block_Right   : constant Pixel_Type := Block_Right;
-                        --  The edges it is laid out between: its containing
-                        --  block's, narrowed by the floats beside it when
-                        --  it lays out floats of its own.
-                        Outer_Left         : Pixel_Type := Block_Left;
-                        Outer_Right        : Pixel_Type := Block_Right;
-                        --  It is a block formatting context of its own: its
-                        --  floats stay inside it, and it keeps clear of the
-                        --  floats around it.
-                        New_Context : constant Boolean :=
-                          not As_Item
-                          and then (Node_Index = 1
-                                    or else Style.Overflow_X /= Overflow_Visible
-                                    or else Style.Overflow_Y /= Overflow_Visible
-                                    or else Style.Display in Flex | Inline_Flex | Grid | Inline_Grid
-                                                           | Table | Inline_Table);
-                        Outer_Floats       : Adi.HTML_Floats.Float_Area;
-                        Prev_Line_Align   : constant Text_Align_Value := Current_Line_Align;
-                        Local_Container_W : constant Pixel_Type :=
-                          (if As_Item and then Flow.Item_Base >= 0.0
-                           then Flow.Item_Base else Block_Width);
-                        Margin_Edges      : Edge_Pixels := Zero_Edges;
-                        Padding_Edges     : Edge_Pixels := Zero_Edges;
-                        Border_Px         : Edge_Pixels := Zero_Edges;
-                        --  Padding and border together: what separates the
-                        --  content from the panel's edge.
-                        Inset_Edges       : Edge_Pixels := Zero_Edges;
-                        List_Context_Pushed : Boolean := False;
-                        Marker          : List_Marker_Run := (Kind => No_Marker);
-                        Marker_W        : Pixel_Type := 0.0;
-                        Marker_H        : Pixel_Type := 0.0;
-                        Marker_Gap      : Pixel_Type := 0.0;
-                        Marker_Gutter   : Pixel_Type := 0.0;
-                        Ordered_Number  : Integer := 0;
-                        Block_Item_Index : Natural := 0;
-                        Block_Top_Y      : Pixel_Type := 0.0;
-                        Block_Left_X     : Pixel_Type := 0.0;
-                        Panel_Width      : Pixel_Type := 0.0;
-                        --  A border-box width that width, min-width or
-                        --  max-width decided, and the border-box height
-                        --  limits; a flex or grid item's container
-                        --  decides those instead.
-                        Box_W_Set        : Boolean := False;
-                        Box_W            : Pixel_Type := 0.0;
-                        Height_Set       : Boolean := False;
-                        Decl_Box_H       : Pixel_Type := Pixel_Type'Last;
-                        Min_Box_H        : Pixel_Type := 0.0;
-                        Max_Box_H        : Pixel_Type := Pixel_Type'Last;
-                        Prev_Def_H       : constant Pixel_Type := Block_Def_H;
-                        Prev_Min_H       : constant Pixel_Type := Block_Min_H;
-                        Box_Closed       : Boolean := False;
-                        --  Inline boxes open around this block: it splits
-                        --  them, and its own lines are not part of them.
-                        Outer_Boxes      : Inline_Box_Vectors.Vector;
-                        --  This block's entry in Containing when it is
-                        --  positioned; 0 otherwise.
-                        Containing_Index : Natural := 0;
-                        --  This block's entry in Clips when it clips; 0
-                        --  otherwise.
-                        Clip_Index : Natural := 0;
-                       begin
-                        if Block_Flow then
-                           if Has_Line_Content or else Pending_Space then
-                              New_Line;
-                           end if;
-
-                           --  vertical-align is not inherited in CSS: a
-                           --  block's content starts on the baseline.
-                           Style.Vertical_Align := VA_Baseline;
-
-                           Outer_Boxes := Flow.Open_Boxes;
-                           Flow.Open_Boxes.Clear;
-                           --  Boxes still empty here have kept items, the
-                           --  last ones, that nothing will fill.
-                           for K in reverse 1 .. Natural (Outer_Boxes.Length) loop
-                              if Outer_Boxes (K).Slot > 0
-                                and then Outer_Boxes (K).Slot = Natural (Result.Items.Last_Index)
-                              then
-                                 Drop_Last_Item;
-                              end if;
-                           end loop;
-                           for B of Outer_Boxes loop
-                              if B.Frag_X >= 0.0 then
-                                 B.First := False;
-                              end if;
-                              B.Frag_X := -1.0;
-                              B.Slot := 0;
-                           end loop;
-
-                           if Tag = "ul" or else Tag = "ol" then
-                              declare
-                                 Start : Integer := 1;
-                              begin
-                                 if Tag = "ol"
-                                   and then not Parse_Integer
-                                                  (To_String (N.Attrs.Start_Attr), Start)
-                                 then
-                                    Start := 1;
-                                 end if;
-                                 List_Stack.Append
-                                   (New_Item =>
-                                      List_Context'
-                                        (Node_Index  => Node_Index,
-                                         Ordered     => Tag = "ol",
-                                         Next_Number => Start));
-                              end;
-                              List_Context_Pushed := True;
-                           end if;
-
-                           --  A table cell has no margins.
-                           Margin_Edges :=
-                             (if Tag = "td" or else Tag = "th" then Zero_Edges
-                              else Resolve_Margin_Edges (Style.Margin, Style, Local_Container_W));
-                           Padding_Edges := Resolve_Box_Edges (Style.Padding, Style, Local_Container_W);
-                           Border_Px := Border_Edges (Style);
-                           Inset_Edges :=
-                             (Top    => Padding_Edges.Top + Border_Px.Top,
-                              Right  => Padding_Edges.Right + Border_Px.Right,
-                              Bottom => Padding_Edges.Bottom + Border_Px.Bottom,
-                              Left   => Padding_Edges.Left + Border_Px.Left);
-
-                           --  clear puts its border edge below the floats on
-                           --  the sides it names.
-                           if not As_Item then
-                              Clear_Floats (Style.Clear_Mode, Margin_Edges.Top);
-                           end if;
-
-                           --  A new context starts beside the floats at its
-                           --  top; Size_Block_Width below may move it lower.
-                           if New_Context and then not Adi.HTML_Floats.Is_Empty (Flow.Floats) then
-                              Adi.HTML_Floats.Free_Range
-                                (Flow.Floats,
-                                 Y + Pending_With (Margin_Edges.Top), 1.0,
-                                 Prev_Block_Left, Prev_Block_Right, Outer_Left, Outer_Right);
-                              Outer_Right := Pixel_Type'Max (Outer_Left, Outer_Right);
-                           end if;
-
-                           declare
-                              Of_H     : constant Pixel_Type := Pixel_Type'Max (0.0, Block_Def_H);
-                              Insets_H : constant Pixel_Type := Inset_Edges.Top + Inset_Edges.Bottom;
-                           begin
-                              Decl_Box_H := Declared_Px (Style.Height, Of_H, Style);
-                              Max_Box_H := Declared_Px (Style.Max_Height, Of_H, Style);
-                              Min_Box_H := Declared_Px (Style.Min_Height, Of_H, Style);
-                              if Min_Box_H = Pixel_Type'Last then
-                                 Min_Box_H := 0.0;
-                              end if;
-                              Block_Min_H := Pixel_Type'Max (0.0, Min_Box_H - Insets_H);
-                              Block_Def_H :=
-                                (if Decl_Box_H = Pixel_Type'Last then -1.0
-                                 else Pixel_Type'Max
-                                        (0.0,
-                                         Pixel_Type'Max
-                                           (Min_Box_H, Pixel_Type'Min (Decl_Box_H, Max_Box_H))
-                                         - Insets_H));
-
-                              if not As_Item then
-                                 Height_Set :=
-                                   Decl_Box_H /= Pixel_Type'Last
-                                   or else Max_Box_H /= Pixel_Type'Last
-                                   or else Min_Box_H > 0.0;
-                                 declare
-                                    Fit_Min, Fit_Max : Pixel_Type := -1.0;
-                                 begin
-                                    --  A table without a width is as wide as
-                                    --  its content, within the room it has:
-                                    --  any element displayed as one, and not
-                                    --  table markup displayed as a block.
-                                    if Style.Display in Table | Inline_Table
-                                      and then Style.Width.Kind /= Fixed
-                                    then
-                                       Table_Content_Widths
-                                         (N, Node_Index, Parent_Style, Margin_Edges,
-                                          Local_Container_W, Fit_Min, Fit_Max);
-                                    end if;
-                                    declare
-                                       Given_Margins : constant Edge_Pixels := Margin_Edges;
-                                    begin
-                                       Size_Block_Width
-                                         (Style, Outer_Right - Outer_Left,
-                                          Local_Container_W, Inset_Edges.Left + Inset_Edges.Right,
-                                          Margin_Edges, Box_W_Set, Box_W, Fit_Min, Fit_Max);
-                                       --  Too wide for the room beside the
-                                       --  floats: lower, where it fits.
-                                       if New_Context and then Box_W_Set
-                                         and then not Adi.HTML_Floats.Is_Empty (Flow.Floats)
-                                         and then Box_W + Given_Margins.Left + Given_Margins.Right
-                                                  > Outer_Right - Outer_Left + 0.5
-                                       then
-                                          declare
-                                             Top : constant Pixel_Type :=
-                                               Y + Pending_With (Given_Margins.Top);
-                                             Fit_Y : Pixel_Type;
-                                          begin
-                                             Adi.HTML_Floats.Fit
-                                               (Flow.Floats,
-                                                Box_W + Given_Margins.Left + Given_Margins.Right, 1.0,
-                                                Top, Prev_Block_Left, Prev_Block_Right,
-                                                Fit_Y, Outer_Left, Outer_Right);
-                                             Outer_Right := Pixel_Type'Max (Outer_Left, Outer_Right);
-                                             if Fit_Y > Top then
-                                                Flush_Pending_Margin;
-                                                Y := Fit_Y - Pixel_Type'Max (0.0, Given_Margins.Top);
-                                             end if;
-                                             Margin_Edges := Given_Margins;
-                                             Size_Block_Width
-                                               (Style, Outer_Right - Outer_Left,
-                                                Local_Container_W,
-                                                Inset_Edges.Left + Inset_Edges.Right,
-                                                Margin_Edges, Box_W_Set, Box_W, Fit_Min, Fit_Max);
-                                          end;
-                                       end if;
-                                    end;
-                                 end;
-                              end if;
-                           end;
-
-                           --  Vertical margin collapsing. Defer the commit
-                           --  when there is no top padding/border so the
-                           --  parent's top margin can collapse-through with
-                           --  its first child's top margin (CSS spec).
-                           declare
-                              Has_Top_Sep : constant Boolean :=
-                                As_Item or else Inset_Edges.Top > 0.0;
-                              Combined : constant Pixel_Type := Pending_With (Margin_Edges.Top);
-                           begin
-                              Collapse_Into (Margin_Edges.Top);
-                              Block_Top_Y := Y + Combined;
-                              Block_Left_X := Outer_Left + Margin_Edges.Left;
-                              Panel_Width :=
-                                (if Box_W_Set then Box_W
-                                 else Pixel_Type'Max
-                                        (0.0,
-                                         (Outer_Right - Outer_Left)
-                                         - Margin_Edges.Left - Margin_Edges.Right));
-
-                              declare
-                                 It : Item :=
-                                   Make_Panel
-                                     (Any_Part,
-                                      (X      => Block_Left_X,
-                                       Y      => Block_Top_Y,
-                                       Width  => Panel_Width,
-                                       Height => 0.0),
-                                      0);
-                                 Box_Style : Resolved_Style := Panel_Style (Style, Border_Px);
-                              begin
-                                 --  body's background is the canvas's.
-                                 if Node_Index = 1 then
-                                    Box_Style.Background_Color := Default_Background;
-                                    Box_Style.Background_Image := Default_Background_Image;
-                                 end if;
-                                 It.Has_Style_Override := True;
-                                 It.Style_Override := Intern (Box_Style);
-                                 Result.Items.Append (It);
-                                 Block_Item_Index := Natural (Result.Items.Last_Index);
-                                 if Style.Mask_Image.Kind = Url_Image then
-                                    Result.Items.Append
-                                      (Make_Image (Any_Part, (0.0, 0.0, 0.0, 0.0),
-                                                   Adi.Image.Null_Image_Handle, 1));
-                                    Masked.Append (Block_Item_Index);
-                                 end if;
-                                 if Style.Overflow_X /= Overflow_Visible
-                                   or else Style.Overflow_Y /= Overflow_Visible
-                                 then
-                                    Clips.Append
-                                      (Clip_Entry'
-                                         (Panel      => Block_Item_Index,
-                                          Border     => Border_Px,
-                                          Clip_X     => Style.Overflow_X /= Overflow_Visible,
-                                          Clip_Y     => Style.Overflow_Y /= Overflow_Visible,
-                                          First_Item => Block_Item_Index + 1,
-                                          First_Link => Natural (Result.Links.Length) + 1,
-                                          Parent     => Open_Clip,
-                                          others     => <>));
-                                    Clip_Index := Natural (Clips.Last_Index);
-                                    Open_Clip := Clip_Index;
-                                 end if;
-                                 if Style.Position /= Static then
-                                    Containing.Append
-                                      (Containing_Block'
-                                         (Panel  => Block_Item_Index,
-                                          Border => Border_Px,
-                                          DX     => Rel_DX,
-                                          DY     => Rel_DY,
-                                          Clip   => Open_Clip));
-                                    Containing_Index := Natural (Containing.Last_Index);
-                                    Open_Containing.Append (Containing_Index);
-                                 end if;
-                              end;
-
-                              if Has_Top_Sep then
-                                 Flush_Pending_Margin;
-                                 Y := Block_Top_Y + Inset_Edges.Top;
-                              else
-                                 Pending_Tops.Append (Positive (Block_Item_Index));
-                                 --  Y stays put; first content commits via
-                                 --  Flush_Pending_Margin and the panel's Y
-                                 --  is rewritten to the committed Y at that
-                                 --  point.
-                              end if;
-                           end;
-
-                           Block_Left := Outer_Left + Margin_Edges.Left + Inset_Edges.Left;
-                           Block_Right :=
-                             (if Box_W_Set then Block_Left_X + Box_W - Inset_Edges.Right
-                              else Outer_Right - Margin_Edges.Right - Inset_Edges.Right);
-                           Flow.Right_Inset :=
-                             Prev_Right_Inset + Margin_Edges.Right + Inset_Edges.Right;
-                           if Block_Right < Block_Left then
-                              Block_Right := Block_Left;
-                           end if;
-
-                           X := Line_Start;
-                           Current_Line_Align := Style.Text_Align;
-
-                           Line_Base_H := Pixel_Type'Max
-                             (1.0,
-               Measure_Line_Height
-                 (Style,
-                  Self.Content_Scale,
-                  Root_Font_Px,
-                  Content.Width,
-                  Content.Height));
-                           Line_Base_Ascent := Pixel_Type'Max
-                             (1.0,
-                              Measure_Ascent
-                                (Style,
-                                 Self.Content_Scale,
-                                 Root_Font_Px,
-                                 Content.Width,
-                                 Content.Height));
-                           Line_Base_Descent := Pixel_Type'Max
-                             (0.0,
-                              Measure_Descent
-                                (Style,
-                                 Self.Content_Scale,
-                                 Root_Font_Px,
-                                 Content.Width,
-                                 Content.Height));
-                           Current_Line_H := Line_Base_H;
-                           Current_Line_Ascent := Line_Base_Ascent;
-                           Current_Line_Descent := Line_Base_Descent;
-                           Pending_Space := False;
-
-                           if Tag = "li" then
-                              Ordered_Number := Resolve_List_Item_Number (Node_Index, N.Attrs);
-                              Resolve_List_Marker
-                                (Style,
-                                 Ordered_Number,
-                                 Marker,
-                                 Marker_W,
-                                 Marker_H);
-
-                              if Marker.Kind /= No_Marker then
-                                 Marker_Gap := Pixel_Type'Max (4.0, Local_Font_Size_Px (Style) * 0.35);
-
-                                 if Style.List_Style_Position = List_Outside then
-                                    Marker_Gutter := Marker_W + Marker_Gap;
-                                    Block_Left := Block_Left + Marker_Gutter;
-                                    if Block_Right < Block_Left then
-                                       Block_Right := Block_Left;
-                                    end if;
-
-                                    X := Line_Start;
-                                    Flow.Pending_Markers.Append
-                                      (Pending_Marker'
-                                         (Marker => Marker,
-                                          Width  => Marker_W,
-                                          Height => Marker_H,
-                                          Gap    => Marker_Gap,
-                                          Left   => Block_Left,
-                                          Style  => Style));
-                                 else
-                                    Add_Inside_Marker_Run
-                                      (Marker,
-                                       Marker_W,
-                                       Marker_H,
-                                       Marker_Gap,
-                                       Style);
-                                 end if;
-                              end if;
-                           end if;
-                        end if;
-
-                        if Block_Flow and then New_Context then
-                           Outer_Floats := Flow.Floats;
-                           Adi.HTML_Floats.Reset (Flow.Floats);
-                        end if;
-
-                        if Block_Flow and then Style.Display in Flex | Inline_Flex then
-                           Layout_Flex_Container (N, Style, Link_Href);
-                        elsif Block_Flow and then Style.Display in Grid | Inline_Grid then
-                           Layout_Grid_Container (N, Style, Link_Href);
-                        elsif Block_Flow and then Tag = "table" then
-                           Layout_Table_Container (N, Style, Link_Href);
-                        elsif Block_Flow then
-                           for Child_Idx of N.Children loop
-                              if Child_Idx > 0 then
-                                 Layout_Node (Positive (Child_Idx), Style, Link_Href);
-                              end if;
-                           end loop;
-                        else
-                           Layout_Inline_Element (N, Style, Parent_Style, Link_Href, Active_Link);
-                        end if;
-
-                        if Block_Flow then
-                           --  An item with no content of its own still
-                           --  shows its marker.
-                           if Tag = "li" and then not Flow.Pending_Markers.Is_Empty then
-                              Place_Pending_Markers;
-                           end if;
-
-                           if Has_Line_Content or else Pending_Space then
-                              New_Line;
-                           end if;
-
-                           if List_Context_Pushed
-                             and then Natural (List_Stack.Length) > 0
-                           then
-                              List_Stack.Delete_Last;
-                           end if;
-
-                           --  A context of its own grows to hold its floats,
-                           --  and the floats around it are back.
-                           if New_Context or else As_Item then
-                              declare
-                                 Floats_End : constant Pixel_Type :=
-                                   Adi.HTML_Floats.Bottom (Flow.Floats, Y);
-                              begin
-                                 if Floats_End > Y then
-                                    Flush_Pending_Margin;
-                                    Y := Pixel_Type'Max (Y, Floats_End);
-                                 end if;
-                              end;
-                           end if;
-                           if New_Context then
-                              Flow.Floats := Outer_Floats;
-                           end if;
-
-                           --  A declared height or a height limit closes the
-                           --  box: what is inside stays inside, and the box
-                           --  is as tall as the limits make it.
-                           --  A declared height or min-height closes the box:
-                           --  what is inside stays inside. max-height alone
-                           --  closes it only when it cuts the content short.
-                           if Height_Set then
-                              declare
-                                 Top : constant Pixel_Type :=
-                                   Result.Items.Reference (Positive (Block_Item_Index)).Geometry.Y;
-                                 Auto_H : constant Pixel_Type :=
-                                   Pixel_Type'Max (Y, Top + Inset_Edges.Top) - Top
-                                   + Inset_Edges.Bottom;
-                                 H : Pixel_Type :=
-                                   (if Decl_Box_H /= Pixel_Type'Last then Decl_Box_H else Auto_H);
-                              begin
-                                 H := Pixel_Type'Min (H, Max_Box_H);
-                                 H := Pixel_Type'Max (H, Min_Box_H);
-                                 H := Pixel_Type'Max (H, Inset_Edges.Top + Inset_Edges.Bottom);
-                                 Box_Closed :=
-                                   Decl_Box_H /= Pixel_Type'Last or else Min_Box_H > 0.0
-                                   or else H /= Auto_H;
-                                 if Box_Closed then
-                                    Flush_Pending_Margin;
-                                    declare
-                                       Final_Top : constant Pixel_Type :=
-                                         Result.Items.Reference
-                                           (Positive (Block_Item_Index)).Geometry.Y;
-                                    begin
-                                       Y := Final_Top + H - Inset_Edges.Bottom;
-                                    end;
-                                 end if;
-                              end;
-                           end if;
-
-                           declare
-                              Has_Bot_Sep : constant Boolean :=
-                                As_Item or else Box_Closed or else Inset_Edges.Bottom > 0.0;
-                           begin
-                              if Has_Bot_Sep then
-                                 --  Bottom padding/border anchors the box;
-                                 --  flush any descendant pending margin
-                                 --  and then add our padding.
-                                 Flush_Pending_Margin;
-                                 Y := Y + Inset_Edges.Bottom;
-                                 Set_Pending (Margin_Edges.Bottom);
-                              else
-                                 --  No bottom separation: collapse-through.
-                                 --  Our bottom margin merges with whatever
-                                 --  the last child deferred.
-                                 Collapse_Into (Margin_Edges.Bottom);
-                              end if;
-                           end;
-
-                           if Block_Item_Index > 0 then
-                              declare
-                                 --  Re-read panel Y in case Flush_Pending_Margin
-                                 --  moved it after this block was added.
-                                 Final_Top : constant Pixel_Type :=
-                                   Result.Items.Reference
-                                     (Positive (Block_Item_Index)).Geometry.Y;
-                                 Block_Bottom_Y : constant Pixel_Type := Y;
-                              begin
-                                 Result.Items.Reference (Positive (Block_Item_Index)).Geometry :=
-                                   (X      => Block_Left_X,
-                                    Y      => Final_Top,
-                                    Width  => Panel_Width,
-                                    Height => Pixel_Type'Max (0.0, Block_Bottom_Y - Final_Top));
-                              end;
-                           end if;
-
-                           if Containing_Index > 0 then
-                              Open_Containing.Delete_Last;
-                           end if;
-                           if Clip_Index > 0 then
-                              Clips.Reference (Clip_Index).Last_Item := Natural (Result.Items.Length);
-                              Clips.Reference (Clip_Index).Last_Link := Natural (Result.Links.Length);
-                              Open_Clip := Clips (Clip_Index).Parent;
-                           end if;
-
-                           --  An empty block still spans its own insets, and
-                           --  a sized one its width.
-                           Flow.Extent :=
-                             Pixel_Type'Max (Flow.Extent, Block_Left + Flow.Right_Inset);
-                           if Box_W_Set then
-                              Flow.Extent :=
-                                Pixel_Type'Max
-                                  (Flow.Extent,
-                                   Block_Left_X + Box_W + Margin_Edges.Right + Prev_Right_Inset);
-                           end if;
-                           Flow.Right_Inset := Prev_Right_Inset;
-                           Block_Def_H := Prev_Def_H;
-                           Block_Min_H := Prev_Min_H;
-                           Flow.Open_Boxes := Outer_Boxes;
-
-                           Block_Left := Prev_Block_Left;
-                           Block_Right := Prev_Block_Right;
-                           Current_Line_Align := Prev_Line_Align;
-
-                           Line_Base_H := Prev_Base_H;
-                           Line_Base_Ascent := Prev_Base_Ascent;
-                           Line_Base_Descent := Prev_Base_Descent;
-                           Current_Line_H := Line_Base_H;
-                           Current_Line_Ascent := Line_Base_Ascent;
-                           Current_Line_Descent := Line_Base_Descent;
-                           X := Line_Start;
-                           Pending_Space := False;
-                        end if;
-                     end;
-                  end if;
-                  if Rel_Shift > 0 then
-                     declare
-                        E : Shift_Entry renames Shifts.Reference (Rel_Shift);
-                     begin
-                        E.Last_Item := Natural (Result.Items.Length);
-                        E.Last_Link := Natural (Result.Links.Length);
-                        E.Closed := True;
-                        Open_Shift := E.Parent;
-                        Rel_DX := Rel_DX - E.DX;
-                        Rel_DY := Rel_DY - E.DY;
-                     end;
-                  end if;
-                  Link_Node := Outer_Link_Node;
-               end;
+               null;
          end case;
+      end Lay_Out_Leaf;
+
+      --  A block's start, up to its width: the line before it closed, its
+      --  edges and its height limits.
+      procedure Open_Block
+        (E          : in out Element_State;
+         Node_Index : Positive;
+         As_Item    : Boolean)
+      with No_Inline
+      is
+         N                 : Node renames E.N;
+         Tag               : constant String := To_String (N.Tag_Name);
+         Style             : Resolved_Style renames E.Style;
+         Outer_Boxes       : Inline_Box_Vectors.Vector renames E.Outer_Boxes;
+         Margin_Edges      : Edge_Pixels renames E.Margin_Edges;
+         Padding_Edges     : Edge_Pixels renames E.Padding_Edges;
+         Border_Px         : Edge_Pixels renames E.Border_Px;
+         Inset_Edges       : Edge_Pixels renames E.Inset_Edges;
+         Local_Container_W : Pixel_Type renames E.Local_Container_W;
+         Outer_Left        : Pixel_Type renames E.Outer_Left;
+         Outer_Right       : Pixel_Type renames E.Outer_Right;
+         Decl_Box_H        : Pixel_Type renames E.Decl_Box_H;
+         Min_Box_H         : Pixel_Type renames E.Min_Box_H;
+         Max_Box_H         : Pixel_Type renames E.Max_Box_H;
+      begin
+         if Has_Line_Content or else Pending_Space then
+            New_Line;
+         end if;
+
+         --  vertical-align is not inherited in CSS: a
+         --  block's content starts on the baseline.
+         Style.Vertical_Align := VA_Baseline;
+
+         Outer_Boxes := Flow.Open_Boxes;
+         Flow.Open_Boxes.Clear;
+         --  Boxes still empty here have kept items, the
+         --  last ones, that nothing will fill.
+         for K in reverse 1 .. Natural (Outer_Boxes.Length) loop
+            if Outer_Boxes (K).Slot > 0
+              and then Outer_Boxes (K).Slot = Natural (Result.Items.Last_Index)
+            then
+               Drop_Last_Item;
+            end if;
+         end loop;
+         for B of Outer_Boxes loop
+            if B.Frag_X >= 0.0 then
+               B.First := False;
+            end if;
+            B.Frag_X := -1.0;
+            B.Slot := 0;
+         end loop;
+
+         if Tag = "ul" or else Tag = "ol" then
+            declare
+               Start : Integer := 1;
+            begin
+               if Tag = "ol"
+                 and then not Parse_Integer
+                                (To_String (N.Attrs.Start_Attr), Start)
+               then
+                  Start := 1;
+               end if;
+               List_Stack.Append
+                 (New_Item =>
+                    List_Context'
+                      (Node_Index  => Node_Index,
+                       Ordered     => Tag = "ol",
+                       Next_Number => Start));
+            end;
+            E.List_Context_Pushed := True;
+         end if;
+
+         --  A table cell has no margins.
+         Margin_Edges :=
+           (if Tag = "td" or else Tag = "th" then Zero_Edges
+            else Resolve_Margin_Edges (Style.Margin, Style, Local_Container_W));
+         Padding_Edges := Resolve_Box_Edges (Style.Padding, Style, Local_Container_W);
+         Border_Px := Border_Edges (Style);
+         Inset_Edges :=
+           (Top    => Padding_Edges.Top + Border_Px.Top,
+            Right  => Padding_Edges.Right + Border_Px.Right,
+            Bottom => Padding_Edges.Bottom + Border_Px.Bottom,
+            Left   => Padding_Edges.Left + Border_Px.Left);
+
+         --  clear puts its border edge below the floats on
+         --  the sides it names.
+         if not As_Item then
+            Clear_Floats (Style.Clear_Mode, Margin_Edges.Top);
+         end if;
+
+         --  A new context starts beside the floats at its
+         --  top; Size_Block_Width below may move it lower.
+         if E.New_Context and then not Adi.HTML_Floats.Is_Empty (Flow.Floats) then
+            Adi.HTML_Floats.Free_Range
+              (Flow.Floats,
+               Y + Pending_With (Margin_Edges.Top), 1.0,
+               E.Prev_Block_Left, E.Prev_Block_Right, Outer_Left, Outer_Right);
+            Outer_Right := Pixel_Type'Max (Outer_Left, Outer_Right);
+         end if;
+
+         declare
+            Of_H     : constant Pixel_Type := Pixel_Type'Max (0.0, Block_Def_H);
+            Insets_H : constant Pixel_Type := Inset_Edges.Top + Inset_Edges.Bottom;
+         begin
+            Decl_Box_H := Declared_Px (Style.Height, Of_H, Style);
+            Max_Box_H := Declared_Px (Style.Max_Height, Of_H, Style);
+            Min_Box_H := Declared_Px (Style.Min_Height, Of_H, Style);
+            if Min_Box_H = Pixel_Type'Last then
+               Min_Box_H := 0.0;
+            end if;
+            Block_Min_H := Pixel_Type'Max (0.0, Min_Box_H - Insets_H);
+            Block_Def_H :=
+              (if Decl_Box_H = Pixel_Type'Last then -1.0
+               else Pixel_Type'Max
+                      (0.0,
+                       Pixel_Type'Max
+                         (Min_Box_H, Pixel_Type'Min (Decl_Box_H, Max_Box_H))
+                       - Insets_H));
+
+            if not As_Item then
+               E.Height_Set :=
+                 Decl_Box_H /= Pixel_Type'Last
+                 or else Max_Box_H /= Pixel_Type'Last
+                 or else Min_Box_H > 0.0;
+               --  A table without a width is as wide as
+               --  its content, within the room it has:
+               --  any element displayed as one, and not
+               --  table markup displayed as a block.
+               E.Measure_Table :=
+                 Style.Display in Table | Inline_Table
+                 and then Style.Width.Kind /= Fixed;
+            end if;
+         end;
+      end Open_Block;
+
+      --  A block's width, its panel, where its content starts, and its
+      --  list marker.
+      procedure Place_Block
+        (E          : in out Element_State;
+         Node_Index : Positive;
+         As_Item    : Boolean)
+      with No_Inline
+      is
+         N                 : Node renames E.N;
+         Tag               : constant String := To_String (N.Tag_Name);
+         Style             : Resolved_Style renames E.Style;
+         Margin_Edges      : Edge_Pixels renames E.Margin_Edges;
+         Border_Px         : Edge_Pixels renames E.Border_Px;
+         Inset_Edges       : Edge_Pixels renames E.Inset_Edges;
+         Local_Container_W : Pixel_Type renames E.Local_Container_W;
+         Outer_Left        : Pixel_Type renames E.Outer_Left;
+         Outer_Right       : Pixel_Type renames E.Outer_Right;
+         Box_W_Set         : Boolean renames E.Box_W_Set;
+         Box_W             : Pixel_Type renames E.Box_W;
+         Block_Item_Index  : Natural renames E.Block_Item_Index;
+         Block_Top_Y       : Pixel_Type renames E.Block_Top_Y;
+         Block_Left_X      : Pixel_Type renames E.Block_Left_X;
+         Panel_Width       : Pixel_Type renames E.Panel_Width;
+         Marker          : List_Marker_Run := (Kind => No_Marker);
+         Marker_W        : Pixel_Type := 0.0;
+         Marker_H        : Pixel_Type := 0.0;
+         Marker_Gap      : Pixel_Type := 0.0;
+         Marker_Gutter   : Pixel_Type := 0.0;
+         Ordered_Number  : Integer := 0;
+      begin
+         if not As_Item then
+            declare
+               Given_Margins : constant Edge_Pixels := Margin_Edges;
+            begin
+               Size_Block_Width
+                 (Style, Outer_Right - Outer_Left,
+                  Local_Container_W, Inset_Edges.Left + Inset_Edges.Right,
+                  Margin_Edges, Box_W_Set, Box_W, E.Fit_Min, E.Fit_Max);
+               --  Too wide for the room beside the
+               --  floats: lower, where it fits.
+               if E.New_Context and then Box_W_Set
+                 and then not Adi.HTML_Floats.Is_Empty (Flow.Floats)
+                 and then Box_W + Given_Margins.Left + Given_Margins.Right
+                          > Outer_Right - Outer_Left + 0.5
+               then
+                  declare
+                     Top : constant Pixel_Type :=
+                       Y + Pending_With (Given_Margins.Top);
+                     Fit_Y : Pixel_Type;
+                  begin
+                     Adi.HTML_Floats.Fit
+                       (Flow.Floats,
+                        Box_W + Given_Margins.Left + Given_Margins.Right, 1.0,
+                        Top, E.Prev_Block_Left, E.Prev_Block_Right,
+                        Fit_Y, Outer_Left, Outer_Right);
+                     Outer_Right := Pixel_Type'Max (Outer_Left, Outer_Right);
+                     if Fit_Y > Top then
+                        Flush_Pending_Margin;
+                        Y := Fit_Y - Pixel_Type'Max (0.0, Given_Margins.Top);
+                     end if;
+                     Margin_Edges := Given_Margins;
+                     Size_Block_Width
+                       (Style, Outer_Right - Outer_Left,
+                        Local_Container_W,
+                        Inset_Edges.Left + Inset_Edges.Right,
+                        Margin_Edges, Box_W_Set, Box_W, E.Fit_Min, E.Fit_Max);
+                  end;
+               end if;
+            end;
+         end if;
+
+         --  Vertical margin collapsing. Defer the commit
+         --  when there is no top padding/border so the
+         --  parent's top margin can collapse-through with
+         --  its first child's top margin (CSS spec).
+         declare
+            Has_Top_Sep : constant Boolean :=
+              As_Item or else Inset_Edges.Top > 0.0;
+            Combined : constant Pixel_Type := Pending_With (Margin_Edges.Top);
+         begin
+            Collapse_Into (Margin_Edges.Top);
+            Block_Top_Y := Y + Combined;
+            Block_Left_X := Outer_Left + Margin_Edges.Left;
+            Panel_Width :=
+              (if Box_W_Set then Box_W
+               else Pixel_Type'Max
+                      (0.0,
+                       (Outer_Right - Outer_Left)
+                       - Margin_Edges.Left - Margin_Edges.Right));
+
+            declare
+               It : Item :=
+                 Make_Panel
+                   (Any_Part,
+                    (X      => Block_Left_X,
+                     Y      => Block_Top_Y,
+                     Width  => Panel_Width,
+                     Height => 0.0),
+                    0);
+               Box_Style : Resolved_Style := Panel_Style (Style, Border_Px);
+            begin
+               --  body's background is the canvas's.
+               if Node_Index = 1 then
+                  Box_Style.Background_Color := Default_Background;
+                  Box_Style.Background_Image := Default_Background_Image;
+               end if;
+               It.Has_Style_Override := True;
+               It.Style_Override := Intern (Box_Style);
+               Result.Items.Append (It);
+               Block_Item_Index := Natural (Result.Items.Last_Index);
+               if Style.Mask_Image.Kind = Url_Image then
+                  Result.Items.Append
+                    (Make_Image (Any_Part, (0.0, 0.0, 0.0, 0.0),
+                                 Adi.Image.Null_Image_Handle, 1));
+                  Masked.Append (Block_Item_Index);
+               end if;
+               if Style.Overflow_X /= Overflow_Visible
+                 or else Style.Overflow_Y /= Overflow_Visible
+               then
+                  Clips.Append
+                    (Clip_Entry'
+                       (Panel      => Block_Item_Index,
+                        Border     => Border_Px,
+                        Clip_X     => Style.Overflow_X /= Overflow_Visible,
+                        Clip_Y     => Style.Overflow_Y /= Overflow_Visible,
+                        First_Item => Block_Item_Index + 1,
+                        First_Link => Natural (Result.Links.Length) + 1,
+                        Parent     => Open_Clip,
+                        others     => <>));
+                  E.Clip_Index := Natural (Clips.Last_Index);
+                  Open_Clip := E.Clip_Index;
+               end if;
+               if Style.Position /= Static then
+                  Containing.Append
+                    (Containing_Block'
+                       (Panel  => Block_Item_Index,
+                        Border => Border_Px,
+                        DX     => Rel_DX,
+                        DY     => Rel_DY,
+                        Clip   => Open_Clip));
+                  E.Containing_Index := Natural (Containing.Last_Index);
+                  Open_Containing.Append (E.Containing_Index);
+               end if;
+            end;
+
+            if Has_Top_Sep then
+               Flush_Pending_Margin;
+               Y := Block_Top_Y + Inset_Edges.Top;
+            else
+               Pending_Tops.Append (Positive (Block_Item_Index));
+               --  Y stays put; first content commits via
+               --  Flush_Pending_Margin and the panel's Y
+               --  is rewritten to the committed Y at that
+               --  point.
+            end if;
+         end;
+
+         Block_Left := Outer_Left + Margin_Edges.Left + Inset_Edges.Left;
+         Block_Right :=
+           (if Box_W_Set then Block_Left_X + Box_W - Inset_Edges.Right
+            else Outer_Right - Margin_Edges.Right - Inset_Edges.Right);
+         Flow.Right_Inset :=
+           E.Prev_Right_Inset + Margin_Edges.Right + Inset_Edges.Right;
+         if Block_Right < Block_Left then
+            Block_Right := Block_Left;
+         end if;
+
+         X := Line_Start;
+         Current_Line_Align := Style.Text_Align;
+
+         Line_Base_H := Pixel_Type'Max
+           (1.0,
+            Measure_Line_Height
+              (Style,
+               Self.Content_Scale,
+               Root_Font_Px,
+               Content.Width,
+               Content.Height));
+         Line_Base_Ascent := Pixel_Type'Max
+           (1.0,
+            Measure_Ascent
+              (Style,
+               Self.Content_Scale,
+               Root_Font_Px,
+               Content.Width,
+               Content.Height));
+         Line_Base_Descent := Pixel_Type'Max
+           (0.0,
+            Measure_Descent
+              (Style,
+               Self.Content_Scale,
+               Root_Font_Px,
+               Content.Width,
+               Content.Height));
+         Current_Line_H := Line_Base_H;
+         Current_Line_Ascent := Line_Base_Ascent;
+         Current_Line_Descent := Line_Base_Descent;
+         Pending_Space := False;
+
+         if Tag = "li" then
+            Ordered_Number := Resolve_List_Item_Number (Node_Index, N.Attrs);
+            Resolve_List_Marker
+              (Style,
+               Ordered_Number,
+               Marker,
+               Marker_W,
+               Marker_H);
+
+            if Marker.Kind /= No_Marker then
+               Marker_Gap := Pixel_Type'Max (4.0, Local_Font_Size_Px (Style) * 0.35);
+
+               if Style.List_Style_Position = List_Outside then
+                  Marker_Gutter := Marker_W + Marker_Gap;
+                  Block_Left := Block_Left + Marker_Gutter;
+                  if Block_Right < Block_Left then
+                     Block_Right := Block_Left;
+                  end if;
+
+                  X := Line_Start;
+                  Flow.Pending_Markers.Append
+                    (Pending_Marker'
+                       (Marker => Marker,
+                        Width  => Marker_W,
+                        Height => Marker_H,
+                        Gap    => Marker_Gap,
+                        Left   => Block_Left,
+                        Style  => Style));
+               else
+                  Add_Inside_Marker_Run
+                    (Marker,
+                     Marker_W,
+                     Marker_H,
+                     Marker_Gap,
+                     Style);
+               end if;
+            end if;
+         end if;
+
+         if E.New_Context then
+            E.Outer_Floats := Flow.Floats;
+            Adi.HTML_Floats.Reset (Flow.Floats);
+         end if;
+      end Place_Block;
+
+      --  A block's end, once its content is laid out: its height, its
+      --  bottom margin, and the flow as it was around it.
+      procedure Close_Block
+        (E       : in out Element_State;
+         As_Item : Boolean)
+      with No_Inline
+      is
+         Margin_Edges     : Edge_Pixels renames E.Margin_Edges;
+         Inset_Edges      : Edge_Pixels renames E.Inset_Edges;
+         Box_W_Set        : Boolean renames E.Box_W_Set;
+         Box_W            : Pixel_Type renames E.Box_W;
+         Decl_Box_H       : Pixel_Type renames E.Decl_Box_H;
+         Min_Box_H        : Pixel_Type renames E.Min_Box_H;
+         Max_Box_H        : Pixel_Type renames E.Max_Box_H;
+         Box_Closed       : Boolean renames E.Box_Closed;
+         Block_Item_Index : Natural renames E.Block_Item_Index;
+         Block_Left_X     : Pixel_Type renames E.Block_Left_X;
+         Panel_Width      : Pixel_Type renames E.Panel_Width;
+         Clip_Index       : Natural renames E.Clip_Index;
+         Prev_Right_Inset : Pixel_Type renames E.Prev_Right_Inset;
+      begin
+         --  An item with no content of its own still
+         --  shows its marker.
+         if E.N.Tag_Name = "li" and then not Flow.Pending_Markers.Is_Empty then
+            Place_Pending_Markers;
+         end if;
+
+         if Has_Line_Content or else Pending_Space then
+            New_Line;
+         end if;
+
+         if E.List_Context_Pushed
+           and then Natural (List_Stack.Length) > 0
+         then
+            List_Stack.Delete_Last;
+         end if;
+
+         --  A context of its own grows to hold its floats,
+         --  and the floats around it are back.
+         if E.New_Context or else As_Item then
+            declare
+               Floats_End : constant Pixel_Type :=
+                 Adi.HTML_Floats.Bottom (Flow.Floats, Y);
+            begin
+               if Floats_End > Y then
+                  Flush_Pending_Margin;
+                  Y := Pixel_Type'Max (Y, Floats_End);
+               end if;
+            end;
+         end if;
+         if E.New_Context then
+            Flow.Floats := E.Outer_Floats;
+         end if;
+
+         --  A declared height or a height limit closes the
+         --  box: what is inside stays inside, and the box
+         --  is as tall as the limits make it.
+         --  A declared height or min-height closes the box:
+         --  what is inside stays inside. max-height alone
+         --  closes it only when it cuts the content short.
+         if E.Height_Set then
+            declare
+               Top : constant Pixel_Type :=
+                 Result.Items.Reference (Positive (Block_Item_Index)).Geometry.Y;
+               Auto_H : constant Pixel_Type :=
+                 Pixel_Type'Max (Y, Top + Inset_Edges.Top) - Top
+                 + Inset_Edges.Bottom;
+               H : Pixel_Type :=
+                 (if Decl_Box_H /= Pixel_Type'Last then Decl_Box_H else Auto_H);
+            begin
+               H := Pixel_Type'Min (H, Max_Box_H);
+               H := Pixel_Type'Max (H, Min_Box_H);
+               H := Pixel_Type'Max (H, Inset_Edges.Top + Inset_Edges.Bottom);
+               Box_Closed :=
+                 Decl_Box_H /= Pixel_Type'Last or else Min_Box_H > 0.0
+                 or else H /= Auto_H;
+               if Box_Closed then
+                  Flush_Pending_Margin;
+                  declare
+                     Final_Top : constant Pixel_Type :=
+                       Result.Items.Reference
+                         (Positive (Block_Item_Index)).Geometry.Y;
+                  begin
+                     Y := Final_Top + H - Inset_Edges.Bottom;
+                  end;
+               end if;
+            end;
+         end if;
+
+         declare
+            Has_Bot_Sep : constant Boolean :=
+              As_Item or else Box_Closed or else Inset_Edges.Bottom > 0.0;
+         begin
+            if Has_Bot_Sep then
+               --  Bottom padding/border anchors the box;
+               --  flush any descendant pending margin
+               --  and then add our padding.
+               Flush_Pending_Margin;
+               Y := Y + Inset_Edges.Bottom;
+               Set_Pending (Margin_Edges.Bottom);
+            else
+               --  No bottom separation: collapse-through.
+               --  Our bottom margin merges with whatever
+               --  the last child deferred.
+               Collapse_Into (Margin_Edges.Bottom);
+            end if;
+         end;
+
+         if Block_Item_Index > 0 then
+            declare
+               --  Re-read panel Y in case Flush_Pending_Margin
+               --  moved it after this block was added.
+               Final_Top : constant Pixel_Type :=
+                 Result.Items.Reference
+                   (Positive (Block_Item_Index)).Geometry.Y;
+               Block_Bottom_Y : constant Pixel_Type := Y;
+            begin
+               Result.Items.Reference (Positive (Block_Item_Index)).Geometry :=
+                 (X      => Block_Left_X,
+                  Y      => Final_Top,
+                  Width  => Panel_Width,
+                  Height => Pixel_Type'Max (0.0, Block_Bottom_Y - Final_Top));
+            end;
+         end if;
+
+         if E.Containing_Index > 0 then
+            Open_Containing.Delete_Last;
+         end if;
+         if Clip_Index > 0 then
+            Clips.Reference (Clip_Index).Last_Item := Natural (Result.Items.Length);
+            Clips.Reference (Clip_Index).Last_Link := Natural (Result.Links.Length);
+            Open_Clip := Clips (Clip_Index).Parent;
+         end if;
+
+         --  An empty block still spans its own insets, and
+         --  a sized one its width.
+         Flow.Extent :=
+           Pixel_Type'Max (Flow.Extent, Block_Left + Flow.Right_Inset);
+         if Box_W_Set then
+            Flow.Extent :=
+              Pixel_Type'Max
+                (Flow.Extent,
+                 Block_Left_X + Box_W + Margin_Edges.Right + Prev_Right_Inset);
+         end if;
+         Flow.Right_Inset := Prev_Right_Inset;
+         Block_Def_H := E.Prev_Def_H;
+         Block_Min_H := E.Prev_Min_H;
+         Flow.Open_Boxes := E.Outer_Boxes;
+
+         Block_Left := E.Prev_Block_Left;
+         Block_Right := E.Prev_Block_Right;
+         Current_Line_Align := E.Prev_Line_Align;
+
+         Line_Base_H := E.Prev_Base_H;
+         Line_Base_Ascent := E.Prev_Base_Ascent;
+         Line_Base_Descent := E.Prev_Base_Descent;
+         Current_Line_H := Line_Base_H;
+         Current_Line_Ascent := Line_Base_Ascent;
+         Current_Line_Descent := Line_Base_Descent;
+         X := Line_Start;
+         Pending_Space := False;
+      end Close_Block;
+
+      --  An element up to its content: its style and link; then, as it
+      --  is laid out, an absolutely positioned one queued, a relative
+      --  one's shift opened, an image, an svg or a rule added, or a
+      --  block opened. E.Step says what is left to do.
+      procedure Begin_Element
+        (E            : in out Element_State;
+         Node_Index   : Positive;
+         Parent_Style : Resolved_Style;
+         Active_Link  : String;
+         As_Item      : Boolean)
+      with No_Inline
+      is
+         N     : Node renames E.N;
+         Style : Resolved_Style renames E.Style;
+      begin
+         N := With_Generated (Self, Node_Index);
+         declare
+            Tag : constant String := To_String (N.Tag_Name);
+            Rules : constant Style_Rules := Element_Cascade_Rules (Self, Node_Index);
+         begin
+            Style := Resolve_Element_Style (Rules, Parent_Style, True);
+            E.Link_Href :=
+              (if Tag = "a" then N.Attrs.Href_Attr else To_Unbounded_String (Active_Link));
+            E.Outer_Link_Node := Link_Node;
+            E.Rel_Shift := 0;
+            if Tag = "a" then
+               Link_Node := Node_Index;
+            end if;
+            Cascade_Font_Size (Style, Parent_Style);
+            --  Keep separator space preceding a link outside the link run
+            --  so underline/click hit regions do not extend into that
+            --  left-side collapsed gap.
+            if Tag = "a" and then Pending_Space and then X > Line_Start then
+               Add_Text_Run (" ", "", Parent_Style);
+               Pending_Space := False;
+            end if;
+
+            --  An element of display: contents makes no box: its
+            --  children are laid out in its place.
+            if Style.Display = Display_Contents then
+               E.Step := Step_Contents;
+               return;
+            end if;
+
+            if Style.Display /= Display_None
+              and then Style.Position in Absolute | Fixed
+              and then not As_Item
+            then
+               Enqueue_Absolute
+                 (Node_Index, Parent_Style, Active_Link,
+                  Block_Level => Is_Block_Element (Tag, Rules, Style),
+                  Fixed       => Style.Position = Fixed);
+               E.Step := Step_Done;
+               return;
+            end if;
+
+            --  A float leaves the flow, which goes on beside it. A
+            --  flex or grid item does not float.
+            if Style.Display /= Display_None
+              and then Style.Float_Mode /= Float_None
+              and then not As_Item
+            then
+               E.Step := Step_Float;
+               return;
+            end if;
+
+            --  A relatively positioned element lays out where it
+            --  would, then moves by its offset with all it holds.
+            if Style.Position = Relative then
+               declare
+                  Font : constant Pixel_Type := Local_Font_Size_Px (Style);
+                  Of_W : constant Pixel_Type := Block_Width;
+                  Of_H : constant Pixel_Type := Pixel_Type'Max (0.0, Block_Def_H);
+                  function Px (V : Inset_Value; Of_Size : Pixel_Type) return Pixel_Type is
+                    (if V.Kind = Fixed
+                       and then (not Adi.CSS_Calc.Has_Percent (V.Length) or else Of_Size > 0.0)
+                     then Local_Length_To_Px (V.Length, Of_Size, Font)
+                     else 0.0);
+               begin
+                  Shifts.Append
+                    (Shift_Entry'
+                       (DX         =>
+                          (if Style.Left.Kind = Fixed then Px (Style.Left, Of_W)
+                           else -Px (Style.Right, Of_W)),
+                        DY         =>
+                          (if Style.Top.Kind = Fixed then Px (Style.Top, Of_H)
+                           else -Px (Style.Bottom, Of_H)),
+                        First_Item => Natural (Result.Items.Length) + 1,
+                        First_Link => Natural (Result.Links.Length) + 1,
+                        Parent     => Open_Shift,
+                        others     => <>));
+                  E.Rel_Shift := Natural (Shifts.Last_Index);
+                  Open_Shift := E.Rel_Shift;
+                  Rel_DX := Rel_DX + Shifts (E.Rel_Shift).DX;
+                  Rel_DY := Rel_DY + Shifts (E.Rel_Shift).DY;
+               end;
+            end if;
+
+            --  A caption of the table being measured for its widest
+            --  content does not widen it.
+            if Style.Display = Display_None
+              or else (Style.Display = Table_Caption
+                       and then Captionless /= 0 and then N.Parent = Captionless)
+            then
+               null;
+
+            elsif Tag = "img" then
+               declare
+                  Link_Href : constant String := To_String (E.Link_Href);
+                  Src : constant String := To_String (N.Attrs.Src_Attr);
+                  Alt : constant String := To_String (N.Attrs.Alt_Attr);
+                  Img : constant Adi.Image.Image_Handle := Resolve_Image (Self, Src);
+                  W   : Pixel_Type := 0.0;
+                  H   : Pixel_Type := 0.0;
+               begin
+                  if Adi.Image.Is_Valid (Img) then
+                     Adi.Image.Get_Size (Img, W, H);
+                     W := W * Pixel_Type'Max (0.01, Self.Content_Scale);
+                     H := H * Pixel_Type'Max (0.01, Self.Content_Scale);
+                  elsif Src'Length > 0 then
+                     Unloaded_Images.Append (To_Unbounded_String (Src));
+                  end if;
+
+                  Resolve_Image_Run_Size (Style, W, H);
+
+                  if W > 0.0 then
+                     Add_Image_Run (Img, W, H, Link_Href, Style);
+                  elsif Alt'Length > 0 then
+                     Add_Text_Run (Alt, Link_Href, Style);
+                  end if;
+
+                  Pending_Space := True;
+                  Flow.Space_Breaks := Wrap_Allowed (Style);
+               end;
+
+            elsif Tag = "svg" then
+               declare
+                  Link_Href : constant String := To_String (E.Link_Href);
+                  Src : constant String := To_String (N.Attrs.Svg_Source_Attr);
+                  Img : constant Adi.Image.Image_Handle :=
+                    Resolve_Inline_SVG (Self, Src, Current_Color_Of (Style));
+                  W   : Pixel_Type := 0.0;
+                  H   : Pixel_Type := 0.0;
+               begin
+                  if Adi.Image.Is_Valid (Img) then
+                     Adi.Image.Get_Size (Img, W, H);
+                     W := W * Pixel_Type'Max (0.01, Self.Content_Scale);
+                     H := H * Pixel_Type'Max (0.01, Self.Content_Scale);
+                  end if;
+
+                  Resolve_Image_Run_Size (Style, W, H);
+
+                  if W > 0.0 then
+                     Add_Image_Run (Img, W, H, Link_Href, Style);
+                  end if;
+
+                  Pending_Space := True;
+                  Flow.Space_Breaks := Wrap_Allowed (Style);
+               end;
+
+            elsif Tag = "hr" then
+               Add_Horizontal_Rule (Style);
+
+            else
+               --  A flex or grid item is a block whatever its tag,
+               --  and its margins do not collapse with what is
+               --  inside it.
+               E.Step := Step_Box;
+               E.Block_Flow := As_Item or else Is_Block_Element (Tag, Rules, Style);
+               E.Prev_Right_Inset := Flow.Right_Inset;
+               E.Prev_Base_H := Line_Base_H;
+               E.Prev_Base_Ascent := Line_Base_Ascent;
+               E.Prev_Base_Descent := Line_Base_Descent;
+               E.Prev_Block_Left := Block_Left;
+               E.Prev_Block_Right := Block_Right;
+               E.Outer_Left := Block_Left;
+               E.Outer_Right := Block_Right;
+               E.New_Context :=
+                 not As_Item
+                 and then (Node_Index = 1
+                           or else Style.Overflow_X /= Overflow_Visible
+                           or else Style.Overflow_Y /= Overflow_Visible
+                           or else Style.Display in Flex | Inline_Flex | Grid | Inline_Grid
+                                                  | Table | Inline_Table);
+               E.Prev_Line_Align := Current_Line_Align;
+               E.Local_Container_W :=
+                 (if As_Item and then Flow.Item_Base >= 0.0
+                  then Flow.Item_Base else Block_Width);
+               E.Prev_Def_H := Block_Def_H;
+               E.Prev_Min_H := Block_Min_H;
+               if E.Block_Flow then
+                  Open_Block (E, Node_Index, As_Item);
+               end if;
+            end if;
+         end;
+      end Begin_Element;
+
+      --  An element's end: its relative shift closed, the link around it
+      --  back.
+      procedure End_Element (E : in out Element_State) with No_Inline is
+      begin
+         if E.Rel_Shift > 0 then
+            declare
+               S : Shift_Entry renames Shifts.Reference (E.Rel_Shift);
+            begin
+               S.Last_Item := Natural (Result.Items.Length);
+               S.Last_Link := Natural (Result.Links.Length);
+               S.Closed := True;
+               Open_Shift := S.Parent;
+               Rel_DX := Rel_DX - S.DX;
+               Rel_DY := Rel_DY - S.DY;
+            end;
+         end if;
+         Link_Node := E.Outer_Link_Node;
+      end End_Element;
+
+      function Is_Element (Node_Index : Positive) return Boolean is
+        (Self.Nodes (Node_Index).Kind = Element_Node)
+      with No_Inline;
+
+      --  The recursion over the page's nesting: each element's state is
+      --  on the heap and its steps in the helpers above, whose frames are
+      --  gone before its content is laid out.
+      procedure Layout_Node
+        (Node_Index   : Positive;
+         Parent_Style : Resolved_Style;
+         Active_Link  : String;
+         As_Item      : Boolean := False)
+      is
+         E : Element_State_Access;
+      begin
+         if not Is_Element (Node_Index) then
+            Lay_Out_Leaf (Node_Index, Parent_Style, Active_Link);
+            return;
+         end if;
+
+         E := new Element_State;
+         Begin_Element (E.all, Node_Index, Parent_Style, Active_Link, As_Item);
+         case E.Step is
+            when Step_Done =>
+               null;
+
+            when Step_Contents =>
+               for K in 1 .. Natural (E.N.Children.Length) loop
+                  if E.N.Children.Element (K) > 0 then
+                     Layout_Node (E.N.Children.Element (K), E.Style, To_String (E.Link_Href));
+                  end if;
+               end loop;
+
+            when Step_Float =>
+               Lay_Out_Float (Node_Index, E.N, E.Style, Parent_Style, Active_Link);
+
+            when Step_Box =>
+               if E.Block_Flow then
+                  if E.Measure_Table then
+                     Table_Content_Widths
+                       (E.N, Node_Index, Parent_Style, E.Margin_Edges,
+                        E.Local_Container_W, E.Fit_Min, E.Fit_Max);
+                  end if;
+                  Place_Block (E.all, Node_Index, As_Item);
+               end if;
+
+               if E.Block_Flow and then E.Style.Display in Flex | Inline_Flex then
+                  Layout_Flex_Container (E.N, E.Style, To_String (E.Link_Href));
+               elsif E.Block_Flow and then E.Style.Display in Grid | Inline_Grid then
+                  Layout_Grid_Container (E.N, E.Style, To_String (E.Link_Href));
+               elsif E.Block_Flow and then E.N.Tag_Name = "table" then
+                  Layout_Table_Container (E.N, E.Style, To_String (E.Link_Href));
+               elsif E.Block_Flow then
+                  for K in 1 .. Natural (E.N.Children.Length) loop
+                     if E.N.Children.Element (K) > 0 then
+                        Layout_Node (E.N.Children.Element (K), E.Style, To_String (E.Link_Href));
+                     end if;
+                  end loop;
+               else
+                  Layout_Inline_Element
+                    (E.N, E.Style, Parent_Style, To_String (E.Link_Href), Active_Link);
+               end if;
+
+               if E.Block_Flow then
+                  Close_Block (E.all, As_Item);
+               end if;
+         end case;
+         End_Element (E.all);
+         Free (E);
+      exception
+         when others =>
+            Free (E);
+            raise;
       end Layout_Node;
 
       --  Lays out each absolutely positioned element against its
@@ -8492,7 +9165,6 @@ package body Adi.Widget.Html_View is
       --  the widget's own box, which is not part of the document.
       Result.Items.Append
         (Make_Panel (Main_Part, (0.0, 0.0, 0.0, 0.0), 0));
-
 
       if not Has_Visible_Area (Content) then
          return;
@@ -8872,7 +9544,6 @@ package body Adi.Widget.Html_View is
       end;
       end;
    end Layout_And_Build;
-
 
    function Create return Html_View_Access is
       Result : constant Html_View_Access := new Html_View;

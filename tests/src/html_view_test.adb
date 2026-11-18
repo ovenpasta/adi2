@@ -493,14 +493,13 @@ procedure Html_View_Test is
       W : constant Adi.Widget.Html_View.Html_View_Handle :=
         Adi.Widget.Html_View.Create_Handle;
       Depth : constant := 50_000;
-      Tag   : constant String := "<div>";
-      Open  : constant String (1 .. 5 * Depth) :=
-        [for I in 1 .. 5 * Depth => Tag ((I - 1) mod 5 + 1)];
+      --  Page-sized inputs, on the heap.
+      Open  : constant Unbounded_String := Depth * "<div>";
    begin
       Put_Line ("Test: deep nesting is bounded");
       Adi.Widget.Set_Geometry
         (+W, (X => 0.0, Y => 0.0, Width => 400.0, Height => 200.0));
-      Adi.Widget.Html_View.Set_HTML (W, Open & "deepest" & "<p>sibling</p>");
+      Adi.Widget.Html_View.Set_HTML (W, To_String (Open & "deepest" & "<p>sibling</p>"));
       Adi.Widget.Build_Items (+W);
       Assert (Find_Text_Item_Index (W, "deepest") > 0, "the deepest text shows");
       Assert (Find_Text_Item_Index (W, "sibling") > 0, "and what follows it");
@@ -508,13 +507,13 @@ procedure Html_View_Test is
       --  A large document, set twice: what layout keeps per element is
       --  built for it each time without exhausting the stack.
       declare
-         Para : constant String := "<p>x</p>";
-         Many : constant String (1 .. Para'Length * 20_000) :=
-           [for I in 1 .. Para'Length * 20_000 => Para ((I - 1) mod Para'Length + 1)];
+         Many : constant Unbounded_String := 20_000 * "<p>x</p>";
       begin
-         Adi.Widget.Html_View.Set_HTML (W, "<style>p { color: red; }</style>" & Many & "<p>last</p>");
+         Adi.Widget.Html_View.Set_HTML
+           (W, To_String ("<style>p { color: red; }</style>" & Many & "<p>last</p>"));
          Adi.Widget.Build_Items (+W);
-         Adi.Widget.Html_View.Set_HTML (W, "<style>p { color: red; }</style>" & Many & "<p>end</p>");
+         Adi.Widget.Html_View.Set_HTML
+           (W, To_String ("<style>p { color: red; }</style>" & Many & "<p>end</p>"));
          Adi.Widget.Build_Items (+W);
          Assert (Adi.Widget.Get_Scroll_Max_Offset_Y (+W) > 100_000.0,
                  "a large document is laid out a second time");
@@ -523,12 +522,8 @@ procedure Html_View_Test is
       --  A closing tag for an element left unopened past the cap closes
       --  nothing that is open: what follows stays as deep as it was.
       declare
-         Open  : constant String := "<div style='padding-left: 1px'>";
-         Close : constant String := "</div>";
-         Opens : constant String (1 .. Open'Length * 300) :=
-           [for I in 1 .. Open'Length * 300 => Open ((I - 1) mod Open'Length + 1)];
-         Closes : constant String (1 .. Close'Length * 44) :=
-           [for I in 1 .. Close'Length * 44 => Close ((I - 1) mod Close'Length + 1)];
+         Opens  : constant String := To_String (300 * "<div style='padding-left: 1px'>");
+         Closes : constant String := To_String (44 * "</div>");
       begin
          Adi.Widget.Html_View.Set_HTML (W, Opens & "<p>deeptext</p>" & Closes & "<p>midtext</p>");
          Adi.Widget.Build_Items (+W);
@@ -543,9 +538,7 @@ procedure Html_View_Test is
       --  An element past the cap is closed with what closes its open
       --  ancestors: a later element of its name opens and closes as usual.
       declare
-         Open  : constant String := "<div style='padding-left: 1px'>";
-         Opens : constant String (1 .. Open'Length * 300) :=
-           [for I in 1 .. Open'Length * 300 => Open ((I - 1) mod Open'Length + 1)];
+         Opens : constant String := To_String (300 * "<div style='padding-left: 1px'>");
       begin
          Adi.Widget.Html_View.Set_HTML
            (W, "<p>firsttext</p><section>" & Opens & "<p>deeptext</p></section>"
@@ -560,12 +553,8 @@ procedure Html_View_Test is
       --  A closing tag past the cap closes the unopened elements inside
       --  the one it names, and still nothing open.
       declare
-         Open  : constant String := "<div style='padding-left: 1px'>";
-         Close : constant String := "</div>";
-         Opens : constant String (1 .. Open'Length * 300) :=
-           [for I in 1 .. Open'Length * 300 => Open ((I - 1) mod Open'Length + 1)];
-         Closes : constant String (1 .. Close'Length * 44) :=
-           [for I in 1 .. Close'Length * 44 => Close ((I - 1) mod Close'Length + 1)];
+         Opens  : constant String := To_String (300 * "<div style='padding-left: 1px'>");
+         Closes : constant String := To_String (44 * "</div>");
       begin
          Adi.Widget.Html_View.Set_HTML
            (W, Opens & "<p>deeptext</p><span><i>" & Closes & "<p>midtext</p>");
@@ -578,13 +567,11 @@ procedure Html_View_Test is
 
       --  Unmatched closing tags in bulk parse in linear time.
       declare
-         Stray : constant String := "</x>";
-         Many  : constant String (1 .. Stray'Length * 100_000) :=
-           [for I in 1 .. Stray'Length * 100_000 => Stray ((I - 1) mod Stray'Length + 1)];
+         Many  : constant Unbounded_String := 100_000 * "</x>";
          Started : constant Ada.Calendar.Time := Ada.Calendar.Clock;
          use type Ada.Calendar.Time;
       begin
-         Adi.Widget.Html_View.Set_HTML (W, "<div><p>a</p>" & Many & "<p>strayend</p></div>");
+         Adi.Widget.Html_View.Set_HTML (W, To_String ("<div><p>a</p>" & Many & "<p>strayend</p></div>"));
          Assert (Ada.Calendar.Clock - Started < 5.0, "100k stray closing tags parse quickly");
       end;
       New_Line;
@@ -3283,12 +3270,13 @@ procedure Html_View_Test is
                  & Adi.Widget.Html_View.Testing.Derived_Image_Count (W)'Image);
       end;
       declare
-         Pad  : constant String (1 .. 2 ** 20) := [others => ' '];
+         Pad  : constant Unbounded_String := 2 ** 20 * ' ';
          Page : Unbounded_String;
       begin
          for K in 1 .. 12 loop
-            Append (Page, "<svg width='4' height='4'><rect width='4' height='" & K'Image & "'/>"
-                    & Pad & "</svg>");
+            Append (Page, "<svg width='4' height='4'><rect width='4' height='" & K'Image & "'/>");
+            Append (Page, Pad);
+            Append (Page, "</svg>");
          end loop;
          Adi.Widget.Html_View.Set_HTML (W, To_String (Page));
          Adi.Widget.Build_Items (+W);
@@ -3318,11 +3306,16 @@ procedure Html_View_Test is
       W : constant Adi.Widget.Html_View.Html_View_Handle :=
         Adi.Widget.Html_View.Create_Handle;
 
+      --  The page is built on the heap: a test's CSS may be a megabyte.
       procedure Load (CSS, Body_HTML : String) is
+         Page : Unbounded_String := To_Unbounded_String
+           ("<style>body { margin: 0; font-size: 16px; line-height: 1.0; } p { margin: 0; }"
+            & " .box { height: 5px; }");
       begin
-         Adi.Widget.Html_View.Set_HTML
-           (W, "<style>body { margin: 0; font-size: 16px; line-height: 1.0; } p { margin: 0; }"
-               & " .box { height: 5px; }" & CSS & "</style>" & Body_HTML);
+         Append (Page, CSS);
+         Append (Page, "</style>");
+         Append (Page, Body_HTML);
+         Adi.Widget.Html_View.Set_HTML (W, To_String (Page));
          Adi.Widget.Build_Items (+W);
       end Load;
 
@@ -3531,12 +3524,12 @@ procedure Html_View_Test is
       --  A declaration naming a long value many times: replacing stops
       --  at the length cap, and the declaration is unset.
       declare
-         Long : constant String (1 .. 60_000) := [others => 'x'];
+         Long : constant Unbounded_String := 60_000 * 'x';
          Refs : Unbounded_String;
          Values : Adi.CSS_Parser.Custom_Property_Maps.Map;
          Fits   : Boolean;
       begin
-         Values.Include ("--a", To_Unbounded_String (Long));
+         Values.Include ("--a", Long);
          Values.Include ("--s", To_Unbounded_String ("7px"));
          Assert (Adi.CSS_Parser.Substitute_Vars ("var(--s) var(--s, 1px)", Values, Fits) = "7px 7px"
                  and then Fits, "a short replacement fits");
@@ -3557,8 +3550,9 @@ procedure Html_View_Test is
          for K in 1 .. 10_000 loop
             Append (Refs, "var(--a)");
          end loop;
-         Load (".w { --a: " & Long & "; --w: 30px; width: 20px; width: " & To_String (Refs)
-               & "; background: rgb(4, 5, 6); } .v { width: var(--w); background: rgb(7, 8, 9); }",
+         Load (To_String
+                 (".w { --a: " & Long & "; --w: 30px; width: 20px; width: " & Refs
+                  & "; background: rgb(4, 5, 6); } .v { width: var(--w); background: rgb(7, 8, 9); }"),
                "<div class='w box'><div class='v box'></div></div>");
          Assert (Near (Panel (4, 5, 6).Width, 600.0),
                  "a declaration replaced past the cap is unset:" & Panel (4, 5, 6).Width'Image);
@@ -3567,8 +3561,8 @@ procedure Html_View_Test is
 
       --  Many names each resolving long: the set stops at its byte cap.
       declare
-         Long : constant String (1 .. 60_000) := [others => 'x'];
-         CSS  : Unbounded_String := To_Unbounded_String (".w { --a: " & Long & ";");
+         Long : constant String := To_String (60_000 * 'x');
+         CSS  : Unbounded_String := ".w { --a: " & To_Unbounded_String (Long) & ";";
       begin
          for K in 1 .. 30 loop
             Append (CSS, " --b" & K'Image (2 .. K'Image'Last) & ": var(--a);");
@@ -3584,12 +3578,14 @@ procedure Html_View_Test is
       --  it: the document's sets stop at their total budget, and those
       --  past it share their parent's.
       declare
-         Long : constant String (1 .. 60_000) := [others => 'x'];
+         Long : constant String := To_String (60_000 * 'x');
          CSS  : Unbounded_String := To_Unbounded_String (":root {");
          Page : Unbounded_String;
       begin
          for K in 1 .. 16 loop
-            Append (CSS, " --a" & K'Image (2 .. K'Image'Last) & ": " & Long & ";");
+            Append (CSS, " --a" & K'Image (2 .. K'Image'Last) & ": ");
+            Append (CSS, Long);
+            Append (CSS, ";");
          end loop;
          Append (CSS, " } .w { width: var(--x, 33px); background: rgb(4, 5, 6); }");
          for K in 1 .. 100 loop

@@ -35,7 +35,8 @@ Page-sized or input-sized data never lives on the primary stack, which holds a f
 - No local array sized by an input count: use `Adi.Heap_Arrays`.
 - No `Ada.Containers.Bounded_*` or `Ada.Strings.Bounded` for input: they hold their capacity inline. A capped one is `Adi.Capped`, on the heap.
 - A function may return a page-sized `String` only because GNAT returns it on the secondary stack, which grows on the heap on native targets; not in a unit whose header says its secondary stack is fixed.
-- Recursion over input nesting is capped by a named limit.
+- Recursion over input nesting is capped by a named limit. A level keeps on the heap (or as an `Adi.Resolved_Styles` handle) what it holds across the recursion, and does its other work in `No_Inline` helpers that return before it recurses.
+- Instances and access types live at library level, not in a recursive routine or the one enclosing it.
 
 Everything is compiled with `-fstack-check`, so an overflow raises `Storage_Error`. `tools/stack_usage.py` checks the hostile-input units for new dynamic and oversized frames ([build](build.md#stack-usage)).
 

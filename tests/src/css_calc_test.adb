@@ -1,5 +1,6 @@
 pragma Ada_2022;
 
+with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Adi.CSS_Calc;   use Adi.CSS_Calc;
 with Adi.CSS_Styles; use Adi.CSS_Styles;
 with Test_Support;   use Test_Support;
@@ -49,6 +50,18 @@ procedure Css_Calc_Test is
    begin
       Assert (not Parse (Text, L), Text & " is refused");
    end Refused;
+
+   --  Before, Unit N times, After; built on the heap, as a page's text
+   --  is.
+   function Run (Before, Unit : String; N : Natural; After : String) return String is
+      R : Unbounded_String := To_Unbounded_String (Before);
+   begin
+      for K in 1 .. N loop
+         Append (R, Unit);
+      end loop;
+      Append (R, After);
+      return To_String (R);
+   end Run;
 
 begin
    Start_Suite ("CSS Calc Test");
@@ -206,6 +219,34 @@ begin
    begin
       Refused ("calc(" & Chain (200) & ")");
       Is_Kept ("calc(" & Chain (20) & ")", 20.0 + 80.0);
+
+      --  The longest chain Max_Expression_Nodes allows, 4 nodes a link:
+      --  its tree is as deep as it has links twice over, and is
+      --  folded, keyed, evaluated and printed by recursion.
+      declare
+         Links : constant := (Max_Expression_Nodes + 1) / 4;
+         L     : Length_Value;
+      begin
+         Is_Kept ("calc(" & Chain (Links) & ")", Float (Links) * 5.0);
+         Refused ("calc(" & Chain (Links + 1) & ")");
+         L := Read ("calc(" & Chain (Links) & ")");
+         --  "calc", each "1px" and "1%", and each "(... + ...)".
+         Assert (Image (L)'Length = 4 + Links * 5 + (2 * Links - 1) * 5,
+                 "and printed whole:" & Image (L)'Length'Image);
+      end;
+   end;
+
+   Section ("page-sized input");
+   declare
+      L : Length_Value;
+   begin
+      Assert (not Parse (Run ("calc(", "1", 4_000_000, "px)"), L),
+              "a number four million digits long is refused");
+      Assert (Parse (Run ("calc(.", "0", 4_000_000, "1px)"), L)
+              and then L.Unit = Px and then L.Amount = 0.0,
+              "four million decimals fold to a length");
+      Assert (not Parse (Run ("calc(", "a", 4_000_000, "(1px))"), L),
+              "a function name four million letters long is refused");
    end;
 
    Finish;

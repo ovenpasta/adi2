@@ -444,6 +444,36 @@ begin
       Check (not Raised, "and needs no more stack than a small one");
    end;
 
+   --  Page-sized headers, attributes, addresses and messages are read
+   --  without copying them onto the stack.
+   declare
+      function Run (Before, Unit : String; N : Natural; After : String) return String is
+         R : Ada.Strings.Unbounded.Unbounded_String :=
+           Ada.Strings.Unbounded.To_Unbounded_String (Before);
+      begin
+         for K in 1 .. N loop
+            Ada.Strings.Unbounded.Append (R, Unit);
+         end loop;
+         Ada.Strings.Unbounded.Append (R, After);
+         return Ada.Strings.Unbounded.To_String (R);
+      end Run;
+
+      Size : constant := 8 * 2**20;
+   begin
+      Check (Charset_Of (Run ("text/html; charset=", "x", Size, ""))'Length = Size,
+             "an 8 MiB charset is read");
+      Check (Image_Pixels (Run ("<svg ", "w", 65_000, "='1' width='2' height='3'/>"), SVG) = 6,
+             "an attribute name of 65,000 characters is read past");
+      Check (Message_Page ("Title", Run ("", "a", Size, ""))'Length > Size,
+             "an 8 MiB message is wrapped");
+      Check (Resolve ("http://a/", Run ("", "a", Size, "")) = "",
+             "an 8 MiB reference resolves to nothing");
+      Check (From_Input (Run ("", "a", Size, "")) = "",
+             "and 8 MiB typed resolves to nothing");
+      Check (Host_Of (Run ("http://u@", "h", Max_Length - 20, "./")) /= "",
+             "a host as long as a URL may be is read");
+   end;
+
    Put_Line ("Results:" & Passed'Image & " passed," & Failed'Image & " failed");
    if Failed > 0 then
       Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);

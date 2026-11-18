@@ -8,6 +8,7 @@ with Ada.Containers.Indefinite_Hashed_Maps;
 with Ada.Float_Text_IO;
 with Ada.Strings.Fixed;
 with Ada.Strings.Hash;
+with Ada.Strings.Unbounded;
 with Ada.Unchecked_Conversion;
 with Interfaces;
 
@@ -23,11 +24,6 @@ package body Adi.CSS_Calc is
 
    Nodes : Node_Vectors.Vector;
    Roots : Root_Maps.Map;
-
-   --  One expression's bounds: past them it is refused, which keeps its
-   --  evaluation's recursion shallow.
-   Max_Expression_Nodes : constant := 256;
-   Max_Depth            : constant := 32;
 
    function Node_Count return Natural is (Natural (Nodes.Length));
 
@@ -185,34 +181,73 @@ package body Adi.CSS_Calc is
       return Trimmed (F'Image);
    end Number_Image;
 
-   function Infix (Tree : Node_Vectors.Vector; I : Positive) return String is
+   --  The tree at I in CSS, appended to Text. Built on the heap: a tree
+   --  is as deep as it has nodes.
+   procedure Append_Infix
+     (Text : in out Ada.Strings.Unbounded.Unbounded_String;
+      Tree : Node_Vectors.Vector;
+      I    : Positive)
+   is
+      use Ada.Strings.Unbounded;
       N : constant Node := Tree (I);
    begin
       case N.Kind is
-         when Leaf   => return Number_Image (N.Value) & Unit_Suffix (N.Unit);
-         when Number => return Number_Image (N.Value);
-         when Min    => return "min(" & Infix (Tree, N.Left) & ", " & Infix (Tree, N.Right) & ")";
-         when Max    => return "max(" & Infix (Tree, N.Left) & ", " & Infix (Tree, N.Right) & ")";
+         when Leaf =>
+            Append (Text, Number_Image (N.Value));
+            Append (Text, Unit_Suffix (N.Unit));
+         when Number =>
+            Append (Text, Number_Image (N.Value));
+         when Min | Max =>
+            Append (Text, (if N.Kind = Min then "min(" else "max("));
+            Append_Infix (Text, Tree, N.Left);
+            Append (Text, ", ");
+            Append_Infix (Text, Tree, N.Right);
+            Append (Text, ')');
          when Add | Sub | Mul | Div =>
-            return "(" & Infix (Tree, N.Left)
-              & (case N.Kind is
-                    when Add => " + ", when Sub => " - ", when Mul => " * ", when others => " / ")
-              & Infix (Tree, N.Right) & ")";
+            Append (Text, '(');
+            Append_Infix (Text, Tree, N.Left);
+            Append (Text, (case N.Kind is
+                              when Add => " + ", when Sub => " - ", when Mul => " * ",
+                              when others => " / "));
+            Append_Infix (Text, Tree, N.Right);
+            Append (Text, ')');
       end case;
-   end Infix;
+   end Append_Infix;
 
-   --  What tells two trees apart: every number to its last bit.
-   function Key (Tree : Node_Vectors.Vector; I : Positive) return String is
+   --  What tells two trees apart: every number to its last bit; appended
+   --  to Text.
+   procedure Append_Key
+     (Text : in out Ada.Strings.Unbounded.Unbounded_String;
+      Tree : Node_Vectors.Vector;
+      I    : Positive)
+   is
+      use Ada.Strings.Unbounded;
       function Bits is new Ada.Unchecked_Conversion (Float, Interfaces.Unsigned_32);
       N : constant Node := Tree (I);
    begin
       case N.Kind is
-         when Leaf   => return "L" & Plain_Unit'Pos (N.Unit)'Image & Bits (N.Value)'Image;
-         when Number => return "N" & Bits (N.Value)'Image;
+         when Leaf =>
+            Append (Text, 'L');
+            Append (Text, Plain_Unit'Pos (N.Unit)'Image);
+            Append (Text, Bits (N.Value)'Image);
+         when Number =>
+            Append (Text, 'N');
+            Append (Text, Bits (N.Value)'Image);
          when others =>
-            return Node_Kind'Pos (N.Kind)'Image & "(" & Key (Tree, N.Left) & ","
-              & Key (Tree, N.Right) & ")";
+            Append (Text, Node_Kind'Pos (N.Kind)'Image);
+            Append (Text, '(');
+            Append_Key (Text, Tree, N.Left);
+            Append (Text, ',');
+            Append_Key (Text, Tree, N.Right);
+            Append (Text, ')');
       end case;
+   end Append_Key;
+
+   function Key (Tree : Node_Vectors.Vector; I : Positive) return String is
+      Text : Ada.Strings.Unbounded.Unbounded_String;
+   begin
+      Append_Key (Text, Tree, I);
+      return Ada.Strings.Unbounded.To_String (Text);
    end Key;
 
    function Valid_Id (L : Length_Value) return Natural is
@@ -233,10 +268,16 @@ package body Adi.CSS_Calc is
          return "calc(0px)";
       end if;
       declare
-         Text : constant String := Infix (Nodes, Valid_Id (L));
+         use Ada.Strings.Unbounded;
+         Text : Unbounded_String := To_Unbounded_String ("calc");
       begin
+         Append_Infix (Text, Nodes, Valid_Id (L));
          --  A sum is already parenthesised.
-         return (if Text (Text'First) = '(' then "calc" & Text else "calc(" & Text & ")");
+         if Element (Text, 5) /= '(' then
+            Insert (Text, 5, "(");
+            Append (Text, ')');
+         end if;
+         return To_String (Text);
       end;
    end Image;
 
@@ -322,7 +363,8 @@ package body Adi.CSS_Calc is
             raise Program_Error;
       end case;
       if Natural (A.Tree.Length) + Natural (B.Tree.Length) + 1 > Max_Expression_Nodes then
-         raise Constraint_Error with "calc(): an expression past 256 nodes";
+         raise Constraint_Error with
+           "calc(): an expression past" & Natural'Image (Max_Expression_Nodes) & " nodes";
       end if;
       for N of B.Tree loop
          E.Tree.Append
@@ -481,15 +523,18 @@ package body Adi.CSS_Calc is
          end if;
 
          declare
-            Image : constant String := S (Start .. P - 1);
+            use Ada.Strings.Unbounded;
+            Image : Unbounded_String := To_Unbounded_String (S (Start .. P - 1));
          begin
             --  Float'Value wants digits on both sides of a point.
-            Value := Float'Value
-              ((if Image (Image'First) = '.' then "0" & Image
-                elsif Image'Length > 1 and then Image (Image'First) in '+' | '-'
-                  and then Image (Image'First + 1) = '.'
-                then Image (Image'First) & "0" & Image (Image'First + 1 .. Image'Last)
-                else Image));
+            if Element (Image, 1) = '.' then
+               Insert (Image, 1, "0");
+            elsif Length (Image) > 1 and then Element (Image, 1) in '+' | '-'
+              and then Element (Image, 2) = '.'
+            then
+               Insert (Image, 2, "0");
+            end if;
+            Value := Float'Value (To_String (Image));
             if not Value'Valid then
                raise Refused;
             end if;
@@ -528,7 +573,7 @@ package body Adi.CSS_Calc is
          end if;
 
          Depth := Depth + 1;
-         if Depth > Max_Depth then
+         if Depth > Max_Expression_Depth then
             raise Refused;
          end if;
          if S (P) = '(' then
@@ -545,7 +590,7 @@ package body Adi.CSS_Calc is
                   raise Refused;
                end if;
                declare
-                  Name : constant String := S (Name_Start .. P - 1);
+                  Name : String renames S (Name_Start .. P - 1);
                begin
                   P := P + 1;
                   if Name = "calc" then

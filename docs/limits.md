@@ -47,6 +47,20 @@ holds the authoritative value and comment
 | `Max_Grid_Row_Spans` | 128 | rows past their first a grid's items span together (one-row items cost nothing), the slowest grid within it laying out in about a second | the item spans one row |
 | `Max_Grid_Columns` | 1,024 | a grid's columns | read as it |
 
+## `Adi.CSS_Calc`
+
+| Constant | Value | Bounds | Past it |
+|----------|-------|--------|---------|
+| `Max_Nodes` | 2²⁰ | nodes the shared expression table holds | `Calc` and `Parse` refuse |
+| `Max_Expression_Nodes` | 256 | nodes one expression holds, and so the depth of the recursion over it | refused |
+| `Max_Expression_Depth` | 32 | parentheses and functions one inside another | refused |
+
+## `Adi.CSS_Media`
+
+| Constant | Value | Bounds | Past it |
+|----------|-------|--------|---------|
+| `Max_Nesting` | 16 | `@media` and `@layer` blocks one inside another; parentheses in a media query | the block is dropped; the query does not hold |
+
 ## `Adi.Layout_Util`
 
 | Constant | Value | Bounds | Past it |
@@ -81,4 +95,5 @@ holds the authoritative value and comment
 | `Browser_Net.Reach_Timeout` | 8 s | resolving, connecting, handshaking | times out |
 | `Browser_Net.Max_Idle_Connections` | 16 | idle connections kept | closed |
 | `Browser_Net.Idle_Seconds` | 30 s | how long one is kept | closed |
+| `Browser_Net.Worker_Stack_Size` | 1 MiB | a fetching task's stack; a fetch takes about 200 KiB | the fetch fails |
 | `Browser_URLs.Max_Length` | 8,192 | a URL's characters | resolves to `""` |

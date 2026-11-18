@@ -33,13 +33,27 @@ package body Browser_Pages is
    end Escape;
 
    function Message_Page (Title, Detail : String) return String is
-     ("<div style='margin: 40px auto; max-width: 560px; padding: 20px 24px; "
-      & "border: 1px solid #d8dde6; border-radius: 10px; background-color: #f7f9fc'>"
-      & "<h2 style='margin: 0 0 10px 0'>" & Escape (Title) & "</h2>"
-      & "<p style='margin: 0; color: #4a5568'>" & Escape (Detail) & "</p></div>");
+      R : Unbounded_String :=
+        To_Unbounded_String
+          ("<div style='margin: 40px auto; max-width: 560px; padding: 20px 24px; "
+           & "border: 1px solid #d8dde6; border-radius: 10px; background-color: #f7f9fc'>"
+           & "<h2 style='margin: 0 0 10px 0'>");
+   begin
+      Append (R, Escape (Title));
+      Append (R, "</h2><p style='margin: 0; color: #4a5568'>");
+      Append (R, Escape (Detail));
+      Append (R, "</p></div>");
+      return To_String (R);
+   end Message_Page;
 
    function Text_Page (Text : String) return String is
-     ("<pre style='white-space: pre-wrap; margin: 12px'>" & Escape (Text) & "</pre>");
+      R : Unbounded_String :=
+        To_Unbounded_String ("<pre style='white-space: pre-wrap; margin: 12px'>");
+   begin
+      Append (R, Escape (Text));
+      Append (R, "</pre>");
+      return To_String (R);
+   end Text_Page;
 
    function Media_Type_Of (Content_Type : String) return String is
       K : constant Natural := Ada.Strings.Fixed.Index (Content_Type, ";");
@@ -56,7 +70,7 @@ package body Browser_Pages is
          return "";
       end if;
       declare
-         V : constant String := L (K + 8 .. L'Last);
+         V : String renames L (K + 8 .. L'Last);
          E : Natural := Ada.Strings.Fixed.Index (V, ";");
       begin
          if E = 0 then
@@ -321,7 +335,7 @@ package body Browser_Pages is
                         return 0;
                      end if;
                      declare
-                        Name : constant String := Data (Name_Start .. K - 1);
+                        Name : String renames Data (Name_Start .. K - 1);
                      begin
                         Skip_Space;
                         if K > Last or else Data (K) /= '=' then

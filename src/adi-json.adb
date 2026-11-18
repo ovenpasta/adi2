@@ -102,7 +102,9 @@ package body Adi.JSON is
    begin
       Maybe_Comma (W);
       Write_Indent (W);
-      Append (W.Buf, """" & Escape_String (K) & """:");
+      Append (W.Buf, '"');
+      Append (W.Buf, Escape_String (K));
+      Append (W.Buf, """:");
       if W.Pretty then
          Append (W.Buf, " ");
       end if;
@@ -172,7 +174,9 @@ package body Adi.JSON is
      (W : in out JSON_Writer; Key : String; Value : String) is
    begin
       Write_Key (W, Key);
-      Append (W.Buf, """" & Escape_String (Value) & """");
+      Append (W.Buf, '"');
+      Append (W.Buf, Escape_String (Value));
+      Append (W.Buf, '"');
    end Key_Value;
 
    procedure Key_Value
@@ -215,7 +219,9 @@ package body Adi.JSON is
    procedure Write_Value (W : in out JSON_Writer; Value : String) is
    begin
       Begin_Value (W);
-      Append (W.Buf, """" & Escape_String (Value) & """");
+      Append (W.Buf, '"');
+      Append (W.Buf, Escape_String (Value));
+      Append (W.Buf, '"');
       W.Has_Element (W.Depth) := True;
    end Write_Value;
 

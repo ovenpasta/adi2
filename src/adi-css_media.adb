@@ -39,33 +39,64 @@ package body Adi.CSS_Media is
          Unit : constant String := Trim (T (K .. T'Last));
          N    : Float;
       begin
-         --  A ratio, a / b.
+         --  A ratio is two numbers, a / b: 4/3/1 is invalid.
          if Ada.Strings.Fixed.Index (Unit, "/") = Unit'First then
             declare
                D : Float;
             begin
                N := Float'Value (T (T'First .. K - 1));
-               if not Number (Unit (Unit'First + 1 .. Unit'Last), D) or else D = 0.0 then
+               if not N'Valid
+                 or else Ada.Strings.Fixed.Index (Unit (Unit'First + 1 .. Unit'Last), "/") > 0
+                 or else not Number (Unit (Unit'First + 1 .. Unit'Last), D)
+                 or else D = 0.0
+               then
                   return False;
                end if;
-               Value := N / D;
-               return True;
+               declare
+                  Ratio : constant Float := N / D;
+               begin
+                  if Ratio'Valid then
+                     Value := Ratio;
+                  end if;
+                  return Ratio'Valid;
+               end;
             end;
          end if;
-         N := Float'Value ((if T (T'First) = '.' then "0" else "") & T (T'First .. K - 1)
-                           & (if T (K - 1) = '.' then "0" else ""));
-         if Unit in "" | "px" | "dppx" | "x" then
-            Value := N;
-         elsif Unit in "em" | "rem" then
-            Value := N * 16.0;
-         elsif Unit = "dpi" then
-            Value := N / 96.0;
-         elsif Unit = "dpcm" then
-            Value := N * 2.54 / 96.0;
-         else
+         declare
+            --  Float'Value wants digits on both sides of a point.
+            Image : Unbounded_String := To_Unbounded_String (T (T'First .. K - 1));
+         begin
+            if T (T'First) = '.' then
+               Insert (Image, 1, "0");
+            end if;
+            if T (K - 1) = '.' then
+               Append (Image, '0');
+            end if;
+            N := Float'Value (To_String (Image));
+         end;
+         --  Float'Value reads too many digits as infinite.
+         if not N'Valid then
             return False;
          end if;
-         return True;
+         declare
+            Scaled : Float;
+         begin
+            if Unit in "" | "px" | "dppx" | "x" then
+               Scaled := N;
+            elsif Unit in "em" | "rem" then
+               Scaled := N * 16.0;
+            elsif Unit = "dpi" then
+               Scaled := N / 96.0;
+            elsif Unit = "dpcm" then
+               Scaled := N * 2.54 / 96.0;
+            else
+               return False;
+            end if;
+            if Scaled'Valid then
+               Value := Scaled;
+            end if;
+            return Scaled'Valid;
+         end;
       end;
    exception
       when Constraint_Error =>
@@ -104,13 +135,19 @@ package body Adi.CSS_Media is
          declare
             Name  : constant String := Trim (T (T'First .. Colon - 1));
             Value : constant String := Trim (T (Colon + 1 .. T'Last));
-            Base  : constant String :=
-              (if Name'Length > 4 and then Name (Name'First .. Name'First + 3) in "min-" | "max-"
-               then Name (Name'First + 4 .. Name'Last)
-               elsif Name'Length > 12 and then Name (Name'First .. Name'First + 11)
-                       in "-webkit-min-" | "-webkit-max-"
-               then "-webkit-" & Name (Name'First + 12 .. Name'Last)
-               else Name);
+            --  Name without its min- or max-.
+            function Base_Of return String is
+            begin
+               if Name'Length > 4 and then Name (Name'First .. Name'First + 3) in "min-" | "max-" then
+                  return Name (Name'First + 4 .. Name'Last);
+               elsif Name'Length > 12
+                 and then Name (Name'First .. Name'First + 11) in "-webkit-min-" | "-webkit-max-"
+               then
+                  return To_String (To_Unbounded_String ("-webkit-") & Name (Name'First + 12 .. Name'Last));
+               end if;
+               return Name;
+            end Base_Of;
+            Base  : constant String := Base_Of;
             Have, Want : Float;
          begin
             if Name = "orientation" then
@@ -222,8 +259,9 @@ package body Adi.CSS_Media is
    end Feature;
 
    --  A condition: features in parentheses joined by "and" or "or",
-   --  each possibly preceded by "not", and nested.
-   function Condition (Text : String; View : Viewport) return Boolean is
+   --  each possibly preceded by "not", and nested. Depth counts the
+   --  conditions it is inside, itself included.
+   function Condition (Text : String; View : Viewport; Depth : Positive := 1) return Boolean is
       T : constant String := Trim (Text);
       I : Natural := T'First;
       Result : Boolean := True;
@@ -239,7 +277,7 @@ package body Adi.CSS_Media is
          return Lower (T (Start .. I - 1));
       end Word;
    begin
-      if T = "" then
+      if T = "" or else Depth > Max_Nesting then
          return False;
       end if;
       while I <= T'Last loop
@@ -249,20 +287,20 @@ package body Adi.CSS_Media is
          exit when I > T'Last;
          if T (I) = '(' then
             declare
-               Depth : Natural := 0;
+               Open  : Natural := 0;
                Start : constant Natural := I + 1;
                Value : Boolean;
             begin
                loop
                   if T (I) = '(' then
-                     Depth := Depth + 1;
+                     Open := Open + 1;
                   elsif T (I) = ')' then
-                     Depth := Depth - 1;
+                     Open := Open - 1;
                   end if;
-                  exit when Depth = 0 or else I = T'Last;
+                  exit when Open = 0 or else I = T'Last;
                   I := I + 1;
                end loop;
-               if Depth /= 0 then
+               if Open /= 0 then
                   return False;
                end if;
                declare
@@ -275,7 +313,7 @@ package body Adi.CSS_Media is
                        and then (Inner (Inner'First) = '('
                                  or else (Inner'Length > 4
                                           and then Lower (Inner (Inner'First .. Inner'First + 3)) = "not "))
-                     then Condition (Inner, View)
+                     then Condition (Inner, View, Depth + 1)
                      else Feature (Inner, View));
                end;
                I := I + 1;
@@ -340,9 +378,11 @@ package body Adi.CSS_Media is
       declare
          First  : constant String := Next_Word;
          Negate : constant Boolean := First = "not";
-         Kind   : constant String := (if First in "not" | "only" then Next_Word else First);
+         --  The media type, after any "not" or "only".
+         Holds  : Boolean :=
+           (if First in "not" | "only" then Next_Word in "all" | "screen"
+            else First in "all" | "screen");
          Rest   : constant String := Trim (T (I .. T'Last));
-         Holds  : Boolean := Kind in "all" | "screen";
       begin
          if Rest'Length > 0 then
             if Rest'Length > 3 and then Rest (Rest'First .. Rest'First + 2) = "and" then
@@ -508,7 +548,7 @@ package body Adi.CSS_Media is
                   Copy (CSS (Start .. I - 1));
                   Read_At_Rule (CSS, I, Name, Prelude, BF, BL, Has_Body, After);
                   Visit (To_String (Name), To_String (Prelude), Has_Body,
-                         (if Has_Body and then BF <= BL then CSS (BF .. BL) else ""));
+                         CSS (BF .. (if Has_Body then BL else BF - 1)));
                   I := After;
                   Start := After;
                end;
@@ -522,7 +562,8 @@ package body Adi.CSS_Media is
       end if;
    end Walk;
 
-   function Apply (CSS : String; View : Viewport) return String is
+   --  Apply for CSS inside Depth blocks.
+   function Apply_Nested (CSS : String; View : Viewport; Depth : Natural) return String is
       Result : Unbounded_String;
 
       procedure Copy (Text : String) is
@@ -531,16 +572,24 @@ package body Adi.CSS_Media is
       end Copy;
 
       procedure Visit (Name, Prelude : String; Has_Body : Boolean; Body_Text : String) is
+         Inside : constant Boolean := Has_Body and then Depth < Max_Nesting;
       begin
-         if Name = "media" and then Has_Body then
+         if Name = "media" and then Inside then
             if Matches (Prelude, View) then
-               Append (Result, Apply (Body_Text, View));
+               Append (Result, Apply_Nested (Body_Text, View, Depth + 1));
             end if;
-         elsif Name = "layer" and then Has_Body then
-            Append (Result, Apply (Body_Text, View));
+         elsif Name = "layer" and then Inside then
+            Append (Result, Apply_Nested (Body_Text, View, Depth + 1));
          elsif Name = "property" then
-            Append (Result, "@property" & Prelude
-                    & (if Has_Body then "{" & Body_Text & "}" else ";"));
+            Append (Result, "@property");
+            Append (Result, Prelude);
+            if Has_Body then
+               Append (Result, '{');
+               Append (Result, Body_Text);
+               Append (Result, '}');
+            else
+               Append (Result, ';');
+            end if;
          end if;
       end Visit;
 
@@ -548,43 +597,46 @@ package body Adi.CSS_Media is
    begin
       Run (CSS);
       return To_String (Result);
-   end Apply;
+   end Apply_Nested;
+
+   function Apply (CSS : String; View : Viewport) return String is
+     (Apply_Nested (CSS, View, 0));
 
    function Queries (CSS : String) return Query_List is
       Result : Query_List;
 
-      procedure Collect (Text : String);
+      --  Collects the queries of Text, inside Depth blocks.
+      procedure Collect (Text : String; Depth : Natural);
 
-      procedure Copy (Text : String) is null;
+      procedure Collect (Text : String; Depth : Natural) is
+         procedure Copy (Text : String) is null;
 
-      procedure Visit (Name, Prelude : String; Has_Body : Boolean; Body_Text : String) is
-      begin
-         if Name = "media" and then Has_Body then
-            Result.Items.Append (Prelude);
-         end if;
-         if Has_Body and then Name in "media" | "layer" then
-            Collect (Body_Text);
-         end if;
-      end Visit;
+         procedure Visit (Name, Prelude : String; Has_Body : Boolean; Body_Text : String) is
+         begin
+            if Has_Body and then Depth < Max_Nesting and then Name in "media" | "layer" then
+               if Name = "media" then
+                  Result.Items.Append (Prelude);
+               end if;
+               Collect (Body_Text, Depth + 1);
+            end if;
+         end Visit;
 
-      procedure Run is new Walk (Copy, Visit);
-
-      procedure Collect (Text : String) is
+         procedure Run is new Walk (Copy, Visit);
       begin
          Run (Text);
       end Collect;
    begin
-      Collect (CSS);
+      Collect (CSS, 0);
       return Result;
    end Queries;
 
    function Answers (Q : Query_List; View : Viewport) return String is
-      R : String (1 .. Natural (Q.Items.Length));
+      R : Unbounded_String;
    begin
-      for K in R'Range loop
-         R (K) := (if Matches (Q.Items (K), View) then '1' else '0');
+      for Query of Q.Items loop
+         Append (R, (if Matches (Query, View) then '1' else '0'));
       end loop;
-      return R;
+      return To_String (R);
    end Answers;
 
 end Adi.CSS_Media;

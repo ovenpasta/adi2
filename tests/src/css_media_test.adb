@@ -1,7 +1,8 @@
 pragma Ada_2022;
 
-with Adi.CSS_Media; use Adi.CSS_Media;
-with Test_Support;  use Test_Support;
+with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
+with Adi.CSS_Media;         use Adi.CSS_Media;
+with Test_Support;          use Test_Support;
 
 --  Media queries against a viewport, and sheets resolved by them.
 procedure CSS_Media_Test is
@@ -21,6 +22,32 @@ procedure CSS_Media_Test is
    begin
       Assert (Got = Want, What & ": got """ & Got & """");
    end Expect_Sheet;
+
+   --  Open N times, then Inner, then Close N times; built on the heap,
+   --  as a page's text is.
+   function Nest (Open, Inner, Close : String; N : Natural) return String is
+      R : Unbounded_String;
+   begin
+      for K in 1 .. N loop
+         Append (R, Open);
+      end loop;
+      Append (R, Inner);
+      for K in 1 .. N loop
+         Append (R, Close);
+      end loop;
+      return To_String (R);
+   end Nest;
+
+   --  Before, Unit N times, After.
+   function Run (Before, Unit : String; N : Natural; After : String) return String is
+      R : Unbounded_String := To_Unbounded_String (Before);
+   begin
+      for K in 1 .. N loop
+         Append (R, Unit);
+      end loop;
+      Append (R, After);
+      return To_String (R);
+   end Run;
 
 begin
    Start_Suite ("css_media_test");
@@ -105,6 +132,42 @@ begin
       Assert (Answers (Q, (Width => 1300.0, Height => 900.0, Ratio => 1.0)) = Answers (Q, Wide),
               "a viewport that gives the same answers gives the same string");
    end;
+
+   Section ("hostile input");
+   Expect_Sheet (Nest ("@media all{", "a{b:c}", "}", Max_Nesting), Wide, "a{b:c}",
+                 "blocks nested to the limit are kept");
+   Expect_Sheet (Nest ("@layer x{", "a{b:c}", "}", Max_Nesting + 1), Wide, "",
+                 "a block past it is dropped");
+   Expect_Sheet (Nest ("@media all{", "a{b:c}", "}", 300_000), Wide, "",
+                 "and so is one three hundred thousand deep");
+   Assert (Answers (Queries (Nest ("@media all{", "a{b:c}", "}", 300_000)), Wide)
+           = [1 .. Max_Nesting => '1'],
+           "queries are collected to the limit");
+   Expect (Nest ("(", "(min-width: 1px)", ")", Max_Nesting - 1), Wide, True);
+   Expect (Nest ("(", "(min-width: 1px)", ")", Max_Nesting), Wide, False);
+   Assert (not Matches (Nest ("(", "(min-width: 1px)", ")", 1_000_000), Wide),
+           "a million parentheses deep does not hold");
+   Expect ("(min-aspect-ratio: 4/3)", Wide, True);
+   --  Read as 4/3 or as 4/(3/1), it would hold at 1200 by 800.
+   Assert (not Matches ("(min-aspect-ratio: 4/3/1)", Wide),
+           "a ratio is two numbers: 4/3/1 is invalid");
+   Assert (not Matches ("(max-aspect-ratio: 4/3/1)", Narrow),
+           "invalid whichever way it compares");
+   Expect ("(min-aspect-ratio: 3" & [1 .. 38 => '0'] & "/0.001)", Wide, False);
+   Expect ("(max-width: 3" & [1 .. 38 => '0'] & "em)", Wide, False);
+   Assert (not Matches (Run ("(min-aspect-ratio: 1", "/1", 1_000_000, ")"), Wide),
+           "a million ratios in a row do not hold");
+   Assert (not Matches (Run ("(min-width: ", "1", 4_000_000, "px)"), Wide),
+           "four million digits do not hold");
+   Assert (not Matches (Run ("(min-", "w", 4_000_000, ": 1px)"), Wide),
+           "nor a feature four million letters long");
+   Assert (not Matches (Run ("only ", "s", 4_000_000, ""), Wide),
+           "nor a media type as long");
+   Assert (Apply (Run ("@property --x{", "a", 4_000_000, "}"), Wide)'Length
+           = 4_000_000 + 15,
+           "a large @property block is kept whole");
+   Assert (Answers (Queries (Run ("", "@media all{}", 1_000_000, "")), Wide)'Length = 1_000_000,
+           "a million queries give a million answers");
 
    Finish;
 end CSS_Media_Test;

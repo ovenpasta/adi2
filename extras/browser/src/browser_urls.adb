@@ -180,14 +180,12 @@ package body Browser_URLs is
    function Trim (S : String) return String is
      (Ada.Strings.Fixed.Trim (S, Ada.Strings.Both));
 
-   function Resolve (Base, Ref : String) return String is
+   --  Resolve for Base and Ref within Max_Length.
+   function Resolve_Within (Base, Ref : String) return String is
       B : constant Parts := Split (Base);
       R : constant Parts := Split (Trim (Ref));
       T : Parts;
    begin
-      if Base'Length > Max_Length or else Ref'Length > Max_Length then
-         return "";
-      end if;
       if R.Has_Scheme then
          T := R;
          T.Path := To_Unbounded_String (Remove_Dot_Segments (To_String (R.Path)));
@@ -212,12 +210,12 @@ package body Browser_URLs is
                      BP : constant String := To_String (B.Path);
                      K  : constant Natural :=
                        Ada.Strings.Fixed.Index (BP, "/", Ada.Strings.Backward);
-                     Merged : constant String :=
-                       (if B.Has_Authority and then BP = "" then "/" & To_String (R.Path)
-                        elsif K = 0 then To_String (R.Path)
-                        else BP (BP'First .. K) & To_String (R.Path));
+                     Merged : constant Unbounded_String :=
+                       (if B.Has_Authority and then BP = "" then "/" & R.Path
+                        elsif K = 0 then R.Path
+                        else BP (BP'First .. K) & R.Path);
                   begin
-                     T.Path := To_Unbounded_String (Remove_Dot_Segments (Merged));
+                     T.Path := To_Unbounded_String (Remove_Dot_Segments (To_String (Merged)));
                   end;
                end if;
                T.Query := R.Query;
@@ -236,6 +234,14 @@ package body Browser_URLs is
       begin
          return (if Result'Length > Max_Length then "" else Result);
       end;
+   end Resolve_Within;
+
+   function Resolve (Base, Ref : String) return String is
+   begin
+      if Base'Length > Max_Length or else Ref'Length > Max_Length then
+         return "";
+      end if;
+      return Resolve_Within (Base, Ref);
    end Resolve;
 
    function Scheme_Of (URL : String) return String is
@@ -256,7 +262,9 @@ package body Browser_URLs is
    function From_Input (Text : String) return String is
       T : constant String := Trim (Text);
    begin
-      if T = "" or else (for some C of T => C = ' ' or else Character'Pos (C) < 32) then
+      if T = "" or else T'Length > Max_Length
+        or else (for some C of T => C = ' ' or else Character'Pos (C) < 32)
+      then
          return "";
       elsif Ada.Strings.Fixed.Index (T, "://") > 0 then
          return Resolve (T, T);
@@ -275,7 +283,7 @@ package body Browser_URLs is
       P : constant Parts := Split (Trim (URL));
       A : constant String := To_String (P.Authority);
       At_Sign : constant Natural := Ada.Strings.Fixed.Index (A, "@", Ada.Strings.Backward);
-      H : constant String := (if At_Sign = 0 then A else A (At_Sign + 1 .. A'Last));
+      H : String renames A ((if At_Sign = 0 then A'First else At_Sign + 1) .. A'Last);
    begin
       if H'Length > 0 and then H (H'First) = '[' then
          declare
@@ -299,9 +307,9 @@ package body Browser_URLs is
    function Place_Of (URL : String) return Host_Place is
       Raw : constant String := Host_Of (URL);
       --  A trailing dot names the same host.
-      H : constant String :=
-        (if Raw'Length > 1 and then Raw (Raw'Last) = '.' then Raw (Raw'First .. Raw'Last - 1)
-         else Raw);
+      H : String renames
+        Raw (Raw'First .. (if Raw'Length > 1 and then Raw (Raw'Last) = '.' then Raw'Last - 1
+                           else Raw'Last));
 
       function Ends (Suffix : String) return Boolean is
         (H'Length >= Suffix'Length
@@ -320,7 +328,7 @@ package body Browser_URLs is
          for K in Text'First .. Text'Last + 1 loop
             if K > Text'Last or else Text (K) = '.' then
                declare
-                  Part : constant String := Text (Start .. K - 1);
+                  Part : String renames Text (Start .. K - 1);
                begin
                   if N > 4 or else Part'Length = 0 or else Part'Length > 3
                     or else (Part'Length > 1 and then Part (Part'First) = '0')
@@ -364,8 +372,8 @@ package body Browser_URLs is
       type Groups is array (1 .. 8) of Natural;
       function IPv6 (G : out Groups) return Boolean is
          Gap   : constant Natural := Ada.Strings.Fixed.Index (H, "::");
-         Left  : constant String := (if Gap = 0 then H else H (H'First .. Gap - 1));
-         Right : constant String := (if Gap = 0 then "" else H (Gap + 2 .. H'Last));
+         Left  : String renames H (H'First .. (if Gap = 0 then H'Last else Gap - 1));
+         Right : String renames H ((if Gap = 0 then H'Last + 1 else Gap + 2) .. H'Last);
 
          package Natural_Vectors is new Ada.Containers.Vectors (Positive, Natural);
 
@@ -379,7 +387,7 @@ package body Browser_URLs is
             for K in Text'First .. Text'Last + 1 loop
                if K > Text'Last or else Text (K) = ':' then
                   declare
-                     Part : constant String := Text (Start .. K - 1);
+                     Part : String renames Text (Start .. K - 1);
                      O    : Octets;
                   begin
                      if K > Text'Last and then Ada.Strings.Fixed.Index (Part, ".") > 0 then
@@ -456,8 +464,8 @@ package body Browser_URLs is
       --  IPv4 address, whatever comes before it.
       Last_Dot : constant Natural :=
         Ada.Strings.Fixed.Index (H, ".", Ada.Strings.Backward);
-      Last_Label : constant String :=
-        (if Last_Dot = 0 then H else H (Last_Dot + 1 .. H'Last));
+      Last_Label : String renames
+        H ((if Last_Dot = 0 then H'First else Last_Dot + 1) .. H'Last);
       Numeric : constant Boolean :=
         Last_Label /= ""
         and then ((for all C of Last_Label => C in '0' .. '9')

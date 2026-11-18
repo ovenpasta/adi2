@@ -346,7 +346,7 @@ package body Browser_Net is
          R.Error := To_Unbounded_String (Ada.Exceptions.Exception_Message (E));
    end Fetch;
 
-   task type Worker;
+   task type Worker with Storage_Size => Worker_Stack_Size;
 
    task body Worker is
       J    : Job;

@@ -3,6 +3,7 @@
 
 pragma Ada_2022;
 
+with Ada.Strings.Unbounded;
 with Adi.JSON;     use Adi.JSON;
 with Test_Support; use Test_Support;
 
@@ -185,12 +186,39 @@ procedure JSON_Test is
               "nor a lookup shorter than its decoded text");
    end Test_Key_Lookup;
 
+   --  Values as large as a page's text are written through the heap.
+   procedure Test_Large_Values is
+      function Letters (N : Natural) return String is
+         R : Ada.Strings.Unbounded.Unbounded_String;
+      begin
+         for K in 1 .. N loop
+            Ada.Strings.Unbounded.Append (R, 'a');
+         end loop;
+         return Ada.Strings.Unbounded.To_String (R);
+      end Letters;
+
+      Big : constant String := Letters (4_000_000);
+      W   : JSON_Writer := Create;
+   begin
+      Section ("large values");
+      W.Start_Object;
+      W.Key_Value (Big, Big);
+      W.Key ("list");
+      W.Start_Array;
+      W.Write_Value (Big);
+      W.End_Array;
+      W.End_Object;
+      Assert (To_String (W)'Length = 3 * 4_000_000 + 19,
+              "a key and two values of four million characters are written whole");
+   end Test_Large_Values;
+
 begin
    Start_Suite ("Adi.JSON Test Suite");
 
    Test_Raw_UTF_8;
    Test_Unicode_Escapes;
    Test_Key_Lookup;
+   Test_Large_Values;
 
    Finish;
 end JSON_Test;

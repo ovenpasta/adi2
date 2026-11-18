@@ -20,6 +20,20 @@ private with Ada.Containers.Vectors;
 package Adi.CSS_Calc is
 
    ---------------------------------------------------------------------
+   --  Limits. Listed in docs/limits.md.
+   ---------------------------------------------------------------------
+
+   --  Nodes the table holds at most; past it Calc and Parse refuse.
+   Max_Nodes : constant := 2 ** 20;
+   --  Nodes one expression holds: past it the expression is refused. A
+   --  tree of this many is at most half as deep, which bounds the
+   --  recursion that folds, evaluates and prints it.
+   Max_Expression_Nodes : constant := 256;
+   --  Parentheses and functions Parse reads one inside another: past it
+   --  the text is refused.
+   Max_Expression_Depth : constant := 32;
+
+   ---------------------------------------------------------------------
    --  Building
    ---------------------------------------------------------------------
 
@@ -27,7 +41,7 @@ package Adi.CSS_Calc is
    --  is typed as CSS types it: lengths add to lengths and numbers to
    --  numbers, a product has a number in it, and a quotient divides by
    --  a number other than a literal zero. One that is not, or one past
-   --  256 nodes, raises Constraint_Error.
+   --  Max_Expression_Nodes nodes, raises Constraint_Error.
    type Expr is private;
 
    --  A length, an expression in the Calc unit among them.
@@ -56,8 +70,8 @@ package Adi.CSS_Calc is
 
    --  Text, the whole value: calc(...), min(...), max(...) or
    --  clamp(...), built as Expr builds it. False for anything else, for
-   --  what Expr refuses, past 32 levels of nesting, and once the table
-   --  is full.
+   --  what Expr refuses, past Max_Expression_Depth levels of nesting,
+   --  and once the table is full.
    function Parse (Text : String; L : out Length_Value) return Boolean;
 
    ---------------------------------------------------------------------
@@ -84,9 +98,6 @@ package Adi.CSS_Calc is
 
    --  L in CSS: "calc(100% - 20px)" for an expression.
    function Image (L : Length_Value) return String;
-
-   --  Nodes the table holds at most; past it Calc and Parse refuse.
-   Max_Nodes : constant := 2 ** 20;
 
    --  Nodes the table holds now.
    function Node_Count return Natural;

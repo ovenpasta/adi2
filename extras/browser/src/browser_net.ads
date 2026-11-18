@@ -39,6 +39,11 @@ package Browser_Net is
    --  is closed.
    Max_Idle_Connections : constant := 16;
    Idle_Seconds         : constant Duration := 30.0;
+   --  Each worker task's stack. A fetch takes about 200 KiB, most of it
+   --  the TLS handshake; inflating and parsing an 8 MiB body about 80
+   --  KiB. Past it, the fetch fails. The secondary stack grows on the
+   --  heap.
+   Worker_Stack_Size : constant := 2**20;
 
    type Result is record
       Kind         : Request_Kind := Page;

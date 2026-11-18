@@ -16,6 +16,15 @@ private with Ada.Containers.Indefinite_Vectors;
 --  its query false, as CSS has it.
 package Adi.CSS_Media is
 
+   ----------------------------------------------------------------------
+   --  Limits. Listed in docs/limits.md.
+   ----------------------------------------------------------------------
+
+   --  @media and @layer blocks one inside another, and parentheses one
+   --  inside another in a media query: a block past it is dropped, its
+   --  queries not collected; a query past it does not hold.
+   Max_Nesting : constant := 16;
+
    type Viewport is record
       Width, Height : Float := 0.0;
       Ratio         : Float := 1.0;

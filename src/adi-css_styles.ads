@@ -1106,12 +1106,13 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    -- Display
    -------------------------------------------------
 
-   --  Table, Inline_Table and Table_Caption are laid out by the HTML
-   --  view, Inline_Table as a block for now; a widget stylesheet refuses
-   --  them, and a widget given one is a block.
+   --  Table, Inline_Table, Table_Caption and Display_Contents are laid
+   --  out by the HTML view, Inline_Table as a block for now; a widget
+   --  stylesheet refuses them, and a widget given one is a block.
    type Display_Value is (
       Display_None, Block, Inline, Inline_Block,
-      Flex, Inline_Flex, Grid, Inline_Grid, Table, Inline_Table, Table_Caption
+      Flex, Inline_Flex, Grid, Inline_Grid, Table, Inline_Table, Table_Caption,
+      Display_Contents
    );
 
    Default_Display : constant Display_Value := Block;

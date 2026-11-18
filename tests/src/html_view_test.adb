@@ -14,6 +14,7 @@ with Adi.Resolved_Styles; use Adi.Resolved_Styles;
 with Adi.Widget_Styles;
 with Adi.Widget;
 with Adi.CSS_Parser.Testing;
+with Adi.Line_Breaks;
 with Adi.Widget.Html_View;
 with Test_Support; use Test_Support;
 
@@ -1231,6 +1232,29 @@ procedure Html_View_Test is
       Adi.Widget.Set_Hovered (+W, False);
       Adi.Widget.Build_Items (+W);
       Expect ("hot", 16.0, "a pointer outside the view hovers nothing in it");
+
+      --  Generated content follows the pointer too, though generated
+      --  nodes are kept from one layout to the next.
+      Adi.Widget.Html_View.Set_HTML
+        (W, Base & "a::after { content: 'rest'; } a:hover::after { content: 'over'; }</style>"
+            & "<p><a href='#a'>link</a></p>");
+      Adi.Widget.Build_Items (+W);
+      Adi.Widget.Build_Items (+W);
+      Assert (Find_Text_Item_Index (W, "rest") > 0, "::after before the pointer comes");
+      Adi.Widget.Set_Hovered (+W);
+      declare
+         G : constant Adi.Core.Rectangle :=
+           Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, "link")).Geometry;
+      begin
+         Adi.Widget.On_Mouse_Move (+W, X => G.X + G.Width / 2.0, Y => G.Y + G.Height / 2.0);
+         Adi.Widget.Build_Items (+W);
+         Assert (Find_Text_Item_Index (W, "over") > 0 and then Find_Text_Item_Index (W, "rest") = 0,
+                 "a:hover::after takes over while hovered");
+      end;
+      Adi.Widget.Set_Hovered (+W, False);
+      Adi.Widget.Build_Items (+W);
+      Assert (Find_Text_Item_Index (W, "rest") > 0 and then Find_Text_Item_Index (W, "over") = 0,
+              "and gives way when the pointer leaves");
 
       --  A new document starts with nothing hovered or pressed.
       Adi.Widget.Set_Hovered (+W);
@@ -2724,6 +2748,122 @@ procedure Html_View_Test is
          Assert (Image > 0 and then Adi.Widget.Get_Item (+W, Image).Geometry.Y >= 30.0,
                  "and so does an image");
       end;
+
+      --  CJK text breaks between its characters, never before closing
+      --  punctuation.
+      declare
+         function B (V : Natural) return Character is (Character'Val (V));
+         Zhong : constant String := [B (16#E4#), B (16#B8#), B (16#AD#)];
+         Wen   : constant String := [B (16#E6#), B (16#96#), B (16#87#)];
+         Stop  : constant String := [B (16#E3#), B (16#80#), B (16#82#)];
+         Pair  : constant String := Zhong & Wen;
+         Long  : constant String :=
+           Pair & Pair & Pair & Pair & Pair & Pair & Pair & Pair & Stop & Pair & Stop;
+         Lines : Natural := 0;
+         Inside, Never_Leads : Boolean := True;
+         Open  : constant String := [B (16#EF#), B (16#BC#), B (16#88#)];  --  U+FF08
+      begin
+         Assert (not Adi.Line_Breaks.Has_Break ("plain-latin"), "Latin has no break without a space");
+         Assert (Adi.Line_Breaks.Next_Break ("ab" & Zhong & Wen, 1) = 2,
+                 "a break between Latin and an ideograph");
+         Assert (Adi.Line_Breaks.Next_Break (Zhong & Stop & Wen, 1) = 6,
+                 "none before closing punctuation, one after it");
+         Assert (Adi.Line_Breaks.Next_Break (Open & Zhong & Wen, 1) = 6,
+                 "none after opening punctuation");
+         Assert (Adi.Line_Breaks.Next_Break (Zhong, 1) = 0, "none at the end");
+         declare
+            Close_Q : constant String := [B (16#E2#), B (16#80#), B (16#9D#)];  --  U+201D
+            Open_Q  : constant String := [B (16#E2#), B (16#80#), B (16#9C#)];  --  U+201C
+         begin
+            Assert (Adi.Line_Breaks.Next_Break (Zhong & Close_Q & Wen, 1) = 6,
+                    "none before a closing quote");
+            Assert (Adi.Line_Breaks.Next_Break (Open_Q & Zhong & Wen, 1) = 6,
+                    "none after an opening quote");
+         end;
+         Load ("<div style='width: 100px'>" & Long & "</div>");
+         for I in 1 .. Adi.Widget.Item_Count (+W) loop
+            declare
+               It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, I);
+               T  : constant String := To_String (It.Text_Content);
+            begin
+               if Adi.Widget."=" (It.Kind, Adi.Widget.Text_Item) and then T'Length > 0 then
+                  Lines := Lines + 1;
+                  Inside := Inside and then It.Geometry.X + It.Geometry.Width <= 101.0;
+                  Never_Leads := Never_Leads
+                    and then (T'Length < 3 or else T (T'First .. T'First + 2) /= Stop);
+               end if;
+            end;
+         end loop;
+         Assert (Lines > 1 and then Inside,
+                 "CJK text wraps between its characters, within its block:" & Lines'Image);
+         Assert (Never_Leads, "and no line starts with closing punctuation");
+
+         Load ("<div style='width: 0'><div style='float: left; background: rgb(1, 2, 3)'>"
+               & Pair & Pair & Pair & "</div></div>");
+         Assert (Panel (1, 2, 3).Width > 0.0 and then Panel (1, 2, 3).Width < 40.0,
+                 "its narrowest is one character:" & Panel (1, 2, 3).Width'Image);
+         Load ("<div style='width: 0'><div style='float: left; background: rgb(1, 2, 3)'>"
+               & "<span style='white-space: nowrap'>" & Pair & Pair & Pair & "</span></div></div>");
+         Assert (Panel (1, 2, 3).Width > 60.0, "and nowrap keeps it whole");
+      end;
+
+      --  A percentage cell width is what its column would have, not a
+      --  minimum: beside another column it gives way.
+      Load ("<table style='width: 300px; border-spacing: 0'><tr>"
+            & "<td style='width: 50px'>icon</td>"
+            & "<td style='width: 100%'>" & Words (30) & "</td></tr></table>");
+      Assert (Text ("w1").X >= 50.0 and then Text ("w30").X + Text ("w30").Width <= 301.0,
+              "a 100% cell beside another keeps within its table:"
+              & Text ("w30").X'Image & Text ("w30").Width'Image);
+
+      --  Negative margins pull a block up; margins of both signs collapse
+      --  to the largest positive plus the most negative.
+      Load ("<div class='b' style='height: 10px'></div>"
+            & "<div style='margin-top: -4px; height: 10px; background: rgb(4, 5, 6)'></div>");
+      Assert (Near (Panel (4, 5, 6).Y, 6.0), "a negative top margin pulls a block up:"
+              & Panel (4, 5, 6).Y'Image);
+      Load ("<div style='height: 10px; margin-bottom: 20px'></div>"
+            & "<div style='margin-top: -5px; height: 10px; background: rgb(4, 5, 6)'></div>");
+      Assert (Near (Panel (4, 5, 6).Y, 25.0), "20px and -5px collapse to 15px:"
+              & Panel (4, 5, 6).Y'Image);
+      Load ("<div style='display: flex'><div><div style='margin: -10px 0; padding: 10px 0;"
+            & " line-height: 20px; background: rgb(4, 5, 6)'>pulled</div></div>"
+            & "<div style='background: rgb(1, 2, 3)'>beside</div></div>");
+      Assert (Near (Panel (1, 2, 3).Height, 20.0) and then Near (Panel (4, 5, 6).Y, -10.0),
+              "a flex item's height leaves out its child's negative margins:"
+              & Panel (1, 2, 3).Height'Image & Panel (4, 5, 6).Y'Image);
+
+      --  A flex row laid out in its min-height aligns its items in it.
+      Load ("<div style='min-height: 100px'><div style='display: flex; min-height: 60px;"
+            & " align-items: center; line-height: 20px'><span>centred</span></div></div>");
+      Assert (Near (Text ("centred").Y, 20.0),
+              "align-items: center centres in the height min-height gives:" & Text ("centred").Y'Image);
+
+      --  display: contents makes no box: its children are its parent's.
+      Load ("<div style='display: flex'><span>flexfirst</span>"
+            & "<div style='display: contents; background: rgb(4, 5, 6)'>"
+            & "<b>flexsecond</b> loose <i>flexthird</i></div></div>");
+      Assert (Near (Text ("flexsecond").Y, Text ("flexfirst").Y)
+              and then Near (Text ("flexthird").Y, Text ("flexfirst").Y)
+              and then Text ("flexsecond").X > Text ("flexfirst").X
+              and then Text ("flexthird").X > Text ("loose").X
+              and then Text ("loose").X > Text ("flexsecond").X,
+              "a display: contents child of a flex container gives it its children as items");
+      Assert (Panel (4, 5, 6).Width <= 0.0, "and paints no box");
+      Load ("<p>inflow <span style='display: contents; color: rgb(1, 2, 3)'>"
+            & "<b>held</b></span> after</p>");
+      Assert (Near (Text ("held").Y, Text ("inflow").Y), "in a flow its children stand in its place");
+      Load ("<div style='display: flex'><div style='display: contents; line-height: 40px;"
+            & " background: rgb(1, 1, 1)'><div style='background: rgb(4, 5, 6)'>tall</div></div>"
+            & "<div style='position: relative'><div style='display: contents'>"
+            & "<div style='position: absolute; background: rgb(7, 8, 9); width: 5px; height: 5px'>"
+            & "</div></div></div></div>");
+      Assert (Near (Panel (4, 5, 6).Height, 40.0),
+              "an item held in display: contents inherits from it:" & Panel (4, 5, 6).Height'Image);
+      Load ("<div style='display: flex; position: relative'><div style='display: contents'>"
+            & "<div style='position: absolute; left: 3px; background: rgb(7, 8, 9); width: 5px;"
+            & " height: 5px'></div></div></div>");
+      Assert (Near (Panel (7, 8, 9).Width, 5.0), "and a positioned one is laid out");
 
       Load ("<div style='float: right; background: rgb(4, 5, 6)'>shortfloat</div><p>x</p>");
       Assert (Panel (4, 5, 6).Width < 200.0

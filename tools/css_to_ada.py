@@ -2155,7 +2155,7 @@ def _drop_at_rules(css: str, diagnostics: list) -> str:
 
 #  Declarations only the HTML view lays out, which a widget stylesheet
 #  refuses: Adi.CSS_Parser's Widget_Refused.
-HTML_ONLY_VALUES = {"display": {"table", "inline-table", "table-caption"}}
+HTML_ONLY_VALUES = {"display": {"table", "inline-table", "table-caption", "contents"}}
 
 
 def is_html_only(name: str, value: str) -> bool:

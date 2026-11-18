@@ -532,7 +532,7 @@ The policy approximates CSS `overflow-wrap: normal`: flooring the whole column a
 
 | Property | Values | Example |
 |----------|--------|---------|
-| `display` | `none`, `block`, `inline`, `inline-block`, `flex`, `inline-flex`, `grid`, `inline-grid`; `table`, `inline-table`, `table-caption` in the HTML view only | `display: flex;` |
+| `display` | `none`, `block`, `inline`, `inline-block`, `flex`, `inline-flex`, `grid`, `inline-grid`; `table`, `inline-table`, `table-caption`, `contents` in the HTML view only | `display: flex;` |
 | `position` | `static`, `relative`, `absolute`, `fixed`, `sticky` | `position: relative;` |
 | `float` | `none`, `left`, `right`, `inline-start`, `inline-end`; the HTML view only | `float: right;` |
 | `clear` | `none`, `left`, `right`, `both`, `inline-start`, `inline-end`; the HTML view only | `clear: both;` |

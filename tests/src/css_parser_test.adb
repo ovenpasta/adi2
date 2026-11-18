@@ -2961,6 +2961,12 @@ procedure Css_Parser_Test is
       begin
          Test_Support.Assert (Dropped = 1, "a widget sheet refuses display: table-caption");
       end;
+      declare
+         S : constant Resolved_Style := Load ("display: contents;");
+         pragma Unreferenced (S);
+      begin
+         Test_Support.Assert (Dropped = 1, "and display: contents");
+      end;
       --  content is the HTML view's: a widget sheet refuses it, and a
       --  document's reads strings, joined and unescaped.
       declare

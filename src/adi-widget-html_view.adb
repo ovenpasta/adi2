@@ -13,6 +13,7 @@ with Ada.Strings;
 with Ada.Strings.Fixed;
 with Ada.Strings.UTF_Encoding.Wide_Wide_Strings;
 with Adi.Clock;
+with Adi.Line_Breaks;
 with Adi.CSS_Styles;        use Adi.CSS_Styles;
 with Adi.CSS_Calc;
 with Adi.HTML_Floats;
@@ -1704,25 +1705,31 @@ package body Adi.Widget.Html_View is
       end;
    end Compute_Cascade_Rules;
 
-   --  Element's cascade computed, if it is not: every cascade dropped
-   --  first when the pointer has moved and the sheet selects on it.
-   procedure Ensure_Cascade (Self : in out Html_View; Element : Positive) is
-      use type Ada.Containers.Count_Type;
+   --  Every cascade dropped when the pointer has moved and the sheet
+   --  selects on it: what the pointer is over is part of the cascade
+   --  only for a sheet that does.
+   procedure Follow_Pointer (Self : in out Html_View) is
       Inside : constant Boolean := Get_States (Self) (State_Hovered);
    begin
-      --  What the pointer is over is part of the cascade only for a sheet
-      --  that selects on it.
       if Self.Dynamic_Rules
         and then (Self.Cascade_Hover /= Self.Hovered_Node
                   or else Self.Cascade_Active /= Self.Active_Node
                   or else Self.Cascade_Inside /= Inside)
       then
          Self.Cascades.Clear;
+         Self.Generated_Current := False;
          Reset_Custom_Sets (Self);
          Self.Cascade_Hover := Self.Hovered_Node;
          Self.Cascade_Active := Self.Active_Node;
          Self.Cascade_Inside := Inside;
       end if;
+   end Follow_Pointer;
+
+   --  Element's cascade computed, if it is not; see Follow_Pointer.
+   procedure Ensure_Cascade (Self : in out Html_View; Element : Positive) is
+      use type Ada.Containers.Count_Type;
+   begin
+      Follow_Pointer (Self);
 
       --  Grown with entries that say they hold nothing, one at a time:
       --  Set_Length does not promise to initialise what it adds, and
@@ -1979,6 +1986,7 @@ package body Adi.Widget.Html_View is
       Self.Initial_Customs := Adi.CSS_Parser.Initial_Values (Self.CSS_Sheet);
       Self.Declaration_Cache.Clear;
       Self.Cascades.Clear;
+      Self.Generated_Current := False;
       Reset_Custom_Sets (Self);
       for I in 1 .. Adi.CSS_Parser.Written_Count (Self.CSS_Sheet) loop
          declare
@@ -2137,6 +2145,7 @@ package body Adi.Widget.Html_View is
       Self.Nodes.Clear;
       Self.Pseudo_Nodes.Clear;
       Self.Cascades.Clear;
+      Self.Generated_Current := False;
       Reset_Custom_Sets (Self);
       Self.Hovered_Node := 0;
       Self.Active_Node := 0;
@@ -2726,11 +2735,24 @@ package body Adi.Widget.Html_View is
       return Found;
    end Draws_Nothing;
 
+   --  The color an element's currentColor is.
+   function Current_Color_Of (Style : Resolved_Style) return Color_8 is
+      R, G, B, A : Adi.SDL.Uint8;
+   begin
+      CSS_Color_To_SDL (Style.Color, R, G, B, A);
+      return (R => R, G => G, B => B, A => A);
+   end Current_Color_Of;
+
+   --  Source drawn with currentColor painting Color, built once per
+   --  source and color.
    function Resolve_Inline_SVG
      (Self   : in out Html_View;
-      Source : String) return Adi.Image.Image_Handle
+      Source : String;
+      Color  : Color_8) return Adi.Image.Image_Handle
    is
-      Cache_Key : constant String := "__adi_inline_svg__:" & Source;
+      Cache_Key : constant String :=
+        "__adi_inline_svg__:" & Color.R'Image & Color.G'Image & Color.B'Image & Color.A'Image
+        & ":" & Source;
       Img       : Adi.Image.Image_Handle := Adi.Image.Null_Image_Handle;
    begin
       if Source'Length = 0 or else Draws_Nothing (Source) then
@@ -2746,7 +2768,7 @@ package body Adi.Widget.Html_View is
       --  cache goes.
       declare
          Own : constant Adi.Image.Image_Owner :=
-           Adi.Image.Load_SVG_From_String (Source => Source);
+           Adi.Image.Load_SVG_From_String (Source => Source, Current_Color => Color);
       begin
          Img := Adi.Image.To_Handle (Own);
          Self.Image_Cache.Append
@@ -3220,7 +3242,6 @@ package body Adi.Widget.Html_View is
       --  that only measure how far content reaches (Flow_State.Extent):
       --  at zero width for the min-content size, at unbounded width for
       --  the max-content size.
-      type Sizing_Mode is (Normal_Sizing, Min_Content_Sizing, Max_Content_Sizing);
 
       --  An outside list marker, and where its item's content starts.
       type Pending_Marker is record
@@ -3308,10 +3329,11 @@ package body Adi.Widget.Html_View is
          Current_Line_Align   : Text_Align_Value := Text_Start;
          Pending_Space : Boolean := False;
 
-         --  Vertical margin collapsing: the running pending margin, so
-         --  adjacent block margins collapse to max(bottom, top) and
-         --  margins propagate through transparent parents.
-         Prev_Block_Margin_Bottom : Pixel_Type := 0.0;
+         --  Vertical margin collapsing: the margins pending, adjacent ones
+         --  and those reaching through transparent parents, as the largest
+         --  positive and the most negative of them, whose sum is the gap.
+         Pending_Pos : Pixel_Type := 0.0;
+         Pending_Neg : Pixel_Type := 0.0;
 
          Pending_Tops : Pending_Top_Vectors.Vector;
          Line_Runs    : Line_Run_Vectors.Vector;
@@ -3354,6 +3376,9 @@ package body Adi.Widget.Html_View is
       --  The content height of the innermost block with a declared one,
       --  what a percentage height is of; negative while that is auto.
       Block_Def_H : Pixel_Type := -1.0;
+      --  The content height the innermost block's min-height asks for, 0
+      --  for none: what a flex container lays its lines out in, at least.
+      Block_Min_H : Pixel_Type := 0.0;
 
       --  Absolutely positioned elements, out of the flow and laid out
       --  after it, over it: each with where the flow would have put it and
@@ -3493,9 +3518,31 @@ package body Adi.Widget.Html_View is
       Current_Line_Descent : Pixel_Type renames Flow.Current_Line_Descent;
       Current_Line_Align   : Text_Align_Value renames Flow.Current_Line_Align;
       Pending_Space : Boolean renames Flow.Pending_Space;
-      Prev_Block_Margin_Bottom : Pixel_Type renames Flow.Prev_Block_Margin_Bottom;
+
+      --  The gap the margins pending make, and the one they would make
+      --  with M among them.
+      function Pending_Margin return Pixel_Type is (Flow.Pending_Pos + Flow.Pending_Neg);
+      function Pending_With (M : Pixel_Type) return Pixel_Type is
+        (Pixel_Type'Max (Flow.Pending_Pos, M) + Pixel_Type'Min (Flow.Pending_Neg, M));
+
+      procedure Collapse_Into (M : Pixel_Type) is
+      begin
+         Flow.Pending_Pos := Pixel_Type'Max (Flow.Pending_Pos, M);
+         Flow.Pending_Neg := Pixel_Type'Min (Flow.Pending_Neg, M);
+      end Collapse_Into;
+
+      procedure Set_Pending (M : Pixel_Type) is
+      begin
+         Flow.Pending_Pos := Pixel_Type'Max (0.0, M);
+         Flow.Pending_Neg := Pixel_Type'Min (0.0, M);
+      end Set_Pending;
       Pending_Tops : Pending_Top_Vectors.Vector renames Flow.Pending_Tops;
       Line_Runs    : Line_Run_Vectors.Vector renames Flow.Line_Runs;
+      --  The style the last text run was drawn in, and its handle: the
+      --  runs of one element share it, and interning hashes all of it.
+      Last_Run_Style  : Resolved_Style;
+      Last_Run_Handle : Resolved_Handle;
+      Last_Run_Valid  : Boolean := False;
 
       --  Space_Break: Text starts with a space a line may break at,
       --  whether or not Style lets Text itself wrap.
@@ -3704,7 +3751,7 @@ package body Adi.Widget.Html_View is
 
       --  Where the line being filled goes down from: below any margin
       --  still pending above it.
-      function Line_Top return Pixel_Type is (Y + Prev_Block_Margin_Bottom);
+      function Line_Top return Pixel_Type is (Y + Pending_Margin);
 
       --  Where the line being filled may start and must end: the block's
       --  edges, less the floats beside the line.
@@ -3765,7 +3812,7 @@ package body Adi.Widget.Html_View is
            (Flow.Floats, Need + (X - Old_Start), Pixel_Type'Max (Height, Current_Line_H), Line_Top,
             Block_Left, Block_Right, New_Y, Start, Stop);
          if New_Y > Line_Top then
-            Y := New_Y - Prev_Block_Margin_Bottom;
+            Y := New_Y - Pending_Margin;
             declare
                Shift : constant Pixel_Type := Line_Start - Old_Start;
             begin
@@ -4419,7 +4466,12 @@ package body Adi.Widget.Html_View is
             It.Text_Offset_Y := Current_Line_Ascent - Run_Ascent;
             It.Has_Style_Override := True;
             Render_Style.Font_Size := Pixels_As_Length (Local_Font_Size_Px (Style));
-            It.Style_Override := Intern (Render_Style);
+            if not Last_Run_Valid or else Render_Style /= Last_Run_Style then
+               Last_Run_Style := Render_Style;
+               Last_Run_Handle := Intern (Render_Style);
+               Last_Run_Valid := True;
+            end if;
+            It.Style_Override := Last_Run_Handle;
             Reserve_Box_Slots;
             Result.Items.Append (It);
 
@@ -4677,7 +4729,7 @@ package body Adi.Widget.Html_View is
          end if;
          declare
             Natural_Top : constant Pixel_Type :=
-              Y + Pixel_Type'Max (Margin_Top, Prev_Block_Margin_Bottom);
+              Y + Pending_With (Margin_Top);
             Cleared : constant Pixel_Type :=
               Adi.HTML_Floats.Clear_Y (Flow.Floats, Clear_Side_Of (Mode), Natural_Top);
          begin
@@ -4708,8 +4760,7 @@ package body Adi.Widget.Html_View is
          --  Collapse hr's top margin with anything pending (siblings or a
          --  transparent parent), then commit Y so the rule lands beneath
          --  the collapsed gap.
-         Prev_Block_Margin_Bottom :=
-           Pixel_Type'Max (Prev_Block_Margin_Bottom, Margin_Edges.Top);
+         Collapse_Into (Margin_Edges.Top);
          Flush_Pending_Margin;
 
          declare
@@ -4740,8 +4791,71 @@ package body Adi.Widget.Html_View is
 
          --  Defer hr's bottom margin so it collapses with the next
          --  sibling or propagates outward through a transparent parent.
-         Prev_Block_Margin_Bottom := Margin_Edges.Bottom;
+         Set_Pending (Margin_Edges.Bottom);
       end Add_Horizontal_Rule;
+
+      --  A word that may break between its characters (CJK) as runs,
+      --  each the longest that fits what is left of its line, cut where
+      --  it may break: one run per line it takes, and its narrowest
+      --  piece what a minimum it is measured for sees.
+      procedure Add_Breakable_Word
+        (Prefix, Word : String;
+         Href         : String;
+         Style        : Resolved_Style)
+      is
+         First : Integer := Word'First;
+         Lead  : Boolean := True;
+      begin
+         while First <= Word'Last loop
+            declare
+               --  The last bytes of the pieces it may end with, its end last.
+               Ends : Node_Index_Vectors.Vector;
+               B    : Natural := Adi.Line_Breaks.Next_Break (Word (First .. Word'Last), First);
+               Head : constant String := (if Lead then Prefix else "");
+               Room : constant Pixel_Type := Line_End - X;
+
+               function Fits (Last : Positive) return Boolean is
+                 (Measure_Text
+                    (Style, Head & Word (First .. Last), Self.Content_Scale, Root_Font_Px,
+                     Content.Width, Content.Height).Width <= Room);
+
+               Lo, Hi, Pick : Natural;
+            begin
+               while B /= 0 loop
+                  Ends.Append (B);
+                  B := Adi.Line_Breaks.Next_Break (Word (B + 1 .. Word'Last), B + 1);
+               end loop;
+               Ends.Append (Word'Last);
+
+               --  The longest piece that fits, else the shortest.
+               Pick := Ends.First_Index;
+               if Fits (Ends.Last_Element) then
+                  Pick := Ends.Last_Index;
+               else
+                  Lo := Ends.First_Index;
+                  Hi := Ends.Last_Index - 1;
+                  while Lo <= Hi loop
+                     declare
+                        Mid : constant Natural := (Lo + Hi) / 2;
+                     begin
+                        if Fits (Ends (Mid)) then
+                           Pick := Mid;
+                           Lo := Mid + 1;
+                        else
+                           Hi := Mid - 1;
+                        end if;
+                     end;
+                  end loop;
+               end if;
+
+               Add_Text_Run
+                 (Head & Word (First .. Ends (Pick)), Href, Style,
+                  Space_Break => Head'Length > 0 and then Flow.Space_Breaks);
+               First := Ends (Pick) + 1;
+               Lead := False;
+            end;
+         end loop;
+      end Add_Breakable_Word;
 
       procedure Process_Collapsed_Text
         (Text  : String;
@@ -4773,9 +4887,13 @@ package body Adi.Widget.Html_View is
                     (if Pending_Space and then X > Line_Start then " " else "");
                   Word : constant String := Text (Start .. Stop - 1);
                begin
-                  Add_Text_Run
-                    (Prefix & Word, Href, Style,
-                     Space_Break => Prefix'Length > 0 and then Flow.Space_Breaks);
+                  if Wrap_Allowed (Style) and then Adi.Line_Breaks.Has_Break (Word) then
+                     Add_Breakable_Word (Prefix, Word, Href, Style);
+                  else
+                     Add_Text_Run
+                       (Prefix & Word, Href, Style,
+                        Space_Break => Prefix'Length > 0 and then Flow.Space_Breaks);
+                  end if;
                end;
 
                Pending_Space := False;
@@ -4861,9 +4979,9 @@ package body Adi.Widget.Html_View is
       --  whose position was tentatively set while waiting for collapse.
       procedure Flush_Pending_Margin is
       begin
-         if Prev_Block_Margin_Bottom > 0.0 then
-            Y := Y + Prev_Block_Margin_Bottom;
-            Prev_Block_Margin_Bottom := 0.0;
+         if Pending_Margin /= 0.0 then
+            Y := Y + Pending_Margin;
+            Set_Pending (0.0);
          end if;
          for Idx of Pending_Tops loop
             Result.Items.Reference (Idx).Geometry.Y := Y;
@@ -5096,9 +5214,16 @@ package body Adi.Widget.Html_View is
 
       --  One flex or grid item: an element child, or a run of text and
       --  breaks between element children (an anonymous item).
+      --  An item: an element, or a run of text among the children of
+      --  Holder (the container when 0), First to Last. Held in an element
+      --  of display: contents, it inherits from that element's style and
+      --  is in its link.
       type Item_Source is record
          Element     : Natural := 0;
          First, Last : Positive := 1;
+         Holder      : Natural := 0;
+         Held_Style  : Resolved_Style;
+         Held_Link   : Unbounded_String;
       end record;
 
       package Item_Source_Vectors is new Ada.Containers.Vectors
@@ -5140,7 +5265,7 @@ package body Adi.Widget.Html_View is
                Static_Y     =>
                  (if not Block_Level then Y
                   elsif Has_Line_Content then Y + Current_Line_H
-                  else Y + Prev_Block_Margin_Bottom) + Rel_DY,
+                  else Y + Pending_Margin) + Rel_DY,
                Block        =>
                  (if Fixed or else Open_Containing.Is_Empty then 0
                   else Open_Containing.Last_Element),
@@ -5157,7 +5282,10 @@ package body Adi.Widget.Html_View is
                declare
                   S : constant Resolved_Style := Element_Style (Idx, Parent_Style);
                begin
-                  if S.Display /= Display_None and then S.Position in Absolute | Fixed then
+                  --  Those of a display: contents child are its own.
+                  if S.Display = Display_Contents then
+                     Enqueue_Absolute_Children (With_Generated (Self, Idx), S, Link);
+                  elsif S.Display /= Display_None and then S.Position in Absolute | Fixed then
                      Enqueue_Absolute (Idx, Parent_Style, Link, Block_Level => True,
                                        Fixed => S.Position = Fixed);
                   end if;
@@ -5166,60 +5294,83 @@ package body Adi.Widget.Html_View is
          end loop;
       end Enqueue_Absolute_Children;
 
+      --  The items of a flex or grid container: its element children,
+      --  and runs of its other children holding text. An element of
+      --  display: contents is no item: its children are, gathered alike.
       function Item_Sources
         (Parent : Node; Parent_Style : Resolved_Style)
          return Item_Source_Vectors.Vector
       is
          Result_Items : Item_Source_Vectors.Vector;
-         Run_First    : Natural := 0;
-         Run_Has_Text : Boolean := False;
 
-         procedure Close_Run (Last : Natural) is
-         begin
-            if Run_First > 0 and then Run_Has_Text then
-               Result_Items.Append (Item_Source'(Element => 0, First => Run_First, Last => Last));
-            end if;
-            Run_First := 0;
-            Run_Has_Text := False;
-         end Close_Run;
-      begin
-         for K in 1 .. Natural (Parent.Children.Length) loop
-            declare
-               Idx : constant Natural := Parent.Children.Element (K);
+         procedure Gather
+           (Holder       : Node;
+            Holder_Index : Natural;
+            Holder_Style : Resolved_Style;
+            Holder_Link  : Unbounded_String)
+         is
+            Run_First    : Natural := 0;
+            Run_Has_Text : Boolean := False;
+
+            procedure Close_Run (Last : Natural) is
             begin
-               if Idx > 0 then
-                  declare
-                     C : constant Node := Self.Nodes.Element (Idx);
-                  begin
-                     if C.Kind = Element_Node then
-                        Close_Run (K - 1);
-                        declare
-                           S : constant Resolved_Style := Element_Style (Idx, Parent_Style);
-                        begin
-                           --  An absolutely positioned child is not an item.
-                           if S.Display /= Display_None
-                             and then S.Position not in Absolute | Fixed
-                           then
-                              Result_Items.Append
-                                (Item_Source'(Element => Idx, First => K, Last => K));
-                           end if;
-                        end;
-                     else
-                        if Run_First = 0 then
-                           Run_First := K;
-                        end if;
-                        if C.Kind = Text_Node
-                          and then (for some Ch of To_String (C.Text) =>
-                                      not Is_Whitespace (Ch))
-                        then
-                           Run_Has_Text := True;
-                        end if;
-                     end if;
-                  end;
+               if Run_First > 0 and then Run_Has_Text then
+                  Result_Items.Append
+                    (Item_Source'(Element => 0, First => Run_First, Last => Last,
+                                  Holder => Holder_Index, Held_Style => Holder_Style,
+                                  Held_Link => Holder_Link));
                end if;
-            end;
-         end loop;
-         Close_Run (Natural (Parent.Children.Length));
+               Run_First := 0;
+               Run_Has_Text := False;
+            end Close_Run;
+         begin
+            for K in 1 .. Natural (Holder.Children.Length) loop
+               declare
+                  Idx : constant Natural := Holder.Children.Element (K);
+               begin
+                  if Idx > 0 then
+                     declare
+                        C : constant Node := Self.Nodes.Element (Idx);
+                     begin
+                        if C.Kind = Element_Node then
+                           Close_Run (K - 1);
+                           declare
+                              S : constant Resolved_Style := Element_Style (Idx, Holder_Style);
+                           begin
+                              if S.Display = Display_Contents then
+                                 Gather
+                                   (With_Generated (Self, Idx), Idx, S,
+                                    (if To_String (C.Tag_Name) = "a" then C.Attrs.Href_Attr
+                                     else Holder_Link));
+                              --  An absolutely positioned child is not an item.
+                              elsif S.Display /= Display_None
+                                and then S.Position not in Absolute | Fixed
+                              then
+                                 Result_Items.Append
+                                   (Item_Source'(Element => Idx, First => K, Last => K,
+                                                 Holder => Holder_Index, Held_Style => Holder_Style,
+                                                 Held_Link => Holder_Link));
+                              end if;
+                           end;
+                        else
+                           if Run_First = 0 then
+                              Run_First := K;
+                           end if;
+                           if C.Kind = Text_Node
+                             and then (for some Ch of To_String (C.Text) =>
+                                         not Is_Whitespace (Ch))
+                           then
+                              Run_Has_Text := True;
+                           end if;
+                        end if;
+                     end;
+                  end if;
+               end;
+            end loop;
+            Close_Run (Natural (Holder.Children.Length));
+         end Gather;
+      begin
+         Gather (Parent, 0, Parent_Style, Null_Unbounded_String);
          return Result_Items;
       end Item_Sources;
 
@@ -5260,7 +5411,27 @@ package body Adi.Widget.Html_View is
             others               => <>);
 
          if Src.Element > 0 then
-            Layout_Node (Src.Element, Parent_Style, Link, As_Item => True);
+            if Src.Holder > 0 then
+               Layout_Node
+                 (Src.Element, Src.Held_Style,
+                  (if Length (Src.Held_Link) > 0 then To_String (Src.Held_Link) else Link),
+                  As_Item => True);
+            else
+               Layout_Node (Src.Element, Parent_Style, Link, As_Item => True);
+            end if;
+         elsif Src.Holder > 0 then
+            --  A run inside an element of display: contents.
+            declare
+               Holder : constant Node := With_Generated (Self, Src.Holder);
+               Held   : constant String :=
+                 (if Length (Src.Held_Link) > 0 then To_String (Src.Held_Link) else Link);
+            begin
+               for K in Src.First .. Src.Last loop
+                  if Holder.Children.Element (K) > 0 then
+                     Layout_Node (Holder.Children.Element (K), Src.Held_Style, Held);
+                  end if;
+               end loop;
+            end;
          else
             for K in Src.First .. Src.Last loop
                if Parent.Children.Element (K) > 0 then
@@ -5280,38 +5451,13 @@ package body Adi.Widget.Html_View is
          Flow := Outer;
       end Lay_Out_Item;
 
-      --  Measurements taken during this layout, so an item nested in
-      --  several flex or grid containers is not laid out again for each.
-      type Trial_Key is record
-         Node   : Positive;
-         Sizing : Sizing_Mode;
-         --  Sixty-fourths of a pixel; Width is zero for the width-free
-         --  modes.
-         Width  : Long_Integer;
-         Base   : Long_Integer;
-         --  The table whose captions the trial passes over, as
-         --  Captionless says.
-         Captionless : Natural;
-      end record;
-
-      function "<" (L, R : Trial_Key) return Boolean is
-        (if L.Node /= R.Node then L.Node < R.Node
-         elsif L.Sizing /= R.Sizing then L.Sizing < R.Sizing
-         elsif L.Width /= R.Width then L.Width < R.Width
-         elsif L.Base /= R.Base then L.Base < R.Base
-         else L.Captionless < R.Captionless);
-
       function Sixty_Fourths (P : Pixel_Type) return Long_Integer is
         (Long_Integer (Long_Float'Rounding (Long_Float (P) * 64.0)));
 
-      type Trial_Result is record
-         Bottom, Extent : Pixel_Type := 0.0;
-      end record;
+      --  Images laid out before they loaded, so a measurement can tell
+      --  which it holds.
+      Unloaded_Images : Source_Vectors.Vector;
 
-      package Trial_Maps is new Ada.Containers.Ordered_Maps
-        (Key_Type => Trial_Key, Element_Type => Trial_Result);
-
-      Trials : Trial_Maps.Map;
 
       --  Lay Src out at Width and throw the result away, keeping only
       --  how tall it came out and how far its content reached.
@@ -5327,14 +5473,17 @@ package body Adi.Widget.Html_View is
          --  Margin follows from Pct_Base, so the key need not carry it.
          Key : constant Trial_Key :=
            (Node   => (if Src.Element > 0 then Src.Element
+                       elsif Src.Holder > 0
+                       then With_Generated (Self, Src.Holder).Children.Element (Src.First)
                        else Parent.Children.Element (Src.First)),
             Sizing => Sizing,
             Width  => (if Sizing = Normal_Sizing then Sixty_Fourths (Width) else 0),
             Base   => Sixty_Fourths (Pct_Base),
             Captionless => Captionless);
-         Found : constant Trial_Maps.Cursor := Trials.Find (Key);
+         Found : constant Trial_Maps.Cursor := Self.Trials.Find (Key);
       begin
          if Trial_Maps.Has_Element (Found) then
+            Unloaded_Images.Append_Vector (Trial_Maps.Element (Found).Unloaded);
             return Trial_Maps.Element (Found);
          end if;
          Self.Stats.Trials := Self.Stats.Trials + 1;
@@ -5347,6 +5496,7 @@ package body Adi.Widget.Html_View is
             Float_Mark : constant Ada.Containers.Count_Type := Float_Ranges.Length;
             Shift_Mark : constant Ada.Containers.Count_Type := Shifts.Length;
             Clip_Mark  : constant Ada.Containers.Count_Type := Clips.Length;
+            Unloaded   : constant Natural := Natural (Unloaded_Images.Length);
             R         : Trial_Result;
          begin
             Lay_Out_Item
@@ -5359,7 +5509,13 @@ package body Adi.Widget.Html_View is
             Shifts.Set_Length (Shift_Mark);
             Clips.Set_Length (Clip_Mark);
             List_Stack := Lists;
-            Trials.Insert (Key, R);
+            --  Each once: an item nested in many measured ones repeats.
+            for K in Unloaded + 1 .. Natural (Unloaded_Images.Length) loop
+               if not R.Unloaded.Contains (Unloaded_Images (K)) then
+                  R.Unloaded.Append (Unloaded_Images (K));
+               end if;
+            end loop;
+            Self.Trials.Insert (Key, R);
             return R;
          end;
       end Trial;
@@ -5407,7 +5563,7 @@ package body Adi.Widget.Html_View is
          Pct_Base     : Pixel_Type;
          Min_W, Max_W : out Pixel_Type)
       is
-         Src   : constant Item_Source := (Element => Element, First => 1, Last => 1);
+         Src   : constant Item_Source := (Element => Element, First => 1, Last => 1, others => <>);
          Saved : constant Natural := Captionless;
          Bare_Min, Bare_Max : Pixel_Type;
       begin
@@ -5437,7 +5593,7 @@ package body Adi.Widget.Html_View is
          use type Ada.Containers.Count_Type;
          N        : constant Node := Self.Nodes (Element);
          Tag      : constant String := To_String (N.Tag_Name);
-         Src      : constant Item_Source := (Element => Element, First => 1, Last => 1);
+         Src      : constant Item_Source := (Element => Element, First => 1, Last => 1, others => <>);
          Normal   : constant Boolean := Flow.Sizing = Normal_Sizing;
          CB_W     : constant Pixel_Type := Block_Width;
          Pct_Base : constant Pixel_Type := (if Normal then CB_W else 0.0);
@@ -5683,6 +5839,8 @@ package body Adi.Widget.Html_View is
          Count   : constant Natural := Natural (Sources.Length);
 
          Fixed_H : constant Pixel_Type := Fixed_Content_Height;
+         --  Lines are laid out in no less than min-height asks for.
+         Min_H   : constant Pixel_Type := Block_Min_H;
          Of_H : constant Pixel_Type :=
            (if Fixed_H = Pixel_Type'Last then 0.0 else Fixed_H);
 
@@ -5853,7 +6011,8 @@ package body Adi.Widget.Html_View is
 
             if Is_Row then
                Ctx.Container.Height :=
-                 (if Fixed_H /= Pixel_Type'Last then Fixed_H else Lines_Cross);
+                 (if Fixed_H /= Pixel_Type'Last then Fixed_H
+                  else Pixel_Type'Max (Lines_Cross, Min_H));
                Compute_Flex_Layout (Ctx, Infos);
 
                --  Heights depend on the widths just given out.
@@ -5874,7 +6033,7 @@ package body Adi.Widget.Html_View is
                   end loop;
                   if Changed then
                      if Fixed_H = Pixel_Type'Last then
-                        Ctx.Container.Height := Lines_Cross;
+                        Ctx.Container.Height := Pixel_Type'Max (Lines_Cross, Min_H);
                      end if;
                      Compute_Flex_Layout (Ctx, Infos);
                   end if;
@@ -5889,6 +6048,7 @@ package body Adi.Widget.Html_View is
                        + Items (I).Margin.Top + Items (I).Margin.Bottom
                        + (if I > 1 then Main_Gap else 0.0);
                   end loop;
+                  Ctx.Container.Height := Pixel_Type'Max (Ctx.Container.Height, Min_H);
                end if;
                Compute_Flex_Layout (Ctx, Infos);
             end if;
@@ -5903,7 +6063,7 @@ package body Adi.Widget.Html_View is
 
          X := Line_Start;
          Pending_Space := False;
-         Prev_Block_Margin_Bottom := 0.0;
+         Set_Pending (0.0);
       end Layout_Flex_Container;
 
       --  Lay out Parent's children as grid items, as Layout_Flex_Container
@@ -6128,7 +6288,7 @@ package body Adi.Widget.Html_View is
 
          X := Line_Start;
          Pending_Space := False;
-         Prev_Block_Margin_Bottom := 0.0;
+         Set_Pending (0.0);
       end Layout_Grid_Container;
 
       --  Lay out a table's captions and rows in the content box its block
@@ -6367,6 +6527,8 @@ package body Adi.Widget.Html_View is
                --  Columns a single cell declares a width for keep it;
                --  room left over goes to the others.
                Declared : array (1 .. Natural'Max (1, Col_Count)) of Boolean := [others => False];
+               --  Of those, the ones declared as a percentage.
+               Pct_Col  : array (1 .. Natural'Max (1, Col_Count)) of Boolean := [others => False];
                Sum_Min, Sum_Max : Pixel_Type := 0.0;
                Used_W : Pixel_Type;
                Top    : Pixel_Type := Y;
@@ -6398,17 +6560,27 @@ package body Adi.Widget.Html_View is
                --  What each cell needs across.
                for C of Cells loop
                   declare
-                     Src : constant Item_Source := (Element => C.Element, First => 1, Last => 1);
+                     Src : constant Item_Source := (Element => C.Element, First => 1, Last => 1, others => <>);
                      Decl : constant Pixel_Type := Declared_Px (C.Style.Width, Pct_Base, C.Style);
                   begin
                      Content_Widths
                        (Self.Nodes.Element (C.Row_Element), Src, C.Row_Style, Zero_Edges, Pct_Base,
                         C.Min_W, C.Max_W);
                      if Decl /= Pixel_Type'Last then
-                        C.Min_W := Pixel_Type'Max (C.Min_W, Pixel_Type'Min (Decl, C.Max_W));
+                        --  A length is a minimum too; a percentage of the
+                        --  table only what the column would have, which
+                        --  the other columns' minimums come out of.
+                        if not (C.Style.Width.Kind = Fixed
+                                and then Adi.CSS_Calc.Has_Percent (C.Style.Width.Size))
+                        then
+                           C.Min_W := Pixel_Type'Max (C.Min_W, Pixel_Type'Min (Decl, C.Max_W));
+                        end if;
                         C.Max_W := Pixel_Type'Max (C.Min_W, Decl);
                         if C.Col_Span = 1 then
                            Declared (C.Col) := True;
+                           Pct_Col (C.Col) := Pct_Col (C.Col)
+                             or else (C.Style.Width.Kind = Fixed
+                                      and then Adi.CSS_Calc.Has_Percent (C.Style.Width.Size));
                         end if;
                      end if;
                   end;
@@ -6454,18 +6626,58 @@ package body Adi.Widget.Html_View is
                            Grow_N := Grow_N + 1;
                         end if;
                      end loop;
-                     for K in 1 .. Col_Count loop
-                        Col_W (K) :=
-                          (if Space >= Sum_Max then
+                     if Space >= Sum_Max then
+                        for K in 1 .. Col_Count loop
+                           Col_W (K) :=
                              (if not All_Declared and then Declared (K) then Col_Max (K)
                               elsif Grow_Max > 0.0
                               then Col_Max (K) + (Space - Sum_Max) * Col_Max (K) / Grow_Max
-                              else Col_Max (K) + (Space - Sum_Max) / Pixel_Type (Grow_N))
-                           elsif Sum_Max > Sum_Min then
-                             Col_Min (K) + (Space - Sum_Min) * (Col_Max (K) - Col_Min (K))
-                                           / (Sum_Max - Sum_Min)
-                           else Col_Min (K));
-                     end loop;
+                              else Col_Max (K) + (Space - Sum_Max) / Pixel_Type (Grow_N));
+                        end loop;
+                     else
+                        --  Each column from its minimum toward what it
+                        --  wants, as far as the room goes: those of a
+                        --  declared length first, then those of a
+                        --  percentage, then the rest, each group sharing
+                        --  by what it still wants.
+                        declare
+                           Left_Over : Pixel_Type := Space - Sum_Min;
+
+                           function In_Phase (K : Positive; Phase : Positive) return Boolean is
+                             (case Phase is
+                                 when 1      => Declared (K) and then not Pct_Col (K),
+                                 when 2      => Pct_Col (K),
+                                 when others => not Declared (K));
+                        begin
+                           for K in 1 .. Col_Count loop
+                              Col_W (K) := Col_Min (K);
+                           end loop;
+                           for Phase in 1 .. 3 loop
+                              declare
+                                 Want : Pixel_Type := 0.0;
+                              begin
+                                 for K in 1 .. Col_Count loop
+                                    if In_Phase (K, Phase) then
+                                       Want := Want + (Col_Max (K) - Col_W (K));
+                                    end if;
+                                 end loop;
+                                 if Want > 0.0 and then Left_Over > 0.0 then
+                                    declare
+                                       Share : constant Pixel_Type :=
+                                         Pixel_Type'Min (1.0, Left_Over / Want);
+                                    begin
+                                       for K in 1 .. Col_Count loop
+                                          if In_Phase (K, Phase) then
+                                             Col_W (K) := Col_W (K) + (Col_Max (K) - Col_W (K)) * Share;
+                                          end if;
+                                       end loop;
+                                       Left_Over := Left_Over - Pixel_Type'Min (Left_Over, Want);
+                                    end;
+                                 end if;
+                              end;
+                           end loop;
+                        end;
+                     end if;
                   end;
                end;
 
@@ -6475,7 +6687,7 @@ package body Adi.Widget.Html_View is
                      Min_C, Max_C : Pixel_Type;
                   begin
                      Content_Widths
-                       (Parent, (Element => Idx, First => 1, Last => 1), Style, Zero_Edges,
+                       (Parent, (Element => Idx, First => 1, Last => 1, others => <>), Style, Zero_Edges,
                         Pct_Base, Min_C, Max_C);
                      Used_W := Pixel_Type'Max (Used_W, Min_C);
                   end;
@@ -6491,7 +6703,7 @@ package body Adi.Widget.Html_View is
                      Bottom, Extent : Pixel_Type;
                   begin
                      Lay_Out_Item
-                       (Parent, (Element => Idx, First => 1, Last => 1), Style, Link,
+                       (Parent, (Element => Idx, First => 1, Last => 1, others => <>), Style, Link,
                         (Left + M.Left, Top + M.Top, Pixel_Type'Max (0.0, Used_W - M.Left - M.Right), 0.0),
                         M, Pct_Base, Flow.Sizing, Bottom, Extent);
                      Top := Bottom + M.Bottom;
@@ -6523,7 +6735,7 @@ package body Adi.Widget.Html_View is
                         if (Pass = 1) = (C.Row_Span = 1) then
                            declare
                               Src : constant Item_Source :=
-                                (Element => C.Element, First => 1, Last => 1);
+                                (Element => C.Element, First => 1, Last => 1, others => <>);
                               Decl : constant Pixel_Type :=
                                 Declared_Px (C.Style.Height, 0.0, C.Style);
                               Have : Pixel_Type := Spacing * Pixel_Type (C.Row_Span - 1);
@@ -6555,7 +6767,7 @@ package body Adi.Widget.Html_View is
                            if C.Row_Span > 1 then
                               C.Content_H :=
                                 Height_At (Self.Nodes.Element (C.Row_Element),
-                                           (Element => C.Element, First => 1, Last => 1),
+                                           (Element => C.Element, First => 1, Last => 1, others => <>),
                                            C.Row_Style, Zero_Edges, Pct_Base, Span_Width (C));
                            end if;
                         end loop;
@@ -6610,7 +6822,7 @@ package body Adi.Widget.Html_View is
                         Bottom, Extent : Pixel_Type;
                      begin
                         Lay_Out_Item
-                          (Self.Nodes.Element (C.Row_Element), (Element => C.Element, First => 1, Last => 1),
+                          (Self.Nodes.Element (C.Row_Element), (Element => C.Element, First => 1, Last => 1, others => <>),
                            C.Row_Style, Link, (Col_X (C.Col), Row_Y (C.Row), W, 0.0),
                            Zero_Edges, Pct_Base, Normal_Sizing, Bottom, Extent);
                         --  The cell's own panel, the first thing it added,
@@ -6639,7 +6851,7 @@ package body Adi.Widget.Html_View is
 
          X := Line_Start;
          Pending_Space := False;
-         Prev_Block_Margin_Bottom := 0.0;
+         Set_Pending (0.0);
       end Layout_Table_Container;
 
       --  An inline element's content. Its horizontal margin, border and
@@ -6784,6 +6996,18 @@ package body Adi.Widget.Html_View is
                      Pending_Space := False;
                   end if;
 
+                  --  An element of display: contents makes no box: its
+                  --  children are laid out in its place.
+                  if Style.Display = Display_Contents then
+                     for C of N.Children loop
+                        if C > 0 then
+                           Layout_Node (C, Style, Link_Href);
+                        end if;
+                     end loop;
+                     Link_Node := Outer_Link_Node;
+                     return;
+                  end if;
+
                   if Style.Display /= Display_None
                     and then Style.Position in Absolute | Fixed
                     and then not As_Item
@@ -6859,6 +7083,8 @@ package body Adi.Widget.Html_View is
                            Adi.Image.Get_Size (Img, W, H);
                            W := W * Pixel_Type'Max (0.01, Self.Content_Scale);
                            H := H * Pixel_Type'Max (0.01, Self.Content_Scale);
+                        elsif Src'Length > 0 then
+                           Unloaded_Images.Append (To_Unbounded_String (Src));
                         end if;
 
                         Resolve_Image_Run_Size (Style, W, H);
@@ -6876,7 +7102,8 @@ package body Adi.Widget.Html_View is
                   elsif Tag = "svg" then
                      declare
                         Src : constant String := To_String (N.Attrs.Svg_Source_Attr);
-                        Img : constant Adi.Image.Image_Handle := Resolve_Inline_SVG (Self, Src);
+                        Img : constant Adi.Image.Image_Handle :=
+                          Resolve_Inline_SVG (Self, Src, Current_Color_Of (Style));
                         W   : Pixel_Type := 0.0;
                         H   : Pixel_Type := 0.0;
                      begin
@@ -6960,6 +7187,7 @@ package body Adi.Widget.Html_View is
                         Min_Box_H        : Pixel_Type := 0.0;
                         Max_Box_H        : Pixel_Type := Pixel_Type'Last;
                         Prev_Def_H       : constant Pixel_Type := Block_Def_H;
+                        Prev_Min_H       : constant Pixel_Type := Block_Min_H;
                         Box_Closed       : Boolean := False;
                         --  Inline boxes open around this block: it splits
                         --  them, and its own lines are not part of them.
@@ -7042,7 +7270,7 @@ package body Adi.Widget.Html_View is
                            if New_Context and then not Adi.HTML_Floats.Is_Empty (Flow.Floats) then
                               Adi.HTML_Floats.Free_Range
                                 (Flow.Floats,
-                                 Y + Pixel_Type'Max (Margin_Edges.Top, Prev_Block_Margin_Bottom), 1.0,
+                                 Y + Pending_With (Margin_Edges.Top), 1.0,
                                  Prev_Block_Left, Prev_Block_Right, Outer_Left, Outer_Right);
                               Outer_Right := Pixel_Type'Max (Outer_Left, Outer_Right);
                            end if;
@@ -7057,6 +7285,7 @@ package body Adi.Widget.Html_View is
                               if Min_Box_H = Pixel_Type'Last then
                                  Min_Box_H := 0.0;
                               end if;
+                              Block_Min_H := Pixel_Type'Max (0.0, Min_Box_H - Insets_H);
                               Block_Def_H :=
                                 (if Decl_Box_H = Pixel_Type'Last then -1.0
                                  else Pixel_Type'Max
@@ -7100,8 +7329,7 @@ package body Adi.Widget.Html_View is
                                        then
                                           declare
                                              Top : constant Pixel_Type :=
-                                               Y + Pixel_Type'Max
-                                                     (Given_Margins.Top, Prev_Block_Margin_Bottom);
+                                               Y + Pending_With (Given_Margins.Top);
                                              Fit_Y : Pixel_Type;
                                           begin
                                              Adi.HTML_Floats.Fit
@@ -7134,11 +7362,9 @@ package body Adi.Widget.Html_View is
                            declare
                               Has_Top_Sep : constant Boolean :=
                                 As_Item or else Inset_Edges.Top > 0.0;
-                              Combined : constant Pixel_Type :=
-                                Pixel_Type'Max
-                                  (Margin_Edges.Top, Prev_Block_Margin_Bottom);
+                              Combined : constant Pixel_Type := Pending_With (Margin_Edges.Top);
                            begin
-                              Prev_Block_Margin_Bottom := Combined;
+                              Collapse_Into (Margin_Edges.Top);
                               Block_Top_Y := Y + Combined;
                               Block_Left_X := Outer_Left + Margin_Edges.Left;
                               Panel_Width :=
@@ -7391,15 +7617,12 @@ package body Adi.Widget.Html_View is
                                  --  and then add our padding.
                                  Flush_Pending_Margin;
                                  Y := Y + Inset_Edges.Bottom;
-                                 Prev_Block_Margin_Bottom := Margin_Edges.Bottom;
+                                 Set_Pending (Margin_Edges.Bottom);
                               else
                                  --  No bottom separation: collapse-through.
                                  --  Our bottom margin merges with whatever
                                  --  the last child deferred.
-                                 Prev_Block_Margin_Bottom :=
-                                   Pixel_Type'Max
-                                     (Prev_Block_Margin_Bottom,
-                                      Margin_Edges.Bottom);
+                                 Collapse_Into (Margin_Edges.Bottom);
                               end if;
                            end;
 
@@ -7441,6 +7664,7 @@ package body Adi.Widget.Html_View is
                            end if;
                            Flow.Right_Inset := Prev_Right_Inset;
                            Block_Def_H := Prev_Def_H;
+                           Block_Min_H := Prev_Min_H;
                            Flow.Open_Boxes := Outer_Boxes;
 
                            Block_Left := Prev_Block_Left;
@@ -7504,7 +7728,7 @@ package body Adi.Widget.Html_View is
                Style : constant Resolved_Style := Element_Style (E.Element, E.Parent_Style);
                Font  : constant Pixel_Type := Local_Font_Size_Px (Style);
                N     : constant Node := Self.Nodes (E.Element);
-               Src   : constant Item_Source := (Element => E.Element, First => 1, Last => 1);
+               Src   : constant Item_Source := (Element => E.Element, First => 1, Last => 1, others => <>);
                M     : constant Edge_Pixels :=
                  Resolve_Margin_Edges (Style.Margin, Style, CB.Width);
 
@@ -8009,6 +8233,58 @@ package body Adi.Widget.Html_View is
       end if;
    end Follow_Media;
 
+   --  What of the measurements kept still holds for a layout of Key:
+   --  none once anything a measurement reads has changed (the document,
+   --  its styles, fonts, size, scale, what is hovered or pressed); else
+   --  all but those of generated nodes, made again by each layout, and
+   --  those holding an image that has loaded since.
+   procedure Keep_Trials (Self : in out Html_View; Key : Cache_Key) is
+      Last_Node : constant Natural := Natural (Self.Nodes.Length);
+      Env       : Cache_Key := Key;
+
+      package Loaded_Maps is new Ada.Containers.Indefinite_Hashed_Maps
+        (Key_Type => String, Element_Type => Boolean,
+         Hash => Ada.Strings.Hash, Equivalent_Keys => "=");
+      --  Each image asked about once.
+      Asked : Loaded_Maps.Map;
+
+      function Loaded (Src : Unbounded_String) return Boolean is
+         S : constant String := To_String (Src);
+         C : constant Loaded_Maps.Cursor := Asked.Find (S);
+      begin
+         if Loaded_Maps.Has_Element (C) then
+            return Loaded_Maps.Element (C);
+         end if;
+         declare
+            Now : constant Boolean := Adi.Image.Is_Valid (Resolve_Image (Self, S));
+         begin
+            Asked.Insert (S, Now);
+            return Now;
+         end;
+      end Loaded;
+   begin
+      Env.Valid := True;
+      if not Self.Trials_Key.Valid or else Self.Trials_Key /= Env then
+         Self.Trials.Clear;
+         Self.Trials_Key := Env;
+         return;
+      end if;
+      declare
+         Position : Trial_Maps.Cursor := Self.Trials.First;
+         Next     : Trial_Maps.Cursor;
+      begin
+         while Trial_Maps.Has_Element (Position) loop
+            Next := Trial_Maps.Next (Position);
+            if Trial_Maps.Key (Position).Node > Last_Node
+              or else (for some Src of Trial_Maps.Element (Position).Unloaded => Loaded (Src))
+            then
+               Self.Trials.Delete (Position);
+            end if;
+            Position := Next;
+         end loop;
+      end;
+   end Keep_Trials;
+
    procedure Layout_And_Build (Self : in out Html_View) is
    begin
       Follow_Media (Self);
@@ -8017,7 +8293,13 @@ package body Adi.Widget.Html_View is
       begin
       if not Self.Layout_Key.Valid or else Self.Layout_Key /= Key then
          Self.Layout_Passes := Self.Layout_Passes + 1;
-         Drop_Generated (Self);
+         --  Generated nodes go only with the cascade they came from.
+         Follow_Pointer (Self);
+         if not Self.Generated_Current then
+            Drop_Generated (Self);
+            Self.Generated_Current := True;
+         end if;
+         Keep_Trials (Self, Key);
          Self.Stats.Cascade_Time := 0.0;
          Self.Stats.Cascades := 0;
          Self.Stats.Trials := 0;
@@ -8027,6 +8309,9 @@ package body Adi.Widget.Html_View is
             Spent    : constant Duration := Text_Time;
          begin
             Layout_Document (Self, Self.Layout_Cache);
+            --  The measurements hold for what the layout left: fonts it
+            --  loaded were loaded before anything measured with them.
+            Self.Trials_Key := Current_Key (Self);
             Self.Stats.Layout_Time := Since (Started);
             Self.Stats.Text_Measures := Text_Measures - Measures;
             Self.Stats.Text_Time := Text_Time - Spent;

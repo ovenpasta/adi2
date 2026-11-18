@@ -315,6 +315,43 @@ private
       Active_Node : Natural := 0;
    end record;
 
+   --  How a layout measures an item: as laid out, or for its narrowest
+   --  or widest content.
+   type Sizing_Mode is (Normal_Sizing, Min_Content_Sizing, Max_Content_Sizing);
+
+   --  A measurement of an item: the node, how and at what width (in
+   --  sixty-fourths of a pixel; zero for the width-free modes), what
+   --  its percentages are of, and the table whose captions it passes
+   --  over.
+   type Trial_Key is record
+      Node        : Positive;
+      Sizing      : Sizing_Mode;
+      Width       : Long_Integer;
+      Base        : Long_Integer;
+      Captionless : Natural;
+   end record;
+
+   function "<" (L, R : Trial_Key) return Boolean is
+     (if L.Node /= R.Node then L.Node < R.Node
+      elsif L.Sizing /= R.Sizing then L.Sizing < R.Sizing
+      elsif L.Width /= R.Width then L.Width < R.Width
+      elsif L.Base /= R.Base then L.Base < R.Base
+      else L.Captionless < R.Captionless);
+
+   package Source_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Unbounded_String);
+
+   --  How tall the item came out and how far its content reached; and
+   --  the images in it not loaded yet, once one of which has, the
+   --  measurement no longer holds.
+   type Trial_Result is record
+      Bottom, Extent : Pixel_Type := 0.0;
+      Unloaded       : Source_Vectors.Vector;
+   end record;
+
+   package Trial_Maps is new Ada.Containers.Ordered_Maps
+     (Key_Type => Trial_Key, Element_Type => Trial_Result);
+
    --  A rule of the document's sheet, its selector parsed once.
    --  Names (tags, ids, classes) as bits, two each: a rule's ancestors
    --  must carry every bit of its mask, an element's carry those of
@@ -467,6 +504,16 @@ private
 
       Layout_Cache : Document_Layout;
       Layout_Key   : Cache_Key;
+
+      --  Measurements kept from one layout to the next while they hold:
+      --  for the layouts of key Trials_Key, those of generated nodes and
+      --  provisional ones dropped before each.
+      Trials     : Trial_Maps.Map;
+      Trials_Key : Cache_Key;
+
+      --  The generated nodes were made from the cascade as it is: kept
+      --  from one layout to the next until the cascade is reset.
+      Generated_Current : Boolean := False;
 
       Layout_Passes : Pass_Count := 0;
       Stats         : Html_Statistics;

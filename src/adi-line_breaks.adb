@@ -1,0 +1,100 @@
+--  Copyright (C) 2026 Aldo Nicolas Bruno
+--  SPDX-License-Identifier: Apache-2.0
+
+pragma Ada_2022;
+
+package body Adi.Line_Breaks is
+
+   --  The code point at I and the index of its last byte; a malformed
+   --  byte is a character of its own.
+   procedure Decode (Text : String; I : Positive; Code : out Natural; Last : out Positive) is
+      B   : constant Natural := Character'Pos (Text (I));
+      Len : constant Positive :=
+        (if B >= 16#F0# then 4 elsif B >= 16#E0# then 3 elsif B >= 16#C0# then 2 else 1);
+   begin
+      if Len = 1 or else I + Len - 1 > Text'Last then
+         Code := B;
+         Last := I;
+         return;
+      end if;
+      Code := (case Len is
+                  when 2      => B mod 16#20#,
+                  when 3      => B mod 16#10#,
+                  when others => B mod 16#08#);
+      for K in 1 .. Len - 1 loop
+         Code := Code * 64 + Character'Pos (Text (I + K)) mod 64;
+      end loop;
+      Last := I + Len - 1;
+   end Decode;
+
+   --  Ideographs, kana, hangul, CJK symbols and fullwidth forms.
+   function Is_Ideographic (C : Natural) return Boolean is
+     (C in 16#2E80# .. 16#2FFF#    --  radicals
+         | 16#3000# .. 16#303F#    --  CJK symbols and punctuation
+         | 16#3040# .. 16#31FF#    --  kana, bopomofo, hangul jamo
+         | 16#3200# .. 16#4DBF#    --  enclosed, compatibility, extension A
+         | 16#4E00# .. 16#9FFF#    --  unified ideographs
+         | 16#A000# .. 16#A4CF#    --  Yi
+         | 16#AC00# .. 16#D7AF#    --  hangul syllables
+         | 16#F900# .. 16#FAFF#    --  compatibility ideographs
+         | 16#FE30# .. 16#FE4F#    --  compatibility forms
+         | 16#FF00# .. 16#FFEF#    --  halfwidth and fullwidth forms
+         | 16#20000# .. 16#3FFFF#);
+
+   --  Closing punctuation and quotes, the ellipsis, small kana,
+   --  iteration and prolonged sound marks: a line does not start with
+   --  one.
+   function No_Break_Before (C : Natural) return Boolean is
+     (C in Character'Pos (')') | Character'Pos (']') | Character'Pos ('}')
+         | Character'Pos (',') | Character'Pos ('.') | Character'Pos (':')
+         | Character'Pos (';') | Character'Pos ('?') | Character'Pos ('!')
+         | Character'Pos ('%')
+         | 16#2019# | 16#201D# | 16#2026#            --  closing quotes, ellipsis
+         | 16#3001# | 16#3002# | 16#3005# | 16#3009# | 16#300B# | 16#300D#
+         | 16#300F# | 16#3011# | 16#3015# | 16#3017# | 16#3019# | 16#301B#
+         | 16#301C# | 16#303B#
+         | 16#3041# | 16#3043# | 16#3045# | 16#3047# | 16#3049# | 16#3063#
+         | 16#3083# | 16#3085# | 16#3087# | 16#308E# | 16#3095# | 16#3096#
+         | 16#309D# | 16#309E#
+         | 16#30A1# | 16#30A3# | 16#30A5# | 16#30A7# | 16#30A9# | 16#30C3#
+         | 16#30E3# | 16#30E5# | 16#30E7# | 16#30EE# | 16#30F5# | 16#30F6#
+         | 16#30FB# | 16#30FC# | 16#30FD# | 16#30FE#
+         | 16#FF01# | 16#FF05# | 16#FF09# | 16#FF0C# | 16#FF0E# | 16#FF1A#
+         | 16#FF1B# | 16#FF1F# | 16#FF3D# | 16#FF5D# | 16#FF60# | 16#FF61#
+         | 16#FF63# | 16#FF64#);
+
+   --  Opening punctuation: a line does not end with one.
+   function No_Break_After (C : Natural) return Boolean is
+     (C in Character'Pos ('(') | Character'Pos ('[') | Character'Pos ('{')
+         | 16#2018# | 16#201C#                          --  opening quotes
+         | 16#3008# | 16#300A# | 16#300C# | 16#300E# | 16#3010# | 16#3014#
+         | 16#3016# | 16#3018# | 16#301A# | 16#301D#
+         | 16#FF08# | 16#FF3B# | 16#FF5B# | 16#FF5F# | 16#FF62#);
+
+   function Next_Break (Text : String; From : Positive) return Natural is
+      Code, Next_Code : Natural;
+      Last, Next_Last : Positive;
+   begin
+      if From > Text'Last then
+         return 0;
+      end if;
+      Decode (Text, From, Code, Last);
+      while Last < Text'Last loop
+         Decode (Text, Last + 1, Next_Code, Next_Last);
+         if (Is_Ideographic (Code) or else Is_Ideographic (Next_Code))
+           and then not No_Break_Before (Next_Code)
+           and then not No_Break_After (Code)
+         then
+            return Last;
+         end if;
+         Code := Next_Code;
+         Last := Next_Last;
+      end loop;
+      return 0;
+   end Next_Break;
+
+   function Has_Break (Text : String) return Boolean is
+     ((for some C of Text => Character'Pos (C) >= 16#E2#)
+      and then Next_Break (Text, Text'First) /= 0);
+
+end Adi.Line_Breaks;

@@ -138,6 +138,7 @@ Package: `Adi.Widget.Html_View`
   - Inline run sequence for text-level content.
   - Atomic inline items for `img`, inline `svg`, and inline `code` segments.
 - `br` inserts a forced line break in the active inline context.
+- `display: contents` makes no box: the element's children are laid out in its place, inheriting from it.
 - `hr` creates a dedicated block separator box.
 
 ## Flow and Layout Rules
@@ -152,7 +153,7 @@ Package: `Adi.Widget.Html_View`
 - `table` is a block whose content is its `caption`s, laid out above, and its rows: `tr` directly or in `thead`, `tbody` and `tfoot`, in document order. Other content directly in a table is ignored.
 - An element with `display: table` or `inline-table` and no width is as wide as its content within its line, and `auto` margins centre it; `table` has it by default. A child with `display: table-caption` widens it to the caption's narrowest, not its widest, and wraps to its width. Table markup displayed otherwise keeps its cell grid and sizes as that display does. `inline-table` and `table-caption` are laid out as blocks.
 - Cells (`td`, `th`) sit on a grid by `colspan` and `rowspan` (`rowspan="0"` spans the remaining rows); a span stops at a column another cell holds. Spans are at most 256 columns, tables 1024. A start tag closes the open cell, row or row group it cannot sit in, so end tags may be left out; an implied `</li>` does not reach through a table.
-- Columns are as wide as their cells' max-content widths when the table has room, else share it by how much more than their min-content width they want. A cell's declared `width` (or `width` attribute), percentages of the table's, sets its column's; room left over goes to columns without one. A spanning cell spreads what its columns lack over them.
+- Columns are as wide as their cells' max-content widths when the table has room. Without it, each starts at its min-content width and grows toward what it wants as far as room goes: columns of a declared length first, then those of a percentage of the table, then the rest, each group sharing by what it still wants. A cell's declared `width` (or `width` attribute) sets its column's; a length is a minimum too, a percentage not. Room left over goes to columns without one. A spanning cell spreads what its columns lack over them.
 - A table without a width is as wide as its content within the room it has, and no narrower than a caption's min-content width, so `margin: auto` centres it; with one, its columns share it.
 - Rows are as tall as their tallest cell, a declared row or cell `height` at least; a spanning cell grows its last row. Each cell stretches to its rows and places its content by its `vertical-align`: `middle` by default, as rows and row groups give it, `top`, or `bottom`. Cells have no margins; captions keep theirs.
 - A row's background is drawn beneath its cells. `cellspacing` spaces cells from each other and the table's edge.
@@ -213,7 +214,8 @@ Package: `Adi.Widget.Html_View`
 The renderer implements CSS-style vertical margin collapsing:
 
 - **Adjacent siblings**: two adjacent block siblings' touching margins
-  collapse to `max(prev.bottom, next.top)`, not the sum.
+  collapse to the largest positive of them plus the most negative, not
+  the sum; a negative margin pulls a block up.
 - **Collapse-through (parent ↔ first/last child)**: when a parent has no
   top padding/border, its top margin collapses with the first child's top
   margin and propagates outward; same for bottom. This makes transparent
@@ -233,9 +235,10 @@ The renderer implements CSS-style vertical margin collapsing:
 
 ### Flex Layout
 - `display: flex` and `inline-flex` lay out an element's children as flex items through `Adi.Layout_Util` (`Make_Flex_Child_Info`, `Compute_Flex_Layout`), the solver `Adi.Widget` containers use. `inline-flex` is laid out as a block, and the container is sized as any block.
-- Items: each element child, blockified whatever its tag, and each run of text between them (an anonymous item). Whitespace-only runs and `display: none` children are not items.
+- Items: each element child, blockified whatever its tag, and each run of text between them (an anonymous item). Whitespace-only runs and `display: none` children are not items; a `display: contents` child is none either, its children are, a run of its text taking its style. Its own children resolve as the container's would.
 - An item lays out in a flow of its own: its margins do not collapse with its parent's or its children's. The container's own margins collapse with its siblings as a block's do.
-- Item sizes are border-box, as elsewhere in Adi. The flex base and preferred width come from the declared `width` or the max-content width; the automatic minimum from the min-content width. Both are measured by laying the item out at zero and at unbounded width. Heights are measured at the width each item is given. Measurements are kept for the rest of the layout pass; each level of nested flex still lays its subtree out a few times.
+- Item sizes are border-box, as elsewhere in Adi. The flex base and preferred width come from the declared `width` or the max-content width; the automatic minimum from the min-content width. Both are measured by laying the item out at zero and at unbounded width. Heights are measured at the width each item is given. Measurements are kept from one layout to the next while the document, its styles, fonts, size, scale and what is hovered stay as they were; one holding an image not loaded yet goes once it loads.
+- Without a declared height, lines are laid out in at least the content height `min-height` gives, so `align-items` and `justify-content` place items in it.
 - An item's percentage margins, padding and sizes resolve against the container's content width. While the container is itself measured for a min- or max-content width they count as zero, and a percentage width as `auto`.
 - `img` and `svg` items are sized as images; their margins place them like any item's.
 - Container: `flex-direction`, `flex-wrap`, `justify-content`, `align-items`, `align-content`, `gap`/`row-gap`/`column-gap`. Item: `flex-grow`, `flex-shrink`, `flex-basis`, `align-self`, `min-*`/`max-*`, margins.
@@ -254,6 +257,7 @@ The renderer implements CSS-style vertical margin collapsing:
 - Inline content is line-wrapped by available width (similar to text widgets).
 - Wrapping opportunities:
   - At collapsible whitespace boundaries.
+  - Between CJK ideographs, kana and hangul (`Adi.Line_Breaks`), never before closing punctuation (`、。，）」` and the like), small kana or `ー`, nor after opening punctuation; a word holding them is cut at the last break that fits its line.
   - Between runs with different styles.
   - Around atomic inline objects (`img`, `svg`, `code` chunks when split is allowed by text wrapping).
 - `br` always terminates current line and starts next line.
@@ -356,7 +360,7 @@ The renderer implements CSS-style vertical margin collapsing:
   - Final painted size is clamped by available line width (inline) or container width policy.
 - Inline `svg`:
   - Standard nested SVG markup in HTML content is supported.
-  - The inline SVG source is converted to an image via `Adi.Image.Load_SVG_From_String`.
+  - The inline SVG source is converted to an image via `Adi.Image.Load_SVG_From_String`, its `currentColor` the element's `color`.
   - One that draws only through `<use>` naming another file, an icon sprite, is not fetched and draws nothing.
   - Width/height styling follows the same inline sizing path used by `img`.
 - `hr`:

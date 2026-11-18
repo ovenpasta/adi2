@@ -1277,8 +1277,8 @@ class TestGenerateStyleRulesAda(unittest.TestCase):
     def test_html_only_values_are_refused(self):
         rules, diags = css_to_ada.parse_css_with_diagnostics(
             ".t { display: table; color: red; } .u { display: inline-table; }"
-            " .v { display: table-caption; }")
-        self.assertEqual([d.code for d in diags], ["html-view-only"] * 3)
+            " .v { display: table-caption; } .w { display: contents; }")
+        self.assertEqual([d.code for d in diags], ["html-view-only"] * 4)
         self.assertNotIn("display", rules[0].properties)
         self.assertIn("color", rules[0].properties)
 

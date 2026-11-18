@@ -4148,11 +4148,12 @@ package body Adi.CSS_Parser is
          elsif LV = "inline-flex" then Take (Prop_Display, Intern (Display_Value'(Inline_Flex)));
          elsif LV = "grid" then Take (Prop_Display, Intern (Display_Value'(Grid)));
          elsif LV = "inline-grid" then Take (Prop_Display, Intern (Display_Value'(Inline_Grid)));
-         elsif LV in "table" | "inline-table" | "table-caption" then
+         elsif LV in "table" | "inline-table" | "table-caption" | "contents" then
             if Document_Sheet then
                Take (Prop_Display,
                      Intern (Display_Value'(if LV = "table" then Table
                                             elsif LV = "inline-table" then Inline_Table
+                                            elsif LV = "contents" then Display_Contents
                                             else Table_Caption)));
             else
                Widget_Refused;

@@ -8,7 +8,10 @@ with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ada.Characters.Handling;
 with Ada.Tags;
+with GNAT.Expect;
+with GNAT.OS_Lib;
 
+with Adi.Build_Target;
 with Adi.Core;                 use Adi.Core;
 with Adi.CSS_Styles;           use Adi.CSS_Styles;
 with Adi.Font;
@@ -24,6 +27,7 @@ with Adi.Widget_Styles;        use Adi.Widget_Styles;
 with Adi.MCP;
 with Adi.MCP.Testing;
 with Adi.OS;
+with Adi.OS.Modes;
 with Adi.Render;
 with Adi.SDL;
 with Adi.SDL.TTF;
@@ -1009,6 +1013,7 @@ procedure MCP_Test is
 
    procedure Test_Window_Commands is
       use type Adi.Widget.Button.Button_Handle;
+      Probe_File : Ada.Text_IO.File_Type;
       use type Adi.SDL.SDL_InitFlags;
       Raised : Boolean;
       Ready  : Boolean;
@@ -1056,7 +1061,149 @@ procedure MCP_Test is
       Adi.Window.Set_Enforce_Layout_Min_Size (W, False);
       Adi.Window.Set_Root (W, +Root);
       Adi.Window.Render (W);
-      Adi.MCP.Initialize (W, Adi.OS.Temp_Path ("adi_mcp_test_window"));
+      if Adi.Build_Target."=" (Adi.Build_Target.Platform, Adi.Build_Target.Linux) then
+         declare
+            --  Symbolic links kept: those below are made and removed.
+            function Path (Name : String) return String is
+              (GNAT.OS_Lib.Normalize_Pathname (Adi.OS.Temp_Path (Name), Resolve_Links => False));
+            Pid : constant String :=
+              Ada.Strings.Fixed.Trim
+                (Integer'Image (GNAT.OS_Lib.Pid_To_Integer (GNAT.OS_Lib.Current_Process_Id)),
+                 Ada.Strings.Left);
+            Parent : constant String := Path ("adi_mcp_test_window");
+            Linked : constant String := Path ("adi_mcp_test_linked");
+            Target : constant String := Path ("adi_mcp_test_target");
+            Alias  : constant String := Path ("adi_mcp_test_alias");
+
+            function Run (Program : String; Args : GNAT.OS_Lib.Argument_List) return String is
+               Status : aliased Integer;
+            begin
+               return Ada.Strings.Fixed.Trim
+                 (GNAT.Expect.Get_Command_Output (Program, Args, "", Status'Access),
+                  Ada.Strings.Both);
+            end Run;
+
+            function Mode_Of (Path : String) return String is
+              (Run ("stat", [new String'("-c"), new String'("%a"), new String'(Path)]));
+
+            procedure Link (To, At_Path : String) is
+               Ignore : constant String :=
+                 Run ("ln", [new String'("-s"), new String'(To), new String'(At_Path)]);
+            begin
+               null;
+            end Link;
+
+            procedure Remove (Path : String) is
+               Ignore : constant String :=
+                 Run ("rm", [new String'("-rf"), new String'(Path)]);
+            begin
+               null;
+            end Remove;
+         begin
+            Remove (Parent);
+            Remove (Linked);
+            Remove (Target);
+            Remove (Alias);
+            Ada.Directories.Create_Directory (Target);
+            Ada.Text_IO.Create (Probe_File, Ada.Text_IO.Out_File, Target & "/keep");
+            Ada.Text_IO.Close (Probe_File);
+
+            Assert (Ada.Strings.Fixed.Tail (Adi.MCP.Default_Base_Dir, 8 + Run ("id", [new String'("-u")])'Length)
+                      = "adi_mcp-" & Run ("id", [new String'("-u")]),
+                    "the IPC directory is this user's: " & Adi.MCP.Default_Base_Dir);
+
+            --  A parent that is a symbolic link is refused. One of
+            --  another user's needs another user, and is not tried.
+            Put_Line ("  (a parent of another user's is not tried: it needs another user)");
+            Link (Target, Alias);
+            Assert (Adi.OS.Modes."=" (Adi.OS.Modes.Lookup (Alias).Kind, Adi.OS.Modes.Symbolic_Link)
+                    and then Adi.OS.Modes."=" (Adi.OS.Modes.Lookup (Target).Kind, Adi.OS.Modes.Directory)
+                    and then Adi.OS.Modes.Lookup (Target).Mine,
+                    "a link, a directory and its owner are told apart");
+            Adi.MCP.Initialize (W, Alias);
+            Assert (not Adi.MCP.Is_Active, "a parent that is a symbolic link is refused");
+
+            --  Inside a parent of ours, a <PID> that is a symbolic link is
+            --  not followed.
+            declare
+               Before : constant String := Mode_Of (Target);
+            begin
+               Ada.Directories.Create_Directory (Linked);
+               declare
+                  Ignore : constant String :=
+                    Run ("chmod", [new String'("700"), new String'(Linked)]);
+               begin
+                  null;
+               end;
+               Link (Target, Linked & "/" & Pid);
+               Adi.MCP.Initialize (W, Linked);
+               Assert (not Adi.MCP.Is_Active, "a <PID> that is a symbolic link is refused");
+               Assert (Ada.Directories.Exists (Target & "/keep") and then Mode_Of (Target) = Before,
+                       "and what it leads to is left alone: " & Before & " -> " & Mode_Of (Target));
+            end;
+
+            --  A base directory named by the caller, existing and open
+            --  to others, is refused and left as it is.
+            Ada.Directories.Create_Directory (Parent);
+            declare
+               Ignore : constant String :=
+                 Run ("chmod", [new String'("777"), new String'(Parent)]);
+            begin
+               Adi.MCP.Initialize (W, Parent);
+               Assert (not Adi.MCP.Is_Active and then Mode_Of (Parent) = "777",
+                       "an open base directory named by the caller is refused, unchanged: "
+                       & Mode_Of (Parent));
+            end;
+            Remove (Parent);
+
+            --  Made fresh: the parent at 700; a <PID> left behind in it
+            --  is reused.
+            Adi.MCP.Initialize (W, Parent);
+            Assert (Adi.MCP.Is_Active and then Mode_Of (Parent) = "700"
+                    and then Ada.Directories.Exists (Parent & "/" & Pid),
+                    "a new parent is 700: " & Mode_Of (Parent));
+            Adi.MCP.Finalize;
+            Ada.Directories.Create_Directory (Parent & "/" & Pid);
+            Adi.MCP.Initialize (W, Parent);
+            Assert (Adi.MCP.Is_Active, "a <PID> of ours left behind is reused");
+            Adi.MCP.Finalize;
+
+            --  The default directory, under a temp directory of the
+            --  test's own, is closed to 700 when found open.
+            declare
+               Had_Tmp : constant Boolean := Ada.Environment_Variables.Exists ("TMPDIR");
+               Old_Tmp : constant String :=
+                 (if Had_Tmp then Ada.Environment_Variables.Value ("TMPDIR") else "");
+               Tmp     : constant String := Path ("adi_mcp_test_tmp");
+            begin
+               Remove (Tmp);
+               Ada.Directories.Create_Directory (Tmp);
+               Ada.Environment_Variables.Set ("TMPDIR", Tmp);
+               declare
+                  Default : constant String := Adi.MCP.Default_Base_Dir;
+                  Ignore  : constant String :=
+                    Run ("mkdir", [new String'("-m"), new String'("777"), new String'(Default)]);
+               begin
+                  Assert (Mode_Of (Default) = "777", "the default directory starts open");
+                  Adi.MCP.Initialize (W);
+                  Assert (Adi.MCP.Is_Active and then Mode_Of (Default) = "700",
+                          "the default directory, found open, is closed to 700: " & Mode_Of (Default));
+               end;
+               if Had_Tmp then
+                  Ada.Environment_Variables.Set ("TMPDIR", Old_Tmp);
+               else
+                  Ada.Environment_Variables.Clear ("TMPDIR");
+               end if;
+            end;
+
+            Remove (Linked & "/" & Pid);
+            Remove (Linked);
+            Remove (Alias);
+            Remove (Target);
+         end;
+      else
+         Adi.MCP.Initialize (W, Adi.OS.Temp_Path ("adi_mcp_test_window"));
+      end if;
 
       Window_Clicks := 0;
       Assert (Error_Of (Ask ("tap1", """command"": ""tap"", ""x"": 150, ""y"": 40"))

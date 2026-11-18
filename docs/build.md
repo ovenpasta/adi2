@@ -176,7 +176,7 @@ tree, written only when absent (see
 - `build_all.sh` — full build script
 
 Target selection:
-- `--target linux` uses `config/posix`
+- `--target linux` uses `config/posix`; its `Adi.OS.Modes` reads file modes through `statx`, which needs glibc 2.28 or later. Every target other than macOS and Windows builds that body, so the MCP directory checks support Linux and macOS only
 - `--target darwin` uses `config/darwin` (adds macOS SDK syslibroot + Homebrew lib path + `-lc++` to linker switches; vendor C/C++ uses Apple clang)
 - `--target windows` uses `config/windows`
 - `--macos-sdkroot <path>` overrides the auto-detected SDK (default: `xcrun --show-sdk-path`)

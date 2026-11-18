@@ -117,7 +117,7 @@ procedure Os_Paths_Test is
       Assert (Adi.OS.Temp_Path ("adi_mcp") =
                 (if Windows then "C:\Windows\Temp\adi_mcp"
                  else "/tmp/adi_mcp"),
-              "which is the MCP directory the tools expect");
+              "and a name joins it");
    end Test_Fallback;
 
 begin

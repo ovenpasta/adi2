@@ -56,6 +56,83 @@ import adi_mcp_server
 class TestFindMcpDir(unittest.TestCase):
     """Tests for MCP directory discovery."""
 
+    def test_default_parent_is_this_users(self):
+        """The default IPC directory is the running user's own."""
+        parent = adi_mcp_server._default_parent()
+        self.assertEqual(parent.parent, Path(tempfile.gettempdir()))
+        if hasattr(os, "getuid"):
+            self.assertEqual(parent.name, f"adi_mcp-{os.getuid()}")
+        else:
+            self.assertEqual(parent.name, "adi_mcp")
+
+    def _private_parent(self, tmpdir):
+        parent = Path(tmpdir) / ".adi_mcp"
+        parent.mkdir(mode=0o700)
+        return parent
+
+    @unittest.skipUnless(os.name == "posix", "POSIX owners and modes")
+    def test_parent_with_wrong_mode_is_refused(self):
+        """A parent open to other users is not used, nor anything in it."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            parent = self._private_parent(tmpdir)
+            mcp_dir = parent / "12345"
+            mcp_dir.mkdir()
+            (mcp_dir / "ready").write_text("12345")
+            parent.chmod(0o755)
+            with patch.object(adi_mcp_server, 'MCP_DIR_PARENT', parent):
+                with self.assertRaises(RuntimeError) as ctx:
+                    adi_mcp_server.find_mcp_dir(pid=12345)
+                self.assertIn("not 700", str(ctx.exception))
+                with self.assertRaises(RuntimeError):
+                    adi_mcp_server.find_mcp_dir()
+            self.assertTrue(mcp_dir.exists(), "nothing in it is removed")
+
+    @unittest.skipUnless(os.name == "posix", "POSIX owners and modes")
+    def test_symlinked_pid_is_refused(self):
+        """A <PID> that is a symbolic link is not used or removed."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            parent = self._private_parent(tmpdir)
+            target = Path(tmpdir) / "elsewhere"
+            target.mkdir()
+            (target / "ready").write_text("1")
+            (target / "keep").write_text("x")
+            os.symlink(target, parent / "12345")
+            os.utime(target / "ready", (0, 0))   # stale: cleanup would take it
+            with patch.object(adi_mcp_server, 'MCP_DIR_PARENT', parent):
+                with self.assertRaises(RuntimeError) as ctx:
+                    adi_mcp_server.find_mcp_dir(pid=12345)
+                self.assertIn("not a directory", str(ctx.exception))
+                with self.assertRaises(RuntimeError):
+                    adi_mcp_server.find_mcp_dir()
+            self.assertTrue((target / "keep").exists(), "the link's target is left alone")
+            self.assertTrue((parent / "12345").is_symlink(), "and so is the link")
+
+    @unittest.skipUnless(os.name == "posix", "POSIX owners and modes")
+    def test_directory_of_another_user_is_refused(self):
+        """A <PID> another user owns is not used or removed."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            parent = self._private_parent(tmpdir)
+            mcp_dir = parent / "12345"
+            mcp_dir.mkdir()
+            (mcp_dir / "ready").write_text("12345")
+            real_lstat = os.lstat
+
+            def lstat(path, *args, **kwargs):
+                st = real_lstat(path, *args, **kwargs)
+                if Path(path) == mcp_dir:
+                    fields = list(st)
+                    fields[4] = os.getuid() + 1      # st_uid
+                    return os.stat_result(fields)
+                return st
+
+            with patch.object(adi_mcp_server, 'MCP_DIR_PARENT', parent), \
+                 patch.object(adi_mcp_server.os, 'lstat', lstat):
+                with self.assertRaises(RuntimeError) as ctx:
+                    adi_mcp_server.find_mcp_dir(pid=12345)
+                self.assertIn("not this user", str(ctx.exception))
+                adi_mcp_server._cleanup_stale_dir(mcp_dir)
+            self.assertTrue(mcp_dir.exists(), "cleanup leaves another user's alone")
+
     def test_specific_pid_not_found(self):
         """Raises RuntimeError when no directory exists for given PID."""
         with self.assertRaises(RuntimeError):
@@ -66,7 +143,7 @@ class TestFindMcpDir(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             pid = 12345
             parent = Path(tmpdir) / ".adi_mcp"
-            parent.mkdir()
+            parent.mkdir(mode=0o700)
             mcp_dir = parent / str(pid)
             mcp_dir.mkdir()
             (mcp_dir / "ready").write_text(str(pid))
@@ -89,7 +166,7 @@ class TestFindMcpDir(unittest.TestCase):
         """Auto-discovery selects the only live application."""
         with tempfile.TemporaryDirectory() as tmpdir:
             parent = Path(tmpdir) / ".adi_mcp"
-            parent.mkdir()
+            parent.mkdir(mode=0o700)
             pid = os.getpid()
             mcp_dir = parent / str(pid)
             mcp_dir.mkdir()
@@ -106,7 +183,7 @@ class TestFindMcpDir(unittest.TestCase):
         """
         with tempfile.TemporaryDirectory() as tmpdir:
             parent = Path(tmpdir) / ".adi_mcp"
-            parent.mkdir()
+            parent.mkdir(mode=0o700)
             #  Two directories that both look alive: this process, and
             #  its parent, which is necessarily running too.
             pids = [os.getpid(), os.getppid()]
@@ -128,7 +205,7 @@ class TestFindMcpDir(unittest.TestCase):
         """An explicit --pid still resolves when several apps are live."""
         with tempfile.TemporaryDirectory() as tmpdir:
             parent = Path(tmpdir) / ".adi_mcp"
-            parent.mkdir()
+            parent.mkdir(mode=0o700)
             pids = [os.getpid(), os.getppid()]
             for pid in pids:
                 mcp_dir = parent / str(pid)
@@ -148,7 +225,7 @@ class TestSendCommand(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             pid = 99998
             parent = Path(tmpdir) / ".adi_mcp"
-            parent.mkdir()
+            parent.mkdir(mode=0o700)
             mcp_dir = parent / str(pid)
             mcp_dir.mkdir()
             (mcp_dir / "ready").write_text(str(pid))
@@ -166,7 +243,7 @@ class TestSendCommand(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             pid = 99997
             parent = Path(tmpdir) / ".adi_mcp"
-            parent.mkdir()
+            parent.mkdir(mode=0o700)
             mcp_dir = parent / str(pid)
             mcp_dir.mkdir()
             (mcp_dir / "ready").write_text(str(pid))
@@ -187,7 +264,7 @@ class TestSendCommand(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             pid = 99996
             parent = Path(tmpdir) / ".adi_mcp"
-            parent.mkdir()
+            parent.mkdir(mode=0o700)
             mcp_dir = parent / str(pid)
             mcp_dir.mkdir()
             (mcp_dir / "ready").write_text(str(pid))
@@ -222,7 +299,7 @@ class TestSendCommand(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             pid = 99993
             parent = Path(tmpdir) / ".adi_mcp"
-            parent.mkdir()
+            parent.mkdir(mode=0o700)
             mcp_dir = parent / str(pid)
             mcp_dir.mkdir()
             (mcp_dir / "ready").write_text(str(pid))
@@ -279,7 +356,7 @@ class TestSendCommand(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             pid = 99995
             parent = Path(tmpdir) / ".adi_mcp"
-            parent.mkdir()
+            parent.mkdir(mode=0o700)
             mcp_dir = parent / str(pid)
             mcp_dir.mkdir()
             (mcp_dir / "ready").write_text(str(pid))
@@ -437,7 +514,8 @@ class TestQuit(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             parent = Path(tmpdir) / ".adi_mcp"
             mcp_dir = parent / "4321"
-            mcp_dir.mkdir(parents=True)
+            parent.mkdir(mode=0o700)
+            mcp_dir.mkdir()
             (mcp_dir / "ready").write_text("4321")
             with patch.object(adi_mcp_server, "MCP_DIR_PARENT", parent):
                 #  No responder exists, so a waiting call would time out.
@@ -664,7 +742,8 @@ class TestCLI(unittest.TestCase):
             pid = os.getpid()          # a live PID, so the dir is not stale
             parent = Path(tmpdir) / ".adi_mcp"
             mcp_dir = parent / str(pid)
-            mcp_dir.mkdir(parents=True)
+            parent.mkdir(mode=0o700)
+            mcp_dir.mkdir()
             (mcp_dir / "ready").write_text(str(pid))
 
             def responder():

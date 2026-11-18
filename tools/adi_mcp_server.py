@@ -16,6 +16,7 @@ Usage (via Claude Code MCP config):
 import inspect
 import json
 import os
+import stat
 import sys
 import tempfile
 import threading
@@ -38,7 +39,17 @@ except ImportError:
 
 POLL_INTERVAL = 0.1   # seconds between response checks
 TIMEOUT = 5.0         # seconds before giving up
-MCP_DIR_PARENT = Path(tempfile.gettempdir()) / "adi_mcp"
+
+
+def _default_parent() -> Path:
+    """This user's IPC directory, as Adi.MCP.Default_Base_Dir names it:
+    adi_mcp-<uid> in the system temp directory, or adi_mcp on Windows,
+    which has no uid and whose temp directory is the user's own."""
+    name = f"adi_mcp-{os.getuid()}" if hasattr(os, "getuid") else "adi_mcp"
+    return Path(tempfile.gettempdir()) / name
+
+
+MCP_DIR_PARENT = _default_parent()
 #  The application rewrites "ready" every few seconds. One that has
 #  stopped being touched belongs to a process that is gone.
 STALE_AFTER = 120.0
@@ -106,9 +117,35 @@ def _pid_is_gone(pid: int) -> bool:
         return False
 
 
+def check_private_dir(d: Path, parent: bool) -> None:
+    """Refuse d unless it is this user's own: on POSIX, a directory, not a
+    symbolic link, owned by this user, and for the parent mode 0700, as
+    Adi.MCP makes them. Windows has no owners or modes to check."""
+    if os.name != "posix":
+        return
+    st = os.lstat(d)
+    if not stat.S_ISDIR(st.st_mode):
+        raise RuntimeError(f"Refusing {d}: not a directory (a symbolic link or a file).")
+    if st.st_uid != os.getuid():
+        raise RuntimeError(f"Refusing {d}: owned by uid {st.st_uid}, not this user.")
+    if parent and stat.S_IMODE(st.st_mode) != 0o700:
+        raise RuntimeError(
+            f"Refusing {d}: mode {stat.S_IMODE(st.st_mode):o}, not 700.")
+
+
+def _is_private_dir(d: Path, parent: bool) -> bool:
+    try:
+        check_private_dir(d, parent)
+        return True
+    except (RuntimeError, OSError):
+        return False
+
+
 def _cleanup_stale_dir(d: Path) -> None:
-    """Remove a stale MCP session directory."""
+    """Remove a stale MCP session directory, only one of this user's own."""
     import shutil
+    if not _is_private_dir(d, parent=False):
+        return
     try:
         shutil.rmtree(d)
     except OSError:
@@ -116,11 +153,14 @@ def _cleanup_stale_dir(d: Path) -> None:
 
 
 def find_mcp_dir(pid: int | None = None) -> Path:
-    """Find the Adi MCP directory. If pid given, use it directly."""
+    """Find the Adi MCP directory. If pid given, use it directly. The
+    parent and the directory found are this user's own, or this refuses."""
     parent = Path(MCP_DIR_PARENT)
     if pid is not None:
         d = parent / str(pid)
         if d.exists() and (d / "ready").exists():
+            check_private_dir(parent, parent=True)
+            check_private_dir(d, parent=False)
             return d
         raise RuntimeError(f"No Adi MCP directory for PID {pid}")
 
@@ -129,6 +169,7 @@ def find_mcp_dir(pid: int | None = None) -> Path:
             "No running Adi application found. "
             "Start your app with Adi.MCP.Initialize enabled."
         )
+    check_private_dir(parent, parent=True)
     candidates = sorted(parent.glob("*/ready"))
     if not candidates:
         raise RuntimeError(
@@ -142,6 +183,8 @@ def find_mcp_dir(pid: int | None = None) -> Path:
         try:
             dir_pid = int(ready_path.parent.name)
         except ValueError:
+            continue
+        if not _is_private_dir(ready_path.parent, parent=False):
             continue
         if _is_fresh(ready_path) and not _pid_is_gone(dir_pid):
             live.append(ready_path)
@@ -776,7 +819,8 @@ def _build_cli_parser():
                         help="Target Adi application PID. Required when more "
                              "than one application is running.")
     parser.add_argument("--dir", type=str, default=None, dest="_base_dir",
-                        help="MCP IPC base directory (default: /tmp/adi_mcp)")
+                        help="MCP IPC base directory (default: adi_mcp-<uid> "
+                             "in the temp directory)")
     sub = parser.add_subparsers(dest="_tool", required=True, metavar="TOOL")
 
     for name, fn in sorted(CLI_TOOLS.items()):
@@ -843,7 +887,8 @@ def _main() -> None:
     parser.add_argument("--pid", type=int, default=None,
                         help="Target Adi application PID")
     parser.add_argument("--dir", type=str, default=None,
-                        help="MCP IPC base directory (default: /tmp/adi_mcp)")
+                        help="MCP IPC base directory (default: adi_mcp-<uid> "
+                             "in the temp directory)")
     parser.add_argument("--cli", action="store_true",
                         help="Run a single tool from the command line "
                              "instead of serving MCP over stdio")

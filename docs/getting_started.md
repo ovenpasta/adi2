@@ -533,7 +533,8 @@ with Adi.MCP;
       Adi.MCP.Finalize;
 ```
 
-That opens a small file-based channel under `/tmp/adi_mcp/<pid>/`. The
+That opens a small file-based channel under `adi_mcp-<uid>/<pid>/` in
+the temp directory. The
 server in `$ADI2_TOOLS/adi_mcp_server.py` speaks it, and can be pointed at
 by any MCP client:
 

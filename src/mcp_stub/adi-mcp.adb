@@ -4,11 +4,15 @@
 pragma Ada_2022;
 
 with Adi.OS;
+with Adi.OS.Modes;
 
 package body Adi.MCP is
 
    function Default_Base_Dir return String is
-     (Adi.OS.Temp_Path ("adi_mcp"));
+     (Adi.OS.Temp_Path
+        (if Adi.OS.Modes.Supported
+         then "adi_mcp-" & Adi.OS.Modes.User_Id
+         else "adi_mcp"));
 
    procedure Initialize
      (Win      : Adi.Window.Window_Handle;

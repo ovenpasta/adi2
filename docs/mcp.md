@@ -8,10 +8,18 @@ Adi exposes a development-only MCP bridge:
 
 - Ada side: `Adi.MCP` (`src/mcp/`) polls command files and writes JSON responses.
 - Python side: `tools/adi_mcp_server.py` exposes MCP tools and handles file IPC.
-- IPC directory: `adi_mcp/<PID>/` inside the system temp directory —
-  `TMPDIR`, else `TEMP`, else `TMP`, else `/tmp` (`C:\Windows\Temp` on
-  Windows). Both sides resolve it the same way, so neither normally
-  needs telling where it is.
+- IPC directory: `adi_mcp-<uid>/<PID>/` inside the system temp
+  directory — `TMPDIR`, else `TEMP`, else `TMP`, else `/tmp`. Both sides
+  resolve it the same way, so neither normally needs telling where it
+  is. `adi_mcp-<uid>/` is the user's alone: an application makes it at
+  mode 0700, and uses an existing one only when it is a directory, not a
+  symbolic link, of the user's own, closing it to 0700 when it is open
+  wider. `<PID>/` inside it is made, or reused when it is a directory of
+  the user's. MCP logs and stays off when a check fails. The server
+  looks in its own user's directory, so it finds that user's
+  applications. Windows has no uid: the directory is `adi_mcp/` in the
+  user's own temp directory (`C:\Windows\Temp` when none is set),
+  without modes.
 
 Release and validation builds use `src/mcp_stub/` (no-op implementation).
 
@@ -194,7 +202,7 @@ Tree walks and search operations cover overlays automatically. The MCP layer cal
 Per-process session directory:
 
 ```text
-/tmp/adi_mcp/<PID>/
+$TMPDIR/adi_mcp-<uid>/<PID>/
 ```
 
 Files:
@@ -220,7 +228,7 @@ starts:
 ./examples/bin/html_view_example >/tmp/app.log 2>&1 &
 APP=$!
 trap 'kill "$APP" 2>/dev/null' EXIT     # the app goes, however this ends
-D=/tmp/adi_mcp/$APP
+D=${TMPDIR:-/tmp}/adi_mcp-$(id -u)/$APP
 
 # Wait for either the sentinel or the app's death, not for the sentinel
 # alone: an app that fails to start never writes one.
@@ -258,8 +266,8 @@ arguments as further fields of the same object.
   directory of an application that has stopped rewriting its `ready`
   file, and on POSIX also one whose PID the OS reports as gone, so a
   killed app stops counting on its own. Clearing one by hand means
-  `rm -rf /tmp/adi_mcp/<PID>` for that PID — never the parent, which is
-  shared between applications and users.
+  `rm -rf ${TMPDIR:-/tmp}/adi_mcp-$(id -u)/<PID>` for that PID — never
+  the parent, which every application of the user shares.
 - Timeouts:
   Check that the app is still alive and rendering frames.
 - Mismatched directories:

@@ -69,9 +69,11 @@ def build(*names: str) -> None:
 def wait_for_ready(pid: int, timeout: float) -> Path:
     """Wait for this pid's own IPC directory, never another instance's."""
     deadline = time.monotonic() + timeout
-    mcp_dir = Path(tempfile.gettempdir()) / "adi_mcp" / str(pid)
+    mcp_dir = ipc._default_parent() / str(pid)
     while time.monotonic() < deadline:
         if (mcp_dir / "ready").is_file():
+            ipc.check_private_dir(mcp_dir.parent, parent=True)
+            ipc.check_private_dir(mcp_dir, parent=False)
             return mcp_dir
         time.sleep(0.1)
     raise RuntimeError(f"{pid} never reported ready")

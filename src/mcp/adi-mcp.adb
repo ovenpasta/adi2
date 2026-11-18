@@ -34,6 +34,7 @@ with Adi.Widget_Styles;          use Adi.Widget_Styles;
 with Ada.Exceptions;
 with Adi.Log;
 with Adi.OS;
+with Adi.OS.Modes;
 
 package body Adi.MCP is
 
@@ -1951,7 +1952,10 @@ package body Adi.MCP is
    ---------------------------------------------------------------------------
 
    function Default_Base_Dir return String is
-     (Adi.OS.Temp_Path ("adi_mcp"));
+     (Adi.OS.Temp_Path
+        (if Adi.OS.Modes.Supported
+         then "adi_mcp-" & Adi.OS.Modes.User_Id
+         else "adi_mcp"));
 
    procedure Remove_Directory_Recursive (Path : String) is
       use Ada.Directories;
@@ -1984,9 +1988,16 @@ package body Adi.MCP is
       while More_Entries (Srch) loop
          Get_Next_Entry (Srch, Ent);
          declare
-            Name : constant String := Simple_Name (Ent);
+            Name   : constant String := Simple_Name (Ent);
+            Status : constant Adi.OS.Modes.Status := Adi.OS.Modes.Lookup (Full_Name (Ent));
          begin
-            if Name /= "." and then Name /= ".." then
+            --  Only a directory of this user's: not another's, and not
+            --  a symbolic link to one elsewhere.
+            if Name /= "." and then Name /= ".."
+              and then (not Adi.OS.Modes.Supported
+                        or else (Adi.OS.Modes."=" (Status.Kind, Adi.OS.Modes.Directory)
+                                 and then Status.Mine))
+            then
                declare
                   use type Ada.Calendar.Time;
                   Ready : constant String := Full_Name (Ent) & "/ready";
@@ -2012,6 +2023,53 @@ package body Adi.MCP is
                         & Ada.Exceptions.Exception_Name (E));
    end Cleanup_Stale_Dirs;
 
+   --  The parent, this user's alone: made at mode 0700, or, existing,
+   --  taken when it is a directory, not a symbolic link, of this user's
+   --  at 0700. One looser is set to 0700 only when it is the default
+   --  directory (Expected) or made here; one made here and left unfit
+   --  goes.
+   function Prepare_Parent (Parent : String; Expected : Boolean) return Boolean is
+      package M renames Adi.OS.Modes;
+      use type M.Entry_Kind;
+   begin
+      if not M.Supported then
+         if not Ada.Directories.Exists (Parent) then
+            Ada.Directories.Create_Directory (Parent);
+         end if;
+         return True;
+      end if;
+      declare
+         Made : constant Boolean := M.Make_Directory (Parent, 8#700#);
+         S    : constant M.Status := M.Lookup (Parent);
+         Fit  : constant Boolean :=
+           S.Kind = M.Directory and then S.Mine
+           and then (S.Mode = 8#700#
+                     or else ((Made or else Expected)
+                              and then M.Set_Mode (Parent, 8#700#)
+                              and then M.Lookup (Parent).Mode = 8#700#));
+      begin
+         if Made and then not Fit then
+            Ada.Directories.Delete_Directory (Parent);
+         end if;
+         return Fit;
+      end;
+   end Prepare_Parent;
+
+   --  Dir, this process's own, in the private parent: made, or, existing
+   --  (left by an earlier process of the same PID), kept when it is a
+   --  directory, not a symbolic link, of this user's.
+   function Prepare_Own (Dir : String) return Boolean is
+      package M renames Adi.OS.Modes;
+      use type M.Entry_Kind;
+   begin
+      if not Ada.Directories.Exists (Dir) and then M.Lookup (Dir).Kind = M.Missing then
+         Ada.Directories.Create_Directory (Dir);
+         return True;
+      end if;
+      return not M.Supported
+        or else (M.Lookup (Dir).Kind = M.Directory and then M.Lookup (Dir).Mine);
+   end Prepare_Own;
+
    procedure Initialize
      (Win      : Adi.Window.Window_Handle;
       Base_Dir : String := Default_Base_Dir)
@@ -2020,22 +2078,33 @@ package body Adi.MCP is
       Pid_Str : constant String := Ada.Strings.Fixed.Trim
         (Integer'Image (Pid_To_Integer (Current_Process_Id)),
          Ada.Strings.Left);
-      Parent  : constant String := Ada.Directories.Full_Name (Base_Dir);
+      --  Symbolic links kept, so that one is seen for what it is.
+      Parent  : constant String := Normalize_Pathname (Base_Dir, Resolve_Links => False);
       Dir     : constant String := Parent & "/" & Pid_Str;
    begin
       if Active or else not Adi.Window.Is_Valid (Win) then
          return;
       end if;
 
-      if not Ada.Directories.Exists (Parent) then
-         Ada.Directories.Create_Directory (Parent);
-      end if;
-
-      Cleanup_Stale_Dirs (Parent);
-
-      if not Ada.Directories.Exists (Dir) then
-         Ada.Directories.Create_Directory (Dir);
-      end if;
+      begin
+         if not Prepare_Parent
+           (Parent,
+            Expected => Parent = Normalize_Pathname (Default_Base_Dir, Resolve_Links => False))
+         then
+            Adi.Log.Error ("MCP off: " & Parent & " cannot be this user's alone");
+            return;
+         end if;
+         Cleanup_Stale_Dirs (Parent);
+         if not Prepare_Own (Dir) then
+            Adi.Log.Error ("MCP off: " & Dir & " is not a directory of this user's");
+            return;
+         end if;
+      exception
+         when E : others =>
+            Adi.Log.Error ("MCP off: " & Ada.Exceptions.Exception_Name (E)
+                           & " making " & Dir);
+            return;
+      end;
 
       MCP_Dir := To_Unbounded_String (Dir);
       MCP_Window := Win;

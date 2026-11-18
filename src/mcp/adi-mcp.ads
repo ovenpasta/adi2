@@ -9,10 +9,15 @@ with Adi.Window;
 
 package Adi.MCP is
 
-   --  /tmp/adi_mcp, or %TEMP%\adi_mcp on Windows.
+   --  This user's IPC directory: adi_mcp-<uid> in the system temp
+   --  directory, or adi_mcp in the user's own temp directory on Windows,
+   --  which has no uid.
    function Default_Base_Dir return String;
 
-   --  Initialize the MCP command processor for a window.
+   --  Initialize the MCP command processor for a window. Base_Dir must
+   --  be this user's alone; an existing one looser than mode 0700 is
+   --  set to 0700 only when it is Default_Base_Dir, and refused
+   --  otherwise.
    --  Creates <Base_Dir>/<PID>/ with a "ready" sentinel file, which is
    --  rewritten as the application runs: a directory whose "ready" has
    --  stopped being touched belongs to a process that is gone.

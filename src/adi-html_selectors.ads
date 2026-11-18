@@ -27,7 +27,26 @@ private with Ada.Strings.Unbounded;
 --  the pseudo-element is of, and says which. Any other pseudo-element or
 --  pseudo-class makes the selector one that matches nothing; :is() and
 --  :where() pass over a selector of theirs outside the grammar.
+--
+--  Matching takes time polynomial in the selector and the document: a
+--  compound that failed at an element is not tried there again within
+--  one match.
 package Adi.HTML_Selectors is
+
+   ----------------------------------------------------------------------
+   --  Limits. Listed in docs/limits.md.
+   ----------------------------------------------------------------------
+
+   --  A selector's text, and how deep :is(), :where(), :not() and :has()
+   --  nest: past either, the selector is outside the grammar.
+   Max_Selector_Length : constant := 4096;
+   Max_Nesting         : constant := 16;
+   --  Compounds a match tries before it remembers failures, so a match
+   --  that backtracks no further allocates nothing.
+   Remember_After : constant := 64;
+   --  Failures one match remembers: once it has remembered that many,
+   --  the match gives up and the selector does not match.
+   Max_Failures : constant := 2 ** 20;
 
    type Selector is private;
 
@@ -186,5 +205,11 @@ private
       Valid : Boolean := False;
       Element : Pseudo_Element := No_Pseudo;
    end record;
+
+   --  Matches, and the compounds it tried on the way; read through
+   --  Adi.HTML_Selectors.Testing.
+   function Matches_Counted
+     (S : Selector; D : Document'Class; E : Positive; Steps : out Natural)
+      return Boolean;
 
 end Adi.HTML_Selectors;

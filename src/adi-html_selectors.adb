@@ -4,7 +4,9 @@
 pragma Ada_2022;
 
 with Ada.Characters.Handling;
+with Ada.Containers.Hashed_Sets;
 with Ada.Strings.Fixed;
+with Ada.Unchecked_Deallocation;
 
 package body Adi.HTML_Selectors is
 
@@ -182,11 +184,16 @@ package body Adi.HTML_Selectors is
       --  Inside a :has(), which may hold no other.
       In_Has : Boolean := False;
 
+      --  The functions open around I, and whether one went past
+      --  Max_Nesting, which refuses the whole selector.
+      Nesting  : Natural := 0;
+      Too_Deep : Boolean := False;
+
       --  :is(...), :where(...), :not(...) or :has(...): the selectors
       --  between the parentheses, each parsed into Result.Parts. :is and
       --  :where pass over one they cannot read, as CSS has it; :not and
       --  :has cannot.
-      function Read_Function (Kind : Function_Kind; Into : in out Compound) return Boolean is
+      function Read_Arguments (Kind : Function_Kind; Into : in out Compound) return Boolean is
          Open  : constant Positive := I;
          Close : Natural := 0;
          Depth : Natural := 0;
@@ -261,7 +268,7 @@ package body Adi.HTML_Selectors is
                         end if;
                         if not At_End and then Parse_Sequence (R, Relative => Kind = Has_Any) then
                            Mine.Append (R);
-                        elsif Kind in Not_Any | Has_Any then
+                        elsif Too_Deep or else Kind in Not_Any | Has_Any then
                            Limit := Saved;
                            return False;
                         end if;
@@ -281,6 +288,18 @@ package body Adi.HTML_Selectors is
          end if;
          Into.Functions.Append (F);
          return True;
+      end Read_Arguments;
+
+      function Read_Function (Kind : Function_Kind; Into : in out Compound) return Boolean is
+      begin
+         if Nesting = Max_Nesting then
+            Too_Deep := True;
+            return False;
+         end if;
+         Nesting := Nesting + 1;
+         return OK : constant Boolean := Read_Arguments (Kind, Into) do
+            Nesting := Nesting - 1;
+         end return;
       end Read_Function;
 
       --  The argument of an :nth-* pseudo-class: An+B, odd or even, at I's
@@ -563,7 +582,10 @@ package body Adi.HTML_Selectors is
       Top : Compound_Range;
    begin
       Result := (others => <>);
-      if Parse_Sequence (Top) then
+      if Text'Length > Max_Selector_Length then
+         return False;
+      end if;
+      if Parse_Sequence (Top) and then not Too_Deep then
          Result.Top := Top;
          Result.Valid := True;
          Result.Element := Element;
@@ -742,15 +764,50 @@ package body Adi.HTML_Selectors is
       end case;
    end Value_Matches;
 
+   --  A compound that failed at an element, for a :has() argument
+   --  relative to Anchor (0 outside one). Compounds are numbered across
+   --  every sequence of the selector, so K alone says which sequence.
+   type Failure is record
+      K      : Positive;
+      E      : Positive;
+      Anchor : Natural;
+   end record;
+
+   function Hash (F : Failure) return Ada.Containers.Hash_Type is
+      use type Ada.Containers.Hash_Type;
+   begin
+      return Ada.Containers.Hash_Type'Mod (F.K) * 16#9E37_79B1#
+        xor Ada.Containers.Hash_Type'Mod (F.E) * 16#85EB_CA77#
+        xor Ada.Containers.Hash_Type'Mod (F.Anchor) * 16#C2B2_AE3D#;
+   end Hash;
+
+   package Failure_Sets is new Ada.Containers.Hashed_Sets
+     (Element_Type => Failure, Hash => Hash, Equivalent_Elements => "=");
+
+   type Failure_Set_Access is access Failure_Sets.Set;
+
+   procedure Free is new Ada.Unchecked_Deallocation
+     (Failure_Sets.Set, Failure_Set_Access);
+
+   --  One top-level match: the compounds tried, the failures remembered
+   --  once Remember_After is passed, and whether it gave up.
+   type Match_State is record
+      Steps     : Natural := 0;
+      Failed    : Failure_Set_Access;
+      Overflown : Boolean := False;
+   end record;
+
    function Matches_From
-     (S : Selector; First, K : Positive; D : Document'Class; E : Positive;
-      Anchor : Natural := 0) return Boolean;
+     (S : Selector; State : in out Match_State; First, K : Positive;
+      D : Document'Class; E : Positive; Anchor : Natural := 0) return Boolean;
 
    function Has_Match
-     (S : Selector; R : Compound_Range; D : Document'Class; E : Positive) return Boolean;
+     (S : Selector; State : in out Match_State; R : Compound_Range;
+      D : Document'Class; E : Positive) return Boolean;
 
    function Compound_Matches
-     (S : Selector; C : Compound; D : Document'Class; E : Positive) return Boolean is
+     (S : Selector; State : in out Match_State; C : Compound;
+      D : Document'Class; E : Positive) return Boolean is
    begin
       if Length (C.Tag) > 0 and then Lower (D.Tag_Of (E)) /= To_String (C.Tag) then
          return False;
@@ -885,8 +942,8 @@ package body Adi.HTML_Selectors is
             Any : Boolean := False;
          begin
             for A in F.First_Alt .. F.Last_Alt loop
-               if (if F.Kind = Has_Any then Has_Match (S, S.Alts (A), D, E)
-                   else Matches_From (S, S.Alts (A).First, S.Alts (A).Last, D, E))
+               if (if F.Kind = Has_Any then Has_Match (S, State, S.Alts (A), D, E)
+                   else Matches_From (S, State, S.Alts (A).First, S.Alts (A).Last, D, E))
                then
                   Any := True;
                   exit;
@@ -907,13 +964,40 @@ package body Adi.HTML_Selectors is
    --  sequence is a :has() argument: its first compound's element must
    --  stand to Anchor as the combinator it starts with says.
    function Matches_From
-     (S : Selector; First, K : Positive; D : Document'Class; E : Positive;
-      Anchor : Natural := 0) return Boolean
+     (S : Selector; State : in out Match_State; First, K : Positive;
+      D : Document'Class; E : Positive; Anchor : Natural := 0) return Boolean
    is
       C : Compound renames S.Parts (K);
       P : Natural;
+
+      --  Compound K - 1 at P, remembered once it fails there.
+      function Try (P : Positive) return Boolean is
+      begin
+         if Matches_From (S, State, First, K - 1, D, P, Anchor) then
+            return True;
+         end if;
+         if State.Steps > Remember_After then
+            if State.Failed = null then
+               State.Failed := new Failure_Sets.Set;
+            end if;
+            if Natural (State.Failed.Length) >= Max_Failures then
+               State.Overflown := True;
+            else
+               State.Failed.Include ((K - 1, P, Anchor));
+            end if;
+         end if;
+         return False;
+      end Try;
    begin
-      if not Compound_Matches (S, C, D, E) then
+      if State.Steps < Natural'Last then
+         State.Steps := State.Steps + 1;
+      end if;
+      if State.Overflown
+        or else (State.Failed /= null and then State.Failed.Contains ((K, E, Anchor)))
+      then
+         return False;
+      end if;
+      if not Compound_Matches (S, State, C, D, E) then
          return False;
       elsif K = First then
          if Anchor = 0 then
@@ -944,14 +1028,14 @@ package body Adi.HTML_Selectors is
             return True;
          when Child =>
             P := D.Parent_Of (E);
-            return P /= 0 and then Matches_From (S, First, K - 1, D, P, Anchor);
+            return P /= 0 and then Matches_From (S, State, First, K - 1, D, P, Anchor);
          when Next_Sibling =>
             P := D.Previous_Sibling_Of (E);
-            return P /= 0 and then Matches_From (S, First, K - 1, D, P, Anchor);
+            return P /= 0 and then Matches_From (S, State, First, K - 1, D, P, Anchor);
          when Descendant =>
             P := D.Parent_Of (E);
             while P /= 0 and then P /= Anchor loop
-               if Matches_From (S, First, K - 1, D, P, Anchor) then
+               if Try (P) then
                   return True;
                end if;
                P := D.Parent_Of (P);
@@ -960,7 +1044,7 @@ package body Adi.HTML_Selectors is
          when Later_Sibling =>
             P := D.Previous_Sibling_Of (E);
             while P /= 0 and then P /= Anchor loop
-               if Matches_From (S, First, K - 1, D, P, Anchor) then
+               if Try (P) then
                   return True;
                end if;
                P := D.Previous_Sibling_Of (P);
@@ -975,13 +1059,14 @@ package body Adi.HTML_Selectors is
    --  theirs for one starting with + or ~; only E's children, or its
    --  next sibling, when the argument is one compound.
    function Has_Match
-     (S : Selector; R : Compound_Range; D : Document'Class; E : Positive) return Boolean
+     (S : Selector; State : in out Match_State; R : Compound_Range;
+      D : Document'Class; E : Positive) return Boolean
    is
       Lead : constant Combinator := S.Parts (R.First).Joined_By;
       Single : constant Boolean := R.First = R.Last;
 
       function Try (X : Positive) return Boolean is
-        (Matches_From (S, R.First, R.Last, D, X, Anchor => E));
+        (Matches_From (S, State, R.First, R.Last, D, X, Anchor => E));
 
       --  Each element in Root's subtree, Root excluded, in document order.
       function Any_Below (Root : Positive) return Boolean is
@@ -1045,8 +1130,34 @@ package body Adi.HTML_Selectors is
       end case;
    end Has_Match;
 
+   function Matches_Counted
+     (S : Selector; D : Document'Class; E : Positive; Steps : out Natural)
+      return Boolean
+   is
+      State  : Match_State;
+      Result : Boolean;
+   begin
+      Steps := 0;
+      if not S.Valid then
+         return False;
+      end if;
+      Result := Matches_From (S, State, S.Top.First, S.Top.Last, D, E)
+        and then not State.Overflown;
+      Free (State.Failed);
+      Steps := State.Steps;
+      return Result;
+   exception
+      when others =>
+         Free (State.Failed);
+         raise;
+   end Matches_Counted;
+
    function Matches
-     (S : Selector; D : Document'Class; E : Positive) return Boolean is
-     (S.Valid and then Matches_From (S, S.Top.First, S.Top.Last, D, E));
+     (S : Selector; D : Document'Class; E : Positive) return Boolean
+   is
+      Steps : Natural;
+   begin
+      return Matches_Counted (S, D, E, Steps);
+   end Matches;
 
 end Adi.HTML_Selectors;

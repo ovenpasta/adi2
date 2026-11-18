@@ -3,6 +3,7 @@ pragma Ada_2022;
 with Ada.Characters.Handling;
 with Ada.Strings.Fixed;
 with Adi.HTML_Selectors; use Adi.HTML_Selectors;
+with Adi.HTML_Selectors.Testing;
 with Test_Support;       use Test_Support;
 
 --  Adi.HTML_Selectors against a small fixed tree:
@@ -137,6 +138,119 @@ procedure Html_Selectors_Test is
       Assert (not Parse (Text, S), "'" & Text & "' is refused");
       Assert (not Matches (S, Doc, 4), "'" & Text & "' then matches nothing");
    end Rejects;
+
+   --  A chain for backtracking: b.p, then Run elements i.x, then Run
+   --  i.y, then div. Nested, each is the parent of the next; flat, each
+   --  the previous sibling of the next, none with a parent.
+   Run   : constant := 40;
+   Chain : constant := 2 * Run + 2;
+
+   type Chain_Document (Flat : Boolean) is new Document with null record;
+
+   overriding function Tag_Of (D : Chain_Document; E : Positive) return String is
+     (if E = 1 then "b" elsif E = Chain then "div" else "i");
+   overriding function Id_Of (D : Chain_Document; E : Positive) return String is ("");
+   overriding function Has_Class
+     (D : Chain_Document; E : Positive; Name : String) return Boolean is
+     ((E = 1 and then Name = "p")
+      or else (E in 2 .. Run + 1 and then Name = "x")
+      or else (E in Run + 2 .. 2 * Run + 1 and then Name = "y"));
+   overriding function Attribute_Of
+     (D : Chain_Document; E : Positive; Name : String; Found : out Boolean)
+      return String;
+   overriding function Parent_Of (D : Chain_Document; E : Positive) return Natural is
+     (if D.Flat then 0 else E - 1);
+   overriding function Previous_Sibling_Of
+     (D : Chain_Document; E : Positive) return Natural is
+     (if D.Flat then E - 1 else 0);
+   overriding function Next_Sibling_Of
+     (D : Chain_Document; E : Positive) return Natural is
+     (if D.Flat and then E < Chain then E + 1 else 0);
+   overriding function First_Child_Of (D : Chain_Document; E : Positive) return Natural is
+     (if not D.Flat and then E < Chain then E + 1 else 0);
+   overriding function In_State
+     (D : Chain_Document; E : Positive; State : Dynamic_State) return Boolean is (False);
+   overriding function Has_No_Children (D : Chain_Document; E : Positive) return Boolean is
+     (D.First_Child_Of (E) = 0);
+
+   overriding function Attribute_Of
+     (D : Chain_Document; E : Positive; Name : String; Found : out Boolean)
+      return String is
+   begin
+      Found := False;
+      return "";
+   end Attribute_Of;
+
+   --  Part, Times over.
+   function Repeat (Part : String; Times : Natural) return String is
+      Result : String (1 .. Part'Length * Times);
+   begin
+      for K in 0 .. Times - 1 loop
+         Result (K * Part'Length + 1 .. (K + 1) * Part'Length) := Part;
+      end loop;
+      return Result;
+   end Repeat;
+
+   --  A match on the chain gives Want, trying no more compounds than a
+   --  polynomial bound: one try per compound (at most 2 * Run), element
+   --  and ancestor or earlier sibling. Without remembering failures, a
+   --  selector naming one more .x than the chain holds tries some
+   --  2 ** Run.
+   procedure Expect_Bounded
+     (Text : String; D : Chain_Document; E : Positive; Want : Boolean)
+   is
+      S      : Selector;
+      Result : Boolean;
+      Steps  : Natural;
+   begin
+      Assert (Parse (Text, S), "a chain selector parses");
+      Steps := Adi.HTML_Selectors.Testing.Match_Steps (S, D, E, Result);
+      Assert (Result = Want, "a chain selector of" & Text'Length'Image & " characters "
+              & (if Want then "matches" else "does not match") & " element" & E'Image
+              & (if D.Flat then " (flat)" else ""));
+      Assert (Steps <= 2 * Run * Chain * Chain,
+              "a chain match tries a bounded number of compounds:" & Steps'Image);
+   end Expect_Bounded;
+
+   --  One chain for a failure that depends on the :has() anchor:
+   --  r.a > x1.x.a > x2.x > y.y > Pad plain i > div, each the parent of
+   --  the next. The padding is enough tries for failures to be
+   --  remembered before the anchors are reached.
+   Pad    : constant := 70;
+   Anchor_Last : constant := 4 + Pad + 1;
+
+   type Anchor_Document is new Document with null record;
+
+   overriding function Tag_Of (D : Anchor_Document; E : Positive) return String is
+     (if E = Anchor_Last then "div" else "i");
+   overriding function Id_Of (D : Anchor_Document; E : Positive) return String is ("");
+   overriding function Has_Class
+     (D : Anchor_Document; E : Positive; Name : String) return Boolean is
+     ((Name = "a" and then E in 1 | 2)
+      or else (Name = "x" and then E in 2 | 3)
+      or else (Name = "y" and then E = 4));
+   overriding function Attribute_Of
+     (D : Anchor_Document; E : Positive; Name : String; Found : out Boolean)
+      return String;
+   overriding function Parent_Of (D : Anchor_Document; E : Positive) return Natural is (E - 1);
+   overriding function Previous_Sibling_Of
+     (D : Anchor_Document; E : Positive) return Natural is (0);
+   overriding function Next_Sibling_Of
+     (D : Anchor_Document; E : Positive) return Natural is (0);
+   overriding function First_Child_Of (D : Anchor_Document; E : Positive) return Natural is
+     (if E < Anchor_Last then E + 1 else 0);
+   overriding function In_State
+     (D : Anchor_Document; E : Positive; State : Dynamic_State) return Boolean is (False);
+   overriding function Has_No_Children (D : Anchor_Document; E : Positive) return Boolean is
+     (E = Anchor_Last);
+
+   overriding function Attribute_Of
+     (D : Anchor_Document; E : Positive; Name : String; Found : out Boolean)
+      return String is
+   begin
+      Found := False;
+      return "";
+   end Attribute_Of;
 
    function Weight (Text : String) return Specificity is
       S : Selector;
@@ -351,6 +465,54 @@ begin
    begin
       Assert (Parse ("div:has(a:hover)", S) and then Is_Dynamic (S), "a :hover in :has() is dynamic");
    end;
+
+   Section ("backtracking");
+   declare
+      Nested : Chain_Document (Flat => False);
+      Flat   : Chain_Document (Flat => True);
+   begin
+      Expect_Bounded (Repeat (".x ", Run + 1) & "div", Nested, Chain, False);
+      Expect_Bounded (Repeat (".x ", Run) & "div", Nested, Chain, True);
+      Expect_Bounded (Repeat (".x .y ", 10) & "div", Nested, Chain, False);
+      Expect_Bounded (Repeat (".x ", 20) & Repeat (".y ", 20) & "div", Nested, Chain, True);
+      Expect_Bounded (".p > .x .y div", Nested, Chain, True);
+      Expect_Bounded (".p > .x > .y div", Nested, Chain, False);
+      Expect_Bounded (".p > .x .y .y > div", Nested, Chain, True);
+      Expect_Bounded (Repeat (".x ~ ", Run + 1) & "div", Flat, Chain, False);
+      Expect_Bounded (".p + .x ~ .y ~ div", Flat, Chain, True);
+      Expect_Bounded (".p + .y ~ div", Flat, Chain, False);
+      Expect_Bounded (".p:has(" & Repeat (".x ", Run + 1) & ".y)", Nested, 1, False);
+      Expect_Bounded (".p:has(" & Repeat (".x ", Run) & ".y)", Nested, 1, True);
+      Expect_Bounded (".p:has(~ " & Repeat (".x ~ ", Run + 1) & "div)", Flat, 1, False);
+      Expect_Bounded (":is(" & Repeat (".x ", Run + 1) & "div, .p > .x .y div)", Nested, Chain, True);
+      Expect_Bounded (":not(" & Repeat (".x ", Run + 1) & "div)", Nested, Chain, True);
+   end;
+
+   --  Under anchor x1, the second .x at x2 fails, there being no .x
+   --  between them; under r it holds, x1 being one. A failure kept
+   --  without its anchor would make the selector miss.
+   declare
+      Doc_A : Anchor_Document;
+      S     : Selector;
+      Result : Boolean;
+      Steps  : Natural;
+   begin
+      Assert (Parse (".a:has(.x .x .y) div", S), "an anchored selector parses");
+      Steps := Adi.HTML_Selectors.Testing.Match_Steps (S, Doc_A, Anchor_Last, Result);
+      Assert (Result and then Steps > 64,
+              "a failure under one :has() anchor does not hold under another:" & Steps'Image);
+      Assert (Parse (".a:has(.x .x .x .y) div", S), "an anchored selector parses");
+      Assert (not Matches (S, Doc_A, Anchor_Last), "and three .x are not there to match");
+   end;
+
+   Section ("selector caps");
+   Rejects (Repeat (":is(", 100_000) & "p" & Repeat (")", 100_000));
+   Rejects (Repeat ("p ", Max_Selector_Length / 2) & "p");
+   Expect (Repeat ("p ", Max_Selector_Length / 2 - 1) & "p", 4, False);
+   Expect (Repeat (":is(", Max_Nesting) & "p" & Repeat (")", Max_Nesting), 4, True);
+   Expect (Repeat (":not(", Max_Nesting - 1) & ":is(p" & Repeat (")", Max_Nesting), 4, False);
+   Rejects (Repeat (":is(", Max_Nesting + 1) & "p" & Repeat (")", Max_Nesting + 1));
+   Rejects (":is(p, " & Repeat (":where(", Max_Nesting) & "p" & Repeat (")", Max_Nesting + 1));
 
    Section ("dynamic");
    declare

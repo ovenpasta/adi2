@@ -30,7 +30,11 @@ package Browser_URLs is
    function Downgrades (From, To : String) return Boolean is
      (Scheme_Of (From) = "https" and then Scheme_Of (To) = "http");
 
-   --  The longest URL the browser handles; a longer one resolves to "".
+   ----------------------------------------------------------------------
+   --  Limits. Listed in docs/limits.md.
+   ----------------------------------------------------------------------
+
+   --  A URL's length: a longer one resolves to "".
    Max_Length : constant := 8192;
 
    --  The host, lower case, without user info, port or IPv6 brackets.
@@ -50,6 +54,24 @@ package Browser_URLs is
    --  private and link-local addresses, IPv4 or IPv6, or IPv4 carried in
    --  IPv6. Only such a host is let reach others like it.
    function Is_Local (URL : String) return Boolean;
+
+   --  A page at URL may reach this machine and its network: its host is
+   --  private by name (Is_Private, local names among them) and was
+   --  dialled at private addresses only. A public name never is,
+   --  whatever it resolves to, nor a local-looking name that resolved
+   --  to a public address.
+   function Is_Local_Page (URL : String; Dialled_Private : Boolean) return Boolean;
+
+   --  Whether a request follows a redirect from From, dialled at a
+   --  public address when Dialled_Public says so, to To. Public_Origin
+   --  says whether a hop so far was public, by its name or by where it
+   --  was dialled, From included once this returns: after one, a request
+   --  that Allow_Private let reach the local network may not any more.
+   function Follows_Redirect
+     (From, To       : String;
+      Dialled_Public : Boolean;
+      Allow_Private  : Boolean;
+      Public_Origin  : in out Boolean) return Boolean;
 
    --  A numeric IPv4 or IPv6 address, as a resolver gives it, on the
    --  public internet: neither local nor reserved, as for Is_Private.

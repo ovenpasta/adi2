@@ -21,9 +21,24 @@ package Browser_Net is
 
    type Request_Kind is (Page, Stylesheet, Image);
 
-   --  The most bytes each kind may bring.
+   ----------------------------------------------------------------------
+   --  Limits. Listed in docs/limits.md.
+   ----------------------------------------------------------------------
+
+   --  The bytes each kind may bring, decoded: past it, the fetch fails
+   --  as too large.
    Limit : constant array (Request_Kind) of Positive :=
      [Page => 8 * 2**20, Stylesheet => 2**20, Image => 4 * 2**20];
+   --  Redirects one fetch follows: past it, the fetch fails.
+   Max_Redirects : constant := 5;
+   --  Seconds a response may take to read, and to reach the server
+   --  (resolve, connect, handshake): past either, the fetch times out.
+   Timeout       : constant := 20;
+   Reach_Timeout : constant Duration := 8.0;
+   --  Idle connections kept, and seconds one is kept: past either, it
+   --  is closed.
+   Max_Idle_Connections : constant := 16;
+   Idle_Seconds         : constant Duration := 30.0;
 
    type Result is record
       Kind         : Request_Kind := Page;
@@ -31,8 +46,9 @@ package Browser_Net is
       --  What was asked for, and where it came from after redirects.
       URL          : Unbounded_String;
       Final_URL    : Unbounded_String;
-      --  Final_URL is on this machine or its network: by its name, or
-      --  because every address it was dialled at is.
+      --  Final_URL may reach this machine and its network, as
+      --  Browser_URLs.Is_Local_Page reads its name and what it was
+      --  dialled at.
       Local        : Boolean := False;
       OK           : Boolean := False;
       Status       : Natural := 0;

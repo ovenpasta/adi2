@@ -4,6 +4,7 @@
 pragma Ada_2022;
 
 with Ada.Command_Line;
+with Ada.Strings.Unbounded;
 with Ada.Text_IO; use Ada.Text_IO;
 
 with Browser_History;
@@ -274,6 +275,65 @@ begin
    Check (not Is_Local ("http://224.0.0.1/"), "multicast is not local");
    Check (not Is_Local ("https://example.com/"), "a public name is not local");
    Check (not Is_Local ("https://xn--caf-dma.example/"), "an IDN is not local");
+
+   --  A page is local by its name: one whose public name answers with a
+   --  private address may not reach the local network.
+   Check (not Is_Local_Page ("https://rebind.example.com/", Dialled_Private => True),
+          "a public name dialled at a private address is not a local page");
+   Check (Is_Local_Page ("http://192.168.1.1/", Dialled_Private => True), "a private address is");
+   Check (Is_Local_Page ("http://localhost:8080/", Dialled_Private => True), "so is localhost");
+   Check (Is_Local_Page ("http://[::1]/", Dialled_Private => True), "and IPv6 loopback");
+   Check (Is_Local_Page ("http://intranet/", Dialled_Private => True), "a single-label name is");
+   Check (not Is_Local_Page ("http://intranet/", Dialled_Private => False),
+          "but not one that resolved to a public address");
+   Check (not Is_Local_Page ("http://db.internal/", Dialled_Private => False),
+          "nor an .internal one");
+   Check (Is_Local_Page ("http://100.64.0.1/", Dialled_Private => True),
+          "a private host by name dialled privately is");
+   Check (not Is_Local_Page ("http://100.64.0.1/", Dialled_Private => False),
+          "but not one dialled publicly");
+   Check (not Is_Local_Page ("http://%65xample.com/", Dialled_Private => False),
+          "nor a percent-encoded host dialled publicly");
+
+   --  Redirects: a hop from a public name keeps what follows off the
+   --  local network, whatever that name resolved to.
+   declare
+      Public_Origin : Boolean := False;
+   begin
+      Check (not Follows_Redirect ("https://rebind.example.com/", "http://192.168.1.1/",
+                                   Dialled_Public => False, Allow_Private => True, Public_Origin => Public_Origin)
+             and then Public_Origin,
+             "a public name may not redirect into the local network");
+      Public_Origin := False;
+      Check (Follows_Redirect ("http://router/", "http://192.168.1.1/login",
+                               Dialled_Public => False, Allow_Private => True, Public_Origin => Public_Origin)
+             and then not Public_Origin,
+             "a local one may");
+      Check (Follows_Redirect ("http://192.168.1.1/", "https://example.com/",
+                               Dialled_Public => False, Allow_Private => True, Public_Origin => Public_Origin)
+             and then not Follows_Redirect ("https://example.com/", "http://10.0.0.1/",
+                                            Dialled_Public => False, Allow_Private => True, Public_Origin => Public_Origin),
+             "and once a hop was public, nothing after it may");
+      Public_Origin := False;
+      Check (not Follows_Redirect ("http://intranet/", "http://192.168.1.1/",
+                                   Dialled_Public => True, Allow_Private => True,
+                                   Public_Origin => Public_Origin)
+             and then Public_Origin,
+             "nor a local-looking name dialled at a public address");
+      Public_Origin := False;
+      Check (not Follows_Redirect ("http://192.168.1.1/", "http://10.0.0.1/",
+                                   Dialled_Public => False, Allow_Private => False, Public_Origin => Public_Origin),
+             "a request kept off the local network is redirected off it too");
+      Public_Origin := False;
+      Check (not Follows_Redirect ("http://intranet/", "http://192.168.1.1/",
+                                   Dialled_Public => True, Allow_Private => False,
+                                   Public_Origin => Public_Origin)
+             and then Public_Origin,
+             "nor a public hop of a request kept off the local network");
+      Check (not Follows_Redirect ("https://example.com/", "ftp://example.com/",
+                                   Dialled_Public => False, Allow_Private => True, Public_Origin => Public_Origin),
+             "nor off http and https");
+   end;
    Check (Is_Private ("http://224.0.0.1/"), "multicast");
    Check (Is_Private ("http://255.255.255.255/"), "broadcast");
    Check (Is_Private ("http://256.1.1.1/"), "an octet past 255");
@@ -362,6 +422,26 @@ begin
       Arrived (H, "e");
       Check (Length (H) = 3 and then Entry_At (H, 3) = "e" and then not Can_Forward (H),
              "a new page drops the forward entries");
+   end;
+
+   --  A page as large as Browser_Net lets one be is converted and
+   --  wrapped without running out of stack.
+   declare
+      Size : constant := 8 * 2**20;
+      Data : constant Ada.Strings.Unbounded.Unbounded_String :=
+        Ada.Strings.Unbounded."*" (Size / 4, "a<b" & Character'Val (16#E9#));
+      Raised : Boolean := False;
+   begin
+      begin
+         Check (To_UTF8 (Ada.Strings.Unbounded.To_String (Data), "utf-8")'Length > 0
+                and then To_UTF8 (Ada.Strings.Unbounded.To_String (Data), "windows-1252")'Length > Size
+                and then Text_Page (Ada.Strings.Unbounded.To_String (Data))'Length > Size,
+                "an 8 MiB page is decoded and wrapped");
+      exception
+         when Storage_Error =>
+            Raised := True;
+      end;
+      Check (not Raised, "and needs no more stack than a small one");
    end;
 
    Put_Line ("Results:" & Passed'Image & " passed," & Failed'Image & " failed");

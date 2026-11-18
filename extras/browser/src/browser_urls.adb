@@ -506,6 +506,20 @@ package body Browser_URLs is
    function Is_Private (URL : String) return Boolean is (Place_Of (URL) /= Public);
    function Is_Local (URL : String) return Boolean is (Place_Of (URL) = Local);
 
+   function Is_Local_Page (URL : String; Dialled_Private : Boolean) return Boolean is
+     (Is_Private (URL) and then Dialled_Private);
+
+   function Follows_Redirect
+     (From, To       : String;
+      Dialled_Public : Boolean;
+      Allow_Private  : Boolean;
+      Public_Origin  : in out Boolean) return Boolean is
+   begin
+      Public_Origin := Public_Origin or else Dialled_Public or else not Is_Private (From);
+      return Is_Web (To)
+        and then ((Allow_Private and then not Public_Origin) or else not Is_Private (To));
+   end Follows_Redirect;
+
    function Is_Public_Address (Address : String) return Boolean is
      (Address /= ""
       and then (if Ada.Strings.Fixed.Index (Address, ":") > 0

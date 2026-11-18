@@ -18,10 +18,19 @@ with Adi.Window;
 --  Max_Page_Pixels at most; a secure page loads nothing over http.
 package Browser_Session is
 
+   ----------------------------------------------------------------------
+   --  Limits. Listed in docs/limits.md.
+   ----------------------------------------------------------------------
+
+   --  Stylesheets and images one page asks for: past them, the rest are
+   --  not fetched.
    Max_Stylesheets : constant := 64;
    Max_Images      : constant := 256;
+   --  Bytes one page brings, itself and all it asks for: past it, the
+   --  rest are not fetched.
    Max_Page_Bytes  : constant := 64 * 2**20;
-   --  The most pixels a page's images may decode to, all together.
+   --  Pixels a page's images decode to, all together: past it, an image
+   --  is not decoded.
    Max_Page_Pixels : constant := 32 * 2**20;
 
    procedure Attach

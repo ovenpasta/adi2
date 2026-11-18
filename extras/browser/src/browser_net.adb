@@ -25,17 +25,13 @@ with Browser_URLs;
 package body Browser_Net is
 
    Worker_Count  : constant := 4;
-   Max_Redirects : constant := 5;
-   --  Reading a response, and reaching the server: a server that never
-   --  answers a connection holds a worker no longer than the latter.
-   Timeout       : constant := 20;
-   Reach_Timeout : constant Duration := 8.0;
 
    --  Idle connections the workers share; each request vets one it is
    --  handed by the address it leads to.
    Connections : constant AHT.HTTP.Connection_Pools.Pool_Ref :=
      AHT.HTTP.Connection_Pools.Create
-       (Max_Idle_Per_Host => Worker_Count, Max_Idle => 16, Idle_Timeout => 30.0);
+       (Max_Idle_Per_Host => Worker_Count, Max_Idle => Max_Idle_Connections,
+        Idle_Timeout => Idle_Seconds);
 
    type Cancel_Access is access AHT.HTTP.Client.Cancel_Handle;
    procedure Free is new Ada.Unchecked_Deallocation
@@ -234,9 +230,9 @@ package body Browser_Net is
       Body_Text : Unbounded_String;
       --  What the last hop dialled: any address at all, and any public.
       Dialled, Dialled_Public : Boolean := False;
-      --  A hop came from the public internet: what follows it is kept
-      --  off the local network, so a public site cannot send a request
-      --  there by redirecting it.
+      --  A hop was public, by its name or where it was dialled: what
+      --  follows it is kept off the local network, so a public site
+      --  cannot send a request there by redirecting it.
       Public_Origin : Boolean := False;
 
       function May_Reach_Local return Boolean is (J.Allow_Private and then not Public_Origin);
@@ -259,13 +255,12 @@ package body Browser_Net is
          Hop      : Positive) return AHT.HTTP.Client.Redirect_Decision
       is
          pragma Unreferenced (Status, Hop);
-         Target : constant String := AHT.URL.To_String (To);
       begin
-         Public_Origin := Public_Origin
-           or else (Dialled_Public
-                    and then not Browser_URLs.Is_Private (AHT.URL.To_String (From)));
-         if not Browser_URLs.Is_Web (Target)
-           or else (not May_Reach_Local and then Browser_URLs.Is_Private (Target))
+         if not Browser_URLs.Follows_Redirect
+           (AHT.URL.To_String (From), AHT.URL.To_String (To),
+            Dialled_Public => Dialled_Public,
+            Allow_Private  => J.Allow_Private,
+            Public_Origin  => Public_Origin)
          then
             return AHT.HTTP.Client.Refuse;
          end if;
@@ -317,8 +312,8 @@ package body Browser_Net is
          R.OK := True;
          R.Status := Natural (Resp.Status);
          R.Final_URL := To_Unbounded_String (AHT.URL.To_String (Resp.Final_URL));
-         R.Local := Browser_URLs.Is_Local (To_String (R.Final_URL))
-                    or else (Dialled and then not Dialled_Public);
+         R.Local := Browser_URLs.Is_Local_Page
+           (To_String (R.Final_URL), Dialled_Private => Dialled and then not Dialled_Public);
          R.Content_Type := To_Unbounded_String (Resp.Headers.Get ("content-type"));
          R.Data := Body_Text;
       end;

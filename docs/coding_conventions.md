@@ -27,6 +27,16 @@ All packages rooted under `Adi`. Core types in `Adi.Core`, styles in `Adi.CSS_St
 - Limits stay with their owner: the HTML view's in `Adi.Widget.Html_View`, the browser's in `Browser_Session`; there is no shared catch-all package.
 - Each one is listed in `docs/limits.md`.
 
+## Stack
+Page-sized or input-sized data never lives on the primary stack, which holds a few megabytes at most (less in a task):
+- No `String` constant or variable initialised from page text or a slice of it: rename the slice (`T : String renames S (A .. B)`). One initialised by a function call is fine; it stays on the secondary stack.
+- No `&` building page-sized text, as an argument, a return value or an initial value: append to an `Unbounded_String`.
+- No local array sized by an input count: use `Adi.Heap_Arrays`.
+- A function may return a page-sized `String` only because GNAT returns it on the secondary stack, which grows on the heap on native targets; not in a unit whose header says its secondary stack is fixed.
+- Recursion over input nesting is capped by a named limit.
+
+Everything is compiled with `-fstack-check`, so an overflow raises `Storage_Error`. `tools/stack_usage.py` checks the hostile-input units for new dynamic and oversized frames ([build](build.md#stack-usage)).
+
 ## Widget API Conventions
 
 ### Hierarchy calls take handles

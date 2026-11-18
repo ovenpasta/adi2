@@ -17,6 +17,20 @@
 #  rather than wedge it. The Ada and Python tests normally run in under a
 #  minute together, so the default leaves two orders of magnitude of
 #  headroom on a loaded machine.
+#
+#  Each Ada test, the browser's included, runs under a stack of
+#  STACK_KIB KiB (ulimit -s), well below the 8 MiB a Linux main thread
+#  gets, so a page-sized copy on the stack fails a test instead of a
+#  user's run. The suite needs 512 KiB at most. LARGE_STACK_TESTS run
+#  under LARGE_STACK_KIB instead: laying out a document nested
+#  Adi.Widget.Html_View.Max_Depth deep takes about 3 MiB. On Windows, or
+#  where ulimit -s cannot be set, tests run without a limit, with a note.
+#
+#  tools/stack_usage.py compares the stack frames of the hostile-input
+#  units with their baseline, under STACK_USAGE_TIMEOUT: it recompiles
+#  those units every time. ADI_SKIP_STACK_USAGE=1 leaves it out. The
+#  browser's tests, and its units in stack_usage, are left out with a
+#  note where tools/browser_available.sh says it cannot be built.
 set -u
 cd "$(dirname "$0")/.."
 
@@ -24,6 +38,10 @@ GPRBUILD="${GPRBUILD:-gprbuild}"
 PYTHON="${PYTHON:-python3}"
 TEST_TIMEOUT="${TEST_TIMEOUT:-120}"
 TREE_TIMEOUT="${TREE_TIMEOUT:-900}"
+STACK_KIB="${STACK_KIB:-1024}"
+LARGE_STACK_KIB="${LARGE_STACK_KIB:-4096}"
+LARGE_STACK_TESTS="html_view_test"
+STACK_USAGE_TIMEOUT="${STACK_USAGE_TIMEOUT:-900}"
 export SDL_VIDEODRIVER="${SDL_VIDEODRIVER:-dummy}"
 
 #  adi.gpr withs config/adi2_config.gpr, which Alire writes on `alr build`
@@ -76,26 +94,100 @@ run_one () {
   return 1
 }
 
+#  Whether ulimit -s can lower the stack here: not on Windows, nor where
+#  even STACK_KIB cannot be set. A hard limit below a test's stack is
+#  what that test gets.
+STACK_LIMITS=1
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*)
+    STACK_LIMITS=0
+    echo "NOTE: Windows: tests run without a stack limit" ;;
+esac
+HARD_STACK_KIB=$(ulimit -Hs)
+if [[ $STACK_LIMITS -eq 1 ]] && ! (ulimit -s "$STACK_KIB") 2>/dev/null \
+   && ! (ulimit -s "$HARD_STACK_KIB") 2>/dev/null; then
+  STACK_LIMITS=0
+  echo "NOTE: ulimit -s cannot be set here: tests run without a stack limit"
+fi
+if [[ $STACK_LIMITS -eq 1 && $HARD_STACK_KIB != unlimited ]]; then
+  for want in "$STACK_KIB" "$LARGE_STACK_KIB"; do
+    if [[ $HARD_STACK_KIB -lt $want ]]; then
+      echo "NOTE: the hard stack limit, ${HARD_STACK_KIB} KiB, is below ${want} KiB:" \
+           "tests meant for ${want} KiB run under ${HARD_STACK_KIB} KiB"
+    fi
+  done
+fi
+
+#  Sets WITH_STACK to the words that run a command under a stack of $1
+#  KiB, or under the hard limit if that is lower; to none where stacks
+#  cannot be limited.
+with_stack () {
+  local kib="$1"
+  WITH_STACK=()
+  [[ $STACK_LIMITS -eq 0 ]] && return
+  if [[ $HARD_STACK_KIB != unlimited && $HARD_STACK_KIB -lt $kib ]]; then
+    kib=$HARD_STACK_KIB
+  fi
+  WITH_STACK=(bash -c 'ulimit -s "$1" && shift && exec "$@"' _ "$kib")
+}
+
+fail=0
+
+#  Whether the browser can be built, and if not why. A pin that cannot
+#  be read fails the suite rather than skipping the browser.
+BROWSER_WHY=$(tools/browser_available.sh)
+case $? in
+  0) BROWSER_WHY="" ;;
+  1) ;;
+  *) echo "FAIL browser: $BROWSER_WHY"; fail=1; BROWSER_WHY="its pin is unreadable" ;;
+esac
+
 #  Stylesheets a test compares against its own runtime parse.
 tools/generate_test_styles.sh >/dev/null
 
 kinds=$(sed -n '/type Test_Kind is/,/);/p' tests/tests.gpr \
         | grep -oE '"[a-z_0-9]+"' | tr -d '"')
 
-fail=0
+#  -s recompiles what was compiled with other switches.
 for t in $kinds; do
-  if ! $GPRBUILD -j0 -P tests/tests.gpr -XTEST_KIND="$t" >/dev/null 2>&1; then
+  if ! $GPRBUILD -s -j0 -P tests/tests.gpr -XTEST_KIND="$t" >/dev/null 2>&1; then
     echo "BUILD FAIL $t"
-    $GPRBUILD -j0 -P tests/tests.gpr -XTEST_KIND="$t" 2>&1 | grep -iE "error" | head -10
+    $GPRBUILD -s -j0 -P tests/tests.gpr -XTEST_KIND="$t" 2>&1 | grep -iE "error" | head -10
     fail=1
     continue
   fi
-  run_one "$t" "$TEST_TIMEOUT" "tests/bin/$t" || fail=1
+  stack=$STACK_KIB
+  [[ " $LARGE_STACK_TESTS " == *" $t "* ]] && stack=$LARGE_STACK_KIB
+  with_stack "$stack"
+  run_one "$t" "$TEST_TIMEOUT" ${WITH_STACK[@]+"${WITH_STACK[@]}"} "tests/bin/$t" || fail=1
 done
+
+#  The browser's tests, built in its own Alire environment, which
+#  supplies AHT.
+if [[ -z $BROWSER_WHY ]]; then
+  if (cd extras/browser && bash gen.sh >/dev/null \
+      && alr exec -- "$GPRBUILD" -s -j0 -P adi_browser.gpr \
+           -XADI_BUILD_PROFILE="$ADI_BUILD_PROFILE" browser_tests.adb) >/dev/null 2>&1; then
+    with_stack "$STACK_KIB"
+    run_one "browser_tests" "$TEST_TIMEOUT" ${WITH_STACK[@]+"${WITH_STACK[@]}"} \
+      extras/browser/bin/browser_tests || fail=1
+  else
+    echo "BUILD FAIL browser_tests"
+    fail=1
+  fi
+else
+  echo "NOTE: browser_tests left out: $BROWSER_WHY"
+fi
 
 for p in test_css_to_ada test_xml_to_ada test_binary_to_ada test_po_to_ada test_adi_mcp; do
   run_one "$p" "$TEST_TIMEOUT" "$PYTHON" "tools/$p.py" || fail=1
 done
+
+#  Stack frames of the hostile-input units against their baseline.
+if [[ "${ADI_SKIP_STACK_USAGE:-0}" != 1 ]]; then
+  [[ -n $BROWSER_WHY ]] && echo "NOTE: stack_usage leaves out the browser's units: $BROWSER_WHY"
+  run_one "stack_usage" "$STACK_USAGE_TIMEOUT" "$PYTHON" tools/stack_usage.py || fail=1
+fi
 
 #  Every example's widget tree against its golden. This one builds the
 #  examples and then runs each of them, so it needs its own budget:

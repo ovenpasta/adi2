@@ -111,8 +111,10 @@ project Tests is
    for Exec_Dir use "bin";
    for Main use (Kind & ".adb");
 
+   --  See adi.gpr for -fstack-check.
    Ada_Switches :=
-     ("-gnat2022", "-gnatX0", "-gnatef", "-g", "-gnatwa", "-gnata", "-gnatW8");
+     ("-gnat2022", "-gnatX0", "-gnatef", "-g", "-gnatwa", "-gnata", "-gnatW8",
+      "-fstack-check");
    --  See adi.gpr: a stored traceback needs these on 32-bit Windows.
    type Frame_Pointer_Kind is ("yes", "no");
    Frame_Pointer : Frame_Pointer_Kind :=

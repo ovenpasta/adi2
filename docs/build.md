@@ -96,6 +96,85 @@ alr exec -- tools/run_tests.sh
 ADI_SKIP_TREE_GOLDENS=1 alr exec -- tools/run_tests.sh
 ```
 
+Each Ada test, the browser's included, runs under `ulimit -s $STACK_KIB`
+(1024 KiB by default, set at the top of `tools/run_tests.sh`): the suite
+needs 512 KiB at most, so a page-sized copy on the stack fails a test
+rather than a user's run. The tests in `LARGE_STACK_TESTS` get
+`LARGE_STACK_KIB` (4096 KiB) instead: `html_view_test` lays out a
+document `Html_View.Max_Depth` deep, which takes about 3 MiB. A hard
+limit below either is what those tests get, with a note. On Windows
+(MSYS, Git Bash), or where `ulimit -s` cannot be set, tests run without
+a limit, with a note.
+
+The browser's tests (`extras/browser/tests/browser_tests`) are built in
+its own Alire environment, which supplies AHT. They are left out, with a
+note, where `tools/browser_available.sh` says the browser cannot be built
+offline: on Windows, without `alr`, or before `alr -C extras/browser
+build` has fetched AHT. An AHT pin it cannot read in
+`extras/browser/alire.toml` is a configuration error, and fails the suite.
+
+| Variable | Default | Effect |
+|----------|---------|--------|
+| `STACK_KIB` | 1024 | stack of each Ada test, in KiB |
+| `LARGE_STACK_KIB` | 4096 | stack of the tests in `LARGE_STACK_TESTS` |
+| `TEST_TIMEOUT` | 120 | seconds per test |
+| `STACK_USAGE_TIMEOUT` | 900 | seconds for `stack_usage.py`, which recompiles its units each run |
+| `TREE_TIMEOUT` | 900 | seconds for the widget-tree goldens |
+| `ADI_SKIP_STACK_USAGE` | 0 | `1` leaves out `stack_usage.py` |
+| `ADI_SKIP_TREE_GOLDENS` | 0 | `1` leaves out the goldens |
+
+## Stack checking
+
+`adi.gpr`, the tests, the examples, the browser and the projects
+`configure.sh` writes compile Ada with `-fstack-check`, in every profile
+(the WebAssembly port and the OpenGL demo do not). Each frame is probed,
+so overflowing a stack raises `Storage_Error` instead of writing past
+the guard page, which a task's stack, unlike the main thread's, does not
+survive. It costs nothing measurable on layout. gprbuild recompiles for
+changed switches only with `-s`; `run_tests.sh` and `build_examples.sh`
+pass it.
+
+## Stack usage
+
+`tools/stack_usage.py` compiles the units that read hostile input (the
+HTML view, CSS parser, media queries, `calc()`, selectors, line breaks,
+layout util, the browser) with `-fstack-usage` into `obj/stack_usage/`,
+leaving the normal object directories alone, and compares their frames
+with `tools/stack_usage_baseline.txt`. It fails when:
+
+- a unit yields no frames of its own, those of its source and of its
+  `separate` subunit bodies (a child package is a unit of its own);
+- an own frame is of dynamic, unbounded size and not in the baseline;
+- an own frame not in the baseline is past `NEW_FRAME_BYTES` (4 KiB);
+- an own frame grows past its baseline size by more than
+  `GROWTH_FRACTION` (25%) or `GROWTH_BYTES` (1 KiB), whichever is
+  larger;
+- generic-instance or compiler-made frames of one name have more of
+  dynamic, unbounded size than the baseline;
+- any frame passes `MAX_FRAME` (16 KiB), but for those `LARGE_FRAMES`
+  allows.
+
+A frame is keyed by unit, file and simple name, the only name `.su` files
+give; same-named frames of one file carry their ordinal in line order.
+While such a group keeps its count, its frames compare one by one; when
+the count changes, the ordinals shift, so the group compares as a whole:
+no more dynamic frames, no more past `NEW_FRAME_BYTES`, and its largest
+within the tolerance. `--update` prints the names added and removed, the
+frames grown, the groups renumbered and the new frames past
+`NEW_FRAME_BYTES`; it refuses when a unit or size check fails, or with
+`--no-build`, unless `--force` is given. `--self-test` tests the
+comparison on made-up frames, which every run also does first. The browser's units are left out, with a note, where
+`tools/browser_available.sh` says it cannot be built; their baseline rows
+are then kept as they are.
+
+```bash
+alr exec -- tools/stack_usage.py            # check
+alr exec -- tools/stack_usage.py --report   # and list the largest frames
+alr exec -- tools/stack_usage.py --update   # accept this build's frames
+```
+
+Frame sizes are those of the development profile.
+
 ## Using Adi from another project
 
 `with "adi.gpr"` in your project file. The SDL linker options

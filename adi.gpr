@@ -70,7 +70,10 @@ project Adi is
       when "development" =>
          Profile_Ada_Compiler_Switches := ("-Og", "-g", "-gnatwa", "-gnatw.X", "-gnatVa", "-gnatW8");
    end case;
-   Ada_Switches := ("-gnat2022", "-gnatX0", "-gnatef");
+   --  -fstack-check probes each frame, so overflowing any stack, a task's
+   --  included, raises Storage_Error instead of writing past the guard
+   --  page.
+   Ada_Switches := ("-gnat2022", "-gnatX0", "-gnatef", "-fstack-check");
 
    --  A stored traceback is walked through frame pointers on 32-bit
    --  Windows. Dropping these there means dropping ADI_TRACEBACK too:

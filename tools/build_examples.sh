@@ -17,4 +17,4 @@ MAINS=()
 for name in "$@"; do
   MAINS+=("${name%.adb}.adb")
 done
-alr build --profiles="adi2=${ADI_BUILD_PROFILE:-development}" -- -j0 "${MAINS[@]}"
+alr build --profiles="adi2=${ADI_BUILD_PROFILE:-development}" -- -s -j0 "${MAINS[@]}"

@@ -264,7 +264,7 @@ project Tests_Build is
       when "development" =>
          Profile_Ada_Compiler_Switches := ("-Og", "-g", "-gnatwa", "-gnatw.X", "-gnatVa", "-gnatW8");
    end case;
-   Ada_Switches := ("-gnat2022", "-gnatX0", "-gnatef");
+   Ada_Switches := ("-gnat2022", "-gnatX0", "-gnatef", "-fstack-check");
    type Frame_Pointer_Kind is ("yes", "no");
    Frame_Pointer : Frame_Pointer_Kind :=
      external ("ADI_FRAME_POINTER", "yes");
@@ -359,7 +359,7 @@ project Examples_Build is
          --  builds them without -gnatW8).
          Profile_Ada_Compiler_Switches := ("-Og", "-g", "-gnatwa", "-gnatw.X", "-gnatVa");
    end case;
-   Ada_Switches := ("-gnat2022", "-gnatX0", "-gnatef");
+   Ada_Switches := ("-gnat2022", "-gnatX0", "-gnatef", "-fstack-check");
    type Frame_Pointer_Kind is ("yes", "no");
    Frame_Pointer : Frame_Pointer_Kind :=
      external ("ADI_FRAME_POINTER", "yes");

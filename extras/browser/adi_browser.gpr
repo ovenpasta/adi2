@@ -8,9 +8,11 @@ project Adi_Browser is
    for Exec_Dir use "bin";
    for Main use ("adi_browser.adb", "browser_tests.adb");
 
+   --  See adi.gpr for -fstack-check.
    package Compiler is
       for Default_Switches ("Ada") use
-        ("-gnat2022", "-gnatX0", "-gnatwa", "-gnatW8", "-g", "-O2");
+        ("-gnat2022", "-gnatX0", "-gnatwa", "-gnatW8", "-g", "-O2",
+         "-fstack-check");
    end Compiler;
 
 end Adi_Browser;

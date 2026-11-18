@@ -66,6 +66,16 @@ alr exec -- gprbuild -j0 -P tests/tests.gpr -XTEST_KIND=my_feature_test
 ./tests/bin/my_feature_test
 ```
 
+A test runs under a 1 MiB stack in `tools/run_tests.sh` (`STACK_KIB`; see
+[build](build.md#running)). Build page-sized inputs on the heap, with an
+`Unbounded_String` or a function returning `String`, not with `&` or a
+`String` aggregate, or the test overflows its own stack. Run it the same
+way by hand:
+
+```bash
+(ulimit -s 1024 && ./tests/bin/my_feature_test)
+```
+
 ## Tips
 
 - Tests link against the Adi library, so all `Adi.*` packages are available

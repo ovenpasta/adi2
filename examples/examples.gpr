@@ -38,7 +38,9 @@ project Examples is
       "svg_example.adb");
 
 
-   Ada_Switches := ("-gnat2022", "-gnatX0", "-gnatef", "-g", "-gnatwa", "-gnata");
+   --  See adi.gpr for -fstack-check.
+   Ada_Switches :=
+     ("-gnat2022", "-gnatX0", "-gnatef", "-g", "-gnatwa", "-gnata", "-fstack-check");
    --  See adi.gpr: a stored traceback needs these on 32-bit Windows.
    type Frame_Pointer_Kind is ("yes", "no");
    Frame_Pointer : Frame_Pointer_Kind :=

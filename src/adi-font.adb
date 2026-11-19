@@ -831,7 +831,7 @@ package body Adi.Font is
    --  Find_Fallback — locate a default system font
    ---------------------------------------------------------------------------
 
-   procedure Find_Fallback is
+   procedure Search_Fallback is
       Pinned : constant String :=
         Ada.Environment_Variables.Value ("ADI_FALLBACK_FONT", "");
    begin
@@ -900,6 +900,15 @@ package body Adi.Font is
 
       Log ("ERROR: No fallback font found");
       Fallback_Found := True;
+   end Search_Fallback;
+
+   --  Reached on every measurement: the environment is read only by the
+   --  search.
+   procedure Find_Fallback is
+   begin
+      if not Fallback_Found then
+         Search_Fallback;
+      end if;
    end Find_Fallback;
 
    function Get_Path (Handle : Font_Handle) return String is

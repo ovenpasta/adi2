@@ -325,9 +325,9 @@ private
       Hash => Ada.Strings.Hash, Equivalent_Keys => "=");
 
    type Inline_Style_Cache_Entry is record
-      Rules       : Adi.CSS_Styles.Style_Rules := Adi.CSS_Styles.Empty_Style;
+      Rules       : Adi.CSS_Styles.Rule_Slots;
       --  Its !important declarations, which win over every rule.
-      Important   : Adi.CSS_Styles.Style_Rules := Adi.CSS_Styles.Empty_Style;
+      Important   : Adi.CSS_Styles.Rule_Slots;
       --  Its custom properties, and its declarations naming a var(),
       --  normal and !important.
       Customs, Important_Customs : Adi.CSS_Parser.Declaration_Vectors.Vector;
@@ -440,7 +440,7 @@ private
       --  The subject's type and id, "" for any, to turn rules away early.
       Tag, Id  : Unbounded_String;
       Weight   : Adi.HTML_Selectors.Specificity;
-      Rules    : Adi.CSS_Styles.Style_Rules;
+      Rules    : Adi.CSS_Styles.Rule_Slots;
       --  The !important declarations of a block, which win over the
       --  rest of the cascade and the style attribute.
       Important : Boolean := False;

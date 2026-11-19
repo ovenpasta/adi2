@@ -1791,6 +1791,53 @@ procedure Html_View_Test is
       Expect ("an absolute flex child is no item", Geom ("f2").X, Geom ("f1").Width);
       Expect ("and is placed by its insets", Geom ("fa").X, 300.0);
 
+      Load ("<div style='display: grid; position: relative; margin-left: 40px'><div>g1</div>"
+            & "<div style='position: absolute; left: 7px; top: 0'>ga</div>"
+            & "<div style='position: fixed; left: 5px; top: 300px'>gf</div></div>");
+      Expect ("an absolute grid child is against the grid", Geom ("ga").X, 47.0);
+      Expect ("a fixed one against the view", Geom ("gf").X, 5.0);
+
+      Load ("<div style='display: flex; position: relative; margin-left: 40px'>"
+            & "<div style='display: contents'><div style='position: absolute; left: 10px; top: 0'>"
+            & "ca</div></div><div>c1</div></div>");
+      Expect ("an absolute child of display: contents in a flex container", Geom ("ca").X, 50.0);
+      Expect ("is no item either", Geom ("c1").X, 40.0);
+
+      Load ("<div style='display: flex; position: relative; margin-left: 40px'>"
+            & "<div style='position: absolute; left: 1px; top: 30px'>pa</div>"
+            & "<div style='display: none'>gone</div><div>ia</div>"
+            & "<div style='position: fixed; left: 3px; top: 300px'>pb</div>"
+            & "<div style='position: absolute; left: 5px; top: 60px'>pc</div><div>ib</div></div>");
+      Expect ("positioned and hidden flex children are no items", Geom ("ib").X,
+              40.0 + Geom ("ia").Width);
+      Expect ("the first positioned one is against the container", Geom ("pa").X, 41.0);
+      Expect ("the fixed one against the view", Geom ("pb").X, 3.0);
+      Expect ("the last against the container", Geom ("pc").X, 45.0);
+      Expect ("at its own top", Geom ("pc").Y, 60.0);
+      Assert (Find_Text_Item_Index (W, "gone") = 0, "a hidden flex child draws nothing");
+      Assert (Find_Text_Item_Index (W, "pa") < Find_Text_Item_Index (W, "pb")
+              and then Find_Text_Item_Index (W, "pb") < Find_Text_Item_Index (W, "pc"),
+              "positioned flex children are laid out in document order");
+
+      Load ("<div style='display: grid; grid-template-columns: 100px 100px; position: relative; "
+            & "margin-left: 40px'><div style='position: absolute; left: 1px; top: 30px'>qa</div>"
+            & "<div style='display: none'>gone</div><div>ja</div>"
+            & "<div style='position: fixed; left: 3px; top: 300px'>qb</div>"
+            & "<div style='position: absolute; left: 5px; top: 60px'>qc</div><div>jb</div></div>");
+      Expect ("positioned and hidden grid children take no cell", Geom ("jb").X, 140.0);
+      Expect ("the first positioned one is against the grid", Geom ("qa").X, 41.0);
+      Expect ("the fixed one against the view", Geom ("qb").X, 3.0);
+      Expect ("the last against the grid", Geom ("qc").X, 45.0);
+      Assert (Find_Text_Item_Index (W, "qa") < Find_Text_Item_Index (W, "qb")
+              and then Find_Text_Item_Index (W, "qb") < Find_Text_Item_Index (W, "qc"),
+              "positioned grid children are laid out in document order");
+
+      Load ("<div style='display: grid; grid-template-columns: 100px 100px; position: relative; "
+            & "margin-left: 40px'><div>g1</div><div style='display: contents'><div>g2</div>"
+            & "<div style='position: absolute; left: 6px; top: 50px'>ga</div></div></div>");
+      Expect ("display: contents in a grid gives it its children", Geom ("g2").X, 140.0);
+      Expect ("and its absolute child is against the grid", Geom ("ga").X, 46.0);
+
       Load ("<div style='position: relative; margin-left: 50px'><p>host</p>"
             & "<div style='position: fixed; left: 5px; top: 300px'>fixed</div></div>");
       Expect ("fixed is against the view, not a positioned block", Geom ("fixed").X, 5.0);
@@ -2113,6 +2160,21 @@ procedure Html_View_Test is
       Load ("<table style='margin: 0 auto'><tr><td>centred</td></tr></table>");
       Expect ("an auto-width table shrinks and centres", Geom ("centred").X,
               (600.0 - Geom ("centred").Width) / 2.0);
+
+      --  Only a caption element is a table's caption: its content alone
+      --  sizes a shrunk table in these.
+      Load ("<style>.gc::before { content: 'genwordcaption'; display: table-caption }</style>"
+            & "<table class='gc' style='margin: 0 auto'><tr><td>gencell</td></tr></table>");
+      Expect ("a ::before displayed as a caption", Geom ("gencell").X,
+              (600.0 - Geom ("gencell").Width) / 2.0);
+      Load ("<table style='margin: 0 auto'><div style='display: table-caption'>divwordcaption</div>"
+            & "<tr><td>divcell</td></tr></table>");
+      Expect ("another element displayed as a caption", Geom ("divcell").X,
+              (600.0 - Geom ("divcell").Width) / 2.0);
+      Load ("<table style='margin: 0 auto'><div style='display: contents'>"
+            & "<caption>wrapwordcaption</caption></div><tr><td>wrapcell</td></tr></table>");
+      Expect ("a caption inside display: contents", Geom ("wrapcell").X,
+              (600.0 - Geom ("wrapcell").Width) / 2.0);
 
       Load ("<table><tr><td><table><tr><td>in1</td><td>in2</td></tr></table></td>"
             & "<td>out</td></tr></table>");
@@ -3363,6 +3425,16 @@ procedure Html_View_Test is
       Assert (Near (Panel (4, 5, 6).Width, 120.0), "an ancestor's property is inherited:"
               & Panel (4, 5, 6).Width'Image);
       Assert (Near (Panel (7, 8, 9).Width, 50.0), "and a nearer one overrides it");
+
+      Load (".p { --w: 64px; } .k { width: var(--w); background: rgb(2, 4, 6); }"
+            & " .s { --w: 24px; width: var(--w); background: rgb(3, 5, 7); }"
+            & " .k2 { width: var(--w); background: rgb(8, 6, 4); }",
+            "<div class='p'><div class='k box'></div><div class='s box'></div>"
+            & "<div class='k2 box'></div></div>");
+      Assert (Near (Panel (2, 4, 6).Width, 64.0), "a child declaring none reads its parent's:"
+              & Panel (2, 4, 6).Width'Image);
+      Assert (Near (Panel (3, 5, 7).Width, 24.0), "a sibling reads its own");
+      Assert (Near (Panel (8, 6, 4).Width, 64.0), "and the next one its parent's again");
 
       Load (".w { width: var(--w); background: rgb(4, 5, 6); }",
             "<div style='--w: 70px'><div class='w box'></div></div>");
@@ -5152,6 +5224,58 @@ procedure Html_View_Test is
       New_Line;
    end Test_Margin_Collapse_Through_First_Child;
 
+   --  Box lengths in each unit, and a negative zero.
+   procedure Test_Box_Lengths is
+      W : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+
+      function Geom (Needle : String) return Adi.Core.Rectangle is
+         Idx : constant Natural := Find_Text_Item_Index (W, Needle);
+      begin
+         Assert (Idx > 0, Needle & " exists");
+         return (if Idx > 0 then Adi.Widget.Get_Item (+W, Positive (Idx)).Geometry
+                 else (0.0, 0.0, 0.0, 0.0));
+      end Geom;
+
+      procedure Expect (What : String; Got, Want : Adi.Core.Pixel_Type) is
+      begin
+         Assert (abs (Got - Want) < 0.01, What & ":" & Got'Image & " /=" & Want'Image);
+      end Expect;
+
+      procedure Load (Markup : String) is
+      begin
+         Adi.Widget.Html_View.Set_HTML
+           (W, "<style>body { margin: 0; font-size: 16px; line-height: 1.0; } p { margin: 0; }</style>"
+               & Markup);
+         Adi.Widget.Build_Items (+W);
+      end Load;
+
+      Bottom_Without : Adi.Core.Pixel_Type;
+   begin
+      Put_Line ("Test: box lengths");
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 900.0));
+
+      Load ("<p style='margin: -0px 0 0 -0px'>negzero</p><p>afterzero</p>");
+      Expect ("a -0px margin is none", Geom ("negzero").X, 0.0);
+      Expect ("on top too", Geom ("negzero").Y, 0.0);
+      Expect ("and moves nothing after it", Geom ("afterzero").X, 0.0);
+
+      Load ("<div style='font-size: 20px; padding: 1em 1rem 0 10%'>padzero</div><p>below</p>");
+      Bottom_Without := Geom ("below").Y;
+      Load ("<div style='font-size: 20px; padding: 1em 1rem calc(1em + 2px) 10%'>pad</div>"
+            & "<p>below</p>");
+      Expect ("padding-left in % of the width", Geom ("pad").X, 60.0);
+      Expect ("padding-top in em of the element's font", Geom ("pad").Y, 20.0);
+      Expect ("padding-bottom in calc(em + px)", Geom ("below").Y - Bottom_Without, 22.0);
+      Load ("<div style='font-size: 10px; padding-left: calc(0.5em + 3px); padding-top: 1rem'>"
+            & "pad2</div>");
+      Expect ("calc() of em and px", Geom ("pad2").X, 8.0);
+      Expect ("rem of the root's font", Geom ("pad2").Y, 16.0);
+      Load ("<div style='padding-left: 7px'>padpx</div>");
+      Expect ("px", Geom ("padpx").X, 7.0);
+      New_Line;
+   end Test_Box_Lengths;
+
    procedure Test_Margin_Padding_Stops_Collapse is
       --  A parent with non-zero top padding traps the inner block's top
       --  margin: collapse-through stops at the padding edge.
@@ -5773,6 +5897,7 @@ begin
    Test_Margin_Collapse_Through_Last_Child;
    Test_Margin_Collapse_Through_First_Child;
    Test_Margin_Padding_Stops_Collapse;
+   Test_Box_Lengths;
    Test_Br_Stops_Collapse_Through;
    Test_Pre_Line_Newline_Stops_Collapse_Through;
    Test_Hr_Margin_Collapse;

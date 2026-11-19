@@ -783,38 +783,23 @@ package body Adi.Widget.Html_View is
          others => <>);
    end Default_Content_Style;
 
-   function Tag_Default_Style (Tag : String) return Style_Rules is
-      Inline_Base : constant Style_Rules := (Display => Set (Inline), others => <>);
-      Block_Base  : constant Style_Rules := (Display => Set (Block), others => <>);
-      Img_Base    : constant Style_Rules := (Display => Set (Inline_Block), others => <>);
-      Pre_Base    : constant Style_Rules := (
-        Display     => Set (Block),
-        White_Space => Set (WS_Pre_Wrap),
-        others      => <>);
-      UL_Base     : constant Style_Rules := (
-        Display             => Set (Block),
-        List_Style_Type     => Set ((Kind => List_Style_Disc)),
-        List_Style_Position => Set (List_Outside),
-        others              => <>);
-      OL_Base     : constant Style_Rules := (
-        Display             => Set (Block),
-        List_Style_Type     => Set ((Kind => List_Style_Decimal)),
-        List_Style_Position => Set (List_Outside),
-        others              => <>);
-      Center_Base : constant Style_Rules := (
-        Display    => Set (Block),
-        Text_Align => Set (Text_Center),
-        others     => <>);
+   --  The rules a tag starts from before any sheet, by kind.
+   type Tag_Default is
+     (Inline_Default, Block_Default, Img_Default, Pre_Default, UL_Default,
+      OL_Default, Center_Default, Caption_Default, Table_Default, Row_Default,
+      Sub_Default, Sup_Default);
+
+   function Tag_Default_Of (Tag : String) return Tag_Default is
    begin
       --  Lists: structural marker type and position defaults
       if Tag = "ul" then
-         return UL_Base;
+         return UL_Default;
       elsif Tag = "ol" then
-         return OL_Base;
+         return OL_Default;
 
       --  Center: structural text-align default
       elsif Tag = "center" then
-         return Center_Base;
+         return Center_Default;
 
       --  Block elements
       elsif Tag = "html"
@@ -843,69 +828,98 @@ package body Adi.Widget.Html_View is
         or else Tag = "figure"
         or else Tag = "figcaption"
       then
-         return Block_Base;
+         return Block_Default;
 
       --  A table's caption wraps to the table's width.
       elsif Tag = "caption" then
-         return (Display => Set (Table_Caption), others => <>);
+         return Caption_Default;
 
       --  A table is as wide as its content unless told otherwise.
       elsif Tag = "table" then
-         return (Display => Set (Table), others => <>);
+         return Table_Default;
 
       --  Pre: block with whitespace preservation (structural, not visual)
       elsif Tag = "pre" then
-         return Pre_Base;
+         return Pre_Default;
 
       --  Table parts. Rows and their groups centre their cells' content
       --  by default, which cells inherit.
       elsif Tag = "tr" or else Tag = "tbody" or else Tag = "thead" or else Tag = "tfoot" then
-         return (Display        => Set (Block),
-                 Vertical_Align => Set (VA_Middle),
-                 others         => <>);
+         return Row_Default;
       elsif Tag = "td" or else Tag = "th" then
-         return Block_Base;
+         return Block_Default;
 
       --  Subscripts and superscripts sit off the baseline; their size is
       --  the stylesheet's.
-      elsif Tag = "sub" or else Tag = "sup" then
-         return (Display        => Set (Inline),
-                 Vertical_Align => Set (if Tag = "sub" then VA_Sub else VA_Super),
-                 others         => <>);
+      elsif Tag = "sub" then
+         return Sub_Default;
+      elsif Tag = "sup" then
+         return Sup_Default;
 
       --  Inline-block elements (atomic inline boxes)
       elsif Tag = "img" or else Tag = "svg" then
-         return Img_Base;
+         return Img_Default;
 
-      --  Inline elements
-      elsif Tag = "span"
-        or else Tag = "a"
-        or else Tag = "b"
-        or else Tag = "strong"
-        or else Tag = "em"
-        or else Tag = "i"
-        or else Tag = "code"
-        or else Tag = "s"
-        or else Tag = "del"
-        or else Tag = "ins"
-        or else Tag = "u"
-        or else Tag = "small"
-        or else Tag = "mark"
-        or else Tag = "abbr"
-        or else Tag = "kbd"
-        or else Tag = "var"
-        or else Tag = "samp"
-        or else Tag = "q"
-        or else Tag = "cite"
-        or else Tag = "time"
-      then
-         return Inline_Base;
-
-      --  Unknown tags: default to inline
+      --  Inline elements, and unknown tags
       else
-         return Default_Content_Style;
+         return Inline_Default;
       end if;
-   end Tag_Default_Style;
+   end Tag_Default_Of;
+
+   function Default_Rules (Kind : Tag_Default) return Style_Rules is
+     (case Kind is
+         when Inline_Default  => Default_Content_Style,
+         when Block_Default   => (Display => Set (Block), others => <>),
+         when Img_Default     => (Display => Set (Inline_Block), others => <>),
+         when Pre_Default     =>
+           (Display     => Set (Block),
+            White_Space => Set (WS_Pre_Wrap),
+            others      => <>),
+         when UL_Default      =>
+           (Display             => Set (Block),
+            List_Style_Type     => Set ((Kind => List_Style_Disc)),
+            List_Style_Position => Set (List_Outside),
+            others              => <>),
+         when OL_Default      =>
+           (Display             => Set (Block),
+            List_Style_Type     => Set ((Kind => List_Style_Decimal)),
+            List_Style_Position => Set (List_Outside),
+            others              => <>),
+         when Center_Default  =>
+           (Display    => Set (Block),
+            Text_Align => Set (Text_Center),
+            others     => <>),
+         when Caption_Default => (Display => Set (Table_Caption), others => <>),
+         when Table_Default   => (Display => Set (Table), others => <>),
+         when Row_Default     =>
+           (Display        => Set (Block),
+            Vertical_Align => Set (VA_Middle),
+            others         => <>),
+         when Sub_Default     =>
+           (Display        => Set (Inline),
+            Vertical_Align => Set (VA_Sub),
+            others         => <>),
+         when Sup_Default     =>
+           (Display        => Set (Inline),
+            Vertical_Align => Set (VA_Super),
+            others         => <>));
+
+   function Tag_Default_Style (Tag : String) return Style_Rules is
+     (Default_Rules (Tag_Default_Of (Tag)));
+
+   --  Default_Rules as slots, each made on first use.
+   Default_Slots      : array (Tag_Default) of Rule_Slots;
+   Default_Slots_Made : array (Tag_Default) of Boolean := [others => False];
+
+   function Tag_Default_Slots (Tag : String) return Rule_Slots is
+      Kind : constant Tag_Default := Tag_Default_Of (Tag);
+   begin
+      if not Default_Slots_Made (Kind) then
+         Default_Slots (Kind) := Slots_Of (Default_Rules (Kind));
+         Default_Slots_Made (Kind) := True;
+      end if;
+      return Default_Slots (Kind);
+   end Tag_Default_Slots;
 
    --  A style attribute's declarations, and its !important ones apart.
    --  A style attribute's declarations, parsed once per text.
@@ -943,11 +957,13 @@ package body Adi.Widget.Html_View is
       if Ok then
          for I in 1 .. Adi.CSS_Parser.Written_Count (Tmp) loop
             if Adi.CSS_Parser.Written_Important (Tmp, I) then
-               Result.Important := Merge (Result.Important, Adi.CSS_Parser.Written_Rules (Tmp, I));
+               Result.Important :=
+                 Merge (Result.Important, Slots_Of (Adi.CSS_Parser.Written_Rules (Tmp, I)));
                Result.Important_Customs.Append (Adi.CSS_Parser.Written_Customs (Tmp, I));
                Result.Important_Pending.Append (Adi.CSS_Parser.Written_Pending (Tmp, I));
             else
-               Result.Rules := Merge (Result.Rules, Adi.CSS_Parser.Written_Rules (Tmp, I));
+               Result.Rules :=
+                 Merge (Result.Rules, Slots_Of (Adi.CSS_Parser.Written_Rules (Tmp, I)));
                Result.Customs.Append (Adi.CSS_Parser.Written_Customs (Tmp, I));
                Result.Pending.Append (Adi.CSS_Parser.Written_Pending (Tmp, I));
             end if;
@@ -960,6 +976,9 @@ package body Adi.Widget.Html_View is
       Self.Inline_Style_Cache.Insert (Key, Result);
       return Result;
    end Inline_Style;
+
+   --  What an element without a style attribute has of one.
+   No_Inline_Style : constant Inline_Style_Cache_Entry := (others => <>);
 
    --  An HTML dimension attribute: digits with an optional fraction, then
    --  an optional `%`, after leading whitespace; anything after is
@@ -1450,10 +1469,10 @@ package body Adi.Widget.Html_View is
       Important : Boolean;
       Values    : Adi.CSS_Parser.Custom_Property_Maps.Map;
       Pseudo    : Adi.HTML_Selectors.Pseudo_Element := Adi.HTML_Selectors.No_Pseudo)
-      return Style_Rules
+      return Rule_Slots
    is
       use type Adi.HTML_Selectors.Pseudo_Element;
-      Result : Style_Rules := Empty_Style;
+      Result : Rule_Slots;
    begin
       for R of Hits loop
          if Self.Sheet_Rules (R).Important = Important
@@ -1461,7 +1480,7 @@ package body Adi.Widget.Html_View is
          then
             Result := Merge (Result, Self.Sheet_Rules (R).Rules);
             for D of Self.Sheet_Rules (R).Pending loop
-               Result := Merge (Result, Resolved_Rules (Self, D, Values));
+               Result := Merge (Result, Slots_Of (Resolved_Rules (Self, D, Values)));
             end loop;
          end if;
       end loop;
@@ -1472,15 +1491,26 @@ package body Adi.Widget.Html_View is
    function Settled
      (Self    : in out Html_View;
       Pending : Adi.CSS_Parser.Declaration_Vectors.Vector;
-      Values  : Adi.CSS_Parser.Custom_Property_Maps.Map) return Style_Rules
+      Values  : Adi.CSS_Parser.Custom_Property_Maps.Map) return Rule_Slots
    is
-      Result : Style_Rules := Empty_Style;
+      Result : Rule_Slots;
    begin
       for D of Pending loop
-         Result := Merge (Result, Resolved_Rules (Self, D, Values));
+         Result := Merge (Result, Slots_Of (Resolved_Rules (Self, D, Values)));
       end loop;
       return Result;
    end Settled;
+
+   --  How far a custom property's resolution has got, how deep it
+   --  reached, and the names an element declares, for Customs_Of.
+   type Progress is (Visiting, Valid, Invalid);
+   package Progress_Maps is new Ada.Containers.Indefinite_Hashed_Maps
+     (Key_Type => String, Element_Type => Progress,
+      Hash => Ada.Strings.Hash, Equivalent_Keys => "=");
+   package Height_Maps is new Ada.Containers.Indefinite_Hashed_Maps
+     (Key_Type => String, Element_Type => Natural,
+      Hash => Ada.Strings.Hash, Equivalent_Keys => "=");
+   package Name_Sets is new Ada.Containers.Indefinite_Ordered_Sets (String);
 
    --  The custom properties of an element whose parent's are set Parent,
    --  whose rules are Hits (and Extra, for element 1), those for Pseudo
@@ -1498,19 +1528,11 @@ package body Adi.Widget.Html_View is
       Hits   : Rule_Index_Vectors.Vector;
       Extra  : Rule_Index_Vectors.Vector;
       Inline : Inline_Style_Cache_Entry;
-      Pseudo : Adi.HTML_Selectors.Pseudo_Element := Adi.HTML_Selectors.No_Pseudo)
+      Pseudo : Adi.HTML_Selectors.Pseudo_Element)
       return Natural
    is
       use Adi.CSS_Parser;
       use type Adi.HTML_Selectors.Pseudo_Element;
-
-      type Progress is (Visiting, Valid, Invalid);
-      package Progress_Maps is new Ada.Containers.Indefinite_Hashed_Maps
-        (Key_Type => String, Element_Type => Progress,
-         Hash => Ada.Strings.Hash, Equivalent_Keys => "=");
-      package Height_Maps is new Ada.Containers.Indefinite_Hashed_Maps
-        (Key_Type => String, Element_Type => Natural,
-         Hash => Ada.Strings.Hash, Equivalent_Keys => "=");
 
       Declared : Custom_Property_Maps.Map;
       Resolved : Custom_Property_Maps.Map;
@@ -1697,7 +1719,6 @@ package body Adi.Widget.Html_View is
          end;
       end Resolve_Name;
 
-      package Name_Sets is new Ada.Containers.Indefinite_Ordered_Sets (String);
       Names   : Name_Sets.Set;
       Changed : Boolean := False;
    begin
@@ -1792,6 +1813,32 @@ package body Adi.Widget.Html_View is
       end;
    end Customs_Of;
 
+   --  Customs_Of, answering Parent without building anything for an
+   --  element that declares no custom property.
+   function Custom_Set_Of
+     (Self   : in out Html_View;
+      Parent : Natural;
+      Hits   : Rule_Index_Vectors.Vector;
+      Extra  : Rule_Index_Vectors.Vector;
+      Inline : Inline_Style_Cache_Entry;
+      Pseudo : Adi.HTML_Selectors.Pseudo_Element := Adi.HTML_Selectors.No_Pseudo)
+      return Natural
+   is
+      use type Adi.HTML_Selectors.Pseudo_Element;
+
+      function Declares (From : Rule_Index_Vectors.Vector) return Boolean is
+        (for some R of From =>
+           Self.Sheet_Rules (R).Pseudo = Pseudo
+           and then not Self.Sheet_Rules (R).Customs.Is_Empty);
+   begin
+      if Inline.Customs.Is_Empty and then Inline.Important_Customs.Is_Empty
+        and then not Declares (Hits) and then not Declares (Extra)
+      then
+         return Parent;
+      end if;
+      return Customs_Of (Self, Parent, Hits, Extra, Inline, Pseudo);
+   end Custom_Set_Of;
+
    --  Element E's pseudo-element's rules: the sheet's, its !important
    --  ones last. It is inline unless they say otherwise.
    function Pseudo_Rules
@@ -1800,9 +1847,11 @@ package body Adi.Widget.Html_View is
       Pseudo : Adi.HTML_Selectors.Pseudo_Element;
       Values : Adi.CSS_Parser.Custom_Property_Maps.Map) return Style_Rules
    is
-      Normal : constant Style_Rules := Merged (Self, Hits, False, Values, Pseudo);
+      Normal : constant Rule_Slots := Merged (Self, Hits, False, Values, Pseudo);
    begin
-      return Merge (Merge (Default_Content_Style, Normal), Merged (Self, Hits, True, Values, Pseudo));
+      return Rules_Of
+        (Merge (Merge (Slots_Of (Default_Content_Style), Normal),
+                Merged (Self, Hits, True, Values, Pseudo)));
    end Pseudo_Rules;
 
    --  An element's rules: its tag's defaults, then presentational
@@ -1821,8 +1870,51 @@ package body Adi.Widget.Html_View is
       Tag    : constant String := To_String (Self.Nodes (Element).Tag_Name);
       Attrs  : constant Element_Attributes := Self.Nodes (Element).Attrs;
       Parent : constant Natural := Self.Nodes (Element).Parent;
-      Result : Style_Rules := Tag_Default_Style (Tag);
       No_Hits : Rule_Index_Vectors.Vector;
+
+      --  Override merged into L; most of what an element merges is empty.
+      procedure Add (L : in out Rule_Slots; Override : Rule_Slots) is
+      begin
+         if Slot_Count (Override) > 0 then
+            L := Merge (L, Override);
+         end if;
+      end Add;
+
+      --  The tag's defaults; img, table and cell width/height sit with
+      --  them, below every stylesheet rule.
+      function Element_Default_Slots return Rule_Slots is
+      begin
+         if Tag = "img" or else Tag = "table" or else Tag = "td" or else Tag = "th" then
+            declare
+               W : constant Opt_Size.Optional :=
+                 Dimension_Attribute (To_String (Attrs.Width_Attr));
+               H : constant Opt_Size.Optional :=
+                 Dimension_Attribute (To_String (Attrs.Height_Attr));
+               Result : Style_Rules := Tag_Default_Style (Tag);
+            begin
+               if Opt_Size.Is_Set (W) or else Opt_Size.Is_Set (H) then
+                  if Opt_Size.Is_Set (W) then
+                     Result.Width := W;
+                  end if;
+                  if Opt_Size.Is_Set (H) then
+                     Result.Height := H;
+                  end if;
+                  return Slots_Of (Result);
+               end if;
+            end;
+         end if;
+         return Tag_Default_Slots (Tag);
+      end Element_Default_Slots;
+
+      procedure Add_Settled
+        (L : in out Rule_Slots;
+         Pending : Adi.CSS_Parser.Declaration_Vectors.Vector;
+         Values  : Adi.CSS_Parser.Custom_Property_Maps.Map) is
+      begin
+         if not Pending.Is_Empty then
+            Add (L, Settled (Self, Pending, Values));
+         end if;
+      end Add_Settled;
    begin
       --  The parent's custom properties first: an element's start from them.
       if Parent /= 0 then
@@ -1836,7 +1928,7 @@ package body Adi.Widget.Html_View is
             Hits    : constant Rule_Index_Vectors.Vector :=
               Matching_Rules (Self, Parent, Self.Pseudo_Index);
             Customs : constant Natural :=
-              Customs_Of (Self, Self.Cascades (Parent).Customs, Hits, No_Hits, (others => <>), Pseudo);
+              Custom_Set_Of (Self, Self.Cascades (Parent).Customs, Hits, No_Hits, (others => <>), Pseudo);
             Values  : Adi.CSS_Parser.Custom_Property_Maps.Map renames
               Values_Ref (Self, Customs).Element.all;
             Rules   : constant Style_Rules := Pseudo_Rules (Self, Hits, Pseudo, Values);
@@ -1855,43 +1947,28 @@ package body Adi.Widget.Html_View is
               Matching_Rules (Self, 1, Self.Element_Index);
             Inline    : constant Inline_Style_Cache_Entry :=
               Inline_Style (Self, To_String (Attrs.Style_Attr));
-            Customs   : constant Natural := Customs_Of (Self, 0, Body_Hits, Html_Hits, Inline);
+            Customs   : constant Natural := Custom_Set_Of (Self, 0, Body_Hits, Html_Hits, Inline);
             Values    : Adi.CSS_Parser.Custom_Property_Maps.Map renames
               Values_Ref (Self, Customs).Element.all;
-            Html_Normal : constant Style_Rules := Merged (Self, Html_Hits, False, Values);
-            Body_Normal : constant Style_Rules := Merged (Self, Body_Hits, False, Values);
-            Html_Strong : constant Style_Rules := Merged (Self, Html_Hits, True, Values);
-            Body_Strong : constant Style_Rules := Merged (Self, Body_Hits, True, Values);
+            Html_Normal : constant Rule_Slots := Merged (Self, Html_Hits, False, Values);
+            Body_Normal : constant Rule_Slots := Merged (Self, Body_Hits, False, Values);
+            Html_Strong : constant Rule_Slots := Merged (Self, Html_Hits, True, Values);
+            Body_Strong : constant Rule_Slots := Merged (Self, Body_Hits, True, Values);
          begin
             return
               (Valid   => True,
                Customs => Customs,
                Rules   =>
-                 Merge
+                 Rules_Of
                    (Merge
                       (Merge
-                         (Merge (Merge (Merge (Tag_Default_Style ("body"), Html_Normal), Body_Normal),
-                                 Merge (Inline.Rules, Settled (Self, Inline.Pending, Values))),
-                          Html_Strong),
-                       Body_Strong),
-                    Merge (Inline.Important, Settled (Self, Inline.Important_Pending, Values))));
-         end;
-      end if;
-
-      --  img, table and cell width/height sit below every stylesheet rule.
-      if Tag = "img" or else Tag = "table" or else Tag = "td" or else Tag = "th" then
-         declare
-            W : constant Opt_Size.Optional :=
-              Dimension_Attribute (To_String (Attrs.Width_Attr));
-            H : constant Opt_Size.Optional :=
-              Dimension_Attribute (To_String (Attrs.Height_Attr));
-         begin
-            if Opt_Size.Is_Set (W) then
-               Result.Width := W;
-            end if;
-            if Opt_Size.Is_Set (H) then
-               Result.Height := H;
-            end if;
+                         (Merge
+                            (Merge (Merge (Merge (Tag_Default_Slots ("body"), Html_Normal),
+                                           Body_Normal),
+                                    Merge (Inline.Rules, Settled (Self, Inline.Pending, Values))),
+                             Html_Strong),
+                          Body_Strong),
+                       Merge (Inline.Important, Settled (Self, Inline.Important_Pending, Values)))));
          end;
       end if;
 
@@ -1901,20 +1978,22 @@ package body Adi.Widget.Html_View is
          Hits    : constant Rule_Index_Vectors.Vector :=
            Matching_Rules (Self, Element, Self.Element_Index);
          Inline  : constant Inline_Style_Cache_Entry :=
-           Inline_Style (Self, To_String (Attrs.Style_Attr));
+           (if Length (Attrs.Style_Attr) = 0 then No_Inline_Style
+            else Inline_Style (Self, To_String (Attrs.Style_Attr)));
          Customs : constant Natural :=
-           Customs_Of (Self, (if Parent = 0 then 0 else Self.Cascades (Parent).Customs),
+           Custom_Set_Of (Self, (if Parent = 0 then 0 else Self.Cascades (Parent).Customs),
                        Hits, No_Hits, Inline);
          Values  : Adi.CSS_Parser.Custom_Property_Maps.Map renames
            Values_Ref (Self, Customs).Element.all;
-         Normal  : constant Style_Rules := Merged (Self, Hits, False, Values);
-         Strong  : constant Style_Rules := Merged (Self, Hits, True, Values);
+         L : Rule_Slots := Element_Default_Slots;
       begin
-         Result := Merge (Result, Normal);
-         Result := Merge (Merge (Result, Inline.Rules), Settled (Self, Inline.Pending, Values));
-         Result := Merge (Result, Strong);
-         Result := Merge (Merge (Result, Inline.Important), Settled (Self, Inline.Important_Pending, Values));
-         return (Valid => True, Rules => Result, Customs => Customs);
+         Add (L, Merged (Self, Hits, False, Values));
+         Add (L, Inline.Rules);
+         Add_Settled (L, Inline.Pending, Values);
+         Add (L, Merged (Self, Hits, True, Values));
+         Add (L, Inline.Important);
+         Add_Settled (L, Inline.Important_Pending, Values);
+         return (Valid => True, Rules => Rules_Of (L), Customs => Customs);
       end;
    end Compute_Cascade_Rules;
 
@@ -2236,7 +2315,7 @@ package body Adi.Widget.Html_View is
                    Tag      => To_Unbounded_String (Adi.HTML_Selectors.Subject_Tag (Sel)),
                    Id       => To_Unbounded_String (Adi.HTML_Selectors.Subject_Id (Sel)),
                    Weight   => Adi.HTML_Selectors.Specificity_Of (Sel),
-                   Rules    => Adi.CSS_Parser.Written_Rules (Self.CSS_Sheet, I),
+                   Rules    => Slots_Of (Adi.CSS_Parser.Written_Rules (Self.CSS_Sheet, I)),
                    Important => Adi.CSS_Parser.Written_Important (Self.CSS_Sheet, I),
                    Pseudo   => Adi.HTML_Selectors.Pseudo_Of (Sel),
                    Ancestors => <>,
@@ -2315,11 +2394,11 @@ package body Adi.Widget.Html_View is
          Hits    : constant Rule_Index_Vectors.Vector :=
            Matching_Rules (Self, Html, Self.Element_Index);
          No_Hits : Rule_Index_Vectors.Vector;
-         Customs : constant Natural := Customs_Of (Self, 0, Hits, No_Hits, (others => <>));
+         Customs : constant Natural := Custom_Set_Of (Self, 0, Hits, No_Hits, (others => <>));
          Values  : Adi.CSS_Parser.Custom_Property_Maps.Map renames
            Values_Ref (Self, Customs).Element.all;
-         Normal  : constant Style_Rules := Merged (Self, Hits, False, Values);
-         Root    : constant Style_Rules := Merge (Normal, Merged (Self, Hits, True, Values));
+         Root    : constant Style_Rules :=
+           Rules_Of (Merge (Merged (Self, Hits, False, Values), Merged (Self, Hits, True, Values)));
       begin
          Self.Root_Font_Size :=
            (if Opt_Font_Size.Is_Set (Root.Font_Size) then Root.Font_Size.Value
@@ -3208,14 +3287,6 @@ package body Adi.Widget.Html_View is
       Viewport_Width  : Pixel_Type := 0.0;
       Viewport_Height : Pixel_Type := 0.0) return Pixel_Type
    is
-      Base : constant Pixel_Type :=
-        Length_To_Px
-          (L,
-           Container_Size  => Container_Size,
-           Font_Size       => Font_Size,
-           Root_Font_Size  => Root_Font_Size,
-           Viewport_Width  => Viewport_Width,
-           Viewport_Height => Viewport_Height);
       --  An expression scales each of its lengths as they come.
       function Part (P : Length_Value) return Float is
         (Float (Html_Length_To_Px
@@ -3224,11 +3295,26 @@ package body Adi.Widget.Html_View is
    begin
       if L.Unit = Calc then
          return Pixel_Type (Adi.CSS_Calc.Evaluate (L, Part'Access));
-      elsif L.Unit in Px | Dip then
-         return Base * Pixel_Type'Max (0.01, Scale);
+      elsif L.Unit in Px | Dip | Pix and then L.Amount = 0.0 then
+         --  What the positive scales below leave of a zero, its sign kept.
+         return Pixel_Type (L.Amount);
       end if;
 
-      return Base;
+      declare
+         Base : constant Pixel_Type :=
+           Length_To_Px
+             (L,
+              Container_Size  => Container_Size,
+              Font_Size       => Font_Size,
+              Root_Font_Size  => Root_Font_Size,
+              Viewport_Width  => Viewport_Width,
+              Viewport_Height => Viewport_Height);
+      begin
+         if L.Unit in Px | Dip then
+            return Base * Pixel_Type'Max (0.01, Scale);
+         end if;
+         return Base;
+      end;
    end Html_Length_To_Px;
 
    --  Resolve a style's font-size to device pixels, mirroring the global
@@ -3377,45 +3463,50 @@ package body Adi.Widget.Html_View is
       return Pixel_Type'Min (Line_H, Pixel_Type'Max (1.0, Asc));
    end Ascent_In;
 
-   function Measure_Ascent
-     (Style : Resolved_Style;
-      Scale : Pixel_Type;
-      Root_Font_Size : Pixel_Type;
-      Viewport_Width : Pixel_Type;
-      Viewport_Height : Pixel_Type) return Pixel_Type
-   is
-      Font_Px : constant Pixel_Type :=
-        Html_Font_Size_To_Px
-          (Style, Scale, Root_Font_Size, Viewport_Width, Viewport_Height);
-      Face    : constant Adi.Font.Font_Metrics := Face_Metrics (Style, Font_Px);
-   begin
-      return Ascent_In
-        (Face, Line_Height_In (Style, Face, Font_Px, Scale, Root_Font_Size,
-                               Viewport_Width, Viewport_Height));
-   end Measure_Ascent;
+   --  A line of Style's text: Measure_Line_Height, and the ascent and
+   --  descent of a line that high, from one look at its face.
+   type Line_Metrics is record
+      Height, Ascent, Descent : Pixel_Type := 0.0;
+   end record;
 
-   function Measure_Descent
-     (Style : Resolved_Style;
-      Scale : Pixel_Type;
-      Root_Font_Size : Pixel_Type;
-      Viewport_Width : Pixel_Type;
-      Viewport_Height : Pixel_Type) return Pixel_Type
+   function Measure_Line
+     (Style           : Resolved_Style;
+      Scale           : Pixel_Type;
+      Root_Font_Size  : Pixel_Type;
+      Viewport_Width  : Pixel_Type;
+      Viewport_Height : Pixel_Type) return Line_Metrics
    is
       Font_Px : constant Pixel_Type :=
         Html_Font_Size_To_Px
           (Style, Scale, Root_Font_Size, Viewport_Width, Viewport_Height);
       Face    : constant Adi.Font.Font_Metrics := Face_Metrics (Style, Font_Px);
-      Line_H  : constant Pixel_Type :=
-        Line_Height_In (Style, Face, Font_Px, Scale, Root_Font_Size,
-                        Viewport_Width, Viewport_Height);
       Desc    : constant Pixel_Type := (if Face.Valid then Pixel_Type (Face.Descent) else 0.0);
+      Line_H  : constant Pixel_Type :=
+        Line_Height_In
+          (Style, Face, Font_Px, Scale, Root_Font_Size, Viewport_Width, Viewport_Height);
+      Ascent  : constant Pixel_Type := Ascent_In (Face, Line_H);
    begin
       --  No face, or one that says nothing: what the ascent leaves.
-      if Desc <= 0.0 then
-         return Pixel_Type'Max (0.0, Line_H - Ascent_In (Face, Line_H));
-      end if;
-      return Pixel_Type'Min (Line_H, Desc);
-   end Measure_Descent;
+      return (Height  => Line_H,
+              Ascent  => Ascent,
+              Descent =>
+                (if Desc <= 0.0 then Pixel_Type'Max (0.0, Line_H - Ascent)
+                 else Pixel_Type'Min (Line_H, Desc)));
+   end Measure_Line;
+
+   --  What of a style Measure_Line reads.
+   type Line_Key is record
+      Font_Family     : Font_Handle;
+      Font_Size       : Length_Value;
+      Font_Weight     : Font_Weight_Value;
+      Font_Style      : Font_Style_Value;
+      Text_Decoration : Text_Decoration_Value;
+      Line_Height     : Line_Height_Value;
+   end record;
+
+   function Line_Key_Of (S : Resolved_Style) return Line_Key is
+     ((S.Font_Family, S.Font_Size, S.Font_Weight, S.Font_Style, S.Text_Decoration,
+       S.Line_Height));
 
    --  The link fragment under (X, Y), or 0.
    function Link_At
@@ -3484,7 +3575,7 @@ package body Adi.Widget.Html_View is
       function Make (Pseudo : Adi.HTML_Selectors.Pseudo_Element; Tag : String) return Natural is
          No_Hits : Rule_Index_Vectors.Vector;
          Customs : constant Natural :=
-           Customs_Of (Self, Self.Cascades (Index).Customs, Hits, No_Hits, (others => <>), Pseudo);
+           Custom_Set_Of (Self, Self.Cascades (Index).Customs, Hits, No_Hits, (others => <>), Pseudo);
          Values  : Adi.CSS_Parser.Custom_Property_Maps.Map renames
            Values_Ref (Self, Customs).Element.all;
          Rules   : constant Style_Rules := Pseudo_Rules (Self, Hits, Pseudo, Values);
@@ -3828,7 +3919,7 @@ package body Adi.Widget.Html_View is
    --  What a flex or grid container learns about each of its items
    --  before it places them.
    type Item_Measure is record
-      Style       : Resolved_Style;
+      Style       : aliased Resolved_Style;
       --  What the solver places the item by.
       Margin      : Edge_Pixels := Zero_Edges;
       --  What the item's own flow places it by: an atomic item places
@@ -3841,6 +3932,9 @@ package body Adi.Widget.Html_View is
    end record;
 
    type Item_Measure_Array is array (Positive range <>) of Item_Measure;
+
+   --  An item's measured style, read while it is laid out.
+   type Style_Ref is access constant Resolved_Style;
 
    --  What a flex container keeps while its items are measured and
    --  laid out: on the heap.
@@ -4145,6 +4239,35 @@ package body Adi.Widget.Html_View is
       Last_Run_Style  : Resolved_Style;
       Last_Run_Handle : Resolved_Handle;
       Last_Run_Valid  : Boolean := False;
+
+      --  Likewise the last block's panel: siblings are often styled
+      --  alike, and each is laid out again by every measurement.
+      Last_Panel_Style  : Resolved_Style;
+      Last_Panel_Handle : Resolved_Handle;
+      Last_Panel_Valid  : Boolean := False;
+      --  The style a flex or grid item was measured with, and the item,
+      --  while it is laid out as one: its Begin_Element takes it rather
+      --  than resolving it again. 0 for none.
+      Item_Style     : Style_Ref;
+      Item_Style_For : Natural := 0;
+
+      --  Measure_Line in this layout, whose other inputs it holds still,
+      --  and the last line it gave: blocks and runs alike repeat a face.
+      Last_Line_Key   : Line_Key;
+      Last_Line       : Line_Metrics;
+      Last_Line_Valid : Boolean := False;
+
+      function Line_Of (Style : Resolved_Style) return Line_Metrics is
+         Key : constant Line_Key := Line_Key_Of (Style);
+      begin
+         if not Last_Line_Valid or else Key /= Last_Line_Key then
+            Last_Line :=
+              Measure_Line (Style, Self.Content_Scale, Root_Font_Px, Content.Width, Content.Height);
+            Last_Line_Key := Key;
+            Last_Line_Valid := True;
+         end if;
+         return Last_Line;
+      end Line_Of;
 
       --  Space_Break: Text starts with a space a line may break at,
       --  whether or not Style lets Text itself wrap.
@@ -4994,27 +5117,13 @@ package body Adi.Widget.Html_View is
               Root_Font_Px,
               Content.Width,
               Content.Height).Width;
-         Run_H :=
-           Measure_Line_Height
-             (Style,
-              Self.Content_Scale,
-              Root_Font_Px,
-              Content.Width,
-              Content.Height);
-         Run_Ascent :=
-           Measure_Ascent
-             (Style,
-              Self.Content_Scale,
-              Root_Font_Px,
-              Content.Width,
-              Content.Height);
-         Run_Descent :=
-           Measure_Descent
-             (Style,
-              Self.Content_Scale,
-              Root_Font_Px,
-              Content.Width,
-              Content.Height);
+         declare
+            Line : constant Line_Metrics := Line_Of (Style);
+         begin
+            Run_H := Line.Height;
+            Run_Ascent := Line.Ascent;
+            Run_Descent := Line.Descent;
+         end;
 
          if Line_Edge_Aligned (Style) then
             Current_Line_H :=
@@ -5756,13 +5865,14 @@ package body Adi.Widget.Html_View is
          end case;
       end Process_Text_Node;
 
+      --  Display_Set: the element's rules name its display.
       function Is_Block_Element
-        (Tag   : String;
-         Rules : Style_Rules;
-         Style : Resolved_Style) return Boolean
+        (Tag         : String;
+         Display_Set : Boolean;
+         Style       : Resolved_Style) return Boolean
       is
       begin
-         if Opt_Display.Is_Set (Rules.Display) then
+         if Display_Set then
             return Style.Display in Block | Flex | Inline_Flex | Grid | Inline_Grid
                                   | Table | Inline_Table | Table_Caption;
          end if;
@@ -5775,7 +5885,14 @@ package body Adi.Widget.Html_View is
          Style           : Resolved_Style;
          Container_Width : Pixel_Type) return Edge_Pixels
       is
-         Font_Px : constant Pixel_Type := Local_Font_Size_Px (Style);
+         --  Read only by em and calc() lengths.
+         Font_Px : constant Pixel_Type :=
+           (if (case Box.Kind is
+                   when Gap_Uniform => Box.All_Sides.Unit in Em | Calc,
+                   when Axis        => Box.Vertical.Unit in Em | Calc
+                                       or else Box.Horizontal.Unit in Em | Calc,
+                   when Per_Side    => (for some L of Box.Sides => L.Unit in Em | Calc))
+            then Local_Font_Size_Px (Style) else 0.0);
 
          function To_Px (L : Length_Value) return Pixel_Type is
          begin
@@ -5815,7 +5932,10 @@ package body Adi.Widget.Html_View is
          Style           : Resolved_Style;
          Container_Width : Pixel_Type) return Edge_Pixels
       is
-         Font_Px : constant Pixel_Type := Local_Font_Size_Px (Style);
+         --  Read only by em and calc() lengths.
+         Font_Px : constant Pixel_Type :=
+           (if (for some Side of M => Side.Kind = Fixed and then Side.Length.Unit in Em | Calc)
+            then Local_Font_Size_Px (Style) else 0.0);
 
          function To_Px (Side : Margin_Value) return Pixel_Type is
          begin
@@ -5963,12 +6083,16 @@ package body Adi.Widget.Html_View is
       function Element_Style
         (Element : Positive; Parent_Style : Resolved_Style) return Resolved_Style
       is
-         Style : Resolved_Style :=
-           Resolve_Element_Style
-             (Element_Cascade_Rules (Self, Element), Parent_Style, True);
       begin
-         Cascade_Font_Size (Style, Parent_Style);
-         return Style;
+         Ensure_Cascade (Self, Element);
+         declare
+            --  Read in place: nothing here changes the cascades.
+            Style : Resolved_Style :=
+              Resolve_Element_Style (Self.Cascades (Element).Rules, Parent_Style, True);
+         begin
+            Cascade_Font_Size (Style, Parent_Style);
+            return Style;
+         end;
       end Element_Style;
 
       --  The in-flow items of Parent. Whitespace-only runs and elements
@@ -6022,6 +6146,13 @@ package body Adi.Widget.Html_View is
          end loop;
       end Enqueue_Absolute_Children;
 
+      --  The absolutely positioned children the last Item_Sources met
+      --  among its container's own, in order, each as its index and then
+      --  1 when it is fixed, else 0; and whether it met an element of
+      --  display: contents, whose own it leaves out.
+      Sourced_Absolutes : Node_Index_Vectors.Vector;
+      Sourced_Contents  : Boolean := False;
+
       --  The items of a flex or grid container: its element children,
       --  and runs of its other children holding text. An element of
       --  display: contents is no item: its children are, gathered alike.
@@ -6032,7 +6163,8 @@ package body Adi.Widget.Html_View is
          Result_Items : Item_Source_Vectors.Vector;
 
          --  What a child of a holder is to Gather.
-         type Child_Kind is (Not_Element, Contents_Child, Item_Child, No_Item);
+         type Child_Kind is
+           (Not_Element, Contents_Child, Item_Child, Absolute_Child, Fixed_Child, No_Item);
 
          --  Child Idx of a holder of style Holder_Style: its kind; for a
          --  text node, whether it holds more than white space; for an
@@ -6048,7 +6180,7 @@ package body Adi.Widget.Html_View is
             Link         : out Unbounded_String)
          with No_Inline
          is
-            C : constant Node := Self.Nodes.Element (Idx);
+            C : Node renames Self.Nodes.Constant_Reference (Idx).Element.all;
          begin
             Has_Text := False;
             Style_H := Default_Handle;
@@ -6068,6 +6200,8 @@ package body Adi.Widget.Html_View is
                     and then S.Position not in Absolute | Fixed
                   then
                      Kind := Item_Child;
+                  elsif S.Display /= Display_None then
+                     Kind := (if S.Position = Fixed then Fixed_Child else Absolute_Child);
                   else
                      Kind := No_Item;
                   end if;
@@ -6122,6 +6256,7 @@ package body Adi.Widget.Html_View is
                         case Kind is
                            when Contents_Child =>
                               Close_Run (K - 1);
+                              Sourced_Contents := True;
                               Gather (Generated_Children (Idx), Idx, Ref (Style_H).all, Style_H, Link);
                            when Item_Child =>
                               Close_Run (K - 1);
@@ -6129,6 +6264,12 @@ package body Adi.Widget.Html_View is
                                 (Item_Source'(Element => Idx, First => K, Last => K,
                                               Holder => Holder_Index, Held_Style => Held,
                                               Held_Link => Holder_Link));
+                           when Absolute_Child | Fixed_Child =>
+                              Close_Run (K - 1);
+                              if Holder_Index = 0 then
+                                 Sourced_Absolutes.Append (Idx);
+                                 Sourced_Absolutes.Append (Boolean'Pos (Kind = Fixed_Child));
+                              end if;
                            when No_Item =>
                               Close_Run (K - 1);
                            when Not_Element =>
@@ -6146,9 +6287,27 @@ package body Adi.Widget.Html_View is
             Close_Run (Natural (Children.Length));
          end Gather;
       begin
+         Sourced_Absolutes.Clear;
+         Sourced_Contents := False;
          Gather (Parent.Children, 0, Parent_Style, Default_Handle, Null_Unbounded_String);
          return Result_Items;
       end Item_Sources;
+
+      --  Enqueue_Absolute_Children for the container Item_Sources has
+      --  just gathered, from what it met.
+      procedure Enqueue_Sourced_Absolutes
+        (Parent : Node; Parent_Style : Resolved_Style; Link : String) is
+      begin
+         if Sourced_Contents then
+            Enqueue_Absolute_Children (Parent, Parent_Style, Link);
+            return;
+         end if;
+         for K in 1 .. Natural (Sourced_Absolutes.Length) / 2 loop
+            Enqueue_Absolute
+              (Sourced_Absolutes (2 * K - 1), Parent_Style, Link, Block_Level => True,
+               Fixed => Sourced_Absolutes (2 * K) = 1);
+         end loop;
+      end Enqueue_Sourced_Absolutes;
 
       --  The link an item's content is in: its holder's, else Link.
       function Held_Link_Of (Src : Item_Source; Link : String) return String is
@@ -6397,6 +6556,21 @@ package body Adi.Widget.Html_View is
            (0.0, Trial (Parent, Src, Parent_Style, Margin, Pct_Base,
                         Normal_Sizing, Width).Bottom));
 
+      --  Some child of Table, a table's own node, is displayed as a
+      --  caption. Its display is its rules' alone: nothing inherits it.
+      function Has_Caption (Table : Node) return Boolean with No_Inline is
+      begin
+         for C of Table.Children loop
+            if C > 0 and then Self.Nodes (C).Kind = Element_Node then
+               Ensure_Cascade (Self, C);
+               if Resolve (Self.Cascades (C).Rules).Display = Table_Caption then
+                  return True;
+               end if;
+            end if;
+         end loop;
+         return False;
+      end Has_Caption;
+
       --  An element displayed as a table: its content's widths, its
       --  captions wrapping to its width, so that they widen it to their
       --  narrowest rather than their widest.
@@ -6413,6 +6587,10 @@ package body Adi.Widget.Html_View is
          Bare_Min, Bare_Max : Pixel_Type;
       begin
          Content_Widths (Parent, Src, Parent_Style, Margin, Pct_Base, Min_W, Max_W);
+         --  Without a caption the measure passing over captions is this one.
+         if not Has_Caption (Parent) then
+            return;
+         end if;
          Captionless := Element;
          Content_Widths (Parent, Src, Parent_Style, Margin, Pct_Base, Bare_Min, Bare_Max);
          Captionless := Saved;
@@ -6542,7 +6720,7 @@ package body Adi.Widget.Html_View is
 
       function Tag_Of (Src : Item_Source) return String is
         (if Src.Element > 0
-         then To_String (Self.Nodes.Element (Src.Element).Tag_Name)
+         then To_String (Self.Nodes (Src.Element).Tag_Name)
          else "");
 
       --  An item's style and margins.
@@ -6565,6 +6743,17 @@ package body Adi.Widget.Html_View is
            (if Is_Atomic (Tag_Of (Src)) then Zero_Edges else It.Margin);
       end Measure_Style;
 
+      --  Src's measured style for its Begin_Element, until Item_Style_For
+      --  is reset: an item held in an element of display: contents
+      --  inherits from that element instead.
+      procedure Know_Item (Src : Item_Source; Style : aliased Resolved_Style) is
+      begin
+         if Src.Element > 0 and then Src.Holder = 0 then
+            Item_Style := Style'Unchecked_Access;
+            Item_Style_For := Src.Element;
+         end if;
+      end Know_Item;
+
       --  Styles, margins, declared sizes and min-/max-content widths.
       --  Percentages resolve against Pct_Base across and Of_H down.
       function Measure_Items
@@ -6583,8 +6772,10 @@ package body Adi.Widget.Html_View is
                It  : Item_Measure renames Items (I);
             begin
                Measure_Style (It, Src, Style, Pct_Base);
+               Know_Item (Src, It.Style);
                Content_Widths
                  (Parent, Src, Style, It.Flow_Margin, Pct_Base, It.Min_C, It.Max_C);
+               Item_Style_For := 0;
                It.Decl_W := Declared_Px (It.Style.Width, Pct_Base, It.Style);
                It.Decl_H := Declared_Px (It.Style.Height, Of_H, It.Style);
             end;
@@ -6611,9 +6802,11 @@ package body Adi.Widget.Html_View is
                Bottom : Pixel_Type;
                Extent : Pixel_Type;
             begin
+               Know_Item (Src, Items (I).Style);
                Lay_Out_Item
                  (Parent, Src, Style, Link, Boxes (I), Items (I).Flow_Margin,
                   Pct_Base, Normal_Sizing, Bottom, Extent);
+               Item_Style_For := 0;
                --  The item's own panel is the first thing it added; the
                --  box the layout gave it overrides its content.
                if Src.Element > 0
@@ -6909,7 +7102,7 @@ package body Adi.Widget.Html_View is
          F : Flex_State_Access := new Flex_State (Natural (Sources.Length));
       begin
          Start_Flex (F.all, Style);
-         Enqueue_Absolute_Children (Parent, Style, Link);
+         Enqueue_Sourced_Absolutes (Parent, Style, Link);
          Flush_Pending_Margin;
          Place_Markers_At_Top;
          F.Top := Y;
@@ -6937,11 +7130,13 @@ package body Adi.Widget.Html_View is
                   Across : Pixel_Type;
                begin
                   Start_Flex_Item (F.all, Items, I, Style, Sizes, Across);
+                  Know_Item (Sources.Element (I), Items (I).Style);
                   Finish_Flex_Item
                     (F.all, Items (I), I, Sizes,
                      (if Items (I).Decl_H /= Pixel_Type'Last then Items (I).Decl_H
                       else Height_At (Parent, Sources.Element (I), Style,
                                       Items (I).Flow_Margin, F.Pct_Base, Across)));
+                  Item_Style_For := 0;
                end;
             end loop;
 
@@ -6954,6 +7149,7 @@ package body Adi.Widget.Html_View is
                begin
                   for I in 1 .. F.Count loop
                      if Items (I).Decl_H = Pixel_Type'Last then
+                        Know_Item (Sources.Element (I), Items (I).Style);
                         if Reheight
                           (F.all, I,
                            Height_At (Parent, Sources.Element (I), Style, Items (I).Flow_Margin,
@@ -6961,6 +7157,7 @@ package body Adi.Widget.Html_View is
                         then
                            Changed := True;
                         end if;
+                        Item_Style_For := 0;
                      end if;
                   end loop;
                   if Changed then
@@ -7222,7 +7419,7 @@ package body Adi.Widget.Html_View is
          Top     : Pixel_Type;
          G       : Grid_State_Access;
       begin
-         Enqueue_Absolute_Children (Parent, Style, Link);
+         Enqueue_Sourced_Absolutes (Parent, Style, Link);
          Flush_Pending_Margin;
          Place_Markers_At_Top;
          Top := Y;
@@ -7255,10 +7452,12 @@ package body Adi.Widget.Html_View is
             for I in 1 .. Count loop
                Size_Grid_Box (G.all, Items (I), I);
                if Items (I).Decl_H = Pixel_Type'Last then
+                  Know_Item (Sources.Element (I), Items (I).Style);
                   G.Kids_H.Data (I).Pref_Height :=
                     Height_At (Parent, Sources.Element (I), Style, Items (I).Flow_Margin,
                                Pct_Base, G.Box_W_H.Data (I))
                     + Down (Items (I).Margin);
+                  Item_Style_For := 0;
                end if;
             end loop;
 
@@ -7956,10 +8155,9 @@ package body Adi.Widget.Html_View is
            Drawn
            or else (Link'Length > 0
                     and then (Border /= Zero_Edges or else Padding /= Zero_Edges));
-         Font_Ascent  : constant Pixel_Type := Measure_Ascent
-           (Style, Self.Content_Scale, Root_Font_Px, Content.Width, Content.Height);
-         Font_Descent : constant Pixel_Type := Measure_Descent
-           (Style, Self.Content_Scale, Root_Font_Px, Content.Width, Content.Height);
+         Font_Line    : constant Line_Metrics := Line_Of (Style);
+         Font_Ascent  : Pixel_Type renames Font_Line.Ascent;
+         Font_Descent : Pixel_Type renames Font_Line.Descent;
          --  Its box is off the baseline as its text is.
          Box_Shift    : constant Pixel_Type :=
            Baseline_Shift (Style, Font_Ascent, Font_Descent);
@@ -8065,11 +8263,16 @@ package body Adi.Widget.Html_View is
          Active_Link  : String)
       with No_Inline
       is
-         N : constant Node := With_Generated (Self, Node_Index);
+         --  What With_Generated would answer: a leaf has nothing generated.
+         Kind : constant Node_Kind := Self.Nodes (Node_Index).Kind;
       begin
-         case N.Kind is
+         case Kind is
             when Text_Node =>
-               Process_Text_Node (To_String (N.Text), Active_Link, Parent_Style);
+               declare
+                  Text : constant String := To_String (Self.Nodes (Node_Index).Text);
+               begin
+                  Process_Text_Node (Text, Active_Link, Parent_Style);
+               end;
             when Break_Node =>
                Forced_Break;
             when Element_Node =>
@@ -8317,7 +8520,12 @@ package body Adi.Widget.Html_View is
                   Box_Style.Background_Image := Default_Background_Image;
                end if;
                It.Has_Style_Override := True;
-               It.Style_Override := Intern (Box_Style);
+               if not Last_Panel_Valid or else Box_Style /= Last_Panel_Style then
+                  Last_Panel_Style := Box_Style;
+                  Last_Panel_Handle := Intern (Box_Style);
+                  Last_Panel_Valid := True;
+               end if;
+               It.Style_Override := Last_Panel_Handle;
                Result.Items.Append (It);
                Block_Item_Index := Natural (Result.Items.Last_Index);
                if Style.Mask_Image.Kind = Url_Image then
@@ -8380,30 +8588,13 @@ package body Adi.Widget.Html_View is
          X := Line_Start;
          Current_Line_Align := Style.Text_Align;
 
-         Line_Base_H := Pixel_Type'Max
-           (1.0,
-            Measure_Line_Height
-              (Style,
-               Self.Content_Scale,
-               Root_Font_Px,
-               Content.Width,
-               Content.Height));
-         Line_Base_Ascent := Pixel_Type'Max
-           (1.0,
-            Measure_Ascent
-              (Style,
-               Self.Content_Scale,
-               Root_Font_Px,
-               Content.Width,
-               Content.Height));
-         Line_Base_Descent := Pixel_Type'Max
-           (0.0,
-            Measure_Descent
-              (Style,
-               Self.Content_Scale,
-               Root_Font_Px,
-               Content.Width,
-               Content.Height));
+         declare
+            Line : constant Line_Metrics := Line_Of (Style);
+         begin
+            Line_Base_H := Pixel_Type'Max (1.0, Line.Height);
+            Line_Base_Ascent := Pixel_Type'Max (1.0, Line.Ascent);
+            Line_Base_Descent := Pixel_Type'Max (0.0, Line.Descent);
+         end;
          Current_Line_H := Line_Base_H;
          Current_Line_Ascent := Line_Base_Ascent;
          Current_Line_Descent := Line_Base_Descent;
@@ -8632,12 +8823,33 @@ package body Adi.Widget.Html_View is
          N     : Node renames E.N;
          Style : Resolved_Style renames E.Style;
       begin
-         N := With_Generated (Self, Node_Index);
+         --  What With_Generated answers when no rule makes a ::before or
+         --  an ::after.
+         if Self.Has_Pseudo_Rules then
+            N := With_Generated (Self, Node_Index);
+         else
+            N := Self.Nodes (Node_Index);
+         end if;
          declare
             Tag : constant String := To_String (N.Tag_Name);
-            Rules : constant Style_Rules := Element_Cascade_Rules (Self, Node_Index);
+            --  An item's style is known; and its rules are read only to
+            --  tell a block from an inline, which an item is not asked.
+            Known : constant Boolean := As_Item and then Node_Index = Item_Style_For;
+            Display_Set : Boolean := False;
          begin
-            Style := Resolve_Element_Style (Rules, Parent_Style, True);
+            if Known then
+               Style := Item_Style.all;
+            else
+               Ensure_Cascade (Self, Node_Index);
+               declare
+                  --  Read in place: nothing here changes the cascades.
+                  Rules : Style_Rules renames Self.Cascades (Node_Index).Rules;
+               begin
+                  Style := Resolve_Element_Style (Rules, Parent_Style, True);
+                  Display_Set := Opt_Display.Is_Set (Rules.Display);
+               end;
+               Cascade_Font_Size (Style, Parent_Style);
+            end if;
             E.Link_Href :=
               (if Tag = "a" then N.Attrs.Href_Attr else To_Unbounded_String (Active_Link));
             E.Outer_Link_Node := Link_Node;
@@ -8645,7 +8857,6 @@ package body Adi.Widget.Html_View is
             if Tag = "a" then
                Link_Node := Node_Index;
             end if;
-            Cascade_Font_Size (Style, Parent_Style);
             --  Keep separator space preceding a link outside the link run
             --  so underline/click hit regions do not extend into that
             --  left-side collapsed gap.
@@ -8667,7 +8878,7 @@ package body Adi.Widget.Html_View is
             then
                Enqueue_Absolute
                  (Node_Index, Parent_Style, Active_Link,
-                  Block_Level => Is_Block_Element (Tag, Rules, Style),
+                  Block_Level => Is_Block_Element (Tag, Display_Set, Style),
                   Fixed       => Style.Position = Fixed);
                E.Step := Step_Done;
                return;
@@ -8785,7 +8996,7 @@ package body Adi.Widget.Html_View is
                --  and its margins do not collapse with what is
                --  inside it.
                E.Step := Step_Box;
-               E.Block_Flow := As_Item or else Is_Block_Element (Tag, Rules, Style);
+               E.Block_Flow := As_Item or else Is_Block_Element (Tag, Display_Set, Style);
                E.Prev_Right_Inset := Flow.Right_Inset;
                E.Prev_Base_H := Line_Base_H;
                E.Prev_Base_Ascent := Line_Base_Ascent;
@@ -9177,30 +9388,13 @@ package body Adi.Widget.Html_View is
       Document_Style := Resolve_Element_Style (Document_Rules, Text_Part_Style, True);
       Cascade_Font_Size (Document_Style, Text_Part_Style);
 
-      Line_Base_H := Pixel_Type'Max
-        (1.0,
-         Measure_Line_Height
-           (Document_Style,
-            Self.Content_Scale,
-            Root_Font_Px,
-            Content.Width,
-            Content.Height));
-      Line_Base_Ascent := Pixel_Type'Max
-        (1.0,
-         Measure_Ascent
-           (Document_Style,
-            Self.Content_Scale,
-            Root_Font_Px,
-            Content.Width,
-            Content.Height));
-      Line_Base_Descent := Pixel_Type'Max
-        (0.0,
-         Measure_Descent
-           (Document_Style,
-            Self.Content_Scale,
-            Root_Font_Px,
-            Content.Width,
-            Content.Height));
+      declare
+         Line : constant Line_Metrics := Line_Of (Document_Style);
+      begin
+         Line_Base_H := Pixel_Type'Max (1.0, Line.Height);
+         Line_Base_Ascent := Pixel_Type'Max (1.0, Line.Ascent);
+         Line_Base_Descent := Pixel_Type'Max (0.0, Line.Descent);
+      end;
       Current_Line_H := Line_Base_H;
       Current_Line_Ascent := Line_Base_Ascent;
       Current_Line_Descent := Line_Base_Descent;

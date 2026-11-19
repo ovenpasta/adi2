@@ -78,9 +78,8 @@ procedure Html_View_Depth_Test is
       Nest ("grids", Grid_Box, "</div>");
       Nest ("absolute elements", "<div style='position: absolute'>x ", "</div>");
       Nest ("fixed elements", "<div style='position: fixed'>x ", "</div>");
-      --  Inline tables take minutes at this depth: each measures its
-      --  content's widths, and so the ones inside it, again.
       Nest ("inline grids", "<span style='display: inline-grid'>x ", "</span>");
+      Nest ("inline tables", "<span style='display: inline-table'>x ", "</span>");
       Nest ("tables with captions", "<table><caption>x</caption><tr><td>", Table_End);
       Nest ("relative elements", "<div style='position: relative; left: 1px'>x ", "</div>");
       Nest ("elements of display: contents in a flex container",
@@ -92,8 +91,12 @@ procedure Html_View_Depth_Test is
       Nest ("inline-blocks in flex containers", Flex_Box & Inline_Box, "</span></div>");
       Nest ("absolute elements in floats", Float_Box & "<div style='position: absolute'>x ",
             "</div></div>");
-      --  Floats and tables together take minutes at this depth: each
-      --  level measures the ones inside it again.
+      Nest ("floats in tables", Table_Cell & Float_Box, "</div>" & Table_End);
+      Nest ("every mode in turn",
+            Float_Box & Table_Cell & Inline_Box & Flex_Box & Grid_Box
+            & "<div style='position: relative'>x <div style='display: contents'>x "
+            & "<span style='display: inline-flex'>x ",
+            "</span></div></div></div></div></span>" & Table_End & "</div>");
       Nest ("every mode but tables in turn",
             Float_Box & Inline_Box & Flex_Box & Grid_Box
             & "<div style='position: relative'>x <div style='display: contents'>x "

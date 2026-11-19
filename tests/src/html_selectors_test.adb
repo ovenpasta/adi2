@@ -212,6 +212,85 @@ procedure Html_Selectors_Test is
               "a chain match tries a bounded number of compounds:" & Steps'Image);
    end Expect_Bounded;
 
+   --  A line of elements as long as a selector has compounds, all i but
+   --  the last, a b. Flat, each is the previous sibling of the next;
+   --  nested, the parent.
+   Line : constant := Max_Selector_Length / 2;
+   --  An element with fewer elements before it than such a selector
+   --  has compounds.
+   Shallow : constant := 256;
+
+   type Line_Document (Flat : Boolean) is new Document with null record;
+
+   overriding function Tag_Of (D : Line_Document; E : Positive) return String is
+     (if E = Line then "b" else "i");
+   overriding function Id_Of (D : Line_Document; E : Positive) return String is ("");
+   overriding function Has_Class
+     (D : Line_Document; E : Positive; Name : String) return Boolean is (False);
+   overriding function Attribute_Of
+     (D : Line_Document; E : Positive; Name : String; Found : out Boolean)
+      return String;
+   overriding function Parent_Of (D : Line_Document; E : Positive) return Natural is
+     (if D.Flat then 0 else E - 1);
+   overriding function Previous_Sibling_Of
+     (D : Line_Document; E : Positive) return Natural is
+     (if D.Flat then E - 1 else 0);
+   overriding function Next_Sibling_Of
+     (D : Line_Document; E : Positive) return Natural is
+     (if D.Flat and then E < Line then E + 1 else 0);
+   overriding function First_Child_Of (D : Line_Document; E : Positive) return Natural is
+     (if not D.Flat and then E < Line then E + 1 else 0);
+   overriding function In_State
+     (D : Line_Document; E : Positive; State : Dynamic_State) return Boolean is (False);
+   overriding function Has_No_Children (D : Line_Document; E : Positive) return Boolean is
+     (D.First_Child_Of (E) = 0);
+
+   overriding function Attribute_Of
+     (D : Line_Document; E : Positive; Name : String; Found : out Boolean)
+      return String is
+   begin
+      Found := False;
+      return "";
+   end Attribute_Of;
+
+   --  A selector within Max_Selector_Length gives Want at the line's
+   --  last element, trying Tries compounds on the way to a match: each
+   --  once.
+   procedure Expect_Line
+     (Text : String; D : Line_Document; Want : Boolean; Tries : Positive := Line)
+   is
+      S      : Selector;
+      Result : Boolean;
+      Steps  : Natural;
+   begin
+      Assert (Text'Length <= Max_Selector_Length, "a line selector is within the cap");
+      Assert (Parse (Text, S), "a line selector parses");
+      Steps := Adi.HTML_Selectors.Testing.Match_Steps (S, D, Line, Result);
+      Assert (Result = Want, "a line selector of" & Text'Length'Image & " characters "
+              & (if Want then "matches" else "does not match")
+              & (if D.Flat then " (flat)" else " (nested)"));
+      Assert (not Want or else Steps = Tries,
+              "a line match tries each compound once:" & Steps'Image);
+   end Expect_Line;
+
+   --  Text gives Want at element E of D after trying Tries compounds,
+   --  as many as the recursive matcher it replaces tried.
+   procedure Expect_Tries
+     (Text : String; D : Document'Class; E : Positive; Want : Boolean; Tries : Natural)
+   is
+      S      : Selector;
+      Result : Boolean;
+      Steps  : Natural;
+   begin
+      Assert (Text'Length <= Max_Selector_Length and then Parse (Text, S),
+              "a selector of" & Text'Length'Image & " characters parses");
+      Steps := Adi.HTML_Selectors.Testing.Match_Steps (S, D, E, Result);
+      Assert (Result = Want and then Steps = Tries,
+              "a selector of" & Text'Length'Image & " characters "
+              & (if Want then "matches" else "does not match") & " element" & E'Image
+              & " after" & Tries'Image & " tries; got " & Result'Image & Steps'Image);
+   end Expect_Tries;
+
    --  One chain for a failure that depends on the :has() anchor:
    --  r.a > x1.x.a > x2.x > y.y > Pad plain i > div, each the parent of
    --  the next. The padding is enough tries for failures to be
@@ -503,6 +582,65 @@ begin
               "a failure under one :has() anchor does not hold under another:" & Steps'Image);
       Assert (Parse (".a:has(.x .x .x .y) div", S), "an anchored selector parses");
       Assert (not Matches (S, Doc_A, Anchor_Last), "and three .x are not there to match");
+   end;
+
+   Section ("longest chains");
+   declare
+      Nested : Line_Document (Flat => False);
+      Flat   : Line_Document (Flat => True);
+   begin
+      Expect_Line (Repeat ("*~", Line - 1) & "b", Flat, True);
+      Expect_Line (Repeat ("*+", Line - 1) & "b", Flat, True);
+      Expect_Line (Repeat ("*>", Line - 1) & "b", Nested, True);
+      Expect_Line (Repeat ("* ", Line - 1) & "b", Nested, True);
+      Expect_Line ("b+" & Repeat ("*+", Line - 2) & "b", Flat, False);
+      Expect_Line ("b>" & Repeat ("*>", Line - 2) & "b", Nested, False);
+      Expect_Line (Repeat ("*+", Line - 1) & "i", Flat, False);
+      Expect_Line (":is(" & Repeat ("*>", Line - 4) & "b)", Nested, True, Tries => Line - 2);
+      Expect_Tries ("i:has(~" & Repeat ("*~", Line - 5) & "b)", Flat, 1, True, 4091);
+
+      --  Failing at the cap, below too few elements to match: every way
+      --  is tried, failures remembered past Remember_After.
+      Expect_Tries ("b " & Repeat ("* ", Line - 2) & "*", Nested, Shallow, False, 2_763_776);
+      Expect_Tries ("b~" & Repeat ("*~", Line - 2) & "*", Flat, Shallow, False, 2_763_776);
+
+      --  Each element a :has() anchor whose argument fails at every
+      --  element after it, with more frames held than are kept near:
+      --  Max_Failures is reached and the match gives up, at about half
+      --  the tries a full search takes.
+      Expect_Tries ("*:has(.x b)" & Repeat (" *", 20) & " b", Nested, Line, False, 2_139_082);
+      Expect_Tries ("*:has(~ .x ~ b)" & Repeat (" ~ *", 20) & " ~ b", Flat, Line, False, 2_139_082);
+
+      --  The pseudo-classes nested Max_Nesting deep, their chain matched
+      --  while the outer one holds more frames than are kept near. Under
+      --  an odd count of :not(), some ancestor's chain still fails.
+      Expect_Tries (Repeat (":is(", Max_Nesting) & Repeat ("* ", 20) & "i" & Repeat (")", Max_Nesting)
+                    & " " & Repeat ("* ", 20) & "b", Nested, Line, True, 58);
+      Expect_Tries (Repeat (":not(", Max_Nesting - 1) & ":is(" & Repeat ("* ", 20) & "i"
+                    & Repeat (")", Max_Nesting) & " " & Repeat ("* ", 20) & "b", Nested, Line, True,
+                    75_456);
+      Expect_Tries (Repeat (":is(", Max_Nesting - 1) & "i:has(" & Repeat ("* ", 20) & "b)"
+                    & Repeat (")", Max_Nesting - 1) & " " & Repeat ("* ", 20) & "i",
+                    Nested, Line - 1, True, 79);
+   end;
+
+   --  Chains about as long as the frames kept near, matching and
+   --  failing with backtracking.
+   declare
+      Nested : Chain_Document (Flat => False);
+      Flat   : Chain_Document (Flat => True);
+      type Tries_By_Length is array (14 .. 18) of Natural;
+      Hits   : constant Tries_By_Length := [others => 42];
+      Misses : constant Tries_By_Length := [7502, 7908, 8286, 8637, 8962];
+      Sibling_Misses : constant Tries_By_Length := Misses;
+   begin
+      for N in Hits'Range loop
+         Expect_Tries (".x " & Repeat (".y ", N - 2) & "div", Nested, Chain, True, Hits (N));
+         Expect_Tries (".y " & Repeat (".x ", N - 2) & "div", Nested, Chain, False, Misses (N));
+         Expect_Tries (".y ~ " & Repeat (".x ~ ", N - 2) & "div", Flat, Chain, False,
+                       Sibling_Misses (N));
+      end loop;
+      Expect_Tries (Repeat (".x ", Run + 1) & "div", Nested, Chain, False, 11_562);
    end;
 
    Section ("selector caps");

@@ -789,13 +789,75 @@ package body Adi.HTML_Selectors is
    procedure Free is new Ada.Unchecked_Deallocation
      (Failure_Sets.Set, Failure_Set_Access);
 
+   --  A compound K whose combinator is being followed: compound K - 1
+   --  is tried at P. Uninitialised: a frame is read only once Push
+   --  writes it.
+   type Match_Frame is record
+      K : Positive;
+      P : Positive;
+   end record;
+
+   --  Frames a match holds without allocating; the rest go on the heap.
+   Near_Frames : constant := 16;
+
+   type Near_Frame_Array is array (1 .. Near_Frames) of Match_Frame;
+
+   package Frame_Vectors is new Ada.Containers.Vectors (Positive, Match_Frame);
+
+   type Frame_Vector_Access is access Frame_Vectors.Vector;
+
+   procedure Free is new Ada.Unchecked_Deallocation
+     (Frame_Vectors.Vector, Frame_Vector_Access);
+
    --  One top-level match: the compounds tried, the failures remembered
-   --  once Remember_After is passed, and whether it gave up.
-   type Match_State is record
+   --  once Remember_After is passed, whether it gave up, and the frames
+   --  of each Matches_From in progress, a nested one's above its
+   --  caller's. Depth frames: the first Near_Frames in Near, the rest in
+   --  Far. Limited, so passed by reference: Near is never copied.
+   type Match_State is limited record
       Steps     : Natural := 0;
       Failed    : Failure_Set_Access;
       Overflown : Boolean := False;
+      Depth     : Natural := 0;
+      Near      : Near_Frame_Array;
+      Far       : Frame_Vector_Access;
    end record;
+
+   procedure Push (State : in out Match_State; F : Match_Frame) is
+   begin
+      State.Depth := State.Depth + 1;
+      if State.Depth <= Near_Frames then
+         State.Near (State.Depth) := F;
+      else
+         if State.Far = null then
+            State.Far := new Frame_Vectors.Vector;
+         end if;
+         State.Far.Append (F);
+      end if;
+   end Push;
+
+   function Top (State : Match_State) return Match_Frame is
+     (if State.Depth <= Near_Frames then State.Near (State.Depth)
+      else State.Far.Last_Element);
+
+   procedure Replace_Top (State : in out Match_State; F : Match_Frame) is
+   begin
+      if State.Depth <= Near_Frames then
+         State.Near (State.Depth) := F;
+      else
+         State.Far.Replace_Element (State.Far.Last_Index, F);
+      end if;
+   end Replace_Top;
+
+   --  Down to Depth frames.
+   procedure Cut (State : in out Match_State; Depth : Natural) is
+   begin
+      if State.Far /= null then
+         State.Far.Set_Length
+           (Ada.Containers.Count_Type (Natural'Max (0, Depth - Near_Frames)));
+      end if;
+      State.Depth := Depth;
+   end Cut;
 
    function Matches_From
      (S : Selector; State : in out Match_State; First, K : Positive;
@@ -958,99 +1020,154 @@ package body Adi.HTML_Selectors is
       return True;
    end Compound_Matches;
 
-   --  Compound K matches E, and the compounds before it match the
-   --  elements its combinator reaches. Matched right to left, as browsers
-   --  do: the last compound is the most selective. With an Anchor, the
-   --  sequence is a :has() argument: its first compound's element must
-   --  stand to Anchor as the combinator it starts with says.
-   function Matches_From
-     (S : Selector; State : in out Match_State; First, K : Positive;
-      D : Document'Class; E : Positive; Anchor : Natural := 0) return Boolean
+   --  Compound K at E, apart from the compounds before it: Decided
+   --  True with Outcome when that settles the match, else False with P
+   --  the first element compound K - 1 is tried at.
+   procedure Start_Compound
+     (S       : Selector;
+      State   : in out Match_State;
+      First   : Positive;
+      K       : Positive;
+      D       : Document'Class;
+      E       : Positive;
+      Anchor  : Natural;
+      Decided : out Boolean;
+      Outcome : out Boolean;
+      P       : out Positive)
+   with No_Inline
    is
       C : Compound renames S.Parts (K);
-      P : Natural;
-
-      --  Compound K - 1 at P, remembered once it fails there.
-      function Try (P : Positive) return Boolean is
-      begin
-         if Matches_From (S, State, First, K - 1, D, P, Anchor) then
-            return True;
-         end if;
-         if State.Steps > Remember_After then
-            if State.Failed = null then
-               State.Failed := new Failure_Sets.Set;
-            end if;
-            if Natural (State.Failed.Length) >= Max_Failures then
-               State.Overflown := True;
-            else
-               State.Failed.Include ((K - 1, P, Anchor));
-            end if;
-         end if;
-         return False;
-      end Try;
+      Q : Natural;
    begin
+      Decided := True;
+      Outcome := False;
+      P := 1;
       if State.Steps < Natural'Last then
          State.Steps := State.Steps + 1;
       end if;
       if State.Overflown
         or else (State.Failed /= null and then State.Failed.Contains ((K, E, Anchor)))
       then
-         return False;
+         return;
       end if;
       if not Compound_Matches (S, State, C, D, E) then
-         return False;
+         return;
       elsif K = First then
          if Anchor = 0 then
-            return True;
+            Outcome := True;
+            return;
          end if;
          case C.Joined_By is
             when None | Descendant =>
-               P := D.Parent_Of (E);
-               while P /= 0 and then P /= Anchor loop
-                  P := D.Parent_Of (P);
+               Q := D.Parent_Of (E);
+               while Q /= 0 and then Q /= Anchor loop
+                  Q := D.Parent_Of (Q);
                end loop;
-               return P = Anchor;
+               Outcome := Q = Anchor;
             when Child =>
-               return D.Parent_Of (E) = Anchor;
+               Outcome := D.Parent_Of (E) = Anchor;
             when Next_Sibling =>
-               return D.Previous_Sibling_Of (E) = Anchor;
+               Outcome := D.Previous_Sibling_Of (E) = Anchor;
             when Later_Sibling =>
-               P := D.Previous_Sibling_Of (E);
-               while P /= 0 and then P /= Anchor loop
-                  P := D.Previous_Sibling_Of (P);
+               Q := D.Previous_Sibling_Of (E);
+               while Q /= 0 and then Q /= Anchor loop
+                  Q := D.Previous_Sibling_Of (Q);
                end loop;
-               return P = Anchor;
+               Outcome := Q = Anchor;
          end case;
+         return;
       end if;
 
       case C.Joined_By is
          when None =>
-            return True;
-         when Child =>
-            P := D.Parent_Of (E);
-            return P /= 0 and then Matches_From (S, State, First, K - 1, D, P, Anchor);
-         when Next_Sibling =>
-            P := D.Previous_Sibling_Of (E);
-            return P /= 0 and then Matches_From (S, State, First, K - 1, D, P, Anchor);
-         when Descendant =>
-            P := D.Parent_Of (E);
-            while P /= 0 and then P /= Anchor loop
-               if Try (P) then
-                  return True;
-               end if;
-               P := D.Parent_Of (P);
-            end loop;
-            return False;
-         when Later_Sibling =>
-            P := D.Previous_Sibling_Of (E);
-            while P /= 0 and then P /= Anchor loop
-               if Try (P) then
-                  return True;
-               end if;
-               P := D.Previous_Sibling_Of (P);
-            end loop;
-            return False;
+            Outcome := True;
+            return;
+         when Child | Descendant =>
+            Q := D.Parent_Of (E);
+         when Next_Sibling | Later_Sibling =>
+            Q := D.Previous_Sibling_Of (E);
       end case;
+      --  Descendant and Later_Sibling stop at Anchor; Child and
+      --  Next_Sibling try what they reach.
+      if Q = 0 or else (C.Joined_By in Descendant | Later_Sibling and then Q = Anchor) then
+         return;
+      end if;
+      Decided := False;
+      P := Q;
+   end Start_Compound;
+
+   --  Compound K - 1 failed at P, remembered once Remember_After is
+   --  passed.
+   procedure Remember
+     (State : in out Match_State; K : Positive; P : Positive; Anchor : Natural) is
+   begin
+      if State.Steps > Remember_After then
+         if State.Failed = null then
+            State.Failed := new Failure_Sets.Set;
+         end if;
+         if Natural (State.Failed.Length) >= Max_Failures then
+            State.Overflown := True;
+         else
+            State.Failed.Include ((K - 1, P, Anchor));
+         end if;
+      end if;
+   end Remember;
+
+   --  Compound K matches E, and the compounds before it match the
+   --  elements its combinator reaches. Matched right to left, as browsers
+   --  do: the last compound is the most selective. With an Anchor, the
+   --  sequence is a :has() argument: its first compound's element must
+   --  stand to Anchor as the combinator it starts with says. A compound
+   --  joined by a combinator keeps its place in State's frames while
+   --  the ones before it are tried, not on the stack: a selector holds
+   --  up to half Max_Selector_Length compounds.
+   function Matches_From
+     (S : Selector; State : in out Match_State; First, K : Positive;
+      D : Document'Class; E : Positive; Anchor : Natural := 0) return Boolean
+   is
+      Base    : constant Natural := State.Depth;
+      At_K    : Positive := K;
+      At_E    : Positive := E;
+      Decided : Boolean;
+      Outcome : Boolean;
+      P       : Positive;
+   begin
+      loop
+         Start_Compound (S, State, First, At_K, D, At_E, Anchor, Decided, Outcome, P);
+         if Decided then
+            --  A match settles every compound waiting on it. A failure
+            --  sends the one waiting to the next element its
+            --  combinator reaches, or fails it too.
+            loop
+               if Outcome or else State.Depth = Base then
+                  Cut (State, Base);
+                  return Outcome;
+               end if;
+               declare
+                  F    : constant Match_Frame := Top (State);
+                  Join : constant Combinator := S.Parts (F.K).Joined_By;
+                  Q    : Natural := 0;
+               begin
+                  if Join in Descendant | Later_Sibling then
+                     Remember (State, F.K, F.P, Anchor);
+                     Q := (if Join = Descendant then D.Parent_Of (F.P)
+                           else D.Previous_Sibling_Of (F.P));
+                  end if;
+                  if Q /= 0 and then Q /= Anchor then
+                     Replace_Top (State, (F.K, Q));
+                     At_K := F.K - 1;
+                     At_E := Q;
+                     exit;
+                  end if;
+                  Cut (State, State.Depth - 1);
+               end;
+            end loop;
+         else
+            Push (State, (At_K, P));
+            At_K := At_K - 1;
+            At_E := P;
+         end if;
+      end loop;
    end Matches_From;
 
    --  The :has() argument R matches an element E reaches: its last
@@ -1144,11 +1261,13 @@ package body Adi.HTML_Selectors is
       Result := Matches_From (S, State, S.Top.First, S.Top.Last, D, E)
         and then not State.Overflown;
       Free (State.Failed);
+      Free (State.Far);
       Steps := State.Steps;
       return Result;
    exception
       when others =>
          Free (State.Failed);
+         Free (State.Far);
          raise;
    end Matches_Counted;
 

@@ -2,6 +2,7 @@ pragma Ada_2022;
 
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ada.Text_IO; use Ada.Text_IO;
+with Adi.HTML_Selectors;
 with Adi.Widget;
 with Adi.Widget.Html_View;
 with Adi.Widget.Html_View.Testing;
@@ -106,8 +107,58 @@ procedure Html_View_Depth_Test is
       New_Line;
    end Test_Deepest_Nesting;
 
+   --  The longest sibling selector the parser takes, matched at the
+   --  deepest elements floats open: its compounds stack on the
+   --  layout's levels. Body and the matched elements take the levels
+   --  the floats leave.
+   procedure Test_Longest_Selector_Deepest is
+      W : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+      Depth     : constant := Adi.Widget.Html_View.Max_Depth - 2;
+      Compounds : constant := Adi.HTML_Selectors.Max_Selector_Length / 2;
+      Page      : Unbounded_String;
+      Raised    : Boolean := False;
+      Hidden, Shown, After : Boolean := False;
+   begin
+      Put_Line ("Test: longest selector at the deepest element");
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
+      Append (Page, "<style>");
+      Append (Page, (Compounds - 1) * "*~");
+      --  The siblings are hidden: laid out this deep they take seconds.
+      Append (Page, "i { display: none } b { display: none }</style>");
+      Append (Page, Depth * "<div style='float: left'>x ");
+      Append (Page, (Compounds - 1) * "<b>x</b>");
+      Append (Page, "<i>hidden</i>shown");
+      Append (Page, Depth * "</div>");
+      Append (Page, "<p>after</p>");
+      begin
+         Adi.Widget.Html_View.Set_HTML (W, To_String (Page));
+         Adi.Widget.Build_Items (+W);
+      exception
+         when Storage_Error =>
+            Raised := True;
+      end;
+      Assert (not Raised, "a selector of" & Compounds'Image & " compounds matched"
+              & Depth'Image & " floats deep lays out without Storage_Error");
+      for I in 1 .. Adi.Widget.Html_View.Testing.Document_Item_Count (W) loop
+         declare
+            It : constant Adi.Widget.Item := Adi.Widget.Html_View.Testing.Document_Item (W, I);
+         begin
+            if Adi.Widget."=" (It.Kind, Adi.Widget.Text_Item) then
+               Hidden := Hidden or else Index (It.Text_Content, "hidden") > 0;
+               Shown := Shown or else Index (It.Text_Content, "shown") > 0;
+               After := After or else Index (It.Text_Content, "after") > 0;
+            end if;
+         end;
+      end loop;
+      Assert (not Hidden, "the element it selects is hidden");
+      Assert (Shown and then After, "the deepest text and what follows show");
+      New_Line;
+   end Test_Longest_Selector_Deepest;
+
 begin
    Start_Suite ("HTML view depth test");
    Test_Deepest_Nesting;
+   Test_Longest_Selector_Deepest;
    Finish;
 end Html_View_Depth_Test;

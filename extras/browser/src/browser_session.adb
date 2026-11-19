@@ -612,6 +612,8 @@ package body Browser_Session is
       Reload_H := Reload;
 
       Set_Default_Stylesheet_String (View_H, Default_CSS);
+      --  Pages render in the mode their doctype gives, as in a browser.
+      Set_Quirks_Detection (View_H, True);
       Set_On_Load_Asset (View_H, Load_Asset'Access);
       Set_On_Load_Resource (View_H, Load_Resource'Access);
       Connect_Link_Click (View_H, Link_Clicked'Access);

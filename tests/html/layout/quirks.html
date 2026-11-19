@@ -1,0 +1,45 @@
+<html lang="en" op="news"><head><meta name="referrer" content="origin">
+<style>
+body  { font-family: Verdana, Geneva, sans-serif; font-size: 10pt; color: #828282; }
+td    { font-family: Verdana, Geneva, sans-serif; font-size: 10pt; color: #828282; }
+.title { font-size: 10pt; color: #828282; }
+.titleline > a { color: #000000; }
+.subtext td { font-size: 7pt; }
+.pagetop { font-size: 10pt; color: #222222; }
+.override { background-color: #3366cc; padding: 6px; text-align: right; }
+</style>
+<title>Quirks</title></head><body>
+<center><table id="hnmain" border="0" cellpadding="0" cellspacing="0" width="85%" bgcolor="#f6f6ef">
+<tr><td bgcolor="#ff6600"><table border="0" cellpadding="0" cellspacing="0" width="100%" style="padding:2px"><tr>
+<td style="width:18px;padding-right:4px"><span class="pagetop"><b>Y</b></span></td>
+<td style="line-height:12pt; height:10px;"><span class="pagetop"><b class="hnname">Quirks News</b> new | past | ask</span></td>
+<td style="text-align:right;padding-right:4px;"><span class="pagetop">login</span></td>
+</tr></table></td></tr>
+<tr style="height:10px"></tr>
+<tr><td><table border="0" cellpadding="0" cellspacing="0">
+<tr class="athing"><td align="right" valign="top" class="title"><span class="rank">1.</span></td>
+<td valign="top"><center>^</center></td>
+<td class="title"><span class="titleline">A story title that sits at the start of its cell <span>(example.com)</span></span></td></tr>
+<tr><td colspan="2"></td><td class="subtext">42 points by someone 3 hours ago | 7 comments</td></tr>
+<tr class="athing"><td align="right" valign="top" class="title"><span class="rank">2.</span></td>
+<td valign="top"><center>^</center></td>
+<td class="title"><span class="titleline">Another title, long enough to wrap when the view is narrow, as titles do on phones</span></td></tr>
+</table></td></tr>
+<tr><td><table width="100%" cellpadding="4" border="1">
+<tr bgcolor="lightgrey"><th align="left">Left th</th><th>Plain th</th><th align="right" nowrap>Right, no wrap here</th></tr>
+<tr valign="bottom"><td height="40" bgcolor="#cef">bottom</td><td valign="top" bgcolor="#zzzzzz">top (bgcolor of no hex)</td><td width="0" align="center">centre</td></tr>
+<tr><td class="override" bgcolor="red" align="left" colspan="3">CSS wins over bgcolor, cellpadding and align</td></tr>
+</table></td></tr>
+<tr><td><table align="center" bgcolor="#eee" cellpadding="2"><tr><td>align=center table</td></tr></table>
+<table align="right" bgcolor="#ddd"><tr><td>align=right table floats</td></tr></table>
+<div align="center"><table bgcolor="#ccc"><tr><td>centred by div align</td></tr></table></div>
+<div align="right">div align=right text</div>
+<p align="center">p align=center</p>
+<h3 align="right">h3 align=right</h3>
+<font color="green" size="5">font size=5 green</font> <font size="-1" face="monospace">size=-1</font> <font size="+9">+9</font>
+<hr width="50%">
+<center><hr width="40%"></center>
+<p>An image <img src="cat.svg" width="20" height="20" hspace="10" vspace="4" align="middle"> sits mid-line.</p>
+</td></tr>
+</table></center>
+</body></html>

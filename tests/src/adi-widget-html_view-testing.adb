@@ -94,4 +94,34 @@ package body Adi.Widget.Html_View.Testing is
    function Declaration_Cache_Count (H : Html_View_Handle) return Natural is
      (if View (H) = null then 0 else Natural (View (H).Declaration_Cache.Length));
 
+   function Element_Rules
+     (H : Html_View_Handle; Id : String; Found : out Boolean)
+      return Adi.CSS_Styles.Style_Rules
+   is
+      V : constant access constant Html_View := View (H);
+      E : Natural := 0;
+   begin
+      Found := False;
+      if V = null or else V.Nodes.Is_Empty then
+         return (others => <>);
+      end if;
+      if Id = "" then
+         E := 1;
+      else
+         for K in 1 .. Natural (V.Nodes.Length) loop
+            if V.Nodes (K).Kind = Element_Node
+              and then To_String (V.Nodes (K).Attrs.Id_Attr) = Id
+            then
+               E := K;
+               exit;
+            end if;
+         end loop;
+      end if;
+      if E = 0 or else E > Natural (V.Cascades.Length) or else not V.Cascades (E).Valid then
+         return (others => <>);
+      end if;
+      Found := True;
+      return V.Cascades (E).Rules;
+   end Element_Rules;
+
 end Adi.Widget.Html_View.Testing;

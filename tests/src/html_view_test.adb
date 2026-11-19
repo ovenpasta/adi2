@@ -915,8 +915,8 @@ procedure Html_View_Test is
              80.0, 10.0, "inline style and attribute combine");
       Check ("<style>.s { width: 16px; }</style><p><img class='s' src='a' width='80'></p>",
              16.0, 8.0, "a class rule overrides the attribute");
-      Check ("<p><img src='a' width='80'></p>", 16.0, 8.0,
-             "the default stylesheet overrides the attribute",
+      Check ("<p><img src='a' width='80'></p>", 80.0, 40.0,
+             "the attribute overrides the default stylesheet",
              Default_CSS => "img { width: 16px; }");
       Check ("<p><img src='a' width='" & ASCII.HT & ASCII.LF & "60'></p>",
              60.0, 30.0, "leading tab and newline are skipped");

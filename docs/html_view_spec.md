@@ -22,8 +22,47 @@ are under `deps/issues/`.
 - `img`: `src`, `alt`, `width`, `height`
 - `svg`: standard nested inline SVG content (for example `<svg ...><path .../></svg>`)
 - `a`: `href`, optional `title`
+- Presentational attributes, below.
 
 Attributes other than the above may be parsed and ignored.
+
+### Presentational attributes
+HTML's rendering section maps these to CSS as presentational hints: above the default stylesheet (`Set_Default_Stylesheet`, which stands for a browser's own sheet) and below every rule of the document's sheets and the `style` attribute, so any of those overrides them. A value that does not parse gives no hint.
+
+| Element | Attribute | CSS |
+|---------|-----------|-----|
+| `body` | `bgcolor`, `text` | `background-color`, `color` |
+| `body` | `link` | `color` of every `a` with an `href` |
+| `table` | `bgcolor` | `background-color` |
+| `table` | `width`, `height` | `width` (zero ignored), `height` |
+| `table` | `align` | `left`, `right`: `float`; `center`: `auto` side margins |
+| `table` | `border` | as a non-negative integer, 1 when it is none or not a number: the table's border width; when not 0, an `outset` gray border on the table and a 1px `inset` gray one on its cells |
+| `table` | `cellpadding` | `padding` of its cells |
+| `table` | `cellspacing` | spaces its cells (layout, not CSS) |
+| `thead`, `tbody`, `tfoot`, `tr`, `td`, `th` | `bgcolor` | `background-color` |
+| `thead`, `tbody`, `tfoot`, `tr`, `td`, `th` | `align` | `text-align` (`left`, `right`, `center` or `middle`, `justify`, `absmiddle`), and aligns descendants |
+| `thead`, `tbody`, `tfoot`, `tr`, `td`, `th` | `valign` | `vertical-align` (`top`, `middle`, `bottom`, `baseline`) |
+| `thead`, `tbody`, `tfoot`, `tr` | `height` | `height` |
+| `td`, `th` | `width`, `height` | `width`, `height`; zero ignored |
+| `td`, `th` | `nowrap` | `white-space: nowrap`; in quirks mode, with a `width` in pixels, `normal` |
+| `div` | `align` | `text-align` (as above, `absmiddle` aside), and aligns descendants |
+| `p`, `h1`-`h6` | `align` | `text-align` (`left`, `right`, `center`, `justify`) |
+| `img` | `width`, `height` | `width`, `height` |
+| `img` | `align` | `left`, `right`: `float`; `top`, `texttop`, `bottom`, `baseline`: that `vertical-align`; `absmiddle`, `abscenter`: `middle`; `middle`, `center` (its middle on the parent's baseline): `middle` too |
+| `img` | `hspace`, `vspace` | left and right, top and bottom margins |
+| `hr` | `width` | `width` |
+| `font` | `color`, `face`, `size` | `color`, `font-family`, `font-size` |
+
+- Colours are read as HTML's legacy colour values: a named colour, `#rgb`, or any other text read leniently as hex digits (`ff6600` without `#`, `chucknorris`), its first `Max_Legacy_Color_Length` characters ([limits](limits.md)); `transparent` and the empty value are none.
+- Lengths are HTML dimension values: digits, an optional fraction, then `%` for a percentage, else pixels; text after is ignored. `cellpadding` and `border` are non-negative integers. Values saturate at `Max_Attribute_Value`.
+- `font size` is 1 to 7, or relative to 3 with a sign, clamped: 10, 13, 16, 18, 24, 32 and 48px.
+- The canvas takes the background of `html`'s own rules; failing that, the body element's, which its box then paints no more (once, so a translucent one or an image is not drawn twice). Without a body element, the root (`html` and `body` rules) paints the canvas.
+- Aligning descendants: `center`, and `div` and table parts with `align`, place a block-level box narrower than its room, with neither side margin `auto`, at the left, centre or right. The nearest such ancestor decides; an element with its own `align` attribute is not placed by its ancestors, and one setting `text-align` (in any sheet, or the quirks-mode table rule) ends its ancestors' alignment for its descendants, as browsers carry it with `text-align`. A `text-align` from a rule on the `center` or `div` itself replaces its alignment.
+
+## Document mode
+- Off at first: every document renders in standards mode (`No_Quirks`), fragments included. `Set_Quirks_Detection (Self, True)` has the view read the mode from the doctype, as a browser does (the browser in `extras/browser` turns it on); changing it parses the document again.
+- With detection, the source's doctype gives the mode, as HTML's parser decides it: whitespace, comments and processing instructions may come first; no doctype, a malformed one, a name other than `html`, or a legacy public or system identifier is `Quirks`; the HTML 4.01 transitional and frameset ones with a system identifier, and the XHTML 1.0 transitional and frameset ones, `Limited_Quirks`; anything else `No_Quirks`. `Get_Document_Mode` reports it; an empty source, as after `Clear`, is `No_Quirks`.
+- Quirks applied: a `table` element does not inherit `font-size`, `font-weight`, `font-style`, `line-height`, `white-space` or `text-align` (HTML's rendering section sets them to their initial values beneath every sheet, the default one included); a cell's `nowrap` with a pixel `width` is `white-space: normal`. `Limited_Quirks` renders as `No_Quirks`.
 
 ## Public Widget API
 Package: `Adi.Widget.Html_View`
@@ -35,6 +74,8 @@ Package: `Adi.Widget.Html_View`
 - **Content**
   - `procedure Set_HTML (Self : in out Html_View; Source : String);`
   - `function Get_HTML (Self : Html_View) return String;`
+  - `function Get_Document_Mode (Self : Html_View) return Document_Mode;`
+  - `procedure Set_Quirks_Detection (Self : in out Html_View; Detect : Boolean);`, `Get_Quirks_Detection` (see Document mode)
 
 - **Hyperlink signal**
   - ```ada
@@ -155,8 +196,8 @@ Package: `Adi.Widget.Html_View`
 - Cells (`td`, `th`) sit on a grid by `colspan` and `rowspan` (`rowspan="0"` spans the remaining rows); a span stops at a column another cell holds. Spans, columns, rows and grid cells are capped (`Max_Table_*`, see [limits](limits.md)): rows past the cap are not laid out, and a long table has fewer columns. A start tag closes the open cell, row or row group it cannot sit in, so end tags may be left out; an implied `</li>` does not reach through a table.
 - Columns are as wide as their cells' max-content widths when the table has room. Without it, each starts at its min-content width and grows toward what it wants as far as room goes: columns of a declared length first, then those of a percentage of the table, then the rest, each group sharing by what it still wants. A cell's declared `width` (or `width` attribute) sets its column's; a length is a minimum too, a percentage not. Room left over goes to columns without one. A spanning cell spreads what its columns lack over them.
 - A table without a width is as wide as its content within the room it has, and no narrower than a caption's min-content width, so `margin: auto` centres it; with one, its columns share it.
-- Rows are as tall as their tallest cell, a declared row or cell `height` at least; a spanning cell grows its last row. Each cell stretches to its rows and places its content by its `vertical-align`: `middle` by default, as rows and row groups give it, `top`, or `bottom`. Cells have no margins; captions keep theirs.
-- A row's background is drawn beneath its cells. `cellspacing` spaces cells from each other and the table's edge.
+- Rows are as tall as their tallest cell, a declared row or cell `height` at least; a spanning cell grows its last row. Each cell stretches to its rows and places its content by its `vertical-align`: `middle` by default, which row groups and rows directly in a table have, a row in a group taking its group's and a cell its row's; `top`, or `bottom`. Cells have no margins; captions keep theirs.
+- A row's background is drawn beneath its cells. `cellspacing` spaces cells from each other and the table's edge; `cellpadding`, `border`, `bgcolor`, `align` and `valign` are presentational attributes.
 - Not supported: `border-collapse` and `border-spacing` (adjacent cell borders do not merge; cells sit edge to edge without `cellspacing`), the other table displays (`table-row`, `table-cell` and the rest), `col` and `colgroup`, fixed table layout, row group backgrounds, and cells or text outside a `tr` (no row is implied for them).
 
 ### Positioning
@@ -289,7 +330,7 @@ The renderer implements CSS-style vertical margin collapsing:
 - Nesting increases indentation by a fixed style-driven step.
 
 ### `center`
-- Treated as block container with default `text-align: center` for descendant inline formatting context.
+- Treated as block container with default `text-align: center` for descendant inline formatting context, and centres its descendants' narrower boxes (see Presentational attributes).
 
 ### `details` and `summary`
 - Both are blocks. A `details` element shows its first `summary` child; while it is closed, nothing else of its content is laid out (whatever its style says, and its images are not asked for). With the `open` attribute it lays out all its children, other summaries included.
@@ -311,8 +352,9 @@ The renderer implements CSS-style vertical margin collapsing:
 
 ## CSS and Cascade
 - Style sources:
-  1. Tag defaults (structural only: `display`, `white-space` for `pre`)
+  1. Tag defaults (structural only: `display`, `white-space` for `pre`; in quirks mode, the table rule)
   2. Default stylesheet (if set via `Set_Default_Stylesheet`) — prepended before all document CSS
+  - Presentational attributes, over the default stylesheet and under the document's sheets.
   3. CSS extracted from embedded `<style> ... </style>` blocks
   4. CSS extracted from `<link rel="stylesheet" href="...">` resources (via callback). One whose `media` does not match and cannot with another view size (`print`) is not asked for; the rest apply under their query, which a resize answers again.
   - `@import` rules opening a `<style>` or linked sheet are followed (`Adi.CSS_Imports`): each is asked of the same callback and its rules stand where the rule does, before the importing sheet's own, under its media query list (asked for or not as a link's `media` is). Only `@charset` and `@layer` statements may come before one; an `@import` after any other rule is dropped. `url(...)` and quoted forms are read; `layer` and `layer(...)` are ignored, as `@layer` blocks are; an import with `supports(...)` is not followed, as `@supports` blocks are dropped. A reference in an imported sheet is resolved against the reference that named the sheet, so the callback gets references relative to the document, as for a link. An import whose media query list holds a brace, `;`, a quote, a backslash, a comment or `url(`, an import back into the sheets it is inside, one deeper than `Max_Import_Depth`, past `Max_Imports` or past `Max_Import_Bytes` ([limits](limits.md)) is not followed. The default stylesheet's imports are not followed.
@@ -322,7 +364,8 @@ The renderer implements CSS-style vertical margin collapsing:
   5. Inline `style` attributes
 - What the document's CSS and the default stylesheet hold that Adi does not read is dropped without a log line: the CSS is written for browsers.
 - `!important` declarations apply after every other rule and the `style` attribute, among themselves by specificity and order.
-- Implemented precedence: `defaults < img width/height attributes < stylesheet rules < inline`. Stylesheet rules, default sheet first, apply by specificity and then by the order written.
+- Implemented precedence: `defaults < default stylesheet < presentational attributes < document rules < inline < document !important < inline !important < default stylesheet !important`. Origin comes before specificity, as in CSS, for custom properties too: a document rule wins over any default-sheet rule; within each sheet origin, rules apply by specificity and then by the order written. The root folds `html`'s rules under `body`'s.
+- The default stylesheet is closed at its end as a document's sheets are, so what it leaves open cannot reach into them.
 - `@media` blocks apply when their query holds for the view: its content box in CSS pixels, a screen with a fine pointer that hovers, in light mode, without reduced motion or scripting (`Adi.CSS_Media`). Width, height and their `min-`/`max-` and range forms, aspect ratio, orientation, resolution, `prefers-*`, `hover` and `pointer`, media types, `not`, `only`, `and`, `or` and lists are understood; an unknown feature makes its query false. A resize that changes any query's answer reloads the sheet. `@layer` blocks apply as plain rules; `@supports`, `@font-face`, `@keyframes`, `@page` and other blocks, `@import` rules not followed (above), `@charset` and `@namespace` are dropped.
 - Selectors (`Adi.HTML_Selectors`): compounds of a type or `*`, `.class`, `#id` (CSS escapes decoded, so `.md\:block` names `md:block`), `[attr]`, `[attr=value]` and its `~=`, `|=`, `^=`, `$=` and `*=` forms, `:is()`, `:where()` and `:not()` over selector lists, `:has()` over relative selectors (`> img`, `+ p`, `~ li`, or a descendant; none holding another `:has()`), and the pseudo-classes `:hover`, `:active`, `:link`, `:visited` (never matches), `:first-child`, `:last-child`; joined by descendant, `>`, `+` and `~` combinators; ending, at most, in `::before` or `::after` (or `:before`, `:after`). Tag, class, id and attribute names match case-insensitively; attribute values match exactly, a quoted one's CSS escapes decoded (a backslash before a line break is no character). `[attr]` reads any attribute of the start tag, and one written without a value is present. A selector outside this grammar (another pseudo-element or pseudo-class) drops only itself, never the other selectors of its group; a group splits only at commas outside parentheses, brackets and quotes, so one written `:is(p, table)` drops whole. A selector past `Max_Selector_Length`, or nesting `:is()`, `:where()`, `:not()` and `:has()` past `Max_Nesting`, drops too ([limits](limits.md)).
 - The document root is `body`, under an `html` element, for selectors as for layout.
@@ -370,7 +413,7 @@ The renderer implements CSS-style vertical margin collapsing:
 - `img`:
   - Source resolution is callback-driven through `Set_On_Load_Asset`.
   - Missing/failed `src` load renders `alt` text when present, otherwise empty inline placeholder.
-  - `width`/`height` attributes set the CSS `width`/`height` below every stylesheet rule and the inline `style`. A value is digits with an optional fraction, then an optional `%`; text after that is ignored, and a value not starting with a digit is ignored.
+  - `width`/`height` attributes set the CSS `width`/`height` as presentational hints, below every document rule and the inline `style`. A value is digits with an optional fraction, then an optional `%`; text after that is ignored, and a value not starting with a digit is ignored.
   - If only one dimension is given, the intrinsic aspect ratio is kept.
   - Final painted size is clamped by available line width (inline) or container width policy.
 - Inline `svg`:
@@ -414,6 +457,8 @@ The renderer implements CSS-style vertical margin collapsing:
 - Layout goldens: `html_view_golden_test` holds the documents in `tests/html/layout/` against `tests/goldens/html/`; see `docs/adding_test.md`.
 - `css_imports_test`: `@import` reading, placement, order, media, relative references, cycles, limits, closing, and imports through a view, late ones included.
 - `html_view_details_test`: `details` and `summary`, closed and open, made and extra summaries, nesting, markers, `[open]`, toggling by click, summaries of every display.
+- `html_view_quirks_test`: the detection setting, document mode from the doctype (none, `<!DOCTYPE html>`, legacy and limited-quirks identifiers, case, comments and whitespace before it, malformed ones), and the quirks-mode table rule against standards mode.
+- `html_view_attributes_test`: each presentational attribute, legacy colours, invalid values, `align` per element, aligning descendants, and every hint overridden by a sheet.
 - `css_imports_test` also loads sheets built to reach past their end through a view: the rules after them apply, and a `print` wrapper holds.
 - Parsing and recovery:
   - Case-insensitive tag names, unknown tag transparency, malformed close handling.

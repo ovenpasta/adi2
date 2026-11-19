@@ -51,4 +51,11 @@ package Adi.Widget.Html_View.Testing is
    --  replaced.
    function Declaration_Cache_Count (H : Html_View_Handle) return Natural;
 
+   --  The rules the last cascade gave the first element whose id
+   --  attribute is Id; Found False when there is none, or it has no
+   --  cascade. Id "" names the document root, which stands for body.
+   function Element_Rules
+     (H : Html_View_Handle; Id : String; Found : out Boolean)
+      return Adi.CSS_Styles.Style_Rules;
+
 end Adi.Widget.Html_View.Testing;

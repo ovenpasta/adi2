@@ -26,6 +26,8 @@ project Tests is
       "css_media_test",
       "css_imports_test",
       "html_view_details_test",
+      "html_view_quirks_test",
+      "html_view_attributes_test",
       "svg_test",
       "svg_perf_test",
       "disabled_test",

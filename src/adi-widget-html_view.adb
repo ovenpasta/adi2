@@ -289,6 +289,263 @@ package body Adi.Widget.Html_View is
       return 0;
    end Find_Tag_End;
 
+   ---------------------------------------------------------------------------
+   --  The document's mode, as HTML's initial insertion mode sets it.
+   ---------------------------------------------------------------------------
+
+   --  Public identifiers a quirks-mode doctype starts with, lower case,
+   --  each ended by a line feed.
+   Quirks_Public_Prefixes : constant String :=
+     "+//silmaril//dtd html pro v0r11 19970101//" & ASCII.LF
+     & "-//as//dtd html 3.0 aswedit + extensions//" & ASCII.LF
+     & "-//advasoft ltd//dtd html 3.0 aswedit + extensions//" & ASCII.LF
+     & "-//ietf//dtd html 2.0 level 1//" & ASCII.LF
+     & "-//ietf//dtd html 2.0 level 2//" & ASCII.LF
+     & "-//ietf//dtd html 2.0 strict level 1//" & ASCII.LF
+     & "-//ietf//dtd html 2.0 strict level 2//" & ASCII.LF
+     & "-//ietf//dtd html 2.0 strict//" & ASCII.LF
+     & "-//ietf//dtd html 2.0//" & ASCII.LF
+     & "-//ietf//dtd html 2.1e//" & ASCII.LF
+     & "-//ietf//dtd html 3.0//" & ASCII.LF
+     & "-//ietf//dtd html 3.2 final//" & ASCII.LF
+     & "-//ietf//dtd html 3.2//" & ASCII.LF
+     & "-//ietf//dtd html 3//" & ASCII.LF
+     & "-//ietf//dtd html level 0//" & ASCII.LF
+     & "-//ietf//dtd html level 1//" & ASCII.LF
+     & "-//ietf//dtd html level 2//" & ASCII.LF
+     & "-//ietf//dtd html level 3//" & ASCII.LF
+     & "-//ietf//dtd html strict level 0//" & ASCII.LF
+     & "-//ietf//dtd html strict level 1//" & ASCII.LF
+     & "-//ietf//dtd html strict level 2//" & ASCII.LF
+     & "-//ietf//dtd html strict level 3//" & ASCII.LF
+     & "-//ietf//dtd html strict//" & ASCII.LF
+     & "-//ietf//dtd html//" & ASCII.LF
+     & "-//metrius//dtd metrius presentational//" & ASCII.LF
+     & "-//microsoft//dtd internet explorer 2.0 html strict//" & ASCII.LF
+     & "-//microsoft//dtd internet explorer 2.0 html//" & ASCII.LF
+     & "-//microsoft//dtd internet explorer 2.0 tables//" & ASCII.LF
+     & "-//microsoft//dtd internet explorer 3.0 html strict//" & ASCII.LF
+     & "-//microsoft//dtd internet explorer 3.0 html//" & ASCII.LF
+     & "-//microsoft//dtd internet explorer 3.0 tables//" & ASCII.LF
+     & "-//netscape comm. corp.//dtd html//" & ASCII.LF
+     & "-//netscape comm. corp.//dtd strict html//" & ASCII.LF
+     & "-//o'reilly and associates//dtd html 2.0//" & ASCII.LF
+     & "-//o'reilly and associates//dtd html extended 1.0//" & ASCII.LF
+     & "-//o'reilly and associates//dtd html extended relaxed 1.0//" & ASCII.LF
+     & "-//sq//dtd html 2.0 hotmetal + extensions//" & ASCII.LF
+     & "-//softquad software//dtd hotmetal pro 6.0::19990601::extensions to html 4.0//" & ASCII.LF
+     & "-//softquad//dtd hotmetal pro 4.0::19971010::extensions to html 4.0//" & ASCII.LF
+     & "-//spyglass//dtd html 2.0 extended//" & ASCII.LF
+     & "-//sun microsystems corp.//dtd hotjava html//" & ASCII.LF
+     & "-//sun microsystems corp.//dtd hotjava strict html//" & ASCII.LF
+     & "-//w3c//dtd html 3 1995-03-24//" & ASCII.LF
+     & "-//w3c//dtd html 3.2 draft//" & ASCII.LF
+     & "-//w3c//dtd html 3.2 final//" & ASCII.LF
+     & "-//w3c//dtd html 3.2//" & ASCII.LF
+     & "-//w3c//dtd html 3.2s draft//" & ASCII.LF
+     & "-//w3c//dtd html 4.0 frameset//" & ASCII.LF
+     & "-//w3c//dtd html 4.0 transitional//" & ASCII.LF
+     & "-//w3c//dtd html experimental 19960712//" & ASCII.LF
+     & "-//w3c//dtd html experimental 970421//" & ASCII.LF
+     & "-//w3c//dtd w3 html//" & ASCII.LF
+     & "-//w3o//dtd w3 html 3.0//" & ASCII.LF
+     & "-//webtechs//dtd mozilla html 2.0//" & ASCII.LF
+     & "-//webtechs//dtd mozilla html//" & ASCII.LF;
+
+   --  HTML's whitespace, form feed included.
+   function Is_HTML_Space (C : Character) return Boolean is
+     (Is_Whitespace (C) or else C = ASCII.FF);
+
+   --  Whether S, lower-cased, starts with Prefix (lower case).
+   function Starts_With (S, Prefix : String) return Boolean is
+     (S'Length >= Prefix'Length
+      and then Lower (S (S'First .. S'First + Prefix'Length - 1)) = Prefix);
+
+   --  The mode a doctype gives, its text from just after `<!doctype`.
+   --  It is read as HTML's tokenizer reads one; an unterminated or
+   --  malformed one forces quirks.
+   function Doctype_Mode (S : String) return Document_Mode is
+      I : Natural := S'First;
+      Name_First, Public_First, System_First : Natural := S'First;
+      Name_Last, Public_Last, System_Last    : Natural := S'First - 1;
+      Has_Public, Has_System    : Boolean := False;
+      Force                     : Boolean := False;
+
+      procedure Skip_Spaces is
+      begin
+         while I <= S'Last and then Is_HTML_Space (S (I)) loop
+            I := I + 1;
+         end loop;
+      end Skip_Spaces;
+
+      --  A quoted identifier at I, its bounds; False, forcing quirks,
+      --  when it is not quoted or a > or the end cuts it short.
+      function Quoted (First, Last : in out Natural) return Boolean is
+      begin
+         if I > S'Last or else (S (I) /= '"' and then S (I) /= ''') then
+            return False;
+         end if;
+         declare
+            Quote : constant Character := S (I);
+         begin
+            I := I + 1;
+            First := I;
+            while I <= S'Last and then S (I) /= Quote and then S (I) /= '>' loop
+               I := I + 1;
+            end loop;
+            Last := I - 1;
+            if I > S'Last or else S (I) = '>' then
+               return False;
+            end if;
+            I := I + 1;
+            return True;
+         end;
+      end Quoted;
+
+      function Mode return Document_Mode is
+         Name : String renames S (Name_First .. Name_Last);
+         Public : String renames S (Public_First .. Public_Last);
+         System : String renames S (System_First .. System_Last);
+
+         function Public_Is (Id : String) return Boolean is
+           (Has_Public and then Public'Length = Id'Length and then Lower (Public) = Id);
+         function Public_Starts (Prefix : String) return Boolean is
+           (Has_Public and then Starts_With (Public, Prefix));
+         HTML4 : constant Boolean :=
+           Public_Starts ("-//w3c//dtd html 4.01 frameset//")
+           or else Public_Starts ("-//w3c//dtd html 4.01 transitional//");
+      begin
+         if Force or else Name'Length /= 4 or else Lower (Name) /= "html"
+           or else Public_Is ("-//w3o//dtd w3 html strict 3.0//en//")
+           or else Public_Is ("-/w3c/dtd html 4.0 transitional/en")
+           or else Public_Is ("html")
+           or else (Has_System and then System'Length = 58
+                    and then Lower (System)
+                             = "http://www.ibm.com/data/dtd/v11/ibmxhtml1-transitional.dtd")
+           or else (not Has_System and then HTML4)
+         then
+            return Quirks;
+         end if;
+         if Has_Public then
+            declare
+               First : Positive := Quirks_Public_Prefixes'First;
+               Last  : Natural;
+            begin
+               while First <= Quirks_Public_Prefixes'Last loop
+                  Last := Fix.Index (Quirks_Public_Prefixes, [ASCII.LF], From => First) - 1;
+                  if Starts_With (Public, Quirks_Public_Prefixes (First .. Last)) then
+                     return Quirks;
+                  end if;
+                  First := Last + 2;
+               end loop;
+            end;
+         end if;
+         if Public_Starts ("-//w3c//dtd xhtml 1.0 frameset//")
+           or else Public_Starts ("-//w3c//dtd xhtml 1.0 transitional//")
+           or else (Has_System and then HTML4)
+         then
+            return Limited_Quirks;
+         end if;
+         return No_Quirks;
+      end Mode;
+   begin
+      Skip_Spaces;
+      if I > S'Last or else S (I) = '>' then
+         return Quirks;
+      end if;
+      Name_First := I;
+      while I <= S'Last and then not Is_HTML_Space (S (I)) and then S (I) /= '>' loop
+         I := I + 1;
+      end loop;
+      Name_Last := I - 1;
+      Skip_Spaces;
+      if I > S'Last then
+         return Quirks;
+      elsif S (I) = '>' then
+         return Mode;
+      end if;
+
+      declare
+         Keyword : constant Boolean :=
+           Starts_With (S (I .. S'Last), "public") or else Starts_With (S (I .. S'Last), "system");
+         Public  : constant Boolean := Keyword and then Lower (S (I .. I)) = "p";
+      begin
+         if not Keyword then
+            return Quirks;
+         end if;
+         I := I + 6;
+         Skip_Spaces;
+         if Public then
+            Has_Public := Quoted (Public_First, Public_Last);
+            if not Has_Public then
+               return Quirks;
+            end if;
+            Skip_Spaces;
+            if I > S'Last then
+               return Quirks;
+            elsif S (I) = '>' then
+               return Mode;
+            end if;
+         end if;
+         Has_System := Quoted (System_First, System_Last);
+         if not Has_System then
+            return Quirks;
+         end if;
+      end;
+      --  The end cutting it short forces quirks; text after the system
+      --  identifier is ignored.
+      Skip_Spaces;
+      Force := I > S'Last;
+      return Mode;
+   end Doctype_Mode;
+
+   --  Whitespace, comments and processing instructions may come before
+   --  the doctype; anything else first, or none, is quirks.
+   function Document_Mode_Of (Source : String) return Document_Mode is
+      BOM : constant String :=
+        [Character'Val (16#EF#), Character'Val (16#BB#), Character'Val (16#BF#)];
+      I : Natural := Source'First;
+   begin
+      if Source'Length >= 3 and then Source (I .. I + 2) = BOM then
+         I := I + 3;
+      end if;
+      loop
+         while I <= Source'Last and then Is_HTML_Space (Source (I)) loop
+            I := I + 1;
+         end loop;
+         if I + 1 > Source'Last or else Source (I) /= '<' then
+            return Quirks;
+         end if;
+         declare
+            Rest : String renames Source (I .. Source'Last);
+            Stop : Natural;
+         begin
+            if Starts_With (Rest, "<!doctype") then
+               return Doctype_Mode (Source (I + 9 .. Source'Last));
+            elsif Starts_With (Rest, "<!--") then
+               --  <!--> and <!---> end where they start.
+               if Starts_With (Source (I + 4 .. Source'Last), ">") then
+                  Stop := I + 4;
+               elsif Starts_With (Source (I + 4 .. Source'Last), "->") then
+                  Stop := I + 5;
+               else
+                  Stop := Fix.Index (Source (I + 4 .. Source'Last), "-->");
+                  Stop := (if Stop = 0 then 0 else Stop + 2);
+               end if;
+            elsif Rest (I + 1) = '!' or else Rest (I + 1) = '?' then
+               --  A bogus comment, to the next >.
+               Stop := Fix.Index (Source (I + 2 .. Source'Last), ">");
+            else
+               return Quirks;
+            end if;
+            if Stop = 0 then
+               return Quirks;
+            end if;
+            I := Stop + 1;
+         end;
+      end loop;
+   end Document_Mode_Of;
+
    function Extract_Tag_Name (S : String) return String is
       I : Positive := S'First;
       J : Natural := 0;
@@ -813,7 +1070,7 @@ package body Adi.Widget.Html_View is
    type Tag_Default is
      (Inline_Default, Block_Default, Img_Default, Pre_Default, UL_Default,
       OL_Default, Center_Default, Caption_Default, Table_Default, Row_Default,
-      Sub_Default, Sup_Default);
+      Sub_Default, Sup_Default, Quirks_Table_Default);
 
    function Tag_Default_Of (Tag : String) return Tag_Default is
    begin
@@ -919,6 +1176,17 @@ package body Adi.Widget.Html_View is
             others     => <>),
          when Caption_Default => (Display => Set (Table_Caption), others => <>),
          when Table_Default   => (Display => Set (Table), others => <>),
+         --  In quirks mode a table inherits none of these: HTML's
+         --  rendering section sets them to their initial values.
+         when Quirks_Table_Default =>
+           (Display     => Set (Table),
+            Font_Size   => Set_Font (Default_Font_Size),
+            Font_Weight => Set (Default_Font_Weight),
+            Font_Style  => Set (Default_Font_Style),
+            Line_Height => Set (Default_Line_Height),
+            White_Space => Set (Default_White_Space),
+            Text_Align  => Opt_Text_Align.Val (Default_Text_Align),
+            others      => <>),
          when Row_Default     =>
            (Display        => Set (Block),
             Vertical_Align => Set (VA_Middle),
@@ -939,8 +1207,9 @@ package body Adi.Widget.Html_View is
    Default_Slots      : array (Tag_Default) of Rule_Slots;
    Default_Slots_Made : array (Tag_Default) of Boolean := [others => False];
 
-   function Tag_Default_Slots (Tag : String) return Rule_Slots is
-      Kind : constant Tag_Default := Tag_Default_Of (Tag);
+   function Tag_Default_Slots (Tag : String; Quirks : Boolean := False) return Rule_Slots is
+      Kind : constant Tag_Default :=
+        (if Quirks and then Tag = "table" then Quirks_Table_Default else Tag_Default_Of (Tag));
    begin
       if not Default_Slots_Made (Kind) then
          Default_Slots (Kind) := Slots_Of (Default_Rules (Kind));
@@ -1010,8 +1279,11 @@ package body Adi.Widget.Html_View is
 
    --  An HTML dimension attribute: digits with an optional fraction, then
    --  an optional `%`, after leading whitespace; anything after is
-   --  ignored. No leading digit yields Unset.
-   function Dimension_Attribute (S : String) return Opt_Size.Optional is
+   --  ignored. No leading digit yields Unset, and so does zero when
+   --  Nonzero (HTML's "rules for parsing nonzero dimension values").
+   function Dimension_Attribute
+     (S : String; Nonzero : Boolean := False) return Opt_Size.Optional
+   is
       I     : Integer := S'First;
       Value : Float := 0.0;
       Place : Float := 0.1;
@@ -1026,7 +1298,7 @@ package body Adi.Widget.Html_View is
 
       while I <= S'Last and then S (I) in '0' .. '9' loop
          Value := Float'Min
-           (1.0E7,
+           (Max_Attribute_Value,
             Value * 10.0 + Float (Character'Pos (S (I)) - Character'Pos ('0')));
          I := I + 1;
       end loop;
@@ -1040,11 +1312,210 @@ package body Adi.Widget.Html_View is
          end loop;
       end if;
 
-      if I <= S'Last and then S (I) = '%' then
+      if Nonzero and then Value = 0.0 then
+         return Opt_Size.Unset;
+      elsif I <= S'Last and then S (I) = '%' then
          return Set (Size (Pct (Value)));
       end if;
       return Set (Size (Px (Value)));
    end Dimension_Attribute;
+
+   --  HTML's rules for parsing non-negative integers: whitespace, an
+   --  optional sign, digits; anything after is ignored. False for no
+   --  digits or a value below zero.
+   function Integer_Attribute (S : String; Value : out Natural) return Boolean is
+      I        : Integer := S'First;
+      Negative : Boolean := False;
+      V        : Float := 0.0;
+   begin
+      Value := 0;
+      while I <= S'Last and then Is_Whitespace (S (I)) loop
+         I := I + 1;
+      end loop;
+      if I <= S'Last and then S (I) in '+' | '-' then
+         Negative := S (I) = '-';
+         I := I + 1;
+      end if;
+      if I > S'Last or else S (I) not in '0' .. '9' then
+         return False;
+      end if;
+      while I <= S'Last and then S (I) in '0' .. '9' loop
+         V := Float'Min
+           (Max_Attribute_Value,
+            V * 10.0 + Float (Character'Pos (S (I)) - Character'Pos ('0')));
+         I := I + 1;
+      end loop;
+      if Negative and then V > 0.0 then
+         return False;
+      end if;
+      Value := Natural (V);
+      return True;
+   end Integer_Attribute;
+
+   function Hex_Digit (C : Character) return Natural is
+     (case C is
+         when '0' .. '9' => Character'Pos (C) - Character'Pos ('0'),
+         when 'a' .. 'f' => Character'Pos (C) - Character'Pos ('a') + 10,
+         when 'A' .. 'F' => Character'Pos (C) - Character'Pos ('A') + 10,
+         when others     => 0);
+
+   function Is_Hex (C : Character) return Boolean is
+     (C in '0' .. '9' | 'a' .. 'f' | 'A' .. 'F');
+
+   --  HTML's rules for parsing a legacy colour value (bgcolor, text,
+   --  color, ...): a named colour, #rgb, or else any text read leniently
+   --  as hex digits, past Max_Legacy_Color_Length ignored. False for
+   --  none or transparent.
+   function Legacy_Color (Value : String; Result : out Color_Value) return Boolean
+   is
+      First : Natural := Value'First;
+      Last  : Natural := Value'Last;
+      Name  : Named_Color;
+      --  Room for the digits and what pads them to a multiple of three.
+      Buf   : String (1 .. Max_Legacy_Color_Length + 2);
+      N     : Natural := 0;
+
+      procedure Put (C : Character) is
+      begin
+         if N < Max_Legacy_Color_Length then
+            N := N + 1;
+            Buf (N) := C;
+         end if;
+      end Put;
+   begin
+      Result := Default_Color;
+      if Value'Length = 0 then
+         return False;
+      end if;
+      while First <= Last and then Is_HTML_Space (Value (First)) loop
+         First := First + 1;
+      end loop;
+      while Last >= First and then Is_HTML_Space (Value (Last)) loop
+         Last := Last - 1;
+      end loop;
+
+      declare
+         T : String renames Value (First .. Last);
+      begin
+         if T'Length = 11 and then Lower (T) = "transparent" then
+            return False;
+         end if;
+         if T'Length in 3 .. 20
+           and then Adi.CSS_Styles.Parse_Named_Color (T, Name)
+           and then Name not in Transparent | Inherit | Current_Color
+         then
+            Result := C (Name);
+            return True;
+         end if;
+         if T'Length = 4 and then T (T'First) = '#'
+           and then (for all K in T'First + 1 .. T'Last => Is_Hex (T (K)))
+         then
+            Result := RGB (Hex_Digit (T (T'First + 1)) * 17,
+                           Hex_Digit (T (T'First + 2)) * 17,
+                           Hex_Digit (T (T'First + 3)) * 17);
+            return True;
+         end if;
+
+         --  A code point past U+FFFF is two zeros, any other non-ASCII
+         --  one is one non-digit, so one zero.
+         for K in T'Range loop
+            exit when N >= Max_Legacy_Color_Length;
+            declare
+               B : constant Natural := Character'Pos (T (K));
+            begin
+               if B < 16#80# then
+                  Put (T (K));
+               elsif B in 16#F0# .. 16#F7# then
+                  Put ('0');
+                  Put ('0');
+               elsif B not in 16#80# .. 16#BF# then
+                  Put ('0');
+               end if;
+            end;
+         end loop;
+      end;
+
+      declare
+         Start : Positive := 1;
+      begin
+         if N >= 1 and then Buf (1) = '#' then
+            Start := 2;
+         end if;
+         for K in Start .. N loop
+            if not Is_Hex (Buf (K)) then
+               Buf (K) := '0';
+            end if;
+         end loop;
+         while N - Start + 1 = 0 or else (N - Start + 1) mod 3 /= 0 loop
+            N := N + 1;
+            Buf (N) := '0';
+         end loop;
+
+         declare
+            Len  : constant Positive := (N - Start + 1) / 3;
+            Skip : Natural := Natural'Max (0, Len - 8);
+            Keep : Natural;
+
+            function Component (Index : Natural) return Natural is
+               From : constant Positive := Start + Index * Len + Skip;
+               V    : Natural := 0;
+            begin
+               for K in From .. From + Keep - 1 loop
+                  V := V * 16 + Hex_Digit (Buf (K));
+               end loop;
+               return V;
+            end Component;
+         begin
+            Keep := Len - Skip;
+            --  Leading zeros common to all three go, while more than two
+            --  digits are left; then two are kept.
+            while Keep > 2
+              and then Buf (Start + Skip) = '0'
+              and then Buf (Start + Len + Skip) = '0'
+              and then Buf (Start + 2 * Len + Skip) = '0'
+            loop
+               Skip := Skip + 1;
+               Keep := Keep - 1;
+            end loop;
+            Keep := Natural'Min (Keep, 2);
+            Result := RGB (Component (0), Component (1), Component (2));
+            return True;
+         end;
+      end;
+   end Legacy_Color;
+
+   --  HTML's rules for parsing a legacy font size (font's size): 1 to 7,
+   --  or relative to 3 with a sign; as the CSS absolute size keywords
+   --  x-small to xxx-large, in pixels.
+   function Legacy_Font_Size (S : String; Size_Px : out Natural) return Boolean is
+      Sizes : constant array (1 .. 7) of Natural := [10, 13, 16, 18, 24, 32, 48];
+      I     : Integer := S'First;
+      Sign  : Character := ' ';
+      V     : Natural := 0;
+   begin
+      Size_Px := 0;
+      while I <= S'Last and then Is_HTML_Space (S (I)) loop
+         I := I + 1;
+      end loop;
+      if I <= S'Last and then S (I) in '+' | '-' then
+         Sign := S (I);
+         I := I + 1;
+      end if;
+      if I > S'Last or else S (I) not in '0' .. '9' then
+         return False;
+      end if;
+      while I <= S'Last and then S (I) in '0' .. '9' loop
+         V := Natural'Min (100, V * 10 + Character'Pos (S (I)) - Character'Pos ('0'));
+         I := I + 1;
+      end loop;
+      declare
+         Level : constant Integer :=
+           (case Sign is when '+' => 3 + V, when '-' => 3 - V, when others => V);
+      begin
+         Size_Px := Sizes (Integer'Max (1, Integer'Min (7, Level)));
+      end;
+      return True;
+   end Legacy_Font_Size;
 
    ---------------------------------------------------------------------------
    --  The document as Adi.HTML_Selectors reads it. Element 1, the parse
@@ -1512,29 +1983,48 @@ package body Adi.Widget.Html_View is
       end;
    end Resolved_Rules;
 
+   --  Which sheets' rules: all, the default sheet's, or the document's.
+   type Rule_Origin is (Any_Origin, Default_Origin, Document_Origin);
+
    --  Hits' rules for Pseudo, normal or !important, merged in order, each
    --  rule's declarations naming a var() settled from Values after the
-   --  rest of it.
+   --  rest of it. Origin comes before specificity, as in CSS: of all of
+   --  them, the default sheet's normal rules give way to the document's,
+   --  and the document's !important ones to the default sheet's.
    function Merged
      (Self      : in out Html_View;
       Hits      : Rule_Index_Vectors.Vector;
       Important : Boolean;
       Values    : Adi.CSS_Parser.Custom_Property_Maps.Map;
-      Pseudo    : Adi.HTML_Selectors.Pseudo_Element := Adi.HTML_Selectors.No_Pseudo)
+      Pseudo    : Adi.HTML_Selectors.Pseudo_Element := Adi.HTML_Selectors.No_Pseudo;
+      Origin    : Rule_Origin := Any_Origin)
       return Rule_Slots
    is
       use type Adi.HTML_Selectors.Pseudo_Element;
       Result : Rule_Slots;
    begin
-      for R of Hits loop
-         if Self.Sheet_Rules (R).Important = Important
-           and then Self.Sheet_Rules (R).Pseudo = Pseudo
-         then
-            Result := Merge (Result, Self.Sheet_Rules (R).Rules);
-            for D of Self.Sheet_Rules (R).Pending loop
-               Result := Merge (Result, Slots_Of (Resolved_Rules (Self, D, Values)));
+      for Pass in 1 .. (if Origin = Any_Origin then 2 else 1) loop
+         declare
+            --  The first pass takes the document's !important rules, or
+            --  the default sheet's normal ones.
+            From : constant Rule_Origin :=
+              (if Origin /= Any_Origin then Origin
+               elsif Important = (Pass = 1) then Document_Origin
+               else Default_Origin);
+         begin
+            for R of Hits loop
+               if Self.Sheet_Rules (R).Important = Important
+                 and then Self.Sheet_Rules (R).Pseudo = Pseudo
+                 and then (if From = Default_Origin then R <= Self.Default_Rule_Last
+                           else R > Self.Default_Rule_Last)
+               then
+                  Result := Merge (Result, Self.Sheet_Rules (R).Rules);
+                  for D of Self.Sheet_Rules (R).Pending loop
+                     Result := Merge (Result, Slots_Of (Resolved_Rules (Self, D, Values)));
+                  end loop;
+               end if;
             end loop;
-         end if;
+         end;
       end loop;
       return Result;
    end Merged;
@@ -1610,11 +2100,14 @@ package body Adi.Widget.Html_View is
          end loop;
       end Take;
 
-      procedure Take_Rules (From : Rule_Index_Vectors.Vector; Important : Boolean) is
+      procedure Take_Rules
+        (From : Rule_Index_Vectors.Vector; Important : Boolean; Origin : Rule_Origin) is
       begin
          for R of From loop
             if Self.Sheet_Rules (R).Important = Important
               and then Self.Sheet_Rules (R).Pseudo = Pseudo
+              and then (if Origin = Default_Origin then R <= Self.Default_Rule_Last
+                        else R > Self.Default_Rule_Last)
             then
                Take (Self.Sheet_Rules (R).Customs);
             end if;
@@ -1774,12 +2267,18 @@ package body Adi.Widget.Html_View is
       Names   : Name_Sets.Set;
       Changed : Boolean := False;
    begin
-      Take_Rules (Extra, False);
-      Take_Rules (Hits, False);
+      --  As the cascade takes declarations: origin first, html's (Extra)
+      --  under the element's.
+      Take_Rules (Extra, False, Default_Origin);
+      Take_Rules (Extra, False, Document_Origin);
+      Take_Rules (Hits, False, Default_Origin);
+      Take_Rules (Hits, False, Document_Origin);
       Take (Inline.Customs);
-      Take_Rules (Extra, True);
-      Take_Rules (Hits, True);
+      Take_Rules (Extra, True, Document_Origin);
+      Take_Rules (Extra, True, Default_Origin);
+      Take_Rules (Hits, True, Document_Origin);
       Take (Inline.Important_Customs);
+      Take_Rules (Hits, True, Default_Origin);
       if Declared.Is_Empty then
          return Parent;
       end if;
@@ -1906,10 +2405,427 @@ package body Adi.Widget.Html_View is
                 Merged (Self, Hits, True, Values, Pseudo)));
    end Pseudo_Rules;
 
+   ---------------------------------------------------------------------------
+   --  Presentational hints: the attributes HTML's rendering section maps
+   --  to CSS, at author level below every rule of the document's sheets.
+   ---------------------------------------------------------------------------
+
+   --  Whether node E is an element named Tag, without copying its name.
+   function Is_Tag (Self : Html_View; E : Natural; Tag : String) return Boolean is
+     (E /= 0 and then Self.Nodes (E).Kind = Element_Node and then Self.Nodes (E).Tag_Name = Tag);
+
+   --  The table whose attributes reach cell Cell: its row's, the row in
+   --  a row group or not; 0 for none.
+   function Table_Of_Cell (Self : Html_View; Cell : Positive) return Natural is
+      P : Natural := Self.Nodes (Cell).Parent;
+   begin
+      if not Is_Tag (Self, P, "tr") then
+         return 0;
+      end if;
+      P := Self.Nodes (P).Parent;
+      if Is_Tag (Self, P, "tbody") or else Is_Tag (Self, P, "thead") or else Is_Tag (Self, P, "tfoot") then
+         P := Self.Nodes (P).Parent;
+      end if;
+      return (if Is_Tag (Self, P, "table") then P else 0);
+   end Table_Of_Cell;
+
+   --  What table Table gives its cells, read once a document.
+   function Cell_Hints (Self : in out Html_View; Table : Positive) return Table_Cell_Hints is
+      Position : constant Table_Hint_Maps.Cursor := Self.Table_Hints.Find (Table);
+      Result   : Table_Cell_Hints;
+   begin
+      if Table_Hint_Maps.Has_Element (Position) then
+         return Table_Hint_Maps.Element (Position);
+      end if;
+      declare
+         Raw     : constant String := To_String (Self.Nodes (Table).Attrs.Raw_Attrs);
+         Found   : Boolean;
+         V       : Natural;
+         Padding : constant String := Find_Attribute (Raw, "cellpadding", Found);
+      begin
+         if Found and then Integer_Attribute (Padding, V) then
+            Result.Padding_Set := True;
+            Result.Padding := Float (V);
+         end if;
+         declare
+            Border : constant String := Find_Attribute (Raw, "border", Found);
+         begin
+            --  A border that is no number is one pixel.
+            if Found then
+               Result.Bordered := (if Integer_Attribute (Border, V) then V > 0 else True);
+            end if;
+         end;
+      end;
+      Self.Table_Hints.Insert (Table, Result);
+      return Result;
+   end Cell_Hints;
+
+   --  Whether an element Tag takes presentational attributes.
+   function Takes_Hints (Self : Html_View; Tag : String) return Boolean is
+     (Tag = "td" or else Tag = "th" or else Tag = "tr" or else Tag = "table"
+      or else Tag = "thead" or else Tag = "tbody" or else Tag = "tfoot"
+      or else Tag = "div" or else Tag = "p" or else Tag = "img" or else Tag = "hr"
+      or else Tag = "font" or else Tag = "body"
+      or else (Tag'Length = 2 and then Tag (Tag'First) = 'h' and then Tag (Tag'Last) in '1' .. '6')
+      or else (Tag = "a" and then Opt_Text_Color.Is_Set (Self.Link_Color)));
+
+   --  Presentational_Hints, below, for an element Tag that takes them.
+   procedure Attribute_Hints
+     (Self      : in out Html_View;
+      Element   : Positive;
+      Tag       : String;
+      Hints     : out Rule_Slots;
+      Align     : out Descendant_Align;
+      Has_Align : out Boolean)
+   with No_Inline
+   is
+      Raw  : constant String := To_String (Self.Nodes (Element).Attrs.Raw_Attrs);
+      Cell : constant Boolean := Tag = "td" or else Tag = "th";
+      R    : Style_Rules;
+      Any  : Boolean := False;
+
+      function Is_Heading return Boolean is
+        (Tag'Length = 2 and then Tag (Tag'First) = 'h' and then Tag (Tag'Last) in '1' .. '6');
+
+      function Is_Table_Part return Boolean is
+        (Cell or else Tag = "tr" or else Tag = "thead" or else Tag = "tbody"
+         or else Tag = "tfoot");
+
+      procedure Color_Hint (Name : String; Background : Boolean) is
+         Found : Boolean;
+         Text  : constant String := Find_Attribute (Raw, Name, Found);
+         Col   : Color_Value;
+      begin
+         if Found and then Legacy_Color (Text, Col) then
+            if Background then
+               R.Background_Color := Set_Bg (Col);
+            else
+               R.Color := Set (Col);
+            end if;
+            Any := True;
+         end if;
+      end Color_Hint;
+
+      procedure Size_Hint
+        (Name : String; Target : in out Opt_Size.Optional; Nonzero : Boolean := False)
+      is
+         Found : Boolean;
+         Text  : constant String := Find_Attribute (Raw, Name, Found);
+         D     : constant Opt_Size.Optional :=
+           (if Found then Dimension_Attribute (Text, Nonzero) else Opt_Size.Unset);
+      begin
+         if Opt_Size.Is_Set (D) then
+            Target := D;
+            Any := True;
+         end if;
+      end Size_Hint;
+
+      --  A dimension attribute as two margins.
+      procedure Margin_Hint (Name : String; Side_1, Side_2 : Edge) is
+         Found : Boolean;
+         Text  : constant String := Find_Attribute (Raw, Name, Found);
+         D     : constant Opt_Size.Optional :=
+           (if Found then Dimension_Attribute (Text) else Opt_Size.Unset);
+      begin
+         if Opt_Size.Is_Set (D) then
+            R.Margin (Side_1) := Set_Margin_Side (D.Value.Size);
+            R.Margin (Side_2) := Set_Margin_Side (D.Value.Size);
+            Any := True;
+         end if;
+      end Margin_Hint;
+
+      --  align as text-align: center also as middle, and absmiddle, on
+      --  table parts; descendants aligned with it when Descendants.
+      procedure Text_Align_Hint (Value : String; Descendants : Boolean) is
+         V    : constant String := Lower (Value);
+         Text : Text_Align_Value;
+         Kind : Descendant_Align;
+      begin
+         if V = "left" then
+            Text := Text_Left;
+            Kind := Align_Left;
+         elsif V = "right" then
+            Text := Text_Right;
+            Kind := Align_Right;
+         elsif V = "center" or else (V = "middle" and then Descendants) then
+            Text := Text_Center;
+            Kind := Align_Center;
+         elsif V = "justify" then
+            Text := Text_Justify;
+            Kind := Align_Left;
+         elsif V = "absmiddle" and then Is_Table_Part then
+            Text := Text_Center;
+            Kind := Align_None;
+         else
+            return;
+         end if;
+         R.Text_Align := Opt_Text_Align.Val (Text);
+         Any := True;
+         if Descendants then
+            Align := Kind;
+         end if;
+      end Text_Align_Hint;
+
+      procedure Valign_Hint is
+         Found : Boolean;
+         V     : constant String := Lower (Find_Attribute (Raw, "valign", Found));
+      begin
+         if V = "top" then
+            R.Vertical_Align := Opt_Vertical_Align.Val (VA_Top);
+         elsif V = "middle" then
+            R.Vertical_Align := Opt_Vertical_Align.Val (VA_Middle);
+         elsif V = "bottom" then
+            R.Vertical_Align := Opt_Vertical_Align.Val (VA_Bottom);
+         elsif V = "baseline" then
+            R.Vertical_Align := Opt_Vertical_Align.Val (VA_Baseline);
+         else
+            return;
+         end if;
+         Any := True;
+      end Valign_Hint;
+
+      procedure Image_Align_Hint (Value : String) is
+         V : constant String := Lower (Value);
+      begin
+         if V = "left" then
+            R.Float_Mode := Opt_Float.Val (Float_Left);
+         elsif V = "right" then
+            R.Float_Mode := Opt_Float.Val (Float_Right);
+         elsif V = "top" then
+            R.Vertical_Align := Opt_Vertical_Align.Val (VA_Top);
+         elsif V = "texttop" then
+            R.Vertical_Align := Opt_Vertical_Align.Val (VA_Text_Top);
+         elsif V = "middle" or else V = "center" or else V = "absmiddle"
+           or else V = "abscenter"
+         then
+            R.Vertical_Align := Opt_Vertical_Align.Val (VA_Middle);
+         elsif V = "bottom" then
+            R.Vertical_Align := Opt_Vertical_Align.Val (VA_Bottom);
+         elsif V = "baseline" then
+            R.Vertical_Align := Opt_Vertical_Align.Val (VA_Baseline);
+         else
+            return;
+         end if;
+         Any := True;
+      end Image_Align_Hint;
+
+      procedure Table_Hints (Align_Text : String) is
+         Found : Boolean;
+         V     : Natural;
+         A     : constant String := Lower (Align_Text);
+      begin
+         Color_Hint ("bgcolor", Background => True);
+         Size_Hint ("width", R.Width, Nonzero => True);
+         Size_Hint ("height", R.Height);
+         if A = "left" then
+            R.Float_Mode := Opt_Float.Val (Float_Left);
+            Any := True;
+         elsif A = "right" then
+            R.Float_Mode := Opt_Float.Val (Float_Right);
+            Any := True;
+         elsif A = "center" then
+            R.Margin (Left) := Opt_Margin.Val (Auto_Margin);
+            R.Margin (Right) := Opt_Margin.Val (Auto_Margin);
+            Any := True;
+         end if;
+         declare
+            Border : constant String := Find_Attribute (Raw, "border", Found);
+         begin
+            if Found then
+               if not Integer_Attribute (Border, V) then
+                  V := 1;
+               end if;
+               if V > 0 then
+                  R.Border_Width := Set (Border_Width (Px (V)));
+                  R.Border_Style := Set (Border_Style (Outset));
+                  R.Border_Color := Set (Border_Color (C (Gray)));
+                  Any := True;
+               end if;
+            end if;
+         end;
+      end Table_Hints;
+
+      procedure Font_Hints is
+         Found : Boolean;
+         Size  : Natural;
+      begin
+         Color_Hint ("color", Background => False);
+         declare
+            Face : constant String := Find_Attribute (Raw, "face", Found);
+         begin
+            if Found and then Face'Length > 0 then
+               R.Font_Family := Set_Font_Family (Face);
+               Any := True;
+            end if;
+         end;
+         declare
+            Text : constant String := Find_Attribute (Raw, "size", Found);
+         begin
+            if Found and then Legacy_Font_Size (Text, Size) then
+               R.Font_Size := Set_Font (Px (Size));
+               Any := True;
+            end if;
+         end;
+      end Font_Hints;
+
+      procedure Cell_Table_Hints is
+         Table : constant Natural :=
+           (if Self.Has_Cell_Hints then Table_Of_Cell (Self, Element) else 0);
+      begin
+         if Table = 0 then
+            return;
+         end if;
+         declare
+            T : constant Table_Cell_Hints := Cell_Hints (Self, Table);
+         begin
+            if T.Padding_Set then
+               R.Padding := Set (CSS_Box (Px (T.Padding)));
+               Any := True;
+            end if;
+            if T.Bordered then
+               R.Border_Width := Set (Border_Width (Px (1)));
+               R.Border_Style := Set (Border_Style (Inset));
+               R.Border_Color := Set (Border_Color (C (Gray)));
+               Any := True;
+            end if;
+         end;
+      end Cell_Table_Hints;
+   begin
+      Hints := Slots_Of (Empty_Style);
+      Align := Align_None;
+      Has_Align := False;
+
+      if Tag = "a" then
+         if Opt_Text_Color.Is_Set (Self.Link_Color) and then Raw'Length > 0 then
+            declare
+               Found  : Boolean;
+               Unused : constant String := Find_Attribute (Raw, "href", Found);
+               pragma Unreferenced (Unused);
+            begin
+               if Found then
+                  R.Color := Self.Link_Color;
+                  Hints := Slots_Of (R);
+               end if;
+            end;
+         end if;
+         return;
+      end if;
+
+      if Cell then
+         --  The table's first: the cell's own attributes come after.
+         Cell_Table_Hints;
+      end if;
+
+      if Raw'Length = 0 then
+         if Any then
+            Hints := Slots_Of (R);
+         end if;
+         return;
+      end if;
+
+      declare
+         Align_Text : constant String := Find_Attribute (Raw, "align", Has_Align);
+      begin
+         if Tag = "body" then
+            Color_Hint ("bgcolor", Background => True);
+            Color_Hint ("text", Background => False);
+         elsif Tag = "table" then
+            Table_Hints (Align_Text);
+         elsif Is_Table_Part then
+            Color_Hint ("bgcolor", Background => True);
+            if Has_Align then
+               Text_Align_Hint (Align_Text, Descendants => True);
+            end if;
+            Valign_Hint;
+            if not Cell then
+               Size_Hint ("height", R.Height);
+            else
+               Size_Hint ("width", R.Width, Nonzero => True);
+               Size_Hint ("height", R.Height, Nonzero => True);
+               declare
+                  Found  : Boolean;
+                  Unused : constant String := Find_Attribute (Raw, "nowrap", Found);
+                  pragma Unreferenced (Unused);
+               begin
+                  if Found then
+                     --  In quirks mode, not with a width in pixels.
+                     R.White_Space :=
+                       (if Self.Mode = Quirks and then Opt_Size.Is_Set (R.Width)
+                          and then R.Width.Value.Size.Unit = Px
+                        then Set (WS_Normal) else Set (WS_Nowrap));
+                     Any := True;
+                  end if;
+               end;
+            end if;
+         elsif Tag = "div" then
+            if Has_Align then
+               Text_Align_Hint (Align_Text, Descendants => True);
+            end if;
+         elsif Tag = "p" or else Is_Heading then
+            if Has_Align then
+               Text_Align_Hint (Align_Text, Descendants => False);
+            end if;
+         elsif Tag = "img" then
+            Size_Hint ("width", R.Width);
+            Size_Hint ("height", R.Height);
+            if Has_Align then
+               Image_Align_Hint (Align_Text);
+            end if;
+            Margin_Hint ("hspace", Left, Right);
+            Margin_Hint ("vspace", Top, Bottom);
+         elsif Tag = "hr" then
+            Size_Hint ("width", R.Width);
+         elsif Tag = "font" then
+            Font_Hints;
+         end if;
+      end;
+
+      if Any then
+         Hints := Slots_Of (R);
+      end if;
+   end Attribute_Hints;
+
+   --  Element's presentational hints; how it aligns its descendants'
+   --  boxes, Align_None for as its parent does; and whether it has an
+   --  align attribute, which keeps its own box from its ancestors'.
+   procedure Presentational_Hints
+     (Self      : in out Html_View;
+      Element   : Positive;
+      Hints     : out Rule_Slots;
+      Align     : out Descendant_Align;
+      Has_Align : out Boolean)
+   is
+      Tag   : constant String := To_String (Self.Nodes (Element).Tag_Name);
+      Empty : Rule_Slots;
+   begin
+      if Takes_Hints (Self, Tag) then
+         Attribute_Hints (Self, Element, Tag, Hints, Align, Has_Align);
+      else
+         Hints := Empty;
+         Align := (if Tag = "center" then Align_Center else Align_None);
+         Has_Align := False;
+      end if;
+   end Presentational_Hints;
+
    --  An element's rules: its tag's defaults, then presentational
    --  attributes, then the sheet in cascade order, then its style
    --  attribute.
    procedure Ensure_Cascade (Self : in out Html_View; Element : Positive);
+
+   --  The background html's own rules give, for the canvas.
+   procedure Note_Html_Background
+     (Self      : in out Html_View;
+      Html_Hits : Rule_Index_Vectors.Vector;
+      Values    : Adi.CSS_Parser.Custom_Property_Maps.Map)
+   with No_Inline
+   is
+      Html : constant Style_Rules :=
+        Rules_Of (Merge (Merged (Self, Html_Hits, False, Values),
+                         Merged (Self, Html_Hits, True, Values)));
+   begin
+      Self.Html_Background := Html.Background_Color;
+      Self.Html_Background_Image := Html.Background_Image;
+   end Note_Html_Background;
 
    --  An element's rules: its tag's defaults, then presentational
    --  attributes, then the sheet in cascade order, then its style
@@ -1931,32 +2847,6 @@ package body Adi.Widget.Html_View is
             L := Merge (L, Override);
          end if;
       end Add;
-
-      --  The tag's defaults; img, table and cell width/height sit with
-      --  them, below every stylesheet rule.
-      function Element_Default_Slots return Rule_Slots is
-      begin
-         if Tag = "img" or else Tag = "table" or else Tag = "td" or else Tag = "th" then
-            declare
-               W : constant Opt_Size.Optional :=
-                 Dimension_Attribute (To_String (Attrs.Width_Attr));
-               H : constant Opt_Size.Optional :=
-                 Dimension_Attribute (To_String (Attrs.Height_Attr));
-               Result : Style_Rules := Tag_Default_Style (Tag);
-            begin
-               if Opt_Size.Is_Set (W) or else Opt_Size.Is_Set (H) then
-                  if Opt_Size.Is_Set (W) then
-                     Result.Width := W;
-                  end if;
-                  if Opt_Size.Is_Set (H) then
-                     Result.Height := H;
-                  end if;
-                  return Slots_Of (Result);
-               end if;
-            end;
-         end if;
-         return Tag_Default_Slots (Tag);
-      end Element_Default_Slots;
 
       procedure Add_Settled
         (L : in out Rule_Slots;
@@ -1985,7 +2875,9 @@ package body Adi.Widget.Html_View is
               Values_Ref (Self, Customs).Element.all;
             Rules   : constant Style_Rules := Pseudo_Rules (Self, Hits, Pseudo, Values);
          begin
-            return (Valid => True, Customs => Customs, Rules => Rules);
+            return (Valid => True, Customs => Customs, Rules => Rules,
+                    Align => Self.Cascades (Parent).Align,
+                    Aligned_By => Self.Cascades (Parent).Align);
          end;
       end if;
 
@@ -2002,30 +2894,34 @@ package body Adi.Widget.Html_View is
             Customs   : constant Natural := Custom_Set_Of (Self, 0, Body_Hits, Html_Hits, Inline);
             Values    : Adi.CSS_Parser.Custom_Property_Maps.Map renames
               Values_Ref (Self, Customs).Element.all;
-            Html_Normal : constant Rule_Slots := Merged (Self, Html_Hits, False, Values);
-            Body_Normal : constant Rule_Slots := Merged (Self, Body_Hits, False, Values);
-            Html_Strong : constant Rule_Slots := Merged (Self, Html_Hits, True, Values);
-            Body_Strong : constant Rule_Slots := Merged (Self, Body_Hits, True, Values);
+            L : Rule_Slots := Tag_Default_Slots ("body");
          begin
+            Note_Html_Background (Self, Html_Hits, Values);
+            --  html's rules under body's, as a parent's values under its
+            --  child's; each by origin first: the default sheet's, the
+            --  document's, the style attribute, then the !important ones
+            --  the other way.
+            Add (L, Merged (Self, Html_Hits, False, Values));
+            Add (L, Merged (Self, Body_Hits, False, Values));
+            Add (L, Inline.Rules);
+            Add_Settled (L, Inline.Pending, Values);
+            Add (L, Merged (Self, Html_Hits, True, Values));
+            Add (L, Merged (Self, Body_Hits, True, Values, Origin => Document_Origin));
+            Add (L, Inline.Important);
+            Add_Settled (L, Inline.Important_Pending, Values);
+            Add (L, Merged (Self, Body_Hits, True, Values, Origin => Default_Origin));
             return
-              (Valid   => True,
-               Customs => Customs,
-               Rules   =>
-                 Rules_Of
-                   (Merge
-                      (Merge
-                         (Merge
-                            (Merge (Merge (Merge (Tag_Default_Slots ("body"), Html_Normal),
-                                           Body_Normal),
-                                    Merge (Inline.Rules, Settled (Self, Inline.Pending, Values))),
-                             Html_Strong),
-                          Body_Strong),
-                       Merge (Inline.Important, Settled (Self, Inline.Important_Pending, Values)))));
+              (Valid      => True,
+               Customs    => Customs,
+               Rules      => Rules_Of (L),
+               Align      => Align_None,
+               Aligned_By => Align_None);
          end;
       end if;
 
-      --  The style attribute over the sheet, the sheet's !important over
-      --  both, and the attribute's own !important over everything.
+      --  The default sheet, presentational hints, the document's sheets,
+      --  the style attribute; then the !important ones: the sheets', the
+      --  attribute's, the default sheet's.
       declare
          Hits    : constant Rule_Index_Vectors.Vector :=
            Matching_Rules (Self, Element, Self.Element_Index);
@@ -2037,15 +2933,60 @@ package body Adi.Widget.Html_View is
                        Hits, No_Hits, Inline);
          Values  : Adi.CSS_Parser.Custom_Property_Maps.Map renames
            Values_Ref (Self, Customs).Element.all;
-         L : Rule_Slots := Element_Default_Slots;
+         --  A row is middle-aligned directly in a table; in a row group
+         --  it takes the group's, as cells take the row's.
+         L : Rule_Slots :=
+           (if Tag = "tr" and then not Is_Tag (Self, Parent, "table") then Tag_Default_Slots ("div")
+            else Tag_Default_Slots (Tag, Quirks => Self.Mode = Quirks));
+         Hints     : Rule_Slots;
+         Own       : Descendant_Align;
+         Has_Align : Boolean;
+         Inherited : constant Descendant_Align :=
+           (if Parent = 0 then Align_None else Self.Cascades (Parent).Align);
+         --  A text-align named by the document, the style attribute or a
+         --  default !important rule: above where Own comes from, the tag
+         --  (center, with the default sheet) or the hints.
+         Above     : Boolean := False;
+
+         procedure Over (S : Rule_Slots) is
+         begin
+            if Slot_Count (S) > 0 then
+               Above := Above or else Set_Properties (S) (Prop_Text_Align);
+               L := Merge (L, S);
+            end if;
+         end Over;
       begin
-         Add (L, Merged (Self, Hits, False, Values));
-         Add (L, Inline.Rules);
-         Add_Settled (L, Inline.Pending, Values);
-         Add (L, Merged (Self, Hits, True, Values));
-         Add (L, Inline.Important);
-         Add_Settled (L, Inline.Important_Pending, Values);
-         return (Valid => True, Rules => Rules_Of (L), Customs => Customs);
+         Presentational_Hints (Self, Element, Hints, Own, Has_Align);
+         --  The default sheet stands with the tag defaults: a text-align of
+         --  its own on center leaves center's alignment.
+         Add (L, Merged (Self, Hits, False, Values, Origin => Default_Origin));
+         Add (L, Hints);
+         Over (Merged (Self, Hits, False, Values, Origin => Document_Origin));
+         Over (Inline.Rules);
+         if not Inline.Pending.Is_Empty then
+            Over (Settled (Self, Inline.Pending, Values));
+         end if;
+         Over (Merged (Self, Hits, True, Values, Origin => Document_Origin));
+         Over (Inline.Important);
+         if not Inline.Important_Pending.Is_Empty then
+            Over (Settled (Self, Inline.Important_Pending, Values));
+         end if;
+         Over (Merged (Self, Hits, True, Values, Origin => Default_Origin));
+         declare
+            Rules : constant Style_Rules := Rules_Of (L);
+         begin
+            --  The alignment travels with text-align, as browsers carry
+            --  it: a text-align of the element's own ends it, and one of
+            --  a rule overrides the element's own alignment.
+            return (Valid      => True,
+                    Rules      => Rules,
+                    Customs    => Customs,
+                    Align      =>
+                      (if Own /= Align_None and then not Above then Own
+                       elsif Opt_Text_Align.Is_Set (Rules.Text_Align) then Align_None
+                       else Inherited),
+                    Aligned_By => (if Has_Align then Align_None else Inherited));
+         end;
       end;
    end Compute_Cascade_Rules;
 
@@ -2086,7 +3027,7 @@ package body Adi.Widget.Html_View is
               (Ada.Containers.Count_Type'Max (Self.Nodes.Length, 2 * Self.Cascades.Capacity));
          end if;
          while Self.Cascades.Length < Self.Nodes.Length loop
-            Self.Cascades.Append (Cascade_Entry'(Valid => False, Rules => <>, Customs => 0));
+            Self.Cascades.Append (Cascade_Entry'(Valid => False, Rules => <>, Customs => 0, others => <>));
          end loop;
       end if;
 
@@ -2124,6 +3065,15 @@ package body Adi.Widget.Html_View is
       Ensure_Cascade (Self, Element);
       return Self.Cascades (Element).Rules;
    end Element_Cascade_Rules;
+
+   --  How Element's ancestors align its box.
+   function Aligned_By
+     (Self    : in out Html_View;
+      Element : Positive) return Descendant_Align is
+   begin
+      Ensure_Cascade (Self, Element);
+      return Self.Cascades (Element).Aligned_By;
+   end Aligned_By;
 
    function Resolve_Element_Style
      (Rules      : Style_Rules;
@@ -2310,11 +3260,11 @@ package body Adi.Widget.Html_View is
      (Self     : in out Html_View;
       CSS_Text : String) is
    begin
-      if Length (Self.Default_CSS) = 0 then
+      if Length (Self.Default_Closed) = 0 then
          Load_Sheets (Self, CSS_Text, CSS_Text);
       else
          declare
-            Combined : Unbounded_String := Self.Default_CSS;
+            Combined : Unbounded_String := Self.Default_Closed;
          begin
             Append (Combined, ASCII.LF);
             Append (Combined, CSS_Text);
@@ -2331,6 +3281,7 @@ package body Adi.Widget.Html_View is
       Started : constant Adi.Clock.Time := Adi.Clock.Now;
       Success : Boolean := True;
       View : constant Adi.CSS_Media.Viewport := Media_Viewport (Self);
+      Default_Count : Natural := 0;
    begin
       --  Anything that rebuilds the document invalidates a layout of
       --  the previous one.
@@ -2355,7 +3306,35 @@ package body Adi.Widget.Html_View is
       Self.Cascades.Clear;
       Self.Generated_Current := False;
       Reset_Custom_Sets (Self);
+      Self.Default_Rule_Last := 0;
+      --  The default sheet leads Combined, closed: its rules are the
+      --  first Default_Count written, counted again only when its text
+      --  or its media queries' answers change.
+      if Length (Self.Default_Closed) > 0 then
+         declare
+            Answers : constant String := Adi.CSS_Media.Answers (Self.Default_Queries, View);
+         begin
+            if not Self.Default_Counted or else Self.Default_Answers /= Answers then
+               declare
+                  Default_Sheet : Adi.CSS_Parser.Rule_Sheet;
+                  Default_Ok    : Boolean;
+               begin
+                  Adi.CSS_Parser.Load_Rules
+                    (Default_Sheet,
+                     Adi.CSS_Media.Apply (To_String (Self.Default_Closed), View),
+                     Default_Ok, Report => False);
+                  Self.Default_Count := Adi.CSS_Parser.Written_Count (Default_Sheet);
+                  Self.Default_Answers := To_Unbounded_String (Answers);
+                  Self.Default_Counted := True;
+               end;
+            end if;
+            Default_Count := Self.Default_Count;
+         end;
+      end if;
       for I in 1 .. Adi.CSS_Parser.Written_Count (Self.CSS_Sheet) loop
+         if I = Default_Count + 1 then
+            Self.Default_Rule_Last := Natural (Self.Sheet_Rules.Length);
+         end if;
          declare
             Sel : Adi.HTML_Selectors.Selector;
          begin
@@ -2429,6 +3408,10 @@ package body Adi.Widget.Html_View is
             end if;
          end;
       end loop;
+
+      if Adi.CSS_Parser.Written_Count (Self.CSS_Sheet) <= Default_Count then
+         Self.Default_Rule_Last := Natural (Self.Sheet_Rules.Length);
+      end if;
 
       Self.Stats.Style_Time := Since (Started);
       Self.Stats.Sheet_Rules := Natural (Self.Sheet_Rules.Length);
@@ -2606,6 +3589,14 @@ package body Adi.Widget.Html_View is
       Self.Active_Node := 0;
       Self.Pressed_Summary := 0;
       Self.Details.Clear;
+      --  An empty source is no document, in no quirks, as after Clear.
+      Self.Mode :=
+        (if Self.Quirks_Detection and then Source'Length > 0 then Document_Mode_Of (Source)
+         else No_Quirks);
+      Self.Has_Cell_Hints := False;
+      Self.Body_Element := 0;
+      Self.Link_Color := Opt_Text_Color.Unset;
+      Self.Table_Hints.Clear;
 
       Self.Nodes.Append
         (New_Item =>
@@ -3000,6 +3991,21 @@ package body Adi.Widget.Html_View is
                                     if not Is_Self_Closing (Raw_Tag, Name) then
                                        Stack.Append (New_Item => Natural (New_Node_Idx));
                                     end if;
+                                    if Name = "body" and then Self.Body_Element = 0 then
+                                       Self.Body_Element := New_Node_Idx;
+                                    elsif Name = "table" and then not Self.Has_Cell_Hints then
+                                       declare
+                                          Raw : constant String := To_String (Attrs.Raw_Attrs);
+                                          Padded, Bordered : Boolean;
+                                          Unused_P : constant String :=
+                                            Find_Attribute (Raw, "cellpadding", Padded);
+                                          Unused_B : constant String :=
+                                            Find_Attribute (Raw, "border", Bordered);
+                                          pragma Unreferenced (Unused_P, Unused_B);
+                                       begin
+                                          Self.Has_Cell_Hints := Padded or else Bordered;
+                                       end;
+                                    end if;
                                  elsif not Is_Self_Closing (Raw_Tag, Name) then
                                     Unopened.Append (To_Unbounded_String (Name));
                                  end if;
@@ -3039,6 +4045,21 @@ package body Adi.Widget.Html_View is
             Flush_Text (Source'Last);
          end if;
       end;
+
+      --  The body's link attribute colours every link.
+      if Self.Body_Element /= 0 then
+         declare
+            Found : Boolean;
+            Text  : constant String :=
+              Find_Attribute
+                (To_String (Self.Nodes (Self.Body_Element).Attrs.Raw_Attrs), "link", Found);
+            Col   : Color_Value;
+         begin
+            if Found and then Legacy_Color (Text, Col) then
+               Self.Link_Color := Set (Col);
+            end if;
+         end;
+      end if;
 
       Find_Details (Self);
       Load_Combined_CSS (Self, To_String (CSS_Buffer));
@@ -4327,6 +5348,9 @@ package body Adi.Widget.Html_View is
       Document_Style   : Resolved_Style;
       --  The item painting body's background over the canvas, or 0.
       Canvas_Index     : Natural := 0;
+      --  The body element whose background the canvas took, or 0: its
+      --  own box paints none.
+      Canvas_Body      : Natural := 0;
       Flow_Items       : Natural := 0;
 
       List_Stack : List_Context_Vectors.Vector;
@@ -4635,7 +5659,8 @@ package body Adi.Widget.Html_View is
          Set      : out Boolean;
          W        : out Pixel_Type;
          Fit_Min  : Pixel_Type := -1.0;
-         Fit_Max  : Pixel_Type := -1.0)
+         Fit_Max  : Pixel_Type := -1.0;
+         Aligned  : Descendant_Align := Align_None)
       is
          Normal : constant Boolean := Flow.Sizing = Normal_Sizing;
          Pct_Of : constant Pixel_Type := (if Normal then Of_W else 0.0);
@@ -4662,6 +5687,20 @@ package body Adi.Widget.Html_View is
                if Free > 0.0 then
                   Margins.Left := Margins.Left
                     + (if Style.Margin (Right).Kind = Auto then Free / 2.0 else Free);
+               end if;
+            end;
+
+         --  A box narrower than its room, without auto margins, sits
+         --  where an ancestor's align attribute or center puts it.
+         elsif Set and then Normal and then Aligned in Align_Center | Align_Right
+           and then Style.Margin (Right).Kind /= Auto
+         then
+            declare
+               Free : constant Pixel_Type := Avail - W - Margins.Left - Margins.Right;
+            begin
+               if Free > 0.0 then
+                  Margins.Left := Margins.Left
+                    + (if Aligned = Align_Center then Free / 2.0 else Free);
                end if;
             end;
          end if;
@@ -5811,7 +6850,7 @@ package body Adi.Widget.Html_View is
          end;
       end Clear_Floats;
 
-      procedure Add_Horizontal_Rule (Style : Resolved_Style) is
+      procedure Add_Horizontal_Rule (Style : Resolved_Style; Aligned : Descendant_Align) is
          Margin_Edges : Edge_Pixels :=
            Resolve_Margin_Edges (Style.Margin, Style, Block_Width);
          Rule_H : Pixel_Type := 1.0;
@@ -5820,7 +6859,8 @@ package body Adi.Widget.Html_View is
          Rule_Geom : Rectangle;
       begin
          Size_Block_Width
-           (Style, Block_Width, Block_Width, 0.0, Margin_Edges, Sized, Rule_W);
+           (Style, Block_Width, Block_Width, 0.0, Margin_Edges, Sized, Rule_W,
+            Aligned => Aligned);
 
          if Has_Line_Content or else Pending_Space then
             New_Line;
@@ -8698,7 +9738,8 @@ package body Adi.Widget.Html_View is
                Size_Block_Width
                  (Style, Outer_Right - Outer_Left,
                   Local_Container_W, Inset_Edges.Left + Inset_Edges.Right,
-                  Margin_Edges, Box_W_Set, Box_W, E.Fit_Min, E.Fit_Max);
+                  Margin_Edges, Box_W_Set, Box_W, E.Fit_Min, E.Fit_Max,
+                  Aligned_By (Self, Node_Index));
                --  Too wide for the room beside the
                --  floats: lower, where it fits.
                if E.New_Context and then Box_W_Set
@@ -8726,7 +9767,8 @@ package body Adi.Widget.Html_View is
                        (Style, Outer_Right - Outer_Left,
                         Local_Container_W,
                         Inset_Edges.Left + Inset_Edges.Right,
-                        Margin_Edges, Box_W_Set, Box_W, E.Fit_Min, E.Fit_Max);
+                        Margin_Edges, Box_W_Set, Box_W, E.Fit_Min, E.Fit_Max,
+                        Aligned_By (Self, Node_Index));
                   end;
                end if;
             end;
@@ -8763,7 +9805,7 @@ package body Adi.Widget.Html_View is
                Box_Style : Resolved_Style := Panel_Style (Style, Border_Px);
             begin
                --  body's background is the canvas's.
-               if Node_Index = 1 then
+               if Node_Index = 1 or else Node_Index = Canvas_Body then
                   Box_Style.Background_Color := Default_Background;
                   Box_Style.Background_Image := Default_Background_Image;
                end if;
@@ -9260,7 +10302,7 @@ package body Adi.Widget.Html_View is
                end;
 
             elsif Tag = "hr" then
-               Add_Horizontal_Rule (Style);
+               Add_Horizontal_Rule (Style, Aligned_By (Self, Node_Index));
 
             else
                --  A flex or grid item is a block whatever its tag,
@@ -9675,24 +10717,60 @@ package body Adi.Widget.Html_View is
       Current_Line_Align := Document_Style.Text_Align;
 
       if Natural (Self.Nodes.Length) > 0 then
-         --  body's background paints the whole canvas, behind everything.
-         if Document_Style.Background_Color /= Default_Background
-           or else Document_Style.Background_Image /= Default_Background_Image
-         then
-            declare
-               Canvas : Resolved_Style;
-               It     : Item := Make_Panel (Any_Part, (0.0, 0.0, 0.0, 0.0), 0);
-            begin
-               Canvas.Background_Color := Document_Style.Background_Color;
-               Canvas.Background_Image := Document_Style.Background_Image;
-               Canvas.Opacity := Document_Style.Opacity;
-               Canvas.Visibility := Document_Style.Visibility;
-               It.Has_Style_Override := True;
-               It.Style_Override := Intern (Canvas);
-               Result.Items.Append (It);
-               Canvas_Index := Natural (Result.Items.Last_Index);
-            end;
-         end if;
+         --  The canvas, behind everything, takes html's background; else
+         --  the body element's, which then paints none of its own. Without
+         --  a body element, the root (html and body rules) is the body.
+         declare
+            function Painted (S : Resolved_Style) return Boolean is
+              (S.Background_Color /= Default_Background
+               or else S.Background_Image /= Default_Background_Image);
+            From : Resolved_Style := Document_Style;
+         begin
+            if Self.Body_Element /= 0 then
+               if Opt_Bg_Color.Is_Set (Self.Html_Background)
+                 or else Opt_Bg_Image.Is_Set (Self.Html_Background_Image)
+               then
+                  declare
+                     Html : constant Resolved_Style :=
+                       Resolve_Element_Style
+                         ((Background_Color => Self.Html_Background,
+                           Background_Image => Self.Html_Background_Image,
+                           others           => <>),
+                          Text_Part_Style, True);
+                  begin
+                     From.Background_Color := Html.Background_Color;
+                     From.Background_Image := Html.Background_Image;
+                  end;
+               else
+                  declare
+                     Body_Style : constant Resolved_Style :=
+                       Resolve_Element_Style
+                         (Element_Cascade_Rules (Self, Self.Body_Element), Document_Style, True);
+                  begin
+                     From.Background_Color := Body_Style.Background_Color;
+                     From.Background_Image := Body_Style.Background_Image;
+                     if Painted (Body_Style) then
+                        Canvas_Body := Self.Body_Element;
+                     end if;
+                  end;
+               end if;
+            end if;
+            if Painted (From) then
+               declare
+                  Canvas : Resolved_Style;
+                  It     : Item := Make_Panel (Any_Part, (0.0, 0.0, 0.0, 0.0), 0);
+               begin
+                  Canvas.Background_Color := From.Background_Color;
+                  Canvas.Background_Image := From.Background_Image;
+                  Canvas.Opacity := From.Opacity;
+                  Canvas.Visibility := From.Visibility;
+                  It.Has_Style_Override := True;
+                  It.Style_Override := Intern (Canvas);
+                  Result.Items.Append (It);
+                  Canvas_Index := Natural (Result.Items.Last_Index);
+               end;
+            end if;
+         end;
 
          if Self.Nodes (1).Kind = Element_Node then
             Layout_Node (1, Text_Part_Style, "");
@@ -10243,6 +11321,42 @@ package body Adi.Widget.Html_View is
       return To_String (Self.Source);
    end Get_HTML;
 
+   function Get_Document_Mode (Self : Html_View) return Document_Mode is (Self.Mode);
+
+   function Get_Document_Mode (H : Html_View_Handle) return Document_Mode is
+      Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
+   begin
+      return (if Ptr = null then No_Quirks else Html_View (Ptr.all).Mode);
+   end Get_Document_Mode;
+
+   procedure Set_Quirks_Detection (Self : in out Html_View; Detect : Boolean) is
+   begin
+      if Self.Quirks_Detection = Detect then
+         return;
+      end if;
+      Self.Quirks_Detection := Detect;
+      if Length (Self.Source) > 0 then
+         Parse_HTML (Self, To_String (Self.Source));
+      end if;
+      Mark_Dirty (Self);
+   end Set_Quirks_Detection;
+
+   function Get_Quirks_Detection (Self : Html_View) return Boolean is (Self.Quirks_Detection);
+
+   procedure Set_Quirks_Detection (H : Html_View_Handle; Detect : Boolean) is
+      Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
+   begin
+      if Ptr /= null then
+         Set_Quirks_Detection (Html_View (Ptr.all), Detect);
+      end if;
+   end Set_Quirks_Detection;
+
+   function Get_Quirks_Detection (H : Html_View_Handle) return Boolean is
+      Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
+   begin
+      return Ptr /= null and then Html_View (Ptr.all).Quirks_Detection;
+   end Get_Quirks_Detection;
+
    function Statistics (Self : Html_View) return Html_Statistics is (Self.Stats);
 
    function Statistics (H : Html_View_Handle) return Html_Statistics is
@@ -10258,6 +11372,10 @@ package body Adi.Widget.Html_View is
       Self.Pseudo_Nodes.Clear;
       Self.Details.Clear;
       Self.Pressed_Summary := 0;
+      Self.Mode := No_Quirks;
+      Self.Body_Element := 0;
+      Self.Link_Color := Opt_Text_Color.Unset;
+      Self.Table_Hints.Clear;
       Self.Links.Clear;
       Drop_Image_Cache (Self);
       Self.Inline_Style_Cache.Clear;
@@ -10338,21 +11456,41 @@ package body Adi.Widget.Html_View is
       Mark_Dirty (Self);
    end Set_On_Load_Resource;
 
+   --  The default sheet's text, and the same closed at its end, as a
+   --  document's sheets are; its imports are not followed.
+   procedure Set_Default_Text (Self : in out Html_View; CSS : String) is
+      function No_Fetch (Reference, Media : String) return String is
+         pragma Unreferenced (Reference, Media);
+      begin
+         return "";
+      end No_Fetch;
+      Spent  : Adi.CSS_Imports.Budget;
+      Closed : Unbounded_String;
+   begin
+      Self.Default_CSS := To_Unbounded_String (CSS);
+      if CSS'Length > 0 then
+         Adi.CSS_Imports.Expand (CSS, "", No_Fetch'Access, Spent, Closed);
+      end if;
+      Self.Default_Closed := Closed;
+      Self.Default_Queries := Adi.CSS_Media.Queries (To_String (Closed));
+      Self.Default_Counted := False;
+   end Set_Default_Text;
+
    procedure Set_Default_Stylesheet
      (Self : in out Html_View;
       Path : String)
    is
    begin
       if Path'Length = 0 then
-         Self.Default_CSS := Null_Unbounded_String;
+         Set_Default_Text (Self, "");
       else
          begin
-            Self.Default_CSS := To_Unbounded_String (Read_File (Path));
+            Set_Default_Text (Self, Read_File (Path));
          exception
             when others =>
                Adi.Log.Error
                  ("Html_View: failed to read default stylesheet: " & Path);
-               Self.Default_CSS := Null_Unbounded_String;
+               Set_Default_Text (Self, "");
          end;
       end if;
       if Length (Self.Source) > 0 then
@@ -10366,7 +11504,7 @@ package body Adi.Widget.Html_View is
       CSS  : String)
    is
    begin
-      Self.Default_CSS := To_Unbounded_String (CSS);
+      Set_Default_Text (Self, CSS);
       if Length (Self.Source) > 0 then
          Parse_HTML (Self, To_String (Self.Source));
       end if;

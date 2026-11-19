@@ -19,7 +19,8 @@ with Adi.Widget.Html_View;
 with Html_View_Dump;
 with Test_Support;
 
---  Lays out every tests/html/layout/*.html in each of Passes, under
+--  Lays out every tests/html/layout/*.html in each of Passes (a case
+--  named quirks* detecting its document mode), under
 --  tests/html/layout/default.css and the vendored Open Sans, and holds
 --  the result against tests/goldens/html/<name>.txt. The html_view
 --  example's document is the case `example`, under its own stylesheets
@@ -156,6 +157,9 @@ procedure Html_View_Golden_Test is
             H    : constant Pixel_Type := Src.View_H * P.Scale;
          begin
             HV.Set_Content_Scale (View, P.Scale);
+            --  A case named quirks* reads its doctype, as a browser does.
+            HV.Set_Quirks_Detection
+              (View, Name'Length >= 6 and then Name (Name'First .. Name'First + 5) = "quirks");
             HV.Set_Default_Stylesheet (View, To_String (Src.Stylesheet));
             HV.Set_On_Load_Asset (View, Load_Asset'Unrestricted_Access);
             HV.Set_On_Load_Resource (View, Load_Resource'Unrestricted_Access);

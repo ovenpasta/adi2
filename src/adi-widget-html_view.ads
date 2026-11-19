@@ -91,7 +91,22 @@ package Adi.Widget.Html_View is
    --  A grid's columns: more are read as this.
    Max_Grid_Columns : constant := 1024;
 
+   --  A presentational attribute's length in pixels or percent (width,
+   --  cellpadding, hspace, ...): larger is read as this.
+   Max_Attribute_Value : constant := 1.0E7;
+   --  Characters of a legacy colour value (bgcolor, color, ...) read
+   --  past its named and #rgb forms; the rest is ignored, as HTML's
+   --  "rules for parsing a legacy colour value" have it.
+   Max_Legacy_Color_Length : constant := 128;
+
    type Html_View is new Widget with private;
+
+   --  How the doctype has the document rendered, as HTML decides it
+   --  when parsing: no doctype, or a legacy one, is Quirks; the
+   --  transitional and frameset ones Limited_Quirks. Only a view that
+   --  detects it (Set_Quirks_Detection) reads it from the doctype;
+   --  any other renders every document as No_Quirks.
+   type Document_Mode is (No_Quirks, Limited_Quirks, Quirks);
 
    --  Typed handle
    type Html_View_Handle is private;
@@ -135,6 +150,15 @@ package Adi.Widget.Html_View is
      (Self   : in out Html_View;
       Source : String);
    function Get_HTML (Self : Html_View) return String;
+
+   --  The mode of the document Set_HTML last parsed: No_Quirks without
+   --  a document or without detection.
+   function Get_Document_Mode (Self : Html_View) return Document_Mode;
+
+   --  Whether the view reads the document mode from the doctype, as a
+   --  browser does; off at first. Changing it parses the document again.
+   procedure Set_Quirks_Detection (Self : in out Html_View; Detect : Boolean);
+   function Get_Quirks_Detection (Self : Html_View) return Boolean;
 
    --  What the document and its last layout cost, for development
    --  tools: Adi.MCP's html_stats reports it.
@@ -202,6 +226,9 @@ package Adi.Widget.Html_View is
    --  Handle methods
    procedure Set_HTML (H : Html_View_Handle; Source : String);
    function  Get_HTML (H : Html_View_Handle) return String;
+   function  Get_Document_Mode (H : Html_View_Handle) return Document_Mode;
+   procedure Set_Quirks_Detection (H : Html_View_Handle; Detect : Boolean);
+   function  Get_Quirks_Detection (H : Html_View_Handle) return Boolean;
    procedure Clear (H : Html_View_Handle);
    procedure Set_Content_Scale (H : Html_View_Handle; Scale : Pixel_Type);
    function  Get_Content_Scale (H : Html_View_Handle) return Pixel_Type;
@@ -496,13 +523,33 @@ private
 
    --  An element's cascaded rules, kept while nothing they depend on
    --  changes: layout and its measuring passes ask for them many times.
+   --  How an element aligns its descendants' boxes (HTML's "align
+   --  descendants"): center, and align on div and table parts.
+   type Descendant_Align is (Align_None, Align_Left, Align_Center, Align_Right);
+
    type Cascade_Entry is record
       Valid : Boolean := False;
       Rules : Adi.CSS_Styles.Style_Rules;
       --  Its custom properties: an index into Custom_Sets, or 0 for the
       --  initial ones.
       Customs : Natural := 0;
+      --  How it aligns its descendants: its own, else its parent's
+      --  unless it sets text-align; and how its ancestors align its
+      --  box, none when it has an align attribute of its own.
+      Align      : Descendant_Align := Align_None;
+      Aligned_By : Descendant_Align := Align_None;
    end record;
+
+   --  What a table's attributes give its cells: cellpadding, and a
+   --  border when its border attribute is not zero.
+   type Table_Cell_Hints is record
+      Padding_Set : Boolean := False;
+      Padding     : Float := 0.0;
+      Bordered    : Boolean := False;
+   end record;
+
+   package Table_Hint_Maps is new Ada.Containers.Ordered_Maps
+     (Key_Type => Positive, Element_Type => Table_Cell_Hints);
 
    package Size_Vectors is new Ada.Containers.Vectors
      (Index_Type => Positive, Element_Type => Natural);
@@ -592,6 +639,25 @@ private
       Media_Answers   : Unbounded_String;
       --  The document's details elements, by node.
       Details         : Details_Maps.Map;
+      --  The doctype's mode; the first body element, or 0, and the
+      --  colour its link attribute gives links; the last rule of the
+      --  default sheet in Sheet_Rules, or 0: presentational hints sit
+      --  above it and below the document's rules.
+      Mode            : Document_Mode := No_Quirks;
+      Body_Element    : Natural := 0;
+      Link_Color      : Adi.CSS_Styles.Opt_Text_Color.Optional :=
+        Adi.CSS_Styles.Opt_Text_Color.Unset;
+      Default_Rule_Last : Natural := 0;
+      --  The background html's own rules give, which the canvas takes
+      --  over body's; set with element 1's cascade.
+      Html_Background       : Adi.CSS_Styles.Opt_Bg_Color.Optional :=
+        Adi.CSS_Styles.Opt_Bg_Color.Unset;
+      Html_Background_Image : Adi.CSS_Styles.Opt_Bg_Image.Optional :=
+        Adi.CSS_Styles.Opt_Bg_Image.Unset;
+      --  What each table read so far gives its cells, and whether any
+      --  table has cellpadding or border.
+      Table_Hints     : Table_Hint_Maps.Map;
+      Has_Cell_Hints  : Boolean := False;
       --  The a element or shown summary under the pointer and the one
       --  pressed, or 0; and the summary pressed, or 0.
       Hovered_Node    : Natural := 0;
@@ -601,6 +667,16 @@ private
       Pressed_Is_Link : Boolean := False;
       Content_Scale   : Pixel_Type := 1.0;
       Default_CSS : Unbounded_String := Null_Unbounded_String;
+      --  The default sheet closed at its end, as a document's sheets
+      --  are, so it cannot reach into them; its media queries; and how
+      --  many rules it holds when those answer as Default_Answers says,
+      --  while Default_Counted.
+      Default_Closed  : Unbounded_String := Null_Unbounded_String;
+      Default_Queries : Adi.CSS_Media.Query_List;
+      Default_Answers : Unbounded_String := Null_Unbounded_String;
+      Default_Counted : Boolean := False;
+      Default_Count   : Natural := 0;
+      Quirks_Detection : Boolean := False;
 
       --  Cached size from the most recent Layout_And_Build pass.  Used
       --  by Measure_Content so the widget reports its real document

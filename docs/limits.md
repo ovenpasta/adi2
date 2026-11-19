@@ -49,6 +49,8 @@ it whole.
 | `Max_Grid_Row_Line` | 65,536 | a grid item's row line and row span, a grid's declared rows | read as it |
 | `Max_Grid_Row_Spans` | 65,536 | rows past their first a grid's items span together (one-row items cost nothing); each row they cover costs about 450 bytes at `Max_Grid_Columns`, the worst grid taking some 40 MB and 0.3 s | the item spans one row |
 | `Max_Grid_Columns` | 1,024 | a grid's columns | read as it |
+| `Max_Attribute_Value` | 10⁷ | a presentational attribute's length (`width`, `cellpadding`, `hspace`, ...) | read as it |
+| `Max_Legacy_Color_Length` | 128 | characters of a legacy colour value (`bgcolor`, `color`, ...) read past its named and `#rgb` forms | ignored |
 
 ## `Adi.CSS_Calc`
 

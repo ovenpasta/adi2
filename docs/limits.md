@@ -83,6 +83,15 @@ it whole.
 | `Max_SVG_Pixels` | 16 Mi | an SVG raster's pixels | drawn at the most allowed, shape kept |
 | `Max_SVG_Request` | 10¹⁵ | a size asked of an SVG | read as it |
 
+## plutosvg (`vendor/plutosvg`)
+
+A define in `source/plutosvg.c`; counting `<use>` is a local patch
+(`vendor/plutosvg/VENDORED_SOURCES.md`).
+
+| Constant | Value | Bounds | Past it |
+|----------|-------|--------|---------|
+| `MAX_RENDER_DEPTH` | 256 | element nesting and `<use>` indirections one render walks into, together | not drawn |
+
 ## Browser (`extras/browser`)
 
 | Constant | Value | Bounds | Past it |

@@ -1,6 +1,8 @@
 pragma Ada_2022;
 
 with Ada.Environment_Variables;
+with Ada.Strings.Fixed;
+with Ada.Strings.Unbounded;
 with Ada.Text_IO; use Ada.Text_IO;
 with Ada.Unchecked_Deallocation;
 with Adi.Core;
@@ -1088,6 +1090,100 @@ procedure Svg_Test is
       New_Line;
    end Test_Sized_Rasters_Are_Distinct_Entries;
 
+   --  A chain of N <use>, each naming the next and the last a rect,
+   --  named by a <use> at the top level. plutosvg counts each <use>
+   --  toward MAX_RENDER_DEPTH (256) with nesting; the top-level one sits
+   --  a level down, so 254 chained still reach the rect and 255 do not.
+   --  A chain far past it, which took 3.4 MiB of stack uncounted,
+   --  renders within the suite's stack and draws nothing, through the
+   --  paths a page's SVG takes: a mask's silhouette and a texture.
+   procedure Test_Use_Chains is
+      use Ada.Strings.Unbounded;
+
+      function Id (K : Positive) return String is
+        ("u" & Ada.Strings.Fixed.Trim (K'Image, Ada.Strings.Left));
+
+      function Chain (N : Positive) return String is
+         Text : Unbounded_String :=
+           To_Unbounded_String
+             ("<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'>"
+              & "<g display='none'>");
+      begin
+         for K in 1 .. N loop
+            Append (Text, "<use id='" & Id (K) & "' href='#" & Id (K + 1) & "'/>");
+         end loop;
+         Append (Text, "<rect id='" & Id (N + 1) & "' width='5' height='5'/></g>"
+                 & "<use href='#u1'/></svg>");
+         return To_String (Text);
+      end Chain;
+
+      --  Whether the rect at the end of a chain of N draws.
+      procedure Check (N : Positive; Drawn : Boolean) is
+         Doc : Adi.SVG.Document_Access := Adi.SVG.Load_From_String (Chain (N));
+         Px  : Adi.SVG.Pixel_Buffer_Access := null;
+      begin
+         Assert (Doc /= null and then Adi.SVG.Is_Valid (Doc.all),
+                 "a chain of" & N'Image & " <use> loads");
+         if Doc /= null and then Adi.SVG.Is_Valid (Doc.all) then
+            Px := Adi.SVG.Render_ARGB32 (Doc.all, Width => 10, Height => 10);
+            Assert (Px /= null, "a chain of" & N'Image & " <use> renders");
+            if Px /= null then
+               Assert ((Alpha_Of (Pixel_At (Px, Width => 10, X => 2, Y => 2)) > 0) = Drawn,
+                       "the rect at the end of" & N'Image & " <use> "
+                       & (if Drawn then "draws" else "does not draw"));
+            end if;
+         end if;
+         Release (Doc, Px);
+      end Check;
+
+      Far : constant := 20_000;
+      Ok  : Adi.SDL.C_bool;
+      W   : Adi.Window.Window_Handle;
+      Img : Adi.Image.Image_Owner;
+      Ren : SDL_Renderer_Ptr;
+      Ctx : Adi.Render.Render_Context;
+   begin
+      Put_Line ("Test: <use> chains");
+      Check (1, True);
+      Check (254, True);
+      Check (255, False);
+      Check (Far, False);
+
+      Img := Adi.Image.Load_SVG_From_String (Chain (Far));
+      Assert (Adi.Image.Is_Owned (Img), "a far chain loads as an image");
+      declare
+         Mask : Adi.Image.Image_Owner :=
+           Adi.Image.Silhouette (Adi.Image.To_Handle (Img), 10, 10);
+      begin
+         Assert (Adi.Image.Is_Owned (Mask), "and its silhouette renders");
+         Release_Image (Mask);
+      end;
+
+      Ada.Environment_Variables.Set ("SDL_VIDEODRIVER", "dummy");
+      Ok := Adi.SDL.SDL_Init (Adi.SDL.SDL_INIT_VIDEO);
+      Assert (Boolean (Ok), "SDL_Init(video) should succeed");
+      if Boolean (Ok) then
+         W := Adi.Window.Create_Window_Handle ("SVG Use Chain", (40.0, 40.0));
+         Ren := Adi.Window.Get_Renderer (W);
+         Assert (Ren /= null, "the probe window has a renderer");
+         if Ren /= null then
+            Adi.Render.Create (Ctx, Ren);
+            declare
+               L : constant Adi.Texture_Cache.Texture_Ref :=
+                 Adi.Image.Acquire_Texture (Adi.Image.To_Handle (Img), Ctx, 10.0, 10.0);
+            begin
+               Assert (L.Texture /= null, "and its texture renders");
+            end;
+            Adi.Render.Destroy (Ctx);
+         end if;
+         Release_Image (Img);
+         Adi.Window.Destroy (W);
+      else
+         Release_Image (Img);
+      end if;
+      New_Line;
+   end Test_Use_Chains;
+
 begin
    Put_Line ("SVG renderer test backend=" & Adi.SVG.Backend_Name);
    Put_Line ("");
@@ -1107,6 +1203,7 @@ begin
    Test_Root_ViewBox_Preserve_Aspect;
    Test_Complex_SVG_Rendering;
    Test_Sized_Rasters_Are_Distinct_Entries;
+   Test_Use_Chains;
 
    Test_Support.Finish;
 end Svg_Test;

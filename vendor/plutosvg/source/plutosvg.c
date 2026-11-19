@@ -2145,6 +2145,9 @@ static void render_svg(const element_t* element, render_context_t* context, rend
     render_symbol(element, context, state, _x, _y, _w, _h);
 }
 
+//  Local: defined here, ahead of render_use. See VENDORED_SOURCES.md.
+#define MAX_RENDER_DEPTH 256
+
 static void render_use(const element_t* element, render_context_t* context, render_state_t* state)
 {
     if(is_display_none(element) || has_cycle_reference(state, element))
@@ -2167,10 +2170,16 @@ static void render_use(const element_t* element, render_context_t* context, rend
 
     const element_t* parent = ref->parent;
     ref->parent = (element_t*)(element);
-    if(ref->id == TAG_SVG || ref->id == TAG_SYMBOL) {
-        render_svg(ref, context, &new_state);
-    } else {
-        render_element(ref, context, &new_state);
+    //  Local: a <use> counts toward MAX_RENDER_DEPTH, or a chain of them
+    //  recurses without bound. See VENDORED_SOURCES.md.
+    if(context->depth < MAX_RENDER_DEPTH) {
+        context->depth++;
+        if(ref->id == TAG_SVG || ref->id == TAG_SYMBOL) {
+            render_svg(ref, context, &new_state);
+        } else {
+            render_element(ref, context, &new_state);
+        }
+        context->depth--;
     }
 
     ref->parent = (element_t*)(parent);
@@ -2567,8 +2576,6 @@ static void render_element(const element_t* element, render_context_t* context, 
         break;
     }
 }
-
-#define MAX_RENDER_DEPTH 256
 
 static void render_children(const element_t* element, render_context_t* context, render_state_t* state)
 {

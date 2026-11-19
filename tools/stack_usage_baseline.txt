@@ -450,11 +450,11 @@ adi-widget-html_view:adi-widget-html_view.adb:Add_Rows	352	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Add_Settled	800	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Add_Text_Run	1648	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Ancestor_Key	112	dynamic	own
-adi-widget-html_view:adi-widget-html_view.adb:Append_Break_Node	80	static	own
+adi-widget-html_view:adi-widget-html_view.adb:Append_Break_Node	96	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Append_Child	176	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Append_Css	32	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Append_Element_Node	384	static	own
-adi-widget-html_view:adi-widget-html_view.adb:Append_Text_Node	144	static	own
+adi-widget-html_view:adi-widget-html_view.adb:Append_Text_Node	160	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Apply_Clips	528	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Apply_Shifts	848	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Ascent_In	80	static	own
@@ -661,7 +661,7 @@ adi-widget-html_view:adi-widget-html_view.adb:Open_Item_Flow	1088	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Padding_Box	176	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Panel_Style	992	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Parent_Of	96	static	own
-adi-widget-html_view:adi-widget-html_view.adb:Parse_Html	7088	dynamic	own
+adi-widget-html_view:adi-widget-html_view.adb:Parse_Html	7072	dynamic	own
 adi-widget-html_view:adi-widget-html_view.adb:Parse_Integer	32	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Part#1	48	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Part#2	48	static	own

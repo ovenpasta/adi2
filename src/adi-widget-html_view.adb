@@ -744,7 +744,7 @@ package body Adi.Widget.Html_View is
       Decoded : constant String := Decode_Entities (S);
       Idx     : Positive;
    begin
-      if Decoded'Length = 0 then
+      if Decoded'Length = 0 or else Natural (Self.Nodes.Length) >= Max_Document_Nodes then
          return;
       end if;
 
@@ -766,6 +766,9 @@ package body Adi.Widget.Html_View is
    is
       Idx : Positive;
    begin
+      if Natural (Self.Nodes.Length) >= Max_Document_Nodes then
+         return;
+      end if;
       Self.Nodes.Append
         (New_Item =>
            Node'
@@ -2439,6 +2442,10 @@ package body Adi.Widget.Html_View is
          return Positive (Stack.Element (Positive (Stack.Last_Index)));
       end Current_Parent;
 
+      --  The document holds Max_Document_Nodes: nothing more is read.
+      function Full return Boolean is
+        (Natural (Self.Nodes.Length) >= Max_Document_Nodes);
+
       --  The innermost element named Name left unopened, or 0.
       function Unopened_Index (Name : String) return Natural is
       begin
@@ -2544,6 +2551,7 @@ package body Adi.Widget.Html_View is
          end Find_Inline_SVG_Close_End;
       begin
          while I <= Source'Last loop
+            exit when Full;
             if Source (I) /= '<' then
                I := I + 1;
             else
@@ -2681,7 +2689,9 @@ package body Adi.Widget.Html_View is
                                     Raw_Attrs  => To_Unbounded_String (Attribute_Text (Raw_Tag)));
                                  Svg_End : Natural := 0;
                                  begin
-                                 if Is_Self_Closing (Raw_Tag, Name) then
+                                 if Full then
+                                    null;
+                                 elsif Is_Self_Closing (Raw_Tag, Name) then
                                     declare
                                        Empty_Svg : constant String :=
                                          "<svg xmlns=""http://www.w3.org/2000/svg""></svg>";
@@ -2838,7 +2848,9 @@ package body Adi.Widget.Html_View is
                               begin
                                  --  Past Max_Depth an element is not opened;
                                  --  its text goes to the deepest one open.
-                                 if Natural (Stack.Length) < Max_Depth then
+                                 if Full then
+                                    null;
+                                 elsif Natural (Stack.Length) < Max_Depth then
                                     New_Node_Idx :=
                                       Append_Element_Node
                                         (Self,

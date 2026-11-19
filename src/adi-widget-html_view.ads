@@ -27,6 +27,12 @@ package Adi.Widget.Html_View is
    --  to the deepest one open.
    Max_Depth : constant := 256;
 
+   --  Nodes the parser makes of a document, its root, elements, text and
+   --  line breaks: at the last it stops reading, the rest of the source,
+   --  style sheets and all, left out. The ::before and ::after layout
+   --  makes are not counted: at most four nodes an element.
+   Max_Document_Nodes : constant := 2 ** 18;
+
    --  A custom property's resolved value: longer is invalid.
    Max_Custom_Length : constant := Adi.CSS_Parser.Max_Var_Length;
    --  References and fallbacks one resolution may nest through: deeper

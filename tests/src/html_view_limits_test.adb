@@ -381,11 +381,75 @@ procedure Html_View_Limits_Test is
       New_Line;
    end Test_Tiny_Properties;
 
+   --  A document of Max_Document_Nodes nodes is made whole; at them the
+   --  parser stops reading, and what it made lays out.
+   procedure Test_Document_Nodes is
+      W   : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+      Cap : constant := Adi.Widget.Html_View.Max_Document_Nodes;
+
+      --  The root, a hidden div holding Cap / 2 - 2 elements of a text
+      --  each, and a line break when Break: Cap - 1 nodes, or Cap - 2.
+      function Bulk (Break : Boolean) return Unbounded_String is
+        ("<div style='display: none'>" & (Cap / 2 - 2) * "<i>x</i>" & "</div>"
+         & (if Break then "<br>" else ""));
+
+      procedure Load (Head : Unbounded_String; Tail : String) is
+      begin
+         Adi.Widget.Html_View.Set_HTML (W, To_String (Head & Tail));
+         Adi.Widget.Build_Items (+W);
+      end Load;
+
+      function Shows (Text : String) return Boolean is
+      begin
+         for I in 1 .. Adi.Widget.Html_View.Testing.Document_Item_Count (W) loop
+            declare
+               It : constant Adi.Widget.Item := Adi.Widget.Html_View.Testing.Document_Item (W, I);
+            begin
+               if Adi.Widget."=" (It.Kind, Adi.Widget.Text_Item)
+                 and then Index (It.Text_Content, Text) > 0
+               then
+                  return True;
+               end if;
+            end;
+         end loop;
+         return False;
+      end Shows;
+
+      function Nodes return Natural is (Adi.Widget.Html_View.Statistics (W).Nodes);
+   begin
+      Put_Line ("Test: document nodes");
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
+
+      Load (Bulk (Break => True), "lastnode");
+      Assert (Nodes = Cap, "a document of Max_Document_Nodes nodes is made whole:" & Nodes'Image);
+      Assert (Shows ("lastnode"), "and its last node shows");
+
+      Load (Bulk (Break => True), "lastnode<p>pastcap</p>");
+      Assert (Nodes = Cap, "past them the parser makes none:" & Nodes'Image);
+      Assert (Shows ("lastnode") and then not Shows ("pastcap"), "what follows does not show");
+
+      --  Stopped inside open elements, with a style sheet still to come.
+      Load (Bulk (Break => False), "<b>open<i>deeper</i></b><style>p { margin: 9px; }</style><p>gone</p>");
+      Assert (Nodes = Cap, "the elements open at the last node are what it is in:" & Nodes'Image);
+      Assert (Shows ("open") and then not Shows ("deeper") and then not Shows ("gone"),
+              "their text shows, and nothing past it");
+      Assert (Adi.Widget.Html_View.Statistics (W).Sheet_Rules = 0, "nor a style sheet past it");
+      Adi.Widget.Html_View.Assets_Changed (W);
+      Adi.Widget.Build_Items (+W);
+      Assert (Shows ("open"), "it lays out again");
+
+      Load (To_Unbounded_String ("<p>fresh</p>"), "");
+      Assert (Shows ("fresh") and then Nodes < 10, "and the next document is read whole");
+      New_Line;
+   end Test_Document_Nodes;
+
 begin
    Start_Suite ("HTML view limits test");
    Test_Large_Documents;
    Test_Grid_Limits;
    Test_Table_Rows;
    Test_Tiny_Properties;
+   Test_Document_Nodes;
    Finish;
 end Html_View_Limits_Test;

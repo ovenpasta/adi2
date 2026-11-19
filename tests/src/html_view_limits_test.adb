@@ -178,25 +178,34 @@ procedure Html_View_Limits_Test is
               "one past it is read as Max_Grid_Row_Line:" & Panel.Y'Image);
       Load ("grid-row: span 100");
       Assert (abs (Panel.Height - 99.0) < 1.0, "a span within the row-span budget is kept:" & Panel.Height'Image);
+      --  The budget holds the longest span: one is read as
+      --  Max_Grid_Row_Line and kept.
       Load ("grid-row: span 1000000");
-      Assert (Panel.Height < 1.0, "one past it spans one row:" & Panel.Height'Image);
+      Assert (abs (Panel.Height - Last_Line) < 1.0,
+              "a span past Max_Grid_Row_Line is read as it and kept:" & Panel.Height'Image);
 
       --  The budget is the grid's: items past what earlier ones took span
-      --  one row.
-      Adi.Widget.Html_View.Set_HTML
-        (W, "<style>body { margin: 0; } .g { display: grid; row-gap: 1px; }"
-            & " b { display: block; background: rgb(1, 2, 3); }</style><div class='g'>"
-            & "<i style='grid-row: span 60'></i><i style='grid-row: span 60'></i>"
-            & "<b style='grid-row: span 60'></b></div>");
-      Adi.Widget.Build_Items (+W);
-      Assert (Panel.Height < 1.0, "an item past the grid's row-span budget spans one row:"
-              & Panel.Height'Image);
-      Adi.Widget.Html_View.Set_HTML
-        (W, "<style>body { margin: 0; } .g { display: grid; row-gap: 1px; }"
-            & " b { display: block; background: rgb(1, 2, 3); }</style><div class='g'>"
-            & "<i style='grid-row: span 60'></i><b style='grid-row: span 60'></b></div>");
-      Adi.Widget.Build_Items (+W);
-      Assert (abs (Panel.Height - 59.0) < 1.0, "one within it keeps its span:" & Panel.Height'Image);
+      --  one row. The first takes Max_Grid_Row_Line - 1 of it, Left stay.
+      declare
+         Left : constant := Adi.Widget.Html_View.Max_Grid_Row_Spans
+                            - (Adi.Widget.Html_View.Max_Grid_Row_Line - 1);
+         Head : constant String :=
+           "<style>body { margin: 0; } .g { display: grid; row-gap: 1px; }"
+           & " b { display: block; background: rgb(1, 2, 3); }</style><div class='g'>"
+           & "<i style='grid-row: span" & Natural'Image (Adi.Widget.Html_View.Max_Grid_Row_Line)
+           & "'></i>";
+      begin
+         Adi.Widget.Html_View.Set_HTML
+           (W, Head & "<b style='grid-row: span" & Natural'Image (Left + 2) & "'></b></div>");
+         Adi.Widget.Build_Items (+W);
+         Assert (Panel.Height < 1.0, "an item past the grid's row-span budget spans one row:"
+                 & Panel.Height'Image);
+         Adi.Widget.Html_View.Set_HTML
+           (W, Head & "<b style='grid-row: span" & Natural'Image (Left + 1) & "'></b></div>");
+         Adi.Widget.Build_Items (+W);
+         Assert (abs (Panel.Height - Adi.Core.Pixel_Type (Left)) < 0.5,
+                 "one within it keeps its span:" & Panel.Height'Image);
+      end;
 
       --  A gallery: 2,000 one-row items, which cost the budget nothing,
       --  with span-3 items through it, each keeping its span.
@@ -259,13 +268,14 @@ procedure Html_View_Limits_Test is
               "1,000,000 declared rows are read as Max_Grid_Row_Line:" & Panel.Y'Image);
 
       --  The slowest grid the limits allow: every column a grid may have,
-      --  each blocked at the last row the whole row-span budget reaches,
-      --  and then an item of that span, which tries every row above the
-      --  blockers in every column before it fits below. The blockers span
-      --  one row each and cost the budget nothing.
+      --  each blocked at the last row the longest span the budget lets an
+      --  item take reaches, and then an item of that span, which the
+      --  cursor slides past every row above the blockers before it fits
+      --  below. The blockers span one row each and cost the budget nothing.
       declare
          Cols   : constant := Adi.Widget.Html_View.Max_Grid_Columns;
-         Span   : constant := Adi.Widget.Html_View.Max_Grid_Row_Spans + 1;
+         Span   : constant := Natural'Min (Adi.Widget.Html_View.Max_Grid_Row_Spans + 1,
+                                           Adi.Widget.Html_View.Max_Grid_Row_Line);
          Page   : Unbounded_String := To_Unbounded_String
            ("<style>body { margin: 0; } .g { display: grid; row-gap: 1px;"
             & " grid-template-columns:" & Natural'Image (Cols) & "; }"

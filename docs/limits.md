@@ -46,7 +46,7 @@ it whole.
 | `Max_Table_Cells` | 4 Mi | a table's grid cells | fewer columns |
 | `Max_Rowspan_Columns` | 64 | columns a rowspan adds past the widest row | the cell is dropped |
 | `Max_Grid_Row_Line` | 65,536 | a grid item's row line and row span, a grid's declared rows | read as it |
-| `Max_Grid_Row_Spans` | 128 | rows past their first a grid's items span together (one-row items cost nothing), the slowest grid within it laying out in about a second | the item spans one row |
+| `Max_Grid_Row_Spans` | 65,536 | rows past their first a grid's items span together (one-row items cost nothing); each row they cover costs about 450 bytes at `Max_Grid_Columns`, the worst grid taking some 40 MB and 0.3 s | the item spans one row |
 | `Max_Grid_Columns` | 1,024 | a grid's columns | read as it |
 
 ## `Adi.CSS_Calc`

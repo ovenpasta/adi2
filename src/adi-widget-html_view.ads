@@ -76,10 +76,12 @@ package Adi.Widget.Html_View is
    --  and these allow.
    Max_Grid_Row_Line : constant := 65_536;
    --  Rows past their first that a grid's items span together: past it,
-   --  an item spans one row. Placing an item tries its span's rows in
-   --  every column, so the slowest grid grows with the square of this
-   --  times Max_Grid_Columns; at 128 it lays out in about a second.
-   Max_Grid_Row_Spans : constant := 128;
+   --  an item spans one row. Placement reads the rows a grid covers, 8
+   --  bytes per 64 columns each, and holds that and a map node for each
+   --  covered row: with the row tracks, some 450 bytes a row at
+   --  Max_Grid_Columns. At this, the worst grid takes about 40 MB more
+   --  and lays out in about 0.3 s.
+   Max_Grid_Row_Spans : constant := 65_536;
    --  A grid's columns: more are read as this.
    Max_Grid_Columns : constant := 1024;
 

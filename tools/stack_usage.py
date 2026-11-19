@@ -76,6 +76,7 @@ LIBRARY_UNITS = [
     "adi-css_calc.adb",
     "adi-line_breaks.adb",
     "adi-layout_util.adb",
+    "adi-grid_placement.adb",
 ]
 
 BROWSER_DIR = ROOT / "extras" / "browser"

@@ -3,9 +3,8 @@
 
 pragma Ada_2022;
 
-with Ada.Containers.Hashed_Maps;
-with Ada.Containers.Vectors;
 with Adi.CSS_Calc;
+with Adi.Grid_Placement;
 with Adi.Heap_Arrays;
 
 package body Adi.Layout_Util is
@@ -13,7 +12,7 @@ package body Adi.Layout_Util is
    --  Arrays as long as a container's children, held on the heap: a
    --  container may have more than the stack holds.
    type Flag_Array is array (Positive range <>) of Boolean;
-   type Natural_Array is array (Positive range <>) of Natural;
+   subtype Natural_Array is Adi.Grid_Placement.Natural_Array;
 
    package Heap_Flags is new Adi.Heap_Arrays (Boolean, Flag_Array, False);
    package Heap_Naturals is new Adi.Heap_Arrays (Natural, Natural_Array, 0);
@@ -30,18 +29,6 @@ package body Adi.Layout_Util is
    end record;
    type Placed_Line_Array is array (Positive range <>) of Placed_Line;
    package Heap_Lines is new Adi.Heap_Arrays (Placed_Line, Placed_Line_Array, (others => <>));
-
-   --  The grid items placed so far that cover each row, and a column by
-   --  row.
-   package Index_Vectors is new Ada.Containers.Vectors (Positive, Positive);
-   function Row_Hash (Row : Positive) return Ada.Containers.Hash_Type is
-     (Ada.Containers.Hash_Type'Mod (Row));
-   package Row_Column_Maps is new Ada.Containers.Hashed_Maps
-     (Key_Type => Positive, Element_Type => Positive,
-      Hash => Row_Hash, Equivalent_Keys => "=");
-   package Row_Item_Maps is new Ada.Containers.Hashed_Maps
-     (Key_Type => Positive, Element_Type => Index_Vectors.Vector,
-      Hash => Row_Hash, Equivalent_Keys => "=", "=" => Index_Vectors."=");
 
    Active_DIP_Scale : Pixel_Type := 1.0;
    Active_UI_Scale : Pixel_Type := 1.0;
@@ -1594,9 +1581,9 @@ package body Adi.Layout_Util is
       Context  : Grid_Layout_Context;
       Children : in out Grid_Child_Info_Array)
    is
-      Columns : Pixel_Array (1 .. Natural'Max (1, Context.Columns));
+      Columns_H : Heap_Pixels.Holder (1, Natural'Max (1, Context.Columns));
    begin
-      Compute_Grid_Layout (Context, Children, Columns);
+      Compute_Grid_Layout (Context, Children, Columns_H.Data.all);
    end Compute_Grid_Layout;
 
    --  The last row Span rows from R cover, Natural'Last at most.
@@ -1616,158 +1603,22 @@ package body Adi.Layout_Util is
       Row_Start : Natural_Array renames Row_Start_H.Data.all;
       Col_Span  : Natural_Array renames Col_Span_H.Data.all;
       Row_Span  : Natural_Array renames Row_Span_H.Data.all;
-      --  The items placed so far, by the rows they cover.
-      Placed_In : Row_Item_Maps.Map;
-      Needed_Rows : Natural := Context.Explicit_Rows;
-
-      --  Whether an area overlaps an item already placed: one covering
-      --  one of its rows and overlapping its columns.
-      function Taken (R, C, RS, CS : Positive) return Boolean is
-      begin
-         for Row in R .. Last_Row (R, RS) loop
-            declare
-               Position : constant Row_Item_Maps.Cursor := Placed_In.Find (Row);
-            begin
-               if Row_Item_Maps.Has_Element (Position) then
-                  for J of Placed_In.Constant_Reference (Position) loop
-                     if C < Col_Start (J) + Col_Span (J) and then Col_Start (J) < C + CS then
-                        return True;
-                     end if;
-                  end loop;
-               end if;
-            end;
-         end loop;
-         return False;
-      end Taken;
-
-      procedure Place (I : Positive; R, C : Positive) is
-      begin
-         Row_Start (I) := R;
-         Col_Start (I) := C;
-         for Row in R .. Last_Row (R, Row_Span (I)) loop
-            declare
-               Position : constant Row_Item_Maps.Cursor := Placed_In.Find (Row);
-            begin
-               if Row_Item_Maps.Has_Element (Position) then
-                  Placed_In.Reference (Position).Append (I);
-               else
-                  Placed_In.Insert (Row, Index_Vectors.To_Vector (I, 1));
-               end if;
-            end;
-         end loop;
-         Needed_Rows := Natural'Max (Needed_Rows, Last_Row (R, Row_Span (I)));
-      end Place;
+      Needed_Rows : Natural;
    begin
       Columns := [others => 0.0];
       if N = 0 then
          return;
       end if;
 
-      --  Spans first: a span never reaches past the last column.
-      for I in Children'Range loop
-         declare
-            Child : Grid_Child_Info renames Children (I);
-         begin
-            Col_Start (I) := 1;
-            Row_Start (I) := 1;
-            Row_Span (I)  := Natural'Max (1, Natural'Min (Child.Grid_Row_Span, Max_Grid_Span));
-            Col_Span (I)  := Natural'Max
-              (1, Natural'Min
-                    (Natural'Min (Child.Grid_Column_Span, Max_Grid_Span),
-                     (if Child.Grid_Column > 0
-                      then Cols - Natural'Min (Child.Grid_Column, Cols) + 1
-                      else Cols)));
-            if not Child.Active then
-               Col_Span (I) := 1;
-               Row_Span (I) := 1;
-               Needed_Rows := Natural'Max (Needed_Rows, 1);
-            end if;
-         end;
-      end loop;
-
-      --  Placement follows CSS Grid 8.5, sparse, with no implicit
-      --  columns. Items with both lines set go where they ask, overlap
-      --  or not.
-      for I in Children'Range loop
-         if Children (I).Active
-           and then Children (I).Grid_Column > 0
-           and then Children (I).Grid_Row > 0
-         then
-            Place (I, Children (I).Grid_Row, Natural'Min (Children (I).Grid_Column, Cols));
-         end if;
-      end loop;
-
-      --  Items with only a row take the first free columns in it after
-      --  the ones this step already placed in that row; failing that,
-      --  the first column.
-      declare
-         --  Each row's column after the last item this step placed in it.
-         Cursors : Row_Column_Maps.Map;
-      begin
-         for I in Children'Range loop
-            if Children (I).Active
-              and then Children (I).Grid_Column = 0
-              and then Children (I).Grid_Row > 0
-            then
-               declare
-                  R     : constant Positive := Children (I).Grid_Row;
-                  From  : Positive := 1;
-                  Found : Natural := 0;
-               begin
-                  if Cursors.Contains (R) then
-                     From := Cursors.Element (R);
-                  end if;
-                  for C in From .. Cols - Col_Span (I) + 1 loop
-                     if not Taken (R, C, Row_Span (I), Col_Span (I)) then
-                        Found := C;
-                        exit;
-                     end if;
-                  end loop;
-                  Place (I, R, (if Found > 0 then Found else 1));
-                  Cursors.Include (R, Col_Start (I) + Col_Span (I));
-               end;
-            end if;
-         end loop;
-      end;
-
-      --  The rest follow one cursor through the grid, row by row, to the
-      --  first area free of everything placed so far. An item with only
-      --  a column moves the cursor down to a row where that column is
-      --  free.
-      declare
-         Cursor_R : Positive := 1;
-         Cursor_C : Positive := 1;
-      begin
-         for I in Children'Range loop
-            if Children (I).Active and then Children (I).Grid_Row = 0 then
-               if Children (I).Grid_Column > 0 then
-                  declare
-                     C : constant Positive := Natural'Min (Children (I).Grid_Column, Cols);
-                  begin
-                     if C < Cursor_C then
-                        Cursor_R := Cursor_R + 1;
-                     end if;
-                     Cursor_C := C;
-                     while Taken (Cursor_R, C, Row_Span (I), Col_Span (I)) loop
-                        Cursor_R := Cursor_R + 1;
-                     end loop;
-                  end;
-               else
-                  loop
-                     while Cursor_C + Col_Span (I) - 1 <= Cols
-                       and then Taken (Cursor_R, Cursor_C, Row_Span (I), Col_Span (I))
-                     loop
-                        Cursor_C := Cursor_C + 1;
-                     end loop;
-                     exit when Cursor_C + Col_Span (I) - 1 <= Cols;
-                     Cursor_R := Cursor_R + 1;
-                     Cursor_C := 1;
-                  end loop;
-               end if;
-               Place (I, Cursor_R, Cursor_C);
-            end if;
-         end loop;
-      end;
+      Adi.Grid_Placement.Place
+        (Columns       => Cols,
+         Explicit_Rows => Context.Explicit_Rows,
+         Children      => Children,
+         Row_Start     => Row_Start,
+         Col_Start     => Col_Start,
+         Row_Span      => Row_Span,
+         Col_Span      => Col_Span,
+         Rows          => Needed_Rows);
 
       declare
          Rows : constant Natural := Natural'Max (1, Needed_Rows);
@@ -1777,7 +1628,8 @@ package body Adi.Layout_Util is
          Available_H : constant Pixel_Type :=
            Pixel_Type'Max
              (0.0, Context.Container.Height - Pixel_Type (Rows - 1) * Context.Row_Gap);
-         Col_Widths  : Pixel_Array (1 .. Cols) := [others => 0.0];
+         Col_Widths_H : Heap_Pixels.Holder (1, Cols);
+         Col_Widths  : Pixel_Array renames Col_Widths_H.Data.all;
          Row_Heights_H : Heap_Pixels.Holder (1, Rows);
          Row_Heights : Pixel_Array renames Row_Heights_H.Data.all;
          Row_Tops_H  : Heap_Pixels.Holder (1, Rows);
@@ -1787,14 +1639,16 @@ package body Adi.Layout_Util is
          --  its items' minimum contribution. Taken from Min_Width only:
          --  Req_W may hold the preferred width, and freezing on that
          --  would stop flexible content wrapping.
-         Col_Floors  : Pixel_Array (1 .. Cols) := [others => 0.0];
+         Col_Floors_H : Heap_Pixels.Holder (1, Cols);
+         Col_Floors  : Pixel_Array renames Col_Floors_H.Data.all;
       begin
          --  Initialise column widths: use track-sizing when a matching track
          --  list is provided, otherwise fall back to equal distribution.
          if Context.Column_Tracks.Count = Cols then
             declare
                Tracks : Grid_Track_Array renames Context.Column_Tracks.Tracks;
-               Auto_W : Pixel_Array (1 .. Cols) := [others => 0.0];
+               Auto_W_H : Heap_Pixels.Holder (1, Cols);
+               Auto_W : Pixel_Array renames Auto_W_H.Data.all;
             begin
                --  Pass 1: size auto tracks to max Pref_Width of single-span
                --  children landing in that column.
@@ -1964,7 +1818,8 @@ package body Adi.Layout_Util is
                --  share at a time; what they leave goes to the fr tracks.
                declare
                   Free  : Pixel_Type := Pixel_Type'Max (0.0, Available_W - Fixed_Post);
-                  Done  : array (1 .. Cols) of Boolean := [others => False];
+                  Done_H : Heap_Flags.Holder (1, Cols);
+                  Done  : Flag_Array renames Done_H.Data.all;
                   Open  : Natural := 0;
                begin
                   for C in 1 .. Cols loop
@@ -2015,7 +1870,8 @@ package body Adi.Layout_Util is
                --  ends up frozen and the grid overflows, which is what
                --  the minimum being a minimum means.
                declare
-                  Frozen    : array (1 .. Cols) of Boolean := [others => False];
+                  Frozen_H  : Heap_Flags.Holder (1, Cols);
+                  Frozen    : Flag_Array renames Frozen_H.Data.all;
                   Pool      : Pixel_Type;
                   Weight    : Float;
                   Changed   : Boolean := True;

@@ -421,31 +421,75 @@ package body Adi.CSS_Media is
    --  Sheets
    ---------------------------------------------------------------------------
 
-   --  Past a string or comment that starts at I, or I itself.
-   function Skip_Literal (CSS : String; I : Positive) return Positive is
+   function Literal_At (CSS : String; I : Positive) return Literal is
+      Last : constant Natural := CSS'Last;
+
+      function Name_Char (C : Character) return Boolean is
+        (C in 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '_' | '-'
+         or else Character'Pos (C) >= 128);
    begin
-      if CSS (I) in '"' | ''' then
+      if I < Last and then CSS (I .. I + 1) = "/*" then
+         declare
+            K : constant Natural := Ada.Strings.Fixed.Index (CSS (I + 2 .. Last), "*/");
+         begin
+            return (Kind      => Comment,
+                    Stop      => (if K = 0 then Last + 1 else K + 2),
+                    Open      => K = 0,
+                    In_Escape => False);
+         end;
+      elsif CSS (I) in '"' | ''' then
          declare
             Quote : constant Character := CSS (I);
             K     : Positive := I + 1;
          begin
-            while K <= CSS'Last and then CSS (K) /= Quote loop
-               if CSS (K) = '\' then
+            while K <= Last and then CSS (K) not in Quote | ASCII.LF | ASCII.CR | ASCII.FF loop
+               if CSS (K) /= '\' then
                   K := K + 1;
+               elsif K + 2 <= Last and then CSS (K + 1 .. K + 2) = ASCII.CR & ASCII.LF then
+                  K := K + 3;
+               else
+                  K := K + 2;
                end if;
+            end loop;
+            if K > Last then
+               return (Quoted, Last + 1, True, K > Last + 1);
+            elsif CSS (K) = Quote then
+               return (Quoted, K + 1, False, False);
+            else
+               --  Unclosed, it ends before the line break.
+               return (Quoted, K, False, False);
+            end if;
+         end;
+      elsif CSS (I) in 'u' | 'U'
+        and then I + 3 <= Last
+        and then Lower (CSS (I .. I + 3)) = "url("
+        and then (I = CSS'First or else not Name_Char (CSS (I - 1)))
+      then
+         declare
+            K : Positive := I + 4;
+         begin
+            while K <= Last and then CSS (K) in ' ' | ASCII.HT | ASCII.LF | ASCII.CR loop
                K := K + 1;
             end loop;
-            return Positive'Min (K + 1, CSS'Last + 1);
+            if K <= Last and then CSS (K) not in '"' | ''' | ')' then
+               while K <= Last and then CSS (K) /= ')' loop
+                  K := K + (if CSS (K) = '\' then 2 else 1);
+               end loop;
+               if K > Last then
+                  return (Unquoted_URL, Last + 1, True, K > Last + 1);
+               end if;
+               return (Unquoted_URL, K + 1, False, False);
+            end if;
          end;
-      elsif I < CSS'Last and then CSS (I .. I + 1) = "/*" then
-         declare
-            K : constant Natural := Ada.Strings.Fixed.Index (CSS (I + 2 .. CSS'Last), "*/");
-         begin
-            return (if K = 0 then CSS'Last + 1 else K + 2);
-         end;
+      elsif CSS (I) = '\' then
+         return (Escape, Positive'Min (I + 2, Last + 1), I = Last, I = Last);
       end if;
-      return I;
-   end Skip_Literal;
+      return (No_Literal, I, False, False);
+   end Literal_At;
+
+   --  Past the literal that starts at I, or I itself.
+   function Skip_Literal (CSS : String; I : Positive) return Positive is
+     (Literal_At (CSS, I).Stop);
 
    --  The at-rule at I ("@name prelude" then "{ body }" or ";"): its
    --  name, prelude and body, and where it ends.

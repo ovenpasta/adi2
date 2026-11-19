@@ -122,6 +122,50 @@ begin
    Expect_Sheet ("@media (min-width: 640px){a{b:c}", Wide, "a{b:c}",
                  "an unclosed block runs to the end");
 
+   --  Literals as the rule parser reads them.
+   Expect_Sheet ("@media print{a{content:""x" & ASCII.LF & "}}b{c:d}", Wide, "b{c:d}",
+                 "a line break ends a string");
+   Expect_Sheet ("@media print{a{content:""x\" & ASCII.CR & ASCII.LF & "}""}}b{c:d}", Wide,
+                 "b{c:d}", "a backslash and CR LF continue it");
+   Expect_Sheet ("@media print{a{b:url(x})}}b{c:d}", Wide, "b{c:d}",
+                 "a brace in an unquoted url( does not end a block");
+   Expect_Sheet ("@media print{a{b:url( ""x}"" )}}b{c:d}", Wide, "b{c:d}",
+                 "nor in a quoted one");
+   Expect_Sheet ("@media print{a{b:\}}}b{c:d}", Wide, "b{c:d}",
+                 "an escaped brace is no brace");
+   Expect_Sheet ("@media print{a{b:myurl(x})}}b{c:d}", Wide, "}b{c:d}",
+                 "a function named otherwise is no url(");
+
+   Section ("literals");
+   declare
+      use type Adi.CSS_Media.Literal_Kind;
+      function K (S : String; I : Positive := 1) return Adi.CSS_Media.Literal_Kind is
+        (Adi.CSS_Media.Literal_At (S, I).Kind);
+      function Stop (S : String; I : Positive := 1) return Positive is
+        (Adi.CSS_Media.Literal_At (S, I).Stop);
+      function Open (S : String) return Boolean is (Adi.CSS_Media.Literal_At (S, 1).Open);
+      function Esc (S : String) return Boolean is (Adi.CSS_Media.Literal_At (S, 1).In_Escape);
+   begin
+      Assert (K ("/* x */a") = Adi.CSS_Media.Comment and then Stop ("/* x */a") = 8
+              and then not Open ("/* x */a"), "a comment");
+      Assert (Open ("/* x") and then Stop ("/* x") = 5, "an open comment");
+      Assert (K ("""a""b") = Adi.CSS_Media.Quoted and then Stop ("""a""b") = 4, "a string");
+      Assert (Stop ("""a" & ASCII.LF & "b""") = 3 and then not Open ("""a" & ASCII.LF),
+              "a line break ends a string before it");
+      Assert (Stop ("'a\'b'c") = 7, "an escaped quote");
+      Assert (Open ("""ab") and then not Esc ("""ab"), "an open string");
+      Assert (Open ("""a\") and then Esc ("""a\"), "one ending in an escape");
+      Assert (K ("url(a b)c") = Adi.CSS_Media.Unquoted_URL and then Stop ("url(a b)c") = 9,
+              "an unquoted url(");
+      Assert (K ("URL( x)") = Adi.CSS_Media.Unquoted_URL, "url( in any case, space before");
+      Assert (K ("url(""x"")") = Adi.CSS_Media.No_Literal, "a quoted url( is its string");
+      Assert (K ("aurl(x)", 2) = Adi.CSS_Media.No_Literal, "url( inside a name");
+      Assert (Open ("url(x"), "an open url(");
+      Assert (K ("\}") = Adi.CSS_Media.Escape and then Stop ("\}") = 3, "an escape");
+      Assert (Open ("\") and then Esc ("\"), "a backslash at the end");
+      Assert (K ("a") = Adi.CSS_Media.No_Literal and then Stop ("a") = 1, "no literal");
+   end;
+
    Section ("answers");
    declare
       Q : constant Query_List :=

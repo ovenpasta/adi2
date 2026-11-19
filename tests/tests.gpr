@@ -24,6 +24,8 @@ project Tests is
       "html_floats_test",
       "css_calc_test",
       "css_media_test",
+      "css_imports_test",
+      "html_view_details_test",
       "svg_test",
       "svg_perf_test",
       "disabled_test",

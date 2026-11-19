@@ -64,6 +64,14 @@ it whole.
 |----------|-------|--------|---------|
 | `Max_Nesting` | 16 | `@media` and `@layer` blocks one inside another; parentheses in a media query | the block is dropped; the query does not hold |
 
+## `Adi.CSS_Imports`
+
+| Constant | Value | Bounds | Past it |
+|----------|-------|--------|---------|
+| `Max_Import_Depth` | 8 | sheets one inside another through `@import`, a document's own at 0 | the import is not followed |
+| `Max_Imports` | 256 | imports one document follows | not followed |
+| `Max_Import_Bytes` | 16 MiB | characters the sheets one document imports bring, a sheet counted each time it is imported, with what closing it adds (the last may pass it by that, at most three times its length) | the import is not followed |
+
 ## `Adi.Layout_Util`
 
 | Constant | Value | Bounds | Past it |
@@ -97,7 +105,7 @@ A define in `source/plutosvg.c`; counting `<use>` is a local patch
 
 | Constant | Value | Bounds | Past it |
 |----------|-------|--------|---------|
-| `Browser_Session.Max_Stylesheets` | 64 | stylesheets a page asks for | not fetched |
+| `Browser_Session.Max_Stylesheets` | 64 | stylesheets a page asks for, imported ones included | not fetched |
 | `Browser_Session.Max_Images` | 256 | images a page asks for | not fetched |
 | `Browser_Session.Max_Page_Bytes` | 64 MiB | bytes a page and what it asks for bring | not fetched |
 | `Browser_Session.Max_Page_Pixels` | 32 Mi | pixels a page's images decode to | not decoded |

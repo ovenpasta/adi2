@@ -18,6 +18,7 @@ with Adi.Line_Breaks;
 with Adi.CSS_Styles;        use Adi.CSS_Styles;
 with Adi.Capped;
 with Adi.CSS_Calc;
+with Adi.CSS_Imports;
 with Adi.HTML_Floats;
 with Adi.Heap_Arrays;
 with Adi.Log;
@@ -98,10 +99,14 @@ package body Adi.Widget.Html_View is
    Marker_SVG_Size : constant Size_2D := (16.0, 16.0);
 
    --  Built once and kept for the life of the program: every view draws
-   --  the same three list markers, and nothing else can end them.
+   --  the same list markers, and nothing else can end them. A summary's
+   --  disclosure triangle points right while its details element is
+   --  closed, down while it is open.
    Disc_Marker   : Image_Owner := Adi.Image.Null_Image_Owner;
    Circle_Marker : Image_Owner := Adi.Image.Null_Image_Owner;
    Square_Marker : Image_Owner := Adi.Image.Null_Image_Owner;
+   Closed_Marker : Image_Owner := Adi.Image.Null_Image_Owner;
+   Open_Marker   : Image_Owner := Adi.Image.Null_Image_Owner;
 
    procedure Ensure_Marker_Images is
    begin
@@ -130,6 +135,22 @@ package body Adi.Widget.Html_View is
       --  Filled square
       Square_Marker := Load_SVG_Path
         (Path_Data    => "M3 3 H13 V13 H3 Z",
+         Size         => Marker_SVG_Size,
+         Fill         => Marker_White,
+         Stroke_Width => 0.0,
+         Stroke       => Marker_Clear,
+         Tintable     => True);
+
+      --  Disclosure triangles, pointing right and down
+      Closed_Marker := Load_SVG_Path
+        (Path_Data    => "M4 2 L13 8 L4 14 Z",
+         Size         => Marker_SVG_Size,
+         Fill         => Marker_White,
+         Stroke_Width => 0.0,
+         Stroke       => Marker_Clear,
+         Tintable     => True);
+      Open_Marker := Load_SVG_Path
+        (Path_Data    => "M2 4 H14 L8 13 Z",
          Size         => Marker_SVG_Size,
          Fill         => Marker_White,
          Stroke_Width => 0.0,
@@ -197,6 +218,8 @@ package body Adi.Widget.Html_View is
         or else Name = "aside"
         or else Name = "figure"
         or else Name = "figcaption"
+        or else Name = "details"
+        or else Name = "summary"
         or else Name = "table"
         or else Name = "caption";
    end Is_Block_Tag;
@@ -830,6 +853,8 @@ package body Adi.Widget.Html_View is
         or else Tag = "aside"
         or else Tag = "figure"
         or else Tag = "figcaption"
+        or else Tag = "details"
+        or else Tag = "summary"
       then
          return Block_Default;
 
@@ -1102,7 +1127,24 @@ package body Adi.Widget.Html_View is
       if E >= Html_Element (D) then
          return "";
       end if;
-      return Find_Attribute (To_String (D.View.Nodes (E).Attrs.Raw_Attrs), Name, Found);
+      declare
+         Value : constant String :=
+           Find_Attribute (To_String (D.View.Nodes (E).Attrs.Raw_Attrs), Name, Found);
+      begin
+         --  A details element's open is its state, which a click turns.
+         if Name'Length = 4 and then Lower (Name) = "open"
+           and then not D.View.Details.Is_Empty
+           and then D.View.Details.Contains (E)
+         then
+            declare
+               State : constant Details_State := D.View.Details.Element (E);
+            begin
+               Found := State.Open;
+               return (if State.Open and then State.Written_Open then Value else "");
+            end;
+         end if;
+         return Value;
+      end;
    end Attribute_Of;
 
    overriding function Parent_Of (D : View_Document; E : Positive) return Natural is
@@ -1387,6 +1429,13 @@ package body Adi.Widget.Html_View is
       if Real and then not Index.By_Attribute.Is_Empty then
          Each_Attribute_Name
            (To_String (Self.Nodes (E).Attrs.Raw_Attrs), Add_Attribute'Access);
+         --  A details element opened by a click, its tag without open.
+         if not Self.Details.Is_Empty and then Self.Details.Contains (E)
+           and then Self.Details.Element (E).Open
+           and then not Self.Details.Element (E).Written_Open
+         then
+            Add_Attribute ("open");
+         end if;
       end if;
 
       --  A class or an attribute written twice files its rules twice.
@@ -2420,22 +2469,110 @@ package body Adi.Widget.Html_View is
         or else Ada.Strings.Fixed.Index (L, "orientation") > 0;
    end Sized_Query;
 
+   --  The document's details elements, open or not, each with the
+   --  summary it shows: its first summary child, else one made for it
+   --  holding "Details", as its first child, while the document has room
+   --  for it.
+   procedure Find_Details (Self : in out Html_View) is
+      Last : constant Natural := Natural (Self.Nodes.Length);
+   begin
+      Self.Details.Clear;
+      for E in 1 .. Last loop
+         if Self.Nodes (E).Kind = Element_Node and then Self.Nodes (E).Tag_Name = "details" then
+            declare
+               Found  : Boolean;
+               Unused : constant String :=
+                 Find_Attribute (To_String (Self.Nodes (E).Attrs.Raw_Attrs), "open", Found);
+               pragma Unreferenced (Unused);
+               State  : Details_State := (Open => Found, Written_Open => Found, Summary => 0);
+            begin
+               for K in 1 .. Natural (Self.Nodes (E).Children.Length) loop
+                  declare
+                     C : constant Natural := Self.Nodes (E).Children (K);
+                  begin
+                     if C > 0 and then Self.Nodes (C).Kind = Element_Node
+                       and then Self.Nodes (C).Tag_Name = "summary"
+                     then
+                        State.Summary := C;
+                        exit;
+                     end if;
+                  end;
+               end loop;
+               if State.Summary = 0
+                 and then Natural (Self.Nodes.Length) + 2 <= Max_Document_Nodes
+               then
+                  Self.Nodes.Append
+                    (Node'(Kind      => Element_Node,
+                           Parent    => E,
+                           Position  => 1,
+                           Generated => False,
+                           Tag_Name  => To_Unbounded_String ("summary"),
+                           Attrs     => <>,
+                           Children  => <>));
+                  State.Summary := Positive (Self.Nodes.Last_Index);
+                  Self.Nodes.Append
+                    (Node'(Kind      => Text_Node,
+                           Parent    => State.Summary,
+                           Position  => 1,
+                           Generated => False,
+                           Text      => To_Unbounded_String ("Details")));
+                  Self.Nodes.Reference (State.Summary).Children.Append
+                    (Positive (Self.Nodes.Last_Index));
+                  declare
+                     Kids : Node_Index_Vectors.Vector := Self.Nodes (E).Children;
+                  begin
+                     Kids.Prepend (State.Summary);
+                     for K in 2 .. Kids.Last_Index loop
+                        if Kids (K) > 0 then
+                           Self.Nodes.Reference (Kids (K)).Position := K;
+                        end if;
+                     end loop;
+                     Self.Nodes.Reference (E).Children := Kids;
+                  end;
+               end if;
+               Self.Details.Insert (E, State);
+            end;
+         end if;
+      end loop;
+   end Find_Details;
+
    procedure Parse_HTML (Self : in out Html_View; Source : String) is
       Stack      : Node_Index_Vectors.Vector;
       package Name_Vectors is new Ada.Containers.Vectors (Positive, Unbounded_String);
       --  Elements past Max_Depth, not opened but waiting for their end.
       Unopened   : Name_Vectors.Vector;
       CSS_Buffer : Unbounded_String := Null_Unbounded_String;
+      --  What the document's imports have spent of their limits.
+      Imports    : Adi.CSS_Imports.Budget;
 
-      procedure Append_CSS (S : String) is
+      --  An imported sheet, unless its media cannot match with any view
+      --  size: as for a link.
+      function Fetch_Import (Reference, Media : String) return String is
+        (if Media = "" or else Sized_Query (Media)
+            or else Adi.CSS_Media.Matches (Media, Media_Viewport (Self))
+         then Load_Text_Resource (Self, Reference)
+         else "");
+
+      --  A sheet named by Base ("" for one in the document), under the
+      --  media query list Media, its imports followed.
+      procedure Append_Sheet (Sheet, Base, Media : String) is
       begin
-         if S'Length = 0 then
+         if Sheet'Length = 0 then
             return;
          end if;
-
-         Append (CSS_Buffer, S);
+         if Media /= "" then
+            Append (CSS_Buffer, "@media ");
+            Append (CSS_Buffer, Media);
+            Append (CSS_Buffer, " {");
+         end if;
+         Adi.CSS_Imports.Expand
+           (Sheet, Base, Fetch_Import'Access, Imports, CSS_Buffer);
+         if Media /= "" then
+            Append (CSS_Buffer, ASCII.LF);
+            Append (CSS_Buffer, '}');
+         end if;
          Append (CSS_Buffer, ASCII.LF);
-      end Append_CSS;
+      end Append_Sheet;
 
       function Current_Parent return Positive is
       begin
@@ -2467,6 +2604,8 @@ package body Adi.Widget.Html_View is
       Reset_Custom_Sets (Self);
       Self.Hovered_Node := 0;
       Self.Active_Node := 0;
+      Self.Pressed_Summary := 0;
+      Self.Details.Clear;
 
       Self.Nodes.Append
         (New_Item =>
@@ -2601,13 +2740,13 @@ package body Adi.Widget.Html_View is
                               begin
                                  if Close_Pos = 0 then
                                     if End_Pos + 1 <= Source'Last then
-                                       Append_CSS (Source (End_Pos + 1 .. Source'Last));
+                                       Append_Sheet (Source (End_Pos + 1 .. Source'Last), "", "");
                                     end if;
                                     exit;
                                  end if;
 
                                  if Close_Pos > End_Pos + 1 then
-                                    Append_CSS (Source (End_Pos + 1 .. Close_Pos - 1));
+                                    Append_Sheet (Source (End_Pos + 1 .. Close_Pos - 1), "", "");
                                  end if;
 
                                  I := Close_Pos + 8;
@@ -2645,10 +2784,12 @@ package body Adi.Widget.Html_View is
                               begin
                                  --  A sheet whose media cannot depend on the
                                  --  view's size, and does not match, print
-                                 --  most often, is not fetched. The rest stay
-                                 --  under their query, for a resize to answer
-                                 --  again.
+                                 --  most often, is not fetched, nor one whose
+                                 --  media could break out of the block that
+                                 --  wraps it. The rest stay under their
+                                 --  query, for a resize to answer again.
                                  if Rel = "stylesheet" and then Href'Length > 0
+                                   and then Adi.CSS_Imports.Plain_Media (Media)
                                    and then (Media = ""
                                              or else Sized_Query (Media)
                                              or else Adi.CSS_Media.Matches
@@ -2657,10 +2798,8 @@ package body Adi.Widget.Html_View is
                                     declare
                                        CSS_Text : constant String := Load_Text_Resource (Self, Href);
                                     begin
-                                       if CSS_Text'Length > 0 and then Media /= "" then
-                                          Append_CSS ("@media " & Media & " {" & CSS_Text & ASCII.LF & "}");
-                                       elsif CSS_Text'Length > 0 then
-                                          Append_CSS (CSS_Text);
+                                       if CSS_Text'Length > 0 then
+                                          Append_Sheet (CSS_Text, Href, Media);
                                        else
                                           Adi.Log.Debug ("Html_View: stylesheet not available yet: "
                                                          & Href (Href'First .. Natural'Min (Href'Last, Href'First + 79)));
@@ -2901,6 +3040,7 @@ package body Adi.Widget.Html_View is
          end if;
       end;
 
+      Find_Details (Self);
       Load_Combined_CSS (Self, To_String (CSS_Buffer));
    end Parse_HTML;
 
@@ -3521,10 +3661,13 @@ package body Adi.Widget.Html_View is
        S.Line_Height));
 
    --  The link fragment under (X, Y), or 0.
+   --  A link under it wins over a summary's box, which may be laid out
+   --  after the links inside it.
    function Link_At
      (Self : Html_View;
       X, Y : Pixel_Type) return Natural
    is
+      Summary : Natural := 0;
    begin
       --  Last first: what was laid out later is drawn on top.
       for I in reverse 1 .. Natural (Self.Links.Length) loop
@@ -3535,12 +3678,16 @@ package body Adi.Widget.Html_View is
               and then X >= G.X and then X <= G.X + G.Width
               and then Y >= G.Y and then Y <= G.Y + G.Height
             then
-               return I;
+               if Length (Self.Links.Element (Positive (I)).Href) > 0 then
+                  return I;
+               elsif Summary = 0 then
+                  Summary := I;
+               end if;
             end if;
          end;
       end loop;
 
-      return 0;
+      return Summary;
    end Link_At;
 
    function Find_Link_At
@@ -3576,9 +3723,27 @@ package body Adi.Widget.Html_View is
       Self.Pseudo_Nodes.Clear;
    end Drop_Generated;
 
-   --  Element Index as layout reads it: its ::before first among its
-   --  children and its ::after last, made the first time it is asked
-   --  for where their content is text.
+   --  The details element whose shown summary Index is, or 0.
+   function Details_Of_Summary (Self : Html_View; Index : Positive) return Natural is
+   begin
+      if Self.Details.Is_Empty or else Index > Natural (Self.Nodes.Length) then
+         return 0;
+      end if;
+      declare
+         Parent   : constant Natural := Self.Nodes (Index).Parent;
+         Position : constant Details_Maps.Cursor :=
+           (if Parent = 0 then Details_Maps.No_Element else Self.Details.Find (Parent));
+      begin
+         return (if Details_Maps.Has_Element (Position)
+                   and then Details_Maps.Element (Position).Summary = Index
+                 then Parent else 0);
+      end;
+   end Details_Of_Summary;
+
+   --  Element Index as layout reads it: of a closed details element, the
+   --  summary it shows alone; its ::before first among its children and
+   --  its ::after last, made the first time it is asked for where their
+   --  content is text.
    function With_Generated (Self : in out Html_View; Index : Positive) return Node is
       N : Node := Self.Nodes.Element (Index);
       --  The pseudo-element rules matching it, searched for once.
@@ -3622,7 +3787,24 @@ package body Adi.Widget.Html_View is
          end;
       end Make;
    begin
-      if N.Kind /= Element_Node or else N.Generated or else not Self.Has_Pseudo_Rules then
+      if N.Kind /= Element_Node or else N.Generated then
+         return N;
+      end if;
+      if not Self.Details.Is_Empty then
+         declare
+            Position : constant Details_Maps.Cursor := Self.Details.Find (Index);
+         begin
+            if Details_Maps.Has_Element (Position)
+              and then not Details_Maps.Element (Position).Open
+            then
+               N.Children.Clear;
+               if Details_Maps.Element (Position).Summary /= 0 then
+                  N.Children.Append (Details_Maps.Element (Position).Summary);
+               end if;
+            end if;
+         end;
+      end if;
+      if not Self.Has_Pseudo_Rules then
          return N;
       end if;
       if not Self.Pseudo_Nodes.Contains (Index) then
@@ -3724,9 +3906,11 @@ package body Adi.Widget.Html_View is
       Style   : Resolved_Style;
       Drawn   : Boolean := True;
       --  The link it is in, and that link's a element; "" and 0 when
-      --  none.
+      --  none. For a shown summary's box, the summary.
       Href    : Unbounded_String;
       Node    : Natural := 0;
+      --  It is a shown summary's box, which answers clicks.
+      Toggles : Boolean := False;
       Border  : Edge_Pixels := Zero_Edges;
       Padding : Edge_Pixels := Zero_Edges;
       Ascent  : Pixel_Type := 0.0;
@@ -4081,6 +4265,9 @@ package body Adi.Widget.Html_View is
       --  the panel's edge.
       Inset_Edges       : Edge_Pixels := Zero_Edges;
       List_Context_Pushed : Boolean := False;
+      --  A shown summary: its entry in the links, which its box answers
+      --  clicks for; 0 otherwise.
+      Toggle_Link       : Natural := 0;
       Block_Item_Index  : Natural := 0;
       Block_Top_Y       : Pixel_Type := 0.0;
       Block_Left_X      : Pixel_Type := 0.0;
@@ -4740,6 +4927,46 @@ package body Adi.Widget.Html_View is
          end;
       end Resolve_List_Marker;
 
+      --  A shown summary's marker: a disclosure triangle, pointing down
+      --  while Details is open, unless the summary's own rules name a
+      --  list-style-type or list-style-image; inside unless they name a
+      --  list-style-position.
+      procedure Resolve_Summary_Marker
+        (Summary, Details : Positive;
+         Style            : Resolved_Style;
+         Marker           : out List_Marker_Run;
+         Marker_Width     : out Pixel_Type;
+         Marker_Height    : out Pixel_Type;
+         Outside          : out Boolean)
+      is
+         Own_Type, Own_Position : Boolean;
+      begin
+         Ensure_Cascade (Self, Summary);
+         declare
+            Rules : Style_Rules renames Self.Cascades (Summary).Rules;
+         begin
+            Own_Type := Opt_List_Style_Type.Is_Specified (Rules.List_Style_Type)
+              or else Opt_List_Style_Image.Is_Specified (Rules.List_Style_Image);
+            Own_Position := Opt_List_Style_Position.Is_Specified (Rules.List_Style_Position);
+         end;
+         Outside := Own_Position and then Style.List_Style_Position = List_Outside;
+         if Own_Type then
+            Resolve_List_Marker (Style, 0, Marker, Marker_Width, Marker_Height);
+            return;
+         end if;
+         Ensure_Marker_Images;
+         Marker_Height := Pixel_Type'Max
+           (4.0,
+            Measure_Line_Height
+              (Style, Self.Content_Scale, Root_Font_Px, Content.Width, Content.Height)
+            * 0.55);
+         Marker_Width := Marker_Height;
+         Marker := (Kind => Image_Marker,
+                    Img  => Adi.Image.To_Handle
+                              (if Self.Details.Element (Details).Open then Open_Marker
+                               else Closed_Marker));
+      end Resolve_Summary_Marker;
+
       procedure Add_Outside_Marker_Run
         (Marker       : List_Marker_Run;
          Marker_Width : Pixel_Type;
@@ -5315,7 +5542,7 @@ package body Adi.Widget.Html_View is
                if B.Drawn then
                   Result.Items.Replace_Element (F.Slot, It);
                end if;
-               if Length (B.Href) > 0 then
+               if Length (B.Href) > 0 or else B.Toggles then
                   declare
                      DX, DY : Pixel_Type;
                      G      : Rectangle := It.Geometry;
@@ -8143,12 +8370,14 @@ package body Adi.Widget.Html_View is
 
       --  An inline element's start: its start edges, and its box opened
       --  when it draws one.
+      --  Toggle: the element is a shown summary, whose box answers clicks.
       procedure Open_Inline
         (Style       : Resolved_Style;
          Outer_Style : Resolved_Style;
          Link        : String;
          Outer_Link  : String;
-         Ends        : out Inline_Ends)
+         Ends        : out Inline_Ends;
+         Toggle      : Natural := 0)
       with No_Inline
       is
          Of_W    : constant Pixel_Type := Block_Width;
@@ -8165,6 +8394,7 @@ package body Adi.Widget.Html_View is
            or else Padding.Left > 0.0 or else Padding.Right > 0.0;
          Boxed   : constant Boolean :=
            Drawn
+           or else Toggle /= 0
            or else (Link'Length > 0
                     and then (Border /= Zero_Edges or else Padding /= Zero_Edges));
          Font_Line    : constant Line_Metrics := Line_Of (Style);
@@ -8196,7 +8426,8 @@ package body Adi.Widget.Html_View is
                  (Style   => Style,
                   Drawn   => Drawn,
                   Href    => To_Unbounded_String (Link),
-                  Node    => Link_Node,
+                  Node    => (if Toggle /= 0 and then Link'Length = 0 then Toggle else Link_Node),
+                  Toggles => Toggle /= 0 and then Link'Length = 0,
                   Border  => Border,
                   Padding => Padding,
                   Ascent  => Box_Ascent,
@@ -8250,16 +8481,18 @@ package body Adi.Widget.Html_View is
       --  An inline element's content. Its horizontal margin, border and
       --  padding take room on the line at its start and end; a background
       --  or border draws a box around each line's fragment of it.
+      --  Toggle: as for Open_Inline.
       procedure Layout_Inline_Element
         (Parent       : Node;
          Style        : Resolved_Style;
          Outer_Style  : Resolved_Style;
          Link         : String;
-         Outer_Link   : String)
+         Outer_Link   : String;
+         Toggle       : Natural := 0)
       is
          Ends : Inline_Ends;
       begin
-         Open_Inline (Style, Outer_Style, Link, Outer_Link, Ends);
+         Open_Inline (Style, Outer_Style, Link, Outer_Link, Ends, Toggle);
          for K in 1 .. Natural (Parent.Children.Length) loop
             if Parent.Children.Element (K) > 0 then
                Layout_Node (Parent.Children.Element (K), Style, Link);
@@ -8454,6 +8687,9 @@ package body Adi.Widget.Html_View is
          Marker_Gap      : Pixel_Type := 0.0;
          Marker_Gutter   : Pixel_Type := 0.0;
          Ordered_Number  : Integer := 0;
+         Outside         : Boolean := False;
+         Summary_Of      : constant Natural :=
+           (if Tag = "summary" then Details_Of_Summary (Self, Node_Index) else 0);
       begin
          if not As_Item then
             declare
@@ -8612,19 +8848,36 @@ package body Adi.Widget.Html_View is
          Current_Line_Descent := Line_Base_Descent;
          Pending_Space := False;
 
-         if Tag = "li" then
-            Ordered_Number := Resolve_List_Item_Number (Node_Index, N.Attrs);
-            Resolve_List_Marker
-              (Style,
-               Ordered_Number,
-               Marker,
-               Marker_W,
-               Marker_H);
+         --  A shown summary answers clicks over its box, and, laid out
+         --  as a block, has a marker as a list item does.
+         if Summary_Of /= 0 then
+            Result.Links.Append
+              (Link_Fragment'(Geometry => (0.0, 0.0, 0.0, 0.0),
+                              Href     => Null_Unbounded_String,
+                              Node     => Node_Index,
+                              Hidden   => Is_Unseen (Style)));
+            E.Toggle_Link := Natural (Result.Links.Last_Index);
+         end if;
+
+         if Tag = "li" or else (Summary_Of /= 0 and then Style.Display = Block) then
+            if Tag = "li" then
+               Ordered_Number := Resolve_List_Item_Number (Node_Index, N.Attrs);
+               Resolve_List_Marker
+                 (Style,
+                  Ordered_Number,
+                  Marker,
+                  Marker_W,
+                  Marker_H);
+               Outside := Style.List_Style_Position = List_Outside;
+            else
+               Resolve_Summary_Marker
+                 (Node_Index, Summary_Of, Style, Marker, Marker_W, Marker_H, Outside);
+            end if;
 
             if Marker.Kind /= No_Marker then
                Marker_Gap := Pixel_Type'Max (4.0, Local_Font_Size_Px (Style) * 0.35);
 
-               if Style.List_Style_Position = List_Outside then
+               if Outside then
                   Marker_Gutter := Marker_W + Marker_Gap;
                   Block_Left := Block_Left + Marker_Gutter;
                   if Block_Right < Block_Left then
@@ -8680,7 +8933,9 @@ package body Adi.Widget.Html_View is
       begin
          --  An item with no content of its own still
          --  shows its marker.
-         if E.N.Tag_Name = "li" and then not Flow.Pending_Markers.Is_Empty then
+         if (E.N.Tag_Name = "li" or else E.Toggle_Link /= 0)
+           and then not Flow.Pending_Markers.Is_Empty
+         then
             Place_Pending_Markers;
          end if;
 
@@ -8773,12 +9028,16 @@ package body Adi.Widget.Html_View is
                  Result.Items.Reference
                    (Positive (Block_Item_Index)).Geometry.Y;
                Block_Bottom_Y : constant Pixel_Type := Y;
-            begin
-               Result.Items.Reference (Positive (Block_Item_Index)).Geometry :=
+               Box : constant Rectangle :=
                  (X      => Block_Left_X,
                   Y      => Final_Top,
                   Width  => Panel_Width,
                   Height => Pixel_Type'Max (0.0, Block_Bottom_Y - Final_Top));
+            begin
+               Result.Items.Reference (Positive (Block_Item_Index)).Geometry := Box;
+               if E.Toggle_Link in 1 .. Natural (Result.Links.Length) then
+                  Result.Links.Reference (E.Toggle_Link).Geometry := Box;
+               end if;
             end;
          end if;
 
@@ -8836,8 +9095,8 @@ package body Adi.Widget.Html_View is
          Style : Resolved_Style renames E.Style;
       begin
          --  What With_Generated answers when no rule makes a ::before or
-         --  an ::after.
-         if Self.Has_Pseudo_Rules then
+         --  an ::after and no details element hides its content.
+         if Self.Has_Pseudo_Rules or else not Self.Details.Is_Empty then
             N := With_Generated (Self, Node_Index);
          else
             N := Self.Nodes (Node_Index);
@@ -9116,7 +9375,10 @@ package body Adi.Widget.Html_View is
                   end loop;
                else
                   Layout_Inline_Element
-                    (E.N, E.Style, Parent_Style, To_String (E.Link_Href), Active_Link);
+                    (E.N, E.Style, Parent_Style, To_String (E.Link_Href), Active_Link,
+                     Toggle => (if E.N.Tag_Name = "summary"
+                                  and then Details_Of_Summary (Self, Node_Index) /= 0
+                                then Node_Index else 0));
                end if;
 
                if E.Block_Flow then
@@ -9994,6 +10256,8 @@ package body Adi.Widget.Html_View is
       Self.Source := Null_Unbounded_String;
       Self.Nodes.Clear;
       Self.Pseudo_Nodes.Clear;
+      Self.Details.Clear;
+      Self.Pressed_Summary := 0;
       Self.Links.Clear;
       Drop_Image_Cache (Self);
       Self.Inline_Style_Cache.Clear;
@@ -10140,6 +10404,24 @@ package body Adi.Widget.Html_View is
       return Outer_Size ((W, H), Main_Style);
    end Measure_Content;
 
+   --  Opens or closes the details element whose shown summary is
+   --  Summary: the document is styled and laid out again.
+   procedure Toggle_Summary (Self : in out Html_View; Summary : Positive) is
+      Details : constant Natural := Details_Of_Summary (Self, Summary);
+   begin
+      if Details = 0 then
+         return;
+      end if;
+      Self.Details.Reference (Details).Open := not Self.Details.Element (Details).Open;
+      Self.Doc_Generation := Self.Doc_Generation + 1;
+      Self.Cascades.Clear;
+      Self.Generated_Current := False;
+      Reset_Custom_Sets (Self);
+      Self.Cached_Content_W := 0.0;
+      Self.Cached_Content_H := 0.0;
+      Mark_Dirty (Self);
+   end Toggle_Summary;
+
    overriding procedure On_Mouse_Down
      (Self   : in out Html_View;
       X, Y   : Pixel_Type;
@@ -10166,6 +10448,10 @@ package body Adi.Widget.Html_View is
       end if;
 
       Self.Active_Node := Link_Node_At (Self, X, Y);
+      Self.Pressed_Summary :=
+        (if Href'Length = 0 and then Self.Active_Node /= 0
+           and then Details_Of_Summary (Self, Self.Active_Node) /= 0
+         then Self.Active_Node else 0);
       if Self.Dynamic_Rules and then Self.Active_Node /= 0 then
          Mark_Dirty (Self);
       end if;
@@ -10221,9 +10507,15 @@ package body Adi.Widget.Html_View is
          end;
       elsif Button = Left_Button and then Self.Pressed_Is_Link then
          Adi.Log.Debug ("Html_View: link click did not resolve on mouse up");
+      elsif Button = Left_Button and then Self.Pressed_Summary /= 0
+        and then Href'Length = 0
+        and then Link_Node_At (Self, X, Y) = Self.Pressed_Summary
+      then
+         Toggle_Summary (Self, Self.Pressed_Summary);
       end if;
 
       Self.Pressed_Is_Link := False;
+      Self.Pressed_Summary := 0;
       Self.Pressed_Href := Null_Unbounded_String;
       if Self.Active_Node /= 0 then
          Self.Active_Node := 0;

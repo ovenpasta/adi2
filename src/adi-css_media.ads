@@ -33,6 +33,32 @@ package Adi.CSS_Media is
    --  Whether a media query list (what follows "@media") holds.
    function Matches (Query : String; View : Viewport) return Boolean;
 
+   --  A sheet's comments and literals, read as Adi.CSS_Parser reads them
+   --  once it has taken the comments out: a comment to "*/"; a string to
+   --  its quote, or unclosed to the line break it stops before, where a
+   --  backslash escapes the character after it, or a CR LF together; an
+   --  unquoted url( to its ")", a backslash escaping as in a string; a
+   --  backslash outside them and the character after it. Everything that
+   --  walks a sheet here, @media blocks and the imports Adi.CSS_Imports
+   --  follows, reads them this way.
+   type Literal_Kind is (No_Literal, Comment, Quoted, Unquoted_URL, Escape);
+
+   type Literal is record
+      Kind      : Literal_Kind := No_Literal;
+      --  Past its end, the end of the text + 1 at most; where it starts
+      --  for No_Literal.
+      Stop      : Positive := 1;
+      --  It runs to the end of the text without its end: a comment,
+      --  string or url without the mark that ends it, an escape without
+      --  the character it escapes.
+      Open      : Boolean := False;
+      --  Open, the text ending in the backslash of an escape.
+      In_Escape : Boolean := False;
+   end record;
+
+   --  The literal starting at I of CSS, if any.
+   function Literal_At (CSS : String; I : Positive) return Literal;
+
    --  CSS with every @media block resolved for View: a block whose query
    --  holds gives up its rules, nested blocks resolved likewise; one
    --  that does not is dropped. @layer blocks give up their rules too;

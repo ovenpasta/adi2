@@ -358,6 +358,12 @@ begin
    Expect ("a[ href = x ]", 5, True);
    Expect ("a[href=""x""]", 5, True);
    Expect ("a[href='y']", 5, False);
+   Expect ("a[href=""\78""]", 5, True);
+   Expect ("a[href='\78 ']", 5, True);
+   Expect ("a[href=""\x""]", 5, True);
+   Expect ("a[href=""x\" & ASCII.LF & """]", 5, True);
+   Expect ("a[href=""\""x""]", 5, False);
+   Expect ("a[href=""\78\78""]", 5, False);
    Expect ("p[href]", 4, False);
    Expect ("a[href~=x]", 5, True);
    Expect ("a[href|=x]", 5, True);

@@ -22,8 +22,8 @@ package Browser_Session is
    --  Limits. Listed in docs/limits.md.
    ----------------------------------------------------------------------
 
-   --  Stylesheets and images one page asks for: past them, the rest are
-   --  not fetched.
+   --  Stylesheets, imported ones included, and images one page asks
+   --  for: past them, the rest are not fetched.
    Max_Stylesheets : constant := 64;
    Max_Images      : constant := 256;
    --  Bytes one page brings, itself and all it asks for: past it, the

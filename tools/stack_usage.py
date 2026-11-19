@@ -70,6 +70,7 @@ LIBRARY_UNITS = [
     "adi-html_selectors.adb",
     "adi-css_parser.adb",
     "adi-css_media.adb",
+    "adi-css_imports.adb",
     "adi-css_calc.adb",
     "adi-line_breaks.adb",
     "adi-layout_util.adb",

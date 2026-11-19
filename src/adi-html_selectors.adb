@@ -65,7 +65,32 @@ package body Adi.HTML_Selectors is
          return UTF8 (16#FFFD#);
       end UTF8;
 
-      --  A name, its CSS escapes decoded: \: is a colon, \31 a 1.
+      --  The escape whose backslash is just before I, decoded into Into:
+      --  \: a colon, \31 a 1.
+      procedure Read_Escape (Into : in out Unbounded_String) is
+      begin
+         if Is_Hex (Text (I)) then
+            declare
+               Code  : Natural := 0;
+               Count : Natural := 0;
+            begin
+               while not At_End and then Count < 6 and then Is_Hex (Text (I)) loop
+                  Code := Code * 16 + Natural'Value ("16#" & Text (I) & "#");
+                  I := I + 1;
+                  Count := Count + 1;
+               end loop;
+               if not At_End and then Is_Space (Text (I)) then
+                  I := I + 1;
+               end if;
+               Append (Into, UTF8 (if Code = 0 then 16#FFFD# else Code));
+            end;
+         else
+            Append (Into, Text (I));
+            I := I + 1;
+         end if;
+      end Read_Escape;
+
+      --  A name, its CSS escapes decoded.
       function Read_Name return String is
          Name : Unbounded_String;
       begin
@@ -75,25 +100,7 @@ package body Adi.HTML_Selectors is
                I := I + 1;
             elsif Text (I) = '\' and then I < Limit then
                I := I + 1;
-               if Is_Hex (Text (I)) then
-                  declare
-                     Code  : Natural := 0;
-                     Count : Natural := 0;
-                  begin
-                     while not At_End and then Count < 6 and then Is_Hex (Text (I)) loop
-                        Code := Code * 16 + Natural'Value ("16#" & Text (I) & "#");
-                        I := I + 1;
-                        Count := Count + 1;
-                     end loop;
-                     if not At_End and then Is_Space (Text (I)) then
-                        I := I + 1;
-                     end if;
-                     Append (Name, UTF8 (if Code = 0 then 16#FFFD# else Code));
-                  end;
-               else
-                  Append (Name, Text (I));
-                  I := I + 1;
-               end if;
+               Read_Escape (Name);
             else
                exit;
             end if;
@@ -144,18 +151,35 @@ package body Adi.HTML_Selectors is
             end if;
             Test.Has_Value := True;
             if Text (I) in '"' | ''' then
+               --  A string, its escapes decoded; a backslash before a
+               --  line break is no character.
                declare
                   Quote : constant Character := Text (I);
-                  Start : constant Positive := I + 1;
+                  Value : Unbounded_String;
                begin
-                  I := Start;
+                  I := I + 1;
                   while not At_End and then Text (I) /= Quote loop
-                     I := I + 1;
+                     if Text (I) = '\' and then I < Limit then
+                        I := I + 1;
+                        if Text (I) in ASCII.LF | ASCII.FF then
+                           I := I + 1;
+                        elsif Text (I) = ASCII.CR then
+                           I := I + 1;
+                           if not At_End and then Text (I) = ASCII.LF then
+                              I := I + 1;
+                           end if;
+                        else
+                           Read_Escape (Value);
+                        end if;
+                     else
+                        Append (Value, Text (I));
+                        I := I + 1;
+                     end if;
                   end loop;
                   if At_End then
                      return False;
                   end if;
-                  Test.Value := To_Unbounded_String (Text (Start .. I - 1));
+                  Test.Value := Value;
                   I := I + 1;
                end;
             else

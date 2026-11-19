@@ -7,6 +7,8 @@ with Ada.Command_Line;
 with Ada.Strings.Unbounded;
 with Ada.Text_IO; use Ada.Text_IO;
 
+with Adi.CSS_Imports;
+
 with Browser_History;
 with Browser_Pages; use Browser_Pages;
 with Browser_URLs;  use Browser_URLs;
@@ -472,6 +474,47 @@ begin
              "and 8 MiB typed resolves to nothing");
       Check (Host_Of (Run ("http://u@", "h", Max_Length - 20, "./")) /= "",
              "a host as long as a URL may be is read");
+   end;
+
+   --  A sheet's import reaches the session as the view resolves it,
+   --  against the reference that named the sheet; the session resolves
+   --  that against the page. It must come out where the import resolved
+   --  against the sheet's own address would.
+   declare
+      Page : constant String := "https://h/docs/lib/page.html?x#y";
+      type Case_Pair is record
+         Sheet, Import : Ada.Strings.Unbounded.Unbounded_String;
+      end record;
+      function "+" (S : String) return Ada.Strings.Unbounded.Unbounded_String
+        renames Ada.Strings.Unbounded.To_Unbounded_String;
+      Cases : constant array (Positive range <>) of Case_Pair :=
+        [(+"_static/classic.css", +"basic.css"),
+         (+"_static/classic.css", +"./basic.css"),
+         (+"_static/classic.css", +"../basic.css"),
+         (+"_static/classic.css", +"../../../../basic.css"),
+         (+"../_static/a.css", +"b/c.css"),
+         (+"../_static/a.css", +"../../up.css"),
+         (+"a.css", +"/root.css"),
+         (+"a.css", +"//cdn.example/x.css"),
+         (+"a.css", +"https://other.example/x.css"),
+         (+"/s/a.css", +"b.css?v=1#f"),
+         (+"https://cdn.example/s/a.css", +"../b.css"),
+         (+"//cdn.example/s/a.css", +"b.css"),
+         (+"s/a.css?v=2", +"b.css"),
+         (+"s/a.css", +"?v=3"),
+         (+"s/t/a.css", +"../.."),
+         (+"s/a.css", +"x/../c:d.css")];
+   begin
+      for C of Cases loop
+         declare
+            Sheet  : constant String := Ada.Strings.Unbounded.To_String (C.Sheet);
+            Import : constant String := Ada.Strings.Unbounded.To_String (C.Import);
+         begin
+            Expect (Resolve (Page, Adi.CSS_Imports.Resolve (Sheet, Import)),
+                    Resolve (Resolve (Page, Sheet), Import),
+                    "import " & Import & " in " & Sheet);
+         end;
+      end loop;
    end;
 
    Put_Line ("Results:" & Passed'Image & " passed," & Failed'Image & " failed");

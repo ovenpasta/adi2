@@ -290,7 +290,8 @@ private
    type Link_Fragment is record
       Geometry : Rectangle := (0.0, 0.0, 0.0, 0.0);
       Href     : Unbounded_String := Null_Unbounded_String;
-      --  The a element the fragment is part of.
+      --  The a element the fragment is part of; or, with no Href, the
+      --  shown summary of a details element whose box it is.
       Node     : Natural := 0;
       --  Drawn invisible: visibility hidden, or no opacity. It answers
       --  no click.
@@ -522,6 +523,16 @@ private
    package Cascade_Vectors is new Ada.Containers.Vectors
      (Index_Type => Positive, Element_Type => Cascade_Entry);
 
+   --  A details element: whether it is open, whether its tag says so,
+   --  and the summary it shows, or 0.
+   type Details_State is record
+      Open, Written_Open : Boolean := False;
+      Summary            : Natural := 0;
+   end record;
+
+   package Details_Maps is new Ada.Containers.Ordered_Maps
+     (Key_Type => Positive, Element_Type => Details_State);
+
    type Html_View is new Widget with record
       Source          : Unbounded_String := Null_Unbounded_String;
       Nodes           : Node_Vectors.Vector;
@@ -579,9 +590,13 @@ private
       Document_CSS    : Unbounded_String;
       Media_Queries   : Adi.CSS_Media.Query_List;
       Media_Answers   : Unbounded_String;
-      --  The a element under the pointer and the one pressed, or 0.
+      --  The document's details elements, by node.
+      Details         : Details_Maps.Map;
+      --  The a element or shown summary under the pointer and the one
+      --  pressed, or 0; and the summary pressed, or 0.
       Hovered_Node    : Natural := 0;
       Active_Node     : Natural := 0;
+      Pressed_Summary : Natural := 0;
       Pressed_Href    : Unbounded_String := Null_Unbounded_String;
       Pressed_Is_Link : Boolean := False;
       Content_Scale   : Pixel_Type := 1.0;

@@ -1,0 +1,34 @@
+<style>
+  details { border: 1px solid #888; padding: 4px; margin: 6px 0 }
+  summary { font-weight: bold }
+  details[open] > summary { color: #036 }
+  .plain > summary { list-style: none }
+  .outside > summary { list-style-position: outside; margin-left: 20px }
+</style>
+<details>
+  <summary>Closed, its content hidden</summary>
+  <p>Not laid out.</p>
+</details>
+<details open>
+  <summary>Open, with a summary long enough to wrap onto another line at the narrow width of the view</summary>
+  <p>Laid out below the summary.</p>
+</details>
+<details>
+  <p>Without a summary: one reading Details stands in.</p>
+</details>
+<details open>
+  <summary>Open, holding a closed one</summary>
+  <details>
+    <summary>Inner, closed</summary>
+    <p>Hidden.</p>
+  </details>
+  <p>After the inner one.</p>
+</details>
+<details class="plain" open>
+  <summary>No marker</summary>
+  <p>Content.</p>
+</details>
+<details class="outside">
+  <summary>Marker outside</summary>
+</details>
+<p>After every details element.</p>

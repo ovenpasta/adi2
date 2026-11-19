@@ -262,10 +262,32 @@ procedure Html_View_Quirks_Test is
               "quirks: a div displayed as a table inherits");
    end Test_Table_Quirk;
 
+   --  A doctype, or a processing instruction, makes no element.
+   procedure Test_Doctype_Node is
+      function Blue (Id : String) return Boolean is
+         R : constant Style_Rules := Rules (Id);
+      begin
+         return Opt_Text_Color.Is_Set (R.Color) and then R.Color.Value = RGB (0, 0, 255);
+      end Blue;
+   begin
+      Section ("doctype makes no element");
+      Lay_Out ("<!DOCTYPE html><style>body > p { color: #0000ff }</style><p id=""a"">a</p>");
+      Assert (Blue ("a"), "body > p matches past a doctype");
+      Lay_Out ("<?xml version=""1.0""?><style>body > :first-child { color: #0000ff }</style>"
+               & "<p id=""a"">a</p>");
+      Assert (Blue ("a"), "body > :first-child past an XML declaration");
+      Lay_Out ("<?x it's ?><style>p { color: #0000ff }</style><p id=""a"">don't</p>");
+      Assert (Blue ("a") and then Left_Of ("don't") >= 0.0,
+              "a processing instruction ends at its first >, quote or not");
+      Lay_Out ("<!DOCTYPE html><style>:root > p { color: #0000ff }</style><p id=""a"">a</p>");
+      Assert (not Blue ("a"), "the root's children are body's");
+   end Test_Doctype_Node;
+
 begin
    Start_Suite ("Html_View quirks");
    Test_Detection;
    Test_Setting;
    Test_Table_Quirk;
+   Test_Doctype_Node;
    Finish;
 end Html_View_Quirks_Test;

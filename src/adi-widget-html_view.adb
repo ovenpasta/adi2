@@ -3702,7 +3702,12 @@ package body Adi.Widget.Html_View is
                   end;
                else
                   declare
-                     End_Pos : Natural := Find_Tag_End (Source, I + 1);
+                     --  A declaration or processing instruction ends at
+                     --  its first >, quotes or not, as a bogus comment.
+                     End_Pos : Natural :=
+                       (if I + 1 <= Source'Last and then Source (I + 1) in '!' | '?'
+                        then Fix.Index (Source, ">", From => I + 1)
+                        else Find_Tag_End (Source, I + 1));
                   begin
                      if End_Pos = 0 then
                         End_Pos := Fix.Index (Source, ">", From => I + 1);
@@ -3723,6 +3728,11 @@ package body Adi.Widget.Html_View is
                         begin
                            if Name'Length = 0 then
                               Append_Text_Node (Self, Current_Parent, Source (I .. End_Pos));
+
+                           --  A declaration (a doctype) or a processing
+                           --  instruction is no element.
+                           elsif Name (Name'First) = '!' or else Name (Name'First) = '?' then
+                              null;
 
                            elsif Name = "style" and then not Closing then
                               declare

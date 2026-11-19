@@ -10,7 +10,10 @@ private with Ada.Containers.Vectors;
 --  The floats of one block formatting context, in its coordinates: where
 --  a new one goes, and what room they leave a line or a block beside
 --  them. CSS 2.1 section 9.5.1, without floats that start beside content
---  already on their line.
+--  already on their line. No secondary stack: every subprogram carries
+--  Local_Restrictions => (No_Secondary_Stack). A package-wide aspect
+--  would reach the Vectors instance in the private part, whose body
+--  breaks it.
 package Adi.HTML_Floats is
 
    type Float_Side is (Left, Right);
@@ -19,7 +22,8 @@ package Adi.HTML_Floats is
    type Float_Area is private;
 
    --  No floats.
-   procedure Reset (Area : out Float_Area);
+   procedure Reset (Area : out Float_Area)
+     with Local_Restrictions => (No_Secondary_Stack);
 
    --  A float of Width by Height on Side, in a containing block whose
    --  content runs from Left_Edge to Right_Edge: its box, no higher than
@@ -34,7 +38,8 @@ package Adi.HTML_Floats is
       Width                 : Pixel_Type;
       Height                : Pixel_Type;
       Top                   : Pixel_Type;
-      Left_Edge, Right_Edge : Pixel_Type) return Rectangle;
+      Left_Edge, Right_Edge : Pixel_Type) return Rectangle
+     with Local_Restrictions => (No_Secondary_Stack);
 
    --  The room a line from Y down Height high has between Left_Edge and
    --  Right_Edge: the floats overlapping it cut it from either side.
@@ -42,10 +47,12 @@ package Adi.HTML_Floats is
      (Area        : Float_Area;
       Y, Height   : Pixel_Type;
       Left_Edge, Right_Edge : Pixel_Type;
-      Start, Stop : out Pixel_Type);
+      Start, Stop : out Pixel_Type)
+     with Local_Restrictions => (No_Secondary_Stack);
 
    --  The first Y at or below Top clear of the floats on Side.
-   function Clear_Y (Area : Float_Area; Side : Clear_Side; Top : Pixel_Type) return Pixel_Type;
+   function Clear_Y (Area : Float_Area; Side : Clear_Side; Top : Pixel_Type) return Pixel_Type
+     with Local_Restrictions => (No_Secondary_Stack);
 
    --  Where a box that may not overlap floats (a table, a block with its
    --  own context) goes: the first Y at or below Top where Width fits
@@ -58,12 +65,15 @@ package Adi.HTML_Floats is
       Top         : Pixel_Type;
       Left_Edge, Right_Edge : Pixel_Type;
       Y           : out Pixel_Type;
-      Start, Stop : out Pixel_Type);
+      Start, Stop : out Pixel_Type)
+     with Local_Restrictions => (No_Secondary_Stack);
 
    --  The bottom of the lowest float, or Top when there are none.
-   function Bottom (Area : Float_Area; Top : Pixel_Type := 0.0) return Pixel_Type;
+   function Bottom (Area : Float_Area; Top : Pixel_Type := 0.0) return Pixel_Type
+     with Local_Restrictions => (No_Secondary_Stack);
 
-   function Is_Empty (Area : Float_Area) return Boolean;
+   function Is_Empty (Area : Float_Area) return Boolean
+     with Local_Restrictions => (No_Secondary_Stack);
 
 private
 

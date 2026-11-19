@@ -7,7 +7,11 @@ pragma Ada_2022;
 --  ideograph, kana, hangul syllable or CJK symbol, as UAX #14 has it
 --  for those classes, but never before closing punctuation, a small
 --  kana or a prolonged sound mark, nor after opening punctuation.
-package Adi.Line_Breaks is
+--  No heap and no secondary stack: the whole unit carries the
+--  restrictions.
+package Adi.Line_Breaks
+  with Local_Restrictions => (No_Secondary_Stack, No_Heap_Allocations)
+is
 
    --  Text holds a place it may break without a space. Text without a
    --  byte past 16#E1# answers at once.

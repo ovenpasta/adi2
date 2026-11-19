@@ -5,7 +5,9 @@ pragma Ada_2022;
 
 --  What the browser shows, and what it makes of the bytes it gets:
 --  pages of its own, text from the network made safe to show, and the
---  kind of an image before anything decodes it.
+--  kind of an image before anything decodes it. Sniffing and sizing an
+--  image use neither the heap nor the secondary stack: they carry
+--  Local_Restrictions => (No_Secondary_Stack, No_Heap_Allocations).
 package Browser_Pages is
 
    --  S with the characters HTML gives meaning to escaped.
@@ -31,7 +33,8 @@ package Browser_Pages is
    --  What an image claims to be and its first bytes agree on. None
    --  for anything the browser will not decode.
    type Image_Kind is (None, Raster, SVG);
-   function Sniff_Image (Data : String; Media_Type : String) return Image_Kind;
+   function Sniff_Image (Data : String; Media_Type : String) return Image_Kind
+     with Local_Restrictions => (No_Secondary_Stack, No_Heap_Allocations);
 
    --  Whether an image's own header keeps it to a size worth decoding:
    --  at most Max_Pixels for a PNG, GIF or JPEG, read before anything
@@ -39,10 +42,12 @@ package Browser_Pages is
    --  size or viewBox. A tiny file can declare an enormous image.
    Max_Pixels   : constant := 16 * 2**20;
    Max_SVG_Side : constant := 8192.0;
-   function Size_Acceptable (Data : String; Kind : Image_Kind) return Boolean;
+   function Size_Acceptable (Data : String; Kind : Image_Kind) return Boolean
+     with Local_Restrictions => (No_Secondary_Stack, No_Heap_Allocations);
 
    --  The pixels an image will decode to, read from its header as above;
    --  0 for one that is not acceptable.
-   function Image_Pixels (Data : String; Kind : Image_Kind) return Natural;
+   function Image_Pixels (Data : String; Kind : Image_Kind) return Natural
+     with Local_Restrictions => (No_Secondary_Stack, No_Heap_Allocations);
 
 end Browser_Pages;

@@ -34,7 +34,7 @@ Page-sized or input-sized data never lives on the primary stack, which holds a f
 - No `&` building page-sized text, as an argument, a return value or an initial value: append to an `Unbounded_String`.
 - No local array sized by an input count: use `Adi.Heap_Arrays`.
 - No `Ada.Containers.Bounded_*` or `Ada.Strings.Bounded` for input: they hold their capacity inline. A capped one is `Adi.Capped`, on the heap.
-- A function may return a page-sized `String` only because GNAT returns it on the secondary stack, which grows on the heap on native targets; not in a unit whose header says its secondary stack is fixed.
+- A function may return a page-sized `String` only because GNAT returns it on the secondary stack, which grows on the heap on native targets; not in a subprogram under `Local_Restrictions => (No_Secondary_Stack)`; a unit's header says which of its subprograms carry it. GNAT does not check that aspect against the predefined library, so such a body walks containers by index, not `for ... of`, and calls no library function returning a `String`, an `Unbounded_String` or a container. It counts an overloaded enumeration literal as a call: name one through a constant.
 - Recursion over input nesting is capped by a named limit. A level keeps on the heap (or as an `Adi.Resolved_Styles` handle) what it holds across the recursion, and does its other work in `No_Inline` helpers that return before it recurses.
 - Instances and access types live at library level, not in a recursive routine or the one enclosing it.
 

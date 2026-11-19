@@ -254,11 +254,12 @@ adi-css_parser:adi-css_parser.adb:Written_Selector	112	static	own
 adi-css_parser:adi-css_parser.ads:Css_Parser	64	static	own
 adi-html_floats:a-convec.adb:Insert	128	dynamic	other
 adi-html_floats:adi-html_floats.adb:Bottom	64	static	own
-adi-html_floats:adi-html_floats.adb:Clear_Y	224	static	own
+adi-html_floats:adi-html_floats.adb:Clear_Y	128	static	own
 adi-html_floats:adi-html_floats.adb:Fit	176	static	own
-adi-html_floats:adi-html_floats.adb:Free_Range	304	static	own
+adi-html_floats:adi-html_floats.adb:Free_Range	144	static	own
 adi-html_floats:adi-html_floats.adb:Is_Empty	16	static	own
-adi-html_floats:adi-html_floats.adb:Next_Change	272	static	own
+adi-html_floats:adi-html_floats.adb:Next_Change	112	static	own
+adi-html_floats:adi-html_floats.adb:Overlaps	80	static	own
 adi-html_floats:adi-html_floats.adb:Place	192	static	own
 adi-html_floats:adi-html_floats.adb:Reset	768	static	own
 adi-html_floats:adi-html_floats.ads:Html_Floats	32	static	own
@@ -760,8 +761,8 @@ browser_net:browser_net.adb:Workert	512	dynamic,bounded	own
 browser_pages:browser_pages.adb:Charset_Of	128	static	own
 browser_pages:browser_pages.adb:Code_Point_Utf8	48	static	own
 browser_pages:browser_pages.adb:Escape	128	static	own
-browser_pages:browser_pages.adb:Image_Pixels	496	static	own
-browser_pages:browser_pages.adb:Length_Of	144	static	own
+browser_pages:browser_pages.adb:Image_Pixels	320	static	own
+browser_pages:browser_pages.adb:Length_Of	112	static	own
 browser_pages:browser_pages.adb:Media_Type_Of	80	static	own
 browser_pages:browser_pages.adb:Message_Page	176	static	own
 browser_pages:browser_pages.adb:Size_Acceptable	16	static	own

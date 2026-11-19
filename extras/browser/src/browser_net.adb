@@ -237,7 +237,9 @@ package body Browser_Net is
 
       function May_Reach_Local return Boolean is (J.Allow_Private and then not Public_Origin);
 
-      procedure Sink (Chunk : AHT.Bytes.Byte_Array) is
+      procedure Sink (Chunk : AHT.Bytes.Byte_Array)
+        with Local_Restrictions => (No_Secondary_Stack)
+      is
       begin
          if Length (Body_Text) + Chunk'Length > Limit (J.Kind) then
             raise Too_Large;

@@ -284,7 +284,9 @@ package body Browser_Pages is
                   return True;
                end Skip_Past;
 
-               Width_Text, Height_Text, Box_Text : Unbounded_String;
+               --  Where each attribute's value is in Data, empty when absent.
+               Width_First, Height_First, Box_First : Positive := F;
+               Width_Last, Height_Last, Box_Last    : Natural := F - 1;
                Has_Width, Has_Height, Has_Box : Boolean := False;
                Too_Big : constant Long_Float := Max_SVG_Side + 1.0;
             begin
@@ -354,30 +356,28 @@ package body Browser_Pages is
                            if E = 0 then
                               return 0;
                            end if;
-                           declare
-                              Value : constant Unbounded_String :=
-                                To_Unbounded_String (Data (K + 1 .. E - 1));
-                           begin
-                              if Name = "width" then
-                                 if Has_Width then
-                                    return 0;
-                                 end if;
-                                 Has_Width := True;
-                                 Width_Text := Value;
-                              elsif Name = "height" then
-                                 if Has_Height then
-                                    return 0;
-                                 end if;
-                                 Has_Height := True;
-                                 Height_Text := Value;
-                              elsif Name = "viewBox" then
-                                 if Has_Box then
-                                    return 0;
-                                 end if;
-                                 Has_Box := True;
-                                 Box_Text := Value;
+                           if Name = "width" then
+                              if Has_Width then
+                                 return 0;
                               end if;
-                           end;
+                              Has_Width := True;
+                              Width_First := K + 1;
+                              Width_Last := E - 1;
+                           elsif Name = "height" then
+                              if Has_Height then
+                                 return 0;
+                              end if;
+                              Has_Height := True;
+                              Height_First := K + 1;
+                              Height_Last := E - 1;
+                           elsif Name = "viewBox" then
+                              if Has_Box then
+                                 return 0;
+                              end if;
+                              Has_Box := True;
+                              Box_First := K + 1;
+                              Box_Last := E - 1;
+                           end if;
                            K := E + 1;
                         end;
                      end;
@@ -385,11 +385,18 @@ package body Browser_Pages is
                end loop;
 
                declare
+                  --  The bounds of Text without the spaces Trim takes off.
+                  function Trim_First (Text : String) return Positive is
+                    (Natural'Max (Ada.Strings.Fixed.Index_Non_Blank (Text), Text'First));
+                  function Trim_Last (Text : String) return Natural is
+                    (if Ada.Strings.Fixed.Index_Non_Blank (Text) = 0 then Text'First - 1
+                     else Ada.Strings.Fixed.Index_Non_Blank (Text, Ada.Strings.Backward));
+
                   --  A length in pixels: -1 for none (absent or a
                   --  percentage), Too_Big for anything that will not be
                   --  read as a plain number, an exponent included.
                   function Length_Of (Text : String) return Long_Float is
-                     T : constant String := Trim (Text);
+                     T : String renames Text (Trim_First (Text) .. Trim_Last (Text));
                      J : Natural := T'First;
                      V : Long_Float := 0.0;
                      Scale : Long_Float := 1.0;
@@ -418,7 +425,8 @@ package body Browser_Pages is
                         return Too_Big;
                      end if;
                      declare
-                        Unit : constant String := Trim (T (J .. T'Last));
+                        Rest : String renames T (J .. T'Last);
+                        Unit : String renames Rest (Trim_First (Rest) .. Trim_Last (Rest));
                      begin
                         return
                           (if Unit in "" | "px" then V
@@ -435,7 +443,7 @@ package body Browser_Pages is
 
                   --  The viewBox's width and height, or -1 for none.
                   procedure View_Box (BW, BH : out Long_Float) is
-                     Box    : constant String := To_String (Box_Text);
+                     Box    : String renames Data (Box_First .. Box_Last);
                      Values : array (1 .. 4) of Long_Float := [others => 0.0];
                      N      : Natural := 0;
                      J      : Natural := Box'First;
@@ -469,8 +477,8 @@ package body Browser_Pages is
                      end if;
                   end View_Box;
 
-                  W  : Long_Float := Length_Of (To_String (Width_Text));
-                  H  : Long_Float := Length_Of (To_String (Height_Text));
+                  W  : Long_Float := Length_Of (Data (Width_First .. Width_Last));
+                  H  : Long_Float := Length_Of (Data (Height_First .. Height_Last));
                   BW, BH : Long_Float;
                begin
                   View_Box (BW, BH);

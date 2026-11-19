@@ -28,6 +28,7 @@ project Tests is
       "html_view_details_test",
       "html_view_quirks_test",
       "html_view_attributes_test",
+      "html_view_refresh_test",
       "svg_test",
       "svg_perf_test",
       "disabled_test",

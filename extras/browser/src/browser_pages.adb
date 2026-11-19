@@ -6,6 +6,7 @@ pragma Ada_2022;
 with Ada.Characters.Handling;
 with Ada.Strings.Fixed;
 with Ada.Strings.Maps;
+with Ada.Strings.Maps.Constants;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 
 package body Browser_Pages is
@@ -32,7 +33,18 @@ package body Browser_Pages is
       return To_String (R);
    end Escape;
 
-   function Message_Page (Title, Detail : String) return String is
+   procedure Append_Link (R : in out Unbounded_String; Text, URL : String) is
+   begin
+      Append (R, "<a href=""");
+      Append (R, Escape (URL));
+      Append (R, """>");
+      Append (R, Escape (Text));
+      Append (R, "</a>");
+   end Append_Link;
+
+   function Message_Page
+     (Title, Detail : String; Link_Text, Link_URL : String := "") return String
+   is
       R : Unbounded_String :=
         To_Unbounded_String
           ("<div style='margin: 40px auto; max-width: 560px; padding: 20px 24px; "
@@ -42,9 +54,63 @@ package body Browser_Pages is
       Append (R, Escape (Title));
       Append (R, "</h2><p style='margin: 0; color: #4a5568'>");
       Append (R, Escape (Detail));
-      Append (R, "</p></div>");
+      Append (R, "</p>");
+      if Link_Text /= "" and then Link_URL /= "" then
+         Append (R, "<p style='margin: 12px 0 0 0'>");
+         Append_Link (R, Link_Text, Link_URL);
+         Append (R, "</p>");
+      end if;
+      Append (R, "</div>");
       return To_String (R);
    end Message_Page;
+
+   function Refresh_Delay_Text (Seconds : Natural) return String is
+     (if Seconds = 1 then "This page moves on after a second."
+      elsif Seconds <= Max_Shown_Delay
+      then "This page moves on after " & Trim (Natural'Image (Seconds)) & " seconds."
+      else "This page moves on after more than an hour.");
+
+   function With_Notice (HTML, Text, Link_Text, Link_URL : String) return String is
+      Body_Tag : constant Natural :=
+        Ada.Strings.Fixed.Index
+          (HTML, "<body", Mapping => Ada.Strings.Maps.Constants.Lower_Case_Map);
+      --  Where the bar goes: past the body tag's ">", outside quotes.
+      At_Pos   : Natural := HTML'Last + 1;
+      R        : Unbounded_String;
+   begin
+      if Body_Tag > 0
+        and then Body_Tag + 5 <= HTML'Last
+        and then HTML (Body_Tag + 5)
+                   in '>' | '/' | ' ' | ASCII.HT | ASCII.LF | ASCII.CR | ASCII.FF
+      then
+         declare
+            Quote : Character := ASCII.NUL;
+         begin
+            for K in Body_Tag + 5 .. HTML'Last loop
+               if Quote /= ASCII.NUL then
+                  if HTML (K) = Quote then
+                     Quote := ASCII.NUL;
+                  end if;
+               elsif HTML (K) in '"' | ''' then
+                  Quote := HTML (K);
+               elsif HTML (K) = '>' then
+                  At_Pos := K + 1;
+                  exit;
+               end if;
+            end loop;
+         end;
+      end if;
+      Append (R, HTML (HTML'First .. At_Pos - 1));
+      Append (R, "<div style='margin: 0 0 8px 0; padding: 8px 12px; "
+                 & "background-color: #fff8e1; border-bottom: 1px solid #e0c97a; "
+                 & "color: #333333; font-size: 14px'>");
+      Append (R, Escape (Text));
+      Append (R, " ");
+      Append_Link (R, Link_Text, Link_URL);
+      Append (R, "</div>");
+      Append (R, HTML (At_Pos .. HTML'Last));
+      return To_String (R);
+   end With_Notice;
 
    function Text_Page (Text : String) return String is
       R : Unbounded_String :=

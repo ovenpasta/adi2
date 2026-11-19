@@ -433,6 +433,7 @@ opened later and landing on the recycled address reads a stale line skip.
 - Embedded `<style>` and callback-loaded `<link rel="stylesheet">` are parsed with `Adi.CSS_Parser`
 - Standard inline SVG blocks are supported (`<svg ...><path .../></svg>`) and rendered as inline image items
 - Block elements emit styled panel items, so element `background`/`border` styles are visible in Html_View output
+- A document's `<meta http-equiv="refresh">` is reported by `Get_Refresh`, read by `Adi.HTML_Refresh` (`adi-html_refresh.ads`: the content parsed as HTML's shared declarative refresh steps read it), never followed by the view
 
 **Context_Menu** / **Text_Context_Menu**: Popup overlay menu; shared factory for Undo/Redo/Cut/Copy/Paste/Select All.
 

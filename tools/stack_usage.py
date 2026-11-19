@@ -67,6 +67,7 @@ GROWTH_BYTES = 1024
 LIBRARY_UNITS = [
     "adi-widget-html_view.adb",
     "adi-html_floats.adb",
+    "adi-html_refresh.adb",
     "adi-html_selectors.adb",
     "adi-css_parser.adb",
     "adi-css_media.adb",

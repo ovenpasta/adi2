@@ -76,6 +76,7 @@ Package: `Adi.Widget.Html_View`
   - `function Get_HTML (Self : Html_View) return String;`
   - `function Get_Document_Mode (Self : Html_View) return Document_Mode;`
   - `procedure Set_Quirks_Detection (Self : in out Html_View; Detect : Boolean);`, `Get_Quirks_Detection` (see Document mode)
+  - `function Get_Refresh (Self : Html_View) return Adi.HTML_Refresh.Refresh;`: the document's first `<meta http-equiv="refresh">` (case-insensitive) whose `content` parses as HTML's shared declarative refresh steps read it (`Adi.HTML_Refresh.Parse`): whole seconds and the URL as written, `""` for a reload. One inside `<noscript>` counts. The view reports it and does not follow it; `No_Refresh` without one, and after `Clear`.
 
 - **Hyperlink signal**
   - ```ada
@@ -166,12 +167,17 @@ Package: `Adi.Widget.Html_View`
 
 ## Internal Model
 
+### Declared Refresh (`Adi.HTML_Refresh`)
+- `Adi.HTML_Refresh.Parse (Content) return Refresh` reads a `<meta http-equiv="refresh">` content as HTML's shared declarative refresh steps do: white space, a delay of digits (or a point) whose fraction and further digits and points are ignored, then optionally `;` or `,` and white space, then optionally `url`, white space, `=` and white space (any case), then the URL, quoted or not; a quote ends it at its match, and an `url` only partly there leaves the remainder as the URL. Junk after the delay, or no digit or point first, is no refresh. The URL drops tabs, line breaks and trailing white space; it is not resolved, and `""` is a reload. The delay saturates at `Natural'Last`.
+- `Is_Refresh (Http_Equiv)`: `refresh`, ASCII case-insensitively.
+- The view reports the first refresh whose content parses (`Get_Refresh`), from any `meta` but those inside `template` (inert) or inside elements HTML reads as text (`textarea`, `xmp`, `iframe`, `noembed`, `noframes`, `plaintext`); an inline `svg` is read as an image, its content unseen. Attributes are matched by whole name, the first of duplicates counting.
+
 ### Parse Tree
 - Parse source into a small normalized tree:
   - Node kinds: `Element_Node`, `Text_Node`, `Line_Break_Node`.
   - Element stores: tag kind, filtered attributes, inline style text, children.
 - Tag names are ASCII case-insensitive (`DIV`, `Div`, `div` are equivalent).
-- The text of `script` and `title` is neither parsed nor shown; nothing runs.
+- The text of `script` and `title` is neither parsed nor shown; nothing runs. As scripting is off, `noscript` content is ordinary markup, parsed and shown.
 
 ### Layout Boxes
 - Convert parse tree into layout boxes/runs:
@@ -459,6 +465,7 @@ The renderer implements CSS-style vertical margin collapsing:
 - `css_imports_test`: `@import` reading, placement, order, media, relative references, cycles, limits, closing, and imports through a view, late ones included.
 - `html_view_details_test`: `details` and `summary`, closed and open, made and extra summaries, nesting, markers, `[open]`, toggling by click, summaries of every display.
 - `html_view_quirks_test`: the detection setting, document mode from the doctype (none, `<!DOCTYPE html>`, legacy and limited-quirks identifiers, case, comments and whitespace before it, malformed ones), and the quirks-mode table rule against standards mode.
+- `html_view_refresh_test`: `Adi.HTML_Refresh.Parse` on the spec's forms and malformed ones; `noscript` content shown as markup; refreshes reported (inside `noscript`, any case, quoted, references decoded, in the body, the first that parses, reset by a new document and `Clear`, none from text, scripts, comments, other `meta`, inert or text-only elements or an `svg`; duplicate and `data-` attributes); a link's media list (`handheld, all` matches, `handheld` and `tv, print` alone do not).
 - `html_view_attributes_test`: each presentational attribute, legacy colours, invalid values, `align` per element, aligning descendants, and every hint overridden by a sheet.
 - `css_imports_test` also loads sheets built to reach past their end through a view: the rules after them apply, and a `print` wrapper holds.
 - Parsing and recovery:

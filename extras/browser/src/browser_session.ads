@@ -11,11 +11,17 @@ with Adi.Widget.RLottie;
 with Adi.Widget.Text_Input;
 with Adi.Window;
 
+with Browser_URLs;
+
 --  The browser on the main thread: what is shown, the history, the
 --  address and status bars, and the page's stylesheets and images as
 --  they arrive. A page brings at most Max_Stylesheets sheets and
 --  Max_Images images, Max_Page_Bytes over all of them, decoding to
 --  Max_Page_Pixels at most; a secure page loads nothing over http.
+--  A page's declared refresh (<meta http-equiv="refresh">) is followed
+--  as Browser_URLs.Follows_Refresh decides, as a redirect: it replaces
+--  the page in the history, and the redirects and refreshes one
+--  navigation follows together are at most Browser_Net.Max_Redirects.
 package Browser_Session is
 
    ----------------------------------------------------------------------
@@ -41,9 +47,20 @@ package Browser_Session is
       Spinner : Adi.Widget.RLottie.RLottie_Handle;
       Default_CSS : String);
 
-   --  The address bar's text, as a URL; https:// if it names no scheme.
+   --  The address bar's text, read as Browser_URLs.Classify reads it:
+   --  an address goes there, anything else is searched for. An address
+   --  given without a scheme whose host does not resolve offers a search
+   --  for the text instead; nothing typed reaches the search engine
+   --  unless it was read as a search or the reader asks.
    procedure Go_To_Typed;
+   procedure Go_To_Input (Text : String);
    procedure Go_To (URL : String);
+
+   --  The search engine: a URL with %s where the query goes, as
+   --  Browser_URLs.Search_URL fills it; Default_Search_Engine at first.
+   procedure Set_Search_Engine (Template : String)
+     with Pre => Browser_URLs.Is_Search_Template (Template);
+   function Search_Engine return String;
 
    procedure Back;
    procedure Forward;

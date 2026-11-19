@@ -43,6 +43,7 @@ package body Browser_Net is
       URL           : Unbounded_String;
       Generation    : Natural := 0;
       Allow_Private : Boolean := False;
+      Max_Hops      : Natural := Max_Redirects;
    end record;
 
    package Job_Vectors is new Ada.Containers.Vectors (Positive, Job);
@@ -220,6 +221,9 @@ package body Browser_Net is
          when Stylesheet => "text/css",
          when Image      => "image/png, image/jpeg, image/gif, image/svg+xml");
 
+   function Names_Lookup (E : Ada.Exceptions.Exception_Occurrence) return Boolean is
+     (Browser_URLs.Is_Name_Lookup_Failure (Ada.Exceptions.Exception_Message (E)));
+
    --  One request, redirects and all, into R. Nothing raises out of it.
    procedure Fetch
      (J      : Job;
@@ -234,6 +238,8 @@ package body Browser_Net is
       --  follows it is kept off the local network, so a public site
       --  cannot send a request there by redirecting it.
       Public_Origin : Boolean := False;
+      --  Whether a redirect was refused past J.Max_Hops.
+      Too_Many : Boolean := False;
 
       function May_Reach_Local return Boolean is (J.Allow_Private and then not Public_Origin);
 
@@ -256,9 +262,12 @@ package body Browser_Net is
          Status   : AHT.HTTP.Status.Status_Code;
          Hop      : Positive) return AHT.HTTP.Client.Redirect_Decision
       is
-         pragma Unreferenced (Status, Hop);
+         pragma Unreferenced (Status);
       begin
-         if not Browser_URLs.Follows_Redirect
+         if Hop > J.Max_Hops then
+            Too_Many := True;
+            return AHT.HTTP.Client.Refuse;
+         elsif not Browser_URLs.Follows_Redirect
            (AHT.URL.To_String (From), AHT.URL.To_String (To),
             Dialled_Public => Dialled_Public,
             Allow_Private  => J.Allow_Private,
@@ -268,6 +277,8 @@ package body Browser_Net is
          end if;
          Dialled := False;
          Dialled_Public := False;
+         --  Counted in R whether the fetch succeeds or not.
+         R.Redirects := Hop;
          return AHT.HTTP.Client.Follow;
       end On_Redirect;
 
@@ -325,19 +336,24 @@ package body Browser_Net is
            ("Larger than" & Natural'Image (Limit (J.Kind) / 2**20) & " MiB.");
       when AHT.Transport.Aborted_Error =>
          R.Error := To_Unbounded_String ("Cancelled.");
-      when AHT.Transport.Timeout_Error =>
-         R.Error := To_Unbounded_String ("Timed out.");
+      when E : AHT.Transport.Timeout_Error =>
+         R.Name_Unknown := Names_Lookup (E);
+         R.Error := To_Unbounded_String
+           (if R.Name_Unknown then "The host's name did not resolve in time." else "Timed out.");
       when E : AHT.Transport.TLS.TLS_Error =>
          R.Error := To_Unbounded_String
            ("The secure connection failed: " & Ada.Exceptions.Exception_Message (E));
       when E : AHT.Transport.Transport_Error =>
+         R.Name_Unknown := Names_Lookup (E);
          R.Error := To_Unbounded_String
            ((if Dialled and then not May_Reach_Local and then not Dialled_Public
              then "A public page cannot reach an address on this machine or its network."
              else "Could not connect: " & Ada.Exceptions.Exception_Message (E)));
       when E : AHT.HTTP.Redirect_Error =>
          R.Error := To_Unbounded_String
-           ("Refused a redirect: " & Ada.Exceptions.Exception_Message (E));
+           (if Too_Many
+            then "More than" & Natural'Image (J.Max_Hops) & " redirects."
+            else "Refused a redirect: " & Ada.Exceptions.Exception_Message (E));
       when E : AHT.URL.Parse_Error =>
          R.Error := To_Unbounded_String
            ("Not a valid address: " & Ada.Exceptions.Exception_Message (E));
@@ -400,14 +416,16 @@ package body Browser_Net is
      (Kind          : Request_Kind;
       URL           : String;
       Generation    : Natural;
-      Allow_Private : Boolean) is
+      Allow_Private : Boolean;
+      Max_Hops      : Natural := Max_Redirects) is
    begin
       Queue.Put
         (Job'(Id            => Queue.Next_Id,
               Kind          => Kind,
               URL           => To_Unbounded_String (URL),
               Generation    => Generation,
-              Allow_Private => Allow_Private));
+              Allow_Private => Allow_Private,
+              Max_Hops      => Max_Hops));
    end Request;
 
    procedure Cancel_Before (Generation : Natural) is

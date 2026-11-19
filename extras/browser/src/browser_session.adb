@@ -7,17 +7,19 @@ with Ada.Containers;
 with Ada.Containers.Indefinite_Hashed_Maps;
 with Ada.Containers.Indefinite_Hashed_Sets;
 with Ada.Real_Time;
+with Ada.Strings;
+with Ada.Strings.Fixed;
 with Ada.Strings.Hash;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with System.Storage_Elements;
 
 with Adi.Assets;
+with Adi.HTML_Refresh;
 with Adi.Image;
 
 with Browser_History;
 with Browser_Net;
 with Browser_Pages;
-with Browser_URLs;
 
 package body Browser_Session is
 
@@ -42,6 +44,15 @@ package body Browser_Session is
    --  Every navigation is a new generation; what arrives for an older
    --  one is dropped.
    Generation : Natural := 0;
+
+   --  The navigation in flight: the redirects and refreshes its chain
+   --  followed before its request, whether a hop of that chain was
+   --  public, and the text typed for it when that named no scheme.
+   Chain_Hops   : Natural := 0;
+   Chain_Public : Boolean := False;
+   Typed_Text   : Unbounded_String;
+
+   Engine : Unbounded_String := To_Unbounded_String (Browser_URLs.Default_Search_Engine);
 
    History : Browser_History.History;
 
@@ -344,6 +355,63 @@ package body Browser_Session is
         (if R.Status >= 400 then "HTTP" & Natural'Image (R.Status) & ".  " else "");
    end Show_Page;
 
+   procedure Navigate
+     (URL       : String;
+      New_Entry : Boolean;
+      Target    : Natural;
+      Typed     : String := "";
+      Hops      : Natural := 0;
+      Public    : Boolean := False);
+
+   --  The page R just shown declares a refresh: followed in its place,
+   --  offered in a bar at its top, or refused, as
+   --  Browser_URLs.Follows_Refresh decides.
+   procedure Follow_Refresh (R : Browser_Net.Result) is
+      F : constant Adi.HTML_Refresh.Refresh := Get_Refresh (View_H);
+   begin
+      if not F.Present or else Length (F.URL) = 0 then
+         return;
+      end if;
+      declare
+         From   : constant String := To_String (Current_URL);
+         To     : constant String := Browser_URLs.Resolve (From, To_String (F.URL));
+         Used   : constant Natural :=
+           Natural'Min (Browser_Net.Max_Redirects, Chain_Hops + R.Redirects);
+         Public : Boolean := Chain_Public;
+         Action : constant Browser_URLs.Refresh_Action :=
+           Browser_URLs.Follows_Refresh
+             (From, To, F.Seconds,
+              Dialled_Public => not R.Local,
+              Hops_Left      => Browser_Net.Max_Redirects - Used,
+              Public_Origin  => Public);
+         use all type Browser_URLs.Refresh_Action;
+      begin
+         case Action is
+            when Ignore =>
+               null;
+            when Follow =>
+               Navigate (To, New_Entry => False, Target => Position,
+                         Hops => Used + 1, Public => Public);
+            when Offer_Later | Offer_Insecure | Offer_Spent =>
+               Display (Browser_Pages.With_Notice
+                          (To_String (Source),
+                           (case Action is
+                               when Offer_Later => Browser_Pages.Refresh_Delay_Text (F.Seconds),
+                               when Offer_Insecure =>
+                                 "This page moves on to one over plain http.",
+                               when others =>
+                                 "This page moves on, past the redirects followed at once."),
+                           "Continue to " & To, To));
+            when Refuse_Scheme =>
+               Append (Page_Note, "Blocked its refresh to " & Browser_URLs.Scheme_Of (To)
+                                  & ": only http and https addresses are opened.  ");
+            when Refuse_Private =>
+               Append (Page_Note, "Blocked its refresh to an address on this machine "
+                                  & "or its network.  ");
+         end case;
+      end;
+   end Follow_Refresh;
+
    --  Runs on the main thread when results are waiting.
    procedure Take_Results is
       R : Browser_Net.Result;
@@ -359,13 +427,26 @@ package body Browser_Session is
                     (History, To_String (if R.OK then R.Final_URL else R.URL));
                   if R.OK then
                      Show_Page (R);
+                     Follow_Refresh (R);
                   else
                      --  The page that failed is the one shown now, with
-                     --  its reason.
+                     --  its reason; a name typed without a scheme that
+                     --  does not resolve, with a search for the text.
                      Current_URL := R.URL;
                      Page_Local := False;
-                     Display (Browser_Pages.Message_Page
-                                ("This page cannot be opened", To_String (R.Error)));
+                     declare
+                        Search : constant String :=
+                          (if Browser_URLs.Offers_Search
+                                (To_String (Typed_Text), R.Name_Unknown, Chain_Hops + R.Redirects)
+                           then Browser_URLs.Search_URL (To_String (Engine), To_String (Typed_Text))
+                           else "");
+                     begin
+                        Display (Browser_Pages.Message_Page
+                                   ("This page cannot be opened", To_String (R.Error),
+                                    Link_Text => (if Search = "" then ""
+                                                  else "Search for " & To_String (Typed_Text)),
+                                    Link_URL  => Search));
+                     end;
                      Page_Failed := True;
                      Page_Note := To_Unbounded_String ("Failed: " & To_String (R.Error));
                   end if;
@@ -451,13 +532,24 @@ package body Browser_Session is
    ---------------------------------------------------------------------------
 
    --  A navigation to URL: a new entry after the current one, or a
-   --  return to the entry Target.
-   procedure Navigate (URL : String; New_Entry : Boolean; Target : Natural) is
+   --  return to the entry Target. Typed is the text it was read from
+   --  when that named no scheme. Hops redirects and refreshes led to
+   --  it, Public says whether one of them was public: a refresh's.
+   procedure Navigate
+     (URL       : String;
+      New_Entry : Boolean;
+      Target    : Natural;
+      Typed     : String := "";
+      Hops      : Natural := 0;
+      Public    : Boolean := False) is
    begin
       if not Browser_URLs.Is_Web (URL) then
          Note ("Only http and https addresses are opened.", Failure);
          return;
       end if;
+      Chain_Hops := Hops;
+      Chain_Public := Public;
+      Typed_Text := To_Unbounded_String (Typed);
 
       Generation := Generation + 1;
       Browser_Net.Cancel_Before (Generation);
@@ -477,8 +569,10 @@ package body Browser_Session is
       Set_Status ("Loading " & URL & " ...");
       Browser_Net.Request
         (Browser_Net.Page, URL, Generation,
-         --  Going somewhere is the reader's choice, wherever it leads.
-         Allow_Private => True);
+         --  Going somewhere is the reader's choice, wherever it leads;
+         --  a refresh after a public hop is not.
+         Allow_Private => not Public,
+         Max_Hops      => Browser_Net.Max_Redirects - Hops);
       Update_Buttons;
    end Navigate;
 
@@ -487,16 +581,47 @@ package body Browser_Session is
       Navigate (URL, New_Entry => True, Target => 0);
    end Go_To;
 
-   procedure Go_To_Typed is
-      URL : constant String :=
-        Browser_URLs.From_Input (Adi.Widget.Text_Input.Get_Text (Address_H));
+   procedure Go_To_Input (Text : String) is
+      I : constant Browser_URLs.Input := Browser_URLs.Classify (Text);
    begin
-      if URL = "" then
-         Note ("That is not an address.", Failure);
-      else
-         Go_To (URL);
-      end if;
+      case I.Kind is
+         when Browser_URLs.Navigate =>
+            Navigate (To_String (I.Text), New_Entry => True, Target => 0,
+                      Typed => (if I.Explicit then ""
+                                else Ada.Strings.Fixed.Trim (Text, Ada.Strings.Both)));
+         when Browser_URLs.Search =>
+            declare
+               URL : constant String :=
+                 Browser_URLs.Search_URL (To_String (Engine), To_String (I.Text));
+            begin
+               if URL = "" then
+                  Note ("That is too long to search for.", Failure);
+               else
+                  Go_To (URL);
+               end if;
+            end;
+         when Browser_URLs.Refuse =>
+            Note ((if I.Credentials
+                   then "That looks like a user name and password: it is neither opened "
+                        & "nor searched for."
+                   elsif Length (I.Text) = 0 then "That is not an address."
+                   else "Only http and https addresses are opened, not "
+                        & To_String (I.Text) & ":."),
+                  Failure);
+      end case;
+   end Go_To_Input;
+
+   procedure Go_To_Typed is
+   begin
+      Go_To_Input (Adi.Widget.Text_Input.Get_Text (Address_H));
    end Go_To_Typed;
+
+   procedure Set_Search_Engine (Template : String) is
+   begin
+      Engine := To_Unbounded_String (Template);
+   end Set_Search_Engine;
+
+   function Search_Engine return String is (To_String (Engine));
 
    procedure Back is
    begin
@@ -556,8 +681,8 @@ package body Browser_Session is
       Display
         ("<div style='margin: 40px auto; max-width: 620px'>"
          & "<h1>Adi Browser</h1>"
-         & "<p>A small browser: Adi's HTML view over the AHT client. Type an address "
-         & "above and press <b>Go</b>.</p>"
+         & "<p>A small browser: Adi's HTML view over the AHT client. Type an address, "
+         & "or words to search for, above and press <b>Go</b>.</p>"
          & "<p>It opens http and https pages, with their stylesheets and their PNG, "
          & "JPEG, GIF and SVG images. It runs no scripts, sends no cookies, verifies "
          & "every certificate, and caps what a page may bring.</p>"

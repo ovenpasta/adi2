@@ -112,10 +112,11 @@ A define in `source/plutosvg.c`; counting `<use>` is a local patch
 | `Browser_Session.Max_Page_Bytes` | 64 MiB | bytes a page and what it asks for bring | not fetched |
 | `Browser_Session.Max_Page_Pixels` | 32 Mi | pixels a page's images decode to | not decoded |
 | `Browser_Net.Limit` | 8 / 1 / 4 MiB | a page, stylesheet or image, decoded | the fetch fails |
-| `Browser_Net.Max_Redirects` | 5 | redirects one fetch follows | the fetch fails |
+| `Browser_Net.Max_Redirects` | 5 | redirects one navigation follows, its fetches' and the refreshes its pages declare together | the fetch fails; a refresh is only offered as a link |
 | `Browser_Net.Timeout` | 20 s | reading a response | times out |
 | `Browser_Net.Reach_Timeout` | 8 s | resolving, connecting, handshaking | times out |
 | `Browser_Net.Max_Idle_Connections` | 16 | idle connections kept | closed |
 | `Browser_Net.Idle_Seconds` | 30 s | how long one is kept | closed |
 | `Browser_Net.Worker_Stack_Size` | 1 MiB | a fetching task's stack; a fetch takes about 200 KiB | the fetch fails |
-| `Browser_URLs.Max_Length` | 8,192 | a URL's characters | resolves to `""` |
+| `Browser_URLs.Max_Length` | 8,192 | a URL's characters, typed text's | resolves to `""`; typed, refused |
+| `Browser_URLs.Max_Label_Length` | 63 | a typed host label's characters, for punycode | the text is searched |

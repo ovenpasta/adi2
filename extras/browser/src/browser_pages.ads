@@ -14,8 +14,21 @@ package Browser_Pages is
    function Escape (S : String) return String;
 
    --  A page of the browser's own, telling the reader why there is no
-   --  page. Title and Detail are text, escaped here.
-   function Message_Page (Title, Detail : String) return String;
+   --  page, with a link to Link_URL reading Link_Text when both are
+   --  given. All are text, escaped here.
+   function Message_Page
+     (Title, Detail : String; Link_Text, Link_URL : String := "") return String;
+
+   --  HTML with a bar of the browser's own at the top of its body,
+   --  saying Text and linking to Link_URL with Link_Text (both text,
+   --  escaped here): just after the first <body> tag, or at the end
+   --  without one.
+   function With_Notice (HTML, Text, Link_Text, Link_URL : String) return String;
+
+   --  What a bar offering a refresh that waits Seconds says: the count
+   --  up to Max_Shown_Delay, past it "more than an hour".
+   function Refresh_Delay_Text (Seconds : Natural) return String;
+   Max_Shown_Delay : constant := 3600;
 
    --  Plain text shown as it is.
    function Text_Page (Text : String) return String;

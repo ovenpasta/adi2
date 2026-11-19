@@ -3566,6 +3566,51 @@ package body Adi.Widget.Html_View is
       function Full return Boolean is
         (Natural (Self.Nodes.Length) >= Max_Document_Nodes);
 
+      --  Elements open, and left unopened, whose content HTML keeps
+      --  inert (template) or reads as text (textarea, xmp, iframe,
+      --  noembed, noframes, plaintext): counted as they open and close,
+      --  so a meta asks in constant time.
+      Inert_Open, Inert_Unopened : Natural := 0;
+
+      function Inert (Tag : Unbounded_String) return Boolean is
+        (Tag = "template" or else Tag = "textarea" or else Tag = "xmp"
+         or else Tag = "iframe" or else Tag = "noembed" or else Tag = "noframes"
+         or else Tag = "plaintext");
+
+      function Inside_Inert return Boolean is (Inert_Open + Inert_Unopened > 0);
+
+      procedure Push (Idx : Positive) is
+      begin
+         Stack.Append (New_Item => Natural (Idx));
+         if Inert (Self.Nodes (Idx).Tag_Name) then
+            Inert_Open := Inert_Open + 1;
+         end if;
+      end Push;
+
+      procedure Pop is
+      begin
+         if Inert (Self.Nodes (Positive (Stack.Last_Element)).Tag_Name) then
+            Inert_Open := Inert_Open - 1;
+         end if;
+         Stack.Delete_Last;
+      end Pop;
+
+      procedure Push_Unopened (Name : Unbounded_String) is
+      begin
+         Unopened.Append (Name);
+         if Inert (Name) then
+            Inert_Unopened := Inert_Unopened + 1;
+         end if;
+      end Push_Unopened;
+
+      procedure Pop_Unopened is
+      begin
+         if Inert (Unopened.Last_Element) then
+            Inert_Unopened := Inert_Unopened - 1;
+         end if;
+         Unopened.Delete_Last;
+      end Pop_Unopened;
+
       --  The innermost element named Name left unopened, or 0.
       function Unopened_Index (Name : String) return Natural is
       begin
@@ -3594,6 +3639,7 @@ package body Adi.Widget.Html_View is
         (if Self.Quirks_Detection and then Source'Length > 0 then Document_Mode_Of (Source)
          else No_Quirks);
       Self.Has_Cell_Hints := False;
+      Self.Refresh := Adi.HTML_Refresh.No_Refresh;
       Self.Body_Element := 0;
       Self.Link_Color := Opt_Text_Color.Unset;
       Self.Table_Hints.Clear;
@@ -3878,7 +3924,7 @@ package body Adi.Widget.Html_View is
                                  Match : constant Positive := Unopened_Index (Name);
                               begin
                                  while Natural (Unopened.Length) >= Match loop
-                                    Unopened.Delete_Last;
+                                    Pop_Unopened;
                                  end loop;
                               end;
 
@@ -3904,10 +3950,11 @@ package body Adi.Widget.Html_View is
 
                                  if Match_Pos > 1 then
                                     while Natural (Stack.Length) >= Match_Pos loop
-                                       Stack.Delete_Last;
+                                       Pop;
                                     end loop;
                                     --  What was left unopened sat inside them.
                                     Unopened.Clear;
+                                    Inert_Unopened := 0;
                                  end if;
                               end;
 
@@ -3926,7 +3973,7 @@ package body Adi.Widget.Html_View is
                                     begin
                                        if Closed_By (Name, T) then
                                           while Natural (Unopened.Length) >= U loop
-                                             Unopened.Delete_Last;
+                                             Pop_Unopened;
                                           end loop;
                                           exit;
                                        end if;
@@ -3964,10 +4011,23 @@ package body Adi.Widget.Html_View is
 
                                     if Implied_Pos > 0 then
                                        while Natural (Stack.Length) >= Implied_Pos loop
-                                          Stack.Delete_Last;
+                                          Pop;
                                        end loop;
                                     end if;
                                  end;
+                              end if;
+
+                              --  The first refresh whose content parses
+                              --  is the document's, but for one in
+                              --  inert content or what HTML reads as
+                              --  text.
+                              if Name = "meta" and then not Self.Refresh.Present
+                                and then Adi.HTML_Refresh.Is_Refresh
+                                           (Extract_Attribute (Raw_Tag, "http-equiv"))
+                                and then not Inside_Inert
+                              then
+                                 Self.Refresh :=
+                                   Adi.HTML_Refresh.Parse (Extract_Attribute (Raw_Tag, "content"));
                               end if;
 
                               declare
@@ -3999,7 +4059,7 @@ package body Adi.Widget.Html_View is
                                          Attrs  => Attrs);
 
                                     if not Is_Self_Closing (Raw_Tag, Name) then
-                                       Stack.Append (New_Item => Natural (New_Node_Idx));
+                                       Push (New_Node_Idx);
                                     end if;
                                     if Name = "body" and then Self.Body_Element = 0 then
                                        Self.Body_Element := New_Node_Idx;
@@ -4017,7 +4077,7 @@ package body Adi.Widget.Html_View is
                                        end;
                                     end if;
                                  elsif not Is_Self_Closing (Raw_Tag, Name) then
-                                    Unopened.Append (To_Unbounded_String (Name));
+                                    Push_Unopened (To_Unbounded_String (Name));
                                  end if;
                               end;
                            end if;
@@ -11353,6 +11413,14 @@ package body Adi.Widget.Html_View is
 
    function Get_Quirks_Detection (Self : Html_View) return Boolean is (Self.Quirks_Detection);
 
+   function Get_Refresh (Self : Html_View) return Adi.HTML_Refresh.Refresh is (Self.Refresh);
+
+   function Get_Refresh (H : Html_View_Handle) return Adi.HTML_Refresh.Refresh is
+      Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
+   begin
+      return (if Ptr = null then Adi.HTML_Refresh.No_Refresh else Html_View (Ptr.all).Refresh);
+   end Get_Refresh;
+
    procedure Set_Quirks_Detection (H : Html_View_Handle; Detect : Boolean) is
       Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
    begin
@@ -11383,6 +11451,7 @@ package body Adi.Widget.Html_View is
       Self.Details.Clear;
       Self.Pressed_Summary := 0;
       Self.Mode := No_Quirks;
+      Self.Refresh := Adi.HTML_Refresh.No_Refresh;
       Self.Body_Element := 0;
       Self.Link_Color := Opt_Text_Color.Unset;
       Self.Table_Hints.Clear;

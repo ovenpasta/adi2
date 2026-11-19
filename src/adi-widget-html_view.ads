@@ -7,6 +7,7 @@ with Ada.Containers.Vectors;
 with Adi.CSS_Parser;
 with Adi.CSS_Styles;
 with Adi.Font;
+with Adi.HTML_Refresh;
 with Adi.Image;
 private with Adi.CSS_Media;
 private with Adi.HTML_Selectors;
@@ -160,6 +161,12 @@ package Adi.Widget.Html_View is
    procedure Set_Quirks_Detection (Self : in out Html_View; Detect : Boolean);
    function Get_Quirks_Detection (Self : Html_View) return Boolean;
 
+   --  The refresh the document Set_HTML last parsed declares: its first
+   --  <meta http-equiv="refresh"> whose content parses, one inside
+   --  <noscript> included, as scripts never run. The view does not act
+   --  on it; No_Refresh without one.
+   function Get_Refresh (Self : Html_View) return Adi.HTML_Refresh.Refresh;
+
    --  What the document and its last layout cost, for development
    --  tools: Adi.MCP's html_stats reports it.
    type Html_Statistics is record
@@ -229,6 +236,7 @@ package Adi.Widget.Html_View is
    function  Get_Document_Mode (H : Html_View_Handle) return Document_Mode;
    procedure Set_Quirks_Detection (H : Html_View_Handle; Detect : Boolean);
    function  Get_Quirks_Detection (H : Html_View_Handle) return Boolean;
+   function  Get_Refresh (H : Html_View_Handle) return Adi.HTML_Refresh.Refresh;
    procedure Clear (H : Html_View_Handle);
    procedure Set_Content_Scale (H : Html_View_Handle; Scale : Pixel_Type);
    function  Get_Content_Scale (H : Html_View_Handle) return Pixel_Type;
@@ -639,11 +647,13 @@ private
       Media_Answers   : Unbounded_String;
       --  The document's details elements, by node.
       Details         : Details_Maps.Map;
-      --  The doctype's mode; the first body element, or 0, and the
-      --  colour its link attribute gives links; the last rule of the
-      --  default sheet in Sheet_Rules, or 0: presentational hints sit
-      --  above it and below the document's rules.
+      --  The doctype's mode; the document's refresh; the first body
+      --  element, or 0, and the colour its link attribute gives links;
+      --  the last rule of the default sheet in Sheet_Rules, or 0:
+      --  presentational hints sit above it and below the document's
+      --  rules.
       Mode            : Document_Mode := No_Quirks;
+      Refresh         : Adi.HTML_Refresh.Refresh;
       Body_Element    : Natural := 0;
       Link_Color      : Adi.CSS_Styles.Opt_Text_Color.Optional :=
         Adi.CSS_Styles.Opt_Text_Color.Unset;

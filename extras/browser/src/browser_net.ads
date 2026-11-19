@@ -13,9 +13,9 @@ with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 --  Only http and https are fetched. TLS certificates are verified
 --  against the system's trust store, without exception. Redirects are
 --  followed to http or https only, never from https to http, five at
---  most. Bodies may come gzip or deflate coded. A response larger than
---  its kind allows, decoded, is cut off as an error, and every request
---  is bounded in time. Connections are kept alive between requests.
+--  most, or fewer as Request asks. Bodies may come gzip or deflate
+--  coded. A response larger than its kind allows, decoded, is cut off
+--  as an error, and every request is bounded in time. Connections are kept alive between requests.
 --  One worker is always left free for pages.
 package Browser_Net is
 
@@ -55,13 +55,18 @@ package Browser_Net is
       --  Browser_URLs.Is_Local_Page reads its name and what it was
       --  dialled at.
       Local        : Boolean := False;
+      --  Redirects followed, to Final_URL or to where the fetch failed.
+      Redirects    : Natural := 0;
       OK           : Boolean := False;
       Status       : Natural := 0;
       Content_Type : Unbounded_String;
       --  The body, one Character per byte.
       Data         : Unbounded_String;
-      --  Why there is no body, for the reader.
+      --  Why there is no body, for the reader; and whether it is that a
+      --  host name did not resolve, or not in time
+      --  (Browser_URLs.Is_Name_Lookup_Failure).
       Error        : Unbounded_String;
+      Name_Unknown : Boolean := False;
    end record;
 
    --  Runs on the main thread once a result is waiting. Library level.
@@ -73,12 +78,15 @@ package Browser_Net is
    --  this machine or its network, by name or by the address a name
    --  leads to: a page there may load from it, but a public page may
    --  not reach into it. Redirects that came through a public host may
-   --  not reach it either way.
+   --  not reach it either way. Max_Hops redirects at most are followed:
+   --  past them, the fetch fails.
    procedure Request
      (Kind          : Request_Kind;
       URL           : String;
       Generation    : Natural;
-      Allow_Private : Boolean);
+      Allow_Private : Boolean;
+      Max_Hops      : Natural := Max_Redirects)
+     with Pre => Max_Hops <= Max_Redirects;
 
    --  Cancels what is queued or running for generations before
    --  Generation; their results are not delivered.

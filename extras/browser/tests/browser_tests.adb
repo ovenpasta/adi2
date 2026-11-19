@@ -4,6 +4,9 @@
 pragma Ada_2022;
 
 with Ada.Command_Line;
+with Ada.Exceptions;
+with Ada.Directories;
+with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 with Ada.Text_IO; use Ada.Text_IO;
 
@@ -74,11 +77,459 @@ begin
    Check (not Is_Web ("https:///path"), "a URL without a host is not web");
    Expect (Scheme_Of ("JavaScript:x"), "javascript", "scheme of");
 
-   Expect (From_Input ("example.com"), "https://example.com", "https is assumed");
-   Expect (From_Input ("  http://example.com/a#f "), "http://example.com/a#f", "typed URL kept");
-   Expect (From_Input ("not an address"), "", "spaces are no address");
-   Expect (From_Input (""), "", "nothing is no address");
+   --  The address bar's text.
+   declare
+      --  UTF-8 of the code points given.
+      function UTF8 (Points : Wide_Wide_String) return String is
+         R : Ada.Strings.Unbounded.Unbounded_String;
+      begin
+         for P of Points loop
+            declare
+               C : constant Natural := Wide_Wide_Character'Pos (P);
+            begin
+               if C < 16#80# then
+                  Ada.Strings.Unbounded.Append (R, Character'Val (C));
+               elsif C < 16#800# then
+                  Ada.Strings.Unbounded.Append (R, Character'Val (16#C0# + C / 64));
+                  Ada.Strings.Unbounded.Append (R, Character'Val (16#80# + C mod 64));
+               else
+                  Ada.Strings.Unbounded.Append (R, Character'Val (16#E0# + C / 4096));
+                  Ada.Strings.Unbounded.Append (R, Character'Val (16#80# + C / 64 mod 64));
+                  Ada.Strings.Unbounded.Append (R, Character'Val (16#80# + C mod 64));
+               end if;
+            end;
+         end loop;
+         return Ada.Strings.Unbounded.To_String (R);
+      end UTF8;
+
+      procedure Expect_Input (Text : String; Kind : Input_Kind; Want : String) is
+         I : constant Input := Classify (Text);
+      begin
+         Check (I.Kind = Kind and then Ada.Strings.Unbounded.To_String (I.Text) = Want,
+                "classify """ & Text & """: got " & I.Kind'Image & " """
+                & Ada.Strings.Unbounded.To_String (I.Text) & """, want " & Kind'Image
+                & " """ & Want & """");
+      end Expect_Input;
+
+      Rejected : constant String := "";
+   begin
+      --  Addresses.
+      Expect_Input ("example.com", Navigate, "https://example.com");
+      Expect_Input ("  http://example.com/a#f ", Navigate, "http://example.com/a#f");
+      Expect_Input ("https://example.com/a b", Navigate, "https://example.com/a%20b");
+      Expect_Input ("HTTPS://example.com/", Navigate, "https://example.com/");
+      Expect_Input ("EXAMPLE.COM", Navigate, "https://example.com");
+      Expect_Input ("Example.Com/Path", Navigate, "https://example.com/Path");
+      Expect_Input ("example.com.", Navigate, "https://example.com.");
+      Expect_Input ("bbc.co.uk", Navigate, "https://bbc.co.uk");
+      Expect_Input ("github.com/a/b?tab=1#x", Navigate, "https://github.com/a/b?tab=1#x");
+      Expect_Input ("example.com?q", Navigate, "https://example.com?q");
+      Expect_Input ("example.com:8443", Navigate, "https://example.com:8443");
+      Expect_Input ("localhost", Navigate, "http://localhost");
+      Expect_Input ("localhost.", Navigate, "http://localhost.");
+      Expect_Input ("localhost:8080", Navigate, "http://localhost:8080");
+      Expect_Input ("LOCALHOST:3000/api", Navigate, "http://localhost:3000/api");
+      Expect_Input ("app.localhost", Navigate, "http://app.localhost");
+      Expect_Input ("127.0.0.1", Navigate, "http://127.0.0.1");
+      Expect_Input ("192.168.1.1:8443/admin", Navigate, "http://192.168.1.1:8443/admin");
+      Expect_Input ("8.8.8.8", Navigate, "https://8.8.8.8");
+      Expect_Input ("[::1]:8080", Navigate, "http://[::1]:8080");
+      Expect_Input ("[2606:4700::1111]", Navigate, "https://[2606:4700::1111]");
+      Expect_Input ("[FE80::1]/x", Navigate, "http://[fe80::1]/x");
+      Expect_Input ("intranet/", Navigate, "http://intranet/");
+      Expect_Input ("intranet:8080", Navigate, "http://intranet:8080");
+      Expect_Input ("router.local", Navigate, "http://router.local");
+      Expect_Input ("db.internal/x", Navigate, "http://db.internal/x");
+      Expect_Input ("printer.home.arpa", Navigate, "http://printer.home.arpa");
+      Expect_Input ("readme.md", Navigate, "https://readme.md");
+      Expect_Input ("my_host.example.org", Navigate, "https://my_host.example.org");
+      Expect_Input ("example.xn--p1ai", Navigate, "https://example.xn--p1ai");
+      Expect_Input (UTF8 ("例え.中国"), Navigate, "https://xn--r8jz45g.xn--fiqs8s");
+      Expect_Input (UTF8 ("bücher.de"), Navigate, "https://xn--bcher-kva.de");
+      Expect_Input (UTF8 ("BÜCHER.DE/ä"), Navigate, "https://xn--bcher-kva.de/%C3%A4");
+      Expect_Input (UTF8 ("москва.рф"), Navigate, "https://xn--80adxhks.xn--p1ai");
+      Check (not Classify ("example.com").Explicit and then Classify ("https://e.com").Explicit,
+             "whether the scheme was typed");
+
+      --  Searches.
+      Expect_Input ("node.js", Search, "node.js");
+      Expect_Input ("file.txt", Search, "file.txt");
+      Expect_Input ("index.html", Search, "index.html");
+      Expect_Input ("hello", Search, "hello");
+      Expect_Input ("Hello", Search, "Hello");
+      Expect_Input ("what is example.com", Search, "what is example.com");
+      Expect_Input ("  two  words  ", Search, "two  words");
+      Expect_Input ("tab" & ASCII.HT & "separated", Search, "tab" & ASCII.HT & "separated");
+      Expect_Input ("?example.com", Search, "example.com");
+      Expect_Input ("? spaced query ", Search, "spaced query");
+      Expect_Input ("?https://example.com", Search, "https://example.com");
+      Expect_Input ("user@example.com", Search, "user@example.com");
+      Expect_Input ("3.14", Search, "3.14");
+      Expect_Input ("1.2.3", Search, "1.2.3");
+      Expect_Input ("1+1", Search, "1+1");
+      Expect_Input ("c++", Search, "c++");
+      Expect_Input ("1/2", Search, "1/2");
+      Expect_Input ("what?", Search, "what?");
+      Expect_Input ("example..com", Search, "example..com");
+      Expect_Input (".com", Search, ".com");
+      Expect_Input ("example.com..", Search, "example.com..");
+      Expect_Input ("example.com:99999", Search, "example.com:99999");
+      Expect_Input ("example.com:", Search, "example.com:");
+      Expect_Input ("foo:bar", Search, "foo:bar");
+      Expect_Input ("a.b.c", Search, "a.b.c");
+      Expect_Input ("[::1", Search, "[::1");
+      Expect_Input ("[nothex]", Search, "[nothex]");
+      Expect_Input (UTF8 ("例え.テスト"), Search, UTF8 ("例え.テスト"));
+      Expect_Input (UTF8 ("café"), Search, UTF8 ("café"));
+
+      --  Refused.
+      Expect_Input ("", Refuse, Rejected);
+      Expect_Input ("   ", Refuse, Rejected);
+      Expect_Input ("?", Refuse, Rejected);
+      Expect_Input ("?  ", Refuse, Rejected);
+      Expect_Input ("http://", Refuse, Rejected);
+      Expect_Input ("a" & ASCII.NUL & "b", Refuse, Rejected);
+      Expect_Input ("file:///etc/passwd", Refuse, "file");
+      Expect_Input ("javascript:alert(1)", Refuse, "javascript");
+      Expect_Input ("JavaScript:x", Refuse, "javascript");
+      Expect_Input ("data:text/html,x", Refuse, "data");
+      Expect_Input ("about:blank", Refuse, "about");
+      Expect_Input ("ftp://example.com/", Refuse, "ftp");
+      Expect_Input ("gopher://example.com/", Refuse, "gopher");
+      Expect_Input ("mailto:a@example.com", Refuse, "mailto");
+      Expect_Input ("view-source:https://example.com/", Refuse, "view-source");
+
+      --  Credentials are neither opened nor searched for.
+      declare
+         procedure Expect_Credentials (Text : String) is
+            I : constant Input := Classify (Text);
+         begin
+            Check (I.Kind = Refuse and then I.Credentials, "credentials refused: " & Text);
+         end Expect_Credentials;
+      begin
+         Expect_Credentials ("admin:secret@192.168.1.1");
+         Expect_Credentials ("user:pw@host");
+         Expect_Credentials ("user:pw@example.com/path");
+         Expect_Credentials ("u:@example.com");
+         Expect_Credentials ("admin:secret@192.168.1.1 now");
+         Expect_Credentials ("user:pw@host/some path");
+         Expect_Credentials ("a:b@c d");
+         Check (not Classify ("example.com").Credentials
+                and then not Classify ("file:///x").Credentials,
+                "nothing else is credentials");
+      end;
+      Expect_Input ("email me at: bob@x.com", Search, "email me at: bob@x.com");
+      Expect_Input ("admin:my secret@host", Search, "admin:my secret@host");
+      Expect_Input ("mailto:bob@x.com", Refuse, "mailto");
+      Expect_Input ("mailto:bob@x.com hi", Search, "mailto:bob@x.com hi");
+      Expect_Input ("user@host:8080", Search, "user@host:8080");
+
+      --  A known scheme without // and with white space is text.
+      Expect_Input ("ssh: connection refused", Search, "ssh: connection refused");
+      Expect_Input ("file: not found", Search, "file: not found");
+      Expect_Input ("about: me", Search, "about: me");
+      Expect_Input ("http: the protocol", Search, "http: the protocol");
+      Expect_Input ("ssh://host with space", Refuse, "ssh");
+      Expect_Input ("about:blank", Refuse, "about");
+
+      --  http:host is http://host.
+      Expect_Input ("http:example.com", Navigate, "http://example.com");
+      Expect_Input ("HTTPS:/Example.com/x", Navigate, "https://example.com/x");
+      Expect_Input ("http:", Refuse, Rejected);
+
+      --  A typed URL's host is lower-cased and punycoded too.
+      Expect_Input ("HTTPS://EXAMPLE.COM/PATH", Navigate, "https://example.com/PATH");
+      Expect_Input (UTF8 ("https://пример.рф/"), Navigate, "https://xn--e1afmkfd.xn--p1ai/");
+      Expect_Input (UTF8 ("https://user:pw@Пример.рф:8080/П"), Navigate,
+                    "https://user:pw@xn--e1afmkfd.xn--p1ai:8080/%D0%9F");
+      Expect_Input ("http://[::1]:8080/", Navigate, "http://[::1]:8080/");
+      Expect_Input ("http://[FE80::1]/", Navigate, "http://[fe80::1]/");
+      Expect_Input ("https://" & Character'Val (16#C3#) & ".com/", Refuse, Rejected);
+      Expect_Input ("https://exa mple.com/", Refuse, Rejected);
+      Expect_Input ("https://example.com" & ASCII.HT & "x/", Refuse, Rejected);
+      Expect_Input ("https://%65xample.com/", Refuse, Rejected);
+      Expect_Input ("https://example.com:%38%30/", Refuse, Rejected);
+      Expect_Input ("http://[fe80::1%25eth0]/", Refuse, Rejected);
+      Expect_Input ("https://us%40er:p w@example.com/a b", Navigate,
+                    "https://us%40er:p%20w@example.com/a%20b");
+
+      --  Digits and dots that are no canonical address are not sent away.
+      Expect_Input ("010.0.0.1:80", Refuse, Rejected);
+      Expect_Input ("192.168.001.001:80", Refuse, Rejected);
+      Expect_Input ("192.168.001.001", Refuse, Rejected);
+      Expect_Input ("1.2.3/x", Refuse, Rejected);
+      Expect_Input ("3.14", Search, "3.14");
+      Expect_Input ("0x7f.1/", Navigate, "http://0x7f.1/");
+
+      --  Full stops IDNA reads as dots, and spaces beyond ASCII.
+      Expect_Input (UTF8 ("例え。中国"), Navigate, "https://xn--r8jz45g.xn--fiqs8s");
+      Expect_Input (UTF8 ("example．com/x"), Navigate, "https://example.com/x");
+      Expect_Input (UTF8 ("example｡com"), Navigate, "https://example.com");
+      Expect_Input (UTF8 ("a" & Wide_Wide_Character'Val (16#A0#) & "b.com"), Search,
+                    UTF8 ("a" & Wide_Wide_Character'Val (16#A0#) & "b.com"));
+      Expect_Input (UTF8 ("example.com" & Wide_Wide_Character'Val (16#3000#) & "x"), Search,
+                    UTF8 ("example.com" & Wide_Wide_Character'Val (16#3000#) & "x"));
+
+      --  Labels.
+      Expect (To_ASCII_Label (UTF8 ("münchen")), "xn--mnchen-3ya", "punycode");
+      Expect (To_ASCII_Label (UTF8 ("MÜNCHEN")), "xn--mnchen-3ya", "punycode of upper case");
+      Expect (To_ASCII_Label (UTF8 ("他们为什么不说中文")), "xn--ihqwcrb4cv8a8dqg056pqjye",
+              "RFC 3492 sample (B)");
+      Expect (To_ASCII_Label (UTF8 ("ليهمابتكلموشعربي؟")), "xn--egbpdaj6bu4bxfgehfvwxn",
+              "RFC 3492 sample (A)");
+      Expect (To_ASCII_Label ("ABC-d"), "abc-d", "an ASCII label is lower-cased");
+      Expect (To_ASCII_Label ("caf" & Character'Val (16#E9#)), "", "Latin-1 is no UTF-8");
+      Expect (To_ASCII_Label (Character'Val (16#C0#) & Character'Val (16#80#)), "", "an overlong form");
+      Expect (To_ASCII_Label (UTF8 ([1 .. Max_Label_Length + 1 => 'ü'])), "", "a label too long");
+      Check (Is_TLD ("com") and then Is_TLD ("COM") and then Is_TLD ("aaa") and then Is_TLD ("zw"),
+             "top-level domains, first and last among them");
+      Check (Is_TLD ("xn--p1ai") and then Is_TLD (UTF8 ("рф")) and then Is_TLD (UTF8 ("中国")),
+             "internationalized ones, either way");
+      Check (not Is_TLD ("js") and then not Is_TLD ("") and then not Is_TLD ("txt")
+             and then not Is_TLD ("local") and then not Is_TLD ([1 .. 30 => 'a']),
+             "names that are not");
+
+      --  Searches as URLs.
+      Expect (Search_URL (Default_Search_Engine, "ada lang"),
+              "https://html.duckduckgo.com/html/?q=ada+lang&kd=-1", "a search");
+      Expect (Search_URL (Default_Search_Engine, "a&b=c?d#e/f%"),
+              "https://html.duckduckgo.com/html/?q=a%26b%3Dc%3Fd%23e%2Ff%25&kd=-1",
+              "what a query would break is encoded");
+      Expect (Search_URL (Default_Search_Engine, "-._~+"),
+              "https://html.duckduckgo.com/html/?q=-._~%2B&kd=-1", "unreserved characters kept");
+      Expect (Search_URL (Default_Search_Engine, UTF8 ("café")),
+              "https://html.duckduckgo.com/html/?q=caf%C3%A9&kd=-1", "UTF-8 bytes");
+      Expect (Search_URL ("https://e.example/s?q=%s", "x"), "https://e.example/s?q=x",
+              "another engine");
+      Expect (Search_URL ("https://e.example/%s/%s", "x"), "https://e.example/x/%s",
+              "the first %s");
+      Expect (Search_URL ("https://e.example/", "x"), "", "a template without %s");
+      Expect (Search_URL ("ftp://e.example/?q=%s", "x"), "", "a template that is not web");
+      Expect (Search_URL (Default_Search_Engine, ""), "", "an empty query");
+      Expect (Search_URL (Default_Search_Engine, [1 .. Max_Length / 3 => '/']), "",
+              "a query too long once encoded");
+      Check (Is_Search_Template (Default_Search_Engine)
+             and then not Is_Search_Template ("%s")
+             and then not Is_Search_Template ("https://e.example/"),
+             "search templates");
+      Expect (Search_URL ("https://e.example?q=%s", "x"), "https://e.example?q=x",
+              "a query right after the host");
+      Check (not Is_Search_Template ("https://%s/")
+             and then not Is_Search_Template ("https://h.example%s/")
+             and then not Is_Search_Template ("https://u@%s/")
+             and then not Is_Search_Template ("https://h.example:%s/")
+             and then not Is_Search_Template ("https://%s.example/?q=%s"),
+             "the query may not choose the host");
+
+      --  A failed page offers a search only for what was typed, when
+      --  that host is the one that did not resolve.
+      Check (Offers_Search ("foo.com", Name_Unknown => True, Hops => 0), "a typed name");
+      Check (not Offers_Search ("foo.com", Name_Unknown => True, Hops => 1),
+             "not once it redirected elsewhere");
+      Check (not Offers_Search ("", Name_Unknown => True, Hops => 0), "nor for an address");
+      Check (not Offers_Search ("foo.com", Name_Unknown => False, Hops => 0),
+             "nor for another failure");
+      Check (Is_Name_Lookup_Failure ("TCP connect to x.example: DNS lookup failed")
+             and then Is_Name_Lookup_Failure
+                        ("TCP connect to x.example: DNS lookup did not answer within 8.0s")
+             and then not Is_Name_Lookup_Failure ("TCP connect: all candidates failed: refused"),
+             "name lookup failures");
+
+      --  AHT's messages, as the pinned AHT writes them. What cannot be
+      --  found fails a check, saying why.
+      declare
+         use Ada.Directories;
+
+         function Read (Path : String) return String is
+            F    : File_Type;
+            Text : Ada.Strings.Unbounded.Unbounded_String;
+         begin
+            Open (F, In_File, Path);
+            while not End_Of_File (F) loop
+               Ada.Strings.Unbounded.Append (Text, Get_Line (F) & ASCII.LF);
+            end loop;
+            Close (F);
+            return Ada.Strings.Unbounded.To_String (Text);
+         end Read;
+
+         --  Why the pin of the crate at Crate cannot be checked, or "".
+         function Check_Pin (Crate : String) return String is
+            Toml_Path : constant String := Compose (Crate, "alire.toml");
+         begin
+            if not Exists (Toml_Path) then
+               return "no " & Toml_Path;
+            end if;
+            declare
+               Toml      : constant String := Read (Toml_Path);
+               Marker    : constant String := "commit = """;
+               At_Pin    : constant Natural := Ada.Strings.Fixed.Index (Toml, "aht = {");
+               At_Commit : constant Natural :=
+                 (if At_Pin = 0 then 0 else Ada.Strings.Fixed.Index (Toml, Marker, From => At_Pin));
+            begin
+               if At_Pin = 0 then
+                  return "no ""aht = {"" pin in " & Toml_Path;
+               elsif At_Commit = 0 or else At_Commit + Marker'Length + 7 > Toml'Last then
+                  return "no AHT commit in " & Toml_Path;
+               end if;
+               declare
+                  Commit : constant String :=
+                    Toml (At_Commit + Marker'Length .. At_Commit + Marker'Length + 7);
+                  TCP    : constant String :=
+                    Crate & "/alire/cache/pins/aht_" & Commit & "/src/aht-transport-tcp.adb";
+               begin
+                  if not Exists (TCP) then
+                     return "no " & TCP;
+                  end if;
+                  declare
+                     Source : constant String := Read (TCP);
+                  begin
+                     if Ada.Strings.Fixed.Index (Source, """" & Name_Lookup_Marker & "failed""") = 0
+                       or else Ada.Strings.Fixed.Index
+                                 (Source, """" & Name_Lookup_Marker & "did not answer") = 0
+                     then
+                        return TCP & " no longer says a lookup failed as "
+                               & "Is_Name_Lookup_Failure reads it";
+                     end if;
+                  end;
+               end;
+            end;
+            return "";
+         exception
+            when E : others =>
+               return "reading the pin: " & Ada.Exceptions.Exception_Message (E);
+         end Check_Pin;
+
+         Why : constant String :=
+           Check_Pin (Containing_Directory
+                        (Containing_Directory (Full_Name (Ada.Command_Line.Command_Name))));
+      begin
+         Check (Why = "", "AHT's lookup messages: " & Why);
+         Check (Check_Pin ("/nonexistent/adi-browser") = "no /nonexistent/adi-browser/alire.toml",
+                "a missing alire.toml is reported, not raised");
+      end;
+   end;
    Expect (Without_Fragment ("http://h/p#x"), "http://h/p", "without fragment");
+
+   --  What the browser does with a refresh: one followed goes as a
+   --  redirect does, and counts as one.
+   declare
+      Public_Origin : Boolean := False;
+
+      function Act (From, To : String; Seconds : Natural := 0; Dialled_Public : Boolean := True;
+                    Hops_Left : Natural := 5) return Refresh_Action is
+      begin
+         return Follows_Refresh (From, To, Seconds, Dialled_Public, Hops_Left, Public_Origin);
+      end Act;
+   begin
+      Check (Act ("https://a.example/", "https://b.example/") = Follow and then Public_Origin,
+             "a refresh at once is followed, from a public page");
+      Public_Origin := False;
+      Check (Act ("https://a.example/", "https://b.example/", Seconds => Refresh_Wait) = Follow,
+             "so is one within Refresh_Wait");
+      Check (Act ("https://a.example/", "https://b.example/", Seconds => Refresh_Wait + 1)
+               = Offer_Later,
+             "a later one is offered");
+      Check (Act ("https://a.example/", "https://b.example/", Hops_Left => 1) = Follow,
+             "the last redirect left is spent on it");
+      Check (Act ("https://a.example/", "https://b.example/", Hops_Left => 0) = Offer_Spent,
+             "with none left it is offered");
+      Public_Origin := False;
+      Check (Act ("https://a.example/", "http://u:p@127.0.0.1/") = Refuse_Private,
+             "credentials do not hide a private host");
+      Public_Origin := False;
+      Check (Act ("https://a.example/", Resolve ("https://a.example/", "//intranet/"))
+               = Refuse_Private,
+             "nor does a network-path reference");
+      Public_Origin := False;
+      Check (Act ("https://a.example/", "http://0x7f.1/") = Refuse_Private,
+             "nor a hex form of loopback");
+      Check (Act ("https://a.example/", "http://b.example/") = Offer_Insecure,
+             "one leaving https is offered");
+      Check (Act ("http://a.example/", "https://b.example/") = Follow, "one to https is followed");
+      Check (Act ("https://a.example/p", "") = Ignore, "a reload is ignored");
+      Check (Act ("https://a.example/p", "https://a.example/p#top") = Ignore,
+             "and so is one to the page itself");
+      Check (Act ("https://a.example/", "javascript:alert(1)") = Refuse_Scheme
+             and then Act ("https://a.example/", "file:///etc/passwd") = Refuse_Scheme
+             and then Act ("https://a.example/", "data:text/html,x") = Refuse_Scheme,
+             "only to http and https");
+      Public_Origin := False;
+      Check (Act ("https://a.example/", "http://192.168.1.1/") = Refuse_Private,
+             "a public page may not refresh into the local network");
+      Public_Origin := False;
+      Check (Act ("https://a.example/", "http://localhost:8080/", Seconds => 30) = Refuse_Private,
+             "not even later");
+      Public_Origin := False;
+      Check (Act ("http://router/", "http://192.168.1.1/login", Dialled_Public => False) = Follow
+             and then not Public_Origin,
+             "a local page may");
+      Public_Origin := True;
+      Check (Act ("http://router/", "http://192.168.1.1/login", Dialled_Public => False)
+               = Refuse_Private,
+             "unless a hop before it was public");
+      Public_Origin := False;
+      Check (Act ("http://intranet/", "http://192.168.1.1/", Dialled_Public => True)
+               = Refuse_Private,
+             "nor a local name dialled at a public address");
+   end;
+
+   --  A refresh followed replaces its page in the history, as a
+   --  redirect does.
+   declare
+      use Browser_History;
+      H : History;
+   begin
+      Start_New (H);
+      Arrived (H, "https://a/");
+      Start_New (H);
+      Arrived (H, "https://duck/l/?uddg=x");
+      Start_Return (H, Position (H));
+      Arrived (H, "https://site/");
+      Check (Length (H) = 2 and then Position (H) = 2 and then Entry_At (H, 2) = "https://site/"
+             and then Entry_At (H, 1) = "https://a/",
+             "the refresh page's entry takes its target");
+   end;
+
+   --  The browser's own pages.
+   Check (Ada.Strings.Fixed.Index
+            (Message_Page ("T", "D", "Search for ""x""", "https://s/?q=x&kd=-1"),
+             "<a href=""https://s/?q=x&amp;kd=-1"">Search for &quot;x&quot;</a>") > 0,
+          "a message page's link, escaped");
+   Check (Ada.Strings.Fixed.Index (Message_Page ("T", "D"), "<a ") = 0, "and none without one");
+   Expect (With_Notice ("<!doctype html><html><BODY class='a>b'><p>x</p></body></html>",
+                        "Moves.", "Go", "https://n/"),
+           "<!doctype html><html><BODY class='a>b'><div style='margin: 0 0 8px 0; padding: 8px 12px; "
+           & "background-color: #fff8e1; border-bottom: 1px solid #e0c97a; color: #333333; "
+           & "font-size: 14px'>Moves. <a href=""https://n/"">Go</a></div><p>x</p></body></html>",
+           "a notice opens the body");
+   Check (With_Notice ("<p>x</p>", "M", "G", "https://n/")'Length > 8
+          and then With_Notice ("<p>x</p>", "M", "G", "https://n/") (1 .. 8) = "<p>x</p>",
+          "and goes last without one");
+   Check (Ada.Strings.Fixed.Index (With_Notice ("<bodyx><body>", "M", "G", "u"), "<body><div") > 0,
+          "only a body tag opens it");
+   declare
+      N : constant String :=
+        With_Notice ("<body>", "Moves <b>", "Continue", "https://n/""><script>x</script>");
+   begin
+      Check (Ada.Strings.Fixed.Index (N, "<script>") = 0
+             and then Ada.Strings.Fixed.Index (N, "<b>") = 0
+             and then Ada.Strings.Fixed.Index (N, "href=""https://n/&quot;&gt;&lt;script&gt;") > 0,
+             "a notice escapes its text and its target");
+   end;
+   Expect (Refresh_Delay_Text (1), "This page moves on after a second.", "one second");
+   Expect (Refresh_Delay_Text (5), "This page moves on after 5 seconds.", "seconds");
+   Expect (Refresh_Delay_Text (Max_Shown_Delay), "This page moves on after 3600 seconds.",
+           "the longest shown");
+   Expect (Refresh_Delay_Text (Max_Shown_Delay + 1),
+           "This page moves on after more than an hour.", "past it");
+   Expect (Refresh_Delay_Text (Natural'Last), "This page moves on after more than an hour.",
+           "the longest");
+
+   --  An IPv6 address carries a dotted quad last only.
+   Check (not Is_Public_Address ("1.2.3.4::1"), "a dotted quad before the gap does not parse");
+   Check (Is_Private ("http://[1.2.3.4::1]/"), "and is not trusted");
+   Check (not Is_Public_Address ("1.2.3.4:1:2:3:4:5:6"), "nor first without a gap");
+   Check (Is_Public_Address ("::ffff:8.8.8.8"), "but it may come last");
 
    Expect (Escape ("<a href=""x"">&'</a>"),
            "&lt;a href=&quot;x&quot;&gt;&amp;&#39;&lt;/a&gt;", "escape");
@@ -470,8 +921,9 @@ begin
              "an 8 MiB message is wrapped");
       Check (Resolve ("http://a/", Run ("", "a", Size, "")) = "",
              "an 8 MiB reference resolves to nothing");
-      Check (From_Input (Run ("", "a", Size, "")) = "",
-             "and 8 MiB typed resolves to nothing");
+      Check (Classify (Run ("", "a", Size, "")).Kind = Refuse,
+             "and 8 MiB typed is refused");
+      Check (Classify (Run ("? ", "a", Size, "")).Kind = Refuse, "even as a search");
       Check (Host_Of (Run ("http://u@", "h", Max_Length - 20, "./")) /= "",
              "a host as long as a URL may be is read");
    end;

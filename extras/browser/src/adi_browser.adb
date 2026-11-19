@@ -13,8 +13,10 @@ with Adi.Font;
 with Adi.RLottie;
 with Adi.Widget.RLottie;
 with Adi.Layout_Util;
+with Adi.Log;
 with Adi.MCP;
 with Adi.OS;
+with Adi.Settings;
 with Adi.Widget.Context_Menu;
 with Adi.Window;
 
@@ -24,8 +26,14 @@ with Browser_Styles;
 with Browser_UI;
 with Browser_URLs;
 
---  adi_browser [URL]: opens URL, or the start page.
+--  adi_browser [URL or words]: opens URL, searches for the words, or
+--  shows the start page. The settings file (Adi.Settings, Org "Adi",
+--  App "Browser") holds the search engine under Search_Engine_Key, a
+--  URL with %s where the query goes; it is written with the default
+--  when there is no file yet.
 procedure Adi_Browser is
+
+   Search_Engine_Key : constant String := "search.engine";
 
    package UI is new Browser_UI.Instance;
 
@@ -50,6 +58,7 @@ procedure Adi_Browser is
    A : Adi.App.App;
    W : Adi.Window.Window_Handle;
    Spinner : Adi.RLottie.Animation_Handle;
+   Settings : Adi.Settings.Settings_Store;
 
 begin
    A.Init;
@@ -86,8 +95,34 @@ begin
       Spinner     => UI.Spinner,
       Default_CSS => Read_Asset ("default.css"));
 
+   --  No settings without a place for them.
+   if Adi.OS.Pref_Path ("Adi", "Browser") /= "" then
+      Settings.Initialize (Org => "Adi", App => "Browser");
+      Settings.Load;
+      declare
+         Engine : constant String :=
+           Settings.Get_String (Search_Engine_Key, Default => Browser_URLs.Default_Search_Engine);
+      begin
+         if Browser_URLs.Is_Search_Template (Engine) then
+            Browser_Session.Set_Search_Engine (Engine);
+         else
+            Adi.Log.Warning ("adi_browser: " & Search_Engine_Key & " in " & Settings.File_Path
+                             & " is no http or https URL with %s: the default is used");
+         end if;
+      end;
+      if not Ada.Directories.Exists (Settings.File_Path) then
+         Settings.Set (Search_Engine_Key, Browser_URLs.Default_Search_Engine);
+         begin
+            Settings.Save;
+         exception
+            when others =>
+               Adi.Log.Warning ("adi_browser: cannot write " & Settings.File_Path);
+         end;
+      end if;
+   end if;
+
    if Ada.Command_Line.Argument_Count >= 1 then
-      Browser_Session.Go_To (Browser_URLs.From_Input (Ada.Command_Line.Argument (1)));
+      Browser_Session.Go_To_Input (Ada.Command_Line.Argument (1));
    else
       Browser_Session.Show_Start;
    end if;

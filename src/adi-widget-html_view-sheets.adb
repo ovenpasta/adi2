@@ -1,0 +1,278 @@
+--  Copyright (C) 2026 Aldo Nicolas Bruno
+--  SPDX-License-Identifier: Apache-2.0
+
+pragma Ada_2022;
+
+with Ada.Characters.Handling;
+with Ada.Directories;
+with Ada.Streams.Stream_IO;
+with Ada.Strings;
+with Ada.Strings.Fixed;
+with Adi.Clock;
+with Adi.Layout_Util;       use Adi.Layout_Util;
+with Adi.Log;
+with Adi.Widget.Html_View.Cascade;     use Adi.Widget.Html_View.Cascade;
+with Adi.Widget.Html_View.Customs;     use Adi.Widget.Html_View.Customs;
+with Adi.Widget.Html_View.Metrics;     use Adi.Widget.Html_View.Metrics;
+
+package body Adi.Widget.Html_View.Sheets is
+
+   function Read_File (Path : String) return String is
+      use Ada.Directories;
+      File_Size : constant Natural := Natural (Size (Path));
+   begin
+      if File_Size = 0 then
+         return "";
+      end if;
+      declare
+         subtype Content_String is String (1 .. File_Size);
+         F : Ada.Streams.Stream_IO.File_Type;
+         S : Ada.Streams.Stream_IO.Stream_Access;
+         Result : Content_String;
+      begin
+         Ada.Streams.Stream_IO.Open (F, Ada.Streams.Stream_IO.In_File, Path);
+         S := Ada.Streams.Stream_IO.Stream (F);
+         Content_String'Read (S, Result);
+         Ada.Streams.Stream_IO.Close (F);
+         return Result;
+      end;
+   end Read_File;
+
+   function Load_Text_Resource
+     (Self : in out Html_View;
+      URI  : String) return String
+   is
+   begin
+      if Self.On_Load_Resource /= null then
+         declare
+            Self_H : constant Html_View_Handle :=
+              Try_As_Html_View (Get_Handle (Widget'Class (Self)));
+            Txt : constant String := Self.On_Load_Resource (Self_H, URI);
+         begin
+            if Txt'Length > 0 then
+               return Txt;
+            end if;
+         end;
+      end if;
+
+      return "";
+   end Load_Text_Resource;
+
+   function Media_Viewport (Self : Html_View) return Adi.CSS_Media.Viewport is
+      Main_Style : constant Resolved_Style := Get_Resolved_Part_Style (Self, Main_Part);
+      Content    : constant Rectangle := Content_Box (Self.Geometry, Main_Style);
+      One_Px     : constant Pixel_Type :=
+        Pixel_Type'Max (0.01, Html_Length_To_Px (Px (1.0), Self.Content_Scale));
+   begin
+      if Content.Width <= 0.0 then
+         return (Width => 1024.0, Height => 768.0, Ratio => Float (One_Px));
+      end if;
+      return (Width  => Float (Content.Width / One_Px),
+              Height => Float (Content.Height / One_Px),
+              Ratio  => Float (One_Px));
+   end Media_Viewport;
+
+   --  The default sheet, then CSS_Text: Combined. Page-sized text is
+   --  passed by reference or built on the heap, never copied onto the
+   --  stack.
+   procedure Load_Sheets
+     (Self     : in out Html_View;
+      CSS_Text : String;
+      Combined : String);
+
+   procedure Load_Combined_CSS
+     (Self     : in out Html_View;
+      CSS_Text : String) is
+   begin
+      if Length (Self.Default_Closed) = 0 then
+         Load_Sheets (Self, CSS_Text, CSS_Text);
+      else
+         declare
+            Combined : Unbounded_String := Self.Default_Closed;
+         begin
+            Append (Combined, ASCII.LF);
+            Append (Combined, CSS_Text);
+            Load_Sheets (Self, CSS_Text, To_String (Combined));
+         end;
+      end if;
+   end Load_Combined_CSS;
+
+   procedure Load_Sheets
+     (Self     : in out Html_View;
+      CSS_Text : String;
+      Combined : String)
+   is
+      Started : constant Adi.Clock.Time := Adi.Clock.Now;
+      Success : Boolean := True;
+      View : constant Adi.CSS_Media.Viewport := Media_Viewport (Self);
+      Default_Count : Natural := 0;
+   begin
+      --  Anything that rebuilds the document invalidates a layout of
+      --  the previous one.
+      Self.Doc_Generation := Self.Doc_Generation + 1;
+      Self.Document_CSS := To_Unbounded_String (CSS_Text);
+      Self.Media_Queries := Adi.CSS_Media.Queries (Combined);
+      Self.Media_Answers :=
+        To_Unbounded_String (Adi.CSS_Media.Answers (Self.Media_Queries, View));
+      --  A document's CSS is written for browsers, and what Adi does not
+      --  read of it is no fault to log.
+      Adi.CSS_Parser.Load_Rules
+        (Self.CSS_Sheet, Adi.CSS_Media.Apply (Combined, View), Success,
+         Report => False);
+      Self.Sheet_Rules.Clear;
+      Self.Dynamic_Rules := False;
+      Self.Has_Pseudo_Rules := False;
+      Self.Element_Index := (others => <>);
+      Self.Pseudo_Index := (others => <>);
+      Self.Initial_Customs := Adi.CSS_Parser.Initial_Values (Self.CSS_Sheet);
+      Self.Declaration_Cache.Clear;
+      Self.Declaration_Bytes := 0;
+      Self.Cascades.Clear;
+      Self.Generated_Current := False;
+      Reset_Custom_Sets (Self);
+      Self.Default_Rule_Last := 0;
+      --  The default sheet leads Combined, closed: its rules are the
+      --  first Default_Count written, counted again only when its text
+      --  or its media queries' answers change.
+      if Length (Self.Default_Closed) > 0 then
+         declare
+            Answers : constant String := Adi.CSS_Media.Answers (Self.Default_Queries, View);
+         begin
+            if not Self.Default_Counted or else Self.Default_Answers /= Answers then
+               declare
+                  Default_Sheet : Adi.CSS_Parser.Rule_Sheet;
+                  Default_Ok    : Boolean;
+               begin
+                  Adi.CSS_Parser.Load_Rules
+                    (Default_Sheet,
+                     Adi.CSS_Media.Apply (To_String (Self.Default_Closed), View),
+                     Default_Ok, Report => False);
+                  Self.Default_Count := Adi.CSS_Parser.Written_Count (Default_Sheet);
+                  Self.Default_Answers := To_Unbounded_String (Answers);
+                  Self.Default_Counted := True;
+               end;
+            end if;
+            Default_Count := Self.Default_Count;
+         end;
+      end if;
+      for I in 1 .. Adi.CSS_Parser.Written_Count (Self.CSS_Sheet) loop
+         if I = Default_Count + 1 then
+            Self.Default_Rule_Last := Natural (Self.Sheet_Rules.Length);
+         end if;
+         declare
+            Sel : Adi.HTML_Selectors.Selector;
+         begin
+            if Adi.HTML_Selectors.Parse
+                 (Adi.CSS_Parser.Written_Selector (Self.CSS_Sheet, I), Sel)
+            then
+               Self.Sheet_Rules.Append
+                 (Sheet_Rule'(Selector => Sel,
+                   Tag      => To_Unbounded_String (Adi.HTML_Selectors.Subject_Tag (Sel)),
+                   Id       => To_Unbounded_String (Adi.HTML_Selectors.Subject_Id (Sel)),
+                   Weight   => Adi.HTML_Selectors.Specificity_Of (Sel),
+                   Rules    => Slots_Of (Adi.CSS_Parser.Written_Rules (Self.CSS_Sheet, I)),
+                   Important => Adi.CSS_Parser.Written_Important (Self.CSS_Sheet, I),
+                   Pseudo   => Adi.HTML_Selectors.Pseudo_Of (Sel),
+                   Ancestors => <>,
+                   Customs  => Adi.CSS_Parser.Written_Customs (Self.CSS_Sheet, I),
+                   Pending  => Adi.CSS_Parser.Written_Pending (Self.CSS_Sheet, I)));
+               Self.Has_Pseudo_Rules :=
+                 Self.Has_Pseudo_Rules
+                 or else Adi.HTML_Selectors."/="
+                           (Adi.HTML_Selectors.Pseudo_Of (Sel), Adi.HTML_Selectors.No_Pseudo);
+               Self.Dynamic_Rules :=
+                 Self.Dynamic_Rules or else Adi.HTML_Selectors.Is_Dynamic (Sel);
+               declare
+                  Index : constant Positive := Positive (Self.Sheet_Rules.Last_Index);
+
+                  procedure File (Map : in out Rule_Buckets.Map; Key : String) is
+                     Position : constant Rule_Buckets.Cursor := Map.Find (Key);
+                  begin
+                     if Rule_Buckets.Has_Element (Position) then
+                        Map.Reference (Position).Append (Index);
+                     else
+                        Map.Insert (Key, Rule_Index_Vectors.To_Vector (Index, 1));
+                     end if;
+                  end File;
+
+                  Id    : constant String := Adi.HTML_Selectors.Subject_Id (Sel);
+                  Class : constant String := Adi.HTML_Selectors.Subject_Class (Sel);
+                  Tag   : constant String := Adi.HTML_Selectors.Subject_Tag (Sel);
+                  Attr  : constant String := Adi.HTML_Selectors.Subject_Attribute (Sel);
+
+                  procedure Note (Kind : Adi.HTML_Selectors.Name_Kind; Name : String) is
+                  begin
+                     Mark (Self.Sheet_Rules.Reference (Index).Ancestors, Ancestor_Key (Kind, Name));
+                  end Note;
+
+                  procedure File_In (Into : in out Rule_Index) is
+                  begin
+                     if Id /= "" then
+                        File (Into.By_Id, Id);
+                     elsif Class /= "" then
+                        File (Into.By_Class, Class);
+                     elsif Tag /= "" then
+                        File (Into.By_Tag, Tag);
+                     elsif Attr /= "" then
+                        File (Into.By_Attribute, Attr);
+                     else
+                        Into.Any.Append (Index);
+                     end if;
+                  end File_In;
+               begin
+                  Adi.HTML_Selectors.Each_Ancestor_Name (Sel, Note'Access);
+                  if Adi.HTML_Selectors."=" (Adi.HTML_Selectors.Pseudo_Of (Sel),
+                                             Adi.HTML_Selectors.No_Pseudo)
+                  then
+                     File_In (Self.Element_Index);
+                  else
+                     File_In (Self.Pseudo_Index);
+                  end if;
+               end;
+            end if;
+         end;
+      end loop;
+
+      if Adi.CSS_Parser.Written_Count (Self.CSS_Sheet) <= Default_Count then
+         Self.Default_Rule_Last := Natural (Self.Sheet_Rules.Length);
+      end if;
+
+      Self.Stats.Style_Time := Since (Started);
+      Self.Stats.Sheet_Rules := Natural (Self.Sheet_Rules.Length);
+
+      if not Success then
+         Adi.Log.Error
+           ("Html_View CSS parse failed: " &
+            Adi.CSS_Parser.Last_Error (Self.CSS_Sheet));
+      end if;
+
+      --  rem is of the html element's font-size, which the rules matching
+      --  it (:root among them) decide.
+      declare
+         Html    : constant Positive := Natural (Self.Nodes.Length) + 1;
+         Hits    : constant Rule_Index_Vectors.Vector :=
+           Matching_Rules (Self, Html, Self.Element_Index);
+         No_Hits : Rule_Index_Vectors.Vector;
+         Customs : constant Natural := Custom_Set_Of (Self, 0, Hits, No_Hits, (others => <>));
+         Values  : Adi.CSS_Parser.Custom_Property_Maps.Map renames
+           Values_Ref (Self, Customs).Element.all;
+         Root    : constant Style_Rules :=
+           Rules_Of (Merge (Merged (Self, Hits, False, Values), Merged (Self, Hits, True, Values)));
+      begin
+         Self.Root_Font_Size :=
+           (if Opt_Font_Size.Is_Set (Root.Font_Size) then Root.Font_Size.Value
+            else Default_Font_Size);
+      end;
+      Reset_Custom_Sets (Self);
+   end Load_Sheets;
+
+   function Sized_Query (Media : String) return Boolean is
+      L : constant String := Ada.Characters.Handling.To_Lower (Media);
+   begin
+      return Ada.Strings.Fixed.Index (L, "width") > 0
+        or else Ada.Strings.Fixed.Index (L, "height") > 0
+        or else Ada.Strings.Fixed.Index (L, "aspect") > 0
+        or else Ada.Strings.Fixed.Index (L, "orientation") > 0;
+   end Sized_Query;
+
+end Adi.Widget.Html_View.Sheets;

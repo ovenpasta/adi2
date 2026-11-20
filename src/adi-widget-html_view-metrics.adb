@@ -1,0 +1,261 @@
+--  Copyright (C) 2026 Aldo Nicolas Bruno
+--  SPDX-License-Identifier: Apache-2.0
+
+pragma Ada_2022;
+
+with Adi.CSS_Calc;
+
+package body Adi.Widget.Html_View.Metrics is
+
+   function Since (Start : Adi.Clock.Time) return Duration is
+     (Adi.Clock.To_Duration (Adi.Clock."-" (Adi.Clock.Now, Start)));
+
+   function Default_Font_Px (Scale : Pixel_Type) return Pixel_Type is
+     (Default_Root_Font_Size_Px * Pixel_Type'Max (0.01, Scale));
+
+   function Html_Root_Font_Size_Px
+     (Root_Font       : Length_Value;
+      Scale           : Pixel_Type;
+      Viewport_Width  : Pixel_Type := 0.0;
+      Viewport_Height : Pixel_Type := 0.0) return Pixel_Type
+   is
+      Base : constant Pixel_Type :=
+        Length_To_Px
+          (Root_Font,
+           Container_Size  => Default_Root_Font_Size_Px,
+           Font_Size       => Default_Root_Font_Size_Px,
+           Root_Font_Size  => Default_Root_Font_Size_Px,
+           Viewport_Width  => Viewport_Width,
+           Viewport_Height => Viewport_Height);
+      --  An expression scales each of its lengths as they come.
+      function Part (P : Length_Value) return Float is
+        (Float (Html_Root_Font_Size_Px (P, Scale, Viewport_Width, Viewport_Height)));
+   begin
+      if Root_Font.Unit = Calc then
+         return Pixel_Type (Adi.CSS_Calc.Evaluate (Root_Font, Part'Access));
+      end if;
+      --  Resolved against the default size, which carries no content
+      --  scale, so em, rem and % take it here along with px and dip.
+      if Root_Font.Unit not in Vw | Vh | Pix then
+         return Base * Pixel_Type'Max (0.01, Scale);
+      end if;
+
+      return Base;
+   end Html_Root_Font_Size_Px;
+
+   function Html_Length_To_Px
+     (L               : Length_Value;
+      Scale           : Pixel_Type;
+      Container_Size  : Pixel_Type := 0.0;
+      Font_Size       : Pixel_Type := Default_Root_Font_Size_Px;
+      Root_Font_Size  : Pixel_Type := Default_Root_Font_Size_Px;
+      Viewport_Width  : Pixel_Type := 0.0;
+      Viewport_Height : Pixel_Type := 0.0) return Pixel_Type
+   is
+      --  An expression scales each of its lengths as they come.
+      function Part (P : Length_Value) return Float is
+        (Float (Html_Length_To_Px
+                  (P, Scale, Container_Size, Font_Size, Root_Font_Size,
+                   Viewport_Width, Viewport_Height)));
+   begin
+      if L.Unit = Calc then
+         return Pixel_Type (Adi.CSS_Calc.Evaluate (L, Part'Access));
+      elsif L.Unit in Px | Dip | Pix and then L.Amount = 0.0 then
+         --  What the positive scales below leave of a zero, its sign kept.
+         return Pixel_Type (L.Amount);
+      end if;
+
+      declare
+         Base : constant Pixel_Type :=
+           Length_To_Px
+             (L,
+              Container_Size  => Container_Size,
+              Font_Size       => Font_Size,
+              Root_Font_Size  => Root_Font_Size,
+              Viewport_Width  => Viewport_Width,
+              Viewport_Height => Viewport_Height);
+      begin
+         if L.Unit in Px | Dip then
+            return Base * Pixel_Type'Max (0.01, Scale);
+         end if;
+         return Base;
+      end;
+   end Html_Length_To_Px;
+
+   --  Resolve a style's font-size to device pixels, mirroring the global
+   --  Font_Length_To_Px: Html_Length_To_Px plus the active text scale. The
+   --  render path draws Text_Part items through Font_Length_To_Px (which
+   --  applies the text scale), so measurement must apply it too — otherwise
+   --  measured word advances come out narrower than the drawn glyphs and
+   --  words overlap horizontally under an active text scale.
+   function Html_Font_Size_To_Px
+     (Style           : Resolved_Style;
+      Scale           : Pixel_Type;
+      Root_Font_Size  : Pixel_Type;
+      Viewport_Width  : Pixel_Type;
+      Viewport_Height : Pixel_Type) return Pixel_Type
+   is
+   begin
+      return Pixel_Type'Max
+        (1.0,
+         Html_Length_To_Px
+           (Style.Font_Size,
+            Scale,
+            Container_Size  => Default_Font_Px (Scale),
+            Font_Size       => Default_Font_Px (Scale),
+            Root_Font_Size  => Root_Font_Size,
+            Viewport_Width  => Viewport_Width,
+            Viewport_Height => Viewport_Height)
+         * Get_Active_Text_Scale);
+   end Html_Font_Size_To_Px;
+
+   function Measure_Text
+     (Style : Resolved_Style;
+      S     : String;
+      Scale : Pixel_Type;
+      Root_Font_Size : Pixel_Type;
+      Viewport_Width : Pixel_Type;
+      Viewport_Height : Pixel_Type;
+      Shaping : Adi.Bidi.Shaping := Adi.Bidi.Shape_Default) return Size_2D
+   is
+      use type Adi.Bidi.Shaping;
+      Started : constant Adi.Clock.Time := Adi.Clock.Now;
+      Font_Px : constant Pixel_Type :=
+        Html_Font_Size_To_Px
+          (Style, Scale, Root_Font_Size, Viewport_Width, Viewport_Height);
+      Font_Attrs : constant Adi.Font.Font_Attributes :=
+        Adi.Font.Make_Attributes
+          (Family     => Style.Font_Family,
+           Size       => Float (Font_Px),
+           Weight     => Style.Font_Weight,
+           Style      => Style.Font_Style,
+           Decoration => Style.Text_Decoration);
+      Measured : Size_2D;
+   begin
+      Measured :=
+        (if Shaping = Adi.Bidi.Shape_Default
+         then Adi.Font.Measure_Text (Attrs => Font_Attrs, Content => S)
+         else Adi.Font.Measure_Text
+                (Attrs => Font_Attrs, Content => S, RTL => Shaping = Adi.Bidi.Shape_RTL));
+      Text_Measures := Text_Measures + 1;
+      Text_Time := Text_Time + Since (Started);
+
+      if S'Length > 0 and then (Measured.Width <= 0.0 or else Measured.Height <= 0.0) then
+         return
+           (Width  => Pixel_Type'Max (1.0, Pixel_Type (S'Length) * Font_Px * 0.55),
+            Height => Pixel_Type'Max (1.0, Font_Px * 1.2));
+      end if;
+
+      return Measured;
+   end Measure_Text;
+
+   --  The face a style's text is set in, as Adi.Font measured it.
+   function Face_Metrics
+     (Style           : Resolved_Style;
+      Font_Px         : Pixel_Type) return Adi.Font.Font_Metrics is
+     (Adi.Font.Metrics
+        (Adi.Font.Make_Attributes
+           (Family     => Style.Font_Family,
+            Size       => Float (Font_Px),
+            Weight     => Style.Font_Weight,
+            Style      => Style.Font_Style,
+            Decoration => Style.Text_Decoration)));
+
+   --  A line's height in Style's face, Face, at Font_Px.
+   function Line_Height_In
+     (Style : Resolved_Style;
+      Face  : Adi.Font.Font_Metrics;
+      Font_Px : Pixel_Type;
+      Scale : Pixel_Type;
+      Root_Font_Size : Pixel_Type;
+      Viewport_Width : Pixel_Type;
+      Viewport_Height : Pixel_Type) return Pixel_Type
+   is
+      --  An M's height, or what a face that does not open would give it.
+      M_H     : constant Pixel_Type :=
+        (if Face.Valid and then Face.M_Height > 0.0 then Pixel_Type (Face.M_Height)
+         else Pixel_Type'Max (1.0, Font_Px * 1.2));
+      Natural_Line : Pixel_Type := Pixel_Type'Max (1.0, M_H);
+      Result : Pixel_Type := 0.0;
+   begin
+      if Face.Valid then
+         Natural_Line := Pixel_Type'Max (Natural_Line, Pixel_Type (Face.Line_Skip));
+      end if;
+
+      case Style.Line_Height.Kind is
+         when LH_Normal =>
+            Result := Natural_Line;
+         when LH_Number =>
+            Result := Pixel_Type'Max (1.0, Font_Px * Pixel_Type (Style.Line_Height.Multiplier));
+         when LH_Length =>
+            Result := Pixel_Type'Max
+              (1.0,
+               Html_Length_To_Px
+                 (Style.Line_Height.Height,
+                  Scale,
+                  Container_Size => Font_Px,
+                  Font_Size      => Font_Px,
+                  Root_Font_Size => Root_Font_Size,
+                  Viewport_Width => Viewport_Width,
+                  Viewport_Height => Viewport_Height));
+      end case;
+
+      return Pixel_Type'Max (1.0, Result);
+   end Line_Height_In;
+
+   function Measure_Line_Height
+     (Style : Resolved_Style;
+      Scale : Pixel_Type;
+      Root_Font_Size : Pixel_Type;
+      Viewport_Width : Pixel_Type;
+      Viewport_Height : Pixel_Type) return Pixel_Type
+   is
+      Font_Px : constant Pixel_Type :=
+        Html_Font_Size_To_Px
+          (Style, Scale, Root_Font_Size, Viewport_Width, Viewport_Height);
+   begin
+      return Line_Height_In
+        (Style, Face_Metrics (Style, Font_Px), Font_Px,
+         Scale, Root_Font_Size, Viewport_Width, Viewport_Height);
+   end Measure_Line_Height;
+
+   --  The ascent of a line Line_H high in Face.
+   function Ascent_In (Face : Adi.Font.Font_Metrics; Line_H : Pixel_Type) return Pixel_Type is
+      Asc : Pixel_Type := (if Face.Valid then Pixel_Type (Face.Ascent) else Line_H * 0.8);
+   begin
+      if Asc <= 0.0 then
+         Asc := Line_H * 0.8;
+      end if;
+      return Pixel_Type'Min (Line_H, Pixel_Type'Max (1.0, Asc));
+   end Ascent_In;
+
+   function Measure_Line
+     (Style           : Resolved_Style;
+      Scale           : Pixel_Type;
+      Root_Font_Size  : Pixel_Type;
+      Viewport_Width  : Pixel_Type;
+      Viewport_Height : Pixel_Type) return Line_Metrics
+   is
+      Font_Px : constant Pixel_Type :=
+        Html_Font_Size_To_Px
+          (Style, Scale, Root_Font_Size, Viewport_Width, Viewport_Height);
+      Face    : constant Adi.Font.Font_Metrics := Face_Metrics (Style, Font_Px);
+      Desc    : constant Pixel_Type := (if Face.Valid then Pixel_Type (Face.Descent) else 0.0);
+      Line_H  : constant Pixel_Type :=
+        Line_Height_In
+          (Style, Face, Font_Px, Scale, Root_Font_Size, Viewport_Width, Viewport_Height);
+      Ascent  : constant Pixel_Type := Ascent_In (Face, Line_H);
+   begin
+      --  No face, or one that says nothing: what the ascent leaves.
+      return (Height  => Line_H,
+              Ascent  => Ascent,
+              Descent =>
+                (if Desc <= 0.0 then Pixel_Type'Max (0.0, Line_H - Ascent)
+                 else Pixel_Type'Min (Line_H, Desc)));
+   end Measure_Line;
+
+   function Line_Key_Of (S : Resolved_Style) return Line_Key is
+     ((S.Font_Family, S.Font_Size, S.Font_Weight, S.Font_Style, S.Text_Decoration,
+       S.Line_Height));
+
+end Adi.Widget.Html_View.Metrics;

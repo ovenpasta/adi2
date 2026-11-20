@@ -185,6 +185,18 @@ Package: `Adi.Widget.Html_View`
 
 ## Internal Model
 
+### Units
+`Adi.Widget.Html_View`'s body holds layout, emission and the widget API; its private children hold the rest:
+- `Markup`: HTML source text without a view (tags, attributes, character references, doctype mode, attribute microsyntaxes) and shared string helpers.
+- `Parser`: the document tree, its details elements, its sheets gathered and loaded.
+- `Sheets`: sheets read into rules under the media queries that hold; texts from the resource callback.
+- `Cascade`: user-agent defaults, selector matching, each element's cascade, resolved styles, `::before`/`::after` nodes.
+- `Customs`: custom-property sets and `var()` settling; rules merged by origin.
+- `Hints`: presentational and direction hints.
+- `Images`: the image cache, derived images (inline SVG, mask silhouettes), list marker images.
+- `Metrics`: lengths and font sizes in device pixels, text and line measurement, timings.
+- `Bidi_Prep`: node directionality, whether bidi reordering is needed, levels of a standalone text.
+
 ### Declared Refresh (`Adi.HTML_Refresh`)
 - `Adi.HTML_Refresh.Parse (Content) return Refresh` reads a `<meta http-equiv="refresh">` content as HTML's shared declarative refresh steps do: white space, a delay of digits (or a point) whose fraction and further digits and points are ignored, then optionally `;` or `,` and white space, then optionally `url`, white space, `=` and white space (any case), then the URL, quoted or not; a quote ends it at its match, and an `url` only partly there leaves the remainder as the URL. Junk after the delay, or no digit or point first, is no refresh. The URL drops tabs, line breaks and trailing white space; it is not resolved, and `""` is a reload. The delay saturates at `Natural'Last`.
 - `Is_Refresh (Http_Equiv)`: `refresh`, ASCII case-insensitively.

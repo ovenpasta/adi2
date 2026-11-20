@@ -1,0 +1,70 @@
+--  Copyright (C) 2026 Aldo Nicolas Bruno
+--  SPDX-License-Identifier: Apache-2.0
+
+pragma Ada_2022;
+
+with Ada.Containers;
+with Adi.HTML_Selectors;
+
+--  Each element's cascade: user-agent defaults, the sheet's rules matched
+--  through Adi.HTML_Selectors, presentational hints and the style
+--  attribute, kept per element while the pointer state it read holds;
+--  resolved styles; the ::before and ::after nodes made from them.
+private package Adi.Widget.Html_View.Cascade is
+
+   function Tag_Default_Style (Tag : String) return Style_Rules;
+
+   function Ancestor_Key
+     (Kind : Adi.HTML_Selectors.Name_Kind; Name : String) return Ada.Containers.Hash_Type;
+
+   --  Key's two bits added to S.
+   procedure Mark (S : in out Name_Signature; Key : Ada.Containers.Hash_Type);
+
+   --  The rules of Index matching element E, by specificity and then by
+   --  the order written, normal and !important alike: each element is
+   --  searched once, and its rules then taken in two parts.
+   function Matching_Rules
+     (Self  : Html_View;
+      E     : Positive;
+      Index : Rule_Index) return Rule_Index_Vectors.Vector;
+
+   --  An element's rules: its tag's defaults, then presentational
+   --  attributes, then the sheet in cascade order, then its style
+   --  attribute.
+   procedure Ensure_Cascade (Self : in out Html_View; Element : Positive);
+
+   --  Every cascade dropped when the pointer has moved and the sheet
+   --  selects on it: what the pointer is over is part of the cascade
+   --  only for a sheet that does.
+   procedure Follow_Pointer (Self : in out Html_View);
+
+   function Element_Cascade_Rules
+     (Self    : in out Html_View;
+      Element : Positive) return Style_Rules;
+
+   --  How Element's ancestors align its box.
+   function Aligned_By
+     (Self    : in out Html_View;
+      Element : Positive) return Descendant_Align;
+
+   function Resolve_Element_Style
+     (Rules      : Style_Rules;
+      Parent     : Resolved_Style;
+      Has_Parent : Boolean) return Resolved_Style;
+
+   --  What an element draws nothing of: hidden, collapsed, or fully
+   --  transparent. It is still laid out.
+   function Is_Unseen (Style : Resolved_Style) return Boolean
+     with Inline;
+
+   --  The nodes the last layout made for ::before and ::after, dropped:
+   --  each layout makes its own from the cascade it reads.
+   procedure Drop_Generated (Self : in out Html_View);
+
+   --  Element Index as layout reads it: of a closed details element, the
+   --  summary it shows alone; its ::before first among its children and
+   --  its ::after last, made the first time it is asked for where their
+   --  content is text.
+   function With_Generated (Self : in out Html_View; Index : Positive) return Node;
+
+end Adi.Widget.Html_View.Cascade;

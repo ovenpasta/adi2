@@ -14,6 +14,8 @@ with Ada.Strings;
 with Ada.Strings.Fixed;
 with Ada.Strings.UTF_Encoding.Wide_Wide_Strings;
 with Adi.Bidi;
+with Adi.Bidi.Algorithm;
+with Adi.Bidi_Data;
 with Adi.Clock;
 with Adi.Line_Breaks;
 with Adi.CSS_Styles;        use Adi.CSS_Styles;
@@ -3565,14 +3567,41 @@ package body Adi.Widget.Html_View is
       end loop;
    end Find_Details;
 
+   --  Text holds a right-to-left character, an Arabic number or a
+   --  right-to-left embedding, override or isolate control.
+   function Has_Bidi_Text (Text : String) return Boolean is
+      use type Adi.Bidi_Data.Bidi_Class;
+      I    : Natural := Text'First;
+      Code : Natural;
+      Size : Positive;
+   begin
+      while I <= Text'Last loop
+         if Character'Pos (Text (I)) < 16#80# then
+            I := I + 1;
+         else
+            Adi.Bidi.Decode (Text, I, Code, Size);
+            if Code <= 16#10FFFF#
+              and then Adi.Bidi.Algorithm.Class_Of (Adi.Bidi_Data.Code_Point (Code))
+                         in Adi.Bidi_Data.R | Adi.Bidi_Data.AL | Adi.Bidi_Data.AN
+                          | Adi.Bidi_Data.RLE | Adi.Bidi_Data.RLO | Adi.Bidi_Data.RLI
+                          | Adi.Bidi_Data.FSI
+            then
+               return True;
+            end if;
+            I := I + Size;
+         end if;
+      end loop;
+      return False;
+   end Has_Bidi_Text;
+
    --  Every node's directionality, as HTML gives it: an element's dir
    --  attribute, ltr or rtl, or auto: rtl when the first strong
-   --  character of its text, Adi.Bidi's script ranges standing for the
-   --  bidi classes, is right-to-left, passing over the text of bdi,
-   --  script, style and textarea elements and of elements with a dir of
-   --  their own; with none, its parent's; text, its parent's. The
-   --  parse root takes the html element's dir, failing that the body
-   --  element's, and is ltr without either.
+   --  character of its text (Adi.Bidi) is right-to-left, passing over
+   --  the text of bdi, script, style and textarea elements and of
+   --  elements with a dir of their own; with none, its parent's; text,
+   --  its parent's. The parse root takes the html element's dir, failing
+   --  that the body element's, and is ltr without either. And whether
+   --  the document holds what bidi reordering needs (Bidi_Possible).
    procedure Note_Directions (Self : in out Html_View) with No_Inline is
       N : constant Natural := Natural (Self.Nodes.Length);
 
@@ -3678,6 +3707,12 @@ package body Adi.Widget.Html_View is
             Self.Directions.Reference (E).RTL :=
               Resolve (E, P /= 0 and then Self.Directions (P).RTL);
          end;
+      end loop;
+      for E in 1 .. N loop
+         Self.Bidi_Dir := Self.Bidi_Dir or else Self.Directions (E).RTL;
+         if not Self.Bidi_Text and then Self.Nodes (E).Kind = Text_Node then
+            Self.Bidi_Text := Has_Bidi_Text (To_String (Self.Nodes (E).Text));
+         end if;
       end loop;
    end Note_Directions;
 
@@ -3818,6 +3853,9 @@ package body Adi.Widget.Html_View is
       Self.Link_Color := Opt_Text_Color.Unset;
       Self.Table_Hints.Clear;
       Self.Directions.Clear;
+      Self.Bidi_Text := False;
+      Self.Bidi_Dir := False;
+      Self.Bidi_RTL_Seen := False;
 
       Self.Nodes.Append
         (New_Item =>
@@ -4774,8 +4812,10 @@ package body Adi.Widget.Html_View is
       Scale : Pixel_Type;
       Root_Font_Size : Pixel_Type;
       Viewport_Width : Pixel_Type;
-      Viewport_Height : Pixel_Type) return Size_2D
+      Viewport_Height : Pixel_Type;
+      Shaping : Adi.Bidi.Shaping := Adi.Bidi.Shape_Default) return Size_2D
    is
+      use type Adi.Bidi.Shaping;
       Started : constant Adi.Clock.Time := Adi.Clock.Now;
       Font_Px : constant Pixel_Type :=
         Html_Font_Size_To_Px
@@ -4789,7 +4829,11 @@ package body Adi.Widget.Html_View is
            Decoration => Style.Text_Decoration);
       Measured : Size_2D;
    begin
-      Measured := Adi.Font.Measure_Text (Attrs => Font_Attrs, Content => S);
+      Measured :=
+        (if Shaping = Adi.Bidi.Shape_Default
+         then Adi.Font.Measure_Text (Attrs => Font_Attrs, Content => S)
+         else Adi.Font.Measure_Text
+                (Attrs => Font_Attrs, Content => S, RTL => Shaping = Adi.Bidi.Shape_RTL));
       Text_Measures := Text_Measures + 1;
       Text_Time := Text_Time + Since (Started);
 
@@ -5042,6 +5086,9 @@ package body Adi.Widget.Html_View is
             Text : constant String := Text_Of (Rules.Content.Value.Text);
          begin
             if Text'Length > 0 then
+               if not Self.Bidi_Text and then Has_Bidi_Text (Text) then
+                  Self.Bidi_Text := True;
+               end if;
                Self.Nodes.Append
                  (Node'(Kind      => Text_Node,
                         Parent    => Made,
@@ -5133,6 +5180,8 @@ package body Adi.Widget.Html_View is
      (Index_Type   => Positive,
       Element_Type => List_Context);
 
+   subtype Bidi_Level is Adi.Bidi.Algorithm.Level;
+
    type Line_Run_Record is record
       Item_Index : Positive := 1;
       Link_Index : Natural := 0;
@@ -5143,6 +5192,14 @@ package body Adi.Widget.Html_View is
       --  An outside list marker, which sits beside the line rather than
       --  in it.
       Marker     : Boolean := False;
+      --  In a block whose lines are reordered (Flow_State.Bidi_Block):
+      --  its bidi level, and the innermost inline box around it on the
+      --  line, an index into Flow_State.Line_Boxes, 0 for none.
+      Level      : Bidi_Level := 0;
+      Box        : Natural := 0;
+      --  Room it takes past its end, in its level's direction: an inside
+      --  list marker's gap.
+      Gap        : Pixel_Type := 0.0;
    end record;
 
    package Line_Run_Vectors is new Ada.Containers.Vectors
@@ -5204,10 +5261,223 @@ package body Adi.Widget.Html_View is
       Shift       : Natural := 0;
       --  vertical-align: top or bottom put it against the line's edge.
       Align       : Vertical_Align_Value := VA_Baseline;
+      --  Reordered lines (Flow_State.Bidi_Block): its margins; its
+      --  parent's direction is rtl, so its right edges are its start
+      --  ones; its entry in Flow_State.Line_Boxes, 0 while it has none
+      --  on the line; and the level its last kept item was for, the next
+      --  content at another level keeping one more.
+      Margin      : Edge_Pixels := Zero_Edges;
+      Parent_RTL  : Boolean := False;
+      Line_Box    : Natural := 0;
+      Slot_Level  : Integer := -1;
    end record;
 
    package Inline_Box_Vectors is new Ada.Containers.Vectors
      (Index_Type => Positive, Element_Type => Inline_Box);
+
+   --  An inline box on a line being reordered: what the line's visual
+   --  order places its edges and fragments by. Has_Start: its start
+   --  edges are on this line, its first; Has_End: its end edges, it
+   --  closing on it. Run_Pos: the runs on the line before it joined, for
+   --  one with nothing in it on the line, placed as a run of no width.
+   type Line_Box is record
+      Box       : Inline_Box;
+      Parent    : Natural := 0;
+      Run_Pos   : Natural := 0;
+      Has_Start : Boolean := False;
+      Has_End   : Boolean := False;
+      --  Its item kept for this line, 0 for none.
+      Primary   : Natural := 0;
+      --  Its place among the marks and boxes joining the line.
+      Seq       : Natural := 0;
+   end record;
+
+   package Line_Box_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Line_Box);
+
+   --  An item kept for a fragment of the box Owner (an index into the
+   --  line's boxes), past its first: content at another level.
+   type Line_Slot is record
+      Owner : Positive := 1;
+      Slot  : Positive := 1;
+   end record;
+
+   package Line_Slot_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Line_Slot);
+
+   --  An isolate initiator or PDI an inline element puts on a reordered
+   --  line: no width, but a level that takes part in the line's order.
+   --  Run_Pos: the runs on the line before it; Seq: its place among the
+   --  marks and boxes joining the line.
+   type Line_Mark is record
+      Run_Pos : Natural := 0;
+      Seq     : Natural := 0;
+      Level   : Bidi_Level := 0;
+   end record;
+
+   package Line_Mark_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Line_Mark);
+
+   --  A run, or an empty box, on a line being reordered: Run indexes the
+   --  line's runs, 0 for the empty Box.
+   type Line_Atom is record
+      Run   : Natural := 0;
+      Box   : Natural := 0;
+      Width : Pixel_Type := 0.0;
+      Level : Bidi_Level := 0;
+      --  Of Width, the run's Gap.
+      Gap   : Pixel_Type := 0.0;
+   end record;
+
+   package Line_Atom_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Line_Atom);
+
+   --  What reordering a line keeps of each of its boxes: the visual
+   --  places of its first and last atom, its own atoms and inner boxes,
+   --  whether a fragment of it is open and where, and the items it has
+   --  used of the ones it kept past its first.
+   type Box_Walk is record
+      Min_P       : Natural := Natural'Last;
+      Max_P       : Natural := 0;
+      --  Those of its runs alone; Run_Max 0 for none.
+      Run_Min     : Natural := Natural'Last;
+      Run_Max     : Natural := 0;
+      Own, Kids   : Natural := 0;
+      Open        : Boolean := False;
+      X1          : Pixel_Type := 0.0;
+      Has_Left    : Boolean := False;
+      Primary_Used : Boolean := False;
+      Extra_First : Natural := 0;
+      Extra_Count : Natural := 0;
+      Extra_Used  : Natural := 0;
+   end record;
+
+   package Box_Walk_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Box_Walk);
+
+   --  A text node's or an atomic inline's resolved bidi levels: from
+   --  First in the layout's level store, one per byte of its text (one
+   --  for an atomic inline), each the level of the character holding it,
+   --  plus Bidi_RTL_Para when its paragraph is right-to-left. 0: none.
+   --  For a block, whether its inline content was read, whether its
+   --  lines are reordered, and its first paragraph's level.
+   type Bidi_Node is record
+      First    : Natural := 0;
+      Prepared : Boolean := False;
+      Bidi     : Boolean := False;
+      Para     : Bidi_Level := 0;
+      --  For an inline element whose unicode-bidi isolates, First is the
+      --  level of the isolate initiator it opens with, Close_At that of
+      --  the PDI it closes with; 0: none.
+      Close_At : Natural := 0;
+   end record;
+
+   package Bidi_Node_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Bidi_Node);
+
+   package Code_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Adi.Bidi_Data.Code_Point,
+      "=" => Adi.Bidi_Data."=");
+
+   --  A text node or an atomic inline read into a block's bidi text, and
+   --  its first character there.
+   type Bidi_Part_Kind is (Text_Part_Kind, Atomic_Part, Isolate_Open, Isolate_Close);
+
+   type Bidi_Part is record
+      Node  : Positive := 1;
+      First : Positive := 1;
+      Kind  : Bidi_Part_Kind := Text_Part_Kind;
+   end record;
+
+   package Bidi_Part_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Bidi_Part);
+
+   --  An element open while a block's inline content is read: its
+   --  children and the next one, its style, and the bidi controls its
+   --  unicode-bidi opens and closes it with (CSS Writing Modes 3, 2.4.2),
+   --  0 for none.
+   type Bidi_Frame is record
+      Children         : Node_Index_Vectors.Vector;
+      Next             : Positive := 1;
+      --  The element, when it isolates; else 0.
+      Isolates         : Natural := 0;
+      Style            : Resolved_Style;
+      Open_1, Open_2   : Natural := 0;
+      Close_1, Close_2 : Natural := 0;
+      --  Its controls are open in the paragraph being read: not when a
+      --  break left them out past Max_Bidi_Reopened.
+      Opened           : Boolean := True;
+   end record;
+
+   package Bidi_Frame_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Bidi_Frame);
+
+   type Level_Byte is mod 2 ** 8;
+   Bidi_RTL_Para : constant Level_Byte := 128;
+
+   package Level_Byte_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Level_Byte);
+
+   --  Text resolved as a paragraph of its own at level Para: Levels
+   --  holds one entry per byte, as Bidi_Node's do.
+   procedure Resolve_Own_Levels
+     (Text   : String;
+      Para   : Bidi_Level;
+      Levels : out Level_Byte_Vectors.Vector)
+   with No_Inline
+   is
+      use Adi.Bidi.Algorithm;
+      Count : Natural := 0;
+      I     : Natural := Text'First;
+      Code  : Natural;
+      Size  : Positive;
+   begin
+      Levels.Clear;
+      while I <= Text'Last loop
+         Adi.Bidi.Decode (Text, I, Code, Size);
+         Count := Count + 1;
+         I := I + Size;
+      end loop;
+      if Count = 0 then
+         return;
+      end if;
+      declare
+         Codes_H  : Code_Arrays.Holder (1, Count);
+         Codes    : Code_Array renames Codes_H.Data.all;
+         Lv_H     : Level_Arrays.Holder (1, Count);
+         Lv       : Level_Array renames Lv_H.Data.all;
+         Got_Para : Level;
+         K        : Natural := 0;
+      begin
+         I := Text'First;
+         while I <= Text'Last loop
+            Adi.Bidi.Decode (Text, I, Code, Size);
+            K := K + 1;
+            Codes (K) := Adi.Bidi_Data.Code_Point (Code);
+            I := I + Size;
+         end loop;
+         Resolve (Codes, (if Para mod 2 = 1 then Given_RTL else Given_LTR), Lv, Got_Para);
+         Levels.Reserve_Capacity (Ada.Containers.Count_Type (Text'Length));
+         I := Text'First;
+         K := 0;
+         while I <= Text'Last loop
+            Adi.Bidi.Decode (Text, I, Code, Size);
+            K := K + 1;
+            for B in 1 .. Size loop
+               Levels.Append
+                 (Level_Byte (Lv (K)) + (if Got_Para = 1 then Bidi_RTL_Para else 0));
+            end loop;
+            I := I + Size;
+         end loop;
+      end;
+   end Resolve_Own_Levels;
+
+   --  The document may hold what bidi reordering changes: a character
+   --  that is right-to-left, an Arabic number or a right-to-left
+   --  embedding, override or isolate control; an element whose
+   --  directionality is rtl; or a style seen giving direction: rtl.
+   function Bidi_Possible (Self : Html_View) return Boolean is
+     (Self.Bidi_Text or else Self.Bidi_Dir or else Self.Bidi_RTL_Seen);
 
    --  A fragment of an inline box on the current line, drawn once the
    --  line's baseline is final. The side edges are on its first and
@@ -5282,6 +5552,18 @@ package body Adi.Widget.Html_View is
 
       --  The floats of the block formatting context being laid out.
       Floats         : Adi.HTML_Floats.Float_Area;
+
+      --  The block's paragraphs are resolved by the bidi algorithm: each
+      --  line is reordered by its runs' levels. The paragraph's level,
+      --  the level of the pending space, and the inline boxes on the
+      --  line with the items they keep past their first.
+      Bidi_Block  : Boolean := False;
+      Bidi_Para   : Bidi_Level := 0;
+      Space_Level : Bidi_Level := 0;
+      Line_Boxes  : Line_Box_Vectors.Vector;
+      Line_Slots  : Line_Slot_Vectors.Vector;
+      Line_Marks  : Line_Mark_Vectors.Vector;
+      Line_Seq    : Natural := 0;
    end record;
 
    --  Absolutely positioned elements, out of the flow and laid out
@@ -5534,6 +5816,8 @@ package body Adi.Widget.Html_View is
       Outer_Floats      : Adi.HTML_Floats.Float_Area;
       Prev_Line_Align   : Text_Align_Value := Text_Start;
       Prev_Line_RTL     : Boolean := False;
+      Prev_Bidi_Block   : Boolean := False;
+      Prev_Bidi_Para    : Bidi_Level := 0;
       Local_Container_W : Pixel_Type := 0.0;
       Margin_Edges      : Edge_Pixels := Zero_Edges;
       Padding_Edges     : Edge_Pixels := Zero_Edges;
@@ -5651,12 +5935,55 @@ package body Adi.Widget.Html_View is
       Open_Shift : Natural := 0;
       Rel_DX, Rel_DY : Pixel_Type := 0.0;
 
+      --  Bidi: the document may hold what needs reordering; the levels of
+      --  the text nodes and atomic inlines whose blocks Prepare_Bidi read;
+      --  the text node being laid out, 0 for none.
+      Bidi_Gate   : constant Boolean := Bidi_Possible (Self);
+      Bidi_Nodes  : Bidi_Node_Vectors.Vector;
+      Bidi_Store  : Level_Byte_Vectors.Vector;
+      Bidi_Source : Natural := 0;
+      --  An inside list marker is being added: one run at the paragraph's
+      --  level, shaped as it is.
+      Placing_Inside_Marker : Boolean := False;
+
+      --  The level Bidi_Store holds for byte Byte of node Node's text, its
+      --  paragraph's level in Para; -1 when it holds none.
+      function Stored_Level
+        (Node : Natural; Byte : Positive; Para : out Bidi_Level) return Integer
+      is
+      begin
+         Para := Flow.Bidi_Para;
+         if Node = 0 or else Node > Natural (Bidi_Nodes.Length)
+           or else Bidi_Nodes (Node).First = 0
+           or else Bidi_Nodes (Node).First + Byte - 1 > Natural (Bidi_Store.Length)
+         then
+            return -1;
+         end if;
+         declare
+            V : constant Level_Byte := Bidi_Store (Bidi_Nodes (Node).First + Byte - 1);
+         begin
+            Para := (if V >= Bidi_RTL_Para then 1 else 0);
+            return Integer (V mod Bidi_RTL_Para);
+         end;
+      end Stored_Level;
+
       --  Drops the last item, a kept item nothing filled. A range opened
       --  after it starts where the next item now goes.
       procedure Drop_Last_Item is
          S : Natural := Open_Shift;
       begin
          Result.Items.Delete_Last;
+         --  A reordered line's boxes no longer keep it.
+         if not Flow.Line_Slots.Is_Empty
+           and then Flow.Line_Slots.Last_Element.Slot > Natural (Result.Items.Length)
+         then
+            Flow.Line_Slots.Delete_Last;
+         end if;
+         for LB of Flow.Line_Boxes loop
+            if LB.Primary > Natural (Result.Items.Length) then
+               LB.Primary := 0;
+            end if;
+         end loop;
          while S /= 0 loop
             if Shifts (S).First_Item > Natural (Result.Items.Length) + 1 then
                Shifts.Reference (S).First_Item := Natural (Result.Items.Length) + 1;
@@ -5750,19 +6077,29 @@ package body Adi.Widget.Html_View is
       end Line_Of;
 
       --  Space_Break: Text starts with a space a line may break at,
-      --  whether or not Style lets Text itself wrap.
+      --  whether or not Style lets Text itself wrap. Source: where Text
+      --  past its first Lead bytes, spaces the run puts before it, starts
+      --  in the text node being laid out (Bidi_Source); 0 when it is not
+      --  from it. On a reordered line a run takes its characters' levels:
+      --  the node's, the pending space's for the Lead bytes and for a
+      --  run of spaces, else those Text has as a paragraph of its own.
       procedure Add_Text_Run
         (Text        : String;
          Href        : String;
          Style       : Resolved_Style;
-         Space_Break : Boolean := False);
+         Space_Break : Boolean := False;
+         Source      : Natural := 0;
+         Lead        : Natural := 0);
 
+      --  Node: the img or svg element, whose level a reordered line
+      --  places it by.
       procedure Add_Image_Run
         (Img        : Adi.Image.Image_Handle;
          Width      : Pixel_Type;
          Height     : Pixel_Type;
          Href       : String;
-         Style      : Resolved_Style);
+         Style      : Resolved_Style;
+         Node       : Natural := 0);
 
       procedure Flush_Pending_Margin;
 
@@ -6337,18 +6674,27 @@ package body Adi.Widget.Html_View is
          Marker_Gap   : Pixel_Type;
          Style        : Resolved_Style)
       is
+         Runs : constant Natural := Natural (Line_Runs.Length);
       begin
          case Marker.Kind is
             when No_Marker =>
                null;
             when Text_Marker =>
+               Placing_Inside_Marker := True;
                Add_Text_Run (To_String (Marker.Text), "", Style);
+               Placing_Inside_Marker := False;
                X := X + Marker_Gap;
             when Image_Marker =>
+               Placing_Inside_Marker := True;
                Add_Image_Run (Marker.Img, Marker_Width, Marker_Height, "",
                               Style);
+               Placing_Inside_Marker := False;
                X := X + Marker_Gap;
          end case;
+         --  A reordered line places the marker with its gap.
+         if Marker.Kind /= No_Marker and then Natural (Line_Runs.Length) > Runs then
+            Line_Runs.Reference (Line_Runs.Last_Index).Gap := Marker_Gap;
+         end if;
       end Add_Inside_Marker_Run;
 
       procedure Sync_Line_Heights is
@@ -6399,9 +6745,23 @@ package body Adi.Widget.Html_View is
       end Shift_Line;
 
       procedure Emit_Box_Fragments (Shift_X : Pixel_Type);
+      procedure Join_Line (Upto : Natural);
+
+      --  The line's boxes forgotten, once it is laid out.
+      procedure Clear_Line_Boxes is
+      begin
+         for B of Flow.Open_Boxes loop
+            B.Line_Box := 0;
+            B.Slot_Level := -1;
+         end loop;
+         Flow.Line_Boxes.Clear;
+         Flow.Line_Slots.Clear;
+         Flow.Line_Marks.Clear;
+         Flow.Line_Seq := 0;
+      end Clear_Line_Boxes;
 
       procedure Finalize_Line is
-         Used_Width : constant Pixel_Type := Pixel_Type'Max (0.0, X - Line_Start);
+         Used_Width : Pixel_Type := Pixel_Type'Max (0.0, X - Line_Start);
          Available_Width : constant Pixel_Type := Current_Line_Width;
          Shift_X : Pixel_Type := 0.0;
          --  How far an outside marker moves: with the line's start edge.
@@ -6444,6 +6804,439 @@ package body Adi.Widget.Html_View is
                end;
             end loop;
          end Mirror_Line;
+
+         --  The line in visual order (UAX #9 L1, L2) from Line_Start: its
+         --  runs by their levels, white space at its end at the
+         --  paragraph's; each box broken into the fragments its content
+         --  makes there, its edges assigned in visual order (CSS Writing
+         --  Modes 3, 2.4.5 Reordering-induced Box Fragmentation): by its
+         --  parent's direction, its start edges on the outermost fragment
+         --  of its first line, its end edges on that of its last.
+         procedure Reorder_Line is
+            Boxes  : Line_Box_Vectors.Vector renames Flow.Line_Boxes;
+            NB     : constant Natural := Natural (Boxes.Length);
+            Atoms  : Line_Atom_Vectors.Vector;
+            Walk   : Box_Walk_Vectors.Vector;
+            Extras : Node_Index_Vectors.Vector;
+            Stack  : Node_Index_Vectors.Vector;
+            Path   : Node_Index_Vectors.Vector;
+            Cursor : Pixel_Type := Line_Start;
+
+            function All_Spaces (It : Item) return Boolean is
+               T : constant String := To_String (It.Text_Content);
+            begin
+               return It.Kind = Text_Item
+                 and then (for all C of T => C = ' ' or else C = ASCII.HT);
+            end All_Spaces;
+
+            function Left_Edge (E : Positive) return Boolean is
+              (if Boxes (E).Box.Parent_RTL then Boxes (E).Has_End else Boxes (E).Has_Start);
+            function Right_Edge (E : Positive) return Boolean is
+              (if Boxes (E).Box.Parent_RTL then Boxes (E).Has_Start else Boxes (E).Has_End);
+
+            procedure Open_Fragment (E : Positive; P : Positive) is
+               B : Inline_Box renames Boxes (E).Box;
+               W : Box_Walk renames Walk.Reference (E).Element.all;
+            begin
+               W.Has_Left := P = W.Min_P and then Left_Edge (E);
+               if W.Has_Left then
+                  Cursor := Cursor + B.Margin.Left;
+                  W.X1 := Cursor;
+                  Cursor := Cursor + B.Border.Left + B.Padding.Left;
+               else
+                  W.X1 := Cursor;
+               end if;
+               W.Open := True;
+            end Open_Fragment;
+
+            --  The next item E kept, 0 when none is left.
+            function Next_Slot (E : Positive) return Natural is
+               W : Box_Walk renames Walk.Reference (E).Element.all;
+            begin
+               if not W.Primary_Used and then Boxes (E).Primary /= 0 then
+                  W.Primary_Used := True;
+                  return Boxes (E).Primary;
+               elsif W.Extra_Used < W.Extra_Count then
+                  W.Extra_Used := W.Extra_Used + 1;
+                  return Flow.Line_Slots (Extras (W.Extra_First + W.Extra_Used)).Slot;
+               end if;
+               return 0;
+            end Next_Slot;
+
+            procedure Close_Fragment (E : Positive; P : Natural) with No_Inline is
+               B         : Inline_Box := Boxes (E).Box;
+               Has_Right : constant Boolean := P = Walk (E).Max_P and then Right_Edge (E);
+               X2        : Pixel_Type;
+               Slot      : Natural := 0;
+            begin
+               if Has_Right then
+                  Cursor := Cursor + B.Padding.Right + B.Border.Right;
+               end if;
+               X2 := Cursor;
+               if Has_Right then
+                  Cursor := Cursor + B.Margin.Right;
+               end if;
+               Walk.Reference (E).Open := False;
+               if B.Drawn then
+                  Slot := Next_Slot (E);
+                  if Slot = 0 then
+                     B.Drawn := False;
+                     Self.Stats.Bidi_Undrawn := Self.Stats.Bidi_Undrawn + 1;
+                  end if;
+               end if;
+               if B.Drawn or else Length (B.Href) > 0 or else B.Toggles then
+                  Flow.Line_Fragments.Append
+                    (Box_Fragment'(Box => B, Slot => Slot, X1 => Walk (E).X1, X2 => X2,
+                                   Has_Left => Walk (E).Has_Left, Has_Right => Has_Right));
+               end if;
+            end Close_Fragment;
+            --  Kept items no fragment took draw nothing.
+            procedure Blank_Spares with No_Inline is
+               Blank : Resolved_Handle := Default_Handle;
+               Have_Blank : Boolean := False;
+            begin
+               for E in 1 .. NB loop
+                  declare
+                     Spare : Natural := Next_Slot (E);
+                  begin
+                     while Spare /= 0 loop
+                        if not Have_Blank then
+                           Blank := Intern (Resolved_Style'(others => <>));
+                           Have_Blank := True;
+                        end if;
+                        declare
+                           It : Item := Make_Panel (Any_Part, (0.0, 0.0, 0.0, 0.0), 0);
+                        begin
+                           It.Has_Style_Override := True;
+                           It.Style_Override := Blank;
+                           Result.Items.Replace_Element (Spare, It);
+                        end;
+                        Spare := Next_Slot (E);
+                     end loop;
+                  end;
+               end loop;
+            end Blank_Spares;
+            --  An empty box takes the level of the nearest atom inside the
+            --  box around it, so that it does not split that box; with
+            --  none, the level before it stands.
+            procedure Level_Empty_Boxes with No_Inline is
+            begin
+               for K in 1 .. Natural (Atoms.Length) loop
+                  if Atoms (K).Run = 0 and then Atoms (K).Box /= 0
+                    and then Boxes (Atoms (K).Box).Parent /= 0
+                  then
+                     declare
+                        Around : constant Positive := Boxes (Atoms (K).Box).Parent;
+
+                        --  The nearest atom from K by Step that is not a mark,
+                        --  0 for none.
+                        function Neighbour (Step : Integer) return Natural is
+                           J : Integer := K + Step;
+                        begin
+                           while J in 1 .. Natural (Atoms.Length) loop
+                              if Atoms (J).Run /= 0 or else Atoms (J).Box /= 0 then
+                                 return J;
+                              end if;
+                              J := J + Step;
+                           end loop;
+                           return 0;
+                        end Neighbour;
+
+                        function Inside (J : Natural) return Boolean is
+                           E : Natural := (if J = 0 then 0 else Atoms (J).Box);
+                        begin
+                           while E /= 0 loop
+                              if E = Around then
+                                 return True;
+                              end if;
+                              E := Boxes (E).Parent;
+                           end loop;
+                           return False;
+                        end Inside;
+
+                        Before : constant Natural := Neighbour (-1);
+                        After  : constant Natural := Neighbour (1);
+                     begin
+                        if Inside (Before) then
+                           Atoms.Reference (K).Level := Atoms (Before).Level;
+                        elsif Inside (After) then
+                           Atoms.Reference (K).Level := Atoms (After).Level;
+                        end if;
+                     end;
+                  end if;
+               end loop;
+            end Level_Empty_Boxes;
+
+            --  The atoms placed in visual order, and the fragments of the
+            --  boxes around them.
+            procedure Place_Atoms with No_Inline is
+            begin
+               declare
+                  N_Atoms : constant Positive := Natural (Atoms.Length);
+                  Levels_H : Adi.Bidi.Algorithm.Level_Arrays.Holder (1, N_Atoms);
+                  Levels   : Adi.Bidi.Algorithm.Level_Array renames Levels_H.Data.all;
+                  Order_H  : Adi.Bidi.Algorithm.Index_Arrays.Holder (1, N_Atoms);
+                  Order    : Adi.Bidi.Algorithm.Index_Array renames Order_H.Data.all;
+                  --  The last run placed, and the last empty box.
+                  Last_Placed : Natural := 0;
+                  Last_Empty  : Natural := 0;
+                  --  The fragments of boxes holding no runs open, innermost
+                  --  last.
+                  Empty_Stack : Node_Index_Vectors.Vector;
+
+                  procedure Close_Empty (At_P : Natural) is
+                  begin
+                     while not Empty_Stack.Is_Empty loop
+                        Close_Fragment (Empty_Stack.Last_Element, At_P);
+                        Empty_Stack.Delete_Last;
+                     end loop;
+                  end Close_Empty;
+               begin
+                  for K in 1 .. N_Atoms loop
+                     Levels (K) := Atoms (K).Level;
+                  end loop;
+                  Adi.Bidi.Algorithm.Visual_Order (Levels, Order);
+
+                  --  Each box's first and last visual place, its inner boxes'
+                  --  counted in (they come after it): of its runs when it has
+                  --  any, else of its empty boxes. An empty box takes no part
+                  --  in the fragments of a box around it that holds runs.
+                  for P in 1 .. N_Atoms loop
+                     declare
+                        A : constant Line_Atom := Atoms (Order (P));
+                     begin
+                        if A.Box /= 0 then
+                           declare
+                              W : Box_Walk renames Walk.Reference (A.Box).Element.all;
+                           begin
+                              if A.Run /= 0 then
+                                 W.Run_Min := Natural'Min (W.Run_Min, P);
+                                 W.Run_Max := Natural'Max (W.Run_Max, P);
+                              end if;
+                              W.Min_P := Natural'Min (W.Min_P, P);
+                              W.Max_P := Natural'Max (W.Max_P, P);
+                           end;
+                        end if;
+                     end;
+                  end loop;
+                  for E in reverse 1 .. NB loop
+                     if Boxes (E).Parent /= 0 then
+                        declare
+                           W : Box_Walk renames Walk.Reference (Boxes (E).Parent).Element.all;
+                        begin
+                           W.Run_Min := Natural'Min (W.Run_Min, Walk (E).Run_Min);
+                           W.Run_Max := Natural'Max (W.Run_Max, Walk (E).Run_Max);
+                           W.Min_P := Natural'Min (W.Min_P, Walk (E).Min_P);
+                           W.Max_P := Natural'Max (W.Max_P, Walk (E).Max_P);
+                        end;
+                     end if;
+                  end loop;
+                  for E in 1 .. NB loop
+                     if Walk (E).Run_Max > 0 then
+                        Walk.Reference (E).Min_P := Walk (E).Run_Min;
+                        Walk.Reference (E).Max_P := Walk (E).Run_Max;
+                     end if;
+                  end loop;
+
+                  for P in 1 .. N_Atoms loop
+                     declare
+                        A : constant Line_Atom := Atoms (Order (P));
+                        E : Natural := A.Box;
+                     begin
+                        --  A mark has no width and no box: fragments go on
+                        --  over it.
+                        if A.Run /= 0 then
+                           Close_Empty (Last_Empty);
+                           Path.Clear;
+                           while E /= 0 and then not Walk (E).Open loop
+                              Path.Append (E);
+                              E := Boxes (E).Parent;
+                           end loop;
+                           while not Stack.Is_Empty and then Stack.Last_Element /= E loop
+                              Close_Fragment (Stack.Last_Element, Last_Placed);
+                              Stack.Delete_Last;
+                           end loop;
+                           for K in reverse 1 .. Natural (Path.Length) loop
+                              Open_Fragment (Path (K), P);
+                              Stack.Append (Path (K));
+                           end loop;
+                           declare
+                              Run : constant Line_Run_Record := Line_Runs (A.Run);
+                              --  A gap is on the run's end side.
+                              Item_X : constant Pixel_Type :=
+                                (if A.Level mod 2 = 1 then Cursor + A.Gap else Cursor);
+                           begin
+                              Result.Items.Reference (Run.Item_Index).Geometry.X := Item_X;
+                              if Run.Link_Index > 0
+                                and then Run.Link_Index <= Natural (Result.Links.Length)
+                              then
+                                 Result.Links.Reference (Run.Link_Index).Geometry.X := Item_X;
+                              end if;
+                           end;
+                           Cursor := Cursor + A.Width;
+                           Last_Placed := P;
+                        elsif A.Box /= 0 then
+                           --  An empty box opens its own fragment and those
+                           --  of the boxes around it that hold no runs, beside
+                           --  the fragments open around it.
+                           Path.Clear;
+                           while E /= 0 and then Walk (E).Run_Max = 0 loop
+                              Path.Append (E);
+                              E := Boxes (E).Parent;
+                           end loop;
+                           while not Empty_Stack.Is_Empty
+                             and then not Path.Contains (Empty_Stack.Last_Element)
+                           loop
+                              Close_Fragment (Empty_Stack.Last_Element, Last_Empty);
+                              Empty_Stack.Delete_Last;
+                           end loop;
+                           for K in reverse 1 .. Natural (Path.Length) loop
+                              if not Walk (Path (K)).Open then
+                                 Open_Fragment (Path (K), P);
+                                 Empty_Stack.Append (Path (K));
+                              end if;
+                           end loop;
+                           Last_Empty := P;
+                        end if;
+                     end;
+                  end loop;
+                  Close_Empty (Last_Empty);
+                  while not Stack.Is_Empty loop
+                     Close_Fragment (Stack.Last_Element, Last_Placed);
+                     Stack.Delete_Last;
+                  end loop;
+               end;
+            end Place_Atoms;
+
+         begin
+            Flow.Line_Fragments.Clear;
+            Walk.Set_Length (Ada.Containers.Count_Type (NB));
+            for E in 1 .. NB loop
+               Walk.Replace_Element (E, (others => <>));
+            end loop;
+            for R of Line_Runs loop
+               if not R.Marker and then R.Box /= 0 then
+                  Walk.Reference (R.Box).Own := Walk (R.Box).Own + 1;
+               end if;
+            end loop;
+            for E in 1 .. NB loop
+               if Boxes (E).Parent /= 0 then
+                  Walk.Reference (Boxes (E).Parent).Kids := Walk (Boxes (E).Parent).Kids + 1;
+               end if;
+            end loop;
+
+            --  The atoms in logical order: a box with nothing in it on the
+            --  line stands where it joined it, and the marks where they
+            --  were made, in the order both came.
+            declare
+               Marks    : Line_Mark_Vectors.Vector renames Flow.Line_Marks;
+               Next_Box : Positive := 1;
+               Next_Mark : Positive := 1;
+
+               procedure Add_Empty_Boxes (Upto : Natural) is
+               begin
+                  loop
+                     declare
+                        Box_Due  : constant Boolean :=
+                          Next_Box <= NB and then Boxes (Next_Box).Run_Pos <= Upto;
+                        Mark_Due : constant Boolean :=
+                          Next_Mark <= Natural (Marks.Length)
+                          and then Marks (Next_Mark).Run_Pos <= Upto;
+                     begin
+                        exit when not Box_Due and then not Mark_Due;
+                        if Mark_Due
+                          and then (not Box_Due or else Marks (Next_Mark).Seq < Boxes (Next_Box).Seq)
+                        then
+                           Atoms.Append
+                             (Line_Atom'(Run => 0, Box => 0, Width => 0.0,
+                                         Level => Marks (Next_Mark).Level, Gap => 0.0));
+                           Next_Mark := Next_Mark + 1;
+                        else
+                           if Walk (Next_Box).Own = 0 and then Walk (Next_Box).Kids = 0 then
+                              Atoms.Append
+                                (Line_Atom'(Run   => 0,
+                                            Box   => Next_Box,
+                                            Width => 0.0,
+                                            Level => (if Atoms.Is_Empty then Flow.Bidi_Para
+                                                      else Atoms.Last_Element.Level),
+                                            Gap   => 0.0));
+                           end if;
+                           Next_Box := Next_Box + 1;
+                        end if;
+                     end;
+                  end loop;
+               end Add_Empty_Boxes;
+            begin
+               for K in 1 .. Natural (Line_Runs.Length) loop
+                  Add_Empty_Boxes (K - 1);
+                  if not Line_Runs (K).Marker then
+                     Atoms.Append
+                       (Line_Atom'(Run   => K,
+                                   Box   => Line_Runs (K).Box,
+                                   Width => Result.Items (Line_Runs (K).Item_Index).Geometry.Width
+                                            + Line_Runs (K).Gap,
+                                   Level => Line_Runs (K).Level,
+                                   Gap   => Line_Runs (K).Gap));
+                  end if;
+               end loop;
+               Add_Empty_Boxes (Natural'Last);
+            end;
+            if Atoms.Is_Empty then
+               return;
+            end if;
+
+            Level_Empty_Boxes;
+
+            --  L1: white space at the line's end, and the isolate controls
+            --  among it. An empty box is no character, and white space in
+            --  a box keeps its level: drawing nothing, it would only split
+            --  the box.
+            for K in reverse 1 .. Natural (Atoms.Length) loop
+               if Atoms (K).Box /= 0 then
+                  exit when Atoms (K).Run /= 0
+                    and then not All_Spaces (Result.Items (Line_Runs (Atoms (K).Run).Item_Index));
+               else
+                  exit when Atoms (K).Run /= 0
+                    and then not All_Spaces (Result.Items (Line_Runs (Atoms (K).Run).Item_Index));
+                  Atoms.Reference (K).Level := Flow.Bidi_Para;
+               end if;
+            end loop;
+
+            --  The items each box kept past its first, grouped by box.
+            declare
+               Fill : Natural := 0;
+            begin
+               for S of Flow.Line_Slots loop
+                  Walk.Reference (S.Owner).Extra_Count := Walk (S.Owner).Extra_Count + 1;
+               end loop;
+               for E in 1 .. NB loop
+                  Walk.Reference (E).Extra_First := Fill;
+                  Fill := Fill + Walk (E).Extra_Count;
+               end loop;
+               Extras.Set_Length (Ada.Containers.Count_Type (Fill));
+               for E in 1 .. NB loop
+                  Walk.Reference (E).Extra_Used := 0;
+               end loop;
+               for K in 1 .. Natural (Flow.Line_Slots.Length) loop
+                  declare
+                     W : Box_Walk renames Walk.Reference (Flow.Line_Slots (K).Owner).Element.all;
+                  begin
+                     W.Extra_Used := W.Extra_Used + 1;
+                     Extras.Replace_Element (W.Extra_First + W.Extra_Used, K);
+                  end;
+               end loop;
+               for E in 1 .. NB loop
+                  Walk.Reference (E).Extra_Used := 0;
+               end loop;
+            end;
+
+            Place_Atoms;
+
+            Blank_Spares;
+
+            Used_Width := Pixel_Type'Max (0.0, Cursor - Line_Start);
+            X := Line_Start + Used_Width;
+         end Reorder_Line;
       begin
          Sync_Line_Heights;
 
@@ -6468,6 +7261,16 @@ package body Adi.Widget.Html_View is
             end if;
          end loop;
 
+         --  On a reordered line, an open box with nothing in it yet but
+         --  its start edges stands where it opened.
+         if Flow.Bidi_Block then
+            for I in 1 .. Natural (Flow.Open_Boxes.Length) loop
+               if Flow.Open_Boxes (I).Frag_X >= 0.0 and then not Flow.Open_Boxes (I).Carry then
+                  Join_Line (I);
+               end if;
+            end loop;
+         end if;
+
          --  An open box's fragment on this line runs to its end.
          for B of Flow.Open_Boxes loop
             if B.Frag_X >= 0.0 and then not B.Carry then
@@ -6480,9 +7283,12 @@ package body Adi.Widget.Html_View is
             end if;
          end loop;
 
-         if Current_Line_RTL then
+         if Flow.Bidi_Block then
+            Reorder_Line;
+         elsif Current_Line_RTL then
             Mirror_Line;
          end if;
+         Clear_Line_Boxes;
 
          if Natural (Line_Runs.Length) = 0 then
             Emit_Box_Fragments (0.0);
@@ -6537,19 +7343,58 @@ package body Adi.Widget.Html_View is
 
       --  Keeps an item, ahead of the content about to be appended, for
       --  every open box that has none on this line.
-      procedure Reserve_Box_Slots is
+      --  On a reordered line, content at Level, 0 or more, keeps one more
+      --  item for a box whose content on the line so far is at another:
+      --  the fragments a box breaks into there are at most its runs of
+      --  one level.
+      procedure Reserve_Box_Slots (Level : Integer := -1) is
       begin
          for B of Flow.Open_Boxes loop
             if B.Drawn and then B.Slot = 0 then
                Result.Items.Append (Make_Panel (Any_Part, (0.0, 0.0, 0.0, 0.0), 0));
                B.Slot := Natural (Result.Items.Last_Index);
+               B.Slot_Level := Level;
+            elsif B.Drawn and then Level >= 0 and then B.Line_Box /= 0
+              and then B.Slot_Level /= Level
+              and then Natural (Flow.Line_Slots.Length) < Max_Bidi_Line_Slots
+            then
+               Result.Items.Append (Make_Panel (Any_Part, (0.0, 0.0, 0.0, 0.0), 0));
+               Flow.Line_Slots.Append
+                 (Line_Slot'(Owner => B.Line_Box, Slot => Natural (Result.Items.Last_Index)));
+               B.Slot_Level := Level;
             end if;
          end loop;
       end Reserve_Box_Slots;
 
+      --  The open boxes up to Upto with an entry in Flow.Line_Boxes, the
+      --  outer ones first.
+      procedure Join_Line (Upto : Natural) is
+         Parent : Natural := 0;
+      begin
+         for I in 1 .. Upto loop
+            declare
+               B : Inline_Box renames Flow.Open_Boxes.Reference (I).Element.all;
+            begin
+               if B.Line_Box = 0 then
+                  Flow.Line_Boxes.Append
+                    (Line_Box'(Box       => B,
+                               Parent    => Parent,
+                               Run_Pos   => Natural (Line_Runs.Length),
+                               Has_Start => B.First,
+                               Has_End   => False,
+                               Primary   => B.Slot,
+                               Seq       => Flow.Line_Seq));
+                  Flow.Line_Seq := Flow.Line_Seq + 1;
+                  B.Line_Box := Natural (Flow.Line_Boxes.Last_Index);
+               end if;
+               Parent := B.Line_Box;
+            end;
+         end loop;
+      end Join_Line;
+
       --  Content at Run_X starts the fragment of every open box that has
-      --  none on this line yet.
-      procedure Note_Run (Run_X : Pixel_Type) is
+      --  none on this line yet; on a reordered line, at Level.
+      procedure Note_Run (Run_X : Pixel_Type; Level : Integer := -1) is
       begin
          for B of Flow.Open_Boxes loop
             if B.Frag_X < 0.0 then
@@ -6557,7 +7402,19 @@ package body Adi.Widget.Html_View is
             end if;
             B.Has_Content := True;
          end loop;
+         if Flow.Bidi_Block then
+            Join_Line (Natural (Flow.Open_Boxes.Length));
+            for B of Flow.Open_Boxes loop
+               if B.Slot_Level < 0 then
+                  B.Slot_Level := Level;
+               end if;
+            end loop;
+         end if;
       end Note_Run;
+
+      --  The innermost open box's entry in Flow.Line_Boxes, 0 for none.
+      function Innermost_Box return Natural is
+        (if Flow.Open_Boxes.Is_Empty then 0 else Flow.Open_Boxes.Last_Element.Line_Box);
 
       procedure New_Line is
       begin
@@ -6680,7 +7537,9 @@ package body Adi.Widget.Html_View is
         (Text        : String;
          Href        : String;
          Style       : Resolved_Style;
-         Space_Break : Boolean := False)
+         Space_Break : Boolean := False;
+         Source      : Natural := 0;
+         Lead        : Natural := 0)
       is
          Slice_First : Integer := Text'First;
          Slice_Last  : constant Integer := Text'Last;
@@ -6689,7 +7548,6 @@ package body Adi.Widget.Html_View is
          Run_H       : Pixel_Type := 1.0;
          Run_Ascent  : Pixel_Type := 1.0;
          Run_Descent : Pixel_Type := 0.0;
-         Full_Geom   : Rectangle := (0.0, 0.0, 0.0, 0.0);
       begin
          if Text'Length = 0 then
             return;
@@ -6797,52 +7655,145 @@ package body Adi.Widget.Html_View is
                  Pixel_Type'Max (Run_H, Current_Line_Ascent + Current_Line_Descent));
          end if;
 
-         Full_Geom :=
-           (X      => X,
-            Y      => Y,
-            Width  => Run_W,
-            Height => Current_Line_H);
-
          declare
-            It : Item :=
-              Make_Text
-                 ((if Href'Length > 0 then Indicator_Part else Text_Part),
-                  Full_Geom,
-                  To_String (Draw_Text),
-                  1);
-            Item_Index : Positive;
-            Link_Index : Natural := 0;
-            Render_Style : Resolved_Style := Style;
+            function Piece_Shaping (Level : Natural) return Adi.Bidi.Shaping is
+              (if Level mod 2 = 1 then Adi.Bidi.Shape_RTL else Adi.Bidi.Shape_LTR);
+
+            --  One item of Piece at X0, W wide; Level, 0 or more, on a
+            --  reordered line, shaped in its direction when Shape.
+            procedure Emit_Piece
+              (Piece : String; X0, W : Pixel_Type; Level : Integer; Shape : Boolean)
+            is
+               Geom : constant Rectangle :=
+                 (X => X0, Y => Y, Width => W, Height => Current_Line_H);
+               It : Item :=
+                 Make_Text
+                    ((if Href'Length > 0 then Indicator_Part else Text_Part),
+                     Geom,
+                     Piece,
+                     1);
+               Item_Index : Positive;
+               Link_Index : Natural := 0;
+               Render_Style : Resolved_Style := Style;
+            begin
+               It.Wrap_Text := False;
+               It.Text_Offset_Y := Current_Line_Ascent - Run_Ascent;
+               It.Text_Offset_X := (if Level >= 0 then 0.0 else Lead_Offset (Piece, Style));
+               It.Has_Style_Override := True;
+               Render_Style.Font_Size := Pixels_As_Length (Local_Font_Size_Px (Style));
+               if Level >= 0 and then Shape then
+                  It.Shaping := Piece_Shaping (Level);
+               end if;
+               if not Last_Run_Valid or else Render_Style /= Last_Run_Style then
+                  Last_Run_Style := Render_Style;
+                  Last_Run_Handle := Intern (Render_Style);
+                  Last_Run_Valid := True;
+               end if;
+               It.Style_Override := Last_Run_Handle;
+               Reserve_Box_Slots (Level);
+               Result.Items.Append (It);
+
+               Item_Index := Positive (Result.Items.Last_Index);
+               Link_Index := Add_Link_Fragment (Geom, Href, Is_Unseen (Style));
+               Note_Run (Geom.X, Level);
+               Flow.Ends_In_Space := False;
+               Line_Runs.Append
+                 (New_Item =>
+                    Line_Run_Record'
+                      (Item_Index => Item_Index,
+                       Link_Index => Link_Index,
+                       Align      => Style.Vertical_Align,
+                       Height     => Run_Ascent + Run_Descent,
+                       Marker     => False,
+                       Level      => Bidi_Level (Integer'Max (0, Level)),
+                       Box        => Innermost_Box,
+                       Gap        => 0.0));
+            end Emit_Piece;
          begin
-            It.Wrap_Text := False;
-            It.Text_Offset_Y := Current_Line_Ascent - Run_Ascent;
-            It.Text_Offset_X := Lead_Offset (To_String (Draw_Text), Style);
-            It.Has_Style_Override := True;
-            Render_Style.Font_Size := Pixels_As_Length (Local_Font_Size_Px (Style));
-            if not Last_Run_Valid or else Render_Style /= Last_Run_Style then
-               Last_Run_Style := Render_Style;
-               Last_Run_Handle := Intern (Render_Style);
-               Last_Run_Valid := True;
+            if not Flow.Bidi_Block or else Placing_Marker then
+               Emit_Piece (To_String (Draw_Text), X, Run_W, -1, False);
+               X := X + Run_W;
+               return;
+            elsif Placing_Inside_Marker then
+               Emit_Piece (To_String (Draw_Text), X, Run_W, Integer (Flow.Bidi_Para), False);
+               X := X + Run_W;
+               return;
             end if;
-            It.Style_Override := Last_Run_Handle;
-            Reserve_Box_Slots;
-            Result.Items.Append (It);
 
-            Item_Index := Positive (Result.Items.Last_Index);
-            Link_Index := Add_Link_Fragment (Full_Geom, Href, Is_Unseen (Style));
-            Note_Run (Full_Geom.X);
-            Flow.Ends_In_Space := False;
-            Line_Runs.Append
-              (New_Item =>
-                 Line_Run_Record'
-                   (Item_Index => Item_Index,
-                    Link_Index => Link_Index,
-                    Align      => Style.Vertical_Align,
-                    Height     => Run_Ascent + Run_Descent,
-                    Marker     => False));
+            --  On a reordered line: one item per run of a level.
+            declare
+               Body_First : constant Integer := Text'First + Lead;
+               Para       : Bidi_Level;
+               Sourced    : constant Boolean :=
+                 Source > 0 and then Stored_Level (Bidi_Source, Source, Para) >= 0;
+               Spaces     : constant Boolean :=
+                 (for all I in Slice_First .. Slice_Last => Text (I) = ' ');
+               --  Text's levels as a paragraph of its own, when they are
+               --  not the node's.
+               Own        : Level_Byte_Vectors.Vector;
+
+               function Level_At (I : Integer) return Natural is
+                  P : Bidi_Level;
+               begin
+                  if I < Body_First then
+                     return Flow.Space_Level;
+                  elsif Sourced then
+                     return Natural'Max
+                       (0, Stored_Level (Bidi_Source, Source + (I - Body_First), P));
+                  elsif Spaces then
+                     return Flow.Space_Level;
+                  else
+                     return Natural (Own (I - Text'First + 1) mod Bidi_RTL_Para);
+                  end if;
+               end Level_At;
+
+               A      : Integer := Slice_First;
+               Pieces : Natural := 0;
+            begin
+               if Sourced then
+                  --  The paragraph of its last character, after any
+                  --  separator in it.
+                  if Stored_Level (Bidi_Source, Source + (Slice_Last - Body_First), Para) >= 0 then
+                     Flow.Bidi_Para := Para;
+                  end if;
+               elsif not Spaces then
+                  Resolve_Own_Levels (Text, Flow.Bidi_Para, Own);
+               end if;
+               while A <= Slice_Last loop
+                  declare
+                     Lv : constant Natural := Level_At (A);
+                     B  : Integer := A;
+                  begin
+                     Pieces := Pieces + 1;
+                     if Pieces = Max_Bidi_Run_Pieces then
+                        B := Slice_Last;
+                     end if;
+                     while B < Slice_Last and then Level_At (B + 1) = Lv loop
+                        B := B + 1;
+                     end loop;
+                     declare
+                        Piece : String renames Text (A .. B);
+                        --  Measured as it is shaped, when that is not
+                        --  the shaper's guess.
+                        Guess : constant Boolean :=
+                          Adi.Bidi."=" (Adi.Bidi.First_Strong (Piece), Adi.Bidi.Strong_RTL)
+                          = (Lv mod 2 = 1);
+                        W     : constant Pixel_Type :=
+                          (if A = Slice_First and then B = Slice_Last and then Guess then Run_W
+                           else Measure_Text
+                                  (Style, Piece, Self.Content_Scale, Root_Font_Px,
+                                   Content.Width, Content.Height,
+                                   (if Guess then Adi.Bidi.Shape_Default
+                                    else Piece_Shaping (Lv))).Width);
+                     begin
+                        Emit_Piece (Piece, X, W, Lv, True);
+                        X := X + W;
+                     end;
+                     A := B + 1;
+                  end;
+               end loop;
+            end;
          end;
-
-         X := X + Run_W;
       end Add_Text_Run;
 
       --  Border widths as drawn: a side whose style is none or hidden has
@@ -6970,7 +7921,8 @@ package body Adi.Widget.Html_View is
          Width      : Pixel_Type;
          Height     : Pixel_Type;
          Href       : String;
-         Style      : Resolved_Style)
+         Style      : Resolved_Style;
+         Node       : Natural := 0)
       is
          Run_Ascent  : Pixel_Type := Height;
          Run_Descent : Pixel_Type := 0.0;
@@ -7035,6 +7987,12 @@ package body Adi.Widget.Html_View is
             It : Item := Make_Image (Icon_Part, Full_Geom, Img, 1);
             Item_Index : Positive;
             Link_Index : Natural := 0;
+            Para       : Bidi_Level;
+            Stored     : constant Integer := Stored_Level (Node, 1, Para);
+            Level      : constant Integer :=
+              (if not Flow.Bidi_Block then -1
+               elsif Stored >= 0 and then not Placing_Inside_Marker then Stored
+               else Integer (Flow.Bidi_Para));
          begin
             It.Has_Style_Override := True;
             declare
@@ -7049,13 +8007,16 @@ package body Adi.Widget.Html_View is
                end if;
                It.Style_Override := Intern (Override);
             end;
-            Reserve_Box_Slots;
+            Reserve_Box_Slots (Level);
             Result.Items.Append (It);
 
             Item_Index := Positive (Result.Items.Last_Index);
             Link_Index := Add_Link_Fragment (Full_Geom, Href, Is_Unseen (Style));
-            Note_Run (Full_Geom.X);
+            Note_Run (Full_Geom.X, Level);
             Flow.Ends_In_Space := False;
+            if Level >= 0 then
+               Flow.Space_Level := Bidi_Level (Level);
+            end if;
             Line_Runs.Append
               (New_Item =>
                  Line_Run_Record'
@@ -7063,7 +8024,10 @@ package body Adi.Widget.Html_View is
                     Link_Index => Link_Index,
                     Align      => Style.Vertical_Align,
                     Height     => Height,
-                    Marker     => False));
+                    Marker     => False,
+                    Level      => Bidi_Level (Integer'Max (0, Level)),
+                    Box        => Innermost_Box,
+                    Gap        => 0.0));
          end;
 
          X := X + Width;
@@ -7350,7 +8314,9 @@ package body Adi.Widget.Html_View is
 
                Add_Text_Run
                  (Joined (Head, Word (First .. Ends (Pick))), Href, Style,
-                  Space_Break => Head'Length > 0 and then Flow.Space_Breaks);
+                  Space_Break => Head'Length > 0 and then Flow.Space_Breaks,
+                  Source      => First,
+                  Lead        => Head'Length);
                First := Ends (Pick) + 1;
                Start := Pick + 1;
                Lead := False;
@@ -7373,6 +8339,15 @@ package body Adi.Widget.Html_View is
                --  set this flag, otherwise block-enter would call New_Line
                --  and bump Y by a line height for nothing.
                if Has_Line_Content and then not Flow.Ends_In_Space then
+                  if not Pending_Space and then Flow.Bidi_Block then
+                     declare
+                        Para : Bidi_Level;
+                        Lv   : constant Integer := Stored_Level (Bidi_Source, Start, Para);
+                     begin
+                        Flow.Space_Level :=
+                          (if Lv >= 0 then Bidi_Level (Lv) else Flow.Bidi_Para);
+                     end;
+                  end if;
                   Pending_Space := True;
                   Flow.Space_Breaks := Wrap_Allowed (Style);
                end if;
@@ -7393,7 +8368,9 @@ package body Adi.Widget.Html_View is
                   else
                      Add_Text_Run
                        (Joined (Prefix, Word), Href, Style,
-                        Space_Break => Prefix'Length > 0 and then Flow.Space_Breaks);
+                        Space_Break => Prefix'Length > 0 and then Flow.Space_Breaks,
+                        Source      => Word'First,
+                        Lead        => Prefix'Length);
                   end if;
                end;
 
@@ -7421,24 +8398,35 @@ package body Adi.Widget.Html_View is
          Style : Resolved_Style)
       is
          Buffer : Unbounded_String := Null_Unbounded_String;
+         --  Where Buffer starts in Text, 0 once a dropped CR breaks it.
+         Buffer_At : Natural := 0;
       begin
-         for C of Text loop
-            if C = ASCII.CR then
-               null;
-            elsif C = ASCII.LF then
-               if Length (Buffer) > 0 then
-                  Add_Text_Run (To_String (Buffer), Href, Style);
-                  Buffer := Null_Unbounded_String;
+         for I in Text'Range loop
+            declare
+               C : constant Character := Text (I);
+            begin
+               if C = ASCII.CR then
+                  if Length (Buffer) > 0 then
+                     Buffer_At := 0;
+                  end if;
+               elsif C = ASCII.LF then
+                  if Length (Buffer) > 0 then
+                     Add_Text_Run (To_String (Buffer), Href, Style, Source => Buffer_At);
+                     Buffer := Null_Unbounded_String;
+                  end if;
+                  --  A rendered newline is real content, like <br>.
+                  Forced_Break;
+               else
+                  if Length (Buffer) = 0 then
+                     Buffer_At := I;
+                  end if;
+                  Append (Buffer, C);
                end if;
-               --  A rendered newline is real content, like <br>.
-               Forced_Break;
-            else
-               Append (Buffer, C);
-            end if;
+            end;
          end loop;
 
          if Length (Buffer) > 0 then
-            Add_Text_Run (To_String (Buffer), Href, Style);
+            Add_Text_Run (To_String (Buffer), Href, Style, Source => Buffer_At);
          end if;
 
          Pending_Space := False;
@@ -7792,6 +8780,393 @@ package body Adi.Widget.Html_View is
             end if;
          end loop;
       end Enqueue_Absolute_Children;
+
+      --  Reads a block's inline content for the bidi algorithm before its
+      --  lines are laid out. Each paragraph, the content between block
+      --  boundaries and forced breaks (CSS Writing Modes 3, 2.4), is
+      --  resolved at the block's direction, or by its first strong
+      --  character under unicode-bidi: plaintext; an inline element's
+      --  unicode-bidi stands for the controls it maps to (2.4.2), opened
+      --  again after a break inside it (2.4.4); an image or an svg is
+      --  U+FFFC, or a strong character when embedded or overridden
+      --  (2.4.3); out-of-flow elements take no part. When any paragraph
+      --  holds a right-to-left character, an Arabic number or control, or
+      --  the block is rtl, the block's lines are reordered and the levels
+      --  of its text and images kept; else they are laid out as they are.
+      --  Once per block and layout; iterative.
+      procedure Prepare_Bidi (Block : Positive; N : Node; Style : Resolved_Style)
+      with No_Inline
+      is
+         use Adi.Bidi.Algorithm;
+         use type Adi.Bidi_Data.Bidi_Class;
+
+         LRE_C : constant := 16#202A#;
+         RLE_C : constant := 16#202B#;
+         PDF_C : constant := 16#202C#;
+         LRO_C : constant := 16#202D#;
+         RLO_C : constant := 16#202E#;
+         LRI_C : constant := 16#2066#;
+         RLI_C : constant := 16#2067#;
+         FSI_C : constant := 16#2068#;
+         PDI_C : constant := 16#2069#;
+         PS_C  : constant := 16#2029#;
+         --  What a dropped byte stands for: a boundary neutral.
+         None_C : constant := 16#200B#;
+
+         Codes  : Code_Vectors.Vector;
+         Parts  : Bidi_Part_Vectors.Vector;
+         Frames : Bidi_Frame_Vectors.Vector;
+         Starts : Node_Index_Vectors.Vector;
+         Needs  : Boolean := Style.Direction = Dir_RTL;
+         RTL    : constant Boolean := Style.Direction = Dir_RTL;
+         Dir    : constant Paragraph_Direction :=
+           (if Style.Unicode_Bidi = Bidi_Plaintext then Auto
+            elsif RTL then Given_RTL else Given_LTR);
+         --  An override on the block covers its content.
+         Block_Override : constant Natural :=
+           (if Style.Unicode_Bidi in Bidi_Override | Bidi_Isolate_Override
+            then (if RTL then RLO_C else LRO_C) else 0);
+
+         --  The block holds more than Max_Bidi_Block_Characters.
+         Over : Boolean := False;
+
+         procedure Add (C : Natural) is
+         begin
+            if Natural (Codes.Length) >= Max_Bidi_Block_Characters then
+               Over := True;
+               return;
+            end if;
+            Codes.Append (Adi.Bidi_Data.Code_Point (C));
+            if C >= 16#80#
+              and then Class_Of (Adi.Bidi_Data.Code_Point (C))
+                         in Adi.Bidi_Data.R | Adi.Bidi_Data.AL | Adi.Bidi_Data.AN
+                          | Adi.Bidi_Data.RLE | Adi.Bidi_Data.RLO | Adi.Bidi_Data.RLI
+                          | Adi.Bidi_Data.FSI
+            then
+               Needs := True;
+            end if;
+         end Add;
+
+         procedure Start_Paragraph is
+         begin
+            Starts.Append (Natural (Codes.Length) + 1);
+            if Block_Override /= 0 then
+               Add (Block_Override);
+            end if;
+            declare
+               Count : Natural := (if Block_Override /= 0 then 1 else 0);
+            begin
+               for F in 2 .. Natural (Frames.Length) loop
+                  declare
+                     Fr   : Bidi_Frame renames Frames.Reference (F).Element.all;
+                     Need : constant Natural :=
+                       (if Fr.Open_1 = 0 then 0 elsif Fr.Open_2 = 0 then 1 else 2);
+                  begin
+                     Fr.Opened := Need > 0 and then Count + Need <= Max_Bidi_Reopened;
+                     if Fr.Opened then
+                        Add (Fr.Open_1);
+                        if Fr.Open_2 /= 0 then
+                           Add (Fr.Open_2);
+                        end if;
+                        Count := Count + Need;
+                     end if;
+                  end;
+               end loop;
+            end;
+         end Start_Paragraph;
+
+         procedure Break_Paragraph is
+         begin
+            Add (PS_C);
+            Start_Paragraph;
+         end Break_Paragraph;
+
+         procedure Add_Text (Node_Index : Positive; Mode : White_Space_Value) is
+            Text : constant String := To_String (Self.Nodes (Node_Index).Text);
+            I    : Natural := Text'First;
+            Code : Natural;
+            Size : Positive;
+         begin
+            Parts.Append (Bidi_Part'(Node  => Node_Index,
+                                     First => Natural (Codes.Length) + 1,
+                                     Kind  => Text_Part_Kind));
+            while I <= Text'Last and then not Over loop
+               Adi.Bidi.Decode (Text, I, Code, Size);
+               case Mode is
+                  when WS_Pre | WS_Pre_Wrap =>
+                     if Code = 16#0A# then
+                        Add (Code);
+                        Start_Paragraph;
+                     elsif Code = 16#0D# then
+                        Add (None_C);
+                     else
+                        Add (Code);
+                     end if;
+                  when WS_Pre_Line =>
+                     if Code = 16#0D#
+                       or else (Code = 16#0A# and then (I = Text'First or else Text (I - 1) /= ASCII.CR))
+                     then
+                        Add (16#0A#);
+                        Start_Paragraph;
+                     elsif Code = 16#0A# then
+                        Add (None_C);
+                     elsif Code = 16#09# then
+                        Add (16#20#);
+                     else
+                        Add (Code);
+                     end if;
+                  when others =>
+                     Add (if Code in 16#09# | 16#0A# | 16#0D# then 16#20# else Code);
+               end case;
+               --  Any other paragraph separator ends a paragraph too.
+               if (Code in 16#1C# .. 16#1E#
+                   or else (Code in 16#80# .. 16#10FFFF#
+                            and then Class_Of (Adi.Bidi_Data.Code_Point (Code))
+                                     = Adi.Bidi_Data.B))
+               then
+                  Start_Paragraph;
+               end if;
+               I := I + Size;
+            end loop;
+         end Add_Text;
+
+         procedure Push
+           (Element  : Positive;
+            Children : Node_Index_Vectors.Vector;
+            S        : Resolved_Style;
+            Controls : Boolean)
+         is
+            F : Bidi_Frame;
+            L_Or_R : constant Boolean := S.Direction = Dir_RTL;
+         begin
+            F.Children := Children;
+            F.Style := S;
+            if Controls
+              and then S.Unicode_Bidi in Bidi_Isolate | Bidi_Isolate_Override | Bidi_Plaintext
+            then
+               F.Isolates := Element;
+               Parts.Append (Bidi_Part'(Node  => Element,
+                                        First => Natural (Codes.Length) + 1,
+                                        Kind  => Isolate_Open));
+            end if;
+            if Controls then
+               case S.Unicode_Bidi is
+                  when Bidi_Normal =>
+                     null;
+                  when Bidi_Embed =>
+                     F.Open_1 := (if L_Or_R then RLE_C else LRE_C);
+                     F.Close_1 := PDF_C;
+                  when Bidi_Isolate =>
+                     F.Open_1 := (if L_Or_R then RLI_C else LRI_C);
+                     F.Close_1 := PDI_C;
+                  when Bidi_Override =>
+                     F.Open_1 := (if L_Or_R then RLO_C else LRO_C);
+                     F.Close_1 := PDF_C;
+                  when Bidi_Isolate_Override =>
+                     F.Open_1 := (if L_Or_R then RLI_C else LRI_C);
+                     F.Open_2 := (if L_Or_R then RLO_C else LRO_C);
+                     F.Close_1 := PDF_C;
+                     F.Close_2 := PDI_C;
+                  when Bidi_Plaintext =>
+                     F.Open_1 := FSI_C;
+                     F.Close_1 := PDI_C;
+               end case;
+            end if;
+            if F.Open_1 /= 0 then
+               Add (F.Open_1);
+            end if;
+            if F.Open_2 /= 0 then
+               Add (F.Open_2);
+            end if;
+            Frames.Append (F);
+         end Push;
+
+         function Generated (C : Positive) return Node is
+           (if Self.Has_Pseudo_Rules or else not Self.Details.Is_Empty
+            then With_Generated (Self, C) else Self.Nodes (C));
+
+         --  Element C, a child of the element of frame Top: a frame of
+         --  its own when it is inline, a character when atomic, a break
+         --  when a block.
+         procedure Visit_Element (C : Positive; Top : Positive) with No_Inline is
+            S   : constant Resolved_Style := Element_Style (C, Frames (Top).Style);
+            Tag : constant String := To_String (Self.Nodes (C).Tag_Name);
+            Display_Set : constant Boolean :=
+              Opt_Display.Is_Set (Self.Cascades (C).Rules.Display);
+         begin
+            if S.Display = Display_Contents then
+               Push (C, Generated (C).Children, S, Controls => False);
+            elsif S.Display = Display_None
+              or else S.Position in Absolute | Fixed
+              or else S.Float_Mode /= Float_None
+            then
+               null;
+            elsif Tag = "img" or else Tag = "svg" then
+               Parts.Append (Bidi_Part'(Node  => C,
+                                        First => Natural (Codes.Length) + 1,
+                                        Kind  => Atomic_Part));
+               Add (if S.Unicode_Bidi in Bidi_Embed | Bidi_Override
+                    then (if S.Direction = Dir_RTL then 16#200F# else 16#200E#)
+                    else 16#FFFC#);
+            elsif Tag = "hr" or else Is_Block_Element (Tag, Display_Set, S) then
+               Break_Paragraph;
+            else
+               Push (C, Generated (C).Children, S, Controls => True);
+            end if;
+         end Visit_Element;
+
+         procedure Push_Root with No_Inline is
+         begin
+            Frames.Append (Bidi_Frame'(Children => N.Children, Style => Style, others => <>));
+         end Push_Root;
+
+         procedure Grow_Nodes is
+            use type Ada.Containers.Count_Type;
+         begin
+            while Bidi_Nodes.Length < Self.Nodes.Length loop
+               Bidi_Nodes.Append (Bidi_Node'(others => <>));
+            end loop;
+         end Grow_Nodes;
+      begin
+         Flow.Bidi_Block := False;
+         Flow.Bidi_Para := (if RTL then 1 else 0);
+         Flow.Space_Level := Flow.Bidi_Para;
+         if not Bidi_Gate then
+            return;
+         end if;
+         Grow_Nodes;
+         if Bidi_Nodes (Block).Prepared then
+            Flow.Bidi_Block := Bidi_Nodes (Block).Bidi;
+            if Flow.Bidi_Block then
+               Flow.Bidi_Para := Bidi_Nodes (Block).Para;
+               Flow.Space_Level := Flow.Bidi_Para;
+            end if;
+            return;
+         end if;
+         Bidi_Nodes.Reference (Block).Prepared := True;
+
+         Push_Root;
+         Start_Paragraph;
+         while not Frames.Is_Empty and then not Over loop
+            declare
+               Top : constant Positive := Frames.Last_Index;
+            begin
+               if Frames (Top).Next > Natural (Frames (Top).Children.Length) then
+                  if Frames (Top).Close_1 /= 0 and then Frames (Top).Opened then
+                     Add (Frames (Top).Close_1);
+                  end if;
+                  if Frames (Top).Close_2 /= 0 and then Frames (Top).Opened then
+                     Add (Frames (Top).Close_2);
+                  end if;
+                  if Frames (Top).Isolates /= 0 and then Frames (Top).Opened then
+                     Parts.Append (Bidi_Part'(Node  => Frames (Top).Isolates,
+                                              First => Natural (Codes.Length),
+                                              Kind  => Isolate_Close));
+                  end if;
+                  Frames.Delete_Last;
+               else
+                  declare
+                     C : constant Natural := Frames (Top).Children (Frames (Top).Next);
+                  begin
+                     Frames.Reference (Top).Next := Frames (Top).Next + 1;
+                     if C > 0 then
+                        case Self.Nodes (C).Kind is
+                           when Text_Node =>
+                              Add_Text (C, Frames (Top).Style.White_Space);
+                           when Break_Node =>
+                              Break_Paragraph;
+                           when Element_Node =>
+                              Visit_Element (C, Top);
+                        end case;
+                     end if;
+                  end;
+               end if;
+            end;
+         end loop;
+
+         if Over then
+            Self.Stats.Bidi_Unordered := Self.Stats.Bidi_Unordered + 1;
+         end if;
+         if Over or else not Needs or else Codes.Is_Empty then
+            Bidi_Nodes.Reference (Block).Bidi := False;
+            return;
+         end if;
+         Bidi_Nodes.Reference (Block).Bidi := True;
+         Self.Stats.Bidi_Blocks := Self.Stats.Bidi_Blocks + 1;
+
+         declare
+            Count    : constant Positive := Natural (Codes.Length);
+            Codes_H  : Code_Arrays.Holder (1, Count);
+            All_Codes : Code_Array renames Codes_H.Data.all;
+            Lv_H     : Level_Arrays.Holder (1, Count);
+            Lv       : Level_Array renames Lv_H.Data.all;
+            Para_H   : Level_Arrays.Holder (1, Count);
+            Para_Of  : Level_Array renames Para_H.Data.all;
+            First_Para : Level := 0;
+         begin
+            for K in 1 .. Count loop
+               All_Codes (K) := Codes (K);
+            end loop;
+            for P in 1 .. Natural (Starts.Length) loop
+               declare
+                  A : constant Positive := Starts (P);
+                  B : constant Natural :=
+                    (if P < Natural (Starts.Length) then Starts (P + 1) - 1 else Count);
+                  Got : Level;
+               begin
+                  if A <= B then
+                     Resolve (All_Codes (A .. B), Dir, Lv (A .. B), Got);
+                     for K in A .. B loop
+                        Para_Of (K) := Got;
+                     end loop;
+                     if P = 1 then
+                        First_Para := Got;
+                     end if;
+                  end if;
+               end;
+            end loop;
+
+            Grow_Nodes;
+            for Part of Parts loop
+               if Part.Kind = Isolate_Close then
+                  if Bidi_Nodes (Part.Node).Close_At = 0 then
+                     Bidi_Nodes.Reference (Part.Node).Close_At := Natural (Bidi_Store.Length) + 1;
+                     Bidi_Store.Append (Level_Byte (Lv (Part.First)));
+                  end if;
+               elsif Bidi_Nodes (Part.Node).First = 0 then
+                  Bidi_Nodes.Reference (Part.Node).First := Natural (Bidi_Store.Length) + 1;
+                  if Part.Kind in Atomic_Part | Isolate_Open then
+                     Bidi_Store.Append
+                       (Level_Byte (Lv (Part.First))
+                        + (if Para_Of (Part.First) = 1 then Bidi_RTL_Para else 0));
+                  else
+                     declare
+                        Text : constant String := To_String (Self.Nodes (Part.Node).Text);
+                        I    : Natural := Text'First;
+                        K    : Natural := Part.First;
+                        Code : Natural;
+                        Size : Positive;
+                     begin
+                        while I <= Text'Last loop
+                           Adi.Bidi.Decode (Text, I, Code, Size);
+                           for B in 1 .. Size loop
+                              Bidi_Store.Append
+                                (Level_Byte (Lv (K))
+                                 + (if Para_Of (K) = 1 then Bidi_RTL_Para else 0));
+                           end loop;
+                           K := K + 1;
+                           I := I + Size;
+                        end loop;
+                     end;
+                  end if;
+               end if;
+            end loop;
+            Bidi_Nodes.Reference (Block).Para := First_Para;
+            Flow.Bidi_Block := True;
+            Flow.Bidi_Para := First_Para;
+            Flow.Space_Level := First_Para;
+         end;
+      end Prepare_Bidi;
 
       --  The absolutely positioned children the last Item_Sources met
       --  among its container's own, in order, each as its index and then
@@ -9817,11 +11192,13 @@ package body Adi.Widget.Html_View is
            Margin.Left /= 0.0 or else Margin.Right /= 0.0
            or else Border.Left > 0.0 or else Border.Right > 0.0
            or else Padding.Left > 0.0 or else Padding.Right > 0.0;
+         Linked  : constant Boolean :=
+           Link'Length > 0 and then (Border /= Zero_Edges or else Padding /= Zero_Edges);
+         --  On reordered lines its side edges move with its content, so it
+         --  is a box whenever it has any.
          Boxed   : constant Boolean :=
-           Drawn
-           or else Toggle /= 0
-           or else (Link'Length > 0
-                    and then (Border /= Zero_Edges or else Padding /= Zero_Edges));
+           Drawn or else Toggle /= 0 or else Linked
+           or else (Flow.Bidi_Block and then Offsets);
          Font_Line    : constant Line_Metrics := Line_Of (Style);
          Font_Ascent  : Pixel_Type renames Font_Line.Ascent;
          Font_Descent : Pixel_Type renames Font_Line.Descent;
@@ -9857,7 +11234,9 @@ package body Adi.Widget.Html_View is
               (Inline_Box'
                  (Style   => Style,
                   Drawn   => Drawn,
-                  Href    => To_Unbounded_String (Link),
+                  Href    =>
+                    (if Drawn or else Toggle /= 0 or else Linked
+                     then To_Unbounded_String (Link) else Null_Unbounded_String),
                   Node    => (if Toggle /= 0 and then Link'Length = 0 then Toggle else Link_Node),
                   Toggles => Toggle /= 0 and then Link'Length = 0,
                   Border  => Border,
@@ -9871,6 +11250,8 @@ package body Adi.Widget.Html_View is
                   Edge    => Border_Start + Padding_Start,
                   Shift   => Open_Shift,
                   Align   => Style.Vertical_Align,
+                  Margin  => Margin,
+                  Parent_RTL => Outer_Style.Direction = Dir_RTL,
                   others  => <>));
             Reserve_Box_Slots;
          end if;
@@ -9893,6 +11274,32 @@ package body Adi.Widget.Html_View is
             declare
                B : constant Inline_Box := Flow.Open_Boxes.Last_Element;
             begin
+               --  On a reordered line its end edges are on this line.
+               if Flow.Bidi_Block and then B.Frag_X >= 0.0
+                 and then (not (not B.Has_Content and then B.Frag_X = X)
+                           or else B.Margin.Left /= 0.0 or else B.Margin.Right /= 0.0)
+               then
+                  Join_Line (Natural (Flow.Open_Boxes.Length));
+                  Flow.Line_Boxes.Reference (Flow.Open_Boxes.Last_Element.Line_Box).Has_End := True;
+                  --  Empty on this line, it may stand apart from the rest
+                  --  of the boxes around it: each keeps an item more.
+                  if B.Slot_Level < 0 then
+                     for I in 1 .. Natural (Flow.Open_Boxes.Length) - 1 loop
+                        declare
+                           Outer : constant Inline_Box := Flow.Open_Boxes (I);
+                        begin
+                           if Outer.Drawn and then Outer.Line_Box /= 0
+                             and then Natural (Flow.Line_Slots.Length) < Max_Bidi_Line_Slots
+                           then
+                              Result.Items.Append (Make_Panel (Any_Part, (0.0, 0.0, 0.0, 0.0), 0));
+                              Flow.Line_Slots.Append
+                                (Line_Slot'(Owner => Outer.Line_Box,
+                                            Slot  => Natural (Result.Items.Last_Index)));
+                           end if;
+                        end;
+                     end loop;
+                  end if;
+               end if;
                Flow.Open_Boxes.Delete_Last;
                --  An empty element without edges has nothing to draw: its
                --  item, the last one kept, goes.
@@ -9914,22 +11321,52 @@ package body Adi.Widget.Html_View is
       --  padding take room on the line at its start and end; a background
       --  or border draws a box around each line's fragment of it.
       --  Toggle: as for Open_Inline.
+      --  On a reordered line, the isolate initiator Element opens with,
+      --  or the PDI it closes with, as a Line_Mark; if it isolates.
+      procedure Mark_Isolate (Element : Natural; Closing : Boolean) with No_Inline is
+         At_Index : Natural := 0;
+      begin
+         if Flow.Bidi_Block and then Element /= 0
+           and then Element <= Natural (Bidi_Nodes.Length)
+           and then Bidi_Nodes (Element).Close_At /= 0
+         then
+            At_Index := (if Closing then Bidi_Nodes (Element).Close_At
+                         else Bidi_Nodes (Element).First);
+         end if;
+         if At_Index /= 0 and then At_Index <= Natural (Bidi_Store.Length) then
+            Flow.Line_Marks.Append
+              (Line_Mark'(Run_Pos => Natural (Line_Runs.Length),
+                          Seq     => Flow.Line_Seq,
+                          Level   => Bidi_Level (Bidi_Store (At_Index) mod Bidi_RTL_Para)));
+            Flow.Line_Seq := Flow.Line_Seq + 1;
+            --  A mark between two runs of one level can part them: the
+            --  boxes around it keep an item more for what comes next.
+            for B of Flow.Open_Boxes loop
+               B.Slot_Level := Integer'First;
+            end loop;
+         end if;
+      end Mark_Isolate;
+
+      --  Element: Parent's index, for Mark_Isolate.
       procedure Layout_Inline_Element
         (Parent       : Node;
          Style        : Resolved_Style;
          Outer_Style  : Resolved_Style;
          Link         : String;
          Outer_Link   : String;
-         Toggle       : Natural := 0)
+         Toggle       : Natural := 0;
+         Element      : Natural := 0)
       is
          Ends : Inline_Ends;
       begin
          Open_Inline (Style, Outer_Style, Link, Outer_Link, Ends, Toggle);
+         Mark_Isolate (Element, Closing => False);
          for K in 1 .. Natural (Parent.Children.Length) loop
             if Parent.Children.Element (K) > 0 then
                Layout_Node (Parent.Children.Element (K), Style, Link);
             end if;
          end loop;
+         Mark_Isolate (Element, Closing => True);
          Close_Inline (Ends);
       end Layout_Inline_Element;
 
@@ -9948,7 +11385,13 @@ package body Adi.Widget.Html_View is
                declare
                   Text : constant String := To_String (Self.Nodes (Node_Index).Text);
                begin
+                  Bidi_Source := Node_Index;
                   Process_Text_Node (Text, Active_Link, Parent_Style);
+                  Bidi_Source := 0;
+               exception
+                  when others =>
+                     Bidi_Source := 0;
+                     raise;
                end;
             when Break_Node =>
                Forced_Break;
@@ -10005,7 +11448,12 @@ package body Adi.Widget.Html_View is
             end if;
             B.Frag_X := -1.0;
             B.Slot := 0;
+            B.Line_Box := 0;
+            B.Slot_Level := -1;
          end loop;
+         Flow.Line_Boxes.Clear;
+         Flow.Line_Slots.Clear;
+         Flow.Line_Marks.Clear;
 
          if Tag = "ul" or else Tag = "ol" then
             declare
@@ -10270,6 +11718,18 @@ package body Adi.Widget.Html_View is
          X := Line_Start;
          Current_Line_Align := Style.Text_Align;
          Current_Line_RTL := Style.Direction = Dir_RTL;
+         --  A block whose children are its inline content has it read for
+         --  bidi before its marker goes on its first line; a flex, grid or
+         --  table container's lines are not reordered.
+         if Style.Display in Flex | Inline_Flex | Grid | Inline_Grid
+           or else N.Tag_Name = "table"
+         then
+            Flow.Bidi_Block := False;
+            Flow.Bidi_Para := (if Style.Direction = Dir_RTL then 1 else 0);
+            Flow.Space_Level := Flow.Bidi_Para;
+         else
+            Prepare_Bidi (Node_Index, N, Style);
+         end if;
 
          declare
             Line : constant Line_Metrics := Line_Of (Style);
@@ -10509,11 +11969,14 @@ package body Adi.Widget.Html_View is
          Block_Def_H := E.Prev_Def_H;
          Block_Min_H := E.Prev_Min_H;
          Flow.Open_Boxes := E.Outer_Boxes;
+         Clear_Line_Boxes;
 
          Block_Left := E.Prev_Block_Left;
          Block_Right := E.Prev_Block_Right;
          Current_Line_Align := E.Prev_Line_Align;
          Current_Line_RTL := E.Prev_Line_RTL;
+         Flow.Bidi_Block := E.Prev_Bidi_Block;
+         Flow.Bidi_Para := E.Prev_Bidi_Para;
 
          Line_Base_H := E.Prev_Base_H;
          Line_Base_Ascent := E.Prev_Base_Ascent;
@@ -10566,6 +12029,9 @@ package body Adi.Widget.Html_View is
                   Display_Set := Opt_Display.Is_Set (Rules.Display);
                end;
                Cascade_Font_Size (Style, Parent_Style);
+            end if;
+            if Style.Direction = Dir_RTL then
+               Self.Bidi_RTL_Seen := True;
             end if;
             E.Link_Href :=
               (if Tag = "a" then N.Attrs.Href_Attr else To_Unbounded_String (Active_Link));
@@ -10671,7 +12137,7 @@ package body Adi.Widget.Html_View is
                   Resolve_Image_Run_Size (Style, W, H);
 
                   if W > 0.0 then
-                     Add_Image_Run (Img, W, H, Link_Href, Style);
+                     Add_Image_Run (Img, W, H, Link_Href, Style, Node_Index);
                   elsif Alt'Length > 0 then
                      Add_Text_Run (Alt, Link_Href, Style);
                   end if;
@@ -10698,7 +12164,7 @@ package body Adi.Widget.Html_View is
                   Resolve_Image_Run_Size (Style, W, H);
 
                   if W > 0.0 then
-                     Add_Image_Run (Img, W, H, Link_Href, Style);
+                     Add_Image_Run (Img, W, H, Link_Href, Style, Node_Index);
                   end if;
 
                   Pending_Space := True;
@@ -10731,6 +12197,8 @@ package body Adi.Widget.Html_View is
                                                   | Table | Inline_Table);
                E.Prev_Line_Align := Current_Line_Align;
                E.Prev_Line_RTL := Current_Line_RTL;
+               E.Prev_Bidi_Block := Flow.Bidi_Block;
+               E.Prev_Bidi_Para := Flow.Bidi_Para;
                E.Local_Container_W :=
                  (if As_Item and then Flow.Item_Base >= 0.0
                   then Flow.Item_Base else Block_Width);
@@ -10825,7 +12293,8 @@ package body Adi.Widget.Html_View is
                     (E.N, E.Style, Parent_Style, To_String (E.Link_Href), Active_Link,
                      Toggle => (if E.N.Tag_Name = "summary"
                                   and then Details_Of_Summary (Self, Node_Index) /= 0
-                                then Node_Index else 0));
+                                then Node_Index else 0),
+                     Element => Node_Index);
                end if;
 
                if E.Block_Flow then
@@ -11091,6 +12560,9 @@ package body Adi.Widget.Html_View is
          end loop;
       end Apply_Shifts;
    begin
+      Self.Stats.Bidi_Blocks := 0;
+      Self.Stats.Bidi_Unordered := 0;
+      Self.Stats.Bidi_Undrawn := 0;
       Result.Items.Clear;
       Result.Links.Clear;
       --  A placeholder so every index below lines up; emission gives it
@@ -11472,7 +12944,18 @@ package body Adi.Widget.Html_View is
             Measures : constant Natural := Text_Measures;
             Spent    : constant Duration := Text_Time;
          begin
-            Layout_Document (Self, Self.Layout_Cache);
+            declare
+               Gate : constant Boolean := Bidi_Possible (Self);
+            begin
+               Layout_Document (Self, Self.Layout_Cache);
+               --  The layout met what needs bidi reordering only as it
+               --  went, a style with direction: rtl or generated text: once
+               --  more with every block read for it.
+               if Bidi_Possible (Self) /= Gate then
+                  Self.Trials.Clear;
+                  Layout_Document (Self, Self.Layout_Cache);
+               end if;
+            end;
             --  The measurements hold for what the layout left: fonts it
             --  loaded were loaded before anything measured with them.
             Self.Trials_Key := Current_Key (Self);
@@ -11792,6 +13275,9 @@ package body Adi.Widget.Html_View is
       Self.Link_Color := Opt_Text_Color.Unset;
       Self.Table_Hints.Clear;
       Self.Directions.Clear;
+      Self.Bidi_Text := False;
+      Self.Bidi_Dir := False;
+      Self.Bidi_RTL_Seen := False;
       Self.Links.Clear;
       Drop_Image_Cache (Self);
       Self.Inline_Style_Cache.Clear;

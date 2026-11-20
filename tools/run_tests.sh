@@ -173,7 +173,7 @@ else
   echo "NOTE: browser_tests left out: $BROWSER_WHY"
 fi
 
-for p in test_css_to_ada test_xml_to_ada test_binary_to_ada test_po_to_ada test_adi_mcp test_tlds_to_ada; do
+for p in test_css_to_ada test_xml_to_ada test_binary_to_ada test_po_to_ada test_adi_mcp test_tlds_to_ada test_bidi_to_ada; do
   run_one "$p" "$TEST_TIMEOUT" "$PYTHON" "tools/$p.py" || fail=1
 done
 

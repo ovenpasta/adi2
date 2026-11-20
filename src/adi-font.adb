@@ -19,6 +19,7 @@ with Adi.Build_Target;
 with Adi.Layout_Util;
 with Adi.Log;
 with Adi.SDL;
+with Adi.SDL.TTF.TextEngine;
 with Adi.SDL.IO;            use Adi.SDL.IO;
 with Interfaces.C;          use Interfaces.C;
 with Interfaces.C.Strings;  use Interfaces.C.Strings;
@@ -2373,6 +2374,42 @@ package body Adi.Font is
          return (0.0, 0.0);
       end if;
 
+      return (Pixel_Type (W), Pixel_Type (H));
+   end Measure_Text;
+
+   function Measure_Text (Attrs   : Font_Attributes;
+                          Content : String;
+                          RTL     : Boolean) return Size_2D
+   is
+      use Adi.SDL.TTF.TextEngine;
+      F      : constant TTF_Font_Access := Get_TTF_Font (Attrs);
+      C_Text : chars_ptr;
+      Text   : TTF_Text_Access;
+      W, H   : aliased int;
+      Ok     : Adi.SDL.C_bool;
+   begin
+      if F = null or else Content'Length = 0 then
+         return (0.0, 0.0);
+      end if;
+
+      Cover (F, Content);
+      C_Text := New_String (Content);
+      Text := TTF_CreateText (null, F, C_Text, size_t (Content'Length));
+      Free (C_Text);
+      if Text = null then
+         return Measure_Text (Attrs, Content);
+      end if;
+      --  Without HarfBuzz it keeps the font's direction.
+      if not Boolean (TTF_SetTextDirection
+                        (Text, (if RTL then TTF_DIRECTION_RTL else TTF_DIRECTION_LTR)))
+      then
+         null;
+      end if;
+      Ok := TTF_GetTextSize (Text, W'Access, H'Access);
+      TTF_DestroyText (Text);
+      if not Boolean (Ok) then
+         return (0.0, 0.0);
+      end if;
       return (Pixel_Type (W), Pixel_Type (H));
    end Measure_Text;
 

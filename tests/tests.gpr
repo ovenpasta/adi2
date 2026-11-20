@@ -29,6 +29,7 @@ project Tests is
       "html_view_quirks_test",
       "html_view_rtl_test",
       "rtl_text_test",
+      "bidi_test",
       "html_view_attributes_test",
       "html_view_refresh_test",
       "svg_test",

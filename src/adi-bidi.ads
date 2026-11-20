@@ -5,33 +5,28 @@ pragma Ada_2022;
 
 with Adi.CSS_Styles; use Adi.CSS_Styles;
 
---  Text direction without bidi reordering: a run of text is shaped as
---  one run, in the direction its first strong character gives, and a
---  line is laid out in its box's direction. Characters are classed by
---  script ranges, an approximation of the Unicode bidi classes:
---
---    right-to-left  Hebrew, Arabic, Syriac, Thaana, NKo, Samaritan,
---                   Mandaic, their presentation forms, the historic
---                   right-to-left blocks of plane 1, and U+200F; not
---                   the Arabic number signs and separators (U+0600 to
---                   U+0605, U+060C, U+066B, U+066C, U+08E2) nor the
---                   ornate parentheses (U+FD3E, U+FD3F)
---    digits         ASCII, Arabic-Indic and extended Arabic-Indic
---    left-to-right  ASCII letters, U+00AA, U+00B5, U+00BA, U+200E, and
---                   any other character from U+00C0 outside combining
---                   marks, punctuation, symbols, emoji and specials
---    neutral        everything else, and bytes that are not UTF-8
---                   (overlong forms and surrogates among them)
---
---  A run mixing directions keeps one order: its embedded opposite runs
---  are not reordered.
+--  Text direction by the Unicode bidi classes (Adi.Bidi_Data, from the
+--  Unicode Character Database): a character is right-to-left when its
+--  class is R or AL, left-to-right when it is L, and neutral otherwise
+--  (numbers, separators, marks, controls), as is a byte that is not
+--  UTF-8 (overlong forms and surrogates among them). The algorithm that
+--  orders mixed text is Adi.Bidi.Algorithm; what is here shapes a run
+--  as one, in the direction its first strong character gives.
 package Adi.Bidi is
 
    type Strong_Direction is (No_Strong, Strong_LTR, Strong_RTL);
 
+   --  Bidi class R or AL; L. A Code past U+10FFFF is neither.
    function Is_RTL (Code : Natural) return Boolean;
    function Is_LTR (Code : Natural) return Boolean;
+   --  ASCII, Arabic-Indic and extended Arabic-Indic digits.
    function Is_Digit (Code : Natural) return Boolean;
+
+   --  The code point at Text (I) and the bytes it takes; a byte that
+   --  starts no valid UTF-8 sequence is one byte standing for U+0000.
+   procedure Decode
+     (Text : String; I : Positive; Code : out Natural; Size : out Positive)
+   with Pre => I in Text'Range;
 
    --  The class of Text's first strong character, decoding UTF-8; an
    --  invalid byte is neutral.

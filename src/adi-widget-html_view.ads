@@ -4,6 +4,7 @@
 pragma Ada_2022;
 
 with Ada.Containers.Vectors;
+with Adi.Bidi.Algorithm;
 with Adi.CSS_Parser;
 with Adi.CSS_Styles;
 with Adi.Font;
@@ -100,6 +101,23 @@ package Adi.Widget.Html_View is
    --  "rules for parsing a legacy colour value" have it.
    Max_Legacy_Color_Length : constant := 128;
 
+   --  Bidi reordering. Characters one block's paragraphs hand the bidi
+   --  algorithm, the controls standing for unicode-bidi among them: past
+   --  it the block is laid out unreordered, each run shaped by its first
+   --  strong character. The algorithm keeps some 70 bytes a character.
+   Max_Bidi_Block_Characters : constant := 2 ** 19;
+   --  Controls of the elements open at a paragraph break opened again
+   --  after it, the outermost first: deeper ones would overflow the
+   --  algorithm's depth and are left out, their closing ones with them.
+   Max_Bidi_Reopened : constant := Adi.Bidi.Algorithm.Max_Depth;
+   --  Pieces one text run is split into where its levels change: the
+   --  last takes the rest of the run at its first character's level.
+   Max_Bidi_Run_Pieces : constant := 256;
+   --  Items one reordered line keeps for inline box fragments past each
+   --  box's first: past it none more are kept, and a fragment left
+   --  without one is not drawn.
+   Max_Bidi_Line_Slots : constant := 1024;
+
    type Html_View is new Widget with private;
 
    --  How the doctype has the document rendered, as HTML decides it
@@ -189,6 +207,12 @@ package Adi.Widget.Html_View is
       Text_Time    : Duration := 0.0;
       --  Layouts since the view was made.
       Layouts      : Natural := 0;
+      --  In the last layout: blocks whose lines were reordered for bidi,
+      --  blocks past Max_Bidi_Block_Characters laid out unreordered, and
+      --  box fragments not drawn past Max_Bidi_Line_Slots.
+      Bidi_Blocks      : Natural := 0;
+      Bidi_Unordered   : Natural := 0;
+      Bidi_Undrawn     : Natural := 0;
    end record;
 
    function Statistics (Self : Html_View) return Html_Statistics;
@@ -682,6 +706,13 @@ private
       --  Each node's directionality, read with the document; empty
       --  without one.
       Directions      : Direction_Vectors.Vector;
+      --  The document's text holds a right-to-left character, an Arabic
+      --  number or a right-to-left bidi control; an element's
+      --  directionality is rtl; a layout saw a style with direction: rtl.
+      --  Without any, no block is read for bidi reordering.
+      Bidi_Text       : Boolean := False;
+      Bidi_Dir        : Boolean := False;
+      Bidi_RTL_Seen   : Boolean := False;
       --  What each table read so far gives its cells, and whether any
       --  table has cellpadding or border.
       Table_Hints     : Table_Hint_Maps.Map;

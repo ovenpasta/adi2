@@ -670,9 +670,10 @@ Default_White_Space : constant White_Space_Value := WS_Normal;
 type Direction_Value is (Dir_LTR, Dir_RTL);
 Default_Direction : constant Direction_Value := Dir_LTR;
 
---  `unicode-bidi`. Bidi_Override and Bidi_Isolate_Override shape a run
---  in its direction whatever it holds; the other values are stored and
---  read as normal until bidi reordering exists.
+--  `unicode-bidi`. The HTML view reorders by all of them (Adi.Bidi.
+--  Algorithm). A widget's text is not reordered: there Bidi_Override and
+--  Bidi_Isolate_Override shape it in its direction whatever it holds, and
+--  the other values read as normal.
 type Unicode_Bidi_Value is (
    Bidi_Normal,
    Bidi_Embed,

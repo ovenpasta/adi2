@@ -121,6 +121,23 @@ build` has fetched AHT. An AHT pin it cannot read in
 | `ADI_SKIP_STACK_USAGE` | 0 | `1` leaves out `stack_usage.py` |
 | `ADI_SKIP_TREE_GOLDENS` | 0 | `1` leaves out the goldens |
 
+### Unicode conformance files
+
+`tests/bin/bidi_test` checks the bidi algorithm rule by rule. The
+Unicode conformance files are not in the repository (some 15 MB); with
+`ADI_UNICODE_TESTS` naming a directory that holds them, it runs every
+case of both as well, and without it prints a note and passes:
+
+```bash
+mkdir -p ~/ucd && cd ~/ucd
+curl -O https://www.unicode.org/Public/18.0.0/ucd/BidiTest.txt \
+     -O https://www.unicode.org/Public/18.0.0/ucd/BidiCharacterTest.txt
+ADI_UNICODE_TESTS=~/ucd ./tests/bin/bidi_test
+```
+
+Take the files of the Unicode version `src/adi-bidi_data.ads` was
+generated from (its header names it).
+
 ## Stack checking
 
 `adi.gpr`, the tests, the examples, the browser and the projects
@@ -136,7 +153,7 @@ pass it.
 
 `tools/stack_usage.py` compiles the units that read hostile input (the
 HTML view, CSS parser, media queries, `calc()`, selectors, line breaks,
-layout util, the browser) with `-fstack-usage` into `obj/stack_usage/`,
+layout util, the bidi algorithm, the browser) with `-fstack-usage` into `obj/stack_usage/`,
 leaving the normal object directories alone, and compares their frames
 with `tools/stack_usage_baseline.txt`. It fails when:
 

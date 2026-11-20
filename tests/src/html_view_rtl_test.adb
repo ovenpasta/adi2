@@ -1,6 +1,10 @@
 pragma Ada_2022;
 
+with Ada.Strings;
+with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
+with Ada.Calendar;
+with Adi.Bidi; use type Adi.Bidi.Shaping;
 with Adi.Core;              use Adi.Core;
 with Adi.CSS_Styles;        use Adi.CSS_Styles;
 with Adi.Font;
@@ -77,7 +81,7 @@ procedure Html_View_Rtl_Test is
      (Opt_Direction.Is_Set (Direction_Of (Id)) and then Direction_Of (Id).Value = Dir_LTR);
 
    function Trim (S : String) return String is
-     (if S'Length > 0 and then S (S'First) = ' ' then S (S'First + 1 .. S'Last) else S);
+     (Ada.Strings.Fixed.Trim (S, Ada.Strings.Both));
 
    --  The document text item reading Needle, a leading space aside; 0
    --  for none.
@@ -106,6 +110,21 @@ procedure Html_View_Rtl_Test is
 
    function Item_Style (Needle : String) return Resolved_Style is
      (Adi.Resolved_Styles.Value (T.Document_Item (W, Text_Item (Needle)).Style_Override));
+
+   --  Whether the text item reading Needle comes out right-to-left: shaped
+   --  so by its owner, or by its style as the renderer reads it.
+   function Shaped_RTL (Needle : String) return Boolean is
+      It : constant Adi.Widget.Item := T.Document_Item (W, Text_Item (Needle));
+   begin
+      case It.Shaping is
+         when Adi.Bidi.Shape_RTL => return True;
+         when Adi.Bidi.Shape_LTR => return False;
+         when Adi.Bidi.Shape_Default =>
+            return Adi.Bidi.Is_Shaped_RTL
+              (To_String (It.Text_Content), Item_Style (Needle).Direction,
+               Item_Style (Needle).Unicode_Bidi);
+      end case;
+   end Shaped_RTL;
 
    function Image_X (N : Positive) return Pixel_Type is
       Seen : Natural := 0;
@@ -202,20 +221,24 @@ procedure Html_View_Rtl_Test is
       Assert (Geometry_Of (Bet).X < Geometry_Of (Alef).X
                 and then Geometry_Of (Gimel).X < Geometry_Of (Bet).X,
               "each word left of the one before");
-      Assert (Item_Style (Alef).Direction = Dir_RTL, "the runs are rtl");
+      Assert (Shaped_RTL (Alef), "the runs are rtl");
       Line_W := Right_Of (Alef) - Geometry_Of (Gimel).X;
       Assert (Line_W > 0.0 and then Line_W < Width, "the line is narrower than the block");
 
       Lay_Out ("<p>" & Alef & " " & Bet & "</p>");
-      Assert (Near (Geometry_Of (Alef).X, 0.0) and then Geometry_Of (Bet).X > Geometry_Of (Alef).X,
-              "ltr is unchanged: the first word at the left");
-      Assert (T.Document_Item (W, Text_Item (Bet)).Text_Offset_X > 0.0,
-              "a Hebrew word in an ltr line draws its leading space at its left");
+      Assert (Near (Geometry_Of (Bet).X, 0.0) and then Geometry_Of (Alef).X > Geometry_Of (Bet).X,
+              "Hebrew words in an ltr line read right to left, from the line's start");
+      Assert (T.Document_Item (W, Text_Item (Bet)).Text_Offset_X = 0.0
+                and then Shaped_RTL (Bet),
+              "a Hebrew word and its leading space are one rtl run");
 
       Lay_Out ("<div dir=""rtl""><p>" & Alef & " <span class=""lat"">abc</span></p></div>");
       Assert (Geometry_Of ("abc").X < Geometry_Of (Alef).X, "a Latin word left of the Hebrew");
-      Assert (T.Document_Item (W, Text_Item ("abc")).Text_Offset_X < 0.0,
-              "a Latin word in an rtl line draws its leading space at its right");
+      Assert (T.Document_Item (W, Text_Item ("abc")).Text_Offset_X = 0.0
+                and then not Shaped_RTL ("abc"),
+              "a Latin word in an rtl line is an ltr run of its own");
+      Assert (Right_Of ("abc") < Geometry_Of (Alef).X - 1.0,
+              "its leading space, at the paragraph's level, between it and the Hebrew");
 
       Section ("rtl alignment");
       Lay_Out ("<div dir=""rtl""><p id=""a"" style=""text-align: end"">" & Alef & "</p>"
@@ -264,8 +287,7 @@ procedure Html_View_Rtl_Test is
 
       Section ("bdo");
       Lay_Out ("<p dir=""rtl""><bdo dir=""ltr"">" & Alef & "</bdo></p>");
-      Assert (Item_Style (Alef).Unicode_Bidi = Bidi_Isolate_Override
-                and then Item_Style (Alef).Direction = Dir_LTR,
+      Assert (not Shaped_RTL (Alef),
               "a bdo's text is overridden in its direction");
    end Test_Blocks;
 
@@ -389,10 +411,482 @@ procedure Html_View_Rtl_Test is
 
       Section ("an element's dir inside a line of the other direction");
       Lay_Out ("<p><span dir=""rtl"">" & Alef & " " & Bet & "</span></p>");
-      Assert (Geometry_Of (Alef).X < Geometry_Of (Bet).X,
-              "the words keep the ltr block's order until bidi reordering");
-      Assert (Item_Style (Alef).Direction = Dir_RTL, "though each is rtl");
+      Assert (Geometry_Of (Bet).X < Geometry_Of (Alef).X,
+              "an rtl span in an ltr line reads right to left");
+      Assert (Shaped_RTL (Alef), "its runs are rtl");
    end Test_More_Rtl;
+
+   --  The nth panel item drawing Color, 0 for none.
+   function Panel_With (Color : Color_Value; Nth : Positive := 1) return Natural is
+      Seen : Natural := 0;
+   begin
+      for I in 1 .. T.Document_Item_Count (W) loop
+         declare
+            It : constant Adi.Widget.Item := T.Document_Item (W, I);
+         begin
+            if It.Kind = Adi.Widget.Panel_Item and then It.Has_Style_Override
+              and then Adi.Resolved_Styles.Value (It.Style_Override).Background_Color = Color
+            then
+               Seen := Seen + 1;
+               if Seen = Nth then
+                  return I;
+               end if;
+            end if;
+         end;
+      end loop;
+      return 0;
+   end Panel_With;
+
+   function Panel_Geometry (Color : Color_Value; Nth : Positive := 1) return Rectangle is
+     (if Panel_With (Color, Nth) = 0 then (-1.0, -1.0, 0.0, 0.0)
+      else T.Document_Item (W, Panel_With (Color, Nth)).Geometry);
+
+   procedure Test_Bidi is
+      Year : constant String := U ([16#5E9#, 16#5E0#, 16#5EA#]);   --  shnat
+   begin
+      Section ("bidi: numbers and Latin in rtl");
+      Lay_Out ("<p dir=""rtl"">" & Year & " 2024</p>");
+      Assert (Text_Item ("2024") > 0, "the digits are one run");
+      Assert (not Shaped_RTL ("2024"), "shaped left to right");
+      Assert (Item_Style ("2024").Direction = Dir_RTL and then Item_Style ("2024").Unicode_Bidi = Bidi_Isolate,
+              "the item's style is the author's, its shaping carried apart");
+      Assert (Right_Of ("2024") < Geometry_Of (Year).X, "left of the word before them");
+      Assert (Near (Right_Of (Year), Width), "the Hebrew word at the line's start");
+
+      Lay_Out ("<p dir=""rtl"">" & Alef & " <span class=""lat"">one two three</span> " & Bet & "</p>");
+      Assert (Geometry_Of ("one").X < Geometry_Of ("two").X
+                and then Geometry_Of ("two").X < Geometry_Of ("three").X,
+              "Latin words in an rtl line keep their order");
+      Assert (Right_Of ("three") < Geometry_Of (Alef).X and then Right_Of (Bet) <= Geometry_Of ("one").X + 0.5,
+              "between the Hebrew words before and after them");
+
+      Section ("bidi: a span of the other direction");
+      Lay_Out ("<p dir=""rtl"">" & Alef & " <span dir=""ltr"" class=""lat"">abc def</span> " & Bet & "</p>");
+      Assert (Geometry_Of ("abc").X < Geometry_Of ("def").X, "an ltr span in rtl reads left to right");
+      Assert (Right_Of (Bet) <= Geometry_Of ("abc").X + 0.5 and then Right_Of ("def") < Geometry_Of (Alef).X,
+              "and sits where the rtl line puts it");
+      Lay_Out ("<p class=""lat"">xyz <span dir=""rtl"" class=""he"">" & Alef & " " & Bet & "</span> uvw</p>");
+      Assert (Right_Of ("xyz") < Geometry_Of (Bet).X and then Right_Of (Bet) <= Geometry_Of (Alef).X + 0.5
+                and then Right_Of (Alef) <= Geometry_Of ("uvw").X + 0.5,
+              "an rtl span in ltr reads right to left between its neighbours");
+
+      Section ("bidi: bdi and bdo");
+      Lay_Out ("<p class=""lat"">user " & "<span class=""he"">" & Alef & "</span>: 3 posts</p>");
+      Assert (Geometry_Of ("3").X < Geometry_Of (Alef).X,
+              "without isolation the number after a Hebrew name joins it");
+      Lay_Out ("<p class=""lat"">user <bdi class=""he"">" & Alef & "</bdi>: 3 posts</p>");
+      Assert (Geometry_Of ("3").X > Right_Of (Alef), "a bdi keeps it out");
+      Lay_Out ("<p><bdo dir=""rtl"" class=""lat"">abc</bdo> def</p>");
+      Assert (Shaped_RTL ("abc"), "bdo dir=rtl shapes Latin right to left");
+      Lay_Out ("<p dir=""rtl""><bdo dir=""ltr"">" & Alef & "<span dir=""rtl"" class=""lat"">x<bdo dir=""ltr"">"
+               & Bet & "</bdo></span></bdo></p>");
+      Assert (Right_Of (Alef) <= Geometry_Of (Bet).X + 0.5 and then Right_Of (Bet) <= Geometry_Of ("x").X + 0.5,
+              "isolates nest: an rtl span inside an ltr bdo puts its own letter after what it holds");
+
+      Section ("bidi: unicode-bidi");
+      Lay_Out ("<p class=""lat""><span style=""unicode-bidi: bidi-override; direction: rtl"">abc def</span></p>");
+      Assert (Geometry_Of ("def").X < Geometry_Of ("abc").X and then Shaped_RTL ("abc"),
+              "bidi-override rtl reverses Latin words and their letters");
+      Lay_Out ("<p class=""lat""><span style=""unicode-bidi: embed; direction: rtl"">abc!</span></p>");
+      Assert (Geometry_Of ("!").X < Geometry_Of ("abc").X,
+              "embed rtl: a trailing neutral goes to the embedding's end, the left");
+      Lay_Out ("<p class=""lat""><span style=""unicode-bidi: isolate-override; direction: rtl"">abc</span> x</p>");
+      Assert (Shaped_RTL ("abc") and then Right_Of ("abc") <= Geometry_Of ("x").X + 0.5,
+              "isolate-override: overridden inside, a neutral outside");
+      Lay_Out ("<p style=""unicode-bidi: plaintext"">" & Alef & " <span class=""lat"">abc</span></p>");
+      Assert (Right_Of ("abc") < Geometry_Of (Alef).X,
+              "plaintext: the paragraph's direction from its first strong character");
+      Lay_Out ("<p>" & Alef & " <span class=""lat"">abc</span></p>");
+      Assert (Right_Of (Alef) <= Geometry_Of ("abc").X + 0.5, "without it the block's direction");
+
+      Section ("bidi: wrapping a mixed paragraph");
+      Lay_Out ("<p dir=""rtl"">" & Alef & " <span class=""lat"">one two three four five six seven"
+               & " eight nine ten eleven twelve thirteen fourteen fifteen</span> " & Bet & "</p>");
+      Assert (Geometry_Of ("fifteen").Y > Geometry_Of ("one").Y, "the paragraph takes two lines");
+      Assert (Geometry_Of ("one").X < Geometry_Of ("two").X, "the first line's Latin in order");
+      Assert (Near (Right_Of (Alef), Width) and then Right_Of ("one") < Geometry_Of (Alef).X,
+              "after the Hebrew at its start");
+      Assert (Geometry_Of ("fourteen").X < Geometry_Of ("fifteen").X
+                and then Right_Of (Bet) < Geometry_Of ("fourteen").X,
+              "the second line reordered on its own: the Hebrew at its end, the left");
+
+      Section ("bidi: what does not need it");
+      Lay_Out ("<p dir=""ltr"" class=""lat"">abc def</p><p>" & Alef & "</p>");
+      Assert (T.Document_Item (W, Text_Item ("abc")).Shaping = Adi.Bidi.Shape_Default,
+              "an ltr paragraph without anything right-to-left is laid out as it is");
+   end Test_Bidi;
+
+   procedure Test_Bidi_Boxes is
+      Yellow : constant Color_Value := RGB (255, 255, 0);
+   begin
+      Section ("bidi: inline boxes");
+      Lay_Out ("<p dir=""rtl"">" & Alef & " <a href=""#x"" style=""background-color: #ffff00;"
+               & " padding: 0px 3px"">" & Bet & " <span class=""lat"">abc</span></a> " & Gimel & "</p>");
+      Assert (Panel_With (Yellow, 2) = 0 or else Panel_Geometry (Yellow, 2).Width = 0.0,
+              "a link whose runs stay together is one fragment");
+      Assert (Panel_Geometry (Yellow).X <= Geometry_Of ("abc").X - 3.0 + 0.5
+                and then Panel_Geometry (Yellow).X + Panel_Geometry (Yellow).Width
+                         >= Right_Of (Bet) + 3.0 - 0.5,
+              "over both directions, padded at both ends");
+      Assert (Right_Of (Gimel) <= Panel_Geometry (Yellow).X + 0.5
+                and then Panel_Geometry (Yellow).X + Panel_Geometry (Yellow).Width < Geometry_Of (Alef).X,
+              "between the words around it");
+      Assert (T.Document_Link_Count (W) >= 2, "its runs answer clicks");
+
+      Lay_Out ("<p class=""lat""><span style=""background-color: #ffff00; padding: 0px 3px"">abc "
+               & "<span class=""he"">" & Alef & "</span></span> <span class=""he"">" & Bet & "</span></p>");
+      Assert (Panel_With (Yellow, 2) /= 0, "a box split by reordering draws two fragments");
+      declare
+         First  : constant Rectangle := Panel_Geometry (Yellow, 1);
+         Second : constant Rectangle := Panel_Geometry (Yellow, 2);
+         Left   : constant Rectangle := (if First.X < Second.X then First else Second);
+         Right  : constant Rectangle := (if First.X < Second.X then Second else First);
+      begin
+         Assert (Left.X <= Geometry_Of ("abc").X - 3.0 + 0.5
+                   and then Left.X + Left.Width <= Geometry_Of (Bet).X + 0.5,
+                 "the left one holds abc and the start padding");
+         Assert (Right.X >= Right_Of (Bet) - 0.5 and then Right.X <= Geometry_Of (Alef).X + 0.5
+                   and then Right.X + Right.Width >= Right_Of (Alef) + 3.0 - 0.5,
+                 "the right one the Hebrew and the end padding, the other Hebrew word between");
+      end;
+   end Test_Bidi_Boxes;
+
+   --  Text items reading Needle, a leading space aside; or starting with it.
+   function Count_Text (Needle : String) return Natural is
+      N : Natural := 0;
+   begin
+      for I in 1 .. T.Document_Item_Count (W) loop
+         if T.Document_Item (W, I).Kind = Adi.Widget.Text_Item
+           and then Trim (To_String (T.Document_Item (W, I).Text_Content)) = Needle
+         then
+            N := N + 1;
+         end if;
+      end loop;
+      return N;
+   end Count_Text;
+
+   function Count_Starting (Needle : String) return Natural is
+      N : Natural := 0;
+   begin
+      for I in 1 .. T.Document_Item_Count (W) loop
+         declare
+            Text : constant String := Trim (To_String (T.Document_Item (W, I).Text_Content));
+         begin
+            if T.Document_Item (W, I).Kind = Adi.Widget.Text_Item
+              and then Text'Length >= Needle'Length
+              and then Text (Text'First .. Text'First + Needle'Length - 1) = Needle
+            then
+               N := N + 1;
+            end if;
+         end;
+      end loop;
+      return N;
+   end Count_Starting;
+
+   --  The leftmost text item's X on the row at Y, From or right of it.
+   function Row_Left (Y : Pixel_Type; From : Pixel_Type := 0.0) return Pixel_Type is
+      Left : Pixel_Type := Pixel_Type'Last;
+   begin
+      for I in 1 .. T.Document_Item_Count (W) loop
+         declare
+            It : constant Adi.Widget.Item := T.Document_Item (W, I);
+         begin
+            if It.Kind = Adi.Widget.Text_Item and then Near (It.Geometry.Y, Y)
+              and then It.Geometry.X >= From
+              and then Trim (To_String (It.Text_Content)) /= ""
+            then
+               Left := Pixel_Type'Min (Left, It.Geometry.X);
+            end if;
+         end;
+      end loop;
+      return Left;
+   end Row_Left;
+
+   --  Deep nesting and many controls: bounded and quick.
+   procedure Test_Bidi_Hostile is
+      use type Ada.Calendar.Time;
+      Deep  : Unbounded_String;
+      Start : Ada.Calendar.Time;
+      RLE_U : constant String := [Character'Val (16#E2#), Character'Val (16#80#), Character'Val (16#AB#)];
+      PDF_U : constant String := [Character'Val (16#E2#), Character'Val (16#80#), Character'Val (16#AC#)];
+   begin
+      Section ("bidi: hostile input");
+      Append (Deep, "<p dir=""rtl"">");
+      for I in 1 .. 300 loop
+         Append (Deep, (if I mod 2 = 0 then "<span dir=""rtl"">x" else "<bdo dir=""ltr"">" & Alef));
+      end loop;
+      Append (Deep, "<p>" & Bet);
+      for I in 1 .. 20_000 loop
+         Append (Deep, RLE_U & "a(");
+      end loop;
+      for I in 1 .. 20_000 loop
+         Append (Deep, PDF_U & ")");
+      end loop;
+      Start := Ada.Calendar.Clock;
+      Lay_Out (To_String (Deep));
+      Assert (Ada.Calendar.Clock - Start < 20.0, "nested isolates and 40,000 controls lay out quickly");
+      Assert (Count_Text ("x") = 150 and then Count_Text (Alef) = 150,
+              "every nested element's text is laid out");
+      Assert (Count_Starting (Bet) = 1 and then T.Document_Item_Count (W) < 2_000,
+              "the run of controls is laid out in a bounded number of pieces");
+
+      Section ("bidi: limits");
+      --  One word alternating directions: Max_Bidi_Run_Pieces pieces.
+      Deep := Null_Unbounded_String;
+      Append (Deep, "<p dir=""rtl"">");
+      for I in 1 .. 50_000 loop
+         Append (Deep, "a" & U ([16#5D0#]));
+      end loop;
+      Append (Deep, "</p>");
+      Start := Ada.Calendar.Clock;
+      Lay_Out (To_String (Deep));
+      Assert (Ada.Calendar.Clock - Start < 20.0, "a word of 100,000 level changes lays out quickly");
+      Assert (T.Document_Item_Count (W) <= HV.Max_Bidi_Run_Pieces + 10,
+              "in at most Max_Bidi_Run_Pieces pieces");
+
+      --  250 nested drawn boxes around words alternating directions: one
+      --  fragment each, but items kept at every level change.
+      Deep := Null_Unbounded_String;
+      Append (Deep, "<p dir=""rtl"" style=""white-space: nowrap"">");
+      for I in 1 .. 250 loop
+         Append (Deep, "<span style=""background-color: #ff0000"">");
+      end loop;
+      for I in 1 .. 2_000 loop
+         Append (Deep, "a " & Alef & " ");
+      end loop;
+      Append (Deep, "</p>");
+      Start := Ada.Calendar.Clock;
+      Lay_Out (To_String (Deep));
+      Assert (Ada.Calendar.Clock - Start < 30.0, "250 boxes over 4,000 level changes lay out quickly");
+      Assert (T.Document_Item_Count (W) <= 6_000 + 250 + HV.Max_Bidi_Line_Slots + 20,
+              "the line keeps at most Max_Bidi_Line_Slots items past each box's first");
+      Assert (HV.Statistics (W).Bidi_Undrawn = 0, "and draws every fragment");
+
+      --  20 times 250 nested boxes each split in two by reordering: past
+      --  Max_Bidi_Line_Slots the second fragments are not drawn.
+      Deep := Null_Unbounded_String;
+      Append (Deep, "<p style=""white-space: nowrap"">");
+      for K in 1 .. 20 loop
+         for I in 1 .. 250 loop
+            Append (Deep, "<span style=""background-color: #ff0000"">");
+         end loop;
+         Append (Deep, Bet & "1");
+         for I in 1 .. 250 loop
+            Append (Deep, "</span>");
+         end loop;
+         Append (Deep, "2 ");
+      end loop;
+      Append (Deep, "</p>");
+      Lay_Out (To_String (Deep));
+      Assert (T.Document_Item_Count (W) <= 20 * 250 + HV.Max_Bidi_Line_Slots + 200,
+              "split boxes keep at most Max_Bidi_Line_Slots items more");
+      Assert (HV.Statistics (W).Bidi_Undrawn > 0, "the fragments past it are not drawn, and counted");
+
+      --  250 nested embeddings broken 20,000 times: past
+      --  Max_Bidi_Block_Characters the block is laid out unreordered.
+      Deep := Null_Unbounded_String;
+      Append (Deep, "<p>");
+      for I in 1 .. 250 loop
+         Append (Deep, "<span style=""unicode-bidi: embed; direction: rtl"">");
+      end loop;
+      for I in 1 .. 20_000 loop
+         Append (Deep, "a<br>");
+      end loop;
+      Append (Deep, Alef & "</p>");
+      Start := Ada.Calendar.Clock;
+      Lay_Out (To_String (Deep));
+      Assert (Ada.Calendar.Clock - Start < 30.0, "250 embeddings over 20,000 breaks lay out quickly");
+      Assert (HV.Statistics (W).Bidi_Unordered = 1 and then HV.Statistics (W).Bidi_Blocks = 0,
+              "the block passes Max_Bidi_Block_Characters and is laid out unreordered");
+      Assert (Count_Text ("a") = 20_000, "all of it");
+
+      --  Fewer breaks fit: Max_Bidi_Reopened controls a break.
+      Deep := Null_Unbounded_String;
+      Append (Deep, "<p>");
+      for I in 1 .. 250 loop
+         Append (Deep, "<span style=""unicode-bidi: embed; direction: rtl"">");
+      end loop;
+      for I in 1 .. 2_000 loop
+         Append (Deep, "a<br>");
+      end loop;
+      Append (Deep, "</p>");
+      Lay_Out (To_String (Deep));
+      Assert (HV.Statistics (W).Bidi_Unordered = 0 and then HV.Statistics (W).Bidi_Blocks = 1,
+              "a break opens at most Max_Bidi_Reopened controls again");
+
+      Deep := Null_Unbounded_String;
+      Append (Deep, "<p>" & Alef & " ");
+      for I in 1 .. HV.Max_Bidi_Block_Characters / 8 + 1 loop
+         Append (Deep, "abcdefg ");
+      end loop;
+      Append (Deep, "</p><p>" & Bet & " xyz</p>");
+      Lay_Out (To_String (Deep));
+      Assert (HV.Statistics (W).Bidi_Unordered = 1 and then HV.Statistics (W).Bidi_Blocks = 1,
+              "a block past the cap is unreordered, the next one reordered");
+      Assert (Shaped_RTL (Bet) and then not Shaped_RTL ("xyz"), "the next one's runs by their levels");
+   end Test_Bidi_Hostile;
+
+   procedure Test_Bidi_Review is
+      Yellow : constant Color_Value := RGB (255, 255, 0);
+      PS     : constant String :=
+        [Character'Val (16#E2#), Character'Val (16#80#), Character'Val (16#A9#)];
+      Words  : Unbounded_String;
+      Plain  : array (1 .. 6) of Pixel_Type;
+   begin
+      Section ("bidi: markers and spacers");
+      Lay_Out ("<ul dir=""rtl"" style=""list-style-position: inside""><li>" & Alef & "</li></ul>");
+      Assert (Image_X (1) >= Right_Of (Alef) + 3.0,
+              "an inside marker keeps its gap on a reordered line");
+      Lay_Out ("<p dir=""rtl"">" & Alef & "<span style=""margin: 0px 20px""></span>" & Bet & "</p>");
+      Assert (Geometry_Of (Alef).X - Right_Of (Bet) >= 39.5,
+              "an empty inline element's margins keep their room");
+
+      Section ("bidi: paragraph separators in text");
+      Lay_Out ("<p style=""unicode-bidi: plaintext"">abc " & PS & Alef & " <img alt=""xyz""></p>");
+      Assert (Right_Of ("xyz") <= Geometry_Of (Alef).X + 0.5,
+              "a paragraph after a separator in the same text takes its own direction");
+
+      Section ("bidi: edges of a box reordering splits (CSS Writing Modes 3, 2.4.5)");
+      --  Logically its Hebrew comes first; visually its digit is leftmost.
+      Lay_Out ("<p><span style=""background-color: #ffff00; padding: 0px 2px 0px 10px"">"
+               & Bet & "1</span>2</p>");
+      declare
+         First  : constant Rectangle := Panel_Geometry (Yellow, 1);
+         Second : constant Rectangle := Panel_Geometry (Yellow, 2);
+         Left   : constant Rectangle := (if First.X < Second.X then First else Second);
+         Right  : constant Rectangle := (if First.X < Second.X then Second else First);
+      begin
+         Assert (Geometry_Of ("1").X < Geometry_Of ("2").X
+                   and then Geometry_Of ("2").X < Geometry_Of (Bet).X,
+                 "the box is split by the digit outside it");
+         Assert (Near (Left.X, Geometry_Of ("1").X - 10.0),
+                 "the left edges on the leftmost fragment, though not the logically first");
+         Assert (Near (Right.X + Right.Width, Right_Of (Bet) + 2.0)
+                   and then Near (Right.X, Geometry_Of (Bet).X),
+                 "the right edges on the rightmost, nothing at the split");
+      end;
+      --  An rtl box in an ltr parent: its edges by the parent's direction.
+      Lay_Out ("<p class=""he"">" & Gimel & " <span dir=""rtl"" style=""background-color: #ffff00;"
+               & " padding: 0px 2px 0px 10px"">" & Alef & " " & Bet & " " & Gimel & " " & Alef & " "
+               & Bet & " " & Gimel & " " & Alef & " " & Bet & " " & Gimel & " " & Alef & " " & Bet
+               & " " & Gimel & " " & Alef & " " & Bet & " " & Gimel & "</span></p>");
+      declare
+         First : constant Rectangle := Panel_Geometry (Yellow, 1);
+      begin
+         Assert (Panel_With (Yellow, 2) /= 0
+                   and then Panel_Geometry (Yellow, 2).Y > First.Y,
+                 "the box takes two lines");
+         Assert (Near (First.X, Row_Left (First.Y, First.X) - 10.0),
+                 "first line: the left padding, the parent being ltr");
+      end;
+
+      Section ("bidi: what stays as it was");
+      Lay_Out ("<p class=""lat"">one two three four five six</p>");
+      for K in 1 .. 6 loop
+         Plain (K) := Geometry_Of
+           ((case K is when 1 => "one", when 2 => "two", when 3 => "three",
+                       when 4 => "four", when 5 => "five", when others => "six")).X;
+      end loop;
+      Lay_Out ("<p class=""lat"">one two three four five six <span class=""he"">" & Alef & "</span></p>");
+      Assert (HV.Statistics (W).Bidi_Blocks = 1, "a block with a Hebrew word is reordered");
+      Assert ((for all K in 1 .. 6 =>
+                 Near (Plain (K), Geometry_Of
+                   ((case K is when 1 => "one", when 2 => "two", when 3 => "three",
+                               when 4 => "four", when 5 => "five", when others => "six")).X)),
+              "its Latin words where an unreordered block puts them");
+      Lay_Out ("<p class=""lat"">one two three four five six</p><p>" & Alef & "</p>");
+      Assert (HV.Statistics (W).Bidi_Blocks = 1
+                and then T.Document_Item (W, Text_Item ("one")).Shaping = Adi.Bidi.Shape_Default
+                and then Near (Plain (6), Geometry_Of ("six").X),
+              "an ltr block beside it is laid out as without one");
+
+      Section ("bidi: met during the layout");
+      Lay_Out ("<style>p.r { direction: rtl; }</style><p class=""r lat"">abc def!</p>");
+      Assert (Text_Item ("!") > 0 and then Right_Of ("!") <= Geometry_Of ("abc").X + 0.5,
+              "a style giving direction: rtl lays out again, reordered");
+      Lay_Out ("<style>p.g::after { content: ' " & Alef & " " & Bet & "'; }</style>"
+               & "<p class=""g lat"">abc</p>");
+      Assert (Right_Of (Bet) <= Geometry_Of (Alef).X + 0.5 and then Right_Of ("abc") < Geometry_Of (Bet).X,
+              "generated right-to-left text lays out again, reordered");
+
+      Section ("bidi: bytes and white space");
+      Lay_Out ("<p dir=""rtl"">" & U ([16#E9#]) & "t" & [Character'Val (16#FF#), Character'Val (16#C3#)]
+               & "x " & Alef & " " & U ([16#3B1#, 16#3B2#]) & "</p>");
+      Assert (Near (Right_Of (Alef), Width - 0.0) or else Right_Of (Alef) > Geometry_Of (U ([16#3B1#, 16#3B2#])).X,
+              "multi-byte and invalid UTF-8 in a reordered block");
+      Lay_Out ("<pre dir=""rtl"" class=""he"">" & Alef & " abc" & ASCII.LF & Bet & " def</pre>");
+      Assert (Right_Of ("abc") <= Geometry_Of (Alef).X + 0.5 and then Right_Of ("def") <= Geometry_Of (Bet).X + 0.5
+                and then Geometry_Of (Bet).Y > Geometry_Of (Alef).Y,
+              "pre: each line a paragraph of its own");
+      Lay_Out ("<p dir=""rtl"" class=""he"" style=""white-space: pre-wrap"">" & Alef & "  abc" & ASCII.LF
+               & Bet & " def</p>");
+      Assert (Right_Of ("abc") <= Geometry_Of (Alef).X + 0.5 and then Geometry_Of (Bet).Y > Geometry_Of (Alef).Y,
+              "pre-wrap");
+      Lay_Out ("<p dir=""rtl"" class=""he"" style=""white-space: pre-line"">" & Alef & "   abc" & ASCII.LF
+               & Bet & " def</p>");
+      Assert (Right_Of ("abc") <= Geometry_Of (Alef).X + 0.5 and then Right_Of ("def") <= Geometry_Of (Bet).X + 0.5
+                and then Geometry_Of (Bet).Y > Geometry_Of (Alef).Y,
+              "pre-line");
+
+      Section ("bidi: an image is U+FFFC");
+      Lay_Out ("<p dir=""rtl"">" & Alef & " <img style=""width: 20px; height: 10px""> <span class=""lat"">abc</span></p>");
+      Assert (Right_Of ("abc") <= Image_X (1) + 0.5 and then Image_X (1) + 20.0 <= Geometry_Of (Alef).X + 0.5,
+              "a neutral between the Hebrew and the Latin, at the paragraph's level");
+
+      Section ("bidi: random boxes keep enough items");
+      declare
+         Seed : Long_Long_Integer := 12345;
+         function Next return Natural is
+         begin
+            Seed := (Seed * 1_103_515_245 + 12_345) mod 2 ** 31;
+            return Natural (Seed / 65_536);
+         end Next;
+         Undrawn : Natural := 0;
+      begin
+         for Doc in 1 .. 300 loop
+            Words := Null_Unbounded_String;
+            Append (Words, (case Next mod 4 is
+                               when 0 => "<p dir=""rtl"">",
+                               when 1 => "<p>",
+                               when 2 => "<p dir=""rtl"" style=""white-space: pre-wrap"">",
+                               when others => "<p style=""white-space: pre-wrap"">"));
+            declare
+               Open : Natural := 0;
+            begin
+               for K in 1 .. 40 loop
+                  case Next mod 8 is
+                     when 0 =>
+                        if Open < 6 then
+                           Append (Words, "<span style=""background-color: #00ff00; padding: 0px 2px"">");
+                           Open := Open + 1;
+                        end if;
+                     when 7 =>
+                        if Open < 6 then
+                           Append (Words, (if Next mod 2 = 0
+                                           then "<span dir=""rtl"" style=""border: 1px solid red"">"
+                                           else "<span dir=""ltr"" style=""background-color: #0000ff"">"));
+                           Open := Open + 1;
+                        end if;
+                     when 1 =>
+                        if Open > 0 then
+                           Append (Words, "</span>");
+                           Open := Open - 1;
+                        end if;
+                     when 2 => Append (Words, Alef & " ");
+                     when 3 => Append (Words, "abc ");
+                     when 4 => Append (Words, "12 ");
+                     when 5 => Append (Words, Bet & "x" & Gimel);
+                     when others => Append (Words, "(" & Alef & ") ");
+                  end case;
+               end loop;
+            end;
+            Append (Words, "</p>");
+            Lay_Out (To_String (Words));
+            Undrawn := Undrawn + HV.Statistics (W).Bidi_Undrawn;
+         end loop;
+         Assert (Undrawn = 0, "no fragment of 300 random documents is left without an item");
+      end;
+   end Test_Bidi_Review;
 
    Regular : Adi.CSS_Styles.Font_Handle;
 begin
@@ -416,6 +910,10 @@ begin
    Test_Blocks;
    Test_Inline_Boxes;
    Test_More_Rtl;
+   Test_Bidi;
+   Test_Bidi_Boxes;
+   Test_Bidi_Hostile;
+   Test_Bidi_Review;
 
    Finish;
 end Html_View_Rtl_Test;

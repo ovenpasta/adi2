@@ -338,6 +338,13 @@ package Adi.Font is
    function Measure_Text (Attrs   : Font_Attributes;
                           Content : String) return Size_2D;
 
+   --  As Measure_Text, shaped right-to-left when RTL, else left-to-right,
+   --  rather than as the shaper guesses: through a text object of its
+   --  own, the font's direction left alone.
+   function Measure_Text (Attrs   : Font_Attributes;
+                          Content : String;
+                          RTL     : Boolean) return Size_2D;
+
    function Measure_Text_Wrapped (Handle     : Font_Handle;
                                   Content    : String;
                                   Font_Size  : Float;

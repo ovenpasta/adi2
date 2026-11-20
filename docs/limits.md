@@ -51,6 +51,17 @@ it whole.
 | `Max_Grid_Columns` | 1,024 | a grid's columns | read as it |
 | `Max_Attribute_Value` | 10⁷ | a presentational attribute's length (`width`, `cellpadding`, `hspace`, ...) | read as it |
 | `Max_Legacy_Color_Length` | 128 | characters of a legacy colour value (`bgcolor`, `color`, ...) read past its named and `#rgb` forms | ignored |
+| `Max_Bidi_Block_Characters` | 2¹⁹ | characters one block's paragraphs hand the bidi algorithm, `unicode-bidi` controls among them (some 70 bytes each while resolved) | the block is laid out unreordered |
+| `Max_Bidi_Reopened` | `Adi.Bidi.Algorithm.Max_Depth` | controls of the elements open at a paragraph break opened again after it | the deeper ones' are left out, with their closing ones |
+| `Max_Bidi_Run_Pieces` | 256 | pieces a text run is split into where its levels change | the last piece takes the rest at its first character's level |
+| `Max_Bidi_Line_Slots` | 1,024 | items a reordered line keeps for inline box fragments past each box's first | none more kept; a fragment without one is not drawn |
+
+## `Adi.Bidi.Algorithm`
+
+| Constant | Value | Bounds | Past it |
+|----------|-------|--------|---------|
+| `Max_Depth` | 125 | explicit embeddings, overrides and isolates one inside another (UAX #9 BD2) | overflows: the level stays |
+| `Max_Bracket_Depth` | 63 | opening brackets waiting for their pair (UAX #9 BD16) | the rest of the isolating run sequence pairs no brackets |
 
 ## `Adi.CSS_Calc`
 

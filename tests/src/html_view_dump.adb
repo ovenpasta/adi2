@@ -3,6 +3,7 @@ pragma Ada_2022;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 
+with Adi.Bidi;
 with Adi.CSS_Styles;
 with Adi.Image;
 with Adi.Resolved_Styles;
@@ -35,7 +36,8 @@ package body Html_View_Dump is
          & Px_Image (R.Width) & "x" & Px_Image (R.Height));
 
    --  A text item's direction and unicode-bidi where they are not the
-   --  initial ones.
+   --  initial ones, and the direction it is shaped in when it has one of
+   --  its own.
    function Direction_Note (It : Item) return String is
       use Adi.CSS_Styles;
    begin
@@ -47,7 +49,11 @@ package body Html_View_Dump is
       begin
          return (if S.Direction = Dir_RTL then " rtl" else "")
            & (if S.Unicode_Bidi = Bidi_Normal then ""
-              else " bidi=" & Unicode_Bidi_Value'Image (S.Unicode_Bidi));
+              else " bidi=" & Unicode_Bidi_Value'Image (S.Unicode_Bidi))
+           & (case It.Shaping is
+                 when Adi.Bidi.Shape_Default => "",
+                 when Adi.Bidi.Shape_LTR     => " shape=ltr",
+                 when Adi.Bidi.Shape_RTL     => " shape=rtl");
       end;
    end Direction_Note;
 

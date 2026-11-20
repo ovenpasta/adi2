@@ -10,6 +10,7 @@ with Adi.Core;              use Adi.Core;
 with Adi.Widget_Styles;     use Adi.Widget_Styles;
 with Adi.CSS_Styles;        use Adi.CSS_Styles;
 with Adi.Animation;         use Adi.Animation;
+with Adi.Bidi;
 with Adi.Resolved_Styles;   use Adi.Resolved_Styles;
 with Adi.Widget_Properties;
 with Adi.Font;
@@ -154,6 +155,9 @@ package Adi.Widget is
       Wrap_Text      : Boolean := True;
       Text_Offset_X  : Pixel_Type := 0.0;
       Text_Offset_Y  : Pixel_Type := 0.0;
+      --  The direction it is shaped in, when its owner decides it (the
+      --  HTML view's bidi runs); Shape_Default leaves it to its style.
+      Shaping        : Adi.Bidi.Shaping := Adi.Bidi.Shape_Default;
 
       --  Image_Item fields (unused by other kinds)
       Image_Source   : Image_Handle := Null_Image_Handle;

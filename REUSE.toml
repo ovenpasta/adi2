@@ -59,6 +59,14 @@ precedence = "aggregate"
 SPDX-FileCopyrightText = ["1997-2025 Sam Lantinga <slouken@libsdl.org>", "2026 Aldo Nicolas Bruno"]
 SPDX-License-Identifier = "Zlib"
 
+#  bidi_to_ada.py output: the Unicode Character Database's bidi classes
+#  and paired brackets as an Ada table.
+[[annotations]]
+path = "src/adi-bidi_data.ads"
+precedence = "override"
+SPDX-FileCopyrightText = ["2026 Aldo Nicolas Bruno", "1991-2026 Unicode, Inc."]
+SPDX-License-Identifier = "Apache-2.0 AND Unicode-3.0"
+
 #  ---- vendor/json-ada ----
 
 [[annotations]]

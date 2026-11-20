@@ -530,21 +530,25 @@ A corner longhand takes one length.
 
 #### Right-to-left text
 
-`direction: rtl` lays a box out from the right; there is no bidi
-reordering yet. A run of text — a widget's text item, a word in the HTML
-view — is shaped as one run (SDL_ttf over HarfBuzz) in the direction
-`Adi.Bidi` gives it: in an `rtl` box, by its first strong character
-(right-to-left for Hebrew, Arabic, Syriac, Thaana, NKo and the other
-right-to-left scripts, left-to-right for other letters), left-to-right
-for digits with no letter, and right-to-left for punctuation alone; in an
-`ltr` box SDL_ttf guesses from the script, as it always did. So Hebrew
-and Arabic words come out right-to-left, Arabic joined, and Latin words
-and numbers inside them keep their order. What is not right yet: a run
-mixing directions keeps one order (`שנת 2024` as one run reverses the
-digits), and consecutive left-to-right words in a right-to-left line are
-placed right to left. `unicode-bidi: bidi-override` and
-`isolate-override` shape every run in the box's direction whatever it
-holds; the other values are stored and read as `normal`.
+`direction: rtl` lays a box out from the right. In the HTML view, mixed
+text is ordered by the Unicode Bidirectional Algorithm (`Adi.Bidi.Algorithm`,
+UAX #9): numbers and Latin words inside Hebrew or Arabic keep their
+order, an `ltr` span in an `rtl` line reads left to right and the
+reverse, and `unicode-bidi` (`embed`, `isolate`, `bidi-override`,
+`isolate-override`, `plaintext`) acts as CSS Writing Modes 3 says (see
+`docs/html_view_spec.md`, Direction). Each piece of a line at one level
+is shaped (SDL_ttf over HarfBuzz) in that level's direction; HarfBuzz
+mirrors brackets in right-to-left pieces.
+
+A widget's text item is shaped as one run in the direction `Adi.Bidi`
+gives it: in an `rtl` box, by its first strong character (bidi class R
+or AL right-to-left, L left-to-right), left-to-right for digits with no
+letter, and right-to-left for punctuation alone; in an `ltr` box SDL_ttf
+guesses from the script. A widget's text mixing directions is not
+reordered: `שנת 2024` as one item reverses the digits.
+`unicode-bidi: bidi-override` and `isolate-override` shape a widget's
+text in its box's direction whatever it holds; the other values read as
+`normal` there.
 
 Widgets with `direction: rtl`: a label's or button's text takes `start`
 as the right and its icon (a check or radio indicator among them) goes

@@ -6039,16 +6039,17 @@ package body Adi.Widget is
          It.Cached_Text_String := It.Text_Content;
       end if;
 
-      --  One run in the direction its box and first strong character
-      --  give. In an ltr box that is INVALID, the shaper's guess, which a
-      --  text never given another already has: SDL_ttf returns at once.
-      --  SDL_ttf built without HarfBuzz refuses rtl, and the text keeps
-      --  the font's direction.
+      --  One run in the direction its owner gave it, else its box and
+      --  first strong character give. In an ltr box that is INVALID, the
+      --  shaper's guess, which a text never given another already has:
+      --  SDL_ttf returns at once. SDL_ttf built without HarfBuzz refuses
+      --  rtl, and the text keeps the font's direction.
       if not Boolean
         (TTF_SetTextDirection
            (Text_Obj,
-            (case Adi.Bidi.Shaping_Direction
-                    (Content, Style.Direction, Style.Unicode_Bidi) is
+            (case (if Adi.Bidi."/=" (It.Shaping, Adi.Bidi.Shape_Default) then It.Shaping
+                   else Adi.Bidi.Shaping_Direction
+                          (Content, Style.Direction, Style.Unicode_Bidi)) is
                 when Adi.Bidi.Shape_Default => TTF_DIRECTION_INVALID,
                 when Adi.Bidi.Shape_LTR     => TTF_DIRECTION_LTR,
                 when Adi.Bidi.Shape_RTL     => TTF_DIRECTION_RTL)))

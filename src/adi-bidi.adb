@@ -3,54 +3,24 @@
 
 pragma Ada_2022;
 
+with Adi.Bidi.Algorithm;
+with Adi.Bidi_Data; use type Adi.Bidi_Data.Bidi_Class;
+
 package body Adi.Bidi is
 
    function Is_Digit (Code : Natural) return Boolean is
      (Code in 16#30# .. 16#39# | 16#660# .. 16#669# | 16#6F0# .. 16#6F9#);
 
-   --  In the right-to-left blocks but not strong: Arabic number signs
-   --  and separators (AN, CS), and the ornate parentheses (ON).
-   function Is_RTL_Weak (Code : Natural) return Boolean is
-     (Code in 16#600# .. 16#605# | 16#60C# | 16#66B# .. 16#66C# | 16#8E2#
-              | 16#FD3E# .. 16#FD3F#);
+   function Class (Code : Natural) return Adi.Bidi_Data.Bidi_Class is
+     (if Code > 16#10FFFF# then Adi.Bidi_Data.ON
+      else Adi.Bidi.Algorithm.Class_Of (Adi.Bidi_Data.Code_Point (Code)));
 
    function Is_RTL (Code : Natural) return Boolean is
-     (Code = 16#200F#
-      or else ((Code in 16#0590# .. 16#08FF# | 16#FB1D# .. 16#FDFF# | 16#FE70# .. 16#FEFE#)
-               and then not Is_Digit (Code) and then not Is_RTL_Weak (Code))
-      or else Code in 16#1_0800# .. 16#1_0FFF#
-      or else Code in 16#1_E800# .. 16#1_EFFF#);
+     (Class (Code) in Adi.Bidi_Data.R | Adi.Bidi_Data.AL);
 
    function Is_LTR (Code : Natural) return Boolean is
-   begin
-      if Code = 16#200E#
-        or else Code in Character'Pos ('A') .. Character'Pos ('Z')
-        or else Code in Character'Pos ('a') .. Character'Pos ('z')
-        or else Code in 16#AA# | 16#B5# | 16#BA#
-      then
-         return True;
-      end if;
-      return Code >= 16#C0#
-        and then Code not in 16#D7# | 16#F7#
-        and then Code not in 16#0300# .. 16#036F#
-        and then Code not in 16#1AB0# .. 16#1AFF#
-        and then Code not in 16#1DC0# .. 16#1DFF#
-        and then Code not in 16#2000# .. 16#2BFF#
-        and then Code not in 16#2E00# .. 16#2E7F#
-        and then Code not in 16#3000# .. 16#303F#
-        and then Code not in 16#D800# .. 16#DFFF#
-        and then Code not in 16#FE00# .. 16#FE6F#
-        and then Code not in 16#FF00# .. 16#FF20#
-        and then Code not in 16#FFF0# .. 16#FFFF#
-        and then Code not in 16#1_F000# .. 16#1_FAFF#
-        and then Code not in 16#E_0000# .. 16#E_007F#
-        and then not Is_RTL (Code)
-        and then not Is_RTL_Weak (Code)
-        and then not Is_Digit (Code);
-   end Is_LTR;
+     (Class (Code) = Adi.Bidi_Data.L);
 
-   --  The code point at Text (I) and the bytes it takes; an invalid
-   --  sequence is one byte standing for no character.
    procedure Decode
      (Text : String; I : Positive; Code : out Natural; Size : out Positive)
    is

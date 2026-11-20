@@ -268,6 +268,15 @@ package Adi.SDL.TTF.TextEngine is
            Convention    => C,
            External_Name => "TTF_GetTextDirection";
 
+   --  The size of the text as laid out, wrapped if it wraps.
+   function TTF_GetTextSize
+      (text : TTF_Text_Access;
+       w    : access int;
+       h    : access int) return C_bool
+      with Import        => True,
+           Convention    => C,
+           External_Name => "TTF_GetTextSize";
+
    ----------------------------------------------------------------------------
    -- Text Rendering
    ----------------------------------------------------------------------------

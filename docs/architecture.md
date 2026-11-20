@@ -285,10 +285,16 @@ opened later and landing on the recycled address reads a stale line skip.
 - Converts logical lines to visual rows with style-aware wrapping
 - Caret/point mapping helpers, column-to-pixel offset
 
-**Adi.Bidi** (`adi-bidi.ads`): Text direction without bidi reordering.
-- Strong direction of a character by script ranges, a text's first strong character
+**Adi.Bidi** (`adi-bidi.ads`): Text direction.
+- Strong direction of a character by its Unicode bidi class, a text's first strong character
 - The direction a run is shaped in (`Shaping_Direction`), handed to SDL_ttf per `TTF_Text`, never set on a shared font
 - `text-align` `start`/`end` made physical for a direction
+
+**Adi.Bidi.Algorithm** (`adi-bidi-algorithm.ads`): The Unicode Bidirectional Algorithm (UAX #9).
+- Levels of a paragraph of code points or bidi classes (P2-P3 or given, X1-X10, W1-W7, N0-N2, I1-I2); per line, white space reset (L1) and visual order (L2)
+- Linear in the paragraph, on the heap, iterative; explicit depth 125, bracket stack 63
+- Classes and paired brackets from `Adi.Bidi_Data`, generated from the Unicode Character Database (`DerivedBidiClass.txt`, `BidiBrackets.txt`, `UnicodeData.txt` of one version, fetched by hand) by `tools/bidi_to_ada.py --version <v> <files> src/adi-bidi_data.ads`, which records the sources and dates in the table's header
+- Conformance: `tests/src/bidi_test.adb` runs `BidiTest.txt` and `BidiCharacterTest.txt` when `ADI_UNICODE_TESTS` names a directory holding them ([build](build.md#unicode-conformance-files)); all cases of both pass
 
 **Adi.Layout_Util** (`adi-layout_util.ads`): Layout algorithms.
 - Box model, edge/border extraction, alignment

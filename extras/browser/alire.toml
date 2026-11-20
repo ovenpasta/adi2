@@ -23,4 +23,4 @@ aht = "~0.1.0-dev"
 #  Neither is in the community index yet.
 [[pins]]
 adi2 = { path = "../.." }
-aht = { url = "https://github.com/ovenpasta/aht.git", commit = "080dd3769634d5443f2d25233674e809034d6ba1" }
+aht = { url = "https://github.com/ovenpasta/aht.git", commit = "dfa227eb9a7c864906b3366a37457c2af18795c6" }

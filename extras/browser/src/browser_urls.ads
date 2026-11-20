@@ -173,8 +173,8 @@ package Browser_URLs is
 
    --  Whether an AHT transport error's message is of a host name's
    --  lookup, failed or timed out. AHT says so only in its message:
-   --  AHT.Transport.TCP.Connect (src/aht-transport-tcp.adb, AHT commit
-   --  5500b75d, extras/browser/alire.toml) raises Transport_Error with
+   --  AHT.Transport.TCP.Connect (src/aht-transport-tcp.adb of the AHT
+   --  pinned in extras/browser/alire.toml) raises Transport_Error with
    --  "...: DNS lookup failed" and Timeout_Error with "...: DNS lookup
    --  did not answer within ...", over https too: the TLS transports
    --  let what TCP.Connect raises through.

@@ -21,4 +21,11 @@ package body Adi.Widget.Html_View.Layout_Types is
       end if;
    end Release;
 
+   overriding procedure Finalize (H : in out Context_Holder) is
+      procedure Free is new Ada.Unchecked_Deallocation
+        (Layout_Context, Layout_Context_Access);
+   begin
+      Free (H.Context);
+   end Finalize;
+
 end Adi.Widget.Html_View.Layout_Types;

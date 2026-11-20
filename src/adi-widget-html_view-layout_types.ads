@@ -3,6 +3,7 @@
 
 pragma Ada_2022;
 
+with Ada.Finalization;
 with Ada.Unchecked_Deallocation;
 with Adi.Bidi_Data;
 with Adi.Capped;
@@ -10,6 +11,7 @@ with Adi.Heap_Arrays;
 with Adi.HTML_Floats;
 with Adi.Layout_Util;       use Adi.Layout_Util;
 with Adi.Widget.Html_View.Bidi_Prep;   use Adi.Widget.Html_View.Bidi_Prep;
+with Adi.Widget.Html_View.Metrics;     use Adi.Widget.Html_View.Metrics;
 
 --  Layout_Document's types, at library level rather than in its frame,
 --  where an instance or an access type would hold its dispatch tables.
@@ -696,5 +698,67 @@ private package Adi.Widget.Html_View.Layout_Types is
 
    procedure Free is new Ada.Unchecked_Deallocation
      (Element_State, Element_State_Access);
+
+   --  Layout_Document's locals, on the heap so its frame stays small;
+   --  each is described where Layout_Document renames it. Those it
+   --  computes from the view are set as it starts. Block_Def_H stays in
+   --  its frame: renamed from here, it grows Lay_Out_Float's frame, which
+   --  is on the recursion over the page's nesting.
+   type Layout_Context is record
+      Text_Part_Style       : Resolved_Style;
+      Content               : Rectangle := (0.0, 0.0, 0.0, 0.0);
+      Root_Font_Px          : Pixel_Type := 0.0;
+      Document_Rules        : Style_Rules;
+      Document_Style        : Resolved_Style;
+      Canvas_Index          : Natural := 0;
+      Canvas_Body           : Natural := 0;
+      Flow_Items            : Natural := 0;
+      List_Stack            : List_Context_Vectors.Vector;
+      Flow                  : Flow_State;
+      Link_Node             : Natural := 0;
+      Block_Min_H           : Pixel_Type := 0.0;
+      Absolutes             : Absolute_Vectors.Vector;
+      Float_Ranges          : Item_Range_Vectors.Vector;
+      Absolute_Ranges       : Item_Range_Vectors.Vector;
+      Captionless           : Natural := 0;
+      Containing            : Containing_Vectors.Vector;
+      Open_Containing       : Node_Index_Vectors.Vector;
+      Clips                 : Clip_Vectors.Vector;
+      Masked                : Node_Index_Vectors.Vector;
+      Open_Clip             : Natural := 0;
+      Shifts                : Shift_Vectors.Vector;
+      Open_Shift            : Natural := 0;
+      Rel_DX, Rel_DY        : Pixel_Type := 0.0;
+      Bidi_Gate             : Boolean := False;
+      Bidi_Nodes            : Bidi_Node_Vectors.Vector;
+      Bidi_Store            : Level_Byte_Vectors.Vector;
+      Bidi_Source           : Natural := 0;
+      Placing_Inside_Marker : Boolean := False;
+      Last_Run_Style        : Resolved_Style;
+      Last_Run_Handle       : Resolved_Handle;
+      Last_Run_Valid        : Boolean := False;
+      Last_Panel_Style      : Resolved_Style;
+      Last_Panel_Handle     : Resolved_Handle;
+      Last_Panel_Valid      : Boolean := False;
+      Item_Style            : Style_Ref;
+      Item_Style_For        : Natural := 0;
+      Last_Line_Key         : Line_Key;
+      Last_Line             : Line_Metrics;
+      Last_Line_Valid       : Boolean := False;
+      Placing_Marker        : Boolean := False;
+      Sourced_Absolutes     : Node_Index_Vectors.Vector;
+      Sourced_Contents      : Boolean := False;
+      Unloaded_Images       : Source_Vectors.Vector;
+   end record;
+
+   type Layout_Context_Access is access Layout_Context;
+
+   --  A layout's context, freed when the holder goes: on every exit from
+   --  Layout_Document, an exception's included.
+   type Context_Holder is new Ada.Finalization.Limited_Controlled with record
+      Context : Layout_Context_Access := new Layout_Context;
+   end record;
+
+   overriding procedure Finalize (H : in out Context_Holder);
 
 end Adi.Widget.Html_View.Layout_Types;

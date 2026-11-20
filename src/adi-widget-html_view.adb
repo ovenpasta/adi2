@@ -82,85 +82,80 @@ package body Adi.Widget.Html_View is
      (Self : in out Html_View; Result : out Document_Layout) is
       Main_Style       : Resolved_Style renames
         Ref (Get_Resolved_Part_Handle (Self, Main_Part)).all;
+      --  The locals below, on the heap; renamed where they were declared.
+      Holder : Context_Holder;
+      C      : Layout_Context renames Holder.Context.all;
       --  Copied: read again 1400+ lines down, well past any call this
       --  function makes in between.
       --  What the document inherits from the widget. The widget's own
       --  opacity and visibility are its own, drawn by its renderer, and
       --  not the page's to inherit.
-      Text_Part_Style : constant Resolved_Style :=
-        (Get_Resolved_Part_Style (Self, Text_Part)
-         with delta Opacity => Opacity_Opaque, Visibility => Visibility_Visible);
-      Content          : constant Rectangle := Content_Box (Self.Geometry, Main_Style);
-      Root_Font_Px     : constant Pixel_Type :=
-        Pixel_Type'Max
-          (1.0,
-           Html_Root_Font_Size_Px
-             (Self.Root_Font_Size,
-              Self.Content_Scale,
-              Content.Width,
-              Content.Height));
+      Text_Part_Style : Resolved_Style renames C.Text_Part_Style;
+      Content          : Rectangle renames C.Content;
+      Root_Font_Px     : Pixel_Type renames C.Root_Font_Px;
 
-      Document_Rules   : Style_Rules := Tag_Default_Style ("body");
-      Document_Style   : Resolved_Style;
+      Document_Rules   : Style_Rules renames C.Document_Rules;
+      Document_Style   : Resolved_Style renames C.Document_Style;
       --  The item painting body's background over the canvas, or 0.
-      Canvas_Index     : Natural := 0;
+      Canvas_Index     : Natural renames C.Canvas_Index;
       --  The body element whose background the canvas took, or 0: its
       --  own box paints none.
-      Canvas_Body      : Natural := 0;
-      Flow_Items       : Natural := 0;
+      Canvas_Body      : Natural renames C.Canvas_Body;
+      Flow_Items       : Natural renames C.Flow_Items;
 
-      List_Stack : List_Context_Vectors.Vector;
+      List_Stack : List_Context_Vectors.Vector renames C.List_Stack;
 
-      Flow : Flow_State := (Block_Right => Content.Width, others => <>);
+      Flow : Flow_State renames C.Flow;
 
       --  The a element whose content is being laid out, or 0.
-      Link_Node : Natural := 0;
+      Link_Node : Natural renames C.Link_Node;
 
       --  The content height of the innermost block with a declared one,
       --  what a percentage height is of; negative while that is auto.
       Block_Def_H : Pixel_Type := -1.0;
       --  The content height the innermost block's min-height asks for, 0
       --  for none: what a flex container lays its lines out in, at least.
-      Block_Min_H : Pixel_Type := 0.0;
+      Block_Min_H : Pixel_Type renames C.Block_Min_H;
 
-      Absolutes : Absolute_Vectors.Vector;
+      Absolutes : Absolute_Vectors.Vector renames C.Absolutes;
 
       --  Each float's items.
-      Float_Ranges : Item_Range_Vectors.Vector;
+      Float_Ranges : Item_Range_Vectors.Vector renames C.Float_Ranges;
       --  The items each absolute added, laid out after the flow: the
       --  floats inside one paint above the rest of it.
-      Absolute_Ranges : Item_Range_Vectors.Vector;
+      Absolute_Ranges : Item_Range_Vectors.Vector renames C.Absolute_Ranges;
       --  The table whose widest content is being measured, whose
       --  captions that measure passes over; 0 for none.
-      Captionless : Natural := 0;
+      Captionless : Natural renames C.Captionless;
       --  The positioned blocks, and the ones open around the flow,
       --  innermost last.
-      Containing      : Containing_Vectors.Vector;
-      Open_Containing : Node_Index_Vectors.Vector;
+      Containing      : Containing_Vectors.Vector renames C.Containing;
+      Open_Containing : Node_Index_Vectors.Vector renames C.Open_Containing;
 
-      Clips : Clip_Vectors.Vector;
+      Clips : Clip_Vectors.Vector renames C.Clips;
 
       --  Panels of elements with a mask-image, each followed by the
       --  item its mask is drawn in, filled once the layout is final.
-      Masked : Node_Index_Vectors.Vector;
+      Masked : Node_Index_Vectors.Vector renames C.Masked;
       --  The innermost clip open around the flow, or 0.
-      Open_Clip : Natural := 0;
+      Open_Clip : Natural renames C.Open_Clip;
 
-      Shifts : Shift_Vectors.Vector;
+      Shifts : Shift_Vectors.Vector renames C.Shifts;
       --  The innermost open entry, or 0.
-      Open_Shift : Natural := 0;
-      Rel_DX, Rel_DY : Pixel_Type := 0.0;
+      Open_Shift : Natural renames C.Open_Shift;
+      Rel_DX : Pixel_Type renames C.Rel_DX;
+      Rel_DY : Pixel_Type renames C.Rel_DY;
 
       --  Bidi: the document may hold what needs reordering; the levels of
       --  the text nodes and atomic inlines whose blocks Prepare_Bidi read;
       --  the text node being laid out, 0 for none.
-      Bidi_Gate   : constant Boolean := Bidi_Possible (Self);
-      Bidi_Nodes  : Bidi_Node_Vectors.Vector;
-      Bidi_Store  : Level_Byte_Vectors.Vector;
-      Bidi_Source : Natural := 0;
+      Bidi_Gate   : Boolean renames C.Bidi_Gate;
+      Bidi_Nodes  : Bidi_Node_Vectors.Vector renames C.Bidi_Nodes;
+      Bidi_Store  : Level_Byte_Vectors.Vector renames C.Bidi_Store;
+      Bidi_Source : Natural renames C.Bidi_Source;
       --  An inside list marker is being added: one run at the paragraph's
       --  level, shaped as it is.
-      Placing_Inside_Marker : Boolean := False;
+      Placing_Inside_Marker : Boolean renames C.Placing_Inside_Marker;
 
       --  The level Bidi_Store holds for byte Byte of node Node's text, its
       --  paragraph's level in Para; -1 when it holds none.
@@ -259,26 +254,26 @@ package body Adi.Widget.Html_View is
       Line_Runs    : Line_Run_Vectors.Vector renames Flow.Line_Runs;
       --  The style the last text run was drawn in, and its handle: the
       --  runs of one element share it, and interning hashes all of it.
-      Last_Run_Style  : Resolved_Style;
-      Last_Run_Handle : Resolved_Handle;
-      Last_Run_Valid  : Boolean := False;
+      Last_Run_Style  : Resolved_Style renames C.Last_Run_Style;
+      Last_Run_Handle : Resolved_Handle renames C.Last_Run_Handle;
+      Last_Run_Valid  : Boolean renames C.Last_Run_Valid;
 
       --  Likewise the last block's panel: siblings are often styled
       --  alike, and each is laid out again by every measurement.
-      Last_Panel_Style  : Resolved_Style;
-      Last_Panel_Handle : Resolved_Handle;
-      Last_Panel_Valid  : Boolean := False;
+      Last_Panel_Style  : Resolved_Style renames C.Last_Panel_Style;
+      Last_Panel_Handle : Resolved_Handle renames C.Last_Panel_Handle;
+      Last_Panel_Valid  : Boolean renames C.Last_Panel_Valid;
       --  The style a flex or grid item was measured with, and the item,
       --  while it is laid out as one: its Begin_Element takes it rather
       --  than resolving it again. 0 for none.
-      Item_Style     : Style_Ref;
-      Item_Style_For : Natural := 0;
+      Item_Style     : Style_Ref renames C.Item_Style;
+      Item_Style_For : Natural renames C.Item_Style_For;
 
       --  Measure_Line in this layout, whose other inputs it holds still,
       --  and the last line it gave: blocks and runs alike repeat a face.
-      Last_Line_Key   : Line_Key;
-      Last_Line       : Line_Metrics;
-      Last_Line_Valid : Boolean := False;
+      Last_Line_Key   : Line_Key renames C.Last_Line_Key;
+      Last_Line       : Line_Metrics renames C.Last_Line;
+      Last_Line_Valid : Boolean renames C.Last_Line_Valid;
 
       function Line_Of (Style : Resolved_Style) return Line_Metrics is
          Key : constant Line_Key := Line_Key_Of (Style);
@@ -831,7 +826,7 @@ package body Adi.Widget.Html_View is
 
       --  An outside marker is being placed: beside the line, never
       --  wrapping it.
-      Placing_Marker : Boolean := False;
+      Placing_Marker : Boolean renames C.Placing_Marker;
 
       procedure Add_Outside_Marker_Run
         (Marker       : List_Marker_Run;
@@ -3388,8 +3383,8 @@ package body Adi.Widget.Html_View is
       --  among its container's own, in order, each as its index and then
       --  1 when it is fixed, else 0; and whether it met an element of
       --  display: contents, whose own it leaves out.
-      Sourced_Absolutes : Node_Index_Vectors.Vector;
-      Sourced_Contents  : Boolean := False;
+      Sourced_Absolutes : Node_Index_Vectors.Vector renames C.Sourced_Absolutes;
+      Sourced_Contents  : Boolean renames C.Sourced_Contents;
 
       --  The items of a flex or grid container: its element children,
       --  and runs of its other children holding text. An element of
@@ -3665,7 +3660,7 @@ package body Adi.Widget.Html_View is
 
       --  Images laid out before they loaded, so a measurement can tell
       --  which it holds.
-      Unloaded_Images : Source_Vectors.Vector;
+      Unloaded_Images : Source_Vectors.Vector renames C.Unloaded_Images;
 
       function First_Node (Parent : Node; Src : Item_Source) return Positive is
         (if Src.Element > 0 then Src.Element
@@ -6776,6 +6771,22 @@ package body Adi.Widget.Html_View is
          end loop;
       end Apply_Shifts;
    begin
+      Text_Part_Style :=
+        (Get_Resolved_Part_Style (Self, Text_Part)
+         with delta Opacity => Opacity_Opaque, Visibility => Visibility_Visible);
+      Content := Content_Box (Self.Geometry, Main_Style);
+      Root_Font_Px :=
+        Pixel_Type'Max
+          (1.0,
+           Html_Root_Font_Size_Px
+             (Self.Root_Font_Size,
+              Self.Content_Scale,
+              Content.Width,
+              Content.Height));
+      Document_Rules := Tag_Default_Style ("body");
+      Flow.Block_Right := Content.Width;
+      Bidi_Gate := Bidi_Possible (Self);
+
       Self.Stats.Bidi_Blocks := 0;
       Self.Stats.Bidi_Unordered := 0;
       Self.Stats.Bidi_Undrawn := 0;

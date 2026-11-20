@@ -590,6 +590,7 @@ adi-widget-html_view-layout_types:a-convec.adb:Insert	400	dynamic	other
 adi-widget-html_view-layout_types:a-convec.adb:Insert	400	dynamic	other
 adi-widget-html_view-layout_types:a-convec.adb:Insert	400	dynamic	other
 adi-widget-html_view-layout_types:a-convec.adb:Insert	400	dynamic	other
+adi-widget-html_view-layout_types:adi-widget-html_view-layout_types.adb:Finalize	48	static	own
 adi-widget-html_view-layout_types:adi-widget-html_view-layout_types.adb:Release#1	48	static	own
 adi-widget-html_view-layout_types:adi-widget-html_view-layout_types.adb:Release#2	48	static	own
 adi-widget-html_view-layout_types:adi-widget-html_view-layout_types.ads:Layout_Types	64	static	own
@@ -705,7 +706,7 @@ adi-widget-html_view:adi-widget-html_view.adb:Break_Paragraph	32	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Build_Items	16	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Call	32	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Caption_Margins	976	static	own
-adi-widget-html_view:adi-widget-html_view.adb:Cascade_Font_Size	192	static	own
+adi-widget-html_view:adi-widget-html_view.adb:Cascade_Font_Size	176	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Clamped	128	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Classify	1200	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Clear#1	16	static	own
@@ -716,10 +717,10 @@ adi-widget-html_view:adi-widget-html_view.adb:Clipped	144	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Close_Block	1360	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Close_Empty	48	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Close_Fragment	2912	static	own
-adi-widget-html_view:adi-widget-html_view.adb:Close_Inline	2816	static	own
-adi-widget-html_view:adi-widget-html_view.adb:Close_Item_Flow	736	static	own
+adi-widget-html_view:adi-widget-html_view.adb:Close_Inline	2784	static	own
+adi-widget-html_view:adi-widget-html_view.adb:Close_Item_Flow	720	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Close_Run	112	static	own
-adi-widget-html_view:adi-widget-html_view.adb:Closed_Offsets	368	static	own
+adi-widget-html_view:adi-widget-html_view.adb:Closed_Offsets	352	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Collapse_Into	64	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Collect_Table	5376	dynamic	own
 adi-widget-html_view:adi-widget-html_view.adb:Connect_Link_Click#1	32	static	own
@@ -736,13 +737,13 @@ adi-widget-html_view:adi-widget-html_view.adb:Disconnect_Link_Click#1	32	static	
 adi-widget-html_view:adi-widget-html_view.adb:Disconnect_Link_Click#2	16	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Drop_Last_Item	368	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Element_Style	1040	static	own
-adi-widget-html_view:adi-widget-html_view.adb:Emit_Box_Fragments	2624	static	own
+adi-widget-html_view:adi-widget-html_view.adb:Emit_Box_Fragments	2608	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Emit_Items	768	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Emit_Piece	2384	static	own
 adi-widget-html_view:adi-widget-html_view.adb:End_Element	128	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Enqueue_Absolute	1136	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Enqueue_Absolute_Children	1488	static	own
-adi-widget-html_view:adi-widget-html_view.adb:Enqueue_Sourced_Absolutes	256	static	own
+adi-widget-html_view:adi-widget-html_view.adb:Enqueue_Sourced_Absolutes	240	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Fill_Mask	2688	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Finalize_Line	2064	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Find_Link_At	128	static	own
@@ -791,7 +792,7 @@ adi-widget-html_view:adi-widget-html_view.adb:Lay_Out_Leaf	224	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Lay_Out_Table_Cells	656	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Layout	16	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Layout_And_Build	3920	static	own
-adi-widget-html_view:adi-widget-html_view.adb:Layout_Document	12000	static	own
+adi-widget-html_view:adi-widget-html_view.adb:Layout_Document	5728	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Layout_Flex_Container	832	dynamic,bounded	own
 adi-widget-html_view:adi-widget-html_view.adb:Layout_Grid_Container	640	dynamic,bounded	own
 adi-widget-html_view:adi-widget-html_view.adb:Layout_Inline_Element	144	dynamic,bounded	own
@@ -812,7 +813,7 @@ adi-widget-html_view:adi-widget-html_view.adb:Loaded	128	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Local_Font_Size_Px	64	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Local_Length_To_Px	64	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Make_Room	416	static	own
-adi-widget-html_view:adi-widget-html_view.adb:Mark_Isolate	432	static	own
+adi-widget-html_view:adi-widget-html_view.adb:Mark_Isolate	416	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Mark_Trial	32	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Marker_Image_For	32	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Marker_Text_For	144	dynamic	own
@@ -848,7 +849,7 @@ adi-widget-html_view:adi-widget-html_view.adb:Place_Items	400	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Place_Markers_At_Top	48	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Place_Pending_Markers	272	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Place_Rows	2352	static	own
-adi-widget-html_view:adi-widget-html_view.adb:Prepare_Bidi	2816	static	own
+adi-widget-html_view:adi-widget-html_view.adb:Prepare_Bidi	2784	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Process_Collapsed_Text	224	dynamic,bounded	own
 adi-widget-html_view:adi-widget-html_view.adb:Process_Pre_Line_Text	112	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Process_Pre_Text	224	dynamic,bounded	own
@@ -908,11 +909,11 @@ adi-widget-html_view:adi-widget-html_view.adb:To_Widget_Handle	16	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Toggle_Summary	112	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Trial	400	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Try_As_Html_View	32	static	own
-adi-widget-html_view:adi-widget-html_view.adb:Undo_Trial	224	static	own
+adi-widget-html_view:adi-widget-html_view.adb:Undo_Trial	208	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Visit_Element	1664	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Widen	144	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Wrap_Allowed	16	static	own
-adi-widget-html_view:adi-widget-html_view.adb:Wrap_Line	384	static	own
+adi-widget-html_view:adi-widget-html_view.adb:Wrap_Line	368	static	own
 adi-widget-html_view:adi-widget-html_view.ads:<	16	static	own
 adi-widget-html_view:adi-widget-html_view.ads:Html_View	64	static	own
 adi_browser:adi_browser.adb:Adi_Browser	1136	dynamic,bounded	own

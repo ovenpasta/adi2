@@ -4,7 +4,8 @@ version = "0.1.0-dev"
 
 authors = ["Aldo Nicolas Bruno"]
 maintainers = ["Aldo Nicolas Bruno <ovenpasta@pizzahack.eu>"]
-licenses = "Apache-2.0"
+#  The build embeds vendor/mozilla-ca/cacert.pem.
+licenses = "Apache-2.0 AND MPL-2.0"
 tags = ["gui", "browser", "http", "adi", "sdl", "demo"]
 
 executables = ["adi_browser"]
@@ -22,4 +23,4 @@ aht = "~0.1.0-dev"
 #  Neither is in the community index yet.
 [[pins]]
 adi2 = { path = "../.." }
-aht = { url = "https://github.com/ovenpasta/aht.git", commit = "5500b75d54becf04e4162ef5d1075fee10b9c1b5" }
+aht = { url = "https://github.com/ovenpasta/aht.git", commit = "080dd3769634d5443f2d25233674e809034d6ba1" }

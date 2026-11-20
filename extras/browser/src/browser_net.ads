@@ -5,18 +5,23 @@ pragma Ada_2022;
 
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 
+with Browser_Trust;
+
 --  Fetching off the main thread. Requests queue to a few worker tasks;
 --  each result is posted to the main thread through Adi.Dispatch, which
 --  runs Notify there. Every request carries the page generation it was
 --  made for, and a newer navigation cancels the older ones.
 --
---  Only http and https are fetched. TLS certificates are verified
---  against the system's trust store, without exception. Redirects are
---  followed to http or https only, never from https to http, five at
---  most, or fewer as Request asks. Bodies may come gzip or deflate
---  coded. A response larger than its kind allows, decoded, is cut off
---  as an error, and every request is bounded in time. Connections are kept alive between requests.
---  One worker is always left free for pages.
+--  Only http and https are fetched. TLS certificates are always
+--  verified, against the one source of trust anchors Set_Trust names
+--  (Browser_Trust: a path the reader chose, else the system store read
+--  once, else the bundled Mozilla roots); before Set_Trust, every https
+--  fetch fails. Redirects are followed to http or https only, never
+--  from https to http, five at most, or fewer as Request asks. Bodies
+--  may come gzip or deflate coded. A response larger than its kind
+--  allows, decoded, is cut off as an error, and every request is
+--  bounded in time. Connections are kept alive between requests. One
+--  worker is always left free for pages.
 package Browser_Net is
 
    type Request_Kind is (Page, Stylesheet, Image);
@@ -73,6 +78,10 @@ package Browser_Net is
    type Notify_Proc is access procedure;
 
    procedure Start (Notify : Notify_Proc);
+
+   --  The trust anchors for every fetch from now on, pages, stylesheets
+   --  and images alike. Any thread.
+   procedure Set_Trust (Trust : Browser_Trust.Choice);
 
    --  Allow_Private lets the request, and its redirects, reach a host on
    --  this machine or its network, by name or by the address a name

@@ -6,6 +6,7 @@ pragma Ada_2022;
 with Ada.Command_Line;
 with Ada.Directories;
 with Ada.Streams.Stream_IO;
+with Ada.Strings.Unbounded;
 
 with Adi.App;
 with Adi.Assets;
@@ -17,23 +18,32 @@ with Adi.Log;
 with Adi.MCP;
 with Adi.OS;
 with Adi.Settings;
+with Adi.Settings.JSON_Backend;
 with Adi.Widget.Context_Menu;
 with Adi.Window;
 
 with Browser_Net;
 with Browser_Session;
 with Browser_Styles;
+with Browser_Trust;
 with Browser_UI;
 with Browser_URLs;
 
 --  adi_browser [URL or words]: opens URL, searches for the words, or
 --  shows the start page. The settings file (Adi.Settings, Org "Adi",
 --  App "Browser") holds the search engine under Search_Engine_Key, a
---  URL with %s where the query goes; it is written with the default
---  when there is no file yet.
+--  URL with %s where the query goes, and under CA_Path_Key the absolute
+--  path of a PEM file or directory of certificates that https trusts
+--  instead of the system store ("" for none; Browser_Trust); it is
+--  written with the defaults when there is no file yet, and never
+--  rewritten. Trust is chosen once, here; a file or value that cannot
+--  be read refuses https rather than drop the override.
 procedure Adi_Browser is
 
    Search_Engine_Key : constant String := "search.engine";
+   CA_Path_Key       : constant String := "tls.ca_path";
+   CA_Path           : Ada.Strings.Unbounded.Unbounded_String;
+   CA_Problem        : Ada.Strings.Unbounded.Unbounded_String;
 
    package UI is new Browser_UI.Instance;
 
@@ -110,8 +120,21 @@ begin
                              & " is no http or https URL with %s: the default is used");
          end if;
       end;
+      --  Read apart from the store, which reads a file that does not
+      --  parse as an empty one: that must not drop an override.
+      declare
+         Backend : Adi.Settings.JSON_Backend.JSON_Settings_Backend;
+      begin
+         Browser_Trust.Read_Override
+           (Root     => Backend.Load (Settings.File_Path),
+            Exists   => Ada.Directories.Exists (Settings.File_Path),
+            File     => Settings.File_Path,
+            Override => CA_Path,
+            Problem  => CA_Problem);
+      end;
       if not Ada.Directories.Exists (Settings.File_Path) then
          Settings.Set (Search_Engine_Key, Browser_URLs.Default_Search_Engine);
+         Settings.Set (CA_Path_Key, "");
          begin
             Settings.Save;
          exception
@@ -119,7 +142,23 @@ begin
                Adi.Log.Warning ("adi_browser: cannot write " & Settings.File_Path);
          end;
       end if;
+   else
+      Adi.Log.Info ("adi_browser: no place for settings, so none are read and "
+                    & CA_Path_Key & " is not set");
    end if;
+
+   declare
+      Trust : constant Browser_Trust.Choice :=
+        Browser_Trust.Choose (Ada.Strings.Unbounded.To_String (CA_Path),
+                              Ada.Strings.Unbounded.To_String (CA_Problem));
+   begin
+      Browser_Session.Set_Trust (Trust);
+      if Trust.Warning then
+         Adi.Log.Warning ("adi_browser: " & Ada.Strings.Unbounded.To_String (Trust.Description));
+      else
+         Adi.Log.Info ("adi_browser: " & Ada.Strings.Unbounded.To_String (Trust.Description));
+      end if;
+   end;
 
    if Ada.Command_Line.Argument_Count >= 1 then
       Browser_Session.Go_To_Input (Ada.Command_Line.Argument (1));

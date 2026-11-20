@@ -167,6 +167,22 @@ precedence = "override"
 SPDX-FileCopyrightText = ["2013-2014 RAD Game Tools and Valve Software", "2010-2014 Rich Geldreich and Tenacious Software LLC", "2016 Martin Raiber"]
 SPDX-License-Identifier = "MIT OR Unlicense"
 
+#  ---- vendor/mozilla-ca ----
+
+#  curl's extract of Mozilla's root store, unmodified; the browser
+#  embeds it.
+[[annotations]]
+path = "vendor/mozilla-ca/cacert.pem"
+precedence = "override"
+SPDX-FileCopyrightText = "Mozilla Foundation and contributors"
+SPDX-License-Identifier = "MPL-2.0"
+
+[[annotations]]
+path = "vendor/mozilla-ca/VENDORED_SOURCES.md"
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Aldo Nicolas Bruno"
+SPDX-License-Identifier = "Apache-2.0"
+
 #  ---- example assets (demonstration content, bundled into binaries) ----
 
 [[annotations]]

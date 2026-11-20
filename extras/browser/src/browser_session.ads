@@ -11,6 +11,7 @@ with Adi.Widget.RLottie;
 with Adi.Widget.Text_Input;
 with Adi.Window;
 
+with Browser_Trust;
 with Browser_URLs;
 
 --  The browser on the main thread: what is shown, the history, the
@@ -61,6 +62,10 @@ package Browser_Session is
    procedure Set_Search_Engine (Template : String)
      with Pre => Browser_URLs.Is_Search_Template (Template);
    function Search_Engine return String;
+
+   --  The trust anchors for every fetch (Browser_Net.Set_Trust); the
+   --  start page's status line says which.
+   procedure Set_Trust (Trust : Browser_Trust.Choice);
 
    procedure Back;
    procedure Forward;

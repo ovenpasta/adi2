@@ -214,7 +214,7 @@ Direct3D, Vulkan, or plain CPU pixels — in
 
 A small web browser: the HTML view over [AHT](https://github.com/ovenpasta/aht), with an address bar, back, forward, and reload that turns into stop while a page loads, and a status line. It opens http and https pages with their stylesheets and PNG, JPEG, GIF and SVG images, fetched off the main thread.
 
-It runs no scripts and sends no cookies. Only http and https are fetched or followed; certificates are always verified; redirects stop at five and never leave https for http; a secure page loads nothing over http; a public page reaches nothing on the local network, by name or by the address a name leads to; a page, its sheets and its images are each capped in size and number, and its images in decoded pixels; images are decoded only when their type and their first bytes agree. Linux and macOS, as AHT is.
+It runs no scripts and sends no cookies. Only http and https are fetched or followed; certificates are always verified (see below); redirects stop at five and never leave https for http; a secure page loads nothing over http; a public page reaches nothing on the local network, by name or by the address a name leads to; a page, its sheets and its images are each capped in size and number, and its images in decoded pixels; images are decoded only when their type and their first bytes agree. Linux and macOS, as AHT is.
 
 ```bash
 cd extras/browser
@@ -223,6 +223,16 @@ alr build
 ./bin/adi_browser https://example.com/
 ./bin/browser_tests
 ```
+
+Certificates are verified against one source of trust anchors, chosen at start and named on the start page's status line and in the log:
+
+1. `tls.ca_path` in the settings file (`Adi.Settings`, Org `Adi`, App `Browser`; [`docs/settings.md`](docs/settings.md)), when not empty: the absolute path of a PEM file, or of a directory of certificates (with OpenSSL, `c_rehash` names). Nothing else is trusted; if it does not exist, no secure page opens.
+2. Else the system store, read once through AHT's `Root_Store`: `SSL_CERT_FILE` and `SSL_CERT_DIR` when either is set, else the platform's bundle or directory.
+3. Else, when the platform's store yields no certificate or was cut short at one of AHT's limits, the Mozilla roots built into the browser: curl's extract, [`vendor/mozilla-ca/`](vendor/mozilla-ca/VENDORED_SOURCES.md), refreshed with `tools/refresh_ca_bundle.sh`.
+
+Where what was asked for cannot be had, nothing is trusted and no secure page opens, rather than trusting more: a settings file that does not read as a JSON object, a `tls.ca_path` that is not a string or not absolute, or `SSL_CERT_FILE`/`SSL_CERT_DIR` set but yielding no certificate (or cut short). The browser never rewrites an existing settings file.
+
+The settings file also holds `search.engine`, the address-bar search URL with `%s` where the query goes.
 
 ---
 
@@ -363,7 +373,7 @@ Every file in the repository carries a declared licence and copyright, checked i
 Vendored third-party code under [`vendor/`](vendor/) is mostly permissive — MIT, Apache-2.0, BSD-style, OFL. Two obligations do not follow automatically from shipping that inventory, and apply to anyone distributing a binary built from this source:
 
 - **FreeType.** Both `vendor/rlottie/src/vector/freetype/` and plutovg's `plutovg-ft-*` files are under the FreeType Licence, and Adi2 links them statically. A binary distribution must state in its documentation that the software is based in part of the work of the FreeType Team. Redistributing the source instead requires retaining `FTL.TXT` unaltered, preserving the original copyright notices, and marking any changes.
-- **MPL-2.0.** `vendor/rlottie/src/vector/vinterpolator.cpp` is file-level copyleft. Distributing a build that contains it obliges telling recipients how to obtain that file's source form; modifications to it must be made available under the same licence.
+- **MPL-2.0.** `vendor/rlottie/src/vector/vinterpolator.cpp` is file-level copyleft, and so is `vendor/mozilla-ca/cacert.pem`, which the browser embeds. Distributing a build that contains either obliges telling recipients how to obtain that file's source form; modifications to it must be made available under the same licence.
 
 Example assets under [`examples/assets/`](examples/assets/) are demonstration content rather than part of the library; those with known third-party terms are attributed in [`examples/assets/NOTICE.md`](examples/assets/NOTICE.md).
 

@@ -54,6 +54,9 @@ package body Browser_Session is
 
    Engine : Unbounded_String := To_Unbounded_String (Browser_URLs.Default_Search_Engine);
 
+   --  Which trust anchors Set_Trust chose, for the start page.
+   Trust_Description : Unbounded_String;
+
    History : Browser_History.History;
 
    function Position return Natural is (Browser_History.Position (History));
@@ -623,6 +626,12 @@ package body Browser_Session is
 
    function Search_Engine return String is (To_String (Engine));
 
+   procedure Set_Trust (Trust : Browser_Trust.Choice) is
+   begin
+      Browser_Net.Set_Trust (Trust);
+      Trust_Description := Trust.Description;
+   end Set_Trust;
+
    procedure Back is
    begin
       if Browser_History.Can_Back (History) then
@@ -687,7 +696,7 @@ package body Browser_Session is
          & "JPEG, GIF and SVG images. It runs no scripts, sends no cookies, verifies "
          & "every certificate, and caps what a page may bring.</p>"
          & "<p>Try <a href='https://example.com/'>example.com</a>.</p></div>");
-      Set_Status ("Ready.");
+      Set_Status ("Ready.  " & To_String (Trust_Description));
    end Show_Start;
 
    procedure On_Back (W : Adi.Widget.Widget_Handle) is

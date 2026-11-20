@@ -6,14 +6,23 @@ pragma Ada_2022;
 with Ada.Command_Line;
 with Ada.Exceptions;
 with Ada.Directories;
+with Ada.Streams.Stream_IO;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 with Ada.Text_IO; use Ada.Text_IO;
 
+with AHT.PEM;
+with AHT.Root_Store;
+
 with Adi.CSS_Imports;
+with Adi.Settings;
+
+with GNAT.SHA256;
 
 with Browser_History;
+with Browser_Net;
 with Browser_Pages; use Browser_Pages;
+with Browser_Trust;
 with Browser_URLs;  use Browser_URLs;
 
 --  What the browser decides without a network or a window.
@@ -928,6 +937,242 @@ begin
              "a host as long as a URL may be is read");
    end;
 
+   --  Trust anchors: an override alone, else a usable system store,
+   --  else the bundled roots.
+   declare
+      use Ada.Strings.Unbounded;
+      use Browser_Trust;
+      use type AHT.Root_Store.Origin_Kind;
+      LF : constant Character := ASCII.LF;
+
+      function Block (Body_Text : String) return String is
+        ("-----BEGIN CERTIFICATE-----" & LF & Body_Text & LF & "-----END CERTIFICATE-----");
+
+      Fake_Bundle : constant String :=
+        "##" & LF & "## Certificate data from Mozilla as of: Thu Nov  5 04:12:01 2026 GMT" & LF
+        & "##" & LF & LF & "Root One" & LF & "========" & LF & Block ("QUFB") & LF & LF
+        & "Root Two" & LF & "# Fingerprint: 01:02" & LF & Block ("QkJC") & LF;
+      Fake_PEM : constant String := Block ("QUFB") & LF & Block ("QkJC") & LF;
+
+      Usable : constant AHT.Root_Store.Roots :=
+        (PEM       => To_Unbounded_String (Block ("Q0ND") & LF),
+         Count     => 1,
+         Origin    => AHT.Root_Store.Bundle_File,
+         Location  => To_Unbounded_String ("/etc/ssl/certs/ca-certificates.crt"),
+         Truncated => False);
+      Empty     : constant AHT.Root_Store.Roots := (others => <>);
+      Truncated : constant AHT.Root_Store.Roots := (Usable with delta Truncated => True);
+      From_Env  : constant AHT.Root_Store.Roots :=
+        (Usable with delta Origin => AHT.Root_Store.Environment,
+                           Location => To_Unbounded_String ("/tmp/my.pem"));
+
+      Relatives : constant array (1 .. 4) of Unbounded_String :=
+        [To_Unbounded_String ("certs/ca.pem"), To_Unbounded_String ("ca.pem"),
+         To_Unbounded_String ("./ca.pem"), To_Unbounded_String ("~/ca.pem")];
+
+      function Has (C : Choice; Part : String) return Boolean is
+        (Ada.Strings.Fixed.Index (To_String (C.Description), Part) > 0);
+
+      C : Choice;
+   begin
+      C := Decide ("", "/etc/my-ca.pem", True, False, Usable, Fake_Bundle);
+      Check (C.Source = Override and then To_String (C.CA_Path) = "/etc/my-ca.pem"
+             and then Length (C.CA_PEM) = 0 and then not C.Warning,
+             "an override is the only source, a usable store notwithstanding");
+      Expect (To_String (C.Description), "Trust: /etc/my-ca.pem", "the override described");
+      C := Decide ("", "/etc/my-ca.pem", True, True, Empty, Fake_Bundle);
+      Check (C.Source = Override and then Length (C.CA_PEM) = 0,
+             "an override is not merged with the bundle, nor the environment's store");
+      C := Decide ("", "/nonexistent/ca.pem", False, False, Usable, Fake_Bundle);
+      Check (C.Source = Override and then To_String (C.CA_Path) = "/nonexistent/ca.pem"
+             and then Length (C.CA_PEM) = 0 and then C.Warning
+             and then Has (C, "does not exist"),
+             "a missing override is still the only source, and said to be missing");
+      for Relative of Relatives loop
+         C := Decide ("", To_String (Relative), True, False, Usable, Fake_Bundle);
+         Check (C.Source = Refused and then Length (C.CA_Path) = 0 and then Length (C.CA_PEM) = 0
+                and then C.Warning and then Has (C, "not an absolute path: " & To_String (Relative)),
+                "a relative override refuses: " & To_String (Relative));
+      end loop;
+      C := Decide ("tls.ca_path in f is not a string", "", False, False, Usable, Fake_Bundle);
+      Check (C.Source = Refused and then Length (C.CA_Path) = 0 and then Length (C.CA_PEM) = 0
+             and then C.Warning and then Has (C, "no secure page opens")
+             and then Has (C, "tls.ca_path in f is not a string"),
+             "a settings problem refuses, a usable store notwithstanding");
+
+      C := Decide ("", "", False, False, Usable, Fake_Bundle);
+      Check (C.Source = System_Store and then C.CA_PEM = Usable.PEM
+             and then Length (C.CA_Path) = 0 and then not C.Warning,
+             "a usable store as CA_PEM, alone");
+      Expect (To_String (C.Description),
+              "Trust: system store, 1 roots from /etc/ssl/certs/ca-certificates.crt",
+              "the store described");
+      C := Decide ("", "", False, True, From_Env, Fake_Bundle);
+      Check (C.Source = System_Store and then Has (C, "SSL_CERT_FILE / SSL_CERT_DIR")
+             and then Has (C, "/tmp/my.pem"),
+             "a store from the environment says so");
+      C := Decide ("", "", False, True, Empty, Fake_Bundle);
+      Check (C.Source = Refused and then Length (C.CA_PEM) = 0 and then C.Warning
+             and then Has (C, "SSL_CERT_FILE / SSL_CERT_DIR set, but no certificates found"),
+             "the environment's store empty refuses, not the bundle");
+      C := Decide ("", "", False, True, Truncated, Fake_Bundle);
+      Check (C.Source = Refused and then Length (C.CA_PEM) = 0 and then Has (C, "cut short"),
+             "the environment's store cut short refuses");
+
+      C := Decide ("", "", False, False, Empty, Fake_Bundle);
+      Check (C.Source = Bundled and then To_String (C.CA_PEM) = Fake_PEM
+             and then Length (C.CA_Path) = 0 and then C.Warning,
+             "no store: the bundle's certificates alone");
+      Expect (To_String (C.Description),
+              "Trust: bundled Mozilla roots of Thu Nov 5 04:12:01 2026 GMT, 2 roots"
+              & " - no system store was found",
+              "the bundle described");
+      C := Decide ("", "", False, False, Truncated, Fake_Bundle);
+      Check (C.Source = Bundled and then To_String (C.CA_PEM) = Fake_PEM and then C.Warning
+             and then Has (C, "cut short") and then Has (C, "ca-certificates.crt"),
+             "a store cut short is passed over, saying why");
+      C := Decide ("", "", False, False, (Empty with delta Truncated => True), Fake_Bundle);
+      Check (Has (C, "the system store was cut short") and then not Has (C, "()"),
+             "a store cut short before any source names none");
+      C := Decide ("", "", False, False, Empty, "");
+      Check (C.Source = Bundled and then Length (C.CA_PEM) = 0 and then Has (C, "Trust: none"),
+             "nothing anywhere trusts nothing");
+
+      --  The settings file: tls.ca_path when it reads, else why not.
+      declare
+         use Adi.Settings;
+         function Map (Key : String; V : Setting_Value) return Setting_Value is
+            M : Setting_Value := Empty_Map;
+         begin
+            Insert (M, Key, V);
+            return M;
+         end Map;
+         Override, Problem : Unbounded_String;
+
+         procedure Expect_Read
+           (Root : Setting_Value; Exists : Boolean; Want_Override, Want_Problem, What : String) is
+         begin
+            Read_Override (Root, Exists, "f.json", Override, Problem);
+            Expect (To_String (Override) & "|" & To_String (Problem),
+                    Want_Override & "|" & Want_Problem, What);
+         end Expect_Read;
+      begin
+         Expect_Read (Null_Value, False, "", "", "no file");
+         Expect_Read (Map ("tls", Map ("ca_path", To_Value ("/etc/ca.pem"))), True,
+                      "/etc/ca.pem", "", "an override");
+         Expect_Read (Map ("tls", Map ("ca_path", To_Value (""))), True, "", "", "an empty one");
+         Expect_Read (Empty_Map, True, "", "", "an empty object");
+         Expect_Read (Map ("search", Empty_Map), True, "", "", "no tls");
+         Expect_Read (Map ("tls", Empty_Map), True, "", "", "no tls.ca_path");
+         Expect_Read (Null_Value, True, "",
+                      "the settings file f.json does not read as a JSON object",
+                      "a file that does not parse, or is empty");
+         Expect_Read (Empty_List, True, "",
+                      "the settings file f.json does not read as a JSON object", "a list");
+         Expect_Read (Map ("tls", To_Value ("x")), True, "", "tls in f.json is not an object",
+                      "tls of the wrong kind");
+         Expect_Read (Map ("tls", Map ("ca_path", To_Value (Long_Integer'(3)))), True, "",
+                      "tls.ca_path in f.json is not a string", "tls.ca_path a number");
+         Expect_Read (Map ("tls", Map ("ca_path", Null_Value)), True, "",
+                      "tls.ca_path in f.json is not a string", "tls.ca_path null");
+      end;
+
+      --  Only whole CERTIFICATE blocks that begin a line are taken.
+      declare
+         PEM   : Unbounded_String;
+         Count : Natural;
+      begin
+         Certificates
+           ("-----BEGIN TRUSTED CERTIFICATE-----" & LF & "QQ==" & LF
+            & "-----END TRUSTED CERTIFICATE-----" & LF
+            & "-----BEGIN CERTIFICATE-----" & LF & "open" & LF
+            & Block ("QUFB") & LF
+            & "x" & Block ("QkJC") & LF
+            & Block ("Q0ND") & LF & "-----BEGIN CERTIFICATE-----" & LF & "tail",
+            PEM, Count);
+         Check (Count = 2 and then To_String (PEM) = Block ("QUFB") & LF & Block ("Q0ND") & LF,
+                "trusted, unclosed, mid-line and unended blocks are left out");
+         Certificates ("", PEM, Count);
+         Check (Count = 0 and then Length (PEM) = 0, "no text, no certificate");
+      end;
+      Expect (Bundle_Date ("## Certificate data from Mozilla as of: Mon Jan  1 00:00:00 2024 GMT "
+                           & ASCII.CR & LF & "x"),
+              "Mon Jan 1 00:00:00 2024 GMT", "the bundle's date");
+      Expect (Bundle_Date ("no date"), "", "no date line");
+
+      --  The embedded bundle is the vendored file, and every block in
+      --  it a certificate AHT accepts.
+      declare
+         use Ada.Streams.Stream_IO;
+         use Ada.Directories;
+         Root : constant String :=
+           Containing_Directory (Containing_Directory (Containing_Directory
+             (Containing_Directory (Full_Name (Ada.Command_Line.Command_Name)))));
+         Path : constant String := Root & "/vendor/mozilla-ca/cacert.pem";
+         F      : Ada.Streams.Stream_IO.File_Type;
+         Vendor : Unbounded_String;
+         Buffer : String (1 .. 4096);
+         Last   : Natural;
+         PEM    : Unbounded_String;
+         Count  : Natural;
+      begin
+         Open (F, In_File, Path);
+         while not End_Of_File (F) loop
+            Last := Natural'Min (Buffer'Last, Natural (Size (F) - Index (F) + 1));
+            String'Read (Stream (F), Buffer (1 .. Last));
+            Append (Vendor, Buffer (1 .. Last));
+         end loop;
+         Close (F);
+         Check (Bundled_Text = To_String (Vendor), "the embedded bundle is " & Path);
+         Certificates (Bundled_Text, PEM, Count);
+         Check (Count > 100, "the bundle has" & Count'Image & " certificates");
+         Check (Ada.Strings.Fixed.Count (Bundled_Text, "-----BEGIN ") = Count,
+                "every block in the bundle is a certificate");
+         Expect (AHT.PEM.Bundle_Problem (To_String (PEM)), "", "AHT takes the bundle");
+         Check (Bundle_Date (Bundled_Text) /= "", "the bundle is dated");
+
+         --  The SHA-256 VENDORED_SOURCES.md records is the file's.
+         declare
+            Marker : constant String := "- SHA-256: ";
+            Notes  : Ada.Text_IO.File_Type;
+            Want   : Unbounded_String;
+         begin
+            Open (Notes, In_File, Root & "/vendor/mozilla-ca/VENDORED_SOURCES.md");
+            while not End_Of_File (Notes) loop
+               declare
+                  Line : constant String := Get_Line (Notes);
+                  At_M : constant Natural := Ada.Strings.Fixed.Index (Line, Marker);
+               begin
+                  if At_M > 0 then
+                     Want := To_Unbounded_String (Line (At_M + Marker'Length .. Line'Last));
+                  end if;
+               end;
+            end loop;
+            Close (Notes);
+            Expect (GNAT.SHA256.Digest (Bundled_Text), To_String (Want),
+                    "the bundle's SHA-256 as recorded");
+         end;
+      exception
+         when E : others =>
+            Check (False, "reading " & Path & ": " & Ada.Exceptions.Exception_Message (E));
+      end;
+
+      --  As the browser starts: always some anchors, never two kinds.
+      C := Choose ("");
+      Check (Length (C.CA_Path) = 0
+             and then (if C.Source = Refused
+                       then Length (C.CA_PEM) = 0 and then Has (C, "SSL_CERT_FILE")
+                       else C.Source in System_Store | Bundled
+                            and then Length (C.CA_PEM) > 0
+                            and then AHT.PEM.Bundle_Problem (To_String (C.CA_PEM)) = ""),
+             "started without an override: " & To_String (C.Description));
+      C := Choose ("/nonexistent/adi-browser/ca.pem");
+      Check (C.Source = Override and then C.Warning and then Length (C.CA_PEM) = 0,
+             "started with a missing override: " & To_String (C.Description));
+      C := Choose ("", Problem => "p");
+      Check (C.Source = Refused and then Length (C.CA_PEM) = 0, "started with a settings problem");
+   end;
+
    --  A sheet's import reaches the session as the view resolves it,
    --  against the reference that named the sheet; the session resolves
    --  that against the page. It must come out where the import resolved
@@ -969,8 +1214,35 @@ begin
       end loop;
    end;
 
+   --  Before Set_Trust there are no anchors: an https fetch fails as
+   --  AHT refuses it, before anything is dialled.
+   declare
+      procedure Notified is null;
+      R     : Browser_Net.Result;
+      Found : Boolean := False;
+   begin
+      Browser_Net.Start (Notified'Unrestricted_Access);
+      Browser_Net.Request (Browser_Net.Page, "https://127.0.0.1:1/", Generation => 1,
+                           Allow_Private => True);
+      for Tries in 1 .. 500 loop
+         Found := Browser_Net.Take (R);
+         exit when Found;
+         delay 0.01;
+      end loop;
+      Check (Found and then not R.OK
+             and then Ada.Strings.Fixed.Index
+                        (Ada.Strings.Unbounded.To_String (R.Error), "no trust anchors") > 0,
+             "https before Set_Trust: " & Ada.Strings.Unbounded.To_String (R.Error));
+   end;
+   Browser_Net.Stop;
+
    Put_Line ("Results:" & Passed'Image & " passed," & Failed'Image & " failed");
    if Failed > 0 then
       Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
    end if;
+exception
+   --  The fetching tasks wait for Stop: without it the program never ends.
+   when others =>
+      Browser_Net.Stop;
+      raise;
 end Browser_Tests;

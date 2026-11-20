@@ -210,6 +210,25 @@ package body Browser_Net is
 
    end Results;
 
+   --  The choice Set_Trust left: none at first.
+   protected Trust_Store is
+      procedure Set (Trust : Browser_Trust.Choice);
+      function Get return Browser_Trust.Choice;
+   private
+      Current : Browser_Trust.Choice;
+   end Trust_Store;
+
+   protected body Trust_Store is
+
+      procedure Set (Trust : Browser_Trust.Choice) is
+      begin
+         Current := Trust;
+      end Set;
+
+      function Get return Browser_Trust.Choice is (Current);
+
+   end Trust_Store;
+
    Notify_Target : Notify_Proc := null;
    pragma Atomic (Notify_Target);
 
@@ -240,6 +259,8 @@ package body Browser_Net is
       Public_Origin : Boolean := False;
       --  Whether a redirect was refused past J.Max_Hops.
       Too_Many : Boolean := False;
+      --  The anchors for this fetch, redirects and all.
+      Trust : constant Browser_Trust.Choice := Trust_Store.Get;
 
       function May_Reach_Local return Boolean is (J.Allow_Private and then not Public_Origin);
 
@@ -311,6 +332,12 @@ package body Browser_Net is
       --  One byte over the limit, so Sink is what finds a body too large.
       Client.Max_Decoded_Bytes := AHT.HTTP.Response.Decode_Limit (Limit (J.Kind) + 1);
       Client.Pool := Connections;
+      --  Exactly the anchors chosen; never unverified, never the store
+      --  re-read per connection.
+      Client.Insecure := False;
+      Client.Use_System_Roots := False;
+      Client.CA_Path := Trust.CA_Path;
+      Client.CA_PEM := Trust.CA_PEM;
 
       declare
          Req  : AHT.HTTP.Request.Request_Type;
@@ -341,8 +368,15 @@ package body Browser_Net is
          R.Error := To_Unbounded_String
            (if R.Name_Unknown then "The host's name did not resolve in time." else "Timed out.");
       when E : AHT.Transport.TLS.TLS_Error =>
-         R.Error := To_Unbounded_String
-           ("The secure connection failed: " & Ada.Exceptions.Exception_Message (E));
+         R.Error := To_Unbounded_String ("The secure connection failed: ");
+         Append (R.Error, Ada.Exceptions.Exception_Message (E));
+         --  Why there are no anchors, when that is the failure.
+         if Length (Trust.CA_Path) = 0 and then Length (Trust.CA_PEM) = 0
+           and then Length (Trust.Description) > 0
+         then
+            Append (R.Error, ". ");
+            Append (R.Error, Trust.Description);
+         end if;
       when E : AHT.Transport.Transport_Error =>
          R.Name_Unknown := Names_Lookup (E);
          R.Error := To_Unbounded_String
@@ -411,6 +445,13 @@ package body Browser_Net is
    begin
       Notify_Target := Notify;
    end Start;
+
+   procedure Set_Trust (Trust : Browser_Trust.Choice) is
+   begin
+      Trust_Store.Set (Trust);
+      --  No idle connection verified under other anchors is reused.
+      AHT.HTTP.Connection_Pools.Clear (Connections);
+   end Set_Trust;
 
    procedure Request
      (Kind          : Request_Kind;

@@ -13,7 +13,7 @@ are under `deps/issues/`.
 
 ## Supported Tags
 - Block: `div`, `p`, `h1`–`h6`, `ul`, `ol`, `li`, `hr`, `center`, `pre`, `blockquote`, `dl`, `dt`, `dd`, `section`, `article`, `header`, `footer`, `nav`, `main`, `aside`, `figure`, `figcaption`
-- Inline: `span`, `b`, `strong`, `em`, `i`, `code`, `a`, `s`, `del`, `ins`, `u`, `small`, `mark`, `abbr`, `kbd`, `var`, `samp`, `q`, `cite`, `time`, `img` (inline atomic box), `svg` (inline atomic box), `br`
+- Inline: `span`, `b`, `strong`, `em`, `i`, `code`, `a`, `s`, `del`, `ins`, `u`, `small`, `mark`, `abbr`, `kbd`, `var`, `samp`, `q`, `cite`, `time`, `bdo`, `bdi` (see Direction), `img` (inline atomic box), `svg` (inline atomic box), `br`
 - Unknown tags: transparent containers (children preserved and rendered).
 - Tag defaults are structural only (`display`, `white-space` for `pre`). Typographic defaults (font sizes, weights, margins, text-decoration) come from a stylesheet loaded through `Set_Default_Stylesheet`.
 
@@ -22,6 +22,7 @@ are under `deps/issues/`.
 - `img`: `src`, `alt`, `width`, `height`
 - `svg`: standard nested inline SVG content (for example `<svg ...><path .../></svg>`)
 - `a`: `href`, optional `title`
+- Any element: `dir`, below.
 - Presentational attributes, below.
 
 Attributes other than the above may be parsed and ignored.
@@ -58,6 +59,19 @@ HTML's rendering section maps these to CSS as presentational hints: above the de
 - `font size` is 1 to 7, or relative to 3 with a sign, clamped: 10, 13, 16, 18, 24, 32 and 48px.
 - The canvas takes the background of `html`'s own rules; failing that, the body element's, which its box then paints no more (once, so a translucent one or an image is not drawn twice). Without a body element, the root (`html` and `body` rules) paints the canvas.
 - Aligning descendants: `center`, and `div` and table parts with `align`, place a block-level box narrower than its room, with neither side margin `auto`, at the left, centre or right. The nearest such ancestor decides; an element with its own `align` attribute is not placed by its ancestors, and one setting `text-align` (in any sheet, or the quirks-mode table rule) ends its ancestors' alignment for its descendants, as browsers carry it with `text-align`. A `text-align` from a rule on the `center` or `div` itself replaces its alignment.
+
+### Direction (`dir`, `bdo`, `bdi`)
+- An element's directionality is HTML's: its `dir` attribute, `ltr` or `rtl` (in any case); `auto`, and a `bdi` without `dir`, take the direction of the first strong character of its text, passing over the text of `bdi`, `script`, `style`, `textarea` and of elements with a `dir` of their own, ltr without one; otherwise its parent's, and the document's ltr. Strong characters are told apart by script ranges (`Adi.Bidi`), not the bidi classes. `:dir(ltr)` and `:dir(rtl)` match it.
+- As presentational hints: an element with a `dir` it reads, and a `bdi`, gets `direction` of its directionality and `unicode-bidi: isolate`; a `bdo` gets `unicode-bidi: isolate-override`, so its text is shaped in its direction whatever it holds.
+- The document root (body) takes the `html` element's `dir`, failing that the body element's.
+- In an `rtl` block a line runs from the right: its runs are laid out left to right and mirrored within the width they take, `text-align: start` (the initial value) and `justify` sit at the right and `end` at the left; `left`, `right` and `center` stay physical. An inline box's margins, borders and padding stay physical: its right edges start it, its first fragment holding them, and its left edges end it. An inline image is placed as a whole and mirrored with its line; its horizontal margins take no room in either direction.
+- A word is one run, shaped as `docs/css_styling.md` (Right-to-left text) says: a Hebrew or Arabic word right-to-left, a Latin word or a number left-to-right, its leading space drawn on the side of the word before it. There is no bidi reordering: a line keeps its block's word order whatever its inline elements say, so consecutive left-to-right words in an `rtl` line are placed right to left, and a `<span dir="rtl">` in an `ltr` block (or an `ltr` one in an `rtl` block) has its words placed in the block's order, each word shaped by its own direction.
+- An outside list marker sits at the right of an `rtl` item, its gutter inside the item's right edge; a decimal marker reads `.1`.
+- A table with `direction: rtl` puts column 1 at the right; flex rows and grid columns run from the right (`docs/css_styling.md`), and a grid item narrower than its cell sits at the cell's right.
+- A block whose width, `min-width` or `max-width` decides its width, with neither side margin `auto`, sits at the right of an `rtl` containing block, one wider than it reaching out at the left (CSS 2.1 10.3.3, the left margin giving way). `auto` margins, floats and `clear` are physical and unchanged.
+- Not mirrored: the static position of an absolutely positioned element with `left` and `right` both `auto` (it stays at the left edge), and `text-indent`, which the view does not read.
+- The logical properties (`margin-inline-start`, `padding-inline-end`, ...) are the physical left and right whatever the direction, so a default sheet's `ul { padding-left: 40px }` leaves an `rtl` list's padding on the left: give `:dir(rtl)` lists their own.
+- The view itself does not change sides: its scrollbar stays at the right of an `rtl` document.
 
 ## Document mode
 - Off at first: every document renders in standards mode (`No_Quirks`), fragments included. `Set_Quirks_Detection (Self, True)` has the view read the mode from the doctype, as a browser does (the browser in `extras/browser` turns it on); changing it parses the document again.
@@ -332,7 +346,8 @@ The renderer implements CSS-style vertical margin collapsing:
 - Wrapped lines in an `li` align to the content area (not marker origin).
 - An outside marker sits on its item's first line, also when a block opens the
   item; an item with no content shows it on its own line. An inside marker is
-  inline content, so a block that opens the item starts below it.
+  inline content, so a block that opens the item starts below it. In an `rtl`
+  item the marker and its gutter are at the right.
 - Nesting increases indentation by a fixed style-driven step.
 
 ### `center`
@@ -373,7 +388,7 @@ The renderer implements CSS-style vertical margin collapsing:
 - Implemented precedence: `defaults < default stylesheet < presentational attributes < document rules < inline < document !important < inline !important < default stylesheet !important`. Origin comes before specificity, as in CSS, for custom properties too: a document rule wins over any default-sheet rule; within each sheet origin, rules apply by specificity and then by the order written. The root folds `html`'s rules under `body`'s.
 - The default stylesheet is closed at its end as a document's sheets are, so what it leaves open cannot reach into them.
 - `@media` blocks apply when their query holds for the view: its content box in CSS pixels, a screen with a fine pointer that hovers, in light mode, without reduced motion or scripting (`Adi.CSS_Media`). Width, height and their `min-`/`max-` and range forms, aspect ratio, orientation, resolution, `prefers-*`, `hover` and `pointer`, media types, `not`, `only`, `and`, `or` and lists are understood; an unknown feature makes its query false. A resize that changes any query's answer reloads the sheet. `@layer` blocks apply as plain rules; `@supports`, `@font-face`, `@keyframes`, `@page` and other blocks, `@import` rules not followed (above), `@charset` and `@namespace` are dropped.
-- Selectors (`Adi.HTML_Selectors`): compounds of a type or `*`, `.class`, `#id` (CSS escapes decoded, so `.md\:block` names `md:block`), `[attr]`, `[attr=value]` and its `~=`, `|=`, `^=`, `$=` and `*=` forms, `:is()`, `:where()` and `:not()` over selector lists, `:has()` over relative selectors (`> img`, `+ p`, `~ li`, or a descendant; none holding another `:has()`), and the pseudo-classes `:hover`, `:active`, `:link`, `:visited` (never matches), `:first-child`, `:last-child`; joined by descendant, `>`, `+` and `~` combinators; ending, at most, in `::before` or `::after` (or `:before`, `:after`). Tag, class, id and attribute names match case-insensitively; attribute values match exactly, a quoted one's CSS escapes decoded (a backslash before a line break is no character). `[attr]` reads any attribute of the start tag, and one written without a value is present. A selector outside this grammar (another pseudo-element or pseudo-class) drops only itself, never the other selectors of its group; a group splits only at commas outside parentheses, brackets and quotes, so one written `:is(p, table)` drops whole. A selector past `Max_Selector_Length`, or nesting `:is()`, `:where()`, `:not()` and `:has()` past `Max_Nesting`, drops too ([limits](limits.md)).
+- Selectors (`Adi.HTML_Selectors`): compounds of a type or `*`, `.class`, `#id` (CSS escapes decoded, so `.md\:block` names `md:block`), `[attr]`, `[attr=value]` and its `~=`, `|=`, `^=`, `$=` and `*=` forms, `:is()`, `:where()` and `:not()` over selector lists, `:has()` over relative selectors (`> img`, `+ p`, `~ li`, or a descendant; none holding another `:has()`), and the pseudo-classes `:hover`, `:active`, `:link`, `:visited` (never matches), `:first-child`, `:last-child`, `:dir(ltr)`, `:dir(rtl)` (see Direction; another argument matches nothing); joined by descendant, `>`, `+` and `~` combinators; ending, at most, in `::before` or `::after` (or `:before`, `:after`). Tag, class, id and attribute names match case-insensitively; attribute values match exactly, a quoted one's CSS escapes decoded (a backslash before a line break is no character). `[attr]` reads any attribute of the start tag, and one written without a value is present. A selector outside this grammar (another pseudo-element or pseudo-class) drops only itself, never the other selectors of its group; a group splits only at commas outside parentheses, brackets and quotes, so one written `:is(p, table)` drops whole. A selector past `Max_Selector_Length`, or nesting `:is()`, `:where()`, `:not()` and `:has()` past `Max_Nesting`, drops too ([limits](limits.md)).
 - The document root is `body`, under an `html` element, for selectors as for layout.
 - `:hover` and `:active` follow the link or shown summary under the pointer and press: that element and every element it is inside. Elements outside every link and summary never match them (`li:hover`, `div:hover` without a link). The layout is rebuilt on a change only when the sheet has such rules. The hovered link updates on pointer motion, not on scroll.
 - `examples/assets/html/default.css` is a browser-like typographic default sheet for `Set_Default_Stylesheet`. Document CSS always overrides the default stylesheet.
@@ -385,7 +400,7 @@ The renderer implements CSS-style vertical margin collapsing:
   - parsing html-local CSS does not mutate window-level or global root-font state
 
 ### Runtime property coverage used by Html_View
-- Typography/text flow: `font-size`, `font-weight`, `font-style`, `text-align`, `text-decoration`, `white-space`, `text-wrap-mode`, `text-overflow`, `line-height`.
+- Typography/text flow: `font-size`, `font-weight`, `font-style`, `text-align`, `text-decoration`, `white-space`, `text-wrap-mode`, `text-overflow`, `line-height`, `direction`, `unicode-bidi` (see Direction).
 - Lists: `list-style`, `list-style-type`, `list-style-image`, `list-style-position`.
 - Box/layout basics: `display`, `margin*`, `padding*`, `width/height/min/max`, `overflow`, `float`, `clear`.
 - Flex: `flex-direction`, `flex-wrap`, `justify-content`, `align-items`, `align-content`, `align-self`, `flex-grow`, `flex-shrink`, `flex-basis`, `gap`.

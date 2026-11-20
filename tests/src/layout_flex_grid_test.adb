@@ -37,7 +37,8 @@ procedure Layout_Flex_Grid_Test is
          Align_Items     => Stretch,
          Align_Content   => Stretch,
          Main_Gap        => 0.0,
-         Cross_Gap       => 0.0
+         Cross_Gap       => 0.0,
+         Inline_Direction => Dir_LTR
       );
 
       Kids (1) := (Flex_Grow => 1.0, Flex_Shrink => 1.0, Flex_Basis => 0.0,
@@ -76,7 +77,8 @@ procedure Layout_Flex_Grid_Test is
          Align_Items     => Stretch,
          Align_Content   => Stretch,
          Main_Gap        => 0.0,
-         Cross_Gap       => 0.0
+         Cross_Gap       => 0.0,
+         Inline_Direction => Dir_LTR
       );
       Kids : Flex_Child_Info_Array (1 .. 2);
       Rects : Rectangle_Array (1 .. 2);
@@ -114,7 +116,8 @@ procedure Layout_Flex_Grid_Test is
          Align_Items     => Stretch,
          Align_Content   => Stretch,
          Main_Gap        => 0.0,
-         Cross_Gap       => 0.0
+         Cross_Gap       => 0.0,
+         Inline_Direction => Dir_LTR
       );
       --  Two items pinned at their minimum, two with room to give.
       --  Bases total 700 against 360, and the minimums total 235, so a
@@ -171,7 +174,8 @@ procedure Layout_Flex_Grid_Test is
          Align_Items     => Stretch,
          Align_Content   => Stretch,
          Main_Gap        => 0.0,
-         Cross_Gap       => 0.0
+         Cross_Gap       => 0.0,
+         Inline_Direction => Dir_LTR
       );
       Kids : Flex_Child_Info_Array (1 .. 2);
       Rects : Rectangle_Array (1 .. 2);
@@ -209,7 +213,8 @@ procedure Layout_Flex_Grid_Test is
          Align_Items     => Stretch,
          Align_Content   => Stretch,
          Main_Gap        => 0.0,
-         Cross_Gap       => 0.0);
+         Cross_Gap       => 0.0,
+         Inline_Direction => Dir_LTR);
       Kids  : Flex_Child_Info_Array (1 .. 2);
       Rects : Rectangle_Array (1 .. 2);
    begin
@@ -250,7 +255,8 @@ procedure Layout_Flex_Grid_Test is
          Align_Items     => Stretch,
          Align_Content   => Stretch,
          Main_Gap        => 10.0,
-         Cross_Gap       => 0.0
+         Cross_Gap       => 0.0,
+         Inline_Direction => Dir_LTR
       );
       Kids : Flex_Child_Info_Array (1 .. 2);
       Rects : Rectangle_Array (1 .. 2);
@@ -294,6 +300,142 @@ procedure Layout_Flex_Grid_Test is
       Assert_Close (Rects (2).Y, 2.0, "flex margins row second y");
       Assert_Close (Rects (2).Height, 75.0, "flex margins row second stretched height");
    end Test_Flex_Margins;
+
+   --  In rtl a row runs from the right: main-start, the justify values
+   --  and the starting margin mirror; a column's cross-start is the
+   --  right edge. ltr is laid out as it always was.
+   procedure Test_Flex_RTL is
+      function Kid (W : Pixel_Type; M : Edge_Pixels := Zero_Edges) return Flex_Child_Info is
+        (Flex_Grow => 0.0, Flex_Shrink => 0.0, Flex_Basis => W,
+         Basis_Is_Definite => True,
+         Min_Main => 0.0, Max_Main => Pixel_Type'Last,
+         Min_Cross => 0.0, Max_Cross => Pixel_Type'Last,
+         Content_Main => W, Content_Cross => 10.0, Margin => M, others => <>);
+
+      function Ctx
+        (Dir     : Flex_Direction_Value := Row;
+         Justify : Justify_Content_Value := Flex_Start;
+         Align   : Align_Items_Value := Flex_Start;
+         Inline  : Direction_Value := Dir_RTL) return Flex_Layout_Context is
+        ((Container       => (10.0, 0.0, 300.0, 100.0),
+          Direction       => Dir,
+          Wrap            => No_Wrap,
+          Justify_Content => Justify,
+          Align_Items     => Align,
+          Align_Content   => Adi.CSS_Styles.Flex_Start,
+          Main_Gap        => 5.0,
+          Cross_Gap       => 0.0,
+          Inline_Direction => Inline));
+
+      Kids  : Flex_Child_Info_Array (1 .. 3);
+      Rects : Rectangle_Array (1 .. 3);
+
+      procedure Run (C : Flex_Layout_Context) is
+      begin
+         Kids := [Kid (50.0), Kid (60.0, (0.0, 7.0, 0.0, 3.0)), Kid (70.0)];
+         Compute_Flex_Layout (C, Kids);
+         Rects := Flex_To_Rectangles (C, Kids);
+      end Run;
+   begin
+      Test_Support.Section ("flex rows and columns in rtl");
+
+      Run (Ctx);
+      Assert_Close (Rects (1).X, 260.0, "rtl row: the first item at the right edge");
+      --  Its right margin, 7, is the starting one; then its left, 3.
+      Assert_Close (Rects (2).X, 188.0, "rtl row: the second after the gap and its right margin");
+      Assert_Close (Rects (3).X, 110.0, "rtl row: the third after its neighbour's left margin and the gap");
+
+      Run (Ctx (Inline => Dir_LTR));
+      Assert_Close (Rects (1).X, 10.0, "ltr row: the first item at the left edge");
+      Assert_Close (Rects (2).X, 68.0, "ltr row: the second after the gap and its left margin");
+
+      Run (Ctx (Justify => Flex_End));
+      Assert_Close (Rects (3).X, 10.0, "rtl row, flex-end: the last item at the left edge");
+      Assert_Close (Rects (1).X, 160.0, "rtl row, flex-end: the first at the right of the packed run");
+
+      Run (Ctx (Justify => Space_Between));
+      Assert_Close (Rects (1).X, 260.0, "rtl row, space-between: first at the right");
+      Assert_Close (Rects (3).X, 10.0, "rtl row, space-between: last at the left");
+
+      Run (Ctx (Dir => Row_Reverse));
+      Assert_Close (Rects (1).X, 10.0, "rtl row-reverse: the first item at the left edge");
+      Assert_Close (Rects (2).X, 68.0, "rtl row-reverse: the second after the gap and its left margin");
+      Assert_Close (Rects (3).X, 140.0, "rtl row-reverse: the last nearest the right");
+
+      Run (Ctx (Dir => Column));
+      Assert_Close (Rects (1).Y, 0.0, "rtl column: main axis unchanged");
+      Assert_Close (Rects (1).X, 10.0 + 300.0 - 10.0, "rtl column, flex-start: items at the right edge");
+      Assert_Close (Rects (1).Width, 10.0, "rtl column: the item keeps its cross size");
+      Assert_Close (Rects (2).X, 10.0 + 300.0 - 7.0 - 10.0, "rtl column: the right margin starts the cross axis");
+
+      Run (Ctx (Dir => Column, Inline => Dir_LTR));
+      Assert_Close (Rects (1).X, 10.0, "ltr column, flex-start: items at the left edge");
+   end Test_Flex_RTL;
+
+   --  In rtl column 1 is the rightmost, the tracks running leftwards
+   --  from the container's right edge.
+   procedure Test_Grid_RTL is
+      Ctx : Grid_Layout_Context :=
+        (Container => (20.0, 0.0, 300.0, 100.0),
+         Columns => 3,
+         Explicit_Rows => 0,
+         Row_Gap => 0.0,
+         Column_Gap => 10.0,
+         Use_Preferred_Floor_X => False,
+         Use_Preferred_Floor_Y => False,
+         Inline_Direction => Dir_RTL,
+         others => <>);
+      Kids  : Grid_Child_Info_Array (1 .. 3);
+      Rects : Rectangle_Array (1 .. 3);
+   begin
+      Test_Support.Section ("grid columns in rtl");
+      Kids (1) := (Active => True, Grid_Column => 1, Grid_Row => 1,
+                   Grid_Column_Span => 1, Grid_Row_Span => 1, others => <>);
+      Kids (2) := (Active => True, Grid_Column => 2, Grid_Row => 1,
+                   Grid_Column_Span => 2, Grid_Row_Span => 1, others => <>);
+      Kids (3) := (Active => False, others => <>);
+      Ctx.Column_Tracks :=
+        (Count => 3,
+         Tracks => [1 => (Kind => Track_Px, Value => 40.0),
+                    2 => (Kind => Track_Px, Value => 50.0),
+                    3 => (Kind => Track_Px, Value => 60.0),
+                    others => <>]);
+
+      Compute_Grid_Layout (Ctx, Kids);
+      Rects := Grid_To_Rectangles (Kids);
+      Assert_Close (Rects (1).X, 280.0, "rtl grid: column 1 at the right edge");
+      Assert_Close (Rects (1).Width, 40.0, "rtl grid: column 1 keeps its width");
+      Assert_Close (Rects (2).X, 280.0 - 10.0 - 120.0, "rtl grid: the span left of column 1");
+      Assert_Close (Rects (2).Width, 120.0, "rtl grid: the span covers two tracks and their gap");
+      Assert_Close (Rects (3).X, 0.0, "an inactive item stays unplaced");
+
+      Ctx.Inline_Direction := Dir_LTR;
+      Compute_Grid_Layout (Ctx, Kids);
+      Rects := Grid_To_Rectangles (Kids);
+      Assert_Close (Rects (1).X, 20.0, "ltr grid: column 1 at the left edge");
+      Assert_Close (Rects (2).X, 70.0, "ltr grid: the span right of column 1");
+   end Test_Grid_RTL;
+
+   --  The contexts carry the container's direction.
+   procedure Test_Contexts_Carry_Direction is
+      Style : Resolved_Style := (others => <>);
+   begin
+      Test_Support.Section ("contexts carry direction");
+      Assert_True (Make_Flex_Context (Style, (0.0, 0.0, 10.0, 10.0)).Inline_Direction = Dir_LTR
+                   and then Make_Grid_Context (Style, (0.0, 0.0, 10.0, 10.0)).Inline_Direction = Dir_LTR,
+                   "ltr by default");
+      Style.Direction := Dir_RTL;
+      Assert_True (Make_Flex_Context (Style, (0.0, 0.0, 10.0, 10.0)).Inline_Direction = Dir_RTL
+                   and then Make_Grid_Context (Style, (0.0, 0.0, 10.0, 10.0)).Inline_Direction = Dir_RTL,
+                   "a style's rtl reaches both");
+      Assert_True (Align_H_From_CSS (Text_Start, Dir_RTL) = H_Right
+                   and then Align_H_From_CSS (Text_End, Dir_RTL) = H_Left
+                   and then Align_H_From_CSS (Text_Start) = H_Left
+                   and then Align_H_From_CSS (Text_End) = H_Right
+                   and then Align_H_From_CSS (Text_Left, Dir_RTL) = H_Left
+                   and then Align_H_From_CSS (Text_Justify, Dir_RTL) = H_Stretch,
+                   "start and end follow the direction, left and right do not");
+   end Test_Contexts_Carry_Direction;
 
    procedure Test_Grid_Auto_And_Span is
       Ctx : Grid_Layout_Context := (
@@ -1650,7 +1792,8 @@ procedure Layout_Flex_Grid_Test is
             Align_Items     => Flex_Start,
             Align_Content   => Flex_Start,
             Main_Gap        => 0.0,
-            Cross_Gap       => 0.0);
+            Cross_Gap       => 0.0,
+         Inline_Direction => Dir_LTR);
       begin
          Compute_Flex_Layout (Ctx, Kids.all);
          Assert_Close (Kids (Count).Computed_Pos_Main, 990.0, "the last of 2M flex items ends its line");
@@ -1700,6 +1843,9 @@ begin
    Test_Grid_Track_Sizing;
    Test_Grid_Fr_Content_Sized;
    Test_Grid_Fr_Ample_Space;
+   Test_Flex_RTL;
+   Test_Grid_RTL;
+   Test_Contexts_Carry_Direction;
 
    --  Position layout tests
    Test_Relative_Subtree;

@@ -3,7 +3,9 @@ pragma Ada_2022;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 
+with Adi.CSS_Styles;
 with Adi.Image;
+with Adi.Resolved_Styles;
 with Adi.Widget.Html_View.Testing;
 
 package body Html_View_Dump is
@@ -32,6 +34,23 @@ package body Html_View_Dump is
      is (Px_Image (R.X) & "," & Px_Image (R.Y) & " "
          & Px_Image (R.Width) & "x" & Px_Image (R.Height));
 
+   --  A text item's direction and unicode-bidi where they are not the
+   --  initial ones.
+   function Direction_Note (It : Item) return String is
+      use Adi.CSS_Styles;
+   begin
+      if It.Kind /= Text_Item or else not It.Has_Style_Override then
+         return "";
+      end if;
+      declare
+         S : Resolved_Style renames Adi.Resolved_Styles.Ref (It.Style_Override).all;
+      begin
+         return (if S.Direction = Dir_RTL then " rtl" else "")
+           & (if S.Unicode_Bidi = Bidi_Normal then ""
+              else " bidi=" & Unicode_Bidi_Value'Image (S.Unicode_Bidi));
+      end;
+   end Direction_Note;
+
    function Item_Line (I : Positive; It : Item) return String is
       Text : constant String := To_String (It.Text_Content);
    begin
@@ -46,7 +65,7 @@ package body Html_View_Dump is
            then " wrap=" & Boolean'Image (It.Wrap_Text)
                 & " off=" & Px_Image (It.Text_Offset_X)
                 & "," & Px_Image (It.Text_Offset_Y)
-                & " text=""" & Text & """"
+                & " text=""" & Text & """" & Direction_Note (It)
            else "")
         & (if It.Kind = Image_Item
            then " bg=" & Boolean'Image (It.Is_Background)

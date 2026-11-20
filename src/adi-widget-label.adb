@@ -3,6 +3,7 @@
 
 pragma Ada_2022;
 
+with Adi.Bidi;
 with Adi.Font;
 with Adi.Layout_Util; use Adi.Layout_Util;
 
@@ -766,14 +767,21 @@ package body Adi.Widget.Label is
                              Text_It.Geometry.Width
                                - Pixel_Type (L_Item.Content_Width)));
                begin
-                  case Label_Style.Text_Align is
+                  --  start and end follow the label's direction; justify
+                  --  is not implemented and reads as start.
+                  case Adi.Bidi.Physical_Align
+                         (Label_Style.Text_Align, Label_Style.Direction)
+                  is
                      when Text_Center =>
                         Text_It.Text_Offset_X := Slack / 2.0;
-                     --  No RTL anywhere yet, so end reads as right.
-                     when Text_Right | Text_End =>
+                     when Text_Right =>
                         Text_It.Text_Offset_X := Slack;
-                     when Text_Left | Text_Start | Text_Justify =>
+                     when Text_Left =>
                         Text_It.Text_Offset_X := 0.0;
+                     when Text_Justify | Text_Start | Text_End =>
+                        Text_It.Text_Offset_X :=
+                          (if Label_Style.Direction = Dir_RTL then Slack
+                           else 0.0);
                   end case;
                end;
                Found := True;

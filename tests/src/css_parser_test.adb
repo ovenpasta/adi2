@@ -139,6 +139,11 @@ procedure Css_Parser_Test is
        ".sizing { height: 200px; min-width: 50px; max-width: 400px; max-height: 300px; }" & ASCII.LF &
        ".textprops { text-decoration: underline; white-space: pre-wrap; text-overflow: ellipsis; line-height: 1.5; vertical-align: middle; }" & ASCII.LF &
        ".misc { visibility: hidden; object-fit: cover; object-position: center center; }" & ASCII.LF &
+       ".rtl { direction: rtl; unicode-bidi: bidi-override; }" & ASCII.LF &
+       ".rtl-back { direction: RTL; direction: ltr; unicode-bidi: isolate-override; }" & ASCII.LF &
+       ".rtl-bad { direction: auto; unicode-bidi: rtl; }" & ASCII.LF &
+       ".bidi-iso { unicode-bidi: isolate; } .bidi-emb { unicode-bidi: embed; }" & ASCII.LF &
+       ".bidi-plain { unicode-bidi: plaintext; } .bidi-norm { unicode-bidi: bidi-override; unicode-bidi: normal; }" & ASCII.LF &
        ".misccollapse { visibility: collapse; }" & ASCII.LF &
        ".misc2 { object-position: 10px 20px; }" & ASCII.LF &
        ".overflowy { overflow-y: auto; }" & ASCII.LF &
@@ -1460,7 +1465,31 @@ procedure Css_Parser_Test is
         Compute_Resolved (Sizing_Styles (Main_Part).Style, No_States, No_States);
       Textprops_Main : constant Resolved_Style :=
         Compute_Resolved (Textprops_Styles (Main_Part).Style, No_States, No_States);
+
+      function Main_Of (Class : String) return Resolved_Style is
+        (Compute_Resolved
+           (Adi.CSS_Parser.Styles_For_Class (Sheet, Class) (Main_Part).Style,
+            No_States, No_States));
    begin
+      Test_Support.Assert (Main_Of ("rtl").Direction = Dir_RTL,
+              "direction: rtl should parse");
+      Test_Support.Assert (Main_Of ("rtl").Unicode_Bidi = Bidi_Override,
+              "unicode-bidi: bidi-override should parse");
+      Test_Support.Assert (Main_Of ("rtl-back").Direction = Dir_LTR,
+              "a later direction: ltr wins, keywords in any case");
+      Test_Support.Assert (Main_Of ("rtl-back").Unicode_Bidi = Bidi_Isolate_Override,
+              "unicode-bidi: isolate-override should parse");
+      Test_Support.Assert (Main_Of ("rtl-bad").Direction = Dir_LTR
+                           and then Main_Of ("rtl-bad").Unicode_Bidi = Bidi_Normal,
+              "direction: auto and unicode-bidi: rtl are dropped");
+      Test_Support.Assert (Main_Of ("bidi-iso").Unicode_Bidi = Bidi_Isolate
+                           and then Main_Of ("bidi-emb").Unicode_Bidi = Bidi_Embed
+                           and then Main_Of ("bidi-plain").Unicode_Bidi = Bidi_Plaintext
+                           and then Main_Of ("bidi-norm").Unicode_Bidi = Bidi_Normal,
+              "unicode-bidi: isolate, embed, plaintext and normal should parse");
+      Test_Support.Assert (Main_Of ("textprops").Direction = Dir_LTR,
+              "direction is ltr by default");
+
       Test_Support.Assert (Sizing_Main.Height.Kind = Fixed and then Sizing_Main.Height.Size.Amount = 200.0,
               "height should parse");
       Test_Support.Assert (Sizing_Main.Min_Width.Kind = Fixed and then Sizing_Main.Min_Width.Size.Amount = 50.0,

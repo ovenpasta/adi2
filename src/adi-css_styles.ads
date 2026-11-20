@@ -666,6 +666,23 @@ type White_Space_Value is (
 );
 Default_White_Space : constant White_Space_Value := WS_Normal;
 
+--  The inline base direction (CSS Writing Modes 3, `direction`).
+type Direction_Value is (Dir_LTR, Dir_RTL);
+Default_Direction : constant Direction_Value := Dir_LTR;
+
+--  `unicode-bidi`. Bidi_Override and Bidi_Isolate_Override shape a run
+--  in its direction whatever it holds; the other values are stored and
+--  read as normal until bidi reordering exists.
+type Unicode_Bidi_Value is (
+   Bidi_Normal,
+   Bidi_Embed,
+   Bidi_Isolate,
+   Bidi_Override,
+   Bidi_Isolate_Override,
+   Bidi_Plaintext
+);
+Default_Unicode_Bidi : constant Unicode_Bidi_Value := Bidi_Normal;
+
 type Text_Overflow_Value is (
    Overflow_Clip,
    Overflow_Ellipsis
@@ -1207,6 +1224,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
      package Opt_List_Style_Image is new Optional_Values (List_Style_Image_Value, No_List_Image);
      package Opt_List_Style_Position is new Optional_Values (List_Style_Position_Value, Default_List_Style_Position);
      package Opt_White_Space     is new Optional_Values (White_Space_Value, Default_White_Space);
+     package Opt_Direction       is new Optional_Values (Direction_Value, Default_Direction);
+     package Opt_Unicode_Bidi    is new Optional_Values (Unicode_Bidi_Value, Default_Unicode_Bidi);
      package Opt_Text_Overflow   is new Optional_Values (Text_Overflow_Value, Default_Text_Overflow);
      package Opt_Line_Height     is new Optional_Values (Line_Height_Value, Default_Line_Height);
      package Opt_Text_Wrap_Mode  is new Optional_Values (Text_Wrap_Mode_Value, Default_Text_Wrap_Mode);
@@ -1363,6 +1382,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       List_Style_Image : Opt_List_Style_Image.Optional := Opt_List_Style_Image.Unset;
       List_Style_Position : Opt_List_Style_Position.Optional := Opt_List_Style_Position.Unset;
       White_Space      : Opt_White_Space.Optional     := Opt_White_Space.Unset;
+      Direction        : Opt_Direction.Optional       := Opt_Direction.Unset;
+      Unicode_Bidi     : Opt_Unicode_Bidi.Optional    := Opt_Unicode_Bidi.Unset;
       Text_Overflow    : Opt_Text_Overflow.Optional   := Opt_Text_Overflow.Unset;
       Text_Wrap_Mode   : Opt_Text_Wrap_Mode.Optional  := Opt_Text_Wrap_Mode.Unset;
       Line_Height      : Opt_Line_Height.Optional     := Opt_Line_Height.Unset;
@@ -1479,6 +1500,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Prop_Text_Align, Prop_Vertical_Align, Prop_Text_Decoration,
       Prop_List_Style_Type, Prop_List_Style_Image, Prop_List_Style_Position,
       Prop_White_Space, Prop_Text_Overflow, Prop_Text_Wrap_Mode, Prop_Line_Height,
+      Prop_Direction, Prop_Unicode_Bidi,
       --  Layout
       --  Prop_Overflow is shorthand metadata only (expands to both axes).
       Prop_Display, Prop_Position, Prop_Overflow, Prop_Overflow_X, Prop_Overflow_Y, Prop_Visibility,
@@ -1526,7 +1548,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Prop_Text_Overflow   | Prop_Text_Wrap_Mode | Prop_Line_Height     |
       Prop_White_Space     | Prop_Cursor         | Prop_Visibility      |
       Prop_List_Style_Type | Prop_List_Style_Image |
-      Prop_List_Style_Position => True,
+      Prop_List_Style_Position | Prop_Direction => True,
       others => False];
 
    --  Inherit inheritable CSS properties from Parent into Child.
@@ -1610,6 +1632,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    function Intern (V : Text_Decoration_Value)     return Value_Ref;
    function Intern (V : List_Style_Position_Value) return Value_Ref;
    function Intern (V : White_Space_Value)         return Value_Ref;
+   function Intern (V : Direction_Value)           return Value_Ref;
+   function Intern (V : Unicode_Bidi_Value)        return Value_Ref;
    function Intern (V : Text_Overflow_Value)       return Value_Ref;
    function Intern (V : Object_Fit_Value)          return Value_Ref;
    function Intern (V : Flex_Wrap_Value)           return Value_Ref;
@@ -1678,6 +1702,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    function List_Style_Position_Of (R : Value_Ref)
      return List_Style_Position_Value;
    function White_Space_Of         (R : Value_Ref) return White_Space_Value;
+   function Direction_Of           (R : Value_Ref) return Direction_Value;
+   function Unicode_Bidi_Of        (R : Value_Ref) return Unicode_Bidi_Value;
    function Text_Overflow_Of       (R : Value_Ref) return Text_Overflow_Value;
    function Object_Fit_Of          (R : Value_Ref) return Object_Fit_Value;
    function Flex_Wrap_Of           (R : Value_Ref) return Flex_Wrap_Value;
@@ -1795,7 +1821,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  from another both stand. Every other property carries one, and
    --  the shorthand `overflow` carries none: it is stored as its two
    --  axes. So a rule set naming the whole vocabulary at once is
-   --  fifty-nine single slots and twenty-eight group slots, and
+   --  sixty-one single slots and twenty-eight group slots, and
    --  nothing composes past that -- merging and inheriting each answer
    --  with the union of two such lists.
    --
@@ -1803,7 +1829,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  is style_property_table_test, which measures it through Slots_Of
    --  on a rule set naming every property. A part added without raising
    --  this fails there rather than indexing past the list.
-   Max_Rule_Slots : constant := 93;
+   Max_Rule_Slots : constant := 95;
 
    function Slots_Of (S : Style_Rules)  return Rule_Slots;
    function Slots_Of (H : Rules_Handle) return Rule_Slots;
@@ -1925,6 +1951,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       List_Style_Image : List_Style_Image_Value := No_List_Image;
       List_Style_Position : List_Style_Position_Value := Default_List_Style_Position;
       White_Space      : White_Space_Value := Default_White_Space;
+      Direction        : Direction_Value := Default_Direction;
+      Unicode_Bidi     : Unicode_Bidi_Value := Default_Unicode_Bidi;
       Text_Overflow    : Text_Overflow_Value := Default_Text_Overflow;
       Text_Wrap_Mode   : Text_Wrap_Mode_Value := Default_Text_Wrap_Mode;
       Line_Height      : Line_Height_Value := Default_Line_Height;
@@ -2037,6 +2065,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Prop_Text_Overflow       => True,
       Prop_Text_Wrap_Mode      => True,
       Prop_Line_Height         => True,
+      Prop_Direction           => True,
+      Prop_Unicode_Bidi        => True,
       Prop_Display             => True,
       Prop_Position            => True,
       Prop_Overflow            => False,
@@ -2181,6 +2211,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
        return Opt_List_Style_Image.Optional;
      function Set (V : List_Style_Position_Value) return Opt_List_Style_Position.Optional renames Opt_List_Style_Position.Val;
      function Set (V : White_Space_Value) return Opt_White_Space.Optional renames Opt_White_Space.Val;
+     function Set (V : Direction_Value) return Opt_Direction.Optional renames Opt_Direction.Val;
+     function Set (V : Unicode_Bidi_Value) return Opt_Unicode_Bidi.Optional renames Opt_Unicode_Bidi.Val;
      function Set (V : Text_Overflow_Value) return Opt_Text_Overflow.Optional renames Opt_Text_Overflow.Val;
      function Set (V : Text_Wrap_Mode_Value) return Opt_Text_Wrap_Mode.Optional renames Opt_Text_Wrap_Mode.Val;
      function Set (V : Line_Height_Value) return Opt_Line_Height.Optional renames Opt_Line_Height.Val;

@@ -3,6 +3,7 @@
 
 pragma Ada_2022;
 
+with Adi.Bidi;
 with Adi.CSS_Calc;
 with Adi.Grid_Placement;
 with Adi.Heap_Arrays;
@@ -451,13 +452,16 @@ package body Adi.Layout_Util is
          Height => Final_H);
    end Clamp_And_Center;
 
-   function Align_H_From_CSS (Align : Text_Align_Value) return H_Alignment is
+   function Align_H_From_CSS
+     (Align     : Text_Align_Value;
+      Direction : Direction_Value := Dir_LTR) return H_Alignment is
    begin
-      case Align is
-         when Text_Left | Text_Start => return H_Left;
+      case Adi.Bidi.Physical_Align (Align, Direction) is
+         when Text_Left              => return H_Left;
          when Text_Center            => return H_Center;
-         when Text_Right | Text_End  => return H_Right;
+         when Text_Right             => return H_Right;
          when Text_Justify           => return H_Stretch;
+         when Text_Start | Text_End  => return H_Left;
       end case;
    end Align_H_From_CSS;
 
@@ -875,7 +879,8 @@ package body Adi.Layout_Util is
        Align_Items     => Style.Align_Items,
        Align_Content   => Style.Align_Content,
        Main_Gap        => Get_Main_Gap (Style.Gap, Style.Flex_Direction),
-       Cross_Gap       => Get_Cross_Gap (Style.Gap, Style.Flex_Direction)));
+       Cross_Gap       => Get_Cross_Gap (Style.Gap, Style.Flex_Direction),
+       Inline_Direction => Style.Direction));
 
    -------------------------------------------------
    -- Flex Layout Algorithm
@@ -1253,14 +1258,27 @@ package body Adi.Layout_Util is
 
       Num_Children : constant Natural := Children'Length;
 
+      --  In rtl the inline axis is laid out from its right edge: from the
+      --  start, with the right margin as the starting one, and mirrored
+      --  once placed.
+      RTL       : constant Boolean := Context.Inline_Direction = Dir_RTL;
+      RTL_Main  : constant Boolean :=
+        RTL and then Is_Row_Direction (Context.Direction);
+      RTL_Cross : constant Boolean :=
+        RTL and then not Is_Row_Direction (Context.Direction);
+
       function Main_Before (M : Edge_Pixels) return Pixel_Type is
-        (if Is_Row_Direction (Context.Direction) then M.Left else M.Top);
+        (if Is_Row_Direction (Context.Direction)
+         then (if RTL_Main then M.Right else M.Left) else M.Top);
       function Main_After (M : Edge_Pixels) return Pixel_Type is
-        (if Is_Row_Direction (Context.Direction) then M.Right else M.Bottom);
+        (if Is_Row_Direction (Context.Direction)
+         then (if RTL_Main then M.Left else M.Right) else M.Bottom);
       function Cross_Before (M : Edge_Pixels) return Pixel_Type is
-        (if Is_Row_Direction (Context.Direction) then M.Top else M.Left);
+        (if Is_Row_Direction (Context.Direction) then M.Top
+         elsif RTL_Cross then M.Right else M.Left);
       function Cross_After (M : Edge_Pixels) return Pixel_Type is
-        (if Is_Row_Direction (Context.Direction) then M.Bottom else M.Right);
+        (if Is_Row_Direction (Context.Direction) then M.Bottom
+         elsif RTL_Cross then M.Left else M.Right);
 
       Lines_H    : Heap_Lines.Holder (1, Natural'Max (1, Num_Children));
       Lines      : Placed_Line_Array renames Lines_H.Data.all;
@@ -1537,6 +1555,19 @@ package body Adi.Layout_Util is
             end;
          end loop;
       end loop;
+
+      --  Step 6: in rtl, the inline axis mirrored.
+      if RTL_Main then
+         for C of Children loop
+            C.Computed_Pos_Main :=
+              Container_Main - C.Computed_Pos_Main - C.Computed_Main;
+         end loop;
+      elsif RTL_Cross then
+         for C of Children loop
+            C.Computed_Pos_Cross :=
+              Container_Cross - C.Computed_Pos_Cross - C.Computed_Cross;
+         end loop;
+      end if;
    end Compute_Flex_Layout;
 
    -------------------------------------------------
@@ -1989,6 +2020,12 @@ package body Adi.Layout_Util is
                   CH := 0.0;
                end if;
 
+               --  In rtl, mirrored within the container.
+               if Child.Active and then Context.Inline_Direction = Dir_RTL then
+                  X0 := 2.0 * Context.Container.X + Context.Container.Width
+                    - X0 - CW;
+               end if;
+
                Child.Computed_X := X0;
                Child.Computed_Y := Y0;
                Child.Computed_Width := CW;
@@ -2095,7 +2132,8 @@ package body Adi.Layout_Util is
        Use_Preferred_Floor_X => Style.Overflow_X = Overflow_Visible,
        Use_Preferred_Floor_Y => Style.Overflow_Y = Overflow_Visible,
        Column_Tracks         => Grid_Tracks (Style, Areas),
-       Areas                 => Areas));
+       Areas                 => Areas,
+       Inline_Direction      => Style.Direction));
    end Make_Grid_Context;
 
    function Make_Grid_Child_Info

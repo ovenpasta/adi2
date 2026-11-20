@@ -27,6 +27,8 @@ project Tests is
       "css_imports_test",
       "html_view_details_test",
       "html_view_quirks_test",
+      "html_view_rtl_test",
+      "rtl_text_test",
       "html_view_attributes_test",
       "html_view_refresh_test",
       "svg_test",

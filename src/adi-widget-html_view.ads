@@ -322,6 +322,21 @@ private
      (Index_Type   => Positive,
       Element_Type => Node);
 
+   --  An element's dir attribute, read as HTML reads it: ltr, rtl or
+   --  auto (case-insensitive), anything else as none. A bdi without one
+   --  is auto.
+   type Dir_Attribute is (Dir_None, Dir_Is_LTR, Dir_Is_RTL, Dir_Auto);
+
+   --  A node's directionality, and the dir attribute that gave it.
+   type Node_Direction is record
+      Attribute : Dir_Attribute := Dir_None;
+      RTL       : Boolean := False;
+   end record;
+
+   package Direction_Vectors is new Ada.Containers.Vectors
+     (Index_Type   => Positive,
+      Element_Type => Node_Direction);
+
    type Link_Fragment is record
       Geometry : Rectangle := (0.0, 0.0, 0.0, 0.0);
       Href     : Unbounded_String := Null_Unbounded_String;
@@ -664,6 +679,9 @@ private
         Adi.CSS_Styles.Opt_Bg_Color.Unset;
       Html_Background_Image : Adi.CSS_Styles.Opt_Bg_Image.Optional :=
         Adi.CSS_Styles.Opt_Bg_Image.Unset;
+      --  Each node's directionality, read with the document; empty
+      --  without one.
+      Directions      : Direction_Vectors.Vector;
       --  What each table read so far gives its cells, and whether any
       --  table has cellpadding or border.
       Table_Hints     : Table_Hint_Maps.Map;

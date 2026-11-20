@@ -86,6 +86,8 @@ SUPPORTED_PROPERTIES: dict[str, PropertySpec] = {
     "vertical-align": PropertySpec("vertical-align", "vertical-align"),
     "text-decoration": PropertySpec("text-decoration", "text-decoration"),
     "white-space": PropertySpec("white-space", "white-space"),
+    "direction": PropertySpec("direction", "direction"),
+    "unicode-bidi": PropertySpec("unicode-bidi", "unicode-bidi"),
     "text-overflow": PropertySpec("text-overflow", "text-overflow"),
     "text-wrap-mode": PropertySpec("text-wrap-mode", "text-wrap-mode"),
     "line-height": PropertySpec("line-height", "line-height"),
@@ -176,6 +178,7 @@ COLOR_READING_VALIDATORS = frozenset(
 INHERITED_PROPERTIES = frozenset({
     "color",
     "cursor",
+    "direction",
     "font-family",
     "font-size",
     "font-style",

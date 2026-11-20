@@ -69,11 +69,12 @@ package Adi.Font is
    --  The wrap alignment an attribute set should carry. SDL aligns lines
    --  within the wrap width, so text that does not wrap has no box to be
    --  aligned in and always asks for Wrap_Left; Label positions that case
-   --  itself. `justify` is not implemented and reads as left; `end` reads
-   --  as right, there being no RTL support.
+   --  itself. `start` and `end` follow Direction (start is right in
+   --  rtl); `justify` is not implemented and reads as start.
    function Wrap_Alignment_For
-     (Align : Text_Align_Value;
-      Wraps : Boolean) return Wrap_Alignment;
+     (Align     : Text_Align_Value;
+      Wraps     : Boolean;
+      Direction : Direction_Value := Dir_LTR) return Wrap_Alignment;
 
    --  The line skip an attribute set should carry for a CSS line-height:
    --  0 when the font's own spacing is wanted (`normal`), otherwise the

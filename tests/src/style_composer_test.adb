@@ -453,6 +453,11 @@ procedure Style_Composer_Test is
             "list-style-position");
       Same (Style_Of.White_Space (WS_Pre).Build,
             (White_Space => Set (WS_Pre), others => <>), "white-space");
+      Same (Style_Of.Direction (Dir_RTL).Build,
+            (Direction => Set (Dir_RTL), others => <>), "direction");
+      Same (Style_Of.Unicode_Bidi (Bidi_Plaintext).Build,
+            (Unicode_Bidi => Set (Bidi_Plaintext), others => <>),
+            "unicode-bidi");
       Same (Style_Of.Text_Overflow (Overflow_Ellipsis).Build,
             (Text_Overflow => Set (Overflow_Ellipsis), others => <>),
             "text-overflow");
@@ -638,6 +643,12 @@ procedure Style_Composer_Test is
       Same_Clear (Prop_White_Space,
                   (White_Space => Opt_White_Space.Cleared, others => <>),
                   "white-space");
+      Same_Clear (Prop_Direction,
+                  (Direction => Opt_Direction.Cleared, others => <>),
+                  "direction");
+      Same_Clear (Prop_Unicode_Bidi,
+                  (Unicode_Bidi => Opt_Unicode_Bidi.Cleared, others => <>),
+                  "unicode-bidi");
       Same_Clear (Prop_Text_Overflow,
                   (Text_Overflow => Opt_Text_Overflow.Cleared, others => <>),
                   "text-overflow");
@@ -1714,6 +1725,8 @@ procedure Style_Composer_Test is
         when Prop_Text_Decoration => Intern (Decoration_Underline),
         when Prop_List_Style_Position => Intern (List_Inside),
         when Prop_White_Space   => Intern (WS_Pre),
+        when Prop_Direction     => Intern (Dir_RTL),
+        when Prop_Unicode_Bidi  => Intern (Bidi_Isolate_Override),
         when Prop_Text_Overflow => Intern (Overflow_Ellipsis),
         when Prop_Object_Fit    => Intern (Fit_Cover),
         when Prop_Object_Position =>
@@ -1807,8 +1820,8 @@ procedure Style_Composer_Test is
          end if;
       end loop;
 
-      Assert (Composable = 74,
-              "all seventy-four properties compose, not"
+      Assert (Composable = 76,
+              "all seventy-six properties compose, not"
               & Composable'Image);
 
       Assert (Opt_Grid_Tracks.Resolve

@@ -50,7 +50,8 @@ procedure Flex_Justify_Test is
         Align_Items     => Adi.CSS_Styles.Flex_Start,
         Align_Content   => Adi.CSS_Styles.Flex_Start,
         Main_Gap        => Main_Gap,
-        Cross_Gap       => 0.0));
+        Cross_Gap       => 0.0,
+        Inline_Direction => Dir_LTR));
 
    --  Three 40px items in a 200px line: 80 of free space to place.
    type Triple is array (1 .. 3) of Pixel_Type;

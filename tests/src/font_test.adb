@@ -617,10 +617,21 @@ begin
         (Wrap_Alignment_For (Text_End, Wraps => True) = Wrap_Right
            and then Wrap_Alignment_For (Text_Start, Wraps => True)
                       = Wrap_Left,
-         "start and end read as left and right, there being no RTL");
+         "in ltr start and end read as left and right");
       Test_Support.Assert
-        (Wrap_Alignment_For (Text_Justify, Wraps => True) = Wrap_Left,
-         "justify is not implemented and reads as left");
+        (Wrap_Alignment_For (Text_Start, True, Dir_RTL) = Wrap_Right
+           and then Wrap_Alignment_For (Text_End, True, Dir_RTL) = Wrap_Left
+           and then Wrap_Alignment_For (Text_Left, True, Dir_RTL) = Wrap_Left
+           and then Wrap_Alignment_For (Text_Right, True, Dir_RTL) = Wrap_Right
+           and then Wrap_Alignment_For (Text_Center, True, Dir_RTL) = Wrap_Center,
+         "in rtl start and end read as right and left; left and right stay");
+      Test_Support.Assert
+        (Wrap_Alignment_For (Text_Justify, Wraps => True) = Wrap_Left
+           and then Wrap_Alignment_For (Text_Justify, True, Dir_RTL) = Wrap_Right,
+         "justify is not implemented and reads as start");
+      Test_Support.Assert
+        (Wrap_Alignment_For (Text_Start, False, Dir_RTL) = Wrap_Left,
+         "rtl text that does not wrap asks for no aligned variant either");
       Test_Support.Assert
         (Wrap_Alignment_For (Text_Center, Wraps => False) = Wrap_Left
            and then Wrap_Alignment_For (Text_Right, Wraps => False)

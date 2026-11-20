@@ -122,6 +122,8 @@ package body Adi.Resolved_Styles is
       H := Mix (H, List_Style_Image_Kind'Pos (S.List_Style_Image.Kind));
       H := Mix (H, List_Style_Position_Value'Pos (S.List_Style_Position));
       H := Mix (H, White_Space_Value'Pos (S.White_Space));
+      H := Mix (H, Direction_Value'Pos (S.Direction));
+      H := Mix (H, Unicode_Bidi_Value'Pos (S.Unicode_Bidi));
       H := Mix (H, Text_Overflow_Value'Pos (S.Text_Overflow));
       H := Mix (H, Text_Wrap_Mode_Value'Pos (S.Text_Wrap_Mode));
       H := Add (H, S.Line_Height);

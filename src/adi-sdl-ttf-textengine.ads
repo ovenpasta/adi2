@@ -183,6 +183,15 @@ package Adi.SDL.TTF.TextEngine is
            Convention    => C,
            External_Name => "TTF_GetTextSubStringForLine";
 
+   --  The cluster holding the byte at offset, as for the line form.
+   function TTF_GetTextSubString
+      (text      : TTF_Text_Access;
+       offset    : int;
+       substring : access TTF_SubString) return C_bool
+      with Import        => True,
+           Convention    => C,
+           External_Name => "TTF_GetTextSubString";
+
    procedure TTF_DestroyText
       (text : TTF_Text_Access)
       with Import        => True,
@@ -242,6 +251,22 @@ package Adi.SDL.TTF.TextEngine is
       with Import        => True,
            Convention    => C,
            External_Name => "TTF_SetTextWrapWidth";
+
+   --  The direction this text is shaped in, over its font's. INVALID
+   --  hands it back to the font's, which by default leaves it to the
+   --  shaper's guess from the script.
+   function TTF_SetTextDirection
+      (text      : TTF_Text_Access;
+       direction : TTF_Direction) return C_bool
+      with Import        => True,
+           Convention    => C,
+           External_Name => "TTF_SetTextDirection";
+
+   function TTF_GetTextDirection
+      (text : TTF_Text_Access) return TTF_Direction
+      with Import        => True,
+           Convention    => C,
+           External_Name => "TTF_GetTextDirection";
 
    ----------------------------------------------------------------------------
    -- Text Rendering

@@ -43,8 +43,8 @@
 ### Adi.SDL.TTF.TextEngine (adi-sdl-ttf-textengine.ads)
 **Persistent `TTF_Text` objects**
 - Renderer-backed and surface-backed text engines
-- Text creation, font/colour/string/position/wrap-width updates
-- Per-line substring metrics
+- Text creation, font/colour/string/position/wrap-width/direction updates
+- Per-line and per-cluster substring metrics
 - Draw command enumeration (`NOOP`, `FILL`, `COPY`) and draw operations
 
 ### Adi.SDL.Surface (adi-sdl-surface.ads)

@@ -108,7 +108,10 @@ package Adi.Layout_Util is
       Min_Size  : Size_2D;
       Max_Size  : Size_2D) return Rectangle;
 
-   function Align_H_From_CSS (Align : Text_Align_Value) return H_Alignment;
+   --  start and end follow Direction: start is H_Right in rtl.
+   function Align_H_From_CSS
+     (Align     : Text_Align_Value;
+      Direction : Direction_Value := Dir_LTR) return H_Alignment;
 
    function Align_V_From_CSS (Align : Vertical_Align_Value) return V_Alignment;
 
@@ -242,6 +245,11 @@ package Adi.Layout_Util is
       --  swap. Get_Main_Gap and Get_Cross_Gap do that mapping.
       Main_Gap        : Pixel_Type;
       Cross_Gap       : Pixel_Type;
+      --  The container's `direction`. In rtl the inline axis runs from
+      --  the right: a row's main-start, and a column's cross-start, is
+      --  the right edge, and the margin on that side is the starting
+      --  one.
+      Inline_Direction : Direction_Value := Dir_LTR;
    end record;
 
    type Flex_Child_Info is record
@@ -437,6 +445,9 @@ package Adi.Layout_Util is
       Column_Tracks       : Grid_Track_List := Default_Grid_Track_List;
       --  The container's grid-template-areas, which items name.
       Areas               : Adi.Grid_Areas.Area_Map := Adi.Grid_Areas.No_Areas;
+      --  The container's `direction`: in rtl column 1 is at the right
+      --  and the tracks run leftwards from the container's right edge.
+      Inline_Direction    : Direction_Value := Dir_LTR;
    end record;
 
    type Grid_Child_Info is record

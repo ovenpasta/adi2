@@ -59,7 +59,7 @@ one at a time carries a slot per value: the four edges of `border-width`,
 of `border-radius`, the two axes of `gap`, and the track list travelling
 with `grid-template-columns` as the second part of `Prop_Grid_Columns`.
 `overflow` carries none — a rule set holds it as its two axes.
-`Max_Rule_Slots` is the sum, 85, so a rule set naming the whole
+`Max_Rule_Slots` is the sum, 95, so a rule set naming the whole
 vocabulary fills the list exactly and no merge or inheritance pass
 composes past it. The sum does not fold at compile time, so
 `tests/src/style_property_table_test.adb` measures it through `Slots_Of`
@@ -480,7 +480,7 @@ geometry. `tests/src/style_property_table_test.adb` pins the handle
 comparison against `Adi.CSS_Styles.Layout_Affecting_Diff` property by
 property.
 
-Twenty-three of the 74 properties stay outside the projection, so the layout
+Twenty-three of the 76 properties stay outside the projection, so the layout
 entries are a fraction of the style entries.
 
 ### Hashing a resolved style

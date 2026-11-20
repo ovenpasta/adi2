@@ -14,6 +14,7 @@ with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with System;
 with System.Storage_Elements; use System.Storage_Elements;
 with Adi.Assets;
+with Adi.Bidi;
 with Adi.Build_Target;
 with Adi.Layout_Util;
 with Adi.Log;
@@ -1222,16 +1223,19 @@ package body Adi.Font is
    end Make_Attributes;
 
    function Wrap_Alignment_For
-     (Align : Text_Align_Value;
-      Wraps : Boolean) return Wrap_Alignment is
+     (Align     : Text_Align_Value;
+      Wraps     : Boolean;
+      Direction : Direction_Value := Dir_LTR) return Wrap_Alignment is
    begin
       if not Wraps then
          return Wrap_Left;
       end if;
-      case Align is
-         when Text_Center           => return Wrap_Center;
-         when Text_Right | Text_End => return Wrap_Right;
-         when Text_Left | Text_Start | Text_Justify => return Wrap_Left;
+      case Adi.Bidi.Physical_Align (Align, Direction) is
+         when Text_Center => return Wrap_Center;
+         when Text_Right  => return Wrap_Right;
+         when Text_Left   => return Wrap_Left;
+         when Text_Justify | Text_Start | Text_End =>
+            return (if Direction = Dir_RTL then Wrap_Right else Wrap_Left);
       end case;
    end Wrap_Alignment_For;
 

@@ -699,6 +699,8 @@ package body Adi.Widget.List_Box is
                Column_Gap         => C_Gap,
                Use_Preferred_Floor_X => True,
                Use_Preferred_Floor_Y => True,
+               --  Columns from the right in rtl.
+               Inline_Direction   => Style.Direction,
                others             => <>);
             Kids : Grid_Child_Info_Array (1 .. N);
          begin

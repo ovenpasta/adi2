@@ -52,7 +52,8 @@ procedure Flex_Wrap_Test is
         Align_Items     => Align_Items,
         Align_Content   => Align_Content,
         Main_Gap        => Main_Gap,
-        Cross_Gap       => Cross_Gap));
+        Cross_Gap       => Cross_Gap,
+        Inline_Direction => Dir_LTR));
 
 begin
    Test_Support.Start_Suite ("flex_wrap_test");

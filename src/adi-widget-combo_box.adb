@@ -777,9 +777,15 @@ package body Adi.Widget.Combo_Box is
          Label_It.Text_Content :=
            To_Unbounded_String (Get_Selected_Text (W));
          Label_It.Geometry := (0.0, 0.0, 0.0, 0.0);
+         Label_It.Text_Offset_X := 0.0;
          for L_Item of W.Layout_Items loop
             if L_Item.Part = Text_Part then
                Label_It.Geometry := L_Item.Geometry;
+               --  The text at its slot's start edge: the right in rtl.
+               if Ref (Get_Resolved_Part_Handle (W, Text_Part)).Direction = Dir_RTL then
+                  Label_It.Text_Offset_X := Pixel_Type'Max
+                    (0.0, L_Item.Geometry.Width - Pixel_Type (L_Item.Content_Width));
+               end if;
                Found := True;
                exit;
             end if;

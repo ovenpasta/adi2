@@ -426,6 +426,31 @@ package body Adi.HTML_Selectors is
                   return OK : constant Boolean := Read_Function (Has_Any, Into) do
                      In_Has := False;
                   end return;
+               elsif Name = "dir" then
+                  declare
+                     Close : constant Natural :=
+                       Ada.Strings.Fixed.Index (Text (I .. Limit), ")");
+                  begin
+                     if Close = 0 then
+                        return False;
+                     end if;
+                     declare
+                        Arg : constant String :=
+                          Lower (Ada.Strings.Fixed.Trim (Text (I + 1 .. Close - 1), Ada.Strings.Both));
+                     begin
+                        if Arg = "ltr" then
+                           Into.Pseudos (Dir_LTR) := True;
+                        elsif Arg = "rtl" then
+                           Into.Pseudos (Dir_RTL) := True;
+                        elsif Arg = "" then
+                           return False;
+                        else
+                           Into.Pseudos (Never) := True;
+                        end if;
+                     end;
+                     I := Close + 1;
+                     return True;
+                  end;
                end if;
                return False;
             elsif Name = "hover" then
@@ -932,6 +957,8 @@ package body Adi.HTML_Selectors is
       end if;
 
       if C.Pseudos (Never)
+        or else (C.Pseudos (Dir_LTR) and then D.Is_Right_To_Left (E))
+        or else (C.Pseudos (Dir_RTL) and then not D.Is_Right_To_Left (E))
         or else (C.Pseudos (Root) and then D.Parent_Of (E) /= 0)
         or else (C.Pseudos (Empty) and then not D.Has_No_Children (E))
         or else (C.Pseudos (Only_Child)

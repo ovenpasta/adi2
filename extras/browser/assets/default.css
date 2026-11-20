@@ -17,6 +17,8 @@ ul ul, ul ol, ol ul, ol ol { margin-top: 0px; margin-bottom: 0px; }
 ul ul, ol ul { list-style-type: circle; }
 ul ul ul, ul ol ul, ol ul ul, ol ol ul { list-style-type: square; }
 dd { margin: 0px 0px 0px 40px; }
+ul:dir(rtl), ol:dir(rtl), menu:dir(rtl), dir:dir(rtl) { padding-left: 0px; padding-right: 40px; }
+dd:dir(rtl) { margin-left: 0px; margin-right: 40px; }
 
 strong, b { font-weight: 700; }
 em, i { font-style: italic; }

@@ -17,7 +17,8 @@ private with Ada.Strings.Unbounded;
 --  :last-child, :only-child, :first-of-type, :last-of-type,
 --  :only-of-type, :nth-child(), :nth-last-child(), :nth-of-type(),
 --  :nth-last-of-type() (An+B, odd, even), :root, :empty, :disabled,
---  :enabled, :checked; :focus, :focus-visible, :focus-within, :target,
+--  :enabled, :checked, :dir(ltr) and :dir(rtl) (another argument
+--  matches nothing); :focus, :focus-visible, :focus-within, :target,
 --  :indeterminate, :placeholder-shown and :popover-open, which no
 --  element of a document is in; :is(), :where() and :not(); and :has(),
 --  of relative selectors (> img, + p, ~ li, or a descendant), none of
@@ -115,6 +116,9 @@ package Adi.HTML_Selectors is
      (D : Document; E : Positive; State : Dynamic_State) return Boolean is abstract;
    --  E holds no node at all.
    function Has_No_Children (D : Document; E : Positive) return Boolean is abstract;
+   --  E's directionality is right-to-left, which :dir(rtl) matches and
+   --  :dir(ltr) does not.
+   function Is_Right_To_Left (D : Document; E : Positive) return Boolean is abstract;
 
    function Matches
      (S : Selector; D : Document'Class; E : Positive) return Boolean;
@@ -129,7 +133,8 @@ private
    type Pseudo_Class is
      (Hover, Active, Link, Visited, First_Child, Last_Child, Never,
       Disabled, Enabled, Checked, Root, Empty,
-      First_Of_Type, Last_Of_Type, Only_Child, Only_Of_Type);
+      First_Of_Type, Last_Of_Type, Only_Child, Only_Of_Type,
+      Dir_LTR, Dir_RTL);
    type Pseudo_Set is array (Pseudo_Class) of Boolean;
 
    --  [a=v], [a~=v] (a word of the value), [a|=v] (v or v-...), [a^=v],

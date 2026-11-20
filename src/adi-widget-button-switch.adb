@@ -49,7 +49,8 @@ package body Adi.Widget.Button.Switch is
 
       Knob_Y := Content.Y + Margin.Top + (Available_H - Knob_H) / 2.0;
 
-      if Is_Checked (W) then
+      --  Off at the start of the track, on at its end: mirrored in rtl.
+      if Is_Checked (W) = (Main_Style.Direction = Dir_LTR) then
          Knob_X := Content.X + Content.Width - Margin.Right - Knob_W;
       else
          Knob_X := Content.X + Margin.Left;

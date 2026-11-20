@@ -13,6 +13,7 @@ with Ada.Streams.Stream_IO;
 with Ada.Strings;
 with Ada.Strings.Fixed;
 with Ada.Strings.UTF_Encoding.Wide_Wide_Strings;
+with Adi.Bidi;
 with Adi.Clock;
 with Adi.Line_Breaks;
 with Adi.CSS_Styles;        use Adi.CSS_Styles;
@@ -1543,6 +1544,7 @@ package body Adi.Widget.Html_View is
       return Boolean;
    overriding function Has_No_Children (D : View_Document; E : Positive) return Boolean;
    overriding function First_Child_Of (D : View_Document; E : Positive) return Natural;
+   overriding function Is_Right_To_Left (D : View_Document; E : Positive) return Boolean;
 
    --  Past the last node. Generated nodes, appended during a layout,
    --  move it: a cascade taken for element 1 is good for the node count
@@ -2807,6 +2809,45 @@ package body Adi.Widget.Html_View is
       end if;
    end Presentational_Hints;
 
+   --  Hints merged with what HTML's rendering section gives an element
+   --  for its directionality: an element with a dir attribute, or a
+   --  bdi, its direction and unicode-bidi: isolate; a bdo
+   --  isolate-override.
+   procedure Direction_Hints
+     (Self    : Html_View;
+      Element : Positive;
+      Tag     : String;
+      Hints   : in out Rule_Slots)
+   with No_Inline
+   is
+      Own : constant Boolean :=
+        Element <= Natural (Self.Directions.Length)
+        and then Self.Directions (Element).Attribute /= Dir_None;
+      R   : Style_Rules;
+   begin
+      if not Own and then Tag /= "bdo" then
+         return;
+      end if;
+      if Own then
+         R.Direction := Set (if Self.Directions (Element).RTL then Dir_RTL else Dir_LTR);
+         R.Unicode_Bidi := Set (Bidi_Isolate);
+      end if;
+      if Tag = "bdo" then
+         R.Unicode_Bidi := Set (Bidi_Isolate_Override);
+      end if;
+      Hints := Merge (Hints, Slots_Of (R));
+   end Direction_Hints;
+
+   --  The parse root's direction, from html's or body's dir.
+   function Root_Direction_Hint (Self : Html_View) return Rule_Slots is
+      R : Style_Rules;
+   begin
+      if not Self.Directions.Is_Empty and then Self.Directions (1).RTL then
+         R.Direction := Set (Dir_RTL);
+      end if;
+      return Slots_Of (R);
+   end Root_Direction_Hint;
+
    --  An element's rules: its tag's defaults, then presentational
    --  attributes, then the sheet in cascade order, then its style
    --  attribute.
@@ -2894,7 +2935,7 @@ package body Adi.Widget.Html_View is
             Customs   : constant Natural := Custom_Set_Of (Self, 0, Body_Hits, Html_Hits, Inline);
             Values    : Adi.CSS_Parser.Custom_Property_Maps.Map renames
               Values_Ref (Self, Customs).Element.all;
-            L : Rule_Slots := Tag_Default_Slots ("body");
+            L : Rule_Slots := Merge (Tag_Default_Slots ("body"), Root_Direction_Hint (Self));
          begin
             Note_Html_Background (Self, Html_Hits, Values);
             --  html's rules under body's, as a parent's values under its
@@ -2957,6 +2998,7 @@ package body Adi.Widget.Html_View is
          end Over;
       begin
          Presentational_Hints (Self, Element, Hints, Own, Has_Align);
+         Direction_Hints (Self, Element, Tag, Hints);
          --  The default sheet stands with the tag defaults: a text-align of
          --  its own on center leaves center's alignment.
          Add (L, Merged (Self, Hits, False, Values, Origin => Default_Origin));
@@ -3171,6 +3213,10 @@ package body Adi.Widget.Html_View is
 
       if not Opt_White_Space.Is_Set (Rules.White_Space) then
          Result.White_Space := Parent.White_Space;
+      end if;
+
+      if not Opt_Direction.Is_Set (Rules.Direction) then
+         Result.Direction := Parent.Direction;
       end if;
 
       if not Opt_Text_Wrap_Mode.Is_Set (Rules.Text_Wrap_Mode) then
@@ -3519,6 +3565,134 @@ package body Adi.Widget.Html_View is
       end loop;
    end Find_Details;
 
+   --  Every node's directionality, as HTML gives it: an element's dir
+   --  attribute, ltr or rtl, or auto: rtl when the first strong
+   --  character of its text, Adi.Bidi's script ranges standing for the
+   --  bidi classes, is right-to-left, passing over the text of bdi,
+   --  script, style and textarea elements and of elements with a dir of
+   --  their own; with none, its parent's; text, its parent's. The
+   --  parse root takes the html element's dir, failing that the body
+   --  element's, and is ltr without either.
+   procedure Note_Directions (Self : in out Html_View) with No_Inline is
+      N : constant Natural := Natural (Self.Nodes.Length);
+
+      function Attribute_Of (E : Positive) return Dir_Attribute is
+         Found : Boolean;
+      begin
+         if Self.Nodes (E).Kind /= Element_Node then
+            return Dir_None;
+         end if;
+         declare
+            Value : constant String :=
+              Lower (Trimmed (Find_Attribute
+                (To_String (Self.Nodes (E).Attrs.Raw_Attrs), "dir", Found)));
+         begin
+            if Found and then Value = "ltr" then
+               return Dir_Is_LTR;
+            elsif Found and then Value = "rtl" then
+               return Dir_Is_RTL;
+            elsif (Found and then Value = "auto") or else Self.Nodes (E).Tag_Name = "bdi" then
+               return Dir_Auto;
+            end if;
+            return Dir_None;
+         end;
+      end Attribute_Of;
+
+      --  Whether the first strong character of E's text is
+      --  right-to-left.
+      function Auto_RTL (E : Positive) return Boolean is
+         Stack : Node_Index_Vectors.Vector;
+      begin
+         for K in reverse 1 .. Natural (Self.Nodes (E).Children.Length) loop
+            Stack.Append (Self.Nodes (E).Children (K));
+         end loop;
+         while not Stack.Is_Empty loop
+            declare
+               C : constant Natural := Stack.Last_Element;
+            begin
+               Stack.Delete_Last;
+               if C /= 0 then
+                  case Self.Nodes (C).Kind is
+                     when Text_Node =>
+                        case Adi.Bidi.First_Strong (To_String (Self.Nodes (C).Text)) is
+                           when Adi.Bidi.Strong_RTL => return True;
+                           when Adi.Bidi.Strong_LTR => return False;
+                           when Adi.Bidi.No_Strong  => null;
+                        end case;
+                     when Element_Node =>
+                        if Self.Directions (C).Attribute = Dir_None
+                          and then Self.Nodes (C).Tag_Name /= "script"
+                          and then Self.Nodes (C).Tag_Name /= "style"
+                          and then Self.Nodes (C).Tag_Name /= "textarea"
+                        then
+                           for K in reverse 1 .. Natural (Self.Nodes (C).Children.Length) loop
+                              Stack.Append (Self.Nodes (C).Children (K));
+                           end loop;
+                        end if;
+                     when Break_Node =>
+                        null;
+                  end case;
+               end if;
+            end;
+         end loop;
+         return False;
+      end Auto_RTL;
+
+      function Resolve (E : Positive; Parent_RTL : Boolean) return Boolean is
+        (case Self.Directions (E).Attribute is
+            when Dir_Is_LTR => False,
+            when Dir_Is_RTL => True,
+            when Dir_Auto   => Auto_RTL (E),
+            when Dir_None   => Parent_RTL);
+
+      Html : Natural := 0;
+   begin
+      Self.Directions.Clear;
+      Self.Directions.Set_Length (Ada.Containers.Count_Type (N));
+      for E in 1 .. N loop
+         Self.Directions.Replace_Element (E, (Attribute => Attribute_Of (E), RTL => False));
+         if Html = 0 and then Self.Nodes (E).Kind = Element_Node
+           and then Self.Nodes (E).Tag_Name = "html"
+         then
+            Html := E;
+         end if;
+      end loop;
+      if N = 0 then
+         return;
+      end if;
+      declare
+         Root : constant Natural :=
+           (if Html /= 0 and then Self.Directions (Html).Attribute /= Dir_None then Html
+            elsif Self.Body_Element /= 0
+              and then Self.Directions (Self.Body_Element).Attribute /= Dir_None
+            then Self.Body_Element
+            else 0);
+      begin
+         Self.Directions.Reference (1).RTL := Root /= 0 and then Resolve (Root, False);
+      end;
+      --  A parent comes before its children.
+      for E in 2 .. N loop
+         declare
+            P : constant Natural := Self.Nodes (E).Parent;
+         begin
+            Self.Directions.Reference (E).RTL :=
+              Resolve (E, P /= 0 and then Self.Directions (P).RTL);
+         end;
+      end loop;
+   end Note_Directions;
+
+   --  E's directionality: a node made after the document was read, a
+   --  ::before or ::after, and the html element above the parse root
+   --  take their parent's and the root's.
+   function Is_RTL_Node (Self : Html_View; E : Positive) return Boolean is
+     (if E <= Natural (Self.Directions.Length) then Self.Directions (E).RTL
+      elsif E <= Natural (Self.Nodes.Length) and then Self.Nodes (E).Parent /= 0
+      then Is_RTL_Node (Self, Self.Nodes (E).Parent)
+      else not Self.Directions.Is_Empty and then Self.Directions (1).RTL);
+
+   overriding function Is_Right_To_Left (D : View_Document; E : Positive) return Boolean is
+     (Is_RTL_Node (D.View.all, E));
+
    procedure Parse_HTML (Self : in out Html_View; Source : String) is
       Stack      : Node_Index_Vectors.Vector;
       package Name_Vectors is new Ada.Containers.Vectors (Positive, Unbounded_String);
@@ -3643,6 +3817,7 @@ package body Adi.Widget.Html_View is
       Self.Body_Element := 0;
       Self.Link_Color := Opt_Text_Color.Unset;
       Self.Table_Hints.Clear;
+      Self.Directions.Clear;
 
       Self.Nodes.Append
         (New_Item =>
@@ -4132,6 +4307,7 @@ package body Adi.Widget.Html_View is
       end if;
 
       Find_Details (Self);
+      Note_Directions (Self);
       Load_Combined_CSS (Self, To_String (CSS_Buffer));
    end Parse_HTML;
 
@@ -4964,6 +5140,9 @@ package body Adi.Widget.Html_View is
       --  finished line; it is Height tall.
       Align      : Vertical_Align_Value := VA_Baseline;
       Height     : Pixel_Type := 0.0;
+      --  An outside list marker, which sits beside the line rather than
+      --  in it.
+      Marker     : Boolean := False;
    end record;
 
    package Line_Run_Vectors is new Ada.Containers.Vectors
@@ -4975,7 +5154,8 @@ package body Adi.Widget.Html_View is
    --  at zero width for the min-content size, at unbounded width for
    --  the max-content size.
 
-   --  An outside list marker, and where its item's content starts.
+   --  An outside list marker, and where its item's content starts: its
+   --  left edge, or its right edge in rtl.
    type Pending_Marker is record
       Marker : List_Marker_Run;
       Width  : Pixel_Type := 0.0;
@@ -5061,6 +5241,8 @@ package body Adi.Widget.Html_View is
       Current_Line_Ascent  : Pixel_Type := 1.0;
       Current_Line_Descent : Pixel_Type := 0.0;
       Current_Line_Align   : Text_Align_Value := Text_Start;
+      --  The block's direction is rtl: its lines run from the right.
+      Current_Line_RTL     : Boolean := False;
       Pending_Space : Boolean := False;
 
       --  Vertical margin collapsing: the margins pending, adjacent ones
@@ -5292,6 +5474,8 @@ package body Adi.Widget.Html_View is
       Sizes       : Table_Sizes_Access;
       Used_W      : Pixel_Type := 0.0;
       Top         : Pixel_Type := 0.0;
+      --  Its direction is rtl: column 1 is at the right.
+      RTL         : Boolean := False;
    end record;
 
    type Table_State_Access is access Table_State;
@@ -5308,11 +5492,12 @@ package body Adi.Widget.Html_View is
 
    --  What an inline element's end adds after its content: its end
    --  edges, and its box closed when it has one.
+   --  Its end edges: the right ones, or in an rtl line the left ones.
    type Inline_Ends is record
-      Boxed         : Boolean := False;
-      Margin_Right  : Pixel_Type := 0.0;
-      Border_Right  : Pixel_Type := 0.0;
-      Padding_Right : Pixel_Type := 0.0;
+      Boxed       : Boolean := False;
+      Margin_End  : Pixel_Type := 0.0;
+      Border_End  : Pixel_Type := 0.0;
+      Padding_End : Pixel_Type := 0.0;
    end record;
 
    --  What Layout_Node does with an element Begin_Element opened: lay
@@ -5348,6 +5533,7 @@ package body Adi.Widget.Html_View is
       New_Context       : Boolean := False;
       Outer_Floats      : Adi.HTML_Floats.Float_Area;
       Prev_Line_Align   : Text_Align_Value := Text_Start;
+      Prev_Line_RTL     : Boolean := False;
       Local_Container_W : Pixel_Type := 0.0;
       Margin_Edges      : Edge_Pixels := Zero_Edges;
       Padding_Edges     : Edge_Pixels := Zero_Edges;
@@ -5506,6 +5692,7 @@ package body Adi.Widget.Html_View is
       Current_Line_Ascent  : Pixel_Type renames Flow.Current_Line_Ascent;
       Current_Line_Descent : Pixel_Type renames Flow.Current_Line_Descent;
       Current_Line_Align   : Text_Align_Value renames Flow.Current_Line_Align;
+      Current_Line_RTL     : Boolean renames Flow.Current_Line_RTL;
       Pending_Space : Boolean renames Flow.Pending_Space;
 
       --  The gap the margins pending make, and the one they would make
@@ -5773,6 +5960,15 @@ package body Adi.Widget.Html_View is
                     + (if Aligned = Align_Center then Free / 2.0 else Free);
                end if;
             end;
+
+         --  Over-constrained in an rtl containing block, a width, min- or
+         --  max-width deciding it, the left margin gives way: the box
+         --  sits at the right, and one too wide reaches out at the left.
+         elsif Set and then Normal and then Current_Line_RTL
+           and then Aligned = Align_None
+           and then Style.Margin (Right).Kind /= Auto
+         then
+            Margins.Left := Avail - W - Margins.Right;
          end if;
       end Size_Block_Width;
 
@@ -5927,8 +6123,12 @@ package body Adi.Widget.Html_View is
       is
       begin
          case Style.List_Style_Type.Kind is
+            --  In rtl the full stop goes left of the number, where the
+            --  bidi algorithm puts it.
             when List_Style_Decimal =>
-               return Trimmed (Integer'Image (Ordered_Number)) & ".";
+               return (if Style.Direction = Dir_RTL
+                       then "." & Trimmed (Integer'Image (Ordered_Number))
+                       else Trimmed (Integer'Image (Ordered_Number)) & ".");
             when List_Style_Custom_String =>
                return Text_Of (Style.List_Style_Type.Marker);
             when others =>
@@ -6076,6 +6276,10 @@ package body Adi.Widget.Html_View is
                                else Closed_Marker));
       end Resolve_Summary_Marker;
 
+      --  An outside marker is being placed: beside the line, never
+      --  wrapping it.
+      Placing_Marker : Boolean := False;
+
       procedure Add_Outside_Marker_Run
         (Marker       : List_Marker_Run;
          Marker_Width : Pixel_Type;
@@ -6084,8 +6288,13 @@ package body Adi.Widget.Html_View is
          Style        : Resolved_Style)
       is
          Saved_X  : constant Pixel_Type := X;
-         Marker_X : constant Pixel_Type := Saved_X - Marker_Gap - Marker_Width;
+         --  Before the content edge Saved_X: at its right in rtl.
+         Marker_X : constant Pixel_Type :=
+           (if Style.Direction = Dir_RTL then Saved_X + Marker_Gap
+            else Saved_X - Marker_Gap - Marker_Width);
+         Runs     : constant Natural := Natural (Line_Runs.Length);
       begin
+         Placing_Marker := True;
          case Marker.Kind is
             when No_Marker =>
                null;
@@ -6099,6 +6308,10 @@ package body Adi.Widget.Html_View is
                               Style);
                X := Saved_X;
          end case;
+         Placing_Marker := False;
+         for R in Runs + 1 .. Natural (Line_Runs.Length) loop
+            Line_Runs.Reference (R).Marker := True;
+         end loop;
       end Add_Outside_Marker_Run;
 
       --  Places the outside markers still waiting for a line on the
@@ -6191,6 +6404,46 @@ package body Adi.Widget.Html_View is
          Used_Width : constant Pixel_Type := Pixel_Type'Max (0.0, X - Line_Start);
          Available_Width : constant Pixel_Type := Current_Line_Width;
          Shift_X : Pixel_Type := 0.0;
+         --  How far an outside marker moves: with the line's start edge.
+         Marker_Shift : Pixel_Type := 0.0;
+
+         --  An rtl line is laid out from the left and mirrored within the
+         --  width it takes, its markers aside: its first run ends up
+         --  rightmost, and an inline box's first fragment holds its
+         --  right edge.
+         procedure Mirror_Line is
+            Sum : constant Pixel_Type := 2.0 * Line_Start + Used_Width;
+         begin
+            for Run of Line_Runs loop
+               if not Run.Marker then
+                  declare
+                     It : Item renames Result.Items.Reference (Run.Item_Index).Element.all;
+                  begin
+                     It.Geometry.X := Sum - It.Geometry.X - It.Geometry.Width;
+                  end;
+                  if Run.Link_Index > 0 and then Run.Link_Index <= Natural (Result.Links.Length) then
+                     declare
+                        Link_Ref : Link_Fragment renames
+                          Result.Links.Reference (Positive (Run.Link_Index)).Element.all;
+                     begin
+                        Link_Ref.Geometry.X :=
+                          Sum - Link_Ref.Geometry.X - Link_Ref.Geometry.Width;
+                     end;
+                  end if;
+               end if;
+            end loop;
+            for F of Flow.Line_Fragments loop
+               declare
+                  X1   : constant Pixel_Type := F.X1;
+                  Left : constant Boolean := F.Has_Left;
+               begin
+                  F.X1 := Sum - F.X2;
+                  F.X2 := Sum - X1;
+                  F.Has_Left := F.Has_Right;
+                  F.Has_Right := Left;
+               end;
+            end loop;
+         end Mirror_Line;
       begin
          Sync_Line_Heights;
 
@@ -6227,6 +6480,10 @@ package body Adi.Widget.Html_View is
             end if;
          end loop;
 
+         if Current_Line_RTL then
+            Mirror_Line;
+         end if;
+
          if Natural (Line_Runs.Length) = 0 then
             Emit_Box_Fragments (0.0);
             return;
@@ -6234,34 +6491,45 @@ package body Adi.Widget.Html_View is
 
          Flow.Extent := Pixel_Type'Max (Flow.Extent, X + Flow.Right_Inset);
 
-         case Current_Line_Align is
+         --  start and end by the line's direction; justify, not
+         --  implemented, as start.
+         case Adi.Bidi.Physical_Align
+                (Current_Line_Align, (if Current_Line_RTL then Dir_RTL else Dir_LTR))
+         is
             when Text_Center =>
                if Used_Width < Available_Width then
                   Shift_X := (Available_Width - Used_Width) / 2.0;
                end if;
-            when Text_Right | Text_End =>
+            when Text_Right =>
                if Used_Width < Available_Width then
                   Shift_X := Available_Width - Used_Width;
                end if;
-            when others =>
+            when Text_Justify | Text_Start | Text_End =>
+               if Current_Line_RTL and then Used_Width < Available_Width then
+                  Shift_X := Available_Width - Used_Width;
+               end if;
+            when Text_Left =>
                null;
          end case;
+         Marker_Shift :=
+           (if Current_Line_RTL and then Used_Width < Available_Width
+            then Shift_X - (Available_Width - Used_Width) else Shift_X);
 
          for Run of Line_Runs loop
             declare
                Item_Ref : Item renames Result.Items.Reference (Run.Item_Index).Element.all;
+               Shift : constant Pixel_Type := (if Run.Marker then Marker_Shift else Shift_X);
             begin
-               Item_Ref.Geometry.X := Item_Ref.Geometry.X + Shift_X;
+               Item_Ref.Geometry.X := Item_Ref.Geometry.X + Shift;
+               if Run.Link_Index > 0 and then Run.Link_Index <= Natural (Result.Links.Length) then
+                  declare
+                     Link_Ref : Link_Fragment renames
+                       Result.Links.Reference (Positive (Run.Link_Index)).Element.all;
+                  begin
+                     Link_Ref.Geometry.X := Link_Ref.Geometry.X + Shift;
+                  end;
+               end if;
             end;
-
-            if Run.Link_Index > 0 and then Run.Link_Index <= Natural (Result.Links.Length) then
-               declare
-                  Link_Ref : Link_Fragment renames
-                    Result.Links.Reference (Positive (Run.Link_Index)).Element.all;
-               begin
-                  Link_Ref.Geometry.X := Link_Ref.Geometry.X + Shift_X;
-               end;
-            end if;
          end loop;
 
          Emit_Box_Fragments (Shift_X);
@@ -6383,6 +6651,31 @@ package body Adi.Widget.Html_View is
          return Natural (Result.Links.Last_Index);
       end Add_Link_Fragment;
 
+      --  Leading spaces a run draws on the far side of its glyphs, it
+      --  being shaped against its line's direction: drawn that much
+      --  over, they fall between it and the run before it.
+      function Lead_Offset (Text : String; Style : Resolved_Style) return Pixel_Type is
+         Last : Natural := Text'First - 1;
+      begin
+         while Last < Text'Last and then Text (Last + 1) = ' ' loop
+            Last := Last + 1;
+         end loop;
+         if Last < Text'First or else Last = Text'Last
+           or else Adi.Bidi.Is_Shaped_RTL (Text, Style.Direction, Style.Unicode_Bidi)
+                   = Current_Line_RTL
+         then
+            return 0.0;
+         end if;
+         declare
+            W : constant Pixel_Type :=
+              Measure_Text
+                (Style, Text (Text'First .. Last), Self.Content_Scale, Root_Font_Px,
+                 Content.Width, Content.Height).Width;
+         begin
+            return (if Current_Line_RTL then -W else W);
+         end;
+      end Lead_Offset;
+
       procedure Add_Text_Run
         (Text        : String;
          Href        : String;
@@ -6431,6 +6724,7 @@ package body Adi.Widget.Html_View is
          end if;
 
          if (Wrap_Allowed (Style) or else Space_Break)
+           and then not Placing_Marker
            and then X > Line_Start
             and then X
               + Measure_Text
@@ -6522,6 +6816,7 @@ package body Adi.Widget.Html_View is
          begin
             It.Wrap_Text := False;
             It.Text_Offset_Y := Current_Line_Ascent - Run_Ascent;
+            It.Text_Offset_X := Lead_Offset (To_String (Draw_Text), Style);
             It.Has_Style_Override := True;
             Render_Style.Font_Size := Pixels_As_Length (Local_Font_Size_Px (Style));
             if not Last_Run_Valid or else Render_Style /= Last_Run_Style then
@@ -6543,7 +6838,8 @@ package body Adi.Widget.Html_View is
                    (Item_Index => Item_Index,
                     Link_Index => Link_Index,
                     Align      => Style.Vertical_Align,
-                    Height     => Run_Ascent + Run_Descent));
+                    Height     => Run_Ascent + Run_Descent,
+                    Marker     => False));
          end;
 
          X := X + Run_W;
@@ -6692,6 +6988,7 @@ package body Adi.Widget.Html_View is
          end if;
 
          if Wrap_Allowed (Style)
+           and then not Placing_Marker
            and then X > Line_Start
            and then X + Width > Line_End
          then
@@ -6765,7 +7062,8 @@ package body Adi.Widget.Html_View is
                    (Item_Index => Item_Index,
                     Link_Index => Link_Index,
                     Align      => Style.Vertical_Align,
-                    Height     => Height));
+                    Height     => Height,
+                    Marker     => False));
          end;
 
          X := X + Width;
@@ -7685,6 +7983,7 @@ package body Adi.Widget.Html_View is
             Current_Line_Ascent  => Outer.Line_Base_Ascent,
             Current_Line_Descent => Outer.Line_Base_Descent,
             Current_Line_Align   => Outer.Current_Line_Align,
+            Current_Line_RTL     => Outer.Current_Line_RTL,
             Extent               => Box.X,
             Sizing               => Sizing,
             Item_Base            => Pct_Base,
@@ -8729,7 +9028,11 @@ package body Adi.Widget.Html_View is
                   M  : Edge_Pixels renames It.Margin;
                begin
                   Boxes (I) :=
-                    (X      => Cells (I).X + M.Left,
+                    --  At its cell's start: the right in rtl.
+                    (X      =>
+                       (if G.Ctx.Inline_Direction = Dir_RTL
+                        then Cells (I).X + Cells (I).Width - M.Right - Box_W (I)
+                        else Cells (I).X + M.Left),
                      Y      => Cells (I).Y + M.Top,
                      Width  => Box_W (I),
                      Height =>
@@ -9051,6 +9354,11 @@ package body Adi.Widget.Html_View is
       end Widen;
 
       --  A cell's width across its columns and the spacing between them.
+      --  Where cell C's box starts: at its first column, or in rtl at
+      --  its last, the leftmost it spans.
+      function Cell_X (T : Table_State; C : Table_Cell) return Pixel_Type is
+        (T.Sizes.Col_X.Data (if T.RTL then C.Col + C.Col_Span - 1 else C.Col));
+
       function Span_Width (T : Table_State; C : Table_Cell) return Pixel_Type is
          Col_W : Layout_Util.Pixel_Array renames T.Sizes.Col_W.Data.all;
          W     : Pixel_Type := T.Spacing * Pixel_Type (C.Col_Span - 1);
@@ -9200,10 +9508,17 @@ package body Adi.Widget.Html_View is
          Col_X : Layout_Util.Pixel_Array renames T.Sizes.Col_X.Data.all;
          Row_H : Layout_Util.Pixel_Array renames T.Sizes.Row_H.Data.all;
       begin
-         Col_X (1) := T.Left + T.Spacing;
-         for K in 2 .. T.Col_Count loop
-            Col_X (K) := Col_X (K - 1) + Col_W (K - 1) + T.Spacing;
-         end loop;
+         if T.RTL and then T.Col_Count > 0 then
+            Col_X (1) := T.Left + T.Used_W - T.Spacing - Col_W (1);
+            for K in 2 .. T.Col_Count loop
+               Col_X (K) := Col_X (K - 1) - T.Spacing - Col_W (K);
+            end loop;
+         else
+            Col_X (1) := T.Left + T.Spacing;
+            for K in 2 .. T.Col_Count loop
+               Col_X (K) := Col_X (K - 1) + Col_W (K - 1) + T.Spacing;
+            end loop;
+         end if;
 
          --  Rows as tall as their cells, a declared row height at
          --  least; a spanning cell grows its last row.
@@ -9288,7 +9603,6 @@ package body Adi.Widget.Html_View is
       is
          Row_H : Layout_Util.Pixel_Array renames T.Sizes.Row_H.Data.all;
          Row_Y : Layout_Util.Pixel_Array renames T.Sizes.Row_Y.Data.all;
-         Col_X : Layout_Util.Pixel_Array renames T.Sizes.Col_X.Data.all;
          Last : constant Positive := C.Row + C.Row_Span - 1;
          H    : constant Pixel_Type :=
            Row_Y (Last) + Row_H (Last) - Row_Y (C.Row);
@@ -9302,7 +9616,7 @@ package body Adi.Widget.Html_View is
       begin
          if Natural (Result.Items.Length) > Mark then
             Result.Items.Reference (Mark + 1).Geometry :=
-              (Col_X (C.Col), Row_Y (C.Row), W, H);
+              (Cell_X (T, C), Row_Y (C.Row), W, H);
             for K in Mark + 2 .. Natural (Result.Items.Length) loop
                Result.Items.Reference (K).Geometry.Y :=
                  Result.Items (K).Geometry.Y + Down;
@@ -9418,7 +9732,7 @@ package body Adi.Widget.Html_View is
                Lay_Out_Item
                  (Parent, Element_Source (T.Cells (CI).Element),
                   T.Cells (CI).Row_Style, Link,
-                  (T.Sizes.Col_X.Data (T.Cells (CI).Col), T.Sizes.Row_Y.Data (T.Cells (CI).Row),
+                  (Cell_X (T, T.Cells (CI)), T.Sizes.Row_Y.Data (T.Cells (CI).Row),
                    Span_Width (T, T.Cells (CI)), 0.0),
                   Zero_Edges, T.Pct_Base, Normal_Sizing, Bottom, Extent);
                Stretch_Cell (T, T.Cells (CI), Mark, Link_Mark);
@@ -9444,6 +9758,7 @@ package body Adi.Widget.Html_View is
       begin
          T.Left := Block_Left;
          T.Avail := Block_Width;
+         T.RTL := Style.Direction = Dir_RTL;
          T.Measuring := Flow.Sizing /= Normal_Sizing;
          T.Pct_Base := (if T.Measuring then 0.0 else T.Avail);
 
@@ -9515,11 +9830,18 @@ package body Adi.Widget.Html_View is
            Baseline_Shift (Style, Font_Ascent, Font_Descent);
          Box_Ascent   : constant Pixel_Type := Font_Ascent - Box_Shift;
          Box_Descent  : constant Pixel_Type := Font_Descent + Box_Shift;
+         --  The line is laid out from its start and mirrored when rtl, so
+         --  the start edges are the right ones there: once mirrored they
+         --  sit at the right, as physical edges do.
+         RTL           : constant Boolean := Current_Line_RTL;
+         Margin_Start  : constant Pixel_Type := (if RTL then Margin.Right else Margin.Left);
+         Border_Start  : constant Pixel_Type := (if RTL then Border.Right else Border.Left);
+         Padding_Start : constant Pixel_Type := (if RTL then Padding.Right else Padding.Left);
       begin
-         Ends := (Boxed         => Boxed,
-                  Margin_Right  => Margin.Right,
-                  Border_Right  => Border.Right,
-                  Padding_Right => Padding.Right);
+         Ends := (Boxed       => Boxed,
+                  Margin_End  => (if RTL then Margin.Left else Margin.Right),
+                  Border_End  => (if RTL then Border.Left else Border.Right),
+                  Padding_End => (if RTL then Padding.Left else Padding.Right));
          if Drawn or else Offsets then
             --  A space before the element is outside its box.
             if Pending_Space and then Has_Line_Content then
@@ -9527,7 +9849,7 @@ package body Adi.Widget.Html_View is
                Pending_Space := False;
                Flow.Ends_In_Space := True;
             end if;
-            X := X + Margin.Left;
+            X := X + Margin_Start;
          end if;
 
          if Boxed then
@@ -9545,14 +9867,14 @@ package body Adi.Widget.Html_View is
                   Frag_X  => X,
                   First   => True,
                   Slot    => 0,
-                  Lead    => Margin.Left,
-                  Edge    => Border.Left + Padding.Left,
+                  Lead    => Margin_Start,
+                  Edge    => Border_Start + Padding_Start,
                   Shift   => Open_Shift,
                   Align   => Style.Vertical_Align,
                   others  => <>));
             Reserve_Box_Slots;
          end if;
-         X := X + Border.Left + Padding.Left;
+         X := X + Border_Start + Padding_Start;
       end Open_Inline;
 
       procedure Close_Inline (Ends : Inline_Ends) with No_Inline is
@@ -9561,12 +9883,12 @@ package body Adi.Widget.Html_View is
          --  Its end edges start a fragment of their own on a line its
          --  content has not reached, after a block inside it.
          if Boxed and then Flow.Open_Boxes.Last_Element.Frag_X < 0.0
-           and then Ends.Padding_Right + Ends.Border_Right > 0.0
+           and then Ends.Padding_End + Ends.Border_End > 0.0
          then
             Reserve_Box_Slots;
             Note_Run (X);
          end if;
-         X := X + Ends.Padding_Right + Ends.Border_Right;
+         X := X + Ends.Padding_End + Ends.Border_End;
          if Boxed then
             declare
                B : constant Inline_Box := Flow.Open_Boxes.Last_Element;
@@ -9585,7 +9907,7 @@ package body Adi.Widget.Html_View is
                end if;
             end;
          end if;
-         X := X + Ends.Margin_Right;
+         X := X + Ends.Margin_End;
       end Close_Inline;
 
       --  An inline element's content. Its horizontal margin, border and
@@ -9947,6 +10269,7 @@ package body Adi.Widget.Html_View is
 
          X := Line_Start;
          Current_Line_Align := Style.Text_Align;
+         Current_Line_RTL := Style.Direction = Dir_RTL;
 
          declare
             Line : constant Line_Metrics := Line_Of (Style);
@@ -9990,10 +10313,19 @@ package body Adi.Widget.Html_View is
                Marker_Gap := Pixel_Type'Max (4.0, Local_Font_Size_Px (Style) * 0.35);
 
                if Outside then
+                  --  The gutter is on the item's start side: the right
+                  --  in rtl.
                   Marker_Gutter := Marker_W + Marker_Gap;
-                  Block_Left := Block_Left + Marker_Gutter;
-                  if Block_Right < Block_Left then
-                     Block_Right := Block_Left;
+                  if Style.Direction = Dir_RTL then
+                     Block_Right := Block_Right - Marker_Gutter;
+                     if Block_Right < Block_Left then
+                        Block_Left := Block_Right;
+                     end if;
+                  else
+                     Block_Left := Block_Left + Marker_Gutter;
+                     if Block_Right < Block_Left then
+                        Block_Right := Block_Left;
+                     end if;
                   end if;
 
                   X := Line_Start;
@@ -10003,7 +10335,8 @@ package body Adi.Widget.Html_View is
                         Width  => Marker_W,
                         Height => Marker_H,
                         Gap    => Marker_Gap,
-                        Left   => Block_Left,
+                        Left   =>
+                          (if Style.Direction = Dir_RTL then Block_Right else Block_Left),
                         Style  => Style));
                else
                   Add_Inside_Marker_Run
@@ -10180,6 +10513,7 @@ package body Adi.Widget.Html_View is
          Block_Left := E.Prev_Block_Left;
          Block_Right := E.Prev_Block_Right;
          Current_Line_Align := E.Prev_Line_Align;
+         Current_Line_RTL := E.Prev_Line_RTL;
 
          Line_Base_H := E.Prev_Base_H;
          Line_Base_Ascent := E.Prev_Base_Ascent;
@@ -10396,6 +10730,7 @@ package body Adi.Widget.Html_View is
                            or else Style.Display in Flex | Inline_Flex | Grid | Inline_Grid
                                                   | Table | Inline_Table);
                E.Prev_Line_Align := Current_Line_Align;
+               E.Prev_Line_RTL := Current_Line_RTL;
                E.Local_Container_W :=
                  (if As_Item and then Flow.Item_Base >= 0.0
                   then Flow.Item_Base else Block_Width);
@@ -10785,6 +11120,7 @@ package body Adi.Widget.Html_View is
       Current_Line_Ascent := Line_Base_Ascent;
       Current_Line_Descent := Line_Base_Descent;
       Current_Line_Align := Document_Style.Text_Align;
+      Current_Line_RTL := Document_Style.Direction = Dir_RTL;
 
       if Natural (Self.Nodes.Length) > 0 then
          --  The canvas, behind everything, takes html's background; else
@@ -11455,6 +11791,7 @@ package body Adi.Widget.Html_View is
       Self.Body_Element := 0;
       Self.Link_Color := Opt_Text_Color.Unset;
       Self.Table_Hints.Clear;
+      Self.Directions.Clear;
       Self.Links.Clear;
       Drop_Image_Cache (Self);
       Self.Inline_Style_Cache.Clear;

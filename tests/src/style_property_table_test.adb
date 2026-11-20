@@ -9,7 +9,7 @@ with Test_Support;   use Test_Support;
 --  Layout_Affecting_Properties for the layout/repaint decision, and the
 --  snap set Interpolate applies below T = 0.5. Neither changed what the
 --  code does, and this test is what says so — the old lists are kept
---  here and every one of the 74 properties is classified against them.
+--  here and every one of the 76 properties is classified against them.
 
 procedure Style_Property_Table_Test is
 
@@ -35,6 +35,8 @@ procedure Style_Property_Table_Test is
       or else L.List_Style_Image  /= R.List_Style_Image
       or else L.List_Style_Position /= R.List_Style_Position
       or else L.White_Space       /= R.White_Space
+      or else L.Direction         /= R.Direction
+      or else L.Unicode_Bidi      /= R.Unicode_Bidi
       or else L.Text_Overflow     /= R.Text_Overflow
       or else L.Text_Wrap_Mode    /= R.Text_Wrap_Mode
       or else L.Line_Height       /= R.Line_Height
@@ -70,7 +72,7 @@ procedure Style_Property_Table_Test is
       or else L.Grid_Row_Span     /= R.Grid_Row_Span
       or else L.Grid_Area         /= R.Grid_Area);
 
-   --  A style that differs from the default in every one of the 74
+   --  A style that differs from the default in every one of the 76
    --  fields, so copying one property's fields out of it is a change
    --  the test can see.
    Contrast : constant Resolved_Style :=
@@ -104,6 +106,8 @@ procedure Style_Property_Table_Test is
       List_Style_Image    => List_Image ("marker.png"),
       List_Style_Position => List_Inside,
       White_Space         => WS_Pre,
+      Direction           => Dir_RTL,
+      Unicode_Bidi        => Bidi_Override,
       Text_Overflow       => Overflow_Ellipsis,
       Text_Wrap_Mode      => TWM_Nowrap,
       Line_Height         => Line_Height (1.7),
@@ -168,6 +172,7 @@ procedure Style_Property_Table_Test is
       Prop_Text_Decoration     | Prop_List_Style_Type  |
       Prop_List_Style_Image    | Prop_List_Style_Position |
       Prop_White_Space         | Prop_Text_Overflow    |
+      Prop_Direction           | Prop_Unicode_Bidi     |
       Prop_Text_Wrap_Mode      | Prop_Object_Fit       | Prop_Object_Position |
       Prop_Grid_Template_Areas | Prop_Grid_Area
         => True,
@@ -206,6 +211,8 @@ procedure Style_Property_Table_Test is
       List_Style_Image    => Set (List_Image ("marker.png")),
       List_Style_Position => Set (List_Inside),
       White_Space         => Set (WS_Pre),
+      Direction           => Set (Dir_RTL),
+      Unicode_Bidi        => Set (Bidi_Override),
       Text_Overflow       => Set (Overflow_Ellipsis),
       Text_Wrap_Mode      => Set (TWM_Nowrap),
       Line_Height         => Set (Line_Height (1.7)),
@@ -266,7 +273,7 @@ procedure Style_Property_Table_Test is
       Prop_Text_Decoration | Prop_Text_Overflow | Prop_Text_Wrap_Mode |
       Prop_Line_Height | Prop_White_Space | Prop_Cursor |
       Prop_List_Style_Type | Prop_List_Style_Image |
-      Prop_List_Style_Position | Prop_Visibility
+      Prop_List_Style_Position | Prop_Visibility | Prop_Direction
         => True,
       others => False];
 

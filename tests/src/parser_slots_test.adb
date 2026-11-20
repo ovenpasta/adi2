@@ -229,6 +229,7 @@ procedure Parser_Slots_Test is
      & " text-decoration: underline; list-style-type: disc;"
      & " list-style-image: url(m.png); list-style-position: inside;"
      & " white-space: pre; text-overflow: ellipsis;"
+     & " direction: rtl; unicode-bidi: isolate;"
      & " text-wrap-mode: nowrap; line-height: 1.5;"
      & " display: flex; position: absolute;"
      & " overflow-x: auto; overflow-y: scroll; visibility: hidden;"
@@ -454,6 +455,7 @@ procedure Parser_Slots_Test is
       D ("color: red", "color/0"),
       D ("column-gap: 1px", "gap/1"),
       D ("cursor: pointer", "cursor/0"),
+      D ("direction: rtl", "direction/0"),
       D ("display: flex", "display/0"),
       D ("flex: 1", "flex_grow/0 flex_shrink/0 flex_basis/0"),
       D ("flex-basis: 10px", "flex_basis/0"),
@@ -540,6 +542,7 @@ procedure Parser_Slots_Test is
       D ("text-wrap-mode: nowrap", "text_wrap_mode/0"),
       D ("top: 1px", "top/0"),
       D ("transition: 0.2s", "transition/0"),
+      D ("unicode-bidi: isolate", "unicode_bidi/0"),
       D ("vertical-align: middle", "vertical_align/0"),
       D ("visibility: hidden", "visibility/0"),
       D ("white-space: pre", "white_space/0"),
@@ -549,9 +552,9 @@ procedure Parser_Slots_Test is
    begin
       Section ("each declaration names the keys its name means");
 
-      Assert (Vocabulary'Length = 121,
+      Assert (Vocabulary'Length = 123,
               "the table covers the parser's whole vocabulary, not"
-              & Natural'Image (Vocabulary'Length) & " of 121");
+              & Natural'Image (Vocabulary'Length) & " of 123");
 
       for E of Vocabulary loop
          declare

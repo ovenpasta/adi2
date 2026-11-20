@@ -1016,6 +1016,8 @@ package body Adi.CSS_Styles is
          List_Style_Image => Opt_List_Style_Image.Resolve (S.List_Style_Image),
          List_Style_Position => Opt_List_Style_Position.Resolve (S.List_Style_Position),
          White_Space      => Opt_White_Space.Resolve (S.White_Space),
+         Direction        => Opt_Direction.Resolve (S.Direction),
+         Unicode_Bidi     => Opt_Unicode_Bidi.Resolve (S.Unicode_Bidi),
          Text_Overflow    => Opt_Text_Overflow.Resolve (S.Text_Overflow),
          Text_Wrap_Mode   => Opt_Text_Wrap_Mode.Resolve (S.Text_Wrap_Mode),
          Line_Height      => Opt_Line_Height.Resolve (S.Line_Height),
@@ -1127,6 +1129,8 @@ package body Adi.CSS_Styles is
          when Prop_List_Style_Position =>
             Target.List_Style_Position := Source.List_Style_Position;
          when Prop_White_Space => Target.White_Space := Source.White_Space;
+         when Prop_Direction => Target.Direction := Source.Direction;
+         when Prop_Unicode_Bidi => Target.Unicode_Bidi := Source.Unicode_Bidi;
          when Prop_Text_Overflow =>
             Target.Text_Overflow := Source.Text_Overflow;
          when Prop_Text_Wrap_Mode =>
@@ -1229,6 +1233,8 @@ package body Adi.CSS_Styles is
          when Prop_List_Style_Position =>
             return L.List_Style_Position /= R.List_Style_Position;
          when Prop_White_Space => return L.White_Space /= R.White_Space;
+         when Prop_Direction => return L.Direction /= R.Direction;
+         when Prop_Unicode_Bidi => return L.Unicode_Bidi /= R.Unicode_Bidi;
          when Prop_Text_Overflow => return L.Text_Overflow /= R.Text_Overflow;
          when Prop_Text_Wrap_Mode =>
             return L.Text_Wrap_Mode /= R.Text_Wrap_Mode;
@@ -1976,6 +1982,14 @@ package body Adi.CSS_Styles is
      (Immediate (White_Space_Value'Pos (V)));
    function White_Space_Of (R : Value_Ref) return White_Space_Value is
      (White_Space_Value'Val (Payload (R)));
+   function Intern (V : Direction_Value) return Value_Ref is
+     (Immediate (Direction_Value'Pos (V)));
+   function Direction_Of (R : Value_Ref) return Direction_Value is
+     (Direction_Value'Val (Payload (R)));
+   function Intern (V : Unicode_Bidi_Value) return Value_Ref is
+     (Immediate (Unicode_Bidi_Value'Pos (V)));
+   function Unicode_Bidi_Of (R : Value_Ref) return Unicode_Bidi_Value is
+     (Unicode_Bidi_Value'Val (Payload (R)));
 
    function Intern (V : Text_Overflow_Value) return Value_Ref is
      (Immediate (Text_Overflow_Value'Pos (V)));
@@ -2178,6 +2192,10 @@ package body Adi.CSS_Styles is
             S.List_Style_Position := Set (List_Style_Position_Of (R));
          when Prop_White_Space =>
             S.White_Space := Set (White_Space_Of (R));
+         when Prop_Direction =>
+            S.Direction := Set (Direction_Of (R));
+         when Prop_Unicode_Bidi =>
+            S.Unicode_Bidi := Set (Unicode_Bidi_Of (R));
          when Prop_Text_Overflow =>
             S.Text_Overflow := Set (Text_Overflow_Of (R));
          when Prop_Line_Height =>
@@ -2299,6 +2317,10 @@ package body Adi.CSS_Styles is
             S.List_Style_Position := Opt_List_Style_Position.Cleared;
          when Prop_White_Space =>
             S.White_Space := Opt_White_Space.Cleared;
+         when Prop_Direction =>
+            S.Direction := Opt_Direction.Cleared;
+         when Prop_Unicode_Bidi =>
+            S.Unicode_Bidi := Opt_Unicode_Bidi.Cleared;
          when Prop_Text_Overflow =>
             S.Text_Overflow := Opt_Text_Overflow.Cleared;
          when Prop_Line_Height =>
@@ -2763,6 +2785,18 @@ package body Adi.CSS_Styles is
                if Opt_White_Space.Is_Set (S.White_Space) then
                   Emit (P, First_Part, Intern (S.White_Space.Value));
                elsif Opt_White_Space.Is_None (S.White_Space) then
+                  Wipe (P, First_Part);
+               end if;
+            when Prop_Direction =>
+               if Opt_Direction.Is_Set (S.Direction) then
+                  Emit (P, First_Part, Intern (S.Direction.Value));
+               elsif Opt_Direction.Is_None (S.Direction) then
+                  Wipe (P, First_Part);
+               end if;
+            when Prop_Unicode_Bidi =>
+               if Opt_Unicode_Bidi.Is_Set (S.Unicode_Bidi) then
+                  Emit (P, First_Part, Intern (S.Unicode_Bidi.Value));
+               elsif Opt_Unicode_Bidi.Is_None (S.Unicode_Bidi) then
                   Wipe (P, First_Part);
                end if;
             when Prop_Text_Overflow =>

@@ -1011,6 +1011,21 @@ class TestGenerateStyleRulesAda(unittest.TestCase):
         ada = self._gen({"white-space": "nowrap"})
         self.assertIn("White_Space (WS_Nowrap)", ada)
 
+    def test_direction(self):
+        self.assertIn("Direction (Dir_RTL)", self._gen({"direction": "rtl"}))
+        self.assertIn("Direction (Dir_LTR)", self._gen({"direction": "LTR"}))
+        self.assertNotIn("Direction (", self._gen({"direction": "auto"}))
+
+    def test_unicode_bidi(self):
+        for css, ada in [("normal", "Bidi_Normal"), ("embed", "Bidi_Embed"),
+                         ("isolate", "Bidi_Isolate"),
+                         ("bidi-override", "Bidi_Override"),
+                         ("isolate-override", "Bidi_Isolate_Override"),
+                         ("plaintext", "Bidi_Plaintext")]:
+            self.assertIn(f"Unicode_Bidi ({ada})",
+                          self._gen({"unicode-bidi": css}))
+        self.assertNotIn("Unicode_Bidi (", self._gen({"unicode-bidi": "rtl"}))
+
     def test_text_overflow(self):
         ada = self._gen({"text-overflow": "ellipsis"})
         self.assertIn("Text_Overflow (Overflow_Ellipsis)", ada)
@@ -3460,7 +3475,7 @@ class TestCSSWideKeywords(unittest.TestCase):
         edge fails here whichever pipeline moved it.
         """
         targets = self.ada_wide_targets()
-        self.assertEqual(len(targets), 127)
+        self.assertEqual(len(targets), 129)
         for name, keys in sorted(targets.items()):
             if name in HTML_ONLY_PROPERTIES:
                 #  The HTML view's alone; the generator refuses it.

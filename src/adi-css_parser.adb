@@ -2939,6 +2939,7 @@ package body Adi.CSS_Parser is
       D_Column_Gap,
       D_Content,
       D_Cursor,
+      D_Direction,
       D_Display,
       D_Flex,
       D_Flex_Basis,
@@ -3016,6 +3017,7 @@ package body Adi.CSS_Parser is
       D_Text_Wrap_Mode,
       D_Top,
       D_Transition,
+      D_Unicode_Bidi,
       D_Vertical_Align,
       D_Visibility,
       D_White_Space,
@@ -3071,6 +3073,7 @@ package body Adi.CSS_Parser is
       ("column-gap                ", D_Column_Gap),
       ("content                   ", D_Content),
       ("cursor                    ", D_Cursor),
+      ("direction                 ", D_Direction),
       ("display                   ", D_Display),
       ("flex                      ", D_Flex),
       ("flex-basis                ", D_Flex_Basis),
@@ -3156,6 +3159,7 @@ package body Adi.CSS_Parser is
       ("text-wrap-mode            ", D_Text_Wrap_Mode),
       ("top                       ", D_Top),
       ("transition                ", D_Transition),
+      ("unicode-bidi              ", D_Unicode_Bidi),
       ("vertical-align            ", D_Vertical_Align),
       ("visibility                ", D_Visibility),
       ("white-space               ", D_White_Space),
@@ -3352,6 +3356,7 @@ package body Adi.CSS_Parser is
         when D_Grid_Row_Start    => Whole_Of (Prop_Grid_Row),
         when D_Grid_Row_End      => Whole_Of (Prop_Grid_Row_Span),
         when D_Cursor          => Whole_Of (Prop_Cursor),
+        when D_Direction       => Whole_Of (Prop_Direction),
         when D_Display         => Whole_Of (Prop_Display),
         when D_Float           => Whole_Of (Prop_Float),
         when D_Clear           => Whole_Of (Prop_Clear),
@@ -3446,6 +3451,7 @@ package body Adi.CSS_Parser is
         when D_Text_Wrap_Mode  => Whole_Of (Prop_Text_Wrap_Mode),
         when D_Top             => Whole_Of (Prop_Top),
         when D_Transition      => Whole_Of (Prop_Transition),
+        when D_Unicode_Bidi    => Whole_Of (Prop_Unicode_Bidi),
         when D_Vertical_Align  => Whole_Of (Prop_Vertical_Align),
         when D_Visibility      => Whole_Of (Prop_Visibility),
         when D_White_Space     => Whole_Of (Prop_White_Space),
@@ -4110,6 +4116,25 @@ package body Adi.CSS_Parser is
          elsif LV = "pre" then Take (Prop_White_Space, Intern (WS_Pre));
          elsif LV = "pre-wrap" then Take (Prop_White_Space, Intern (WS_Pre_Wrap));
          elsif LV = "pre-line" then Take (Prop_White_Space, Intern (WS_Pre_Line));
+         else
+            Bad_Value;
+         end if;
+      elsif Key = D_Direction then
+         if LV = "ltr" then Take (Prop_Direction, Intern (Dir_LTR));
+         elsif LV = "rtl" then Take (Prop_Direction, Intern (Dir_RTL));
+         else
+            Bad_Value;
+         end if;
+      elsif Key = D_Unicode_Bidi then
+         if LV = "normal" then Take (Prop_Unicode_Bidi, Intern (Bidi_Normal));
+         elsif LV = "embed" then Take (Prop_Unicode_Bidi, Intern (Bidi_Embed));
+         elsif LV = "isolate" then Take (Prop_Unicode_Bidi, Intern (Bidi_Isolate));
+         elsif LV = "bidi-override" then
+            Take (Prop_Unicode_Bidi, Intern (Bidi_Override));
+         elsif LV = "isolate-override" then
+            Take (Prop_Unicode_Bidi, Intern (Bidi_Isolate_Override));
+         elsif LV = "plaintext" then
+            Take (Prop_Unicode_Bidi, Intern (Bidi_Plaintext));
          else
             Bad_Value;
          end if;

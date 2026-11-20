@@ -1236,6 +1236,10 @@ package body Adi.Widget_Styles is
 
    function White_Space (C : Composer; V : White_Space_Value)
      return Composer is (Set_Slot (C, Prop_White_Space, Intern (V)));
+   function Direction (C : Composer; V : Direction_Value)
+     return Composer is (Set_Slot (C, Prop_Direction, Intern (V)));
+   function Unicode_Bidi (C : Composer; V : Unicode_Bidi_Value)
+     return Composer is (Set_Slot (C, Prop_Unicode_Bidi, Intern (V)));
 
    function Text_Overflow (C : Composer; V : Text_Overflow_Value)
      return Composer is (Set_Slot (C, Prop_Text_Overflow, Intern (V)));

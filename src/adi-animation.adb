@@ -179,6 +179,7 @@ package body Adi.Animation is
       Prop_Text_Align | Prop_Vertical_Align | Prop_Text_Decoration |
       Prop_List_Style_Type | Prop_List_Style_Image |
       Prop_List_Style_Position | Prop_White_Space | Prop_Text_Overflow |
+      Prop_Direction | Prop_Unicode_Bidi |
       Prop_Text_Wrap_Mode | Prop_Display | Prop_Position |
       Prop_Overflow_X | Prop_Overflow_Y | Prop_Visibility | Prop_Cursor |
       Prop_Float | Prop_Clear | Prop_Content |

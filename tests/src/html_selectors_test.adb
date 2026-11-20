@@ -14,7 +14,7 @@ with Test_Support;       use Test_Support;
 --          4 p.first
 --            5 a[href=x]          (hovered)
 --          6 p.second.extra
---        7 ul
+--        7 ul                   (right-to-left, with its items)
 --          8 li
 --          9 li
 procedure Html_Selectors_Test is
@@ -66,6 +66,9 @@ procedure Html_Selectors_Test is
    overriding function First_Child_Of (D : Fixed_Document; E : Positive) return Natural;
    overriding function Has_No_Children (D : Fixed_Document; E : Positive) return Boolean is
      (for all K in Tree'Range => Tree (K).Parent /= E);
+
+   overriding function Is_Right_To_Left (D : Fixed_Document; E : Positive) return Boolean is
+     (E >= 7);
 
    overriding function Attribute_Of
      (D : Fixed_Document; E : Positive; Name : String; Found : out Boolean)
@@ -173,6 +176,9 @@ procedure Html_Selectors_Test is
    overriding function Has_No_Children (D : Chain_Document; E : Positive) return Boolean is
      (D.First_Child_Of (E) = 0);
 
+   overriding function Is_Right_To_Left (D : Chain_Document; E : Positive) return Boolean is
+     (False);
+
    overriding function Attribute_Of
      (D : Chain_Document; E : Positive; Name : String; Found : out Boolean)
       return String is
@@ -244,6 +250,9 @@ procedure Html_Selectors_Test is
      (D : Line_Document; E : Positive; State : Dynamic_State) return Boolean is (False);
    overriding function Has_No_Children (D : Line_Document; E : Positive) return Boolean is
      (D.First_Child_Of (E) = 0);
+
+   overriding function Is_Right_To_Left (D : Line_Document; E : Positive) return Boolean is
+     (False);
 
    overriding function Attribute_Of
      (D : Line_Document; E : Positive; Name : String; Found : out Boolean)
@@ -322,6 +331,9 @@ procedure Html_Selectors_Test is
      (D : Anchor_Document; E : Positive; State : Dynamic_State) return Boolean is (False);
    overriding function Has_No_Children (D : Anchor_Document; E : Positive) return Boolean is
      (E = Anchor_Last);
+
+   overriding function Is_Right_To_Left (D : Anchor_Document; E : Positive) return Boolean is
+     (False);
 
    overriding function Attribute_Of
      (D : Anchor_Document; E : Positive; Name : String; Found : out Boolean)
@@ -460,6 +472,21 @@ begin
    Rejects ("[href");
    Rejects ("p ! q");
    Rejects ("p, q");
+
+   Section (":dir()");
+   Expect ("ul:dir(rtl)", 7, True);
+   Expect ("li:dir(rtl)", 8, True);
+   Expect ("li:dir(ltr)", 8, False);
+   Expect ("p:dir(ltr)", 4, True);
+   Expect (":dir( RTL )", 3, False);
+   Expect (":dir(rtl) li", 9, True);
+   Expect (":dir(ltr) > ul", 7, True);
+   Expect ("li:dir(auto)", 8, False);
+   Expect ("p:not(:dir(rtl))", 4, True);
+   Rejects ("p:dir()");
+   Rejects ("p:dir(rtl");
+   Assert (Weight ("li:dir(rtl)") = (Ids => 0, Classes => 1, Types => 1),
+           ":dir() counts as a pseudo-class");
 
    Section ("pseudo-elements");
    declare

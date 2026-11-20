@@ -14,6 +14,8 @@ hr { height: 1px; margin: 0.5em 0px; opacity: 0.25; }
 
 ul, ol { margin: 1em 0px; padding: 0px 0px 0px 40px; }
 dd { margin: 0px 0px 0px 40px; }
+ul:dir(rtl), ol:dir(rtl), menu:dir(rtl), dir:dir(rtl) { padding-left: 0px; padding-right: 40px; }
+dd:dir(rtl) { margin-left: 0px; margin-right: 40px; }
 
 strong, b { font-weight: 700; }
 em, i { font-style: italic; }

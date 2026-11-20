@@ -107,11 +107,13 @@ height from CSS and its width from the widget.
 
 Text and typography properties set on `Main_Part` (i.e., without a `::part` selector) automatically **inherit** to sub-parts (`::label`, `::icon`, etc.) when those sub-parts don't explicitly set the property. This matches CSS cascade semantics where text properties flow from parent to child.
 
-**Inheritable properties:** `color`, `font-family`, `font-size`, `font-weight`, `font-style`, `text-align`, `vertical-align`, `text-decoration`, `text-overflow`, `text-wrap-mode`, `line-height`, `white-space`, `cursor`, `visibility`, `list-style-type`, `list-style-image`, `list-style-position`.
+**Inheritable properties:** `color`, `font-family`, `font-size`, `font-weight`, `font-style`, `text-align`, `vertical-align`, `text-decoration`, `text-overflow`, `text-wrap-mode`, `line-height`, `white-space`, `direction`, `cursor`, `visibility`, `list-style-type`, `list-style-image`, `list-style-position`.
 
 **Non-inheritable properties** (box-model, layout, visual): `background-color`, `background-image`, `border-*`, `outline-*`, `padding`, `margin`, sizing, `display`, `position`, `overflow`, `opacity`, `box-shadow`, `flex-*`, `grid-*`, `transition`, etc.
 
 `visibility` travels two axes. It inherits to sub-parts through the part cascade above, like any other inheritable property. It also descends the *widget* tree: `Adi.Window` resolves each widget's effective value against its parent widget's at paint and focus time, so a descendant's `visibility: visible` overrides a hidden ancestor.
+
+`direction` travels both axes too: a widget whose rules name none resolves with its parent widget's, so its parts and its children take it in turn (see Right-to-left text).
 
 Example:
 
@@ -428,6 +430,8 @@ the value introspection reads back.
 | `margin` | 1–4 lengths or `auto` | `margin: 0 auto;` |
 | `margin-block`, `margin-inline`, `padding-block`, `padding-inline` | start [end] | `padding-inline: 8px 4px;` |
 | `margin-`/`padding-` `block-start`, `block-end`, `inline-start`, `inline-end` | as the side they name | `margin-inline-start: auto;` |
+
+The logical sides are the physical ones of a left-to-right box: `inline-start` is always the left, `direction` notwithstanding. Mapping them by direction needs the cascade to keep logical and physical declarations apart.
 | `margin-top/right/bottom/left` | length or `auto` | `margin-left: auto;` |
 
 `auto` is a margin value only. `padding: auto` and `border-width: auto` are
@@ -510,10 +514,12 @@ A corner longhand takes one length.
 | `font-size` | length; text draws at `Adi.Font.Max_Font_Size_Px` at most ([limits](limits.md)) | `font-size: 16px;` |
 | `font-weight` | `100`–`900`, `thin`, `extra-light`, `light`, `normal`, `medium`, `semi-bold`, `bold`, `extra-bold`, `black` | `font-weight: 700;` |
 | `font-style` | `normal`, `italic`, `oblique` | `font-style: italic;` |
-| `text-align` | `left`, `right`, `center`, `justify`, `start`, `end` | `text-align: center;` |
+| `text-align` | `left`, `right`, `center`, `justify`, `start`, `end` (`start` is the right in `rtl`; `justify` is not implemented and reads as `start`) | `text-align: center;` |
+| `direction` | `ltr`, `rtl` (inherited) | `direction: rtl;` |
+| `unicode-bidi` | `normal`, `embed`, `isolate`, `bidi-override`, `isolate-override`, `plaintext` | `unicode-bidi: bidi-override;` |
 | `vertical-align` | `baseline`, `top`, `middle`, `bottom`, `text-top`, `text-bottom`, `sub`, `super` (widgets treat `sub` and `super` as `baseline`) | `vertical-align: middle;` |
 
-> **Label horizontal alignment**: `Adi.Widget.Label` honours `text-align` by shifting the whole text block within its label-part slot, so it only shows where the slot is wider than the text. A label sized by its own padding has no spare room and is unaffected; a label with a declared width has. `justify` renders as `left`, and `end` as `right`. Wrapped text takes a different route: it has a wrap width, which is a box SDL understands, so the item asks the font cache for a variant carrying that alignment and SDL positions each line within the wrap width. The two paths never overlap — the offset is zero whenever the item wraps.
+> **Label horizontal alignment**: `Adi.Widget.Label` honours `text-align` by shifting the whole text block within its label-part slot, so it only shows where the slot is wider than the text. A label sized by its own padding has no spare room and is unaffected; a label with a declared width has. `start` and `end` follow `direction` (`end` is the right in `ltr`, the left in `rtl`), and `justify` renders as `start`. Wrapped text takes a different route: it has a wrap width, which is a box SDL understands, so the item asks the font cache for a variant carrying that alignment and SDL positions each line within the wrap width. The two paths never overlap — the offset is zero whenever the item wraps.
 
 > **Label vertical alignment**: `Adi.Widget.Label` honours `vertical-align` for positioning text within the assigned label-part slot. When a label sits in a flex-row container that stretches its slot taller than the text — a fixed-height button, say (`height: 36px; padding: 7px 16px; font-size: 13px` leaves the label slot taller than a line of text) — the default `baseline` / `top` keeps text at the top of the slot, `middle` centres it, and `bottom` / `text-bottom` pins it to the bottom. A button label that looks high wants `vertical-align: middle` on its `::label` rule.
 | `text-decoration` | `none`, `underline`, `overline`, `line-through` | `text-decoration: underline;` |
@@ -521,6 +527,43 @@ A corner longhand takes one length.
 | `white-space` | `normal`, `nowrap`, `pre`, `pre-wrap`, `pre-line` | `white-space: nowrap;` |
 | `text-overflow` | `clip`, `ellipsis` | `text-overflow: ellipsis;` |
 | `text-wrap-mode` | `wrap`, `nowrap` | `text-wrap-mode: wrap;` |
+
+#### Right-to-left text
+
+`direction: rtl` lays a box out from the right; there is no bidi
+reordering yet. A run of text — a widget's text item, a word in the HTML
+view — is shaped as one run (SDL_ttf over HarfBuzz) in the direction
+`Adi.Bidi` gives it: in an `rtl` box, by its first strong character
+(right-to-left for Hebrew, Arabic, Syriac, Thaana, NKo and the other
+right-to-left scripts, left-to-right for other letters), left-to-right
+for digits with no letter, and right-to-left for punctuation alone; in an
+`ltr` box SDL_ttf guesses from the script, as it always did. So Hebrew
+and Arabic words come out right-to-left, Arabic joined, and Latin words
+and numbers inside them keep their order. What is not right yet: a run
+mixing directions keeps one order (`שנת 2024` as one run reverses the
+digits), and consecutive left-to-right words in a right-to-left line are
+placed right to left. `unicode-bidi: bidi-override` and
+`isolate-override` shape every run in the box's direction whatever it
+holds; the other values are stored and read as `normal`.
+
+Widgets with `direction: rtl`: a label's or button's text takes `start`
+as the right and its icon (a check or radio indicator among them) goes
+right of the text; a combo box's icon, text and arrow mirror, its text at
+the right of its slot; a switch is on with its knob at the left; a box
+lays out rows and grid columns from the right; a multi-column list box
+fills its columns from the right. Text editing (`Text_Input`,
+`Text_Editor`) stays left-to-right: the caret and selection follow
+logical order, and the text is drawn from the left. A horizontal slider
+still runs from the left.
+
+`direction` inherits into a widget's parts and down the widget tree: a
+widget whose own rules name none takes its parent widget's, so
+`direction: rtl` on a window's root reaches every widget in it. A widget
+that is no child of another (a window root, a popup or overlay) is `ltr`
+unless it says otherwise. When a widget's own direction comes out
+different, or the tree changes, the widgets under it read their parent's
+again as they are resolved, and lay out again, their geometry unchanged
+or not. An app with no `rtl` anywhere reads no parent at all.
 
 #### Wrapping never breaks a word
 
@@ -612,6 +655,8 @@ Building rules in Ada follows the same shape: `Gap (L)` and `Gap (Row, Column)` 
 
 `margin: auto` parses on a flex child but does nothing there: the side counts as zero. Flexbox [§8.1](https://www.w3.org/TR/css-flexbox-1/#auto-margins) has an auto margin absorb all free space *before* `justify-content` runs and suppress it entirely, which the distribution pass does not implement. Reach for `justify-content`, a `flex-grow: 1` spacer, or a nested flex box instead. Block layout does distribute auto margins — see the box-model section.
 
+In a container with `direction: rtl` a row runs from the right: `flex-start` and `start` are the right edge, the first item is rightmost, its right margin is its starting one, and `row-reverse` runs from the left. A column's cross-start is the right edge, so `align-items: flex-start` puts its items at the right. Widgets laying out their own parts in a row (a label's or button's icon and text, a combo box's icon, text and arrow) mirror the same way.
+
 Two values are read and have no effect:
 
 - **`baseline`** (on `align-items` and `align-self`) falls back to `flex-start`. Aligning to a shared baseline needs per-item text metrics the flex pass leaves uncollected.
@@ -630,6 +675,8 @@ Two values are read and have no effect:
 | `grid-column-start`, `grid-row-start` | a line, `span N` or `auto` | `grid-column-start: 3;` |
 | `grid-column-end`, `grid-row-end` | `span N` or `auto`; for a column, `-1` | `grid-column-end: span 8;` |
 | `grid-area` | an area name, or row-start / column-start / row-end / column-end | `grid-area: main;` |
+
+In a container with `direction: rtl` column 1 is at the right and the tracks run leftwards from the container's right edge.
 
 Items are placed as CSS Grid's sparse auto-placement places them, with
 no implicit columns. An item with both a column and a row goes there,

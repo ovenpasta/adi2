@@ -7,7 +7,9 @@ pragma Ada_2022;
 with Ada.Numerics.Elementary_Functions; use Ada.Numerics.Elementary_Functions;
 with Ada.Containers; use Ada.Containers;
 with Ada.Containers.Hashed_Maps;
+with Ada.Containers.Vectors;
 with Ada.Unchecked_Conversion;
+with Adi.Bidi;
 with Adi.Heap_Arrays;
 with Adi.Layout_Util; use Adi.Layout_Util;
 with Adi.Log;
@@ -337,6 +339,9 @@ package body Adi.Widget is
       --  two resolutions of the same rules differ when the name maps
       --  somewhere else. Nothing above can see that.
       Font_Gen           : Adi.Font.Font_Generation := 0;
+      --  The direction a widget takes from its parent where its own
+      --  rules name none.
+      Inherited_Dir      : Direction_Value := Dir_LTR;
    end record;
 
    function Hash_Resolved_Cache_Key
@@ -819,7 +824,9 @@ package body Adi.Widget is
       P          : Part_Kind;
       Widget_Set : Widget_States;
       Part_Set   : Widget_States;
-      Assigned   : Adi.Widget_Properties.Property_Assignment)
+      Assigned   : Adi.Widget_Properties.Property_Assignment;
+      Inherited  : Direction_Value := Dir_LTR;
+      Count      : Boolean := True)
      return Resolved_Handle
    is
       Part_Handle : constant Widget_Style := Effective_Part_Handle (W, P);
@@ -836,7 +843,8 @@ package body Adi.Widget is
          Part_States      => Pack_States (Part_Set),
          Main_Part_States => Pack_States (Main_Set),
          Assigned         => Assigned,
-         Font_Gen         => Adi.Font.Environment_Generation);
+         Font_Gen         => Adi.Font.Environment_Generation,
+         Inherited_Dir    => Inherited);
       Result : Resolved_Handle;
    begin
       if Memo_Store_Gen /= Adi.Resolved_Styles.Generation then
@@ -850,12 +858,16 @@ package body Adi.Widget is
            Global_Resolved_Cache.Find (Key);
       begin
          if Resolved_Cache_Maps.Has_Element (Cur) then
-            Inc_Sat (Perf_Style_Memo_Hits);
+            if Count then
+               Inc_Sat (Perf_Style_Memo_Hits);
+            end if;
             return Resolved_Cache_Maps.Element (Cur);
          end if;
       end;
 
-      Inc_Sat (Perf_Style_Computes);
+      if Count then
+         Inc_Sat (Perf_Style_Computes);
+      end if;
 
       declare
          Part_Rules : Rule_Slots :=
@@ -872,6 +884,14 @@ package body Adi.Widget is
             begin
                Part_Rules := Inherit_From (Main_Rules, Part_Rules);
             end;
+         end if;
+
+         --  direction descends the widget tree: rules naming none take
+         --  the parent widget's.
+         if Inherited = Dir_RTL then
+            Part_Rules := Inherit_From (Slots_Of (Style_Rules'(Direction => Set (Dir_RTL),
+                                                               others    => <>)),
+                                        Part_Rules);
          end if;
 
          Result := Intern (Resolve (Part_Rules));
@@ -891,6 +911,27 @@ package body Adi.Widget is
       Resolved_Memo_Entries := Natural (Global_Resolved_Cache.Length);
       return Result;
    end Memo_Resolved_Style;
+
+   --  Advances when a widget's own direction comes out different from
+   --  what it was, and when the tree changes: either can change what
+   --  direction a widget takes from its parent.
+   Direction_Gen : Natural := 0;
+
+   --  Some widget's main part has resolved to rtl. Until then every
+   --  widget takes ltr from its parent without reading the parent.
+   Any_RTL : Boolean := False;
+
+   procedure Bump_Direction_Gen is
+   begin
+      Direction_Gen := (if Direction_Gen = Natural'Last - 1 then 0 else Direction_Gen + 1);
+   end Bump_Direction_Gen;
+
+   --  The direction W takes from its parent widget (see the body).
+   function Inherited_Direction (W : Widget'Class) return Direction_Value;
+
+   --  Get_Resolved_Part_Handle, counted in the statistics or not.
+   function Resolve_Part
+     (W : Widget'Class; P : Part_Kind; Count : Boolean) return Resolved_Handle;
 
    type Style_Diff_Kind is
      (Diff_None,                 --  resolved styles identical
@@ -957,10 +998,12 @@ package body Adi.Widget is
                   declare
                      Old_Resolved : constant Resolved_Handle :=
                        Memo_Resolved_Style
-                         (W, P, Old_Eff, W.Part_States (P), W.Properties);
+                         (W, P, Old_Eff, W.Part_States (P), W.Properties,
+                          Inherited_Direction (W));
                      New_Resolved : constant Resolved_Handle :=
                        Memo_Resolved_Style
-                         (W, P, Eff_States, W.Part_States (P), W.Properties);
+                         (W, P, Eff_States, W.Part_States (P), W.Properties,
+                          Inherited_Direction (W));
                   begin
                      if Old_Resolved /= New_Resolved then
                         if Adi.Resolved_Styles.Layout_Affecting_Diff
@@ -1013,10 +1056,12 @@ package body Adi.Widget is
                   declare
                      Old_Resolved : constant Resolved_Handle :=
                        Memo_Resolved_Style
-                         (W, P, Eff_States, Old_States, W.Properties);
+                         (W, P, Eff_States, Old_States, W.Properties,
+                          Inherited_Direction (W));
                      New_Resolved : constant Resolved_Handle :=
                        Memo_Resolved_Style
-                         (W, P, Eff_States, W.Part_States (P), W.Properties);
+                         (W, P, Eff_States, W.Part_States (P), W.Properties,
+                          Inherited_Direction (W));
                   begin
                      if Old_Resolved /= New_Resolved then
                         if Adi.Resolved_Styles.Layout_Affecting_Diff
@@ -1062,10 +1107,12 @@ package body Adi.Widget is
                   declare
                      Old_Resolved : constant Resolved_Handle :=
                        Memo_Resolved_Style
-                         (W, P, Eff_States, W.Part_States (P), Previous);
+                         (W, P, Eff_States, W.Part_States (P), Previous,
+                          Inherited_Direction (W));
                      New_Resolved : constant Resolved_Handle :=
                        Memo_Resolved_Style
-                         (W, P, Eff_States, W.Part_States (P), W.Properties);
+                         (W, P, Eff_States, W.Part_States (P), W.Properties,
+                          Inherited_Direction (W));
                   begin
                      if Old_Resolved /= New_Resolved then
                         if Adi.Resolved_Styles.Layout_Affecting_Diff
@@ -1547,21 +1594,91 @@ package body Adi.Widget is
          W.Properties);
    end Get_Part_Style_Rules;
 
-   function Get_Resolved_Part_Handle (W : Widget'Class;
-                                      P : Part_Kind) return Resolved_Handle is
+   package Widget_Vectors is new Ada.Containers.Vectors (Positive, Widget_Access);
+
+   --  The widgets under W, W aside, dirty for layout and drawing: their
+   --  direction changed with W's.
+   procedure Mark_Descendants_Dirty (W : in out Widget'Class) is
+      Pending : Widget_Vectors.Vector;
+   begin
+      for C of W.Children loop
+         Pending.Append (C);
+      end loop;
+      while not Pending.Is_Empty loop
+         declare
+            C : constant Widget_Access := Pending.Last_Element;
+         begin
+            Pending.Delete_Last;
+            if C /= null then
+               C.Dirty := True;
+               C.Layout_Dirty := True;
+               C.Ticks_Wanted := True;
+               for G of C.Children loop
+                  Pending.Append (G);
+               end loop;
+            end if;
+         end;
+      end loop;
+   end Mark_Descendants_Dirty;
+
+   --  Read again what X takes from its parent, the parent's own being
+   --  current; a change marks X for layout and drawing.
+   procedure Refresh_Inherited (X : Widget_Access) is
+      New_Dir : constant Direction_Value :=
+        (if X.Parent = null or else not Any_RTL then Dir_LTR
+         else Adi.Resolved_Styles.Ref
+                (Resolve_Part (X.Parent.all, Main_Part, Count => False)).Direction);
+   begin
+      if New_Dir /= X.Cached_Inherited_Dir then
+         X.Cached_Inherited_Dir := New_Dir;
+         Bump_Style_Version (X.all);
+         Mark_Dirty (X.all);
+      end if;
+      X.Cached_Dir_Gen := Direction_Gen;
+   end Refresh_Inherited;
+
+   --  The direction W takes from its parent widget: the parent's main
+   --  part's, ltr for a widget without one. Kept until the direction
+   --  generation moves; then the ancestors whose own are stale are read
+   --  again from the topmost down, without recursion.
+   function Inherited_Direction (W : Widget'Class) return Direction_Value is
+      W_Mut : constant Widget_Access := W'Unrestricted_Access;
+   begin
+      if W.Cached_Dir_Gen = Direction_Gen then
+         return W.Cached_Inherited_Dir;
+      end if;
+      declare
+         Stale : Widget_Vectors.Vector;
+         A     : Widget_Access := W_Mut;
+      begin
+         while A /= null and then A.Cached_Dir_Gen /= Direction_Gen loop
+            Stale.Append (A);
+            A := A.Parent;
+         end loop;
+         for K in reverse 1 .. Natural (Stale.Length) loop
+            Refresh_Inherited (Stale (K));
+         end loop;
+      end;
+      return W.Cached_Inherited_Dir;
+   end Inherited_Direction;
+
+   function Resolve_Part
+     (W : Widget'Class; P : Part_Kind; Count : Boolean) return Resolved_Handle
+   is
       W_Mut : constant access Widget'Class := W'Unrestricted_Access;
       Eff   : constant Widget_States := Get_States (W);
+      Inh   : constant Direction_Value := Inherited_Direction (W);
       Result : Resolved_Handle;
    begin
-      Inc_Sat (Perf_Style_Resolves);
-
-      if W_Mut.Cached_Style_Version /= W.Style_Version
+      if W_Mut.Cached_Resolved_Dir /= Inh
+        or else W_Mut.Cached_Style_Version /= W.Style_Version
         or else W_Mut.Cached_Eff_States /= Eff
         or else W_Mut.Cached_Store_Gen /= Adi.Resolved_Styles.Generation
         or else not Adi.Font."=" (W_Mut.Cached_Font_Gen,
                                   Adi.Font.Environment_Generation)
       then
          W_Mut.Cached_Resolved_Init := [others => False];
+         W_Mut.Cached_Resolved_Dir := Inh;
          W_Mut.Cached_Style_Version := W.Style_Version;
          W_Mut.Cached_Eff_States := Eff;
          W_Mut.Cached_Font_Gen := Adi.Font.Environment_Generation;
@@ -1571,12 +1688,26 @@ package body Adi.Widget is
       if W_Mut.Cached_Resolved_Init (P)
         and then W_Mut.Cached_Part_States (P) = W.Part_States (P)
       then
-         Inc_Sat (Perf_Style_Hits);
+         if Count then
+            Inc_Sat (Perf_Style_Hits);
+         end if;
          return W_Mut.Cached_Resolved (P);
       end if;
 
       Result :=
-        Memo_Resolved_Style (W, P, Eff, W.Part_States (P), W.Properties);
+        Memo_Resolved_Style
+          (W, P, Eff, W.Part_States (P), W.Properties, Inh, Count);
+
+      --  W's own direction changed: its descendants take it, and lay
+      --  out again even where their geometry stays.
+      if P = Main_Part
+        and then Adi.Resolved_Styles.Ref (Result).Direction /= W.Own_Direction
+      then
+         W_Mut.Own_Direction := Adi.Resolved_Styles.Ref (Result).Direction;
+         Any_RTL := Any_RTL or else W_Mut.Own_Direction = Dir_RTL;
+         Bump_Direction_Gen;
+         Mark_Descendants_Dirty (W_Mut.all);
+      end if;
 
       --  Interning the result may have cleared the store, and the key
       --  fields above were read before that. Recording them now would
@@ -1587,6 +1718,13 @@ package body Adi.Widget is
          W_Mut.Cached_Part_States (P) := W.Part_States (P);
       end if;
       return Result;
+   end Resolve_Part;
+
+   function Get_Resolved_Part_Handle (W : Widget'Class;
+                                      P : Part_Kind) return Resolved_Handle is
+   begin
+      Inc_Sat (Perf_Style_Resolves);
+      return Resolve_Part (W, P, Count => True);
    end Get_Resolved_Part_Handle;
 
    function Get_Resolved_Part_Handle (H : Widget_Handle;
@@ -1970,6 +2108,7 @@ package body Adi.Widget is
          CA := C.all'Unchecked_Access;
          W.Children.Append (CA);
          C.Parent := W'Unchecked_Access;
+         Bump_Direction_Gen;
          Mark_Dirty (C.all);
          Mark_Dirty (W);
       end if;
@@ -2010,6 +2149,7 @@ package body Adi.Widget is
       Cursor := W.Children.Find (CA);
       if Cursor /= No_Element then
          C.Parent := null;
+         Bump_Direction_Gen;
          W.Children.Delete (Cursor);
          Mark_Dirty (C.all);
          Mark_Dirty (W);
@@ -2036,6 +2176,7 @@ package body Adi.Widget is
       end if;
 
       W.Parent := P;
+      Bump_Direction_Gen;
 
       if P /= null then
          declare
@@ -5836,7 +5977,8 @@ package body Adi.Widget is
          Line_Skip  =>
            Adi.Font.Line_Skip_Override (Style.Line_Height, Pixel_Type (Font_Sz)),
          Wrap_Align =>
-           Adi.Font.Wrap_Alignment_For (Style.Text_Align, It.Wrap_Text));
+           Adi.Font.Wrap_Alignment_For
+             (Style.Text_Align, It.Wrap_Text, Style.Direction));
 
       Font_Key_Changed :=
         It.Cached_Font = null
@@ -5895,6 +6037,23 @@ package body Adi.Widget is
          Success := TTF_SetTextString (Text_Obj, C_Text, size_t (Content'Length));
          Free (C_Text);
          It.Cached_Text_String := It.Text_Content;
+      end if;
+
+      --  One run in the direction its box and first strong character
+      --  give. In an ltr box that is INVALID, the shaper's guess, which a
+      --  text never given another already has: SDL_ttf returns at once.
+      --  SDL_ttf built without HarfBuzz refuses rtl, and the text keeps
+      --  the font's direction.
+      if not Boolean
+        (TTF_SetTextDirection
+           (Text_Obj,
+            (case Adi.Bidi.Shaping_Direction
+                    (Content, Style.Direction, Style.Unicode_Bidi) is
+                when Adi.Bidi.Shape_Default => TTF_DIRECTION_INVALID,
+                when Adi.Bidi.Shape_LTR     => TTF_DIRECTION_LTR,
+                when Adi.Bidi.Shape_RTL     => TTF_DIRECTION_RTL)))
+      then
+         null;
       end if;
 
       CSS_Color_To_SDL (Style.Color, R, G, B, A);

@@ -511,6 +511,8 @@ package Adi.Widget_Styles is
    function List_Style_Position
      (C : Composer; V : List_Style_Position_Value) return Composer;
    function White_Space (C : Composer; V : White_Space_Value) return Composer;
+   function Direction (C : Composer; V : Direction_Value) return Composer;
+   function Unicode_Bidi (C : Composer; V : Unicode_Bidi_Value) return Composer;
    function Text_Overflow
      (C : Composer; V : Text_Overflow_Value) return Composer;
    function Text_Wrap_Mode

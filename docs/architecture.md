@@ -285,9 +285,14 @@ opened later and landing on the recycled address reads a stale line skip.
 - Converts logical lines to visual rows with style-aware wrapping
 - Caret/point mapping helpers, column-to-pixel offset
 
+**Adi.Bidi** (`adi-bidi.ads`): Text direction without bidi reordering.
+- Strong direction of a character by script ranges, a text's first strong character
+- The direction a run is shaped in (`Shaping_Direction`), handed to SDL_ttf per `TTF_Text`, never set on a shared font
+- `text-align` `start`/`end` made physical for a direction
+
 **Adi.Layout_Util** (`adi-layout_util.ads`): Layout algorithms.
 - Box model, edge/border extraction, alignment
-- Flexbox and grid layout (`Compute_Grid_Layout` / `Grid_To_Rectangles`)
+- Flexbox and grid layout (`Compute_Grid_Layout` / `Grid_To_Rectangles`); the contexts carry the container's `direction`, and `rtl` mirrors the inline axis
 - Grid item placement: `Adi.Grid_Placement` (`adi-grid_placement.ads`), CSS Grid 8.5, sparse, no implicit columns
   - Taken cells are a bit set of columns per covered row
   - The auto-placement cursor keeps the columns its window of rows takes as a queue of unions and slides it a row at a time

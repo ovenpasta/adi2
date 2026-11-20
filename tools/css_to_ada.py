@@ -378,6 +378,22 @@ WHITE_SPACE_MAP = {
     "pre-line": "WS_Pre_Line",
 }
 
+# CSS direction values to Ada
+DIRECTION_MAP = {
+    "ltr": "Dir_LTR",
+    "rtl": "Dir_RTL",
+}
+
+# CSS unicode-bidi values to Ada
+UNICODE_BIDI_MAP = {
+    "normal": "Bidi_Normal",
+    "embed": "Bidi_Embed",
+    "isolate": "Bidi_Isolate",
+    "bidi-override": "Bidi_Override",
+    "isolate-override": "Bidi_Isolate_Override",
+    "plaintext": "Bidi_Plaintext",
+}
+
 # CSS text-overflow values to Ada
 TEXT_OVERFLOW_MAP = {
     "clip": "Overflow_Clip",
@@ -2435,6 +2451,10 @@ def validate_property_value(property_name: str, value: str) -> bool:
         return low in TEXT_DECORATION_MAP
     if validator == "white-space":
         return low in WHITE_SPACE_MAP
+    if validator == "direction":
+        return low in DIRECTION_MAP
+    if validator == "unicode-bidi":
+        return low in UNICODE_BIDI_MAP
     if validator == "text-overflow":
         return low in TEXT_OVERFLOW_MAP
     if validator == "text-wrap-mode":
@@ -3248,6 +3268,8 @@ INITIAL_CLEARS: dict[str, list[str]] = {
     "vertical-align": ["Clear (Prop_Vertical_Align)"],
     "text-decoration": ["Clear (Prop_Text_Decoration)"],
     "white-space": ["Clear (Prop_White_Space)"],
+    "direction": ["Clear (Prop_Direction)"],
+    "unicode-bidi": ["Clear (Prop_Unicode_Bidi)"],
     "text-overflow": ["Clear (Prop_Text_Overflow)"],
     "text-wrap-mode": ["Clear (Prop_Text_Wrap_Mode)"],
     "line-height": ["Clear (Prop_Line_Height)"],
@@ -3431,6 +3453,8 @@ GENERATED_PROPERTY_NAMES = {
     "list-style-position",
     "list-style",
     "white-space",
+    "direction",
+    "unicode-bidi",
     "text-overflow",
     "text-wrap-mode",
     "line-height",
@@ -3941,6 +3965,15 @@ def generate_style_chain_ada(properties: dict[str, str]) -> list[str]:
         elif prop == "white-space":
             if value.lower() in WHITE_SPACE_MAP:
                 ada_field = f"White_Space ({WHITE_SPACE_MAP[value.lower()]})"
+
+        # Direction
+        elif prop == "direction":
+            if value.lower() in DIRECTION_MAP:
+                ada_field = f"Direction ({DIRECTION_MAP[value.lower()]})"
+
+        elif prop == "unicode-bidi":
+            if value.lower() in UNICODE_BIDI_MAP:
+                ada_field = f"Unicode_Bidi ({UNICODE_BIDI_MAP[value.lower()]})"
 
         # Text overflow
         elif prop == "text-overflow":

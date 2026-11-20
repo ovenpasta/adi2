@@ -994,6 +994,14 @@ private
       --  cleared since leaves every handle here pointing nowhere.
       Cached_Store_Gen     : Natural := 0;
       Cached_Part_States   : Part_State_Array := [others => No_States];
+      --  The direction the cached styles took from the parent widget,
+      --  and the parent's direction as last read, good while
+      --  Cached_Dir_Gen is the current direction generation; and the
+      --  direction the main part last resolved to.
+      Cached_Resolved_Dir  : Direction_Value := Dir_LTR;
+      Cached_Inherited_Dir : Direction_Value := Dir_LTR;
+      Cached_Dir_Gen       : Natural := Natural'Last;
+      Own_Direction        : Direction_Value := Dir_LTR;
 
       --  Layout epoch for duplicate-call elimination.
       Last_Layout_Epoch : Natural := 0;

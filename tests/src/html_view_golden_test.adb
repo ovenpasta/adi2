@@ -302,6 +302,14 @@ procedure Html_View_Golden_Test is
 
    Monospace : Adi.CSS_Styles.Font_Handle := Adi.CSS_Styles.Null_Font;
 
+   procedure Load_Rtl_Face (Face : String) is
+   begin
+      Test_Support.Assert
+        (Adi.Font.Load ("vendor/noto-rtl/" & Face & "-Regular.ttf")
+           /= Adi.CSS_Styles.Null_Font,
+         Face & " loads");
+   end Load_Rtl_Face;
+
    procedure Load_Monospace (Face : String) is
       H : constant Adi.CSS_Styles.Font_Handle :=
         Adi.Font.Load (Font_Dir & "/OpenSans_Condensed-" & Face & ".ttf", "monospace");
@@ -345,6 +353,11 @@ begin
    Load_Monospace ("Bold");
    Load_Monospace ("Italic");
    Load_Monospace ("BoldItalic");
+
+   --  Hebrew and Arabic, which Open Sans has no glyphs for: the rtl case
+   --  names them by family.
+   Load_Rtl_Face ("NotoSansHebrew");
+   Load_Rtl_Face ("NotoSansArabic");
 
    Cat := Adi.Image.Load_From_File ("tests/assets/cat.svg");
 

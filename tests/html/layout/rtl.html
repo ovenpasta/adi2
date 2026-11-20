@@ -1,0 +1,32 @@
+<style>
+.he { font-family: "Noto Sans Hebrew"; }
+.ar { font-family: "Noto Sans Arabic"; }
+.lat { font-family: "Open Sans"; }
+ul:dir(rtl), ol:dir(rtl) { padding: 0px 40px 0px 0px; }
+nav { display: flex; gap: 8px; }
+nav a { padding: 2px 6px; background-color: #eeeeff; }
+.grid { display: grid; grid-template-columns: 60px 1fr 80px; }
+.box { width: 200px; height: 20px; background-color: #cccccc; }
+p:dir(rtl) { color: #102030; }
+p:dir(ltr) { color: #304050; }
+.mark { background-color: #ffdd00; padding: 0px 4px; }
+</style>
+<div dir="rtl" class="he">
+  <p id="wrap">שלום עולם זהו טקסט בעברית שנכתב מימין לשמאל והוא ארוך מספיק כדי לגלוש לשורה נוספת בתצוגה הצרה</p>
+  <p>מילה <span class="lat">Wikipedia</span> בתוך <span class="mark">משפט</span> עברי</p>
+  <ul><li>פריט ראשון</li><li>פריט שני</li></ul>
+  <ol class="ar"><li>واحد</li><li>اثنان</li></ol>
+  <table border="1"><tr><td>אלף</td><td>בית</td><td>גימל</td></tr><tr><td colspan="2">דלת</td><td>הא</td></tr></table>
+  <nav><a href="#1">ראשי</a><a href="#2">אודות</a><a href="#3">קשר</a></nav>
+  <div class="grid"><div>א</div><div>ב</div><div>ג</div></div>
+  <div class="box">קופסה</div>
+  <p style="text-align: end">סוף</p>
+  <p style="text-align: left">שמאל</p>
+  <p style="text-align: center">מרכז</p>
+</div>
+<p class="ar" dir="rtl">مرحبا بالعالم هذا نص عربي متصل</p>
+<p class="ar" dir="auto">نص تلقائي</p>
+<p dir="auto">Auto, left to right</p>
+<p><span class="he">שלום</span> world</p>
+<p class="he" dir="rtl"><bdo dir="ltr">אבג</bdo> <bdi class="lat">abc</bdi></p>
+<p dir="rtl"><span class="lat">ltr words in an rtl line</span></p>

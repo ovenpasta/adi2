@@ -301,6 +301,47 @@ procedure Css_Parser_Test is
       end loop;
    end Test_No_Declaration_Rejects_The_Sheet;
 
+   --  What @supports asks of the parser: whether a document's rule keeps
+   --  a declaration.
+   procedure Test_Accepts is
+      function A (Name, Value : String) return Boolean renames Adi.CSS_Parser.Accepts;
+   begin
+      Put_Line ("Test: Accepts");
+      Test_Support.Assert (A ("display", "grid") and then A ("DISPLAY", " Flex "),
+                           "a value the parser reads");
+      Test_Support.Assert (not A ("display", "frobnicate"), "not one it does not");
+      Test_Support.Assert (not A ("frobnicate", "1") and then not A ("", "1"),
+                           "nor a property outside its table");
+      Test_Support.Assert (A ("float", "left") and then A ("content", """x"""),
+                           "a document's properties, which a widget sheet refuses");
+      Test_Support.Assert (A ("color", "inherit") and then A ("display", "unset")
+                           and then A ("width", "initial"),
+                           "the CSS-wide keywords the parser takes");
+      Test_Support.Assert (not A ("display", "inherit"),
+                           "not one it refuses: inherit beyond a widget's parts");
+      Test_Support.Assert (not A ("width", "revert") and then not A ("color", "revert-layer"),
+                           "revert and revert-layer, which it does not implement");
+      declare
+         package PT renames Adi.CSS_Parser.Testing;
+         use type PT.Count;
+         Unsupported : constant PT.Count := PT.Unsupported_Count;
+         Invalid     : constant PT.Count := PT.Invalid_Value_Count;
+         Unused      : constant Boolean :=
+           A ("frobnicate", "1") or else A ("display", "frobnicate") or else A ("display", "inherit");
+         pragma Unreferenced (Unused);
+      begin
+         Test_Support.Assert
+           (PT.Unsupported_Count = Unsupported and then PT.Invalid_Value_Count = Invalid,
+            "a probe counts nothing");
+      end;
+      Test_Support.Assert (A ("color", "var(--x)"), "a value naming a var()");
+      Test_Support.Assert (A ("--x", "anything") and then A ("--x", ""),
+                           "a custom property");
+      Test_Support.Assert (not A ("width", ""), "an empty value");
+      Test_Support.Assert (not A ("width", [1 .. 10_000 => '9'] & "px"),
+                           "nor a number too long to read");
+   end Test_Accepts;
+
    procedure Test_Var_Resolution is
    begin
       --  @property default with var() reference
@@ -3937,6 +3978,7 @@ begin
    Test_Font_Family_Grammar;
    Test_CSS_Wide_Keywords;
    Test_Var_Resolution;
+   Test_Accepts;
 
    Test_Font_Family;
 

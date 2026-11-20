@@ -7,6 +7,9 @@ with Ada.Characters.Handling;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 
+with Adi.CSS_Parser;
+with Adi.HTML_Selectors;
+
 package body Adi.CSS_Media is
 
    function Lower (S : String) return String
@@ -418,6 +421,349 @@ package body Adi.CSS_Media is
    end Matches;
 
    ---------------------------------------------------------------------------
+   --  Supports conditions
+   ---------------------------------------------------------------------------
+
+   --  Where a condition is read, and whether it went past Max_Nesting,
+   --  which fails it whole.
+   type Cursor is record
+      I       : Positive;
+      Gave_Up : Boolean := False;
+   end record;
+
+   --  Past blanks and comments from C.I.
+   procedure Skip_Blank (T : String; C : in out Cursor) is
+   begin
+      while C.I <= T'Last loop
+         if Is_Space (T (C.I)) then
+            C.I := C.I + 1;
+         elsif T (C.I) = '/' and then Literal_At (T, C.I).Kind = Comment then
+            C.I := Literal_At (T, C.I).Stop;
+         else
+            exit;
+         end if;
+      end loop;
+   end Skip_Blank;
+
+   function Is_Name_Char (C : Character) return Boolean is
+     (C in 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '-' | '_'
+      or else Character'Pos (C) >= 128);
+
+   --  T without the blanks either side.
+   function Trim_Blank (T : String) return String is
+      F : Positive := T'First;
+      L : Natural := T'Last;
+   begin
+      while F <= L and then Is_Space (T (F)) loop
+         F := F + 1;
+      end loop;
+      while L >= F and then Is_Space (T (L)) loop
+         L := L - 1;
+      end loop;
+      return T (F .. L);
+   end Trim_Blank;
+
+   --  Past the name starting at I, or I itself.
+   function Name_End (T : String; I : Positive) return Positive is
+      K : Positive := I;
+   begin
+      while K <= T'Last and then Is_Name_Char (T (K)) loop
+         K := K + 1;
+      end loop;
+      return K;
+   end Name_End;
+
+   --  The keyword Word at I, case aside, a blank or a comment after it.
+   function Keyword_At (T : String; I : Positive; Word : String) return Boolean is
+     (I + Word'Length <= T'Last
+      and then Lower (T (I .. I + Word'Length - 1)) = Word
+      and then (Is_Space (T (I + Word'Length))
+                or else (T (I + Word'Length) = '/'
+                         and then Literal_At (T, I + Word'Length).Kind = Comment)));
+
+   --  The parenthesis closing the one opened before I, literals read
+   --  whole; the end of T + 1 when none does.
+   function Close_Of (T : String; I : Positive) return Positive is
+      K     : Positive := I;
+      Depth : Natural := 1;
+   begin
+      while K <= T'Last loop
+         declare
+            L : constant Literal := Literal_At (T, K);
+         begin
+            if L.Kind /= No_Literal then
+               K := L.Stop;
+            else
+               if T (K) = '(' then
+                  Depth := Depth + 1;
+               elsif T (K) = ')' then
+                  Depth := Depth - 1;
+                  if Depth = 0 then
+                     return K;
+                  end if;
+               end if;
+               K := K + 1;
+            end if;
+         end;
+      end loop;
+      return T'Last + 1;
+   end Close_Of;
+
+   --  T with each comment a space, as the rule parser reads a value.
+   function Without_Comments (T : String) return String is
+      R : Unbounded_String;
+      K : Positive := T'First;
+   begin
+      while K <= T'Last loop
+         declare
+            L : constant Literal := Literal_At (T, K);
+         begin
+            if L.Kind = Comment then
+               Append (R, ' ');
+            elsif L.Kind = No_Literal then
+               Append (R, T (K));
+            else
+               Append (R, T (K .. L.Stop - 1));
+            end if;
+            K := (if L.Kind = No_Literal then K + 1 else L.Stop);
+         end;
+      end loop;
+      return To_String (R);
+   end Without_Comments;
+
+   --  Whether T holds a comma outside parentheses, brackets and
+   --  literals: a selector list rather than one selector.
+   function Has_Top_Comma (T : String) return Boolean is
+      K     : Positive := T'First;
+      Depth : Natural := 0;
+   begin
+      while K <= T'Last loop
+         declare
+            L : constant Literal := Literal_At (T, K);
+         begin
+            if L.Kind /= No_Literal then
+               K := L.Stop;
+            else
+               case T (K) is
+                  when '(' | '[' =>
+                     Depth := Depth + 1;
+                  when ')' | ']' =>
+                     Depth := (if Depth > 0 then Depth - 1 else 0);
+                  when ',' =>
+                     if Depth = 0 then
+                        return True;
+                     end if;
+                  when others =>
+                     null;
+               end case;
+               K := K + 1;
+            end if;
+         end;
+      end loop;
+      return False;
+   end Has_Top_Comma;
+
+   --  Name: Value as a document's rule keeps it, a trailing !important
+   --  aside.
+   function Plain_Holds (Name, Value : String) return Boolean;
+
+   function Declaration_Holds (Name, Value : String) return Boolean is
+     (if Ada.Strings.Fixed.Index (Value, "/*") = 0 then Plain_Holds (Name, Value)
+      else Plain_Holds (Name, Without_Comments (Value)));
+
+   --  Value without comments.
+   function Plain_Holds (Name, Value : String) return Boolean is
+      V    : constant String := Trim_Blank (Value);
+      Last : Natural := V'Last;
+   begin
+      if Last - V'First + 1 >= 9 and then Lower (V (Last - 8 .. Last)) = "important" then
+         Last := Last - 9;
+         while Last >= V'First and then Is_Space (V (Last)) loop
+            Last := Last - 1;
+         end loop;
+         if Last >= V'First and then V (Last) = '!' then
+            Last := Last - 1;
+         else
+            Last := V'Last;
+         end if;
+      end if;
+      return Adi.CSS_Parser.Accepts (Name, V (V'First .. Last));
+   end Plain_Holds;
+
+   function Read_In_Parens
+     (T : String; C : in out Cursor; Depth : Natural; Holds : out Boolean) return Boolean;
+
+   --  A condition from C.I, to the end or to a ")" it does not open:
+   --  False where it leaves the grammar. Depth counts the parentheses
+   --  it is inside.
+   function Read_Condition
+     (T : String; C : in out Cursor; Depth : Natural; Holds : out Boolean) return Boolean
+   is
+      --  'a' for and, 'o' for or, ' ' before either.
+      Joiner : Character := ' ';
+      Value  : Boolean;
+   begin
+      Holds := False;
+      Skip_Blank (T, C);
+      if C.I <= T'Last and then Keyword_At (T, C.I, "not") then
+         C.I := C.I + 3;
+         if not Read_In_Parens (T, C, Depth, Value) then
+            return False;
+         end if;
+         Holds := not Value;
+         return True;
+      end if;
+      if not Read_In_Parens (T, C, Depth, Holds) then
+         return False;
+      end if;
+      loop
+         Skip_Blank (T, C);
+         exit when C.I > T'Last or else T (C.I) = ')';
+         declare
+            J : constant Character :=
+              (if Keyword_At (T, C.I, "and") then 'a'
+               elsif Keyword_At (T, C.I, "or") then 'o'
+               else ' ');
+         begin
+            if J = ' ' or else (Joiner /= ' ' and then J /= Joiner) then
+               return False;
+            end if;
+            Joiner := J;
+            C.I := C.I + (if J = 'a' then 3 else 2);
+         end;
+         if not Read_In_Parens (T, C, Depth, Value) then
+            return False;
+         end if;
+         Holds := (if Joiner = 'a' then Holds and then Value else Holds or else Value);
+      end loop;
+      return True;
+   end Read_Condition;
+
+   --  One operand from C.I: a condition or a declaration in parentheses,
+   --  a function, or other text in parentheses.
+   function Read_In_Parens
+     (T : String; C : in out Cursor; Depth : Natural; Holds : out Boolean) return Boolean
+   is
+   begin
+      Holds := False;
+      Skip_Blank (T, C);
+      if C.I > T'Last then
+         return False;
+      end if;
+
+      if T (C.I) = '(' then
+         if Depth >= Max_Nesting then
+            C.Gave_Up := True;
+            return False;
+         end if;
+         declare
+            Open  : constant Positive := C.I + 1;
+            Inner : Cursor := (I => Open, Gave_Up => False);
+            Name_Stop : Positive;
+         begin
+            Skip_Blank (T, Inner);
+            Name_Stop := Name_End (T, Inner.I);
+            if Inner.I <= T'Last
+              and then (T (Inner.I) = '('
+                        or else Keyword_At (T, Inner.I, "not")
+                        or else (Name_Stop > Inner.I and then Name_Stop <= T'Last
+                                 and then T (Name_Stop) = '('))
+            then
+               --  A condition in parentheses; one outside the grammar
+               --  is other text, which does not hold.
+               if Read_Condition (T, Inner, Depth + 1, Holds) then
+                  Skip_Blank (T, Inner);
+                  if Inner.I > T'Last or else T (Inner.I) = ')' then
+                     C.I := Inner.I + 1;
+                     return True;
+                  end if;
+               end if;
+               if Inner.Gave_Up then
+                  C.Gave_Up := True;
+                  return False;
+               end if;
+               Holds := False;
+               C.I := Close_Of (T, Open) + 1;
+               return True;
+            end if;
+
+            --  A declaration: a name, then a colon.
+            declare
+               Close : constant Positive := Close_Of (T, Open);
+               K     : Cursor := (I => Name_Stop, Gave_Up => False);
+            begin
+               C.I := Close + 1;
+               if Name_Stop > Inner.I then
+                  Skip_Blank (T, K);
+                  if K.I < Close and then T (K.I) = ':' then
+                     Holds := Declaration_Holds
+                       (T (Inner.I .. Name_Stop - 1), T (K.I + 1 .. Close - 1));
+                  end if;
+               end if;
+            end;
+            return True;
+         end;
+      end if;
+
+      --  A function: selector() holds when its argument, one complex
+      --  selector, parses.
+      declare
+         Name_Stop : constant Positive := Name_End (T, C.I);
+      begin
+         if Name_Stop = C.I or else Name_Stop > T'Last or else T (Name_Stop) /= '(' then
+            return False;
+         end if;
+         declare
+            Close  : constant Positive := Close_Of (T, Name_Stop + 1);
+            Unused : Adi.HTML_Selectors.Selector;
+         begin
+            if Lower (T (C.I .. Name_Stop - 1)) = "selector" then
+               Holds := not Has_Top_Comma (T (Name_Stop + 1 .. Close - 1))
+                 and then Adi.HTML_Selectors.Parse (Trim_Blank (T (Name_Stop + 1 .. Close - 1)), Unused);
+            end if;
+            C.I := Close + 1;
+            return True;
+         end;
+      end;
+   end Read_In_Parens;
+
+   function Supports
+     (Condition : String; Declaration_Alone : Boolean := False) return Boolean
+   is
+      C     : Cursor := (I => Condition'First, Gave_Up => False);
+      Holds : Boolean;
+   begin
+      if Read_Condition (Condition, C, 0, Holds) then
+         Skip_Blank (Condition, C);
+         if C.I > Condition'Last then
+            return Holds;
+         end if;
+      end if;
+      if Declaration_Alone and then not C.Gave_Up then
+         declare
+            K : Cursor := (I => Condition'First, Gave_Up => False);
+            Name_Stop : Positive;
+         begin
+            Skip_Blank (Condition, K);
+            Name_Stop := Name_End (Condition, K.I);
+            if Name_Stop > K.I then
+               declare
+                  Colon : Cursor := (I => Name_Stop, Gave_Up => False);
+               begin
+                  Skip_Blank (Condition, Colon);
+                  if Colon.I <= Condition'Last and then Condition (Colon.I) = ':' then
+                     return Declaration_Holds
+                       (Condition (K.I .. Name_Stop - 1),
+                        Condition (Colon.I + 1 .. Condition'Last));
+                  end if;
+               end;
+            end if;
+         end;
+      end if;
+      return False;
+   end Supports;
+
+   ---------------------------------------------------------------------------
    --  Sheets
    ---------------------------------------------------------------------------
 
@@ -622,6 +968,10 @@ package body Adi.CSS_Media is
             if Matches (Prelude, View) then
                Append (Result, Apply_Nested (Body_Text, View, Depth + 1));
             end if;
+         elsif Name = "supports" and then Inside then
+            if Supports (Prelude) then
+               Append (Result, Apply_Nested (Body_Text, View, Depth + 1));
+            end if;
          elsif Name = "layer" and then Inside then
             Append (Result, Apply_Nested (Body_Text, View, Depth + 1));
          elsif Name = "property" then
@@ -657,7 +1007,7 @@ package body Adi.CSS_Media is
 
          procedure Visit (Name, Prelude : String; Has_Body : Boolean; Body_Text : String) is
          begin
-            if Has_Body and then Depth < Max_Nesting and then Name in "media" | "layer" then
+            if Has_Body and then Depth < Max_Nesting and then Name in "media" | "layer" | "supports" then
                if Name = "media" then
                   Result.Items.Append (Prelude);
                end if;

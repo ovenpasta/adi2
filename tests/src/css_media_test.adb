@@ -111,7 +111,18 @@ begin
                  "a{b:c}", "statements are dropped");
    Expect_Sheet ("@font-face{font-family:x;src:url(y)}@keyframes k{from{a:b}to{a:c}}a{b:c}", Wide,
                  "a{b:c}", "font faces and keyframes are dropped");
-   Expect_Sheet ("@supports (display:grid){a{b:c}}d{e:f}", Wide, "d{e:f}", "supports blocks are dropped");
+   Expect_Sheet ("@supports (display:grid){a{b:c}}d{e:f}", Wide, "a{b:c}d{e:f}",
+                 "a supports block that holds gives up its rules");
+   Expect_Sheet ("@supports (display:frobnicate){a{b:c}}d{e:f}", Wide, "d{e:f}",
+                 "one that does not is dropped");
+   Expect_Sheet ("@supports (display:grid){@media (max-width: 500px){p{x:1}}q{y:2}}", Narrow,
+                 "p{x:1}q{y:2}", "@media inside @supports");
+   Expect_Sheet ("@supports (display:grid){@media (max-width: 500px){p{x:1}}q{y:2}}", Wide,
+                 "q{y:2}", "@media inside @supports that does not hold");
+   Expect_Sheet ("@media screen{@supports not (display:grid){p{x:1}}@supports (color:red){q{y:2}}}",
+                 Wide, "q{y:2}", "@supports inside @media");
+   Assert (Answers (Queries ("@supports (x:y){@media (min-width: 640px){}}"), Wide) = "1",
+           "the queries inside a supports block are collected, whether it holds or not");
    Expect_Sheet ("@layer base{a{b:c}}@layer x, y;d{e:f}", Wide, "a{b:c}d{e:f}", "layers give up their rules");
    Expect_Sheet ("a{content:""@media print{""}b{c:d}", Wide, "a{content:""@media print{""}b{c:d}",
                  "an at sign in a string is text");
@@ -121,6 +132,74 @@ begin
                  "a brace in a string does not end a block");
    Expect_Sheet ("@media (min-width: 640px){a{b:c}", Wide, "a{b:c}",
                  "an unclosed block runs to the end");
+
+   Section ("supports conditions");
+   declare
+      procedure Expect_Supports (Condition : String; Want : Boolean; Alone : Boolean := False) is
+      begin
+         Assert (Supports (Condition, Declaration_Alone => Alone) = Want,
+                 "'" & Condition & "' " & (if Want then "holds" else "does not hold"));
+      end Expect_Supports;
+   begin
+      Expect_Supports ("(display: grid)", True);
+      Expect_Supports ("( DISPLAY : Grid )", True);
+      Expect_Supports ("(display: frobnicate)", False);
+      Expect_Supports ("(frobnicate: 1)", False);
+      Expect_Supports ("(-webkit-appearance: none)", False);
+      Expect_Supports ("(display:)", False);
+      Expect_Supports ("(--x: anything at all)", True);
+      Expect_Supports ("(color: var(--c))", True);
+      Expect_Supports ("(color: inherit)", True);
+      Expect_Supports ("(display: unset)", True);
+      Expect_Supports ("(display: inherit)", False);
+      Expect_Supports ("(width: revert)", False);
+      Expect_Supports ("(color: Revert-Layer)", False);
+      Expect_Supports ("(color: red !important)", True);
+      Expect_Supports ("(color: red ! IMPORTANT)", True);
+      Expect_Supports ("(width: calc(1px + 2%))", True);
+      Expect_Supports ("(content: "")"")", True);
+      Expect_Supports ("(display: /* a comment */ grid)", True);
+      Expect_Supports ("not (display: frobnicate)", True);
+      Expect_Supports ("not (display: grid)", False);
+      Expect_Supports ("NOT (display: grid)", False);
+      Expect_Supports ("(display: grid) and (color: red)", True);
+      Expect_Supports ("(display: grid) and (x: y)", False);
+      Expect_Supports ("(x: y) or (display: flex)", True);
+      Expect_Supports ("(x: y) or (z: w)", False);
+      Expect_Supports ("(display: grid) and (color: red) or (x: y)", False);
+      Expect_Supports ("(display: grid) or (x: y) and (color: red)", False);
+      Expect_Supports ("((display: grid) or (x: y)) and (color: red)", True);
+      Expect_Supports ("(not (x: y)) and (display: block)", True);
+      Expect_Supports ("not ((x: y) or (display: grid))", False);
+      Expect_Supports ("(display: grid)and (color: red)", True);
+      Expect_Supports ("(display: grid) and(color: red)", False);
+      Expect_Supports ("not(display: grid)", False);
+      Expect_Supports ("not not (display: grid)", False);
+      Expect_Supports ("selector(a > b.c)", True);
+      Expect_Supports ("selector( p:has(> img) )", True);
+      Expect_Supports ("SELECTOR(a::before)", True);
+      Expect_Supports ("selector(:frobnicate)", False);
+      Expect_Supports ("selector(a, b)", False);
+      Expect_Supports ("selector(a > b ,c)", False);
+      Expect_Supports ("selector(:is(a, b) > c)", True);
+      Expect_Supports ("selector([title=""a,b""])", True);
+      Expect_Supports ("selector()", False);
+      Expect_Supports ("not selector(:frobnicate)", True);
+      Expect_Supports ("font-tech(color-COLRv1)", False);
+      Expect_Supports ("not font-format(woff2)", True);
+      Expect_Supports ("(foo bar)", False);
+      Expect_Supports ("not (foo bar)", True);
+      Expect_Supports ("(foo bar) or (display: grid)", True);
+      Expect_Supports ("()", False);
+      Expect_Supports ("", False);
+      Expect_Supports ("display: grid", False);
+      Expect_Supports ("display: grid", True, Alone => True);
+      Expect_Supports ("display: frobnicate", False, Alone => True);
+      Expect_Supports ("not (display: grid)", False, Alone => True);
+      Expect_Supports ("(display: grid) junk", False);
+      Expect_Supports ("(display: grid))", False);
+      Expect_Supports ("(display: grid", True);
+   end;
 
    --  Literals as the rule parser reads them.
    Expect_Sheet ("@media print{a{content:""x" & ASCII.LF & "}}b{c:d}", Wide, "b{c:d}",
@@ -212,6 +291,37 @@ begin
            "a large @property block is kept whole");
    Assert (Answers (Queries (Run ("", "@media all{}", 1_000_000, "")), Wide)'Length = 1_000_000,
            "a million queries give a million answers");
+   Expect_Sheet (Nest ("@supports (display:grid){", "a{b:c}", "}", Max_Nesting), Wide, "a{b:c}",
+                 "supports blocks nested to the limit are kept");
+   Expect_Sheet (Nest ("@supports (display:grid){", "a{b:c}", "}", Max_Nesting + 1), Wide, "",
+                 "one past it is dropped");
+   Expect_Sheet (Nest ("@media all{@supports (color:red){", "a{b:c}", "}}", Max_Nesting / 2), Wide,
+                 "a{b:c}", "@media and @supports nesting together to the limit");
+   Assert (Supports (Nest ("(", "(display: grid)", ")", Max_Nesting - 1)),
+           "a condition nesting parentheses to the limit holds");
+   Assert (not Supports (Nest ("(", "(display: grid)", ")", Max_Nesting)),
+           "one past it does not");
+   --  Read whole, an odd count of nots over a declaration that does
+   --  not hold would hold.
+   Assert (not Supports (Nest ("not (", "(display: frobnicate)", ")", Max_Nesting + 1)),
+           "nor does one past it under not");
+   Assert (not Supports (Nest ("(", "(display: grid)", ")", 1_000_000)),
+           "a million parentheses deep does not hold");
+   Assert (not Supports (Run ("", "(", 1_000_000, "")), "nor a million unclosed");
+   Assert (Supports (Run ("(display: grid)", " and (color: red)", 100_000, "")),
+           "a hundred thousand declarations joined by and hold");
+   Assert (not Supports (Run ("(display: grid)", " and (color: red)", 100_000, " and (x: y)")),
+           "and fail on the last");
+   Assert (Supports (Run ("(x: y)", " or (x: y)", 100_000, " or (display: block)")),
+           "or a hundred thousand long");
+   Assert (not Supports (Run ("(width: ", "1", 4_000_000, "px) and (x: y)")),
+           "a value four million characters long");
+   Assert (not Supports (Run ("selector(", "a ", 1_000_000, ") and (x: y)")),
+           "a selector two million characters long");
+   Assert (Supports (Run ("(--x: ", "(", 1_000_000, ")")),
+           "a custom property of a million parentheses");
+   Assert (not Supports (Run ("", "(foo bar) or ", 100_000, "(x: y)")),
+           "a hundred thousand general enclosed");
 
    Finish;
 end CSS_Media_Test;

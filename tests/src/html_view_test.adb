@@ -3930,19 +3930,25 @@ procedure Html_View_Test is
             & "@media screen and (max-width: 499px) { .narrow { font-size: 24px; } }"
             & "@media print { .print { font-size: 40px; } }"
             & "@supports (display: grid) { .sup { font-size: 40px; } }"
+            & "@supports not (display: grid) { .nosup { font-size: 40px; } }"
+            & "@supports (display: grid) { @media (max-width: 499px) { .supnarrow { font-size: 24px; } } }"
             & ".after { font-size: 20px; }</style>"
             & "<p class='wide'>wide</p><p class='narrow'>narrow</p>"
-            & "<p class='print'>print</p><p class='sup'>sup</p><p class='after'>after</p>");
+            & "<p class='print'>print</p><p class='sup'>sup</p><p class='nosup'>nosup</p>"
+            & "<p class='supnarrow'>supnarrow</p><p class='after'>after</p>");
       Adi.Widget.Build_Items (+W);
       Expect ("a min-width block applies to a wide view", Height_Of ("wide"), 32.0);
       Expect ("a max-width block does not", Height_Of ("narrow"), 16.0);
       Expect ("print never applies", Height_Of ("print"), 16.0);
-      Expect ("supports blocks are dropped", Height_Of ("sup"), 16.0);
+      Expect ("a supports block that holds applies", Height_Of ("sup"), 40.0);
+      Expect ("one that does not is dropped", Height_Of ("nosup"), 16.0);
+      Expect ("a narrow block inside a supports block, wide", Height_Of ("supnarrow"), 16.0);
       Expect ("rules after dropped blocks still apply", Height_Of ("after"), 20.0);
 
       Size (400.0);
       Expect ("narrowed past the breakpoint, the wide rule goes", Height_Of ("wide"), 16.0);
       Expect ("and the narrow one comes", Height_Of ("narrow"), 24.0);
+      Expect ("inside a supports block too", Height_Of ("supnarrow"), 24.0);
 
       Size (700.0);
       Expect ("widened again, back", Height_Of ("wide"), 32.0);

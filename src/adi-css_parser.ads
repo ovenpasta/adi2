@@ -64,6 +64,13 @@ package Adi.CSS_Parser is
    --  is no rule.
    function Declaration_Rules (Name, Value : String) return Adi.CSS_Styles.Style_Rules;
 
+   --  Whether a document's rule keeps Name: Value: a custom property;
+   --  a property in the parser's table with a value naming a var()
+   --  (read where it applies), or with a value the parser takes, a
+   --  CSS-wide keyword included where it does. revert and revert-layer
+   --  are not taken. Nothing is reported or counted.
+   function Accepts (Name, Value : String) return Boolean;
+
    type Stylesheet_Metadata is record
       Has_Root_Style     : Boolean := False;
       Root_Styles        : Adi.Widget.Part_Style_Array :=

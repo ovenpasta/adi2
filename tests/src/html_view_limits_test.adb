@@ -82,7 +82,9 @@ procedure Html_View_Limits_Test is
       Load ("style attribute", Page ("<p style='", "color: red; ", "'>x</p>"));
       Load ("@media block", Page ("<style>@media screen { ", ".a { color: red; } ", "}</style><p>x</p>"), Rules => 1);
       Load ("@supports block", Page ("<style>@supports (display: grid) { ", ".a { color: red; } ",
-                                     "}</style><p>x</p>"));
+                                     "}</style><p>x</p>"), Rules => 1);
+      Load ("@supports condition", Page ("<style>@supports (display: grid)", " and (color: red)",
+                                         " { .a { color: red; } }</style><p>x</p>"), Rules => 1);
       Load ("@property", Page ("<style>", "@property --x { syntax: '*'; inherits: true; initial-value: 1px; } ",
                                "</style><p>x</p>"));
       Load ("declaration", Page ("<style>p { font-family: ", "x", "; }</style><p>x</p>"), Rules => 1);

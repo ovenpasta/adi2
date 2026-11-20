@@ -75,7 +75,7 @@ it whole.
 
 | Constant | Value | Bounds | Past it |
 |----------|-------|--------|---------|
-| `Max_Nesting` | 16 | `@media` and `@layer` blocks one inside another; parentheses in a media query | the block is dropped; the query does not hold |
+| `Max_Nesting` | 16 | `@media`, `@supports` and `@layer` blocks one inside another; parentheses in a media query or a supports condition | the block is dropped; the query or condition does not hold |
 
 ## `Adi.CSS_Imports`
 

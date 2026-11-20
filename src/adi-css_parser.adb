@@ -6784,6 +6784,52 @@ package body Adi.CSS_Parser is
          raise;
    end Declaration_Rules;
 
+   function Accepts (Name, Value : String) return Boolean is
+      P  : constant String := Lower (Trimmed (Name));
+      V  : constant String := Trimmed (Value);
+      LV : constant String := Lower (V);
+      Slots         : Rule_Slots;
+      Unsupported   : constant Binding_Counter := Unsupported_Declarations;
+      Invalid       : constant Binding_Counter := Invalid_Declarations;
+      Was_Document  : constant Boolean := Document_Sheet;
+      Was_Reporting : constant Boolean := Reporting;
+      Kept          : Boolean;
+
+      --  The probe leaves the process's counts as it found them.
+      procedure Restore is
+      begin
+         Document_Sheet := Was_Document;
+         Reporting := Was_Reporting;
+         Unsupported_Declarations := Unsupported;
+         Invalid_Declarations := Invalid;
+      end Restore;
+   begin
+      if P'Length > 2 and then P (P'First .. P'First + 1) = "--" then
+         return True;
+      elsif V'Length = 0 or else Decl_Of (P) = Decl_Unknown
+        or else LV in "revert" | "revert-layer"
+      then
+         return False;
+      elsif Fix.Index (LV, "var(") > 0 then
+         return True;
+      end if;
+      Document_Sheet := True;
+      Reporting := False;
+      Apply_Declaration (Slots, "", P, V);
+      Kept := Unsupported_Declarations = Unsupported
+        and then Invalid_Declarations = Invalid
+        and then Slot_Count (Slots) > 0;
+      Restore;
+      return Kept;
+   exception
+      when Constraint_Error =>
+         Restore;
+         return False;
+      when others =>
+         Restore;
+         raise;
+   end Accepts;
+
 begin
    Adi.Widget.Window_Bridge.Install_Destroy_Notice
      (On_Widget_Destroyed'Access);

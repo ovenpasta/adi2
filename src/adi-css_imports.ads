@@ -17,8 +17,8 @@ with Ada.Strings.Unbounded;
 --  statements may come before it; any other rule ends the imports, and
 --  an @import after it is left in place for the rule sheet to drop.
 --  layer is read and ignored, as @layer blocks apply as plain rules; an
---  import with supports() is not followed, as @supports blocks are
---  dropped (Adi.CSS_Media).
+--  import whose supports() does not hold (Adi.CSS_Media.Supports, a
+--  declaration alone standing for the condition) is not followed.
 --
 --  References stay relative to the document: one written in an imported
 --  sheet is resolved against the reference that named the sheet
@@ -65,9 +65,9 @@ package Adi.CSS_Imports is
    --  document holds. Fetch answers with the text of the sheet a
    --  reference names, given the import's media query list ("" for
    --  none), or with "" when it has none or does not want it. An import
-   --  is not followed when it would make a cycle with the sheets it is
-   --  inside, past the limits, or when its media query list is not
-   --  Plain_Media.
+   --  is not followed when its supports() does not hold, when it would
+   --  make a cycle with the sheets it is inside, past the limits, or
+   --  when its media query list is not Plain_Media.
    procedure Expand
      (Sheet  : String;
       Base   : String;

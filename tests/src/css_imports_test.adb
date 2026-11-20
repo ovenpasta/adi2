@@ -144,7 +144,11 @@ procedure CSS_Imports_Test is
       +"@import ""a\.css"";",
       +"@import url(a.css) layer;",
       +"@import url(a.css) layer(base.x);",
-      +"@import url(a.css) LAYER(base);"];
+      +"@import url(a.css) LAYER(base);",
+      +"@import url(a.css) supports(display: grid);",
+      +"@import url(a.css) SUPPORTS( (display: grid) and (color: red) );",
+      +"@import url(a.css) layer(x) supports(not (a:b));",
+      +"@import url(a.css) supports(selector(a > b));"];
 
    Dropped_Forms : constant Form_List :=
      [+"@import;",
@@ -152,8 +156,11 @@ procedure CSS_Imports_Test is
       +"@import url(a.css;",
       +"@import url(a b.css);",
       +"@import '';",
-      +"@import url(a.css) supports(display: grid);",
-      +"@import url(a.css) layer(x) supports(not (a:b)) screen;"];
+      +"@import url(a.css) supports(display: frobnicate);",
+      +"@import url(a.css) layer(x) supports(not (display: grid)) screen;",
+      +"@import url(a.css) supports((a:b) or (c:d));",
+      +"@import url(a.css) supports();",
+      +"@import url(a.css) supports(display: grid;"];
 
    Bad_Media : constant Form_List :=
      [+"url(width", +"URL( width", +"screen url(x)", +"(x{)", +"print}", +"a;b",
@@ -221,6 +228,13 @@ procedure CSS_Imports_Test is
 
       E := To_Unbounded_String (Expanded ("@import 'a.css' layer(x) print, screen;"));
       Assert (Requests = "a.css|print, screen;", "media after a layer");
+
+      E := To_Unbounded_String
+        (Expanded ("@import 'a.css' supports(display: grid) screen and (min-width: 1px);"));
+      Assert (Requests = "a.css|screen and (min-width: 1px);",
+              "media after supports: " & To_String (Requests));
+      Assert (Before (To_String (E), "@media screen and (min-width: 1px) {", "blue"),
+              "the sheet wrapped in the media list alone");
 
       --  A list that would open a block, string or comment around what
       --  follows it is no query: not followed.

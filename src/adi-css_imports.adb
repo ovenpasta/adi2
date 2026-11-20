@@ -326,8 +326,8 @@ package body Adi.CSS_Imports is
    end String_Text;
 
    --  An @import's prelude, what follows "@import": the sheet it names,
-   --  whether it has a supports() condition, and its media query list.
-   --  False when it names none.
+   --  whether its supports() condition holds (True without one), and its
+   --  media query list. False when it names none.
    procedure Read_Import
      (Prelude  : String;
       Valid    : out Boolean;
@@ -339,7 +339,7 @@ package body Adi.CSS_Imports is
       Closed : Boolean := True;
    begin
       Valid := False;
-      Supports := False;
+      Supports := True;
       URL := Null_Unbounded_String;
       Media := Null_Unbounded_String;
       if K > Prelude'Last then
@@ -390,8 +390,16 @@ package body Adi.CSS_Imports is
          K := Skip_Blank (Prelude, K + 5);
       end if;
       if Starts_With (Prelude, K, "supports(") then
-         Supports := True;
-         K := Skip_Blank (Prelude, Close_Paren (Prelude, K + 9));
+         declare
+            Past : constant Positive := Close_Paren (Prelude, K + 9);
+            Last : constant Natural :=
+              (if Past - 1 <= Prelude'Last and then Prelude (Past - 1) = ')' then Past - 2
+               else Prelude'Last);
+         begin
+            Supports := Adi.CSS_Media.Supports
+              (Prelude (K + 9 .. Last), Declaration_Alone => True);
+            K := Skip_Blank (Prelude, Past);
+         end;
       end if;
       Media := To_Unbounded_String (Trim (Prelude (K .. Prelude'Last)));
       Valid := Length (URL) > 0;
@@ -612,7 +620,7 @@ package body Adi.CSS_Imports is
       URL, Media      : Unbounded_String;
    begin
       Read_Import (Prelude, Valid, URL, Supports, Media);
-      if not Valid or else Supports or else Depth >= Max_Import_Depth
+      if not Valid or else not Supports or else Depth >= Max_Import_Depth
         or else Spent.Imports >= Max_Imports
         or else not Plain_Media (To_String (Media))
       then

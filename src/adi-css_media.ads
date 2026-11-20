@@ -5,10 +5,11 @@ pragma Ada_2022;
 
 private with Ada.Containers.Indefinite_Vectors;
 
---  Media queries and the at-rules around style rules, for a stylesheet
---  read against a viewport: @media blocks whose query holds are kept,
---  their rules taken out of the block, and the rest dropped, with the
---  other at-rules a rule sheet has no use for.
+--  Media queries, supports conditions and the at-rules around style
+--  rules, for a stylesheet read against a viewport: @media and
+--  @supports blocks whose condition holds are kept, their rules taken
+--  out of the block, and the rest dropped, with the other at-rules a
+--  rule sheet has no use for.
 --
 --  The viewport is a screen of Width by Height CSS pixels at Ratio
 --  device pixels each, with a fine pointer that hovers, in light mode,
@@ -20,9 +21,10 @@ package Adi.CSS_Media is
    --  Limits. Listed in docs/limits.md.
    ----------------------------------------------------------------------
 
-   --  @media and @layer blocks one inside another, and parentheses one
-   --  inside another in a media query: a block past it is dropped, its
-   --  queries not collected; a query past it does not hold.
+   --  @media, @supports and @layer blocks one inside another, and
+   --  parentheses one inside another in a media query or a supports
+   --  condition: a block past it is dropped, its queries not collected;
+   --  a query or a condition past it does not hold.
    Max_Nesting : constant := 16;
 
    type Viewport is record
@@ -32,6 +34,18 @@ package Adi.CSS_Media is
 
    --  Whether a media query list (what follows "@media") holds.
    function Matches (Query : String; View : Viewport) return Boolean;
+
+   --  Whether a supports condition (what follows "@supports") holds. A
+   --  declaration in parentheses holds when a document's rule keeps it
+   --  (Adi.CSS_Parser.Accepts); selector() when its argument is one
+   --  selector, not a list, that Adi.HTML_Selectors parses; not, and, or and parentheses combine them,
+   --  and and or not mixed at one level. Another function, or other text
+   --  in parentheses, does not hold; a condition outside the grammar, or
+   --  one nesting parentheses past Max_Nesting, does not hold at all.
+   --  With Declaration_Alone, a declaration without parentheses may
+   --  stand for the whole, as in an import's supports().
+   function Supports
+     (Condition : String; Declaration_Alone : Boolean := False) return Boolean;
 
    --  A sheet's comments and literals, read as Adi.CSS_Parser reads them
    --  once it has taken the comments out: a comment to "*/"; a string to
@@ -59,15 +73,16 @@ package Adi.CSS_Media is
    --  The literal starting at I of CSS, if any.
    function Literal_At (CSS : String; I : Positive) return Literal;
 
-   --  CSS with every @media block resolved for View: a block whose query
-   --  holds gives up its rules, nested blocks resolved likewise; one
-   --  that does not is dropped. @layer blocks give up their rules too;
-   --  @supports, @font-face, @keyframes, @page and other blocks are
-   --  dropped, as are @import, @charset and @namespace statements.
-   --  @property is kept.
+   --  CSS with every @media and @supports block resolved for View: a
+   --  block whose condition holds gives up its rules, nested blocks
+   --  resolved likewise; one whose does not is dropped. @layer blocks
+   --  give up their rules too; @font-face, @keyframes, @page and other
+   --  blocks are dropped, as are @import, @charset and @namespace
+   --  statements. @property is kept.
    function Apply (CSS : String; View : Viewport) return String;
 
-   --  The media queries of a sheet, nested ones included, to tell when
+   --  The media queries of a sheet, nested ones included (in @supports
+   --  blocks too, whether they hold or not), to tell when
    --  a new viewport changes what Apply keeps.
    type Query_List is private;
 

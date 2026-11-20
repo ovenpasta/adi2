@@ -21,6 +21,7 @@ with Adi.Widget.Html_View.Bidi_Prep;   use Adi.Widget.Html_View.Bidi_Prep;
 with Adi.Widget.Html_View.Cascade;     use Adi.Widget.Html_View.Cascade;
 with Adi.Widget.Html_View.Customs;     use Adi.Widget.Html_View.Customs;
 with Adi.Widget.Html_View.Images;      use Adi.Widget.Html_View.Images;
+with Adi.Widget.Html_View.Layout_Boxes;   use Adi.Widget.Html_View.Layout_Boxes;
 with Adi.Widget.Html_View.Layout_Types; use Adi.Widget.Html_View.Layout_Types;
 with Adi.Widget.Html_View.Markup;      use Adi.Widget.Html_View.Markup;
 with Adi.Widget.Html_View.Metrics;     use Adi.Widget.Html_View.Metrics;
@@ -314,217 +315,6 @@ package body Adi.Widget.Html_View is
 
       procedure Flush_Pending_Margin;
 
-      function Resolve_Box_Edges
-        (Box             : CSS_Box_Value;
-         Style           : Resolved_Style;
-         Container_Width : Pixel_Type) return Edge_Pixels;
-
-      --  Auto margins resolve to zero here: html_view lays out its own
-      --  block flow and does not distribute leftover width.
-      function Resolve_Margin_Edges
-        (M               : Margin_Sides;
-         Style           : Resolved_Style;
-         Container_Width : Pixel_Type) return Edge_Pixels;
-
-      function Local_Font_Size_Px (Style : Resolved_Style) return Pixel_Type is
-      begin
-         return Pixel_Type'Max
-           (1.0,
-            Html_Length_To_Px
-              (Style.Font_Size,
-               Self.Content_Scale,
-               Container_Size => Default_Font_Px (Self.Content_Scale),
-               Font_Size      => Default_Font_Px (Self.Content_Scale),
-               Root_Font_Size => Root_Font_Px,
-               Viewport_Width => Content.Width,
-               Viewport_Height => Content.Height));
-      end Local_Font_Size_Px;
-
-      --  Fold the child's font-size against the parent's already-resolved
-      --  size and store the result in place, so em/rem/% resolve against
-      --  the actual parent chain instead of the default 16px. Storing as
-      --  Pix marks the value as final: Local_Font_Size_Px reads it back
-      --  as a literal (Pix is excluded from content_scale re-application)
-      --  and passes it as the em basis when this node's own children go
-      --  through the same fold.
-      procedure Cascade_Font_Size
-        (Result       : in out Resolved_Style;
-         Parent_Style : Resolved_Style)
-      is
-         Parent_Px : constant Pixel_Type := Local_Font_Size_Px (Parent_Style);
-         Raw       : constant Pixel_Type :=
-           Length_To_Px
-             (Result.Font_Size,
-              Container_Size  => Parent_Px,
-              Font_Size       => Parent_Px,
-              Root_Font_Size  => Root_Font_Px,
-              Viewport_Width  => Content.Width,
-              Viewport_Height => Content.Height);
-         --  Px and dip take the content scale; em and rem have it
-         --  through Parent_Px and Root_Font_Px, an inherited Pix is
-         --  already final, and vw/vh resolve against a viewport that is
-         --  not scaled here.
-         --  An expression scales each of its lengths so.
-         Own_Px : constant Pixel_Type :=
-           Pixel_Type'Max
-             (1.0,
-              (if Result.Font_Size.Unit = Calc then
-                  Html_Length_To_Px
-                    (Result.Font_Size, Self.Content_Scale,
-                     Container_Size  => Parent_Px,
-                     Font_Size       => Parent_Px,
-                     Root_Font_Size  => Root_Font_Px,
-                     Viewport_Width  => Content.Width,
-                     Viewport_Height => Content.Height)
-               elsif Result.Font_Size.Unit in Px | Dip then
-                  Raw * Pixel_Type'Max (0.01, Self.Content_Scale)
-               else
-                  Raw));
-      begin
-         Result.Font_Size := Pix (Float (Own_Px));
-
-         --  A line height in em or % is computed here, against the size
-         --  just settled, so descendants inherit the length rather than
-         --  apply the factor to their own fonts.
-         if Result.Line_Height.Kind = LH_Length
-           and then Result.Line_Height.Height.Unit in Em | Pct
-         then
-            Result.Line_Height :=
-              (Kind   => LH_Length,
-               Height =>
-                 Pix (Result.Line_Height.Height.Amount
-                      / (if Result.Line_Height.Height.Unit = Pct then 100.0 else 1.0)
-                      * Float (Own_Px * Get_Active_Text_Scale)));
-
-         --  So is an expression: its em and % as above, its other lengths
-         --  as a line height in them is measured.
-         elsif Result.Line_Height.Kind = LH_Length
-           and then Result.Line_Height.Height.Unit = Calc
-         then
-            declare
-               function Part (P : Length_Value) return Float is
-                 (case P.Unit is
-                     when Em  => P.Amount * Float (Own_Px * Get_Active_Text_Scale),
-                     when Pct => P.Amount / 100.0 * Float (Own_Px * Get_Active_Text_Scale),
-                     when others =>
-                       Float (Html_Length_To_Px
-                                (P, Self.Content_Scale,
-                                 Container_Size  => Own_Px,
-                                 Font_Size       => Own_Px,
-                                 Root_Font_Size  => Root_Font_Px,
-                                 Viewport_Width  => Content.Width,
-                                 Viewport_Height => Content.Height)));
-            begin
-               Result.Line_Height :=
-                 (Kind   => LH_Length,
-                  Height => Pix (Adi.CSS_Calc.Evaluate (Result.Line_Height.Height, Part'Access)));
-            end;
-         end if;
-      end Cascade_Font_Size;
-
-      function Local_Length_To_Px
-        (L              : Length_Value;
-         Container_Size : Pixel_Type := 0.0;
-         Font_Size      : Pixel_Type := Default_Font_Px (Self.Content_Scale))
-         return Pixel_Type
-      is
-      begin
-         return Html_Length_To_Px
-           (L,
-            Scale           => Self.Content_Scale,
-            Container_Size  => Container_Size,
-            Font_Size       => Font_Size,
-            Root_Font_Size  => Root_Font_Px,
-            Viewport_Width  => Content.Width,
-            Viewport_Height => Content.Height);
-      end Local_Length_To_Px;
-
-      --  A declared size in pixels, or Pixel_Type'Last when there is none
-      --  or it is a percentage of nothing.
-      function Declared_Px
-        (S : Size_Value; Of_Size : Pixel_Type; Style : Resolved_Style)
-         return Pixel_Type is
-        (if S.Kind = Fixed and then (not Adi.CSS_Calc.Has_Percent (S.Size) or else Of_Size > 0.0)
-         then Local_Length_To_Px (S.Size, Of_Size, Local_Font_Size_Px (Style))
-         else Pixel_Type'Last);
-
-      --  A block's border-box width in normal flow, from width, min-width
-      --  and max-width, with leftover space given to auto margins. Set is
-      --  False when none of them applies and the block fills Avail less
-      --  its margins. Percentages and auto margins drop out of intrinsic
-      --  measuring.
-      --  Fit_Min and Fit_Max, when not negative, are the content's widths
-      --  an auto-width box shrinks to, as a table's does.
-      procedure Size_Block_Width
-        (Style    : Resolved_Style;
-         Avail    : Pixel_Type;
-         Of_W     : Pixel_Type;
-         Insets_W : Pixel_Type;
-         Margins  : in out Edge_Pixels;
-         Set      : out Boolean;
-         W        : out Pixel_Type;
-         Fit_Min  : Pixel_Type := -1.0;
-         Fit_Max  : Pixel_Type := -1.0;
-         Aligned  : Descendant_Align := Align_None)
-      is
-         Normal : constant Boolean := Flow.Sizing = Normal_Sizing;
-         Pct_Of : constant Pixel_Type := (if Normal then Of_W else 0.0);
-         Auto_W : constant Pixel_Type :=
-           Pixel_Type'Max (0.0, Avail - Margins.Left - Margins.Right);
-         Min_W  : constant Pixel_Type := Declared_Px (Style.Min_Width, Pct_Of, Style);
-      begin
-         W := Declared_Px (Style.Width, Pct_Of, Style);
-         if W = Pixel_Type'Last then
-            W := (if Fit_Max < 0.0 then Auto_W
-                  else Pixel_Type'Max (Fit_Min, Pixel_Type'Min (Fit_Max, Auto_W)));
-         end if;
-         W := Pixel_Type'Min (W, Declared_Px (Style.Max_Width, Pct_Of, Style));
-         if Min_W /= Pixel_Type'Last then
-            W := Pixel_Type'Max (W, Min_W);
-         end if;
-         W := Pixel_Type'Max (W, Insets_W);
-         Set := W /= Auto_W;
-
-         if Set and then Normal and then Style.Margin (Left).Kind = Auto then
-            declare
-               Free : constant Pixel_Type := Avail - W - Margins.Left - Margins.Right;
-            begin
-               if Free > 0.0 then
-                  Margins.Left := Margins.Left
-                    + (if Style.Margin (Right).Kind = Auto then Free / 2.0 else Free);
-               end if;
-            end;
-
-         --  A box narrower than its room, without auto margins, sits
-         --  where an ancestor's align attribute or center puts it.
-         elsif Set and then Normal and then Aligned in Align_Center | Align_Right
-           and then Style.Margin (Right).Kind /= Auto
-         then
-            declare
-               Free : constant Pixel_Type := Avail - W - Margins.Left - Margins.Right;
-            begin
-               if Free > 0.0 then
-                  Margins.Left := Margins.Left
-                    + (if Aligned = Align_Center then Free / 2.0 else Free);
-               end if;
-            end;
-
-         --  Over-constrained in an rtl containing block, a width, min- or
-         --  max-width deciding it, the left margin gives way: the box
-         --  sits at the right, and one too wide reaches out at the left.
-         elsif Set and then Normal and then Current_Line_RTL
-           and then Aligned = Align_None
-           and then Style.Margin (Right).Kind /= Auto
-         then
-            Margins.Left := Avail - W - Margins.Right;
-         end if;
-      end Size_Block_Width;
-
-      --  The containing block's content edges, and its width: what
-      --  percentages, nested blocks and containers are measured against.
-      function Block_Width return Pixel_Type is
-        (Pixel_Type'Max (0.0, Block_Right - Block_Left));
-
       --  Where the line being filled goes down from: below any margin
       --  still pending above it.
       function Line_Top return Pixel_Type is (Y + Pending_Margin);
@@ -575,7 +365,7 @@ package body Adi.Widget.Html_View is
       function Room_Wanted return Boolean is
         (Natural (Line_Runs.Length) = 0
          and then not Adi.HTML_Floats.Is_Empty (Flow.Floats)
-         and then Current_Line_Width < Block_Width);
+         and then Current_Line_Width < Block_Width (C));
 
       procedure Make_Room (Need, Height : Pixel_Type) is
          Old_Start : constant Pixel_Type := Line_Start;
@@ -602,52 +392,6 @@ package body Adi.Widget.Html_View is
             end;
          end if;
       end Make_Room;
-
-      --  An HTML integer: leading whitespace, an optional sign, then
-      --  digits; anything after them is ignored.
-      function Parse_Integer
-        (Text  : String;
-         Value : out Integer) return Boolean
-      is
-         I        : Natural := Text'First;
-         Negative : Boolean := False;
-         Mag      : Long_Long_Integer := 0;
-      begin
-         Value := 0;
-         while I <= Text'Last and then Is_Whitespace (Text (I)) loop
-            I := I + 1;
-         end loop;
-         if I <= Text'Last and then Text (I) in '+' | '-' then
-            Negative := Text (I) = '-';
-            I := I + 1;
-         end if;
-         if I > Text'Last or else Text (I) not in '0' .. '9' then
-            return False;
-         end if;
-         while I <= Text'Last and then Text (I) in '0' .. '9' loop
-            Mag := Long_Long_Integer'Min
-              (Long_Long_Integer (Integer'Last),
-               Mag * 10 + Long_Long_Integer (Character'Pos (Text (I)) - Character'Pos ('0')));
-            I := I + 1;
-         end loop;
-         Value := Integer (if Negative then -Mag else Mag);
-         return True;
-      end Parse_Integer;
-
-      function Find_List_Context (Node_Index : Natural) return Natural is
-      begin
-         if Node_Index = 0 then
-            return 0;
-         end if;
-
-         for I in reverse 1 .. Natural (List_Stack.Length) loop
-            if List_Stack.Element (Positive (I)).Node_Index = Positive (Node_Index) then
-               return I;
-            end if;
-         end loop;
-
-         return 0;
-      end Find_List_Context;
 
       function Marker_Image_For
         (Kind : List_Style_Type_Kind) return Image_Handle
@@ -1646,7 +1390,7 @@ package body Adi.Widget.Html_View is
       function Baseline_Shift
         (Style : Resolved_Style; Ascent, Descent : Pixel_Type) return Pixel_Type
       is
-         Font : constant Pixel_Type := Local_Font_Size_Px (Style);
+         Font : constant Pixel_Type := Local_Font_Size_Px (C, Style);
       begin
          case Style.Vertical_Align is
             when VA_Baseline | VA_Top | VA_Bottom => return 0.0;
@@ -1891,7 +1635,7 @@ package body Adi.Widget.Html_View is
                It.Text_Offset_Y := Current_Line_Ascent - Run_Ascent;
                It.Text_Offset_X := (if Level >= 0 then 0.0 else Lead_Offset (Piece, Style));
                It.Has_Style_Override := True;
-               Render_Style.Font_Size := Pixels_As_Length (Local_Font_Size_Px (Style));
+               Render_Style.Font_Size := Pixels_As_Length (Local_Font_Size_Px (C, Style));
                if Level >= 0 and then Shape then
                   It.Shaping := Piece_Shaping (Level);
                end if;
@@ -2010,7 +1754,7 @@ package body Adi.Widget.Html_View is
       --  Border widths as drawn: a side whose style is none or hidden has
       --  none. Lengths resolve at the content scale.
       function Border_Edges (Style : Resolved_Style) return Edge_Pixels is
-         Font : constant Pixel_Type := Local_Font_Size_Px (Style);
+         Font : constant Pixel_Type := Local_Font_Size_Px (C, Style);
 
          function Side (E : Edge) return Pixel_Type is
             Kind : constant Border_Style_Kind :=
@@ -2023,7 +1767,7 @@ package body Adi.Widget.Html_View is
                   when Per_Edge    => Style.Border_Width.Edges (E));
          begin
             return (if Kind in None_Style | Hidden then 0.0
-                    else Pixel_Type'Max (0.0, Local_Length_To_Px (Width, 0.0, Font)));
+                    else Pixel_Type'Max (0.0, Local_Length_To_Px (C, Width, 0.0, Font)));
          end Side;
       begin
          return (Top    => Side (Top),
@@ -2261,12 +2005,12 @@ package body Adi.Widget.Html_View is
          URL   : constant String := Text_Of (Style.Mask_Image.URI);
          Img   : constant Adi.Image.Image_Handle := Resolve_Image (Self, URL);
          Scale : constant Pixel_Type := Pixel_Type'Max (0.01, Self.Content_Scale);
-         Font  : constant Pixel_Type := Local_Font_Size_Px (Style);
+         Font  : constant Pixel_Type := Local_Font_Size_Px (C, Style);
          Iw, Ih, W, H : Pixel_Type := 0.0;
 
          --  Where along an axis Free wide the image starts.
          function Offset (V : Length_Value; Free : Pixel_Type) return Pixel_Type is
-           (Local_Length_To_Px (V, Container_Size => Free, Font_Size => Font));
+           (Local_Length_To_Px (C, V, Container_Size => Free, Font_Size => Font));
 
          function Keyword_Offset (K : Object_Position_Keyword; Free : Pixel_Type) return Pixel_Type is
            (case K is
@@ -2316,10 +2060,10 @@ package body Adi.Widget.Html_View is
                   M : Mask_Size_Value renames Style.Mask_Size;
                begin
                   if not M.Auto_Width then
-                     W := Local_Length_To_Px (M.Width, Container_Size => Box.Width, Font_Size => Font);
+                     W := Local_Length_To_Px (C, M.Width, Container_Size => Box.Width, Font_Size => Font);
                   end if;
                   if not M.Auto_Height then
-                     H := Local_Length_To_Px (M.Height, Container_Size => Box.Height, Font_Size => Font);
+                     H := Local_Length_To_Px (C, M.Height, Container_Size => Box.Height, Font_Size => Font);
                   end if;
                   if M.Auto_Width and then M.Auto_Height then
                      W := Iw;
@@ -2395,14 +2139,14 @@ package body Adi.Widget.Html_View is
 
       procedure Add_Horizontal_Rule (Style : Resolved_Style; Aligned : Descendant_Align) is
          Margin_Edges : Edge_Pixels :=
-           Resolve_Margin_Edges (Style.Margin, Style, Block_Width);
+           Resolve_Margin_Edges (C, Style.Margin, Style, Block_Width (C));
          Rule_H : Pixel_Type := 1.0;
          Rule_W : Pixel_Type;
          Sized  : Boolean;
          Rule_Geom : Rectangle;
       begin
          Size_Block_Width
-           (Style, Block_Width, Block_Width, 0.0, Margin_Edges, Sized, Rule_W,
+           (C, Style, Block_Width (C), Block_Width (C), 0.0, Margin_Edges, Sized, Rule_W,
             Aligned => Aligned);
 
          if Has_Line_Content or else Pending_Space then
@@ -2419,7 +2163,7 @@ package body Adi.Widget.Html_View is
 
          declare
             Decl_H : constant Pixel_Type :=
-              Declared_Px (Style.Height, Pixel_Type'Max (0.0, Block_Def_H), Style);
+              Declared_Px (C, Style.Height, Pixel_Type'Max (0.0, Block_Def_H), Style);
          begin
             if Decl_H /= Pixel_Type'Last then
                Rule_H := Pixel_Type'Max (1.0, Decl_H);
@@ -2711,212 +2455,6 @@ package body Adi.Widget.Html_View is
          end case;
       end Process_Text_Node;
 
-      --  Display_Set: the element's rules name its display.
-      function Is_Block_Element
-        (Tag         : String;
-         Display_Set : Boolean;
-         Style       : Resolved_Style) return Boolean
-      is
-      begin
-         if Display_Set then
-            return Style.Display in Block | Flex | Inline_Flex | Grid | Inline_Grid
-                                  | Table | Inline_Table | Table_Caption;
-         end if;
-
-         return Is_Block_Tag (Tag);
-      end Is_Block_Element;
-
-      function Resolve_Box_Edges
-        (Box             : CSS_Box_Value;
-         Style           : Resolved_Style;
-         Container_Width : Pixel_Type) return Edge_Pixels
-      is
-         --  Read only by em and calc() lengths.
-         Font_Px : constant Pixel_Type :=
-           (if (case Box.Kind is
-                   when Gap_Uniform => Box.All_Sides.Unit in Em | Calc,
-                   when Axis        => Box.Vertical.Unit in Em | Calc
-                                       or else Box.Horizontal.Unit in Em | Calc,
-                   when Per_Side    => (for some L of Box.Sides => L.Unit in Em | Calc))
-            then Local_Font_Size_Px (Style) else 0.0);
-
-         function To_Px (L : Length_Value) return Pixel_Type is
-         begin
-            return Local_Length_To_Px
-              (L,
-               Container_Size => Container_Width,
-               Font_Size => Font_Px);
-         end To_Px;
-      begin
-         case Box.Kind is
-            when Gap_Uniform =>
-               declare
-                  V : constant Pixel_Type := To_Px (Box.All_Sides);
-               begin
-                  return (Top => V, Right => V, Bottom => V, Left => V);
-               end;
-
-            when Axis =>
-               declare
-                  Vert  : constant Pixel_Type := To_Px (Box.Vertical);
-                  Horiz : constant Pixel_Type := To_Px (Box.Horizontal);
-               begin
-                  return (Top => Vert, Right => Horiz, Bottom => Vert, Left => Horiz);
-               end;
-
-            when Per_Side =>
-               return
-                 (Top    => To_Px (Box.Sides (Top)),
-                  Right  => To_Px (Box.Sides (Right)),
-                  Bottom => To_Px (Box.Sides (Bottom)),
-                  Left   => To_Px (Box.Sides (Left)));
-         end case;
-      end Resolve_Box_Edges;
-
-      function Resolve_Margin_Edges
-        (M               : Margin_Sides;
-         Style           : Resolved_Style;
-         Container_Width : Pixel_Type) return Edge_Pixels
-      is
-         --  Read only by em and calc() lengths.
-         Font_Px : constant Pixel_Type :=
-           (if (for some Side of M => Side.Kind = Fixed and then Side.Length.Unit in Em | Calc)
-            then Local_Font_Size_Px (Style) else 0.0);
-
-         function To_Px (Side : Margin_Value) return Pixel_Type is
-         begin
-            if Side.Kind = Auto then
-               return 0.0;
-            end if;
-            return Local_Length_To_Px
-              (Side.Length,
-               Container_Size => Container_Width,
-               Font_Size => Font_Px);
-         end To_Px;
-      begin
-         return
-           (Top    => To_Px (M (Top)),
-            Right  => To_Px (M (Right)),
-            Bottom => To_Px (M (Bottom)),
-            Left   => To_Px (M (Left)));
-      end Resolve_Margin_Edges;
-
-      procedure Resolve_Image_Run_Size
-        (Style : Resolved_Style;
-         W     : in out Pixel_Type;
-         H     : in out Pixel_Type)
-      is
-         Target_W : Pixel_Type := 0.0;
-         Target_H : Pixel_Type := 0.0;
-         Font_Px  : constant Pixel_Type := Local_Font_Size_Px (Style);
-      begin
-         if H <= 0.0 then
-            H := Pixel_Type'Max
-              (1.0,
-               Measure_Line_Height
-                 (Style,
-                  Self.Content_Scale,
-                  Root_Font_Px,
-                  Content.Width,
-                  Content.Height));
-         end if;
-
-         if Style.Width.Kind = Fixed then
-            Target_W := Local_Length_To_Px
-              (Style.Width.Size,
-               Container_Size => Block_Width,
-               Font_Size => Font_Px);
-         end if;
-
-         if Style.Height.Kind = Fixed then
-            Target_H := Local_Length_To_Px
-              (Style.Height.Size,
-               Container_Size => Content.Height,
-               Font_Size => Font_Px);
-         end if;
-
-         if Target_W > 0.0 and then Target_H > 0.0 then
-            W := Target_W;
-            H := Target_H;
-         elsif Target_W > 0.0 then
-            if W > 0.0 and then H > 0.0 then
-               H := H * (Target_W / W);
-            end if;
-            W := Target_W;
-         elsif Target_H > 0.0 then
-            if W > 0.0 and then H > 0.0 then
-               W := W * (Target_H / H);
-            end if;
-            H := Target_H;
-         end if;
-
-         --  max-width caps the width, the height keeping the ratio.
-         if Style.Max_Width.Kind = Fixed then
-            declare
-               Limit : constant Pixel_Type :=
-                 Pixel_Type'Max
-                   (0.0,
-                    Local_Length_To_Px
-                      (Style.Max_Width.Size, Container_Size => Block_Width, Font_Size => Font_Px));
-            begin
-               if W > Limit then
-                  --  A declared height stands; an automatic one keeps
-                  --  the ratio.
-                  if W > 0.0 and then Target_H <= 0.0 then
-                     H := H * (Limit / W);
-                  end if;
-                  W := Limit;
-               end if;
-            end;
-         end if;
-
-         --  An image sized by a percentage gives way to its container: it
-         --  asks for no width of a minimum it is measured for.
-         if Flow.Sizing = Min_Content_Sizing
-           and then ((Style.Width.Kind = Fixed and then Adi.CSS_Calc.Has_Percent (Style.Width.Size))
-                     or else (Style.Max_Width.Kind = Fixed
-                              and then Adi.CSS_Calc.Has_Percent (Style.Max_Width.Size)))
-         then
-            W := 0.0;
-         end if;
-
-         W := Pixel_Type'Max (0.0, W);
-         H := Pixel_Type'Max (0.0, H);
-      end Resolve_Image_Run_Size;
-
-      function Resolve_List_Item_Number
-        (Node_Index : Positive;
-         Attrs      : Element_Attributes) return Integer
-      is
-         Ctx_Idx : constant Natural :=
-           Find_List_Context (Self.Nodes.Element (Node_Index).Parent);
-         Ctx : List_Context;
-         Explicit_Value : Integer := 0;
-         Number : Integer := 0;
-      begin
-         if Ctx_Idx = 0 then
-            return 0;
-         end if;
-
-         Ctx := List_Stack.Element (Positive (Ctx_Idx));
-         if not Ctx.Ordered then
-            return 0;
-         end if;
-
-         if Length (Attrs.Value_Attr) > 0
-           and then Parse_Integer (To_String (Attrs.Value_Attr), Explicit_Value)
-         then
-            Ctx.Next_Number := Explicit_Value;
-         end if;
-
-         Number := Ctx.Next_Number;
-         if Ctx.Next_Number < Integer'Last then
-            Ctx.Next_Number := Ctx.Next_Number + 1;
-         end if;
-         List_Stack.Replace_Element (Positive (Ctx_Idx), Ctx);
-         return Number;
-      end Resolve_List_Item_Number;
-
       procedure Layout_Node
         (Node_Index   : Positive;
          Parent_Style : Resolved_Style;
@@ -2925,21 +2463,6 @@ package body Adi.Widget.Html_View is
 
       function Is_Atomic (Tag : String) return Boolean is
         (Tag = "img" or else Tag = "svg" or else Tag = "hr");
-
-      function Element_Style
-        (Element : Positive; Parent_Style : Resolved_Style) return Resolved_Style
-      is
-      begin
-         Ensure_Cascade (Self, Element);
-         declare
-            --  Read in place: nothing here changes the cascades.
-            Style : Resolved_Style :=
-              Resolve_Element_Style (Self.Cascades (Element).Rules, Parent_Style, True);
-         begin
-            Cascade_Font_Size (Style, Parent_Style);
-            return Style;
-         end;
-      end Element_Style;
 
       --  The in-flow items of Parent. Whitespace-only runs and elements
       --  with display: none are not items.
@@ -2978,7 +2501,7 @@ package body Adi.Widget.Html_View is
          for Idx of Parent.Children loop
             if Idx > 0 and then Self.Nodes (Idx).Kind = Element_Node then
                declare
-                  S : constant Resolved_Style := Element_Style (Idx, Parent_Style);
+                  S : constant Resolved_Style := Element_Style (C, Idx, Parent_Style);
                begin
                   --  Those of a display: contents child are its own.
                   if S.Display = Display_Contents then
@@ -3200,7 +2723,7 @@ package body Adi.Widget.Html_View is
          --  its own when it is inline, a character when atomic, a break
          --  when a block.
          procedure Visit_Element (C : Positive; Top : Positive) with No_Inline is
-            S   : constant Resolved_Style := Element_Style (C, Frames (Top).Style);
+            S   : constant Resolved_Style := Element_Style (Layout_Document.C, C, Frames (Top).Style);
             Tag : constant String := To_String (Self.Nodes (C).Tag_Name);
             Display_Set : constant Boolean :=
               Opt_Display.Is_Set (Self.Cascades (C).Rules.Display);
@@ -3420,7 +2943,7 @@ package body Adi.Widget.Html_View is
             Link := Holder_Link;
             if C.Kind = Element_Node then
                declare
-                  S : constant Resolved_Style := Element_Style (Idx, Holder_Style);
+                  S : constant Resolved_Style := Element_Style (Layout_Document.C, Idx, Holder_Style);
                begin
                   if S.Display = Display_Contents then
                      Kind := Contents_Child;
@@ -3853,9 +3376,9 @@ package body Adi.Widget.Html_View is
          Tag      : constant String := To_String (N.Tag_Name);
          Src      : constant Item_Source := (Element => Element, First => 1, Last => 1, others => <>);
          Normal   : constant Boolean := Flow.Sizing = Normal_Sizing;
-         CB_W     : constant Pixel_Type := Block_Width;
+         CB_W     : constant Pixel_Type := Block_Width (C);
          Pct_Base : constant Pixel_Type := (if Normal then CB_W else 0.0);
-         M        : constant Edge_Pixels := Resolve_Margin_Edges (Style.Margin, Style, CB_W);
+         M        : constant Edge_Pixels := Resolve_Margin_Edges (C, Style.Margin, Style, CB_W);
          --  An atomic float places no margin of its own.
          Flow_M   : constant Edge_Pixels :=
            (if Is_Atomic (Tag) and then Tag /= "hr" then Zero_Edges else M);
@@ -3870,7 +3393,7 @@ package body Adi.Widget.Html_View is
          Box       : Rectangle;
          Mark      : constant Ada.Containers.Count_Type := Result.Items.Length;
       begin
-         W := Declared_Px (Style.Width, Pct_Base, Style);
+         W := Declared_Px (C, Style.Width, Pct_Base, Style);
          if W = None then
             declare
                Min_C, Max_C : Pixel_Type;
@@ -3884,8 +3407,8 @@ package body Adi.Widget.Html_View is
                  (Max_C, Pixel_Type'Max (Min_C, CB_W - M.Left - M.Right));
             end;
          end if;
-         W := Pixel_Type'Min (W, Declared_Px (Style.Max_Width, Pct_Base, Style));
-         Lo := Declared_Px (Style.Min_Width, Pct_Base, Style);
+         W := Pixel_Type'Min (W, Declared_Px (C, Style.Max_Width, Pct_Base, Style));
+         Lo := Declared_Px (C, Style.Min_Width, Pct_Base, Style);
          if Lo /= None then
             W := Pixel_Type'Max (W, Lo);
          end if;
@@ -3894,11 +3417,11 @@ package body Adi.Widget.Html_View is
          declare
             Of_H : constant Pixel_Type := Pixel_Type'Max (0.0, Block_Def_H);
          begin
-            Decl_H := Declared_Px (Style.Height, Of_H, Style);
+            Decl_H := Declared_Px (C, Style.Height, Of_H, Style);
             H := (if Decl_H /= None then Decl_H
                   else Height_At (N, Src, Parent_Style, Flow_M, Pct_Base, W));
-            H := Pixel_Type'Min (H, Declared_Px (Style.Max_Height, Of_H, Style));
-            Lo := Declared_Px (Style.Min_Height, Of_H, Style);
+            H := Pixel_Type'Min (H, Declared_Px (C, Style.Max_Height, Of_H, Style));
+            Lo := Declared_Px (C, Style.Min_Height, Of_H, Style);
             if Lo /= None then
                H := Pixel_Type'Max (H, Lo);
             end if;
@@ -3949,7 +3472,7 @@ package body Adi.Widget.Html_View is
                when Gap_Uniform  => G.All_Gap,
                when Gap_Separate => (if Row_Gap then G.Row_Gap else G.Column_Gap));
       begin
-         return Local_Length_To_Px (L, Of_Size, Local_Font_Size_Px (Style));
+         return Local_Length_To_Px (C, L, Of_Size, Local_Font_Size_Px (C, Style));
       end Gap_Px;
 
       function Tag_Of (Src : Item_Source) return String is
@@ -3967,11 +3490,11 @@ package body Adi.Widget.Html_View is
       is
       begin
          It.Style :=
-           (if Src.Element > 0 then Element_Style (Src.Element, Style)
+           (if Src.Element > 0 then Element_Style (C, Src.Element, Style)
             else Resolve_Element_Style (Empty_Style, Style, True));
          It.Margin :=
            (if Src.Element > 0 and then Tag_Of (Src) /= "hr"
-            then Resolve_Margin_Edges (It.Style.Margin, It.Style, Pct_Base)
+            then Resolve_Margin_Edges (C, It.Style.Margin, It.Style, Pct_Base)
             else Zero_Edges);
          It.Flow_Margin :=
            (if Is_Atomic (Tag_Of (Src)) then Zero_Edges else It.Margin);
@@ -4010,8 +3533,8 @@ package body Adi.Widget.Html_View is
                Content_Widths
                  (Parent, Src, Style, It.Flow_Margin, Pct_Base, It.Min_C, It.Max_C);
                Item_Style_For := 0;
-               It.Decl_W := Declared_Px (It.Style.Width, Pct_Base, It.Style);
-               It.Decl_H := Declared_Px (It.Style.Height, Of_H, It.Style);
+               It.Decl_W := Declared_Px (C, It.Style.Width, Pct_Base, It.Style);
+               It.Decl_H := Declared_Px (C, It.Style.Height, Of_H, It.Style);
             end;
          end loop;
          end return;
@@ -4058,7 +3581,7 @@ package body Adi.Widget.Html_View is
         (V : Size_Value; Of_Size : Pixel_Type; Style : Resolved_Style)
          return Pixel_Type
       is
-         P : constant Pixel_Type := Declared_Px (V, Of_Size, Style);
+         P : constant Pixel_Type := Declared_Px (C, V, Of_Size, Style);
       begin
          return (if P = Pixel_Type'Last then 0.0 else P);
       end Minimum_Px;
@@ -4092,7 +3615,7 @@ package body Adi.Widget.Html_View is
          F.Dir := Style.Flex_Direction;
          F.Is_Row := Is_Row_Direction (F.Dir);
          F.Left := Block_Left;
-         F.Avail := Block_Width;
+         F.Avail := Block_Width (C);
          F.Pct_Base := (if Flow.Sizing = Normal_Sizing then F.Avail else 0.0);
          F.Fixed_H := Fixed_Content_Height;
          F.Min_H := Block_Min_H;
@@ -4158,8 +3681,8 @@ package body Adi.Widget.Html_View is
          It    : Item_Measure renames Items (I);
          S     : Resolved_Style renames It.Style;
          M     : Edge_Pixels renames It.Margin;
-         Max_W : constant Pixel_Type := Declared_Px (S.Max_Width, Pct_Base, S);
-         Max_H : constant Pixel_Type := Declared_Px (S.Max_Height, Of_H, S);
+         Max_W : constant Pixel_Type := Declared_Px (C, S.Max_Width, Pct_Base, S);
+         Max_H : constant Pixel_Type := Declared_Px (C, S.Max_Height, Of_H, S);
          Min_W : constant Pixel_Type := Minimum_Px (S.Min_Width, Pct_Base, S);
          Min_H : constant Pixel_Type := Minimum_Px (S.Min_Height, Of_H, S);
 
@@ -4180,7 +3703,7 @@ package body Adi.Widget.Html_View is
                  (case S.Flex_Basis.Kind is
                      when Fixed =>
                         Local_Length_To_Px
-                          (S.Flex_Basis.Size, Pct_Base, Local_Font_Size_Px (S)),
+                          (C, S.Flex_Basis.Size, Pct_Base, Local_Font_Size_Px (C, S)),
                      when CSS_Styles.Content => It.Max_C,
                      when Auto => Pref_W);
                Sizes.Content_Min := (It.Min_C, 0.0);
@@ -4223,7 +3746,7 @@ package body Adi.Widget.Html_View is
             Sizes.Base :=
               (if S.Flex_Basis.Kind = Fixed
                then Local_Length_To_Px
-                      (S.Flex_Basis.Size, F.Of_H, Local_Font_Size_Px (S))
+                      (C, S.Flex_Basis.Size, F.Of_H, Local_Font_Size_Px (C, S))
                else H);
             Sizes.Content_Min := (It.Min_C, H);
             Sizes.Preferred.Height := H;
@@ -4473,9 +3996,9 @@ package body Adi.Widget.Html_View is
                      when Track_Px | Track_Fit_Px =>
                         Track.Value := Track.Value * Scale;
                      when Track_Em =>
-                        Track := (Track_Pix, Track.Value * Float (Local_Font_Size_Px (Style)));
+                        Track := (Track_Pix, Track.Value * Float (Local_Font_Size_Px (C, Style)));
                      when Track_Fit_Em =>
-                        Track := (Track_Fit_Pix, Track.Value * Float (Local_Font_Size_Px (Style)));
+                        Track := (Track_Fit_Pix, Track.Value * Float (Local_Font_Size_Px (C, Style)));
                      when Track_Rem =>
                         Track := (Track_Pix, Track.Value * Float (Root_Font_Px));
                      when Track_Fit_Rem =>
@@ -4495,7 +4018,7 @@ package body Adi.Widget.Html_View is
                   S      : Resolved_Style renames It.Style;
                   Decl_W : constant Pixel_Type := Before_Cell (S.Width, It.Decl_W);
                   Max_W  : constant Pixel_Type :=
-                    Before_Cell (S.Max_Width, Declared_Px (S.Max_Width, Pct_Base, S));
+                    Before_Cell (S.Max_Width, Declared_Px (C, S.Max_Width, Pct_Base, S));
                   Min_W  : constant Pixel_Type :=
                     Pixel_Type'Min
                       (Max_W,
@@ -4587,9 +4110,9 @@ package body Adi.Widget.Html_View is
          G.Box_W_H.Data (I) := Pixel_Type'Max
            (Minimum_Px (S.Min_Width, Cell, S),
             Pixel_Type'Min
-              (Declared_Px (S.Max_Width, Cell, S),
-               (if Declared_Px (S.Width, Cell, S) /= Pixel_Type'Last
-                then Declared_Px (S.Width, Cell, S)
+              (Declared_Px (C, S.Max_Width, Cell, S),
+               (if Declared_Px (C, S.Width, Cell, S) /= Pixel_Type'Last
+                then Declared_Px (C, S.Width, Cell, S)
                 else Pixel_Type'Max (0.0, Cell - Across (It.Margin)))));
       end Size_Grid_Box;
 
@@ -4626,7 +4149,7 @@ package body Adi.Widget.Html_View is
                         else Pixel_Type'Max
                                (Minimum_Px (S.Min_Height, Of_H, S),
                                 Pixel_Type'Min
-                                  (Declared_Px (S.Max_Height, Of_H, S),
+                                  (Declared_Px (C, S.Max_Height, Of_H, S),
                                    Pixel_Type'Max (0.0, Cells (I).Height - Down (M))))));
                   G.Bottom_Edge := Pixel_Type'Max
                     (G.Bottom_Edge, Cells (I).Y + Cells (I).Height);
@@ -4644,7 +4167,7 @@ package body Adi.Widget.Html_View is
          Link    : String)
       is
          Left    : constant Pixel_Type := Block_Left;
-         Avail   : constant Pixel_Type := Block_Width;
+         Avail   : constant Pixel_Type := Block_Width (C);
          Pct_Base : constant Pixel_Type :=
            (if Flow.Sizing = Normal_Sizing then Avail else 0.0);
          Sources : constant Item_Source_Vectors.Vector :=
@@ -4747,7 +4270,7 @@ package body Adi.Widget.Html_View is
          end Span_Attribute;
 
          procedure Add_Row (Element : Positive; Group_Style : Resolved_Style) is
-            S : constant Resolved_Style := Element_Style (Element, Group_Style);
+            S : constant Resolved_Style := Element_Style (C, Element, Group_Style);
          begin
             if S.Display /= Display_None then
                if not Rows.Append (Row_Record'(Element => Element, Style => S)) then
@@ -4786,14 +4309,14 @@ package body Adi.Widget.Html_View is
                   Tag : constant String := To_String (Self.Nodes (Idx).Tag_Name);
                begin
                   if Tag = "caption" then
-                     if Element_Style (Idx, Style).Display /= Display_None then
+                     if Element_Style (C, Idx, Style).Display /= Display_None then
                         Captions.Append (Idx);
                      end if;
                   elsif Tag = "tr" then
                      Add_Row (Idx, Style);
                   elsif Tag = "thead" or else Tag = "tbody" or else Tag = "tfoot" then
                      declare
-                        G : constant Resolved_Style := Element_Style (Idx, Style);
+                        G : constant Resolved_Style := Element_Style (C, Idx, Style);
                      begin
                         if G.Display /= Display_None then
                            Add_Rows (Self.Nodes.Element (Idx), G);
@@ -4855,7 +4378,7 @@ package body Adi.Widget.Html_View is
                           and then To_String (Self.Nodes (Idx).Tag_Name) in "td" | "th"
                         then
                            declare
-                              S  : constant Resolved_Style := Element_Style (Idx, R.Style);
+                              S  : constant Resolved_Style := Element_Style (C, Idx, R.Style);
                               CS : Positive :=
                                 Positive'Max (1, Span_Attribute (Idx, "colspan"));
                               RS_Attr : constant Integer := Span_Attribute (Idx, "rowspan");
@@ -4963,7 +4486,7 @@ package body Adi.Widget.Html_View is
          C        : Table_Cell renames T.Cells (CI);
          Declared : Flag_Array renames T.Sizes.Declared.Data.all;
          Pct_Col  : Flag_Array renames T.Sizes.Pct_Col.Data.all;
-         Decl     : constant Pixel_Type := Declared_Px (C.Style.Width, T.Pct_Base, C.Style);
+         Decl     : constant Pixel_Type := Declared_Px (Layout_Document.C, C.Style.Width, T.Pct_Base, C.Style);
       begin
          if Decl /= Pixel_Type'Last then
             if not (C.Style.Width.Kind = Fixed
@@ -5111,7 +4634,7 @@ package body Adi.Widget.Html_View is
          for RI in 1 .. T.Row_Count loop
             declare
                D : constant Pixel_Type :=
-                 Declared_Px (T.Rows (RI).Style.Height, 0.0, T.Rows (RI).Style);
+                 Declared_Px (C, T.Rows (RI).Style.Height, 0.0, T.Rows (RI).Style);
             begin
                if D /= Pixel_Type'Last then
                   Row_H (RI) := D;
@@ -5125,7 +4648,7 @@ package body Adi.Widget.Html_View is
       procedure Fit_Cell_Rows (T : in out Table_State; CI : Positive) with No_Inline is
          C    : Table_Cell renames T.Cells (CI);
          Row_H : Layout_Util.Pixel_Array renames T.Sizes.Row_H.Data.all;
-         Decl : constant Pixel_Type := Declared_Px (C.Style.Height, 0.0, C.Style);
+         Decl : constant Pixel_Type := Declared_Px (Layout_Document.C, C.Style.Height, 0.0, C.Style);
          Have : Pixel_Type := T.Spacing * Pixel_Type (C.Row_Span - 1);
          Last : constant Positive := C.Row + C.Row_Span - 1;
       begin
@@ -5223,9 +4746,9 @@ package body Adi.Widget.Html_View is
         return Edge_Pixels
       with No_Inline
       is
-         S : constant Resolved_Style := Element_Style (Idx, Style);
+         S : constant Resolved_Style := Element_Style (C, Idx, Style);
       begin
-         return Resolve_Margin_Edges (S.Margin, S, Used_W);
+         return Resolve_Margin_Edges (C, S.Margin, S, Used_W);
       end Caption_Margins;
 
       --  What each cell needs across.
@@ -5343,7 +4866,7 @@ package body Adi.Widget.Html_View is
          T : Table_State_Access := new Table_State;
       begin
          T.Left := Block_Left;
-         T.Avail := Block_Width;
+         T.Avail := Block_Width (C);
          T.RTL := Style.Direction = Dir_RTL;
          T.Measuring := Flow.Sizing /= Normal_Sizing;
          T.Pct_Base := (if T.Measuring then 0.0 else T.Avail);
@@ -5391,10 +4914,10 @@ package body Adi.Widget.Html_View is
          Toggle      : Natural := 0)
       with No_Inline
       is
-         Of_W    : constant Pixel_Type := Block_Width;
-         Margin  : constant Edge_Pixels := Resolve_Margin_Edges (Style.Margin, Style, Of_W);
+         Of_W    : constant Pixel_Type := Block_Width (C);
+         Margin  : constant Edge_Pixels := Resolve_Margin_Edges (C, Style.Margin, Style, Of_W);
          Border  : constant Edge_Pixels := Border_Edges (Style);
-         Padding : constant Edge_Pixels := Resolve_Box_Edges (Style.Padding, Style, Of_W);
+         Padding : constant Edge_Pixels := Resolve_Box_Edges (C, Style.Padding, Style, Of_W);
          Drawn   : constant Boolean :=
            Style.Background_Color /= Default_Background
            or else Style.Background_Image /= Default_Background_Image
@@ -5689,8 +5212,8 @@ package body Adi.Widget.Html_View is
          --  A table cell has no margins.
          Margin_Edges :=
            (if Tag = "td" or else Tag = "th" then Zero_Edges
-            else Resolve_Margin_Edges (Style.Margin, Style, Local_Container_W));
-         Padding_Edges := Resolve_Box_Edges (Style.Padding, Style, Local_Container_W);
+            else Resolve_Margin_Edges (C, Style.Margin, Style, Local_Container_W));
+         Padding_Edges := Resolve_Box_Edges (C, Style.Padding, Style, Local_Container_W);
          Border_Px := Border_Edges (Style);
          Inset_Edges :=
            (Top    => Padding_Edges.Top + Border_Px.Top,
@@ -5718,9 +5241,9 @@ package body Adi.Widget.Html_View is
             Of_H     : constant Pixel_Type := Pixel_Type'Max (0.0, Block_Def_H);
             Insets_H : constant Pixel_Type := Inset_Edges.Top + Inset_Edges.Bottom;
          begin
-            Decl_Box_H := Declared_Px (Style.Height, Of_H, Style);
-            Max_Box_H := Declared_Px (Style.Max_Height, Of_H, Style);
-            Min_Box_H := Declared_Px (Style.Min_Height, Of_H, Style);
+            Decl_Box_H := Declared_Px (C, Style.Height, Of_H, Style);
+            Max_Box_H := Declared_Px (C, Style.Max_Height, Of_H, Style);
+            Min_Box_H := Declared_Px (C, Style.Min_Height, Of_H, Style);
             if Min_Box_H = Pixel_Type'Last then
                Min_Box_H := 0.0;
             end if;
@@ -5787,7 +5310,7 @@ package body Adi.Widget.Html_View is
                Given_Margins : constant Edge_Pixels := Margin_Edges;
             begin
                Size_Block_Width
-                 (Style, Outer_Right - Outer_Left,
+                 (C, Style, Outer_Right - Outer_Left,
                   Local_Container_W, Inset_Edges.Left + Inset_Edges.Right,
                   Margin_Edges, Box_W_Set, Box_W, E.Fit_Min, E.Fit_Max,
                   Aligned_By (Self, Node_Index));
@@ -5815,7 +5338,7 @@ package body Adi.Widget.Html_View is
                      end if;
                      Margin_Edges := Given_Margins;
                      Size_Block_Width
-                       (Style, Outer_Right - Outer_Left,
+                       (C, Style, Outer_Right - Outer_Left,
                         Local_Container_W,
                         Inset_Edges.Left + Inset_Edges.Right,
                         Margin_Edges, Box_W_Set, Box_W, E.Fit_Min, E.Fit_Max,
@@ -5967,7 +5490,7 @@ package body Adi.Widget.Html_View is
 
          if Tag = "li" or else (Summary_Of /= 0 and then Style.Display = Block) then
             if Tag = "li" then
-               Ordered_Number := Resolve_List_Item_Number (Node_Index, N.Attrs);
+               Ordered_Number := Resolve_List_Item_Number (C, Node_Index, N.Attrs);
                Resolve_List_Marker
                  (Style,
                   Ordered_Number,
@@ -5981,7 +5504,7 @@ package body Adi.Widget.Html_View is
             end if;
 
             if Marker.Kind /= No_Marker then
-               Marker_Gap := Pixel_Type'Max (4.0, Local_Font_Size_Px (Style) * 0.35);
+               Marker_Gap := Pixel_Type'Max (4.0, Local_Font_Size_Px (C, Style) * 0.35);
 
                if Outside then
                   --  The gutter is on the item's start side: the right
@@ -6239,7 +5762,7 @@ package body Adi.Widget.Html_View is
                   Style := Resolve_Element_Style (Rules, Parent_Style, True);
                   Display_Set := Opt_Display.Is_Set (Rules.Display);
                end;
-               Cascade_Font_Size (Style, Parent_Style);
+               Cascade_Font_Size (C, Style, Parent_Style);
             end if;
             if Style.Direction = Dir_RTL then
                Self.Bidi_RTL_Seen := True;
@@ -6292,13 +5815,13 @@ package body Adi.Widget.Html_View is
             --  would, then moves by its offset with all it holds.
             if Style.Position = Relative then
                declare
-                  Font : constant Pixel_Type := Local_Font_Size_Px (Style);
-                  Of_W : constant Pixel_Type := Block_Width;
+                  Font : constant Pixel_Type := Local_Font_Size_Px (C, Style);
+                  Of_W : constant Pixel_Type := Block_Width (C);
                   Of_H : constant Pixel_Type := Pixel_Type'Max (0.0, Block_Def_H);
                   function Px (V : Inset_Value; Of_Size : Pixel_Type) return Pixel_Type is
                     (if V.Kind = Fixed
                        and then (not Adi.CSS_Calc.Has_Percent (V.Length) or else Of_Size > 0.0)
-                     then Local_Length_To_Px (V.Length, Of_Size, Font)
+                     then Local_Length_To_Px (C, V.Length, Of_Size, Font)
                      else 0.0);
                begin
                   Shifts.Append
@@ -6345,7 +5868,7 @@ package body Adi.Widget.Html_View is
                      Unloaded_Images.Append (To_Unbounded_String (Src));
                   end if;
 
-                  Resolve_Image_Run_Size (Style, W, H);
+                  Resolve_Image_Run_Size (C, Style, W, H);
 
                   if W > 0.0 then
                      Add_Image_Run (Img, W, H, Link_Href, Style, Node_Index);
@@ -6372,7 +5895,7 @@ package body Adi.Widget.Html_View is
                      H := H * Pixel_Type'Max (0.01, Self.Content_Scale);
                   end if;
 
-                  Resolve_Image_Run_Size (Style, W, H);
+                  Resolve_Image_Run_Size (C, Style, W, H);
 
                   if W > 0.0 then
                      Add_Image_Run (Img, W, H, Link_Href, Style, Node_Index);
@@ -6412,7 +5935,7 @@ package body Adi.Widget.Html_View is
                E.Prev_Bidi_Para := Flow.Bidi_Para;
                E.Local_Container_W :=
                  (if As_Item and then Flow.Item_Base >= 0.0
-                  then Flow.Item_Base else Block_Width);
+                  then Flow.Item_Base else Block_Width (C));
                E.Prev_Def_H := Block_Def_H;
                E.Prev_Min_H := Block_Min_H;
                if E.Block_Flow then
@@ -6546,17 +6069,17 @@ package body Adi.Widget.Html_View is
                CB    : constant Rectangle :=
                  (if E.Block = 0 then (0.0, 0.0, Content.Width, Content.Height)
                   else Padding_Box (Containing (E.Block)));
-               Style : constant Resolved_Style := Element_Style (E.Element, E.Parent_Style);
-               Font  : constant Pixel_Type := Local_Font_Size_Px (Style);
+               Style : constant Resolved_Style := Element_Style (C, E.Element, E.Parent_Style);
+               Font  : constant Pixel_Type := Local_Font_Size_Px (C, Style);
                N     : constant Node := Self.Nodes (E.Element);
                Src   : constant Item_Source := (Element => E.Element, First => 1, Last => 1, others => <>);
                M     : constant Edge_Pixels :=
-                 Resolve_Margin_Edges (Style.Margin, Style, CB.Width);
+                 Resolve_Margin_Edges (C, Style.Margin, Style, CB.Width);
 
                function Px (V : Inset_Value; Of_Size : Pixel_Type) return Pixel_Type is
                  (if V.Kind = Fixed
                     and then (not Adi.CSS_Calc.Has_Percent (V.Length) or else Of_Size > 0.0)
-                  then Local_Length_To_Px (V.Length, Of_Size, Font)
+                  then Local_Length_To_Px (C, V.Length, Of_Size, Font)
                   else Pixel_Type'Last);
 
                None : constant Pixel_Type := Pixel_Type'Last;
@@ -6569,18 +6092,18 @@ package body Adi.Widget.Html_View is
                  (V : Pixel_Type; Min_S, Max_S : Size_Value; Of_Size : Pixel_Type)
                   return Pixel_Type
                is
-                  Lo : constant Pixel_Type := Declared_Px (Min_S, Of_Size, Style);
+                  Lo : constant Pixel_Type := Declared_Px (C, Min_S, Of_Size, Style);
                begin
                   return Pixel_Type'Max
                     ((if Lo = None then 0.0 else Lo),
-                     Pixel_Type'Min (V, Declared_Px (Max_S, Of_Size, Style)));
+                     Pixel_Type'Min (V, Declared_Px (C, Max_S, Of_Size, Style)));
                end Clamped;
 
                W, H, Box_X, Box_Y : Pixel_Type;
                Bottom, Extent     : Pixel_Type;
                Mark : constant Ada.Containers.Count_Type := Result.Items.Length;
             begin
-               W := Declared_Px (Style.Width, CB.Width, Style);
+               W := Declared_Px (C, Style.Width, CB.Width, Style);
                if W = None then
                   if L /= None and then R /= None then
                      W := Pixel_Type'Max (0.0, CB.Width - L - R - M.Left - M.Right);
@@ -6598,7 +6121,7 @@ package body Adi.Widget.Html_View is
                end if;
                W := Clamped (W, Style.Min_Width, Style.Max_Width, CB.Width);
 
-               H := Declared_Px (Style.Height, CB.Height, Style);
+               H := Declared_Px (C, Style.Height, CB.Height, Style);
                if H = None and then T /= None and then B /= None then
                   H := Pixel_Type'Max (0.0, CB.Height - T - B - M.Top - M.Bottom);
                end if;
@@ -6771,6 +6294,7 @@ package body Adi.Widget.Html_View is
          end loop;
       end Apply_Shifts;
    begin
+      C.View := Self'Unchecked_Access;
       Text_Part_Style :=
         (Get_Resolved_Part_Style (Self, Text_Part)
          with delta Opacity => Opacity_Opaque, Visibility => Visibility_Visible);
@@ -6806,7 +6330,7 @@ package body Adi.Widget.Html_View is
       end if;
 
       Document_Style := Resolve_Element_Style (Document_Rules, Text_Part_Style, True);
-      Cascade_Font_Size (Document_Style, Text_Part_Style);
+      Cascade_Font_Size (C, Document_Style, Text_Part_Style);
 
       declare
          Line : constant Line_Metrics := Line_Of (Document_Style);

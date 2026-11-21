@@ -598,6 +598,15 @@ adi-widget-html_view-layout_boxes:adi-widget-html_view-layout_boxes.adb:Resolve_
 adi-widget-html_view-layout_boxes:adi-widget-html_view-layout_boxes.adb:Size_Block_Width	288	static	own
 adi-widget-html_view-layout_boxes:adi-widget-html_view-layout_boxes.adb:To_Px#1	48	static	own
 adi-widget-html_view-layout_boxes:adi-widget-html_view-layout_boxes.adb:To_Px#2	48	static	own
+adi-widget-html_view-layout_flex:adi-widget-html_view-layout_flex.adb:Finish_Flex_Item	176	static	own
+adi-widget-html_view-layout_flex:adi-widget-html_view-layout_flex.adb:Fixed_Content_Height	32	static	own
+adi-widget-html_view-layout_flex:adi-widget-html_view-layout_flex.adb:Lines_Cross	288	static	own
+adi-widget-html_view-layout_flex:adi-widget-html_view-layout_flex.adb:Reform_Flex_Lines	64	static	own
+adi-widget-html_view-layout_flex:adi-widget-html_view-layout_flex.adb:Reheight	80	static	own
+adi-widget-html_view-layout_flex:adi-widget-html_view-layout_flex.adb:Start_Flex	96	static	own
+adi-widget-html_view-layout_flex:adi-widget-html_view-layout_flex.adb:Start_Flex_Item	240	static	own
+adi-widget-html_view-layout_flex:adi-widget-html_view-layout_flex.adb:Start_Flex_Lines	256	static	own
+adi-widget-html_view-layout_flex:adi-widget-html_view-layout_flex.adb:Stretches	48	static	own
 adi-widget-html_view-layout_positioned:adi-widget-html_view-layout_positioned.adb:Apply_Clips	512	static	own
 adi-widget-html_view-layout_positioned:adi-widget-html_view-layout_positioned.adb:Apply_Shifts	784	static	own
 adi-widget-html_view-layout_positioned:adi-widget-html_view-layout_positioned.adb:Enqueue_Absolute	1120	static	own
@@ -833,7 +842,6 @@ adi-widget-html_view:adi-widget-html_view.adb:Drop_Last_Item	368	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Emit_Items	768	static	own
 adi-widget-html_view:adi-widget-html_view.adb:End_Element	128	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Find_Link_At	128	static	own
-adi-widget-html_view:adi-widget-html_view.adb:Finish_Flex_Item	176	static	own
 adi-widget-html_view:adi-widget-html_view.adb:First_Node	320	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Fit_Table_Rows	1056	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Follow_Media	128	static	own
@@ -869,11 +877,10 @@ adi-widget-html_view:adi-widget-html_view.adb:Layout	16	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Layout_And_Build	3920	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Layout_Document	5728	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Layout_Flex_Container	832	dynamic,bounded	own
-adi-widget-html_view:adi-widget-html_view.adb:Layout_Grid_Container	592	dynamic,bounded	own
+adi-widget-html_view:adi-widget-html_view.adb:Layout_Grid_Container	576	dynamic,bounded	own
 adi-widget-html_view:adi-widget-html_view.adb:Layout_Inline_Element	144	dynamic,bounded	own
 adi-widget-html_view:adi-widget-html_view.adb:Layout_Node	304	dynamic,bounded	own
 adi-widget-html_view:adi-widget-html_view.adb:Layout_Table_Container	144	static	own
-adi-widget-html_view:adi-widget-html_view.adb:Lines_Cross	288	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Link_At	208	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Link_Node_At	112	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Loaded	128	static	own
@@ -896,8 +903,6 @@ adi-widget-html_view:adi-widget-html_view.adb:Place_Block	2208	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Place_Grid_Boxes	304	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Place_Items	400	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Process_Text_Node	16	static	own
-adi-widget-html_view:adi-widget-html_view.adb:Reform_Flex_Lines	64	static	own
-adi-widget-html_view:adi-widget-html_view.adb:Reheight	80	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Set_Content_Scale#1	48	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Set_Content_Scale#2	64	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Set_Default_Stylesheet#1	32	static	own
@@ -916,9 +921,6 @@ adi-widget-html_view:adi-widget-html_view.adb:Set_Quirks_Detection#1	64	static	o
 adi-widget-html_view:adi-widget-html_view.adb:Set_Quirks_Detection#2	32	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Size_Grid	1664	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Size_Grid_Box	128	static	own
-adi-widget-html_view:adi-widget-html_view.adb:Start_Flex	112	static	own
-adi-widget-html_view:adi-widget-html_view.adb:Start_Flex_Item	240	static	own
-adi-widget-html_view:adi-widget-html_view.adb:Start_Flex_Lines	256	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Statistics#1	16	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Statistics#2	128	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Table_Content_Widths	240	static	own

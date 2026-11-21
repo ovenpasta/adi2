@@ -1,0 +1,209 @@
+--  Copyright (C) 2026 Aldo Nicolas Bruno
+--  SPDX-License-Identifier: Apache-2.0
+
+pragma Ada_2022;
+
+with Adi.Widget.Html_View.Layout_Boxes;   use Adi.Widget.Html_View.Layout_Boxes;
+
+package body Adi.Widget.Html_View.Layout_Flex is
+
+   function Fixed_Content_Height (C : Layout_Context) return Pixel_Type is
+     (if C.Block_Def_H < 0.0 then Pixel_Type'Last else C.Block_Def_H);
+
+   procedure Start_Flex (C : Layout_Context; F : in out Flex_State; Style : Resolved_Style) is
+      Flow : Flow_State renames C.Flow;
+      Block_Min_H : Pixel_Type renames C.Block_Min_H;
+      Block_Left : Pixel_Type renames C.Flow.Block_Left;
+   begin
+      F.Dir := Style.Flex_Direction;
+      F.Is_Row := Is_Row_Direction (F.Dir);
+      F.Left := Block_Left;
+      F.Avail := Block_Width (C);
+      F.Pct_Base := (if Flow.Sizing = Normal_Sizing then F.Avail else 0.0);
+      F.Fixed_H := Fixed_Content_Height (C);
+      F.Min_H := Block_Min_H;
+      F.Of_H := (if F.Fixed_H = Pixel_Type'Last then 0.0 else F.Fixed_H);
+      F.Column_Gap := Gap_Px (C, Style.Gap, False, F.Pct_Base, Style);
+      F.Row_Gap := Gap_Px (C, Style.Gap, True, F.Of_H, Style);
+      F.Main_Gap := (if F.Is_Row then F.Column_Gap else F.Row_Gap);
+      F.Cross_Gap := (if F.Is_Row then F.Row_Gap else F.Column_Gap);
+   end Start_Flex;
+
+   function Stretches
+     (Items : Item_Measure_Array; I : Positive; Style : Resolved_Style) return Boolean
+   is
+     ((Items (I).Style.Align_Self = Stretch
+       or else (Items (I).Style.Align_Self = Auto
+                and then Style.Align_Items = Stretch))
+      and then Items (I).Decl_W = Pixel_Type'Last);
+
+   procedure Start_Flex_Item
+     (C      : Layout_Context;
+      F      : Flex_State;
+      Items  : Item_Measure_Array;
+      I      : Positive;
+      Style  : Resolved_Style;
+      Sizes  : out Flex_Item_Sizes;
+      Across : out Pixel_Type)
+   is
+      Avail    : constant Pixel_Type := F.Avail;
+      Pct_Base : constant Pixel_Type := F.Pct_Base;
+      Of_H     : constant Pixel_Type := F.Of_H;
+      It    : Item_Measure renames Items (I);
+      S     : Resolved_Style renames It.Style;
+      M     : Edge_Pixels renames It.Margin;
+      Max_W : constant Pixel_Type := Declared_Px (C, S.Max_Width, Pct_Base, S);
+      Max_H : constant Pixel_Type := Declared_Px (C, S.Max_Height, Of_H, S);
+      Min_W : constant Pixel_Type := Minimum_Px (C, S.Min_Width, Pct_Base, S);
+      Min_H : constant Pixel_Type := Minimum_Px (C, S.Min_Height, Of_H, S);
+
+      function Clamp_W (W : Pixel_Type) return Pixel_Type is
+        (Pixel_Type'Max (Min_W, Pixel_Type'Min (Max_W, W)));
+   begin
+      Sizes.Demand   := (Min_W, Min_H);
+      Sizes.Declared := (It.Decl_W, It.Decl_H);
+      Sizes.Max      := (Max_W, Max_H);
+      Sizes.Margin   := M;
+
+      if F.Is_Row then
+         declare
+            Pref_W : constant Pixel_Type :=
+              (if It.Decl_W /= Pixel_Type'Last then It.Decl_W else It.Max_C);
+         begin
+            Sizes.Base :=
+              (case S.Flex_Basis.Kind is
+                  when Fixed =>
+                     Local_Length_To_Px
+                       (C, S.Flex_Basis.Size, Pct_Base, Local_Font_Size_Px (C, S)),
+                  when CSS_Styles.Content => It.Max_C,
+                  when Auto => Pref_W);
+            Sizes.Content_Min := (It.Min_C, 0.0);
+            Sizes.Preferred.Width := Pref_W;
+            Across :=
+              Clamp_W (Pixel_Type'Min
+                         (Sizes.Base,
+                          Pixel_Type'Max
+                            (0.0, Avail - M.Left - M.Right)));
+         end;
+      else
+         declare
+            Room : constant Pixel_Type :=
+              Pixel_Type'Max (0.0, Avail - M.Left - M.Right);
+         begin
+            Sizes.Preferred.Width := Clamp_W
+              (if It.Decl_W /= Pixel_Type'Last then It.Decl_W
+               elsif Stretches (Items, I, Style) then Room
+               else Pixel_Type'Min (It.Max_C, Pixel_Type'Max (It.Min_C, Room)));
+            Across := Sizes.Preferred.Width;
+         end;
+      end if;
+   end Start_Flex_Item;
+
+   procedure Finish_Flex_Item
+     (C     : Layout_Context;
+      F     : in out Flex_State;
+      It    : Item_Measure;
+      I     : Positive;
+      Sizes : in out Flex_Item_Sizes;
+      H     : Pixel_Type)
+   is
+      S : Resolved_Style renames It.Style;
+   begin
+      if F.Is_Row then
+         Sizes.Preferred.Height := H;
+      else
+         Sizes.Base :=
+           (if S.Flex_Basis.Kind = Fixed
+            then Local_Length_To_Px
+                   (C, S.Flex_Basis.Size, F.Of_H, Local_Font_Size_Px (C, S))
+            else H);
+         Sizes.Content_Min := (It.Min_C, H);
+         Sizes.Preferred.Height := H;
+      end if;
+      F.Infos_H.Data (I) := Make_Flex_Child_Info (S, F.Dir, Sizes);
+   end Finish_Flex_Item;
+
+   function Lines_Cross
+     (F : Flex_State; Items : Item_Measure_Array; Style : Resolved_Style) return Pixel_Type
+   is
+      Infos    : Flex_Child_Info_Array renames F.Infos_H.Data.all;
+      Ranges_H : Heap_Flex_Lines.Holder (1, F.Count);
+      Ranges   : Flex_Line_Array renames Ranges_H.Data.all;
+      Lines  : Natural;
+      Total  : Pixel_Type := 0.0;
+   begin
+      Form_Flex_Lines
+        (Get_Main_Size ((F.Ctx.Container.Width, F.Ctx.Container.Height), F.Dir),
+         F.Main_Gap, F.Dir, Style.Flex_Wrap, Infos, Ranges, Lines);
+      for L in 1 .. Lines loop
+         declare
+            Deepest : Pixel_Type := 0.0;
+         begin
+            for I in Ranges (L).First .. Ranges (L).Last loop
+               Deepest := Pixel_Type'Max
+                 (Deepest,
+                  Pixel_Type'Max
+                    (Infos (I).Min_Cross,
+                     Pixel_Type'Min (Infos (I).Max_Cross, Infos (I).Content_Cross))
+                  + (if F.Is_Row
+                     then Items (I).Margin.Top + Items (I).Margin.Bottom
+                     else Items (I).Margin.Left + Items (I).Margin.Right));
+            end loop;
+            Total := Total + Deepest;
+         end;
+      end loop;
+      return Total + F.Cross_Gap * Pixel_Type (Natural'Max (0, Lines - 1));
+   end Lines_Cross;
+
+   procedure Start_Flex_Lines
+     (F : in out Flex_State; Items : Item_Measure_Array; Style : Resolved_Style)
+   is
+      Infos : Flex_Child_Info_Array renames F.Infos_H.Data.all;
+   begin
+      F.Ctx := Make_Flex_Context (Style, (F.Left, F.Top, F.Avail, 0.0));
+      F.Ctx.Main_Gap  := F.Main_Gap;
+      F.Ctx.Cross_Gap := F.Cross_Gap;
+
+      if F.Is_Row then
+         F.Ctx.Container.Height :=
+           (if F.Fixed_H /= Pixel_Type'Last then F.Fixed_H
+            else Pixel_Type'Max (Lines_Cross (F, Items, Style), F.Min_H));
+         Compute_Flex_Layout (F.Ctx, Infos);
+      else
+         if F.Fixed_H /= Pixel_Type'Last then
+            F.Ctx.Container.Height := F.Fixed_H;
+         else
+            for I in 1 .. F.Count loop
+               F.Ctx.Container.Height := F.Ctx.Container.Height
+                 + Hypothetical_Main_Size (Infos (I))
+                 + Items (I).Margin.Top + Items (I).Margin.Bottom
+                 + (if I > 1 then F.Main_Gap else 0.0);
+            end loop;
+            F.Ctx.Container.Height := Pixel_Type'Max (F.Ctx.Container.Height, F.Min_H);
+         end if;
+         Compute_Flex_Layout (F.Ctx, Infos);
+      end if;
+   end Start_Flex_Lines;
+
+   function Reheight (F : in out Flex_State; I : Positive; H : Pixel_Type) return Boolean
+   is
+      Info : Flex_Child_Info renames F.Infos_H.Data (I);
+   begin
+      if abs (H - Info.Content_Cross) > 0.5 then
+         Info.Content_Cross := H;
+         return True;
+      end if;
+      return False;
+   end Reheight;
+
+   procedure Reform_Flex_Lines
+     (F : in out Flex_State; Items : Item_Measure_Array; Style : Resolved_Style)
+   is
+   begin
+      if F.Fixed_H = Pixel_Type'Last then
+         F.Ctx.Container.Height := Pixel_Type'Max (Lines_Cross (F, Items, Style), F.Min_H);
+      end if;
+      Compute_Flex_Layout (F.Ctx, F.Infos_H.Data.all);
+   end Reform_Flex_Lines;
+
+end Adi.Widget.Html_View.Layout_Flex;

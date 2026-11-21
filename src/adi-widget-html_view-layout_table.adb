@@ -71,14 +71,10 @@ package body Adi.Widget.Html_View.Layout_Table is
    procedure Place_Rows (C : Layout_Context; T : in out Table_State)
      with No_Inline;
 
-   --  A cell laid out: its own panel, the first thing it added, fills
-   --  its rows; what it holds moves down by its vertical-align.
-   procedure Stretch_Cell
-     (Ctx       : Layout_Context;
-      T         : Table_State;
-      C         : Table_Cell;
-      Mark      : Natural;
-      Link_Mark : Natural)
+   --  Cell CI laid out: its own panel, the first thing it added since
+   --  T.Mark, fills its rows; what it holds moves down by its
+   --  vertical-align.
+   procedure Stretch_Cell (Ctx : Layout_Context; T : Table_State; CI : Positive)
      with No_Inline;
 
    --  The source of item an element is.
@@ -99,6 +95,41 @@ package body Adi.Widget.Html_View.Layout_Table is
    procedure Lay_Out_Captions
      (C : in out Layout_Context;
       T : in out Table_State; Parent : Node; Style : Resolved_Style; Link : String)
+     with No_Inline;
+
+   --  Cell CI spans more than one row.
+   function Spans_Rows (T : Table_State; CI : Positive) return Boolean
+     with No_Inline;
+
+   --  Cell CI as the cell measured or laid out next.
+   procedure Start_Cell (T : in out Table_State; CI : Positive)
+     with No_Inline;
+
+   --  Cell CI's content widths Min_W and Max_W, and its declared width.
+   procedure Keep_Cell_Widths
+     (C : Layout_Context; T : in out Table_State; CI : Positive; Min_W, Max_W : Pixel_Type)
+     with No_Inline;
+
+   --  Cell CI as the cell measured next, at its columns' width.
+   procedure Start_Cell_Height (T : in out Table_State; CI : Positive)
+     with No_Inline;
+
+   --  Cell CI's content is H tall.
+   procedure Keep_Cell_Height (T : in out Table_State; CI : Positive; H : Pixel_Type)
+     with No_Inline;
+
+   --  Cell CI as the cell laid out next, in its box over its rows.
+   procedure Start_Cell_Box (C : Layout_Context; T : in out Table_State; CI : Positive)
+     with No_Inline;
+
+   --  Caption K as the caption measured next.
+   procedure Start_Caption (T : in out Table_State; K : Positive)
+     with No_Inline;
+
+   --  Caption K as the caption laid out next, with its margins, at
+   --  the table's top.
+   procedure Start_Caption_Box
+     (C : Layout_Context; T : in out Table_State; K : Positive; Style : Resolved_Style)
      with No_Inline;
 
    --  Rows as tall as their cells: single-row cells first, then those
@@ -570,13 +601,10 @@ package body Adi.Widget.Html_View.Layout_Table is
       end loop;
    end Place_Rows;
 
-   procedure Stretch_Cell
-     (Ctx       : Layout_Context;
-      T         : Table_State;
-      C         : Table_Cell;
-      Mark      : Natural;
-      Link_Mark : Natural)
-   is
+   procedure Stretch_Cell (Ctx : Layout_Context; T : Table_State; CI : Positive) is
+      C         : Table_Cell renames T.Cells (CI);
+      Mark      : Natural renames T.Mark;
+      Link_Mark : Natural renames T.Link_Mark;
       Result : Document_Layout renames Ctx.Result.all;
       Row_H : Layout_Util.Pixel_Array renames T.Sizes.Row_H.Data.all;
       Row_Y : Layout_Util.Pixel_Array renames T.Sizes.Row_Y.Data.all;
@@ -647,13 +675,15 @@ package body Adi.Widget.Html_View.Layout_Table is
    end Table_Content_Widths;
 
    procedure Measure_Table_Cells
-     (C : in out Layout_Context; T : in out Table_State; Parent : Node) is
+     (C : in out Layout_Context; T : in out Table_State; Parent : Node)
+   is
+      Min_W, Max_W : Pixel_Type;
    begin
       for CI in 1 .. Natural (T.Cells.Length) loop
+         Start_Cell (T, CI);
          Content_Widths
-           (C, Parent, Element_Source (T.Cells (CI).Element), T.Cells (CI).Row_Style,
-            Zero_Edges, T.Pct_Base, T.Cells (CI).Min_W, T.Cells (CI).Max_W);
-         Declare_Cell_Width (C, T, CI);
+           (C, Parent, T.Src, T.Row_Style.all, Zero_Edges, T.Pct_Base, Min_W, Max_W);
+         Keep_Cell_Widths (C, T, CI, Min_W, Max_W);
       end loop;
    end Measure_Table_Cells;
 
@@ -662,56 +692,103 @@ package body Adi.Widget.Html_View.Layout_Table is
       T : in out Table_State; Parent : Node; Style : Resolved_Style; Link : String)
    is
       Flow : Flow_State renames C.Flow;
+      Min_C, Max_C, Bottom, Extent : Pixel_Type;
    begin
-      for Idx of T.Captions loop
-         declare
-            Min_C, Max_C : Pixel_Type;
-         begin
-            Content_Widths
-              (C, Parent, Element_Source (Idx), Style, Zero_Edges,
-               T.Pct_Base, Min_C, Max_C);
-            T.Used_W := Pixel_Type'Max (T.Used_W, Min_C);
-         end;
+      for K in 1 .. Natural (T.Captions.Length) loop
+         Start_Caption (T, K);
+         Content_Widths (C, Parent, T.Src, Style, Zero_Edges, T.Pct_Base, Min_C, Max_C);
+         T.Used_W := Pixel_Type'Max (T.Used_W, Min_C);
       end loop;
 
       Flow.Extent := Pixel_Type'Max (Flow.Extent, T.Left + T.Used_W + Flow.Right_Inset);
 
-      for Idx of T.Captions loop
-         declare
-            M : constant Edge_Pixels := Caption_Margins (C, Idx, Style, T.Used_W);
-            Bottom, Extent : Pixel_Type;
-         begin
-            Lay_Out_Item
-              (C, Parent, Element_Source (Idx), Style, Link,
-               (T.Left + M.Left, T.Top + M.Top,
-                Pixel_Type'Max (0.0, T.Used_W - M.Left - M.Right), 0.0),
-               M, T.Pct_Base, Flow.Sizing, Bottom, Extent);
-            T.Top := Bottom + M.Bottom;
-         end;
+      for K in 1 .. Natural (T.Captions.Length) loop
+         Start_Caption_Box (C, T, K, Style);
+         Lay_Out_Item
+           (C, Parent, T.Src, Style, Link, T.Box, T.Margin, T.Pct_Base, Flow.Sizing,
+            Bottom, Extent);
+         T.Top := Bottom + T.Margin.Bottom;
       end loop;
    end Lay_Out_Captions;
+
+   function Spans_Rows (T : Table_State; CI : Positive) return Boolean is
+     (T.Cells (CI).Row_Span > 1);
+
+   procedure Start_Cell (T : in out Table_State; CI : Positive) is
+      Cell : Table_Cell renames T.Cells (CI);
+   begin
+      T.Src := Element_Source (Cell.Element);
+      T.Row_Style := Cell.Row_Style'Unchecked_Access;
+   end Start_Cell;
+
+   procedure Keep_Cell_Widths
+     (C : Layout_Context; T : in out Table_State; CI : Positive; Min_W, Max_W : Pixel_Type) is
+   begin
+      T.Cells (CI).Min_W := Min_W;
+      T.Cells (CI).Max_W := Max_W;
+      Declare_Cell_Width (C, T, CI);
+   end Keep_Cell_Widths;
+
+   procedure Start_Cell_Height (T : in out Table_State; CI : Positive) is
+   begin
+      Start_Cell (T, CI);
+      T.Box.Width := Span_Width (T, T.Cells (CI));
+   end Start_Cell_Height;
+
+   procedure Keep_Cell_Height (T : in out Table_State; CI : Positive; H : Pixel_Type) is
+   begin
+      T.Cells (CI).Content_H := H;
+   end Keep_Cell_Height;
+
+   procedure Start_Cell_Box (C : Layout_Context; T : in out Table_State; CI : Positive) is
+      Result : Document_Layout renames C.Result.all;
+      Cell   : Table_Cell renames T.Cells (CI);
+   begin
+      Start_Cell (T, CI);
+      T.Box := (Cell_X (T, Cell), T.Sizes.Row_Y.Data (Cell.Row), Span_Width (T, Cell), 0.0);
+      T.Mark := Natural (Result.Items.Length);
+      T.Link_Mark := Natural (Result.Links.Length);
+   end Start_Cell_Box;
+
+   procedure Start_Caption (T : in out Table_State; K : Positive) is
+   begin
+      T.Src := Element_Source (T.Captions (K));
+   end Start_Caption;
+
+   procedure Start_Caption_Box
+     (C : Layout_Context; T : in out Table_State; K : Positive; Style : Resolved_Style)
+   is
+      M : Edge_Pixels renames T.Margin;
+   begin
+      Start_Caption (T, K);
+      M := Caption_Margins (C, T.Captions (K), Style, T.Used_W);
+      T.Box :=
+        (T.Left + M.Left, T.Top + M.Top, Pixel_Type'Max (0.0, T.Used_W - M.Left - M.Right), 0.0);
+   end Start_Caption_Box;
 
    procedure Fit_Table_Rows (C : in out Layout_Context; T : in out Table_State; Parent : Node) is
    begin
       for Pass in 1 .. 2 loop
          for CI in 1 .. Natural (T.Cells.Length) loop
-            if (Pass = 1) = (T.Cells (CI).Row_Span = 1) then
+            if Spans_Rows (T, CI) = (Pass = 2) then
                if Pass = 1 then
-                  T.Cells (CI).Content_H :=
-                    Height_At (C, Parent, Element_Source (T.Cells (CI).Element),
-                               T.Cells (CI).Row_Style, Zero_Edges, T.Pct_Base,
-                               Span_Width (T, T.Cells (CI)));
+                  Start_Cell_Height (T, CI);
+                  Keep_Cell_Height
+                    (T, CI,
+                     Height_At (C, Parent, T.Src, T.Row_Style.all, Zero_Edges, T.Pct_Base,
+                                T.Box.Width));
                end if;
                Fit_Cell_Rows (C, T, CI);
             end if;
          end loop;
          if Pass = 1 then
             for CI in 1 .. Natural (T.Cells.Length) loop
-               if T.Cells (CI).Row_Span > 1 then
-                  T.Cells (CI).Content_H :=
-                    Height_At (C, Parent, Element_Source (T.Cells (CI).Element),
-                               T.Cells (CI).Row_Style, Zero_Edges, T.Pct_Base,
-                               Span_Width (T, T.Cells (CI)));
+               if Spans_Rows (T, CI) then
+                  Start_Cell_Height (T, CI);
+                  Keep_Cell_Height
+                    (T, CI,
+                     Height_At (C, Parent, T.Src, T.Row_Style.all, Zero_Edges, T.Pct_Base,
+                                T.Box.Width));
                end if;
             end loop;
          end if;
@@ -721,22 +798,14 @@ package body Adi.Widget.Html_View.Layout_Table is
    procedure Lay_Out_Table_Cells
      (C : in out Layout_Context; T : in out Table_State; Parent : Node; Link : String)
    is
-      Result : Document_Layout renames C.Result.all;
+      Bottom, Extent : Pixel_Type;
    begin
       for CI in 1 .. Natural (T.Cells.Length) loop
-         declare
-            Mark      : constant Natural := Natural (Result.Items.Length);
-            Link_Mark : constant Natural := Natural (Result.Links.Length);
-            Bottom, Extent : Pixel_Type;
-         begin
-            Lay_Out_Item
-              (C, Parent, Element_Source (T.Cells (CI).Element),
-               T.Cells (CI).Row_Style, Link,
-               (Cell_X (T, T.Cells (CI)), T.Sizes.Row_Y.Data (T.Cells (CI).Row),
-                Span_Width (T, T.Cells (CI)), 0.0),
-               Zero_Edges, T.Pct_Base, Normal_Sizing, Bottom, Extent);
-            Stretch_Cell (C, T, T.Cells (CI), Mark, Link_Mark);
-         end;
+         Start_Cell_Box (C, T, CI);
+         Lay_Out_Item
+           (C, Parent, T.Src, T.Row_Style.all, Link, T.Box, Zero_Edges, T.Pct_Base,
+            Normal_Sizing, Bottom, Extent);
+         Stretch_Cell (C, T, CI);
       end loop;
    end Lay_Out_Table_Cells;
 

@@ -45,7 +45,7 @@ private package Adi.Widget.Html_View.Layout_Types is
    type Table_Cell is record
       Element            : Positive;
       Row_Element        : Positive;
-      Row_Style          : Resolved_Style;
+      Row_Style          : aliased Resolved_Style;
       Style              : Resolved_Style;
       Row, Col           : Positive := 1;
       Row_Span, Col_Span : Positive := 1;
@@ -619,6 +619,17 @@ private package Adi.Widget.Html_View.Layout_Types is
       Top         : Pixel_Type := 0.0;
       --  Its direction is rtl: column 1 is at the right.
       RTL         : Boolean := False;
+      --  The cell or caption being measured or laid out: its source;
+      --  a cell's row's style, in Cells, which keeps its length
+      --  meanwhile; its box, only its width while it is measured; a
+      --  caption's margins; and how long the items and links were
+      --  before it.
+      Src         : Item_Source;
+      Row_Style   : Style_Ref;
+      Box         : Rectangle := (others => 0.0);
+      Margin      : Edge_Pixels := Zero_Edges;
+      Mark        : Natural := 0;
+      Link_Mark   : Natural := 0;
    end record;
 
    type Table_State_Access is access Table_State;

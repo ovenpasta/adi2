@@ -73,6 +73,7 @@ LIBRARY_UNITS = [
     "adi-widget-html_view-images.adb",
     "adi-widget-html_view-layout_boxes.adb",
     "adi-widget-html_view-layout_types.adb",
+    "adi-widget-html_view-lines.adb",
     "adi-widget-html_view-markup.adb",
     "adi-widget-html_view-metrics.adb",
     "adi-widget-html_view-parser.adb",

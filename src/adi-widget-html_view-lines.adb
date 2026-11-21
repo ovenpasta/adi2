@@ -1,0 +1,1300 @@
+--  Copyright (C) 2026 Aldo Nicolas Bruno
+--  SPDX-License-Identifier: Apache-2.0
+
+pragma Ada_2022;
+
+with Ada.Containers;
+with Adi.Bidi;
+with Adi.Bidi.Algorithm;
+with Adi.Image;
+with Adi.Widget.Html_View.Cascade;     use Adi.Widget.Html_View.Cascade;
+with Adi.Widget.Html_View.Images;      use Adi.Widget.Html_View.Images;
+with Adi.Widget.Html_View.Layout_Boxes;   use Adi.Widget.Html_View.Layout_Boxes;
+with Adi.Widget.Html_View.Markup;      use Adi.Widget.Html_View.Markup;
+with Adi.Widget.Html_View.Metrics;     use Adi.Widget.Html_View.Metrics;
+
+package body Adi.Widget.Html_View.Lines is
+
+   procedure Closed_Offsets (C : Layout_Context; S : Natural; DX, DY : out Pixel_Type) is
+      Shifts : Shift_Vectors.Vector renames C.Shifts;
+      K : Natural := S;
+   begin
+      DX := 0.0;
+      DY := 0.0;
+      while K /= 0 loop
+         if Shifts (K).Closed then
+            DX := DX + Shifts (K).DX;
+            DY := DY + Shifts (K).DY;
+         end if;
+         K := Shifts (K).Parent;
+      end loop;
+   end Closed_Offsets;
+
+   function Pending_Margin (C : Layout_Context) return Pixel_Type is (C.Flow.Pending_Pos + C.Flow.Pending_Neg);
+
+   function Pending_With (C : Layout_Context; M : Pixel_Type) return Pixel_Type is
+     (Pixel_Type'Max (C.Flow.Pending_Pos, M) + Pixel_Type'Min (C.Flow.Pending_Neg, M));
+
+   procedure Collapse_Into (C : in out Layout_Context; M : Pixel_Type) is
+      Flow : Flow_State renames C.Flow;
+   begin
+      Flow.Pending_Pos := Pixel_Type'Max (Flow.Pending_Pos, M);
+      Flow.Pending_Neg := Pixel_Type'Min (Flow.Pending_Neg, M);
+   end Collapse_Into;
+
+   procedure Set_Pending (C : in out Layout_Context; M : Pixel_Type) is
+      Flow : Flow_State renames C.Flow;
+   begin
+      Flow.Pending_Pos := Pixel_Type'Max (0.0, M);
+      Flow.Pending_Neg := Pixel_Type'Min (0.0, M);
+   end Set_Pending;
+
+   function Line_Top (C : Layout_Context) return Pixel_Type is (C.Flow.Y + Pending_Margin (C));
+
+   procedure Line_Range (C : Layout_Context; Start, Stop : out Pixel_Type) is
+      Flow : Flow_State renames C.Flow;
+      Block_Left : Pixel_Type renames C.Flow.Block_Left;
+      Block_Right : Pixel_Type renames C.Flow.Block_Right;
+      Current_Line_H : Pixel_Type renames C.Flow.Current_Line_H;
+   begin
+      if Adi.HTML_Floats.Is_Empty (Flow.Floats) then
+         Start := Block_Left;
+         Stop := Block_Right;
+      else
+         Adi.HTML_Floats.Free_Range
+           (Flow.Floats, Line_Top (C), Current_Line_H, Block_Left, Block_Right, Start, Stop);
+      end if;
+   end Line_Range;
+
+   function Line_Start (C : Layout_Context) return Pixel_Type is
+      Start, Stop : Pixel_Type;
+   begin
+      Line_Range (C, Start, Stop);
+      return Start;
+   end Line_Start;
+
+   function Line_End (C : Layout_Context) return Pixel_Type is
+      Start, Stop : Pixel_Type;
+   begin
+      Line_Range (C, Start, Stop);
+      return Stop;
+   end Line_End;
+
+   function Current_Line_Width (C : Layout_Context) return Pixel_Type is
+   begin
+      return Pixel_Type'Max (0.0, Line_End (C) - Line_Start (C));
+   end Current_Line_Width;
+
+   function Has_Line_Content (C : Layout_Context) return Boolean is
+      X : Pixel_Type renames C.Flow.X;
+      Line_Runs : Line_Run_Vectors.Vector renames C.Flow.Line_Runs;
+   begin
+      return X > Line_Start (C) or else Natural (Line_Runs.Length) > 0;
+   end Has_Line_Content;
+
+   function Room_Wanted (C : Layout_Context) return Boolean is
+     (Natural (C.Flow.Line_Runs.Length) = 0
+      and then not Adi.HTML_Floats.Is_Empty (C.Flow.Floats)
+      and then Current_Line_Width (C) < Block_Width (C));
+
+   procedure Make_Room (C : in out Layout_Context; Need, Height : Pixel_Type) is
+      Flow : Flow_State renames C.Flow;
+      Block_Left : Pixel_Type renames C.Flow.Block_Left;
+      Block_Right : Pixel_Type renames C.Flow.Block_Right;
+      X : Pixel_Type renames C.Flow.X;
+      Y : Pixel_Type renames C.Flow.Y;
+      Current_Line_H : Pixel_Type renames C.Flow.Current_Line_H;
+      Old_Start : constant Pixel_Type := Line_Start (C);
+      New_Y, Start, Stop : Pixel_Type;
+   begin
+      if not Room_Wanted (C) or else X + Need <= Line_End (C) then
+         return;
+      end if;
+      Adi.HTML_Floats.Fit
+        (Flow.Floats, Need + (X - Old_Start), Pixel_Type'Max (Height, Current_Line_H), Line_Top (C),
+         Block_Left, Block_Right, New_Y, Start, Stop);
+      if New_Y > Line_Top (C) then
+         Y := New_Y - Pending_Margin (C);
+         declare
+            Shift : constant Pixel_Type := Line_Start (C) - Old_Start;
+         begin
+            X := X + Shift;
+            --  A box already open on the line starts where it now is.
+            for B of Flow.Open_Boxes loop
+               if B.Frag_X >= 0.0 then
+                  B.Frag_X := B.Frag_X + Shift;
+               end if;
+            end loop;
+         end;
+      end if;
+   end Make_Room;
+
+   function Marker_Image_For
+     (Kind : List_Style_Type_Kind) return Image_Handle
+   is
+   begin
+      Ensure_Marker_Images;
+      case Kind is
+         when List_Style_Disc   =>
+            return Adi.Image.To_Handle (Disc_Marker);
+         when List_Style_Circle =>
+            return Adi.Image.To_Handle (Circle_Marker);
+         when List_Style_Square =>
+            return Adi.Image.To_Handle (Square_Marker);
+         when others            => return Adi.Image.Null_Image_Handle;
+      end case;
+   end Marker_Image_For;
+
+   function Marker_Text_For
+     (Style          : Resolved_Style;
+      Ordered_Number : Integer) return String
+   is
+   begin
+      case Style.List_Style_Type.Kind is
+         --  In rtl the full stop goes left of the number, where the
+         --  bidi algorithm puts it.
+         when List_Style_Decimal =>
+            return (if Style.Direction = Dir_RTL
+                    then "." & Trimmed (Integer'Image (Ordered_Number))
+                    else Trimmed (Integer'Image (Ordered_Number)) & ".");
+         when List_Style_Custom_String =>
+            return Text_Of (Style.List_Style_Type.Marker);
+         when others =>
+            return "";
+      end case;
+   end Marker_Text_For;
+
+   procedure Resolve_List_Marker
+     (C              : Layout_Context;
+      Style          : Resolved_Style;
+      Ordered_Number : Integer;
+      Marker         : out List_Marker_Run;
+      Marker_Width   : out Pixel_Type;
+      Marker_Height  : out Pixel_Type)
+   is
+      Self : Html_View renames C.View.all;
+      Root_Font_Px : Pixel_Type renames C.Root_Font_Px;
+      Content : Rectangle renames C.Content;
+   begin
+      Marker := (Kind => No_Marker);
+      Marker_Width := 0.0;
+      Marker_Height := 0.0;
+
+      --  list-style-image takes precedence
+      if Style.List_Style_Image.Kind = List_Image_URL then
+         declare
+            URI : constant String := Text_Of (Style.List_Style_Image.URI);
+            Img : constant Adi.Image.Image_Handle := Resolve_Image (Self, URI);
+            W   : Pixel_Type := 0.0;
+            H   : Pixel_Type := 0.0;
+            Target_H : constant Pixel_Type := Pixel_Type'Max
+              (4.0,
+              Measure_Line_Height
+                 (Style,
+                  Self.Content_Scale,
+                  Root_Font_Px,
+                  Content.Width,
+                  Content.Height) * 0.72);
+         begin
+            if Adi.Image.Is_Valid (Img) then
+               Adi.Image.Get_Size (Img, W, H);
+               if H > 0.0 then
+                  Marker_Height := Target_H;
+                  Marker_Width := Pixel_Type'Max (1.0, Target_H * (W / H));
+                  Marker := (Kind => Image_Marker,
+                             Img  => Img);
+                  return;
+               end if;
+            end if;
+         end;
+      end if;
+
+      --  SVG image markers for disc/circle/square
+      case Style.List_Style_Type.Kind is
+         when List_Style_Disc | List_Style_Circle | List_Style_Square =>
+            declare
+               Img : constant Image_Handle :=
+                 Marker_Image_For (Style.List_Style_Type.Kind);
+               Target_H : constant Pixel_Type := Pixel_Type'Max
+                 (4.0,
+                  Measure_Line_Height
+                    (Style,
+                     Self.Content_Scale,
+                     Root_Font_Px,
+                     Content.Width,
+                     Content.Height) * 0.55);
+            begin
+               if Img /= Adi.Image.Null_Image_Handle then
+                  Marker_Height := Target_H;
+                  Marker_Width := Target_H;
+                  Marker := (Kind => Image_Marker,
+                             Img  => Img);
+                  return;
+               end if;
+            end;
+         when others =>
+            null;
+      end case;
+
+      --  Text markers (decimal, custom)
+      declare
+         Marker_Text : constant String :=
+           Marker_Text_For (Style, Ordered_Number);
+         Marker_Size : Size_2D;
+      begin
+         if Marker_Text'Length = 0 then
+            return;
+         end if;
+
+         Marker_Size :=
+           Measure_Text
+             (Style,
+              Marker_Text,
+              Self.Content_Scale,
+              Root_Font_Px,
+              Content.Width,
+              Content.Height);
+         Marker_Width := Pixel_Type'Max (1.0, Marker_Size.Width);
+         Marker_Height := Pixel_Type'Max
+           (1.0,
+            Measure_Line_Height
+              (Style,
+               Self.Content_Scale,
+               Root_Font_Px,
+               Content.Width,
+               Content.Height));
+         Marker := (Kind => Text_Marker,
+                    Text => To_Unbounded_String (Marker_Text));
+      end;
+   end Resolve_List_Marker;
+
+   procedure Resolve_Summary_Marker
+     (C                : Layout_Context;
+      Summary, Details : Positive;
+      Style            : Resolved_Style;
+      Marker           : out List_Marker_Run;
+      Marker_Width     : out Pixel_Type;
+      Marker_Height    : out Pixel_Type;
+      Outside          : out Boolean)
+   is
+      Self : Html_View renames C.View.all;
+      Root_Font_Px : Pixel_Type renames C.Root_Font_Px;
+      Content : Rectangle renames C.Content;
+      Own_Type, Own_Position : Boolean;
+   begin
+      Ensure_Cascade (Self, Summary);
+      declare
+         Rules : Style_Rules renames Self.Cascades (Summary).Rules;
+      begin
+         Own_Type := Opt_List_Style_Type.Is_Specified (Rules.List_Style_Type)
+           or else Opt_List_Style_Image.Is_Specified (Rules.List_Style_Image);
+         Own_Position := Opt_List_Style_Position.Is_Specified (Rules.List_Style_Position);
+      end;
+      Outside := Own_Position and then Style.List_Style_Position = List_Outside;
+      if Own_Type then
+         Resolve_List_Marker (C, Style, 0, Marker, Marker_Width, Marker_Height);
+         return;
+      end if;
+      Ensure_Marker_Images;
+      Marker_Height := Pixel_Type'Max
+        (4.0,
+         Measure_Line_Height
+           (Style, Self.Content_Scale, Root_Font_Px, Content.Width, Content.Height)
+         * 0.55);
+      Marker_Width := Marker_Height;
+      Marker := (Kind => Image_Marker,
+                 Img  => Adi.Image.To_Handle
+                           (if Self.Details.Element (Details).Open then Open_Marker
+                            else Closed_Marker));
+   end Resolve_Summary_Marker;
+
+   procedure Sync_Line_Heights (C : Layout_Context) is
+      Result : Document_Layout renames C.Result.all;
+      Current_Line_H : Pixel_Type renames C.Flow.Current_Line_H;
+      Line_Runs : Line_Run_Vectors.Vector renames C.Flow.Line_Runs;
+   begin
+      for Run of Line_Runs loop
+         declare
+            Item_Ref : Item renames Result.Items.Reference (Run.Item_Index).Element.all;
+         begin
+            --  Images are replaced content: they render at their used
+            --  size (explicit CSS box or intrinsic dimensions) and are
+            --  never stretched to the line box — standard CSS
+            --  behavior. Only text runs take the line-box height;
+            --  their geometry is the line box (selection/backgrounds)
+            --  and the glyphs are unaffected by it.
+            if Item_Ref.Kind /= Image_Item then
+               Item_Ref.Geometry.Height := Pixel_Type'Max (Item_Ref.Geometry.Height, Current_Line_H);
+            end if;
+         end;
+      end loop;
+   end Sync_Line_Heights;
+
+   procedure Clear_Line_Boxes (C : in out Layout_Context) is
+      Flow : Flow_State renames C.Flow;
+   begin
+      for B of Flow.Open_Boxes loop
+         B.Line_Box := 0;
+         B.Slot_Level := -1;
+      end loop;
+      Flow.Line_Boxes.Clear;
+      Flow.Line_Slots.Clear;
+      Flow.Line_Marks.Clear;
+      Flow.Line_Seq := 0;
+   end Clear_Line_Boxes;
+
+   procedure Finalize_Line (C : in out Layout_Context) is
+      Self : Html_View renames C.View.all;
+      Result : Document_Layout renames C.Result.all;
+      Flow : Flow_State renames C.Flow;
+      X : Pixel_Type renames C.Flow.X;
+      Y : Pixel_Type renames C.Flow.Y;
+      Current_Line_H : Pixel_Type renames C.Flow.Current_Line_H;
+      Current_Line_Align : Text_Align_Value renames C.Flow.Current_Line_Align;
+      Current_Line_RTL : Boolean renames C.Flow.Current_Line_RTL;
+      Line_Runs : Line_Run_Vectors.Vector renames C.Flow.Line_Runs;
+      Used_Width : Pixel_Type := Pixel_Type'Max (0.0, X - Line_Start (C));
+      Available_Width : constant Pixel_Type := Current_Line_Width (C);
+      Shift_X : Pixel_Type := 0.0;
+      --  How far an outside marker moves: with the line's start edge.
+      Marker_Shift : Pixel_Type := 0.0;
+
+      --  An rtl line is laid out from the left and mirrored within the
+      --  width it takes, its markers aside: its first run ends up
+      --  rightmost, and an inline box's first fragment holds its
+      --  right edge.
+      procedure Mirror_Line is
+         Sum : constant Pixel_Type := 2.0 * Line_Start (C) + Used_Width;
+      begin
+         for Run of Line_Runs loop
+            if not Run.Marker then
+               declare
+                  It : Item renames Result.Items.Reference (Run.Item_Index).Element.all;
+               begin
+                  It.Geometry.X := Sum - It.Geometry.X - It.Geometry.Width;
+               end;
+               if Run.Link_Index > 0 and then Run.Link_Index <= Natural (Result.Links.Length) then
+                  declare
+                     Link_Ref : Link_Fragment renames
+                       Result.Links.Reference (Positive (Run.Link_Index)).Element.all;
+                  begin
+                     Link_Ref.Geometry.X :=
+                       Sum - Link_Ref.Geometry.X - Link_Ref.Geometry.Width;
+                  end;
+               end if;
+            end if;
+         end loop;
+         for F of Flow.Line_Fragments loop
+            declare
+               X1   : constant Pixel_Type := F.X1;
+               Left : constant Boolean := F.Has_Left;
+            begin
+               F.X1 := Sum - F.X2;
+               F.X2 := Sum - X1;
+               F.Has_Left := F.Has_Right;
+               F.Has_Right := Left;
+            end;
+         end loop;
+      end Mirror_Line;
+
+      --  The line in visual order (UAX #9 L1, L2) from Line_Start: its
+      --  runs by their levels, white space at its end at the
+      --  paragraph's; each box broken into the fragments its content
+      --  makes there, its edges assigned in visual order (CSS Writing
+      --  Modes 3, 2.4.5 Reordering-induced Box Fragmentation): by its
+      --  parent's direction, its start edges on the outermost fragment
+      --  of its first line, its end edges on that of its last.
+      procedure Reorder_Line is
+         Boxes  : Line_Box_Vectors.Vector renames Flow.Line_Boxes;
+         NB     : constant Natural := Natural (Boxes.Length);
+         Atoms  : Line_Atom_Vectors.Vector;
+         Walk   : Box_Walk_Vectors.Vector;
+         Extras : Node_Index_Vectors.Vector;
+         Stack  : Node_Index_Vectors.Vector;
+         Path   : Node_Index_Vectors.Vector;
+         Cursor : Pixel_Type := Line_Start (C);
+
+         function All_Spaces (It : Item) return Boolean is
+            T : constant String := To_String (It.Text_Content);
+         begin
+            return It.Kind = Text_Item
+              and then (for all C of T => C = ' ' or else C = ASCII.HT);
+         end All_Spaces;
+
+         function Left_Edge (E : Positive) return Boolean is
+           (if Boxes (E).Box.Parent_RTL then Boxes (E).Has_End else Boxes (E).Has_Start);
+         function Right_Edge (E : Positive) return Boolean is
+           (if Boxes (E).Box.Parent_RTL then Boxes (E).Has_Start else Boxes (E).Has_End);
+
+         procedure Open_Fragment (E : Positive; P : Positive) is
+            B : Inline_Box renames Boxes (E).Box;
+            W : Box_Walk renames Walk.Reference (E).Element.all;
+         begin
+            W.Has_Left := P = W.Min_P and then Left_Edge (E);
+            if W.Has_Left then
+               Cursor := Cursor + B.Margin.Left;
+               W.X1 := Cursor;
+               Cursor := Cursor + B.Border.Left + B.Padding.Left;
+            else
+               W.X1 := Cursor;
+            end if;
+            W.Open := True;
+         end Open_Fragment;
+
+         --  The next item E kept, 0 when none is left.
+         function Next_Slot (E : Positive) return Natural is
+            W : Box_Walk renames Walk.Reference (E).Element.all;
+         begin
+            if not W.Primary_Used and then Boxes (E).Primary /= 0 then
+               W.Primary_Used := True;
+               return Boxes (E).Primary;
+            elsif W.Extra_Used < W.Extra_Count then
+               W.Extra_Used := W.Extra_Used + 1;
+               return Flow.Line_Slots (Extras (W.Extra_First + W.Extra_Used)).Slot;
+            end if;
+            return 0;
+         end Next_Slot;
+
+         procedure Close_Fragment (E : Positive; P : Natural) with No_Inline is
+            B         : Inline_Box := Boxes (E).Box;
+            Has_Right : constant Boolean := P = Walk (E).Max_P and then Right_Edge (E);
+            X2        : Pixel_Type;
+            Slot      : Natural := 0;
+         begin
+            if Has_Right then
+               Cursor := Cursor + B.Padding.Right + B.Border.Right;
+            end if;
+            X2 := Cursor;
+            if Has_Right then
+               Cursor := Cursor + B.Margin.Right;
+            end if;
+            Walk.Reference (E).Open := False;
+            if B.Drawn then
+               Slot := Next_Slot (E);
+               if Slot = 0 then
+                  B.Drawn := False;
+                  Self.Stats.Bidi_Undrawn := Self.Stats.Bidi_Undrawn + 1;
+               end if;
+            end if;
+            if B.Drawn or else Length (B.Href) > 0 or else B.Toggles then
+               Flow.Line_Fragments.Append
+                 (Box_Fragment'(Box => B, Slot => Slot, X1 => Walk (E).X1, X2 => X2,
+                                Has_Left => Walk (E).Has_Left, Has_Right => Has_Right));
+            end if;
+         end Close_Fragment;
+         --  Kept items no fragment took draw nothing.
+         procedure Blank_Spares with No_Inline is
+            Blank : Resolved_Handle := Default_Handle;
+            Have_Blank : Boolean := False;
+         begin
+            for E in 1 .. NB loop
+               declare
+                  Spare : Natural := Next_Slot (E);
+               begin
+                  while Spare /= 0 loop
+                     if not Have_Blank then
+                        Blank := Intern (Resolved_Style'(others => <>));
+                        Have_Blank := True;
+                     end if;
+                     declare
+                        It : Item := Make_Panel (Any_Part, (0.0, 0.0, 0.0, 0.0), 0);
+                     begin
+                        It.Has_Style_Override := True;
+                        It.Style_Override := Blank;
+                        Result.Items.Replace_Element (Spare, It);
+                     end;
+                     Spare := Next_Slot (E);
+                  end loop;
+               end;
+            end loop;
+         end Blank_Spares;
+         --  An empty box takes the level of the nearest atom inside the
+         --  box around it, so that it does not split that box; with
+         --  none, the level before it stands.
+         procedure Level_Empty_Boxes with No_Inline is
+         begin
+            for K in 1 .. Natural (Atoms.Length) loop
+               if Atoms (K).Run = 0 and then Atoms (K).Box /= 0
+                 and then Boxes (Atoms (K).Box).Parent /= 0
+               then
+                  declare
+                     Around : constant Positive := Boxes (Atoms (K).Box).Parent;
+
+                     --  The nearest atom from K by Step that is not a mark,
+                     --  0 for none.
+                     function Neighbour (Step : Integer) return Natural is
+                        J : Integer := K + Step;
+                     begin
+                        while J in 1 .. Natural (Atoms.Length) loop
+                           if Atoms (J).Run /= 0 or else Atoms (J).Box /= 0 then
+                              return J;
+                           end if;
+                           J := J + Step;
+                        end loop;
+                        return 0;
+                     end Neighbour;
+
+                     function Inside (J : Natural) return Boolean is
+                        E : Natural := (if J = 0 then 0 else Atoms (J).Box);
+                     begin
+                        while E /= 0 loop
+                           if E = Around then
+                              return True;
+                           end if;
+                           E := Boxes (E).Parent;
+                        end loop;
+                        return False;
+                     end Inside;
+
+                     Before : constant Natural := Neighbour (-1);
+                     After  : constant Natural := Neighbour (1);
+                  begin
+                     if Inside (Before) then
+                        Atoms.Reference (K).Level := Atoms (Before).Level;
+                     elsif Inside (After) then
+                        Atoms.Reference (K).Level := Atoms (After).Level;
+                     end if;
+                  end;
+               end if;
+            end loop;
+         end Level_Empty_Boxes;
+
+         --  The atoms placed in visual order, and the fragments of the
+         --  boxes around them.
+         procedure Place_Atoms with No_Inline is
+         begin
+            declare
+               N_Atoms : constant Positive := Natural (Atoms.Length);
+               Levels_H : Adi.Bidi.Algorithm.Level_Arrays.Holder (1, N_Atoms);
+               Levels   : Adi.Bidi.Algorithm.Level_Array renames Levels_H.Data.all;
+               Order_H  : Adi.Bidi.Algorithm.Index_Arrays.Holder (1, N_Atoms);
+               Order    : Adi.Bidi.Algorithm.Index_Array renames Order_H.Data.all;
+               --  The last run placed, and the last empty box.
+               Last_Placed : Natural := 0;
+               Last_Empty  : Natural := 0;
+               --  The fragments of boxes holding no runs open, innermost
+               --  last.
+               Empty_Stack : Node_Index_Vectors.Vector;
+
+               procedure Close_Empty (At_P : Natural) is
+               begin
+                  while not Empty_Stack.Is_Empty loop
+                     Close_Fragment (Empty_Stack.Last_Element, At_P);
+                     Empty_Stack.Delete_Last;
+                  end loop;
+               end Close_Empty;
+            begin
+               for K in 1 .. N_Atoms loop
+                  Levels (K) := Atoms (K).Level;
+               end loop;
+               Adi.Bidi.Algorithm.Visual_Order (Levels, Order);
+
+               --  Each box's first and last visual place, its inner boxes'
+               --  counted in (they come after it): of its runs when it has
+               --  any, else of its empty boxes. An empty box takes no part
+               --  in the fragments of a box around it that holds runs.
+               for P in 1 .. N_Atoms loop
+                  declare
+                     A : constant Line_Atom := Atoms (Order (P));
+                  begin
+                     if A.Box /= 0 then
+                        declare
+                           W : Box_Walk renames Walk.Reference (A.Box).Element.all;
+                        begin
+                           if A.Run /= 0 then
+                              W.Run_Min := Natural'Min (W.Run_Min, P);
+                              W.Run_Max := Natural'Max (W.Run_Max, P);
+                           end if;
+                           W.Min_P := Natural'Min (W.Min_P, P);
+                           W.Max_P := Natural'Max (W.Max_P, P);
+                        end;
+                     end if;
+                  end;
+               end loop;
+               for E in reverse 1 .. NB loop
+                  if Boxes (E).Parent /= 0 then
+                     declare
+                        W : Box_Walk renames Walk.Reference (Boxes (E).Parent).Element.all;
+                     begin
+                        W.Run_Min := Natural'Min (W.Run_Min, Walk (E).Run_Min);
+                        W.Run_Max := Natural'Max (W.Run_Max, Walk (E).Run_Max);
+                        W.Min_P := Natural'Min (W.Min_P, Walk (E).Min_P);
+                        W.Max_P := Natural'Max (W.Max_P, Walk (E).Max_P);
+                     end;
+                  end if;
+               end loop;
+               for E in 1 .. NB loop
+                  if Walk (E).Run_Max > 0 then
+                     Walk.Reference (E).Min_P := Walk (E).Run_Min;
+                     Walk.Reference (E).Max_P := Walk (E).Run_Max;
+                  end if;
+               end loop;
+
+               for P in 1 .. N_Atoms loop
+                  declare
+                     A : constant Line_Atom := Atoms (Order (P));
+                     E : Natural := A.Box;
+                  begin
+                     --  A mark has no width and no box: fragments go on
+                     --  over it.
+                     if A.Run /= 0 then
+                        Close_Empty (Last_Empty);
+                        Path.Clear;
+                        while E /= 0 and then not Walk (E).Open loop
+                           Path.Append (E);
+                           E := Boxes (E).Parent;
+                        end loop;
+                        while not Stack.Is_Empty and then Stack.Last_Element /= E loop
+                           Close_Fragment (Stack.Last_Element, Last_Placed);
+                           Stack.Delete_Last;
+                        end loop;
+                        for K in reverse 1 .. Natural (Path.Length) loop
+                           Open_Fragment (Path (K), P);
+                           Stack.Append (Path (K));
+                        end loop;
+                        declare
+                           Run : constant Line_Run_Record := Line_Runs (A.Run);
+                           --  A gap is on the run's end side.
+                           Item_X : constant Pixel_Type :=
+                             (if A.Level mod 2 = 1 then Cursor + A.Gap else Cursor);
+                        begin
+                           Result.Items.Reference (Run.Item_Index).Geometry.X := Item_X;
+                           if Run.Link_Index > 0
+                             and then Run.Link_Index <= Natural (Result.Links.Length)
+                           then
+                              Result.Links.Reference (Run.Link_Index).Geometry.X := Item_X;
+                           end if;
+                        end;
+                        Cursor := Cursor + A.Width;
+                        Last_Placed := P;
+                     elsif A.Box /= 0 then
+                        --  An empty box opens its own fragment and those
+                        --  of the boxes around it that hold no runs, beside
+                        --  the fragments open around it.
+                        Path.Clear;
+                        while E /= 0 and then Walk (E).Run_Max = 0 loop
+                           Path.Append (E);
+                           E := Boxes (E).Parent;
+                        end loop;
+                        while not Empty_Stack.Is_Empty
+                          and then not Path.Contains (Empty_Stack.Last_Element)
+                        loop
+                           Close_Fragment (Empty_Stack.Last_Element, Last_Empty);
+                           Empty_Stack.Delete_Last;
+                        end loop;
+                        for K in reverse 1 .. Natural (Path.Length) loop
+                           if not Walk (Path (K)).Open then
+                              Open_Fragment (Path (K), P);
+                              Empty_Stack.Append (Path (K));
+                           end if;
+                        end loop;
+                        Last_Empty := P;
+                     end if;
+                  end;
+               end loop;
+               Close_Empty (Last_Empty);
+               while not Stack.Is_Empty loop
+                  Close_Fragment (Stack.Last_Element, Last_Placed);
+                  Stack.Delete_Last;
+               end loop;
+            end;
+         end Place_Atoms;
+
+      begin
+         Flow.Line_Fragments.Clear;
+         Walk.Set_Length (Ada.Containers.Count_Type (NB));
+         for E in 1 .. NB loop
+            Walk.Replace_Element (E, (others => <>));
+         end loop;
+         for R of Line_Runs loop
+            if not R.Marker and then R.Box /= 0 then
+               Walk.Reference (R.Box).Own := Walk (R.Box).Own + 1;
+            end if;
+         end loop;
+         for E in 1 .. NB loop
+            if Boxes (E).Parent /= 0 then
+               Walk.Reference (Boxes (E).Parent).Kids := Walk (Boxes (E).Parent).Kids + 1;
+            end if;
+         end loop;
+
+         --  The atoms in logical order: a box with nothing in it on the
+         --  line stands where it joined it, and the marks where they
+         --  were made, in the order both came.
+         declare
+            Marks    : Line_Mark_Vectors.Vector renames Flow.Line_Marks;
+            Next_Box : Positive := 1;
+            Next_Mark : Positive := 1;
+
+            procedure Add_Empty_Boxes (Upto : Natural) is
+            begin
+               loop
+                  declare
+                     Box_Due  : constant Boolean :=
+                       Next_Box <= NB and then Boxes (Next_Box).Run_Pos <= Upto;
+                     Mark_Due : constant Boolean :=
+                       Next_Mark <= Natural (Marks.Length)
+                       and then Marks (Next_Mark).Run_Pos <= Upto;
+                  begin
+                     exit when not Box_Due and then not Mark_Due;
+                     if Mark_Due
+                       and then (not Box_Due or else Marks (Next_Mark).Seq < Boxes (Next_Box).Seq)
+                     then
+                        Atoms.Append
+                          (Line_Atom'(Run => 0, Box => 0, Width => 0.0,
+                                      Level => Marks (Next_Mark).Level, Gap => 0.0));
+                        Next_Mark := Next_Mark + 1;
+                     else
+                        if Walk (Next_Box).Own = 0 and then Walk (Next_Box).Kids = 0 then
+                           Atoms.Append
+                             (Line_Atom'(Run   => 0,
+                                         Box   => Next_Box,
+                                         Width => 0.0,
+                                         Level => (if Atoms.Is_Empty then Flow.Bidi_Para
+                                                   else Atoms.Last_Element.Level),
+                                         Gap   => 0.0));
+                        end if;
+                        Next_Box := Next_Box + 1;
+                     end if;
+                  end;
+               end loop;
+            end Add_Empty_Boxes;
+         begin
+            for K in 1 .. Natural (Line_Runs.Length) loop
+               Add_Empty_Boxes (K - 1);
+               if not Line_Runs (K).Marker then
+                  Atoms.Append
+                    (Line_Atom'(Run   => K,
+                                Box   => Line_Runs (K).Box,
+                                Width => Result.Items (Line_Runs (K).Item_Index).Geometry.Width
+                                         + Line_Runs (K).Gap,
+                                Level => Line_Runs (K).Level,
+                                Gap   => Line_Runs (K).Gap));
+               end if;
+            end loop;
+            Add_Empty_Boxes (Natural'Last);
+         end;
+         if Atoms.Is_Empty then
+            return;
+         end if;
+
+         Level_Empty_Boxes;
+
+         --  L1: white space at the line's end, and the isolate controls
+         --  among it. An empty box is no character, and white space in
+         --  a box keeps its level: drawing nothing, it would only split
+         --  the box.
+         for K in reverse 1 .. Natural (Atoms.Length) loop
+            if Atoms (K).Box /= 0 then
+               exit when Atoms (K).Run /= 0
+                 and then not All_Spaces (Result.Items (Line_Runs (Atoms (K).Run).Item_Index));
+            else
+               exit when Atoms (K).Run /= 0
+                 and then not All_Spaces (Result.Items (Line_Runs (Atoms (K).Run).Item_Index));
+               Atoms.Reference (K).Level := Flow.Bidi_Para;
+            end if;
+         end loop;
+
+         --  The items each box kept past its first, grouped by box.
+         declare
+            Fill : Natural := 0;
+         begin
+            for S of Flow.Line_Slots loop
+               Walk.Reference (S.Owner).Extra_Count := Walk (S.Owner).Extra_Count + 1;
+            end loop;
+            for E in 1 .. NB loop
+               Walk.Reference (E).Extra_First := Fill;
+               Fill := Fill + Walk (E).Extra_Count;
+            end loop;
+            Extras.Set_Length (Ada.Containers.Count_Type (Fill));
+            for E in 1 .. NB loop
+               Walk.Reference (E).Extra_Used := 0;
+            end loop;
+            for K in 1 .. Natural (Flow.Line_Slots.Length) loop
+               declare
+                  W : Box_Walk renames Walk.Reference (Flow.Line_Slots (K).Owner).Element.all;
+               begin
+                  W.Extra_Used := W.Extra_Used + 1;
+                  Extras.Replace_Element (W.Extra_First + W.Extra_Used, K);
+               end;
+            end loop;
+            for E in 1 .. NB loop
+               Walk.Reference (E).Extra_Used := 0;
+            end loop;
+         end;
+
+         Place_Atoms;
+
+         Blank_Spares;
+
+         Used_Width := Pixel_Type'Max (0.0, Cursor - Line_Start (C));
+         X := Line_Start (C) + Used_Width;
+      end Reorder_Line;
+   begin
+      Sync_Line_Heights (C);
+
+      --  Runs aligned to the line's top or bottom, now that its height
+      --  is known.
+      for Run of Line_Runs loop
+         if Run.Align in VA_Top | VA_Bottom then
+            declare
+               It  : Item renames Result.Items.Reference (Run.Item_Index).Element.all;
+               Off : constant Pixel_Type :=
+                 (if Run.Align = VA_Top then 0.0 else Current_Line_H - Run.Height);
+            begin
+               if It.Kind = Text_Item then
+                  It.Text_Offset_Y := Off;
+               else
+                  It.Geometry.Y := Y + Off;
+                  if Run.Link_Index > 0 then
+                     Result.Links.Reference (Run.Link_Index).Geometry.Y := Y + Off;
+                  end if;
+               end if;
+            end;
+         end if;
+      end loop;
+
+      --  On a reordered line, an open box with nothing in it yet but
+      --  its start edges stands where it opened.
+      if Flow.Bidi_Block then
+         for I in 1 .. Natural (Flow.Open_Boxes.Length) loop
+            if Flow.Open_Boxes (I).Frag_X >= 0.0 and then not Flow.Open_Boxes (I).Carry then
+               Join_Line (C, I);
+            end if;
+         end loop;
+      end if;
+
+      --  An open box's fragment on this line runs to its end.
+      for B of Flow.Open_Boxes loop
+         if B.Frag_X >= 0.0 and then not B.Carry then
+            Flow.Line_Fragments.Append
+              (Box_Fragment'(Box => B, Slot => B.Slot, X1 => B.Frag_X, X2 => X,
+                             Has_Left => B.First, Has_Right => False));
+            B.First := False;
+            B.Frag_X := -1.0;
+            B.Slot := 0;
+         end if;
+      end loop;
+
+      if Flow.Bidi_Block then
+         Reorder_Line;
+      elsif Current_Line_RTL then
+         Mirror_Line;
+      end if;
+      Clear_Line_Boxes (C);
+
+      if Natural (Line_Runs.Length) = 0 then
+         Emit_Box_Fragments (C, 0.0);
+         return;
+      end if;
+
+      Flow.Extent := Pixel_Type'Max (Flow.Extent, X + Flow.Right_Inset);
+
+      --  start and end by the line's direction; justify, not
+      --  implemented, as start.
+      case Adi.Bidi.Physical_Align
+             (Current_Line_Align, (if Current_Line_RTL then Dir_RTL else Dir_LTR))
+      is
+         when Text_Center =>
+            if Used_Width < Available_Width then
+               Shift_X := (Available_Width - Used_Width) / 2.0;
+            end if;
+         when Text_Right =>
+            if Used_Width < Available_Width then
+               Shift_X := Available_Width - Used_Width;
+            end if;
+         when Text_Justify | Text_Start | Text_End =>
+            if Current_Line_RTL and then Used_Width < Available_Width then
+               Shift_X := Available_Width - Used_Width;
+            end if;
+         when Text_Left =>
+            null;
+      end case;
+      Marker_Shift :=
+        (if Current_Line_RTL and then Used_Width < Available_Width
+         then Shift_X - (Available_Width - Used_Width) else Shift_X);
+
+      for Run of Line_Runs loop
+         declare
+            Item_Ref : Item renames Result.Items.Reference (Run.Item_Index).Element.all;
+            Shift : constant Pixel_Type := (if Run.Marker then Marker_Shift else Shift_X);
+         begin
+            Item_Ref.Geometry.X := Item_Ref.Geometry.X + Shift;
+            if Run.Link_Index > 0 and then Run.Link_Index <= Natural (Result.Links.Length) then
+               declare
+                  Link_Ref : Link_Fragment renames
+                    Result.Links.Reference (Positive (Run.Link_Index)).Element.all;
+               begin
+                  Link_Ref.Geometry.X := Link_Ref.Geometry.X + Shift;
+               end;
+            end if;
+         end;
+      end loop;
+
+      Emit_Box_Fragments (C, Shift_X);
+   end Finalize_Line;
+
+   procedure Join_Line (C : in out Layout_Context; Upto : Natural) is
+      Flow : Flow_State renames C.Flow;
+      Line_Runs : Line_Run_Vectors.Vector renames C.Flow.Line_Runs;
+      Parent : Natural := 0;
+   begin
+      for I in 1 .. Upto loop
+         declare
+            B : Inline_Box renames Flow.Open_Boxes.Reference (I).Element.all;
+         begin
+            if B.Line_Box = 0 then
+               Flow.Line_Boxes.Append
+                 (Line_Box'(Box       => B,
+                            Parent    => Parent,
+                            Run_Pos   => Natural (Line_Runs.Length),
+                            Has_Start => B.First,
+                            Has_End   => False,
+                            Primary   => B.Slot,
+                            Seq       => Flow.Line_Seq));
+               Flow.Line_Seq := Flow.Line_Seq + 1;
+               B.Line_Box := Natural (Flow.Line_Boxes.Last_Index);
+            end if;
+            Parent := B.Line_Box;
+         end;
+      end loop;
+   end Join_Line;
+
+   procedure New_Line (C : in out Layout_Context) is
+      Flow : Flow_State renames C.Flow;
+      X : Pixel_Type renames C.Flow.X;
+      Y : Pixel_Type renames C.Flow.Y;
+      Line_Base_H : Pixel_Type renames C.Flow.Line_Base_H;
+      Line_Base_Ascent : Pixel_Type renames C.Flow.Line_Base_Ascent;
+      Line_Base_Descent : Pixel_Type renames C.Flow.Line_Base_Descent;
+      Current_Line_H : Pixel_Type renames C.Flow.Current_Line_H;
+      Current_Line_Ascent : Pixel_Type renames C.Flow.Current_Line_Ascent;
+      Current_Line_Descent : Pixel_Type renames C.Flow.Current_Line_Descent;
+      Pending_Space : Boolean renames C.Flow.Pending_Space;
+      Line_Runs : Line_Run_Vectors.Vector renames C.Flow.Line_Runs;
+   begin
+      Finalize_Line (C);
+      Y := Y + Current_Line_H;
+      Current_Line_H := Line_Base_H;
+      Current_Line_Ascent := Line_Base_Ascent;
+      Current_Line_Descent := Line_Base_Descent;
+      X := Line_Start (C);
+      Line_Runs.Clear;
+      Pending_Space := False;
+      Flow.Ends_In_Space := False;
+   end New_Line;
+
+   function Line_Edge_Aligned (C : Layout_Context; Style : Resolved_Style) return Boolean is
+     (Style.Vertical_Align in VA_Top | VA_Bottom);
+
+   procedure Wrap_Line (C : in out Layout_Context) is
+      Flow : Flow_State renames C.Flow;
+      X : Pixel_Type renames C.Flow.X;
+      Back_To : Pixel_Type := -1.0;
+   begin
+      for B of Flow.Open_Boxes loop
+         if B.Frag_X >= 0.0 and then not B.Has_Content then
+            B.Carry := True;
+            if Back_To < 0.0 then
+               Back_To := B.Frag_X - B.Lead;
+            end if;
+         end if;
+      end loop;
+      if Back_To >= 0.0 then
+         X := Back_To;
+      end if;
+
+      New_Line (C);
+
+      for B of Flow.Open_Boxes loop
+         if B.Carry then
+            X := X + B.Lead;
+            B.Frag_X := X;
+            X := X + B.Edge;
+            B.Carry := False;
+         end if;
+      end loop;
+   end Wrap_Line;
+
+   function Border_Edges (C : Layout_Context; Style : Resolved_Style) return Edge_Pixels is
+      Font : constant Pixel_Type := Local_Font_Size_Px (C, Style);
+
+      function Side (E : Edge) return Pixel_Type is
+         Kind : constant Border_Style_Kind :=
+           (case Style.Border_Style.Kind is
+               when Gap_Uniform => Style.Border_Style.All_Edges,
+               when Per_Edge    => Style.Border_Style.Edges (E));
+         Width : constant Length_Value :=
+           (case Style.Border_Width.Kind is
+               when Gap_Uniform => Style.Border_Width.All_Edges,
+               when Per_Edge    => Style.Border_Width.Edges (E));
+      begin
+         return (if Kind in None_Style | Hidden then 0.0
+                 else Pixel_Type'Max (0.0, Local_Length_To_Px (C, Width, 0.0, Font)));
+      end Side;
+   begin
+      return (Top    => Side (Top),
+              Right  => Side (Right),
+              Bottom => Side (Bottom),
+              Left   => Side (Left));
+   end Border_Edges;
+
+   function Panel_Style
+     (Style : Resolved_Style; Border : Edge_Pixels) return Resolved_Style
+   is
+      Result : Resolved_Style := Style;
+   begin
+      Result.Border_Width :=
+        (Kind  => Per_Edge,
+         Edges => [Top    => Pixels_As_Length (Border.Top),
+                   Right  => Pixels_As_Length (Border.Right),
+                   Bottom => Pixels_As_Length (Border.Bottom),
+                   Left   => Pixels_As_Length (Border.Left)]);
+      return Result;
+   end Panel_Style;
+
+   procedure Emit_Box_Fragments (C : in out Layout_Context; Shift_X : Pixel_Type) is
+      Result : Document_Layout renames C.Result.all;
+      Flow : Flow_State renames C.Flow;
+      Y : Pixel_Type renames C.Flow.Y;
+      Current_Line_H : Pixel_Type renames C.Flow.Current_Line_H;
+      Current_Line_Ascent : Pixel_Type renames C.Flow.Current_Line_Ascent;
+      Baseline : constant Pixel_Type := Y + Current_Line_Ascent;
+   begin
+      for F of Flow.Line_Fragments loop
+         declare
+            B      : Inline_Box renames F.Box;
+            Border : Edge_Pixels := B.Border;
+            Left   : constant Pixel_Type := F.X1;
+            --  Its content area: on the baseline, or against the line's
+            --  top or bottom edge.
+            Content_Top : constant Pixel_Type :=
+              (case B.Align is
+                  when VA_Top    => Y,
+                  when VA_Bottom => Y + Current_Line_H - (B.Ascent + B.Descent),
+                  when others    => Baseline - B.Ascent);
+            Top    : constant Pixel_Type :=
+              Content_Top - B.Padding.Top - Border.Top;
+            Bottom : constant Pixel_Type :=
+              Content_Top + B.Ascent + B.Descent + B.Padding.Bottom + Border.Bottom;
+            Style  : Resolved_Style;
+            It     : Item :=
+              Make_Panel
+                (Any_Part,
+                 (X      => Left + Shift_X,
+                  Y      => Top,
+                  Width  => Pixel_Type'Max (0.0, F.X2 - Left),
+                  Height => Bottom - Top),
+                 0);
+         begin
+            if not F.Has_Left then
+               Border.Left := 0.0;
+            end if;
+            if not F.Has_Right then
+               Border.Right := 0.0;
+            end if;
+            Style := Panel_Style (B.Style, Border);
+            --  A box broken across lines is sliced: no rounding where
+            --  it breaks.
+            if not (F.Has_Left and then F.Has_Right) then
+               declare
+                  R : Corner_Radii :=
+                    (case Style.Border_Radius.Kind is
+                        when Gap_Uniform => [others => Style.Border_Radius.All_Corners],
+                        when Per_Corner  => Style.Border_Radius.Corners);
+               begin
+                  if not F.Has_Left then
+                     R (Top_Left) := Zero_Length;
+                     R (Bottom_Left) := Zero_Length;
+                  end if;
+                  if not F.Has_Right then
+                     R (Top_Right) := Zero_Length;
+                     R (Bottom_Right) := Zero_Length;
+                  end if;
+                  Style.Border_Radius := (Kind => Per_Corner, Corners => R);
+               end;
+            end if;
+            It.Has_Style_Override := True;
+            It.Style_Override := Intern (Style);
+            if B.Drawn then
+               Result.Items.Replace_Element (F.Slot, It);
+            end if;
+            if Length (B.Href) > 0 or else B.Toggles then
+               declare
+                  DX, DY : Pixel_Type;
+                  G      : Rectangle := It.Geometry;
+               begin
+                  Closed_Offsets (C, B.Shift, DX, DY);
+                  G.X := G.X + DX;
+                  G.Y := G.Y + DY;
+                  Result.Links.Append
+                    (Link_Fragment'(Geometry => G, Href => B.Href, Node => B.Node,
+                                    Hidden => Is_Unseen (B.Style)));
+               end;
+            end if;
+         end;
+      end loop;
+      Flow.Line_Fragments.Clear;
+   end Emit_Box_Fragments;
+
+   procedure Fill_Mask (C : Layout_Context; Panel : Positive) is
+      Self : Html_View renames C.View.all;
+      Result : Document_Layout renames C.Result.all;
+      Style  : constant Resolved_Style := Ref (Result.Items (Panel).Style_Override).all;
+      Border : constant Edge_Pixels := Border_Edges (C, Style);
+      Outer  : constant Rectangle := Result.Items (Panel).Geometry;
+      Box    : constant Rectangle :=
+        (X      => Outer.X + Border.Left,
+         Y      => Outer.Y + Border.Top,
+         Width  => Pixel_Type'Max (0.0, Outer.Width - Border.Left - Border.Right),
+         Height => Pixel_Type'Max (0.0, Outer.Height - Border.Top - Border.Bottom));
+      URL   : constant String := Text_Of (Style.Mask_Image.URI);
+      Img   : constant Adi.Image.Image_Handle := Resolve_Image (Self, URL);
+      Scale : constant Pixel_Type := Pixel_Type'Max (0.01, Self.Content_Scale);
+      Font  : constant Pixel_Type := Local_Font_Size_Px (C, Style);
+      Iw, Ih, W, H : Pixel_Type := 0.0;
+
+      --  Where along an axis Free wide the image starts.
+      function Offset (V : Length_Value; Free : Pixel_Type) return Pixel_Type is
+        (Local_Length_To_Px (C, V, Container_Size => Free, Font_Size => Font));
+
+      function Keyword_Offset (K : Object_Position_Keyword; Free : Pixel_Type) return Pixel_Type is
+        (case K is
+            when Pos_Left | Pos_Top     => 0.0,
+            when Pos_Right | Pos_Bottom => Free,
+            when others                 => Free / 2.0);
+   begin
+      declare
+         P : Item renames Result.Items.Reference (Panel).Element.all;
+      begin
+         if P.Has_Style_Override then
+            declare
+               Clear : Resolved_Style := Ref (P.Style_Override).all;
+            begin
+               Clear.Background_Color := Default_Background;
+               P.Style_Override := Intern (Clear);
+            end;
+         end if;
+      end;
+
+      if not Adi.Image.Is_Valid (Img) or else Box.Width <= 0.0 or else Box.Height <= 0.0 then
+         return;
+      end if;
+      Adi.Image.Get_Size (Img, Iw, Ih);
+      Iw := Iw * Scale;
+      Ih := Ih * Scale;
+      if Iw <= 0.0 or else Ih <= 0.0 then
+         return;
+      end if;
+
+      case Style.Mask_Size.Kind is
+         when Mask_Auto =>
+            W := Iw;
+            H := Ih;
+         when Mask_Contain | Mask_Cover =>
+            declare
+               R : constant Pixel_Type :=
+                 (if Style.Mask_Size.Kind = Mask_Contain
+                  then Pixel_Type'Min (Box.Width / Iw, Box.Height / Ih)
+                  else Pixel_Type'Max (Box.Width / Iw, Box.Height / Ih));
+            begin
+               W := Iw * R;
+               H := Ih * R;
+            end;
+         when Mask_Lengths =>
+            declare
+               M : Mask_Size_Value renames Style.Mask_Size;
+            begin
+               if not M.Auto_Width then
+                  W := Local_Length_To_Px (C, M.Width, Container_Size => Box.Width, Font_Size => Font);
+               end if;
+               if not M.Auto_Height then
+                  H := Local_Length_To_Px (C, M.Height, Container_Size => Box.Height, Font_Size => Font);
+               end if;
+               if M.Auto_Width and then M.Auto_Height then
+                  W := Iw;
+                  H := Ih;
+               elsif M.Auto_Width then
+                  W := H * Iw / Ih;
+               elsif M.Auto_Height then
+                  H := W * Ih / Iw;
+               end if;
+            end;
+      end case;
+      --  NaN too.
+      if not (W >= 0.5 and then H >= 0.5) then
+         return;
+      end if;
+      W := Pixel_Type'Min (W, Max_Mask_Extent);
+      H := Pixel_Type'Min (H, Max_Mask_Extent);
+
+      declare
+         P  : Object_Position_Value renames Style.Mask_Position;
+         DX : constant Pixel_Type :=
+           (if P.Kind = Keyword_Pos then Keyword_Offset (P.H_Keyword, Box.Width - W)
+            else Offset (P.X_Offset, Box.Width - W));
+         DY : constant Pixel_Type :=
+           (if P.Kind = Keyword_Pos then Keyword_Offset (P.V_Keyword, Box.Height - H)
+            else Offset (P.Y_Offset, Box.Height - H));
+         PW : constant Positive := Positive (Pixel_Type'Max (1.0, Pixel_Type'Rounding (W)));
+         PH : constant Positive := Positive (Pixel_Type'Max (1.0, Pixel_Type'Rounding (H)));
+         Sil : constant Adi.Image.Image_Handle := Mask_Silhouette (Self, URL, Img, PW, PH);
+      begin
+         if Adi.Image.Is_Valid (Sil) then
+            declare
+               It       : Item := Make_Image (Any_Part, (Box.X + DX, Box.Y + DY, W, H), Sil, 1);
+               Override : Resolved_Style := Panel_Style (Style, Zero_Edges);
+            begin
+               Override.Background_Color := Default_Background;
+               Override.Color := Style.Background_Color;
+               Override.Object_Fit := Fit_Fill;
+               It.Has_Style_Override := True;
+               It.Style_Override := Intern (Override);
+               Result.Items.Replace_Element (Panel + 1, It);
+            end;
+         end if;
+      end;
+   end Fill_Mask;
+
+   function Clear_Side_Of (C : Layout_Context; Mode : Clear_Kind) return Adi.HTML_Floats.Clear_Side is
+     (case Mode is
+         when Clear_None  => Adi.HTML_Floats.None,
+         when Clear_Left  => Adi.HTML_Floats.Left,
+         when Clear_Right => Adi.HTML_Floats.Right,
+         when Clear_Both  => Adi.HTML_Floats.Both);
+
+   procedure Clear_Floats (C : in out Layout_Context; Mode : Clear_Kind; Margin_Top : Pixel_Type) is
+      Flow : Flow_State renames C.Flow;
+      Y : Pixel_Type renames C.Flow.Y;
+   begin
+      if Mode = Clear_None or else Adi.HTML_Floats.Is_Empty (Flow.Floats) then
+         return;
+      end if;
+      declare
+         Natural_Top : constant Pixel_Type :=
+           Y + Pending_With (C, Margin_Top);
+         Cleared : constant Pixel_Type :=
+           Adi.HTML_Floats.Clear_Y (Flow.Floats, Clear_Side_Of (C, Mode), Natural_Top);
+      begin
+         if Cleared > Natural_Top then
+            Flush_Pending_Margin (C);
+            Y := Cleared - Pixel_Type'Max (0.0, Margin_Top);
+         end if;
+      end;
+   end Clear_Floats;
+
+   procedure Flush_Pending_Margin (C : in out Layout_Context) is
+      Result : Document_Layout renames C.Result.all;
+      Y : Pixel_Type renames C.Flow.Y;
+      Pending_Tops : Pending_Top_Vectors.Vector renames C.Flow.Pending_Tops;
+   begin
+      if Pending_Margin (C) /= 0.0 then
+         Y := Y + Pending_Margin (C);
+         Set_Pending (C, 0.0);
+      end if;
+      for Idx of Pending_Tops loop
+         Result.Items.Reference (Idx).Geometry.Y := Y;
+      end loop;
+      Pending_Tops.Clear;
+   end Flush_Pending_Margin;
+
+end Adi.Widget.Html_View.Lines;

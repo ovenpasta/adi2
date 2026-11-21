@@ -701,14 +701,15 @@ private package Adi.Widget.Html_View.Layout_Types is
 
    --  Layout_Document's locals, on the heap so its frame stays small;
    --  each is described where Layout_Document renames it. Those it
-   --  computes from the view are set as it starts. Block_Def_H stays in
-   --  its frame: renamed from here, it grows Lay_Out_Float's frame, which
-   --  is on the recursion over the page's nesting.
+   --  computes from the view are set as it starts.
    type View_Access is access all Html_View;
+   type Document_Access is access all Document_Layout;
 
    type Layout_Context is record
       --  The view laid out.
       View                  : View_Access;
+      --  What it lays out into.
+      Result                : Document_Access;
       Text_Part_Style       : Resolved_Style;
       Content               : Rectangle := (0.0, 0.0, 0.0, 0.0);
       Root_Font_Px          : Pixel_Type := 0.0;
@@ -720,6 +721,7 @@ private package Adi.Widget.Html_View.Layout_Types is
       List_Stack            : List_Context_Vectors.Vector;
       Flow                  : Flow_State;
       Link_Node             : Natural := 0;
+      Block_Def_H           : Pixel_Type := -1.0;
       Block_Min_H           : Pixel_Type := 0.0;
       Absolutes             : Absolute_Vectors.Vector;
       Float_Ranges          : Item_Range_Vectors.Vector;

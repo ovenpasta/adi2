@@ -198,6 +198,7 @@ Package: `Adi.Widget.Html_View`
 - `Bidi_Prep`: node directionality, whether bidi reordering is needed, levels of a standalone text.
 - `Layout_Types`: the records, vectors and heap arrays layout keeps its state in.
 - `Layout_Boxes`: lengths, box edges and widths, element styles and list item numbers as one layout resolves them, reading its context.
+- `Lines`: the line being filled and its boxes, where lines start, end and break, and what is laid out on them.
 
 ### Declared Refresh (`Adi.HTML_Refresh`)
 - `Adi.HTML_Refresh.Parse (Content) return Refresh` reads a `<meta http-equiv="refresh">` content as HTML's shared declarative refresh steps do: white space, a delay of digits (or a point) whose fraction and further digits and points are ignored, then optionally `;` or `,` and white space, then optionally `url`, white space, `=` and white space (any case), then the URL, quoted or not; a quote ends it at its match, and an `url` only partly there leaves the remainder as the URL. Junk after the delay, or no digit or point first, is no refresh. The URL drops tabs, line breaks and trailing white space; it is not resolved, and `""` is a reload. The delay saturates at `Natural'Last`.

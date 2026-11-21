@@ -394,6 +394,24 @@ UNICODE_BIDI_MAP = {
     "plaintext": "Bidi_Plaintext",
 }
 
+# SVG painting keywords to Ada (SVG 2 §13.4.2, §13.5.4, §13.5.5)
+FILL_RULE_MAP = {
+    "nonzero": "Fill_Nonzero",
+    "evenodd": "Fill_Evenodd",
+}
+
+STROKE_LINECAP_MAP = {
+    "butt": "Cap_Butt",
+    "round": "Cap_Round",
+    "square": "Cap_Square",
+}
+
+STROKE_LINEJOIN_MAP = {
+    "miter": "Join_Miter",
+    "round": "Join_Round",
+    "bevel": "Join_Bevel",
+}
+
 # CSS text-overflow values to Ada
 TEXT_OVERFLOW_MAP = {
     "clip": "Overflow_Clip",
@@ -622,6 +640,21 @@ class PropertyPackageMissing(Exception):
     """A stylesheet selects on widget properties and named no package for them."""
 
 
+#  A CSS <number> (CSS Syntax 3 §4.3.12), as Adi.CSS_Parser's
+#  Parse_Number reads it: `.5` and `1e3`, not `5.`, `1_0`, `inf` or `nan`.
+CSS_NUMBER = r'[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?'
+
+
+def parse_css_number(text: str) -> Optional[float]:
+    """A CSS <number>, None where the syntax refuses it or no Float
+    holds it."""
+    t = text.strip()
+    if not re.fullmatch(CSS_NUMBER, t):
+        return None
+    v = float(t)
+    return v if math.isfinite(v) else None
+
+
 def parse_length(value: str) -> Optional[ParsedLength]:
     """Parse a CSS length value like '10px', '1.5em', '50%'"""
     value = value.strip().lower()
@@ -638,11 +671,14 @@ def parse_length(value: str) -> Optional[ParsedLength]:
     if value == "0":
         return ParsedLength(0.0, "Px")
     
-    match = re.match(r'^(-?\d*\.?\d+)(pix|px|em|rem|%|dip|dp|vw|vh|ex|ch)?$', value)
+    match = re.match(
+        r'^(' + CSS_NUMBER + r')(pix|px|em|rem|%|dip|dp|vw|vh|ex|ch)?$', value)
     if not match:
         return None
     
     amount = float(match.group(1))
+    if not math.isfinite(amount):
+        return None
     unit_str = match.group(2) or "px"
     if unit_str in ("ex", "ch"):
         # Half an em, as Adi.CSS_Parser reads them.
@@ -672,9 +708,9 @@ MAX_GRID_TRACKS = 16
 
 
 def _finite(text: str) -> float:
-    """A number Ada's Float'Value reads too: Python's inf and nan are not."""
-    v = float(text)
-    if not math.isfinite(v):
+    """A CSS <number> (parse_css_number); ValueError where it is none."""
+    v = parse_css_number(text)
+    if v is None:
         raise ValueError(text)
     return v
 
@@ -1830,6 +1866,144 @@ def parse_css_url_function(value: str) -> Optional[str]:
     return uri if css_text_fits(uri) else None
 
 
+def _paint_color_ada(text: str) -> Optional[str]:
+    """A <color> as Ada; `inherit` is a CSS-wide keyword, not a color."""
+    color = parse_color(text)
+    if color is None or (color.kind == "named" and color.name == "Inherit"):
+        return None
+    return generate_color_ada(color)
+
+
+def parse_paint(value: str) -> Optional[str]:
+    """The Paint_Id expression for a <paint> (SVG 2 §13.2), read as
+    Adi.CSS_Parser's Parse_Paint reads it: none | <color> | <url>
+    [none | <color>]? | context-fill | context-stroke."""
+    v = value.strip()
+    low = v.lower()
+    if low == "none":
+        return "No_Paint"
+    if low == "context-fill":
+        return "Context_Fill_Paint"
+    if low == "context-stroke":
+        return "Context_Stroke_Paint"
+    if low.startswith("url(") and len(low) > 4:
+        #  The url() ends at the first `)` outside a quoted string.
+        close = None
+        quote: Optional[str] = None
+        i = 4
+        while i < len(v):
+            ch = v[i]
+            if quote is not None:
+                if ch == "\\":
+                    i += 1
+                elif ch == quote:
+                    quote = None
+            elif ch in ('"', "'"):
+                quote = ch
+            elif ch == ")":
+                close = i
+                break
+            i += 1
+        if close is None:
+            return None
+        uri = parse_css_url_function(v[:close + 1])
+        if uri is None:
+            return None
+        ref = ada_string_literal(uri)
+        rest = v[close + 1:].strip()
+        if not rest:
+            return f"Paint_URL ({ref})"
+        if rest.lower() == "none":
+            return f"Paint_URL ({ref}, Fallback_None)"
+        color = _paint_color_ada(rest)
+        if color is None:
+            return None
+        return f"Paint_URL ({ref}, Fallback_Color, {color})"
+    color = _paint_color_ada(v)
+    return f"Paint ({color})" if color is not None else None
+
+
+def parse_alpha(value: str) -> Optional[float]:
+    """An <alpha-value>, a number or a percentage, clamped to [0, 1]
+    (SVG 2 §13.4.3)."""
+    v = value.strip()
+    try:
+        if len(v) > 1 and v.endswith("%"):
+            if v[-2].isspace():
+                return None
+            amount = _finite(v[:-1]) / 100.0
+        else:
+            amount = _finite(v)
+    except ValueError:
+        return None
+    return min(1.0, max(0.0, amount))
+
+
+def parse_svg_length(value: str, non_negative: bool) -> Optional[ParsedLength]:
+    """<length-percentage> | <number> (SVG 2 §13.5.3), a number in px.
+    A calc() is left to the renderer."""
+    length = parse_length(value)
+    if length is None:
+        return None
+    if non_negative and length.unit != "Calc" and length.amount < 0:
+        return None
+    return length
+
+
+#  Matches Adi.CSS_Styles.Max_Dash_Array_Length.
+MAX_DASH_ARRAY_LENGTH = 64
+
+
+def parse_dasharray(value: str) -> Optional[list[ParsedLength]]:
+    """none | [ [ <length-percentage> | <number> ]+ ]# (SVG 2 §13.5.6):
+    the empty list for none, None where invalid -- a negative value, a
+    comma not between two values, or more than MAX_DASH_ARRAY_LENGTH."""
+    v = value.strip()
+    if v.lower() == "none":
+        return []
+    values: list[ParsedLength] = []
+    comma = False
+    i = 0
+    n = len(v)
+    while i < n:
+        ch = v[i]
+        if ch in " \t\n\r":
+            i += 1
+        elif ch == ",":
+            if not values or comma:
+                return None
+            comma = True
+            i += 1
+        else:
+            start = i
+            depth = 0
+            while i < n and (depth > 0 or v[i] not in " \t\n\r,"):
+                if v[i] == "(":
+                    depth += 1
+                elif v[i] == ")" and depth > 0:
+                    depth -= 1
+                i += 1
+            if len(values) == MAX_DASH_ARRAY_LENGTH:
+                return None
+            length = parse_svg_length(v[start:i], non_negative=True)
+            if length is None:
+                return None
+            values.append(length)
+            comma = False
+    if not values or comma:
+        return None
+    return values
+
+
+def parse_miterlimit(value: str) -> Optional[float]:
+    """A <number> of at least one (CSS Fill and Stroke 3 §4.2.5)."""
+    try:
+        limit = _finite(value.strip())
+    except ValueError:
+        return None
+    return limit if limit >= 1.0 else None
+
+
 def split_css_whitespace_tokens(value: str) -> list[str]:
     """Split by whitespace outside quotes and parentheses."""
     tokens: list[str] = []
@@ -2204,11 +2378,7 @@ def merge_css_properties(target: dict[str, str], source: dict[str, str]) -> None
 
 
 def _is_float(value: str) -> bool:
-    try:
-        float(value)
-        return True
-    except ValueError:
-        return False
+    return parse_css_number(value) is not None
 
 
 def _is_int(value: str) -> bool:
@@ -2543,6 +2713,24 @@ def validate_property_value(property_name: str, value: str) -> bool:
         return _validate_border_or_outline_shorthand(value, OUTLINE_STYLE_MAP)
     if validator == "transition":
         return low == "none" or parse_transition(value) is not None
+    if validator == "paint":
+        return parse_paint(value) is not None
+    if validator == "alpha":
+        return parse_alpha(value) is not None
+    if validator == "svg-length":
+        return parse_svg_length(value, non_negative=False) is not None
+    if validator == "svg-length-non-negative":
+        return parse_svg_length(value, non_negative=True) is not None
+    if validator == "dasharray":
+        return parse_dasharray(value) is not None
+    if validator == "miterlimit":
+        return parse_miterlimit(value) is not None
+    if validator == "fill-rule":
+        return low in FILL_RULE_MAP
+    if validator == "stroke-linecap":
+        return low in STROKE_LINECAP_MAP
+    if validator == "stroke-linejoin":
+        return low in STROKE_LINEJOIN_MAP
     return False
 
 
@@ -3093,10 +3281,16 @@ def to_ada_identifier(name: str) -> str:
 
 
 def format_float(value: float) -> str:
-    """Format float for Ada"""
+    """Format float for Ada: a real literal, its exponent as Ada spells it."""
     if value == int(value):
         return f"{int(value)}.0"
-    return str(value)
+    text = repr(value)
+    if "e" in text:
+        mantissa, exponent = text.split("e")
+        if "." not in mantissa:
+            mantissa += ".0"
+        return f"{mantissa}E{exponent}"
+    return text
 
 
 def generate_length_ada(length: ParsedLength) -> str:
@@ -3319,6 +3513,17 @@ INITIAL_CLEARS: dict[str, list[str]] = {
     "outline-style": ["Clear (Prop_Outline_Style)"],
     "outline-offset": ["Clear (Prop_Outline_Offset)"],
     "transition": ["Clear (Prop_Transition)"],
+    "fill": ["Clear (Prop_Fill)"],
+    "stroke": ["Clear (Prop_Stroke)"],
+    "stroke-width": ["Clear (Prop_Stroke_Width)"],
+    "fill-opacity": ["Clear (Prop_Fill_Opacity)"],
+    "stroke-opacity": ["Clear (Prop_Stroke_Opacity)"],
+    "fill-rule": ["Clear (Prop_Fill_Rule)"],
+    "stroke-linecap": ["Clear (Prop_Stroke_Linecap)"],
+    "stroke-linejoin": ["Clear (Prop_Stroke_Linejoin)"],
+    "stroke-dasharray": ["Clear (Prop_Stroke_Dasharray)"],
+    "stroke-dashoffset": ["Clear (Prop_Stroke_Dashoffset)"],
+    "stroke-miterlimit": ["Clear (Prop_Stroke_Miterlimit)"],
 }
 
 
@@ -3508,6 +3713,17 @@ GENERATED_PROPERTY_NAMES = {
     "outline-offset",
     "outline",
     "transition",
+    "fill",
+    "stroke",
+    "stroke-width",
+    "fill-opacity",
+    "stroke-opacity",
+    "fill-rule",
+    "stroke-linecap",
+    "stroke-linejoin",
+    "stroke-dasharray",
+    "stroke-dashoffset",
+    "stroke-miterlimit",
 }
 
 
@@ -3974,6 +4190,49 @@ def generate_style_chain_ada(properties: dict[str, str]) -> list[str]:
         elif prop == "unicode-bidi":
             if value.lower() in UNICODE_BIDI_MAP:
                 ada_field = f"Unicode_Bidi ({UNICODE_BIDI_MAP[value.lower()]})"
+
+        # SVG painting
+        elif prop in ("fill", "stroke"):
+            paint = parse_paint(value)
+            if paint is not None:
+                ada_field = f"{'Fill' if prop == 'fill' else 'Stroke'} ({paint})"
+
+        elif prop in ("fill-opacity", "stroke-opacity"):
+            alpha = parse_alpha(value)
+            if alpha is not None:
+                setter = "Fill_Opacity" if prop == "fill-opacity" else "Stroke_Opacity"
+                ada_field = f"{setter} ({format_float(alpha)})"
+
+        elif prop in ("stroke-width", "stroke-dashoffset"):
+            length = parse_svg_length(value, non_negative=prop == "stroke-width")
+            if length is not None:
+                setter = "Stroke_Width" if prop == "stroke-width" else "Stroke_Dashoffset"
+                ada_field = f"{setter} ({generate_length_ada(length)})"
+
+        elif prop == "stroke-dasharray":
+            dashes = parse_dasharray(value)
+            if dashes == []:
+                ada_field = "Stroke_Dasharray (No_Dashes)"
+            elif dashes is not None:
+                listed = ", ".join(generate_length_ada(d) for d in dashes)
+                ada_field = f"Stroke_Dasharray (Dashes ([{listed}]))"
+
+        elif prop == "stroke-miterlimit":
+            limit = parse_miterlimit(value)
+            if limit is not None:
+                ada_field = f"Stroke_Miterlimit ({format_float(limit)})"
+
+        elif prop == "fill-rule":
+            if value.lower() in FILL_RULE_MAP:
+                ada_field = f"Fill_Rule ({FILL_RULE_MAP[value.lower()]})"
+
+        elif prop == "stroke-linecap":
+            if value.lower() in STROKE_LINECAP_MAP:
+                ada_field = f"Stroke_Linecap ({STROKE_LINECAP_MAP[value.lower()]})"
+
+        elif prop == "stroke-linejoin":
+            if value.lower() in STROKE_LINEJOIN_MAP:
+                ada_field = f"Stroke_Linejoin ({STROKE_LINEJOIN_MAP[value.lower()]})"
 
         # Text overflow
         elif prop == "text-overflow":

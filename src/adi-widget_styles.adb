@@ -1343,6 +1343,29 @@ package body Adi.Widget_Styles is
       return C;
    end Grid_Area;
 
+   function Fill (C : Composer; V : Paint_Id) return Composer is
+     (Set_Slot (C, Prop_Fill, Intern (V)));
+   function Stroke (C : Composer; V : Paint_Id) return Composer is
+     (Set_Slot (C, Prop_Stroke, Intern (V)));
+   function Stroke_Width (C : Composer; V : Length_Value) return Composer is
+     (Set_Slot (C, Prop_Stroke_Width, Intern (V)));
+   function Fill_Opacity (C : Composer; V : Opacity_Value) return Composer is
+     (Set_Slot (C, Prop_Fill_Opacity, Intern (V)));
+   function Stroke_Opacity (C : Composer; V : Opacity_Value) return Composer is
+     (Set_Slot (C, Prop_Stroke_Opacity, Intern (V)));
+   function Fill_Rule (C : Composer; V : Fill_Rule_Value) return Composer is
+     (Set_Slot (C, Prop_Fill_Rule, Intern (V)));
+   function Stroke_Linecap (C : Composer; V : Stroke_Linecap_Value) return Composer is
+     (Set_Slot (C, Prop_Stroke_Linecap, Intern (V)));
+   function Stroke_Linejoin (C : Composer; V : Stroke_Linejoin_Value) return Composer is
+     (Set_Slot (C, Prop_Stroke_Linejoin, Intern (V)));
+   function Stroke_Dasharray (C : Composer; V : Dash_Array_Id) return Composer is
+     (Set_Slot (C, Prop_Stroke_Dasharray, Intern (V)));
+   function Stroke_Dashoffset (C : Composer; V : Length_Value) return Composer is
+     (Set_Slot (C, Prop_Stroke_Dashoffset, Intern (V)));
+   function Stroke_Miterlimit (C : Composer; V : Miter_Limit_Value) return Composer is
+     (Set_Slot (C, Prop_Stroke_Miterlimit, Intern (V)));
+
    -------------------------------------------------
    -- Building
    -------------------------------------------------

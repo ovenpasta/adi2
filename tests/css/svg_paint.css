@@ -1,0 +1,37 @@
+/*  Corpus for css_svg_paint_test: both pipelines encode this file and
+    must agree. */
+
+.paint-colors {
+  fill: rgb(10, 20, 30);
+  stroke: currentColor;
+  stroke-width: 2.5;
+  fill-opacity: 50%;
+  stroke-opacity: 1.5;
+  fill-rule: evenodd;
+  stroke-linecap: round;
+  stroke-linejoin: bevel;
+  stroke-dasharray: 4, 2 1;
+  stroke-dashoffset: -3px;
+  stroke-miterlimit: 8;
+}
+
+.paint-urls {
+  fill: url(#grad) red;
+  stroke: url("#pattern") none;
+  stroke-width: 10%;
+  stroke-dasharray: none;
+}
+
+.paint-context {
+  fill: context-stroke;
+  stroke: context-fill;
+  stroke-width: 1em;
+  stroke-dasharray: 10% 2px;
+}
+
+.paint-initial {
+  fill: none;
+  stroke: url(#bare);
+  fill-opacity: initial;
+  stroke-miterlimit: initial;
+}

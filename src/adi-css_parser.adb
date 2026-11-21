@@ -552,12 +552,77 @@ package body Adi.CSS_Parser is
       return To_String (Result);
    end Strip_Comments;
 
+   --  A CSS <number> (CSS Syntax 3 §4.3.12): an optional sign, digits
+   --  with an optional fraction or a fraction alone, and an optional
+   --  exponent -- `.5` and `1e3`, not `5.`, `1_0` or `16#A#`, which
+   --  Float'Value would take. A magnitude no Float holds is refused.
    function Parse_Number (S : String; Value : out Float) return Boolean is
+      T          : constant String := Trimmed (S);
+      P          : Positive := T'First;
+      Int_Count  : Natural := 0;
+      Frac_Count : Natural := 0;
+
+      function Digit_At (I : Positive) return Boolean is
+        (I <= T'Last and then T (I) in '0' .. '9');
    begin
-      Value := Float'Value (Trimmed (S));
+      Value := 0.0;
+      if T'Length = 0 then
+         return False;
+      end if;
+      if T (P) in '+' | '-' then
+         P := P + 1;
+      end if;
+      while Digit_At (P) loop
+         P := P + 1;
+         Int_Count := Int_Count + 1;
+      end loop;
+      if P <= T'Last and then T (P) = '.' then
+         P := P + 1;
+         while Digit_At (P) loop
+            P := P + 1;
+            Frac_Count := Frac_Count + 1;
+         end loop;
+         if Frac_Count = 0 then
+            return False;
+         end if;
+      end if;
+      if Int_Count + Frac_Count = 0 then
+         return False;
+      end if;
+      if P <= T'Last and then T (P) in 'e' | 'E' then
+         P := P + 1;
+         if P <= T'Last and then T (P) in '+' | '-' then
+            P := P + 1;
+         end if;
+         if not Digit_At (P) then
+            return False;
+         end if;
+         while Digit_At (P) loop
+            P := P + 1;
+         end loop;
+      end if;
+      if P <= T'Last then
+         return False;
+      end if;
+
+      declare
+         --  Float'Value wants a digit before the point.
+         Image : Unbounded_String := To_Unbounded_String (T);
+      begin
+         if Int_Count = 0 then
+            Insert (Image, (if T (T'First) in '+' | '-' then 2 else 1), "0");
+         end if;
+         Value := Float'Value (To_String (Image));
+      end;
+      --  Float'Value reads an exponent past Float's range as infinite.
+      if not Value'Valid then
+         Value := 0.0;
+         return False;
+      end if;
       return True;
    exception
-      when others =>
+      when Constraint_Error =>
+         Value := 0.0;
          return False;
    end Parse_Number;
 
@@ -1690,6 +1755,211 @@ package body Adi.CSS_Parser is
 
       return False;
    end Parse_Color;
+
+   -------------------------------------------------
+   --  SVG painting values
+   -------------------------------------------------
+
+   --  <paint> = none | <color> | <url> [none | <color>]? | context-fill
+   --  | context-stroke (SVG 2 §13.2). `inherit` is a CSS-wide keyword,
+   --  not a <color>, so it is no fallback.
+   function Parse_Paint (Input : String; Id : out Paint_Id) return Boolean
+   with No_Inline;
+
+   --  <alpha-value>: a number, or a percentage of one, clamped to [0, 1]
+   --  (SVG 2 §13.4.3, CSS Color 4).
+   function Parse_Alpha (Input : String; A : out Opacity_Value) return Boolean;
+
+   --  <length-percentage> | <number> (SVG 2 §13.5.3): a number is a
+   --  length in px, one user unit, which Parse_Length reads it as.
+   --  Non_Negative refuses a value below zero; a calc() is left to the
+   --  renderer.
+   function Parse_SVG_Length
+     (Input        : String;
+      L            : out Length_Value;
+      Non_Negative : Boolean) return Boolean;
+
+   --  none | [ [ <length-percentage> | <number> ]+ ]# (SVG 2 §13.5.6):
+   --  values separated by white space and commas, a comma standing
+   --  between two values. A negative value, or more than
+   --  Max_Dash_Array_Length values, makes it invalid.
+   function Parse_Dash_Array
+     (Input : String; Id : out Dash_Array_Id) return Boolean
+   with No_Inline;
+
+   function Parse_Paint (Input : String; Id : out Paint_Id) return Boolean is
+      V  : constant String := Trimmed (Input);
+      LV : constant String := Lower (V);
+      C  : Color_Value;
+
+      function Paint_Color (Text : String) return Boolean is
+        (Parse_Color (Text, C)
+         and then not (C.Kind = Named and then C.Name = Inherit));
+   begin
+      Id := No_Paint;
+
+      if LV = "none" then
+         return True;
+      elsif LV = "context-fill" then
+         Id := Context_Fill_Paint;
+         return True;
+      elsif LV = "context-stroke" then
+         Id := Context_Stroke_Paint;
+         return True;
+      elsif LV'Length > 4 and then LV (LV'First .. LV'First + 3) = "url(" then
+         declare
+            --  The url() ends at the first `)` outside a quoted string.
+            Close : Natural := 0;
+            Quote : Character := ' ';
+            I     : Positive := V'First + 4;
+            URI   : Unbounded_String;
+         begin
+            while I <= V'Last loop
+               if Quote /= ' ' then
+                  if V (I) = '\' then
+                     I := I + 1;
+                  elsif V (I) = Quote then
+                     Quote := ' ';
+                  end if;
+               elsif V (I) in '"' | ''' then
+                  Quote := V (I);
+               elsif V (I) = ')' then
+                  Close := I;
+                  exit;
+               end if;
+               I := I + 1;
+            end loop;
+
+            if Close = 0
+              or else not Parse_URL_Function (V (V'First .. Close), URI)
+            then
+               return False;
+            end if;
+
+            declare
+               Rest : constant String := Trimmed (V (Close + 1 .. V'Last));
+            begin
+               if Rest'Length = 0 then
+                  Id := Paint_URL (To_String (URI));
+               elsif Lower (Rest) = "none" then
+                  Id := Paint_URL (To_String (URI), Fallback_None);
+               elsif Paint_Color (Rest) then
+                  Id := Paint_URL (To_String (URI), Fallback_Color, C);
+               else
+                  return False;
+               end if;
+               return True;
+            end;
+         end;
+      elsif Paint_Color (V) then
+         Id := Paint (C);
+         return True;
+      end if;
+      return False;
+   end Parse_Paint;
+
+   function Parse_Alpha (Input : String; A : out Opacity_Value) return Boolean is
+      V : constant String := Trimmed (Input);
+      F : Float;
+   begin
+      A := Opacity_Opaque;
+      if V'Length > 1 and then V (V'Last) = '%' then
+         if Is_Whitespace (V (V'Last - 1))
+           or else not Parse_Number (V (V'First .. V'Last - 1), F)
+         then
+            return False;
+         end if;
+         F := F / 100.0;
+      elsif not Parse_Number (V, F) then
+         return False;
+      end if;
+      A := Opacity_Value (Float'Max (0.0, Float'Min (1.0, F)));
+      return True;
+   end Parse_Alpha;
+
+   function Parse_SVG_Length
+     (Input        : String;
+      L            : out Length_Value;
+      Non_Negative : Boolean) return Boolean
+   is
+      P : Parsed_Length;
+   begin
+      L := Zero_Length;
+      if not Parse_Length (Input, P)
+        or else (Non_Negative and then P.Unit /= Calc and then P.Amount < 0.0)
+      then
+         return False;
+      end if;
+      L := To_Length (P);
+      return True;
+   end Parse_SVG_Length;
+
+   function Parse_Dash_Array
+     (Input : String; Id : out Dash_Array_Id) return Boolean
+   is
+      V       : constant String := Trimmed (Input);
+      Lengths : Dash_Lengths (1 .. Max_Dash_Array_Length);
+      Count   : Natural := 0;
+      --  A comma read since the last value: the next thing must be one.
+      Comma   : Boolean := False;
+      I       : Positive := V'First;
+   begin
+      Id := No_Dashes;
+      if Lower (V) = "none" then
+         return True;
+      end if;
+
+      while I <= V'Last loop
+         if Is_Whitespace (V (I)) then
+            I := I + 1;
+         elsif V (I) = ',' then
+            if Count = 0 or else Comma then
+               return False;
+            end if;
+            Comma := True;
+            I := I + 1;
+         else
+            declare
+               First : constant Positive := I;
+               Depth : Natural := 0;
+            begin
+               while I <= V'Last
+                 and then (Depth > 0
+                           or else not (Is_Whitespace (V (I))
+                                        or else V (I) = ','))
+               loop
+                  if V (I) = '(' then
+                     Depth := Depth + 1;
+                  elsif V (I) = ')' and then Depth > 0 then
+                     Depth := Depth - 1;
+                  end if;
+                  I := I + 1;
+               end loop;
+
+               if Count = Max_Dash_Array_Length then
+                  Report
+                    ("css: a stroke-dasharray of more than"
+                     & Natural'Image (Max_Dash_Array_Length)
+                     & " values is dropped");
+                  return False;
+               end if;
+               Count := Count + 1;
+               if not Parse_SVG_Length
+                 (V (First .. I - 1), Lengths (Count), Non_Negative => True)
+               then
+                  return False;
+               end if;
+               Comma := False;
+            end;
+         end if;
+      end loop;
+
+      if Count = 0 or else Comma then
+         return False;
+      end if;
+      Id := Dashes (Lengths (1 .. Count));
+      return True;
+   end Parse_Dash_Array;
 
    function Parse_Linear_Gradient
      (Input   : String;
@@ -2941,6 +3211,9 @@ package body Adi.CSS_Parser is
       D_Cursor,
       D_Direction,
       D_Display,
+      D_Fill,
+      D_Fill_Opacity,
+      D_Fill_Rule,
       D_Flex,
       D_Flex_Basis,
       D_Flex_Direction,
@@ -3011,6 +3284,14 @@ package body Adi.CSS_Parser is
       D_Position,
       D_Right,
       D_Row_Gap,
+      D_Stroke,
+      D_Stroke_Dasharray,
+      D_Stroke_Dashoffset,
+      D_Stroke_Linecap,
+      D_Stroke_Linejoin,
+      D_Stroke_Miterlimit,
+      D_Stroke_Opacity,
+      D_Stroke_Width,
       D_Text_Align,
       D_Text_Decoration,
       D_Text_Overflow,
@@ -3075,6 +3356,9 @@ package body Adi.CSS_Parser is
       ("cursor                    ", D_Cursor),
       ("direction                 ", D_Direction),
       ("display                   ", D_Display),
+      ("fill                      ", D_Fill),
+      ("fill-opacity              ", D_Fill_Opacity),
+      ("fill-rule                 ", D_Fill_Rule),
       ("flex                      ", D_Flex),
       ("flex-basis                ", D_Flex_Basis),
       ("flex-direction            ", D_Flex_Direction),
@@ -3153,6 +3437,14 @@ package body Adi.CSS_Parser is
       ("position                  ", D_Position),
       ("right                     ", D_Right),
       ("row-gap                   ", D_Row_Gap),
+      ("stroke                    ", D_Stroke),
+      ("stroke-dasharray          ", D_Stroke_Dasharray),
+      ("stroke-dashoffset         ", D_Stroke_Dashoffset),
+      ("stroke-linecap            ", D_Stroke_Linecap),
+      ("stroke-linejoin           ", D_Stroke_Linejoin),
+      ("stroke-miterlimit         ", D_Stroke_Miterlimit),
+      ("stroke-opacity            ", D_Stroke_Opacity),
+      ("stroke-width              ", D_Stroke_Width),
       ("text-align                ", D_Text_Align),
       ("text-decoration           ", D_Text_Decoration),
       ("text-overflow             ", D_Text_Overflow),
@@ -3364,6 +3656,9 @@ package body Adi.CSS_Parser is
         when D_Mask_Image      => Whole_Of (Prop_Mask_Image),
         when D_Mask_Size       => Whole_Of (Prop_Mask_Size),
         when D_Mask_Position   => Whole_Of (Prop_Mask_Position),
+        when D_Fill            => Whole_Of (Prop_Fill),
+        when D_Fill_Opacity    => Whole_Of (Prop_Fill_Opacity),
+        when D_Fill_Rule       => Whole_Of (Prop_Fill_Rule),
         when D_Flex            =>
            Whole_Of (Prop_Flex_Grow, Prop_Flex_Shrink, Prop_Flex_Basis),
         when D_Flex_Basis      => Whole_Of (Prop_Flex_Basis),
@@ -3445,6 +3740,14 @@ package body Adi.CSS_Parser is
 
         when D_Position        => Whole_Of (Prop_Position),
         when D_Right           => Whole_Of (Prop_Right),
+        when D_Stroke            => Whole_Of (Prop_Stroke),
+        when D_Stroke_Dasharray  => Whole_Of (Prop_Stroke_Dasharray),
+        when D_Stroke_Dashoffset => Whole_Of (Prop_Stroke_Dashoffset),
+        when D_Stroke_Linecap    => Whole_Of (Prop_Stroke_Linecap),
+        when D_Stroke_Linejoin   => Whole_Of (Prop_Stroke_Linejoin),
+        when D_Stroke_Miterlimit => Whole_Of (Prop_Stroke_Miterlimit),
+        when D_Stroke_Opacity    => Whole_Of (Prop_Stroke_Opacity),
+        when D_Stroke_Width      => Whole_Of (Prop_Stroke_Width),
         when D_Text_Align      => Whole_Of (Prop_Text_Align),
         when D_Text_Decoration => Whole_Of (Prop_Text_Decoration),
         when D_Text_Overflow   => Whole_Of (Prop_Text_Overflow),
@@ -4275,6 +4578,81 @@ package body Adi.CSS_Parser is
             Take (Prop_Opacity,
                   Intern (Opacity_Value
                             (Float'Max (0.0, Float'Min (1.0, F)))));
+         else
+            Bad_Value;
+         end if;
+      --  SVG painting (SVG 2 §13.4, §13.5).
+      elsif Key in D_Fill | D_Stroke then
+         declare
+            Paint_Val : Paint_Id;
+         begin
+            if Parse_Paint (V, Paint_Val) then
+               Take ((if Key = D_Fill then Prop_Fill else Prop_Stroke),
+                     Intern (Paint_Val));
+            else
+               Bad_Value;
+            end if;
+         end;
+      elsif Key in D_Fill_Opacity | D_Stroke_Opacity then
+         declare
+            Alpha : Opacity_Value;
+         begin
+            if Parse_Alpha (V, Alpha) then
+               Take ((if Key = D_Fill_Opacity then Prop_Fill_Opacity
+                      else Prop_Stroke_Opacity),
+                     Intern (Alpha));
+            else
+               Bad_Value;
+            end if;
+         end;
+      elsif Key in D_Stroke_Width | D_Stroke_Dashoffset then
+         declare
+            Len : Length_Value;
+         begin
+            --  A negative stroke-width is invalid (§13.5.3); an offset
+            --  may be negative.
+            if Parse_SVG_Length (V, Len, Non_Negative => Key = D_Stroke_Width) then
+               Take ((if Key = D_Stroke_Width then Prop_Stroke_Width
+                      else Prop_Stroke_Dashoffset),
+                     Intern (Len));
+            else
+               Bad_Value;
+            end if;
+         end;
+      elsif Key = D_Stroke_Dasharray then
+         declare
+            Dash_Val : Dash_Array_Id;
+         begin
+            if Parse_Dash_Array (V, Dash_Val) then
+               Take (Prop_Stroke_Dasharray, Intern (Dash_Val));
+            else
+               Bad_Value;
+            end if;
+         end;
+      elsif Key = D_Stroke_Miterlimit then
+         --  CSS Fill and Stroke 3 §4.2.5: below one is invalid.
+         if Parse_Number (V, F) and then F >= 1.0 and then F <= Float'Last then
+            Take (Prop_Stroke_Miterlimit, Intern (Miter_Limit_Value (F)));
+         else
+            Bad_Value;
+         end if;
+      elsif Key = D_Fill_Rule then
+         if LV = "nonzero" then Take (Prop_Fill_Rule, Intern (Fill_Nonzero));
+         elsif LV = "evenodd" then Take (Prop_Fill_Rule, Intern (Fill_Evenodd));
+         else
+            Bad_Value;
+         end if;
+      elsif Key = D_Stroke_Linecap then
+         if LV = "butt" then Take (Prop_Stroke_Linecap, Intern (Cap_Butt));
+         elsif LV = "round" then Take (Prop_Stroke_Linecap, Intern (Cap_Round));
+         elsif LV = "square" then Take (Prop_Stroke_Linecap, Intern (Cap_Square));
+         else
+            Bad_Value;
+         end if;
+      elsif Key = D_Stroke_Linejoin then
+         if LV = "miter" then Take (Prop_Stroke_Linejoin, Intern (Join_Miter));
+         elsif LV = "round" then Take (Prop_Stroke_Linejoin, Intern (Join_Round));
+         elsif LV = "bevel" then Take (Prop_Stroke_Linejoin, Intern (Join_Bevel));
          else
             Bad_Value;
          end if;

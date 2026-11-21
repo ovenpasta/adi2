@@ -115,6 +115,10 @@ begin
                  "a supports block that holds gives up its rules");
    Expect_Sheet ("@supports (display:frobnicate){a{b:c}}d{e:f}", Wide, "d{e:f}",
                  "one that does not is dropped");
+   Expect_Sheet ("@supports (fill:red) and (stroke-dasharray:4 2){a{b:c}}d{e:f}", Wide,
+                 "a{b:c}d{e:f}", "the SVG painting properties are supported");
+   Expect_Sheet ("@supports (stroke-miterlimit:0.5){a{b:c}}d{e:f}", Wide, "d{e:f}",
+                 "and their invalid values are not");
    Expect_Sheet ("@supports (display:grid){@media (max-width: 500px){p{x:1}}q{y:2}}", Narrow,
                  "p{x:1}q{y:2}", "@media inside @supports");
    Expect_Sheet ("@supports (display:grid){@media (max-width: 500px){p{x:1}}q{y:2}}", Wide,

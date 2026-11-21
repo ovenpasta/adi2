@@ -458,6 +458,41 @@ procedure Style_Composer_Test is
       Same (Style_Of.Unicode_Bidi (Bidi_Plaintext).Build,
             (Unicode_Bidi => Set (Bidi_Plaintext), others => <>),
             "unicode-bidi");
+      Same (Style_Of.Fill (Paint (C (Red))).Build,
+            (Fill => Set_Fill (Paint (C (Red))), others => <>), "fill");
+      Same (Style_Of.Stroke (Paint_URL ("#g", Fallback_None)).Build,
+            (Stroke => Set_Stroke (Paint_URL ("#g", Fallback_None)),
+             others => <>),
+            "stroke");
+      Same (Style_Of.Stroke_Width (Px (3.0)).Build,
+            (Stroke_Width => Set_Stroke_Width (Px (3.0)), others => <>),
+            "stroke-width");
+      Same (Style_Of.Fill_Opacity (0.25).Build,
+            (Fill_Opacity => Set_Fill_Opacity (0.25), others => <>),
+            "fill-opacity");
+      Same (Style_Of.Stroke_Opacity (0.75).Build,
+            (Stroke_Opacity => Set_Stroke_Opacity (0.75), others => <>),
+            "stroke-opacity");
+      Same (Style_Of.Fill_Rule (Fill_Evenodd).Build,
+            (Fill_Rule => Set (Fill_Evenodd), others => <>), "fill-rule");
+      Same (Style_Of.Stroke_Linecap (Cap_Square).Build,
+            (Stroke_Linecap => Set (Cap_Square), others => <>),
+            "stroke-linecap");
+      Same (Style_Of.Stroke_Linejoin (Join_Round).Build,
+            (Stroke_Linejoin => Set (Join_Round), others => <>),
+            "stroke-linejoin");
+      Same (Style_Of.Stroke_Dasharray (Dashes ([Px (4.0), Pct (2.0)])).Build,
+            (Stroke_Dasharray =>
+               Set_Stroke_Dasharray (Dashes ([Px (4.0), Pct (2.0)])),
+             others => <>),
+            "stroke-dasharray");
+      Same (Style_Of.Stroke_Dashoffset (Px (-2.0)).Build,
+            (Stroke_Dashoffset => Set_Stroke_Dashoffset (Px (-2.0)),
+             others => <>),
+            "stroke-dashoffset");
+      Same (Style_Of.Stroke_Miterlimit (2.5).Build,
+            (Stroke_Miterlimit => Set_Stroke_Miterlimit (2.5), others => <>),
+            "stroke-miterlimit");
       Same (Style_Of.Text_Overflow (Overflow_Ellipsis).Build,
             (Text_Overflow => Set (Overflow_Ellipsis), others => <>),
             "text-overflow");
@@ -649,6 +684,39 @@ procedure Style_Composer_Test is
       Same_Clear (Prop_Unicode_Bidi,
                   (Unicode_Bidi => Opt_Unicode_Bidi.Cleared, others => <>),
                   "unicode-bidi");
+      Same_Clear (Prop_Fill,
+                  (Fill => Opt_Fill.Cleared, others => <>),
+                  "fill");
+      Same_Clear (Prop_Stroke,
+                  (Stroke => Opt_Stroke.Cleared, others => <>),
+                  "stroke");
+      Same_Clear (Prop_Stroke_Width,
+                  (Stroke_Width => Opt_Stroke_Width.Cleared, others => <>),
+                  "stroke-width");
+      Same_Clear (Prop_Fill_Opacity,
+                  (Fill_Opacity => Opt_Fill_Opacity.Cleared, others => <>),
+                  "fill-opacity");
+      Same_Clear (Prop_Stroke_Opacity,
+                  (Stroke_Opacity => Opt_Stroke_Opacity.Cleared, others => <>),
+                  "stroke-opacity");
+      Same_Clear (Prop_Fill_Rule,
+                  (Fill_Rule => Opt_Fill_Rule.Cleared, others => <>),
+                  "fill-rule");
+      Same_Clear (Prop_Stroke_Linecap,
+                  (Stroke_Linecap => Opt_Stroke_Linecap.Cleared, others => <>),
+                  "stroke-linecap");
+      Same_Clear (Prop_Stroke_Linejoin,
+                  (Stroke_Linejoin => Opt_Stroke_Linejoin.Cleared, others => <>),
+                  "stroke-linejoin");
+      Same_Clear (Prop_Stroke_Dasharray,
+                  (Stroke_Dasharray => Opt_Stroke_Dasharray.Cleared, others => <>),
+                  "stroke-dasharray");
+      Same_Clear (Prop_Stroke_Dashoffset,
+                  (Stroke_Dashoffset => Opt_Stroke_Dashoffset.Cleared, others => <>),
+                  "stroke-dashoffset");
+      Same_Clear (Prop_Stroke_Miterlimit,
+                  (Stroke_Miterlimit => Opt_Stroke_Miterlimit.Cleared, others => <>),
+                  "stroke-miterlimit");
       Same_Clear (Prop_Text_Overflow,
                   (Text_Overflow => Opt_Text_Overflow.Cleared, others => <>),
                   "text-overflow");
@@ -1750,7 +1818,19 @@ procedure Style_Composer_Test is
         when Prop_Grid_Row_Span    => Intern (Grid_Row_Span_Value (2)),
         when Prop_Grid_Template_Areas => Intern (Grid_Areas ("a b")),
         when Prop_Grid_Area        => Intern (Grid_Area ("a")),
-        when Prop_Overflow         => Intern (Overflow_Hidden));
+        when Prop_Overflow         => Intern (Overflow_Hidden),
+        when Prop_Fill             => Intern (Paint (RGB (1, 2, 3))),
+        when Prop_Stroke           =>
+          Intern (Paint_URL ("#g", Fallback_Color, RGB (0, 0, 255))),
+        when Prop_Stroke_Width     => Intern (Px (2.5)),
+        when Prop_Fill_Opacity     => Intern (Opacity_Value'(0.25)),
+        when Prop_Stroke_Opacity   => Intern (Opacity_Value'(0.75)),
+        when Prop_Fill_Rule        => Intern (Fill_Evenodd),
+        when Prop_Stroke_Linecap   => Intern (Cap_Round),
+        when Prop_Stroke_Linejoin  => Intern (Join_Bevel),
+        when Prop_Stroke_Dasharray => Intern (Dashes ([Px (5.0), Px (1.0)])),
+        when Prop_Stroke_Dashoffset => Intern (Px (-3.0)),
+        when Prop_Stroke_Miterlimit => Intern (Miter_Limit_Value'(6.0)));
 
    --  The fields a property names. Every property names itself, and
    --  the shorthand names its two axes -- which is what makes it
@@ -1820,8 +1900,8 @@ procedure Style_Composer_Test is
          end if;
       end loop;
 
-      Assert (Composable = 76,
-              "all seventy-six properties compose, not"
+      Assert (Composable = 87,
+              "all eighty-seven properties compose, not"
               & Composable'Image);
 
       Assert (Opt_Grid_Tracks.Resolve

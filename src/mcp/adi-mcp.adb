@@ -126,6 +126,12 @@ package body Adi.MCP is
       Store ("gradients",
              Adi.CSS_Styles.Interned_Gradients,
              Adi.CSS_Styles.Interned_Gradient_Bytes);
+      Store ("paints",
+             Adi.CSS_Styles.Interned_Paints,
+             Adi.CSS_Styles.Interned_Paint_Bytes);
+      Store ("dash_arrays",
+             Adi.CSS_Styles.Interned_Dash_Arrays,
+             Adi.CSS_Styles.Interned_Dash_Array_Bytes);
       --  Its bytes are the registry and the set store, both fixed; the
       --  count is what an application's declarations move.
       Store ("widget_properties",

@@ -248,6 +248,10 @@ procedure Parser_Slots_Test is
      & " align-self: center; flex-grow: 1; flex-shrink: 2;"
      & " flex-basis: 10px; order: 3; grid-area: a;"
      & " grid-column: 2 / span 2; grid-row: 3 / span 3;"
+     & " fill: red; stroke: url(#g) blue; stroke-width: 2;"
+     & " fill-opacity: 0.5; stroke-opacity: 50%; fill-rule: evenodd;"
+     & " stroke-linecap: round; stroke-linejoin: bevel;"
+     & " stroke-dasharray: 4 2; stroke-dashoffset: 1; stroke-miterlimit: 8;"
      & " transition: 0.2s;";
 
    procedure Test_A_Rule_Filling_The_List is
@@ -457,6 +461,9 @@ procedure Parser_Slots_Test is
       D ("cursor: pointer", "cursor/0"),
       D ("direction: rtl", "direction/0"),
       D ("display: flex", "display/0"),
+      D ("fill: red", "fill/0"),
+      D ("fill-opacity: 0.5", "fill_opacity/0"),
+      D ("fill-rule: evenodd", "fill_rule/0"),
       D ("flex: 1", "flex_grow/0 flex_shrink/0 flex_basis/0"),
       D ("flex-basis: 10px", "flex_basis/0"),
       D ("flex-direction: column", "flex_direction/0"),
@@ -536,6 +543,14 @@ procedure Parser_Slots_Test is
       D ("position: absolute", "position/0"),
       D ("right: 1px", "right/0"),
       D ("row-gap: 1px", "gap/0"),
+      D ("stroke: none", "stroke/0"),
+      D ("stroke-dasharray: 1, 2", "stroke_dasharray/0"),
+      D ("stroke-dashoffset: -1px", "stroke_dashoffset/0"),
+      D ("stroke-linecap: square", "stroke_linecap/0"),
+      D ("stroke-linejoin: round", "stroke_linejoin/0"),
+      D ("stroke-miterlimit: 1", "stroke_miterlimit/0"),
+      D ("stroke-opacity: 1", "stroke_opacity/0"),
+      D ("stroke-width: 2px", "stroke_width/0"),
       D ("text-align: center", "text_align/0"),
       D ("text-decoration: underline", "text_decoration/0"),
       D ("text-overflow: ellipsis", "text_overflow/0"),
@@ -552,9 +567,9 @@ procedure Parser_Slots_Test is
    begin
       Section ("each declaration names the keys its name means");
 
-      Assert (Vocabulary'Length = 123,
+      Assert (Vocabulary'Length = 134,
               "the table covers the parser's whole vocabulary, not"
-              & Natural'Image (Vocabulary'Length) & " of 123");
+              & Natural'Image (Vocabulary'Length) & " of 134");
 
       for E of Vocabulary loop
          declare

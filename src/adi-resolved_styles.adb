@@ -164,6 +164,17 @@ package body Adi.Resolved_Styles is
       H := Mix (H, Hash_Type (S.Grid_Row_Span));
       H := Mix (H, Hash_Type (S.Grid_Area.Name));
       H := Mix (H, Hash_Type (S.Grid_Template_Areas.Template));
+      H := Mix (H, Hash_Type (S.Fill));
+      H := Mix (H, Hash_Type (S.Stroke));
+      H := Add (H, S.Stroke_Width);
+      H := Mix (H, Num (Float (S.Fill_Opacity)));
+      H := Mix (H, Num (Float (S.Stroke_Opacity)));
+      H := Mix (H, Fill_Rule_Value'Pos (S.Fill_Rule));
+      H := Mix (H, Stroke_Linecap_Value'Pos (S.Stroke_Linecap));
+      H := Mix (H, Stroke_Linejoin_Value'Pos (S.Stroke_Linejoin));
+      H := Mix (H, Hash_Type (S.Stroke_Dasharray));
+      H := Add (H, S.Stroke_Dashoffset);
+      H := Mix (H, Num (Float (S.Stroke_Miterlimit)));
       H := Add (H, S.Transition);
       return H;
    end Hash;

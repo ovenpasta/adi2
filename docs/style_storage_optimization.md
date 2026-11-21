@@ -50,7 +50,7 @@ the life of the process.
 of rule sets. What the store holds is a `Rule_Slots` value: the
 properties the rule set names and nothing else, one eight-byte slot each,
 in property order. A rule naming three properties is 24 bytes where the
-`Style_Rules` record is 1,192.
+`Style_Rules` record is 1,272.
 
 A slot is a `CSS_Property`, the part of it the slot carries, whether the
 slot sets or clears, and a `Value_Ref`. A property whose values cascade
@@ -59,14 +59,14 @@ one at a time carries a slot per value: the four edges of `border-width`,
 of `border-radius`, the two axes of `gap`, and the track list travelling
 with `grid-template-columns` as the second part of `Prop_Grid_Columns`.
 `overflow` carries none — a rule set holds it as its two axes.
-`Max_Rule_Slots` is the sum, 95, so a rule set naming the whole
+`Max_Rule_Slots` is the sum, 106, so a rule set naming the whole
 vocabulary fills the list exactly and no merge or inheritance pass
 composes past it. The sum does not fold at compile time, so
 `tests/src/style_property_table_test.adb` measures it through `Slots_Of`
 on a rule set naming every property.
 
 Three operations walk the list rather than the record, at the three
-properties a rule carries rather than seventy-four fields:
+properties a rule carries rather than eighty-seven fields:
 
 | | |
 |---|---|
@@ -166,13 +166,16 @@ Each store answers a count and a byte figure:
 | resolved styles | `Adi.Resolved_Styles.Entry_Count` | `Entry_Bytes` |
 | text | `Adi.CSS_Styles.Interned_Texts` | `Interned_Text_Bytes` |
 | gradients | `Adi.CSS_Styles.Interned_Gradients` | `Interned_Gradient_Bytes` |
+| paints | `Adi.CSS_Styles.Interned_Paints` | `Interned_Paint_Bytes` |
+| dash arrays | `Adi.CSS_Styles.Interned_Dash_Arrays` | `Interned_Dash_Array_Bytes` |
 | widget properties | `Adi.Widget_Properties.Set_Count` | `Store_Bytes` + `Name_Bytes` |
 
 MCP `perf_stats` answers all of them under `style_stores`, beside
 `resolved_cap` and `resolved_generation`. Only the resolved store evicts,
 so its count is read against the cap; every other count rises and never
 falls, and one that keeps climbing across a steady scene names the store
-something is feeding.
+something is feeding. The paint and dash-array stores stop at
+`Max_Paints` and `Max_Dash_Arrays`, past which a new value reads as none.
 
 ## What the layers hold to
 
@@ -195,7 +198,7 @@ reports and `tests/src/style_handle_test.adb` pins:
 
 | | bytes |
 |---|---|
-| `Style_Rules`, the aggregate | 1,192 |
+| `Style_Rules`, the aggregate | 1,272 |
 | a stored rule set, at the 3.15 properties a rule names | 25 |
 | `State_Rule` | 16 |
 | `Widget_Style` | 4 |
@@ -203,7 +206,7 @@ reports and `tests/src/style_handle_test.adb` pins:
 | `Part_Style` | 8 |
 | `Part_Style_Array` | 96 |
 | `Stylesheet_Metadata` | 112 |
-| `Resolved_Style` | 840 |
+| `Resolved_Style` | 976 |
 
 A widget's twelve part slots are 96 bytes, and every layer that stores or
 passes a style — a registered selector, a parsed selector, a stylesheet's
@@ -391,7 +394,7 @@ scattered through a sheet still merge onto one entry, and that
 
 ## Resolved Styles
 
-A `Resolved_Style` is 840 bytes of concrete values. `Adi.Resolved_Styles`
+A `Resolved_Style` is 976 bytes of concrete values. `Adi.Resolved_Styles`
 holds each distinct value once and answers with a `Resolved_Handle`;
 interning is canonical, so equal handles carry equal values and a handle
 comparison is a value comparison. A widget names its styles by handle:
@@ -400,7 +403,7 @@ pair per part across `Transitions`; each `Item` names two more.
 
 | | bytes |
 |---|---|
-| `Resolved_Style` | 840 |
+| `Resolved_Style` | 976 |
 | `Resolved_Handle` | 8 |
 | `Cached_Resolved`, twelve parts | 96 |
 | `Last_Target`, twelve parts | 96 |
@@ -415,7 +418,7 @@ a component out of it by name.
 `Get_Resolved_Part_Handle` answers the same question as a handle, for a
 caller that stores or compares the answer rather than reading a field out
 of it, and `Adi.Resolved_Styles.Ref` gives the value in place for a
-reader that would otherwise copy 840 bytes to reach one field.
+reader that would otherwise copy 976 bytes to reach one field.
 
 ### Storage and eviction
 
@@ -480,7 +483,7 @@ geometry. `tests/src/style_property_table_test.adb` pins the handle
 comparison against `Adi.CSS_Styles.Layout_Affecting_Diff` property by
 property.
 
-Twenty-three of the 76 properties stay outside the projection, so the layout
+Thirty-four of the 87 properties stay outside the projection, so the layout
 entries are a fraction of the style entries.
 
 ### Hashing a resolved style

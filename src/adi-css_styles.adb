@@ -1076,6 +1076,19 @@ package body Adi.CSS_Styles is
          Grid_Row_Span    => Opt_Grid_Row_Span.Resolve (S.Grid_Row_Span),
          Grid_Area        => Opt_Grid_Area.Resolve (S.Grid_Area),
 
+         -- SVG painting
+         Fill              => Opt_Fill.Resolve (S.Fill),
+         Stroke            => Opt_Stroke.Resolve (S.Stroke),
+         Stroke_Width      => Opt_Stroke_Width.Resolve (S.Stroke_Width),
+         Fill_Opacity      => Opt_Fill_Opacity.Resolve (S.Fill_Opacity),
+         Stroke_Opacity    => Opt_Stroke_Opacity.Resolve (S.Stroke_Opacity),
+         Fill_Rule         => Opt_Fill_Rule.Resolve (S.Fill_Rule),
+         Stroke_Linecap    => Opt_Stroke_Linecap.Resolve (S.Stroke_Linecap),
+         Stroke_Linejoin   => Opt_Stroke_Linejoin.Resolve (S.Stroke_Linejoin),
+         Stroke_Dasharray  => Opt_Stroke_Dasharray.Resolve (S.Stroke_Dasharray),
+         Stroke_Dashoffset => Opt_Stroke_Dashoffset.Resolve (S.Stroke_Dashoffset),
+         Stroke_Miterlimit => Opt_Stroke_Miterlimit.Resolve (S.Stroke_Miterlimit),
+
          -- Animation
          Transition       => Opt_Transition.Resolve (S.Transition)
       );
@@ -1187,6 +1200,17 @@ package body Adi.CSS_Styles is
          when Prop_Grid_Row_Span =>
             Target.Grid_Row_Span := Source.Grid_Row_Span;
          when Prop_Grid_Area => Target.Grid_Area := Source.Grid_Area;
+         when Prop_Fill => Target.Fill := Source.Fill;
+         when Prop_Stroke => Target.Stroke := Source.Stroke;
+         when Prop_Stroke_Width => Target.Stroke_Width := Source.Stroke_Width;
+         when Prop_Fill_Opacity => Target.Fill_Opacity := Source.Fill_Opacity;
+         when Prop_Stroke_Opacity => Target.Stroke_Opacity := Source.Stroke_Opacity;
+         when Prop_Fill_Rule => Target.Fill_Rule := Source.Fill_Rule;
+         when Prop_Stroke_Linecap => Target.Stroke_Linecap := Source.Stroke_Linecap;
+         when Prop_Stroke_Linejoin => Target.Stroke_Linejoin := Source.Stroke_Linejoin;
+         when Prop_Stroke_Dasharray => Target.Stroke_Dasharray := Source.Stroke_Dasharray;
+         when Prop_Stroke_Dashoffset => Target.Stroke_Dashoffset := Source.Stroke_Dashoffset;
+         when Prop_Stroke_Miterlimit => Target.Stroke_Miterlimit := Source.Stroke_Miterlimit;
          when Prop_Transition => Target.Transition := Source.Transition;
       end case;
    end Copy_Property;
@@ -1288,6 +1312,17 @@ package body Adi.CSS_Styles is
             return L.Grid_Column_Span /= R.Grid_Column_Span;
          when Prop_Grid_Row_Span => return L.Grid_Row_Span /= R.Grid_Row_Span;
          when Prop_Grid_Area => return L.Grid_Area /= R.Grid_Area;
+         when Prop_Fill => return L.Fill /= R.Fill;
+         when Prop_Stroke => return L.Stroke /= R.Stroke;
+         when Prop_Stroke_Width => return L.Stroke_Width /= R.Stroke_Width;
+         when Prop_Fill_Opacity => return L.Fill_Opacity /= R.Fill_Opacity;
+         when Prop_Stroke_Opacity => return L.Stroke_Opacity /= R.Stroke_Opacity;
+         when Prop_Fill_Rule => return L.Fill_Rule /= R.Fill_Rule;
+         when Prop_Stroke_Linecap => return L.Stroke_Linecap /= R.Stroke_Linecap;
+         when Prop_Stroke_Linejoin => return L.Stroke_Linejoin /= R.Stroke_Linejoin;
+         when Prop_Stroke_Dasharray => return L.Stroke_Dasharray /= R.Stroke_Dasharray;
+         when Prop_Stroke_Dashoffset => return L.Stroke_Dashoffset /= R.Stroke_Dashoffset;
+         when Prop_Stroke_Miterlimit => return L.Stroke_Miterlimit /= R.Stroke_Miterlimit;
          when Prop_Transition => return L.Transition /= R.Transition;
       end case;
    end Property_Differs;
@@ -1485,6 +1520,15 @@ package body Adi.CSS_Styles is
          return Result;
       end Add;
 
+      function Add (H : Digest; P : Paint_Value) return Digest is
+        (case P.Kind is
+            when Paint_Color => Add (Mix (H, 43), P.Color),
+            when Paint_URL   =>
+              Add (Mix (Mix (Mix (H, 44), Digest (P.Reference)),
+                        Paint_Fallback'Pos (P.Fallback)),
+                   P.Fallback_Color),
+            when others      => Mix (H, 45 + Paint_Kind'Pos (P.Kind)));
+
    end Value_Hash;
 
    use Value_Hash;
@@ -1503,6 +1547,8 @@ package body Adi.CSS_Styles is
         return Value_Hash.Digest;
    package Value_Store is
       function Intern (V : Value_Type) return Positive;
+      --  The index V is held at, zero if it is not.
+      function Find (V : Value_Type) return Natural;
       function Get (I : Positive) return Value_Type;
       function Count return Natural;
       function Bytes return Natural;
@@ -1535,6 +1581,20 @@ package body Adi.CSS_Styles is
         (Count * Value_Type'Max_Size_In_Storage_Elements);
 
       function Get (I : Positive) return Value_Type is (Store.Element (I));
+
+      function Find (V : Value_Type) return Natural is
+         Bucket : constant Index_Maps.Cursor :=
+           By_Digest.Find (Digest (Value_Hash.Seed, V));
+      begin
+         if Index_Maps.Has_Element (Bucket) then
+            for I of Index_Maps.Element (Bucket) loop
+               if Store.Element (I) = V then
+                  return I;
+               end if;
+            end loop;
+         end if;
+         return 0;
+      end Find;
 
       function Intern (V : Value_Type) return Positive is
          Key    : constant Ada.Containers.Hash_Type :=
@@ -1625,6 +1685,189 @@ package body Adi.CSS_Styles is
    --  grid-template-columns.
    package Margin_Values is new Value_Store (Margin_Value, Value_Hash.Add);
    package Track_Values is new Value_Store (Grid_Track_List, Value_Hash.Add);
+
+   -------------------------------------------------
+   -- Paints
+   -------------------------------------------------
+
+   --  A Paint_Id is the store index less one, so the four constants
+   --  name the four entries interned first, below.
+   package Paint_Values is new Value_Store (Paint_Value, Value_Hash.Add);
+
+   --  A url paint's fallback color is black unless it is read, so equal
+   --  paints are one entry however they were spelt.
+   function Intern_Paint (V : Paint_Value) return Paint_Id is
+      Canonical : constant Paint_Value :=
+        (if V.Kind = Paint_URL and then V.Fallback /= Fallback_Color
+         then (Kind           => Paint_URL,
+               Reference      => V.Reference,
+               Fallback       => V.Fallback,
+               Fallback_Color => C (Black))
+         else V);
+      Held : constant Natural := Paint_Values.Find (Canonical);
+   begin
+      if Held /= 0 then
+         return Paint_Id (Held - 1);
+      elsif Paint_Values.Count >= Max_Paints then
+         Adi.Log.Warning
+           ("CSS paint store holds" & Natural'Image (Max_Paints)
+            & " paints; a new one is dropped and reads as none");
+         return No_Paint;
+      end if;
+      return Paint_Id (Paint_Values.Intern (Canonical) - 1);
+   end Intern_Paint;
+
+   function Paint_Of (Id : Paint_Id) return Paint_Value is
+     (if Natural (Id) < Paint_Values.Count
+      then Paint_Values.Get (Natural (Id) + 1)
+      else (Kind => Paint_None));
+
+   function Paint_URL
+     (Reference : String;
+      Fallback  : Paint_Fallback := No_Fallback;
+      Color     : Color_Value    := C (Black)) return Paint_Id is
+     (Intern_Paint
+        ((Kind           => Paint_URL,
+          Reference      => Intern_Text (Reference),
+          Fallback       => Fallback,
+          Fallback_Color => Color)));
+
+   function Interned_Paints return Natural is (Paint_Values.Count);
+   function Interned_Paint_Bytes return Natural is (Paint_Values.Bytes);
+
+   function Seed_Paints return Boolean is
+     (Intern_Paint ((Kind => Paint_None)) = No_Paint
+      and then Intern_Paint ((Kind => Paint_Color, Color => C (Black)))
+                 = Black_Paint
+      and then Intern_Paint ((Kind => Paint_Context_Fill))
+                 = Context_Fill_Paint
+      and then Intern_Paint ((Kind => Paint_Context_Stroke))
+                 = Context_Stroke_Paint);
+
+   Paints_Seeded : constant Boolean := Seed_Paints;
+   pragma Assert (Paints_Seeded);
+
+   -------------------------------------------------
+   -- Dash arrays
+   -------------------------------------------------
+
+   --  One length blob and one span per list, grouped by digest like a
+   --  value store. Id N is span N; No_Dashes, the empty list, has none.
+   type Dash_Span is record
+      First : Positive := 1;
+      Count : Natural  := 0;
+   end record;
+
+   package Dash_Length_Vectors is new Ada.Containers.Vectors
+     (Positive, Length_Value);
+   package Dash_Span_Vectors is new Ada.Containers.Vectors
+     (Positive, Dash_Span);
+   package Dash_Id_Vectors is new Ada.Containers.Vectors
+     (Positive, Dash_Array_Id);
+
+   function Dash_Digest (H : Ada.Containers.Hash_Type)
+     return Ada.Containers.Hash_Type is (H);
+
+   package Dash_Index_Maps is new Ada.Containers.Hashed_Maps
+     (Key_Type        => Ada.Containers.Hash_Type,
+      Element_Type    => Dash_Id_Vectors.Vector,
+      Hash            => Dash_Digest,
+      Equivalent_Keys => Ada.Containers."=",
+      "="             => Dash_Id_Vectors."=");
+
+   Dash_Lengths_Held : Dash_Length_Vectors.Vector;
+   Dash_Spans        : Dash_Span_Vectors.Vector;
+   Dash_Index        : Dash_Index_Maps.Map;
+
+   function Dash_Count (Id : Dash_Array_Id) return Natural is
+     (if Id = No_Dashes or else Natural (Id) > Dash_Spans.Last_Index then 0
+      else Dash_Spans.Element (Positive (Id)).Count);
+
+   function Dash_At (Id : Dash_Array_Id; I : Positive) return Length_Value is
+     (Dash_Lengths_Held.Element
+        (Dash_Spans.Element (Positive (Id)).First + I - 1));
+
+   function Holds (Id : Dash_Array_Id; Lengths : Dash_Lengths)
+     return Boolean is
+     (Dash_Count (Id) = Lengths'Length
+      and then (for all K in Lengths'Range =>
+                  Dash_At (Id, K - Lengths'First + 1) = Lengths (K)));
+
+   function Dashes (Lengths : Dash_Lengths) return Dash_Array_Id is
+      use Dash_Index_Maps;
+      Key : Digest := Mix (Seed, Digest (Lengths'Length));
+   begin
+      if Lengths'Length = 0 then
+         return No_Dashes;
+      end if;
+
+      for L of Lengths loop
+         Key := Add (Key, L);
+      end loop;
+
+      declare
+         Bucket : constant Cursor := Dash_Index.Find (Key);
+      begin
+         if Has_Element (Bucket) then
+            for Id of Element (Bucket) loop
+               if Holds (Id, Lengths) then
+                  return Id;
+               end if;
+            end loop;
+         end if;
+
+         if Dash_Spans.Last_Index >= Max_Dash_Arrays then
+            Adi.Log.Warning
+              ("CSS dash-array store holds" & Natural'Image (Max_Dash_Arrays)
+               & " lists; a new one is dropped and reads as none");
+            return No_Dashes;
+         end if;
+
+         for L of Lengths loop
+            Dash_Lengths_Held.Append (L);
+         end loop;
+         Dash_Spans.Append
+           (Dash_Span'(First => Dash_Lengths_Held.Last_Index - Lengths'Length + 1,
+             Count => Lengths'Length));
+
+         declare
+            Fresh_Id : constant Dash_Array_Id :=
+              Dash_Array_Id (Dash_Spans.Last_Index);
+         begin
+            if Has_Element (Bucket) then
+               Dash_Index.Reference (Bucket).Append (Fresh_Id);
+            else
+               declare
+                  Fresh : Dash_Id_Vectors.Vector;
+               begin
+                  Fresh.Append (Fresh_Id);
+                  Dash_Index.Insert (Key, Fresh);
+               end;
+            end if;
+            return Fresh_Id;
+         end;
+      end;
+   end Dashes;
+
+   function Interned_Dash_Arrays return Natural is (Dash_Spans.Last_Index);
+
+   function Interned_Dash_Array_Bytes return Natural is
+      Link  : constant Natural := Standard'Address_Size / 8;
+      Bytes : Natural :=
+        Natural (Dash_Lengths_Held.Capacity)
+          * Length_Value'Max_Size_In_Storage_Elements
+        + Natural (Dash_Spans.Capacity)
+          * Dash_Span'Max_Size_In_Storage_Elements
+        + Natural (Dash_Index.Capacity) * Link;
+   begin
+      for Ids of Dash_Index loop
+         Bytes := Bytes
+           + Ada.Containers.Hash_Type'Max_Size_In_Storage_Elements
+           + Dash_Id_Vectors.Vector'Max_Size_In_Storage_Elements + Link
+           + Natural (Ids.Capacity) * Dash_Array_Id'Max_Size_In_Storage_Elements;
+      end loop;
+      return Bytes;
+   end Interned_Dash_Array_Bytes;
 
    function Interned_Values return Natural is
      (Color_Values.Count + Length_Values.Count + Size_Values.Count
@@ -2063,6 +2306,41 @@ package body Adi.CSS_Styles is
      ((Name => CSS_Text_Id (Payload (R))));
 
    ---------------------------------------------------------------------
+   --  SVG painting. A paint and a dash list are handles into their own
+   --  stores, each a Natural; the miter limit is a float.
+   ---------------------------------------------------------------------
+
+   function Intern (V : Paint_Id) return Value_Ref is
+     (Immediate (Natural (V)));
+   function Paint_Id_Of (R : Value_Ref) return Paint_Id is
+     (Paint_Id (Payload (R)));
+
+   function Intern (V : Dash_Array_Id) return Value_Ref is
+     (Immediate (Natural (V)));
+   function Dash_Array_Of (R : Value_Ref) return Dash_Array_Id is
+     (Dash_Array_Id (Payload (R)));
+
+   function Intern (V : Fill_Rule_Value) return Value_Ref is
+     (Immediate (Fill_Rule_Value'Pos (V)));
+   function Fill_Rule_Of (R : Value_Ref) return Fill_Rule_Value is
+     (Fill_Rule_Value'Val (Payload (R)));
+
+   function Intern (V : Stroke_Linecap_Value) return Value_Ref is
+     (Immediate (Stroke_Linecap_Value'Pos (V)));
+   function Stroke_Linecap_Of (R : Value_Ref) return Stroke_Linecap_Value is
+     (Stroke_Linecap_Value'Val (Payload (R)));
+
+   function Intern (V : Stroke_Linejoin_Value) return Value_Ref is
+     (Immediate (Stroke_Linejoin_Value'Pos (V)));
+   function Stroke_Linejoin_Of (R : Value_Ref) return Stroke_Linejoin_Value is
+     (Stroke_Linejoin_Value'Val (Payload (R)));
+
+   function Intern (V : Miter_Limit_Value) return Value_Ref is
+     (Intern_Float (Float (V)));
+   function Miter_Limit_Of (R : Value_Ref) return Miter_Limit_Value is
+     (Miter_Limit_Value (Float_Of (R)));
+
+   ---------------------------------------------------------------------
    --  What a slot carries where a chain step carries the whole group:
    --  one margin side, one border-style edge, and the track list.
    ---------------------------------------------------------------------
@@ -2258,6 +2536,28 @@ package body Adi.CSS_Styles is
             --  The shorthand owns no field and is both axes, so one
             --  slot naming it moves both together.
             Set_Overflow_Shorthand (S, Overflow_Of (R));
+         when Prop_Fill =>
+            S.Fill := Set_Fill (Paint_Id_Of (R));
+         when Prop_Stroke =>
+            S.Stroke := Set_Stroke (Paint_Id_Of (R));
+         when Prop_Stroke_Width =>
+            S.Stroke_Width := Set_Stroke_Width (Length_Of (R));
+         when Prop_Fill_Opacity =>
+            S.Fill_Opacity := Set_Fill_Opacity (Opacity_Of (R));
+         when Prop_Stroke_Opacity =>
+            S.Stroke_Opacity := Set_Stroke_Opacity (Opacity_Of (R));
+         when Prop_Fill_Rule =>
+            S.Fill_Rule := Set (Fill_Rule_Of (R));
+         when Prop_Stroke_Linecap =>
+            S.Stroke_Linecap := Set (Stroke_Linecap_Of (R));
+         when Prop_Stroke_Linejoin =>
+            S.Stroke_Linejoin := Set (Stroke_Linejoin_Of (R));
+         when Prop_Stroke_Dasharray =>
+            S.Stroke_Dasharray := Set_Stroke_Dasharray (Dash_Array_Of (R));
+         when Prop_Stroke_Dashoffset =>
+            S.Stroke_Dashoffset := Set_Stroke_Dashoffset (Length_Of (R));
+         when Prop_Stroke_Miterlimit =>
+            S.Stroke_Miterlimit := Set_Stroke_Miterlimit (Miter_Limit_Of (R));
       end case;
    end Apply_Property;
 
@@ -2364,6 +2664,28 @@ package body Adi.CSS_Styles is
          when Prop_Overflow =>
             S.Overflow_X := Opt_Overflow.Cleared;
             S.Overflow_Y := Opt_Overflow.Cleared;
+         when Prop_Fill =>
+            S.Fill := Opt_Fill.Cleared;
+         when Prop_Stroke =>
+            S.Stroke := Opt_Stroke.Cleared;
+         when Prop_Stroke_Width =>
+            S.Stroke_Width := Opt_Stroke_Width.Cleared;
+         when Prop_Fill_Opacity =>
+            S.Fill_Opacity := Opt_Fill_Opacity.Cleared;
+         when Prop_Stroke_Opacity =>
+            S.Stroke_Opacity := Opt_Stroke_Opacity.Cleared;
+         when Prop_Fill_Rule =>
+            S.Fill_Rule := Opt_Fill_Rule.Cleared;
+         when Prop_Stroke_Linecap =>
+            S.Stroke_Linecap := Opt_Stroke_Linecap.Cleared;
+         when Prop_Stroke_Linejoin =>
+            S.Stroke_Linejoin := Opt_Stroke_Linejoin.Cleared;
+         when Prop_Stroke_Dasharray =>
+            S.Stroke_Dasharray := Opt_Stroke_Dasharray.Cleared;
+         when Prop_Stroke_Dashoffset =>
+            S.Stroke_Dashoffset := Opt_Stroke_Dashoffset.Cleared;
+         when Prop_Stroke_Miterlimit =>
+            S.Stroke_Miterlimit := Opt_Stroke_Miterlimit.Cleared;
       end case;
    end Clear_Property;
 
@@ -3037,6 +3359,72 @@ package body Adi.CSS_Styles is
                if Opt_Grid_Area.Is_Set (S.Grid_Area) then
                   Emit (P, First_Part, Intern (S.Grid_Area.Value));
                elsif Opt_Grid_Area.Is_None (S.Grid_Area) then
+                  Wipe (P, First_Part);
+               end if;
+            when Prop_Fill =>
+               if Opt_Fill.Is_Set (S.Fill) then
+                  Emit (P, First_Part, Intern (S.Fill.Value));
+               elsif Opt_Fill.Is_None (S.Fill) then
+                  Wipe (P, First_Part);
+               end if;
+            when Prop_Stroke =>
+               if Opt_Stroke.Is_Set (S.Stroke) then
+                  Emit (P, First_Part, Intern (S.Stroke.Value));
+               elsif Opt_Stroke.Is_None (S.Stroke) then
+                  Wipe (P, First_Part);
+               end if;
+            when Prop_Stroke_Width =>
+               if Opt_Stroke_Width.Is_Set (S.Stroke_Width) then
+                  Emit (P, First_Part, Intern (S.Stroke_Width.Value));
+               elsif Opt_Stroke_Width.Is_None (S.Stroke_Width) then
+                  Wipe (P, First_Part);
+               end if;
+            when Prop_Fill_Opacity =>
+               if Opt_Fill_Opacity.Is_Set (S.Fill_Opacity) then
+                  Emit (P, First_Part, Intern (S.Fill_Opacity.Value));
+               elsif Opt_Fill_Opacity.Is_None (S.Fill_Opacity) then
+                  Wipe (P, First_Part);
+               end if;
+            when Prop_Stroke_Opacity =>
+               if Opt_Stroke_Opacity.Is_Set (S.Stroke_Opacity) then
+                  Emit (P, First_Part, Intern (S.Stroke_Opacity.Value));
+               elsif Opt_Stroke_Opacity.Is_None (S.Stroke_Opacity) then
+                  Wipe (P, First_Part);
+               end if;
+            when Prop_Fill_Rule =>
+               if Opt_Fill_Rule.Is_Set (S.Fill_Rule) then
+                  Emit (P, First_Part, Intern (S.Fill_Rule.Value));
+               elsif Opt_Fill_Rule.Is_None (S.Fill_Rule) then
+                  Wipe (P, First_Part);
+               end if;
+            when Prop_Stroke_Linecap =>
+               if Opt_Stroke_Linecap.Is_Set (S.Stroke_Linecap) then
+                  Emit (P, First_Part, Intern (S.Stroke_Linecap.Value));
+               elsif Opt_Stroke_Linecap.Is_None (S.Stroke_Linecap) then
+                  Wipe (P, First_Part);
+               end if;
+            when Prop_Stroke_Linejoin =>
+               if Opt_Stroke_Linejoin.Is_Set (S.Stroke_Linejoin) then
+                  Emit (P, First_Part, Intern (S.Stroke_Linejoin.Value));
+               elsif Opt_Stroke_Linejoin.Is_None (S.Stroke_Linejoin) then
+                  Wipe (P, First_Part);
+               end if;
+            when Prop_Stroke_Dasharray =>
+               if Opt_Stroke_Dasharray.Is_Set (S.Stroke_Dasharray) then
+                  Emit (P, First_Part, Intern (S.Stroke_Dasharray.Value));
+               elsif Opt_Stroke_Dasharray.Is_None (S.Stroke_Dasharray) then
+                  Wipe (P, First_Part);
+               end if;
+            when Prop_Stroke_Dashoffset =>
+               if Opt_Stroke_Dashoffset.Is_Set (S.Stroke_Dashoffset) then
+                  Emit (P, First_Part, Intern (S.Stroke_Dashoffset.Value));
+               elsif Opt_Stroke_Dashoffset.Is_None (S.Stroke_Dashoffset) then
+                  Wipe (P, First_Part);
+               end if;
+            when Prop_Stroke_Miterlimit =>
+               if Opt_Stroke_Miterlimit.Is_Set (S.Stroke_Miterlimit) then
+                  Emit (P, First_Part, Intern (S.Stroke_Miterlimit.Value));
+               elsif Opt_Stroke_Miterlimit.Is_None (S.Stroke_Miterlimit) then
                   Wipe (P, First_Part);
                end if;
             when Prop_Transition =>

@@ -961,6 +961,141 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
      Object_Position (Pct (0.0), Pct (0.0));
 
    -------------------------------------------------
+   -- SVG painting (SVG 2 §13, CSS Fill and Stroke 3)
+   -------------------------------------------------
+
+   --  All eleven inherit. They are parsed and resolved for every sheet;
+   --  nothing draws them yet.
+
+   --  <paint> = none | <color> | <url> [none | <color>]? | context-fill
+   --  | context-stroke (SVG 2 §13.2). currentColor is a <color>,
+   --  C (Current_Color), and stays the keyword: a renderer takes it from
+   --  the element's own `color`. A url() holds its reference as written;
+   --  the renderer resolves it, and takes the fallback when it names no
+   --  paint server.
+   type Paint_Kind is
+     (Paint_None, Paint_Color, Paint_URL,
+      Paint_Context_Fill, Paint_Context_Stroke);
+
+   --  What follows a url(): nothing (no paint where the reference is
+   --  invalid, SVG 2 §13.2), `none`, or a color.
+   type Paint_Fallback is (No_Fallback, Fallback_None, Fallback_Color);
+
+   type Paint_Value (Kind : Paint_Kind := Paint_None) is record
+      case Kind is
+         when Paint_Color =>
+            Color : Color_Value := C (Black);
+         when Paint_URL =>
+            Reference      : CSS_Text_Id    := No_CSS_Text;
+            Fallback       : Paint_Fallback := No_Fallback;
+            --  Read where Fallback is Fallback_Color, black otherwise.
+            Fallback_Color : Color_Value    := C (Black);
+         when Paint_None | Paint_Context_Fill | Paint_Context_Stroke =>
+            null;
+      end case;
+   end record;
+
+   --  A paint as a handle into a store the body holds: one entry per
+   --  distinct paint, never released, so equal handles are equal paints
+   --  and a style carries four bytes. The four constants are entries the
+   --  store starts with. Past Max_Paints entries a new paint is refused.
+   type Paint_Id is new Natural;
+
+   No_Paint             : constant Paint_Id := 0;
+   Black_Paint          : constant Paint_Id := 1;
+   Context_Fill_Paint   : constant Paint_Id := 2;
+   Context_Stroke_Paint : constant Paint_Id := 3;
+
+   --  Limits. Listed in docs/limits.md.
+
+   --  Paints the store holds, the four it starts with among them: 1 MB
+   --  of values, some 4 MB with the vector's spare capacity and the
+   --  index. A new paint past it answers No_Paint and
+   --  reports through Adi.Log; a paint already held is still found.
+   Max_Paints : constant := 32_768;
+
+   function Intern_Paint (V : Paint_Value) return Paint_Id;
+   function Paint_Of (Id : Paint_Id) return Paint_Value;
+
+   function Paint (Color : Color_Value) return Paint_Id is
+     (Intern_Paint ((Kind => Paint_Color, Color => Color)));
+
+   --  url(Reference) with its fallback; Color is read only where
+   --  Fallback is Fallback_Color.
+   function Paint_URL
+     (Reference : String;
+      Fallback  : Paint_Fallback := No_Fallback;
+      Color     : Color_Value    := C (Black)) return Paint_Id
+   with Pre => Reference'Length <= Max_CSS_Text_Length;
+
+   --  The paint drawn for a computed one. context-fill and
+   --  context-stroke compute to themselves and inherit as keywords; they
+   --  are used as the context element's paint, and with no context
+   --  element as none (SVG 2 §13.2). Nothing supplies a context element
+   --  yet (markers, `use`), so both are used as No_Paint.
+   function Used_Paint (Id : Paint_Id) return Paint_Id is
+     (if Id in Context_Fill_Paint | Context_Stroke_Paint then No_Paint
+      else Id);
+
+   function Interned_Paints return Natural;
+   function Interned_Paint_Bytes return Natural;
+
+   --  stroke-dasharray: none, or a list of lengths (SVG 2 §13.5.6), as
+   --  a handle into a store of lists the body holds, on the terms of
+   --  Paint_Id; past Max_Dash_Arrays lists a new one is refused. A
+   --  unitless number is a length in px, one user unit. The
+   --  list stays as written: an odd count is repeated, and an all-zero
+   --  list read as none, by whoever draws it.
+   type Dash_Array_Id is new Natural;
+
+   No_Dashes : constant Dash_Array_Id := 0;
+
+   type Dash_Lengths is array (Positive range <>) of Length_Value;
+
+   --  Limits. Listed in docs/limits.md.
+
+   --  Lengths one stroke-dasharray holds. Adi.CSS_Parser drops a longer
+   --  declaration and reports it, and tools/css_to_ada.py refuses it.
+   Max_Dash_Array_Length : constant := 64;
+
+   --  Lists the store holds: at most 4 MB of lengths before the
+   --  vector's spare capacity, and their spans and index. A new list past it answers No_Dashes and reports through
+   --  Adi.Log; a list already held is still found.
+   Max_Dash_Arrays : constant := 8_192;
+
+   --  An empty list is No_Dashes.
+   function Dashes (Lengths : Dash_Lengths) return Dash_Array_Id
+   with Pre => Lengths'Length <= Max_Dash_Array_Length;
+
+   function Dash_Count (Id : Dash_Array_Id) return Natural;
+   function Dash_At (Id : Dash_Array_Id; I : Positive) return Length_Value
+   with Pre => I <= Dash_Count (Id);
+
+   --  Lists held, and the storage their containers hold: the capacity of
+   --  the length and span vectors, and the index's buckets, nodes and id
+   --  vectors. Allocator headers are not in it.
+   function Interned_Dash_Arrays return Natural;
+   function Interned_Dash_Array_Bytes return Natural;
+
+   type Fill_Rule_Value is (Fill_Nonzero, Fill_Evenodd);
+   type Stroke_Linecap_Value is (Cap_Butt, Cap_Round, Cap_Square);
+   type Stroke_Linejoin_Value is (Join_Miter, Join_Round, Join_Bevel);
+
+   --  CSS Fill and Stroke 3 §4.2.5: a value below one is invalid.
+   type Miter_Limit_Value is new Float range 1.0 .. Float'Last;
+
+   Default_Fill              : constant Paint_Id := Black_Paint;
+   Default_Stroke            : constant Paint_Id := No_Paint;
+   Default_Stroke_Width      : constant Length_Value := Px (1);
+   Default_Paint_Opacity     : constant Opacity_Value := Opacity_Opaque;
+   Default_Fill_Rule         : constant Fill_Rule_Value := Fill_Nonzero;
+   Default_Stroke_Linecap    : constant Stroke_Linecap_Value := Cap_Butt;
+   Default_Stroke_Linejoin   : constant Stroke_Linejoin_Value := Join_Miter;
+   Default_Stroke_Dasharray  : constant Dash_Array_Id := No_Dashes;
+   Default_Stroke_Dashoffset : constant Length_Value := Zero_Length;
+   Default_Stroke_Miterlimit : constant Miter_Limit_Value := 4.0;
+
+   -------------------------------------------------
    -- Flexbox Layout
    -------------------------------------------------
 
@@ -1237,6 +1372,18 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    package Opt_Outline_Style  is new Optional_Values (Outline_Style_Kind, Default_Outline_Style);
    package Opt_Outline_Offset is new Optional_Values (Length_Value, Default_Outline_Offset);
 
+   package Opt_Fill            is new Optional_Values (Paint_Id, Default_Fill);
+   package Opt_Stroke          is new Optional_Values (Paint_Id, Default_Stroke);
+   package Opt_Stroke_Width    is new Optional_Values (Length_Value, Default_Stroke_Width);
+   package Opt_Fill_Opacity    is new Optional_Values (Opacity_Value, Default_Paint_Opacity);
+   package Opt_Stroke_Opacity  is new Optional_Values (Opacity_Value, Default_Paint_Opacity);
+   package Opt_Fill_Rule       is new Optional_Values (Fill_Rule_Value, Default_Fill_Rule);
+   package Opt_Stroke_Linecap  is new Optional_Values (Stroke_Linecap_Value, Default_Stroke_Linecap);
+   package Opt_Stroke_Linejoin is new Optional_Values (Stroke_Linejoin_Value, Default_Stroke_Linejoin);
+   package Opt_Stroke_Dasharray is new Optional_Values (Dash_Array_Id, Default_Stroke_Dasharray);
+   package Opt_Stroke_Dashoffset is new Optional_Values (Length_Value, Default_Stroke_Dashoffset);
+   package Opt_Stroke_Miterlimit is new Optional_Values (Miter_Limit_Value, Default_Stroke_Miterlimit);
+
    -------------------------------------------------
    -- Per-side rule values
    -------------------------------------------------
@@ -1334,6 +1481,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       function Add (H : Digest; C : Content_Value) return Digest;
       function Add (H : Digest; M : Mask_Size_Value) return Digest;
       function Add (H : Digest; G : Grid_Track_List) return Digest;
+      function Add (H : Digest; P : Paint_Value) return Digest;
 
    end Value_Hash;
 
@@ -1439,6 +1587,19 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Grid_Row_Span    : Opt_Grid_Row_Span.Optional := Opt_Grid_Row_Span.Unset;
       Grid_Area        : Opt_Grid_Area.Optional    := Opt_Grid_Area.Unset;
 
+      -- SVG painting
+      Fill              : Opt_Fill.Optional              := Opt_Fill.Unset;
+      Stroke            : Opt_Stroke.Optional            := Opt_Stroke.Unset;
+      Stroke_Width      : Opt_Stroke_Width.Optional      := Opt_Stroke_Width.Unset;
+      Fill_Opacity      : Opt_Fill_Opacity.Optional      := Opt_Fill_Opacity.Unset;
+      Stroke_Opacity    : Opt_Stroke_Opacity.Optional    := Opt_Stroke_Opacity.Unset;
+      Fill_Rule         : Opt_Fill_Rule.Optional         := Opt_Fill_Rule.Unset;
+      Stroke_Linecap    : Opt_Stroke_Linecap.Optional    := Opt_Stroke_Linecap.Unset;
+      Stroke_Linejoin   : Opt_Stroke_Linejoin.Optional   := Opt_Stroke_Linejoin.Unset;
+      Stroke_Dasharray  : Opt_Stroke_Dasharray.Optional  := Opt_Stroke_Dasharray.Unset;
+      Stroke_Dashoffset : Opt_Stroke_Dashoffset.Optional := Opt_Stroke_Dashoffset.Unset;
+      Stroke_Miterlimit : Opt_Stroke_Miterlimit.Optional := Opt_Stroke_Miterlimit.Unset;
+
       -- Animation
       Transition       : Opt_Transition.Optional   := Opt_Transition.Unset;
 
@@ -1455,7 +1616,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  A rule set stored once and named by a four-byte handle. What the
    --  store holds is the slot list below -- the properties the rule set
    --  names and nothing else, eight bytes each -- so an entry costs the
-   --  properties it carries rather than the 1,192 bytes of the record.
+   --  properties it carries rather than the 1,272 bytes of the record.
    --  Interning is canonical, so equal rule sets share one handle and
    --  comparing two handles compares two values. The store holds an
    --  entry for the life of the process.
@@ -1520,6 +1681,11 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Prop_Align_Self, Prop_Flex_Grow, Prop_Flex_Shrink, Prop_Flex_Basis,
       Prop_Order, Prop_Grid_Column, Prop_Grid_Row,
       Prop_Grid_Column_Span, Prop_Grid_Row_Span, Prop_Grid_Area,
+      --  SVG painting
+      Prop_Fill, Prop_Stroke, Prop_Stroke_Width,
+      Prop_Fill_Opacity, Prop_Stroke_Opacity, Prop_Fill_Rule,
+      Prop_Stroke_Linecap, Prop_Stroke_Linejoin, Prop_Stroke_Dasharray,
+      Prop_Stroke_Dashoffset, Prop_Stroke_Miterlimit,
       --  Animation
       Prop_Transition);
 
@@ -1539,9 +1705,9 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    function Set_Properties (S : Style_Rules) return CSS_Property_Set;
 
    --  Properties that inherit from Main_Part to sub-parts (matching CSS
-   --  spec). Text/typography, cursor and visibility inherit; box-model
-   --  and layout properties do not. Inherit_From reads this and nothing
-   --  else, so a property changes side here alone.
+   --  spec). Text/typography, cursor, visibility and SVG painting
+   --  inherit; box-model and layout properties do not. Inherit_From reads
+   --  this and nothing else, so a property changes side here alone.
    Inheritable_Properties : constant CSS_Property_Set :=
      [Prop_Color           | Prop_Font_Family    | Prop_Font_Size       |
       Prop_Font_Weight     | Prop_Font_Style     | Prop_Text_Align      |
@@ -1549,7 +1715,11 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Prop_Text_Overflow   | Prop_Text_Wrap_Mode | Prop_Line_Height     |
       Prop_White_Space     | Prop_Cursor         | Prop_Visibility      |
       Prop_List_Style_Type | Prop_List_Style_Image |
-      Prop_List_Style_Position | Prop_Direction => True,
+      Prop_List_Style_Position | Prop_Direction |
+      Prop_Fill            | Prop_Stroke         | Prop_Stroke_Width    |
+      Prop_Fill_Opacity    | Prop_Stroke_Opacity | Prop_Fill_Rule       |
+      Prop_Stroke_Linecap  | Prop_Stroke_Linejoin | Prop_Stroke_Dasharray |
+      Prop_Stroke_Dashoffset | Prop_Stroke_Miterlimit => True,
       others => False];
 
    --  Inherit inheritable CSS properties from Parent into Child.
@@ -1650,6 +1820,13 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    function Intern (V : Grid_Areas_Value)       return Value_Ref;
    function Intern (V : Grid_Area_Value)        return Value_Ref;
 
+   function Intern (V : Paint_Id)               return Value_Ref;
+   function Intern (V : Dash_Array_Id)          return Value_Ref;
+   function Intern (V : Fill_Rule_Value)        return Value_Ref;
+   function Intern (V : Stroke_Linecap_Value)   return Value_Ref;
+   function Intern (V : Stroke_Linejoin_Value)  return Value_Ref;
+   function Intern (V : Miter_Limit_Value)      return Value_Ref;
+
    --  The value a reference names. Reading one as the wrong type
    --  answers a value rather than an error, so a caller pairs every
    --  reference with the property that made it.
@@ -1719,6 +1896,13 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    function Grid_Row_Span_Of    (R : Value_Ref) return Grid_Row_Span_Value;
    function Grid_Areas_Of       (R : Value_Ref) return Grid_Areas_Value;
    function Grid_Area_Of        (R : Value_Ref) return Grid_Area_Value;
+
+   function Paint_Id_Of        (R : Value_Ref) return Paint_Id;
+   function Dash_Array_Of      (R : Value_Ref) return Dash_Array_Id;
+   function Fill_Rule_Of       (R : Value_Ref) return Fill_Rule_Value;
+   function Stroke_Linecap_Of  (R : Value_Ref) return Stroke_Linecap_Value;
+   function Stroke_Linejoin_Of (R : Value_Ref) return Stroke_Linejoin_Value;
+   function Miter_Limit_Of     (R : Value_Ref) return Miter_Limit_Value;
 
    --  What a reference carries where the property's value cascades one
    --  part at a time: one margin side, one border-style edge, and the
@@ -1806,11 +1990,11 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  A rule set as it is stored and worked on: the properties it names
    --  and nothing else, one eight-byte slot each, in property order. A
    --  rule naming three properties is 24 bytes where the record naming
-   --  all seventy-four is 1,192.
+   --  all eighty-seven is 1,272.
    --
    --  Merging, inheriting and interning are comparisons of keys, so
    --  none of them names a property: each walks two ordered lists at
-   --  the three properties a rule carries rather than seventy-four fields.
+   --  the three properties a rule carries rather than eighty-seven fields.
    --  Slots_Of and Rules_Of below convert, which is what leaves the
    --  aggregate as the form an author writes and Adi.CSS_Parser fills.
    type Rule_Slots is private;
@@ -1822,7 +2006,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  from another both stand. Every other property carries one, and
    --  the shorthand `overflow` carries none: it is stored as its two
    --  axes. So a rule set naming the whole vocabulary at once is
-   --  sixty-one single slots and twenty-eight group slots, and
+   --  seventy-eight single slots and twenty-eight group slots, and
    --  nothing composes past that -- merging and inheriting each answer
    --  with the union of two such lists.
    --
@@ -1830,7 +2014,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  is style_property_table_test, which measures it through Slots_Of
    --  on a rule set naming every property. A part added without raising
    --  this fails there rather than indexing past the list.
-   Max_Rule_Slots : constant := 95;
+   Max_Rule_Slots : constant := 106;
 
    function Slots_Of (S : Style_Rules)  return Rule_Slots;
    function Slots_Of (H : Rules_Handle) return Rule_Slots;
@@ -2008,6 +2192,20 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Grid_Row_Span    : Grid_Row_Span_Value := Default_Grid_Row_Span;
       Grid_Area        : Grid_Area_Value := No_Grid_Area;
 
+      -- SVG painting, as computed: context-fill and context-stroke stay
+      -- the keywords (Used_Paint).
+      Fill              : Paint_Id := Default_Fill;
+      Stroke            : Paint_Id := Default_Stroke;
+      Stroke_Width      : Length_Value := Default_Stroke_Width;
+      Fill_Opacity      : Opacity_Value := Default_Paint_Opacity;
+      Stroke_Opacity    : Opacity_Value := Default_Paint_Opacity;
+      Fill_Rule         : Fill_Rule_Value := Default_Fill_Rule;
+      Stroke_Linecap    : Stroke_Linecap_Value := Default_Stroke_Linecap;
+      Stroke_Linejoin   : Stroke_Linejoin_Value := Default_Stroke_Linejoin;
+      Stroke_Dasharray  : Dash_Array_Id := Default_Stroke_Dasharray;
+      Stroke_Dashoffset : Length_Value := Default_Stroke_Dashoffset;
+      Stroke_Miterlimit : Miter_Limit_Value := Default_Stroke_Miterlimit;
+
       -- Animation
       Transition       : Transition_Spec := Default_Transition;
 
@@ -2108,6 +2306,17 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Prop_Grid_Column_Span    => True,
       Prop_Grid_Row_Span       => True,
       Prop_Grid_Area           => True,
+      Prop_Fill                => False,
+      Prop_Stroke              => False,
+      Prop_Stroke_Width        => False,
+      Prop_Fill_Opacity        => False,
+      Prop_Stroke_Opacity      => False,
+      Prop_Fill_Rule           => False,
+      Prop_Stroke_Linecap      => False,
+      Prop_Stroke_Linejoin     => False,
+      Prop_Stroke_Dasharray    => False,
+      Prop_Stroke_Dashoffset   => False,
+      Prop_Stroke_Miterlimit   => False,
       Prop_Transition          => False];
 
    function Layout_Affecting_Diff (L, R : Resolved_Style) return Boolean is
@@ -2288,6 +2497,27 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  reports, as Adi.CSS_Parser leaves the declaration out; "" is none.
    function Set_Grid_Areas (Normal : String) return Opt_Grid_Areas.Optional;
    function Set_Grid_Area (Name : String) return Opt_Grid_Area.Optional;
+
+   -- SVG painting
+   function Set_Fill (V : Paint_Id) return Opt_Fill.Optional renames Opt_Fill.Val;
+   function Set_Stroke (V : Paint_Id) return Opt_Stroke.Optional renames Opt_Stroke.Val;
+   function Set_Stroke_Width (V : Length_Value) return Opt_Stroke_Width.Optional
+     renames Opt_Stroke_Width.Val;
+   function Set_Fill_Opacity (V : Opacity_Value) return Opt_Fill_Opacity.Optional
+     renames Opt_Fill_Opacity.Val;
+   function Set_Stroke_Opacity (V : Opacity_Value) return Opt_Stroke_Opacity.Optional
+     renames Opt_Stroke_Opacity.Val;
+   function Set (V : Fill_Rule_Value) return Opt_Fill_Rule.Optional renames Opt_Fill_Rule.Val;
+   function Set (V : Stroke_Linecap_Value) return Opt_Stroke_Linecap.Optional
+     renames Opt_Stroke_Linecap.Val;
+   function Set (V : Stroke_Linejoin_Value) return Opt_Stroke_Linejoin.Optional
+     renames Opt_Stroke_Linejoin.Val;
+   function Set_Stroke_Dasharray (V : Dash_Array_Id) return Opt_Stroke_Dasharray.Optional
+     renames Opt_Stroke_Dasharray.Val;
+   function Set_Stroke_Dashoffset (V : Length_Value) return Opt_Stroke_Dashoffset.Optional
+     renames Opt_Stroke_Dashoffset.Val;
+   function Set_Stroke_Miterlimit (V : Miter_Limit_Value) return Opt_Stroke_Miterlimit.Optional
+     renames Opt_Stroke_Miterlimit.Val;
 
    -- Animation
    function Set (V : Transition_Spec) return Opt_Transition.Optional renames Opt_Transition.Val;

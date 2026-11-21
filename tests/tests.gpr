@@ -47,6 +47,7 @@ project Tests is
       "style_interning_test",
       "style_handle_test",
       "style_flat_values_test",
+      "css_svg_paint_test",
       "style_sparse_test",
       "style_rule_cap_test",
       "style_property_table_test",

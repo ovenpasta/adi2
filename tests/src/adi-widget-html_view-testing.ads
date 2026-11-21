@@ -58,4 +58,10 @@ package Adi.Widget.Html_View.Testing is
      (H : Html_View_Handle; Id : String; Found : out Boolean)
       return Adi.CSS_Styles.Style_Rules;
 
+   --  That element's style resolved down its ancestors from the root, as
+   --  layout resolves it, before font sizes cascade.
+   function Element_Style
+     (H : Html_View_Handle; Id : String; Found : out Boolean)
+      return Adi.CSS_Styles.Resolved_Style;
+
 end Adi.Widget.Html_View.Testing;

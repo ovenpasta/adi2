@@ -786,6 +786,9 @@ procedure MCP_Test is
          Expect ("resolved");
          Expect ("text");
          Expect ("widget_properties");
+         --  The paint store starts with none, black and the two context
+         --  keywords.
+         Expect ("paints");
 
          --  Nothing in this process has built a gradient, so this one
          --  is reported empty rather than left out -- and an empty
@@ -798,6 +801,16 @@ procedure MCP_Test is
          begin
             Assert ((Count = 0) = (Bytes = 0),
                     "style_stores.gradients agrees with itself when empty");
+         end;
+
+         declare
+            Count : constant Integer := Integer (JSON_Integer'
+              (Stores.Get ("dash_arrays").Get ("count").Value));
+            Bytes : constant Integer := Integer (JSON_Integer'
+              (Stores.Get ("dash_arrays").Get ("bytes").Value));
+         begin
+            Assert ((Count = 0) = (Bytes = 0),
+                    "style_stores.dash_arrays agrees with itself");
          end;
 
          Assert (Integer (JSON_Integer'

@@ -3475,7 +3475,7 @@ class TestCSSWideKeywords(unittest.TestCase):
         edge fails here whichever pipeline moved it.
         """
         targets = self.ada_wide_targets()
-        self.assertEqual(len(targets), 129)
+        self.assertEqual(len(targets), 140)
         for name, keys in sorted(targets.items()):
             if name in HTML_ONLY_PROPERTIES:
                 #  The HTML view's alone; the generator refuses it.
@@ -3526,6 +3526,122 @@ class TestCSSWideKeywords(unittest.TestCase):
 
         names = re.findall(r'new String\'\("([a-z-]+)"\)', body)
         self.assertEqual(names, self.COLOUR_INHERIT)
+
+
+class TestSVGPainting(unittest.TestCase):
+    """fill, stroke and the stroke-* properties (SVG 2 §13), as
+    Adi.CSS_Parser reads them."""
+
+    def _gen(self, props: dict[str, str]) -> list[str]:
+        return generate_style_chain_ada(props)
+
+    def test_paints(self):
+        self.assertEqual(self._gen({"fill": "red"}), ["Fill (Paint (C (Red)))"])
+        self.assertEqual(self._gen({"fill": "currentColor"}),
+                         ["Fill (Paint (C (Current_Color)))"])
+        self.assertEqual(self._gen({"stroke": "none"}), ["Stroke (No_Paint)"])
+        self.assertEqual(self._gen({"fill": "context-fill"}),
+                         ["Fill (Context_Fill_Paint)"])
+        self.assertEqual(self._gen({"stroke": "context-stroke"}),
+                         ["Stroke (Context_Stroke_Paint)"])
+        self.assertEqual(self._gen({"fill": "url(#a)"}),
+                         ['Fill (Paint_URL ("#a"))'])
+        self.assertEqual(self._gen({"fill": "url('#a') none"}),
+                         ['Fill (Paint_URL ("#a", Fallback_None))'])
+        self.assertEqual(self._gen({"fill": 'url("x.svg#a)") rgb(1, 2, 3)'}),
+                         ['Fill (Paint_URL ("x.svg#a)", Fallback_Color, RGB (1, 2, 3)))'])
+
+    def test_invalid_paints(self):
+        for bad in ("redd", "url(#a) inherit", "url(#a) red blue", "url(#a",
+                    "url()", "red url(#a)", "context", "none red"):
+            self.assertFalse(validate_property_value("fill", bad), bad)
+            self.assertEqual(self._gen({"fill": bad}), [], bad)
+
+    def test_lengths(self):
+        self.assertEqual(self._gen({"stroke-width": "2"}), ["Stroke_Width (Px (2.0))"])
+        self.assertEqual(self._gen({"stroke-width": "5%"}), ["Stroke_Width (Pct (5.0))"])
+        self.assertFalse(validate_property_value("stroke-width", "-1"))
+        self.assertFalse(validate_property_value("stroke-width", "auto"))
+        self.assertEqual(self._gen({"stroke-dashoffset": "-3"}),
+                         ["Stroke_Dashoffset (Px (-3.0))"])
+
+    def test_opacities(self):
+        self.assertEqual(self._gen({"fill-opacity": "0.25"}), ["Fill_Opacity (0.25)"])
+        self.assertEqual(self._gen({"stroke-opacity": "40%"}), ["Stroke_Opacity (0.4)"])
+        self.assertEqual(self._gen({"fill-opacity": "1.5"}), ["Fill_Opacity (1.0)"])
+        self.assertEqual(self._gen({"stroke-opacity": "-2"}), ["Stroke_Opacity (0.0)"])
+        for bad in ("50 %", "half", "1px"):
+            self.assertFalse(validate_property_value("fill-opacity", bad), bad)
+
+    def test_miterlimit(self):
+        self.assertEqual(self._gen({"stroke-miterlimit": "1"}), ["Stroke_Miterlimit (1.0)"])
+        self.assertEqual(self._gen({"stroke-miterlimit": "10.5"}),
+                         ["Stroke_Miterlimit (10.5)"])
+        for bad in ("0.5", "0", "-4", "4px"):
+            self.assertFalse(validate_property_value("stroke-miterlimit", bad), bad)
+
+    def test_keywords(self):
+        self.assertEqual(self._gen({"fill-rule": "evenodd"}), ["Fill_Rule (Fill_Evenodd)"])
+        self.assertEqual(self._gen({"stroke-linecap": "square"}),
+                         ["Stroke_Linecap (Cap_Square)"])
+        self.assertEqual(self._gen({"stroke-linejoin": "bevel"}),
+                         ["Stroke_Linejoin (Join_Bevel)"])
+        self.assertFalse(validate_property_value("fill-rule", "even-odd"))
+        self.assertFalse(validate_property_value("stroke-linejoin", "arcs"))
+
+    def test_dasharray(self):
+        self.assertEqual(self._gen({"stroke-dasharray": "none"}),
+                         ["Stroke_Dasharray (No_Dashes)"])
+        self.assertEqual(self._gen({"stroke-dasharray": "5 , 3 2"}),
+                         ["Stroke_Dasharray (Dashes ([Px (5.0), Px (3.0), Px (2.0)]))"])
+        self.assertEqual(self._gen({"stroke-dasharray": "10% 1em"}),
+                         ["Stroke_Dasharray (Dashes ([Pct (10.0), Em (1.0)]))"])
+        for bad in ("5,,3", ",5", "5,", "-1 2", "a b", "none 2"):
+            self.assertFalse(validate_property_value("stroke-dasharray", bad), bad)
+        at_limit = " ".join(["1"] * css_to_ada.MAX_DASH_ARRAY_LENGTH)
+        self.assertTrue(validate_property_value("stroke-dasharray", at_limit))
+        self.assertFalse(validate_property_value("stroke-dasharray", at_limit + " 1"))
+
+    def test_url_past_the_text_limit(self):
+        at_limit = "#" + "r" * (MAX_CSS_TEXT_LENGTH - 1)
+        self.assertTrue(validate_property_value("fill", f"url({at_limit})"))
+        self.assertFalse(validate_property_value("fill", f"url({at_limit}r) red"))
+        self.assertEqual(self._gen({"fill": f"url({at_limit}r)"}), [])
+
+    def test_dash_limit_matches_the_ada_constant(self):
+        spec = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                            "..", "src", "adi-css_styles.ads")
+        with open(spec, encoding="utf-8") as f:
+            text = f.read()
+        match = re.search(r"Max_Dash_Array_Length\s*:\s*constant\s*:=\s*([\d_]+);", text)
+        self.assertIsNotNone(match)
+        self.assertEqual(int(match.group(1).replace("_", "")),
+                         css_to_ada.MAX_DASH_ARRAY_LENGTH)
+
+    def test_number_syntax(self):
+        """CSS <number>, as Adi.CSS_Parser's Parse_Number reads it."""
+        self.assertEqual(self._gen({"fill-opacity": ".5"}), ["Fill_Opacity (0.5)"])
+        self.assertEqual(self._gen({"stroke-width": "1e1"}), ["Stroke_Width (Px (10.0))"])
+        self.assertEqual(self._gen({"stroke-dashoffset": "-2.5E-1px"}),
+                         ["Stroke_Dashoffset (Px (-0.25))"])
+        self.assertEqual(self._gen({"stroke-miterlimit": "+2.5e0"}),
+                         ["Stroke_Miterlimit (2.5)"])
+        for bad in ("5.", "1e999", "-1e999", "inf", "nan", "1_0", "1e", "."):
+            for name in ("stroke-miterlimit", "fill-opacity", "stroke-width",
+                         "stroke-dasharray", "opacity"):
+                self.assertFalse(validate_property_value(name, bad), (name, bad))
+        self.assertTrue(validate_property_value("opacity", ".5"))
+        self.assertEqual(css_to_ada.format_float(1e-05), "1.0E-05")
+        self.assertEqual(css_to_ada.format_float(2.5e-07), "2.5E-07")
+
+    def test_wide_keywords(self):
+        for name in ("fill", "stroke", "stroke-width", "stroke-dasharray",
+                     "stroke-miterlimit", "fill-opacity"):
+            prop = "Prop_" + "_".join(w.capitalize() for w in name.split("-"))
+            self.assertEqual(self._gen({name: "initial"}), [f"Clear ({prop})"], name)
+            #  All inherit, so unset is inherit, which Adi has no value for.
+            self.assertFalse(validate_property_value(name, "unset"), name)
+            self.assertFalse(validate_property_value(name, "inherit"), name)
 
 
 if __name__ == "__main__":

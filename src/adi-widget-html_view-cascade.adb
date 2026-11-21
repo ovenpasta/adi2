@@ -919,7 +919,15 @@ package body Adi.Widget.Html_View.Cascade is
          return Result;
       end if;
 
-      if (not Opt_Text_Color.Is_Set (Rules.Color)) or else Color_Is_Inherit (Result.Color) then
+      --  An inherited property takes the parent's value unless a rule
+      --  names it; `initial` names it, and leaves Resolve's initial value.
+      --  Color's is Default_Color, what an element no rule gives a color
+      --  has at the root; `color: inherit` is a color value and takes the
+      --  parent's.
+      if not Opt_Text_Color.Is_Specified (Rules.Color)
+        or else (Opt_Text_Color.Is_Set (Rules.Color)
+                 and then Color_Is_Inherit (Result.Color))
+      then
          Result.Color := Parent.Color;
       end if;
 
@@ -961,59 +969,59 @@ package body Adi.Widget.Html_View.Cascade is
          end if;
       end;
 
-      if not Opt_Font.Is_Set (Rules.Font_Family) then
+      if not Opt_Font.Is_Specified (Rules.Font_Family) then
          Result.Font_Family := Parent.Font_Family;
       end if;
 
-      if not Opt_Font_Size.Is_Set (Rules.Font_Size) then
+      if not Opt_Font_Size.Is_Specified (Rules.Font_Size) then
          Result.Font_Size := Parent.Font_Size;
       end if;
 
-      if not Opt_Font_Weight.Is_Set (Rules.Font_Weight) then
+      if not Opt_Font_Weight.Is_Specified (Rules.Font_Weight) then
          Result.Font_Weight := Parent.Font_Weight;
       end if;
 
-      if not Opt_Font_Style.Is_Set (Rules.Font_Style) then
+      if not Opt_Font_Style.Is_Specified (Rules.Font_Style) then
          Result.Font_Style := Parent.Font_Style;
       end if;
 
-      if not Opt_Text_Decoration.Is_Set (Rules.Text_Decoration) then
+      if not Opt_Text_Decoration.Is_Specified (Rules.Text_Decoration) then
          Result.Text_Decoration := Parent.Text_Decoration;
       end if;
 
-      if not Opt_List_Style_Type.Is_Set (Rules.List_Style_Type) then
+      if not Opt_List_Style_Type.Is_Specified (Rules.List_Style_Type) then
          Result.List_Style_Type := Parent.List_Style_Type;
       end if;
 
-      if not Opt_List_Style_Image.Is_Set (Rules.List_Style_Image) then
+      if not Opt_List_Style_Image.Is_Specified (Rules.List_Style_Image) then
          Result.List_Style_Image := Parent.List_Style_Image;
       end if;
 
-      if not Opt_List_Style_Position.Is_Set (Rules.List_Style_Position) then
+      if not Opt_List_Style_Position.Is_Specified (Rules.List_Style_Position) then
          Result.List_Style_Position := Parent.List_Style_Position;
       end if;
 
-      if not Opt_Text_Align.Is_Set (Rules.Text_Align) then
+      if not Opt_Text_Align.Is_Specified (Rules.Text_Align) then
          Result.Text_Align := Parent.Text_Align;
       end if;
 
-      if not Opt_White_Space.Is_Set (Rules.White_Space) then
+      if not Opt_White_Space.Is_Specified (Rules.White_Space) then
          Result.White_Space := Parent.White_Space;
       end if;
 
-      if not Opt_Direction.Is_Set (Rules.Direction) then
+      if not Opt_Direction.Is_Specified (Rules.Direction) then
          Result.Direction := Parent.Direction;
       end if;
 
-      if not Opt_Text_Wrap_Mode.Is_Set (Rules.Text_Wrap_Mode) then
+      if not Opt_Text_Wrap_Mode.Is_Specified (Rules.Text_Wrap_Mode) then
          Result.Text_Wrap_Mode := Parent.Text_Wrap_Mode;
       end if;
 
-      if not Opt_Line_Height.Is_Set (Rules.Line_Height) then
+      if not Opt_Line_Height.Is_Specified (Rules.Line_Height) then
          Result.Line_Height := Parent.Line_Height;
       end if;
 
-      if not Opt_Visibility.Is_Set (Rules.Visibility) then
+      if not Opt_Visibility.Is_Specified (Rules.Visibility) then
          Result.Visibility := Parent.Visibility;
       end if;
 
@@ -1023,8 +1031,43 @@ package body Adi.Widget.Html_View.Cascade is
 
       --  What sits inside a raised or lowered inline element moves with
       --  it; a block resets this for its own content.
-      if not Opt_Vertical_Align.Is_Set (Rules.Vertical_Align) then
+      if not Opt_Vertical_Align.Is_Specified (Rules.Vertical_Align) then
          Result.Vertical_Align := Parent.Vertical_Align;
+      end if;
+
+      --  The SVG painting properties inherit.
+      if not Opt_Fill.Is_Specified (Rules.Fill) then
+         Result.Fill := Parent.Fill;
+      end if;
+      if not Opt_Stroke.Is_Specified (Rules.Stroke) then
+         Result.Stroke := Parent.Stroke;
+      end if;
+      if not Opt_Stroke_Width.Is_Specified (Rules.Stroke_Width) then
+         Result.Stroke_Width := Parent.Stroke_Width;
+      end if;
+      if not Opt_Fill_Opacity.Is_Specified (Rules.Fill_Opacity) then
+         Result.Fill_Opacity := Parent.Fill_Opacity;
+      end if;
+      if not Opt_Stroke_Opacity.Is_Specified (Rules.Stroke_Opacity) then
+         Result.Stroke_Opacity := Parent.Stroke_Opacity;
+      end if;
+      if not Opt_Fill_Rule.Is_Specified (Rules.Fill_Rule) then
+         Result.Fill_Rule := Parent.Fill_Rule;
+      end if;
+      if not Opt_Stroke_Linecap.Is_Specified (Rules.Stroke_Linecap) then
+         Result.Stroke_Linecap := Parent.Stroke_Linecap;
+      end if;
+      if not Opt_Stroke_Linejoin.Is_Specified (Rules.Stroke_Linejoin) then
+         Result.Stroke_Linejoin := Parent.Stroke_Linejoin;
+      end if;
+      if not Opt_Stroke_Dasharray.Is_Specified (Rules.Stroke_Dasharray) then
+         Result.Stroke_Dasharray := Parent.Stroke_Dasharray;
+      end if;
+      if not Opt_Stroke_Dashoffset.Is_Specified (Rules.Stroke_Dashoffset) then
+         Result.Stroke_Dashoffset := Parent.Stroke_Dashoffset;
+      end if;
+      if not Opt_Stroke_Miterlimit.Is_Specified (Rules.Stroke_Miterlimit) then
+         Result.Stroke_Miterlimit := Parent.Stroke_Miterlimit;
       end if;
 
       return Result;

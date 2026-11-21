@@ -601,6 +601,63 @@ procedure Html_View_Test is
          New_Line;
    end Test_Heading_Line_Height_Is_Local;
 
+   --  `initial` names a property and takes its initial value, where a
+   --  property no rule names takes the parent's.
+   procedure Test_Initial_Is_Not_Inherited is
+      use Adi.CSS_Styles;
+      W : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+      Found_K, Found_I : Boolean;
+   begin
+      Put_Line ("Test: initial is the initial value, not the parent's");
+      Adi.Widget.Set_Geometry
+        (+W, (X => 0.0, Y => 0.0, Width => 640.0, Height => 300.0));
+      Adi.Widget.Html_View.Set_HTML
+        (W,
+         "<style>#p { font-size: 30px; font-weight: bold; font-style: italic;"
+         & " text-align: center; white-space: pre; line-height: 3;"
+         & " visibility: hidden; direction: rtl; list-style-type: square;"
+         & " text-wrap-mode: nowrap; color: rgb(1, 2, 3) }"
+         & " #i { font-size: initial; font-weight: initial; font-style: initial;"
+         & " text-align: initial; white-space: initial; line-height: initial;"
+         & " visibility: initial; direction: initial; list-style-type: initial;"
+         & " text-wrap-mode: initial; color: initial }</style>"
+         & "<div id='p'><p id='k'>kept</p><p id='i'>reset</p></div>");
+      Adi.Widget.Build_Items (+W);
+      declare
+         K : constant Resolved_Style :=
+           Adi.Widget.Html_View.Testing.Element_Style (W, "k", Found_K);
+         I : constant Resolved_Style :=
+           Adi.Widget.Html_View.Testing.Element_Style (W, "i", Found_I);
+         D : constant Resolved_Style := Resolve (Empty_Style);
+      begin
+         Assert (Found_K and then Found_I, "both paragraphs have a style");
+         Assert (K.Font_Size = Px (30) and then K.Font_Weight = Weight_Bold
+                   and then K.Font_Style = Style_Italic
+                   and then K.Text_Align = Text_Center
+                   and then K.White_Space = WS_Pre
+                   and then K.Line_Height = Line_Height (3.0)
+                   and then K.Visibility = Visibility_Hidden
+                   and then K.Direction = Dir_RTL
+                   and then K.List_Style_Type.Kind = List_Style_Square
+                   and then K.Text_Wrap_Mode = TWM_Nowrap
+                   and then K.Color = RGB (1, 2, 3),
+                 "a paragraph naming none of them inherits each");
+         Assert (I.Font_Size = Default_Font_Size, "font-size: initial is medium");
+         Assert (I.Font_Weight = Default_Font_Weight, "font-weight: initial");
+         Assert (I.Font_Style = Default_Font_Style, "font-style: initial");
+         Assert (I.Text_Align = Default_Text_Align, "text-align: initial");
+         Assert (I.White_Space = Default_White_Space, "white-space: initial");
+         Assert (I.Line_Height = Default_Line_Height, "line-height: initial");
+         Assert (I.Visibility = Visibility_Visible, "visibility: initial");
+         Assert (I.Direction = Dir_LTR, "direction: initial");
+         Assert (I.List_Style_Type = Default_List_Style_Type,
+                 "list-style-type: initial");
+         Assert (I.Text_Wrap_Mode = Default_Text_Wrap_Mode, "text-wrap-mode: initial");
+         Assert (I.Color = D.Color, "color: initial is the root's color");
+      end;
+   end Test_Initial_Is_Not_Inherited;
+
    procedure Test_Cascade_Precedence is
       W : constant Adi.Widget.Html_View.Html_View_Handle :=
         Adi.Widget.Html_View.Create_Handle;
@@ -5910,6 +5967,7 @@ begin
    Test_Default_Stylesheet;
    Test_Parsing_A_Document_Leaves_Nothing_Behind;
    Test_Root_Font_Size_Drives_Rem;
+   Test_Initial_Is_Not_Inherited;
 
    Test_Support.Finish;
 end Html_View_Test;

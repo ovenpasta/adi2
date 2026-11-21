@@ -187,7 +187,8 @@ package body Adi.Animation is
       Prop_Object_Fit | Prop_Object_Position | Prop_Flex_Direction |
       Prop_Flex_Wrap | Prop_Justify_Content | Prop_Align_Items |
       Prop_Align_Content | Prop_Align_Self | Prop_Grid_Template_Areas |
-      Prop_Grid_Area
+      Prop_Grid_Area | Prop_Fill | Prop_Stroke | Prop_Fill_Rule |
+      Prop_Stroke_Linecap | Prop_Stroke_Linejoin | Prop_Stroke_Dasharray
         => True,
       Prop_Color | Prop_Background_Color | Prop_Background_Image |
       Prop_Border_Radius | Prop_Border_Width | Prop_Border_Color |
@@ -200,6 +201,8 @@ package body Adi.Animation is
       Prop_Grid_Columns | Prop_Grid_Rows | Prop_Flex_Grow |
       Prop_Flex_Shrink | Prop_Flex_Basis | Prop_Order | Prop_Grid_Column |
       Prop_Grid_Row | Prop_Grid_Column_Span | Prop_Grid_Row_Span |
+      Prop_Stroke_Width | Prop_Fill_Opacity | Prop_Stroke_Opacity |
+      Prop_Stroke_Dashoffset | Prop_Stroke_Miterlimit |
       Prop_Transition
         => False];
 

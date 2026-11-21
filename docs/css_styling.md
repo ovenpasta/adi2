@@ -107,7 +107,7 @@ height from CSS and its width from the widget.
 
 Text and typography properties set on `Main_Part` (i.e., without a `::part` selector) automatically **inherit** to sub-parts (`::label`, `::icon`, etc.) when those sub-parts don't explicitly set the property. This matches CSS cascade semantics where text properties flow from parent to child.
 
-**Inheritable properties:** `color`, `font-family`, `font-size`, `font-weight`, `font-style`, `text-align`, `vertical-align`, `text-decoration`, `text-overflow`, `text-wrap-mode`, `line-height`, `white-space`, `direction`, `cursor`, `visibility`, `list-style-type`, `list-style-image`, `list-style-position`.
+**Inheritable properties:** `color`, `font-family`, `font-size`, `font-weight`, `font-style`, `text-align`, `vertical-align`, `text-decoration`, `text-overflow`, `text-wrap-mode`, `line-height`, `white-space`, `direction`, `cursor`, `visibility`, `list-style-type`, `list-style-image`, `list-style-position`, and the SVG painting properties (`fill`, `stroke` and the rest below).
 
 **Non-inheritable properties** (box-model, layout, visual): `background-color`, `background-image`, `border-*`, `outline-*`, `padding`, `margin`, sizing, `display`, `position`, `overflow`, `opacity`, `box-shadow`, `flex-*`, `grid-*`, `transition`, etc.
 
@@ -881,6 +881,64 @@ Since `color` is an inheritable property, setting it on the widget makes `::icon
 /* ::icon inherits the color */
 ```
 
+### SVG Painting
+
+The painting properties of SVG 2 §13 and CSS Fill and Stroke 3, as SVG 2
+defines their values. All inherit, in a widget's parts and down an HTML
+view's document. Every sheet parses and resolves them, and `@supports`
+reports them; nothing draws them yet.
+
+| Property | Values | Initial | Example |
+|----------|--------|---------|---------|
+| `fill` | `<paint>` | `black` | `fill: currentColor;` |
+| `stroke` | `<paint>` | `none` | `stroke: url(#grad) red;` |
+| `stroke-width` | length, percentage or number; not negative | `1px` | `stroke-width: 2;` |
+| `fill-opacity` | number or percentage, clamped to [0, 1] | `1` | `fill-opacity: 50%;` |
+| `stroke-opacity` | number or percentage, clamped to [0, 1] | `1` | `stroke-opacity: 0.4;` |
+| `fill-rule` | `nonzero`, `evenodd` | `nonzero` | `fill-rule: evenodd;` |
+| `stroke-linecap` | `butt`, `round`, `square` | `butt` | `stroke-linecap: round;` |
+| `stroke-linejoin` | `miter`, `round`, `bevel` | `miter` | `stroke-linejoin: bevel;` |
+| `stroke-dasharray` | `none`, or lengths, percentages and numbers separated by white space and commas; none negative | `none` | `stroke-dasharray: 4, 2 1;` |
+| `stroke-dashoffset` | length, percentage or number | `0` | `stroke-dashoffset: -3;` |
+| `stroke-miterlimit` | number of at least 1 | `4` | `stroke-miterlimit: 8;` |
+
+`<paint>` is `none`, a color, `url(...)` optionally followed by `none` or
+a color, `context-fill` or `context-stroke`. `currentColor` stays the
+keyword in the resolved style, for the renderer to take from `color`. A
+`url()` keeps its reference as written and its fallback, which the
+renderer reads where the reference names no paint server; without one
+that is no paint. `context-fill` and `context-stroke` compute to
+themselves and inherit as the keywords; they are used as the paint of a
+context element (a marker's or `use`'s), and with none as `none` (SVG 2
+§13.2). Nothing supplies a context element yet, so
+`Adi.CSS_Styles.Used_Paint`, which a renderer reads a paint through,
+answers `No_Paint` for both.
+
+A number is a length in px, one user unit. A percentage in
+`stroke-width`, `stroke-dashoffset` or `stroke-dasharray` is of the
+normalized diagonal of the SVG viewport, √(width² + height²)/√2; it is
+kept as a percentage, for the renderer to resolve. A dash list stays as written:
+the renderer repeats an odd count and reads an all-zero list as `none`.
+More than `Adi.CSS_Styles.Max_Dash_Array_Length` (64) values make the
+declaration invalid. A value below 1 for `stroke-miterlimit` is invalid,
+as CSS Fill and Stroke 3 §4.2.5 says.
+
+`inherit`, and `unset` (which is `inherit` for these), are dropped in a
+document sheet as in a widget sheet, as for every inherited property: Adi
+carries a value from a widget into its parts and no further, and the
+cascade so far stands.
+
+A resolved style holds a paint as a `Paint_Id` and a dash list as a
+`Dash_Array_Id`, handles into stores `Adi.CSS_Styles` keeps (one entry per
+distinct value, never released); `Paint_Of`, `Dash_Count` and `Dash_At`
+read them. Past `Max_Paints` (32,768) paints or `Max_Dash_Arrays` (8,192)
+lists a new value reads as `none`, and is reported. In Ada: `Style_Of.Fill (Paint (C (Red))).Stroke (Paint_URL
+("#g", Fallback_None)).Stroke_Dasharray (Dashes ([Px (4), Px (2)]))`.
+
+A transition holds a paint, a dash list and the three keywords to its
+midpoint; the widths, opacities, offset and miter limit take their target
+at once.
+
 ### List Styling
 
 | Property | Values | Example |
@@ -930,6 +988,11 @@ Duration formats: `100ms`, `0.3s`.
 | `vw` | Viewport width percentage |
 | `vh` | Viewport height percentage |
 | `ex` / `ch` | Half an `em`, the fallback browsers use without the font's metrics |
+
+A number, a length's included, is a CSS `<number>`: an optional sign,
+digits with an optional fraction or a fraction alone (`.5`), and an
+optional exponent (`1e3`). `5.` is no number, and neither is a magnitude
+past a float's range (`1e999`).
 
 `dp`/`dip` lengths follow the active OS display scale and the current app-level UI scale. Font-related length conversion also applies the current text scale. Application code should normally set those user scales via `Adi.Window.Set_UI_Scale` and `Adi.Window.Set_Text_Scale`.
 
@@ -1346,9 +1409,9 @@ rather than adding one beside it.
 A chain step is a slot of eight bytes — the rule it names, the
 `CSS_Property` that says how the value reads, and a four-byte value
 reference — where the aggregate for the same rule materialises a whole
-`Style_Rules`, 1,192 bytes on x86-64. A rule naming three properties, the
+`Style_Rules`, 1,272 bytes on x86-64. A rule naming three properties, the
 mean across the stylesheets in this repository, spends 24 bytes against
-1,192.
+1,272.
 
 The slots live in a fixed pool of `Max_Open_Chains` (8) buffers of
 `Max_Chain_Slots` (64) slots each, so the composer itself is 24 bytes and
@@ -1512,7 +1575,7 @@ Button_Class_Widget : constant Widget_Style :=
 ```
 
 A chain step is eight bytes, where the `Style_Rules` aggregate the same
-rule was written as materialises 1,192. A side longhand takes a step per
+rule was written as materialises 1,272. A side longhand takes a step per
 side it names, so `padding-right: 14px` emits `.Padding (Right, Px
 (14.0))` and leaves the other three edges to the cascade.
 

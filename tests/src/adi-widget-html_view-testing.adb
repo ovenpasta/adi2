@@ -3,6 +3,8 @@
 
 pragma Ada_2022;
 
+with Adi.Widget.Html_View.Cascade;
+
 package body Adi.Widget.Html_View.Testing is
 
    function Layout_Pass_Count (H : Html_View_Handle) return Layout_Pass_Counter
@@ -123,5 +125,44 @@ package body Adi.Widget.Html_View.Testing is
       Found := True;
       return V.Cascades (E).Rules;
    end Element_Rules;
+
+   function Element_Style
+     (H : Html_View_Handle; Id : String; Found : out Boolean)
+      return Adi.CSS_Styles.Resolved_Style
+   is
+      V     : constant access constant Html_View := View (H);
+      E     : Natural := 0;
+      Chain : Node_Index_Vectors.Vector;
+      Style : Adi.CSS_Styles.Resolved_Style;
+   begin
+      Found := False;
+      if V = null then
+         return Style;
+      end if;
+      for K in 1 .. Natural (V.Nodes.Length) loop
+         if V.Nodes (K).Kind = Element_Node
+           and then To_String (V.Nodes (K).Attrs.Id_Attr) = Id
+         then
+            E := K;
+            exit;
+         end if;
+      end loop;
+      while E /= 0 loop
+         if E > Natural (V.Cascades.Length) or else not V.Cascades (E).Valid then
+            return Style;
+         end if;
+         Chain.Prepend (E);
+         E := V.Nodes (E).Parent;
+      end loop;
+      if Chain.Is_Empty then
+         return Style;
+      end if;
+      for K in Chain.First_Index .. Chain.Last_Index loop
+         Style := Cascade.Resolve_Element_Style
+           (V.Cascades (Chain (K)).Rules, Style, Has_Parent => K /= Chain.First_Index);
+      end loop;
+      Found := True;
+      return Style;
+   end Element_Style;
 
 end Adi.Widget.Html_View.Testing;

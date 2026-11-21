@@ -9,7 +9,7 @@ with Test_Support;   use Test_Support;
 --  Layout_Affecting_Properties for the layout/repaint decision, and the
 --  snap set Interpolate applies below T = 0.5. Neither changed what the
 --  code does, and this test is what says so — the old lists are kept
---  here and every one of the 76 properties is classified against them.
+--  here and every one of the 87 properties is classified against them.
 
 procedure Style_Property_Table_Test is
 
@@ -72,7 +72,7 @@ procedure Style_Property_Table_Test is
       or else L.Grid_Row_Span     /= R.Grid_Row_Span
       or else L.Grid_Area         /= R.Grid_Area);
 
-   --  A style that differs from the default in every one of the 76
+   --  A style that differs from the default in every one of the 87
    --  fields, so copying one property's fields out of it is a change
    --  the test can see.
    Contrast : constant Resolved_Style :=
@@ -154,6 +154,17 @@ procedure Style_Property_Table_Test is
       Grid_Column_Span    => 2,
       Grid_Row_Span       => 3,
       Grid_Area           => Grid_Area ("main"),
+      Fill                => Paint (RGB (16, 17, 18)),
+      Stroke              => Paint (RGB (19, 20, 21)),
+      Stroke_Width        => Px (2.5),
+      Fill_Opacity        => 0.25,
+      Stroke_Opacity      => 0.75,
+      Fill_Rule           => Fill_Evenodd,
+      Stroke_Linecap      => Cap_Round,
+      Stroke_Linejoin     => Join_Bevel,
+      Stroke_Dasharray    => Dashes ([Px (3.0), Px (1.0)]),
+      Stroke_Dashoffset   => Px (4.0),
+      Stroke_Miterlimit   => 8.0,
       Transition          => (Duration   => 0.5,
                               Easing     => Ease_In,
                               Properties => No_Properties));
@@ -174,7 +185,9 @@ procedure Style_Property_Table_Test is
       Prop_White_Space         | Prop_Text_Overflow    |
       Prop_Direction           | Prop_Unicode_Bidi     |
       Prop_Text_Wrap_Mode      | Prop_Object_Fit       | Prop_Object_Position |
-      Prop_Grid_Template_Areas | Prop_Grid_Area
+      Prop_Grid_Template_Areas | Prop_Grid_Area        |
+      Prop_Fill                | Prop_Stroke           | Prop_Fill_Rule    |
+      Prop_Stroke_Linecap      | Prop_Stroke_Linejoin  | Prop_Stroke_Dasharray
         => True,
       others => False];
 
@@ -259,6 +272,17 @@ procedure Style_Property_Table_Test is
       Grid_Column_Span    => Set (Grid_Column_Span_Value'(2)),
       Grid_Row_Span       => Set (Grid_Row_Span_Value'(3)),
       Grid_Area           => Set (Grid_Area ("main")),
+      Fill                => Set_Fill (Paint (RGB (16, 17, 18))),
+      Stroke              => Set_Stroke (Paint (RGB (19, 20, 21))),
+      Stroke_Width        => Set_Stroke_Width (Px (2.5)),
+      Fill_Opacity        => Set_Fill_Opacity (0.25),
+      Stroke_Opacity      => Set_Stroke_Opacity (0.75),
+      Fill_Rule           => Set (Fill_Evenodd),
+      Stroke_Linecap      => Set (Cap_Round),
+      Stroke_Linejoin     => Set (Join_Bevel),
+      Stroke_Dasharray    => Set_Stroke_Dasharray (Dashes ([Px (3.0), Px (1.0)])),
+      Stroke_Dashoffset   => Set_Stroke_Dashoffset (Px (4.0)),
+      Stroke_Miterlimit   => Set_Stroke_Miterlimit (8.0),
       Transition          => Set (Transition_Spec'(Duration   => 0.5,
                                                    Easing     => Ease_In,
                                                    Properties => No_Properties)));
@@ -273,7 +297,11 @@ procedure Style_Property_Table_Test is
       Prop_Text_Decoration | Prop_Text_Overflow | Prop_Text_Wrap_Mode |
       Prop_Line_Height | Prop_White_Space | Prop_Cursor |
       Prop_List_Style_Type | Prop_List_Style_Image |
-      Prop_List_Style_Position | Prop_Visibility | Prop_Direction
+      Prop_List_Style_Position | Prop_Visibility | Prop_Direction |
+      Prop_Fill | Prop_Stroke | Prop_Stroke_Width | Prop_Fill_Opacity |
+      Prop_Stroke_Opacity | Prop_Fill_Rule | Prop_Stroke_Linecap |
+      Prop_Stroke_Linejoin | Prop_Stroke_Dasharray | Prop_Stroke_Dashoffset |
+      Prop_Stroke_Miterlimit
         => True,
       others => False];
 

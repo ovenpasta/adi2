@@ -16,6 +16,14 @@ it whole.
 | `Remember_After` | 64 | compounds a match tries before it remembers failures | failures are remembered |
 | `Max_Failures` | 2²⁰ | failures one match remembers | once it has remembered that many, the match gives up: no match |
 
+## `Adi.CSS_Styles`
+
+| Constant | Value | Bounds | Past it |
+|----------|-------|--------|---------|
+| `Max_Dash_Array_Length` | 64 | values one `stroke-dasharray` holds | the declaration is invalid and dropped; `Dashes` refuses a longer list (precondition) |
+| `Max_Paints` | 32,768 | paints the paint store holds, the four it starts with among them (~4 MB) | a new paint reads as `none` (`No_Paint`), reported; one held is still found |
+| `Max_Dash_Arrays` | 8,192 | lists the dash-array store holds (≤ 4 MB of lengths) | a new list reads as `none` (`No_Dashes`), reported; one held is still found |
+
 ## `Adi.CSS_Parser`
 
 | Constant | Value | Bounds | Past it |

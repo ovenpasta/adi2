@@ -592,6 +592,31 @@ package Adi.Widget_Styles is
    --  The area named Name in the container's grid-template-areas.
    function Grid_Area (C : Composer; Name : String) return Composer;
 
+   --  SVG painting. A paint and a dash list name their store entries:
+   --  Paint (C (Red)), No_Paint, Paint_URL ("#g"), Dashes ([Px (4), Px (2)]).
+   function Fill
+     (C : Composer; V : Paint_Id) return Composer;
+   function Stroke
+     (C : Composer; V : Paint_Id) return Composer;
+   function Stroke_Width
+     (C : Composer; V : Length_Value) return Composer;
+   function Fill_Opacity
+     (C : Composer; V : Opacity_Value) return Composer;
+   function Stroke_Opacity
+     (C : Composer; V : Opacity_Value) return Composer;
+   function Fill_Rule
+     (C : Composer; V : Fill_Rule_Value) return Composer;
+   function Stroke_Linecap
+     (C : Composer; V : Stroke_Linecap_Value) return Composer;
+   function Stroke_Linejoin
+     (C : Composer; V : Stroke_Linejoin_Value) return Composer;
+   function Stroke_Dasharray
+     (C : Composer; V : Dash_Array_Id) return Composer;
+   function Stroke_Dashoffset
+     (C : Composer; V : Length_Value) return Composer;
+   function Stroke_Miterlimit
+     (C : Composer; V : Miter_Limit_Value) return Composer;
+
    function Transition (C : Composer; V : Transition_Spec) return Composer;
 
    --  Names the property as holding no value, which is what stops a

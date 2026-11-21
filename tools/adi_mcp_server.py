@@ -337,8 +337,8 @@ def perf_stats() -> str:
     cumulative build_us.
 
     A style_stores object reports what the style stores hold:
-    rule_sets, styles, resolved, text, gradients, widget_properties and
-    fonts, each with a count and a bytes, plus resolved_cap and
+    rule_sets, styles, resolved, text, gradients, paints, dash_arrays,
+    widget_properties and fonts, each with a count and a bytes, plus resolved_cap and
     resolved_generation. Only the resolved store and the font cache
     evict — read resolved count against resolved_cap and watch
     resolved_generation for a clear; read font_idle_bytes against

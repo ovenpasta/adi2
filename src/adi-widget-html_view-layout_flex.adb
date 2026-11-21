@@ -11,22 +11,32 @@ with Adi.Layout_Util;       use Adi.Layout_Util;
 
 package body Adi.Widget.Html_View.Layout_Flex is
 
+   --  A flex state holding Parent's items' sources.
+   function New_Flex
+     (C : in out Layout_Context; Parent : Node; Style : Resolved_Style)
+      return Flex_State_Access
+     with No_Inline;
+
    procedure Start_Flex (C : Layout_Context; F : in out Flex_State; Style : Resolved_Style)
      with No_Inline;
 
    function Stretches
      (Items : Item_Measure_Array; I : Positive; Style : Resolved_Style) return Boolean;
 
-   --  Item I's sizes as far as its preferred height, and the width
-   --  that height is measured at when it is not declared.
+   --  Item I known as the item laid out next, its source in F.Src.
+   procedure Know_Flex_Item
+     (C : in out Layout_Context; F : in out Flex_State; Items : aliased Item_Measure_Array;
+      I : Positive);
+
+   --  Item I's sizes as far as its preferred height in F.Sizes, and
+   --  the width that height is measured at when it is not declared in
+   --  F.Across; the item known.
    procedure Start_Flex_Item
-     (C      : Layout_Context;
-      F      : Flex_State;
-      Items  : Item_Measure_Array;
+     (C      : in out Layout_Context;
+      F      : in out Flex_State;
+      Items  : aliased Item_Measure_Array;
       I      : Positive;
-      Style  : Resolved_Style;
-      Sizes  : out Flex_Item_Sizes;
-      Across : out Pixel_Type)
+      Style  : Resolved_Style)
      with No_Inline;
 
    --  Item I's sizes from its preferred height H, and what the solver
@@ -36,8 +46,13 @@ package body Adi.Widget.Html_View.Layout_Flex is
       F     : in out Flex_State;
       It    : Item_Measure;
       I     : Positive;
-      Sizes : in out Flex_Item_Sizes;
       H     : Pixel_Type)
+     with No_Inline;
+
+   --  Item I known, and the width given out to it in F.Across.
+   procedure Start_Reheight
+     (C : in out Layout_Context; F : in out Flex_State; Items : aliased Item_Measure_Array;
+      I : Positive)
      with No_Inline;
 
    --  Cross size of the lines the items form, gaps included.
@@ -69,6 +84,17 @@ package body Adi.Widget.Html_View.Layout_Flex is
    function Fixed_Content_Height (C : Layout_Context) return Pixel_Type is
      (if C.Block_Def_H < 0.0 then Pixel_Type'Last else C.Block_Def_H);
 
+   function New_Flex
+     (C : in out Layout_Context; Parent : Node; Style : Resolved_Style)
+      return Flex_State_Access
+   is
+      Sources : Item_Source_Vectors.Vector := Item_Sources (C, Parent, Style);
+      F : constant Flex_State_Access := new Flex_State (Natural (Sources.Length));
+   begin
+      F.Sources.Move (Sources);
+      return F;
+   end New_Flex;
+
    procedure Start_Flex (C : Layout_Context; F : in out Flex_State; Style : Resolved_Style) is
       Flow : Flow_State renames C.Flow;
       Block_Min_H : Pixel_Type renames C.Block_Min_H;
@@ -96,15 +122,24 @@ package body Adi.Widget.Html_View.Layout_Flex is
                 and then Style.Align_Items = Stretch))
       and then Items (I).Decl_W = Pixel_Type'Last);
 
-   procedure Start_Flex_Item
-     (C      : Layout_Context;
-      F      : Flex_State;
-      Items  : Item_Measure_Array;
-      I      : Positive;
-      Style  : Resolved_Style;
-      Sizes  : out Flex_Item_Sizes;
-      Across : out Pixel_Type)
+   procedure Know_Flex_Item
+     (C : in out Layout_Context; F : in out Flex_State; Items : aliased Item_Measure_Array;
+      I : Positive)
    is
+   begin
+      F.Src := F.Sources (I);
+      Know_Item (C, F.Src, Items (I).Style);
+   end Know_Flex_Item;
+
+   procedure Start_Flex_Item
+     (C      : in out Layout_Context;
+      F      : in out Flex_State;
+      Items  : aliased Item_Measure_Array;
+      I      : Positive;
+      Style  : Resolved_Style)
+   is
+      Sizes  : Flex_Item_Sizes renames F.Sizes;
+      Across : Pixel_Type renames F.Across;
       Avail    : constant Pixel_Type := F.Avail;
       Pct_Base : constant Pixel_Type := F.Pct_Base;
       Of_H     : constant Pixel_Type := F.Of_H;
@@ -119,6 +154,7 @@ package body Adi.Widget.Html_View.Layout_Flex is
       function Clamp_W (W : Pixel_Type) return Pixel_Type is
         (Pixel_Type'Max (Min_W, Pixel_Type'Min (Max_W, W)));
    begin
+      Sizes          := (others => <>);
       Sizes.Demand   := (Min_W, Min_H);
       Sizes.Declared := (It.Decl_W, It.Decl_H);
       Sizes.Max      := (Max_W, Max_H);
@@ -156,6 +192,7 @@ package body Adi.Widget.Html_View.Layout_Flex is
             Across := Sizes.Preferred.Width;
          end;
       end if;
+      Know_Flex_Item (C, F, Items, I);
    end Start_Flex_Item;
 
    procedure Finish_Flex_Item
@@ -163,10 +200,10 @@ package body Adi.Widget.Html_View.Layout_Flex is
       F     : in out Flex_State;
       It    : Item_Measure;
       I     : Positive;
-      Sizes : in out Flex_Item_Sizes;
       H     : Pixel_Type)
    is
-      S : Resolved_Style renames It.Style;
+      S     : Resolved_Style renames It.Style;
+      Sizes : Flex_Item_Sizes renames F.Sizes;
    begin
       if F.Is_Row then
          Sizes.Preferred.Height := H;
@@ -244,6 +281,15 @@ package body Adi.Widget.Html_View.Layout_Flex is
       end if;
    end Start_Flex_Lines;
 
+   procedure Start_Reheight
+     (C : in out Layout_Context; F : in out Flex_State; Items : aliased Item_Measure_Array;
+      I : Positive)
+   is
+   begin
+      Know_Flex_Item (C, F, Items, I);
+      F.Across := F.Infos_H.Data (I).Computed_Main;
+   end Start_Reheight;
+
    function Reheight (F : in out Flex_State; I : Positive; H : Pixel_Type) return Boolean
    is
       Info : Flex_Child_Info renames F.Infos_H.Data (I);
@@ -305,9 +351,7 @@ package body Adi.Widget.Html_View.Layout_Flex is
       X : Pixel_Type renames C.Flow.X;
       Y : Pixel_Type renames C.Flow.Y;
       Pending_Space : Boolean renames C.Flow.Pending_Space;
-      Sources : constant Item_Source_Vectors.Vector :=
-        Item_Sources (C, Parent, Style);
-      F : Flex_State_Access := new Flex_State (Natural (Sources.Length));
+      F : Flex_State_Access := New_Flex (C, Parent, Style);
    begin
       Start_Flex (C, F.all, Style);
       Enqueue_Sourced_Absolutes (C, Parent, Style, Link);
@@ -322,8 +366,8 @@ package body Adi.Widget.Html_View.Layout_Flex is
       end if;
 
       declare
-         Items : constant Item_Measure_Array :=
-           Measure_Items (C, Parent, Style, Sources, F.Pct_Base, F.Of_H);
+         Items : aliased constant Item_Measure_Array :=
+           Measure_Items (C, Parent, Style, F.Sources, F.Pct_Base, F.Of_H);
       begin
          if Flow.Sizing /= Normal_Sizing then
             Measure_Flex_Extent (C, F.all, Items, Style);
@@ -333,19 +377,13 @@ package body Adi.Widget.Html_View.Layout_Flex is
          end if;
 
          for I in 1 .. F.Count loop
-            declare
-               Sizes  : Flex_Item_Sizes;
-               Across : Pixel_Type;
-            begin
-               Start_Flex_Item (C, F.all, Items, I, Style, Sizes, Across);
-               Know_Item (C, Sources.Element (I), Items (I).Style);
-               Finish_Flex_Item
-                 (C, F.all, Items (I), I, Sizes,
-                  (if Items (I).Decl_H /= Pixel_Type'Last then Items (I).Decl_H
-                   else Height_At (C, Parent, Sources.Element (I), Style,
-                                   Items (I).Flow_Margin, F.Pct_Base, Across)));
-               Item_Style_For := 0;
-            end;
+            Start_Flex_Item (C, F.all, Items, I, Style);
+            Finish_Flex_Item
+              (C, F.all, Items (I), I,
+               (if Items (I).Decl_H /= Pixel_Type'Last then Items (I).Decl_H
+                else Height_At (C, Parent, F.Src, Style,
+                                Items (I).Flow_Margin, F.Pct_Base, F.Across)));
+            Item_Style_For := 0;
          end loop;
 
          Start_Flex_Lines (F.all, Items, Style);
@@ -357,11 +395,11 @@ package body Adi.Widget.Html_View.Layout_Flex is
             begin
                for I in 1 .. F.Count loop
                   if Items (I).Decl_H = Pixel_Type'Last then
-                     Know_Item (C, Sources.Element (I), Items (I).Style);
+                     Start_Reheight (C, F.all, Items, I);
                      if Reheight
                        (F.all, I,
-                        Height_At (C, Parent, Sources.Element (I), Style, Items (I).Flow_Margin,
-                                   F.Pct_Base, F.Infos_H.Data (I).Computed_Main))
+                        Height_At (C, Parent, F.Src, Style, Items (I).Flow_Margin,
+                                   F.Pct_Base, F.Across))
                      then
                         Changed := True;
                      end if;
@@ -375,7 +413,7 @@ package body Adi.Widget.Html_View.Layout_Flex is
          end if;
 
          Place_Items
-           (C, Parent, Style, Link, Sources, Items,
+           (C, Parent, Style, Link, F.Sources, Items,
             Flex_To_Rectangles (F.Ctx, F.Infos_H.Data.all), F.Pct_Base);
 
          Y := F.Top + F.Ctx.Container.Height;

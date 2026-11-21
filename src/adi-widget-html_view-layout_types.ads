@@ -517,6 +517,17 @@ private package Adi.Widget.Html_View.Layout_Types is
       Lists    : List_Context_Vectors.Vector;
    end record;
 
+   --  What a trial keeps while its item is laid out: on the heap.
+   type Trial_State is record
+      Key   : Trial_Key;
+      Marks : Trial_Marks;
+      R     : Trial_Result;
+   end record;
+
+   type Trial_State_Access is access Trial_State;
+
+   procedure Free is new Ada.Unchecked_Deallocation (Trial_State, Trial_State_Access);
+
    --  What a flex or grid container learns about each of its items
    --  before it places them.
    type Item_Measure is record
@@ -558,6 +569,12 @@ private package Adi.Widget.Html_View.Layout_Types is
       Top        : Pixel_Type := 0.0;
       Ctx        : Flex_Layout_Context;
       Infos_H    : Heap_Flex_Infos.Holder (1, Count);
+      Sources    : Item_Source_Vectors.Vector;
+      --  The item being sized: its source, its sizes as far as its
+      --  preferred height, and the width that height is measured at.
+      Src        : Item_Source;
+      Sizes      : Flex_Item_Sizes;
+      Across     : Pixel_Type := 0.0;
    end record;
 
    type Flex_State_Access is access Flex_State;

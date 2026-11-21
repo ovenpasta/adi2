@@ -74,9 +74,27 @@ package body Adi.Widget.Html_View.Layout_Items is
      (C : in out Layout_Context; M : Trial_Marks; Key : Trial_Key; R : in out Trial_Result)
      with No_Inline;
 
+   --  Returns null with the kept measurement in Bottom and Extent,
+   --  else a new trial state with the marks taken.
+   function Open_Trial
+     (C        : in out Layout_Context;
+      Parent   : Node;
+      Src      : Item_Source;
+      Pct_Base : Pixel_Type;
+      Sizing   : Sizing_Mode;
+      Width    : Pixel_Type;
+      Bottom   : out Pixel_Type;
+      Extent   : out Pixel_Type) return Trial_State_Access
+     with No_Inline;
+
+   --  Undoes T's trial, keeps its result, and frees T.
+   procedure Close_Trial
+     (C : in out Layout_Context; T : in out Trial_State_Access; Bottom, Extent : out Pixel_Type)
+     with No_Inline;
+
    --  Lay Src out at Width and throw the result away, keeping only
    --  how tall it came out and how far its content reached.
-   function Trial
+   procedure Trial
      (C            : in out Layout_Context;
       Parent       : Node;
       Src          : Item_Source;
@@ -84,7 +102,9 @@ package body Adi.Widget.Html_View.Layout_Items is
       Margin       : Edge_Pixels;
       Pct_Base     : Pixel_Type;
       Sizing       : Sizing_Mode;
-      Width        : Pixel_Type) return Trial_Result;
+      Width        : Pixel_Type;
+      Bottom       : out Pixel_Type;
+      Extent       : out Pixel_Type);
 
    function Is_Atomic (Tag : String) return Boolean is
      (Tag = "img" or else Tag = "svg" or else Tag = "hr");
@@ -464,7 +484,49 @@ package body Adi.Widget.Html_View.Layout_Items is
       Self.Trials.Insert (Key, R);
    end Undo_Trial;
 
-   function Trial
+   function Open_Trial
+     (C        : in out Layout_Context;
+      Parent   : Node;
+      Src      : Item_Source;
+      Pct_Base : Pixel_Type;
+      Sizing   : Sizing_Mode;
+      Width    : Pixel_Type;
+      Bottom   : out Pixel_Type;
+      Extent   : out Pixel_Type) return Trial_State_Access
+   is
+      --  Margin follows from Pct_Base, so the key need not carry it.
+      Key : constant Trial_Key := Trial_Key_Of (C, Parent, Src, Pct_Base, Sizing, Width);
+      R   : Trial_Result;
+      T   : Trial_State_Access;
+   begin
+      if Kept_Trial (C, Key, R) then
+         Bottom := R.Bottom;
+         Extent := R.Extent;
+         return null;
+      end if;
+      Bottom := 0.0;
+      Extent := 0.0;
+      T := new Trial_State;
+      T.Key := Key;
+      Mark_Trial (C, T.Marks);
+      return T;
+   exception
+      when others =>
+         Free (T);
+         raise;
+   end Open_Trial;
+
+   procedure Close_Trial
+     (C : in out Layout_Context; T : in out Trial_State_Access; Bottom, Extent : out Pixel_Type)
+   is
+   begin
+      Undo_Trial (C, T.Marks, T.Key, T.R);
+      Bottom := T.R.Bottom;
+      Extent := T.R.Extent;
+      Free (T);
+   end Close_Trial;
+
+   procedure Trial
      (C            : in out Layout_Context;
       Parent       : Node;
       Src          : Item_Source;
@@ -472,22 +534,24 @@ package body Adi.Widget.Html_View.Layout_Items is
       Margin       : Edge_Pixels;
       Pct_Base     : Pixel_Type;
       Sizing       : Sizing_Mode;
-      Width        : Pixel_Type) return Trial_Result
+      Width        : Pixel_Type;
+      Bottom       : out Pixel_Type;
+      Extent       : out Pixel_Type)
    is
-      --  Margin follows from Pct_Base, so the key need not carry it.
-      Key   : constant Trial_Key := Trial_Key_Of (C, Parent, Src, Pct_Base, Sizing, Width);
-      Marks : Trial_Marks;
-      R     : Trial_Result;
+      T : Trial_State_Access :=
+        Open_Trial (C, Parent, Src, Pct_Base, Sizing, Width, Bottom, Extent);
    begin
-      if Kept_Trial (C, Key, R) then
-         return R;
+      if T = null then
+         return;
       end if;
-      Mark_Trial (C, Marks);
       Lay_Out_Item
         (C, Parent, Src, Parent_Style, "", (0.0, 0.0, Width, 0.0), Margin,
-         Pct_Base, Sizing, R.Bottom, R.Extent);
-      Undo_Trial (C, Marks, Key, R);
-      return R;
+         Pct_Base, Sizing, T.R.Bottom, T.R.Extent);
+      Close_Trial (C, T, Bottom, Extent);
+   exception
+      when others =>
+         Free (T);
+         raise;
    end Trial;
 
    procedure Content_Widths
@@ -497,14 +561,16 @@ package body Adi.Widget.Html_View.Layout_Items is
       Parent_Style : Resolved_Style;
       Margin       : Edge_Pixels;
       Pct_Base     : Pixel_Type;
-      Min_W, Max_W : out Pixel_Type) is
+      Min_W, Max_W : out Pixel_Type)
+   is
+      Bottom, Extent : Pixel_Type;
    begin
-      Min_W := Pixel_Type'Max
-        (0.0, Trial (C, Parent, Src, Parent_Style, Margin, Pct_Base,
-                     Min_Content_Sizing, 0.0).Extent - Margin.Right);
-      Max_W := Pixel_Type'Max
-        (Min_W, Trial (C, Parent, Src, Parent_Style, Margin, Pct_Base,
-                       Max_Content_Sizing, Unbounded_Width).Extent - Margin.Right);
+      Trial (C, Parent, Src, Parent_Style, Margin, Pct_Base,
+             Min_Content_Sizing, 0.0, Bottom, Extent);
+      Min_W := Pixel_Type'Max (0.0, Extent - Margin.Right);
+      Trial (C, Parent, Src, Parent_Style, Margin, Pct_Base,
+             Max_Content_Sizing, Unbounded_Width, Bottom, Extent);
+      Max_W := Pixel_Type'Max (Min_W, Extent - Margin.Right);
    end Content_Widths;
 
    function Height_At
@@ -514,10 +580,14 @@ package body Adi.Widget.Html_View.Layout_Items is
       Parent_Style : Resolved_Style;
       Margin       : Edge_Pixels;
       Pct_Base     : Pixel_Type;
-      Width        : Pixel_Type) return Pixel_Type is
-     (Pixel_Type'Max
-        (0.0, Trial (C, Parent, Src, Parent_Style, Margin, Pct_Base,
-                     Normal_Sizing, Width).Bottom));
+      Width        : Pixel_Type) return Pixel_Type
+   is
+      Bottom, Extent : Pixel_Type;
+   begin
+      Trial (C, Parent, Src, Parent_Style, Margin, Pct_Base,
+             Normal_Sizing, Width, Bottom, Extent);
+      return Pixel_Type'Max (0.0, Bottom);
+   end Height_At;
 
    function Measure_Items
      (C        : in out Layout_Context;

@@ -19,6 +19,7 @@ with Adi.Widget.Html_View.Cascade;     use Adi.Widget.Html_View.Cascade;
 with Adi.Widget.Html_View.Customs;     use Adi.Widget.Html_View.Customs;
 with Adi.Widget.Html_View.Images;      use Adi.Widget.Html_View.Images;
 with Adi.Widget.Html_View.Layout_Boxes;   use Adi.Widget.Html_View.Layout_Boxes;
+with Adi.Widget.Html_View.Layout_Items; use Adi.Widget.Html_View.Layout_Items;
 with Adi.Widget.Html_View.Layout_Grid; use Adi.Widget.Html_View.Layout_Grid;
 with Adi.Widget.Html_View.Layout_Flex; use Adi.Widget.Html_View.Layout_Flex;
 with Adi.Widget.Html_View.Layout_Table; use Adi.Widget.Html_View.Layout_Table;
@@ -26,7 +27,6 @@ with Adi.Widget.Html_View.Layout_Positioned; use Adi.Widget.Html_View.Layout_Pos
 with Adi.Widget.Html_View.Bidi_Levels; use Adi.Widget.Html_View.Bidi_Levels;
 with Adi.Widget.Html_View.Lines;          use Adi.Widget.Html_View.Lines;
 with Adi.Widget.Html_View.Layout_Types; use Adi.Widget.Html_View.Layout_Types;
-with Adi.Widget.Html_View.Markup;      use Adi.Widget.Html_View.Markup;
 with Adi.Widget.Html_View.Metrics;     use Adi.Widget.Html_View.Metrics;
 with Adi.Widget.Html_View.Parser;      use Adi.Widget.Html_View.Parser;
 with Adi.Widget.Html_View.Sheets;      use Adi.Widget.Html_View.Sheets;
@@ -235,160 +235,6 @@ package body Adi.Widget.Html_View is
          Active_Link  : String;
          As_Item      : Boolean := False);
 
-      function Is_Atomic (Tag : String) return Boolean is
-        (Tag = "img" or else Tag = "svg" or else Tag = "hr");
-
-      --  The absolutely positioned children the last Item_Sources met
-      --  among its container's own, in order, each as its index and then
-      --  1 when it is fixed, else 0; and whether it met an element of
-      --  display: contents, whose own it leaves out.
-      Sourced_Absolutes : Node_Index_Vectors.Vector renames C.Sourced_Absolutes;
-      Sourced_Contents  : Boolean renames C.Sourced_Contents;
-
-      --  The items of a flex or grid container: its element children,
-      --  and runs of its other children holding text. An element of
-      --  display: contents is no item: its children are, gathered alike.
-      function Item_Sources
-        (Parent : Node; Parent_Style : Resolved_Style)
-         return Item_Source_Vectors.Vector
-      is
-         Result_Items : Item_Source_Vectors.Vector;
-
-         --  What a child of a holder is to Gather.
-         type Child_Kind is
-           (Not_Element, Contents_Child, Item_Child, Absolute_Child, Fixed_Child, No_Item);
-
-         --  Child Idx of a holder of style Holder_Style: its kind; for a
-         --  text node, whether it holds more than white space; for an
-         --  element of display: contents, its style interned and its
-         --  link.
-         procedure Classify
-           (Idx          : Positive;
-            Holder_Style : Resolved_Style;
-            Holder_Link  : Unbounded_String;
-            Kind         : out Child_Kind;
-            Has_Text     : out Boolean;
-            Style_H      : out Resolved_Handle;
-            Link         : out Unbounded_String)
-         with No_Inline
-         is
-            C : Node renames Self.Nodes.Constant_Reference (Idx).Element.all;
-         begin
-            Has_Text := False;
-            Style_H := Default_Handle;
-            Link := Holder_Link;
-            if C.Kind = Element_Node then
-               declare
-                  S : constant Resolved_Style := Element_Style (Layout_Document.C, Idx, Holder_Style);
-               begin
-                  if S.Display = Display_Contents then
-                     Kind := Contents_Child;
-                     Style_H := Intern (S);
-                     if To_String (C.Tag_Name) = "a" then
-                        Link := C.Attrs.Href_Attr;
-                     end if;
-                  --  An absolutely positioned child is not an item.
-                  elsif S.Display /= Display_None
-                    and then S.Position not in Absolute | Fixed
-                  then
-                     Kind := Item_Child;
-                  elsif S.Display /= Display_None then
-                     Kind := (if S.Position = Fixed then Fixed_Child else Absolute_Child);
-                  else
-                     Kind := No_Item;
-                  end if;
-               end;
-            else
-               Kind := Not_Element;
-               Has_Text :=
-                 C.Kind = Text_Node
-                 and then (for some Ch of To_String (C.Text) => not Is_Whitespace (Ch));
-            end if;
-         end Classify;
-
-         function Generated_Children (Idx : Positive) return Node_Index_Vectors.Vector is
-           (With_Generated (Self, Idx).Children)
-         with No_Inline;
-
-         --  Holder_Style is what Held names when Holder_Index is not 0.
-         procedure Gather
-           (Children     : Node_Index_Vectors.Vector;
-            Holder_Index : Natural;
-            Holder_Style : Resolved_Style;
-            Held         : Resolved_Handle;
-            Holder_Link  : Unbounded_String)
-         is
-            Run_First    : Natural := 0;
-            Run_Has_Text : Boolean := False;
-
-            procedure Close_Run (Last : Natural) is
-            begin
-               if Run_First > 0 and then Run_Has_Text then
-                  Result_Items.Append
-                    (Item_Source'(Element => 0, First => Run_First, Last => Last,
-                                  Holder => Holder_Index, Held_Style => Held,
-                                  Held_Link => Holder_Link));
-               end if;
-               Run_First := 0;
-               Run_Has_Text := False;
-            end Close_Run;
-         begin
-            for K in 1 .. Natural (Children.Length) loop
-               declare
-                  Idx : constant Natural := Children.Element (K);
-               begin
-                  if Idx > 0 then
-                     declare
-                        Kind     : Child_Kind;
-                        Has_Text : Boolean;
-                        Style_H  : Resolved_Handle;
-                        Link     : Unbounded_String;
-                     begin
-                        Classify (Idx, Holder_Style, Holder_Link, Kind, Has_Text, Style_H, Link);
-                        case Kind is
-                           when Contents_Child =>
-                              Close_Run (K - 1);
-                              Sourced_Contents := True;
-                              Gather (Generated_Children (Idx), Idx, Ref (Style_H).all, Style_H, Link);
-                           when Item_Child =>
-                              Close_Run (K - 1);
-                              Result_Items.Append
-                                (Item_Source'(Element => Idx, First => K, Last => K,
-                                              Holder => Holder_Index, Held_Style => Held,
-                                              Held_Link => Holder_Link));
-                           when Absolute_Child | Fixed_Child =>
-                              Close_Run (K - 1);
-                              if Holder_Index = 0 then
-                                 Sourced_Absolutes.Append (Idx);
-                                 Sourced_Absolutes.Append (Boolean'Pos (Kind = Fixed_Child));
-                              end if;
-                           when No_Item =>
-                              Close_Run (K - 1);
-                           when Not_Element =>
-                              if Run_First = 0 then
-                                 Run_First := K;
-                              end if;
-                              if Has_Text then
-                                 Run_Has_Text := True;
-                              end if;
-                        end case;
-                     end;
-                  end if;
-               end;
-            end loop;
-            Close_Run (Natural (Children.Length));
-         end Gather;
-      begin
-         Sourced_Absolutes.Clear;
-         Sourced_Contents := False;
-         Gather (Parent.Children, 0, Parent_Style, Default_Handle, Null_Unbounded_String);
-         return Result_Items;
-      end Item_Sources;
-
-      --  The link an item's content is in: its holder's, else Link.
-      function Held_Link_Of (Src : Item_Source; Link : String) return String is
-        (if Length (Src.Held_Link) > 0 then To_String (Src.Held_Link) else Link);
-
       --  Starts the flow of its own an item is laid out in, from Outer,
       --  the flow around it.
       procedure Open_Item_Flow
@@ -498,32 +344,9 @@ package body Adi.Widget.Html_View is
             raise;
       end Lay_Out_Item;
 
-      function Sixty_Fourths (P : Pixel_Type) return Long_Integer is
-        (Long_Integer (Long_Float'Rounding (Long_Float (P) * 64.0)));
-
       --  Images laid out before they loaded, so a measurement can tell
       --  which it holds.
       Unloaded_Images : Source_Vectors.Vector renames C.Unloaded_Images;
-
-      function First_Node (Parent : Node; Src : Item_Source) return Positive is
-        (if Src.Element > 0 then Src.Element
-         elsif Src.Holder > 0
-         then With_Generated (Self, Src.Holder).Children.Element (Src.First)
-         else Parent.Children.Element (Src.First))
-      with No_Inline;
-
-      function Trial_Key_Of
-        (Parent   : Node;
-         Src      : Item_Source;
-         Pct_Base : Pixel_Type;
-         Sizing   : Sizing_Mode;
-         Width    : Pixel_Type) return Trial_Key
-      is
-        ((Node   => First_Node (Parent, Src),
-          Sizing => Sizing,
-          Width  => (if Sizing = Normal_Sizing then Sixty_Fourths (Width) else 0),
-          Base   => Sixty_Fourths (Pct_Base),
-          Captionless => Captionless));
 
       --  The measurement kept for Key, if any, in R.
       function Kept_Trial (Key : Trial_Key; R : in out Trial_Result) return Boolean
@@ -587,7 +410,7 @@ package body Adi.Widget.Html_View is
          Width        : Pixel_Type) return Trial_Result
       is
          --  Margin follows from Pct_Base, so the key need not carry it.
-         Key   : constant Trial_Key := Trial_Key_Of (Parent, Src, Pct_Base, Sizing, Width);
+         Key   : constant Trial_Key := Trial_Key_Of (C, Parent, Src, Pct_Base, Sizing, Width);
          Marks : Trial_Marks;
          R     : Trial_Result;
       begin
@@ -768,42 +591,6 @@ package body Adi.Widget.Html_View is
          end if;
       end Lay_Out_Float;
 
-      function Tag_Of (Src : Item_Source) return String is
-        (if Src.Element > 0
-         then To_String (Self.Nodes (Src.Element).Tag_Name)
-         else "");
-
-      --  An item's style and margins.
-      procedure Measure_Style
-        (It       : in out Item_Measure;
-         Src      : Item_Source;
-         Style    : Resolved_Style;
-         Pct_Base : Pixel_Type)
-      with No_Inline
-      is
-      begin
-         It.Style :=
-           (if Src.Element > 0 then Element_Style (C, Src.Element, Style)
-            else Resolve_Element_Style (Empty_Style, Style, True));
-         It.Margin :=
-           (if Src.Element > 0 and then Tag_Of (Src) /= "hr"
-            then Resolve_Margin_Edges (C, It.Style.Margin, It.Style, Pct_Base)
-            else Zero_Edges);
-         It.Flow_Margin :=
-           (if Is_Atomic (Tag_Of (Src)) then Zero_Edges else It.Margin);
-      end Measure_Style;
-
-      --  Src's measured style for its Begin_Element, until Item_Style_For
-      --  is reset: an item held in an element of display: contents
-      --  inherits from that element instead.
-      procedure Know_Item (Src : Item_Source; Style : aliased Resolved_Style) is
-      begin
-         if Src.Element > 0 and then Src.Holder = 0 then
-            Item_Style := Style'Unchecked_Access;
-            Item_Style_For := Src.Element;
-         end if;
-      end Know_Item;
-
       --  Styles, margins, declared sizes and min-/max-content widths.
       --  Percentages resolve against Pct_Base across and Of_H down.
       function Measure_Items
@@ -821,8 +608,8 @@ package body Adi.Widget.Html_View is
                Src : constant Item_Source := Sources.Element (I);
                It  : Item_Measure renames Items (I);
             begin
-               Measure_Style (It, Src, Style, Pct_Base);
-               Know_Item (Src, It.Style);
+               Measure_Style (C, It, Src, Style, Pct_Base);
+               Know_Item (C, Src, It.Style);
                Content_Widths
                  (Parent, Src, Style, It.Flow_Margin, Pct_Base, It.Min_C, It.Max_C);
                Item_Style_For := 0;
@@ -852,7 +639,7 @@ package body Adi.Widget.Html_View is
                Bottom : Pixel_Type;
                Extent : Pixel_Type;
             begin
-               Know_Item (Src, Items (I).Style);
+               Know_Item (C, Src, Items (I).Style);
                Lay_Out_Item
                  (Parent, Src, Style, Link, Boxes (I), Items (I).Flow_Margin,
                   Pct_Base, Normal_Sizing, Bottom, Extent);
@@ -860,7 +647,7 @@ package body Adi.Widget.Html_View is
                --  The item's own panel is the first thing it added; the
                --  box the layout gave it overrides its content.
                if Src.Element > 0
-                 and then not Is_Atomic (Tag_Of (Src))
+                 and then not Is_Atomic (Tag_Of (C, Src))
                  and then Result.Items.Length > Mark
                then
                   Result.Items.Reference (Positive (Mark) + 1).Geometry := Boxes (I);
@@ -909,7 +696,7 @@ package body Adi.Widget.Html_View is
          Link    : String)
       is
          Sources : constant Item_Source_Vectors.Vector :=
-           Item_Sources (Parent, Style);
+           Item_Sources (C, Parent, Style);
          F : Flex_State_Access := new Flex_State (Natural (Sources.Length));
       begin
          Start_Flex (C, F.all, Style);
@@ -941,7 +728,7 @@ package body Adi.Widget.Html_View is
                   Across : Pixel_Type;
                begin
                   Start_Flex_Item (C, F.all, Items, I, Style, Sizes, Across);
-                  Know_Item (Sources.Element (I), Items (I).Style);
+                  Know_Item (C, Sources.Element (I), Items (I).Style);
                   Finish_Flex_Item
                     (C, F.all, Items (I), I, Sizes,
                      (if Items (I).Decl_H /= Pixel_Type'Last then Items (I).Decl_H
@@ -960,7 +747,7 @@ package body Adi.Widget.Html_View is
                begin
                   for I in 1 .. F.Count loop
                      if Items (I).Decl_H = Pixel_Type'Last then
-                        Know_Item (Sources.Element (I), Items (I).Style);
+                        Know_Item (C, Sources.Element (I), Items (I).Style);
                         if Reheight
                           (F.all, I,
                            Height_At (Parent, Sources.Element (I), Style, Items (I).Flow_Margin,
@@ -1009,7 +796,7 @@ package body Adi.Widget.Html_View is
          Pct_Base : constant Pixel_Type :=
            (if Flow.Sizing = Normal_Sizing then Avail else 0.0);
          Sources : constant Item_Source_Vectors.Vector :=
-           Item_Sources (Parent, Style);
+           Item_Sources (C, Parent, Style);
          Count   : constant Natural := Natural (Sources.Length);
 
          Fixed_H : constant Pixel_Type := Fixed_Content_Height (C);
@@ -1051,7 +838,7 @@ package body Adi.Widget.Html_View is
             for I in 1 .. Count loop
                Size_Grid_Box (C, G.all, Items (I), I);
                if Items (I).Decl_H = Pixel_Type'Last then
-                  Know_Item (Sources.Element (I), Items (I).Style);
+                  Know_Item (C, Sources.Element (I), Items (I).Style);
                   G.Kids_H.Data (I).Pref_Height :=
                     Height_At (Parent, Sources.Element (I), Style, Items (I).Flow_Margin,
                                Pct_Base, G.Box_W_H.Data (I))

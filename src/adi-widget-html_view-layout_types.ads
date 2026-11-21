@@ -762,6 +762,10 @@ private package Adi.Widget.Html_View.Layout_Types is
       --  An outside marker is being placed: beside the line, never
       --  wrapping it.
       Placing_Marker        : Boolean := False;
+      --  The absolutely positioned children the last Item_Sources met
+      --  among its container's own, in order, each as its index and then
+      --  1 when it is fixed, else 0; and whether it met an element of
+      --  display: contents, whose own it leaves out.
       Sourced_Absolutes     : Node_Index_Vectors.Vector;
       Sourced_Contents      : Boolean := False;
       Unloaded_Images       : Source_Vectors.Vector;

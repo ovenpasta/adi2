@@ -654,17 +654,22 @@ package body Adi.Widget is
          Resolve_Border_Radius_Px (Style.Border_Radius,
                                     Container_Width  => Geom.Width,
                                     Container_Height => Geom.Height);
-      Max_Rad : constant Natural :=
-         Natural (Float'Max
+      Max_Rad : constant Float :=
+         Float'Max
             (Float'Max (Radius_Vals.Top_Left, Radius_Vals.Top_Right),
-             Float'Max (Radius_Vals.Bottom_Right, Radius_Vals.Bottom_Left)));
-      Max_Geom_Rad : constant Natural :=
+             Float'Max (Radius_Vals.Bottom_Right, Radius_Vals.Bottom_Left));
+      Max_Geom_Rad : constant Float :=
          (if Has_Visible_Area (Geom) then
-             Natural (Float'Max (0.0,
-                Float'Min (Float (Geom.Width), Float (Geom.Height)) / 2.0))
+             Float'Max (0.0,
+                Float'Min (Float (Geom.Width), Float (Geom.Height)) / 2.0)
           else
-             0);
-      Effective_Rad : constant Natural := Natural'Min (Max_Rad, Max_Geom_Rad);
+             0.0);
+      --  Clamped to the box before converting, as the panel's radii are:
+      --  a radius may be as large as a float (Tailwind's rounded-full is
+      --  3.40282e38px) or infinite once scaled, and NaN reads as none.
+      Effective_Rad : constant Natural :=
+         (if Max_Rad >= 0.0 then Natural (Float'Min (Max_Rad, Max_Geom_Rad))
+          else 0);
 
       SR, SG, SB, SA : Uint8;
 
@@ -3581,7 +3586,10 @@ package body Adi.Widget is
 
    function Safe_Floor_To_Natural (V : Float) return Natural is
    begin
-      return Natural (Float'Floor (Float'Max (0.0, V)));
+      --  Bounded above too: a radius may be infinite, and NaN reads as 0.
+      return (if V >= 0.0
+              then Natural (Float'Floor (Float'Min (V, 2.0 ** 30)))
+              else 0);
    end Safe_Floor_To_Natural;
 
    function Segments_For_Radius (Radius : Float) return Positive is

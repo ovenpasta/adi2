@@ -530,6 +530,30 @@ procedure Render_Textures_Test is
       Adi.Render.Destroy (Ctx);
    end Test_Shadow_Is_Cached_And_Charged;
 
+   --  A radius as large as a float (Tailwind's rounded-full compiles to
+   --  3.40282e38px) is clamped to the box like the panel's, half its
+   --  smaller side, before it becomes the shadow's shape.
+   procedure Test_Huge_Radius_Is_Clamped is
+      Ctx : Adi.Render.Render_Context;
+      Box : Adi.Widget.Box.Box_Handle;
+   begin
+      Section ("a radius past the box is clamped to it");
+
+      Adi.Render.Create (Ctx, Renderer);
+      Box := Shadowed_Box (Blur_Px => 8.0, Radius_Px => 3.40282E38,
+                           Spread_Px => 0.0);
+
+      Draw_Once (Ctx, Box);
+
+      Assert (Adi.Render.Is_Valid_Texture
+                (Ctx, Adi.Render.Find_Texture (Ctx, Shape_Key (8, 30))),
+              "The shadow of a 60px box with a float-sized radius should"
+              & " take radius 30, half its side");
+
+      Drop (Box);
+      Adi.Render.Destroy (Ctx);
+   end Test_Huge_Radius_Is_Clamped;
+
    procedure Test_Distinct_Shapes_Are_Distinct_Entries is
       Ctx : Adi.Render.Render_Context;
       A, B, C : Adi.Widget.Box.Box_Handle;
@@ -638,6 +662,7 @@ begin
    Test_SVG_Raster_Is_Capped;
    Test_Image_Destroyed_Between_Build_And_Draw;
    Test_Shadow_Is_Cached_And_Charged;
+   Test_Huge_Radius_Is_Clamped;
    Test_Distinct_Shapes_Are_Distinct_Entries;
    Test_Budget_Retains_Idle_Shadows;
 

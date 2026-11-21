@@ -20,6 +20,7 @@ with Adi.Widget.Html_View.Cascade;     use Adi.Widget.Html_View.Cascade;
 with Adi.Widget.Html_View.Customs;     use Adi.Widget.Html_View.Customs;
 with Adi.Widget.Html_View.Images;      use Adi.Widget.Html_View.Images;
 with Adi.Widget.Html_View.Layout_Boxes;   use Adi.Widget.Html_View.Layout_Boxes;
+with Adi.Widget.Html_View.Layout_Positioned; use Adi.Widget.Html_View.Layout_Positioned;
 with Adi.Widget.Html_View.Bidi_Levels; use Adi.Widget.Html_View.Bidi_Levels;
 with Adi.Widget.Html_View.Lines;          use Adi.Widget.Html_View.Lines;
 with Adi.Widget.Html_View.Layout_Types; use Adi.Widget.Html_View.Layout_Types;
@@ -235,57 +236,6 @@ package body Adi.Widget.Html_View is
       function Is_Atomic (Tag : String) return Boolean is
         (Tag = "img" or else Tag = "svg" or else Tag = "hr");
 
-      --  The in-flow items of Parent. Whitespace-only runs and elements
-      --  with display: none are not items.
-      --  Takes an absolutely positioned element out of the flow, to be
-      --  laid out after it. Where the flow is now is where it would have
-      --  gone: at the line's start, below any content on it, for a block.
-      --  A fixed element's containing block is the view's.
-      procedure Enqueue_Absolute
-        (Element      : Positive;
-         Parent_Style : Resolved_Style;
-         Link         : String;
-         Block_Level  : Boolean;
-         Fixed        : Boolean) is
-      begin
-         Absolutes.Append
-           (Absolute_Entry'
-              (Element      => Element,
-               Parent_Style => Parent_Style,
-               Link         => To_Unbounded_String (Link),
-               Static_X     => (if Block_Level then Block_Left else X) + Rel_DX,
-               Static_Y     =>
-                 (if not Block_Level then Y
-                  elsif Has_Line_Content (C) then Y + Current_Line_H
-                  else Y + Pending_Margin (C)) + Rel_DY,
-               Block        =>
-                 (if Fixed or else Open_Containing.Is_Empty then 0
-                  else Open_Containing.Last_Element),
-               Link_Node    => Link_Node));
-      end Enqueue_Absolute;
-
-      --  A flex or grid container's absolutely positioned children, which
-      --  are not its items; they start from its content box's corner.
-      procedure Enqueue_Absolute_Children
-        (Parent : Node; Parent_Style : Resolved_Style; Link : String) is
-      begin
-         for Idx of Parent.Children loop
-            if Idx > 0 and then Self.Nodes (Idx).Kind = Element_Node then
-               declare
-                  S : constant Resolved_Style := Element_Style (C, Idx, Parent_Style);
-               begin
-                  --  Those of a display: contents child are its own.
-                  if S.Display = Display_Contents then
-                     Enqueue_Absolute_Children (With_Generated (Self, Idx), S, Link);
-                  elsif S.Display /= Display_None and then S.Position in Absolute | Fixed then
-                     Enqueue_Absolute (Idx, Parent_Style, Link, Block_Level => True,
-                                       Fixed => S.Position = Fixed);
-                  end if;
-               end;
-            end if;
-         end loop;
-      end Enqueue_Absolute_Children;
-
       --  The absolutely positioned children the last Item_Sources met
       --  among its container's own, in order, each as its index and then
       --  1 when it is fixed, else 0; and whether it met an element of
@@ -432,22 +382,6 @@ package body Adi.Widget.Html_View is
          Gather (Parent.Children, 0, Parent_Style, Default_Handle, Null_Unbounded_String);
          return Result_Items;
       end Item_Sources;
-
-      --  Enqueue_Absolute_Children for the container Item_Sources has
-      --  just gathered, from what it met.
-      procedure Enqueue_Sourced_Absolutes
-        (Parent : Node; Parent_Style : Resolved_Style; Link : String) is
-      begin
-         if Sourced_Contents then
-            Enqueue_Absolute_Children (Parent, Parent_Style, Link);
-            return;
-         end if;
-         for K in 1 .. Natural (Sourced_Absolutes.Length) / 2 loop
-            Enqueue_Absolute
-              (Sourced_Absolutes (2 * K - 1), Parent_Style, Link, Block_Level => True,
-               Fixed => Sourced_Absolutes (2 * K) = 1);
-         end loop;
-      end Enqueue_Sourced_Absolutes;
 
       --  The link an item's content is in: its holder's, else Link.
       function Held_Link_Of (Src : Item_Source; Link : String) return String is
@@ -1226,7 +1160,7 @@ package body Adi.Widget.Html_View is
          F : Flex_State_Access := new Flex_State (Natural (Sources.Length));
       begin
          Start_Flex (F.all, Style);
-         Enqueue_Sourced_Absolutes (Parent, Style, Link);
+         Enqueue_Sourced_Absolutes (C, Parent, Style, Link);
          Flush_Pending_Margin (C);
          Place_Markers_At_Top (C);
          F.Top := Y;
@@ -1547,7 +1481,7 @@ package body Adi.Widget.Html_View is
          Top     : Pixel_Type;
          G       : Grid_State_Access;
       begin
-         Enqueue_Sourced_Absolutes (Parent, Style, Link);
+         Enqueue_Sourced_Absolutes (C, Parent, Style, Link);
          Flush_Pending_Margin (C);
          Place_Markers_At_Top (C);
          Top := Y;
@@ -2238,7 +2172,7 @@ package body Adi.Widget.Html_View is
          T.Measuring := Flow.Sizing /= Normal_Sizing;
          T.Pct_Base := (if T.Measuring then 0.0 else T.Avail);
 
-         Enqueue_Absolute_Children (Parent, Style, Link);
+         Enqueue_Absolute_Children (C, Parent, Style, Link);
          Flush_Pending_Margin (C);
          Place_Markers_At_Top (C);
 
@@ -3135,7 +3069,7 @@ package body Adi.Widget.Html_View is
               and then not As_Item
             then
                Enqueue_Absolute
-                 (Node_Index, Parent_Style, Active_Link,
+                 (C, Node_Index, Parent_Style, Active_Link,
                   Block_Level => Is_Block_Element (Tag, Display_Set, Style),
                   Fixed       => Style.Position = Fixed);
                E.Step := Step_Done;
@@ -3531,109 +3465,6 @@ package body Adi.Widget.Html_View is
          end loop;
       end Lay_Out_Absolutes;
 
-      --  Floats paint above the in-flow blocks around them, whose
-      --  backgrounds would otherwise cover them: within the flow, and
-      --  within each absolute's items, their items go after the rest, in
-      --  their own order. The absolutes' items stay after the flow's.
-      procedure Raise_Floats is
-         Count    : constant Natural := Natural (Result.Items.Length);
-         Raised_H : Heap_Flags.Holder (1, Count);
-         Raised   : Flag_Array renames Raised_H.Data.all;
-         Moved    : Items_List.Vector;
-
-         procedure Lift (First, Last : Natural) is
-            Back : Items_List.Vector;
-         begin
-            for K in First .. Last loop
-               if Raised (K) then
-                  Back.Append (Result.Items (K));
-               else
-                  Moved.Append (Result.Items (K));
-               end if;
-            end loop;
-            Moved.Append_Vector (Back);
-         end Lift;
-
-         Next : Positive := Flow_Items + 1;
-      begin
-         if Float_Ranges.Is_Empty then
-            return;
-         end if;
-         for R of Float_Ranges loop
-            for K in R.First .. Natural'Min (R.Last, Count) loop
-               Raised (K) := True;
-            end loop;
-         end loop;
-         Lift (1, Flow_Items);
-         --  The absolutes' ranges follow one another, from the flow's end.
-         for R of Absolute_Ranges loop
-            Lift (Next, R.First - 1);
-            Lift (R.First, R.Last);
-            Next := R.Last + 1;
-         end loop;
-         Lift (Next, Count);
-         Result.Items := Moved;
-      end Raise_Floats;
-
-      --  Each clipping block's padding box, where it ended up, clips the
-      --  items inside it on the axes it clips, and the links too, so
-      --  what is hidden takes no clicks.
-      procedure Apply_Clips is
-         function Meet (A, B : Rectangle) return Rectangle is
-            X1 : constant Pixel_Type := Pixel_Type'Max (A.X, B.X);
-            Y1 : constant Pixel_Type := Pixel_Type'Max (A.Y, B.Y);
-            X2 : constant Pixel_Type := Pixel_Type'Min (A.X + A.Width, B.X + B.Width);
-            Y2 : constant Pixel_Type := Pixel_Type'Min (A.Y + A.Height, B.Y + B.Height);
-         begin
-            return (X1, Y1, Pixel_Type'Max (0.0, X2 - X1), Pixel_Type'Max (0.0, Y2 - Y1));
-         end Meet;
-
-         Far : constant Pixel_Type := 1.0E7;
-      begin
-         for C of Clips loop
-            declare
-               G   : constant Rectangle := Result.Items (C.Panel).Geometry;
-               Box : constant Rectangle :=
-                 (X      => (if C.Clip_X then G.X + C.Border.Left else -Far),
-                  Y      => (if C.Clip_Y then G.Y + C.Border.Top else -Far),
-                  Width  =>
-                    (if C.Clip_X
-                     then Pixel_Type'Max (0.0, G.Width - C.Border.Left - C.Border.Right)
-                     else 2.0 * Far),
-                  Height =>
-                    (if C.Clip_Y
-                     then Pixel_Type'Max (0.0, G.Height - C.Border.Top - C.Border.Bottom)
-                     else 2.0 * Far));
-            begin
-               for K in C.First_Item .. Natural'Min (C.Last_Item, Natural (Result.Items.Length)) loop
-                  declare
-                     It : Item renames Result.Items.Reference (K);
-                  begin
-                     It.Clip := (if It.Has_Clip then Meet (It.Clip, Box) else Box);
-                     It.Has_Clip := True;
-                  end;
-               end loop;
-               for K in C.First_Link .. Natural'Min (C.Last_Link, Natural (Result.Links.Length)) loop
-                  Result.Links.Reference (K).Geometry :=
-                    Meet (Result.Links (K).Geometry, Box);
-               end loop;
-            end;
-         end loop;
-      end Apply_Clips;
-
-      procedure Apply_Shifts is
-      begin
-         for S of Shifts loop
-            for K in S.First_Item .. Natural'Min (S.Last_Item, Natural (Result.Items.Length)) loop
-               Result.Items.Reference (K).Geometry.X := Result.Items (K).Geometry.X + S.DX;
-               Result.Items.Reference (K).Geometry.Y := Result.Items (K).Geometry.Y + S.DY;
-            end loop;
-            for K in S.First_Link .. Natural'Min (S.Last_Link, Natural (Result.Links.Length)) loop
-               Result.Links.Reference (K).Geometry.X := Result.Links (K).Geometry.X + S.DX;
-               Result.Links.Reference (K).Geometry.Y := Result.Links (K).Geometry.Y + S.DY;
-            end loop;
-         end loop;
-      end Apply_Shifts;
    begin
       C.View := Self'Unchecked_Access;
       C.Result := Result'Unrestricted_Access;
@@ -3755,12 +3586,12 @@ package body Adi.Widget.Html_View is
       --  document for a container that measures it.
       Flow_Items := Natural (Result.Items.Length);
       Lay_Out_Absolutes;
-      Apply_Shifts;
+      Apply_Shifts (C);
       for Panel of Masked loop
          Fill_Mask (C, Panel);
       end loop;
-      Apply_Clips;
-      Raise_Floats;
+      Apply_Clips (C);
+      Raise_Floats (C);
 
       declare
          Content_End_Y : Pixel_Type :=

@@ -1,0 +1,189 @@
+--  Copyright (C) 2026 Aldo Nicolas Bruno
+--  SPDX-License-Identifier: Apache-2.0
+
+pragma Ada_2022;
+
+with Adi.Widget.Html_View.Cascade;     use Adi.Widget.Html_View.Cascade;
+with Adi.Widget.Html_View.Layout_Boxes;   use Adi.Widget.Html_View.Layout_Boxes;
+with Adi.Widget.Html_View.Lines;          use Adi.Widget.Html_View.Lines;
+
+package body Adi.Widget.Html_View.Layout_Positioned is
+
+   procedure Enqueue_Absolute
+     (C            : in out Layout_Context;
+      Element      : Positive;
+      Parent_Style : Resolved_Style;
+      Link         : String;
+      Block_Level  : Boolean;
+      Fixed        : Boolean) is
+      Link_Node : Natural renames C.Link_Node;
+      Open_Containing : Node_Index_Vectors.Vector renames C.Open_Containing;
+      Absolutes : Absolute_Vectors.Vector renames C.Absolutes;
+      Rel_DX : Pixel_Type renames C.Rel_DX;
+      Rel_DY : Pixel_Type renames C.Rel_DY;
+      Block_Left : Pixel_Type renames C.Flow.Block_Left;
+      X : Pixel_Type renames C.Flow.X;
+      Y : Pixel_Type renames C.Flow.Y;
+      Current_Line_H : Pixel_Type renames C.Flow.Current_Line_H;
+   begin
+      Absolutes.Append
+        (Absolute_Entry'
+           (Element      => Element,
+            Parent_Style => Parent_Style,
+            Link         => To_Unbounded_String (Link),
+            Static_X     => (if Block_Level then Block_Left else X) + Rel_DX,
+            Static_Y     =>
+              (if not Block_Level then Y
+               elsif Has_Line_Content (C) then Y + Current_Line_H
+               else Y + Pending_Margin (C)) + Rel_DY,
+            Block        =>
+              (if Fixed or else Open_Containing.Is_Empty then 0
+               else Open_Containing.Last_Element),
+            Link_Node    => Link_Node));
+   end Enqueue_Absolute;
+
+   procedure Enqueue_Absolute_Children
+     (C      : in out Layout_Context;
+      Parent : Node; Parent_Style : Resolved_Style; Link : String) is
+      Self : Html_View renames C.View.all;
+   begin
+      for Idx of Parent.Children loop
+         if Idx > 0 and then Self.Nodes (Idx).Kind = Element_Node then
+            declare
+               S : constant Resolved_Style := Element_Style (C, Idx, Parent_Style);
+            begin
+               --  Those of a display: contents child are its own.
+               if S.Display = Display_Contents then
+                  Enqueue_Absolute_Children (C, With_Generated (Self, Idx), S, Link);
+               elsif S.Display /= Display_None and then S.Position in Absolute | Fixed then
+                  Enqueue_Absolute (C, Idx, Parent_Style, Link, Block_Level => True,
+                                    Fixed => S.Position = Fixed);
+               end if;
+            end;
+         end if;
+      end loop;
+   end Enqueue_Absolute_Children;
+
+   procedure Enqueue_Sourced_Absolutes
+     (C      : in out Layout_Context;
+      Parent : Node; Parent_Style : Resolved_Style; Link : String) is
+      Sourced_Absolutes : Node_Index_Vectors.Vector renames C.Sourced_Absolutes;
+      Sourced_Contents : Boolean renames C.Sourced_Contents;
+   begin
+      if Sourced_Contents then
+         Enqueue_Absolute_Children (C, Parent, Parent_Style, Link);
+         return;
+      end if;
+      for K in 1 .. Natural (Sourced_Absolutes.Length) / 2 loop
+         Enqueue_Absolute
+           (C, Sourced_Absolutes (2 * K - 1), Parent_Style, Link, Block_Level => True,
+            Fixed => Sourced_Absolutes (2 * K) = 1);
+      end loop;
+   end Enqueue_Sourced_Absolutes;
+
+   procedure Raise_Floats (C : Layout_Context) is
+      Result : Document_Layout renames C.Result.all;
+      Float_Ranges : Item_Range_Vectors.Vector renames C.Float_Ranges;
+      Absolute_Ranges : Item_Range_Vectors.Vector renames C.Absolute_Ranges;
+      Flow_Items : Natural renames C.Flow_Items;
+      Count    : constant Natural := Natural (Result.Items.Length);
+      Raised_H : Heap_Flags.Holder (1, Count);
+      Raised   : Flag_Array renames Raised_H.Data.all;
+      Moved    : Items_List.Vector;
+
+      procedure Lift (First, Last : Natural) is
+         Back : Items_List.Vector;
+      begin
+         for K in First .. Last loop
+            if Raised (K) then
+               Back.Append (Result.Items (K));
+            else
+               Moved.Append (Result.Items (K));
+            end if;
+         end loop;
+         Moved.Append_Vector (Back);
+      end Lift;
+
+      Next : Positive := Flow_Items + 1;
+   begin
+      if Float_Ranges.Is_Empty then
+         return;
+      end if;
+      for R of Float_Ranges loop
+         for K in R.First .. Natural'Min (R.Last, Count) loop
+            Raised (K) := True;
+         end loop;
+      end loop;
+      Lift (1, Flow_Items);
+      --  The absolutes' ranges follow one another, from the flow's end.
+      for R of Absolute_Ranges loop
+         Lift (Next, R.First - 1);
+         Lift (R.First, R.Last);
+         Next := R.Last + 1;
+      end loop;
+      Lift (Next, Count);
+      Result.Items := Moved;
+   end Raise_Floats;
+
+   procedure Apply_Clips (C : Layout_Context) is
+      Result : Document_Layout renames C.Result.all;
+      Clips : Clip_Vectors.Vector renames C.Clips;
+      function Meet (A, B : Rectangle) return Rectangle is
+         X1 : constant Pixel_Type := Pixel_Type'Max (A.X, B.X);
+         Y1 : constant Pixel_Type := Pixel_Type'Max (A.Y, B.Y);
+         X2 : constant Pixel_Type := Pixel_Type'Min (A.X + A.Width, B.X + B.Width);
+         Y2 : constant Pixel_Type := Pixel_Type'Min (A.Y + A.Height, B.Y + B.Height);
+      begin
+         return (X1, Y1, Pixel_Type'Max (0.0, X2 - X1), Pixel_Type'Max (0.0, Y2 - Y1));
+      end Meet;
+
+      Far : constant Pixel_Type := 1.0E7;
+   begin
+      for C of Clips loop
+         declare
+            G   : constant Rectangle := Result.Items (C.Panel).Geometry;
+            Box : constant Rectangle :=
+              (X      => (if C.Clip_X then G.X + C.Border.Left else -Far),
+               Y      => (if C.Clip_Y then G.Y + C.Border.Top else -Far),
+               Width  =>
+                 (if C.Clip_X
+                  then Pixel_Type'Max (0.0, G.Width - C.Border.Left - C.Border.Right)
+                  else 2.0 * Far),
+               Height =>
+                 (if C.Clip_Y
+                  then Pixel_Type'Max (0.0, G.Height - C.Border.Top - C.Border.Bottom)
+                  else 2.0 * Far));
+         begin
+            for K in C.First_Item .. Natural'Min (C.Last_Item, Natural (Result.Items.Length)) loop
+               declare
+                  It : Item renames Result.Items.Reference (K);
+               begin
+                  It.Clip := (if It.Has_Clip then Meet (It.Clip, Box) else Box);
+                  It.Has_Clip := True;
+               end;
+            end loop;
+            for K in C.First_Link .. Natural'Min (C.Last_Link, Natural (Result.Links.Length)) loop
+               Result.Links.Reference (K).Geometry :=
+                 Meet (Result.Links (K).Geometry, Box);
+            end loop;
+         end;
+      end loop;
+   end Apply_Clips;
+
+   procedure Apply_Shifts (C : Layout_Context) is
+      Result : Document_Layout renames C.Result.all;
+      Shifts : Shift_Vectors.Vector renames C.Shifts;
+   begin
+      for S of Shifts loop
+         for K in S.First_Item .. Natural'Min (S.Last_Item, Natural (Result.Items.Length)) loop
+            Result.Items.Reference (K).Geometry.X := Result.Items (K).Geometry.X + S.DX;
+            Result.Items.Reference (K).Geometry.Y := Result.Items (K).Geometry.Y + S.DY;
+         end loop;
+         for K in S.First_Link .. Natural'Min (S.Last_Link, Natural (Result.Links.Length)) loop
+            Result.Links.Reference (K).Geometry.X := Result.Links (K).Geometry.X + S.DX;
+            Result.Links.Reference (K).Geometry.Y := Result.Links (K).Geometry.Y + S.DY;
+         end loop;
+      end loop;
+   end Apply_Shifts;
+
+end Adi.Widget.Html_View.Layout_Positioned;

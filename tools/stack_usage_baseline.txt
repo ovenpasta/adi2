@@ -594,6 +594,14 @@ adi-widget-html_view-layout_boxes:adi-widget-html_view-layout_boxes.adb:Resolve_
 adi-widget-html_view-layout_boxes:adi-widget-html_view-layout_boxes.adb:Size_Block_Width	288	static	own
 adi-widget-html_view-layout_boxes:adi-widget-html_view-layout_boxes.adb:To_Px#1	48	static	own
 adi-widget-html_view-layout_boxes:adi-widget-html_view-layout_boxes.adb:To_Px#2	48	static	own
+adi-widget-html_view-layout_positioned:adi-widget-html_view-layout_positioned.adb:Apply_Clips	512	static	own
+adi-widget-html_view-layout_positioned:adi-widget-html_view-layout_positioned.adb:Apply_Shifts	784	static	own
+adi-widget-html_view-layout_positioned:adi-widget-html_view-layout_positioned.adb:Enqueue_Absolute	1120	static	own
+adi-widget-html_view-layout_positioned:adi-widget-html_view-layout_positioned.adb:Enqueue_Absolute_Children	1504	dynamic,bounded	own
+adi-widget-html_view-layout_positioned:adi-widget-html_view-layout_positioned.adb:Enqueue_Sourced_Absolutes	272	dynamic,bounded	own
+adi-widget-html_view-layout_positioned:adi-widget-html_view-layout_positioned.adb:Lift	224	static	own
+adi-widget-html_view-layout_positioned:adi-widget-html_view-layout_positioned.adb:Meet	144	static	own
+adi-widget-html_view-layout_positioned:adi-widget-html_view-layout_positioned.adb:Raise_Floats	496	static	own
 adi-widget-html_view-layout_types:<built-in>:list_marker_run_#SR	832	dynamic	other
 adi-widget-html_view-layout_types:a-convec.adb:Insert	128	dynamic	other
 adi-widget-html_view-layout_types:a-convec.adb:Insert	128	dynamic	other
@@ -779,8 +787,6 @@ adi-widget-html_view:a-convec.adb:Swap	768	dynamic	other
 adi-widget-html_view:adi-widget-html_view.adb:+	16	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Add_Row	1904	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Add_Rows	352	static	own
-adi-widget-html_view:adi-widget-html_view.adb:Apply_Clips	528	static	own
-adi-widget-html_view:adi-widget-html_view.adb:Apply_Shifts	848	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Assets_Changed#1	16	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Assets_Changed#2	16	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Begin_Element	2704	dynamic,bounded	own
@@ -811,9 +817,6 @@ adi-widget-html_view:adi-widget-html_view.adb:Disconnect_Link_Click#2	16	static	
 adi-widget-html_view:adi-widget-html_view.adb:Drop_Last_Item	368	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Emit_Items	768	static	own
 adi-widget-html_view:adi-widget-html_view.adb:End_Element	128	static	own
-adi-widget-html_view:adi-widget-html_view.adb:Enqueue_Absolute	1120	static	own
-adi-widget-html_view:adi-widget-html_view.adb:Enqueue_Absolute_Children	1488	static	own
-adi-widget-html_view:adi-widget-html_view.adb:Enqueue_Sourced_Absolutes	240	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Find_Link_At	128	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Finish_Flex_Item	176	static	own
 adi-widget-html_view:adi-widget-html_view.adb:First_Node	320	static	own
@@ -858,7 +861,6 @@ adi-widget-html_view:adi-widget-html_view.adb:Layout_Grid_Container	608	dynamic,
 adi-widget-html_view:adi-widget-html_view.adb:Layout_Inline_Element	144	dynamic,bounded	own
 adi-widget-html_view:adi-widget-html_view.adb:Layout_Node	304	dynamic,bounded	own
 adi-widget-html_view:adi-widget-html_view.adb:Layout_Table_Container	144	static	own
-adi-widget-html_view:adi-widget-html_view.adb:Lift	224	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Lines_Cross	288	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Link_At	208	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Link_Node_At	112	static	own
@@ -870,7 +872,6 @@ adi-widget-html_view:adi-widget-html_view.adb:Measure_Grid_Extent	224	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Measure_Items	224	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Measure_Style	2128	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Measure_Table_Cells	512	static	own
-adi-widget-html_view:adi-widget-html_view.adb:Meet	144	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Minimum_Px	80	static	own
 adi-widget-html_view:adi-widget-html_view.adb:No_Fetch	16	static	own
 adi-widget-html_view:adi-widget-html_view.adb:On_Mouse_Down	160	static	own
@@ -885,7 +886,6 @@ adi-widget-html_view:adi-widget-html_view.adb:Place_Grid_Boxes	320	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Place_Items	400	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Place_Rows	2352	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Process_Text_Node	16	static	own
-adi-widget-html_view:adi-widget-html_view.adb:Raise_Floats	512	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Reform_Flex_Lines	64	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Reheight	80	static	own
 adi-widget-html_view:adi-widget-html_view.adb:Set_Content_Scale#1	48	static	own

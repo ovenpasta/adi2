@@ -10,6 +10,8 @@ with Adi.Widget.Html_View.Metrics;     use Adi.Widget.Html_View.Metrics;
 
 package body Adi.Widget.Html_View.Layout_Boxes is
 
+   function Find_List_Context (C : Layout_Context; Node_Index : Natural) return Natural;
+
    function Parse_Integer
      (Text  : String;
       Value : out Integer) return Boolean

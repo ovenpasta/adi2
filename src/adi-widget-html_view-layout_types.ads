@@ -426,6 +426,7 @@ private package Adi.Widget.Html_View.Layout_Types is
       Static_Y     : Pixel_Type := 0.0;
       Block        : Natural := 0;
       --  The a element it is in, or 0.
+      --  The a element whose content is being laid out, or 0.
       Link_Node    : Natural := 0;
    end record;
 
@@ -721,19 +722,28 @@ private package Adi.Widget.Html_View.Layout_Types is
       List_Stack            : List_Context_Vectors.Vector;
       Flow                  : Flow_State;
       Link_Node             : Natural := 0;
+      --  The content height of the innermost block with a declared one,
+      --  what a percentage height is of; negative while that is auto.
       Block_Def_H           : Pixel_Type := -1.0;
       --  The content height the innermost block's min-height asks for, 0
       --  for none: what a flex container lays its lines out in, at least.
       Block_Min_H           : Pixel_Type := 0.0;
       Absolutes             : Absolute_Vectors.Vector;
+      --  Each float's items.
       Float_Ranges          : Item_Range_Vectors.Vector;
+      --  The items each absolute added, laid out after the flow: the
+      --  floats inside one paint above the rest of it.
       Absolute_Ranges       : Item_Range_Vectors.Vector;
+      --  The table whose widest content is being measured, whose
+      --  captions that measure passes over; 0 for none.
       Captionless           : Natural := 0;
+      --  The positioned blocks.
       Containing            : Containing_Vectors.Vector;
       --  The positioned blocks open around the flow, innermost last.
       Open_Containing       : Node_Index_Vectors.Vector;
       Clips                 : Clip_Vectors.Vector;
       Masked                : Node_Index_Vectors.Vector;
+      --  The innermost clip open around the flow, or 0.
       Open_Clip             : Natural := 0;
       Shifts                : Shift_Vectors.Vector;
       --  The innermost open entry, or 0.
@@ -764,6 +774,8 @@ private package Adi.Widget.Html_View.Layout_Types is
       --  while it is laid out as one: its Begin_Element takes it rather
       --  than resolving it again. 0 for none.
       Item_Style            : Style_Ref;
+      --  The item a flex or grid item's measured style is for, while it
+      --  is laid out as one (Item_Style); 0 for none.
       Item_Style_For        : Natural := 0;
       --  Measure_Line in this layout, whose other inputs it holds still,
       --  and the last line it gave: blocks and runs alike repeat a face.
@@ -779,6 +791,8 @@ private package Adi.Widget.Html_View.Layout_Types is
       --  display: contents, whose own it leaves out.
       Sourced_Absolutes     : Node_Index_Vectors.Vector;
       Sourced_Contents      : Boolean := False;
+      --  Images laid out before they loaded, so a measurement can tell
+      --  which it holds.
       Unloaded_Images       : Source_Vectors.Vector;
    end record;
 

@@ -99,8 +99,6 @@ private package Adi.Widget.Html_View.Layout_Boxes is
      (C       : Layout_Context;
       Element : Positive; Parent_Style : Resolved_Style) return Resolved_Style;
 
-   function Find_List_Context (C : Layout_Context; Node_Index : Natural) return Natural;
-
    function Resolve_List_Item_Number
      (C          : in out Layout_Context;
       Node_Index : Positive;

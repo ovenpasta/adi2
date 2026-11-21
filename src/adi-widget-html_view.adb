@@ -101,46 +101,15 @@ package body Adi.Widget.Html_View is
       Canvas_Body      : Natural renames C.Canvas_Body;
       Flow_Items       : Natural renames C.Flow_Items;
 
-      List_Stack : List_Context_Vectors.Vector renames C.List_Stack;
-
       Flow : Flow_State renames C.Flow;
-
-      --  The a element whose content is being laid out, or 0.
-      Link_Node : Natural renames C.Link_Node;
-
-      --  The content height of the innermost block with a declared one,
-      --  what a percentage height is of; negative while that is auto.
-      Block_Def_H : Pixel_Type renames C.Block_Def_H;
-
-      Absolutes : Absolute_Vectors.Vector renames C.Absolutes;
-
-      --  Each float's items.
-      Float_Ranges : Item_Range_Vectors.Vector renames C.Float_Ranges;
-      --  The items each absolute added, laid out after the flow: the
-      --  floats inside one paint above the rest of it.
-      Absolute_Ranges : Item_Range_Vectors.Vector renames C.Absolute_Ranges;
-      --  The table whose widest content is being measured, whose
-      --  captions that measure passes over; 0 for none.
-      Captionless : Natural renames C.Captionless;
-      --  The positioned blocks.
-      Containing      : Containing_Vectors.Vector renames C.Containing;
-
-      Clips : Clip_Vectors.Vector renames C.Clips;
 
       --  Panels of elements with a mask-image, each followed by the
       --  item its mask is drawn in, filled once the layout is final.
       Masked : Node_Index_Vectors.Vector renames C.Masked;
-      --  The innermost clip open around the flow, or 0.
-      Open_Clip : Natural renames C.Open_Clip;
-
-      Shifts : Shift_Vectors.Vector renames C.Shifts;
 
       --  Bidi: the document may hold what needs reordering.
       Bidi_Gate   : Boolean renames C.Bidi_Gate;
 
-      Block_Left  : Pixel_Type renames Flow.Block_Left;
-      Block_Right : Pixel_Type renames Flow.Block_Right;
-      X : Pixel_Type renames Flow.X;
       Y : Pixel_Type renames Flow.Y;
       Line_Base_H       : Pixel_Type renames Flow.Line_Base_H;
       Line_Base_Ascent  : Pixel_Type renames Flow.Line_Base_Ascent;
@@ -150,17 +119,6 @@ package body Adi.Widget.Html_View is
       Current_Line_Descent : Pixel_Type renames Flow.Current_Line_Descent;
       Current_Line_Align   : Text_Align_Value renames Flow.Current_Line_Align;
       Current_Line_RTL     : Boolean renames Flow.Current_Line_RTL;
-      Pending_Space : Boolean renames Flow.Pending_Space;
-
-      --  The item a flex or grid item's measured style is for, while it
-      --  is laid out as one (Item_Style); 0 for none.
-      Item_Style_For : Natural renames C.Item_Style_For;
-
-      --  Images laid out before they loaded, so a measurement can tell
-      --  which it holds.
-      Unloaded_Images : Source_Vectors.Vector renames C.Unloaded_Images;
-
-
 
    begin
       C.View := Self'Unchecked_Access;

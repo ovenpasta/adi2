@@ -7,8 +7,64 @@ with Adi.Widget.Html_View.Layout_Boxes;   use Adi.Widget.Html_View.Layout_Boxes;
 with Adi.Widget.Html_View.Lines;          use Adi.Widget.Html_View.Lines;
 with Adi.Widget.Html_View.Layout_Items; use Adi.Widget.Html_View.Layout_Items;
 with Adi.Widget.Html_View.Layout_Positioned; use Adi.Widget.Html_View.Layout_Positioned;
+with Adi.Layout_Util;       use Adi.Layout_Util;
 
 package body Adi.Widget.Html_View.Layout_Flex is
+
+   procedure Start_Flex (C : Layout_Context; F : in out Flex_State; Style : Resolved_Style)
+     with No_Inline;
+
+   function Stretches
+     (Items : Item_Measure_Array; I : Positive; Style : Resolved_Style) return Boolean;
+
+   --  Item I's sizes as far as its preferred height, and the width
+   --  that height is measured at when it is not declared.
+   procedure Start_Flex_Item
+     (C      : Layout_Context;
+      F      : Flex_State;
+      Items  : Item_Measure_Array;
+      I      : Positive;
+      Style  : Resolved_Style;
+      Sizes  : out Flex_Item_Sizes;
+      Across : out Pixel_Type)
+     with No_Inline;
+
+   --  Item I's sizes from its preferred height H, and what the solver
+   --  places it by.
+   procedure Finish_Flex_Item
+     (C     : Layout_Context;
+      F     : in out Flex_State;
+      It    : Item_Measure;
+      I     : Positive;
+      Sizes : in out Flex_Item_Sizes;
+      H     : Pixel_Type)
+     with No_Inline;
+
+   --  Cross size of the lines the items form, gaps included.
+   function Lines_Cross
+     (F : Flex_State; Items : Item_Measure_Array; Style : Resolved_Style) return Pixel_Type;
+
+   --  The container's lines, the items' main sizes given out.
+   procedure Start_Flex_Lines
+     (F : in out Flex_State; Items : Item_Measure_Array; Style : Resolved_Style)
+     with No_Inline;
+
+   --  Item I's height at the width given out; True when it is not
+   --  what the lines were formed by.
+   function Reheight (F : in out Flex_State; I : Positive; H : Pixel_Type) return Boolean
+     with No_Inline;
+
+   --  The lines again, from the heights the widths gave.
+   procedure Reform_Flex_Lines
+     (F : in out Flex_State; Items : Item_Measure_Array; Style : Resolved_Style)
+     with No_Inline;
+
+   --  A trial pass only wants to know how wide the container's
+   --  content gets.
+   procedure Measure_Flex_Extent
+     (C : in out Layout_Context;
+      F : Flex_State; Items : Item_Measure_Array; Style : Resolved_Style)
+     with No_Inline;
 
    function Fixed_Content_Height (C : Layout_Context) return Pixel_Type is
      (if C.Block_Def_H < 0.0 then Pixel_Type'Last else C.Block_Def_H);

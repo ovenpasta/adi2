@@ -11,8 +11,89 @@ with Adi.Widget.Html_View.Cascade;     use Adi.Widget.Html_View.Cascade;
 with Adi.Widget.Html_View.Images;      use Adi.Widget.Html_View.Images;
 with Adi.Widget.Html_View.Layout_Boxes;   use Adi.Widget.Html_View.Layout_Boxes;
 with Adi.Widget.Html_View.Markup;      use Adi.Widget.Html_View.Markup;
+with Adi.Widget.Html_View.Bidi_Prep;   use Adi.Widget.Html_View.Bidi_Prep;
 
 package body Adi.Widget.Html_View.Lines is
+
+   --  The offsets of the closed ranges from S outward: what a link
+   --  added after they closed must take on itself.
+   procedure Closed_Offsets (C : Layout_Context; S : Natural; DX, DY : out Pixel_Type);
+
+   --  Where the line being filled may start and must end: the block's
+   --  edges, less the floats beside the line.
+   procedure Line_Range (C : Layout_Context; Start, Stop : out Pixel_Type);
+
+   function Line_End (C : Layout_Context) return Pixel_Type;
+
+   function Current_Line_Width (C : Layout_Context) return Pixel_Type;
+
+   --  A line nothing is on yet, beside floats leaving it too little
+   --  room for its first content Need wide and Height high, goes down
+   --  to where that fits, or below the floats; what is before the
+   --  content on it, an indent or a box's start, goes along.
+   --  Whether Make_Room could move the line: nothing on it, and floats
+   --  narrowing it. Cheap, so a caller measures only when it is True.
+   function Room_Wanted (C : Layout_Context) return Boolean;
+
+   function Marker_Image_For
+     (Kind : List_Style_Type_Kind) return Image_Handle;
+
+   function Marker_Text_For
+     (Style          : Resolved_Style;
+      Ordered_Number : Integer) return String;
+
+   procedure Sync_Line_Heights (C : Layout_Context);
+
+   --  A run aligned to the line's top or bottom sits outside the
+   --  baseline's metrics; the line is at least as tall as it.
+   function Line_Edge_Aligned (C : Layout_Context; Style : Resolved_Style) return Boolean;
+
+   --  A break before content that does not fit. A box whose content
+   --  has not started yet goes to the next line whole, its start edge
+   --  with it, rather than leaving that edge behind.
+   procedure Wrap_Line (C : in out Layout_Context);
+
+   procedure Emit_Box_Fragments (C : in out Layout_Context; Shift_X : Pixel_Type);
+
+   --  The level Bidi_Store holds for byte Byte of node Node's text, its
+   --  paragraph's level in Para; -1 when it holds none.
+   function Stored_Level
+     (C    : Layout_Context;
+      Node : Natural; Byte : Positive; Para : out Bidi_Level) return Integer;
+
+   procedure Add_Outside_Marker_Run
+     (C            : in out Layout_Context;
+      Marker       : List_Marker_Run;
+      Marker_Width : Pixel_Type;
+      Marker_Height : Pixel_Type;
+      Marker_Gap   : Pixel_Type;
+      Style        : Resolved_Style);
+
+   procedure Shift_Line (C : Layout_Context; Delta_Y : Pixel_Type);
+
+   --  The innermost open box's entry in Flow.Line_Boxes, 0 for none.
+   function Innermost_Box (C : Layout_Context) return Natural;
+
+   function Add_Link_Fragment
+     (C      : Layout_Context;
+      Geom   : Rectangle;
+      Href   : String;
+      Hidden : Boolean) return Natural;
+
+   --  Leading spaces a run draws on the far side of its glyphs, it
+   --  being shaped against its line's direction: drawn that much
+   --  over, they fall between it and the run before it.
+   function Lead_Offset (C : Layout_Context; Text : String; Style : Resolved_Style) return Pixel_Type;
+
+   --  A word that may break between its characters (CJK) as runs,
+   --  each the longest that fits what is left of its line, cut where
+   --  it may break: one run per line it takes, and its narrowest
+   --  piece what a minimum it is measured for sees.
+   procedure Add_Breakable_Word
+     (C            : in out Layout_Context;
+      Prefix, Word : String;
+      Href         : String;
+      Style        : Resolved_Style);
 
    procedure Closed_Offsets (C : Layout_Context; S : Natural; DX, DY : out Pixel_Type) is
       Shifts : Shift_Vectors.Vector renames C.Shifts;

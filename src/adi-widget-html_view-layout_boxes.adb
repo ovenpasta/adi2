@@ -483,4 +483,31 @@ package body Adi.Widget.Html_View.Layout_Boxes is
       return Number;
    end Resolve_List_Item_Number;
 
+   function Gap_Px
+     (C : Layout_Context;
+      G : Gap_Value; Row_Gap : Boolean; Of_Size : Pixel_Type;
+      Style : Resolved_Style) return Pixel_Type
+   is
+      L : constant Length_Value :=
+        (case G.Kind is
+            when Gap_Uniform  => G.All_Gap,
+            when Gap_Separate => (if Row_Gap then G.Row_Gap else G.Column_Gap));
+   begin
+      return Local_Length_To_Px (C, L, Of_Size, Local_Font_Size_Px (C, Style));
+   end Gap_Px;
+
+   function Minimum_Px
+     (C : Layout_Context;
+      V : Size_Value; Of_Size : Pixel_Type; Style : Resolved_Style)
+      return Pixel_Type
+   is
+      P : constant Pixel_Type := Declared_Px (C, V, Of_Size, Style);
+   begin
+      return (if P = Pixel_Type'Last then 0.0 else P);
+   end Minimum_Px;
+
+   function Across (M : Edge_Pixels) return Pixel_Type is (M.Left + M.Right);
+
+   function Down (M : Edge_Pixels) return Pixel_Type is (M.Top + M.Bottom);
+
 end Adi.Widget.Html_View.Layout_Boxes;

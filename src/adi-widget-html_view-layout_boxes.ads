@@ -106,4 +106,19 @@ private package Adi.Widget.Html_View.Layout_Boxes is
       Node_Index : Positive;
       Attrs      : Element_Attributes) return Integer;
 
+   function Gap_Px
+     (C : Layout_Context;
+      G : Gap_Value; Row_Gap : Boolean; Of_Size : Pixel_Type;
+      Style : Resolved_Style) return Pixel_Type;
+
+   --  A declared minimum that does not resolve is none.
+   function Minimum_Px
+     (C : Layout_Context;
+      V : Size_Value; Of_Size : Pixel_Type; Style : Resolved_Style)
+      return Pixel_Type;
+
+   function Across (M : Edge_Pixels) return Pixel_Type;
+
+   function Down (M : Edge_Pixels) return Pixel_Type;
+
 end Adi.Widget.Html_View.Layout_Boxes;

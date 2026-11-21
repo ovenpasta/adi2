@@ -1,0 +1,520 @@
+--  Copyright (C) 2026 Aldo Nicolas Bruno
+--  SPDX-License-Identifier: Apache-2.0
+
+pragma Ada_2022;
+
+with Adi.CSS_Calc;
+with Adi.Widget.Html_View.Cascade;     use Adi.Widget.Html_View.Cascade;
+with Adi.Widget.Html_View.Layout_Boxes;   use Adi.Widget.Html_View.Layout_Boxes;
+with Adi.Widget.Html_View.Markup;      use Adi.Widget.Html_View.Markup;
+with Adi.Widget.Html_View.Lines;          use Adi.Widget.Html_View.Lines;
+with Ada.Unchecked_Deallocation;
+
+package body Adi.Widget.Html_View.Layout_Table is
+
+   function Has_Caption (C : Layout_Context; Table : Node) return Boolean is
+      Self : Html_View renames C.View.all;
+   begin
+      for C of Table.Children loop
+         if C > 0 and then Self.Nodes (C).Kind = Element_Node then
+            Ensure_Cascade (Self, C);
+            if Resolve (Self.Cascades (C).Rules).Display = Table_Caption then
+               return True;
+            end if;
+         end if;
+      end loop;
+      return False;
+   end Has_Caption;
+
+   procedure Collect_Table
+     (C      : Layout_Context;
+      T      : in out Table_State;
+      Parent : Node;
+      Style  : Resolved_Style)
+   is
+      Self : Html_View renames C.View.all;
+      Y : Pixel_Type renames C.Flow.Y;
+      --  The grid within the Max_Table_* limits.
+      Max_Span       : constant := Max_Table_Span;
+      Max_Columns    : constant := Max_Table_Columns;
+      Max_Grid_Cells : constant := Max_Table_Cells;
+
+      Rows     : Row_Lists.Capped_Vector renames T.Rows;
+      Cells    : Table_Cell_Vectors.Vector renames T.Cells;
+      Captions : Node_Index_Vectors.Vector renames T.Captions;
+
+      function Span_Attribute (Element : Positive; Name : String) return Integer is
+         Found : Boolean;
+         Text  : constant String :=
+           Find_Attribute (To_String (Self.Nodes (Element).Attrs.Raw_Attrs), Name, Found);
+         V     : Integer := 1;
+      begin
+         if not Found or else not Parse_Integer (Trimmed (Text), V) then
+            return 1;
+         end if;
+         return Integer'Max (0, Integer'Min (V, Max_Span));
+      end Span_Attribute;
+
+      procedure Add_Row (Element : Positive; Group_Style : Resolved_Style) is
+         S : constant Resolved_Style := Element_Style (C, Element, Group_Style);
+      begin
+         if S.Display /= Display_None then
+            if not Rows.Append (Row_Record'(Element => Element, Style => S)) then
+               null;  --  Past Max_Table_Rows: not laid out.
+            end if;
+         end if;
+      end Add_Row;
+
+      procedure Add_Rows (Group : Node; Group_Style : Resolved_Style) is
+      begin
+         for Idx of Group.Children loop
+            if Idx > 0 and then Self.Nodes (Idx).Kind = Element_Node
+              and then To_String (Self.Nodes (Idx).Tag_Name) = "tr"
+            then
+               Add_Row (Idx, Group_Style);
+            end if;
+         end loop;
+      end Add_Rows;
+   begin
+      declare
+         V : Integer;
+         Found : Boolean;
+         Text : constant String :=
+           Find_Attribute
+             (To_String (Parent.Attrs.Raw_Attrs), "cellspacing", Found);
+      begin
+         if Found and then Parse_Integer (Trimmed (Text), V) and then V > 0 then
+            T.Spacing := Pixel_Type (V) * Pixel_Type'Max (0.01, Self.Content_Scale);
+         end if;
+      end;
+
+      --  Captions, and rows in document order, in or out of a group.
+      for Idx of Parent.Children loop
+         if Idx > 0 and then Self.Nodes (Idx).Kind = Element_Node then
+            declare
+               Tag : constant String := To_String (Self.Nodes (Idx).Tag_Name);
+            begin
+               if Tag = "caption" then
+                  if Element_Style (C, Idx, Style).Display /= Display_None then
+                     Captions.Append (Idx);
+                  end if;
+               elsif Tag = "tr" then
+                  Add_Row (Idx, Style);
+               elsif Tag = "thead" or else Tag = "tbody" or else Tag = "tfoot" then
+                  declare
+                     G : constant Resolved_Style := Element_Style (C, Idx, Style);
+                  begin
+                     if G.Display /= Display_None then
+                        Add_Rows (Self.Nodes.Element (Idx), G);
+                     end if;
+                  end;
+               end if;
+            end;
+         end if;
+      end loop;
+
+      --  Cells on the grid: each takes the first column its row has
+      --  free, and holds the rows and columns it spans.
+      declare
+         Row_Count : constant Natural := Rows.Length;
+         type Bool_Grid is array (Positive range <>, Positive range <>) of Boolean;
+         Max_Cols  : Natural := 0;
+      begin
+         --  Columns can be no more than the widest row's spans.
+         for R of Rows.Contents loop
+            declare
+               Row_Node : constant Node := Self.Nodes (R.Element);
+               Total    : Natural := 0;
+            begin
+               for Idx of Row_Node.Children loop
+                  if Idx > 0 and then Self.Nodes (Idx).Kind = Element_Node
+                    and then To_String (Self.Nodes (Idx).Tag_Name) in "td" | "th"
+                  then
+                     Total := Total + Integer'Max (1, Span_Attribute (Idx, "colspan"));
+                  end if;
+               end loop;
+               Max_Cols := Natural'Max (Max_Cols, Total);
+            end;
+         end loop;
+         --  A rowspan can push a row's cells past its own count.
+         Max_Cols := Natural'Min (Max_Columns, Max_Cols + Natural'Min (Max_Rowspan_Columns, Row_Count));
+         Max_Cols := Natural'Min (Max_Cols, Max_Grid_Cells / Natural'Max (1, Row_Count));
+
+         declare
+            type Bool_Grid_Access is access Bool_Grid;
+            procedure Free is new Ada.Unchecked_Deallocation (Bool_Grid, Bool_Grid_Access);
+            Grid : Bool_Grid_Access :=
+              new Bool_Grid'(1 .. Natural'Max (1, Row_Count) =>
+                               [1 .. Natural'Max (1, Max_Cols) => False]);
+            Taken : Bool_Grid renames Grid.all;
+
+            --  Columns From .. From + Span - 1 of row Row are free.
+            function Free_At (Row, From, Span : Positive) return Boolean is
+              (From + Span - 1 <= Max_Cols
+               and then (for all K in From .. From + Span - 1 => not Taken (Row, K)));
+         begin
+            for RI in 1 .. Row_Count loop
+               declare
+                  R   : constant Row_Record := Rows (RI);
+                  Row_Node : constant Node := Self.Nodes (R.Element);
+                  Col : Positive := 1;
+               begin
+                  for Idx of Row_Node.Children loop
+                     if Idx > 0 and then Self.Nodes (Idx).Kind = Element_Node
+                       and then To_String (Self.Nodes (Idx).Tag_Name) in "td" | "th"
+                     then
+                        declare
+                           S  : constant Resolved_Style := Element_Style (C, Idx, R.Style);
+                           CS : Positive :=
+                             Positive'Max (1, Span_Attribute (Idx, "colspan"));
+                           RS_Attr : constant Integer := Span_Attribute (Idx, "rowspan");
+                           RS : constant Positive :=
+                             Positive'Min
+                               (Row_Count - RI + 1,
+                                (if RS_Attr = 0 then Row_Count - RI + 1
+                                 else Positive'Max (1, RS_Attr)));
+                        begin
+                           while Col <= Max_Cols and then not Free_At (RI, Col, 1) loop
+                              Col := Col + 1;
+                           end loop;
+                           --  A span runs to the first column taken or
+                           --  the last there is.
+                           if Col <= Max_Cols then
+                              declare
+                                 Fits : Positive := 1;
+                              begin
+                                 while Fits < CS and then Free_At (RI, Col + Fits, 1) loop
+                                    Fits := Fits + 1;
+                                 end loop;
+                                 CS := Fits;
+                              end;
+                           end if;
+                           if S.Display /= Display_None and then Col + CS - 1 <= Max_Cols then
+                              for RR in RI .. RI + RS - 1 loop
+                                 for CC in Col .. Col + CS - 1 loop
+                                    Taken (RR, CC) := True;
+                                 end loop;
+                              end loop;
+                              Cells.Append
+                                (Table_Cell'
+                                   (Element     => Idx,
+                                    Row_Element => R.Element,
+                                    Row_Style   => R.Style,
+                                    Style       => S,
+                                    Row         => RI,
+                                    Col         => Col,
+                                    Row_Span    => RS,
+                                    Col_Span    => CS,
+                                    others      => <>));
+                              Col := Col + CS;
+                           end if;
+                        end;
+                     end if;
+                  end loop;
+               end;
+            end loop;
+            Free (Grid);
+         exception
+            when others =>
+               Free (Grid);
+               raise;
+         end;
+      end;
+
+      T.Row_Count := Rows.Length;
+      for C of Cells loop
+         T.Col_Count := Natural'Max (T.Col_Count, C.Col + C.Col_Span - 1);
+      end loop;
+      T.Sizes := new Table_Sizes
+        (Cols => Natural'Max (1, T.Col_Count), Rows => Natural'Max (1, T.Row_Count));
+      T.Top := Y;
+   end Collect_Table;
+
+   procedure Widen
+     (Cols : in out Layout_Util.Pixel_Array; Spacing : Pixel_Type;
+      C    : Table_Cell; Need : Pixel_Type)
+   is
+      Have : Pixel_Type := Spacing * Pixel_Type (C.Col_Span - 1);
+   begin
+      for K in C.Col .. C.Col + C.Col_Span - 1 loop
+         Have := Have + Cols (K);
+      end loop;
+      if Need > Have then
+         for K in C.Col .. C.Col + C.Col_Span - 1 loop
+            Cols (K) := Cols (K) + (Need - Have) / Pixel_Type (C.Col_Span);
+         end loop;
+      end if;
+   end Widen;
+
+   function Cell_X (T : Table_State; C : Table_Cell) return Pixel_Type is
+     (T.Sizes.Col_X.Data (if T.RTL then C.Col + C.Col_Span - 1 else C.Col));
+
+   function Span_Width (T : Table_State; C : Table_Cell) return Pixel_Type is
+      Col_W : Layout_Util.Pixel_Array renames T.Sizes.Col_W.Data.all;
+      W     : Pixel_Type := T.Spacing * Pixel_Type (C.Col_Span - 1);
+   begin
+      for K in C.Col .. C.Col + C.Col_Span - 1 loop
+         W := W + Col_W (K);
+      end loop;
+      return W;
+   end Span_Width;
+
+   procedure Declare_Cell_Width (Ctx : Layout_Context; T : in out Table_State; CI : Positive) is
+      C        : Table_Cell renames T.Cells (CI);
+      Declared : Flag_Array renames T.Sizes.Declared.Data.all;
+      Pct_Col  : Flag_Array renames T.Sizes.Pct_Col.Data.all;
+      Decl     : constant Pixel_Type := Declared_Px (Ctx, C.Style.Width, T.Pct_Base, C.Style);
+   begin
+      if Decl /= Pixel_Type'Last then
+         if not (C.Style.Width.Kind = Fixed
+                 and then Adi.CSS_Calc.Has_Percent (C.Style.Width.Size))
+         then
+            C.Min_W := Pixel_Type'Max (C.Min_W, Pixel_Type'Min (Decl, C.Max_W));
+         end if;
+         C.Max_W := Pixel_Type'Max (C.Min_W, Decl);
+         if C.Col_Span = 1 then
+            Declared (C.Col) := True;
+            Pct_Col (C.Col) := Pct_Col (C.Col)
+              or else (C.Style.Width.Kind = Fixed
+                       and then Adi.CSS_Calc.Has_Percent (C.Style.Width.Size));
+         end if;
+      end if;
+   end Declare_Cell_Width;
+
+   procedure Share_Columns (T : in out Table_State) is
+      Col_Count : constant Natural := T.Col_Count;
+      Spacing   : constant Pixel_Type := T.Spacing;
+      Col_Min   : Layout_Util.Pixel_Array renames T.Sizes.Col_Min.Data.all;
+      Col_Max   : Layout_Util.Pixel_Array renames T.Sizes.Col_Max.Data.all;
+      Col_W     : Layout_Util.Pixel_Array renames T.Sizes.Col_W.Data.all;
+      Declared  : Flag_Array renames T.Sizes.Declared.Data.all;
+      Pct_Col   : Flag_Array renames T.Sizes.Pct_Col.Data.all;
+      Sum_Min, Sum_Max : Pixel_Type := 0.0;
+   begin
+      for Pass in 1 .. 2 loop
+         for C of T.Cells loop
+            if (Pass = 1) = (C.Col_Span = 1) then
+               Widen (Col_Min, Spacing, C, C.Min_W);
+               Widen (Col_Max, Spacing, C, C.Max_W);
+            end if;
+         end loop;
+      end loop;
+
+      for K in 1 .. Col_Count loop
+         Col_Max (K) := Pixel_Type'Max (Col_Max (K), Col_Min (K));
+         Sum_Min := Sum_Min + Col_Min (K);
+         Sum_Max := Sum_Max + Col_Max (K);
+      end loop;
+
+      declare
+         Gaps  : constant Pixel_Type := Spacing * Pixel_Type (Col_Count + 1);
+         Space : Pixel_Type;
+      begin
+         T.Used_W :=
+           (if T.Measuring
+            then Pixel_Type'Max (Sum_Min + Gaps, Pixel_Type'Min (T.Avail, Sum_Max + Gaps))
+            else Pixel_Type'Max (Sum_Min + Gaps, T.Avail));
+         Space := T.Used_W - Gaps;
+         declare
+            --  What the columns that take the room left over want.
+            All_Declared : constant Boolean :=
+              (for all K in 1 .. Col_Count => Declared (K));
+            Grow_Max : Pixel_Type := 0.0;
+            Grow_N   : Natural := 0;
+         begin
+            for K in 1 .. Col_Count loop
+               if All_Declared or else not Declared (K) then
+                  Grow_Max := Grow_Max + Col_Max (K);
+                  Grow_N := Grow_N + 1;
+               end if;
+            end loop;
+            if Space >= Sum_Max then
+               for K in 1 .. Col_Count loop
+                  Col_W (K) :=
+                    (if not All_Declared and then Declared (K) then Col_Max (K)
+                     elsif Grow_Max > 0.0
+                     then Col_Max (K) + (Space - Sum_Max) * Col_Max (K) / Grow_Max
+                     else Col_Max (K) + (Space - Sum_Max) / Pixel_Type (Grow_N));
+               end loop;
+            else
+               --  Each column from its minimum toward what it
+               --  wants, as far as the room goes: those of a
+               --  declared length first, then those of a
+               --  percentage, then the rest, each group sharing
+               --  by what it still wants.
+               declare
+                  Left_Over : Pixel_Type := Space - Sum_Min;
+
+                  function In_Phase (K : Positive; Phase : Positive) return Boolean is
+                    (case Phase is
+                        when 1      => Declared (K) and then not Pct_Col (K),
+                        when 2      => Pct_Col (K),
+                        when others => not Declared (K));
+               begin
+                  for K in 1 .. Col_Count loop
+                     Col_W (K) := Col_Min (K);
+                  end loop;
+                  for Phase in 1 .. 3 loop
+                     declare
+                        Want : Pixel_Type := 0.0;
+                     begin
+                        for K in 1 .. Col_Count loop
+                           if In_Phase (K, Phase) then
+                              Want := Want + (Col_Max (K) - Col_W (K));
+                           end if;
+                        end loop;
+                        if Want > 0.0 and then Left_Over > 0.0 then
+                           declare
+                              Share : constant Pixel_Type :=
+                                Pixel_Type'Min (1.0, Left_Over / Want);
+                           begin
+                              for K in 1 .. Col_Count loop
+                                 if In_Phase (K, Phase) then
+                                    Col_W (K) := Col_W (K) + (Col_Max (K) - Col_W (K)) * Share;
+                                 end if;
+                              end loop;
+                              Left_Over := Left_Over - Pixel_Type'Min (Left_Over, Want);
+                           end;
+                        end if;
+                     end;
+                  end loop;
+               end;
+            end if;
+         end;
+      end;
+   end Share_Columns;
+
+   procedure Start_Rows (C : Layout_Context; T : in out Table_State) is
+      Col_W : Layout_Util.Pixel_Array renames T.Sizes.Col_W.Data.all;
+      Col_X : Layout_Util.Pixel_Array renames T.Sizes.Col_X.Data.all;
+      Row_H : Layout_Util.Pixel_Array renames T.Sizes.Row_H.Data.all;
+   begin
+      if T.RTL and then T.Col_Count > 0 then
+         Col_X (1) := T.Left + T.Used_W - T.Spacing - Col_W (1);
+         for K in 2 .. T.Col_Count loop
+            Col_X (K) := Col_X (K - 1) - T.Spacing - Col_W (K);
+         end loop;
+      else
+         Col_X (1) := T.Left + T.Spacing;
+         for K in 2 .. T.Col_Count loop
+            Col_X (K) := Col_X (K - 1) + Col_W (K - 1) + T.Spacing;
+         end loop;
+      end if;
+
+      --  Rows as tall as their cells, a declared row height at
+      --  least; a spanning cell grows its last row.
+      for RI in 1 .. T.Row_Count loop
+         declare
+            D : constant Pixel_Type :=
+              Declared_Px (C, T.Rows (RI).Style.Height, 0.0, T.Rows (RI).Style);
+         begin
+            if D /= Pixel_Type'Last then
+               Row_H (RI) := D;
+            end if;
+         end;
+      end loop;
+   end Start_Rows;
+
+   procedure Fit_Cell_Rows (Ctx : Layout_Context; T : in out Table_State; CI : Positive) is
+      C    : Table_Cell renames T.Cells (CI);
+      Row_H : Layout_Util.Pixel_Array renames T.Sizes.Row_H.Data.all;
+      Decl : constant Pixel_Type := Declared_Px (Ctx, C.Style.Height, 0.0, C.Style);
+      Have : Pixel_Type := T.Spacing * Pixel_Type (C.Row_Span - 1);
+      Last : constant Positive := C.Row + C.Row_Span - 1;
+   begin
+      for RR in C.Row .. Last loop
+         Have := Have + Row_H (RR);
+      end loop;
+      declare
+         Need : constant Pixel_Type :=
+           Pixel_Type'Max
+             (C.Content_H, (if Decl = Pixel_Type'Last then 0.0 else Decl));
+      begin
+         if Need > Have then
+            Row_H (Last) := Row_H (Last) + Need - Have;
+         end if;
+      end;
+   end Fit_Cell_Rows;
+
+   procedure Place_Rows (C : Layout_Context; T : in out Table_State) is
+      Result : Document_Layout renames C.Result.all;
+      Row_H : Layout_Util.Pixel_Array renames T.Sizes.Row_H.Data.all;
+      Row_Y : Layout_Util.Pixel_Array renames T.Sizes.Row_Y.Data.all;
+   begin
+      Row_Y (1) := T.Top + T.Spacing;
+      for RI in 2 .. T.Row_Count loop
+         Row_Y (RI) := Row_Y (RI - 1) + Row_H (RI - 1) + T.Spacing;
+      end loop;
+
+      for RI in 1 .. T.Row_Count loop
+         declare
+            S : constant Resolved_Style := T.Rows (RI).Style;
+         begin
+            if S.Background_Color /= Default_Background
+              or else S.Background_Image /= Default_Background_Image
+            then
+               declare
+                  It : Item :=
+                    Make_Panel
+                      (Any_Part,
+                       (T.Left + T.Spacing, Row_Y (RI),
+                        Pixel_Type'Max (0.0, T.Used_W - 2.0 * T.Spacing), Row_H (RI)),
+                       0);
+               begin
+                  It.Has_Style_Override := True;
+                  It.Style_Override := Intern (Panel_Style (S, Zero_Edges));
+                  Result.Items.Append (It);
+               end;
+            end if;
+         end;
+      end loop;
+   end Place_Rows;
+
+   procedure Stretch_Cell
+     (Ctx       : Layout_Context;
+      T         : Table_State;
+      C         : Table_Cell;
+      Mark      : Natural;
+      Link_Mark : Natural)
+   is
+      Result : Document_Layout renames Ctx.Result.all;
+      Row_H : Layout_Util.Pixel_Array renames T.Sizes.Row_H.Data.all;
+      Row_Y : Layout_Util.Pixel_Array renames T.Sizes.Row_Y.Data.all;
+      Last : constant Positive := C.Row + C.Row_Span - 1;
+      H    : constant Pixel_Type :=
+        Row_Y (Last) + Row_H (Last) - Row_Y (C.Row);
+      W    : constant Pixel_Type := Span_Width (T, C);
+      Off  : constant Pixel_Type :=
+        (case C.Style.Vertical_Align is
+            when VA_Middle => (H - C.Content_H) / 2.0,
+            when VA_Bottom | VA_Text_Bottom => H - C.Content_H,
+            when others => 0.0);
+      Down : constant Pixel_Type := Pixel_Type'Max (0.0, Off);
+   begin
+      if Natural (Result.Items.Length) > Mark then
+         Result.Items.Reference (Mark + 1).Geometry :=
+           (Cell_X (T, C), Row_Y (C.Row), W, H);
+         for K in Mark + 2 .. Natural (Result.Items.Length) loop
+            Result.Items.Reference (K).Geometry.Y :=
+              Result.Items (K).Geometry.Y + Down;
+         end loop;
+         for K in Link_Mark + 1 .. Natural (Result.Links.Length) loop
+            Result.Links.Reference (K).Geometry.Y :=
+              Result.Links (K).Geometry.Y + Down;
+         end loop;
+      end if;
+   end Stretch_Cell;
+
+   function Element_Source (Element : Positive) return Item_Source is
+     ((Element => Element, First => 1, Last => 1, others => <>));
+
+   function Caption_Margins
+     (C : Layout_Context; Idx : Positive; Style : Resolved_Style; Used_W : Pixel_Type)
+     return Edge_Pixels
+   is
+      S : constant Resolved_Style := Element_Style (C, Idx, Style);
+   begin
+      return Resolve_Margin_Edges (C, S.Margin, S, Used_W);
+   end Caption_Margins;
+
+end Adi.Widget.Html_View.Layout_Table;

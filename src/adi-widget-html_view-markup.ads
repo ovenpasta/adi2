@@ -40,6 +40,14 @@ private package Adi.Widget.Html_View.Markup is
    --  the doctype; anything else first, or none, is quirks.
    function Document_Mode_Of (Source : String) return Document_Mode;
 
+   --  S with ASCII letters in lower case, as HTML folds names; other
+   --  bytes as they are.
+   function ASCII_Lower (S : String) return String;
+
+   --  A tag's name as written, after < and any /, to HTML's white space
+   --  (form feed among it), a / or a >; Extract_Tag_Name in ASCII lower
+   --  case.
+   function Raw_Tag_Name (S : String) return String;
    function Extract_Tag_Name (S : String) return String;
 
    function Is_Closing_Tag (S : String) return Boolean;
@@ -61,6 +69,40 @@ private package Adi.Widget.Html_View.Markup is
 
    --  A tag's text after its name: the attributes alone.
    function Attribute_Text (Raw_Tag : String) return String;
+
+   ---------------------------------------------------------------------------
+   --  Foreign content: HTML's "rules for parsing tokens in foreign content"
+   --  for SVG.
+   ---------------------------------------------------------------------------
+
+   --  An SVG element's name as HTML's parser spells it: Name, lower case,
+   --  through its SVG tag-name table (foreignobject is foreignObject).
+   function SVG_Tag_Name (Name : String) return String;
+
+   --  An SVG element's attribute name as HTML's parser spells it: Name,
+   --  lower case, through its SVG attribute table (viewbox is viewBox).
+   function SVG_Attribute_Name (Name : String) return String;
+
+   --  The namespace HTML's parser gives a foreign element's attribute
+   --  named Name (xlink:href is XLink's href, xmlns:xlink XMLNS's xlink);
+   --  the view keeps the name with its prefix, which says which.
+   type Attribute_Namespace is (No_Namespace, XLink_Namespace, XML_Namespace, XMLNS_Namespace);
+   function Foreign_Attribute_Namespace (Name : String) return Attribute_Namespace;
+
+   --  Whether a start tag Name (lower case), Raw_Tag its text, ends
+   --  foreign content: b, div, p, ... and font with color, face or size.
+   function Breaks_Out (Name, Raw_Tag : String) return Boolean;
+
+   --  A foreign start tag's attributes as HTML's tokenizer reads them, each
+   --  written ` name="value"`: the name lower case through
+   --  SVG_Attribute_Name, the first of duplicates kept, the value's
+   --  character references decoded and written back escaped (&, ", <, >,
+   --  tab and line breaks as references, NUL as U+FFFD). Self_Closing when
+   --  a / ends the tag outside an unquoted value.
+   procedure Read_Foreign_Tag
+     (Raw_Tag      : String;
+      Attributes   : out Unbounded_String;
+      Self_Closing : out Boolean);
 
    --  An HTML dimension attribute: digits with an optional fraction, then
    --  an optional `%`, after leading whitespace; anything after is

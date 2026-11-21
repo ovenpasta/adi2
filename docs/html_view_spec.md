@@ -20,7 +20,7 @@ are under `deps/issues/`.
 ## Attributes
 - Common: `id`, `class`, `style`
 - `img`: `src`, `alt`, `width`, `height`
-- `svg`: standard nested inline SVG content (for example `<svg ...><path .../></svg>`)
+- `svg`: standard nested inline SVG content (for example `<svg ...><path .../></svg>`), read as HTML's foreign content (see Inline SVG content)
 - `a`: `href`, optional `title`
 - Any element: `dir`, below.
 - Presentational attributes, below.
@@ -187,8 +187,8 @@ Package: `Adi.Widget.Html_View`
 
 ### Units
 `Adi.Widget.Html_View`'s body holds layout, emission and the widget API; its private children hold the rest:
-- `Markup`: HTML source text without a view (tags, attributes, character references, doctype mode, attribute microsyntaxes) and shared string helpers.
-- `Parser`: the document tree, its details elements, its sheets gathered and loaded.
+- `Markup`: HTML source text without a view (tags, attributes, character references, doctype mode, attribute microsyntaxes, SVG foreign-content tables and start tags) and shared string helpers.
+- `Parser`: the document tree, inline svg content in it as foreign content, its details elements, its sheets gathered and loaded.
 - `Sheets`: sheets read into rules under the media queries that hold; texts from the resource callback.
 - `Cascade`: user-agent defaults, selector matching, each element's cascade, resolved styles, `::before`/`::after` nodes.
 - `Customs`: custom-property sets and `var()` settling; rules merged by origin.
@@ -210,12 +210,12 @@ Package: `Adi.Widget.Html_View`
 ### Declared Refresh (`Adi.HTML_Refresh`)
 - `Adi.HTML_Refresh.Parse (Content) return Refresh` reads a `<meta http-equiv="refresh">` content as HTML's shared declarative refresh steps do: white space, a delay of digits (or a point) whose fraction and further digits and points are ignored, then optionally `;` or `,` and white space, then optionally `url`, white space, `=` and white space (any case), then the URL, quoted or not; a quote ends it at its match, and an `url` only partly there leaves the remainder as the URL. Junk after the delay, or no digit or point first, is no refresh. The URL drops tabs, line breaks and trailing white space; it is not resolved, and `""` is a reload. The delay saturates at `Natural'Last`.
 - `Is_Refresh (Http_Equiv)`: `refresh`, ASCII case-insensitively.
-- The view reports the first refresh whose content parses (`Get_Refresh`), from any `meta` but those inside `template` (inert) or inside elements HTML reads as text (`textarea`, `xmp`, `iframe`, `noembed`, `noframes`, `plaintext`); an inline `svg` is read as an image, its content unseen. Attributes are matched by whole name, the first of duplicates counting.
+- The view reports the first refresh whose content parses (`Get_Refresh`), from any `meta` but those inside `template` (inert) or inside elements HTML reads as text (`textarea`, `xmp`, `iframe`, `noembed`, `noframes`, `plaintext`); one in an `svg` ends its foreign content, and one in an integration point is HTML, so both count. Attributes are matched by whole name, the first of duplicates counting.
 
 ### Parse Tree
 - Parse source into a small normalized tree:
   - Node kinds: `Element_Node`, `Text_Node`, `Line_Break_Node`.
-  - Element stores: tag kind, filtered attributes, inline style text, children.
+  - Element stores: tag kind, filtered attributes, inline style text, children, and its namespace (HTML or SVG).
 - Tag names are ASCII case-insensitive (`DIV`, `Div`, `div` are equivalent).
 - The text of `script` and `title` is neither parsed nor shown; nothing runs. As scripting is off, `noscript` content is ordinary markup, parsed and shown.
 
@@ -466,12 +466,24 @@ The renderer implements CSS-style vertical margin collapsing:
   - Final painted size is clamped by available line width (inline) or container width policy.
 - Inline `svg`:
   - Standard nested SVG markup in HTML content is supported.
-  - The inline SVG source is converted to an image via `Adi.Image.Load_SVG_From_String`, its `currentColor` the element's `color`.
+  - The inline SVG source is converted to an image via `Adi.Image.Load_SVG_From_String`, its `currentColor` the element's `color`. The source is the document's text from the `svg` start tag to its end tag; an `svg` ended otherwise (a breakout tag, an HTML end tag, the end of the document) is closed with end tags for the elements still open in it. A self-closed `<svg/>` draws an empty svg.
   - One that draws only through `<use>` naming another file, an icon sprite, is not fetched and draws nothing.
   - Width/height styling follows the same inline sizing path used by `img`.
 - `hr`:
   - Block element with default thin line style and vertical margins.
   - Implemented using standard box rendering primitives for themeability.
+
+## Inline SVG content
+- An `svg` element's content is parsed as HTML's foreign content ("rules for parsing tokens in foreign content") into nodes of the SVG namespace under it: elements and text, a `/>` closing an element, `<![CDATA[...]]>` text as written (to its `]]>` or the end), comments dropped. Tag and attribute names end at HTML's white space (form feed among it) and fold ASCII letters alone to lower case. Element names go through HTML's SVG tag-name table (`foreignObject`, `linearGradient`, ...), attribute names through its SVG attribute table (`viewBox`, `preserveAspectRatio`, ...); attributes are read as HTML's tokenizer reads them, the first of duplicates kept, character references decoded, and are kept written back escaped. Foreign attributes (`xlink:href`, `xml:lang`, `xmlns:xlink`, ...) keep their prefixed names, which name their namespace.
+- A start tag HTML lists as ending foreign content (`b`, `div`, `p`, `br`, `meta`, `table`, ... and `font` with `color`, `face` or `size`), or a `</p>` or `</br>`, closes the SVG elements open down to an HTML element or an integration point, and is then read as HTML. An end tag closes the innermost SVG element of its name (in any case) and all inside it; reaching an HTML element first, it is read as HTML, so `</div>` closes an `svg` inside the `div`.
+- `foreignObject`, `desc` and `title` are HTML integration points: start tags and text in them are read as HTML, making HTML elements inside the svg. An HTML end tag stops at an integration point, as at HTML's special elements.
+- An `svg` start tag in HTML makes an SVG element (its attributes adjusted as above); outside any other `svg`, it is the replaced element drawn as an image (Images, below).
+- MathML is read as HTML: `math` is an unknown element, its content laid out as HTML.
+- Everything inside an `svg` is the svg's: none of it is laid out, cascaded, given `::before` or `::after`, read for bidi reordering, counted in lists, gathered as table, flex or grid items, given links, or found as text; a `details` in it is given no summary, a `body` in it is not the document's. An `svg` itself has no `::before` or `::after`, stays an atomic box whatever its `display` (a table, a list item, a flex container), and its `display: contents` is `display: none`. SVG `style` elements are not document sheets; HTML `style` and `link` elements in an integration point are, as anywhere in the document.
+- `dir="auto"` reads text inside an `svg` too, as HTML's contained text auto directionality does, skipping HTML's `script`, `style` and `textarea` but not SVG's.
+- Selectors see the nodes: `p:has(path)` matches, and `svg:empty` holds only for an `svg` without content. Type and attribute names match SVG elements case-insensitively, as HTML elements; Selectors 4 matches them case-sensitively outside the HTML namespace.
+- SVG nodes count toward `Max_Document_Nodes` and SVG elements toward `Max_Depth` ([limits](limits.md)). Past `Max_Depth` an SVG element is not opened, and text in an `svg` left unopened is dropped rather than given to an HTML element. An end tag, or a start tag closing an element (`li`, a cell, a row), finds what it closes among the elements left unopened in constant time. The end tags an svg's source is closed with are spelled as their start tags, those left unopened included.
+- A node no cascade is computed for (an svg's content, a text) holds a few bytes of cascade state; the rules of those computed sit apart.
 
 ## Event Integration
 - Pointer move updates the hovered link and its `a` element.
@@ -507,7 +519,8 @@ The renderer implements CSS-style vertical margin collapsing:
 - `css_media_test`: media queries, `@supports` conditions (declarations, `selector()`, `not`/`and`/`or`, unknown functions, nesting, hostile depth and length), and sheets resolved through `@media`, `@supports` and `@layer`, nested in each other.
 - `html_view_details_test`: `details` and `summary`, closed and open, made and extra summaries, nesting, markers, `[open]`, toggling by click, summaries of every display.
 - `html_view_quirks_test`: the detection setting, document mode from the doctype (none, `<!DOCTYPE html>`, legacy and limited-quirks identifiers, case, comments and whitespace before it, malformed ones), and the quirks-mode table rule against standards mode.
-- `html_view_refresh_test`: `Adi.HTML_Refresh.Parse` on the spec's forms and malformed ones; `noscript` content shown as markup; refreshes reported (inside `noscript`, any case, quoted, references decoded, in the body, the first that parses, reset by a new document and `Clear`, none from text, scripts, comments, other `meta`, inert or text-only elements or an `svg`; duplicate and `data-` attributes); a link's media list (`handheld, all` matches, `handheld` and `tv, print` alone do not).
+- `html_view_refresh_test`: `Adi.HTML_Refresh.Parse` on the spec's forms and malformed ones; `noscript` content shown as markup; refreshes reported (inside `noscript`, any case, quoted, references decoded, in the body, the first that parses, reset by a new document and `Clear`, none from text, scripts, comments, other `meta`, inert or text-only elements; one in an `svg` breaking out of it, one in an integration point; duplicate and `data-` attributes); a link's media list (`handheld, all` matches, `handheld` and `tv, print` alone do not).
+- `html_view_svg_test`: HTML's SVG tag and attribute tables, foreign attributes, breakout tags, foreign start tags (self-closing, duplicates, references, escapes); svg content as nodes (names in any case, `/>`, CDATA, breakout, end tags, integration points, svg in svg, unclosed); the source an svg is drawn from; its content kept out of layout, cascade, `::before`/`::after`, links, details, lists, tables, flex, grid, positioning and bidi, `display: contents` on an svg, an svg as a table, list item or flex container, `dir="auto"`; HTML `style` in an integration point; selectors over it; its nodes against `Max_Document_Nodes` and `Max_Depth`, an svg past `Max_Depth`, closing its source past `Max_Depth` and in its start tags' spelling, form feed and non-ASCII names, a start tag of 400,000 attributes, and floods of end tags and list items past 100,000 unopened elements.
 - `html_view_attributes_test`: each presentational attribute, legacy colours, invalid values, `align` per element, aligning descendants, and every hint overridden by a sheet.
 - `css_imports_test` also loads sheets built to reach past their end through a view: the rules after them apply, and a `print` wrapper holds.
 - Parsing and recovery:

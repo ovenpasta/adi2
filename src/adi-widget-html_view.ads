@@ -25,14 +25,16 @@ package Adi.Widget.Html_View is
    --  docs/limits.md.
    ----------------------------------------------------------------------
 
-   --  Elements open at once: one past it is not opened, its text going
-   --  to the deepest one open.
+   --  Elements open at once, SVG elements among them: one past it is not
+   --  opened, its text going to the deepest one open, unless it is an
+   --  svg's text and that one is outside the svg: then it is dropped.
    Max_Depth : constant := 256;
 
    --  Nodes the parser makes of a document, its root, elements, text and
-   --  line breaks: at the last it stops reading, the rest of the source,
-   --  style sheets and all, left out. The ::before and ::after layout
-   --  makes are not counted: at most four nodes an element.
+   --  line breaks, an svg's content among them: at the last it stops
+   --  reading, the rest of the source, style sheets and all, left out.
+   --  The ::before and ::after layout makes are not counted: at most four
+   --  nodes an element.
    Max_Document_Nodes : constant := 2 ** 18;
 
    --  A custom property's resolved value: longer is invalid.
@@ -313,14 +315,21 @@ private
       Start_Attr : Unbounded_String := Null_Unbounded_String;
       Width_Attr : Unbounded_String := Null_Unbounded_String;
       Height_Attr : Unbounded_String := Null_Unbounded_String;
+      --  An svg element outside any other: the source its image is drawn
+      --  from, its start tag to its end, closed if it ended otherwise.
       Svg_Source_Attr : Unbounded_String := Null_Unbounded_String;
-      --  The start tag's text after its name, for attribute selectors.
+      --  The start tag's text after its name, for attribute selectors;
+      --  an SVG element's as Markup.Read_Foreign_Tag writes it.
       Raw_Attrs  : Unbounded_String := Null_Unbounded_String;
    end record;
 
    package Node_Index_Vectors is new Ada.Containers.Vectors
      (Index_Type   => Positive,
       Element_Type => Natural);
+
+   --  An element's namespace, as HTML's parser gives it; MathML is read
+   --  as HTML.
+   type Node_Namespace is (HTML_Namespace, SVG_Namespace);
 
    type Node (Kind : Node_Kind := Text_Node) is record
       Parent : Natural := 0;
@@ -330,6 +339,12 @@ private
       --  the end of the nodes, and in no element's children. Its element
       --  is its Parent.
       Generated : Boolean := False;
+      --  An element's namespace; HTML for text and line breaks.
+      Namespace : Node_Namespace := HTML_Namespace;
+      --  Inside an svg element: its SVG content, and the HTML of its
+      --  integration points. The svg draws it as part of its image; the
+      --  view lays out, styles and reads as text none of it.
+      In_SVG : Boolean := False;
       case Kind is
          when Element_Node =>
             Tag_Name : Unbounded_String := Null_Unbounded_String;
@@ -576,7 +591,10 @@ private
 
    type Cascade_Entry is record
       Valid : Boolean := False;
-      Rules : Adi.CSS_Styles.Style_Rules;
+      --  Its rules: their place in Cascade_Rules, whose first are the
+      --  empty rules an entry not computed reads. A node no cascade is
+      --  computed for, an svg's content or a text, holds this alone.
+      Rules_At : Positive := 1;
       --  Its custom properties: an index into Custom_Sets, or 0 for the
       --  initial ones.
       Customs : Natural := 0;
@@ -616,6 +634,10 @@ private
 
    package Cascade_Vectors is new Ada.Containers.Vectors
      (Index_Type => Positive, Element_Type => Cascade_Entry);
+
+   package Rule_Store_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Adi.CSS_Styles.Style_Rules,
+      "=" => Adi.CSS_Styles."=");
 
    --  A details element: whether it is open, whether its tag says so,
    --  and the summary it shows, or 0.
@@ -664,6 +686,8 @@ private
       --  Each element's cascade, and the pointer state it was taken in
       --  when the sheet selects on it.
       Cascades        : Cascade_Vectors.Vector;
+      --  The rules of the cascades computed, empty rules first.
+      Cascade_Rules   : Rule_Store_Vectors.Vector;
       --  The custom properties elements declare, each element's set its
       --  parent's with its own, and those @property starts them at.
       Custom_Sets      : Custom_Set_Vectors.Vector;

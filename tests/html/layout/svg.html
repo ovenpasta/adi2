@@ -1,0 +1,10 @@
+<p>Nested: <svg width="20" height="10" viewBox="0 0 20 10">
+  <defs><linearGradient id="g"><stop offset="0" stop-color="#336699"/></linearGradient></defs>
+  <g><rect width="20" height="10" fill="url(#g)"/></g>
+  <text x="0" y="8">hidden text</text>
+</svg> after.</p>
+<p>Foreign object: <svg width="20" height="10"><foreignObject width="20" height="10"><div>not laid out</div></foreignObject><rect width="20" height="10"/></svg> after.</p>
+<p>Display contents: <svg style="display: contents" width="20" height="10"><text>none</text></svg> after.</p>
+<div style="display: flex">Flex: <svg width="20" height="10"><rect width="20" height="10"/></svg><span>item</span></div>
+<p>Breakout: <svg width="20" height="10"><rect width="20" height="10"/><b>bold</b> rest</svg> after.</p>
+<p>Uppercase: <SVG WIDTH="20" HEIGHT="10" VIEWBOX="0 0 2 1"><RECT WIDTH="2" HEIGHT="1"/></SVG> after.</p>

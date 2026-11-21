@@ -192,10 +192,15 @@ procedure Html_View_Refresh_Test is
                & "<noembed><meta http-equiv='refresh' content='0; url=n'></noembed>"
                & "<noframes><meta http-equiv='refresh' content='0; url=f'></noframes>"
                & "<iframe><meta http-equiv='refresh' content='0; url=i'></iframe>"
-               & "<svg><meta http-equiv='refresh' content='0; url=s'></meta></svg>"
                & "<p>after</p>");
-      Assert (No_Refresh, "none from inert content, text-only elements or an svg");
+      Assert (No_Refresh, "none from inert content or text-only elements");
       Assert (Shown ("after"), "and what follows them is read");
+
+      --  meta ends an svg's foreign content: it is the document's.
+      Lay_Out ("<svg><meta http-equiv='refresh' content='0; url=s'></meta></svg>");
+      Assert (Refresh_Is (0, "s"), "one in an svg breaks out of it and counts");
+      Lay_Out ("<svg><desc><meta http-equiv='refresh' content='0; url=d'></desc></svg>");
+      Assert (Refresh_Is (0, "d"), "and so does one in an integration point");
 
       Lay_Out ("<template><p>t</p></template>"
                & "<meta http-equiv='refresh' content='0; url=out'>");

@@ -16,6 +16,91 @@ package body Adi.Widget.Html_View.Parser is
 
    package Fix renames Ada.Strings.Fixed;
 
+   --  What a self-closed outermost <svg/> draws from.
+   Empty_SVG : constant String := "<svg xmlns=""http://www.w3.org/2000/svg""></svg>";
+
+   --  U+FFFD, which a NUL in foreign content becomes.
+   Replacement : constant String :=
+     [Character'Val (16#EF#), Character'Val (16#BF#), Character'Val (16#BD#)];
+
+   --  An SVG element HTML's parser reads the content of as HTML.
+   function Is_Integration_Point (Name : String) return Boolean is
+     (Name = "foreignObject" or else Name = "desc" or else Name = "title");
+   function Is_Integration_Point (Name : Unbounded_String) return Boolean is
+     (Name = "foreignObject" or else Name = "desc" or else Name = "title");
+
+   --  What an element left unopened is.
+   Unopened_HTML        : constant := 0;
+   Unopened_SVG_Element : constant := 1;
+   Unopened_Integration : constant := 2;
+
+   --  Whether Name, in ASCII lower case, is Tag folded to ASCII lower case.
+   function Folded_Equal (Tag : Unbounded_String; Name : String) return Boolean is
+   begin
+      if Length (Tag) /= Name'Length then
+         return False;
+      end if;
+      for K in 1 .. Name'Length loop
+         declare
+            C : constant Character := Element (Tag, K);
+         begin
+            if (if C in 'A' .. 'Z' then Character'Val (Character'Pos (C) + 32) else C)
+                 /= Name (Name'First + K - 1)
+            then
+               return False;
+            end if;
+         end;
+      end loop;
+      return True;
+   end Folded_Equal;
+
+   --  Whether Tag is a word of List, words separated by spaces.
+   function In_List (List : String; Tag : Unbounded_String) return Boolean is
+      First : Positive := List'First;
+   begin
+      for K in List'Range loop
+         if List (K) = ' ' then
+            if K > First and then Tag = List (First .. K - 1) then
+               return True;
+            end if;
+            First := K + 1;
+         elsif K = List'Last and then Tag = List (First .. K) then
+            return True;
+         end if;
+      end loop;
+      return False;
+   end In_List;
+
+   --  The open elements a start tag Name closes when in scope (li the
+   --  open li, a cell the open cell, ...): HTML's implied end tags.
+   function Implied_Targets (Name : String) return String is
+     (if Name = "li" then "li"
+      elsif Name = "td" or else Name = "th" then "td th"
+      elsif Name = "tr" then "tr"
+      elsif Name = "tbody" or else Name = "thead" or else Name = "tfoot" then "tbody thead tfoot"
+      else "");
+
+   --  Node Index is an svg element's content: under an SVG element, or an
+   --  SVG element itself.
+   function Under_SVG (Self : Html_View; Index : Positive) return Boolean is
+     (Self.Nodes (Index).Namespace = SVG_Namespace or else Self.Nodes (Index).In_SVG);
+
+   --  An element's attributes: those the view reads, from Raw (a start
+   --  tag's text, or attribute text alone), and Text, its attribute text.
+   function Attributes_Of (Raw : String; Text : Unbounded_String) return Element_Attributes is
+     ((Id_Attr         => To_Unbounded_String (Extract_Attribute (Raw, "id")),
+       Class_Attr      => To_Unbounded_String (Extract_Attribute (Raw, "class")),
+       Style_Attr      => To_Unbounded_String (Extract_Attribute (Raw, "style")),
+       Href_Attr       => To_Unbounded_String (Extract_Attribute (Raw, "href")),
+       Src_Attr        => To_Unbounded_String (Extract_Attribute (Raw, "src")),
+       Alt_Attr        => To_Unbounded_String (Extract_Attribute (Raw, "alt")),
+       Value_Attr      => To_Unbounded_String (Extract_Attribute (Raw, "value")),
+       Start_Attr      => To_Unbounded_String (Extract_Attribute (Raw, "start")),
+       Width_Attr      => To_Unbounded_String (Extract_Attribute (Raw, "width")),
+       Height_Attr     => To_Unbounded_String (Extract_Attribute (Raw, "height")),
+       Svg_Source_Attr => Null_Unbounded_String,
+       Raw_Attrs       => Text));
+
    procedure Append_Child
      (Self         : in out Html_View;
       Parent_Index : Positive;
@@ -40,20 +125,23 @@ package body Adi.Widget.Html_View.Parser is
      (Self   : in out Html_View;
       Parent : Natural;
       Tag    : String;
-      Attrs  : Element_Attributes) return Positive
+      Attrs  : Element_Attributes;
+      Space  : Node_Namespace := HTML_Namespace) return Positive
    is
       Idx : Positive;
    begin
       Self.Nodes.Append
         (New_Item =>
            Node'
-             (Kind     => Element_Node,
-              Parent   => Parent,
-              Position => 0,
+             (Kind      => Element_Node,
+              Parent    => Parent,
+              Position  => 0,
               Generated => False,
-              Tag_Name => To_Unbounded_String (Lower (Tag)),
-              Attrs    => Attrs,
-              Children => <>));
+              Namespace => Space,
+              In_SVG    => Parent > 0 and then Under_SVG (Self, Parent),
+              Tag_Name  => To_Unbounded_String (Tag),
+              Attrs     => Attrs,
+              Children  => <>));
 
       Idx := Positive (Self.Nodes.Last_Index);
 
@@ -64,28 +152,56 @@ package body Adi.Widget.Html_View.Parser is
       return Idx;
    end Append_Element_Node;
 
-   procedure Append_Text_Node
+   --  A text node of Text, in foreign content (Foreign) its NULs U+FFFD.
+   procedure Append_Text
      (Self         : in out Html_View;
       Parent_Index : Positive;
-      S            : String)
+      Text         : String;
+      Foreign      : Boolean)
    is
-      Decoded : constant String := Decode_Entities (S);
-      Idx     : Positive;
+      Value : Unbounded_String;
+      Idx   : Positive;
    begin
-      if Decoded'Length = 0 or else Natural (Self.Nodes.Length) >= Max_Document_Nodes then
+      if Text'Length = 0 or else Natural (Self.Nodes.Length) >= Max_Document_Nodes then
          return;
+      end if;
+      if Foreign and then Fix.Index (Text, [1 => ASCII.NUL]) > 0 then
+         for C of Text loop
+            if C = ASCII.NUL then
+               Append (Value, Replacement);
+            else
+               Append (Value, C);
+            end if;
+         end loop;
+      else
+         Value := To_Unbounded_String (Text);
       end if;
 
       Self.Nodes.Append
         (New_Item =>
            Node'
-             (Kind   => Text_Node,
-              Parent => Natural (Parent_Index),
-              Position => 0,
+             (Kind      => Text_Node,
+              Parent    => Natural (Parent_Index),
+              Position  => 0,
               Generated => False,
-              Text   => To_Unbounded_String (Decoded)));
+              Namespace => HTML_Namespace,
+              In_SVG    => Under_SVG (Self, Parent_Index),
+              Text      => Value));
       Idx := Positive (Self.Nodes.Last_Index);
       Append_Child (Self, Parent_Index, Idx);
+   end Append_Text;
+
+   --  A text node of S, its character references decoded.
+   procedure Append_Text_Node
+     (Self         : in out Html_View;
+      Parent_Index : Positive;
+      S            : String;
+      Foreign      : Boolean := False)
+   is
+   begin
+      if S'Length > 0 and then Natural (Self.Nodes.Length) < Max_Document_Nodes then
+         Append_Text (Self, Parent_Index, Decode_Entities (S), Foreign);
+      end if;
    end Append_Text_Node;
 
    procedure Append_Break_Node
@@ -100,9 +216,12 @@ package body Adi.Widget.Html_View.Parser is
       Self.Nodes.Append
         (New_Item =>
            Node'
-             (Kind   => Break_Node,
-              Parent => Natural (Parent_Index),
-              Position => 0, Generated => False));
+             (Kind      => Break_Node,
+              Parent    => Natural (Parent_Index),
+              Position  => 0,
+              Generated => False,
+              Namespace => HTML_Namespace,
+              In_SVG    => Under_SVG (Self, Parent_Index)));
       Idx := Positive (Self.Nodes.Last_Index);
       Append_Child (Self, Parent_Index, Idx);
    end Append_Break_Node;
@@ -110,13 +229,15 @@ package body Adi.Widget.Html_View.Parser is
    --  The document's details elements, open or not, each with the
    --  summary it shows: its first summary child, else one made for it
    --  holding "Details", as its first child, while the document has room
-   --  for it.
+   --  for it. One inside an svg is the svg's content.
    procedure Find_Details (Self : in out Html_View) is
       Last : constant Natural := Natural (Self.Nodes.Length);
    begin
       Self.Details.Clear;
       for E in 1 .. Last loop
-         if Self.Nodes (E).Kind = Element_Node and then Self.Nodes (E).Tag_Name = "details" then
+         if Self.Nodes (E).Kind = Element_Node and then Self.Nodes (E).Tag_Name = "details"
+           and then Self.Nodes (E).Namespace = HTML_Namespace and then not Self.Nodes (E).In_SVG
+         then
             declare
                Found  : Boolean;
                Unused : constant String :=
@@ -144,6 +265,8 @@ package body Adi.Widget.Html_View.Parser is
                            Parent    => E,
                            Position  => 1,
                            Generated => False,
+                           Namespace => HTML_Namespace,
+                           In_SVG    => False,
                            Tag_Name  => To_Unbounded_String ("summary"),
                            Attrs     => <>,
                            Children  => <>));
@@ -153,6 +276,8 @@ package body Adi.Widget.Html_View.Parser is
                            Parent    => State.Summary,
                            Position  => 1,
                            Generated => False,
+                           Namespace => HTML_Namespace,
+                           In_SVG    => False,
                            Text      => To_Unbounded_String ("Details")));
                   Self.Nodes.Reference (State.Summary).Children.Append
                     (Positive (Self.Nodes.Last_Index));
@@ -176,12 +301,28 @@ package body Adi.Widget.Html_View.Parser is
 
    procedure Parse_HTML (Self : in out Html_View; Source : String) is
       Stack      : Node_Index_Vectors.Vector;
-      package Name_Vectors is new Ada.Containers.Vectors (Positive, Unbounded_String);
-      --  Elements past Max_Depth, not opened but waiting for their end.
-      Unopened   : Name_Vectors.Vector;
+      --  How each element on Stack is spelled in the source, for the end
+      --  tags an svg's source is closed with.
+      Stack_Raw  : Source_Vectors.Vector;
+      --  Elements past Max_Depth, not opened but waiting for their end:
+      --  each one's name in ASCII lower case, as written, and what it is
+      --  (Unopened_HTML, Unopened_SVG_Element, Unopened_Integration).
+      Unopened       : Source_Vectors.Vector;
+      Unopened_Raw   : Source_Vectors.Vector;
+      Unopened_Space : Node_Index_Vectors.Vector;
+      --  Where the HTML ones are and where the SVG ones are among them;
+      --  and, by name, where each HTML and each SVG one is. An end tag or
+      --  a start tag closing one finds it in constant time.
+      HTML_At, SVG_At       : Node_Index_Vectors.Vector;
+      HTML_Names, SVG_Names : Rule_Buckets.Map;
       CSS_Buffer : Unbounded_String := Null_Unbounded_String;
       --  What the document's imports have spent of their limits.
       Imports    : Adi.CSS_Imports.Budget;
+      --  The svg element open outside any other, or 0; where its start
+      --  tag begins in Source, and its place on Stack.
+      SVG_Root     : Natural := 0;
+      SVG_First    : Positive := 1;
+      SVG_Position : Natural := 0;
 
       --  An imported sheet, unless its media cannot match with any view
       --  size: as for a link.
@@ -221,7 +362,7 @@ package body Adi.Widget.Html_View.Parser is
       function Full return Boolean is
         (Natural (Self.Nodes.Length) >= Max_Document_Nodes);
 
-      --  Elements open, and left unopened, whose content HTML keeps
+      --  HTML elements open, and left unopened, whose content HTML keeps
       --  inert (template) or reads as text (textarea, xmp, iframe,
       --  noembed, noframes, plaintext): counted as they open and close,
       --  so a meta asks in constant time.
@@ -234,48 +375,243 @@ package body Adi.Widget.Html_View.Parser is
 
       function Inside_Inert return Boolean is (Inert_Open + Inert_Unopened > 0);
 
-      procedure Push (Idx : Positive) is
+      function Is_SVG (Idx : Positive) return Boolean is
+        (Self.Nodes (Idx).Namespace = SVG_Namespace);
+
+      function Integration_At (Idx : Positive) return Boolean is
+        (Is_SVG (Idx) and then Is_Integration_Point (Self.Nodes (Idx).Tag_Name));
+
+      --  The innermost element left unopened named Name in Names, or 0.
+      function Innermost (Names : Rule_Buckets.Map; Name : String) return Natural is
+         Position : constant Rule_Buckets.Cursor := Names.Find (Name);
+      begin
+         if Rule_Buckets.Has_Element (Position) then
+            declare
+               At_List : Rule_Index_Vectors.Vector renames
+                 Names.Constant_Reference (Position).Element.all;
+            begin
+               if not At_List.Is_Empty then
+                  return At_List.Last_Element;
+               end if;
+            end;
+         end if;
+         return 0;
+      end Innermost;
+
+      --  The innermost of those named by a word of List.
+      function Innermost_Of (Names : Rule_Buckets.Map; List : String) return Natural is
+         Result : Natural := 0;
+         First  : Positive := List'First;
+      begin
+         for K in List'Range loop
+            if List (K) = ' ' then
+               if K > First then
+                  Result := Natural'Max (Result, Innermost (Names, List (First .. K - 1)));
+               end if;
+               First := K + 1;
+            elsif K = List'Last then
+               Result := Natural'Max (Result, Innermost (Names, List (First .. K)));
+            end if;
+         end loop;
+         return Result;
+      end Innermost_Of;
+
+      function Last_Of (V : Node_Index_Vectors.Vector) return Natural is
+        (if V.Is_Empty then 0 else V.Last_Element);
+
+      --  The innermost integration point left unopened, or 0.
+      function Innermost_Integration return Natural is
+        (Innermost_Of (SVG_Names, "foreignobject desc title"));
+
+      --  HTML's adjusted current node: the innermost element left
+      --  unopened, else the current node. Is it an SVG element, an
+      --  integration point?
+      function Current_Is_SVG return Boolean is
+        (if Unopened.Is_Empty then Is_SVG (Current_Parent)
+         else Unopened_Space.Last_Element /= Unopened_HTML);
+
+      function Current_Is_Integration return Boolean is
+        (if Unopened.Is_Empty then Integration_At (Current_Parent)
+         else Unopened_Space.Last_Element = Unopened_Integration);
+
+      --  What is read now belongs to an svg left unopened, while the
+      --  deepest element open is outside it: it is dropped.
+      function Lost return Boolean is
+        (not SVG_At.Is_Empty and then not Under_SVG (Self, Current_Parent));
+
+      procedure Push (Idx : Positive; Raw : String) is
       begin
          Stack.Append (New_Item => Natural (Idx));
-         if Inert (Self.Nodes (Idx).Tag_Name) then
+         Stack_Raw.Append (To_Unbounded_String (Raw));
+         if not Is_SVG (Idx) and then Inert (Self.Nodes (Idx).Tag_Name) then
             Inert_Open := Inert_Open + 1;
          end if;
       end Push;
 
       procedure Pop is
+         Idx : constant Positive := Positive (Stack.Last_Element);
       begin
-         if Inert (Self.Nodes (Positive (Stack.Last_Element)).Tag_Name) then
+         if not Is_SVG (Idx) and then Inert (Self.Nodes (Idx).Tag_Name) then
             Inert_Open := Inert_Open - 1;
          end if;
          Stack.Delete_Last;
+         Stack_Raw.Delete_Last;
       end Pop;
 
-      procedure Push_Unopened (Name : Unbounded_String) is
+      procedure Note (Names : in out Rule_Buckets.Map; Name : String; Place : Positive) is
+         Position : Rule_Buckets.Cursor := Names.Find (Name);
+         Inserted : Boolean;
       begin
-         Unopened.Append (Name);
-         if Inert (Name) then
-            Inert_Unopened := Inert_Unopened + 1;
+         if not Rule_Buckets.Has_Element (Position) then
+            Names.Insert (Name, Rule_Index_Vectors.Empty_Vector, Position, Inserted);
+         end if;
+         Names.Reference (Position).Append (Place);
+      end Note;
+
+      procedure Forget (Names : in out Rule_Buckets.Map; Name : String) is
+         Position : constant Rule_Buckets.Cursor := Names.Find (Name);
+      begin
+         Names.Reference (Position).Delete_Last;
+      end Forget;
+
+      --  An element left unopened: Name in ASCII lower case, Raw as
+      --  written; an SVG element when SVG.
+      procedure Push_Unopened (Name, Raw : String; SVG : Boolean) is
+         Place : constant Positive := Natural (Unopened.Length) + 1;
+      begin
+         Unopened.Append (To_Unbounded_String (Name));
+         Unopened_Raw.Append (To_Unbounded_String (Raw));
+         if SVG then
+            Unopened_Space.Append
+              (if Is_Integration_Point (SVG_Tag_Name (Name))
+               then Unopened_Integration else Unopened_SVG_Element);
+            SVG_At.Append (Place);
+            Note (SVG_Names, Name, Place);
+         else
+            Unopened_Space.Append (Unopened_HTML);
+            HTML_At.Append (Place);
+            Note (HTML_Names, Name, Place);
+            if Inert (Unopened.Last_Element) then
+               Inert_Unopened := Inert_Unopened + 1;
+            end if;
          end if;
       end Push_Unopened;
 
       procedure Pop_Unopened is
+         Name : constant String := To_String (Unopened.Last_Element);
       begin
-         if Inert (Unopened.Last_Element) then
-            Inert_Unopened := Inert_Unopened - 1;
+         if Unopened_Space.Last_Element /= Unopened_HTML then
+            SVG_At.Delete_Last;
+            Forget (SVG_Names, Name);
+         else
+            HTML_At.Delete_Last;
+            Forget (HTML_Names, Name);
+            if Inert (Unopened.Last_Element) then
+               Inert_Unopened := Inert_Unopened - 1;
+            end if;
          end if;
          Unopened.Delete_Last;
+         Unopened_Raw.Delete_Last;
+         Unopened_Space.Delete_Last;
       end Pop_Unopened;
 
-      --  The innermost element named Name left unopened, or 0.
-      function Unopened_Index (Name : String) return Natural is
+      --  Those left unopened from place Place up closed.
+      procedure Pop_Unopened_To (Place : Positive) is
       begin
-         for U in reverse 1 .. Natural (Unopened.Length) loop
-            if To_String (Unopened (U)) = Name then
-               return U;
-            end if;
+         while Natural (Unopened.Length) >= Place loop
+            Pop_Unopened;
          end loop;
-         return 0;
-      end Unopened_Index;
+      end Pop_Unopened_To;
+
+      procedure Clear_Unopened is
+      begin
+         Unopened.Clear;
+         Unopened_Raw.Clear;
+         Unopened_Space.Clear;
+         HTML_At.Clear;
+         SVG_At.Clear;
+         HTML_Names.Clear;
+         SVG_Names.Clear;
+         Inert_Unopened := 0;
+      end Clear_Unopened;
+
+      --  The outermost svg's source, which it is drawn from: from its
+      --  start tag through Last, then, unless its own end tag is there
+      --  (Closed), end tags, spelled as their start tags, for the
+      --  elements still open inside it.
+      procedure Finish_SVG (Last : Natural; Closed : Boolean) is
+         Text : Unbounded_String;
+      begin
+         if Last >= SVG_First then
+            Append (Text, Source (SVG_First .. Last));
+         end if;
+         if not Closed then
+            for U in reverse 1 .. Natural (Unopened.Length) loop
+               Append (Text, "</");
+               Append (Text, Unopened_Raw (U));
+               Append (Text, '>');
+            end loop;
+            for S in reverse SVG_Position .. Natural (Stack.Length) loop
+               Append (Text, "</");
+               Append (Text, Stack_Raw (S));
+               Append (Text, '>');
+            end loop;
+         end if;
+         Self.Nodes.Reference (SVG_Root).Attrs.Svg_Source_Attr := Text;
+         SVG_Root := 0;
+      end Finish_SVG;
+
+      --  The elements open from place Pos of Stack up closed, the source
+      --  read through Last; Closed when the tag there is the outermost
+      --  svg's own end tag.
+      procedure Pop_To (Pos : Positive; Last : Natural; Closed : Boolean := False) is
+      begin
+         if SVG_Root /= 0 and then Pos <= SVG_Position then
+            Finish_SVG (Last, Closed);
+         end if;
+         while Natural (Stack.Length) >= Pos loop
+            Pop;
+         end loop;
+      end Pop_To;
+
+      --  Where an HTML end tag Name finds its element: among those left
+      --  unopened or open, the innermost HTML element of that name. SVG
+      --  elements are passed over, but an integration point bounds the
+      --  search, as HTML's special elements and scopes do. 0 for none.
+      procedure Find_HTML_End (Name : String; Unopened_At, Stack_At : out Natural) is
+      begin
+         Unopened_At := 0;
+         Stack_At := 0;
+         if not Unopened.Is_Empty then
+            declare
+               Found : constant Natural := Innermost (HTML_Names, Name);
+               Bound : constant Natural := Innermost_Integration;
+            begin
+               if Found > Bound then
+                  Unopened_At := Found;
+                  return;
+               elsif Bound > 0 then
+                  return;
+               end if;
+            end;
+         end if;
+         for S in reverse 1 .. Natural (Stack.Length) loop
+            declare
+               Idx : constant Positive := Positive (Stack.Element (S));
+            begin
+               if Is_SVG (Idx) then
+                  if Integration_At (Idx) then
+                     return;
+                  end if;
+               elsif Self.Nodes (Idx).Kind = Element_Node
+                 and then Self.Nodes (Idx).Tag_Name = Name
+               then
+                  Stack_At := S;
+                  return;
+               end if;
+            end;
+         end loop;
+      end Find_HTML_End;
    begin
       --  Anything that rebuilds the document invalidates a layout of
       --  the previous one.
@@ -283,6 +619,7 @@ package body Adi.Widget.Html_View.Parser is
       Self.Nodes.Clear;
       Self.Pseudo_Nodes.Clear;
       Self.Cascades.Clear;
+      Self.Cascade_Rules.Clear;
       Self.Generated_Current := False;
       Reset_Custom_Sets (Self);
       Self.Hovered_Node := 0;
@@ -306,14 +643,17 @@ package body Adi.Widget.Html_View.Parser is
       Self.Nodes.Append
         (New_Item =>
            Node'
-             (Kind     => Element_Node,
-              Parent   => 0,
-              Position => 0,
+             (Kind      => Element_Node,
+              Parent    => 0,
+              Position  => 0,
               Generated => False,
-              Tag_Name => To_Unbounded_String ("__root__"),
-              Attrs    => (others => Null_Unbounded_String),
-              Children => <>));
+              Namespace => HTML_Namespace,
+              In_SVG    => False,
+              Tag_Name  => To_Unbounded_String ("__root__"),
+              Attrs     => (others => Null_Unbounded_String),
+              Children  => <>));
       Stack.Append (New_Item => 1);
+      Stack_Raw.Append (Null_Unbounded_String);
 
       if Source'Length = 0 then
          Load_Combined_CSS (Self, "");
@@ -325,65 +665,132 @@ package body Adi.Widget.Html_View.Parser is
          Text_Start   : Positive := Source'First;
          Lower_Source : constant String := Lower (Source);
 
+         --  Source (First .. Last) as text, unless it is lost; in foreign
+         --  content, NULs read as U+FFFD.
+         procedure Add_Text (First, Last : Positive) is
+         begin
+            if not Lost then
+               Append_Text_Node
+                 (Self, Current_Parent, Source (First .. Last),
+                  Foreign => Current_Is_SVG and then not Current_Is_Integration);
+            end if;
+         end Add_Text;
+
          procedure Flush_Text (Stop_At : Natural) is
          begin
             if Stop_At >= Text_Start and then Text_Start <= Source'Last then
-               Append_Text_Node (Self, Current_Parent, Source (Text_Start .. Stop_At));
+               Add_Text (Text_Start, Stop_At);
             end if;
          end Flush_Text;
 
-         function Find_Inline_SVG_Close_End
-           (Start_After_Open_Tag : Positive) return Natural
-         is
-            Pos   : Integer := Start_After_Open_Tag;
-            Depth : Natural := 1;
+         --  Foreign content ends at a breakout tag: the SVG elements open
+         --  are closed down to an HTML element or an integration point.
+         procedure Break_Out is
+            --  Those left unopened above an HTML element or an
+            --  integration point are SVG elements, closed.
+            Bound : constant Natural :=
+              Natural'Max (Last_Of (HTML_At), Innermost_Integration);
+            S     : Natural := Natural (Stack.Length);
          begin
-            while Pos <= Source'Last loop
+            if Bound = 0 then
+               while S > 1 and then Is_SVG (Stack (S)) and then not Integration_At (Stack (S)) loop
+                  S := S - 1;
+               end loop;
+               --  The svg's source closed before what is open in it goes.
+               if SVG_Root /= 0 and then S < SVG_Position then
+                  Finish_SVG (I - 1, Closed => False);
+               end if;
+            end if;
+            Pop_Unopened_To (Bound + 1);
+            if Bound = 0 and then S < Natural (Stack.Length) then
+               Pop_To (S + 1, I - 1);
+            end if;
+         end Break_Out;
+
+         --  HTML's "any other end tag" in foreign content: the innermost
+         --  open element named Name (ASCII case-insensitively), searched
+         --  through SVG elements alone, is closed with all inside it; the
+         --  outermost svg's own end tag, ending at Tag_Last, closes its
+         --  source. False when the search reaches an HTML element, whose
+         --  rules then take the tag.
+         function End_Foreign (Name : String; Tag_Last : Positive) return Boolean is
+         begin
+            if not Unopened.Is_Empty then
                declare
-                  L : constant Natural := Fix.Index (Source, "<", From => Pos);
+                  Found : constant Natural := Innermost (SVG_Names, Name);
+                  Bound : constant Natural := Last_Of (HTML_At);
                begin
-                  exit when L = 0;
-
-                  if L + 3 <= Source'Last and then Source (L + 1 .. L + 3) = "!--" then
-                     declare
-                        Comment_End : constant Natural := Fix.Index (Source, "-->", From => L + 4);
-                     begin
-                        exit when Comment_End = 0;
-                        Pos := Integer (Comment_End) + 3;
-                     end;
-                  else
-                     declare
-                        Tag_End : Natural := Find_Tag_End (Source, L + 1);
-                     begin
-                        if Tag_End = 0 then
-                           Tag_End := Fix.Index (Source, ">", From => L + 1);
-                        end if;
-                        exit when Tag_End = 0;
-
-                        declare
-                           Raw_Tag  : String renames Source (L + 1 .. Tag_End - 1);
-                           Tag_Name : constant String := Extract_Tag_Name (Raw_Tag);
-                        begin
-                           if Tag_Name = "svg" then
-                              if Is_Closing_Tag (Raw_Tag) then
-                                 if Depth = 1 then
-                                    return Tag_End;
-                                 end if;
-                                 Depth := Depth - 1;
-                              elsif not Is_Self_Closing (Raw_Tag, Tag_Name) then
-                                 Depth := Depth + 1;
-                              end if;
-                           end if;
-                        end;
-
-                        Pos := Integer (Tag_End) + 1;
-                     end;
+                  if Found > Bound then
+                     Pop_Unopened_To (Found);
+                     return True;
+                  elsif Bound > 0 then
+                     return False;
+                  end if;
+               end;
+            end if;
+            for S in reverse 2 .. Natural (Stack.Length) loop
+               declare
+                  Idx : constant Positive := Positive (Stack.Element (S));
+               begin
+                  if not Is_SVG (Idx) then
+                     return False;
+                  elsif Folded_Equal (Self.Nodes (Idx).Tag_Name, Name) then
+                     Pop_To (S, (if Idx = SVG_Root then Tag_Last else I - 1),
+                             Closed => Idx = SVG_Root);
+                     Clear_Unopened;
+                     return True;
                   end if;
                end;
             end loop;
+            return False;
+         end End_Foreign;
 
-            return 0;
-         end Find_Inline_SVG_Close_End;
+         --  HTML's "any other start tag" in foreign content: an SVG
+         --  element, its name and attributes adjusted.
+         procedure Start_Foreign (Raw_Tag, Name : String) is
+            Tag          : constant String := SVG_Tag_Name (Name);
+            Text         : Unbounded_String;
+            Self_Closing : Boolean;
+         begin
+            Read_Foreign_Tag (Raw_Tag, Text, Self_Closing);
+            if Full then
+               null;
+            elsif Natural (Stack.Length) < Max_Depth then
+               declare
+                  Idx : constant Positive :=
+                    Append_Element_Node
+                      (Self, Current_Parent, Tag, Attributes_Of (To_String (Text), Text),
+                       SVG_Namespace);
+               begin
+                  if not Self_Closing then
+                     Push (Idx, Raw_Tag_Name (Raw_Tag));
+                  end if;
+               end;
+            elsif not Self_Closing then
+               Push_Unopened (Name, Raw_Tag_Name (Raw_Tag), SVG => True);
+            end if;
+         end Start_Foreign;
+
+         --  A tag in foreign content, by HTML's "rules for parsing tokens
+         --  in foreign content": True when done with; False when HTML's
+         --  own rules take it, after a breakout tag has closed the SVG
+         --  elements open, or an end tag has found none of its name.
+         --  Inside an integration point, a start tag is HTML's.
+         function Foreign_Token
+           (Raw_Tag, Name : String; Closing : Boolean; Tag_Last : Positive) return Boolean is
+         begin
+            if not Current_Is_SVG or else (not Closing and then Current_Is_Integration) then
+               return False;
+            elsif (if Closing then Name = "br" or else Name = "p" else Breaks_Out (Name, Raw_Tag)) then
+               Break_Out;
+               return False;
+            elsif Closing then
+               return End_Foreign (Name, Tag_Last);
+            else
+               Start_Foreign (Raw_Tag, Name);
+               return True;
+            end if;
+         end Foreign_Token;
       begin
          while I <= Source'Last loop
             exit when Full;
@@ -405,6 +812,25 @@ package body Adi.Widget.Html_View.Parser is
                      I := Comment_End + 3;
                      Text_Start := I;
                   end;
+
+               --  CDATA, where the adjusted current node is an SVG
+               --  element: text as written, to its ]]> or the end.
+               elsif I + 8 <= Source'Last and then Source (I + 1 .. I + 8) = "![CDATA["
+                 and then Current_Is_SVG
+               then
+                  declare
+                     Close : constant Natural :=
+                       (if I + 9 > Source'Last then 0
+                        else Fix.Index (Source, "]]>", From => I + 9));
+                     Last  : constant Natural := (if Close = 0 then Source'Last else Close - 1);
+                  begin
+                     if Last >= I + 9 and then not Lost then
+                        Append_Text (Self, Current_Parent, Source (I + 9 .. Last),
+                                     Foreign => not Current_Is_Integration);
+                     end if;
+                     I := (if Close = 0 then Source'Last + 1 else Close + 3);
+                     Text_Start := I;
+                  end;
                else
                   declare
                      --  A declaration or processing instruction ends at
@@ -419,7 +845,7 @@ package body Adi.Widget.Html_View.Parser is
                      end if;
 
                      if End_Pos = 0 then
-                        Append_Text_Node (Self, Current_Parent, Source (I .. Source'Last));
+                        Add_Text (I, Source'Last);
                         exit;
                      elsif End_Pos <= I + 1 then
                         I := End_Pos + 1;
@@ -430,14 +856,18 @@ package body Adi.Widget.Html_View.Parser is
                            Name         : constant String := Extract_Tag_Name (Raw_Tag);
                            Closing      : constant Boolean := Is_Closing_Tag (Raw_Tag);
                            Consumed_Tag : Boolean := False;
+                           Was_Foreign  : Boolean := False;
                         begin
                            if Name'Length = 0 then
-                              Append_Text_Node (Self, Current_Parent, Source (I .. End_Pos));
+                              Add_Text (I, End_Pos);
 
                            --  A declaration (a doctype) or a processing
                            --  instruction is no element.
                            elsif Name (Name'First) = '!' or else Name (Name'First) = '?' then
                               null;
+
+                           elsif Foreign_Token (Raw_Tag, Name, Closing, End_Pos) then
+                              Was_Foreign := True;
 
                            elsif Name = "style" and then not Closing then
                               declare
@@ -515,105 +945,61 @@ package body Adi.Widget.Html_View.Parser is
                               end;
 
                            elsif Name = "br" and then not Closing then
-                              Append_Break_Node (Self, Current_Parent);
+                              if not Lost then
+                                 Append_Break_Node (Self, Current_Parent);
+                              end if;
 
+                           --  An svg element: an image drawn from its
+                           --  source when outside any other, its content
+                           --  foreign.
                            elsif Name = "svg" and then not Closing then
                               declare
-                                 Attrs : Element_Attributes :=
-                                   (Id_Attr    => To_Unbounded_String (Extract_Attribute (Raw_Tag, "id")),
-                                    Class_Attr => To_Unbounded_String (Extract_Attribute (Raw_Tag, "class")),
-                                    Style_Attr => To_Unbounded_String (Extract_Attribute (Raw_Tag, "style")),
-                                    Href_Attr  => To_Unbounded_String (Extract_Attribute (Raw_Tag, "href")),
-                                    Src_Attr   => To_Unbounded_String (Extract_Attribute (Raw_Tag, "src")),
-                                    Alt_Attr   => To_Unbounded_String (Extract_Attribute (Raw_Tag, "alt")),
-                                    Value_Attr => To_Unbounded_String (Extract_Attribute (Raw_Tag, "value")),
-                                    Start_Attr => To_Unbounded_String (Extract_Attribute (Raw_Tag, "start")),
-                                    Width_Attr => To_Unbounded_String (Extract_Attribute (Raw_Tag, "width")),
-                                    Height_Attr => To_Unbounded_String (Extract_Attribute (Raw_Tag, "height")),
-                                    Svg_Source_Attr => Null_Unbounded_String,
-                                    Raw_Attrs  => To_Unbounded_String (Attribute_Text (Raw_Tag)));
-                                 Svg_End : Natural := 0;
-                                 begin
+                                 Text         : Unbounded_String;
+                                 Self_Closing : Boolean;
+                                 Outermost    : constant Boolean := not Under_SVG (Self, Current_Parent);
+                              begin
+                                 Read_Foreign_Tag (Raw_Tag, Text, Self_Closing);
                                  if Full then
                                     null;
-                                 elsif Is_Self_Closing (Raw_Tag, Name) then
+                                 elsif Natural (Stack.Length) < Max_Depth then
                                     declare
-                                       Empty_Svg : constant String :=
-                                         "<svg xmlns=""http://www.w3.org/2000/svg""></svg>";
-                                       Unused_Node_Idx : Positive;
+                                       Attrs : Element_Attributes := Attributes_Of (To_String (Text), Text);
+                                       Idx   : Positive;
                                     begin
-                                       Attrs.Svg_Source_Attr := To_Unbounded_String (Empty_Svg);
-                                       Unused_Node_Idx :=
-                                         Append_Element_Node
-                                         (Self,
-                                          Parent => Natural (Current_Parent),
-                                          Tag    => Name,
-                                          Attrs  => Attrs);
-                                       pragma Unreferenced (Unused_Node_Idx);
+                                       if Outermost and then Self_Closing then
+                                          Attrs.Svg_Source_Attr := To_Unbounded_String (Empty_SVG);
+                                       end if;
+                                       Idx := Append_Element_Node
+                                         (Self, Current_Parent, Name, Attrs, SVG_Namespace);
+                                       if not Self_Closing then
+                                          Push (Idx, Raw_Tag_Name (Raw_Tag));
+                                          if Outermost then
+                                             SVG_Root := Idx;
+                                             SVG_First := I;
+                                             SVG_Position := Natural (Stack.Length);
+                                          end if;
+                                       end if;
                                     end;
-                                 else
-                                    Svg_End := Find_Inline_SVG_Close_End (End_Pos + 1);
-                                    if Svg_End > End_Pos then
-                                       declare
-                                          Unused_Node_Idx : Positive;
-                                       begin
-                                       Attrs.Svg_Source_Attr := To_Unbounded_String (Source (I .. Svg_End));
-                                       Unused_Node_Idx :=
-                                         Append_Element_Node
-                                         (Self,
-                                          Parent => Natural (Current_Parent),
-                                          Tag    => Name,
-                                          Attrs  => Attrs);
-                                       pragma Unreferenced (Unused_Node_Idx);
-                                       end;
-                                       I := Svg_End + 1;
-                                       Text_Start := I;
-                                       Consumed_Tag := True;
-                                    else
-                                       Append_Text_Node (Self, Current_Parent, Source (I .. End_Pos));
-                                    end if;
+                                 elsif not Self_Closing then
+                                    Push_Unopened (Name, Raw_Tag_Name (Raw_Tag), SVG => True);
                                  end if;
                               end;
 
                            --  The closing tag of an element left unopened past
                            --  Max_Depth closes it, and those left unopened
-                           --  inside it, but nothing that is open.
-                           elsif Closing and then Unopened_Index (Name) > 0 then
-                              declare
-                                 Match : constant Positive := Unopened_Index (Name);
-                              begin
-                                 while Natural (Unopened.Length) >= Match loop
-                                    Pop_Unopened;
-                                 end loop;
-                              end;
-
+                           --  inside it, but nothing that is open; that of
+                           --  an open element closes it, and all inside.
                            elsif Closing then
                               declare
-                                 Match_Pos : Natural := 0;
+                                 Unopened_At, Stack_At : Natural;
                               begin
-                                 for S_Pos in reverse 1 .. Natural (Stack.Length) loop
-                                    declare
-                                       --  Read in place: a copy of the node would
-                                       --  copy its children too.
-                                       Candidate_Idx : constant Positive :=
-                                         Positive (Stack.Element (Positive (S_Pos)));
-                                    begin
-                                       if Self.Nodes (Candidate_Idx).Kind = Element_Node
-                                         and then To_String (Self.Nodes (Candidate_Idx).Tag_Name) = Name
-                                       then
-                                          Match_Pos := S_Pos;
-                                          exit;
-                                       end if;
-                                    end;
-                                 end loop;
-
-                                 if Match_Pos > 1 then
-                                    while Natural (Stack.Length) >= Match_Pos loop
-                                       Pop;
-                                    end loop;
+                                 Find_HTML_End (Name, Unopened_At, Stack_At);
+                                 if Unopened_At > 0 then
+                                    Pop_Unopened_To (Unopened_At);
+                                 elsif Stack_At > 1 then
+                                    Pop_To (Stack_At, I - 1);
                                     --  What was left unopened sat inside them.
-                                    Unopened.Clear;
-                                    Inert_Unopened := 0;
+                                    Clear_Unopened;
                                  end if;
                               end;
 
@@ -624,22 +1010,20 @@ package body Adi.Widget.Html_View.Parser is
                               --  row, a row the open row in its table section, a
                               --  section the open section in its table.
                               --  Inside elements left unopened, it closes
-                              --  among them alone.
+                              --  among them alone. An SVG element, an
+                              --  integration point, bounds the scope.
                               if Implied_Scope (Name) /= "" and then not Unopened.Is_Empty then
-                                 for U in reverse 1 .. Natural (Unopened.Length) loop
-                                    declare
-                                       T : constant String := To_String (Unopened (U));
-                                    begin
-                                       if Closed_By (Name, T) then
-                                          while Natural (Unopened.Length) >= U loop
-                                             Pop_Unopened;
-                                          end loop;
-                                          exit;
-                                       end if;
-                                       exit when Ada.Strings.Fixed.Index
-                                                   (Implied_Scope (Name), " " & T & " ") > 0;
-                                    end;
-                                 end loop;
+                                 declare
+                                    Target : constant Natural :=
+                                      Innermost_Of (HTML_Names, Implied_Targets (Name));
+                                    Bound  : constant Natural :=
+                                      Natural'Max (Innermost_Of (HTML_Names, Implied_Scope (Name)),
+                                                   Last_Of (SVG_At));
+                                 begin
+                                    if Target > Bound then
+                                       Pop_Unopened_To (Target);
+                                    end if;
+                                 end;
 
                               elsif Implied_Scope (Name) /= "" then
                                  declare
@@ -650,28 +1034,22 @@ package body Adi.Widget.Html_View.Parser is
                                           Candidate_Idx : constant Positive :=
                                             Positive (Stack.Element (Positive (S_Pos)));
                                        begin
+                                          exit when Is_SVG (Candidate_Idx);
                                           if Self.Nodes (Candidate_Idx).Kind = Element_Node then
-                                             declare
-                                                T : constant String :=
-                                                  To_String (Self.Nodes (Candidate_Idx).Tag_Name);
-                                             begin
-                                                if Closed_By (Name, T) then
-                                                   Implied_Pos := S_Pos;
-                                                   exit;
-                                                elsif Ada.Strings.Fixed.Index
-                                                        (Implied_Scope (Name), " " & T & " ") > 0
-                                                then
-                                                   exit;
-                                                end if;
-                                             end;
+                                             if In_List (Implied_Targets (Name),
+                                                         Self.Nodes (Candidate_Idx).Tag_Name)
+                                             then
+                                                Implied_Pos := S_Pos;
+                                                exit;
+                                             end if;
+                                             exit when In_List (Implied_Scope (Name),
+                                                                Self.Nodes (Candidate_Idx).Tag_Name);
                                           end if;
                                        end;
                                     end loop;
 
                                     if Implied_Pos > 0 then
-                                       while Natural (Stack.Length) >= Implied_Pos loop
-                                          Pop;
-                                       end loop;
+                                       Pop_To (Implied_Pos, I - 1);
                                     end if;
                                  end;
                               end if;
@@ -691,18 +1069,7 @@ package body Adi.Widget.Html_View.Parser is
 
                               declare
                                  Attrs : constant Element_Attributes :=
-                                   (Id_Attr    => To_Unbounded_String (Extract_Attribute (Raw_Tag, "id")),
-                                    Class_Attr => To_Unbounded_String (Extract_Attribute (Raw_Tag, "class")),
-                                    Style_Attr => To_Unbounded_String (Extract_Attribute (Raw_Tag, "style")),
-                                    Href_Attr  => To_Unbounded_String (Extract_Attribute (Raw_Tag, "href")),
-                                    Src_Attr   => To_Unbounded_String (Extract_Attribute (Raw_Tag, "src")),
-                                    Alt_Attr   => To_Unbounded_String (Extract_Attribute (Raw_Tag, "alt")),
-                                    Value_Attr => To_Unbounded_String (Extract_Attribute (Raw_Tag, "value")),
-                                    Start_Attr => To_Unbounded_String (Extract_Attribute (Raw_Tag, "start")),
-                                    Width_Attr => To_Unbounded_String (Extract_Attribute (Raw_Tag, "width")),
-                                    Height_Attr => To_Unbounded_String (Extract_Attribute (Raw_Tag, "height")),
-                                    Svg_Source_Attr => Null_Unbounded_String,
-                                    Raw_Attrs  => To_Unbounded_String (Attribute_Text (Raw_Tag)));
+                                   Attributes_Of (Raw_Tag, To_Unbounded_String (Attribute_Text (Raw_Tag)));
                                  New_Node_Idx : Positive;
                               begin
                                  --  Past Max_Depth an element is not opened;
@@ -718,9 +1085,11 @@ package body Adi.Widget.Html_View.Parser is
                                          Attrs  => Attrs);
 
                                     if not Is_Self_Closing (Raw_Tag, Name) then
-                                       Push (New_Node_Idx);
+                                       Push (New_Node_Idx, Raw_Tag_Name (Raw_Tag));
                                     end if;
-                                    if Name = "body" and then Self.Body_Element = 0 then
+                                    if Self.Nodes (New_Node_Idx).In_SVG then
+                                       null;
+                                    elsif Name = "body" and then Self.Body_Element = 0 then
                                        Self.Body_Element := New_Node_Idx;
                                     elsif Name = "table" and then not Self.Has_Cell_Hints then
                                        declare
@@ -736,7 +1105,7 @@ package body Adi.Widget.Html_View.Parser is
                                        end;
                                     end if;
                                  elsif not Is_Self_Closing (Raw_Tag, Name) then
-                                    Push_Unopened (To_Unbounded_String (Name));
+                                    Push_Unopened (Name, Raw_Tag_Name (Raw_Tag), SVG => False);
                                  end if;
                               end;
                            end if;
@@ -746,7 +1115,7 @@ package body Adi.Widget.Html_View.Parser is
 
                               --  HTML drops one newline right after the start
                               --  tag of pre, listing and textarea.
-                              if not Closing
+                              if not Closing and then not Was_Foreign
                                 and then (Name = "pre" or else Name = "listing"
                                           or else Name = "textarea")
                                 and then I <= Source'Last
@@ -772,6 +1141,11 @@ package body Adi.Widget.Html_View.Parser is
 
          if Text_Start <= Source'Last then
             Flush_Text (Source'Last);
+         end if;
+
+         --  An svg still open at the end: its source is what was read.
+         if SVG_Root /= 0 then
+            Finish_SVG (Natural'Min (I - 1, Source'Last), Closed => False);
          end if;
       end;
 

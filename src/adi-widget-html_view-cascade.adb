@@ -662,9 +662,18 @@ package body Adi.Widget.Html_View.Cascade is
    --  attributes, then the sheet in cascade order, then its style
    --  attribute; and its custom properties, which settle the
    --  declarations naming a var().
+   --  A cascade as computed, before its rules go to Cascade_Rules.
+   type Computed_Cascade is record
+      Valid      : Boolean := False;
+      Rules      : Style_Rules;
+      Customs    : Natural := 0;
+      Align      : Descendant_Align := Align_None;
+      Aligned_By : Descendant_Align := Align_None;
+   end record;
+
    function Compute_Cascade_Rules
      (Self    : in out Html_View;
-      Element : Positive) return Cascade_Entry
+      Element : Positive) return Computed_Cascade
    is
       Tag    : constant String := To_String (Self.Nodes (Element).Tag_Name);
       Attrs  : constant Element_Attributes := Self.Nodes (Element).Attrs;
@@ -831,6 +840,7 @@ package body Adi.Widget.Html_View.Cascade is
                   or else Self.Cascade_Inside /= Inside)
       then
          Self.Cascades.Clear;
+         Self.Cascade_Rules.Clear;
          Self.Generated_Current := False;
          Reset_Custom_Sets (Self);
          Self.Cascade_Hover := Self.Hovered_Node;
@@ -838,6 +848,38 @@ package body Adi.Widget.Html_View.Cascade is
          Self.Cascade_Inside := Inside;
       end if;
    end Follow_Pointer;
+
+   --  An svg's content is no CSS boxes: its display: contents makes
+   --  none, as display: none does (CSS Display 3, appendix B, for
+   --  elements whose content CSS does not lay out).
+   procedure Contents_As_None (Self : in out Html_View; Element : Positive)
+   with No_Inline
+   is
+   begin
+      if Self.Nodes (Element).Namespace /= HTML_Namespace
+        and then Opt_Display.Resolve
+                   (Self.Cascade_Rules (Self.Cascades (Element).Rules_At).Display) = Display_Contents
+      then
+         Self.Cascade_Rules.Reference (Self.Cascades (Element).Rules_At).Display := Set (Display_None);
+      end if;
+   end Contents_As_None;
+
+   --  Element's cascade computed and kept, its rules in Cascade_Rules.
+   procedure Store_Cascade (Self : in out Html_View; Element : Positive)
+   with No_Inline
+   is
+      C : constant Computed_Cascade := Compute_Cascade_Rules (Self, Element);
+   begin
+      Self.Cascade_Rules.Append (C.Rules);
+      Self.Cascades.Replace_Element
+        (Element,
+         (Valid      => True,
+          Rules_At   => Self.Cascade_Rules.Last_Index,
+          Customs    => C.Customs,
+          Align      => C.Align,
+          Aligned_By => C.Aligned_By));
+      Contents_As_None (Self, Element);
+   end Store_Cascade;
 
    --  Element's cascade computed, if it is not; see Follow_Pointer.
    procedure Ensure_Cascade (Self : in out Html_View; Element : Positive) is
@@ -850,13 +892,16 @@ package body Adi.Widget.Html_View.Cascade is
       --  appending many at once builds them on the stack. Capacity at
       --  least doubles: generated nodes arrive one by one, and each
       --  reallocation initialises every entry.
+      if Self.Cascade_Rules.Is_Empty then
+         Self.Cascade_Rules.Append (Empty_Style);
+      end if;
       if Self.Cascades.Length < Self.Nodes.Length then
          if Self.Cascades.Capacity < Self.Nodes.Length then
             Self.Cascades.Reserve_Capacity
               (Ada.Containers.Count_Type'Max (Self.Nodes.Length, 2 * Self.Cascades.Capacity));
          end if;
          while Self.Cascades.Length < Self.Nodes.Length loop
-            Self.Cascades.Append (Cascade_Entry'(Valid => False, Rules => <>, Customs => 0, others => <>));
+            Self.Cascades.Append (Cascade_Entry'(Valid => False, Rules_At => 1, Customs => 0, others => <>));
          end loop;
       end if;
 
@@ -879,7 +924,7 @@ package body Adi.Widget.Html_View.Cascade is
                Started : constant Adi.Clock.Time := Adi.Clock.Now;
                Entry_At : constant Positive := Chain (K);
             begin
-               Self.Cascades.Replace_Element (Entry_At, Compute_Cascade_Rules (Self, Entry_At));
+               Store_Cascade (Self, Entry_At);
                Self.Stats.Cascade_Time := Self.Stats.Cascade_Time + Since (Started);
                Self.Stats.Cascades := Self.Stats.Cascades + 1;
             end;
@@ -892,7 +937,7 @@ package body Adi.Widget.Html_View.Cascade is
       Element : Positive) return Style_Rules is
    begin
       Ensure_Cascade (Self, Element);
-      return Self.Cascades (Element).Rules;
+      return Self.Cascade_Rules (Self.Cascades (Element).Rules_At);
    end Element_Cascade_Rules;
 
    function Aligned_By
@@ -1091,8 +1136,26 @@ package body Adi.Widget.Html_View.Cascade is
       Self.Pseudo_Nodes.Clear;
    end Drop_Generated;
 
+   procedure Copy_Node (Self : Html_View; Index : Positive; N : out Node) is
+      Held : Node renames Self.Nodes.Constant_Reference (Index).Element.all;
+   begin
+      if Held.Kind = Element_Node and then Held.Namespace /= HTML_Namespace then
+         N := (Kind      => Element_Node,
+               Parent    => Held.Parent,
+               Position  => Held.Position,
+               Generated => Held.Generated,
+               Namespace => Held.Namespace,
+               In_SVG    => Held.In_SVG,
+               Tag_Name  => Held.Tag_Name,
+               Attrs     => Held.Attrs,
+               Children  => <>);
+      else
+         N := Held;
+      end if;
+   end Copy_Node;
+
    function With_Generated (Self : in out Html_View; Index : Positive) return Node is
-      N : Node := Self.Nodes.Element (Index);
+      N : Node;
       --  The pseudo-element rules matching it, searched for once.
       Hits : Rule_Index_Vectors.Vector;
 
@@ -1114,6 +1177,8 @@ package body Adi.Widget.Html_View.Cascade is
                   Parent    => Index,
                   Position  => 0,
                   Generated => True,
+                  Namespace => HTML_Namespace,
+                  In_SVG    => False,
                   Tag_Name  => To_Unbounded_String (Tag),
                   Attrs     => <>,
                   Children  => <>));
@@ -1130,6 +1195,8 @@ package body Adi.Widget.Html_View.Cascade is
                         Parent    => Made,
                         Position  => 1,
                         Generated => True,
+                        Namespace => HTML_Namespace,
+                        In_SVG    => False,
                         Text      => To_Unbounded_String (Text)));
                Self.Nodes.Reference (Made).Children.Append (Positive (Self.Nodes.Last_Index));
             end if;
@@ -1137,7 +1204,9 @@ package body Adi.Widget.Html_View.Cascade is
          end;
       end Make;
    begin
-      if N.Kind /= Element_Node or else N.Generated then
+      Copy_Node (Self, Index, N);
+      --  An svg is drawn as an image: it has no ::before or ::after.
+      if N.Kind /= Element_Node or else N.Generated or else N.Namespace /= HTML_Namespace then
          return N;
       end if;
       if not Self.Details.Is_Empty then

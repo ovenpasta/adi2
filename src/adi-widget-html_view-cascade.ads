@@ -67,4 +67,9 @@ private package Adi.Widget.Html_View.Cascade is
    --  content is text.
    function With_Generated (Self : in out Html_View; Index : Positive) return Node;
 
+   --  Node Index copied as layout reads it: an svg without its children,
+   --  its image's content, which layout never reads.
+   procedure Copy_Node (Self : Html_View; Index : Positive; N : out Node)
+   with No_Inline;
+
 end Adi.Widget.Html_View.Cascade;

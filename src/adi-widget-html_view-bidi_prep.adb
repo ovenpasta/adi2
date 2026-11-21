@@ -51,7 +51,10 @@ package body Adi.Widget.Html_View.Bidi_Prep is
                return Dir_Is_LTR;
             elsif Found and then Value = "rtl" then
                return Dir_Is_RTL;
-            elsif (Found and then Value = "auto") or else Self.Nodes (E).Tag_Name = "bdi" then
+            elsif (Found and then Value = "auto")
+              or else (Self.Nodes (E).Tag_Name = "bdi"
+                       and then Self.Nodes (E).Namespace = HTML_Namespace)
+            then
                return Dir_Auto;
             end if;
             return Dir_None;
@@ -59,7 +62,9 @@ package body Adi.Widget.Html_View.Bidi_Prep is
       end Attribute_Of;
 
       --  Whether the first strong character of E's text is
-      --  right-to-left.
+      --  right-to-left: HTML's contained text auto directionality, which
+      --  reads an svg's text too, and skips HTML's script, style and
+      --  textarea and elements with a dir.
       function Auto_RTL (E : Positive) return Boolean is
          Stack : Node_Index_Vectors.Vector;
       begin
@@ -81,9 +86,10 @@ package body Adi.Widget.Html_View.Bidi_Prep is
                         end case;
                      when Element_Node =>
                         if Self.Directions (C).Attribute = Dir_None
-                          and then Self.Nodes (C).Tag_Name /= "script"
-                          and then Self.Nodes (C).Tag_Name /= "style"
-                          and then Self.Nodes (C).Tag_Name /= "textarea"
+                          and then (Self.Nodes (C).Namespace /= HTML_Namespace
+                                    or else (Self.Nodes (C).Tag_Name /= "script"
+                                             and then Self.Nodes (C).Tag_Name /= "style"
+                                             and then Self.Nodes (C).Tag_Name /= "textarea"))
                         then
                            for K in reverse 1 .. Natural (Self.Nodes (C).Children.Length) loop
                               Stack.Append (Self.Nodes (C).Children (K));
@@ -113,6 +119,8 @@ package body Adi.Widget.Html_View.Bidi_Prep is
          Self.Directions.Replace_Element (E, (Attribute => Attribute_Of (E), RTL => False));
          if Html = 0 and then Self.Nodes (E).Kind = Element_Node
            and then Self.Nodes (E).Tag_Name = "html"
+           and then Self.Nodes (E).Namespace = HTML_Namespace
+           and then not Self.Nodes (E).In_SVG
          then
             Html := E;
          end if;
@@ -139,10 +147,14 @@ package body Adi.Widget.Html_View.Bidi_Prep is
               Resolve (E, P /= 0 and then Self.Directions (P).RTL);
          end;
       end loop;
+      --  What could need reordering: an svg's content is laid out by
+      --  none of it.
       for E in 1 .. N loop
-         Self.Bidi_Dir := Self.Bidi_Dir or else Self.Directions (E).RTL;
-         if not Self.Bidi_Text and then Self.Nodes (E).Kind = Text_Node then
-            Self.Bidi_Text := Has_Bidi_Text (To_String (Self.Nodes (E).Text));
+         if not Self.Nodes (E).In_SVG then
+            Self.Bidi_Dir := Self.Bidi_Dir or else Self.Directions (E).RTL;
+            if not Self.Bidi_Text and then Self.Nodes (E).Kind = Text_Node then
+               Self.Bidi_Text := Has_Bidi_Text (To_String (Self.Nodes (E).Text));
+            end if;
          end if;
       end loop;
    end Note_Directions;

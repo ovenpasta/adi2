@@ -36,8 +36,8 @@ it whole.
 
 | Constant | Value | Bounds | Past it |
 |----------|-------|--------|---------|
-| `Max_Depth` | 256 | elements open at once | not opened; text goes to the deepest open |
-| `Max_Document_Nodes` | 2¹⁸ | nodes the parser makes of a document (root, elements, text, line breaks) | the parser stops reading: the rest of the source, style sheets included, is left out |
+| `Max_Depth` | 256 | elements open at once, SVG elements among them | not opened; text goes to the deepest open, but an svg's is dropped when that is outside it |
+| `Max_Document_Nodes` | 2¹⁸ | nodes the parser makes of a document (root, elements, text, line breaks), an svg's content among them | the parser stops reading: the rest of the source, style sheets included, is left out |
 | `Max_Custom_Length` | `Max_Var_Length` | a custom property's resolved value | invalid |
 | `Max_Custom_Depth` | 64 | references and fallbacks one resolution nests | invalid |
 | `Custom_Entry_Bytes` | 64 | what holding one property costs, counted with its name and value | — |

@@ -426,7 +426,7 @@ package body Adi.Widget.Html_View.Layout_Boxes is
       declare
          --  Read in place: nothing here changes the cascades.
          Style : Resolved_Style :=
-           Resolve_Element_Style (Self.Cascades (Element).Rules, Parent_Style, True);
+           Resolve_Element_Style (Self.Cascade_Rules (Self.Cascades (Element).Rules_At), Parent_Style, True);
       begin
          Cascade_Font_Size (C, Style, Parent_Style);
          return Style;

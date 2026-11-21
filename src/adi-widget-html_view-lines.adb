@@ -364,7 +364,7 @@ package body Adi.Widget.Html_View.Lines is
    begin
       Ensure_Cascade (Self, Summary);
       declare
-         Rules : Style_Rules renames Self.Cascades (Summary).Rules;
+         Rules : Style_Rules renames Self.Cascade_Rules (Self.Cascades (Summary).Rules_At);
       begin
          Own_Type := Opt_List_Style_Type.Is_Specified (Rules.List_Style_Type)
            or else Opt_List_Style_Image.Is_Specified (Rules.List_Style_Image);

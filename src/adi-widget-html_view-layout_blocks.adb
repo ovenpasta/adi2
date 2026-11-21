@@ -1049,7 +1049,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       if Self.Has_Pseudo_Rules or else not Self.Details.Is_Empty then
          N := With_Generated (Self, Node_Index);
       else
-         N := Self.Nodes (Node_Index);
+         Copy_Node (Self, Node_Index, N);
       end if;
       declare
          Tag : constant String := To_String (N.Tag_Name);
@@ -1064,7 +1064,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
             Ensure_Cascade (Self, Node_Index);
             declare
                --  Read in place: nothing here changes the cascades.
-               Rules : Style_Rules renames Self.Cascades (Node_Index).Rules;
+               Rules : Style_Rules renames Self.Cascade_Rules (Self.Cascades (Node_Index).Rules_At);
             begin
                Style := Resolve_Element_Style (Rules, Parent_Style, True);
                Display_Set := Opt_Display.Is_Set (Rules.Display);

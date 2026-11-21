@@ -32,6 +32,7 @@ project Tests is
       "bidi_test",
       "html_view_attributes_test",
       "html_view_refresh_test",
+      "html_view_svg_test",
       "svg_test",
       "svg_perf_test",
       "disabled_test",

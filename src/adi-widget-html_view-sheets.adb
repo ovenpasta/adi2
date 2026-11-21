@@ -128,6 +128,7 @@ package body Adi.Widget.Html_View.Sheets is
       Self.Declaration_Cache.Clear;
       Self.Declaration_Bytes := 0;
       Self.Cascades.Clear;
+      Self.Cascade_Rules.Clear;
       Self.Generated_Current := False;
       Reset_Custom_Sets (Self);
       Self.Default_Rule_Last := 0;

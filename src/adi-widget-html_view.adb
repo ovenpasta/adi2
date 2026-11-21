@@ -1034,6 +1034,7 @@ package body Adi.Widget.Html_View is
       Self.Details.Reference (Details).Open := not Self.Details.Element (Details).Open;
       Self.Doc_Generation := Self.Doc_Generation + 1;
       Self.Cascades.Clear;
+      Self.Cascade_Rules.Clear;
       Self.Generated_Current := False;
       Reset_Custom_Sets (Self);
       Self.Cached_Content_W := 0.0;

@@ -64,4 +64,29 @@ package Adi.Widget.Html_View.Testing is
      (H : Html_View_Handle; Id : String; Found : out Boolean)
       return Adi.CSS_Styles.Resolved_Style;
 
+   --  The document tree, a line a node in document order, indented two
+   --  spaces a level below the root: an element as <name attributes>,
+   --  an SVG element's name after svg:, a node inside an svg followed by
+   --  " ^"; a text as its text in quotes; a line break as <br>. Nodes made
+   --  for ::before and ::after are left out.
+   function Document_Tree (H : Html_View_Handle) return String;
+
+   --  How many levels the deepest node is below the root.
+   function Tree_Depth (H : Html_View_Handle) return Natural;
+
+   --  The source the K-th svg element outside any other is drawn from;
+   --  "" when there are fewer.
+   function Inline_SVG_Source (H : Html_View_Handle; K : Positive) return String;
+
+   --  The parser's foreign-content helpers (Markup's).
+   function SVG_Tag_Name (Name : String) return String;
+   function SVG_Attribute_Name (Name : String) return String;
+   --  The namespace's image: NO_NAMESPACE, XLINK_NAMESPACE, ...
+   function Foreign_Attribute_Namespace (Name : String) return String;
+   function Breaks_Out (Name, Raw_Tag : String) return Boolean;
+   procedure Read_Foreign_Tag
+     (Raw_Tag      : String;
+      Attributes   : out Unbounded_String;
+      Self_Closing : out Boolean);
+
 end Adi.Widget.Html_View.Testing;

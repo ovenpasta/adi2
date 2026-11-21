@@ -4,8 +4,11 @@
 pragma Ada_2022;
 
 with Ada.Characters.Handling;
+with Ada.Containers.Indefinite_Hashed_Maps;
+with Ada.Containers.Indefinite_Hashed_Sets;
 with Ada.Strings;
 with Ada.Strings.Fixed;
+with Ada.Strings.Hash;
 with Ada.Strings.UTF_Encoding.Wide_Wide_Strings;
 
 package body Adi.Widget.Html_View.Markup is
@@ -382,11 +385,24 @@ package body Adi.Widget.Html_View.Markup is
       end loop;
    end Document_Mode_Of;
 
-   function Extract_Tag_Name (S : String) return String is
+   --  Built where the result is returned, on the secondary stack: a name
+   --  may be as long as its page.
+   function ASCII_Lower (S : String) return String is
+   begin
+      return Result : String (1 .. S'Length) do
+         for K in S'Range loop
+            Result (K - S'First + 1) :=
+              (if S (K) in 'A' .. 'Z'
+               then Character'Val (Character'Pos (S (K)) + 32) else S (K));
+         end loop;
+      end return;
+   end ASCII_Lower;
+
+   function Raw_Tag_Name (S : String) return String is
       I : Positive := S'First;
       J : Natural := 0;
    begin
-      while I <= S'Last and then Is_Whitespace (S (I)) loop
+      while I <= S'Last and then Is_HTML_Space (S (I)) loop
          I := I + 1;
       end loop;
 
@@ -396,7 +412,7 @@ package body Adi.Widget.Html_View.Markup is
 
       J := I;
       while J <= S'Last loop
-         exit when Is_Whitespace (S (J))
+         exit when Is_HTML_Space (S (J))
            or else S (J) = '/'
            or else S (J) = '>';
          J := J + 1;
@@ -406,13 +422,15 @@ package body Adi.Widget.Html_View.Markup is
          return "";
       end if;
 
-      return Lower (S (I .. J - 1));
-   end Extract_Tag_Name;
+      return S (I .. J - 1);
+   end Raw_Tag_Name;
+
+   function Extract_Tag_Name (S : String) return String is (ASCII_Lower (Raw_Tag_Name (S)));
 
    function Is_Closing_Tag (S : String) return Boolean is
       I : Positive := S'First;
    begin
-      while I <= S'Last and then Is_Whitespace (S (I)) loop
+      while I <= S'Last and then Is_HTML_Space (S (I)) loop
          I := I + 1;
       end loop;
 
@@ -429,7 +447,7 @@ package body Adi.Widget.Html_View.Markup is
 
       procedure Skip_Spaces is
       begin
-         while I <= Tag_Content'Last and then Is_Whitespace (Tag_Content (I)) loop
+         while I <= Tag_Content'Last and then Is_HTML_Space (Tag_Content (I)) loop
             I := I + 1;
          end loop;
       end Skip_Spaces;
@@ -438,7 +456,7 @@ package body Adi.Widget.Html_View.Markup is
          Start : constant Integer := I;
       begin
          while I <= Tag_Content'Last loop
-            exit when Is_Whitespace (Tag_Content (I))
+            exit when Is_HTML_Space (Tag_Content (I))
               or else Tag_Content (I) = '='
               or else Tag_Content (I) = '>';
             I := I + 1;
@@ -476,7 +494,7 @@ package body Adi.Widget.Html_View.Markup is
 
          Start := I;
          while I <= Tag_Content'Last loop
-            exit when Is_Whitespace (Tag_Content (I)) or else Tag_Content (I) = '>';
+            exit when Is_HTML_Space (Tag_Content (I)) or else Tag_Content (I) = '>';
             I := I + 1;
          end loop;
 
@@ -538,11 +556,11 @@ package body Adi.Widget.Html_View.Markup is
    function Attribute_Text (Raw_Tag : String) return String is
       I : Natural := Raw_Tag'First;
    begin
-      while I <= Raw_Tag'Last and then Is_Whitespace (Raw_Tag (I)) loop
+      while I <= Raw_Tag'Last and then Is_HTML_Space (Raw_Tag (I)) loop
          I := I + 1;
       end loop;
       while I <= Raw_Tag'Last
-        and then not Is_Whitespace (Raw_Tag (I))
+        and then not Is_HTML_Space (Raw_Tag (I))
         and then Raw_Tag (I) /= '/'
       loop
          I := I + 1;
@@ -558,7 +576,11 @@ package body Adi.Widget.Html_View.Markup is
    end record;
 
    function Named (Name : String; Code : Natural) return Named_Reference is
-     ((Name => Name & [1 .. 8 - Name'Length => ' '], Last => Name'Length, Code => Code));
+      Result : Named_Reference := (Name => [others => ' '], Last => Name'Length, Code => Code);
+   begin
+      Result.Name (1 .. Name'Length) := Name;
+      return Result;
+   end Named;
 
    Named_References : constant array (Positive range <>) of Named_Reference :=
      [Named ("AElig", 198), Named ("Aacute", 193), Named ("Acirc", 194),
@@ -797,6 +819,281 @@ package body Adi.Widget.Html_View.Markup is
       return To_String (Result);
    end Decode_Entities;
 
+   ---------------------------------------------------------------------------
+   --  Foreign content.
+   ---------------------------------------------------------------------------
+
+   --  Names HTML's parser spells otherwise than in lower case, by their
+   --  lower-case spelling.
+   package Name_Maps is new Ada.Containers.Indefinite_Hashed_Maps
+     (Key_Type => String, Element_Type => String,
+      Hash => Ada.Strings.Hash, Equivalent_Keys => "=");
+
+   package Name_Sets is new Ada.Containers.Indefinite_Hashed_Sets
+     (Element_Type => String, Hash => Ada.Strings.Hash, Equivalent_Elements => "=");
+
+   --  HTML's SVG tag-name and attribute-name adjustment tables.
+   SVG_Tags : constant String :=
+     "altGlyph altGlyphDef altGlyphItem animateColor animateMotion animateTransform "
+     & "clipPath feBlend feColorMatrix feComponentTransfer feComposite "
+     & "feConvolveMatrix feDiffuseLighting feDisplacementMap feDistantLight "
+     & "feDropShadow feFlood feFuncA feFuncB feFuncG feFuncR feGaussianBlur "
+     & "feImage feMerge feMergeNode feMorphology feOffset fePointLight "
+     & "feSpecularLighting feSpotLight feTile feTurbulence foreignObject glyphRef "
+     & "linearGradient radialGradient textPath";
+
+   SVG_Attributes : constant String :=
+     "attributeName attributeType baseFrequency baseProfile calcMode clipPathUnits "
+     & "diffuseConstant edgeMode filterUnits glyphRef gradientTransform gradientUnits "
+     & "kernelMatrix kernelUnitLength keyPoints keySplines keyTimes lengthAdjust "
+     & "limitingConeAngle markerHeight markerUnits markerWidth maskContentUnits "
+     & "maskUnits numOctaves pathLength patternContentUnits patternTransform "
+     & "patternUnits pointsAtX pointsAtY pointsAtZ preserveAlpha preserveAspectRatio "
+     & "primitiveUnits refX refY repeatCount repeatDur requiredExtensions "
+     & "requiredFeatures specularConstant specularExponent spreadMethod startOffset "
+     & "stdDeviation stitchTiles surfaceScale systemLanguage tableValues targetX "
+     & "targetY textLength viewBox viewTarget xChannelSelector yChannelSelector "
+     & "zoomAndPan";
+
+   --  The start tags that end foreign content, each between spaces; font
+   --  ends it only with a color, face or size attribute.
+   Breakout_Tags : constant String :=
+     " b big blockquote body br center code dd div dl dt em embed h1 h2 h3 h4 h5 h6"
+     & " head hr i img li listing menu meta nobr ol p pre ruby s small span strong"
+     & " strike sub sup table tt u ul var ";
+   Longest_Breakout : constant := 10;
+
+   SVG_Tag_Map, SVG_Attribute_Map : Name_Maps.Map;
+
+   procedure Fill (Map : in out Name_Maps.Map; Table : String) is
+      First : Positive := Table'First;
+   begin
+      for K in Table'Range loop
+         if K = Table'Last or else Table (K + 1) = ' ' then
+            Map.Insert (Lower (Table (First .. K)), Table (First .. K));
+            First := K + 2;
+         end if;
+      end loop;
+   end Fill;
+
+   function Adjusted (Map : Name_Maps.Map; Name : String) return String is
+      Position : constant Name_Maps.Cursor := Map.Find (Name);
+   begin
+      return (if Name_Maps.Has_Element (Position) then Name_Maps.Element (Position) else Name);
+   end Adjusted;
+
+   function SVG_Tag_Name (Name : String) return String is (Adjusted (SVG_Tag_Map, Name));
+
+   function SVG_Attribute_Name (Name : String) return String is
+     (Adjusted (SVG_Attribute_Map, Name));
+
+   function Foreign_Attribute_Namespace (Name : String) return Attribute_Namespace is
+     (if Name = "xlink:actuate" or else Name = "xlink:arcrole" or else Name = "xlink:href"
+        or else Name = "xlink:role" or else Name = "xlink:show" or else Name = "xlink:title"
+        or else Name = "xlink:type"
+      then XLink_Namespace
+      elsif Name = "xml:lang" or else Name = "xml:space" then XML_Namespace
+      elsif Name = "xmlns" or else Name = "xmlns:xlink" then XMLNS_Namespace
+      else No_Namespace);
+
+   function Breaks_Out (Name, Raw_Tag : String) return Boolean is
+   begin
+      if Name = "font" then
+         declare
+            Color, Face, Size : Boolean;
+            Unused_C : constant String := Find_Attribute (Attribute_Text (Raw_Tag), "color", Color);
+            Unused_F : constant String := Find_Attribute (Attribute_Text (Raw_Tag), "face", Face);
+            Unused_S : constant String := Find_Attribute (Attribute_Text (Raw_Tag), "size", Size);
+            pragma Unreferenced (Unused_C, Unused_F, Unused_S);
+         begin
+            return Color or else Face or else Size;
+         end;
+      end if;
+      if Name'Length in 1 .. Longest_Breakout then
+         for K in Breakout_Tags'First + 1 .. Breakout_Tags'Last - Name'Length loop
+            if Breakout_Tags (K - 1) = ' ' and then Breakout_Tags (K + Name'Length) = ' '
+              and then Breakout_Tags (K .. K + Name'Length - 1) = Name
+            then
+               return True;
+            end if;
+         end loop;
+      end if;
+      return False;
+   end Breaks_Out;
+
+   procedure Read_Foreign_Tag
+     (Raw_Tag      : String;
+      Attributes   : out Unbounded_String;
+      Self_Closing : out Boolean)
+   is
+      --  HTML's tokenizer states from "before attribute name" on; the
+      --  tag's > ends the text.
+      type State is
+        (Before_Name, In_Name, After_Name, Before_Value, Quoted, Unquoted,
+         After_Quoted, Slash);
+      S           : State := Before_Name;
+      Quote       : Character := '"';
+      Name_First  : Positive := Raw_Tag'First;
+      Name_Last   : Natural := 0;
+      Value_First : Positive := Raw_Tag'First;
+      Value_Last  : Natural := 0;
+      Has_Value   : Boolean := False;
+      Seen        : Name_Sets.Set;
+      I           : Natural := Raw_Tag'First;
+
+      procedure Escaped (Text : String) is
+      begin
+         for C of Text loop
+            case C is
+               when '&' => Append (Attributes, "&amp;");
+               when '"' => Append (Attributes, "&quot;");
+               when '<' => Append (Attributes, "&lt;");
+               when '>' => Append (Attributes, "&gt;");
+               when ASCII.HT => Append (Attributes, "&#9;");
+               when ASCII.LF => Append (Attributes, "&#10;");
+               when ASCII.CR => Append (Attributes, "&#13;");
+               when ASCII.NUL => Append (Attributes, UTF_8 (Replacement_Character));
+               when others => Append (Attributes, C);
+            end case;
+         end loop;
+      end Escaped;
+
+      --  The attribute read so far, kept unless one of its name was.
+      procedure Finish is
+      begin
+         if Name_Last >= Name_First then
+            declare
+               Name : constant String :=
+                 SVG_Attribute_Name (ASCII_Lower (Raw_Tag (Name_First .. Name_Last)));
+            begin
+               if not Seen.Contains (Name) then
+                  Seen.Insert (Name);
+                  Append (Attributes, ' ');
+                  Append (Attributes, Name);
+                  Append (Attributes, "=""");
+                  if Has_Value and then Value_Last >= Value_First then
+                     Escaped (Decode_Entities (Raw_Tag (Value_First .. Value_Last)));
+                  end if;
+                  Append (Attributes, '"');
+               end if;
+            end;
+         end if;
+         Name_First := Raw_Tag'First;
+         Name_Last := Raw_Tag'First - 1;
+         Has_Value := False;
+      end Finish;
+
+      procedure Start_Name is
+      begin
+         Name_First := I;
+         Name_Last := I;
+         S := In_Name;
+      end Start_Name;
+   begin
+      Attributes := Null_Unbounded_String;
+      Self_Closing := False;
+      Name_Last := Raw_Tag'First - 1;
+      --  Past the tag's name.
+      while I <= Raw_Tag'Last and then Is_HTML_Space (Raw_Tag (I)) loop
+         I := I + 1;
+      end loop;
+      if I <= Raw_Tag'Last and then Raw_Tag (I) = '/' then
+         I := I + 1;
+      end if;
+      while I <= Raw_Tag'Last and then not Is_HTML_Space (Raw_Tag (I))
+        and then Raw_Tag (I) /= '/'
+      loop
+         I := I + 1;
+      end loop;
+      while I <= Raw_Tag'Last loop
+         declare
+            C     : constant Character := Raw_Tag (I);
+            Again : Boolean := False;
+         begin
+            case S is
+               when Before_Name =>
+                  if C = '/' then
+                     S := Slash;
+                  elsif not Is_HTML_Space (C) then
+                     Start_Name;
+                  end if;
+               when In_Name =>
+                  if Is_HTML_Space (C) then
+                     S := After_Name;
+                  elsif C = '/' then
+                     Finish;
+                     S := Slash;
+                  elsif C = '=' and then I > Name_First then
+                     S := Before_Value;
+                  else
+                     Name_Last := I;
+                  end if;
+               when After_Name =>
+                  if C = '/' then
+                     Finish;
+                     S := Slash;
+                  elsif C = '=' then
+                     S := Before_Value;
+                  elsif not Is_HTML_Space (C) then
+                     Finish;
+                     Start_Name;
+                  end if;
+               when Before_Value =>
+                  if C = '"' or else C = ''' then
+                     Quote := C;
+                     Has_Value := True;
+                     Value_First := I + 1;
+                     Value_Last := I;
+                     S := Quoted;
+                  elsif not Is_HTML_Space (C) then
+                     Has_Value := True;
+                     Value_First := I;
+                     Value_Last := I;
+                     S := Unquoted;
+                  end if;
+               when Quoted =>
+                  if C = Quote then
+                     Finish;
+                     S := After_Quoted;
+                  else
+                     Value_Last := I;
+                  end if;
+               when Unquoted =>
+                  if Is_HTML_Space (C) then
+                     Finish;
+                     S := Before_Name;
+                  else
+                     Value_Last := I;
+                  end if;
+               when After_Quoted =>
+                  if Is_HTML_Space (C) then
+                     S := Before_Name;
+                  elsif C = '/' then
+                     S := Slash;
+                  else
+                     S := Before_Name;
+                     Again := True;
+                  end if;
+               when Slash =>
+                  --  A / not right before the tag's end is nothing.
+                  S := Before_Name;
+                  Again := True;
+            end case;
+            if not Again then
+               I := I + 1;
+            end if;
+         end;
+      end loop;
+      case S is
+         when In_Name | After_Name | Before_Value | Quoted | Unquoted =>
+            Finish;
+         when Slash =>
+            Self_Closing := True;
+         when Before_Name | After_Quoted =>
+            null;
+      end case;
+   end Read_Foreign_Tag;
+
    function Dimension_Attribute
      (S : String; Nonzero : Boolean := False) return Opt_Size.Optional
    is
@@ -1023,4 +1320,7 @@ package body Adi.Widget.Html_View.Markup is
       return True;
    end Legacy_Font_Size;
 
+begin
+   Fill (SVG_Tag_Map, SVG_Tags);
+   Fill (SVG_Attribute_Map, SVG_Attributes);
 end Adi.Widget.Html_View.Markup;

@@ -222,7 +222,7 @@ package body Adi.Widget.Html_View.Layout_Positioned is
                else Padding_Box (Containing (E.Block)));
             Style : constant Resolved_Style := Element_Style (C, E.Element, E.Parent_Style);
             Font  : constant Pixel_Type := Local_Font_Size_Px (C, Style);
-            N     : constant Node := Self.Nodes (E.Element);
+            N     : Node;
             Src   : constant Item_Source := (Element => E.Element, First => 1, Last => 1, others => <>);
             M     : constant Edge_Pixels :=
               Resolve_Margin_Edges (C, Style.Margin, Style, CB.Width);
@@ -254,6 +254,7 @@ package body Adi.Widget.Html_View.Layout_Positioned is
             Bottom, Extent     : Pixel_Type;
             Mark : constant Ada.Containers.Count_Type := Result.Items.Length;
          begin
+            Copy_Node (Self, E.Element, N);
             W := Declared_Px (C, Style.Width, CB.Width, Style);
             if W = None then
                if L /= None and then R /= None then

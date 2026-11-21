@@ -127,10 +127,7 @@ package body Adi.Widget.Html_View.Sheets is
       Self.Initial_Customs := Adi.CSS_Parser.Initial_Values (Self.CSS_Sheet);
       Self.Declaration_Cache.Clear;
       Self.Declaration_Bytes := 0;
-      Self.Cascades.Clear;
-      Self.Cascade_Rules.Clear;
-      Self.Generated_Current := False;
-      Reset_Custom_Sets (Self);
+      Drop_Cascades (Self);
       Self.Default_Rule_Last := 0;
       --  The default sheet leads Combined, closed: its rules are the
       --  first Default_Count written, counted again only when its text

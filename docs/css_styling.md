@@ -886,7 +886,10 @@ Since `color` is an inheritable property, setting it on the widget makes `::icon
 The painting properties of SVG 2 §13 and CSS Fill and Stroke 3, as SVG 2
 defines their values. All inherit, in a widget's parts and down an HTML
 view's document. Every sheet parses and resolves them, and `@supports`
-reports them; nothing draws them yet.
+reports them. An HTML view draws them on inline SVG, with the SVG
+presentation attributes as hints below the document's rules
+([HTML view](html_view_spec.md), Drawing inline SVG); widgets draw none
+of them yet.
 
 | Property | Values | Initial | Example |
 |----------|--------|---------|---------|

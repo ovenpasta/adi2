@@ -20,8 +20,29 @@ with Adi.Widget.Html_View.Layout_Grid; use Adi.Widget.Html_View.Layout_Grid;
 with Adi.Widget.Html_View.Layout_Items; use Adi.Widget.Html_View.Layout_Items;
 with Adi.Widget.Html_View.Layout_Positioned; use Adi.Widget.Html_View.Layout_Positioned;
 with Adi.Widget.Html_View.Layout_Table; use Adi.Widget.Html_View.Layout_Table;
+with Adi.Widget.Html_View.SVG;
 
 package body Adi.Widget.Html_View.Layout_Blocks is
+
+   --  The image inline svg Node, styled Style, is drawn as, its lengths
+   --  of the layout's in CSS px.
+   function Inline_SVG_Of
+     (C     : Layout_Context;
+      Node  : Positive;
+      Style : Resolved_Style) return Adi.Image.Image_Handle
+   with No_Inline
+   is
+      Self   : Html_View renames C.View.all;
+      One_Px : constant Pixel_Type :=
+        Pixel_Type'Max (0.01, Html_Length_To_Px (Px (1.0), Self.Content_Scale));
+   begin
+      return Adi.Widget.Html_View.SVG.Inline_SVG_Image
+        (Self, Node, Style,
+         (Font_Px      => Float (Local_Font_Size_Px (C, Style) / One_Px),
+          Root_Font_Px => Float (C.Root_Font_Px / One_Px),
+          View_W       => Float (C.Content.Width / One_Px),
+          View_H       => Float (C.Content.Height / One_Px)));
+   end Inline_SVG_Of;
 
    --  Drops the last item, a kept item nothing filled. A range opened
    --  after it starts where the next item now goes.
@@ -1190,9 +1211,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
          elsif Tag = "svg" then
             declare
                Link_Href : constant String := To_String (E.Link_Href);
-               Src : constant String := To_String (N.Attrs.Svg_Source_Attr);
-               Img : constant Adi.Image.Image_Handle :=
-                 Resolve_Inline_SVG (Self, Src, Current_Color_Of (Style));
+               Img : constant Adi.Image.Image_Handle := Inline_SVG_Of (C, Node_Index, Style);
                W   : Pixel_Type := 0.0;
                H   : Pixel_Type := 0.0;
             begin

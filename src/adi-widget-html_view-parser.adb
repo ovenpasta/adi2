@@ -8,7 +8,7 @@ with Ada.Strings.Fixed;
 with Adi.CSS_Imports;
 with Adi.Log;
 with Adi.Widget.Html_View.Bidi_Prep;   use Adi.Widget.Html_View.Bidi_Prep;
-with Adi.Widget.Html_View.Customs;     use Adi.Widget.Html_View.Customs;
+with Adi.Widget.Html_View.Cascade;     use Adi.Widget.Html_View.Cascade;
 with Adi.Widget.Html_View.Markup;      use Adi.Widget.Html_View.Markup;
 with Adi.Widget.Html_View.Sheets;      use Adi.Widget.Html_View.Sheets;
 
@@ -333,25 +333,99 @@ package body Adi.Widget.Html_View.Parser is
          else "");
 
       --  A sheet named by Base ("" for one in the document), under the
-      --  media query list Media, its imports followed.
-      procedure Append_Sheet (Sheet, Base, Media : String) is
+      --  media query list Media, its imports followed, appended to Into.
+      procedure Append_Sheet_To
+        (Into : in out Unbounded_String; Sheet, Base, Media : String) is
       begin
          if Sheet'Length = 0 then
             return;
          end if;
          if Media /= "" then
-            Append (CSS_Buffer, "@media ");
-            Append (CSS_Buffer, Media);
-            Append (CSS_Buffer, " {");
+            Append (Into, "@media ");
+            Append (Into, Media);
+            Append (Into, " {");
          end if;
          Adi.CSS_Imports.Expand
-           (Sheet, Base, Fetch_Import'Access, Imports, CSS_Buffer);
+           (Sheet, Base, Fetch_Import'Access, Imports, Into);
          if Media /= "" then
-            Append (CSS_Buffer, ASCII.LF);
-            Append (CSS_Buffer, '}');
+            Append (Into, ASCII.LF);
+            Append (Into, '}');
          end if;
-         Append (CSS_Buffer, ASCII.LF);
+         Append (Into, ASCII.LF);
+      end Append_Sheet_To;
+
+      procedure Append_Sheet (Sheet, Base, Media : String) is
+      begin
+         Append_Sheet_To (CSS_Buffer, Sheet, Base, Media);
       end Append_Sheet;
+
+      --  The SVG style elements, in tree order: each one's node, its sheet,
+      --  and where that goes in CSS_Buffer, after the characters of the
+      --  sheets before it; and those open, innermost last, by their place.
+      SVG_Sheet_Nodes   : Node_Index_Vectors.Vector;
+      SVG_Sheet_Offsets : Node_Index_Vectors.Vector;
+      SVG_Sheet_Texts   : Source_Vectors.Vector;
+      SVG_Styles_Open   : Node_Index_Vectors.Vector;
+
+      --  An SVG style element opened: its sheet goes where the document's
+      --  sheets have reached.
+      procedure Open_SVG_Style (Idx : Positive) is
+      begin
+         SVG_Sheet_Nodes.Append (Idx);
+         SVG_Sheet_Offsets.Append (Length (CSS_Buffer));
+         SVG_Sheet_Texts.Append (Null_Unbounded_String);
+         SVG_Styles_Open.Append (SVG_Sheet_Nodes.Last_Index);
+      end Open_SVG_Style;
+
+      --  The innermost SVG style element open closed: its child text is a
+      --  CSS sheet when its type is CSS, under its media (SVG 2 6.4).
+      procedure Close_SVG_Style is
+         Place : constant Positive := SVG_Styles_Open.Last_Element;
+         Idx   : constant Positive := SVG_Sheet_Nodes (Place);
+         Raw   : constant String := To_String (Self.Nodes (Idx).Attrs.Raw_Attrs);
+         Kind  : constant String := Lower (Trimmed (Extract_Attribute (Raw, "type")));
+         Media : constant String := Trimmed (Extract_Attribute (Raw, "media"));
+         Text  : Unbounded_String;
+      begin
+         SVG_Styles_Open.Delete_Last;
+         if (Kind = "" or else Kind = "text/css") and then Adi.CSS_Imports.Plain_Media (Media) then
+            declare
+               Kids : Node_Index_Vectors.Vector renames
+                 Self.Nodes.Constant_Reference (Idx).Children;
+            begin
+               for K of Kids loop
+                  if K > 0 and then Self.Nodes.Constant_Reference (K).Kind = Text_Node then
+                     Append (Text, Self.Nodes.Constant_Reference (K).Text);
+                  end if;
+               end loop;
+            end;
+            Append_Sheet_To (SVG_Sheet_Texts.Reference (Place), To_String (Text), "", Media);
+         end if;
+      end Close_SVG_Style;
+
+      --  CSS_Buffer with the SVG style elements' sheets in their places.
+      procedure Place_SVG_Sheets is
+         Placed : Unbounded_String;
+         From   : Positive := 1;
+      begin
+         while not SVG_Styles_Open.Is_Empty loop
+            Close_SVG_Style;
+         end loop;
+         if SVG_Sheet_Nodes.Is_Empty then
+            return;
+         end if;
+         for K in 1 .. SVG_Sheet_Nodes.Last_Index loop
+            if SVG_Sheet_Offsets (K) >= From then
+               Append (Placed, Unbounded_Slice (CSS_Buffer, From, SVG_Sheet_Offsets (K)));
+               From := SVG_Sheet_Offsets (K) + 1;
+            end if;
+            Append (Placed, SVG_Sheet_Texts (K));
+         end loop;
+         if From <= Length (CSS_Buffer) then
+            Append (Placed, Unbounded_Slice (CSS_Buffer, From, Length (CSS_Buffer)));
+         end if;
+         CSS_Buffer := Placed;
+      end Place_SVG_Sheets;
 
       function Current_Parent return Positive is
       begin
@@ -453,6 +527,10 @@ package body Adi.Widget.Html_View.Parser is
       begin
          if not Is_SVG (Idx) and then Inert (Self.Nodes (Idx).Tag_Name) then
             Inert_Open := Inert_Open - 1;
+         elsif not SVG_Styles_Open.Is_Empty
+           and then SVG_Sheet_Nodes (SVG_Styles_Open.Last_Element) = Idx
+         then
+            Close_SVG_Style;
          end if;
          Stack.Delete_Last;
          Stack_Raw.Delete_Last;
@@ -618,10 +696,7 @@ package body Adi.Widget.Html_View.Parser is
       Self.Doc_Generation := Self.Doc_Generation + 1;
       Self.Nodes.Clear;
       Self.Pseudo_Nodes.Clear;
-      Self.Cascades.Clear;
-      Self.Cascade_Rules.Clear;
-      Self.Generated_Current := False;
-      Reset_Custom_Sets (Self);
+      Drop_Cascades (Self);
       Self.Hovered_Node := 0;
       Self.Active_Node := 0;
       Self.Pressed_Summary := 0;
@@ -764,6 +839,9 @@ package body Adi.Widget.Html_View.Parser is
                begin
                   if not Self_Closing then
                      Push (Idx, Raw_Tag_Name (Raw_Tag));
+                     if Tag = "style" then
+                        Open_SVG_Style (Idx);
+                     end if;
                   end if;
                end;
             elsif not Self_Closing then
@@ -1164,6 +1242,7 @@ package body Adi.Widget.Html_View.Parser is
          end;
       end if;
 
+      Place_SVG_Sheets;
       Find_Details (Self);
       Note_Directions (Self);
       Load_Combined_CSS (Self, To_String (CSS_Buffer));

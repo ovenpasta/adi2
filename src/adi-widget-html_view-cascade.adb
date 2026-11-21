@@ -12,6 +12,7 @@ with Adi.Widget.Html_View.Customs;     use Adi.Widget.Html_View.Customs;
 with Adi.Widget.Html_View.Hints;       use Adi.Widget.Html_View.Hints;
 with Adi.Widget.Html_View.Markup;      use Adi.Widget.Html_View.Markup;
 with Adi.Widget.Html_View.Metrics;     use Adi.Widget.Html_View.Metrics;
+with Adi.Widget.Html_View.SVG;         use Adi.Widget.Html_View.SVG;
 
 package body Adi.Widget.Html_View.Cascade is
 
@@ -798,6 +799,10 @@ package body Adi.Widget.Html_View.Cascade is
       begin
          Presentational_Hints (Self, Element, Hints, Own, Has_Align);
          Direction_Hints (Self, Element, Tag, Hints);
+         --  An outermost svg's presentation attributes stand with them.
+         if Self.Nodes (Element).Namespace = SVG_Namespace then
+            Add_Outer_Presentation_Hints (Self, Element, Hints);
+         end if;
          --  The default sheet stands with the tag defaults: a text-align of
          --  its own on center leaves center's alignment.
          Add (L, Merged (Self, Hits, False, Values, Origin => Default_Origin));
@@ -831,6 +836,66 @@ package body Adi.Widget.Html_View.Cascade is
       end;
    end Compute_Cascade_Rules;
 
+   procedure SVG_Content_Cascade
+     (Self           : in out Html_View;
+      Element        : Positive;
+      Parent_Customs : Natural;
+      Parent_Opacity : Opacity_Value;
+      Parent_Display : Display_Value;
+      Rules          : out Style_Rules;
+      Customs        : out Natural)
+   is
+      Attrs   : Element_Attributes renames Self.Nodes.Constant_Reference (Element).Attrs;
+      No_Hits : Rule_Index_Vectors.Vector;
+      --  The document's rules alone: the default sheet is HTML's.
+      Hits    : Rule_Index_Vectors.Vector;
+      Inline  : constant Inline_Style_Cache_Entry :=
+        (if Length (Attrs.Style_Attr) = 0 then No_Inline_Style
+         else Inline_Style (Self, To_String (Attrs.Style_Attr)));
+      L       : Rule_Slots := Tag_Default_Slots ("");
+
+      procedure Add (S : Rule_Slots) is
+      begin
+         if Slot_Count (S) > 0 then
+            L := Merge (L, S);
+         end if;
+      end Add;
+   begin
+      for R of Matching_Rules (Self, Element, Self.Element_Index) loop
+         if R > Self.Default_Rule_Last then
+            Hits.Append (R);
+         end if;
+      end loop;
+      Customs := Custom_Set_Of (Self, Parent_Customs, Hits, No_Hits, Inline);
+      declare
+         Values : Adi.CSS_Parser.Custom_Property_Maps.Map renames
+           Values_Ref (Self, Customs).Element.all;
+      begin
+         Add_Presentation_Hints (Self, Element, Parent_Opacity, Parent_Display, L);
+         Add (Merged (Self, Hits, False, Values, Origin => Document_Origin));
+         Add (Inline.Rules);
+         if not Inline.Pending.Is_Empty then
+            Add (Settled (Self, Inline.Pending, Values));
+         end if;
+         Add (Merged (Self, Hits, True, Values, Origin => Document_Origin));
+         Add (Inline.Important);
+         if not Inline.Important_Pending.Is_Empty then
+            Add (Settled (Self, Inline.Important_Pending, Values));
+         end if;
+      end;
+      Rules := Rules_Of (L);
+   end SVG_Content_Cascade;
+
+   procedure Drop_Cascades (Self : in out Html_View) is
+   begin
+      Self.Cascades.Clear;
+      Self.Cascade_Rules.Clear;
+      Self.Generated_Current := False;
+      Reset_Custom_Sets (Self);
+      Self.SVG_Drawings.Clear;
+      Self.SVG_Text_Bytes := 0;
+   end Drop_Cascades;
+
    procedure Follow_Pointer (Self : in out Html_View) is
       Inside : constant Boolean := Get_States (Self) (State_Hovered);
    begin
@@ -839,10 +904,7 @@ package body Adi.Widget.Html_View.Cascade is
                   or else Self.Cascade_Active /= Self.Active_Node
                   or else Self.Cascade_Inside /= Inside)
       then
-         Self.Cascades.Clear;
-         Self.Cascade_Rules.Clear;
-         Self.Generated_Current := False;
-         Reset_Custom_Sets (Self);
+         Drop_Cascades (Self);
          Self.Cascade_Hover := Self.Hovered_Node;
          Self.Cascade_Active := Self.Active_Node;
          Self.Cascade_Inside := Inside;

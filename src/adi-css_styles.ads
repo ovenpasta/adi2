@@ -965,7 +965,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    -------------------------------------------------
 
    --  All eleven inherit. They are parsed and resolved for every sheet;
-   --  nothing draws them yet.
+   --  the HTML view draws them on inline SVG.
 
    --  <paint> = none | <color> | <url> [none | <color>]? | context-fill
    --  | context-stroke (SVG 2 §13.2). currentColor is a <color>,

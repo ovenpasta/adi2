@@ -514,10 +514,10 @@ procedure Html_View_Svg_Test is
       Lay_Out ("<style>rect { display: block; color: red; } #x { color: red; }</style>"
                & "<svg width='10' height='10'><rect id='r1' width='10' height='10'/></svg><p id='x'>t</p>");
       Assert (not Has_Cascade ("r1") and then Has_Cascade ("x"),
-              "no cascade is computed for svg content: default sheet, hints and rules alike");
+              "svg content keeps no cascade of its own: default sheet, hints and rules alike");
 
       Lay_Out ("<svg><style>p { color: red; }</style></svg><p id='x'>t</p>");
-      Assert (not Colored ("x"), "an svg's style element is not a sheet of the document");
+      Assert (Colored ("x"), "an svg's style element is a sheet of the document");
 
       Lay_Out ("<svg><foreignObject><body link='#ff0000'></body></foreignObject></svg>"
                & "<p><a id='l' href='u'>L</a></p>");

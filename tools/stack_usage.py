@@ -85,6 +85,7 @@ LIBRARY_UNITS = [
     "adi-widget-html_view-metrics.adb",
     "adi-widget-html_view-parser.adb",
     "adi-widget-html_view-sheets.adb",
+    "adi-widget-html_view-svg.adb",
     "adi-html_floats.adb",
     "adi-html_refresh.adb",
     "adi-html_selectors.adb",

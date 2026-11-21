@@ -110,6 +110,39 @@ procedure Html_View_Depth_Test is
       New_Line;
    end Test_Deepest_Nesting;
 
+   --  An svg drawn from its nodes at the deepest flex containers the
+   --  parser opens, its content cascaded with rules, custom properties
+   --  and presentation attributes, within the suite's stack.
+   procedure Test_Deepest_SVG is
+      W     : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+      Depth : constant := Adi.Widget.Html_View.Max_Depth - 4;
+      Page  : Unbounded_String := To_Unbounded_String
+        ("<style>div { --c: #00ff00 } g rect { fill: var(--c); stroke: red !important }"
+         & " a:hover rect { stroke: blue }</style>");
+      Raised : Boolean := False;
+   begin
+      Put_Line ("Test: svg at the deepest nesting");
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
+      Append (Page, Depth * "<div style='display: flex'>");
+      Append (Page, "<svg width='4' height='4'><g fill='blue'><rect width='4' height='4' stroke-width='1'/>"
+              & "</g></svg>");
+      Append (Page, Depth * "</div>");
+      begin
+         Adi.Widget.Html_View.Set_HTML (W, To_String (Page));
+         Adi.Widget.Build_Items (+W);
+      exception
+         when Storage_Error =>
+            Raised := True;
+      end;
+      Assert (not Raised, "an svg in flex containers nested" & Depth'Image & " deep lays out without Storage_Error");
+      Assert (Adi.Widget.Html_View.Testing.Drawn_From_Nodes (W, 1)
+              and then Index (To_Unbounded_String (Adi.Widget.Html_View.Testing.Drawn_SVG_Source (W, 1)),
+                              "fill=""#00ff00""") > 0,
+              "and is drawn from its nodes with their rules");
+      New_Line;
+   end Test_Deepest_SVG;
+
    --  The longest sibling selector the parser takes, matched at the
    --  deepest elements floats open: its compounds stack on the
    --  layout's levels. Body and the matched elements take the levels
@@ -163,5 +196,6 @@ begin
    Start_Suite ("HTML view depth test");
    Test_Deepest_Nesting;
    Test_Longest_Selector_Deepest;
+   Test_Deepest_SVG;
    Finish;
 end Html_View_Depth_Test;

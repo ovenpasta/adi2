@@ -4,6 +4,7 @@
 pragma Ada_2022;
 
 with Adi.Widget.Html_View.Cascade;
+with Adi.Widget.Html_View.Images;
 with Adi.Widget.Html_View.Markup;
 
 package body Adi.Widget.Html_View.Testing is
@@ -259,6 +260,73 @@ package body Adi.Widget.Html_View.Testing is
       end if;
       return "";
    end Inline_SVG_Source;
+
+   --  The K-th svg element outside any other, or 0.
+   function Outermost_SVG (V : access constant Html_View; K : Positive) return Natural is
+      Count : Natural := 0;
+   begin
+      if V /= null then
+         for N in 1 .. Natural (V.Nodes.Length) loop
+            if V.Nodes (N).Kind = Element_Node and then V.Nodes (N).Namespace = SVG_Namespace
+              and then not V.Nodes (N).In_SVG
+            then
+               Count := Count + 1;
+               if Count = K then
+                  return N;
+               end if;
+            end if;
+         end loop;
+      end if;
+      return 0;
+   end Outermost_SVG;
+
+   function Drawn_From_Nodes (H : Html_View_Handle; K : Positive) return Boolean is
+      V : constant access constant Html_View := View (H);
+      N : constant Natural := Outermost_SVG (V, K);
+   begin
+      return N /= 0 and then V.SVG_Drawings.Contains (N) and then V.SVG_Drawings (N).Drawn;
+   end Drawn_From_Nodes;
+
+   function Drawn_SVG_Source (H : Html_View_Handle; K : Positive) return String is
+      V : constant access constant Html_View := View (H);
+      N : constant Natural := Outermost_SVG (V, K);
+   begin
+      if N = 0 or else not V.SVG_Drawings.Contains (N) then
+         return "";
+      elsif V.SVG_Drawings (N).Drawn then
+         return To_String (V.SVG_Drawings (N).Text);
+      end if;
+      return To_String (V.Nodes (N).Attrs.Svg_Source_Attr);
+   end Drawn_SVG_Source;
+
+   function Drawn_SVG_Color (H : Html_View_Handle; K : Positive) return Adi.Core.Color_8 is
+      V : constant access constant Html_View := View (H);
+      N : constant Natural := Outermost_SVG (V, K);
+   begin
+      if N = 0 or else not V.SVG_Drawings.Contains (N) then
+         return (R => 0, G => 0, B => 0, A => 0);
+      end if;
+      return V.SVG_Drawings (N).Color;
+   end Drawn_SVG_Color;
+
+   function Drawn_SVG_Image (H : Html_View_Handle; K : Positive) return Adi.Image.Image_Handle is
+      V : constant access constant Html_View := View (H);
+      N : constant Natural := Outermost_SVG (V, K);
+   begin
+      if N = 0 or else not V.SVG_Drawings.Contains (N) then
+         return Adi.Image.Null_Image_Handle;
+      end if;
+      declare
+         D : constant SVG_Drawing := V.SVG_Drawings (N);
+      begin
+         return Images.Peek_Image
+           (V.all, Images.Inline_SVG_Key
+                     (To_String (if D.Drawn then D.Text_Digest else D.Source_Digest), D.Color));
+      end;
+   end Drawn_SVG_Image;
+
+   function SVG_Text_Bytes (H : Html_View_Handle) return Natural is
+     (if View (H) = null then 0 else View (H).SVG_Text_Bytes);
 
    function SVG_Tag_Name (Name : String) return String renames Markup.SVG_Tag_Name;
    function SVG_Attribute_Name (Name : String) return String renames Markup.SVG_Attribute_Name;

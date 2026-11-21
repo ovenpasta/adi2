@@ -27,7 +27,8 @@
 26: TEXT_ITEM TEXT_PART z=1 [164.00,176.00 43.00x24.00] override wrap=FALSE off=0.00,0.00 text=" after."
 27: PANEL_ITEM ANY_PART z=0 [0.00,216.00 640.00x24.00] override
 28: TEXT_ITEM TEXT_PART z=1 [0.00,216.00 84.00x24.00] override wrap=FALSE off=0.00,0.00 text="Uppercase:"
-29: TEXT_ITEM TEXT_PART z=1 [84.00,216.00 43.00x24.00] override wrap=FALSE off=0.00,0.00 text=" after."
+29: IMAGE_ITEM ICON_PART z=1 [84.00,224.00 20.00x10.00] override bg=FALSE src=set
+30: TEXT_ITEM TEXT_PART z=1 [104.00,216.00 43.00x24.00] override wrap=FALSE off=0.00,0.00 text=" after."
 doc: 640.00x256.00 scroll_h=2000.00
 == width 320
 1: PANEL_ITEM MAIN_PART z=0 [0.00,0.00 320.00x2000.00]
@@ -58,7 +59,8 @@ doc: 640.00x256.00 scroll_h=2000.00
 26: TEXT_ITEM TEXT_PART z=1 [164.00,176.00 43.00x24.00] override wrap=FALSE off=0.00,0.00 text=" after."
 27: PANEL_ITEM ANY_PART z=0 [0.00,216.00 320.00x24.00] override
 28: TEXT_ITEM TEXT_PART z=1 [0.00,216.00 84.00x24.00] override wrap=FALSE off=0.00,0.00 text="Uppercase:"
-29: TEXT_ITEM TEXT_PART z=1 [84.00,216.00 43.00x24.00] override wrap=FALSE off=0.00,0.00 text=" after."
+29: IMAGE_ITEM ICON_PART z=1 [84.00,224.00 20.00x10.00] override bg=FALSE src=set
+30: TEXT_ITEM TEXT_PART z=1 [104.00,216.00 43.00x24.00] override wrap=FALSE off=0.00,0.00 text=" after."
 doc: 320.00x256.00 scroll_h=2000.00
 == width 1280 scale 2
 1: PANEL_ITEM MAIN_PART z=0 [0.00,0.00 1280.00x4000.00]
@@ -89,5 +91,6 @@ doc: 320.00x256.00 scroll_h=2000.00
 26: TEXT_ITEM TEXT_PART z=1 [329.00,352.00 87.00x48.00] override wrap=FALSE off=0.00,0.00 text=" after."
 27: PANEL_ITEM ANY_PART z=0 [0.00,432.00 1280.00x48.00] override
 28: TEXT_ITEM TEXT_PART z=1 [0.00,432.00 168.00x48.00] override wrap=FALSE off=0.00,0.00 text="Uppercase:"
-29: TEXT_ITEM TEXT_PART z=1 [168.00,432.00 87.00x48.00] override wrap=FALSE off=0.00,0.00 text=" after."
+29: IMAGE_ITEM ICON_PART z=1 [168.00,447.00 40.00x20.00] override bg=FALSE src=set
+30: TEXT_ITEM TEXT_PART z=1 [208.00,432.00 87.00x48.00] override wrap=FALSE off=0.00,0.00 text=" after."
 doc: 1280.00x512.00 scroll_h=4000.00

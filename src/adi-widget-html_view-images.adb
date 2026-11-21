@@ -79,12 +79,11 @@ package body Adi.Widget.Html_View.Images is
               then Image_Index_Maps.Element (Position) else 0);
    end Cache_Index;
 
-   --  The image cached for Src, marked used by this pass.
    function Lookup_Image
      (Self : in out Html_View;
-      Src  : String) return Adi.Image.Image_Handle
+      Key  : String) return Adi.Image.Image_Handle
    is
-      At_Index : constant Natural := Cache_Index (Self, Src);
+      At_Index : constant Natural := Cache_Index (Self, Key);
    begin
       if At_Index = 0 then
          return Adi.Image.Null_Image_Handle;
@@ -93,21 +92,28 @@ package body Adi.Widget.Html_View.Images is
       return Self.Image_Cache.Element (At_Index).Img;
    end Lookup_Image;
 
+   function Peek_Image (Self : Html_View; Key : String) return Adi.Image.Image_Handle is
+      At_Index : constant Natural := Cache_Index (Self, Key);
+   begin
+      return (if At_Index = 0 then Adi.Image.Null_Image_Handle
+              else Self.Image_Cache.Element (At_Index).Img);
+   end Peek_Image;
+
    procedure Add_Image
      (Self   : in out Html_View;
-      Src    : String;
+      Key    : String;
       Img    : Adi.Image.Image_Handle;
       Own    : Adi.Image.Image_Owner := Adi.Image.Null_Image_Owner;
       Pixels : Natural := 0) is
    begin
       Self.Image_Cache.Append
         (New_Item =>
-           Cached_Image'(Src    => To_Unbounded_String (Src),
+           Cached_Image'(Src    => To_Unbounded_String (Key),
                          Img    => Img,
                          Own    => Own,
                          Used   => Self.Layout_Passes,
                          Pixels => Pixels));
-      Self.Image_Index.Include (Src, Self.Image_Cache.Last_Index);
+      Self.Image_Index.Include (Key, Self.Image_Cache.Last_Index);
       if Adi.Image.Is_Owned (Own) then
          Self.Derived_Images := Self.Derived_Images + 1;
          Self.Mask_Pixels := Self.Mask_Pixels + Pixels;
@@ -154,8 +160,6 @@ package body Adi.Widget.Html_View.Images is
       end if;
    end Make_Room;
 
-   --  Whether one more derived image fits, of Pixels if a silhouette,
-   --  once room is made.
    function May_Derive (Self : in out Html_View; Pixels : Natural := 0) return Boolean is
    begin
       Make_Room (Self, Pixels);
@@ -223,10 +227,6 @@ package body Adi.Widget.Html_View.Images is
       return Img;
    end Resolve_Image;
 
-   --  Whether an inline svg draws nothing of its own: it is sized zero,
-   --  as a container of definitions is, or draws only through <use>
-   --  elements naming another file (an icon sprite), which is not
-   --  fetched.
    function Draws_Nothing (Source : String) return Boolean is
       L : constant String := Ada.Characters.Handling.To_Lower (Source);
       Root_Start : constant Natural := Ada.Strings.Fixed.Index (L, "<svg");
@@ -350,55 +350,16 @@ package body Adi.Widget.Html_View.Images is
       return (R => R, G => G, B => B, A => A);
    end Current_Color_Of;
 
-   --  Source drawn with currentColor painting Color, built once per
-   --  source and color.
-   --  The cache key of Source drawn in Color, built on the heap: a
-   --  source may be as large as its page.
-   function Inline_SVG_Key (Source : String; Color : Color_8) return String is
-      Key : Unbounded_String := To_Unbounded_String
-        ("__adi_inline_svg__:" & Color.R'Image & Color.G'Image & Color.B'Image & Color.A'Image & ":");
+   function Inline_SVG_Key (Digest : String; Color : Color_8) return String is
+      Key : Unbounded_String := To_Unbounded_String ("__adi_inline_svg__:");
    begin
-      Append (Key, Source);
+      Append (Key, Color.R'Image);
+      Append (Key, Color.G'Image);
+      Append (Key, Color.B'Image);
+      Append (Key, Color.A'Image);
+      Append (Key, ':');
+      Append (Key, Digest);
       return To_String (Key);
    end Inline_SVG_Key;
-
-   function Resolve_Inline_SVG
-     (Self   : in out Html_View;
-      Source : String;
-      Color  : Color_8) return Adi.Image.Image_Handle
-   is
-      Cache_Key : constant String := Inline_SVG_Key (Source, Color);
-      Img       : Adi.Image.Image_Handle := Adi.Image.Null_Image_Handle;
-   begin
-      if Source'Length = 0 or else Draws_Nothing (Source) then
-         return Adi.Image.Null_Image_Handle;
-      end if;
-
-      Img := Lookup_Image (Self, Cache_Key);
-      if Img /= Adi.Image.Null_Image_Handle then
-         return Img;
-      end if;
-
-      --  Built here, so this view owns it and must end it when the
-      --  cache goes; within what this layout may parse.
-      if Self.SVG_Pass /= Self.Layout_Passes then
-         Self.SVG_Pass := Self.Layout_Passes;
-         Self.SVG_Parsed := 0;
-      end if;
-      if Source'Length > Max_Pass_SVG_Bytes - Self.SVG_Parsed or else not May_Derive (Self) then
-         return Adi.Image.Null_Image_Handle;
-      end if;
-      Self.SVG_Parsed := Self.SVG_Parsed + Source'Length;
-      declare
-         Own : constant Adi.Image.Image_Owner :=
-           Adi.Image.Load_SVG_From_String (Source => Source, Current_Color => Color);
-      begin
-         Img := Adi.Image.To_Handle (Own);
-         if Adi.Image.Is_Owned (Own) then
-            Add_Image (Self, Cache_Key, Img, Own);
-         end if;
-      end;
-      return Img;
-   end Resolve_Inline_SVG;
 
 end Adi.Widget.Html_View.Images;

@@ -14,7 +14,6 @@ with Adi.SDL.TTF;           use Adi.SDL.TTF;
 
 with Adi.Widget.Html_View.Bidi_Prep;   use Adi.Widget.Html_View.Bidi_Prep;
 with Adi.Widget.Html_View.Cascade;     use Adi.Widget.Html_View.Cascade;
-with Adi.Widget.Html_View.Customs;     use Adi.Widget.Html_View.Customs;
 with Adi.Widget.Html_View.Images;      use Adi.Widget.Html_View.Images;
 with Adi.Widget.Html_View.Layout_Boxes;   use Adi.Widget.Html_View.Layout_Boxes;
 with Adi.Widget.Html_View.Layout_Blocks; use Adi.Widget.Html_View.Layout_Blocks;
@@ -1033,10 +1032,7 @@ package body Adi.Widget.Html_View is
       end if;
       Self.Details.Reference (Details).Open := not Self.Details.Element (Details).Open;
       Self.Doc_Generation := Self.Doc_Generation + 1;
-      Self.Cascades.Clear;
-      Self.Cascade_Rules.Clear;
-      Self.Generated_Current := False;
-      Reset_Custom_Sets (Self);
+      Drop_Cascades (Self);
       Self.Cached_Content_W := 0.0;
       Self.Cached_Content_H := 0.0;
       Mark_Dirty (Self);

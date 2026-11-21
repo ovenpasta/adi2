@@ -78,6 +78,19 @@ package Adi.Widget.Html_View.Testing is
    --  "" when there are fewer.
    function Inline_SVG_Source (H : Html_View_Handle; K : Positive) return String;
 
+   --  What the K-th svg element outside any other was last drawn from:
+   --  its text written from its nodes, or its source as written; the
+   --  colour its currentColor painted; and the image the view holds for
+   --  them. "" and none when there are fewer, or it was not drawn.
+   function Drawn_SVG_Source (H : Html_View_Handle; K : Positive) return String;
+   function Drawn_SVG_Color (H : Html_View_Handle; K : Positive) return Adi.Core.Color_8;
+   function Drawn_SVG_Image (H : Html_View_Handle; K : Positive) return Adi.Image.Image_Handle;
+   --  Whether it was drawn from its nodes.
+   function Drawn_From_Nodes (H : Html_View_Handle; K : Positive) return Boolean;
+   --  The characters of the svgs' texts written from their nodes the
+   --  view keeps.
+   function SVG_Text_Bytes (H : Html_View_Handle) return Natural;
+
    --  The parser's foreign-content helpers (Markup's).
    function SVG_Tag_Name (Name : String) return String;
    function SVG_Attribute_Name (Name : String) return String;

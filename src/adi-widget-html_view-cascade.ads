@@ -38,6 +38,28 @@ private package Adi.Widget.Html_View.Cascade is
    --  only for a sheet that does.
    procedure Follow_Pointer (Self : in out Html_View);
 
+   --  Every element's cascade dropped, and what was made from them: the
+   --  generated nodes, the custom-property sets, the svgs' drawings.
+   procedure Drop_Cascades (Self : in out Html_View);
+
+   --  Element, an SVG element inside an outermost svg, whose parent's
+   --  custom properties are set Parent_Customs: its rules, made for
+   --  drawing the svg and not kept, and its custom-property set. The
+   --  document's rules apply to it, and its presentation attributes
+   --  below them; the default sheet and HTML's presentational hints do
+   --  not.
+   --  Parent_Opacity and Parent_Display are the parent's computed values,
+   --  which a presentation attribute inherit takes.
+   procedure SVG_Content_Cascade
+     (Self           : in out Html_View;
+      Element        : Positive;
+      Parent_Customs : Natural;
+      Parent_Opacity : Opacity_Value;
+      Parent_Display : Display_Value;
+      Rules          : out Style_Rules;
+      Customs        : out Natural)
+   with No_Inline;
+
    function Element_Cascade_Rules
      (Self    : in out Html_View;
       Element : Positive) return Style_Rules;

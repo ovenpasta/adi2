@@ -7,7 +7,7 @@ with Adi.Image;
 
 --  The view's images: those the asset callback answers, cached by
 --  source; those the view derives (inline SVGs, mask silhouettes) within
---  Max_Derived_Images, Max_Pass_SVG_Bytes and Max_Mask_Pixels; and the
+--  Max_Derived_Images and Max_Mask_Pixels; and the
 --  list marker images every view shares.
 private package Adi.Widget.Html_View.Images is
 
@@ -50,9 +50,36 @@ private package Adi.Widget.Html_View.Images is
    --  The color an element's currentColor is.
    function Current_Color_Of (Style : Resolved_Style) return Color_8;
 
-   function Resolve_Inline_SVG
+   --  Whether an inline svg drawn from Source draws nothing of its own:
+   --  it is sized zero, as a container of definitions is, or draws only
+   --  through <use> elements naming another file (an icon sprite), which
+   --  is not fetched.
+   function Draws_Nothing (Source : String) return Boolean;
+
+   --  The image cached under Key, marked used by this layout pass; or
+   --  none.
+   function Lookup_Image
+     (Self : in out Html_View;
+      Key  : String) return Adi.Image.Image_Handle;
+
+   --  The image cached under Key, or none, leaving it as it is.
+   function Peek_Image (Self : Html_View; Key : String) return Adi.Image.Image_Handle;
+
+   --  Img cached under Key; owned by the view when Own holds it, and then
+   --  counted among the derived images, a silhouette's Pixels with it.
+   procedure Add_Image
      (Self   : in out Html_View;
-      Source : String;
-      Color  : Color_8) return Adi.Image.Image_Handle;
+      Key    : String;
+      Img    : Adi.Image.Image_Handle;
+      Own    : Adi.Image.Image_Owner := Adi.Image.Null_Image_Owner;
+      Pixels : Natural := 0);
+
+   --  Whether one more derived image fits, of Pixels if a silhouette,
+   --  once room is made.
+   function May_Derive (Self : in out Html_View; Pixels : Natural := 0) return Boolean;
+
+   --  The cache key of an inline svg's image: the SHA-256 of the text it
+   --  is drawn from, and its currentColor.
+   function Inline_SVG_Key (Digest : String; Color : Color_8) return String;
 
 end Adi.Widget.Html_View.Images;

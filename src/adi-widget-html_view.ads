@@ -62,9 +62,17 @@ package Adi.Widget.Html_View is
    --  those the current layout does not use go, and once none can, a
    --  new one draws nothing.
    Max_Derived_Images : constant := 512;
-   --  Inline SVG source one layout parses: past it, an inline SVG draws
-   --  nothing.
+   --  Inline SVG source one layout parses, counted as written: past it,
+   --  an inline SVG draws nothing.
    Max_Pass_SVG_Bytes : constant := 8 * 2 ** 20;
+   --  What drawing svgs from their nodes adds, in one layout, to the
+   --  source they parse: past it, an svg is drawn from its source.
+   Max_Pass_SVG_Added : constant := 8 * 2 ** 20;
+   --  One svg's text written from its nodes, and all such texts the view
+   --  keeps: past either, an svg is drawn from its source, and its text
+   --  is not kept.
+   Max_SVG_Text       : constant := 8 * 2 ** 20;
+   Max_SVG_Text_Total : constant := 32 * 2 ** 20;
    --  Pixels all mask silhouettes hold: past it, a mask draws nothing.
    Max_Mask_Pixels : constant := 32 * 2 ** 20;
    --  A mask's drawn width and height: larger is drawn at this.
@@ -649,6 +657,33 @@ private
    package Details_Maps is new Ada.Containers.Ordered_Maps
      (Key_Type => Positive, Element_Type => Details_State);
 
+   --  An outermost svg written from its nodes with their cascade, as
+   --  Adi.Widget.Html_View.SVG writes it: Text, unless it would pass
+   --  Max_SVG_Text or Max_SVG_Text_Total (not Fits), and the SHA-256 of
+   --  it and of the svg's source as written, which key its images;
+   --  whether that source draws anything, and what Text adds to it; the
+   --  lengths, in CSS px, it read em, rem, vw and vh against, and whether
+   --  it read the font's or the viewport's; whether the last layout drew
+   --  it rather than the source, and in what currentColor.
+   type SVG_Drawing is record
+      Text           : Unbounded_String := Null_Unbounded_String;
+      Fits           : Boolean := False;
+      Text_Digest    : Unbounded_String := Null_Unbounded_String;
+      Source_Digest  : Unbounded_String := Null_Unbounded_String;
+      Source_Draws   : Boolean := False;
+      Added          : Natural := 0;
+      Font_Px        : Float := 0.0;
+      Root_Font_Px   : Float := 0.0;
+      View_W, View_H : Float := 0.0;
+      Reads_Font     : Boolean := False;
+      Reads_Viewport : Boolean := False;
+      Drawn          : Boolean := False;
+      Color          : Color_8 := (R => 0, G => 0, B => 0, A => 255);
+   end record;
+
+   package SVG_Drawing_Maps is new Ada.Containers.Ordered_Maps
+     (Key_Type => Positive, Element_Type => SVG_Drawing);
+
    type Html_View is new Widget with record
       Source          : Unbounded_String := Null_Unbounded_String;
       Nodes           : Node_Vectors.Vector;
@@ -660,9 +695,15 @@ private
       Derived_Images  : Natural := 0;
       Mask_Pixels     : Natural := 0;
       Swept_Pass      : Pass_Count := 0;
-      --  The inline SVG source parsed in layout pass SVG_Pass.
+      --  The inline SVG source parsed in layout pass SVG_Pass, counted
+      --  as written, and what drawing svgs from their nodes added to it.
       SVG_Pass        : Pass_Count := 0;
       SVG_Parsed      : Natural := 0;
+      SVG_Added       : Natural := 0;
+      --  Each outermost svg's drawing, by node, made from the cascade as
+      --  it is and dropped with it; and the characters of their texts.
+      SVG_Drawings    : SVG_Drawing_Maps.Map;
+      SVG_Text_Bytes  : Natural := 0;
       Inline_Style_Cache : Inline_Style_Cache_Maps.Map;
       Link_Click      : Link_Click_Signals.Signal;
       On_Load_Asset   : Asset_Load_Callback := null;

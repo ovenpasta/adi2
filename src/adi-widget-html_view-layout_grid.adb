@@ -1,0 +1,222 @@
+--  Copyright (C) 2026 Aldo Nicolas Bruno
+--  SPDX-License-Identifier: Apache-2.0
+
+pragma Ada_2022;
+
+with Adi.CSS_Calc;
+with Adi.Layout_Util;       use Adi.Layout_Util;
+with Adi.Widget.Html_View.Layout_Boxes;   use Adi.Widget.Html_View.Layout_Boxes;
+
+package body Adi.Widget.Html_View.Layout_Grid is
+
+   function Is_Pct (S : Size_Value) return Boolean is
+     (S.Kind = Fixed and then Adi.CSS_Calc.Has_Percent (S.Size));
+
+   function Before_Cell (S : Size_Value; Declared : Pixel_Type)
+     return Pixel_Type is
+     (if Is_Pct (S) then Pixel_Type'Last else Declared);
+
+   procedure Size_Grid
+     (C     : Layout_Context;
+      G     : in out Grid_State;
+      Items : Item_Measure_Array;
+      Style : Resolved_Style)
+   is
+      Self : Html_View renames C.View.all;
+      Root_Font_Px : Pixel_Type renames C.Root_Font_Px;
+      Flow : Flow_State renames C.Flow;
+      Count    : constant Positive := G.Count;
+      Avail    : constant Pixel_Type := G.Avail;
+      Pct_Base : constant Pixel_Type := G.Pct_Base;
+      Of_H     : constant Pixel_Type := G.Of_H;
+      Kids     : Grid_Child_Info_Array renames G.Kids_H.Data.all;
+      --  Its columns and declared rows within the view's limits.
+      function Bounded (C : Grid_Layout_Context) return Grid_Layout_Context is
+        ((C with delta Columns       => Natural'Min (C.Columns, Max_Grid_Columns),
+                       Explicit_Rows => Natural'Min (C.Explicit_Rows, Max_Grid_Row_Line)));
+      Row_Spans : Natural := 0;
+   begin
+      G.Ctx := Bounded (Make_Grid_Context (Style, (G.Left, G.Top, Pct_Base, Of_H)));
+      G.Cols := new Layout_Util.Pixel_Array (1 .. Natural'Max (1, G.Ctx.Columns));
+      G.Bottom_Edge := G.Top;
+      declare
+         Ctx  : Grid_Layout_Context renames G.Ctx;
+         Cols : Layout_Util.Pixel_Array renames G.Cols.all;
+      begin
+         Ctx.Column_Gap := Gap_Px (C, Style.Gap, False, Pct_Base, Style);
+         Ctx.Row_Gap    := Gap_Px (C, Style.Gap, True, Of_H, Style);
+         --  Rows fit their content. Columns take their items' content
+         --  widths only while the container is being measured; laid out
+         --  for real, they share the width and content wraps.
+         Ctx.Use_Preferred_Floor_X := Flow.Sizing /= Normal_Sizing;
+         Ctx.Use_Preferred_Floor_Y := True;
+         --  Track lengths at the view's scale: px scaled as every other
+         --  length is, em and rem of the view's own fonts, which are
+         --  scaled already and so become renderer pixels.
+         for T in 1 .. Ctx.Column_Tracks.Count loop
+            declare
+               Track : Grid_Track_Spec renames Ctx.Column_Tracks.Tracks (T);
+               Scale : constant Float := Float (Pixel_Type'Max (0.01, Self.Content_Scale));
+            begin
+               case Track.Kind is
+                  when Track_Px | Track_Fit_Px =>
+                     Track.Value := Track.Value * Scale;
+                  when Track_Em =>
+                     Track := (Track_Pix, Track.Value * Float (Local_Font_Size_Px (C, Style)));
+                  when Track_Fit_Em =>
+                     Track := (Track_Fit_Pix, Track.Value * Float (Local_Font_Size_Px (C, Style)));
+                  when Track_Rem =>
+                     Track := (Track_Pix, Track.Value * Float (Root_Font_Px));
+                  when Track_Fit_Rem =>
+                     Track := (Track_Fit_Pix, Track.Value * Float (Root_Font_Px));
+                  when Track_Auto | Track_Fr | Track_Pix | Track_Fit_Pix
+                     | Track_Min_Content =>
+                     null;
+               end case;
+            end;
+         end loop;
+
+         --  The row spans the grid's items take so far.
+         Row_Spans := 0;
+         for I in 1 .. Count loop
+            declare
+               It     : Item_Measure renames Items (I);
+               S      : Resolved_Style renames It.Style;
+               Decl_W : constant Pixel_Type := Before_Cell (S.Width, It.Decl_W);
+               Max_W  : constant Pixel_Type :=
+                 Before_Cell (S.Max_Width, Declared_Px (C, S.Max_Width, Pct_Base, S));
+               Min_W  : constant Pixel_Type :=
+                 Pixel_Type'Min
+                   (Max_W,
+                    Automatic_Minimum
+                      (Minimum_Declared => S.Min_Width.Kind = Fixed
+                                           and then not Is_Pct (S.Min_Width),
+                       Declared_Size    => Decl_W,
+                       Overflow         => S.Overflow_X,
+                       Demand           => Minimum_Px (C, S.Min_Width, 0.0, S),
+                       Content_Min      => It.Min_C));
+               Pref_W : constant Pixel_Type :=
+                 Pixel_Type'Max
+                   (Min_W,
+                    Pixel_Type'Min
+                      (Max_W,
+                       (if Decl_W /= Pixel_Type'Last then Decl_W
+                        elsif Flow.Sizing = Min_Content_Sizing then Min_W
+                        elsif Flow.Sizing = Max_Content_Sizing then It.Max_C
+                        else Pixel_Type'Min
+                               (It.Max_C,
+                                Pixel_Type'Max (Min_W, Avail - Across (It.Margin))))));
+               --  Measured for its max-content width, a flexible
+               --  column holds its widest content.
+               Floor_W : constant Pixel_Type :=
+                 (if Flow.Sizing = Max_Content_Sizing then Pref_W else Min_W);
+            begin
+               Kids (I) := Make_Grid_Child_Info
+                 (Ctx, S,
+                  Preferred => (Pref_W + Across (It.Margin),
+                                (if It.Decl_H /= Pixel_Type'Last
+                                 then It.Decl_H + Down (It.Margin) else 0.0)),
+                  Minimum   => (Floor_W + Across (It.Margin),
+                                Minimum_Px (C, S.Min_Height, Of_H, S) + Down (It.Margin)));
+               Kids (I).Grid_Row := Natural'Min (Kids (I).Grid_Row, Max_Grid_Row_Line);
+               Kids (I).Grid_Row_Span := Natural'Min (Kids (I).Grid_Row_Span, Max_Grid_Row_Line);
+               --  The rows past its first an item spans are charged to
+               --  the grid's budget; past it, the item spans one.
+               if Natural'Max (1, Kids (I).Grid_Row_Span) - 1 > Max_Grid_Row_Spans - Row_Spans then
+                  Kids (I).Grid_Row_Span := 1;
+               end if;
+               Row_Spans := Row_Spans + (Natural'Max (1, Kids (I).Grid_Row_Span) - 1);
+            end;
+         end loop;
+
+         Compute_Grid_Layout (Ctx, Kids, Cols);
+      end;
+   end Size_Grid;
+
+   procedure Measure_Grid_Extent (C : in out Layout_Context; G : Grid_State) is
+      Flow : Flow_State renames C.Flow;
+      Ctx      : Grid_Layout_Context renames G.Ctx;
+      Cols     : Layout_Util.Pixel_Array renames G.Cols.all;
+      Listed   : constant Boolean := Ctx.Column_Tracks.Count = Cols'Length;
+      Fraction : Pixel_Type := 0.0;
+      Wide     : Pixel_Type :=
+        Ctx.Column_Gap * Pixel_Type (Cols'Length - 1);
+
+      function Fr (C : Positive) return Pixel_Type is
+        (if not Listed then 1.0
+         elsif Ctx.Column_Tracks.Tracks (C).Kind = Track_Fr
+         then Pixel_Type (Ctx.Column_Tracks.Tracks (C).Value)
+         else 0.0);
+   begin
+      for C in Cols'Range loop
+         if Fr (C) > 0.0 then
+            Fraction := Pixel_Type'Max (Fraction, Cols (C) / Fr (C));
+         end if;
+      end loop;
+      for C in Cols'Range loop
+         Wide := Wide
+           + (if Fr (C) > 0.0
+              then Pixel_Type'Max (Cols (C), Fraction * Fr (C))
+              else Cols (C));
+      end loop;
+      Flow.Extent :=
+        Pixel_Type'Max (Flow.Extent, G.Left + Wide + Flow.Right_Inset);
+   end Measure_Grid_Extent;
+
+   procedure Size_Grid_Box
+     (C : Layout_Context; G : in out Grid_State; It : Item_Measure; I : Positive)
+   is
+      S    : Resolved_Style renames It.Style;
+      Cell : constant Pixel_Type := G.Kids_H.Data (I).Computed_Width;
+   begin
+      G.Box_W_H.Data (I) := Pixel_Type'Max
+        (Minimum_Px (C, S.Min_Width, Cell, S),
+         Pixel_Type'Min
+           (Declared_Px (C, S.Max_Width, Cell, S),
+            (if Declared_Px (C, S.Width, Cell, S) /= Pixel_Type'Last
+             then Declared_Px (C, S.Width, Cell, S)
+             else Pixel_Type'Max (0.0, Cell - Across (It.Margin)))));
+   end Size_Grid_Box;
+
+   procedure Place_Grid_Boxes
+     (C : Layout_Context; G : in out Grid_State; Items : Item_Measure_Array)
+   is
+      Kids  : Grid_Child_Info_Array renames G.Kids_H.Data.all;
+      Box_W : Layout_Util.Pixel_Array renames G.Box_W_H.Data.all;
+      Boxes : Rectangle_Array renames G.Boxes_H.Data.all;
+      Of_H  : constant Pixel_Type := G.Of_H;
+   begin
+      Compute_Grid_Layout (G.Ctx, Kids);
+
+      declare
+         Cells : constant Rectangle_Array := Grid_To_Rectangles (Kids);
+      begin
+         for I in 1 .. G.Count loop
+            declare
+               It : Item_Measure renames Items (I);
+               S  : Resolved_Style renames It.Style;
+               M  : Edge_Pixels renames It.Margin;
+            begin
+               Boxes (I) :=
+                 --  At its cell's start: the right in rtl.
+                 (X      =>
+                    (if G.Ctx.Inline_Direction = Dir_RTL
+                     then Cells (I).X + Cells (I).Width - M.Right - Box_W (I)
+                     else Cells (I).X + M.Left),
+                  Y      => Cells (I).Y + M.Top,
+                  Width  => Box_W (I),
+                  Height =>
+                    (if It.Decl_H /= Pixel_Type'Last then It.Decl_H
+                     else Pixel_Type'Max
+                            (Minimum_Px (C, S.Min_Height, Of_H, S),
+                             Pixel_Type'Min
+                               (Declared_Px (C, S.Max_Height, Of_H, S),
+                                Pixel_Type'Max (0.0, Cells (I).Height - Down (M))))));
+               G.Bottom_Edge := Pixel_Type'Max
+                 (G.Bottom_Edge, Cells (I).Y + Cells (I).Height);
+            end;
+         end loop;
+      end;
+   end Place_Grid_Boxes;
+
+end Adi.Widget.Html_View.Layout_Grid;

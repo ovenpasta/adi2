@@ -2298,4 +2298,32 @@ package body Adi.Widget.Html_View.Lines is
       Current_Line_Descent := Line_Base_Descent;
    end Place_Markers_At_Top;
 
+   procedure Mark_Isolate (C : in out Layout_Context; Element : Natural; Closing : Boolean) is
+      Flow : Flow_State renames C.Flow;
+      Bidi_Nodes : Bidi_Node_Vectors.Vector renames C.Bidi_Nodes;
+      Bidi_Store : Level_Byte_Vectors.Vector renames C.Bidi_Store;
+      Line_Runs : Line_Run_Vectors.Vector renames C.Flow.Line_Runs;
+      At_Index : Natural := 0;
+   begin
+      if Flow.Bidi_Block and then Element /= 0
+        and then Element <= Natural (Bidi_Nodes.Length)
+        and then Bidi_Nodes (Element).Close_At /= 0
+      then
+         At_Index := (if Closing then Bidi_Nodes (Element).Close_At
+                      else Bidi_Nodes (Element).First);
+      end if;
+      if At_Index /= 0 and then At_Index <= Natural (Bidi_Store.Length) then
+         Flow.Line_Marks.Append
+           (Line_Mark'(Run_Pos => Natural (Line_Runs.Length),
+                       Seq     => Flow.Line_Seq,
+                       Level   => Bidi_Level (Bidi_Store (At_Index) mod Bidi_RTL_Para)));
+         Flow.Line_Seq := Flow.Line_Seq + 1;
+         --  A mark between two runs of one level can part them: the
+         --  boxes around it keep an item more for what comes next.
+         for B of Flow.Open_Boxes loop
+            B.Slot_Level := Integer'First;
+         end loop;
+      end if;
+   end Mark_Isolate;
+
 end Adi.Widget.Html_View.Lines;

@@ -736,6 +736,8 @@ private package Adi.Widget.Html_View.Layout_Types is
       Open_Shift            : Natural := 0;
       Rel_DX, Rel_DY        : Pixel_Type := 0.0;
       Bidi_Gate             : Boolean := False;
+      --  The levels of the text nodes and atomic inlines whose blocks
+      --  Prepare_Bidi read.
       Bidi_Nodes            : Bidi_Node_Vectors.Vector;
       Bidi_Store            : Level_Byte_Vectors.Vector;
       Bidi_Source           : Natural := 0;

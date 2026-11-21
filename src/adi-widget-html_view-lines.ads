@@ -267,4 +267,9 @@ private package Adi.Widget.Html_View.Lines is
    --  is closed without moving down.
    procedure Place_Markers_At_Top (C : in out Layout_Context);
 
+   --  On a reordered line, the isolate initiator Element opens with,
+   --  or the PDI it closes with, as a Line_Mark; if it isolates.
+   procedure Mark_Isolate (C : in out Layout_Context; Element : Natural; Closing : Boolean)
+     with No_Inline;
+
 end Adi.Widget.Html_View.Lines;

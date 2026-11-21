@@ -722,17 +722,21 @@ private package Adi.Widget.Html_View.Layout_Types is
       Flow                  : Flow_State;
       Link_Node             : Natural := 0;
       Block_Def_H           : Pixel_Type := -1.0;
+      --  The content height the innermost block's min-height asks for, 0
+      --  for none: what a flex container lays its lines out in, at least.
       Block_Min_H           : Pixel_Type := 0.0;
       Absolutes             : Absolute_Vectors.Vector;
       Float_Ranges          : Item_Range_Vectors.Vector;
       Absolute_Ranges       : Item_Range_Vectors.Vector;
       Captionless           : Natural := 0;
       Containing            : Containing_Vectors.Vector;
+      --  The positioned blocks open around the flow, innermost last.
       Open_Containing       : Node_Index_Vectors.Vector;
       Clips                 : Clip_Vectors.Vector;
       Masked                : Node_Index_Vectors.Vector;
       Open_Clip             : Natural := 0;
       Shifts                : Shift_Vectors.Vector;
+      --  The innermost open entry, or 0.
       Open_Shift            : Natural := 0;
       Rel_DX, Rel_DY        : Pixel_Type := 0.0;
       Bidi_Gate             : Boolean := False;
@@ -740,6 +744,7 @@ private package Adi.Widget.Html_View.Layout_Types is
       --  Prepare_Bidi read.
       Bidi_Nodes            : Bidi_Node_Vectors.Vector;
       Bidi_Store            : Level_Byte_Vectors.Vector;
+      --  The text node being laid out, 0 for none.
       Bidi_Source           : Natural := 0;
       --  An inside list marker is being added: one run at the paragraph's
       --  level, shaped as it is.
@@ -749,9 +754,15 @@ private package Adi.Widget.Html_View.Layout_Types is
       Last_Run_Style        : Resolved_Style;
       Last_Run_Handle       : Resolved_Handle;
       Last_Run_Valid        : Boolean := False;
+      --  The style the last block's panel was drawn in, and its handle:
+      --  siblings are often styled alike, and each is laid out again by
+      --  every measurement.
       Last_Panel_Style      : Resolved_Style;
       Last_Panel_Handle     : Resolved_Handle;
       Last_Panel_Valid      : Boolean := False;
+      --  The style a flex or grid item was measured with, and the item,
+      --  while it is laid out as one: its Begin_Element takes it rather
+      --  than resolving it again. 0 for none.
       Item_Style            : Style_Ref;
       Item_Style_For        : Natural := 0;
       --  Measure_Line in this layout, whose other inputs it holds still,

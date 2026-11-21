@@ -6,6 +6,10 @@ pragma Ada_2022;
 with Adi.CSS_Calc;
 with Adi.Layout_Util;       use Adi.Layout_Util;
 with Adi.Widget.Html_View.Layout_Boxes;   use Adi.Widget.Html_View.Layout_Boxes;
+with Adi.Widget.Html_View.Lines;          use Adi.Widget.Html_View.Lines;
+with Adi.Widget.Html_View.Layout_Flex; use Adi.Widget.Html_View.Layout_Flex;
+with Adi.Widget.Html_View.Layout_Items; use Adi.Widget.Html_View.Layout_Items;
+with Adi.Widget.Html_View.Layout_Positioned; use Adi.Widget.Html_View.Layout_Positioned;
 
 package body Adi.Widget.Html_View.Layout_Grid is
 
@@ -218,5 +222,89 @@ package body Adi.Widget.Html_View.Layout_Grid is
          end loop;
       end;
    end Place_Grid_Boxes;
+
+   procedure Layout_Grid_Container
+     (C       : in out Layout_Context;
+      Parent  : Node;
+      Style   : Resolved_Style;
+      Link    : String)
+   is
+      Flow : Flow_State renames C.Flow;
+      Item_Style_For : Natural renames C.Item_Style_For;
+      Block_Left : Pixel_Type renames C.Flow.Block_Left;
+      X : Pixel_Type renames C.Flow.X;
+      Y : Pixel_Type renames C.Flow.Y;
+      Pending_Space : Boolean renames C.Flow.Pending_Space;
+      Left    : constant Pixel_Type := Block_Left;
+      Avail   : constant Pixel_Type := Block_Width (C);
+      Pct_Base : constant Pixel_Type :=
+        (if Flow.Sizing = Normal_Sizing then Avail else 0.0);
+      Sources : constant Item_Source_Vectors.Vector :=
+        Item_Sources (C, Parent, Style);
+      Count   : constant Natural := Natural (Sources.Length);
+
+      Fixed_H : constant Pixel_Type := Fixed_Content_Height (C);
+      Of_H : constant Pixel_Type :=
+        (if Fixed_H = Pixel_Type'Last then 0.0 else Fixed_H);
+      Top     : Pixel_Type;
+      G       : Grid_State_Access;
+   begin
+      Enqueue_Sourced_Absolutes (C, Parent, Style, Link);
+      Flush_Pending_Margin (C);
+      Place_Markers_At_Top (C);
+      Top := Y;
+
+      if Count = 0 then
+         Y := Top + Of_H;
+         return;
+      end if;
+
+      declare
+         Items : constant Item_Measure_Array :=
+           Measure_Items (C, Parent, Style, Sources, Pct_Base, Of_H);
+      begin
+         G := new Grid_State (Count);
+         G.Left := Left;
+         G.Avail := Avail;
+         G.Pct_Base := Pct_Base;
+         G.Of_H := Of_H;
+         G.Top := Top;
+         Size_Grid (C, G.all, Items, Style);
+
+         if Flow.Sizing /= Normal_Sizing then
+            Measure_Grid_Extent (C, G.all);
+            Y := Top + Of_H;
+            Release (G);
+            return;
+         end if;
+
+         --  Rows grow to what each item needs at its column's width.
+         for I in 1 .. Count loop
+            Size_Grid_Box (C, G.all, Items (I), I);
+            if Items (I).Decl_H = Pixel_Type'Last then
+               Know_Item (C, Sources.Element (I), Items (I).Style);
+               G.Kids_H.Data (I).Pref_Height :=
+                 Height_At (C, Parent, Sources.Element (I), Style, Items (I).Flow_Margin,
+                            Pct_Base, G.Box_W_H.Data (I))
+                 + Down (Items (I).Margin);
+               Item_Style_For := 0;
+            end if;
+         end loop;
+
+         Place_Grid_Boxes (C, G.all, Items);
+         Place_Items (C, Parent, Style, Link, Sources, Items, G.Boxes_H.Data.all, Pct_Base);
+
+         Y := (if Fixed_H /= Pixel_Type'Last then Top + Fixed_H else G.Bottom_Edge);
+         Release (G);
+      end;
+
+      X := Line_Start (C);
+      Pending_Space := False;
+      Set_Pending (C, 0.0);
+   exception
+      when others =>
+         Release (G);
+         raise;
+   end Layout_Grid_Container;
 
 end Adi.Widget.Html_View.Layout_Grid;

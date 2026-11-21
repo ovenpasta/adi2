@@ -64,4 +64,21 @@ private package Adi.Widget.Html_View.Layout_Flex is
      (F : in out Flex_State; Items : Item_Measure_Array; Style : Resolved_Style)
      with No_Inline;
 
+   --  A trial pass only wants to know how wide the container's
+   --  content gets.
+   procedure Measure_Flex_Extent
+     (C : in out Layout_Context;
+      F : Flex_State; Items : Item_Measure_Array; Style : Resolved_Style)
+     with No_Inline;
+
+   --  Lay out Parent's children as flex items in the content box the
+   --  enclosing block left open: Block_Left .. Block_Right from Y down.
+   --  Leaves Y at the bottom of the container's content. What the
+   --  container keeps while its items are laid out is on the heap.
+   procedure Layout_Flex_Container
+     (C       : in out Layout_Context;
+      Parent  : Node;
+      Style   : Resolved_Style;
+      Link    : String);
+
 end Adi.Widget.Html_View.Layout_Flex;

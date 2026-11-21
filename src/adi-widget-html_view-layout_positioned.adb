@@ -3,9 +3,13 @@
 
 pragma Ada_2022;
 
+with Ada.Containers;
+with Adi.CSS_Calc;
+with Adi.Layout_Util;       use Adi.Layout_Util;
 with Adi.Widget.Html_View.Cascade;     use Adi.Widget.Html_View.Cascade;
 with Adi.Widget.Html_View.Layout_Boxes;   use Adi.Widget.Html_View.Layout_Boxes;
 with Adi.Widget.Html_View.Lines;          use Adi.Widget.Html_View.Lines;
+with Adi.Widget.Html_View.Layout_Items; use Adi.Widget.Html_View.Layout_Items;
 
 package body Adi.Widget.Html_View.Layout_Positioned is
 
@@ -185,5 +189,156 @@ package body Adi.Widget.Html_View.Layout_Positioned is
          end loop;
       end loop;
    end Apply_Shifts;
+
+   procedure Lay_Out_Absolutes (C : in out Layout_Context) is
+      Self : Html_View renames C.View.all;
+      Result : Document_Layout renames C.Result.all;
+      Content : Rectangle renames C.Content;
+      Link_Node : Natural renames C.Link_Node;
+      Clips : Clip_Vectors.Vector renames C.Clips;
+      Open_Clip : Natural renames C.Open_Clip;
+      Containing : Containing_Vectors.Vector renames C.Containing;
+      Absolutes : Absolute_Vectors.Vector renames C.Absolutes;
+      Absolute_Ranges : Item_Range_Vectors.Vector renames C.Absolute_Ranges;
+      use type Ada.Containers.Count_Type;
+      I : Positive := 1;
+   begin
+      while I <= Natural (Absolutes.Length) loop
+         declare
+            E     : constant Absolute_Entry := Absolutes (I);
+            function Padding_Box (C : Containing_Block) return Rectangle is
+               G : constant Rectangle := Result.Items (C.Panel).Geometry;
+            begin
+               return
+                 (X      => G.X + C.Border.Left + C.DX,
+                  Y      => G.Y + C.Border.Top + C.DY,
+                  Width  => Pixel_Type'Max (0.0, G.Width - C.Border.Left - C.Border.Right),
+                  Height => Pixel_Type'Max (0.0, G.Height - C.Border.Top - C.Border.Bottom));
+            end Padding_Box;
+
+            --  Its padding box, where it will end up.
+            CB    : constant Rectangle :=
+              (if E.Block = 0 then (0.0, 0.0, Content.Width, Content.Height)
+               else Padding_Box (Containing (E.Block)));
+            Style : constant Resolved_Style := Element_Style (C, E.Element, E.Parent_Style);
+            Font  : constant Pixel_Type := Local_Font_Size_Px (C, Style);
+            N     : constant Node := Self.Nodes (E.Element);
+            Src   : constant Item_Source := (Element => E.Element, First => 1, Last => 1, others => <>);
+            M     : constant Edge_Pixels :=
+              Resolve_Margin_Edges (C, Style.Margin, Style, CB.Width);
+
+            function Px (V : Inset_Value; Of_Size : Pixel_Type) return Pixel_Type is
+              (if V.Kind = Fixed
+                 and then (not Adi.CSS_Calc.Has_Percent (V.Length) or else Of_Size > 0.0)
+               then Local_Length_To_Px (C, V.Length, Of_Size, Font)
+               else Pixel_Type'Last);
+
+            None : constant Pixel_Type := Pixel_Type'Last;
+            L : constant Pixel_Type := Px (Style.Left, CB.Width);
+            R : constant Pixel_Type := Px (Style.Right, CB.Width);
+            T : constant Pixel_Type := Px (Style.Top, CB.Height);
+            B : constant Pixel_Type := Px (Style.Bottom, CB.Height);
+
+            function Clamped
+              (V : Pixel_Type; Min_S, Max_S : Size_Value; Of_Size : Pixel_Type)
+               return Pixel_Type
+            is
+               Lo : constant Pixel_Type := Declared_Px (C, Min_S, Of_Size, Style);
+            begin
+               return Pixel_Type'Max
+                 ((if Lo = None then 0.0 else Lo),
+                  Pixel_Type'Min (V, Declared_Px (C, Max_S, Of_Size, Style)));
+            end Clamped;
+
+            W, H, Box_X, Box_Y : Pixel_Type;
+            Bottom, Extent     : Pixel_Type;
+            Mark : constant Ada.Containers.Count_Type := Result.Items.Length;
+         begin
+            W := Declared_Px (C, Style.Width, CB.Width, Style);
+            if W = None then
+               if L /= None and then R /= None then
+                  W := Pixel_Type'Max (0.0, CB.Width - L - R - M.Left - M.Right);
+               else
+                  declare
+                     Min_C, Max_C : Pixel_Type;
+                     Room : constant Pixel_Type := Pixel_Type'Max
+                       (0.0, CB.Width - (if L = None then 0.0 else L)
+                             - (if R = None then 0.0 else R) - M.Left - M.Right);
+                  begin
+                     Content_Widths (C, N, Src, E.Parent_Style, M, CB.Width, Min_C, Max_C);
+                     W := Pixel_Type'Min (Max_C, Pixel_Type'Max (Min_C, Room));
+                  end;
+               end if;
+            end if;
+            W := Clamped (W, Style.Min_Width, Style.Max_Width, CB.Width);
+
+            H := Declared_Px (C, Style.Height, CB.Height, Style);
+            if H = None and then T /= None and then B /= None then
+               H := Pixel_Type'Max (0.0, CB.Height - T - B - M.Top - M.Bottom);
+            end if;
+            if H /= None then
+               H := Clamped (H, Style.Min_Height, Style.Max_Height, CB.Height);
+            end if;
+
+            Box_X :=
+              (if L /= None then CB.X + L + M.Left
+               elsif R /= None then CB.X + CB.Width - R - M.Right - W
+               else E.Static_X + M.Left);
+            Box_Y :=
+              (if T /= None then CB.Y + T + M.Top
+               elsif B /= None then
+                 CB.Y + CB.Height - B - M.Bottom
+                 - (if H /= None then H
+                    else Height_At (C, N, Src, E.Parent_Style, M, CB.Width, W))
+               else E.Static_Y + M.Top);
+
+            declare
+               --  The clips at or around its containing block clip it,
+               --  and whatever it positions in turn.
+               Outer_Clip : constant Natural :=
+                 (if E.Block = 0 then 0 else Containing (E.Block).Clip);
+               Link_Mark  : constant Natural := Natural (Result.Links.Length);
+               C          : Natural := Outer_Clip;
+            begin
+               Link_Node := E.Link_Node;
+               Open_Clip := Outer_Clip;
+               Lay_Out_Item
+                 (Lay_Out_Absolutes.C, N, Src, E.Parent_Style, To_String (E.Link), (Box_X, Box_Y, W, 0.0), M,
+                  CB.Width, Normal_Sizing, Bottom, Extent);
+               Link_Node := 0;
+               Open_Clip := 0;
+               while C /= 0 loop
+                  declare
+                     Around : constant Clip_Entry := Clips (C);
+                  begin
+                     Clips.Append
+                       (Clip_Entry'
+                          (Panel      => Around.Panel,
+                           Border     => Around.Border,
+                           Clip_X     => Around.Clip_X,
+                           Clip_Y     => Around.Clip_Y,
+                           First_Item => Natural (Mark) + 1,
+                           Last_Item  => Natural (Result.Items.Length),
+                           First_Link => Link_Mark + 1,
+                           Last_Link  => Natural (Result.Links.Length),
+                           Parent     => 0));
+                     C := Around.Parent;
+                  end;
+               end loop;
+            end;
+
+            --  Its own panel is the first thing it added.
+            if H /= None and then Result.Items.Length > Mark then
+               Result.Items.Reference (Positive (Mark) + 1).Geometry.Height := H;
+            end if;
+            if Result.Items.Length > Mark then
+               Absolute_Ranges.Append
+                 (Item_Range'(First => Positive (Mark) + 1,
+                              Last  => Positive (Result.Items.Length)));
+            end if;
+         end;
+         I := I + 1;
+      end loop;
+   end Lay_Out_Absolutes;
 
 end Adi.Widget.Html_View.Layout_Positioned;

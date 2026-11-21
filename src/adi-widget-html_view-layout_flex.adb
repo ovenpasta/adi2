@@ -4,6 +4,9 @@
 pragma Ada_2022;
 
 with Adi.Widget.Html_View.Layout_Boxes;   use Adi.Widget.Html_View.Layout_Boxes;
+with Adi.Widget.Html_View.Lines;          use Adi.Widget.Html_View.Lines;
+with Adi.Widget.Html_View.Layout_Items; use Adi.Widget.Html_View.Layout_Items;
+with Adi.Widget.Html_View.Layout_Positioned; use Adi.Widget.Html_View.Layout_Positioned;
 
 package body Adi.Widget.Html_View.Layout_Flex is
 
@@ -205,5 +208,131 @@ package body Adi.Widget.Html_View.Layout_Flex is
       end if;
       Compute_Flex_Layout (F.Ctx, F.Infos_H.Data.all);
    end Reform_Flex_Lines;
+
+   procedure Measure_Flex_Extent
+     (C : in out Layout_Context;
+      F : Flex_State; Items : Item_Measure_Array; Style : Resolved_Style)
+   is
+      Flow : Flow_State renames C.Flow;
+      Wide : Pixel_Type := 0.0;
+   begin
+      for I in 1 .. F.Count loop
+         declare
+            Own : constant Pixel_Type :=
+              (if Items (I).Decl_W /= Pixel_Type'Last then Items (I).Decl_W
+               elsif Flow.Sizing = Min_Content_Sizing then Items (I).Min_C
+               else Items (I).Max_C)
+              + Items (I).Margin.Left + Items (I).Margin.Right;
+         begin
+            if F.Is_Row
+              and then (Flow.Sizing = Max_Content_Sizing
+                        or else Style.Flex_Wrap = No_Wrap)
+            then
+               Wide := Wide + Own + (if I > 1 then F.Main_Gap else 0.0);
+            else
+               Wide := Pixel_Type'Max (Wide, Own);
+            end if;
+         end;
+      end loop;
+      Flow.Extent :=
+        Pixel_Type'Max (Flow.Extent, F.Left + Wide + Flow.Right_Inset);
+   end Measure_Flex_Extent;
+
+   procedure Layout_Flex_Container
+     (C       : in out Layout_Context;
+      Parent  : Node;
+      Style   : Resolved_Style;
+      Link    : String)
+   is
+      Flow : Flow_State renames C.Flow;
+      Item_Style_For : Natural renames C.Item_Style_For;
+      X : Pixel_Type renames C.Flow.X;
+      Y : Pixel_Type renames C.Flow.Y;
+      Pending_Space : Boolean renames C.Flow.Pending_Space;
+      Sources : constant Item_Source_Vectors.Vector :=
+        Item_Sources (C, Parent, Style);
+      F : Flex_State_Access := new Flex_State (Natural (Sources.Length));
+   begin
+      Start_Flex (C, F.all, Style);
+      Enqueue_Sourced_Absolutes (C, Parent, Style, Link);
+      Flush_Pending_Margin (C);
+      Place_Markers_At_Top (C);
+      F.Top := Y;
+
+      if F.Count = 0 then
+         Y := F.Top + F.Of_H;
+         Free (F);
+         return;
+      end if;
+
+      declare
+         Items : constant Item_Measure_Array :=
+           Measure_Items (C, Parent, Style, Sources, F.Pct_Base, F.Of_H);
+      begin
+         if Flow.Sizing /= Normal_Sizing then
+            Measure_Flex_Extent (C, F.all, Items, Style);
+            Y := F.Top + F.Of_H;
+            Free (F);
+            return;
+         end if;
+
+         for I in 1 .. F.Count loop
+            declare
+               Sizes  : Flex_Item_Sizes;
+               Across : Pixel_Type;
+            begin
+               Start_Flex_Item (C, F.all, Items, I, Style, Sizes, Across);
+               Know_Item (C, Sources.Element (I), Items (I).Style);
+               Finish_Flex_Item
+                 (C, F.all, Items (I), I, Sizes,
+                  (if Items (I).Decl_H /= Pixel_Type'Last then Items (I).Decl_H
+                   else Height_At (C, Parent, Sources.Element (I), Style,
+                                   Items (I).Flow_Margin, F.Pct_Base, Across)));
+               Item_Style_For := 0;
+            end;
+         end loop;
+
+         Start_Flex_Lines (F.all, Items, Style);
+
+         --  Heights depend on the widths just given out.
+         if F.Is_Row then
+            declare
+               Changed : Boolean := False;
+            begin
+               for I in 1 .. F.Count loop
+                  if Items (I).Decl_H = Pixel_Type'Last then
+                     Know_Item (C, Sources.Element (I), Items (I).Style);
+                     if Reheight
+                       (F.all, I,
+                        Height_At (C, Parent, Sources.Element (I), Style, Items (I).Flow_Margin,
+                                   F.Pct_Base, F.Infos_H.Data (I).Computed_Main))
+                     then
+                        Changed := True;
+                     end if;
+                     Item_Style_For := 0;
+                  end if;
+               end loop;
+               if Changed then
+                  Reform_Flex_Lines (F.all, Items, Style);
+               end if;
+            end;
+         end if;
+
+         Place_Items
+           (C, Parent, Style, Link, Sources, Items,
+            Flex_To_Rectangles (F.Ctx, F.Infos_H.Data.all), F.Pct_Base);
+
+         Y := F.Top + F.Ctx.Container.Height;
+      end;
+
+      X := Line_Start (C);
+      Pending_Space := False;
+      Set_Pending (C, 0.0);
+      Free (F);
+   exception
+      when others =>
+         Free (F);
+         raise;
+   end Layout_Flex_Container;
 
 end Adi.Widget.Html_View.Layout_Flex;

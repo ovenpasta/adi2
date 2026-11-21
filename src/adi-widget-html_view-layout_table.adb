@@ -9,6 +9,8 @@ with Adi.Widget.Html_View.Layout_Boxes;   use Adi.Widget.Html_View.Layout_Boxes;
 with Adi.Widget.Html_View.Markup;      use Adi.Widget.Html_View.Markup;
 with Adi.Widget.Html_View.Lines;          use Adi.Widget.Html_View.Lines;
 with Ada.Unchecked_Deallocation;
+with Adi.Widget.Html_View.Layout_Items; use Adi.Widget.Html_View.Layout_Items;
+with Adi.Widget.Html_View.Layout_Positioned; use Adi.Widget.Html_View.Layout_Positioned;
 
 package body Adi.Widget.Html_View.Layout_Table is
 
@@ -516,5 +518,178 @@ package body Adi.Widget.Html_View.Layout_Table is
    begin
       return Resolve_Margin_Edges (C, S.Margin, S, Used_W);
    end Caption_Margins;
+
+   procedure Table_Content_Widths
+     (C            : in out Layout_Context;
+      Parent       : Node;
+      Element      : Positive;
+      Parent_Style : Resolved_Style;
+      Margin       : Edge_Pixels;
+      Pct_Base     : Pixel_Type;
+      Min_W, Max_W : out Pixel_Type)
+   is
+      Captionless : Natural renames C.Captionless;
+      Src   : constant Item_Source := (Element => Element, First => 1, Last => 1, others => <>);
+      Saved : constant Natural := Captionless;
+      Bare_Min, Bare_Max : Pixel_Type;
+   begin
+      Content_Widths (C, Parent, Src, Parent_Style, Margin, Pct_Base, Min_W, Max_W);
+      --  Without a caption the measure passing over captions is this one.
+      if not Has_Caption (C, Parent) then
+         return;
+      end if;
+      Captionless := Element;
+      Content_Widths (C, Parent, Src, Parent_Style, Margin, Pct_Base, Bare_Min, Bare_Max);
+      Captionless := Saved;
+      Max_W := Pixel_Type'Max (Bare_Max, Min_W);
+   exception
+      when others =>
+         Captionless := Saved;
+         raise;
+   end Table_Content_Widths;
+
+   procedure Measure_Table_Cells
+     (C : in out Layout_Context; T : in out Table_State; Parent : Node) is
+   begin
+      for CI in 1 .. Natural (T.Cells.Length) loop
+         Content_Widths
+           (C, Parent, Element_Source (T.Cells (CI).Element), T.Cells (CI).Row_Style,
+            Zero_Edges, T.Pct_Base, T.Cells (CI).Min_W, T.Cells (CI).Max_W);
+         Declare_Cell_Width (C, T, CI);
+      end loop;
+   end Measure_Table_Cells;
+
+   procedure Lay_Out_Captions
+     (C : in out Layout_Context;
+      T : in out Table_State; Parent : Node; Style : Resolved_Style; Link : String)
+   is
+      Flow : Flow_State renames C.Flow;
+   begin
+      for Idx of T.Captions loop
+         declare
+            Min_C, Max_C : Pixel_Type;
+         begin
+            Content_Widths
+              (C, Parent, Element_Source (Idx), Style, Zero_Edges,
+               T.Pct_Base, Min_C, Max_C);
+            T.Used_W := Pixel_Type'Max (T.Used_W, Min_C);
+         end;
+      end loop;
+
+      Flow.Extent := Pixel_Type'Max (Flow.Extent, T.Left + T.Used_W + Flow.Right_Inset);
+
+      for Idx of T.Captions loop
+         declare
+            M : constant Edge_Pixels := Caption_Margins (C, Idx, Style, T.Used_W);
+            Bottom, Extent : Pixel_Type;
+         begin
+            Lay_Out_Item
+              (C, Parent, Element_Source (Idx), Style, Link,
+               (T.Left + M.Left, T.Top + M.Top,
+                Pixel_Type'Max (0.0, T.Used_W - M.Left - M.Right), 0.0),
+               M, T.Pct_Base, Flow.Sizing, Bottom, Extent);
+            T.Top := Bottom + M.Bottom;
+         end;
+      end loop;
+   end Lay_Out_Captions;
+
+   procedure Fit_Table_Rows (C : in out Layout_Context; T : in out Table_State; Parent : Node) is
+   begin
+      for Pass in 1 .. 2 loop
+         for CI in 1 .. Natural (T.Cells.Length) loop
+            if (Pass = 1) = (T.Cells (CI).Row_Span = 1) then
+               if Pass = 1 then
+                  T.Cells (CI).Content_H :=
+                    Height_At (C, Parent, Element_Source (T.Cells (CI).Element),
+                               T.Cells (CI).Row_Style, Zero_Edges, T.Pct_Base,
+                               Span_Width (T, T.Cells (CI)));
+               end if;
+               Fit_Cell_Rows (C, T, CI);
+            end if;
+         end loop;
+         if Pass = 1 then
+            for CI in 1 .. Natural (T.Cells.Length) loop
+               if T.Cells (CI).Row_Span > 1 then
+                  T.Cells (CI).Content_H :=
+                    Height_At (C, Parent, Element_Source (T.Cells (CI).Element),
+                               T.Cells (CI).Row_Style, Zero_Edges, T.Pct_Base,
+                               Span_Width (T, T.Cells (CI)));
+               end if;
+            end loop;
+         end if;
+      end loop;
+   end Fit_Table_Rows;
+
+   procedure Lay_Out_Table_Cells
+     (C : in out Layout_Context; T : in out Table_State; Parent : Node; Link : String)
+   is
+      Result : Document_Layout renames C.Result.all;
+   begin
+      for CI in 1 .. Natural (T.Cells.Length) loop
+         declare
+            Mark      : constant Natural := Natural (Result.Items.Length);
+            Link_Mark : constant Natural := Natural (Result.Links.Length);
+            Bottom, Extent : Pixel_Type;
+         begin
+            Lay_Out_Item
+              (C, Parent, Element_Source (T.Cells (CI).Element),
+               T.Cells (CI).Row_Style, Link,
+               (Cell_X (T, T.Cells (CI)), T.Sizes.Row_Y.Data (T.Cells (CI).Row),
+                Span_Width (T, T.Cells (CI)), 0.0),
+               Zero_Edges, T.Pct_Base, Normal_Sizing, Bottom, Extent);
+            Stretch_Cell (C, T, T.Cells (CI), Mark, Link_Mark);
+         end;
+      end loop;
+   end Lay_Out_Table_Cells;
+
+   procedure Layout_Table_Container
+     (C      : in out Layout_Context;
+      Parent : Node;
+      Style  : Resolved_Style;
+      Link   : String)
+   is
+      Flow : Flow_State renames C.Flow;
+      Block_Left : Pixel_Type renames C.Flow.Block_Left;
+      X : Pixel_Type renames C.Flow.X;
+      Y : Pixel_Type renames C.Flow.Y;
+      Pending_Space : Boolean renames C.Flow.Pending_Space;
+      T : Table_State_Access := new Table_State;
+   begin
+      T.Left := Block_Left;
+      T.Avail := Block_Width (C);
+      T.RTL := Style.Direction = Dir_RTL;
+      T.Measuring := Flow.Sizing /= Normal_Sizing;
+      T.Pct_Base := (if T.Measuring then 0.0 else T.Avail);
+
+      Enqueue_Absolute_Children (C, Parent, Style, Link);
+      Flush_Pending_Margin (C);
+      Place_Markers_At_Top (C);
+
+      Collect_Table (C, T.all, Parent, Style);
+      Measure_Table_Cells (C, T.all, Parent);
+      Share_Columns (T.all);
+      Lay_Out_Captions (C, T.all, Parent, Style, Link);
+
+      if T.Measuring then
+         Y := T.Top;
+      else
+         Start_Rows (C, T.all);
+         Fit_Table_Rows (C, T.all, Parent);
+         Place_Rows (C, T.all);
+         Lay_Out_Table_Cells (C, T.all, Parent, Link);
+         Y := (if T.Row_Count > 0
+               then T.Sizes.Row_Y.Data (T.Row_Count) + T.Sizes.Row_H.Data (T.Row_Count) + T.Spacing
+               else T.Top);
+      end if;
+
+      X := Line_Start (C);
+      Pending_Space := False;
+      Set_Pending (C, 0.0);
+      Release (T);
+   exception
+      when others =>
+         Release (T);
+         raise;
+   end Layout_Table_Container;
 
 end Adi.Widget.Html_View.Layout_Table;

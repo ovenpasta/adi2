@@ -48,4 +48,11 @@ private package Adi.Widget.Html_View.Layout_Positioned is
 
    procedure Apply_Shifts (C : Layout_Context);
 
+   --  Lays out each absolutely positioned element against its
+   --  containing block: by its insets where it has them, else where the
+   --  flow would have put it; as wide as its width, its two horizontal
+   --  insets or its content allow. Those it positions in turn join the
+   --  queue.
+   procedure Lay_Out_Absolutes (C : in out Layout_Context);
+
 end Adi.Widget.Html_View.Layout_Positioned;

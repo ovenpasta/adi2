@@ -90,4 +90,44 @@ private package Adi.Widget.Html_View.Layout_Blocks is
    function Is_Element (C : Layout_Context; Node_Index : Positive) return Boolean
      with No_Inline;
 
+   --  A float: as wide as its width says, or as its content within
+   --  the room its containing block has; placed beside the floats
+   --  before it, at the top of the line when nothing is on the line
+   --  yet and below it otherwise; laid out there in a flow of its own.
+   --  In an intrinsic measure every float is a left one, so that they
+   --  add up rather than reach the measure's far edge. N is the
+   --  element's node, what its measures take as their parent.
+   procedure Lay_Out_Float
+     (C            : in out Layout_Context;
+      Element      : Positive;
+      N            : Node;
+      Style        : Resolved_Style;
+      Parent_Style : Resolved_Style;
+      Link         : String);
+
+   --  An inline element's content. Its horizontal margin, border and
+   --  padding take room on the line at its start and end; a background
+   --  or border draws a box around each line's fragment of it.
+   --  Toggle: as for Open_Inline.
+   --  Element: Parent's index, for Mark_Isolate.
+   procedure Layout_Inline_Element
+     (C            : in out Layout_Context;
+      Parent       : Node;
+      Style        : Resolved_Style;
+      Outer_Style  : Resolved_Style;
+      Link         : String;
+      Outer_Link   : String;
+      Toggle       : Natural := 0;
+      Element      : Natural := 0);
+
+   --  The recursion over the page's nesting: each element's state is
+   --  on the heap and its steps in the helpers above, whose frames are
+   --  gone before its content is laid out.
+   procedure Layout_Node
+     (C            : in out Layout_Context;
+      Node_Index   : Positive;
+      Parent_Style : Resolved_Style;
+      Active_Link  : String;
+      As_Item      : Boolean := False);
+
 end Adi.Widget.Html_View.Layout_Blocks;

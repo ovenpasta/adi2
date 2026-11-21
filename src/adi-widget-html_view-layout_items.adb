@@ -3,10 +3,13 @@
 
 pragma Ada_2022;
 
-with Adi.Layout_Util;       use Adi.Layout_Util;
+with Ada.Containers;
+with Adi.HTML_Floats;
 with Adi.Widget.Html_View.Cascade;     use Adi.Widget.Html_View.Cascade;
 with Adi.Widget.Html_View.Layout_Boxes;   use Adi.Widget.Html_View.Layout_Boxes;
 with Adi.Widget.Html_View.Markup;      use Adi.Widget.Html_View.Markup;
+with Adi.Widget.Html_View.Lines;          use Adi.Widget.Html_View.Lines;
+with Adi.Widget.Html_View.Layout_Blocks; use Adi.Widget.Html_View.Layout_Blocks;
 
 package body Adi.Widget.Html_View.Layout_Items is
 
@@ -214,5 +217,300 @@ package body Adi.Widget.Html_View.Layout_Items is
          Item_Style_For := Src.Element;
       end if;
    end Know_Item;
+
+   procedure Open_Item_Flow
+     (C        : in out Layout_Context;
+      Outer    : Flow_State;
+      Box      : Rectangle;
+      Margin   : Edge_Pixels;
+      Pct_Base : Pixel_Type;
+      Sizing   : Sizing_Mode)
+   is
+      Flow : Flow_State renames C.Flow;
+   begin
+      Flow :=
+        (Block_Left            => Box.X - Margin.Left,
+         Block_Right           => Box.X + Box.Width + Margin.Right,
+         X                    => Box.X - Margin.Left,
+         Y                    => Box.Y - Pixel_Type'Max (0.0, Margin.Top),
+         Line_Base_H          => Outer.Line_Base_H,
+         Line_Base_Ascent     => Outer.Line_Base_Ascent,
+         Line_Base_Descent    => Outer.Line_Base_Descent,
+         Current_Line_H       => Outer.Line_Base_H,
+         Current_Line_Ascent  => Outer.Line_Base_Ascent,
+         Current_Line_Descent => Outer.Line_Base_Descent,
+         Current_Line_Align   => Outer.Current_Line_Align,
+         Current_Line_RTL     => Outer.Current_Line_RTL,
+         Extent               => Box.X,
+         Sizing               => Sizing,
+         Item_Base            => Pct_Base,
+         others               => <>);
+   end Open_Item_Flow;
+
+   procedure Lay_Out_Held_Run (C : in out Layout_Context; Src : Item_Source; Link : String) is
+      Self : Html_View renames C.View.all;
+      Holder : constant Node := With_Generated (Self, Src.Holder);
+      Held   : constant String := Held_Link_Of (Src, Link);
+   begin
+      for K in Src.First .. Src.Last loop
+         if Holder.Children.Element (K) > 0 then
+            Layout_Node (C, Holder.Children.Element (K), Ref (Src.Held_Style).all, Held);
+         end if;
+      end loop;
+   end Lay_Out_Held_Run;
+
+   procedure Close_Item_Flow
+     (C      : in out Layout_Context;
+      Outer  : Flow_State;
+      Bottom : out Pixel_Type;
+      Extent : out Pixel_Type)
+   is
+      Flow : Flow_State renames C.Flow;
+      Pending_Space : Boolean renames C.Flow.Pending_Space;
+   begin
+      --  Text, or an image, left on an unfinished line.
+      if Has_Line_Content (C) or else Pending_Space then
+         New_Line (C);
+      end if;
+
+      --  Its floats are inside it.
+      Bottom := Adi.HTML_Floats.Bottom (Flow.Floats, Flow.Y);
+      Extent := Flow.Extent;
+      Flow := Outer;
+   end Close_Item_Flow;
+
+   procedure Lay_Out_Item
+     (C            : in out Layout_Context;
+      Parent       : Node;
+      Src          : Item_Source;
+      Parent_Style : Resolved_Style;
+      Link         : String;
+      Box          : Rectangle;
+      Margin       : Edge_Pixels;
+      Pct_Base     : Pixel_Type;
+      Sizing       : Sizing_Mode;
+      Bottom       : out Pixel_Type;
+      Extent       : out Pixel_Type)
+   is
+      Flow : Flow_State renames C.Flow;
+      Outer : Flow_State_Access := new Flow_State'(Flow);
+   begin
+      Open_Item_Flow (C, Outer.all, Box, Margin, Pct_Base, Sizing);
+
+      if Src.Element > 0 then
+         if Src.Holder > 0 then
+            Layout_Node
+              (C, Src.Element, Ref (Src.Held_Style).all, Held_Link_Of (Src, Link),
+               As_Item => True);
+         else
+            Layout_Node (C, Src.Element, Parent_Style, Link, As_Item => True);
+         end if;
+      elsif Src.Holder > 0 then
+         Lay_Out_Held_Run (C, Src, Link);
+      else
+         for K in Src.First .. Src.Last loop
+            if Parent.Children.Element (K) > 0 then
+               Layout_Node (C, Parent.Children.Element (K), Parent_Style, Link);
+            end if;
+         end loop;
+      end if;
+
+      Close_Item_Flow (C, Outer.all, Bottom, Extent);
+      Free (Outer);
+   exception
+      when others =>
+         Free (Outer);
+         raise;
+   end Lay_Out_Item;
+
+   function Kept_Trial
+     (C : in out Layout_Context; Key : Trial_Key; R : in out Trial_Result) return Boolean
+   is
+      Self : Html_View renames C.View.all;
+      Unloaded_Images : Source_Vectors.Vector renames C.Unloaded_Images;
+      Found : constant Trial_Maps.Cursor := Self.Trials.Find (Key);
+   begin
+      if Trial_Maps.Has_Element (Found) then
+         Unloaded_Images.Append_Vector (Trial_Maps.Element (Found).Unloaded);
+         R := Trial_Maps.Element (Found);
+         return True;
+      end if;
+      return False;
+   end Kept_Trial;
+
+   procedure Mark_Trial (C : Layout_Context; M : out Trial_Marks) is
+      Self : Html_View renames C.View.all;
+      Result : Document_Layout renames C.Result.all;
+      Shifts : Shift_Vectors.Vector renames C.Shifts;
+      Clips : Clip_Vectors.Vector renames C.Clips;
+      Masked : Node_Index_Vectors.Vector renames C.Masked;
+      List_Stack : List_Context_Vectors.Vector renames C.List_Stack;
+      Absolutes : Absolute_Vectors.Vector renames C.Absolutes;
+      Float_Ranges : Item_Range_Vectors.Vector renames C.Float_Ranges;
+      Unloaded_Images : Source_Vectors.Vector renames C.Unloaded_Images;
+   begin
+      Self.Stats.Trials := Self.Stats.Trials + 1;
+      M.Items := Result.Items.Length;
+      M.Links := Result.Links.Length;
+      M.Lists := List_Stack;
+      M.Absolutes := Absolutes.Length;
+      M.Floats := Float_Ranges.Length;
+      M.Shifts := Shifts.Length;
+      M.Clips := Clips.Length;
+      M.Masks := Masked.Length;
+      M.Unloaded := Natural (Unloaded_Images.Length);
+   end Mark_Trial;
+
+   procedure Undo_Trial
+     (C : in out Layout_Context; M : Trial_Marks; Key : Trial_Key; R : in out Trial_Result)
+   is
+      Self : Html_View renames C.View.all;
+      Result : Document_Layout renames C.Result.all;
+      Shifts : Shift_Vectors.Vector renames C.Shifts;
+      Clips : Clip_Vectors.Vector renames C.Clips;
+      Masked : Node_Index_Vectors.Vector renames C.Masked;
+      List_Stack : List_Context_Vectors.Vector renames C.List_Stack;
+      Absolutes : Absolute_Vectors.Vector renames C.Absolutes;
+      Float_Ranges : Item_Range_Vectors.Vector renames C.Float_Ranges;
+      Unloaded_Images : Source_Vectors.Vector renames C.Unloaded_Images;
+   begin
+      Result.Items.Set_Length (M.Items);
+      Result.Links.Set_Length (M.Links);
+      Absolutes.Set_Length (M.Absolutes);
+      Float_Ranges.Set_Length (M.Floats);
+      Shifts.Set_Length (M.Shifts);
+      Clips.Set_Length (M.Clips);
+      Masked.Set_Length (M.Masks);
+      List_Stack := M.Lists;
+      --  Each once: an item nested in many measured ones repeats.
+      for K in M.Unloaded + 1 .. Natural (Unloaded_Images.Length) loop
+         if not R.Unloaded.Contains (Unloaded_Images (K)) then
+            R.Unloaded.Append (Unloaded_Images (K));
+         end if;
+      end loop;
+      Self.Trials.Insert (Key, R);
+   end Undo_Trial;
+
+   function Trial
+     (C            : in out Layout_Context;
+      Parent       : Node;
+      Src          : Item_Source;
+      Parent_Style : Resolved_Style;
+      Margin       : Edge_Pixels;
+      Pct_Base     : Pixel_Type;
+      Sizing       : Sizing_Mode;
+      Width        : Pixel_Type) return Trial_Result
+   is
+      --  Margin follows from Pct_Base, so the key need not carry it.
+      Key   : constant Trial_Key := Trial_Key_Of (C, Parent, Src, Pct_Base, Sizing, Width);
+      Marks : Trial_Marks;
+      R     : Trial_Result;
+   begin
+      if Kept_Trial (C, Key, R) then
+         return R;
+      end if;
+      Mark_Trial (C, Marks);
+      Lay_Out_Item
+        (C, Parent, Src, Parent_Style, "", (0.0, 0.0, Width, 0.0), Margin,
+         Pct_Base, Sizing, R.Bottom, R.Extent);
+      Undo_Trial (C, Marks, Key, R);
+      return R;
+   end Trial;
+
+   procedure Content_Widths
+     (C            : in out Layout_Context;
+      Parent       : Node;
+      Src          : Item_Source;
+      Parent_Style : Resolved_Style;
+      Margin       : Edge_Pixels;
+      Pct_Base     : Pixel_Type;
+      Min_W, Max_W : out Pixel_Type) is
+   begin
+      Min_W := Pixel_Type'Max
+        (0.0, Trial (C, Parent, Src, Parent_Style, Margin, Pct_Base,
+                     Min_Content_Sizing, 0.0).Extent - Margin.Right);
+      Max_W := Pixel_Type'Max
+        (Min_W, Trial (C, Parent, Src, Parent_Style, Margin, Pct_Base,
+                       Max_Content_Sizing, Unbounded_Width).Extent - Margin.Right);
+   end Content_Widths;
+
+   function Height_At
+     (C            : in out Layout_Context;
+      Parent       : Node;
+      Src          : Item_Source;
+      Parent_Style : Resolved_Style;
+      Margin       : Edge_Pixels;
+      Pct_Base     : Pixel_Type;
+      Width        : Pixel_Type) return Pixel_Type is
+     (Pixel_Type'Max
+        (0.0, Trial (C, Parent, Src, Parent_Style, Margin, Pct_Base,
+                     Normal_Sizing, Width).Bottom));
+
+   function Measure_Items
+     (C        : in out Layout_Context;
+      Parent   : Node;
+      Style    : Resolved_Style;
+      Sources  : Item_Source_Vectors.Vector;
+      Pct_Base : Pixel_Type;
+      Of_H     : Pixel_Type) return Item_Measure_Array
+   is
+      Item_Style_For : Natural renames C.Item_Style_For;
+   begin
+      --  Built where it is returned, off the stack.
+      return Items : Item_Measure_Array (1 .. Natural (Sources.Length)) do
+      for I in Items'Range loop
+         declare
+            Src : constant Item_Source := Sources.Element (I);
+            It  : Item_Measure renames Items (I);
+         begin
+            Measure_Style (C, It, Src, Style, Pct_Base);
+            Know_Item (C, Src, It.Style);
+            Content_Widths
+              (C, Parent, Src, Style, It.Flow_Margin, Pct_Base, It.Min_C, It.Max_C);
+            Item_Style_For := 0;
+            It.Decl_W := Declared_Px (C, It.Style.Width, Pct_Base, It.Style);
+            It.Decl_H := Declared_Px (C, It.Style.Height, Of_H, It.Style);
+         end;
+      end loop;
+      end return;
+   end Measure_Items;
+
+   procedure Place_Items
+     (C        : in out Layout_Context;
+      Parent   : Node;
+      Style    : Resolved_Style;
+      Link     : String;
+      Sources  : Item_Source_Vectors.Vector;
+      Items    : Item_Measure_Array;
+      Boxes    : Rectangle_Array;
+      Pct_Base : Pixel_Type)
+   is
+      Result : Document_Layout renames C.Result.all;
+      Item_Style_For : Natural renames C.Item_Style_For;
+      use type Ada.Containers.Count_Type;
+   begin
+      for I in Items'Range loop
+         declare
+            Src    : constant Item_Source := Sources.Element (I);
+            Mark   : constant Ada.Containers.Count_Type := Result.Items.Length;
+            Bottom : Pixel_Type;
+            Extent : Pixel_Type;
+         begin
+            Know_Item (C, Src, Items (I).Style);
+            Lay_Out_Item
+              (C, Parent, Src, Style, Link, Boxes (I), Items (I).Flow_Margin,
+               Pct_Base, Normal_Sizing, Bottom, Extent);
+            Item_Style_For := 0;
+            --  The item's own panel is the first thing it added; the
+            --  box the layout gave it overrides its content.
+            if Src.Element > 0
+              and then not Is_Atomic (Tag_Of (C, Src))
+              and then Result.Items.Length > Mark
+            then
+               Result.Items.Reference (Positive (Mark) + 1).Geometry := Boxes (I);
+            end if;
+         end;
+      end loop;
+   end Place_Items;
 
 end Adi.Widget.Html_View.Layout_Items;

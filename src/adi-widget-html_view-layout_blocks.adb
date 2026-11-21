@@ -3,6 +3,7 @@
 
 pragma Ada_2022;
 
+with Ada.Containers;
 with Adi.CSS_Calc;
 with Adi.HTML_Floats;
 with Adi.Image;
@@ -14,7 +15,11 @@ with Adi.Widget.Html_View.Metrics;     use Adi.Widget.Html_View.Metrics;
 with Adi.Widget.Html_View.Parser;      use Adi.Widget.Html_View.Parser;
 with Adi.Widget.Html_View.Lines;          use Adi.Widget.Html_View.Lines;
 with Adi.Widget.Html_View.Bidi_Levels; use Adi.Widget.Html_View.Bidi_Levels;
+with Adi.Widget.Html_View.Layout_Flex; use Adi.Widget.Html_View.Layout_Flex;
+with Adi.Widget.Html_View.Layout_Grid; use Adi.Widget.Html_View.Layout_Grid;
+with Adi.Widget.Html_View.Layout_Items; use Adi.Widget.Html_View.Layout_Items;
 with Adi.Widget.Html_View.Layout_Positioned; use Adi.Widget.Html_View.Layout_Positioned;
+with Adi.Widget.Html_View.Layout_Table; use Adi.Widget.Html_View.Layout_Table;
 
 package body Adi.Widget.Html_View.Layout_Blocks is
 
@@ -1159,5 +1164,210 @@ package body Adi.Widget.Html_View.Layout_Blocks is
 
    function Is_Element (C : Layout_Context; Node_Index : Positive) return Boolean is
      (C.View.all.Nodes (Node_Index).Kind = Element_Node);
+
+   procedure Lay_Out_Float
+     (C            : in out Layout_Context;
+      Element      : Positive;
+      N            : Node;
+      Style        : Resolved_Style;
+      Parent_Style : Resolved_Style;
+      Link         : String)
+   is
+      Result : Document_Layout renames C.Result.all;
+      Flow : Flow_State renames C.Flow;
+      Block_Def_H : Pixel_Type renames C.Block_Def_H;
+      Float_Ranges : Item_Range_Vectors.Vector renames C.Float_Ranges;
+      Block_Left : Pixel_Type renames C.Flow.Block_Left;
+      Block_Right : Pixel_Type renames C.Flow.Block_Right;
+      X : Pixel_Type renames C.Flow.X;
+      Y : Pixel_Type renames C.Flow.Y;
+      Current_Line_H : Pixel_Type renames C.Flow.Current_Line_H;
+      use type Ada.Containers.Count_Type;
+      Tag      : constant String := To_String (N.Tag_Name);
+      Src      : constant Item_Source := (Element => Element, First => 1, Last => 1, others => <>);
+      Normal   : constant Boolean := Flow.Sizing = Normal_Sizing;
+      CB_W     : constant Pixel_Type := Block_Width (C);
+      Pct_Base : constant Pixel_Type := (if Normal then CB_W else 0.0);
+      M        : constant Edge_Pixels := Resolve_Margin_Edges (C, Style.Margin, Style, CB_W);
+      --  An atomic float places no margin of its own.
+      Flow_M   : constant Edge_Pixels :=
+        (if Is_Atomic (Tag) and then Tag /= "hr" then Zero_Edges else M);
+      None     : constant Pixel_Type := Pixel_Type'Last;
+      Side     : constant Adi.HTML_Floats.Float_Side :=
+        (if Style.Float_Mode = Float_Right and then Normal
+         then Adi.HTML_Floats.Right else Adi.HTML_Floats.Left);
+      Clear    : constant Adi.HTML_Floats.Clear_Side := Clear_Side_Of (C, Style.Clear_Mode);
+      Was_Empty : constant Boolean := not Has_Line_Content (C);
+      Old_Start : constant Pixel_Type := Line_Start (C);
+      W, H, Decl_H, Lo, Bottom, Extent : Pixel_Type;
+      Box       : Rectangle;
+      Mark      : constant Ada.Containers.Count_Type := Result.Items.Length;
+   begin
+      W := Declared_Px (C, Style.Width, Pct_Base, Style);
+      if W = None then
+         declare
+            Min_C, Max_C : Pixel_Type;
+         begin
+            if Style.Display in Table | Inline_Table then
+               Table_Content_Widths (C, N, Element, Parent_Style, Flow_M, Pct_Base, Min_C, Max_C);
+            else
+               Content_Widths (C, N, Src, Parent_Style, Flow_M, Pct_Base, Min_C, Max_C);
+            end if;
+            W := Pixel_Type'Min
+              (Max_C, Pixel_Type'Max (Min_C, CB_W - M.Left - M.Right));
+         end;
+      end if;
+      W := Pixel_Type'Min (W, Declared_Px (C, Style.Max_Width, Pct_Base, Style));
+      Lo := Declared_Px (C, Style.Min_Width, Pct_Base, Style);
+      if Lo /= None then
+         W := Pixel_Type'Max (W, Lo);
+      end if;
+      W := Pixel_Type'Max (0.0, W);
+
+      declare
+         Of_H : constant Pixel_Type := Pixel_Type'Max (0.0, Block_Def_H);
+      begin
+         Decl_H := Declared_Px (C, Style.Height, Of_H, Style);
+         H := (if Decl_H /= None then Decl_H
+               else Height_At (C, N, Src, Parent_Style, Flow_M, Pct_Base, W));
+         H := Pixel_Type'Min (H, Declared_Px (C, Style.Max_Height, Of_H, Style));
+         Lo := Declared_Px (C, Style.Min_Height, Of_H, Style);
+         if Lo /= None then
+            H := Pixel_Type'Max (H, Lo);
+         end if;
+      end;
+
+      declare
+         Top : constant Pixel_Type :=
+           Adi.HTML_Floats.Clear_Y
+             (Flow.Floats, Clear,
+              (if Was_Empty then Line_Top (C) else Y + Current_Line_H));
+      begin
+         Box := Adi.HTML_Floats.Place
+           (Flow.Floats, Side,
+            W + M.Left + M.Right, H + M.Top + M.Bottom, Top,
+            Block_Left, Block_Right);
+      end;
+
+      Lay_Out_Item
+        (C, N, Src, Parent_Style, Link,
+         (Box.X + M.Left, Box.Y + M.Top, W, 0.0), Flow_M,
+         Pct_Base, Normal_Sizing, Bottom, Extent);
+
+      if Result.Items.Length > Mark then
+         --  A declared height or a limit sizes its panel, the first
+         --  thing a block adds; an atomic float is its own size.
+         if not Is_Atomic (Tag) then
+            Result.Items.Reference (Positive (Mark) + 1).Geometry.Height := H;
+         end if;
+         Float_Ranges.Append
+           (Item_Range'(First => Positive (Mark) + 1, Last => Positive (Result.Items.Length)));
+      end if;
+
+      Flow.Extent :=
+        Pixel_Type'Max (Flow.Extent, Box.X + Box.Width + Flow.Right_Inset);
+
+      --  A line nothing is on yet starts beside it.
+      if Was_Empty then
+         X := X + (Line_Start (C) - Old_Start);
+      end if;
+   end Lay_Out_Float;
+
+   procedure Layout_Inline_Element
+     (C            : in out Layout_Context;
+      Parent       : Node;
+      Style        : Resolved_Style;
+      Outer_Style  : Resolved_Style;
+      Link         : String;
+      Outer_Link   : String;
+      Toggle       : Natural := 0;
+      Element      : Natural := 0)
+   is
+      Ends : Inline_Ends;
+   begin
+      Open_Inline (C, Style, Outer_Style, Link, Outer_Link, Ends, Toggle);
+      Mark_Isolate (C, Element, Closing => False);
+      for K in 1 .. Natural (Parent.Children.Length) loop
+         if Parent.Children.Element (K) > 0 then
+            Layout_Node (C, Parent.Children.Element (K), Style, Link);
+         end if;
+      end loop;
+      Mark_Isolate (C, Element, Closing => True);
+      Close_Inline (C, Ends);
+   end Layout_Inline_Element;
+
+   procedure Layout_Node
+     (C            : in out Layout_Context;
+      Node_Index   : Positive;
+      Parent_Style : Resolved_Style;
+      Active_Link  : String;
+      As_Item      : Boolean := False)
+   is
+      Self : Html_View renames C.View.all;
+      E : Element_State_Access;
+   begin
+      if not Is_Element (C, Node_Index) then
+         Lay_Out_Leaf (C, Node_Index, Parent_Style, Active_Link);
+         return;
+      end if;
+
+      E := new Element_State;
+      Begin_Element (C, E.all, Node_Index, Parent_Style, Active_Link, As_Item);
+      case E.Step is
+         when Step_Done =>
+            null;
+
+         when Step_Contents =>
+            for K in 1 .. Natural (E.N.Children.Length) loop
+               if E.N.Children.Element (K) > 0 then
+                  Layout_Node (C, E.N.Children.Element (K), E.Style, To_String (E.Link_Href));
+               end if;
+            end loop;
+
+         when Step_Float =>
+            Lay_Out_Float (C, Node_Index, E.N, E.Style, Parent_Style, Active_Link);
+
+         when Step_Box =>
+            if E.Block_Flow then
+               if E.Measure_Table then
+                  Table_Content_Widths
+                    (C, E.N, Node_Index, Parent_Style, E.Margin_Edges,
+                     E.Local_Container_W, E.Fit_Min, E.Fit_Max);
+               end if;
+               Place_Block (C, E.all, Node_Index, As_Item);
+            end if;
+
+            if E.Block_Flow and then E.Style.Display in Flex | Inline_Flex then
+               Layout_Flex_Container (C, E.N, E.Style, To_String (E.Link_Href));
+            elsif E.Block_Flow and then E.Style.Display in Grid | Inline_Grid then
+               Layout_Grid_Container (C, E.N, E.Style, To_String (E.Link_Href));
+            elsif E.Block_Flow and then E.N.Tag_Name = "table" then
+               Layout_Table_Container (C, E.N, E.Style, To_String (E.Link_Href));
+            elsif E.Block_Flow then
+               for K in 1 .. Natural (E.N.Children.Length) loop
+                  if E.N.Children.Element (K) > 0 then
+                     Layout_Node (C, E.N.Children.Element (K), E.Style, To_String (E.Link_Href));
+                  end if;
+               end loop;
+            else
+               Layout_Inline_Element
+                 (C, E.N, E.Style, Parent_Style, To_String (E.Link_Href), Active_Link,
+                  Toggle => (if E.N.Tag_Name = "summary"
+                               and then Details_Of_Summary (Self, Node_Index) /= 0
+                             then Node_Index else 0),
+                  Element => Node_Index);
+            end if;
+
+            if E.Block_Flow then
+               Close_Block (C, E.all, As_Item);
+            end if;
+      end case;
+      End_Element (C, E.all);
+      Free (E);
+   exception
+      when others =>
+         Free (E);
+         raise;
+   end Layout_Node;
 
 end Adi.Widget.Html_View.Layout_Blocks;

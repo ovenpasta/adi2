@@ -42,4 +42,13 @@ private package Adi.Widget.Html_View.Layout_Grid is
      (C : Layout_Context; G : in out Grid_State; Items : Item_Measure_Array)
      with No_Inline;
 
+   --  Lay out Parent's children as grid items, as Layout_Flex_Container
+   --  does for flex items. What the grid keeps while its items are
+   --  laid out is on the heap.
+   procedure Layout_Grid_Container
+     (C       : in out Layout_Context;
+      Parent  : Node;
+      Style   : Resolved_Style;
+      Link    : String);
+
 end Adi.Widget.Html_View.Layout_Grid;

@@ -739,7 +739,11 @@ private package Adi.Widget.Html_View.Layout_Types is
       Bidi_Nodes            : Bidi_Node_Vectors.Vector;
       Bidi_Store            : Level_Byte_Vectors.Vector;
       Bidi_Source           : Natural := 0;
+      --  An inside list marker is being added: one run at the paragraph's
+      --  level, shaped as it is.
       Placing_Inside_Marker : Boolean := False;
+      --  The style the last text run was drawn in, and its handle: the
+      --  runs of one element share it, and interning hashes all of it.
       Last_Run_Style        : Resolved_Style;
       Last_Run_Handle       : Resolved_Handle;
       Last_Run_Valid        : Boolean := False;
@@ -748,9 +752,13 @@ private package Adi.Widget.Html_View.Layout_Types is
       Last_Panel_Valid      : Boolean := False;
       Item_Style            : Style_Ref;
       Item_Style_For        : Natural := 0;
+      --  Measure_Line in this layout, whose other inputs it holds still,
+      --  and the last line it gave: blocks and runs alike repeat a face.
       Last_Line_Key         : Line_Key;
       Last_Line             : Line_Metrics;
       Last_Line_Valid       : Boolean := False;
+      --  An outside marker is being placed: beside the line, never
+      --  wrapping it.
       Placing_Marker        : Boolean := False;
       Sourced_Absolutes     : Node_Index_Vectors.Vector;
       Sourced_Contents      : Boolean := False;

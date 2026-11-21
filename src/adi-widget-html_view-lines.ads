@@ -4,8 +4,11 @@
 pragma Ada_2022;
 
 with Adi.HTML_Floats;
+with Adi.Image;
 with Adi.Layout_Util;       use Adi.Layout_Util;
+with Adi.Widget.Html_View.Bidi_Prep;   use Adi.Widget.Html_View.Bidi_Prep;
 with Adi.Widget.Html_View.Layout_Types; use Adi.Widget.Html_View.Layout_Types;
+with Adi.Widget.Html_View.Metrics;     use Adi.Widget.Html_View.Metrics;
 
 --  The lines of one layout: the line being filled and its boxes, where
 --  lines start, end and break, and the text, images, markers, rules and
@@ -129,5 +132,139 @@ private package Adi.Widget.Html_View.Lines is
    --  Commit any deferred margin and finalize the top Y of any panels
    --  whose position was tentatively set while waiting for collapse.
    procedure Flush_Pending_Margin (C : in out Layout_Context);
+
+   --  The level Bidi_Store holds for byte Byte of node Node's text, its
+   --  paragraph's level in Para; -1 when it holds none.
+   function Stored_Level
+     (C    : Layout_Context;
+      Node : Natural; Byte : Positive; Para : out Bidi_Level) return Integer;
+
+   function Line_Of (C : in out Layout_Context; Style : Resolved_Style) return Line_Metrics;
+
+   procedure Add_Outside_Marker_Run
+     (C            : in out Layout_Context;
+      Marker       : List_Marker_Run;
+      Marker_Width : Pixel_Type;
+      Marker_Height : Pixel_Type;
+      Marker_Gap   : Pixel_Type;
+      Style        : Resolved_Style);
+
+   --  Places the outside markers still waiting for a line on the
+   --  current one, each at its own item's content edge. CSS puts an
+   --  outside marker on its item's first line box, which may be inside
+   --  a block that opens the item.
+   procedure Place_Pending_Markers (C : in out Layout_Context);
+
+   procedure Add_Inside_Marker_Run
+     (C            : in out Layout_Context;
+      Marker       : List_Marker_Run;
+      Marker_Width : Pixel_Type;
+      Marker_Height : Pixel_Type;
+      Marker_Gap   : Pixel_Type;
+      Style        : Resolved_Style);
+
+   procedure Shift_Line (C : Layout_Context; Delta_Y : Pixel_Type);
+
+   --  Keeps an item, ahead of the content about to be appended, for
+   --  every open box that has none on this line.
+   --  On a reordered line, content at Level, 0 or more, keeps one more
+   --  item for a box whose content on the line so far is at another:
+   --  the fragments a box breaks into there are at most its runs of
+   --  one level.
+   procedure Reserve_Box_Slots (C : in out Layout_Context; Level : Integer := -1);
+
+   --  Content at Run_X starts the fragment of every open box that has
+   --  none on this line yet; on a reordered line, at Level.
+   procedure Note_Run (C : in out Layout_Context; Run_X : Pixel_Type; Level : Integer := -1);
+
+   --  The innermost open box's entry in Flow.Line_Boxes, 0 for none.
+   function Innermost_Box (C : Layout_Context) return Natural;
+
+   --  How far vertical-align moves a run's baseline down from the
+   --  line's, for a run Ascent above it and Descent below. The parent's
+   --  font is taken from the enclosing block's line metrics.
+   function Baseline_Shift
+     (C     : Layout_Context;
+      Style : Resolved_Style; Ascent, Descent : Pixel_Type) return Pixel_Type;
+
+   function Wrap_Allowed (Style : Resolved_Style) return Boolean;
+
+   function Add_Link_Fragment
+     (C      : Layout_Context;
+      Geom   : Rectangle;
+      Href   : String;
+      Hidden : Boolean) return Natural;
+
+   --  Leading spaces a run draws on the far side of its glyphs, it
+   --  being shaped against its line's direction: drawn that much
+   --  over, they fall between it and the run before it.
+   function Lead_Offset (C : Layout_Context; Text : String; Style : Resolved_Style) return Pixel_Type;
+
+   --  Space_Break: Text starts with a space a line may break at,
+   --  whether or not Style lets Text itself wrap. Source: where Text
+   --  past its first Lead bytes, spaces the run puts before it, starts
+   --  in the text node being laid out (Bidi_Source); 0 when it is not
+   --  from it. On a reordered line a run takes its characters' levels:
+   --  the node's, the pending space's for the Lead bytes and for a
+   --  run of spaces, else those Text has as a paragraph of its own.
+   procedure Add_Text_Run
+     (C           : in out Layout_Context;
+      Text        : String;
+      Href        : String;
+      Style       : Resolved_Style;
+      Space_Break : Boolean := False;
+      Source      : Natural := 0;
+      Lead        : Natural := 0);
+
+   --  Node: the img or svg element, whose level a reordered line
+   --  places it by.
+   procedure Add_Image_Run
+     (C          : in out Layout_Context;
+      Img        : Adi.Image.Image_Handle;
+      Width      : Pixel_Type;
+      Height     : Pixel_Type;
+      Href       : String;
+      Style      : Resolved_Style;
+      Node       : Natural := 0);
+
+   procedure Add_Horizontal_Rule (C : in out Layout_Context; Style : Resolved_Style; Aligned : Descendant_Align);
+
+   --  A word that may break between its characters (CJK) as runs,
+   --  each the longest that fits what is left of its line, cut where
+   --  it may break: one run per line it takes, and its narrowest
+   --  piece what a minimum it is measured for sees.
+   procedure Add_Breakable_Word
+     (C            : in out Layout_Context;
+      Prefix, Word : String;
+      Href         : String;
+      Style        : Resolved_Style);
+
+   procedure Process_Collapsed_Text
+     (C     : in out Layout_Context;
+      Text  : String;
+      Href  : String;
+      Style : Resolved_Style);
+
+   --  A forced line break: rendered content, so it commits a pending
+   --  margin, and the line it ends is its item's first line box if
+   --  nothing came before it.
+   procedure Forced_Break (C : in out Layout_Context);
+
+   procedure Process_Pre_Text
+     (C     : in out Layout_Context;
+      Text  : String;
+      Href  : String;
+      Style : Resolved_Style);
+
+   procedure Process_Pre_Line_Text
+     (C     : in out Layout_Context;
+      Text  : String;
+      Href  : String;
+      Style : Resolved_Style);
+
+   --  A flex or grid container lays out no lines of its own, so outside
+   --  markers waiting for one go beside its top edge, on a line that
+   --  is closed without moving down.
+   procedure Place_Markers_At_Top (C : in out Layout_Context);
 
 end Adi.Widget.Html_View.Lines;

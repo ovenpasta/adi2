@@ -6,12 +6,11 @@ pragma Ada_2022;
 with Ada.Containers;
 with Adi.Bidi;
 with Adi.Bidi.Algorithm;
-with Adi.Image;
+with Adi.Line_Breaks;
 with Adi.Widget.Html_View.Cascade;     use Adi.Widget.Html_View.Cascade;
 with Adi.Widget.Html_View.Images;      use Adi.Widget.Html_View.Images;
 with Adi.Widget.Html_View.Layout_Boxes;   use Adi.Widget.Html_View.Layout_Boxes;
 with Adi.Widget.Html_View.Markup;      use Adi.Widget.Html_View.Markup;
-with Adi.Widget.Html_View.Metrics;     use Adi.Widget.Html_View.Metrics;
 
 package body Adi.Widget.Html_View.Lines is
 
@@ -1296,5 +1295,1007 @@ package body Adi.Widget.Html_View.Lines is
       end loop;
       Pending_Tops.Clear;
    end Flush_Pending_Margin;
+
+   function Stored_Level
+     (C    : Layout_Context;
+      Node : Natural; Byte : Positive; Para : out Bidi_Level) return Integer
+   is
+      Flow : Flow_State renames C.Flow;
+      Bidi_Nodes : Bidi_Node_Vectors.Vector renames C.Bidi_Nodes;
+      Bidi_Store : Level_Byte_Vectors.Vector renames C.Bidi_Store;
+   begin
+      Para := Flow.Bidi_Para;
+      if Node = 0 or else Node > Natural (Bidi_Nodes.Length)
+        or else Bidi_Nodes (Node).First = 0
+        or else Bidi_Nodes (Node).First + Byte - 1 > Natural (Bidi_Store.Length)
+      then
+         return -1;
+      end if;
+      declare
+         V : constant Level_Byte := Bidi_Store (Bidi_Nodes (Node).First + Byte - 1);
+      begin
+         Para := (if V >= Bidi_RTL_Para then 1 else 0);
+         return Integer (V mod Bidi_RTL_Para);
+      end;
+   end Stored_Level;
+
+   function Line_Of (C : in out Layout_Context; Style : Resolved_Style) return Line_Metrics is
+      Self : Html_View renames C.View.all;
+      Root_Font_Px : Pixel_Type renames C.Root_Font_Px;
+      Content : Rectangle renames C.Content;
+      Last_Line_Key : Line_Key renames C.Last_Line_Key;
+      Last_Line : Line_Metrics renames C.Last_Line;
+      Last_Line_Valid : Boolean renames C.Last_Line_Valid;
+      Key : constant Line_Key := Line_Key_Of (Style);
+   begin
+      if not Last_Line_Valid or else Key /= Last_Line_Key then
+         Last_Line :=
+           Measure_Line (Style, Self.Content_Scale, Root_Font_Px, Content.Width, Content.Height);
+         Last_Line_Key := Key;
+         Last_Line_Valid := True;
+      end if;
+      return Last_Line;
+   end Line_Of;
+
+   procedure Add_Outside_Marker_Run
+     (C            : in out Layout_Context;
+      Marker       : List_Marker_Run;
+      Marker_Width : Pixel_Type;
+      Marker_Height : Pixel_Type;
+      Marker_Gap   : Pixel_Type;
+      Style        : Resolved_Style)
+   is
+      Placing_Marker : Boolean renames C.Placing_Marker;
+      X : Pixel_Type renames C.Flow.X;
+      Line_Runs : Line_Run_Vectors.Vector renames C.Flow.Line_Runs;
+      Saved_X  : constant Pixel_Type := X;
+      --  Before the content edge Saved_X: at its right in rtl.
+      Marker_X : constant Pixel_Type :=
+        (if Style.Direction = Dir_RTL then Saved_X + Marker_Gap
+         else Saved_X - Marker_Gap - Marker_Width);
+      Runs     : constant Natural := Natural (Line_Runs.Length);
+   begin
+      Placing_Marker := True;
+      case Marker.Kind is
+         when No_Marker =>
+            null;
+         when Text_Marker =>
+            X := Marker_X;
+            Add_Text_Run (C, To_String (Marker.Text), "", Style);
+            X := Saved_X;
+         when Image_Marker =>
+            X := Marker_X;
+            Add_Image_Run (C, Marker.Img, Marker_Width, Marker_Height, "",
+                           Style);
+            X := Saved_X;
+      end case;
+      Placing_Marker := False;
+      for R in Runs + 1 .. Natural (Line_Runs.Length) loop
+         Line_Runs.Reference (R).Marker := True;
+      end loop;
+   end Add_Outside_Marker_Run;
+
+   procedure Place_Pending_Markers (C : in out Layout_Context) is
+      Flow : Flow_State renames C.Flow;
+      X : Pixel_Type renames C.Flow.X;
+      Waiting : constant Pending_Marker_Vectors.Vector := Flow.Pending_Markers;
+      Saved_X : constant Pixel_Type := X;
+   begin
+      Flow.Pending_Markers.Clear;
+      for M of Waiting loop
+         X := M.Left;
+         Add_Outside_Marker_Run (C, M.Marker, M.Width, M.Height, M.Gap, M.Style);
+      end loop;
+      X := Saved_X;
+   end Place_Pending_Markers;
+
+   procedure Add_Inside_Marker_Run
+     (C            : in out Layout_Context;
+      Marker       : List_Marker_Run;
+      Marker_Width : Pixel_Type;
+      Marker_Height : Pixel_Type;
+      Marker_Gap   : Pixel_Type;
+      Style        : Resolved_Style)
+   is
+      Placing_Inside_Marker : Boolean renames C.Placing_Inside_Marker;
+      X : Pixel_Type renames C.Flow.X;
+      Line_Runs : Line_Run_Vectors.Vector renames C.Flow.Line_Runs;
+      Runs : constant Natural := Natural (Line_Runs.Length);
+   begin
+      case Marker.Kind is
+         when No_Marker =>
+            null;
+         when Text_Marker =>
+            Placing_Inside_Marker := True;
+            Add_Text_Run (C, To_String (Marker.Text), "", Style);
+            Placing_Inside_Marker := False;
+            X := X + Marker_Gap;
+         when Image_Marker =>
+            Placing_Inside_Marker := True;
+            Add_Image_Run (C, Marker.Img, Marker_Width, Marker_Height, "",
+                           Style);
+            Placing_Inside_Marker := False;
+            X := X + Marker_Gap;
+      end case;
+      --  A reordered line places the marker with its gap.
+      if Marker.Kind /= No_Marker and then Natural (Line_Runs.Length) > Runs then
+         Line_Runs.Reference (Line_Runs.Last_Index).Gap := Marker_Gap;
+      end if;
+   end Add_Inside_Marker_Run;
+
+   procedure Shift_Line (C : Layout_Context; Delta_Y : Pixel_Type) is
+      Result : Document_Layout renames C.Result.all;
+      Line_Runs : Line_Run_Vectors.Vector renames C.Flow.Line_Runs;
+   begin
+      if Delta_Y <= 0.0 then
+         return;
+      end if;
+
+      for Run of Line_Runs loop
+         declare
+            Item_Ref : Item renames Result.Items.Reference (Run.Item_Index).Element.all;
+         begin
+            if Item_Ref.Kind = Text_Item then
+               Item_Ref.Text_Offset_Y := Item_Ref.Text_Offset_Y + Delta_Y;
+            else
+               Item_Ref.Geometry.Y := Item_Ref.Geometry.Y + Delta_Y;
+            end if;
+         end;
+
+         if Run.Link_Index > 0 and then Run.Link_Index <= Natural (Result.Links.Length) then
+            declare
+               Link_Ref : Link_Fragment renames
+                 Result.Links.Reference (Positive (Run.Link_Index)).Element.all;
+            begin
+               Link_Ref.Geometry.Y := Link_Ref.Geometry.Y + Delta_Y;
+            end;
+         end if;
+      end loop;
+   end Shift_Line;
+
+   procedure Reserve_Box_Slots (C : in out Layout_Context; Level : Integer := -1) is
+      Result : Document_Layout renames C.Result.all;
+      Flow : Flow_State renames C.Flow;
+   begin
+      for B of Flow.Open_Boxes loop
+         if B.Drawn and then B.Slot = 0 then
+            Result.Items.Append (Make_Panel (Any_Part, (0.0, 0.0, 0.0, 0.0), 0));
+            B.Slot := Natural (Result.Items.Last_Index);
+            B.Slot_Level := Level;
+         elsif B.Drawn and then Level >= 0 and then B.Line_Box /= 0
+           and then B.Slot_Level /= Level
+           and then Natural (Flow.Line_Slots.Length) < Max_Bidi_Line_Slots
+         then
+            Result.Items.Append (Make_Panel (Any_Part, (0.0, 0.0, 0.0, 0.0), 0));
+            Flow.Line_Slots.Append
+              (Line_Slot'(Owner => B.Line_Box, Slot => Natural (Result.Items.Last_Index)));
+            B.Slot_Level := Level;
+         end if;
+      end loop;
+   end Reserve_Box_Slots;
+
+   procedure Note_Run (C : in out Layout_Context; Run_X : Pixel_Type; Level : Integer := -1) is
+      Flow : Flow_State renames C.Flow;
+   begin
+      for B of Flow.Open_Boxes loop
+         if B.Frag_X < 0.0 then
+            B.Frag_X := Run_X;
+         end if;
+         B.Has_Content := True;
+      end loop;
+      if Flow.Bidi_Block then
+         Join_Line (C, Natural (Flow.Open_Boxes.Length));
+         for B of Flow.Open_Boxes loop
+            if B.Slot_Level < 0 then
+               B.Slot_Level := Level;
+            end if;
+         end loop;
+      end if;
+   end Note_Run;
+
+   function Innermost_Box (C : Layout_Context) return Natural is
+     (if C.Flow.Open_Boxes.Is_Empty then 0 else C.Flow.Open_Boxes.Last_Element.Line_Box);
+
+   function Baseline_Shift
+     (C     : Layout_Context;
+      Style : Resolved_Style; Ascent, Descent : Pixel_Type) return Pixel_Type
+   is
+      Line_Base_Ascent : Pixel_Type renames C.Flow.Line_Base_Ascent;
+      Line_Base_Descent : Pixel_Type renames C.Flow.Line_Base_Descent;
+      Font : constant Pixel_Type := Local_Font_Size_Px (C, Style);
+   begin
+      case Style.Vertical_Align is
+         when VA_Baseline | VA_Top | VA_Bottom => return 0.0;
+         when VA_Sub      => return 0.3 * Font;
+         when VA_Super    => return -0.5 * Font;
+         when VA_Text_Top => return Ascent - Line_Base_Ascent;
+         when VA_Text_Bottom => return Line_Base_Descent - Descent;
+         --  The middle of the run on the parent's baseline raised by
+         --  half its x-height, taken as half its ascent.
+         when VA_Middle   => return (Ascent - Descent) / 2.0 - Line_Base_Ascent / 4.0;
+      end case;
+   end Baseline_Shift;
+
+   function Wrap_Allowed (Style : Resolved_Style) return Boolean is
+   begin
+      return Style.Text_Wrap_Mode = TWM_Wrap
+        and then Style.White_Space /= WS_Nowrap
+        and then Style.White_Space /= WS_Pre;
+   end Wrap_Allowed;
+
+   function Add_Link_Fragment
+     (C      : Layout_Context;
+      Geom   : Rectangle;
+      Href   : String;
+      Hidden : Boolean) return Natural is
+      Result : Document_Layout renames C.Result.all;
+      Link_Node : Natural renames C.Link_Node;
+   begin
+      if Href'Length = 0 then
+         return 0;
+      end if;
+
+      Result.Links.Append
+        (New_Item => Link_Fragment'(Geometry => Geom,
+                                    Href     => To_Unbounded_String (Href),
+                                    Node     => Link_Node,
+                                    Hidden   => Hidden));
+      return Natural (Result.Links.Last_Index);
+   end Add_Link_Fragment;
+
+   function Lead_Offset (C : Layout_Context; Text : String; Style : Resolved_Style) return Pixel_Type is
+      Self : Html_View renames C.View.all;
+      Root_Font_Px : Pixel_Type renames C.Root_Font_Px;
+      Content : Rectangle renames C.Content;
+      Current_Line_RTL : Boolean renames C.Flow.Current_Line_RTL;
+      Last : Natural := Text'First - 1;
+   begin
+      while Last < Text'Last and then Text (Last + 1) = ' ' loop
+         Last := Last + 1;
+      end loop;
+      if Last < Text'First or else Last = Text'Last
+        or else Adi.Bidi.Is_Shaped_RTL (Text, Style.Direction, Style.Unicode_Bidi)
+                = Current_Line_RTL
+      then
+         return 0.0;
+      end if;
+      declare
+         W : constant Pixel_Type :=
+           Measure_Text
+             (Style, Text (Text'First .. Last), Self.Content_Scale, Root_Font_Px,
+              Content.Width, Content.Height).Width;
+      begin
+         return (if Current_Line_RTL then -W else W);
+      end;
+   end Lead_Offset;
+
+   procedure Add_Text_Run
+     (C           : in out Layout_Context;
+      Text        : String;
+      Href        : String;
+      Style       : Resolved_Style;
+      Space_Break : Boolean := False;
+      Source      : Natural := 0;
+      Lead        : Natural := 0)
+   is
+      Self : Html_View renames C.View.all;
+      Result : Document_Layout renames C.Result.all;
+      Root_Font_Px : Pixel_Type renames C.Root_Font_Px;
+      Content : Rectangle renames C.Content;
+      Flow : Flow_State renames C.Flow;
+      Last_Run_Style : Resolved_Style renames C.Last_Run_Style;
+      Last_Run_Handle : Resolved_Handle renames C.Last_Run_Handle;
+      Last_Run_Valid : Boolean renames C.Last_Run_Valid;
+      Placing_Marker : Boolean renames C.Placing_Marker;
+      Placing_Inside_Marker : Boolean renames C.Placing_Inside_Marker;
+      Bidi_Source : Natural renames C.Bidi_Source;
+      X : Pixel_Type renames C.Flow.X;
+      Y : Pixel_Type renames C.Flow.Y;
+      Current_Line_H : Pixel_Type renames C.Flow.Current_Line_H;
+      Current_Line_Ascent : Pixel_Type renames C.Flow.Current_Line_Ascent;
+      Current_Line_Descent : Pixel_Type renames C.Flow.Current_Line_Descent;
+      Line_Runs : Line_Run_Vectors.Vector renames C.Flow.Line_Runs;
+      Slice_First : Integer := Text'First;
+      Slice_Last  : constant Integer := Text'Last;
+      Draw_Text   : Unbounded_String := Null_Unbounded_String;
+      Run_W       : Pixel_Type := 0.0;
+      Run_H       : Pixel_Type := 1.0;
+      Run_Ascent  : Pixel_Type := 1.0;
+      Run_Descent : Pixel_Type := 0.0;
+   begin
+      if Text'Length = 0 then
+         return;
+      end if;
+
+      Flush_Pending_Margin (C);
+
+      --  Before a marker goes on the line, which it would then hold;
+      --  a leading space is not drawn at the start of a line.
+      if Room_Wanted (C) then
+         declare
+            First : Integer := Text'First;
+         begin
+            while First <= Text'Last and then Text (First) = ' ' loop
+               First := First + 1;
+            end loop;
+            if First <= Text'Last then
+               declare
+                  Size : constant Size_2D :=
+                    Measure_Text
+                      (Style, Text (First .. Text'Last), Self.Content_Scale, Root_Font_Px,
+                       Content.Width, Content.Height);
+               begin
+                  Make_Room (C, Size.Width, Size.Height);
+               end;
+            end if;
+         end;
+      end if;
+
+      if not Flow.Pending_Markers.Is_Empty then
+         Place_Pending_Markers (C);
+      end if;
+
+      if (Wrap_Allowed (Style) or else Space_Break)
+        and then not Placing_Marker
+        and then X > Line_Start (C)
+         and then X
+           + Measure_Text
+               (Style,
+                Text,
+                Self.Content_Scale,
+                Root_Font_Px,
+                Content.Width,
+                Content.Height).Width > Line_End (C)
+      then
+         Wrap_Line (C);
+         while Slice_First <= Slice_Last and then Text (Slice_First) = ' ' loop
+            Slice_First := Slice_First + 1;
+         end loop;
+      end if;
+
+      if Slice_First > Slice_Last then
+         return;
+      end if;
+
+      declare
+         S : String renames Text (Slice_First .. Slice_Last);
+      begin
+         Draw_Text := To_Unbounded_String (S);
+      end;
+
+      Run_W :=
+        Measure_Text
+          (Style,
+           To_String (Draw_Text),
+           Self.Content_Scale,
+           Root_Font_Px,
+           Content.Width,
+           Content.Height).Width;
+      declare
+         Line : constant Line_Metrics := Line_Of (C, Style);
+      begin
+         Run_H := Line.Height;
+         Run_Ascent := Line.Ascent;
+         Run_Descent := Line.Descent;
+      end;
+
+      if Line_Edge_Aligned (C, Style) then
+         Current_Line_H :=
+           Pixel_Type'Max (Current_Line_H, Run_Ascent + Run_Descent);
+      else
+         declare
+            Shift : constant Pixel_Type := Baseline_Shift (C, Style, Run_Ascent, Run_Descent);
+         begin
+            Run_Ascent := Run_Ascent - Shift;
+            Run_Descent := Run_Descent + Shift;
+         end;
+
+         if Run_Ascent > Current_Line_Ascent then
+            declare
+               Shift_Amount : constant Pixel_Type := Run_Ascent - Current_Line_Ascent;
+            begin
+               Current_Line_Ascent := Run_Ascent;
+               Shift_Line (C, Shift_Amount);
+            end;
+         end if;
+
+         if Run_Descent > Current_Line_Descent then
+            Current_Line_Descent := Run_Descent;
+         end if;
+
+         Current_Line_H :=
+           Pixel_Type'Max
+             (Current_Line_H,
+              Pixel_Type'Max (Run_H, Current_Line_Ascent + Current_Line_Descent));
+      end if;
+
+      declare
+         function Piece_Shaping (Level : Natural) return Adi.Bidi.Shaping is
+           (if Level mod 2 = 1 then Adi.Bidi.Shape_RTL else Adi.Bidi.Shape_LTR);
+
+         --  One item of Piece at X0, W wide; Level, 0 or more, on a
+         --  reordered line, shaped in its direction when Shape.
+         procedure Emit_Piece
+           (Piece : String; X0, W : Pixel_Type; Level : Integer; Shape : Boolean)
+         is
+            Geom : constant Rectangle :=
+              (X => X0, Y => Y, Width => W, Height => Current_Line_H);
+            It : Item :=
+              Make_Text
+                 ((if Href'Length > 0 then Indicator_Part else Text_Part),
+                  Geom,
+                  Piece,
+                  1);
+            Item_Index : Positive;
+            Link_Index : Natural := 0;
+            Render_Style : Resolved_Style := Style;
+         begin
+            It.Wrap_Text := False;
+            It.Text_Offset_Y := Current_Line_Ascent - Run_Ascent;
+            It.Text_Offset_X := (if Level >= 0 then 0.0 else Lead_Offset (C, Piece, Style));
+            It.Has_Style_Override := True;
+            Render_Style.Font_Size := Pixels_As_Length (Local_Font_Size_Px (C, Style));
+            if Level >= 0 and then Shape then
+               It.Shaping := Piece_Shaping (Level);
+            end if;
+            if not Last_Run_Valid or else Render_Style /= Last_Run_Style then
+               Last_Run_Style := Render_Style;
+               Last_Run_Handle := Intern (Render_Style);
+               Last_Run_Valid := True;
+            end if;
+            It.Style_Override := Last_Run_Handle;
+            Reserve_Box_Slots (C, Level);
+            Result.Items.Append (It);
+
+            Item_Index := Positive (Result.Items.Last_Index);
+            Link_Index := Add_Link_Fragment (C, Geom, Href, Is_Unseen (Style));
+            Note_Run (C, Geom.X, Level);
+            Flow.Ends_In_Space := False;
+            Line_Runs.Append
+              (New_Item =>
+                 Line_Run_Record'
+                   (Item_Index => Item_Index,
+                    Link_Index => Link_Index,
+                    Align      => Style.Vertical_Align,
+                    Height     => Run_Ascent + Run_Descent,
+                    Marker     => False,
+                    Level      => Bidi_Level (Integer'Max (0, Level)),
+                    Box        => Innermost_Box (C),
+                    Gap        => 0.0));
+         end Emit_Piece;
+      begin
+         if not Flow.Bidi_Block or else Placing_Marker then
+            Emit_Piece (To_String (Draw_Text), X, Run_W, -1, False);
+            X := X + Run_W;
+            return;
+         elsif Placing_Inside_Marker then
+            Emit_Piece (To_String (Draw_Text), X, Run_W, Integer (Flow.Bidi_Para), False);
+            X := X + Run_W;
+            return;
+         end if;
+
+         --  On a reordered line: one item per run of a level.
+         declare
+            Body_First : constant Integer := Text'First + Lead;
+            Para       : Bidi_Level;
+            Sourced    : constant Boolean :=
+              Source > 0 and then Stored_Level (C, Bidi_Source, Source, Para) >= 0;
+            Spaces     : constant Boolean :=
+              (for all I in Slice_First .. Slice_Last => Text (I) = ' ');
+            --  Text's levels as a paragraph of its own, when they are
+            --  not the node's.
+            Own        : Level_Byte_Vectors.Vector;
+
+            function Level_At (I : Integer) return Natural is
+               P : Bidi_Level;
+            begin
+               if I < Body_First then
+                  return Flow.Space_Level;
+               elsif Sourced then
+                  return Natural'Max
+                    (0, Stored_Level (C, Bidi_Source, Source + (I - Body_First), P));
+               elsif Spaces then
+                  return Flow.Space_Level;
+               else
+                  return Natural (Own (I - Text'First + 1) mod Bidi_RTL_Para);
+               end if;
+            end Level_At;
+
+            A      : Integer := Slice_First;
+            Pieces : Natural := 0;
+         begin
+            if Sourced then
+               --  The paragraph of its last character, after any
+               --  separator in it.
+               if Stored_Level (C, Bidi_Source, Source + (Slice_Last - Body_First), Para) >= 0 then
+                  Flow.Bidi_Para := Para;
+               end if;
+            elsif not Spaces then
+               Resolve_Own_Levels (Text, Flow.Bidi_Para, Own);
+            end if;
+            while A <= Slice_Last loop
+               declare
+                  Lv : constant Natural := Level_At (A);
+                  B  : Integer := A;
+               begin
+                  Pieces := Pieces + 1;
+                  if Pieces = Max_Bidi_Run_Pieces then
+                     B := Slice_Last;
+                  end if;
+                  while B < Slice_Last and then Level_At (B + 1) = Lv loop
+                     B := B + 1;
+                  end loop;
+                  declare
+                     Piece : String renames Text (A .. B);
+                     --  Measured as it is shaped, when that is not
+                     --  the shaper's guess.
+                     Guess : constant Boolean :=
+                       Adi.Bidi."=" (Adi.Bidi.First_Strong (Piece), Adi.Bidi.Strong_RTL)
+                       = (Lv mod 2 = 1);
+                     W     : constant Pixel_Type :=
+                       (if A = Slice_First and then B = Slice_Last and then Guess then Run_W
+                        else Measure_Text
+                               (Style, Piece, Self.Content_Scale, Root_Font_Px,
+                                Content.Width, Content.Height,
+                                (if Guess then Adi.Bidi.Shape_Default
+                                 else Piece_Shaping (Lv))).Width);
+                  begin
+                     Emit_Piece (Piece, X, W, Lv, True);
+                     X := X + W;
+                  end;
+                  A := B + 1;
+               end;
+            end loop;
+         end;
+      end;
+   end Add_Text_Run;
+
+   procedure Add_Image_Run
+     (C          : in out Layout_Context;
+      Img        : Adi.Image.Image_Handle;
+      Width      : Pixel_Type;
+      Height     : Pixel_Type;
+      Href       : String;
+      Style      : Resolved_Style;
+      Node       : Natural := 0)
+   is
+      Result : Document_Layout renames C.Result.all;
+      Flow : Flow_State renames C.Flow;
+      Placing_Marker : Boolean renames C.Placing_Marker;
+      Placing_Inside_Marker : Boolean renames C.Placing_Inside_Marker;
+      X : Pixel_Type renames C.Flow.X;
+      Y : Pixel_Type renames C.Flow.Y;
+      Current_Line_H : Pixel_Type renames C.Flow.Current_Line_H;
+      Current_Line_Ascent : Pixel_Type renames C.Flow.Current_Line_Ascent;
+      Current_Line_Descent : Pixel_Type renames C.Flow.Current_Line_Descent;
+      Line_Runs : Line_Run_Vectors.Vector renames C.Flow.Line_Runs;
+      Run_Ascent  : Pixel_Type := Height;
+      Run_Descent : Pixel_Type := 0.0;
+      Top_Y       : Pixel_Type := 0.0;
+      Full_Geom   : Rectangle := (0.0, 0.0, 0.0, 0.0);
+   begin
+      if Width <= 0.0 or else Height <= 0.0 then
+         return;
+      end if;
+
+      Flush_Pending_Margin (C);
+      Make_Room (C, Width, Height);
+      if not Flow.Pending_Markers.Is_Empty then
+         Place_Pending_Markers (C);
+      end if;
+
+      if Wrap_Allowed (Style)
+        and then not Placing_Marker
+        and then X > Line_Start (C)
+        and then X + Width > Line_End (C)
+      then
+         Wrap_Line (C);
+      end if;
+
+      if Line_Edge_Aligned (C, Style) then
+         Current_Line_H := Pixel_Type'Max (Current_Line_H, Height);
+      else
+         declare
+            Shift : constant Pixel_Type := Baseline_Shift (C, Style, Run_Ascent, Run_Descent);
+         begin
+            Run_Ascent := Run_Ascent - Shift;
+            Run_Descent := Run_Descent + Shift;
+         end;
+
+         if Run_Ascent > Current_Line_Ascent then
+            declare
+               Shift_Amount : constant Pixel_Type := Run_Ascent - Current_Line_Ascent;
+            begin
+               Current_Line_Ascent := Run_Ascent;
+               Shift_Line (C, Shift_Amount);
+            end;
+         end if;
+
+         if Run_Descent > Current_Line_Descent then
+            Current_Line_Descent := Run_Descent;
+         end if;
+
+         Current_Line_H :=
+           Pixel_Type'Max
+             (Current_Line_H,
+              Pixel_Type'Max (Height, Current_Line_Ascent + Current_Line_Descent));
+      end if;
+
+      Top_Y := Y + (Current_Line_Ascent - Run_Ascent);
+      Full_Geom :=
+        (X      => X,
+         Y      => Top_Y,
+         Width  => Width,
+         Height => Height);
+
+      declare
+         It : Item := Make_Image (Icon_Part, Full_Geom, Img, 1);
+         Item_Index : Positive;
+         Link_Index : Natural := 0;
+         Para       : Bidi_Level;
+         Stored     : constant Integer := Stored_Level (C, Node, 1, Para);
+         Level      : constant Integer :=
+           (if not Flow.Bidi_Block then -1
+            elsif Stored >= 0 and then not Placing_Inside_Marker then Stored
+            else Integer (Flow.Bidi_Para));
+      begin
+         It.Has_Style_Override := True;
+         declare
+            Override : Resolved_Style := Panel_Style (Style, Border_Edges (C, Style));
+         begin
+            if Img /= Adi.Image.Null_Image_Handle
+              and then Adi.Image.Is_Tintable (Img)
+            then
+               Override.Object_Fit := Fit_Scale_Down;
+               Override.Object_Position :=
+                 Object_Position (Pos_Center, Pos_Top);
+            end if;
+            It.Style_Override := Intern (Override);
+         end;
+         Reserve_Box_Slots (C, Level);
+         Result.Items.Append (It);
+
+         Item_Index := Positive (Result.Items.Last_Index);
+         Link_Index := Add_Link_Fragment (C, Full_Geom, Href, Is_Unseen (Style));
+         Note_Run (C, Full_Geom.X, Level);
+         Flow.Ends_In_Space := False;
+         if Level >= 0 then
+            Flow.Space_Level := Bidi_Level (Level);
+         end if;
+         Line_Runs.Append
+           (New_Item =>
+              Line_Run_Record'
+                (Item_Index => Item_Index,
+                 Link_Index => Link_Index,
+                 Align      => Style.Vertical_Align,
+                 Height     => Height,
+                 Marker     => False,
+                 Level      => Bidi_Level (Integer'Max (0, Level)),
+                 Box        => Innermost_Box (C),
+                 Gap        => 0.0));
+      end;
+
+      X := X + Width;
+   end Add_Image_Run;
+
+   procedure Add_Horizontal_Rule (C : in out Layout_Context; Style : Resolved_Style; Aligned : Descendant_Align) is
+      Result : Document_Layout renames C.Result.all;
+      Block_Def_H : Pixel_Type renames C.Block_Def_H;
+      Block_Left : Pixel_Type renames C.Flow.Block_Left;
+      Y : Pixel_Type renames C.Flow.Y;
+      Current_Line_H : Pixel_Type renames C.Flow.Current_Line_H;
+      Pending_Space : Boolean renames C.Flow.Pending_Space;
+      Margin_Edges : Edge_Pixels :=
+        Resolve_Margin_Edges (C, Style.Margin, Style, Block_Width (C));
+      Rule_H : Pixel_Type := 1.0;
+      Rule_W : Pixel_Type;
+      Sized  : Boolean;
+      Rule_Geom : Rectangle;
+   begin
+      Size_Block_Width
+        (C, Style, Block_Width (C), Block_Width (C), 0.0, Margin_Edges, Sized, Rule_W,
+         Aligned => Aligned);
+
+      if Has_Line_Content (C) or else Pending_Space then
+         New_Line (C);
+      end if;
+
+      Clear_Floats (C, Style.Clear_Mode, Margin_Edges.Top);
+
+      --  Collapse hr's top margin with anything pending (siblings or a
+      --  transparent parent), then commit Y so the rule lands beneath
+      --  the collapsed gap.
+      Collapse_Into (C, Margin_Edges.Top);
+      Flush_Pending_Margin (C);
+
+      declare
+         Decl_H : constant Pixel_Type :=
+           Declared_Px (C, Style.Height, Pixel_Type'Max (0.0, Block_Def_H), Style);
+      begin
+         if Decl_H /= Pixel_Type'Last then
+            Rule_H := Pixel_Type'Max (1.0, Decl_H);
+         end if;
+      end;
+
+       Current_Line_H := Pixel_Type'Max (Current_Line_H, Rule_H);
+       Rule_Geom :=
+         (X      => Block_Left + Margin_Edges.Left,
+          Y      => Y + (Current_Line_H - Rule_H) / 2.0,
+          Width  => Rule_W,
+          Height => Rule_H);
+
+      declare
+         It : Item := Make_Panel (Any_Part, Rule_Geom, 1);
+      begin
+         It.Has_Style_Override := True;
+         It.Style_Override := Intern (Panel_Style (Style, Border_Edges (C, Style)));
+         Result.Items.Append (It);
+      end;
+
+      New_Line (C);
+
+      --  Defer hr's bottom margin so it collapses with the next
+      --  sibling or propagates outward through a transparent parent.
+      Set_Pending (C, Margin_Edges.Bottom);
+   end Add_Horizontal_Rule;
+
+   procedure Add_Breakable_Word
+     (C            : in out Layout_Context;
+      Prefix, Word : String;
+      Href         : String;
+      Style        : Resolved_Style)
+   is
+      Self : Html_View renames C.View.all;
+      Root_Font_Px : Pixel_Type renames C.Root_Font_Px;
+      Content : Rectangle renames C.Content;
+      Flow : Flow_State renames C.Flow;
+      X : Pixel_Type renames C.Flow.X;
+      --  The last bytes of the pieces it may end with, its end last,
+      --  found once: each piece starts after one of them.
+      Ends  : Node_Index_Vectors.Vector;
+      First : Integer := Word'First;
+      Start : Positive;
+      Lead  : Boolean := True;
+      B     : Natural := Adi.Line_Breaks.Next_Break (Word, Word'First);
+   begin
+      while B /= 0 loop
+         Ends.Append (B);
+         B := Adi.Line_Breaks.Next_Break (Word (B + 1 .. Word'Last), B + 1);
+      end loop;
+      Ends.Append (Word'Last);
+      Start := Ends.First_Index;
+
+      while First <= Word'Last loop
+         declare
+            Head : constant String := (if Lead then Prefix else "");
+            Room : constant Pixel_Type := Line_End (C) - X;
+            Last : constant Positive := Ends.Last_Index;
+
+            function Fits (Index : Positive) return Boolean is
+              (Measure_Text
+                 (Style, Joined (Head, Word (First .. Ends (Index))), Self.Content_Scale,
+                  Root_Font_Px, Content.Width, Content.Height).Width <= Room);
+
+            --  The longest piece that fits, else the shortest: pieces
+            --  of twice the length are tried until one does not fit,
+            --  then the gap is halved, so a piece costs measurements of
+            --  about its own length rather than the rest of the word.
+            Good  : Natural := 0;
+            Bad   : Positive := Last + 1;
+            Probe : Positive := Start;
+            Step  : Positive := 1;
+            Pick  : Positive := Start;
+            Lo, Hi : Natural;
+         begin
+            loop
+               if Fits (Probe) then
+                  Good := Probe;
+                  exit when Probe = Last;
+                  Probe := Natural'Min (Last, Probe + Step);
+                  Step := Step * 2;
+               else
+                  Bad := Probe;
+                  exit;
+               end if;
+            end loop;
+            if Good /= 0 then
+               Pick := Good;
+               Lo := Good + 1;
+               Hi := Bad - 1;
+               while Lo <= Hi loop
+                  declare
+                     Mid : constant Positive := (Lo + Hi) / 2;
+                  begin
+                     if Fits (Mid) then
+                        Pick := Mid;
+                        Lo := Mid + 1;
+                     else
+                        Hi := Mid - 1;
+                     end if;
+                  end;
+               end loop;
+            end if;
+
+            Add_Text_Run
+              (C, Joined (Head, Word (First .. Ends (Pick))), Href, Style,
+               Space_Break => Head'Length > 0 and then Flow.Space_Breaks,
+               Source      => First,
+               Lead        => Head'Length);
+            First := Ends (Pick) + 1;
+            Start := Pick + 1;
+            Lead := False;
+         end;
+      end loop;
+   end Add_Breakable_Word;
+
+   procedure Process_Collapsed_Text
+     (C     : in out Layout_Context;
+      Text  : String;
+      Href  : String;
+      Style : Resolved_Style)
+   is
+      Flow : Flow_State renames C.Flow;
+      Bidi_Source : Natural renames C.Bidi_Source;
+      X : Pixel_Type renames C.Flow.X;
+      Pending_Space : Boolean renames C.Flow.Pending_Space;
+      Start : Integer := Text'First;
+      Stop  : Integer := Text'First;
+   begin
+      while Start <= Text'Last loop
+         if Is_Whitespace (Text (Start)) then
+            --  Only latch a pending space when there is real preceding
+            --  inline content. Inter-block indentation/newlines must not
+            --  set this flag, otherwise block-enter would call New_Line (C)
+            --  and bump Y by a line height for nothing.
+            if Has_Line_Content (C) and then not Flow.Ends_In_Space then
+               if not Pending_Space and then Flow.Bidi_Block then
+                  declare
+                     Para : Bidi_Level;
+                     Lv   : constant Integer := Stored_Level (C, Bidi_Source, Start, Para);
+                  begin
+                     Flow.Space_Level :=
+                       (if Lv >= 0 then Bidi_Level (Lv) else Flow.Bidi_Para);
+                  end;
+               end if;
+               Pending_Space := True;
+               Flow.Space_Breaks := Wrap_Allowed (Style);
+            end if;
+            Start := Start + 1;
+         else
+            Stop := Start;
+            while Stop <= Text'Last and then not Is_Whitespace (Text (Stop)) loop
+               Stop := Stop + 1;
+            end loop;
+
+            declare
+               Prefix : constant String :=
+                 (if Pending_Space and then X > Line_Start (C) then " " else "");
+               Word : String renames Text (Start .. Stop - 1);
+            begin
+               if Wrap_Allowed (Style) and then Adi.Line_Breaks.Has_Break (Word) then
+                  Add_Breakable_Word (C, Prefix, Word, Href, Style);
+               else
+                  Add_Text_Run
+                    (C, Joined (Prefix, Word), Href, Style,
+                     Space_Break => Prefix'Length > 0 and then Flow.Space_Breaks,
+                     Source      => Word'First,
+                     Lead        => Prefix'Length);
+               end if;
+            end;
+
+            Pending_Space := False;
+            Start := Stop;
+         end if;
+      end loop;
+   end Process_Collapsed_Text;
+
+   procedure Forced_Break (C : in out Layout_Context) is
+      Flow : Flow_State renames C.Flow;
+   begin
+      Flush_Pending_Margin (C);
+      if not Flow.Pending_Markers.Is_Empty then
+         Place_Pending_Markers (C);
+      end if;
+      New_Line (C);
+   end Forced_Break;
+
+   procedure Process_Pre_Text
+     (C     : in out Layout_Context;
+      Text  : String;
+      Href  : String;
+      Style : Resolved_Style)
+   is
+      Pending_Space : Boolean renames C.Flow.Pending_Space;
+      Buffer : Unbounded_String := Null_Unbounded_String;
+      --  Where Buffer starts in Text, 0 once a dropped CR breaks it.
+      Buffer_At : Natural := 0;
+   begin
+      for I in Text'Range loop
+         declare
+            C : constant Character := Text (I);
+         begin
+            if C = ASCII.CR then
+               if Length (Buffer) > 0 then
+                  Buffer_At := 0;
+               end if;
+            elsif C = ASCII.LF then
+               if Length (Buffer) > 0 then
+                  Add_Text_Run (Process_Pre_Text.C, To_String (Buffer), Href, Style, Source => Buffer_At);
+                  Buffer := Null_Unbounded_String;
+               end if;
+               --  A rendered newline is real content, like <br>.
+               Forced_Break (Process_Pre_Text.C);
+            else
+               if Length (Buffer) = 0 then
+                  Buffer_At := I;
+               end if;
+               Append (Buffer, C);
+            end if;
+         end;
+      end loop;
+
+      if Length (Buffer) > 0 then
+         Add_Text_Run (C, To_String (Buffer), Href, Style, Source => Buffer_At);
+      end if;
+
+      Pending_Space := False;
+   end Process_Pre_Text;
+
+   procedure Process_Pre_Line_Text
+     (C     : in out Layout_Context;
+      Text  : String;
+      Href  : String;
+      Style : Resolved_Style)
+   is
+      Pending_Space : Boolean renames C.Flow.Pending_Space;
+      Segment_Start : Integer := Text'First;
+      I             : Integer := Text'First;
+   begin
+      while I <= Text'Last loop
+         if Text (I) = ASCII.LF or else Text (I) = ASCII.CR then
+            if I > Segment_Start then
+               Process_Collapsed_Text (C, Text (Segment_Start .. I - 1), Href, Style);
+            end if;
+
+            --  A rendered newline is real content, like <br>.
+            Forced_Break (C);
+            Pending_Space := False;
+
+            if Text (I) = ASCII.CR and then I < Text'Last and then Text (I + 1) = ASCII.LF then
+               I := I + 1;
+            end if;
+            Segment_Start := I + 1;
+         end if;
+
+         I := I + 1;
+      end loop;
+
+      if Segment_Start <= Text'Last then
+         Process_Collapsed_Text (C, Text (Segment_Start .. Text'Last), Href, Style);
+      end if;
+   end Process_Pre_Line_Text;
+
+   procedure Place_Markers_At_Top (C : in out Layout_Context) is
+      Flow : Flow_State renames C.Flow;
+      X : Pixel_Type renames C.Flow.X;
+      Line_Base_H : Pixel_Type renames C.Flow.Line_Base_H;
+      Line_Base_Ascent : Pixel_Type renames C.Flow.Line_Base_Ascent;
+      Line_Base_Descent : Pixel_Type renames C.Flow.Line_Base_Descent;
+      Current_Line_H : Pixel_Type renames C.Flow.Current_Line_H;
+      Current_Line_Ascent : Pixel_Type renames C.Flow.Current_Line_Ascent;
+      Current_Line_Descent : Pixel_Type renames C.Flow.Current_Line_Descent;
+      Line_Runs : Line_Run_Vectors.Vector renames C.Flow.Line_Runs;
+   begin
+      if Flow.Pending_Markers.Is_Empty then
+         return;
+      end if;
+      Place_Pending_Markers (C);
+      Finalize_Line (C);
+      Line_Runs.Clear;
+      X := Line_Start (C);
+      Current_Line_H := Line_Base_H;
+      Current_Line_Ascent := Line_Base_Ascent;
+      Current_Line_Descent := Line_Base_Descent;
+   end Place_Markers_At_Top;
 
 end Adi.Widget.Html_View.Lines;

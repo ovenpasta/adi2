@@ -7,7 +7,7 @@
   <callback name="On_Reload"  type="Adi.Widget.Button.Click_Callback"/>
   <callback name="On_Go"      type="Adi.Widget.Button.Click_Callback"/>
 
-  <window title="Adi Browser" width="1024dp" height="720dp">
+  <window title="Adi Browser" width="1280dp" height="720dp">
     <box class="page">
       <box class="toolbar">
         <button id="Back_Button" text="" icon="icons.svg?id=back" class="nav" on-clicked="On_Back"/>

@@ -69,6 +69,92 @@ begin
    Expect ("(min-aspect-ratio: 4/3)", Wide, True);
    Expect ("(min-aspect-ratio: 4/3)", Narrow, False);
 
+   Section ("math functions");
+   Expect ("(max-width: calc(1120px - 1px))", Wide, False);
+   Expect ("(max-width: calc(1120px - 1px))", Narrow, True);
+   Expect ("(min-width:calc(1120px - 1px))", Wide, True);
+   Expect ("(MIN-WIDTH: CALC(70EM + 20PX))", Wide, True);
+   Expect ("(min-width: calc(70em + 81px))", Wide, False);
+   Expect ("(max-width: min(1300px, 70rem))", Wide, False);
+   Expect ("(max-width: min(1300px, 70rem))", Narrow, True);
+   Expect ("(min-width: max(300px, 10em))", Narrow, True);
+   Expect ("(min-width: max(300px, 30em))", Narrow, False);
+   Expect ("(min-width: clamp(500px, 50em, 1000px))", Wide, True);
+   Expect ("(min-width: clamp(500px, 50em, 1000px))", Narrow, False);
+   Expect ("(max-width: calc(min(100em, 1300px) - max(1px, calc(0.5em - 7px))))", Wide, True);
+   Expect ("(max-width: calc(min(100em, 1300px) - max(1px, calc(0.5em - 7px)) - 100px))", Wide, False);
+   Expect ("(max-width: calc(2 * 300px))", Narrow, True);
+   Expect ("(max-width: calc(1200px / 3))", Narrow, True);
+   Expect ("(width <= calc(1200px + 0.5em))", Wide, True);
+   Expect ("(calc(300px + 1em) < width < calc(50em))", Narrow, True);
+   Expect ("(calc(300px + 1em) < width < calc(50em))", Wide, False);
+   Expect ("screen and (max-width: calc(500px)), print", Narrow, True);
+   --  A percentage is of nothing in a query; other units are not read.
+   Expect ("(max-width: calc(100% - 1px))", Narrow, False);
+   Expect ("(min-width: calc(100% - 1px))", Wide, False);
+   Expect ("(max-width: min(100%, 2000px))", Narrow, False);
+   Expect ("(min-width: calc(10vw))", Wide, False);
+   Expect ("(max-width: calc(10vw))", Wide, False);
+   --  What calc() refuses.
+   Expect ("(max-width: calc(2))", Narrow, False);
+   Expect ("(max-width: calc(5px * 2px))", Narrow, False);
+   Expect ("(max-width: calc(5px / 0))", Narrow, False);
+   Expect ("(max-width: calc(500px +))", Narrow, False);
+   Expect ("(max-width: calc(500px)", Narrow, False);
+   Expect ("(max-width: calc(500px) 1px)", Narrow, False);
+   Expect ("(max-width: frobnicate(500px))", Narrow, False);
+
+   Section ("values");
+   --  Numbers are CSS numbers.
+   Expect ("(min-width: 1e3px)", Wide, True);
+   Expect ("(min-width: 1e3px)", Narrow, False);
+   Expect ("(max-width: 4.5E2px)", Narrow, True);
+   Expect ("(max-width: 25e-1em)", Narrow, False);
+   Expect ("(min-width: +.5em)", Narrow, True);
+   Expect ("(min-width: 5.px)", Wide, False);
+   Expect ("(min-width: 2 px)", Wide, False);
+   --  A length is 0 without a unit; another number wants one.
+   Expect ("(min-width: 0)", Wide, True);
+   Expect ("(max-width: 0)", Wide, False);
+   Expect ("(min-width: 1e3)", Wide, False);
+   --  A value of the feature's type, and no other.
+   Expect ("(min-width: 2dppx)", Wide, False);
+   Expect ("(min-resolution: 2px)", Narrow, False);
+   Expect ("(min-resolution: 1e0x)", Narrow, True);
+   Expect ("(-webkit-min-device-pixel-ratio: 2dppx)", Narrow, False);
+   Expect ("(min-aspect-ratio: 4/3px)", Wide, False);
+   Expect ("(min-aspect-ratio: 1.2)", Wide, True);
+   Expect ("(max-aspect-ratio: 16 / 9)", Wide, True);
+   Expect ("(min-aspect-ratio: -4/3)", Narrow, False);
+   Expect ("(max-aspect-ratio: -4/3)", Wide, False);
+   Expect ("(width < 2dppx)", Wide, False);
+   Expect ("(resolution >= 2x)", Narrow, True);
+   Expect ("(1x <= resolution)", Narrow, True);
+   Expect ("(width < height)", Narrow, False);
+   Expect ("(max-resolution: infinite)", Wide, True);
+   Expect ("(min-resolution: infinite)", Wide, False);
+   --  A negative length or resolution is valid and compares as it is
+   --  (Media Queries 4, 2.4.3).
+   Expect ("(min-width: -100px)", Wide, True);
+   Expect ("(max-width: -1px)", Narrow, False);
+   Expect ("(width > -5px)", Narrow, True);
+   Expect ("(-100px < width)", Narrow, True);
+   Expect ("(width <= -5px)", Narrow, False);
+   Expect ("(min-width: calc(-100px))", Narrow, True);
+   Expect ("(max-width: calc(100px - 200px))", Wide, False);
+   Expect ("(max-resolution: -1dppx)", Narrow, False);
+   Expect ("(min-resolution: -300dpi)", Narrow, True);
+   --  Math functions of resolutions.
+   Expect ("(min-resolution: calc(1dppx + 96dpi))", Narrow, True);
+   Expect ("(min-resolution: calc(1dppx + 96dpi))", Wide, False);
+   Expect ("(min-resolution: max(1x, 150dpi))", Narrow, True);
+   Expect ("(max-resolution: clamp(1dppx, 2.54dpcm, 3x))", Wide, True);
+   Expect ("(min-resolution: calc(1dppx + 1px))", Narrow, False);
+   Expect ("(min-width: calc(1dppx))", Wide, False);
+   Expect ("(min-resolution: calc(2dppx - 1))", Narrow, False);
+   Expect ("(min-resolution: calc(50%))", Narrow, False);
+   Expect ("(min-aspect-ratio: calc(4 / 3))", Wide, False);
+
    Section ("types and logic");
    Expect ("screen", Wide, True);
    Expect ("all", Wide, True);
@@ -260,6 +346,14 @@ begin
               "a viewport that gives the same answers gives the same string");
    end;
 
+   Expect_Sheet ("@media (max-width:calc(1120px - 1px)){a{b:c}}d{e:f}", Narrow,
+                 "a{b:c}d{e:f}", "a block whose calc() query holds gives up its rules");
+   Expect_Sheet ("@media (max-width:calc(1120px - 1px)){a{b:c}}d{e:f}", Wide,
+                 "d{e:f}", "one whose does not is dropped");
+   Assert (Answers (Queries ("@media (min-width: calc(30em - 1px)){}"), Narrow) = "0"
+           and then Answers (Queries ("@media (min-width: calc(30em - 1px)){}"), Wide) = "1",
+           "a calc() query's answer changes with the viewport");
+
    Section ("hostile input");
    Expect_Sheet (Nest ("@media all{", "a{b:c}", "}", Max_Nesting), Wide, "a{b:c}",
                  "blocks nested to the limit are kept");
@@ -274,6 +368,21 @@ begin
    Expect (Nest ("(", "(min-width: 1px)", ")", Max_Nesting), Wide, False);
    Assert (not Matches (Nest ("(", "(min-width: 1px)", ")", 1_000_000), Wide),
            "a million parentheses deep does not hold");
+   --  A math function's parentheses count with the query's.
+   Expect ("(min-width: " & Nest ("calc(", "1px", ")", Max_Nesting - 1) & ")", Wide, True);
+   Expect ("(min-width: " & Nest ("calc(", "1px", ")", Max_Nesting) & ")", Wide, False);
+   Expect (Nest ("(", "(min-width: calc(1px))", ")", Max_Nesting - 2), Wide, True);
+   Expect (Nest ("(", "(min-width: calc(1px))", ")", Max_Nesting - 1), Wide, False);
+   Expect ("(min-width: calc(" & Nest ("(", "1px", ")", Max_Nesting - 2) & "))", Wide, True);
+   Expect ("(min-width: calc(" & Nest ("(", "1px", ")", Max_Nesting - 1) & "))", Wide, False);
+   Assert (not Matches (Nest ("(min-width: calc(", "1px", "))", 1_000_000), Wide),
+           "a million calc() deep does not hold");
+   Assert (not Matches (Run ("(min-width: calc(", "1px + ", 1_000_000, "1px))"), Wide),
+           "nor a million terms");
+   Assert (not Matches (Run ("(min-width: calc(", "(", 1_000_000, "1px))"), Wide),
+           "nor a million unclosed parentheses in one");
+   Assert (not Matches (Run ("(min-width: calc(1", "0", 4_000_000, "px))"), Wide),
+           "nor a number four million digits long");
    Expect ("(min-aspect-ratio: 4/3)", Wide, True);
    --  Read as 4/3 or as 4/(3/1), it would hold at 1200 by 800.
    Assert (not Matches ("(min-aspect-ratio: 4/3/1)", Wide),

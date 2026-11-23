@@ -14,7 +14,11 @@ private with Ada.Containers.Indefinite_Vectors;
 --  The viewport is a screen of Width by Height CSS pixels at Ratio
 --  device pixels each, with a fine pointer that hovers, in light mode,
 --  without reduced motion or scripting. A feature not known here makes
---  its query false, as CSS has it.
+--  its query false, as CSS has it, and so does a value not of the
+--  feature's type. A length is px, em or rem (of the initial 16px) or
+--  0, a resolution dppx, x, dpi or dpcm, either possibly calc(), min(),
+--  max() or clamp() of its units, read by Adi.CSS_Calc; a percentage
+--  makes its query false.
 package Adi.CSS_Media is
 
    ----------------------------------------------------------------------
@@ -22,9 +26,10 @@ package Adi.CSS_Media is
    ----------------------------------------------------------------------
 
    --  @media, @supports and @layer blocks one inside another, and
-   --  parentheses one inside another in a media query or a supports
-   --  condition: a block past it is dropped, its queries not collected;
-   --  a query or a condition past it does not hold.
+   --  parentheses one inside another in a media query (a math
+   --  function's among them) or a supports condition: a block past it
+   --  is dropped, its queries not collected; a query or a condition
+   --  past it does not hold.
    Max_Nesting : constant := 16;
 
    type Viewport is record

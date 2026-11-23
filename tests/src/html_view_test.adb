@@ -4025,7 +4025,12 @@ procedure Html_View_Test is
             & "@supports (display: grid) { .sup { font-size: 40px; } }"
             & "@supports not (display: grid) { .nosup { font-size: 40px; } }"
             & "@supports (display: grid) { @media (max-width: 499px) { .supnarrow { font-size: 24px; } } }"
+            & "@media (min-width: min(500px, 40em)) { .calcwide { font-size: 32px; } }"
+            & "@media (max-width: calc(500px - 1px)) { .calcnarrow { font-size: 24px; } }"
+            & "@media (max-width: calc(100% + 1px)) { .calcpct { font-size: 40px; } }"
             & ".after { font-size: 20px; }</style>"
+            & "<p class='calcwide'>calcwide</p><p class='calcnarrow'>calcnarrow</p>"
+            & "<p class='calcpct'>calcpct</p>"
             & "<p class='wide'>wide</p><p class='narrow'>narrow</p>"
             & "<p class='print'>print</p><p class='sup'>sup</p><p class='nosup'>nosup</p>"
             & "<p class='supnarrow'>supnarrow</p><p class='after'>after</p>");
@@ -4037,11 +4042,17 @@ procedure Html_View_Test is
       Expect ("one that does not is dropped", Height_Of ("nosup"), 16.0);
       Expect ("a narrow block inside a supports block, wide", Height_Of ("supnarrow"), 16.0);
       Expect ("rules after dropped blocks still apply", Height_Of ("after"), 20.0);
+      Expect ("a min() query applies to a wide view", Height_Of ("calcwide"), 32.0);
+      Expect ("a calc() max-width one does not", Height_Of ("calcnarrow"), 16.0);
+      Expect ("a percentage in a query never holds", Height_Of ("calcpct"), 16.0);
 
       Size (400.0);
       Expect ("narrowed past the breakpoint, the wide rule goes", Height_Of ("wide"), 16.0);
       Expect ("and the narrow one comes", Height_Of ("narrow"), 24.0);
       Expect ("inside a supports block too", Height_Of ("supnarrow"), 24.0);
+      Expect ("the min() query goes", Height_Of ("calcwide"), 16.0);
+      Expect ("the calc() one comes", Height_Of ("calcnarrow"), 24.0);
+      Expect ("the percentage one still does not", Height_Of ("calcpct"), 16.0);
 
       Size (700.0);
       Expect ("widened again, back", Height_Of ("wide"), 32.0);

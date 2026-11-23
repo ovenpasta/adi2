@@ -71,6 +71,13 @@ package Adi.CSS_Parser is
    --  are not taken. Nothing is reported or counted.
    function Accepts (Name, Value : String) return Boolean;
 
+   --  A CSS <number> (CSS Syntax 3 4.3.12), the whole of S but for
+   --  blanks either side: an optional sign, digits with an optional
+   --  fraction or a fraction alone, and an optional exponent -- `.5`
+   --  and `1e3`, not `5.`, `1_0` or `16#A#`, which Float'Value would
+   --  take. A magnitude no Float holds is refused.
+   function Parse_Number (S : String; Value : out Float) return Boolean;
+
    type Stylesheet_Metadata is record
       Has_Root_Style     : Boolean := False;
       Root_Styles        : Adi.Widget.Part_Style_Array :=

@@ -236,6 +236,36 @@ begin
       end;
    end;
 
+   Section ("resolutions");
+   declare
+      procedure Resolves (Text : String; Want : Float) is
+         L  : Length_Value;
+         Ok : constant Boolean := Parse (Text, L, Resolutions);
+      begin
+         Assert (Ok and then L.Unit = Px and then Near (L.Amount, Want),
+                 Text & " is" & Want'Image & " dppx, got" & L.Amount'Image & " " & L.Unit'Image);
+      end Resolves;
+      procedure Not_A_Resolution (Text : String) is
+         L : Length_Value;
+      begin
+         Assert (not Parse (Text, L, Resolutions), Text & " is no resolution");
+      end Not_A_Resolution;
+   begin
+      Resolves ("calc(2dppx)", 2.0);
+      Resolves ("calc(1x + 96dpi)", 2.0);
+      Resolves ("calc(96dpcm)", 2.54);
+      Resolves ("min(3x, 96dpcm * 2)", 3.0);
+      Resolves ("min(3x, 2x)", 2.0);
+      Resolves ("clamp(1x, 1.5e0x, 2x)", 1.5);
+      Not_A_Resolution ("calc(1px)");
+      Not_A_Resolution ("calc(1x + 1em)");
+      Not_A_Resolution ("calc(50%)");
+      Not_A_Resolution ("calc(2)");
+      Not_A_Resolution ("calc(1dp)");
+      Refused ("calc(2dppx)");
+      Refused ("calc(1x)");
+   end;
+
    Section ("page-sized input");
    declare
       L : Length_Value;

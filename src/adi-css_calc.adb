@@ -445,7 +445,11 @@ package body Adi.CSS_Calc is
    --  Reading
    ---------------------------------------------------------------------
 
-   function Parse (Text : String; L : out Length_Value) return Boolean is
+   function Parse
+     (Text : String;
+      L    : out Length_Value;
+      Kind : Dimension_Kind := Lengths) return Boolean
+   is
       S : constant String :=
         Ada.Characters.Handling.To_Lower (Ada.Strings.Fixed.Trim (Text, Ada.Strings.Both));
       P     : Positive := S'First;
@@ -547,6 +551,16 @@ package body Adi.CSS_Calc is
             when Constraint_Error =>
                raise Refused;
          end;
+
+         if Kind = Resolutions then
+            if Takes ("dppx") or else Takes ("x") then return +Px (Value);
+            elsif Takes ("dpi") then return +Px (Value / 96.0);
+            elsif Takes ("dpcm") then return +Px (Value * 2.54 / 96.0);
+            elsif not At_End and then S (P) in 'a' .. 'z' | '%' then
+               raise Refused;
+            end if;
+            return Num (Value);
+         end if;
 
          if not At_End and then S (P) = '%' then
             P := P + 1;

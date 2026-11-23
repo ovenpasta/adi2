@@ -552,10 +552,6 @@ package body Adi.CSS_Parser is
       return To_String (Result);
    end Strip_Comments;
 
-   --  A CSS <number> (CSS Syntax 3 §4.3.12): an optional sign, digits
-   --  with an optional fraction or a fraction alone, and an optional
-   --  exponent -- `.5` and `1e3`, not `5.`, `1_0` or `16#A#`, which
-   --  Float'Value would take. A magnitude no Float holds is refused.
    function Parse_Number (S : String; Value : out Float) return Boolean is
       T          : constant String := Trimmed (S);
       P          : Positive := T'First;

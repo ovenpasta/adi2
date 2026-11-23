@@ -72,7 +72,15 @@ package Adi.CSS_Calc is
    --  clamp(...), built as Expr builds it. False for anything else, for
    --  what Expr refuses, past Max_Expression_Depth levels of nesting,
    --  and once the table is full.
-   function Parse (Text : String; L : out Length_Value) return Boolean;
+   --  The dimensions Parse reads: lengths and percentages, or
+   --  resolutions (dppx, x, dpi, dpcm), which come back as a length in
+   --  px whose amount is dppx.
+   type Dimension_Kind is (Lengths, Resolutions);
+
+   function Parse
+     (Text : String;
+      L    : out Length_Value;
+      Kind : Dimension_Kind := Lengths) return Boolean;
 
    ---------------------------------------------------------------------
    --  Using

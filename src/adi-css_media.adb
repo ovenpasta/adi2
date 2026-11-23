@@ -7,7 +7,9 @@ with Ada.Characters.Handling;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 
+with Adi.CSS_Calc;
 with Adi.CSS_Parser;
+with Adi.CSS_Styles;
 with Adi.HTML_Selectors;
 
 package body Adi.CSS_Media is
@@ -25,84 +27,158 @@ package body Adi.CSS_Media is
    --  Queries
    ---------------------------------------------------------------------------
 
-   --  A length or number in CSS pixels, or dppx for a resolution; False
-   --  for anything else. em and rem are of the initial 16px.
-   function Number (Text : String; Value : out Float) return Boolean is
-      T : constant String := Lower (Trim (Text));
-      K : Natural := T'First;
+   --  The initial font size, which em and rem are of in a query (Media
+   --  Queries 4, 1.3).
+   Initial_Font_Px : constant := 16.0;
+
+   --  What a feature's value is (Media Queries 4, 4-6): a length, a
+   --  resolution, a ratio, or a plain number.
+   type Value_Type is (Length_Type, Resolution_Type, Ratio_Type, Number_Type);
+
+   function Type_Of (Name : String) return Value_Type is
+     (if Name in "width" | "height" then Length_Type
+      elsif Name = "resolution" then Resolution_Type
+      elsif Name = "aspect-ratio" then Ratio_Type
+      else Number_Type);
+
+   --  calc(), min(), max() or clamp() of lengths in CSS pixels, or of
+   --  resolutions in dppx (CSS Values 4, 10), within Depth parentheses
+   --  already open. False for a ratio or a number, for a percentage,
+   --  which a query has nothing to take of, for a length unit other
+   --  than px, em and rem, for a dimension of the other type, for what
+   --  Adi.CSS_Calc.Parse refuses, and for parentheses past Max_Nesting
+   --  with Depth.
+   function Math_Value
+     (T : String; Kind : Value_Type; Depth : Natural; Value : out Float) return Boolean
+   is
+      Open, Deepest : Natural := 0;
+      L     : Adi.CSS_Styles.Length_Value;
+      Other : Boolean := False;
+
+      --  A resolution comes back in px, its amount in dppx.
+      function Leaf (Part : Adi.CSS_Styles.Length_Value) return Float is
+      begin
+         case Part.Unit is
+            when Adi.CSS_Styles.Px =>
+               return Part.Amount;
+            when Adi.CSS_Styles.Em | Adi.CSS_Styles.Root_Em =>
+               return Part.Amount * Initial_Font_Px;
+            when others =>
+               Other := True;
+               return 0.0;
+         end case;
+      end Leaf;
    begin
       Value := 0.0;
-      while K <= T'Last and then T (K) in '0' .. '9' | '.' | '-' | '+' loop
-         K := K + 1;
+      if Kind not in Length_Type | Resolution_Type then
+         return False;
+      end if;
+      for C of T loop
+         if C = '(' then
+            Open := Open + 1;
+            Deepest := Natural'Max (Deepest, Open);
+         elsif C = ')' and then Open > 0 then
+            Open := Open - 1;
+         end if;
       end loop;
-      if K = T'First then
+      if Depth + Deepest > Max_Nesting
+        or else not Adi.CSS_Calc.Parse
+                      (T, L, (if Kind = Length_Type then Adi.CSS_Calc.Lengths
+                              else Adi.CSS_Calc.Resolutions))
+        or else Adi.CSS_Calc.Has_Percent (L)
+      then
          return False;
       end if;
       declare
-         Unit : constant String := Trim (T (K .. T'Last));
-         N    : Float;
+         Result : constant Float := Adi.CSS_Calc.Evaluate (L, Leaf'Access);
       begin
-         --  A ratio is two numbers, a / b: 4/3/1 is invalid.
-         if Ada.Strings.Fixed.Index (Unit, "/") = Unit'First then
+         if Other or else not Result'Valid then
+            return False;
+         end if;
+         Value := Result;
+         return True;
+      end;
+   end Math_Value;
+
+   --  A value of type Kind, as a number: a length in CSS pixels (px, em
+   --  and rem, of the initial font size; 0 without a unit), a resolution
+   --  in dppx (dppx, x, dpi, dpcm; infinite), a ratio a / b or a single
+   --  number, each number not negative, or a number. Numbers are CSS
+   --  numbers (Adi.CSS_Parser.Parse_Number), exponents and all; a
+   --  negative length or resolution is valid and compares as it is
+   --  (Media Queries 4, 2.4.3). False for anything else, a unit of the
+   --  other type among it. Depth is the parentheses open around it,
+   --  which a math function's own count against Max_Nesting with.
+   function Number
+     (Text : String; Kind : Value_Type; Value : out Float; Depth : Natural := 0) return Boolean
+   is
+      T : constant String := Lower (Trim (Text));
+      N : Float;
+
+      --  T is a number then Suffix, at Scale to the type's unit.
+      function Unit (Suffix : String; Scale : Float) return Boolean is
+      begin
+         if T'Length > Suffix'Length
+           and then T (T'Last - Suffix'Length + 1 .. T'Last) = Suffix
+           and then not Is_Space (T (T'Last - Suffix'Length))
+           and then Adi.CSS_Parser.Parse_Number (T (T'First .. T'Last - Suffix'Length), N)
+           and then Float'(N * Scale)'Valid
+         then
+            Value := N * Scale;
+            return True;
+         end if;
+         return False;
+      end Unit;
+   begin
+      Value := 0.0;
+      if Adi.CSS_Calc.Is_Math_Function (T) then
+         return Math_Value (T, Kind, Depth, Value);
+      end if;
+      case Kind is
+         when Length_Type =>
+            if Adi.CSS_Parser.Parse_Number (T, N) then
+               return N = 0.0;
+            end if;
+            return Unit ("px", 1.0) or else Unit ("rem", Initial_Font_Px)
+              or else Unit ("em", Initial_Font_Px);
+         when Resolution_Type =>
+            if T = "infinite" then
+               Value := Float'Last;
+               return True;
+            end if;
+            return Unit ("dppx", 1.0) or else Unit ("x", 1.0)
+              or else Unit ("dpi", 1.0 / 96.0) or else Unit ("dpcm", 2.54 / 96.0);
+         when Number_Type =>
+            if Adi.CSS_Parser.Parse_Number (T, N) then
+               Value := N;
+               return True;
+            end if;
+            return False;
+         when Ratio_Type =>
             declare
-               D : Float;
+               Slash : constant Natural := Ada.Strings.Fixed.Index (T, "/");
+               D     : Float := 1.0;
             begin
-               N := Float'Value (T (T'First .. K - 1));
-               if not N'Valid
-                 or else Ada.Strings.Fixed.Index (Unit (Unit'First + 1 .. Unit'Last), "/") > 0
-                 or else not Number (Unit (Unit'First + 1 .. Unit'Last), D)
+               if Slash = 0 then
+                  if not Adi.CSS_Parser.Parse_Number (T, N) then
+                     return False;
+                  end if;
+               elsif not Adi.CSS_Parser.Parse_Number (T (T'First .. Slash - 1), N)
+                 or else not Adi.CSS_Parser.Parse_Number (T (Slash + 1 .. T'Last), D)
                  or else D = 0.0
                then
                   return False;
                end if;
-               declare
-                  Ratio : constant Float := N / D;
-               begin
-                  if Ratio'Valid then
-                     Value := Ratio;
-                  end if;
-                  return Ratio'Valid;
-               end;
+               if N < 0.0 or else D < 0.0 or else not Float'(N / D)'Valid then
+                  return False;
+               end if;
+               Value := N / D;
+               return True;
             end;
-         end if;
-         declare
-            --  Float'Value wants digits on both sides of a point.
-            Image : Unbounded_String := To_Unbounded_String (T (T'First .. K - 1));
-         begin
-            if T (T'First) = '.' then
-               Insert (Image, 1, "0");
-            end if;
-            if T (K - 1) = '.' then
-               Append (Image, '0');
-            end if;
-            N := Float'Value (To_String (Image));
-         end;
-         --  Float'Value reads too many digits as infinite.
-         if not N'Valid then
-            return False;
-         end if;
-         declare
-            Scaled : Float;
-         begin
-            if Unit in "" | "px" | "dppx" | "x" then
-               Scaled := N;
-            elsif Unit in "em" | "rem" then
-               Scaled := N * 16.0;
-            elsif Unit = "dpi" then
-               Scaled := N / 96.0;
-            elsif Unit = "dpcm" then
-               Scaled := N * 2.54 / 96.0;
-            else
-               return False;
-            end if;
-            if Scaled'Valid then
-               Value := Scaled;
-            end if;
-            return Scaled'Valid;
-         end;
-      end;
+      end case;
    exception
       when Constraint_Error =>
+         Value := 0.0;
          return False;
    end Number;
 
@@ -129,8 +205,9 @@ package body Adi.CSS_Media is
       return True;
    end Value_Of;
 
-   --  One "name: value", "name", or range "name op value".
-   function Feature (Text : String; View : Viewport) return Boolean is
+   --  One "name: value", "name", or range "name op value", inside Depth
+   --  parentheses.
+   function Feature (Text : String; View : Viewport; Depth : Natural) return Boolean is
       T     : constant String := Lower (Trim (Text));
       Colon : constant Natural := Ada.Strings.Fixed.Index (T, ":");
    begin
@@ -173,7 +250,9 @@ package body Adi.CSS_Media is
                return Value = "browser";
             elsif Name = "update" then
                return Value = "fast";
-            elsif not Value_Of (Base, View, Have) or else not Number (Value, Want) then
+            elsif not Value_Of (Base, View, Have)
+              or else not Number (Value, Type_Of (Base), Want, Depth)
+            then
                return False;
             elsif Name (Name'First .. Name'First + 2) = "min"
               or else (Name'Length > 12 and then Name (Name'First + 8 .. Name'First + 10) = "min")
@@ -196,6 +275,7 @@ package body Adi.CSS_Media is
                --  Split into up to three operands around the operators.
                Ops   : array (1 .. 2) of Unbounded_String;
                Parts : array (1 .. 3) of Unbounded_String;
+               Probe : Float;
                N     : Natural := 1;
                I     : Natural := T'First;
             begin
@@ -221,12 +301,25 @@ package body Adi.CSS_Media is
                end loop;
 
                declare
+                  --  The feature: the middle of three operands, or one of
+                  --  two; the others are values of its type.
+                  Name : constant String :=
+                    (if N = 3 then Trim (To_String (Parts (2)))
+                     elsif N = 2 and then Value_Of (Trim (To_String (Parts (1))), View, Probe)
+                     then Trim (To_String (Parts (1)))
+                     else Trim (To_String (Parts (2))));
+
+                  function Operand (Text : String; Value : out Float) return Boolean is
+                    (if Trim (Text) = Name then Value_Of (Name, View, Value)
+                     else Number (Text, Type_Of (Name), Value, Depth));
+
                   function Holds (L, Op, R : String) return Boolean is
                      A, B : Float;
-                     LN : constant Boolean := Number (L, A) or else Value_Of (Trim (L), View, A);
-                     RN : constant Boolean := Number (R, B) or else Value_Of (Trim (R), View, B);
+                     LN : constant Boolean := Operand (L, A);
+                     RN : constant Boolean := Operand (R, B);
                   begin
-                     if not (LN and then RN) then
+                     --  One side is the feature, and only one.
+                     if not (LN and then RN) or else (Trim (L) = Name) = (Trim (R) = Name) then
                         return False;
                      end if;
                      return (if Op = "<" then A < B elsif Op = "<=" then A <= B
@@ -317,7 +410,7 @@ package body Adi.CSS_Media is
                                  or else (Inner'Length > 4
                                           and then Lower (Inner (Inner'First .. Inner'First + 3)) = "not "))
                      then Condition (Inner, View, Depth + 1)
-                     else Feature (Inner, View));
+                     else Feature (Inner, View, Depth));
                end;
                I := I + 1;
                if Negate then

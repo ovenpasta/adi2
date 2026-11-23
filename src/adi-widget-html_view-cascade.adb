@@ -1216,8 +1216,9 @@ package body Adi.Widget.Html_View.Cascade is
       end if;
    end Copy_Node;
 
-   function With_Generated (Self : in out Html_View; Index : Positive) return Node is
-      N : Node;
+   --  Index's ::before and ::after, made once where their content is
+   --  text.
+   procedure Ensure_Pseudo (Self : in out Html_View; Index : Positive) is
       --  The pseudo-element rules matching it, searched for once.
       Hits : Rule_Index_Vectors.Vector;
 
@@ -1266,6 +1267,23 @@ package body Adi.Widget.Html_View.Cascade is
          end;
       end Make;
    begin
+      if not Self.Pseudo_Nodes.Contains (Index) then
+         declare
+            Pair : Pseudo_Pair;
+         begin
+            Hits := Matching_Rules (Self, Index, Self.Pseudo_Index);
+            Ensure_Cascade (Self, Index);
+            Pair.Before := Make (Adi.HTML_Selectors.Before, "::before");
+            Pair.After := Make (Adi.HTML_Selectors.After, "::after");
+            Self.Pseudo_Nodes.Insert (Index, Pair);
+         end;
+      end if;
+   end Ensure_Pseudo;
+
+   function With_Generated (Self : in out Html_View; Index : Positive) return Node is
+      N : Node;
+
+   begin
       Copy_Node (Self, Index, N);
       --  An svg is drawn as an image: it has no ::before or ::after.
       if N.Kind /= Element_Node or else N.Generated or else N.Namespace /= HTML_Namespace then
@@ -1288,17 +1306,7 @@ package body Adi.Widget.Html_View.Cascade is
       if not Self.Has_Pseudo_Rules then
          return N;
       end if;
-      if not Self.Pseudo_Nodes.Contains (Index) then
-         declare
-            Pair : Pseudo_Pair;
-         begin
-            Hits := Matching_Rules (Self, Index, Self.Pseudo_Index);
-            Ensure_Cascade (Self, Index);
-            Pair.Before := Make (Adi.HTML_Selectors.Before, "::before");
-            Pair.After := Make (Adi.HTML_Selectors.After, "::after");
-            Self.Pseudo_Nodes.Insert (Index, Pair);
-         end;
-      end if;
+      Ensure_Pseudo (Self, Index);
       declare
          Pair : constant Pseudo_Pair := Self.Pseudo_Nodes (Index);
       begin
@@ -1311,5 +1319,60 @@ package body Adi.Widget.Html_View.Cascade is
       end;
       return N;
    end With_Generated;
+
+   function Kids_Of (Self : in out Html_View; Index : Positive) return Kid_List is
+      L : Kid_List := (Element => Index, others => <>);
+   begin
+      declare
+         Held : Node renames Self.Nodes.Constant_Reference (Index).Element.all;
+      begin
+         if Held.Kind /= Element_Node then
+            return L;
+         elsif Held.Namespace /= HTML_Namespace then
+            L.Closed := True;
+            return L;
+         end if;
+         L.Own := Natural (Held.Children.Length);
+         if Held.Generated then
+            return L;
+         end if;
+      end;
+      if not Self.Details.Is_Empty then
+         declare
+            Position : constant Details_Maps.Cursor := Self.Details.Find (Index);
+         begin
+            if Details_Maps.Has_Element (Position)
+              and then not Details_Maps.Element (Position).Open
+            then
+               L.Closed := True;
+               L.Summary := Details_Maps.Element (Position).Summary;
+               L.Own := (if L.Summary /= 0 then 1 else 0);
+            end if;
+         end;
+      end if;
+      if Self.Has_Pseudo_Rules then
+         Ensure_Pseudo (Self, Index);
+         L.Before := Self.Pseudo_Nodes (Index).Before;
+         L.After := Self.Pseudo_Nodes (Index).After;
+      end if;
+      return L;
+   end Kids_Of;
+
+   function Kid_Count (L : Kid_List) return Natural is
+     ((if L.Before /= 0 then 1 else 0) + L.Own + (if L.After /= 0 then 1 else 0));
+
+   function Kid (Self : Html_View; L : Kid_List; K : Positive) return Natural is
+      J : constant Integer := K - (if L.Before /= 0 then 1 else 0);
+   begin
+      if J = 0 then
+         return L.Before;
+      elsif J > L.Own then
+         return L.After;
+      elsif L.Closed then
+         return L.Summary;
+      else
+         return Self.Nodes.Constant_Reference (L.Element).Children (J);
+      end if;
+   end Kid;
 
 end Adi.Widget.Html_View.Cascade;

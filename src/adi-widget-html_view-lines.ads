@@ -181,6 +181,23 @@ private package Adi.Widget.Html_View.Lines is
       Href  : String;
       Style : Resolved_Style);
 
+   --  The layout's path (Layout_Types.Path_Entry): State's children, of
+   --  Element, entered as Kind; the child the walk is at among them; and
+   --  State left, with what was entered after it. Out of line, so that
+   --  the walk's recursion keeps nothing of theirs in its frames.
+   procedure Push_Path
+     (C       : in out Layout_Context;
+      State   : Element_State_Access;
+      Element : Positive;
+      Kind    : Path_Kind)
+     with No_Inline;
+
+   procedure Path_At (C : in out Layout_Context; Kid : Positive)
+     with No_Inline;
+
+   procedure Pop_Path (C : in out Layout_Context; State : Element_State_Access)
+     with No_Inline;
+
    --  A flex or grid container lays out no lines of its own, so outside
    --  markers waiting for one go beside its top edge, on a line that
    --  is closed without moving down.

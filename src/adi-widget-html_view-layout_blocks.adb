@@ -267,6 +267,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
             Add_Text_Run (C, " ", Outer_Link, Outer_Style);
             Pending_Space := False;
             Flow.Ends_In_Space := True;
+            Flow.Break_Next := Flow.Space_Breaks;
          end if;
          X := X + Margin_Start;
       end if;
@@ -1108,6 +1109,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
          if Tag = "a" and then Pending_Space and then X > Line_Start (C) then
             Add_Text_Run (C, " ", "", Parent_Style);
             Pending_Space := False;
+            Flow.Break_Next := Flow.Space_Breaks;
          end if;
 
          --  An element of display: contents makes no box: its
@@ -1424,6 +1426,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       Mark_Isolate (C, Element, Closing => False);
       for K in 1 .. Natural (Parent.Children.Length) loop
          if Parent.Children.Element (K) > 0 then
+            Path_At (C, K);
             Layout_Node (C, Parent.Children.Element (K), Style, Link);
          end if;
       end loop;
@@ -1453,11 +1456,14 @@ package body Adi.Widget.Html_View.Layout_Blocks is
             null;
 
          when Step_Contents =>
+            Push_Path (C, E, Node_Index, Path_Contents);
             for K in 1 .. Natural (E.N.Children.Length) loop
                if E.N.Children.Element (K) > 0 then
+                  Path_At (C, K);
                   Layout_Node (C, E.N.Children.Element (K), E.Style, To_String (E.Link_Href));
                end if;
             end loop;
+            Pop_Path (C, E);
 
          when Step_Float =>
             Lay_Out_Float (C, Node_Index, E.N, E.Style, Parent_Style, Active_Link);
@@ -1479,18 +1485,23 @@ package body Adi.Widget.Html_View.Layout_Blocks is
             elsif E.Block_Flow and then E.N.Tag_Name = "table" then
                Layout_Table_Container (C, E.N, E.Style, To_String (E.Link_Href));
             elsif E.Block_Flow then
+               Push_Path (C, E, Node_Index, Path_Block);
                for K in 1 .. Natural (E.N.Children.Length) loop
                   if E.N.Children.Element (K) > 0 then
+                     Path_At (C, K);
                      Layout_Node (C, E.N.Children.Element (K), E.Style, To_String (E.Link_Href));
                   end if;
                end loop;
+               Pop_Path (C, E);
             else
+               Push_Path (C, E, Node_Index, Path_Inline);
                Layout_Inline_Element
                  (C, E.N, E.Style, Parent_Style, To_String (E.Link_Href), Active_Link,
                   Toggle => (if E.N.Tag_Name = "summary"
                                and then Details_Of_Summary (Self, Node_Index) /= 0
                              then Node_Index else 0),
                   Element => Node_Index);
+               Pop_Path (C, E);
             end if;
 
             if E.Block_Flow then
@@ -1501,6 +1512,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       Free (E);
    exception
       when others =>
+         Pop_Path (C, E);
          Free (E);
          raise;
    end Layout_Node;

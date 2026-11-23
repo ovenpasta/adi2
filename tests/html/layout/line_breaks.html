@@ -1,0 +1,25 @@
+<style>
+  .hlist { width: 300px; }
+  .hlist ul { margin: 0; padding: 0; }
+  .hlist li { display: inline; }
+  .hlist li::after { content: "\a0 \00B7  "; font-weight: bold; }
+  .hlist li:last-child::after { content: none; }
+  .hlist a { white-space: nowrap; }
+  sup.reference { white-space: nowrap; }
+  .narrow { width: 220px; }
+  .box { white-space: nowrap; background-color: #dddddd; padding: 0 4px; }
+  .nw { white-space: nowrap; }
+</style>
+<div class="hlist"><ul><li><a href="#a">First link text</a></li> <li><a href="#b">Second longer link</a></li> <li><a href="#c">Rocky Mountain Bank v. Google</a></li> <li><a href="#d">Judgement of the Court</a></li></ul></div>
+<p style="width: 230px">Some words then glued word.<sup class="reference"><a href="#r44">[44]</a></sup><sup class="reference"><a href="#r45">[45]</a></sup><sup class="reference"><a href="#r46">[46]</a></sup> and more text.</p>
+<p class="narrow">Plain words <span style="white-space: nowrap">a nowrap span of words</span> after it.</p>
+<p class="narrow">Boxed <span class="box">a nowrap box of words</span> after.</p>
+<p class="narrow">Too long <span style="white-space: nowrap">a nowrap span much wider than its whole line</span> after.</p>
+<p class="narrow" dir="rtl">Words in rtl <span class="box">a nowrap box of words</span> end.</p>
+<p class="narrow">Words then <span class="nw">glued <span style="display: contents">through contents</span> text</span> after.</p>
+<p class="narrow">Words before a <span class="nw">short<br>and then a much longer nowrap tail</span> after.</p>
+<p class="narrow">Words then <span class="nw">nowrap <span style="float: right; width: 20px; height: 10px; background-color: #cccccc"></span>span of words</span> end.</p>
+<p class="narrow" style="position: relative">Words then <span class="nw">nowrap <span style="position: absolute; left: 0; top: 0">abs</span>span of words</span> end.</p>
+<p class="narrow">Latin words that run up into<b>漢字漢字漢字</b> more.</p>
+<p class="narrow">Some words written before <b>a</b>漢字漢字漢字漢字 more.</p>
+<p class="narrow">Words that end near the edge here<span></span><span></span> next.</p>

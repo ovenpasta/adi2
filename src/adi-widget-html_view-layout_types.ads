@@ -398,6 +398,9 @@ private package Adi.Widget.Html_View.Layout_Types is
       --  The pending space was written where lines may wrap: a line
       --  may break at it whatever follows it.
       Space_Breaks   : Boolean := True;
+      --  A space a line may break at was written as a run of its own,
+      --  ahead of an inline box: the next content may start a line.
+      Break_Next     : Boolean := False;
 
       --  The floats of the block formatting context being laid out.
       Floats         : Adi.HTML_Floats.Float_Area;
@@ -721,12 +724,31 @@ private package Adi.Widget.Html_View.Layout_Types is
       --  A table sized by its content, and its content's widths.
       Measure_Table     : Boolean := False;
       Fit_Min, Fit_Max  : Pixel_Type := -1.0;
+      --  Its entry in the layout's path while it is on it, else 0.
+      Path_Index        : Natural := 0;
    end record;
 
    type Element_State_Access is access Element_State;
 
    procedure Free is new Ada.Unchecked_Deallocation
      (Element_State, Element_State_Access);
+
+   --  An element whose children the layout is walking, and the child it
+   --  is at: what a line looks ahead through for the content glued to a
+   --  break opportunity (Lines). The content of an inline box goes on
+   --  past its end; that of a block ends with it; an element of display:
+   --  contents is passed through.
+   type Path_Kind is (Path_Inline, Path_Contents, Path_Block);
+
+   type Path_Entry is record
+      Kind    : Path_Kind := Path_Block;
+      State   : Element_State_Access;
+      Element : Positive := 1;
+      At_Kid  : Natural := 0;
+   end record;
+
+   package Path_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Path_Entry);
 
    --  Layout_Document's locals, on the heap so its frame stays small;
    --  each is described where Layout_Document renames it. Those it
@@ -784,6 +806,9 @@ private package Adi.Widget.Html_View.Layout_Types is
       Bidi_Store            : Level_Byte_Vectors.Vector;
       --  The text node being laid out, 0 for none.
       Bidi_Source           : Natural := 0;
+      --  The elements open around the content being laid out, innermost
+      --  last.
+      Path                  : Path_Vectors.Vector;
       --  An inside list marker is being added: one run at the paragraph's
       --  level, shaped as it is.
       Placing_Inside_Marker : Boolean := False;

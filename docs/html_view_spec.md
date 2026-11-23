@@ -349,6 +349,7 @@ The renderer implements CSS-style vertical margin collapsing:
   - Between CJK ideographs, kana and hangul (`Adi.Line_Breaks`), never before closing punctuation (`、。，）」` and the like), small kana or `ー`, nor after opening punctuation; a word holding them is cut at the last break that fits its line.
   - Between runs with different styles.
   - Around atomic inline objects (`img`, `svg`, `code` chunks when split is allowed by text wrapping).
+- A line breaks at an opportunity unless the word after it fits together with all that is glued to it up to the next one (CSS Text 3, section 5): `nowrap` text, inline elements and generated content with no space between them, and their edges; content out of flow is passed over. What fits no line still starts one there.
 - `br` always terminates current line and starts next line.
 
 ### Whitespace Normalization

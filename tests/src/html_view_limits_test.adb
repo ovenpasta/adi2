@@ -446,6 +446,35 @@ procedure Html_View_Limits_Test is
       New_Line;
    end Test_Document_Nodes;
 
+   --  The lookahead at a break opportunity reads what is glued to a word
+   --  once: 100,000 short glued pieces, then one word glued to 100,000
+   --  empty elements, each lay out in bounded time.
+   procedure Test_Glued_Content is
+      W : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+      Pieces : constant := 100_000;
+
+      procedure Time (What : String; Page : Unbounded_String) is
+         Started : constant Ada.Calendar.Time := Ada.Calendar.Clock;
+         Took    : Duration;
+      begin
+         Adi.Widget.Html_View.Set_HTML (W, To_String (Page));
+         Adi.Widget.Build_Items (+W);
+         Took := Ada.Calendar."-" (Ada.Calendar.Clock, Started);
+         Put_Line ("  " & What & Took'Image);
+         Assert (Adi.Widget.Html_View.Testing.Document_Item_Count (W) > 1, What & " lays out");
+         Assert (Took < 20.0, What & " in time:" & Took'Image);
+      end Time;
+   begin
+      Put_Line ("Test: glued content");
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
+      Time ("100,000 glued pieces",
+            "<p>" & Pieces * "a <b>x</b>" & "</p>");
+      Time ("a word glued to 100,000 empty elements",
+            "<p>first word" & Pieces * "<span></span>" & " last</p>");
+      New_Line;
+   end Test_Glued_Content;
+
 begin
    Start_Suite ("HTML view limits test");
    Test_Large_Documents;
@@ -453,5 +482,6 @@ begin
    Test_Table_Rows;
    Test_Tiny_Properties;
    Test_Document_Nodes;
+   Test_Glued_Content;
    Finish;
 end Html_View_Limits_Test;

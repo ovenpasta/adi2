@@ -4,6 +4,7 @@
 pragma Ada_2022;
 
 with Ada.Containers;
+with Ada.Unchecked_Deallocation;
 with Adi.Bidi;
 with Adi.Bidi.Algorithm;
 with Adi.Line_Breaks;
@@ -94,6 +95,52 @@ package body Adi.Widget.Html_View.Lines is
       Prefix, Word : String;
       Href         : String;
       Style        : Resolved_Style);
+
+   --  An element the lookahead of Glued_Width is inside: its children,
+   --  the style they take, the next of them, its end edges, and the one
+   --  it is inside. Each on the heap where it was made, so that a style
+   --  is read in place while further ones are made.
+   type Glue_Frame;
+   type Glue_Frame_Access is access Glue_Frame;
+   type Glue_Frame is record
+      Kids  : Kid_List;
+      Style : Resolved_Style;
+      Next  : Positive := 1;
+      End_W : Pixel_Type := 0.0;
+      Up    : Glue_Frame_Access;
+   end record;
+
+   procedure Free is new Ada.Unchecked_Deallocation (Glue_Frame, Glue_Frame_Access);
+
+   --  The widths an inline box's start and end edges take on a line.
+   procedure Inline_Edges
+     (C : Layout_Context; Style : Resolved_Style; Start_W, End_W : out Pixel_Type);
+
+   --  The width of the content glued to a break opportunity: Rest, the
+   --  text in Style after Word, the word at the opportunity, then what
+   --  follows Source, the text node holding it (0 for none), among the
+   --  children of the elements on the path, up to the next place a line
+   --  may break (CSS Text 3, 5): a space that wraps, where Line_Breaks
+   --  breaks between the characters either side of an element's edge, a
+   --  forced break, a block, an image, the end of the block. Content out
+   --  of flow takes none. Past Room, it stops there.
+   function Glued_Width
+     (C      : in out Layout_Context;
+      Word   : String;
+      Rest   : String;
+      Style  : Resolved_Style;
+      Source : Natural;
+      Room   : Pixel_Type) return Pixel_Type
+     with No_Inline;
+
+   --  The word Text (Start .. Stop - 1), at a break opportunity, with
+   --  what is glued to it, does not fit the rest of the line.
+   function Glued_Overflows
+     (C           : in out Layout_Context;
+      Text        : String;
+      Start, Stop : Positive;
+      Style       : Resolved_Style) return Boolean
+     with No_Inline;
 
    procedure Closed_Offsets (C : Layout_Context; S : Natural; DX, DY : out Pixel_Type) is
       Shifts : Shift_Vectors.Vector renames C.Shifts;
@@ -1061,6 +1108,7 @@ package body Adi.Widget.Html_View.Lines is
       Line_Runs.Clear;
       Pending_Space := False;
       Flow.Ends_In_Space := False;
+      Flow.Break_Next := False;
    end New_Line;
 
    function Line_Edge_Aligned (C : Layout_Context; Style : Resolved_Style) return Boolean is
@@ -1688,6 +1736,7 @@ package body Adi.Widget.Html_View.Lines is
          return;
       end if;
 
+      Flow.Break_Next := False;
       Flush_Pending_Margin (C);
 
       --  Before a marker goes on the line, which it would then hold;
@@ -1959,6 +2008,7 @@ package body Adi.Widget.Html_View.Lines is
          return;
       end if;
 
+      Flow.Break_Next := False;
       Flush_Pending_Margin (C);
       Make_Room (C, Width, Height);
       if not Flow.Pending_Markers.Is_Empty then
@@ -2209,6 +2259,346 @@ package body Adi.Widget.Html_View.Lines is
       end loop;
    end Add_Breakable_Word;
 
+   procedure Push_Path
+     (C       : in out Layout_Context;
+      State   : Element_State_Access;
+      Element : Positive;
+      Kind    : Path_Kind) is
+   begin
+      C.Path.Append (Path_Entry'(Kind => Kind, State => State, Element => Element, At_Kid => 0));
+      State.Path_Index := Natural (C.Path.Last_Index);
+   end Push_Path;
+
+   procedure Path_At (C : in out Layout_Context; Kid : Positive) is
+   begin
+      C.Path.Reference (C.Path.Last_Index).At_Kid := Kid;
+   end Path_At;
+
+   procedure Pop_Path (C : in out Layout_Context; State : Element_State_Access) is
+   begin
+      if State /= null and then State.Path_Index > 0 then
+         C.Path.Set_Length (Ada.Containers.Count_Type (State.Path_Index - 1));
+         State.Path_Index := 0;
+      end if;
+   end Pop_Path;
+
+   procedure Inline_Edges
+     (C : Layout_Context; Style : Resolved_Style; Start_W, End_W : out Pixel_Type)
+   is
+      Of_W    : constant Pixel_Type := Block_Width (C);
+      Margin  : constant Edge_Pixels := Resolve_Margin_Edges (C, Style.Margin, Style, Of_W);
+      Border  : constant Edge_Pixels := Border_Edges (C, Style);
+      Padding : constant Edge_Pixels := Resolve_Box_Edges (C, Style.Padding, Style, Of_W);
+      Left    : constant Pixel_Type := Margin.Left + Border.Left + Padding.Left;
+      Right   : constant Pixel_Type := Margin.Right + Border.Right + Padding.Right;
+   begin
+      Start_W := (if C.Flow.Current_Line_RTL then Right else Left);
+      End_W := (if C.Flow.Current_Line_RTL then Left else Right);
+   end Inline_Edges;
+
+   function Glued_Width
+     (C      : in out Layout_Context;
+      Word   : String;
+      Rest   : String;
+      Style  : Resolved_Style;
+      Source : Natural;
+      Room   : Pixel_Type) return Pixel_Type
+   is
+      Self  : Html_View renames C.View.all;
+      Acc   : Pixel_Type := 0.0;
+      --  A space no line breaks at, before the next word.
+      Space : Boolean := False;
+      Done  : Boolean := False;
+      --  The last character of the content so far, for Line_Breaks to
+      --  tell whether a line may break after it at an element's edge.
+      Last  : String (1 .. 4) := [others => ' '];
+      Last_Length : Natural := 0;
+      Top   : Glue_Frame_Access;
+
+      --  The length of the UTF-8 character that starts with B.
+      function Char_Length (B : Character) return Positive is
+        (case Character'Pos (B) is
+            when 16#F0# .. 16#FF# => 4,
+            when 16#E0# .. 16#EF# => 3,
+            when 16#C0# .. 16#DF# => 2,
+            when others           => 1);
+
+      procedure Keep_Last (Text : String) is
+         I : Integer := Text'Last;
+      begin
+         while I > Text'First and then Character'Pos (Text (I)) in 16#80# .. 16#BF# loop
+            I := I - 1;
+         end loop;
+         Last_Length := Natural'Min (4, Text'Last - I + 1);
+         Last (1 .. Last_Length) := Text (I .. I + Last_Length - 1);
+      end Keep_Last;
+
+      --  A line may break between the content so far and Text, glued to
+      --  it across an element's edge, Text being in S.
+      function Breaks_Before (Text : String; S : Resolved_Style) return Boolean is
+      begin
+         if Last_Length = 0 or else Text'Length = 0 or else not Wrap_Allowed (S) then
+            return False;
+         end if;
+         declare
+            First : constant Positive :=
+              Natural'Min (Text'Length, Char_Length (Text (Text'First)));
+            Pair  : String (1 .. 8) := [others => ' '];
+         begin
+            Pair (1 .. Last_Length) := Last (1 .. Last_Length);
+            Pair (Last_Length + 1 .. Last_Length + First) :=
+              Text (Text'First .. Text'First + First - 1);
+            return Adi.Line_Breaks.Next_Break (Pair (1 .. Last_Length + First), 1) = Last_Length;
+         end;
+      end Breaks_Before;
+
+      procedure Add (Text : String; S : Resolved_Style) is
+      begin
+         Acc := Acc
+           + Measure_Text
+               (S, Text, Self.Content_Scale, C.Root_Font_Px, C.Content.Width,
+                C.Content.Height).Width;
+         Done := Done or else Acc > Room;
+         Keep_Last (Text);
+      end Add;
+
+      --  Text, in S, up to where a line may break: as Process_Text_Node
+      --  lays it out.
+      procedure Scan (Text : String; S : Resolved_Style) is
+         I : Integer := Text'First;
+         J : Integer;
+      begin
+         while I <= Text'Last and then not Done loop
+            if S.White_Space = WS_Pre then
+               J := I;
+               while J <= Text'Last and then Text (J) not in ASCII.LF | ASCII.CR loop
+                  J := J + 1;
+               end loop;
+               if Breaks_Before (Text (I .. J - 1), S) then
+                  Done := True;
+               elsif J > I then
+                  Add (Text (I .. J - 1), S);
+               end if;
+               Done := Done or else J <= Text'Last;
+               I := J;
+            elsif Is_Whitespace (Text (I)) then
+               if Wrap_Allowed (S) or else S.White_Space not in WS_Normal | WS_Nowrap then
+                  Done := True;
+               else
+                  Space := True;
+                  I := I + 1;
+               end if;
+            else
+               J := I;
+               while J <= Text'Last and then not Is_Whitespace (Text (J)) loop
+                  J := J + 1;
+               end loop;
+               declare
+                  Piece : String renames Text (I .. J - 1);
+                  Cut   : constant Natural :=
+                    (if Wrap_Allowed (S) then Adi.Line_Breaks.Next_Break (Piece, Piece'First)
+                     else 0);
+                  Lead  : constant String := (if Space then " " else "");
+               begin
+                  if not Space and then Breaks_Before (Piece, S) then
+                     Done := True;
+                  elsif Cut in Piece'First .. Piece'Last - 1 then
+                     Add (Joined (Lead, Piece (Piece'First .. Cut)), S);
+                     Done := True;
+                  else
+                     Add (Joined (Lead, Piece), S);
+                  end if;
+               end;
+               Space := False;
+               I := J;
+            end if;
+         end loop;
+      end Scan;
+
+      --  Element Kid, a child taking Parent's style, as Begin_Element
+      --  takes it: entered, passed over, or the end of the content. Its
+      --  style is made where its frame keeps it.
+      procedure Open_Kid (Kid : Positive; Parent : Resolved_Style) with No_Inline;
+
+      procedure Open_Kid (Kid : Positive; Parent : Resolved_Style) is
+         F       : Glue_Frame_Access := new Glue_Frame;
+         Start_W : Pixel_Type := 0.0;
+      begin
+         F.Style := Element_Style (C, Kid, Parent);
+         declare
+            Display_Set : constant Boolean :=
+              Opt_Display.Is_Set (Self.Cascade_Rules (Self.Cascades (Kid).Rules_At).Display);
+            Tag : constant String := To_String (Self.Nodes (Kid).Tag_Name);
+         begin
+            if F.Style.Display = Display_Contents then
+               null;
+            elsif F.Style.Display = Display_None
+              or else F.Style.Position in Absolute | Fixed
+              or else F.Style.Float_Mode /= Float_None
+            then
+               Free (F);
+               return;
+            elsif Tag = "img" or else Tag = "svg" or else Tag = "hr"
+              or else Is_Block_Element (Tag, Display_Set, F.Style)
+            then
+               Done := True;
+               Free (F);
+               return;
+            else
+               Inline_Edges (C, F.Style, Start_W, F.End_W);
+               Acc := Acc + Start_W;
+               Done := Acc > Room;
+            end if;
+         end;
+         F.Kids := Kids_Of (Self, Kid);
+         F.Up := Top;
+         Top := F;
+      exception
+         when others =>
+            Free (F);
+            raise;
+      end Open_Kid;
+
+      --  Kid, a child taking Parent's style: its text, a forced break, or
+      --  an element.
+      procedure Enter (Kid : Positive; Parent : Resolved_Style) is
+      begin
+         case Self.Nodes (Kid).Kind is
+            when Text_Node =>
+               Scan (To_String (Self.Nodes (Kid).Text), Parent);
+            when Break_Node =>
+               Done := True;
+            when Element_Node =>
+               Open_Kid (Kid, Parent);
+         end case;
+      end Enter;
+
+      --  The elements entered, to their ends.
+      procedure Drain is
+      begin
+         while not Done and then Top /= null loop
+            if Top.Next > Kid_Count (Top.Kids) then
+               Acc := Acc + Top.End_W;
+               Done := Acc > Room;
+               declare
+                  Up : constant Glue_Frame_Access := Top.Up;
+               begin
+                  Free (Top);
+                  Top := Up;
+               end;
+            else
+               declare
+                  Inside : constant Glue_Frame_Access := Top;
+                  K      : constant Natural := Kid (Self, Inside.Kids, Inside.Next);
+               begin
+                  Inside.Next := Inside.Next + 1;
+                  if K > 0 then
+                     Enter (K, Inside.Style);
+                  end if;
+               end;
+            end if;
+         end loop;
+      end Drain;
+
+      procedure Free_All is
+      begin
+         while Top /= null loop
+            declare
+               Up : constant Glue_Frame_Access := Top.Up;
+            begin
+               Free (Top);
+               Top := Up;
+            end;
+         end loop;
+      end Free_All;
+
+      P     : Natural := Natural (C.Path.Length);
+      Child : Natural := Source;
+   begin
+      if Word'Length > 0 then
+         Keep_Last (Word);
+      end if;
+      Scan (Rest, Style);
+
+      --  Out through the open elements, each checked to hold the one
+      --  before: a walk the path does not follow ends the lookahead.
+      while not Done and then Child /= 0 and then P > 0 loop
+         declare
+            En       : constant Path_Entry := C.Path (P);
+            Last_Kid : constant Natural := Natural (En.State.N.Children.Length);
+            End_W, Start_W : Pixel_Type;
+         begin
+            exit when En.At_Kid not in 1 .. Last_Kid
+              or else En.State.N.Children (En.At_Kid) /= Child;
+            for K in En.At_Kid + 1 .. Last_Kid loop
+               exit when Done;
+               if En.State.N.Children (K) > 0 then
+                  Enter (En.State.N.Children (K), En.State.Style);
+                  Drain;
+               end if;
+            end loop;
+            exit when Done or else En.Kind = Path_Block;
+            if En.Kind = Path_Inline then
+               Inline_Edges (C, En.State.Style, Start_W, End_W);
+               Acc := Acc + End_W;
+               Done := Acc > Room;
+            end if;
+            Child := En.Element;
+            P := P - 1;
+         end;
+      end loop;
+      Free_All;
+      return Acc;
+   exception
+      when others =>
+         Free_All;
+         raise;
+   end Glued_Width;
+
+   function Glued_Overflows
+     (C           : in out Layout_Context;
+      Text        : String;
+      Start, Stop : Positive;
+      Style       : Resolved_Style) return Boolean
+   is
+      Self   : Html_View renames C.View.all;
+      Word   : String renames Text (Start .. Stop - 1);
+      Source : constant Natural := C.Bidi_Source;
+
+      --  The text node is the last child of the block it is in.
+      function Ends_Block return Boolean is
+        (Source /= 0 and then not C.Path.Is_Empty
+         and then C.Path.Last_Element.Kind = Path_Block
+         and then C.Path.Last_Element.At_Kid
+                  = Natural (C.Path.Last_Element.State.N.Children.Length)
+         and then C.Path.Last_Element.State.N.Children (C.Path.Last_Element.At_Kid) = Source);
+   begin
+      --  Lines do not wrap at a max-content width; a word that may break
+      --  between its characters breaks as it goes; pre-line text is laid
+      --  out a line at a time. Nothing is glued to a word that a space
+      --  where lines wrap follows, or the end of its block; and a run
+      --  where lines wrap that does not fit wraps by itself.
+      if C.Flow.Sizing = Max_Content_Sizing
+        or else Style.White_Space = WS_Pre_Line
+        or else (Wrap_Allowed (Style)
+                 and then (Adi.Line_Breaks.Has_Break (Word)
+                           or else Stop <= Text'Last
+                           or else Ends_Block))
+      then
+         return False;
+      end if;
+      declare
+         Room : constant Pixel_Type :=
+           Line_End (C) - C.Flow.X
+           - Measure_Text
+               (Style, Joined ((if C.Flow.Pending_Space then " " else ""), Word),
+                Self.Content_Scale, C.Root_Font_Px, C.Content.Width, C.Content.Height).Width;
+      begin
+         return Room < 0.0
+           or else Glued_Width (C, Word, Text (Stop .. Text'Last), Style, Source, Room) > Room;
+      end;
+   end Glued_Overflows;
+
    procedure Process_Collapsed_Text
      (C     : in out Layout_Context;
       Text  : String;
@@ -2247,6 +2637,15 @@ package body Adi.Widget.Html_View.Lines is
             while Stop <= Text'Last and then not Is_Whitespace (Text (Stop)) loop
                Stop := Stop + 1;
             end loop;
+
+            --  At a break opportunity, the line breaks unless the word
+            --  fits with all that is glued to it.
+            if X > Line_Start (C)
+              and then ((Pending_Space and then Flow.Space_Breaks) or else Flow.Break_Next)
+              and then Glued_Overflows (C, Text, Start, Stop, Style)
+            then
+               Wrap_Line (C);
+            end if;
 
             declare
                Prefix : constant String :=

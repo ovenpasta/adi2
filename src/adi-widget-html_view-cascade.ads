@@ -89,6 +89,25 @@ private package Adi.Widget.Html_View.Cascade is
    --  content is text.
    function With_Generated (Self : in out Html_View; Index : Positive) return Node;
 
+   --  An element's children as With_Generated gives them, read in place
+   --  rather than copied: its own, or a closed details element's summary,
+   --  none for an svg; with its ::before first and its ::after last.
+   type Kid_List is record
+      Element       : Natural := 0;
+      Before, After : Natural := 0;
+      Closed        : Boolean := False;
+      Summary       : Natural := 0;
+      Own           : Natural := 0;
+   end record;
+
+   --  Makes Index's ::before and ::after as With_Generated does.
+   function Kids_Of (Self : in out Html_View; Index : Positive) return Kid_List;
+
+   function Kid_Count (L : Kid_List) return Natural;
+
+   --  The K-th of L, K in 1 .. Kid_Count (L); 0 for a child removed.
+   function Kid (Self : Html_View; L : Kid_List; K : Positive) return Natural;
+
    --  Node Index copied as layout reads it: an svg without its children,
    --  its image's content, which layout never reads.
    procedure Copy_Node (Self : Html_View; Index : Positive; N : out Node)

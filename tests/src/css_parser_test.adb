@@ -2839,8 +2839,8 @@ procedure Css_Parser_Test is
          Test_Support.Assert
            (Dropped = 0 and then S.Grid_Rows = 3 and then S.Grid_Columns = 2
             and then S.Grid_Column_Tracks.Count = 2
-            and then S.Grid_Column_Tracks.Tracks (1) = (Track_Rem, 12.25)
-            and then S.Grid_Column_Tracks.Tracks (2) = (Track_Fr, 1.0)
+            and then S.Grid_Column_Tracks.Tracks (1) = (Track_Rem, 12.25, Min_Auto, 0.0)
+            and then S.Grid_Column_Tracks.Tracks (2) = (Track_Fr, 1.0, Min_Px, 0.0)
             and then S.Grid_Template_Areas = No_Grid_Areas,
             "grid-template: rows / columns, and the areas reset");
       end;
@@ -2877,11 +2877,11 @@ procedure Css_Parser_Test is
            (Dropped = 0 and then S.Grid_Column_Tracks.Count = 7
             and then S.Grid_Column_Tracks.Tracks (1).Kind = Track_Min_Content
             and then S.Grid_Column_Tracks.Tracks (2).Kind = Track_Auto
-            and then S.Grid_Column_Tracks.Tracks (3) = (Track_Fr, 2.0)
-            and then S.Grid_Column_Tracks.Tracks (4) = (Track_Em, 2.0)
-            and then S.Grid_Column_Tracks.Tracks (5) = (Track_Fit_Px, 30.0)
-            and then S.Grid_Column_Tracks.Tracks (6) = (Track_Fr, 1.0)
-            and then S.Grid_Column_Tracks.Tracks (7) = (Track_Fr, 1.0),
+            and then S.Grid_Column_Tracks.Tracks (3) = (Track_Fr, 2.0, Min_Px, 100.0)
+            and then S.Grid_Column_Tracks.Tracks (4) = (Track_Em, 2.0, Min_Auto, 0.0)
+            and then S.Grid_Column_Tracks.Tracks (5) = (Track_Fit_Px, 30.0, Min_Auto, 0.0)
+            and then S.Grid_Column_Tracks.Tracks (6) = (Track_Fr, 1.0, Min_Px, 0.0)
+            and then S.Grid_Column_Tracks.Tracks (7) = (Track_Fr, 1.0, Min_Px, 0.0),
             "min-content, max-content, minmax, em and rem tracks");
       end;
       declare
@@ -2889,10 +2889,27 @@ procedure Css_Parser_Test is
            ("grid-template-columns: minmax(0, 59.25rem) minmax(10px, 2em) minmax(0, 3pix);");
       begin
          Test_Support.Assert
-           (S.Grid_Column_Tracks.Tracks (1) = (Track_Fit_Rem, 59.25)
-            and then S.Grid_Column_Tracks.Tracks (2) = (Track_Fit_Em, 2.0)
-            and then S.Grid_Column_Tracks.Tracks (3) = (Track_Fit_Pix, 3.0),
+           (S.Grid_Column_Tracks.Tracks (1) = (Track_Fit_Rem, 59.25, Min_Px, 0.0)
+            and then S.Grid_Column_Tracks.Tracks (2) = (Track_Fit_Em, 2.0, Min_Px, 10.0)
+            and then S.Grid_Column_Tracks.Tracks (3) = (Track_Fit_Pix, 3.0, Min_Px, 0.0),
             "minmax with a length maximum grows up to it");
+      end;
+      declare
+         S : constant Resolved_Style := Load
+           ("grid-template-columns: minmax(min-content, 1fr) minmax(max-content, 2fr)"
+            & " minmax(2em, auto) minmax(1.5rem, min-content) minmax(4pix, 10px)"
+            & " minmax(auto, 1fr) minmax(300px, 100px);");
+      begin
+         Test_Support.Assert
+           (Dropped = 0 and then S.Grid_Column_Tracks.Count = 7
+            and then S.Grid_Column_Tracks.Tracks (1) = (Track_Fr, 1.0, Min_Min_Content, 0.0)
+            and then S.Grid_Column_Tracks.Tracks (2) = (Track_Fr, 2.0, Min_Max_Content, 0.0)
+            and then S.Grid_Column_Tracks.Tracks (3) = (Track_Auto, 0.0, Min_Em, 2.0)
+            and then S.Grid_Column_Tracks.Tracks (4) = (Track_Min_Content, 0.0, Min_Rem, 1.5)
+            and then S.Grid_Column_Tracks.Tracks (5) = (Track_Fit_Px, 10.0, Min_Pix, 4.0)
+            and then S.Grid_Column_Tracks.Tracks (6) = (Track_Fr, 1.0, Min_Auto, 0.0)
+            and then S.Grid_Column_Tracks.Tracks (7) = (Track_Fit_Px, 100.0, Min_Px, 300.0),
+            "minmax keeps its minimum");
       end;
       declare
          S : constant Resolved_Style := Load
@@ -3380,7 +3397,7 @@ procedure Css_Parser_Test is
            (Natural (R.Grid_Columns) = Max_Grid_Tracks
               and then R.Grid_Column_Tracks.Count = Max_Grid_Tracks
               and then R.Grid_Column_Tracks.Tracks (Max_Grid_Tracks) =
-                         (Track_Px, Float (Max_Grid_Tracks)),
+                         (Track_Px, Float (Max_Grid_Tracks), Min_Auto, 0.0),
             "and keeps every size");
       end;
 

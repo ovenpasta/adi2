@@ -721,7 +721,8 @@ package body Adi.Widget.List_Box is
                                Computed_X       => 0.0,
                                Computed_Y       => 0.0,
                                Computed_Width   => 0.0,
-                               Computed_Height  => 0.0);
+                               Computed_Height  => 0.0,
+                               others           => <>);
                end;
             end loop;
 

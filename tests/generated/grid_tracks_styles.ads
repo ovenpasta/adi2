@@ -32,7 +32,7 @@ package Grid_Tracks_Styles is
      Style_Of
         .Display (Grid)
         .Grid_Columns (Grid_Columns_Value (3))
-        .Grid_Columns ((Count => 3, Tracks => [1 => (Track_Fr, 1.0), 2 => (Track_Fr, 2.0), 3 => (Track_Fr, 1.0), others => <>]))
+        .Grid_Columns ((Count => 3, Tracks => [1 => (Track_Fr, 1.0, others => <>), 2 => (Track_Fr, 2.0, others => <>), 3 => (Track_Fr, 1.0, others => <>), others => <>]))
         .Grid_Rows (Grid_Rows_Value (3))
      .Build;
 
@@ -62,7 +62,7 @@ package Grid_Tracks_Styles is
    Wide_Class_Widget : constant Widget_Style :=
      Style_Of
         .Grid_Columns (Grid_Columns_Value (2))
-        .Grid_Columns ((Count => 2, Tracks => [1 => (Track_Px, 120.0), 2 => (Track_Fr, 1.0), others => <>]))
+        .Grid_Columns ((Count => 2, Tracks => [1 => (Track_Px, 120.0, others => <>), 2 => (Track_Fr, 1.0, others => <>), others => <>]))
      .Build;
 
    --  Part styles bundle for class 'wide'
@@ -90,7 +90,7 @@ package Grid_Tracks_Styles is
    List_After_None_Class_Widget : constant Widget_Style :=
      Style_Of
         .Grid_Columns (Grid_Columns_Value (2))
-        .Grid_Columns ((Count => 2, Tracks => [1 => (Track_Px, 60.0), 2 => (Track_Px, 40.0), others => <>]))
+        .Grid_Columns ((Count => 2, Tracks => [1 => (Track_Px, 60.0, others => <>), 2 => (Track_Px, 40.0, others => <>), others => <>]))
      .Build;
 
    --  Part styles bundle for class 'list-after-none'

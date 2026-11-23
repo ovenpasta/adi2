@@ -1245,15 +1245,24 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    function Text_Of (V : Grid_Area_Value) return String;
 
    -- Per-column track sizing for grid-template-columns
-   --  Track_Min_Content is sized to its items' minimum width; Track_Em
-   --  and Track_Rem hold a length in em and rem. The Track_Fit kinds are
-   --  minmax(..., length): a track that starts at its items' minimum and
-   --  grows into free space up to the length, in px, pix, em or rem.
+   --  Track_Min_Content is sized to its items' min-content contributions;
+   --  Track_Em and Track_Rem hold a length in em and rem. The Track_Fit
+   --  kinds are minmax(..., length): a track that starts at its minimum
+   --  and grows into free space up to the length, in px, pix, em or rem.
    type Grid_Track_Kind is
      (Track_Auto, Track_Fr, Track_Px, Track_Pix, Track_Min_Content, Track_Em, Track_Rem,
       Track_Fit_Px, Track_Fit_Pix, Track_Fit_Em, Track_Fit_Rem);
 
    subtype Fit_Track_Kind is Grid_Track_Kind range Track_Fit_Px .. Track_Fit_Rem;
+
+   --  A track's min sizing function, minmax()'s first argument (CSS Grid
+   --  7.2.3): Min_Auto, its items' automatic minimum, for a track
+   --  without one; a length in px, pix, em or rem, its base size; or its
+   --  items' min- or max-content contributions.
+   type Grid_Track_Min_Kind is
+     (Min_Auto, Min_Px, Min_Pix, Min_Em, Min_Rem, Min_Min_Content, Min_Max_Content);
+
+   subtype Length_Track_Min is Grid_Track_Min_Kind range Min_Px .. Min_Rem;
 
    type Grid_Track_Spec is record
       Kind  : Grid_Track_Kind := Track_Fr;
@@ -1264,6 +1273,18 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       --  mapping every other length takes. Track_Pix resolves through
       --  Pix and stays at renderer pixels.
       Value : Float           := 1.0;
+      --  The minimum, and its length as Value holds one.
+      Min_Kind  : Grid_Track_Min_Kind := Min_Auto;
+      Min_Value : Float               := 0.0;
+   end record;
+
+   --  The two kinds side by side: every style holds Max_Grid_Tracks of
+   --  these.
+   for Grid_Track_Spec use record
+      Kind      at 0 range 0 .. 7;
+      Min_Kind  at 1 range 0 .. 7;
+      Value     at 4 range 0 .. 31;
+      Min_Value at 8 range 0 .. 31;
    end record;
 
    Max_Grid_Tracks : constant := 16;
@@ -1272,7 +1293,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
 
    type Grid_Track_List is record
       Count  : Natural         := 0;  -- 0 = not set; layout falls back to equal distribution
-      Tracks : Grid_Track_Array := [others => (Kind => Track_Fr, Value => 1.0)];
+      Tracks : Grid_Track_Array := [others => (Kind => Track_Fr, Value => 1.0, others => <>)];
    end record;
 
    Default_Grid_Track_List : constant Grid_Track_List := (others => <>);

@@ -728,16 +728,16 @@ package body Adi.CSS_Parser is
         (T : String; Spec : out Grid_Track_Spec) return Boolean is
       begin
          if T = "auto" or else T = "max-content" then
-            Spec := (Track_Auto, 0.0);
+            Spec := (Track_Auto, 0.0, others => <>);
             return True;
          elsif T = "min-content" then
-            Spec := (Track_Min_Content, 0.0);
+            Spec := (Track_Min_Content, 0.0, others => <>);
             return True;
          elsif T'Length > 8 and then T (T'First .. T'First + 6) = "minmax("
            and then T (T'Last) = ')'
          then
-            --  Sized by its maximum; the minimum must read as a track
-            --  size or a zero.
+            --  Sized up to its maximum from its minimum, which is a track
+            --  size other than fr, or a zero.
             declare
                Inner : constant String := T (T'First + 7 .. T'Last - 1);
                Comma : constant Natural := Ada.Strings.Fixed.Index (Inner, ",");
@@ -750,8 +750,16 @@ package body Adi.CSS_Parser is
                   Lo : constant String := Trimmed (Inner (Inner'First .. Comma - 1));
                   Hi : constant String := Trimmed (Inner (Comma + 1 .. Inner'Last));
                begin
-                  if not ((Lo = "0" or else (Token_To_Spec (Lo, Low) and then Low.Kind /= Track_Fr))
-                          and then Hi'Length > 0
+                  if Lo = "0" then
+                     Low := (Track_Px, 0.0, others => <>);
+                  elsif Lo = "auto" or else Lo = "min-content" or else Lo = "max-content" then
+                     Low := (Track_Auto, 0.0, others => <>);
+                  elsif not Token_To_Spec (Lo, Low)
+                    or else Low.Kind not in Track_Px | Track_Pix | Track_Em | Track_Rem
+                  then
+                     return False;
+                  end if;
+                  if not (Hi'Length > 0
                           and then (Hi'Length < 7 or else Hi (Hi'First .. Hi'First + 6) /= "minmax(")
                           and then Token_To_Spec (Hi, Spec))
                   then
@@ -765,32 +773,42 @@ package body Adi.CSS_Parser is
                      when Track_Rem => Spec.Kind := Track_Fit_Rem;
                      when others    => null;
                   end case;
+                  Spec.Min_Value := Low.Value;
+                  Spec.Min_Kind :=
+                    (if Lo = "min-content" then Min_Min_Content
+                     elsif Lo = "max-content" then Min_Max_Content
+                     else (case Low.Kind is
+                              when Track_Px  => Min_Px,
+                              when Track_Pix => Min_Pix,
+                              when Track_Em  => Min_Em,
+                              when Track_Rem => Min_Rem,
+                              when others    => Min_Auto));
                   return True;
                end;
             end;
          elsif T'Length > 3 and then T (T'Last - 2 .. T'Last) = "rem" then
             if Parse_Number (T (T'First .. T'Last - 3), Num) and then Num >= 0.0 then
-               Spec := (Track_Rem, Num);
+               Spec := (Track_Rem, Num, others => <>);
                return True;
             end if;
          elsif T'Length > 2 and then T (T'Last - 1 .. T'Last) = "em" then
             if Parse_Number (T (T'First .. T'Last - 2), Num) and then Num >= 0.0 then
-               Spec := (Track_Em, Num);
+               Spec := (Track_Em, Num, others => <>);
                return True;
             end if;
          elsif T'Length > 2 and then T (T'Last - 1 .. T'Last) = "fr" then
             if Parse_Number (T (T'First .. T'Last - 2), Num) and then Num > 0.0 then
-               Spec := (Track_Fr, Num);
+               Spec := (Track_Fr, Num, others => <>);
                return True;
             end if;
          elsif T'Length > 3 and then T (T'Last - 2 .. T'Last) = "pix" then
             if Parse_Number (T (T'First .. T'Last - 3), Num) and then Num >= 0.0 then
-               Spec := (Track_Pix, Num);
+               Spec := (Track_Pix, Num, others => <>);
                return True;
             end if;
          elsif T'Length > 2 and then T (T'Last - 1 .. T'Last) = "px" then
             if Parse_Number (T (T'First .. T'Last - 2), Num) and then Num >= 0.0 then
-               Spec := (Track_Px, Num);
+               Spec := (Track_Px, Num, others => <>);
                return True;
             end if;
          end if;
@@ -849,7 +867,7 @@ package body Adi.CSS_Parser is
       Count := 0;
 
       if Parse_Natural (V, N_Plain) and then N_Plain > 0 then
-         Append ((Kind => Track_Fr, Value => 1.0), N_Plain);
+         Append ((Kind => Track_Fr, Value => 1.0, others => <>), N_Plain);
       else
          I := V'First;
          while I <= V'Last loop

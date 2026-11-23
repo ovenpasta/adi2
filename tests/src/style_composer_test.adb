@@ -801,9 +801,9 @@ procedure Style_Composer_Test is
       declare
          Tracks : constant Grid_Track_List :=
            (Count  => 3,
-            Tracks => [1 => (Track_Fr, 1.0),
-                       2 => (Track_Fr, 2.0),
-                       3 => (Track_Fr, 1.0),
+            Tracks => [1 => (Track_Fr, 1.0, others => <>),
+                       2 => (Track_Fr, 2.0, others => <>),
+                       3 => (Track_Fr, 1.0, others => <>),
                        others => <>]);
          Kept    : constant Widget_Style :=
            Style_Of.Grid_Columns (Tracks).Build;
@@ -1134,7 +1134,7 @@ procedure Style_Composer_Test is
    procedure Test_Grid_Tracks is
       Tracks : constant Grid_Track_List :=
         (Count  => 2,
-         Tracks => [1 => (Track_Px, 120.0), 2 => (Track_Fr, 1.0),
+         Tracks => [1 => (Track_Px, 120.0, others => <>), 2 => (Track_Fr, 1.0, others => <>),
                     others => <>]);
 
       Source : constant String :=

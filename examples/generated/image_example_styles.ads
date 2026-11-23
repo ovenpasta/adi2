@@ -112,7 +112,7 @@ package Image_Example_Styles is
      Style_Of
         .Display (Grid)
         .Grid_Columns (Grid_Columns_Value (4))
-        .Grid_Columns ((Count => 4, Tracks => [1 => (Track_Fr, 1.0), 2 => (Track_Fr, 1.0), 3 => (Track_Fr, 1.0), 4 => (Track_Fr, 1.0), others => <>]))
+        .Grid_Columns ((Count => 4, Tracks => [1 => (Track_Fr, 1.0, others => <>), 2 => (Track_Fr, 1.0, others => <>), 3 => (Track_Fr, 1.0, others => <>), 4 => (Track_Fr, 1.0, others => <>), others => <>]))
         .Gap (Gap (Px (16.0)))
         .Flex_Grow (1.0)
      .Build;
@@ -129,7 +129,7 @@ package Image_Example_Styles is
      Style_Of
         .Display (Grid)
         .Grid_Columns (Grid_Columns_Value (5))
-        .Grid_Columns ((Count => 5, Tracks => [1 => (Track_Fr, 1.0), 2 => (Track_Fr, 1.0), 3 => (Track_Fr, 1.0), 4 => (Track_Fr, 1.0), 5 => (Track_Fr, 1.0), others => <>]))
+        .Grid_Columns ((Count => 5, Tracks => [1 => (Track_Fr, 1.0, others => <>), 2 => (Track_Fr, 1.0, others => <>), 3 => (Track_Fr, 1.0, others => <>), 4 => (Track_Fr, 1.0, others => <>), 5 => (Track_Fr, 1.0, others => <>), others => <>]))
         .Gap (Gap (Px (16.0)))
         .Flex_Grow (0.0)
         .Height (Size (Px (96.0)))
@@ -274,7 +274,7 @@ package Image_Example_Styles is
      Style_Of
         .Display (Grid)
         .Grid_Columns (Grid_Columns_Value (4))
-        .Grid_Columns ((Count => 4, Tracks => [1 => (Track_Fr, 1.0), 2 => (Track_Fr, 1.0), 3 => (Track_Fr, 1.0), 4 => (Track_Fr, 1.0), others => <>]))
+        .Grid_Columns ((Count => 4, Tracks => [1 => (Track_Fr, 1.0, others => <>), 2 => (Track_Fr, 1.0, others => <>), 3 => (Track_Fr, 1.0, others => <>), 4 => (Track_Fr, 1.0, others => <>), others => <>]))
         .Gap (Gap (Px (16.0)))
         .Flex_Grow (1.0)
      .Build;

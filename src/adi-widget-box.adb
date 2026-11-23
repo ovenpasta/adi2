@@ -1060,6 +1060,8 @@ package body Adi.Widget.Box is
                         if Is_Definite_Track (Tracks.Tracks (C)) then
                            Col_Min_W (C) :=
                              Definite_Track_Px (Tracks.Tracks (C));
+                        elsif Tracks.Tracks (C).Min_Kind in Length_Track_Min then
+                           Col_Min_W (C) := Track_Min_Px (Tracks.Tracks (C));
                         end if;
                      end loop;
                   end if;
@@ -1073,8 +1075,12 @@ package body Adi.Widget.Box is
                            declare
                               Sc : constant Natural := Infos (I).Col + Span_Offset;
                            begin
+                              --  A track with a length minimum is that
+                              --  wide at least, whatever its items need.
                               if Tracks.Count = Cols
-                                and then Is_Definite_Track (Tracks.Tracks (Sc))
+                                and then (Is_Definite_Track (Tracks.Tracks (Sc))
+                                          or else Tracks.Tracks (Sc).Min_Kind
+                                                    in Length_Track_Min)
                               then
                                  null;
                               else

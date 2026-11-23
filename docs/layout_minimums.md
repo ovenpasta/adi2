@@ -131,4 +131,9 @@ Where Adi parts from CSS Grid:
   through that common fraction.
 - An item spanning several tracks divides its contribution equally,
   whatever the tracks' frozen bases.
-- `Grid_Track_Spec` has no representation for `minmax(0, Nfr)`.
+- A track's minimum (`Grid_Track_Spec.Min_Kind`, `minmax()`'s first
+  argument) floors it; the items' automatic minimum floors only a track
+  whose minimum is `auto` (CSS Grid 6.6), so `minmax(0, Nfr)` shrinks past
+  its content. A plain length track still grows to hold its items' minimum.
+- Widget preferred sizing does not read a track's minimum; the content
+  minimum takes a length minimum in place of the items'.

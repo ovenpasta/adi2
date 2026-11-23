@@ -715,11 +715,14 @@ def _finite(text: str) -> float:
     return v
 
 
-def _parse_one_track_token(token: str) -> Optional[tuple[str, float]]:
-    """Parse a single size token into (kind, value).
-    kind is 'auto', 'fr', 'px', 'pix', 'min-content', 'em' or 'rem'.
-    minmax(min, max) is sized by its max, the min reading as a track size
-    other than fr, or 0. Returns None on unknown syntax."""
+def _parse_one_track_token(token: str) -> Optional[tuple]:
+    """Parse a single size token into (kind, value), or (kind, value,
+    min_kind, min_value) for a minmax() whose minimum is not auto.
+    kind is 'auto', 'fr', 'px', 'pix', 'min-content', 'em' or 'rem', or a
+    'fit-' length; min_kind 'px', 'pix', 'em', 'rem', 'min-content' or
+    'max-content'. minmax(min, max) grows from its min, a track size other
+    than fr or 0, up to its max. Returns None on unknown syntax.
+    Adi.CSS_Parser.Parse_Grid_Tracks reads the same."""
     t = token.strip().lower()
     if t in ("auto", "max-content"):
         return ("auto", 0.0)
@@ -730,9 +733,14 @@ def _parse_one_track_token(token: str) -> Optional[tuple[str, float]]:
         if "," not in inner:
             return None
         lo, hi = (x.strip() for x in inner.split(",", 1))
-        low = None if lo == "0" else _parse_one_track_token(lo)
-        if lo != "0" and (low is None or low[0] == "fr"):
-            return None
+        if lo == "0":
+            low = ("px", 0.0)
+        elif lo in ("auto", "min-content", "max-content"):
+            low = (lo, 0.0)
+        else:
+            low = _parse_one_track_token(lo)
+            if low is None or low[0] not in ("px", "pix", "em", "rem"):
+                return None
         if not hi or hi.startswith("minmax("):
             return None
         high = _parse_one_track_token(hi)
@@ -740,7 +748,10 @@ def _parse_one_track_token(token: str) -> Optional[tuple[str, float]]:
             return None
         #  A length maximum is one the track grows up to.
         fit = {"px": "fit-px", "pix": "fit-pix", "em": "fit-em", "rem": "fit-rem"}
-        return (fit.get(high[0], high[0]), high[1])
+        kind = fit.get(high[0], high[0])
+        if low[0] == "auto":
+            return (kind, high[1])
+        return (kind, high[1], low[0], low[1])
     if t.endswith("rem"):
         try:
             v = _finite(t[:-3])
@@ -814,7 +825,7 @@ def _ada_int(text: str) -> int:
 
 def parse_grid_tracks(
     value: str,
-) -> Optional[tuple[int, Optional[list[tuple[str, float]]]]]:
+) -> Optional[tuple[int, Optional[list[tuple]]]]:
     """Parse a grid-template-* value into (count, specs).
 
     Reads:
@@ -834,7 +845,7 @@ def parse_grid_tracks(
         return None
 
     count = 0
-    specs: list[tuple[str, float]] = []
+    specs: list[tuple] = []
 
     if re.match(r'^\d+$', v):
         n = _ada_int(v)
@@ -985,6 +996,12 @@ _TRACK_KINDS = {
     "fit-em": "Track_Fit_Em", "fit-rem": "Track_Fit_Rem",
 }
 
+#  Adi.CSS_Styles.Grid_Track_Min_Kind, a minmax() minimum other than auto.
+_TRACK_MIN_KINDS = {
+    "px": "Min_Px", "pix": "Min_Pix", "em": "Min_Em", "rem": "Min_Rem",
+    "min-content": "Min_Min_Content", "max-content": "Min_Max_Content",
+}
+
 
 def _grid_columns_fields(count: int, track_list) -> list[str]:
     """The composer steps for a column count and its track list. Past the
@@ -993,10 +1010,17 @@ def _grid_columns_fields(count: int, track_list) -> list[str]:
     fields = [f"Grid_Columns (Grid_Columns_Value ({count}))"]
     if track_list is not None:
         entries = []
-        for idx, (kind, val) in enumerate(track_list, 1):
+        for idx, track in enumerate(track_list, 1):
+            kind, val = track[0], track[1]
             ada_kind = _TRACK_KINDS[kind]
             amount = "0.0" if kind in ("auto", "min-content") else format_float(val)
-            entries.append(f"{idx} => ({ada_kind}, {amount})")
+            if len(track) > 2:
+                low = "0.0" if track[2] in ("min-content", "max-content") \
+                    else format_float(track[3])
+                entries.append(f"{idx} => ({ada_kind}, {amount}, "
+                               f"{_TRACK_MIN_KINDS[track[2]]}, {low})")
+            else:
+                entries.append(f"{idx} => ({ada_kind}, {amount}, others => <>)")
         tracks_str = ", ".join(entries) + ", others => <>"
         fields.append(f"Grid_Columns ((Count => {count}, Tracks => [{tracks_str}]))")
     return fields

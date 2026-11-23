@@ -1,0 +1,13 @@
+<style>
+  .grid { display: grid; gap: 8px; background-color: #eeeeee; margin: 6px 0px; }
+  .cell { padding: 2px 6px; background-color: #ccddee; }
+  .wide { white-space: nowrap; }
+  .row  { display: flex; gap: 8px; margin: 6px 0px; background-color: #ddeecc; }
+</style>
+<div class="grid" style="grid-template-columns: 6em minmax(0, 1fr)"><div class="cell">Side</div><div class="cell wide">A long line that does not wrap and overflows its column rather than widening it</div></div>
+<div class="grid" style="grid-template-columns: 6em 1fr"><div class="cell">Side</div><div class="cell wide">A long line that does not wrap and holds its 1fr column open</div></div>
+<div class="grid" style="grid-template-columns: min-content 1fr"><div class="cell" style="width: 200px">Short</div><div class="cell">Beside a min-content column held at its item's width</div></div>
+<div class="grid" style="grid-template-columns: minmax(150px, 1fr) minmax(0, 1fr)"><div class="cell">Tiny</div><div class="cell">Shares the rest</div></div>
+<div class="row"><div class="grid" style="grid-template-columns: minmax(0, 1fr); flex: 1 1 auto"><div class="cell wide">A nowrap line in a flexible grid item that gives no minimum to its flex row</div></div><div class="cell">After</div></div>
+<div class="grid" style="font-size: 10px; grid-template-columns: minmax(20em, 1fr) minmax(0, 1fr)"><div class="cell">20em minimum</div><div class="cell">Rest</div></div>
+<div class="grid" style="grid-template-columns: minmax(0, 1fr) minmax(12.5rem, 1fr)"><div class="cell">Rest</div><div class="cell">12.5rem minimum</div></div>

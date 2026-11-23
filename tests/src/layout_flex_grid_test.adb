@@ -396,9 +396,9 @@ procedure Layout_Flex_Grid_Test is
       Kids (3) := (Active => False, others => <>);
       Ctx.Column_Tracks :=
         (Count => 3,
-         Tracks => [1 => (Kind => Track_Px, Value => 40.0),
-                    2 => (Kind => Track_Px, Value => 50.0),
-                    3 => (Kind => Track_Px, Value => 60.0),
+         Tracks => [1 => (Kind => Track_Px, Value => 40.0, others => <>),
+                    2 => (Kind => Track_Px, Value => 50.0, others => <>),
+                    3 => (Kind => Track_Px, Value => 60.0, others => <>),
                     others => <>]);
 
       Compute_Grid_Layout (Ctx, Kids);
@@ -529,10 +529,10 @@ procedure Layout_Flex_Grid_Test is
       --  Col 4 (1fr) gets the remaining 220px.
       Tracks_4 : constant Grid_Track_List :=
         (Count  => 4,
-         Tracks => [1 => (Track_Auto, 0.0),
-                    2 => (Track_Auto, 0.0),
-                    3 => (Track_Auto, 0.0),
-                    4 => (Track_Fr, 1.0),
+         Tracks => [1 => (Track_Auto, 0.0, others => <>),
+                    2 => (Track_Auto, 0.0, others => <>),
+                    3 => (Track_Auto, 0.0, others => <>),
+                    4 => (Track_Fr, 1.0, others => <>),
                     others => <>]);
       Ctx : Grid_Layout_Context :=
         (Container     => (0.0, 0.0, 400.0, 50.0),
@@ -577,8 +577,8 @@ procedure Layout_Flex_Grid_Test is
       declare
          Tracks_2fr : constant Grid_Track_List :=
            (Count  => 2,
-            Tracks => [1 => (Track_Fr, 2.0),
-                       2 => (Track_Fr, 1.0),
+            Tracks => [1 => (Track_Fr, 2.0, others => <>),
+                       2 => (Track_Fr, 1.0, others => <>),
                        others => <>]);
          Ctx2 : Grid_Layout_Context :=
            (Container     => (0.0, 0.0, 300.0, 50.0),
@@ -627,9 +627,9 @@ procedure Layout_Flex_Grid_Test is
    procedure Test_Grid_Fr_Content_Sized is
       Tracks : constant Grid_Track_List :=
         (Count  => 3,
-         Tracks => [1 => (Track_Auto, 0.0),
-                    2 => (Track_Auto, 0.0),
-                    3 => (Track_Fr,   1.0),
+         Tracks => [1 => (Track_Auto, 0.0, others => <>),
+                    2 => (Track_Auto, 0.0, others => <>),
+                    3 => (Track_Fr,   1.0, others => <>),
                     others => <>]);
       Ctx : Grid_Layout_Context :=
         (Container     => (0.0, 0.0, 236.0, 50.0),
@@ -734,7 +734,8 @@ procedure Layout_Flex_Grid_Test is
             Grid_Columns        => 2,
             Grid_Column_Tracks  =>
               (Count  => 2,
-               Tracks => [1 => (Track_Px, 100.0), 2 => (Track_Fr, 1.0), others => <>]),
+               Tracks => [1 => (Track_Px, 100.0, others => <>),
+                          2 => (Track_Fr, 1.0, others => <>), others => <>]),
             Grid_Template_Areas => Grid_Areas ("head head/nav main/foot foot"),
             others              => <>);
          Ctx : constant Grid_Layout_Context :=
@@ -786,8 +787,8 @@ procedure Layout_Flex_Grid_Test is
            (Box, [Main_Part => (Style => Style_Of.Display (Grid)
                                   .Grid_Columns (Grid_Columns_Value (2))
                                   .Grid_Columns ((Count  => 2,
-                                                  Tracks => [1 => (Track_Px, 80.0),
-                                                             2 => (Track_Fr, 1.0),
+                                                  Tracks => [1 => (Track_Px, 80.0, others => <>),
+                                                             2 => (Track_Fr, 1.0, others => <>),
                                                              others => <>]))
                                   .Grid_Template_Areas ("'side body'")
                                   .Build,
@@ -826,8 +827,9 @@ procedure Layout_Flex_Grid_Test is
       begin
          Ctx.Column_Tracks :=
            (Count => 3,
-            Tracks => [1 => (Track_Min_Content, 0.0), 2 => (Track_Em, 2.0),
-                       3 => (Track_Rem, 3.0), others => <>]);
+            Tracks => [1 => (Track_Min_Content, 0.0, others => <>),
+                       2 => (Track_Em, 2.0, others => <>),
+                       3 => (Track_Rem, 3.0, others => <>), others => <>]);
          Compute_Grid_Layout (Ctx, Kids, Cols);
          Assert_Close (Cols (1), 50.0, "a min-content column is its content's minimum");
          Assert_Close (Cols (2), 2.0 * Default_Root_Font_Size_Px, "an em column");
@@ -852,8 +854,9 @@ procedure Layout_Flex_Grid_Test is
          begin
             Ctx.Column_Tracks :=
               (Count => 3,
-               Tracks => [1 => (Track_Fit_Px, 600.0), 2 => (Track_Min_Content, 0.0),
-                          3 => (Track_Fr, 1.0), others => <>]);
+               Tracks => [1 => (Track_Fit_Px, 600.0, others => <>),
+                          2 => (Track_Min_Content, 0.0, others => <>),
+                          3 => (Track_Fr, 1.0, others => <>), others => <>]);
             Compute_Grid_Layout (Ctx, Kids, Cols);
             Assert_Close (Cols (1), Want_Fit, What & ": the fit track");
             Assert_Close (Cols (2), 150.0, What & ": the min-content track");
@@ -878,10 +881,119 @@ procedure Layout_Flex_Grid_Test is
          Cols : Adi.Layout_Util.Pixel_Array (1 .. 2);
       begin
          Ctx.Column_Tracks :=
-           (Count => 2, Tracks => [1 => (Track_Min_Content, 0.0), 2 => (Track_Fr, 1.0),
+           (Count => 2, Tracks => [1 => (Track_Min_Content, 0.0, others => <>),
+                                   2 => (Track_Fr, 1.0, others => <>),
                                    others => <>]);
          Compute_Grid_Layout (Ctx, Kids, Cols);
          Assert_Close (Cols (1), 60.0, "min-content under a preferred floor");
+      end;
+
+      --  A min-content track holds its items' min-content contributions,
+      --  not their automatic minimum: one of a definite width more than
+      --  its content's minimum, or of min-width: 0, holds that width.
+      declare
+         Ctx : Grid_Layout_Context :=
+           (Container => (0.0, 0.0, 1000.0, 0.0), Columns => 2, others => <>);
+         Kids : Grid_Child_Info_Array :=
+           [1 => (Grid_Column => 1, Grid_Row => 1, Pref_Width => 300.0,
+                  Min_Width => 0.0, Min_Content_Width => 300.0, others => <>),
+            2 => (Grid_Column => 2, Grid_Row => 1, others => <>)];
+         Cols : Adi.Layout_Util.Pixel_Array (1 .. 2);
+      begin
+         Ctx.Column_Tracks :=
+           (Count  => 2,
+            Tracks => [1 => (Track_Min_Content, 0.0, others => <>),
+                       2 => (Track_Fr, 1.0, others => <>), others => <>]);
+         Compute_Grid_Layout (Ctx, Kids, Cols);
+         Assert_Close (Cols (1), 300.0, "a min-content track holds its item's contribution");
+         Assert_Close (Cols (2), 700.0, "and the fr track the rest");
+      end;
+
+      --  minmax()'s minimum: a length is the track's base size, and the
+      --  items' automatic minimum floors only a track whose minimum is
+      --  auto (CSS Grid 6.6).
+      declare
+         procedure Check
+           (Low  : Grid_Track_Spec;
+            Want : Pixel_Type;
+            What : String;
+            Holds : Boolean := False)
+         is
+            Ctx : Grid_Layout_Context :=
+              (Container => (0.0, 0.0, 600.0, 0.0), Columns => 2,
+               Flex_Holds_Items => Holds, others => <>);
+            Kids : Grid_Child_Info_Array :=
+              [1 => (Grid_Column => 1, Grid_Row => 1, Min_Width => 500.0,
+                     Min_Content_Width => 520.0, Pref_Width => 800.0, others => <>),
+               2 => (Grid_Column => 2, Grid_Row => 1, Min_Width => 10.0,
+                     Pref_Width => 10.0, others => <>)];
+            Cols : Adi.Layout_Util.Pixel_Array (1 .. 2);
+         begin
+            Ctx.Column_Tracks := (Count => 2, Tracks => [1 | 2 => Low, others => <>]);
+            Compute_Grid_Layout (Ctx, Kids, Cols);
+            Assert_Close (Cols (1), Want, What);
+         end Check;
+      begin
+         Check ((Track_Fr, 1.0, Min_Px, 0.0), 300.0,
+                "minmax(0, 1fr) shares the width whatever its item's minimum");
+         Check ((Track_Fr, 1.0, others => <>), 500.0,
+                "1fr is held at its item's automatic minimum");
+         Check ((Track_Fr, 1.0, Min_Px, 400.0), 400.0,
+                "a length minimum floors a flexible track");
+         Check ((Track_Fr, 1.0, Min_Min_Content, 0.0), 520.0,
+                "minmax(min-content, 1fr) holds the item's min-content contribution");
+         Check ((Track_Fr, 1.0, Min_Max_Content, 0.0), 800.0,
+                "minmax(max-content, 1fr) holds its max-content contribution");
+         Check ((Track_Fit_Px, 250.0, Min_Px, 0.0), 250.0,
+                "minmax(0, 250px) grows up to its length, its item aside");
+         Check ((Track_Fit_Px, 250.0, others => <>), 500.0,
+                "minmax(auto, 250px) is held at its item's minimum");
+         Check ((Track_Fr, 1.0, Min_Px, 0.0), 500.0,
+                "under a max-content constraint a flexible track holds its item",
+                Holds => True);
+         Check ((Track_Fit_Px, 100.0, Min_Px, 300.0), 300.0,
+                "minmax(300px, 100px): a maximum below the minimum is the minimum");
+      end;
+
+      --  An item spanning tracks with length minimums floors none of
+      --  them: each keeps its own minimum.
+      declare
+         Ctx : Grid_Layout_Context :=
+           (Container => (0.0, 0.0, 150.0, 0.0), Columns => 2, others => <>);
+         Kids : Grid_Child_Info_Array :=
+           [1 => (Grid_Column => 1, Grid_Row => 1, Grid_Column_Span => 2,
+                  Min_Width => 500.0, Min_Content_Width => 500.0, Pref_Width => 500.0,
+                  others => <>)];
+         Cols : Adi.Layout_Util.Pixel_Array (1 .. 2);
+      begin
+         Ctx.Column_Tracks :=
+           (Count  => 2,
+            Tracks => [1 => (Track_Fr, 1.0, Min_Px, 100.0),
+                       2 => (Track_Fr, 1.0, Min_Px, 0.0), others => <>]);
+         Compute_Grid_Layout (Ctx, Kids, Cols);
+         Assert_Close (Cols (1), 100.0, "a spanned track with a length minimum keeps it");
+         Assert_Close (Cols (2), 50.0, "and the other takes what is left, not the item's share");
+      end;
+
+      --  An auto track with a length minimum is at least that wide, its
+      --  items' automatic minimum aside.
+      declare
+         Ctx : Grid_Layout_Context :=
+           (Container => (0.0, 0.0, 1000.0, 0.0), Columns => 2, others => <>);
+         Kids : Grid_Child_Info_Array :=
+           [1 => (Grid_Column => 1, Grid_Row => 1, Pref_Width => 20.0,
+                  Min_Width => 20.0, others => <>),
+            2 => (Grid_Column => 2, Grid_Row => 1, Pref_Width => 30.0,
+                  Min_Width => 30.0, others => <>)];
+         Cols : Adi.Layout_Util.Pixel_Array (1 .. 2);
+      begin
+         Ctx.Column_Tracks :=
+           (Count  => 2,
+            Tracks => [1 => (Track_Auto, 0.0, Min_Px, 120.0),
+                       2 => (Track_Auto, 0.0, Min_Px, 10.0), others => <>]);
+         Compute_Grid_Layout (Ctx, Kids, Cols);
+         Assert_Close (Cols (1), 120.0, "minmax(120px, auto) is at least its minimum");
+         Assert_Close (Cols (2), 30.0, "minmax(10px, auto) grows to its item");
       end;
 
       --  Columns the areas add past the track list are auto; the listed
@@ -891,7 +1003,8 @@ procedure Layout_Flex_Grid_Test is
            Make_Grid_Context
              ((Grid_Columns => 2,
                Grid_Column_Tracks =>
-                 (Count => 2, Tracks => [1 => (Track_Px, 200.0), 2 => (Track_Fr, 1.0),
+                 (Count => 2, Tracks => [1 => (Track_Px, 200.0, others => <>),
+                                         2 => (Track_Fr, 1.0, others => <>),
                                          others => <>]),
                Grid_Template_Areas => Grid_Areas ("a b c"),
                others => <>),
@@ -1137,8 +1250,8 @@ procedure Layout_Flex_Grid_Test is
       --  Fr column should get 400-80 = 320.
       Tracks : constant Grid_Track_List :=
         (Count  => 2,
-         Tracks => [1 => (Track_Auto, 0.0),
-                    2 => (Track_Fr,   1.0),
+         Tracks => [1 => (Track_Auto, 0.0, others => <>),
+                    2 => (Track_Fr,   1.0, others => <>),
                     others => <>]);
       Ctx : Grid_Layout_Context :=
         (Container     => (0.0, 0.0, 400.0, 50.0),
@@ -1584,9 +1697,9 @@ procedure Layout_Flex_Grid_Test is
    begin
       Ctx.Column_Tracks :=
         (Count  => 3,
-         Tracks => [1 => (Kind => Track_Auto, Value => 0.0),
-                    2 => (Kind => Track_Px, Value => 60.0),
-                    3 => (Kind => Track_Fr, Value => 1.0),
+         Tracks => [1 => (Kind => Track_Auto, Value => 0.0, others => <>),
+                    2 => (Kind => Track_Px, Value => 60.0, others => <>),
+                    3 => (Kind => Track_Fr, Value => 1.0, others => <>),
                     others => <>]);
       Compute_Grid_Layout (Ctx, Kids, Cols);
       Assert_Close (Cols (1), 40.0, "an auto column reports its content width");

@@ -442,6 +442,10 @@ package Adi.Layout_Util is
       --  change row heights.
       Use_Preferred_Floor_X : Boolean := False;
       Use_Preferred_Floor_Y : Boolean := False;
+      --  Sized under a max-content constraint: a flexible track, or one
+      --  growing up to a length, holds its items' Min_Width whatever its
+      --  minimum, as the free space is indefinite (CSS Grid 12.7.1).
+      Flex_Holds_Items      : Boolean := False;
       Column_Tracks       : Grid_Track_List := Default_Grid_Track_List;
       --  The container's grid-template-areas, which items name.
       Areas               : Adi.Grid_Areas.Area_Map := Adi.Grid_Areas.No_Areas;
@@ -461,6 +465,9 @@ package Adi.Layout_Util is
       Min_Height       : Pixel_Type := 0.0;
       Pref_Width       : Pixel_Type := 0.0;
       Pref_Height      : Pixel_Type := 0.0;
+      --  Its min-content contribution across, what a min-content track
+      --  holds (CSS Grid 12.5); negative for Min_Width, its minimum.
+      Min_Content_Width : Pixel_Type := -1.0;
 
       -- Output (computed by layout)
       Computed_X       : Pixel_Type := 0.0;
@@ -534,4 +541,8 @@ package Adi.Layout_Util is
    --  The most a Track_Fit track grows to, in pixels.
    function Fit_Track_Limit_Px (Spec : Grid_Track_Spec) return Pixel_Type
      with Pre => Spec.Kind in Fit_Track_Kind;
+
+   --  A track's minimum length, in pixels: its base size.
+   function Track_Min_Px (Spec : Grid_Track_Spec) return Pixel_Type
+     with Pre => Spec.Min_Kind in Length_Track_Min;
 end Adi.Layout_Util;

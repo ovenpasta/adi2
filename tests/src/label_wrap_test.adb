@@ -263,7 +263,7 @@ begin
             Grid_Columns       => Set (Grid_Columns_Value (1)),
             Grid_Column_Tracks =>
               Set ((Count  => 1,
-                    Tracks => [1 => (Track_Px, 300.0), others => <>])),
+                    Tracks => [1 => (Track_Px, 300.0, others => <>), others => <>])),
             others             => <>);
       begin
          Set_Part_Style (Host, Main_Part, From (Host_Rules).Build);

@@ -135,7 +135,7 @@ package RLottie_Example_Styles is
      Style_Of
         .Display (Grid)
         .Grid_Columns (Grid_Columns_Value (4))
-        .Grid_Columns ((Count => 4, Tracks => [1 => (Track_Px, 90.0), 2 => (Track_Px, 90.0), 3 => (Track_Px, 90.0), 4 => (Track_Px, 90.0), others => <>]))
+        .Grid_Columns ((Count => 4, Tracks => [1 => (Track_Px, 90.0, others => <>), 2 => (Track_Px, 90.0, others => <>), 3 => (Track_Px, 90.0, others => <>), 4 => (Track_Px, 90.0, others => <>), others => <>]))
         .Gap (Gap (Px (10.0)))
         .Align_Self (Center)
         .Background (RGB (20, 24, 36))

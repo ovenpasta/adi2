@@ -1621,6 +1621,9 @@ package body Adi.Layout_Util is
    function Last_Row (R, Span : Positive) return Positive is
      (if R > Natural'Last - (Span - 1) then Natural'Last else R + (Span - 1));
 
+   function Min_Content_Of (Child : Grid_Child_Info) return Pixel_Type is
+     (if Child.Min_Content_Width < 0.0 then Child.Min_Width else Child.Min_Content_Width);
+
    procedure Compute_Grid_Layout
      (Context  : Grid_Layout_Context;
       Children : in out Grid_Child_Info_Array;
@@ -1635,6 +1638,12 @@ package body Adi.Layout_Util is
       Col_Span  : Natural_Array renames Col_Span_H.Data.all;
       Row_Span  : Natural_Array renames Row_Span_H.Data.all;
       Needed_Rows : Natural;
+
+      --  Each column's share of W across Span columns and their gaps.
+      function Per_Col (W : Pixel_Type; Span : Natural) return Pixel_Type is
+        (Pixel_Type'Max
+           (0.0, W - Context.Column_Gap * Pixel_Type'Max (0.0, Pixel_Type (Span - 1)))
+         / Pixel_Type (Span));
    begin
       Columns := [others => 0.0];
       if N = 0 then
@@ -1695,10 +1704,12 @@ package body Adi.Layout_Util is
                      then
                         declare
                            W : Pixel_Type :=
-                             (if Tracks (C).Kind = Track_Min_Content then Child.Min_Width
+                             (if Tracks (C).Kind = Track_Min_Content then Min_Content_Of (Child)
                               else Child.Pref_Width);
                         begin
-                           if not Context.Use_Preferred_Floor_X then
+                           if not Context.Use_Preferred_Floor_X
+                             and then Tracks (C).Min_Kind = Min_Auto
+                           then
                               W := Pixel_Type'Max (W, Child.Min_Width);
                            end if;
                            Auto_W (C) := Pixel_Type'Max (Auto_W (C), W);
@@ -1746,6 +1757,20 @@ package body Adi.Layout_Util is
                      end if;
                   end loop;
                end;
+
+               --  A length minimum is the track's base size (CSS Grid
+               --  12.4): a flexible track or one growing up to a length
+               --  starts from it, any other is at least that wide.
+               for C in 1 .. Cols loop
+                  if Tracks (C).Min_Kind in Length_Track_Min then
+                     if Tracks (C).Kind in Track_Fr | Fit_Track_Kind then
+                        Col_Floors (C) := Track_Min_Px (Tracks (C));
+                     else
+                        Col_Widths (C) :=
+                          Pixel_Type'Max (Col_Widths (C), Track_Min_Px (Tracks (C)));
+                     end if;
+                  end if;
+               end loop;
             end;
          else
             declare
@@ -1771,6 +1796,8 @@ package body Adi.Layout_Util is
                      Req_H : Pixel_Type := Child.Min_Height;
                      Req_Per_Col : Pixel_Type;
                      Min_Per_Col : Pixel_Type;
+                     Content_Per_Col : Pixel_Type;
+                     Pref_Per_Col : Pixel_Type;
                      Req_Per_Row : Pixel_Type;
                   begin
                      if Context.Use_Preferred_Floor_X then
@@ -1786,12 +1813,9 @@ package body Adi.Layout_Util is
                           Req_W
                           - Context.Column_Gap * Pixel_Type'Max (0.0, Pixel_Type (CS - 1)))
                        / Pixel_Type (CS);
-                     Min_Per_Col :=
-                       Pixel_Type'Max
-                         (0.0,
-                          Child.Min_Width
-                          - Context.Column_Gap * Pixel_Type'Max (0.0, Pixel_Type (CS - 1)))
-                       / Pixel_Type (CS);
+                     Min_Per_Col := Per_Col (Child.Min_Width, CS);
+                     Content_Per_Col := Per_Col (Min_Content_Of (Child), CS);
+                     Pref_Per_Col := Per_Col (Child.Pref_Width, CS);
                      Req_Per_Row :=
                        Pixel_Type'Max
                          (0.0,
@@ -1800,27 +1824,55 @@ package body Adi.Layout_Util is
                        / Pixel_Type (RS);
 
                      for K in C .. C + CS - 1 loop
-                        --  Non-flexible tracks grow to hold their content
-                        --  outright. Flexible ones keep their Pass 3
-                        --  allocation here and instead record a floor,
-                        --  which Pass 5 honours by freezing.
-                        if Context.Column_Tracks.Count = Cols
-                          and then Context.Column_Tracks.Tracks (K).Kind = Track_Min_Content
-                        then
-                           --  A min-content track holds its items' minimum,
-                           --  never their preferred width.
-                           Col_Widths (K) :=
-                             Pixel_Type'Max (Col_Widths (K), Min_Per_Col);
-                        elsif Context.Column_Tracks.Count /= Cols
-                          or else Context.Column_Tracks.Tracks (K).Kind
-                                    not in Track_Fr | Fit_Track_Kind
-                        then
-                           Col_Widths (K) :=
-                             Pixel_Type'Max (Col_Widths (K), Req_Per_Col);
-                        else
-                           Col_Floors (K) :=
-                             Pixel_Type'Max (Col_Floors (K), Min_Per_Col);
-                        end if;
+                        declare
+                           Listed : constant Boolean := Context.Column_Tracks.Count = Cols;
+                           Min_Kind : constant Grid_Track_Min_Kind :=
+                             (if Listed then Context.Column_Tracks.Tracks (K).Min_Kind
+                              else Min_Auto);
+                           --  What the item holds the track to by its
+                           --  minimum (CSS Grid 12.5): its automatic
+                           --  minimum only for an auto one (6.6); a
+                           --  length minimum is the track's own.
+                           Floor : constant Pixel_Type :=
+                             (case Min_Kind is
+                                 when Min_Auto        => Min_Per_Col,
+                                 when Min_Min_Content => Content_Per_Col,
+                                 when Min_Max_Content => Pref_Per_Col,
+                                 when Length_Track_Min => 0.0);
+                        begin
+                           --  Non-flexible tracks grow to hold their content
+                           --  outright. Flexible ones keep their Pass 3
+                           --  allocation here and instead record a floor,
+                           --  which Pass 5 honours by freezing.
+                           if Listed
+                             and then Context.Column_Tracks.Tracks (K).Kind = Track_Min_Content
+                           then
+                              --  A min-content track holds its items'
+                              --  min-content contributions, never their
+                              --  preferred width.
+                              Col_Widths (K) :=
+                                Pixel_Type'Max
+                                  (Col_Widths (K), Pixel_Type'Max (Content_Per_Col, Floor));
+                           elsif not Listed
+                             or else Context.Column_Tracks.Tracks (K).Kind
+                                       not in Track_Fr | Fit_Track_Kind
+                           then
+                              Col_Widths (K) :=
+                                Pixel_Type'Max
+                                  (Col_Widths (K),
+                                   (if Min_Kind = Min_Auto then Req_Per_Col
+                                    elsif Context.Use_Preferred_Floor_X
+                                    then Pixel_Type'Max (Floor, Pref_Per_Col)
+                                    else Floor));
+                           else
+                              Col_Floors (K) :=
+                                Pixel_Type'Max
+                                  (Col_Floors (K),
+                                   (if Context.Flex_Holds_Items
+                                    then Pixel_Type'Max (Floor, Min_Per_Col)
+                                    else Floor));
+                           end if;
+                        end;
                      end loop;
                      for K in R .. Last_Row (R, RS) loop
                         Row_Heights (K) := Pixel_Type'Max (Row_Heights (K), Req_Per_Row);
@@ -2102,6 +2154,15 @@ package body Adi.Layout_Util is
    function Fit_Track_Limit_Px (Spec : Grid_Track_Spec) return Pixel_Type is
      (Track_Length_Px (Spec.Kind, Spec.Value));
 
+   function Track_Min_Px (Spec : Grid_Track_Spec) return Pixel_Type is
+     (Track_Length_Px
+        ((case Length_Track_Min'(Spec.Min_Kind) is
+             when Min_Px  => Track_Px,
+             when Min_Pix => Track_Pix,
+             when Min_Em  => Track_Em,
+             when Min_Rem => Track_Rem),
+         Spec.Min_Value));
+
    function Grid_Tracks
      (Style : Resolved_Style; Areas : Adi.Grid_Areas.Area_Map) return Grid_Track_List
    is
@@ -2110,7 +2171,7 @@ package body Adi.Layout_Util is
    begin
       if Result.Count in 1 .. Want - 1 and then Want <= Max_Grid_Tracks then
          for C in Result.Count + 1 .. Want loop
-            Result.Tracks (C) := (Track_Auto, 0.0);
+            Result.Tracks (C) := (Track_Auto, 0.0, others => <>);
          end loop;
          Result.Count := Want;
       end if;
@@ -2131,6 +2192,7 @@ package body Adi.Layout_Util is
        Column_Gap            => Get_Column_Gap (Style.Gap),
        Use_Preferred_Floor_X => Style.Overflow_X = Overflow_Visible,
        Use_Preferred_Floor_Y => Style.Overflow_Y = Overflow_Visible,
+       Flex_Holds_Items      => False,
        Column_Tracks         => Grid_Tracks (Style, Areas),
        Areas                 => Areas,
        Inline_Direction      => Style.Direction));

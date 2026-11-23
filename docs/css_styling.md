@@ -720,9 +720,9 @@ Column tracks can be specified as a space-separated list of sizing tokens, or vi
 | `Xpx` | Column has a fixed pixel width, following the `px` convention |
 | `Xpix` | Column is exactly X renderer pixels |
 | `Xem`, `Xrem` | Column is X times the default font size, or for `rem` the root font size |
-| `min-content` | Column sizes to its content's minimum width, whatever the overflow |
+| `min-content` | Column sizes to its items' min-content contributions (an item of a definite width contributes that width), whatever the overflow |
 | `max-content` | Same as `auto` |
-| `minmax(min, max)` | A length `max` is one the column grows to: from its content's minimum, it takes free space up to `max` before `fr` columns do. Any other `max` sizes the column. `min` must be a size other than `fr`, or `0` |
+| `minmax(min, max)` | `min` is the column's minimum: `auto`, its items' automatic minimum; a length (`0` too), its base size, which its items do not raise; `min-content` or `max-content`, its items' contributions. A length `max` is one the column grows to from its minimum, taking free space up to `max` before `fr` columns do; any other `max` sizes the column. `min` may not be `fr` |
 | `repeat(N, size)` | Expand `size` token N times |
 
 Mixed forms are supported — `repeat(3, auto) 1fr` is equivalent to `auto auto auto 1fr`.
@@ -745,7 +745,7 @@ grid-template-columns: 3;
 
 **Sizing semantics:**
 - `auto` columns are sized to the maximum preferred width of their single-span children; they expand for `min-width` constraints.
-- `fr` columns receive a proportional share of the space left after all `auto` and `px` columns are sized. During content measurement (e.g. when the grid is inside a flex parent and sized by its content), `fr` columns contribute their children's intrinsic minimum width — not the full preferred width. This follows CSS `minmax(auto, Xfr)` semantics: the grid is wide enough to display `fr` content at its minimum, but `fr` columns remain shrinkable so text can wrap when the container is constrained.
+- `fr` columns receive a proportional share of the space left after all `auto` and `px` columns are sized. During content measurement (e.g. when the grid is inside a flex parent and sized by its content), `fr` columns contribute their children's intrinsic minimum width — not the full preferred width. This follows CSS `minmax(auto, Xfr)` semantics: the grid is wide enough to display `fr` content at its minimum, but `fr` columns remain shrinkable so text can wrap when the container is constrained. `minmax(0, Xfr)` contributes nothing of its children: its content overflows the column rather than holding it open (CSS Grid 6.6).
 - The column count used by item placement (`Grid_Columns`) is always kept in sync with the track list length.
 - `grid-template-columns: none` is the property's initial value and names both: a count of zero and a track list of no tracks. Both are named values rather than absences, so a rule declaring `none` takes the tracks off a less specific rule.
 - A value naming a token outside the table above is invalid, and the whole declaration is dropped: `grid-template-columns: red blue` leaves the property to the cascade rather than becoming two columns. `grid-template-rows` reads the same track grammar and takes the list's length as its row count.

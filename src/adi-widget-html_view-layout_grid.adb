@@ -87,6 +87,7 @@ package body Adi.Widget.Html_View.Layout_Grid is
          --  for real, they share the width and content wraps.
          Ctx.Use_Preferred_Floor_X := Flow.Sizing /= Normal_Sizing;
          Ctx.Use_Preferred_Floor_Y := True;
+         Ctx.Flex_Holds_Items := Flow.Sizing = Max_Content_Sizing;
          --  Track lengths at the view's scale: px scaled as every other
          --  length is, em and rem of the view's own fonts, which are
          --  scaled already and so become renderer pixels.
@@ -99,15 +100,32 @@ package body Adi.Widget.Html_View.Layout_Grid is
                   when Track_Px | Track_Fit_Px =>
                      Track.Value := Track.Value * Scale;
                   when Track_Em =>
-                     Track := (Track_Pix, Track.Value * Float (Local_Font_Size_Px (C, Style)));
+                     Track := (Track with delta Kind => Track_Pix,
+                               Value => Track.Value * Float (Local_Font_Size_Px (C, Style)));
                   when Track_Fit_Em =>
-                     Track := (Track_Fit_Pix, Track.Value * Float (Local_Font_Size_Px (C, Style)));
+                     Track := (Track with delta Kind => Track_Fit_Pix,
+                               Value => Track.Value * Float (Local_Font_Size_Px (C, Style)));
                   when Track_Rem =>
-                     Track := (Track_Pix, Track.Value * Float (Root_Font_Px));
+                     Track := (Track with delta Kind => Track_Pix,
+                               Value => Track.Value * Float (Root_Font_Px));
                   when Track_Fit_Rem =>
-                     Track := (Track_Fit_Pix, Track.Value * Float (Root_Font_Px));
+                     Track := (Track with delta Kind => Track_Fit_Pix,
+                               Value => Track.Value * Float (Root_Font_Px));
                   when Track_Auto | Track_Fr | Track_Pix | Track_Fit_Pix
                      | Track_Min_Content =>
+                     null;
+               end case;
+               --  Its minimum alike.
+               case Track.Min_Kind is
+                  when Min_Px =>
+                     Track.Min_Value := Track.Min_Value * Scale;
+                  when Min_Em =>
+                     Track.Min_Kind := Min_Pix;
+                     Track.Min_Value := Track.Min_Value * Float (Local_Font_Size_Px (C, Style));
+                  when Min_Rem =>
+                     Track.Min_Kind := Min_Pix;
+                     Track.Min_Value := Track.Min_Value * Float (Root_Font_Px);
+                  when Min_Auto | Min_Pix | Min_Min_Content | Min_Max_Content =>
                      null;
                end case;
             end;
@@ -147,6 +165,14 @@ package body Adi.Widget.Html_View.Layout_Grid is
                --  column holds its widest content.
                Floor_W : constant Pixel_Type :=
                  (if Flow.Sizing = Max_Content_Sizing then Pref_W else Min_W);
+               --  Its min-content contribution: its width when that is
+               --  definite, else its narrowest content, within its min-
+               --  and max-width (CSS Sizing 3, 5.1).
+               Content_W : constant Pixel_Type :=
+                 Pixel_Type'Max
+                   (Minimum_Px (C, S.Min_Width, 0.0, S),
+                    Pixel_Type'Min
+                      (Max_W, (if Decl_W /= Pixel_Type'Last then Decl_W else It.Min_C)));
             begin
                Kids (I) := Make_Grid_Child_Info
                  (Ctx, S,
@@ -155,6 +181,7 @@ package body Adi.Widget.Html_View.Layout_Grid is
                                  then It.Decl_H + Down (It.Margin) else 0.0)),
                   Minimum   => (Floor_W + Across (It.Margin),
                                 Minimum_Px (C, S.Min_Height, Of_H, S) + Down (It.Margin)));
+               Kids (I).Min_Content_Width := Content_W + Across (It.Margin);
                Kids (I).Grid_Row := Natural'Min (Kids (I).Grid_Row, Max_Grid_Row_Line);
                Kids (I).Grid_Row_Span := Natural'Min (Kids (I).Grid_Row_Span, Max_Grid_Row_Line);
                --  The rows past its first an item spans are charged to

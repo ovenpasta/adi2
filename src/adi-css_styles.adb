@@ -1513,9 +1513,11 @@ package body Adi.CSS_Styles is
          Result : Digest := Mix (H, Digest (G.Count));
       begin
          for I in 1 .. G.Count loop
-            Result := Mix (Mix (Result,
-                                Grid_Track_Kind'Pos (G.Tracks (I).Kind)),
-                           Num (G.Tracks (I).Value));
+            Result := Mix (Mix (Mix (Mix (Result,
+                                          Grid_Track_Kind'Pos (G.Tracks (I).Kind)),
+                                     Num (G.Tracks (I).Value)),
+                                Grid_Track_Min_Kind'Pos (G.Tracks (I).Min_Kind)),
+                           Num (G.Tracks (I).Min_Value));
          end loop;
          return Result;
       end Add;

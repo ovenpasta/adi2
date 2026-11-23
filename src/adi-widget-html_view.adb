@@ -255,7 +255,13 @@ package body Adi.Widget.Html_View is
          for I in 2 .. Natural (Result.Items.Length) loop
             declare
                It : constant Item := Result.Items.Element (I);
-               Bottom : constant Pixel_Type := It.Geometry.Y + It.Geometry.Height;
+               --  What a box clips does not reach past it (CSS Overflow
+               --  3, 2.2): it adds to no scrollable overflow outside.
+               Bottom : constant Pixel_Type :=
+                 (if It.Has_Clip
+                  then Pixel_Type'Min
+                         (It.Geometry.Y + It.Geometry.Height, It.Clip.Y + It.Clip.Height)
+                  else It.Geometry.Y + It.Geometry.Height);
             begin
                if Bottom > Content_End_Y then
                   Content_End_Y := Bottom;

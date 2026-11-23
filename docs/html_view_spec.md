@@ -274,7 +274,7 @@ Package: `Adi.Widget.Html_View`
 - An inline element's box moves with its text, except under `top` and `bottom`.
 
 ### Overflow
-- A block whose `overflow-x` or `overflow-y` is not `visible` clips its content to its padding box on that axis: each item inside it carries the clip, and links are cut to it, so what is hidden takes no clicks. Nested clips meet. `scroll` and `auto` clip as `hidden` does; there are no scrollbars inside a document.
+- A block whose `overflow-x` or `overflow-y` is not `visible` clips its content to its padding box on that axis: each item inside it carries the clip, and links are cut to it, so what is hidden takes no clicks. Nested clips meet. `scroll` and `auto` clip as `hidden` does; there are no scrollbars inside a document. What a block clips adds nothing to the document's height or scroll extent past the clip (CSS Overflow 3, section 2.2).
 - An absolutely positioned element is clipped by the blocks that clip at or around its containing block, and by no others, as in CSS.
 
 ### Visibility and Opacity

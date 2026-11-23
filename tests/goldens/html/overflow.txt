@@ -1,6 +1,6 @@
 == width 640
 1: PANEL_ITEM MAIN_PART z=0 [0.00,0.00 640.00x2000.00]
-2: PANEL_ITEM ANY_PART z=0 [0.00,8.00 640.00x178.00] override
+2: PANEL_ITEM ANY_PART z=0 [0.00,8.00 640.00x194.00] override
 3: PANEL_ITEM ANY_PART z=0 [0.00,8.00 640.00x60.00] override
 4: PANEL_ITEM ANY_PART z=0 [7.00,31.00 626.00x48.00] override clip=[1.00,9.00 638.00x58.00]
 5: TEXT_ITEM TEXT_PART z=1 [7.00,31.00 27.00x24.00] override clip=[1.00,9.00 638.00x58.00] wrap=FALSE off=0.00,0.00 text="The"
@@ -76,12 +76,24 @@
 75: TEXT_ITEM TEXT_PART z=1 [37.00,162.00 28.00x24.00] override wrap=FALSE off=0.00,0.00 text=" the"
 76: TEXT_ITEM TEXT_PART z=1 [65.00,162.00 58.00x24.00] override wrap=FALSE off=0.00,0.00 text=" clipped"
 77: TEXT_ITEM TEXT_PART z=1 [123.00,162.00 55.00x24.00] override wrap=FALSE off=0.00,0.00 text=" blocks."
+78: PANEL_ITEM ANY_PART z=0 [0.00,202.00 640.00x0.00] override
+79: PANEL_ITEM ANY_PART z=0 [0.00,202.00 640.00x3000.00] override clip=[0.00,202.00 640.00x0.00]
+80: TEXT_ITEM TEXT_PART z=1 [0.00,202.00 56.00x24.00] override clip=[0.00,202.00 640.00x0.00] wrap=FALSE off=0.00,0.00 text="Clipped"
+81: TEXT_ITEM TEXT_PART z=1 [56.00,202.00 46.00x24.00] override clip=[0.00,202.00 640.00x0.00] wrap=FALSE off=0.00,0.00 text=" away,"
+82: TEXT_ITEM TEXT_PART z=1 [102.00,202.00 14.00x24.00] override clip=[0.00,202.00 640.00x0.00] wrap=FALSE off=0.00,0.00 text=" it"
+83: TEXT_ITEM TEXT_PART z=1 [116.00,202.00 40.00x24.00] override clip=[0.00,202.00 640.00x0.00] wrap=FALSE off=0.00,0.00 text=" adds"
+84: TEXT_ITEM TEXT_PART z=1 [156.00,202.00 61.00x24.00] override clip=[0.00,202.00 640.00x0.00] wrap=FALSE off=0.00,0.00 text=" nothing"
+85: TEXT_ITEM TEXT_PART z=1 [217.00,202.00 19.00x24.00] override clip=[0.00,202.00 640.00x0.00] wrap=FALSE off=0.00,0.00 text=" to"
+86: TEXT_ITEM TEXT_PART z=1 [236.00,202.00 28.00x24.00] override clip=[0.00,202.00 640.00x0.00] wrap=FALSE off=0.00,0.00 text=" the"
+87: TEXT_ITEM TEXT_PART z=1 [264.00,202.00 91.00x24.00] override clip=[0.00,202.00 640.00x0.00] wrap=FALSE off=0.00,0.00 text=" document's"
+88: TEXT_ITEM TEXT_PART z=1 [355.00,202.00 55.00x24.00] override clip=[0.00,202.00 640.00x0.00] wrap=FALSE off=0.00,0.00 text=" height."
+89: PANEL_ITEM ANY_PART z=0 [0.00,202.00 640.00x0.00] override
 doc: 640.00x202.00 scroll_h=2000.00
 link@34 [473.00,55.00 8.00x24.00] -> #hidden
 link@35 [481.00,55.00 31.00x24.00] -> #hidden
 == width 320
 1: PANEL_ITEM MAIN_PART z=0 [0.00,0.00 320.00x2000.00]
-2: PANEL_ITEM ANY_PART z=0 [0.00,8.00 320.00x178.00] override
+2: PANEL_ITEM ANY_PART z=0 [0.00,8.00 320.00x194.00] override
 3: PANEL_ITEM ANY_PART z=0 [0.00,8.00 320.00x60.00] override
 4: PANEL_ITEM ANY_PART z=0 [7.00,31.00 306.00x120.00] override clip=[1.00,9.00 318.00x58.00]
 5: TEXT_ITEM TEXT_PART z=1 [7.00,31.00 27.00x24.00] override clip=[1.00,9.00 318.00x58.00] wrap=FALSE off=0.00,0.00 text="The"
@@ -157,10 +169,22 @@ link@35 [481.00,55.00 31.00x24.00] -> #hidden
 75: TEXT_ITEM TEXT_PART z=1 [37.00,162.00 28.00x24.00] override wrap=FALSE off=0.00,0.00 text=" the"
 76: TEXT_ITEM TEXT_PART z=1 [65.00,162.00 58.00x24.00] override wrap=FALSE off=0.00,0.00 text=" clipped"
 77: TEXT_ITEM TEXT_PART z=1 [123.00,162.00 55.00x24.00] override wrap=FALSE off=0.00,0.00 text=" blocks."
+78: PANEL_ITEM ANY_PART z=0 [0.00,202.00 320.00x0.00] override
+79: PANEL_ITEM ANY_PART z=0 [0.00,202.00 320.00x3000.00] override clip=[0.00,202.00 320.00x0.00]
+80: TEXT_ITEM TEXT_PART z=1 [0.00,202.00 56.00x24.00] override clip=[0.00,202.00 320.00x0.00] wrap=FALSE off=0.00,0.00 text="Clipped"
+81: TEXT_ITEM TEXT_PART z=1 [56.00,202.00 46.00x24.00] override clip=[0.00,202.00 320.00x0.00] wrap=FALSE off=0.00,0.00 text=" away,"
+82: TEXT_ITEM TEXT_PART z=1 [102.00,202.00 14.00x24.00] override clip=[0.00,202.00 320.00x0.00] wrap=FALSE off=0.00,0.00 text=" it"
+83: TEXT_ITEM TEXT_PART z=1 [116.00,202.00 40.00x24.00] override clip=[0.00,202.00 320.00x0.00] wrap=FALSE off=0.00,0.00 text=" adds"
+84: TEXT_ITEM TEXT_PART z=1 [156.00,202.00 61.00x24.00] override clip=[0.00,202.00 320.00x0.00] wrap=FALSE off=0.00,0.00 text=" nothing"
+85: TEXT_ITEM TEXT_PART z=1 [217.00,202.00 19.00x24.00] override clip=[0.00,202.00 320.00x0.00] wrap=FALSE off=0.00,0.00 text=" to"
+86: TEXT_ITEM TEXT_PART z=1 [236.00,202.00 28.00x24.00] override clip=[0.00,202.00 320.00x0.00] wrap=FALSE off=0.00,0.00 text=" the"
+87: TEXT_ITEM TEXT_PART z=1 [0.00,226.00 87.00x24.00] override clip=[0.00,202.00 320.00x0.00] wrap=FALSE off=0.00,0.00 text="document's"
+88: TEXT_ITEM TEXT_PART z=1 [87.00,226.00 55.00x24.00] override clip=[0.00,202.00 320.00x0.00] wrap=FALSE off=0.00,0.00 text=" height."
+89: PANEL_ITEM ANY_PART z=0 [0.00,202.00 320.00x0.00] override
 doc: 320.00x202.00 scroll_h=2000.00
 == width 1280 scale 2
 1: PANEL_ITEM MAIN_PART z=0 [0.00,0.00 1280.00x4000.00]
-2: PANEL_ITEM ANY_PART z=0 [0.00,16.00 1280.00x356.00] override
+2: PANEL_ITEM ANY_PART z=0 [0.00,16.00 1280.00x388.00] override
 3: PANEL_ITEM ANY_PART z=0 [0.00,16.00 1280.00x120.00] override
 4: PANEL_ITEM ANY_PART z=0 [14.00,62.00 1252.00x96.00] override clip=[2.00,18.00 1276.00x116.00]
 5: TEXT_ITEM TEXT_PART z=1 [14.00,62.00 55.00x48.00] override clip=[2.00,18.00 1276.00x116.00] wrap=FALSE off=0.00,0.00 text="The"
@@ -236,6 +260,18 @@ doc: 320.00x202.00 scroll_h=2000.00
 75: TEXT_ITEM TEXT_PART z=1 [73.00,324.00 57.00x48.00] override wrap=FALSE off=0.00,0.00 text=" the"
 76: TEXT_ITEM TEXT_PART z=1 [130.00,324.00 116.00x48.00] override wrap=FALSE off=0.00,0.00 text=" clipped"
 77: TEXT_ITEM TEXT_PART z=1 [246.00,324.00 111.00x48.00] override wrap=FALSE off=0.00,0.00 text=" blocks."
+78: PANEL_ITEM ANY_PART z=0 [0.00,404.00 1280.00x0.00] override
+79: PANEL_ITEM ANY_PART z=0 [0.00,404.00 1280.00x6000.00] override clip=[0.00,404.00 1280.00x0.00]
+80: TEXT_ITEM TEXT_PART z=1 [0.00,404.00 113.00x48.00] override clip=[0.00,404.00 1280.00x0.00] wrap=FALSE off=0.00,0.00 text="Clipped"
+81: TEXT_ITEM TEXT_PART z=1 [113.00,404.00 92.00x48.00] override clip=[0.00,404.00 1280.00x0.00] wrap=FALSE off=0.00,0.00 text=" away,"
+82: TEXT_ITEM TEXT_PART z=1 [205.00,404.00 27.00x48.00] override clip=[0.00,404.00 1280.00x0.00] wrap=FALSE off=0.00,0.00 text=" it"
+83: TEXT_ITEM TEXT_PART z=1 [232.00,404.00 80.00x48.00] override clip=[0.00,404.00 1280.00x0.00] wrap=FALSE off=0.00,0.00 text=" adds"
+84: TEXT_ITEM TEXT_PART z=1 [312.00,404.00 123.00x48.00] override clip=[0.00,404.00 1280.00x0.00] wrap=FALSE off=0.00,0.00 text=" nothing"
+85: TEXT_ITEM TEXT_PART z=1 [435.00,404.00 38.00x48.00] override clip=[0.00,404.00 1280.00x0.00] wrap=FALSE off=0.00,0.00 text=" to"
+86: TEXT_ITEM TEXT_PART z=1 [473.00,404.00 57.00x48.00] override clip=[0.00,404.00 1280.00x0.00] wrap=FALSE off=0.00,0.00 text=" the"
+87: TEXT_ITEM TEXT_PART z=1 [530.00,404.00 182.00x48.00] override clip=[0.00,404.00 1280.00x0.00] wrap=FALSE off=0.00,0.00 text=" document's"
+88: TEXT_ITEM TEXT_PART z=1 [712.00,404.00 110.00x48.00] override clip=[0.00,404.00 1280.00x0.00] wrap=FALSE off=0.00,0.00 text=" height."
+89: PANEL_ITEM ANY_PART z=0 [0.00,404.00 1280.00x0.00] override
 doc: 1280.00x404.00 scroll_h=4000.00
 link@34 [949.00,110.00 17.00x48.00] -> #hidden
 link@35 [966.00,110.00 61.00x48.00] -> #hidden

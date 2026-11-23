@@ -332,7 +332,8 @@ package body Adi.Widget.Html_View.Layout_Boxes is
      (C     : Layout_Context;
       Style : Resolved_Style;
       W     : in out Pixel_Type;
-      H     : in out Pixel_Type)
+      H     : in out Pixel_Type;
+      Sized : out Boolean)
    is
       Self : Html_View renames C.View.all;
       Root_Font_Px : Pixel_Type renames C.Root_Font_Px;
@@ -381,6 +382,8 @@ package body Adi.Widget.Html_View.Layout_Boxes is
          end if;
          H := Target_H;
       end if;
+
+      Sized := W > 0.0 or else Style.Width.Kind = Fixed;
 
       --  max-width caps the width, the height keeping the ratio.
       if Style.Max_Width.Kind = Fixed then

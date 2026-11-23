@@ -461,7 +461,7 @@ The renderer implements CSS-style vertical margin collapsing:
 ## Images (`img`/`svg`) and `hr`
 - `img`:
   - Source resolution is callback-driven through `Set_On_Load_Asset`.
-  - Missing/failed `src` load renders `alt` text when present, otherwise empty inline placeholder.
+  - An `img` without an image renders its `alt` text, when present, as text in place (HTML 15.4.1); one with a declared `width` is an empty box of its size instead. An image, or such a box, stays replaced when `max-width` or a measured minimum leaves it no width.
   - `width`/`height` attributes set the CSS `width`/`height` as presentational hints, below every document rule and the inline `style`. A value is digits with an optional fraction, then an optional `%`; text after that is ignored, and a value not starting with a digit is ignored.
   - If only one dimension is given, the intrinsic aspect ratio is kept.
   - Final painted size is clamped by available line width (inline) or container width policy.

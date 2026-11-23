@@ -1,6 +1,6 @@
 == width 640
 1: PANEL_ITEM MAIN_PART z=0 [0.00,0.00 640.00x2000.00]
-2: PANEL_ITEM ANY_PART z=0 [0.00,16.00 640.00x644.00] override
+2: PANEL_ITEM ANY_PART z=0 [0.00,16.00 640.00x878.00] override
 3: PANEL_ITEM ANY_PART z=0 [0.00,16.00 640.00x36.00] override
 4: TEXT_ITEM TEXT_PART z=1 [0.00,16.00 19.00x36.00] override wrap=FALSE off=0.00,14.00 text="An"
 5: TEXT_ITEM TEXT_PART z=1 [19.00,16.00 49.00x36.00] override wrap=FALSE off=0.00,14.00 text=" image"
@@ -59,12 +59,33 @@
 58: TEXT_ITEM TEXT_PART z=1 [253.00,592.00 69.00x68.00] override wrap=FALSE off=0.00,46.00 text=" attribute"
 59: IMAGE_ITEM ICON_PART z=1 [322.00,640.00 16.00x16.00] override bg=FALSE src=set
 60: TEXT_ITEM TEXT_PART z=1 [338.00,592.00 8.00x68.00] override wrap=FALSE off=0.00,46.00 text=" ."
-doc: 640.00x676.00 scroll_h=2000.00
+61: PANEL_ITEM ANY_PART z=0 [0.00,676.00 640.00x24.00] override
+62: TEXT_ITEM TEXT_PART z=1 [0.00,676.00 32.00x24.00] override wrap=FALSE off=0.00,0.00 text="Text"
+63: TEXT_ITEM TEXT_PART z=1 [32.00,676.00 53.00x24.00] override wrap=FALSE off=0.00,0.00 text=" beside"
+64: TEXT_ITEM TEXT_PART z=1 [85.00,676.00 28.00x24.00] override wrap=FALSE off=0.00,0.00 text=" the"
+65: TEXT_ITEM TEXT_PART z=1 [113.00,676.00 56.00x24.00] override wrap=FALSE off=0.00,0.00 text=" floated"
+66: TEXT_ITEM TEXT_PART z=1 [169.00,676.00 53.00x24.00] override wrap=FALSE off=0.00,0.00 text=" tables."
+67: PANEL_ITEM ANY_PART z=0 [0.00,842.00 100.00x0.00] override
+68: PANEL_ITEM ANY_PART z=0 [0.00,870.00 640.00x24.00] override
+69: TEXT_ITEM TEXT_PART z=1 [0.00,870.00 37.00x24.00] override wrap=FALSE off=0.00,0.00 text="After"
+70: TEXT_ITEM TEXT_PART z=1 [37.00,870.00 28.00x24.00] override wrap=FALSE off=0.00,0.00 text=" the"
+71: TEXT_ITEM TEXT_PART z=1 [65.00,870.00 41.00x24.00] override wrap=FALSE off=0.00,0.00 text=" table"
+72: TEXT_ITEM TEXT_PART z=1 [106.00,870.00 20.00x24.00] override wrap=FALSE off=0.00,0.00 text=" of"
+73: TEXT_ITEM TEXT_PART z=1 [126.00,870.00 13.00x24.00] override wrap=FALSE off=0.00,0.00 text=" a"
+74: TEXT_ITEM TEXT_PART z=1 [139.00,870.00 131.00x24.00] override wrap=FALSE off=0.00,0.00 text=" percentage-sized"
+75: TEXT_ITEM TEXT_PART z=1 [270.00,870.00 53.00x24.00] override wrap=FALSE off=0.00,0.00 text=" image."
+76: PANEL_ITEM ANY_PART z=0 [512.00,676.00 128.00x132.00] override
+77: IMAGE_ITEM ICON_PART z=1 [512.00,676.00 128.00x128.00] override bg=FALSE src=set
+78: PANEL_ITEM ANY_PART z=0 [520.00,808.00 120.00x34.00] override
+79: IMAGE_ITEM ICON_PART z=1 [520.00,808.00 120.00x30.00] override bg=FALSE src=none
+80: PANEL_ITEM ANY_PART z=0 [0.00,842.00 100.00x28.00] override
+81: IMAGE_ITEM ICON_PART z=1 [0.00,842.00 10.00x24.00] override bg=FALSE src=none
+doc: 640.00x910.00 scroll_h=2000.00
 link@35 [24.00,380.00 49.00x28.00] -> #cat
 link@36 [73.00,380.00 49.00x28.00] -> #cat
 == width 320
 1: PANEL_ITEM MAIN_PART z=0 [0.00,0.00 320.00x2000.00]
-2: PANEL_ITEM ANY_PART z=0 [0.00,16.00 320.00x612.00] override
+2: PANEL_ITEM ANY_PART z=0 [0.00,16.00 320.00x870.00] override
 3: PANEL_ITEM ANY_PART z=0 [0.00,16.00 320.00x36.00] override
 4: TEXT_ITEM TEXT_PART z=1 [0.00,16.00 19.00x36.00] override wrap=FALSE off=0.00,14.00 text="An"
 5: TEXT_ITEM TEXT_PART z=1 [19.00,16.00 49.00x36.00] override wrap=FALSE off=0.00,14.00 text=" image"
@@ -123,12 +144,33 @@ link@36 [73.00,380.00 49.00x28.00] -> #cat
 58: TEXT_ITEM TEXT_PART z=1 [221.00,592.00 69.00x36.00] override wrap=FALSE off=0.00,14.00 text=" attribute"
 59: IMAGE_ITEM ICON_PART z=1 [290.00,608.00 16.00x16.00] override bg=FALSE src=set
 60: TEXT_ITEM TEXT_PART z=1 [306.00,592.00 8.00x36.00] override wrap=FALSE off=0.00,14.00 text=" ."
-doc: 320.00x644.00 scroll_h=2000.00
+61: PANEL_ITEM ANY_PART z=0 [0.00,644.00 320.00x48.00] override
+62: TEXT_ITEM TEXT_PART z=1 [0.00,644.00 32.00x24.00] override wrap=FALSE off=0.00,0.00 text="Text"
+63: TEXT_ITEM TEXT_PART z=1 [32.00,644.00 53.00x24.00] override wrap=FALSE off=0.00,0.00 text=" beside"
+64: TEXT_ITEM TEXT_PART z=1 [85.00,644.00 28.00x24.00] override wrap=FALSE off=0.00,0.00 text=" the"
+65: TEXT_ITEM TEXT_PART z=1 [113.00,644.00 56.00x24.00] override wrap=FALSE off=0.00,0.00 text=" floated"
+66: TEXT_ITEM TEXT_PART z=1 [0.00,668.00 49.00x24.00] override wrap=FALSE off=0.00,0.00 text="tables."
+67: PANEL_ITEM ANY_PART z=0 [0.00,810.00 100.00x0.00] override
+68: PANEL_ITEM ANY_PART z=0 [0.00,838.00 320.00x48.00] override
+69: TEXT_ITEM TEXT_PART z=1 [0.00,838.00 37.00x24.00] override wrap=FALSE off=0.00,0.00 text="After"
+70: TEXT_ITEM TEXT_PART z=1 [37.00,838.00 28.00x24.00] override wrap=FALSE off=0.00,0.00 text=" the"
+71: TEXT_ITEM TEXT_PART z=1 [65.00,838.00 41.00x24.00] override wrap=FALSE off=0.00,0.00 text=" table"
+72: TEXT_ITEM TEXT_PART z=1 [106.00,838.00 20.00x24.00] override wrap=FALSE off=0.00,0.00 text=" of"
+73: TEXT_ITEM TEXT_PART z=1 [126.00,838.00 13.00x24.00] override wrap=FALSE off=0.00,0.00 text=" a"
+74: TEXT_ITEM TEXT_PART z=1 [139.00,838.00 131.00x24.00] override wrap=FALSE off=0.00,0.00 text=" percentage-sized"
+75: TEXT_ITEM TEXT_PART z=1 [0.00,862.00 49.00x24.00] override wrap=FALSE off=0.00,0.00 text="image."
+76: PANEL_ITEM ANY_PART z=0 [192.00,644.00 128.00x132.00] override
+77: IMAGE_ITEM ICON_PART z=1 [192.00,644.00 128.00x128.00] override bg=FALSE src=set
+78: PANEL_ITEM ANY_PART z=0 [200.00,776.00 120.00x34.00] override
+79: IMAGE_ITEM ICON_PART z=1 [200.00,776.00 120.00x30.00] override bg=FALSE src=none
+80: PANEL_ITEM ANY_PART z=0 [0.00,810.00 100.00x28.00] override
+81: IMAGE_ITEM ICON_PART z=1 [0.00,810.00 10.00x24.00] override bg=FALSE src=none
+doc: 320.00x902.00 scroll_h=2000.00
 link@35 [24.00,380.00 49.00x28.00] -> #cat
 link@36 [73.00,380.00 49.00x28.00] -> #cat
 == width 1280 scale 2
 1: PANEL_ITEM MAIN_PART z=0 [0.00,0.00 1280.00x4000.00]
-2: PANEL_ITEM ANY_PART z=0 [0.00,32.00 1280.00x1295.00] override
+2: PANEL_ITEM ANY_PART z=0 [0.00,32.00 1280.00x1766.00] override
 3: PANEL_ITEM ANY_PART z=0 [0.00,32.00 1280.00x73.00] override
 4: TEXT_ITEM TEXT_PART z=1 [0.00,32.00 39.00x73.00] override wrap=FALSE off=0.00,29.00 text="An"
 5: TEXT_ITEM TEXT_PART z=1 [39.00,32.00 99.00x73.00] override wrap=FALSE off=0.00,29.00 text=" image"
@@ -187,6 +229,27 @@ link@36 [73.00,380.00 49.00x28.00] -> #cat
 58: TEXT_ITEM TEXT_PART z=1 [506.00,1190.00 138.00x137.00] override wrap=FALSE off=0.00,93.00 text=" attribute"
 59: IMAGE_ITEM ICON_PART z=1 [644.00,1286.00 32.00x32.00] override bg=FALSE src=set
 60: TEXT_ITEM TEXT_PART z=1 [676.00,1190.00 16.00x137.00] override wrap=FALSE off=0.00,93.00 text=" ."
-doc: 1280.00x1359.00 scroll_h=4000.00
+61: PANEL_ITEM ANY_PART z=0 [0.00,1359.00 1280.00x48.00] override
+62: TEXT_ITEM TEXT_PART z=1 [0.00,1359.00 63.00x48.00] override wrap=FALSE off=0.00,0.00 text="Text"
+63: TEXT_ITEM TEXT_PART z=1 [63.00,1359.00 106.00x48.00] override wrap=FALSE off=0.00,0.00 text=" beside"
+64: TEXT_ITEM TEXT_PART z=1 [169.00,1359.00 57.00x48.00] override wrap=FALSE off=0.00,0.00 text=" the"
+65: TEXT_ITEM TEXT_PART z=1 [226.00,1359.00 113.00x48.00] override wrap=FALSE off=0.00,0.00 text=" floated"
+66: TEXT_ITEM TEXT_PART z=1 [339.00,1359.00 106.00x48.00] override wrap=FALSE off=0.00,0.00 text=" tables."
+67: PANEL_ITEM ANY_PART z=0 [0.00,1693.00 200.00x0.00] override
+68: PANEL_ITEM ANY_PART z=0 [0.00,1750.00 1280.00x48.00] override
+69: TEXT_ITEM TEXT_PART z=1 [0.00,1750.00 73.00x48.00] override wrap=FALSE off=0.00,0.00 text="After"
+70: TEXT_ITEM TEXT_PART z=1 [73.00,1750.00 57.00x48.00] override wrap=FALSE off=0.00,0.00 text=" the"
+71: TEXT_ITEM TEXT_PART z=1 [130.00,1750.00 83.00x48.00] override wrap=FALSE off=0.00,0.00 text=" table"
+72: TEXT_ITEM TEXT_PART z=1 [213.00,1750.00 40.00x48.00] override wrap=FALSE off=0.00,0.00 text=" of"
+73: TEXT_ITEM TEXT_PART z=1 [253.00,1750.00 26.00x48.00] override wrap=FALSE off=0.00,0.00 text=" a"
+74: TEXT_ITEM TEXT_PART z=1 [279.00,1750.00 262.00x48.00] override wrap=FALSE off=0.00,0.00 text=" percentage-sized"
+75: TEXT_ITEM TEXT_PART z=1 [541.00,1750.00 107.00x48.00] override wrap=FALSE off=0.00,0.00 text=" image."
+76: PANEL_ITEM ANY_PART z=0 [1024.00,1359.00 256.00x265.00] override
+77: IMAGE_ITEM ICON_PART z=1 [1024.00,1359.00 256.00x256.00] override bg=FALSE src=set
+78: PANEL_ITEM ANY_PART z=0 [1040.00,1624.00 240.00x69.00] override
+79: IMAGE_ITEM ICON_PART z=1 [1040.00,1624.00 240.00x60.00] override bg=FALSE src=none
+80: PANEL_ITEM ANY_PART z=0 [0.00,1693.00 200.00x57.00] override
+81: IMAGE_ITEM ICON_PART z=1 [0.00,1693.00 20.00x48.00] override bg=FALSE src=none
+doc: 1280.00x1830.00 scroll_h=4000.00
 link@35 [48.00,763.00 98.00x57.00] -> #cat
 link@36 [146.00,763.00 99.00x57.00] -> #cat

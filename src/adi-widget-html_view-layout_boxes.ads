@@ -89,11 +89,15 @@ private package Adi.Widget.Html_View.Layout_Boxes is
       Fit_Max  : Pixel_Type := -1.0;
       Aligned  : Descendant_Align := Align_None);
 
+   --  The used size of an image of natural size W by H. Sized tells
+   --  whether it has a width, natural or declared, whatever max-width
+   --  and a measured minimum leave of it.
    procedure Resolve_Image_Run_Size
      (C     : Layout_Context;
       Style : Resolved_Style;
       W     : in out Pixel_Type;
-      H     : in out Pixel_Type);
+      H     : in out Pixel_Type;
+      Sized : out Boolean);
 
    function Element_Style
      (C       : Layout_Context;

@@ -1187,6 +1187,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
                Img : constant Adi.Image.Image_Handle := Resolve_Image (Self, Src);
                W   : Pixel_Type := 0.0;
                H   : Pixel_Type := 0.0;
+               Sized : Boolean;
             begin
                if Adi.Image.Is_Valid (Img) then
                   Adi.Image.Get_Size (Img, W, H);
@@ -1196,9 +1197,13 @@ package body Adi.Widget.Html_View.Layout_Blocks is
                   Unloaded_Images.Append (To_Unbounded_String (Src));
                end if;
 
-               Resolve_Image_Run_Size (C, Style, W, H);
+               Resolve_Image_Run_Size (C, Style, W, H, Sized);
 
-               if W > 0.0 then
+               --  An image, or a box sized for one, is replaced, though
+               --  max-width or a measured minimum leave it no width (CSS
+               --  Sizing 3 5.2.2); only an img with neither renders its
+               --  alt text (HTML 15.4.1).
+               if Adi.Image.Is_Valid (Img) or else Sized then
                   Add_Image_Run (C, Img, W, H, Link_Href, Style, Node_Index);
                elsif Alt'Length > 0 then
                   Add_Text_Run (C, Alt, Link_Href, Style);
@@ -1214,6 +1219,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
                Img : constant Adi.Image.Image_Handle := Inline_SVG_Of (C, Node_Index, Style);
                W   : Pixel_Type := 0.0;
                H   : Pixel_Type := 0.0;
+               Sized : Boolean;
             begin
                if Adi.Image.Is_Valid (Img) then
                   Adi.Image.Get_Size (Img, W, H);
@@ -1221,11 +1227,8 @@ package body Adi.Widget.Html_View.Layout_Blocks is
                   H := H * Pixel_Type'Max (0.01, Self.Content_Scale);
                end if;
 
-               Resolve_Image_Run_Size (C, Style, W, H);
-
-               if W > 0.0 then
-                  Add_Image_Run (C, Img, W, H, Link_Href, Style, Node_Index);
-               end if;
+               Resolve_Image_Run_Size (C, Style, W, H, Sized);
+               Add_Image_Run (C, Img, W, H, Link_Href, Style, Node_Index);
 
                Pending_Space := True;
                Flow.Space_Breaks := Wrap_Allowed (Style);

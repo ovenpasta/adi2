@@ -2023,12 +2023,24 @@ procedure Html_View_Test is
         (+W, X => Get ("two").Geometry.X + 4.0, Y => 42.0, Button => Adi.Core.Left_Button);
       Assert (Clicks = 1, "where it shows, it does");
 
+      --  A scroll container on one axis is one on both: visible on the
+      --  other computes to auto (CSS Overflow 3, 3.1). clip keeps to its
+      --  axis.
       Load ("<div style='width: 100px; overflow-x: hidden'><p style='white-space: nowrap'>"
             & "wide line of text that runs on</p></div>");
       declare
          Wide : constant Adi.Widget.Item := Get ("wide");
       begin
          Assert (Wide.Has_Clip, "overflow-x clips");
+         Expect ("across", Wide.Clip.Width, 100.0);
+         Expect ("and down, overflow-y computing to auto", Wide.Clip.Height, 16.0);
+      end;
+      Load ("<div style='width: 100px; overflow-x: clip'><p style='white-space: nowrap'>"
+            & "wide line of text that runs on</p></div>");
+      declare
+         Wide : constant Adi.Widget.Item := Get ("wide");
+      begin
+         Assert (Wide.Has_Clip, "overflow-x: clip clips");
          Expect ("across", Wide.Clip.Width, 100.0);
          Assert (Wide.Clip.Height > 1.0E6, "but not down");
       end;
@@ -2056,8 +2068,32 @@ procedure Html_View_Test is
 
       Load ("<div style='position: relative; height: 20px; overflow-y: hidden'>"
             & "<p>tall</p><p>cut</p></div>");
-      Assert (Get ("cut").Clip.Width > 1.0E6, "overflow-y does not clip across");
+      Expect ("overflow-y clips across too", Get ("cut").Clip.Width, 600.0);
+      Expect ("and down", Get ("cut").Clip.Height, 20.0);
+      Load ("<div style='position: relative; height: 20px; overflow: visible clip'>"
+            & "<p>tall</p><p>cut</p></div>");
+      Assert (Get ("cut").Clip.Width > 1.0E6, "overflow-y: clip does not clip across");
       Expect ("only down", Get ("cut").Clip.Height, 20.0);
+      Load ("<div style='position: relative; height: 20px; overflow: hidden auto'>"
+            & "<p>tall</p><p>cut</p></div>");
+      Expect ("two values clip both axes", Get ("cut").Clip.Width, 600.0);
+
+      --  The root's overflow, or body's, goes to the viewport and the
+      --  root box clips nothing (CSS Overflow 3, 3.3).
+      declare
+         procedure Check (Sheet : String) is
+         begin
+            Load ("<style>" & Sheet & "</style>"
+                  & "<div style='height: 200px'><p>lower</p></div>"
+                  & "<div style='position: relative'><p style='position: absolute; top: 100px'>deep</p></div>");
+            Assert (not Get ("lower").Has_Clip and then not Get ("deep").Has_Clip,
+                    "nothing below the body box is clipped under " & Sheet);
+         end Check;
+      begin
+         Check ("html, body { overflow-x: hidden; height: 50px }");
+         Check ("body { overflow: hidden; height: 50px }");
+         Check ("html { overflow: hidden auto } body { height: 50px }");
+      end;
       New_Line;
    end Test_Overflow_Clip;
 

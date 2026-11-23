@@ -1171,10 +1171,10 @@ package body Adi.Widget.Box is
 
       --  An axis that hides or scrolls its overflow carries no content minimum,
       --  as in the automatic minimum the parent computes for this box.
-      if Style.Overflow_Y /= Overflow_Visible then
+      if Is_Scroll_Container (Style.Overflow_Y) then
          Result.Height := 0.0;
       end if;
-      if Style.Overflow_X /= Overflow_Visible then
+      if Is_Scroll_Container (Style.Overflow_X) then
          Result.Width := 0.0;
       end if;
 
@@ -1305,11 +1305,11 @@ overriding procedure Layout (W : in out Box_Widget) is
                   end if;
                end;
 
-               --  Container growth: when vertical overflow is visible (the
-               --  default), grow W.Geometry if row heights exceed allocated
-               --  height. For overflow-y:hidden/scroll/auto the box clips
-               --  instead of growing.
-               if Style.Overflow_Y = Overflow_Visible then
+               --  Container growth: unless the box scrolls vertically, grow
+               --  W.Geometry if row heights exceed allocated height. A
+               --  scroll container (hidden/scroll/auto) clips instead of
+               --  growing; clip sizes to its content as visible does.
+               if not Is_Scroll_Container (Style.Overflow_Y) then
                   declare
                      Content_Bottom : constant Pixel_Type :=
                        Content.Y + Content.Height;

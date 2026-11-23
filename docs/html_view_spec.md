@@ -249,7 +249,7 @@ Package: `Adi.Widget.Html_View`
 
 ### Positioning
 - `position: relative` lays an element out where it would be, then moves it, and all it holds, by `left` or else `right`, and `top` or else `bottom`. The flow around it does not move. A percentage `top` or `bottom` is of a declared containing height, else zero.
-- `position: absolute` takes an element out of the flow. Its containing block is the padding box of the nearest positioned block ancestor, else the view's content area. Insets place it; an auto one leaves it where the flow would have put it. Its width is `width`, else what `left` and `right` leave, else its content's, within the room it has. Its height is `height`, else what `top` and `bottom` leave, else its content's.
+- `position: absolute` takes an element out of the flow. Its containing block is the padding box of the nearest positioned block ancestor, else the view's content area. Insets place it; an auto one leaves it where the flow would have put it. Its width is `width`, else what `left` and `right` leave, else its content's, within the room it has. Its height is `height`, else what `top` and `bottom` leave, else its content's; never less than its padding and border, as in flow (CSS 2.1 10.6.4).
 - Absolute elements are laid out after the flow and drawn over it; a link drawn on top takes the click. An absolute child of a flex or grid container is not one of its items.
 - `position: fixed` is placed as absolute against the view's content area and scrolls with the document. `sticky` is laid out as `static`.
 - Positioned elements do not otherwise paint above static ones (`z-index` is not supported); a relatively positioned inline element is not a containing block.
@@ -264,7 +264,7 @@ Package: `Adi.Widget.Html_View`
 - `float: left` or `right` (`inline-start`, `inline-end`) takes an element out of the flow. It is `width` wide, else as wide as its content within its containing block, and goes at that block's edge: beside the floats before it, no higher than any of them, lower where it does not fit. Met with content already on the line, it goes below the line.
 - The lines beside a float are shortened; block boxes are not, so a block's background runs beneath it. A line whose first word or image is wider than the room the floats leave starts lower, where it fits, else below them. Floats paint above the in-flow blocks around them.
 - `clear: left`, `right` or `both` puts a block, or a float, below the floats on those sides.
-- A block that lays out its own floats grows to hold them, and keeps beside the floats around it, lower down when it is too wide for the room there: the root, a block whose `overflow` is not `visible`, and `display: flex`, `grid` or `table`. A flex or grid item does not float.
+- A block that lays out its own floats grows to hold them, and keeps beside the floats around it, lower down when it is too wide for the room there: the root, a block whose `overflow` is `hidden`, `scroll` or `auto`, and `display: flex`, `grid` or `table`. A flex or grid item does not float.
 - Not supported: a float beside content already on its line, margins collapsing through floats, `shape-outside`.
 
 ### Vertical Alignment
@@ -275,6 +275,8 @@ Package: `Adi.Widget.Html_View`
 
 ### Overflow
 - A block whose `overflow-x` or `overflow-y` is not `visible` clips its content to its padding box on that axis: each item inside it carries the clip, and links are cut to it, so what is hidden takes no clicks. Nested clips meet. `scroll` and `auto` clip as `hidden` does; there are no scrollbars inside a document. What a block clips adds nothing to the document's height or scroll extent past the clip (CSS Overflow 3, section 2.2).
+- The axes compute together (CSS Overflow 3, 3.1): when one is `hidden`, `scroll` or `auto`, `visible` on the other computes to `auto` and `clip` to `hidden`, so `overflow-y: auto` alone clips both axes. `clip` is no scroll container and starts no block formatting context.
+- The root's overflow, or body's where the root's is visible, goes to the viewport, and the box it came from clips nothing (CSS Overflow 3, 3.3). html's rules fold into body's box, so that box is visible whichever of the two gave the value; where both set one, a browser keeps body's on body and makes it a scroll container, which a document here cannot have. The view is the viewport: it never scrolls across, and scrolls down as the widget's own `overflow-y` says.
 - An absolutely positioned element is clipped by the blocks that clip at or around its containing block, and by no others, as in CSS.
 
 ### Visibility and Opacity

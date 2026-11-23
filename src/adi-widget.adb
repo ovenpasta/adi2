@@ -2348,11 +2348,6 @@ package body Adi.Widget is
       return V in Overflow_Scroll | Overflow_Auto;
    end Overflow_Is_Scrollable;
 
-   function Overflow_Clips (V : Overflow_Value) return Boolean is
-   begin
-      return V in Overflow_Hidden | Overflow_Scroll | Overflow_Auto;
-   end Overflow_Clips;
-
    function Normalize_Visibility (V : Visibility_Value) return Visibility_Value is
    begin
       if V = Visibility_Collapse then
@@ -8088,9 +8083,9 @@ package body Adi.Widget is
                            --  size moved, so it is recomputed from the
                            --  same width every time. An item that scrolls
                            --  its own content still has none.
-                           if Main_Axis_Overflow
-                                (Child_Style, Style.Flex_Direction)
-                                = Overflow_Visible
+                           if not Is_Scroll_Container
+                                (Main_Axis_Overflow
+                                   (Child_Style, Style.Flex_Direction))
                            then
                               declare
                                  Floor : constant Pixel_Type :=
@@ -8273,7 +8268,8 @@ package body Adi.Widget is
                --  Keep overflow-visible content floor for non-shrinkable
                --  items. A shrinkable item contracts down to its own min:
                --  wrapping text to its widest word, not its one-line width.
-               if Main_Axis_Overflow (Container_Style, Container_Style.Flex_Direction) = Overflow_Visible
+               if not Is_Scroll_Container
+                   (Main_Axis_Overflow (Container_Style, Container_Style.Flex_Direction))
                  and then Info.Flex_Shrink = 0.0
                then
                   Info.Min_Main := Pixel_Type'Max (Info.Min_Main, Info.Content_Main);

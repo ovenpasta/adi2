@@ -439,6 +439,7 @@ OVERFLOW_MAP = {
     "hidden": "Overflow_Hidden",
     "scroll": "Overflow_Scroll",
     "auto": "Overflow_Auto",
+    "clip": "Overflow_Clip",
 }
 
 # CSS cursor values to Ada
@@ -2068,6 +2069,17 @@ def split_css_whitespace_tokens(value: str) -> list[str]:
     return tokens
 
 
+def parse_overflow_shorthand(value: str) -> Optional[tuple[str, str]]:
+    """`overflow: <x> <y>?` as (overflow-x, overflow-y) Ada literals: one
+    value is both axes (CSS Overflow 3, 3.1)."""
+    parts = split_css_whitespace_tokens(value)
+    if not 1 <= len(parts) <= 2:
+        return None
+    axes = [OVERFLOW_MAP.get(p.lower()) for p in parts]
+    if any(a is None for a in axes):
+        return None
+    return (axes[0], axes[-1])
+
 def split_css_comma_tokens(value: str) -> list[str]:
     """Split by commas at paren-depth 0 (preserves rgb(r,g,b) etc.)."""
     tokens: list[str] = []
@@ -2675,6 +2687,8 @@ def validate_property_value(property_name: str, value: str) -> bool:
         return _is_int(value)
     if validator == "overflow":
         return low in OVERFLOW_MAP
+    if validator == "overflow-shorthand":
+        return parse_overflow_shorthand(value) is not None
     if validator == "cursor":
         return low in CURSOR_MAP
     if validator == "visibility":
@@ -4320,10 +4334,9 @@ def generate_style_chain_ada(properties: dict[str, str]) -> list[str]:
         # Overflow shorthand/longhands.
         # There is no standalone Overflow field in Style_Rules: shorthand writes both axes.
         elif prop == "overflow":
-            overflow_val = OVERFLOW_MAP.get(value.lower())
-            if overflow_val is not None:
-                overflow_x = overflow_val
-                overflow_y = overflow_val
+            axes = parse_overflow_shorthand(value)
+            if axes is not None:
+                overflow_x, overflow_y = axes
             continue
 
         elif prop == "overflow-x":

@@ -672,6 +672,14 @@ package body Adi.Widget.Html_View.Cascade is
       Aligned_By : Descendant_Align := Align_None;
    end record;
 
+   --  The root's overflow, or body's where the root's is visible, goes
+   --  to the viewport, and the element it came from is visible (CSS
+   --  Overflow 3, 3.3). html and body are one box here, so it is
+   --  visible whichever gave it; the view is the viewport, which
+   --  scrolls as the widget's own overflow says and never across.
+   function Without_Overflow (R : Style_Rules) return Style_Rules is
+     ((R with delta Overflow_X => Opt_Overflow.Unset, Overflow_Y => Opt_Overflow.Unset));
+
    function Compute_Cascade_Rules
      (Self    : in out Html_View;
       Element : Positive) return Computed_Cascade
@@ -754,7 +762,7 @@ package body Adi.Widget.Html_View.Cascade is
             return
               (Valid      => True,
                Customs    => Customs,
-               Rules      => Rules_Of (L),
+               Rules      => Without_Overflow (Rules_Of (L)),
                Align      => Align_None,
                Aligned_By => Align_None);
          end;
@@ -1022,6 +1030,15 @@ package body Adi.Widget.Html_View.Cascade is
          return C.Kind = Named and then C.Name = Inherit;
       end Color_Is_Inherit;
    begin
+      --  A document's overflow axes compute together (CSS Overflow 3,
+      --  3.1): overflow-y: auto alone clips across too.
+      declare
+         X : constant Overflow_Value := Result.Overflow_X;
+      begin
+         Result.Overflow_X := Computed_Overflow (X, Result.Overflow_Y);
+         Result.Overflow_Y := Computed_Overflow (Result.Overflow_Y, X);
+      end;
+
       if not Has_Parent then
          return Result;
       end if;

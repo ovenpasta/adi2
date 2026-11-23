@@ -117,7 +117,8 @@ Where Adi parts from CSS Grid:
 
 - **Both overflow axes are read as written.** CSS computes a `visible`
   axis to `auto` when the other axis is `hidden`, `scroll` or `auto`;
-  Adi honours `Overflow_X` and `Overflow_Y` independently, and only the
+  the HTML view does so for a document's elements, but a widget
+  honours `Overflow_X` and `Overflow_Y` independently, and only the
   internal input clip (`Clips_Own_Content`, used by text inputs) covers
   both. Normalising the axes would make `overflow-y: auto` discard the
   horizontal content minimum and clip content that nothing can scroll

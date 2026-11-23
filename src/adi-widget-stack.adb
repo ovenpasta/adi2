@@ -269,15 +269,15 @@ package body Adi.Widget.Stack is
          end if;
       end loop;
 
-      --  Like Box: an axis the stack clips in absorbs its pages'
-      --  minimum rather than propagating it upward.
+      --  Like Box: an axis that hides or scrolls its overflow absorbs
+      --  its pages' minimum rather than propagating it upward.
       --  Only clipping is sound here; Layout diagnoses the scrolling
       --  case, which it sees on every frame.
       --
-      if Style.Overflow_Y /= Overflow_Visible then
+      if Is_Scroll_Container (Style.Overflow_Y) then
          Result.Height := 0.0;
       end if;
-      if Style.Overflow_X /= Overflow_Visible then
+      if Is_Scroll_Container (Style.Overflow_X) then
          Result.Width := 0.0;
       end if;
 

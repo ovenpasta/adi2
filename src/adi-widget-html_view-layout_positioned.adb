@@ -226,6 +226,13 @@ package body Adi.Widget.Html_View.Layout_Positioned is
             Src   : constant Item_Source := (Element => E.Element, First => 1, Last => 1, others => <>);
             M     : constant Edge_Pixels :=
               Resolve_Margin_Edges (C, Style.Margin, Style, CB.Width);
+            Pad   : constant Edge_Pixels :=
+              Resolve_Box_Edges (C, Style.Padding, Style, CB.Width);
+            Brd   : constant Edge_Pixels := Border_Edges (C, Style);
+            --  A height leaves the content no less than nothing, so the
+            --  box keeps its padding and border, as in flow (CSS 2.1
+            --  10.6.4).
+            Insets_H : constant Pixel_Type := Pad.Top + Pad.Bottom + Brd.Top + Brd.Bottom;
 
             function Px (V : Inset_Value; Of_Size : Pixel_Type) return Pixel_Type is
               (if V.Kind = Fixed
@@ -278,7 +285,8 @@ package body Adi.Widget.Html_View.Layout_Positioned is
                H := Pixel_Type'Max (0.0, CB.Height - T - B - M.Top - M.Bottom);
             end if;
             if H /= None then
-               H := Clamped (H, Style.Min_Height, Style.Max_Height, CB.Height);
+               H := Pixel_Type'Max
+                 (Insets_H, Clamped (H, Style.Min_Height, Style.Max_Height, CB.Height));
             end if;
 
             Box_X :=

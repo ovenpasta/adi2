@@ -100,7 +100,7 @@ SUPPORTED_PROPERTIES: dict[str, PropertySpec] = {
     "list-style-position": PropertySpec("list-style-position", "list-style-position"),
     # Visibility and interaction
     "opacity": PropertySpec("opacity", "number"),
-    "overflow": PropertySpec("overflow", "overflow"),
+    "overflow": PropertySpec("overflow", "overflow-shorthand"),
     "overflow-x": PropertySpec("overflow-x", "overflow"),
     "overflow-y": PropertySpec("overflow-y", "overflow"),
     "cursor": PropertySpec("cursor", "cursor"),

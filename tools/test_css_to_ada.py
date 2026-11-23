@@ -1076,6 +1076,42 @@ class TestGenerateStyleRulesAda(unittest.TestCase):
         self.assertIn("Overflow_X (Overflow_Hidden)", ada)
         self.assertIn("Overflow_Y (Overflow_Hidden)", ada)
 
+    def test_overflow_two_values(self):
+        ada = self._gen({"overflow": "hidden auto"})
+        self.assertIn("Overflow_X (Overflow_Hidden)", ada)
+        self.assertIn("Overflow_Y (Overflow_Auto)", ada)
+
+    def test_overflow_clip(self):
+        ada = self._gen({"overflow": "clip"})
+        self.assertIn("Overflow_X (Overflow_Clip)", ada)
+        self.assertIn("Overflow_Y (Overflow_Clip)", ada)
+        ada = self._gen({"overflow-x": "clip"})
+        self.assertIn("Overflow_X (Overflow_Clip)", ada)
+        ada = self._gen({"overflow": "Visible   CLIP"})
+        self.assertIn("Overflow_X (Overflow_Visible)", ada)
+        self.assertIn("Overflow_Y (Overflow_Clip)", ada)
+
+    def test_overflow_two_values_then_longhand(self):
+        ada = self._gen({"overflow": "hidden scroll", "overflow-x": "auto"})
+        self.assertIn("Overflow_X (Overflow_Auto)", ada)
+        self.assertIn("Overflow_Y (Overflow_Scroll)", ada)
+
+    def test_overflow_invalid_values(self):
+        for value in ("hidden auto scroll", "hidden banana", "initial hidden",
+                      "hidden, auto", "auto auto auto"):
+            _rules, diags = parse_css_with_diagnostics(
+                ".x { overflow: %s; }" % value)
+            self.assertTrue(
+                any(d.code == "invalid-property-value" for d in diags), value)
+            ada = self._gen({"overflow": value})
+            self.assertNotIn("Overflow_X", ada, value)
+            self.assertNotIn("Overflow_Y", ada, value)
+        _rules, diags = parse_css_with_diagnostics(
+            ".x { overflow: clip hidden; overflow-y: clip; }")
+        self.assertFalse(
+            [d for d in diags if d.code == "invalid-property-value"],
+            [d.message for d in diags])
+
     def test_visibility(self):
         ada = self._gen({"visibility": "hidden"})
         self.assertIn("Visibility (Visibility_Hidden)", ada)

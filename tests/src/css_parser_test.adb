@@ -150,6 +150,15 @@ procedure Css_Parser_Test is
        ".overflowx { overflow-x: hidden; }" & ASCII.LF &
        ".overflowmix { overflow: hidden; overflow-y: auto; }" & ASCII.LF &
        ".overflowmix2 { overflow-y: auto; overflow: hidden; }" & ASCII.LF &
+       ".ovftwo { overflow: hidden auto; }" & ASCII.LF &
+       ".ovfclip { overflow: clip; }" & ASCII.LF &
+       ".ovfclipvis { overflow: CLIP  visible; }" & ASCII.LF &
+       ".ovfclipscroll { overflow: clip scroll; }" & ASCII.LF &
+       ".ovfthree { overflow: hidden; overflow: hidden auto scroll; }" & ASCII.LF &
+       ".ovfbad { overflow: scroll; overflow: auto banana; overflow: initial hidden; }" & ASCII.LF &
+       ".ovfinitial { overflow: hidden auto; overflow: initial; }" & ASCII.LF &
+       ".ovfunset { overflow: scroll clip; overflow: unset; }" & ASCII.LF &
+       ".ovflong { overflow: visible scroll; overflow-x: clip; }" & ASCII.LF &
        ".flexextra { flex-wrap: wrap; align-self: stretch; align-content: space-between; }" & ASCII.LF &
        ".gridcontainer { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: 1fr 1fr; gap: 10px; }" & ASCII.LF &
        ".gridmixed { display: grid; grid-template-columns: auto auto 1fr; }" & ASCII.LF &
@@ -1613,6 +1622,57 @@ procedure Css_Parser_Test is
               and then OverflowMix2_Main.Overflow_Y = Overflow_Hidden,
               "overflow-y + overflow shorthand should resolve with shorthand override");
    end Test_Overflow;
+
+   --  overflow: <x> <y>?, and clip (CSS Overflow 3, 3.1).
+   procedure Test_Overflow_Shorthand is
+      function Main_Of (Class : String) return Resolved_Style is
+        (Compute_Resolved
+           (Adi.CSS_Parser.Styles_For_Class (Sheet, Class) (Main_Part).Style,
+            No_States, No_States));
+      procedure Expect (Class : String; X, Y : Overflow_Value; What : String) is
+         S : constant Resolved_Style := Main_Of (Class);
+      begin
+         Test_Support.Assert (S.Overflow_X = X and then S.Overflow_Y = Y,
+                              What & ": got " & S.Overflow_X'Image & " "
+                              & S.Overflow_Y'Image);
+      end Expect;
+      function A (Name, Value : String) return Boolean renames Adi.CSS_Parser.Accepts;
+   begin
+      Put_Line ("Test: overflow shorthand");
+      Expect ("ovftwo", Overflow_Hidden, Overflow_Auto, "two values are x, then y");
+      Expect ("ovfclip", Overflow_Clip, Overflow_Clip, "clip is both axes");
+      Expect ("ovfclipvis", Overflow_Clip, Overflow_Visible,
+              "clip beside visible stays clip");
+      Expect ("ovfclipscroll", Overflow_Clip, Overflow_Scroll,
+              "a widget's axes are read as written");
+      Expect ("ovfthree", Overflow_Hidden, Overflow_Hidden,
+              "three values are invalid and dropped");
+      Expect ("ovfbad", Overflow_Scroll, Overflow_Scroll,
+              "an unknown keyword, or a CSS-wide one beside another, is invalid");
+      Expect ("ovfinitial", Overflow_Visible, Overflow_Visible,
+              "initial clears both axes");
+      Expect ("ovfunset", Overflow_Visible, Overflow_Visible,
+              "unset clears both axes");
+      Expect ("ovflong", Overflow_Clip, Overflow_Scroll,
+              "a longhand after two values replaces its axis");
+      --  What a document's elements compute the axes to.
+      Test_Support.Assert
+        (Computed_Overflow (Overflow_Visible, Overflow_Auto) = Overflow_Auto
+         and then Computed_Overflow (Overflow_Clip, Overflow_Hidden) = Overflow_Hidden
+         and then Computed_Overflow (Overflow_Visible, Overflow_Clip) = Overflow_Visible
+         and then Computed_Overflow (Overflow_Clip, Overflow_Visible) = Overflow_Clip
+         and then Computed_Overflow (Overflow_Scroll, Overflow_Visible) = Overflow_Scroll
+         and then Computed_Overflow (Overflow_Hidden, Overflow_Scroll) = Overflow_Hidden,
+         "beside a scroll container, visible computes to auto and clip to hidden");
+      Test_Support.Assert
+        (A ("overflow", "hidden auto") and then A ("overflow", "clip")
+         and then A ("overflow-y", "clip") and then A ("overflow", "initial"),
+         "a document's rule keeps one or two values and clip");
+      Test_Support.Assert
+        (not A ("overflow", "hidden auto scroll") and then not A ("overflow", "")
+         and then not A ("overflow-x", "hidden auto"),
+         "but not three, none, or two on a longhand");
+   end Test_Overflow_Shorthand;
 
    procedure Test_Flex_Grid is
       Flexextra_Styles : constant Part_Style_Array :=
@@ -3965,6 +4025,7 @@ begin
    Test_Sizing;
    Test_Misc;
    Test_Overflow;
+   Test_Overflow_Shorthand;
    Test_Flex_Grid;
    Test_Shadow_Spacing;
    Test_Line_Height;

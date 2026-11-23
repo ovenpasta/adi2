@@ -870,10 +870,33 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Overflow_Visible,  --  Content not clipped
       Overflow_Hidden,   --  Content clipped, no scrollbars
       Overflow_Scroll,   --  Always show scrollbars
-      Overflow_Auto      --  Scrollbars when needed
+      Overflow_Auto,     --  Scrollbars when needed
+      Overflow_Clip      --  Content clipped, not a scroll container
    );
 
    Default_Overflow : constant Overflow_Value := Overflow_Visible;
+
+   --  The axis clips what overflows it: every value but visible.
+   function Overflow_Clips (V : Overflow_Value) return Boolean is
+     (V /= Overflow_Visible);
+
+   --  The box is a scroll container on the axis (CSS Overflow 3, 3.1):
+   --  hidden, scroll and auto. Such an axis carries no automatic
+   --  content minimum and starts a block formatting context; clip does
+   --  neither.
+   function Is_Scroll_Container (V : Overflow_Value) return Boolean is
+     (V in Overflow_Hidden | Overflow_Scroll | Overflow_Auto);
+
+   --  An axis's computed value beside the other's (CSS Overflow 3,
+   --  3.1): when the other is a scroll container, visible computes to
+   --  auto and clip to hidden. The HTML view applies it to a document's
+   --  elements; Resolve leaves a widget's axes as written (see
+   --  docs/layout_minimums.md).
+   function Computed_Overflow (Own, Other : Overflow_Value) return Overflow_Value is
+     (if not Is_Scroll_Container (Other) then Own
+      elsif Own = Overflow_Visible then Overflow_Auto
+      elsif Own = Overflow_Clip then Overflow_Hidden
+      else Own);
 
    -------------------------------------------------
    -- Cursor

@@ -1547,8 +1547,38 @@ procedure Layout_Flex_Grid_Test is
         (Automatic_Minimum (False, Pixel_Type'Last, Overflow_Hidden, 5.0, 80.0),
          0.0, "an axis that hides its overflow needs no room");
       Assert_Close
+        (Automatic_Minimum (False, Pixel_Type'Last, Overflow_Clip, 5.0, 80.0),
+         80.0, "clip is no scroll container and keeps the content's");
+      Assert_Close
         (Automatic_Minimum (False, 30.0, Overflow_Visible, 5.0, 80.0),
          30.0, "a declared size caps the content floor");
+
+      --  A grid that clips keeps its items' floor (CSS Grid 6.6); one
+      --  that hides its overflow does not.
+      declare
+         function Column (Overflow : Overflow_Value) return Pixel_Type is
+            Ctx : constant Grid_Layout_Context :=
+              Make_Grid_Context
+                ((Display => Grid, Grid_Columns => 1,
+                  Overflow_X => Overflow, Overflow_Y => Overflow, others => <>),
+                 (0.0, 0.0, 40.0, 40.0));
+            Kids  : Grid_Child_Info_Array (1 .. 1);
+         begin
+            Kids (1) := (Active      => True,
+                         Grid_Column => 1, Grid_Row => 1,
+                         Min_Width   => 20.0, Pref_Width  => 70.0,
+                         Min_Height  => 20.0, Pref_Height => 70.0,
+                         others      => <>);
+            Compute_Grid_Layout (Ctx, Kids);
+            return Grid_To_Rectangles (Kids) (1).Width;
+         end Column;
+      begin
+         Assert_Close (Column (Overflow_Clip), Column (Overflow_Visible),
+                       "a clipping grid keeps a wide child's floor as a visible one does");
+         Assert_True (Column (Overflow_Clip) > Column (Overflow_Hidden),
+                      "and a hidden one lets it go:" & Column (Overflow_Clip)'Image
+                      & Column (Overflow_Hidden)'Image);
+      end;
 
       Assert_Close
         (Axis_Minimum (Size (Px (0.0)), Size (Px (30.0)), Overflow_Visible,

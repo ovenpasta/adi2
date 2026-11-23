@@ -587,13 +587,16 @@ The policy approximates CSS `overflow-wrap: normal`: flooring the whole column a
 | `right` | `auto`, length | `right: 20%;` |
 | `bottom` | `auto`, length | `bottom: 5dp;` |
 | `left` | `auto`, length | `left: auto;` |
-| `overflow` | `visible`, `hidden`, `scroll`, `auto` | `overflow: auto;` |
-| `overflow-x` | `visible`, `hidden`, `scroll`, `auto` | `overflow-x: hidden;` |
-| `overflow-y` | `visible`, `hidden`, `scroll`, `auto` | `overflow-y: auto;` |
+| `overflow` | one or two of `visible`, `hidden`, `scroll`, `auto`, `clip` | `overflow: hidden auto;` |
+| `overflow-x` | `visible`, `hidden`, `scroll`, `auto`, `clip` | `overflow-x: hidden;` |
+| `overflow-y` | `visible`, `hidden`, `scroll`, `auto`, `clip` | `overflow-y: auto;` |
 | `visibility` | `visible`, `hidden`, `collapse` | `visibility: hidden;` |
 
-`overflow` is treated as shorthand only: it sets both `overflow-x` and `overflow-y`.
+`overflow` is treated as shorthand only: one value sets both `overflow-x` and `overflow-y`, two set `overflow-x` then `overflow-y` (CSS Overflow 3, 3.1).
 Resolved styles store only axis values (`Overflow_X`, `Overflow_Y`), and normal CSS order/override rules apply.
+
+`clip` clips like `hidden` without making the box a scroll container: the axis keeps its automatic content minimum and starts no block formatting context.
+A widget's axes are read as written; the HTML view computes a document's per CSS (see `docs/layout_minimums.md`).
 
 #### Position behavior
 

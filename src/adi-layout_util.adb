@@ -788,9 +788,9 @@ package body Adi.Layout_Util is
 
       --  `hidden` counts alongside `scroll` and `auto`: CSS Overflow 3
       --  classes all three as scrollable overflow, and CSS Grid 2 zeroes
-      --  the automatic minimum for a scroll container.
+      --  the automatic minimum for a scroll container. `clip` is none.
       return Pixel_Type'Min
-        ((if Overflow = Overflow_Visible then Content_Min else 0.0),
+        ((if Is_Scroll_Container (Overflow) then 0.0 else Content_Min),
          Declared_Size);
    end Automatic_Minimum;
 
@@ -851,7 +851,7 @@ package body Adi.Layout_Util is
       --  min-width demands is left alone -- a minimum wins over a
       --  maximum, CSS 2.1 10.4. The overflow that matters is the item's
       --  own: one that scrolls needs room for none of its content.
-      if Main_Axis_Overflow (Style, Direction) = Overflow_Visible
+      if not Is_Scroll_Container (Main_Axis_Overflow (Style, Direction))
         and then Float (Style.Flex_Shrink) = 0.0
       then
          Info.Min_Main := Pixel_Type'Max
@@ -2190,8 +2190,8 @@ package body Adi.Layout_Util is
        Explicit_Rows         => Grid_Row_Count (Style, Areas),
        Row_Gap               => Get_Row_Gap (Style.Gap),
        Column_Gap            => Get_Column_Gap (Style.Gap),
-       Use_Preferred_Floor_X => Style.Overflow_X = Overflow_Visible,
-       Use_Preferred_Floor_Y => Style.Overflow_Y = Overflow_Visible,
+       Use_Preferred_Floor_X => not Is_Scroll_Container (Style.Overflow_X),
+       Use_Preferred_Floor_Y => not Is_Scroll_Container (Style.Overflow_Y),
        Flex_Holds_Items      => False,
        Column_Tracks         => Grid_Tracks (Style, Areas),
        Areas                 => Areas,

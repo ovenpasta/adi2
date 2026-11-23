@@ -1,0 +1,8 @@
+<style>
+  html, body { overflow-x: hidden; height: 120px; }
+  .pos { position: relative; }
+  .abs { position: absolute; top: 200px; left: 10px; width: 100px; height: 40px; background-color: #ffcccc; }
+  .tall { height: 300px; background-color: #ddeeff; }
+</style>
+<div class="pos"><div class="abs">Past the body box.</div></div>
+<div class="tall">The body is 120px tall. Its overflow goes to the viewport, so the root box clips nothing below it.</div>

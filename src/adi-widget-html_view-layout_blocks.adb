@@ -689,15 +689,15 @@ package body Adi.Widget.Html_View.Layout_Blocks is
                               Adi.Image.Null_Image_Handle, 1));
                Masked.Append (Block_Item_Index);
             end if;
-            if Style.Overflow_X /= Overflow_Visible
-              or else Style.Overflow_Y /= Overflow_Visible
+            if Overflow_Clips (Style.Overflow_X)
+              or else Overflow_Clips (Style.Overflow_Y)
             then
                Clips.Append
                  (Clip_Entry'
                     (Panel      => Block_Item_Index,
                      Border     => Border_Px,
-                     Clip_X     => Style.Overflow_X /= Overflow_Visible,
-                     Clip_Y     => Style.Overflow_Y /= Overflow_Visible,
+                     Clip_X     => Overflow_Clips (Style.Overflow_X),
+                     Clip_Y     => Overflow_Clips (Style.Overflow_Y),
                      First_Item => Block_Item_Index + 1,
                      First_Link => Natural (Result.Links.Length) + 1,
                      Parent     => Open_Clip,
@@ -1256,8 +1256,8 @@ package body Adi.Widget.Html_View.Layout_Blocks is
             E.New_Context :=
               not As_Item
               and then (Node_Index = 1
-                        or else Style.Overflow_X /= Overflow_Visible
-                        or else Style.Overflow_Y /= Overflow_Visible
+                        or else Is_Scroll_Container (Style.Overflow_X)
+                        or else Is_Scroll_Container (Style.Overflow_Y)
                         or else Style.Display in Flex | Inline_Flex | Grid | Inline_Grid
                                                | Table | Inline_Table);
             E.Prev_Line_Align := Current_Line_Align;

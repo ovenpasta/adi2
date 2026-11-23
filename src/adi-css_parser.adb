@@ -3178,6 +3178,8 @@ package body Adi.CSS_Parser is
          Out_Value := Overflow_Scroll;
       elsif V = "auto" then
          Out_Value := Overflow_Auto;
+      elsif V = "clip" then
+         Out_Value := Overflow_Clip;
       else
          return False;
       end if;
@@ -4460,7 +4462,7 @@ package body Adi.CSS_Parser is
             Bad_Value;
          end if;
       elsif Key = D_Text_Overflow then
-         if LV = "clip" then Take (Prop_Text_Overflow, Intern (Overflow_Clip));
+         if LV = "clip" then Take (Prop_Text_Overflow, Intern (Text_Overflow_Value'(Overflow_Clip)));
          elsif LV = "ellipsis" then Take (Prop_Text_Overflow, Intern (Overflow_Ellipsis));
          else
             Bad_Value;
@@ -4567,12 +4569,28 @@ package body Adi.CSS_Parser is
          else
             Bad_Value;
          end if;
+      --  One value is both axes; two are overflow-x, then overflow-y
+      --  (CSS Overflow 3, 3.1).
       elsif Key = D_Overflow then
-         if Parse_Overflow_Value (LV, Overflow_Val) then
-            Take (Prop_Overflow, Intern (Overflow_Val));
-         else
-            Bad_Value;
-         end if;
+         declare
+            Tokens : Token_Vectors.Vector;
+            Y_Val  : Overflow_Value;
+         begin
+            Split_Whitespace_Tokens (LV, Tokens);
+            if Natural (Tokens.Length) = 1
+              and then Parse_Overflow_Value (To_String (Tokens (1)), Overflow_Val)
+            then
+               Take (Prop_Overflow, Intern (Overflow_Val));
+            elsif Natural (Tokens.Length) = 2
+              and then Parse_Overflow_Value (To_String (Tokens (1)), Overflow_Val)
+              and then Parse_Overflow_Value (To_String (Tokens (2)), Y_Val)
+            then
+               Take (Prop_Overflow_X, Intern (Overflow_Val));
+               Take (Prop_Overflow_Y, Intern (Y_Val));
+            else
+               Bad_Value;
+            end if;
+         end;
       elsif Key = D_Overflow_X then
          if Parse_Overflow_Value (LV, Overflow_Val) then
             Take (Prop_Overflow_X, Intern (Overflow_Val));

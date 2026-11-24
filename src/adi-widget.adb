@@ -41,7 +41,6 @@ package body Adi.Widget is
    package Heap_Rectangles is new Adi.Heap_Arrays
      (Rectangle, Rectangle_Array, (others => 0.0));
 
-   Wheel_Step_Px       : constant Pixel_Type := 36.0;
    Wheel_Impulse_Px_S  : constant Pixel_Type := 820.0;
    Max_Scroll_Speed    : constant Pixel_Type := 2200.0;
    Velocity_Epsilon    : constant Pixel_Type := 10.0;
@@ -3303,12 +3302,13 @@ package body Adi.Widget is
       Mark_Render_Dirty (W);
    end On_Geometry_Changed;
 
-   --  The four fields either path below has anything to change, so a
+   --  The fields either path below has anything to change, so a
    --  widget holding none of them reaches Is_Scroll_Enabled_Y and the
    --  style it resolves for neither. Tick_Animations asks it too.
    function Has_Scroll_Work (W : Widget'Class) return Boolean is
      (W.Scroll_Dragging
       or else W.Scroll_Velocity_Y /= 0.0
+      or else W.Scroll_Velocity_X /= 0.0
       or else W.Part_States (Scroll_Part) (State_Pressed)
       or else W.Part_States (Knob_Part) (State_Pressed));
 
@@ -3428,8 +3428,8 @@ package body Adi.Widget is
       end return;
    end Wheel_Notch;
 
-   --  Across, a notch moves the offset by a step and nothing more:
-   --  momentum is vertical only.
+   --  A notch moves the offset by a step and, with inertia, leaves a
+   --  speed behind. Across, positive is right; down, positive is up.
    procedure Handle_Scroll_Mouse_Wheel
      (W                : in out Widget'Class;
       Delta_X, Delta_Y : Pixel_Type)
@@ -3437,6 +3437,14 @@ package body Adi.Widget is
    begin
       if Delta_X /= 0.0 and then Is_Scroll_Enabled_X (W) then
          Set_Scroll_Offset_X (W, W.Scroll_Offset_X + Delta_X * Wheel_Step_Px);
+         W.Scroll_Velocity_X :=
+           (if Scroll_Inertia_Enabled
+            then Clamp (W.Scroll_Velocity_X + Delta_X * Wheel_Impulse_Px_S,
+                        -Max_Scroll_Speed, Max_Scroll_Speed)
+            else 0.0);
+         if Has_Scroll_Work (W) then
+            Request_Tick (W);
+         end if;
       end if;
 
       if Delta_Y = 0.0 or else not Is_Scroll_Enabled_Y (W) then
@@ -3460,6 +3468,44 @@ package body Adi.Widget is
       end if;
    end Handle_Scroll_Mouse_Wheel;
 
+   --  Momentum across, by the rule the vertical one follows: friction
+   --  slows it, an end of the travel or a step too small to move stops
+   --  it.
+   procedure Coast_X (W : in out Widget'Class; DT : Float) is
+   begin
+      if not Scroll_Inertia_Enabled
+        or else abs W.Scroll_Velocity_X <= Velocity_Epsilon
+        or else not Is_Scroll_Enabled_X (W)
+      then
+         W.Scroll_Velocity_X := 0.0;
+         return;
+      end if;
+
+      --  Captured, because the observers Set_Scroll_Offset_X reaches may
+      --  change what the widget holds.
+      declare
+         Old : constant Pixel_Type := W.Scroll_Offset_X;
+         Lo  : constant Pixel_Type := Get_Scroll_Min_Offset_X (W);
+         Hi  : constant Pixel_Type := Get_Scroll_Max_Offset_X (W);
+      begin
+         Set_Scroll_Offset_X
+           (W, Old + W.Scroll_Velocity_X * Pixel_Type (DT));
+         if (W.Scroll_Offset_X = Lo and then W.Scroll_Velocity_X < 0.0)
+           or else (W.Scroll_Offset_X = Hi and then W.Scroll_Velocity_X > 0.0)
+         then
+            W.Scroll_Velocity_X := 0.0;
+         else
+            W.Scroll_Velocity_X :=
+              W.Scroll_Velocity_X * Pixel_Type (Exp (-Momentum_Friction * DT));
+         end if;
+         if abs W.Scroll_Velocity_X < Velocity_Epsilon
+           or else W.Scroll_Offset_X = Old
+         then
+            W.Scroll_Velocity_X := 0.0;
+         end if;
+      end;
+   end Coast_X;
+
    procedure Tick_Scroll_Animations (W : in out Widget'Class; DT : Duration) is
       DT_Float   : constant Float := Float (DT);
       Old_Offset : Pixel_Type;
@@ -3467,6 +3513,10 @@ package body Adi.Widget is
    begin
       if not Has_Scroll_Work (W) then
          return;
+      end if;
+
+      if W.Scroll_Velocity_X /= 0.0 then
+         Coast_X (W, DT_Float);
       end if;
 
       if not Is_Scroll_Enabled_Y (W) then
@@ -3538,6 +3588,28 @@ package body Adi.Widget is
          Request_Tick (Ptr.all);
       end if;
    end Set_Scroll_Velocity_Y;
+
+   procedure Set_Scroll_Velocity_X (H : Widget_Handle; Velocity : Pixel_Type)
+   is
+      Ptr : constant Widget_Access := Resolve_Handle (H);
+   begin
+      if Ptr = null then
+         return;
+      end if;
+      Ptr.Scroll_Velocity_X :=
+        (if Scroll_Inertia_Enabled and then Is_Scroll_Enabled_X (Ptr.all)
+         then Clamp (Velocity, -Max_Scroll_Speed, Max_Scroll_Speed)
+         else 0.0);
+      if Has_Scroll_Work (Ptr.all) then
+         Request_Tick (Ptr.all);
+      end if;
+   end Set_Scroll_Velocity_X;
+
+   function Get_Scroll_Velocity_X (H : Widget_Handle) return Pixel_Type is
+      Ptr : constant Widget_Access := Resolve_Handle (H);
+   begin
+      return (if Ptr = null then 0.0 else Ptr.Scroll_Velocity_X);
+   end Get_Scroll_Velocity_X;
 
    function Get_Scroll_Velocity_Y (H : Widget_Handle) return Pixel_Type is
       Ptr : constant Widget_Access := Resolve_Handle (H);

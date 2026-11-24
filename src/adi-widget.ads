@@ -352,6 +352,9 @@ package Adi.Widget is
    --  Shared Vertical Scrolling (overflow-y)
    ---------------------------------------------------------------------------
 
+   --  How far a wheel notch scrolls, and a line key.
+   Wheel_Step_Px : constant Pixel_Type := 36.0;
+
    procedure Set_Scroll_Offset_Y (W : in out Widget'Class; Offset : Pixel_Type);
    procedure Set_Scroll_Offset_Y (H : Widget_Handle; Offset : Pixel_Type);
    function  Get_Scroll_Offset_Y (W : Widget'Class) return Pixel_Type;
@@ -393,6 +396,9 @@ package Adi.Widget is
    --  content box's width for a widget that does not scroll across.
    function  Get_Scroll_Content_Width (W : Widget'Class) return Pixel_Type;
    function  Get_Scroll_Content_Width (H : Widget_Handle) return Pixel_Type;
+   --  As Set_Scroll_Velocity_Y, across: positive scrolls right.
+   procedure Set_Scroll_Velocity_X (H : Widget_Handle; Velocity : Pixel_Type);
+   function  Get_Scroll_Velocity_X (H : Widget_Handle) return Pixel_Type;
 
    --  The axis's Scrollable flag the widget was given, or an overflow on
    --  that axis its stylesheet scrolls (auto, scroll).
@@ -1092,6 +1098,7 @@ private
       Scroll_Drag_Offset  : Pixel_Type := 0.0;
       Scroll_Velocity_Y   : Pixel_Type := 0.0;
       Scroll_Offset_X     : Pixel_Type := 0.0;
+      Scroll_Velocity_X   : Pixel_Type := 0.0;
       --  Horizontal extent: Scroll_Content_W from Scroll_Content_X, where
       --  the children begin relative to the content box's left edge
       --  (never positive).

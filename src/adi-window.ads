@@ -302,9 +302,11 @@ package Adi.Window is
     --
     --  The first finger down is followed until it lifts; the others are
     --  ignored. A tap is a left click, and a second one soon after at the
-    --  same spot a double click. A drag scrolls the nearest widget under
-    --  the finger with content to scroll and leaves it moving at the
-    --  finger's speed; a widget that is scrolling when touched stops. A
+    --  same spot a double click. A drag scrolls, on each axis it moves
+    --  along, the nearest widget under the finger that can still move
+    --  that way, and leaves it moving at the finger's speed; a drag well
+    --  along one axis keeps to it. A widget that is scrolling when
+    --  touched stops. A
     --  long press opens the context menu; in a text widget it first
     --  selects the word under the finger, a drag before lifting selects
     --  from there to the finger, and the menu opens on lifting. A widget
@@ -605,12 +607,13 @@ private
        Touch_Pressed,   --  as Pending, with the pressed style showing
        Touch_Stopped,   --  stopped a scrolling widget: a drag, never a tap
        Touch_Captured,  --  delivered as a mouse drag
-       Touch_Panning,   --  scrolling Pan_Target
+       Touch_Panning,   --  scrolling Pan_Target_X, Pan_Target, or both
        Touch_Spent);    --  done until the finger lifts
 
     --  Where the finger was, and when, for its speed
     type Touch_Sample is record
        Time : Duration   := 0.0;
+       X    : Pixel_Type := 0.0;
        Y    : Pixel_Type := 0.0;
     end record;
     type Touch_Sample_Array is array (1 .. 8) of Touch_Sample;
@@ -625,11 +628,14 @@ private
        --  The widget showing the pressed style, and its part
        Pressed      : Widget_Handle := Null_Handle;
        Pressed_Part : Part_Kind     := Main_Part;
-       --  The widget being scrolled, its offset and the finger's Y when
-       --  the pan began
+       --  The widgets being scrolled down and across, their offsets and
+       --  the finger's position when the pan began
        Pan_Target   : Widget_Handle := Null_Handle;
        Pan_Offset   : Pixel_Type    := 0.0;
        Pan_Y        : Pixel_Type    := 0.0;
+       Pan_Target_X : Widget_Handle := Null_Handle;
+       Pan_Offset_X : Pixel_Type    := 0.0;
+       Pan_X        : Pixel_Type    := 0.0;
        --  A long press in a text widget: the finger drags out a
        --  selection, and the context menu opens when it lifts
        Menu_On_Lift : Boolean       := False;

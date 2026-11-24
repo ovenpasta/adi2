@@ -2776,10 +2776,63 @@ procedure On_Mouse_Move (W : in out Window; X, Y : Pixel_Type) is
       return Target;
    end Scroll_Target_At;
 
-   --  Each axis goes to the nearest widget under the pointer scrolling
-   --  on it, so the two can part: a row scrolling across inside a page
-   --  scrolling down takes the one, the page the other. One widget
-   --  taking both hears of them together.
+   --  Scrolling on one axis, for the wheel, a finger and the keys.
+   function Scrolls_On (Node : Widget_Handle; Across : Boolean) return Boolean
+   is (if Across then Adi.Widget.Is_Scroll_Enabled_X (Node)
+       else Adi.Widget.Is_Scroll_Enabled_Y (Node));
+
+   function Offset_On (Node : Widget_Handle; Across : Boolean) return Pixel_Type
+   is (if Across then Get_Scroll_Offset_X (Node)
+       else Get_Scroll_Offset_Y (Node));
+
+   --  Whether Node can still move its offset by Amount (sign alone
+   --  counts) on the axis: it scrolls on it and is not at that end.
+   function Can_Scroll
+     (Node : Widget_Handle; Across : Boolean; Amount : Pixel_Type)
+      return Boolean
+   is
+   begin
+      if not Scrolls_On (Node, Across) or else Is_Disabled (Node) then
+         return False;
+      elsif Across then
+         return (if Amount > 0.0
+                 then Get_Scroll_Offset_X (Node) < Get_Scroll_Max_Offset_X (Node)
+                 else Get_Scroll_Offset_X (Node) > Get_Scroll_Min_Offset_X (Node));
+      else
+         return (if Amount > 0.0
+                 then Get_Scroll_Offset_Y (Node) < Get_Scroll_Max_Offset_Y (Node)
+                 else Get_Scroll_Offset_Y (Node) > 0.0);
+      end if;
+   end Can_Scroll;
+
+   --  The nearest of Start and its ancestors that can move its offset by
+   --  Amount on the axis (CSS Overscroll Behavior, auto: what an inner
+   --  scroller cannot take passes to the one around it).
+   function Chain_Target
+     (Start : Widget_Handle; Across : Boolean; Amount : Pixel_Type)
+      return Widget_Handle
+   is
+      Node : Widget_Handle := Start;
+   begin
+      while Is_Valid (Node) loop
+         if Can_Scroll (Node, Across, Amount) then
+            return Node;
+         end if;
+         Node := Get_Parent_Handle (Node);
+      end loop;
+      return Null_Handle;
+   end Chain_Target;
+
+   --  Less of a notch than this, in pixels, a widget is taken to have
+   --  scrolled all of: what is left is rounding, not room it lacked.
+   Wheel_Remainder_Px : constant Pixel_Type := 0.5;
+
+   --  Each axis goes to the nearest widget under the pointer that can
+   --  still move that way, so the two can part: a row scrolling across
+   --  inside a page scrolling down takes the one, the page the other.
+   --  What a widget's offset does not take of a notch passes on to the
+   --  next. A wheel nothing can follow goes to the nearest widget
+   --  scrolling on the axis, as it would anyway.
    procedure On_Mouse_Wheel
       (W                : in out Window;
        X, Y             : Pixel_Type;
@@ -2789,44 +2842,75 @@ procedure On_Mouse_Move (W : in out Window; X, Y : Pixel_Type) is
       pragma Unreferenced (Guard);
 
       --  No overlay under the cursor: a wheel over nothing scrolling on
-      --  the axis goes to the focused widget, if that does.
-      function Target_For (Across : Boolean) return Widget_Handle is
+      --  the axis starts from the focused widget, if that does.
+      function Start_For (Across : Boolean) return Widget_Handle is
          In_Overlay : Boolean;
          Target     : constant Widget_Handle :=
            Scroll_Target_At (W, X, Y, In_Overlay, Across);
       begin
          if not In_Overlay and then not Is_Valid (Target)
            and then Is_Valid (W.Focused_Widget)
-           and then (if Across
-                     then Adi.Widget.Is_Scroll_Enabled_X (W.Focused_Widget)
-                     else Adi.Widget.Is_Scroll_Enabled_Y (W.Focused_Widget))
+           and then Scrolls_On (W.Focused_Widget, Across)
          then
             return W.Focused_Widget;
          end if;
          return Target;
-      end Target_For;
+      end Start_For;
 
-      function Takes (Target : Widget_Handle) return Boolean is
-        (Is_Valid (Target) and then not Is_Disabled (Target));
+      --  Both found before either moves: the first axis to scroll can
+      --  move another widget under the pointer.
+      Start_Y : constant Widget_Handle :=
+        (if Delta_Y /= 0.0 then Start_For (Across => False) else Null_Handle);
+      Start_X : constant Widget_Handle :=
+        (if Delta_X /= 0.0 then Start_For (Across => True) else Null_Handle);
 
-      Target_Y : constant Widget_Handle := Target_For (Across => False);
-      Target_X : constant Widget_Handle :=
-        (if Delta_X = 0.0 then Target_Y else Target_For (Across => True));
+      procedure Deliver (Across : Boolean; Notches : Pixel_Type) is
+         Start : constant Widget_Handle :=
+           (if Across then Start_X else Start_Y);
+         --  Positive notches move the offset forward across and back
+         --  down.
+         Sign  : constant Pixel_Type :=
+           (if (Notches > 0.0) = Across then 1.0 else -1.0);
+         Left  : Pixel_Type := Notches;
+         Node  : Widget_Handle := Chain_Target (Start, Across, Sign);
+      begin
+         if not Is_Valid (Node) then
+            if Is_Valid (Start) and then not Is_Disabled (Start) then
+               Adi.Widget.On_Mouse_Wheel
+                 (Start, (if Across then Notches else 0.0),
+                  (if Across then 0.0 else Notches));
+            end if;
+            return;
+         end if;
+         while Is_Valid (Node) loop
+            declare
+               Before : constant Pixel_Type := Offset_On (Node, Across);
+               --  In pixels, so what an offset's rounding leaves over is
+               --  told from what it could not take.
+               Wanted : constant Pixel_Type := abs Left * Wheel_Step_Px;
+               Moved  : Pixel_Type;
+            begin
+               Adi.Widget.On_Mouse_Wheel
+                 (Node, (if Across then Left else 0.0),
+                  (if Across then 0.0 else Left));
+               --  An observer may have destroyed it: the notch is spent.
+               exit when not Is_Valid (Node);
+               Moved := abs (Offset_On (Node, Across) - Before);
+               exit when Wanted - Moved < Wheel_Remainder_Px;
+               Left := (if Left > 0.0 then 1.0 else -1.0)
+                       * (Wanted - Moved) / Wheel_Step_Px;
+               Node := Chain_Target (Get_Parent_Handle (Node), Across, Sign);
+            end;
+         end loop;
+      end Deliver;
    begin
       W.Mouse_X := X;
       W.Mouse_Y := Y;
-
-      if Target_X = Target_Y then
-         if Takes (Target_Y) then
-            Adi.Widget.On_Mouse_Wheel (Target_Y, Delta_X, Delta_Y);
-         end if;
-      else
-         if Delta_Y /= 0.0 and then Takes (Target_Y) then
-            Adi.Widget.On_Mouse_Wheel (Target_Y, 0.0, Delta_Y);
-         end if;
-         if Takes (Target_X) then
-            Adi.Widget.On_Mouse_Wheel (Target_X, Delta_X, 0.0);
-         end if;
+      if Delta_Y /= 0.0 then
+         Deliver (Across => False, Notches => Delta_Y);
+      end if;
+      if Delta_X /= 0.0 then
+         Deliver (Across => True, Notches => Delta_X);
       end if;
    end On_Mouse_Wheel;
 
@@ -2861,6 +2945,9 @@ procedure On_Mouse_Move (W : in out Window; X, Y : Pixel_Type) is
    --  a scrolling widget
    Touch_Min_Fling_Dip  : constant Pixel_Type := 100.0;
    Touch_Stop_Speed_Dip : constant Pixel_Type := 50.0;
+   --  A drag keeps to one axis while its travel along it is more than
+   --  this many times its travel across (within about 27 degrees)
+   Pan_Rail             : constant Pixel_Type := 2.0;
 
    function Dip (Amount : Pixel_Type) return Pixel_Type is
      (Amount * Adi.Layout_Util.Get_Active_DIP_Scale);
@@ -2870,16 +2957,17 @@ procedure On_Mouse_Move (W : in out Window; X, Y : Pixel_Type) is
        or else abs (Y - T.Start_Y) > Dip (Touch_Slop_Dip));
 
    procedure Record_Touch_Sample
-     (T : in out Touch_State; Y : Pixel_Type; Time : Duration) is
+     (T : in out Touch_State; X, Y : Pixel_Type; Time : Duration) is
    begin
       T.Sample_Count := T.Sample_Count + 1;
       T.Samples ((T.Sample_Count - 1) mod T.Samples'Length + 1) :=
-        (Time => Time, Y => Y);
+        (Time => Time, X => X, Y => Y);
    end Record_Touch_Sample;
 
-   --  The finger's vertical speed over its latest movement, in pixels
-   --  per second, positive downward
-   function Touch_Speed (T : Touch_State) return Pixel_Type is
+   --  The finger's speed on an axis over its latest movement, in pixels
+   --  per second, positive rightward or downward
+   function Touch_Speed (T : Touch_State; Across : Boolean) return Pixel_Type
+   is
       Count  : constant Natural :=
         Natural'Min (T.Sample_Count, T.Samples'Length);
       Newest : Touch_Sample;
@@ -2902,28 +2990,40 @@ procedure On_Mouse_Move (W : in out Window; X, Y : Pixel_Type) is
       if Newest.Time <= Oldest.Time then
          return 0.0;
       end if;
-      return (Newest.Y - Oldest.Y)
+      return (if Across then Newest.X - Oldest.X else Newest.Y - Oldest.Y)
         / Pixel_Type (Newest.Time - Oldest.Time);
    end Touch_Speed;
 
-   --  The widget a finger at X, Y scrolls: the nearest under it with
-   --  content to scroll. One that scrolls nothing, such as a short list
+   --  The widget a finger at X, Y scrolls on an axis, the finger having
+   --  moved Travel along it: the nearest under it that can still move
+   --  that way, as for the wheel. One that cannot, such as a short list
    --  in a long page, passes the finger on to the page.
    function Touch_Scroll_Target
-     (W : Window; X, Y : Pixel_Type) return Widget_Handle
+     (W : Window; X, Y : Pixel_Type; Across : Boolean; Travel : Pixel_Type)
+      return Widget_Handle
    is
       In_Overlay : Boolean;
-      Node       : Widget_Handle := Scroll_Target_At (W, X, Y, In_Overlay);
+      Start : constant Widget_Handle :=
+        Scroll_Target_At (W, X, Y, In_Overlay, Across);
    begin
-      while Is_Valid (Node) loop
-         if Adi.Widget.Is_Scroll_Enabled_Y (Node)
-           and then Get_Scroll_Max_Offset_Y (Node) > 0.0
-           and then not Is_Disabled (Node)
-         then
-            return Node;
-         end if;
-         Node := Get_Parent_Handle (Node);
-      end loop;
+      --  The content follows the finger: a finger moving forward moves
+      --  the offset back. Not moving along the axis at all, it takes
+      --  whichever can move either way.
+      if Travel /= 0.0 then
+         return Chain_Target (Start, Across, -Travel);
+      end if;
+      declare
+         Node : Widget_Handle := Start;
+      begin
+         while Is_Valid (Node) loop
+            if Can_Scroll (Node, Across, 1.0)
+              or else Can_Scroll (Node, Across, -1.0)
+            then
+               return Node;
+            end if;
+            Node := Get_Parent_Handle (Node);
+         end loop;
+      end;
       return Null_Handle;
    end Touch_Scroll_Target;
 
@@ -2935,10 +3035,16 @@ procedure On_Mouse_Move (W : in out Window; X, Y : Pixel_Type) is
       Node       : Widget_Handle := Scroll_Target_At (W, X, Y, In_Overlay);
       Stopped    : Boolean := False;
    begin
+      --  Both axes: whichever the content coasts on, a finger stops it.
+      if not Is_Valid (Node) then
+         Node := Scroll_Target_At (W, X, Y, In_Overlay, Across => True);
+      end if;
       while Is_Valid (Node) loop
          if abs Get_Scroll_Velocity_Y (Node) > Dip (Touch_Stop_Speed_Dip)
+           or else abs Get_Scroll_Velocity_X (Node) > Dip (Touch_Stop_Speed_Dip)
          then
             Set_Scroll_Velocity_Y (Node, 0.0);
+            Set_Scroll_Velocity_X (Node, 0.0);
             Stopped := True;
          end if;
          Node := Get_Parent_Handle (Node);
@@ -3059,7 +3165,7 @@ procedure On_Mouse_Move (W : in out Window; X, Y : Pixel_Type) is
                   Start_X => X,
                   Start_Y => Y,
                   others  => <>);
-      Record_Touch_Sample (W.Touch, Y, Time);
+      Record_Touch_Sample (W.Touch, X, Y, Time);
 
       if Stop_Scrolling_At (W, X, Y) then
          W.Touch.Phase := Touch_Stopped;
@@ -3088,7 +3194,7 @@ procedure On_Mouse_Move (W : in out Window; X, Y : Pixel_Type) is
       if W.Touch.Phase = Touch_Idle or else Finger /= W.Touch.Finger then
          return;
       end if;
-      Record_Touch_Sample (W.Touch, Y, Time);
+      Record_Touch_Sample (W.Touch, X, Y, Time);
 
       case W.Touch.Phase is
          when Touch_Captured =>
@@ -3098,17 +3204,41 @@ procedure On_Mouse_Move (W : in out Window; X, Y : Pixel_Type) is
             if Beyond_Slop (W.Touch, X, Y) then
                Clear_Touch_Press (W.Touch);
                declare
-                  Target : constant Widget_Handle :=
+                  DX : constant Pixel_Type := X - W.Touch.Start_X;
+                  DY : constant Pixel_Type := Y - W.Touch.Start_Y;
+                  --  A drag well along one axis keeps to it, so a page
+                  --  dragged down does not slide a row in it sideways.
+                  --  An axis nothing under the finger can take does not
+                  --  hold it: the drag goes to what can.
+                  Free_X : constant Widget_Handle :=
                     Touch_Scroll_Target
-                      (W, W.Touch.Start_X, W.Touch.Start_Y);
+                      (W, W.Touch.Start_X, W.Touch.Start_Y, True, DX);
+                  Free_Y : constant Widget_Handle :=
+                    Touch_Scroll_Target
+                      (W, W.Touch.Start_X, W.Touch.Start_Y, False, DY);
+                  Rail_X : constant Boolean :=
+                    abs DY * Pan_Rail <= abs DX and then Is_Valid (Free_X);
+                  Rail_Y : constant Boolean :=
+                    abs DX * Pan_Rail <= abs DY and then Is_Valid (Free_Y);
+                  Target_X : constant Widget_Handle :=
+                    (if Rail_Y then Null_Handle else Free_X);
+                  Target_Y : constant Widget_Handle :=
+                    (if Rail_X then Null_Handle else Free_Y);
                begin
-                  if Is_Valid (Target) then
+                  if Is_Valid (Target_X) or else Is_Valid (Target_Y) then
                      W.Touch.Phase := Touch_Panning;
-                     W.Touch.Pan_Target := Target;
-                     W.Touch.Pan_Offset := Get_Scroll_Offset_Y (Target);
                      --  From here, not from where the finger went down:
                      --  the content does not jump by the slop
+                     W.Touch.Pan_Target := Target_Y;
                      W.Touch.Pan_Y := Y;
+                     if Is_Valid (Target_Y) then
+                        W.Touch.Pan_Offset := Get_Scroll_Offset_Y (Target_Y);
+                     end if;
+                     W.Touch.Pan_Target_X := Target_X;
+                     W.Touch.Pan_X := X;
+                     if Is_Valid (Target_X) then
+                        W.Touch.Pan_Offset_X := Get_Scroll_Offset_X (Target_X);
+                     end if;
                   else
                      W.Touch.Phase := Touch_Spent;
                   end if;
@@ -3120,6 +3250,11 @@ procedure On_Mouse_Move (W : in out Window; X, Y : Pixel_Type) is
                Set_Scroll_Offset_Y
                  (W.Touch.Pan_Target,
                   W.Touch.Pan_Offset - (Y - W.Touch.Pan_Y));
+            end if;
+            if Is_Valid (W.Touch.Pan_Target_X) then
+               Set_Scroll_Offset_X
+                 (W.Touch.Pan_Target_X,
+                  W.Touch.Pan_Offset_X - (X - W.Touch.Pan_X));
             end if;
 
          when Touch_Idle | Touch_Spent =>
@@ -3144,7 +3279,7 @@ procedure On_Mouse_Move (W : in out Window; X, Y : Pixel_Type) is
       --  click starts finds no gesture in progress
       T := W.Touch;
       W.Touch := (others => <>);
-      Record_Touch_Sample (T, Y, Time);
+      Record_Touch_Sample (T, X, Y, Time);
       Clear_Touch_Press (T);
 
       case T.Phase is
@@ -3184,13 +3319,20 @@ procedure On_Mouse_Move (W : in out Window; X, Y : Pixel_Type) is
 
          when Touch_Panning =>
             declare
-               Speed : constant Pixel_Type := Touch_Speed (T);
+               Speed   : constant Pixel_Type := Touch_Speed (T, Across => False);
+               Speed_X : constant Pixel_Type := Touch_Speed (T, Across => True);
             begin
+               --  The content follows the finger: down and right are
+               --  backward
                if Is_Valid (T.Pan_Target)
                  and then abs Speed >= Dip (Touch_Min_Fling_Dip)
                then
-                  --  The content follows the finger: down is backward
                   Set_Scroll_Velocity_Y (T.Pan_Target, -Speed);
+               end if;
+               if Is_Valid (T.Pan_Target_X)
+                 and then abs Speed_X >= Dip (Touch_Min_Fling_Dip)
+               then
+                  Set_Scroll_Velocity_X (T.Pan_Target_X, -Speed_X);
                end if;
             end;
 

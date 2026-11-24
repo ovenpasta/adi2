@@ -696,6 +696,249 @@ procedure Horizontal_Scroll_Test is
       Adi.Window.Destroy (Sc.Win);
    end Test_Nested_Across;
 
+   ---------------------------------------------------------------------------
+   --  Momentum, chaining and the finger.
+   ---------------------------------------------------------------------------
+
+   procedure Tick (H : Widget_Handle; Times : Positive := 1) is
+      R : constant Widget_Ref := Borrow (H);
+   begin
+      for I in 1 .. Times loop
+         Tick_Scroll_Animations (R.Ptr.all, 0.016_666);
+      end loop;
+   end Tick;
+
+   procedure Test_Momentum_Across is
+      S     : Widget_Handle := New_Box (Across);
+      Child : constant Widget_Handle := New_Box (Sized (4_000.0));
+      After_Notch : Pixel_Type;
+   begin
+      Section ("a wheel across leaves momentum behind");
+      Set_Scroll_Inertia_Enabled (True);
+      Add_Child (S, Child);
+      Lay_Out (S);
+      declare
+         R : constant Widget_Ref := Borrow (S);
+      begin
+         Handle_Scroll_Mouse_Wheel (R.Ptr.all, 1.0, 0.0);
+      end;
+      After_Notch := Get_Scroll_Offset_X (S);
+      Assert_Close (After_Notch, Wheel_Step_Px, "the notch moves one step");
+      Assert (Get_Scroll_Velocity_X (S) > 0.0, "and leaves a speed rightward");
+      Tick (S, 10);
+      Assert (Get_Scroll_Offset_X (S) > After_Notch,
+              "which carries the content on");
+      Tick (S, 600);
+      Assert_Close (Get_Scroll_Velocity_X (S), 0.0, "and dies away");
+      Assert_Close (Get_Scroll_Offset_Y (S), 0.0, "never moving it down");
+
+      Set_Scroll_Offset_X (S, Get_Scroll_Max_Offset_X (S) - 5.0);
+      Set_Scroll_Velocity_X (S, 2_000.0);
+      Tick (S, 5);
+      Assert_Close (Get_Scroll_Offset_X (S), Get_Scroll_Max_Offset_X (S),
+                    "momentum stops at the end");
+      Assert_Close (Get_Scroll_Velocity_X (S), 0.0, "and is spent there");
+
+      Set_Scroll_Inertia_Enabled (False);
+      Set_Scroll_Offset_X (S, 0.0);
+      declare
+         R : constant Widget_Ref := Borrow (S);
+      begin
+         Handle_Scroll_Mouse_Wheel (R.Ptr.all, 1.0, 0.0);
+      end;
+      Assert_Close (Get_Scroll_Velocity_X (S), 0.0,
+                    "without inertia a notch leaves no speed");
+      Destroy (S);
+   end Test_Momentum_Across;
+
+   --  An inner scroller at its end passes the wheel on; part of a notch
+   --  it cannot take goes to the next.
+   procedure Test_Wheel_Chains is
+      Sc   : Scene :=
+        Open_Scene (Style_Of .Overflow_X (Overflow_Auto)
+                             .Overflow_Y (Overflow_Auto)
+                             .Height (Size (Px (80.0)))
+                             .Min_Height (Size (Px (80.0))) .Build);
+      Room : constant Pixel_Type := 10.0;
+   begin
+      Section ("an inner scroller at its end passes the wheel on");
+      Add_Child (Sc.Strip,
+                 New_Box (Style_Of .Height (Size (Px (200.0)))
+                                   .Min_Height (Size (Px (200.0))) .Build));
+      Adi.Window.Render (Sc.Win);
+      Assert (Get_Scroll_Max_Offset_Y (Sc.Strip) > Room,
+              "the strip scrolls down too");
+
+      Adi.Window.On_Mouse_Wheel (Sc.Win, 150.0, 30.0, 0.0, -1.0);
+      Assert_Close (Get_Scroll_Offset_Y (Sc.Strip), Wheel_Step_Px,
+                    "a notch down goes to the strip while it can move");
+      Assert_Close (Get_Scroll_Offset_Y (Sc.Page), 0.0, "the page stays");
+
+      Set_Scroll_Offset_Y (Sc.Strip, Get_Scroll_Max_Offset_Y (Sc.Strip) - Room);
+      Adi.Window.On_Mouse_Wheel (Sc.Win, 150.0, 30.0, 0.0, -1.0);
+      Assert_Close (Get_Scroll_Offset_Y (Sc.Strip),
+                    Get_Scroll_Max_Offset_Y (Sc.Strip),
+                    "the strip takes what room it has left");
+      Assert_Close (Get_Scroll_Offset_Y (Sc.Page), Wheel_Step_Px - Room,
+                    "and the page the rest of the notch");
+
+      Adi.Window.Render (Sc.Win);
+      Adi.Window.On_Mouse_Wheel (Sc.Win, 150.0, 70.0 - Get_Scroll_Offset_Y (Sc.Page), 0.0, 1.0);
+      Assert (Get_Scroll_Offset_Y (Sc.Strip) < Get_Scroll_Max_Offset_Y (Sc.Strip),
+              "back up, the strip moves first again");
+
+      Set_Scroll_Offset_X (Sc.Strip, Get_Scroll_Max_Offset_X (Sc.Strip));
+      Adi.Window.On_Mouse_Wheel (Sc.Win, 150.0, 70.0 - Get_Scroll_Offset_Y (Sc.Page), 1.0, 0.0);
+      Assert_Close (Get_Scroll_Offset_X (Sc.Strip),
+                    Get_Scroll_Max_Offset_X (Sc.Strip),
+                    "across, the strip at its end stays");
+      Adi.Window.Destroy (Sc.Win);
+   end Test_Wheel_Chains;
+
+   --  Across, the same; and a box scrolling across with nothing to
+   --  scroll is passed over.
+   procedure Test_Wheel_Chains_Across is
+      Sc : Scene := Open_Scene (Strip_Across);
+   begin
+      Section ("across, at its end or with nothing to scroll, it passes on");
+      Set_Part_Style
+        (Sc.Page, Main_Part,
+         Style_Of .Display (Flex) .Flex_Direction (Column)
+                  .Overflow_X (Overflow_Auto) .Overflow_Y (Overflow_Auto)
+                  .Height (Size (Px (200.0)))
+                  .Min_Height (Size (Px (200.0))) .Build);
+      Add_Child (Sc.Page, New_Box (Sized (900.0)));
+      Adi.Window.Render (Sc.Win);
+      Set_Scroll_Offset_X (Sc.Strip, Get_Scroll_Max_Offset_X (Sc.Strip));
+      Adi.Window.On_Mouse_Wheel (Sc.Win, 150.0, 30.0, 1.0, 0.0);
+      Assert_Close (Get_Scroll_Offset_X (Sc.Page), Wheel_Step_Px,
+                    "the strip at its end passes a notch to the page");
+
+      Set_Scroll_Offset_X (Sc.Page, 0.0);
+      Set_Part_Style (Sc.Last, Main_Part,
+                      Style_Of .Display (Display_None) .Build);
+      Set_Part_Style (Sc.First, Main_Part, Probe_Style);
+      Remove_Child (Sc.Strip, Get_Child_Handle (Sc.Strip, 1));
+      Add_Child (Sc.Strip, New_Box (Sized (50.0)));
+      Adi.Window.Render (Sc.Win);
+      Assert_Close (Get_Scroll_Max_Offset_X (Sc.Strip), 0.0,
+                    "a strip with nothing to scroll across");
+      Adi.Window.On_Mouse_Wheel (Sc.Win, 150.0, 30.0, 1.0, 0.0);
+      Assert_Close (Get_Scroll_Offset_X (Sc.Page), Wheel_Step_Px,
+                    "is passed over");
+      Adi.Window.Destroy (Sc.Win);
+   end Test_Wheel_Chains_Across;
+
+   procedure Test_Finger_Across is
+      Sc : Scene := Open_Scene (Strip_Across);
+      T  : Duration := 1.0;
+
+      procedure Drag (From_X, From_Y, To_X, To_Y : Pixel_Type;
+                      Steps : Positive; Span : Duration) is
+      begin
+         Adi.Window.On_Finger_Down (Sc.Win, 1, From_X, From_Y, T);
+         for I in 1 .. Steps loop
+            T := T + Span / Steps;
+            Adi.Window.On_Finger_Move
+              (Sc.Win, 1,
+               From_X + (To_X - From_X) * Pixel_Type (I) / Pixel_Type (Steps),
+               From_Y + (To_Y - From_Y) * Pixel_Type (I) / Pixel_Type (Steps),
+               T);
+         end loop;
+         Adi.Window.On_Finger_Up (Sc.Win, 1, To_X, To_Y, T);
+         T := T + 1.0;
+      end Drag;
+   begin
+      Section ("a finger scrolls across, and flings");
+      Set_Scroll_Inertia_Enabled (True);
+      Drag (250.0, 30.0, 150.0, 30.0, 10, 2.0);
+      Assert (Get_Scroll_Offset_X (Sc.Strip) > 50.0,
+              "dragged left, the strip follows, to"
+              & Get_Scroll_Offset_X (Sc.Strip)'Image);
+      Assert_Close (Get_Scroll_Offset_Y (Sc.Page), 0.0,
+                    "and the page does not move");
+      Assert_Close (Get_Scroll_Velocity_X (Sc.Strip), 0.0,
+                    "slowly, it leaves no speed");
+
+      Drag (250.0, 30.0, 150.0, 30.0, 5, 0.05);
+      Assert (Get_Scroll_Velocity_X (Sc.Strip) > 0.0,
+              "flung left, it coasts on rightward");
+      Set_Scroll_Velocity_X (Sc.Strip, 0.0);
+
+      Drag (150.0, 60.0, 155.0, 10.0, 10, 2.0);
+      Assert (Get_Scroll_Offset_Y (Sc.Page) > 20.0,
+              "dragged up over the strip, the page follows");
+      declare
+         Held : constant Pixel_Type := Get_Scroll_Offset_X (Sc.Strip);
+      begin
+         Adi.Window.Render (Sc.Win);
+         Drag (100.0, 40.0, 100.0, 39.0, 1, 0.1);
+         Assert_Close (Get_Scroll_Offset_X (Sc.Strip), Held,
+                       "a drag along one axis keeps to it");
+      end;
+      Set_Scroll_Inertia_Enabled (False);
+      Adi.Window.Destroy (Sc.Win);
+   end Test_Finger_Across;
+
+   --  A wheel's remainder is what an offset could not take, not what its
+   --  rounding leaves: a notch an inner scroller takes whole, from a
+   --  fractional offset, moves nothing around it.
+   procedure Test_Wheel_Remainder_Rounding is
+      Sc : Scene :=
+        Open_Scene (Style_Of .Overflow_X (Overflow_Auto)
+                             .Overflow_Y (Overflow_Auto)
+                             .Height (Size (Px (80.0)))
+                             .Min_Height (Size (Px (80.0))) .Build);
+   begin
+      Section ("rounding is not a remainder");
+      Set_Scroll_Inertia_Enabled (False);
+      Add_Child (Sc.Strip,
+                 New_Box (Style_Of .Height (Size (Px (400.0)))
+                                   .Min_Height (Size (Px (400.0))) .Build));
+      Adi.Window.Render (Sc.Win);
+      Set_Scroll_Offset_Y (Sc.Strip, 123.4);
+      Set_Scroll_Offset_X (Sc.Strip, 123.4);
+      Adi.Window.On_Mouse_Wheel (Sc.Win, 150.0, 30.0, 0.0, -1.0);
+      Adi.Window.On_Mouse_Wheel (Sc.Win, 150.0, 30.0, 1.0, 0.0);
+      Assert_Close (Get_Scroll_Offset_Y (Sc.Strip), 123.4 + Wheel_Step_Px,
+                    "the strip takes a notch down from mid-range");
+      Assert_Close (Get_Scroll_Offset_X (Sc.Strip), 123.4 + Wheel_Step_Px,
+                    "and one across");
+      Assert (Get_Scroll_Offset_Y (Sc.Page) = 0.0
+                and then Get_Scroll_Offset_X (Sc.Page) = 0.0,
+              "the page around it moves not at all");
+      Adi.Window.Destroy (Sc.Win);
+   end Test_Wheel_Remainder_Rounding;
+
+   --  A drag that starts along an axis nothing can take goes to what can:
+   --  over a strip at its end across, a drag mostly sideways but a little
+   --  up scrolls the page.
+   procedure Test_Finger_Lock_Falls_Through is
+      Sc : Scene := Open_Scene (Strip_Across);
+      T  : Duration := 100.0;
+   begin
+      Section ("a drag locked to an axis nothing takes goes to what can");
+      Set_Scroll_Inertia_Enabled (False);
+      Set_Scroll_Offset_X (Sc.Strip, Get_Scroll_Max_Offset_X (Sc.Strip));
+      Adi.Window.On_Finger_Down (Sc.Win, 1, 150.0, 60.0, T);
+      T := T + 0.05;
+      --  First past the slop: (-9, -3), well along X.
+      Adi.Window.On_Finger_Move (Sc.Win, 1, 141.0, 57.0, T);
+      for I in 1 .. 10 loop
+         T := T + 0.05;
+         Adi.Window.On_Finger_Move
+           (Sc.Win, 1, 141.0, 57.0 - 5.0 * Pixel_Type (I), T);
+      end loop;
+      Adi.Window.On_Finger_Up (Sc.Win, 1, 141.0, 7.0, T);
+      Assert (Get_Scroll_Offset_Y (Sc.Page) > 40.0,
+              "the page follows the finger up, to"
+              & Get_Scroll_Offset_Y (Sc.Page)'Image);
+      Assert_Close (Get_Scroll_Offset_X (Sc.Strip),
+                    Get_Scroll_Max_Offset_X (Sc.Strip),
+                    "and the strip stays at its end");
+      Adi.Window.Destroy (Sc.Win);
+   end Test_Finger_Lock_Falls_Through;
+
    procedure Init_Fonts is
       Font : constant String := "vendor/open-sans/static/OpenSans-Regular.ttf";
       Ok   : Adi.SDL.C_bool;
@@ -736,6 +979,12 @@ begin
    Test_RTL_Hit;
    Test_Wheel_Targets;
    Test_Nested_Across;
+   Test_Momentum_Across;
+   Test_Wheel_Chains;
+   Test_Wheel_Chains_Across;
+   Test_Finger_Across;
+   Test_Wheel_Remainder_Rounding;
+   Test_Finger_Lock_Falls_Through;
 
    Finish;
 end Horizontal_Scroll_Test;

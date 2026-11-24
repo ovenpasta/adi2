@@ -43,8 +43,8 @@ procedure Style_Handle_Test is
               "a Widget_Style is four bytes");
       Assert (Part_Style'Object_Size = 8 * 8,
               "a Part_Style is a handle and a flag, eight bytes");
-      Assert (Part_Style_Array'Object_Size = 96 * 8,
-              "a Part_Style_Array is 96 bytes");
+      Assert (Part_Style_Array'Object_Size = 112 * 8,
+              "a Part_Style_Array is 112 bytes");
       Assert (State_Rule'Object_Size = 16 * 8,
               "a State_Rule is a selector, a rules handle and a priority");
       Assert (Style_Rules'Object_Size = 1336 * 8,

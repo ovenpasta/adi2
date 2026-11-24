@@ -37,8 +37,8 @@ fills in — a base rule set and sixteen state-rule slots — and the two
 convert through `Intern` and `Definition`. `Empty_Widget_Style` is
 handle zero.
 
-A widget holds `Part_Styles : Part_Style_Array`, twelve slots of a
-handle and an enabled flag, 96 bytes in all.
+A widget holds `Part_Styles : Part_Style_Array`, fourteen slots of a
+handle and an enabled flag, 112 bytes in all.
 
 Interning is canonical, so equal definitions share one entry and
 comparing two handles compares two styles. The store holds an entry for
@@ -131,7 +131,7 @@ what `Static_Mode` answers a lookup from.
 `Combined_Styles` folds tag, class list and id into one
 `Part_Style_Array`, and `Combined_Memo` holds that answer per source,
 keyed on the three normalized names and on which of them the caller gave
-at all. Widgets sharing a triple share the fold. At 96 bytes an entry
+at all. Widgets sharing a triple share the fold. At 112 bytes an entry
 the memo is kilobytes for a whole application; past
 `Max_Combined_Memo_Entries` (4,096) it is dropped whole and fills again,
 as the resolved-style memo is at its own cap.
@@ -208,7 +208,7 @@ reports and `tests/src/style_handle_test.adb` pins:
 | `Stylesheet_Metadata` | 112 |
 | `Resolved_Style` | 976 |
 
-A widget's twelve part slots are 96 bytes, and every layer that stores or
+A widget's fourteen part slots are 112 bytes, and every layer that stores or
 passes a style — a registered selector, a parsed selector, a stylesheet's
 `:root` block, a merge result, a builder step — carries that width or
 less.
@@ -219,7 +219,7 @@ less.
 
 `Adi.CSS_Source.Static_Style_Entry` and `Adi.CSS_Parser.Selector_Style`
 each hold a `Part_Style_Array` directly, and so does
-`Adi.CSS_Parser.Stylesheet_Metadata` through `Root_Styles`. At 96 bytes
+`Adi.CSS_Parser.Stylesheet_Metadata` through `Root_Styles`. At 112 bytes
 that is a selector's whole styling; a source's `Applied_Statics` holds a
 second copy per selector and costs the same again.
 
@@ -398,18 +398,18 @@ A `Resolved_Style` is 976 bytes of concrete values. `Adi.Resolved_Styles`
 holds each distinct value once and answers with a `Resolved_Handle`;
 interning is canonical, so equal handles carry equal values and a handle
 comparison is a value comparison. A widget names its styles by handle:
-twelve in `Cached_Resolved`, twelve in `Last_Target`, and a start/target
+fourteen in `Cached_Resolved`, fourteen in `Last_Target`, and a start/target
 pair per part across `Transitions`; each `Item` names two more.
 
 | | bytes |
 |---|---|
 | `Resolved_Style` | 976 |
 | `Resolved_Handle` | 8 |
-| `Cached_Resolved`, twelve parts | 96 |
-| `Last_Target`, twelve parts | 96 |
-| `Transitions`, twelve parts | 480 |
-| `Item` | 176 |
-| `Widget` | 1,136 |
+| `Cached_Resolved`, fourteen parts | 112 |
+| `Last_Target`, fourteen parts | 112 |
+| `Transitions`, fourteen parts | 560 |
+| `Item` | 208 |
+| `Widget` | 1,392 |
 
 `tests/src/resolved_store_test.adb` reports the chain.
 

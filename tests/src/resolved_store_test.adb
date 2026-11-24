@@ -580,11 +580,11 @@ procedure Resolved_Store_Test is
       Assert (Resolved_Style'Finalization_Size = 0,
               "and so is the value it names");
 
-      --  Twelve parts and a pair of handles per part, against the
-      --  twelve records each of these arrays carried by value.
+      --  Fourteen parts and a pair of handles per part, against the
+      --  fourteen records each of these arrays carried by value.
       Assert (Adi.Widget.Testing.Cached_Resolved_Bytes <= 128,
-              "the per-part resolved cache is twelve handles");
-      Assert (Adi.Widget.Testing.Transitions_Bytes <= 512,
+              "the per-part resolved cache is fourteen handles");
+      Assert (Adi.Widget.Testing.Transitions_Bytes <= 560,
               "and a widget's transitions carry handles too");
       Assert (Adi.Widget.Testing.Item_Bytes
                 < Resolved_Style'Max_Size_In_Storage_Elements,

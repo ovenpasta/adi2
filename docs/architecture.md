@@ -476,10 +476,10 @@ Render scheduling note: relayout runs only when layout/geometry is dirty (`Mark_
 ### Layout Caches
 
 **Resolved style caching and evaluation** (`Get_Resolved_Part_Style` / `Get_Part_Style_Rules`):
-- A `Widget_Style` is a four-byte handle into the store `Adi.Widget_Styles` keeps, so a widget's twelve part styles are 96 bytes and every layer above carries handles rather than rule sets.
+- A `Widget_Style` is a four-byte handle into the store `Adi.Widget_Styles` keeps, so a widget's fourteen part styles are 112 bytes and every layer above carries handles rather than rule sets.
 - Rule evaluation order is prepared once per interned style (effective priority: explicit `Priority`, else selector `Specificity`; stable source-order tie behavior). Runtime resolution reuses this prepared order and avoids per-call rule sorting.
 - Per-widget cache remains in place for hot repeated accesses, keyed by style version + effective widget state (`Get_States`) + part state, with per-part entries invalidated when widget-level key changes.
-- Both caches hold a `Resolved_Handle` into `Adi.Resolved_Styles` rather than a `Resolved_Style` by value, which takes a widget's twelve per-part entries from 10,080 bytes to 96.
+- Both caches hold a `Resolved_Handle` into `Adi.Resolved_Styles` rather than a `Resolved_Style` by value, which takes a widget's fourteen per-part entries from 11,760 bytes to 112.
 - A global resolved-style memo adds a second cache layer across widgets. Its key includes:
   - effective part handle
   - effective main-part handle (for sub-part inheritance cases)

@@ -41,12 +41,17 @@ private package Adi.Widget.Html_View.Layout_Types is
    type Row_Record is record
       Element : Positive;
       Style   : Resolved_Style;
+      --  Its row group in the table's Groups, 0 for none; kept only
+      --  where borders collapse.
+      Group   : Natural := 0;
    end record;
 
    package Row_Vectors is new Ada.Containers.Vectors (Positive, Row_Record);
    package Row_Lists is new Adi.Capped.Vectors (Row_Vectors, Max_Table_Rows);
 
-   --  A table's cells, as layout reads them.
+   --  A table's cells, as layout reads them. Half: where borders
+   --  collapse, half of the widest border on each of its sides, which
+   --  it is inset by.
    type Table_Cell is record
       Element            : Positive;
       Row_Element        : Positive;
@@ -56,6 +61,7 @@ private package Adi.Widget.Html_View.Layout_Types is
       Row_Span, Col_Span : Positive := 1;
       Min_W, Max_W       : Pixel_Type := 0.0;
       Content_H          : Pixel_Type := 0.0;
+      Half               : Edge_Pixels := Zero_Edges;
    end record;
 
    package Table_Cell_Vectors is new Ada.Containers.Vectors (Positive, Table_Cell);
@@ -72,6 +78,22 @@ private package Adi.Widget.Html_View.Layout_Types is
 
    type Table_Sizes_Access is access Table_Sizes;
    procedure Free is new Ada.Unchecked_Deallocation (Table_Sizes, Table_Sizes_Access);
+
+   --  The border a segment of a collapsed table's grid lines takes, as
+   --  it is drawn: its width, style and color, the color currentColor
+   --  stands for, and its element's opacity and visibility.
+   type Edge_Choice is record
+      Width   : Pixel_Type := 0.0;
+      Kind    : Border_Style_Kind := None_Style;
+      Color   : Color_Value := Default_Border_Color;
+      Text    : Color_Value := Default_Color;
+      Opacity : Opacity_Value := Default_Opacity;
+      Visible : Boolean := True;
+   end record;
+
+   type Edge_Choice_Array is array (Positive range <>) of Edge_Choice;
+   package Heap_Edge_Choices is new Adi.Heap_Arrays
+     (Edge_Choice, Edge_Choice_Array, (others => <>));
 
    --  Panels whose top Y was tentatively set while a margin was still
    --  pending. Their Geometry.Y is rewritten to the committed Y when
@@ -654,6 +676,15 @@ private package Adi.Widget.Html_View.Layout_Types is
       Cells       : Table_Cell_Vectors.Vector;
       Captions    : Node_Index_Vectors.Vector;
       Spacing     : Pixel_Type := 0.0;
+      --  Its borders collapse (CSS 2.1 17.6.2): its rows' groups, each
+      --  as a row of no group, and half of the widest border on each
+      --  edge of its grid, which the grid is inset by.
+      Collapse    : Boolean := False;
+      Groups      : Row_Vectors.Vector;
+      Grid_In     : Edge_Pixels := Zero_Edges;
+      --  The collapsed cell this table is laid out in, restored after.
+      Outer_Cell  : Natural := 0;
+      Outer_Edges : Edge_Pixels := Zero_Edges;
       Col_Count   : Natural := 0;
       Row_Count   : Natural := 0;
       Sizes       : Table_Sizes_Access;
@@ -794,6 +825,9 @@ private package Adi.Widget.Html_View.Layout_Types is
       --  A table sized by its content, and its content's widths.
       Measure_Table     : Boolean := False;
       Fit_Min, Fit_Max  : Pixel_Type := -1.0;
+      --  A cell of a table whose borders collapse: inset by half its
+      --  collapsed borders, which its table draws.
+      Collapsed         : Boolean := False;
       --  Its entry in the layout's path while it is on it, else 0.
       Path_Index        : Natural := 0;
       --  An atomic inline's.
@@ -862,6 +896,10 @@ private package Adi.Widget.Html_View.Layout_Types is
       --  The table whose widest content is being measured, whose
       --  captions that measure passes over; 0 for none.
       Captionless           : Natural := 0;
+      --  The cell of a table whose borders collapse being measured or
+      --  laid out, 0 for none, and half its collapsed borders.
+      Collapsed_Cell        : Natural := 0;
+      Collapsed_Edges       : Edge_Pixels := Zero_Edges;
       --  The positioned blocks.
       Containing            : Containing_Vectors.Vector;
       --  The positioned blocks open around the flow, innermost last.

@@ -1088,6 +1088,7 @@ package body Adi.CSS_Styles is
          Stroke_Dasharray  => Opt_Stroke_Dasharray.Resolve (S.Stroke_Dasharray),
          Stroke_Dashoffset => Opt_Stroke_Dashoffset.Resolve (S.Stroke_Dashoffset),
          Stroke_Miterlimit => Opt_Stroke_Miterlimit.Resolve (S.Stroke_Miterlimit),
+         Border_Collapse   => Opt_Border_Collapse.Resolve (S.Border_Collapse),
 
          -- Animation
          Transition       => Opt_Transition.Resolve (S.Transition)
@@ -1211,6 +1212,7 @@ package body Adi.CSS_Styles is
          when Prop_Stroke_Dasharray => Target.Stroke_Dasharray := Source.Stroke_Dasharray;
          when Prop_Stroke_Dashoffset => Target.Stroke_Dashoffset := Source.Stroke_Dashoffset;
          when Prop_Stroke_Miterlimit => Target.Stroke_Miterlimit := Source.Stroke_Miterlimit;
+         when Prop_Border_Collapse => Target.Border_Collapse := Source.Border_Collapse;
          when Prop_Transition => Target.Transition := Source.Transition;
       end case;
    end Copy_Property;
@@ -1323,6 +1325,7 @@ package body Adi.CSS_Styles is
          when Prop_Stroke_Dasharray => return L.Stroke_Dasharray /= R.Stroke_Dasharray;
          when Prop_Stroke_Dashoffset => return L.Stroke_Dashoffset /= R.Stroke_Dashoffset;
          when Prop_Stroke_Miterlimit => return L.Stroke_Miterlimit /= R.Stroke_Miterlimit;
+         when Prop_Border_Collapse => return L.Border_Collapse /= R.Border_Collapse;
          when Prop_Transition => return L.Transition /= R.Transition;
       end case;
    end Property_Differs;
@@ -2341,6 +2344,10 @@ package body Adi.CSS_Styles is
      (Intern_Float (Float (V)));
    function Miter_Limit_Of (R : Value_Ref) return Miter_Limit_Value is
      (Miter_Limit_Value (Float_Of (R)));
+   function Intern (V : Border_Collapse_Value) return Value_Ref is
+     (Immediate (Border_Collapse_Value'Pos (V)));
+   function Border_Collapse_Of (R : Value_Ref) return Border_Collapse_Value is
+     (Border_Collapse_Value'Val (Payload (R)));
 
    ---------------------------------------------------------------------
    --  What a slot carries where a chain step carries the whole group:
@@ -2560,6 +2567,8 @@ package body Adi.CSS_Styles is
             S.Stroke_Dashoffset := Set_Stroke_Dashoffset (Length_Of (R));
          when Prop_Stroke_Miterlimit =>
             S.Stroke_Miterlimit := Set_Stroke_Miterlimit (Miter_Limit_Of (R));
+         when Prop_Border_Collapse =>
+            S.Border_Collapse := Set (Border_Collapse_Of (R));
       end case;
    end Apply_Property;
 
@@ -2688,6 +2697,8 @@ package body Adi.CSS_Styles is
             S.Stroke_Dashoffset := Opt_Stroke_Dashoffset.Cleared;
          when Prop_Stroke_Miterlimit =>
             S.Stroke_Miterlimit := Opt_Stroke_Miterlimit.Cleared;
+         when Prop_Border_Collapse =>
+            S.Border_Collapse := Opt_Border_Collapse.Cleared;
       end case;
    end Clear_Property;
 
@@ -3427,6 +3438,12 @@ package body Adi.CSS_Styles is
                if Opt_Stroke_Miterlimit.Is_Set (S.Stroke_Miterlimit) then
                   Emit (P, First_Part, Intern (S.Stroke_Miterlimit.Value));
                elsif Opt_Stroke_Miterlimit.Is_None (S.Stroke_Miterlimit) then
+                  Wipe (P, First_Part);
+               end if;
+            when Prop_Border_Collapse =>
+               if Opt_Border_Collapse.Is_Set (S.Border_Collapse) then
+                  Emit (P, First_Part, Intern (S.Border_Collapse.Value));
+               elsif Opt_Border_Collapse.Is_None (S.Border_Collapse) then
                   Wipe (P, First_Part);
                end if;
             when Prop_Transition =>

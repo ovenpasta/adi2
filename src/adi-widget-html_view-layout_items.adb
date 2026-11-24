@@ -80,10 +80,6 @@ package body Adi.Widget.Html_View.Layout_Items is
      (C : in out Layout_Context; Key : Trial_Key; Bottom, Extent : out Pixel_Type) return Boolean
      with No_Inline;
 
-   --  Laying out work counted.
-   procedure Add_Work (C : in out Layout_Context; Add : Natural)
-     with No_Inline;
-
    --  The measurement of Key, R, taken by the trial open, if any: noted
    --  there, once, when it holds images not loaded yet.
    procedure Note_Use (C : in out Layout_Context; Key : Trial_Key; R : Trial_Result)

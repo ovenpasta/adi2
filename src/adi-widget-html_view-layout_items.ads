@@ -71,6 +71,10 @@ private package Adi.Widget.Html_View.Layout_Items is
    procedure Note_Unloaded (C : in out Layout_Context; Src : Unbounded_String)
      with No_Inline;
 
+   --  Laying out work counted: Add units, as Node_Work counts them.
+   procedure Add_Work (C : in out Layout_Context; Add : Natural)
+     with No_Inline;
+
    --  Node Index laid out counted toward the layout's work: True when
    --  it is to be passed over, inside a trial once the work is out.
    function Count_Work (C : in out Layout_Context; Index : Positive) return Boolean

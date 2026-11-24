@@ -337,6 +337,47 @@ procedure Html_View_Limits_Test is
       New_Line;
    end Test_Table_Rows;
 
+   --  A table of every grid cell Max_Table_Cells allows, each row one
+   --  cell spanning its columns: collapsing its borders reads each row
+   --  as runs of one cell, not column by column, so it takes about as
+   --  long as keeping them apart.
+   procedure Test_Collapsed_Spans is
+      W : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+      Span : constant := Adi.Widget.Html_View.Max_Table_Span;
+      Rows : constant := Adi.Widget.Html_View.Max_Table_Cells / Span;
+
+      function Lay_Out (Collapse : String) return Duration is
+         Page : Unbounded_String := To_Unbounded_String
+           ("<style>body { margin: 0; } table { border-collapse: " & Collapse & "; }"
+            & " td { border: 1px solid red; padding: 0; }</style><table>");
+         Started : Ada.Calendar.Time;
+      begin
+         for R in 1 .. Rows loop
+            Append (Page, "<tr><td colspan=" & Natural'Image (Span) & ">x</td></tr>");
+         end loop;
+         Append (Page, "</table>");
+         Started := Ada.Calendar.Clock;
+         Adi.Widget.Html_View.Set_HTML (W, To_String (Page));
+         Adi.Widget.Build_Items (+W);
+         return Ada.Calendar."-" (Ada.Calendar.Clock, Started);
+      end Lay_Out;
+   begin
+      Put_Line ("Test: collapsed spans");
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
+      declare
+         Apart    : constant Duration := Lay_Out ("separate");
+         Together : constant Duration := Lay_Out ("collapse");
+      begin
+         Put_Line ("  separate" & Apart'Image & " s, collapse" & Together'Image & " s");
+         Assert (Together < 2.0 * Apart + 1.0,
+                 "collapsing" & Natural'Image (Rows) & " spans of" & Natural'Image (Span)
+                 & " columns costs about what keeping them apart does:"
+                 & Together'Image & " against" & Apart'Image);
+      end;
+      New_Line;
+   end Test_Collapsed_Spans;
+
    --  Custom properties by the hundred thousand.
    procedure Test_Tiny_Properties is
       W : constant Adi.Widget.Html_View.Html_View_Handle :=
@@ -692,6 +733,7 @@ begin
    Test_Large_Documents;
    Test_Grid_Limits;
    Test_Table_Rows;
+   Test_Collapsed_Spans;
    Test_Tiny_Properties;
    Test_Document_Nodes;
    Test_Glued_Content;

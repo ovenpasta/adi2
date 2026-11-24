@@ -1118,6 +1118,11 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    Default_Stroke_Dashoffset : constant Length_Value := Zero_Length;
    Default_Stroke_Miterlimit : constant Miter_Limit_Value := 4.0;
 
+   --  border-collapse (CSS 2.1 17.6): a table's cells' borders kept
+   --  apart, or merged into one per edge.
+   type Border_Collapse_Value is (Separate_Borders, Collapse_Borders);
+   Default_Border_Collapse : constant Border_Collapse_Value := Separate_Borders;
+
    -------------------------------------------------
    -- Flexbox Layout
    -------------------------------------------------
@@ -1427,6 +1432,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    package Opt_Stroke_Dasharray is new Optional_Values (Dash_Array_Id, Default_Stroke_Dasharray);
    package Opt_Stroke_Dashoffset is new Optional_Values (Length_Value, Default_Stroke_Dashoffset);
    package Opt_Stroke_Miterlimit is new Optional_Values (Miter_Limit_Value, Default_Stroke_Miterlimit);
+   package Opt_Border_Collapse is new Optional_Values (Border_Collapse_Value, Default_Border_Collapse);
 
    -------------------------------------------------
    -- Per-side rule values
@@ -1644,6 +1650,9 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Stroke_Dashoffset : Opt_Stroke_Dashoffset.Optional := Opt_Stroke_Dashoffset.Unset;
       Stroke_Miterlimit : Opt_Stroke_Miterlimit.Optional := Opt_Stroke_Miterlimit.Unset;
 
+      -- Tables
+      Border_Collapse   : Opt_Border_Collapse.Optional   := Opt_Border_Collapse.Unset;
+
       -- Animation
       Transition       : Opt_Transition.Optional   := Opt_Transition.Unset;
 
@@ -1730,6 +1739,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Prop_Fill_Opacity, Prop_Stroke_Opacity, Prop_Fill_Rule,
       Prop_Stroke_Linecap, Prop_Stroke_Linejoin, Prop_Stroke_Dasharray,
       Prop_Stroke_Dashoffset, Prop_Stroke_Miterlimit,
+      --  Tables
+      Prop_Border_Collapse,
       --  Animation
       Prop_Transition);
 
@@ -1763,7 +1774,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Prop_Fill            | Prop_Stroke         | Prop_Stroke_Width    |
       Prop_Fill_Opacity    | Prop_Stroke_Opacity | Prop_Fill_Rule       |
       Prop_Stroke_Linecap  | Prop_Stroke_Linejoin | Prop_Stroke_Dasharray |
-      Prop_Stroke_Dashoffset | Prop_Stroke_Miterlimit => True,
+      Prop_Stroke_Dashoffset | Prop_Stroke_Miterlimit |
+      Prop_Border_Collapse => True,
       others => False];
 
    --  Inherit inheritable CSS properties from Parent into Child.
@@ -1870,6 +1882,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    function Intern (V : Stroke_Linecap_Value)   return Value_Ref;
    function Intern (V : Stroke_Linejoin_Value)  return Value_Ref;
    function Intern (V : Miter_Limit_Value)      return Value_Ref;
+   function Intern (V : Border_Collapse_Value)  return Value_Ref;
 
    --  The value a reference names. Reading one as the wrong type
    --  answers a value rather than an error, so a caller pairs every
@@ -1947,6 +1960,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    function Stroke_Linecap_Of  (R : Value_Ref) return Stroke_Linecap_Value;
    function Stroke_Linejoin_Of (R : Value_Ref) return Stroke_Linejoin_Value;
    function Miter_Limit_Of     (R : Value_Ref) return Miter_Limit_Value;
+   function Border_Collapse_Of (R : Value_Ref) return Border_Collapse_Value;
 
    --  What a reference carries where the property's value cascades one
    --  part at a time: one margin side, one border-style edge, and the
@@ -2034,11 +2048,11 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  A rule set as it is stored and worked on: the properties it names
    --  and nothing else, one eight-byte slot each, in property order. A
    --  rule naming three properties is 24 bytes where the record naming
-   --  all eighty-seven is 1,272.
+   --  all eighty-eight is 1,272.
    --
    --  Merging, inheriting and interning are comparisons of keys, so
    --  none of them names a property: each walks two ordered lists at
-   --  the three properties a rule carries rather than eighty-seven fields.
+   --  the three properties a rule carries rather than eighty-eight fields.
    --  Slots_Of and Rules_Of below convert, which is what leaves the
    --  aggregate as the form an author writes and Adi.CSS_Parser fills.
    type Rule_Slots is private;
@@ -2050,7 +2064,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  from another both stand. Every other property carries one, and
    --  the shorthand `overflow` carries none: it is stored as its two
    --  axes. So a rule set naming the whole vocabulary at once is
-   --  seventy-eight single slots and twenty-eight group slots, and
+   --  seventy-nine single slots and twenty-eight group slots, and
    --  nothing composes past that -- merging and inheriting each answer
    --  with the union of two such lists.
    --
@@ -2058,7 +2072,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  is style_property_table_test, which measures it through Slots_Of
    --  on a rule set naming every property. A part added without raising
    --  this fails there rather than indexing past the list.
-   Max_Rule_Slots : constant := 106;
+   Max_Rule_Slots : constant := 107;
 
    function Slots_Of (S : Style_Rules)  return Rule_Slots;
    function Slots_Of (H : Rules_Handle) return Rule_Slots;
@@ -2250,6 +2264,9 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Stroke_Dashoffset : Length_Value := Default_Stroke_Dashoffset;
       Stroke_Miterlimit : Miter_Limit_Value := Default_Stroke_Miterlimit;
 
+      -- Tables
+      Border_Collapse   : Border_Collapse_Value := Default_Border_Collapse;
+
       -- Animation
       Transition       : Transition_Spec := Default_Transition;
 
@@ -2361,6 +2378,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Prop_Stroke_Dasharray    => False,
       Prop_Stroke_Dashoffset   => False,
       Prop_Stroke_Miterlimit   => False,
+      Prop_Border_Collapse     => True,
       Prop_Transition          => False];
 
    function Layout_Affecting_Diff (L, R : Resolved_Style) return Boolean is
@@ -2562,6 +2580,10 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
      renames Opt_Stroke_Dashoffset.Val;
    function Set_Stroke_Miterlimit (V : Miter_Limit_Value) return Opt_Stroke_Miterlimit.Optional
      renames Opt_Stroke_Miterlimit.Val;
+
+   -- Tables
+   function Set (V : Border_Collapse_Value) return Opt_Border_Collapse.Optional
+     renames Opt_Border_Collapse.Val;
 
    -- Animation
    function Set (V : Transition_Spec) return Opt_Transition.Optional renames Opt_Transition.Val;

@@ -3299,6 +3299,41 @@ procedure Css_Parser_Test is
          Doc ("float: right; float: initial;", Float_None, Clear_None);
          Doc ("float: right; float: center; clear: top;", Float_Right, Clear_None, Drops => 2);
       end;
+
+      --  border-collapse too: a widget sheet refuses it, a document's
+      --  reads separate and collapse.
+      declare
+         S : constant Resolved_Style :=
+           Load ("border-collapse: collapse; border-collapse: initial;");
+      begin
+         Test_Support.Assert
+           (Dropped = 2 and then S.Border_Collapse = Separate_Borders,
+            "a widget sheet refuses border-collapse");
+      end;
+      declare
+         procedure Doc (Decls : String; B : Border_Collapse_Value; Drops : Natural := 0) is
+            Doc_Sheet : Adi.CSS_Parser.Rule_Sheet;
+            OK_D      : Boolean;
+         begin
+            Adi.CSS_Parser.Testing.Reset_Reports;
+            Adi.CSS_Parser.Load_Rules (Doc_Sheet, ".d { " & Decls & " }", OK_D, Report => False);
+            declare
+               R : constant Style_Rules :=
+                 Adi.CSS_Parser.Base_Rules (Doc_Sheet, Adi.CSS_Parser.Class_Selector, "d");
+            begin
+               Test_Support.Assert
+                 (OK_D and then Dropped = Drops
+                  and then Opt_Border_Collapse.Resolve (R.Border_Collapse) = B,
+                  "a document sheet reads " & Decls);
+            end;
+         end Doc;
+      begin
+         Doc ("border-collapse: collapse;", Collapse_Borders);
+         Doc ("border-collapse: COLLAPSE;", Collapse_Borders);
+         Doc ("border-collapse: collapse; border-collapse: separate;", Separate_Borders);
+         Doc ("border-collapse: collapse; border-collapse: initial;", Separate_Borders);
+         Doc ("border-collapse: collapse; border-collapse: merge;", Collapse_Borders, Drops => 1);
+      end;
       Bad ("grid-row-end: -1");
       Bad ("grid-column-end: 3");
       Bad ("grid-column-start: 0");

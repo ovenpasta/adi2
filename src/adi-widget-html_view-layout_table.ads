@@ -7,8 +7,8 @@ with Adi.Layout_Util;       use Adi.Layout_Util;
 with Adi.Widget.Html_View.Layout_Types; use Adi.Widget.Html_View.Layout_Types;
 
 --  Tables in one layout: rows, captions and cells collected, columns
---  and rows sized from the cells and the table's attributes, and cells
---  stretched to their rows.
+--  and rows sized from the cells and the table's attributes, cells
+--  stretched to their rows, and collapsed borders chosen and drawn.
 private package Adi.Widget.Html_View.Layout_Table is
 
    --  An element displayed as a table: its content's widths, its
@@ -28,7 +28,10 @@ private package Adi.Widget.Html_View.Layout_Table is
    --  sit on a grid by colspan and rowspan; columns share the width by
    --  their cells' min- and max-content widths; rows are as tall as
    --  their tallest cell, and every cell stretches to its rows, its
-   --  content placed by its vertical-align. cellspacing spaces cells.
+   --  content placed by its vertical-align. cellspacing spaces cells;
+   --  where borders collapse, there is no spacing, each cell is inset
+   --  by half its collapsed borders and the grid by half its edges',
+   --  and the table draws them.
    --  What the table holds is on the heap; a cell, an element item,
    --  is measured and laid out with the table as its parent, which an
    --  element item's layout does not read.

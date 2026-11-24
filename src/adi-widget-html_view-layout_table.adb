@@ -19,6 +19,10 @@ package body Adi.Widget.Html_View.Layout_Table is
    function Has_Caption (C : Layout_Context; Table : Node) return Boolean
      with No_Inline;
 
+   --  Row group Element, of style Style, kept as T's last.
+   procedure Add_Group (T : in out Table_State; Element : Positive; Style : Resolved_Style)
+     with No_Inline;
+
    --  A table's cellspacing, captions, and rows in document order, in
    --  or out of a group; then its cells on the grid, each taking the
    --  first column its row has free and holding the rows and columns
@@ -111,8 +115,9 @@ package body Adi.Widget.Html_View.Layout_Table is
    function Spans_Rows (T : Table_State; CI : Positive) return Boolean
      with No_Inline;
 
-   --  Cell CI as the cell measured or laid out next.
-   procedure Start_Cell (T : in out Table_State; CI : Positive)
+   --  Cell CI as the cell measured or laid out next, and, where
+   --  borders collapse, what it is inset by.
+   procedure Start_Cell (C : in out Layout_Context; T : in out Table_State; CI : Positive)
      with No_Inline;
 
    --  Cell CI's content widths Min_W and Max_W, and its declared width.
@@ -121,7 +126,7 @@ package body Adi.Widget.Html_View.Layout_Table is
      with No_Inline;
 
    --  Cell CI as the cell measured next, at its columns' width.
-   procedure Start_Cell_Height (T : in out Table_State; CI : Positive)
+   procedure Start_Cell_Height (C : in out Layout_Context; T : in out Table_State; CI : Positive)
      with No_Inline;
 
    --  Cell CI's content is H tall.
@@ -129,7 +134,37 @@ package body Adi.Widget.Html_View.Layout_Table is
      with No_Inline;
 
    --  Cell CI as the cell laid out next, in its box over its rows.
-   procedure Start_Cell_Box (C : Layout_Context; T : in out Table_State; CI : Positive)
+   procedure Start_Cell_Box (C : in out Layout_Context; T : in out Table_State; CI : Positive)
+     with No_Inline;
+
+   --  The table's width across its grid's edges.
+   function Outer_W (T : Table_State) return Pixel_Type is
+     (T.Used_W + T.Grid_In.Left + T.Grid_In.Right);
+
+   --  Where borders collapse (CSS 2.1 17.6.2): the border each segment
+   --  of the grid's lines takes among the cells, rows, row groups and
+   --  the table meeting there (17.6.2.1), the table's own border only
+   --  when it is displayed as a table. Each cell's Half is half the
+   --  widest it has on each side, and T.Grid_In half the widest on each
+   --  edge of the grid, which the room for the columns loses. Emit: the
+   --  cells are laid out, and each run of equal segments is drawn
+   --  centred on its line.
+   procedure Collapse_Edges
+     (C : in out Layout_Context; T : in out Table_State; Style : Resolved_Style;
+      Emit : Boolean)
+     with No_Inline;
+
+   --  T as its table, of style Style, starts in C: where, in how much
+   --  room, and the collapsed cell it is in.
+   procedure Start_Table (C : Layout_Context; T : in out Table_State; Style : Resolved_Style)
+     with No_Inline;
+
+   --  The collapsed cell T's table is in, back in C.
+   procedure Restore_Cell (C : in out Layout_Context; T : Table_State)
+     with No_Inline;
+
+   --  Where T's table ends, its rows laid out.
+   function Table_Bottom (T : Table_State) return Pixel_Type
      with No_Inline;
 
    --  Caption K as the caption measured next.
@@ -167,6 +202,11 @@ package body Adi.Widget.Html_View.Layout_Table is
       return False;
    end Has_Caption;
 
+   procedure Add_Group (T : in out Table_State; Element : Positive; Style : Resolved_Style) is
+   begin
+      T.Groups.Append (Row_Record'(Element => Element, Style => Style, Group => 0));
+   end Add_Group;
+
    procedure Collect_Table
      (C      : Layout_Context;
       T      : in out Table_State;
@@ -196,27 +236,44 @@ package body Adi.Widget.Html_View.Layout_Table is
          return Integer'Max (0, Integer'Min (V, Max_Span));
       end Span_Attribute;
 
-      procedure Add_Row (Element : Positive; Group_Style : Resolved_Style) is
+      --  A row; in a group, Group_Element, kept in T.Groups with its
+      --  first row where borders collapse.
+      procedure Add_Row
+        (Element : Positive; Group_Style : Resolved_Style; Group_Element : Natural := 0)
+      is
          S : constant Resolved_Style := Element_Style (C, Element, Group_Style);
+         New_Group : constant Boolean :=
+           T.Collapse and then Group_Element /= 0
+           and then (T.Groups.Is_Empty
+                     or else T.Groups.Constant_Reference (T.Groups.Last_Index).Element
+                             /= Group_Element);
+         Group : constant Natural :=
+           (if not T.Collapse or else Group_Element = 0 then 0
+            elsif New_Group then Natural (T.Groups.Length) + 1
+            else Natural (T.Groups.Length));
       begin
          if S.Display /= Display_None then
-            if not Rows.Append (Row_Record'(Element => Element, Style => S)) then
-               null;  --  Past Max_Table_Rows: not laid out.
+            if Rows.Append (Row_Record'(Element => Element, Style => S, Group => Group)) then
+               if New_Group then
+                  Add_Group (T, Group_Element, Group_Style);
+               end if;
             end if;
+            --  Past Max_Table_Rows: not laid out.
          end if;
       end Add_Row;
 
-      procedure Add_Rows (Group : Node; Group_Style : Resolved_Style) is
+      procedure Add_Rows (Group : Node; Group_Style : Resolved_Style; Group_Element : Positive) is
       begin
          for Idx of Group.Children loop
             if Idx > 0 and then Self.Nodes (Idx).Kind = Element_Node
               and then To_String (Self.Nodes (Idx).Tag_Name) = "tr"
             then
-               Add_Row (Idx, Group_Style);
+               Add_Row (Idx, Group_Style, Group_Element);
             end if;
          end loop;
       end Add_Rows;
    begin
+      --  Collapsed borders leave no spacing (CSS 2.1 17.6.2).
       declare
          V : Integer;
          Found : Boolean;
@@ -224,7 +281,9 @@ package body Adi.Widget.Html_View.Layout_Table is
            Find_Attribute
              (To_String (Parent.Attrs.Raw_Attrs), "cellspacing", Found);
       begin
-         if Found and then Parse_Integer (Trimmed (Text), V) and then V > 0 then
+         if not T.Collapse and then Found and then Parse_Integer (Trimmed (Text), V)
+           and then V > 0
+         then
             T.Spacing := Pixel_Type (V) * Pixel_Type'Max (0.01, Self.Content_Scale);
          end if;
       end;
@@ -246,7 +305,7 @@ package body Adi.Widget.Html_View.Layout_Table is
                      G : constant Resolved_Style := Element_Style (C, Idx, Style);
                   begin
                      if G.Display /= Display_None then
-                        Add_Rows (Self.Nodes.Element (Idx), G);
+                        Add_Rows (Self.Nodes.Element (Idx), G, Idx);
                      end if;
                   end;
                end if;
@@ -531,12 +590,12 @@ package body Adi.Widget.Html_View.Layout_Table is
       Row_H : Layout_Util.Pixel_Array renames T.Sizes.Row_H.Data.all;
    begin
       if T.RTL and then T.Col_Count > 0 then
-         Col_X (1) := T.Left + T.Used_W - T.Spacing - Col_W (1);
+         Col_X (1) := T.Left + T.Grid_In.Left + T.Used_W - T.Spacing - Col_W (1);
          for K in 2 .. T.Col_Count loop
             Col_X (K) := Col_X (K - 1) - T.Spacing - Col_W (K);
          end loop;
       else
-         Col_X (1) := T.Left + T.Spacing;
+         Col_X (1) := T.Left + T.Grid_In.Left + T.Spacing;
          for K in 2 .. T.Col_Count loop
             Col_X (K) := Col_X (K - 1) + Col_W (K - 1) + T.Spacing;
          end loop;
@@ -582,7 +641,7 @@ package body Adi.Widget.Html_View.Layout_Table is
       Row_H : Layout_Util.Pixel_Array renames T.Sizes.Row_H.Data.all;
       Row_Y : Layout_Util.Pixel_Array renames T.Sizes.Row_Y.Data.all;
    begin
-      Row_Y (1) := T.Top + T.Spacing;
+      Row_Y (1) := T.Top + T.Grid_In.Top + T.Spacing;
       for RI in 2 .. T.Row_Count loop
          Row_Y (RI) := Row_Y (RI - 1) + Row_H (RI - 1) + T.Spacing;
       end loop;
@@ -598,7 +657,7 @@ package body Adi.Widget.Html_View.Layout_Table is
                   It : Item :=
                     Make_Panel
                       (Any_Part,
-                       (T.Left + T.Spacing, Row_Y (RI),
+                       (T.Left + T.Grid_In.Left + T.Spacing, Row_Y (RI),
                         Pixel_Type'Max (0.0, T.Used_W - 2.0 * T.Spacing), Row_H (RI)),
                        0);
                begin
@@ -666,6 +725,612 @@ package body Adi.Widget.Html_View.Layout_Table is
       return Resolve_Margin_Edges (C, S.Margin, S, Used_W);
    end Caption_Margins;
 
+   --  Ranks of border styles of one width (CSS 2.1 17.6.2.1, rule 3).
+   function Style_Rank (K : Border_Style_Kind) return Natural is
+     (case K is
+         when Double     => 8,
+         when Solid      => 7,
+         when Dashed     => 6,
+         when Dotted     => 5,
+         when Ridge      => 4,
+         when Outset     => 3,
+         when Groove     => 2,
+         when Inset      => 1,
+         when None_Style | Hidden => 0);
+
+   --  A takes the segment from B, which met it first (CSS 2.1
+   --  17.6.2.1): hidden wins, none loses, then the wider, then the
+   --  higher ranked style; on a tie the first stands.
+   function Beats (A, B : Edge_Choice) return Boolean is
+     (B.Kind /= Hidden
+      and then (A.Kind = Hidden
+                or else (A.Kind /= None_Style
+                         and then (B.Kind = None_Style
+                                   or else A.Width > B.Width
+                                   or else (A.Width = B.Width
+                                            and then Style_Rank (A.Kind) > Style_Rank (B.Kind))))));
+
+   --  Side E of style S's border as a choice. In the collapsing model
+   --  inset is ridge and outset groove (CSS 2.1 17.6.3).
+   function Side_Choice (C : Layout_Context; S : Resolved_Style; E : Edge) return Edge_Choice is
+      Given : constant Border_Style_Kind :=
+        (case S.Border_Style.Kind is
+            when Gap_Uniform => S.Border_Style.All_Edges,
+            when Per_Edge    => S.Border_Style.Edges (E));
+      Kind  : constant Border_Style_Kind :=
+        (case Given is
+            when Inset  => Ridge,
+            when Outset => Groove,
+            when others => Given);
+      Width : constant Length_Value :=
+        (case S.Border_Width.Kind is
+            when Gap_Uniform => S.Border_Width.All_Edges,
+            when Per_Edge    => S.Border_Width.Edges (E));
+   begin
+      return
+        (Width   =>
+           (if Kind in None_Style | Hidden then 0.0
+            else Pixel_Type'Max
+                   (0.0, Local_Length_To_Px (C, Width, 0.0, Local_Font_Size_Px (C, S)))),
+         Kind    => Kind,
+         Color   =>
+           (case S.Border_Color.Kind is
+               when Gap_Uniform => S.Border_Color.All_Edges,
+               when Per_Edge    => S.Border_Color.Edges (E)),
+         Text    => S.Color,
+         Opacity => S.Opacity,
+         Visible => not Is_Unseen (S));
+   end Side_Choice;
+
+   procedure Collapse_Edges
+     (C : in out Layout_Context; T : in out Table_State; Style : Resolved_Style;
+      Emit : Boolean)
+   is
+      Own   : constant Boolean := Style.Display in Table | Inline_Table;
+      Cols  : constant Natural := T.Col_Count;
+      Rows  : constant Natural := T.Row_Count;
+      Size  : constant Positive := Positive'Max (1, Cols);
+      Start : constant Edge := (if T.RTL then Right else Left);
+      Ends  : constant Edge := (if T.RTL then Left else Right);
+      None  : constant Edge_Choice := (others => <>);
+
+      --  A row as runs of columns one cell holds, or none (0): run I
+      --  starts at column First (I), Owner (I) holds it, and the vertical
+      --  line at its start is V (I) wide; End_V is the grid's last line.
+      --  Up is the row above the line being read, Down the row below.
+      Up_First_H, Up_Owner_H, Down_First_H, Down_Owner_H : Heap_Indices.Holder (1, Size);
+      Up_First   : Index_Array renames Up_First_H.Data.all;
+      Up_Owner   : Index_Array renames Up_Owner_H.Data.all;
+      Down_First : Index_Array renames Down_First_H.Data.all;
+      Down_Owner : Index_Array renames Down_Owner_H.Data.all;
+      Up_V_H, Down_V_H : Heap_Pixels.Holder (1, Size);
+      Up_V       : Layout_Util.Pixel_Array renames Up_V_H.Data.all;
+      Down_V     : Layout_Util.Pixel_Array renames Down_V_H.Data.all;
+      Up_N, Down_N : Natural := 0;
+      Up_End_V, Down_End_V : Pixel_Type := 0.0;
+
+      --  The cells reaching past the row read last, and those holding the
+      --  row being read, each in column order.
+      Spanning_H, Holding_H : Heap_Indices.Holder (1, Size);
+      Spanning   : Index_Array renames Spanning_H.Data.all;
+      Holding    : Index_Array renames Holding_H.Data.all;
+      Spanning_N : Natural := 0;
+      Next       : Positive := 1;
+
+      --  Drawn: each vertical line's open run, where it started, the row
+      --  it was last met in, and the lines open now and after this row.
+      Run_H     : Heap_Edge_Choices.Holder (1, Size + 1);
+      Run       : Edge_Choice_Array renames Run_H.Data.all;
+      Run_Top_H : Heap_Pixels.Holder (1, Size + 1);
+      Run_Top   : Layout_Util.Pixel_Array renames Run_Top_H.Data.all;
+      Is_Open_H : Heap_Flags.Holder (1, Size + 1);
+      Is_Open   : Flag_Array renames Is_Open_H.Data.all;
+      Seen_H, Open_H, Now_Open_H : Heap_Indices.Holder (1, Size + 1);
+      Seen      : Index_Array renames Seen_H.Data.all;
+      Open      : Index_Array renames Open_H.Data.all;
+      Now_Open  : Index_Array renames Now_Open_H.Data.all;
+      Open_N    : Natural := 0;
+
+      --  Half the widest border on each edge of the grid, in any row.
+      Spill : Edge_Pixels := Zero_Edges;
+
+      procedure Offer (Win : in out Edge_Choice; S : Resolved_Style; E : Edge) is
+         Cand : constant Edge_Choice := Side_Choice (C, S, E);
+      begin
+         if Beats (Cand, Win) then
+            Win := Cand;
+         end if;
+      end Offer;
+
+      function Width_Of (W : Edge_Choice) return Pixel_Type is
+        (if W.Kind in None_Style | Hidden then 0.0 else W.Width);
+
+      --  Side E of P at least V.
+      procedure Widen_Side (P : in out Edge_Pixels; E : Edge; V : Pixel_Type) is
+      begin
+         case E is
+            when Top    => P.Top := Pixel_Type'Max (P.Top, V);
+            when Right  => P.Right := Pixel_Type'Max (P.Right, V);
+            when Bottom => P.Bottom := Pixel_Type'Max (P.Bottom, V);
+            when Left   => P.Left := Pixel_Type'Max (P.Left, V);
+         end case;
+      end Widen_Side;
+
+      function Group_Of (R : Natural) return Natural is
+        (if R in 1 .. Rows then T.Rows (R).Group else 0);
+
+      function Last_Col (First : Index_Array; N, I : Positive) return Positive is
+        (if I < N then First (I + 1) - 1 else Cols);
+
+      --  Line K's x: the start edge of column K, or the end of the last.
+      function Line_X (K : Positive) return Pixel_Type is
+         Col_X : Layout_Util.Pixel_Array renames T.Sizes.Col_X.Data.all;
+         Col_W : Layout_Util.Pixel_Array renames T.Sizes.Col_W.Data.all;
+      begin
+         if K <= Cols then
+            return (if T.RTL then Col_X (K) + Col_W (K) else Col_X (K));
+         else
+            return (if T.RTL then Col_X (Cols) else Col_X (Cols) + Col_W (Cols));
+         end if;
+      end Line_X;
+
+      function Row_Top (R : Positive) return Pixel_Type is
+        (if R <= Rows then T.Sizes.Row_Y.Data (R)
+         else T.Sizes.Row_Y.Data (Rows) + T.Sizes.Row_H.Data (Rows));
+
+      --  The width of line K in a row of N runs.
+      function V_At
+        (First : Index_Array; V : Layout_Util.Pixel_Array; N : Natural; End_V : Pixel_Type;
+         K : Positive) return Pixel_Type
+      is
+         Lo : Positive := 1;
+         Hi : Natural := N;
+      begin
+         if K > Cols then
+            return (if N = 0 then 0.0 else End_V);
+         end if;
+         while Lo <= Hi loop
+            declare
+               Mid : constant Positive := (Lo + Hi) / 2;
+            begin
+               if First (Mid) = K then
+                  return V (Mid);
+               elsif First (Mid) < K then
+                  Lo := Mid + 1;
+               else
+                  Hi := Mid - 1;
+               end if;
+            end;
+         end loop;
+         return 0.0;
+      end V_At;
+
+      --  A run of W's border, drawn as side Side of Box.
+      procedure Draw (Box : Rectangle; W : Edge_Choice; Side : Edge) is
+         S  : Resolved_Style;
+         It : Item := Make_Panel (Any_Part, Box, 0);
+      begin
+         if not W.Visible or else Width_Of (W) <= 0.0 then
+            return;
+         end if;
+         S.Color := W.Text;
+         S.Opacity := W.Opacity;
+         S.Border_Width :=
+           (Kind  => Per_Edge,
+            Edges => [for E in Edge =>
+                        (if E = Side then Pixels_As_Length (W.Width) else Zero_Length)]);
+         S.Border_Style :=
+           (Kind  => Per_Edge,
+            Edges => [for E in Edge => (if E = Side then W.Kind else None_Style)]);
+         S.Border_Color := (Kind => Gap_Uniform, All_Edges => W.Color);
+         It.Has_Style_Override := True;
+         It.Style_Override := Intern (S);
+         C.Result.Items.Append (It);
+      end Draw;
+
+      --  Line K's open vertical run drawn, ending at Y.
+      procedure Close_Run (K : Positive; Y : Pixel_Type) is
+         W : constant Pixel_Type := Width_Of (Run (K));
+      begin
+         Draw ((Line_X (K) - W / 2.0, Run_Top (K), W, Y - Run_Top (K)), Run (K), Left);
+         Is_Open (K) := False;
+      end Close_Run;
+
+      --  Row R's runs in Down, from the cells reaching into it and those
+      --  starting in it; the cells reaching past it in Spanning.
+      procedure Read_Row (R : Positive) is
+         N    : Natural := 0;
+         I    : Positive := 1;
+         Col  : Positive := 1;
+
+         function Last_Row (CI : Positive) return Positive is
+           (T.Cells (CI).Row + T.Cells (CI).Row_Span - 1);
+      begin
+         --  Cells reaching into R and those starting there never share
+         --  a column: merged in column order.
+         loop
+            while I <= Spanning_N and then Last_Row (Spanning (I)) < R loop
+               I := I + 1;
+            end loop;
+            declare
+               Have_Old : constant Boolean := I <= Spanning_N;
+               Have_New : constant Boolean :=
+                 Next <= Natural (T.Cells.Length) and then T.Cells (Next).Row = R;
+            begin
+               exit when not Have_Old and then not Have_New;
+               N := N + 1;
+               if Have_Old
+                 and then (not Have_New or else T.Cells (Spanning (I)).Col < T.Cells (Next).Col)
+               then
+                  Holding (N) := Spanning (I);
+                  I := I + 1;
+               else
+                  Holding (N) := Next;
+                  Next := Next + 1;
+               end if;
+            end;
+         end loop;
+
+         Down_N := 0;
+         for H in 1 .. N loop
+            if T.Cells (Holding (H)).Col > Col then
+               Down_N := Down_N + 1;
+               Down_First (Down_N) := Col;
+               Down_Owner (Down_N) := 0;
+            end if;
+            Down_N := Down_N + 1;
+            Down_First (Down_N) := T.Cells (Holding (H)).Col;
+            Down_Owner (Down_N) := Holding (H);
+            Col := T.Cells (Holding (H)).Col + T.Cells (Holding (H)).Col_Span;
+         end loop;
+         if Col <= Cols then
+            Down_N := Down_N + 1;
+            Down_First (Down_N) := Col;
+            Down_Owner (Down_N) := 0;
+         end if;
+
+         Spanning_N := 0;
+         for H in 1 .. N loop
+            if Last_Row (Holding (H)) > R then
+               Spanning_N := Spanning_N + 1;
+               Spanning (Spanning_N) := Holding (H);
+            end if;
+         end loop;
+         Add_Work (C, N + 1);
+      end Read_Row;
+
+      --  The border vertical line K takes in row R, between cells S and
+      --  E (0 for none), at the grid's edges the row's, its group's and
+      --  the table's too.
+      function Vertical_Choice (R, K : Positive; S, E : Natural) return Edge_Choice is
+         Win : Edge_Choice := None;
+      begin
+         if S /= 0 then
+            Offer (Win, T.Cells (S).Style, Ends);
+         end if;
+         if E /= 0 then
+            Offer (Win, T.Cells (E).Style, Start);
+         end if;
+         if K = 1 or else K = Cols + 1 then
+            declare
+               Side : constant Edge := (if K = 1 then Start else Ends);
+            begin
+               Offer (Win, T.Rows (R).Style, Side);
+               if Group_Of (R) /= 0 then
+                  Offer (Win, T.Groups (Group_Of (R)).Style, Side);
+               end if;
+               if Own then
+                  Offer (Win, Style, Side);
+               end if;
+            end;
+         end if;
+         return Win;
+      end Vertical_Choice;
+
+      --  Line K of row R takes Win: its cells' halves, the grid's, and
+      --  drawn, its run.
+      procedure Take_Vertical (R, K : Positive; S, E : Natural; Win : Edge_Choice; Now_N : in out Natural) is
+         Half : constant Pixel_Type := Width_Of (Win) / 2.0;
+      begin
+         if S /= 0 then
+            Widen_Side (T.Cells (S).Half, Ends, Half);
+         end if;
+         if E /= 0 then
+            Widen_Side (T.Cells (E).Half, Start, Half);
+         end if;
+         --  The table's start and end edges are its first row's (CSS
+         --  2.1 17.6.2); wider ones below spill past them.
+         if K = 1 or else K = Cols + 1 then
+            Widen_Side (Spill, (if K = 1 then Start else Ends), Half);
+            if R = 1 then
+               Widen_Side (T.Grid_In, (if K = 1 then Start else Ends), Half);
+            end if;
+         end if;
+         if Emit then
+            Seen (K) := R;
+            if Is_Open (K) and then Run (K) = Win then
+               Now_N := Now_N + 1;
+               Now_Open (Now_N) := K;
+            else
+               if Is_Open (K) then
+                  Close_Run (K, Row_Top (R));
+               end if;
+               if Win.Visible and then Width_Of (Win) > 0.0 then
+                  Is_Open (K) := True;
+                  Run (K) := Win;
+                  Run_Top (K) := Row_Top (R);
+                  Now_N := Now_N + 1;
+                  Now_Open (Now_N) := K;
+               end if;
+            end if;
+         end if;
+      end Take_Vertical;
+
+      --  The vertical lines through row R, at its runs' starts and its end.
+      procedure Vertical (R : Positive) is
+         Now_N : Natural := 0;
+      begin
+         for I in 1 .. Down_N loop
+            declare
+               S   : constant Natural := (if I > 1 then Down_Owner (I - 1) else 0);
+               Win : constant Edge_Choice :=
+                 Vertical_Choice (R, Down_First (I), S, Down_Owner (I));
+            begin
+               Down_V (I) := Width_Of (Win);
+               Take_Vertical (R, Down_First (I), S, Down_Owner (I), Win, Now_N);
+            end;
+         end loop;
+         declare
+            Win : constant Edge_Choice := Vertical_Choice (R, Cols + 1, Down_Owner (Down_N), 0);
+         begin
+            Down_End_V := Width_Of (Win);
+            Take_Vertical (R, Cols + 1, Down_Owner (Down_N), 0, Win, Now_N);
+         end;
+         if Emit then
+            --  Lines open above and met nowhere in this row end here.
+            for J in 1 .. Open_N loop
+               if Seen (Open (J)) /= R and then Is_Open (Open (J)) then
+                  Close_Run (Open (J), Row_Top (R));
+               end if;
+            end loop;
+            Open (1 .. Now_N) := Now_Open (1 .. Now_N);
+            Open_N := Now_N;
+         end if;
+         Add_Work (C, Down_N + 1);
+      end Vertical;
+
+      --  The horizontal line above row R (below the last for Rows + 1),
+      --  in segments over which the cells above and below stay the same.
+      procedure Horizontal (R : Positive) is
+         Y      : constant Pixel_Type := (if Emit then Row_Top (R) else 0.0);
+         Col    : Positive := 1;
+         I, J   : Positive := 1;
+         Held_Open : Boolean := False;
+         Held   : Edge_Choice;
+         X1, X2 : Pixel_Type := 0.0;
+         First, Last : Positive := 1;
+         Segments : Natural := 0;
+
+         --  The widest vertical line meeting line R at line K.
+         function Junction (K : Positive) return Pixel_Type is
+           (Pixel_Type'Max
+              ((if R > 1 then V_At (Up_First, Up_V, Up_N, Up_End_V, K) else 0.0),
+               (if R <= Rows then V_At (Down_First, Down_V, Down_N, Down_End_V, K) else 0.0)));
+
+         procedure Flush is
+            W     : constant Pixel_Type := Width_Of (Held);
+            Lo    : constant Positive := (if T.RTL then Last + 1 else First);
+            Hi    : constant Positive := (if T.RTL then First else Last + 1);
+            Ext_L : constant Pixel_Type := Junction (Lo) / 2.0;
+            Ext_R : constant Pixel_Type := Junction (Hi) / 2.0;
+         begin
+            Draw ((X1 - Ext_L, Y - W / 2.0, X2 - X1 + Ext_L + Ext_R, W), Held, Top);
+            Held_Open := False;
+         end Flush;
+      begin
+         while Col <= Cols loop
+            declare
+               A       : constant Natural := (if R > 1 then Up_Owner (I) else 0);
+               B       : constant Natural := (if R <= Rows then Down_Owner (J) else 0);
+               Up_End  : constant Positive :=
+                 (if R > 1 then Last_Col (Up_First, Up_N, I) else Cols);
+               Down_End : constant Positive :=
+                 (if R <= Rows then Last_Col (Down_First, Down_N, J) else Cols);
+               Seg_End : constant Positive := Positive'Min (Up_End, Down_End);
+               Win     : Edge_Choice := None;
+               Half    : Pixel_Type;
+            begin
+               --  Inside a cell spanning rows there is no line.
+               if A = 0 or else A /= B then
+                  if A /= 0 then
+                     Offer (Win, T.Cells (A).Style, Bottom);
+                  end if;
+                  if B /= 0 then
+                     Offer (Win, T.Cells (B).Style, Top);
+                  end if;
+                  if R > 1 then
+                     Offer (Win, T.Rows (R - 1).Style, Bottom);
+                  end if;
+                  if R <= Rows then
+                     Offer (Win, T.Rows (R).Style, Top);
+                  end if;
+                  if Group_Of (R - 1) /= 0 and then Group_Of (R - 1) /= Group_Of (R) then
+                     Offer (Win, T.Groups (Group_Of (R - 1)).Style, Bottom);
+                  end if;
+                  if Group_Of (R) /= 0 and then Group_Of (R - 1) /= Group_Of (R) then
+                     Offer (Win, T.Groups (Group_Of (R)).Style, Top);
+                  end if;
+                  if Own and then R = 1 then
+                     Offer (Win, Style, Top);
+                  end if;
+                  if Own and then R = Rows + 1 then
+                     Offer (Win, Style, Bottom);
+                  end if;
+               end if;
+
+               Half := Width_Of (Win) / 2.0;
+               if A /= 0 then
+                  Widen_Side (T.Cells (A).Half, Bottom, Half);
+               end if;
+               if B /= 0 then
+                  Widen_Side (T.Cells (B).Half, Top, Half);
+               end if;
+               --  The table's top and bottom are the widest of its first
+               --  and last lines (CSS 2.1 17.6.2).
+               if R = 1 then
+                  Widen_Side (T.Grid_In, Top, Half);
+               end if;
+               if R = Rows + 1 then
+                  Widen_Side (T.Grid_In, Bottom, Half);
+               end if;
+
+               if Emit then
+                  declare
+                     Col_X : Layout_Util.Pixel_Array renames T.Sizes.Col_X.Data.all;
+                     Col_W : Layout_Util.Pixel_Array renames T.Sizes.Col_W.Data.all;
+                     Left_Col  : constant Positive := (if T.RTL then Seg_End else Col);
+                     Right_Col : constant Positive := (if T.RTL then Col else Seg_End);
+                     L : constant Pixel_Type := Col_X (Left_Col);
+                     Rt : constant Pixel_Type := Col_X (Right_Col) + Col_W (Right_Col);
+                  begin
+                     if Held_Open and then Win /= Held then
+                        Flush;
+                     end if;
+                     if not Held_Open then
+                        Held_Open := True;
+                        Held := Win;
+                        First := Col;
+                        X1 := L;
+                        X2 := Rt;
+                     else
+                        X1 := Pixel_Type'Min (X1, L);
+                        X2 := Pixel_Type'Max (X2, Rt);
+                     end if;
+                     Last := Seg_End;
+                  end;
+               end if;
+
+               Col := Seg_End + 1;
+               if Up_End = Seg_End then
+                  I := I + 1;
+               end if;
+               if Down_End = Seg_End then
+                  J := J + 1;
+               end if;
+               Segments := Segments + 1;
+            end;
+         end loop;
+         if Held_Open then
+            Flush;
+         end if;
+         Add_Work (C, Segments);
+      end Horizontal;
+
+      --  No grid: the table's own border alone, around where its grid
+      --  would be (CSS 2.1 17.6.2).
+      procedure Border_Alone is
+         Sides : constant array (Edge) of Edge_Choice :=
+           [for E in Edge => (if Own then Side_Choice (C, Style, E) else None)];
+         Half  : constant Edge_Pixels :=
+           (Top    => Width_Of (Sides (Top)) / 2.0,
+            Right  => Width_Of (Sides (Right)) / 2.0,
+            Bottom => Width_Of (Sides (Bottom)) / 2.0,
+            Left   => Width_Of (Sides (Left)) / 2.0);
+      begin
+         T.Grid_In := Half;
+         if Emit then
+            declare
+               X0 : constant Pixel_Type := T.Left + Half.Left;
+               X1 : constant Pixel_Type := X0 + T.Used_W;
+               Y0 : constant Pixel_Type := T.Top + Half.Top;
+               Y1 : constant Pixel_Type := (if Rows > 0 then Row_Top (Rows + 1) else Y0);
+               Span : constant Pixel_Type := T.Used_W + Half.Left + Half.Right;
+            begin
+               Draw ((X0 - Half.Left, Y0 - Half.Top, Span, 2.0 * Half.Top), Sides (Top), Top);
+               Draw ((X0 - Half.Left, Y1 - Half.Bottom, Span, 2.0 * Half.Bottom),
+                     Sides (Bottom), Top);
+               if Y1 > Y0 then
+                  Draw ((X0 - Half.Left, Y0, 2.0 * Half.Left, Y1 - Y0), Sides (Left), Left);
+                  Draw ((X1 - Half.Right, Y0, 2.0 * Half.Right, Y1 - Y0), Sides (Right), Left);
+               end if;
+            end;
+         end if;
+      end Border_Alone;
+   begin
+      if not T.Collapse then
+         return;
+      end if;
+      T.Grid_In := Zero_Edges;
+      if Cols = 0 or else Rows = 0 then
+         Border_Alone;
+      else
+         for R in 1 .. Rows + 1 loop
+            --  The row above the line is the row read last.
+            Up_N := Down_N;
+            Up_First (1 .. Up_N) := Down_First (1 .. Down_N);
+            Up_Owner (1 .. Up_N) := Down_Owner (1 .. Down_N);
+            Up_V (1 .. Up_N) := Down_V (1 .. Down_N);
+            Up_End_V := Down_End_V;
+            if R <= Rows then
+               Read_Row (R);
+               Vertical (R);
+            else
+               Down_N := 0;
+               Down_End_V := 0.0;
+            end if;
+            Horizontal (R);
+         end loop;
+         if Emit then
+            for J in 1 .. Open_N loop
+               if Is_Open (Open (J)) then
+                  Close_Run (Open (J), Row_Top (Rows + 1));
+               end if;
+            end loop;
+            --  What spills past the table's end edge is part of what it
+            --  reaches.
+            declare
+               Over : constant Pixel_Type := Spill.Right - T.Grid_In.Right;
+            begin
+               if Over > 0.0 then
+                  C.Flow.Extent :=
+                    Pixel_Type'Max (C.Flow.Extent, T.Left + Outer_W (T) + Over + C.Flow.Right_Inset);
+               end if;
+            end;
+         end if;
+      end if;
+      if not Emit then
+         T.Avail := Pixel_Type'Max (0.0, T.Avail - T.Grid_In.Left - T.Grid_In.Right);
+         --  Percentages of the table are of the width its grid gets.
+         if not T.Measuring then
+            T.Pct_Base := T.Avail;
+         end if;
+      end if;
+   end Collapse_Edges;
+
+   procedure Start_Table (C : Layout_Context; T : in out Table_State; Style : Resolved_Style) is
+   begin
+      T.Outer_Cell := C.Collapsed_Cell;
+      T.Outer_Edges := C.Collapsed_Edges;
+      T.Left := C.Flow.Block_Left;
+      T.Avail := Block_Width (C);
+      T.RTL := Style.Direction = Dir_RTL;
+      T.Measuring := C.Flow.Sizing /= Normal_Sizing;
+      T.Pct_Base := (if T.Measuring then 0.0 else T.Avail);
+      T.Collapse := Style.Border_Collapse = Collapse_Borders;
+   end Start_Table;
+
+   function Table_Bottom (T : Table_State) return Pixel_Type is
+     (if T.Row_Count > 0
+      then T.Sizes.Row_Y.Data (T.Row_Count) + T.Sizes.Row_H.Data (T.Row_Count)
+           + T.Spacing + T.Grid_In.Bottom
+      else T.Top + T.Grid_In.Top + T.Grid_In.Bottom);
+
+   procedure Restore_Cell (C : in out Layout_Context; T : Table_State) is
+   begin
+      C.Collapsed_Cell := T.Outer_Cell;
+      C.Collapsed_Edges := T.Outer_Edges;
+   end Restore_Cell;
+
    procedure Table_Content_Widths
      (C            : in out Layout_Context;
       Parent       : Node;
@@ -701,7 +1366,7 @@ package body Adi.Widget.Html_View.Layout_Table is
       Min_W, Max_W : Pixel_Type;
    begin
       for CI in 1 .. Natural (T.Cells.Length) loop
-         Start_Cell (T, CI);
+         Start_Cell (C, T, CI);
          Content_Widths
            (C, Parent, T.Src, T.Row_Style.all, Zero_Edges, T.Pct_Base, Min_W, Max_W);
          Keep_Cell_Widths (C, T, CI, Min_W, Max_W);
@@ -718,10 +1383,10 @@ package body Adi.Widget.Html_View.Layout_Table is
       for K in 1 .. Natural (T.Captions.Length) loop
          Start_Caption (T, K);
          Content_Widths (C, Parent, T.Src, Style, Zero_Edges, T.Pct_Base, Min_C, Max_C);
-         T.Used_W := Pixel_Type'Max (T.Used_W, Min_C);
+         T.Used_W := Pixel_Type'Max (T.Used_W, Min_C - (Outer_W (T) - T.Used_W));
       end loop;
 
-      Flow.Extent := Pixel_Type'Max (Flow.Extent, T.Left + T.Used_W + Flow.Right_Inset);
+      Flow.Extent := Pixel_Type'Max (Flow.Extent, T.Left + Outer_W (T) + Flow.Right_Inset);
 
       for K in 1 .. Natural (T.Captions.Length) loop
          Start_Caption_Box (C, T, K, Style);
@@ -735,11 +1400,13 @@ package body Adi.Widget.Html_View.Layout_Table is
    function Spans_Rows (T : Table_State; CI : Positive) return Boolean is
      (T.Cells (CI).Row_Span > 1);
 
-   procedure Start_Cell (T : in out Table_State; CI : Positive) is
+   procedure Start_Cell (C : in out Layout_Context; T : in out Table_State; CI : Positive) is
       Cell : Table_Cell renames T.Cells (CI);
    begin
       T.Src := Element_Source (Cell.Element);
       T.Row_Style := Cell.Row_Style'Unchecked_Access;
+      C.Collapsed_Cell := (if T.Collapse then Cell.Element else 0);
+      C.Collapsed_Edges := Cell.Half;
    end Start_Cell;
 
    procedure Keep_Cell_Widths
@@ -750,9 +1417,9 @@ package body Adi.Widget.Html_View.Layout_Table is
       Declare_Cell_Width (C, T, CI);
    end Keep_Cell_Widths;
 
-   procedure Start_Cell_Height (T : in out Table_State; CI : Positive) is
+   procedure Start_Cell_Height (C : in out Layout_Context; T : in out Table_State; CI : Positive) is
    begin
-      Start_Cell (T, CI);
+      Start_Cell (C, T, CI);
       T.Box.Width := Span_Width (T, T.Cells (CI));
    end Start_Cell_Height;
 
@@ -761,11 +1428,11 @@ package body Adi.Widget.Html_View.Layout_Table is
       T.Cells (CI).Content_H := H;
    end Keep_Cell_Height;
 
-   procedure Start_Cell_Box (C : Layout_Context; T : in out Table_State; CI : Positive) is
+   procedure Start_Cell_Box (C : in out Layout_Context; T : in out Table_State; CI : Positive) is
       Result : Document_Layout renames C.Result.all;
       Cell   : Table_Cell renames T.Cells (CI);
    begin
-      Start_Cell (T, CI);
+      Start_Cell (C, T, CI);
       T.Box := (Cell_X (T, Cell), T.Sizes.Row_Y.Data (Cell.Row), Span_Width (T, Cell), 0.0);
       T.Mark := Natural (Result.Items.Length);
       T.Link_Mark := Natural (Result.Links.Length);
@@ -782,9 +1449,9 @@ package body Adi.Widget.Html_View.Layout_Table is
       M : Edge_Pixels renames T.Margin;
    begin
       Start_Caption (T, K);
-      M := Caption_Margins (C, T.Captions (K), Style, T.Used_W);
+      M := Caption_Margins (C, T.Captions (K), Style, Outer_W (T));
       T.Box :=
-        (T.Left + M.Left, T.Top + M.Top, Pixel_Type'Max (0.0, T.Used_W - M.Left - M.Right), 0.0);
+        (T.Left + M.Left, T.Top + M.Top, Pixel_Type'Max (0.0, Outer_W (T) - M.Left - M.Right), 0.0);
    end Start_Caption_Box;
 
    procedure Fit_Table_Rows (C : in out Layout_Context; T : in out Table_State; Parent : Node) is
@@ -793,7 +1460,7 @@ package body Adi.Widget.Html_View.Layout_Table is
          for CI in 1 .. Natural (T.Cells.Length) loop
             if Spans_Rows (T, CI) = (Pass = 2) then
                if Pass = 1 then
-                  Start_Cell_Height (T, CI);
+                  Start_Cell_Height (C, T, CI);
                   Keep_Cell_Height
                     (T, CI,
                      Height_At (C, Parent, T.Src, T.Row_Style.all, Zero_Edges, T.Pct_Base,
@@ -805,7 +1472,7 @@ package body Adi.Widget.Html_View.Layout_Table is
          if Pass = 1 then
             for CI in 1 .. Natural (T.Cells.Length) loop
                if Spans_Rows (T, CI) then
-                  Start_Cell_Height (T, CI);
+                  Start_Cell_Height (C, T, CI);
                   Keep_Cell_Height
                     (T, CI,
                      Height_At (C, Parent, T.Src, T.Row_Style.all, Zero_Edges, T.Pct_Base,
@@ -850,24 +1517,19 @@ package body Adi.Widget.Html_View.Layout_Table is
       Style  : Resolved_Style;
       Link   : String)
    is
-      Flow : Flow_State renames C.Flow;
-      Block_Left : Pixel_Type renames C.Flow.Block_Left;
       X : Pixel_Type renames C.Flow.X;
       Y : Pixel_Type renames C.Flow.Y;
       Pending_Space : Boolean renames C.Flow.Pending_Space;
       T : Table_State_Access := new Table_State;
    begin
-      T.Left := Block_Left;
-      T.Avail := Block_Width (C);
-      T.RTL := Style.Direction = Dir_RTL;
-      T.Measuring := Flow.Sizing /= Normal_Sizing;
-      T.Pct_Base := (if T.Measuring then 0.0 else T.Avail);
+      Start_Table (C, T.all, Style);
 
       Enqueue_Absolute_Children (C, Parent, Style, Link);
       Flush_Pending_Margin (C);
       Place_Markers_At_Top (C);
 
       Collect_Table (C, T.all, Parent, Style);
+      Collapse_Edges (C, T.all, Style, Emit => False);
       Measure_Table_Cells (C, T.all, Parent);
       Share_Columns (T.all);
       Lay_Out_Captions (C, T.all, Parent, Style, Link);
@@ -879,17 +1541,20 @@ package body Adi.Widget.Html_View.Layout_Table is
          Fit_Table_Rows (C, T.all, Parent);
          Place_Rows (C, T.all);
          Lay_Out_Table_Cells (C, T.all, Parent, Link);
-         Y := (if T.Row_Count > 0
-               then T.Sizes.Row_Y.Data (T.Row_Count) + T.Sizes.Row_H.Data (T.Row_Count) + T.Spacing
-               else T.Top);
+         Collapse_Edges (C, T.all, Style, Emit => True);
+         Y := Table_Bottom (T.all);
       end if;
 
       X := Line_Start (C);
       Pending_Space := False;
       Set_Pending (C, 0.0);
+      Restore_Cell (C, T.all);
       Release (T);
    exception
       when others =>
+         if T /= null then
+            Restore_Cell (C, T.all);
+         end if;
          Release (T);
          raise;
    end Layout_Table_Container;

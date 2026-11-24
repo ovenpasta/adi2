@@ -3200,6 +3200,7 @@ package body Adi.CSS_Parser is
       D_Border_Bottom_Right_Radius,
       D_Border_Bottom_Style,
       D_Border_Bottom_Width,
+      D_Border_Collapse,
       D_Border_Color,
       D_Border_Left,
       D_Border_Left_Color,
@@ -3345,6 +3346,7 @@ package body Adi.CSS_Parser is
       ("border-bottom-right-radius", D_Border_Bottom_Right_Radius),
       ("border-bottom-style       ", D_Border_Bottom_Style),
       ("border-bottom-width       ", D_Border_Bottom_Width),
+      ("border-collapse           ", D_Border_Collapse),
       ("border-color              ", D_Border_Color),
       ("border-left               ", D_Border_Left),
       ("border-left-color         ", D_Border_Left_Color),
@@ -3613,6 +3615,7 @@ package body Adi.CSS_Parser is
         when D_Border_Bottom => Side_Of (Bottom),
         when D_Border_Left   => Side_Of (Left),
 
+        when D_Border_Collapse => Whole_Of (Prop_Border_Collapse),
         when D_Border_Color  => Whole_Of (Prop_Border_Color),
         when D_Border_Top_Color =>
            Part_Of (Prop_Border_Color, Edge_Part (Top)),
@@ -3890,9 +3893,10 @@ package body Adi.CSS_Parser is
          return;
       end if;
 
-      --  Floats, generated content and masks are the HTML view's,
-      --  keywords and all.
+      --  Floats, generated content, masks and table borders are the
+      --  HTML view's, keywords and all.
       if Key in D_Float | D_Clear | D_Content | D_Mask_Image | D_Mask_Size | D_Mask_Position
+              | D_Border_Collapse
         and then not Document_Sheet
       then
          Widget_Refused;
@@ -4665,6 +4669,12 @@ package body Adi.CSS_Parser is
          --  CSS Fill and Stroke 3 §4.2.5: below one is invalid.
          if Parse_Number (V, F) and then F >= 1.0 and then F <= Float'Last then
             Take (Prop_Stroke_Miterlimit, Intern (Miter_Limit_Value (F)));
+         else
+            Bad_Value;
+         end if;
+      elsif Key = D_Border_Collapse then
+         if LV = "separate" then Take (Prop_Border_Collapse, Intern (Separate_Borders));
+         elsif LV = "collapse" then Take (Prop_Border_Collapse, Intern (Collapse_Borders));
          else
             Bad_Value;
          end if;

@@ -583,6 +583,7 @@ The policy approximates CSS `overflow-wrap: normal`: flooring the whole column a
 | `position` | `static`, `relative`, `absolute`, `fixed`, `sticky` | `position: relative;` |
 | `float` | `none`, `left`, `right`, `inline-start`, `inline-end`; the HTML view only | `float: right;` |
 | `clear` | `none`, `left`, `right`, `both`, `inline-start`, `inline-end`; the HTML view only | `clear: both;` |
+| `border-collapse` | `separate`, `collapse`; inherited; the HTML view only | `border-collapse: collapse;` |
 | `top` | `auto`, length (`px`, `%`, `dp`/`dip`, `em`, `rem`, `vw`, `vh`) | `top: 10px;` |
 | `right` | `auto`, length | `right: 20%;` |
 | `bottom` | `auto`, length | `bottom: 5dp;` |
@@ -2034,6 +2035,7 @@ differ:
 | `float`, `clear` | refused, any value (runtime report, `html-view-only` diagnostic) | laid out |
 | `content` | refused, any value (runtime report, `html-view-only` diagnostic) | strings, for `::before` and `::after` |
 | `mask-image`, `mask-size`, `mask-position` | refused, any value (runtime report, `html-view-only` diagnostic) | the background painted through the image's alpha |
+| `border-collapse` | refused, any value (runtime report, `html-view-only` diagnostic) | a table's cell borders merged |
 
 A selector outside the widget grammar is reported and its rule dropped,
 so a feature the HTML view has and widgets do not never passes silently.

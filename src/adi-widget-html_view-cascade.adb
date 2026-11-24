@@ -1193,6 +1193,9 @@ package body Adi.Widget.Html_View.Cascade is
       if not Opt_Stroke_Miterlimit.Is_Specified (Rules.Stroke_Miterlimit) then
          Result.Stroke_Miterlimit := Parent.Stroke_Miterlimit;
       end if;
+      if not Opt_Border_Collapse.Is_Specified (Rules.Border_Collapse) then
+         Result.Border_Collapse := Parent.Border_Collapse;
+      end if;
 
       return Result;
    end Resolve_Element_Style;

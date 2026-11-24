@@ -188,7 +188,8 @@ package body Adi.Animation is
       Prop_Flex_Wrap | Prop_Justify_Content | Prop_Align_Items |
       Prop_Align_Content | Prop_Align_Self | Prop_Grid_Template_Areas |
       Prop_Grid_Area | Prop_Fill | Prop_Stroke | Prop_Fill_Rule |
-      Prop_Stroke_Linecap | Prop_Stroke_Linejoin | Prop_Stroke_Dasharray
+      Prop_Stroke_Linecap | Prop_Stroke_Linejoin | Prop_Stroke_Dasharray |
+      Prop_Border_Collapse
         => True,
       Prop_Color | Prop_Background_Color | Prop_Background_Image |
       Prop_Border_Radius | Prop_Border_Width | Prop_Border_Color |

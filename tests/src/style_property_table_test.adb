@@ -9,7 +9,7 @@ with Test_Support;   use Test_Support;
 --  Layout_Affecting_Properties for the layout/repaint decision, and the
 --  snap set Interpolate applies below T = 0.5. Neither changed what the
 --  code does, and this test is what says so — the old lists are kept
---  here and every one of the 87 properties is classified against them.
+--  here and every one of the 88 properties is classified against them.
 
 procedure Style_Property_Table_Test is
 
@@ -70,9 +70,10 @@ procedure Style_Property_Table_Test is
       or else L.Grid_Row          /= R.Grid_Row
       or else L.Grid_Column_Span  /= R.Grid_Column_Span
       or else L.Grid_Row_Span     /= R.Grid_Row_Span
-      or else L.Grid_Area         /= R.Grid_Area);
+      or else L.Grid_Area         /= R.Grid_Area
+      or else L.Border_Collapse   /= R.Border_Collapse);
 
-   --  A style that differs from the default in every one of the 87
+   --  A style that differs from the default in every one of the 88
    --  fields, so copying one property's fields out of it is a change
    --  the test can see.
    Contrast : constant Resolved_Style :=
@@ -166,6 +167,7 @@ procedure Style_Property_Table_Test is
       Stroke_Dasharray    => Dashes ([Px (3.0), Px (1.0)]),
       Stroke_Dashoffset   => Px (4.0),
       Stroke_Miterlimit   => 8.0,
+      Border_Collapse     => Collapse_Borders,
       Transition          => (Duration   => 0.5,
                               Easing     => Ease_In,
                               Properties => No_Properties));
@@ -188,7 +190,8 @@ procedure Style_Property_Table_Test is
       Prop_Text_Wrap_Mode      | Prop_Object_Fit       | Prop_Object_Position |
       Prop_Grid_Template_Areas | Prop_Grid_Area        |
       Prop_Fill                | Prop_Stroke           | Prop_Fill_Rule    |
-      Prop_Stroke_Linecap      | Prop_Stroke_Linejoin  | Prop_Stroke_Dasharray
+      Prop_Stroke_Linecap      | Prop_Stroke_Linejoin  | Prop_Stroke_Dasharray |
+      Prop_Border_Collapse
         => True,
       others => False];
 
@@ -285,6 +288,7 @@ procedure Style_Property_Table_Test is
       Stroke_Dasharray    => Set_Stroke_Dasharray (Dashes ([Px (3.0), Px (1.0)])),
       Stroke_Dashoffset   => Set_Stroke_Dashoffset (Px (4.0)),
       Stroke_Miterlimit   => Set_Stroke_Miterlimit (8.0),
+      Border_Collapse     => Set (Collapse_Borders),
       Transition          => Set (Transition_Spec'(Duration   => 0.5,
                                                    Easing     => Ease_In,
                                                    Properties => No_Properties)));
@@ -303,7 +307,7 @@ procedure Style_Property_Table_Test is
       Prop_Fill | Prop_Stroke | Prop_Stroke_Width | Prop_Fill_Opacity |
       Prop_Stroke_Opacity | Prop_Fill_Rule | Prop_Stroke_Linecap |
       Prop_Stroke_Linejoin | Prop_Stroke_Dasharray | Prop_Stroke_Dashoffset |
-      Prop_Stroke_Miterlimit
+      Prop_Stroke_Miterlimit | Prop_Border_Collapse
         => True,
       others => False];
 

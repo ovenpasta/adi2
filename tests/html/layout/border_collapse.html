@@ -1,0 +1,32 @@
+<style>
+  table { border-collapse: collapse; margin-bottom: 12px; }
+  .grid { border: 2px solid #333333; padding: 10px; }
+  .grid td, .grid th { border: 1px solid #999999; padding: 2px 6px; }
+  .wiki { border: 1px solid #a2a9b1; background-color: #f8f9fa; }
+  .wiki th, .wiki td { border: 1px solid #a2a9b1; padding: 4px 8px; }
+  .wiki th { background-color: #eaecf0; }
+  .grid td.wide, .wiki td.wide { border-right: 5px solid #cc0000; }
+  .grid td.double { border-left: 3px double #0000cc; }
+  .grid td.hidden { border-left: 3px hidden; }
+  tr.rule { border-bottom: 3px solid #00aa00; }
+  tbody.group { border: 4px solid #aa8800; }
+</style>
+<table class="grid" cellspacing="8">
+  <caption>Collapsed: no padding, no spacing</caption>
+  <tr><th>Name</th><th>Value</th></tr>
+  <tr><td>one</td><td class="wide">wider right border</td></tr>
+  <tr class="rule"><td class="double">double wins</td><td class="hidden">hidden edge</td></tr>
+  <tr><td rowspan="2">spans two rows</td><td>a</td></tr>
+  <tr><td colspan="1">b</td></tr>
+</table>
+<table class="wiki">
+  <tr><th>Header</th><th>Another header</th></tr>
+  <tbody class="group"><tr><td>grouped</td><td>rows</td></tr><tr><td>in a</td><td>tbody</td></tr></tbody>
+  <tr><td colspan="2">a cell across both columns</td></tr>
+</table>
+<table class="wiki" style="width: 60px; float: right"><tr><td style="white-space: nowrap">a floated collapsed table</td></tr></table>
+<table class="wiki" dir="rtl"><tr><td class="wide">right to left</td><td>second</td></tr></table>
+<table style="border-collapse: separate; border: 2px solid #333333; padding: 4px" cellspacing="4">
+  <tr><td style="border: 1px solid #999999">separate</td><td style="border: 1px solid #999999">kept apart</td></tr>
+</table>
+<div style="display: table; border-collapse: collapse; border: 2px solid #333333; padding: 10px">a box displayed as a table</div>

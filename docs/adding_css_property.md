@@ -155,8 +155,9 @@ when Prop_Outline_Width =>
 `Rules_Of` writes it back. A property carrying one value needs nothing
 there: the `others` arm reaches `Apply_Property` and `Clear_Property`,
 which 2e adds anyway. A property carrying a value per part — an edge, a
-corner, a gap axis — needs an arm of its own in both, and
-`Max_Rule_Slots` raised by the parts it adds.
+corner, a gap axis — needs an arm of its own in both. `Max_Rule_Slots`
+is the slots of all properties together: one more for a single-value
+property, one per part for the others.
 `tests/src/style_property_table_test.adb` measures that bound through
 `Slots_Of` on a rule set naming every property, so a part added without
 raising it fails there.
@@ -206,7 +207,7 @@ that equality settles, never a wrong answer.
 A `CSS_Property_Set` aggregate that stops one literal short is still
 legal Ada, so `Adi.CSS_Styles` pins `CSS_Property'Last`: a literal
 appended past `Prop_Transition` is a compile error naming the tables.
-`tests/src/style_property_table_test.adb` walks all 87 properties against
+`tests/src/style_property_table_test.adb` walks all 88 properties against
 the field lists these tables replaced.
 
 ### 2e. The composer
@@ -558,7 +559,7 @@ When adding a new CSS property, touch these files:
 |---|------|-------------|
 | 1 | `src/adi-css_styles.ads` | Value type, defaults, `Opt_*` package, `Style_Rules` field, `Resolved_Style` field, `Set` function |
 | 2 | `src/adi-css_styles.adb` | `Slots_Of` arm, `Resolve` line, `Copy_Property` and `Property_Differs` branches. `Merge`, `Set_Properties` and `Inherit_From` walk the slots and need nothing |
-| 2a | `src/adi-css_styles` | A property carrying a value per part — an edge, a corner, an axis — also needs a `Rules_Of` arm and `Max_Rule_Slots` raised by the parts it adds; a single-value property needs neither |
+| 2a | `src/adi-css_styles` | `Max_Rule_Slots` raised by the slots the property adds (one, or one per part); a property carrying a value per part — an edge, a corner, an axis — also needs a `Rules_Of` arm |
 | 2b | `src/adi-css_styles.ads` + `src/adi-animation.adb` | `Layout_Affecting_Properties` and `Snaps_At_Midpoint` entries |
 | 2c | `src/adi-resolved_styles.adb` | `Hash` line, for the store to tell two styles apart on it |
 | 2d | `src/adi-css_styles` + `src/adi-widget_styles` | `Intern`/`_Of` pair, `Apply_Property` and `Clear_Property` branches, `Composer` setter |

@@ -535,6 +535,21 @@ package body Adi.Widget.Html_View.Layout_Blocks is
          else Resolve_Margin_Edges (C, Style.Margin, Style, Local_Container_W));
       Padding_Edges := Resolve_Box_Edges (C, Style.Padding, Style, Local_Container_W);
       Border_Px := Border_Edges (C, Style);
+      --  Where borders collapse a table has no padding, and a table's
+      --  grid draws its border; a cell is inset by half its collapsed
+      --  borders, which its table draws (CSS 2.1 17.6.2).
+      if Style.Border_Collapse = Collapse_Borders
+        and then Style.Display in Table | Inline_Table
+      then
+         Padding_Edges := Zero_Edges;
+         if Tag = "table" then
+            Border_Px := Zero_Edges;
+         end if;
+      end if;
+      if As_Item and then Node_Index = C.Collapsed_Cell then
+         Border_Px := C.Collapsed_Edges;
+         E.Collapsed := True;
+      end if;
       Inset_Edges :=
         (Top    => Padding_Edges.Top + Border_Px.Top,
          Right  => Padding_Edges.Right + Border_Px.Right,
@@ -723,7 +738,8 @@ package body Adi.Widget.Html_View.Layout_Blocks is
                   Width  => Panel_Width,
                   Height => 0.0),
                  0);
-            Box_Style : Resolved_Style := Panel_Style (Style, Border_Px);
+            Box_Style : Resolved_Style :=
+              Panel_Style (Style, (if E.Collapsed then Zero_Edges else Border_Px));
          begin
             --  body's background is the canvas's.
             if Node_Index = 1 or else Node_Index = Canvas_Body then

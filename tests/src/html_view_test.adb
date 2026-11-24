@@ -6,6 +6,7 @@ with Ada.Strings.Fixed;
 with Ada.Strings.UTF_Encoding.Wide_Wide_Strings;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ada.Text_IO; use Ada.Text_IO;
+with Adi.CSS_Calc;
 with Adi.CSS_Styles;
 with Adi.Core;
 with Adi.Image;
@@ -4855,6 +4856,269 @@ procedure Html_View_Test is
       New_Line;
    end Test_Table_Min_Width;
 
+   --  border-collapse: collapse (CSS 2.1 17.6.2): no table padding or
+   --  spacing, half the outer border inside the table's width, each
+   --  shared edge drawn once, and the border it takes chosen as
+   --  17.6.2.1 says.
+   procedure Test_Border_Collapse is
+      W : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+      package CS renames Adi.CSS_Styles;
+      use type CS.Border_Style_Kind;
+      use type CS.Border_Style_Value_Kind;
+      use type CS.Edge;
+      use type CS.Border_Width_Kind;
+
+      function Panel_Index (R, G, B : Natural) return Natural is
+      begin
+         for I in 1 .. Adi.Widget.Item_Count (+W) loop
+            declare
+               It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, I);
+            begin
+               if Adi.Widget."=" (It.Kind, Adi.Widget.Panel_Item)
+                 and then It.Has_Style_Override
+                 and then CS."=" (Ref (It.Style_Override).Background_Color, CS.RGB (R, G, B))
+               then
+                  return I;
+               end if;
+            end;
+         end loop;
+         return 0;
+      end Panel_Index;
+
+      function Panel (R, G, B : Natural) return Adi.Core.Rectangle is
+        (if Panel_Index (R, G, B) = 0 then (0.0, 0.0, 0.0, 0.0)
+         else Adi.Widget.Get_Item (+W, Panel_Index (R, G, B)).Geometry);
+
+      function Text (Needle : String) return Adi.Core.Rectangle is
+        (if Find_Text_Item_Index (W, Needle) = 0 then (-1.0, -1.0, 0.0, 0.0)
+         else Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, Needle)).Geometry);
+
+      function Right (R : Adi.Core.Rectangle) return Adi.Core.Pixel_Type is (R.X + R.Width);
+
+      procedure Expect (What : String; Got, Want : Adi.Core.Pixel_Type) is
+      begin
+         Assert (abs (Got - Want) < 0.01, What & ":" & Got'Image & " /=" & Want'Image);
+      end Expect;
+
+      --  A drawn edge: a panel bordered on Side alone.
+      function Is_Edge (I : Positive; Side : CS.Edge) return Boolean is
+         It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, I);
+      begin
+         if not Adi.Widget."=" (It.Kind, Adi.Widget.Panel_Item)
+           or else not It.Has_Style_Override
+         then
+            return False;
+         end if;
+         declare
+            S : constant CS.Resolved_Style := Ref (It.Style_Override).all;
+         begin
+            return S.Border_Style.Kind = CS.Per_Edge
+              and then S.Border_Width.Kind = CS.Per_Edge
+              and then (for all E in CS.Edge =>
+                          (E = Side) = (S.Border_Style.Edges (E) /= CS.None_Style
+                                        and then Adi.CSS_Calc.Plain_Amount
+                                                   (S.Border_Width.Edges (E)) > 0.0));
+         end;
+      end Is_Edge;
+
+      --  The edges drawn on Side.
+      function Edges (Side : CS.Edge) return Natural is
+         N : Natural := 0;
+      begin
+         for I in 1 .. Adi.Widget.Item_Count (+W) loop
+            if Is_Edge (I, Side) then
+               N := N + 1;
+            end if;
+         end loop;
+         return N;
+      end Edges;
+
+      --  The vertical edge drawn across X, 0 for none.
+      function Vertical_At (X : Adi.Core.Pixel_Type) return Natural is
+      begin
+         for I in 1 .. Adi.Widget.Item_Count (+W) loop
+            if Is_Edge (I, CS.Left) then
+               declare
+                  G : constant Adi.Core.Rectangle := Adi.Widget.Get_Item (+W, I).Geometry;
+               begin
+                  if X > G.X and then X < G.X + G.Width then
+                     return I;
+                  end if;
+               end;
+            end if;
+         end loop;
+         return 0;
+      end Vertical_At;
+
+      function Style_Of (I : Natural) return CS.Resolved_Style is
+        (if I = 0 then (others => <>) else Ref (Adi.Widget.Get_Item (+W, I).Style_Override).all);
+
+      function Left_Kind (I : Natural) return CS.Border_Style_Kind is
+        (if I = 0 then CS.None_Style else Style_Of (I).Border_Style.Edges (CS.Left));
+
+      function Left_Color_Is (I : Natural; R, G, B : Natural) return Boolean is
+        (I /= 0 and then CS."=" (Style_Of (I).Border_Color.All_Edges, CS.RGB (R, G, B)));
+
+      procedure Load (Markup : String) is
+      begin
+         Adi.Widget.Html_View.Set_HTML
+           (W, "<style>body { font-size: 16px; line-height: 1.0; margin: 0 } td { padding: 0 } "
+               & "table { border-collapse: collapse; background-color: rgb(9, 9, 9) }</style>"
+               & Markup);
+         Adi.Widget.Build_Items (+W);
+      end Load;
+   begin
+      Put_Line ("Test: border-collapse");
+      Adi.Widget.Set_Geometry
+        (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 900.0));
+
+      Load ("<table style='border: 2px solid rgb(1, 2, 3); padding: 10px'>"
+            & "<tr><td>aa</td><td>bb</td></tr></table>");
+      Expect ("no table padding, half the outer border and the cell's half", Text ("aa").X, 2.0);
+      Expect ("cells without borders meet", Text ("bb").X, Right (Text ("aa")));
+      Expect ("the table holds half its border each side",
+              Panel (9, 9, 9).Width, Text ("aa").Width + Text ("bb").Width + 4.0);
+      Expect ("and its height", Panel (9, 9, 9).Height, 16.0 + 4.0);
+      Expect ("text below the top border's halves", Text ("aa").Y, 2.0);
+      Assert (Edges (CS.Top) = 2 and then Edges (CS.Left) = 2,
+              "the outer edges are drawn, the inner one is not:" & Edges (CS.Top)'Image
+              & Edges (CS.Left)'Image);
+      declare
+         Top_Line : Natural := 0;
+      begin
+         for I in 1 .. Adi.Widget.Item_Count (+W) loop
+            if Is_Edge (I, CS.Top) and then Top_Line = 0 then
+               Top_Line := I;
+            end if;
+         end loop;
+         Assert (Top_Line /= 0, "a top line is drawn");
+         if Top_Line /= 0 then
+            declare
+               G : constant Adi.Core.Rectangle := Adi.Widget.Get_Item (+W, Top_Line).Geometry;
+            begin
+               Expect ("the outer line inside the table's top", G.Y, 0.0);
+               Expect ("as wide as its border", G.Height, 2.0);
+               Expect ("across the whole table, corners too", G.Width, Panel (9, 9, 9).Width);
+            end;
+         end if;
+      end;
+      Assert (Panel_Index (9, 9, 9) /= 0
+              and then Adi.CSS_Calc.Plain_Amount
+                         (Style_Of (Panel_Index (9, 9, 9)).Border_Width.Edges (CS.Top)) = 0.0,
+              "the table's own border is not drawn by its box");
+
+      Load ("<table style='border: 1px solid'><tr><td style='white-space: nowrap'>cc</td></tr></table>");
+      Expect ("a 1px border: the cell half a pixel in", Panel (9, 9, 9).Width, Text ("cc").Width + 2.0);
+      Expect ("its content past the other half", Text ("cc").X, 1.0);
+
+      Load ("<style>td { border: 2px solid rgb(200, 0, 0) }</style>"
+            & "<table><tr><td>dd</td><td>ee</td></tr><tr><td>ff</td><td>gg</td></tr></table>");
+      Expect ("adjacent borders are not doubled", Text ("ee").X, Right (Text ("dd")) + 2.0);
+      Expect ("nor between rows", Text ("ff").Y, Text ("dd").Y + 16.0 + 2.0);
+      Assert (Edges (CS.Top) = 3, "one run per horizontal line:" & Edges (CS.Top)'Image);
+      Assert (Edges (CS.Left) = 3, "one run per vertical line:" & Edges (CS.Left)'Image);
+      Assert (Vertical_At (Right (Text ("dd")) + 1.0) /= 0, "the shared line is drawn once");
+
+      Load ("<table cellspacing='5'><tr><td>hh</td><td>ii</td></tr></table>");
+      Expect ("cellspacing is ignored", Text ("hh").X, 0.0);
+      Expect ("between cells too", Text ("ii").X, Right (Text ("hh")));
+
+      Load ("<table><tr><td style='border-right: 4px solid'>jj</td>"
+            & "<td style='border-left: 2px solid'>kk</td></tr></table>");
+      Expect ("the wider border wins", Text ("kk").X, Right (Text ("jj")) + 4.0);
+
+      Load ("<table><tr><td style='border-right: 4px solid'>ll</td>"
+            & "<td style='border-left: 2px hidden'>mm</td></tr></table>");
+      Expect ("hidden suppresses the edge", Text ("mm").X, Right (Text ("ll")));
+      Assert (Edges (CS.Left) = 0, "and nothing is drawn there");
+
+      Load ("<table><tr><td style='border-right: 3px solid'>nn</td>"
+            & "<td style='border-left: 3px double'>oo</td></tr></table>");
+      Assert (Left_Kind (Vertical_At (Right (Text ("nn")) + 1.5)) = CS.Double,
+              "of one width, double beats solid");
+
+      Load ("<table><tr><td style='border-right: 2px dotted'>pp</td>"
+            & "<td style='border-left: 2px dashed'>qq</td></tr></table>");
+      Assert (Left_Kind (Vertical_At (Right (Text ("pp")) + 1.0)) = CS.Dashed,
+              "dashed beats dotted");
+
+      Load ("<table><tr><td style='border-right: 2px solid rgb(7, 7, 7)'>rr</td>"
+            & "<td style='border-left: 2px solid rgb(8, 8, 8)'>ss</td></tr></table>");
+      Assert (Left_Color_Is (Vertical_At (Right (Text ("rr")) + 1.0), 7, 7, 7),
+              "of one style, the left cell wins");
+      Load ("<table dir='rtl'><tr><td style='border-left: 2px solid rgb(7, 7, 7)'>tt</td>"
+            & "<td style='border-right: 2px solid rgb(8, 8, 8)'>uu</td></tr></table>");
+      Assert (Left_Color_Is (Vertical_At (Text ("tt").X - 1.0), 7, 7, 7),
+              "in rtl the right cell wins");
+
+      Load ("<table style='border: 2px solid rgb(1, 2, 3)'><tr>"
+            & "<td style='border-left: 2px solid rgb(4, 5, 6)'>vv</td></tr></table>");
+      Assert (Left_Color_Is (Vertical_At (1.0), 4, 5, 6), "a cell's border beats the table's");
+      Load ("<table style='border: 2px solid rgb(1, 2, 3)'><tr style='border: 2px solid rgb(4, 5, 6)'>"
+            & "<td>ww</td></tr></table>");
+      Assert (Left_Color_Is (Vertical_At (1.0), 4, 5, 6), "a row's beats the table's");
+      Load ("<table style='border: 2px solid rgb(1, 2, 3)'><tbody style='border: 2px solid rgb(4, 5, 6)'>"
+            & "<tr><td>xx</td></tr></tbody></table>");
+      Assert (Left_Color_Is (Vertical_At (1.0), 4, 5, 6), "a row group's beats the table's");
+      Load ("<table><tr style='border-bottom: 3px solid'><td style='border-bottom: 1px solid'>"
+            & "yy</td></tr><tr><td>zz</td></tr></table>");
+      Expect ("a wider row border beats a cell's", Text ("zz").Y, Text ("yy").Y + 16.0 + 3.0);
+
+      Load ("<table><tr><td rowspan='2' style='border: 2px solid'>span</td><td>r1</td></tr>"
+            & "<tr><td>r2</td></tr></table>");
+      Expect ("a spanning cell centres across both rows", Text ("span").Y,
+              1.0 + 1.0 + (32.0 - 2.0 - 16.0) / 2.0);
+      Assert (Edges (CS.Top) = 2, "and has no line across it:" & Edges (CS.Top)'Image);
+
+      Load ("<div style='display: table; border-collapse: collapse; padding: 10px; "
+            & "border: 2px solid; background-color: rgb(4, 5, 6)'>box</div>");
+      Expect ("any box displayed as a table has no padding", Text ("box").X, 2.0);
+
+      Load ("<table style='border-collapse: separate; border: 2px solid; padding: 3px' "
+            & "cellspacing='5'><tr><td>sep</td></tr></table>");
+      Expect ("separate keeps padding and spacing", Text ("sep").X, 2.0 + 3.0 + 5.0);
+
+      Load ("<table style='width: 100px; border: 2px solid'><tr><td style='white-space: nowrap'>"
+            & "a much longer unbreakable line</td></tr></table>");
+      Expect ("collapsed, a table's minimum holds its halves", Panel (9, 9, 9).Width,
+              Right (Text ("line")) - Text ("a").X + 4.0);
+
+      --  The table's start and end edges are its first row's; a wider
+      --  one below spills past its box (CSS 2.1 17.6.2).
+      Load ("<table style='border: 2px solid'><tr><td>first</td></tr>"
+            & "<tr><td style='border-left: 6px solid'>second</td></tr></table>");
+      Expect ("the first row's edge insets the table", Text ("first").X, 2.0);
+      Expect ("a wider one below insets its cell", Text ("second").X, 1.0 + 3.0);
+      Expect ("and spills out of the table's box", Panel (9, 9, 9).X, 0.0);
+      declare
+         Spilled : constant Natural := Vertical_At (-1.5);
+      begin
+         Assert (Spilled /= 0, "the wider edge is drawn past the box");
+         if Spilled /= 0 then
+            Expect ("centred on the grid's edge",
+                    Adi.Widget.Get_Item (+W, Spilled).Geometry.X, 1.0 - 3.0);
+         end if;
+      end;
+
+      --  inset is ridge and outset groove (CSS 2.1 17.6.3): ridge beats
+      --  groove, where inset would lose to outset.
+      Load ("<table><tr><td style='border-right: 2px inset'>in</td>"
+            & "<td style='border-left: 2px outset'>out</td></tr></table>");
+      Assert (Left_Kind (Vertical_At (Right (Text ("in")) + 1.0)) = CS.Ridge,
+              "inset is drawn and ranked as ridge");
+
+      Load ("<table style='border: 2px solid rgb(1, 2, 3); width: 100px'></table>");
+      Assert (Edges (CS.Top) = 2, "a table of no cells keeps its border:" & Edges (CS.Top)'Image);
+      Expect ("as tall as its two halves", Panel (9, 9, 9).Height, 2.0);
+      Expect ("at its declared width", Panel (9, 9, 9).Width, 100.0);
+
+      Load ("<table style='width: 204px; border: 2px solid'><tr><td style='width: 50%'>pc</td>"
+            & "<td>qc</td></tr></table>");
+      Expect ("a percentage is of the width the grid gets", Text ("qc").X, 1.0 + 101.0);
+      New_Line;
+   end Test_Border_Collapse;
+
    --  What a hostile document's tables and var()s may hold.
    procedure Test_Table_And_Declaration_Caps is
       use type Adi.Core.Pixel_Type;
@@ -6990,6 +7254,7 @@ begin
    Test_Custom_Properties;
    Test_Table_And_Declaration_Caps;
    Test_Table_Min_Width;
+   Test_Border_Collapse;
    Test_Masks;
    Test_Max_Width_Measures_Content;
    Test_Block_Images;

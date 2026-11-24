@@ -204,9 +204,9 @@ procedure Scroll_Primitives_Test is
 
       Set_Part_Style (Panel, Main_Part, Scrolls);
       Layout_Tree (Panel);
-      Test_Support.Assert (Is_Scroll_Enabled (Panel),
+      Test_Support.Assert (Is_Scroll_Enabled_Y (Panel),
               "overflow-y: scroll scrolls the panel");
-      Test_Support.Assert (not Has_Flag (Panel, Scrollable),
+      Test_Support.Assert (not Has_Flag (Panel, Scrollable_Y),
               "and leaves the flag to whoever set it");
       Set_Scroll_Offset_Y (Panel, 500.0);
       Test_Support.Assert (Get_Scroll_Offset_Y (Panel) = 500.0,
@@ -215,7 +215,7 @@ procedure Scroll_Primitives_Test is
 
       Set_Part_Style (Panel, Main_Part, Clips);
       Layout_Tree (Panel);
-      Test_Support.Assert (not Is_Scroll_Enabled (Panel),
+      Test_Support.Assert (not Is_Scroll_Enabled_Y (Panel),
               "overflow-y: hidden stops the panel scrolling");
       Test_Support.Assert
         (Get_Part_At (Panel, Panel_W - 6.0, 4.0) = Main_Part,
@@ -235,7 +235,7 @@ procedure Scroll_Primitives_Test is
       --  than once.
       Set_Part_Style (Panel, Main_Part, Scrolls);
       Layout_Tree (Panel);
-      Test_Support.Assert (Is_Scroll_Enabled (Panel),
+      Test_Support.Assert (Is_Scroll_Enabled_Y (Panel),
               "and scrolling comes back when the sheet asks for it");
       Destroy (Panel);
    end Test_Overflow_Governs_Scrolling;
@@ -298,20 +298,77 @@ procedure Scroll_Primitives_Test is
       Add_Child (Panel, Content);
       Set_Geometry (Panel, (0.0, 0.0, 200.0, 200.0));
       Layout_Tree (Panel);
-      Test_Support.Assert (not Is_Scroll_Enabled (Panel),
+      Test_Support.Assert (not Is_Scroll_Enabled_Y (Panel),
               "a panel with neither flag nor overflow does not scroll");
 
-      Set_Flag (Panel, Scrollable, True);
+      Set_Flag (Panel, Scrollable_Y, True);
       Layout_Tree (Panel);
-      Test_Support.Assert (Is_Scroll_Enabled (Panel),
+      Test_Support.Assert (Is_Scroll_Enabled_Y (Panel),
               "the flag scrolls it with no stylesheet involved");
+      Test_Support.Assert (not Is_Scroll_Enabled_X (Panel),
+              "down only: Scrollable_Y leaves the other axis alone");
 
-      Set_Flag (Panel, Scrollable, False);
+      Set_Flag (Panel, Scrollable_Y, False);
       Layout_Tree (Panel);
-      Test_Support.Assert (not Is_Scroll_Enabled (Panel),
+      Test_Support.Assert (not Is_Scroll_Enabled_Y (Panel),
               "and taking the flag back stops it");
       Destroy (Panel);
    end Test_Flag_Scrolls_Without_A_Sheet;
+
+   -----------------------------------------------------------------
+   --  Each axis has a flag and an overflow of its own. A box scrolling
+   --  on either takes the floor for its preferred width; only one
+   --  scrolling down takes it for its height.
+   -----------------------------------------------------------------
+   procedure Test_Axes_Are_Separate is
+      Wide : constant Widget_Style :=
+        Style_Of .Width (Size (Px (900.0))) .Height (Size (Px (700.0)))
+                 .Build;
+      Across : constant Widget_Style :=
+        Style_Of .Overflow_X (Overflow_Auto) .Build;
+      Panel   : Widget_Handle := +Adi.Widget.Box.Create_Handle;
+      Content : constant Widget_Handle := +Adi.Widget.Box.Create_Handle;
+      Pref    : Size_2D;
+   begin
+      Test_Support.Section ("Each axis on its own");
+      Set_Part_Style (Content, Main_Part, Wide);
+      Add_Child (Panel, Content);
+      Set_Geometry (Panel, (0.0, 0.0, 200.0, 200.0));
+
+      Pref := Get_Preferred_Size (Panel);
+      Test_Support.Assert (Pref.Width >= 900.0 and then Pref.Height >= 700.0,
+              "a panel that scrolls nothing asks for its content");
+
+      Set_Flag (Panel, Scrollable_X, True);
+      Layout_Tree (Panel);
+      Pref := Get_Preferred_Size (Panel);
+      Test_Support.Assert (Is_Scroll_Enabled_X (Panel)
+                           and then not Is_Scroll_Enabled_Y (Panel),
+              "Scrollable_X scrolls across and not down");
+      Test_Support.Assert (Pref.Width < 900.0,
+              "and the panel asks for its floor across, it asks for"
+              & Pixel_Type'Image (Pref.Width));
+      Test_Support.Assert (Pref.Height >= 700.0,
+              "and for all of its content down, it asks for"
+              & Pixel_Type'Image (Pref.Height));
+      Set_Flag (Panel, Scrollable_X, False);
+
+      Set_Part_Style (Panel, Main_Part, Across);
+      Layout_Tree (Panel);
+      Test_Support.Assert (Is_Scroll_Enabled_X (Panel)
+                           and then not Is_Scroll_Enabled_Y (Panel),
+              "overflow-x: auto scrolls across and not down");
+      Set_Part_Style (Panel, Main_Part, Style_Of.Build);
+
+      Set_Flag (Panel, Scrollable_Y, True);
+      Layout_Tree (Panel);
+      Pref := Get_Preferred_Size (Panel);
+      Test_Support.Assert (Pref.Width < 900.0 and then Pref.Height < 700.0,
+              "a panel scrolling down takes the floor on both axes, it asks"
+              & " for" & Pixel_Type'Image (Pref.Width)
+              & Pixel_Type'Image (Pref.Height));
+      Destroy (Panel);
+   end Test_Axes_Are_Separate;
 
 begin
    Test_Support.Start_Suite ("Scroll Primitives Test");
@@ -327,6 +384,8 @@ begin
    Test_Overflow_Governs_Scrolling;
    New_Line;
    Test_Sizing_Follows_Overflow;
+   New_Line;
+   Test_Axes_Are_Separate;
    New_Line;
    Test_Flag_Scrolls_Without_A_Sheet;
    New_Line;

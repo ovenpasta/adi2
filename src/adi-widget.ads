@@ -115,7 +115,10 @@ package Adi.Widget is
    --  Widget Flags
    ---------------------------------------------------------------------------
 
-   type Widget_Flag is (Clickable, Focusable, Scrollable, Draggable, Visible);
+   --  Scrollable_X and Scrollable_Y make a widget scroll on that axis
+   --  whatever its overflow says.
+   type Widget_Flag is
+     (Clickable, Focusable, Scrollable_X, Scrollable_Y, Draggable, Visible);
    type Widget_Flags is array (Widget_Flag) of Boolean;
 
    Default_Flags : constant Widget_Flags := [Visible => True, others => False];
@@ -364,10 +367,12 @@ package Adi.Widget is
    procedure Set_Scroll_Velocity_Y (H : Widget_Handle; Velocity : Pixel_Type);
    function  Get_Scroll_Velocity_Y (H : Widget_Handle) return Pixel_Type;
 
-   --  The Scrollable flag the widget was given, or an overflow-y its
-   --  stylesheet scrolls.
-   function  Is_Scroll_Enabled (W : Widget'Class) return Boolean;
-   function  Is_Scroll_Enabled (H : Widget_Handle) return Boolean;
+   --  The axis's Scrollable flag the widget was given, or an overflow on
+   --  that axis its stylesheet scrolls (auto, scroll).
+   function  Is_Scroll_Enabled_X (W : Widget'Class) return Boolean;
+   function  Is_Scroll_Enabled_X (H : Widget_Handle) return Boolean;
+   function  Is_Scroll_Enabled_Y (W : Widget'Class) return Boolean;
+   function  Is_Scroll_Enabled_Y (H : Widget_Handle) return Boolean;
 
    --  Reusable input hooks for widgets that override mouse handlers but still
    --  want the shared scrollbar behavior.

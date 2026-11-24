@@ -2485,13 +2485,23 @@ package body Adi.Widget is
 
    --  The flag first: a widget given it scrolls whatever its stylesheet
    --  says, and answering from it skips the resolve.
-   function Is_Scroll_Enabled (W : Widget'Class) return Boolean is
-     (Has_Flag (W, Scrollable) or else Supports_Scrollbar (W));
+   function Is_Scroll_Enabled_X (W : Widget'Class) return Boolean is
+     (Has_Flag (W, Scrollable_X)
+      or else Overflow_Is_Scrollable
+                (Ref (Get_Resolved_Part_Handle (W, Main_Part)).Overflow_X));
 
-   function Is_Scroll_Enabled_W is
-     new Wrap_CW_Func (Boolean, False, Is_Scroll_Enabled);
-   function Is_Scroll_Enabled (H : Widget_Handle) return Boolean
-     renames Is_Scroll_Enabled_W;
+   function Is_Scroll_Enabled_Y (W : Widget'Class) return Boolean is
+     (Has_Flag (W, Scrollable_Y) or else Supports_Scrollbar (W));
+
+   function Is_Scroll_Enabled_X_W is
+     new Wrap_CW_Func (Boolean, False, Is_Scroll_Enabled_X);
+   function Is_Scroll_Enabled_X (H : Widget_Handle) return Boolean
+     renames Is_Scroll_Enabled_X_W;
+
+   function Is_Scroll_Enabled_Y_W is
+     new Wrap_CW_Func (Boolean, False, Is_Scroll_Enabled_Y);
+   function Is_Scroll_Enabled_Y (H : Widget_Handle) return Boolean
+     renames Is_Scroll_Enabled_Y_W;
 
    procedure Clamp_Scroll_Offset (W : in out Widget'Class) is
       Max_Offset : constant Pixel_Type :=
@@ -2651,7 +2661,7 @@ package body Adi.Widget is
       W.Scroll_Knob_Geom := (0.0, 0.0, 0.0, 0.0);
       W.Scroll_Show_Bar := False;
 
-      if not Is_Scroll_Enabled (W) or else not Has_Visible_Area (Content) then
+      if not Is_Scroll_Enabled_Y (W) or else not Has_Visible_Area (Content) then
          return;
       end if;
 
@@ -3163,7 +3173,7 @@ package body Adi.Widget is
    end On_Geometry_Changed;
 
    --  The four fields either path below has anything to change, so a
-   --  widget holding none of them reaches Is_Scroll_Enabled and the
+   --  widget holding none of them reaches Is_Scroll_Enabled_Y and the
    --  style it resolves for neither. Tick_Animations asks it too.
    function Has_Scroll_Work (W : Widget'Class) return Boolean is
      (W.Scroll_Dragging
@@ -3293,7 +3303,7 @@ package body Adi.Widget is
    is
       pragma Unreferenced (Delta_X);
    begin
-      if Delta_Y = 0.0 or else not Is_Scroll_Enabled (W) then
+      if Delta_Y = 0.0 or else not Is_Scroll_Enabled_Y (W) then
          return;
       end if;
 
@@ -3323,7 +3333,7 @@ package body Adi.Widget is
          return;
       end if;
 
-      if not Is_Scroll_Enabled (W) then
+      if not Is_Scroll_Enabled_Y (W) then
          if W.Scroll_Dragging or else W.Scroll_Velocity_Y /= 0.0 then
             W.Scroll_Dragging := False;
             W.Scroll_Velocity_Y := 0.0;
@@ -3385,7 +3395,7 @@ package body Adi.Widget is
          return;
       end if;
       Ptr.Scroll_Velocity_Y :=
-        (if Scroll_Inertia_Enabled and then Is_Scroll_Enabled (Ptr.all)
+        (if Scroll_Inertia_Enabled and then Is_Scroll_Enabled_Y (Ptr.all)
          then Clamp (Velocity, -Max_Scroll_Speed, Max_Scroll_Speed)
          else 0.0);
       if Has_Scroll_Work (Ptr.all) then
@@ -6779,16 +6789,17 @@ package body Adi.Widget is
       Scroll_Shift : constant Pixel_Type := Pixel_Type (Get_Scroll_Y (Ctx));
       Content    : constant Rectangle :=
         In_Render_Space (Padding_Box (Get_Geometry (W), Main_Style), Ctx);
-      Clip_X : constant Boolean := Overflow_Clips (Main_Style.Overflow_X);
-      Clip_Y : constant Boolean := Overflow_Clips (Main_Style.Overflow_Y);
-      Clip_By_Scrollable : constant Boolean := Has_Flag (W, Scrollable);
+      --  A widget given an axis's Scrollable flag clips that axis too.
+      Clip_X : constant Boolean :=
+        Overflow_Clips (Main_Style.Overflow_X) or else Has_Flag (W, Scrollable_X);
+      Clip_Y : constant Boolean :=
+        Overflow_Clips (Main_Style.Overflow_Y) or else Has_Flag (W, Scrollable_Y);
       --  A widget that scrolls its own content clips it on both axes,
       --  but only the parts it actually scrolls: a floating label sits
       --  outside the box on purpose. CSS overflow keeps its axes
       --  independent, as the sizing code already treats them.
       Clips_Own : constant Boolean := Clips_Own_Content (W);
-      Clip_Whole_Widget : constant Boolean :=
-        Clip_X or else Clip_Y or else Clip_By_Scrollable;
+      Clip_Whole_Widget : constant Boolean := Clip_X or else Clip_Y;
 
       --  Two clips, never merged into one. The widget clip is what CSS
       --  overflow asks for and applies to every item; the own-content
@@ -6861,7 +6872,7 @@ package body Adi.Widget is
          if Wants /= No_Clip then
             declare
                Clip_Box : constant Rectangle :=
-                 (if Wants = Own_Clip or else (Clip_X and then (Clip_Y or else Clip_By_Scrollable))
+                 (if Wants = Own_Clip or else (Clip_X and then Clip_Y)
                   then Content
                   elsif Clip_X then (Content.X, R.Y, Content.Width, R.Height)
                   else (R.X, Content.Y, R.Width, Content.Height));
@@ -6935,7 +6946,7 @@ package body Adi.Widget is
                 Renderer  => Renderer,
                 Content   => Content,
                 Clip_X    => Clip_X,
-                Clip_Y    => (Clip_Y or else Clip_By_Scrollable),
+                Clip_Y    => Clip_Y,
                 Prev_Saved => Clip_Saved,
                 Prev_Clip => Prev_Clip,
                 Out_Clip  => Widget_Rect);
@@ -7106,20 +7117,22 @@ package body Adi.Widget is
          declare
             Main_Style : Resolved_Style renames
               Ref (Get_Resolved_Part_Handle (W, Main_Part)).all;
-            Clip_X : constant Boolean := Overflow_Clips (Main_Style.Overflow_X);
-            Clip_Y : constant Boolean := Overflow_Clips (Main_Style.Overflow_Y);
             --  Not Clips_Own_Content: that one clips the widget's own
             --  scrolled items, not its subtree, so a part placed
             --  outside the box on purpose still draws.
-            Clip_By_Scrollable : constant Boolean :=
-              Has_Flag (W, Scrollable);
+            Clip_X : constant Boolean :=
+              Overflow_Clips (Main_Style.Overflow_X)
+              or else Has_Flag (W, Scrollable_X);
+            Clip_Y : constant Boolean :=
+              Overflow_Clips (Main_Style.Overflow_Y)
+              or else Has_Flag (W, Scrollable_Y);
             --  Descendants render shifted by the ancestors' scroll, so
             --  the rectangle that clips them has to move with them.
             Content : constant Rectangle :=
               In_Render_Space
                 (Padding_Box (Get_Geometry (W), Main_Style), Ctx);
          begin
-            if Clip_X or else Clip_Y or else Clip_By_Scrollable then
+            if Clip_X or else Clip_Y then
                if not Has_Visible_Area (Content) then
                   Skip_Children := True;
                else
@@ -7132,8 +7145,7 @@ package body Adi.Widget is
                         Renderer  => Renderer,
                         Content   => Content,
                         Clip_X    => Clip_X,
-                        Clip_Y    =>
-                          (Clip_Y or else Clip_By_Scrollable),
+                        Clip_Y    => Clip_Y,
                         Prev_Saved => Clip_Saved,
                         Prev_Clip => Prev_Clip,
                         Out_Clip  => Clip_Rect)
@@ -7154,7 +7166,7 @@ package body Adi.Widget is
          declare
             Saved_Scroll_Y : constant Float := Get_Scroll_Y (Ctx);
          begin
-            if Is_Scroll_Enabled (W) and then W.Scroll_Offset_Y > 0.0 then
+            if Is_Scroll_Enabled_Y (W) and then W.Scroll_Offset_Y > 0.0 then
                Set_Scroll_Y (Ctx, Saved_Scroll_Y - Float (W.Scroll_Offset_Y));
             end if;
             for Child of W.Children loop
@@ -7333,11 +7345,12 @@ package body Adi.Widget is
       declare
          Style : constant Resolved_Style :=
            Get_Resolved_Part_Style (W, Main_Part);
+         --  A box scrolling on either axis takes the floor across: what
+         --  it holds is laid out at the width it is given and scrolled
+         --  to, so its content does not size it.
          Scrollable_X : constant Boolean :=
-           Is_Scroll_Enabled (W)
-             or else Overflow_Is_Scrollable (Style.Overflow_X);
-         Scrollable_Y : constant Boolean :=
-           Is_Scroll_Enabled (W);
+           Is_Scroll_Enabled_X (W) or else Is_Scroll_Enabled_Y (W);
+         Scrollable_Y : constant Boolean := Is_Scroll_Enabled_Y (W);
          --  A percentage resolves against a containing block this query
          --  knows nothing about, so it is left to the layout pass that
          --  does and the axis counts as auto here. Resolving it against
@@ -7449,7 +7462,7 @@ package body Adi.Widget is
      (W : Widget'Class; Assigned_Width : Pixel_Type) return Size_2D
    is
       Style : constant Resolved_Style := Get_Resolved_Part_Style (W, Main_Part);
-      Scrollable_Y : constant Boolean := Is_Scroll_Enabled (W);
+      Scrollable_Y : constant Boolean := Is_Scroll_Enabled_Y (W);
       Pref_H : Pixel_Type := 0.0;
       Need_Content_H : Boolean := False;
    begin

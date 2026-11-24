@@ -401,7 +401,7 @@ package body Adi.Widget.Text_Editor is
       Set_Flag (Result.all, Visible, True);
       Set_Flag (Result.all, Clickable, True);
       Set_Flag (Result.all, Focusable, True);
-      Set_Flag (Result.all, Scrollable, True);
+      Set_Flag (Result.all, Scrollable_Y, True);
 
       if Text'Length > 0 then
          Set_Text (Result.all, Text);

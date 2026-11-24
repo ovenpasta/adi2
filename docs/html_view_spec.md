@@ -534,7 +534,7 @@ The renderer implements CSS-style vertical margin collapsing:
 - `Measure_Content` reports the real document height the document needs at its current width (cached in `Cached_Content_W` / `Cached_Content_H`, populated at the end of every `Layout_And_Build` pass). On the very first measure — before any layout has run — it returns a small `(320, 120)` stub so the parent flex has something to assign; subsequent measures use the cached real values. `Set_HTML` invalidates both fields, and `Clear` resets them along with the scroll offset, so a cleared view measures as one that never held a document.
 
 ## Scroll Behavior and CSS Overflow
-- `Html_View` installs no styles at construction and does not set the `Scrollable` flag. Scrolling and clipping come entirely from CSS `overflow-x` / `overflow-y`, whose initial value is `visible`.
+- `Html_View` installs no styles at construction and sets neither `Scrollable_X` nor `Scrollable_Y`. Scrolling and clipping come entirely from CSS `overflow-x` / `overflow-y`, whose initial value is `visible`.
 - Scrolling is opt-in: `overflow-y: auto` (or `scroll`) makes the widget a viewport that clips its document and scrolls it. `examples/css/html_view_example.css` shows the usual form.
 - Left at `visible`, `Get_Preferred_Size` routes through `Measure_Content` and the widget sizes itself to its document height — useful for short, static documents such as inline code blocks that should grow to fit.
 - `overflow-x: auto` clips; a horizontal offset and scrollbar are the subject of [`proposals/horizontal_scrolling.md`](proposals/horizontal_scrolling.md).

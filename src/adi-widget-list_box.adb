@@ -293,7 +293,7 @@ package body Adi.Widget.List_Box is
       Set_Flag (Result.all, Visible, True);
       Set_Flag (Result.all, Clickable, True);
       Set_Flag (Result.all, Focusable, True);
-      Set_Flag (Result.all, Scrollable, True);
+      Set_Flag (Result.all, Scrollable_Y, True);
       Register_Widget (Widget_Access (P));
       return (Id => Get_Handle (Result.all).Id);
    end Create_Handle;

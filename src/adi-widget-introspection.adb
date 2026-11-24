@@ -74,7 +74,8 @@ package body Adi.Widget.Introspection is
          Flags       =>
            [Clickable  => Has_Flag (W.all, Clickable),
             Focusable  => Has_Flag (W.all, Focusable),
-            Scrollable => Is_Scroll_Enabled (W.all),
+            Scrollable_X => Is_Scroll_Enabled_X (W.all),
+            Scrollable_Y => Is_Scroll_Enabled_Y (W.all),
             Draggable  => Has_Flag (W.all, Draggable),
             Visible    => Has_Flag (W.all, Visible)],
          Child_Count => Child_Count (W.all),

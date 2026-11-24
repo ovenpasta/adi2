@@ -2245,7 +2245,7 @@ package body Adi.Window is
       Node : Widget_Handle := Find_Widget_At (W, X, Y);
    begin
       while Is_Valid (Node) loop
-         if Adi.Widget.Is_Scroll_Enabled (Node) then
+         if Adi.Widget.Is_Scroll_Enabled_Y (Node) then
             return Node;
          end if;
          Node := Get_Parent_Handle (Node);
@@ -2758,7 +2758,7 @@ procedure On_Mouse_Move (W : in out Window; X, Y : Pixel_Type) is
       --  goes to the focused widget, if that scrolls
       if not In_Overlay and then not Is_Valid (Target)
         and then Is_Valid (W.Focused_Widget)
-        and then Adi.Widget.Is_Scroll_Enabled (W.Focused_Widget)
+        and then Adi.Widget.Is_Scroll_Enabled_Y (W.Focused_Widget)
       then
          Target := W.Focused_Widget;
       end if;
@@ -2844,7 +2844,7 @@ procedure On_Mouse_Move (W : in out Window; X, Y : Pixel_Type) is
       Node       : Widget_Handle := Scroll_Target_At (W, X, Y, In_Overlay);
    begin
       while Is_Valid (Node) loop
-         if Adi.Widget.Is_Scroll_Enabled (Node)
+         if Adi.Widget.Is_Scroll_Enabled_Y (Node)
            and then Get_Scroll_Max_Offset_Y (Node) > 0.0
            and then not Is_Disabled (Node)
          then

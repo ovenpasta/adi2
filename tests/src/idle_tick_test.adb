@@ -561,7 +561,7 @@ procedure Idle_Tick_Test is
             Label_List.Append_Row (List, Row);
          end;
       end loop;
-      Set_Flag (Leaf, Scrollable, True);
+      Set_Flag (Leaf, Scrollable_Y, True);
       Set_Geometry (Leaf, (0.0, 0.0, 100.0, 50.0));
       Layout_Tree (Leaf);
       Assert (Get_Scroll_Max_Offset_Y (Leaf) > 0.0,
@@ -606,7 +606,7 @@ procedure Idle_Tick_Test is
       Before, After : Pixel_Type;
    begin
       Section ("A text editor under a quiet subtree");
-      Set_Flag (Leaf, Scrollable, True);
+      Set_Flag (Leaf, Scrollable_Y, True);
       Set_Geometry (Leaf, (0.0, 0.0, 200.0, 40.0));
       Layout_Tree (Leaf);
       --  A text editor measures its text into scroll metrics while it

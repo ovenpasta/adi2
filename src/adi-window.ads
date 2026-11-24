@@ -672,6 +672,9 @@ private
         Last_Tap_X     : Pixel_Type    := 0.0;
         Last_Tap_Y     : Pixel_Type    := 0.0;
         Focused_Widget : Widget_Handle := Null_Handle;
+        --  Where the last press landed: the keys scroll from there
+        --  while nothing has focus.
+        Key_Scroll_Anchor : Widget_Handle := Null_Handle;
         Overlays       : Overlay_Vectors.Vector;
         Root_Font_Size  : Adi.CSS_Styles.Length_Value :=
                             (Amount => 16.0, Unit => Adi.CSS_Styles.Px);

@@ -1098,6 +1098,19 @@ package body Adi.Widget.Combo_Box is
       end case;
    end On_Key_Down;
 
+   --  Up and Down open it and move in it, Return and Escape toggle and
+   --  close it.
+   overriding function Takes_Key
+     (W        : Combo_Box_Widget;
+      Scancode : Adi.SDL.Events.SDL_Scancode;
+      Key_Mod  : Adi.SDL.Events.SDL_Keymod) return Boolean
+   is
+      pragma Unreferenced (W, Key_Mod);
+   begin
+      return Scancode in SDL_SCANCODE_UP | SDL_SCANCODE_DOWN
+                       | SDL_SCANCODE_RETURN | SDL_SCANCODE_ESCAPE;
+   end Takes_Key;
+
    overriding procedure On_Focus_Lost (W : in out Combo_Box_Widget) is
    begin
       null;

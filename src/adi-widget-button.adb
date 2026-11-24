@@ -344,6 +344,18 @@ package body Adi.Widget.Button is
       end if;
    end On_Key_Down;
 
+   --  Space and Return press it.
+   overriding function Takes_Key
+     (W        : Button_Widget;
+      Scancode : Adi.SDL.Events.SDL_Scancode;
+      Key_Mod  : Adi.SDL.Events.SDL_Keymod) return Boolean
+   is
+      pragma Unreferenced (W, Key_Mod);
+      use Adi.SDL.Events;
+   begin
+      return Scancode in SDL_SCANCODE_SPACE | SDL_SCANCODE_RETURN;
+   end Takes_Key;
+
    overriding procedure On_Key_Up
      (W        : in out Button_Widget;
       Scancode : Adi.SDL.Events.SDL_Scancode;

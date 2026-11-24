@@ -361,6 +361,8 @@ package Adi.Widget is
    function  Get_Scroll_Offset_Y (H : Widget_Handle) return Pixel_Type;
    procedure Scroll_By_Y (W : in out Widget'Class; Delta_Y : Pixel_Type);
    function  Get_Scroll_Content_Height (H : Widget_Handle) return Pixel_Type;
+   --  The height of what shows of it, the content box.
+   function  Get_Scroll_Viewport_Height (H : Widget_Handle) return Pixel_Type;
    function  Get_Scroll_Max_Offset_Y (W : Widget'Class) return Pixel_Type;
    function  Get_Scroll_Max_Offset_Y (H : Widget_Handle) return Pixel_Type;
    --  The vertical speed, in pixels per second, at which momentum carries
@@ -592,6 +594,19 @@ package Adi.Widget is
       Scancode : Adi.SDL.Events.SDL_Scancode;
       Key_Mod  : Adi.SDL.Events.SDL_Keymod;
       Repeat   : Boolean);
+
+   --  Whether the widget acts on this key itself while focused. The
+   --  window scrolls by the keys a focused widget does not take, as a
+   --  browser does for a key no handler prevents, so a widget that acts
+   --  on a key in On_Key_Down names it here too.
+   function Takes_Key
+     (W        : Widget;
+      Scancode : Adi.SDL.Events.SDL_Scancode;
+      Key_Mod  : Adi.SDL.Events.SDL_Keymod) return Boolean;
+   function Takes_Key
+     (H        : Widget_Handle;
+      Scancode : Adi.SDL.Events.SDL_Scancode;
+      Key_Mod  : Adi.SDL.Events.SDL_Keymod) return Boolean;
 
    --  Called for key up events when this widget has focus.
    procedure On_Key_Up

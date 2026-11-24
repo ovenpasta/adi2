@@ -1144,6 +1144,17 @@ package body Adi.Widget.Text_Editor is
       end case;
    end On_Key_Down;
 
+   --  Every key: it is typed, or it edits and moves the caret.
+   overriding function Takes_Key
+     (W        : Text_Editor_Widget;
+      Scancode : Adi.SDL.Events.SDL_Scancode;
+      Key_Mod  : Adi.SDL.Events.SDL_Keymod) return Boolean
+   is
+      pragma Unreferenced (W, Scancode, Key_Mod);
+   begin
+      return True;
+   end Takes_Key;
+
    overriding procedure On_Text_Input
      (W : in out Text_Editor_Widget; Text : String)
    is

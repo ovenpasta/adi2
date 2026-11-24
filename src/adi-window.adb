@@ -2581,6 +2581,7 @@ procedure On_Mouse_Move (W : in out Window; X, Y : Pixel_Type) is
       --  Focus and click routing should target interactive widgets,
       --  not passive leaf children such as labels inside list rows.
       Focus_Target := Find_Widget_At_With_Flag (W, X, Y, Focusable);
+      W.Key_Scroll_Anchor := Find_Widget_At (W, X, Y);
 
       --  Right-click opens context menus without entering pressed/drag state.
       if Button = Right_Button then
@@ -2913,6 +2914,120 @@ procedure On_Mouse_Move (W : in out Window; X, Y : Pixel_Type) is
          Deliver (Across => True, Notches => Delta_X);
       end if;
    end On_Mouse_Wheel;
+
+   --  The steps Chromium's keys scroll by (cc/input/scroll_utils.h): a
+   --  line is kPixelsPerLineStep device-independent pixels; a page is
+   --  kMinFractionToStepWhenPaging of the viewport, or, on macOS, the
+   --  viewport less kMaxOverlapBetweenPages if that is more.
+   Key_Line_Dip           : constant Pixel_Type := 40.0;
+   Page_Fraction          : constant Pixel_Type := 0.875;
+   Max_Page_Overlap_Dip   : constant Pixel_Type := 40.0;
+
+   function Page_Step (Viewport : Pixel_Type) return Pixel_Type is
+     (Pixel_Type'Max
+        (1.0,
+         Pixel_Type'Max
+           (Page_Fraction * Viewport,
+            (if Adi.Build_Target."=" (Adi.Build_Target.Platform,
+                                      Adi.Build_Target.macOS)
+             then Viewport
+                    - Max_Page_Overlap_Dip * Get_Active_DIP_Scale
+             else 0.0))));
+
+   --  The keys a browser scrolls by, as Chromium's keyboard event
+   --  manager maps them (MapKeyCodeForScroll, DefaultSpaceEventHandler):
+   --  arrows a line, Page Up and Down and Space a page (Page_Step), Home
+   --  and End to an end; down but for Left and Right, which go across,
+   --  and nothing across by the page or to an end. Shift and GUI stop
+   --  them all but Space, which Shift turns back up; Alt makes Up and
+   --  Down page keys and stops the rest; Ctrl leaves only Home and End.
+   --  The nearest of Start and its ancestors that can still move that
+   --  way moves.
+   procedure Scroll_By_Key
+     (Start    : Widget_Handle;
+      Scancode : Adi.SDL.Events.SDL_Scancode;
+      Key_Mod  : Adi.SDL.Events.SDL_Keymod)
+   is
+      use Adi.SDL.Events;
+      type Key_Step is (None, Line, Page, To_End);
+      Shift  : constant Boolean := (Key_Mod and SDL_KMOD_SHIFT) /= 0;
+      Ctrl   : constant Boolean := (Key_Mod and SDL_KMOD_CTRL) /= 0;
+      Alt    : constant Boolean := (Key_Mod and SDL_KMOD_ALT) /= 0;
+      GUI    : constant Boolean := (Key_Mod and SDL_KMOD_GUI) /= 0;
+      Step   : Key_Step := None;
+      Across : Boolean := False;
+      --  The way the offset goes: forward (down, right) or back
+      Ahead  : Boolean := True;
+   begin
+      if Scancode = SDL_SCANCODE_SPACE then
+         if not (Ctrl or else Alt or else GUI) then
+            Step := Page;
+            Ahead := not Shift;
+         end if;
+      elsif not (Shift or else GUI) then
+         case Scancode is
+            when SDL_SCANCODE_UP | SDL_SCANCODE_DOWN =>
+               if not Ctrl then
+                  Step := (if Alt then Page else Line);
+                  Ahead := Scancode = SDL_SCANCODE_DOWN;
+               end if;
+            when SDL_SCANCODE_LEFT | SDL_SCANCODE_RIGHT =>
+               if not (Ctrl or else Alt) then
+                  Step := Line;
+                  Across := True;
+                  Ahead := Scancode = SDL_SCANCODE_RIGHT;
+               end if;
+            when SDL_SCANCODE_PAGEUP | SDL_SCANCODE_PAGEDOWN =>
+               if not (Ctrl or else Alt) then
+                  Step := Page;
+                  Ahead := Scancode = SDL_SCANCODE_PAGEDOWN;
+               end if;
+            when SDL_SCANCODE_HOME | SDL_SCANCODE_END =>
+               if not Alt then
+                  Step := To_End;
+                  Ahead := Scancode = SDL_SCANCODE_END;
+               end if;
+            when others =>
+               null;
+         end case;
+      end if;
+      if Step = None then
+         return;
+      end if;
+
+      declare
+         Target : constant Widget_Handle :=
+           Chain_Target (Start, Across, (if Ahead then 1.0 else -1.0));
+         Sign   : constant Pixel_Type := (if Ahead then 1.0 else -1.0);
+      begin
+         if not Is_Valid (Target) then
+            return;
+         end if;
+         case Step is
+            when Line =>
+               if Across then
+                  Set_Scroll_Offset_X
+                    (Target, Get_Scroll_Offset_X (Target)
+                               + Sign * Key_Line_Dip * Get_Active_DIP_Scale);
+               else
+                  Set_Scroll_Offset_Y
+                    (Target, Get_Scroll_Offset_Y (Target)
+                               + Sign * Key_Line_Dip * Get_Active_DIP_Scale);
+               end if;
+            when Page =>
+               Set_Scroll_Offset_Y
+                 (Target,
+                  Get_Scroll_Offset_Y (Target)
+                    + Sign * Page_Step (Get_Scroll_Viewport_Height (Target)));
+            when To_End =>
+               Set_Scroll_Offset_Y
+                 (Target, (if Ahead then Get_Scroll_Max_Offset_Y (Target)
+                           else 0.0));
+            when None =>
+               null;
+         end case;
+      end;
+   end Scroll_By_Key;
 
    procedure Map_Shifted_Wheel
      (Shift            : Boolean;
@@ -3379,6 +3494,7 @@ procedure On_Mouse_Move (W : in out Window; X, Y : Pixel_Type) is
       Next_Focus : Widget_Handle := Null_Handle;
       Key_Root   : constant Widget_Handle := Active_Key_Root (W);
       Handled    : Boolean := False;
+      Taken      : Boolean := False;
    begin
       declare
          SC : constant Adi.SDL.Events.SDL_Scancode := Scancode;
@@ -3423,6 +3539,7 @@ procedure On_Mouse_Move (W : in out Window; X, Y : Pixel_Type) is
         and then Is_In_Subtree (Key_Root, W.Focused_Widget)
         and then not Is_Disabled (W.Focused_Widget)
       then
+         Taken := Takes_Key (W.Focused_Widget, Scancode, Key_Mod);
          Adi.Widget.On_Key_Down (W.Focused_Widget, Scancode, Key_Mod, Repeat);
 
          --  For overlays (modal dialogs), also let the overlay root handle
@@ -3436,6 +3553,24 @@ procedure On_Mouse_Move (W : in out Window; X, Y : Pixel_Type) is
          end if;
       elsif Is_Valid (Key_Root) then
          Adi.Widget.On_Key_Down (Key_Root, Scancode, Key_Mod, Repeat);
+      end if;
+
+      --  What the focused widget leaves, scrolls: from the focus, or
+      --  where the last press landed while nothing has it, or the
+      --  root (as Chromium scrolls from the focused or last clicked
+      --  node, else the document).
+      if not Taken and then Is_Valid (Key_Root) then
+         Scroll_By_Key
+           (Start =>
+              (if Is_Valid (W.Focused_Widget)
+                 and then Is_In_Subtree (Key_Root, W.Focused_Widget)
+               then W.Focused_Widget
+               elsif Is_Valid (W.Key_Scroll_Anchor)
+                 and then Is_In_Subtree (Key_Root, W.Key_Scroll_Anchor)
+               then W.Key_Scroll_Anchor
+               else Key_Root),
+            Scancode => Scancode,
+            Key_Mod  => Key_Mod);
       end if;
    end On_Key_Down;
 

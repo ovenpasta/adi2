@@ -114,6 +114,10 @@ package Adi.Widget.Text_Input is
       Scancode : Adi.SDL.Events.SDL_Scancode;
       Key_Mod  : Adi.SDL.Events.SDL_Keymod;
       Repeat   : Boolean);
+   overriding function Takes_Key
+     (W        : Text_Input_Widget;
+      Scancode : Adi.SDL.Events.SDL_Scancode;
+      Key_Mod  : Adi.SDL.Events.SDL_Keymod) return Boolean;
 
    overriding procedure On_Text_Input (W : in out Text_Input_Widget; Text : String);
    overriding procedure On_Focus_Gained (W : in out Text_Input_Widget);

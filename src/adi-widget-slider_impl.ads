@@ -115,6 +115,10 @@ package Adi.Widget.Slider_Impl is
       Scancode : Adi.SDL.Events.SDL_Scancode;
       Key_Mod  : Adi.SDL.Events.SDL_Keymod;
       Repeat   : Boolean);
+   overriding function Takes_Key
+     (W        : Slider_Widget;
+      Scancode : Adi.SDL.Events.SDL_Scancode;
+      Key_Mod  : Adi.SDL.Events.SDL_Keymod) return Boolean;
 
 private
 

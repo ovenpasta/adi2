@@ -75,6 +75,7 @@ project Tests is
       "font_test",
       "scroll_primitives_test",
       "horizontal_scroll_test",
+      "scroll_keys_test",
       "label_wrap_test",
       "clock_test",
       "shadow_test",

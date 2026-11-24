@@ -684,4 +684,17 @@ package body Adi.Widget.Slider_Impl is
       end case;
    end On_Key_Down;
 
+   --  The keys that step the value.
+   overriding function Takes_Key
+     (W        : Slider_Widget;
+      Scancode : Adi.SDL.Events.SDL_Scancode;
+      Key_Mod  : Adi.SDL.Events.SDL_Keymod) return Boolean
+   is
+      pragma Unreferenced (W, Key_Mod);
+   begin
+      return Scancode in SDL_SCANCODE_UP | SDL_SCANCODE_DOWN
+                       | SDL_SCANCODE_LEFT | SDL_SCANCODE_RIGHT
+                       | SDL_SCANCODE_HOME | SDL_SCANCODE_END;
+   end Takes_Key;
+
 end Adi.Widget.Slider_Impl;

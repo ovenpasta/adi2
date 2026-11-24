@@ -993,6 +993,20 @@ package body Adi.Widget.List_Box is
       end case;
    end On_Key_Down;
 
+   --  The keys that move the selection, its own scrolling among them.
+   overriding function Takes_Key
+     (W        : List_Box_Widget;
+      Scancode : Adi.SDL.Events.SDL_Scancode;
+      Key_Mod  : Adi.SDL.Events.SDL_Keymod) return Boolean
+   is
+      pragma Unreferenced (W, Key_Mod);
+   begin
+      return Scancode in SDL_SCANCODE_UP | SDL_SCANCODE_DOWN
+                       | SDL_SCANCODE_LEFT | SDL_SCANCODE_RIGHT
+                       | SDL_SCANCODE_HOME | SDL_SCANCODE_END
+                       | SDL_SCANCODE_PAGEUP | SDL_SCANCODE_PAGEDOWN;
+   end Takes_Key;
+
    ---------------------------------------------------------------------------
    --  Handle methods
    ---------------------------------------------------------------------------

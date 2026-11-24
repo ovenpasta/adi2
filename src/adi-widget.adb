@@ -2579,6 +2579,12 @@ package body Adi.Widget is
    function Get_Scroll_Content_Height (H : Widget_Handle) return Pixel_Type
      renames Get_Scroll_Content_Height_W;
 
+   function Get_Scroll_Viewport_Height (H : Widget_Handle) return Pixel_Type is
+      Ptr : constant Widget_Access := Resolve_Handle (H);
+   begin
+      return (if Ptr = null then 0.0 else Ptr.Scroll_Viewport_H);
+   end Get_Scroll_Viewport_Height;
+
    function Get_Scroll_Content_Width (W : Widget'Class) return Pixel_Type is
      (Pixel_Type'Max (W.Scroll_Viewport_W, W.Scroll_Content_W));
 
@@ -3616,6 +3622,26 @@ package body Adi.Widget is
    begin
       return (if Ptr = null then 0.0 else Ptr.Scroll_Velocity_Y);
    end Get_Scroll_Velocity_Y;
+
+   function Takes_Key
+     (W        : Widget;
+      Scancode : Adi.SDL.Events.SDL_Scancode;
+      Key_Mod  : Adi.SDL.Events.SDL_Keymod) return Boolean
+   is
+      pragma Unreferenced (W, Scancode, Key_Mod);
+   begin
+      return False;
+   end Takes_Key;
+
+   function Takes_Key
+     (H        : Widget_Handle;
+      Scancode : Adi.SDL.Events.SDL_Scancode;
+      Key_Mod  : Adi.SDL.Events.SDL_Keymod) return Boolean
+   is
+      Ptr : constant Widget_Access := Resolve_Handle (H);
+   begin
+      return Ptr /= null and then Takes_Key (Ptr.all, Scancode, Key_Mod);
+   end Takes_Key;
 
    function Selects_Word_On_Long_Press (H : Widget_Handle) return Boolean is
       Ptr : constant Widget_Access := Resolve_Handle (H);

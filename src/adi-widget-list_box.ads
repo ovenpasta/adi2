@@ -162,6 +162,10 @@ package Adi.Widget.List_Box is
       Scancode : Adi.SDL.Events.SDL_Scancode;
       Key_Mod  : Adi.SDL.Events.SDL_Keymod;
       Repeat   : Boolean);
+   overriding function Takes_Key
+     (W        : List_Box_Widget;
+      Scancode : Adi.SDL.Events.SDL_Scancode;
+      Key_Mod  : Adi.SDL.Events.SDL_Keymod) return Boolean;
 
 private
 

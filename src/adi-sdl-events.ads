@@ -56,6 +56,8 @@ package Adi.SDL.Events is
    --  Keyboard modifier masks
    SDL_KMOD_SHIFT : constant SDL_Keymod := 16#0003#;
    SDL_KMOD_CTRL  : constant SDL_Keymod := 16#00C0#;
+   SDL_KMOD_ALT   : constant SDL_Keymod := 16#0300#;
+   SDL_KMOD_GUI   : constant SDL_Keymod := 16#0C00#;
 
    SDL_EVENT_FIRST : constant SDL_EventType := 0;
    SDL_EVENT_QUIT : constant SDL_EventType := 256;

@@ -92,6 +92,10 @@ package Adi.Widget.Button is
       Scancode : Adi.SDL.Events.SDL_Scancode;
       Key_Mod  : Adi.SDL.Events.SDL_Keymod;
       Repeat   : Boolean);
+   overriding function Takes_Key
+     (W        : Button_Widget;
+      Scancode : Adi.SDL.Events.SDL_Scancode;
+      Key_Mod  : Adi.SDL.Events.SDL_Keymod) return Boolean;
    overriding procedure On_Key_Up
      (W        : in out Button_Widget;
       Scancode : Adi.SDL.Events.SDL_Scancode;

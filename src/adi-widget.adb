@@ -2580,6 +2580,14 @@ package body Adi.Widget is
    function Get_Scroll_Content_Height (H : Widget_Handle) return Pixel_Type
      renames Get_Scroll_Content_Height_W;
 
+   function Get_Scroll_Content_Width (W : Widget'Class) return Pixel_Type is
+     (Pixel_Type'Max (W.Scroll_Viewport_W, W.Scroll_Content_W));
+
+   function Get_Scroll_Content_Width_W is
+     new Wrap_CW_Func (Pixel_Type, 0.0, Get_Scroll_Content_Width);
+   function Get_Scroll_Content_Width (H : Widget_Handle) return Pixel_Type
+     renames Get_Scroll_Content_Width_W;
+
    function Get_Scroll_Max_Offset_Y_W is
      new Wrap_CW_Func (Pixel_Type, 0.0, Get_Scroll_Max_Offset_Y);
    function Get_Scroll_Max_Offset_Y (H : Widget_Handle) return Pixel_Type
@@ -2716,6 +2724,29 @@ package body Adi.Widget is
       W.Scroll_Show_Bar := True;
    end Update_Scrollbar_Geometry;
 
+   --  How far across the boxes under W reach (CSS Overflow 3, 2.2): each
+   --  descendant's, down to one that clips across, whose own box bounds
+   --  what it holds. Boxes alone: a preferred width is the unwrapped
+   --  one, and taking it as a floor would reach past what is drawn.
+   procedure Extend_Across
+     (W : Widget'Class; Left, Right : in out Pixel_Type) is
+   begin
+      for Child of W.Children loop
+         if Widget_Participates (Child.all) then
+            Left  := Pixel_Type'Min (Left, Child.Geometry.X);
+            Right := Pixel_Type'Max
+              (Right, Child.Geometry.X + Child.Geometry.Width);
+            if not Has_Flag (Child.all, Scrollable_X)
+              and then not Overflow_Clips
+                (Ref (Get_Resolved_Part_Handle (Child.all, Main_Part))
+                   .Overflow_X)
+            then
+               Extend_Across (Child.all, Left, Right);
+            end if;
+         end if;
+      end loop;
+   end Extend_Across;
+
    procedure Update_Shared_Scroll_Layout (W : in out Widget'Class) is
       Content        : constant Rectangle := Get_Content_Box (W);
       Content_Bottom : Pixel_Type := Content.Y;
@@ -2724,6 +2755,7 @@ package body Adi.Widget is
       Max_Offset     : Pixel_Type;
    begin
       W.Scroll_Viewport_H := Pixel_Type'Max (0.0, Content.Height);
+      W.Scroll_Viewport_W := Pixel_Type'Max (0.0, Content.Width);
       for Child of W.Children loop
          if Widget_Participates (Child.all) then
             declare
@@ -2738,8 +2770,31 @@ package body Adi.Widget is
          end if;
       end loop;
 
+      --  A widget without children may keep extents of its own (an HTML
+      --  view, an editor); one whose children are gone has none left.
       if Has_Content then
          W.Scroll_Content_H := Pixel_Type'Max (W.Scroll_Viewport_H, Content_Bottom - Min_Top);
+      elsif W.Scroll_From_Children then
+         W.Scroll_Content_H := 0.0;
+         W.Scroll_Content_X := 0.0;
+         W.Scroll_Content_W := 0.0;
+      end if;
+      W.Scroll_From_Children := Has_Content;
+
+      --  Only a box scrolling across has an extent to keep; it reaches
+      --  past the content box on whichever side its content does.
+      if not Is_Scroll_Enabled_X (W) then
+         W.Scroll_Content_X := 0.0;
+         W.Scroll_Content_W := 0.0;
+      elsif Has_Content then
+         declare
+            Left  : Pixel_Type := Content.X;
+            Right : Pixel_Type := Content.X + W.Scroll_Viewport_W;
+         begin
+            Extend_Across (W, Left, Right);
+            W.Scroll_Content_X := Left - Content.X;
+            W.Scroll_Content_W := Right - Left;
+         end;
       end if;
 
       Clamp_Scroll_Offset (W);
@@ -7282,24 +7337,27 @@ package body Adi.Widget is
    function Measure_Content (H : Widget_Handle) return Size_2D
      renames Measure_Content_W;
 
+   --  A percentage counts as zero: its containing block is unknown here
+   --  (CSS Sizing 3, 5.2.1, a cyclic percentage in an intrinsic
+   --  contribution), and block layout applies it where it is known.
+   --  Against the widget's own geometry each pass would feed the next
+   --  its answer.
    function Get_Min_Size(W : Widget) return Size_2D is
       Style : Resolved_Style renames
         Ref (Get_Resolved_Part_Handle (W, Main_Part)).all;
       Min_W, Min_H : Pixel_Type := 0.0;
    begin
-      case Style.Min_Width.Kind is
-         when Fixed =>
-            Min_W := Size_To_Px(Style.Min_Width, W.Geometry.Width);
-         when others =>
-            Min_W := 0.0;
-      end case;
+      if Style.Min_Width.Kind = Fixed
+        and then not Adi.CSS_Calc.Has_Percent (Style.Min_Width.Size)
+      then
+         Min_W := Size_To_Px (Style.Min_Width, W.Geometry.Width);
+      end if;
 
-      case Style.Min_Height.Kind is
-         when Fixed =>
-            Min_H := Size_To_Px(Style.Min_Height, W.Geometry.Height);
-         when others =>
-            Min_H := 0.0;
-      end case;
+      if Style.Min_Height.Kind = Fixed
+        and then not Adi.CSS_Calc.Has_Percent (Style.Min_Height.Size)
+      then
+         Min_H := Size_To_Px (Style.Min_Height, W.Geometry.Height);
+      end if;
 
       --  When no explicit min is set, use 0 rather than Measure_Content.
       --  Measure_Content on containers reads item geometry from the previous

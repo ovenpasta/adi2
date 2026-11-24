@@ -597,6 +597,8 @@ The policy approximates CSS `overflow-wrap: normal`: flooring the whole column a
 Resolved styles store only axis values (`Overflow_X`, `Overflow_Y`), and normal CSS order/override rules apply.
 
 `clip` clips like `hidden` without making the box a scroll container: the axis keeps its automatic content minimum and starts no block formatting context.
+
+A block box scrolling across (`overflow-x: auto|scroll`) lays its children out on a line as wide as the widest of them needs: its declared width, or its content minimum where it leaves width and `min-width` to its content — text that does not wrap, a row of controls. So content wider than the viewport is laid out at its width, and a child of auto width spans the whole line. The minimum, not the preference: text that wraps still wraps at the viewport. Percentages and auto margins resolve against the content box. Right to left the line runs past the left edge. How far a box scrolling across reaches (`Get_Scroll_Content_Width`) is the union of its descendants' boxes, stopping at one that clips across. Text drawn past its own box adds nothing; the line exists so that it rarely has to.
 A widget's axes are read as written; the HTML view computes a document's per CSS (see `docs/layout_minimums.md`).
 
 #### Position behavior

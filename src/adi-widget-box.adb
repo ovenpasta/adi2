@@ -242,16 +242,18 @@ package body Adi.Widget.Box is
    --  included: Get_Preferred_Size reports a percentage axis as auto, so
    --  the containing block is the only place that can turn it into a
    --  number. Without one the child fills the line less its own margins.
+   --  Line is the width the box's lines span (Block_Line_Width).
    --
    --  CSS 2.1 §10.3.3: auto margins count as zero for width computation
    --  when width is auto; with a definite width they absorb the leftover.
    function Block_Child_Width
      (Child_Style : Resolved_Style;
       Inner_Width : Pixel_Type;
+      Line        : Pixel_Type;
       Margin      : Edge_Pixels) return Pixel_Type
    is
       Room : constant Pixel_Type :=
-        Pixel_Type'Max (0.0, Inner_Width - Margin.Left - Margin.Right);
+        Pixel_Type'Max (0.0, Line - Margin.Left - Margin.Right);
       Result : Pixel_Type :=
         (if Child_Style.Width.Kind = Fixed
          then Size_To_Px (Child_Style.Width, Inner_Width)
@@ -271,26 +273,28 @@ package body Adi.Widget.Box is
    end Block_Child_Width;
 
    --  The used left margin of a block child, CSS 2.1 10.3.3. Inner_Width is
-   --  the parent's content box and Child_W the width already resolved for
-   --  the child, so the leftover is what the auto sides share out.
+   --  the line the child sits on and Child_W the width already resolved
+   --  for the child, so the leftover is what the auto sides share out.
    --
    --  A definite margin on both sides needs no distribution: when the three
-   --  are over-constrained it is margin-right that absorbs the mismatch in
-   --  a left-to-right box, which placement gets for free by never reading
-   --  it. Get_Margin_Px has already reported an auto side as zero, so
-   --  Margin holds only the declared lengths.
+   --  are over-constrained the end margin absorbs the mismatch, the right
+   --  one in a left-to-right box and the left one in a right-to-left box.
+   --  Get_Margin_Px has already reported an auto side as zero, so Margin
+   --  holds only the declared lengths.
    function Block_Child_Left_Margin
      (Child_Style : Resolved_Style;
       Inner_Width : Pixel_Type;
       Child_W     : Pixel_Type;
-      Margin      : Edge_Pixels) return Pixel_Type
+      Margin      : Edge_Pixels;
+      RTL         : Boolean) return Pixel_Type
    is
       M          : constant Margin_Sides := Child_Style.Margin;
       Left_Auto  : constant Boolean := M (Left).Kind = Auto;
       Right_Auto : constant Boolean := M (Right).Kind = Auto;
    begin
       if not Left_Auto and then not Right_Auto then
-         return Margin.Left;
+         return (if RTL then Inner_Width - Child_W - Margin.Right
+                 else Margin.Left);
       end if;
 
       declare
@@ -307,6 +311,63 @@ package body Adi.Widget.Box is
          end if;
       end;
    end Block_Child_Left_Margin;
+
+   --  The width a block box's lines span: its content box, Inner_Width,
+   --  unless it scrolls across. Then the lines are as wide as the widest
+   --  child needs, so content wider than the viewport is laid out at its
+   --  width and scrolled to rather than squeezed into the viewport or
+   --  drawn past a child's box. A child needs its declared width, or the
+   --  width the viewport gives it, or its content minimum where it leaves
+   --  both width and min-width to its content -- the minimum, not the
+   --  preference, so text that wraps still wraps at the viewport.
+   --  Percentages resolve against Inner_Width, the containing block.
+   function Block_Line_Width
+     (W : Box_Widget; Inner_Width : Pixel_Type) return Pixel_Type
+   is
+      Line : Pixel_Type := Inner_Width;
+   begin
+      if Inner_Width = Unknown_Assigned_Width
+        or else not Is_Scroll_Enabled_X (W)
+      then
+         return Inner_Width;
+      end if;
+
+      for Child of W.Children loop
+         if Child_Participates (Child) then
+            declare
+               CS : Resolved_Style renames
+                 Ref (Get_Resolved_Part_Handle (Child.all, Main_Part)).all;
+            begin
+               if CS.Position /= Absolute then
+                  declare
+                     Margin : constant Edge_Pixels := Get_Margin_Px (CS);
+                     Need   : Pixel_Type :=
+                       Block_Child_Width (CS, Inner_Width, Inner_Width, Margin);
+                  begin
+                     if CS.Width.Kind /= Fixed
+                       and then CS.Min_Width.Kind /= Fixed
+                     then
+                        declare
+                           Content : Pixel_Type :=
+                             Effective_Child_Min (Child.all).Width;
+                        begin
+                           if CS.Max_Width.Kind = Fixed then
+                              Content := Pixel_Type'Min
+                                (Content,
+                                 Size_To_Px (CS.Max_Width, Inner_Width));
+                           end if;
+                           Need := Pixel_Type'Max (Need, Content);
+                        end;
+                     end if;
+                     Line := Pixel_Type'Max
+                       (Line, Need + Margin.Left + Margin.Right);
+                  end;
+               end if;
+            end;
+         end if;
+      end loop;
+      return Line;
+   end Block_Line_Width;
 
    --  How tall this box is at a given outer width.
    overriding function Measure_Content_At_Width
@@ -345,6 +406,7 @@ package body Adi.Widget.Box is
       --  nothing to the children, so every one of them can be measured
       --  at the width the layout is going to hand it.
       function Block_Stack_Height return Pixel_Type is
+         Line  : constant Pixel_Type := Block_Line_Width (W, Content_W);
          Total : Pixel_Type := 0.0;
       begin
          for Child of W.Children loop
@@ -362,7 +424,7 @@ package body Adi.Widget.Box is
                           + Measure_At_Width
                               (Child.all,
                                Block_Child_Width
-                                 (Child_Style, Content_W, Margin)).Height
+                                 (Child_Style, Content_W, Line, Margin)).Height
                           + Margin.Top + Margin.Bottom;
                      end;
                   end if;
@@ -1134,39 +1196,43 @@ package body Adi.Widget.Box is
       else
          --  Conservative fallback for non-flex containers: keep the largest
          --  child minimum footprint.  This is sufficient as a shrink floor.
-         for Child of W.Children loop
-            if Child_Participates (Child) then
-               declare
-                  Child_Style : Resolved_Style renames
-                    Ref (Get_Resolved_Part_Handle (Child.all, Main_Part)).all;
-               begin
-                  if Child_Style.Position /= Absolute then
-                     declare
-                        Margin : constant Edge_Pixels :=
-                          Get_Margin_Px (Child_Style);
-                        Child_W : constant Pixel_Type :=
-                          (if Inner_Width = Unknown_Width then Unknown_Width
-                           else Block_Child_Width
-                                  (Child_Style, Inner_Width, Margin));
-                        Min : constant Size_2D :=
-                          (if not Content_Min
-                             then Get_Min_Size (Child.all)
-                           elsif Child_W = Unknown_Width
-                             then Effective_Child_Min (Child.all)
-                           else Effective_Min_Size_At_Width
-                                  (Child.all, Child_W));
-                     begin
-                        Result.Width := Pixel_Type'Max
-                          (Result.Width,
-                           Min.Width + Margin.Left + Margin.Right);
-                        Result.Height := Pixel_Type'Max
-                          (Result.Height,
-                           Min.Height + Margin.Top + Margin.Bottom);
-                     end;
-                  end if;
-               end;
-            end if;
-         end loop;
+         declare
+            Line : constant Pixel_Type := Block_Line_Width (W, Inner_Width);
+         begin
+            for Child of W.Children loop
+               if Child_Participates (Child) then
+                  declare
+                     Child_Style : Resolved_Style renames
+                       Ref (Get_Resolved_Part_Handle (Child.all, Main_Part)).all;
+                  begin
+                     if Child_Style.Position /= Absolute then
+                        declare
+                           Margin : constant Edge_Pixels :=
+                             Get_Margin_Px (Child_Style);
+                           Child_W : constant Pixel_Type :=
+                             (if Inner_Width = Unknown_Width then Unknown_Width
+                              else Block_Child_Width
+                                     (Child_Style, Inner_Width, Line, Margin));
+                           Min : constant Size_2D :=
+                             (if not Content_Min
+                                then Get_Min_Size (Child.all)
+                              elsif Child_W = Unknown_Width
+                                then Effective_Child_Min (Child.all)
+                              else Effective_Min_Size_At_Width
+                                     (Child.all, Child_W));
+                        begin
+                           Result.Width := Pixel_Type'Max
+                             (Result.Width,
+                              Min.Width + Margin.Left + Margin.Right);
+                           Result.Height := Pixel_Type'Max
+                             (Result.Height,
+                              Min.Height + Margin.Top + Margin.Bottom);
+                        end;
+                     end if;
+                  end;
+               end if;
+            end loop;
+         end;
       end if;
 
       --  An axis that hides or scrolls its overflow carries no content minimum,
@@ -1433,6 +1499,13 @@ overriding procedure Layout (W : in out Box_Widget) is
             Block_Content : constant Rectangle :=
               (Content_X, Content_Y, Content_W, Content_H);
 
+            --  A line wider than the content box runs past its end edge:
+            --  the right one left to right, the left one right to left.
+            RTL    : constant Boolean := Style.Direction = Dir_RTL;
+            Line   : constant Pixel_Type := Block_Line_Width (W, Content_W);
+            Line_X : constant Pixel_Type :=
+              (if RTL then Content_X + Content_W - Line else Content_X);
+
             Current_Y : Pixel_Type := Content_Y;
          begin
             for Child of W.Children loop
@@ -1447,10 +1520,10 @@ overriding procedure Layout (W : in out Box_Widget) is
                              Get_Margin_Px (Child_Style);
                            Child_W : constant Pixel_Type :=
                              Block_Child_Width
-                               (Child_Style, Content_W, Margin);
+                               (Child_Style, Content_W, Line, Margin);
                            Child_X : constant Pixel_Type :=
-                             Content_X + Block_Child_Left_Margin
-                               (Child_Style, Content_W, Child_W, Margin);
+                             Line_X + Block_Child_Left_Margin
+                               (Child_Style, Line, Child_W, Margin, RTL);
                            Child_Y : constant Pixel_Type :=
                              Current_Y + Margin.Top;
                            --  A percentage height is left to whoever

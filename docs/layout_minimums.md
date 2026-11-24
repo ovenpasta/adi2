@@ -65,6 +65,17 @@ items have already taken.
 An item that still never receives a share — nothing left on the line can
 flex — has its limits applied once the distribution ends.
 
+## Percentage minimums
+
+`Get_Min_Size` counts a percentage `min-width`/`min-height` as zero: the
+widget does not know its containing block, and CSS Sizing 3 (5.2.1)
+resolves a cyclic percentage in an intrinsic contribution against zero.
+Block layout applies it against the content box it lays the child out
+in (`Block_Child_Width`). A flex item gets no minimum from it: flex does
+not yet resolve it against the container. Against the widget's own
+geometry each pass would feed the next its answer, which a line sized by
+its content's minimum (a box scrolling across) turns into growth.
+
 ## Percentage heights reach the window
 
 `height: 100%` resolves against the parent, joins the minimum the

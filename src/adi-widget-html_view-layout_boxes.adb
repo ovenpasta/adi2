@@ -291,6 +291,10 @@ package body Adi.Widget.Html_View.Layout_Boxes is
       if Min_W /= Pixel_Type'Last then
          W := Pixel_Type'Max (W, Min_W);
       end if;
+      --  A table is no narrower than its content (CSS 2.1 17.5.2.2).
+      if Fit_Max >= 0.0 then
+         W := Pixel_Type'Max (W, Fit_Min);
+      end if;
       W := Pixel_Type'Max (W, Insets_W);
       Set := W /= Auto_W;
 

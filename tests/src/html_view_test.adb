@@ -4707,6 +4707,154 @@ procedure Html_View_Test is
       New_Line;
    end Test_Custom_Properties;
 
+   --  A table is never narrower than its content's minimum (CSS 2.1
+   --  17.5.2.2, CSS Tables 3 3.9.3): width, a percentage, max-width
+   --  and the item sizes of flex and grid do not take it below it.
+   procedure Test_Table_Min_Width is
+      W : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+
+      function Panel_Index (R, G, B : Natural) return Natural is
+      begin
+         for I in 1 .. Adi.Widget.Item_Count (+W) loop
+            declare
+               It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, I);
+            begin
+               if Adi.Widget."=" (It.Kind, Adi.Widget.Panel_Item)
+                 and then It.Has_Style_Override
+                 and then Adi.CSS_Styles."="
+                   (Ref (It.Style_Override).Background_Color, Adi.CSS_Styles.RGB (R, G, B))
+               then
+                  return I;
+               end if;
+            end;
+         end loop;
+         return 0;
+      end Panel_Index;
+
+      function Panel (R, G, B : Natural) return Adi.Core.Rectangle is
+        (if Panel_Index (R, G, B) = 0 then (0.0, 0.0, 0.0, 0.0)
+         else Adi.Widget.Get_Item (+W, Panel_Index (R, G, B)).Geometry);
+
+      function Text (Needle : String) return Adi.Core.Rectangle is
+        (if Find_Text_Item_Index (W, Needle) = 0 then (-1.0, -1.0, 0.0, 0.0)
+         else Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, Needle)).Geometry);
+
+      procedure Expect (What : String; Got, Want : Adi.Core.Pixel_Type) is
+      begin
+         Assert (abs (Got - Want) < 0.01, What & ":" & Got'Image & " /=" & Want'Image);
+      end Expect;
+
+      Cell : constant String :=
+        "<tr><td style='white-space: nowrap'>alphaword omegaword</td></tr>";
+
+      procedure Load (Markup : String) is
+      begin
+         Adi.Widget.Html_View.Set_HTML
+           (W, "<style>body { font-size: 16px; line-height: 1.0; margin: 0 } td { padding: 0 } "
+               & "table { border: 1px solid black; background-color: rgb(1, 2, 3) }</style>"
+               & Markup);
+         Adi.Widget.Build_Items (+W);
+      end Load;
+
+      --  The table's width at its content's minimum: the unbreakable
+      --  line and the table's border.
+      function Least return Adi.Core.Pixel_Type is
+        (Text ("omegaword").X + Text ("omegaword").Width - Text ("alphaword").X + 2.0);
+
+      --  The table's content inside its border.
+      procedure Expect_Inside (What : String) is
+         P : constant Adi.Core.Rectangle := Panel (1, 2, 3);
+      begin
+         Expect (What & ": the cell starts inside the border", Text ("alphaword").X, P.X + 1.0);
+         Expect (What & ": and ends inside it", Text ("omegaword").X + Text ("omegaword").Width,
+                 P.X + P.Width - 1.0);
+      end Expect_Inside;
+   begin
+      Put_Line ("Test: a table's minimum width");
+      Adi.Widget.Set_Geometry
+        (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 900.0));
+
+      Load ("<table>" & Cell & "</table>");
+      declare
+         Min_W : constant Adi.Core.Pixel_Type := Least;
+      begin
+         Assert (Min_W > 100.0 and then Min_W < 300.0, "the line is wider than 100px:" & Min_W'Image);
+         Expect ("an auto-width table is its content's", Panel (1, 2, 3).Width, Min_W);
+
+         Load ("<table style='width: 100px'>" & Cell & "</table>");
+         Expect ("a declared width below the minimum", Panel (1, 2, 3).Width, Min_W);
+         Expect_Inside ("block");
+
+         Load ("<table style='width: 400px'>" & Cell & "</table>");
+         Expect ("a declared width above it holds", Panel (1, 2, 3).Width, 400.0);
+
+         Load ("<table style='width: 10%'>" & Cell & "</table>");
+         Expect ("a percentage below it", Panel (1, 2, 3).Width, Min_W);
+         Load ("<table style='width: 90%'>" & Cell & "</table>");
+         Expect ("a percentage above it holds", Panel (1, 2, 3).Width, 540.0);
+
+         Load ("<table style='max-width: 50px'>" & Cell & "</table>");
+         Expect ("max-width does not go below it", Panel (1, 2, 3).Width, Min_W);
+         Load ("<table style='width: 400px; max-width: 50px'>" & Cell & "</table>");
+         Expect ("nor with a width", Panel (1, 2, 3).Width, Min_W);
+         Load ("<table style='width: 100px; min-width: 300px'>" & Cell & "</table>");
+         Expect ("min-width still raises it", Panel (1, 2, 3).Width, 300.0);
+
+         Load ("<div style='width: 600px'><table style='float: right; width: 100px'>"
+               & Cell & "</table></div>");
+         Expect ("a float", Panel (1, 2, 3).Width, Min_W);
+         Expect ("placed by its used width", Panel (1, 2, 3).X + Panel (1, 2, 3).Width, 600.0);
+         Expect_Inside ("float");
+
+         Load ("<p>x <table style='display: inline-table; width: 100px'>" & Cell & "</table> y</p>");
+         Expect ("an inline table", Panel (1, 2, 3).Width, Min_W);
+         Expect ("its line goes on after it", Text ("y").X,
+                 Panel (1, 2, 3).X + Panel (1, 2, 3).Width);
+         Expect_Inside ("inline table");
+
+         Load ("<div style='position: relative; width: 600px; height: 50px'>"
+               & "<table style='position: absolute; right: 0; top: 0; width: 100px'>"
+               & Cell & "</table></div>");
+         Expect ("an absolutely positioned table", Panel (1, 2, 3).Width, Min_W);
+         Expect ("placed by its used width", Panel (1, 2, 3).X + Panel (1, 2, 3).Width, 600.0);
+         Expect_Inside ("absolute");
+
+         Load ("<div style='position: relative; width: 600px; height: 50px'>"
+               & "<table style='position: absolute; left: 0; right: 550px'>"
+               & Cell & "</table></div>");
+         Expect ("nor do its insets narrow it", Panel (1, 2, 3).Width, Min_W);
+
+         Load ("<div style='display: flex; width: 600px'><table style='width: 100px'>"
+               & Cell & "</table></div>");
+         Expect ("a flex item", Panel (1, 2, 3).Width, Min_W);
+         Expect_Inside ("flex item");
+         Load ("<div style='display: flex; width: 600px'><table style='flex: 0 1 100px; "
+               & "min-width: 0; max-width: 60px'>" & Cell & "</table></div>");
+         Expect ("whatever its basis and limits", Panel (1, 2, 3).Width, Min_W);
+         Load ("<div style='display: flex; flex-direction: column; width: 600px'>"
+               & "<table style='width: 100px'>" & Cell & "</table></div>");
+         Expect ("in a column", Panel (1, 2, 3).Width, Min_W);
+
+         Load ("<div style='display: grid; grid-template-columns: 50px'><table style='width: 100px'>"
+               & Cell & "</table></div>");
+         Expect ("a grid item", Panel (1, 2, 3).Width, Min_W);
+         Load ("<div style='display: grid; grid-template-columns: 50px'><table>"
+               & Cell & "</table></div>");
+         Expect ("stretched in a narrower cell", Panel (1, 2, 3).Width, Min_W);
+
+         Load ("<div style='float: left; background-color: rgb(4, 5, 6)'>"
+               & "<table style='width: 100px'>" & Cell & "</table></div>");
+         Expect ("a shrink-to-fit box around it holds it", Panel (4, 5, 6).Width, Min_W);
+
+         Load ("<div style='display: table; width: 50px; background-color: rgb(4, 5, 6)'>"
+               & "unbreakablewordinadiv</div>");
+         Expect ("any box displayed as a table", Panel (4, 5, 6).Width,
+                 Text ("unbreakablewordinadiv").Width);
+      end;
+      New_Line;
+   end Test_Table_Min_Width;
+
    --  What a hostile document's tables and var()s may hold.
    procedure Test_Table_And_Declaration_Caps is
       use type Adi.Core.Pixel_Type;
@@ -6841,6 +6989,7 @@ begin
    Test_Pseudo_Elements;
    Test_Custom_Properties;
    Test_Table_And_Declaration_Caps;
+   Test_Table_Min_Width;
    Test_Masks;
    Test_Max_Width_Measures_Content;
    Test_Block_Images;

@@ -146,8 +146,9 @@ package body Adi.Widget.Html_View.Layout_Blocks is
    --  10.6.6, 10.6.7): its width the declared one, else shrink-to-fit,
    --  the room CB_W leaves less M kept between its min- and max-content
    --  widths; its height the declared one, else, when Content_H, its
-   --  content's at that width, else 0; each within its limits. Flow_M:
-   --  the margins its own flow places it by.
+   --  content's at that width, else 0; each within its limits, and a
+   --  table's width no less than its content's minimum. Flow_M: the
+   --  margins its own flow places it by.
    procedure Size_Own_Box
      (C            : in out Layout_Context;
       Src          : Item_Source;
@@ -581,12 +582,11 @@ package body Adi.Widget.Html_View.Layout_Blocks is
               or else Max_Box_H /= Pixel_Type'Last
               or else Min_Box_H > 0.0;
             --  A table without a width is as wide as
-            --  its content, within the room it has:
-            --  any element displayed as one, and not
-            --  table markup displayed as a block.
-            E.Measure_Table :=
-              Style.Display in Table | Inline_Table
-              and then Style.Width.Kind /= Fixed;
+            --  its content, within the room it has,
+            --  and none is narrower than its content's
+            --  minimum: any element displayed as one,
+            --  and not table markup displayed as a block.
+            E.Measure_Table := Style.Display in Table | Inline_Table;
          end if;
       end;
    end Open_Block;
@@ -1405,27 +1405,30 @@ package body Adi.Widget.Html_View.Layout_Blocks is
    is
       None : constant Pixel_Type := Pixel_Type'Last;
       Of_H : constant Pixel_Type := Pixel_Type'Max (0.0, C.Block_Def_H);
+      Is_Table : constant Boolean := Style.Display in Table | Inline_Table;
       Lo, Decl_H : Pixel_Type;
+      Min_C, Max_C : Pixel_Type := 0.0;
    begin
       W := Declared_Px (C, Style.Width, Pct_Base, Style);
+      --  A table is measured whatever its width: none is narrower than
+      --  its content (CSS 2.1 17.5.2.2).
+      if Is_Table then
+         Table_Content_Widths
+           (C, N, Src.Element, Parent_Style, Flow_M, Pct_Base, Min_C, Max_C);
+      elsif W = None then
+         Content_Widths (C, N, Src, Parent_Style, Flow_M, Pct_Base, Min_C, Max_C);
+      end if;
       if W = None then
-         declare
-            Min_C, Max_C : Pixel_Type;
-         begin
-            if Style.Display in Table | Inline_Table then
-               Table_Content_Widths
-                 (C, N, Src.Element, Parent_Style, Flow_M, Pct_Base, Min_C, Max_C);
-            else
-               Content_Widths (C, N, Src, Parent_Style, Flow_M, Pct_Base, Min_C, Max_C);
-            end if;
-            W := Pixel_Type'Min
-              (Max_C, Pixel_Type'Max (Min_C, CB_W - M.Left - M.Right));
-         end;
+         W := Pixel_Type'Min
+           (Max_C, Pixel_Type'Max (Min_C, CB_W - M.Left - M.Right));
       end if;
       W := Pixel_Type'Min (W, Declared_Px (C, Style.Max_Width, Pct_Base, Style));
       Lo := Declared_Px (C, Style.Min_Width, Pct_Base, Style);
       if Lo /= None then
          W := Pixel_Type'Max (W, Lo);
+      end if;
+      if Is_Table then
+         W := Pixel_Type'Max (W, Min_C);
       end if;
       W := Pixel_Type'Max (0.0, W);
 

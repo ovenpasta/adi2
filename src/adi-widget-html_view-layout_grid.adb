@@ -139,17 +139,21 @@ package body Adi.Widget.Html_View.Layout_Grid is
                S      : Resolved_Style renames It.Style;
                Decl_W : constant Pixel_Type := Before_Cell (S.Width, It.Decl_W);
                Max_W  : constant Pixel_Type :=
-                 Before_Cell (S.Max_Width, Declared_Px (C, S.Max_Width, Pct_Base, S));
+                 Pixel_Type'Max
+                   (It.Least_W,
+                    Before_Cell (S.Max_Width, Declared_Px (C, S.Max_Width, Pct_Base, S)));
                Min_W  : constant Pixel_Type :=
-                 Pixel_Type'Min
-                   (Max_W,
-                    Automatic_Minimum
-                      (Minimum_Declared => S.Min_Width.Kind = Fixed
-                                           and then not Is_Pct (S.Min_Width),
-                       Declared_Size    => Decl_W,
-                       Overflow         => S.Overflow_X,
-                       Demand           => Minimum_Px (C, S.Min_Width, 0.0, S),
-                       Content_Min      => It.Min_C));
+                 Pixel_Type'Max
+                   (It.Least_W,
+                    Pixel_Type'Min
+                      (Max_W,
+                       Automatic_Minimum
+                         (Minimum_Declared => S.Min_Width.Kind = Fixed
+                                              and then not Is_Pct (S.Min_Width),
+                          Declared_Size    => Decl_W,
+                          Overflow         => S.Overflow_X,
+                          Demand           => Minimum_Px (C, S.Min_Width, 0.0, S),
+                          Content_Min      => It.Min_C)));
                Pref_W : constant Pixel_Type :=
                  Pixel_Type'Max
                    (Min_W,
@@ -170,7 +174,7 @@ package body Adi.Widget.Html_View.Layout_Grid is
                --  and max-width (CSS Sizing 3, 5.1).
                Content_W : constant Pixel_Type :=
                  Pixel_Type'Max
-                   (Minimum_Px (C, S.Min_Width, 0.0, S),
+                   (Pixel_Type'Max (It.Least_W, Minimum_Px (C, S.Min_Width, 0.0, S)),
                     Pixel_Type'Min
                       (Max_W, (if Decl_W /= Pixel_Type'Last then Decl_W else It.Min_C)));
             begin
@@ -234,7 +238,7 @@ package body Adi.Widget.Html_View.Layout_Grid is
       Cell : constant Pixel_Type := G.Kids_H.Data (I).Computed_Width;
    begin
       G.Box_W_H.Data (I) := Pixel_Type'Max
-        (Minimum_Px (C, S.Min_Width, Cell, S),
+        (Pixel_Type'Max (It.Least_W, Minimum_Px (C, S.Min_Width, Cell, S)),
          Pixel_Type'Min
            (Declared_Px (C, S.Max_Width, Cell, S),
             (if Declared_Px (C, S.Width, Cell, S) /= Pixel_Type'Last

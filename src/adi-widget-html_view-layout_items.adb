@@ -807,6 +807,14 @@ package body Adi.Widget.Html_View.Layout_Items is
             Item_Style_For := 0;
             It.Decl_W := Declared_Px (C, It.Style.Width, Pct_Base, It.Style);
             It.Decl_H := Declared_Px (C, It.Style.Height, Of_H, It.Style);
+            --  A table is no narrower than its content (CSS 2.1
+            --  17.5.2.2), whatever its width and limits.
+            if It.Style.Display in Table | Inline_Table then
+               It.Least_W := It.Min_C;
+               if It.Decl_W /= Pixel_Type'Last then
+                  It.Decl_W := Pixel_Type'Max (It.Decl_W, It.Least_W);
+               end if;
+            end if;
          end;
       end loop;
       end return;

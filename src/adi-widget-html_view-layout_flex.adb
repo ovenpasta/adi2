@@ -141,9 +141,11 @@ package body Adi.Widget.Html_View.Layout_Flex is
       It    : Item_Measure renames Items (I);
       S     : Resolved_Style renames It.Style;
       M     : Edge_Pixels renames It.Margin;
-      Max_W : constant Pixel_Type := Declared_Px (C, S.Max_Width, Pct_Base, S);
+      Max_W : constant Pixel_Type :=
+        Pixel_Type'Max (It.Least_W, Declared_Px (C, S.Max_Width, Pct_Base, S));
       Max_H : constant Pixel_Type := Declared_Px (C, S.Max_Height, Of_H, S);
-      Min_W : constant Pixel_Type := Minimum_Px (C, S.Min_Width, Pct_Base, S);
+      Min_W : constant Pixel_Type :=
+        Pixel_Type'Max (It.Least_W, Minimum_Px (C, S.Min_Width, Pct_Base, S));
       Min_H : constant Pixel_Type := Minimum_Px (C, S.Min_Height, Of_H, S);
 
       function Clamp_W (W : Pixel_Type) return Pixel_Type is

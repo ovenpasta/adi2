@@ -10,6 +10,7 @@ with Adi.Widget.Html_View.Cascade;     use Adi.Widget.Html_View.Cascade;
 with Adi.Widget.Html_View.Layout_Boxes;   use Adi.Widget.Html_View.Layout_Boxes;
 with Adi.Widget.Html_View.Lines;          use Adi.Widget.Html_View.Lines;
 with Adi.Widget.Html_View.Layout_Items; use Adi.Widget.Html_View.Layout_Items;
+with Adi.Widget.Html_View.Layout_Table; use Adi.Widget.Html_View.Layout_Table;
 
 package body Adi.Widget.Html_View.Layout_Positioned is
 
@@ -280,28 +281,39 @@ package body Adi.Widget.Html_View.Layout_Positioned is
                   Pixel_Type'Min (V, Declared_Px (C, Max_S, Of_Size, Style)));
             end Clamped;
 
+            Is_Table : constant Boolean := Style.Display in Table | Inline_Table;
             W, H, Box_X, Box_Y : Pixel_Type;
             Bottom, Extent     : Pixel_Type;
+            Min_C, Max_C       : Pixel_Type := 0.0;
             Mark : constant Ada.Containers.Count_Type := Result.Items.Length;
          begin
             Copy_Node (Self, E.Element, N);
             W := Declared_Px (C, Style.Width, CB.Width, Style);
+            --  A table is measured whatever its width: none is narrower
+            --  than its content (CSS 2.1 17.5.2.2).
+            if Is_Table then
+               Table_Content_Widths
+                 (C, N, E.Element, E.Parent_Style, M, CB.Width, Min_C, Max_C);
+            elsif W = None and then (L = None or else R = None) then
+               Content_Widths (C, N, Src, E.Parent_Style, M, CB.Width, Min_C, Max_C);
+            end if;
             if W = None then
                if L /= None and then R /= None then
                   W := Pixel_Type'Max (0.0, CB.Width - L - R - M.Left - M.Right);
                else
                   declare
-                     Min_C, Max_C : Pixel_Type;
                      Room : constant Pixel_Type := Pixel_Type'Max
                        (0.0, CB.Width - (if L = None then 0.0 else L)
                              - (if R = None then 0.0 else R) - M.Left - M.Right);
                   begin
-                     Content_Widths (C, N, Src, E.Parent_Style, M, CB.Width, Min_C, Max_C);
                      W := Pixel_Type'Min (Max_C, Pixel_Type'Max (Min_C, Room));
                   end;
                end if;
             end if;
             W := Clamped (W, Style.Min_Width, Style.Max_Width, CB.Width);
+            if Is_Table then
+               W := Pixel_Type'Max (W, Min_C);
+            end if;
 
             H := Declared_Px (C, Style.Height, CB.Height, Style);
             if H = None and then T /= None and then B /= None then

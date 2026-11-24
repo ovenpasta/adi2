@@ -578,6 +578,9 @@ private package Adi.Widget.Html_View.Layout_Types is
       Max_C       : Pixel_Type := 0.0;
       Decl_W      : Pixel_Type := Pixel_Type'Last;
       Decl_H      : Pixel_Type := Pixel_Type'Last;
+      --  The narrowest it can be whatever its sizes say: a table's
+      --  content minimum, else 0.
+      Least_W     : Pixel_Type := 0.0;
    end record;
 
    type Item_Measure_Array is array (Positive range <>) of Item_Measure;

@@ -1,0 +1,24 @@
+<style>
+  table { border: 1px solid #888888; background-color: #eef2f6; }
+  td { border: 1px solid #bbbbbb; padding: 2px 4px; }
+  .nw { white-space: nowrap; }
+  .frame { width: 300px; background-color: #f8f0e0; overflow: hidden; }
+</style>
+<p>A declared width below the content's minimum:</p>
+<table style="width: 100px"><tr><td class="nw">a long unbreakable cell text</td></tr></table>
+<p>Above it:</p>
+<table style="width: 280px"><tr><td class="nw">short text</td><td>wraps when it must</td></tr></table>
+<p>max-width below it, and a percentage below it:</p>
+<table style="max-width: 60px"><tr><td class="nw">kept on one line</td></tr></table>
+<table style="width: 5%"><tr><td>unbreakableword</td><td>another</td></tr></table>
+<div class="frame">
+  <table style="float: right; width: 80px"><tr><td class="nw">a floated table's line</td></tr></table>
+  <p>Text beside a right float whose declared width is less than its content's.</p>
+</div>
+<p>Inline: <table style="display: inline-table; width: 40px"><tr><td class="nw">inline table</td></tr></table> after it.</p>
+<div style="position: relative; height: 40px">
+  <table style="position: absolute; right: 0; top: 0; width: 50px"><tr><td class="nw">positioned table</td></tr></table>
+</div>
+<div style="display: flex"><table style="width: 50px"><tr><td class="nw">a flex item table</td></tr></table><div>beside</div></div>
+<div style="display: grid; grid-template-columns: 60px 1fr"><table><tr><td class="nw">a grid item table</td></tr></table><div>next</div></div>
+<div style="display: table; width: 40px; border: 1px solid #888888">unbreakablewordinatablebox</div>

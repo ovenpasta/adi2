@@ -94,8 +94,9 @@ private package Adi.Widget.Html_View.Layout_Boxes is
    --  False when none of them applies and the block fills Avail less
    --  its margins. Percentages and auto margins drop out of intrinsic
    --  measuring.
-   --  Fit_Min and Fit_Max, when not negative, are the content's widths
-   --  an auto-width box shrinks to, as a table's does.
+   --  Fit_Min and Fit_Max, when not negative, are a table's content
+   --  widths: an auto width shrinks to them, and no width, min-width or
+   --  max-width makes it narrower than Fit_Min.
    --  Claim is the border-box width the box reaches whatever its
    --  content, negative for none: W when Set. Cap is the most of it
    --  a min- or max-content measure sees, Pixel_Type'Last for no

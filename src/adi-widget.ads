@@ -101,6 +101,8 @@ package Adi.Widget is
       Indicator_Part,   --  Checkbox check, radio dot, toggle indicator
       Scroll_Part,      --  Scrollbar track
       Knob_Part,        --  Scrollbar thumb, slider handle
+      Scroll_X_Part,    --  Horizontal scrollbar track
+      Knob_X_Part,      --  Horizontal scrollbar thumb
       Selected_Part,    --  Selected item highlight
       Items_Part,       --  Container for list/menu items
       Cursor_Part,      --  Text cursor in input fields
@@ -224,6 +226,10 @@ package Adi.Widget is
    end record;
 
    type Part_Style_Array is array (Part_Kind) of Part_Style;
+
+   --  The parts of the shared scrollbars, down and across.
+   function Is_Scrollbar_Part (P : Part_Kind) return Boolean is
+     (P in Scroll_Part | Knob_Part | Scroll_X_Part | Knob_X_Part);
 
    Empty_Part_Styles : constant Part_Style_Array := [others => <>];
 
@@ -1114,6 +1120,12 @@ private
       Scroll_Velocity_Y   : Pixel_Type := 0.0;
       Scroll_Offset_X     : Pixel_Type := 0.0;
       Scroll_Velocity_X   : Pixel_Type := 0.0;
+      --  The bar across, as the one down
+      Scroll_X_Track_Geom : Rectangle := (0.0, 0.0, 0.0, 0.0);
+      Scroll_X_Knob_Geom  : Rectangle := (0.0, 0.0, 0.0, 0.0);
+      Scroll_X_Show_Bar   : Boolean := False;
+      Scroll_Dragging_X   : Boolean := False;
+      Scroll_Drag_Offset_X : Pixel_Type := 0.0;
       --  Horizontal extent: Scroll_Content_W from Scroll_Content_X, where
       --  the children begin relative to the content box's left edge
       --  (never positive).

@@ -239,6 +239,8 @@ SUPPORTED_PARTS: dict[str, str] = {
     "indicator": "Indicator_Part",
     "scroll": "Scroll_Part",
     "knob": "Knob_Part",
+    "scroll-x": "Scroll_X_Part",
+    "knob-x": "Knob_X_Part",
     "items": "Items_Part",
     "any": "Any_Part",
     "custom": "Custom_Part",

@@ -2684,6 +2684,8 @@ package body Adi.CSS_Parser is
       elsif V = "indicator" then P := Indicator_Part;
       elsif V = "scroll" then P := Scroll_Part;
       elsif V = "knob" then P := Knob_Part;
+      elsif V = "scroll-x" then P := Scroll_X_Part;
+      elsif V = "knob-x" then P := Knob_X_Part;
       elsif V = "items" then P := Items_Part;
       elsif V = "any" then P := Any_Part;
       elsif V = "custom" then P := Custom_Part;

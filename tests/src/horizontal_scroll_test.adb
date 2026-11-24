@@ -880,6 +880,170 @@ procedure Horizontal_Scroll_Test is
       Adi.Window.Destroy (Sc.Win);
    end Test_Finger_Across;
 
+   ---------------------------------------------------------------------------
+   --  The bar across.
+   ---------------------------------------------------------------------------
+
+   function Part (H : Widget_Handle; X, Y : Pixel_Type) return Part_Kind is
+     (Get_Part_At (H, X, Y));
+
+   procedure Test_Bar_Across is
+      S     : Widget_Handle := New_Box (Across);
+      Child : Widget_Handle := New_Box (Sized (800.0));
+      Bottom : constant Pixel_Type := 300.0;
+   begin
+      Section ("a bar across shows what there is to scroll to");
+      Add_Child (S, Child);
+      Lay_Out (S);
+      Assert (Part (S, 5.0, Bottom - 7.0) = Knob_X_Part,
+              "at the start its knob sits at the left of the bottom edge");
+      Assert (Part (S, 190.0, Bottom - 7.0) = Scroll_X_Part,
+              "and the track runs on to the right");
+      Assert (Part (S, 5.0, Bottom - 20.0) = Main_Part,
+              "it is a bar's thickness high");
+      Assert (Part (S, 195.0, 100.0) = Main_Part,
+              "there is no bar down: nothing to scroll down");
+      Set_Scroll_Offset_X (S, Get_Scroll_Max_Offset_X (S));
+      Assert (Part (S, 190.0, Bottom - 7.0) = Knob_X_Part
+                and then Part (S, 5.0, Bottom - 7.0) = Scroll_X_Part,
+              "at the end its knob sits at the right");
+      Assert (Part (S, 200.0 - 0.25 * 200.0 - 3.0, Bottom - 7.0)
+                = Scroll_X_Part
+                and then Part (S, 200.0 - 0.25 * 200.0 + 3.0,
+                               Bottom - 7.0) = Knob_X_Part,
+              "a quarter of the track long: a quarter of the content shows");
+
+      Remove_Child (S, Child);
+      Add_Child (S, New_Box (Sized (100.0)));
+      Lay_Out (S);
+      Assert (Part (S, 5.0, Bottom - 7.0) = Main_Part,
+              "under overflow-x auto, nothing to scroll to shows no bar");
+      Set_Part_Style (S, Main_Part,
+                      Style_Of .Overflow_X (Overflow_Scroll) .Build);
+      Lay_Out (S);
+      Assert (Part (S, 5.0, Bottom - 7.0) = Knob_X_Part,
+              "under scroll it shows anyway, its knob the whole track");
+      Destroy (Child);
+      Destroy (S);
+   end Test_Bar_Across;
+
+   --  Where both show, each stops short of the other.
+   procedure Test_Corner is
+      S : Widget_Handle :=
+        New_Box (Style_Of .Overflow_X (Overflow_Auto)
+                          .Overflow_Y (Overflow_Auto) .Build);
+      Child : constant Widget_Handle :=
+        New_Box (Style_Of .Width (Size (Px (800.0)))
+                          .Height (Size (Px (900.0)))
+                          .Min_Height (Size (Px (900.0))) .Build);
+   begin
+      Section ("both bars, and the corner between them");
+      Add_Child (S, Child);
+      Lay_Out (S);
+      Set_Scroll_Offset_X (S, Get_Scroll_Max_Offset_X (S));
+      Set_Scroll_Offset_Y (S, Get_Scroll_Max_Offset_Y (S));
+      Assert (Is_Scrollbar_Part (Part (S, 193.0, 250.0)),
+              "the bar down runs along the right");
+      Assert (Is_Scrollbar_Part (Part (S, 150.0, 293.0)),
+              "the bar across along the bottom");
+      Assert (Part (S, 193.0, 293.0) = Main_Part,
+              "the corner where they would meet is neither's");
+      Destroy (S);
+   end Test_Corner;
+
+   procedure Test_Bar_Down_Sits_Left_RTL is
+      S : Widget_Handle :=
+        New_Box (Style_Of .Overflow_Y (Overflow_Auto)
+                          .Direction (Dir_RTL) .Build);
+   begin
+      Section ("right to left, the bar down sits at the left");
+      Add_Child (S, New_Box (Style_Of .Height (Size (Px (900.0)))
+                                      .Min_Height (Size (Px (900.0))) .Build));
+      Lay_Out (S);
+      Assert (Part (S, 7.0, 10.0) = Knob_Part, "its knob at the top left");
+      Assert (Part (S, 193.0, 10.0) = Main_Part, "nothing at the right");
+      Destroy (S);
+   end Test_Bar_Down_Sits_Left_RTL;
+
+   procedure Test_Track_And_Knob is
+      S     : Widget_Handle := New_Box (Across);
+      Child : constant Widget_Handle := New_Box (Sized (800.0));
+      Bottom : constant Pixel_Type := 300.0;
+      Ok    : Boolean;
+   begin
+      Section ("the track pages, the knob drags");
+      Set_Scroll_Inertia_Enabled (False);
+      Add_Child (S, Child);
+      Lay_Out (S);
+      declare
+         R : constant Widget_Ref := Borrow (S);
+      begin
+         Ok := Handle_Scroll_Mouse_Down (R.Ptr.all, 150.0, Bottom - 7.0,
+                                         Left_Button);
+         Handle_Scroll_Mouse_Up (R.Ptr.all, Left_Button);
+      end;
+      Assert (Ok, "a press on the track is the bar's");
+      Assert_Close (Get_Scroll_Offset_X (S), 0.9 * Viewport,
+                    "and pages right by 90% of the viewport");
+
+      Set_Scroll_Offset_X (S, 0.0);
+      declare
+         R : constant Widget_Ref := Borrow (S);
+      begin
+         Ok := Handle_Scroll_Mouse_Down (R.Ptr.all, 10.0, Bottom - 7.0,
+                                         Left_Button);
+         Handle_Scroll_Mouse_Move (R.Ptr.all, 10.0 + 50.0, Bottom - 30.0);
+         Handle_Scroll_Mouse_Up (R.Ptr.all, Left_Button);
+      end;
+      --  The track is 200 long and the knob 50, leaving 150 of travel
+      --  for 600 of offset.
+      Assert_Close (Get_Scroll_Offset_X (S), 50.0 * 600.0 / 150.0,
+                    "dragging the knob moves the content in proportion");
+      Destroy (S);
+   end Test_Track_And_Knob;
+
+   --  A sheet written for the bar down styles both; one naming the bar
+   --  across styles it alone.
+   procedure Test_Bar_Style is
+      S     : Widget_Handle := New_Box (Across);
+      Child : constant Widget_Handle := New_Box (Sized (800.0));
+      Bottom : constant Pixel_Type := 300.0;
+   begin
+      Section ("the bar across takes the bar down's style, turned");
+      Set_Part_Style (S, Scroll_Part,
+                      Style_Of .Width (Size (Px (16.0))) .Build);
+      Add_Child (S, Child);
+      Lay_Out (S);
+      Assert (Is_Scrollbar_Part (Part (S, 100.0, Bottom - 16.0))
+                and then not Is_Scrollbar_Part (Part (S, 100.0, Bottom - 20.0)),
+              "::scroll's width is the bar across's height");
+      Set_Part_Style (S, Scroll_X_Part,
+                      Style_Of .Height (Size (Px (6.0))) .Build);
+      Lay_Out (S);
+      Assert (Is_Scrollbar_Part (Part (S, 100.0, Bottom - 4.0))
+                and then not Is_Scrollbar_Part (Part (S, 100.0, Bottom - 10.0)),
+              "::scroll-x's own height wins");
+      Destroy (S);
+   end Test_Bar_Style;
+
+   --  Through the window: the knob across is grabbed where it is drawn.
+   procedure Test_Drag_Through_Window is
+      Sc : Scene := Open_Scene (Strip_Across);
+      Knob_Y : Pixel_Type;
+   begin
+      Section ("the knob across drags through the window");
+      Set_Scroll_Inertia_Enabled (False);
+      Knob_Y := Adi.Window.Geometry_In_Window (Sc.Strip).Y + 80.0 - 7.0;
+      Adi.Window.On_Mouse_Down (Sc.Win, 10.0, Knob_Y, Left_Button, 1);
+      Adi.Window.On_Mouse_Move (Sc.Win, 40.0, Knob_Y);
+      Adi.Window.On_Mouse_Up (Sc.Win, 40.0, Knob_Y, Left_Button);
+      Assert (Get_Scroll_Offset_X (Sc.Strip) > 0.0,
+              "dragged right, the strip scrolls right");
+      Assert (Test_Mouse_Probe.Down_Count (Sc.First) = 0,
+              "and the probe under the bar hears nothing");
+      Adi.Window.Destroy (Sc.Win);
+   end Test_Drag_Through_Window;
+
    --  A wheel's remainder is what an offset could not take, not what its
    --  rounding leaves: a notch an inner scroller takes whole, from a
    --  fractional offset, moves nothing around it.
@@ -939,6 +1103,31 @@ procedure Horizontal_Scroll_Test is
       Adi.Window.Destroy (Sc.Win);
    end Test_Finger_Lock_Falls_Through;
 
+   --  Each part of the bar across reads its style its own way: styling
+   --  only the track leaves the knob taking ::knob, turned.
+   procedure Test_Bar_Style_Per_Part is
+      S     : Widget_Handle := New_Box (Across);
+      Child : constant Widget_Handle := New_Box (Sized (800.0));
+      Bottom : constant Pixel_Type := 300.0;
+   begin
+      Section ("the track and the knob across turn each on their own");
+      Set_Part_Style (S, Scroll_X_Part,
+                      Style_Of .Height (Size (Px (20.0))) .Build);
+      Set_Part_Style (S, Knob_Part,
+                      Style_Of .Width (Size (Px (8.0)))
+                               .Min_Height (Size (Px (120.0))) .Build);
+      Add_Child (S, Child);
+      Lay_Out (S);
+      Assert (Part (S, 5.0, Bottom - 10.0) = Knob_X_Part
+                and then Part (S, 5.0, Bottom - 16.0) = Scroll_X_Part,
+              "::knob's width is the knob across's thickness, 8 of the "
+              & "track's 20");
+      Assert (Part (S, 115.0, Bottom - 10.0) = Knob_X_Part
+                and then Part (S, 125.0, Bottom - 10.0) = Scroll_X_Part,
+              "and its min-height the knob's least length, 120");
+      Destroy (S);
+   end Test_Bar_Style_Per_Part;
+
    procedure Init_Fonts is
       Font : constant String := "vendor/open-sans/static/OpenSans-Regular.ttf";
       Ok   : Adi.SDL.C_bool;
@@ -985,6 +1174,13 @@ begin
    Test_Finger_Across;
    Test_Wheel_Remainder_Rounding;
    Test_Finger_Lock_Falls_Through;
+   Test_Bar_Across;
+   Test_Corner;
+   Test_Bar_Down_Sits_Left_RTL;
+   Test_Track_And_Knob;
+   Test_Bar_Style;
+   Test_Bar_Style_Per_Part;
+   Test_Drag_Through_Window;
 
    Finish;
 end Horizontal_Scroll_Test;

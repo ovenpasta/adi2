@@ -3300,7 +3300,7 @@ def assert_state_rule_limit(groups: dict[str, WidgetStyleGroup]) -> None:
             if count > MAX_STYLE_RULES:
                 part = (
                     "" if part_kind == "Main_Part"
-                    else f"::{part_label(part_kind).lower()}"
+                    else f"::{part_css_name(part_kind)}"
                 )
                 raise StyleRuleLimitError(
                     f"{group.selector_type} '{group.name}'{part} has "
@@ -4883,6 +4883,14 @@ def part_label(part_kind: str) -> str:
     return part_kind
 
 
+def part_css_name(part_kind: str) -> str:
+    """The name a stylesheet gives a Part_Kind, e.g. Scroll_X_Part -> scroll-x."""
+    for css_name, kind in SUPPORTED_PARTS.items():
+        if kind == part_kind:
+            return css_name
+    return part_label(part_kind).lower()
+
+
 def selector_label(selector_type: str) -> str:
     if selector_type == "id":
         return "Id"
@@ -5022,7 +5030,7 @@ def generate_style_declarations(groups: dict[str, WidgetStyleGroup],
         )
 
         for part_kind, part_group in part_items:
-            part_suffix = "" if part_kind == "Main_Part" else f"::{part_label(part_kind).lower()}"
+            part_suffix = "" if part_kind == "Main_Part" else f"::{part_css_name(part_kind)}"
             ws_name = widget_style_const_name(ada_name, group.selector_type, part_kind)
             where = f"{group.selector_type} '{widget_name}'{part_suffix}"
 
@@ -5216,7 +5224,7 @@ def generate_ada_package(
         )
 
         for part_kind, part_group in part_items:
-            part_suffix = "" if part_kind == "Main_Part" else f"::{part_label(part_kind).lower()}"
+            part_suffix = "" if part_kind == "Main_Part" else f"::{part_css_name(part_kind)}"
             widget_style_name = widget_style_const_name(
                 ada_name, group.selector_type, part_kind)
             where = f"{group.selector_type} '{widget_name}'{part_suffix}"

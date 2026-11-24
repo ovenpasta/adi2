@@ -409,14 +409,17 @@ package body Adi.Widget is
          K.Widget_States, K.Part_States,
          K.Main_Part_States, K.Font_Gen, K.Assigned));
 
-   type Scrollbar_Metrics is record
-      Width       : Pixel_Type := 10.0;
-      Before_Gap  : Pixel_Type := 6.0;
-      Inset_Top   : Pixel_Type := 2.0;
-      Inset_Right : Pixel_Type := 2.0;
-      Inset_Bot   : Pixel_Type := 2.0;
-      Knob_Width  : Pixel_Type := 10.0;
-      Min_Knob_H  : Pixel_Type := 24.0;
+   --  A bar's sizes along its own axes: its thickness across the track,
+   --  its insets at the track's two ends and at its outer edge (margin
+   --  and padding), and the knob's thickness and least length. A size the
+   --  sheet leaves unsaid keeps its default here.
+   type Bar_Metrics is record
+      Thickness      : Pixel_Type := 10.0;
+      Inset_Start    : Pixel_Type := 0.0;
+      Inset_End      : Pixel_Type := 0.0;
+      Inset_Outer    : Pixel_Type := 0.0;
+      Knob_Thickness : Pixel_Type := 10.0;
+      Min_Knob       : Pixel_Type := 24.0;
    end record;
 
    function Point_In_Rect (R : Rectangle; X, Y : Pixel_Type) return Boolean;
@@ -804,11 +807,19 @@ package body Adi.Widget is
    --  Widget State Management
    ---------------------------------------------------------------------------
 
+   --  A bar across the sheet says nothing of takes the bar down's style,
+   --  so a sheet written for one bar styles both.
    function Effective_Part_Handle
      (W : Widget'Class;
       P : Part_Kind) return Widget_Style
    is
    begin
+      if P in Scroll_X_Part | Knob_X_Part
+        and then W.Part_Styles (P).Style = Empty_Widget_Style
+      then
+         return Effective_Part_Handle
+           (W, (if P = Scroll_X_Part then Scroll_Part else Knob_Part));
+      end if;
       if W.Part_Styles (P).Style = Empty_Widget_Style
         and then P /= Any_Part
         and then W.Part_Styles (Any_Part).Style /= Empty_Widget_Style
@@ -1203,7 +1214,7 @@ package body Adi.Widget is
                --  only a tick puts them down again. The rest is a
                --  pointer crossing a boundary the sheet is silent on.
                if Active and then S = State_Pressed
-                 and then P in Scroll_Part | Knob_Part
+                 and then Is_Scrollbar_Part (P)
                then
                   Request_Tick (W);
                end if;
@@ -2059,6 +2070,25 @@ package body Adi.Widget is
    function Get_Part_At (W : Widget'Class;
                          X, Y : Pixel_Type) return Part_Kind is
    begin
+      if W.Scroll_X_Show_Bar then
+         declare
+            Scroll_Style : Resolved_Style renames
+              Ref (Get_Resolved_Part_Handle (W, Scroll_X_Part)).all;
+            Knob_Style   : Resolved_Style renames
+              Ref (Get_Resolved_Part_Handle (W, Knob_X_Part)).all;
+         begin
+            if Item_Is_Rendered (Knob_Style)
+              and then Point_In_Rect (W.Scroll_X_Knob_Geom, X, Y)
+            then
+               return Knob_X_Part;
+            elsif Item_Is_Rendered (Scroll_Style)
+              and then Point_In_Rect (W.Scroll_X_Track_Geom, X, Y)
+            then
+               return Scroll_X_Part;
+            end if;
+         end;
+      end if;
+
       if W.Scroll_Show_Bar then
          declare
             --  A hit test runs on every pointer move over a widget
@@ -2643,6 +2673,7 @@ package body Adi.Widget is
       W.Scroll_Offset_X := Offset;
       Clamp_Scroll_Offset_X (W);
       if W.Scroll_Offset_X /= Old then
+         Update_Scrollbar_Geometry (W);
          Mark_Render_Dirty (W);
          Emit_Scroll_Changed (W);
       end if;
@@ -2685,121 +2716,243 @@ package body Adi.Widget is
    function Get_Scroll_Max_Offset_X (H : Widget_Handle) return Pixel_Type
      renames Get_Scroll_Max_Offset_X_W;
 
-   function Resolve_Scrollbar_Metrics (W : Widget'Class) return Scrollbar_Metrics is
-      Content        : constant Rectangle := Get_Content_Box (W);
-      Scroll_Style   : Resolved_Style renames
-        Ref (Get_Resolved_Part_Handle (W, Scroll_Part)).all;
-      Knob_Style     : Resolved_Style renames
-        Ref (Get_Resolved_Part_Handle (W, Knob_Part)).all;
-      Scroll_Margin  : constant Edge_Pixels := Get_Margin_Px (Scroll_Style);
-      Scroll_Padding : constant Edge_Pixels := Get_Padding_Px (Scroll_Style);
-      Result         : Scrollbar_Metrics;
-      W_Px           : Pixel_Type;
-      Knob_W_Px      : Pixel_Type;
-      Min_H_Px       : Pixel_Type;
+   --  The bar down reads its thickness from width and its knob's least
+   --  length from min-height (or height); the bar across from height and
+   --  min-width (or width). Down, the insets are the top and bottom edges
+   --  and, at the outer edge, the right one, or the left right to left;
+   --  across, the left and right edges and the bottom. A part of the bar
+   --  across the sheet does not style takes its counterpart down's style
+   --  and reads it as the bar down does, turned a quarter; track and knob
+   --  each on their own.
+   function Resolve_Bar_Metrics
+     (W : Widget'Class; Across : Boolean) return Bar_Metrics
+   is
+      Content      : constant Rectangle := Get_Content_Box (W);
+      Scroll_Style : Resolved_Style renames
+        Ref (Get_Resolved_Part_Handle
+               (W, (if Across then Scroll_X_Part else Scroll_Part))).all;
+      Knob_Style   : Resolved_Style renames
+        Ref (Get_Resolved_Part_Handle
+               (W, (if Across then Knob_X_Part else Knob_Part))).all;
+      --  Each part read as written for a bar across, or as a bar down:
+      --  down, and across where the part takes the bar down's style.
+      As_Across : constant Boolean :=
+        Across
+        and then W.Part_Styles (Scroll_X_Part).Style /= Empty_Widget_Style;
+      Knob_As_Across : constant Boolean :=
+        Across
+        and then W.Part_Styles (Knob_X_Part).Style /= Empty_Widget_Style;
+      Cross_Len : constant Pixel_Type :=
+        (if Across then Content.Height else Content.Width);
+      Along_Len : constant Pixel_Type :=
+        (if Across then Content.Width else Content.Height);
+      Margin  : constant Edge_Pixels := Get_Margin_Px (Scroll_Style);
+      Padding : constant Edge_Pixels := Get_Padding_Px (Scroll_Style);
+      Result  : Bar_Metrics;
+
+      type Side is (Left_Side, Top_Side, Right_Side, Bottom_Side);
+      function Inset (S : Side) return Pixel_Type is
+        (Pixel_Type'Max
+           (0.0,
+            (case S is
+               when Left_Side   => Margin.Left + Padding.Left,
+               when Top_Side    => Margin.Top + Padding.Top,
+               when Right_Side  => Margin.Right + Padding.Right,
+               when Bottom_Side => Margin.Bottom + Padding.Bottom)));
+
+      function Px (S : Size_Value; Of_Len : Pixel_Type) return Pixel_Type is
+        (Size_To_Px (S, Container_Size => Of_Len));
+
+      --  Bar and knob thickness, and the knob's least length, as the
+      --  sheet gives them for the way it is read.
+      Bar_Size  : constant Size_Value :=
+        (if As_Across then Scroll_Style.Height else Scroll_Style.Width);
+      Knob_Size : constant Size_Value :=
+        (if Knob_As_Across then Knob_Style.Height else Knob_Style.Width);
+      Thick   : Pixel_Type := Px (Bar_Size, Cross_Len);
+      Min_Len : Pixel_Type :=
+        Px ((if Knob_As_Across then Knob_Style.Min_Width
+             else Knob_Style.Min_Height),
+            Along_Len);
+      Knob_Thick : Pixel_Type;
    begin
-      W_Px := Size_To_Px (Scroll_Style.Width, Container_Size => Content.Width);
-      if W_Px <= 0.0 then
-         W_Px := Size_To_Px (Knob_Style.Width, Container_Size => Content.Width);
+      if Min_Len <= 0.0 then
+         Min_Len :=
+           Px ((if Knob_As_Across then Knob_Style.Width
+                else Knob_Style.Height),
+               Along_Len);
       end if;
-      if W_Px > 0.0 then
-         Result.Width := W_Px;
-      end if;
-
-      Result.Before_Gap :=
-        Pixel_Type'Max (0.0, Scroll_Margin.Left + Scroll_Padding.Left);
-      Result.Inset_Top :=
-        Pixel_Type'Max (0.0, Scroll_Margin.Top + Scroll_Padding.Top);
-      Result.Inset_Right :=
-        Pixel_Type'Max (0.0, Scroll_Margin.Right + Scroll_Padding.Right);
-      Result.Inset_Bot :=
-        Pixel_Type'Max (0.0, Scroll_Margin.Bottom + Scroll_Padding.Bottom);
-
-      Knob_W_Px := Size_To_Px (Knob_Style.Width, Container_Size => Result.Width);
-      if Knob_W_Px > 0.0 then
-         Result.Knob_Width := Knob_W_Px;
+      if As_Across then
+         Result.Inset_Start := Inset (Left_Side);
+         Result.Inset_End   := Inset (Right_Side);
+         Result.Inset_Outer := Inset (Bottom_Side);
       else
-         Result.Knob_Width := Result.Width;
+         Result.Inset_Start := Inset (Top_Side);
+         Result.Inset_End   := Inset (Bottom_Side);
+         Result.Inset_Outer :=
+           Inset (if not Across and then Is_RTL (W) then Left_Side
+                  else Right_Side);
       end if;
 
-      Min_H_Px := Size_To_Px (Knob_Style.Min_Height, Container_Size => Content.Height);
-      if Min_H_Px <= 0.0 then
-         Min_H_Px := Size_To_Px (Knob_Style.Height, Container_Size => Content.Height);
+      if Thick <= 0.0 then
+         Thick := Px (Knob_Size, Cross_Len);
       end if;
-      if Min_H_Px > 0.0 then
-         Result.Min_Knob_H := Min_H_Px;
+      if Thick > 0.0 then
+         Result.Thickness := Thick;
       end if;
-
+      Knob_Thick := Px (Knob_Size, Result.Thickness);
+      Result.Knob_Thickness :=
+        (if Knob_Thick > 0.0 then Knob_Thick else Result.Thickness);
+      if Min_Len > 0.0 then
+         Result.Min_Knob := Min_Len;
+      end if;
       return Result;
-   end Resolve_Scrollbar_Metrics;
+   end Resolve_Bar_Metrics;
 
+   --  Whether a bar shows on the axis: always under overflow scroll, while
+   --  there is something to scroll to under auto or a flag alone.
+   function Wants_Bar (W : Widget'Class; Across : Boolean) return Boolean is
+      Style : Resolved_Style renames
+        Ref (Get_Resolved_Part_Handle (W, Main_Part)).all;
+   begin
+      if Across then
+         return Is_Scroll_Enabled_X (W)
+           and then (Style.Overflow_X = Overflow_Scroll
+                     or else Get_Scroll_Max_Offset_X (W)
+                               > Get_Scroll_Min_Offset_X (W));
+      else
+         return Is_Scroll_Enabled_Y (W)
+           and then (Style.Overflow_Y = Overflow_Scroll
+                     or else Get_Scroll_Max_Offset_Y (W) > 0.0);
+      end if;
+   end Wants_Bar;
+
+   --  Both bars overlay the content box: down at its inline end (the
+   --  left right to left, as Blink and Gecko place it), across at its
+   --  bottom. Where both show, each stops short of the other's band and
+   --  the corner between them is left empty.
    procedure Update_Scrollbar_Geometry (W : in out Widget'Class) is
-      Content    : constant Rectangle := Get_Content_Box (W);
-      Max_Offset : constant Pixel_Type := Get_Scroll_Max_Offset_Y (W);
-      Metrics    : constant Scrollbar_Metrics := Resolve_Scrollbar_Metrics (W);
-      Ratio      : Float;
-      Knob_H     : Pixel_Type;
-      Knob_Y     : Pixel_Type;
-      Track_H    : Pixel_Type;
-      Want_Bar   : Boolean := False;
+      Content : constant Rectangle := Get_Content_Box (W);
+      Want_Y  : Boolean := False;
+      Want_X  : Boolean := False;
+      MY, MX  : Bar_Metrics;
+      Band_Y  : Pixel_Type := 0.0;
+      Band_X  : Pixel_Type := 0.0;
+      RTL     : Boolean := False;
+
+      --  A knob along a track of Track_Len: at least Min_Len, as long as
+      --  the share of the content showing, placed by where the offset
+      --  stands in its range.
+      procedure Knob_Along
+        (Track_Len, Min_Len, Share, Position : Pixel_Type;
+         Length, Start : out Pixel_Type) is
+      begin
+         Length := Pixel_Type'Min
+           (Track_Len, Pixel_Type'Max (Min_Len, Track_Len * Share));
+         Start := (Track_Len - Length) * Position;
+      end Knob_Along;
    begin
       W.Scroll_Track_Geom := (0.0, 0.0, 0.0, 0.0);
       W.Scroll_Knob_Geom := (0.0, 0.0, 0.0, 0.0);
       W.Scroll_Show_Bar := False;
+      W.Scroll_X_Track_Geom := (0.0, 0.0, 0.0, 0.0);
+      W.Scroll_X_Knob_Geom := (0.0, 0.0, 0.0, 0.0);
+      W.Scroll_X_Show_Bar := False;
 
-      if not Is_Scroll_Enabled_Y (W) or else not Has_Visible_Area (Content) then
+      if not Has_Visible_Area (Content) then
          return;
       end if;
-
-      if Supports_Scrollbar (W) then
-         case Ref (Get_Resolved_Part_Handle (W, Main_Part)).Overflow_Y is
-            when Overflow_Scroll =>
-               Want_Bar := True;
-            when Overflow_Auto =>
-               Want_Bar := Max_Offset > 0.0;
-            when others =>
-               Want_Bar := False;
-         end case;
-      else
-         Want_Bar := Max_Offset > 0.0;
-      end if;
-
-      if not Want_Bar then
+      Want_Y := Wants_Bar (W, Across => False);
+      Want_X := Wants_Bar (W, Across => True);
+      if not Want_Y and then not Want_X then
          return;
       end if;
-
-      Track_H :=
-        Pixel_Type'Max (0.0, Content.Height - Metrics.Inset_Top - Metrics.Inset_Bot);
-      if not Is_Visible_Px (Track_H) or else not Is_Visible_Px (Metrics.Width) then
-         return;
+      RTL := Is_RTL (W);
+      if Want_Y then
+         MY := Resolve_Bar_Metrics (W, Across => False);
+         Band_Y := MY.Thickness + MY.Inset_Outer;
+      end if;
+      if Want_X then
+         MX := Resolve_Bar_Metrics (W, Across => True);
+         Band_X := MX.Thickness + MX.Inset_Outer;
       end if;
 
-      W.Scroll_Track_Geom :=
-        (X      => Content.X + Content.Width - Metrics.Width - Metrics.Inset_Right,
-         Y      => Content.Y + Metrics.Inset_Top,
-         Width  => Metrics.Width,
-         Height => Track_H);
-
-      Ratio := Float'Min
-        (1.0,
-         Float (W.Scroll_Viewport_H
-                / Pixel_Type'Max (1.0, Get_Scroll_Content_Height (W))));
-      Knob_H := Pixel_Type'Max (Metrics.Min_Knob_H, Track_H * Pixel_Type (Ratio));
-      Knob_H := Pixel_Type'Min (Track_H, Knob_H);
-
-      if Max_Offset > 0.0 and then Track_H > Knob_H then
-         Knob_Y := W.Scroll_Track_Geom.Y + (W.Scroll_Offset_Y / Max_Offset) * (Track_H - Knob_H);
-      else
-         Knob_Y := W.Scroll_Track_Geom.Y;
+      if Want_Y then
+         declare
+            Track_H : constant Pixel_Type :=
+              Pixel_Type'Max
+                (0.0, Content.Height - MY.Inset_Start - MY.Inset_End - Band_X);
+            Max_Offset : constant Pixel_Type := Get_Scroll_Max_Offset_Y (W);
+            Knob_W : constant Pixel_Type :=
+              Pixel_Type'Min (MY.Thickness, MY.Knob_Thickness);
+            Knob_H, Knob_Y : Pixel_Type;
+         begin
+            if Is_Visible_Px (Track_H) and then Is_Visible_Px (MY.Thickness) then
+               W.Scroll_Track_Geom :=
+                 (X      => (if RTL then Content.X + MY.Inset_Outer
+                             else Content.X + Content.Width - MY.Thickness
+                                  - MY.Inset_Outer),
+                  Y      => Content.Y + MY.Inset_Start,
+                  Width  => MY.Thickness,
+                  Height => Track_H);
+               Knob_Along
+                 (Track_H, MY.Min_Knob,
+                  Pixel_Type'Min
+                    (1.0, W.Scroll_Viewport_H
+                          / Pixel_Type'Max (1.0, Get_Scroll_Content_Height (W))),
+                  (if Max_Offset > 0.0 then W.Scroll_Offset_Y / Max_Offset
+                   else 0.0),
+                  Knob_H, Knob_Y);
+               W.Scroll_Knob_Geom :=
+                 (X      => W.Scroll_Track_Geom.X
+                              + (MY.Thickness - Knob_W) / 2.0,
+                  Y      => W.Scroll_Track_Geom.Y + Knob_Y,
+                  Width  => Knob_W,
+                  Height => Knob_H);
+               W.Scroll_Show_Bar := True;
+            end if;
+         end;
       end if;
 
-      W.Scroll_Knob_Geom :=
-        (X      => W.Scroll_Track_Geom.X
-                     + (W.Scroll_Track_Geom.Width - Pixel_Type'Min (W.Scroll_Track_Geom.Width, Metrics.Knob_Width)) / 2.0,
-         Y      => Knob_Y,
-         Width  => Pixel_Type'Min (W.Scroll_Track_Geom.Width, Metrics.Knob_Width),
-         Height => Knob_H);
-      W.Scroll_Show_Bar := True;
+      if Want_X then
+         declare
+            Track_W : constant Pixel_Type :=
+              Pixel_Type'Max
+                (0.0, Content.Width - MX.Inset_Start - MX.Inset_End
+                        - (if W.Scroll_Show_Bar then Band_Y else 0.0));
+            Lo : constant Pixel_Type := Get_Scroll_Min_Offset_X (W);
+            Hi : constant Pixel_Type := Get_Scroll_Max_Offset_X (W);
+            Knob_H : constant Pixel_Type :=
+              Pixel_Type'Min (MX.Thickness, MX.Knob_Thickness);
+            Knob_W, Knob_X : Pixel_Type;
+         begin
+            if Is_Visible_Px (Track_W) and then Is_Visible_Px (MX.Thickness) then
+               W.Scroll_X_Track_Geom :=
+                 (X      => Content.X + MX.Inset_Start
+                              + (if RTL and then W.Scroll_Show_Bar
+                                 then Band_Y else 0.0),
+                  Y      => Content.Y + Content.Height - MX.Thickness
+                              - MX.Inset_Outer,
+                  Width  => Track_W,
+                  Height => MX.Thickness);
+               Knob_Along
+                 (Track_W, MX.Min_Knob,
+                  Pixel_Type'Min
+                    (1.0, W.Scroll_Viewport_W
+                          / Pixel_Type'Max (1.0, Get_Scroll_Content_Width (W))),
+                  (if Hi > Lo then (W.Scroll_Offset_X - Lo) / (Hi - Lo)
+                   else 0.0),
+                  Knob_W, Knob_X);
+               W.Scroll_X_Knob_Geom :=
+                 (X      => W.Scroll_X_Track_Geom.X + Knob_X,
+                  Y      => W.Scroll_X_Track_Geom.Y
+                              + (MX.Thickness - Knob_H) / 2.0,
+                  Width  => Knob_W,
+                  Height => Knob_H);
+               W.Scroll_X_Show_Bar := True;
+            end if;
+         end;
+      end if;
    end Update_Scrollbar_Geometry;
 
    --  How far across the boxes under W reach (CSS Overflow 3, 2.2): each
@@ -2877,6 +3030,9 @@ package body Adi.Widget is
       --  A box that grew, or stopped scrolling across, keeps no more of
       --  an offset than it can still show.
       Clamp_Scroll_Offset_X (W);
+      if Get_Scroll_Max_Offset_X (W) <= Get_Scroll_Min_Offset_X (W) then
+         W.Scroll_Dragging_X := False;
+      end if;
 
       Clamp_Scroll_Offset (W);
       Max_Offset := Get_Scroll_Max_Offset_Y (W);
@@ -3313,10 +3469,13 @@ package body Adi.Widget is
    --  style it resolves for neither. Tick_Animations asks it too.
    function Has_Scroll_Work (W : Widget'Class) return Boolean is
      (W.Scroll_Dragging
+      or else W.Scroll_Dragging_X
       or else W.Scroll_Velocity_Y /= 0.0
       or else W.Scroll_Velocity_X /= 0.0
       or else W.Part_States (Scroll_Part) (State_Pressed)
-      or else W.Part_States (Knob_Part) (State_Pressed));
+      or else W.Part_States (Knob_Part) (State_Pressed)
+      or else W.Part_States (Scroll_X_Part) (State_Pressed)
+      or else W.Part_States (Knob_X_Part) (State_Pressed));
 
    function Handle_Scroll_Mouse_Down
      (W      : in out Widget'Class;
@@ -3328,7 +3487,36 @@ package body Adi.Widget is
       Knob_Hit : Rectangle;
       Offset_Y : Pixel_Type;
    begin
-      if Button /= Left_Button or else not W.Scroll_Show_Bar then
+      if Button /= Left_Button then
+         return False;
+      end if;
+
+      --  Across, the same: the knob is grabbed, the track pages.
+      if W.Scroll_X_Show_Bar
+        and then Point_In_Rect (W.Scroll_X_Track_Geom, X, Y)
+      then
+         Knob_Hit :=
+           (X      => W.Scroll_X_Knob_Geom.X - Knob_Hit_Slop_Px,
+            Y      => W.Scroll_X_Knob_Geom.Y - Knob_Hit_Slop_Px,
+            Width  => W.Scroll_X_Knob_Geom.Width + 2.0 * Knob_Hit_Slop_Px,
+            Height => W.Scroll_X_Knob_Geom.Height + 2.0 * Knob_Hit_Slop_Px);
+         if Point_In_Rect (Knob_Hit, X, Y) then
+            W.Scroll_Dragging_X := True;
+            W.Scroll_Drag_Offset_X :=
+              Clamp (X - W.Scroll_X_Knob_Geom.X, 0.0,
+                     Pixel_Type'Max (0.0, W.Scroll_X_Knob_Geom.Width));
+            W.Scroll_Velocity_X := 0.0;
+         else
+            W.Scroll_Dragging_X := False;
+            Scroll_By_X
+              (W, (if X < W.Scroll_X_Knob_Geom.X then -0.9 else 0.9)
+                    * Content.Width);
+         end if;
+         Mark_Render_Dirty (W);
+         return True;
+      end if;
+
+      if not W.Scroll_Show_Bar then
          return False;
       end if;
 
@@ -3367,13 +3555,43 @@ package body Adi.Widget is
      (W    : in out Widget'Class;
       X, Y : Pixel_Type)
    is
-      pragma Unreferenced (X);
       Travel      : Pixel_Type;
       Top_Y       : Pixel_Type;
       Max_Offset  : Pixel_Type;
       Ratio       : Pixel_Type;
       Prev_Offset : Pixel_Type;
    begin
+      if W.Scroll_Dragging_X then
+         if not W.Scroll_X_Show_Bar then
+            W.Scroll_Dragging_X := False;
+            return;
+         end if;
+         declare
+            Lo : constant Pixel_Type := Get_Scroll_Min_Offset_X (W);
+            Hi : constant Pixel_Type := Get_Scroll_Max_Offset_X (W);
+            Left : Pixel_Type;
+         begin
+            Travel := Pixel_Type'Max
+              (0.0, W.Scroll_X_Track_Geom.Width - W.Scroll_X_Knob_Geom.Width);
+            if Travel <= 0.0 then
+               return;
+            end if;
+            Left := Clamp (X - W.Scroll_Drag_Offset_X,
+                           W.Scroll_X_Track_Geom.X,
+                           W.Scroll_X_Track_Geom.X + Travel);
+            Prev_Offset := W.Scroll_Offset_X;
+            Set_Scroll_Offset_X
+              (W, Lo + (Left - W.Scroll_X_Track_Geom.X) / Travel * (Hi - Lo));
+            W.Scroll_Velocity_X :=
+              (if Scroll_Inertia_Enabled
+               then Clamp ((W.Scroll_Offset_X - Prev_Offset)
+                             * Drag_Velocity_Scale,
+                           -Max_Scroll_Speed, Max_Scroll_Speed)
+               else 0.0);
+         end;
+         return;
+      end if;
+
       if not W.Scroll_Dragging then
          return;
       end if;
@@ -3411,8 +3629,11 @@ package body Adi.Widget is
       Button : Mouse_Button)
    is
    begin
-      if Button = Left_Button and then W.Scroll_Dragging then
+      if Button = Left_Button
+        and then (W.Scroll_Dragging or else W.Scroll_Dragging_X)
+      then
          W.Scroll_Dragging := False;
+         W.Scroll_Dragging_X := False;
          Mark_Render_Dirty (W);
       end if;
    end Handle_Scroll_Mouse_Up;
@@ -3521,9 +3742,24 @@ package body Adi.Widget is
          return;
       end if;
 
-      if W.Scroll_Velocity_X /= 0.0 then
+      --  Across: a drag the sheet no longer allows ends, momentum
+      --  coasts once the knob is let go, and the bar looks pressed
+      --  while either moves it fast.
+      if W.Scroll_Dragging_X and then not Is_Scroll_Enabled_X (W) then
+         W.Scroll_Dragging_X := False;
+      end if;
+      if W.Scroll_Velocity_X /= 0.0 and then not W.Scroll_Dragging_X then
          Coast_X (W, DT_Float);
       end if;
+      declare
+         Fast_X : constant Boolean :=
+           W.Scroll_Dragging_X
+           or else (Scroll_Inertia_Enabled
+                    and then abs W.Scroll_Velocity_X >= Launch_Threshold);
+      begin
+         Set_Part_State (W, Scroll_X_Part, State_Pressed, Fast_X);
+         Set_Part_State (W, Knob_X_Part, State_Pressed, Fast_X);
+      end;
 
       if not Is_Scroll_Enabled_Y (W) then
          if W.Scroll_Dragging or else W.Scroll_Velocity_Y /= 0.0 then
@@ -7265,22 +7501,30 @@ package body Adi.Widget is
      (W   : in out Widget'Class;
       Ctx : in out Render_Context)
    is
-      Renderer     : constant SDL_Renderer_Ptr := Get_Renderer (Ctx);
-      Scroll_Style : Resolved_Style renames
-        Ref (Get_Resolved_Part_Handle (W, Scroll_Part)).all;
-      Knob_Style   : Resolved_Style renames
-        Ref (Get_Resolved_Part_Handle (W, Knob_Part)).all;
-   begin
-      if Renderer = null or else not W.Scroll_Show_Bar then
-         return;
-      end if;
+      Renderer : constant SDL_Renderer_Ptr := Get_Renderer (Ctx);
 
       --  A scrollable widget inside another scrolled container moves
       --  with it; its scrollbar has to move too.
-      Render_Panel
-        (Renderer, In_Render_Space (W.Scroll_Track_Geom, Ctx), Scroll_Style);
-      Render_Panel
-        (Renderer, In_Render_Space (W.Scroll_Knob_Geom, Ctx), Knob_Style);
+      procedure Draw (Track, Knob : Rectangle; Track_P, Knob_P : Part_Kind) is
+      begin
+         Render_Panel
+           (Renderer, In_Render_Space (Track, Ctx),
+            Ref (Get_Resolved_Part_Handle (W, Track_P)).all);
+         Render_Panel
+           (Renderer, In_Render_Space (Knob, Ctx),
+            Ref (Get_Resolved_Part_Handle (W, Knob_P)).all);
+      end Draw;
+   begin
+      if Renderer = null then
+         return;
+      end if;
+      if W.Scroll_Show_Bar then
+         Draw (W.Scroll_Track_Geom, W.Scroll_Knob_Geom, Scroll_Part, Knob_Part);
+      end if;
+      if W.Scroll_X_Show_Bar then
+         Draw (W.Scroll_X_Track_Geom, W.Scroll_X_Knob_Geom,
+               Scroll_X_Part, Knob_X_Part);
+      end if;
    end Render_Shared_Scrollbar;
 
    procedure Render_Content (W    : in out Widget;

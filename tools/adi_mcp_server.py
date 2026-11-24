@@ -740,7 +740,7 @@ def css_values(id: int = 0, path: str = "", part: str = "main") -> str:
         id: Unique widget ID (takes precedence over path if non-zero).
         path: Dot-separated 1-based child indices (e.g. "1.2.3").
         part: Widget part name: main, label, icon, text, cursor, selected,
-              indicator, scroll, knob, items.
+              indicator, scroll, knob, scroll-x, knob-x, items.
 
     Returns JSON object with all resolved CSS property values.
     """

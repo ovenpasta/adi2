@@ -1026,6 +1026,8 @@ package body Adi.MCP is
       elsif LN = "indicator" then return Indicator_Part;
       elsif LN = "scroll" then return Scroll_Part;
       elsif LN = "knob" then return Knob_Part;
+      elsif LN = "scroll-x" then return Scroll_X_Part;
+      elsif LN = "knob-x" then return Knob_X_Part;
       elsif LN = "items" then return Items_Part;
       else return Main_Part;
       end if;

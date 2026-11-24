@@ -2289,8 +2289,8 @@ package body Adi.Window is
       --  ancestors, so the point is re-mapped per candidate rather than
       --  translated once for the whole walk.
       while Is_Valid (Node) loop
-         if Get_Part_At (Node, Mapped_X (Node, X, Y), Mapped_Y (Node, X, Y))
-              in Scroll_Part | Knob_Part
+         if Is_Scrollbar_Part
+              (Get_Part_At (Node, Mapped_X (Node, X, Y), Mapped_Y (Node, X, Y)))
          then
             return Node;
          end if;
@@ -2371,8 +2371,9 @@ package body Adi.Window is
    begin
       Set_Part_State (Target, P, Adi.Widget_Styles.State_Hovered, False);
       --  Knob sits on top of scroll track; clear both when leaving knob.
-      if P = Knob_Part then
-         Set_Part_State (Target, Scroll_Part,
+      if P in Knob_Part | Knob_X_Part then
+         Set_Part_State (Target, (if P = Knob_Part then Scroll_Part
+                                  else Scroll_X_Part),
                          Adi.Widget_Styles.State_Hovered, False);
       end if;
    end Clear_Hover_For_Part;
@@ -2383,8 +2384,9 @@ package body Adi.Window is
    begin
       Set_Part_State (Target, P, Adi.Widget_Styles.State_Hovered, True);
       --  Hovering knob should also visually highlight the track beneath it.
-      if P = Knob_Part then
-         Set_Part_State (Target, Scroll_Part,
+      if P in Knob_Part | Knob_X_Part then
+         Set_Part_State (Target, (if P = Knob_Part then Scroll_Part
+                                  else Scroll_X_Part),
                          Adi.Widget_Styles.State_Hovered, True);
       end if;
    end Set_Hover_For_Part;
@@ -2608,10 +2610,10 @@ procedure On_Mouse_Move (W : in out Window; X, Y : Pixel_Type) is
       --  Allow dragging scrollbar parts on non-clickable containers
       --  (e.g. a scrollable root panel).
       if not Is_Valid (Click_Target) and then Is_Valid (Scroll_Target) then
-         if Get_Part_At (Scroll_Target,
-                         Mapped_X (Scroll_Target, X, Y),
-                         Mapped_Y (Scroll_Target, X, Y))
-              in Scroll_Part | Knob_Part
+         if Is_Scrollbar_Part
+              (Get_Part_At (Scroll_Target,
+                            Mapped_X (Scroll_Target, X, Y),
+                            Mapped_Y (Scroll_Target, X, Y)))
          then
             Click_Target := Scroll_Target;
          end if;
@@ -2636,7 +2638,7 @@ procedure On_Mouse_Move (W : in out Window; X, Y : Pixel_Type) is
                             Adi.Widget_Styles.State_Pressed,
                             True);
             W.Pressed_Widget := Click_Target;
-            if W.Pressed_Part in Scroll_Part | Knob_Part then
+            if Is_Scrollbar_Part (W.Pressed_Part) then
                W.Scroll_Claimed :=
                  Handle_Scroll_Mouse_Down (Click_Target, CX, CY, Button);
                if not W.Scroll_Claimed then

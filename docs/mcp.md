@@ -183,6 +183,8 @@ The `css_values` tool accepts a `part` parameter:
 | `indicator` | Checkbox/radio/toggle indicator |
 | `scroll` | Scrollbar track |
 | `knob` | Scrollbar thumb |
+| `scroll-x` | Horizontal scrollbar track |
+| `knob-x` | Horizontal scrollbar thumb |
 | `items` | Container for list/menu items |
 
 ## Architecture

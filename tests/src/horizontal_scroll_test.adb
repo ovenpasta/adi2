@@ -10,10 +10,13 @@ with Adi.Widget;         use Adi.Widget;
 with Adi.Widget.Box;
 with Adi.Widget.Label;
 with Adi.Widget_Styles;  use Adi.Widget_Styles;
+with Adi.Window;
+with Test_Mouse_Probe;
 with Test_Support;       use Test_Support;
 
 --  A box scrolling across: its block lines span what its content needs,
---  and how far that content reaches is its scroll extent.
+--  how far that content reaches is its scroll extent, and an offset
+--  within it moves what is drawn and where a point lands.
 
 procedure Horizontal_Scroll_Test is
 
@@ -346,6 +349,353 @@ procedure Horizontal_Scroll_Test is
       Destroy (S);
    end Test_Extents_Leave_With_Children;
 
+   ---------------------------------------------------------------------------
+   --  The offset.
+   ---------------------------------------------------------------------------
+
+   procedure Test_Offset_Clamps is
+      S     : Widget_Handle := New_Box (Across);
+      Child : Widget_Handle := New_Box (Sized (800.0));
+   begin
+      Section ("the offset stays within what can be shown");
+      Add_Child (S, Child);
+      Lay_Out (S);
+      Assert_Close (Get_Scroll_Max_Offset_X (S), 600.0,
+                    "left to right it runs to the content past the viewport");
+      Assert_Close (Get_Scroll_Min_Offset_X (S), 0.0, "from zero");
+      Set_Scroll_Offset_X (S, 1_000.0);
+      Assert_Close (Get_Scroll_Offset_X (S), 600.0, "past the end it stops");
+      Set_Scroll_Offset_X (S, -50.0);
+      Assert_Close (Get_Scroll_Offset_X (S), 0.0,
+                    "and before the start, which cannot be scrolled to");
+
+      Set_Scroll_Offset_X (S, 450.0);
+      Set_Geometry (S, (0.0, 0.0, 500.0, 300.0));
+      Layout_Tree (S);
+      Assert_Close (Get_Scroll_Offset_X (S), 300.0,
+                    "a box that grows keeps no more than it can show");
+      Set_Geometry (S, (0.0, 0.0, 1_000.0, 300.0));
+      Layout_Tree (S);
+      Assert_Close (Get_Scroll_Offset_X (S), 0.0,
+                    "and none once everything fits");
+
+      Lay_Out (S);
+      Set_Scroll_Offset_X (S, 100.0);
+      Set_Part_Style (S, Main_Part,
+                      Style_Of .Overflow_X (Overflow_Hidden) .Build);
+      Layout_Tree (S);
+      Assert_Close (Get_Scroll_Max_Offset_X (S), 0.0,
+                    "a box that stops scrolling across has no range");
+      Assert_Close (Get_Scroll_Offset_X (S), 0.0, "and gives its offset up");
+
+      Set_Part_Style (S, Main_Part, Across);
+      Lay_Out (S);
+      Set_Scroll_Offset_X (S, 500.0);
+      Assert_Close (Get_Scroll_Offset_X (S), 500.0, "scrolled across again");
+      Remove_Child (S, Child);
+      Lay_Out (S);
+      Assert_Close (Get_Scroll_Max_Offset_X (S), 0.0,
+                    "a box whose child is gone has nothing to scroll across");
+      Assert_Close (Get_Scroll_Offset_X (S), 0.0, "and gives its offset up");
+      Destroy (Child);
+      Destroy (S);
+   end Test_Offset_Clamps;
+
+   procedure Test_Wheel_Across is
+      S     : Widget_Handle := New_Box (Across);
+      Child : constant Widget_Handle := New_Box (Sized (800.0));
+      Down  : Widget_Handle :=
+        New_Box (Style_Of .Overflow_Y (Overflow_Auto) .Build);
+      Wide  : constant Widget_Handle := New_Box (Sized (800.0));
+   begin
+      Section ("a wheel across");
+      Add_Child (S, Child);
+      Lay_Out (S);
+      declare
+         R : constant Widget_Ref := Borrow (S);
+      begin
+         Handle_Scroll_Mouse_Wheel (R.Ptr.all, 1.0, 0.0);
+      end;
+      Assert (Get_Scroll_Offset_X (S) > 0.0,
+              "a notch right scrolls right, by"
+              & Get_Scroll_Offset_X (S)'Image);
+      Assert_Close (Get_Scroll_Offset_Y (S), 0.0, "and not down");
+      declare
+         R : constant Widget_Ref := Borrow (S);
+      begin
+         Handle_Scroll_Mouse_Wheel (R.Ptr.all, -1.0, 0.0);
+      end;
+      Assert_Close (Get_Scroll_Offset_X (S), 0.0, "a notch left comes back");
+
+      Add_Child (Down, Wide);
+      Lay_Out (Down);
+      declare
+         R : constant Widget_Ref := Borrow (Down);
+      begin
+         Handle_Scroll_Mouse_Wheel (R.Ptr.all, 1.0, 0.0);
+      end;
+      Assert_Close (Get_Scroll_Offset_X (Down), 0.0,
+                    "a box scrolling only down does not move across");
+      Destroy (S);
+      Destroy (Down);
+   end Test_Wheel_Across;
+
+   procedure Test_Shifted_Wheel is
+      procedure Check (Shift : Boolean; DX, DY, Want_X, Want_Y : Pixel_Type;
+                       Message : String)
+      is
+         X : Pixel_Type := DX;
+         Y : Pixel_Type := DY;
+      begin
+         Adi.Window.Map_Shifted_Wheel (Shift, X, Y);
+         Assert (X = Want_X and then Y = Want_Y,
+                 Message & " (got" & X'Image & Y'Image & ")");
+      end Check;
+   begin
+      Section ("Shift turns a vertical wheel across");
+      Check (True, 0.0, -1.0, 1.0, 0.0, "a notch down with Shift is right");
+      Check (True, 0.0, 2.0, -2.0, 0.0, "two up with Shift are two left");
+      Check (False, 0.0, -1.0, 0.0, -1.0, "without Shift it stays down");
+      Check (True, 0.5, -1.0, 0.5, -1.0,
+             "a wheel already across is left alone");
+   end Test_Shifted_Wheel;
+
+   ---------------------------------------------------------------------------
+   --  Right to left the offset is negative and starts at zero.
+   ---------------------------------------------------------------------------
+
+   procedure Test_RTL_Start is
+      S     : Widget_Handle :=
+        New_Box (Style_Of .Overflow_X (Overflow_Auto)
+                          .Direction (Dir_RTL) .Build);
+      Child : constant Widget_Handle := New_Box (Sized (800.0));
+   begin
+      Section ("right to left, the start is zero and the end negative");
+      Add_Child (S, Child);
+      Lay_Out (S);
+      Assert_Close (Get_Geometry (Child).X, Viewport - 800.0,
+                    "the content runs past the left edge");
+      Assert_Close (Get_Scroll_Offset_X (S), 0.0,
+                    "the box starts at the inline start, its right edge");
+      Assert_Close (Get_Scroll_Min_Offset_X (S), -600.0,
+                    "it scrolls left as far as the content reaches");
+      Assert_Close (Get_Scroll_Max_Offset_X (S), 0.0, "and not right of it");
+      Set_Scroll_Offset_X (S, 100.0);
+      Assert_Close (Get_Scroll_Offset_X (S), 0.0,
+                    "right of the start is out of reach");
+      declare
+         R : constant Widget_Ref := Borrow (S);
+      begin
+         Handle_Scroll_Mouse_Wheel (R.Ptr.all, -1.0, 0.0);
+      end;
+      Assert (Get_Scroll_Offset_X (S) < 0.0, "a notch left scrolls left");
+      Set_Scroll_Offset_X (S, -1_000.0);
+      Assert_Close (Get_Scroll_Offset_X (S), -600.0, "up to the end");
+      Destroy (S);
+   end Test_RTL_Start;
+
+   ---------------------------------------------------------------------------
+   --  Through a window: hit testing and the wheel's targets.
+   ---------------------------------------------------------------------------
+
+   --  A page scrolling down holds a strip scrolling across, which holds
+   --  a row with a probe at each end and room between them.
+   type Scene is record
+      Win       : Adi.Window.Window_Handle;
+      Page      : Widget_Handle;
+      Strip     : Widget_Handle;
+      First     : Widget_Handle;
+      Last      : Widget_Handle;
+   end record;
+
+   Probe_Style : constant Widget_Style :=
+     Style_Of .Width (Size (Px (100.0))) .Height (Size (Px (60.0)))
+              .Flex_Shrink (0.0) .Build;
+
+   function Open_Scene (Strip_Style : Widget_Style) return Scene is
+      Result : Scene;
+      Root   : constant Widget_Handle :=
+        New_Box (Style_Of .Display (Flex) .Flex_Direction (Column) .Build);
+      Ends   : constant Widget_Handle :=
+        New_Box (Style_Of .Display (Flex) .Flex_Direction (Row)
+                          .Width (Size (Px (1_000.0)))
+                          .Height (Size (Px (60.0))) .Build);
+      Gap    : constant Widget_Handle :=
+        New_Box (Style_Of .Width (Size (Px (800.0))) .Flex_Shrink (0.0)
+                          .Build);
+      Tall   : constant Widget_Handle :=
+        New_Box (Style_Of .Height (Size (Px (600.0)))
+                          .Min_Height (Size (Px (600.0))) .Build);
+   begin
+      Result.Page :=
+        New_Box (Style_Of .Display (Flex) .Flex_Direction (Column)
+                          .Overflow_Y (Overflow_Auto)
+                          .Height (Size (Px (200.0)))
+                          .Min_Height (Size (Px (200.0))) .Build);
+      Result.Strip := New_Box (Strip_Style);
+      Result.First := Test_Mouse_Probe.Create_Handle;
+      Result.Last  := Test_Mouse_Probe.Create_Handle;
+      Set_Part_Style (Result.First, Main_Part, Probe_Style);
+      Set_Part_Style (Result.Last, Main_Part, Probe_Style);
+      Add_Child (Ends, Result.First);
+      Add_Child (Ends, Gap);
+      Add_Child (Ends, Result.Last);
+      Add_Child (Result.Strip, Ends);
+      Add_Child (Result.Page, Result.Strip);
+      Add_Child (Result.Page, Tall);
+      Add_Child (Root, Result.Page);
+      Result.Win := Adi.Window.Create_Window_Handle ("Across", (300.0, 300.0));
+      Adi.Window.Set_Enforce_Layout_Min_Size (Result.Win, False);
+      Adi.Window.Set_Root (Result.Win, Root);
+      Adi.Window.Render (Result.Win);
+      return Result;
+   end Open_Scene;
+
+   Strip_Across : constant Widget_Style :=
+     Style_Of .Overflow_X (Overflow_Auto)
+              .Height (Size (Px (80.0))) .Min_Height (Size (Px (80.0)))
+              .Build;
+
+   procedure Click (Win : Adi.Window.Window_Handle; X, Y : Pixel_Type) is
+   begin
+      Adi.Window.On_Mouse_Down (Win, X, Y, Left_Button, 1);
+      Adi.Window.On_Mouse_Up (Win, X, Y, Left_Button);
+   end Click;
+
+   procedure Test_Hit_At_An_Offset is
+      Sc     : Scene := Open_Scene (Strip_Across);
+      Offset : Pixel_Type;
+   begin
+      Section ("a point is mapped through the offset");
+      Set_Scroll_Offset_X (Sc.Strip, 1_000.0);
+      Adi.Window.Render (Sc.Win);
+      Offset := Get_Scroll_Offset_X (Sc.Strip);
+      Assert_Close (Offset, Get_Scroll_Max_Offset_X (Sc.Strip),
+                    "the strip scrolled to its end");
+      Assert (Offset > 600.0, "far enough that the last probe is in view");
+
+      Assert_Close
+        (Adi.Window.Geometry_In_Window (Sc.Last).X,
+         Get_Geometry (Sc.Last).X - Offset,
+         "the last probe is drawn left of where it was laid out");
+
+      Click (Sc.Win, 250.0, 30.0);
+      Assert (Test_Mouse_Probe.Down_Count (Sc.Last) = 1
+                and then Test_Mouse_Probe.Down_Count (Sc.First) = 0,
+              "a click where it is drawn reaches the last probe");
+      Assert_Close (Test_Mouse_Probe.Last_Down (Sc.Last).X, 250.0 + Offset,
+                    "at the point in its own layout space");
+
+      Set_Scroll_Offset_X (Sc.Strip, 0.0);
+      Adi.Window.Render (Sc.Win);
+      Click (Sc.Win, 50.0, 30.0);
+      Assert (Test_Mouse_Probe.Down_Count (Sc.First) = 1,
+              "back at the start the first probe answers");
+      Adi.Window.Destroy (Sc.Win);
+   end Test_Hit_At_An_Offset;
+
+   procedure Test_RTL_Hit is
+      Sc : Scene :=
+        Open_Scene (Style_Of .Overflow_X (Overflow_Auto)
+                             .Direction (Dir_RTL)
+                             .Height (Size (Px (80.0)))
+                             .Min_Height (Size (Px (80.0))) .Build);
+      Offset : Pixel_Type;
+   begin
+      Section ("right to left, a point is mapped through a negative offset");
+      Click (Sc.Win, 250.0, 30.0);
+      Assert (Test_Mouse_Probe.Down_Count (Sc.First) = 1,
+              "unscrolled, the row's start is at the right");
+      Set_Scroll_Offset_X (Sc.Strip, -1_000.0);
+      Adi.Window.Render (Sc.Win);
+      Offset := Get_Scroll_Offset_X (Sc.Strip);
+      Assert (Offset < -600.0, "the strip scrolled left to its end");
+      Click (Sc.Win, 50.0, 30.0);
+      Assert (Test_Mouse_Probe.Down_Count (Sc.Last) = 1,
+              "where the row ends, on the left, the last probe answers");
+      Assert_Close (Test_Mouse_Probe.Last_Down (Sc.Last).X, 50.0 + Offset,
+                    "at the point in its own layout space");
+      Adi.Window.Destroy (Sc.Win);
+   end Test_RTL_Hit;
+
+   --  Each axis goes to the nearest widget under the pointer scrolling
+   --  on it: the strip takes a wheel across, the page one down.
+   procedure Test_Wheel_Targets is
+      Sc : Scene := Open_Scene (Strip_Across);
+   begin
+      Section ("each axis goes to the nearest widget scrolling on it");
+      Adi.Window.On_Mouse_Wheel (Sc.Win, 150.0, 30.0, 0.0, -1.0);
+      Assert (Get_Scroll_Offset_Y (Sc.Page) > 0.0,
+              "a notch down over the strip scrolls the page");
+      Assert_Close (Get_Scroll_Offset_X (Sc.Strip), 0.0,
+                    "and does not move the strip");
+      Adi.Window.Render (Sc.Win);
+      declare
+         Page_Y : constant Pixel_Type := Get_Scroll_Offset_Y (Sc.Page);
+         --  Low in the strip, the part the page left in view.
+         Y      : constant Pixel_Type := 70.0;
+         Step   : Pixel_Type;
+      begin
+         --  The strip moved up with the page; aim where it is now.
+         Assert (Adi.Window.Geometry_In_Window (Sc.Strip).Y + Y > 0.0,
+                 "that part of the strip is still in view");
+         Adi.Window.On_Mouse_Wheel
+           (Sc.Win, 150.0,
+            Adi.Window.Geometry_In_Window (Sc.Strip).Y + Y, 1.0, 0.0);
+         Assert (Get_Scroll_Offset_X (Sc.Strip) > 0.0,
+                 "a notch right over it scrolls the strip");
+         Assert_Close (Get_Scroll_Offset_Y (Sc.Page), Page_Y,
+                       "and leaves the page where it was");
+         Step := Get_Scroll_Offset_X (Sc.Strip);
+         Adi.Window.On_Mouse_Wheel
+           (Sc.Win, 150.0,
+            Adi.Window.Geometry_In_Window (Sc.Strip).Y + Y, 1.0, -1.0);
+         Assert (Get_Scroll_Offset_Y (Sc.Page) > Page_Y,
+                 "a diagonal one moves the page down");
+         Assert (Get_Scroll_Offset_X (Sc.Strip) > Step,
+                 "and the strip across, both at once");
+      end;
+      Adi.Window.Destroy (Sc.Win);
+   end Test_Wheel_Targets;
+
+   --  A strip scrolling across inside another: the inner one takes the
+   --  wheel; one scrolling only down passes it to the outer.
+   procedure Test_Nested_Across is
+      Sc : Scene :=
+        Open_Scene (Style_Of .Overflow_X (Overflow_Auto)
+                             .Overflow_Y (Overflow_Auto)
+                             .Height (Size (Px (80.0)))
+                             .Min_Height (Size (Px (80.0))) .Build);
+   begin
+      Section ("nested, the inner one first");
+      Set_Part_Style
+        (Sc.Page, Main_Part,
+         Style_Of .Display (Flex) .Flex_Direction (Column)
+                  .Overflow_X (Overflow_Auto) .Overflow_Y (Overflow_Auto)
+                  .Height (Size (Px (200.0)))
+                  .Min_Height (Size (Px (200.0))) .Build);
+      Add_Child (Sc.Page, New_Box (Sized (900.0)));
+      Adi.Window.Render (Sc.Win);
+      Assert (Get_Scroll_Max_Offset_X (Sc.Page) > 0.0
+                and then Get_Scroll_Max_Offset_X (Sc.Strip) > 0.0,
+              "both scroll across");
+      Adi.Window.On_Mouse_Wheel (Sc.Win, 150.0, 30.0, 1.0, 0.0);
+      Assert (Get_Scroll_Offset_X (Sc.Strip) > 0.0
+                and then Get_Scroll_Offset_X (Sc.Page) = 0.0,
+              "the inner one takes a notch across");
+
+      Set_Part_Style
+        (Sc.Strip, Main_Part,
+         Style_Of .Overflow_Y (Overflow_Auto)
+                  .Height (Size (Px (80.0)))
+                  .Min_Height (Size (Px (80.0))) .Build);
+      Adi.Window.Render (Sc.Win);
+      Adi.Window.On_Mouse_Wheel (Sc.Win, 150.0, 30.0, 1.0, 0.0);
+      Assert (Get_Scroll_Offset_X (Sc.Page) > 0.0,
+              "one scrolling only down passes it to the outer");
+      Adi.Window.Destroy (Sc.Win);
+   end Test_Nested_Across;
+
    procedure Init_Fonts is
       Font : constant String := "vendor/open-sans/static/OpenSans-Regular.ttf";
       Ok   : Adi.SDL.C_bool;
@@ -378,6 +728,14 @@ begin
    Test_RTL_Line;
    Test_RTL_Declared_Width_Sits_Right;
    Test_Extents_Leave_With_Children;
+   Test_Offset_Clamps;
+   Test_Wheel_Across;
+   Test_Shifted_Wheel;
+   Test_RTL_Start;
+   Test_Hit_At_An_Offset;
+   Test_RTL_Hit;
+   Test_Wheel_Targets;
+   Test_Nested_Across;
 
    Finish;
 end Horizontal_Scroll_Test;

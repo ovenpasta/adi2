@@ -87,7 +87,8 @@ package body Adi.Widget.List_Box is
       if Get_Grid_Cols (W) > 1 and then Natural (W.Cell_Rects.Length) > 0 then
          --  Grid mode: check cached cell rectangles.
          declare
-            Local_X : constant Pixel_Type := X - Content.X;
+            Local_X : constant Pixel_Type :=
+              X - Content.X + Get_Scroll_Offset_X (W);
             Local_Y : constant Pixel_Type := Y - Content.Y + Get_Scroll_Offset_Y (W);
          begin
             for I in 1 .. Natural (W.Cell_Rects.Length) loop

@@ -1977,11 +1977,12 @@ procedure Window_Resize_Safety_Test is
         (Display        => Set (Flex),
          Flex_Direction => Set (Adi.CSS_Styles.Column),
          others         => <>);
-      --  Both containers scroll their own content, and both are shorter
-      --  than what they hold.
+      --  Both containers scroll their own content on both axes, and
+      --  both are smaller than what they hold.
       Outer_Rules : constant Style_Rules :=
         (Display        => Set (Flex),
          Flex_Direction => Set (Adi.CSS_Styles.Column),
+         Overflow_X     => Set (Overflow_Auto),
          Overflow_Y     => Set (Overflow_Auto),
          Height         => Set (Size (Px (150.0))),
          Min_Height     => Set (Size (Px (150.0))),
@@ -1989,16 +1990,20 @@ procedure Window_Resize_Safety_Test is
       Inner_Rules : constant Style_Rules :=
         (Display        => Set (Flex),
          Flex_Direction => Set (Adi.CSS_Styles.Column),
+         Overflow_X     => Set (Overflow_Auto),
          Overflow_Y     => Set (Overflow_Auto),
          Height         => Set (Size (Px (120.0))),
          Min_Height     => Set (Size (Px (120.0))),
          others         => <>);
+      --  Wider than the window, so each container reaches past it.
       Item_Rules : constant Style_Rules :=
-        (Height     => Set (Size (Px (100.0))),
+        (Width      => Set (Size (Px (600.0))),
+         Height     => Set (Size (Px (100.0))),
          Min_Height => Set (Size (Px (100.0))),
          others     => <>);
 
       Off_Outer, Off_Inner, Total_Off : Pixel_Type;
+      Off_Outer_X, Off_Inner_X, Total_Off_X : Pixel_Type;
       Probe_G : Rectangle;
       Win_X, Win_Y : Pixel_Type;
 
@@ -2036,23 +2041,32 @@ procedure Window_Resize_Safety_Test is
       --  what they accepted: the clamp depends on measured content.
       Set_Scroll_Offset_Y (+Outer, 70.0);
       Set_Scroll_Offset_Y (+Inner, 80.0);
+      Set_Scroll_Offset_X (+Outer, 30.0);
+      Set_Scroll_Offset_X (+Inner, 40.0);
       Adi.Window.Render (W);
 
       Off_Outer := Get_Scroll_Offset_Y (+Outer);
       Off_Inner := Get_Scroll_Offset_Y (+Inner);
       Total_Off := Off_Outer + Off_Inner;
+      Off_Outer_X := Get_Scroll_Offset_X (+Outer);
+      Off_Inner_X := Get_Scroll_Offset_X (+Inner);
+      Total_Off_X := Off_Outer_X + Off_Inner_X;
 
-      Assert (Off_Outer > 0.0 and then Off_Inner > 0.0,
-              "both containers actually scrolled, so the two spaces differ");
-      if Off_Outer <= 0.0 or else Off_Inner <= 0.0 then
+      Assert (Off_Outer > 0.0 and then Off_Inner > 0.0
+                and then Off_Outer_X > 0.0 and then Off_Inner_X > 0.0,
+              "both containers actually scrolled on both axes, so the two "
+              & "spaces differ");
+      if Off_Outer <= 0.0 or else Off_Inner <= 0.0
+        or else Off_Outer_X <= 0.0 or else Off_Inner_X <= 0.0
+      then
          Adi.Window.Destroy (W);
          return;
       end if;
 
-      --  Aim at the middle of the probe as it is drawn: stored position
-      --  less every ancestor offset that shifted it on screen.
+      --  Aim at the probe as it is drawn: stored position less every
+      --  ancestor offset that shifted it on screen.
       Probe_G := Get_Geometry (Probe);
-      Win_X := Probe_G.X + 10.0;
+      Win_X := Probe_G.X + 100.0 - Total_Off_X;
       Win_Y := Probe_G.Y + Probe_G.Height / 2.0 - Total_Off;
 
       Put_Line ("    probe stored y=" & Pixel_Type'Image (Probe_G.Y)
@@ -2093,10 +2107,10 @@ procedure Window_Resize_Safety_Test is
                  "every delivered point lands inside the probe's stored "
                  & "geometry");
 
-         --  X is delivered untouched while there is no horizontal
-         --  scrolling; the day there is, this is where it shows up.
-         Assert (D.X = Win_X and then M.X = Win_X and then U.X = Win_X,
-                 "X passes through unchanged");
+         Assert (abs (D.X - (Win_X + Total_Off_X)) < 0.01
+                   and then abs (M.X - (Win_X + Total_Off_X)) < 0.01
+                   and then abs (U.X - (Win_X + Total_Off_X)) < 0.01,
+                 "X is the window X plus both ancestor offsets across");
       end;
 
       Adi.Window.Destroy (W);

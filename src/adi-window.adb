@@ -80,8 +80,9 @@ package body Adi.Window is
      (W    : Window;
       X, Y : Pixel_Type) return Widget_Handle;
    function Find_Scrolling_Widget_At
-     (W    : Window;
-      X, Y : Pixel_Type) return Widget_Handle;
+     (W      : Window;
+      X, Y   : Pixel_Type;
+      Across : Boolean := False) return Widget_Handle;
    function Is_In_Subtree
      (Root : Widget_Handle;
       Node : Widget_Handle) return Boolean;
@@ -2084,6 +2085,18 @@ package body Adi.Window is
    --  the widget.
    ---------------------------------
 
+   function Ancestor_Scroll_Offset_X (Target : Widget_Handle) return Pixel_Type
+   is
+      Node : Widget_Handle := Get_Parent_Handle (Target);
+      Sum  : Pixel_Type := 0.0;
+   begin
+      while Is_Valid (Node) loop
+         Sum := Sum + Get_Scroll_Offset_X (Node);
+         Node := Get_Parent_Handle (Node);
+      end loop;
+      return Sum;
+   end Ancestor_Scroll_Offset_X;
+
    function Ancestor_Scroll_Offset_Y (Target : Widget_Handle) return Pixel_Type
    is
       Node : Widget_Handle := Get_Parent_Handle (Target);
@@ -2098,13 +2111,9 @@ package body Adi.Window is
 
    procedure Map_Window_Point_To_Widget
      (Target : Widget_Handle;
-      X, Y   : in out Pixel_Type)
-   is
-      --  X passes through untouched: there is no horizontal scrolling
-      --  yet. It stays in the profile so call sites need not change
-      --  when there is.
-      pragma Unreferenced (X);
+      X, Y   : in out Pixel_Type) is
    begin
+      X := X + Ancestor_Scroll_Offset_X (Target);
       Y := Y + Ancestor_Scroll_Offset_Y (Target);
    end Map_Window_Point_To_Widget;
 
@@ -2119,11 +2128,23 @@ package body Adi.Window is
       if not Is_Valid (Wgt) then
          return R;
       end if;
-      return (X      => R.X,
+      return (X      => R.X - Ancestor_Scroll_Offset_X (Wgt),
               Y      => R.Y - Ancestor_Scroll_Offset_Y (Wgt),
               Width  => R.Width,
               Height => R.Height);
    end To_Window_Space;
+
+   --  Each pairs with Mapped_Y: a point handed to a widget is mapped on
+   --  both axes or it lands beside where it was aimed.
+   function Mapped_X
+     (Target : Widget_Handle; X, Y : Pixel_Type) return Pixel_Type
+   is
+      Mx : Pixel_Type := X;
+      My : Pixel_Type := Y;
+   begin
+      Map_Window_Point_To_Widget (Target, Mx, My);
+      return Mx;
+   end Mapped_X;
 
    function Mapped_Y
      (Target : Widget_Handle; X, Y : Pixel_Type) return Pixel_Type
@@ -2145,6 +2166,7 @@ package body Adi.Window is
       is
          Child_H  : Widget_Handle;
          Found    : Widget_Handle;
+         Child_X  : Pixel_Type;
          Child_Y  : Pixel_Type;
          Node_Visibility : Visibility_Value;
       begin
@@ -2164,17 +2186,16 @@ package body Adi.Window is
          end if;
 
          --  When parent scrolls, children are rendered shifted by
-         --  -Scroll_Offset_Y.  Reverse the shift so the hit coordinate
-         --  maps to the child's stored (unshifted) geometry.
-         Child_Y := Hit_Y;
-         if Get_Scroll_Offset_Y (Parent) > 0.0 then
-            Child_Y := Hit_Y + Get_Scroll_Offset_Y (Parent);
-         end if;
+         --  minus its offsets.  Reverse the shift so the hit coordinate
+         --  maps to the child's stored (unshifted) geometry.  A
+         --  horizontal offset is negative right to left.
+         Child_X := Hit_X + Get_Scroll_Offset_X (Parent);
+         Child_Y := Hit_Y + Get_Scroll_Offset_Y (Parent);
 
          --  Check children in reverse order (last added = on top)
          for I in reverse 1 .. Child_Count (Parent) loop
             Child_H := Get_Child_Handle (Parent, I);
-            Found := Find_Deepest (Child_H, Hit_X, Child_Y, Node_Visibility);
+            Found := Find_Deepest (Child_H, Child_X, Child_Y, Node_Visibility);
             if Is_Valid (Found) then
                return Found;
             end if;
@@ -2237,15 +2258,19 @@ package body Adi.Window is
 
    --  Walks ancestors for the same reason the filtered search above
    --  does: a wheel over a label inside a scrolling panel is the
-   --  panel's.
+   --  panel's. Across or down: a row scrolling across inside a page
+   --  scrolling down takes the one and passes the other up.
    function Find_Scrolling_Widget_At
-     (W    : Window;
-      X, Y : Pixel_Type) return Widget_Handle
+     (W      : Window;
+      X, Y   : Pixel_Type;
+      Across : Boolean := False) return Widget_Handle
    is
       Node : Widget_Handle := Find_Widget_At (W, X, Y);
    begin
       while Is_Valid (Node) loop
-         if Adi.Widget.Is_Scroll_Enabled_Y (Node) then
+         if (if Across then Adi.Widget.Is_Scroll_Enabled_X (Node)
+             else Adi.Widget.Is_Scroll_Enabled_Y (Node))
+         then
             return Node;
          end if;
          Node := Get_Parent_Handle (Node);
@@ -2264,7 +2289,7 @@ package body Adi.Window is
       --  ancestors, so the point is re-mapped per candidate rather than
       --  translated once for the whole walk.
       while Is_Valid (Node) loop
-         if Get_Part_At (Node, X, Mapped_Y (Node, X, Y))
+         if Get_Part_At (Node, Mapped_X (Node, X, Y), Mapped_Y (Node, X, Y))
               in Scroll_Part | Knob_Part
          then
             return Node;
@@ -2381,7 +2406,8 @@ package body Adi.Window is
       W.Hovered_Widget := Anchor;
       if Is_Valid (Anchor) then
          W.Hovered_Part :=
-           Get_Part_At (Anchor, W.Mouse_X,
+           Get_Part_At (Anchor,
+                        Mapped_X (Anchor, W.Mouse_X, W.Mouse_Y),
                         Mapped_Y (Anchor, W.Mouse_X, W.Mouse_Y));
          Set_Hover_For_Part (Anchor, W.Hovered_Part);
       else
@@ -2492,7 +2518,8 @@ procedure On_Mouse_Move (W : in out Window; X, Y : Pixel_Type) is
          end if;
 
          if Is_Valid (New_Hovered) then
-            New_Part := Get_Part_At (New_Hovered, X,
+            New_Part := Get_Part_At (New_Hovered,
+                                     Mapped_X (New_Hovered, X, Y),
                                      Mapped_Y (New_Hovered, X, Y));
             Set_Hover_For_Part (New_Hovered, New_Part);
             W.Hovered_Part := New_Part;
@@ -2502,7 +2529,8 @@ procedure On_Mouse_Move (W : in out Window; X, Y : Pixel_Type) is
 
          W.Hovered_Widget := New_Hovered;
       elsif Is_Valid (W.Hovered_Widget) then
-         New_Part := Get_Part_At (W.Hovered_Widget, X,
+         New_Part := Get_Part_At (W.Hovered_Widget,
+                                  Mapped_X (W.Hovered_Widget, X, Y),
                                   Mapped_Y (W.Hovered_Widget, X, Y));
          if New_Part /= W.Hovered_Part then
             Clear_Hover_For_Part (W.Hovered_Widget, W.Hovered_Part);
@@ -2515,13 +2543,15 @@ procedure On_Mouse_Move (W : in out Window; X, Y : Pixel_Type) is
         and then not Is_Disabled (W.Pressed_Widget)
       then
          declare
+            MX : constant Pixel_Type :=
+              Mapped_X (W.Pressed_Widget, X, Y);
             MY : constant Pixel_Type :=
               Mapped_Y (W.Pressed_Widget, X, Y);
          begin
             if W.Scroll_Claimed then
-               Handle_Scroll_Mouse_Move (W.Pressed_Widget, X, MY);
+               Handle_Scroll_Mouse_Move (W.Pressed_Widget, MX, MY);
             else
-               Adi.Widget.On_Mouse_Move (W.Pressed_Widget, X, MY);
+               Adi.Widget.On_Mouse_Move (W.Pressed_Widget, MX, MY);
             end if;
          end;
       end if;
@@ -2577,7 +2607,9 @@ procedure On_Mouse_Move (W : in out Window; X, Y : Pixel_Type) is
       --  Allow dragging scrollbar parts on non-clickable containers
       --  (e.g. a scrollable root panel).
       if not Is_Valid (Click_Target) and then Is_Valid (Scroll_Target) then
-         if Get_Part_At (Scroll_Target, X, Mapped_Y (Scroll_Target, X, Y))
+         if Get_Part_At (Scroll_Target,
+                         Mapped_X (Scroll_Target, X, Y),
+                         Mapped_Y (Scroll_Target, X, Y))
               in Scroll_Part | Knob_Part
          then
             Click_Target := Scroll_Target;
@@ -2593,9 +2625,10 @@ procedure On_Mouse_Move (W : in out Window; X, Y : Pixel_Type) is
          declare
             --  Translate into the target's own space before anything
             --  compares this point against its geometry.
+            CX : constant Pixel_Type := Mapped_X (Click_Target, X, Y);
             CY : constant Pixel_Type := Mapped_Y (Click_Target, X, Y);
          begin
-            W.Pressed_Part := Get_Part_At (Click_Target, X, CY);
+            W.Pressed_Part := Get_Part_At (Click_Target, CX, CY);
             Set_Pressed (Click_Target, True);
             Set_Part_State (Click_Target,
                             W.Pressed_Part,
@@ -2604,12 +2637,12 @@ procedure On_Mouse_Move (W : in out Window; X, Y : Pixel_Type) is
             W.Pressed_Widget := Click_Target;
             if W.Pressed_Part in Scroll_Part | Knob_Part then
                W.Scroll_Claimed :=
-                 Handle_Scroll_Mouse_Down (Click_Target, X, CY, Button);
+                 Handle_Scroll_Mouse_Down (Click_Target, CX, CY, Button);
                if not W.Scroll_Claimed then
-                  Adi.Widget.On_Mouse_Down (Click_Target, X, CY, Button, Clicks);
+                  Adi.Widget.On_Mouse_Down (Click_Target, CX, CY, Button, Clicks);
                end if;
             else
-               Adi.Widget.On_Mouse_Down (Click_Target, X, CY, Button, Clicks);
+               Adi.Widget.On_Mouse_Down (Click_Target, CX, CY, Button, Clicks);
             end if;
          end;
       end if;
@@ -2658,7 +2691,8 @@ procedure On_Mouse_Move (W : in out Window; X, Y : Pixel_Type) is
          if W.Scroll_Claimed then
             Handle_Scroll_Mouse_Up (PW, Button);
          else
-            Adi.Widget.On_Mouse_Up (PW, X, Mapped_Y (PW, X, Y), Button);
+            Adi.Widget.On_Mouse_Up
+              (PW, Mapped_X (PW, X, Y), Mapped_Y (PW, X, Y), Button);
          end if;
 
          --  Re-read: callback may have cleared W.Pressed_Widget
@@ -2701,9 +2735,10 @@ procedure On_Mouse_Move (W : in out Window; X, Y : Pixel_Type) is
    function Scroll_Target_At
      (W          : Window;
       X, Y       : Pixel_Type;
-      In_Overlay : out Boolean) return Widget_Handle
+      In_Overlay : out Boolean;
+      Across     : Boolean := False) return Widget_Handle
    is
-      Target : Widget_Handle := Find_Scrolling_Widget_At (W, X, Y);
+      Target : Widget_Handle := Find_Scrolling_Widget_At (W, X, Y, Across);
    begin
       In_Overlay := False;
       --  Same participation/visibility eligibility as normal hit-testing
@@ -2741,6 +2776,10 @@ procedure On_Mouse_Move (W : in out Window; X, Y : Pixel_Type) is
       return Target;
    end Scroll_Target_At;
 
+   --  Each axis goes to the nearest widget under the pointer scrolling
+   --  on it, so the two can part: a row scrolling across inside a page
+   --  scrolling down takes the one, the page the other. One widget
+   --  taking both hears of them together.
    procedure On_Mouse_Wheel
       (W                : in out Window;
        X, Y             : Pixel_Type;
@@ -2748,25 +2787,58 @@ procedure On_Mouse_Move (W : in out Window; X, Y : Pixel_Type) is
    is
       Guard      : Dispatch_Guard;
       pragma Unreferenced (Guard);
-      In_Overlay : Boolean;
-      Target     : Widget_Handle := Scroll_Target_At (W, X, Y, In_Overlay);
+
+      --  No overlay under the cursor: a wheel over nothing scrolling on
+      --  the axis goes to the focused widget, if that does.
+      function Target_For (Across : Boolean) return Widget_Handle is
+         In_Overlay : Boolean;
+         Target     : constant Widget_Handle :=
+           Scroll_Target_At (W, X, Y, In_Overlay, Across);
+      begin
+         if not In_Overlay and then not Is_Valid (Target)
+           and then Is_Valid (W.Focused_Widget)
+           and then (if Across
+                     then Adi.Widget.Is_Scroll_Enabled_X (W.Focused_Widget)
+                     else Adi.Widget.Is_Scroll_Enabled_Y (W.Focused_Widget))
+         then
+            return W.Focused_Widget;
+         end if;
+         return Target;
+      end Target_For;
+
+      function Takes (Target : Widget_Handle) return Boolean is
+        (Is_Valid (Target) and then not Is_Disabled (Target));
+
+      Target_Y : constant Widget_Handle := Target_For (Across => False);
+      Target_X : constant Widget_Handle :=
+        (if Delta_X = 0.0 then Target_Y else Target_For (Across => True));
    begin
       W.Mouse_X := X;
       W.Mouse_Y := Y;
 
-      --  No overlay under the cursor: a wheel over nothing scrollable
-      --  goes to the focused widget, if that scrolls
-      if not In_Overlay and then not Is_Valid (Target)
-        and then Is_Valid (W.Focused_Widget)
-        and then Adi.Widget.Is_Scroll_Enabled_Y (W.Focused_Widget)
-      then
-         Target := W.Focused_Widget;
-      end if;
-
-      if Is_Valid (Target) and then not Is_Disabled (Target) then
-         Adi.Widget.On_Mouse_Wheel (Target, Delta_X, Delta_Y);
+      if Target_X = Target_Y then
+         if Takes (Target_Y) then
+            Adi.Widget.On_Mouse_Wheel (Target_Y, Delta_X, Delta_Y);
+         end if;
+      else
+         if Delta_Y /= 0.0 and then Takes (Target_Y) then
+            Adi.Widget.On_Mouse_Wheel (Target_Y, 0.0, Delta_Y);
+         end if;
+         if Takes (Target_X) then
+            Adi.Widget.On_Mouse_Wheel (Target_X, Delta_X, 0.0);
+         end if;
       end if;
    end On_Mouse_Wheel;
+
+   procedure Map_Shifted_Wheel
+     (Shift            : Boolean;
+      Delta_X, Delta_Y : in out Pixel_Type) is
+   begin
+      if Shift and then Delta_X = 0.0 then
+         Delta_X := -Delta_Y;
+         Delta_Y := 0.0;
+      end if;
+   end Map_Shifted_Wheel;
 
    ---------------------------------------------------------------------------
    --  Touch
@@ -2896,7 +2968,7 @@ procedure On_Mouse_Move (W : in out Window; X, Y : Pixel_Type) is
       if Is_Valid (Target) and then not Is_Disabled (Target) then
          W.Touch.Pressed := Target;
          W.Touch.Pressed_Part :=
-           Get_Part_At (Target, X, Mapped_Y (Target, X, Y));
+           Get_Part_At (Target, Mapped_X (Target, X, Y), Mapped_Y (Target, X, Y));
          Set_Pressed (Target, True);
          Set_Part_State (Target, W.Touch.Pressed_Part,
                          Adi.Widget_Styles.State_Pressed, True);

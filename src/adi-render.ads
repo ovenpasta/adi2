@@ -95,6 +95,8 @@ package Adi.Render is
       return Adi.SDL.TTF.TextEngine.TTF_TextEngine_Access;
 
    --  Accumulated from parent scrollable containers.
+   function Get_Scroll_X (Ctx : Render_Context) return Float;
+   procedure Set_Scroll_X (Ctx : in out Render_Context; Value : Float);
    function Get_Scroll_Y (Ctx : Render_Context) return Float;
    procedure Set_Scroll_Y (Ctx : in out Render_Context; Value : Float);
 
@@ -104,6 +106,7 @@ private
 
    type Render_Context is limited record
       Data     : Render_Data_Access;
+      Scroll_X : Float := 0.0;
       Scroll_Y : Float := 0.0;
    end record;
 

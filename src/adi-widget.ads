@@ -360,18 +360,39 @@ package Adi.Widget is
    function  Get_Scroll_Content_Height (H : Widget_Handle) return Pixel_Type;
    function  Get_Scroll_Max_Offset_Y (W : Widget'Class) return Pixel_Type;
    function  Get_Scroll_Max_Offset_Y (H : Widget_Handle) return Pixel_Type;
-   --  How wide what a widget scrolling across holds reaches, from the
-   --  leftmost box to the rightmost and never less than the content box:
-   --  past the content box's width there is something to scroll to. The
-   --  content box's width for a widget that does not scroll across.
-   function  Get_Scroll_Content_Width (W : Widget'Class) return Pixel_Type;
-   function  Get_Scroll_Content_Width (H : Widget_Handle) return Pixel_Type;
    --  The vertical speed, in pixels per second, at which momentum carries
    --  the content on, slowing down, as after a flick of a finger;
    --  positive scrolls down and zero stops it. Without scroll inertia
    --  (Set_Scroll_Inertia_Enabled) the speed stays zero.
    procedure Set_Scroll_Velocity_Y (H : Widget_Handle; Velocity : Pixel_Type);
    function  Get_Scroll_Velocity_Y (H : Widget_Handle) return Pixel_Type;
+
+   ---------------------------------------------------------------------------
+   --  Shared Horizontal Scrolling (overflow-x)
+   --
+   --  The offset is how far right of the unscrolled view the content is
+   --  seen from, positive drawing it further left. It is zero at the
+   --  inline start whatever the direction (CSSOM scrollLeft): left to
+   --  right it runs from 0 to the max, right to left from the min, which
+   --  is negative, to 0. Content past the inline start cannot be scrolled
+   --  to (CSS Overflow 3, 2.2).
+   ---------------------------------------------------------------------------
+
+   procedure Set_Scroll_Offset_X (W : in out Widget'Class; Offset : Pixel_Type);
+   procedure Set_Scroll_Offset_X (H : Widget_Handle; Offset : Pixel_Type);
+   function  Get_Scroll_Offset_X (W : Widget'Class) return Pixel_Type;
+   function  Get_Scroll_Offset_X (H : Widget_Handle) return Pixel_Type;
+   procedure Scroll_By_X (W : in out Widget'Class; Delta_X : Pixel_Type);
+   function  Get_Scroll_Min_Offset_X (W : Widget'Class) return Pixel_Type;
+   function  Get_Scroll_Min_Offset_X (H : Widget_Handle) return Pixel_Type;
+   function  Get_Scroll_Max_Offset_X (W : Widget'Class) return Pixel_Type;
+   function  Get_Scroll_Max_Offset_X (H : Widget_Handle) return Pixel_Type;
+   --  How wide what a widget scrolling across holds reaches, from the
+   --  leftmost box to the rightmost and never less than the content box:
+   --  past the content box's width there is something to scroll to. The
+   --  content box's width for a widget that does not scroll across.
+   function  Get_Scroll_Content_Width (W : Widget'Class) return Pixel_Type;
+   function  Get_Scroll_Content_Width (H : Widget_Handle) return Pixel_Type;
 
    --  The axis's Scrollable flag the widget was given, or an overflow on
    --  that axis its stylesheet scrolls (auto, scroll).
@@ -1070,6 +1091,7 @@ private
       Scroll_Dragging     : Boolean := False;
       Scroll_Drag_Offset  : Pixel_Type := 0.0;
       Scroll_Velocity_Y   : Pixel_Type := 0.0;
+      Scroll_Offset_X     : Pixel_Type := 0.0;
       --  Horizontal extent: Scroll_Content_W from Scroll_Content_X, where
       --  the children begin relative to the content box's left edge
       --  (never positive).

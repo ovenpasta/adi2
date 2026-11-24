@@ -271,6 +271,14 @@ package Adi.Window is
        (W                : in out Window;
         X, Y             : Pixel_Type;
         Delta_X, Delta_Y : Pixel_Type);
+
+    --  The wheel as the platforms read it with Shift held: SDL hands a
+    --  vertical wheel over as it came, and Shift turns it across, down
+    --  to the right. A wheel already across (macOS turns it itself, or
+    --  a tilt wheel) is left alone.
+    procedure Map_Shifted_Wheel
+       (Shift            : Boolean;
+        Delta_X, Delta_Y : in out Pixel_Type);
     procedure On_Key_Down
        (W        : in out Window;
         Scancode : Adi.SDL.Events.SDL_Scancode;

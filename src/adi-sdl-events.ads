@@ -582,6 +582,12 @@ package Adi.SDL.Events is
         Convention => C,
         External_Name => "SDL_GetModState";
 
+   --  Sets the modifiers SDL_GetModState reports, without key events.
+   procedure SDL_SetModState (Modstate : SDL_Keymod)
+   with Import => True,
+        Convention => C,
+        External_Name => "SDL_SetModState";
+
    function SDL_PollEvent (event : access SDL_Event) return C_bool
    with Import => True,
         Convention => C,

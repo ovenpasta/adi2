@@ -341,9 +341,9 @@ package body Adi.Widget.Stack is
           Width => Content_W, Height => Content_H);
    begin
       --  Scrolling a Stack directly is not supported: every page gets the
-      --  stack's content box, so a page taller than the viewport keeps
-      --  content that is drawn and scrolled yet sits outside the page's
-      --  own geometry, where hit testing will not reach it. Put the
+      --  stack's content box, so a page taller or wider than the viewport
+      --  keeps content that is drawn and scrolled yet sits outside the
+      --  page's own geometry, where hit testing will not reach it. Put the
       --  overflow on the page instead — it then owns the viewport, and
       --  each page keeps its own scroll offset.
       if Overflow_Is_Scrollable (Style.Overflow_Y)

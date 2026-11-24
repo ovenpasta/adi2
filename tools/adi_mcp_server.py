@@ -451,7 +451,7 @@ def scroll(dy: int = 0, dx: int = 0, id: int = 0, path: str = "",
 
     Args:
         dy: Vertical notches. Positive scrolls up, negative scrolls down.
-        dx: Horizontal notches.
+        dx: Horizontal notches. Positive scrolls right, negative left.
         id: Unique widget ID to aim at (takes precedence over path).
         path: Dot-separated 1-based child indices (e.g. "1.2.3").
         x: Pointer X to aim at; used only when no id or path is given.

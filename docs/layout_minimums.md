@@ -132,8 +132,9 @@ Where Adi parts from CSS Grid:
   honours `Overflow_X` and `Overflow_Y` independently, and only the
   internal input clip (`Clips_Own_Content`, used by text inputs) covers
   both. Normalising the axes would make `overflow-y: auto` discard the
-  horizontal content minimum and clip content that nothing can scroll
-  to, so it waits on horizontal scrolling
+  horizontal content minimum and clip content that, without a scrollbar
+  across, only a wheel can reach, so it waits on the horizontal
+  scrollbar
   ([`proposals/horizontal_scrolling.md`](proposals/horizontal_scrolling.md)).
 - Indefinite preferred sizing measures `fr` tracks from their minimum
   contribution, so a one-column `1fr` grid reports the same preferred

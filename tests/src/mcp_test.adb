@@ -1268,6 +1268,75 @@ procedure MCP_Test is
               = "resize_window needs a positive width and height",
               "a zero size is refused");
 
+      --  A strip scrolling across: scroll's dx moves it, and click_widget
+      --  aims at a button where the strip draws it.
+      declare
+         Strip  : constant Adi.Widget.Box.Box_Handle :=
+           Adi.Widget.Box.Create_Handle;
+         Wide   : constant Adi.Widget.Box.Box_Handle :=
+           Adi.Widget.Box.Create_Handle;
+         Spacer : constant Adi.Widget.Box.Box_Handle :=
+           Adi.Widget.Box.Create_Handle;
+         Far    : constant Adi.Widget.Button.Button_Handle :=
+           Adi.Widget.Button.Create_Handle ("Far");
+         Strip_Id : constant String := Natural'Image (Get_Id (+Strip));
+         Step     : Pixel_Type;
+      begin
+         Set_Part_Style
+           (+Strip, Main_Part,
+            From (Style_Rules'(Overflow_X => Set (Overflow_Auto),
+                               Height     => Set (Size (Px (60.0))),
+                               Min_Height => Set (Size (Px (60.0))),
+                               others     => <>)).Build);
+         Set_Part_Style
+           (+Wide, Main_Part,
+            From (Style_Rules'(Display        => Set (Flex),
+                               Flex_Direction => Set (Adi.CSS_Styles.Row),
+                               Width          => Set (Size (Px (900.0))),
+                               Height         => Set (Size (Px (50.0))),
+                               others         => <>)).Build);
+         Set_Part_Style
+           (+Spacer, Main_Part,
+            From (Style_Rules'(Width  => Set (Size (Px (800.0))),
+                               others => <>)).Build);
+         Set_Part_Style
+           (+Far, Main_Part,
+            From (Style_Rules'(Width  => Set (Size (Px (80.0))),
+                               others => <>)).Build);
+         Adi.Widget.Button.Connect_Clicked
+           (Far, Count_Click'Unrestricted_Access);
+         Add_Child (+Wide, +Spacer);
+         Add_Child (+Wide, +Far);
+         Add_Child (+Strip, +Wide);
+         Add_Child (+Root, +Strip);
+         Adi.Window.Render (W);
+         Set_Scroll_Offset_Y (+Root, Get_Scroll_Max_Offset_Y (+Root));
+         Adi.Window.Render (W);
+
+         Assert (Error_Of (Ask ("sx1", """command"": ""scroll"", ""id"":"
+                                & Strip_Id & ", ""dx"": 1")) = "",
+                 "scroll with dx alone answers");
+         Step := Get_Scroll_Offset_X (+Strip);
+         Assert (Step > 0.0, "and moves the strip across");
+         Assert (Error_Of (Ask ("sx2", """command"": ""scroll"", ""id"":"
+                                & Strip_Id & ", ""dx"": -1")) = ""
+                 and then Get_Scroll_Offset_X (+Strip) = 0.0,
+                 "back again with a negative dx");
+         Assert (Error_Of (Ask ("sx3", """command"": ""scroll"", ""id"":"
+                                & Strip_Id & ", ""dx"": 1000")) = ""
+                 and then Get_Scroll_Offset_X (+Strip)
+                            = Get_Scroll_Max_Offset_X (+Strip)
+                 and then Get_Scroll_Max_Offset_X (+Strip) > 0.0,
+                 "and as far as it goes");
+         Adi.Window.Render (W);
+
+         Window_Clicks := 0;
+         Assert (Error_Of (Ask ("sx4", """command"": ""click_widget"", ""id"":"
+                                & Natural'Image (Get_Id (+Far)))) = ""
+                 and then Window_Clicks = 1,
+                 "click_widget lands on a button scrolled into view");
+      end;
+
       --  An HTML view's document, set and measured.
       declare
          V   : constant Adi.Widget.Html_View.Html_View_Handle :=

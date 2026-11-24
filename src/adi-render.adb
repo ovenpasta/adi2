@@ -161,6 +161,16 @@ package body Adi.Render is
       return Ctx.Data.Text_Engine;
    end Get_Text_Engine;
 
+   function Get_Scroll_X (Ctx : Render_Context) return Float is
+   begin
+      return Ctx.Scroll_X;
+   end Get_Scroll_X;
+
+   procedure Set_Scroll_X (Ctx : in out Render_Context; Value : Float) is
+   begin
+      Ctx.Scroll_X := Value;
+   end Set_Scroll_X;
+
    function Get_Scroll_Y (Ctx : Render_Context) return Float is
    begin
       return Ctx.Scroll_Y;

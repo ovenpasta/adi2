@@ -2607,6 +2607,79 @@ package body Adi.Widget is
       end if;
    end Set_Scroll_Offset_Y;
 
+   function Is_RTL (W : Widget'Class) return Boolean is
+     (Ref (Get_Resolved_Part_Handle (W, Main_Part)).Direction = Dir_RTL);
+
+   function Get_Scroll_Min_Offset_X (W : Widget'Class) return Pixel_Type is
+     (if Is_Scroll_Enabled_X (W) and then Is_RTL (W)
+      then Pixel_Type'Min (0.0, W.Scroll_Content_X)
+      else 0.0);
+
+   function Get_Scroll_Max_Offset_X (W : Widget'Class) return Pixel_Type is
+     (if Is_Scroll_Enabled_X (W) and then not Is_RTL (W)
+      then Pixel_Type'Max
+             (0.0,
+              W.Scroll_Content_X + W.Scroll_Content_W - W.Scroll_Viewport_W)
+      else 0.0);
+
+   procedure Clamp_Scroll_Offset_X (W : in out Widget'Class) is
+   begin
+      if W.Scroll_Offset_X /= 0.0 then
+         W.Scroll_Offset_X :=
+           Clamp (W.Scroll_Offset_X,
+                  Get_Scroll_Min_Offset_X (W), Get_Scroll_Max_Offset_X (W));
+      end if;
+   end Clamp_Scroll_Offset_X;
+
+   procedure Set_Scroll_Offset_X (W : in out Widget'Class; Offset : Pixel_Type)
+   is
+      Old : constant Pixel_Type := W.Scroll_Offset_X;
+   begin
+      W.Scroll_Offset_X := Offset;
+      Clamp_Scroll_Offset_X (W);
+      if W.Scroll_Offset_X /= Old then
+         Mark_Render_Dirty (W);
+         Emit_Scroll_Changed (W);
+      end if;
+   end Set_Scroll_Offset_X;
+
+   function Get_Scroll_Offset_X (W : Widget'Class) return Pixel_Type is
+     (W.Scroll_Offset_X);
+
+   procedure Scroll_By_X (W : in out Widget'Class; Delta_X : Pixel_Type) is
+   begin
+      Set_Scroll_Offset_X (W, W.Scroll_Offset_X + Delta_X);
+   end Scroll_By_X;
+
+   --  Reaches the Scroll_Changed observers, so it borrows, as the
+   --  vertical one does.
+   procedure Set_Scroll_Offset_X (H : Widget_Handle; Offset : Pixel_Type) is
+      Ptr : constant Widget_Access := Resolve_Handle (H);
+   begin
+      if Ptr /= null then
+         declare
+            Pin : constant Widget_Ref := Borrow (H);
+         begin
+            Set_Scroll_Offset_X (Pin.Ptr.all, Offset);
+         end;
+      end if;
+   end Set_Scroll_Offset_X;
+
+   function Get_Scroll_Offset_X_W is
+     new Wrap_CW_Func (Pixel_Type, 0.0, Get_Scroll_Offset_X);
+   function Get_Scroll_Offset_X (H : Widget_Handle) return Pixel_Type
+     renames Get_Scroll_Offset_X_W;
+
+   function Get_Scroll_Min_Offset_X_W is
+     new Wrap_CW_Func (Pixel_Type, 0.0, Get_Scroll_Min_Offset_X);
+   function Get_Scroll_Min_Offset_X (H : Widget_Handle) return Pixel_Type
+     renames Get_Scroll_Min_Offset_X_W;
+
+   function Get_Scroll_Max_Offset_X_W is
+     new Wrap_CW_Func (Pixel_Type, 0.0, Get_Scroll_Max_Offset_X);
+   function Get_Scroll_Max_Offset_X (H : Widget_Handle) return Pixel_Type
+     renames Get_Scroll_Max_Offset_X_W;
+
    function Resolve_Scrollbar_Metrics (W : Widget'Class) return Scrollbar_Metrics is
       Content        : constant Rectangle := Get_Content_Box (W);
       Scroll_Style   : Resolved_Style renames
@@ -2796,6 +2869,9 @@ package body Adi.Widget is
             W.Scroll_Content_W := Right - Left;
          end;
       end if;
+      --  A box that grew, or stopped scrolling across, keeps no more of
+      --  an offset than it can still show.
+      Clamp_Scroll_Offset_X (W);
 
       Clamp_Scroll_Offset (W);
       Max_Offset := Get_Scroll_Max_Offset_Y (W);
@@ -3352,12 +3428,17 @@ package body Adi.Widget is
       end return;
    end Wheel_Notch;
 
+   --  Across, a notch moves the offset by a step and nothing more:
+   --  momentum is vertical only.
    procedure Handle_Scroll_Mouse_Wheel
      (W                : in out Widget'Class;
       Delta_X, Delta_Y : Pixel_Type)
    is
-      pragma Unreferenced (Delta_X);
    begin
+      if Delta_X /= 0.0 and then Is_Scroll_Enabled_X (W) then
+         Set_Scroll_Offset_X (W, W.Scroll_Offset_X + Delta_X * Wheel_Step_Px);
+      end if;
+
       if Delta_Y = 0.0 or else not Is_Scroll_Enabled_Y (W) then
          return;
       end if;
@@ -6819,15 +6900,11 @@ package body Adi.Widget is
    --  here or it ends up describing where the widget would be if nothing
    --  had scrolled.
    function In_Render_Space
-     (R : Rectangle; Ctx : Render_Context) return Rectangle
-   is
-      Shift : constant Pixel_Type := Pixel_Type (Get_Scroll_Y (Ctx));
-   begin
-      return (X      => R.X,
-              Y      => R.Y + Shift,
-              Width  => R.Width,
-              Height => R.Height);
-   end In_Render_Space;
+     (R : Rectangle; Ctx : Render_Context) return Rectangle is
+     ((X      => R.X + Pixel_Type (Get_Scroll_X (Ctx)),
+       Y      => R.Y + Pixel_Type (Get_Scroll_Y (Ctx)),
+       Width  => R.Width,
+       Height => R.Height));
 
    function Clips_Own_Content (W : Widget) return Boolean is
       pragma Unreferenced (W);
@@ -6841,6 +6918,7 @@ package body Adi.Widget is
         Ref (Get_Resolved_Part_Handle (W, Main_Part)).all;
 
       --  The clip has to sit where the items are actually drawn.
+      Scroll_Shift_X : constant Pixel_Type := Pixel_Type (Get_Scroll_X (Ctx));
       Scroll_Shift : constant Pixel_Type := Pixel_Type (Get_Scroll_Y (Ctx));
       Content    : constant Rectangle :=
         In_Render_Space (Padding_Box (Get_Geometry (W), Main_Style), Ctx);
@@ -6923,6 +7001,7 @@ package body Adi.Widget is
       function Set_Item_Clip (It : Item; Wants : Item_Clip) return Boolean is
          R : Rectangle := It.Clip;
       begin
+         R.X := R.X + Scroll_Shift_X;
          R.Y := R.Y + Scroll_Shift;
          if Wants /= No_Clip then
             declare
@@ -7025,6 +7104,7 @@ package body Adi.Widget is
             Wants : constant Item_Clip :=
               (if Use_Clip then Clip_For (Current) else No_Clip);
          begin
+            Current.Geometry.X := Current.Geometry.X + Scroll_Shift_X;
             Current.Geometry.Y := Current.Geometry.Y + Scroll_Shift;
 
             if Clip_Is_Empty (Wants) then
@@ -7073,6 +7153,7 @@ package body Adi.Widget is
                end if;
             end if;
 
+            Current.Geometry.X := Current.Geometry.X - Scroll_Shift_X;
             Current.Geometry.Y := Current.Geometry.Y - Scroll_Shift;
          end;
       end loop;
@@ -7219,14 +7300,20 @@ package body Adi.Widget is
 
       if not Skip_Children then
          declare
+            Saved_Scroll_X : constant Float := Get_Scroll_X (Ctx);
             Saved_Scroll_Y : constant Float := Get_Scroll_Y (Ctx);
          begin
-            if Is_Scroll_Enabled_Y (W) and then W.Scroll_Offset_Y > 0.0 then
+            --  Right to left an offset is negative.
+            if W.Scroll_Offset_X /= 0.0 and then Is_Scroll_Enabled_X (W) then
+               Set_Scroll_X (Ctx, Saved_Scroll_X - Float (W.Scroll_Offset_X));
+            end if;
+            if W.Scroll_Offset_Y /= 0.0 and then Is_Scroll_Enabled_Y (W) then
                Set_Scroll_Y (Ctx, Saved_Scroll_Y - Float (W.Scroll_Offset_Y));
             end if;
             for Child of W.Children loop
                Render_Tree_Impl (Child.all, Ctx, Widget_Visibility);
             end loop;
+            Set_Scroll_X (Ctx, Saved_Scroll_X);
             Set_Scroll_Y (Ctx, Saved_Scroll_Y);
          end;
       end if;

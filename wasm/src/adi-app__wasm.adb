@@ -312,11 +312,17 @@ package body Adi.App is
                    declare
                        Wheel_Event : constant SDL_MouseWheelEvent :=
                           To_Mouse_Wheel_Event (Event.all);
+                       DX : Adi.Core.Pixel_Type :=
+                          Adi.Core.Pixel_Type (Wheel_Event.X);
+                       DY : Adi.Core.Pixel_Type :=
+                          Adi.Core.Pixel_Type (Wheel_Event.Y);
                    begin
+                       Adi.Window.Map_Shifted_Wheel
+                         ((SDL_GetModState and SDL_KMOD_SHIFT) /= 0, DX, DY);
                        Adi.Window.On_Mouse_Wheel (Main, X       => Adi.Core.Pixel_Type (Wheel_Event.Mouse_X),
                            Y       => Adi.Core.Pixel_Type (Wheel_Event.Mouse_Y),
-                           Delta_X => Adi.Core.Pixel_Type (Wheel_Event.X),
-                           Delta_Y => Adi.Core.Pixel_Type (Wheel_Event.Y));
+                           Delta_X => DX,
+                           Delta_Y => DY);
                    end;
                end if;
 

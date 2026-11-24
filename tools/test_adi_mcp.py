@@ -560,6 +560,14 @@ class TestScroll(unittest.TestCase):
         self.assertEqual(json.loads(result),
                          {"x": 450, "y": 380, "dx": 0, "dy": -3})
 
+    def test_sends_horizontal_alone(self):
+        """dx without dy is a scroll across, not a caller error."""
+        sender, result = self._call(dx=4)
+        cmd = sender.call_args[0][0]
+        self.assertEqual((cmd["dx"], cmd["dy"]), (4, 0))
+        self.assertEqual(json.loads(result),
+                         {"x": 450, "y": 380, "dx": 4, "dy": 0})
+
     def test_rejects_zero_delta(self):
         """A scroll of nothing is a caller error, not a no-op request."""
         with self.assertRaises(ValueError):

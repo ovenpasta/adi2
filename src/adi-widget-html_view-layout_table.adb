@@ -72,9 +72,10 @@ package body Adi.Widget.Html_View.Layout_Table is
      with No_Inline;
 
    --  Cell CI laid out: its own panel, the first thing it added since
-   --  T.Mark, fills its rows; what it holds moves down by its
+   --  T.Mark, fills its rows; what it holds moves Down by its
    --  vertical-align.
-   procedure Stretch_Cell (Ctx : Layout_Context; T : Table_State; CI : Positive)
+   procedure Stretch_Cell
+     (Ctx : Layout_Context; T : Table_State; CI : Positive; Down : out Pixel_Type)
      with No_Inline;
 
    --  The source of item an element is.
@@ -601,7 +602,9 @@ package body Adi.Widget.Html_View.Layout_Table is
       end loop;
    end Place_Rows;
 
-   procedure Stretch_Cell (Ctx : Layout_Context; T : Table_State; CI : Positive) is
+   procedure Stretch_Cell
+     (Ctx : Layout_Context; T : Table_State; CI : Positive; Down : out Pixel_Type)
+   is
       C         : Table_Cell renames T.Cells (CI);
       Mark      : Natural renames T.Mark;
       Link_Mark : Natural renames T.Link_Mark;
@@ -617,8 +620,8 @@ package body Adi.Widget.Html_View.Layout_Table is
             when VA_Middle => (H - C.Content_H) / 2.0,
             when VA_Bottom | VA_Text_Bottom => H - C.Content_H,
             when others => 0.0);
-      Down : constant Pixel_Type := Pixel_Type'Max (0.0, Off);
    begin
+      Down := Pixel_Type'Max (0.0, Off);
       if Natural (Result.Items.Length) > Mark then
          Result.Items.Reference (Mark + 1).Geometry :=
            (Cell_X (T, C), Row_Y (C.Row), W, H);
@@ -798,15 +801,32 @@ package body Adi.Widget.Html_View.Layout_Table is
    procedure Lay_Out_Table_Cells
      (C : in out Layout_Context; T : in out Table_State; Parent : Node; Link : String)
    is
-      Bottom, Extent : Pixel_Type;
+      Bottom, Extent, Down, Cell_First, Cell_Last, First, Last : Pixel_Type := 0.0;
    begin
       for CI in 1 .. Natural (T.Cells.Length) loop
          Start_Cell_Box (C, T, CI);
          Lay_Out_Item
            (C, Parent, T.Src, T.Row_Style.all, Link, T.Box, Zero_Edges, T.Pct_Base,
             Normal_Sizing, Bottom, Extent);
-         Stretch_Cell (C, T, CI);
+         Stretch_Cell (C, T, CI, Down);
+         Item_Baselines
+           (C, (if Natural (C.Result.Items.Length) > T.Mark
+                then C.Result.Items (T.Mark + 1).Geometry else T.Box),
+            Cell_First, Cell_Last);
+         if C.Item_Has_Base then
+            Cell_First := Cell_First + Down;
+            Cell_Last := Cell_Last + Down;
+         end if;
+         if CI = 1 then
+            First := Cell_First;
+         end if;
+         Last := Cell_Last;
       end loop;
+      --  Its first row's baseline and its last's (CSS 2.1 10.8.1, 17.5.3),
+      --  each of its first or last cell.
+      if not T.Cells.Is_Empty then
+         Join_Baselines (C, First, Last);
+      end if;
    end Lay_Out_Table_Cells;
 
    procedure Layout_Table_Container

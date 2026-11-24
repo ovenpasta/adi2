@@ -1,0 +1,21 @@
+<style>
+  .ib { display: inline-block; padding: 2px 6px; border: 1px solid #888888; background-color: #eef4fa; }
+  .if { display: inline-flex; gap: 4px; padding: 2px; background-color: #f4eeda; }
+  .ig { display: inline-grid; grid-template-columns: auto auto; gap: 2px 6px; background-color: #e2f2e2; }
+  .icon { display: inline-block; width: 18px; height: 18px; background-color: #c03030; }
+  .tall { display: inline-block; height: 40px; background-color: #ddddff; }
+  .button { display: inline-block; padding: 4px 10px; background-color: #208040; color: #ffffff; border-radius: 4px; }
+</style>
+<p>Text before <span class="ib">a box</span> and after it on one line.</p>
+<p>An <span class="ib">inline-block<br>of two lines</span> sits on its last line's baseline.</p>
+<p>Empty, sized: <span class="icon"></span> and <span class="icon" style="vertical-align: middle"></span> in the middle.</p>
+<p>A <span class="if"><span>flex</span><span>items</span></span> row and a <span class="ig"><span>g1</span><span>g2</span><span>g3</span><span>g4</span></span> grid.</p>
+<div>An inline <table style="display: inline-table; background-color: #f0f0f0"><tr><td>c1</td><td>c2</td></tr></table> table.</div>
+<p>Wide content wraps inside: <span class="ib">one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty</span></p>
+<p><span class="ib" style="max-width: 120px">capped by max-width so it wraps</span> then text.</p>
+<p>Words before boxes break as words do <span class="tall">tall</span> <span class="tall" style="vertical-align: top">top</span> <span class="tall" style="vertical-align: bottom">bottom</span> <span class="ib">nested <span class="ib">inner</span> box</span> end.</p>
+<p style="text-align: center"><a class="button" href="#go">Centred link</a></p>
+<p dir="rtl"><span class="ib">first</span> <span class="ib">second</span> rtl</p>
+<ul><li style="display: inline-block">one</li> <li style="display: inline-block">two</li></ul>
+<div style="display: flex"><div style="background-color: #eeeeee"><span class="ib">in a</span> <span class="ib">flex item</span></div></div>
+<p>A <span class="ib" style="position: relative; width: 80px; height: 30px">relative<span style="position: absolute; right: 2px; bottom: 2px; width: 10px; height: 10px; background-color: #3060c0"></span></span> holds its absolute child.</p>

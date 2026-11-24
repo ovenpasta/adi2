@@ -38,7 +38,9 @@ private package Adi.Widget.Html_View.Layout_Positioned is
    --  Floats paint above the in-flow blocks around them, whose
    --  backgrounds would otherwise cover them: within the flow, and
    --  within each absolute's items, their items go after the rest, in
-   --  their own order. The absolutes' items stay after the flow's.
+   --  their own order. The absolutes' items stay after the flow's. An
+   --  atomic inline paints as a whole (CSS 2.1 Appendix E): its floats
+   --  go after the rest of its content, not of the flow.
    procedure Raise_Floats (C : Layout_Context);
 
    --  Each clipping block's padding box, where it ended up, clips the

@@ -141,6 +141,60 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       Link         : String)
      with No_Inline;
 
+   --  The border-box size of a box laid out in a flow of its own and
+   --  sized as a float or an atomic inline is (CSS 2.1 10.3.5, 10.3.9,
+   --  10.6.6, 10.6.7): its width the declared one, else shrink-to-fit,
+   --  the room CB_W leaves less M kept between its min- and max-content
+   --  widths; its height the declared one, else, when Content_H, its
+   --  content's at that width, else 0; each within its limits. Flow_M:
+   --  the margins its own flow places it by.
+   procedure Size_Own_Box
+     (C            : in out Layout_Context;
+      Src          : Item_Source;
+      N            : Node;
+      Style        : Resolved_Style;
+      Parent_Style : Resolved_Style;
+      Flow_M, M    : Edge_Pixels;
+      CB_W         : Pixel_Type;
+      Pct_Base     : Pixel_Type;
+      Content_H    : Boolean;
+      W, H         : out Pixel_Type)
+     with No_Inline;
+
+   --  Height H within Style's min-height and max-height.
+   function Height_Within
+     (C : Layout_Context; Style : Resolved_Style; H : Pixel_Type) return Pixel_Type;
+
+   --  An atomic inline E (CSS 2.1 9.2.2, 10.3.9, 10.6.6): its source,
+   --  margins and the width its line's block has, what its width is
+   --  sized from as a float's is (Size_Own_Box).
+   procedure Prepare_Atomic
+     (C          : in out Layout_Context;
+      E          : in out Element_State;
+      Node_Index : Positive)
+     with No_Inline;
+
+   --  E, sized, started on the line (Open_Atomic_Run), up to its
+   --  content. Link: the link around it, which a space before it is in.
+   procedure Open_Atomic
+     (C            : in out Layout_Context;
+      E            : in out Element_State;
+      Node_Index   : Positive;
+      Parent_Style : Resolved_Style;
+      Link         : String)
+     with No_Inline;
+
+   --  An atomic inline E whose content is laid out, put on the line by
+   --  its baseline (CSS 2.1 10.8.1): an inline-block's last line box's,
+   --  an inline-flex, -grid or -table container's first; the bottom
+   --  of its margin box when it has none, or when an inline-block's
+   --  overflow is not visible.
+   procedure Close_Atomic
+     (C            : in out Layout_Context;
+      E            : in out Element_State;
+      Parent_Style : Resolved_Style)
+     with No_Inline;
+
    --  An inline element's content. Its horizontal margin, border and
    --  padding take room on the line at its start and end; a background
    --  or border draws a box around each line's fragment of it.
@@ -787,7 +841,10 @@ package body Adi.Widget.Html_View.Layout_Blocks is
          E.Toggle_Link := Natural (Result.Links.Last_Index);
       end if;
 
-      if Tag = "li" or else (Summary_Of /= 0 and then Style.Display = Block) then
+      --  An li of an atomic inline display is no list item.
+      if (Tag = "li" and then not Is_Atomic_Display (Style))
+        or else (Summary_Of /= 0 and then Style.Display = Block)
+      then
          if Tag = "li" then
             Ordered_Number := Resolve_List_Item_Number (C, Node_Index, N.Attrs);
             Resolve_List_Marker
@@ -1073,7 +1130,6 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       Unloaded_Images : Source_Vectors.Vector renames C.Unloaded_Images;
       Block_Left : Pixel_Type renames C.Flow.Block_Left;
       Block_Right : Pixel_Type renames C.Flow.Block_Right;
-      X : Pixel_Type renames C.Flow.X;
       Line_Base_H : Pixel_Type renames C.Flow.Line_Base_H;
       Line_Base_Ascent : Pixel_Type renames C.Flow.Line_Base_Ascent;
       Line_Base_Descent : Pixel_Type renames C.Flow.Line_Base_Descent;
@@ -1123,7 +1179,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
          --  Keep separator space preceding a link outside the link run
          --  so underline/click hit regions do not extend into that
          --  left-side collapsed gap.
-         if Tag = "a" and then Pending_Space and then X > Line_Start (C) then
+         if Tag = "a" and then Pending_Space and then Has_Line_Content (C) then
             Add_Text_Run (C, " ", "", Parent_Style);
             Pending_Space := False;
             Flow.Break_Next := Flow.Space_Breaks;
@@ -1155,6 +1211,13 @@ package body Adi.Widget.Html_View.Layout_Blocks is
            and then not As_Item
          then
             E.Step := Step_Float;
+            return;
+         end if;
+
+         --  An atomic inline lays out in a flow of its own, which its
+         --  item's Begin_Element opens, its relative offset among it.
+         if not As_Item and then Is_Atomic_Inline (Tag, Display_Set, Style) then
+            E.Step := Step_Atomic;
             return;
          end if;
 
@@ -1329,6 +1392,167 @@ package body Adi.Widget.Html_View.Layout_Blocks is
    function Is_Element (C : Layout_Context; Node_Index : Positive) return Boolean is
      (C.View.all.Nodes (Node_Index).Kind = Element_Node);
 
+   procedure Size_Own_Box
+     (C            : in out Layout_Context;
+      Src          : Item_Source;
+      N            : Node;
+      Style        : Resolved_Style;
+      Parent_Style : Resolved_Style;
+      Flow_M, M    : Edge_Pixels;
+      CB_W         : Pixel_Type;
+      Pct_Base     : Pixel_Type;
+      Content_H    : Boolean;
+      W, H         : out Pixel_Type)
+   is
+      None : constant Pixel_Type := Pixel_Type'Last;
+      Of_H : constant Pixel_Type := Pixel_Type'Max (0.0, C.Block_Def_H);
+      Lo, Decl_H : Pixel_Type;
+   begin
+      W := Declared_Px (C, Style.Width, Pct_Base, Style);
+      if W = None then
+         declare
+            Min_C, Max_C : Pixel_Type;
+         begin
+            if Style.Display in Table | Inline_Table then
+               Table_Content_Widths
+                 (C, N, Src.Element, Parent_Style, Flow_M, Pct_Base, Min_C, Max_C);
+            else
+               Content_Widths (C, N, Src, Parent_Style, Flow_M, Pct_Base, Min_C, Max_C);
+            end if;
+            W := Pixel_Type'Min
+              (Max_C, Pixel_Type'Max (Min_C, CB_W - M.Left - M.Right));
+         end;
+      end if;
+      W := Pixel_Type'Min (W, Declared_Px (C, Style.Max_Width, Pct_Base, Style));
+      Lo := Declared_Px (C, Style.Min_Width, Pct_Base, Style);
+      if Lo /= None then
+         W := Pixel_Type'Max (W, Lo);
+      end if;
+      W := Pixel_Type'Max (0.0, W);
+
+      Decl_H := Declared_Px (C, Style.Height, Of_H, Style);
+      H := Height_Within
+        (C, Style,
+         (if Decl_H /= None then Decl_H
+          elsif Content_H then Height_At (C, N, Src, Parent_Style, Flow_M, Pct_Base, W)
+          else 0.0));
+   end Size_Own_Box;
+
+   function Height_Within
+     (C : Layout_Context; Style : Resolved_Style; H : Pixel_Type) return Pixel_Type
+   is
+      Of_H : constant Pixel_Type := Pixel_Type'Max (0.0, C.Block_Def_H);
+      Lo   : constant Pixel_Type := Declared_Px (C, Style.Min_Height, Of_H, Style);
+      R    : Pixel_Type := Pixel_Type'Min (H, Declared_Px (C, Style.Max_Height, Of_H, Style));
+   begin
+      if Lo /= Pixel_Type'Last then
+         R := Pixel_Type'Max (R, Lo);
+      end if;
+      return R;
+   end Height_Within;
+
+   procedure Prepare_Atomic
+     (C          : in out Layout_Context;
+      E          : in out Element_State;
+      Node_Index : Positive)
+   is
+      A      : Atomic_Inline renames E.Atomic;
+      Normal : constant Boolean := C.Flow.Sizing = Normal_Sizing;
+   begin
+      A.Src := (Element => Node_Index, First => 1, Last => 1, others => <>);
+      A.CB_W := Block_Width (C);
+      A.Pct_Base := (if Normal then A.CB_W else 0.0);
+      A.Margin := Resolve_Margin_Edges (C, E.Style.Margin, E.Style, A.Pct_Base);
+      --  Measured, only its width counts: its content is not laid out.
+      --  Laid out, its content's height is known once it is.
+      A.Content := Normal;
+   end Prepare_Atomic;
+
+   procedure Open_Atomic
+     (C            : in out Layout_Context;
+      E            : in out Element_State;
+      Node_Index   : Positive;
+      Parent_Style : Resolved_Style;
+      Link         : String)
+   is
+      Result : Document_Layout renames C.Result.all;
+      A      : Atomic_Inline renames E.Atomic;
+      Style  : Resolved_Style renames E.Style;
+   begin
+      Open_Atomic_Run
+        (C, A, Node_Index,
+         Outer_W     => A.Margin.Left + A.W + A.Margin.Right,
+         Outer_H     => A.Margin.Top + A.H + A.Margin.Bottom,
+         Wraps       => Wrap_Allowed (Parent_Style),
+         Outer_Link  => Link,
+         Outer_Style => Parent_Style);
+      A.Box := (C.Flow.X + A.Margin.Left, Line_Top (C) + A.Margin.Top, A.W, 0.0);
+      A.Links := Natural (Result.Links.Length);
+      A.Absolutes := Natural (C.Absolutes.Length);
+      --  In a link, its whole box is in the link's hit area.
+      if A.Content and then Length (E.Link_Href) > 0 then
+         Result.Links.Append
+           (Link_Fragment'(Geometry => A.Box,
+                           Href     => E.Link_Href,
+                           Node     => C.Link_Node,
+                           Hidden   => Is_Unseen (Style)));
+         A.Box_Link := Natural (Result.Links.Last_Index);
+      end if;
+   end Open_Atomic;
+
+   procedure Close_Atomic
+     (C            : in out Layout_Context;
+      E            : in out Element_State;
+      Parent_Style : Resolved_Style)
+   is
+      Result  : Document_Layout renames C.Result.all;
+      A       : Atomic_Inline renames E.Atomic;
+      Style   : Resolved_Style renames E.Style;
+      M       : Edge_Pixels renames A.Margin;
+      Panel   : constant Positive := A.Slot + 1;
+      Ascent  : Pixel_Type := 0.0;
+      Has_Base : Boolean := False;
+      From_X  : Pixel_Type := A.Box.X - M.Left;
+      From_Y  : Pixel_Type := A.Box.Y - M.Top;
+      Laid    : constant Boolean := A.Content and then Natural (Result.Items.Length) >= Panel;
+   begin
+      if Laid then
+         declare
+            P : Rectangle renames Result.Items.Reference (Panel).Element.Geometry;
+            Uses_Last : constant Boolean := Style.Display = Inline_Block;
+         begin
+            if Declared_Px (C, Style.Height, Pixel_Type'Max (0.0, C.Block_Def_H), Style)
+               = Pixel_Type'Last
+            then
+               A.H := Height_Within (C, Style, Pixel_Type'Max (0.0, A.Bottom - P.Y));
+            end if;
+            P.Height := A.H;
+            From_X := From_X + (P.X - A.Box.X);
+            From_Y := From_Y + (P.Y - A.Box.Y);
+            if C.Item_Has_Base
+              and then not (Uses_Last
+                            and then (Overflow_Clips (Style.Overflow_X)
+                                      or else Overflow_Clips (Style.Overflow_Y)))
+            then
+               Ascent :=
+                 M.Top + ((if Uses_Last then C.Item_Last_Base else C.Item_First_Base) - P.Y);
+               Has_Base := True;
+            end if;
+         end;
+      end if;
+      Close_Atomic_Run
+        (C, A, M.Left + A.W + M.Right, M.Top + A.H + M.Bottom, From_X, From_Y,
+         (if Has_Base then Ascent else M.Top + A.H + M.Bottom), Style,
+         Wraps => Wrap_Allowed (Parent_Style));
+      if Laid and then A.Box_Link /= 0 then
+         Result.Links.Reference (A.Box_Link).Geometry := Result.Items (Panel).Geometry;
+      end if;
+      if Laid then
+         C.Atomic_Ranges.Append
+           (Item_Range'(First => Panel, Last => Positive (Result.Items.Last_Index)));
+      end if;
+   end Close_Atomic;
+
    procedure Lay_Out_Float
      (C            : in out Layout_Context;
       Element      : Positive;
@@ -1339,7 +1563,6 @@ package body Adi.Widget.Html_View.Layout_Blocks is
    is
       Result : Document_Layout renames C.Result.all;
       Flow : Flow_State renames C.Flow;
-      Block_Def_H : Pixel_Type renames C.Block_Def_H;
       Float_Ranges : Item_Range_Vectors.Vector renames C.Float_Ranges;
       Block_Left : Pixel_Type renames C.Flow.Block_Left;
       Block_Right : Pixel_Type renames C.Flow.Block_Right;
@@ -1356,50 +1579,19 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       --  An atomic float places no margin of its own.
       Flow_M   : constant Edge_Pixels :=
         (if Is_Atomic (Tag) and then Tag /= "hr" then Zero_Edges else M);
-      None     : constant Pixel_Type := Pixel_Type'Last;
       Side     : constant Adi.HTML_Floats.Float_Side :=
         (if Style.Float_Mode = Float_Right and then Normal
          then Adi.HTML_Floats.Right else Adi.HTML_Floats.Left);
       Clear    : constant Adi.HTML_Floats.Clear_Side := Clear_Side_Of (C, Style.Clear_Mode);
       Was_Empty : constant Boolean := not Has_Line_Content (C);
       Old_Start : constant Pixel_Type := Line_Start (C);
-      W, H, Decl_H, Lo, Bottom, Extent : Pixel_Type;
+      W, H, Bottom, Extent : Pixel_Type;
       Box       : Rectangle;
       Mark      : constant Ada.Containers.Count_Type := Result.Items.Length;
    begin
-      W := Declared_Px (C, Style.Width, Pct_Base, Style);
-      if W = None then
-         declare
-            Min_C, Max_C : Pixel_Type;
-         begin
-            if Style.Display in Table | Inline_Table then
-               Table_Content_Widths (C, N, Element, Parent_Style, Flow_M, Pct_Base, Min_C, Max_C);
-            else
-               Content_Widths (C, N, Src, Parent_Style, Flow_M, Pct_Base, Min_C, Max_C);
-            end if;
-            W := Pixel_Type'Min
-              (Max_C, Pixel_Type'Max (Min_C, CB_W - M.Left - M.Right));
-         end;
-      end if;
-      W := Pixel_Type'Min (W, Declared_Px (C, Style.Max_Width, Pct_Base, Style));
-      Lo := Declared_Px (C, Style.Min_Width, Pct_Base, Style);
-      if Lo /= None then
-         W := Pixel_Type'Max (W, Lo);
-      end if;
-      W := Pixel_Type'Max (0.0, W);
-
-      declare
-         Of_H : constant Pixel_Type := Pixel_Type'Max (0.0, Block_Def_H);
-      begin
-         Decl_H := Declared_Px (C, Style.Height, Of_H, Style);
-         H := (if Decl_H /= None then Decl_H
-               else Height_At (C, N, Src, Parent_Style, Flow_M, Pct_Base, W));
-         H := Pixel_Type'Min (H, Declared_Px (C, Style.Max_Height, Of_H, Style));
-         Lo := Declared_Px (C, Style.Min_Height, Of_H, Style);
-         if Lo /= None then
-            H := Pixel_Type'Max (H, Lo);
-         end if;
-      end;
+      Size_Own_Box
+        (C, Src, N, Style, Parent_Style, Flow_M, M, CB_W, Pct_Base,
+         Content_H => True, W => W, H => H);
 
       declare
          Top : constant Pixel_Type :=
@@ -1494,6 +1686,20 @@ package body Adi.Widget.Html_View.Layout_Blocks is
 
          when Step_Float =>
             Lay_Out_Float (C, Node_Index, E.N, E.Style, Parent_Style, Active_Link);
+
+         when Step_Atomic =>
+            Prepare_Atomic (C, E.all, Node_Index);
+            Size_Own_Box
+              (C, E.Atomic.Src, E.N, E.Style, Parent_Style, E.Atomic.Margin, E.Atomic.Margin,
+               E.Atomic.CB_W, E.Atomic.Pct_Base,
+               Content_H => False, W => E.Atomic.W, H => E.Atomic.H);
+            Open_Atomic (C, E.all, Node_Index, Parent_Style, Active_Link);
+            if E.Atomic.Content then
+               Lay_Out_Item
+                 (C, E.N, E.Atomic.Src, Parent_Style, Active_Link, E.Atomic.Box, E.Atomic.Margin,
+                  E.Atomic.Pct_Base, Normal_Sizing, E.Atomic.Bottom, E.Atomic.Extent);
+            end if;
+            Close_Atomic (C, E.all, Parent_Style);
 
          when Step_Box =>
             if E.Block_Flow then

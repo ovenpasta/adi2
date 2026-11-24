@@ -93,6 +93,26 @@ package body Adi.Line_Breaks is
       return 0;
    end Next_Break;
 
+   function Glues_Atomic (Text : String; Before : Boolean) return Boolean is
+      I    : Natural := (if Before then Text'Last else Text'First);
+      Code : Natural;
+      Last : Positive;
+   begin
+      if Text'Length = 0 then
+         return False;
+      end if;
+      if Before then
+         while I > Text'First and then Character'Pos (Text (I)) in 16#80# .. 16#BF# loop
+            I := I - 1;
+         end loop;
+      end if;
+      Decode (Text, I, Code, Last);
+      return Code in 16#034F# | 16#035C# .. 16#0362# | 16#0F08# | 16#0F0C# | 16#0F12#
+                   | 16#0FD9# .. 16#0FDA# | 16#180E# | 16#2007# | 16#2011# | 16#202F#  --  GL
+                   | 16#2060# | 16#FEFF#                                                 --  WJ
+                   | 16#200D#;                                                           --  ZWJ
+   end Glues_Atomic;
+
    function Has_Break (Text : String) return Boolean is
      ((for some C of Text => Character'Pos (C) >= 16#E2#)
       and then Next_Break (Text, Text'First) /= 0);

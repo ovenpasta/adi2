@@ -21,4 +21,10 @@ is
    --  after; 0 when none before its end.
    function Next_Break (Text : String; From : Positive) return Natural;
 
+   --  Text, beside an atomic inline, ends with (Before it) or starts with
+   --  a character that keeps a line from breaking there: one of UAX #14
+   --  class GL, WJ or ZWJ, but U+00A0, at which web content breaks
+   --  beside an atomic inline (CSS Text 3 5.1).
+   function Glues_Atomic (Text : String; Before : Boolean) return Boolean;
+
 end Adi.Line_Breaks;

@@ -91,22 +91,40 @@ package body Adi.Widget.Html_View.Layout_Positioned is
       Absolute_Ranges : Item_Range_Vectors.Vector renames C.Absolute_Ranges;
       Flow_Items : Natural renames C.Flow_Items;
       Count    : constant Natural := Natural (Result.Items.Length);
-      Raised_H : Heap_Flags.Holder (1, Count);
-      Raised   : Flag_Array renames Raised_H.Data.all;
+      --  Where the outermost float, and the atomic inline's content,
+      --  starting at an item ends; 0 for none.
+      Float_End_H  : Heap_Indices.Holder (1, Count);
+      Float_End    : Index_Array renames Float_End_H.Data.all;
+      Atomic_End_H : Heap_Indices.Holder (1, Count);
+      Atomic_End   : Index_Array renames Atomic_End_H.Data.all;
       Moved    : Items_List.Vector;
 
-      procedure Lift (First, Last : Natural) is
-         Back : Items_List.Vector;
+      --  Items First .. Last in the order they paint: when Lift, the
+      --  floats among them after the rest; an atomic inline's content
+      --  as a whole where it is, the floats inside it after the rest of
+      --  it. Recurses once per atomic inline nested, as deep as the
+      --  document's elements nest (Max_Depth).
+      procedure Emit (First, Last : Natural; Lift : Boolean) is
+         Back : Item_Range_Vectors.Vector;
+         K    : Natural := First;
       begin
-         for K in First .. Last loop
-            if Raised (K) then
-               Back.Append (Result.Items (K));
+         while K <= Last loop
+            if Lift and then Float_End (K) /= 0 then
+               Back.Append (Item_Range'(First => K, Last => Float_End (K)));
+               K := Float_End (K) + 1;
+            elsif Atomic_End (K) /= 0 then
+               Moved.Append (Result.Items (K));
+               Emit (K + 1, Atomic_End (K), Lift => True);
+               K := Atomic_End (K) + 1;
             else
                Moved.Append (Result.Items (K));
+               K := K + 1;
             end if;
          end loop;
-         Moved.Append_Vector (Back);
-      end Lift;
+         for R of Back loop
+            Emit (R.First, R.Last, Lift => False);
+         end loop;
+      end Emit;
 
       Next : Positive := Flow_Items + 1;
    begin
@@ -114,18 +132,23 @@ package body Adi.Widget.Html_View.Layout_Positioned is
          return;
       end if;
       for R of Float_Ranges loop
-         for K in R.First .. Natural'Min (R.Last, Count) loop
-            Raised (K) := True;
-         end loop;
+         if R.First <= Count then
+            Float_End (R.First) := Natural'Max (Float_End (R.First), Natural'Min (R.Last, Count));
+         end if;
       end loop;
-      Lift (1, Flow_Items);
+      for R of C.Atomic_Ranges loop
+         if R.First <= Count and then R.Last <= Count then
+            Atomic_End (R.First) := Natural'Max (Atomic_End (R.First), R.Last);
+         end if;
+      end loop;
+      Emit (1, Flow_Items, Lift => True);
       --  The absolutes' ranges follow one another, from the flow's end.
       for R of Absolute_Ranges loop
-         Lift (Next, R.First - 1);
-         Lift (R.First, R.Last);
+         Emit (Next, R.First - 1, Lift => True);
+         Emit (R.First, R.Last, Lift => True);
          Next := R.Last + 1;
       end loop;
-      Lift (Next, Count);
+      Emit (Next, Count, Lift => True);
       Result.Items := Moved;
    end Raise_Floats;
 

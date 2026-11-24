@@ -28,6 +28,21 @@ private package Adi.Widget.Html_View.Layout_Boxes is
    function Is_Block_Level (Style : Resolved_Style) return Boolean is
      (Style.Display in Block | Flex | Grid | Table | Table_Caption);
 
+   --  An atomic inline display: inline-block, inline-flex, inline-grid,
+   --  inline-table (CSS Display 3 2.1).
+   function Is_Atomic_Display (Style : Resolved_Style) return Boolean is
+     (Style.Display in Inline_Block | Inline_Flex | Inline_Grid | Inline_Table);
+
+   --  A non-replaced element of an atomic inline display: one box on its
+   --  line, laid out inside as a block container, flex, grid or table
+   --  container in a flow of its own (CSS 2.1 9.2.2). An img, svg or hr
+   --  keeps its own box. Display_Set: the element's rules name its
+   --  display.
+   function Is_Atomic_Inline
+     (Tag : String; Display_Set : Boolean; Style : Resolved_Style) return Boolean is
+     (Display_Set and then Is_Atomic_Display (Style)
+      and then Tag /= "img" and then Tag /= "svg" and then Tag /= "hr");
+
    function Local_Font_Size_Px (C : Layout_Context; Style : Resolved_Style) return Pixel_Type;
 
    --  Fold the child's font-size against the parent's already-resolved

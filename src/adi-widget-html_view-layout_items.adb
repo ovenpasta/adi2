@@ -92,6 +92,32 @@ package body Adi.Widget.Html_View.Layout_Items is
      (C : in out Layout_Context; T : in out Trial_State_Access; Bottom, Extent : out Pixel_Type)
      with No_Inline;
 
+   --  The items a container's baselines are taken from, as Place_Items
+   --  meets them, and their baselines; with rows, where the first row
+   --  starts and the last ends.
+   type Baseline_Pick is record
+      First_I, Last_I : Natural := 0;
+      First, Last     : Pixel_Type := 0.0;
+      Top, Bottom     : Pixel_Type := 0.0;
+   end record;
+
+   procedure Start_Pick
+     (Pick : out Baseline_Pick; Rows : access constant Rectangle_Array)
+     with No_Inline;
+
+   --  Item I, laid out at Box, taken for the first baseline when it is
+   --  in the first row and before the item taken so far in
+   --  order-modified document order, for the last when in the last row
+   --  and not before it.
+   procedure Pick_Baselines
+     (C     : Layout_Context;
+      Pick  : in out Baseline_Pick;
+      Items : Item_Measure_Array;
+      I     : Positive;
+      Box   : Rectangle;
+      Rows  : access constant Rectangle_Array)
+     with No_Inline;
+
    --  Lay Src out at Width and throw the result away, keeping only
    --  how tall it came out and how far its content reached.
    procedure Trial
@@ -369,6 +395,9 @@ package body Adi.Widget.Html_View.Layout_Items is
       --  Its floats are inside it.
       Bottom := Adi.HTML_Floats.Bottom (Flow.Floats, Flow.Y);
       Extent := Flow.Extent;
+      C.Item_Has_Base := Flow.Has_Base;
+      C.Item_First_Base := Flow.First_Base;
+      C.Item_Last_Base := Flow.Last_Base;
       Flow := Outer;
    end Close_Item_Flow;
 
@@ -448,6 +477,7 @@ package body Adi.Widget.Html_View.Layout_Items is
       M.Lists := List_Stack;
       M.Absolutes := Absolutes.Length;
       M.Floats := Float_Ranges.Length;
+      M.Atomics := C.Atomic_Ranges.Length;
       M.Shifts := Shifts.Length;
       M.Clips := Clips.Length;
       M.Masks := Masked.Length;
@@ -471,6 +501,7 @@ package body Adi.Widget.Html_View.Layout_Items is
       Result.Links.Set_Length (M.Links);
       Absolutes.Set_Length (M.Absolutes);
       Float_Ranges.Set_Length (M.Floats);
+      C.Atomic_Ranges.Set_Length (M.Atomics);
       Shifts.Set_Length (M.Shifts);
       Clips.Set_Length (M.Clips);
       Masked.Set_Length (M.Masks);
@@ -618,6 +649,69 @@ package body Adi.Widget.Html_View.Layout_Items is
       end return;
    end Measure_Items;
 
+   procedure Item_Baselines (C : Layout_Context; Box : Rectangle; First, Last : out Pixel_Type) is
+   begin
+      if C.Item_Has_Base then
+         First := C.Item_First_Base;
+         Last := C.Item_Last_Base;
+      else
+         First := Box.Y + Box.Height;
+         Last := First;
+      end if;
+   end Item_Baselines;
+
+   procedure Join_Baselines (C : in out Layout_Context; First, Last : Pixel_Type) is
+      Flow : Flow_State renames C.Flow;
+   begin
+      if not Flow.Has_Base then
+         Flow.First_Base := First;
+         Flow.Has_Base := True;
+      end if;
+      Flow.Last_Base := Last;
+   end Join_Baselines;
+
+   procedure Start_Pick
+     (Pick : out Baseline_Pick; Rows : access constant Rectangle_Array) is
+   begin
+      Pick := (others => <>);
+      if Rows /= null then
+         Pick.Top := Pixel_Type'Last;
+         Pick.Bottom := Pixel_Type'First;
+         for R of Rows.all loop
+            Pick.Top := Pixel_Type'Min (Pick.Top, R.Y);
+            Pick.Bottom := Pixel_Type'Max (Pick.Bottom, R.Y + R.Height);
+         end loop;
+      end if;
+   end Start_Pick;
+
+   procedure Pick_Baselines
+     (C     : Layout_Context;
+      Pick  : in out Baseline_Pick;
+      Items : Item_Measure_Array;
+      I     : Positive;
+      Box   : Rectangle;
+      Rows  : access constant Rectangle_Array)
+   is
+      Item_First, Item_Last : Pixel_Type;
+      In_First : constant Boolean := Rows = null or else Rows (I).Y <= Pick.Top + 0.5;
+      In_Last  : constant Boolean :=
+        Rows = null or else Rows (I).Y + Rows (I).Height >= Pick.Bottom - 0.5;
+   begin
+      Item_Baselines (C, Box, Item_First, Item_Last);
+      if In_First
+        and then (Pick.First_I = 0 or else Items (I).Style.Order < Items (Pick.First_I).Style.Order)
+      then
+         Pick.First_I := I;
+         Pick.First := Item_First;
+      end if;
+      if In_Last
+        and then (Pick.Last_I = 0 or else Items (I).Style.Order >= Items (Pick.Last_I).Style.Order)
+      then
+         Pick.Last_I := I;
+         Pick.Last := Item_Last;
+      end if;
+   end Pick_Baselines;
+
    procedure Place_Items
      (C        : in out Layout_Context;
       Parent   : Node;
@@ -626,12 +720,15 @@ package body Adi.Widget.Html_View.Layout_Items is
       Sources  : Item_Source_Vectors.Vector;
       Items    : Item_Measure_Array;
       Boxes    : Rectangle_Array;
-      Pct_Base : Pixel_Type)
+      Pct_Base : Pixel_Type;
+      Rows     : access constant Rectangle_Array := null)
    is
       Result : Document_Layout renames C.Result.all;
       Item_Style_For : Natural renames C.Item_Style_For;
       use type Ada.Containers.Count_Type;
+      Pick : Baseline_Pick;
    begin
+      Start_Pick (Pick, Rows);
       for I in Items'Range loop
          declare
             Src    : constant Item_Source := Sources.Element (I);
@@ -652,8 +749,12 @@ package body Adi.Widget.Html_View.Layout_Items is
             then
                Result.Items.Reference (Positive (Mark) + 1).Geometry := Boxes (I);
             end if;
+            Pick_Baselines (C, Pick, Items, I, Boxes (I), Rows);
          end;
       end loop;
+      if Pick.First_I /= 0 and then Pick.Last_I /= 0 then
+         Join_Baselines (C, Pick.First, Pick.Last);
+      end if;
    end Place_Items;
 
 end Adi.Widget.Html_View.Layout_Items;

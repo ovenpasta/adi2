@@ -278,6 +278,7 @@ package body Adi.Widget.Html_View.Layout_Grid is
                                 Pixel_Type'Max (0.0, Cells (I).Height - Down (M))))));
                G.Bottom_Edge := Pixel_Type'Max
                  (G.Bottom_Edge, Cells (I).Y + Cells (I).Height);
+               G.Cells_H.Data (I) := Cells (I);
             end;
          end loop;
       end;
@@ -352,7 +353,9 @@ package body Adi.Widget.Html_View.Layout_Grid is
          end loop;
 
          Place_Grid_Boxes (C, G.all, Items);
-         Place_Items (C, Parent, Style, Link, Sources, Items, G.Boxes_H.Data.all, Pct_Base);
+         Place_Items
+           (C, Parent, Style, Link, Sources, Items, G.Boxes_H.Data.all, Pct_Base,
+            Rows => G.Cells_H.Data);
 
          Y := (if Fixed_H /= Pixel_Type'Last then Top + Fixed_H else G.Bottom_Edge);
          Release (G);

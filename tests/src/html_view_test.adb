@@ -1753,6 +1753,410 @@ procedure Html_View_Test is
       New_Line;
    end Test_Inline_Boxes;
 
+   --  inline-block, inline-flex, inline-grid and inline-table: one box
+   --  on its line, laid out inside in a flow of its own (CSS 2.1 9.2.2,
+   --  10.3.9, 10.6.6, 10.8.1).
+   procedure Test_Atomic_Inlines is
+      W : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+      Clicks : Natural := 0;
+
+      procedure On_Link_Click
+        (Self : Adi.Widget.Html_View.Html_View_Handle;
+         Href : String)
+      is
+         pragma Unreferenced (Self, Href);
+      begin
+         Clicks := Clicks + 1;
+      end On_Link_Click;
+
+      procedure Click (X, Y : Adi.Core.Pixel_Type) is
+      begin
+         Adi.Widget.On_Mouse_Down
+           (+W, X => X, Y => Y, Button => Adi.Core.Left_Button, Clicks => 1);
+         Adi.Widget.On_Mouse_Up (+W, X => X, Y => Y, Button => Adi.Core.Left_Button);
+      end Click;
+
+      procedure Load (Markup : String) is
+      begin
+         Adi.Widget.Html_View.Set_HTML
+           (W, "<style>body { margin: 0; font-size: 16px; line-height: 1.0; } p { margin: 0; }"
+               & " .a { background: rgb(1, 2, 3); } .b { background: rgb(4, 5, 6); }"
+               & " .c { background: rgb(7, 8, 9); }</style>" & Markup);
+         Adi.Widget.Build_Items (+W);
+      end Load;
+
+      function Item_Of (Needle : String) return Adi.Widget.Item is
+         Idx : constant Natural := Find_Text_Item_Index (W, Needle);
+      begin
+         Assert (Idx > 0, Needle & " exists");
+         return Adi.Widget.Get_Item (+W, (if Idx > 0 then Positive (Idx) else 1));
+      end Item_Of;
+
+      function Text (Needle : String) return Adi.Core.Rectangle is
+        (Item_Of (Needle).Geometry);
+
+      --  Where the run's glyphs start down the line: runs of one font
+      --  on one baseline start at the same height.
+      function Glyph_Top (Needle : String) return Adi.Core.Pixel_Type is
+        (Item_Of (Needle).Geometry.Y + Item_Of (Needle).Text_Offset_Y);
+
+      --  The panel painted in rgb(R, G, B).
+      function Panel (R, G, B : Natural) return Adi.Core.Rectangle is
+      begin
+         for I in 1 .. Adi.Widget.Item_Count (+W) loop
+            declare
+               It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, I);
+            begin
+               if Adi.Widget."=" (It.Kind, Adi.Widget.Panel_Item)
+                 and then It.Has_Style_Override
+                 and then Adi.CSS_Styles."="
+                   (Ref (It.Style_Override).Background_Color, Adi.CSS_Styles.RGB (R, G, B))
+               then
+                  return It.Geometry;
+               end if;
+            end;
+         end loop;
+         Assert (False, "a panel painted rgb(" & R'Image & G'Image & B'Image & ")");
+         return (0.0, 0.0, 0.0, 0.0);
+      end Panel;
+
+      --  A space written as a run of its own.
+      function Space return Adi.Core.Rectangle is
+        (Adi.Widget.Get_Item (+W, Natural'Max (1, Find_Exact_Text_Item_Index (W, " "))).Geometry);
+
+      --  Where the panel painted in rgb(R, G, B) is drawn among the items.
+      function Panel_Index (R, G, B : Natural) return Natural is
+      begin
+         for I in 1 .. Adi.Widget.Item_Count (+W) loop
+            declare
+               It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, I);
+            begin
+               if Adi.Widget."=" (It.Kind, Adi.Widget.Panel_Item)
+                 and then It.Has_Style_Override
+                 and then Adi.CSS_Styles."="
+                   (Ref (It.Style_Override).Background_Color, Adi.CSS_Styles.RGB (R, G, B))
+               then
+                  return I;
+               end if;
+            end;
+         end loop;
+         return 0;
+      end Panel_Index;
+
+      function A return Adi.Core.Rectangle is (Panel (1, 2, 3));
+      function B return Adi.Core.Rectangle is (Panel (4, 5, 6));
+      function C return Adi.Core.Rectangle is (Panel (7, 8, 9));
+
+      procedure Expect (What : String; Got, Want : Adi.Core.Pixel_Type) is
+      begin
+         Assert (abs (Got - Want) < 0.51, What & ":" & Got'Image & " /=" & Want'Image);
+      end Expect;
+
+      type Display_Name is access constant String;
+      Inline_Block : aliased constant String := "inline-block";
+      Inline_Flex  : aliased constant String := "inline-flex";
+      Inline_Grid  : aliased constant String := "inline-grid";
+      Inline_Table : aliased constant String := "inline-table";
+      Displays : constant array (1 .. 4) of Display_Name :=
+        [Inline_Block'Access, Inline_Flex'Access, Inline_Grid'Access, Inline_Table'Access];
+
+      --  The font's ascent: an empty box 30 tall stands on the baseline.
+      Ascent : Adi.Core.Pixel_Type := 0.0;
+   begin
+      Put_Line ("Test: atomic inlines");
+      Adi.Widget.Html_View.Connect_Link_Click (W, On_Link_Click'Unrestricted_Access);
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 900.0));
+
+      for D of Displays loop
+         Load ("<p>before <span class='a' style='display: " & D.all & "'>aa</span> after</p>");
+         Assert (Text ("before").Y = Text ("aa").Y and then Text ("aa").Y = Text ("after").Y,
+                 D.all & ": one line");
+         Expect (D.all & ": as wide as its content", A.Width, Text ("aa").Width);
+         Expect (D.all & ": after the text before it and a space", A.X,
+                 Space.X + Space.Width);
+         Expect (D.all & ": the space after the text", Space.X,
+                 Text ("before").X + Text ("before").Width);
+         Expect (D.all & ": a space after it", Text (" after").X, A.X + A.Width);
+         Expect (D.all & ": its content inside it", Text ("aa").X, A.X);
+         Expect (D.all & ": its content on the line's baseline", Glyph_Top ("aa"),
+                 Glyph_Top ("before"));
+      end loop;
+      Load ("<p>x<table style='display: inline-table' class='a'><tr><td>c1</td><td>c2</td></tr>"
+            & "</table>y</p>");
+      Assert (Text ("x").Y = Text ("c1").Y and then Text ("c2").Y = Text ("y").Y
+              and then Text ("c1").X < Text ("c2").X,
+              "a table displayed inline-table keeps its cells, on the line");
+
+      --  Declared sizes; empty, it is still drawn, its bottom on the
+      --  baseline.
+      Load ("<p>ab<span class='a' style='display: inline-block; width: 40px; height: 30px'></span>"
+            & "cd</p>");
+      Expect ("its declared width", A.Width, 40.0);
+      Expect ("its declared height", A.Height, 30.0);
+      Expect ("after the text before it", A.X, Text ("ab").X + Text ("ab").Width);
+      Expect ("the text after it follows it", Text ("cd").X, A.X + 40.0);
+      Expect ("the line's top is the box's", A.Y, Text ("ab").Y);
+      Assert (Text ("ab").Height > 30.0, "the line holds it and the text's descent:"
+              & Text ("ab").Height'Image);
+      Ascent := 30.0 - Item_Of ("ab").Text_Offset_Y;
+      Assert (Ascent > 8.0 and then Ascent < 20.0, "the font's ascent:" & Ascent'Image);
+
+      Load ("<p>ab<span class='a' style='display: inline-block; padding: 4px 6px; "
+            & "border: 2px solid red; margin: 10px 8px'>in</span>cd</p>");
+      Expect ("margin before it", A.X, Text ("ab").X + Text ("ab").Width + 8.0);
+      Expect ("padding and border inside it", Text ("in").X, A.X + 8.0);
+      Expect ("border-box width", A.Width, Text ("in").Width + 16.0);
+      Expect ("margin after it", Text ("cd").X, A.X + A.Width + 8.0);
+      Expect ("its text on the baseline", Glyph_Top ("in"), Glyph_Top ("ab"));
+      Expect ("its top margin and edges grow the line", A.Y - Text ("ab").Y, 10.0);
+
+      --  Baselines: an inline-block's last line box; none, or overflow
+      --  not visible: its bottom margin edge.
+      Load ("<p>ab<span class='a' style='display: inline-block'>l1<br>l2</span>cd</p>");
+      Expect ("an inline-block's last line on the baseline", Glyph_Top ("l2"), Glyph_Top ("ab"));
+      Assert (Glyph_Top ("l1") < Glyph_Top ("ab"), "its first above it");
+      Load ("<p>ab<span class='a' style='display: inline-block; overflow: hidden'>in<br>in2</span>"
+            & "cd</p>");
+      Expect ("overflow hidden: its bottom on the baseline", A.Y + A.Height,
+              Glyph_Top ("ab") + Ascent);
+      Load ("<p>ab<span class='a' style='display: inline-flex; flex-direction: column'>"
+            & "<span>f1</span><span>f2</span></span>cd</p>");
+      Expect ("an inline-flex container's first item on the baseline", Glyph_Top ("f1"),
+              Glyph_Top ("ab"));
+      Assert (Text ("f2").Y > Text ("f1").Y, "its next item below");
+      Load ("<p>ab<span class='a' style='display: inline-grid'><span>g1</span><span>g2</span>"
+            & "</span>cd</p>");
+      Expect ("an inline-grid container's first item on the baseline", Glyph_Top ("g1"),
+              Glyph_Top ("ab"));
+      Load ("<p>ab<span class='a' style='display: inline-flex; width: 30px; height: 20px'></span>"
+            & "cd</p>");
+      Expect ("an empty inline-flex: its bottom on the baseline", A.Y + A.Height,
+              Glyph_Top ("ab") + Ascent);
+      Load ("<p>ab<span class='a' style='display: inline-block'><span class='b' "
+            & "style='display: inline-block; padding: 5px'>nn</span> mm</span>cd</p>");
+      Expect ("nested: the inner's text on the outer's baseline", Glyph_Top ("nn"),
+              Glyph_Top ("mm"));
+      Expect ("and on the line's", Glyph_Top ("mm"), Glyph_Top ("ab"));
+      Expect ("the outer as wide as what it holds", A.Width,
+              B.Width + Text (" mm").Width);
+
+      --  vertical-align.
+      Load ("<p>ab<span class='b' style='display: inline-block; height: 60px'></span>"
+            & "<span class='a' style='display: inline-block; height: 20px; vertical-align: top'>"
+            & "</span><span class='c' style='display: inline-block; height: 10px; "
+            & "vertical-align: middle'></span></p>");
+      Expect ("top: against the line's top", A.Y, B.Y);
+      Assert (C.Y + C.Height / 2.0 < Glyph_Top ("ab") + Ascent
+              and then C.Y + C.Height / 2.0 > Glyph_Top ("ab"),
+              "middle: its middle above the baseline, by about half an x-height");
+
+      --  Shrink-to-fit, and wrapping inside it.
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 200.0, Height => 900.0));
+      Load ("<p><span class='a' style='display: inline-block'>one two three four five six seven"
+            & " eight nine</span></p>");
+      Expect ("long content: as wide as the line", A.Width, 200.0);
+      Assert (Text ("nine").Y > Text ("one").Y, "its content wraps inside it");
+      Load ("<p><span class='a' style='display: inline-block; max-width: 60px'>one two three"
+            & "</span></p>");
+      Expect ("max-width caps it", A.Width, 60.0);
+      Assert (Text ("three").Y > Text ("one").Y, "and its content wraps to it");
+
+      --  Breaking around it: it moves to the next line whole.
+      Load ("<p>aaaa bbbb cccc dddd<span class='a' style='display: inline-block; width: 80px; "
+            & "height: 10px'></span>ee</p>");
+      Assert (A.Y > Text ("aaaa").Y, "a line breaks before a box that does not fit");
+      Expect ("the box starts the next line", A.X, 0.0);
+      Expect ("what is glued after it follows", Text ("ee").X, 80.0);
+      Load ("<p style='text-align: right'>aaaa bbbb cccc dddd <span class='a' "
+            & "style='display: inline-block; width: 80px; height: 10px'></span></p>");
+      Expect ("a line broken before a box ends without the space before it",
+              Text (" dddd").X + Text (" dddd").Width, 200.0);
+      Expect ("the box alone on its line", A.X, 120.0);
+      Load ("<p style='white-space: nowrap'>aaaa bbbb cccc dddd<span class='a' "
+            & "style='display: inline-block; width: 80px; height: 10px'></span></p>");
+      Expect ("nowrap: no break before it", A.Y + A.Height, Glyph_Top ("aaaa") + Ascent);
+      Load ("<p><span class='a' style='display: inline-block; width: 120px'>x</span>"
+            & "<span class='b' style='display: inline-block; width: 120px'>y</span></p>");
+      Assert (B.Y > A.Y and then B.X = 0.0, "between two boxes a line may break");
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 900.0));
+
+      --  Its widths are what it contributes to a container measured.
+      Load ("<div style='display: flex'><div class='b'><span class='a' style='display: "
+            & "inline-block; width: 50px'>x</span><span style='display: inline-block; "
+            & "width: 70px'>y</span></div></div>");
+      Expect ("a flex item holds its inline-blocks side by side", B.Width, 120.0);
+      Load ("<table><tr><td class='b'><span style='display: inline-block; width: 150px'>x"
+            & "</span></td><td>z</td></tr></table>");
+      Assert (B.Width >= 150.0, "a cell holds its inline-block:" & B.Width'Image);
+      Load ("<div style='float: left' class='b'>f <span style='display: inline-block'>"
+            & "one two</span></div>");
+      Expect ("a float shrinks around it", B.Width,
+              Text ("f").Width + Space.Width + Text ("one").Width + Text (" two").Width);
+      Assert (Text ("one").Y = Text ("f").Y, "on one line");
+
+      --  text-align and direction.
+      Load ("<p style='text-align: center'><span class='a' style='display: inline-block; "
+            & "width: 100px'>c</span></p>");
+      Expect ("centred with its line", A.X, 250.0);
+      Expect ("its content centred in it, text-align being inherited", Text ("c").X,
+              250.0 + (100.0 - Text ("c").Width) / 2.0);
+      Load ("<p dir='rtl'><span class='a' style='display: inline-block'>one</span>"
+            & "<span class='b' style='display: inline-block'>two</span></p>");
+      Expect ("rtl: the first at the right", A.X + A.Width, 600.0);
+      Expect ("the second to its left", B.X + B.Width, A.X);
+      Expect ("each with its content", Text ("two").X, B.X);
+      Load ("<p dir='rtl'>" & WW_Encode.Encode (Wide_Wide_String'("אבג")) & " <span class='a' "
+            & "style='display: inline-block'>one</span> "
+            & WW_Encode.Encode (Wide_Wide_String'("דהו")) & "</p>");
+      Assert (A.X + A.Width < Text (WW_Encode.Encode (Wide_Wide_String'("אבג"))).X
+              and then A.X > Text (WW_Encode.Encode (Wide_Wide_String'("דהו"))).X,
+              "reordered: between the rtl words around it");
+      Expect ("its content with it", Text ("one").X, A.X);
+
+      --  Links: its whole box is in the link's hit area.
+      Load ("<p><a href='#x' class='a' style='display: inline-block; padding: 10px'>btn</a>"
+            & " <a href='#y'><span class='b' style='display: inline-block; width: 30px; "
+            & "height: 30px'></span></a> <span class='c' style='display: inline-block; "
+            & "padding: 10px'>no</span></p>");
+      Clicks := 0;
+      Click (A.X + 3.0, A.Y + 3.0);
+      Assert (Clicks = 1, "a link displayed inline-block takes a click on its padding");
+      Click (B.X + 15.0, B.Y + 15.0);
+      Assert (Clicks = 2, "an empty inline-block in a link takes a click");
+      Click (C.X + 3.0, C.Y + 3.0);
+      Assert (Clicks = 2, "one outside any link takes none");
+      Click (Text ("btn").X + 2.0, Text ("btn").Y + 8.0);
+      Assert (Clicks = 3, "a link's text inside it takes a click");
+
+      --  A containing block, and no list item.
+      Load ("<p>t <span class='a' style='display: inline-block; position: relative; "
+            & "width: 100px; height: 50px'><span class='b' style='position: absolute; left: 10px; "
+            & "top: 5px; width: 20px; height: 20px'></span></span></p>");
+      Expect ("an absolute child placed in it, across", B.X, A.X + 10.0);
+      Expect ("and down", B.Y, A.Y + 5.0);
+      Load ("<ul><li style='display: inline-block'>item</li></ul>");
+      Assert (Find_Text_Item_Index (W, UTF8_Disc) = 0, "an inline-block li has no marker");
+
+      --  The baseline items: first and last in order-modified document
+      --  order, a grid's in its first and last rows.
+      Load ("<p>X <span class='a' style='display: inline-flex; align-items: flex-start'>"
+            & "<div style='padding-top: 30px'>fa</div><div style='order: -1'>fb</div></span> Y</p>");
+      Expect ("inline-flex: the item first in order gives the baseline", Glyph_Top ("fb"),
+              Glyph_Top ("X"));
+      Load ("<p>X <span class='a' style='display: inline-grid; grid-template-columns: auto auto; "
+            & "align-items: start'><div style='padding-top: 30px'>ga</div>"
+            & "<div style='order: -1'>gb</div></span> Y</p>");
+      Expect ("inline-grid: the first row's item first in order", Glyph_Top ("gb"),
+              Glyph_Top ("X"));
+      Load ("<p>X <span class='a' style='display: inline-block'><span style='display: grid; "
+            & "grid-template-columns: auto auto'><span>r1a</span><span>r1b</span><span>r2a</span>"
+            & "</span></span> Y</p>");
+      Expect ("a grid's last baseline is its last row's", Glyph_Top ("r2a"), Glyph_Top ("X"));
+      Assert (Glyph_Top ("r1a") < Glyph_Top ("X"), "its first row above it");
+
+      --  A character of class GL, WJ or ZWJ beside it keeps the line
+      --  together; U+00A0 does not (CSS Text 3 5.1).
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 340.0, Height => 900.0));
+      Load ("<p>x&#x2060;<span class='a' style='display: inline-block; width: 330px; height: 10px'>"
+            & "</span></p>");
+      Assert (A.X > Text ("x").X, "a word joiner before it: no break, it overflows");
+      Load ("<p>x&#x202F;<span class='a' style='display: inline-block; width: 330px; height: 10px'>"
+            & "</span></p>");
+      Assert (A.X > Text ("x").X, "a narrow no-break space before it: no break");
+      Load ("<p>x&nbsp;<span class='a' style='display: inline-block; width: 330px; height: 10px'>"
+            & "</span></p>");
+      Expect ("a no-break space before it: a break, for the web's sake", A.X, 0.0);
+      Load ("<p><span class='a' style='display: inline-block; width: 330px; height: 10px'></span>"
+            & "&#x2060;yy</p>");
+      Assert (Text ("yy").X >= A.X + 330.0 - 0.5, "a word joiner after it: no break");
+      Load ("<p><span class='a' style='display: inline-block; width: 330px; height: 10px'></span>"
+            & "yy</p>");
+      Expect ("a word after it without one breaks", Text ("yy").X, 0.0);
+
+      --  An atomic wider than its line, at the line's start, stays there.
+      Load ("<p><span class='a' style='display: inline-block; width: 500px; height: 10px'>"
+            & "</span>x</p>");
+      Expect ("wider than its line: at the start", A.X, 0.0);
+      Assert (A.Y + A.Height <= Text ("x").Y + 0.5, "on the first line, what follows on the next");
+
+      --  nowrap keeps it and the spaces around it on one line.
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 200.0, Height => 900.0));
+      Load ("<p style='white-space: nowrap'>aaaa <span class='a' style='display: inline-block; "
+            & "width: 120px'>p</span> bbbb <span class='b' style='display: inline-block; "
+            & "width: 120px'>q</span> cccc</p>");
+      Assert (Text ("aaaa").Y = Text (" bbbb").Y and then Text (" bbbb").Y = Text (" cccc").Y
+              and then Glyph_Top ("p") = Glyph_Top ("aaaa"),
+              "nowrap: one line, spaces and all");
+      Expect ("the space after it is written", Text (" bbbb").X, A.X + 120.0);
+
+      --  Min-content: its own min-content width, in a flex item and a float.
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 900.0));
+      Load ("<div style='display: flex; width: 30px'><div class='b'><span class='a' "
+            & "style='display: inline-block'>wwwwww vv</span> <span style='display: inline-block'>"
+            & "uu</span></div></div>");
+      Expect ("a flex item's minimum is its widest atomic's minimum", B.Width,
+              Text ("wwwwww").Width);
+      Expect ("the atomic at its min-content width", A.Width, Text ("wwwwww").Width);
+      Load ("<div style='width: 30px'><div class='b' style='float: left'><span class='a' "
+            & "style='display: inline-block'>wwwwww vv</span></div></div>");
+      Expect ("a float at its atomic's min-content width", B.Width, Text ("wwwwww").Width);
+
+      --  A negative margin taking it back past the line's start: what
+      --  follows still has its space.
+      Load ("<p>q <span class='a' style='display: inline-block; margin-left: -1000px'>neg2</span>"
+            & " zz</p>");
+      Assert (Find_Exact_Text_Item_Index (W, " zz") > 0, "the space after it is kept");
+
+      --  A float inside it is laid out in its flow and paints with it.
+      Load ("<p>t <span class='a' style='display: inline-block; width: 200px'><span class='b' "
+            & "style='float: left; width: 50px; height: 20px'></span>in</span> after <span "
+            & "class='c' style='display: inline-block'>later</span></p>");
+      Expect ("the float at its start", B.X, A.X);
+      Expect ("at its top", B.Y, A.Y);
+      Expect ("its text beside the float", Text ("in").X, A.X + 50.0);
+      Assert (Panel_Index (4, 5, 6) > Panel_Index (1, 2, 3)
+              and then Panel_Index (4, 5, 6) < Panel_Index (7, 8, 9)
+              and then Panel_Index (4, 5, 6) < Find_Text_Item_Index (W, "later"),
+              "its float paints with it, before what follows it");
+
+      --  What it holds moves with it as the line aligns it.
+      Load ("<p style='text-align: center'><span class='a' style='display: inline-block; "
+            & "width: 100px; height: 20px'><span class='b' style='position: absolute; width: 10px; "
+            & "height: 10px'></span></span></p>"
+            & "<p style='text-align: right'><span style='display: inline-block'><a href='#r'>lnk</a>"
+            & "</span></p>");
+      Expect ("an absolute child's static position moves with it", B.X, A.X);
+      Expect ("centred", A.X, 250.0);
+      Clicks := 0;
+      Click (Text ("lnk").X + Text ("lnk").Width / 2.0, Text ("lnk").Y + 8.0);
+      Assert (Clicks = 1 and then Text ("lnk").X > 500.0,
+              "a link inside a right-aligned one takes a click where it is drawn");
+
+      --  Reordered as one unit, its content in its own order.
+      Load ("<p dir='rtl'>" & WW_Encode.Encode (Wide_Wide_String'("אבג")) & " <span class='a' "
+            & "style='display: inline-block'>one two "
+            & "three</span> " & WW_Encode.Encode (Wide_Wide_String'("דהו")) & "</p>");
+      Assert (Text ("one").X >= A.X and then Text (" two").X > Text ("one").X
+              and then Text (" three").X > Text (" two").X
+              and then Text (" three").X + Text (" three").Width <= A.X + A.Width + 0.5,
+              "its words inside it, left to right");
+
+      --  Lists: an atomic li is no list item, nor counted.
+      Load ("<ol><li>a</li><li style='display: inline-block'>b</li><li>c</li>"
+            & "<li style='display: inline-flex'>d</li></ol>");
+      Assert (Find_Text_Item_Index (W, "2.") > 0 and then Find_Text_Item_Index (W, "3.") = 0,
+              "the items after an inline-block li count on from it");
+
+      --  In a link, the whole box takes clicks, to its far corner.
+      Load ("<p><a href='#w'><span class='a' style='display: inline-block; width: 100px; "
+            & "height: 40px'></span></a></p>");
+      Clicks := 0;
+      Click (A.X + 98.0, A.Y + 38.0);
+      Assert (Clicks = 1, "a click at its bottom right follows the link");
+      New_Line;
+   end Test_Atomic_Inlines;
+
    --  position: relative moves an element after the flow placed it;
    --  absolute takes it out of the flow, against its containing block.
    procedure Test_Positioning is
@@ -6207,6 +6611,7 @@ begin
    Test_Block_Sizing;
    Test_Body_Box;
    Test_Inline_Boxes;
+   Test_Atomic_Inlines;
    Test_Positioning;
    Test_Overflow_Clip;
    Test_Vertical_Align;

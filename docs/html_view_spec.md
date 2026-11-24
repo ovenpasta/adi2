@@ -13,7 +13,7 @@ are under `deps/issues/`.
 
 ## Supported Tags
 - Block: `div`, `p`, `h1`–`h6`, `ul`, `ol`, `li`, `hr`, `center`, `pre`, `blockquote`, `dl`, `dt`, `dd`, `section`, `article`, `header`, `footer`, `nav`, `main`, `aside`, `figure`, `figcaption`
-- Inline: `span`, `b`, `strong`, `em`, `i`, `code`, `a`, `s`, `del`, `ins`, `u`, `small`, `mark`, `abbr`, `kbd`, `var`, `samp`, `q`, `cite`, `time`, `bdo`, `bdi` (see Direction), `img` and `svg` (inline atomic boxes; block-level replaced boxes when their `display` is), `br`
+- Inline: `span`, `b`, `strong`, `em`, `i`, `code`, `a`, `s`, `del`, `ins`, `u`, `small`, `mark`, `abbr`, `kbd`, `var`, `samp`, `q`, `cite`, `time`, `bdo`, `bdi` (see Direction), `img` and `svg` (inline atomic boxes; block-level replaced boxes when their `display` is), `br`; any element of an atomic inline display (see Atomic Inlines)
 - Unknown tags: transparent containers (children preserved and rendered).
 - Tag defaults are structural only (`display`, `white-space` for `pre`). Typographic defaults (font sizes, weights, margins, text-decoration) come from a stylesheet loaded through `Set_Default_Stylesheet`.
 
@@ -206,7 +206,7 @@ Package: `Adi.Widget.Html_View`
 - `Layout_Flex`: flex items sized and gathered into lines for the flex solver, and lines sized across.
 - `Layout_Grid`: grid tracks sized and items placed in their cells for the grid solver.
 - `Layout_Items`: a container's in-flow children as items, each laid out in a flow of its own and measured by trial layouts kept between layouts.
-- `Layout_Blocks`: each element opened as a block or an inline box, its content laid out, and the element closed.
+- `Layout_Blocks`: each element opened as a block, an inline box or an atomic inline, its content laid out, and the element closed.
 
 ### Declared Refresh (`Adi.HTML_Refresh`)
 - `Adi.HTML_Refresh.Parse (Content) return Refresh` reads a `<meta http-equiv="refresh">` content as HTML's shared declarative refresh steps do: white space, a delay of digits (or a point) whose fraction and further digits and points are ignored, then optionally `;` or `,` and white space, then optionally `url`, white space, `=` and white space (any case), then the URL, quoted or not; a quote ends it at its match, and an `url` only partly there leaves the remainder as the URL. Junk after the delay, or no digit or point first, is no refresh. The URL drops tabs, line breaks and trailing white space; it is not resolved, and `""` is a reload. The delay saturates at `Natural'Last`.
@@ -224,7 +224,7 @@ Package: `Adi.Widget.Html_View`
 - Convert parse tree into layout boxes/runs:
   - Block box list for block tags.
   - Inline run sequence for text-level content.
-  - Atomic inline items for `img`, inline `svg`, and inline `code` segments.
+  - Atomic inline items for `img`, inline `svg`, inline `code` segments, and elements of an atomic inline display.
 - `br` inserts a forced line break in the active inline context.
 - `display: contents` makes no box: the element's children are laid out in its place, inheriting from it.
 - `hr` creates a dedicated block separator box.
@@ -239,7 +239,7 @@ Package: `Adi.Widget.Html_View`
 
 ### Tables
 - `table` is a block whose content is its `caption`s, laid out above, and its rows: `tr` directly or in `thead`, `tbody` and `tfoot`, in document order. Other content directly in a table is ignored.
-- An element with `display: table` or `inline-table` and no width is as wide as its content within its line, and `auto` margins centre it; `table` has it by default. A child with `display: table-caption` widens it to the caption's narrowest, not its widest, and wraps to its width. Table markup displayed otherwise keeps its cell grid and sizes as that display does. `inline-table` and `table-caption` are laid out as blocks.
+- An element with `display: table` or `inline-table` and no width is as wide as its content within its line, and `auto` margins centre it; `table` has it by default. A child with `display: table-caption` widens it to the caption's narrowest, not its widest, and wraps to its width. Table markup displayed otherwise keeps its cell grid and sizes as that display does. `inline-table` is an atomic inline (see Atomic Inlines), as wide as its content within its line; `table-caption` is laid out as a block.
 - Cells (`td`, `th`) sit on a grid by `colspan` and `rowspan` (`rowspan="0"` spans the remaining rows); a span stops at a column another cell holds. Spans, columns, rows and grid cells are capped (`Max_Table_*`, see [limits](limits.md)): rows past the cap are not laid out, and a long table has fewer columns. A start tag closes the open cell, row or row group it cannot sit in, so end tags may be left out; an implied `</li>` does not reach through a table.
 - Columns are as wide as their cells' max-content widths when the table has room. Without it, each starts at its min-content width and grows toward what it wants as far as room goes: columns of a declared length first, then those of a percentage of the table, then the rest, each group sharing by what it still wants. A cell's declared `width` (or `width` attribute) sets its column's; a length is a minimum too, a percentage not. Room left over goes to columns without one. A spanning cell spreads what its columns lack over them.
 - A table without a width is as wide as its content within the room it has, and no narrower than a caption's min-content width, so `margin: auto` centres it; with one, its columns share it.
@@ -262,13 +262,13 @@ Package: `Adi.Widget.Html_View`
 
 ### Floats
 - `float: left` or `right` (`inline-start`, `inline-end`) takes an element out of the flow. It is `width` wide, else as wide as its content within its containing block, and goes at that block's edge: beside the floats before it, no higher than any of them, lower where it does not fit. Met with content already on the line, it goes below the line.
-- The lines beside a float are shortened; block boxes are not, so a block's background runs beneath it. A line whose first word or image is wider than the room the floats leave starts lower, where it fits, else below them. Floats paint above the in-flow blocks around them.
+- The lines beside a float are shortened; block boxes are not, so a block's background runs beneath it. A line whose first word or image is wider than the room the floats leave starts lower, where it fits, else below them. Floats paint above the in-flow blocks around them; one inside an atomic inline paints with it.
 - `clear: left`, `right` or `both` puts a block, or a float, below the floats on those sides.
-- A block that lays out its own floats grows to hold them, and keeps beside the floats around it, lower down when it is too wide for the room there: the root, a block whose `overflow` is `hidden`, `scroll` or `auto`, and `display: flex`, `grid` or `table`. A flex or grid item does not float.
+- A block that lays out its own floats grows to hold them, and keeps beside the floats around it, lower down when it is too wide for the room there: the root, a block whose `overflow` is `hidden`, `scroll` or `auto`, `display: flex`, `grid` or `table`, and an atomic inline. A flex or grid item does not float.
 - Not supported: a float beside content already on its line, margins collapsing through floats, `shape-outside`.
 
 ### Vertical Alignment
-- `vertical-align` on inline content: `baseline`; `sub` and `super` lower the baseline by 0.3 and raise it by 0.5 of the run's font size; `text-top` and `text-bottom` align with the enclosing block's font; `middle` puts the run's middle half an x-height above the baseline; `top` and `bottom` align with the line's edges. A run off the baseline grows its line. Lengths and percentages are not supported.
+- `vertical-align` on inline content, images and atomic inlines: `baseline`; `sub` and `super` lower the baseline by 0.3 and raise it by 0.5 of the run's font size; `text-top` and `text-bottom` align with the enclosing block's font; `middle` puts the run's middle half an x-height above the baseline; `top` and `bottom` align with the line's edges. A run off the baseline grows its line. Lengths and percentages are not supported.
 - `sub` and `sup` default to `vertical-align: sub` and `super`; their smaller size is the stylesheet's.
 - A block's own `vertical-align` does not reach its text: CSS does not inherit it.
 - An inline element's box moves with its text, except under `top` and `bottom`.
@@ -301,6 +301,16 @@ Package: `Adi.Widget.Html_View`
   the content scale, and the panel draws them at the width the content is
   inset by.
 
+### Atomic Inlines
+- An element other than `img`, `svg` and `hr` whose `display` is `inline-block`, `inline-flex`, `inline-grid` or `inline-table` is an atomic inline (CSS 2.1 9.2.2, CSS Display 3 2.1): one unbreakable box on its line, laid out inside as a block container, a flex, grid or table container in a flow of its own, which keeps its floats and is a block formatting context. A flex or grid item, a float and an absolutely positioned element are blockified instead.
+- Width: the declared one, else shrink-to-fit, the room its line's block has less its margins kept between its min- and max-content widths, measured by the trial layouts that size floats and items (CSS 2.1 10.3.9); within `min-width` and `max-width`. Height: the declared one, else its content's (10.6.6); within `min-height` and `max-height`. Sizes are border-box; `auto` margins are zero. Its padding, border and margins take room on the line; vertical margins do not collapse and grow the line.
+- Baseline (CSS 2.1 10.8.1, CSS Inline 3): an `inline-block`'s is its last line box's, else the bottom of its margin box, as it is when its `overflow` is not `visible`; an `inline-flex`, `inline-grid` or `inline-table` container's is its first one (its first item's, or its first cell's), else the bottom of its margin box. The last line box is the last of its flow, in its blocks and the flex, grid and table containers among them; floats, absolutely positioned elements and atomic inlines inside keep theirs.
+- `vertical-align` places it as an image: on the baseline, `sub`, `super`, `text-top`, `text-bottom`, `middle`, or against the line's `top` or `bottom`. The line is as tall as its margin box needs.
+- It takes part in `text-align`, in bidi reordering as U+FFFC (a neutral, as an image), in line breaking (a break before and after it, where the white space of the element holding it wraps and no GL, WJ or ZWJ character but U+00A0 is beside it; one that does not fit its line goes to the next whole), and in the min- and max-content widths of what holds it at its own outer width.
+- Its background and border are its box's; `overflow` clips its content to its padding box. It paints as a whole (CSS 2.1 Appendix E): the floats inside it paint after the rest of its content, not above what follows it. In a link, its whole box is in the link's hit area. Positioned, it is the containing block of its absolutely positioned descendants.
+- An `li` of an atomic inline display has no marker.
+- Not done: the content glued to it by a GL, WJ or ZWJ character does not move to the next line with it, nor it with the word before it, when they do not fit (each overflows instead); baseline alignment inside flex and grid containers; a table's baseline is its first cell's, not its first row's aligned one; percentage `left` and `top` of a relatively positioned one resolve against its own box's flow.
+
 ### Vertical Margin Collapsing
 The renderer implements CSS-style vertical margin collapsing:
 
@@ -325,7 +335,8 @@ The renderer implements CSS-style vertical margin collapsing:
   pending margin alone so collapse-through survives source formatting.
 
 ### Flex Layout
-- `display: flex` and `inline-flex` lay out an element's children as flex items through `Adi.Layout_Util` (`Make_Flex_Child_Info`, `Compute_Flex_Layout`), the solver `Adi.Widget` containers use. `inline-flex` is laid out as a block, and the container is sized as any block.
+- `display: flex` and `inline-flex` lay out an element's children as flex items through `Adi.Layout_Util` (`Make_Flex_Child_Info`, `Compute_Flex_Layout`), the solver `Adi.Widget` containers use. A `flex` container is sized as any block; an `inline-flex` one is an atomic inline (see Atomic Inlines).
+- A container's first baseline is that of its item first in order-modified document order (by `order`, then the document), its last that of its item last (CSS Flexbox 8.5); an item without a line box has one at the bottom of its border box. Items are still placed in document order, and baseline alignment of items is not done (`baseline` aligns as `flex-start`).
 - Items: each element child, blockified whatever its tag, and each run of text between them (an anonymous item). Whitespace-only runs and `display: none` children are not items; a `display: contents` child is none either, its children are, a run of its text taking its style. Its own children resolve as the container's would.
 - An item lays out in a flow of its own: its margins do not collapse with its parent's or its children's. The container's own margins collapse with its siblings as a block's do.
 - Item sizes are border-box, as elsewhere in Adi. The flex base and preferred width come from the declared `width` or the max-content width; the automatic minimum from the min-content width. Both are measured by laying the item out at zero and at unbounded width. Heights are measured at the width each item is given. Measurements are kept from one layout to the next while the document, its styles, fonts, size, scale and what is hovered stay as they were; one holding an image not loaded yet goes once it loads.
@@ -337,7 +348,7 @@ The renderer implements CSS-style vertical margin collapsing:
 - As in `Adi.Widget`: `order` keeps document order, `baseline` aligns as `flex-start`, and `auto` margins count as zero.
 
 ### Grid Layout
-- `display: grid` and `inline-grid` place an element's children through `Adi.Layout_Util.Compute_Grid_Layout`, the solver `Adi.Widget.Box` grids use. Items, their own flows, margins and measurement work as for flex. Percentage margins and padding resolve against the container's width; percentage `width`, `min-width` and `max-width` against the item's cell, and count as `auto` while the columns are sized. `inline-grid` is laid out as a block.
+- `display: grid` and `inline-grid` place an element's children through `Adi.Layout_Util.Compute_Grid_Layout`, the solver `Adi.Widget.Box` grids use. Items, their own flows, margins and measurement work as for flex. Percentage margins and padding resolve against the container's width; percentage `width`, `min-width` and `max-width` against the item's cell, and count as `auto` while the columns are sized. `inline-grid` is an atomic inline (see Atomic Inlines). A grid's first baseline is that of the item first in grid order (order-modified document order) among those in its first row, its last that of the item last among those in its last row (CSS Grid 10.6).
 - Container: `grid-template-columns` (track list of `auto`, `fr`, `px`, `em`, `rem`, `min-content`, `max-content`, `minmax()`; `repeat(N, size)`; or a column count), `grid-template-rows` (a row count), `grid-template` (rows / columns), `grid-template-areas`, `gap`/`row-gap`/`column-gap`. Track lengths, `minmax()` minimums among them, take the view's content scale; `em` tracks are of the container's font and `rem` tracks of the document's root font. A `min-content` column holds its items' min-content contributions: a definite width, else the narrowest content, within `min-width` and `max-width`. Item: `grid-area` (a name or lines), `grid-column`, `grid-row` (start and `span`; a row line, span or declared row count past `Max_Grid_Row_Line` is read as it, a span whose rows past its first would take a grid past `Max_Grid_Row_Spans` as one, and columns past `Max_Grid_Columns` as it, see [limits](limits.md)), margins, `width`, `height`, `min-*`/`max-*`.
 - An item fills its cell less its margins, or keeps a declared width or height from the cell's start.
 - `fr` and counted columns share the width the container has left; an `auto` column takes its widest item's max-content width, capped at the container. Rows are as tall as their content; with a declared container `height`, rows share what is left equally.
@@ -350,8 +361,8 @@ The renderer implements CSS-style vertical margin collapsing:
   - At collapsible whitespace boundaries.
   - Between CJK ideographs, kana and hangul (`Adi.Line_Breaks`), never before closing punctuation (`、。，）」` and the like), small kana or `ー`, nor after opening punctuation; a word holding them is cut at the last break that fits its line.
   - Between runs with different styles.
-  - Around atomic inline objects (`img`, `svg`, `code` chunks when split is allowed by text wrapping).
-- A line breaks at an opportunity unless the word after it fits together with all that is glued to it up to the next one (CSS Text 3, section 5): `nowrap` text, inline elements and generated content with no space between them, and their edges; content out of flow is passed over. What fits no line still starts one there.
+  - Around atomic inline objects (`img`, `svg`, elements of an atomic inline display, `code` chunks when split is allowed by text wrapping): before and after each, where the white space of the element holding it wraps, unless the character beside it is of UAX #14 class GL, WJ or ZWJ other than U+00A0, a no-break space beside it still allowing one (CSS Text 3, 5.1).
+- A line breaks at an opportunity unless the word after it fits together with all that is glued to it up to the next one (CSS Text 3, section 5): `nowrap` text, inline elements and generated content with no space between them, and their edges; content out of flow is passed over. What fits no line still starts one there. Content reaching past its line's end by less than a sixty-fourth of a pixel, the rounding of a width measured from another origin as shrink-to-fit widths are, fits.
 - `br` always terminates current line and starts next line.
 
 ### Whitespace Normalization
@@ -387,7 +398,7 @@ The renderer implements CSS-style vertical margin collapsing:
 - Both are blocks. A `details` element shows its first `summary` child; while it is closed, nothing else of its content is laid out (whatever its style says, and its images are not asked for). With the `open` attribute it lays out all its children, other summaries included.
 - A `details` element without a `summary` child is given one, as its first child, holding `Details`, while the document has room for it under `Max_Document_Nodes`; selectors see it like any other child, so it shifts `:first-child`, `+` and the like for the children written after it, as a browser's own summary does not.
 - The shown summary, laid out as a block, has a marker as a list item does: a triangle pointing right while closed and down while open, inside its box, in its text colour. A `list-style-type` or `list-style-image` of its own rules replaces it (`list-style: none` removes it), and a `list-style-position` of its own places it; a summary of another `display` (`flex`, ...) has none.
-- A click on the shown summary opens or closes its `details` element: on its box when it is laid out as a box (a block, a flex or grid container or item), on each line's fragment of it when it is laid out inline (`inline`, `inline-block`). `[open]` then matches as the state says, and the document is styled and laid out again. A link inside the summary is followed instead.
+- A click on the shown summary opens or closes its `details` element: on its box when it is laid out as a box (a block, a flex or grid container or item), on each line's fragment of it when it is laid out inline (`inline`), and on its box as an atomic inline (`inline-block` and the other atomic inline displays). `[open]` then matches as the state says, and the document is styled and laid out again. A link inside the summary is followed instead.
 - The state is the view's, and lasts until the next `Set_HTML`: setting the document again, as a host does when its sheets arrive, starts every `details` element as its `open` attribute says.
 - Summaries toggle by pointer only, as links activate: there is no keyboard focus or activation for either yet.
 
@@ -529,6 +540,7 @@ The renderer implements CSS-style vertical margin collapsing:
 
 ## Testing Coverage (`tests/src/html_view_test.adb`)
 - Layout goldens: `html_view_golden_test` holds the documents in `tests/html/layout/` against `tests/goldens/html/`; see `docs/adding_test.md`.
+- Atomic inlines (`Test_Atomic_Inlines`): every atomic display on one line and shrink-to-fit, declared and empty boxes, edges and margins, baselines (last line, none, `overflow`, flex and grid first items, nested), `vertical-align`, wrapping inside and breaks around, contributions to flex items, cells and floats, `text-align`, rtl and reordered lines, link hit areas, absolutely positioned children, `li`.
 - `css_imports_test`: `@import` reading, placement, order, media, `supports()`, relative references, cycles, limits, closing, and imports through a view, late ones included.
 - `css_media_test`: media queries (math functions among their lengths), `@supports` conditions (declarations, `selector()`, `not`/`and`/`or`, unknown functions, nesting, hostile depth and length), and sheets resolved through `@media`, `@supports` and `@layer`, nested in each other.
 - `html_view_details_test`: `details` and `summary`, closed and open, made and extra summaries, nesting, markers, `[open]`, toggling by click, summaries of every display.

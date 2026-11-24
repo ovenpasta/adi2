@@ -20,6 +20,8 @@ private package Adi.Widget.Html_View.Layout_Types is
    --  Arrays a document sizes, held on the heap.
    type Flag_Array is array (Positive range <>) of Boolean;
    package Heap_Flags is new Adi.Heap_Arrays (Boolean, Flag_Array, False);
+   type Index_Array is array (Positive range <>) of Natural;
+   package Heap_Indices is new Adi.Heap_Arrays (Natural, Index_Array, 0);
    package Heap_Pixels is new Adi.Heap_Arrays
      (Pixel_Type, Adi.Layout_Util.Pixel_Array, 0.0);
    package Heap_Rectangles is new Adi.Heap_Arrays
@@ -116,6 +118,16 @@ private package Adi.Widget.Html_View.Layout_Types is
       --  Room it takes past its end, in its level's direction: an inside
       --  list marker's gap.
       Gap        : Pixel_Type := 0.0;
+      --  An atomic inline's margin box, its item drawing nothing: the
+      --  items after it to Last_Item (0 for none), and the links and
+      --  absolutely positioned elements from First_ to Last_, are its
+      --  content, which moves with it.
+      Atomic         : Boolean := False;
+      Last_Item      : Natural := 0;
+      First_Link     : Positive := 1;
+      Last_Link      : Natural := 0;
+      First_Absolute : Positive := 1;
+      Last_Absolute  : Natural := 0;
    end record;
 
    package Line_Run_Vectors is new Ada.Containers.Vectors
@@ -416,6 +428,13 @@ private package Adi.Widget.Html_View.Layout_Types is
       Line_Slots  : Line_Slot_Vectors.Vector;
       Line_Marks  : Line_Mark_Vectors.Vector;
       Line_Seq    : Natural := 0;
+
+      --  The baselines of its first and last line boxes, and of the flex,
+      --  grid and table containers in it: what an atomic inline laid out
+      --  in it is aligned by. None while Has_Base is False.
+      Has_Base    : Boolean := False;
+      First_Base  : Pixel_Type := 0.0;
+      Last_Base   : Pixel_Type := 0.0;
    end record;
 
    --  Absolutely positioned elements, out of the flow and laid out
@@ -515,7 +534,7 @@ private package Adi.Widget.Html_View.Layout_Types is
    --  What a trial undoes: how long what layout makes was before it,
    --  and the list contexts open.
    type Trial_Marks is record
-      Items, Links, Absolutes, Floats, Shifts, Clips, Masks : Ada.Containers.Count_Type := 0;
+      Items, Links, Absolutes, Floats, Atomics, Shifts, Clips, Masks : Ada.Containers.Count_Type := 0;
       Unloaded : Natural := 0;
       Lists    : List_Context_Vectors.Vector;
    end record;
@@ -593,6 +612,8 @@ private package Adi.Widget.Html_View.Layout_Types is
       Kids_H      : Heap_Grid_Infos.Holder (1, Count);
       Box_W_H     : Heap_Pixels.Holder (1, Count);
       Boxes_H     : Heap_Rectangles.Holder (1, Count);
+      --  Each item's cell.
+      Cells_H     : Heap_Rectangles.Holder (1, Count);
       Bottom_Edge : Pixel_Type := 0.0;
    end record;
 
@@ -652,9 +673,34 @@ private package Adi.Widget.Html_View.Layout_Types is
    end record;
 
    --  What Layout_Node does with an element Begin_Element opened: lay
-   --  out its children in its place, lay it out as a float, or as a
-   --  box; or nothing more.
-   type Element_Step is (Step_Done, Step_Contents, Step_Float, Step_Box);
+   --  out its children in its place, lay it out as a float, as an
+   --  atomic inline, or as a box; or nothing more.
+   type Element_Step is (Step_Done, Step_Contents, Step_Float, Step_Atomic, Step_Box);
+
+   --  An atomic inline while it is laid out: its source as an item, its
+   --  border-box size and margins, the width its line's block has, and
+   --  what its percentages resolve against; its bidi level on a reordered line, else -1; the item
+   --  kept for its margin box on the line, and the links and absolutely
+   --  positioned elements before its content, and the link fragment its
+   --  box is in a link's hit area by, 0 for none; the box its content is
+   --  laid out at before the line places it, and where that content
+   --  ended. Content: it is laid out, not only measured.
+   type Atomic_Inline is record
+      Src       : Item_Source;
+      W, H      : Pixel_Type := 0.0;
+      Margin    : Edge_Pixels := Zero_Edges;
+      CB_W      : Pixel_Type := 0.0;
+      Pct_Base  : Pixel_Type := 0.0;
+      Level     : Integer := -1;
+      Slot      : Natural := 0;
+      Links     : Natural := 0;
+      Absolutes : Natural := 0;
+      Box_Link  : Natural := 0;
+      Box       : Rectangle := (others => 0.0);
+      Bottom    : Pixel_Type := 0.0;
+      Extent    : Pixel_Type := 0.0;
+      Content   : Boolean := False;
+   end record;
 
    --  What laying out an element keeps while its content is laid out.
    --  On the heap: elements nest Max_Depth deep, each level holding
@@ -732,6 +778,8 @@ private package Adi.Widget.Html_View.Layout_Types is
       Fit_Min, Fit_Max  : Pixel_Type := -1.0;
       --  Its entry in the layout's path while it is on it, else 0.
       Path_Index        : Natural := 0;
+      --  An atomic inline's.
+      Atomic            : Atomic_Inline;
    end record;
 
    type Element_State_Access is access Element_State;
@@ -787,6 +835,9 @@ private package Adi.Widget.Html_View.Layout_Types is
       Absolutes             : Absolute_Vectors.Vector;
       --  Each float's items.
       Float_Ranges          : Item_Range_Vectors.Vector;
+      --  Each atomic inline's content, its panel first: its floats paint
+      --  with it.
+      Atomic_Ranges         : Item_Range_Vectors.Vector;
       --  The items each absolute added, laid out after the flow: the
       --  floats inside one paint above the rest of it.
       Absolute_Ranges       : Item_Range_Vectors.Vector;
@@ -853,6 +904,11 @@ private package Adi.Widget.Html_View.Layout_Types is
       --  Images laid out before they loaded, so a measurement can tell
       --  which it holds.
       Unloaded_Images       : Source_Vectors.Vector;
+      --  The baselines of the flow of the last item Lay_Out_Item laid
+      --  out (Flow_State.Has_Base).
+      Item_Has_Base         : Boolean := False;
+      Item_First_Base       : Pixel_Type := 0.0;
+      Item_Last_Base        : Pixel_Type := 0.0;
    end record;
 
    type Layout_Context_Access is access Layout_Context;

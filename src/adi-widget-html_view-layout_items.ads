@@ -82,7 +82,20 @@ private package Adi.Widget.Html_View.Layout_Items is
       Pct_Base : Pixel_Type;
       Of_H     : Pixel_Type) return Item_Measure_Array;
 
+   --  The first and last baselines of the item Lay_Out_Item last laid
+   --  out at Box: its flow's (Flow_State.Has_Base), else synthesized
+   --  from Box's bottom edge (CSS Align 3 9.1).
+   procedure Item_Baselines (C : Layout_Context; Box : Rectangle; First, Last : out Pixel_Type);
+
+   --  A container whose first and last baselines are First and Last
+   --  gives them to the flow it is in: its first when that has none yet.
+   procedure Join_Baselines (C : in out Layout_Context; First, Last : Pixel_Type);
+
    --  Lay each item out at its border box and make its panel that box.
+   --  The container's first baseline is that of its item first in
+   --  order-modified document order, its last that of its item last
+   --  (CSS Flexbox 8.5); with Rows, a grid's cells, among the items in
+   --  its first row and in its last (CSS Grid 10.6).
    procedure Place_Items
      (C        : in out Layout_Context;
       Parent   : Node;
@@ -91,6 +104,7 @@ private package Adi.Widget.Html_View.Layout_Items is
       Sources  : Item_Source_Vectors.Vector;
       Items    : Item_Measure_Array;
       Boxes    : Rectangle_Array;
-      Pct_Base : Pixel_Type);
+      Pct_Base : Pixel_Type;
+      Rows     : access constant Rectangle_Array := null);
 
 end Adi.Widget.Html_View.Layout_Items;

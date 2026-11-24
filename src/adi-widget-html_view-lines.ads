@@ -156,6 +156,40 @@ private package Adi.Widget.Html_View.Lines is
       Style      : Resolved_Style;
       Node       : Natural := 0);
 
+   --  An atomic inline Outer_W by Outer_H with its margins starts on the
+   --  line (CSS 2.1 9.2.2): a pending margin committed; the line broken
+   --  before it when it does not fit, a line breaking there when Wraps
+   --  (CSS Text 3 5.1), else the space pending before it written in
+   --  Outer_Style and Outer_Link, outside it; the open boxes' items
+   --  kept; and an item that draws nothing kept for its margin box, in
+   --  A.Slot. Node: the element, whose level a reordered line places it
+   --  by, in A.Level.
+   procedure Open_Atomic_Run
+     (C           : in out Layout_Context;
+      A           : in out Atomic_Inline;
+      Node        : Positive;
+      Outer_W     : Pixel_Type;
+      Outer_H     : Pixel_Type;
+      Wraps       : Boolean;
+      Outer_Link  : String;
+      Outer_Style : Resolved_Style);
+
+   --  The atomic inline A opened, its content laid out after A.Slot with
+   --  its margin box's corner at From_X, From_Y, goes on the line by
+   --  its baseline, Ascent below its margin box's top, and Style's
+   --  vertical-align, as an image does, the line as tall as it needs;
+   --  its content moves to where it is put. A line may break after it
+   --  when Wraps.
+   procedure Close_Atomic_Run
+     (C              : in out Layout_Context;
+      A              : Atomic_Inline;
+      Outer_W        : Pixel_Type;
+      Outer_H        : Pixel_Type;
+      From_X, From_Y : Pixel_Type;
+      Ascent         : Pixel_Type;
+      Style          : Resolved_Style;
+      Wraps          : Boolean);
+
    --  A block-level replaced img or svg of used size Width by Height:
    --  on lines of its own, its margins collapsing as a block's, auto
    --  ones sharing the room left (CSS 2.1 10.3.4); no line box.

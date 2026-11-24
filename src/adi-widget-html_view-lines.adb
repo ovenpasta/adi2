@@ -16,6 +16,11 @@ with Adi.Widget.Html_View.Bidi_Prep;   use Adi.Widget.Html_View.Bidi_Prep;
 
 package body Adi.Widget.Html_View.Lines is
 
+   --  How far past its line's end content may reach and still fit: the
+   --  rounding of a width measured from another origin, as shrink-to-fit
+   --  widths are, at the grain measures are kept at (Layout_Items).
+   Fit_Slack : constant Pixel_Type := 1.0 / 64.0;
+
    --  The offsets of the closed ranges from S outward: what a link
    --  added after they closed must take on itself.
    procedure Closed_Offsets (C : Layout_Context; S : Natural; DX, DY : out Pixel_Type);
@@ -70,7 +75,15 @@ package body Adi.Widget.Html_View.Lines is
       Marker_Gap   : Pixel_Type;
       Style        : Resolved_Style);
 
-   procedure Shift_Line (C : Layout_Context; Delta_Y : Pixel_Type);
+   procedure Shift_Line (C : in out Layout_Context; Delta_Y : Pixel_Type);
+
+   --  The last thing on the line is an atomic inline.
+   function After_Atomic (C : Layout_Context) return Boolean is
+     (not C.Flow.Line_Runs.Is_Empty and then C.Flow.Line_Runs.Last_Element.Atomic);
+
+   --  Moves an atomic inline's content with Run, its margin box, which
+   --  its caller moves: by DX across and DY down.
+   procedure Move_Atomic (C : in out Layout_Context; Run : Line_Run_Record; DX, DY : Pixel_Type);
 
    --  The innermost open box's entry in Flow.Line_Boxes, 0 for none.
    function Innermost_Box (C : Layout_Context) return Natural;
@@ -122,8 +135,9 @@ package body Adi.Widget.Html_View.Lines is
    --  children of the elements on the path, up to the next place a line
    --  may break (CSS Text 3, 5): a space that wraps, where Line_Breaks
    --  breaks between the characters either side of an element's edge, a
-   --  forced break, a block, an image, the end of the block. Content out
-   --  of flow takes none. Past Room, it stops there.
+   --  forced break, a block, an image or other atomic inline, the end of
+   --  the block. Content out of flow takes none. Past Room, it stops
+   --  there.
    function Glued_Width
      (C      : in out Layout_Context;
       Word   : String;
@@ -234,7 +248,7 @@ package body Adi.Widget.Html_View.Lines is
       Old_Start : constant Pixel_Type := Line_Start (C);
       New_Y, Start, Stop : Pixel_Type;
    begin
-      if not Room_Wanted (C) or else X + Need <= Line_End (C) then
+      if not Room_Wanted (C) or else X + Need <= Line_End (C) + Fit_Slack then
          return;
       end if;
       Adi.HTML_Floats.Fit
@@ -450,7 +464,7 @@ package body Adi.Widget.Html_View.Lines is
             --  behavior. Only text runs take the line-box height;
             --  their geometry is the line box (selection/backgrounds)
             --  and the glyphs are unaffected by it.
-            if Item_Ref.Kind /= Image_Item then
+            if Item_Ref.Kind /= Image_Item and then not Run.Atomic then
                Item_Ref.Geometry.Height := Pixel_Type'Max (Item_Ref.Geometry.Height, Current_Line_H);
             end if;
          end;
@@ -497,8 +511,10 @@ package body Adi.Widget.Html_View.Lines is
             if not Run.Marker then
                declare
                   It : Item renames Result.Items.Reference (Run.Item_Index).Element.all;
+                  Old_X : constant Pixel_Type := It.Geometry.X;
                begin
                   It.Geometry.X := Sum - It.Geometry.X - It.Geometry.Width;
+                  Move_Atomic (C, Run, It.Geometry.X - Old_X, 0.0);
                end;
                if Run.Link_Index > 0 and then Run.Link_Index <= Natural (Result.Links.Length) then
                   declare
@@ -784,8 +800,11 @@ package body Adi.Widget.Html_View.Lines is
                            --  A gap is on the run's end side.
                            Item_X : constant Pixel_Type :=
                              (if A.Level mod 2 = 1 then Cursor + A.Gap else Cursor);
+                           Old_X : constant Pixel_Type :=
+                             Result.Items (Run.Item_Index).Geometry.X;
                         begin
                            Result.Items.Reference (Run.Item_Index).Geometry.X := Item_X;
+                           Move_Atomic (C, Run, Item_X - Old_X, 0.0);
                            if Run.Link_Index > 0
                              and then Run.Link_Index <= Natural (Result.Links.Length)
                            then
@@ -971,6 +990,7 @@ package body Adi.Widget.Html_View.Lines is
                if It.Kind = Text_Item then
                   It.Text_Offset_Y := Off;
                else
+                  Move_Atomic (C, Run, 0.0, Y + Off - It.Geometry.Y);
                   It.Geometry.Y := Y + Off;
                   if Run.Link_Index > 0 then
                      Result.Links.Reference (Run.Link_Index).Geometry.Y := Y + Off;
@@ -1014,6 +1034,12 @@ package body Adi.Widget.Html_View.Lines is
          return;
       end if;
 
+      Flow.Last_Base := Y + C.Flow.Current_Line_Ascent;
+      if not Flow.Has_Base then
+         Flow.First_Base := Flow.Last_Base;
+         Flow.Has_Base := True;
+      end if;
+
       Flow.Extent := Pixel_Type'Max (Flow.Extent, X + Flow.Right_Inset);
 
       --  start and end by the line's direction; justify, not
@@ -1054,6 +1080,7 @@ package body Adi.Widget.Html_View.Lines is
                   Link_Ref.Geometry.X := Link_Ref.Geometry.X + Shift;
                end;
             end if;
+            Move_Atomic (C, Run, Shift, 0.0);
          end;
       end loop;
 
@@ -1552,7 +1579,7 @@ package body Adi.Widget.Html_View.Lines is
       end if;
    end Add_Inside_Marker_Run;
 
-   procedure Shift_Line (C : Layout_Context; Delta_Y : Pixel_Type) is
+   procedure Shift_Line (C : in out Layout_Context; Delta_Y : Pixel_Type) is
       Result : Document_Layout renames C.Result.all;
       Line_Runs : Line_Run_Vectors.Vector renames C.Flow.Line_Runs;
    begin
@@ -1570,6 +1597,7 @@ package body Adi.Widget.Html_View.Lines is
                Item_Ref.Geometry.Y := Item_Ref.Geometry.Y + Delta_Y;
             end if;
          end;
+         Move_Atomic (C, Run, 0.0, Delta_Y);
 
          if Run.Link_Index > 0 and then Run.Link_Index <= Natural (Result.Links.Length) then
             declare
@@ -1767,7 +1795,9 @@ package body Adi.Widget.Html_View.Lines is
 
       if (Wrap_Allowed (Style) or else Space_Break)
         and then not Placing_Marker
-        and then X > Line_Start (C)
+        and then Has_Line_Content (C)
+        and then not (not Space_Break and then After_Atomic (C)
+                      and then Adi.Line_Breaks.Glues_Atomic (Text, Before => False))
          and then X
            + Measure_Text
                (Style,
@@ -1775,7 +1805,7 @@ package body Adi.Widget.Html_View.Lines is
                 Self.Content_Scale,
                 Root_Font_Px,
                 Content.Width,
-                Content.Height).Width > Line_End (C)
+                Content.Height).Width > Line_End (C) + Fit_Slack
       then
          Wrap_Line (C);
          while Slice_First <= Slice_Last and then Text (Slice_First) = ' ' loop
@@ -1891,7 +1921,8 @@ package body Adi.Widget.Html_View.Lines is
                     Marker     => False,
                     Level      => Bidi_Level (Integer'Max (0, Level)),
                     Box        => Innermost_Box (C),
-                    Gap        => 0.0));
+                    Gap        => 0.0,
+                    others     => <>));
          end Emit_Piece;
       begin
          if not Flow.Bidi_Block or else Placing_Marker then
@@ -2038,8 +2069,8 @@ package body Adi.Widget.Html_View.Lines is
 
       if Wrap_Allowed (Style)
         and then not Placing_Marker
-        and then X > Line_Start (C)
-        and then X + Width > Line_End (C)
+        and then Has_Line_Content (C)
+        and then X + Width > Line_End (C) + Fit_Slack
       then
          Wrap_Line (C);
       end if;
@@ -2110,11 +2141,195 @@ package body Adi.Widget.Html_View.Lines is
                  Marker     => False,
                  Level      => Bidi_Level (Integer'Max (0, Level)),
                  Box        => Innermost_Box (C),
-                 Gap        => 0.0));
+                 Gap        => 0.0,
+                 others     => <>));
       end;
 
       X := X + Width;
    end Add_Image_Run;
+
+   procedure Open_Atomic_Run
+     (C           : in out Layout_Context;
+      A           : in out Atomic_Inline;
+      Node        : Positive;
+      Outer_W     : Pixel_Type;
+      Outer_H     : Pixel_Type;
+      Wraps       : Boolean;
+      Outer_Link  : String;
+      Outer_Style : Resolved_Style)
+   is
+      Self : Html_View renames C.View.all;
+      Result : Document_Layout renames C.Result.all;
+      Flow : Flow_State renames C.Flow;
+      X : Pixel_Type renames C.Flow.X;
+      Pending_Space : Boolean renames C.Flow.Pending_Space;
+      Space  : constant Boolean := Pending_Space and then Has_Line_Content (C);
+      --  The text before it ends in a character that glues to it.
+      Glued  : constant Boolean :=
+        not Space and then not C.Flow.Line_Runs.Is_Empty
+        and then Result.Items (C.Flow.Line_Runs.Last_Element.Item_Index).Kind = Text_Item
+        and then Adi.Line_Breaks.Glues_Atomic
+                   (To_String (Result.Items (C.Flow.Line_Runs.Last_Element.Item_Index).Text_Content),
+                    Before => True);
+      Breaks : constant Boolean :=
+        Flow.Break_Next or else (Space and then Flow.Space_Breaks)
+        or else (Wraps and then not Glued);
+      Space_W : Pixel_Type := 0.0;
+   begin
+      Pending_Space := False;
+      Flow.Break_Next := False;
+      Flush_Pending_Margin (C);
+      Make_Room (C, Outer_W, Outer_H);
+      if not Flow.Pending_Markers.Is_Empty then
+         Place_Pending_Markers (C);
+      end if;
+      if Space then
+         Space_W :=
+           Measure_Text
+             (Outer_Style, " ", Self.Content_Scale, C.Root_Font_Px, C.Content.Width,
+              C.Content.Height).Width;
+      end if;
+      --  A space before it, outside it, unless the line breaks there.
+      if Breaks and then Has_Line_Content (C)
+        and then X + Space_W + Outer_W > Line_End (C) + Fit_Slack
+      then
+         Wrap_Line (C);
+      elsif Space then
+         Add_Text_Run (C, " ", Outer_Link, Outer_Style);
+         Flow.Ends_In_Space := True;
+      end if;
+
+      declare
+         Para   : Bidi_Level;
+         Stored : constant Integer := Stored_Level (C, Node, 1, Para);
+      begin
+         A.Level :=
+           (if not Flow.Bidi_Block then -1
+            elsif Stored >= 0 then Stored
+            else Integer (Para));
+      end;
+      Reserve_Box_Slots (C, A.Level);
+      declare
+         It : Item := Make_Panel (Any_Part, (X, Line_Top (C), 0.0, 0.0), 0);
+      begin
+         It.Has_Style_Override := True;
+         It.Style_Override := Default_Handle;
+         Result.Items.Append (It);
+      end;
+      A.Slot := Natural (Result.Items.Last_Index);
+   end Open_Atomic_Run;
+
+   procedure Move_Atomic (C : in out Layout_Context; Run : Line_Run_Record; DX, DY : Pixel_Type) is
+      Result : Document_Layout renames C.Result.all;
+   begin
+      if not Run.Atomic or else (DX = 0.0 and then DY = 0.0) then
+         return;
+      end if;
+      for K in Run.Item_Index + 1 .. Run.Last_Item loop
+         declare
+            G : Rectangle renames Result.Items.Reference (K).Element.Geometry;
+         begin
+            G.X := G.X + DX;
+            G.Y := G.Y + DY;
+         end;
+      end loop;
+      for K in Run.First_Link .. Run.Last_Link loop
+         declare
+            G : Rectangle renames Result.Links.Reference (K).Element.Geometry;
+         begin
+            G.X := G.X + DX;
+            G.Y := G.Y + DY;
+         end;
+      end loop;
+      for K in Run.First_Absolute .. Run.Last_Absolute loop
+         declare
+            E : Absolute_Entry renames C.Absolutes.Reference (K).Element.all;
+         begin
+            E.Static_X := E.Static_X + DX;
+            E.Static_Y := E.Static_Y + DY;
+         end;
+      end loop;
+   end Move_Atomic;
+
+   procedure Close_Atomic_Run
+     (C              : in out Layout_Context;
+      A              : Atomic_Inline;
+      Outer_W        : Pixel_Type;
+      Outer_H        : Pixel_Type;
+      From_X, From_Y : Pixel_Type;
+      Ascent         : Pixel_Type;
+      Style          : Resolved_Style;
+      Wraps          : Boolean)
+   is
+      Result : Document_Layout renames C.Result.all;
+      Flow : Flow_State renames C.Flow;
+      X : Pixel_Type renames C.Flow.X;
+      Y : Pixel_Type renames C.Flow.Y;
+      Current_Line_H : Pixel_Type renames C.Flow.Current_Line_H;
+      Current_Line_Ascent : Pixel_Type renames C.Flow.Current_Line_Ascent;
+      Current_Line_Descent : Pixel_Type renames C.Flow.Current_Line_Descent;
+      Run_Ascent  : Pixel_Type := Ascent;
+      Run_Descent : Pixel_Type := Outer_H - Ascent;
+      Top_Y       : Pixel_Type;
+      Run         : Line_Run_Record;
+   begin
+      if Line_Edge_Aligned (C, Style) then
+         Current_Line_H := Pixel_Type'Max (Current_Line_H, Outer_H);
+      else
+         declare
+            Shift : constant Pixel_Type := Baseline_Shift (C, Style, Run_Ascent, Run_Descent);
+         begin
+            Run_Ascent := Run_Ascent - Shift;
+            Run_Descent := Run_Descent + Shift;
+         end;
+         if Run_Ascent > Current_Line_Ascent then
+            declare
+               Shift_Amount : constant Pixel_Type := Run_Ascent - Current_Line_Ascent;
+            begin
+               Current_Line_Ascent := Run_Ascent;
+               Shift_Line (C, Shift_Amount);
+            end;
+         end if;
+         if Run_Descent > Current_Line_Descent then
+            Current_Line_Descent := Run_Descent;
+         end if;
+         Current_Line_H :=
+           Pixel_Type'Max
+             (Current_Line_H,
+              Pixel_Type'Max (Outer_H, Current_Line_Ascent + Current_Line_Descent));
+      end if;
+
+      Top_Y := Y + (Current_Line_Ascent - Run_Ascent);
+      Result.Items.Reference (A.Slot).Geometry :=
+        (X      => X,
+         Y      => Top_Y,
+         Width  => Pixel_Type'Max (0.0, Outer_W),
+         Height => Pixel_Type'Max (0.0, Outer_H));
+      Run :=
+        (Item_Index     => A.Slot,
+         Align          => Style.Vertical_Align,
+         Height         => Outer_H,
+         Level          => Bidi_Level (Integer'Max (0, A.Level)),
+         Box            => Innermost_Box (C),
+         Atomic         => True,
+         Last_Item      =>
+           (if Natural (Result.Items.Last_Index) > A.Slot
+            then Natural (Result.Items.Last_Index) else 0),
+         First_Link     => A.Links + 1,
+         Last_Link      => Natural (Result.Links.Length),
+         First_Absolute => A.Absolutes + 1,
+         Last_Absolute  => Natural (C.Absolutes.Length),
+         others         => <>);
+      Move_Atomic (C, Run, X - From_X, Top_Y - From_Y);
+      Note_Run (C, X, A.Level);
+      Flow.Ends_In_Space := False;
+      if A.Level >= 0 then
+         Flow.Space_Level := Bidi_Level (A.Level);
+      end if;
+      C.Flow.Line_Runs.Append (Run);
+      X := X + Outer_W;
+      Flow.Break_Next := Wraps;
+   end Close_Atomic_Run;
 
    procedure Add_Block_Image
      (C       : in out Layout_Context;
@@ -2263,7 +2478,7 @@ package body Adi.Widget.Html_View.Lines is
       while First <= Word'Last loop
          declare
             Head : constant String := (if Lead then Prefix else "");
-            Room : constant Pixel_Type := Line_End (C) - X;
+            Room : constant Pixel_Type := Line_End (C) + Fit_Slack - X;
             Last : constant Positive := Ends.Last_Index;
 
             function Fits (Index : Positive) return Boolean is
@@ -2503,6 +2718,7 @@ package body Adi.Widget.Html_View.Lines is
                Free (F);
                return;
             elsif Tag = "img" or else Tag = "svg" or else Tag = "hr"
+              or else Is_Atomic_Inline (Tag, Display_Set, F.Style)
               or else Is_Block_Element (Tag, Display_Set, F.Style)
             then
                Done := True;
@@ -2653,7 +2869,7 @@ package body Adi.Widget.Html_View.Lines is
       end if;
       declare
          Room : constant Pixel_Type :=
-           Line_End (C) - C.Flow.X
+           Line_End (C) + Fit_Slack - C.Flow.X
            - Measure_Text
                (Style, Joined ((if C.Flow.Pending_Space then " " else ""), Word),
                 Self.Content_Scale, C.Root_Font_Px, C.Content.Width, C.Content.Height).Width;
@@ -2671,7 +2887,6 @@ package body Adi.Widget.Html_View.Lines is
    is
       Flow : Flow_State renames C.Flow;
       Bidi_Source : Natural renames C.Bidi_Source;
-      X : Pixel_Type renames C.Flow.X;
       Pending_Space : Boolean renames C.Flow.Pending_Space;
       Start : Integer := Text'First;
       Stop  : Integer := Text'First;
@@ -2704,8 +2919,12 @@ package body Adi.Widget.Html_View.Lines is
 
             --  At a break opportunity, the line breaks unless the word
             --  fits with all that is glued to it.
-            if X > Line_Start (C)
-              and then ((Pending_Space and then Flow.Space_Breaks) or else Flow.Break_Next)
+            if Has_Line_Content (C)
+              and then ((Pending_Space and then Flow.Space_Breaks)
+                        or else (Flow.Break_Next
+                                 and then not (After_Atomic (C)
+                                               and then Adi.Line_Breaks.Glues_Atomic
+                                                          (Text (Start .. Stop - 1), Before => False))))
               and then Glued_Overflows (C, Text, Start, Stop, Style)
             then
                Wrap_Line (C);
@@ -2713,7 +2932,7 @@ package body Adi.Widget.Html_View.Lines is
 
             declare
                Prefix : constant String :=
-                 (if Pending_Space and then X > Line_Start (C) then " " else "");
+                 (if Pending_Space and then Has_Line_Content (C) then " " else "");
                Word : String renames Text (Start .. Stop - 1);
             begin
                if Wrap_Allowed (Style) and then Adi.Line_Breaks.Has_Break (Word) then

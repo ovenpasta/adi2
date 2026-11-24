@@ -225,7 +225,9 @@ package body Adi.Widget.Html_View.Bidi_Levels is
            or else S.Float_Mode /= Float_None
          then
             null;
-         elsif (Tag = "img" or else Tag = "svg") and then not Is_Block_Level (S) then
+         elsif ((Tag = "img" or else Tag = "svg") and then not Is_Block_Level (S))
+           or else Is_Atomic_Inline (Tag, Display_Set, S)
+         then
             Parts.Append (Bidi_Part'(Node  => C,
                                      First => Natural (Codes.Length) + 1,
                                      Kind  => Atomic_Part));

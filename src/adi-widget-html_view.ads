@@ -128,6 +128,23 @@ package Adi.Widget.Html_View is
    --  without one is not drawn.
    Max_Bidi_Line_Slots : constant := 1024;
 
+   --  Work one layout does: a node laid out counts one, a text node one
+   --  more for each Work_Text_Bytes of its text, those laid out to
+   --  measure content among them, and a measurement standing for laying
+   --  an item out one. A layout may do Layout_Work_Factor
+   --  times the work of laying each node out once, and Min_Layout_Work
+   --  at least. Past it, measuring stops: a measurement under way lays
+   --  out nothing more and a later one nothing at all, so content not
+   --  yet measured counts as zero wide and zero tall. Every node is
+   --  still laid out where it goes, and the layout keeps no measurement
+   --  for the next.
+   Layout_Work_Factor : constant := 32;
+   Work_Text_Bytes    : constant := 64;
+   Min_Layout_Work    : constant := 2 ** 16;
+   --  Measurements a view keeps for later ones and later layouts: past
+   --  it, a new one is not kept.
+   Max_Kept_Trials : constant := 2 ** 18;
+
    type Html_View is new Widget with private;
 
    --  How the doctype has the document rendered, as HTML decides it
@@ -217,6 +234,10 @@ package Adi.Widget.Html_View is
       Text_Time    : Duration := 0.0;
       --  Layouts since the view was made.
       Layouts      : Natural := 0;
+      --  In the last layout: the work it did, and whether it cut a
+      --  measurement short for want of work (Layout_Work_Factor).
+      Layout_Work  : Natural := 0;
+      Work_Cut     : Boolean := False;
       --  In the last layout: blocks whose lines were reordered for bidi,
       --  blocks past Max_Bidi_Block_Characters laid out unreordered, and
       --  box fragments not drawn past Max_Bidi_Line_Slots.
@@ -501,8 +522,8 @@ private
 
    --  A measurement of an item: the node, how and at what width (in
    --  sixty-fourths of a pixel; zero for the width-free modes), what
-   --  its percentages are of, and the table whose captions it passes
-   --  over.
+   --  its percentages are of, and, when the node is a table measured
+   --  passing over its captions or one of those captions, that table.
    type Trial_Key is record
       Node        : Positive;
       Sizing      : Sizing_Mode;
@@ -521,12 +542,26 @@ private
    package Source_Vectors is new Ada.Containers.Vectors
      (Index_Type => Positive, Element_Type => Unbounded_String);
 
-   --  How tall the item came out and how far its content reached; and
-   --  the images in it not loaded yet, once one of which has, the
-   --  measurement no longer holds.
+   package Trial_Key_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Trial_Key);
+
+   --  How tall the item came out, how far its content reached, its
+   --  flow's baselines, laid out from the origin, and whether it added
+   --  anything. The images it laid out itself before they loaded, each
+   --  once, and the measurements it took that hold such images, each
+   --  once: once one of those images has loaded, or one of those
+   --  measurements has gone, it no longer holds. Placeable when laying
+   --  the item out left the list contexts around it as they were: the
+   --  measurement then stands for laying it out where only its size
+   --  counts.
    type Trial_Result is record
-      Bottom, Extent : Pixel_Type := 0.0;
-      Unloaded       : Source_Vectors.Vector;
+      Bottom, Extent        : Pixel_Type := 0.0;
+      Has_Base              : Boolean := False;
+      First_Base, Last_Base : Pixel_Type := 0.0;
+      Emits                 : Boolean := False;
+      Placeable             : Boolean := False;
+      Unloaded              : Source_Vectors.Vector;
+      Uses                  : Trial_Key_Vectors.Vector;
    end record;
 
    package Trial_Maps is new Ada.Containers.Ordered_Maps

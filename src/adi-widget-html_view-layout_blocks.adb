@@ -1127,7 +1127,6 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       Rel_DY : Pixel_Type renames C.Rel_DY;
       Item_Style : Style_Ref renames C.Item_Style;
       Item_Style_For : Natural renames C.Item_Style_For;
-      Unloaded_Images : Source_Vectors.Vector renames C.Unloaded_Images;
       Block_Left : Pixel_Type renames C.Flow.Block_Left;
       Block_Right : Pixel_Type renames C.Flow.Block_Right;
       Line_Base_H : Pixel_Type renames C.Flow.Line_Base_H;
@@ -1278,7 +1277,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
                   W := W * Pixel_Type'Max (0.01, Self.Content_Scale);
                   H := H * Pixel_Type'Max (0.01, Self.Content_Scale);
                elsif Src'Length > 0 then
-                  Unloaded_Images.Append (To_Unbounded_String (Src));
+                  Note_Unloaded (C, To_Unbounded_String (Src));
                end if;
 
                Resolve_Image_Run_Size (C, Style, W, H, Sized);
@@ -1608,7 +1607,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       Lay_Out_Item
         (C, N, Src, Parent_Style, Link,
          (Box.X + M.Left, Box.Y + M.Top, W, 0.0), Flow_M,
-         Pct_Base, Normal_Sizing, Bottom, Extent);
+         Pct_Base, Normal_Sizing, Bottom, Extent, Stand_In => True);
 
       if Result.Items.Length > Mark then
          --  A declared height or a limit sizes its panel, the first
@@ -1663,6 +1662,9 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       Self : Html_View renames C.View.all;
       E : Element_State_Access;
    begin
+      if Count_Work (C, Node_Index) then
+         return;
+      end if;
       if not Is_Element (C, Node_Index) then
          Lay_Out_Leaf (C, Node_Index, Parent_Style, Active_Link);
          return;

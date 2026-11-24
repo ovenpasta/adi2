@@ -71,6 +71,11 @@ package Adi.Widget.Html_View.Testing is
    --  for ::before and ::after are left out.
    function Document_Tree (H : Html_View_Handle) return String;
 
+   --  The work a layout of the view's document may do
+   --  (Layout_Work_Factor), and the measurements the view keeps.
+   function Work_Limit (H : Html_View_Handle) return Natural;
+   function Kept_Trial_Count (H : Html_View_Handle) return Natural;
+
    --  How many levels the deepest node is below the root.
    function Tree_Depth (H : Html_View_Handle) return Natural;
 

@@ -71,8 +71,17 @@ package body Adi.Widget.Html_View.Layout_Table is
    procedure Place_Rows (C : Layout_Context; T : in out Table_State)
      with No_Inline;
 
+   --  The box cell CI fills: its column span across its rows.
+   function Cell_Box (T : Table_State; CI : Positive) return Rectangle;
+
+   --  The box cell CI, just laid out, gives its baselines by when its
+   --  flow has none: its panel, else, when a measurement stood for it,
+   --  the box its panel would fill had it added any, else T.Box.
+   function Cell_Base_Box (C : Layout_Context; T : Table_State; CI : Positive) return Rectangle
+     with No_Inline;
+
    --  Cell CI laid out: its own panel, the first thing it added since
-   --  T.Mark, fills its rows; what it holds moves Down by its
+   --  T.Mark, fills its rows (Cell_Box); what it holds moves Down by its
    --  vertical-align.
    procedure Stretch_Cell
      (Ctx : Layout_Context; T : Table_State; CI : Positive; Down : out Pixel_Type)
@@ -609,12 +618,7 @@ package body Adi.Widget.Html_View.Layout_Table is
       Mark      : Natural renames T.Mark;
       Link_Mark : Natural renames T.Link_Mark;
       Result : Document_Layout renames Ctx.Result.all;
-      Row_H : Layout_Util.Pixel_Array renames T.Sizes.Row_H.Data.all;
-      Row_Y : Layout_Util.Pixel_Array renames T.Sizes.Row_Y.Data.all;
-      Last : constant Positive := C.Row + C.Row_Span - 1;
-      H    : constant Pixel_Type :=
-        Row_Y (Last) + Row_H (Last) - Row_Y (C.Row);
-      W    : constant Pixel_Type := Span_Width (T, C);
+      H    : constant Pixel_Type := Cell_Box (T, CI).Height;
       Off  : constant Pixel_Type :=
         (case C.Style.Vertical_Align is
             when VA_Middle => (H - C.Content_H) / 2.0,
@@ -623,8 +627,7 @@ package body Adi.Widget.Html_View.Layout_Table is
    begin
       Down := Pixel_Type'Max (0.0, Off);
       if Natural (Result.Items.Length) > Mark then
-         Result.Items.Reference (Mark + 1).Geometry :=
-           (Cell_X (T, C), Row_Y (C.Row), W, H);
+         Result.Items.Reference (Mark + 1).Geometry := Cell_Box (T, CI);
          for K in Mark + 2 .. Natural (Result.Items.Length) loop
             Result.Items.Reference (K).Geometry.Y :=
               Result.Items (K).Geometry.Y + Down;
@@ -635,6 +638,21 @@ package body Adi.Widget.Html_View.Layout_Table is
          end loop;
       end if;
    end Stretch_Cell;
+
+   function Cell_Box (T : Table_State; CI : Positive) return Rectangle is
+      C     : Table_Cell renames T.Cells (CI);
+      Row_H : Layout_Util.Pixel_Array renames T.Sizes.Row_H.Data.all;
+      Row_Y : Layout_Util.Pixel_Array renames T.Sizes.Row_Y.Data.all;
+      Last  : constant Positive := C.Row + C.Row_Span - 1;
+   begin
+      return (Cell_X (T, C), Row_Y (C.Row), Span_Width (T, C),
+              Row_Y (Last) + Row_H (Last) - Row_Y (C.Row));
+   end Cell_Box;
+
+   function Cell_Base_Box (C : Layout_Context; T : Table_State; CI : Positive) return Rectangle is
+     (if Natural (C.Result.Items.Length) > T.Mark then C.Result.Items (T.Mark + 1).Geometry
+      elsif C.Item_Stood and then C.Item_Emits then Cell_Box (T, CI)
+      else T.Box);
 
    function Element_Source (Element : Positive) return Item_Source is
      ((Element => Element, First => 1, Last => 1, others => <>));
@@ -807,12 +825,9 @@ package body Adi.Widget.Html_View.Layout_Table is
          Start_Cell_Box (C, T, CI);
          Lay_Out_Item
            (C, Parent, T.Src, T.Row_Style.all, Link, T.Box, Zero_Edges, T.Pct_Base,
-            Normal_Sizing, Bottom, Extent);
+            Normal_Sizing, Bottom, Extent, Stand_In => True);
          Stretch_Cell (C, T, CI, Down);
-         Item_Baselines
-           (C, (if Natural (C.Result.Items.Length) > T.Mark
-                then C.Result.Items (T.Mark + 1).Geometry else T.Box),
-            Cell_First, Cell_Last);
+         Item_Baselines (C, Cell_Base_Box (C, T, CI), Cell_First, Cell_Last);
          if C.Item_Has_Base then
             Cell_First := Cell_First + Down;
             Cell_Last := Cell_Last + Down;

@@ -61,9 +61,32 @@ package body Adi.Widget.Html_View.Layout_Items is
       Extent : out Pixel_Type)
      with No_Inline;
 
-   --  The measurement kept for Key, if any, in R.
+   --  Lay_Out_Item's Stand_In: True with Bottom and Extent and the
+   --  item's baselines set from a placeable measurement kept of it at
+   --  Box.Width, laid out from Box.
+   function Stood_In
+     (C        : in out Layout_Context;
+      Parent   : Node;
+      Src      : Item_Source;
+      Box      : Rectangle;
+      Pct_Base : Pixel_Type;
+      Bottom   : out Pixel_Type;
+      Extent   : out Pixel_Type) return Boolean
+     with No_Inline;
+
+   --  The measurement kept for Key, if any, in Bottom and Extent; its
+   --  images not loaded yet noted in the trial open around it.
    function Kept_Trial
-     (C : in out Layout_Context; Key : Trial_Key; R : in out Trial_Result) return Boolean
+     (C : in out Layout_Context; Key : Trial_Key; Bottom, Extent : out Pixel_Type) return Boolean
+     with No_Inline;
+
+   --  Laying out work counted.
+   procedure Add_Work (C : in out Layout_Context; Add : Natural)
+     with No_Inline;
+
+   --  The measurement of Key, R, taken by the trial open, if any: noted
+   --  there, once, when it holds images not loaded yet.
+   procedure Note_Use (C : in out Layout_Context; Key : Trial_Key; R : Trial_Result)
      with No_Inline;
 
    procedure Mark_Trial (C : Layout_Context; M : out Trial_Marks)
@@ -74,8 +97,9 @@ package body Adi.Widget.Html_View.Layout_Items is
      (C : in out Layout_Context; M : Trial_Marks; Key : Trial_Key; R : in out Trial_Result)
      with No_Inline;
 
-   --  Returns null with the kept measurement in Bottom and Extent,
-   --  else a new trial state with the marks taken.
+   --  Returns null with the kept measurement in Bottom and Extent, or
+   --  with zeros once the layout's work is out, else a new trial state
+   --  with the marks taken.
    function Open_Trial
      (C        : in out Layout_Context;
       Parent   : Node;
@@ -296,11 +320,21 @@ package body Adi.Widget.Html_View.Layout_Items is
       Sizing   : Sizing_Mode;
       Width    : Pixel_Type) return Trial_Key
    is
-     ((Node   => First_Node (C, Parent, Src),
-       Sizing => Sizing,
-       Width  => (if Sizing = Normal_Sizing then Sixty_Fourths (Width) else 0),
-       Base   => Sixty_Fourths (Pct_Base),
-       Captionless => C.Captionless));
+      N : constant Positive := First_Node (C, Parent, Src);
+   begin
+      --  Only the table passing over its captions, and those captions,
+      --  hold what that passes over.
+      return
+        (Node   => N,
+         Sizing => Sizing,
+         Width  => (if Sizing = Normal_Sizing then Sixty_Fourths (Width) else 0),
+         Base   => Sixty_Fourths (Pct_Base),
+         Captionless =>
+           (if C.Captionless /= 0
+              and then (N = C.Captionless
+                        or else C.View.all.Nodes.Constant_Reference (N).Parent = C.Captionless)
+            then C.Captionless else 0));
+   end Trial_Key_Of;
 
    function Tag_Of (C : Layout_Context; Src : Item_Source) return String is
      (if Src.Element > 0
@@ -396,6 +430,7 @@ package body Adi.Widget.Html_View.Layout_Items is
       Bottom := Adi.HTML_Floats.Bottom (Flow.Floats, Flow.Y);
       Extent := Flow.Extent;
       C.Item_Has_Base := Flow.Has_Base;
+      C.Item_Stood := False;
       C.Item_First_Base := Flow.First_Base;
       C.Item_Last_Base := Flow.Last_Base;
       Flow := Outer;
@@ -412,11 +447,20 @@ package body Adi.Widget.Html_View.Layout_Items is
       Pct_Base     : Pixel_Type;
       Sizing       : Sizing_Mode;
       Bottom       : out Pixel_Type;
-      Extent       : out Pixel_Type)
+      Extent       : out Pixel_Type;
+      Stand_In     : Boolean := False)
    is
       Flow : Flow_State renames C.Flow;
-      Outer : Flow_State_Access := new Flow_State'(Flow);
+      Outer : Flow_State_Access;
    begin
+      if Stand_In
+        and then C.Open_Trial /= null
+        and then Sizing = Normal_Sizing
+        and then Stood_In (C, Parent, Src, Box, Pct_Base, Bottom, Extent)
+      then
+         return;
+      end if;
+      Outer := new Flow_State'(Flow);
       Open_Item_Flow (C, Outer.all, Box, Margin, Pct_Base, Sizing);
 
       if Src.Element > 0 then
@@ -445,16 +489,121 @@ package body Adi.Widget.Html_View.Layout_Items is
          raise;
    end Lay_Out_Item;
 
-   function Kept_Trial
-     (C : in out Layout_Context; Key : Trial_Key; R : in out Trial_Result) return Boolean
+   function Node_Work (Self : Html_View; Index : Positive) return Natural is
+      N : Node renames Self.Nodes.Constant_Reference (Index).Element.all;
+   begin
+      return
+        (if N.Kind = Text_Node then 1 + Length (N.Text) / Work_Text_Bytes else 1);
+   end Node_Work;
+
+   function Work_Limit (Self : Html_View) return Natural is
+      Once : Long_Long_Integer := 0;
+   begin
+      for I in 1 .. Natural (Self.Nodes.Length) loop
+         Once := Once + Long_Long_Integer (Node_Work (Self, I));
+      end loop;
+      return Natural
+        (Long_Long_Integer'Min
+           (Long_Long_Integer (Natural'Last),
+            Long_Long_Integer'Max (Min_Layout_Work, Layout_Work_Factor * Once)));
+   end Work_Limit;
+
+   procedure Add_Work (C : in out Layout_Context; Add : Natural) is
+   begin
+      C.Work := (if C.Work <= Natural'Last - Add then C.Work + Add else Natural'Last);
+      C.View.all.Stats.Layout_Work := C.Work;
+   end Add_Work;
+
+   function Count_Work (C : in out Layout_Context; Index : Positive) return Boolean is
+   begin
+      Add_Work (C, Node_Work (C.View.all, Index));
+      if Work_Out (C) and then C.Open_Trial /= null then
+         C.View.all.Stats.Work_Cut := True;
+         return True;
+      end if;
+      return False;
+   end Count_Work;
+
+   procedure Note_Unloaded (C : in out Layout_Context; Src : Unbounded_String) is
+      T        : constant Trial_State_Access := C.Open_Trial;
+      Position : Source_Sets.Cursor;
+      Inserted : Boolean;
+   begin
+      if T /= null then
+         T.Seen.Insert (Src, Position, Inserted);
+         if Inserted then
+            T.R.Unloaded.Append (Src);
+         end if;
+      end if;
+   end Note_Unloaded;
+
+   procedure Note_Use (C : in out Layout_Context; Key : Trial_Key; R : Trial_Result) is
+      T        : constant Trial_State_Access := C.Open_Trial;
+      Position : Trial_Key_Sets.Cursor;
+      Inserted : Boolean;
+   begin
+      if T /= null and then not (R.Unloaded.Is_Empty and then R.Uses.Is_Empty) then
+         T.Used.Insert (Key, Position, Inserted);
+         if Inserted then
+            T.R.Uses.Append (Key);
+         end if;
+      end if;
+   end Note_Use;
+
+   function Stood_In
+     (C        : in out Layout_Context;
+      Parent   : Node;
+      Src      : Item_Source;
+      Box      : Rectangle;
+      Pct_Base : Pixel_Type;
+      Bottom   : out Pixel_Type;
+      Extent   : out Pixel_Type) return Boolean
    is
-      Self : Html_View renames C.View.all;
-      Unloaded_Images : Source_Vectors.Vector renames C.Unloaded_Images;
+      Self  : Html_View renames C.View.all;
+      Key   : constant Trial_Key := Trial_Key_Of (C, Parent, Src, Pct_Base, Normal_Sizing, Box.Width);
       Found : constant Trial_Maps.Cursor := Self.Trials.Find (Key);
    begin
+      Bottom := Box.Y;
+      Extent := Box.X;
+      if not Trial_Maps.Has_Element (Found) then
+         return False;
+      end if;
+      declare
+         R : Trial_Result renames Self.Trials.Constant_Reference (Found).Element.all;
+      begin
+         if not R.Placeable then
+            return False;
+         end if;
+         --  It stands for laying a node out.
+         Add_Work (C, 1);
+         Note_Use (C, Key, R);
+         Bottom := Box.Y + R.Bottom;
+         Extent := Box.X + R.Extent;
+         C.Item_Has_Base := R.Has_Base;
+         C.Item_First_Base := Box.Y + R.First_Base;
+         C.Item_Last_Base := Box.Y + R.Last_Base;
+         C.Item_Stood := True;
+         C.Item_Emits := R.Emits;
+      end;
+      return True;
+   end Stood_In;
+
+   function Kept_Trial
+     (C : in out Layout_Context; Key : Trial_Key; Bottom, Extent : out Pixel_Type) return Boolean
+   is
+      Self : Html_View renames C.View.all;
+      Found : constant Trial_Maps.Cursor := Self.Trials.Find (Key);
+   begin
+      Bottom := 0.0;
+      Extent := 0.0;
       if Trial_Maps.Has_Element (Found) then
-         Unloaded_Images.Append_Vector (Trial_Maps.Element (Found).Unloaded);
-         R := Trial_Maps.Element (Found);
+         declare
+            R : Trial_Result renames Self.Trials.Constant_Reference (Found).Element.all;
+         begin
+            Note_Use (C, Key, R);
+            Bottom := R.Bottom;
+            Extent := R.Extent;
+         end;
          return True;
       end if;
       return False;
@@ -469,7 +618,6 @@ package body Adi.Widget.Html_View.Layout_Items is
       List_Stack : List_Context_Vectors.Vector renames C.List_Stack;
       Absolutes : Absolute_Vectors.Vector renames C.Absolutes;
       Float_Ranges : Item_Range_Vectors.Vector renames C.Float_Ranges;
-      Unloaded_Images : Source_Vectors.Vector renames C.Unloaded_Images;
    begin
       Self.Stats.Trials := Self.Stats.Trials + 1;
       M.Items := Result.Items.Length;
@@ -481,7 +629,6 @@ package body Adi.Widget.Html_View.Layout_Items is
       M.Shifts := Shifts.Length;
       M.Clips := Clips.Length;
       M.Masks := Masked.Length;
-      M.Unloaded := Natural (Unloaded_Images.Length);
    end Mark_Trial;
 
    procedure Undo_Trial
@@ -495,8 +642,11 @@ package body Adi.Widget.Html_View.Layout_Items is
       List_Stack : List_Context_Vectors.Vector renames C.List_Stack;
       Absolutes : Absolute_Vectors.Vector renames C.Absolutes;
       Float_Ranges : Item_Range_Vectors.Vector renames C.Float_Ranges;
-      Unloaded_Images : Source_Vectors.Vector renames C.Unloaded_Images;
+      use type Ada.Containers.Count_Type;
+      Position : Trial_Maps.Cursor;
+      Inserted : Boolean;
    begin
+      R.Emits := Result.Items.Length > M.Items;
       Result.Items.Set_Length (M.Items);
       Result.Links.Set_Length (M.Links);
       Absolutes.Set_Length (M.Absolutes);
@@ -505,14 +655,14 @@ package body Adi.Widget.Html_View.Layout_Items is
       Shifts.Set_Length (M.Shifts);
       Clips.Set_Length (M.Clips);
       Masked.Set_Length (M.Masks);
+      R.Placeable := List_Context_Vectors."=" (List_Stack, M.Lists);
       List_Stack := M.Lists;
-      --  Each once: an item nested in many measured ones repeats.
-      for K in M.Unloaded + 1 .. Natural (Unloaded_Images.Length) loop
-         if not R.Unloaded.Contains (Unloaded_Images (K)) then
-            R.Unloaded.Append (Unloaded_Images (K));
-         end if;
-      end loop;
-      Self.Trials.Insert (Key, R);
+      --  The key was not kept when the trial opened, and the trials
+      --  inside it measured other nodes.
+      if Self.Trials.Length < Max_Kept_Trials then
+         Self.Trials.Insert (Key, R, Position, Inserted);
+         pragma Assert (Inserted);
+      end if;
    end Undo_Trial;
 
    function Open_Trial
@@ -527,16 +677,15 @@ package body Adi.Widget.Html_View.Layout_Items is
    is
       --  Margin follows from Pct_Base, so the key need not carry it.
       Key : constant Trial_Key := Trial_Key_Of (C, Parent, Src, Pct_Base, Sizing, Width);
-      R   : Trial_Result;
       T   : Trial_State_Access;
    begin
-      if Kept_Trial (C, Key, R) then
-         Bottom := R.Bottom;
-         Extent := R.Extent;
+      if Kept_Trial (C, Key, Bottom, Extent) then
          return null;
       end if;
-      Bottom := 0.0;
-      Extent := 0.0;
+      if Work_Out (C) then
+         C.View.all.Stats.Work_Cut := True;
+         return null;
+      end if;
       T := new Trial_State;
       T.Key := Key;
       Mark_Trial (C, T.Marks);
@@ -551,9 +700,14 @@ package body Adi.Widget.Html_View.Layout_Items is
      (C : in out Layout_Context; T : in out Trial_State_Access; Bottom, Extent : out Pixel_Type)
    is
    begin
+      T.R.Has_Base := C.Item_Has_Base;
+      T.R.First_Base := C.Item_First_Base;
+      T.R.Last_Base := C.Item_Last_Base;
       Undo_Trial (C, T.Marks, T.Key, T.R);
       Bottom := T.R.Bottom;
       Extent := T.R.Extent;
+      --  The trial around it, now open, took it.
+      Note_Use (C, T.Key, T.R);
       Free (T);
    end Close_Trial;
 
@@ -575,9 +729,18 @@ package body Adi.Widget.Html_View.Layout_Items is
       if T = null then
          return;
       end if;
-      Lay_Out_Item
-        (C, Parent, Src, Parent_Style, "", (0.0, 0.0, Width, 0.0), Margin,
-         Pct_Base, Sizing, T.R.Bottom, T.R.Extent);
+      T.Outer := C.Open_Trial;
+      C.Open_Trial := T;
+      begin
+         Lay_Out_Item
+           (C, Parent, Src, Parent_Style, "", (0.0, 0.0, Width, 0.0), Margin,
+            Pct_Base, Sizing, T.R.Bottom, T.R.Extent);
+      exception
+         when others =>
+            C.Open_Trial := T.Outer;
+            raise;
+      end;
+      C.Open_Trial := T.Outer;
       Close_Trial (C, T, Bottom, Extent);
    exception
       when others =>
@@ -739,7 +902,7 @@ package body Adi.Widget.Html_View.Layout_Items is
             Know_Item (C, Src, Items (I).Style);
             Lay_Out_Item
               (C, Parent, Src, Style, Link, Boxes (I), Items (I).Flow_Margin,
-               Pct_Base, Normal_Sizing, Bottom, Extent);
+               Pct_Base, Normal_Sizing, Bottom, Extent, Stand_In => True);
             Item_Style_For := 0;
             --  The item's own panel is the first thing it added; the
             --  box the layout gave it overrides its content.

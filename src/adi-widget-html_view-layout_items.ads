@@ -38,7 +38,10 @@ private package Adi.Widget.Html_View.Layout_Items is
    --  not read: the content decides. Margin is the item's as its own
    --  block entry will resolve it against Pct_Base; zero for an
    --  atomic item, which places none. The flow around it waits on the
-   --  heap.
+   --  heap. With Stand_In, inside a trial, a placeable measurement kept
+   --  of the item at Box.Width stands for laying it out: where it ended
+   --  and its baselines are the measurement's, from Box, and it adds
+   --  nothing.
    procedure Lay_Out_Item
      (C            : in out Layout_Context;
       Parent       : Node;
@@ -50,7 +53,28 @@ private package Adi.Widget.Html_View.Layout_Items is
       Pct_Base     : Pixel_Type;
       Sizing       : Sizing_Mode;
       Bottom       : out Pixel_Type;
-      Extent       : out Pixel_Type);
+      Extent       : out Pixel_Type;
+      Stand_In     : Boolean := False);
+
+   --  The work laying node Index out once counts (Layout_Work_Factor).
+   function Node_Work (Self : Html_View; Index : Positive) return Natural;
+
+   --  The work a layout of Self's document may do.
+   function Work_Limit (Self : Html_View) return Natural;
+
+   --  The layout has done all the work it may.
+   function Work_Out (C : Layout_Context) return Boolean is (C.Work > C.Work_Limit);
+
+   --  Src, an image laid out before it loaded, noted, once, in the
+   --  trial open around it, if any: its measurement holds until the
+   --  image loads.
+   procedure Note_Unloaded (C : in out Layout_Context; Src : Unbounded_String)
+     with No_Inline;
+
+   --  Node Index laid out counted toward the layout's work: True when
+   --  it is to be passed over, inside a trial once the work is out.
+   function Count_Work (C : in out Layout_Context; Index : Positive) return Boolean
+     with No_Inline;
 
    --  An item's min-content and max-content border-box widths.
    procedure Content_Widths

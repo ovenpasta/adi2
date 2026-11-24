@@ -28,9 +28,9 @@ package body Adi.Widget.Html_View.Layout_Flex is
      (C : in out Layout_Context; F : in out Flex_State; Items : aliased Item_Measure_Array;
       I : Positive);
 
-   --  Item I's sizes as far as its preferred height in F.Sizes, and
-   --  the width that height is measured at when it is not declared in
-   --  F.Across; the item known.
+   --  Item I's sizes as far as its preferred height in F.Sizes, and,
+   --  in a column, the width that height is measured at when it is not
+   --  declared in F.Across; the item known.
    procedure Start_Flex_Item
      (C      : in out Layout_Context;
       F      : in out Flex_State;
@@ -62,11 +62,6 @@ package body Adi.Widget.Html_View.Layout_Flex is
    --  The container's lines, the items' main sizes given out.
    procedure Start_Flex_Lines
      (F : in out Flex_State; Items : Item_Measure_Array; Style : Resolved_Style)
-     with No_Inline;
-
-   --  Item I's height at the width given out; True when it is not
-   --  what the lines were formed by.
-   function Reheight (F : in out Flex_State; I : Positive; H : Pixel_Type) return Boolean
      with No_Inline;
 
    --  The lines again, from the heights the widths gave.
@@ -174,11 +169,6 @@ package body Adi.Widget.Html_View.Layout_Flex is
                   when Auto => Pref_W);
             Sizes.Content_Min := (It.Min_C, 0.0);
             Sizes.Preferred.Width := Pref_W;
-            Across :=
-              Clamp_W (Pixel_Type'Min
-                         (Sizes.Base,
-                          Pixel_Type'Max
-                            (0.0, Avail - M.Left - M.Right)));
          end;
       else
          declare
@@ -290,17 +280,6 @@ package body Adi.Widget.Html_View.Layout_Flex is
       F.Across := F.Infos_H.Data (I).Computed_Main;
    end Start_Reheight;
 
-   function Reheight (F : in out Flex_State; I : Positive; H : Pixel_Type) return Boolean
-   is
-      Info : Flex_Child_Info renames F.Infos_H.Data (I);
-   begin
-      if abs (H - Info.Content_Cross) > 0.5 then
-         Info.Content_Cross := H;
-         return True;
-      end if;
-      return False;
-   end Reheight;
-
    procedure Reform_Flex_Lines
      (F : in out Flex_State; Items : Item_Measure_Array; Style : Resolved_Style)
    is
@@ -376,11 +355,13 @@ package body Adi.Widget.Html_View.Layout_Flex is
             return;
          end if;
 
+         --  A row's heights wait for the widths the lines give out.
          for I in 1 .. F.Count loop
             Start_Flex_Item (C, F.all, Items, I, Style);
             Finish_Flex_Item
               (C, F.all, Items (I), I,
                (if Items (I).Decl_H /= Pixel_Type'Last then Items (I).Decl_H
+                elsif F.Is_Row then 0.0
                 else Height_At (C, Parent, F.Src, Style,
                                 Items (I).Flow_Margin, F.Pct_Base, F.Across)));
             Item_Style_For := 0;
@@ -388,25 +369,23 @@ package body Adi.Widget.Html_View.Layout_Flex is
 
          Start_Flex_Lines (F.all, Items, Style);
 
-         --  Heights depend on the widths just given out.
+         --  An item is as tall as it comes out at the width given out
+         --  (CSS Flexbox 9.4 step 7).
          if F.Is_Row then
             declare
-               Changed : Boolean := False;
+               Measured : Boolean := False;
             begin
                for I in 1 .. F.Count loop
                   if Items (I).Decl_H = Pixel_Type'Last then
                      Start_Reheight (C, F.all, Items, I);
-                     if Reheight
-                       (F.all, I,
-                        Height_At (C, Parent, F.Src, Style, Items (I).Flow_Margin,
-                                   F.Pct_Base, F.Across))
-                     then
-                        Changed := True;
-                     end if;
+                     F.Infos_H.Data (I).Content_Cross :=
+                       Height_At (C, Parent, F.Src, Style, Items (I).Flow_Margin,
+                                  F.Pct_Base, F.Across);
+                     Measured := True;
                      Item_Style_For := 0;
                   end if;
                end loop;
-               if Changed then
+               if Measured then
                   Reform_Flex_Lines (F.all, Items, Style);
                end if;
             end;

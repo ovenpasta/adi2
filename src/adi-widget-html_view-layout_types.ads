@@ -3,7 +3,10 @@
 
 pragma Ada_2022;
 
+with Ada.Containers.Hashed_Sets;
+with Ada.Containers.Ordered_Sets;
 with Ada.Finalization;
+with Ada.Strings.Unbounded.Hash;
 with Ada.Unchecked_Deallocation;
 with Adi.Bidi_Data;
 with Adi.Capped;
@@ -535,18 +538,30 @@ private package Adi.Widget.Html_View.Layout_Types is
    --  and the list contexts open.
    type Trial_Marks is record
       Items, Links, Absolutes, Floats, Atomics, Shifts, Clips, Masks : Ada.Containers.Count_Type := 0;
-      Unloaded : Natural := 0;
       Lists    : List_Context_Vectors.Vector;
    end record;
 
-   --  What a trial keeps while its item is laid out: on the heap.
+   package Source_Sets is new Ada.Containers.Hashed_Sets
+     (Element_Type        => Unbounded_String,
+      Hash                => Ada.Strings.Unbounded.Hash,
+      Equivalent_Elements => "=");
+
+   package Trial_Key_Sets is new Ada.Containers.Ordered_Sets (Trial_Key);
+
+   type Trial_State;
+   type Trial_State_Access is access Trial_State;
+
+   --  What a trial keeps while its item is laid out: on the heap. Seen
+   --  and Used hold R.Unloaded and R.Uses, for a lookup; Outer is the
+   --  trial open around it, or null.
    type Trial_State is record
       Key   : Trial_Key;
       Marks : Trial_Marks;
       R     : Trial_Result;
+      Seen  : Source_Sets.Set;
+      Used  : Trial_Key_Sets.Set;
+      Outer : Trial_State_Access;
    end record;
-
-   type Trial_State_Access is access Trial_State;
 
    procedure Free is new Ada.Unchecked_Deallocation (Trial_State, Trial_State_Access);
 
@@ -901,14 +916,23 @@ private package Adi.Widget.Html_View.Layout_Types is
       --  display: contents, whose own it leaves out.
       Sourced_Absolutes     : Node_Index_Vectors.Vector;
       Sourced_Contents      : Boolean := False;
-      --  Images laid out before they loaded, so a measurement can tell
-      --  which it holds.
-      Unloaded_Images       : Source_Vectors.Vector;
       --  The baselines of the flow of the last item Lay_Out_Item laid
       --  out (Flow_State.Has_Base).
       Item_Has_Base         : Boolean := False;
       Item_First_Base       : Pixel_Type := 0.0;
       Item_Last_Base        : Pixel_Type := 0.0;
+      --  The innermost trial open around the content being laid out,
+      --  or null.
+      Open_Trial            : Trial_State_Access;
+      --  Whether the last item Lay_Out_Item placed was stood in for by
+      --  a measurement (Stand_In), and then whether laying it out added
+      --  anything.
+      Item_Stood            : Boolean := False;
+      Item_Emits            : Boolean := False;
+      --  The work done so far, and what the layout may do before
+      --  measuring stops (Layout_Work_Factor).
+      Work                  : Natural := 0;
+      Work_Limit            : Natural := Natural'Last;
    end record;
 
    type Layout_Context_Access is access Layout_Context;

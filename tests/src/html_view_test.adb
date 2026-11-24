@@ -3666,6 +3666,225 @@ procedure Html_View_Test is
 
    --  A box's max-width caps what it asks of a measure; it is not what
    --  it asks (CSS Sizing 3 5.2, CSS 2.1 10.3.5 and 10.3.7).
+   --  One image that arrives late, among many that never do.
+   Nested_Owner : Adi.Image.Image_Owner;
+   Nested_Ready : Boolean := False;
+
+   function Nested_Asset
+     (Self : Adi.Widget.Html_View.Html_View_Handle;
+      URI  : String) return Adi.Image.Image_Handle
+   is
+      pragma Unreferenced (Self);
+   begin
+      return (if Nested_Ready and then URI = "late.svg" then Adi.Image.To_Handle (Nested_Owner)
+              else Adi.Image.Null_Image_Handle);
+   end Nested_Asset;
+
+   --  A measurement kept of an item stands for laying the item out
+   --  again inside a later measurement, and is kept by the width and the
+   --  percentage base it was made at: what an item measures as is what
+   --  it lays out as.
+   procedure Test_Kept_Measurements is
+      W : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+
+      procedure Load (Body_HTML : String) is
+      begin
+         Adi.Widget.Html_View.Set_HTML
+           (W, "<style>body { margin: 0; font-size: 16px; line-height: 20px; } ol { margin: 0; }</style>"
+               & Body_HTML);
+         Adi.Widget.Build_Items (+W);
+      end Load;
+
+      --  The first panel of background R, G, B; with Lowest, the bottom
+      --  of the lowest such panel in Height.
+      function Panel (R, G, B : Natural; Lowest : Boolean := False) return Adi.Core.Rectangle is
+         Found : Adi.Core.Rectangle := (0.0, 0.0, -1.0, 0.0);
+      begin
+         for I in 1 .. Adi.Widget.Item_Count (+W) loop
+            declare
+               It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, I);
+            begin
+               if Adi.Widget."=" (It.Kind, Adi.Widget.Panel_Item)
+                 and then It.Has_Style_Override
+                 and then Adi.CSS_Styles."="
+                   (Ref (It.Style_Override).Background_Color, Adi.CSS_Styles.RGB (R, G, B))
+               then
+                  if not Lowest then
+                     return It.Geometry;
+                  end if;
+                  Found.Height := Adi.Core.Pixel_Type'Max
+                    (Found.Height, It.Geometry.Y + It.Geometry.Height);
+               end if;
+            end;
+         end loop;
+         return Found;
+      end Panel;
+
+      function Text (Needle : String) return Adi.Core.Rectangle is
+        (if Find_Text_Item_Index (W, Needle) = 0 then (-1.0, -1.0, 0.0, 0.0)
+         else Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, Needle)).Geometry);
+
+      Raised : constant String :=
+        "<span style='font-size: 32px; line-height: 40px'>Big</span> "
+        & "<span style='display: inline-flex'><span style='padding-top: 48px'>x</span><span>y</span></span>"
+        & " tail";
+      Item, Block, Tail_In_Item, Tail_In_Block : Adi.Core.Rectangle;
+   begin
+      Put_Line ("Test: kept measurements");
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 800.0));
+
+      --  An inline-flex whose first item is padded raises its line: the
+      --  flex item measures its line by the baseline its nested items
+      --  give, as a block lays it out.
+      Load ("<div style='display: flex'><div style='width: 300px; background: rgb(1, 2, 3)'>"
+            & Raised & "</div></div>");
+      Item := Panel (1, 2, 3);
+      Tail_In_Item := Text ("tail");
+      Load ("<div style='width: 300px; background: rgb(1, 2, 3)'>" & Raised & "</div>");
+      Block := Panel (1, 2, 3);
+      Tail_In_Block := Text ("tail");
+      Assert (Item.Height > 60.0, "the padded item raises the line:" & Item.Height'Image);
+      Assert (Nearly_Equal (Item.Height, Block.Height, 0.01)
+              and then Nearly_Equal (Tail_In_Item.Y, Tail_In_Block.Y, 0.01),
+              "the flex item measures its line as a block lays it out:" & Item.Height'Image
+              & Block.Height'Image);
+
+      --  Floats numbered by the list around them, measured inside the
+      --  flex item's measurement: laying one out counts in the
+      --  numbering there too, so each is as wide as its marker, as in a
+      --  block.
+      declare
+         List   : Unbounded_String := To_Unbounded_String ("<ol style='list-style-position: inside; padding: 0'>");
+         Floats : array (1 .. 2) of Adi.Widget.Items_List.Vector;
+      begin
+         for I in 1 .. 12 loop
+            Append (List, "<li style='float: left; background: rgb(7, 8, 9)'>fish</li>");
+         end loop;
+         Append (List, "</ol>");
+         for Pass in Floats'Range loop
+            Load ((if Pass = 1 then "<div style='display: flex'>" else "<div>")
+                  & "<div style='width: 160px; overflow: hidden; background: rgb(4, 5, 6)'>" & To_String (List)
+                  & "</div></div>");
+            for I in 1 .. Adi.Widget.Item_Count (+W) loop
+               declare
+                  It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, I);
+               begin
+                  if Adi.Widget."=" (It.Kind, Adi.Widget.Panel_Item)
+                    and then It.Has_Style_Override
+                    and then Adi.CSS_Styles."="
+                      (Ref (It.Style_Override).Background_Color, Adi.CSS_Styles.RGB (7, 8, 9))
+                  then
+                     Floats (Pass).Append (It);
+                  end if;
+               end;
+            end loop;
+            if Pass = 1 then
+               Item := Panel (4, 5, 6);
+            end if;
+         end loop;
+         Block := Panel (4, 5, 6);
+         Assert (Natural (Floats (1).Length) = 12 and then Natural (Floats (2).Length) = 12,
+                 "twelve floats each way");
+         Assert ((for all I in 1 .. Natural'Min (12, Natural (Floats (1).Length)) =>
+                    I <= Natural (Floats (2).Length)
+                    and then Adi.Core."=" (Floats (1) (I).Geometry, Floats (2) (I).Geometry)),
+                 "the floats in the flex item lay out as in a block");
+         Assert (Nearly_Equal (Item.Height, Block.Height, 0.01) and then Block.Height > 60.0,
+                 "and the item is as tall:" & Item.Height'Image & Block.Height'Image);
+      end;
+
+      --  An item measured at no percentage base inside its container's
+      --  measurement, and at its container's width once that is laid
+      --  out, lays out as in a container of that width.
+      declare
+         Words : constant String :=
+           "<div style='display: flex; background: rgb(10, 11, 12)'>"
+           & "<div style='padding-left: 25%'>some words here and more</div></div>";
+         Some_In_Item, More_In_Item : Adi.Core.Rectangle;
+
+         --  P in CSS, to ten-thousandths.
+         function Px (P : Adi.Core.Pixel_Type) return String is
+            Whole : constant Natural := Natural (Adi.Core.Pixel_Type'Floor (P));
+            Frac  : constant Natural :=
+              Natural (Adi.Core.Pixel_Type'Rounding ((P - Adi.Core.Pixel_Type (Whole)) * 10_000.0));
+            F     : constant String := Ada.Strings.Fixed.Trim (Natural'Image (10_000 + Frac), Ada.Strings.Left);
+         begin
+            return Ada.Strings.Fixed.Trim (Natural'Image (Whole), Ada.Strings.Left) & "." & F (F'Last - 3 .. F'Last)
+              & "px";
+         end Px;
+      begin
+         Load ("<div style='display: flex; width: 300px'>" & Words & "</div>");
+         Item := Panel (10, 11, 12);
+         Some_In_Item := Text ("some");
+         More_In_Item := Text ("more");
+         Load ("<div style='width: " & Px (Item.Width) & "'>" & Words & "</div>");
+         Assert (Nearly_Equal (Panel (10, 11, 12).Width, Item.Width, 0.01)
+                 and then Nearly_Equal (Text ("some").X, Some_In_Item.X, 0.01)
+                 and then Nearly_Equal (Text ("more").X, More_In_Item.X, 0.01)
+                 and then Nearly_Equal (Text ("more").Y, More_In_Item.Y, 0.01),
+                 "the item lays out as at that width");
+         Assert (Some_In_Item.X > 0.5, "its padding is a share of that width:" & Some_In_Item.X'Image);
+      end;
+
+      --  Images not loaded yet, deep in nested flex items: each
+      --  measurement notes those it lays out and the measurements it
+      --  takes, so the work stays linear; once one image arrives, every
+      --  measurement holding it, however deep, goes.
+      declare
+         Q      : constant Character := '"';
+         Levels : constant := 40;
+         Page   : Unbounded_String;
+         Late   : Adi.Widget.Items_List.Vector;
+         Same   : Boolean;
+         Fresh  : constant Adi.Widget.Html_View.Html_View_Handle :=
+           Adi.Widget.Html_View.Create_Handle;
+      begin
+         Append (Page, Levels * "<div style='display: flex'>a ");
+         for I in 1 .. 300 loop
+            Append (Page, "<img src='never" & I'Image & ".svg' width='4' height='4'>");
+         end loop;
+         Append (Page, "<img src='late.svg'> end");
+         Append (Page, Levels * "</div>");
+         Nested_Owner := Adi.Image.Load_SVG_From_String
+           ("<svg xmlns=" & Q & "http://www.w3.org/2000/svg" & Q
+            & " width=" & Q & "120" & Q & " height=" & Q & "90" & Q & ">"
+            & "<rect width=" & Q & "120" & Q & " height=" & Q & "90" & Q & "/></svg>");
+         Nested_Ready := False;
+         Adi.Widget.Html_View.Set_On_Load_Asset (W, Nested_Asset'Unrestricted_Access);
+         Adi.Widget.Html_View.Set_HTML (W, To_String (Page));
+         Adi.Widget.Build_Items (+W);
+         declare
+            S : constant Adi.Widget.Html_View.Html_Statistics := Adi.Widget.Html_View.Statistics (W);
+         begin
+            Assert (not S.Work_Cut and then S.Layout_Work <= 24 * S.Nodes,
+                    "images not loaded yet keep the work linear:" & S.Layout_Work'Image
+                    & " for" & S.Nodes'Image & " nodes");
+         end;
+         Nested_Ready := True;
+         Adi.Widget.Html_View.Assets_Changed (W);
+         Adi.Widget.Build_Items (+W);
+         Assert (Adi.Widget.Html_View.Testing.Kept_Trial_Count (W) > 0, "measurements are kept");
+         for I in 1 .. Adi.Widget.Html_View.Testing.Document_Item_Count (W) loop
+            Late.Append (Adi.Widget.Html_View.Testing.Document_Item (W, I));
+         end loop;
+
+         Adi.Widget.Set_Geometry (+Fresh, (X => 0.0, Y => 0.0, Width => 600.0, Height => 800.0));
+         Adi.Widget.Html_View.Set_On_Load_Asset (Fresh, Nested_Asset'Unrestricted_Access);
+         Adi.Widget.Html_View.Set_HTML (Fresh, To_String (Page));
+         Adi.Widget.Build_Items (+Fresh);
+         Same := Adi.Widget.Html_View.Testing.Document_Item_Count (Fresh) = Natural (Late.Length);
+         for I in 1 .. (if Same then Natural (Late.Length) else 0) loop
+            Same := Same and then Adi.Core."="
+              (Adi.Widget.Html_View.Testing.Document_Item (Fresh, I).Geometry, Late (I).Geometry);
+         end loop;
+         Assert (Same, "the arrived image lays out as in a view that had it from the start");
+         Adi.Widget.Html_View.Set_On_Load_Asset (W, null);
+         Adi.Image.Release (Nested_Owner);
+      end;
+      New_Line;
+   end Test_Kept_Measurements;
+
    procedure Test_Max_Width_Measures_Content is
       W : constant Adi.Widget.Html_View.Html_View_Handle :=
         Adi.Widget.Html_View.Create_Handle;
@@ -6638,6 +6857,7 @@ begin
    Test_Fresh_View_Is_Neutral;
    Test_Clear_Keeps_Applied_Styles;
    Test_Clipping_Aware_Link_Hit_Test;
+   Test_Kept_Measurements;
    Test_Link_Click_Destroys_Own_View;
    Test_Link_Does_Not_Consume_Leading_Space;
    Test_Scroll_Content_Height_Stability;

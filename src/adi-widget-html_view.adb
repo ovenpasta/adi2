@@ -17,6 +17,7 @@ with Adi.Widget.Html_View.Cascade;     use Adi.Widget.Html_View.Cascade;
 with Adi.Widget.Html_View.Images;      use Adi.Widget.Html_View.Images;
 with Adi.Widget.Html_View.Layout_Boxes;   use Adi.Widget.Html_View.Layout_Boxes;
 with Adi.Widget.Html_View.Layout_Blocks; use Adi.Widget.Html_View.Layout_Blocks;
+with Adi.Widget.Html_View.Layout_Items;
 with Adi.Widget.Html_View.Layout_Positioned; use Adi.Widget.Html_View.Layout_Positioned;
 with Adi.Widget.Html_View.Lines;          use Adi.Widget.Html_View.Lines;
 with Adi.Widget.Html_View.Layout_Types; use Adi.Widget.Html_View.Layout_Types;
@@ -141,6 +142,9 @@ package body Adi.Widget.Html_View is
       Self.Stats.Bidi_Blocks := 0;
       Self.Stats.Bidi_Unordered := 0;
       Self.Stats.Bidi_Undrawn := 0;
+      Self.Stats.Layout_Work := 0;
+      Self.Stats.Work_Cut := False;
+      C.Work_Limit := Layout_Items.Work_Limit (Self);
       Result.Items.Clear;
       Result.Links.Clear;
       --  A placeholder so every index below lines up; emission gives it
@@ -456,8 +460,9 @@ package body Adi.Widget.Html_View is
    --  What of the measurements kept still holds for a layout of Key:
    --  none once anything a measurement reads has changed (the document,
    --  its styles, fonts, size, scale, what is hovered or pressed); else
-   --  all but those of generated nodes, made again by each layout, and
-   --  those holding an image that has loaded since.
+   --  all but those of generated nodes, made again by each layout, those
+   --  holding an image that has loaded since, and those that took one
+   --  that went.
    procedure Keep_Trials (Self : in out Html_View; Key : Cache_Key) is
       Last_Node : constant Natural := Natural (Self.Nodes.Length);
       Env       : Cache_Key := Key;
@@ -492,15 +497,34 @@ package body Adi.Widget.Html_View is
       declare
          Position : Trial_Maps.Cursor := Self.Trials.First;
          Next     : Trial_Maps.Cursor;
+         Dropped  : Boolean := True;
       begin
          while Trial_Maps.Has_Element (Position) loop
             Next := Trial_Maps.Next (Position);
             if Trial_Maps.Key (Position).Node > Last_Node
-              or else (for some Src of Trial_Maps.Element (Position).Unloaded => Loaded (Src))
+              or else (for some Src of Self.Trials.Constant_Reference (Position).Unloaded =>
+                         Loaded (Src))
             then
                Self.Trials.Delete (Position);
             end if;
             Position := Next;
+         end loop;
+         --  Then those that took one gone, until none more go. A
+         --  measurement takes those of nodes inside its own, which come
+         --  later: from the last, one pass mostly does.
+         while Dropped loop
+            Dropped := False;
+            Position := Self.Trials.Last;
+            while Trial_Maps.Has_Element (Position) loop
+               Next := Trial_Maps.Previous (Position);
+               if (for some Key of Self.Trials.Constant_Reference (Position).Uses =>
+                     not Self.Trials.Contains (Key))
+               then
+                  Self.Trials.Delete (Position);
+                  Dropped := True;
+               end if;
+               Position := Next;
+            end loop;
          end loop;
       end;
    end Keep_Trials;
@@ -540,6 +564,11 @@ package body Adi.Widget.Html_View is
                   Layout_Document (Self, Self.Layout_Cache);
                end if;
             end;
+            --  Once a measurement was cut short for want of work, none
+            --  made in the layout is kept.
+            if Self.Stats.Work_Cut then
+               Self.Trials.Clear;
+            end if;
             --  The measurements hold for what the layout left: fonts it
             --  loaded were loaded before anything measured with them.
             Self.Trials_Key := Current_Key (Self);

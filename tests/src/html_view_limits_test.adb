@@ -67,6 +67,7 @@ procedure Html_View_Limits_Test is
          Assert (Adi.Widget.Item_Count (+W) > 0, "and lays out");
          Assert (Adi.Widget.Html_View.Statistics (W).Sheet_Rules >= Rules,
                  "and its sheet is read, " & What & ":" & Adi.Widget.Html_View.Statistics (W).Sheet_Rules'Image);
+         Assert (not Adi.Widget.Html_View.Statistics (W).Work_Cut, "within its work budget");
       end Load;
 
       Han : constant String :=
@@ -475,6 +476,217 @@ procedure Html_View_Limits_Test is
       New_Line;
    end Test_Glued_Content;
 
+   --  Containers nested past Max_Depth, each holding text, in each
+   --  layout mode that measures content: an element is measured at the
+   --  widths its own container gives it, not at each width a measurement
+   --  around it tries, so the work grows with the nesting, within
+   --  Per_Node for each node.
+   procedure Test_Nested_Measurement is
+      W : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+      Deep : constant := Adi.Widget.Html_View.Max_Depth + 44;
+
+      procedure Chain
+        (What, Open, Close : String; Per_Node : Positive := 32; Levels : Positive := Deep)
+      is
+         Page    : Unbounded_String := To_Unbounded_String ("<p>");
+         Deepest : Boolean := False;
+      begin
+         Append (Page, Levels * Open);
+         Append (Page, "deepest");
+         Append (Page, Levels * Close);
+         Append (Page, "</p>");
+         Adi.Widget.Html_View.Set_HTML (W, To_String (Page));
+         Adi.Widget.Build_Items (+W);
+         declare
+            S : constant Adi.Widget.Html_View.Html_Statistics := Adi.Widget.Html_View.Statistics (W);
+         begin
+            Assert (not S.Work_Cut and then S.Layout_Work <= Per_Node * S.Nodes,
+                    What & ":" & S.Layout_Work'Image & " work for" & S.Nodes'Image & " nodes");
+         end;
+         for I in 1 .. Adi.Widget.Html_View.Testing.Document_Item_Count (W) loop
+            declare
+               It : constant Adi.Widget.Item := Adi.Widget.Html_View.Testing.Document_Item (W, I);
+            begin
+               Deepest := Deepest or else Index (It.Text_Content, "deepest") > 0;
+            end;
+         end loop;
+         Assert (Deepest, What & ": its deepest text shows");
+      end Chain;
+   begin
+      Put_Line ("Test: nested measurement");
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
+      Chain ("flex containers", "<div style='display: flex'>a ", "</div>");
+      Chain ("inline flex containers", "<span style='display: inline-flex'>a ", "</span>");
+      Chain ("flex containers with percentage padding",
+             "<div style='display: flex; padding-left: 1%'>a ", "</div>");
+      Chain ("wrapping flex containers", "<div style='display: flex; flex-wrap: wrap'>a ", "</div>");
+      Chain ("flex columns", "<div style='display: flex; flex-direction: column'>a ", "</div>");
+      Chain ("growing flex items", "<div style='display: flex'><b style='flex: 1'>a</b>", "</div>");
+      Chain ("grids", "<div style='display: grid'>a ", "</div>");
+      Chain ("inline grids", "<span style='display: inline-grid'>a ", "</span>");
+      Chain ("inline-blocks", "<span style='display: inline-block'>a ", "</span>");
+      Chain ("floats", "<div style='float: left'>a ", "</div>");
+      Chain ("absolute elements", "<div style='position: absolute'>a ", "</div>");
+      --  Four elements a level, tbody among them: text past Max_Depth
+      --  would land outside a cell.
+      Chain ("tables", "<table><tr><td>a ", "</td></tr></table>",
+             Levels => Adi.Widget.Html_View.Max_Depth / 4 - 1);
+      Chain ("tables with captions", "<table><caption>c</caption><tr><td>a ", "</td></tr></table>",
+             Levels => Adi.Widget.Html_View.Max_Depth / 5 - 1);
+      Chain ("every mode in turn",
+             "<div style='display: flex'>a <div style='display: grid'>a <div style='float: left'>a "
+             & "<span style='display: inline-flex'>a <span style='display: inline-block'>a "
+             & "<div style='display: flex; flex-direction: column'>a ",
+             "</div></span></span></div></div></div>");
+
+      --  Tables nested 40 deep, as legacy and mail pages nest them,
+      --  around 3,000 paragraphs.
+      declare
+         Page : Unbounded_String;
+      begin
+         for Level in 1 .. 40 loop
+            Append (Page, "<table border='1' cellpadding='2'><tr><td>");
+            for P in 1 .. 75 loop
+               Append (Page, "<p>a paragraph of some words</p>");
+            end loop;
+            Append (Page, "<td>side</td></tr><tr><td colspan='2'>");
+         end loop;
+         Append (Page, "deepest");
+         Append (Page, 40 * "</td></tr></table>");
+         Adi.Widget.Html_View.Set_HTML (W, To_String (Page));
+         Adi.Widget.Build_Items (+W);
+         declare
+            S : constant Adi.Widget.Html_View.Html_Statistics := Adi.Widget.Html_View.Statistics (W);
+         begin
+            Assert (not S.Work_Cut and then S.Layout_Work <= 32 * S.Nodes,
+                    "40 tables around 3,000 paragraphs:" & S.Layout_Work'Image & " work for"
+                    & S.Nodes'Image & " nodes");
+         end;
+      end;
+      New_Line;
+   end Test_Nested_Measurement;
+
+   --  Floats with percentage margins, each holding a paragraph: every
+   --  float is measured again inside each measurement around it, as its
+   --  margin changes with the width it is measured in. The layout stops
+   --  measuring at its work budget, every node still laid out, and
+   --  keeps nothing it measured.
+   procedure Test_Work_Budget is
+      W : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+      Levels : constant := Adi.Widget.Html_View.Max_Depth - 6;
+      Page   : Unbounded_String := To_Unbounded_String ("<p>");
+      Deepest, After : Boolean := False;
+      First  : Natural;
+   begin
+      Put_Line ("Test: work budget");
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
+      Append (Page, Levels * ("<div style='float: left; margin-left: 2%'>" & 20 * "lorem ipsum "));
+      Append (Page, "deepest");
+      Append (Page, Levels * "</div>");
+      Append (Page, "</p><p>after</p>");
+      Adi.Widget.Html_View.Set_HTML (W, To_String (Page));
+      Adi.Widget.Build_Items (+W);
+      declare
+         S     : constant Adi.Widget.Html_View.Html_Statistics := Adi.Widget.Html_View.Statistics (W);
+         Limit : constant Natural := Adi.Widget.Html_View.Testing.Work_Limit (W);
+      begin
+         Assert (S.Work_Cut, "the layout runs out of work:" & S.Layout_Work'Image & " of" & Limit'Image);
+         Assert (S.Layout_Work <= 2 * Limit, "and does at most twice its budget:" & S.Layout_Work'Image);
+         Assert (Adi.Widget.Html_View.Testing.Kept_Trial_Count (W) = 0, "and keeps no measurement");
+      end;
+      First := Adi.Widget.Html_View.Testing.Document_Item_Count (W);
+      for I in 1 .. First loop
+         declare
+            It : constant Adi.Widget.Item := Adi.Widget.Html_View.Testing.Document_Item (W, I);
+         begin
+            Deepest := Deepest or else Index (It.Text_Content, "deepest") > 0;
+            After := After or else Index (It.Text_Content, "after") > 0;
+         end;
+      end loop;
+      Assert (Deepest and then After, "its deepest text and what follows show");
+
+      --  Laid out again, it stops at the same point.
+      declare
+         Before : Adi.Widget.Items_List.Vector;
+         Same   : Boolean;
+      begin
+         for I in 1 .. First loop
+            Before.Append (Adi.Widget.Html_View.Testing.Document_Item (W, I));
+         end loop;
+         Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 599.0, Height => 400.0));
+         Adi.Widget.Build_Items (+W);
+         Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
+         Adi.Widget.Build_Items (+W);
+         Same := Adi.Widget.Html_View.Testing.Document_Item_Count (W) = First;
+         for I in 1 .. (if Same then First else 0) loop
+            Same := Same and then Adi.Core."="
+              (Adi.Widget.Html_View.Testing.Document_Item (W, I).Geometry, Before (I).Geometry);
+         end loop;
+         Assert (Same, "laid out again, the same");
+      end;
+      New_Line;
+   end Test_Work_Budget;
+
+   --  A layout passing its budget only once every measurement is done,
+   --  as it places the last of the document, cuts nothing: it is not cut
+   --  short and keeps what it measured.
+   procedure Test_Work_Cut_Only_When_Cut is
+      W : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+      Budget : constant := Adi.Widget.Html_View.Min_Layout_Work;
+
+      --  N floats, each measured in each measurement around it, then
+      --  Tail elements laid out once.
+      procedure Load (N, Tail : Natural) is
+         Page : Unbounded_String := To_Unbounded_String ("<p>");
+      begin
+         Append (Page, N * "<div style='float: left; margin-left: 2%'>a ");
+         Append (Page, "deep");
+         Append (Page, N * "</div>");
+         Append (Page, "</p>");
+         Append (Page, Tail * "<i>x</i>");
+         Adi.Widget.Html_View.Set_HTML (W, To_String (Page));
+         Adi.Widget.Build_Items (+W);
+      end Load;
+
+      Low, High : Natural;
+      Measured  : Natural;
+   begin
+      Put_Line ("Test: work cut only when cut short");
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
+      --  The most floats whose measurements stay within the budget.
+      Low := 10;
+      High := 160;
+      while Low < High loop
+         declare
+            Mid : constant Natural := (Low + High + 1) / 2;
+         begin
+            Load (Mid, 0);
+            if Adi.Widget.Html_View.Statistics (W).Layout_Work <= Budget - 100 then
+               Low := Mid;
+            else
+               High := Mid - 1;
+            end if;
+         end;
+      end loop;
+      Load (Low, 0);
+      Measured := Adi.Widget.Html_View.Statistics (W).Layout_Work;
+      --  Each tail element counts two, for itself and its text.
+      Load (Low, (Budget - Measured) / 2 + 50);
+      declare
+         S : constant Adi.Widget.Html_View.Html_Statistics := Adi.Widget.Html_View.Statistics (W);
+      begin
+         Assert (Adi.Widget.Html_View.Testing.Work_Limit (W) = Budget,
+                 "the document is small enough for the least budget");
+         Assert (S.Layout_Work > Budget, "the layout passes its budget:" & S.Layout_Work'Image);
+         Assert (not S.Work_Cut, "placing the last nodes, so nothing is cut short");
+         Assert (Adi.Widget.Html_View.Testing.Kept_Trial_Count (W) > 0, "and it keeps its measurements");
+      end;
+      New_Line;
+   end Test_Work_Cut_Only_When_Cut;
+
 begin
    Start_Suite ("HTML view limits test");
    Test_Large_Documents;
@@ -483,5 +695,8 @@ begin
    Test_Tiny_Properties;
    Test_Document_Nodes;
    Test_Glued_Content;
+   Test_Nested_Measurement;
+   Test_Work_Budget;
+   Test_Work_Cut_Only_When_Cut;
    Finish;
 end Html_View_Limits_Test;

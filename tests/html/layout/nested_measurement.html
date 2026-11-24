@@ -1,0 +1,19 @@
+<style>
+  .f  { display: flex; }
+  .c  { display: flex; flex-direction: column; }
+  .g  { display: grid; grid-template-columns: auto 1fr; }
+  .b  { padding: 2px 4px; background-color: #ddeecc; }
+  .p  { padding-left: 5%; }
+  .m  { margin-left: 3%; }
+  .fl { float: left; background-color: #ccddee; }
+  .ib { display: inline-block; }
+  .if { display: inline-flex; }
+</style>
+<div class="f">one two <div class="f">three four <div class="f p">five six seven <div class="f">eight nine ten eleven twelve <div class="f m">thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty twenty-one twenty-two</div></div></div></div></div>
+<p>Before <span class="if b">alpha <span class="if b">beta <span class="if b">gamma delta <span class="if b p">epsilon zeta eta theta iota kappa lambda mu nu xi omicron</span></span></span></span> after.</p>
+<div class="f"><div class="b"><ol style="list-style-position: inside"><li class="fl">one fish</li><li class="fl">two fish</li><li class="fl">three fish</li><li class="fl">four fish</li><li class="fl">five fish</li><li class="fl">six fish</li><li class="fl">seven fish</li><li class="fl">eight fish</li><li class="fl">nine fish</li><li class="fl">ten fish</li><li class="fl">eleven fish</li><li class="fl">twelve fish</li></ol></div><div class="b">Beside the floats, with some more words to wrap.</div></div>
+<div class="f"><div><span style="font-size: 32px">Big</span> <span class="if"><span style="padding-top: 20px">x</span><span>y</span></span> tail words here</div><div class="b">other</div></div>
+<div class="g"><div class="f">label <span class="b">tag</span></div><div><div class="fl m">floated text inside a grid cell</div>more text beside it that wraps around the float and on</div><div class="c">col <div class="f">row a <span class="b p">pad</span></div></div><div class="f"><div class="ib b">inline block in flex</div> and text</div></div>
+<div class="f"><div class="f"><span class="ib b">a b c</span><div class="fl b">float d e f g</div>text after</div><div class="f p"><div class="f m">deep <div class="c"><span>x y z</span><span class="b">w</span></div></div></div></div>
+<div class="f">a <div class="g">b <div class="fl">c <span class="if">d <div class="c">e <span class="ib">f <table><tr><td>g <div class="f p">h <div class="f">i j k l m n o p q r s t u v w x y z</div></div></td></tr></table></span></div></span></div></div></div>
+<div class="f" style="align-items: baseline"><div class="if b">first <span class="if" style="padding-top: 12px">second</span></div><div class="fl">third fourth fifth sixth seventh eighth ninth tenth</div></div>

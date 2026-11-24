@@ -66,6 +66,10 @@ it whole.
 | `Max_Bidi_Reopened` | `Adi.Bidi.Algorithm.Max_Depth` | controls of the elements open at a paragraph break opened again after it | the deeper ones' are left out, with their closing ones |
 | `Max_Bidi_Run_Pieces` | 256 | pieces a text run is split into where its levels change | the last piece takes the rest at its first character's level |
 | `Max_Bidi_Line_Slots` | 1,024 | items a reordered line keeps for inline box fragments past each box's first | none more kept; a fragment without one is not drawn |
+| `Layout_Work_Factor` | 32 | work one layout does, measurements included, as a multiple of laying each node out once (a node counts one, a text node one more per `Work_Text_Bytes` of text, a measurement standing for laying an item out one) | measuring stops: a measurement under way lays out nothing more, a later one nothing, so content not yet measured counts as zero wide and tall; every node is still laid out once, and nothing measured is kept |
+| `Work_Text_Bytes` | 64 | text one more unit of that work stands for | — |
+| `Min_Layout_Work` | 2¹⁶ | that work, at least, for a small document | as `Layout_Work_Factor` |
+| `Max_Kept_Trials` | 2¹⁸ | measurements a view keeps for later ones and later layouts | a new one is not kept |
 
 ## `Adi.Bidi.Algorithm`
 

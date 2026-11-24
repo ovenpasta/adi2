@@ -5,6 +5,7 @@ pragma Ada_2022;
 
 with Adi.Widget.Html_View.Cascade;
 with Adi.Widget.Html_View.Images;
+with Adi.Widget.Html_View.Layout_Items;
 with Adi.Widget.Html_View.Markup;
 
 package body Adi.Widget.Html_View.Testing is
@@ -220,6 +221,12 @@ package body Adi.Widget.Html_View.Testing is
       end loop;
       return To_String (Result);
    end Document_Tree;
+
+   function Work_Limit (H : Html_View_Handle) return Natural is
+     (if View (H) = null then 0 else Layout_Items.Work_Limit (View (H).all));
+
+   function Kept_Trial_Count (H : Html_View_Handle) return Natural is
+     (if View (H) = null then 0 else Natural (View (H).Trials.Length));
 
    function Tree_Depth (H : Html_View_Handle) return Natural is
       V       : constant access constant Html_View := View (H);

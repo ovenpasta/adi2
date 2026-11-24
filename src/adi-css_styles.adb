@@ -1032,8 +1032,10 @@ package body Adi.CSS_Styles is
          Right            => Opt_Right.Resolve (S.Right),
          Bottom           => Opt_Bottom.Resolve (S.Bottom),
          Left             => Opt_Left.Resolve (S.Left),
-         Overflow_X       => Overflow_X,
-         Overflow_Y       => Overflow_Y,
+         --  The axes compute together (CSS Overflow 3, 3.1): beside a
+         --  scroll container, visible computes to auto and clip to hidden.
+         Overflow_X       => Computed_Overflow (Overflow_X, Overflow_Y),
+         Overflow_Y       => Computed_Overflow (Overflow_Y, Overflow_X),
          Visibility       => Opt_Visibility.Resolve (S.Visibility),
          Float_Mode       => Opt_Float.Resolve (S.Float_Mode),
          Clear_Mode       => Opt_Clear.Resolve (S.Clear_Mode),

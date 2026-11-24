@@ -356,8 +356,16 @@ procedure Scroll_Primitives_Test is
       Set_Part_Style (Panel, Main_Part, Across);
       Layout_Tree (Panel);
       Test_Support.Assert (Is_Scroll_Enabled_X (Panel)
+                           and then Is_Scroll_Enabled_Y (Panel),
+              "overflow-x: auto computes overflow-y to auto (CSS Overflow 3, "
+              & "3.1), so it scrolls down as well");
+      Set_Part_Style (Panel, Main_Part,
+                      Style_Of .Overflow_X (Overflow_Auto)
+                               .Overflow_Y (Overflow_Hidden) .Build);
+      Layout_Tree (Panel);
+      Test_Support.Assert (Is_Scroll_Enabled_X (Panel)
                            and then not Is_Scroll_Enabled_Y (Panel),
-              "overflow-x: auto scrolls across and not down");
+              "with overflow-y hidden it scrolls across only");
       Set_Part_Style (Panel, Main_Part, Style_Of.Build);
 
       Set_Flag (Panel, Scrollable_Y, True);

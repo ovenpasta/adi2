@@ -889,9 +889,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
 
    --  An axis's computed value beside the other's (CSS Overflow 3,
    --  3.1): when the other is a scroll container, visible computes to
-   --  auto and clip to hidden. The HTML view applies it to a document's
-   --  elements; Resolve leaves a widget's axes as written (see
-   --  docs/layout_minimums.md).
+   --  auto and clip to hidden. Resolve applies it, for widgets and a
+   --  document's elements alike.
    function Computed_Overflow (Own, Other : Overflow_Value) return Overflow_Value is
      (if not Is_Scroll_Container (Other) then Own
       elsif Own = Overflow_Visible then Overflow_Auto

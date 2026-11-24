@@ -1030,15 +1030,6 @@ package body Adi.Widget.Html_View.Cascade is
          return C.Kind = Named and then C.Name = Inherit;
       end Color_Is_Inherit;
    begin
-      --  A document's overflow axes compute together (CSS Overflow 3,
-      --  3.1): overflow-y: auto alone clips across too.
-      declare
-         X : constant Overflow_Value := Result.Overflow_X;
-      begin
-         Result.Overflow_X := Computed_Overflow (X, Result.Overflow_Y);
-         Result.Overflow_Y := Computed_Overflow (Result.Overflow_Y, X);
-      end;
-
       if not Has_Parent then
          return Result;
       end if;

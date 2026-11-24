@@ -3102,10 +3102,12 @@ begin
       Test_Support.Assert
          (abs (Effective_Min_Size (Hidden_X_Floored).Width - 40.0) < 0.001,
           "an explicit min-width still wins over hidden overflow");
+      --  CSS Overflow 3, 3.1: overflow-x hidden computes overflow-y
+      --  visible to auto, a scroll container down as well.
       Test_Support.Assert
-         (abs (Effective_Min_Size (Hidden_X).Height
-               - Effective_Min_Size (Visible).Height) < 0.001,
-          "hiding X leaves the Y contribution alone");
+         (Effective_Min_Size (Visible).Height > 0.0
+          and then Effective_Min_Size (Hidden_X).Height = 0.0,
+          "hiding X computes Y to auto, which drops the Y contribution too");
    end;
 
    Ada.Text_IO.New_Line;

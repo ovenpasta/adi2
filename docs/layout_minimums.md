@@ -29,7 +29,9 @@ automatic minimum = min (specified size suggestion, content size suggestion)
   main axis, when definite. A declared size caps the floor: `height:
   10px` on a 19px-tall label means the label may shrink to 10px.
 - The floor is **zero** when the item is its own scroll container in
-  that axis (`overflow: auto`/`scroll`/`hidden`). It can scroll its own
+  that axis (`overflow: auto`/`scroll`/`hidden`). The axes compute
+  together (CSS Overflow 3, 3.1), so `overflow-y: auto` alone makes the
+  item a scroll container across as well, with no floor on either axis. It can scroll its own
   content, so it does not need room for all of it.
 - It applies on the **main axis only**. There is no automatic floor
   across the cross axis.
@@ -126,16 +128,6 @@ cascade (three `1fr` tracks in 300px with floors 150/90/0 settling at
 
 Where Adi parts from CSS Grid:
 
-- **Both overflow axes are read as written.** CSS computes a `visible`
-  axis to `auto` when the other axis is `hidden`, `scroll` or `auto`;
-  the HTML view does so for a document's elements, but a widget
-  honours `Overflow_X` and `Overflow_Y` independently, and only the
-  internal input clip (`Clips_Own_Content`, used by text inputs) covers
-  both. Normalising the axes would make `overflow-y: auto` discard the
-  horizontal content minimum and clip content that, without a scrollbar
-  across, only a wheel can reach, so it waits on the horizontal
-  scrollbar
-  ([`proposals/horizontal_scrolling.md`](proposals/horizontal_scrolling.md)).
 - Indefinite preferred sizing measures `fr` tracks from their minimum
   contribution, so a one-column `1fr` grid reports the same preferred
   and min-content width. CSS derives a common flex fraction from

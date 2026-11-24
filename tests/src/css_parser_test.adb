@@ -1609,12 +1609,14 @@ procedure Css_Parser_Test is
       OverflowMix2_Main : constant Resolved_Style :=
         Compute_Resolved (OverflowMix2_Styles (Main_Part).Style, No_States, No_States);
    begin
+      --  CSS Overflow 3, 3.1: beside a scroll container, visible
+      --  computes to auto.
       Test_Support.Assert (OverflowY_Main.Overflow_Y = Overflow_Auto
-              and then OverflowY_Main.Overflow_X = Overflow_Visible,
-              "overflow-y auto should apply vertical overflow only");
+              and then OverflowY_Main.Overflow_X = Overflow_Auto,
+              "overflow-y auto computes overflow-x visible to auto");
       Test_Support.Assert (OverflowX_Main.Overflow_X = Overflow_Hidden
-              and then OverflowX_Main.Overflow_Y = Overflow_Visible,
-              "overflow-x hidden should apply horizontal overflow only");
+              and then OverflowX_Main.Overflow_Y = Overflow_Auto,
+              "overflow-x hidden computes overflow-y visible to auto");
       Test_Support.Assert (OverflowMix_Main.Overflow_X = Overflow_Hidden
               and then OverflowMix_Main.Overflow_Y = Overflow_Auto,
               "overflow shorthand + overflow-y should resolve with longhand override");
@@ -1643,8 +1645,8 @@ procedure Css_Parser_Test is
       Expect ("ovfclip", Overflow_Clip, Overflow_Clip, "clip is both axes");
       Expect ("ovfclipvis", Overflow_Clip, Overflow_Visible,
               "clip beside visible stays clip");
-      Expect ("ovfclipscroll", Overflow_Clip, Overflow_Scroll,
-              "a widget's axes are read as written");
+      Expect ("ovfclipscroll", Overflow_Hidden, Overflow_Scroll,
+              "clip beside a scroll container computes to hidden");
       Expect ("ovfthree", Overflow_Hidden, Overflow_Hidden,
               "three values are invalid and dropped");
       Expect ("ovfbad", Overflow_Scroll, Overflow_Scroll,
@@ -1653,8 +1655,9 @@ procedure Css_Parser_Test is
               "initial clears both axes");
       Expect ("ovfunset", Overflow_Visible, Overflow_Visible,
               "unset clears both axes");
-      Expect ("ovflong", Overflow_Clip, Overflow_Scroll,
-              "a longhand after two values replaces its axis");
+      Expect ("ovflong", Overflow_Hidden, Overflow_Scroll,
+              "a longhand after two values replaces its axis "
+              & "(clip, beside scroll, computing to hidden)");
       --  What a document's elements compute the axes to.
       Test_Support.Assert
         (Computed_Overflow (Overflow_Visible, Overflow_Auto) = Overflow_Auto

@@ -260,10 +260,13 @@ procedure Horizontal_Scroll_Test is
    end Test_Line_Is_Stable;
 
    --  Measurement stacks the children at the width layout gives them.
+   --  Down it clips (overflow-y hidden), so its height is its content's.
    procedure Test_Measured_At_The_Line is
       Parent : Widget_Handle :=
         New_Box (Style_Of .Display (Flex) .Flex_Direction (Column) .Build);
-      S      : constant Widget_Handle := New_Box (Across);
+      S      : constant Widget_Handle :=
+        New_Box (Style_Of .Overflow_X (Overflow_Auto)
+                          .Overflow_Y (Overflow_Hidden) .Build);
       Text   : constant Widget_Handle := New_Label (Long_Text, Nowrap);
       Wrapping : constant Widget_Handle := New_Label (Long_Text, Wraps);
    begin
@@ -405,7 +408,8 @@ procedure Horizontal_Scroll_Test is
       S     : Widget_Handle := New_Box (Across);
       Child : constant Widget_Handle := New_Box (Sized (800.0));
       Down  : Widget_Handle :=
-        New_Box (Style_Of .Overflow_Y (Overflow_Auto) .Build);
+        New_Box (Style_Of .Overflow_X (Overflow_Hidden)
+                          .Overflow_Y (Overflow_Auto) .Build);
       Wide  : constant Widget_Handle := New_Box (Sized (800.0));
    begin
       Section ("a wheel across");
@@ -435,7 +439,8 @@ procedure Horizontal_Scroll_Test is
          Handle_Scroll_Mouse_Wheel (R.Ptr.all, 1.0, 0.0);
       end;
       Assert_Close (Get_Scroll_Offset_X (Down), 0.0,
-                    "a box scrolling only down does not move across");
+                    "a box scrolling only down (overflow-x hidden) does not "
+                    & "move across");
       Destroy (S);
       Destroy (Down);
    end Test_Wheel_Across;
@@ -686,13 +691,14 @@ procedure Horizontal_Scroll_Test is
 
       Set_Part_Style
         (Sc.Strip, Main_Part,
-         Style_Of .Overflow_Y (Overflow_Auto)
+         Style_Of .Overflow_X (Overflow_Hidden) .Overflow_Y (Overflow_Auto)
                   .Height (Size (Px (80.0)))
                   .Min_Height (Size (Px (80.0))) .Build);
       Adi.Window.Render (Sc.Win);
       Adi.Window.On_Mouse_Wheel (Sc.Win, 150.0, 30.0, 1.0, 0.0);
       Assert (Get_Scroll_Offset_X (Sc.Page) > 0.0,
-              "one scrolling only down passes it to the outer");
+              "one scrolling only down (overflow-x hidden) passes it to "
+              & "the outer");
       Adi.Window.Destroy (Sc.Win);
    end Test_Nested_Across;
 

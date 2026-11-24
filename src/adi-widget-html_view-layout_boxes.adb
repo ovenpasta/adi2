@@ -269,19 +269,20 @@ package body Adi.Widget.Html_View.Layout_Boxes is
       Margins  : in out Edge_Pixels;
       Set      : out Boolean;
       W        : out Pixel_Type;
+      Claim    : out Pixel_Type;
+      Cap      : out Pixel_Type;
       Fit_Min  : Pixel_Type := -1.0;
       Fit_Max  : Pixel_Type := -1.0;
       Aligned  : Descendant_Align := Align_None)
    is
-      Flow : Flow_State renames C.Flow;
-      Current_Line_RTL : Boolean renames C.Flow.Current_Line_RTL;
-      Normal : constant Boolean := Flow.Sizing = Normal_Sizing;
+      Normal : constant Boolean := C.Flow.Sizing = Normal_Sizing;
       Pct_Of : constant Pixel_Type := (if Normal then Of_W else 0.0);
       Auto_W : constant Pixel_Type :=
         Pixel_Type'Max (0.0, Avail - Margins.Left - Margins.Right);
       Min_W  : constant Pixel_Type := Declared_Px (C, Style.Min_Width, Pct_Of, Style);
+      Decl_W : constant Pixel_Type := Declared_Px (C, Style.Width, Pct_Of, Style);
    begin
-      W := Declared_Px (C, Style.Width, Pct_Of, Style);
+      W := Decl_W;
       if W = Pixel_Type'Last then
          W := (if Fit_Max < 0.0 then Auto_W
                else Pixel_Type'Max (Fit_Min, Pixel_Type'Min (Fit_Max, Auto_W)));
@@ -293,7 +294,43 @@ package body Adi.Widget.Html_View.Layout_Boxes is
       W := Pixel_Type'Max (W, Insets_W);
       Set := W /= Auto_W;
 
-      if Set and then Normal and then Style.Margin (Left).Kind = Auto then
+      --  Measured, a box asks for its width when one is declared; else
+      --  for its content's, at least its min-width and insets and at
+      --  most its max-width (CSS Sizing 3 5.2).
+      if Normal then
+         Claim := (if Set then W else -1.0);
+         Cap := Pixel_Type'Last;
+      elsif Decl_W /= Pixel_Type'Last or else Fit_Max >= 0.0 then
+         Claim := W;
+         Cap := (if Decl_W /= Pixel_Type'Last then W else Pixel_Type'Last);
+      else
+         declare
+            Floor : constant Pixel_Type :=
+              Pixel_Type'Max (Insets_W, (if Min_W = Pixel_Type'Last then 0.0 else Min_W));
+            Max_W : constant Pixel_Type := Declared_Px (C, Style.Max_Width, Pct_Of, Style);
+         begin
+            Claim := (if Floor > 0.0 then Floor else -1.0);
+            Cap := (if Max_W = Pixel_Type'Last then Max_W else Pixel_Type'Max (Floor, Max_W));
+         end;
+      end if;
+
+      if Set then
+         Place_In_Width (C, Style, Avail, W, Margins, Aligned);
+      end if;
+   end Size_Block_Width;
+
+   procedure Place_In_Width
+     (C       : Layout_Context;
+      Style   : Resolved_Style;
+      Avail   : Pixel_Type;
+      W       : Pixel_Type;
+      Margins : in out Edge_Pixels;
+      Aligned : Descendant_Align := Align_None)
+   is
+      Normal : constant Boolean := C.Flow.Sizing = Normal_Sizing;
+      Current_Line_RTL : Boolean renames C.Flow.Current_Line_RTL;
+   begin
+      if Normal and then Style.Margin (Left).Kind = Auto then
          declare
             Free : constant Pixel_Type := Avail - W - Margins.Left - Margins.Right;
          begin
@@ -305,7 +342,7 @@ package body Adi.Widget.Html_View.Layout_Boxes is
 
       --  A box narrower than its room, without auto margins, sits
       --  where an ancestor's align attribute or center puts it.
-      elsif Set and then Normal and then Aligned in Align_Center | Align_Right
+      elsif Normal and then Aligned in Align_Center | Align_Right
         and then Style.Margin (Right).Kind /= Auto
       then
          declare
@@ -320,13 +357,13 @@ package body Adi.Widget.Html_View.Layout_Boxes is
       --  Over-constrained in an rtl containing block, a width, min- or
       --  max-width deciding it, the left margin gives way: the box
       --  sits at the right, and one too wide reaches out at the left.
-      elsif Set and then Normal and then Current_Line_RTL
+      elsif Normal and then Current_Line_RTL
         and then Aligned = Align_None
         and then Style.Margin (Right).Kind /= Auto
       then
          Margins.Left := Avail - W - Margins.Right;
       end if;
-   end Size_Block_Width;
+   end Place_In_Width;
 
    procedure Resolve_Image_Run_Size
      (C     : Layout_Context;

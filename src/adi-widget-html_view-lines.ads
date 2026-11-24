@@ -156,6 +156,18 @@ private package Adi.Widget.Html_View.Lines is
       Style      : Resolved_Style;
       Node       : Natural := 0);
 
+   --  A block-level replaced img or svg of used size Width by Height:
+   --  on lines of its own, its margins collapsing as a block's, auto
+   --  ones sharing the room left (CSS 2.1 10.3.4); no line box.
+   procedure Add_Block_Image
+     (C       : in out Layout_Context;
+      Img     : Adi.Image.Image_Handle;
+      Width   : Pixel_Type;
+      Height  : Pixel_Type;
+      Href    : String;
+      Style   : Resolved_Style;
+      Aligned : Descendant_Align);
+
    procedure Add_Horizontal_Rule (C : in out Layout_Context; Style : Resolved_Style; Aligned : Descendant_Align);
 
    procedure Process_Collapsed_Text

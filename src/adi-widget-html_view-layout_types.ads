@@ -707,6 +707,12 @@ private package Adi.Widget.Html_View.Layout_Types is
       --  item's container decides those instead.
       Box_W_Set         : Boolean := False;
       Box_W             : Pixel_Type := 0.0;
+      --  What of that width a min- or max-content measure sees, at
+      --  least and at most (Size_Block_Width), and the extent before
+      --  the box while its content is capped.
+      Box_Claim         : Pixel_Type := -1.0;
+      Box_Cap           : Pixel_Type := Pixel_Type'Last;
+      Outer_Extent      : Pixel_Type := 0.0;
       Height_Set        : Boolean := False;
       Decl_Box_H        : Pixel_Type := Pixel_Type'Last;
       Min_Box_H         : Pixel_Type := 0.0;

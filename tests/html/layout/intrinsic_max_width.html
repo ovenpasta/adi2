@@ -1,0 +1,17 @@
+<style>
+  .row { display: flex; background-color: #eeeeee; }
+  .cap { max-width: 448px; background-color: #ccddff; }
+  .floor { min-width: 120px; background-color: #ffddcc; }
+  .float { float: left; background-color: #ddffcc; }
+  .pos { position: relative; height: 40px; }
+  .abs { position: absolute; top: 0; left: 0; background-color: #ffeeaa; }
+  .grid { display: grid; grid-template-columns: min-content max-content; background-color: #eeeeee; }
+</style>
+<div class="row"><div><div class="cap">xx</div></div><div>after the item</div></div>
+<div class="row"><div><div class="cap">A paragraph longer than its cap wraps at the cap, which is all it asks of the flex item that holds it, so the item is no wider than the cap.</div></div></div>
+<div class="row"><div><div class="floor">yy</div></div><div>after the floor</div></div>
+<div class="float"><div class="cap">in a float</div></div>
+<p style="clear: both">After the float.</p>
+<div class="pos"><div class="abs"><div class="cap">positioned</div></div></div>
+<table><tr><td><div class="cap">cell</div></td><td>next cell</td></tr></table>
+<div class="grid"><div><div class="cap">narrowest words</div></div><div><div class="cap">widest</div></div></div>

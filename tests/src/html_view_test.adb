@@ -3260,6 +3260,248 @@ procedure Html_View_Test is
       New_Line;
    end Test_Pseudo_Elements;
 
+   --  A box's max-width caps what it asks of a measure; it is not what
+   --  it asks (CSS Sizing 3 5.2, CSS 2.1 10.3.5 and 10.3.7).
+   procedure Test_Max_Width_Measures_Content is
+      W : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+
+      procedure Load (CSS, Body_HTML : String) is
+      begin
+         Adi.Widget.Html_View.Set_HTML
+           (W, "<style>body { margin: 0; font-size: 16px; line-height: 1.0; } p { margin: 0; }"
+               & " .cap { max-width: 448px; }" & CSS & "</style>" & Body_HTML);
+         Adi.Widget.Build_Items (+W);
+      end Load;
+
+      function Panel (R, G, B : Natural) return Adi.Core.Rectangle is
+      begin
+         for I in 1 .. Adi.Widget.Item_Count (+W) loop
+            declare
+               It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, I);
+            begin
+               if Adi.Widget."=" (It.Kind, Adi.Widget.Panel_Item)
+                 and then It.Has_Style_Override
+                 and then Adi.CSS_Styles."="
+                   (Ref (It.Style_Override).Background_Color, Adi.CSS_Styles.RGB (R, G, B))
+               then
+                  return It.Geometry;
+               end if;
+            end;
+         end loop;
+         return (0.0, 0.0, -1.0, 0.0);
+      end Panel;
+
+      function Text (Needle : String) return Adi.Core.Rectangle is
+        (if Find_Text_Item_Index (W, Needle) = 0 then (-1.0, -1.0, 0.0, 0.0)
+         else Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, Needle)).Geometry);
+
+      --  Wider than the text, narrower than the cap.
+      function Fits (G : Adi.Core.Rectangle; Want : Adi.Core.Pixel_Type) return Boolean is
+        (G.Width >= Want - 1.0 and then G.Width <= Want + 1.0);
+   begin
+      Put_Line ("Test: max-width caps a measure");
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 800.0, Height => 600.0));
+
+      Load (".f { display: flex; } .i { background: rgb(1, 2, 3); }",
+            "<div class='f'><div class='i'><div class='cap'>xxword</div></div><div>nextitem</div></div>");
+      Assert (Fits (Panel (1, 2, 3), Text ("xxword").Width),
+              "a flex item holding a max-width box is as wide as its text:"
+              & Panel (1, 2, 3).Width'Image);
+      Assert (abs (Text ("nextitem").X - Text ("xxword").Width) < 1.0,
+              "and the next item follows it:" & Text ("nextitem").X'Image);
+
+      Load (".l { float: left; background: rgb(1, 2, 3); }",
+            "<div class='l'><div class='cap'>floatword</div></div>");
+      Assert (Fits (Panel (1, 2, 3), Text ("floatword").Width),
+              "so is a float:" & Panel (1, 2, 3).Width'Image);
+
+      Load (".p { position: relative; } .a { position: absolute; top: 0; left: 0;"
+            & " background: rgb(1, 2, 3); }",
+            "<div class='p'><div class='a'><div class='cap'>absword</div></div></div>");
+      Assert (Fits (Panel (1, 2, 3), Text ("absword").Width),
+              "an absolutely positioned box of auto width:" & Panel (1, 2, 3).Width'Image);
+
+      Load ("table { border-spacing: 0; } td { padding: 0; } .c { background: rgb(1, 2, 3); }",
+            "<table><tr><td class='c'><div class='cap'>cellword</div></td><td>other</td></tr></table>");
+      Assert (Fits (Panel (1, 2, 3), Text ("cellword").Width),
+              "a table cell:" & Panel (1, 2, 3).Width'Image);
+
+      Load (".g { display: grid; grid-template-columns: min-content max-content; }"
+            & " .i { background: rgb(1, 2, 3); } .j { background: rgb(4, 5, 6); }",
+            "<div class='g'><div class='i'><div class='cap'>aaaa bb</div></div>"
+            & "<div class='j'><div class='cap'>widecell</div></div></div>");
+      Assert (Fits (Panel (1, 2, 3), Text ("aaaa").Width),
+              "a min-content column holds its narrowest content:" & Panel (1, 2, 3).Width'Image);
+      Assert (Fits (Panel (4, 5, 6), Text ("widecell").Width),
+              "a max-content column its widest:" & Panel (4, 5, 6).Width'Image);
+
+      Load (".f { display: flex; } .i { background: rgb(1, 2, 3); } .n { max-width: 100px; }",
+            "<div class='f'><div class='i'><div class='n'>one two three four five six seven</div></div></div>");
+      Assert (Panel (1, 2, 3).Width <= 100.5 and then Panel (1, 2, 3).Width > 80.0,
+              "content wider than the cap wraps at it, and asks no more:" & Panel (1, 2, 3).Width'Image);
+
+      Load (".f { display: flex; } .i { background: rgb(1, 2, 3); } .m { min-width: 120px; }",
+            "<div class='f'><div class='i'><div class='m'>yy</div></div></div>");
+      Assert (Fits (Panel (1, 2, 3), 120.0),
+              "a min-width is what it asks at least:" & Panel (1, 2, 3).Width'Image);
+
+      --  A 300px image no line can break.
+      Load (".f { display: flex; } .i { background: rgb(1, 2, 3); } .n { max-width: 100px; }",
+            "<div class='f'><div class='i'><div class='n'><img width='300' height='10'></div></div></div>");
+      Assert (Fits (Panel (1, 2, 3), 100.0),
+              "content that cannot shrink to the cap still asks only the cap:" & Panel (1, 2, 3).Width'Image);
+
+      Load (".g { display: grid; grid-template-columns: min-content 1fr; } .i { background: rgb(1, 2, 3); }"
+            & " .n { max-width: 100px; }",
+            "<div class='g'><div class='i'><div class='n'><img width='300' height='10'></div></div><div>x</div></div>");
+      Assert (Fits (Panel (1, 2, 3), 100.0),
+              "and so does its min-content:" & Panel (1, 2, 3).Width'Image);
+
+      Load (".f { display: flex; } .i { background: rgb(1, 2, 3); } .n { max-width: 100px; min-width: 150px; }",
+            "<div class='f'><div class='i'><div class='n'><img width='300' height='10'></div></div></div>");
+      Assert (Fits (Panel (1, 2, 3), 150.0),
+              "a min-width over the cap wins:" & Panel (1, 2, 3).Width'Image);
+
+      Load ("table { border-spacing: 0; } td { padding: 0; } .c { background: rgb(1, 2, 3); }"
+            & " .n { max-width: 100px; }",
+            "<table><tr><td class='c'><div class='n'><img width='300' height='10'></div></td></tr></table>");
+      Assert (Fits (Panel (1, 2, 3), 100.0),
+              "a table cell sees the capped contribution too:" & Panel (1, 2, 3).Width'Image);
+
+      Load (".f { display: flex; } .i { background: rgb(1, 2, 3); }",
+            "<div class='f'><div class='i'><div style='width: 0; margin-right: 100px'></div></div></div>");
+      Assert (Fits (Panel (1, 2, 3), 100.0),
+              "a zero width still asks for its margin:" & Panel (1, 2, 3).Width'Image);
+
+      Load (".f { display: flex; } .i { background: rgb(1, 2, 3); }",
+            "<div class='f'><div class='i'><div style='max-width: 0; margin-right: 100px'>xx</div></div></div>");
+      Assert (Fits (Panel (1, 2, 3), 100.0),
+              "and a zero max-width caps its content at nothing:" & Panel (1, 2, 3).Width'Image);
+
+      Load (".f { display: flex; } .i { background: rgb(1, 2, 3); } .s { width: 300px; max-width: 200px; }",
+            "<div class='f'><div class='i'><div class='s'>zz</div></div></div>");
+      Assert (Fits (Panel (1, 2, 3), 200.0),
+              "a declared width asks for itself, capped:" & Panel (1, 2, 3).Width'Image);
+      New_Line;
+   end Test_Max_Width_Measures_Content;
+
+   --  An img or svg of a block-level display is a block-level replaced
+   --  box (CSS 2.1 9.2.1, 10.3.4).
+   procedure Test_Block_Images is
+      use type Adi.Widget.Item_Kind;
+      W : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+
+      procedure Load (CSS, Body_HTML : String) is
+      begin
+         Adi.Widget.Html_View.Set_HTML
+           (W, "<style>body { margin: 0; font-size: 16px; line-height: 1.0; } p { margin: 0; }"
+               & CSS & "</style>" & Body_HTML);
+         Adi.Widget.Build_Items (+W);
+      end Load;
+
+      --  The Nth image item.
+      function Image (Nth : Positive) return Adi.Core.Rectangle is
+         Seen : Natural := 0;
+      begin
+         for I in 1 .. Adi.Widget.Item_Count (+W) loop
+            if Adi.Widget.Get_Item (+W, I).Kind = Adi.Widget.Image_Item then
+               Seen := Seen + 1;
+               if Seen = Nth then
+                  return Adi.Widget.Get_Item (+W, I).Geometry;
+               end if;
+            end if;
+         end loop;
+         return (-1.0, -1.0, 0.0, 0.0);
+      end Image;
+
+      function Panel (R, G, B : Natural) return Adi.Core.Rectangle is
+      begin
+         for I in 1 .. Adi.Widget.Item_Count (+W) loop
+            declare
+               It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, I);
+            begin
+               if It.Kind = Adi.Widget.Panel_Item
+                 and then It.Has_Style_Override
+                 and then Adi.CSS_Styles."="
+                   (Ref (It.Style_Override).Background_Color, Adi.CSS_Styles.RGB (R, G, B))
+               then
+                  return It.Geometry;
+               end if;
+            end;
+         end loop;
+         return (0.0, 0.0, -1.0, 0.0);
+      end Panel;
+
+      function Text (Needle : String) return Adi.Core.Rectangle is
+        (if Find_Text_Item_Index (W, Needle) = 0 then (-1.0, -1.0, 0.0, 0.0)
+         else Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, Needle)).Geometry);
+
+      function Near (A, B : Adi.Core.Pixel_Type) return Boolean is (abs (A - B) < 1.0);
+
+      Clicked : Unbounded_String;
+
+      procedure On_Click (Self : Adi.Widget.Html_View.Html_View_Handle; Href : String) is
+         pragma Unreferenced (Self);
+      begin
+         Clicked := To_Unbounded_String (Href);
+      end On_Click;
+   begin
+      Put_Line ("Test: block-level images");
+      Adi.Widget.Html_View.Connect_Link_Click (W, On_Click'Unrestricted_Access);
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
+
+      Load (".f { display: flex; } .l { background: rgb(1, 2, 3); } .l img { display: block; margin: 0 auto; }",
+            "<div class='f'><span class='l'><img width='140' height='20'><img width='100' height='12'></span>"
+            & "<span>besidelogo</span></div>");
+      Assert (Near (Image (1).Y, 0.0) and then Near (Image (2).Y, 20.0),
+              "two block images stack, with no line box between them:" & Image (2).Y'Image);
+      Assert (Near (Image (2).X, 20.0), "auto margins centre the narrower one:" & Image (2).X'Image);
+      Assert (Near (Panel (1, 2, 3).Width, 140.0) and then Near (Panel (1, 2, 3).Height, 32.0),
+              "the item measures the wider, not their sum:" & Panel (1, 2, 3).Width'Image);
+      Assert (Near (Text ("besidelogo").X, 140.0), "and the next item follows it");
+
+      Load ("img { display: block; margin: 8px auto; }",
+            "<p>beforeimg <img width='64' height='32'> afterimg</p>");
+      Assert (Image (1).Y >= Text ("beforeimg").Y + Text ("beforeimg").Height + 8.0 - 0.5
+              and then Near (Image (1).X, 268.0),
+              "in an inline context it breaks the line and centres:" & Image (1).X'Image & Image (1).Y'Image);
+      Assert (Near (Text ("afterimg").Y, Image (1).Y + 32.0 + 8.0) and then Near (Text ("afterimg").X, 0.0),
+              "what follows starts a line below its bottom margin:" & Text ("afterimg").Y'Image);
+
+      Load (".b { background: rgb(1, 2, 3); } img { display: flex; margin-left: auto; }",
+            "<div class='b'><img width='48' height='16'></div>");
+      Assert (Near (Image (1).X, 552.0) and then Near (Panel (1, 2, 3).Height, 16.0),
+              "display: flex is block-level too, and margin-left: auto pushes it right:"
+              & Image (1).X'Image & Panel (1, 2, 3).Height'Image);
+
+      Load (".b { background: rgb(1, 2, 3); } svg { display: block; margin: 0 auto; }",
+            "<div class='b'><svg width='40' height='20'><rect width='40' height='20'/></svg></div>");
+      Assert (Near (Image (1).X, 280.0) and then Near (Panel (1, 2, 3).Height, 20.0),
+              "so is an svg:" & Image (1).X'Image & Panel (1, 2, 3).Height'Image);
+
+      Load (".l { float: left; width: 60px; height: 60px; }",
+            "<div class='l'></div><img width='80' height='20' style='display: block'>");
+      Assert (Near (Image (1).X, 60.0), "it does not overlap a float:" & Image (1).X'Image);
+
+      Load ("", "<p><a href='#blockimg'><img width='32' height='32' style='display: block'></a></p>");
+      Adi.Widget.On_Mouse_Down
+        (+W, X => 16.0, Y => 16.0, Button => Adi.Core.Left_Button, Clicks => 1);
+      Adi.Widget.On_Mouse_Up (+W, X => 16.0, Y => 16.0, Button => Adi.Core.Left_Button);
+      Assert (To_String (Clicked) = "#blockimg", "a link holding one is followed from it");
+
+      Load ("", "<p>inlineimg <img width='64' height='32'> afterimg</p>");
+      Assert (Image (1).X >= Text ("inlineimg").X + Text ("inlineimg").Width - 0.5
+              and then Text ("afterimg").X >= Image (1).X + 64.0 - 0.5
+              and then Near (Text ("afterimg").Y, Text ("inlineimg").Y)
+              and then Image (1).Y >= Text ("inlineimg").Y - 0.5
+              and then Image (1).Y + 32.0 <= Text ("inlineimg").Y + Text ("inlineimg").Height + 0.5,
+              "an inline one shares its line box with the text around it:"
+              & Image (1).X'Image & Image (1).Y'Image & Text ("afterimg").X'Image & Text ("afterimg").Y'Image);
+      New_Line;
+   end Test_Block_Images;
+
    --  mask-image paints an element's background through an image's alpha.
    procedure Test_Masks is
       use type Adi.Core.Pixel_Type;
@@ -5976,6 +6218,8 @@ begin
    Test_Custom_Properties;
    Test_Table_And_Declaration_Caps;
    Test_Masks;
+   Test_Max_Width_Measures_Content;
+   Test_Block_Images;
    Test_Link_Media;
    Test_Visibility_And_Opacity;
    Test_Grid_Template_Areas;

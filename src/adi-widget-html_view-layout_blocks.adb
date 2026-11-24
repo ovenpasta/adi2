@@ -603,7 +603,8 @@ package body Adi.Widget.Html_View.Layout_Blocks is
             Size_Block_Width
               (C, Style, Outer_Right - Outer_Left,
                Local_Container_W, Inset_Edges.Left + Inset_Edges.Right,
-               Margin_Edges, Box_W_Set, Box_W, E.Fit_Min, E.Fit_Max,
+               Margin_Edges, Box_W_Set, Box_W, E.Box_Claim, E.Box_Cap,
+               E.Fit_Min, E.Fit_Max,
                Aligned_By (Self, Node_Index));
             --  Too wide for the room beside the
             --  floats: lower, where it fits.
@@ -632,7 +633,8 @@ package body Adi.Widget.Html_View.Layout_Blocks is
                     (C, Style, Outer_Right - Outer_Left,
                      Local_Container_W,
                      Inset_Edges.Left + Inset_Edges.Right,
-                     Margin_Edges, Box_W_Set, Box_W, E.Fit_Min, E.Fit_Max,
+                     Margin_Edges, Box_W_Set, Box_W, E.Box_Claim, E.Box_Cap,
+               E.Fit_Min, E.Fit_Max,
                      Aligned_By (Self, Node_Index));
                end;
             end if;
@@ -736,6 +738,12 @@ package body Adi.Widget.Html_View.Layout_Blocks is
          else Outer_Right - Margin_Edges.Right - Inset_Edges.Right);
       Flow.Right_Inset :=
         E.Prev_Right_Inset + Margin_Edges.Right + Inset_Edges.Right;
+      --  Measured, what its content reaches is capped; Close_Block
+      --  caps it and puts back what came before.
+      if E.Box_Cap /= Pixel_Type'Last then
+         E.Outer_Extent := Flow.Extent;
+         Flow.Extent := Block_Left_X;
+      end if;
       if Block_Right < Block_Left then
          Block_Right := Block_Left;
       end if;
@@ -999,15 +1007,24 @@ package body Adi.Widget.Html_View.Layout_Blocks is
          Open_Clip := Clips (Clip_Index).Parent;
       end if;
 
+      if E.Box_Cap /= Pixel_Type'Last then
+         Flow.Extent :=
+           Pixel_Type'Max
+             (E.Outer_Extent,
+              Pixel_Type'Min
+                (Flow.Extent,
+                 Block_Left_X + E.Box_Cap + Margin_Edges.Right + Prev_Right_Inset));
+      end if;
+
       --  An empty block still spans its own insets, and
-      --  a sized one its width.
+      --  a sized one what its width claims.
       Flow.Extent :=
         Pixel_Type'Max (Flow.Extent, Block_Left + Flow.Right_Inset);
-      if Box_W_Set then
+      if E.Box_Claim >= 0.0 then
          Flow.Extent :=
            Pixel_Type'Max
              (Flow.Extent,
-              Block_Left_X + Box_W + Margin_Edges.Right + Prev_Right_Inset);
+              Block_Left_X + E.Box_Claim + Margin_Edges.Right + Prev_Right_Inset);
       end if;
       Flow.Right_Inset := Prev_Right_Inset;
       Block_Def_H := E.Prev_Def_H;
@@ -1187,6 +1204,8 @@ package body Adi.Widget.Html_View.Layout_Blocks is
                Src : constant String := To_String (N.Attrs.Src_Attr);
                Alt : constant String := To_String (N.Attrs.Alt_Attr);
                Img : constant Adi.Image.Image_Handle := Resolve_Image (Self, Src);
+               --  Laid out as a block; an item is one already.
+               Block_Level : constant Boolean := not As_Item and then Is_Block_Level (Style);
                W   : Pixel_Type := 0.0;
                H   : Pixel_Type := 0.0;
                Sized : Boolean;
@@ -1205,20 +1224,25 @@ package body Adi.Widget.Html_View.Layout_Blocks is
                --  max-width or a measured minimum leave it no width (CSS
                --  Sizing 3 5.2.2); only an img with neither renders its
                --  alt text (HTML 15.4.1).
-               if Adi.Image.Is_Valid (Img) or else Sized then
+               if (Adi.Image.Is_Valid (Img) or else Sized) and then Block_Level then
+                  Add_Block_Image (C, Img, W, H, Link_Href, Style, Aligned_By (Self, Node_Index));
+               elsif Adi.Image.Is_Valid (Img) or else Sized then
                   Add_Image_Run (C, Img, W, H, Link_Href, Style, Node_Index);
                elsif Alt'Length > 0 then
                   Add_Text_Run (C, Alt, Link_Href, Style);
                end if;
 
-               Pending_Space := True;
-               Flow.Space_Breaks := Wrap_Allowed (Style);
+               if not Block_Level then
+                  Pending_Space := True;
+                  Flow.Space_Breaks := Wrap_Allowed (Style);
+               end if;
             end;
 
          elsif Tag = "svg" then
             declare
                Link_Href : constant String := To_String (E.Link_Href);
                Img : constant Adi.Image.Image_Handle := Inline_SVG_Of (C, Node_Index, Style);
+               Block_Level : constant Boolean := not As_Item and then Is_Block_Level (Style);
                W   : Pixel_Type := 0.0;
                H   : Pixel_Type := 0.0;
                Sized : Boolean;
@@ -1230,10 +1254,13 @@ package body Adi.Widget.Html_View.Layout_Blocks is
                end if;
 
                Resolve_Image_Run_Size (C, Style, W, H, Sized);
-               Add_Image_Run (C, Img, W, H, Link_Href, Style, Node_Index);
-
-               Pending_Space := True;
-               Flow.Space_Breaks := Wrap_Allowed (Style);
+               if Block_Level then
+                  Add_Block_Image (C, Img, W, H, Link_Href, Style, Aligned_By (Self, Node_Index));
+               else
+                  Add_Image_Run (C, Img, W, H, Link_Href, Style, Node_Index);
+                  Pending_Space := True;
+                  Flow.Space_Breaks := Wrap_Allowed (Style);
+               end if;
             end;
 
          elsif Tag = "hr" then

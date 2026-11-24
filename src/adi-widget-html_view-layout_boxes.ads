@@ -23,6 +23,11 @@ private package Adi.Widget.Html_View.Layout_Boxes is
       Display_Set : Boolean;
       Style       : Resolved_Style) return Boolean;
 
+   --  An outer display that is block-level: an img or svg of one is a
+   --  block-level replaced box (CSS Display 3 2.1, CSS 2.1 9.2.1).
+   function Is_Block_Level (Style : Resolved_Style) return Boolean is
+     (Style.Display in Block | Flex | Grid | Table | Table_Caption);
+
    function Local_Font_Size_Px (C : Layout_Context; Style : Resolved_Style) return Pixel_Type;
 
    --  Fold the child's font-size against the parent's already-resolved
@@ -76,6 +81,11 @@ private package Adi.Widget.Html_View.Layout_Boxes is
    --  measuring.
    --  Fit_Min and Fit_Max, when not negative, are the content's widths
    --  an auto-width box shrinks to, as a table's does.
+   --  Claim is the border-box width the box reaches whatever its
+   --  content, negative for none: W when Set. Cap is the most of it
+   --  a min- or max-content measure sees, Pixel_Type'Last for no
+   --  limit. Measured, a declared width is both; an auto width claims
+   --  its min-width and insets, and its max-width caps its content.
    procedure Size_Block_Width
      (C        : Layout_Context;
       Style    : Resolved_Style;
@@ -85,9 +95,22 @@ private package Adi.Widget.Html_View.Layout_Boxes is
       Margins  : in out Edge_Pixels;
       Set      : out Boolean;
       W        : out Pixel_Type;
+      Claim    : out Pixel_Type;
+      Cap      : out Pixel_Type;
       Fit_Min  : Pixel_Type := -1.0;
       Fit_Max  : Pixel_Type := -1.0;
       Aligned  : Descendant_Align := Align_None);
+
+   --  Margins for a box of border-box width W in Avail: leftover space
+   --  goes to auto margins, else where Aligned puts it, else, rtl, the
+   --  left margin gives way. Only when laid out for real.
+   procedure Place_In_Width
+     (C       : Layout_Context;
+      Style   : Resolved_Style;
+      Avail   : Pixel_Type;
+      W       : Pixel_Type;
+      Margins : in out Edge_Pixels;
+      Aligned : Descendant_Align := Align_None);
 
    --  The used size of an image of natural size W by H. Sized tells
    --  whether it has a width, natural or declared, whatever max-width

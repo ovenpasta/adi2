@@ -1980,6 +1980,27 @@ package body Adi.Widget.Html_View.Lines is
       end;
    end Add_Text_Run;
 
+   --  An image item at Geom, its box drawn in Style.
+   function Image_Item
+     (C     : Layout_Context;
+      Img   : Adi.Image.Image_Handle;
+      Geom  : Rectangle;
+      Style : Resolved_Style) return Item
+   is
+      It       : Item := Make_Image (Icon_Part, Geom, Img, 1);
+      Override : Resolved_Style := Panel_Style (Style, Border_Edges (C, Style));
+   begin
+      if Img /= Adi.Image.Null_Image_Handle
+        and then Adi.Image.Is_Tintable (Img)
+      then
+         Override.Object_Fit := Fit_Scale_Down;
+         Override.Object_Position := Object_Position (Pos_Center, Pos_Top);
+      end if;
+      It.Has_Style_Override := True;
+      It.Style_Override := Intern (Override);
+      return It;
+   end Image_Item;
+
    procedure Add_Image_Run
      (C          : in out Layout_Context;
       Img        : Adi.Image.Image_Handle;
@@ -2060,7 +2081,6 @@ package body Adi.Widget.Html_View.Lines is
          Height => Height);
 
       declare
-         It : Item := Make_Image (Icon_Part, Full_Geom, Img, 1);
          Item_Index : Positive;
          Link_Index : Natural := 0;
          Para       : Bidi_Level;
@@ -2070,21 +2090,8 @@ package body Adi.Widget.Html_View.Lines is
             elsif Stored >= 0 and then not Placing_Inside_Marker then Stored
             else Integer (Flow.Bidi_Para));
       begin
-         It.Has_Style_Override := True;
-         declare
-            Override : Resolved_Style := Panel_Style (Style, Border_Edges (C, Style));
-         begin
-            if Img /= Adi.Image.Null_Image_Handle
-              and then Adi.Image.Is_Tintable (Img)
-            then
-               Override.Object_Fit := Fit_Scale_Down;
-               Override.Object_Position :=
-                 Object_Position (Pos_Center, Pos_Top);
-            end if;
-            It.Style_Override := Intern (Override);
-         end;
          Reserve_Box_Slots (C, Level);
-         Result.Items.Append (It);
+         Result.Items.Append (Image_Item (C, Img, Full_Geom, Style));
 
          Item_Index := Positive (Result.Items.Last_Index);
          Link_Index := Add_Link_Fragment (C, Full_Geom, Href, Is_Unseen (Style));
@@ -2109,6 +2116,61 @@ package body Adi.Widget.Html_View.Lines is
       X := X + Width;
    end Add_Image_Run;
 
+   procedure Add_Block_Image
+     (C       : in out Layout_Context;
+      Img     : Adi.Image.Image_Handle;
+      Width   : Pixel_Type;
+      Height  : Pixel_Type;
+      Href    : String;
+      Style   : Resolved_Style;
+      Aligned : Descendant_Align)
+   is
+      Result : Document_Layout renames C.Result.all;
+      Flow : Flow_State renames C.Flow;
+      Y : Pixel_Type renames C.Flow.Y;
+      Margins : Edge_Pixels := Resolve_Margin_Edges (C, Style.Margin, Style, Block_Width (C));
+      Left  : Pixel_Type := Flow.Block_Left;
+      Right : Pixel_Type := Flow.Block_Right;
+      Geom  : Rectangle;
+      Link  : Natural;
+   begin
+      if Has_Line_Content (C) or else Flow.Pending_Space then
+         New_Line (C);
+      end if;
+      Clear_Floats (C, Style.Clear_Mode, Margins.Top);
+      Collapse_Into (C, Margins.Top);
+      Flush_Pending_Margin (C);
+
+      --  Its border box stays clear of floats (CSS 2.1 9.5).
+      if not Adi.HTML_Floats.Is_Empty (Flow.Floats) then
+         declare
+            Top : Pixel_Type;
+         begin
+            Adi.HTML_Floats.Fit
+              (Flow.Floats, Width + Margins.Left + Margins.Right, Height, Y,
+               Flow.Block_Left, Flow.Block_Right, Top, Left, Right);
+            Y := Pixel_Type'Max (Y, Top);
+         end;
+      end if;
+
+      --  An outside marker waiting for a line goes beside its top.
+      Place_Markers_At_Top (C);
+
+      Place_In_Width (C, Style, Right - Left, Width, Margins, Aligned);
+      Geom := (X => Left + Margins.Left, Y => Y, Width => Width, Height => Height);
+      if Width > 0.0 and then Height > 0.0 then
+         Result.Items.Append (Image_Item (C, Img, Geom, Style));
+         Link := Add_Link_Fragment (C, Geom, Href, Is_Unseen (Style));
+      end if;
+
+      Flow.Extent :=
+        Pixel_Type'Max (Flow.Extent, Geom.X + Width + Margins.Right + Flow.Right_Inset);
+      Y := Y + Pixel_Type'Max (0.0, Height);
+      Flow.X := Line_Start (C);
+      Flow.Pending_Space := False;
+      Set_Pending (C, Margins.Bottom);
+   end Add_Block_Image;
+
    procedure Add_Horizontal_Rule (C : in out Layout_Context; Style : Resolved_Style; Aligned : Descendant_Align) is
       Result : Document_Layout renames C.Result.all;
       Block_Def_H : Pixel_Type renames C.Block_Def_H;
@@ -2120,11 +2182,13 @@ package body Adi.Widget.Html_View.Lines is
         Resolve_Margin_Edges (C, Style.Margin, Style, Block_Width (C));
       Rule_H : Pixel_Type := 1.0;
       Rule_W : Pixel_Type;
+      Claim  : Pixel_Type;
+      Cap    : Pixel_Type;
       Sized  : Boolean;
       Rule_Geom : Rectangle;
    begin
       Size_Block_Width
-        (C, Style, Block_Width (C), Block_Width (C), 0.0, Margin_Edges, Sized, Rule_W,
+        (C, Style, Block_Width (C), Block_Width (C), 0.0, Margin_Edges, Sized, Rule_W, Claim, Cap,
          Aligned => Aligned);
 
       if Has_Line_Content (C) or else Pending_Space then

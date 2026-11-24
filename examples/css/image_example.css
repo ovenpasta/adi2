@@ -7,6 +7,29 @@
   overflow-y: auto;
 }
 
+.root::scroll {
+  width: 10px;
+  padding: 2px;
+  background-color: rgba(148, 163, 184, 0.10);
+  border-radius: 5px;
+  transition: background-color 160ms ease-out;
+}
+
+.root::scroll:hover {
+  background-color: rgba(148, 163, 184, 0.22);
+}
+
+.root::knob {
+  min-height: 28px;
+  background-color: rgba(148, 163, 184, 0.45);
+  border-radius: 4px;
+  transition: background-color 160ms ease-out;
+}
+
+.root::knob:hover {
+  background-color: rgba(191, 204, 224, 0.75);
+}
+
 .title::label {
   color: rgb(241, 245, 249);
   font-size: 24px;

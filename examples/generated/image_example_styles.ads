@@ -38,10 +38,37 @@ package Image_Example_Styles is
         .Overflow_Y (Overflow_Auto)
      .Build;
 
+   --  Style for class 'root'::knob
+   Root_Class_Knob_Widget : constant Widget_Style :=
+     Style_Of
+        .Min_Height (Size (Px (28.0)))
+        .Background (RGBA (148, 163, 184, 0.45))
+        .Transition ((Duration => 0.16, Easing => Ease_Out, Properties => Props (Prop_Background_Color)))
+        .Radius (Radius (Px (4.0)))
+     --  part State_Hovered
+     .On (When_Part_State (State_Hovered))
+        .Background (RGBA (191, 204, 224, 0.75))
+     .Build;
+
+   --  Style for class 'root'::scroll
+   Root_Class_Scroll_Widget : constant Widget_Style :=
+     Style_Of
+        .Width (Size (Px (10.0)))
+        .Background (RGBA (148, 163, 184, 0.1))
+        .Transition ((Duration => 0.16, Easing => Ease_Out, Properties => Props (Prop_Background_Color)))
+        .Padding (CSS_Box (Px (2.0), Px (2.0), Px (2.0), Px (2.0)))
+        .Radius (Radius (Px (5.0)))
+     --  part State_Hovered
+     .On (When_Part_State (State_Hovered))
+        .Background (RGBA (148, 163, 184, 0.22))
+     .Build;
+
    --  Part styles bundle for class 'root'
    Root_Class_Part_Styles : constant Part_Style_Array :=
      [
       Main_Part => (Style => Root_Class_Widget, Enabled => True),
+      Knob_Part => (Style => Root_Class_Knob_Widget, Enabled => True),
+      Scroll_Part => (Style => Root_Class_Scroll_Widget, Enabled => True),
       others => <>
    ];
 

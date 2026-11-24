@@ -487,6 +487,40 @@
   background-color: rgb(255, 255, 255);
 }
 
+/* ── Scrollbars ─────────────────────────────── */
+
+.page::scroll,
+.combo-dropdown::scroll {
+  width: 8dp;
+  padding: 2dp;
+  background-color: rgba(73, 69, 79, 0.06);
+  border-radius: var(--radius-pill);
+  transition: background-color 150ms ease-out;
+}
+
+.page::scroll:hover,
+.combo-dropdown::scroll:hover {
+  background-color: rgba(73, 69, 79, 0.12);
+}
+
+.page::knob,
+.combo-dropdown::knob {
+  min-height: 32dp;
+  background-color: rgba(73, 69, 79, 0.38);
+  border-radius: var(--radius-pill);
+  transition: background-color 150ms ease-out;
+}
+
+.page::knob:hover,
+.combo-dropdown::knob:hover {
+  background-color: rgba(103, 80, 164, 0.70);
+}
+
+.page::knob:pressed,
+.combo-dropdown::knob:pressed {
+  background-color: rgb(103, 80, 164);
+}
+
 /* ── Combo Dropdown ─────────────────────────── */
 
 .combo-dropdown {

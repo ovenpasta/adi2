@@ -244,10 +244,40 @@ package Material_Demo_Light_Styles is
         .Overflow_Y (Overflow_Auto)
      .Build;
 
+   --  Style for class 'page'::knob
+   Page_Class_Knob_Widget : constant Widget_Style :=
+     Style_Of
+        .Min_Height (Size (Dip (32.0)))
+        .Background (RGBA (73, 69, 79, 0.38))
+        .Transition ((Duration => 0.15, Easing => Ease_Out, Properties => Props (Prop_Background_Color)))
+        .Radius (Radius (Dip (999.0)))
+     --  part State_Hovered
+     .On (When_Part_State (State_Hovered))
+        .Background (RGBA (103, 80, 164, 0.7))
+     --  part State_Pressed
+     .On (When_Part_State (State_Pressed))
+        .Background (RGB (103, 80, 164))
+     .Build;
+
+   --  Style for class 'page'::scroll
+   Page_Class_Scroll_Widget : constant Widget_Style :=
+     Style_Of
+        .Width (Size (Dip (8.0)))
+        .Background (RGBA (73, 69, 79, 0.06))
+        .Transition ((Duration => 0.15, Easing => Ease_Out, Properties => Props (Prop_Background_Color)))
+        .Padding (CSS_Box (Dip (2.0), Dip (2.0), Dip (2.0), Dip (2.0)))
+        .Radius (Radius (Dip (999.0)))
+     --  part State_Hovered
+     .On (When_Part_State (State_Hovered))
+        .Background (RGBA (73, 69, 79, 0.12))
+     .Build;
+
    --  Part styles bundle for class 'page'
    Page_Class_Part_Styles : constant Part_Style_Array :=
      [
       Main_Part => (Style => Page_Class_Widget, Enabled => True),
+      Knob_Part => (Style => Page_Class_Knob_Widget, Enabled => True),
+      Scroll_Part => (Style => Page_Class_Scroll_Widget, Enabled => True),
       others => <>
    ];
 
@@ -791,10 +821,40 @@ package Material_Demo_Light_Styles is
         .Overflow_Y (Overflow_Auto)
      .Build;
 
+   --  Style for class 'combo-dropdown'::knob
+   Combo_Dropdown_Class_Knob_Widget : constant Widget_Style :=
+     Style_Of
+        .Min_Height (Size (Dip (32.0)))
+        .Background (RGBA (73, 69, 79, 0.38))
+        .Transition ((Duration => 0.15, Easing => Ease_Out, Properties => Props (Prop_Background_Color)))
+        .Radius (Radius (Dip (999.0)))
+     --  part State_Hovered
+     .On (When_Part_State (State_Hovered))
+        .Background (RGBA (103, 80, 164, 0.7))
+     --  part State_Pressed
+     .On (When_Part_State (State_Pressed))
+        .Background (RGB (103, 80, 164))
+     .Build;
+
+   --  Style for class 'combo-dropdown'::scroll
+   Combo_Dropdown_Class_Scroll_Widget : constant Widget_Style :=
+     Style_Of
+        .Width (Size (Dip (8.0)))
+        .Background (RGBA (73, 69, 79, 0.06))
+        .Transition ((Duration => 0.15, Easing => Ease_Out, Properties => Props (Prop_Background_Color)))
+        .Padding (CSS_Box (Dip (2.0), Dip (2.0), Dip (2.0), Dip (2.0)))
+        .Radius (Radius (Dip (999.0)))
+     --  part State_Hovered
+     .On (When_Part_State (State_Hovered))
+        .Background (RGBA (73, 69, 79, 0.12))
+     .Build;
+
    --  Part styles bundle for class 'combo-dropdown'
    Combo_Dropdown_Class_Part_Styles : constant Part_Style_Array :=
      [
       Main_Part => (Style => Combo_Dropdown_Class_Widget, Enabled => True),
+      Knob_Part => (Style => Combo_Dropdown_Class_Knob_Widget, Enabled => True),
+      Scroll_Part => (Style => Combo_Dropdown_Class_Scroll_Widget, Enabled => True),
       others => <>
    ];
 

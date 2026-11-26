@@ -82,6 +82,13 @@ procedure Html_View_Depth_Test is
       Nest ("inline tables", "<span style='display: inline-table'>x ", "</span>");
       Nest ("tables with captions", "<table><caption>x</caption><tr><td>", Table_End);
       Nest ("relative elements", "<div style='position: relative; left: 1px'>x ", "</div>");
+      Nest ("stacking contexts", "<div style='position: relative; z-index: 1'>x ", "</div>");
+      Nest ("negative stacking contexts",
+            "<div style='position: relative; z-index: -1'>x <span style='position: relative'>y</span>",
+            "</div>");
+      Nest ("translucent elements", "<div style='opacity: 0.99'>x ", "</div>");
+      Nest ("absolute stacking contexts", "<div style='position: absolute; z-index: 2'>x ", "</div>");
+      Nest ("relative inline elements", "<span style='position: relative'>x ", "</span>");
       Nest ("elements of display: contents in a flex container",
             "<div style='display: contents'>x ", "</div>", Head => Flex_Box);
       Nest ("floats in inline-blocks", Float_Box & Inline_Box, "</span></div>");

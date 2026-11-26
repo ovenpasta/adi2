@@ -517,6 +517,56 @@ procedure Html_View_Limits_Test is
       New_Line;
    end Test_Glued_Content;
 
+   --  Many layers to order: siblings at scattered levels, absolutes
+   --  among them, and chains of layers starting at one item as deep as
+   --  the parser nests.
+   procedure Test_Many_Layers is
+      W : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+      Siblings : constant := 50_000;
+      Depth    : constant := Adi.Widget.Html_View.Max_Depth - 2;
+
+      --  The layout's work stays within Per_Node for each node; the
+      --  clock only catches what no count sees, far past it.
+      procedure Time (What : String; Page : Unbounded_String; Per_Node : Positive := 8) is
+         Started : constant Ada.Calendar.Time := Ada.Calendar.Clock;
+         Took    : Duration;
+      begin
+         Adi.Widget.Html_View.Set_HTML (W, To_String (Page));
+         Adi.Widget.Build_Items (+W);
+         Took := Ada.Calendar."-" (Ada.Calendar.Clock, Started);
+         Put_Line ("  " & What & Took'Image);
+         Assert (Adi.Widget.Html_View.Testing.Document_Item_Count (W) > 1, What & " lays out");
+         declare
+            S : constant Adi.Widget.Html_View.Html_Statistics := Adi.Widget.Html_View.Statistics (W);
+         begin
+            Assert (not S.Work_Cut and then S.Layout_Work <= Per_Node * S.Nodes,
+                    What & ":" & S.Layout_Work'Image & " work for" & S.Nodes'Image & " nodes");
+         end;
+         Assert (Took < 300.0, What & " in time:" & Took'Image);
+      end Time;
+
+      Page : Unbounded_String;
+   begin
+      Put_Line ("Test: many layers");
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
+      for I in 1 .. Siblings loop
+         Append (Page, "<span style='position: relative; z-index:" & Integer'Image (I mod 97 - 48)
+                 & "'>x</span><b style='position: absolute'>y</b>");
+      end loop;
+      Time ("50,000 leveled siblings and as many absolutes", Page);
+      Page := Null_Unbounded_String;
+      for I in 1 .. 400 loop
+         Append (Page, "<p>");
+         Append (Page, Depth * "<span style='position: relative; z-index: 1'>");
+         Append (Page, "deep");
+         Append (Page, Depth * "</span>");
+         Append (Page, "</p>");
+      end loop;
+      Time ("400 chains of" & Integer'Image (Depth) & " layers starting together", Page);
+      New_Line;
+   end Test_Many_Layers;
+
    --  Containers nested past Max_Depth, each holding text, in each
    --  layout mode that measures content: an element is measured at the
    --  widths its own container gives it, not at each width a measurement
@@ -737,6 +787,7 @@ begin
    Test_Tiny_Properties;
    Test_Document_Nodes;
    Test_Glued_Content;
+   Test_Many_Layers;
    Test_Nested_Measurement;
    Test_Work_Budget;
    Test_Work_Cut_Only_When_Cut;

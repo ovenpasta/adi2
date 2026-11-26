@@ -176,6 +176,7 @@ package body Adi.Resolved_Styles is
       H := Add (H, S.Stroke_Dashoffset);
       H := Mix (H, Num (Float (S.Stroke_Miterlimit)));
       H := Mix (H, Border_Collapse_Value'Pos (S.Border_Collapse));
+      H := Mix (H, Hash_Type (Integer (S.Z_Index) mod 2 ** 24));
       H := Add (H, S.Transition);
       return H;
    end Hash;

@@ -1348,6 +1348,18 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
 
    Default_Position : constant Position_Value := Static;
 
+   --  z-index (CSS 2.1 9.9.1): auto, or the stack level a positioned box
+   --  or a flex or grid item paints at in its stacking context. The
+   --  lowest value stands for auto, so the lowest level is one above it.
+   type Z_Index_Value is new Integer;
+
+   Auto_Z_Index    : constant Z_Index_Value := Z_Index_Value'First;
+   Default_Z_Index : constant Z_Index_Value := Auto_Z_Index;
+
+   --  Level as a stack level, the lowest saturating to one above auto.
+   function Z_Level (Level : Integer) return Z_Index_Value is
+     (Z_Index_Value (Integer'Max (Level, Integer'First + 1)));
+
    -------------------------------------------------
    -- Optional wrappers with defaults
    -------------------------------------------------
@@ -1432,6 +1444,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    package Opt_Stroke_Dashoffset is new Optional_Values (Length_Value, Default_Stroke_Dashoffset);
    package Opt_Stroke_Miterlimit is new Optional_Values (Miter_Limit_Value, Default_Stroke_Miterlimit);
    package Opt_Border_Collapse is new Optional_Values (Border_Collapse_Value, Default_Border_Collapse);
+   package Opt_Z_Index is new Optional_Values (Z_Index_Value, Default_Z_Index);
 
    -------------------------------------------------
    -- Per-side rule values
@@ -1576,6 +1589,9 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Text_Align       : Opt_Text_Align.Optional      := Opt_Text_Align.Unset;
       Vertical_Align   : Opt_Vertical_Align.Optional  := Opt_Vertical_Align.Unset;
       Text_Decoration  : Opt_Text_Decoration.Optional := Opt_Text_Decoration.Unset;
+      --  Here, and Stroke_Linejoin below, in what would be alignment
+      --  padding before the next field.
+      Border_Collapse  : Opt_Border_Collapse.Optional := Opt_Border_Collapse.Unset;
       List_Style_Type  : Opt_List_Style_Type.Optional := Opt_List_Style_Type.Unset;
       List_Style_Image : Opt_List_Style_Image.Optional := Opt_List_Style_Image.Unset;
       List_Style_Position : Opt_List_Style_Position.Optional := Opt_List_Style_Position.Unset;
@@ -1598,6 +1614,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Visibility       : Opt_Visibility.Optional   := Opt_Visibility.Unset;
       Float_Mode       : Opt_Float.Optional        := Opt_Float.Unset;
       Clear_Mode       : Opt_Clear.Optional        := Opt_Clear.Unset;
+      Stroke_Linejoin  : Opt_Stroke_Linejoin.Optional := Opt_Stroke_Linejoin.Unset;
       Content          : Opt_Content.Optional      := Opt_Content.Unset;
       Mask_Image       : Opt_Bg_Image.Optional     := Opt_Bg_Image.Unset;
       Mask_Size        : Opt_Mask_Size.Optional    := Opt_Mask_Size.Unset;
@@ -1644,13 +1661,12 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Stroke_Opacity    : Opt_Stroke_Opacity.Optional    := Opt_Stroke_Opacity.Unset;
       Fill_Rule         : Opt_Fill_Rule.Optional         := Opt_Fill_Rule.Unset;
       Stroke_Linecap    : Opt_Stroke_Linecap.Optional    := Opt_Stroke_Linecap.Unset;
-      Stroke_Linejoin   : Opt_Stroke_Linejoin.Optional   := Opt_Stroke_Linejoin.Unset;
       Stroke_Dasharray  : Opt_Stroke_Dasharray.Optional  := Opt_Stroke_Dasharray.Unset;
       Stroke_Dashoffset : Opt_Stroke_Dashoffset.Optional := Opt_Stroke_Dashoffset.Unset;
       Stroke_Miterlimit : Opt_Stroke_Miterlimit.Optional := Opt_Stroke_Miterlimit.Unset;
 
-      -- Tables
-      Border_Collapse   : Opt_Border_Collapse.Optional   := Opt_Border_Collapse.Unset;
+      -- Stacking
+      Z_Index           : Opt_Z_Index.Optional           := Opt_Z_Index.Unset;
 
       -- Animation
       Transition       : Opt_Transition.Optional   := Opt_Transition.Unset;
@@ -1740,6 +1756,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Prop_Stroke_Dashoffset, Prop_Stroke_Miterlimit,
       --  Tables
       Prop_Border_Collapse,
+      --  Stacking
+      Prop_Z_Index,
       --  Animation
       Prop_Transition);
 
@@ -1882,6 +1900,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    function Intern (V : Stroke_Linejoin_Value)  return Value_Ref;
    function Intern (V : Miter_Limit_Value)      return Value_Ref;
    function Intern (V : Border_Collapse_Value)  return Value_Ref;
+   function Intern (V : Z_Index_Value)          return Value_Ref;
 
    --  The value a reference names. Reading one as the wrong type
    --  answers a value rather than an error, so a caller pairs every
@@ -1960,6 +1979,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    function Stroke_Linejoin_Of (R : Value_Ref) return Stroke_Linejoin_Value;
    function Miter_Limit_Of     (R : Value_Ref) return Miter_Limit_Value;
    function Border_Collapse_Of (R : Value_Ref) return Border_Collapse_Value;
+   function Z_Index_Of         (R : Value_Ref) return Z_Index_Value;
 
    --  What a reference carries where the property's value cascades one
    --  part at a time: one margin side, one border-style edge, and the
@@ -2047,11 +2067,11 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  A rule set as it is stored and worked on: the properties it names
    --  and nothing else, one eight-byte slot each, in property order. A
    --  rule naming three properties is 24 bytes where the record naming
-   --  all eighty-eight is 1,336.
+   --  all eighty-nine is 1,336.
    --
    --  Merging, inheriting and interning are comparisons of keys, so
    --  none of them names a property: each walks two ordered lists at
-   --  the three properties a rule carries rather than eighty-eight fields.
+   --  the three properties a rule carries rather than eighty-nine fields.
    --  Slots_Of and Rules_Of below convert, which is what leaves the
    --  aggregate as the form an author writes and Adi.CSS_Parser fills.
    type Rule_Slots is private;
@@ -2063,7 +2083,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  from another both stand. Every other property carries one, and
    --  the shorthand `overflow` carries none: it is stored as its two
    --  axes. So a rule set naming the whole vocabulary at once is
-   --  seventy-nine single slots and twenty-eight group slots, and
+   --  eighty single slots and twenty-eight group slots, and
    --  nothing composes past that -- merging and inheriting each answer
    --  with the union of two such lists.
    --
@@ -2071,7 +2091,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  is style_property_table_test, which measures it through Slots_Of
    --  on a rule set naming every property. A part added without raising
    --  this fails there rather than indexing past the list.
-   Max_Rule_Slots : constant := 107;
+   Max_Rule_Slots : constant := 108;
 
    function Slots_Of (S : Style_Rules)  return Rule_Slots;
    function Slots_Of (H : Rules_Handle) return Rule_Slots;
@@ -2266,6 +2286,9 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       -- Tables
       Border_Collapse   : Border_Collapse_Value := Default_Border_Collapse;
 
+      -- Stacking
+      Z_Index           : Z_Index_Value := Default_Z_Index;
+
       -- Animation
       Transition       : Transition_Spec := Default_Transition;
 
@@ -2378,6 +2401,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Prop_Stroke_Dashoffset   => False,
       Prop_Stroke_Miterlimit   => False,
       Prop_Border_Collapse     => True,
+      Prop_Z_Index             => True,
       Prop_Transition          => False];
 
    function Layout_Affecting_Diff (L, R : Resolved_Style) return Boolean is
@@ -2583,6 +2607,10 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    -- Tables
    function Set (V : Border_Collapse_Value) return Opt_Border_Collapse.Optional
      renames Opt_Border_Collapse.Val;
+
+   -- Stacking
+   function Set (V : Z_Index_Value) return Opt_Z_Index.Optional
+     renames Opt_Z_Index.Val;
 
    -- Animation
    function Set (V : Transition_Spec) return Opt_Transition.Optional renames Opt_Transition.Val;

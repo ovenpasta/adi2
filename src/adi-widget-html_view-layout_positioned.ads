@@ -7,8 +7,9 @@ with Adi.Widget.Html_View.Layout_Types; use Adi.Widget.Html_View.Layout_Types;
 
 --  What one layout positions apart from the flow: absolutely positioned
 --  elements queued where the flow meets them and laid out after it, the
---  floats raised above it, and the clips and relative offsets applied to
---  the items laid out.
+--  clips and relative offsets applied to the items laid out, and the
+--  items put in the order they paint (CSS 2.1 Appendix E): stacking
+--  contexts, stack levels and floats.
 private package Adi.Widget.Html_View.Layout_Positioned is
 
    --  Takes an absolutely positioned element out of the flow, to be
@@ -35,13 +36,39 @@ private package Adi.Widget.Html_View.Layout_Positioned is
      (C      : in out Layout_Context;
       Parent : Node; Parent_Style : Resolved_Style; Link : String);
 
-   --  Floats paint above the in-flow blocks around them, whose
-   --  backgrounds would otherwise cover them: within the flow, and
-   --  within each absolute's items, their items go after the rest, in
-   --  their own order. The absolutes' items stay after the flow's. An
-   --  atomic inline paints as a whole (CSS 2.1 Appendix E): its floats
-   --  go after the rest of its content, not of the flow.
-   procedure Raise_Floats (C : Layout_Context);
+   --  Element, styled Style, laid out from here: when it is positioned
+   --  or makes a stacking context, its entry in C.Layers is opened as
+   --  Layer, the one open around it kept in Outer; else Layer is 0.
+   --  Item: laid out as an item of its container (As_Item). The
+   --  absolute C.Absolute_Layer names takes up its entry. It makes a
+   --  stacking context when it has a z-index other than auto, which
+   --  applies to positioned boxes and flex and grid items (CSS 2.1
+   --  9.9.1, CSS Flexbox 4.3, CSS Grid 9.5); when it is fixed or sticky
+   --  (CSS Positioned Layout 3); and when its opacity is below 1 or it
+   --  has a mask-image (CSS Color 4, CSS Masking 1).
+   procedure Open_Layer
+     (C            : in out Layout_Context;
+      Element      : Positive;
+      Style        : Resolved_Style;
+      Parent_Style : Resolved_Style;
+      Item         : Boolean;
+      Layer        : out Natural;
+      Outer        : out Natural);
+
+   --  Its items and links end here, and Outer is open again.
+   procedure Close_Layer (C : in out Layout_Context; Layer, Outer : Natural);
+
+   --  The items, and the links with them, put in the order they paint
+   --  (CSS 2.1 Appendix E). Within each stacking context: its own box's
+   --  background; its layers of negative stack level, lowest first;
+   --  its content, the floats after the rest (a float's items after
+   --  the in-flow blocks around it, an atomic inline's floats after
+   --  the rest of it, not of the flow); its positioned descendants of
+   --  level auto or 0 in tree order, each of level auto painting its
+   --  own content and then its positioned descendants in turn; then
+   --  its layers of positive level, lowest first. Equal levels keep
+   --  tree order. A link painted later is found first.
+   procedure Order_Paint (C : Layout_Context);
 
    --  Each clipping block's padding box, where it ended up, clips the
    --  items inside it on the axes it clips, and the links too, so

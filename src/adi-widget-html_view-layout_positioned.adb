@@ -4,6 +4,7 @@
 pragma Ada_2022;
 
 with Ada.Containers;
+with Ada.Unchecked_Deallocation;
 with Adi.CSS_Calc;
 with Adi.Layout_Util;       use Adi.Layout_Util;
 with Adi.Widget.Html_View.Cascade;     use Adi.Widget.Html_View.Cascade;
@@ -44,7 +45,10 @@ package body Adi.Widget.Html_View.Layout_Positioned is
             Block        =>
               (if Fixed or else Open_Containing.Is_Empty then 0
                else Open_Containing.Last_Element),
-            Link_Node    => Link_Node));
+            Link_Node    => Link_Node,
+            Layer        => Natural (C.Layers.Length) + 1));
+      --  Its place among the layers is where the flow met it.
+      C.Layers.Append (Paint_Layer'(Element => Element, Parent => C.Open_Layer, others => <>));
    end Enqueue_Absolute;
 
    procedure Enqueue_Absolute_Children
@@ -86,72 +90,602 @@ package body Adi.Widget.Html_View.Layout_Positioned is
       end loop;
    end Enqueue_Sourced_Absolutes;
 
-   procedure Raise_Floats (C : Layout_Context) is
-      Result : Document_Layout renames C.Result.all;
-      Float_Ranges : Item_Range_Vectors.Vector renames C.Float_Ranges;
-      Absolute_Ranges : Item_Range_Vectors.Vector renames C.Absolute_Ranges;
-      Flow_Items : Natural renames C.Flow_Items;
-      Count    : constant Natural := Natural (Result.Items.Length);
-      --  Where the outermost float, and the atomic inline's content,
-      --  starting at an item ends; 0 for none.
-      Float_End_H  : Heap_Indices.Holder (1, Count);
-      Float_End    : Index_Array renames Float_End_H.Data.all;
-      Atomic_End_H : Heap_Indices.Holder (1, Count);
-      Atomic_End   : Index_Array renames Atomic_End_H.Data.all;
-      Moved    : Items_List.Vector;
-
-      --  Items First .. Last in the order they paint: when Lift, the
-      --  floats among them after the rest; an atomic inline's content
-      --  as a whole where it is, the floats inside it after the rest of
-      --  it. Recurses once per atomic inline nested, as deep as the
-      --  document's elements nest (Max_Depth).
-      procedure Emit (First, Last : Natural; Lift : Boolean) is
-         Back : Item_Range_Vectors.Vector;
-         K    : Natural := First;
-      begin
-         while K <= Last loop
-            if Lift and then Float_End (K) /= 0 then
-               Back.Append (Item_Range'(First => K, Last => Float_End (K)));
-               K := Float_End (K) + 1;
-            elsif Atomic_End (K) /= 0 then
-               Moved.Append (Result.Items (K));
-               Emit (K + 1, Atomic_End (K), Lift => True);
-               K := Atomic_End (K) + 1;
-            else
-               Moved.Append (Result.Items (K));
-               K := K + 1;
-            end if;
-         end loop;
-         for R of Back loop
-            Emit (R.First, R.Last, Lift => False);
-         end loop;
-      end Emit;
-
-      Next : Positive := Flow_Items + 1;
+   procedure Open_Layer
+     (C            : in out Layout_Context;
+      Element      : Positive;
+      Style        : Resolved_Style;
+      Parent_Style : Resolved_Style;
+      Item         : Boolean;
+      Layer        : out Natural;
+      Outer        : out Natural)
+   is
+      Positioned : constant Boolean := Style.Position /= Static;
+      In_Box     : constant Boolean :=
+        Item and then Parent_Style.Display in Flex | Inline_Flex | Grid | Inline_Grid
+                                            | Display_Contents;
+      Has_Level  : constant Boolean :=
+        (Positioned or else In_Box) and then Style.Z_Index /= Auto_Z_Index;
+      Context    : constant Boolean :=
+        Has_Level
+        or else Style.Position in Fixed | Sticky
+        or else Style.Opacity < Parent_Style.Opacity
+        or else Style.Mask_Image.Kind /= No_Image;
    begin
-      if Float_Ranges.Is_Empty then
+      Outer := C.Open_Layer;
+      if not Positioned and then not Context then
+         Layer := 0;
          return;
       end if;
-      for R of Float_Ranges loop
-         if R.First <= Count then
-            Float_End (R.First) := Natural'Max (Float_End (R.First), Natural'Min (R.Last, Count));
+      if Item and then C.Absolute_Layer in 1 .. Natural (C.Layers.Length)
+        and then C.Layers (C.Absolute_Layer).Element = Element
+      then
+         Layer := C.Absolute_Layer;
+         C.Absolute_Layer := 0;
+      else
+         C.Layers.Append (Paint_Layer'(Element => Element, Parent => C.Open_Layer, others => <>));
+         Layer := Natural (C.Layers.Length);
+      end if;
+      declare
+         L : Paint_Layer renames C.Layers.Reference (Layer);
+      begin
+         L.First_Item := Natural (C.Result.Items.Length) + 1;
+         L.First_Link := Natural (C.Result.Links.Length) + 1;
+         L.Level := (if Has_Level then Integer (Style.Z_Index) else 0);
+         L.Context := Context;
+      end;
+      C.Open_Layer := Layer;
+   end Open_Layer;
+
+   procedure Close_Layer (C : in out Layout_Context; Layer, Outer : Natural) is
+      L : Paint_Layer renames C.Layers.Reference (Layer);
+   begin
+      L.Last_Item := Natural (C.Result.Items.Length);
+      L.Last_Link := Natural (C.Result.Links.Length);
+      C.Open_Layer := Outer;
+   end Close_Layer;
+
+   --  What Order_Paint works with, on the heap: for each item, where the
+   --  outermost float and the atomic inline's content starting there
+   --  end, the outermost layer starting there that is not the first
+   --  thing of the layer around it, the layer painting it when another
+   --  than the one whose range it is in (that layer + 1, else 0), the
+   --  next background item of its layer, and whether it is placed; the
+   --  same for links; for each layer, the layer inside it starting where
+   --  it starts, by items and by links, its first child and next
+   --  sibling in tree order, its place in tree order and its first
+   --  background item; the items another layer paints, but backgrounds,
+   --  in order; the layers of a stacking context waiting for their
+   --  level, sorted by it; and the floats waiting to be placed.
+   type Paint_State (Count, Links, Layers, Owned : Natural) is limited record
+      Float_End, Atomic_End, Start_Of : Heap_Indices.Holder (1, Count);
+      Owner, Next_Background          : Heap_Indices.Holder (1, Count);
+      Done                            : Heap_Flags.Holder (1, Count);
+      Link_Start_Of                   : Heap_Indices.Holder (1, Links);
+      Link_Done                       : Heap_Flags.Holder (1, Links);
+      Same_Start, Link_Same_Start     : Heap_Indices.Holder (1, Layers);
+      First_Child, Next_Sibling, Place : Heap_Indices.Holder (1, Layers);
+      First_Background                : Heap_Indices.Holder (1, Layers);
+      Root_Child                      : Natural := 0;
+      Moved_Out                       : Heap_Indices.Holder (1, Owned);
+      Moved_Out_Count                 : Natural := 0;
+      Leveled                         : Heap_Paint_Keys.Holder (1, Layers);
+      Leveled_Top                     : Natural := 0;
+      Back                            : Item_Range_Vectors.Vector;
+      Moved                           : Items_List.Vector;
+      Moved_Links                     : Link_Fragment_Vectors.Vector;
+      Canvas                          : Natural := 0;
+   end record;
+
+   type Paint_State_Access is access Paint_State;
+   procedure Free is new Ada.Unchecked_Deallocation (Paint_State, Paint_State_Access);
+
+   function Has_Items (C : Layout_Context; L : Positive) return Boolean is
+     (C.Layers (L).First_Item >= 1
+      and then C.Layers (L).First_Item <= C.Layers (L).Last_Item
+      and then C.Layers (L).Last_Item <= Natural (C.Result.Items.Length));
+
+   function Has_Links (C : Layout_Context; L : Positive) return Boolean is
+     (C.Layers (L).First_Link >= 1
+      and then C.Layers (L).First_Link <= C.Layers (L).Last_Link
+      and then C.Layers (L).Last_Link <= Natural (C.Result.Links.Length));
+
+   procedure Take (S : in out Paint_State; C : Layout_Context; K : Positive) is
+   begin
+      if not S.Done.Data (K) then
+         S.Done.Data (K) := True;
+         S.Moved.Append (C.Result.Items (K));
+      end if;
+   end Take;
+
+   --  A layer's fields, read without copying its entry into the frame
+   --  of the recursion calling these.
+   function Item_First (C : Layout_Context; L : Positive) return Natural
+     with No_Inline;
+   function Item_First (C : Layout_Context; L : Positive) return Natural is
+     (C.Layers.Constant_Reference (L).First_Item);
+   function Item_Last (C : Layout_Context; L : Positive) return Natural
+     with No_Inline;
+   function Item_Last (C : Layout_Context; L : Positive) return Natural is
+     (C.Layers.Constant_Reference (L).Last_Item);
+   function Is_Context (C : Layout_Context; L : Positive) return Boolean
+     with No_Inline;
+   function Is_Context (C : Layout_Context; L : Positive) return Boolean is
+     (C.Layers.Constant_Reference (L).Context);
+   function Level_Of (C : Layout_Context; L : Positive) return Integer
+     with No_Inline;
+   function Level_Of (C : Layout_Context; L : Positive) return Integer is
+     (C.Layers.Constant_Reference (L).Level);
+   function Holds_Items (C : Layout_Context; L : Positive) return Boolean
+     with No_Inline;
+   function Holds_Items (C : Layout_Context; L : Positive) return Boolean is
+     (Has_Items (C, L));
+
+   --  The layer inside L starting at item K, 0 for none.
+   function Child_At (S : Paint_State; C : Layout_Context; L : Natural; K : Positive) return Natural is
+     (if L /= 0 and then K = Item_First (C, L) then S.Same_Start.Data (L)
+      else S.Start_Of.Data (K));
+
+   --  The items First .. Last that L paints though a layer inside it
+   --  holds them: an outer box's fragments kept while that layer was
+   --  open, painted where L's content passes the layer.
+   procedure Take_Moved_Out
+     (S : in out Paint_State; C : Layout_Context; L : Natural; First, Last : Positive)
+     with No_Inline;
+
+   procedure Take_Moved_Out
+     (S : in out Paint_State; C : Layout_Context; L : Natural; First, Last : Positive)
+   is
+      Lo : Positive := 1;
+      Hi : Natural := S.Moved_Out_Count;
+   begin
+      --  The first at or after First.
+      while Lo <= Hi loop
+         declare
+            Mid : constant Positive := (Lo + Hi) / 2;
+         begin
+            if S.Moved_Out.Data (Mid) < First then
+               Lo := Mid + 1;
+            else
+               Hi := Mid - 1;
+            end if;
+         end;
+      end loop;
+      for I in Lo .. S.Moved_Out_Count loop
+         exit when S.Moved_Out.Data (I) > Last;
+         if S.Owner.Data (S.Moved_Out.Data (I)) = L + 1 then
+            Take (S, C, S.Moved_Out.Data (I));
+         end if;
+      end loop;
+   end Take_Moved_Out;
+
+   --  L's own background, beneath its negative levels.
+   procedure Take_Background (S : in out Paint_State; C : Layout_Context; L : Positive) is
+      K : Natural := S.First_Background.Data (L);
+   begin
+      while K /= 0 loop
+         Take (S, C, K);
+         K := S.Next_Background.Data (K);
+      end loop;
+   end Take_Background;
+
+   --  L's items First .. Last but those of the layers inside it and
+   --  those another layer paints, the floats among them after the rest
+   --  when Lift, an atomic inline's content as a whole where it is.
+   --  Recurses once per atomic inline nested, as deep as elements nest
+   --  (Max_Depth).
+   procedure Emit
+     (S : in out Paint_State; C : Layout_Context; L : Natural; First, Last : Natural; Lift : Boolean)
+     with No_Inline;
+
+   procedure Emit
+     (S : in out Paint_State; C : Layout_Context; L : Natural; First, Last : Natural; Lift : Boolean)
+   is
+      Base : constant Natural := Natural (S.Back.Length);
+      Stop : constant Natural := Natural'Min (Last, S.Count);
+      K    : Natural := First;
+      M    : Natural;
+   begin
+      while K <= Stop loop
+         M := Child_At (S, C, L, K);
+         if M /= 0 then
+            if S.Moved_Out_Count > 0 then
+               Take_Moved_Out (S, C, L, K, Item_Last (C, M));
+            end if;
+            K := Item_Last (C, M) + 1;
+         elsif S.Owner.Data (K) /= 0 then
+            K := K + 1;
+         elsif Lift and then S.Float_End.Data (K) /= 0 then
+            S.Back.Append (Item_Range'(First => K, Last => S.Float_End.Data (K)));
+            K := S.Float_End.Data (K) + 1;
+         elsif S.Atomic_End.Data (K) /= 0 then
+            Take (S, C, K);
+            Emit (S, C, L, K + 1, S.Atomic_End.Data (K), Lift => True);
+            K := S.Atomic_End.Data (K) + 1;
+         else
+            Take (S, C, K);
+            K := K + 1;
+         end if;
+      end loop;
+      for I in Base + 1 .. Natural (S.Back.Length) loop
+         declare
+            R : constant Item_Range := S.Back (I);
+         begin
+            Emit (S, C, L, R.First, R.Last, Lift => False);
+         end;
+      end loop;
+      S.Back.Set_Length (Ada.Containers.Count_Type (Base));
+   end Emit;
+
+   --  L's links but those of the layers inside it, in their order.
+   procedure Emit_Links (S : in out Paint_State; C : Layout_Context; L : Natural)
+     with No_Inline;
+
+   procedure Emit_Links (S : in out Paint_State; C : Layout_Context; L : Natural) is
+      First : constant Natural := (if L = 0 then 1 else C.Layers (L).First_Link);
+      Last  : constant Natural :=
+        (if L = 0 then S.Links else Natural'Min (C.Layers (L).Last_Link, S.Links));
+      J     : Natural := First;
+      M     : Natural;
+   begin
+      if L /= 0 and then not Has_Links (C, L) then
+         return;
+      end if;
+      while J <= Last loop
+         M := (if L /= 0 and then J = First then S.Link_Same_Start.Data (L)
+               else S.Link_Start_Of.Data (J));
+         if M /= 0 then
+            J := C.Layers (M).Last_Link + 1;
+         else
+            if not S.Link_Done.Data (J) then
+               S.Link_Done.Data (J) := True;
+               S.Moved_Links.Append (C.Result.Links (J));
+            end if;
+            J := J + 1;
+         end if;
+      end loop;
+   end Emit_Links;
+
+   function First_Child_Of (S : Paint_State; L : Natural) return Natural is
+     (if L = 0 then S.Root_Child else S.First_Child.Data (L));
+
+   --  The stacking contexts of a level other than 0 that L's context
+   --  holds through the layers below L that make none, in tree order.
+   procedure Collect (S : in out Paint_State; C : Layout_Context; L : Natural)
+     with No_Inline;
+
+   procedure Collect (S : in out Paint_State; C : Layout_Context; L : Natural) is
+      Y : Natural := First_Child_Of (S, L);
+   begin
+      while Y /= 0 loop
+         if not Is_Context (C, Y) then
+            Collect (S, C, Y);
+         elsif Level_Of (C, Y) /= 0 then
+            S.Leveled_Top := S.Leveled_Top + 1;
+            S.Leveled.Data (S.Leveled_Top) :=
+              (Major => Level_Of (C, Y), Minor => S.Place.Data (Y), Layer => Y);
+         end if;
+         Y := S.Next_Sibling.Data (Y);
+      end loop;
+   end Collect;
+
+   procedure Paint_Context (S : in out Paint_State; C : Layout_Context; L : Natural)
+     with No_Inline;
+
+   --  A layer of level auto or 0 in its stacking context's order: one
+   --  making a context of its own whole; another, its content and then
+   --  the layers below it.
+   procedure Paint_Auto (S : in out Paint_State; C : Layout_Context; L : Positive)
+     with No_Inline;
+
+   procedure Paint_Auto (S : in out Paint_State; C : Layout_Context; L : Positive) is
+      Y : Natural;
+   begin
+      if Is_Context (C, L) then
+         if Level_Of (C, L) = 0 then
+            Paint_Context (S, C, L);
+         end if;
+         return;
+      end if;
+      Take_Background (S, C, L);
+      if Holds_Items (C, L) then
+         Emit (S, C, L, Item_First (C, L), Item_Last (C, L), Lift => True);
+      end if;
+      Emit_Links (S, C, L);
+      Y := S.First_Child.Data (L);
+      while Y /= 0 loop
+         Paint_Auto (S, C, Y);
+         Y := S.Next_Sibling.Data (Y);
+      end loop;
+   end Paint_Auto;
+
+   procedure Paint_Context (S : in out Paint_State; C : Layout_Context; L : Natural) is
+      Base  : constant Natural := S.Leveled_Top;
+      Top   : Natural;
+      Y     : Natural;
+   begin
+      Collect (S, C, L);
+      Top := S.Leveled_Top;
+      if Top > Base + 1 then
+         Sort_Paint_Keys (S.Leveled.Data (Base + 1 .. Top));
+      end if;
+
+      --  Its background, beneath its negative levels.
+      if L = 0 then
+         for K in 1 .. Natural'Min (S.Count, Natural'Max (1, S.Canvas)) loop
+            Take (S, C, K);
+         end loop;
+      else
+         Take_Background (S, C, L);
+      end if;
+
+      for I in Base + 1 .. Top loop
+         exit when S.Leveled.Data (I).Major > 0;
+         Paint_Context (S, C, S.Leveled.Data (I).Layer);
+      end loop;
+
+      if L = 0 then
+         Emit (S, C, L, 1, S.Count, Lift => True);
+      elsif Holds_Items (C, L) then
+         Emit (S, C, L, Item_First (C, L), Item_Last (C, L), Lift => True);
+      end if;
+      Emit_Links (S, C, L);
+
+      Y := First_Child_Of (S, L);
+      while Y /= 0 loop
+         Paint_Auto (S, C, Y);
+         Y := S.Next_Sibling.Data (Y);
+      end loop;
+
+      for I in Base + 1 .. Top loop
+         if S.Leveled.Data (I).Major > 0 then
+            Paint_Context (S, C, S.Leveled.Data (I).Layer);
+         end if;
+      end loop;
+      S.Leveled_Top := Base;
+   end Paint_Context;
+
+   --  Each layer's place in tree order: its element's preorder rank in
+   --  the document, the items of a flex or grid container visited in
+   --  order-modified document order (CSS Flexbox 5.4), a ::before just
+   --  after its element and an ::after just after its element's last
+   --  descendant; the order the layout met them breaks ties.
+   procedure Order_Layers (S : in out Paint_State; C : Layout_Context) is
+      Self    : Html_View renames C.View.all;
+      Nodes   : constant Natural := Natural (Self.Nodes.Length);
+      Rank_H  : Heap_Indices.Holder (1, Nodes);
+      Rank    : Index_Array renames Rank_H.Data.all;
+      Last_H  : Heap_Indices.Holder (1, Nodes);
+      Last    : Index_Array renames Last_H.Data.all;
+      Keys_H  : Heap_Paint_Keys.Holder (1, S.Layers);
+      Keys    : Paint_Key_Array renames Keys_H.Data.all;
+      --  The path from the root, each node's children in Kids from its
+      --  Kids_From to its Kids_End, the next to visit at its At_Kid.
+      Path, Kids_From, At_Kid, Kids_End, Kids : Node_Index_Vectors.Vector;
+      Next    : Natural := 1;
+
+      --  N's children joined to Kids, in order-modified document order
+      --  where any is a flex or grid item with an order.
+      procedure Push (N : Positive) is
+         Parent : Node renames Self.Nodes.Constant_Reference (N).Element.all;
+         From   : constant Positive := Natural (Kids.Length) + 1;
+         Sorted : Boolean := False;
+      begin
+         if Parent.Kind = Element_Node then
+            for K of Parent.Children loop
+               Kids.Append (K);
+               if K > 0 and then not C.Item_Orders.Is_Empty and then C.Item_Orders.Contains (K) then
+                  Sorted := True;
+               end if;
+            end loop;
+         end if;
+         if Sorted then
+            declare
+               Count : constant Natural := Natural (Kids.Length) - From + 1;
+               Order_H : Heap_Paint_Keys.Holder (1, Count);
+               Order : Paint_Key_Array renames Order_H.Data.all;
+            begin
+               for I in 1 .. Count loop
+                  declare
+                     K : constant Natural := Kids (From + I - 1);
+                     Position : constant Item_Order_Maps.Cursor :=
+                       (if K > 0 then C.Item_Orders.Find (K) else Item_Order_Maps.No_Element);
+                  begin
+                     Order (I) :=
+                       (Major => (if Item_Order_Maps.Has_Element (Position)
+                                  then Item_Order_Maps.Element (Position) else 0),
+                        Minor => I, Layer => K);
+                  end;
+               end loop;
+               Sort_Paint_Keys (Order);
+               for I in 1 .. Count loop
+                  Kids.Replace_Element (From + I - 1, Order (I).Layer);
+               end loop;
+            end;
+         end if;
+         Path.Append (N);
+         Kids_From.Append (From);
+         At_Kid.Append (From);
+         Kids_End.Append (Natural (Kids.Length));
+      end Push;
+   begin
+      if Nodes > 0 then
+         Rank (1) := 1;
+         Push (1);
+         while not Path.Is_Empty loop
+            declare
+               N : constant Positive := Path.Last_Element;
+               K : constant Positive := At_Kid.Last_Element;
+            begin
+               if K <= Kids_End.Last_Element then
+                  At_Kid.Replace_Element (At_Kid.Last_Index, K + 1);
+                  declare
+                     Kid : constant Natural := Kids (K);
+                  begin
+                     if Kid in 1 .. Nodes and then Rank (Kid) = 0 then
+                        Next := Next + 1;
+                        Rank (Kid) := Next;
+                        Push (Kid);
+                     end if;
+                  end;
+               else
+                  Last (N) := Next;
+                  Kids.Set_Length (Ada.Containers.Count_Type (Kids_From.Last_Element - 1));
+                  Path.Delete_Last;
+                  Kids_From.Delete_Last;
+                  At_Kid.Delete_Last;
+                  Kids_End.Delete_Last;
+               end if;
+            end;
+         end loop;
+      end if;
+      for L in 1 .. S.Layers loop
+         declare
+            E : constant Positive := C.Layers (L).Element;
+            Key : Natural := 0;
+         begin
+            if E <= Nodes then
+               declare
+                  N : Node renames Self.Nodes.Constant_Reference (E).Element.all;
+               begin
+                  if not N.Generated then
+                     Key := 2 * Rank (E);
+                  elsif N.Parent in 1 .. Nodes then
+                     Key := (if N.Tag_Name = "::before" then 2 * Rank (N.Parent)
+                             else 2 * Last (N.Parent)) + 1;
+                  end if;
+               end;
+            end if;
+            Keys (L) := (Major => Key, Minor => L, Layer => L);
+         end;
+      end loop;
+      if S.Layers > 1 then
+         Sort_Paint_Keys (Keys);
+      end if;
+      for I in reverse 1 .. S.Layers loop
+         declare
+            L : constant Positive := Keys (I).Layer;
+            P : constant Natural := C.Layers (L).Parent;
+         begin
+            S.Place.Data (L) := I;
+            if P = 0 or else P > S.Layers then
+               S.Next_Sibling.Data (L) := S.Root_Child;
+               S.Root_Child := L;
+            else
+               S.Next_Sibling.Data (L) := S.First_Child.Data (P);
+               S.First_Child.Data (P) := L;
+            end if;
+         end;
+      end loop;
+   end Order_Layers;
+
+   procedure Order_Paint (C : Layout_Context) is
+      Result : Document_Layout renames C.Result.all;
+      S : Paint_State_Access;
+   begin
+      if C.Layers.Is_Empty and then C.Float_Ranges.Is_Empty then
+         return;
+      end if;
+      S := new Paint_State
+        (Count  => Natural (Result.Items.Length),
+         Links  => Natural (Result.Links.Length),
+         Layers => Natural (C.Layers.Length),
+         Owned  => Natural (C.Owned.Length));
+      S.Canvas := C.Canvas_Index;
+      for R of C.Float_Ranges loop
+         if R.First <= S.Count then
+            S.Float_End.Data (R.First) :=
+              Natural'Max (S.Float_End.Data (R.First), Natural'Min (R.Last, S.Count));
          end if;
       end loop;
       for R of C.Atomic_Ranges loop
-         if R.First <= Count and then R.Last <= Count then
-            Atomic_End (R.First) := Natural'Max (Atomic_End (R.First), R.Last);
+         if R.First <= S.Count and then R.Last <= S.Count then
+            S.Atomic_End.Data (R.First) := Natural'Max (S.Atomic_End.Data (R.First), R.Last);
          end if;
       end loop;
-      Emit (1, Flow_Items, Lift => True);
-      --  The absolutes' ranges follow one another, from the flow's end.
-      for R of Absolute_Ranges loop
-         Emit (Next, R.First - 1, Lift => True);
-         Emit (R.First, R.Last, Lift => True);
-         Next := R.Last + 1;
+      --  The items a layer paints apart: its backgrounds, kept in order
+      --  for it, and the rest, in item order.
+      for I in reverse 1 .. S.Owned loop
+         declare
+            O : constant Owned_Item := C.Owned (I);
+         begin
+            if O.Item <= S.Count and then O.Layer <= S.Layers
+              and then S.Owner.Data (O.Item) = 0
+            then
+               S.Owner.Data (O.Item) := O.Layer + 1;
+               if O.Background and then O.Layer /= 0 then
+                  S.Next_Background.Data (O.Item) := S.First_Background.Data (O.Layer);
+                  S.First_Background.Data (O.Layer) := O.Item;
+               end if;
+            end if;
+         end;
       end loop;
-      Emit (Next, Count, Lift => True);
-      Result.Items := Moved;
-   end Raise_Floats;
+      for I in 1 .. S.Owned loop
+         declare
+            O : constant Owned_Item := C.Owned (I);
+         begin
+            if not O.Background and then O.Item <= S.Count
+              and then (S.Moved_Out_Count = 0
+                        or else S.Moved_Out.Data (S.Moved_Out_Count) < O.Item)
+            then
+               S.Moved_Out_Count := S.Moved_Out_Count + 1;
+               S.Moved_Out.Data (S.Moved_Out_Count) := O.Item;
+            end if;
+         end;
+      end loop;
+      --  A layer starting where the layer around it starts is found
+      --  from that one; any other from where it starts.
+      for M in 1 .. S.Layers loop
+         declare
+            Lm : constant Paint_Layer := C.Layers (M);
+            P  : constant Natural := Lm.Parent;
+         begin
+            if P > S.Layers then
+               null;
+            elsif Has_Items (C, M) then
+               if P /= 0 and then Has_Items (C, P) and then C.Layers (P).First_Item = Lm.First_Item
+                 and then Lm.Last_Item <= C.Layers (P).Last_Item
+               then
+                  S.Same_Start.Data (P) := M;
+               elsif S.Start_Of.Data (Lm.First_Item) = 0
+                 or else C.Layers (S.Start_Of.Data (Lm.First_Item)).Last_Item < Lm.Last_Item
+               then
+                  S.Start_Of.Data (Lm.First_Item) := M;
+               end if;
+            end if;
+            if P <= S.Layers and then Has_Links (C, M) then
+               if P /= 0 and then Has_Links (C, P) and then C.Layers (P).First_Link = Lm.First_Link
+                 and then Lm.Last_Link <= C.Layers (P).Last_Link
+               then
+                  S.Link_Same_Start.Data (P) := M;
+               elsif S.Link_Start_Of.Data (Lm.First_Link) = 0
+                 or else C.Layers (S.Link_Start_Of.Data (Lm.First_Link)).Last_Link < Lm.Last_Link
+               then
+                  S.Link_Start_Of.Data (Lm.First_Link) := M;
+               end if;
+            end if;
+         end;
+      end loop;
+      if S.Layers > 0 then
+         Order_Layers (S.all, C);
+      end if;
+      Paint_Context (S.all, C, 0);
+      --  Nothing is lost should a layer's range be wrong.
+      for K in 1 .. S.Count loop
+         Take (S.all, C, K);
+      end loop;
+      for J in 1 .. S.Links loop
+         if not S.Link_Done.Data (J) then
+            S.Moved_Links.Append (Result.Links (J));
+         end if;
+      end loop;
+      Result.Items := S.Moved;
+      Result.Links := S.Moved_Links;
+      Free (S);
+   exception
+      when others =>
+         Free (S);
+         raise;
+   end Order_Paint;
 
    procedure Apply_Clips (C : Layout_Context) is
       Result : Document_Layout renames C.Result.all;
@@ -223,7 +757,6 @@ package body Adi.Widget.Html_View.Layout_Positioned is
       Open_Clip : Natural renames C.Open_Clip;
       Containing : Containing_Vectors.Vector renames C.Containing;
       Absolutes : Absolute_Vectors.Vector renames C.Absolutes;
-      Absolute_Ranges : Item_Range_Vectors.Vector renames C.Absolute_Ranges;
       use type Ada.Containers.Count_Type;
       I : Positive := 1;
    begin
@@ -346,11 +879,26 @@ package body Adi.Widget.Html_View.Layout_Positioned is
             begin
                Link_Node := E.Link_Node;
                Open_Clip := Outer_Clip;
+               --  It takes up its layer, and what it holds opens inside.
+               Lay_Out_Absolutes.C.Absolute_Layer := E.Layer;
+               Lay_Out_Absolutes.C.Open_Layer := E.Layer;
                Lay_Out_Item
                  (Lay_Out_Absolutes.C, N, Src, E.Parent_Style, To_String (E.Link), (Box_X, Box_Y, W, 0.0), M,
                   CB.Width, Normal_Sizing, Bottom, Extent);
+               Lay_Out_Absolutes.C.Absolute_Layer := 0;
+               Lay_Out_Absolutes.C.Open_Layer := 0;
                Link_Node := 0;
                Open_Clip := 0;
+               if E.Layer in 1 .. Natural (Lay_Out_Absolutes.C.Layers.Length) then
+                  declare
+                     L : Paint_Layer renames Lay_Out_Absolutes.C.Layers.Reference (E.Layer);
+                  begin
+                     L.First_Item := Natural (Mark) + 1;
+                     L.Last_Item := Natural (Result.Items.Length);
+                     L.First_Link := Link_Mark + 1;
+                     L.Last_Link := Natural (Result.Links.Length);
+                  end;
+               end if;
                while C /= 0 loop
                   declare
                      Around : constant Clip_Entry := Clips (C);
@@ -374,11 +922,6 @@ package body Adi.Widget.Html_View.Layout_Positioned is
             --  Its own panel is the first thing it added.
             if H /= None and then Result.Items.Length > Mark then
                Result.Items.Reference (Positive (Mark) + 1).Geometry.Height := H;
-            end if;
-            if Result.Items.Length > Mark then
-               Absolute_Ranges.Append
-                 (Item_Range'(First => Positive (Mark) + 1,
-                              Last  => Positive (Result.Items.Length)));
             end if;
          end;
          I := I + 1;

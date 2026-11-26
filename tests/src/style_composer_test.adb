@@ -1831,7 +1831,8 @@ procedure Style_Composer_Test is
         when Prop_Stroke_Dasharray => Intern (Dashes ([Px (5.0), Px (1.0)])),
         when Prop_Stroke_Dashoffset => Intern (Px (-3.0)),
         when Prop_Stroke_Miterlimit => Intern (Miter_Limit_Value'(6.0)),
-        when Prop_Border_Collapse   => Intern (Collapse_Borders));
+        when Prop_Border_Collapse   => Intern (Collapse_Borders),
+        when Prop_Z_Index           => Intern (Z_Level (-7)));
 
    --  The fields a property names. Every property names itself, and
    --  the shorthand names its two axes -- which is what makes it
@@ -1901,8 +1902,8 @@ procedure Style_Composer_Test is
          end if;
       end loop;
 
-      Assert (Composable = 88,
-              "all eighty-eight properties compose, not"
+      Assert (Composable = 89,
+              "all eighty-nine properties compose, not"
               & Composable'Image);
 
       Assert (Opt_Grid_Tracks.Resolve

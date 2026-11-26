@@ -1,0 +1,27 @@
+<style>
+  .hero { position: relative; height: 120px; overflow: hidden; background-color: #102030; }
+  .hero .back, .hero .shade { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
+  .hero .back { z-index: 0; background-color: #304050; }
+  .hero .shade { z-index: 5; background-color: rgba(0, 0, 0, 0.5); }
+  .hero .text { position: relative; z-index: 10; padding: 12px; color: #ffffff; }
+  .under { position: absolute; left: 8px; top: 150px; width: 200px; height: 40px; z-index: -1; background-color: #ffe0e0; }
+  .ctx { position: relative; z-index: 1; margin: 8px 0; background-color: #e0f0ff; }
+  .ctx .inner { position: relative; z-index: 100; }
+  .over { position: relative; z-index: 2; margin-top: -24px; margin-left: 40px; background-color: #e0ffe0; }
+  .row { display: flex; }
+  .row div { margin-right: -12px; padding: 4px 16px; background-color: #f0e0ff; }
+  .row .lift { z-index: 1; background-color: #c0a0e0; }
+  .faded { opacity: 0.5; background-color: #fff0c0; }
+</style>
+<div class="hero">
+  <div class="back"></div>
+  <div class="shade"></div>
+  <div class="text"><h1>Over the picture</h1><p>The text's level, 10, is above the shade's, 5, and the background's, 0.</p></div>
+</div>
+<div class="under">beneath the flow</div>
+<p>Flow text paints over the box of negative level behind it, whose background shows through nothing.</p>
+<div class="ctx">A context of level 1 <span class="inner">holding a level of 100</span></div>
+<div class="over">level 2 covers the whole of level 1's context</div>
+<div class="row"><div>first</div><div class="lift">lifted item</div><div>third</div></div>
+<div class="faded">Translucent: painted as level 0, after the flow around it.</div>
+<p>Last paragraph, in flow.</p>

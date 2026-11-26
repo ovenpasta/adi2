@@ -82,6 +82,11 @@ package Adi.CSS_Calc is
       L    : out Length_Value;
       Kind : Dimension_Kind := Lengths) return Boolean;
 
+   --  Text, the whole value, as Parse reads it, when it is a number
+   --  rather than a length: its value. False otherwise, and for a result
+   --  or a step no Float holds. A division by zero counts as zero.
+   function Parse_Number (Text : String; Value : out Float) return Boolean;
+
    ---------------------------------------------------------------------
    --  Using
    ---------------------------------------------------------------------

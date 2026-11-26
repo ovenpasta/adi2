@@ -3337,6 +3337,64 @@ procedure Css_Parser_Test is
          Doc ("border-collapse: collapse; border-collapse: initial;", Separate_Borders);
          Doc ("border-collapse: collapse; border-collapse: merge;", Collapse_Borders, Drops => 1);
       end;
+
+      --  z-index likewise: auto or a CSS integer, saturating past
+      --  Integer's range; not inherited.
+      declare
+         S : constant Resolved_Style := Load ("z-index: 3; z-index: auto;");
+      begin
+         Test_Support.Assert
+           (Dropped = 2 and then S.Z_Index = Auto_Z_Index,
+            "a widget sheet refuses z-index");
+      end;
+      Test_Support.Assert
+        (not Inheritable_Properties (Prop_Z_Index), "z-index is not inherited");
+      declare
+         procedure Doc (Decls : String; Z : Z_Index_Value; Drops : Natural := 0) is
+            Doc_Sheet : Adi.CSS_Parser.Rule_Sheet;
+            OK_D      : Boolean;
+         begin
+            Adi.CSS_Parser.Testing.Reset_Reports;
+            Adi.CSS_Parser.Load_Rules (Doc_Sheet, ".d { " & Decls & " }", OK_D, Report => False);
+            declare
+               R : constant Style_Rules :=
+                 Adi.CSS_Parser.Base_Rules (Doc_Sheet, Adi.CSS_Parser.Class_Selector, "d");
+            begin
+               Test_Support.Assert
+                 (OK_D and then Dropped = Drops
+                  and then Opt_Z_Index.Resolve (R.Z_Index) = Z
+                  and then Z_Index_Of (Intern (Opt_Z_Index.Resolve (R.Z_Index))) = Z,
+                  "a document sheet reads " & Decls);
+            end;
+         end Doc;
+      begin
+         Doc ("z-index: 5;", Z_Level (5));
+         Doc ("z-index: 0;", Z_Level (0));
+         Doc ("z-index: -10;", Z_Level (-10));
+         Doc ("z-index: +7;", Z_Level (7));
+         Doc ("z-index: AUTO;", Auto_Z_Index);
+         Doc ("z-index: 5; z-index: auto;", Auto_Z_Index);
+         Doc ("z-index: 5; z-index: initial;", Auto_Z_Index);
+         Doc ("z-index: 99999999999;", Z_Level (Integer'Last));
+         Doc ("z-index: -99999999999;", Z_Level (Integer'First));
+         Doc ("z-index: 2147483647;", Z_Level (Integer'Last));
+         Doc ("z-index: 4; z-index: 1.5;", Z_Level (4), Drops => 1);
+         Doc ("z-index: 4; z-index: 1_0;", Z_Level (4), Drops => 1);
+         Doc ("z-index: 4; z-index: 16#A#;", Z_Level (4), Drops => 1);
+         Doc ("z-index: 4; z-index: 1e2;", Z_Level (4), Drops => 1);
+         Doc ("z-index: 4; z-index: -;", Z_Level (4), Drops => 1);
+         Doc ("z-index: 4; z-index: none;", Z_Level (4), Drops => 1);
+         Doc ("z-index: calc(1 + 2);", Z_Level (3));
+         Doc ("z-index: calc(2.5);", Z_Level (3));
+         Doc ("z-index: calc(-2.5);", Z_Level (-2));
+         Doc ("z-index: calc(10 / 4 * -2);", Z_Level (-5));
+         Doc ("z-index: min(7, 3, 5);", Z_Level (3));
+         Doc ("z-index: clamp(1, 9, 4);", Z_Level (4));
+         Doc ("z-index: calc(1e10);", Z_Level (Integer'Last));
+         Doc ("z-index: 4; z-index: calc(1px + 2px);", Z_Level (4), Drops => 1);
+         Doc ("z-index: 4; z-index: calc(1 + 2%);", Z_Level (4), Drops => 1);
+         Doc ("z-index: 4; z-index: calc(1 +);", Z_Level (4), Drops => 1);
+      end;
       Bad ("grid-row-end: -1");
       Bad ("grid-column-end: 3");
       Bad ("grid-column-start: 0");

@@ -631,6 +631,56 @@ package body Adi.CSS_Parser is
          return False;
    end Parse_Integer;
 
+   --  A CSS <integer>: an optional sign and decimal digits, nothing
+   --  else; past Integer's range it saturates, as browsers clamp it.
+   function CSS_Integer (S : String; Value : out Integer) return Boolean is
+      T     : constant String := Trimmed (S);
+      First : Positive := T'First;
+   begin
+      Value := 0;
+      if T'Length > 0 and then T (First) in '+' | '-' then
+         First := First + 1;
+      end if;
+      if First > T'Last or else (for some C of T (First .. T'Last) => C not in '0' .. '9') then
+         return False;
+      end if;
+      declare
+         Negative : constant Boolean := T (T'First) = '-';
+      begin
+         for C of T (First .. T'Last) loop
+            if Negative then
+               Value := (if Value < (Integer'First + (Character'Pos (C) - Character'Pos ('0'))) / 10
+                         then Integer'First
+                         else Value * 10 - (Character'Pos (C) - Character'Pos ('0')));
+            else
+               Value := (if Value > (Integer'Last - (Character'Pos (C) - Character'Pos ('0'))) / 10
+                         then Integer'Last
+                         else Value * 10 + (Character'Pos (C) - Character'Pos ('0')));
+            end if;
+         end loop;
+      end;
+      return True;
+   end CSS_Integer;
+
+   --  A math function resolving to a number, taken as a CSS <integer>
+   --  (CSS Values 4, 10.9): rounded to the nearest, half up, saturating.
+   function Integer_Calc (S : String; Value : out Integer) return Boolean is
+      F : Float;
+   begin
+      Value := 0;
+      if not Adi.CSS_Calc.Is_Math_Function (Trimmed (S))
+        or else not Adi.CSS_Calc.Parse_Number (S, F)
+      then
+         return False;
+      end if;
+      F := Float'Floor (F + 0.5);
+      Value :=
+        (if F >= Float (Integer'Last) then Integer'Last
+         elsif F <= Float (Integer'First) then Integer'First
+         else Integer (F));
+      return True;
+   end Integer_Calc;
+
    function Parse_Natural (S : String; Value : out Natural) return Boolean is
       I : Integer;
    begin
@@ -3321,7 +3371,8 @@ package body Adi.CSS_Parser is
       D_Vertical_Align,
       D_Visibility,
       D_White_Space,
-      D_Width);
+      D_Width,
+      D_Z_Index);
 
    Max_Decl_Name : constant := 26;
    subtype Decl_Key is String (1 .. Max_Decl_Name);
@@ -3475,7 +3526,8 @@ package body Adi.CSS_Parser is
       ("vertical-align            ", D_Vertical_Align),
       ("visibility                ", D_Visibility),
       ("white-space               ", D_White_Space),
-      ("width                     ", D_Width)
+      ("width                     ", D_Width),
+      ("z-index                   ", D_Z_Index)
      ];
 
    function Decl_Of (Name : String) return Decl_Name is
@@ -3779,7 +3831,8 @@ package body Adi.CSS_Parser is
         when D_Vertical_Align  => Whole_Of (Prop_Vertical_Align),
         when D_Visibility      => Whole_Of (Prop_Visibility),
         when D_White_Space     => Whole_Of (Prop_White_Space),
-        when D_Width           => Whole_Of (Prop_Width));
+        when D_Width           => Whole_Of (Prop_Width),
+        when D_Z_Index         => Whole_Of (Prop_Z_Index));
 
    --  Whether `unset` means `inherit` here, which it does for a
    --  property Inherit_From carries from a widget into its parts. A
@@ -3895,10 +3948,10 @@ package body Adi.CSS_Parser is
          return;
       end if;
 
-      --  Floats, generated content, masks and table borders are the
-      --  HTML view's, keywords and all.
+      --  Floats, generated content, masks, table borders and stack
+      --  levels are the HTML view's, keywords and all.
       if Key in D_Float | D_Clear | D_Content | D_Mask_Image | D_Mask_Size | D_Mask_Position
-              | D_Border_Collapse
+              | D_Border_Collapse | D_Z_Index
         and then not Document_Sheet
       then
          Widget_Refused;
@@ -4674,6 +4727,18 @@ package body Adi.CSS_Parser is
          else
             Bad_Value;
          end if;
+      elsif Key = D_Z_Index then
+         declare
+            Level : Integer;
+         begin
+            if LV = "auto" then
+               Take (Prop_Z_Index, Intern (Auto_Z_Index));
+            elsif CSS_Integer (V, Level) or else Integer_Calc (V, Level) then
+               Take (Prop_Z_Index, Intern (Z_Level (Level)));
+            else
+               Bad_Value;
+            end if;
+         end;
       elsif Key = D_Border_Collapse then
          if LV = "separate" then Take (Prop_Border_Collapse, Intern (Separate_Borders));
          elsif LV = "collapse" then Take (Prop_Border_Collapse, Intern (Collapse_Borders));

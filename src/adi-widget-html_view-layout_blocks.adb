@@ -64,7 +64,8 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       Link        : String;
       Outer_Link  : String;
       Ends        : out Inline_Ends;
-      Toggle      : Natural := 0)
+      Toggle      : Natural := 0;
+      Element     : Natural := 0)
      with No_Inline;
 
    procedure Close_Inline (C : in out Layout_Context; Ends : Inline_Ends)
@@ -237,6 +238,18 @@ package body Adi.Widget.Html_View.Layout_Blocks is
          end if;
          S := Shifts (S).Parent;
       end loop;
+      while not C.Owned.Is_Empty
+        and then C.Owned.Last_Element.Item > Natural (Result.Items.Length)
+      loop
+         C.Owned.Delete_Last;
+      end loop;
+      S := C.Open_Layer;
+      while S /= 0 loop
+         if C.Layers (S).First_Item > Natural (Result.Items.Length) + 1 then
+            C.Layers.Reference (S).First_Item := Natural (Result.Items.Length) + 1;
+         end if;
+         S := C.Layers (S).Parent;
+      end loop;
    end Drop_Last_Item;
 
    procedure Process_Text_Node
@@ -269,7 +282,8 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       Link        : String;
       Outer_Link  : String;
       Ends        : out Inline_Ends;
-      Toggle      : Natural := 0)
+      Toggle      : Natural := 0;
+      Element     : Natural := 0)
    is
       Flow : Flow_State renames C.Flow;
       Link_Node : Natural renames C.Link_Node;
@@ -350,6 +364,10 @@ package body Adi.Widget.Html_View.Layout_Blocks is
                Align   => Style.Vertical_Align,
                Margin  => Margin,
                Parent_RTL => Outer_Style.Direction = Dir_RTL,
+               Layer   => C.Open_Layer,
+               Own_Layer =>
+                 Element /= 0 and then C.Open_Layer /= 0
+                 and then C.Layers (C.Open_Layer).Element = Element,
                others  => <>));
          Reserve_Box_Slots (C);
       end if;
@@ -396,6 +414,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
                            Flow.Line_Slots.Append
                              (Line_Slot'(Owner => Outer.Line_Box,
                                          Slot  => Natural (Result.Items.Last_Index)));
+                           Note_Box_Item (C, Outer, Natural (Result.Items.Last_Index));
                         end if;
                      end;
                   end loop;
@@ -760,6 +779,13 @@ package body Adi.Widget.Html_View.Layout_Blocks is
                  (Make_Image (Any_Part, (0.0, 0.0, 0.0, 0.0),
                               Adi.Image.Null_Image_Handle, 1));
                Masked.Append (Block_Item_Index);
+            end if;
+            --  Its own background, which paints beneath its negative
+            --  levels.
+            if E.Layer > 0 then
+               for K in Block_Item_Index .. Natural (Result.Items.Length) loop
+                  C.Owned.Append (Owned_Item'(Item => K, Layer => E.Layer, Background => True));
+               end loop;
             end if;
             if Overflow_Clips (Style.Overflow_X)
               or else Overflow_Clips (Style.Overflow_Y)
@@ -1268,6 +1294,10 @@ package body Adi.Widget.Html_View.Layout_Blocks is
             end;
          end if;
 
+         if Style.Display /= Display_None then
+            Open_Layer (C, Node_Index, Style, Parent_Style, As_Item, E.Layer, E.Outer_Layer);
+         end if;
+
          --  A caption of the table being measured for its widest
          --  content does not widen it.
          if Style.Display = Display_None
@@ -1389,6 +1419,9 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       Rel_DX : Pixel_Type renames C.Rel_DX;
       Rel_DY : Pixel_Type renames C.Rel_DY;
    begin
+      if E.Layer > 0 then
+         Close_Layer (C, E.Layer, E.Outer_Layer);
+      end if;
       if E.Rel_Shift > 0 then
          declare
             S : Shift_Entry renames Shifts.Reference (E.Rel_Shift);
@@ -1659,7 +1692,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
    is
       Ends : Inline_Ends;
    begin
-      Open_Inline (C, Style, Outer_Style, Link, Outer_Link, Ends, Toggle);
+      Open_Inline (C, Style, Outer_Style, Link, Outer_Link, Ends, Toggle, Element);
       Mark_Isolate (C, Element, Closing => False);
       for K in 1 .. Natural (Parent.Children.Length) loop
          if Parent.Children.Element (K) > 0 then

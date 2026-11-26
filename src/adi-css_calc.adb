@@ -445,10 +445,12 @@ package body Adi.CSS_Calc is
    --  Reading
    ---------------------------------------------------------------------
 
-   function Parse
+   --  Text read into E, as Parse reads it; False when Parse refuses it
+   --  before building a length.
+   function Read
      (Text : String;
-      L    : out Length_Value;
-      Kind : Dimension_Kind := Lengths) return Boolean
+      E    : out Expr;
+      Kind : Dimension_Kind) return Boolean
    is
       S : constant String :=
         Ada.Characters.Handling.To_Lower (Ada.Strings.Fixed.Trim (Text, Ada.Strings.Both));
@@ -689,24 +691,77 @@ package body Adi.CSS_Calc is
          return Result;
       end Sum;
 
-      Result : Expr;
    begin
-      L := Zero_Length;
       if not Is_Math_Function (S) then
          return False;
       end if;
-      Result := Value;
+      E := Value;
       Skip_Space;
-      if not At_End then
-         return False;
-      end if;
-      L := Calc (Result);
-      return True;
+      return At_End;
    exception
       when Refused | Constraint_Error =>
+         return False;
+   end Read;
+
+   function Parse
+     (Text : String;
+      L    : out Length_Value;
+      Kind : Dimension_Kind := Lengths) return Boolean
+   is
+      E : Expr;
+   begin
+      L := Zero_Length;
+      if not Read (Text, E, Kind) then
+         return False;
+      end if;
+      L := Calc (E);
+      return True;
+   exception
+      when Constraint_Error =>
          L := Zero_Length;
          return False;
    end Parse;
+
+   function Parse_Number (Text : String; Value : out Float) return Boolean is
+      E : Expr;
+
+      --  Checked as Evaluate checks: an overflow refuses the whole.
+      function Eval (I : Positive) return Float is
+         N : constant Node := E.Tree (I);
+         R : Float;
+      begin
+         case N.Kind is
+            when Number => R := N.Value;
+            when Add    => R := Eval (N.Left) + Eval (N.Right);
+            when Sub    => R := Eval (N.Left) - Eval (N.Right);
+            when Mul    => R := Eval (N.Left) * Eval (N.Right);
+            when Div    =>
+               declare
+                  D : constant Float := Eval (N.Right);
+               begin
+                  R := (if D = 0.0 then 0.0 else Eval (N.Left) / D);
+               end;
+            when Min    => R := Float'Min (Eval (N.Left), Eval (N.Right));
+            when Max    => R := Float'Max (Eval (N.Left), Eval (N.Right));
+            when Leaf   => raise Constraint_Error;
+         end case;
+         if not R'Valid then
+            raise Constraint_Error;
+         end if;
+         return R;
+      end Eval;
+   begin
+      Value := 0.0;
+      if not Read (Text, E, Lengths) or else E.Tree (Root (E)).Is_Length then
+         return False;
+      end if;
+      Value := Eval (Root (E));
+      return True;
+   exception
+      when Constraint_Error =>
+         Value := 0.0;
+         return False;
+   end Parse_Number;
 
    ---------------------------------------------------------------------
    --  Using

@@ -249,7 +249,6 @@ package body Adi.Widget.Html_View is
          Fill_Mask (C, Panel);
       end loop;
       Apply_Clips (C);
-      Raise_Floats (C);
 
       declare
          Content_End_Y : Pixel_Type :=
@@ -291,6 +290,10 @@ package body Adi.Widget.Html_View is
          Result.Content_W := Content.Width;
          Result.Content_H := Pixel_Type'Max (0.0, Flow_End_Y);
       end;
+
+      --  Reordered once what the flow reaches is measured: absolutes
+      --  then paint among it.
+      Order_Paint (C);
 
       Result.Viewport_H := Content.Height;
       --  Reached only when the widget had somewhere to lay out. An early

@@ -21,6 +21,14 @@ package body Adi.Widget.Html_View.Layout_Types is
       end if;
    end Release;
 
+   procedure Note_Box_Item (C : in out Layout_Context; B : Inline_Box; Item : Positive) is
+   begin
+      if B.Own_Layer or else B.Layer /= C.Open_Layer then
+         C.Owned.Append
+           (Owned_Item'(Item => Item, Layer => B.Layer, Background => B.Own_Layer));
+      end if;
+   end Note_Box_Item;
+
    overriding procedure Finalize (H : in out Context_Holder) is
       procedure Free is new Ada.Unchecked_Deallocation
         (Layout_Context, Layout_Context_Access);

@@ -201,7 +201,7 @@ Package: `Adi.Widget.Html_View`
 - `Layout_Boxes`: lengths, box edges and widths, element styles and list item numbers as one layout resolves them, reading its context.
 - `Lines`: the line being filled and its boxes, where lines start, end and break, and what is laid out on them.
 - `Bidi_Levels`: a block's inline content read for the bidi algorithm before its lines are laid out, and the levels kept for them.
-- `Layout_Positioned`: absolutely positioned elements queued and laid out after the flow, floats raised above it, clips and relative offsets applied.
+- `Layout_Positioned`: absolutely positioned elements queued and laid out after the flow, clips and relative offsets applied, the items put in painting order (stacking contexts, stack levels, floats).
 - `Layout_Table`: tables' rows, captions and cells collected, columns and rows sized, cells stretched to their rows, collapsed borders chosen and drawn.
 - `Layout_Flex`: flex items sized and gathered into lines for the flex solver, and lines sized across.
 - `Layout_Grid`: grid tracks sized and items placed in their cells for the grid solver.
@@ -252,9 +252,15 @@ Package: `Adi.Widget.Html_View`
 ### Positioning
 - `position: relative` lays an element out where it would be, then moves it, and all it holds, by `left` or else `right`, and `top` or else `bottom`. The flow around it does not move. A percentage `top` or `bottom` is of a declared containing height, else zero.
 - `position: absolute` takes an element out of the flow. Its containing block is the padding box of the nearest positioned block ancestor, else the view's content area. Insets place it; an auto one leaves it where the flow would have put it. Its width is `width`, else what `left` and `right` leave, else its content's, within the room it has. Its height is `height`, else what `top` and `bottom` leave, else its content's; never less than its padding and border, as in flow (CSS 2.1 10.6.4).
-- Absolute elements are laid out after the flow and drawn over it; a link drawn on top takes the click. An absolute child of a flex or grid container is not one of its items.
+- Absolute elements are laid out after the flow. An absolute child of a flex or grid container is not one of its items.
 - `position: fixed` is placed as absolute against the view's content area and scrolls with the document. `sticky` is laid out as `static`.
-- Positioned elements do not otherwise paint above static ones (`z-index` is not supported); a relatively positioned inline element is not a containing block.
+- A relatively positioned inline element is not a containing block.
+
+### Painting order and `z-index`
+- Items paint in CSS 2.1 Appendix E order (9.9). A stacking context is the document, and an element with a `z-index` other than `auto` where it applies (a positioned box, or a flex or grid item, positioned or not: CSS Flexbox 4.3, CSS Grid 9.5), one with `position: fixed` or `sticky` (CSS Positioned Layout 3), one with an `opacity` below 1 (CSS Color 4) and one with a `mask-image` (CSS Masking 1). `z-index` is `auto` or an integer, or a `calc()`, `min()`, `max()` or `clamp()` of numbers, rounded to the nearest (CSS Values 4 10.9); it saturates past 32 bits. On any other box it is ignored.
+- Within a context: its own box's background and border (and mask), every line's fragment of them for an inline box; its descendant contexts of negative level, lowest first; its in-flow content, the floats after the rest of it; its positioned descendants of level `auto` or `0` in tree order, each `auto` one painting its own content and then its positioned descendants in turn, a context of level 0 painting whole; its descendant contexts of positive level, lowest first. Equal levels keep tree order: a `::before` just after its element, an `::after` after its element's last descendant, a flex or grid container's items in order-modified document order (CSS Flexbox 5.4), though they are laid out in document order. A fragment of an inline box kept while a positioned element inside it is open paints with that box, not with the element. What a context holds never interleaves with what is outside it.
+- Painting order is item order; a clip, a relative offset or an opacity stays with its items wherever they go. Hit testing follows it: of the links under the pointer, the one painted last takes the click.
+- Not done: a box painted over a link takes no click itself (there is no `pointer-events`), so a link beneath a covering box without a link still answers; the in-flow blocks' backgrounds of a context do not paint before all its inline content (each block paints with its content, in tree order); a flex item of level `auto` does not paint atomically as an inline-block; `isolation`, `transform`, `filter`, `mix-blend-mode`, `will-change` and `contain` are not read, so make no context.
 
 ### `::before` and `::after`
 - `mask-image: url(...)` paints an element's background color through the image's alpha, as icons are drawn: the image, at `mask-size` (`auto`, `contain`, `cover`, or one or two lengths, a missing or `auto` one keeping its ratio) and placed by `mask-position` (`object-position`'s values, `0% 0%` at first) in the padding box, takes the color; the box paints none of its own. One not loaded yet paints nothing. A `mask-size` is drawn at most `Max_Mask_Extent` a side, its silhouette made within `Adi.Image`'s SVG caps and stretched; past the view's `Max_Mask_Pixels` a mask paints nothing ([limits](limits.md)). The mask applies to the background alone, not to the element's content; `mask-repeat`, the `mask` shorthand and the `-webkit-` names are not read.
@@ -264,7 +270,7 @@ Package: `Adi.Widget.Html_View`
 
 ### Floats
 - `float: left` or `right` (`inline-start`, `inline-end`) takes an element out of the flow. It is `width` wide, else as wide as its content within its containing block, and goes at that block's edge: beside the floats before it, no higher than any of them, lower where it does not fit. Met with content already on the line, it goes below the line.
-- The lines beside a float are shortened; block boxes are not, so a block's background runs beneath it. A line whose first word or image is wider than the room the floats leave starts lower, where it fits, else below them. Floats paint above the in-flow blocks around them; one inside an atomic inline paints with it.
+- The lines beside a float are shortened; block boxes are not, so a block's background runs beneath it. A line whose first word or image is wider than the room the floats leave starts lower, where it fits, else below them. Floats paint above the in-flow blocks around them and beneath positioned boxes (Painting order); one inside an atomic inline paints with it.
 - `clear: left`, `right` or `both` puts a block, or a float, below the floats on those sides.
 - A block that lays out its own floats grows to hold them, and keeps beside the floats around it, lower down when it is too wide for the room there: the root, a block whose `overflow` is `hidden`, `scroll` or `auto`, `display: flex`, `grid` or `table`, and an atomic inline. A flex or grid item does not float.
 - Not supported: a float beside content already on its line, margins collapsing through floats, `shape-outside`.
@@ -283,7 +289,7 @@ Package: `Adi.Widget.Html_View`
 
 ### Visibility and Opacity
 - `visibility: hidden` or `collapse` draws nothing of an element and keeps its space; it is inherited, so a descendant with `visibility: visible` is drawn. A hidden link takes no click.
-- `opacity` multiplies down the tree. An element at opacity 0 is drawn as hidden; between 0 and 1 each background, border, text run and image is drawn at its own product, not composited as a group.
+- `opacity` multiplies down the tree. An element at opacity 0 is drawn as hidden; between 0 and 1 each background, border, text run and image is drawn at its own product, not composited as a group. An element with an opacity below 1 is a stacking context (Painting order).
 - The widget's own `opacity` and `visibility` are not the document's to inherit.
 
 ### Inline Boxes
@@ -448,7 +454,7 @@ The renderer implements CSS-style vertical margin collapsing:
 - Box/layout basics: `display`, `margin*`, `padding*`, `width/height/min/max`, `overflow`, `float`, `clear`.
 - Flex: `flex-direction`, `flex-wrap`, `justify-content`, `align-items`, `align-content`, `align-self`, `flex-grow`, `flex-shrink`, `flex-basis`, `gap`.
 - Grid: `grid-template`, `grid-template-columns`, `grid-template-rows`, `grid-template-areas`, `grid-area`, `grid-column`, `grid-row`, `gap`.
-- Visuals: `color`, `background-color`, `border*`, `box-shadow`, `opacity`, `visibility`.
+- Visuals: `color`, `background-color`, `border*`, `box-shadow`, `opacity`, `visibility`, `z-index`.
 - Images: `object-fit`.
 - Lengths: `calc()`, `min()`, `max()`, `clamp()` wherever a length goes; a `line-height` expression is worked out against the element's own font, as an `em` one is.
 - Custom properties follow the tree: an element's are its parent's, with those its rules and `style` attribute declare in cascade order over them, `:root`'s reaching every element and `@property` giving initial values. A value naming others is resolved against the element's own, a fallback where one is missing; one that cannot be, in a cycle, naming one it lacks, or past `Max_Custom_Length` or `Max_Custom_Depth`, keeps the parent's value. One that would take its element's set past `Max_Custom_Set_Bytes` is invalid, names settling in name order; an element that would take the document's sets past `Max_Custom_Total_Bytes` declares none and shares its parent's ([limits](limits.md)). A pseudo-element's start from its element's. A declaration naming a `var()` is read once its element's values replace it, in the order its rule wrote it, and one that cannot be replaced, or would pass `Adi.CSS_Parser.Max_Var_Length` replaced, is `unset`; one that reads as nothing once replaced is dropped, as a value Adi does not read need not be one CSS calls invalid. `@property`'s `inherits: false` is not read: every custom property inherits.
@@ -542,6 +548,7 @@ The renderer implements CSS-style vertical margin collapsing:
 
 ## Testing Coverage (`tests/src/html_view_test.adb`)
 - Layout goldens: `html_view_golden_test` holds the documents in `tests/html/layout/` against `tests/goldens/html/`; see `docs/adding_test.md`.
+- Stacking (`Test_Stacking`): negative levels beneath in-flow blocks and text, positive above `auto`, positioned after floats and in-flow content, `auto` against `0`, nested contexts against what is outside them, equal levels in tree order, flex and grid items with a level, `z-index` on a static box ignored, opacity and `fixed` making contexts, an absolute flex child and an `::after` in tree order, flex and grid items in order-modified document order, an inline context's fragments beneath its negative level, an outer box's fragments on a reordered line beneath a positioned box inside it, clips kept, and the link painted last taking the click. `html_view_depth_test` nests contexts `Max_Depth` deep; `html_view_limits_test` orders 50,000 leveled siblings with as many absolutes, and chains of layers starting at one item.
 - Atomic inlines (`Test_Atomic_Inlines`): every atomic display on one line and shrink-to-fit, declared and empty boxes, edges and margins, baselines (last line, none, `overflow`, flex and grid first items, nested), `vertical-align`, wrapping inside and breaks around, contributions to flex items, cells and floats, `text-align`, rtl and reordered lines, link hit areas, absolutely positioned children, `li`.
 - `css_imports_test`: `@import` reading, placement, order, media, `supports()`, relative references, cycles, limits, closing, and imports through a view, late ones included.
 - `css_media_test`: media queries (math functions among their lengths), `@supports` conditions (declarations, `selector()`, `not`/`and`/`or`, unknown functions, nesting, hostile depth and length), and sheets resolved through `@media`, `@supports` and `@layer`, nested in each other.

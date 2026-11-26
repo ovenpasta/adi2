@@ -1091,6 +1091,7 @@ package body Adi.CSS_Styles is
          Stroke_Dashoffset => Opt_Stroke_Dashoffset.Resolve (S.Stroke_Dashoffset),
          Stroke_Miterlimit => Opt_Stroke_Miterlimit.Resolve (S.Stroke_Miterlimit),
          Border_Collapse   => Opt_Border_Collapse.Resolve (S.Border_Collapse),
+         Z_Index           => Opt_Z_Index.Resolve (S.Z_Index),
 
          -- Animation
          Transition       => Opt_Transition.Resolve (S.Transition)
@@ -1215,6 +1216,7 @@ package body Adi.CSS_Styles is
          when Prop_Stroke_Dashoffset => Target.Stroke_Dashoffset := Source.Stroke_Dashoffset;
          when Prop_Stroke_Miterlimit => Target.Stroke_Miterlimit := Source.Stroke_Miterlimit;
          when Prop_Border_Collapse => Target.Border_Collapse := Source.Border_Collapse;
+         when Prop_Z_Index => Target.Z_Index := Source.Z_Index;
          when Prop_Transition => Target.Transition := Source.Transition;
       end case;
    end Copy_Property;
@@ -1328,6 +1330,7 @@ package body Adi.CSS_Styles is
          when Prop_Stroke_Dashoffset => return L.Stroke_Dashoffset /= R.Stroke_Dashoffset;
          when Prop_Stroke_Miterlimit => return L.Stroke_Miterlimit /= R.Stroke_Miterlimit;
          when Prop_Border_Collapse => return L.Border_Collapse /= R.Border_Collapse;
+         when Prop_Z_Index => return L.Z_Index /= R.Z_Index;
          when Prop_Transition => return L.Transition /= R.Transition;
       end case;
    end Property_Differs;
@@ -1687,6 +1690,14 @@ package body Adi.CSS_Styles is
 
    package Order_Values is new Value_Store (Order_Value, Order_Digest);
 
+   --  The z-index levels the reference cannot carry: negative ones and
+   --  Integer'Last.
+   function Z_Index_Digest (H : Value_Hash.Digest; V : Z_Index_Value)
+     return Value_Hash.Digest is
+     (Value_Hash.Mix (H, Value_Hash.Digest (Integer (V) mod 2 ** 24)));
+
+   package Z_Index_Values is new Value_Store (Z_Index_Value, Z_Index_Digest);
+
    --  The two a rule set names through a slot and a chain step never
    --  does: one margin side, and the track list travelling with
    --  grid-template-columns.
@@ -1886,7 +1897,7 @@ package body Adi.CSS_Styles is
       + Line_Height_Values.Count + Flex_Basis_Values.Count
       + Object_Position_Values.Count + Bg_Image_Values.Count
       + Font_Family_Values.Count + List_Type_Values.Count
-      + List_Image_Values.Count + Order_Values.Count
+      + List_Image_Values.Count + Order_Values.Count + Z_Index_Values.Count
       + Margin_Values.Count + Track_Values.Count);
 
    function Interned_Value_Bytes return Natural is
@@ -1899,7 +1910,7 @@ package body Adi.CSS_Styles is
       + Line_Height_Values.Bytes + Flex_Basis_Values.Bytes
       + Object_Position_Values.Bytes + Bg_Image_Values.Bytes
       + Font_Family_Values.Bytes + List_Type_Values.Bytes
-      + List_Image_Values.Bytes + Order_Values.Bytes
+      + List_Image_Values.Bytes + Order_Values.Bytes + Z_Index_Values.Bytes
       + Margin_Values.Bytes + Track_Values.Bytes);
 
    -------------------------------------------------
@@ -2351,6 +2362,17 @@ package body Adi.CSS_Styles is
    function Border_Collapse_Of (R : Value_Ref) return Border_Collapse_Value is
      (Border_Collapse_Value'Val (Payload (R)));
 
+   --  auto is 0 and a level L from 0 below Integer'Last is L + 1 in the
+   --  reference; the store answers for the rest.
+   function Intern (V : Z_Index_Value) return Value_Ref is
+     (if V = Auto_Z_Index then Immediate (0)
+      elsif V in 0 .. Z_Index_Value'Last - 1 then Immediate (Natural (V) + 1)
+      else Stored (Z_Index_Values.Intern (V)));
+   function Z_Index_Of (R : Value_Ref) return Z_Index_Value is
+     (if Is_Stored (R) then Z_Index_Values.Get (Stored_Index (R))
+      elsif Payload (R) = 0 then Auto_Z_Index
+      else Z_Index_Value (Payload (R) - 1));
+
    ---------------------------------------------------------------------
    --  What a slot carries where a chain step carries the whole group:
    --  one margin side, one border-style edge, and the track list.
@@ -2571,6 +2593,8 @@ package body Adi.CSS_Styles is
             S.Stroke_Miterlimit := Set_Stroke_Miterlimit (Miter_Limit_Of (R));
          when Prop_Border_Collapse =>
             S.Border_Collapse := Set (Border_Collapse_Of (R));
+         when Prop_Z_Index =>
+            S.Z_Index := Set (Z_Index_Of (R));
       end case;
    end Apply_Property;
 
@@ -2701,6 +2725,8 @@ package body Adi.CSS_Styles is
             S.Stroke_Miterlimit := Opt_Stroke_Miterlimit.Cleared;
          when Prop_Border_Collapse =>
             S.Border_Collapse := Opt_Border_Collapse.Cleared;
+         when Prop_Z_Index =>
+            S.Z_Index := Opt_Z_Index.Cleared;
       end case;
    end Clear_Property;
 
@@ -3446,6 +3472,12 @@ package body Adi.CSS_Styles is
                if Opt_Border_Collapse.Is_Set (S.Border_Collapse) then
                   Emit (P, First_Part, Intern (S.Border_Collapse.Value));
                elsif Opt_Border_Collapse.Is_None (S.Border_Collapse) then
+                  Wipe (P, First_Part);
+               end if;
+            when Prop_Z_Index =>
+               if Opt_Z_Index.Is_Set (S.Z_Index) then
+                  Emit (P, First_Part, Intern (S.Z_Index.Value));
+               elsif Opt_Z_Index.Is_None (S.Z_Index) then
                   Wipe (P, First_Part);
                end if;
             when Prop_Transition =>

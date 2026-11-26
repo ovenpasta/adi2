@@ -2355,6 +2355,256 @@ procedure Html_View_Test is
       New_Line;
    end Test_Positioning;
 
+   --  Painting order (CSS 2.1 9.9, Appendix E): stacking contexts and
+   --  stack levels, and links found in the order they paint.
+   procedure Test_Stacking is
+      W : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+      Clicked : Unbounded_String;
+
+      procedure On_Link_Click
+        (Self : Adi.Widget.Html_View.Html_View_Handle;
+         Href : String)
+      is
+         pragma Unreferenced (Self);
+      begin
+         Clicked := To_Unbounded_String (Href);
+      end On_Link_Click;
+
+      procedure Load (Markup : String) is
+      begin
+         Adi.Widget.Html_View.Set_HTML
+           (W, "<style>body { font-size: 16px; line-height: 1.0; margin: 0 } p { margin: 0; }</style>"
+               & Markup);
+         Adi.Widget.Build_Items (+W);
+      end Load;
+
+      function At_Text (Needle : String) return Natural is
+         Idx : constant Natural := Find_Text_Item_Index (W, Needle);
+      begin
+         Assert (Idx > 0, Needle & " is drawn");
+         return Idx;
+      end At_Text;
+
+      --  The panel whose background is rgb(R, G, B), 0 for none.
+      function At_Panel (R, G, B : Natural) return Natural is
+      begin
+         for I in 2 .. Adi.Widget.Item_Count (+W) loop
+            declare
+               It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, I);
+            begin
+               if Adi.Widget."=" (It.Kind, Adi.Widget.Panel_Item)
+                 and then It.Has_Style_Override
+                 and then Is_RGB (Ref (It.Style_Override).Background_Color, R, G, B)
+               then
+                  return I;
+               end if;
+            end;
+         end loop;
+         Assert (False, "a panel of rgb(" & R'Image & G'Image & B'Image & ") is drawn");
+         return 0;
+      end At_Panel;
+
+      --  How many panels of rgb(R, G, B) are drawn, and whether every
+      --  one of them is drawn before item Before.
+      function Panels (R, G, B : Natural; Before : Natural := Natural'Last) return Natural is
+         Count : Natural := 0;
+      begin
+         for I in 2 .. Adi.Widget.Item_Count (+W) loop
+            declare
+               It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, I);
+            begin
+               if Adi.Widget."=" (It.Kind, Adi.Widget.Panel_Item)
+                 and then It.Has_Style_Override
+                 and then Is_RGB (Ref (It.Style_Override).Background_Color, R, G, B)
+               then
+                  if I > Before then
+                     return 0;
+                  end if;
+                  Count := Count + 1;
+               end if;
+            end;
+         end loop;
+         return Count;
+      end Panels;
+
+      procedure Below (Lower, Upper : String) is
+      begin
+         Assert (At_Text (Lower) < At_Text (Upper), Lower & " paints below " & Upper);
+      end Below;
+
+      procedure Click (X, Y : Adi.Core.Pixel_Type; Want : String) is
+      begin
+         Clicked := Null_Unbounded_String;
+         Adi.Widget.On_Mouse_Down (+W, X => X, Y => Y, Button => Adi.Core.Left_Button, Clicks => 1);
+         Adi.Widget.On_Mouse_Up (+W, X => X, Y => Y, Button => Adi.Core.Left_Button);
+         Assert (To_String (Clicked) = Want, "the click goes to " & Want & ", not " & To_String (Clicked));
+      end Click;
+   begin
+      Put_Line ("Test: stacking");
+      Adi.Widget.Html_View.Connect_Link_Click (W, On_Link_Click'Unrestricted_Access);
+      Adi.Widget.Set_Geometry
+        (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 900.0));
+
+      --  Negative levels paint beneath the in-flow content of their
+      --  context, blocks' backgrounds included; positive ones above
+      --  everything of level auto or 0.
+      Load ("<div style='background-color: rgb(9, 9, 9)'>blocktext</div>"
+            & "<div style='position: absolute; left: 0; top: 0; width: 100px; height: 40px; "
+            & "z-index: -1; background-color: rgb(1, 2, 3)'>negative</div>");
+      Assert (At_Panel (1, 2, 3) < At_Panel (9, 9, 9),
+              "a negative level paints beneath an in-flow block's background");
+      Below ("negative", "blocktext");
+      Load ("<div style='position: absolute; z-index: 2'>high</div>"
+            & "<div style='position: relative'>auto</div><p>flow</p>");
+      Below ("auto", "high");
+      Below ("flow", "auto");
+
+      --  Positioned boxes of level auto paint after the in-flow content
+      --  and floats, in tree order.
+      Load ("<div style='position: relative'>rel</div><div style='float: left'>flt</div>"
+            & "<p>inflow</p><div style='position: absolute; top: 0'>abs</div>");
+      Below ("flt", "rel");
+      Below ("inflow", "rel");
+      Below ("rel", "abs");
+
+      --  Level 0 makes a context, auto does not: a negative child of
+      --  the first stays inside it, of the second goes beneath.
+      Load ("<p>outside</p><div style='position: relative; z-index: 0; "
+            & "background-color: rgb(10, 20, 30)'><div style='position: absolute; z-index: -1; "
+            & "background-color: rgb(40, 50, 60)'>innerneg</div>in0</div>");
+      Below ("outside", "innerneg");
+      Below ("innerneg", "in0");
+      Assert (At_Panel (10, 20, 30) < At_Panel (40, 50, 60),
+              "a context's own background paints beneath its negative levels");
+      Load ("<p>outside</p><div style='position: relative'>"
+            & "<div style='position: absolute; z-index: -1'>innerneg</div>inauto</div>");
+      Below ("innerneg", "outside");
+      Below ("innerneg", "inauto");
+
+      --  Contexts nest: what one holds cannot interleave with what is
+      --  outside it.
+      Load ("<div style='position: relative; z-index: 1'>"
+            & "<span style='position: relative; z-index: 100'>a100</span></div>"
+            & "<div style='position: relative; z-index: 2'>b2</div>");
+      Below ("a100", "b2");
+      Load ("<div style='position: relative; z-index: 3'>"
+            & "<span style='position: relative; z-index: -100'>a3</span></div>"
+            & "<div style='position: relative; z-index: 2'>b2</div>");
+      Below ("b2", "a3");
+      Load ("<div style='position: relative'>"
+            & "<span style='position: relative; z-index: 100'>c100</span></div>"
+            & "<div style='position: relative; z-index: 2'>d2</div>");
+      Below ("d2", "c100");
+
+      --  Equal levels keep tree order, lowest first otherwise.
+      Load ("<div style='position: absolute; z-index: 5'>five</div>"
+            & "<div style='position: absolute; z-index: 1'>one</div>"
+            & "<div style='position: absolute; z-index: 1'>uno</div>"
+            & "<div style='position: absolute; z-index: -2'>minustwo</div>"
+            & "<div style='position: absolute; z-index: -7'>minusseven</div>");
+      Below ("minusseven", "minustwo");
+      Below ("minustwo", "one");
+      Below ("one", "uno");
+      Below ("uno", "five");
+
+      --  z-index applies to flex and grid items unpositioned, and to no
+      --  other static box.
+      Load ("<div style='display: flex'><div style='z-index: 1'>item1</div><div>item2</div></div>");
+      Below ("item2", "item1");
+      Load ("<div style='display: grid'><div style='z-index: -1'>cellneg</div>"
+            & "<div style='background-color: rgb(7, 7, 7)'>cell2</div></div>");
+      Below ("cellneg", "cell2");
+      Load ("<div style='z-index: 5'>static</div><div style='position: relative'>later</div>"
+            & "<div>flowing</div>");
+      Below ("static", "later");
+      Below ("static", "flowing");
+
+      --  An opacity below 1 makes a context painted as level 0; so does
+      --  position: fixed.
+      Load ("<div style='opacity: 0.5'><div style='position: absolute; z-index: -1'>oneg</div>"
+            & "otext</div><p>later</p>");
+      Below ("later", "otext");
+      Below ("later", "oneg");
+      Below ("oneg", "otext");
+      Load ("<p>flowtext</p><div style='position: fixed; top: 0'>"
+            & "<span style='position: relative; z-index: -1'>fixneg</span>fixtext</div>");
+      Below ("flowtext", "fixneg");
+      Below ("fixneg", "fixtext");
+
+      --  Tree order: an absolute flex child among its relative siblings,
+      --  an ::after after its element's content and before what follows.
+      Load ("<div style='display: flex'><div style='position: relative'>r1</div>"
+            & "<div style='position: absolute; top: 0'>a2</div>"
+            & "<div style='position: relative'>r3</div></div>");
+      Below ("r1", "a2");
+      Below ("a2", "r3");
+      Load ("<style>.g::after { content: 'AFTER'; position: absolute; left: 0; top: 0 }</style>"
+            & "<div class='g' style='position: relative'><span style='position: relative'>kid</span></div>"
+            & "<div style='position: relative'>next</div>");
+      Below ("kid", "AFTER");
+      Below ("AFTER", "next");
+
+      --  An inline context's own background, every fragment of it,
+      --  paints beneath its negative levels.
+      Load ("<p><span style='position: relative; z-index: 0; background-color: rgb(1, 2, 3)'>"
+            & "first<br>x<b style='position: relative; z-index: -1; background-color: rgb(4, 5, 6)'>"
+            & "neg</b> last</span></p>");
+      Assert (Panels (1, 2, 3, Before => At_Panel (4, 5, 6)) = 2,
+              "both fragments of an inline context's background paint beneath its negative level");
+      Below ("neg", "first");
+      Below ("neg", "last");
+
+      --  A flex or grid container's items paint in order-modified
+      --  document order, at equal levels too.
+      Load ("<div style='display: flex'><div style='position: relative; order: 2'>AAA</div>"
+            & "<div style='position: relative; order: 1'>BBB</div></div>");
+      Below ("BBB", "AAA");
+      Load ("<div style='display: flex'><div style='z-index: 1; order: 2'>CCC</div>"
+            & "<div style='z-index: 1; order: 1'>DDD</div><div style='z-index: 1'>EEE</div></div>");
+      Below ("EEE", "DDD");
+      Below ("DDD", "CCC");
+      Load ("<div style='display: grid'><div style='order: 1'><span style='position: relative'>"
+            & "inner</span></div><div style='position: relative'>outer</div></div>");
+      Below ("outer", "inner");
+
+      --  An outer box's fragments kept on a reordered line while an
+      --  inner positioned box closes paint with the outer box, beneath
+      --  the inner one.
+      Load ("<p dir='rtl'>XYZ <span style='background-color: rgb(7, 8, 9)'>abc "
+            & "<b style='position: relative; padding: 0 6px; background-color: rgb(1, 1, 1)'></b>"
+            & " &#1488;&#1489;&#1490;</span> def</p>");
+      Assert (Panels (7, 8, 9) >= 2, "the outer box keeps fragments at two levels:"
+              & Panels (7, 8, 9)'Image);
+      Assert (Panels (7, 8, 9, Before => At_Panel (1, 1, 1)) = Panels (7, 8, 9),
+              "every fragment of the outer box paints beneath the inner positioned box");
+
+      --  A clip reaches a layer however it is ordered.
+      Load ("<div style='position: relative; overflow: hidden; height: 20px'>"
+            & "<div style='position: relative; z-index: 4; height: 200px'>clipped</div></div>"
+            & "<p>below</p>");
+      Below ("below", "clipped");
+      Assert (Adi.Widget.Get_Item (+W, At_Text ("clipped")).Has_Clip,
+              "a raised layer keeps its clip");
+
+      --  The link painted on top takes the click: by level, not tree
+      --  order; an in-flow link over a negative one.
+      Load ("<a href='#top' style='position: absolute; left: 0; top: 0; z-index: 2'>TOPTOPTOP</a>"
+            & "<a href='#under' style='position: absolute; left: 0; top: 0; z-index: 1'>UNDERUNDER</a>");
+      Click (5.0, 8.0, "#top");
+      Load ("<p><a href='#flow'>flowlink</a></p>"
+            & "<a href='#neg' style='position: absolute; left: 0; top: 0; z-index: -1'>NEGNEGNEG</a>");
+      Click (5.0, 8.0, "#flow");
+      Load ("<div style='position: relative; z-index: 1'><a href='#ctx' style='position: relative; "
+            & "z-index: 50'>CTXCTXCTX</a></div>"
+            & "<div style='position: absolute; left: 0; top: 0; z-index: 2'><a href='#cover'>COVERCOVER</a></div>");
+      Click (5.0, 8.0, "#cover");
+      Load ("<a href='#rel' style='position: relative'>RELRELREL</a>"
+            & "<a href='#flowafter' style='display: block; margin-top: -16px'>FLOWFLOWFLOW</a>");
+      Click (5.0, 8.0, "#rel");
+      New_Line;
+   end Test_Stacking;
+
    --  overflow: hidden clips a block's content to its padding box, per
    --  item, and keeps hidden links from taking clicks.
    procedure Test_Overflow_Clip is
@@ -7244,6 +7494,7 @@ begin
    Test_Inline_Boxes;
    Test_Atomic_Inlines;
    Test_Positioning;
+   Test_Stacking;
    Test_Overflow_Clip;
    Test_Vertical_Align;
    Test_Tables;

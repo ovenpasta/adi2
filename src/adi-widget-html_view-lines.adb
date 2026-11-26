@@ -1619,6 +1619,7 @@ package body Adi.Widget.Html_View.Lines is
             Result.Items.Append (Make_Panel (Any_Part, (0.0, 0.0, 0.0, 0.0), 0));
             B.Slot := Natural (Result.Items.Last_Index);
             B.Slot_Level := Level;
+            Note_Box_Item (C, B, B.Slot);
          elsif B.Drawn and then Level >= 0 and then B.Line_Box /= 0
            and then B.Slot_Level /= Level
            and then Natural (Flow.Line_Slots.Length) < Max_Bidi_Line_Slots
@@ -1627,6 +1628,7 @@ package body Adi.Widget.Html_View.Lines is
             Flow.Line_Slots.Append
               (Line_Slot'(Owner => B.Line_Box, Slot => Natural (Result.Items.Last_Index)));
             B.Slot_Level := Level;
+            Note_Box_Item (C, B, Natural (Result.Items.Last_Index));
          end if;
       end loop;
    end Reserve_Box_Slots;

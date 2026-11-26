@@ -3,7 +3,9 @@
 
 pragma Ada_2022;
 
+with Ada.Containers.Generic_Array_Sort;
 with Ada.Containers.Hashed_Sets;
+with Ada.Containers.Ordered_Maps;
 with Ada.Containers.Ordered_Sets;
 with Ada.Finalization;
 with Ada.Strings.Unbounded.Hash;
@@ -214,6 +216,10 @@ private package Adi.Widget.Html_View.Layout_Types is
       Shift       : Natural := 0;
       --  vertical-align: top or bottom put it against the line's edge.
       Align       : Vertical_Align_Value := VA_Baseline;
+      --  The layer open around it, which paints its fragments, and
+      --  whether that layer is its own element's.
+      Layer       : Natural := 0;
+      Own_Layer   : Boolean := False;
       --  Reordered lines (Flow_State.Bidi_Block): its margins; its
       --  parent's direction is rtl, so its right edges are its start
       --  ones; its entry in Flow_State.Line_Boxes, 0 while it has none
@@ -472,9 +478,10 @@ private package Adi.Widget.Html_View.Layout_Types is
       Static_X     : Pixel_Type := 0.0;
       Static_Y     : Pixel_Type := 0.0;
       Block        : Natural := 0;
-      --  The a element it is in, or 0.
       --  The a element whose content is being laid out, or 0.
       Link_Node    : Natural := 0;
+      --  Its entry in Layers, made where the flow met it.
+      Layer        : Natural := 0;
    end record;
 
    package Absolute_Vectors is new Ada.Containers.Vectors
@@ -504,6 +511,59 @@ private package Adi.Widget.Html_View.Layout_Types is
 
    package Item_Range_Vectors is new Ada.Containers.Vectors
      (Index_Type => Positive, Element_Type => Item_Range);
+
+   --  An element painted apart from the content around it (CSS 2.1
+   --  Appendix E): a positioned box, or one making a stacking context.
+   type Paint_Layer is record
+      Element : Positive := 1;
+      --  The layer open around it where the flow met it, 0 for the
+      --  document.
+      Parent  : Natural := 0;
+      --  Its items and links, layers inside it among them; none while
+      --  Last < First.
+      First_Item, Last_Item : Natural := 0;
+      First_Link, Last_Link : Natural := 0;
+      --  Its stack level, 0 for auto, and whether it makes a stacking
+      --  context.
+      Level   : Integer := 0;
+      Context : Boolean := False;
+   end record;
+
+   package Paint_Layer_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Paint_Layer);
+
+   --  An item painted by a layer other than the one whose range it is
+   --  in: Layer's own background (Background), which paints beneath
+   --  its negative levels, or a fragment of an inline box of an outer
+   --  layer kept while an inner one was open. Layer 0 is the document.
+   type Owned_Item is record
+      Item       : Positive := 1;
+      Layer      : Natural := 0;
+      Background : Boolean := False;
+   end record;
+
+   package Owned_Item_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Owned_Item);
+
+   --  The order (CSS Flexbox 5.4) of the flex and grid items whose order
+   --  is not 0, by element.
+   package Item_Order_Maps is new Ada.Containers.Ordered_Maps
+     (Key_Type => Positive, Element_Type => Integer);
+
+   --  A layer sorted by Major, then Minor.
+   type Paint_Key is record
+      Major : Integer := 0;
+      Minor : Natural := 0;
+      Layer : Natural := 0;
+   end record;
+
+   function "<" (L, R : Paint_Key) return Boolean is
+     (L.Major < R.Major or else (L.Major = R.Major and then L.Minor < R.Minor));
+
+   type Paint_Key_Array is array (Positive range <>) of Paint_Key;
+   package Heap_Paint_Keys is new Adi.Heap_Arrays (Paint_Key, Paint_Key_Array, (others => <>));
+   procedure Sort_Paint_Keys is new Ada.Containers.Generic_Array_Sort
+     (Positive, Paint_Key, Paint_Key_Array);
 
    --  A relatively positioned element's items and links, moved by its
    --  offset once the layout is done; and the sum of the offsets open
@@ -559,7 +619,8 @@ private package Adi.Widget.Html_View.Layout_Types is
    --  What a trial undoes: how long what layout makes was before it,
    --  and the list contexts open.
    type Trial_Marks is record
-      Items, Links, Absolutes, Floats, Atomics, Shifts, Clips, Masks : Ada.Containers.Count_Type := 0;
+      Items, Links, Absolutes, Floats, Atomics, Shifts, Clips, Masks, Layers, Owned :
+        Ada.Containers.Count_Type := 0;
       Lists    : List_Context_Vectors.Vector;
    end record;
 
@@ -760,6 +821,9 @@ private package Adi.Widget.Html_View.Layout_Types is
       Link_Href       : Unbounded_String;
       Outer_Link_Node : Natural := 0;
       Rel_Shift       : Natural := 0;
+      --  Its entry in Layers, 0 for none, and the layer open around it.
+      Layer           : Natural := 0;
+      Outer_Layer     : Natural := 0;
       Step            : Element_Step := Step_Done;
       --  A box: laid out as a block, or inline.
       Block_Flow        : Boolean := False;
@@ -890,9 +954,14 @@ private package Adi.Widget.Html_View.Layout_Types is
       --  Each atomic inline's content, its panel first: its floats paint
       --  with it.
       Atomic_Ranges         : Item_Range_Vectors.Vector;
-      --  The items each absolute added, laid out after the flow: the
-      --  floats inside one paint above the rest of it.
-      Absolute_Ranges       : Item_Range_Vectors.Vector;
+      --  The elements painted apart, in the order the layout met them;
+      --  the innermost open around the flow, or 0; and the absolute
+      --  being laid out, whose entry its own Begin_Element takes up.
+      Layers                : Paint_Layer_Vectors.Vector;
+      Open_Layer            : Natural := 0;
+      Absolute_Layer        : Natural := 0;
+      Owned                 : Owned_Item_Vectors.Vector;
+      Item_Orders           : Item_Order_Maps.Map;
       --  The table whose widest content is being measured, whose
       --  captions that measure passes over; 0 for none.
       Captionless           : Natural := 0;
@@ -985,5 +1054,9 @@ private package Adi.Widget.Html_View.Layout_Types is
    end record;
 
    overriding procedure Finalize (H : in out Context_Holder);
+
+   --  Item, kept for a fragment of B, noted as painted by B's layer when
+   --  that is B's own element's or not the layer open now.
+   procedure Note_Box_Item (C : in out Layout_Context; B : Inline_Box; Item : Positive);
 
 end Adi.Widget.Html_View.Layout_Types;

@@ -625,6 +625,8 @@ package body Adi.Widget.Html_View.Layout_Items is
       M.Shifts := Shifts.Length;
       M.Clips := Clips.Length;
       M.Masks := Masked.Length;
+      M.Layers := C.Layers.Length;
+      M.Owned := C.Owned.Length;
    end Mark_Trial;
 
    procedure Undo_Trial
@@ -651,6 +653,8 @@ package body Adi.Widget.Html_View.Layout_Items is
       Shifts.Set_Length (M.Shifts);
       Clips.Set_Length (M.Clips);
       Masked.Set_Length (M.Masks);
+      C.Layers.Set_Length (M.Layers);
+      C.Owned.Set_Length (M.Owned);
       R.Placeable := List_Context_Vectors."=" (List_Stack, M.Lists);
       List_Stack := M.Lists;
       --  The key was not kept when the trial opened, and the trials
@@ -904,6 +908,9 @@ package body Adi.Widget.Html_View.Layout_Items is
             Extent : Pixel_Type;
          begin
             Know_Item (C, Src, Items (I).Style);
+            if Src.Element > 0 and then Items (I).Style.Order /= 0 then
+               C.Item_Orders.Include (Src.Element, Integer (Items (I).Style.Order));
+            end if;
             Lay_Out_Item
               (C, Parent, Src, Style, Link, Boxes (I), Items (I).Flow_Margin,
                Pct_Base, Normal_Sizing, Bottom, Extent, Stand_In => True);

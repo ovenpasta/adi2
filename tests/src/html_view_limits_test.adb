@@ -2,6 +2,7 @@ pragma Ada_2022;
 
 with Ada.Calendar;
 
+with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ada.Text_IO; use Ada.Text_IO;
 with Adi.Core;
@@ -658,6 +659,91 @@ procedure Html_View_Limits_Test is
       New_Line;
    end Test_Nested_Measurement;
 
+   --  Tens of thousands of floats in one context, on either side, in
+   --  rows, beside text and beside blocks and atomic inlines of their
+   --  own, and below many of no width: placing each, and finding the
+   --  room of each line, takes steps growing with the square of the
+   --  logarithm of their number, and the layout's work stays within
+   --  Per_Node for each node.
+   procedure Test_Many_Floats is
+      W : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+
+      function Log_2 (N : Positive) return Natural is
+         L : Natural := 0;
+      begin
+         while 2 ** L < N loop
+            L := L + 1;
+         end loop;
+         return L;
+      end Log_2;
+
+      procedure Count (What : String; Page : Unbounded_String; Per_Node : Positive := 8) is
+      begin
+         Adi.Widget.Html_View.Set_HTML (W, To_String (Page));
+         Adi.Widget.Build_Items (+W);
+         Assert (Adi.Widget.Html_View.Testing.Document_Item_Count (W) > 1, What & " lays out");
+         declare
+            S : constant Adi.Widget.Html_View.Html_Statistics := Adi.Widget.Html_View.Statistics (W);
+         begin
+            Put_Line ("  " & What & ":" & S.Float_Steps'Image & " float steps");
+            Assert (S.Float_Steps <= 4 * (Log_2 (S.Nodes) + 1) ** 2 * S.Nodes,
+                    What & ":" & S.Float_Steps'Image & " float steps for" & S.Nodes'Image & " nodes");
+            Assert (not S.Work_Cut and then S.Layout_Work <= Per_Node * S.Nodes,
+                    What & ":" & S.Layout_Work'Image & " work for" & S.Nodes'Image & " nodes");
+         end;
+      end Count;
+
+      function Img (N : Integer) return String is
+        (Ada.Strings.Fixed.Trim (N'Image, Ada.Strings.Left));
+
+      --  A float on Side of a width and height that vary with I.
+      function Float_Box (Side : String; I : Natural) return String is
+        ("<div style='float: " & Side & "; width: " & Img (7 + I mod 13) & "px; height: "
+         & Img (5 + I mod 17) & "px'></div>");
+
+      Page : Unbounded_String;
+   begin
+      Put_Line ("Test: many floats");
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
+      Count ("40,000 left floats of no height",
+            40_000 * To_Unbounded_String ("<div style='float: left; width: 10px'></div>"));
+      for I in 1 .. 40_000 loop
+         Append (Page, Float_Box ("right", I));
+      end loop;
+      Count ("40,000 right floats in rows", Page);
+      Page := Null_Unbounded_String;
+      for I in 1 .. 40_000 loop
+         Append (Page, Float_Box ((if I mod 3 = 0 then "right" else "left"), I));
+      end loop;
+      Count ("40,000 floats on both sides", Page);
+      Page := Null_Unbounded_String;
+      for I in 1 .. 20_000 loop
+         Append (Page, Float_Box ((if I mod 5 = 0 then "right" else "left"), I) & "word" & Img (I) & " ");
+      end loop;
+      Count ("20,000 floats with text beside them", Page);
+      Count ("10,000 lines, each beside the tall floats of no width of the lines above",
+            10_000 * To_Unbounded_String
+              ("x<div style='float: left; height: 99999px'></div>"
+               & "<div style='float: left; height: 1px'></div><br>"));
+      Page := Null_Unbounded_String;
+      for I in 1 .. 10_000 loop
+         Append (Page, Float_Box ("left", I));
+      end loop;
+      for I in 1 .. 10_000 loop
+         Append (Page, "<div style='overflow: hidden'>x</div><span style='display: inline-block'>y</span>");
+      end loop;
+      Count ("10,000 floats, then as many blocks and atomic inlines of their own", Page);
+      Page := Null_Unbounded_String;
+      for I in 1 .. 8_000 loop
+         Append (Page, "<div style='float: left; width: 0; height:" & Integer'Image (100_000 - I)
+                 & "px'></div><div style='float: left; width: 0; height: 1px'></div>");
+      end loop;
+      Append (Page, "<div style='float: left; width: 601px; height: 5px'></div>");
+      Count ("a float wider than the context below 16,000 of no width", Page);
+      New_Line;
+   end Test_Many_Floats;
+
    --  Floats with percentage margins, each holding a paragraph: every
    --  float is measured again inside each measurement around it, as its
    --  margin changes with the width it is measured in. The layout stops
@@ -789,6 +875,7 @@ begin
    Test_Glued_Content;
    Test_Many_Layers;
    Test_Nested_Measurement;
+   Test_Many_Floats;
    Test_Work_Budget;
    Test_Work_Cut_Only_When_Cut;
    Finish;

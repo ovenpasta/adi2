@@ -38,6 +38,11 @@ package body Adi.Widget.Html_View.Layout_Items is
       Pct_Base : Pixel_Type)
      with No_Inline;
 
+   --  The flow around an item kept on the heap, its floats moved there
+   --  rather than copied.
+   function Saved_Flow (C : in out Layout_Context) return Flow_State_Access
+     with No_Inline;
+
    --  Starts the flow of its own an item is laid out in, from Outer,
    --  the flow around it.
    procedure Open_Item_Flow
@@ -53,10 +58,11 @@ package body Adi.Widget.Html_View.Layout_Items is
    procedure Lay_Out_Held_Run (C : in out Layout_Context; Src : Item_Source; Link : String)
      with No_Inline;
 
-   --  Ends an item's flow: where it ended, and the flow around it back.
+   --  Ends an item's flow: where it ended, and the flow around it back,
+   --  its floats moved out of Outer.
    procedure Close_Item_Flow
      (C      : in out Layout_Context;
-      Outer  : Flow_State;
+      Outer  : in out Flow_State;
       Bottom : out Pixel_Type;
       Extent : out Pixel_Type)
      with No_Inline;
@@ -408,14 +414,29 @@ package body Adi.Widget.Html_View.Layout_Items is
       end loop;
    end Lay_Out_Held_Run;
 
+   function Saved_Flow (C : in out Layout_Context) return Flow_State_Access is
+      Floats : Adi.HTML_Floats.Float_Area;
+      Outer  : Flow_State_Access;
+   begin
+      Adi.HTML_Floats.Move (Floats, C.Flow.Floats);
+      Outer := new Flow_State'(C.Flow);
+      Adi.HTML_Floats.Move (Outer.Floats, Floats);
+      return Outer;
+   exception
+      when others =>
+         Adi.HTML_Floats.Move (C.Flow.Floats, Floats);
+         raise;
+   end Saved_Flow;
+
    procedure Close_Item_Flow
      (C      : in out Layout_Context;
-      Outer  : Flow_State;
+      Outer  : in out Flow_State;
       Bottom : out Pixel_Type;
       Extent : out Pixel_Type)
    is
       Flow : Flow_State renames C.Flow;
       Pending_Space : Boolean renames C.Flow.Pending_Space;
+      Floats : Adi.HTML_Floats.Float_Area;
    begin
       --  Text, or an image, left on an unfinished line.
       if Has_Line_Content (C) or else Pending_Space then
@@ -429,7 +450,9 @@ package body Adi.Widget.Html_View.Layout_Items is
       C.Item_Stood := False;
       C.Item_First_Base := Flow.First_Base;
       C.Item_Last_Base := Flow.Last_Base;
+      Adi.HTML_Floats.Move (Floats, Outer.Floats);
       Flow := Outer;
+      Adi.HTML_Floats.Move (Flow.Floats, Floats);
    end Close_Item_Flow;
 
    procedure Lay_Out_Item
@@ -446,7 +469,6 @@ package body Adi.Widget.Html_View.Layout_Items is
       Extent       : out Pixel_Type;
       Stand_In     : Boolean := False)
    is
-      Flow : Flow_State renames C.Flow;
       Outer : Flow_State_Access;
    begin
       if Stand_In
@@ -456,7 +478,7 @@ package body Adi.Widget.Html_View.Layout_Items is
       then
          return;
       end if;
-      Outer := new Flow_State'(Flow);
+      Outer := Saved_Flow (C);
       Open_Item_Flow (C, Outer.all, Box, Margin, Pct_Base, Sizing);
 
       if Src.Element > 0 then
@@ -511,8 +533,17 @@ package body Adi.Widget.Html_View.Layout_Items is
    end Add_Work;
 
    function Count_Work (C : in out Layout_Context; Index : Positive) return Boolean is
+      Self    : Html_View renames C.View.all;
+      Counted : constant Natural := Self.Float_Steps - Self.Float_Steps mod Work_Float_Steps;
    begin
-      Add_Work (C, Node_Work (C.View.all, Index));
+      if Counted > 0 then
+         Add_Work (C, Counted / Work_Float_Steps);
+         Self.Stats.Float_Steps :=
+           (if Self.Stats.Float_Steps <= Natural'Last - Counted
+            then Self.Stats.Float_Steps + Counted else Natural'Last);
+         Self.Float_Steps := Self.Float_Steps - Counted;
+      end if;
+      Add_Work (C, Node_Work (Self, Index));
       if Work_Out (C) and then C.Open_Trial /= null then
          C.View.all.Stats.Work_Cut := True;
          return True;

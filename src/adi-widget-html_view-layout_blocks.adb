@@ -587,7 +587,8 @@ package body Adi.Widget.Html_View.Layout_Blocks is
          Adi.HTML_Floats.Free_Range
            (Flow.Floats,
             Y + Pending_With (C, Margin_Edges.Top), 1.0,
-            E.Prev_Block_Left, E.Prev_Block_Right, Outer_Left, Outer_Right);
+            E.Prev_Block_Left, E.Prev_Block_Right, Outer_Left, Outer_Right,
+            C.View.all.Float_Steps);
          Outer_Right := Pixel_Type'Max (Outer_Left, Outer_Right);
       end if;
 
@@ -710,7 +711,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
                     (Flow.Floats,
                      Box_W + Given_Margins.Left + Given_Margins.Right, 1.0,
                      Top, E.Prev_Block_Left, E.Prev_Block_Right,
-                     Fit_Y, Outer_Left, Outer_Right);
+                     Fit_Y, Outer_Left, Outer_Right, C.View.all.Float_Steps);
                   Outer_Right := Pixel_Type'Max (Outer_Left, Outer_Right);
                   if Fit_Y > Top then
                      Flush_Pending_Margin (C);
@@ -942,8 +943,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       end if;
 
       if E.New_Context then
-         E.Outer_Floats := Flow.Floats;
-         Adi.HTML_Floats.Reset (Flow.Floats);
+         Adi.HTML_Floats.Move (E.Outer_Floats, Flow.Floats);
       end if;
    end Place_Block;
 
@@ -1019,7 +1019,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
          end;
       end if;
       if E.New_Context then
-         Flow.Floats := E.Outer_Floats;
+         Adi.HTML_Floats.Move (Flow.Floats, E.Outer_Floats);
       end if;
 
       --  A declared height or a height limit closes the
@@ -1653,7 +1653,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
          Box := Adi.HTML_Floats.Place
            (Flow.Floats, Side,
             W + M.Left + M.Right, H + M.Top + M.Bottom, Top,
-            Block_Left, Block_Right);
+            Block_Left, Block_Right, C.View.all.Float_Steps);
       end;
 
       Lay_Out_Item

@@ -203,7 +203,8 @@ package body Adi.Widget.Html_View.Lines is
          Stop := Block_Right;
       else
          Adi.HTML_Floats.Free_Range
-           (Flow.Floats, Line_Top (C), Current_Line_H, Block_Left, Block_Right, Start, Stop);
+           (Flow.Floats, Line_Top (C), Current_Line_H, Block_Left, Block_Right, Start, Stop,
+            C.View.all.Float_Steps);
       end if;
    end Line_Range;
 
@@ -253,7 +254,7 @@ package body Adi.Widget.Html_View.Lines is
       end if;
       Adi.HTML_Floats.Fit
         (Flow.Floats, Need + (X - Old_Start), Pixel_Type'Max (Height, Current_Line_H), Line_Top (C),
-         Block_Left, Block_Right, New_Y, Start, Stop);
+         Block_Left, Block_Right, New_Y, Start, Stop, C.View.all.Float_Steps);
       if New_Y > Line_Top (C) then
          Y := New_Y - Pending_Margin (C);
          declare
@@ -2365,7 +2366,7 @@ package body Adi.Widget.Html_View.Lines is
          begin
             Adi.HTML_Floats.Fit
               (Flow.Floats, Width + Margins.Left + Margins.Right, Height, Y,
-               Flow.Block_Left, Flow.Block_Right, Top, Left, Right);
+               Flow.Block_Left, Flow.Block_Right, Top, Left, Right, C.View.all.Float_Steps);
             Y := Pixel_Type'Max (Y, Top);
          end;
       end if;

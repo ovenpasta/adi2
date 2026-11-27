@@ -130,8 +130,9 @@ package Adi.Widget.Html_View is
 
    --  Work one layout does: a node laid out counts one, a text node one
    --  more for each Work_Text_Bytes of its text, those laid out to
-   --  measure content among them, and a measurement standing for laying
-   --  an item out one. A layout may do Layout_Work_Factor
+   --  measure content among them, a measurement standing for laying
+   --  an item out one, and the float queries one for each
+   --  Work_Float_Steps of their steps. A layout may do Layout_Work_Factor
    --  times the work of laying each node out once, and Min_Layout_Work
    --  at least. Past it, measuring stops: a measurement under way lays
    --  out nothing more and a later one nothing at all, so content not
@@ -140,6 +141,7 @@ package Adi.Widget.Html_View is
    --  for the next.
    Layout_Work_Factor : constant := 32;
    Work_Text_Bytes    : constant := 64;
+   Work_Float_Steps   : constant := 1024;
    Min_Layout_Work    : constant := 2 ** 16;
    --  Measurements a view keeps for later ones and later layouts: past
    --  it, a new one is not kept.
@@ -238,6 +240,9 @@ package Adi.Widget.Html_View is
       --  measurement short for want of work (Layout_Work_Factor).
       Layout_Work  : Natural := 0;
       Work_Cut     : Boolean := False;
+      --  In the last layout: the steps its float queries took
+      --  (Adi.HTML_Floats), each Work_Float_Steps of them one work.
+      Float_Steps  : Natural := 0;
       --  In the last layout: blocks whose lines were reordered for bidi,
       --  blocks past Max_Bidi_Block_Characters laid out unreordered, and
       --  box fragments not drawn past Max_Bidi_Line_Slots.
@@ -867,6 +872,9 @@ private
 
       Layout_Passes : Pass_Count := 0;
       Stats         : Html_Statistics;
+      --  Steps the layout's float queries took that it has not yet
+      --  counted as work (Work_Float_Steps).
+      Float_Steps   : Natural := 0;
    end record;
 
    type Html_View_Handle is record

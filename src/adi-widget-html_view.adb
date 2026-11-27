@@ -144,6 +144,8 @@ package body Adi.Widget.Html_View is
       Self.Stats.Bidi_Undrawn := 0;
       Self.Stats.Layout_Work := 0;
       Self.Stats.Work_Cut := False;
+      Self.Stats.Float_Steps := 0;
+      Self.Float_Steps := 0;
       C.Work_Limit := Layout_Items.Work_Limit (Self);
       Result.Items.Clear;
       Result.Links.Clear;
@@ -299,6 +301,10 @@ package body Adi.Widget.Html_View is
       --  Reached only when the widget had somewhere to lay out. An early
       --  return leaves the previous metrics standing, as before.
       Result.Sized := True;
+      Self.Stats.Float_Steps :=
+        (if Self.Stats.Float_Steps <= Natural'Last - Self.Float_Steps
+         then Self.Stats.Float_Steps + Self.Float_Steps else Natural'Last);
+      Self.Float_Steps := 0;
    end Layout_Document;
    procedure Emit_Items (Self : in out Html_View; L : Document_Layout) is
       Main_Style : Resolved_Style renames

@@ -32,8 +32,9 @@ package Grid_Tracks_Styles is
      Style_Of
         .Display (Grid)
         .Grid_Columns (Grid_Columns_Value (3))
-        .Grid_Columns ((Count => 3, Tracks => [1 => (Track_Fr, 1.0, others => <>), 2 => (Track_Fr, 2.0, others => <>), 3 => (Track_Fr, 1.0, others => <>), others => <>]))
+        .Grid_Columns ((Count => 3, Names => No_Line_Names, Tracks => [1 => (Track_Fr, 1.0, others => <>), 2 => (Track_Fr, 2.0, others => <>), 3 => (Track_Fr, 1.0, others => <>), others => <>]))
         .Grid_Rows (Grid_Rows_Value (3))
+        .Grid_Rows (No_Line_Names)
      .Build;
 
    --  Part styles bundle for tag 'box'
@@ -49,6 +50,7 @@ package Grid_Tracks_Styles is
         .Grid_Columns (Grid_Columns_Value (0))
         .Grid_Columns (Default_Grid_Track_List)
         .Grid_Rows (Grid_Rows_Value (0))
+        .Grid_Rows (No_Line_Names)
      .Build;
 
    --  Part styles bundle for class 'plain'
@@ -62,7 +64,7 @@ package Grid_Tracks_Styles is
    Wide_Class_Widget : constant Widget_Style :=
      Style_Of
         .Grid_Columns (Grid_Columns_Value (2))
-        .Grid_Columns ((Count => 2, Tracks => [1 => (Track_Px, 120.0, others => <>), 2 => (Track_Fr, 1.0, others => <>), others => <>]))
+        .Grid_Columns ((Count => 2, Names => No_Line_Names, Tracks => [1 => (Track_Px, 120.0, others => <>), 2 => (Track_Fr, 1.0, others => <>), others => <>]))
      .Build;
 
    --  Part styles bundle for class 'wide'
@@ -90,7 +92,7 @@ package Grid_Tracks_Styles is
    List_After_None_Class_Widget : constant Widget_Style :=
      Style_Of
         .Grid_Columns (Grid_Columns_Value (2))
-        .Grid_Columns ((Count => 2, Tracks => [1 => (Track_Px, 60.0, others => <>), 2 => (Track_Px, 40.0, others => <>), others => <>]))
+        .Grid_Columns ((Count => 2, Names => No_Line_Names, Tracks => [1 => (Track_Px, 60.0, others => <>), 2 => (Track_Px, 40.0, others => <>), others => <>]))
      .Build;
 
    --  Part styles bundle for class 'list-after-none'
@@ -124,6 +126,42 @@ package Grid_Tracks_Styles is
    Bad_Tracks_Class_Part_Styles : constant Part_Style_Array :=
      [
       Main_Part => (Style => Bad_Tracks_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
+   --  Style for class 'named'
+   Named_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Grid_Columns (Grid_Columns_Value (3))
+        .Grid_Columns ((Count => 3, Names => Line_Names ("1 full-start/2 content-start/3 content-end/4 full-end"), Tracks => [1 => (Track_Fr, 1.0, Min_Rem, 1.0), 2 => (Track_Fr, 2.0, others => <>), 3 => (Track_Fr, 1.0, others => <>), others => <>]))
+        .Grid_Rows (Grid_Rows_Value (1))
+        .Grid_Rows (Line_Names ("1 top/2 bottom"))
+        .Grid_Line (Column_Start_Line, Grid_Line (Name => "content"))
+        .Grid_Line (Column_End_Line, Grid_Line (Name => "content"))
+        .Grid_Row_Span (Grid_Row_Span_Value (2))
+        .Grid_Line (Row_Start_Line, Grid_Line (Name => "top"))
+        .Grid_Line (Row_End_Line, Grid_Line (Number => 2, Span => True))
+     .Build;
+
+   --  Part styles bundle for class 'named'
+   Named_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => Named_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
+   --  Style for class 'named-row'
+   Named_Row_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Grid_Row (Grid_Row_Value (3))
+        .Grid_Line (Row_Start_Line, Grid_Line (Number => 3))
+        .Grid_Line (Row_End_Line, Auto_Grid_Line)
+     .Build;
+
+   --  Part styles bundle for class 'named-row'
+   Named_Row_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => Named_Row_Class_Widget, Enabled => True),
       others => <>
    ];
 

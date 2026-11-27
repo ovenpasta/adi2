@@ -643,7 +643,7 @@ class PropertyPackageMissing(Exception):
 
 #  A CSS <number> (CSS Syntax 3 §4.3.12), as Adi.CSS_Parser's
 #  Parse_Number reads it: `.5` and `1e3`, not `5.`, `1_0`, `inf` or `nan`.
-CSS_NUMBER = r'[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?'
+CSS_NUMBER = r'[+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?'
 
 
 def parse_css_number(text: str) -> Optional[float]:
@@ -824,6 +824,193 @@ def _ada_int(text: str) -> int:
     return v if v <= 2**31 - 1 else 0
 
 
+#  Adi.Grid_Lines' limits.
+GRID_MAX_NAME_LENGTH = 64
+GRID_MAX_NAMES_PER_LINE = 8
+GRID_MAX_TEMPLATE_NAMES = 48
+GRID_MAX_NAMED_LINE = 65_537
+
+_GRID_RESERVED_NAMES = {"span", "auto", "initial", "inherit", "unset",
+                        "default", "revert", "revert-layer"}
+
+_CSS_SPACE = " \t\n\r\f"
+
+
+def _ascii_lower(text: str) -> str:
+    """Lower case as Ada's To_Lower does it on the ASCII letters, so the
+    lowered text keeps the indices of the text as written."""
+    return "".join(c.lower() if c.isascii() else c for c in text)
+
+
+def _is_name_start(c: str) -> bool:
+    return c.isascii() and (c.isalpha() or c == "_") or ord(c) >= 128
+
+
+def is_grid_line_name(text: str) -> bool:
+    """A <custom-ident> a grid line or placement can name, as
+    Adi.Grid_Lines.Is_Name reads it."""
+    if not text or len(text.encode("utf-8")) > GRID_MAX_NAME_LENGTH:
+        return False
+    if not all(_is_name_start(c) or c in "0123456789-" for c in text):
+        return False
+    if text[0] == "-":
+        if len(text) < 2 or not (text[1] == "-" or _is_name_start(text[1])):
+            return False
+    elif not _is_name_start(text[0]):
+        return False
+    return _ascii_lower(text) not in _GRID_RESERVED_NAMES
+
+
+class _LineNames:
+    """A track list's names in Adi.Grid_Lines' normal form, gathered in
+    line order as Adi.Grid_Lines.Name_Builder gathers them."""
+
+    def __init__(self) -> None:
+        self.groups: list[tuple[int, list[str]]] = []
+        self.total = 0
+        self.ok = True
+
+    def add(self, line: int, name: str) -> None:
+        if not self.ok:
+            return
+        last = self.groups[-1][0] if self.groups else 0
+        if line > GRID_MAX_NAMED_LINE or line < last:
+            self.ok = False
+            return
+        if line == last:
+            group = self.groups[-1][1]
+            if name not in group:
+                group.append(name)
+                self.total += 1
+        else:
+            self.groups.append((line, [name]))
+            self.total += 1
+        if (len(self.groups[-1][1]) > GRID_MAX_NAMES_PER_LINE
+                or self.total > GRID_MAX_TEMPLATE_NAMES):
+            self.ok = False
+
+    def normal_form(self) -> str:
+        return "/".join(f"{line} " + " ".join(names) for line, names in self.groups)
+
+
+def parse_grid_track_list(
+    value: str,
+) -> Optional[tuple[int, Optional[list[tuple]], str]]:
+    """A grid-template-* value as (count, specs, names): parse_grid_tracks'
+    two, and the names its lines carry in Adi.Grid_Lines' normal form
+    ("" for none). Line names come in brackets before, between and
+    after sizes, inside repeat() too; repeat() takes a track list.
+    Adi.CSS_Parser.Parse_Grid_Tracks reads the same grammar."""
+    src = value.strip(" \t\n\r")
+    v = _ascii_lower(src)
+    if not v or v == "none":
+        return None
+
+    count = 0
+    specs: list[tuple] = []
+    names = _LineNames()
+    natural_last = 2**31 - 1
+
+    def append(spec) -> None:
+        nonlocal count
+        if len(specs) < MAX_GRID_TRACKS:
+            specs.append(spec)
+        count = min(natural_last, count + 1)
+
+    def read_names(first: int, last: int) -> bool:
+        if count >= GRID_MAX_NAMED_LINE:
+            return False
+        for word in re.split(r"[ \t\n\r\f]+", src[first:last]):
+            if not word:
+                continue
+            if not is_grid_line_name(word):
+                return False
+            names.add(count + 1, word)
+        return names.ok
+
+    def read_repeat(token: str, at: int) -> bool:
+        """repeat(N, list), token the whole of it, from v[at]."""
+        nonlocal count
+        comma = token.find(",", 7, len(token) - 1)
+        if comma < 0:
+            return False
+        reps_text = token[7:comma].strip(" \t\n\r")
+        if not re.match(r"^[0-9]+$", reps_text):
+            return False
+        reps = _ada_int(reps_text)
+        if reps <= 0 or comma + 1 > len(token) - 2:
+            return False
+        for r in range(1, reps + 1):
+            before = count
+            named_before = names.normal_form()
+            sizes = read_list(at + comma + 1, at + len(token) - 1, True)
+            if sizes is None or sizes == 0:
+                return False
+            if (count > MAX_GRID_TRACKS and r < reps
+                    and names.normal_form() == named_before):
+                each = count - before
+                if each == 0:
+                    break
+                count = min(natural_last, count + (reps - r) * each)
+                break
+        return True
+
+    def read_list(lo: int, hi: int, in_repeat: bool) -> Optional[int]:
+        i = lo
+        sizes = 0
+        while i < hi:
+            c = v[i]
+            if c in _CSS_SPACE:
+                i += 1
+            elif c == "[":
+                close = v.find("]", i, hi)
+                if close < 0 or not read_names(i + 1, close):
+                    return None
+                i = close + 1
+            else:
+                start = i
+                depth = 0
+                while i < hi:
+                    c = v[i]
+                    if c == "(":
+                        depth += 1
+                    elif c == ")":
+                        if depth > 0:
+                            depth -= 1
+                        if depth == 0:
+                            i += 1
+                            break
+                    elif depth == 0 and (c in _CSS_SPACE or c in "[]"):
+                        break
+                    i += 1
+                token = v[start:i]
+                if len(token) > 7 and token.startswith("repeat(") and token.endswith(")"):
+                    if in_repeat:
+                        return None
+                    if not read_repeat(token, start):
+                        return None
+                else:
+                    spec = _parse_one_track_token(token)
+                    if spec is None:
+                        return None
+                    append(spec)
+                sizes += 1
+        return sizes
+
+    if re.match(r"^[0-9]+$", v):
+        n = _ada_int(v)
+        if n <= 0:
+            return None
+        count = n
+        specs = [("fr", 1.0)] * min(n, MAX_GRID_TRACKS)
+    elif read_list(0, len(v), False) is None:
+        return None
+
+    if count == 0:
+        return None
+    return (count, specs if count <= MAX_GRID_TRACKS else None, names.normal_form())
+
+
 def parse_grid_tracks(
     value: str,
 ) -> Optional[tuple[int, Optional[list[tuple]]]]:
@@ -831,8 +1018,8 @@ def parse_grid_tracks(
 
     Reads:
     - Plain integer N  → N copies of ("fr", 1.0)  (legacy equal-column form)
-    - repeat(N, size)  → N copies of the parsed size token
-    - Space-separated  → one spec per token
+    - repeat(N, list)  → the list's sizes N times
+    - Space-separated  → one spec per token, line names between
 
     count is how many tracks the value names, and stands whether or not
     their sizes fit: past MAX_GRID_TRACKS there is nowhere to put them,
@@ -841,41 +1028,110 @@ def parse_grid_tracks(
     returns None, which is the declaration the caller drops.
     Adi.CSS_Parser.Parse_Grid_Tracks reads the same grammar.
     """
-    v = value.strip().lower()
-    if not v or v == "none":
+    parsed = parse_grid_track_list(value)
+    return None if parsed is None else (parsed[0], parsed[1])
+
+
+def _css_integer(text: str) -> Optional[int]:
+    """A CSS <integer>, saturating at Integer's range as
+    Adi.CSS_Parser.CSS_Integer does."""
+    if not re.match(r"^[+-]?[0-9]+$", text):
         return None
+    return max(-2**31, min(2**31 - 1, int(text)))
 
-    count = 0
-    specs: list[tuple] = []
 
-    if re.match(r'^\d+$', v):
-        n = _ada_int(v)
-        if n <= 0:
+def parse_grid_line(text: str) -> Optional[tuple[int, str, bool]]:
+    """One <grid-line> as (number, name, span), (0, "", False) for auto;
+    None where the grammar rejects it. Adi.CSS_Parser.Parse_Grid_Line
+    reads the same grammar."""
+    words = [w for w in re.split(r"[ \t\n\r]+", text) if w]
+    if not words or len(words) > 3:
+        return None
+    if len(words) == 1 and _ascii_lower(words[0]) == "auto":
+        return (0, "", False)
+    span = False
+    if _ascii_lower(words[0]) == "span":
+        span, words = True, words[1:]
+    elif _ascii_lower(words[-1]) == "span":
+        span, words = True, words[:-1]
+    if not words or len(words) > 2:
+        return None
+    number, name = 0, ""
+    for word in words:
+        n = _css_integer(word)
+        if n is not None:
+            if number != 0 or n == 0 or (span and n < 0):
+                return None
+            number = n
+        elif is_grid_line_name(word):
+            if name:
+                return None
+            name = word
+        else:
             return None
-        count = n
-        specs = [("fr", 1.0)] * min(n, MAX_GRID_TRACKS)
-    else:
-        for tok in _tokenize_track_list(v) or []:
-            m = re.match(r'^repeat\(\s*(\d+)\s*,\s*(.*)\)$', tok)
-            if m:
-                rep_count = _ada_int(m.group(1))
-                spec = _parse_one_track_token(m.group(2))
-                if spec is None or rep_count <= 0:
-                    return None
-                #  A repeat() names as many tracks as it likes; the
-                #  sizes stop at the cap and the count runs on.
-                specs.extend([spec] * min(rep_count, MAX_GRID_TRACKS))
-                count += rep_count
-            else:
-                spec = _parse_one_track_token(tok)
-                if spec is None:
-                    return None
-                specs.append(spec)
-                count += 1
-        if count == 0:
-            return None
+    if span and number == 0:
+        number = 1
+    return (number, name, span)
 
-    return (count, specs if count <= MAX_GRID_TRACKS else None)
+
+#  Adi.CSS_Styles.Grid_Line_Edge, grid-area's order.
+GRID_LINE_EDGES = ("Row_Start_Line", "Column_Start_Line",
+                   "Row_End_Line", "Column_End_Line")
+
+
+def parse_grid_placement_lines(
+    value: str, edges: tuple[str, ...]
+) -> Optional[dict[str, tuple[int, str, bool]]]:
+    """The lines a placement declaration sets over edges (grid-area's
+    order), completed as CSS Grid 8.4 says; None where the grammar
+    rejects value. Adi.CSS_Parser.Parse_Placement reads the same."""
+    parts = value.split("/")
+    if len(parts) > len(edges):
+        return None
+    lines = {e: (0, "", False) for e in edges}
+    got = set()
+    for edge, part in zip(edges, parts):
+        line = parse_grid_line(part)
+        if line is None:
+            return None
+        lines[edge] = line
+        got.add(edge)
+
+    def alone(line) -> bool:
+        return bool(line[1]) and line[0] == 0 and not line[2]
+
+    if ("Column_Start_Line" in edges and "Row_Start_Line" in edges
+            and "Column_Start_Line" not in got and alone(lines["Row_Start_Line"])):
+        lines["Column_Start_Line"] = lines["Row_Start_Line"]
+    for start, end in (("Row_Start_Line", "Row_End_Line"),
+                       ("Column_Start_Line", "Column_End_Line")):
+        if end in edges and end not in got and start in edges and alone(lines[start]):
+            lines[end] = lines[start]
+    return lines
+
+
+def _grid_line_ada(line: tuple[int, str, bool]) -> str:
+    number, name, span = line
+    if line == (0, "", False):
+        return "Auto_Grid_Line"
+    args = []
+    if number != 0:
+        args.append(f"Number => {number}")
+    if name:
+        args.append(f"Name => {ada_string_literal(name)}")
+    if span:
+        args.append("Span => True")
+    return f"Grid_Line ({', '.join(args)})"
+
+
+def _grid_lines_fields(lines: dict[str, tuple[int, str, bool]]) -> list[str]:
+    """The composer steps naming each line, grid-area's parts."""
+    return [f"Grid_Line ({edge}, {_grid_line_ada(lines[edge])})"
+            for edge in GRID_LINE_EDGES if edge in lines]
+
+
+def _line_names_ada(names: str) -> str:
+    return f"Line_Names ({ada_string_literal(names)})" if names else "No_Line_Names"
 
 
 GRID_AREAS_MAX_COLUMNS = 16  # Adi.Grid_Areas.Max_Columns
@@ -898,6 +1154,8 @@ def _grid_area_cells(row: str) -> Optional[list[str]]:
             start = i
             while i < len(row) and (re.match(r"[A-Za-z0-9_\-]", row[i]) or ord(row[i]) >= 128):
                 i += 1
+            if len(row[start:i].encode("utf-8")) > GRID_MAX_NAME_LENGTH:
+                return None
             cells.append(row[start:i])
         else:
             return None
@@ -964,14 +1222,14 @@ def parse_grid_area(value: str):
         return None
     lines: list[tuple[int, bool]] = []
     for idx, part in enumerate(parts):
-        m = re.match(r"^span\s+(\d+)$", part)
+        m = re.match(r"^span[ \t\n\r]+([0-9]+)$", part)
         if idx == 3 and part == "-1":
             lines.append((GRID_SPAN_TO_END, True))
         elif part == "auto":
             lines.append((0, False))
         elif m and _ada_int(m.group(1)) > 0 and idx >= 2:
             lines.append((_ada_int(m.group(1)), True))
-        elif re.match(r"^\+?\d+$", part) and _ada_int(part) > 0:
+        elif re.match(r"^\+?[0-9]+$", part) and _ada_int(part) > 0:
             lines.append((_ada_int(part), False))
         else:
             return None
@@ -1004,10 +1262,11 @@ _TRACK_MIN_KINDS = {
 }
 
 
-def _grid_columns_fields(count: int, track_list) -> list[str]:
-    """The composer steps for a column count and its track list. Past the
-    cap the sizes are given up and the count stands alone, leaving the
-    tracks to a less specific rule."""
+def _grid_columns_fields(count: int, track_list, names: str = "") -> list[str]:
+    """The composer steps for a column count and its track list, which
+    carries its lines' names. Past the cap the sizes are given up, the
+    names with them, and the count stands alone, leaving the tracks to a
+    less specific rule."""
     fields = [f"Grid_Columns (Grid_Columns_Value ({count}))"]
     if track_list is not None:
         entries = []
@@ -1023,7 +1282,8 @@ def _grid_columns_fields(count: int, track_list) -> list[str]:
             else:
                 entries.append(f"{idx} => ({ada_kind}, {amount}, others => <>)")
         tracks_str = ", ".join(entries) + ", others => <>"
-        fields.append(f"Grid_Columns ((Count => {count}, Tracks => [{tracks_str}]))")
+        fields.append(f"Grid_Columns ((Count => {count}, "
+                      f"Names => {_line_names_ada(names)}, Tracks => [{tracks_str}]))")
     return fields
 
 
@@ -1037,10 +1297,10 @@ def parse_grid_line_start(value: str):
     v = value.strip().lower()
     if v == "auto":
         return ("auto", 0)
-    m = re.match(r"^span\s+\+?(\d+)$", v)
+    m = re.match(r"^span[ \t\n\r]+\+?([0-9]+)$", v)
     if m and _ada_int(m.group(1)) > 0:
         return ("span", _ada_int(m.group(1)))
-    if re.match(r"^\+?\d+$", v) and _ada_int(v) > 0:
+    if re.match(r"^\+?[0-9]+$", v) and _ada_int(v) > 0:
         return ("line", _ada_int(v))
     return None
 
@@ -1051,7 +1311,7 @@ def parse_grid_line_end(value: str, column: bool) -> Optional[int]:
     v = value.strip().lower()
     if v == "auto":
         return 1
-    m = re.match(r"^span\s+\+?(\d+)$", v)
+    m = re.match(r"^span[ \t\n\r]+\+?([0-9]+)$", v)
     if m and _ada_int(m.group(1)) > 0:
         return _ada_int(m.group(1))
     if column and v == "-1":
@@ -1074,19 +1334,19 @@ def parse_grid_placement(value: str, column: bool = False
     left = parts[0]
     right = parts[1] if len(parts) > 1 else None
 
-    m_left_span = re.match(r'^span\s+(\d+)$', left)
+    m_left_span = re.match(r'^span[ \t\n\r]+([0-9]+)$', left)
     if m_left_span:
         span = _ada_int(m_left_span.group(1))
-    elif re.match(r'^\d+$', left):
+    elif re.match(r'^[0-9]+$', left):
         start = _ada_int(left)
 
     if right:
-        m_right_span = re.match(r'^span\s+(\d+)$', right)
+        m_right_span = re.match(r'^span[ \t\n\r]+([0-9]+)$', right)
         if m_right_span:
             span = _ada_int(m_right_span.group(1))
         elif column and right == "-1" and start is not None:
             span = GRID_SPAN_TO_END
-        elif re.match(r'^\d+$', right) and start is not None:
+        elif re.match(r'^[0-9]+$', right) and start is not None:
             end_line = _ada_int(right)
             if end_line > start:
                 span = end_line - start
@@ -2722,8 +2982,7 @@ def validate_property_value(property_name: str, value: str) -> bool:
         normal = grid_areas_normal_form(value)
         return low == "none" or (normal is not None and css_text_fits(normal))
     if validator == "grid-area":
-        area = parse_grid_area(value)
-        return area is not None and (area[0] != "name" or css_text_fits(area[1]))
+        return parse_grid_placement_lines(value, GRID_LINE_EDGES) is not None
     if validator == "grid-template":
         if low == "none":
             return True
@@ -2733,15 +2992,11 @@ def validate_property_value(property_name: str, value: str) -> bool:
         return parse_grid_tracks(rows) is not None and parse_grid_tracks(cols) is not None
     if validator == "flex":
         return parse_flex_shorthand(value) is not None
-    if validator == "grid-line-start":
-        return parse_grid_line_start(value) is not None
-    if validator in ("grid-column-end", "grid-row-end"):
-        return parse_grid_line_end(value, validator == "grid-column-end") is not None
+    if validator in ("grid-line-start", "grid-column-end", "grid-row-end"):
+        return parse_grid_line(value) is not None
     if validator == "grid-placement":
-        if low == "auto":
-            return True
-        start, span = parse_grid_placement(value)
-        return start is not None or span is not None
+        return parse_grid_placement_lines(
+            value, ("Column_Start_Line", "Column_End_Line")) is not None
     if validator == "box-shadow":
         return (_first_list_item(low).strip() == "none"
                 or parse_box_shadow(value) is not None)
@@ -3531,18 +3786,26 @@ INITIAL_CLEARS: dict[str, list[str]] = {
     "grid-template-columns": ["Clear (Prop_Grid_Columns)"],
     "grid-template-rows": ["Clear (Prop_Grid_Rows)"],
     "grid-column": ["Clear (Prop_Grid_Column)",
-                    "Clear (Prop_Grid_Column_Span)"],
-    "grid-row": ["Clear (Prop_Grid_Row)", "Clear (Prop_Grid_Row_Span)"],
+                    "Clear (Prop_Grid_Column_Span)",
+                    "Clear (Prop_Grid_Area, Line_Part (Column_Start_Line))",
+                    "Clear (Prop_Grid_Area, Line_Part (Column_End_Line))"],
+    "grid-row": ["Clear (Prop_Grid_Row)", "Clear (Prop_Grid_Row_Span)",
+                 "Clear (Prop_Grid_Area, Line_Part (Row_Start_Line))",
+                 "Clear (Prop_Grid_Area, Line_Part (Row_End_Line))"],
     "grid-area": ["Clear (Prop_Grid_Area)", "Clear (Prop_Grid_Row)",
                   "Clear (Prop_Grid_Column)", "Clear (Prop_Grid_Row_Span)",
                   "Clear (Prop_Grid_Column_Span)"],
     "grid-template": ["Clear (Prop_Grid_Rows)", "Clear (Prop_Grid_Columns)",
                       "Clear (Prop_Grid_Template_Areas)"],
     "grid-template-areas": ["Clear (Prop_Grid_Template_Areas)"],
-    "grid-column-start": ["Clear (Prop_Grid_Column)"],
-    "grid-row-start": ["Clear (Prop_Grid_Row)"],
-    "grid-column-end": ["Clear (Prop_Grid_Column_Span)"],
-    "grid-row-end": ["Clear (Prop_Grid_Row_Span)"],
+    "grid-column-start": ["Clear (Prop_Grid_Column)",
+                          "Clear (Prop_Grid_Area, Line_Part (Column_Start_Line))"],
+    "grid-row-start": ["Clear (Prop_Grid_Row)",
+                       "Clear (Prop_Grid_Area, Line_Part (Row_Start_Line))"],
+    "grid-column-end": ["Clear (Prop_Grid_Column_Span)",
+                        "Clear (Prop_Grid_Area, Line_Part (Column_End_Line))"],
+    "grid-row-end": ["Clear (Prop_Grid_Row_Span)",
+                     "Clear (Prop_Grid_Area, Line_Part (Row_End_Line))"],
     "box-shadow": ["Clear (Prop_Box_Shadow)"],
     "outline": ["Clear (Prop_Outline_Width)", "Clear (Prop_Outline_Color)",
                 "Clear (Prop_Outline_Style)"],
@@ -4517,7 +4780,7 @@ def generate_style_chain_ada(properties: dict[str, str]) -> list[str]:
                 fields.append("Grid_Columns (Grid_Columns_Value (0))")
                 fields.append("Grid_Columns (Default_Grid_Track_List)")
                 continue
-            parsed = parse_grid_tracks(value)
+            parsed = parse_grid_track_list(value)
             if parsed is None:
                 continue
             fields.extend(_grid_columns_fields(*parsed))
@@ -4527,6 +4790,7 @@ def generate_style_chain_ada(properties: dict[str, str]) -> list[str]:
             low = value.strip().lower()
             if low == "none":
                 fields.append("Grid_Rows (Grid_Rows_Value (0))")
+                fields.append("Grid_Rows (No_Line_Names)")
                 fields.append("Grid_Columns (Default_Grid_Track_List)")
                 fields.append("Grid_Columns (Grid_Columns_Value (0))")
                 fields.append("Grid_Template_Areas (No_Grid_Areas)")
@@ -4535,12 +4799,17 @@ def generate_style_chain_ada(properties: dict[str, str]) -> list[str]:
             if "'" in value or '"' in value or value.count("/") != 1:
                 continue
             rows_text, cols_text = value.split("/")
-            rows = parse_grid_tracks(rows_text)
-            cols = parse_grid_tracks(cols_text)
+            rows = parse_grid_track_list(rows_text)
+            cols = parse_grid_track_list(cols_text)
             if rows is None or cols is None:
                 continue
             fields.append(f"Grid_Rows (Grid_Rows_Value ({rows[0]}))")
+            fields.append(f"Grid_Rows ({_line_names_ada(rows[2])})")
             fields.extend(_grid_columns_fields(*cols))
+            if cols[1] is None:
+                #  The shorthand sets every value it covers: past the
+                #  cap the count stands with no track list.
+                fields.append("Grid_Columns (Default_Grid_Track_List)")
             fields.append("Grid_Template_Areas (No_Grid_Areas)")
             continue
 
@@ -4553,69 +4822,79 @@ def generate_style_chain_ada(properties: dict[str, str]) -> list[str]:
                     quoted = " ".join(f"'{row}'" for row in normal.split("/"))
                     ada_field = f'Grid_Template_Areas ("{quoted}")'
 
+        #  A placement declaration names its lines, grid-area's parts,
+        #  and the numeric fields as well where they hold the value.
         elif prop in ("grid-column-start", "grid-row-start"):
-            parsed_line = parse_grid_line_start(value)
-            if parsed_line is None:
-                continue
-            kind, number = parsed_line
             axis = "Column" if prop == "grid-column-start" else "Row"
-            if kind == "span":
-                fields.append(f"Grid_{axis}_Span (Grid_{axis}_Span_Value ({number}))")
-            else:
-                fields.append(f"Grid_{axis} (Grid_{axis}_Value ({number}))")
+            lines = parse_grid_placement_lines(value, (f"{axis}_Start_Line",))
+            if lines is None:
+                continue
+            #  A span here is the start's, which the numeric field
+            #  cannot hold.
+            parsed_line = parse_grid_line_start(value)
+            if parsed_line is not None and parsed_line[0] != "span":
+                fields.append(f"Grid_{axis} (Grid_{axis}_Value ({parsed_line[1]}))")
+            fields.extend(_grid_lines_fields(lines))
             continue
 
         elif prop in ("grid-column-end", "grid-row-end"):
-            span = parse_grid_line_end(value, prop == "grid-column-end")
-            if span is None:
-                continue
             axis = "Column" if prop == "grid-column-end" else "Row"
-            fields.append(f"Grid_{axis}_Span (Grid_{axis}_Span_Value ({span}))")
+            lines = parse_grid_placement_lines(value, (f"{axis}_End_Line",))
+            if lines is None:
+                continue
+            span = parse_grid_line_end(value, prop == "grid-column-end")
+            if span is not None:
+                fields.append(f"Grid_{axis}_Span (Grid_{axis}_Span_Value ({span}))")
+            fields.extend(_grid_lines_fields(lines))
             continue
 
         elif prop == "grid-area":
-            parsed_area = parse_grid_area(value)
-            if parsed_area is None:
+            lines = parse_grid_placement_lines(value, GRID_LINE_EDGES)
+            if lines is None:
                 continue
-            if parsed_area[0] == "name":
-                if not css_text_fits(parsed_area[1]):
-                    continue
-                fields.append(f'Grid_Area ("{parsed_area[1]}")')
-                row, col, row_span, col_span = 0, 0, 1, 1
-            else:
-                fields.append("Grid_Area (No_Grid_Area)")
-                row, col, row_span, col_span = parsed_area[1]
-            fields.append(f"Grid_Row (Grid_Row_Value ({row}))")
-            fields.append(f"Grid_Column (Grid_Column_Value ({col}))")
-            fields.append(f"Grid_Row_Span (Grid_Row_Span_Value ({row_span}))")
-            fields.append(f"Grid_Column_Span (Grid_Column_Span_Value ({col_span}))")
+            parsed_area = parse_grid_area(value)
+            if parsed_area is not None:
+                if parsed_area[0] == "name":
+                    row, col, row_span, col_span = 0, 0, 1, 1
+                else:
+                    row, col, row_span, col_span = parsed_area[1]
+                fields.append(f"Grid_Row (Grid_Row_Value ({row}))")
+                fields.append(f"Grid_Column (Grid_Column_Value ({col}))")
+                fields.append(f"Grid_Row_Span (Grid_Row_Span_Value ({row_span}))")
+                fields.append(f"Grid_Column_Span (Grid_Column_Span_Value ({col_span}))")
+            fields.extend(_grid_lines_fields(lines))
             continue
 
         elif prop == "grid-template-rows":
             if value.strip().lower() == "none":
-                ada_field = "Grid_Rows (Grid_Rows_Value (0))"
+                fields.append("Grid_Rows (Grid_Rows_Value (0))")
+                fields.append("Grid_Rows (No_Line_Names)")
             else:
-                #  Rows carry a count and no sizes, so the list the same
-                #  grammar builds is read for its length alone.
-                parsed = parse_grid_tracks(value)
+                #  Rows carry a count and their lines' names, no sizes,
+                #  so the list the same grammar builds is read for its
+                #  length.
+                parsed = parse_grid_track_list(value)
                 if parsed is not None:
-                    ada_field = f"Grid_Rows (Grid_Rows_Value ({parsed[0]}))"
-
-        # Grid item placement
-        elif prop == "grid-column":
-            start, span = parse_grid_placement(value, column=True)
-            if start is not None:
-                fields.append(f"Grid_Column (Grid_Column_Value ({start}))")
-            if span is not None:
-                fields.append(f"Grid_Column_Span (Grid_Column_Span_Value ({span}))")
+                    fields.append(f"Grid_Rows (Grid_Rows_Value ({parsed[0]}))")
+                    fields.append(f"Grid_Rows ({_line_names_ada(parsed[2])})")
             continue
 
-        elif prop == "grid-row":
-            start, span = parse_grid_placement(value)
+        # Grid item placement
+        elif prop in ("grid-column", "grid-row"):
+            axis = "Column" if prop == "grid-column" else "Row"
+            lines = parse_grid_placement_lines(
+                value, (f"{axis}_Start_Line", f"{axis}_End_Line"))
+            if lines is None:
+                continue
+            start, span = parse_grid_placement(value, column=prop == "grid-column")
+            if value.strip().lower() == "auto":
+                #  The initial value: both fields auto.
+                start, span = 0, 1
             if start is not None:
-                fields.append(f"Grid_Row (Grid_Row_Value ({start}))")
+                fields.append(f"Grid_{axis} (Grid_{axis}_Value ({start}))")
             if span is not None:
-                fields.append(f"Grid_Row_Span (Grid_Row_Span_Value ({span}))")
+                fields.append(f"Grid_{axis}_Span (Grid_{axis}_Span_Value ({span}))")
+            fields.extend(_grid_lines_fields(lines))
             continue
 
         # Box shadow

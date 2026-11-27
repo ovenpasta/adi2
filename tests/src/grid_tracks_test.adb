@@ -252,6 +252,14 @@ procedure Grid_Tracks_Test is
                  Label & ": the column counts agree between the pipelines");
          Assert (G.Grid_Rows = P.Grid_Rows,
                  Label & ": the row counts agree between the pipelines");
+         Assert (G.Grid_Row_Names = P.Grid_Row_Names,
+                 Label & ": the row line names agree between the pipelines");
+         Assert (G.Grid_Lines = P.Grid_Lines
+                 and then G.Grid_Column = P.Grid_Column
+                 and then G.Grid_Column_Span = P.Grid_Column_Span
+                 and then G.Grid_Row = P.Grid_Row
+                 and then G.Grid_Row_Span = P.Grid_Row_Span,
+                 Label & ": the placements agree between the pipelines");
       end Case_Of;
    begin
       Section ("generated and parsed pipelines agree");
@@ -276,6 +284,24 @@ procedure Grid_Tracks_Test is
                Tag_Name => "box", Class_Name => "wide", Id_Name => "pin");
       Case_Of ("none last in one rule", 0, Class_Name => "last-wins");
       Case_Of ("a list last in one rule", 2, Class_Name => "list-after-none");
+      Case_Of ("named lines", 3, Tag_Name => "box", Class_Name => "named");
+      Case_Of ("named lines, the rows renumbered", 3,
+               Tag_Name => "box", Class_Name => "named named-row");
+      declare
+         G : constant Resolved_Style :=
+           Bound (Generated, Tag_Name => "box", Class_Name => "named named-row");
+         Lines : constant Grid_Line_Set := Lines_Of (G.Grid_Lines);
+      begin
+         Assert (Text_Of (G.Grid_Column_Tracks.Names)
+                   = "1 full-start/2 content-start/3 content-end/4 full-end"
+                 and then Text_Of (G.Grid_Row_Names) = "1 top/2 bottom",
+                 "the generated sheet names both templates' lines");
+         Assert (Text_Of (Lines (Column_Start_Line).Line.Name) = "content"
+                 and then Text_Of (Lines (Column_End_Line).Line.Name) = "content"
+                 and then Lines (Row_Start_Line).Line = (Number => 3, others => <>)
+                 and then Lines (Row_End_Line).Line = Auto_Grid_Line,
+                 "a later rule's rows stand beside an earlier rule's columns");
+      end;
 
       --  A refused track list is no value at all, so the class carries
       --  nothing and the tag's tracks stand. A pipeline counting the

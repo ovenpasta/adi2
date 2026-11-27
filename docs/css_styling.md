@@ -683,15 +683,20 @@ Two values are read and have no effect:
 
 | Property | Values | Example |
 |----------|--------|---------|
-| `grid-template-columns` | track list, `repeat(N, size)`, or `none` | `grid-template-columns: auto auto 1fr;` |
-| `grid-template-rows` | track list read for its length, `repeat(N, size)`, or `none` | `grid-template-rows: repeat(2, 1fr);` |
-| `grid-template` | rows `/` columns, or `none`; resets `grid-template-areas` | `grid-template: auto 1fr / 200px 1fr;` |
+| `grid-template-columns` | track list with `[line names]`, `repeat(N, track list)`, or `none` | `grid-template-columns: [full-start] 1fr [content-start] 40rem [content-end] 1fr [full-end];` |
+| `grid-template-rows` | the same, read for its length and its line names, or `none` | `grid-template-rows: [top] auto [bottom];` |
+| `grid-template` | rows `/` columns, or `none`; resets `grid-template-areas`, and past `Max_Grid_Tracks` columns names no track list | `grid-template: auto 1fr / 200px 1fr;` |
 | `grid-template-areas` | one quoted string per row, or `none` | `grid-template-areas: 'head head' 'nav main';` |
-| `grid-column` | start / span, or start / `-1` for the last line | `grid-column: 1 / -1;` |
-| `grid-row` | start / span | `grid-row: 1 / span 2;` |
-| `grid-column-start`, `grid-row-start` | a line, `span N` or `auto` | `grid-column-start: 3;` |
-| `grid-column-end`, `grid-row-end` | `span N` or `auto`; for a column, `-1` | `grid-column-end: span 8;` |
-| `grid-area` | an area name, or row-start / column-start / row-end / column-end | `grid-area: main;` |
+| `grid-column`, `grid-row` | a line, or start / end | `grid-column: content-start / span 2;` |
+| `grid-column-start`, `grid-row-start`, `grid-column-end`, `grid-row-end` | a line | `grid-column-end: -1;` |
+| `grid-area` | one to four lines: row-start / column-start / row-end / column-end | `grid-area: main;` |
+
+A line (CSS Grid 8.3) is `auto`; an integer other than zero, negative
+counting from the end of the explicit grid; a name, or a name with an
+integer (`col 2`, `col -1`); or `span` with a positive integer, a name,
+or both (`span 2`, `span col`, `span col 2`). Names keep their case. A
+shorthand given one name sets its end line to that name too, and
+`grid-area` fills its missing lines as CSS Grid 8.4 says.
 
 In a container with `direction: rtl` column 1 is at the right and the tracks run leftwards from the container's right edge.
 
@@ -701,8 +706,28 @@ overlapping or not. An item with only a row takes the first free columns
 in that row, or the first column when none are free. The rest follow one cursor row by row to the first area
 nothing placed covers; an item with only a column moves down to the first
 row where that column is free. A span is clamped to the columns there
-are. An end line of `-1` reaches the last column whatever the count; any
-other end line is read only in `grid-column`/`grid-row` after a start.
+are.
+
+#### Named lines
+
+Brackets in a track list name the line they stand at, before, between
+or after the sizes, inside `repeat()` too; adjacent brackets name one
+line. Each area of `grid-template-areas` names its edges `name-start`
+and `name-end` as well. A line resolves as CSS Grid 8.3 and 8.3.1 say:
+a name alone first takes the first `name-start` (for a start line) or
+`name-end` (for an end line), so `grid-column: content` spans the lines
+`[content-start]` and `[content-end]`, and `grid-area: main` an area's
+rows and columns; otherwise the N-th line of the name, counted from the
+end for a negative N. Lines past the explicit grid carry every name, so
+a name with too few lines lands past the grid: a row there is an
+implicit row; a column there is held to the last, Adi making no implicit
+column. A line before the first is read as the first. Two lines the
+wrong way round swap, an equal pair spans one track, of two spans the
+end's is dropped, and a span of a name with nothing to count from spans
+one track.
+
+Each of the four lines cascades on its own: `grid-row: 3` in one rule
+and `grid-column: content` in another both stand.
 
 #### Named areas
 
@@ -713,14 +738,20 @@ that breaks any of these is invalid and the declaration is dropped. Its
 rows and columns count toward the explicit grid alongside the track
 lists; columns it adds past the track list are `auto`.
 
-An item with `grid-area: name` takes that area's rows and columns. The
-name sets the item's lines to `auto`, and a later `grid-row` or
-`grid-column` does not move it off the area: the area wins while the
-container names it. A name the container's template lacks leaves the
-item to auto-placement. `grid-area` given as lines takes the name off.
+An item with `grid-area: name` names all four of its lines `name`, which
+resolve to the area's `name-start` and `name-end` lines; a later
+`grid-row` or `grid-column` replaces the two lines it names. A name the
+container lacks resolves past the explicit grid, as above.
 
 From Ada, `Grid_Template_Areas ("'head head' 'nav main'")` and
-`Grid_Area ("main")` on a composer chain.
+`Grid_Area ("main")` on a composer chain. A line is
+`.Grid_Line (Column_Start_Line, Grid_Line (Name => "content"))`, row
+line names `.Grid_Rows (Line_Names ("1 top/2 bottom"))`, and a track
+list's `Names => Line_Names ("1 full-start/2 content-start")`, in
+`Adi.Grid_Lines`' normal form. The numeric setters `.Grid_Column`,
+`.Grid_Row` and their spans fill the numeric fields and name the line
+as well (`.Grid_Column (4)` the start line 4, `.Grid_Column_Span (2)` the
+end line `span 2`), so they cascade as the longhands do.
 
 #### `grid-template-columns` track sizing
 
@@ -760,6 +791,7 @@ grid-template-columns: 3;
 - `auto` columns are sized to the maximum preferred width of their single-span children; they expand for `min-width` constraints.
 - `fr` columns receive a proportional share of the space left after all `auto` and `px` columns are sized. During content measurement (e.g. when the grid is inside a flex parent and sized by its content), `fr` columns contribute their children's intrinsic minimum width — not the full preferred width. This follows CSS `minmax(auto, Xfr)` semantics: the grid is wide enough to display `fr` content at its minimum, but `fr` columns remain shrinkable so text can wrap when the container is constrained. `minmax(0, Xfr)` contributes nothing of its children: its content overflows the column rather than holding it open (CSS Grid 6.6).
 - The column count used by item placement (`Grid_Columns`) is always kept in sync with the track list length.
+- `repeat(N, track list)` repeats a list of sizes and line names N times; `auto-fill` and `auto-fit` are outside the grammar.
 - `grid-template-columns: none` is the property's initial value and names both: a count of zero and a track list of no tracks. Both are named values rather than absences, so a rule declaring `none` takes the tracks off a less specific rule.
 - A value naming a token outside the table above is invalid, and the whole declaration is dropped: `grid-template-columns: red blue` leaves the property to the cascade rather than becoming two columns. `grid-template-rows` reads the same track grammar and takes the list's length as its row count.
 - A track list past the 16 the array holds is read and its count kept, with the sizes given up; the count then travels alone and the tracks are left to a less specific rule.
@@ -768,6 +800,7 @@ grid-template-columns: 3;
 
 ```ada
 Grid_Column_Tracks => Set ((Count => 4,
+                           Names  => No_Line_Names,
                            Tracks => [1 => (Track_Auto, 0.0),
                                       2 => (Track_Auto, 0.0),
                                       3 => (Track_Auto, 0.0),
@@ -1334,6 +1367,7 @@ value and a chain naming both takes two steps:
 Style_Of
    .Grid_Columns (Grid_Columns_Value (2))
    .Grid_Columns ((Count  => 2,
+                   Names  => No_Line_Names,
                    Tracks => [1 => (Track_Px, 120.0),
                               2 => (Track_Fr, 1.0),
                               others => <>]))
@@ -1425,9 +1459,9 @@ rather than adding one beside it.
 A chain step is a slot of eight bytes — the rule it names, the
 `CSS_Property` that says how the value reads, and a four-byte value
 reference — where the aggregate for the same rule materialises a whole
-`Style_Rules`, 1,336 bytes on x86-64. A rule naming three properties, the
+`Style_Rules`, 1,352 bytes on x86-64. A rule naming three properties, the
 mean across the stylesheets in this repository, spends 24 bytes against
-1,336.
+1,352.
 
 The slots live in a fixed pool of `Max_Open_Chains` (8) buffers of
 `Max_Chain_Slots` (64) slots each, so the composer itself is 24 bytes and
@@ -1540,10 +1574,12 @@ a new literal is a compile error until both are decided, and because
 asserts the rule set actually moves. Membership without behaviour fails
 there.
 
-`Grid_Column_Tracks` is the one value holding no `CSS_Property` literal of
-its own. It travels with `grid-template-columns` as that property's second
-part, and `Grid_Columns` carries an overload for each: one taking the
-track count, one taking the list.
+`Grid_Column_Tracks` holds no `CSS_Property` literal of its own. It
+travels with `grid-template-columns` as that property's second part, and
+`Grid_Columns` carries an overload for each: one taking the track count,
+one taking the list. `Grid_Row_Names` travels with `grid-template-rows`
+the same way, through a second `Grid_Rows` overload. The four placement
+lines are the parts of `Prop_Grid_Area`, set by `.Grid_Line`.
 
 The generator emits chains, so a generated sheet names `Style_Rules`
 nowhere.
@@ -1591,7 +1627,7 @@ Button_Class_Widget : constant Widget_Style :=
 ```
 
 A chain step is eight bytes, where the `Style_Rules` aggregate the same
-rule was written as materialises 1,336. A side longhand takes a step per
+rule was written as materialises 1,352. A side longhand takes a step per
 side it names, so `padding-right: 14px` emits `.Padding (Right, Px
 (14.0))` and leaves the other three edges to the cascade.
 
@@ -2056,9 +2092,10 @@ so a feature the HTML view has and widgets do not never passes silently.
 - **`@media`** is outside the grammar of widget stylesheets; the HTML view resolves it (`docs/html_view_spec.md`)
 - **One `box-shadow` per rule** — of a comma-separated list, the first shadow is drawn
 - **Grid rows are counted** — `grid-template-rows` yields a row count; rows share the height equally
-- **Named grid lines** (`[line-name]`) are outside the grammar, and so is the `grid-template` form holding area strings
-- **A named area wins** — while the container names it, an item's `grid-area` name places it whatever its `grid-row` and `grid-column` say
-- **16 tracks** — a `grid-template-columns` list past `Max_Grid_Tracks` keeps its count and drops its sizes, leaving the tracks to a less specific rule
+- **`grid-template` with area strings** is outside the grammar
+- **No implicit columns** — a column line past the explicit grid, a name with too few lines among them, is held to the last column; a line before the first is read as the first
+- **16 tracks** — a `grid-template-columns` list past `Max_Grid_Tracks` keeps its count and drops its sizes and line names, leaving the tracks to a less specific rule; `grid-template` names no track list instead
+- **Line names are bounded** — `Adi.Grid_Lines`' limits (`docs/limits.md`): a track list past them is invalid and dropped, and so is an area name or a placement name longer than `Max_Name_Length`. Lines naming a name share a store (`Max_Grid_Line_Values`), as do items' sets of four (`Max_Grid_Line_Sets`): past them a new placement is dropped, or an item's lines read as unnamed
 - **First transition wins** — Comma-separated transitions use the first entry's timing for all properties
 - **`!important`** is read and its importance ignored in widget sheets, and reported: a runtime warning, and an `important-ignored` diagnostic from `css_to_ada.py`; specificity follows tag < class < id. The HTML view honours it (`docs/html_view_spec.md`)
 - **Multi-class conflict resolution parts from CSS** — When a widget has multiple classes (`class="foo bar"`), conflicts between rules of equal specificity are resolved by **class-attribute order** (last class wins), where CSS resolves them by stylesheet order. This holds in both dynamic mode (`Multi_Class_Styles` in `src/adi-css_source.adb`) and static mode (`xml_to_ada.py` nests `Merge_Part_Styles` calls left to right). `Set_Part_Styles` replaces rather than merges, so it is unaffected. Put the shared class first and the overriding class last in the `class` attribute.

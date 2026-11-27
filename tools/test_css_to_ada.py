@@ -1237,24 +1237,35 @@ class TestGenerateStyleRulesAda(unittest.TestCase):
 
     def test_grid_area_name(self):
         ada = self._gen({"grid-area": "pageContent"})
-        self.assertIn('Grid_Area ("pageContent")', ada)
+        self.assertNotIn("Grid_Area", ada)
         self.assertIn("Grid_Row (Grid_Row_Value (0))", ada)
         self.assertIn("Grid_Column (Grid_Column_Value (0))", ada)
         self.assertIn("Grid_Row_Span (Grid_Row_Span_Value (1))", ada)
         self.assertIn("Grid_Column_Span (Grid_Column_Span_Value (1))", ada)
+        for edge in css_to_ada.GRID_LINE_EDGES:
+            self.assertIn(f'Grid_Line ({edge}, Grid_Line (Name => "pageContent"))', ada)
 
     def test_grid_area_lines(self):
         ada = self._gen({"grid-area": "2 / 3 / span 2 / 6"})
-        self.assertIn("Grid_Area (No_Grid_Area)", ada)
         self.assertIn("Grid_Row (Grid_Row_Value (2))", ada)
         self.assertIn("Grid_Column (Grid_Column_Value (3))", ada)
         self.assertIn("Grid_Row_Span (Grid_Row_Span_Value (2))", ada)
         self.assertIn("Grid_Column_Span (Grid_Column_Span_Value (3))", ada)
+        self.assertIn("Grid_Line (Row_Start_Line, Grid_Line (Number => 2))", ada)
+        self.assertIn("Grid_Line (Row_End_Line, Grid_Line (Number => 2, Span => True))", ada)
+        self.assertIn("Grid_Line (Column_End_Line, Grid_Line (Number => 6))", ada)
         ada = self._gen({"grid-area": "auto"})
         self.assertIn("Grid_Row (Grid_Row_Value (0))", ada)
+        self.assertIn("Grid_Line (Column_End_Line, Auto_Grid_Line)", ada)
+        #  A span may start an area, and a line count from the end.
+        ada = self._gen({"grid-area": "span 2 / 1"})
+        self.assertIn("Grid_Line (Row_Start_Line, Grid_Line (Number => 2, Span => True))", ada)
+        self.assertNotIn("Grid_Row (", ada)
+        ada = self._gen({"grid-area": "-1"})
+        self.assertIn("Grid_Line (Row_Start_Line, Grid_Line (Number => -1))", ada)
 
     def test_grid_area_invalid(self):
-        for value in ("span 2 / 1", "1 / 2 / 3 / 4 / 5", "a b", "-1", "2main"):
+        for value in ("1 / 2 / 3 / 4 / 5", "a b", "2main", "span", "a / 0"):
             self.assertNotIn("Grid_", self._gen({"grid-area": value}), value)
 
     def test_grid_template_shorthand(self):
@@ -1278,11 +1289,134 @@ class TestGenerateStyleRulesAda(unittest.TestCase):
         self.assertIn("Grid_Column_Span (Grid_Column_Span_Value (8))", ada)
         self.assertIn("Grid_Row (Grid_Row_Value (2))", ada)
         self.assertIn("Grid_Row_Span (Grid_Row_Span_Value (2))", ada)
+        self.assertIn("Grid_Line (Column_Start_Line, Grid_Line (Number => 3))", ada)
+        self.assertIn("Grid_Line (Row_End_Line, Grid_Line (Number => 2, Span => True))", ada)
         ada = self._gen({"grid-column-end": "-1"})
         self.assertIn("Grid_Column_Span (Grid_Column_Span_Value (4096))", ada)
-        for prop, value in (("grid-row-end", "-1"), ("grid-column-end", "3"),
-                            ("grid-column-start", "0"), ("grid-column-start", "span 0")):
+        self.assertIn("Grid_Line (Column_End_Line, Grid_Line (Number => -1))", ada)
+        #  An end line alone is a line; the numeric span is left as it was.
+        self.assertEqual(self._gen({"grid-row-end": "-1"}),
+                         "Grid_Line (Row_End_Line, Grid_Line (Number => -1))")
+        self.assertEqual(self._gen({"grid-column-end": "3"}),
+                         "Grid_Line (Column_End_Line, Grid_Line (Number => 3))")
+        for prop, value in (("grid-column-start", "0"), ("grid-column-start", "span 0"),
+                            ("grid-row-end", "0"), ("grid-row-end", "span -1")):
             self.assertEqual(self._gen({prop: value}), "", (prop, value))
+
+    def test_grid_line_names_in_track_lists(self):
+        """The names Adi.CSS_Parser.Parse_Grid_Tracks gives a track
+        list's lines, in Adi.Grid_Lines' normal form (css_parser_test
+        reads the same values)."""
+        parse = css_to_ada.parse_grid_track_list
+        cases = (
+            ("[full-start] minmax(1rem,1fr) [content-start] minmax(0,60rem)"
+             " [content-end] minmax(1rem,1fr) [full-end]",
+             3, "1 full-start/2 content-start/3 content-end/4 full-end"),
+            ("[a] [b A a] 1fr[c]2fr", 2, "1 a b A/2 c"),
+            ("[x] repeat(2, [col] 1fr [gap] 10px) [y]", 4,
+             "1 x col/2 gap/3 col/4 gap/5 y"),
+            ("repeat(2, 1fr [e]) [f] auto", 3, "2 e/3 e f"),
+            ("1fr 2fr", 2, ""),
+            ("\n[a]\n1fr", 1, "1 a"),
+            ("[" + "n" * 64 + "] 1fr", 1, "1 " + "n" * 64),
+            ("repeat(12, [a b c d] 1fr)", 12,
+             "/".join(f"{i} a b c d" for i in range(1, 13))),
+        )
+        for value, count, names in cases:
+            parsed = parse(value)
+            self.assertIsNotNone(parsed, value)
+            self.assertEqual((parsed[0], parsed[2]), (count, names), value)
+        self.assertEqual([s[0] for s in parse("repeat(2, 1fr 20px)")[1]],
+                         ["fr", "px", "fr", "px"])
+        over = parse("[a] repeat(20, 1fr) [b]")
+        self.assertEqual((over[0], over[1]), (20, None))
+        self.assertEqual(parse("repeat(20, [r] auto)")[2],
+                         "/".join(f"{i} r" for i in range(1, 21)))
+        for value in ("[span] 1fr", "[auto] 1fr", "[1a] 1fr", "[a 1fr", "1fr ]",
+                      "[a]", "repeat(2, [a])", "repeat(2, repeat(2, 1fr))",
+                      "[a b c d e f g h i] 1fr", "repeat(13, [a b c d] 1fr)",
+                      "[" + "n" * 65 + "] 1fr"):
+            self.assertIsNone(parse(value), value)
+
+    def test_grid_line_names_emitted(self):
+        ada = self._gen({"grid-template-columns": "[a] 1fr [b] 2fr [c]"})
+        self.assertIn('Names => Line_Names ("1 a/2 b/3 c")', ada)
+        ada = self._gen({"grid-template-columns": "1fr 2fr"})
+        self.assertIn("Names => No_Line_Names", ada)
+        self.assertEqual(
+            self._gen({"grid-template-rows": "[top] auto [mid] 1fr [bottom]"}),
+            "Grid_Rows (Grid_Rows_Value (2))\n"
+            'Grid_Rows (Line_Names ("1 top/2 mid/3 bottom"))')
+        self.assertEqual(
+            self._gen({"grid-template-rows": "none"}),
+            "Grid_Rows (Grid_Rows_Value (0))\nGrid_Rows (No_Line_Names)")
+        ada = self._gen({"grid-template": "[a] auto [b] / [c] 1fr [d]"})
+        self.assertIn('Grid_Rows (Line_Names ("1 a/2 b"))', ada)
+        self.assertIn('Names => Line_Names ("1 c/2 d")', ada)
+
+    def test_grid_placement_by_name(self):
+        """The lines Adi.CSS_Parser.Parse_Placement reads (css_parser_test
+        reads the same values)."""
+        def line(value, edges, edge):
+            return css_to_ada.parse_grid_placement_lines(value, edges)[edge]
+        col = ("Column_Start_Line", "Column_End_Line")
+        row = ("Row_Start_Line", "Row_End_Line")
+        area = css_to_ada.GRID_LINE_EDGES
+        self.assertEqual(line("content", col, "Column_Start_Line"), (0, "content", False))
+        self.assertEqual(line("content", col, "Column_End_Line"), (0, "content", False))
+        self.assertEqual(line("Content-Start / content-end", col, "Column_Start_Line"),
+                         (0, "Content-Start", False))
+        self.assertEqual(line("span col 2 / -1", col, "Column_Start_Line"), (2, "col", True))
+        self.assertEqual(line("span col 2 / -1", col, "Column_End_Line"), (-1, "", False))
+        self.assertEqual(line("2 span", col, "Column_Start_Line"), (2, "", True))
+        self.assertEqual(line("span a", col, "Column_Start_Line"), (1, "a", True))
+        self.assertEqual(line("2 header / span 3", row, "Row_Start_Line"), (2, "header", False))
+        self.assertEqual(line("header -2", row, "Row_End_Line"), (0, "", False))
+        self.assertEqual(line("2", col, "Column_End_Line"), (0, "", False))
+        self.assertEqual(line("a / b", area, "Row_End_Line"), (0, "a", False))
+        self.assertEqual(line("a / b", area, "Column_End_Line"), (0, "b", False))
+        self.assertEqual(line("a / 2", area, "Column_End_Line"), (0, "", False))
+        self.assertEqual(line("a", area, "Column_Start_Line"), (0, "a", False))
+        for value in ("0", "a b", "span 0 a", "a / span -2", "n" * 65, "1 / 2 / 3",
+                      "span", "span 2 a b", "2 3", "a span 2", "auto 2", "span auto"):
+            self.assertIsNone(css_to_ada.parse_grid_placement_lines(value, col), value)
+        ada = self._gen({"grid-column": "content-start / span 2"})
+        self.assertIn('Grid_Line (Column_Start_Line, Grid_Line (Name => "content-start"))', ada)
+        self.assertIn("Grid_Column_Span (Grid_Column_Span_Value (2))", ada)
+        self.assertIn("Grid_Line (Column_End_Line, Grid_Line (Number => 2, Span => True))", ada)
+        self.assertEqual(self._gen({"grid-column": "initial"}).splitlines(),
+                         ["Clear (Prop_Grid_Column)", "Clear (Prop_Grid_Column_Span)",
+                          "Clear (Prop_Grid_Area, Line_Part (Column_Start_Line))",
+                          "Clear (Prop_Grid_Area, Line_Part (Column_End_Line))"])
+
+    def test_grid_lines_read_ascii_digits_and_keywords(self):
+        """Digits are ASCII and keywords ASCII case-insensitive, as
+        Adi.CSS_Parser reads them: an Arabic-Indic digit is a name."""
+        self.assertEqual(css_to_ada.parse_grid_line("\u0663"), (0, "\u0663", False))
+        self.assertIsNone(css_to_ada.parse_grid_track_list("repeat(\u0663, 1fr)"))
+        self.assertIsNone(css_to_ada.parse_grid_track_list("\u0663"))
+        self.assertIsNone(css_to_ada.parse_grid_track_list("\u0663fr"))
+        self.assertEqual(css_to_ada.parse_grid_line("SPAN 2"), (2, "", True))
+        self.assertEqual(css_to_ada.parse_grid_line("Auto"), (0, "", False))
+        self.assertEqual(self._gen({"grid-column-start": "\u0663"}),
+                         'Grid_Line (Column_Start_Line, Grid_Line (Name => "\u0663"))')
+
+    def test_grid_start_span_is_the_starts(self):
+        """A start span names the start line; the numeric span field is
+        left to the end longhand."""
+        self.assertEqual(
+            self._gen({"grid-column-start": "span 2"}),
+            "Grid_Line (Column_Start_Line, Grid_Line (Number => 2, Span => True))")
+
+    def test_grid_template_past_the_cap_names_no_tracks(self):
+        ada = self._gen({"grid-template": "auto / repeat(20, 1fr)"})
+        self.assertIn("Grid_Columns (Grid_Columns_Value (20))", ada)
+        self.assertIn("Grid_Columns (Default_Grid_Track_List)", ada)
+
+    def test_grid_area_names_share_the_name_cap(self):
+        nf = css_to_ada.grid_areas_normal_form
+        self.assertEqual(nf("'" + "a" * 64 + "'"), "a" * 64)
+        self.assertIsNone(nf("'" + "a" * 65 + "'"))
 
     def test_grid_column_to_the_last_line(self):
         ada = self._gen({"grid-column": "1 / -1"})
@@ -1307,11 +1441,18 @@ class TestGenerateStyleRulesAda(unittest.TestCase):
                       self._gen({"box-shadow": "none, 1px 1px red"}))
 
     def test_grid_numbers_past_ada_integer(self):
-        for prop, value in (("grid-column-start", "99999999999"),
-                            ("grid-row-end", "span 99999999999"),
-                            ("grid-column", "99999999999"),
-                            ("grid-area", "1 / 99999999999"),
-                            ("grid-template-columns", "99999999999"),
+        #  A placement integer saturates, as Adi.CSS_Parser.CSS_Integer
+        #  and browsers clamp it; the numeric fields take none.
+        self.assertEqual(
+            self._gen({"grid-column-start": "99999999999"}),
+            "Grid_Line (Column_Start_Line, Grid_Line (Number => 2147483647))")
+        self.assertEqual(
+            self._gen({"grid-row-end": "span 99999999999"}),
+            "Grid_Line (Row_End_Line, Grid_Line (Number => 2147483647, Span => True))")
+        self.assertNotIn("Grid_Column (", self._gen({"grid-column": "99999999999"}))
+        self.assertNotIn("Grid_Row (Grid_Row_Value (1))",
+                         self._gen({"grid-area": "1 / 99999999999"}))
+        for prop, value in (("grid-template-columns", "99999999999"),
                             ("grid-template-columns", "repeat(99999999999, 1fr)")):
             self.assertEqual(self._gen({prop: value}), "", (prop, value))
 
@@ -3421,12 +3562,25 @@ class TestCSSWideKeywords(unittest.TestCase):
                 r"(?:(?:Edge_Part|Corner_Part)\s*\(\s*(\w+)\s*\)|(\w+))\s*\)",
                 value)
             side = re.search(r"Side_Of\s*\(\s*(\w+)\s*\)", value)
+            line = re.search(
+                r"\bLine_Of\s*\(\s*(Prop_\w+)\s*,\s*(\w+)\s*\)", value)
+            placement = re.search(
+                r"Placement_Of\s*\(\s*(Prop_\w+)\s*,\s*(Prop_\w+)\s*,"
+                r"\s*(\w+)\s*,\s*(\w+)\s*\)", value)
             parts = re.search(
                 r"Parts_Of\s*\(\s*(Prop_\w+)\s*,\s*Edge_Part\s*\(\s*(\w+)\s*\)"
                 r"\s*,\s*Edge_Part\s*\(\s*(\w+)\s*\)\s*\)", value)
             if parts:
                 keys = {(parts.group(1), parts.group(2)),
                         (parts.group(1), parts.group(3))}
+            elif line:
+                keys = {(line.group(1), None),
+                        ("Prop_Grid_Area", line.group(2))}
+            elif placement:
+                keys = {(placement.group(1), None),
+                        (placement.group(2), None),
+                        ("Prop_Grid_Area", placement.group(3)),
+                        ("Prop_Grid_Area", placement.group(4))}
             elif whole:
                 keys = {(prop.strip(), None)
                         for prop in whole.group(1).split(",")}
@@ -3459,10 +3613,11 @@ class TestCSSWideKeywords(unittest.TestCase):
             {canonical_property_name(name): "initial"})
         keys = set()
         for step in steps:
-            match = re.fullmatch(r"Clear \((Prop_\w+)(?:, (\w+))?\)", step)
+            match = re.fullmatch(
+                r"Clear \((Prop_\w+)(?:, (?:Line_Part \((\w+)\)|(\w+)))?\)", step)
             if match is None:
                 raise AssertionError(f"{name}: initial emitted {step!r}")
-            keys.add((match.group(1), match.group(2)))
+            keys.add((match.group(1), match.group(2) or match.group(3)))
         return frozenset(keys)
 
     def test_the_declarations_that_clear(self):

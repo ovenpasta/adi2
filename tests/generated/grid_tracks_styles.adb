@@ -54,6 +54,20 @@ package body Grid_Tracks_Styles is
    end Register_Selectors_7;
    pragma No_Inline (Register_Selectors_7);
 
+   procedure Register_Selectors_8
+     (S : in out Adi.CSS_Source.Style_Source) is
+   begin
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("named", Named_Class_Part_Styles));
+   end Register_Selectors_8;
+   pragma No_Inline (Register_Selectors_8);
+
+   procedure Register_Selectors_9
+     (S : in out Adi.CSS_Source.Style_Source) is
+   begin
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("named-row", Named_Row_Class_Part_Styles));
+   end Register_Selectors_9;
+   pragma No_Inline (Register_Selectors_9);
+
    procedure Register_Selectors
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
@@ -64,6 +78,8 @@ package body Grid_Tracks_Styles is
       Register_Selectors_5 (S);
       Register_Selectors_6 (S);
       Register_Selectors_7 (S);
+      Register_Selectors_8 (S);
+      Register_Selectors_9 (S);
    end Register_Selectors;
 
 end Grid_Tracks_Styles;

@@ -396,6 +396,7 @@ procedure Layout_Flex_Grid_Test is
       Kids (3) := (Active => False, others => <>);
       Ctx.Column_Tracks :=
         (Count => 3,
+         Names  => No_Line_Names,
          Tracks => [1 => (Kind => Track_Px, Value => 40.0, others => <>),
                     2 => (Kind => Track_Px, Value => 50.0, others => <>),
                     3 => (Kind => Track_Px, Value => 60.0, others => <>),
@@ -529,6 +530,7 @@ procedure Layout_Flex_Grid_Test is
       --  Col 4 (1fr) gets the remaining 220px.
       Tracks_4 : constant Grid_Track_List :=
         (Count  => 4,
+         Names  => No_Line_Names,
          Tracks => [1 => (Track_Auto, 0.0, others => <>),
                     2 => (Track_Auto, 0.0, others => <>),
                     3 => (Track_Auto, 0.0, others => <>),
@@ -577,6 +579,7 @@ procedure Layout_Flex_Grid_Test is
       declare
          Tracks_2fr : constant Grid_Track_List :=
            (Count  => 2,
+            Names  => No_Line_Names,
             Tracks => [1 => (Track_Fr, 2.0, others => <>),
                        2 => (Track_Fr, 1.0, others => <>),
                        others => <>]);
@@ -627,6 +630,7 @@ procedure Layout_Flex_Grid_Test is
    procedure Test_Grid_Fr_Content_Sized is
       Tracks : constant Grid_Track_List :=
         (Count  => 3,
+         Names  => No_Line_Names,
          Tracks => [1 => (Track_Auto, 0.0, others => <>),
                     2 => (Track_Auto, 0.0, others => <>),
                     3 => (Track_Fr,   1.0, others => <>),
@@ -696,6 +700,185 @@ procedure Layout_Flex_Grid_Test is
 
    --  grid-template-areas: the map, items placed by the area they name,
    --  a box laid out by it, and the min-content, em and rem tracks.
+   --  Placement by line: names, numbers and spans resolved against a
+   --  template's line names and its areas' (CSS Grid 8.3, 8.3.1).
+   procedure Test_Grid_Line_Names is
+      Fr : constant Grid_Track_Spec := (Track_Fr, 1.0, others => <>);
+      --  [full-start] 1fr [content-start x] 1fr [content-end] 1fr
+      --  [full-end x], over rows [top] auto [mid] auto [bottom].
+      Container : constant Resolved_Style :=
+        (Display            => Grid,
+         Grid_Columns       => 3,
+         Grid_Column_Tracks =>
+           (Count  => 3,
+            Names  => Line_Names
+              ("1 full-start/2 content-start x/3 content-end/4 full-end x"),
+            Tracks => [others => Fr]),
+         Grid_Rows          => 2,
+         Grid_Row_Names     => Line_Names ("1 top/2 mid/3 bottom"),
+         others             => <>);
+      Ctx : constant Grid_Layout_Context :=
+        Make_Grid_Context (Container, (0.0, 0.0, 300.0, 0.0));
+
+      function L (Number : Integer := 0; Name : String := ""; Span : Boolean := False)
+        return Grid_Line_Value renames Grid_Line;
+
+      function Item (CS, CE : Grid_Line_Value;
+                     RS, RE : Grid_Line_Value := Auto_Grid_Line)
+        return Resolved_Style
+      is
+         Lines : constant Grid_Line_Set :=
+           [Column_Start_Line => (Line_Named, CS),
+            Column_End_Line   => (Line_Named, CE),
+            Row_Start_Line    => (Line_Named, RS),
+            Row_End_Line      => (Line_Named, RE)];
+      begin
+         return (Grid_Lines => Grid_Lines (Lines), others => <>);
+      end Item;
+
+      procedure Columns (Name : String; Style : Resolved_Style;
+                         Want_Column, Want_Span : Natural;
+                         In_Ctx : Grid_Layout_Context := Ctx) is
+         C, R, CS, RS : Natural;
+      begin
+         Place_Item (In_Ctx, Style, C, R, CS, RS);
+         Assert_True (C = Want_Column and then CS = Want_Span,
+                      Name & ": column" & Want_Column'Image & " span" & Want_Span'Image
+                      & ", got" & C'Image & " span" & CS'Image);
+      end Columns;
+
+      procedure Rows (Name : String; Style : Resolved_Style;
+                      Want_Row, Want_Span : Natural;
+                      In_Ctx : Grid_Layout_Context := Ctx) is
+         C, R, CS, RS : Natural;
+      begin
+         Place_Item (In_Ctx, Style, C, R, CS, RS);
+         Assert_True (R = Want_Row and then RS = Want_Span,
+                      Name & ": row" & Want_Row'Image & " span" & Want_Span'Image
+                      & ", got" & R'Image & " span" & RS'Image);
+      end Rows;
+   begin
+      Test_Support.Section ("Grid: placement by line name");
+
+      Columns ("content", Item (L (Name => "content"), L (Name => "content")), 2, 1);
+      Columns ("full-start / full-end",
+               Item (L (Name => "full-start"), L (Name => "full-end")), 1, 3);
+      Columns ("content-start / span 2",
+               Item (L (Name => "content-start"), L (2, Span => True)), 2, 2);
+      Columns ("span 2 / content-end",
+               Item (L (2, Span => True), L (Name => "content-end")), 1, 2);
+      Columns ("an unknown name is the first line past the grid",
+               Item (L (Name => "nope"), Auto_Grid_Line), 5, 1);
+      Columns ("x 2", Item (L (2, "x"), Auto_Grid_Line), 4, 1);
+      Columns ("x -1", Item (L (-1, "x"), Auto_Grid_Line), 4, 1);
+      Columns ("x -2", Item (L (-2, "x"), Auto_Grid_Line), 2, 1);
+      Columns ("x 3: one implicit line past the grid", Item (L (3, "x"), Auto_Grid_Line), 5, 1);
+      Columns ("x -3: before the grid, read as its first line",
+               Item (L (-3, "x"), Auto_Grid_Line), 1, 1);
+      Columns ("1 / span x", Item (L (1), L (1, "x", True)), 1, 1);
+      Columns ("1 / span x 2", Item (L (1), L (2, "x", True)), 1, 3);
+      Columns ("1 / span x 3: past the grid", Item (L (1), L (3, "x", True)), 1, 4);
+      Columns ("span x / 4", Item (L (1, "x", True), L (4)), 2, 2);
+      Columns ("span x 2 / 4: before the grid", Item (L (2, "x", True), L (4)), 1, 3);
+      Columns ("3 / 1 swaps", Item (L (3), L (1)), 1, 2);
+      Columns ("2 / 2 spans one", Item (L (2), L (2)), 2, 1);
+      Columns ("1 / -1", Item (L (1), L (-1)), 1, 3);
+      Columns ("-2", Item (L (-2), Auto_Grid_Line), 3, 1);
+      Columns ("span 2 / span 3: the end's span is dropped",
+               Item (L (2, Span => True), L (3, Span => True)), 0, 2);
+      Columns ("span x alone spans one", Item (L (1, "x", True), Auto_Grid_Line), 0, 1);
+      Columns ("auto / 3", Item (Auto_Grid_Line, L (3)), 2, 1);
+
+      Rows ("mid / bottom",
+            Item (Auto_Grid_Line, Auto_Grid_Line, L (Name => "mid"), L (Name => "bottom")),
+            2, 1);
+      Rows ("top / span 2",
+            Item (Auto_Grid_Line, Auto_Grid_Line, L (Name => "top"), L (2, Span => True)),
+            1, 2);
+      Rows ("bottom 2: rows grow past the grid",
+            Item (Auto_Grid_Line, Auto_Grid_Line, L (2, "bottom"), Auto_Grid_Line),
+            4, 1);
+
+      --  Integers past any grid are held to Max_Grid_Span; a span counts
+      --  one line at least, whatever a composer gave it.
+      Columns ("Integer'Last", Item (L (Integer'Last), Auto_Grid_Line), Max_Grid_Span, 1);
+      Columns ("Integer'First", Item (L (Integer'First), Auto_Grid_Line), 1, 1);
+      Columns ("x Integer'Last", Item (L (Integer'Last, "x"), Auto_Grid_Line),
+               Max_Grid_Span + 2, 1);
+      Columns ("x Integer'First", Item (L (Integer'First, "x"), Auto_Grid_Line), 1, 1);
+      Columns ("span -3 alone", Item (L (-3, Span => True), Auto_Grid_Line), 0, 1);
+      Columns ("span 0 alone", Item (L (0, Span => True), Auto_Grid_Line), 0, 1);
+      Columns ("auto / span x -3", Item (Auto_Grid_Line, L (-3, "x", True)), 0, 1);
+      Columns ("1 / span Integer'First", Item (L (1), L (Integer'First, Span => True)), 1, 1);
+      Columns ("span Integer'Last / 2", Item (L (Integer'Last, Span => True), L (2)), 1, 1);
+      Columns ("1 / span Integer'Last", Item (L (1), L (Integer'Last, Span => True)),
+               1, Max_Grid_Span);
+      Columns ("numeric fields past any grid",
+               (Grid_Column => Grid_Column_Value'Last,
+                Grid_Column_Span => Grid_Column_Span_Value'Last, others => <>),
+               Max_Grid_Span, Max_Grid_Span);
+
+      --  Lines numbered and spans counted where no line is named.
+      Columns ("the numeric fields",
+               (Grid_Column => 2, Grid_Column_Span => 2, others => <>), 2, 2);
+      Columns ("a numeric span to the end",
+               (Grid_Column => 2, Grid_Column_Span => Grid_Span_To_End, others => <>),
+               2, Natural (Grid_Span_To_End));
+      declare
+         Lines : Grid_Line_Set := Unnamed_Lines;
+      begin
+         Lines (Column_Start_Line) := (Line_Named, L (Name => "content-start"));
+         Columns ("a named start beside a numeric span",
+                  (Grid_Lines => Grid_Lines (Lines), Grid_Column_Span => 2,
+                   Grid_Column => 1, others => <>),
+                  2, 2);
+         Lines (Column_End_Line) := (State => Line_Cleared, others => <>);
+         Columns ("a cleared end is auto",
+                  (Grid_Lines => Grid_Lines (Lines), Grid_Column_Span => 2,
+                   others => <>),
+                  2, 1);
+      end;
+
+      --  The areas' implicit names, beside the template's.
+      declare
+         Areas_Ctx : constant Grid_Layout_Context :=
+           Make_Grid_Context
+             ((Container with delta
+                 Grid_Template_Areas => Grid_Areas ("head head head/nav main side")),
+              (0.0, 0.0, 300.0, 0.0));
+      begin
+         Columns ("main-start / main-end",
+                  Item (L (Name => "main-start"), L (Name => "main-end")), 2, 1, Areas_Ctx);
+         Columns ("an area's name alone",
+                  Item (L (Name => "head"), L (Name => "head")), 1, 3, Areas_Ctx);
+         Rows ("an area's row",
+               Item (Auto_Grid_Line, Auto_Grid_Line, L (Name => "side"), L (Name => "side")),
+               2, 1, Areas_Ctx);
+         Columns ("content-start / side-end",
+                  Item (L (Name => "content-start"), L (Name => "side-end")), 2, 2,
+                  Areas_Ctx);
+         Columns ("the area lines count among a name's lines",
+                  Item (L (2, "nav-end"), Auto_Grid_Line), 5, 1, Areas_Ctx);
+      end;
+
+      --  A grid of items placed by name.
+      declare
+         Kids : Grid_Child_Info_Array :=
+           [Make_Grid_Child_Info
+              (Ctx, Item (L (Name => "full-start"), L (Name => "full-end")),
+               Preferred => (10.0, 10.0), Minimum => (0.0, 10.0)),
+            Make_Grid_Child_Info
+              (Ctx, Item (L (Name => "content"), L (Name => "content")),
+               Preferred => (10.0, 10.0), Minimum => (0.0, 10.0))];
+      begin
+         Compute_Grid_Layout (Ctx, Kids);
+         Assert_Close (Kids (1).Computed_Width, 300.0, "a full-bleed item spans the grid");
+         Assert_Close (Kids (2).Computed_X, 100.0, "the content item sits in the middle");
+         Assert_Close (Kids (2).Computed_Width, 100.0, "the content item spans its track");
+         Assert_Close (Kids (2).Computed_Y, 10.0, "the content item takes the next row");
+      end;
+   end Test_Grid_Line_Names;
+
    procedure Test_Grid_Areas is
       Map : constant Adi.Grid_Areas.Area_Map :=
         Adi.Grid_Areas.Read ("head head/nav main/foot foot");
@@ -727,13 +910,17 @@ procedure Layout_Flex_Grid_Test is
       end;
 
       --  Items in any order land on their areas; an item naming no area
-      --  of the template is placed as if it named none.
+      --  of the template takes the first line past the explicit grid,
+      --  which every name labels (CSS Grid 8.3): a row of its own after
+      --  an empty one, and Adi making no implicit column, the last
+      --  column.
       declare
          Container : constant Resolved_Style :=
            (Display             => Grid,
             Grid_Columns        => 2,
             Grid_Column_Tracks  =>
               (Count  => 2,
+               Names  => No_Line_Names,
                Tracks => [1 => (Track_Px, 100.0, others => <>),
                           2 => (Track_Fr, 1.0, others => <>), others => <>]),
             Grid_Template_Areas => Grid_Areas ("head head/nav main/foot foot"),
@@ -743,7 +930,8 @@ procedure Layout_Flex_Grid_Test is
 
          function Item (Area : String) return Grid_Child_Info is
            (Make_Grid_Child_Info
-              (Ctx, (Grid_Area => Grid_Area (Area), others => <>),
+              (Ctx, (Grid_Lines => Grid_Lines (Area_Lines (Grid_Area (Area))),
+                     others => <>),
                Preferred => (10.0, 10.0), Minimum => (0.0, 10.0)));
 
          Kids : Grid_Child_Info_Array :=
@@ -760,8 +948,13 @@ procedure Layout_Flex_Grid_Test is
          Assert_Close (Kids (2).Computed_Width, 300.0, "main takes the fr column");
          Assert_Close (Kids (2).Computed_Y, Kids (4).Computed_Y, "main sits beside nav");
          Assert_Close (Kids (1).Computed_Y, 20.0, "foot is the third row");
+         Assert_True (Kids (5).Grid_Row = 5 and then Kids (5).Grid_Row_Span = 1
+                      and then Kids (5).Grid_Column = 4,
+                      "an unknown name resolves past the explicit grid");
          Assert_Close (Kids (5).Computed_Y, 30.0,
-                       "an unknown name is auto-placed, past the areas");
+                       "an unknown name's row follows an empty implicit one");
+         Assert_Close (Kids (5).Computed_X, 100.0,
+                       "an unknown name's column is held to the last");
       end;
 
       --  Areas wider than the template's columns widen the grid.
@@ -787,6 +980,7 @@ procedure Layout_Flex_Grid_Test is
            (Box, [Main_Part => (Style => Style_Of.Display (Grid)
                                   .Grid_Columns (Grid_Columns_Value (2))
                                   .Grid_Columns ((Count  => 2,
+                                                  Names  => No_Line_Names,
                                                   Tracks => [1 => (Track_Px, 80.0, others => <>),
                                                              2 => (Track_Fr, 1.0, others => <>),
                                                              others => <>]))
@@ -827,6 +1021,7 @@ procedure Layout_Flex_Grid_Test is
       begin
          Ctx.Column_Tracks :=
            (Count => 3,
+            Names  => No_Line_Names,
             Tracks => [1 => (Track_Min_Content, 0.0, others => <>),
                        2 => (Track_Em, 2.0, others => <>),
                        3 => (Track_Rem, 3.0, others => <>), others => <>]);
@@ -854,6 +1049,7 @@ procedure Layout_Flex_Grid_Test is
          begin
             Ctx.Column_Tracks :=
               (Count => 3,
+               Names  => No_Line_Names,
                Tracks => [1 => (Track_Fit_Px, 600.0, others => <>),
                           2 => (Track_Min_Content, 0.0, others => <>),
                           3 => (Track_Fr, 1.0, others => <>), others => <>]);
@@ -881,7 +1077,7 @@ procedure Layout_Flex_Grid_Test is
          Cols : Adi.Layout_Util.Pixel_Array (1 .. 2);
       begin
          Ctx.Column_Tracks :=
-           (Count => 2, Tracks => [1 => (Track_Min_Content, 0.0, others => <>),
+           (Count => 2, Names => No_Line_Names, Tracks => [1 => (Track_Min_Content, 0.0, others => <>),
                                    2 => (Track_Fr, 1.0, others => <>),
                                    others => <>]);
          Compute_Grid_Layout (Ctx, Kids, Cols);
@@ -902,6 +1098,7 @@ procedure Layout_Flex_Grid_Test is
       begin
          Ctx.Column_Tracks :=
            (Count  => 2,
+            Names  => No_Line_Names,
             Tracks => [1 => (Track_Min_Content, 0.0, others => <>),
                        2 => (Track_Fr, 1.0, others => <>), others => <>]);
          Compute_Grid_Layout (Ctx, Kids, Cols);
@@ -929,7 +1126,7 @@ procedure Layout_Flex_Grid_Test is
                      Pref_Width => 10.0, others => <>)];
             Cols : Adi.Layout_Util.Pixel_Array (1 .. 2);
          begin
-            Ctx.Column_Tracks := (Count => 2, Tracks => [1 | 2 => Low, others => <>]);
+            Ctx.Column_Tracks := (Count => 2, Names => No_Line_Names, Tracks => [1 | 2 => Low, others => <>]);
             Compute_Grid_Layout (Ctx, Kids, Cols);
             Assert_Close (Cols (1), Want, What);
          end Check;
@@ -968,6 +1165,7 @@ procedure Layout_Flex_Grid_Test is
       begin
          Ctx.Column_Tracks :=
            (Count  => 2,
+            Names  => No_Line_Names,
             Tracks => [1 => (Track_Fr, 1.0, Min_Px, 100.0),
                        2 => (Track_Fr, 1.0, Min_Px, 0.0), others => <>]);
          Compute_Grid_Layout (Ctx, Kids, Cols);
@@ -989,6 +1187,7 @@ procedure Layout_Flex_Grid_Test is
       begin
          Ctx.Column_Tracks :=
            (Count  => 2,
+            Names  => No_Line_Names,
             Tracks => [1 => (Track_Auto, 0.0, Min_Px, 120.0),
                        2 => (Track_Auto, 0.0, Min_Px, 10.0), others => <>]);
          Compute_Grid_Layout (Ctx, Kids, Cols);
@@ -1003,7 +1202,7 @@ procedure Layout_Flex_Grid_Test is
            Make_Grid_Context
              ((Grid_Columns => 2,
                Grid_Column_Tracks =>
-                 (Count => 2, Tracks => [1 => (Track_Px, 200.0, others => <>),
+                 (Count => 2, Names => No_Line_Names, Tracks => [1 => (Track_Px, 200.0, others => <>),
                                          2 => (Track_Fr, 1.0, others => <>),
                                          others => <>]),
                Grid_Template_Areas => Grid_Areas ("a b c"),
@@ -1250,6 +1449,7 @@ procedure Layout_Flex_Grid_Test is
       --  Fr column should get 400-80 = 320.
       Tracks : constant Grid_Track_List :=
         (Count  => 2,
+         Names  => No_Line_Names,
          Tracks => [1 => (Track_Auto, 0.0, others => <>),
                     2 => (Track_Fr,   1.0, others => <>),
                     others => <>]);
@@ -1727,6 +1927,7 @@ procedure Layout_Flex_Grid_Test is
    begin
       Ctx.Column_Tracks :=
         (Count  => 3,
+         Names  => No_Line_Names,
          Tracks => [1 => (Kind => Track_Auto, Value => 0.0, others => <>),
                     2 => (Kind => Track_Px, Value => 60.0, others => <>),
                     3 => (Kind => Track_Fr, Value => 1.0, others => <>),
@@ -1993,6 +2194,7 @@ begin
    --  Position layout tests
    Test_Relative_Subtree;
    Test_Grid_Areas;
+   Test_Grid_Line_Names;
    Test_Relative_Offset_Px;
    Test_Absolute_Basic;
    Test_Absolute_Dual_Inset_Sizing;

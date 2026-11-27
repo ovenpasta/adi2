@@ -3,6 +3,8 @@
 
 pragma Ada_2022;
 
+with Adi.Grid_Lines;
+
 package body Adi.Grid_Areas is
 
    function Is_Space (C : Character) return Boolean is
@@ -37,6 +39,9 @@ package body Adi.Grid_Areas is
                while K <= Row'Last and then Is_Name_Char (Row (K)) loop
                   K := K + 1;
                end loop;
+               if K - Start > Adi.Grid_Lines.Max_Name_Length then
+                  return False;
+               end if;
                Cells.Append (To_Unbounded_String (Row (Start .. K - 1)));
             end;
          else

@@ -46,3 +46,17 @@ box {
   grid-template-columns: red blue;
   grid-template-rows: repeat(3, garbage);
 }
+
+/*  Line names on both templates and placement by them. Each placement
+    longhand cascades on its own, so .named-row takes the rows back to
+    a number and leaves the columns to .named. */
+.named {
+  grid-template-columns: [full-start] minmax(1rem, 1fr) [content-start] 2fr [content-end] 1fr [full-end];
+  grid-template-rows: [top] auto [bottom];
+  grid-column: content;
+  grid-row: top / span 2;
+}
+
+.named-row {
+  grid-row: 3;
+}

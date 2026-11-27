@@ -117,6 +117,7 @@ project Tests is
       "parser_slots_test",
       "grid_tracks_test",
       "grid_placement_test",
+      "grid_lines_test",
       "json_test",
       "capped_test");
    Kind : Test_Kind := external ("TEST_KIND", "styles");

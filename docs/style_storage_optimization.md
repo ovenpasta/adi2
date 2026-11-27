@@ -50,16 +50,18 @@ the life of the process.
 of rule sets. What the store holds is a `Rule_Slots` value: the
 properties the rule set names and nothing else, one eight-byte slot each,
 in property order. A rule naming three properties is 24 bytes where the
-`Style_Rules` record is 1,336.
+`Style_Rules` record is 1,352.
 
 A slot is a `CSS_Property`, the part of it the slot carries, whether the
 slot sets or clears, and a `Value_Ref`. A property whose values cascade
 one at a time carries a slot per value: the four edges of `border-width`,
 `border-color`, `border-style`, `padding` and `margin`, the four corners
-of `border-radius`, the two axes of `gap`, and the track list travelling
-with `grid-template-columns` as the second part of `Prop_Grid_Columns`.
-`overflow` carries none — a rule set holds it as its two axes.
-`Max_Rule_Slots` is the sum, 108, so a rule set naming the whole
+of `border-radius`, the two axes of `gap`, the track list travelling
+with `grid-template-columns` as the second part of `Prop_Grid_Columns`,
+the row line names as the second part of `Prop_Grid_Rows`, and the four
+placement lines as the parts of `Prop_Grid_Area`. `overflow` carries
+none — a rule set holds it as its two axes. `Max_Rule_Slots` is the
+sum, 112, so a rule set naming the whole
 vocabulary fills the list exactly and no merge or inheritance pass
 composes past it. The sum does not fold at compile time, so
 `tests/src/style_property_table_test.adb` measures it through `Slots_Of`
@@ -198,7 +200,7 @@ reports and `tests/src/style_handle_test.adb` pins:
 
 | | bytes |
 |---|---|
-| `Style_Rules`, the aggregate | 1,336 |
+| `Style_Rules`, the aggregate | 1,352 |
 | a stored rule set, at the 3.15 properties a rule names | 25 |
 | `State_Rule` | 16 |
 | `Widget_Style` | 4 |

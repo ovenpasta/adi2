@@ -288,7 +288,7 @@ package Grid_Example_Styles is
    Cols_3fr_Class_Widget : constant Widget_Style :=
      Style_Of
         .Grid_Columns (Grid_Columns_Value (3))
-        .Grid_Columns ((Count => 3, Tracks => [1 => (Track_Fr, 1.0, others => <>), 2 => (Track_Fr, 1.0, others => <>), 3 => (Track_Fr, 1.0, others => <>), others => <>]))
+        .Grid_Columns ((Count => 3, Names => No_Line_Names, Tracks => [1 => (Track_Fr, 1.0, others => <>), 2 => (Track_Fr, 1.0, others => <>), 3 => (Track_Fr, 1.0, others => <>), others => <>]))
      .Build;
 
    --  Part styles bundle for class 'cols-3fr'
@@ -302,7 +302,7 @@ package Grid_Example_Styles is
    Cols_Px_Fr_Class_Widget : constant Widget_Style :=
      Style_Of
         .Grid_Columns (Grid_Columns_Value (2))
-        .Grid_Columns ((Count => 2, Tracks => [1 => (Track_Px, 120.0, others => <>), 2 => (Track_Fr, 1.0, others => <>), others => <>]))
+        .Grid_Columns ((Count => 2, Names => No_Line_Names, Tracks => [1 => (Track_Px, 120.0, others => <>), 2 => (Track_Fr, 1.0, others => <>), others => <>]))
      .Build;
 
    --  Part styles bundle for class 'cols-px-fr'
@@ -316,7 +316,7 @@ package Grid_Example_Styles is
    Cols_Auto_Class_Widget : constant Widget_Style :=
      Style_Of
         .Grid_Columns (Grid_Columns_Value (2))
-        .Grid_Columns ((Count => 2, Tracks => [1 => (Track_Auto, 0.0, others => <>), 2 => (Track_Fr, 1.0, others => <>), others => <>]))
+        .Grid_Columns ((Count => 2, Names => No_Line_Names, Tracks => [1 => (Track_Auto, 0.0, others => <>), 2 => (Track_Fr, 1.0, others => <>), others => <>]))
      .Build;
 
    --  Part styles bundle for class 'cols-auto'
@@ -330,7 +330,7 @@ package Grid_Example_Styles is
    Cols_Weight_Class_Widget : constant Widget_Style :=
      Style_Of
         .Grid_Columns (Grid_Columns_Value (3))
-        .Grid_Columns ((Count => 3, Tracks => [1 => (Track_Fr, 1.0, others => <>), 2 => (Track_Fr, 2.0, others => <>), 3 => (Track_Fr, 1.0, others => <>), others => <>]))
+        .Grid_Columns ((Count => 3, Names => No_Line_Names, Tracks => [1 => (Track_Fr, 1.0, others => <>), 2 => (Track_Fr, 2.0, others => <>), 3 => (Track_Fr, 1.0, others => <>), others => <>]))
      .Build;
 
    --  Part styles bundle for class 'cols-weight'
@@ -344,7 +344,7 @@ package Grid_Example_Styles is
    Cols_Mixed_Class_Widget : constant Widget_Style :=
      Style_Of
         .Grid_Columns (Grid_Columns_Value (4))
-        .Grid_Columns ((Count => 4, Tracks => [1 => (Track_Px, 120.0, others => <>), 2 => (Track_Fr, 2.0, others => <>), 3 => (Track_Fr, 0.5, others => <>), 4 => (Track_Auto, 0.0, others => <>), others => <>]))
+        .Grid_Columns ((Count => 4, Names => No_Line_Names, Tracks => [1 => (Track_Px, 120.0, others => <>), 2 => (Track_Fr, 2.0, others => <>), 3 => (Track_Fr, 0.5, others => <>), 4 => (Track_Auto, 0.0, others => <>), others => <>]))
      .Build;
 
    --  Part styles bundle for class 'cols-mixed'
@@ -358,8 +358,9 @@ package Grid_Example_Styles is
    Board_Class_Widget : constant Widget_Style :=
      Style_Of
         .Grid_Columns (Grid_Columns_Value (4))
-        .Grid_Columns ((Count => 4, Tracks => [1 => (Track_Fr, 1.0, others => <>), 2 => (Track_Fr, 1.0, others => <>), 3 => (Track_Fr, 1.0, others => <>), 4 => (Track_Fr, 1.0, others => <>), others => <>]))
+        .Grid_Columns ((Count => 4, Names => No_Line_Names, Tracks => [1 => (Track_Fr, 1.0, others => <>), 2 => (Track_Fr, 1.0, others => <>), 3 => (Track_Fr, 1.0, others => <>), 4 => (Track_Fr, 1.0, others => <>), others => <>]))
         .Grid_Rows (Grid_Rows_Value (3))
+        .Grid_Rows (No_Line_Names)
      .Build;
 
    --  Part styles bundle for class 'board'
@@ -374,7 +375,11 @@ package Grid_Example_Styles is
      Style_Of
         .Grid_Column (Grid_Column_Value (1))
         .Grid_Column_Span (Grid_Column_Span_Value (2))
+        .Grid_Line (Column_Start_Line, Grid_Line (Number => 1))
+        .Grid_Line (Column_End_Line, Grid_Line (Number => 2, Span => True))
         .Grid_Row (Grid_Row_Value (1))
+        .Grid_Line (Row_Start_Line, Grid_Line (Number => 1))
+        .Grid_Line (Row_End_Line, Auto_Grid_Line)
      .Build;
 
    --  Part styles bundle for class 'span-2col'
@@ -388,8 +393,12 @@ package Grid_Example_Styles is
    Span_2row_Class_Widget : constant Widget_Style :=
      Style_Of
         .Grid_Column (Grid_Column_Value (3))
+        .Grid_Line (Column_Start_Line, Grid_Line (Number => 3))
+        .Grid_Line (Column_End_Line, Auto_Grid_Line)
         .Grid_Row (Grid_Row_Value (1))
         .Grid_Row_Span (Grid_Row_Span_Value (2))
+        .Grid_Line (Row_Start_Line, Grid_Line (Number => 1))
+        .Grid_Line (Row_End_Line, Grid_Line (Number => 2, Span => True))
      .Build;
 
    --  Part styles bundle for class 'span-2row'
@@ -403,7 +412,11 @@ package Grid_Example_Styles is
    At_4_1_Class_Widget : constant Widget_Style :=
      Style_Of
         .Grid_Column (Grid_Column_Value (4))
+        .Grid_Line (Column_Start_Line, Grid_Line (Number => 4))
+        .Grid_Line (Column_End_Line, Auto_Grid_Line)
         .Grid_Row (Grid_Row_Value (1))
+        .Grid_Line (Row_Start_Line, Grid_Line (Number => 1))
+        .Grid_Line (Row_End_Line, Auto_Grid_Line)
      .Build;
 
    --  Part styles bundle for class 'at-4-1'
@@ -417,7 +430,11 @@ package Grid_Example_Styles is
    At_1_2_Class_Widget : constant Widget_Style :=
      Style_Of
         .Grid_Column (Grid_Column_Value (1))
+        .Grid_Line (Column_Start_Line, Grid_Line (Number => 1))
+        .Grid_Line (Column_End_Line, Auto_Grid_Line)
         .Grid_Row (Grid_Row_Value (2))
+        .Grid_Line (Row_Start_Line, Grid_Line (Number => 2))
+        .Grid_Line (Row_End_Line, Auto_Grid_Line)
      .Build;
 
    --  Part styles bundle for class 'at-1-2'
@@ -431,7 +448,11 @@ package Grid_Example_Styles is
    At_2_2_Class_Widget : constant Widget_Style :=
      Style_Of
         .Grid_Column (Grid_Column_Value (2))
+        .Grid_Line (Column_Start_Line, Grid_Line (Number => 2))
+        .Grid_Line (Column_End_Line, Auto_Grid_Line)
         .Grid_Row (Grid_Row_Value (2))
+        .Grid_Line (Row_Start_Line, Grid_Line (Number => 2))
+        .Grid_Line (Row_End_Line, Auto_Grid_Line)
      .Build;
 
    --  Part styles bundle for class 'at-2-2'
@@ -445,7 +466,11 @@ package Grid_Example_Styles is
    At_4_2_Class_Widget : constant Widget_Style :=
      Style_Of
         .Grid_Column (Grid_Column_Value (4))
+        .Grid_Line (Column_Start_Line, Grid_Line (Number => 4))
+        .Grid_Line (Column_End_Line, Auto_Grid_Line)
         .Grid_Row (Grid_Row_Value (2))
+        .Grid_Line (Row_Start_Line, Grid_Line (Number => 2))
+        .Grid_Line (Row_End_Line, Auto_Grid_Line)
      .Build;
 
    --  Part styles bundle for class 'at-4-2'
@@ -459,7 +484,11 @@ package Grid_Example_Styles is
    At_1_3_Class_Widget : constant Widget_Style :=
      Style_Of
         .Grid_Column (Grid_Column_Value (1))
+        .Grid_Line (Column_Start_Line, Grid_Line (Number => 1))
+        .Grid_Line (Column_End_Line, Auto_Grid_Line)
         .Grid_Row (Grid_Row_Value (3))
+        .Grid_Line (Row_Start_Line, Grid_Line (Number => 3))
+        .Grid_Line (Row_End_Line, Auto_Grid_Line)
      .Build;
 
    --  Part styles bundle for class 'at-1-3'
@@ -474,7 +503,11 @@ package Grid_Example_Styles is
      Style_Of
         .Grid_Column (Grid_Column_Value (2))
         .Grid_Column_Span (Grid_Column_Span_Value (3))
+        .Grid_Line (Column_Start_Line, Grid_Line (Number => 2))
+        .Grid_Line (Column_End_Line, Grid_Line (Number => 3, Span => True))
         .Grid_Row (Grid_Row_Value (3))
+        .Grid_Line (Row_Start_Line, Grid_Line (Number => 3))
+        .Grid_Line (Row_End_Line, Auto_Grid_Line)
      .Build;
 
    --  Part styles bundle for class 'span-3col'
@@ -488,7 +521,7 @@ package Grid_Example_Styles is
    Gap_Both_Class_Widget : constant Widget_Style :=
      Style_Of
         .Grid_Columns (Grid_Columns_Value (3))
-        .Grid_Columns ((Count => 3, Tracks => [1 => (Track_Fr, 1.0, others => <>), 2 => (Track_Fr, 1.0, others => <>), 3 => (Track_Fr, 1.0, others => <>), others => <>]))
+        .Grid_Columns ((Count => 3, Names => No_Line_Names, Tracks => [1 => (Track_Fr, 1.0, others => <>), 2 => (Track_Fr, 1.0, others => <>), 3 => (Track_Fr, 1.0, others => <>), others => <>]))
         .Gap (Gap (Px (14.0)))
      .Build;
 
@@ -503,7 +536,7 @@ package Grid_Example_Styles is
    Gap_Row_Class_Widget : constant Widget_Style :=
      Style_Of
         .Grid_Columns (Grid_Columns_Value (3))
-        .Grid_Columns ((Count => 3, Tracks => [1 => (Track_Fr, 1.0, others => <>), 2 => (Track_Fr, 1.0, others => <>), 3 => (Track_Fr, 1.0, others => <>), others => <>]))
+        .Grid_Columns ((Count => 3, Names => No_Line_Names, Tracks => [1 => (Track_Fr, 1.0, others => <>), 2 => (Track_Fr, 1.0, others => <>), 3 => (Track_Fr, 1.0, others => <>), others => <>]))
         .Gap (Gap (Px (20.0), Px (2.0)))
      .Build;
 
@@ -518,7 +551,7 @@ package Grid_Example_Styles is
    Gap_Col_Class_Widget : constant Widget_Style :=
      Style_Of
         .Grid_Columns (Grid_Columns_Value (3))
-        .Grid_Columns ((Count => 3, Tracks => [1 => (Track_Fr, 1.0, others => <>), 2 => (Track_Fr, 1.0, others => <>), 3 => (Track_Fr, 1.0, others => <>), others => <>]))
+        .Grid_Columns ((Count => 3, Names => No_Line_Names, Tracks => [1 => (Track_Fr, 1.0, others => <>), 2 => (Track_Fr, 1.0, others => <>), 3 => (Track_Fr, 1.0, others => <>), others => <>]))
         .Gap (Gap (Px (2.0), Px (20.0)))
      .Build;
 
@@ -533,7 +566,7 @@ package Grid_Example_Styles is
    Floor_Grid_Class_Widget : constant Widget_Style :=
      Style_Of
         .Grid_Columns (Grid_Columns_Value (3))
-        .Grid_Columns ((Count => 3, Tracks => [1 => (Track_Fr, 1.0, others => <>), 2 => (Track_Fr, 1.0, others => <>), 3 => (Track_Fr, 1.0, others => <>), others => <>]))
+        .Grid_Columns ((Count => 3, Names => No_Line_Names, Tracks => [1 => (Track_Fr, 1.0, others => <>), 2 => (Track_Fr, 1.0, others => <>), 3 => (Track_Fr, 1.0, others => <>), others => <>]))
         .Width (Size (Px (300.0)))
      .Build;
 
@@ -587,7 +620,7 @@ package Grid_Example_Styles is
    Clip_Grid_Class_Widget : constant Widget_Style :=
      Style_Of
         .Grid_Columns (Grid_Columns_Value (2))
-        .Grid_Columns ((Count => 2, Tracks => [1 => (Track_Fr, 1.0, others => <>), 2 => (Track_Fr, 1.0, others => <>), others => <>]))
+        .Grid_Columns ((Count => 2, Names => No_Line_Names, Tracks => [1 => (Track_Fr, 1.0, others => <>), 2 => (Track_Fr, 1.0, others => <>), others => <>]))
         .Width (Size (Px (265.0)))
      .Build;
 
@@ -629,7 +662,7 @@ package Grid_Example_Styles is
    Scroll_Grid_Class_Widget : constant Widget_Style :=
      Style_Of
         .Grid_Columns (Grid_Columns_Value (3))
-        .Grid_Columns ((Count => 3, Tracks => [1 => (Track_Fr, 1.0, others => <>), 2 => (Track_Fr, 1.0, others => <>), 3 => (Track_Fr, 1.0, others => <>), others => <>]))
+        .Grid_Columns ((Count => 3, Names => No_Line_Names, Tracks => [1 => (Track_Fr, 1.0, others => <>), 2 => (Track_Fr, 1.0, others => <>), 3 => (Track_Fr, 1.0, others => <>), others => <>]))
         .Height (Size (Px (150.0)))
         .Overflow_Y (Overflow_Auto)
      .Build;
@@ -662,7 +695,7 @@ package Grid_Example_Styles is
    Auto_Board_Class_Widget : constant Widget_Style :=
      Style_Of
         .Grid_Columns (Grid_Columns_Value (4))
-        .Grid_Columns ((Count => 4, Tracks => [1 => (Track_Fr, 1.0, others => <>), 2 => (Track_Fr, 1.0, others => <>), 3 => (Track_Fr, 1.0, others => <>), 4 => (Track_Fr, 1.0, others => <>), others => <>]))
+        .Grid_Columns ((Count => 4, Names => No_Line_Names, Tracks => [1 => (Track_Fr, 1.0, others => <>), 2 => (Track_Fr, 1.0, others => <>), 3 => (Track_Fr, 1.0, others => <>), 4 => (Track_Fr, 1.0, others => <>), others => <>]))
      .Build;
 
    --  Part styles bundle for class 'auto-board'
@@ -676,6 +709,8 @@ package Grid_Example_Styles is
    Auto_Span_2col_Class_Widget : constant Widget_Style :=
      Style_Of
         .Grid_Column_Span (Grid_Column_Span_Value (2))
+        .Grid_Line (Column_Start_Line, Grid_Line (Number => 2, Span => True))
+        .Grid_Line (Column_End_Line, Auto_Grid_Line)
      .Build;
 
    --  Part styles bundle for class 'auto-span-2col'
@@ -689,6 +724,8 @@ package Grid_Example_Styles is
    Auto_Span_2row_Class_Widget : constant Widget_Style :=
      Style_Of
         .Grid_Row_Span (Grid_Row_Span_Value (2))
+        .Grid_Line (Row_Start_Line, Grid_Line (Number => 2, Span => True))
+        .Grid_Line (Row_End_Line, Auto_Grid_Line)
      .Build;
 
    --  Part styles bundle for class 'auto-span-2row'
@@ -702,6 +739,8 @@ package Grid_Example_Styles is
    Col_Only_2_Class_Widget : constant Widget_Style :=
      Style_Of
         .Grid_Column (Grid_Column_Value (2))
+        .Grid_Line (Column_Start_Line, Grid_Line (Number => 2))
+        .Grid_Line (Column_End_Line, Auto_Grid_Line)
      .Build;
 
    --  Part styles bundle for class 'col-only-2'
@@ -715,6 +754,8 @@ package Grid_Example_Styles is
    Row_Only_3_Class_Widget : constant Widget_Style :=
      Style_Of
         .Grid_Row (Grid_Row_Value (3))
+        .Grid_Line (Row_Start_Line, Grid_Line (Number => 3))
+        .Grid_Line (Row_End_Line, Auto_Grid_Line)
      .Build;
 
    --  Part styles bundle for class 'row-only-3'
@@ -728,7 +769,7 @@ package Grid_Example_Styles is
    Cols_2fr_Class_Widget : constant Widget_Style :=
      Style_Of
         .Grid_Columns (Grid_Columns_Value (2))
-        .Grid_Columns ((Count => 2, Tracks => [1 => (Track_Fr, 1.0, others => <>), 2 => (Track_Fr, 1.0, others => <>), others => <>]))
+        .Grid_Columns ((Count => 2, Names => No_Line_Names, Tracks => [1 => (Track_Fr, 1.0, others => <>), 2 => (Track_Fr, 1.0, others => <>), others => <>]))
      .Build;
 
    --  Part styles bundle for class 'cols-2fr'
@@ -742,8 +783,9 @@ package Grid_Example_Styles is
    Rows_Shared_Class_Widget : constant Widget_Style :=
      Style_Of
         .Grid_Columns (Grid_Columns_Value (2))
-        .Grid_Columns ((Count => 2, Tracks => [1 => (Track_Fr, 1.0, others => <>), 2 => (Track_Fr, 1.0, others => <>), others => <>]))
+        .Grid_Columns ((Count => 2, Names => No_Line_Names, Tracks => [1 => (Track_Fr, 1.0, others => <>), 2 => (Track_Fr, 1.0, others => <>), others => <>]))
         .Grid_Rows (Grid_Rows_Value (2))
+        .Grid_Rows (No_Line_Names)
         .Height (Size (Px (160.0)))
      .Build;
 
@@ -771,7 +813,7 @@ package Grid_Example_Styles is
    Cols_Count_Class_Widget : constant Widget_Style :=
      Style_Of
         .Grid_Columns (Grid_Columns_Value (3))
-        .Grid_Columns ((Count => 3, Tracks => [1 => (Track_Fr, 1.0, others => <>), 2 => (Track_Fr, 1.0, others => <>), 3 => (Track_Fr, 1.0, others => <>), others => <>]))
+        .Grid_Columns ((Count => 3, Names => No_Line_Names, Tracks => [1 => (Track_Fr, 1.0, others => <>), 2 => (Track_Fr, 1.0, others => <>), 3 => (Track_Fr, 1.0, others => <>), others => <>]))
      .Build;
 
    --  Part styles bundle for class 'cols-count'

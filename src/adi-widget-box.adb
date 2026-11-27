@@ -580,6 +580,8 @@ package body Adi.Widget.Box is
       elsif Style.Display = Grid or else Style.Display = Inline_Grid then
          declare
             Areas       : constant Adi.Grid_Areas.Area_Map := Areas_Of (Style);
+            Ctx         : constant Grid_Layout_Context :=
+              Make_Grid_Context (Style, (0.0, 0.0, 0.0, 0.0));
             Cols        : constant Natural := Grid_Column_Count (Style, Areas);
             Tracks      : constant Grid_Track_List := Grid_Tracks (Style, Areas);
             Max_Child_H : Pixel_Type := 0.0;
@@ -620,16 +622,9 @@ package body Adi.Widget.Box is
                                    + Margin.Left + Margin.Right;
                                  Min_W  : constant Pixel_Type :=
                                    Min.Width + Margin.Left + Margin.Right;
-                                 C  : Natural :=
-                                   Natural (Child_Style.Grid_Column);
-                                 R  : Natural :=
-                                   Natural (Child_Style.Grid_Row);
-                                 CS : Natural :=
-                                   Natural (Child_Style.Grid_Column_Span);
-                                 RS : Natural :=
-                                   Natural (Child_Style.Grid_Row_Span);
+                                 C, R, CS, RS : Natural;
                               begin
-                                 Place_In_Area (Areas, Child_Style, C, R, CS, RS);
+                                 Place_Item (Ctx, Child_Style, C, R, CS, RS);
                                  if CS = 0 then
                                     CS := 1;
                                  end if;
@@ -1009,6 +1004,8 @@ package body Adi.Widget.Box is
       elsif Style.Display = Grid or else Style.Display = Inline_Grid then
          declare
             Areas  : constant Adi.Grid_Areas.Area_Map := Areas_Of (Style);
+            Ctx    : constant Grid_Layout_Context :=
+              Make_Grid_Context (Style, (0.0, 0.0, 0.0, 0.0));
             Cols   : constant Natural := Grid_Column_Count (Style, Areas);
             Tracks : constant Grid_Track_List := Grid_Tracks (Style, Areas);
             N      : constant Natural := Child_Count (W);
@@ -1051,16 +1048,9 @@ package body Adi.Widget.Box is
                                 (if Content_Min
                                  then Grid_Min_Contribution (Child.all)
                                  else Get_Min_Size (Child.all));
-                              C  : Natural :=
-                                Natural (Child_Style.Grid_Column);
-                              R  : Natural :=
-                                Natural (Child_Style.Grid_Row);
-                              CS : Natural :=
-                                Natural (Child_Style.Grid_Column_Span);
-                              RS : Natural :=
-                                Natural (Child_Style.Grid_Row_Span);
+                              C, R, CS, RS : Natural;
                            begin
-                              Place_In_Area (Areas, Child_Style, C, R, CS, RS);
+                              Place_Item (Ctx, Child_Style, C, R, CS, RS);
                               if CS = 0 then
                                  CS := 1;
                               end if;

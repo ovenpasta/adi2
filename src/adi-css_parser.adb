@@ -33,6 +33,7 @@ with Adi.Widget_Properties;
 with Adi.Widget_Styles; use Adi.Widget_Styles;
 
 with Adi.Grid_Areas;
+with Adi.Grid_Lines;
 
 package body Adi.CSS_Parser is
 
@@ -737,23 +738,184 @@ package body Adi.CSS_Parser is
         and then N > 0;
    end Grid_Span_Of;
 
+   --  One <grid-line> (CSS Grid 8.3), Text as written: auto, an integer
+   --  other than zero and a name in either order, either alone, or
+   --  span beside a positive integer and a name; names keep their case.
+   function Parse_Grid_Line (Text : String; Line : out Grid_Line_Value)
+     return Boolean
+   is
+      type Token_Span is record
+         First, Last : Positive := 1;
+      end record;
+      Tokens : array (1 .. 4) of Token_Span;
+      Found  : Natural := 0;
+      K      : Natural := Text'First;
+      First  : Positive;
+      Last   : Natural;
+      Number : Integer := 0;
+      Name   : Natural := 0;
+      Span   : Boolean := False;
+      Value  : Integer;
+   begin
+      Line := Auto_Grid_Line;
+      while K <= Text'Last loop
+         if Is_Whitespace (Text (K)) then
+            K := K + 1;
+         else
+            if Found = Tokens'Last then
+               return False;
+            end if;
+            Found := Found + 1;
+            Tokens (Found).First := K;
+            while K <= Text'Last and then not Is_Whitespace (Text (K)) loop
+               K := K + 1;
+            end loop;
+            Tokens (Found).Last := K - 1;
+         end if;
+      end loop;
+      if Found = 0 or else Found > 3 then
+         return False;
+      end if;
+
+      First := 1;
+      Last := Found;
+      if Found = 1
+        and then Lower (Text (Tokens (1).First .. Tokens (1).Last)) = "auto"
+      then
+         return True;
+      elsif Lower (Text (Tokens (1).First .. Tokens (1).Last)) = "span" then
+         Span := True;
+         First := 2;
+      elsif Lower (Text (Tokens (Found).First .. Tokens (Found).Last)) = "span" then
+         Span := True;
+         Last := Found - 1;
+      end if;
+      if First > Last or else Last - First > 1 then
+         return False;
+      end if;
+
+      for T in First .. Last loop
+         declare
+            Word : String renames Text (Tokens (T).First .. Tokens (T).Last);
+         begin
+            if CSS_Integer (Word, Value) then
+               if Number /= 0 or else Value = 0 or else (Span and then Value < 0) then
+                  return False;
+               end if;
+               Number := Value;
+            elsif Adi.Grid_Lines.Is_Name (Word) then
+               if Name /= 0 then
+                  return False;
+               end if;
+               Name := T;
+            else
+               return False;
+            end if;
+         end;
+      end loop;
+
+      Line := Grid_Line
+        (Number => (if Span and then Number = 0 then 1 else Number),
+         Name   => (if Name = 0 then ""
+                    else Text (Tokens (Name).First .. Tokens (Name).Last)),
+         Span   => Span);
+      return True;
+   end Parse_Grid_Line;
+
+   --  A <custom-ident> alone, which a shorthand copies to the end line.
+   function Is_Name_Alone (Line : Grid_Line_Value) return Boolean is
+     (Line.Name /= No_CSS_Text and then Line.Number = 0 and then not Line.Span);
+
+   type Line_Choice is array (Grid_Line_Edge) of Boolean;
+   type Line_Values is array (Grid_Line_Edge) of Grid_Line_Value;
+
+   --  The lines a placement declaration sets: one longhand's, the
+   --  two of grid-row or grid-column, or grid-area's four, completed
+   --  as CSS Grid 8.4 says. False where the grammar rejects Value.
+   function Parse_Placement
+     (Edges : Line_Choice;
+      Value : String;
+      Lines : out Line_Values) return Boolean
+   is
+      Wanted : Natural := 0;
+      --  The values between slashes, in grid-area's order over the
+      --  edges asked for.
+      Order  : array (1 .. 4) of Grid_Line_Edge;
+      Read   : Natural := 0;
+      Start  : Positive := Value'First;
+      Got    : array (Grid_Line_Edge) of Boolean := [others => False];
+   begin
+      Lines := [others => Auto_Grid_Line];
+      for E in Grid_Line_Edge loop
+         if Edges (E) then
+            Wanted := Wanted + 1;
+            Order (Wanted) := E;
+         end if;
+      end loop;
+      for K in Value'First .. Value'Last + 1 loop
+         if K > Value'Last or else Value (K) = '/' then
+            Read := Read + 1;
+            if Read > Wanted
+              or else not Parse_Grid_Line (Value (Start .. K - 1), Lines (Order (Read)))
+            then
+               return False;
+            end if;
+            Got (Order (Read)) := True;
+            Start := K + 1;
+         end if;
+      end loop;
+
+      --  An omitted line copies a name alone from its partner, and is
+      --  auto otherwise.
+      if Edges (Column_Start_Line) and then Edges (Row_Start_Line)
+        and then not Got (Column_Start_Line)
+        and then Is_Name_Alone (Lines (Row_Start_Line))
+      then
+         Lines (Column_Start_Line) := Lines (Row_Start_Line);
+      end if;
+      for Pair in 1 .. 2 loop
+         declare
+            Start_Edge : constant Grid_Line_Edge :=
+              (if Pair = 1 then Row_Start_Line else Column_Start_Line);
+            End_Edge   : constant Grid_Line_Edge :=
+              (if Pair = 1 then Row_End_Line else Column_End_Line);
+         begin
+            if Edges (End_Edge) and then not Got (End_Edge)
+              and then Edges (Start_Edge)
+              and then Is_Name_Alone (Lines (Start_Edge))
+            then
+               Lines (End_Edge) := Lines (Start_Edge);
+            end if;
+         end;
+      end loop;
+      return True;
+   end Parse_Placement;
+
    --  Parse a "grid-template-columns" or "grid-template-rows" value.
-   --  Supports: plain integer N (→ N equal fr tracks), space-separated
-   --  size tokens, repeat(N, size), and mixed "repeat(N, size) size...".
+   --  Supports: plain integer N (-> N equal fr tracks), space-separated
+   --  size tokens, repeat(N, track list), and line names in brackets
+   --  before, between and after them, inside repeat() too (CSS Grid
+   --  7.2.2): List.Names holds them in Adi.Grid_Lines' normal form.
    --
    --  Count is how many tracks the value names, and stands whether or
    --  not their sizes fit: past Max_Grid_Tracks there is nowhere to put
-   --  them, so List comes back empty and the count travels alone. That
-   --  degradation is for a list this grammar reads. A token outside it
-   --  returns False, which is the declaration the caller drops.
+   --  them, so List comes back empty and the count travels alone; Named
+   --  holds the names either way. That
+   --  degradation is for a list this grammar reads. A token outside it,
+   --  or names past Adi.Grid_Lines' limits, return False, which is the
+   --  declaration the caller drops.
    function Parse_Grid_Tracks
      (Input : String;
       List  : out Grid_Track_List;
-      Count : out Natural) return Boolean
+      Count : out Natural;
+      Named : out Grid_Line_Names_Value) return Boolean
    is
-      V       : constant String  := Lower (Trimmed (Input));
+      --  As written, for the names, and lowered, for the rest.
+      Src     : constant String  := Trimmed (Input);
+      V       : constant String  := Lower (Src);
       Num     : Float;
       N_Plain : Natural;
+      Names   : Adi.Grid_Lines.Name_Builder;
 
       --  Times comes from repeat(), which names as many tracks as it
       --  likes: the sizes stop at the array's end and the count runs
@@ -861,104 +1023,188 @@ package body Adi.CSS_Parser is
          return False;
       end Token_To_Spec;
 
-      function Process_Repeat (T : String) return Boolean is
-         --  T is the full "repeat(...)" token
+      function Is_Space (C : Character) return Boolean is
+        (C in ' ' | ASCII.HT | ASCII.LF | ASCII.CR | ASCII.FF);
+
+      --  The names of one bracketed group, V (First .. Last) inside
+      --  the brackets, as written, given to the line after the tracks
+      --  so far.
+      function Read_Names (First, Last : Positive) return Boolean is
+         K : Positive := First;
+      begin
+         if Count >= Adi.Grid_Lines.Max_Named_Line then
+            return False;
+         end if;
+         while K <= Last loop
+            if Is_Space (V (K)) then
+               K := K + 1;
+            else
+               declare
+                  Start : constant Positive := K;
+               begin
+                  while K <= Last and then not Is_Space (V (K)) loop
+                     K := K + 1;
+                  end loop;
+                  declare
+                     Name : String renames
+                       Src (Src'First + (Start - V'First) .. Src'First + (K - 1 - V'First));
+                  begin
+                     if not Adi.Grid_Lines.Is_Name (Name) then
+                        return False;
+                     end if;
+                     Adi.Grid_Lines.Add (Names, Count + 1, Name);
+                  end;
+               end;
+            end if;
+         end loop;
+         return Adi.Grid_Lines.Valid (Names);
+      end Read_Names;
+
+      function Read_List
+        (First, Last : Positive; In_Repeat : Boolean; Sizes : out Natural)
+         return Boolean;
+
+      --  repeat(N, list), T (First .. Last) the whole token: the list N
+      --  times. Once the sizes are past the cap and the list names no
+      --  line, the rest of the repeats only count.
+      function Read_Repeat (First, Last : Positive) return Boolean is
          Comma     : Natural := 0;
          Rep_Count : Natural;
-         Size_Spec : Grid_Track_Spec;
+         Sizes     : Natural;
+         Before    : Natural;
       begin
-         for J in T'First + 7 .. T'Last - 1 loop
-            if T (J) = ',' then
+         for J in First + 7 .. Last - 1 loop
+            if V (J) = ',' then
                Comma := J;
                exit;
             end if;
          end loop;
-         if Comma = 0 then
-            return False;
-         end if;
-         if not Parse_Natural (Trimmed (T (T'First + 7 .. Comma - 1)), Rep_Count)
+         if Comma = 0
+           or else not Parse_Natural (Trimmed (V (First + 7 .. Comma - 1)), Rep_Count)
            or else Rep_Count = 0
+           or else Comma + 1 > Last - 1
          then
             return False;
          end if;
-         if not Token_To_Spec (Trimmed (T (Comma + 1 .. T'Last - 1)), Size_Spec) then
-            return False;
-         end if;
-         Append (Size_Spec, Rep_Count);
+         for R in 1 .. Rep_Count loop
+            Before := Count;
+            declare
+               Named_Before : constant String := Adi.Grid_Lines.Normal_Form (Names);
+            begin
+               if not Read_List (Comma + 1, Last - 1, True, Sizes) or else Sizes = 0 then
+                  return False;
+               end if;
+               if Count > Max_Grid_Tracks and then R < Rep_Count
+                 and then Adi.Grid_Lines.Normal_Form (Names) = Named_Before
+               then
+                  declare
+                     Each : constant Natural := Count - Before;
+                     Rest : constant Natural := Rep_Count - R;
+                  begin
+                     exit when Each = 0;
+                     Count := (if Rest > (Natural'Last - Count) / Each
+                               then Natural'Last
+                               else Count + Rest * Each);
+                  end;
+                  exit;
+               end if;
+            end;
+         end loop;
          return True;
-      end Process_Repeat;
+      end Read_Repeat;
 
-      function Process_Token (T : String) return Boolean is
-         Spec : Grid_Track_Spec;
+      --  Tokens of V (First .. Last): bracketed names, sizes, and
+      --  outside a repeat, repeat(); Sizes is the sizes read.
+      function Read_List
+        (First, Last : Positive; In_Repeat : Boolean; Sizes : out Natural)
+         return Boolean
+      is
+         I     : Natural := First;
+         Start : Natural;
+         Depth : Natural;
+         Spec  : Grid_Track_Spec;
       begin
-         if T'Length > 7
-           and then T (T'First .. T'First + 6) = "repeat("
-           and then T (T'Last) = ')'
-         then
-            return Process_Repeat (T);
-         end if;
-         if not Token_To_Spec (T, Spec) then
-            return False;
-         end if;
-         Append (Spec);
+         Sizes := 0;
+         while I <= Last loop
+            if Is_Space (V (I)) then
+               I := I + 1;
+            elsif V (I) = '[' then
+               Start := I + 1;
+               while I <= Last and then V (I) /= ']' loop
+                  I := I + 1;
+               end loop;
+               if I > Last or else not Read_Names (Start, I - 1) then
+                  return False;
+               end if;
+               I := I + 1;
+            else
+               Start := I;
+               Depth := 0;
+               --  To the token's end, parentheses held together.
+               while I <= Last loop
+                  if V (I) = '(' then
+                     Depth := Depth + 1;
+                  elsif V (I) = ')' then
+                     if Depth > 0 then
+                        Depth := Depth - 1;
+                     end if;
+                     if Depth = 0 then
+                        I := I + 1;
+                        exit;
+                     end if;
+                  elsif Depth = 0 and then (Is_Space (V (I)) or else V (I) in '[' | ']')
+                  then
+                     exit;
+                  end if;
+                  I := I + 1;
+               end loop;
+               declare
+                  T : String renames V (Start .. I - 1);
+               begin
+                  if T'Length > 7 and then T (T'First .. T'First + 6) = "repeat("
+                    and then T (T'Last) = ')'
+                  then
+                     if In_Repeat or else not Read_Repeat (T'First, T'Last) then
+                        return False;
+                     end if;
+                  elsif Token_To_Spec (T, Spec) then
+                     Append (Spec);
+                  else
+                     return False;
+                  end if;
+                  Sizes := Sizes + 1;
+               end;
+            end if;
+         end loop;
          return True;
-      end Process_Token;
+      end Read_List;
 
-      I     : Natural;
-      Start : Natural;
-      Depth : Natural;
-
+      Sizes : Natural;
    begin
       List := Default_Grid_Track_List;
       Count := 0;
+      Named := No_Line_Names;
 
-      if Parse_Natural (V, N_Plain) and then N_Plain > 0 then
+      if V'Length = 0 then
+         return False;
+      elsif Parse_Natural (V, N_Plain) and then N_Plain > 0 then
          Append ((Kind => Track_Fr, Value => 1.0, others => <>), N_Plain);
-      else
-         I := V'First;
-         while I <= V'Last loop
-            while I <= V'Last
-              and then (V (I) = ' ' or else V (I) = ASCII.HT)
-            loop
-               I := I + 1;
-            end loop;
-            exit when I > V'Last;
-
-            Start := I;
-            Depth := 0;
-            --  Scan to end of token, respecting parentheses for repeat(...)
-            while I <= V'Last loop
-               if V (I) = '(' then
-                  Depth := Depth + 1;
-               elsif V (I) = ')' then
-                  if Depth > 0 then
-                     Depth := Depth - 1;
-                  end if;
-                  if Depth = 0 then
-                     I := I + 1;
-                     exit;
-                  end if;
-               elsif (V (I) = ' ' or else V (I) = ASCII.HT) and then Depth = 0 then
-                  exit;
-               end if;
-               I := I + 1;
-            end loop;
-
-            if I > Start and then not Process_Token (V (Start .. I - 1)) then
-               return False;
-            end if;
-         end loop;
+      elsif not Read_List (V'First, V'Last, False, Sizes) then
+         return False;
       end if;
 
       if Count = 0 then
          return False;
       end if;
 
+      Named := Line_Names (Adi.Grid_Lines.Normal_Form (Names));
       if Count <= Max_Grid_Tracks then
          List.Count := Count;
+         List.Names := Named;
       else
          --  Over the cap the sizes are a partial list, which is worse
-         --  than none: the count stands and the tracks are given up.
+         --  than none: the count stands and the tracks are given up,
+         --  and the names with them.
          List := Default_Grid_Track_List;
       end if;
       return True;
@@ -3595,8 +3841,8 @@ package body Adi.CSS_Parser is
       Whole : Boolean      := True;
    end record;
 
-   --  The widest are three: the border and outline shorthands, a
-   --  border side, and list-style.
+   --  The widest are grid-area's five; grid-row and grid-column take
+   --  four.
    Max_Wide_Steps : constant := 5;
 
    type Wide_Step_List is array (1 .. Max_Wide_Steps) of Wide_Step;
@@ -3608,12 +3854,6 @@ package body Adi.CSS_Parser is
 
    function Whole_Of (P : CSS_Property) return Wide_Target is
      ((Count => 1, Steps => [1 => (P, First_Part, True), others => <>]));
-
-   function Whole_Of (P1, P2 : CSS_Property) return Wide_Target is
-     ((Count => 2,
-       Steps => [1 => (P1, First_Part, True),
-                 2 => (P2, First_Part, True),
-                 others => <>]));
 
    function Whole_Of (P1, P2, P3 : CSS_Property) return Wide_Target is
      ((Count => 3,
@@ -3635,6 +3875,23 @@ package body Adi.CSS_Parser is
 
    function Parts_Of (P : CSS_Property; Part_1, Part_2 : Slot_Part) return Wide_Target is
      ((Count => 2, Steps => [1 => (P, Part_1, False), 2 => (P, Part_2, False), others => <>]));
+
+   --  A placement longhand: its numeric field, and its line.
+   function Line_Of (P : CSS_Property; E : Grid_Line_Edge) return Wide_Target is
+     ((Count => 2,
+       Steps => [1 => (P, First_Part, True),
+                 2 => (Prop_Grid_Area, Line_Part (E), False),
+                 others => <>]));
+
+   --  grid-row or grid-column: both numeric fields, and both lines.
+   function Placement_Of (Start_Field, Span_Field : CSS_Property;
+                          Start_Line, End_Line : Grid_Line_Edge) return Wide_Target is
+     ((Count => 4,
+       Steps => [1 => (Start_Field, First_Part, True),
+                 2 => (Span_Field, First_Part, True),
+                 3 => (Prop_Grid_Area, Line_Part (Start_Line), False),
+                 4 => (Prop_Grid_Area, Line_Part (End_Line), False),
+                 others => <>]));
 
    --  The three border groups at one edge, which is what a side
    --  shorthand covers.
@@ -3716,10 +3973,10 @@ package body Adi.CSS_Parser is
         when D_Column_Gap | D_Grid_Column_Gap => Part_Of (Prop_Gap, Gap_Column_Part),
         when D_Row_Gap | D_Grid_Row_Gap       => Part_Of (Prop_Gap, Gap_Row_Part),
         when D_Gap | D_Grid_Gap               => Whole_Of (Prop_Gap),
-        when D_Grid_Column_Start => Whole_Of (Prop_Grid_Column),
-        when D_Grid_Column_End   => Whole_Of (Prop_Grid_Column_Span),
-        when D_Grid_Row_Start    => Whole_Of (Prop_Grid_Row),
-        when D_Grid_Row_End      => Whole_Of (Prop_Grid_Row_Span),
+        when D_Grid_Column_Start => Line_Of (Prop_Grid_Column, Column_Start_Line),
+        when D_Grid_Column_End   => Line_Of (Prop_Grid_Column_Span, Column_End_Line),
+        when D_Grid_Row_Start    => Line_Of (Prop_Grid_Row, Row_Start_Line),
+        when D_Grid_Row_End      => Line_Of (Prop_Grid_Row_Span, Row_End_Line),
         when D_Cursor          => Whole_Of (Prop_Cursor),
         when D_Direction       => Whole_Of (Prop_Direction),
         when D_Display         => Whole_Of (Prop_Display),
@@ -3744,9 +4001,11 @@ package body Adi.CSS_Parser is
         when D_Font_Style      => Whole_Of (Prop_Font_Style),
         when D_Font_Weight     => Whole_Of (Prop_Font_Weight),
         when D_Grid_Column     =>
-           Whole_Of (Prop_Grid_Column, Prop_Grid_Column_Span),
+           Placement_Of (Prop_Grid_Column, Prop_Grid_Column_Span,
+                         Column_Start_Line, Column_End_Line),
         when D_Grid_Row        =>
-           Whole_Of (Prop_Grid_Row, Prop_Grid_Row_Span),
+           Placement_Of (Prop_Grid_Row, Prop_Grid_Row_Span,
+                         Row_Start_Line, Row_End_Line),
         when D_Grid_Area       =>
            Whole_Of (Prop_Grid_Area, Prop_Grid_Row, Prop_Grid_Column,
                      Prop_Grid_Row_Span, Prop_Grid_Column_Span),
@@ -3872,6 +4131,7 @@ package body Adi.CSS_Parser is
       I : Integer;
       N : Natural;
       Tracks : Grid_Track_List;
+      Named_Lines : Grid_Line_Names_Value;
       Overflow_Val : Overflow_Value;
       Border_Side  : Border_Style_Kind;
       Has_Border_Width : Boolean := False;
@@ -3909,6 +4169,26 @@ package body Adi.CSS_Parser is
            ("css: invalid value '" & Shown (V) & "' for '" & Shown (P) & "' in '"
             & Shown (Selector) & "'; the declaration is dropped");
       end Bad_Value;
+
+      --  The placement lines Edges names, as V gives them, each taken
+      --  as its part of grid-area; False where V is not a value for
+      --  them, or names a line past Max_Grid_Line_Values.
+      function Take_Lines (Edges : Line_Choice) return Boolean is
+         Lines : Line_Values;
+      begin
+         if not Parse_Placement (Edges, V, Lines)
+           or else (for some E in Grid_Line_Edge =>
+                      Edges (E) and then not Line_Fits (Lines (E)))
+         then
+            return False;
+         end if;
+         for E in Grid_Line_Edge loop
+            if Edges (E) then
+               Take (Prop_Grid_Area, Line_Part (E), Intern (Lines (E)));
+            end if;
+         end loop;
+         return True;
+      end Take_Lines;
 
       --  A value only a document lays out, in a widget stylesheet.
       procedure Widget_Refused is
@@ -5068,7 +5348,7 @@ package body Adi.CSS_Parser is
                   Intern (Default_Grid_Track_List));
             Take (Prop_Grid_Columns, First_Part,
                   Intern (Grid_Columns_Value (0)));
-         elsif Parse_Grid_Tracks (V, Tracks, N) then
+         elsif Parse_Grid_Tracks (V, Tracks, N, Named_Lines) then
             --  Past the cap the sizes are given up and the count is
             --  taken alone, leaving the tracks to a less specific rule.
             if Tracks.Count > 0 then
@@ -5099,27 +5379,32 @@ package body Adi.CSS_Parser is
          --  rows / columns, or none. The form with area strings is not
          --  read.
          if LV = "none" then
-            Take (Prop_Grid_Rows, Intern (Grid_Rows_Value (0)));
+            Take (Prop_Grid_Rows, First_Part, Intern (Grid_Rows_Value (0)));
+            Take (Prop_Grid_Rows, Line_Names_Part, Intern (No_Line_Names));
             Take (Prop_Grid_Columns, Tracks_Part, Intern (Default_Grid_Track_List));
             Take (Prop_Grid_Columns, First_Part, Intern (Grid_Columns_Value (0)));
             Take (Prop_Grid_Template_Areas, Intern (No_Grid_Areas));
          else
             declare
                Slash : constant Natural := Ada.Strings.Fixed.Index (V, "/");
-               Row_List, Col_List : Grid_Track_List;
-               Row_N, Col_N       : Natural;
+               Row_List, Col_List   : Grid_Track_List;
+               Row_N, Col_N         : Natural;
+               Row_Named, Col_Named : Grid_Line_Names_Value;
             begin
                if Slash > 0
                  and then Ada.Strings.Fixed.Index (V, "/", Slash + 1) = 0
                  and then Ada.Strings.Fixed.Index (V, "'") = 0
                  and then Ada.Strings.Fixed.Index (V, """") = 0
-                 and then Parse_Grid_Tracks (V (V'First .. Slash - 1), Row_List, Row_N)
-                 and then Parse_Grid_Tracks (V (Slash + 1 .. V'Last), Col_List, Col_N)
+                 and then Parse_Grid_Tracks
+                   (V (V'First .. Slash - 1), Row_List, Row_N, Row_Named)
+                 and then Parse_Grid_Tracks
+                   (V (Slash + 1 .. V'Last), Col_List, Col_N, Col_Named)
                then
-                  Take (Prop_Grid_Rows, Intern (Grid_Rows_Value (Row_N)));
-                  if Col_List.Count > 0 then
-                     Take (Prop_Grid_Columns, Tracks_Part, Intern (Col_List));
-                  end if;
+                  Take (Prop_Grid_Rows, First_Part, Intern (Grid_Rows_Value (Row_N)));
+                  Take (Prop_Grid_Rows, Line_Names_Part, Intern (Row_Named));
+                  --  The shorthand sets every value it covers: past the
+                  --  cap the column count stands with no track list.
+                  Take (Prop_Grid_Columns, Tracks_Part, Intern (Col_List));
                   Take (Prop_Grid_Columns, First_Part, Intern (Grid_Columns_Value (Col_N)));
                   Take (Prop_Grid_Template_Areas, Intern (No_Grid_Areas));
                else
@@ -5128,204 +5413,254 @@ package body Adi.CSS_Parser is
             end;
          end if;
       elsif Key = D_Grid_Area then
-         declare
-            --  A line: a positive number, "span N", or auto (0).
-            function Line (Text : String; Number : out Natural; Span : out Boolean)
-              return Boolean
-            is
-               T : constant String := Lower (Trimmed (Text));
-               I : Integer;
-            begin
-               Number := 0;
-               Span := False;
-               if T = "auto" then
-                  return True;
-               elsif T'Length > 5 and then T (T'First .. T'First + 3) = "span"
-                 and then Is_Whitespace (T (T'First + 4))
-               then
-                  Span := True;
-                  return Parse_Natural (Trimmed (T (T'First + 5 .. T'Last)), Number)
-                    and then Number > 0;
-               end if;
-               if Parse_Integer (T, I) and then I > 0 then
-                  Number := Natural (I);
-                  return True;
-               end if;
-               return False;
-            end Line;
-
-            function Is_Name (T : String) return Boolean is
-              (T'Length > 0
-               and then T (T'First) not in '0' .. '9' | '-'
-               and then (for all C of T =>
-                           C in 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' | '-'
-                           or else Character'Pos (C) >= 128));
-
-            Parts : array (1 .. 4) of Natural := [others => 0];
-            Spans : array (1 .. 4) of Boolean := [others => False];
-            Count : Natural := 0;
-            Start : Positive := V'First;
-            Read  : Boolean := True;
-            Name  : constant String := Trimmed (V);
-         begin
-            if Is_Name (Name) and then Lower (Name) /= "auto" then
-               declare
-                  Area : constant Opt_Grid_Area.Optional := Set_Grid_Area (Name);
+         --  The four lines, and the numeric fields where they hold the
+         --  value: a number, a span, an area's name as auto.
+         if not Take_Lines ([others => True]) then
+            Bad_Value;
+         else
+            declare
+               --  A line: a positive number, "span N", or auto (0).
+               function Line (Text : String; Number : out Natural; Span : out Boolean)
+                 return Boolean
+               is
+                  T : constant String := Lower (Trimmed (Text));
+                  I : Integer;
                begin
-                  if Opt_Grid_Area.Is_Set (Area) then
-                     Take (Prop_Grid_Area, Intern (Area.Value));
-                     Take (Prop_Grid_Row, Intern (Grid_Row_Value (0)));
-                     Take (Prop_Grid_Column, Intern (Grid_Column_Value (0)));
-                     Take (Prop_Grid_Row_Span, Intern (Grid_Row_Span_Value (1)));
-                     Take (Prop_Grid_Column_Span, Intern (Grid_Column_Span_Value (1)));
-                  else
-                     Bad_Value;
+                  Number := 0;
+                  Span := False;
+                  if T = "auto" then
+                     return True;
+                  elsif T'Length > 5 and then T (T'First .. T'First + 3) = "span"
+                    and then Is_Whitespace (T (T'First + 4))
+                  then
+                     Span := True;
+                     return Parse_Natural (Trimmed (T (T'First + 5 .. T'Last)), Number)
+                       and then Number > 0;
                   end if;
-               end;
-            else
-               --  row-start / column-start / row-end / column-end
-               for K in V'First .. V'Last + 1 loop
-                  if K > V'Last or else V (K) = '/' then
-                     Count := Count + 1;
-                     if Count = 4 and then Trimmed (V (Start .. K - 1)) = "-1" then
-                        --  The column end at the last line.
-                        Parts (4) := Natural (Grid_Span_To_End);
-                        Spans (4) := True;
-                     elsif Count > 4
-                       or else not Line (V (Start .. K - 1), Parts (Count), Spans (Count))
-                       or else (Count <= 2 and then Spans (Count))
-                     then
-                        Read := False;
-                        exit;
-                     end if;
-                     Start := K + 1;
+                  if Parse_Integer (T, I) and then I > 0 then
+                     Number := Natural (I);
+                     return True;
                   end if;
-               end loop;
-               if Read then
-                  declare
-                     function Span_Of (Start_Line : Natural; End_Part : Positive) return Positive is
-                       (if End_Part > Count or else Parts (End_Part) = 0 then 1
-                        elsif Spans (End_Part) then Parts (End_Part)
-                        elsif Start_Line > 0 and then Parts (End_Part) > Start_Line
-                        then Parts (End_Part) - Start_Line
-                        else 1);
-                  begin
-                     Take (Prop_Grid_Area, Intern (No_Grid_Area));
-                     Take (Prop_Grid_Row, Intern (Grid_Row_Value (Parts (1))));
-                     Take (Prop_Grid_Column, Intern (Grid_Column_Value (Parts (2))));
-                     Take (Prop_Grid_Row_Span,
-                           Intern (Grid_Row_Span_Value (Span_Of (Parts (1), 3))));
-                     Take (Prop_Grid_Column_Span,
-                           Intern (Grid_Column_Span_Value (Span_Of (Parts (2), 4))));
-                  end;
+                  return False;
+               end Line;
+
+               function Is_Name (T : String) return Boolean is
+                 (T'Length > 0
+                  and then T (T'First) not in '0' .. '9' | '-'
+                  and then (for all C of T =>
+                              C in 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' | '-'
+                              or else Character'Pos (C) >= 128));
+
+               Parts : array (1 .. 4) of Natural := [others => 0];
+               Spans : array (1 .. 4) of Boolean := [others => False];
+               Count : Natural := 0;
+               Start : Positive := V'First;
+               Read  : Boolean := True;
+               Name  : constant String := Trimmed (V);
+            begin
+               if Is_Name (Name) and then Lower (Name) /= "auto" then
+                  Take (Prop_Grid_Row, Intern (Grid_Row_Value (0)));
+                  Take (Prop_Grid_Column, Intern (Grid_Column_Value (0)));
+                  Take (Prop_Grid_Row_Span, Intern (Grid_Row_Span_Value (1)));
+                  Take (Prop_Grid_Column_Span, Intern (Grid_Column_Span_Value (1)));
                else
-                  Bad_Value;
+                  --  row-start / column-start / row-end / column-end
+                  for K in V'First .. V'Last + 1 loop
+                     if K > V'Last or else V (K) = '/' then
+                        Count := Count + 1;
+                        if Count = 4 and then Trimmed (V (Start .. K - 1)) = "-1" then
+                           --  The column end at the last line.
+                           Parts (4) := Natural (Grid_Span_To_End);
+                           Spans (4) := True;
+                        elsif Count > 4
+                          or else not Line (V (Start .. K - 1), Parts (Count), Spans (Count))
+                          or else (Count <= 2 and then Spans (Count))
+                        then
+                           Read := False;
+                           exit;
+                        end if;
+                        Start := K + 1;
+                     end if;
+                  end loop;
+                  if Read then
+                     declare
+                        function Span_Of (Start_Line : Natural; End_Part : Positive) return Positive is
+                          (if End_Part > Count or else Parts (End_Part) = 0 then 1
+                           elsif Spans (End_Part) then Parts (End_Part)
+                           elsif Start_Line > 0 and then Parts (End_Part) > Start_Line
+                           then Parts (End_Part) - Start_Line
+                           else 1);
+                     begin
+                        Take (Prop_Grid_Row, Intern (Grid_Row_Value (Parts (1))));
+                        Take (Prop_Grid_Column, Intern (Grid_Column_Value (Parts (2))));
+                        Take (Prop_Grid_Row_Span,
+                              Intern (Grid_Row_Span_Value (Span_Of (Parts (1), 3))));
+                        Take (Prop_Grid_Column_Span,
+                              Intern (Grid_Column_Span_Value (Span_Of (Parts (2), 4))));
+                     end;
+                  end if;
                end if;
-            end if;
-         end;
+            end;
+         end if;
       elsif Key = D_Grid_Template_Rows then
          if LV = "none" then
-            Take (Prop_Grid_Rows, Intern (Grid_Rows_Value (0)));
-         elsif Parse_Grid_Tracks (V, Tracks, N) then
-            --  Rows carry a count and no sizes, so the list the same
-            --  grammar builds is read for its length alone.
-            Take (Prop_Grid_Rows, Intern (Grid_Rows_Value (N)));
+            Take (Prop_Grid_Rows, First_Part, Intern (Grid_Rows_Value (0)));
+            Take (Prop_Grid_Rows, Line_Names_Part, Intern (No_Line_Names));
+         elsif Parse_Grid_Tracks (V, Tracks, N, Named_Lines) then
+            --  Rows carry a count and their lines' names, no sizes, so
+            --  the list the same grammar builds is read for its length.
+            Take (Prop_Grid_Rows, First_Part, Intern (Grid_Rows_Value (N)));
+            Take (Prop_Grid_Rows, Line_Names_Part, Intern (Named_Lines));
          else
             Bad_Value;
          end if;
       elsif Key in D_Grid_Column_Start | D_Grid_Row_Start then
-         --  A line, or auto; a span here is read as the item's span.
-         declare
-            Is_Col : constant Boolean := Key = D_Grid_Column_Start;
-            N      : Integer;
-         begin
-            if LV = "auto" then
-               if Is_Col then
-                  Take (Prop_Grid_Column, Intern (Grid_Column_Value (0)));
-               else
-                  Take (Prop_Grid_Row, Intern (Grid_Row_Value (0)));
-               end if;
-            elsif Parse_Integer (V, N) and then N > 0 then
-               if Is_Col then
-                  Take (Prop_Grid_Column, Intern (Grid_Column_Value (N)));
-               else
-                  Take (Prop_Grid_Row, Intern (Grid_Row_Value (N)));
-               end if;
-            elsif Grid_Span_Of (LV, N) then
-               if Is_Col then
-                  Take (Prop_Grid_Column_Span, Intern (Grid_Column_Span_Value (N)));
-               else
-                  Take (Prop_Grid_Row_Span, Intern (Grid_Row_Span_Value (N)));
-               end if;
-            else
-               Bad_Value;
-            end if;
-         end;
-      elsif Key in D_Grid_Column_End | D_Grid_Row_End then
-         --  span N, auto, or for a column -1: the last line. Any other
-         --  line needs the start to make a span of, and is not read.
-         declare
-            Is_Col : constant Boolean := Key = D_Grid_Column_End;
-            N      : Integer;
-         begin
-            if LV = "auto" then
-               if Is_Col then
-                  Take (Prop_Grid_Column_Span, Intern (Grid_Column_Span_Value (1)));
-               else
-                  Take (Prop_Grid_Row_Span, Intern (Grid_Row_Span_Value (1)));
-               end if;
-            elsif Grid_Span_Of (LV, N) then
-               if Is_Col then
-                  Take (Prop_Grid_Column_Span, Intern (Grid_Column_Span_Value (N)));
-               else
-                  Take (Prop_Grid_Row_Span, Intern (Grid_Row_Span_Value (N)));
-               end if;
-            elsif Is_Col and then Parse_Integer (V, N) and then N = -1 then
-               Take (Prop_Grid_Column_Span,
-                     Intern (Grid_Span_To_End));
-            else
-               Bad_Value;
-            end if;
-         end;
-      elsif Key = D_Grid_Column or else Key = D_Grid_Row then
-         declare
-            Slash_Pos   : Natural := 0;
-            Start_Val   : Integer;
-            Span_Val    : Natural;
-            Is_Col      : constant Boolean := Key = D_Grid_Column;
-            Got_Start   : Boolean := False;
-            Start_Line  : Natural := 0;
-            Took        : Boolean := False;
-         begin
-            for J in V'Range loop
-               if V (J) = '/' then
-                  Slash_Pos := J;
-                  exit;
-               end if;
-            end loop;
-            if Slash_Pos > 0 then
-               --  "start / end" or "start / span N"
-               declare
-                  Left  : constant String := Trimmed (V (V'First .. Slash_Pos - 1));
-                  Right : constant String := Lower (Trimmed (V (Slash_Pos + 1 .. V'Last)));
-               begin
-                  if Parse_Integer (Left, Start_Val) and then Start_Val > 0 then
-                     Got_Start := True;
-                     Start_Line := Natural (Start_Val);
-                     if Is_Col then
-                        Take (Prop_Grid_Column,
-                              Intern (Grid_Column_Value (Start_Val)));
-                     else
-                        Take (Prop_Grid_Row,
-                              Intern (Grid_Row_Value (Start_Val)));
-                     end if;
-                     Took := True;
+         if not Take_Lines
+                  (if Key = D_Grid_Column_Start
+                   then [Column_Start_Line => True, others => False]
+                   else [Row_Start_Line => True, others => False])
+         then
+            Bad_Value;
+         else
+            --  The numeric field as well: a line, or auto. A span here is
+            --  the start's, which the field cannot hold.
+            declare
+               Is_Col : constant Boolean := Key = D_Grid_Column_Start;
+               N      : Integer;
+            begin
+               if LV = "auto" then
+                  if Is_Col then
+                     Take (Prop_Grid_Column, Intern (Grid_Column_Value (0)));
+                  else
+                     Take (Prop_Grid_Row, Intern (Grid_Row_Value (0)));
                   end if;
-                  if Right'Length > 5
-                    and then Right (Right'First .. Right'First + 3) = "span"
-                    and then Is_Whitespace (Right (Right'First + 4))
+               elsif Parse_Integer (V, N) and then N > 0 then
+                  if Is_Col then
+                     Take (Prop_Grid_Column, Intern (Grid_Column_Value (N)));
+                  else
+                     Take (Prop_Grid_Row, Intern (Grid_Row_Value (N)));
+                  end if;
+               end if;
+            end;
+         end if;
+      elsif Key in D_Grid_Column_End | D_Grid_Row_End then
+         if not Take_Lines
+                  (if Key = D_Grid_Column_End
+                   then [Column_End_Line => True, others => False]
+                   else [Row_End_Line => True, others => False])
+         then
+            Bad_Value;
+         else
+            --  The numeric fields as well: span N, auto, or for a column
+            --  -1, the last line. Any other line needs the start to make a
+            --  span of, and is left to the line.
+            declare
+               Is_Col : constant Boolean := Key = D_Grid_Column_End;
+               N      : Integer;
+            begin
+               if LV = "auto" then
+                  if Is_Col then
+                     Take (Prop_Grid_Column_Span, Intern (Grid_Column_Span_Value (1)));
+                  else
+                     Take (Prop_Grid_Row_Span, Intern (Grid_Row_Span_Value (1)));
+                  end if;
+               elsif Grid_Span_Of (LV, N) then
+                  if Is_Col then
+                     Take (Prop_Grid_Column_Span, Intern (Grid_Column_Span_Value (N)));
+                  else
+                     Take (Prop_Grid_Row_Span, Intern (Grid_Row_Span_Value (N)));
+                  end if;
+               elsif Is_Col and then Parse_Integer (V, N) and then N = -1 then
+                  Take (Prop_Grid_Column_Span,
+                        Intern (Grid_Span_To_End));
+               end if;
+            end;
+         end if;
+      elsif Key = D_Grid_Column or else Key = D_Grid_Row then
+         if not Take_Lines
+                  (if Key = D_Grid_Column
+                   then [Column_Start_Line | Column_End_Line => True, others => False]
+                   else [Row_Start_Line | Row_End_Line => True, others => False])
+         then
+            Bad_Value;
+         else
+            --  The numeric fields as well, where they hold the value.
+            declare
+               Slash_Pos   : Natural := 0;
+               Start_Val   : Integer;
+               Span_Val    : Natural;
+               Is_Col      : constant Boolean := Key = D_Grid_Column;
+               Got_Start   : Boolean := False;
+               Start_Line  : Natural := 0;
+            begin
+               for J in V'Range loop
+                  if V (J) = '/' then
+                     Slash_Pos := J;
+                     exit;
+                  end if;
+               end loop;
+               if Slash_Pos > 0 then
+                  --  "start / end" or "start / span N"
+                  declare
+                     Left  : constant String := Trimmed (V (V'First .. Slash_Pos - 1));
+                     Right : constant String := Lower (Trimmed (V (Slash_Pos + 1 .. V'Last)));
+                  begin
+                     if Parse_Integer (Left, Start_Val) and then Start_Val > 0 then
+                        Got_Start := True;
+                        Start_Line := Natural (Start_Val);
+                        if Is_Col then
+                           Take (Prop_Grid_Column,
+                                 Intern (Grid_Column_Value (Start_Val)));
+                        else
+                           Take (Prop_Grid_Row,
+                                 Intern (Grid_Row_Value (Start_Val)));
+                        end if;
+                     end if;
+                     if Right'Length > 5
+                       and then Right (Right'First .. Right'First + 3) = "span"
+                       and then Is_Whitespace (Right (Right'First + 4))
+                     then
+                        if Parse_Natural (Right (Right'First + 5 .. Right'Last), Span_Val)
+                          and then Span_Val > 0
+                        then
+                           if Is_Col then
+                              Take (Prop_Grid_Column_Span,
+                                    Intern (Grid_Column_Span_Value (Span_Val)));
+                           else
+                              Take (Prop_Grid_Row_Span,
+                                    Intern (Grid_Row_Span_Value (Span_Val)));
+                           end if;
+                        end if;
+                     elsif Got_Start and then Is_Col and then Parse_Integer (Right, Start_Val)
+                       and then Start_Val = -1
+                     then
+                        --  To the last line, however many columns there are.
+                        Take (Prop_Grid_Column_Span,
+                              Intern (Grid_Span_To_End));
+                     elsif Got_Start and then Parse_Integer (Right, Start_Val) then
+                        --  "start / end_line" -> span = end - start
+                        if Start_Val > Integer (Start_Line) then
+                           if Is_Col then
+                              Take (Prop_Grid_Column_Span,
+                                    Intern (Grid_Column_Span_Value
+                                              (Start_Val
+                                               - Integer (Start_Line))));
+                           else
+                              Take (Prop_Grid_Row_Span,
+                                    Intern (Grid_Row_Span_Value
+                                              (Start_Val
+                                               - Integer (Start_Line))));
+                           end if;
+                        end if;
+                     end if;
+                  end;
+               else
+                  --  No slash: "N" or "span N"
+                  if LV'Length > 5
+                    and then LV (LV'First .. LV'First + 3) = "span"
+                    and then Is_Whitespace (LV (LV'First + 4))
                   then
-                     if Parse_Natural (Right (Right'First + 5 .. Right'Last), Span_Val)
+                     if Parse_Natural (LV (LV'First + 5 .. LV'Last), Span_Val)
                        and then Span_Val > 0
                      then
                         if Is_Col then
@@ -5335,73 +5670,28 @@ package body Adi.CSS_Parser is
                            Take (Prop_Grid_Row_Span,
                                  Intern (Grid_Row_Span_Value (Span_Val)));
                         end if;
-                        Took := True;
                      end if;
-                  elsif Got_Start and then Is_Col and then Parse_Integer (Right, Start_Val)
-                    and then Start_Val = -1
-                  then
-                     --  To the last line, however many columns there are.
-                     Take (Prop_Grid_Column_Span,
-                           Intern (Grid_Span_To_End));
-                     Took := True;
-                  elsif Got_Start and then Parse_Integer (Right, Start_Val) then
-                     --  "start / end_line" -> span = end - start
-                     if Start_Val > Integer (Start_Line) then
-                        if Is_Col then
-                           Take (Prop_Grid_Column_Span,
-                                 Intern (Grid_Column_Span_Value
-                                           (Start_Val
-                                            - Integer (Start_Line))));
-                        else
-                           Take (Prop_Grid_Row_Span,
-                                 Intern (Grid_Row_Span_Value
-                                           (Start_Val
-                                            - Integer (Start_Line))));
-                        end if;
-                        Took := True;
-                     end if;
-                  end if;
-               end;
-            else
-               --  No slash: "N" or "span N"
-               if LV'Length > 5
-                 and then LV (LV'First .. LV'First + 3) = "span"
-                 and then Is_Whitespace (LV (LV'First + 4))
-               then
-                  if Parse_Natural (LV (LV'First + 5 .. LV'Last), Span_Val)
-                    and then Span_Val > 0
-                  then
+                  elsif Parse_Integer (V, Start_Val) and then Start_Val > 0 then
                      if Is_Col then
-                        Take (Prop_Grid_Column_Span,
-                              Intern (Grid_Column_Span_Value (Span_Val)));
+                        Take (Prop_Grid_Column,
+                              Intern (Grid_Column_Value (Start_Val)));
                      else
-                        Take (Prop_Grid_Row_Span,
-                              Intern (Grid_Row_Span_Value (Span_Val)));
+                        Take (Prop_Grid_Row,
+                              Intern (Grid_Row_Value (Start_Val)));
                      end if;
-                     Took := True;
+                  elsif LV = "auto" then
+                     --  The initial value: both fields auto.
+                     if Is_Col then
+                        Take (Prop_Grid_Column, Intern (Grid_Column_Value (0)));
+                        Take (Prop_Grid_Column_Span, Intern (Grid_Column_Span_Value (1)));
+                     else
+                        Take (Prop_Grid_Row, Intern (Grid_Row_Value (0)));
+                        Take (Prop_Grid_Row_Span, Intern (Grid_Row_Span_Value (1)));
+                     end if;
                   end if;
-               elsif Parse_Integer (V, Start_Val) and then Start_Val > 0 then
-                  if Is_Col then
-                     Take (Prop_Grid_Column,
-                           Intern (Grid_Column_Value (Start_Val)));
-                  else
-                     Take (Prop_Grid_Row,
-                           Intern (Grid_Row_Value (Start_Val)));
-                  end if;
-                  Took := True;
-               elsif LV = "auto" then
-                  --  The initial value, which a rule states to override
-                  --  one before it. It leaves both fields where the
-                  --  cascade had them, and it is a value the grammar
-                  --  reads.
-                  Took := True;
                end if;
-            end if;
-
-            if not Took then
-               Bad_Value;
-            end if;
-         end;
+            end;
+         end if;
       elsif Key = D_Outline_Width then
          if Parse_Length (V, LVal) then Take (Prop_Outline_Width, Intern (To_Length (LVal))); else Bad_Value; end if;
       elsif Key = D_Outline_Color then

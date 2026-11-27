@@ -3071,6 +3071,44 @@ procedure Html_View_Test is
               "grid-column-start places an item:" & Box_Of ("middlecell").X'Image);
       Assert (Box_Of ("widecell").X + Box_Of ("widecell").Width > 590.0,
               "a span to -1 reaches the last column");
+
+      --  Named lines (CSS Grid 7.2.2, 8.3): MDN's content column between
+      --  two gutters, and the Guardian's centre column between two
+      --  zero-width viewport tracks.
+      Adi.Widget.Html_View.Set_HTML
+        (W, "<style>body { margin: 0; } p { margin: 0; }"
+            & " .m { display: grid; width: 600px; grid-template-columns: [full-start]"
+            & " minmax(1rem,1fr) [content-start] minmax(0,20rem) [content-end]"
+            & " minmax(1rem,1fr) [full-end]; grid-template-rows: [top] auto [mid] auto; }"
+            & " .m > * { grid-column: content; }"
+            & " .m > .bleed { grid-column: full-start / full-end; text-align: right; }"
+            & " .m > .low { grid-row: mid; }"
+            & " .g { display: grid; width: 600px; column-gap: 20px;"
+            & " grid-template-columns: [viewport-start] 0px [centre-column-start]"
+            & " repeat(4, minmax(0, 1fr)) [centre-column-end] 0px [viewport-end]; }"
+            & " .a { grid-column: centre-column-start / span 2; }"
+            & " .b { grid-column: span 2 / centre-column-end; }"
+            & " .c { grid-column: centre-column; text-align: right; }</style>"
+            & "<div class='m'><p class='low'>lowcell</p><p class='bleed'>bleedcell</p>"
+            & "<p>contentcell</p></div>"
+            & "<div class='g'><p class='a'>acell</p><p class='b'>bcell</p>"
+            & "<p class='c'>ccell</p></div>");
+      Adi.Widget.Build_Items (+W);
+      Assert (abs (Box_Of ("contentcell").X - 140.0) < 0.5,
+              "grid-column: content takes the named column:" & Box_Of ("contentcell").X'Image);
+      Assert (abs (Box_Of ("bleedcell").X + Box_Of ("bleedcell").Width - 600.0) < 1.0,
+              "full-start / full-end spans the grid");
+      Assert (Box_Of ("bleedcell").Y < Box_Of ("lowcell").Y
+              and then Box_Of ("lowcell").Y < Box_Of ("contentcell").Y,
+              "grid-row: mid is the second row, the content item's column taken"
+              & " there it goes to the third");
+      Assert (abs (Box_Of ("acell").X - 20.0) < 0.5,
+              "centre-column-start is past the gutter:" & Box_Of ("acell").X'Image);
+      Assert (abs (Box_Of ("bcell").X - 310.0) < 0.5,
+              "span 2 / centre-column-end ends at the centre's end:"
+              & Box_Of ("bcell").X'Image);
+      Assert (abs (Box_Of ("ccell").X + Box_Of ("ccell").Width - 580.0) < 1.0,
+              "a name alone spans its -start and -end lines");
       New_Line;
    end Test_Grid_Template_Areas;
 

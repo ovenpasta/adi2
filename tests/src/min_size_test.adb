@@ -174,6 +174,7 @@ begin
           Grid_Columns       => Set (Grid_Columns_Value (4)),
           Grid_Column_Tracks =>
              Set ((Count  => 4,
+                   Names  => No_Line_Names,
                    Tracks =>
                       [1      => (Track_Auto, 0.0, others => <>),
                        2      => (Track_Auto, 0.0, others => <>),
@@ -242,6 +243,7 @@ begin
           Grid_Columns       => Set (Grid_Columns_Value (2)),
           Grid_Column_Tracks =>
              Set ((Count  => 2,
+                   Names  => No_Line_Names,
                    Tracks =>
                       [1      => (Track_Auto, 0.0, others => <>),
                        2      => (Track_Fr, 1.0, others => <>),
@@ -309,6 +311,7 @@ begin
           Grid_Columns       => Set (Grid_Columns_Value (2)),
           Grid_Column_Tracks =>
              Set ((Count  => 2,
+                   Names  => No_Line_Names,
                    Tracks =>
                       [1      => (Track_Auto, 0.0, others => <>),
                        2      => (Track_Fr, 1.0, others => <>),
@@ -385,6 +388,7 @@ begin
           Grid_Columns       => Set (Grid_Columns_Value (2)),
           Grid_Column_Tracks =>
              Set ((Count  => 2,
+                   Names  => No_Line_Names,
                    Tracks =>
                       [1      => (Track_Auto, 0.0, others => <>),
                        2      => (Track_Fr, 1.0, others => <>),
@@ -589,6 +593,7 @@ begin
           Grid_Columns       => Set (Grid_Columns_Value (2)),
           Grid_Column_Tracks =>
              Set ((Count  => 2,
+                   Names  => No_Line_Names,
                    Tracks =>
                       [1      => (Track_Auto, 0.0, others => <>),
                        2      => (Track_Fr, 1.0, others => <>),
@@ -667,6 +672,7 @@ begin
           Grid_Columns       => Set (Grid_Columns_Value (2)),
           Grid_Column_Tracks =>
              Set ((Count  => 2,
+                   Names  => No_Line_Names,
                    Tracks =>
                       [1      => (Track_Auto, 0.0, others => <>),
                        2      => (Track_Fr, 1.0, others => <>),
@@ -1227,6 +1233,7 @@ begin
           Grid_Columns       => Set (Grid_Columns_Value (2)),
           Grid_Column_Tracks =>
              Set ((Count  => 2,
+                   Names  => No_Line_Names,
                    Tracks =>
                       [1      => (Track_Fr, 1.0, others => <>),
                        2      => (Track_Fr, 1.0, others => <>),
@@ -1343,6 +1350,7 @@ begin
           Grid_Columns       => Set (Grid_Columns_Value (1)),
           Grid_Column_Tracks =>
              Set ((Count  => 1,
+                   Names  => No_Line_Names,
                    Tracks => [1 => (Track_Fr, 1.0, others => <>), others => <>])),
           Gap                => Set (Gap (Px (Row_Gap_Px))),
           others             => <>);
@@ -1434,6 +1442,7 @@ begin
           Grid_Columns       => Set (Grid_Columns_Value (1)),
           Grid_Column_Tracks =>
              Set ((Count  => 1,
+                   Names  => No_Line_Names,
                    Tracks => [1 => (Track_Fr, 1.0, others => <>), others => <>])),
           others             => <>);
       Wrap_Style : constant Style_Rules :=
@@ -2777,6 +2786,7 @@ begin
           Grid_Columns       => Set (Grid_Columns_Value (3)),
           Grid_Column_Tracks =>
              Set ((Count  => 3,
+                   Names  => No_Line_Names,
                    Tracks =>
                       [1      => (Track_Fr, 1.0, others => <>),
                        2      => (Track_Fr, 1.0, others => <>),
@@ -2836,6 +2846,7 @@ begin
           Grid_Columns       => Set (Grid_Columns_Value (1)),
           Grid_Column_Tracks =>
              Set ((Count  => 1,
+                   Names  => No_Line_Names,
                    Tracks => [1 => (Track_Fr, 0.5, others => <>), others => <>])),
           others             => <>);
    begin
@@ -2867,6 +2878,7 @@ begin
          Grid_Columns       => Set (Grid_Columns_Value (1)),
          Grid_Column_Tracks =>
             Set ((Count  => 1,
+                  Names  => No_Line_Names,
                   Tracks => [1 => (Track_Fr, 1.0, Low, Amount), others => <>])),
          others             => <>);
       Wide_Style : constant Style_Rules :=
@@ -3132,6 +3144,7 @@ begin
           Grid_Columns       => Set (Grid_Columns_Value (3)),
           Grid_Column_Tracks =>
              Set ((Count  => 3,
+                   Names  => No_Line_Names,
                    Tracks =>
                       [1      => (Track_Fr, 1.0, others => <>),
                        2      => (Track_Fr, 1.0, others => <>),
@@ -3367,6 +3380,7 @@ begin
              Grid_Columns       => Set (Grid_Columns_Value (1)),
              Grid_Column_Tracks =>
                 Set ((Count  => 1,
+                      Names  => No_Line_Names,
                       Tracks => [1 => (Track_Px, 120.0, others => <>), others => <>])),
              others             => <>);
       begin
@@ -3445,6 +3459,7 @@ begin
              Grid_Columns       => Set (Grid_Columns_Value (1)),
              Grid_Column_Tracks =>
                 Set ((Count  => 1,
+                      Names  => No_Line_Names,
                       Tracks => [1 => Spec, others => <>])),
              others             => <>);
       begin

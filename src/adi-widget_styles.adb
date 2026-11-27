@@ -1289,6 +1289,10 @@ package body Adi.Widget_Styles is
    function Grid_Rows (C : Composer; V : Grid_Rows_Value) return Composer is
      (Set_Slot (C, Prop_Grid_Rows, Intern (V)));
 
+   function Grid_Rows
+     (C : Composer; V : Grid_Line_Names_Value) return Composer is
+     (Set_Part_Slot (C, Prop_Grid_Rows, Line_Names_Part, Intern (V)));
+
    function Align_Self (C : Composer; V : Align_Self_Value) return Composer is
      (Set_Slot (C, Prop_Align_Self, Intern (V)));
 
@@ -1298,17 +1302,37 @@ package body Adi.Widget_Styles is
    function Order (C : Composer; V : Order_Value) return Composer is
      (Set_Slot (C, Prop_Order, Intern (V)));
 
+   --  A numeric placement names its line too, so it cascades as the
+   --  longhand does over a rule naming that line.
+   function Start_Line (V : Natural) return Grid_Line_Value is
+     (if V = 0 then Auto_Grid_Line
+      else (Number => Integer'Min (V, Inline_Line_Number), others => <>));
+
+   function Span_Line (V : Natural) return Grid_Line_Value is
+     ((Number => Integer'Min (V, Inline_Line_Number), Span => True, others => <>));
+
    function Grid_Column (C : Composer; V : Grid_Column_Value)
-     return Composer is (Set_Slot (C, Prop_Grid_Column, Intern (V)));
+     return Composer is
+     (Set_Part_Slot (Set_Slot (C, Prop_Grid_Column, Intern (V)),
+                     Prop_Grid_Area, Line_Part (Column_Start_Line),
+                     Intern (Start_Line (Natural (V)))));
 
    function Grid_Row (C : Composer; V : Grid_Row_Value) return Composer is
-     (Set_Slot (C, Prop_Grid_Row, Intern (V)));
+     (Set_Part_Slot (Set_Slot (C, Prop_Grid_Row, Intern (V)),
+                     Prop_Grid_Area, Line_Part (Row_Start_Line),
+                     Intern (Start_Line (Natural (V)))));
 
    function Grid_Column_Span (C : Composer; V : Grid_Column_Span_Value)
-     return Composer is (Set_Slot (C, Prop_Grid_Column_Span, Intern (V)));
+     return Composer is
+     (Set_Part_Slot (Set_Slot (C, Prop_Grid_Column_Span, Intern (V)),
+                     Prop_Grid_Area, Line_Part (Column_End_Line),
+                     Intern (Span_Line (Natural (V)))));
 
    function Grid_Row_Span (C : Composer; V : Grid_Row_Span_Value)
-     return Composer is (Set_Slot (C, Prop_Grid_Row_Span, Intern (V)));
+     return Composer is
+     (Set_Part_Slot (Set_Slot (C, Prop_Grid_Row_Span, Intern (V)),
+                     Prop_Grid_Area, Line_Part (Row_End_Line),
+                     Intern (Span_Line (Natural (V)))));
 
    function Grid_Template_Areas
      (C : Composer; V : Grid_Areas_Value) return Composer is
@@ -1337,11 +1361,19 @@ package body Adi.Widget_Styles is
    function Grid_Area (C : Composer; Name : String) return Composer is
       V : constant Opt_Grid_Area.Optional := Set_Grid_Area (Name);
    begin
-      if Name /= "" and then Opt_Grid_Area.Is_Set (V) then
+      if Name /= "" and then Opt_Grid_Area.Is_Set (V)
+        and then Line_Fits (Grid_Line (Name => Name))
+      then
          return Set_Slot (C, Prop_Grid_Area, Intern (V.Value));
       end if;
       return C;
    end Grid_Area;
+
+   function Grid_Line
+     (C : Composer; Edge : Grid_Line_Edge; V : Grid_Line_Value) return Composer is
+     (if Line_Fits (V)
+      then Set_Part_Slot (C, Prop_Grid_Area, Line_Part (Edge), Intern (V))
+      else C);
 
    function Fill (C : Composer; V : Paint_Id) return Composer is
      (Set_Slot (C, Prop_Fill, Intern (V)));

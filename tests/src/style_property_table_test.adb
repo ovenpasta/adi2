@@ -59,6 +59,7 @@ procedure Style_Property_Table_Test is
       or else L.Gap               /= R.Gap
       or else L.Grid_Columns      /= R.Grid_Columns
       or else L.Grid_Rows         /= R.Grid_Rows
+      or else L.Grid_Row_Names    /= R.Grid_Row_Names
       or else L.Grid_Column_Tracks /= R.Grid_Column_Tracks
       or else L.Grid_Template_Areas /= R.Grid_Template_Areas
       or else L.Align_Self        /= R.Align_Self
@@ -70,11 +71,11 @@ procedure Style_Property_Table_Test is
       or else L.Grid_Row          /= R.Grid_Row
       or else L.Grid_Column_Span  /= R.Grid_Column_Span
       or else L.Grid_Row_Span     /= R.Grid_Row_Span
-      or else L.Grid_Area         /= R.Grid_Area
+      or else L.Grid_Lines        /= R.Grid_Lines
       or else L.Border_Collapse   /= R.Border_Collapse
       or else L.Z_Index           /= R.Z_Index);
 
-   --  A style that differs from the default in every one of the 89
+   --  A style that differs from the default in every one of the 90
    --  fields, so copying one property's fields out of it is a change
    --  the test can see.
    Contrast : constant Resolved_Style :=
@@ -142,7 +143,9 @@ procedure Style_Property_Table_Test is
       Gap                 => Gap (Px (14.0)),
       Grid_Columns        => 3,
       Grid_Rows           => 4,
+      Grid_Row_Names      => Line_Names ("1 top"),
       Grid_Column_Tracks  => (Count  => 1,
+                              Names  => Line_Names ("1 left"),
                               Tracks => [others => (Kind  => Track_Px,
                                                     Value => 20.0,
                                                     others => <>)]),
@@ -156,7 +159,7 @@ procedure Style_Property_Table_Test is
       Grid_Row            => 7,
       Grid_Column_Span    => 2,
       Grid_Row_Span       => 3,
-      Grid_Area           => Grid_Area ("main"),
+      Grid_Lines          => Grid_Lines (Area_Lines (Grid_Area ("main"))),
       Fill                => Paint (RGB (16, 17, 18)),
       Stroke              => Paint (RGB (19, 20, 21)),
       Stroke_Width        => Px (2.5),
@@ -264,7 +267,9 @@ procedure Style_Property_Table_Test is
       Gap                 => Set (Gap (Px (14.0))),
       Grid_Columns        => Set (Grid_Columns_Value'(3)),
       Grid_Rows           => Set (Grid_Rows_Value'(4)),
+      Grid_Row_Names      => Set (Line_Names ("1 top")),
       Grid_Column_Tracks  => Set ((Count  => 1,
+                                   Names  => Line_Names ("1 left"),
                                    Tracks => [others => (Kind  => Track_Px,
                                                          Value => 20.0,
                                                          others => <>)])),
@@ -278,7 +283,7 @@ procedure Style_Property_Table_Test is
       Grid_Row            => Set (Grid_Row_Value'(7)),
       Grid_Column_Span    => Set (Grid_Column_Span_Value'(2)),
       Grid_Row_Span       => Set (Grid_Row_Span_Value'(3)),
-      Grid_Area           => Set (Grid_Area ("main")),
+      Grid_Lines          => Set (Grid_Lines (Area_Lines (Grid_Area ("main")))),
       Fill                => Set_Fill (Paint (RGB (16, 17, 18))),
       Stroke              => Set_Stroke (Paint (RGB (19, 20, 21))),
       Stroke_Width        => Set_Stroke_Width (Px (2.5)),

@@ -131,6 +131,23 @@ package body Adi.CSS_Styles is
    function Grid_Area (Name : String) return Grid_Area_Value is
      (if Name = "" then No_Grid_Area else (Name => Intern_Text (Name)));
 
+   function Line_Names (Normal : String) return Grid_Line_Names_Value is
+     (if Normal = "" then No_Line_Names else (Names => Intern_Text (Normal)));
+
+   function Text_Of (V : Grid_Line_Names_Value) return String is
+     (Text_Of (V.Names));
+
+   function Grid_Line
+     (Number : Integer := 0; Name : String := ""; Span : Boolean := False)
+      return Grid_Line_Value is
+     ((Number => Number,
+       Name   => (if Name = "" then No_CSS_Text else Intern_Text (Name)),
+       Span   => Span));
+
+   function Area_Lines (Area : Grid_Area_Value) return Grid_Line_Set is
+     ([others => (State => Line_Named,
+                  Line  => (Name => Area.Name, others => <>))]);
+
    function Text_Of (V : Grid_Areas_Value) return String is
      (Text_Of (V.Template));
 
@@ -1062,6 +1079,7 @@ package body Adi.CSS_Styles is
          Gap              => Opt_Gap.Resolve (S.Gap),
          Grid_Columns       => Opt_Grid_Cols.Resolve (S.Grid_Columns),
          Grid_Rows          => Opt_Grid_Rows.Resolve (S.Grid_Rows),
+         Grid_Row_Names     => Opt_Line_Names.Resolve (S.Grid_Row_Names),
          Grid_Column_Tracks =>
            Opt_Grid_Tracks.Resolve (S.Grid_Column_Tracks),
          Grid_Template_Areas => Opt_Grid_Areas.Resolve (S.Grid_Template_Areas),
@@ -1076,7 +1094,7 @@ package body Adi.CSS_Styles is
          Grid_Row         => Opt_Grid_Row.Resolve (S.Grid_Row),
          Grid_Column_Span => Opt_Grid_Col_Span.Resolve (S.Grid_Column_Span),
          Grid_Row_Span    => Opt_Grid_Row_Span.Resolve (S.Grid_Row_Span),
-         Grid_Area        => Opt_Grid_Area.Resolve (S.Grid_Area),
+         Grid_Lines       => Opt_Grid_Lines.Resolve (S.Grid_Lines),
 
          -- SVG painting
          Fill              => Opt_Fill.Resolve (S.Fill),
@@ -1189,7 +1207,9 @@ package body Adi.CSS_Styles is
          when Prop_Grid_Columns =>
             Target.Grid_Columns := Source.Grid_Columns;
             Target.Grid_Column_Tracks := Source.Grid_Column_Tracks;
-         when Prop_Grid_Rows => Target.Grid_Rows := Source.Grid_Rows;
+         when Prop_Grid_Rows =>
+            Target.Grid_Rows := Source.Grid_Rows;
+            Target.Grid_Row_Names := Source.Grid_Row_Names;
          when Prop_Grid_Template_Areas =>
             Target.Grid_Template_Areas := Source.Grid_Template_Areas;
          when Prop_Align_Self => Target.Align_Self := Source.Align_Self;
@@ -1203,7 +1223,7 @@ package body Adi.CSS_Styles is
             Target.Grid_Column_Span := Source.Grid_Column_Span;
          when Prop_Grid_Row_Span =>
             Target.Grid_Row_Span := Source.Grid_Row_Span;
-         when Prop_Grid_Area => Target.Grid_Area := Source.Grid_Area;
+         when Prop_Grid_Area => Target.Grid_Lines := Source.Grid_Lines;
          when Prop_Fill => Target.Fill := Source.Fill;
          when Prop_Stroke => Target.Stroke := Source.Stroke;
          when Prop_Stroke_Width => Target.Stroke_Width := Source.Stroke_Width;
@@ -1304,7 +1324,9 @@ package body Adi.CSS_Styles is
          when Prop_Grid_Columns =>
             return L.Grid_Columns /= R.Grid_Columns
               or else L.Grid_Column_Tracks /= R.Grid_Column_Tracks;
-         when Prop_Grid_Rows => return L.Grid_Rows /= R.Grid_Rows;
+         when Prop_Grid_Rows =>
+            return L.Grid_Rows /= R.Grid_Rows
+              or else L.Grid_Row_Names /= R.Grid_Row_Names;
          when Prop_Grid_Template_Areas =>
             return L.Grid_Template_Areas /= R.Grid_Template_Areas;
          when Prop_Align_Self => return L.Align_Self /= R.Align_Self;
@@ -1317,7 +1339,7 @@ package body Adi.CSS_Styles is
          when Prop_Grid_Column_Span =>
             return L.Grid_Column_Span /= R.Grid_Column_Span;
          when Prop_Grid_Row_Span => return L.Grid_Row_Span /= R.Grid_Row_Span;
-         when Prop_Grid_Area => return L.Grid_Area /= R.Grid_Area;
+         when Prop_Grid_Area => return L.Grid_Lines /= R.Grid_Lines;
          when Prop_Fill => return L.Fill /= R.Fill;
          when Prop_Stroke => return L.Stroke /= R.Stroke;
          when Prop_Stroke_Width => return L.Stroke_Width /= R.Stroke_Width;
@@ -1518,7 +1540,7 @@ package body Adi.CSS_Styles is
             when List_Image_None => Mix (H, 42));
 
       function Add (H : Digest; G : Grid_Track_List) return Digest is
-         Result : Digest := Mix (H, Digest (G.Count));
+         Result : Digest := Mix (Mix (H, Digest (G.Count)), Digest (G.Names.Names));
       begin
          for I in 1 .. G.Count loop
             Result := Mix (Mix (Mix (Mix (Result,
@@ -1526,6 +1548,20 @@ package body Adi.CSS_Styles is
                                      Num (G.Tracks (I).Value)),
                                 Grid_Track_Min_Kind'Pos (G.Tracks (I).Min_Kind)),
                            Num (G.Tracks (I).Min_Value));
+         end loop;
+         return Result;
+      end Add;
+
+      function Add (H : Digest; L : Grid_Line_Value) return Digest is
+        (Mix (Mix (Mix (H, Digest'Mod (L.Number)), Digest (L.Name)),
+              Boolean'Pos (L.Span)));
+
+      function Add (H : Digest; L : Grid_Line_Set) return Digest is
+         Result : Digest := H;
+      begin
+         for E in Grid_Line_Edge loop
+            Result := Add (Mix (Result, Grid_Line_State'Pos (L (E).State)),
+                           L (E).Line);
          end loop;
          return Result;
       end Add;
@@ -1703,6 +1739,49 @@ package body Adi.CSS_Styles is
    --  grid-template-columns.
    package Margin_Values is new Value_Store (Margin_Value, Value_Hash.Add);
    package Track_Values is new Value_Store (Grid_Track_List, Value_Hash.Add);
+   package Grid_Line_Values is new Value_Store (Grid_Line_Value, Value_Hash.Add);
+
+   -------------------------------------------------
+   -- Grid line sets
+   -------------------------------------------------
+
+   --  Grid_Lines_Id N is entry N; No_Grid_Lines, Unnamed_Lines, has none.
+   package Line_Set_Values is new Value_Store (Grid_Line_Set, Value_Hash.Add);
+
+   --  Each store's refusals are reported once.
+   Line_Sets_Full_Reported   : Boolean := False;
+   Line_Values_Full_Reported : Boolean := False;
+
+   function Grid_Lines (Set : Grid_Line_Set) return Grid_Lines_Id is
+   begin
+      if Set = Unnamed_Lines then
+         return No_Grid_Lines;
+      end if;
+      declare
+         Held : constant Natural := Line_Set_Values.Find (Set);
+      begin
+         if Held > 0 then
+            return Grid_Lines_Id (Held);
+         end if;
+      end;
+      if Line_Set_Values.Count >= Max_Grid_Line_Sets then
+         if not Line_Sets_Full_Reported then
+            Line_Sets_Full_Reported := True;
+            Adi.Log.Warning
+              ("CSS grid-line store holds" & Natural'Image (Max_Grid_Line_Sets)
+               & " sets; a new one is dropped and its lines read as unnamed");
+         end if;
+         return No_Grid_Lines;
+      end if;
+      return Grid_Lines_Id (Line_Set_Values.Intern (Set));
+   end Grid_Lines;
+
+   function Lines_Of (Id : Grid_Lines_Id) return Grid_Line_Set is
+     (if Id = No_Grid_Lines then Unnamed_Lines
+      else Line_Set_Values.Get (Positive (Id)));
+
+   function Interned_Grid_Line_Sets return Natural is (Line_Set_Values.Count);
+   function Interned_Grid_Line_Values return Natural is (Grid_Line_Values.Count);
 
    -------------------------------------------------
    -- Paints
@@ -1898,7 +1977,8 @@ package body Adi.CSS_Styles is
       + Object_Position_Values.Count + Bg_Image_Values.Count
       + Font_Family_Values.Count + List_Type_Values.Count
       + List_Image_Values.Count + Order_Values.Count + Z_Index_Values.Count
-      + Margin_Values.Count + Track_Values.Count);
+      + Margin_Values.Count + Track_Values.Count
+      + Grid_Line_Values.Count + Line_Set_Values.Count);
 
    function Interned_Value_Bytes return Natural is
      (Color_Values.Bytes + Length_Values.Bytes + Size_Values.Bytes
@@ -1911,7 +1991,8 @@ package body Adi.CSS_Styles is
       + Object_Position_Values.Bytes + Bg_Image_Values.Bytes
       + Font_Family_Values.Bytes + List_Type_Values.Bytes
       + List_Image_Values.Bytes + Order_Values.Bytes + Z_Index_Values.Bytes
-      + Margin_Values.Bytes + Track_Values.Bytes);
+      + Margin_Values.Bytes + Track_Values.Bytes
+      + Grid_Line_Values.Bytes + Line_Set_Values.Bytes);
 
    -------------------------------------------------
    -- Value references
@@ -2393,6 +2474,57 @@ package body Adi.CSS_Styles is
    function Tracks_Of (R : Value_Ref) return Grid_Track_List is
      (Track_Values.Get (Stored_Index (R)));
 
+   function Intern (V : Grid_Line_Names_Value) return Value_Ref is
+     (Immediate (Natural (V.Names)));
+   function Line_Names_Of (R : Value_Ref) return Grid_Line_Names_Value is
+     ((Names => CSS_Text_Id (Payload (R))));
+
+   --  A line without a name and with a number within Inline_Line_Number
+   --  sits in the reference: the number offset by Line_Offset, Span the
+   --  bit above it.
+   Line_Offset   : constant := Inline_Line_Number + 1;
+   Line_Span_Bit : constant := 2 * Line_Offset;
+
+   function Is_Inline (V : Grid_Line_Value) return Boolean is
+     (V.Name = No_CSS_Text and then abs (Long_Long_Integer (V.Number)) <= Inline_Line_Number);
+
+   function Line_Fits (V : Grid_Line_Value) return Boolean is
+     (Is_Inline (V) or else Grid_Line_Values.Find (V) > 0
+      or else Grid_Line_Values.Count < Max_Grid_Line_Values);
+
+   function Intern (V : Grid_Line_Value) return Value_Ref is
+   begin
+      if Is_Inline (V) then
+         return Immediate
+           (V.Number + Line_Offset + (if V.Span then Line_Span_Bit else 0));
+      elsif Grid_Line_Values.Find (V) > 0
+        or else Grid_Line_Values.Count < Max_Grid_Line_Values
+      then
+         return Stored (Grid_Line_Values.Intern (V));
+      end if;
+      if not Line_Values_Full_Reported then
+         Line_Values_Full_Reported := True;
+         Adi.Log.Warning
+           ("CSS grid-line store holds" & Natural'Image (Max_Grid_Line_Values)
+            & " lines; a new one is dropped and reads as auto");
+      end if;
+      return Intern (Auto_Grid_Line);
+   end Intern;
+
+   function Grid_Line_Of (R : Value_Ref) return Grid_Line_Value is
+   begin
+      if Is_Stored (R) then
+         return Grid_Line_Values.Get (Stored_Index (R));
+      end if;
+      declare
+         P : constant Natural := Payload (R);
+      begin
+         return (Number => (P mod Line_Span_Bit) - Line_Offset,
+                 Name   => No_CSS_Text,
+                 Span   => P >= Line_Span_Bit);
+      end;
+   end Grid_Line_Of;
+
    -------------------------------------------------
    -- Folding a named property into a rule set
    -------------------------------------------------
@@ -2563,8 +2695,10 @@ package body Adi.CSS_Styles is
             S.Grid_Column_Span := Set (Grid_Column_Span_Of (R));
          when Prop_Grid_Row_Span =>
             S.Grid_Row_Span := Set (Grid_Row_Span_Of (R));
+         --  The area its four lines name, which is what grid-area with
+         --  one name sets (CSS Grid 8.4).
          when Prop_Grid_Area =>
-            S.Grid_Area := Set (Grid_Area_Of (R));
+            S.Grid_Lines := Set (Grid_Lines (Area_Lines (Grid_Area_Of (R))));
          when Prop_Overflow =>
             --  The shorthand owns no field and is both axes, so one
             --  slot naming it moves both together.
@@ -2688,7 +2822,9 @@ package body Adi.CSS_Styles is
          when Prop_Grid_Columns     =>
             S.Grid_Columns := Opt_Grid_Cols.Cleared;
             S.Grid_Column_Tracks := Opt_Grid_Tracks.Cleared;
-         when Prop_Grid_Rows        => S.Grid_Rows := Opt_Grid_Rows.Cleared;
+         when Prop_Grid_Rows        =>
+            S.Grid_Rows := Opt_Grid_Rows.Cleared;
+            S.Grid_Row_Names := Opt_Line_Names.Cleared;
          when Prop_Grid_Template_Areas =>
             S.Grid_Template_Areas := Opt_Grid_Areas.Cleared;
          when Prop_Grid_Column   => S.Grid_Column := Opt_Grid_Column.Cleared;
@@ -2697,7 +2833,11 @@ package body Adi.CSS_Styles is
             S.Grid_Column_Span := Opt_Grid_Col_Span.Cleared;
          when Prop_Grid_Row_Span =>
             S.Grid_Row_Span := Opt_Grid_Row_Span.Cleared;
-         when Prop_Grid_Area => S.Grid_Area := Opt_Grid_Area.Cleared;
+         --  Each line is cleared on its own, which Slots_Of carries as a
+         --  part.
+         when Prop_Grid_Area =>
+            S.Grid_Lines :=
+              Set (Grid_Lines ([others => (State => Line_Cleared, others => <>)]));
          when Prop_Overflow =>
             S.Overflow_X := Opt_Overflow.Cleared;
             S.Overflow_Y := Opt_Overflow.Cleared;
@@ -2730,8 +2870,20 @@ package body Adi.CSS_Styles is
       end case;
    end Clear_Property;
 
-   --  The eight properties whose values cascade one at a time, each
-   --  reading Part as the edge, corner or axis it names. A rule naming
+   --  One line of S's four, the others as S holds them.
+   procedure Set_Line
+     (S : in out Style_Rules; E : Grid_Line_Edge; Line : Grid_Line_Entry)
+   is
+      Lines : Grid_Line_Set :=
+        (if Opt_Grid_Lines.Is_Set (S.Grid_Lines)
+         then Lines_Of (S.Grid_Lines.Value) else Unnamed_Lines);
+   begin
+      Lines (E) := Line;
+      S.Grid_Lines := Set (Grid_Lines (Lines));
+   end Set_Line;
+
+   --  The properties whose values cascade one at a time, each
+   --  reading Part as the edge, corner, axis or line it names. A rule naming
    --  border-top-width leaves the other three edges to the cascade,
    --  which is what separates the longhand from the shorthand.
    procedure Apply_Property
@@ -2781,6 +2933,20 @@ package body Adi.CSS_Styles is
             else
                S.Grid_Columns := Set (Grid_Columns_Of (R));
             end if;
+
+         --  The row line names travel with grid-template-rows alike.
+         when Prop_Grid_Rows =>
+            if Part = Line_Names_Part then
+               S.Grid_Row_Names := Set (Line_Names_Of (R));
+            else
+               S.Grid_Rows := Set (Grid_Rows_Of (R));
+            end if;
+
+         --  Four lines over one field, so a line set folds onto what
+         --  the others left.
+         when Prop_Grid_Area =>
+            Set_Line (S, Grid_Line_Edge'Val (Natural (Part)),
+                      (Line_Named, Grid_Line_Of (R)));
 
          when Prop_Overflow =>
             null;
@@ -2835,6 +3001,17 @@ package body Adi.CSS_Styles is
             else
                S.Grid_Columns := Opt_Grid_Cols.Cleared;
             end if;
+
+         when Prop_Grid_Rows =>
+            if Part = Line_Names_Part then
+               S.Grid_Row_Names := Opt_Line_Names.Cleared;
+            else
+               S.Grid_Rows := Opt_Grid_Rows.Cleared;
+            end if;
+
+         when Prop_Grid_Area =>
+            Set_Line (S, Grid_Line_Edge'Val (Natural (Part)),
+                      (State => Line_Cleared, others => <>));
 
          when Prop_Overflow =>
             null;
@@ -3336,6 +3513,11 @@ package body Adi.CSS_Styles is
                elsif Opt_Grid_Rows.Is_None (S.Grid_Rows) then
                   Wipe (P, First_Part);
                end if;
+               if Opt_Line_Names.Is_Set (S.Grid_Row_Names) then
+                  Emit (P, Line_Names_Part, Intern (S.Grid_Row_Names.Value));
+               elsif Opt_Line_Names.Is_None (S.Grid_Row_Names) then
+                  Wipe (P, Line_Names_Part);
+               end if;
             when Prop_Grid_Template_Areas =>
                if Opt_Grid_Areas.Is_Set (S.Grid_Template_Areas) then
                   Emit (P, First_Part, Intern (S.Grid_Template_Areas.Value));
@@ -3396,11 +3578,27 @@ package body Adi.CSS_Styles is
                elsif Opt_Grid_Row_Span.Is_None (S.Grid_Row_Span) then
                   Wipe (P, First_Part);
                end if;
+            --  One field, four lines: each named or cleared line is a
+            --  slot of its own.
             when Prop_Grid_Area =>
-               if Opt_Grid_Area.Is_Set (S.Grid_Area) then
-                  Emit (P, First_Part, Intern (S.Grid_Area.Value));
-               elsif Opt_Grid_Area.Is_None (S.Grid_Area) then
-                  Wipe (P, First_Part);
+               if Opt_Grid_Lines.Is_Set (S.Grid_Lines) then
+                  declare
+                     Lines : constant Grid_Line_Set :=
+                       Lines_Of (S.Grid_Lines.Value);
+                  begin
+                     for E in Grid_Line_Edge loop
+                        case Lines (E).State is
+                           when Line_Named   =>
+                              Emit (P, Line_Part (E), Intern (Lines (E).Line));
+                           when Line_Cleared => Wipe (P, Line_Part (E));
+                           when Line_Unnamed => null;
+                        end case;
+                     end loop;
+                  end;
+               elsif Opt_Grid_Lines.Is_None (S.Grid_Lines) then
+                  for E in Grid_Line_Edge loop
+                     Wipe (P, Line_Part (E));
+                  end loop;
                end if;
             when Prop_Fill =>
                if Opt_Fill.Is_Set (S.Fill) then
@@ -3499,18 +3697,32 @@ package body Adi.CSS_Styles is
    --  slot carries the whole field, which is all but the eight that
    --  carry a value per part.
    function Materialise (L : Slot_List) return Style_Rules is
-      S : Style_Rules;
+      S     : Style_Rules;
+      --  The four placement lines, gathered and interned as one set.
+      Lines : Grid_Line_Set := Unnamed_Lines;
+      Named : Boolean := False;
    begin
       for I in L'Range loop
          declare
             E : Prop_Slot renames L (I);
          begin
-            case E.Op is
-               when Set_Value   => Apply_Property (S, E.Prop, E.Part, E.Val);
-               when Clear_Value => Clear_Property (S, E.Prop, E.Part);
-            end case;
+            if E.Prop = Prop_Grid_Area then
+               Lines (Grid_Line_Edge'Val (Natural (E.Part))) :=
+                 (case E.Op is
+                     when Set_Value   => (Line_Named, Grid_Line_Of (E.Val)),
+                     when Clear_Value => (State => Line_Cleared, others => <>));
+               Named := True;
+            else
+               case E.Op is
+                  when Set_Value   => Apply_Property (S, E.Prop, E.Part, E.Val);
+                  when Clear_Value => Clear_Property (S, E.Prop, E.Part);
+               end case;
+            end if;
          end;
       end loop;
+      if Named then
+         S.Grid_Lines := Set (Grid_Lines (Lines));
+      end if;
       return S;
    end Materialise;
 
@@ -3606,13 +3818,25 @@ package body Adi.CSS_Styles is
       L.Count := Kept;
    end Take_Out_All;
 
+   --  The placement lines go into the list as slots straight, so no
+   --  partial set of them is interned on the way.
    procedure Apply_Property
      (L : in out Rule_Slots; P : CSS_Property; R : Value_Ref)
    is
       Named : Style_Rules;
    begin
-      Apply_Property (Named, P, R);
       Take_Out_All (L, P);
+      if P = Prop_Grid_Area then
+         declare
+            Area : constant Grid_Line_Set := Area_Lines (Grid_Area_Of (R));
+         begin
+            for E in Grid_Line_Edge loop
+               Put (L, (P, Line_Part (E), Set_Value, Intern (Area (E).Line)));
+            end loop;
+         end;
+         return;
+      end if;
+      Apply_Property (Named, P, R);
       Take_Slots (L, Named);
    end Apply_Property;
 
@@ -3622,16 +3846,26 @@ package body Adi.CSS_Styles is
    is
       Named : Style_Rules;
    begin
-      Apply_Property (Named, P, Part, R);
       Take_Out (L, P, Part);
+      if P = Prop_Grid_Area then
+         Put (L, (P, Part, Set_Value, R));
+         return;
+      end if;
+      Apply_Property (Named, P, Part, R);
       Take_Slots (L, Named);
    end Apply_Property;
 
    procedure Clear_Property (L : in out Rule_Slots; P : CSS_Property) is
       Named : Style_Rules;
    begin
-      Clear_Property (Named, P);
       Take_Out_All (L, P);
+      if P = Prop_Grid_Area then
+         for E in Grid_Line_Edge loop
+            Put (L, (P, Line_Part (E), Clear_Value, No_Value_Ref));
+         end loop;
+         return;
+      end if;
+      Clear_Property (Named, P);
       Take_Slots (L, Named);
    end Clear_Property;
 

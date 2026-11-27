@@ -4,6 +4,7 @@ with Ada.Text_IO; use Ada.Text_IO;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Adi.Core; use Adi.Core;
 with Adi.CSS_Parser;
+with Adi.Grid_Lines;
 with Adi.CSS_Parser.Testing;
 with Adi.CSS_Calc;
 with Adi.CSS_Styles; use Adi.CSS_Styles;
@@ -2831,10 +2832,16 @@ procedure Css_Parser_Test is
       begin
          Test_Support.Assert
            (Dropped = 1 and then S.Grid_Template_Areas = No_Grid_Areas
-            and then S.Grid_Area = No_Grid_Area
+            and then S.Grid_Lines = No_Grid_Lines
             and then S.Grid_Column_Tracks.Count = 0,
             Decl & " is dropped");
       end Bad;
+
+      --  The line S names at E, and whether it names one.
+      function Line_At (S : Resolved_Style; E : Grid_Line_Edge) return Grid_Line_Value is
+        (Lines_Of (S.Grid_Lines) (E).Line);
+      function Named (S : Resolved_Style; E : Grid_Line_Edge) return Boolean is
+        (Lines_Of (S.Grid_Lines) (E).State = Line_Named);
    begin
       Test_Support.Section ("grid-template-areas, grid-area and grid-template");
 
@@ -2859,7 +2866,10 @@ procedure Css_Parser_Test is
          S : constant Resolved_Style := Load ("grid-area: pageContent;");
       begin
          Test_Support.Assert
-           (Dropped = 0 and then Text_Of (S.Grid_Area) = "pageContent"
+           (Dropped = 0
+            and then (for all E in Grid_Line_Edge =>
+                        Named (S, E) and then Text_Of (Line_At (S, E).Name) = "pageContent"
+                        and then Line_At (S, E).Number = 0 and then not Line_At (S, E).Span)
             and then S.Grid_Row = 0 and then S.Grid_Column = 0
             and then S.Grid_Row_Span = 1 and then S.Grid_Column_Span = 1,
             "grid-area: a name names the area, its lines auto");
@@ -2868,7 +2878,11 @@ procedure Css_Parser_Test is
          S : constant Resolved_Style := Load ("grid-area: 2 / 3 / span 2 / 6;");
       begin
          Test_Support.Assert
-           (Dropped = 0 and then S.Grid_Area = No_Grid_Area
+           (Dropped = 0
+            and then Line_At (S, Row_Start_Line) = (Number => 2, others => <>)
+            and then Line_At (S, Column_Start_Line) = (Number => 3, others => <>)
+            and then Line_At (S, Row_End_Line) = (Number => 2, Span => True, others => <>)
+            and then Line_At (S, Column_End_Line) = (Number => 6, others => <>)
             and then S.Grid_Row = 2 and then S.Grid_Column = 3
             and then S.Grid_Row_Span = 2 and then S.Grid_Column_Span = 3,
             "grid-area: lines and spans");
@@ -2877,20 +2891,44 @@ procedure Css_Parser_Test is
          S : constant Resolved_Style := Load ("grid-area: main; grid-area: 2;");
       begin
          Test_Support.Assert
-           (S.Grid_Area = No_Grid_Area and then S.Grid_Row = 2 and then S.Grid_Column = 0,
+           (Line_At (S, Row_Start_Line) = (Number => 2, others => <>)
+            and then (for all E in Column_Start_Line .. Column_End_Line =>
+                        Named (S, E) and then Line_At (S, E) = Auto_Grid_Line)
+            and then S.Grid_Row = 2 and then S.Grid_Column = 0,
             "grid-area by lines takes the name off");
       end;
       declare
          S : constant Resolved_Style := Load ("grid-row: 3; grid-area: auto;");
       begin
          Test_Support.Assert
-           (Dropped = 0 and then S.Grid_Row = 0 and then S.Grid_Area = No_Grid_Area,
+           (Dropped = 0 and then S.Grid_Row = 0
+            and then (for all E in Grid_Line_Edge =>
+                        Named (S, E) and then Line_At (S, E) = Auto_Grid_Line),
             "grid-area: auto puts every line back to auto");
       end;
-      Bad ("grid-area: span 2 / 1");
+      --  A span may start an area, and a line count from the end (CSS
+      --  Grid 8.3).
+      declare
+         S : constant Resolved_Style := Load ("grid-area: span 2 / 1;");
+      begin
+         Test_Support.Assert
+           (Dropped = 0
+            and then Line_At (S, Row_Start_Line) = (Number => 2, Span => True, others => <>)
+            and then Line_At (S, Column_Start_Line) = (Number => 1, others => <>)
+            and then Line_At (S, Row_End_Line) = Auto_Grid_Line,
+            "grid-area: span 2 / 1 is a span and a line");
+      end;
+      declare
+         S : constant Resolved_Style := Load ("grid-area: -1;");
+      begin
+         Test_Support.Assert
+           (Dropped = 0
+            and then Line_At (S, Row_Start_Line) = (Number => -1, others => <>)
+            and then Line_At (S, Column_Start_Line) = Auto_Grid_Line,
+            "grid-area: -1 is the last row line");
+      end;
       Bad ("grid-area: 1 / 2 / 3 / 4 / 5");
       Bad ("grid-area: a b");
-      Bad ("grid-area: -1");
       Bad ("grid-area: 2main");
       Bad ("grid-area: " & [1 .. 5000 => 'a']);
 
@@ -3021,7 +3059,7 @@ procedure Css_Parser_Test is
       begin
          Adi.CSS_Parser.Testing.Reset_Reports;
          Adi.CSS_Parser.Load_Rules
-           (Quiet, ".q { grid-row-end: -1; appearance: none; }", OK_Q, Report => False);
+           (Quiet, ".q { grid-row-end: 0; appearance: none; }", OK_Q, Report => False);
          Test_Support.Assert
            (OK_Q and then Dropped = 1
             and then Adi.CSS_Parser.Testing.Unsupported_Count = 1,
@@ -3033,8 +3071,19 @@ procedure Css_Parser_Test is
          Test_Support.Assert (Dropped = 0 and then S.Box_Shadow = No_Shadow,
                               "a box-shadow list starting with none is none");
       end;
-      Bad ("grid-column-start: 99999999999");
-      Bad ("grid-row-end: span 99999999999");
+      --  An integer past Integer's range saturates, as browsers clamp
+      --  it.
+      declare
+         S : constant Resolved_Style := Load
+           ("grid-column-start: 99999999999; grid-row-end: span 99999999999;");
+      begin
+         Test_Support.Assert
+           (Dropped = 0
+            and then Line_At (S, Column_Start_Line) = (Number => Integer'Last, others => <>)
+            and then Line_At (S, Row_End_Line)
+                     = (Number => Integer'Last, Span => True, others => <>),
+            "a placement integer past Integer'Last saturates");
+      end;
       declare
          S : constant Resolved_Style := Load ("display: flex !important; order: 3!IMPORTANT;");
       begin
@@ -3395,14 +3444,233 @@ procedure Css_Parser_Test is
          Doc ("z-index: 4; z-index: calc(1 + 2%);", Z_Level (4), Drops => 1);
          Doc ("z-index: 4; z-index: calc(1 +);", Z_Level (4), Drops => 1);
       end;
-      Bad ("grid-row-end: -1");
-      Bad ("grid-column-end: 3");
+      --  An end line by itself (CSS Grid 8.3): a line, not a span. The
+      --  numeric span cannot hold it and keeps what came before.
+      declare
+         S : constant Resolved_Style := Load
+           ("grid-row-end: span 4; grid-column-end: span 5;"
+            & " grid-row-end: -1; grid-column-end: 3;");
+      begin
+         Test_Support.Assert
+           (Dropped = 0
+            and then Line_At (S, Row_End_Line) = (Number => -1, others => <>)
+            and then Line_At (S, Column_End_Line) = (Number => 3, others => <>)
+            and then S.Grid_Row_Span = 4 and then S.Grid_Column_Span = 5,
+            "an end line alone is a line, its numeric span left as it was");
+      end;
+      --  A start span is the start's: the numeric span is not the place
+      --  for it.
+      declare
+         S : constant Resolved_Style := Load
+           ("grid-column-end: span 3; grid-column-start: span 2;");
+      begin
+         Test_Support.Assert
+           (Dropped = 0 and then S.Grid_Column_Span = 3
+            and then Line_At (S, Column_Start_Line) = (Number => 2, Span => True, others => <>)
+            and then Line_At (S, Column_End_Line) = (Number => 3, Span => True, others => <>),
+            "grid-column-start: span 2 leaves the end alone");
+      end;
+      --  Keywords are ASCII case-insensitive; a digit outside ASCII is a
+      --  name's.
+      declare
+         S : constant Resolved_Style := Load
+           ("grid-column: SPAN 2 / Auto; grid-row: "
+            & Character'Val (16#D9#) & Character'Val (16#A3#) & ";");
+      begin
+         Test_Support.Assert
+           (Dropped = 0
+            and then Line_At (S, Column_Start_Line) = (Number => 2, Span => True, others => <>)
+            and then Line_At (S, Column_End_Line) = Auto_Grid_Line
+            and then Text_Of (Line_At (S, Row_Start_Line).Name)
+                     = Character'Val (16#D9#) & Character'Val (16#A3#),
+            "SPAN and Auto are keywords, an Arabic-Indic digit a name");
+      end;
+      --  grid-template sets every value it covers: past the track cap the
+      --  column count stands and the track list and its names go.
+      declare
+         S : constant Resolved_Style := Load
+           ("grid-template-columns: [a] 1fr [b] 2fr [c];"
+            & " grid-template: auto / repeat(20, 1fr);");
+      begin
+         Test_Support.Assert
+           (Dropped = 0 and then S.Grid_Columns = 20
+            and then S.Grid_Column_Tracks.Count = 0
+            and then S.Grid_Column_Tracks.Names = No_Line_Names,
+            "grid-template past the cap takes the earlier tracks and names off");
+      end;
+      --  One length bounds every grid name, an area's among them.
+      Areas ("'" & [1 .. Adi.Grid_Lines.Max_Name_Length => 'a'] & "'",
+             [1 .. Adi.Grid_Lines.Max_Name_Length => 'a']);
+      Bad ("grid-template-areas: '" & [1 .. Adi.Grid_Lines.Max_Name_Length + 1 => 'a'] & "'");
+      Bad ("grid-row-end: 0");
+      Bad ("grid-row-end: span -1");
+      Bad ("grid-column: 1 / 2 / 3");
+      Bad ("grid-column: span");
+      Bad ("grid-column: span 2 a b");
+      Bad ("grid-column: 2 3");
+      Bad ("grid-column: a span 2");
+      Bad ("grid-row: auto 2");
+      Bad ("grid-row: span auto");
       Bad ("grid-column-start: 0");
       Bad ("grid-column-start: span 0");
       Bad ("grid-template-columns: minmax(1fr, 2fr)");
       Bad ("grid-template-columns: minmax(0, minmax(0, 1fr))");
       Bad ("grid-template-columns: minmax(10px)");
       Bad ("grid-template-columns: -2em");
+
+      --  Line names (CSS Grid 7.2.2) and placement by them (8.3).
+      declare
+         procedure Names (Decl, Want : String; Count : Natural) is
+            S : constant Resolved_Style := Load (Decl & ";");
+         begin
+            Test_Support.Assert
+              (Dropped = 0 and then S.Grid_Column_Tracks.Count = Count
+               and then Natural (S.Grid_Columns) = Count
+               and then Text_Of (S.Grid_Column_Tracks.Names) = Want,
+               Decl & " names its lines """ & Want & """, got """
+               & Text_Of (S.Grid_Column_Tracks.Names) & """ over"
+               & S.Grid_Column_Tracks.Count'Image);
+         end Names;
+
+         procedure Line (Decl : String; E : Grid_Line_Edge;
+                         Number : Integer; Name : String; Span : Boolean) is
+            S : constant Resolved_Style := Load (Decl & ";");
+            L : constant Grid_Line_Value := Line_At (S, E);
+         begin
+            Test_Support.Assert
+              (Dropped = 0 and then Named (S, E) and then L.Number = Number
+               and then Text_Of (L.Name) = Name and then L.Span = Span,
+               Decl & ": " & E'Image & " is" & Number'Image & " """ & Name & """"
+               & (if Span then " span" else "") & ", got" & L.Number'Image
+               & " """ & Text_Of (L.Name) & """" & (if L.Span then " span" else ""));
+         end Line;
+      begin
+         Names ("grid-template-columns: [full-start] minmax(1rem,1fr) [content-start]"
+                & " minmax(0,60rem) [content-end] minmax(1rem,1fr) [full-end]",
+                "1 full-start/2 content-start/3 content-end/4 full-end", 3);
+         Names ("grid-template-columns: [a] [b A a] 1fr[c]2fr", "1 a b A/2 c", 2);
+         Names ("grid-template-columns: [x] repeat(2, [col] 1fr [gap] 10px) [y]",
+                "1 x col/2 gap/3 col/4 gap/5 y", 4);
+         Names ("grid-template-columns: repeat(2, 1fr [e]) [f] auto",
+                "2 e/3 e f", 3);
+         Names ("grid-template-columns: 1fr 2fr", "", 2);
+         Names ("grid-template-columns:" & ASCII.LF & "[a]" & ASCII.LF & "1fr", "1 a", 1);
+         declare
+            S : constant Resolved_Style :=
+              Load ("grid-template-columns: repeat(2, 1fr 20px);");
+         begin
+            Test_Support.Assert
+              (Dropped = 0 and then S.Grid_Column_Tracks.Count = 4
+               and then S.Grid_Column_Tracks.Tracks (1).Kind = Track_Fr
+               and then S.Grid_Column_Tracks.Tracks (2).Kind = Track_Px
+               and then S.Grid_Column_Tracks.Tracks (3).Kind = Track_Fr
+               and then S.Grid_Column_Tracks.Tracks (4).Kind = Track_Px,
+               "repeat() of two sizes repeats both, in order");
+         end;
+         declare
+            S : constant Resolved_Style :=
+              Load ("grid-template-columns: [a] repeat(20, 1fr) [b];");
+         begin
+            Test_Support.Assert
+              (Dropped = 0 and then S.Grid_Columns = 20
+               and then S.Grid_Column_Tracks.Count = 0,
+               "past the track cap the names go with the sizes");
+         end;
+         declare
+            S : constant Resolved_Style :=
+              Load ("grid-template-rows: [top] auto [mid] 1fr [bottom];");
+         begin
+            Test_Support.Assert
+              (Dropped = 0 and then S.Grid_Rows = 2
+               and then Text_Of (S.Grid_Row_Names) = "1 top/2 mid/3 bottom",
+               "grid-template-rows names its lines, got """
+               & Text_Of (S.Grid_Row_Names) & """");
+         end;
+         declare
+            S : constant Resolved_Style :=
+              Load ("grid-template-rows: repeat(20, [r] auto);");
+         begin
+            Test_Support.Assert
+              (Dropped = 0 and then S.Grid_Rows = 20
+               and then Adi.Grid_Lines.Count
+                          (Adi.Grid_Lines.Read (Text_Of (S.Grid_Row_Names)), "r") = 20,
+               "rows keep their names past the track cap");
+         end;
+         declare
+            S : constant Resolved_Style :=
+              Load ("grid-template-rows: [a] auto; grid-template-rows: 2;");
+         begin
+            Test_Support.Assert
+              (Dropped = 0 and then S.Grid_Rows = 2 and then S.Grid_Row_Names = No_Line_Names,
+               "grid-template-rows without names takes the names off");
+         end;
+         declare
+            S : constant Resolved_Style :=
+              Load ("grid-template: [a] auto [b] / [c] 1fr [d];");
+         begin
+            Test_Support.Assert
+              (Dropped = 0 and then S.Grid_Rows = 1
+               and then Text_Of (S.Grid_Row_Names) = "1 a/2 b"
+               and then Text_Of (S.Grid_Column_Tracks.Names) = "1 c/2 d",
+               "grid-template names the lines of both lists");
+         end;
+
+         Bad ("grid-template-columns: [span] 1fr");
+         Bad ("grid-template-columns: [auto] 1fr");
+         Bad ("grid-template-columns: [1a] 1fr");
+         Bad ("grid-template-columns: [a 1fr");
+         Bad ("grid-template-columns: 1fr ]");
+         Bad ("grid-template-columns: [a]");
+         Bad ("grid-template-columns: repeat(2, [a])");
+         Bad ("grid-template-columns: repeat(2, repeat(2, 1fr))");
+         Bad ("grid-template-columns: [a b c d e f g h i] 1fr");
+         Bad ("grid-template-columns: repeat(13, [a b c d] 1fr)");
+         Bad ("grid-template-columns: [" & [1 .. 65 => 'n'] & "] 1fr");
+         Names ("grid-template-columns: [" & [1 .. 64 => 'n'] & "] 1fr",
+                "1 " & [1 .. 64 => 'n'], 1);
+         Names ("grid-template-columns: repeat(12, [a b c d] 1fr)",
+                "1 a b c d/2 a b c d/3 a b c d/4 a b c d/5 a b c d/6 a b c d"
+                & "/7 a b c d/8 a b c d/9 a b c d/10 a b c d/11 a b c d/12 a b c d", 12);
+
+         Line ("grid-column: content", Column_Start_Line, 0, "content", False);
+         Line ("grid-column: content", Column_End_Line, 0, "content", False);
+         Line ("grid-column: Content-Start / content-end", Column_Start_Line, 0,
+               "Content-Start", False);
+         Line ("grid-column: content-start / content-end", Column_End_Line, 0,
+               "content-end", False);
+         Line ("grid-column: span col 2 / -1", Column_Start_Line, 2, "col", True);
+         Line ("grid-column: span col 2 / -1", Column_End_Line, -1, "", False);
+         Line ("grid-column: 2 span", Column_Start_Line, 2, "", True);
+         Line ("grid-column: span a", Column_Start_Line, 1, "a", True);
+         Line ("grid-row: 2 header / span 3", Row_Start_Line, 2, "header", False);
+         Line ("grid-row: 2 header / span 3", Row_End_Line, 3, "", True);
+         Line ("grid-row: header -2", Row_Start_Line, -2, "header", False);
+         Line ("grid-row: header -2", Row_End_Line, 0, "", False);
+         Line ("grid-column-start: -2 x", Column_Start_Line, -2, "x", False);
+         Line ("grid-column-end: span x", Column_End_Line, 1, "x", True);
+         Line ("grid-column: 2", Column_End_Line, 0, "", False);
+         Line ("grid-area: a / b", Row_End_Line, 0, "a", False);
+         Line ("grid-area: a / b", Column_End_Line, 0, "b", False);
+         Line ("grid-area: a / 2", Column_End_Line, 0, "", False);
+         Line ("grid-area: a", Column_Start_Line, 0, "a", False);
+         declare
+            S : constant Resolved_Style :=
+              Load ("grid-area: a; grid-row-start: 3; grid-column: initial;");
+         begin
+            Test_Support.Assert
+              (Dropped = 0
+               and then Line_At (S, Row_Start_Line) = (Number => 3, others => <>)
+               and then Text_Of (Line_At (S, Row_End_Line).Name) = "a"
+               and then Lines_Of (S.Grid_Lines) (Column_Start_Line).State = Line_Cleared
+               and then Lines_Of (S.Grid_Lines) (Column_End_Line).State = Line_Cleared,
+               "each placement longhand cascades on its own");
+         end;
+         Bad ("grid-column: 0");
+         Bad ("grid-column: a b");
+         Bad ("grid-column: span 0 a");
+         Bad ("grid-column: a / span -2");
+         Bad ("grid-column: " & [1 .. 65 => 'n']);
+      end;
    end Test_Grid_Areas;
 
    procedure Test_Grid_Template_Track_Grammar is

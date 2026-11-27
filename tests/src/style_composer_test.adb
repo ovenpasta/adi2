@@ -319,6 +319,14 @@ procedure Style_Composer_Test is
    --  Every CSS_Property has a setter here, the overflow shorthand
    --  included, and Test_Residue below drives the same set through
    --  Apply_Property and Clear_Property.
+   --  The set naming one line, Line at E.
+   function One_Line (E : Grid_Line_Edge; Line : Grid_Line_Value) return Grid_Lines_Id is
+      Lines : Grid_Line_Set := Unnamed_Lines;
+   begin
+      Lines (E) := (Line_Named, Line);
+      return Grid_Lines (Lines);
+   end One_Line;
+
    procedure Same (Chain : Widget_Style; Agg : Style_Rules; Prop : String) is
    begin
       Assert (Chain = From (Agg).Build,
@@ -543,17 +551,31 @@ procedure Style_Composer_Test is
       Same (Style_Of.Grid_Rows (2).Build,
             (Grid_Rows => Set (Grid_Rows_Value (2)), others => <>),
             "grid-template-rows");
+      --  A numeric placement names its line too.
       Same (Style_Of.Grid_Column (2).Build,
-            (Grid_Column => Set (Grid_Column_Value (2)), others => <>),
+            (Grid_Column => Set (Grid_Column_Value (2)),
+             Grid_Lines  => Set (One_Line (Column_Start_Line, (Number => 2, others => <>))),
+             others => <>),
             "grid-column");
       Same (Style_Of.Grid_Row (4).Build,
-            (Grid_Row => Set (Grid_Row_Value (4)), others => <>), "grid-row");
+            (Grid_Row   => Set (Grid_Row_Value (4)),
+             Grid_Lines => Set (One_Line (Row_Start_Line, (Number => 4, others => <>))),
+             others => <>), "grid-row");
+      Same (Style_Of.Grid_Row (0).Build,
+            (Grid_Row   => Set (Grid_Row_Value (0)),
+             Grid_Lines => Set (One_Line (Row_Start_Line, Auto_Grid_Line)),
+             others => <>), "grid-row auto");
       Same (Style_Of.Grid_Column_Span (3).Build,
             (Grid_Column_Span => Set (Grid_Column_Span_Value (3)),
+             Grid_Lines       =>
+               Set (One_Line (Column_End_Line, (Number => 3, Span => True, others => <>))),
              others => <>),
             "grid-column span");
       Same (Style_Of.Grid_Row_Span (2).Build,
-            (Grid_Row_Span => Set (Grid_Row_Span_Value (2)), others => <>),
+            (Grid_Row_Span => Set (Grid_Row_Span_Value (2)),
+             Grid_Lines    =>
+               Set (One_Line (Row_End_Line, (Number => 2, Span => True, others => <>))),
+             others => <>),
             "grid-row span");
       Same (Style_Of.Grid_Template_Areas ("'a a' 'b c'").Build,
             (Grid_Template_Areas => Set (Grid_Areas ("a a/b c")), others => <>),
@@ -564,8 +586,23 @@ procedure Style_Composer_Test is
       Same (Style_Of.Grid_Template_Areas ("'a b' 'b a'").Build,
             Empty_Style, "an invalid template names nothing");
       Same (Style_Of.Grid_Area ("main").Build,
-            (Grid_Area => Set (Grid_Area ("main")), others => <>),
+            (Grid_Lines => Set (Grid_Lines (Area_Lines (Grid_Area ("main")))),
+             others => <>),
             "grid-area");
+      Same (Style_Of.Grid_Rows (Line_Names ("1 top/3 bottom")).Build,
+            (Grid_Row_Names => Set (Line_Names ("1 top/3 bottom")), others => <>),
+            "grid-template-rows' line names");
+      declare
+         Lines : Grid_Line_Set := Unnamed_Lines;
+      begin
+         Lines (Column_End_Line) :=
+           (Line_Named, Grid_Line (Number => 2, Name => "col", Span => True));
+         Same (Style_Of.Grid_Line
+                 (Column_End_Line, Grid_Line (Number => 2, Name => "col", Span => True))
+                 .Build,
+               (Grid_Lines => Set (Grid_Lines (Lines)), others => <>),
+               "grid-column-end as a line");
+      end;
    end Test_Every_Setter;
 
    ---------------------------------------------------------------------
@@ -792,7 +829,9 @@ procedure Style_Composer_Test is
                    others             => <>),
                   "grid-columns");
       Same_Clear (Prop_Grid_Rows,
-                  (Grid_Rows => Opt_Grid_Rows.Cleared, others => <>),
+                  (Grid_Rows      => Opt_Grid_Rows.Cleared,
+                   Grid_Row_Names => Opt_Line_Names.Cleared,
+                   others         => <>),
                   "grid-rows");
 
       --  Same_Clear reads the fields a clear names. This reads what a
@@ -801,6 +840,7 @@ procedure Style_Composer_Test is
       declare
          Tracks : constant Grid_Track_List :=
            (Count  => 3,
+            Names  => No_Line_Names,
             Tracks => [1 => (Track_Fr, 1.0, others => <>),
                        2 => (Track_Fr, 2.0, others => <>),
                        3 => (Track_Fr, 1.0, others => <>),
@@ -852,7 +892,7 @@ procedure Style_Composer_Test is
                   (Grid_Template_Areas => Opt_Grid_Areas.Cleared, others => <>),
                   "grid-template-areas");
       Same_Clear (Prop_Grid_Area,
-                  (Grid_Area => Opt_Grid_Area.Cleared, others => <>),
+                  (Grid_Lines => Opt_Grid_Lines.Cleared, others => <>),
                   "grid-area");
       Same_Clear (Prop_Transition,
                   (Transition => Opt_Transition.Cleared, others => <>),
@@ -1134,6 +1174,7 @@ procedure Style_Composer_Test is
    procedure Test_Grid_Tracks is
       Tracks : constant Grid_Track_List :=
         (Count  => 2,
+         Names  => No_Line_Names,
          Tracks => [1 => (Track_Px, 120.0, others => <>), 2 => (Track_Fr, 1.0, others => <>),
                     others => <>]);
 
@@ -1310,8 +1351,35 @@ procedure Style_Composer_Test is
 
    --  The same claim over the properties the composer reaches through a
    --  store rather than through a reference, and over the two the
-   --  parser expands: `overflow` to its axes and `grid-column` to a
-   --  line and a span.
+   --  parser expands: `overflow` to its axes, `grid-template-rows` to a
+   --  count and line names, and `grid-column` to a line and a span
+   --  beside its two lines.
+   --  A numeric placement over a style naming the line takes its place,
+   --  as the longhand does in a sheet; a line named after a number
+   --  takes the number's.
+   procedure Test_Numeric_Placement_Cascades is
+      Class : constant Widget_Style :=
+        Style_Of.Grid_Line (Column_Start_Line, Grid_Line (Name => "content"))
+          .Grid_Line (Column_End_Line, Grid_Line (Name => "content"))
+          .Build;
+      Over  : constant Widget_Style := Style_Of (Class).Grid_Column (4).Build;
+      Lines : constant Grid_Line_Set :=
+        Lines_Of (Opt_Grid_Lines.Resolve (Rules_Of (Definition (Over).Base).Grid_Lines));
+      Named : constant Widget_Style :=
+        Style_Of (Style_Of.Grid_Column (2).Build)
+          .Grid_Line (Column_Start_Line, Grid_Line (Name => "x")).Build;
+      Back  : constant Grid_Line_Set :=
+        Lines_Of (Opt_Grid_Lines.Resolve (Rules_Of (Definition (Named).Base).Grid_Lines));
+   begin
+      Section ("a numeric placement cascades as its longhand");
+      Assert (Lines (Column_Start_Line) = (Line_Named, (Number => 4, others => <>)),
+              "Grid_Column (4) takes the start line over a named one");
+      Assert (Text_Of (Lines (Column_End_Line).Line.Name) = "content",
+              "and leaves the end line the style named");
+      Assert (Text_Of (Back (Column_Start_Line).Line.Name) = "x",
+              "a line named after it takes the number's place");
+   end Test_Numeric_Placement_Cascades;
+
    procedure Test_Agrees_With_Parser_Widely is
       Source : constant String :=
         ".w {" & ASCII.LF
@@ -1371,8 +1439,11 @@ procedure Style_Composer_Test is
           .Flex_Basis (Basis (Px (120.0)))
           .Order (-2)
           .Grid_Rows (2)
+          .Grid_Rows (No_Line_Names)
           .Grid_Column (2)
           .Grid_Column_Span (3)
+          .Grid_Line (Column_Start_Line, Grid_Line (Number => 2))
+          .Grid_Line (Column_End_Line, Grid_Line (Number => 3, Span => True))
         .Build;
    begin
       Section ("a chain against the wider sheet it spells");
@@ -1940,6 +2011,7 @@ begin
    Test_Text_Limit;
    Test_Agrees_With_Parser;
    Test_Agrees_With_Parser_Widely;
+   Test_Numeric_Placement_Cascades;
    Test_Rule_Reuse;
    Test_Empty_Chain;
    Test_Derived;

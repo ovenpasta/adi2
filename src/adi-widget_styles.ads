@@ -568,6 +568,9 @@ package Adi.Widget_Styles is
      (C : Composer; V : Grid_Columns_Value) return Composer;
    function Grid_Columns (C : Composer; V : Grid_Track_List) return Composer;
    function Grid_Rows (C : Composer; V : Grid_Rows_Value) return Composer;
+   --  The row lines' names, grid-template-rows' second part.
+   function Grid_Rows
+     (C : Composer; V : Grid_Line_Names_Value) return Composer;
    function Grid_Template_Areas
      (C : Composer; V : Grid_Areas_Value) return Composer;
    --  The template as a sheet writes it, one quoted string per row:
@@ -582,6 +585,9 @@ package Adi.Widget_Styles is
    function Flex_Shrink (C : Composer; V : Flex_Shrink_Value) return Composer;
    function Flex_Basis (C : Composer; V : Flex_Basis_Value) return Composer;
    function Order (C : Composer; V : Order_Value) return Composer;
+   --  A numeric placement names its line as well, grid-area's part:
+   --  Grid_Column and Grid_Row their start line (0 auto), the span
+   --  setters their end line as a span.
    function Grid_Column (C : Composer; V : Grid_Column_Value) return Composer;
    function Grid_Row (C : Composer; V : Grid_Row_Value) return Composer;
    function Grid_Column_Span
@@ -589,8 +595,15 @@ package Adi.Widget_Styles is
    function Grid_Row_Span
      (C : Composer; V : Grid_Row_Span_Value) return Composer;
    function Grid_Area (C : Composer; V : Grid_Area_Value) return Composer;
-   --  The area named Name in the container's grid-template-areas.
+   --  The area named Name in the container's grid-template-areas: its
+   --  four lines name it.
    function Grid_Area (C : Composer; Name : String) return Composer;
+   --  One placement longhand as a line, grid-area's part at Edge. A
+   --  line named stands over the numeric field above for that
+   --  longhand, which is read where no rule names its line. A line past
+   --  Max_Grid_Line_Values names nothing.
+   function Grid_Line
+     (C : Composer; Edge : Grid_Line_Edge; V : Grid_Line_Value) return Composer;
 
    --  SVG painting. A paint and a dash list name their store entries:
    --  Paint (C (Red)), No_Paint, Paint_URL ("#g"), Dashes ([Px (4), Px (2)]).

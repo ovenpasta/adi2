@@ -23,6 +23,8 @@ it whole.
 | `Max_Dash_Array_Length` | 64 | values one `stroke-dasharray` holds | the declaration is invalid and dropped; `Dashes` refuses a longer list (precondition) |
 | `Max_Paints` | 32,768 | paints the paint store holds, the four it starts with among them (~4 MB) | a new paint reads as `none` (`No_Paint`), reported; one held is still found |
 | `Max_Dash_Arrays` | 8,192 | lists the dash-array store holds (≤ 4 MB of lengths) | a new list reads as `none` (`No_Dashes`), reported; one held is still found |
+| `Max_Grid_Line_Sets` | 65,536 | sets of an item's four placement lines the grid-line store holds (~4 MB) | a new set reads as unnamed (`No_Grid_Lines`): all four lines read as unnamed and the item is placed by its numeric fields; the first refusal reported; one held is still found |
+| `Max_Grid_Line_Values` | 65,536 | placement lines a slot holds in a store: those naming a line, or a number past `Inline_Line_Number` (2²⁹ − 1); the rest sit in the slot | a new one is refused (`Line_Fits`): the parser drops the declaration and reports it, the composer names nothing, `Intern` answers auto, the first time reported; one held is still found |
 
 ## `Adi.CSS_Parser`
 
@@ -105,7 +107,16 @@ it whole.
 
 | Constant | Value | Bounds | Past it |
 |----------|-------|--------|---------|
-| `Max_Grid_Span` | 65,536 | rows and columns one grid item spans, widgets and documents alike | read as it |
+| `Max_Grid_Span` | 65,536 | rows and columns one grid item spans, and the integers its lines name, widgets and documents alike | read as it |
+
+## `Adi.Grid_Lines`
+
+| Constant | Value | Bounds | Past it |
+|----------|-------|--------|---------|
+| `Max_Name_Length` | 64 | bytes of one grid line or area name, in a track list, a placement or `grid-template-areas` | the declaration is invalid and dropped |
+| `Max_Names_Per_Line` | 8 | names one track-list line carries | the track list is invalid and dropped |
+| `Max_Template_Names` | 48 | names one track list gives its lines, each `repeat()` counted | the track list is invalid and dropped |
+| `Max_Named_Line` | 65,537 | the last line a track list can name | the track list is invalid and dropped |
 
 ## `Adi.Font`
 

@@ -362,7 +362,7 @@ package List_Box_Example_Styles is
    Listbox_Grid_Class_Widget : constant Widget_Style :=
      Style_Of
         .Grid_Columns (Grid_Columns_Value (3))
-        .Grid_Columns ((Count => 3, Tracks => [1 => (Track_Fr, 1.0, others => <>), 2 => (Track_Fr, 1.0, others => <>), 3 => (Track_Fr, 1.0, others => <>), others => <>]))
+        .Grid_Columns ((Count => 3, Names => No_Line_Names, Tracks => [1 => (Track_Fr, 1.0, others => <>), 2 => (Track_Fr, 1.0, others => <>), 3 => (Track_Fr, 1.0, others => <>), others => <>]))
      .Build;
 
    --  Part styles bundle for class 'listbox-grid'

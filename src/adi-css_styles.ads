@@ -1271,6 +1271,89 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    function Text_Of (V : Grid_Areas_Value) return String;
    function Text_Of (V : Grid_Area_Value) return String;
 
+   --  The names a track list gives its lines (CSS Grid 7.2.2), in
+   --  Adi.Grid_Lines' normal form. None is the empty text.
+   type Grid_Line_Names_Value is record
+      Names : CSS_Text_Id := No_CSS_Text;
+   end record;
+   No_Line_Names : constant Grid_Line_Names_Value := (others => <>);
+
+   --  Normal interned as given, "" answering none. Adi.Grid_Lines makes
+   --  the normal form and reads text that is not one as no names.
+   function Line_Names (Normal : String) return Grid_Line_Names_Value;
+   function Text_Of (V : Grid_Line_Names_Value) return String;
+
+   --  One <grid-line> (CSS Grid 8.3): auto, all three at their
+   --  defaults; a line by Number (negative counts from the end) and
+   --  Name; or, with Span, a span of Number lines or of Number lines
+   --  named Name.
+   type Grid_Line_Value is record
+      Number : Integer     := 0;
+      Name   : CSS_Text_Id := No_CSS_Text;
+      Span   : Boolean     := False;
+   end record;
+   Auto_Grid_Line : constant Grid_Line_Value := (others => <>);
+
+   function Grid_Line
+     (Number : Integer := 0; Name : String := ""; Span : Boolean := False)
+      return Grid_Line_Value;
+
+   --  The four placement longhands in grid-area's order; each is the
+   --  slot part at its position.
+   type Grid_Line_Edge is
+     (Row_Start_Line, Column_Start_Line, Row_End_Line, Column_End_Line);
+
+   --  Unnamed leaves the longhand to the numeric fields (Grid_Column,
+   --  Grid_Column_Span, ...); Cleared is named as initial, auto.
+   type Grid_Line_State is (Line_Unnamed, Line_Cleared, Line_Named);
+
+   type Grid_Line_Entry is record
+      State : Grid_Line_State := Line_Unnamed;
+      Line  : Grid_Line_Value := Auto_Grid_Line;
+   end record;
+
+   type Grid_Line_Set is array (Grid_Line_Edge) of Grid_Line_Entry;
+
+   Unnamed_Lines : constant Grid_Line_Set := [others => (others => <>)];
+
+   --  An item's four lines as a handle into a store the body holds, on
+   --  the terms of Dash_Array_Id. No_Grid_Lines is Unnamed_Lines.
+   type Grid_Lines_Id is new Natural;
+
+   No_Grid_Lines : constant Grid_Lines_Id := 0;
+
+   --  Limits. Listed in docs/limits.md.
+
+   --  Sets the store holds, some 4 MB. A new set past it answers
+   --  No_Grid_Lines, so all four of the item's lines read as unnamed and
+   --  it is placed by its numeric fields; the first refusal is reported
+   --  through Adi.Log. A set already held is still found.
+   Max_Grid_Line_Sets : constant := 65_536;
+
+   --  Lines a rule set's slot holds in a store: those naming a line, or
+   --  a number past Inline_Line_Number. A line without a name within it
+   --  sits in the reference. Past it a new line is refused (Line_Fits):
+   --  Adi.CSS_Parser drops the declaration and reports it, the composer
+   --  names nothing, and Intern answers auto, the first time reported.
+   Max_Grid_Line_Values : constant := 65_536;
+
+   --  The magnitude a line's number sits in a reference within.
+   Inline_Line_Number : constant := 2 ** 29 - 1;
+
+   --  Whether Intern keeps V: a reference holds it, the store holds it,
+   --  or the store has room for it.
+   function Line_Fits (V : Grid_Line_Value) return Boolean;
+
+   function Grid_Lines (Set : Grid_Line_Set) return Grid_Lines_Id;
+   function Lines_Of (Id : Grid_Lines_Id) return Grid_Line_Set;
+
+   --  grid-area naming Area: its four lines name it (CSS Grid 8.4);
+   --  No_Grid_Area sets all four auto.
+   function Area_Lines (Area : Grid_Area_Value) return Grid_Line_Set;
+
+   function Interned_Grid_Line_Sets return Natural;
+   function Interned_Grid_Line_Values return Natural;
+
    -- Per-column track sizing for grid-template-columns
    --  Track_Min_Content is sized to its items' min-content contributions;
    --  Track_Em and Track_Rem hold a length in em and rem. The Track_Fit
@@ -1320,6 +1403,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
 
    type Grid_Track_List is record
       Count  : Natural         := 0;  -- 0 = not set; layout falls back to equal distribution
+      --  The names of lines 1 .. Count + 1.
+      Names  : Grid_Line_Names_Value := No_Line_Names;
       Tracks : Grid_Track_Array := [others => (Kind => Track_Fr, Value => 1.0, others => <>)];
    end record;
 
@@ -1395,6 +1480,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    package Opt_Grid_Row_Span is new Optional_Values (Grid_Row_Span_Value, Default_Grid_Row_Span);
    package Opt_Grid_Areas    is new Optional_Values (Grid_Areas_Value, No_Grid_Areas);
    package Opt_Grid_Area     is new Optional_Values (Grid_Area_Value, No_Grid_Area);
+   package Opt_Line_Names    is new Optional_Values (Grid_Line_Names_Value, No_Line_Names);
+   package Opt_Grid_Lines    is new Optional_Values (Grid_Lines_Id, No_Grid_Lines);
 
    package Opt_Text_Align    is new Optional_Values (Text_Align_Value, Default_Text_Align);
    package Opt_Vertical_Align is new Optional_Values (Vertical_Align_Value, Default_Vertical_Align);
@@ -1543,6 +1630,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       function Add (H : Digest; C : Content_Value) return Digest;
       function Add (H : Digest; M : Mask_Size_Value) return Digest;
       function Add (H : Digest; G : Grid_Track_List) return Digest;
+      function Add (H : Digest; L : Grid_Line_Value) return Digest;
+      function Add (H : Digest; L : Grid_Line_Set) return Digest;
       function Add (H : Digest; P : Paint_Value) return Digest;
 
    end Value_Hash;
@@ -1638,6 +1727,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Gap              : Opt_Gap.Optional          := Opt_Gap.Unset;
       Grid_Columns     : Opt_Grid_Cols.Optional    := Opt_Grid_Cols.Unset;
       Grid_Rows        : Opt_Grid_Rows.Optional    := Opt_Grid_Rows.Unset;
+      Grid_Row_Names   : Opt_Line_Names.Optional   := Opt_Line_Names.Unset;
       Grid_Column_Tracks : Opt_Grid_Tracks.Optional := Opt_Grid_Tracks.Unset;
       Grid_Template_Areas : Opt_Grid_Areas.Optional := Opt_Grid_Areas.Unset;
 
@@ -1651,7 +1741,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Grid_Row         : Opt_Grid_Row.Optional     := Opt_Grid_Row.Unset;
       Grid_Column_Span : Opt_Grid_Col_Span.Optional := Opt_Grid_Col_Span.Unset;
       Grid_Row_Span    : Opt_Grid_Row_Span.Optional := Opt_Grid_Row_Span.Unset;
-      Grid_Area        : Opt_Grid_Area.Optional    := Opt_Grid_Area.Unset;
+      --  The four placement longhands as lines, grid-area's parts.
+      Grid_Lines       : Opt_Grid_Lines.Optional   := Opt_Grid_Lines.Unset;
 
       -- SVG painting
       Fill              : Opt_Fill.Optional              := Opt_Fill.Unset;
@@ -1684,7 +1775,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  A rule set stored once and named by a four-byte handle. What the
    --  store holds is the slot list below -- the properties the rule set
    --  names and nothing else, eight bytes each -- so an entry costs the
-   --  properties it carries rather than the 1,336 bytes of the record.
+   --  properties it carries rather than the 1,352 bytes of the record.
    --  Interning is canonical, so equal rule sets share one handle and
    --  comparing two handles compares two values. The store holds an
    --  entry for the life of the process.
@@ -1983,14 +2074,19 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
 
    --  What a reference carries where the property's value cascades one
    --  part at a time: one margin side, one border-style edge, and the
-   --  track list travelling with grid-template-columns.
+   --  track list travelling with grid-template-columns, the row line
+   --  names with grid-template-rows, one placement longhand's line.
    function Intern (V : Margin_Value)      return Value_Ref;
    function Intern (V : Border_Style_Kind) return Value_Ref;
    function Intern (V : Grid_Track_List)   return Value_Ref;
+   function Intern (V : Grid_Line_Names_Value) return Value_Ref;
+   function Intern (V : Grid_Line_Value)   return Value_Ref;
 
    function Margin_Of     (R : Value_Ref) return Margin_Value;
    function Edge_Style_Of (R : Value_Ref) return Border_Style_Kind;
    function Tracks_Of     (R : Value_Ref) return Grid_Track_List;
+   function Line_Names_Of (R : Value_Ref) return Grid_Line_Names_Value;
+   function Grid_Line_Of  (R : Value_Ref) return Grid_Line_Value;
 
    --  Whether the reference reached a store rather than holding its
    --  value outright. Instrumentation a test reads.
@@ -2011,14 +2107,20 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
 
    --  Which of a property's values a slot carries. First_Part is the
    --  one most properties use; an edge or corner uses the position of
-   --  its Edge or Corner literal, a gap axis its own, and the grid
-   --  track list the second of grid-template-columns'.
+   --  its Edge or Corner literal, a gap axis its own, the grid track
+   --  list the second of grid-template-columns', the row line names the
+   --  second of grid-template-rows', and a placement longhand the
+   --  position of its Grid_Line_Edge literal in grid-area.
    type Slot_Part is range 0 .. 3;
 
    First_Part      : constant Slot_Part := 0;
    Gap_Row_Part    : constant Slot_Part := 0;
    Gap_Column_Part : constant Slot_Part := 1;
    Tracks_Part     : constant Slot_Part := 1;
+   Line_Names_Part : constant Slot_Part := 1;
+
+   function Line_Part (E : Grid_Line_Edge) return Slot_Part is
+     (Slot_Part (Grid_Line_Edge'Pos (E)));
 
    --  Properties whose values cascade one part at a time, and so the
    --  ones the four-argument Apply_Property and Clear_Property below
@@ -2027,7 +2129,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    Parted_Properties : constant CSS_Property_Set :=
      [Prop_Padding | Prop_Margin | Prop_Border_Width | Prop_Border_Color
       | Prop_Border_Style | Prop_Border_Radius | Prop_Gap
-      | Prop_Grid_Columns => True,
+      | Prop_Grid_Columns | Prop_Grid_Rows | Prop_Grid_Area => True,
       others => False];
 
    --  Sets P in S to the value R names, reading R as the type P holds.
@@ -2067,7 +2169,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  A rule set as it is stored and worked on: the properties it names
    --  and nothing else, one eight-byte slot each, in property order. A
    --  rule naming three properties is 24 bytes where the record naming
-   --  all eighty-nine is 1,336.
+   --  all eighty-nine is 1,352.
    --
    --  Merging, inheriting and interning are comparisons of keys, so
    --  none of them names a property: each walks two ordered lists at
@@ -2077,13 +2179,14 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    type Rule_Slots is private;
 
    --  A property whose values cascade one at a time -- a border or
-   --  padding edge, a border-radius corner, a gap axis, and the track
-   --  list travelling with grid-template-columns -- carries a slot per
+   --  padding edge, a border-radius corner, a gap axis, the track list
+   --  and row line names travelling with grid-template-columns and
+   --  -rows, a placement longhand of grid-area -- carries a slot per
    --  value, so border-top-width from one rule and border-left-width
    --  from another both stand. Every other property carries one, and
    --  the shorthand `overflow` carries none: it is stored as its two
    --  axes. So a rule set naming the whole vocabulary at once is
-   --  eighty single slots and twenty-eight group slots, and
+   --  seventy-eight single slots and thirty-four group slots, and
    --  nothing composes past that -- merging and inheriting each answer
    --  with the union of two such lists.
    --
@@ -2091,7 +2194,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  is style_property_table_test, which measures it through Slots_Of
    --  on a rule set naming every property. A part added without raising
    --  this fails there rather than indexing past the list.
-   Max_Rule_Slots : constant := 108;
+   Max_Rule_Slots : constant := 112;
 
    function Slots_Of (S : Style_Rules)  return Rule_Slots;
    function Slots_Of (H : Rules_Handle) return Rule_Slots;
@@ -2254,6 +2357,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Gap              : Gap_Value := Default_Gap;
       Grid_Columns       : Grid_Columns_Value  := Default_Grid_Columns;
       Grid_Rows          : Grid_Rows_Value    := Default_Grid_Rows;
+      Grid_Row_Names     : Grid_Line_Names_Value := No_Line_Names;
       Grid_Column_Tracks : Grid_Track_List    := Default_Grid_Track_List;
       Grid_Template_Areas : Grid_Areas_Value  := No_Grid_Areas;
 
@@ -2267,7 +2371,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Grid_Row         : Grid_Row_Value := Default_Grid_Row;
       Grid_Column_Span : Grid_Column_Span_Value := Default_Grid_Column_Span;
       Grid_Row_Span    : Grid_Row_Span_Value := Default_Grid_Row_Span;
-      Grid_Area        : Grid_Area_Value := No_Grid_Area;
+      Grid_Lines       : Grid_Lines_Id := No_Grid_Lines;
 
       -- SVG painting, as computed: context-fill and context-stroke stay
       -- the keywords (Used_Paint).
@@ -2576,6 +2680,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    function Set (V : Grid_Row_Span_Value) return Opt_Grid_Row_Span.Optional renames Opt_Grid_Row_Span.Val;
    function Set (V : Grid_Areas_Value) return Opt_Grid_Areas.Optional renames Opt_Grid_Areas.Val;
    function Set (V : Grid_Area_Value) return Opt_Grid_Area.Optional renames Opt_Grid_Area.Val;
+   function Set (V : Grid_Line_Names_Value) return Opt_Line_Names.Optional renames Opt_Line_Names.Val;
+   function Set (V : Grid_Lines_Id) return Opt_Grid_Lines.Optional renames Opt_Grid_Lines.Val;
 
    --  grid-template-areas from its normal form, and grid-area from a
    --  name. Text past Max_CSS_Text_Length leaves the property unset and

@@ -2117,23 +2117,259 @@ package body Adi.Layout_Util is
      (Style : Resolved_Style; Areas : Adi.Grid_Areas.Area_Map) return Natural is
      (Natural'Max (Natural (Style.Grid_Rows), Adi.Grid_Areas.Rows (Areas)));
 
-   procedure Place_In_Area
-     (Areas                  : Adi.Grid_Areas.Area_Map;
-      Item                   : Resolved_Style;
-      Column, Row            : in out Natural;
-      Column_Span, Row_Span  : in out Natural)
+   --  The lines of one axis that carry the name Name & Suffix,
+   --  ascending: the template's, and an area's -start or -end line.
+   Max_Named : constant := Adi.Grid_Lines.Max_Template_Names + 1;
+   type Named_Array is array (1 .. Max_Named) of Integer;
+
+   procedure Lines_Named
+     (Names : Adi.Grid_Lines.Line_Names;
+      Areas : Adi.Grid_Areas.Area_Map;
+      Rows  : Boolean;
+      Name  : String;
+      Suffix : String;
+      List  : out Named_Array;
+      Count : out Natural)
    is
+      Area_Line : Natural := 0;
       R, C, RS, CS : Positive;
+      Explicit_Lines : Adi.Grid_Lines.Line_Array;
+      Explicit : Natural;
+
+      --  Whether Name & Suffix is Area & End_Name, Area an area's name.
+      function Area_Of (End_Name : String) return Boolean is
+        (if Suffix /= ""
+         then Suffix = End_Name and then Adi.Grid_Areas.Find (Areas, Name, R, C, RS, CS)
+         else Name'Length > End_Name'Length
+              and then Name (Name'Last - End_Name'Length + 1 .. Name'Last) = End_Name
+              and then Adi.Grid_Areas.Find
+                (Areas, Name (Name'First .. Name'Last - End_Name'Length), R, C, RS, CS));
    begin
-      if Item.Grid_Area /= No_Grid_Area
-        and then Adi.Grid_Areas.Find (Areas, Text_Of (Item.Grid_Area), R, C, RS, CS)
-      then
-         Column := C;
-         Row := R;
-         Column_Span := CS;
-         Row_Span := RS;
+      List := [others => 0];
+      Adi.Grid_Lines.Find (Names, Name, Suffix, Explicit_Lines, Explicit);
+      if Area_Of ("-start") then
+         Area_Line := (if Rows then R else C);
+      elsif Area_Of ("-end") then
+         Area_Line := (if Rows then R + RS else C + CS);
       end if;
-   end Place_In_Area;
+      Count := 0;
+      for K in 1 .. Explicit loop
+         declare
+            Line : constant Positive := Explicit_Lines (K);
+         begin
+            if Area_Line > 0 and then Area_Line <= Line then
+               if Area_Line < Line then
+                  Count := Count + 1;
+                  List (Count) := Area_Line;
+               end if;
+               Area_Line := 0;
+            end if;
+            Count := Count + 1;
+            List (Count) := Line;
+         end;
+      end loop;
+      if Area_Line > 0 then
+         Count := Count + 1;
+         List (Count) := Area_Line;
+      end if;
+   end Lines_Named;
+
+   --  One axis of an item: its first line, 0 for auto, and its span,
+   --  from its start and end lines over Last explicit lines.
+   procedure Resolve_Axis
+     (Start_Line, End_Line : Grid_Line_Value;
+      Names    : Adi.Grid_Lines.Line_Names;
+      Areas    : Adi.Grid_Areas.Area_Map;
+      Rows     : Boolean;
+      Last     : Positive;
+      Line     : out Natural;
+      Span     : out Natural)
+   is
+      Bound : constant := Max_Grid_Span;
+
+      function Clamp (N : Integer) return Integer is
+        (Integer'Max (-Bound, Integer'Min (Bound, N)));
+
+      --  A span counts one line at least, whatever its number.
+      function Span_Count (L : Grid_Line_Value) return Positive is
+        (Positive (Integer'Max (1, Clamp (L.Number))));
+
+      List  : Named_Array;
+      Count : Natural;
+
+      --  A line that is not a span, as a number: past Last or before 1
+      --  where it lies outside the explicit grid.
+      function Definite (L : Grid_Line_Value; Is_Start : Boolean) return Integer is
+         N : Integer := Clamp (L.Number);
+      begin
+         if L.Name = No_CSS_Text then
+            return (if N > 0 then N else Last + 1 + N);
+         end if;
+         declare
+            Name : constant String := Text_Of (L.Name);
+         begin
+            if N = 0 then
+               Lines_Named (Names, Areas, Rows, Name,
+                            (if Is_Start then "-start" else "-end"),
+                            List, Count);
+               if Count > 0 then
+                  return List (1);
+               end if;
+               N := 1;
+            end if;
+            Lines_Named (Names, Areas, Rows, Name, "", List, Count);
+            if N > 0 then
+               return (if Count >= N then List (N) else Last + (N - Count));
+            else
+               return (if Count >= -N then List (Count + 1 + N)
+                       else 1 - (-N - Count));
+            end if;
+         end;
+      end Definite;
+
+      --  The line Span lines named as L names them past From, forward
+      --  or back.
+      function Spanned (L : Grid_Line_Value; From : Integer; Forward : Boolean)
+        return Integer
+      is
+         K : constant Positive := Span_Count (L);
+      begin
+         if L.Name = No_CSS_Text then
+            return (if Forward then From + K else From - K);
+         end if;
+         Lines_Named (Names, Areas, Rows, Text_Of (L.Name), "", List, Count);
+         if Forward then
+            declare
+               Seen : Natural := 0;
+            begin
+               for I in 1 .. Count loop
+                  if List (I) > From then
+                     Seen := Seen + 1;
+                     if Seen = K then
+                        return List (I);
+                     end if;
+                  end if;
+               end loop;
+               return Integer'Max (From, Last) + (K - Seen);
+            end;
+         else
+            declare
+               --  Lines past the explicit grid and before From all
+               --  carry the name.
+               After : constant Natural := Natural'Max (0, From - 1 - Last);
+               Seen  : Natural := 0;
+            begin
+               if After >= K then
+                  return From - K;
+               end if;
+               Seen := After;
+               for I in reverse 1 .. Count loop
+                  if List (I) < From then
+                     Seen := Seen + 1;
+                     if Seen = K then
+                        return List (I);
+                     end if;
+                  end if;
+               end loop;
+               return 1 - (K - Seen);
+            end;
+         end if;
+      end Spanned;
+
+      Is_Auto_Start : constant Boolean := Start_Line = Auto_Grid_Line;
+      Is_Auto_End   : Boolean := End_Line = Auto_Grid_Line;
+      S, E          : Integer := 0;
+   begin
+      Line := 0;
+      Span := 1;
+      --  Two spans: the end's is dropped.
+      if Start_Line.Span and then End_Line.Span then
+         Is_Auto_End := True;
+      end if;
+
+      if not Is_Auto_Start and then not Start_Line.Span then
+         S := Definite (Start_Line, True);
+      end if;
+      if not Is_Auto_End and then not End_Line.Span then
+         E := Definite (End_Line, False);
+      end if;
+
+      if not Is_Auto_Start and then not Start_Line.Span then
+         if not Is_Auto_End and then not End_Line.Span then
+            if E < S then
+               declare
+                  T : constant Integer := S;
+               begin
+                  S := E;
+                  E := T;
+               end;
+            end if;
+            if E = S then
+               E := S + 1;
+            end if;
+         elsif not Is_Auto_End then
+            E := Spanned (End_Line, S, Forward => True);
+         else
+            E := S + 1;
+         end if;
+      elsif not Is_Auto_End and then not End_Line.Span then
+         S := (if Start_Line.Span then Spanned (Start_Line, E, Forward => False)
+               else E - 1);
+      else
+         --  No definite line: auto-placed, spanning a number of
+         --  tracks; a span of named lines is one track.
+         Span :=
+           (if Start_Line.Span and then Start_Line.Name = No_CSS_Text
+            then Span_Count (Start_Line)
+            elsif not Is_Auto_End and then End_Line.Span
+              and then End_Line.Name = No_CSS_Text
+            then Span_Count (End_Line)
+            else 1);
+         return;
+      end if;
+
+      --  No track before the first line.
+      S := Integer'Max (1, S);
+      E := Integer'Max (S + 1, E);
+      Line := Natural (S);
+      Span := Natural (E - S);
+   end Resolve_Axis;
+
+   --  An edge's line: the one Lines names, else its numeric field's.
+   function Line_Or
+     (Lines : Grid_Line_Set; E : Grid_Line_Edge; Field : Natural; Span : Boolean)
+      return Grid_Line_Value is
+     (case Lines (E).State is
+         when Line_Named   => Lines (E).Line,
+         when Line_Cleared => Auto_Grid_Line,
+         when Line_Unnamed =>
+           (if Span then (Number => Integer'Min (Field, Max_Grid_Span), Span => True, others => <>)
+            elsif Field = 0 then Auto_Grid_Line
+            else (Number => Integer'Min (Field, Max_Grid_Span), others => <>)));
+
+   procedure Place_Item
+     (Context                : Grid_Layout_Context;
+      Item                   : Resolved_Style;
+      Column, Row            : out Natural;
+      Column_Span, Row_Span  : out Natural)
+   is
+      Lines : constant Grid_Line_Set := Lines_Of (Item.Grid_Lines);
+      Last_Column : constant Positive :=
+        Natural'Min (Natural'Max (1, Context.Columns), Max_Grid_Span) + 1;
+      Last_Row : constant Positive :=
+        Natural'Min (Context.Explicit_Rows, Max_Grid_Span) + 1;
+   begin
+      Resolve_Axis
+        (Line_Or (Lines, Column_Start_Line, Natural (Item.Grid_Column), False),
+         Line_Or (Lines, Column_End_Line, Natural (Item.Grid_Column_Span), True),
+         Context.Column_Names, Context.Areas, False, Last_Column,
+         Column, Column_Span);
+      Resolve_Axis
+        (Line_Or (Lines, Row_Start_Line, Natural (Item.Grid_Row), False),
+         Line_Or (Lines, Row_End_Line, Natural (Item.Grid_Row_Span), True),
+         Context.Row_Names, Context.Areas, True, Last_Row,
+         Row, Row_Span);
+   end Place_Item;
 
    function Is_Definite_Track (Spec : Grid_Track_Spec) return Boolean is
      (case Spec.Kind is
@@ -2195,6 +2431,10 @@ package body Adi.Layout_Util is
        Flex_Holds_Items      => False,
        Column_Tracks         => Grid_Tracks (Style, Areas),
        Areas                 => Areas,
+       Column_Names          =>
+         Adi.Grid_Lines.Read (Text_Of (Style.Grid_Column_Tracks.Names)),
+       Row_Names             =>
+         Adi.Grid_Lines.Read (Text_Of (Style.Grid_Row_Names)),
        Inline_Direction      => Style.Direction));
    end Make_Grid_Context;
 
@@ -2221,8 +2461,8 @@ package body Adi.Layout_Util is
    is
       Info : Grid_Child_Info := Make_Grid_Child_Info (Style, Preferred, Minimum);
    begin
-      Place_In_Area
-        (Context.Areas, Style, Info.Grid_Column, Info.Grid_Row,
+      Place_Item
+        (Context, Style, Info.Grid_Column, Info.Grid_Row,
          Info.Grid_Column_Span, Info.Grid_Row_Span);
       return Info;
    end Make_Grid_Child_Info;

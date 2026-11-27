@@ -13,7 +13,8 @@ private with Ada.Containers.Vectors;
 --  joined by single spaces, a null cell written '.': the value
 --  'a a' '. b' is "a a/. b". A template is valid when every row has as
 --  many cells, there are at most Max_Columns of them and Max_Rows rows,
---  and each name's cells make one filled rectangle.
+--  no name is longer than Adi.Grid_Lines.Max_Name_Length, and each
+--  name's cells make one filled rectangle.
 package Adi.Grid_Areas is
 
    Max_Columns : constant := 16;

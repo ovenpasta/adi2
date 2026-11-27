@@ -263,6 +263,7 @@ begin
             Grid_Columns       => Set (Grid_Columns_Value (1)),
             Grid_Column_Tracks =>
               Set ((Count  => 1,
+                    Names  => No_Line_Names,
                     Tracks => [1 => (Track_Px, 300.0, others => <>), others => <>])),
             others             => <>);
       begin

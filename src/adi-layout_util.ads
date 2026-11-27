@@ -6,6 +6,7 @@ pragma Ada_2022;
 with Adi.Core;       use Adi.Core;
 with Adi.CSS_Styles; use Adi.CSS_Styles;
 with Adi.Grid_Areas;
+with Adi.Grid_Lines;
 
 package Adi.Layout_Util is
 
@@ -449,6 +450,9 @@ package Adi.Layout_Util is
       Column_Tracks       : Grid_Track_List := Default_Grid_Track_List;
       --  The container's grid-template-areas, which items name.
       Areas               : Adi.Grid_Areas.Area_Map := Adi.Grid_Areas.No_Areas;
+      --  The names its column and row track lists give their lines.
+      Column_Names        : Adi.Grid_Lines.Line_Names := Adi.Grid_Lines.No_Names;
+      Row_Names           : Adi.Grid_Lines.Line_Names := Adi.Grid_Lines.No_Names;
       --  The container's `direction`: in rtl column 1 is at the right
       --  and the tracks run leftwards from the container's right edge.
       Inline_Direction    : Direction_Value := Dir_LTR;
@@ -497,14 +501,13 @@ package Adi.Layout_Util is
      (Style     : Resolved_Style;
       Container : Rectangle) return Grid_Layout_Context;
 
-   --  An active grid item placed by its own style.
+   --  An active grid item placed by its own style's numeric fields.
    function Make_Grid_Child_Info
      (Style     : Resolved_Style;
       Preferred : Size_2D;
       Minimum   : Size_2D) return Grid_Child_Info;
 
-   --  The same, an item naming an area of Context's template placed on
-   --  it.
+   --  The same, placed by its lines in Context's grid (Place_Item).
    function Make_Grid_Child_Info
      (Context   : Grid_Layout_Context;
       Style     : Resolved_Style;
@@ -526,13 +529,21 @@ package Adi.Layout_Util is
    function Grid_Tracks
      (Style : Resolved_Style; Areas : Adi.Grid_Areas.Area_Map) return Grid_Track_List;
 
-   --  An item's lines and spans, from the area of Areas its grid-area
-   --  names, or as they were when it names none there.
-   procedure Place_In_Area
-     (Areas                  : Adi.Grid_Areas.Area_Map;
+   --  An item's first column and row, 0 for auto, and the columns and
+   --  rows it spans, in Context's grid (CSS Grid 8.3, 8.3.1). Each of
+   --  its four lines is the one its style names (Grid_Lines), or where
+   --  none is named, its numeric field's: Grid_Column or Grid_Row as a
+   --  line, the span fields as a span. A name is looked up among the
+   --  template's line names and the -start and -end lines each area
+   --  gives; lines past the explicit grid all carry every name. Lines
+   --  before the first, and columns past the last, are not tracks Adi
+   --  makes: a line before the grid is read as its first, and
+   --  Grid_Placement holds a column within the grid.
+   procedure Place_Item
+     (Context                : Grid_Layout_Context;
       Item                   : Resolved_Style;
-      Column, Row            : in out Natural;
-      Column_Span, Row_Span  : in out Natural);
+      Column, Row            : out Natural;
+      Column_Span, Row_Span  : out Natural);
 
    --  A definite track's width, in pixels, and whether it is one.
    function Is_Definite_Track (Spec : Grid_Track_Spec) return Boolean;

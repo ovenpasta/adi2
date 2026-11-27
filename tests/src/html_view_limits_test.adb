@@ -103,6 +103,13 @@ procedure Html_View_Limits_Test is
       Load ("flex container", Page ("<div style='display: flex; flex-wrap: wrap'>", "<i>x</i>", "</div>", Mid));
       Load ("grid container", Page ("<div style='display: grid; grid-template-columns: 1fr 1fr'>", "<i>x</i>",
                                     "</div>", Mid));
+      --  Every item looks its lines up among the most names a template
+      --  gives.
+      Load ("grid of named lines",
+            Page ("<style>.g { display: grid; grid-template-columns: repeat(12, [a b c x] 1fr); }"
+                  & " .g > i { grid-column: x -3 / span x 2; grid-row: nope 3; }</style>"
+                  & "<div class='g'>", "<i>x</i>", "</div>", Mid),
+            Rules => 2);
       Load ("table", Page ("<table>", "<tr><td>x", "</table>", Mid));
       declare
          Item  : constant String := "<i style='grid-row: span 65536'></i>";

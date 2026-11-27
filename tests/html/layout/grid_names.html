@@ -1,0 +1,44 @@
+<style>
+  .cell { padding: 2px 6px; background-color: #ccddee; }
+  .mdn { display: grid; background-color: #eeeeff; margin: 6px 0px;
+         grid-template-columns: [full-start] minmax(1rem, 1fr) [content-start] minmax(0, 20rem) [content-end] minmax(1rem, 1fr) [full-end]; }
+  .mdn > * { grid-column: content; }
+  .mdn > .bleed { grid-column: full-start / full-end; background-color: #ddffdd; }
+  .guardian { display: grid; column-gap: 20px; background-color: #ffffee; margin: 6px 0px;
+              grid-template-columns: [viewport-start] 0px [centre-column-start] repeat(4, minmax(0, 1fr)) [centre-column-end] 0px [viewport-end]; }
+  .guardian > .a { grid-column: centre-column-start / span 2; }
+  .guardian > .b { grid-column: span 2 / centre-column-end; }
+  .guardian > .c { grid-column: centre-column; }
+  .areas { display: grid; background-color: #eeeeee; margin: 6px 0px;
+           grid-template-columns: 100px 1fr 100px;
+           grid-template-areas: "head head head" "nav main side"; }
+  .areas > .h { grid-column: head-start / head-end; }
+  .areas > .m { grid-column: main; grid-row: main; }
+  .areas > .s { grid-column: side-start; grid-row: nav-start; }
+  .repeat { display: grid; gap: 4px; margin: 6px 0px; background-color: #eeffee;
+            grid-template-columns: repeat(3, [col] 1fr [gutter] 20px) [end];
+            grid-template-rows: [top] auto [middle] auto [bottom]; }
+  .repeat > .two { grid-column: col 2 / span gutter 2; grid-row: middle; }
+  .repeat > .last { grid-column: col -1 / end; grid-row: top; }
+  .repeat > .back { grid-column: span col 2 / -1; grid-row: bottom -1 / top; }
+</style>
+<div class="mdn">
+  <div class="cell bleed">Full bleed header</div>
+  <div class="cell">Article content sits in the content column between the two gutters.</div>
+  <div class="cell">Footer</div>
+</div>
+<div class="guardian">
+  <div class="cell a">A: centre start, span 2</div>
+  <div class="cell b">B: span 2 to centre end</div>
+  <div class="cell c">C: centre column</div>
+</div>
+<div class="areas">
+  <div class="cell h">Head by its area's lines</div>
+  <div class="cell m">Main by name</div>
+  <div class="cell s">Side by start lines</div>
+</div>
+<div class="repeat">
+  <div class="cell two">Second col to the second gutter after</div>
+  <div class="cell last">Last col</div>
+  <div class="cell back">Back two cols</div>
+</div>

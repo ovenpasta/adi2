@@ -1394,13 +1394,17 @@ def parse_color(value: str) -> Optional[ParsedColor]:
             return ParsedColor(kind="rgba", r=r, g=g, b=b, a=a)
     
     # rgb() function
+    # Out of range, a channel or the alpha clamps (CSS Color 4 §5.1).
+    def channel(text: str) -> int:
+        return min(int(text), 255)
+
     rgb_match = re.match(r'^rgb\s*\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$', value)
     if rgb_match:
         return ParsedColor(
             kind="rgb",
-            r=int(rgb_match.group(1)),
-            g=int(rgb_match.group(2)),
-            b=int(rgb_match.group(3))
+            r=channel(rgb_match.group(1)),
+            g=channel(rgb_match.group(2)),
+            b=channel(rgb_match.group(3))
         )
     
     # rgba() function
@@ -1410,10 +1414,10 @@ def parse_color(value: str) -> Optional[ParsedColor]:
     if rgba_match:
         return ParsedColor(
             kind="rgba",
-            r=int(rgba_match.group(1)),
-            g=int(rgba_match.group(2)),
-            b=int(rgba_match.group(3)),
-            a=float(rgba_match.group(4))
+            r=channel(rgba_match.group(1)),
+            g=channel(rgba_match.group(2)),
+            b=channel(rgba_match.group(3)),
+            a=min(float(rgba_match.group(4)), 1.0)
         )
     
     return None

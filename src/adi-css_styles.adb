@@ -1363,7 +1363,12 @@ package body Adi.CSS_Styles is
 
    procedure Normalize_Color (C : Color_Value;
                               R, G, B : out Natural;
-                              A : out Float) is
+                              A : out Float)
+   is
+      function Channel (V : Natural) return Natural is (Natural'Min (V, 255));
+      --  NaN fails both tests and reads as 0 (CSS Values 4 §10.9).
+      function Unit (V : Float) return Float is
+        (if V >= 1.0 then 1.0 elsif V >= 0.0 then V else 0.0);
    begin
       case C.Kind is
          when Named =>
@@ -1372,9 +1377,11 @@ package body Adi.CSS_Styles is
             B := Named_Color_RGB (C.Name).B;
             A := (if C.Name = Transparent then 0.0 else 1.0);
          when RGB =>
-            R := C.R; G := C.G; B := C.B; A := 1.0;
+            R := Channel (C.R); G := Channel (C.G); B := Channel (C.B);
+            A := 1.0;
          when RGBA =>
-            R := C.RA; G := C.GA; B := C.BA; A := C.Alpha;
+            R := Channel (C.RA); G := Channel (C.GA); B := Channel (C.BA);
+            A := Unit (C.Alpha);
       end case;
    end Normalize_Color;
 

@@ -201,6 +201,13 @@ class TestParseColor(unittest.TestCase):
         self.assertEqual(c.r, 10)
         self.assertAlmostEqual(c.a, 0.5)
 
+    def test_clamp(self):
+        # Out of range, a channel or the alpha clamps (CSS Color 4 §5.1).
+        c = parse_color("rgb(300, 0, 999)")
+        self.assertEqual((c.r, c.g, c.b), (255, 0, 255))
+        c = parse_color("rgba(400, 2, 3, 2)")
+        self.assertEqual((c.r, c.a), (255, 1.0))
+
     def test_named_svg_color(self):
         c = parse_color("cornflowerblue")
         self.assertEqual(c.kind, "named")

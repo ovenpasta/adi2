@@ -83,6 +83,7 @@ project Tests is
       "shadow_slice_test",
       "panel_aa_test",
       "border_edge_colors_test",
+      "color_range_test",
       "oversized_radius_test",
       "rounded_uneven_border_test",
       "wheel_event_test",

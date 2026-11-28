@@ -2754,6 +2754,33 @@ procedure Css_Parser_Test is
    --  pipelines resolve one sheet, so a colour one of them reads and
    --  the other drops would render a compiled sheet and a live-reloaded
    --  one differently.
+   --  The colour Value gives `color`, and whether it was taken.
+   function Color_Decl (Value : String; Taken : out Boolean) return Color_Value is
+      R : constant Style_Rules := Adi.CSS_Parser.Declaration_Rules ("color", Value);
+   begin
+      Taken := Opt_Text_Color.Is_Set (R.Color);
+      return (if Taken then R.Color.Value else C (Black));
+   end Color_Decl;
+
+   function Color_Decl (Value : String) return Color_Value is
+      Unused : Boolean;
+   begin
+      return Color_Decl (Value, Unused);
+   end Color_Decl;
+
+   --  Out of range, a channel or the alpha clamps (CSS Color 4 §5.1).
+   procedure Test_Color_Clamp is
+   begin
+      Test_Support.Assert (Is_RGB_Color (Color_Decl ("rgb(300, 0, 999)"), 255, 0, 255),
+                           "rgb() channels past 255 clamp");
+      Test_Support.Assert (Is_RGBA_Color (Color_Decl ("rgba(1, 2, 3, 2)"), 1, 2, 3, 1.0),
+                           "an alpha past 1 clamps");
+      Test_Support.Assert (Is_RGBA_Color (Color_Decl ("rgba(1, 2, 3, -1)"), 1, 2, 3, 0.0),
+                           "a negative alpha clamps to 0");
+      Test_Support.Assert (Is_RGBA_Color (Color_Decl ("rgba(400, 2, 3, 1e9)"), 255, 2, 3, 1.0),
+                           "both clamp in one value");
+   end Test_Color_Clamp;
+
    procedure Test_Shadow_Takes_Any_Colour is
       function Shadow_Of (Value : String) return Box_Shadow_Value is
          S    : Adi.CSS_Parser.Stylesheet;
@@ -4500,6 +4527,7 @@ begin
    Test_Font_Family;
 
    Test_Gradients;
+   Test_Color_Clamp;
 
    Test_Support.Finish;
 end Css_Parser_Test;

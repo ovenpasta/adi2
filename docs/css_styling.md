@@ -1147,6 +1147,10 @@ The toggle is a process-global call — there is no per-widget or per-stylesheet
 
 Special keywords: `transparent`, `inherit`, `currentcolor`.
 
+A channel past 255 or an alpha outside [0, 1] clamps, when it is parsed
+and again when it is drawn, so a `Color_Value` built in Ada past them
+draws at the bound (CSS Color 4 §5.1).
+
 ### Text
 
 Four properties name text: the `url()` path of `background-image` and

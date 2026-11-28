@@ -2001,6 +2001,11 @@ package body Adi.CSS_Parser is
             Out_A := 1.0;
          end if;
 
+         --  Out of range, a channel or the alpha clamps (CSS Color 4 §5.1).
+         Out_R := Natural'Min (Out_R, 255);
+         Out_G := Natural'Min (Out_G, 255);
+         Out_B := Natural'Min (Out_B, 255);
+         Out_A := Float'Max (0.0, Float'Min (1.0, Out_A));
          return True;
       end Parse_RGB_Args;
 

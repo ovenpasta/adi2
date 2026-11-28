@@ -2735,9 +2735,13 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
      (Name  : String;
       Value : out Named_Color) return Boolean;
 
+   --  C's channels and alpha, saturated to [0, 255] and [0, 1]: a
+   --  value built past them draws at the bound.
    procedure Normalize_Color (C : Color_Value;
                               R, G, B : out Natural;
-                              A : out Float);
+                              A : out Float)
+     with Post => R <= 255 and then G <= 255 and then B <= 255
+                  and then A in 0.0 .. 1.0;
 
 private
 

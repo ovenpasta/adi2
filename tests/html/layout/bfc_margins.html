@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<style>
+  .box { background-color: #eeeeee; }
+  .box p { margin: 20px 0px; }
+  .hidden { overflow: hidden; }
+  .root { display: flow-root; }
+  .table { display: table; width: 100%; }
+  .flex { display: flex; flex-direction: column; }
+  .plain p { margin: 20px 0px; }
+  .float { float: left; width: 100px; height: 60px; background-color: #ccddee; }
+</style>
+<div class="box hidden"><p>overflow: hidden keeps its child's margins inside.</p></div>
+<div class="box root"><p>display: flow-root keeps them too.</p></div>
+<div class="box table"><p>A table's content keeps them.</p></div>
+<div class="box flex"><p>A flex item's margins never collapse.</p></div>
+<div class="box plain"><p>A plain block lets them collapse through.</p></div>
+<div class="root"><div class="float"></div>A flow-root holds its float.</div>
+<p>After the flow-root, below its float.</p>
+<div><span class="box" style="display: inline-block; width: 300px"><p style="margin: 20px 0px">An inline-block keeps them.</p></span></div>
+<div class="box" style="float: left; width: 300px"><p style="margin: 20px 0px">A float keeps them.</p></div>
+<div style="clear: both; position: relative; height: 70px"><div class="box" style="position: absolute; top: 0px; width: 300px"><p style="margin: 20px 0px">An abspos box keeps them.</p></div></div>

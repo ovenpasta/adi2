@@ -9,7 +9,9 @@ with Test_Support;   use Test_Support;
 --  Layout_Affecting_Properties for the layout/repaint decision, and the
 --  snap set Interpolate applies below T = 0.5. Neither changed what the
 --  code does, and this test is what says so — the old lists are kept
---  here and every one of the 89 properties is classified against them.
+--  here and every one of the 91 properties is classified against them.
+--  justify-items and justify-self came after the tables, classified as
+--  layout-affecting and snapping, as their neighbours are.
 
 procedure Style_Property_Table_Test is
 
@@ -56,6 +58,7 @@ procedure Style_Property_Table_Test is
       or else L.Justify_Content   /= R.Justify_Content
       or else L.Align_Items       /= R.Align_Items
       or else L.Align_Content     /= R.Align_Content
+      or else L.Justify_Items     /= R.Justify_Items
       or else L.Gap               /= R.Gap
       or else L.Grid_Columns      /= R.Grid_Columns
       or else L.Grid_Rows         /= R.Grid_Rows
@@ -63,6 +66,7 @@ procedure Style_Property_Table_Test is
       or else L.Grid_Column_Tracks /= R.Grid_Column_Tracks
       or else L.Grid_Template_Areas /= R.Grid_Template_Areas
       or else L.Align_Self        /= R.Align_Self
+      or else L.Justify_Self      /= R.Justify_Self
       or else L.Flex_Grow         /= R.Flex_Grow
       or else L.Flex_Shrink       /= R.Flex_Shrink
       or else L.Flex_Basis        /= R.Flex_Basis
@@ -75,7 +79,7 @@ procedure Style_Property_Table_Test is
       or else L.Border_Collapse   /= R.Border_Collapse
       or else L.Z_Index           /= R.Z_Index);
 
-   --  A style that differs from the default in every one of the 90
+   --  A style that differs from the default in every one of the 92
    --  fields, so copying one property's fields out of it is a change
    --  the test can see.
    Contrast : constant Resolved_Style :=
@@ -140,6 +144,7 @@ procedure Style_Property_Table_Test is
       Justify_Content     => Space_Between,
       Align_Items         => Center,
       Align_Content       => Flex_End,
+      Justify_Items       => Justify_Center,
       Gap                 => Gap (Px (14.0)),
       Grid_Columns        => 3,
       Grid_Rows           => 4,
@@ -151,6 +156,7 @@ procedure Style_Property_Table_Test is
                                                     others => <>)]),
       Grid_Template_Areas => Grid_Areas ("a b"),
       Align_Self          => Flex_Start,
+      Justify_Self        => Justify_End,
       Flex_Grow           => 2.0,
       Flex_Shrink         => 3.0,
       Flex_Basis          => Basis (Px (15.0)),
@@ -187,6 +193,7 @@ procedure Style_Property_Table_Test is
       Prop_Overflow_Y          | Prop_Flex_Direction   | Prop_Flex_Wrap    |
       Prop_Justify_Content     | Prop_Align_Items      | Prop_Align_Content |
       Prop_Align_Self          | Prop_Font_Weight      | Prop_Font_Style   |
+      Prop_Justify_Items       | Prop_Justify_Self     |
       Prop_Text_Align          | Prop_Vertical_Align   |
       Prop_Text_Decoration     | Prop_List_Style_Type  |
       Prop_List_Style_Image    | Prop_List_Style_Position |
@@ -264,6 +271,7 @@ procedure Style_Property_Table_Test is
       Justify_Content     => Set (Space_Between),
       Align_Items         => Set (Center),
       Align_Content       => Set (Flex_End),
+      Justify_Items       => Set_Justify_Items (Justify_Center),
       Gap                 => Set (Gap (Px (14.0))),
       Grid_Columns        => Set (Grid_Columns_Value'(3)),
       Grid_Rows           => Set (Grid_Rows_Value'(4)),
@@ -275,6 +283,7 @@ procedure Style_Property_Table_Test is
                                                          others => <>)])),
       Grid_Template_Areas => Set (Grid_Areas ("a b")),
       Align_Self          => Set (Align_Self_Value'(Flex_Start)),
+      Justify_Self        => Set_Justify_Self (Justify_End),
       Flex_Grow           => Set (Flex_Grow_Value'(2.0)),
       Flex_Shrink         => Set (Flex_Shrink_Value'(3.0)),
       Flex_Basis          => Set (Basis (Px (15.0))),

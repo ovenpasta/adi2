@@ -207,7 +207,7 @@ that equality settles, never a wrong answer.
 A `CSS_Property_Set` aggregate that stops one literal short is still
 legal Ada, so `Adi.CSS_Styles` pins `CSS_Property'Last`: a literal
 appended past `Prop_Transition` is a compile error naming the tables.
-`tests/src/style_property_table_test.adb` walks all 89 properties against
+`tests/src/style_property_table_test.adb` walks all 91 properties against
 the field lists these tables replaced.
 
 ### 2e. The composer

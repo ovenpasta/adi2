@@ -559,6 +559,7 @@ package Adi.Widget_Styles is
    function Align_Items (C : Composer; V : Align_Items_Value) return Composer;
    function Align_Content
      (C : Composer; V : Align_Content_Value) return Composer;
+   function Justify_Items (C : Composer; V : Justify_Value) return Composer;
    function Gap (C : Composer; V : Gap_Value) return Composer;
    --  The column count, and the track sizes travelling with it. The
    --  track list has no CSS_Property literal of its own, so it is
@@ -581,6 +582,7 @@ package Adi.Widget_Styles is
      (C : Composer; Template : String) return Composer;
 
    function Align_Self (C : Composer; V : Align_Self_Value) return Composer;
+   function Justify_Self (C : Composer; V : Justify_Value) return Composer;
    function Flex_Grow (C : Composer; V : Flex_Grow_Value) return Composer;
    function Flex_Shrink (C : Composer; V : Flex_Shrink_Value) return Composer;
    function Flex_Basis (C : Composer; V : Flex_Basis_Value) return Composer;

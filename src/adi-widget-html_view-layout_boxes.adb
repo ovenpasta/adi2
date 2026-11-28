@@ -48,7 +48,7 @@ package body Adi.Widget.Html_View.Layout_Boxes is
    is
    begin
       if Display_Set then
-         return Style.Display in Block | Flex | Inline_Flex | Grid | Inline_Grid
+         return Style.Display in Block | Flow_Root | Flex | Inline_Flex | Grid | Inline_Grid
                                | Table | Inline_Table | Table_Caption;
       end if;
 

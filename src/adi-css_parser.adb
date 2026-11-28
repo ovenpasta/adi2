@@ -2687,6 +2687,146 @@ package body Adi.CSS_Parser is
      (V in "ultra-condensed" | "extra-condensed" | "condensed" | "semi-condensed"
          | "semi-expanded" | "expanded" | "extra-expanded" | "ultra-expanded");
 
+   --  V with each run of white space one space, for the keyword pairs.
+   function One_Spaced (V : String) return String is
+      R    : Unbounded_String;
+      Gap  : Boolean := False;
+   begin
+      for C of V loop
+         if Is_Whitespace (C) then
+            Gap := Length (R) > 0;
+         else
+            if Gap then
+               Append (R, ' ');
+               Gap := False;
+            end if;
+            Append (R, C);
+         end if;
+      end loop;
+      return To_String (R);
+   end One_Spaced;
+
+   --  V, single-spaced, without an <overflow-position> (safe or unsafe)
+   --  before a position, which the alignment values do not keep (CSS
+   --  Box Alignment 3 4.4); first baseline as baseline where Baseline.
+   --  "" where safe or unsafe stands before anything else.
+   function Unqualified (V : String; Baseline : Boolean) return String is
+      function Position (P : String) return String is
+        (if P in "start" | "end" | "flex-start" | "flex-end" | "center"
+         then P else "");
+   begin
+      if V'Length > 5 and then V (V'First .. V'First + 4) = "safe " then
+         return Position (V (V'First + 5 .. V'Last));
+      elsif V'Length > 7 and then V (V'First .. V'First + 6) = "unsafe " then
+         return Position (V (V'First + 7 .. V'Last));
+      elsif Baseline and then V = "first baseline" then
+         return "baseline";
+      end if;
+      return V;
+   end Unqualified;
+
+   --  The box alignment values the flex properties take, V lower case
+   --  and single-spaced: start and end read as flex-start and flex-end.
+   function Parse_Justify_Content (Text : String; J : out Justify_Content_Value) return Boolean is
+      V : constant String := Unqualified (Text, False);
+   begin
+      J := Flex_Start;
+      if V in "flex-start" | "start" then J := Flex_Start;
+      elsif V in "flex-end" | "end" then J := Flex_End;
+      elsif V = "center" then J := Center;
+      elsif V = "space-between" then J := Space_Between;
+      elsif V = "space-around" then J := Space_Around;
+      elsif V = "space-evenly" then J := Space_Evenly;
+      else
+         return False;
+      end if;
+      return True;
+   end Parse_Justify_Content;
+
+   function Parse_Align_Items (Text : String; A : out Align_Items_Value) return Boolean is
+      V : constant String := Unqualified (Text, True);
+   begin
+      A := Stretch;
+      if V in "flex-start" | "start" then A := Flex_Start;
+      elsif V in "flex-end" | "end" then A := Flex_End;
+      elsif V = "center" then A := Center;
+      elsif V = "baseline" then A := Baseline;
+      elsif V = "stretch" then A := Stretch;
+      else
+         return False;
+      end if;
+      return True;
+   end Parse_Align_Items;
+
+   function Parse_Align_Self (Text : String; A : out Align_Self_Value) return Boolean is
+      V : constant String := Unqualified (Text, True);
+   begin
+      A := Auto;
+      if V = "auto" then A := Auto;
+      elsif V in "flex-start" | "start" then A := Flex_Start;
+      elsif V in "flex-end" | "end" then A := Flex_End;
+      elsif V = "center" then A := Center;
+      elsif V = "baseline" then A := Baseline;
+      elsif V = "stretch" then A := Stretch;
+      else
+         return False;
+      end if;
+      return True;
+   end Parse_Align_Self;
+
+   function Parse_Align_Content (Text : String; A : out Align_Content_Value) return Boolean is
+      V : constant String := Unqualified (Text, False);
+   begin
+      A := Stretch;
+      if V in "flex-start" | "start" then A := Flex_Start;
+      elsif V in "flex-end" | "end" then A := Flex_End;
+      elsif V = "center" then A := Center;
+      elsif V = "space-between" then A := Space_Between;
+      elsif V = "space-around" then A := Space_Around;
+      elsif V = "stretch" then A := Stretch;
+      else
+         return False;
+      end if;
+      return True;
+   end Parse_Align_Content;
+
+   --  justify-items (Items) or justify-self (CSS Box Alignment 3 6.2,
+   --  6.3), V lower case with single spaces between its words.
+   function Parse_Justify (V : String; Items : Boolean; J : out Justify_Value) return Boolean is
+      --  A position after safe or unsafe.
+      function Position (P : String) return Boolean is
+      begin
+         if P in "start" | "self-start" | "flex-start" then J := Justify_Start;
+         elsif P in "end" | "self-end" | "flex-end" then J := Justify_End;
+         elsif P = "center" then J := Justify_Center;
+         elsif P = "left" then J := Justify_Left;
+         elsif P = "right" then J := Justify_Right;
+         else
+            return False;
+         end if;
+         return True;
+      end Position;
+   begin
+      J := (if Items then Default_Justify_Items else Default_Justify_Self);
+      if V = "auto" and then not Items then J := Justify_Auto;
+      elsif V = "normal" then J := Justify_Normal;
+      elsif V = "stretch" then J := Justify_Stretch;
+      elsif V in "baseline" | "first baseline" then J := Justify_Baseline;
+      elsif V = "last baseline" then J := Justify_Last_Baseline;
+      elsif Items and then V = "legacy" then J := Justify_Legacy;
+      elsif Items and then V in "legacy left" | "left legacy" then J := Justify_Legacy_Left;
+      elsif Items and then V in "legacy right" | "right legacy" then J := Justify_Legacy_Right;
+      elsif Items and then V in "legacy center" | "center legacy" then J := Justify_Legacy_Center;
+      elsif V'Length > 5 and then V (V'First .. V'First + 4) = "safe " then
+         return Position (V (V'First + 5 .. V'Last));
+      elsif V'Length > 7 and then V (V'First .. V'First + 6) = "unsafe " then
+         return Position (V (V'First + 7 .. V'Last));
+      else
+         return Position (V);
+      end if;
+      return True;
+   end Parse_Justify;
+
    --  Which of the sizing properties a value is read for (CSS Sizing 3
    --  3.1-3.3): auto is a preferred or minimum size, none a maximum one,
    --  where Size_Value holds it as Auto_Size, no limit.
@@ -3557,6 +3697,8 @@ package body Adi.CSS_Parser is
       D_Height,
       D_Inset,
       D_Justify_Content,
+      D_Justify_Items,
+      D_Justify_Self,
       D_Left,
       D_Line_Height,
       D_List_Style,
@@ -3596,6 +3738,9 @@ package body Adi.CSS_Parser is
       D_Padding_Top,
       D_Padding_Block, D_Padding_Block_End, D_Padding_Block_Start,
       D_Padding_Inline, D_Padding_Inline_End, D_Padding_Inline_Start,
+      D_Place_Content,
+      D_Place_Items,
+      D_Place_Self,
       D_Position,
       D_Right,
       D_Row_Gap,
@@ -3706,6 +3851,8 @@ package body Adi.CSS_Parser is
       ("height                    ", D_Height),
       ("inset                     ", D_Inset),
       ("justify-content           ", D_Justify_Content),
+      ("justify-items             ", D_Justify_Items),
+      ("justify-self              ", D_Justify_Self),
       ("left                      ", D_Left),
       ("line-height               ", D_Line_Height),
       ("list-style                ", D_List_Style),
@@ -3753,6 +3900,9 @@ package body Adi.CSS_Parser is
       ("padding-left              ", D_Padding_Left),
       ("padding-right             ", D_Padding_Right),
       ("padding-top               ", D_Padding_Top),
+      ("place-content             ", D_Place_Content),
+      ("place-items               ", D_Place_Items),
+      ("place-self                ", D_Place_Self),
       ("position                  ", D_Position),
       ("right                     ", D_Right),
       ("row-gap                   ", D_Row_Gap),
@@ -3856,6 +4006,12 @@ package body Adi.CSS_Parser is
 
    function Whole_Of (P : CSS_Property) return Wide_Target is
      ((Count => 1, Steps => [1 => (P, First_Part, True), others => <>]));
+
+   function Whole_Of (P1, P2 : CSS_Property) return Wide_Target is
+     ((Count => 2,
+       Steps => [1 => (P1, First_Part, True),
+                 2 => (P2, First_Part, True),
+                 others => <>]));
 
    function Whole_Of (P1, P2, P3 : CSS_Property) return Wide_Target is
      ((Count => 3,
@@ -4029,6 +4185,11 @@ package body Adi.CSS_Parser is
         when D_Height          => Whole_Of (Prop_Height),
         when D_Inset           => Whole_Of (Prop_Top, Prop_Right, Prop_Bottom, Prop_Left),
         when D_Justify_Content => Whole_Of (Prop_Justify_Content),
+        when D_Justify_Items   => Whole_Of (Prop_Justify_Items),
+        when D_Justify_Self    => Whole_Of (Prop_Justify_Self),
+        when D_Place_Content   => Whole_Of (Prop_Align_Content, Prop_Justify_Content),
+        when D_Place_Items     => Whole_Of (Prop_Align_Items, Prop_Justify_Items),
+        when D_Place_Self      => Whole_Of (Prop_Align_Self, Prop_Justify_Self),
         when D_Left            => Whole_Of (Prop_Left),
         when D_Line_Height     => Whole_Of (Prop_Line_Height),
         when D_List_Style =>
@@ -4982,10 +5143,11 @@ package body Adi.CSS_Parser is
          elsif LV = "inline-flex" then Take (Prop_Display, Intern (Display_Value'(Inline_Flex)));
          elsif LV = "grid" then Take (Prop_Display, Intern (Display_Value'(Grid)));
          elsif LV = "inline-grid" then Take (Prop_Display, Intern (Display_Value'(Inline_Grid)));
-         elsif LV in "table" | "inline-table" | "table-caption" | "contents" then
+         elsif LV in "flow-root" | "table" | "inline-table" | "table-caption" | "contents" then
             if Document_Sheet then
                Take (Prop_Display,
                      Intern (Display_Value'(if LV = "table" then Table
+                                            elsif LV = "flow-root" then Flow_Root
                                             elsif LV = "inline-table" then Inline_Table
                                             elsif LV = "contents" then Display_Contents
                                             else Table_Caption)));
@@ -5347,44 +5509,88 @@ package body Adi.CSS_Parser is
             Bad_Value;
          end if;
       elsif Key = D_Justify_Content then
-         if LV = "flex-start" or else LV = "start" then Take (Prop_Justify_Content, Intern (Justify_Content_Value'(Flex_Start)));
-         elsif LV = "flex-end" or else LV = "end" then Take (Prop_Justify_Content, Intern (Justify_Content_Value'(Flex_End)));
-         elsif LV = "center" then Take (Prop_Justify_Content, Intern (Justify_Content_Value'(Center)));
-         elsif LV = "space-between" then Take (Prop_Justify_Content, Intern (Justify_Content_Value'(Space_Between)));
-         elsif LV = "space-around" then Take (Prop_Justify_Content, Intern (Justify_Content_Value'(Space_Around)));
-         elsif LV = "space-evenly" then Take (Prop_Justify_Content, Intern (Justify_Content_Value'(Space_Evenly)));
-         else
-            Bad_Value;
-         end if;
+         declare
+            J : Justify_Content_Value;
+         begin
+            if Parse_Justify_Content (One_Spaced (LV), J) then Take (Prop_Justify_Content, Intern (J)); else Bad_Value; end if;
+         end;
       elsif Key = D_Align_Items then
-         if LV = "flex-start" or else LV = "start" then Take (Prop_Align_Items, Intern (Align_Items_Value'(Flex_Start)));
-         elsif LV = "flex-end" or else LV = "end" then Take (Prop_Align_Items, Intern (Align_Items_Value'(Flex_End)));
-         elsif LV = "center" then Take (Prop_Align_Items, Intern (Align_Items_Value'(Center)));
-         elsif LV = "baseline" then Take (Prop_Align_Items, Intern (Align_Items_Value'(Baseline)));
-         elsif LV = "stretch" then Take (Prop_Align_Items, Intern (Align_Items_Value'(Stretch)));
-         else
-            Bad_Value;
-         end if;
+         declare
+            A : Align_Items_Value;
+         begin
+            if Parse_Align_Items (One_Spaced (LV), A) then Take (Prop_Align_Items, Intern (A)); else Bad_Value; end if;
+         end;
       elsif Key = D_Align_Self then
-         if LV = "auto" then Take (Prop_Align_Self, Intern (Align_Self_Value'(Auto)));
-         elsif LV = "flex-start" or else LV = "start" then Take (Prop_Align_Self, Intern (Align_Self_Value'(Flex_Start)));
-         elsif LV = "flex-end" or else LV = "end" then Take (Prop_Align_Self, Intern (Align_Self_Value'(Flex_End)));
-         elsif LV = "center" then Take (Prop_Align_Self, Intern (Align_Self_Value'(Center)));
-         elsif LV = "baseline" then Take (Prop_Align_Self, Intern (Align_Self_Value'(Baseline)));
-         elsif LV = "stretch" then Take (Prop_Align_Self, Intern (Align_Self_Value'(Stretch)));
-         else
-            Bad_Value;
-         end if;
+         declare
+            A : Align_Self_Value;
+         begin
+            if Parse_Align_Self (One_Spaced (LV), A) then Take (Prop_Align_Self, Intern (A)); else Bad_Value; end if;
+         end;
       elsif Key = D_Align_Content then
-         if LV = "flex-start" or else LV = "start" then Take (Prop_Align_Content, Intern (Align_Content_Value'(Flex_Start)));
-         elsif LV = "flex-end" or else LV = "end" then Take (Prop_Align_Content, Intern (Align_Content_Value'(Flex_End)));
-         elsif LV = "center" then Take (Prop_Align_Content, Intern (Align_Content_Value'(Center)));
-         elsif LV = "space-between" then Take (Prop_Align_Content, Intern (Align_Content_Value'(Space_Between)));
-         elsif LV = "space-around" then Take (Prop_Align_Content, Intern (Align_Content_Value'(Space_Around)));
-         elsif LV = "stretch" then Take (Prop_Align_Content, Intern (Align_Content_Value'(Stretch)));
-         else
-            Bad_Value;
-         end if;
+         declare
+            A : Align_Content_Value;
+         begin
+            if Parse_Align_Content (One_Spaced (LV), A) then Take (Prop_Align_Content, Intern (A)); else Bad_Value; end if;
+         end;
+      elsif Key in D_Justify_Items | D_Justify_Self then
+         declare
+            J : Justify_Value;
+         begin
+            if Parse_Justify (One_Spaced (LV), Key = D_Justify_Items, J) then
+               Take ((if Key = D_Justify_Items then Prop_Justify_Items else Prop_Justify_Self),
+                     Intern (J));
+            else
+               Bad_Value;
+            end if;
+         end;
+      elsif Key in D_Place_Content | D_Place_Items | D_Place_Self then
+         --  The align longhand, then the justify one, which takes the
+         --  first value when the second is left out (CSS Box Alignment
+         --  3 5.3, 6.4, 6.5). Either may be words ("safe center"): the
+         --  first split of the words both halves read is taken.
+         declare
+            W     : constant String := One_Spaced (LV);
+            Taken : Boolean := False;
+
+            function Both (First, Second : String) return Boolean is
+               JC : Justify_Content_Value;
+               AC : Align_Content_Value;
+               AI : Align_Items_Value;
+               AS : Align_Self_Value;
+               J  : Justify_Value;
+            begin
+               if Key = D_Place_Content then
+                  if Parse_Align_Content (First, AC) and then Parse_Justify_Content (Second, JC) then
+                     Take (Prop_Align_Content, Intern (AC));
+                     Take (Prop_Justify_Content, Intern (JC));
+                     return True;
+                  end if;
+               elsif Key = D_Place_Items then
+                  if Parse_Align_Items (First, AI) and then Parse_Justify (Second, True, J)
+                    and then J not in Justify_Legacy .. Justify_Legacy_Center
+                  then
+                     Take (Prop_Align_Items, Intern (AI));
+                     Take (Prop_Justify_Items, Intern (J));
+                     return True;
+                  end if;
+               elsif Parse_Align_Self (First, AS) and then Parse_Justify (Second, False, J) then
+                  Take (Prop_Align_Self, Intern (AS));
+                  Take (Prop_Justify_Self, Intern (J));
+                  return True;
+               end if;
+               return False;
+            end Both;
+         begin
+            for K in W'Range loop
+               if W (K) = ' ' and then Both (W (W'First .. K - 1), W (K + 1 .. W'Last)) then
+                  Taken := True;
+                  exit;
+               end if;
+            end loop;
+            if not Taken and then not (W'Length > 0 and then Both (W, W)) then
+               Bad_Value;
+            end if;
+         end;
       elsif Key = D_Gap or else Key = D_Grid_Gap then
          if Parse_Length_List (V, Ls) then
             if Ls.Length = 1 then

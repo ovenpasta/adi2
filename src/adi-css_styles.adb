@@ -1087,6 +1087,7 @@ package body Adi.CSS_Styles is
          Justify_Content  => Opt_Justify.Resolve (S.Justify_Content),
          Align_Items      => Opt_Align_Items.Resolve (S.Align_Items),
          Align_Content    => Opt_Align_Content.Resolve (S.Align_Content),
+         Justify_Items    => Opt_Justify_Items.Resolve (S.Justify_Items),
          Gap              => Opt_Gap.Resolve (S.Gap),
          Grid_Columns       => Opt_Grid_Cols.Resolve (S.Grid_Columns),
          Grid_Rows          => Opt_Grid_Rows.Resolve (S.Grid_Rows),
@@ -1097,6 +1098,7 @@ package body Adi.CSS_Styles is
 
          -- Flexbox Item
          Align_Self       => Opt_Align_Self.Resolve (S.Align_Self),
+         Justify_Self     => Opt_Justify_Self.Resolve (S.Justify_Self),
          Flex_Grow        => Opt_Flex_Grow.Resolve (S.Flex_Grow),
          Flex_Shrink      => Opt_Flex_Shrink.Resolve (S.Flex_Shrink),
          Flex_Basis       => Opt_Flex_Basis.Resolve (S.Flex_Basis),
@@ -1214,6 +1216,7 @@ package body Adi.CSS_Styles is
          when Prop_Align_Items => Target.Align_Items := Source.Align_Items;
          when Prop_Align_Content =>
             Target.Align_Content := Source.Align_Content;
+         when Prop_Justify_Items => Target.Justify_Items := Source.Justify_Items;
          when Prop_Gap => Target.Gap := Source.Gap;
          when Prop_Grid_Columns =>
             Target.Grid_Columns := Source.Grid_Columns;
@@ -1224,6 +1227,7 @@ package body Adi.CSS_Styles is
          when Prop_Grid_Template_Areas =>
             Target.Grid_Template_Areas := Source.Grid_Template_Areas;
          when Prop_Align_Self => Target.Align_Self := Source.Align_Self;
+         when Prop_Justify_Self => Target.Justify_Self := Source.Justify_Self;
          when Prop_Flex_Grow => Target.Flex_Grow := Source.Flex_Grow;
          when Prop_Flex_Shrink => Target.Flex_Shrink := Source.Flex_Shrink;
          when Prop_Flex_Basis => Target.Flex_Basis := Source.Flex_Basis;
@@ -1331,6 +1335,7 @@ package body Adi.CSS_Styles is
             return L.Justify_Content /= R.Justify_Content;
          when Prop_Align_Items => return L.Align_Items /= R.Align_Items;
          when Prop_Align_Content => return L.Align_Content /= R.Align_Content;
+         when Prop_Justify_Items => return L.Justify_Items /= R.Justify_Items;
          when Prop_Gap => return L.Gap /= R.Gap;
          when Prop_Grid_Columns =>
             return L.Grid_Columns /= R.Grid_Columns
@@ -1341,6 +1346,7 @@ package body Adi.CSS_Styles is
          when Prop_Grid_Template_Areas =>
             return L.Grid_Template_Areas /= R.Grid_Template_Areas;
          when Prop_Align_Self => return L.Align_Self /= R.Align_Self;
+         when Prop_Justify_Self => return L.Justify_Self /= R.Justify_Self;
          when Prop_Flex_Grow => return L.Flex_Grow /= R.Flex_Grow;
          when Prop_Flex_Shrink => return L.Flex_Shrink /= R.Flex_Shrink;
          when Prop_Flex_Basis => return L.Flex_Basis /= R.Flex_Basis;
@@ -2370,6 +2376,10 @@ package body Adi.CSS_Styles is
      (Immediate (Align_Self_Value'Pos (V)));
    function Align_Self_Of (R : Value_Ref) return Align_Self_Value is
      (Align_Self_Value'Val (Payload (R)));
+   function Intern (V : Justify_Value) return Value_Ref is
+     (Immediate (Justify_Value'Pos (V)));
+   function Justify_Of (R : Value_Ref) return Justify_Value is
+     (Justify_Value'Val (Payload (R)));
 
    function Intern (V : Align_Content_Value) return Value_Ref is
      (Immediate (Align_Content_Value'Pos (V)));
@@ -2693,6 +2703,10 @@ package body Adi.CSS_Styles is
             S.Flex_Wrap := Set (Flex_Wrap_Of (R));
          when Prop_Align_Content =>
             S.Align_Content := Set (Align_Content_Of (R));
+         when Prop_Justify_Items =>
+            S.Justify_Items := Set_Justify_Items (Justify_Of (R));
+         when Prop_Justify_Self =>
+            S.Justify_Self := Set_Justify_Self (Justify_Of (R));
          when Prop_Align_Self =>
             S.Align_Self := Set (Align_Self_Of (R));
          when Prop_Flex_Basis =>
@@ -2832,6 +2846,8 @@ package body Adi.CSS_Styles is
          when Prop_Flex_Wrap        => S.Flex_Wrap := Opt_Flex_Wrap.Cleared;
          when Prop_Align_Content =>
             S.Align_Content := Opt_Align_Content.Cleared;
+         when Prop_Justify_Items    => S.Justify_Items := Opt_Justify_Items.Cleared;
+         when Prop_Justify_Self     => S.Justify_Self := Opt_Justify_Self.Cleared;
          when Prop_Align_Self       => S.Align_Self := Opt_Align_Self.Cleared;
          when Prop_Flex_Basis       => S.Flex_Basis := Opt_Flex_Basis.Cleared;
          when Prop_Order            => S.Order := Opt_Order.Cleared;
@@ -3546,6 +3562,18 @@ package body Adi.CSS_Styles is
                if Opt_Align_Self.Is_Set (S.Align_Self) then
                   Emit (P, First_Part, Intern (S.Align_Self.Value));
                elsif Opt_Align_Self.Is_None (S.Align_Self) then
+                  Wipe (P, First_Part);
+               end if;
+            when Prop_Justify_Items =>
+               if Opt_Justify_Items.Is_Set (S.Justify_Items) then
+                  Emit (P, First_Part, Intern (S.Justify_Items.Value));
+               elsif Opt_Justify_Items.Is_None (S.Justify_Items) then
+                  Wipe (P, First_Part);
+               end if;
+            when Prop_Justify_Self =>
+               if Opt_Justify_Self.Is_Set (S.Justify_Self) then
+                  Emit (P, First_Part, Intern (S.Justify_Self.Value));
+               elsif Opt_Justify_Self.Is_None (S.Justify_Self) then
                   Wipe (P, First_Part);
                end if;
             when Prop_Flex_Grow =>

@@ -3819,7 +3819,7 @@ class TestCSSWideKeywords(unittest.TestCase):
         edge fails here whichever pipeline moved it.
         """
         targets = self.ada_wide_targets()
-        self.assertEqual(len(targets), 144)
+        self.assertEqual(len(targets), 149)
         for name, keys in sorted(targets.items()):
             if name in HTML_ONLY_PROPERTIES:
                 #  The HTML view's alone; the generator refuses it.
@@ -4164,6 +4164,53 @@ class TestFontShorthand(unittest.TestCase):
         ada = self._gen({"font": "initial"})
         self.assertIn("Clear (Prop_Font_Family)", ada)
         self.assertIn("Clear (Prop_Line_Height)", ada)
+
+
+class TestBoxAlignment(unittest.TestCase):
+    """justify-items, justify-self and the place-* shorthands, as
+    Adi.CSS_Parser reads them (css_parser_test's Test_Box_Alignment)."""
+
+    def _gen(self, props):
+        return "\n".join(generate_style_chain_ada(props))
+
+    def test_justify(self):
+        self.assertIn("Justify_Items (Justify_Center)", self._gen({"justify-items": "safe center"}))
+        self.assertIn("Justify_Items (Justify_Legacy_Left)",
+                      self._gen({"justify-items": "left  legacy"}))
+        self.assertIn("Justify_Self (Justify_Last_Baseline)",
+                      self._gen({"justify-self": "last baseline"}))
+        self.assertIn("Justify_Self (Justify_End)", self._gen({"justify-self": "flex-end"}))
+        self.assertFalse(validate_property_value("justify-items", "auto"))
+        self.assertFalse(validate_property_value("justify-self", "legacy"))
+
+    def test_place(self):
+        ada = self._gen({"place-items": "center"})
+        self.assertIn("Align_Items (Center)", ada)
+        self.assertIn("Justify_Items (Justify_Center)", ada)
+        ada = self._gen({"place-self": "end stretch"})
+        self.assertIn("Align_Self (Flex_End)", ada)
+        self.assertIn("Justify_Self (Justify_Stretch)", ada)
+        ada = self._gen({"place-content": "space-between center"})
+        self.assertIn("Align_Content (Space_Between)", ada)
+        self.assertIn("Justify_Content (Center)", ada)
+        self.assertFalse(validate_property_value("place-items", "center legacy"))
+        self.assertFalse(validate_property_value("place-content", "stretch"))
+
+    def test_multiword_halves(self):
+        ada = self._gen({"place-items": "safe center"})
+        self.assertIn("Align_Items (Center)", ada)
+        self.assertIn("Justify_Items (Justify_Center)", ada)
+        ada = self._gen({"place-self": "first baseline"})
+        self.assertIn("Align_Self (Baseline)", ada)
+        self.assertIn("Justify_Self (Justify_Baseline)", ada)
+        ada = self._gen({"place-items": "center unsafe end"})
+        self.assertIn("Justify_Items (Justify_End)", ada)
+        self.assertIn("Align_Items (Center)", self._gen({"align-items": "safe  center"}))
+        self.assertFalse(validate_property_value("align-items", "safe stretch"))
+
+    def test_flow_root_is_the_html_views(self):
+        _, diagnostics = parse_css_with_diagnostics(".a { display: flow-root; }")
+        self.assertIn("html-view-only", {d.code for d in diagnostics})
 
 
 if __name__ == "__main__":

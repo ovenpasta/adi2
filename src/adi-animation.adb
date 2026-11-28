@@ -186,7 +186,8 @@ package body Adi.Animation is
       Prop_Mask_Image | Prop_Mask_Size | Prop_Mask_Position |
       Prop_Object_Fit | Prop_Object_Position | Prop_Flex_Direction |
       Prop_Flex_Wrap | Prop_Justify_Content | Prop_Align_Items |
-      Prop_Align_Content | Prop_Align_Self | Prop_Grid_Template_Areas |
+      Prop_Align_Content | Prop_Align_Self | Prop_Justify_Items | Prop_Justify_Self |
+      Prop_Grid_Template_Areas |
       Prop_Grid_Area | Prop_Fill | Prop_Stroke | Prop_Fill_Rule |
       Prop_Stroke_Linecap | Prop_Stroke_Linejoin | Prop_Stroke_Dasharray |
       Prop_Border_Collapse | Prop_Z_Index

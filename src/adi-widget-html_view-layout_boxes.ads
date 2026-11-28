@@ -26,7 +26,7 @@ private package Adi.Widget.Html_View.Layout_Boxes is
    --  An outer display that is block-level: an img or svg of one is a
    --  block-level replaced box (CSS Display 3 2.1, CSS 2.1 9.2.1).
    function Is_Block_Level (Style : Resolved_Style) return Boolean is
-     (Style.Display in Block | Flex | Grid | Table | Table_Caption);
+     (Style.Display in Block | Flow_Root | Flex | Grid | Table | Table_Caption);
 
    --  An atomic inline display: inline-block, inline-flex, inline-grid,
    --  inline-table (CSS Display 3 2.1).

@@ -1280,6 +1280,9 @@ package body Adi.Widget_Styles is
    function Align_Content (C : Composer; V : Align_Content_Value)
      return Composer is (Set_Slot (C, Prop_Align_Content, Intern (V)));
 
+   function Justify_Items (C : Composer; V : Justify_Value) return Composer is
+     (Set_Slot (C, Prop_Justify_Items, Intern (V)));
+
    function Grid_Columns (C : Composer; V : Grid_Columns_Value)
      return Composer is (Set_Slot (C, Prop_Grid_Columns, Intern (V)));
 
@@ -1295,6 +1298,9 @@ package body Adi.Widget_Styles is
 
    function Align_Self (C : Composer; V : Align_Self_Value) return Composer is
      (Set_Slot (C, Prop_Align_Self, Intern (V)));
+
+   function Justify_Self (C : Composer; V : Justify_Value) return Composer is
+     (Set_Slot (C, Prop_Justify_Self, Intern (V)));
 
    function Flex_Basis (C : Composer; V : Flex_Basis_Value) return Composer is
      (Set_Slot (C, Prop_Flex_Basis, Intern (V)));

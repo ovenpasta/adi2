@@ -295,6 +295,97 @@ ALIGN_CONTENT_MAP = {
     "stretch": "Stretch",
 }
 
+#  justify-items and justify-self (CSS Box Alignment 3 6.2, 6.3), as
+#  Adi.CSS_Parser's Parse_Justify reads them; safe and unsafe are read
+#  and not kept.
+JUSTIFY_POSITIONS = {
+    "start": "Justify_Start", "self-start": "Justify_Start", "flex-start": "Justify_Start",
+    "end": "Justify_End", "self-end": "Justify_End", "flex-end": "Justify_End",
+    "center": "Justify_Center", "left": "Justify_Left", "right": "Justify_Right",
+}
+JUSTIFY_KEYWORDS = {
+    "normal": "Justify_Normal", "stretch": "Justify_Stretch",
+    "baseline": "Justify_Baseline", "first baseline": "Justify_Baseline",
+    "last baseline": "Justify_Last_Baseline",
+}
+JUSTIFY_LEGACY = {
+    "legacy": "Justify_Legacy",
+    "legacy left": "Justify_Legacy_Left", "left legacy": "Justify_Legacy_Left",
+    "legacy right": "Justify_Legacy_Right", "right legacy": "Justify_Legacy_Right",
+    "legacy center": "Justify_Legacy_Center", "center legacy": "Justify_Legacy_Center",
+}
+
+
+def parse_justify(value: str, items: bool) -> Optional[str]:
+    """justify-items (items) or justify-self, as Parse_Justify."""
+    v = " ".join(value.lower().split())
+    if v == "auto" and not items:
+        return "Justify_Auto"
+    if v in JUSTIFY_KEYWORDS:
+        return JUSTIFY_KEYWORDS[v]
+    if items and v in JUSTIFY_LEGACY:
+        return JUSTIFY_LEGACY[v]
+    for overflow in ("safe ", "unsafe "):
+        if v.startswith(overflow):
+            return JUSTIFY_POSITIONS.get(v[len(overflow):])
+    return JUSTIFY_POSITIONS.get(v)
+
+
+def unqualified(value: str, baseline: bool) -> str:
+    """value, single-spaced, without safe or unsafe before a position,
+    first baseline as baseline where baseline (Unqualified); "" where
+    safe or unsafe stands before anything else."""
+    v = " ".join(value.lower().split())
+    for overflow in ("safe ", "unsafe "):
+        if v.startswith(overflow):
+            rest = v[len(overflow):]
+            return rest if rest in ("start", "end", "flex-start", "flex-end", "center") else ""
+    if baseline and v == "first baseline":
+        return "baseline"
+    return v
+
+
+def align_value(table: dict[str, str], value: str, baseline: bool) -> Optional[str]:
+    """An align-* or justify-content value as table names it."""
+    return table.get(unqualified(value, baseline))
+
+
+def parse_place(prop: str, value: str) -> Optional[list[str]]:
+    """place-content, place-items or place-self: the align longhand,
+    then the justify one, which takes the first value when the second is
+    left out (CSS Box Alignment 3 5.3, 6.4, 6.5)."""
+    words = value.lower().split()
+
+    def both(first: str, second: str) -> Optional[list[str]]:
+        if prop == "place-content":
+            align = align_value(ALIGN_CONTENT_MAP, first, False)
+            justify = align_value(JUSTIFY_CONTENT_MAP, second, False)
+            if align and justify:
+                return [f"Align_Content ({align})", f"Justify_Content ({justify})"]
+        elif prop == "place-items":
+            align = align_value(ALIGN_ITEMS_MAP, first, True)
+            justify = parse_justify(second, True)
+            if align and justify and not justify.startswith("Justify_Legacy"):
+                return [f"Align_Items ({align})", f"Justify_Items ({justify})"]
+        else:
+            align = align_value(ALIGN_SELF_MAP, first, True)
+            justify = parse_justify(second, False)
+            if align and justify:
+                return [f"Align_Self ({align})", f"Justify_Self ({justify})"]
+        return None
+
+    #  Either half may be words: the first split both read is taken,
+    #  then the value as both, as Adi.CSS_Parser reads it.
+    for k in range(1, len(words)):
+        steps = both(" ".join(words[:k]), " ".join(words[k:]))
+        if steps:
+            return steps
+    if words:
+        joined = " ".join(words)
+        return both(joined, joined)
+    return None
+
+
 # CSS border-style values to Ada
 BORDER_STYLE_MAP = {
     "none": "None_Style",
@@ -3100,7 +3191,7 @@ def flatten_nesting(css: str, diagnostics: list) -> str:
 
 #  Declarations only the HTML view lays out, which a widget stylesheet
 #  refuses: Adi.CSS_Parser's Widget_Refused.
-HTML_ONLY_VALUES = {"display": {"table", "inline-table", "table-caption", "contents"}}
+HTML_ONLY_VALUES = {"display": {"flow-root", "table", "inline-table", "table-caption", "contents"}}
 
 
 def is_html_only(name: str, value: str) -> bool:
@@ -3429,13 +3520,17 @@ def validate_property_value(property_name: str, value: str) -> bool:
     if validator == "flex-wrap":
         return low in FLEX_WRAP_MAP
     if validator == "justify-content":
-        return low in JUSTIFY_CONTENT_MAP
+        return align_value(JUSTIFY_CONTENT_MAP, value, False) is not None
     if validator == "align-items":
-        return low in ALIGN_ITEMS_MAP
+        return align_value(ALIGN_ITEMS_MAP, value, True) is not None
     if validator == "align-self":
-        return low in ALIGN_SELF_MAP
+        return align_value(ALIGN_SELF_MAP, value, True) is not None
+    if validator in ("justify-items", "justify-self"):
+        return parse_justify(value, validator == "justify-items") is not None
+    if validator in ("place-content", "place-items", "place-self"):
+        return parse_place(validator, value) is not None
     if validator == "align-content":
-        return low in ALIGN_CONTENT_MAP
+        return align_value(ALIGN_CONTENT_MAP, value, False) is not None
     if validator == "gap":
         lengths = parse_box_values(value)
         return lengths is not None and len(lengths) >= 1
@@ -4249,6 +4344,11 @@ INITIAL_CLEARS: dict[str, list[str]] = {
     "align-items": ["Clear (Prop_Align_Items)"],
     "align-self": ["Clear (Prop_Align_Self)"],
     "align-content": ["Clear (Prop_Align_Content)"],
+    "justify-items": ["Clear (Prop_Justify_Items)"],
+    "justify-self": ["Clear (Prop_Justify_Self)"],
+    "place-content": ["Clear (Prop_Align_Content)", "Clear (Prop_Justify_Content)"],
+    "place-items": ["Clear (Prop_Align_Items)", "Clear (Prop_Justify_Items)"],
+    "place-self": ["Clear (Prop_Align_Self)", "Clear (Prop_Justify_Self)"],
     "flex": ["Clear (Prop_Flex_Grow)", "Clear (Prop_Flex_Shrink)",
              "Clear (Prop_Flex_Basis)"],
     "flex-grow": ["Clear (Prop_Flex_Grow)"],
@@ -4376,6 +4476,11 @@ def generate_border_radius_ada(lengths: list[ParsedLength]) -> str:
 
 GENERATED_PROPERTY_NAMES = {
     "color",
+    "justify-items",
+    "justify-self",
+    "place-content",
+    "place-items",
+    "place-self",
     "font",
     "background-color",
     "background-image",
@@ -5138,23 +5243,39 @@ def generate_style_chain_ada(properties: dict[str, str]) -> list[str]:
         
         # Justify content
         elif prop == "justify-content":
-            if value.lower() in JUSTIFY_CONTENT_MAP:
-                ada_field = f"Justify_Content ({JUSTIFY_CONTENT_MAP[value.lower()]})"
+            align = align_value(JUSTIFY_CONTENT_MAP, value, False)
+            if align:
+                ada_field = f"Justify_Content ({align})"
         
         # Align items
         elif prop == "align-items":
-            if value.lower() in ALIGN_ITEMS_MAP:
-                ada_field = f"Align_Items ({ALIGN_ITEMS_MAP[value.lower()]})"
+            align = align_value(ALIGN_ITEMS_MAP, value, True)
+            if align:
+                ada_field = f"Align_Items ({align})"
         
         # Align self
         elif prop == "align-self":
-            if value.lower() in ALIGN_SELF_MAP:
-                ada_field = f"Align_Self ({ALIGN_SELF_MAP[value.lower()]})"
+            align = align_value(ALIGN_SELF_MAP, value, True)
+            if align:
+                ada_field = f"Align_Self ({align})"
         
         # Align content
         elif prop == "align-content":
-            if value.lower() in ALIGN_CONTENT_MAP:
-                ada_field = f"Align_Content ({ALIGN_CONTENT_MAP[value.lower()]})"
+            align = align_value(ALIGN_CONTENT_MAP, value, False)
+            if align:
+                ada_field = f"Align_Content ({align})"
+
+        elif prop in ("justify-items", "justify-self"):
+            justify = parse_justify(value, prop == "justify-items")
+            if justify:
+                setter = "Justify_Items" if prop == "justify-items" else "Justify_Self"
+                ada_field = f"{setter} ({justify})"
+
+        elif prop in ("place-content", "place-items", "place-self"):
+            steps = parse_place(prop, value)
+            if steps:
+                fields.extend(steps)
+            continue
         
         # Gap (shorthand and individual)
         elif prop in ("gap", "row-gap", "column-gap"):

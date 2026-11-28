@@ -338,6 +338,14 @@ The renderer implements CSS-style vertical margin collapsing:
     or `pre-line`.
   - `<hr>` (rendered as a replaced block; participates in collapsing on
     both sides but does not allow collapse through itself).
+- **Formatting contexts**: a block that holds a block formatting context
+  of its own (CSS 2.1 9.4.1: `overflow` other than `visible` and `clip`,
+  `display: flow-root`, a table, a flex or grid container) keeps its
+  children's margins inside it, as floats, inline-blocks, absolutely
+  positioned boxes and flex and grid items do; its own margins collapse
+  with those outside it. `flow-root` holds its floats as the others do.
+  The root's box, folded into `body`'s, lets `body`'s margins collapse
+  with its first and last child's.
 - **Whitespace-only text nodes** between block boundaries (the indentation
   in pretty-printed HTML) are not committing events: they leave the
   pending margin alone so collapse-through survives source formatting.

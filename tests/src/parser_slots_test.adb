@@ -241,7 +241,7 @@ procedure Parser_Slots_Test is
      & " object-fit: cover; object-position: left top;"
      & " flex-direction: column; flex-wrap: wrap;"
      & " justify-content: center; align-items: center;"
-     & " align-content: center;"
+     & " align-content: center; justify-items: center; justify-self: end;"
      & " row-gap: 1px; column-gap: 2px;"
      & " grid-template-columns: 1fr 2fr; grid-template-rows: 3;"
      & " grid-template-areas: 'a b';"
@@ -499,6 +499,8 @@ procedure Parser_Slots_Test is
       D ("grid-template-rows: 3", "grid_rows/0 grid_rows/1"),
       D ("height: 10px", "height/0"),
       D ("justify-content: center", "justify_content/0"),
+      D ("justify-items: center", "justify_items/0"),
+      D ("justify-self: center", "justify_self/0"),
       D ("left: 1px", "left/0"),
       D ("line-height: 1.5", "line_height/0"),
       D ("list-style: disc inside",
@@ -540,6 +542,9 @@ procedure Parser_Slots_Test is
       D ("padding-right: 1px", "padding/1"),
       D ("padding-top: 1px", "padding/0"),
       D ("padding-block: 1px", "padding/0 padding/2"),
+      D ("place-content: center", "justify_content/0 align_content/0"),
+      D ("place-items: center", "align_items/0 justify_items/0"),
+      D ("place-self: center", "align_self/0 justify_self/0"),
       D ("padding-block-start: 1px", "padding/0"),
       D ("padding-block-end: 1px", "padding/2"),
       D ("padding-inline: 1px 2px", "padding/1 padding/3"),
@@ -572,9 +577,9 @@ procedure Parser_Slots_Test is
    begin
       Section ("each declaration names the keys its name means");
 
-      Assert (Vocabulary'Length = 135,
+      Assert (Vocabulary'Length = 140,
               "the table covers the parser's whole vocabulary, not"
-              & Natural'Image (Vocabulary'Length) & " of 135");
+              & Natural'Image (Vocabulary'Length) & " of 140");
 
       for E of Vocabulary loop
          declare

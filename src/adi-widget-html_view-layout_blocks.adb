@@ -747,8 +747,10 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       --  parent's top margin can collapse-through with
       --  its first child's top margin (CSS spec).
       declare
+         --  A formatting context of its own keeps its children's
+         --  margins from collapsing with its own (CSS 2.1 8.3.1).
          Has_Top_Sep : constant Boolean :=
-           As_Item or else Inset_Edges.Top > 0.0;
+           As_Item or else E.Own_Context or else Inset_Edges.Top > 0.0;
          Combined : constant Pixel_Type := Pending_With (C, Margin_Edges.Top);
       begin
          Collapse_Into (C, Margin_Edges.Top);
@@ -898,7 +900,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
 
       --  An li of an atomic inline display is no list item.
       if (Tag = "li" and then not Is_Atomic_Display (Style))
-        or else (Summary_Of /= 0 and then Style.Display = Block)
+        or else (Summary_Of /= 0 and then Style.Display in Block | Flow_Root)
       then
          if Tag = "li" then
             Ordered_Number := Resolve_List_Item_Number (C, Node_Index, N.Attrs);
@@ -1071,7 +1073,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
 
       declare
          Has_Bot_Sep : constant Boolean :=
-           As_Item or else Box_Closed or else Inset_Edges.Bottom > 0.0;
+           As_Item or else E.Own_Context or else Box_Closed or else Inset_Edges.Bottom > 0.0;
       begin
          if Has_Bot_Sep then
             --  Bottom padding/border anchors the box;
@@ -1400,13 +1402,13 @@ package body Adi.Widget.Html_View.Layout_Blocks is
             E.Prev_Block_Right := Block_Right;
             E.Outer_Left := Block_Left;
             E.Outer_Right := Block_Right;
-            E.New_Context :=
+            E.Own_Context :=
               not As_Item
-              and then (Node_Index = 1
-                        or else Is_Scroll_Container (Style.Overflow_X)
+              and then (Is_Scroll_Container (Style.Overflow_X)
                         or else Is_Scroll_Container (Style.Overflow_Y)
-                        or else Style.Display in Flex | Inline_Flex | Grid | Inline_Grid
+                        or else Style.Display in Flow_Root | Flex | Inline_Flex | Grid | Inline_Grid
                                                | Table | Inline_Table);
+            E.New_Context := not As_Item and then (Node_Index = 1 or else E.Own_Context);
             E.Prev_Line_Align := Current_Line_Align;
             E.Prev_Line_RTL := Current_Line_RTL;
             E.Prev_Bidi_Block := Flow.Bidi_Block;

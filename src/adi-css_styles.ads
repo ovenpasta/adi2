@@ -1194,6 +1194,22 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    Default_Align_Self      : constant Align_Self_Value := Auto;
    Default_Align_Content   : constant Align_Content_Value := Stretch;
 
+   --  justify-items and justify-self (CSS Box Alignment 3 6.2, 6.3),
+   --  read and kept; no layout reads them yet (docs/css_styling.md).
+   --  self-start and flex-start are Justify_Start, self-end and flex-end
+   --  Justify_End, first baseline Justify_Baseline; safe and unsafe are
+   --  read and not kept. Auto is justify-self's alone, the legacy forms
+   --  justify-items'.
+   type Justify_Value is (
+      Justify_Auto, Justify_Normal, Justify_Stretch,
+      Justify_Baseline, Justify_Last_Baseline,
+      Justify_Start, Justify_End, Justify_Center, Justify_Left, Justify_Right,
+      Justify_Legacy, Justify_Legacy_Left, Justify_Legacy_Right, Justify_Legacy_Center
+   );
+
+   Default_Justify_Items : constant Justify_Value := Justify_Legacy;
+   Default_Justify_Self  : constant Justify_Value := Justify_Auto;
+
    -- Flex item properties
    type Flex_Grow_Value is new Float range 0.0 .. Float'Last;
    type Flex_Shrink_Value is new Float range 0.0 .. Float'Last;
@@ -1454,11 +1470,13 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    -- Display
    -------------------------------------------------
 
-   --  Table, Inline_Table, Table_Caption and Display_Contents are laid
-   --  out by the HTML view, Inline_Table as a block for now; a widget
-   --  stylesheet refuses them, and a widget given one is a block.
+   --  Flow_Root, Table, Inline_Table, Table_Caption and Display_Contents
+   --  are laid out by the HTML view, Inline_Table as a block for now; a
+   --  widget stylesheet refuses them, and a widget given one is a block.
+   --  Flow_Root is a block that holds a block formatting context of its
+   --  own (CSS Display 3 2.3).
    type Display_Value is (
-      Display_None, Block, Inline, Inline_Block,
+      Display_None, Block, Flow_Root, Inline, Inline_Block,
       Flex, Inline_Flex, Grid, Inline_Grid, Table, Inline_Table, Table_Caption,
       Display_Contents
    );
@@ -1506,6 +1524,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    package Opt_Align_Items   is new Optional_Values (Align_Items_Value, Default_Align_Items);
    package Opt_Align_Self    is new Optional_Values (Align_Self_Value, Default_Align_Self);
    package Opt_Align_Content is new Optional_Values (Align_Content_Value, Default_Align_Content);
+   package Opt_Justify_Items is new Optional_Values (Justify_Value, Default_Justify_Items);
+   package Opt_Justify_Self  is new Optional_Values (Justify_Value, Default_Justify_Self);
    package Opt_Flex_Grow     is new Optional_Values (Flex_Grow_Value, Default_Flex_Grow);
    package Opt_Flex_Shrink   is new Optional_Values (Flex_Shrink_Value, Default_Flex_Shrink);
    package Opt_Flex_Basis    is new Optional_Values (Flex_Basis_Value, Default_Flex_Basis);
@@ -1767,6 +1787,9 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Justify_Content  : Opt_Justify.Optional      := Opt_Justify.Unset;
       Align_Items      : Opt_Align_Items.Optional  := Opt_Align_Items.Unset;
       Align_Content    : Opt_Align_Content.Optional := Opt_Align_Content.Unset;
+      --  Here, and Justify_Self below, in what would be alignment
+      --  padding before the next field.
+      Justify_Items    : Opt_Justify_Items.Optional := Opt_Justify_Items.Unset;
       Gap              : Opt_Gap.Optional          := Opt_Gap.Unset;
       Grid_Columns     : Opt_Grid_Cols.Optional    := Opt_Grid_Cols.Unset;
       Grid_Rows        : Opt_Grid_Rows.Optional    := Opt_Grid_Rows.Unset;
@@ -1776,6 +1799,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
 
       -- Flexbox Item
       Align_Self       : Opt_Align_Self.Optional   := Opt_Align_Self.Unset;
+      Justify_Self     : Opt_Justify_Self.Optional := Opt_Justify_Self.Unset;
       Flex_Grow        : Opt_Flex_Grow.Optional    := Opt_Flex_Grow.Unset;
       Flex_Shrink      : Opt_Flex_Shrink.Optional  := Opt_Flex_Shrink.Unset;
       Flex_Basis       : Opt_Flex_Basis.Optional   := Opt_Flex_Basis.Unset;
@@ -1877,10 +1901,10 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Prop_Object_Fit, Prop_Object_Position,
       --  Flexbox Container
       Prop_Flex_Direction, Prop_Flex_Wrap, Prop_Justify_Content,
-      Prop_Align_Items, Prop_Align_Content, Prop_Gap,
+      Prop_Align_Items, Prop_Align_Content, Prop_Justify_Items, Prop_Gap,
       Prop_Grid_Columns, Prop_Grid_Rows, Prop_Grid_Template_Areas,
       --  Flexbox Item
-      Prop_Align_Self, Prop_Flex_Grow, Prop_Flex_Shrink, Prop_Flex_Basis,
+      Prop_Align_Self, Prop_Justify_Self, Prop_Flex_Grow, Prop_Flex_Shrink, Prop_Flex_Basis,
       Prop_Order, Prop_Grid_Column, Prop_Grid_Row,
       Prop_Grid_Column_Span, Prop_Grid_Row_Span, Prop_Grid_Area,
       --  SVG painting
@@ -2017,6 +2041,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    function Intern (V : Flex_Wrap_Value)           return Value_Ref;
    function Intern (V : Align_Self_Value)          return Value_Ref;
    function Intern (V : Align_Content_Value)       return Value_Ref;
+   function Intern (V : Justify_Value)             return Value_Ref;
 
    function Intern (V : Grid_Columns_Value)     return Value_Ref;
    function Intern (V : Grid_Rows_Value)        return Value_Ref;
@@ -2096,6 +2121,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    function Flex_Wrap_Of           (R : Value_Ref) return Flex_Wrap_Value;
    function Align_Self_Of          (R : Value_Ref) return Align_Self_Value;
    function Align_Content_Of       (R : Value_Ref) return Align_Content_Value;
+   function Justify_Of             (R : Value_Ref) return Justify_Value;
 
    function Grid_Columns_Of     (R : Value_Ref) return Grid_Columns_Value;
    function Grid_Rows_Of        (R : Value_Ref) return Grid_Rows_Value;
@@ -2237,7 +2263,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  is style_property_table_test, which measures it through Slots_Of
    --  on a rule set naming every property. A part added without raising
    --  this fails there rather than indexing past the list.
-   Max_Rule_Slots : constant := 112;
+   Max_Rule_Slots : constant := 114;
 
    function Slots_Of (S : Style_Rules)  return Rule_Slots;
    function Slots_Of (H : Rules_Handle) return Rule_Slots;
@@ -2397,6 +2423,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Justify_Content  : Justify_Content_Value := Default_Justify_Content;
       Align_Items      : Align_Items_Value := Default_Align_Items;
       Align_Content    : Align_Content_Value := Default_Align_Content;
+      Justify_Items    : Justify_Value := Default_Justify_Items;
       Gap              : Gap_Value := Default_Gap;
       Grid_Columns       : Grid_Columns_Value  := Default_Grid_Columns;
       Grid_Rows          : Grid_Rows_Value    := Default_Grid_Rows;
@@ -2406,6 +2433,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
 
       -- Flexbox Item
       Align_Self       : Align_Self_Value := Default_Align_Self;
+      Justify_Self     : Justify_Value := Default_Justify_Self;
       Flex_Grow        : Flex_Grow_Value := Default_Flex_Grow;
       Flex_Shrink      : Flex_Shrink_Value := Default_Flex_Shrink;
       Flex_Basis       : Flex_Basis_Value := Default_Flex_Basis;
@@ -2522,11 +2550,13 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Prop_Justify_Content     => True,
       Prop_Align_Items         => True,
       Prop_Align_Content       => True,
+      Prop_Justify_Items       => True,
       Prop_Gap                 => True,
       Prop_Grid_Columns        => True,
       Prop_Grid_Rows           => True,
       Prop_Grid_Template_Areas => True,
       Prop_Align_Self          => True,
+      Prop_Justify_Self        => True,
       Prop_Flex_Grow           => True,
       Prop_Flex_Shrink         => True,
       Prop_Flex_Basis          => True,
@@ -2703,6 +2733,10 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    function Set (V : Align_Items_Value) return Opt_Align_Items.Optional renames Opt_Align_Items.Val;
    function Set (V : Align_Self_Value) return Opt_Align_Self.Optional renames Opt_Align_Self.Val;
    function Set (V : Align_Content_Value) return Opt_Align_Content.Optional renames Opt_Align_Content.Val;
+   function Set_Justify_Items (V : Justify_Value) return Opt_Justify_Items.Optional
+     renames Opt_Justify_Items.Val;
+   function Set_Justify_Self (V : Justify_Value) return Opt_Justify_Self.Optional
+     renames Opt_Justify_Self.Val;
    function Set (V : Flex_Grow_Value) return Opt_Flex_Grow.Optional renames Opt_Flex_Grow.Val;
    function Set (V : Flex_Shrink_Value) return Opt_Flex_Shrink.Optional renames Opt_Flex_Shrink.Val;
    function Set (V : Flex_Basis_Value) return Opt_Flex_Basis.Optional renames Opt_Flex_Basis.Val;

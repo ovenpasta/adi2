@@ -530,6 +530,12 @@ procedure Style_Composer_Test is
       Same (Style_Of.Flex_Wrap (Wrap).Build,
             (Flex_Wrap => Set (Flex_Wrap_Value'(Wrap)), others => <>),
             "flex-wrap");
+      Same (Style_Of.Justify_Items (Justify_Center).Build,
+            (Justify_Items => Set_Justify_Items (Justify_Center), others => <>),
+            "justify-items");
+      Same (Style_Of.Justify_Self (Justify_End).Build,
+            (Justify_Self => Set_Justify_Self (Justify_End), others => <>),
+            "justify-self");
       Same (Style_Of.Align_Content (Space_Between).Build,
             (Align_Content => Set (Align_Content_Value'(Space_Between)),
              others => <>),
@@ -817,6 +823,12 @@ procedure Style_Composer_Test is
       Same_Clear (Prop_Align_Items,
                   (Align_Items => Opt_Align_Items.Cleared, others => <>),
                   "align-items");
+      Same_Clear (Prop_Justify_Items,
+                  (Justify_Items => Opt_Justify_Items.Cleared, others => <>),
+                  "justify-items");
+      Same_Clear (Prop_Justify_Self,
+                  (Justify_Self => Opt_Justify_Self.Cleared, others => <>),
+                  "justify-self");
       Same_Clear (Prop_Align_Content,
                   (Align_Content => Opt_Align_Content.Cleared, others => <>),
                   "align-content");
@@ -1849,6 +1861,8 @@ procedure Style_Composer_Test is
         when Prop_Align_Self    => Intern (Align_Self_Value'(Center)),
         when Prop_Align_Content =>
           Intern (Align_Content_Value'(Space_Between)),
+        when Prop_Justify_Items | Prop_Justify_Self =>
+          Intern (Justify_Center),
         when Prop_Flex_Wrap     => Intern (Flex_Wrap_Value'(Wrap)),
         when Prop_Position      => Intern (Position_Value'(Absolute)),
         when Prop_Visibility    => Intern (Visibility_Hidden),
@@ -1973,8 +1987,8 @@ procedure Style_Composer_Test is
          end if;
       end loop;
 
-      Assert (Composable = 89,
-              "all eighty-nine properties compose, not"
+      Assert (Composable = 91,
+              "all ninety-one properties compose, not"
               & Composable'Image);
 
       Assert (Opt_Grid_Tracks.Resolve

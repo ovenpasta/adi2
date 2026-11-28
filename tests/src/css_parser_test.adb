@@ -3136,6 +3136,66 @@ procedure Css_Parser_Test is
          "a document refuses a negative font size in the shorthand");
    end Test_Font_Shorthand;
 
+   --  justify-items, justify-self, the place-* shorthands and
+   --  display: flow-root.
+   procedure Test_Box_Alignment is
+      Align_CSS : constant String :=
+        ".ji { justify-items: safe  center; } .jl { justify-items: right legacy; }"
+        & ".js { justify-self: last baseline; } .jsa { justify-self: auto; }"
+        & ".jbad { justify-items: start; justify-items: auto; justify-self: legacy; }"
+        & ".pi { place-items: center; } .ps { place-self: end stretch; }"
+        & ".pc { place-content: space-between center; }"
+        & ".pbad { place-items: start; place-items: center legacy; place-content: stretch; }"
+        & ".fr { display: flow-root; }"
+        & ".pw { place-items: safe center; } .pf { place-self: first baseline; }"
+        & ".pu { place-items: center unsafe end; } .as { align-items: safe  end; }";
+      A_Sheet : Adi.CSS_Parser.Stylesheet;
+      A_OK    : Boolean;
+
+      function R (Class : String) return Resolved_Style is
+        (Compute_Resolved
+           (Adi.CSS_Parser.Styles_For_Class (A_Sheet, Class) (Main_Part).Style,
+            No_States, No_States));
+   begin
+      Put_Line ("Test: box alignment");
+      Adi.CSS_Parser.Load_String (A_Sheet, Align_CSS, A_OK);
+      Test_Support.Assert (A_OK, "the alignment sheet loads");
+      Test_Support.Assert
+        (R ("ji").Justify_Items = Justify_Center and then R ("jl").Justify_Items = Justify_Legacy_Right
+           and then R ("js").Justify_Self = Justify_Last_Baseline
+           and then R ("jsa").Justify_Self = Justify_Auto,
+         "justify-items and justify-self");
+      Test_Support.Assert
+        (R ("jbad").Justify_Items = Justify_Start and then R ("jbad").Justify_Self = Justify_Auto,
+         "auto is justify-self's alone, legacy justify-items'");
+      Test_Support.Assert
+        (R ("pi").Align_Items = Center and then R ("pi").Justify_Items = Justify_Center,
+         "place-items gives both");
+      Test_Support.Assert
+        (R ("ps").Align_Self = Flex_End and then R ("ps").Justify_Self = Justify_Stretch,
+         "place-self: end stretch");
+      Test_Support.Assert
+        (R ("pc").Align_Content = Space_Between and then R ("pc").Justify_Content = Center,
+         "place-content: space-between center");
+      Test_Support.Assert
+        (R ("pbad").Align_Items = Flex_Start and then R ("pbad").Justify_Items = Justify_Start
+           and then R ("pbad").Align_Content = Default_Align_Content,
+         "place-items with a legacy value and place-content: stretch are dropped");
+      Test_Support.Assert
+        (R ("pw").Align_Items = Center and then R ("pw").Justify_Items = Justify_Center
+           and then R ("pf").Align_Self = Baseline and then R ("pf").Justify_Self = Justify_Baseline
+           and then R ("pu").Align_Items = Center and then R ("pu").Justify_Items = Justify_End
+           and then R ("as").Align_Items = Flex_End,
+         "either half of a place-* value may be words, safe and first baseline among them");
+      Test_Support.Assert
+        (R ("fr").Display = Default_Display,
+         "display: flow-root is the HTML view's");
+      Test_Support.Assert
+        (Opt_Display.Is_Set (Adi.CSS_Parser.Declaration_Rules ("display", "flow-root").Display)
+           and then Adi.CSS_Parser.Declaration_Rules ("display", "flow-root").Display.Value = Flow_Root,
+         "which a document reads");
+   end Test_Box_Alignment;
+
    --  What nesting writes stays within Max_Nesting_Bytes: a long
    --  selector over thousands of nested rules is not written out again
    --  for each.
@@ -5051,6 +5111,7 @@ begin
    Test_Nesting;
    Test_Nesting_Limits;
    Test_Font_Shorthand;
+   Test_Box_Alignment;
 
    Test_Support.Finish;
 end Css_Parser_Test;

@@ -627,7 +627,7 @@ The policy approximates CSS `overflow-wrap: normal`: flooring the whole column a
 
 | Property | Values | Example |
 |----------|--------|---------|
-| `display` | `none`, `block`, `inline`, `inline-block`, `flex`, `inline-flex`, `grid`, `inline-grid`; `table`, `inline-table`, `table-caption`, `contents` in the HTML view only | `display: flex;` |
+| `display` | `none`, `block`, `inline`, `inline-block`, `flex`, `inline-flex`, `grid`, `inline-grid`; `flow-root`, `table`, `inline-table`, `table-caption`, `contents` in the HTML view only | `display: flex;` |
 | `position` | `static`, `relative`, `absolute`, `fixed`, `sticky` | `position: relative;` |
 | `float` | `none`, `left`, `right`, `inline-start`, `inline-end`; the HTML view only | `float: right;` |
 | `clear` | `none`, `left`, `right`, `both`, `inline-start`, `inline-end`; the HTML view only | `clear: both;` |
@@ -737,6 +737,24 @@ Two values are read and have no effect:
 | `grid-column`, `grid-row` | a line, or start / end | `grid-column: content-start / span 2;` |
 | `grid-column-start`, `grid-row-start`, `grid-column-end`, `grid-row-end` | a line | `grid-column-end: -1;` |
 | `grid-area` | one to four lines: row-start / column-start / row-end / column-end | `grid-area: main;` |
+| `justify-items` | `normal`, `stretch`, `[first \| last] baseline`, `[safe \| unsafe]? start \| end \| center \| self-start \| self-end \| flex-start \| flex-end \| left \| right`, `legacy`, `legacy` with `left`, `right` or `center` | `justify-items: center;` |
+| `justify-self` | `auto` and the same but `legacy` | `justify-self: end;` |
+| `place-items` | `align-items` [`justify-items`], the second taking the first when left out | `place-items: center;` |
+| `place-self` | `align-self` [`justify-self`] | `place-self: start end;` |
+| `place-content` | `align-content` [`justify-content`] | `place-content: center space-between;` |
+
+`justify-items` and `justify-self` (CSS Box Alignment 3 §6.2, §6.3) are
+read and kept in the style, and no layout reads them yet: grid alignment
+is not implemented, flex layout ignores them as CSS does, and block
+layout does not justify boxes. `self-start` and `flex-start` are read as
+`start`, `self-end` and `flex-end` as `end`, and `safe` and `unsafe` are
+not kept. The `align-*` and `justify-content` values take `safe` or
+`unsafe` before a position and do not keep it, and `align-items` and
+`align-self` take `first baseline` as `baseline`. `place-items` and
+`place-self` set their `align-` longhand as that property reads it, so
+`place-items: normal` is dropped, as is a `place-content` whose value is
+not one `align-content` and `justify-content` both take (`stretch`,
+`space-evenly` alone).
 
 A line (CSS Grid 8.3) is `auto`; an integer other than zero, negative
 counting from the end of the explicit grid; a name, or a name with an

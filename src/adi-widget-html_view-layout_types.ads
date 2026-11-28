@@ -845,6 +845,10 @@ private package Adi.Widget.Html_View.Layout_Types is
       --  It is a block formatting context of its own: its floats stay
       --  inside it, and it keeps clear of the floats around it.
       New_Context       : Boolean := False;
+      --  It holds a formatting context by its own style, the root's
+      --  folded body aside: its children's margins do not collapse
+      --  with its own (CSS 2.1 8.3.1).
+      Own_Context       : Boolean := False;
       Outer_Floats      : Adi.HTML_Floats.Float_Area;
       Prev_Line_Align   : Text_Align_Value := Text_Start;
       Prev_Line_RTL     : Boolean := False;

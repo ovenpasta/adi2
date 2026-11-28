@@ -11,6 +11,7 @@ with Adi.Widget.Box;
 with Adi.Widget.Button;
 with Adi.Widget.Dialog;    use Adi.Widget.Dialog;
 with Adi.Widget.Label;
+with Adi.Widget.Text_Input;
 with Adi.Window;           use Adi.Window;
 with Test_Support;         use Test_Support;
 
@@ -316,6 +317,48 @@ procedure Dialog_Test is
       Hide (D);
    end Test_Unstyled_Content_Fits_Bounds;
 
+   ---------------------------------------------------------------------------
+   --  A default button that cannot take focus leaves no focus behind the
+   --  modal
+   ---------------------------------------------------------------------------
+
+   procedure Test_Disabled_Default_Button_Takes_Focus_Away is
+      Win   : Window_Handle;
+      D     : Dialog_Handle;
+      Root  : constant Adi.Widget.Box.Box_Handle :=
+        Adi.Widget.Box.Create_Handle;
+      Field : constant Widget_Handle :=
+        Adi.Widget.Text_Input."+" (Adi.Widget.Text_Input.Create_Handle);
+      Ready : Boolean := False;
+   begin
+      Section ("Disabled default button");
+      Ensure_SDL_Initialized (Ready);
+      if not Ready then
+         Put_Line ("  [SKIP] SDL not available");
+         return;
+      end if;
+
+      Win := Create_Window_Handle ("Dialog Test Focus", (320.0, 240.0));
+      Add_Child (Adi.Widget.Box.To_Widget_Handle (Root), Field);
+      Set_Root (Win, Adi.Widget.Box.To_Widget_Handle (Root));
+      Render (Win);
+      Assert (Set_Focus (Win, Field), "the field behind takes focus");
+
+      D := Create_Handle;
+      Attach_Window (D, Win);
+      Add_Button (D, "OK");
+      Set_Default_Button (D, 1);
+      Set_Disabled (Adi.Widget.Button."+" (Get_Button_Handle (D, 1)));
+
+      Show (D);
+      Assert (Get_Focus_Handle (Win) /= Field,
+              "the field behind the modal loses focus");
+      Assert (Get_Focus_Handle (Win) = Null_Handle,
+              "and the disabled default button does not take it");
+      Hide (D);
+      Destroy (Win);
+   end Test_Disabled_Default_Button_Takes_Focus_Away;
+
 begin
    Start_Suite ("Dialog Auto-Close Tests");
    Test_Auto_Close_Default;
@@ -323,6 +366,7 @@ begin
    Test_Auto_Close_Re_Enable;
    Test_Escape_On_Button_Destroys_Dialog;
    Test_Unstyled_Content_Fits_Bounds;
+   Test_Disabled_Default_Button_Takes_Focus_Away;
 
    Finish;
 end Dialog_Test;

@@ -290,7 +290,7 @@ opened later and landing on the recycled address reads a stale line skip.
 - A handle that no longer resolves is not an error: procedures do nothing and functions answer the value that means "no window". `Borrow` is the exception and raises, since it exists to produce a usable pointer.
 - Windows and their handles belong to the event-loop thread; a worker task goes through `Adi.Dispatch.Post`.
 - Overlay hit testing prioritized above root; overlays render after root
-- Programmatic focus API: `Set_Focus(Window, Target)` sets focus to a widget in the window root/overlay trees (or clears focus with `null`), and ignores out-of-window targets
+- Programmatic focus API: `Set_Focus(Window, Target)` sets focus to a widget in the window root/overlay trees (or clears focus with `Null_Handle`). A target outside the window, hidden, disabled or not focusable is refused and focus stays put; the function form answers whether focus is now on the target
 - Resize behavior: `Handle_Resize` marks both root and overlay trees dirty on size changes so overlay-driven widgets (for example dialogs) recompute geometry immediately on the next render pass, without waiting for hover/state events
 - Widget part tracking for hover/press; scrollbar hit routing prefers nearest scrollable ancestor
 - Tab focus traversal (wraps, Shift+Tab reverse); overlay-scoped when overlays present

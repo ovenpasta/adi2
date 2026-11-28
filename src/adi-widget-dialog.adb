@@ -550,12 +550,15 @@ package body Adi.Widget.Dialog is
       --  Auto-focus the default button now that the overlay is in the
       --  window tree.  Set_Focus only checks focus candidacy (visible,
       --  participates, focusable, not disabled) — layout is not required.
+      --  A default button that cannot take focus leaves none, rather
+      --  than focus on a widget behind the modal.
       if W.Default_Button_Index > 0
         and then W.Default_Button_Index <= Natural (W.Buttons.Length)
+        and then not Adi.Window.Set_Focus
+                       (W.Host_Window,
+                        W.Buttons.Element (W.Default_Button_Index).Widget)
       then
-         Adi.Window.Set_Focus
-           (W.Host_Window,
-            W.Buttons.Element (W.Default_Button_Index).Widget);
+         Adi.Window.Set_Focus (W.Host_Window, Null_Handle);
       end if;
 
       Mark_Dirty (W);

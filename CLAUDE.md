@@ -254,7 +254,7 @@ Each tool below is a subcommand of the same name. `--cli --help` lists them; `--
 | `send_keys(keys)` | Send keystrokes to the focused widget |
 | `set_text(id, text)` | Set widget text directly, without simulating input |
 | `get_focus()` | The currently focused widget |
-| `set_focus(id)` | Move keyboard focus to a widget |
+| `set_focus(id)` | Move keyboard focus to a widget; an error, focus unchanged, if it cannot take focus |
 | `css_values(id, path, part)` | Resolved CSS values for a widget part |
 | `quit_app()` | Ask the application to exit |
 

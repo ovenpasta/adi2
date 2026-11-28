@@ -440,10 +440,16 @@ package Adi.Window is
     --  Resize handling
     procedure Handle_Resize (W : in out Window; New_Size : Size_2D);
 
-    --  Programmatically set keyboard focus to a widget in this window's
-    --  tree or overlay tree.  Pass null to clear focus.  Silently ignored
-    --  if Target does not belong to this window.  Non-focusable targets
-    --  are ignored by normal focus-candidate validation.
+    --  Move keyboard focus to a widget in this window's tree or overlay
+    --  tree; Null_Handle clears it.  A target that is not in the window,
+    --  or is not a focus candidate (hidden, disabled, or not focusable),
+    --  is refused and the current focus stays where it is.  The function
+    --  answers True when focus is on Target afterwards, or was cleared
+    --  for Null_Handle; the procedure ignores the answer.
+    function Set_Focus
+      (W : in out Window; Target : Widget_Handle) return Boolean;
+    function Set_Focus
+      (H : Window_Handle; Target : Widget_Handle) return Boolean;
     procedure Set_Focus (W : in out Window; Target : Widget_Handle);
     procedure Set_Focus (H : Window_Handle; Target : Widget_Handle);
 

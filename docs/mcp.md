@@ -112,7 +112,7 @@ Only serving MCP needs the `mcp` package; `--cli` reaches the application throug
 | `send_keys(keys)` | Send keystrokes to focused widget. Regular chars as text, special keys via `{Name}` syntax |
 | `set_text(id, text)` | Set widget text directly (model mutation, not input simulation) |
 | `get_focus()` | Get currently focused widget info |
-| `set_focus(id)` | Set keyboard focus to a widget |
+| `set_focus(id)` | Set keyboard focus to a widget. An error, with focus unchanged, when the widget cannot take focus (not focusable, hidden or disabled) or is not in the window |
 
 ### CSS Inspection
 

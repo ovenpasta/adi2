@@ -636,6 +636,9 @@ def get_focus() -> str:
 def set_focus(id: int) -> str:
     """Set keyboard focus to a widget.
 
+    Fails, leaving focus where it was, when the widget is not focusable,
+    visible, enabled, or in the window.
+
     Args:
         id: Unique widget ID.
     """

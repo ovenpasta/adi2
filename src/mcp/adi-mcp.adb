@@ -1677,7 +1677,11 @@ package body Adi.MCP is
                return Error_Response (Req_Id, "widget not found");
             end if;
 
-            Adi.Window.Set_Focus (Win, Target);
+            if not Adi.Window.Set_Focus (Win, Target) then
+               return Error_Response
+                 (Req_Id, "focus did not move: the widget cannot take focus"
+                  & " or is not in this window");
+            end if;
 
             W.Start_Object;
             W.Key_Value ("status", "ok");

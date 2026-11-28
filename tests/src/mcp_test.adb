@@ -1106,6 +1106,27 @@ procedure MCP_Test is
       Assert (Error_Of (Ask ("rs2", """command"": ""resize_window"", ""width"": 0, ""height"": 300"))
               = "resize_window needs a positive width and height",
               "a zero size is refused");
+
+      declare
+         First : constant Widget_Handle := Get_Child_Handle (+Root, 1);
+      begin
+         Assert (Error_Of (Ask ("sf1", """command"": ""set_focus"", ""path"": ""1"""))
+                 = "", "set_focus on a button");
+         Assert (Adi.Window.Get_Focus_Handle (W) = First,
+                 "the button holds focus");
+         Assert (Error_Of (Ask ("sf2", """command"": ""set_focus"", ""path"": """""))
+                 = "focus did not move: the widget cannot take focus or is"
+                   & " not in this window",
+                 "set_focus on a box that is not focusable is an error");
+         Assert (Adi.Window.Get_Focus_Handle (W) = First,
+                 "and the button keeps focus");
+         Set_Disabled (Get_Child_Handle (+Root, 2));
+         Assert (Error_Of (Ask ("sf3", """command"": ""set_focus"", ""path"": ""2"""))
+                 /= "", "set_focus on a disabled button is an error");
+         Assert (Adi.Window.Get_Focus_Handle (W) = First,
+                 "and the first button keeps focus");
+         Set_Disabled (Get_Child_Handle (+Root, 2), False);
+      end;
       Assert (not Raised, "no command raised");
 
       Adi.MCP.Finalize;

@@ -448,8 +448,23 @@ package body Adi.Window is
          return Resolve_Effective_Visibility
            (Node, Effective_Visibility_For (Parent));
       end Effective_Visibility_For;
+
+      --  An ancestor left out of layout (not Visible, display: none)
+      --  takes its whole subtree with it, as traversal does
+      function Ancestors_Participate return Boolean is
+         Node : Widget_Handle := Get_Parent_Handle (Wgt);
+      begin
+         while Is_Valid (Node) loop
+            if not Widget_Participates (Node) then
+               return False;
+            end if;
+            Node := Get_Parent_Handle (Node);
+         end loop;
+         return True;
+      end Ancestors_Participate;
    begin
-      return Is_Focus_Candidate (Wgt, Effective_Visibility_For (Wgt));
+      return Is_Focus_Candidate (Wgt, Effective_Visibility_For (Wgt))
+        and then Ancestors_Participate;
    end Is_Focus_Candidate;
 
    function First_Focusable (Root : Widget_Handle) return Widget_Handle is
@@ -2445,25 +2460,42 @@ package body Adi.Window is
    -- Set_Focus --
    ---------------
 
-   procedure Set_Focus (W : in out Window; Target : Widget_Handle) is
+   function Set_Focus
+     (W : in out Window; Target : Widget_Handle) return Boolean is
    begin
       if Target = Null_Handle then
          Set_Focused_Widget (W, Null_Handle);
-         return;
+         return W.Focused_Widget = Null_Handle;
       end if;
 
-      if not Window_Contains_Widget (W, Target) then
-         return;
+      if not Window_Contains_Widget (W, Target)
+        or else not Is_Focus_Candidate (Target)
+      then
+         return False;
       end if;
+
       Set_Focused_Widget (W, Target);
+      return W.Focused_Widget = Target;
+   end Set_Focus;
+
+   function Set_Focus
+     (H : Window_Handle; Target : Widget_Handle) return Boolean
+   is
+      Ptr : constant Window_Access := Live (H);
+   begin
+      return Ptr /= null and then Set_Focus (Ptr.all, Target);
+   end Set_Focus;
+
+   procedure Set_Focus (W : in out Window; Target : Widget_Handle) is
+      Ignore : constant Boolean := Set_Focus (W, Target);
+   begin
+      null;
    end Set_Focus;
 
    procedure Set_Focus (H : Window_Handle; Target : Widget_Handle) is
-      Ptr : constant Window_Access := Live (H);
+      Ignore : constant Boolean := Set_Focus (H, Target);
    begin
-      if Ptr /= null then
-         Set_Focus (Ptr.all, Target);
-      end if;
+      null;
    end Set_Focus;
 
    -------------------

@@ -50,7 +50,7 @@ package body Adi.Widget.Introspection is
       elsif W.all in Html_View.Html_View'Class then
          return Html_View.Get_HTML (Html_View.Html_View'Class (W.all));
       else
-         return Get_Label (W.all);
+         return "";
       end if;
    end Get_Text;
 
@@ -69,6 +69,7 @@ package body Adi.Widget.Introspection is
          Tag_Name    => To_Unbounded_String (Tag_Name (W)),
          Path        => To_Unbounded_String (Path),
          Text        => To_Unbounded_String (Get_Text (W)),
+         Label       => To_Unbounded_String (Get_Label (W.all)),
          Geometry    => Geom,
          States      => Get_States (W.all),
          Flags       =>
@@ -202,19 +203,30 @@ package body Adi.Widget.Introspection is
         (W    : not null Widget_Access;
          Path : String)
       is
-         Txt       : constant String := Get_Text (W);
-         Lower_Txt : constant String := To_Lower (Txt);
-         Matches   : constant Boolean :=
-           (if Exact then Lower_Txt = Lower_Query
-            else Index (Lower_Txt, Lower_Query) > 0);
-      begin
-         if Matches and then Txt'Length > 0 then
+         Txt : constant String := Get_Text (W);
+         Lbl : constant String := Get_Label (W.all);
+
+         function Matches (S : String) return Boolean is
+           (S'Length > 0
+            and then (if Exact then To_Lower (S) = Lower_Query
+                      else Index (To_Lower (S), Lower_Query) > 0));
+
+         procedure Add (Field : Match_Field) is
+         begin
             Results.Append
               (Widget_Match'
                 (Id       => Get_Id (W.all),
                  Path     => To_Unbounded_String (Path),
                  Tag_Name => To_Unbounded_String (Tag_Name (W)),
-                 Text     => To_Unbounded_String (Txt)));
+                 Text     => To_Unbounded_String (Txt),
+                 Label    => To_Unbounded_String (Lbl),
+                 Matched  => Field));
+         end Add;
+      begin
+         if Matches (Txt) then
+            Add (Text_Field);
+         elsif Matches (Lbl) then
+            Add (Label_Field);
          end if;
 
          for I in 1 .. Child_Count (W.all) loop
@@ -262,7 +274,9 @@ package body Adi.Widget.Introspection is
                 (Id       => Get_Id (W.all),
                  Path     => To_Unbounded_String (Path),
                  Tag_Name => To_Unbounded_String (TN),
-                 Text     => To_Unbounded_String (Get_Text (W))));
+                 Text     => To_Unbounded_String (Get_Text (W)),
+                 Label    => To_Unbounded_String (Get_Label (W.all)),
+                 Matched  => Type_Field));
          end if;
 
          for I in 1 .. Child_Count (W.all) loop
@@ -322,6 +336,7 @@ package body Adi.Widget.Introspection is
             Tag_Name    => Null_Unbounded_String,
             Path        => To_Unbounded_String (Path),
             Text        => Null_Unbounded_String,
+            Label       => Null_Unbounded_String,
             Geometry    => (others => 0.0),
             States      => [others => False],
             Flags       => [others => False],

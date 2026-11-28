@@ -56,6 +56,7 @@ project Tests is
       "dialog_test",
       "text_input_test",
       "set_focus_test",
+      "switch_measure_test",
       "font_test",
       "scroll_primitives_test",
       "label_wrap_test",

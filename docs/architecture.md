@@ -348,7 +348,7 @@ opened later and landing on the recycled address reads a stale line skip.
 - Image rendering: `object-fit` modes (Fill, Cover, Contain, None, Scale_Down), rounded clipping
 - Label icon sizing honors `Icon_Part` `width`/`height` styles in both measurement and layout
 - Label text Y-offset honours CSS `vertical-align` on the label part: `baseline`/`top` (default) pins text to the top of the assigned slot, `middle` centres it, `bottom`/`text-bottom` pins it to the bottom. The slack is `slot_height − measured_text_height`
-- A widget with no inherent content size (`Adi.Widget.Button.Switch`, say) returns `(0, 0)` from `Measure_Content`. CSS sizes the widget (`width`/`height`) and its moving parts (`::knob`, `::indicator`); a class that leaves the switch unsized produces a 0×0 widget, which is what makes the missing rule visible
+- A widget whose size is a design decision takes it from CSS alone. `Adi.Widget.Button.Switch` measures from its `::knob`: two knobs wide and one high, plus the knob's margins and the track's padding and border, an unsized knob width following its height as the knob is drawn. An axis neither the knob nor the switch (`width`/`height`) sizes measures 0, which is what makes the missing rule visible
 
 **Text_Input**: Single-line editor using `Text_Buffer`. Horizontal scroll, caret, selection, context menu. Double-click word select, triple-click select all.
 - `Min_Visible_Chars` (default 20): controls the preferred width as a character count. The input does not grow with its text content; long text scrolls horizontally. Set via `Set_Min_Visible_Chars`, query via `Get_Min_Visible_Chars`. Width is computed as `char_width("M") × Min_Visible_Chars` plus padding/border.

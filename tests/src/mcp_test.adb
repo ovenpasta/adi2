@@ -304,8 +304,11 @@ procedure MCP_Test is
          B : constant Widget_Handle := New_Box;
       begin
          Set_Label (B, "My Label");
-         Assert (Get_Text (B) = "My Label",
-                 "Get_Text for box with floating label");
+         Assert (Get_Text (B) = "",
+                 "Get_Text for box with floating label: the label is not"
+                 & " text");
+         Assert (To_String (Get_Info (B, "").Label) = "My Label",
+                 "Get_Info reports the floating label as the label");
       end;
    end Test_Introspection_Get_Text;
 
@@ -533,6 +536,38 @@ procedure MCP_Test is
                     "Get_Info: tag contains 'label'");
             Assert (Info.Flags (Visible),
                     "Get_Info: visible flag");
+            Assert (To_String (Info.Label) = "",
+                    "Get_Info: no label when none is set");
+         end;
+      end;
+
+      declare
+         B : constant Widget_Handle :=
+           Adi.Widget.Button.To_Widget_Handle
+             (Adi.Widget.Button.Create_Handle ("Caption"));
+         Root : constant Widget_Handle := New_Box;
+      begin
+         Set_Label (B, "Field name");
+         Add_Child (Root, B);
+         declare
+            Info : constant Widget_Info := Get_Info (B, "1");
+            Text_Matches : constant Match_Vectors.Vector :=
+              Find_By_Text (Root, "Caption");
+            Type_Matches : constant Match_Vectors.Vector :=
+              Find_By_Type (Root, "button");
+         begin
+            Assert (To_String (Info.Text) = "Caption",
+                    "Get_Info: a button's text is its caption");
+            Assert (To_String (Info.Label) = "Field name",
+                    "Get_Info: the overlay label is reported apart");
+            Assert (Integer (Text_Matches.Length) = 1
+                      and then To_String (Text_Matches (1).Label)
+                                 = "Field name",
+                    "Find_By_Text: a match carries the label");
+            Assert (Integer (Type_Matches.Length) = 1
+                      and then To_String (Type_Matches (1).Label)
+                                 = "Field name",
+                    "Find_By_Type: a match carries the label");
          end;
       end;
    end Test_Introspection_Get_Info;
@@ -1006,6 +1041,29 @@ procedure MCP_Test is
          return -1;
    end Int_Of;
 
+   --  Field Key of the "widget" object in Response, or "" if absent
+   function Widget_Field (Response : String; Key : String) return String is
+      use Adi.JSON;
+   begin
+      declare
+         P    : Parsers.Parser := Parsers.Create (Response);
+         Root : constant Types.JSON_Value := P.Parse;
+      begin
+         if not Root.Contains ("widget")
+           or else not Root.Get ("widget").Contains (Key)
+         then
+            return "";
+         end if;
+         return Root.Get ("widget").Get (Key).Value;
+      end;
+   exception
+      when others =>
+         return "";
+   end Widget_Field;
+
+   function Count_Of (Response : String; Needle : String) return Natural
+   is (Ada.Strings.Fixed.Count (Response, Needle));
+
    procedure Test_Window_Commands is
       use type Adi.Widget.Button.Button_Handle;
       use type Adi.SDL.SDL_InitFlags;
@@ -1126,6 +1184,40 @@ procedure MCP_Test is
          Assert (Adi.Window.Get_Focus_Handle (W) = First,
                  "and the first button keeps focus");
          Set_Disabled (Get_Child_Handle (+Root, 2), False);
+
+         Set_Label (First, "Caption");
+         declare
+            Info : constant String :=
+              Ask ("wi1", """command"": ""widget_info"", ""path"": ""1""");
+            Tree : constant String :=
+              Ask ("wt1", """command"": ""widget_tree""");
+            Found : constant String :=
+              Ask ("ft1", """command"": ""find_by_text"", ""query"": ""Item 1"","
+                   & " ""exact"": true");
+         begin
+            Assert (Widget_Field (Info, "label") = "Caption",
+                    "widget_info reports the overlay label");
+            Assert (Widget_Field (Info, "text") = "Item 1",
+                    "widget_info keeps the caption as the text");
+            Assert (Count_Of (Tree, """label""") = 1
+                      and then Count_Of (Tree, """Caption""") = 1,
+                    "widget_tree carries a label only where one is set");
+            Assert (Count_Of (Found, """label""") = 1
+                      and then Count_Of (Found, """Caption""") = 1,
+                    "find_by_text matches carry the label");
+            Assert (Count_Of (Found, """text""") = 2,
+                    "a match on the text says so: " & Found);
+         end;
+         declare
+            By_Label : constant String :=
+              Ask ("ft2", """command"": ""find_by_text"", ""query"": ""capt""");
+         begin
+            Assert (Count_Of (By_Label, """id""") = 1,
+                    "find_by_text finds a widget by its label: " & By_Label);
+            Assert (Count_Of (By_Label, """label""") = 2,
+                    "and says the label matched");
+         end;
+         Set_Label (First, "");
       end;
       Assert (not Raised, "no command raised");
 

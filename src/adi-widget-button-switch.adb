@@ -270,15 +270,51 @@ package body Adi.Widget.Button.Switch is
    -----------------
 
    overriding function Measure_Content (W : Switch_Widget) return Size_2D is
-      pragma Unreferenced (W);
+      Main_Style : Resolved_Style renames
+        Ref (Get_Resolved_Part_Handle (W, Main_Part)).all;
+      Knob_Style : Resolved_Style renames
+        Ref (Get_Resolved_Part_Handle (W, Knob_Part)).all;
+      Margin : constant Edge_Pixels := Get_Margin_Px (Knob_Style);
+
+      --  A percentage resolves against the track, which is what is
+      --  being measured, so only an absolute knob size counts.
+      function Absolute (S : Size_Value) return Boolean is
+        (S.Kind = Fixed and then S.Size.Unit /= Pct);
+
+      Sized_H : constant Boolean := Absolute (Knob_Style.Height);
+      --  An unsized knob width follows its height, as Update_Switch_Items
+      --  draws it; a percentage one is a share of the track and leaves
+      --  the width to layout
+      Sized_W : constant Boolean :=
+        Absolute (Knob_Style.Width)
+        or else (Knob_Style.Width.Kind /= Fixed and then Sized_H);
+      Knob_H  : constant Pixel_Type :=
+        (if Sized_H
+         then Size_To_Px (Knob_Style.Height, Container_Size => 0.0)
+         else 0.0);
+      Knob_W  : constant Pixel_Type :=
+        (if Absolute (Knob_Style.Width)
+         then Size_To_Px (Knob_Style.Width, Container_Size => 0.0)
+         else Knob_H);
+      Content : Size_2D := (0.0, 0.0);
+      Outer   : Size_2D;
    begin
-      --  A switch has no inherent content size — no text, no image, just
-      --  a pill and a knob whose dimensions are pure design decisions.
-      --  Following Adi's "no style in widget code" principle, return zero
-      --  and require the CSS class to set width/height on the switch and
-      --  ::knob.  The widget renders nothing if the class is incomplete;
-      --  that's the intended loud failure mode for the missing rule.
-      return (0.0, 0.0);
+      --  The widget has no size of its own: it is the ::knob part's,
+      --  room for two knobs side by side and one knob high, plus the
+      --  knob's margins and the track's padding and border.  An axis
+      --  the knob does not size measures zero (the knob then fills what
+      --  layout gives the track), so a stylesheet sizes either the knob
+      --  or the switch.
+      if Sized_W then
+         Content.Width := 2.0 * Knob_W + Margin.Left + Margin.Right;
+      end if;
+      if Sized_H then
+         Content.Height := Knob_H + Margin.Top + Margin.Bottom;
+      end if;
+
+      Outer := Outer_Size (Content, Main_Style);
+      return (Width  => (if Sized_W then Outer.Width else 0.0),
+              Height => (if Sized_H then Outer.Height else 0.0));
    end Measure_Content;
 
    -----------------

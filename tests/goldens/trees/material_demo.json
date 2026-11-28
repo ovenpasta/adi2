@@ -248,6 +248,7 @@
           "h": 0.0,
           "id": 56,
           "items_count": 6,
+          "label": "Name",
           "path": "3.2.1.2",
           "states": [],
           "type": "adi.widget.text_input.text_input_widget",

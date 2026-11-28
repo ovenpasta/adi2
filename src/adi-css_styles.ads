@@ -2244,7 +2244,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  none of them names a property: each walks two ordered lists at
    --  the three properties a rule carries rather than eighty-nine fields.
    --  Slots_Of and Rules_Of below convert, which is what leaves the
-   --  aggregate as the form an author writes and Adi.CSS_Parser fills.
+   --  aggregate as the form an author writes; Adi.CSS_Parser fills slots.
    type Rule_Slots is private;
 
    --  A property whose values cascade one at a time -- a border or

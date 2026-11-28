@@ -1973,6 +1973,21 @@ procedure Style_Composer_Test is
          Assert (Applied /= Wiped,
                  "and set is not cleared for " & CSS_Property'Image (P));
 
+         --  The slot forms answer what the record forms do, as the slots
+         --  Slots_Of reads off the record.
+         declare
+            Into, Out_Of : Rule_Slots;
+         begin
+            Apply_Property (Into, P, Sample_Ref (P));
+            Assert (Into = Slots_Of (Applied),
+                    "Apply_Property on slots names what it writes into the record for "
+                    & CSS_Property'Image (P));
+            Clear_Property (Out_Of, P);
+            Assert (Out_Of = Slots_Of (Wiped),
+                    "and Clear_Property on slots what it clears for "
+                    & CSS_Property'Image (P));
+         end;
+
          --  A property outside the parted set answers the four-argument
          --  form at First_Part exactly as it answers the three-argument
          --  one, which is what that form's `when others` arm says.

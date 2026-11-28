@@ -237,6 +237,7 @@ Three more places carry the property, so a chain can name it:
 |---|---|
 | `Intern` / `<Type>_Of` (`src/adi-css_styles`) | a `Value_Ref` encoding for the value type, if it is new |
 | `Apply_Property` and `Clear_Property` (`src/adi-css_styles.adb`) | the branch that writes the field, and the one that clears it |
+| `Put_Whole` (same) | the slots a whole value comes to, which `Apply_Property` on slots puts: one for a single-slot property, read and interned again; `Clear_Property` on slots wipes `First_Part` unless the property has parts |
 | a setter on `Composer` (`src/adi-widget_styles`) | `function <Property> (C : Composer; V : <Type>) return Composer` |
 
 A property whose values cascade one at a time -- a side, a corner, an
@@ -577,11 +578,11 @@ When adding a new CSS property, touch these files:
 | # | File | What to add |
 |---|------|-------------|
 | 1 | `src/adi-css_styles.ads` | Value type, defaults, `Opt_*` package, `Style_Rules` field, `Resolved_Style` field, `Set` function |
-| 2 | `src/adi-css_styles.adb` | `Slots_Of` arm, `Resolve` line, `Copy_Property` and `Property_Differs` branches. `Merge`, `Set_Properties` and `Inherit_From` walk the slots and need nothing |
+| 2 | `src/adi-css_styles.adb` | `Slots_Of` arm, `Resolve` line and `Resolve_Slot` arm, `Copy_Property` and `Property_Differs` branches. `Merge`, `Set_Properties` and `Inherit_From` walk the slots and need nothing |
 | 2a | `src/adi-css_styles` | `Max_Rule_Slots` raised by the slots the property adds (one, or one per part); a property carrying a value per part — an edge, a corner, an axis — also needs a `Rules_Of` arm |
 | 2b | `src/adi-css_styles.ads` + `src/adi-animation.adb` | `Layout_Affecting_Properties` and `Snaps_At_Midpoint` entries |
 | 2c | `src/adi-resolved_styles.adb` | `Hash` line, for the store to tell two styles apart on it |
-| 2d | `src/adi-css_styles` + `src/adi-widget_styles` | `Intern`/`_Of` pair, `Apply_Property` and `Clear_Property` branches, `Composer` setter |
+| 2d | `src/adi-css_styles` + `src/adi-widget_styles` | `Intern`/`_Of` pair, `Apply_Property` and `Clear_Property` branches, `Put_Whole` arm, `Composer` setter |
 | 3 | `src/adi-css_parser.adb` | `Decl_Name` literal, `Decl_Table` row, `elsif Key = D_...` branch in `Apply_Declaration`, and a `Wide_Target_Of` arm naming the keys the declaration reaches |
 | 4 | `tools/css_spec.py` + `tools/css_to_ada.py` | Spec entry (`SUPPORTED_PROPERTIES`) + enum map/`elif prop == "..."` generation, and an `INITIAL_CLEARS` or `INITIAL_GROUPS` entry |
 | 5 | `src/adi-widget.adb` | Rendering code (if visual), or layout code (if layout-affecting) |

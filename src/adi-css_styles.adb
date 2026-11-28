@@ -4191,18 +4191,6 @@ package body Adi.CSS_Styles is
       end loop;
    end Take_Out;
 
-   --  What a value comes to in slots is what Slots_Of answers for a
-   --  rule set naming that property alone, so the shapes carrying more
-   --  than one slot -- four edges, two axes, a count beside a track
-   --  list -- are stated once, where Slots_Of states them.
-   procedure Take_Slots (L : in out Rule_Slots; Named : Style_Rules) is
-      Fresh : constant Rule_Slots := Slots_Of (Named);
-   begin
-      for I in 1 .. Fresh.Count loop
-         Put (L, Fresh.Items (I));
-      end loop;
-   end Take_Slots;
-
    --  Every part the property owns leaves at once, which is what a
    --  whole value answers for: a shorthand takes over from a longhand
    --  ahead of it.
@@ -4223,60 +4211,311 @@ package body Adi.CSS_Styles is
       L.Count := Kept;
    end Take_Out_All;
 
-   --  The placement lines go into the list as slots straight, so no
-   --  partial set of them is interned on the way.
+   --  One side, edge or corner of a whole group value, as Set and
+   --  Set_Margin split it.
+   function Side_Of (B : CSS_Box_Value; E : Edge) return Length_Value is
+     (case B.Kind is
+         when Gap_Uniform => B.All_Sides,
+         when Axis        => (if E in Top | Bottom then B.Vertical else B.Horizontal),
+         when Per_Side    => B.Sides (E));
+
+   function Edge_Of (W : Border_Width_Value; E : Edge) return Length_Value is
+     (case W.Kind is
+         when Gap_Uniform => W.All_Edges,
+         when Per_Edge    => W.Edges (E));
+
+   function Edge_Of (C : Border_Color_Value; E : Edge) return Color_Value is
+     (case C.Kind is
+         when Gap_Uniform => C.All_Edges,
+         when Per_Edge    => C.Edges (E));
+
+   function Edge_Of (S : Border_Style_Value; E : Edge) return Border_Style_Kind is
+     (case S.Kind is
+         when Gap_Uniform => S.All_Edges,
+         when Per_Edge    => S.Edges (E));
+
+   function Corner_Of (R : Border_Radius_Value; C : Corner) return Length_Value is
+     (case R.Kind is
+         when Gap_Uniform => R.All_Corners,
+         when Per_Corner  => R.Corners (C));
+
+   function Edge_Part (E : Edge) return Slot_Part is (Slot_Part (Edge'Pos (E)));
+
+   --  grid-template-columns' track list: a list of no tracks is `none`,
+   --  the part named as holding nothing.
+   procedure Put_Tracks (L : in out Rule_Slots; R : Value_Ref)
+   with No_Inline;
+
+   procedure Put_Tracks (L : in out Rule_Slots; R : Value_Ref) is
+      T : constant Grid_Track_List := Tracks_Of (R);
+   begin
+      if T.Count = 0 then
+         Put (L, (Prop_Grid_Columns, Tracks_Part, Clear_Value, No_Value_Ref));
+      else
+         Put (L, (Prop_Grid_Columns, Tracks_Part, Set_Value, Intern (T)));
+      end if;
+   end Put_Tracks;
+
+   --  The slots a whole value of P comes to, which are the slots
+   --  Slots_Of answers for a rule set naming P alone: a group's four
+   --  parts, gap's axes the value names, overflow's two axes, one slot
+   --  for the rest. Each value is read and interned again as Slots_Of
+   --  does, so the references are the ones it would write.
+   procedure Put_Whole (L : in out Rule_Slots; P : CSS_Property; R : Value_Ref) is
+      procedure Emit (Part : Slot_Part; V : Value_Ref) with Inline;
+      procedure Emit (Part : Slot_Part; V : Value_Ref) is
+      begin
+         Put (L, (P, Part, Set_Value, V));
+      end Emit;
+   begin
+      case P is
+         when Prop_Padding =>
+            declare
+               B : constant CSS_Box_Value := Box_Of (R);
+            begin
+               for E in Edge loop
+                  Emit (Edge_Part (E), Intern (Side_Of (B, E)));
+               end loop;
+            end;
+         when Prop_Margin =>
+            declare
+               B : constant CSS_Box_Value := Box_Of (R);
+            begin
+               for E in Edge loop
+                  Emit (Edge_Part (E), Intern (Margin (Side_Of (B, E))));
+               end loop;
+            end;
+         when Prop_Border_Width =>
+            declare
+               W : constant Border_Width_Value := Border_Width_Of (R);
+            begin
+               for E in Edge loop
+                  Emit (Edge_Part (E), Intern (Edge_Of (W, E)));
+               end loop;
+            end;
+         when Prop_Border_Color =>
+            declare
+               C : constant Border_Color_Value := Border_Color_Of (R);
+            begin
+               for E in Edge loop
+                  Emit (Edge_Part (E), Intern (Edge_Of (C, E)));
+               end loop;
+            end;
+         when Prop_Border_Style =>
+            declare
+               S : constant Border_Style_Value := Border_Style_Of (R);
+            begin
+               for E in Edge loop
+                  Emit (Edge_Part (E), Intern (Edge_Of (S, E)));
+               end loop;
+            end;
+         when Prop_Border_Radius =>
+            declare
+               B : constant Border_Radius_Value := Border_Radius_Of (R);
+            begin
+               for C in Corner loop
+                  Emit (Slot_Part (Corner'Pos (C)), Intern (Corner_Of (B, C)));
+               end loop;
+            end;
+         when Prop_Gap =>
+            declare
+               G : constant Gap_Value := Gap_Of (R);
+            begin
+               if G.Kind = Gap_Uniform then
+                  Emit (Gap_Row_Part, Intern (G.All_Gap));
+                  Emit (Gap_Column_Part, Intern (G.All_Gap));
+               else
+                  if G.Has_Row then
+                     Emit (Gap_Row_Part, Intern (G.Row_Gap));
+                  end if;
+                  if G.Has_Column then
+                     Emit (Gap_Column_Part, Intern (G.Column_Gap));
+                  end if;
+               end if;
+            end;
+         when Prop_Background_Image | Prop_Mask_Image =>
+            Emit (First_Part, Intern (Background_Image_Of (R)));
+         when Prop_Width | Prop_Height | Prop_Min_Width | Prop_Max_Width
+            | Prop_Min_Height | Prop_Max_Height =>
+            Emit (First_Part, Intern (Size_Of (R)));
+         when Prop_Font_Family   => Emit (First_Part, Intern (Font_Family_Of (R)));
+         when Prop_List_Style_Type => Emit (First_Part, Intern (List_Style_Type_Of (R)));
+         when Prop_List_Style_Image => Emit (First_Part, Intern (List_Style_Image_Of (R)));
+         when Prop_Line_Height   => Emit (First_Part, Intern (Line_Height_Of (R)));
+         when Prop_Content       => Emit (First_Part, Intern (Content_Of (R)));
+         when Prop_Mask_Size     => Emit (First_Part, Intern (Mask_Size_Of (R)));
+         when Prop_Mask_Position | Prop_Object_Position =>
+            Emit (First_Part, Intern (Object_Position_Of (R)));
+         when Prop_Top | Prop_Right | Prop_Bottom | Prop_Left =>
+            Emit (First_Part, Intern (Inset_Of (R)));
+         when Prop_Box_Shadow    => Emit (First_Part, Intern (Box_Shadow_Of (R)));
+         when Prop_Flex_Basis    => Emit (First_Part, Intern (Flex_Basis_Of (R)));
+         when Prop_Transition    => Emit (First_Part, Intern (Transition_Of (R)));
+         when Prop_Color | Prop_Background_Color | Prop_Outline_Color =>
+            Emit (First_Part, Intern (Color_Of (R)));
+         --  The value names the count; the track list and the row line
+         --  names are the second parts, which the four-argument form
+         --  takes.
+         when Prop_Grid_Columns => Emit (First_Part, Intern (Grid_Columns_Of (R)));
+         when Prop_Grid_Rows    => Emit (First_Part, Intern (Grid_Rows_Of (R)));
+         --  The area its four lines name (CSS Grid 8.4).
+         when Prop_Grid_Area =>
+            declare
+               Area : constant Grid_Line_Set := Area_Lines (Grid_Area_Of (R));
+            begin
+               for E in Grid_Line_Edge loop
+                  Emit (Line_Part (E), Intern (Area (E).Line));
+               end loop;
+            end;
+         --  The shorthand owns no slot and is both axes.
+         when Prop_Overflow =>
+            Put (L, (Prop_Overflow_X, First_Part, Set_Value, Intern (Overflow_Of (R))));
+            Put (L, (Prop_Overflow_Y, First_Part, Set_Value, Intern (Overflow_Of (R))));
+
+         when Prop_Outline_Width | Prop_Outline_Offset | Prop_Font_Size
+            | Prop_Stroke_Width | Prop_Stroke_Dashoffset =>
+            Emit (First_Part, Intern (Length_Of (R)));
+         when Prop_Outline_Style => Emit (First_Part, Intern (Outline_Style_Of (R)));
+         when Prop_Font_Weight   => Emit (First_Part, Intern (Font_Weight_Of (R)));
+         when Prop_Font_Style    => Emit (First_Part, Intern (Font_Style_Of (R)));
+         when Prop_Text_Align    => Emit (First_Part, Intern (Text_Align_Of (R)));
+         when Prop_Vertical_Align => Emit (First_Part, Intern (Vertical_Align_Of (R)));
+         when Prop_Text_Decoration => Emit (First_Part, Intern (Text_Decoration_Of (R)));
+         when Prop_List_Style_Position =>
+            Emit (First_Part, Intern (List_Style_Position_Of (R)));
+         when Prop_White_Space   => Emit (First_Part, Intern (White_Space_Of (R)));
+         when Prop_Text_Overflow => Emit (First_Part, Intern (Text_Overflow_Of (R)));
+         when Prop_Text_Wrap_Mode => Emit (First_Part, Intern (Text_Wrap_Mode_Of (R)));
+         when Prop_Direction     => Emit (First_Part, Intern (Direction_Of (R)));
+         when Prop_Unicode_Bidi  => Emit (First_Part, Intern (Unicode_Bidi_Of (R)));
+         when Prop_Display       => Emit (First_Part, Intern (Display_Of (R)));
+         when Prop_Position      => Emit (First_Part, Intern (Position_Of (R)));
+         when Prop_Overflow_X | Prop_Overflow_Y =>
+            Emit (First_Part, Intern (Overflow_Of (R)));
+         when Prop_Visibility    => Emit (First_Part, Intern (Visibility_Of (R)));
+         when Prop_Float         => Emit (First_Part, Intern (Float_Kind_Of (R)));
+         when Prop_Clear         => Emit (First_Part, Intern (Clear_Of (R)));
+         when Prop_Opacity | Prop_Fill_Opacity | Prop_Stroke_Opacity =>
+            Emit (First_Part, Intern (Opacity_Of (R)));
+         when Prop_Cursor        => Emit (First_Part, Intern (Cursor_Of (R)));
+         when Prop_Object_Fit    => Emit (First_Part, Intern (Object_Fit_Of (R)));
+         when Prop_Flex_Direction => Emit (First_Part, Intern (Flex_Direction_Of (R)));
+         when Prop_Flex_Wrap     => Emit (First_Part, Intern (Flex_Wrap_Of (R)));
+         when Prop_Justify_Content => Emit (First_Part, Intern (Justify_Content_Of (R)));
+         when Prop_Align_Items   => Emit (First_Part, Intern (Align_Items_Of (R)));
+         when Prop_Align_Content => Emit (First_Part, Intern (Align_Content_Of (R)));
+         when Prop_Justify_Items | Prop_Justify_Self =>
+            Emit (First_Part, Intern (Justify_Of (R)));
+         when Prop_Grid_Template_Areas => Emit (First_Part, Intern (Grid_Areas_Of (R)));
+         when Prop_Align_Self    => Emit (First_Part, Intern (Align_Self_Of (R)));
+         when Prop_Flex_Grow     => Emit (First_Part, Intern (Flex_Grow_Of (R)));
+         when Prop_Flex_Shrink   => Emit (First_Part, Intern (Flex_Shrink_Of (R)));
+         when Prop_Order         => Emit (First_Part, Intern (Order_Of (R)));
+         when Prop_Grid_Column   => Emit (First_Part, Intern (Grid_Column_Of (R)));
+         when Prop_Grid_Row      => Emit (First_Part, Intern (Grid_Row_Of (R)));
+         when Prop_Grid_Column_Span => Emit (First_Part, Intern (Grid_Column_Span_Of (R)));
+         when Prop_Grid_Row_Span => Emit (First_Part, Intern (Grid_Row_Span_Of (R)));
+         when Prop_Fill | Prop_Stroke => Emit (First_Part, Intern (Paint_Id_Of (R)));
+         when Prop_Fill_Rule     => Emit (First_Part, Intern (Fill_Rule_Of (R)));
+         when Prop_Stroke_Linecap => Emit (First_Part, Intern (Stroke_Linecap_Of (R)));
+         when Prop_Stroke_Linejoin => Emit (First_Part, Intern (Stroke_Linejoin_Of (R)));
+         when Prop_Stroke_Dasharray => Emit (First_Part, Intern (Dash_Array_Of (R)));
+         when Prop_Stroke_Miterlimit => Emit (First_Part, Intern (Miter_Limit_Of (R)));
+         when Prop_Border_Collapse => Emit (First_Part, Intern (Border_Collapse_Of (R)));
+         when Prop_Z_Index       => Emit (First_Part, Intern (Z_Index_Of (R)));
+      end case;
+   end Put_Whole;
+
    procedure Apply_Property
-     (L : in out Rule_Slots; P : CSS_Property; R : Value_Ref)
-   is
-      Named : Style_Rules;
+     (L : in out Rule_Slots; P : CSS_Property; R : Value_Ref) is
    begin
       Take_Out_All (L, P);
-      if P = Prop_Grid_Area then
-         declare
-            Area : constant Grid_Line_Set := Area_Lines (Grid_Area_Of (R));
-         begin
-            for E in Grid_Line_Edge loop
-               Put (L, (P, Line_Part (E), Set_Value, Intern (Area (E).Line)));
-            end loop;
-         end;
-         return;
-      end if;
-      Apply_Property (Named, P, R);
-      Take_Slots (L, Named);
+      Put_Whole (L, P, R);
    end Apply_Property;
 
+   --  One part, on the terms the record's four-argument Apply_Property
+   --  states; a property outside Parted_Properties takes its whole value.
    procedure Apply_Property
      (L : in out Rule_Slots; P : CSS_Property; Part : Slot_Part;
       R : Value_Ref)
    is
-      Named : Style_Rules;
+      procedure Emit (At_Part : Slot_Part; V : Value_Ref) with Inline;
+      procedure Emit (At_Part : Slot_Part; V : Value_Ref) is
+      begin
+         Put (L, (P, At_Part, Set_Value, V));
+      end Emit;
    begin
       Take_Out (L, P, Part);
-      if P = Prop_Grid_Area then
-         Put (L, (P, Part, Set_Value, R));
-         return;
-      end if;
-      Apply_Property (Named, P, Part, R);
-      Take_Slots (L, Named);
+      case P is
+         when Prop_Grid_Area =>
+            Put (L, (P, Part, Set_Value, R));
+         when Prop_Border_Radius | Prop_Border_Width | Prop_Padding =>
+            Emit (Part, Intern (Length_Of (R)));
+         when Prop_Border_Color =>
+            Emit (Part, Intern (Color_Of (R)));
+         when Prop_Border_Style =>
+            Emit (Part, Intern (Edge_Style_Of (R)));
+         when Prop_Margin =>
+            Emit (Part, Intern (Margin_Of (R)));
+         when Prop_Gap =>
+            Emit ((if Part = Gap_Row_Part then Gap_Row_Part else Gap_Column_Part),
+                  Intern (Length_Of (R)));
+         --  No tracks is `none`, which names the list as holding nothing.
+         when Prop_Grid_Columns =>
+            if Part = Tracks_Part then
+               Put_Tracks (L, R);
+            else
+               Emit (First_Part, Intern (Grid_Columns_Of (R)));
+            end if;
+         when Prop_Grid_Rows =>
+            if Part = Line_Names_Part then
+               Emit (Line_Names_Part, Intern (Line_Names_Of (R)));
+            else
+               Emit (First_Part, Intern (Grid_Rows_Of (R)));
+            end if;
+         when Prop_Overflow =>
+            null;
+         when others =>
+            Put_Whole (L, P, R);
+      end case;
    end Apply_Property;
 
+   --  The slots clearing the whole of P comes to, as Slots_Of answers
+   --  for a rule set naming P cleared alone.
    procedure Clear_Property (L : in out Rule_Slots; P : CSS_Property) is
-      Named : Style_Rules;
+      procedure Wipe (At_Part : Slot_Part) with Inline;
+      procedure Wipe (At_Part : Slot_Part) is
+      begin
+         Put (L, (P, At_Part, Clear_Value, No_Value_Ref));
+      end Wipe;
    begin
       Take_Out_All (L, P);
-      if P = Prop_Grid_Area then
-         for E in Grid_Line_Edge loop
-            Put (L, (P, Line_Part (E), Clear_Value, No_Value_Ref));
-         end loop;
-         return;
-      end if;
-      Clear_Property (Named, P);
-      Take_Slots (L, Named);
+      case P is
+         when Prop_Padding | Prop_Margin | Prop_Border_Width | Prop_Border_Color
+            | Prop_Border_Style | Prop_Border_Radius | Prop_Grid_Area =>
+            for Part in Slot_Part loop
+               Wipe (Part);
+            end loop;
+         --  A gap axis is named as holding zero: Slots_Of says why.
+         when Prop_Gap =>
+            Put (L, (P, Gap_Row_Part, Set_Value, Intern (Zero_Length)));
+            Put (L, (P, Gap_Column_Part, Set_Value, Intern (Zero_Length)));
+         when Prop_Grid_Columns =>
+            Wipe (First_Part);
+            Wipe (Tracks_Part);
+         when Prop_Grid_Rows =>
+            Wipe (First_Part);
+            Wipe (Line_Names_Part);
+         when Prop_Overflow =>
+            Put (L, (Prop_Overflow_X, First_Part, Clear_Value, No_Value_Ref));
+            Put (L, (Prop_Overflow_Y, First_Part, Clear_Value, No_Value_Ref));
+         when others =>
+            Wipe (First_Part);
+      end case;
    end Clear_Property;
-
-   --  The one key, put straight rather than through the record, which
-   --  would take the property's other parts with it. A gap axis is
-   --  named as holding zero, on the terms Slots_Of states above.
+   --  The one key, put straight, leaving the property's other parts.
+   --  A gap axis is named as holding zero, on the terms Slots_Of states
+   --  above.
    procedure Clear_Property
      (L : in out Rule_Slots; P : CSS_Property; Part : Slot_Part) is
    begin

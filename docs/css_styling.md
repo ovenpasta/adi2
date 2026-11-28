@@ -1501,9 +1501,10 @@ replaces them — the same reading `Adi.CSS_Parser` gives `row-gap`,
 
 `overflow` owns no field of its own and is a setter all the same.
 `.Overflow (Overflow_Hidden)` is one step naming `Prop_Overflow`, and
-`Apply_Property` is what writes `overflow-x` and `overflow-y` from it,
-through the same `Set_Overflow_Shorthand` that `Adi.CSS_Parser` reads for
-the declaration. `.Clear (Prop_Overflow)` clears both. Composing does not
+`Apply_Property` is what writes `overflow-x` and `overflow-y` from it:
+into the record through `Set_Overflow_Shorthand`, into slots as the two
+axis slots, which is also what `Adi.CSS_Parser` gives the declaration.
+`.Clear (Prop_Overflow)` clears both. Composing does not
 ask for a one-to-one field, only for a defined expansion.
 
 CSS's two-value `overflow` is the two longhands, `.Overflow_X (A)
@@ -1737,14 +1738,15 @@ gradients are one entry here as they are one value everywhere else.
 
 ### Which properties compose
 
-`Adi.CSS_Styles.Composable_Properties` is `[others => True]`: all 71
+`Adi.CSS_Styles.Composable_Properties` is `[others => True]`: all 91
 `CSS_Property` literals compose, and every one has a setter. The set has
 no exception because composing asks for a defined expansion rather than a
 field of one's own, which is what lets `Prop_Overflow` in.
 
 That the default is `True` is safe because the two `case` statements it
-serves — `Apply_Property` and `Clear_Property` — have no `when others`, so
-a new literal is a compile error until both are decided, and because
+serves — `Apply_Property` and `Clear_Property` on the record, and
+`Put_Whole` behind `Apply_Property` on slots — have no `when others`, so
+a new literal is a compile error until they are decided, and because
 `tests/src/style_composer_test.adb` drives every property through both and
 asserts the rule set actually moves. Membership without behaviour fails
 there.

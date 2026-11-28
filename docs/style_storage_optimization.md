@@ -86,9 +86,11 @@ are settled after the walk. `Resolve (Style_Rules)` stays for the
 authoring record, and `tests/src/parser_slots_test.adb` holds the two
 equal on every list the parser builds.
 
-`Style_Rules` stays as the aggregate an author writes and
-`Adi.CSS_Parser` fills; `Slots_Of` and `Rules_Of` are what carry it in
-and out of the store.
+`Style_Rules` stays as the aggregate an author writes; `Slots_Of` and
+`Rules_Of` are what carry it in and out of the store. `Adi.CSS_Parser`
+and the composer fill slots directly: `Apply_Property` and
+`Clear_Property` on a `Rule_Slots` put the slots `Slots_Of` would answer
+for a rule set naming that property alone, without building the record.
 
 ### 2) Prepared Rule Order
 

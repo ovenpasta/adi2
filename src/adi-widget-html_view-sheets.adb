@@ -254,11 +254,14 @@ package body Adi.Widget.Html_View.Sheets is
          Customs : constant Natural := Custom_Set_Of (Self, 0, Hits, No_Hits, (others => <>));
          Values  : Adi.CSS_Parser.Custom_Property_Maps.Map renames
            Values_Ref (Self, Customs).Element.all;
-         Root    : constant Style_Rules :=
-           Rules_Of (Merge (Merged (Self, Hits, False, Values), Merged (Self, Hits, True, Values)));
+         Root    : Rule_Slots;
       begin
+         Merge_Matched (Self, Root, Hits, False, Values);
+         Merge_Matched (Self, Root, Hits, True, Values);
+         Intern_Lines (Root);
          Self.Root_Font_Size :=
-           (if Opt_Font_Size.Is_Set (Root.Font_Size) then Root.Font_Size.Value
+           (if State_Of (Root, Prop_Font_Size) = Valued
+            then Length_Of (Value_Of (Root, Prop_Font_Size))
             else Default_Font_Size);
       end;
       Reset_Custom_Sets (Self);

@@ -76,6 +76,13 @@ properties a rule carries rather than eighty-nine fields:
 | `Set_Properties` | the properties the slots name |
 | `Inherit_From` | each key the parent names that the child does not, where `Inheritable_Properties` says the property inherits |
 
+`Merge_Into` and `Inherit_Into` take the same two steps in place: the
+union's size first, then both lists walked from their last slot, so a
+cascade folding rule after rule holds one list rather than a list per
+step. The widget cascade (`Compute_Rules_Prepared`, the part inheriting
+from `Main_Part`) and the document cascade (`Adi.Widget.Html_View`'s
+`Merge_Matched` and `Merge_Settled`) fold this way.
+
 None of them names a property, so the per-property statements are
 `Slots_Of` and `Rules_Of`, which convert, and `Resolve`. `Resolve` reads
 the slots into the fields they name, starting from what a rule set

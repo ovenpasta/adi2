@@ -2247,6 +2247,9 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  aggregate as the form an author writes; Adi.CSS_Parser fills slots.
    type Rule_Slots is private;
 
+   --  A list naming nothing, which is what a Rule_Slots starts as.
+   Empty_Rule_Slots : constant Rule_Slots;
+
    --  A property whose values cascade one at a time -- a border or
    --  padding edge, a border-radius corner, a gap axis, the track list
    --  and row line names travelling with grid-template-columns and
@@ -2325,11 +2328,33 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
      return Rule_Slots;
    function Merge (Base, Override : Rules_Handle) return Rules_Handle;
 
+   --  Merge (L, Override) taken in place, with no second list beside L:
+   --  how a cascade folds rule after rule into the one it builds.
+   procedure Merge_Into (L : in out Rule_Slots; Override : Rule_Slots);
+   procedure Merge_Into (L : in out Rule_Slots; Override : Rules_Handle);
+
    function Set_Properties (L : Rule_Slots) return CSS_Property_Set;
 
    --  Whether L names P holding a value, at any part, rather than
    --  cleared or not at all: Is_Set on the field Rules_Of would fill.
    function Sets (L : Rule_Slots; P : CSS_Property) return Boolean;
+
+   --  What L holds under one key: nothing, the key cleared, or a value,
+   --  which Value_Of answers (No_Value_Ref for the other two) and the
+   --  reader for P's type reads.
+   type Slot_State is (Absent, Cleared, Valued);
+
+   function State_Of
+     (L : Rule_Slots; P : CSS_Property; Part : Slot_Part := First_Part)
+      return Slot_State;
+   function Value_Of
+     (L : Rule_Slots; P : CSS_Property; Part : Slot_Part := First_Part)
+      return Value_Ref;
+
+   --  The set of placement lines L names interned, as Resolve interns
+   --  it: a cascade keeping its slots fixes the set's place in the store
+   --  when it is computed, not when it is first read.
+   procedure Intern_Lines (L : Rule_Slots);
 
    --  Each key Parent names that Child does not, where the property is
    --  in Inheritable_Properties, is taken from Parent. That table is
@@ -2337,6 +2362,10 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  is `inherit` (CSS Color 4 §6.4), and takes Parent's where Parent
    --  names one.
    function Inherit_From (Parent, Child : Rule_Slots) return Rule_Slots;
+
+   --  L := Inherit_From (Parent, L), in place. A Child font-weight of
+   --  bolder or lighter steps from Parent's.
+   procedure Inherit_Into (L : in out Rule_Slots; Parent : Rule_Slots);
 
    --  The properties a rule set carries and the values under them.
    --  Which side of a group a value sits on is left to the comparison
@@ -2895,5 +2924,7 @@ private
       Count : Natural := 0;
       Items : Slot_Array;
    end record;
+
+   Empty_Rule_Slots : constant Rule_Slots := (others => <>);
 
 end Adi.CSS_Styles;

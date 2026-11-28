@@ -185,6 +185,15 @@ package body Adi.Widget.Html_View.Cascade is
       Tmp    : Adi.CSS_Parser.Rule_Sheet;
       Ok     : Boolean := True;
       Result : Inline_Style_Cache_Entry;
+
+      --  Written rule I merged into Into, its placement lines interned
+      --  where it is read, which fixes their set's place in the store.
+      procedure Take (Into : in out Rule_Slots; I : Positive) is
+         Written : constant Rule_Slots := Adi.CSS_Parser.Written_Slots (Tmp, I);
+      begin
+         Intern_Lines (Written);
+         Merge_Into (Into, Written);
+      end Take;
    begin
       if Key'Length = 0 then
          return Result;
@@ -216,13 +225,11 @@ package body Adi.Widget.Html_View.Cascade is
             if Adi.CSS_Parser.Written_Selector (Tmp, I) /= ".__inline__" then
                null;
             elsif Adi.CSS_Parser.Written_Important (Tmp, I) then
-               Result.Important :=
-                 Merge (Result.Important, Slots_Of (Adi.CSS_Parser.Written_Rules (Tmp, I)));
+               Take (Result.Important, I);
                Result.Important_Customs.Append (Adi.CSS_Parser.Written_Customs (Tmp, I));
                Result.Important_Pending.Append (Adi.CSS_Parser.Written_Pending (Tmp, I));
             else
-               Result.Rules :=
-                 Merge (Result.Rules, Slots_Of (Adi.CSS_Parser.Written_Rules (Tmp, I)));
+               Take (Result.Rules, I);
                Result.Customs.Append (Adi.CSS_Parser.Written_Customs (Tmp, I));
                Result.Pending.Append (Adi.CSS_Parser.Written_Pending (Tmp, I));
             end if;
@@ -642,11 +649,11 @@ package body Adi.Widget.Html_View.Cascade is
       Pseudo : Adi.HTML_Selectors.Pseudo_Element;
       Values : Adi.CSS_Parser.Custom_Property_Maps.Map) return Style_Rules
    is
-      Normal : constant Rule_Slots := Merged (Self, Hits, False, Values, Pseudo);
+      L : Rule_Slots := Tag_Default_Slots ("");
    begin
-      return Rules_Of
-        (Merge (Merge (Slots_Of (Default_Content_Style), Normal),
-                Merged (Self, Hits, True, Values, Pseudo)));
+      Merge_Matched (Self, L, Hits, False, Values, Pseudo);
+      Merge_Matched (Self, L, Hits, True, Values, Pseudo);
+      return Rules_Of (L);
    end Pseudo_Rules;
 
    --  The background html's own rules give, for the canvas.
@@ -658,20 +665,40 @@ package body Adi.Widget.Html_View.Cascade is
       Values    : Adi.CSS_Parser.Custom_Property_Maps.Map)
    with No_Inline
    is
-      Html : constant Style_Rules :=
-        Rules_Of (Merge (Merged (Self, Html_Hits, False, Values),
-                         Merged (Self, Html_Hits, True, Values)));
+      L : Rule_Slots;
       function Names_Height (L : Rule_Slots) return Boolean is
         (Set_Properties (L) (Prop_Height));
    begin
-      Self.Html_Background := Html.Background_Color;
-      Self.Html_Background_Image := Html.Background_Image;
-      Self.Html_Height := Html.Height;
-      Self.Body_Sets_Height :=
-        Names_Height (Merged (Self, Body_Hits, False, Values))
-        or else Names_Height (Inline.Rules)
-        or else Names_Height (Merged (Self, Body_Hits, True, Values))
-        or else Names_Height (Inline.Important);
+      Merge_Matched (Self, L, Html_Hits, False, Values);
+      Merge_Matched (Self, L, Html_Hits, True, Values);
+      Intern_Lines (L);
+      Self.Html_Background :=
+        (case State_Of (L, Prop_Background_Color) is
+            when Absent  => Opt_Bg_Color.Unset,
+            when Cleared => Opt_Bg_Color.Cleared,
+            when Valued  => Opt_Bg_Color.Val (Color_Of (Value_Of (L, Prop_Background_Color))));
+      Self.Html_Background_Image :=
+        (case State_Of (L, Prop_Background_Image) is
+            when Absent  => Opt_Bg_Image.Unset,
+            when Cleared => Opt_Bg_Image.Cleared,
+            when Valued  =>
+              Opt_Bg_Image.Val (Background_Image_Of (Value_Of (L, Prop_Background_Image))));
+      Self.Html_Height :=
+        (case State_Of (L, Prop_Height) is
+            when Absent  => Opt_Size.Unset,
+            when Cleared => Opt_Size.Cleared,
+            when Valued  => Opt_Size.Val (Size_Of (Value_Of (L, Prop_Height))));
+      --  What body's own rules name, each part asked in turn as the
+      --  cascade reads them.
+      L := Empty_Rule_Slots;
+      Merge_Matched (Self, L, Body_Hits, False, Values);
+      if Names_Height (L) or else Names_Height (Inline.Rules) then
+         Self.Body_Sets_Height := True;
+      else
+         L := Empty_Rule_Slots;
+         Merge_Matched (Self, L, Body_Hits, True, Values);
+         Self.Body_Sets_Height := Names_Height (L) or else Names_Height (Inline.Important);
+      end if;
    end Note_Html_Background;
 
    --  An element's rules: its tag's defaults, then presentational
@@ -703,24 +730,6 @@ package body Adi.Widget.Html_View.Cascade is
       Attrs  : constant Element_Attributes := Self.Nodes (Element).Attrs;
       Parent : constant Natural := Self.Nodes (Element).Parent;
       No_Hits : Rule_Index_Vectors.Vector;
-
-      --  Override merged into L; most of what an element merges is empty.
-      procedure Add (L : in out Rule_Slots; Override : Rule_Slots) is
-      begin
-         if Slot_Count (Override) > 0 then
-            L := Merge (L, Override);
-         end if;
-      end Add;
-
-      procedure Add_Settled
-        (L : in out Rule_Slots;
-         Pending : Adi.CSS_Parser.Declaration_Vectors.Vector;
-         Values  : Adi.CSS_Parser.Custom_Property_Maps.Map) is
-      begin
-         if not Pending.Is_Empty then
-            Add (L, Settled (Self, Pending, Values));
-         end if;
-      end Add_Settled;
    begin
       --  The parent's custom properties first: an element's start from them.
       if Parent /= 0 then
@@ -758,22 +767,23 @@ package body Adi.Widget.Html_View.Cascade is
             Customs   : constant Natural := Custom_Set_Of (Self, 0, Body_Hits, Html_Hits, Inline);
             Values    : Adi.CSS_Parser.Custom_Property_Maps.Map renames
               Values_Ref (Self, Customs).Element.all;
-            L : Rule_Slots := Merge (Tag_Default_Slots ("body"), Root_Direction_Hint (Self));
+            L : Rule_Slots := Tag_Default_Slots ("body");
          begin
+            Merge_Into (L, Root_Direction_Hint (Self));
             Note_Html_Background (Self, Html_Hits, Body_Hits, Inline, Values);
             --  html's rules under body's, as a parent's values under its
             --  child's; each by origin first: the default sheet's, the
             --  document's, the style attribute, then the !important ones
             --  the other way.
-            Add (L, Merged (Self, Html_Hits, False, Values));
-            Add (L, Merged (Self, Body_Hits, False, Values));
-            Add (L, Inline.Rules);
-            Add_Settled (L, Inline.Pending, Values);
-            Add (L, Merged (Self, Html_Hits, True, Values));
-            Add (L, Merged (Self, Body_Hits, True, Values, Origin => Document_Origin));
-            Add (L, Inline.Important);
-            Add_Settled (L, Inline.Important_Pending, Values);
-            Add (L, Merged (Self, Body_Hits, True, Values, Origin => Default_Origin));
+            Merge_Matched (Self, L, Html_Hits, False, Values);
+            Merge_Matched (Self, L, Body_Hits, False, Values);
+            Merge_Into (L, Inline.Rules);
+            Merge_Settled (Self, L, Inline.Pending, Values);
+            Merge_Matched (Self, L, Html_Hits, True, Values);
+            Merge_Matched (Self, L, Body_Hits, True, Values, Origin => Document_Origin);
+            Merge_Into (L, Inline.Important);
+            Merge_Settled (Self, L, Inline.Important_Pending, Values);
+            Merge_Matched (Self, L, Body_Hits, True, Values, Origin => Default_Origin);
             return
               (Valid      => True,
                Customs    => Customs,
@@ -811,14 +821,23 @@ package body Adi.Widget.Html_View.Cascade is
          --  default !important rule: above where Own comes from, the tag
          --  (center, with the default sheet) or the hints.
          Above     : Boolean := False;
+         --  One origin's rules, gathered to see whether they name
+         --  text-align before they go into L.
+         Group     : Rule_Slots;
 
          procedure Over (S : Rule_Slots) is
          begin
             if Slot_Count (S) > 0 then
                Above := Above or else Set_Properties (S) (Prop_Text_Align);
-               L := Merge (L, S);
+               Merge_Into (L, S);
             end if;
          end Over;
+
+         procedure Over_Group is
+         begin
+            Over (Group);
+            Group := Empty_Rule_Slots;
+         end Over_Group;
       begin
          Presentational_Hints (Self, Element, Hints, Own, Has_Align);
          Direction_Hints (Self, Element, Tag, Hints);
@@ -828,19 +847,20 @@ package body Adi.Widget.Html_View.Cascade is
          end if;
          --  The default sheet stands with the tag defaults: a text-align of
          --  its own on center leaves center's alignment.
-         Add (L, Merged (Self, Hits, False, Values, Origin => Default_Origin));
-         Add (L, Hints);
-         Over (Merged (Self, Hits, False, Values, Origin => Document_Origin));
+         Merge_Matched (Self, L, Hits, False, Values, Origin => Default_Origin);
+         Merge_Into (L, Hints);
+         Merge_Matched (Self, Group, Hits, False, Values, Origin => Document_Origin);
+         Over_Group;
          Over (Inline.Rules);
-         if not Inline.Pending.Is_Empty then
-            Over (Settled (Self, Inline.Pending, Values));
-         end if;
-         Over (Merged (Self, Hits, True, Values, Origin => Document_Origin));
+         Merge_Settled (Self, Group, Inline.Pending, Values);
+         Over_Group;
+         Merge_Matched (Self, Group, Hits, True, Values, Origin => Document_Origin);
+         Over_Group;
          Over (Inline.Important);
-         if not Inline.Important_Pending.Is_Empty then
-            Over (Settled (Self, Inline.Important_Pending, Values));
-         end if;
-         Over (Merged (Self, Hits, True, Values, Origin => Default_Origin));
+         Merge_Settled (Self, Group, Inline.Important_Pending, Values);
+         Over_Group;
+         Merge_Matched (Self, Group, Hits, True, Values, Origin => Default_Origin);
+         Over_Group;
          declare
             Rules : constant Style_Rules := Rules_Of (L);
          begin
@@ -876,13 +896,6 @@ package body Adi.Widget.Html_View.Cascade is
         (if Length (Attrs.Style_Attr) = 0 then No_Inline_Style
          else Inline_Style (Self, To_String (Attrs.Style_Attr)));
       L       : Rule_Slots := Tag_Default_Slots ("");
-
-      procedure Add (S : Rule_Slots) is
-      begin
-         if Slot_Count (S) > 0 then
-            L := Merge (L, S);
-         end if;
-      end Add;
    begin
       for R of Matching_Rules (Self, Element, Self.Element_Index) loop
          if R > Self.Default_Rule_Last then
@@ -895,16 +908,12 @@ package body Adi.Widget.Html_View.Cascade is
            Values_Ref (Self, Customs).Element.all;
       begin
          Add_Presentation_Hints (Self, Element, Parent_Opacity, Parent_Display, L);
-         Add (Merged (Self, Hits, False, Values, Origin => Document_Origin));
-         Add (Inline.Rules);
-         if not Inline.Pending.Is_Empty then
-            Add (Settled (Self, Inline.Pending, Values));
-         end if;
-         Add (Merged (Self, Hits, True, Values, Origin => Document_Origin));
-         Add (Inline.Important);
-         if not Inline.Important_Pending.Is_Empty then
-            Add (Settled (Self, Inline.Important_Pending, Values));
-         end if;
+         Merge_Matched (Self, L, Hits, False, Values, Origin => Document_Origin);
+         Merge_Into (L, Inline.Rules);
+         Merge_Settled (Self, L, Inline.Pending, Values);
+         Merge_Matched (Self, L, Hits, True, Values, Origin => Document_Origin);
+         Merge_Into (L, Inline.Important);
+         Merge_Settled (Self, L, Inline.Important_Pending, Values);
       end;
       Rules := Rules_Of (L);
    end SVG_Content_Cascade;

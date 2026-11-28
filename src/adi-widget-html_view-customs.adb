@@ -41,7 +41,7 @@ package body Adi.Widget.Html_View.Customs is
    function Resolved_Rules
      (Self   : in out Html_View;
       D      : Adi.CSS_Parser.Declaration;
-      Values : Adi.CSS_Parser.Custom_Property_Maps.Map) return Style_Rules
+      Values : Adi.CSS_Parser.Custom_Property_Maps.Map) return Rule_Slots
    is
       Name : constant String := To_String (D.Name);
       Fits : Boolean;
@@ -50,7 +50,7 @@ package body Adi.Widget.Html_View.Customs is
       Position : constant Declaration_Rule_Maps.Cursor := Self.Declaration_Cache.Find (Key);
    begin
       if not Fits then
-         return Adi.CSS_Parser.Declaration_Rules (Name, "unset", Self.Mode = Quirks);
+         return Adi.CSS_Parser.Declaration_Slots (Name, "unset", Self.Mode = Quirks);
       elsif Declaration_Rule_Maps.Has_Element (Position) then
          return Declaration_Rule_Maps.Element (Position);
       end if;
@@ -58,10 +58,11 @@ package body Adi.Widget.Html_View.Customs is
          --  One that reads as nothing once replaced is dropped: a value
          --  Adi does not read is not always one CSS calls invalid.
          Settles : constant Boolean := Ada.Strings.Fixed.Index (Lower (Text), "var(") = 0;
-         Rules   : constant Style_Rules :=
-           Adi.CSS_Parser.Declaration_Rules
+         Rules   : constant Rule_Slots :=
+           Adi.CSS_Parser.Declaration_Slots
              (Name, (if Settles then Text else "unset"), Self.Mode = Quirks);
       begin
+         Intern_Lines (Rules);
          --  All forgotten once Max_Declarations, or keys of
          --  Max_Declaration_Bytes, would be kept.
          if Natural (Self.Declaration_Cache.Length) >= Max_Declarations
@@ -78,17 +79,16 @@ package body Adi.Widget.Html_View.Customs is
       end;
    end Resolved_Rules;
 
-   function Merged
+   procedure Merge_Matched
      (Self      : in out Html_View;
+      Into      : in out Rule_Slots;
       Hits      : Rule_Index_Vectors.Vector;
       Important : Boolean;
       Values    : Adi.CSS_Parser.Custom_Property_Maps.Map;
       Pseudo    : Adi.HTML_Selectors.Pseudo_Element := Adi.HTML_Selectors.No_Pseudo;
       Origin    : Rule_Origin := Any_Origin)
-      return Rule_Slots
    is
       use type Adi.HTML_Selectors.Pseudo_Element;
-      Result : Rule_Slots;
    begin
       for Pass in 1 .. (if Origin = Any_Origin then 2 else 1) loop
          declare
@@ -105,29 +105,26 @@ package body Adi.Widget.Html_View.Customs is
                  and then (if From = Default_Origin then R <= Self.Default_Rule_Last
                            else R > Self.Default_Rule_Last)
                then
-                  Result := Merge (Result, Self.Sheet_Rules (R).Rules);
+                  Merge_Into (Into, Self.Sheet_Rules (R).Rules);
                   for D of Self.Sheet_Rules (R).Pending loop
-                     Result := Merge (Result, Slots_Of (Resolved_Rules (Self, D, Values)));
+                     Merge_Into (Into, Resolved_Rules (Self, D, Values));
                   end loop;
                end if;
             end loop;
          end;
       end loop;
-      return Result;
-   end Merged;
+   end Merge_Matched;
 
-   function Settled
+   procedure Merge_Settled
      (Self    : in out Html_View;
+      Into    : in out Rule_Slots;
       Pending : Adi.CSS_Parser.Declaration_Vectors.Vector;
-      Values  : Adi.CSS_Parser.Custom_Property_Maps.Map) return Rule_Slots
-   is
-      Result : Rule_Slots;
+      Values  : Adi.CSS_Parser.Custom_Property_Maps.Map) is
    begin
       for D of Pending loop
-         Result := Merge (Result, Slots_Of (Resolved_Rules (Self, D, Values)));
+         Merge_Into (Into, Resolved_Rules (Self, D, Values));
       end loop;
-      return Result;
-   end Settled;
+   end Merge_Settled;
 
    --  How far a custom property's resolution has got, how deep it
    --  reached, and the names an element declares, for Customs_Of.

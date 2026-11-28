@@ -223,7 +223,7 @@ package body Adi.Widget.Html_View.SVG is
       Parent_Display : Display_Value;
       Hints          : in out Rule_Slots)
    is
-      R   : Style_Rules;
+      R   : Rule_Slots;
       Any : Boolean := False;
 
       procedure Take (Name, Value : String) is
@@ -246,23 +246,23 @@ package body Adi.Widget.Html_View.SVG is
             --  but the initial value of these two.
             if Lower (V) = "inherit" and then Name in "opacity" | "display" then
                if Name = "opacity" then
-                  R.Opacity := Opt_Opacity.Val (Parent_Opacity);
+                  Apply_Property (R, Prop_Opacity, Intern (Parent_Opacity));
                else
-                  R.Display := Opt_Display.Val (Parent_Display);
+                  Apply_Property (R, Prop_Display, Intern (Parent_Display));
                end if;
                Any := True;
                return;
             end if;
             declare
-               Got : constant Style_Rules := Adi.CSS_Parser.Declaration_Rules (Name, V);
+               Got : constant Rule_Slots := Adi.CSS_Parser.Declaration_Slots (Name, V);
             begin
-               if Name = "font-size" and then not Opt_Font_Size.Is_Specified (Got.Font_Size)
+               if Name = "font-size" and then State_Of (Got, Prop_Font_Size) = Absent
                  and then V (V'Last) in '0' .. '9' | '.'
                then
-                  R := Merge (R, Adi.CSS_Parser.Declaration_Rules
+                  Merge_Into (R, Adi.CSS_Parser.Declaration_Slots
                                    (Name, To_String (To_Unbounded_String (V) & "px")));
                else
-                  R := Merge (R, Got);
+                  Merge_Into (R, Got);
                end if;
                Any := True;
             end;
@@ -271,7 +271,7 @@ package body Adi.Widget.Html_View.SVG is
    begin
       Each_Attribute (To_String (Self.Nodes.Constant_Reference (Element).Attrs.Raw_Attrs), Take'Access);
       if Any then
-         Hints := Merge (Hints, Slots_Of (R));
+         Merge_Into (Hints, R);
       end if;
    end Add_Presentation_Hints;
 

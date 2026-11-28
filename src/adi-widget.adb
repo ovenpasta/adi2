@@ -896,19 +896,15 @@ package body Adi.Widget is
          --  Sub-parts inherit text/typography properties from Main_Part.
          --  Explicit ::part rules override inherited values.
          if P /= Main_Part and then P /= Any_Part then
-            declare
-               Main_Rules : constant Rule_Slots :=
-                 Compute_Rules_Prepared
-                   (Main_Handle, Widget_Set, Main_Set, Assigned);
-            begin
-               Part_Rules := Inherit_From (Main_Rules, Part_Rules);
-            end;
+            Inherit_Into
+              (Part_Rules,
+               Compute_Rules_Prepared (Main_Handle, Widget_Set, Main_Set, Assigned));
          end if;
 
          --  direction descends the widget tree: rules naming none take
          --  the parent widget's.
          if Inherited = Dir_RTL then
-            Part_Rules := Inherit_From (RTL_Direction, Part_Rules);
+            Inherit_Into (Part_Rules, RTL_Direction);
          end if;
 
          --  currentcolor is the part's own color, which the rules fix, so

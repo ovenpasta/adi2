@@ -6774,15 +6774,12 @@ package body Adi.CSS_Parser is
                   Touched := True;
                   Apply_Declaration (Base, ":root", Prop_Name, Prop_Value);
                   if Lower (Prop_Name) = "font-size" then
-                     declare
-                        Folded : constant Style_Rules := Rules_Of (Base);
-                     begin
-                        if Opt_Font_Size.Is_Set (Folded.Font_Size) then
-                           Metadata.Has_Root_Font_Size := True;
-                           Metadata.Root_Font_Size :=
-                             Opt_Font_Size.Resolve (Folded.Font_Size);
-                        end if;
-                     end;
+                     Intern_Lines (Base);
+                     if State_Of (Base, Prop_Font_Size) = Valued then
+                        Metadata.Has_Root_Font_Size := True;
+                        Metadata.Root_Font_Size :=
+                          Length_Of (Value_Of (Base, Prop_Font_Size));
+                     end if;
                   end if;
                end;
             end if;
@@ -8445,12 +8442,7 @@ package body Adi.CSS_Parser is
             --  not. Order is the order the rules were written in, which
             --  is what settles two declarations of one property.
             if R.Sel.Part = Main_Part and then not R.Sel.Has_State then
-               declare
-                  Folded : constant Rule_Slots :=
-                    Merge (Sheet.Data.Rules (Idx), R.Style);
-               begin
-                  Sheet.Data.Rules.Replace_Element (Idx, Folded);
-               end;
+               Merge_Into (Sheet.Data.Rules (Idx), R.Style);
             end if;
          end;
          end if;
@@ -8508,6 +8500,9 @@ package body Adi.CSS_Parser is
    function Written_Rules (Sheet : Rule_Sheet; Index : Positive) return Style_Rules is
      (Rules_Of (Sheet.Data.Written (Index).Rules));
 
+   function Written_Slots (Sheet : Rule_Sheet; Index : Positive) return Rule_Slots is
+     (Sheet.Data.Written (Index).Rules);
+
    function Written_Important (Sheet : Rule_Sheet; Index : Positive) return Boolean is
      (Sheet.Data.Written (Index).Important);
 
@@ -8528,7 +8523,12 @@ package body Adi.CSS_Parser is
 
    function Declaration_Rules
      (Name, Value : String;
-      Quirks      : Boolean := False) return Style_Rules
+      Quirks      : Boolean := False) return Style_Rules is
+     (Rules_Of (Declaration_Slots (Name, Value, Quirks)));
+
+   function Declaration_Slots
+     (Name, Value : String;
+      Quirks      : Boolean := False) return Rule_Slots
    is
       Slots         : Rule_Slots;
       Was_Document  : constant Boolean := Document_Sheet;
@@ -8542,14 +8542,14 @@ package body Adi.CSS_Parser is
       Document_Sheet := Was_Document;
       Reporting := Was_Reporting;
       Quirks_Mode := Was_Quirks;
-      return Rules_Of (Slots);
+      return Slots;
    exception
       when others =>
          Document_Sheet := Was_Document;
          Reporting := Was_Reporting;
          Quirks_Mode := Was_Quirks;
          raise;
-   end Declaration_Rules;
+   end Declaration_Slots;
 
    function Accepts (Name, Value : String) return Boolean is
       P  : constant String := Lower (Trimmed (Name));

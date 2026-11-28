@@ -840,6 +840,111 @@ procedure Parser_Slots_Test is
       end loop;
    end Test_Resolve_Reads_The_Slots;
 
+   --  Merge_Into and Inherit_Into, held to what a merge and an
+   --  inheritance pass mean key by key rather than to another
+   --  implementation: over lists from every declaration the parser
+   --  reads, a currentcolor and a bolder among them, taken pairwise.
+   procedure Test_In_Place_Folds is
+      type List_Array is array (Positive range <>) of Rule_Slots;
+
+      function Lists return List_Array is
+         Result : List_Array (1 .. Vocabulary'Length + 3);
+         N      : Natural := 0;
+      begin
+         for E of Vocabulary loop
+            N := N + 1;
+            Result (N) := Document_Slots_For (".k { " & To_String (E.Decl) & "; }", "k");
+         end loop;
+         Result (N + 1) := Document_Slots_For
+           (".k { color: currentcolor; font-weight: bolder; cursor: wait; }", "k");
+         Result (N + 2) := Document_Slots_For
+           (".k { color: red; font-weight: 300; padding-top: initial; }", "k");
+         Result (N + 3) := Document_Slots_For (Whole_Vocabulary & " }", "every");
+         return Result;
+      end Lists;
+
+      All_Lists : constant List_Array := Lists;
+
+      --  Keys in order, each once.
+      function Ordered (L : Rule_Slots) return Boolean is
+        (for all I in 2 .. Slot_Count (L) =>
+           Slot_Property (L, I - 1) < Slot_Property (L, I)
+           or else (Slot_Property (L, I - 1) = Slot_Property (L, I)
+                    and then Slot_Part_Of (L, I - 1) < Slot_Part_Of (L, I)));
+
+      function Names (L : Rule_Slots; P : CSS_Property; Part : Slot_Part) return Boolean is
+        (State_Of (L, P, Part) /= Absent);
+
+      function Same_Key_Value
+        (A : Rule_Slots; B : Rule_Slots; P : CSS_Property; Part : Slot_Part) return Boolean is
+        (State_Of (A, P, Part) = State_Of (B, P, Part)
+         and then Value_Of (A, P, Part) = Value_Of (B, P, Part));
+
+      Merges, Passes : Natural := 0;
+      Merge_Ok, Inherit_Ok : Boolean := True;
+   begin
+      Section ("in-place merge and inheritance, key by key");
+
+      for A of All_Lists loop
+         for B of All_Lists loop
+            declare
+               M : Rule_Slots := A;
+               H : Rule_Slots := B;
+            begin
+               Merge_Into (M, B);
+               Merges := Merges + 1;
+               Merge_Ok := Merge_Ok and then Ordered (M) and then M = Merge (A, B);
+               for P in CSS_Property loop
+                  for Part in Slot_Part loop
+                     Merge_Ok := Merge_Ok
+                       and then Names (M, P, Part) = (Names (A, P, Part) or else Names (B, P, Part))
+                       and then (if Names (B, P, Part) then Same_Key_Value (M, B, P, Part)
+                                 elsif Names (A, P, Part) then Same_Key_Value (M, A, P, Part));
+                  end loop;
+               end loop;
+
+               --  B inheriting from A.
+               Inherit_Into (H, A);
+               Passes := Passes + 1;
+               Inherit_Ok := Inherit_Ok and then Ordered (H) and then H = Inherit_From (A, B);
+               for P in CSS_Property loop
+                  for Part in Slot_Part loop
+                     declare
+                        Child_Current : constant Boolean :=
+                          P = Prop_Color and then State_Of (B, P, Part) = Valued
+                          and then Color_Of (Value_Of (B, P, Part)) = C (Current_Color);
+                        Stepped : constant Boolean :=
+                          P = Prop_Font_Weight and then State_Of (B, P, Part) = Valued
+                          and then State_Of (A, P, Part) = Valued;
+                     begin
+                        Inherit_Ok := Inherit_Ok
+                          and then Names (H, P, Part)
+                                     = (Names (B, P, Part)
+                                        or else (Inheritable_Properties (P) and then Names (A, P, Part)))
+                          and then
+                            (if Names (B, P, Part) and then Names (A, P, Part) and then Child_Current
+                             then Same_Key_Value (H, A, P, Part)
+                             elsif Stepped
+                             then Font_Weight_Of (Value_Of (H, P, Part))
+                                    = Computed_Weight (Font_Weight_Of (Value_Of (B, P, Part)),
+                                                       Computed_Weight (Font_Weight_Of (Value_Of (A, P, Part)),
+                                                                        Default_Font_Weight))
+                             elsif Names (B, P, Part) then Same_Key_Value (H, B, P, Part)
+                             elsif Names (H, P, Part) then Same_Key_Value (H, A, P, Part));
+                     end;
+                  end loop;
+               end loop;
+            end;
+         end loop;
+      end loop;
+
+      Assert (Merge_Ok, "Merge_Into keeps every key either names, the override's value"
+              & " winning, in order, over" & Merges'Image & " pairs");
+      Assert (Inherit_Ok, "Inherit_Into adds the parent's inheritable keys the child"
+              & " lacks, currentcolor taking the parent's colour and bolder or lighter"
+              & " stepping from its weight, over" & Passes'Image & " pairs");
+   end Test_In_Place_Folds;
+
 begin
    Start_Suite ("Parser Slots Test");
 
@@ -855,6 +960,7 @@ begin
    Test_Initial_Names_The_Same_Keys;
    Test_Initial_Loses_No_Key;
    Test_Resolve_Reads_The_Slots;
+   Test_In_Place_Folds;
 
    Finish;
 end Parser_Slots_Test;

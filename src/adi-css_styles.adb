@@ -4067,6 +4067,25 @@ package body Adi.CSS_Styles is
       end return;
    end Resolve;
 
+   procedure Intern_Lines (L : Rule_Slots) is
+      Lines : Grid_Line_Set := Unnamed_Lines;
+      Named : Boolean := False;
+      Id    : Grid_Lines_Id with Unreferenced;
+   begin
+      for I in 1 .. L.Count loop
+         if L.Items (I).Prop = Prop_Grid_Area then
+            Lines (Grid_Line_Edge'Val (Natural (L.Items (I).Part))) :=
+              (case L.Items (I).Op is
+                  when Set_Value   => (Line_Named, Grid_Line_Of (L.Items (I).Val)),
+                  when Clear_Value => (State => Line_Cleared, others => <>));
+            Named := True;
+         end if;
+      end loop;
+      if Named then
+         Id := Grid_Lines (Lines);
+      end if;
+   end Intern_Lines;
+
    function Is_Current (C : Color_Value) return Boolean is
      (C.Kind = Named and then C.Name = Current_Color);
 
@@ -4532,116 +4551,184 @@ package body Adi.CSS_Styles is
    --  Merging and inheriting: two ordered lists, one walk
    ---------------------------------------------------------------------
 
-   function Merge_Lists (Base, Override : Slot_List) return Rule_Slots is
-      L : Rule_Slots;
-      I : Natural := Base'First;
-      J : Natural := Override'First;
-
-      procedure Take (E : Prop_Slot);
-      procedure Take (E : Prop_Slot) is
-      begin
-         L.Count := L.Count + 1;
-         L.Items (L.Count) := E;
-      end Take;
+   --  Override's slots merged into L where L stands: the union's size
+   --  first, then both lists walked from their last slot, each slot
+   --  written at its place in the union. A slot is never written below
+   --  one of L's not yet read, so no second list is needed.
+   procedure Merge_Slots (L : in out Rule_Slots; Over : Slot_List) is
+      Union : Natural := 0;
    begin
-      while I <= Base'Last and then J <= Override'Last loop
-         if Precedes (Base (I), Override (J)) then
-            Take (Base (I));
-            I := I + 1;
-         elsif Precedes (Override (J), Base (I)) then
-            Take (Override (J));
-            J := J + 1;
-         else
-            Take (Override (J));
-            I := I + 1;
-            J := J + 1;
-         end if;
-      end loop;
+      if Over'Length = 0 then
+         return;
+      end if;
 
-      while I <= Base'Last loop
-         Take (Base (I));
-         I := I + 1;
-      end loop;
+      declare
+         I : Positive := 1;
+         J : Positive := Over'First;
+      begin
+         while I <= L.Count and then J <= Over'Last loop
+            if Precedes (L.Items (I), Over (J)) then
+               I := I + 1;
+            elsif Precedes (Over (J), L.Items (I)) then
+               J := J + 1;
+            else
+               I := I + 1;
+               J := J + 1;
+            end if;
+            Union := Union + 1;
+         end loop;
+         Union := Union + (L.Count - I + 1) + (Over'Last - J + 1);
+      end;
 
-      while J <= Override'Last loop
-         Take (Override (J));
-         J := J + 1;
-      end loop;
+      declare
+         K : Natural := Union;
+         I : Natural := L.Count;
+         J : Natural := Over'Last;
+      begin
+         while J >= Over'First loop
+            if I >= 1 and then Precedes (Over (J), L.Items (I)) then
+               L.Items (K) := L.Items (I);
+               I := I - 1;
+            elsif I >= 1 and then not Precedes (L.Items (I), Over (J)) then
+               L.Items (K) := Over (J);
+               I := I - 1;
+               J := J - 1;
+            else
+               L.Items (K) := Over (J);
+               J := J - 1;
+            end if;
+            K := K - 1;
+         end loop;
+      end;
+      L.Count := Union;
+   end Merge_Slots;
 
-      return L;
-   end Merge_Lists;
+   procedure Merge_Into (L : in out Rule_Slots; Override : Rule_Slots) is
+   begin
+      Merge_Slots (L, Override.Items (1 .. Override.Count));
+   end Merge_Into;
 
    function Merge (Base, Override : Rule_Slots) return Rule_Slots is
-     (Merge_Lists (Base.Items (1 .. Base.Count),
-                   Override.Items (1 .. Override.Count)));
+   begin
+      return L : Rule_Slots := Base do
+         Merge_Slots (L, Override.Items (1 .. Override.Count));
+      end return;
+   end Merge;
+
+   --  Parent's slot under a key Child names too, where Child names it
+   --  as inheriting it: color: currentcolor is inherit. Or Child's own,
+   --  with a bolder or lighter weight stepped from Parent's.
+   function Inherited
+     (Parent, Child : Prop_Slot) return Prop_Slot is
+     (if Child.Prop = Prop_Color
+        and then Child.Op = Set_Value
+        and then Color_Of (Child.Val) = C (Current_Color)
+      then Parent
+      elsif Child.Prop = Prop_Font_Weight
+        and then Child.Op = Set_Value
+        and then Parent.Op = Set_Value
+      then (Child with delta
+              Val => Intern (Computed_Weight
+                               (Font_Weight_Of (Child.Val),
+                                Computed_Weight (Font_Weight_Of (Parent.Val),
+                                                 Default_Font_Weight))))
+      else Child);
+
+   --  Parent's inheritable slots merged under L's, in place, as
+   --  Merge_Slots merges: the result's size first, then from the end.
+   procedure Inherit_Slots (L : in out Rule_Slots; Parent : Slot_List) is
+      Union : Natural := L.Count;
+   begin
+      declare
+         I : Positive := 1;
+         J : Positive := Parent'First;
+      begin
+         while J <= Parent'Last loop
+            if I > L.Count or else Precedes (Parent (J), L.Items (I)) then
+               if Inheritable_Properties (Parent (J).Prop) then
+                  Union := Union + 1;
+               end if;
+               J := J + 1;
+            elsif Precedes (L.Items (I), Parent (J)) then
+               I := I + 1;
+            else
+               I := I + 1;
+               J := J + 1;
+            end if;
+         end loop;
+      end;
+
+      declare
+         K : Natural := Union;
+         I : Natural := L.Count;
+         J : Natural := Parent'Last;
+      begin
+         while J >= Parent'First loop
+            if I >= 1 and then Precedes (Parent (J), L.Items (I)) then
+               L.Items (K) := L.Items (I);
+               I := I - 1;
+               K := K - 1;
+            elsif I >= 1 and then not Precedes (L.Items (I), Parent (J)) then
+               L.Items (K) := Inherited (Parent (J), L.Items (I));
+               I := I - 1;
+               J := J - 1;
+               K := K - 1;
+            else
+               if Inheritable_Properties (Parent (J).Prop) then
+                  L.Items (K) := Parent (J);
+                  K := K - 1;
+               end if;
+               J := J - 1;
+            end if;
+         end loop;
+      end;
+      L.Count := Union;
+   end Inherit_Slots;
+
+   procedure Inherit_Into (L : in out Rule_Slots; Parent : Rule_Slots) is
+   begin
+      Inherit_Slots (L, Parent.Items (1 .. Parent.Count));
+   end Inherit_Into;
 
    function Inherit_From (Parent, Child : Rule_Slots) return Rule_Slots is
-      L : Rule_Slots;
-      I : Natural := 1;
-      J : Natural := 1;
-
-      procedure Take (E : Prop_Slot);
-      procedure Take_Inherited (E : Prop_Slot);
-
-      procedure Take (E : Prop_Slot) is
-      begin
-         L.Count := L.Count + 1;
-         L.Items (L.Count) := E;
-      end Take;
-
-      procedure Take_Inherited (E : Prop_Slot) is
-      begin
-         if Inheritable_Properties (E.Prop) then
-            Take (E);
-         end if;
-      end Take_Inherited;
    begin
-      while I <= Parent.Count and then J <= Child.Count loop
-         if Precedes (Parent.Items (I), Child.Items (J)) then
-            Take_Inherited (Parent.Items (I));
-            I := I + 1;
-         elsif Precedes (Child.Items (J), Parent.Items (I)) then
-            Take (Child.Items (J));
-            J := J + 1;
-         elsif Child.Items (J).Prop = Prop_Color
-           and then Child.Items (J).Op = Set_Value
-           and then Color_Of (Child.Items (J).Val) = C (Current_Color)
-         then
-            --  color: currentcolor is inherit.
-            Take (Parent.Items (I));
-            I := I + 1;
-            J := J + 1;
-         elsif Child.Items (J).Prop = Prop_Font_Weight
-           and then Child.Items (J).Op = Set_Value
-           and then Parent.Items (I).Op = Set_Value
-         then
-            --  bolder and lighter step from the weight inherited.
-            Take ((Child.Items (J) with delta
-                     Val => Intern (Computed_Weight
-                                      (Font_Weight_Of (Child.Items (J).Val),
-                                       Computed_Weight (Font_Weight_Of (Parent.Items (I).Val),
-                                                        Default_Font_Weight)))));
-            I := I + 1;
-            J := J + 1;
-         else
-            Take (Child.Items (J));
-            I := I + 1;
-            J := J + 1;
+      return L : Rule_Slots := Child do
+         Inherit_Slots (L, Parent.Items (1 .. Parent.Count));
+      end return;
+   end Inherit_From;
+
+   --  The slot under one key, 0 for none.
+   function Find (L : Slot_List; P : CSS_Property; Part : Slot_Part) return Natural is
+   begin
+      for I in L'Range loop
+         if L (I).Prop = P and then L (I).Part = Part then
+            return I;
+         elsif L (I).Prop > P then
+            return 0;
          end if;
       end loop;
+      return 0;
+   end Find;
 
-      while I <= Parent.Count loop
-         Take_Inherited (Parent.Items (I));
-         I := I + 1;
-      end loop;
+   function State_Of
+     (L : Rule_Slots; P : CSS_Property; Part : Slot_Part := First_Part)
+      return Slot_State
+   is
+      I : constant Natural := Find (L.Items (1 .. L.Count), P, Part);
+   begin
+      return (if I = 0 then Absent
+              elsif L.Items (I).Op = Clear_Value then Cleared
+              else Valued);
+   end State_Of;
 
-      while J <= Child.Count loop
-         Take (Child.Items (J));
-         J := J + 1;
-      end loop;
-
-      return L;
-   end Inherit_From;
+   function Value_Of
+     (L : Rule_Slots; P : CSS_Property; Part : Slot_Part := First_Part)
+      return Value_Ref
+   is
+      I : constant Natural := Find (L.Items (1 .. L.Count), P, Part);
+   begin
+      return (if I = 0 then No_Value_Ref else L.Items (I).Val);
+   end Value_Of;
 
    function Set_Properties (L : Rule_Slots) return CSS_Property_Set is
       Named : CSS_Property_Set := [others => False];
@@ -4732,7 +4819,16 @@ package body Adi.CSS_Styles is
 
    function Merge (Base : Rule_Slots; Override : Rules_Handle)
      return Rule_Slots is
-     (Merge_Lists (Base.Items (1 .. Base.Count), Slot_Ref (Override).all));
+   begin
+      return L : Rule_Slots := Base do
+         Merge_Slots (L, Slot_Ref (Override).all);
+      end return;
+   end Merge;
+
+   procedure Merge_Into (L : in out Rule_Slots; Override : Rules_Handle) is
+   begin
+      Merge_Slots (L, Slot_Ref (Override).all);
+   end Merge_Into;
 
    function Rules_Of (H : Rules_Handle) return Style_Rules is
      (Materialise (Slot_Ref (H).all));

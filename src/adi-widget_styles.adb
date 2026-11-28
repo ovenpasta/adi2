@@ -441,8 +441,7 @@ package body Adi.Widget_Styles is
                         Active_Part,
                         Assigned)
             then
-               Result :=
-                 Merge (Result, Prepared.Rules (Rule_Slot).Style);
+               Merge_Into (Result, Prepared.Rules (Rule_Slot).Style);
             end if;
          end;
       end loop;

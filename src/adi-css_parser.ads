@@ -77,6 +77,12 @@ package Adi.CSS_Parser is
      (Name, Value : String;
       Quirks      : Boolean := False) return Adi.CSS_Styles.Style_Rules;
 
+   --  The same as the slots the parse fills, which a runtime caller
+   --  folds without building the record.
+   function Declaration_Slots
+     (Name, Value : String;
+      Quirks      : Boolean := False) return Adi.CSS_Styles.Rule_Slots;
+
    --  Whether a document's rule keeps Name: Value: a custom property;
    --  a property in the parser's table with a value naming a var()
    --  (read where it applies), or with a value the parser takes, a
@@ -278,6 +284,10 @@ package Adi.CSS_Parser is
      with Pre => Index <= Written_Count (Sheet);
    function Written_Rules (Sheet : Rule_Sheet; Index : Positive)
      return Adi.CSS_Styles.Style_Rules
+     with Pre => Index <= Written_Count (Sheet);
+   --  The same as slots.
+   function Written_Slots (Sheet : Rule_Sheet; Index : Positive)
+     return Adi.CSS_Styles.Rule_Slots
      with Pre => Index <= Written_Count (Sheet);
    --  Whether the rule holds a block's !important declarations, which
    --  follow the rest of its block as a rule of their own.

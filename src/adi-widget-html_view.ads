@@ -675,7 +675,7 @@ private
    --  A declaration naming a var(), by its name and resolved value.
    package Declaration_Rule_Maps is new Ada.Containers.Indefinite_Hashed_Maps
      (Key_Type        => String,
-      Element_Type    => Adi.CSS_Styles.Style_Rules,
+      Element_Type    => Adi.CSS_Styles.Rule_Slots,
       Hash            => Ada.Strings.Hash,
       Equivalent_Keys => "=",
       "="             => Adi.CSS_Styles."=");

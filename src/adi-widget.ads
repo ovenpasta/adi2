@@ -566,6 +566,14 @@ package Adi.Widget is
    procedure On_Focus_Lost (W : in out Widget) is null;
    procedure On_Focus_Lost (H : Widget_Handle);
 
+   --  Called once, after the widget is registered and its library type
+   --  has set its defaults: flags, owned sub-widgets, bindings.  A type
+   --  defined through Adi.Widget.Extension overrides it for its own
+   --  setup.  A constructor's parameters (Text, Checked, ...) are
+   --  applied after it.  The widget is pinned for the call; if it
+   --  raises, the widget is destroyed and the exception propagates.
+   procedure On_Created (W : in out Widget) is null;
+
    --  Called just before a widget is destroyed (Request_Destroy).
    --  Override to clean up external references (e.g. global binding tables).
    --  Children are still intact when this is called.
@@ -878,8 +886,31 @@ private
    --  pins.
    function Resolve_Handle (H : Widget_Handle) return Widget_Access;
 
-   --  Register a freshly allocated widget in the global store.
-   --  Called from each widget's Create function.
+   ---------------------------------------------------------------------------
+   --  Construction levels
+   --
+   --  A library widget type adds to its parent's construction through
+   --  one setup procedure, registered against its tag by instantiating
+   --  Setup_Level in its package body (in the generic body for a generic
+   --  widget, so every instance registers its own type).  Registration
+   --  runs every level from Widget's down to the widget's own type, then
+   --  On_Created.  A level runs once, after the widget is registered, so
+   --  it has a handle.  Private to the library: a type defined outside it
+   --  gets every library level and uses On_Created for its own setup.
+   ---------------------------------------------------------------------------
+
+   generic
+      type Level is new Widget with private;
+      with procedure Setup (W : in out Level);
+   package Setup_Level is
+   end Setup_Level;
+
+   --  Register a freshly allocated widget in the global store, run its
+   --  construction levels and On_Created with it pinned, and give back
+   --  its handle.  Called from each widget's Create function, before it
+   --  applies its parameters.  Obj is released when registration fails;
+   --  a widget whose construction raises is destroyed before the
+   --  exception propagates.
    procedure Register_Widget (Obj : not null Widget_Access);
 
    ---------------------------------------------------------------------------
@@ -1057,6 +1088,12 @@ private
    type Widget_Handle is record
       Id : Widget_Stores.Object_Id := Widget_Stores.Null_Id;
    end record;
+
+   --  Register_Widget, answering the widget's Id.  Obj may be gone by
+   --  the time this returns, if On_Created destroyed it.
+   procedure Register_Widget
+     (Obj : not null Widget_Access;
+      Id  : out Widget_Stores.Object_Id);
 
    Null_Handle : constant Widget_Handle := (Id => Widget_Stores.Null_Id);
 

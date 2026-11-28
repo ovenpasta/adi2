@@ -46,6 +46,13 @@ package Adi.Widget.Text_Context_Menu is
      (Target : Adi.Widget.Widget_Handle;
       Menu   : Adi.Widget.Context_Menu.Menu_Handle);
 
+   --  Show the menu bound to Target at X, Y, as a context-menu request
+   --  on Target does; nothing when none is bound.  For the widget that
+   --  binds its menu while answering that request.
+   procedure Answer_Request
+     (Target : Adi.Widget.Widget_Handle;
+      X, Y   : Pixel_Type);
+
    --  Remove binding entries for a given menu (call before destroying it).
    procedure Unbind_Menu
      (Menu : Adi.Widget.Context_Menu.Menu_Handle);

@@ -9,6 +9,10 @@ with Adi.SDL.Events;
 
 package Adi.Widget.Button is
 
+   --  The body registers this type's construction level, which must
+   --  be in place before anything elaborated later makes one.
+   pragma Elaborate_Body;
+
    ---------------------------------------------------------------------------
    --  Button Widget - Clickable button with optional toggle behavior
    --

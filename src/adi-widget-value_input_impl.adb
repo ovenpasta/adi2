@@ -91,15 +91,10 @@ package body Adi.Widget.Value_Input_Impl is
    is
       Result : constant Value_Input_Widget_Access := new Value_Input_Widget;
    begin
-      Set_Flag (Result.all, Visible, True);
-      Set_Flag (Result.all, Clickable, True);
-      Set_Flag (Result.all, Focusable, True);
+      --  Plain values first, so construction shows them in the text
       Result.Min_Value := Min;
       Result.Max_Value := Max;
       Result.Num_Value := Clamp (Value, Min, Max);
-      Result.Updating_Text := True;
-      Set_Text (Result.all, Image (Result.Num_Value));
-      Result.Updating_Text := False;
       declare
          P : constant access Widget'Class := Result.all'Unchecked_Access;
       begin
@@ -107,6 +102,20 @@ package body Adi.Widget.Value_Input_Impl is
       end;
       return Result;
    end Create;
+
+   ---------------
+   -- Construct --
+   ---------------
+
+   procedure Construct (W : in out Value_Input_Widget) is
+   begin
+      W.Updating_Text := True;
+      Set_Text (W, Image (W.Num_Value));
+      W.Updating_Text := False;
+   end Construct;
+
+   package Construction is new Setup_Level (Value_Input_Widget, Construct);
+   pragma Unreferenced (Construction);
 
    function Create_Handle
      (Min   : Value_Type;

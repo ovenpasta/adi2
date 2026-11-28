@@ -107,6 +107,19 @@ package body Adi.Widget.Combo_Box is
                         Owner      => Owner));
    end Register_Binding;
 
+   ---------------
+   -- Construct --
+   ---------------
+
+   procedure Construct (W : in out Dismiss_Layer_Widget) is
+   begin
+      Set_Flag (W, Clickable, True);
+   end Construct;
+
+   package Dismiss_Construction is
+     new Setup_Level (Dismiss_Layer_Widget, Construct);
+   pragma Unreferenced (Dismiss_Construction);
+
    overriding procedure Build_Items (W : in out Dismiss_Layer_Widget) is
       pragma Unreferenced (W);
    begin
@@ -283,30 +296,54 @@ package body Adi.Widget.Combo_Box is
       Close_Dropdown (Owner.all);
    end On_Popup_Item_Clicked;
 
-   function Create_Handle return Combo_Box_Handle is
-      Result  : constant Combo_Box_Widget_Access := new Combo_Box_Widget;
-      Dismiss : constant Dismiss_Layer_Widget_Access := new Dismiss_Layer_Widget;
-      PH      : constant Popup_Lists.List_Box_Handle := Popup_Lists.Create_Handle;
-   begin
-      Set_Flag (Result.all, Visible, True);
-      Set_Flag (Result.all, Clickable, True);
-      Set_Flag (Result.all, Focusable, True);
+   ---------------
+   -- Construct --
+   ---------------
 
-      Result.Popup := PH;
-      Popup_Lists.Set_Selection_Mode (PH, Popup_Lists.Single_Selection);
-      Set_Flag (+PH, Focusable, False);
-      Popup_Lists.Connect_Item_Clicked (PH, On_Popup_Item_Clicked'Access);
+   --  Each owned widget is reachable from On_Destroy as soon as it
+   --  exists, so a step that raises leaves nothing behind: the popup
+   --  through W.Popup, the dismiss layer through its binding.
+   procedure Construct (W : in out Combo_Box_Widget) is
+      Self : constant Combo_Box_Widget_Access := W'Unchecked_Access;
+   begin
+      Set_Flag (W, Clickable, True);
+      Set_Flag (W, Focusable, True);
+
+      W.Popup := Popup_Lists.Create_Handle;
+      Popup_Lists.Set_Selection_Mode (W.Popup, Popup_Lists.Single_Selection);
+      Set_Flag (+W.Popup, Focusable, False);
+      Popup_Lists.Connect_Item_Clicked (W.Popup, On_Popup_Item_Clicked'Access);
 
       if not Default_Dropdown_Styles.Is_Empty then
-         Popup_Lists.Set_Part_Styles (PH, Default_Dropdown_Styles.Element);
+         Popup_Lists.Set_Part_Styles
+           (W.Popup, Default_Dropdown_Styles.Element);
       end if;
 
-      Set_Flag (Dismiss.all, Visible, True);
-      Set_Flag (Dismiss.all, Clickable, True);
-      Set_Flag (Dismiss.all, Focusable, False);
-      Register_Widget (Widget_Access (Dismiss));
-      Register_Binding (PH, Dismiss, Result);
+      declare
+         Dismiss : constant Dismiss_Layer_Widget_Access :=
+           new Dismiss_Layer_Widget;
+      begin
+         Register_Widget (Widget_Access (Dismiss));
+         begin
+            Register_Binding (W.Popup, Dismiss, Self);
+         exception
+            when others =>
+               declare
+                  DH : Widget_Handle := Get_Handle (Widget'Class (Dismiss.all));
+               begin
+                  Destroy (DH);
+               end;
+               raise;
+         end;
+      end;
+   end Construct;
 
+   package Construction is new Setup_Level (Combo_Box_Widget, Construct);
+   pragma Unreferenced (Construction);
+
+   function Create_Handle return Combo_Box_Handle is
+      Result : constant Combo_Box_Widget_Access := new Combo_Box_Widget;
+   begin
       Register_Widget (Widget_Access (Result));
       return (Id => Get_Handle (Result.all).Id);
    end Create_Handle;
@@ -1125,6 +1162,15 @@ package body Adi.Widget.Combo_Box is
             exit;
          end if;
       end loop;
+
+      --  A construction that failed before binding the popup
+      if Popup_Lists.Is_Valid (W.Popup) then
+         declare
+            PH : Widget_Handle := +W.Popup;
+         begin
+            Destroy (PH);
+         end;
+      end if;
 
       Adi.Image.Release (W.Own_Arrow_Down);
       Adi.Image.Release (W.Own_Arrow_Up);

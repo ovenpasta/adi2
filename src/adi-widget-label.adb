@@ -17,11 +17,10 @@ package body Adi.Widget.Label is
    function Create (Text : String := "") return Label_Widget_Access is
       Result : constant Label_Widget_Access := new Label_Widget;
    begin
-      Result.Flags := [Visible => True, others => False];
+      Register_Widget (Widget_Access (Result));
       if Text /= "" then
          Result.Text := To_Unbounded_String (Text);
       end if;
-      Register_Widget (Widget_Access (Result));
       return Result;
    end Create;
 

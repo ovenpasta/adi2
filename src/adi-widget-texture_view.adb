@@ -88,7 +88,6 @@ package body Adi.Widget.Texture_View is
    function Create return Texture_View_Access is
       Result : constant Texture_View_Access := new Texture_View_Widget;
    begin
-      Result.Flags := [Visible => True, others => False];
       Register_Widget (Widget_Access (Result));
       return Result;
    end Create;

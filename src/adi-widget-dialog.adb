@@ -233,49 +233,60 @@ package body Adi.Widget.Dialog is
    --  Create
    ---------------------------------------------------------------------------
 
-   function Create_Handle return Dialog_Handle is
-      Result : constant Dialog_Widget_Access := new Dialog_Widget;
+   ---------------
+   -- Construct --
+   ---------------
+
+   procedure Construct (W : in out Dialog_Widget) is
    begin
-      Set_Flag (Result.all, Visible, True);
-      Set_Flag (Result.all, Clickable, True);
-      Register_Widget (Widget_Access (Result));
+      Set_Flag (W, Clickable, True);
+
+      --  Each owned widget joins the dialog's tree as soon as it exists,
+      --  so destroying the dialog reaches it whatever step raises.
 
       --  Content panel: an unstyled box, stacking title, message and
-      --  buttons in block flow until the application styles it.
-      Result.Content_Panel := Adi.Widget.Box.Create_Handle;
+      --  buttons in block flow until the application styles it.  It is
+      --  part of the dialog tree so overlay rendering traverses and
+      --  draws title/message/buttons above the backdrop.
+      W.Content_Panel := Adi.Widget.Box.Create_Handle;
+      Add_Child (Get_Handle (W), +W.Content_Panel);
 
-      Result.Title_Label := Adi.Widget.Label.Create_Handle ("");
-      Add_Child (+Result.Content_Panel, +Result.Title_Label);
+      W.Title_Label := Adi.Widget.Label.Create_Handle ("");
+      Add_Child (+W.Content_Panel, +W.Title_Label);
 
-      Result.Message_Label := Adi.Widget.Label.Create_Handle ("");
-      Add_Child (+Result.Content_Panel, +Result.Message_Label);
+      W.Message_Label := Adi.Widget.Label.Create_Handle ("");
+      Add_Child (+W.Content_Panel, +W.Message_Label);
 
       --  Button row: an unstyled box; a row needs `display: flex` from
       --  the application's stylesheet.
-      Result.Button_Row := Adi.Widget.Box.Create_Handle;
-      Add_Child (+Result.Content_Panel, +Result.Button_Row);
-
-      --  Content panel must be part of the dialog tree so overlay rendering
-      --  traverses and draws title/message/buttons above the backdrop.
-      Add_Child (Get_Handle (Result.all), +Result.Content_Panel);
+      W.Button_Row := Adi.Widget.Box.Create_Handle;
+      Add_Child (+W.Content_Panel, +W.Button_Row);
 
       if not Default_Panel_Styles.Is_Empty then
-         Set_Part_Styles (+Result.Content_Panel, Default_Panel_Styles.Element);
+         Set_Part_Styles (+W.Content_Panel, Default_Panel_Styles.Element);
       end if;
       if not Default_Title_Styles.Is_Empty then
-         Set_Part_Styles (+Result.Title_Label, Default_Title_Styles.Element);
+         Set_Part_Styles (+W.Title_Label, Default_Title_Styles.Element);
       end if;
       if not Default_Message_Styles.Is_Empty then
-         Set_Part_Styles (+Result.Message_Label, Default_Message_Styles.Element);
+         Set_Part_Styles (+W.Message_Label, Default_Message_Styles.Element);
       end if;
       if not Default_Button_Row_Styles.Is_Empty then
-         Set_Part_Styles (+Result.Button_Row, Default_Button_Row_Styles.Element);
+         Set_Part_Styles (+W.Button_Row, Default_Button_Row_Styles.Element);
       end if;
       if not Default_Button_Styles.Is_Empty then
-         Result.Button_Styles := Default_Button_Styles.Element;
-         Result.Has_Button_Styles := True;
+         W.Button_Styles := Default_Button_Styles.Element;
+         W.Has_Button_Styles := True;
       end if;
+   end Construct;
 
+   package Construction is new Setup_Level (Dialog_Widget, Construct);
+   pragma Unreferenced (Construction);
+
+   function Create_Handle return Dialog_Handle is
+      Result : constant Dialog_Widget_Access := new Dialog_Widget;
+   begin
+      Register_Widget (Widget_Access (Result));
       return (Id => Get_Handle (Result.all).Id);
    end Create_Handle;
 
@@ -419,13 +430,10 @@ package body Adi.Widget.Dialog is
       Btn : constant Dialog_Button_Widget_Access := new Dialog_Button_Widget;
       Btn_H : Widget_Handle;
    begin
-      Set_Flag (Btn.all, Visible, True);
-      Set_Flag (Btn.all, Clickable, True);
-      Set_Flag (Btn.all, Focusable, True);
+      Register_Widget (Widget_Access (Btn));
       Adi.Widget.Label.Set_Text
         (Adi.Widget.Label.Label_Widget (Btn.all), Text);
       Connect_Clicked (Btn.all, On_Button_Clicked'Access);
-      Register_Widget (Widget_Access (Btn));
       Btn_H := Get_Handle (Btn.all);
 
       Register_Button_Binding (Btn_H, Get_Handle (W));

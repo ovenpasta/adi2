@@ -11,7 +11,6 @@ package body Adi.Widget.RLottie is
    function Create return RLottie_Widget_Access is
       Result : constant RLottie_Widget_Access := new RLottie_Widget;
    begin
-      Result.Flags := [Visible => True, others => False];
       Register_Widget (Widget_Access (Result));
       return Result;
    end Create;

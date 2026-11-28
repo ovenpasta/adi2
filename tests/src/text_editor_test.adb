@@ -263,6 +263,37 @@ procedure Text_Editor_Test is
       New_Line;
    end Test_Context_Menu_Disabled_State;
 
+   Undo_Changes : Natural := 0;
+
+   procedure Count_Undo_Change (W : Widget_Handle; Text : String) is
+      pragma Unreferenced (W, Text);
+   begin
+      Undo_Changes := Undo_Changes + 1;
+   end Count_Undo_Change;
+
+   procedure Test_Create_History is
+      With_Text : constant Text_Editor_Handle := Create_Handle ("foo");
+      Empty     : constant Text_Editor_Handle := Create_Handle ("");
+   begin
+      Put_Line ("Test: the history Create_Handle leaves");
+      Connect_Changed (With_Text, Count_Undo_Change'Unrestricted_Access);
+      Undo_Changes := 0;
+      On_Key_Down (+With_Text, SDL_SCANCODE_Z, SDL_KMOD_CTRL, False);
+      Test_Support.Assert (Get_Text (With_Text) = "" and then Undo_Changes = 1,
+              "one undo takes the initial text back to empty");
+      On_Key_Down (+With_Text, SDL_SCANCODE_Z, SDL_KMOD_CTRL, False);
+      Test_Support.Assert (Undo_Changes = 1,
+              "and there is nothing before it");
+
+      --  Create_Handle ("") clears the buffer, which is one step
+      Connect_Changed (Empty, Count_Undo_Change'Unrestricted_Access);
+      Undo_Changes := 0;
+      On_Key_Down (+Empty, SDL_SCANCODE_Z, SDL_KMOD_CTRL, False);
+      On_Key_Down (+Empty, SDL_SCANCODE_Z, SDL_KMOD_CTRL, False);
+      Test_Support.Assert (Get_Text (Empty) = "" and then Undo_Changes = 1,
+              "an empty editor has the one step its clear made");
+   end Test_Create_History;
+
 begin
    Put_Line ("Text editor test");
    Put_Line ("");
@@ -278,6 +309,7 @@ begin
    Test_Read_Only_Blocks_Editing_Keys;
    Test_Read_Only_Allows_Navigation;
    Test_Context_Menu_Disabled_State;
+   Test_Create_History;
 
    Test_Support.Finish;
 end Text_Editor_Test;

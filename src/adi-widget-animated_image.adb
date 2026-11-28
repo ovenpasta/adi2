@@ -12,7 +12,6 @@ package body Adi.Widget.Animated_Image is
    function Create return Animated_Image_Widget_Access is
       Result : constant Animated_Image_Widget_Access := new Animated_Image_Widget;
    begin
-      Result.Flags := [Visible => True, others => False];
       Register_Widget (Widget_Access (Result));
       return Result;
    end Create;

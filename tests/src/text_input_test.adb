@@ -8,12 +8,15 @@ with Adi.SDL;
 with Adi.Widget; use Adi.Widget;
 with Adi.Widget.Box;
 with Adi.Widget.Label;
+with Adi.Widget.Text_Editor;
 with Adi.Widget.Text_Input; use Adi.Widget.Text_Input;
 with Adi.Window;
 with Adi.SDL.Events; use Adi.SDL.Events;
 with Test_Support;
 
 procedure Text_Input_Test is
+
+   type Widget_Handle_List is array (Positive range <>) of Widget_Handle;
 
    --  U+2022 BULLET as UTF-8 (E2 80 A2). Spelled out so the test source
    --  has no implicit dependency on the production Default_Password_Char.
@@ -131,6 +134,37 @@ procedure Text_Input_Test is
               "Cut may delete only what it managed to copy: deleting"
               & " anyway loses the text with nothing to paste back");
    end Test_Cut_Keeps_Text_When_Clipboard_Refuses;
+
+   Undo_Changes : Natural := 0;
+
+   procedure Count_Undo_Change (W : Widget_Handle; Text : String) is
+      pragma Unreferenced (W, Text);
+   begin
+      Undo_Changes := Undo_Changes + 1;
+   end Count_Undo_Change;
+
+   procedure Test_Create_History is
+      With_Text : constant Text_Input_Handle := Create_Handle ("foo");
+      Empty     : constant Text_Input_Handle := Create_Handle ("");
+   begin
+      Put_Line ("Test: the history Create_Handle leaves");
+      Connect_Changed (With_Text, Count_Undo_Change'Unrestricted_Access);
+      Undo_Changes := 0;
+      On_Key_Down (+With_Text, SDL_SCANCODE_Z, SDL_KMOD_CTRL, False);
+      Test_Support.Assert (Get_Text (With_Text) = "" and then Undo_Changes = 1,
+              "one undo takes the initial text back to empty");
+      On_Key_Down (+With_Text, SDL_SCANCODE_Z, SDL_KMOD_CTRL, False);
+      Test_Support.Assert (Undo_Changes = 1,
+              "and there is nothing before it");
+
+      --  Create_Handle ("") clears the buffer, which is one step
+      Connect_Changed (Empty, Count_Undo_Change'Unrestricted_Access);
+      Undo_Changes := 0;
+      On_Key_Down (+Empty, SDL_SCANCODE_Z, SDL_KMOD_CTRL, False);
+      On_Key_Down (+Empty, SDL_SCANCODE_Z, SDL_KMOD_CTRL, False);
+      Test_Support.Assert (Get_Text (Empty) = "" and then Undo_Changes = 1,
+              "an empty field has the one step its clear made");
+   end Test_Create_History;
 
    procedure Start_SDL is
       Ok : Adi.SDL.C_bool;
@@ -268,6 +302,58 @@ procedure Text_Input_Test is
               "the text input is gone once the dispatch has unwound");
    end Test_Menu_Command_Destroys_Own_Input;
 
+   User_Requests : Natural := 0;
+
+   procedure Count_Request (W : Widget_Handle; X, Y : Pixel_Type) is
+      pragma Unreferenced (W, X, Y);
+   begin
+      User_Requests := User_Requests + 1;
+   end Count_Request;
+
+   --  The menu is built by the first request, and answers it; another
+   --  subscriber hears each request once
+   procedure Test_First_Request_Builds_Menu is
+      Win    : Adi.Window.Window_Handle :=
+        Adi.Window.Create_Window_Handle ("Lazy menu", (320.0, 240.0));
+      Root   : constant Adi.Widget.Box.Box_Handle :=
+        Adi.Widget.Box.Create_Handle;
+      Editor : constant Widget_Handle :=
+        Adi.Widget.Text_Editor."+" (Adi.Widget.Text_Editor.Create_Handle);
+      Input  : constant Widget_Handle := +Create_Handle ("abc");
+      Found  : Widget_Handle;
+   begin
+      Put_Line ("Test: the first context-menu request builds the menu");
+      Add_Child (Adi.Widget.Box.To_Widget_Handle (Root), Editor);
+      Add_Child (Adi.Widget.Box.To_Widget_Handle (Root), Input);
+      Adi.Window.Set_Root (Win, Adi.Widget.Box.To_Widget_Handle (Root));
+      Adi.Window.Render (Win);
+
+      for Target of Widget_Handle_List'(Editor, Input) loop
+         Test_Support.Assert (Has_Context_Menu (Target),
+                 "a text field answers context-menu requests");
+         Connect_Context_Menu (Target, Count_Request'Unrestricted_Access);
+         User_Requests := 0;
+         for Request in 1 .. 2 loop
+            Test_Support.Assert (Bubble_Context_Menu (Target, 10.0, 10.0),
+                    "request" & Request'Image & " is taken");
+            Test_Support.Assert (User_Requests = Request,
+                    "a handler the application connected hears request"
+                    & Request'Image & " once: heard"
+                    & User_Requests'Image);
+            Found := Null_Handle;
+            for I in 1 .. Adi.Window.Overlay_Count (Win) loop
+               Found :=
+                 Find_Row (Adi.Window.Get_Overlay_Handle (Win, I), "Undo");
+               exit when Is_Valid (Found);
+            end loop;
+            Test_Support.Assert (Is_Valid (Found),
+                    "and request" & Request'Image & " shows the menu");
+            Adi.Window.Clear_Overlays (Win);
+         end loop;
+      end loop;
+      Adi.Window.Destroy (Win);
+   end Test_First_Request_Builds_Menu;
+
 begin
    Test_Support.Start_Suite ("Text input test");
    New_Line;
@@ -281,12 +367,14 @@ begin
    Test_Double_Click_Selects_All_In_Password_Mode;
    Test_Cut_Suppressed_In_Password_Mode;
    Test_Cut_Keeps_Text_When_Clipboard_Refuses;
+   Test_Create_History;
 
    --  Order matters: the case above needs a clipboard that refuses, this
    --  one needs a clipboard that works.
    Start_SDL;
    Test_Cut_Works_When_Not_Password;
    Test_Menu_Command_Destroys_Own_Input;
+   Test_First_Request_Builds_Menu;
 
    New_Line;
    Test_Support.Finish;

@@ -7,7 +7,10 @@ pragma Ada_2022;
 with Ada.Numerics.Elementary_Functions; use Ada.Numerics.Elementary_Functions;
 with Ada.Containers; use Ada.Containers;
 with Ada.Containers.Hashed_Maps;
+with Ada.Exceptions;
+with Ada.Tags;
 with Ada.Unchecked_Conversion;
+with Ada.Unchecked_Deallocation;
 with Adi.Layout_Util; use Adi.Layout_Util;
 with Adi.Log;
 with Adi.Clock;
@@ -200,11 +203,152 @@ package body Adi.Widget is
       end if;
    end Destroy_Subtree;
 
-   procedure Register_Widget (Obj : not null Widget_Access) is
-      Id : constant Widget_Stores.Object_Id := Widget_Stores.Register (Obj);
+   ---------------------------------------------------------------------------
+   --  Construction levels
+   ---------------------------------------------------------------------------
+
+   type Setup_Procedure is access procedure (W : in out Widget'Class);
+
+   type Level_Entry is record
+      Tag   : Ada.Tags.Tag;
+      Setup : Setup_Procedure;
+   end record;
+
+   package Level_Vectors is new Ada.Containers.Vectors (Positive, Level_Entry);
+
+   --  One entry per library widget type with a setup of its own; a few
+   --  dozen, so a scan is all a lookup needs.
+   Levels : Level_Vectors.Vector;
+
+   function Find_Level (Tag : Ada.Tags.Tag) return Setup_Procedure is
+      use type Ada.Tags.Tag;
    begin
+      for E of Levels loop
+         if E.Tag = Tag then
+            return E.Setup;
+         end if;
+      end loop;
+      return null;
+   end Find_Level;
+
+   procedure Remove_Level (Tag : Ada.Tags.Tag) is
+      use type Ada.Tags.Tag;
+   begin
+      for I in reverse 1 .. Natural (Levels.Length) loop
+         if Levels (I).Tag = Tag then
+            Levels.Delete (I);
+         end if;
+      end loop;
+   end Remove_Level;
+
+   package body Setup_Level is
+
+      procedure Call (W : in out Widget'Class) is
+      begin
+         Setup (Level (W));
+      end Call;
+
+      --  Registers the level for as long as the instance exists, so an
+      --  instance inside a subprogram leaves no entry behind.
+      type Registration is
+        new Ada.Finalization.Limited_Controlled with null record;
+      overriding procedure Initialize (R : in out Registration);
+      overriding procedure Finalize (R : in out Registration);
+
+      overriding procedure Initialize (R : in out Registration) is
+         pragma Unreferenced (R);
+      begin
+         Remove_Level (Level'Tag);
+         Levels.Append
+           (Level_Entry'(Tag => Level'Tag, Setup => Call'Unrestricted_Access));
+      end Initialize;
+
+      overriding procedure Finalize (R : in out Registration) is
+         pragma Unreferenced (R);
+      begin
+         Remove_Level (Level'Tag);
+      end Finalize;
+
+      The_Registration : Registration;
+      pragma Unreferenced (The_Registration);
+
+   end Setup_Level;
+
+   --  Widget's own level, then each registered one down to W's type
+   procedure Run_Levels (W : in out Widget'Class) is
+      use type Ada.Tags.Tag;
+
+      procedure Run (T : Ada.Tags.Tag) is
+         Setup : Setup_Procedure;
+      begin
+         if T = Widget'Tag or else T = Ada.Tags.No_Tag then
+            W.Flags := Default_Flags;
+            return;
+         end if;
+         Run (Ada.Tags.Parent_Tag (T));
+         Setup := Find_Level (T);
+         if Setup /= null then
+            Setup (W);
+         end if;
+      end Run;
+   begin
+      Run (W'Tag);
+   end Run_Levels;
+
+   procedure Free_Widget is
+     new Ada.Unchecked_Deallocation (Widget'Class, Widget_Access);
+
+   procedure Register_Widget
+     (Obj : not null Widget_Access;
+      Id  : out Widget_Stores.Object_Id)
+   is
+   begin
+      --  Until the store holds it the allocation is the caller's alone
+      begin
+         Id := Widget_Stores.Register (Obj);
+      exception
+         when others =>
+            declare
+               P : Widget_Access := Obj;
+            begin
+               Free_Widget (P);
+            end;
+            raise;
+      end;
       Obj.Store_Index := Natural (Id.Index);
       Obj.Store_Gen   := Natural (Id.Gen);
+
+      --  Pinned, so an On_Created that destroys its widget defers the
+      --  free until construction has unwound
+      Widget_Stores.Pin (Id);
+      begin
+         Run_Levels (Obj.all);
+         On_Created (Obj.all);
+      exception
+         when others =>
+            --  The construction failure is what propagates; one raised
+            --  while tearing the widget down is only logged
+            declare
+               H : Widget_Handle := (Id => Id);
+            begin
+               Destroy (H);
+            exception
+               when E : others =>
+                  Adi.Log.Error
+                    ("Register_Widget: destroying a widget whose"
+                     & " construction failed raised "
+                     & Ada.Exceptions.Exception_Information (E));
+            end;
+            Widget_Stores.Unpin (Id);
+            raise;
+      end;
+      Widget_Stores.Unpin (Id);
+   end Register_Widget;
+
+   procedure Register_Widget (Obj : not null Widget_Access) is
+      Ignore : Widget_Stores.Object_Id;
+   begin
+      Register_Widget (Obj, Ignore);
    end Register_Widget;
 
    procedure Pump_Widget_Store is

@@ -3,12 +3,7 @@
 
 pragma Ada_2022;
 
-with Ada.Unchecked_Deallocation;
-
 package body Adi.Widget.Extension is
-
-   procedure Free is
-     new Ada.Unchecked_Deallocation (Widget'Class, Widget_Access);
 
    ----------------
    -- New_Widget --
@@ -17,26 +12,12 @@ package body Adi.Widget.Extension is
    function New_Widget return Handle is
       --  A checked allocation, so a Custom_Widget declared deeper than
       --  the store is rejected rather than registered.
-      P          : Widget_Access := new Custom_Widget;
-      Registered : Boolean       := False;
-      Id         : Widget_Stores.Object_Id;
+      P  : constant Widget_Access := new Custom_Widget;
+      Id : Widget_Stores.Object_Id;
    begin
-      --  Before registration the widget is reachable only from here, so
-      --  an exception can still release it.  Afterwards the store owns
-      --  it and Destroy is the only way out.
-      Set_Flag (P.all, Visible, True);
       P.Always_Ticks := True;
-      Id := Widget_Stores.Register (P);
-      Registered := True;
-      P.Store_Index := Natural (Id.Index);
-      P.Store_Gen   := Natural (Id.Gen);
+      Register_Widget (P, Id);
       return (Id => Id);
-   exception
-      when others =>
-         if not Registered then
-            Free (P);
-         end if;
-         raise;
    end New_Widget;
 
    --------------

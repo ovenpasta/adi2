@@ -33,8 +33,6 @@ package body Adi.Widget.Box is
    function Create return Box_Widget_Access is
       Result : constant Box_Widget_Access := new Box_Widget;
    begin
-      --  Boxes are not clickable/focusable by default
-      Result.Flags := [Visible => True, others => False];
       Register_Widget (Widget_Access (Result));
       return Result;
    end Create;

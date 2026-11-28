@@ -68,6 +68,18 @@ package body Adi.Widget.Button.Switch is
       Update_Item (W, Knob_Idx, Knob_Item);
    end Update_Switch_Items;
 
+   ---------------
+   -- Construct --
+   ---------------
+
+   procedure Construct (W : in out Switch_Widget) is
+   begin
+      Set_Toggleable (W, True);
+   end Construct;
+
+   package Construction is new Setup_Level (Switch_Widget, Construct);
+   pragma Unreferenced (Construction);
+
    ------------
    -- Create --
    ------------
@@ -75,12 +87,8 @@ package body Adi.Widget.Button.Switch is
    function Create (Checked : Boolean := False) return Switch_Widget_Access is
       Result : constant Switch_Widget_Access := new Switch_Widget;
    begin
-      Set_Flag (Result.all, Clickable, True);
-      Set_Flag (Result.all, Focusable, True);
-      Set_Flag (Result.all, Visible, True);
-      Set_Toggleable (Result.all, True);
-      Set_Checked (Result.all, Checked);
       Register_Widget (Widget_Access (Result));
+      Set_Checked (Result.all, Checked);
       return Result;
    end Create;
 

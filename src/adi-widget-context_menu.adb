@@ -149,6 +149,19 @@ package body Adi.Widget.Context_Menu is
                        Owner      => Owner));
    end Register_Binding;
 
+   ---------------
+   -- Construct --
+   ---------------
+
+   procedure Construct (W : in out Dismiss_Layer_Widget) is
+   begin
+      Set_Flag (W, Clickable, True);
+   end Construct;
+
+   package Dismiss_Construction is
+     new Setup_Level (Dismiss_Layer_Widget, Construct);
+   pragma Unreferenced (Dismiss_Construction);
+
    overriding procedure Build_Items (W : in out Dismiss_Layer_Widget) is
       pragma Unreferenced (W);
    begin
@@ -376,9 +389,6 @@ package body Adi.Widget.Context_Menu is
       Set_Flag (+PH, Focusable, False);
       Popup_Lists.Connect_Item_Clicked (PH, On_Popup_Item_Clicked'Access);
 
-      Set_Flag (Dismiss.all, Visible, True);
-      Set_Flag (Dismiss.all, Clickable, True);
-      Set_Flag (Dismiss.all, Focusable, False);
       Register_Widget (Widget_Access (Dismiss));
 
       Register_Binding (PH, Dismiss, Result);

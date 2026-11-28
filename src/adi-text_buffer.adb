@@ -282,7 +282,8 @@ package body Adi.Text_Buffer is
 
    function Get_Line_Count (B : Text_Buffer) return Natural is
    begin
-      return Natural (B.Lines.Length);
+      --  No lines is a fresh buffer's one empty line
+      return Natural'Max (1, Natural (B.Lines.Length));
    end Get_Line_Count;
 
    function Get_Line (B : Text_Buffer; Line : Positive) return String is

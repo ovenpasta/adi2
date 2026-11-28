@@ -5,6 +5,10 @@ pragma Ada_2022;
 
 package Adi.Widget.Button.Switch is
 
+   --  The body registers this type's construction level, which must
+   --  be in place before anything elaborated later makes one.
+   pragma Elaborate_Body;
+
    ---------------------------------------------------------------------------
    --  Switch Widget
    --

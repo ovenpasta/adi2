@@ -42,7 +42,6 @@ package body Adi.Widget.Animated_Widget.RLottie is
    is
       Result : constant Animated_Widget_Access := new Animated_Widget;
    begin
-      Result.Flags := [Visible => True, others => False];
       Register_Widget (Widget_Access (Result));
       Set_Animation (Result.all, Animation);
       return Try_As_Animated_Widget (Get_Handle (Result.all));

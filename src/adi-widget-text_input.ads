@@ -13,6 +13,10 @@ with Adi.Window;
 
 package Adi.Widget.Text_Input is
 
+   --  The body registers this type's construction level, which must
+   --  be in place before anything elaborated later makes one.
+   pragma Elaborate_Body;
+
    type Text_Input_Widget is new Widget with private;
 
    --  Typed handle
@@ -162,6 +166,10 @@ private
       Press_X : Pixel_Type := 0.0;
       Press_Y : Pixel_Type := 0.0;
       Horizontal_Scroll : Pixel_Type := 0.0;
+      --  Stands in for the context menu until the first request
+      --  builds it
+      Lazy_Menu : Context_Menu_Signals.Connection_Id :=
+        Context_Menu_Signals.No_Connection;
       Context_Menu : Adi.Widget.Context_Menu.Menu_Handle :=
         Adi.Widget.Context_Menu.Null_Menu_Handle;
       Context_Menu_Styles : Part_Style_Array := Empty_Part_Styles;

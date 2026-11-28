@@ -286,14 +286,24 @@ package body Adi.Widget.List_Box is
       Mark_Dirty (W);
    end Move_Current;
 
+   ---------------
+   -- Construct --
+   ---------------
+
+   procedure Construct (W : in out List_Box_Widget) is
+   begin
+      Set_Flag (W, Clickable, True);
+      Set_Flag (W, Focusable, True);
+      Set_Flag (W, Scrollable, True);
+   end Construct;
+
+   package Construction is new Setup_Level (List_Box_Widget, Construct);
+   pragma Unreferenced (Construction);
+
    function Create_Handle return List_Box_Handle is
       Result : constant List_Box_Widget_Access := new List_Box_Widget;
       P      : constant access Widget'Class := Result.all'Unchecked_Access;
    begin
-      Set_Flag (Result.all, Visible, True);
-      Set_Flag (Result.all, Clickable, True);
-      Set_Flag (Result.all, Focusable, True);
-      Set_Flag (Result.all, Scrollable, True);
       Register_Widget (Widget_Access (P));
       return (Id => Get_Handle (Result.all).Id);
    end Create_Handle;

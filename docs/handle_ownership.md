@@ -212,11 +212,11 @@ Widget exports in generated specs are typed handles.
 - Prefer `Create_Handle` + typed-handle methods in application code.
 - Use `+Typed_Handle` when a `Widget_Handle` is needed.
 - Use `Borrow` for scoped access when dispatching on the class-wide widget API is needed.
-- Define a widget type of your own at library level and register it with `Adi.Widget.Extension`.
+- Define a widget type of your own at library level and register it with `Adi.Widget.Extension`. `New_Widget` runs the construction of the library type it derives from (flags, owned sub-widgets, bindings, as that type's `Create_Handle` would) and then the type's `On_Created`, which is where its own setup goes.
 
 ## Where pointers stay
 
-- `Widget_Access`, `Resolve_Handle` and `Register_Widget` are private to `Adi.Widget`; the library's own child packages use them, and a widget type defined outside the library goes through `Adi.Widget.Extension`.
+- `Widget_Access`, `Resolve_Handle`, `Register_Widget` and `Setup_Level` are private to `Adi.Widget`; the library's own child packages use them, and a widget type defined outside the library goes through `Adi.Widget.Extension`. A library `Create_Handle` allocates, registers (which runs every construction level, then `On_Created`, with the widget pinned), and only then applies its parameters.
 - `Window_Access` is private to `Adi.Window`. `Borrow` is the only way to a window pointer, and it pins.
 - Construction, destruction and configuration are handle-only across the widget and window packages.
 - `Scroll_Observer` (`adi-widget.ads`) is the one callback handed a raw widget pointer; see below.

@@ -676,6 +676,9 @@ widget, and hands back a handle a typed `Create_Handle` wraps:
 
 `Card_Widget` has to be declared at library level, because the widget
 store holds it until `Destroy` and dispatches through its tag meanwhile.
+`New_Widget` gives it the state its library parent's `Create_Handle`
+gives that parent, then calls `On_Created`, which `Card_Widget` may
+override for setup of its own.
 Deriving from `Adi.Widget.Box` and re-exporting a handle of your own is the
 usual route; the widget packages under `src/adi-widget-*.ads` are the
 working examples of the pattern, and `docs/handle_ownership.md` covers the

@@ -6,6 +6,19 @@ pragma Ada_2022;
 package body Adi.Widget.Button is
    use type Adi.SDL.Events.SDL_Scancode;
 
+   ---------------
+   -- Construct --
+   ---------------
+
+   procedure Construct (W : in out Button_Widget) is
+   begin
+      Set_Flag (W, Clickable, True);
+      Set_Flag (W, Focusable, True);
+   end Construct;
+
+   package Construction is new Setup_Level (Button_Widget, Construct);
+   pragma Unreferenced (Construction);
+
    ------------
    -- Create --
    ------------
@@ -13,14 +26,10 @@ package body Adi.Widget.Button is
    function Create (Text : String := "") return Button_Widget_Access is
       Result : constant Button_Widget_Access := new Button_Widget;
    begin
-      Set_Flag (Result.all, Clickable, True);
-      Set_Flag (Result.all, Focusable, True);
-      Set_Flag (Result.all, Visible, True);
+      Register_Widget (Widget_Access (Result));
       if Text /= "" then
          Set_Text (Result.all, Text);
       end if;
-
-      Register_Widget (Widget_Access (Result));
       return Result;
    end Create;
 

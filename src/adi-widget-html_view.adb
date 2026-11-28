@@ -4219,15 +4219,25 @@ package body Adi.Widget.Html_View is
    function Create return Html_View_Access is
       Result : constant Html_View_Access := new Html_View;
    begin
-      Set_Flag (Result.all, Visible, True);
-      Set_Flag (Result.all, Clickable, True);
+      Register_Widget (Widget_Access (Result));
+      return Result;
+   end Create;
+
+   ---------------
+   -- Construct --
+   ---------------
+
+   procedure Construct (W : in out Html_View) is
+   begin
+      Set_Flag (W, Clickable, True);
       --  No styles of its own: a fresh view brings neither appearance
       --  nor layout behaviour. Scrolling is opt-in, like any other
       --  widget -- declare overflow-y: auto to make it a viewport, or
       --  leave it visible to size the widget to its document.
-      Register_Widget (Widget_Access (Result));
-      return Result;
-   end Create;
+   end Construct;
+
+   package Construction is new Setup_Level (Html_View, Construct);
+   pragma Unreferenced (Construction);
 
    -------------------
    -- Create_Handle --

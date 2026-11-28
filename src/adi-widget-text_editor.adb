@@ -21,6 +21,7 @@ package body Adi.Widget.Text_Editor is
    Drag_Threshold_Px : constant Pixel_Type := 4.0;
 
    use type Adi.Widget.Context_Menu.Menu_Handle;
+   use type Context_Menu_Signals.Connection_Id;
 
    type Menu_Binding is record
       Menu  : Adi.Widget.Context_Menu.Menu_Handle :=
@@ -379,6 +380,11 @@ package body Adi.Widget.Text_Editor is
          return;
       end if;
 
+      if W.Lazy_Menu /= Context_Menu_Signals.No_Connection then
+         Disconnect_Context_Menu (W, W.Lazy_Menu);
+         W.Lazy_Menu := Context_Menu_Signals.No_Connection;
+      end if;
+
       W.Context_Menu := Adi.Widget.Text_Context_Menu.Create_Default_Handle
         (Buffer       => W.Buffer'Unchecked_Access,
          Host         => Adi.Window.Null_Window_Handle,
@@ -391,6 +397,23 @@ package body Adi.Widget.Text_Editor is
       Apply_Context_Menu_Styles (W);
    end Ensure_Context_Menu;
 
+   --  The first context-menu request builds the menu, which replaces
+   --  this handler, and hands the request to it.  The menu's handler is
+   --  connected while the request is being delivered, so it is called
+   --  here rather than by asking again, which would deliver the request
+   --  to every other subscriber twice.
+   procedure On_First_Context_Request
+     (H    : Widget_Handle;
+      X, Y : Pixel_Type)
+   is
+      R : constant Widget_Ref := Borrow (H);
+   begin
+      if R.Ptr.all in Text_Editor_Widget'Class then
+         Ensure_Context_Menu (Text_Editor_Widget (R.Ptr.all));
+         Adi.Widget.Text_Context_Menu.Answer_Request (H, X, Y);
+      end if;
+   end On_First_Context_Request;
+
    ---------------------------------------------------------------------------
    --  Public API
    ---------------------------------------------------------------------------
@@ -398,20 +421,30 @@ package body Adi.Widget.Text_Editor is
    function Create (Text : String := "") return Text_Editor_Widget_Access is
       Result : constant Text_Editor_Widget_Access := new Text_Editor_Widget;
    begin
-      Set_Flag (Result.all, Visible, True);
-      Set_Flag (Result.all, Clickable, True);
-      Set_Flag (Result.all, Focusable, True);
-      Set_Flag (Result.all, Scrollable, True);
-
+      Register_Widget (Widget_Access (Result));
       if Text'Length > 0 then
          Set_Text (Result.all, Text);
       else
          Clear (Result.Buffer);
       end if;
-      Register_Widget (Widget_Access (Result));
-      Ensure_Context_Menu (Text_Editor_Widget (Result.all));
       return Result;
    end Create;
+
+   ---------------
+   -- Construct --
+   ---------------
+
+   procedure Construct (W : in out Text_Editor_Widget) is
+   begin
+      Set_Flag (W, Clickable, True);
+      Set_Flag (W, Focusable, True);
+      Set_Flag (W, Scrollable, True);
+      W.Lazy_Menu :=
+        Connect_Context_Menu (W, On_First_Context_Request'Access);
+   end Construct;
+
+   package Construction is new Setup_Level (Text_Editor_Widget, Construct);
+   pragma Unreferenced (Construction);
 
    -------------------
    -- Create_Handle --

@@ -215,8 +215,7 @@ package body Adi.Widget.Html_View.Bidi_Levels is
       procedure Visit_Element (C : Positive; Top : Positive) with No_Inline is
          S   : constant Resolved_Style := Element_Style (Prepare_Bidi.C, C, Frames (Top).Style);
          Tag : constant String := To_String (Self.Nodes (C).Tag_Name);
-         Display_Set : constant Boolean :=
-           Opt_Display.Is_Set (Self.Cascade_Rules (Self.Cascades (C).Rules_At).Display);
+         Display_Set : constant Boolean := Cascaded (Self, C, Prop_Display) = Valued;
       begin
          if S.Display = Display_Contents then
             Push (C, Generated (C).Children, S, Controls => False);

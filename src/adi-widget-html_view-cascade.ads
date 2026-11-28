@@ -12,7 +12,9 @@ with Adi.HTML_Selectors;
 --  resolved styles; the ::before and ::after nodes made from them.
 private package Adi.Widget.Html_View.Cascade is
 
-   function Tag_Default_Style (Tag : String) return Style_Rules;
+   --  The rules a tag starts from before any sheet; a table's in a
+   --  quirks-mode document when Quirks.
+   function Tag_Default_Slots (Tag : String; Quirks : Boolean := False) return Rule_Slots;
 
    function Ancestor_Key
      (Kind : Adi.HTML_Selectors.Name_Kind; Name : String) return Ada.Containers.Hash_Type;
@@ -56,25 +58,44 @@ private package Adi.Widget.Html_View.Cascade is
       Parent_Customs : Natural;
       Parent_Opacity : Opacity_Value;
       Parent_Display : Display_Value;
-      Rules          : out Style_Rules;
+      Rules          : out Rule_Slots;
       Customs        : out Natural)
    with No_Inline;
 
    function Element_Cascade_Rules
      (Self    : in out Html_View;
-      Element : Positive) return Style_Rules;
+      Element : Positive) return Rule_Slots;
+
+   --  What Element's cascade, computed, holds under P.
+   function Cascaded
+     (Self : Html_View; Element : Positive; P : CSS_Property) return Slot_State;
+   function Cascaded_Value
+     (Self : Html_View; Element : Positive; P : CSS_Property) return Value_Ref;
+
+   --  Element's opacity and display as its cascade, computed, gives
+   --  them: the initial value where it names none.
+   function Cascaded_Opacity (Self : Html_View; Element : Positive) return Opacity_Value;
+   function Cascaded_Display (Self : Html_View; Element : Positive) return Display_Value;
 
    --  How Element's ancestors align its box.
    function Aligned_By
      (Self    : in out Html_View;
       Element : Positive) return Descendant_Align;
 
-   --  An element's style from its rules and its parent's. currentcolor
-   --  in a colour property other than color stays the keyword, so a
-   --  child inheriting it takes the keyword (CSS Color 4 §6.4); color
-   --  never holds it.
+   --  An element's style from its rules and its parent's: the
+   --  properties Document_Inherited_Properties names take the parent's
+   --  where no rule names them. currentcolor in a colour property other
+   --  than color stays the keyword, so a child inheriting it takes the
+   --  keyword (CSS Color 4 §6.4); color never holds it.
    function Resolve_Element_Style
-     (Rules      : Style_Rules;
+     (Rules      : Rule_Slots;
+      Parent     : Resolved_Style;
+      Has_Parent : Boolean) return Resolved_Style;
+
+   --  The same from Element's cascade, computed, read in place.
+   function Resolve_Element_Style
+     (Self       : Html_View;
+      Element    : Positive;
       Parent     : Resolved_Style;
       Has_Parent : Boolean) return Resolved_Style;
 

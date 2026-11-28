@@ -1212,13 +1212,9 @@ package body Adi.Widget.Html_View.Layout_Blocks is
             Style := Item_Style.all;
          else
             Ensure_Cascade (Self, Node_Index);
-            declare
-               --  Read in place: nothing here changes the cascades.
-               Rules : Style_Rules renames Self.Cascade_Rules (Self.Cascades (Node_Index).Rules_At);
-            begin
-               Style := Resolve_Element_Style (Rules, Parent_Style, True);
-               Display_Set := Opt_Display.Is_Set (Rules.Display);
-            end;
+            --  Read in place: nothing here changes the cascades.
+            Style := Resolve_Element_Style (Self, Node_Index, Parent_Style, True);
+            Display_Set := Cascaded (Self, Node_Index, Prop_Display) = Valued;
             Cascade_Font_Size (C, Style, Parent_Style);
          end if;
          if Style.Direction = Dir_RTL then

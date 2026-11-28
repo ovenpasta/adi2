@@ -3,6 +3,7 @@
 
 pragma Ada_2022;
 
+with Adi.CSS_Styles.Rule_Pools;
 with Adi.Widget.Html_View.Cascade;
 with Adi.Widget.Html_View.Images;
 with Adi.Widget.Html_View.Layout_Items;
@@ -126,7 +127,7 @@ package body Adi.Widget.Html_View.Testing is
          return (others => <>);
       end if;
       Found := True;
-      return V.Cascade_Rules (V.Cascades (E).Rules_At);
+      return Rules_Of (Adi.CSS_Styles.Rule_Pools.Slots_Of (V.Cascade_Slots, V.Cascades (E).Rules));
    end Element_Rules;
 
    function Element_Style
@@ -162,7 +163,7 @@ package body Adi.Widget.Html_View.Testing is
       end if;
       for K in Chain.First_Index .. Chain.Last_Index loop
          Style := Cascade.Resolve_Element_Style
-           (V.Cascade_Rules (V.Cascades (Chain (K)).Rules_At), Style, Has_Parent => K /= Chain.First_Index);
+           (V.all, Chain (K), Style, Has_Parent => K /= Chain.First_Index);
       end loop;
       Found := True;
       return Style;

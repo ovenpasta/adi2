@@ -65,6 +65,9 @@ package body Adi.Widget.Html_View.Hints is
       or else (Tag'Length = 2 and then Tag (Tag'First) = 'h' and then Tag (Tag'Last) in '1' .. '6')
       or else (Tag = "a" and then Opt_Text_Color.Is_Set (Self.Link_Color)));
 
+   --  The slot part of an edge.
+   function Edge_Part (E : Edge) return Slot_Part is (Slot_Part (Edge'Pos (E)));
+
    --  Presentational_Hints, below, for an element Tag that takes them.
    procedure Attribute_Hints
      (Self      : in out Html_View;
@@ -77,7 +80,7 @@ package body Adi.Widget.Html_View.Hints is
    is
       Raw  : constant String := To_String (Self.Nodes (Element).Attrs.Raw_Attrs);
       Cell : constant Boolean := Tag = "td" or else Tag = "th";
-      R    : Style_Rules;
+      R    : Rule_Slots;
       Any  : Boolean := False;
 
       function Is_Heading return Boolean is
@@ -93,17 +96,14 @@ package body Adi.Widget.Html_View.Hints is
          Col   : Color_Value;
       begin
          if Found and then Legacy_Color (Text, Col) then
-            if Background then
-               R.Background_Color := Set_Bg (Col);
-            else
-               R.Color := Set (Col);
-            end if;
+            Apply_Property
+              (R, (if Background then Prop_Background_Color else Prop_Color), Intern (Col));
             Any := True;
          end if;
       end Color_Hint;
 
       procedure Size_Hint
-        (Name : String; Target : in out Opt_Size.Optional; Nonzero : Boolean := False)
+        (Name : String; Target : CSS_Property; Nonzero : Boolean := False)
       is
          Found : Boolean;
          Text  : constant String := Find_Attribute (Raw, Name, Found);
@@ -111,7 +111,7 @@ package body Adi.Widget.Html_View.Hints is
            (if Found then Dimension_Attribute (Text, Nonzero) else Opt_Size.Unset);
       begin
          if Opt_Size.Is_Set (D) then
-            Target := D;
+            Apply_Property (R, Target, Intern (D.Value));
             Any := True;
          end if;
       end Size_Hint;
@@ -124,8 +124,8 @@ package body Adi.Widget.Html_View.Hints is
            (if Found then Dimension_Attribute (Text) else Opt_Size.Unset);
       begin
          if Opt_Size.Is_Set (D) then
-            R.Margin (Side_1) := Set_Margin_Side (D.Value.Size);
-            R.Margin (Side_2) := Set_Margin_Side (D.Value.Size);
+            Apply_Property (R, Prop_Margin, Edge_Part (Side_1), Intern (Margin (D.Value.Size)));
+            Apply_Property (R, Prop_Margin, Edge_Part (Side_2), Intern (Margin (D.Value.Size)));
             Any := True;
          end if;
       end Margin_Hint;
@@ -155,7 +155,7 @@ package body Adi.Widget.Html_View.Hints is
          else
             return;
          end if;
-         R.Text_Align := Opt_Text_Align.Val (Text);
+         Apply_Property (R, Prop_Text_Align, Intern (Text));
          Any := True;
          if Descendants then
             Align := Kind;
@@ -167,13 +167,13 @@ package body Adi.Widget.Html_View.Hints is
          V     : constant String := Lower (Find_Attribute (Raw, "valign", Found));
       begin
          if V = "top" then
-            R.Vertical_Align := Opt_Vertical_Align.Val (VA_Top);
+            Apply_Property (R, Prop_Vertical_Align, Intern (VA_Top));
          elsif V = "middle" then
-            R.Vertical_Align := Opt_Vertical_Align.Val (VA_Middle);
+            Apply_Property (R, Prop_Vertical_Align, Intern (VA_Middle));
          elsif V = "bottom" then
-            R.Vertical_Align := Opt_Vertical_Align.Val (VA_Bottom);
+            Apply_Property (R, Prop_Vertical_Align, Intern (VA_Bottom));
          elsif V = "baseline" then
-            R.Vertical_Align := Opt_Vertical_Align.Val (VA_Baseline);
+            Apply_Property (R, Prop_Vertical_Align, Intern (VA_Baseline));
          else
             return;
          end if;
@@ -184,21 +184,21 @@ package body Adi.Widget.Html_View.Hints is
          V : constant String := Lower (Value);
       begin
          if V = "left" then
-            R.Float_Mode := Opt_Float.Val (Float_Left);
+            Apply_Property (R, Prop_Float, Intern (Float_Left));
          elsif V = "right" then
-            R.Float_Mode := Opt_Float.Val (Float_Right);
+            Apply_Property (R, Prop_Float, Intern (Float_Right));
          elsif V = "top" then
-            R.Vertical_Align := Opt_Vertical_Align.Val (VA_Top);
+            Apply_Property (R, Prop_Vertical_Align, Intern (VA_Top));
          elsif V = "texttop" then
-            R.Vertical_Align := Opt_Vertical_Align.Val (VA_Text_Top);
+            Apply_Property (R, Prop_Vertical_Align, Intern (VA_Text_Top));
          elsif V = "middle" or else V = "center" or else V = "absmiddle"
            or else V = "abscenter"
          then
-            R.Vertical_Align := Opt_Vertical_Align.Val (VA_Middle);
+            Apply_Property (R, Prop_Vertical_Align, Intern (VA_Middle));
          elsif V = "bottom" then
-            R.Vertical_Align := Opt_Vertical_Align.Val (VA_Bottom);
+            Apply_Property (R, Prop_Vertical_Align, Intern (VA_Bottom));
          elsif V = "baseline" then
-            R.Vertical_Align := Opt_Vertical_Align.Val (VA_Baseline);
+            Apply_Property (R, Prop_Vertical_Align, Intern (VA_Baseline));
          else
             return;
          end if;
@@ -211,17 +211,17 @@ package body Adi.Widget.Html_View.Hints is
          A     : constant String := Lower (Align_Text);
       begin
          Color_Hint ("bgcolor", Background => True);
-         Size_Hint ("width", R.Width, Nonzero => True);
-         Size_Hint ("height", R.Height);
+         Size_Hint ("width", Prop_Width, Nonzero => True);
+         Size_Hint ("height", Prop_Height);
          if A = "left" then
-            R.Float_Mode := Opt_Float.Val (Float_Left);
+            Apply_Property (R, Prop_Float, Intern (Float_Left));
             Any := True;
          elsif A = "right" then
-            R.Float_Mode := Opt_Float.Val (Float_Right);
+            Apply_Property (R, Prop_Float, Intern (Float_Right));
             Any := True;
          elsif A = "center" then
-            R.Margin (Left) := Opt_Margin.Val (Auto_Margin);
-            R.Margin (Right) := Opt_Margin.Val (Auto_Margin);
+            Apply_Property (R, Prop_Margin, Edge_Part (Left), Intern (Auto_Margin));
+            Apply_Property (R, Prop_Margin, Edge_Part (Right), Intern (Auto_Margin));
             Any := True;
          end if;
          declare
@@ -232,9 +232,9 @@ package body Adi.Widget.Html_View.Hints is
                   V := 1;
                end if;
                if V > 0 then
-                  R.Border_Width := Set (Border_Width (Px (V)));
-                  R.Border_Style := Set (Border_Style (Outset));
-                  R.Border_Color := Set (Border_Color (C (Gray)));
+                  Apply_Property (R, Prop_Border_Width, Intern (Border_Width (Px (V))));
+                  Apply_Property (R, Prop_Border_Style, Intern (Border_Style (Outset)));
+                  Apply_Property (R, Prop_Border_Color, Intern (Border_Color (C (Gray))));
                   Any := True;
                end if;
             end if;
@@ -250,7 +250,13 @@ package body Adi.Widget.Html_View.Hints is
             Face : constant String := Find_Attribute (Raw, "face", Found);
          begin
             if Found and then Face'Length > 0 then
-               R.Font_Family := Set_Font_Family (Face);
+               declare
+                  Family : constant Opt_Font.Optional := Set_Font_Family (Face);
+               begin
+                  if Opt_Font.Is_Set (Family) then
+                     Apply_Property (R, Prop_Font_Family, Intern (Family.Value));
+                  end if;
+               end;
                Any := True;
             end if;
          end;
@@ -258,7 +264,7 @@ package body Adi.Widget.Html_View.Hints is
             Text : constant String := Find_Attribute (Raw, "size", Found);
          begin
             if Found and then Legacy_Font_Size (Text, Size) then
-               R.Font_Size := Set_Font (Px (Size));
+               Apply_Property (R, Prop_Font_Size, Intern (Px (Size)));
                Any := True;
             end if;
          end;
@@ -275,19 +281,19 @@ package body Adi.Widget.Html_View.Hints is
             T : constant Table_Cell_Hints := Cell_Hints (Self, Table);
          begin
             if T.Padding_Set then
-               R.Padding := Set (CSS_Box (Px (T.Padding)));
+               Apply_Property (R, Prop_Padding, Intern (CSS_Box (Px (T.Padding))));
                Any := True;
             end if;
             if T.Bordered then
-               R.Border_Width := Set (Border_Width (Px (1)));
-               R.Border_Style := Set (Border_Style (Inset));
-               R.Border_Color := Set (Border_Color (C (Gray)));
+               Apply_Property (R, Prop_Border_Width, Intern (Border_Width (Px (1))));
+               Apply_Property (R, Prop_Border_Style, Intern (Border_Style (Inset)));
+               Apply_Property (R, Prop_Border_Color, Intern (Border_Color (C (Gray))));
                Any := True;
             end if;
          end;
       end Cell_Table_Hints;
    begin
-      Hints := Slots_Of (Empty_Style);
+      Hints := Empty_Rule_Slots;
       Align := Align_None;
       Has_Align := False;
 
@@ -299,8 +305,8 @@ package body Adi.Widget.Html_View.Hints is
                pragma Unreferenced (Unused);
             begin
                if Found then
-                  R.Color := Self.Link_Color;
-                  Hints := Slots_Of (R);
+                  Apply_Property (R, Prop_Color, Intern (Self.Link_Color.Value));
+                  Hints := R;
                end if;
             end;
          end if;
@@ -314,7 +320,7 @@ package body Adi.Widget.Html_View.Hints is
 
       if Raw'Length = 0 then
          if Any then
-            Hints := Slots_Of (R);
+            Hints := R;
          end if;
          return;
       end if;
@@ -334,10 +340,10 @@ package body Adi.Widget.Html_View.Hints is
             end if;
             Valign_Hint;
             if not Cell then
-               Size_Hint ("height", R.Height);
+               Size_Hint ("height", Prop_Height);
             else
-               Size_Hint ("width", R.Width, Nonzero => True);
-               Size_Hint ("height", R.Height, Nonzero => True);
+               Size_Hint ("width", Prop_Width, Nonzero => True);
+               Size_Hint ("height", Prop_Height, Nonzero => True);
                declare
                   Found  : Boolean;
                   Unused : constant String := Find_Attribute (Raw, "nowrap", Found);
@@ -345,10 +351,13 @@ package body Adi.Widget.Html_View.Hints is
                begin
                   if Found then
                      --  In quirks mode, not with a width in pixels.
-                     R.White_Space :=
-                       (if Self.Mode = Quirks and then Opt_Size.Is_Set (R.Width)
-                          and then R.Width.Value.Size.Unit = Px
-                        then Set (WS_Normal) else Set (WS_Nowrap));
+                     Apply_Property
+                       (R, Prop_White_Space,
+                        Intern (White_Space_Value'
+                                  (if Self.Mode = Quirks
+                                     and then State_Of (R, Prop_Width) = Valued
+                                     and then Size_Of (Value_Of (R, Prop_Width)).Size.Unit = Px
+                                   then WS_Normal else WS_Nowrap)));
                      Any := True;
                   end if;
                end;
@@ -362,22 +371,22 @@ package body Adi.Widget.Html_View.Hints is
                Text_Align_Hint (Align_Text, Descendants => False);
             end if;
          elsif Tag = "img" then
-            Size_Hint ("width", R.Width);
-            Size_Hint ("height", R.Height);
+            Size_Hint ("width", Prop_Width);
+            Size_Hint ("height", Prop_Height);
             if Has_Align then
                Image_Align_Hint (Align_Text);
             end if;
             Margin_Hint ("hspace", Left, Right);
             Margin_Hint ("vspace", Top, Bottom);
          elsif Tag = "hr" then
-            Size_Hint ("width", R.Width);
+            Size_Hint ("width", Prop_Width);
          elsif Tag = "font" then
             Font_Hints;
          end if;
       end;
 
       if Any then
-         Hints := Slots_Of (R);
+         Hints := R;
       end if;
    end Attribute_Hints;
 
@@ -409,28 +418,30 @@ package body Adi.Widget.Html_View.Hints is
       Own : constant Boolean :=
         Element <= Natural (Self.Directions.Length)
         and then Self.Directions (Element).Attribute /= Dir_None;
-      R   : Style_Rules;
+      R   : Rule_Slots;
    begin
       if not Own and then Tag /= "bdo" then
          return;
       end if;
       if Own then
-         R.Direction := Set (if Self.Directions (Element).RTL then Dir_RTL else Dir_LTR);
-         R.Unicode_Bidi := Set (Bidi_Isolate);
+         Apply_Property
+           (R, Prop_Direction,
+            Intern (Direction_Value'(if Self.Directions (Element).RTL then Dir_RTL else Dir_LTR)));
+         Apply_Property (R, Prop_Unicode_Bidi, Intern (Bidi_Isolate));
       end if;
       if Tag = "bdo" then
-         R.Unicode_Bidi := Set (Bidi_Isolate_Override);
+         Apply_Property (R, Prop_Unicode_Bidi, Intern (Bidi_Isolate_Override));
       end if;
-      Hints := Merge (Hints, Slots_Of (R));
+      Merge_Into (Hints, R);
    end Direction_Hints;
 
    function Root_Direction_Hint (Self : Html_View) return Rule_Slots is
-      R : Style_Rules;
    begin
-      if not Self.Directions.Is_Empty and then Self.Directions (1).RTL then
-         R.Direction := Set (Dir_RTL);
-      end if;
-      return Slots_Of (R);
+      return R : Rule_Slots do
+         if not Self.Directions.Is_Empty and then Self.Directions (1).RTL then
+            Apply_Property (R, Prop_Direction, Intern (Dir_RTL));
+         end if;
+      end return;
    end Root_Direction_Hint;
 
 end Adi.Widget.Html_View.Hints;

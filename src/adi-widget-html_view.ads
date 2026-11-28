@@ -11,6 +11,7 @@ with Adi.Font;
 with Adi.HTML_Refresh;
 with Adi.Image;
 private with Adi.CSS_Media;
+private with Adi.CSS_Styles.Rule_Pools;
 private with Adi.HTML_Selectors;
 private with Ada.Containers.Indefinite_Hashed_Maps;
 private with Ada.Containers.Ordered_Maps;
@@ -639,10 +640,10 @@ private
 
    type Cascade_Entry is record
       Valid : Boolean := False;
-      --  Its rules: their place in Cascade_Rules, whose first are the
-      --  empty rules an entry not computed reads. A node no cascade is
-      --  computed for, an svg's content or a text, holds this alone.
-      Rules_At : Positive := 1;
+      --  Its rules: their span of Cascade_Slots, empty for an entry not
+      --  computed. A node no cascade is computed for, an svg's content or
+      --  a text, holds this alone.
+      Rules : Adi.CSS_Styles.Rule_Pools.Rule_Span := Adi.CSS_Styles.Rule_Pools.Empty_Span;
       --  Its custom properties: an index into Custom_Sets, or 0 for the
       --  initial ones.
       Customs : Natural := 0;
@@ -682,10 +683,6 @@ private
 
    package Cascade_Vectors is new Ada.Containers.Vectors
      (Index_Type => Positive, Element_Type => Cascade_Entry);
-
-   package Rule_Store_Vectors is new Ada.Containers.Vectors
-     (Index_Type => Positive, Element_Type => Adi.CSS_Styles.Style_Rules,
-      "=" => Adi.CSS_Styles."=");
 
    --  A details element: whether it is open, whether its tag says so,
    --  and the summary it shows, or 0.
@@ -767,8 +764,8 @@ private
       --  Each element's cascade, and the pointer state it was taken in
       --  when the sheet selects on it.
       Cascades        : Cascade_Vectors.Vector;
-      --  The rules of the cascades computed, empty rules first.
-      Cascade_Rules   : Rule_Store_Vectors.Vector;
+      --  The rules of the cascades computed, each element's a span.
+      Cascade_Slots   : Adi.CSS_Styles.Rule_Pools.Rule_Pool;
       --  The custom properties elements declare, each element's set its
       --  parent's with its own, and those @property starts them at.
       Custom_Sets      : Custom_Set_Vectors.Vector;

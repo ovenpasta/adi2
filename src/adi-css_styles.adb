@@ -4060,12 +4060,15 @@ package body Adi.CSS_Styles is
       R.Overflow_Y := Computed_Overflow (Over_Y, Over_X);
    end Resolve_Into;
 
-   function Resolve (L : Rule_Slots) return Resolved_Style is
+   function Resolve_List (Slots : Slot_List) return Resolved_Style is
    begin
       return R : Resolved_Style := Unset_Resolved do
-         Resolve_Into (R, L.Items (1 .. L.Count));
+         Resolve_Into (R, Slots);
       end return;
-   end Resolve;
+   end Resolve_List;
+
+   function Resolve (L : Rule_Slots) return Resolved_Style is
+     (Resolve_List (L.Items (1 .. L.Count)));
 
    procedure Intern_Lines (L : Rule_Slots) is
       Lines : Grid_Line_Set := Unnamed_Lines;
@@ -4730,14 +4733,22 @@ package body Adi.CSS_Styles is
       return (if I = 0 then No_Value_Ref else L.Items (I).Val);
    end Value_Of;
 
-   function Set_Properties (L : Rule_Slots) return CSS_Property_Set is
+   function Set_Properties (Slots : Slot_List) return CSS_Property_Set is
       Named : CSS_Property_Set := [others => False];
    begin
-      for I in 1 .. L.Count loop
-         Named (L.Items (I).Prop) := True;
+      for I in Slots'Range loop
+         Named (Slots (I).Prop) := True;
       end loop;
       return Named;
    end Set_Properties;
+
+   function Set_Properties (L : Rule_Slots) return CSS_Property_Set is
+     (Set_Properties (L.Items (1 .. L.Count)));
+
+   procedure Remove_Property (L : in out Rule_Slots; P : CSS_Property) is
+   begin
+      Take_Out_All (L, P);
+   end Remove_Property;
 
    function Sets (L : Rule_Slots; P : CSS_Property) return Boolean is
      (for some I in 1 .. L.Count =>

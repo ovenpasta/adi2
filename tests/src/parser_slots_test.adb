@@ -9,6 +9,7 @@ with Ada.Strings.Unbounded;   use Ada.Strings.Unbounded;
 with Adi.CSS_Parser;          use Adi.CSS_Parser;
 with Adi.CSS_Parser.Testing;
 with Adi.CSS_Styles;          use Adi.CSS_Styles;
+with Adi.CSS_Styles.Rule_Pools;
 with Adi.Widget;              use Adi.Widget;
 with Adi.Widget_Styles;       use Adi.Widget_Styles;
 with Test_Properties;
@@ -945,6 +946,102 @@ procedure Parser_Slots_Test is
               & " stepping from its weight, over" & Passes'Image & " pairs");
    end Test_In_Place_Folds;
 
+   --  What a document's element inherits is what a widget's part does
+   --  but text-overflow and cursor.
+   procedure Test_Document_Inheritance is
+   begin
+      Section ("a document inherits a part's properties but two");
+      for P in CSS_Property loop
+         Assert (Document_Inherited_Properties (P)
+                   = (Inheritable_Properties (P)
+                      and then P not in Prop_Text_Overflow | Prop_Cursor),
+                 P'Image & " inherits in a document as in a part, text-overflow"
+                 & " and cursor aside");
+      end loop;
+   end Test_Document_Inheritance;
+
+   --  A pool holds each list it is given as that list: read back, resolved,
+   --  asked one key, or merged from, a span answers what the list does.
+   procedure Test_Rule_Pool is
+      package Pools renames Adi.CSS_Styles.Rule_Pools;
+      Pool  : Pools.Rule_Pool;
+      type Span_Array is array (Vocabulary'Range) of Pools.Rule_Span;
+      Spans : Span_Array;
+      Lists : array (Vocabulary'Range) of Rule_Slots;
+      Full  : constant Rule_Slots := Document_Slots_For (Whole_Vocabulary & " }", "every");
+      Same  : Boolean := True;
+      Empty : Pools.Rule_Span;
+   begin
+      Section ("a rule pool holds each list as it was given");
+
+      Pools.Add (Pool, Empty_Rule_Slots, Empty);
+      Assert (Empty.Count = 0 and then Pools.Slot_Total (Pool) = 0
+                and then Pools.Slots_Of (Pool, Empty) = Empty_Rule_Slots
+                and then Pools.Resolve (Pool, Empty) = Resolve (Empty_Rule_Slots),
+              "an empty list takes no slot and reads back empty");
+
+      for I in Vocabulary'Range loop
+         Lists (I) := Document_Slots_For (".k { " & To_String (Vocabulary (I).Decl) & "; }", "k");
+         Pools.Add (Pool, Lists (I), Spans (I));
+      end loop;
+      Assert (Pools.Held_Bytes (Pool) >= 8 * Pools.Slot_Total (Pool),
+              "the block holds room for every slot added, growing as they come");
+
+      for I in Vocabulary'Range loop
+         declare
+            L : constant Rule_Slots := Lists (I);
+            M : Rule_Slots := Full;
+            N : Rule_Slots := Full;
+         begin
+            Merge_Into (M, L);
+            Pools.Merge_Into (N, Pool, Spans (I));
+            Same := Same
+              and then Spans (I).Count = Slot_Count (L)
+              and then Pools.Slots_Of (Pool, Spans (I)) = L
+              and then Pools.Resolve (Pool, Spans (I)) = Resolve (L)
+              and then Pools.Set_Properties (Pool, Spans (I)) = Set_Properties (L)
+              and then M = N;
+            for P in CSS_Property loop
+               for Part in Slot_Part loop
+                  Same := Same
+                    and then Pools.State_Of (Pool, Spans (I), P, Part) = State_Of (L, P, Part)
+                    and then Pools.Value_Of (Pool, Spans (I), P, Part) = Value_Of (L, P, Part);
+               end loop;
+            end loop;
+         end;
+      end loop;
+      Assert (Same, "each span reads back, resolves, answers keys and merges as its list,"
+              & " over" & Natural'Image (Vocabulary'Length) & " lists");
+
+      Pools.Clear (Pool);
+      Assert (Pools.Slot_Total (Pool) = 0, "Clear drops every set");
+      Pools.Add (Pool, Full, Spans (Spans'First));
+      Assert (Spans (Spans'First).First = 1
+                and then Pools.Slots_Of (Pool, Spans (Spans'First)) = Full,
+              "and the block is reused from its start");
+
+      --  The block grows several times over; every set added before a
+      --  grow reads back after it.
+      declare
+         Grown : Pools.Rule_Pool;
+         Held  : array (1 .. 12) of Pools.Rule_Span;
+         Whole : Boolean := True;
+      begin
+         for K in Held'Range loop
+            Pools.Add (Grown, (if K mod 2 = 0 then Full else Lists (Lists'First + K)), Held (K));
+            for J in 1 .. K loop
+               Whole := Whole
+                 and then Pools.Slots_Of (Grown, Held (J))
+                            = (if J mod 2 = 0 then Full else Lists (Lists'First + J));
+            end loop;
+         end loop;
+         Assert (Pools.Slot_Total (Grown) > 512 and then Pools.Held_Bytes (Grown) >= 8 * 1024,
+                 "the block grew past its first room twice over, to"
+                 & Pools.Held_Bytes (Grown)'Image & " bytes");
+         Assert (Whole, "and every set added reads back after each grow");
+      end;
+   end Test_Rule_Pool;
+
 begin
    Start_Suite ("Parser Slots Test");
 
@@ -961,6 +1058,8 @@ begin
    Test_Initial_Loses_No_Key;
    Test_Resolve_Reads_The_Slots;
    Test_In_Place_Folds;
+   Test_Rule_Pool;
+   Test_Document_Inheritance;
 
    Finish;
 end Parser_Slots_Test;

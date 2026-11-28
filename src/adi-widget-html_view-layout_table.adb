@@ -194,7 +194,9 @@ package body Adi.Widget.Html_View.Layout_Table is
       for C of Table.Children loop
          if C > 0 and then Self.Nodes (C).Kind = Element_Node then
             Ensure_Cascade (Self, C);
-            if Resolve (Self.Cascade_Rules (Self.Cascades (C).Rules_At)).Display = Table_Caption then
+            if Cascaded (Self, C, Prop_Display) = Valued
+              and then Display_Of (Cascaded_Value (Self, C, Prop_Display)) = Table_Caption
+            then
                return True;
             end if;
          end if;

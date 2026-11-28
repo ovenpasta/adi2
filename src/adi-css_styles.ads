@@ -1953,6 +1953,32 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Prop_Border_Collapse => True,
       others => False];
 
+   --  Properties an element of a document (Adi.Widget.Html_View) takes
+   --  from its parent where no rule names them: Inheritable_Properties
+   --  but two, which parser_slots_test holds it to.
+   --    text-overflow: CSS does not inherit it (CSS Overflow 4); a
+   --      widget's sub-parts take their main part's all the same.
+   --    cursor: a document's elements carry none; the view shows the
+   --      widget's.
+   --  color takes its parent's as well where a rule names inherit or
+   --  currentcolor; background-, outline- and border-color where a rule
+   --  names inherit; opacity multiplies down the tree.
+   --  Resolve_Element_Style reads this and those.
+   Document_Inherited_Properties : constant CSS_Property_Set :=
+     [Prop_Color           | Prop_Font_Family    | Prop_Font_Size       |
+      Prop_Font_Weight     | Prop_Font_Style     | Prop_Text_Align      |
+      Prop_Vertical_Align  | Prop_Text_Decoration |
+      Prop_Text_Wrap_Mode  | Prop_Line_Height    |
+      Prop_White_Space     | Prop_Visibility      |
+      Prop_List_Style_Type | Prop_List_Style_Image |
+      Prop_List_Style_Position | Prop_Direction |
+      Prop_Fill            | Prop_Stroke         | Prop_Stroke_Width    |
+      Prop_Fill_Opacity    | Prop_Stroke_Opacity | Prop_Fill_Rule       |
+      Prop_Stroke_Linecap  | Prop_Stroke_Linejoin | Prop_Stroke_Dasharray |
+      Prop_Stroke_Dashoffset | Prop_Stroke_Miterlimit |
+      Prop_Border_Collapse => True,
+      others => False];
+
    --  Inherit inheritable CSS properties from Parent into Child.
    --  For each property in Inheritable_Properties: if Child's field is
    --  Undefined, use Parent's field. The rest pass through unchanged.
@@ -2350,6 +2376,9 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    function Value_Of
      (L : Rule_Slots; P : CSS_Property; Part : Slot_Part := First_Part)
       return Value_Ref;
+
+   --  Every key of P out of L, which is then silent on P.
+   procedure Remove_Property (L : in out Rule_Slots; P : CSS_Property);
 
    --  The set of placement lines L names interned, as Resolve interns
    --  it: a cascade keeping its slots fixes the set's place in the store
@@ -2926,5 +2955,11 @@ private
    end record;
 
    Empty_Rule_Slots : constant Rule_Slots := (others => <>);
+
+   --  Slot lists stored elsewhere, read in place by Adi.CSS_Styles.Rule_Pools.
+   function Resolve_List (Slots : Slot_List) return Resolved_Style;
+   function Find (L : Slot_List; P : CSS_Property; Part : Slot_Part) return Natural;
+   procedure Merge_Slots (L : in out Rule_Slots; Over : Slot_List);
+   function Set_Properties (Slots : Slot_List) return CSS_Property_Set;
 
 end Adi.CSS_Styles;

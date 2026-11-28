@@ -6,6 +6,7 @@ pragma Ada_2022;
 with Ada.Strings.Hash;
 with Ada.Strings;
 with Adi.Clock;
+with Adi.CSS_Styles.Rule_Pools;        use Adi.CSS_Styles.Rule_Pools;
 with Adi.Log;
 with Adi.Widget.Html_View.Bidi_Prep;   use Adi.Widget.Html_View.Bidi_Prep;
 with Adi.Widget.Html_View.Customs;     use Adi.Widget.Html_View.Customs;
@@ -157,20 +158,24 @@ package body Adi.Widget.Html_View.Cascade is
             Vertical_Align => Set (VA_Super),
             others         => <>));
 
-   function Tag_Default_Style (Tag : String) return Style_Rules is
-     (Default_Rules (Tag_Default_Of (Tag)));
-
    --  Default_Rules as slots, each made on first use.
    Default_Slots      : array (Tag_Default) of Rule_Slots;
    Default_Slots_Made : array (Tag_Default) of Boolean := [others => False];
+
+   procedure Make_Default_Slots (Kind : Tag_Default) with No_Inline;
+
+   procedure Make_Default_Slots (Kind : Tag_Default) is
+   begin
+      Default_Slots (Kind) := Slots_Of (Default_Rules (Kind));
+      Default_Slots_Made (Kind) := True;
+   end Make_Default_Slots;
 
    function Tag_Default_Slots (Tag : String; Quirks : Boolean := False) return Rule_Slots is
       Kind : constant Tag_Default :=
         (if Quirks and then Tag = "table" then Quirks_Table_Default else Tag_Default_Of (Tag));
    begin
       if not Default_Slots_Made (Kind) then
-         Default_Slots (Kind) := Slots_Of (Default_Rules (Kind));
-         Default_Slots_Made (Kind) := True;
+         Make_Default_Slots (Kind);
       end if;
       return Default_Slots (Kind);
    end Tag_Default_Slots;
@@ -647,13 +652,14 @@ package body Adi.Widget.Html_View.Cascade is
      (Self   : in out Html_View;
       Hits   : Rule_Index_Vectors.Vector;
       Pseudo : Adi.HTML_Selectors.Pseudo_Element;
-      Values : Adi.CSS_Parser.Custom_Property_Maps.Map) return Style_Rules
+      Values : Adi.CSS_Parser.Custom_Property_Maps.Map) return Rule_Slots
    is
-      L : Rule_Slots := Tag_Default_Slots ("");
    begin
-      Merge_Matched (Self, L, Hits, False, Values, Pseudo);
-      Merge_Matched (Self, L, Hits, True, Values, Pseudo);
-      return Rules_Of (L);
+      return L : Rule_Slots := Tag_Default_Slots ("") do
+         Merge_Matched (Self, L, Hits, False, Values, Pseudo);
+         Merge_Matched (Self, L, Hits, True, Values, Pseudo);
+         Intern_Lines (L);
+      end return;
    end Pseudo_Rules;
 
    --  The background html's own rules give, for the canvas.
@@ -705,10 +711,10 @@ package body Adi.Widget.Html_View.Cascade is
    --  attributes, then the sheet in cascade order, then its style
    --  attribute; and its custom properties, which settle the
    --  declarations naming a var().
-   --  A cascade as computed, before its rules go to Cascade_Rules.
+   --  A cascade as computed, before its rules go to Cascade_Slots.
    type Computed_Cascade is record
       Valid      : Boolean := False;
-      Rules      : Style_Rules;
+      Rules      : Rule_Slots;
       Customs    : Natural := 0;
       Align      : Descendant_Align := Align_None;
       Aligned_By : Descendant_Align := Align_None;
@@ -719,8 +725,83 @@ package body Adi.Widget.Html_View.Cascade is
    --  Overflow 3, 3.3). html and body are one box here, so it is
    --  visible whichever gave it; the view is the viewport, which
    --  scrolls as the widget's own overflow says and never across.
-   function Without_Overflow (R : Style_Rules) return Style_Rules is
-     ((R with delta Overflow_X => Opt_Overflow.Unset, Overflow_Y => Opt_Overflow.Unset));
+   procedure Without_Overflow (L : in out Rule_Slots) is
+   begin
+      Remove_Property (L, Prop_Overflow_X);
+      Remove_Property (L, Prop_Overflow_Y);
+   end Without_Overflow;
+
+   --  A ::before or ::after node's: its element's pseudo-element rules.
+   function Generated_Cascade
+     (Self    : in out Html_View;
+      Tag     : String;
+      Parent  : Positive) return Computed_Cascade
+   with No_Inline
+   is
+      No_Hits : Rule_Index_Vectors.Vector;
+   begin
+      declare
+         Pseudo  : constant Adi.HTML_Selectors.Pseudo_Element :=
+           (if Tag = "::before" then Adi.HTML_Selectors.Before else Adi.HTML_Selectors.After);
+         Hits    : constant Rule_Index_Vectors.Vector :=
+           Matching_Rules (Self, Parent, Self.Pseudo_Index);
+         Customs : constant Natural :=
+           Custom_Set_Of (Self, Self.Cascades (Parent).Customs, Hits, No_Hits, (others => <>), Pseudo);
+         Values  : Adi.CSS_Parser.Custom_Property_Maps.Map renames
+           Values_Ref (Self, Customs).Element.all;
+      begin
+         return (Valid => True, Customs => Customs,
+                 Rules => Pseudo_Rules (Self, Hits, Pseudo, Values),
+                 Align => Self.Cascades (Parent).Align,
+                 Aligned_By => Self.Cascades (Parent).Align);
+      end;
+   end Generated_Cascade;
+
+   --  The parse root's, which is body: the html element above it has no
+   --  box of its own, and its rules fold into body's.
+   function Root_Cascade
+     (Self  : in out Html_View;
+      Attrs : Element_Attributes) return Computed_Cascade
+   with No_Inline
+   is
+   begin
+      declare
+         Html_Hits : constant Rule_Index_Vectors.Vector :=
+           Matching_Rules (Self, Natural (Self.Nodes.Length) + 1, Self.Element_Index);
+         Body_Hits : constant Rule_Index_Vectors.Vector :=
+           Matching_Rules (Self, 1, Self.Element_Index);
+         Inline    : constant Inline_Style_Cache_Entry :=
+           Inline_Style (Self, To_String (Attrs.Style_Attr));
+         Customs   : constant Natural := Custom_Set_Of (Self, 0, Body_Hits, Html_Hits, Inline);
+         Values    : Adi.CSS_Parser.Custom_Property_Maps.Map renames
+           Values_Ref (Self, Customs).Element.all;
+         L : Rule_Slots := Tag_Default_Slots ("body");
+      begin
+         Merge_Into (L, Root_Direction_Hint (Self));
+         Note_Html_Background (Self, Html_Hits, Body_Hits, Inline, Values);
+         --  html's rules under body's, as a parent's values under its
+         --  child's; each by origin first: the default sheet's, the
+         --  document's, the style attribute, then the !important ones
+         --  the other way.
+         Merge_Matched (Self, L, Html_Hits, False, Values);
+         Merge_Matched (Self, L, Body_Hits, False, Values);
+         Merge_Into (L, Inline.Rules);
+         Merge_Settled (Self, L, Inline.Pending, Values);
+         Merge_Matched (Self, L, Html_Hits, True, Values);
+         Merge_Matched (Self, L, Body_Hits, True, Values, Origin => Document_Origin);
+         Merge_Into (L, Inline.Important);
+         Merge_Settled (Self, L, Inline.Important_Pending, Values);
+         Merge_Matched (Self, L, Body_Hits, True, Values, Origin => Default_Origin);
+         Intern_Lines (L);
+         Without_Overflow (L);
+         return
+           (Valid      => True,
+            Customs    => Customs,
+            Rules      => L,
+            Align      => Align_None,
+            Aligned_By => Align_None);
+      end;
+   end Root_Cascade;
 
    function Compute_Cascade_Rules
      (Self    : in out Html_View;
@@ -737,60 +818,11 @@ package body Adi.Widget.Html_View.Cascade is
       end if;
 
       if Self.Nodes (Element).Generated then
-         declare
-            Pseudo  : constant Adi.HTML_Selectors.Pseudo_Element :=
-              (if Tag = "::before" then Adi.HTML_Selectors.Before else Adi.HTML_Selectors.After);
-            Hits    : constant Rule_Index_Vectors.Vector :=
-              Matching_Rules (Self, Parent, Self.Pseudo_Index);
-            Customs : constant Natural :=
-              Custom_Set_Of (Self, Self.Cascades (Parent).Customs, Hits, No_Hits, (others => <>), Pseudo);
-            Values  : Adi.CSS_Parser.Custom_Property_Maps.Map renames
-              Values_Ref (Self, Customs).Element.all;
-            Rules   : constant Style_Rules := Pseudo_Rules (Self, Hits, Pseudo, Values);
-         begin
-            return (Valid => True, Customs => Customs, Rules => Rules,
-                    Align => Self.Cascades (Parent).Align,
-                    Aligned_By => Self.Cascades (Parent).Align);
-         end;
+         return Generated_Cascade (Self, Tag, Parent);
       end if;
 
-      --  The parse root is body, and the html element above it has no box
-      --  of its own: its rules fold into body's.
       if Element = 1 then
-         declare
-            Html_Hits : constant Rule_Index_Vectors.Vector :=
-              Matching_Rules (Self, Natural (Self.Nodes.Length) + 1, Self.Element_Index);
-            Body_Hits : constant Rule_Index_Vectors.Vector :=
-              Matching_Rules (Self, 1, Self.Element_Index);
-            Inline    : constant Inline_Style_Cache_Entry :=
-              Inline_Style (Self, To_String (Attrs.Style_Attr));
-            Customs   : constant Natural := Custom_Set_Of (Self, 0, Body_Hits, Html_Hits, Inline);
-            Values    : Adi.CSS_Parser.Custom_Property_Maps.Map renames
-              Values_Ref (Self, Customs).Element.all;
-            L : Rule_Slots := Tag_Default_Slots ("body");
-         begin
-            Merge_Into (L, Root_Direction_Hint (Self));
-            Note_Html_Background (Self, Html_Hits, Body_Hits, Inline, Values);
-            --  html's rules under body's, as a parent's values under its
-            --  child's; each by origin first: the default sheet's, the
-            --  document's, the style attribute, then the !important ones
-            --  the other way.
-            Merge_Matched (Self, L, Html_Hits, False, Values);
-            Merge_Matched (Self, L, Body_Hits, False, Values);
-            Merge_Into (L, Inline.Rules);
-            Merge_Settled (Self, L, Inline.Pending, Values);
-            Merge_Matched (Self, L, Html_Hits, True, Values);
-            Merge_Matched (Self, L, Body_Hits, True, Values, Origin => Document_Origin);
-            Merge_Into (L, Inline.Important);
-            Merge_Settled (Self, L, Inline.Important_Pending, Values);
-            Merge_Matched (Self, L, Body_Hits, True, Values, Origin => Default_Origin);
-            return
-              (Valid      => True,
-               Customs    => Customs,
-               Rules      => Without_Overflow (Rules_Of (L)),
-               Align      => Align_None,
-               Aligned_By => Align_None);
-         end;
+         return Root_Cascade (Self, Attrs);
       end if;
 
       --  The default sheet, presentational hints, the document's sheets,
@@ -861,21 +893,18 @@ package body Adi.Widget.Html_View.Cascade is
          Over_Group;
          Merge_Matched (Self, Group, Hits, True, Values, Origin => Default_Origin);
          Over_Group;
-         declare
-            Rules : constant Style_Rules := Rules_Of (L);
-         begin
-            --  The alignment travels with text-align, as browsers carry
-            --  it: a text-align of the element's own ends it, and one of
-            --  a rule overrides the element's own alignment.
-            return (Valid      => True,
-                    Rules      => Rules,
-                    Customs    => Customs,
-                    Align      =>
-                      (if Own /= Align_None and then not Above then Own
-                       elsif Opt_Text_Align.Is_Set (Rules.Text_Align) then Align_None
-                       else Inherited),
-                    Aligned_By => (if Has_Align then Align_None else Inherited));
-         end;
+         Intern_Lines (L);
+         --  The alignment travels with text-align, as browsers carry it:
+         --  a text-align of the element's own ends it, and one of a rule
+         --  overrides the element's own alignment.
+         return (Valid      => True,
+                 Rules      => L,
+                 Customs    => Customs,
+                 Align      =>
+                   (if Own /= Align_None and then not Above then Own
+                    elsif State_Of (L, Prop_Text_Align) = Valued then Align_None
+                    else Inherited),
+                 Aligned_By => (if Has_Align then Align_None else Inherited));
       end;
    end Compute_Cascade_Rules;
 
@@ -885,7 +914,7 @@ package body Adi.Widget.Html_View.Cascade is
       Parent_Customs : Natural;
       Parent_Opacity : Opacity_Value;
       Parent_Display : Display_Value;
-      Rules          : out Style_Rules;
+      Rules          : out Rule_Slots;
       Customs        : out Natural)
    is
       Attrs   : Element_Attributes renames Self.Nodes.Constant_Reference (Element).Attrs;
@@ -915,13 +944,14 @@ package body Adi.Widget.Html_View.Cascade is
          Merge_Into (L, Inline.Important);
          Merge_Settled (Self, L, Inline.Important_Pending, Values);
       end;
-      Rules := Rules_Of (L);
+      Intern_Lines (L);
+      Rules := L;
    end SVG_Content_Cascade;
 
    procedure Drop_Cascades (Self : in out Html_View) is
    begin
       Self.Cascades.Clear;
-      Self.Cascade_Rules.Clear;
+      Clear (Self.Cascade_Slots);
       Self.Generated_Current := False;
       Reset_Custom_Sets (Self);
       Self.SVG_Drawings.Clear;
@@ -946,33 +976,32 @@ package body Adi.Widget.Html_View.Cascade is
    --  An svg's content is no CSS boxes: its display: contents makes
    --  none, as display: none does (CSS Display 3, appendix B, for
    --  elements whose content CSS does not lay out).
-   procedure Contents_As_None (Self : in out Html_View; Element : Positive)
-   with No_Inline
-   is
+   procedure Contents_As_None (Self : Html_View; Element : Positive; L : in out Rule_Slots) is
    begin
       if Self.Nodes (Element).Namespace /= HTML_Namespace
-        and then Opt_Display.Resolve
-                   (Self.Cascade_Rules (Self.Cascades (Element).Rules_At).Display) = Display_Contents
+        and then State_Of (L, Prop_Display) = Valued
+        and then Display_Of (Value_Of (L, Prop_Display)) = Display_Contents
       then
-         Self.Cascade_Rules.Reference (Self.Cascades (Element).Rules_At).Display := Set (Display_None);
+         Apply_Property (L, Prop_Display, Intern (Display_None));
       end if;
    end Contents_As_None;
 
-   --  Element's cascade computed and kept, its rules in Cascade_Rules.
+   --  Element's cascade computed and kept, its rules in Cascade_Slots.
    procedure Store_Cascade (Self : in out Html_View; Element : Positive)
    with No_Inline
    is
-      C : constant Computed_Cascade := Compute_Cascade_Rules (Self, Element);
+      C    : Computed_Cascade := Compute_Cascade_Rules (Self, Element);
+      Span : Rule_Span;
    begin
-      Self.Cascade_Rules.Append (C.Rules);
+      Contents_As_None (Self, Element, C.Rules);
+      Add (Self.Cascade_Slots, C.Rules, Span);
       Self.Cascades.Replace_Element
         (Element,
          (Valid      => True,
-          Rules_At   => Self.Cascade_Rules.Last_Index,
+          Rules      => Span,
           Customs    => C.Customs,
           Align      => C.Align,
           Aligned_By => C.Aligned_By));
-      Contents_As_None (Self, Element);
    end Store_Cascade;
 
    --  Element's cascade computed, if it is not; see Follow_Pointer.
@@ -986,16 +1015,13 @@ package body Adi.Widget.Html_View.Cascade is
       --  appending many at once builds them on the stack. Capacity at
       --  least doubles: generated nodes arrive one by one, and each
       --  reallocation initialises every entry.
-      if Self.Cascade_Rules.Is_Empty then
-         Self.Cascade_Rules.Append (Empty_Style);
-      end if;
       if Self.Cascades.Length < Self.Nodes.Length then
          if Self.Cascades.Capacity < Self.Nodes.Length then
             Self.Cascades.Reserve_Capacity
               (Ada.Containers.Count_Type'Max (Self.Nodes.Length, 2 * Self.Cascades.Capacity));
          end if;
          while Self.Cascades.Length < Self.Nodes.Length loop
-            Self.Cascades.Append (Cascade_Entry'(Valid => False, Rules_At => 1, Customs => 0, others => <>));
+            Self.Cascades.Append (Cascade_Entry'(Valid => False, Customs => 0, others => <>));
          end loop;
       end if;
 
@@ -1028,11 +1054,29 @@ package body Adi.Widget.Html_View.Cascade is
 
    function Element_Cascade_Rules
      (Self    : in out Html_View;
-      Element : Positive) return Style_Rules is
+      Element : Positive) return Rule_Slots is
    begin
       Ensure_Cascade (Self, Element);
-      return Self.Cascade_Rules (Self.Cascades (Element).Rules_At);
+      return Slots_Of (Self.Cascade_Slots, Self.Cascades (Element).Rules);
    end Element_Cascade_Rules;
+
+   function Cascaded
+     (Self : Html_View; Element : Positive; P : CSS_Property) return Slot_State is
+     (State_Of (Self.Cascade_Slots, Self.Cascades (Element).Rules, P));
+
+   function Cascaded_Value
+     (Self : Html_View; Element : Positive; P : CSS_Property) return Value_Ref is
+     (Value_Of (Self.Cascade_Slots, Self.Cascades (Element).Rules, P));
+
+   function Cascaded_Opacity (Self : Html_View; Element : Positive) return Opacity_Value is
+     (if Cascaded (Self, Element, Prop_Opacity) = Valued
+      then Opacity_Of (Cascaded_Value (Self, Element, Prop_Opacity))
+      else Opt_Opacity.Get_Default);
+
+   function Cascaded_Display (Self : Html_View; Element : Positive) return Display_Value is
+     (if Cascaded (Self, Element, Prop_Display) = Valued
+      then Display_Of (Cascaded_Value (Self, Element, Prop_Display))
+      else Opt_Display.Get_Default);
 
    function Aligned_By
      (Self    : in out Html_View;
@@ -1052,13 +1096,19 @@ package body Adi.Widget.Html_View.Cascade is
       return Intern (Result);
    end Intern_Used;
 
-   function Resolve_Element_Style
-     (Rules      : Style_Rules;
+   --  Result, resolved from an element's rules, taking what it takes from
+   --  Parent: Names, the properties the rules name; Color_Set, whether
+   --  they give color a value; Weight, the font-weight they give, when
+   --  Weight_Set.
+   procedure Inherit_Document
+     (Result     : in out Resolved_Style;
+      Names      : CSS_Property_Set;
+      Color_Set  : Boolean;
+      Weight_Set : Boolean;
+      Weight     : Font_Weight_Value;
       Parent     : Resolved_Style;
-      Has_Parent : Boolean) return Resolved_Style
+      Has_Parent : Boolean)
    is
-      Result : Resolved_Style := Resolve (Rules);
-
       function Color_Is_Inherit (C : Color_Value) return Boolean is
       begin
          return C.Kind = Named and then C.Name = Inherit;
@@ -1070,7 +1120,7 @@ package body Adi.Widget.Html_View.Cascade is
          if Result.Color = C (Current_Color) then
             Result.Color := Opt_Text_Color.Get_Default;
          end if;
-         return Result;
+         return;
       end if;
 
       --  An inherited property takes the parent's value unless a rule
@@ -1079,8 +1129,8 @@ package body Adi.Widget.Html_View.Cascade is
       --  has at the root; `color: inherit` is a color value and takes the
       --  parent's, and `color: currentcolor` is `inherit` (CSS Color 4
       --  §6.4).
-      if not Opt_Text_Color.Is_Specified (Rules.Color)
-        or else (Opt_Text_Color.Is_Set (Rules.Color)
+      if not Names (Prop_Color)
+        or else (Color_Set
                  and then (Color_Is_Inherit (Result.Color)
                            or else Result.Color = C (Current_Color)))
       then
@@ -1130,114 +1180,64 @@ package body Adi.Widget.Html_View.Cascade is
          end if;
       end;
 
-      if not Opt_Font.Is_Specified (Rules.Font_Family) then
-         Result.Font_Family := Parent.Font_Family;
-      end if;
+      for P in CSS_Property loop
+         if Document_Inherited_Properties (P) and then P /= Prop_Color and then not Names (P) then
+            Copy_Property (P, Parent, Result);
+         end if;
+      end loop;
 
-      if not Opt_Font_Size.Is_Specified (Rules.Font_Size) then
-         Result.Font_Size := Parent.Font_Size;
-      end if;
-
-      if not Opt_Font_Weight.Is_Specified (Rules.Font_Weight) then
-         Result.Font_Weight := Parent.Font_Weight;
-      elsif Opt_Font_Weight.Is_Set (Rules.Font_Weight) then
-         --  bolder and lighter step from the parent's weight.
-         Result.Font_Weight := Computed_Weight (Rules.Font_Weight.Value, Parent.Font_Weight);
-      end if;
-
-      if not Opt_Font_Style.Is_Specified (Rules.Font_Style) then
-         Result.Font_Style := Parent.Font_Style;
-      end if;
-
-      if not Opt_Text_Decoration.Is_Specified (Rules.Text_Decoration) then
-         Result.Text_Decoration := Parent.Text_Decoration;
-      end if;
-
-      if not Opt_List_Style_Type.Is_Specified (Rules.List_Style_Type) then
-         Result.List_Style_Type := Parent.List_Style_Type;
-      end if;
-
-      if not Opt_List_Style_Image.Is_Specified (Rules.List_Style_Image) then
-         Result.List_Style_Image := Parent.List_Style_Image;
-      end if;
-
-      if not Opt_List_Style_Position.Is_Specified (Rules.List_Style_Position) then
-         Result.List_Style_Position := Parent.List_Style_Position;
-      end if;
-
-      if not Opt_Text_Align.Is_Specified (Rules.Text_Align) then
-         Result.Text_Align := Parent.Text_Align;
-      end if;
-
-      if not Opt_White_Space.Is_Specified (Rules.White_Space) then
-         Result.White_Space := Parent.White_Space;
-      end if;
-
-      if not Opt_Direction.Is_Specified (Rules.Direction) then
-         Result.Direction := Parent.Direction;
-      end if;
-
-      if not Opt_Text_Wrap_Mode.Is_Specified (Rules.Text_Wrap_Mode) then
-         Result.Text_Wrap_Mode := Parent.Text_Wrap_Mode;
-      end if;
-
-      if not Opt_Line_Height.Is_Specified (Rules.Line_Height) then
-         Result.Line_Height := Parent.Line_Height;
-      end if;
-
-      if not Opt_Visibility.Is_Specified (Rules.Visibility) then
-         Result.Visibility := Parent.Visibility;
+      --  bolder and lighter step from the parent's weight.
+      if Weight_Set then
+         Result.Font_Weight := Computed_Weight (Weight, Parent.Font_Weight);
       end if;
 
       --  Opacity is of the element and everything in it, so what an item
       --  is drawn at is the product down its ancestors.
       Result.Opacity := Result.Opacity * Parent.Opacity;
+   end Inherit_Document;
 
-      --  What sits inside a raised or lowered inline element moves with
-      --  it; a block resets this for its own content.
-      if not Opt_Vertical_Align.Is_Specified (Rules.Vertical_Align) then
-         Result.Vertical_Align := Parent.Vertical_Align;
-      end if;
+   function Resolve_Element_Style
+     (Rules      : Rule_Slots;
+      Parent     : Resolved_Style;
+      Has_Parent : Boolean) return Resolved_Style
+   is
+      Weight_Set : constant Boolean := State_Of (Rules, Prop_Font_Weight) = Valued;
+   begin
+      return Result : Resolved_Style := Resolve (Rules) do
+         Inherit_Document
+           (Result, Set_Properties (Rules),
+            Color_Set  => State_Of (Rules, Prop_Color) = Valued,
+            Weight_Set => Weight_Set,
+            Weight     =>
+              (if Weight_Set then Font_Weight_Of (Value_Of (Rules, Prop_Font_Weight))
+               else Default_Font_Weight),
+            Parent     => Parent,
+            Has_Parent => Has_Parent);
+      end return;
+   end Resolve_Element_Style;
 
-      --  The SVG painting properties inherit.
-      if not Opt_Fill.Is_Specified (Rules.Fill) then
-         Result.Fill := Parent.Fill;
-      end if;
-      if not Opt_Stroke.Is_Specified (Rules.Stroke) then
-         Result.Stroke := Parent.Stroke;
-      end if;
-      if not Opt_Stroke_Width.Is_Specified (Rules.Stroke_Width) then
-         Result.Stroke_Width := Parent.Stroke_Width;
-      end if;
-      if not Opt_Fill_Opacity.Is_Specified (Rules.Fill_Opacity) then
-         Result.Fill_Opacity := Parent.Fill_Opacity;
-      end if;
-      if not Opt_Stroke_Opacity.Is_Specified (Rules.Stroke_Opacity) then
-         Result.Stroke_Opacity := Parent.Stroke_Opacity;
-      end if;
-      if not Opt_Fill_Rule.Is_Specified (Rules.Fill_Rule) then
-         Result.Fill_Rule := Parent.Fill_Rule;
-      end if;
-      if not Opt_Stroke_Linecap.Is_Specified (Rules.Stroke_Linecap) then
-         Result.Stroke_Linecap := Parent.Stroke_Linecap;
-      end if;
-      if not Opt_Stroke_Linejoin.Is_Specified (Rules.Stroke_Linejoin) then
-         Result.Stroke_Linejoin := Parent.Stroke_Linejoin;
-      end if;
-      if not Opt_Stroke_Dasharray.Is_Specified (Rules.Stroke_Dasharray) then
-         Result.Stroke_Dasharray := Parent.Stroke_Dasharray;
-      end if;
-      if not Opt_Stroke_Dashoffset.Is_Specified (Rules.Stroke_Dashoffset) then
-         Result.Stroke_Dashoffset := Parent.Stroke_Dashoffset;
-      end if;
-      if not Opt_Stroke_Miterlimit.Is_Specified (Rules.Stroke_Miterlimit) then
-         Result.Stroke_Miterlimit := Parent.Stroke_Miterlimit;
-      end if;
-      if not Opt_Border_Collapse.Is_Specified (Rules.Border_Collapse) then
-         Result.Border_Collapse := Parent.Border_Collapse;
-      end if;
-
-      return Result;
+   function Resolve_Element_Style
+     (Self       : Html_View;
+      Element    : Positive;
+      Parent     : Resolved_Style;
+      Has_Parent : Boolean) return Resolved_Style
+   is
+      Span       : constant Rule_Span := Self.Cascades (Element).Rules;
+      Weight_Set : constant Boolean :=
+        State_Of (Self.Cascade_Slots, Span, Prop_Font_Weight) = Valued;
+   begin
+      return Result : Resolved_Style := Resolve (Self.Cascade_Slots, Span) do
+         Inherit_Document
+           (Result, Set_Properties (Self.Cascade_Slots, Span),
+            Color_Set  => State_Of (Self.Cascade_Slots, Span, Prop_Color) = Valued,
+            Weight_Set => Weight_Set,
+            Weight     =>
+              (if Weight_Set
+               then Font_Weight_Of (Value_Of (Self.Cascade_Slots, Span, Prop_Font_Weight))
+               else Default_Font_Weight),
+            Parent     => Parent,
+            Has_Parent => Has_Parent);
+      end return;
    end Resolve_Element_Style;
 
    function Is_Unseen (Style : Resolved_Style) return Boolean is
@@ -1288,11 +1288,12 @@ package body Adi.Widget.Html_View.Cascade is
            Custom_Set_Of (Self, Self.Cascades (Index).Customs, Hits, No_Hits, (others => <>), Pseudo);
          Values  : Adi.CSS_Parser.Custom_Property_Maps.Map renames
            Values_Ref (Self, Customs).Element.all;
-         Rules   : constant Style_Rules := Pseudo_Rules (Self, Hits, Pseudo, Values);
+         Rules   : constant Rule_Slots := Pseudo_Rules (Self, Hits, Pseudo, Values);
+         Content : constant Content_Value :=
+           (if State_Of (Rules, Prop_Content) = Valued then Content_Of (Value_Of (Rules, Prop_Content))
+            else Default_Content);
       begin
-         if not Opt_Content.Is_Set (Rules.Content)
-           or else Rules.Content.Value.Kind /= Content_Text
-         then
+         if State_Of (Rules, Prop_Content) /= Valued or else Content.Kind /= Content_Text then
             return 0;
          end if;
          Self.Nodes.Append
@@ -1307,7 +1308,7 @@ package body Adi.Widget.Html_View.Cascade is
                   Children  => <>));
          declare
             Made : constant Positive := Positive (Self.Nodes.Last_Index);
-            Text : constant String := Text_Of (Rules.Content.Value.Text);
+            Text : constant String := Text_Of (Content.Text);
          begin
             if Text'Length > 0 then
                if not Self.Bidi_Text and then Has_Bidi_Text (Text) then

@@ -99,6 +99,26 @@ and the composer fill slots directly: `Apply_Property` and
 `Clear_Property` on a `Rule_Slots` put the slots `Slots_Of` would answer
 for a rule set naming that property alone, without building the record.
 
+### 1b) A document's rule sets
+
+`Adi.Widget.Html_View` cascades a document per element and never interns
+what it gets. Each element's rule set goes into one
+`Adi.CSS_Styles.Rule_Pools.Rule_Pool`, the slots laid end to end, and the
+element keeps a `Rule_Span`, where it starts and how many slots it holds.
+An element naming eight properties takes 64 bytes of slots where a
+`Style_Rules` is 1,352. Dropping the cascades (a new document or sheet,
+a hover the sheet selects on) empties the pool and keeps its block.
+
+The pool answers in place what a reader asks of a span: `State_Of` and
+`Value_Of` under one key, `Set_Properties`, `Resolve`, and `Merge_Into`
+for a caller folding a span into a list. `Resolve_Element_Style` resolves
+the span and takes from the parent what
+`Adi.CSS_Styles.Document_Inherited_Properties` names where the span names
+nothing, with color, the three keyword `inherit`s and opacity stated
+beside it. The placement lines a cascade names are interned when the
+cascade is computed (`Intern_Lines`), so a set's place in the line store
+does not depend on when an element is first read.
+
 ### 2) Prepared Rule Order
 
 Interned style entries carry precomputed metadata:

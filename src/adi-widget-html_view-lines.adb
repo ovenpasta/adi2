@@ -425,13 +425,9 @@ package body Adi.Widget.Html_View.Lines is
       Own_Type, Own_Position : Boolean;
    begin
       Ensure_Cascade (Self, Summary);
-      declare
-         Rules : Style_Rules renames Self.Cascade_Rules (Self.Cascades (Summary).Rules_At);
-      begin
-         Own_Type := Opt_List_Style_Type.Is_Specified (Rules.List_Style_Type)
-           or else Opt_List_Style_Image.Is_Specified (Rules.List_Style_Image);
-         Own_Position := Opt_List_Style_Position.Is_Specified (Rules.List_Style_Position);
-      end;
+      Own_Type := Cascaded (Self, Summary, Prop_List_Style_Type) /= Absent
+        or else Cascaded (Self, Summary, Prop_List_Style_Image) /= Absent;
+      Own_Position := Cascaded (Self, Summary, Prop_List_Style_Position) /= Absent;
       Outside := Own_Position and then Style.List_Style_Position = List_Outside;
       if Own_Type then
          Resolve_List_Marker (C, Style, 0, Marker, Marker_Width, Marker_Height);
@@ -2712,8 +2708,7 @@ package body Adi.Widget.Html_View.Lines is
       begin
          F.Style := Element_Style (C, Kid, Parent);
          declare
-            Display_Set : constant Boolean :=
-              Opt_Display.Is_Set (Self.Cascade_Rules (Self.Cascades (Kid).Rules_At).Display);
+            Display_Set : constant Boolean := Cascaded (Self, Kid, Prop_Display) = Valued;
             Tag : constant String := To_String (Self.Nodes (Kid).Tag_Name);
          begin
             if F.Style.Display = Display_Contents then

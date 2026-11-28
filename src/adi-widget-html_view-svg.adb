@@ -286,13 +286,8 @@ package body Adi.Widget.Html_View.SVG is
         and then Self.Cascades (Parent).Valid;
    begin
       if Valid then
-         declare
-            Rules : Style_Rules renames Self.Cascade_Rules (Self.Cascades (Parent).Rules_At);
-         begin
-            Add_Presentation_Hints
-              (Self, Element, Opt_Opacity.Resolve (Rules.Opacity), Opt_Display.Resolve (Rules.Display),
-               Hints);
-         end;
+         Add_Presentation_Hints
+           (Self, Element, Cascaded_Opacity (Self, Parent), Cascaded_Display (Self, Parent), Hints);
       else
          Add_Presentation_Hints (Self, Element, Opacity_Opaque, Inline, Hints);
       end if;
@@ -584,13 +579,15 @@ package body Adi.Widget.Html_View.SVG is
       end Put_Paint;
 
       --  An element's font size in CSS px, its parent's Parent_Px.
-      function Font_Of (R : Style_Rules; Parent_Px : Float) return Float is
+      function Font_Of (R : Rule_Slots; Parent_Px : Float) return Float is
       begin
-         if not Opt_Font_Size.Is_Specified (R.Font_Size) then
+         if State_Of (R, Prop_Font_Size) = Absent then
             return Parent_Px;
          end if;
          declare
-            L : constant Length_Value := Opt_Font_Size.Resolve (R.Font_Size);
+            L : constant Length_Value :=
+              (if State_Of (R, Prop_Font_Size) = Valued then Length_Of (Value_Of (R, Prop_Font_Size))
+               else Opt_Font_Size.Get_Default);
          begin
             case L.Unit is
                when Pct =>
@@ -685,57 +682,88 @@ package body Adi.Widget.Html_View.SVG is
       --  The painting properties R specifies, computed. Whatever it
       --  leaves unspecified plutosvg inherits, from the element's parent
       --  or, in an instance, from the `use` (SVG 2 5.6.3).
-      procedure Put_Values (R : Style_Rules; Font_Px : Float) is
+      procedure Put_Values (R : Rule_Slots; Font_Px : Float) is
+         function Named (P : CSS_Property) return Boolean is (State_Of (R, P) /= Absent);
+         function Given (P : CSS_Property) return Boolean is (State_Of (R, P) = Valued);
+         function V (P : CSS_Property) return Value_Ref is (Value_Of (R, P));
       begin
-         if Opt_Fill.Is_Specified (R.Fill) then
-            Put_Paint ("fill", Opt_Fill.Resolve (R.Fill));
+         if Named (Prop_Fill) then
+            Put_Paint ("fill", (if Given (Prop_Fill) then Paint_Id_Of (V (Prop_Fill))
+                                else Opt_Fill.Get_Default));
          end if;
-         if Opt_Stroke.Is_Specified (R.Stroke) then
-            Put_Paint ("stroke", Opt_Stroke.Resolve (R.Stroke));
+         if Named (Prop_Stroke) then
+            Put_Paint ("stroke", (if Given (Prop_Stroke) then Paint_Id_Of (V (Prop_Stroke))
+                                  else Opt_Stroke.Get_Default));
          end if;
-         if Opt_Stroke_Width.Is_Specified (R.Stroke_Width) then
-            Put_Length ("stroke-width", Opt_Stroke_Width.Resolve (R.Stroke_Width), Font_Px);
+         if Named (Prop_Stroke_Width) then
+            Put_Length ("stroke-width",
+                        (if Given (Prop_Stroke_Width) then Length_Of (V (Prop_Stroke_Width))
+                         else Opt_Stroke_Width.Get_Default), Font_Px);
          end if;
-         if Opt_Fill_Opacity.Is_Specified (R.Fill_Opacity) then
-            Put_Number ("fill-opacity", Float (Opt_Fill_Opacity.Resolve (R.Fill_Opacity)));
+         if Named (Prop_Fill_Opacity) then
+            Put_Number ("fill-opacity",
+                        Float (if Given (Prop_Fill_Opacity) then Opacity_Of (V (Prop_Fill_Opacity))
+                               else Opt_Fill_Opacity.Get_Default));
          end if;
-         if Opt_Stroke_Opacity.Is_Specified (R.Stroke_Opacity) then
-            Put_Number ("stroke-opacity", Float (Opt_Stroke_Opacity.Resolve (R.Stroke_Opacity)));
+         if Named (Prop_Stroke_Opacity) then
+            Put_Number ("stroke-opacity",
+                        Float (if Given (Prop_Stroke_Opacity) then Opacity_Of (V (Prop_Stroke_Opacity))
+                               else Opt_Stroke_Opacity.Get_Default));
          end if;
-         if Opt_Fill_Rule.Is_Specified (R.Fill_Rule) then
-            Put_Attribute ("fill-rule", Rule_Text (Opt_Fill_Rule.Resolve (R.Fill_Rule)));
+         if Named (Prop_Fill_Rule) then
+            Put_Attribute ("fill-rule",
+                           Rule_Text (if Given (Prop_Fill_Rule) then Fill_Rule_Of (V (Prop_Fill_Rule))
+                                      else Opt_Fill_Rule.Get_Default));
          end if;
-         if Opt_Stroke_Linecap.Is_Specified (R.Stroke_Linecap) then
-            Put_Attribute ("stroke-linecap", Cap_Text (Opt_Stroke_Linecap.Resolve (R.Stroke_Linecap)));
+         if Named (Prop_Stroke_Linecap) then
+            Put_Attribute ("stroke-linecap",
+                           Cap_Text (if Given (Prop_Stroke_Linecap)
+                                     then Stroke_Linecap_Of (V (Prop_Stroke_Linecap))
+                                     else Opt_Stroke_Linecap.Get_Default));
          end if;
-         if Opt_Stroke_Linejoin.Is_Specified (R.Stroke_Linejoin) then
-            Put_Attribute ("stroke-linejoin", Join_Text (Opt_Stroke_Linejoin.Resolve (R.Stroke_Linejoin)));
+         if Named (Prop_Stroke_Linejoin) then
+            Put_Attribute ("stroke-linejoin",
+                           Join_Text (if Given (Prop_Stroke_Linejoin)
+                                      then Stroke_Linejoin_Of (V (Prop_Stroke_Linejoin))
+                                      else Opt_Stroke_Linejoin.Get_Default));
          end if;
-         if Opt_Stroke_Dasharray.Is_Specified (R.Stroke_Dasharray) then
-            Put_Dashes (Opt_Stroke_Dasharray.Resolve (R.Stroke_Dasharray), Font_Px);
+         if Named (Prop_Stroke_Dasharray) then
+            Put_Dashes ((if Given (Prop_Stroke_Dasharray) then Dash_Array_Of (V (Prop_Stroke_Dasharray))
+                         else Opt_Stroke_Dasharray.Get_Default), Font_Px);
          end if;
-         if Opt_Stroke_Dashoffset.Is_Specified (R.Stroke_Dashoffset) then
-            Put_Length ("stroke-dashoffset", Opt_Stroke_Dashoffset.Resolve (R.Stroke_Dashoffset), Font_Px);
+         if Named (Prop_Stroke_Dashoffset) then
+            Put_Length ("stroke-dashoffset",
+                        (if Given (Prop_Stroke_Dashoffset) then Length_Of (V (Prop_Stroke_Dashoffset))
+                         else Opt_Stroke_Dashoffset.Get_Default), Font_Px);
          end if;
-         if Opt_Stroke_Miterlimit.Is_Specified (R.Stroke_Miterlimit) then
-            Put_Number ("stroke-miterlimit", Float (Opt_Stroke_Miterlimit.Resolve (R.Stroke_Miterlimit)));
+         if Named (Prop_Stroke_Miterlimit) then
+            Put_Number ("stroke-miterlimit",
+                        Float (if Given (Prop_Stroke_Miterlimit)
+                               then Miter_Limit_Of (V (Prop_Stroke_Miterlimit))
+                               else Opt_Stroke_Miterlimit.Get_Default));
          end if;
-         if Opt_Visibility.Is_Specified (R.Visibility) then
-            Put_Attribute ("visibility", Visibility_Text (Opt_Visibility.Resolve (R.Visibility)));
+         if Named (Prop_Visibility) then
+            Put_Attribute ("visibility",
+                           Visibility_Text (if Given (Prop_Visibility) then Visibility_Of (V (Prop_Visibility))
+                                            else Opt_Visibility.Get_Default));
          end if;
          --  color: initial is black; inherit and currentColor leave it
          --  inherited.
-         if Opt_Text_Color.Is_None (R.Color) then
+         if State_Of (R, Prop_Color) = Cleared then
             Put_Attribute ("color", "#000000");
-         elsif Opt_Text_Color.Is_Set (R.Color)
-           and then not (R.Color.Value.Kind = Named and then R.Color.Value.Name in Current_Color | Inherit)
-         then
-            Put_Color ("color", R.Color.Value);
+         elsif Given (Prop_Color) then
+            declare
+               Color : constant Color_Value := Color_Of (V (Prop_Color));
+            begin
+               if not (Color.Kind = Named and then Color.Name in Current_Color | Inherit) then
+                  Put_Color ("color", Color);
+               end if;
+            end;
          end if;
          --  Opacity is the element's alone: plutosvg applies it to it and
          --  all inside it.
-         if Opt_Opacity.Is_Set (R.Opacity) and then R.Opacity.Value /= Opacity_Opaque then
-            Put_Number ("opacity", Float (R.Opacity.Value));
+         if Given (Prop_Opacity) and then Opacity_Of (V (Prop_Opacity)) /= Opacity_Opaque then
+            Put_Number ("opacity", Float (Opacity_Of (V (Prop_Opacity))));
          end if;
       end Put_Values;
 
@@ -747,14 +775,16 @@ package body Adi.Widget.Html_View.SVG is
       is
          Parent  : constant Frame := Stack.Last_Element;
          Tag     : constant String := To_String (Self.Nodes.Constant_Reference (Child).Tag_Name);
-         Rules   : Style_Rules;
+         Rules   : Rule_Slots;
          Customs : Natural;
          Shown   : Display_Value;
          Hidden  : Boolean;
          Font_Px : Float;
       begin
          SVG_Content_Cascade (Self, Child, Parent.Customs, Parent.Opacity, Parent.Display, Rules, Customs);
-         Shown := Opt_Display.Resolve (Rules.Display);
+         Shown :=
+           (if State_Of (Rules, Prop_Display) = Valued then Display_Of (Value_Of (Rules, Prop_Display))
+            else Opt_Display.Get_Default);
          Hidden :=
            Is_Rendered (Tag)
            and then (Shown = Display_None
@@ -777,7 +807,11 @@ package body Adi.Widget.Html_View.SVG is
          else
             Put (">");
             Stack.Append (Frame'(Node => Child, Next => 0, Customs => Customs, Font_Px => Font_Px,
-                                 Opacity => Opt_Opacity.Resolve (Rules.Opacity), Display => Shown));
+                                 Opacity =>
+                                   (if State_Of (Rules, Prop_Opacity) = Valued
+                                    then Opacity_Of (Value_Of (Rules, Prop_Opacity))
+                                    else Opt_Opacity.Get_Default),
+                                 Display => Shown));
          end if;
       end Visit;
 
@@ -827,7 +861,7 @@ package body Adi.Widget.Html_View.SVG is
       Put (">");
       Stack.Append (Frame'(Node => Root, Next => 0, Customs => Self.Cascades (Root).Customs,
                      Font_Px => Lengths.Font_Px,
-                     Opacity => Opt_Opacity.Resolve (Self.Cascade_Rules (Self.Cascades (Root).Rules_At).Opacity),
+                     Opacity => Cascaded_Opacity (Self, Root),
                      Display => Style.Display));
 
       while not Stack.Is_Empty and then not Over loop

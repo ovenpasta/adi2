@@ -942,7 +942,7 @@ private package Adi.Widget.Html_View.Layout_Types is
       Text_Part_Style       : Resolved_Style;
       Content               : Rectangle := (0.0, 0.0, 0.0, 0.0);
       Root_Font_Px          : Pixel_Type := 0.0;
-      Document_Rules        : Style_Rules;
+      Document_Rules        : Rule_Slots;
       Document_Style        : Resolved_Style;
       Canvas_Index          : Natural := 0;
       Canvas_Body           : Natural := 0;

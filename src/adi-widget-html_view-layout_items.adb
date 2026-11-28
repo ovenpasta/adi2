@@ -353,7 +353,7 @@ package body Adi.Widget.Html_View.Layout_Items is
    begin
       It.Style :=
         (if Src.Element > 0 then Element_Style (C, Src.Element, Style)
-         else Resolve_Element_Style (Empty_Style, Style, True));
+         else Resolve_Element_Style (Empty_Rule_Slots, Style, True));
       It.Margin :=
         (if Src.Element > 0 and then Tag_Of (C, Src) /= "hr"
          then Resolve_Margin_Edges (C, It.Style.Margin, It.Style, Pct_Base)

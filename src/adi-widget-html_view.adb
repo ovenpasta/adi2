@@ -76,6 +76,23 @@ package body Adi.Widget.Html_View is
       return (if I = 0 then 0 else Self.Links (I).Node);
    end Link_Node_At;
 
+   --  The canvas background html's own rules give, as rules.
+   function Html_Background_Slots (Self : Html_View) return Rule_Slots is
+   begin
+      return L : Rule_Slots do
+         if Opt_Bg_Color.Is_Set (Self.Html_Background) then
+            Apply_Property (L, Prop_Background_Color, Intern (Self.Html_Background.Value));
+         elsif Opt_Bg_Color.Is_None (Self.Html_Background) then
+            Clear_Property (L, Prop_Background_Color);
+         end if;
+         if Opt_Bg_Image.Is_Set (Self.Html_Background_Image) then
+            Apply_Property (L, Prop_Background_Image, Intern (Self.Html_Background_Image.Value));
+         elsif Opt_Bg_Image.Is_None (Self.Html_Background_Image) then
+            Clear_Property (L, Prop_Background_Image);
+         end if;
+      end return;
+   end Html_Background_Slots;
+
    procedure Layout_Document
      (Self : in out Html_View; Result : out Document_Layout) is
       Main_Style       : Resolved_Style renames
@@ -92,7 +109,7 @@ package body Adi.Widget.Html_View is
       Content          : Rectangle renames C.Content;
       Root_Font_Px     : Pixel_Type renames C.Root_Font_Px;
 
-      Document_Rules   : Style_Rules renames C.Document_Rules;
+      Document_Rules   : Rule_Slots renames C.Document_Rules;
       Document_Style   : Resolved_Style renames C.Document_Style;
       --  The item painting body's background over the canvas, or 0.
       Canvas_Index     : Natural renames C.Canvas_Index;
@@ -135,7 +152,7 @@ package body Adi.Widget.Html_View is
               Self.Content_Scale,
               Content.Width,
               Content.Height));
-      Document_Rules := Tag_Default_Style ("body");
+      Document_Rules := Tag_Default_Slots ("body");
       Flow.Block_Right := Content.Width;
       Bidi_Gate := Bidi_Possible (Self);
 
@@ -211,20 +228,16 @@ package body Adi.Widget.Html_View is
                then
                   declare
                      Html : constant Resolved_Style :=
-                       Resolve_Element_Style
-                         ((Background_Color => Self.Html_Background,
-                           Background_Image => Self.Html_Background_Image,
-                           others           => <>),
-                          Text_Part_Style, True);
+                       Resolve_Element_Style (Html_Background_Slots (Self), Text_Part_Style, True);
                   begin
                      From.Background_Color := Used_Color (Html.Background_Color, Html.Color);
                      From.Background_Image := Html.Background_Image;
                   end;
                else
+                  Ensure_Cascade (Self, Self.Body_Element);
                   declare
                      Body_Style : constant Resolved_Style :=
-                       Resolve_Element_Style
-                         (Element_Cascade_Rules (Self, Self.Body_Element), Document_Style, True);
+                       Resolve_Element_Style (Self, Self.Body_Element, Document_Style, True);
                   begin
                      From.Background_Color :=
                        Used_Color (Body_Style.Background_Color, Body_Style.Color);

@@ -213,7 +213,10 @@ new literal is a compile error until each is decided:
 
 Whether it inherits is `Inheritable_Properties` (`src/adi-css_styles.ads`),
 which `Inherit_From` reads and which is the whole statement of the policy:
-flipping a line there is the whole change.
+flipping a line there is the whole change. Whether a document's element
+inherits it from its parent is `Document_Inherited_Properties` beside it,
+which `Adi.Widget.Html_View`'s `Resolve_Element_Style` reads the same
+way; the two differ where a document departs from a widget's parts.
 
 A property that is interpolated rather than snapped also needs a branch
 in `Interpolate` and an `Animatable_Property` literal.
@@ -577,7 +580,7 @@ When adding a new CSS property, touch these files:
 
 | # | File | What to add |
 |---|------|-------------|
-| 1 | `src/adi-css_styles.ads` | Value type, defaults, `Opt_*` package, `Style_Rules` field, `Resolved_Style` field, `Set` function |
+| 1 | `src/adi-css_styles.ads` | Value type, defaults, `Opt_*` package, `Style_Rules` field, `Resolved_Style` field, `Set` function; a line in `Inheritable_Properties` and `Document_Inherited_Properties` if it inherits |
 | 2 | `src/adi-css_styles.adb` | `Slots_Of` arm, `Resolve` line and `Resolve_Slot` arm, `Copy_Property` and `Property_Differs` branches. `Merge`, `Set_Properties` and `Inherit_From` walk the slots and need nothing |
 | 2a | `src/adi-css_styles` | `Max_Rule_Slots` raised by the slots the property adds (one, or one per part); a property carrying a value per part — an edge, a corner, an axis — also needs a `Rules_Of` arm |
 | 2b | `src/adi-css_styles.ads` + `src/adi-animation.adb` | `Layout_Affecting_Properties` and `Snaps_At_Midpoint` entries |

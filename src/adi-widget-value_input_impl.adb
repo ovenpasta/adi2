@@ -362,7 +362,8 @@ package body Adi.Widget.Value_Input_Impl is
             Apply_Step (W, Up => False, Multiplier => 10.0);
             return;
 
-         when SDL_SCANCODE_RETURN =>
+         --  Commit, then on to Text_Input, which fires Activated
+         when SDL_SCANCODE_RETURN | SDL_SCANCODE_KP_ENTER =>
             declare
                Text : constant String := Get_Text (W);
             begin
@@ -375,7 +376,6 @@ package body Adi.Widget.Value_Input_Impl is
                   Update_Text_From_Value (W);
                   Mark_Dirty (W);
             end;
-            return;
 
          when others =>
             null;

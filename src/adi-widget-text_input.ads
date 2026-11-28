@@ -82,6 +82,22 @@ package Adi.Widget.Text_Input is
    procedure Disconnect_Changed
      (W : in out Text_Input_Widget; Id : Change_Signals.Connection_Id);
 
+   --  Fired when Return or keypad Enter goes down while the field has
+   --  focus, with no Ctrl, Alt or GUI modifier held (Shift is allowed).
+   --  Key repeats do not fire it.  IME composition is not tracked yet
+   --  (see #23).
+   type Activate_Callback is access procedure (W : Widget_Handle);
+
+   package Activate_Signals is new Adi.Signal (Activate_Callback, null);
+
+   procedure Connect_Activated
+     (W : in out Text_Input_Widget; CB : Activate_Callback);
+   function Connect_Activated
+     (W : in out Text_Input_Widget; CB : Activate_Callback)
+      return Activate_Signals.Connection_Id;
+   procedure Disconnect_Activated
+     (W : in out Text_Input_Widget; Id : Activate_Signals.Connection_Id);
+
    --  Handle methods
    procedure Set_Text (H : Text_Input_Handle; Text : String);
    function  Get_Text (H : Text_Input_Handle) return String;
@@ -106,6 +122,13 @@ package Adi.Widget.Text_Input is
       return Change_Signals.Connection_Id;
    procedure Disconnect_Changed
      (H : Text_Input_Handle; Id : Change_Signals.Connection_Id);
+   procedure Connect_Activated
+     (H : Text_Input_Handle; CB : Activate_Callback);
+   function  Connect_Activated
+     (H : Text_Input_Handle; CB : Activate_Callback)
+      return Activate_Signals.Connection_Id;
+   procedure Disconnect_Activated
+     (H : Text_Input_Handle; Id : Activate_Signals.Connection_Id);
 
    overriding procedure Build_Items (W : in out Text_Input_Widget);
    overriding function Get_Content_Min_Size
@@ -160,6 +183,7 @@ private
    type Text_Input_Widget is new Widget with record
       Buffer     : aliased Adi.Text_Buffer.Text_Buffer;
       Changed : Change_Signals.Signal;
+      Activated : Activate_Signals.Signal;
       Min_Visible_Chars : Positive := 20;
       Drag_Selecting : Boolean := False;
       Pending_Word_Select : Boolean := False;

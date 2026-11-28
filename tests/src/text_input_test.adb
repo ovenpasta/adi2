@@ -135,6 +135,51 @@ procedure Text_Input_Test is
               & " anyway loses the text with nothing to paste back");
    end Test_Cut_Keeps_Text_When_Clipboard_Refuses;
 
+   Activations : Natural := 0;
+   Activated_W : Widget_Handle := Null_Handle;
+
+   procedure Count_Activation (W : Widget_Handle) is
+   begin
+      Activations := Activations + 1;
+      Activated_W := W;
+   end Count_Activation;
+
+   procedure Test_Activated is
+      W  : constant Text_Input_Handle := Create_Handle ("typed");
+      Id : Activate_Signals.Connection_Id;
+   begin
+      Put_Line ("Test: Return and keypad Enter fire Activated");
+      Activations := 0;
+      Id := Connect_Activated (W, Count_Activation'Unrestricted_Access);
+
+      On_Key_Down (+W, SDL_SCANCODE_RETURN, 0, False);
+      Test_Support.Assert (Activations = 1, "Return fires Activated once");
+      Test_Support.Assert (Activated_W = +W,
+              "the callback receives the input's handle");
+
+      On_Key_Down (+W, SDL_SCANCODE_KP_ENTER, 0, False);
+      Test_Support.Assert (Activations = 2,
+              "keypad Enter fires Activated once");
+
+      On_Key_Down (+W, SDL_SCANCODE_RETURN, 0, True);
+      Test_Support.Assert (Activations = 2, "a held Return does not repeat");
+      Test_Support.Assert (Get_Text (W) = "typed",
+              "Return and keypad Enter leave the text alone");
+
+      On_Key_Down (+W, SDL_SCANCODE_LEFT, 0, False);
+      On_Key_Down (+W, SDL_SCANCODE_SPACE, 0, False);
+      On_Key_Down (+W, SDL_SCANCODE_TAB, 0, False);
+      On_Key_Down (+W, SDL_SCANCODE_BACKSPACE, 0, False);
+      On_Key_Down (+W, SDL_SCANCODE_ESCAPE, 0, False);
+      On_Text_Input (+W, "x");
+      Test_Support.Assert (Activations = 2, "other keys do not fire it");
+
+      Disconnect_Activated (W, Id);
+      On_Key_Down (+W, SDL_SCANCODE_RETURN, 0, False);
+      Test_Support.Assert (Activations = 2,
+              "a disconnected callback is not called");
+   end Test_Activated;
+
    Undo_Changes : Natural := 0;
 
    procedure Count_Undo_Change (W : Widget_Handle; Text : String) is
@@ -165,6 +210,113 @@ procedure Text_Input_Test is
       Test_Support.Assert (Get_Text (Empty) = "" and then Undo_Changes = 1,
               "an empty field has the one step its clear made");
    end Test_Create_History;
+
+
+   ---------------------------------------------------------------------------
+   --  Activated through the window's key routing
+   ---------------------------------------------------------------------------
+
+   Routed       : Natural := 0;
+   Doomed_Field : Widget_Handle := Null_Handle;
+   Self_Conn    : Activate_Signals.Connection_Id :=
+     Activate_Signals.No_Connection;
+   Late_Ran     : Boolean := False;
+
+   procedure Count_Routed (W : Widget_Handle) is
+      pragma Unreferenced (W);
+   begin
+      Routed := Routed + 1;
+   end Count_Routed;
+
+   procedure Destroy_On_Activate (W : Widget_Handle) is
+      Target : Widget_Handle := W;
+   begin
+      Destroy (Target);
+   end Destroy_On_Activate;
+
+   procedure Disconnect_Self (W : Widget_Handle) is
+   begin
+      Disconnect_Activated (Try_As_Text_Input (W), Self_Conn);
+   end Disconnect_Self;
+
+   procedure Late_Activate (W : Widget_Handle) is
+      pragma Unreferenced (W);
+   begin
+      Late_Ran := True;
+   end Late_Activate;
+
+   procedure Test_Activated_Through_Window is
+      Win   : Adi.Window.Window_Handle :=
+        Adi.Window.Create_Window_Handle ("Activated", (320.0, 240.0));
+      Root  : constant Adi.Widget.Box.Box_Handle :=
+        Adi.Widget.Box.Create_Handle;
+      Field : constant Text_Input_Handle := Create_Handle ("x");
+      Other : constant Text_Input_Handle := Create_Handle ("y");
+
+      procedure Press (Scancode : SDL_Scancode; Mods : SDL_Keymod := 0;
+                       Repeat : Boolean := False) is
+      begin
+         Adi.Window.On_Key_Down (Win, Scancode, 0, Mods, Repeat);
+      end Press;
+   begin
+      Put_Line ("Test: Activated through the window's key routing");
+      Add_Child (Adi.Widget.Box.To_Widget_Handle (Root), +Field);
+      Add_Child (Adi.Widget.Box.To_Widget_Handle (Root), +Other);
+      Adi.Window.Set_Root (Win, Adi.Widget.Box.To_Widget_Handle (Root));
+      Adi.Window.Render (Win);
+      Connect_Activated (Field, Count_Routed'Unrestricted_Access);
+      Test_Support.Assert (Adi.Window.Set_Focus (Win, +Field),
+              "the field takes focus");
+
+      Routed := 0;
+      Press (SDL_SCANCODE_RETURN);
+      Test_Support.Assert (Routed = 1, "Return fires Activated");
+      Press (SDL_SCANCODE_RETURN, SDL_KMOD_SHIFT);
+      Test_Support.Assert (Routed = 2, "Shift+Return fires it");
+      Press (SDL_SCANCODE_KP_ENTER);
+      Test_Support.Assert (Routed = 3, "keypad Enter fires it");
+      Press (SDL_SCANCODE_RETURN, SDL_KMOD_CTRL);
+      Press (SDL_SCANCODE_RETURN, SDL_KMOD_ALT);
+      Press (SDL_SCANCODE_KP_ENTER, SDL_KMOD_GUI);
+      Test_Support.Assert (Routed = 3,
+              "Ctrl, Alt or GUI with Return or keypad Enter does not");
+      Press (SDL_SCANCODE_RETURN, Repeat => True);
+      Test_Support.Assert (Routed = 3, "nor does a repeat");
+
+      Test_Support.Assert (Adi.Window.Set_Focus (Win, +Other),
+              "focus moves to the other field");
+      Press (SDL_SCANCODE_RETURN);
+      Test_Support.Assert (Routed = 3,
+              "Return goes to the focused field only");
+
+      --  A callback that disconnects itself, then one queued behind it
+      Self_Conn := Connect_Activated
+        (Other, Disconnect_Self'Unrestricted_Access);
+      Connect_Activated (Other, Late_Activate'Unrestricted_Access);
+      Late_Ran := False;
+      Press (SDL_SCANCODE_RETURN);
+      Test_Support.Assert (Late_Ran,
+              "a callback disconnecting itself mid-emit does not stop the"
+              & " next one");
+
+      --  A callback that destroys the field
+      Test_Support.Assert (Adi.Window.Set_Focus (Win, +Field),
+              "focus back on the first field");
+      Doomed_Field := +Field;
+      Connect_Activated (Field, Destroy_On_Activate'Unrestricted_Access);
+      Connect_Activated (Field, Count_Routed'Unrestricted_Access);
+      Routed := 0;
+      Press (SDL_SCANCODE_RETURN);
+      Test_Support.Assert (Routed = 2,
+              "subscribers queued behind the destroying one still run");
+      Pump_Widget_Store;
+      Test_Support.Assert (not Is_Valid (Doomed_Field),
+              "the field is gone once the dispatch has unwound");
+      Test_Support.Assert
+        (Adi.Window.Get_Focus_Handle (Win) = Null_Handle,
+         "and nothing holds focus");
+      Adi.Window.Destroy (Win);
+   end Test_Activated_Through_Window;
 
    procedure Start_SDL is
       Ok : Adi.SDL.C_bool;
@@ -367,6 +519,7 @@ begin
    Test_Double_Click_Selects_All_In_Password_Mode;
    Test_Cut_Suppressed_In_Password_Mode;
    Test_Cut_Keeps_Text_When_Clipboard_Refuses;
+   Test_Activated;
    Test_Create_History;
 
    --  Order matters: the case above needs a clipboard that refuses, this
@@ -374,6 +527,7 @@ begin
    Start_SDL;
    Test_Cut_Works_When_Not_Password;
    Test_Menu_Command_Destroys_Own_Input;
+   Test_Activated_Through_Window;
    Test_First_Request_Builds_Menu;
 
    New_Line;

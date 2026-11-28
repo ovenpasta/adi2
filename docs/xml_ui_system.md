@@ -158,7 +158,7 @@ All 19 widget tags defined in `tools/widgets.xml`:
 | `button` | `Adi.Widget.Button` | children | no | `text`, `toggleable`, `on-clicked`, `on-toggled` |
 | `switch` | `Adi.Widget.Button.Switch` | children | no | `checked`, `on-toggled` |
 | `stack` | `Adi.Widget.Stack` | pages | yes | `generic`, `on-changed` |
-| `text-input` | `Adi.Widget.Text_Input` | children | no | `text`, `label`, `min-visible-chars`, `disabled`, `password-mode`, `password-character`, `on-changed` |
+| `text-input` | `Adi.Widget.Text_Input` | children | no | `text`, `label`, `min-visible-chars`, `disabled`, `password-mode`, `password-character`, `on-changed`, `on-activated` |
 | `text-editor` | `Adi.Widget.Text_Editor` | children | no | `text`, `disabled`, `read-only`, `on-changed` |
 | `combo-box` | `Adi.Widget.Combo_Box` | items | no | `on-selection-changed` |
 | `animated-image` | `Adi.Widget.Animated_Image` | children | no | `looping` |
@@ -273,6 +273,7 @@ On_Click : Adi.Widget.Button.Click_Callback := null;
 | `on-toggled` | button, switch | Toggle_Callback |
 | `on-changed` | stack | Page_Changed_Callback |
 | `on-changed` | text-input, text-editor | Change_Callback `(W : Widget_Handle; Text : String)` |
+| `on-activated` | text-input | Activate_Callback `(W : Widget_Handle)`, on Return or keypad Enter |
 | `on-changed` | slider, integer-slider | Change_Callback `(W : Widget_Handle; Value : Value_Type)` |
 | `on-selection-changed` | combo-box, list-box | Selection_Changed_Callback |
 | `on-value-changed` | value-input, integer-value-input | Value_Changed_Callback `(W : Widget_Handle; Value : Value_Type)` |

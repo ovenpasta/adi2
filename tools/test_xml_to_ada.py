@@ -1541,5 +1541,31 @@ class TestCallbackTypeVisibility(unittest.TestCase):
         self.assertNotIn("use type Adi.Widget.Button.Toggle_Callback;", body)
 
 
+class TestTextInputActivated(unittest.TestCase):
+    """on-activated wires Text_Input's Connect_Activated."""
+
+    XML = """<?xml version="1.0" encoding="UTF-8"?>
+<adi>
+  <callback name="On_Enter" type="Adi.Widget.Text_Input.Activate_Callback"/>
+  <window title="t" width="100dp" height="100dp">
+    <box>
+      <text-input id="Field" on-activated="On_Enter"/>
+    </box>
+  </window>
+</adi>"""
+
+    def test_on_activated_is_wired(self):
+        body = xml_to_ada.generate_body(parse_xml(self.XML), "Test_UI")
+        self.assertIn("if On_Enter /= null then", body)
+        self.assertIn(
+            "Adi.Widget.Text_Input.Connect_Activated (Field, On_Enter);",
+            body)
+
+    def test_no_wiring_without_the_attribute(self):
+        xml = self.XML.replace(' on-activated="On_Enter"', "")
+        body = xml_to_ada.generate_body(parse_xml(xml), "Test_UI")
+        self.assertNotIn("Connect_Activated", body)
+
+
 if __name__ == "__main__":
     unittest.main()

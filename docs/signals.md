@@ -161,6 +161,7 @@ Existing widget signals:
 | Slider | `Changed` | `(W : Widget_Handle; Value : Value_Type)` |
 | Value_Input | `Changed` | `(W : Widget_Handle; Value : Value_Type)` |
 | Text_Input | `Changed` | `(W : Widget_Handle; Text : String)` |
+| Text_Input | `Activated` | `(W : Widget_Handle)`: Return or keypad Enter, no Ctrl/Alt/GUI, not on repeat |
 | Text_Editor | `Changed` | `(W : Widget_Handle; Text : String)` |
 | List_Box | `Item_Clicked` | `(W : Widget_Handle; Index : Positive; Clicks : Natural)` |
 | List_Box | `Item_Activated` | `(W : Widget_Handle; Index : Positive)` |

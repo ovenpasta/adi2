@@ -78,6 +78,7 @@
     <attribute name="password-mode" type="bool" setter="Set_Password_Mode" setter-style="flag"/>
     <attribute name="password-character" type="string" setter="Set_Password_Character"/>
     <attribute name="on-changed" type="callback" setter="Connect_Changed"/>
+    <attribute name="on-activated" type="callback" setter="Connect_Activated"/>
   </widget>
 
   <widget tag="text-editor">

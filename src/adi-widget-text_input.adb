@@ -354,6 +354,14 @@ package body Adi.Widget.Text_Input is
       Emit (W.Changed);
    end Fire_Changed;
 
+   procedure Fire_Activated (W : in out Text_Input_Widget'Class) is
+      H : constant Widget_Handle := Get_Handle (W);
+      procedure Call (CB : Activate_Callback) is begin CB (H); end Call;
+      procedure Emit is new Activate_Signals.For_Each (Call);
+   begin
+      Emit (W.Activated);
+   end Fire_Activated;
+
    procedure On_Menu_Command_Applied
      (Menu         : Adi.Widget.Context_Menu.Menu_Handle;
       Command      : Adi.Widget.Text_Context_Menu.Text_Menu_Command;
@@ -652,6 +660,38 @@ package body Adi.Widget.Text_Input is
       end if;
    end Disconnect_Changed;
 
+   procedure Connect_Activated
+     (H : Text_Input_Handle; CB : Activate_Callback)
+   is
+      Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
+   begin
+      if Ptr /= null then
+         Connect_Activated (Text_Input_Widget (Ptr.all), CB);
+      end if;
+   end Connect_Activated;
+
+   function Connect_Activated
+     (H : Text_Input_Handle; CB : Activate_Callback)
+      return Activate_Signals.Connection_Id
+   is
+      Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
+   begin
+      if Ptr /= null then
+         return Connect_Activated (Text_Input_Widget (Ptr.all), CB);
+      end if;
+      return Activate_Signals.No_Connection;
+   end Connect_Activated;
+
+   procedure Disconnect_Activated
+     (H : Text_Input_Handle; Id : Activate_Signals.Connection_Id)
+   is
+      Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
+   begin
+      if Ptr /= null then
+         Disconnect_Activated (Text_Input_Widget (Ptr.all), Id);
+      end if;
+   end Disconnect_Activated;
+
    procedure Attach_Window
      (W    : in out Text_Input_Widget;
       Host : Adi.Window.Window_Handle)
@@ -766,6 +806,25 @@ package body Adi.Widget.Text_Input is
    begin
       W.Changed.Disconnect (Id);
    end Disconnect_Changed;
+
+   procedure Connect_Activated (W : in out Text_Input_Widget;
+                                CB : Activate_Callback) is
+   begin
+      W.Activated.Connect (CB);
+   end Connect_Activated;
+
+   function Connect_Activated (W : in out Text_Input_Widget;
+                               CB : Activate_Callback)
+      return Activate_Signals.Connection_Id is
+   begin
+      return W.Activated.Connect (CB);
+   end Connect_Activated;
+
+   procedure Disconnect_Activated
+     (W : in out Text_Input_Widget; Id : Activate_Signals.Connection_Id) is
+   begin
+      W.Activated.Disconnect (Id);
+   end Disconnect_Activated;
 
    overriding function Measure_Content (W : Text_Input_Widget) return Size_2D is
       Main_Style  : Resolved_Style renames
@@ -961,10 +1020,19 @@ package body Adi.Widget.Text_Input is
       Key_Mod  : SDL_Keymod;
       Repeat   : Boolean)
    is
-      pragma Unreferenced (Repeat);
       Shift : constant Boolean := Is_Mod_Active (Key_Mod, SDL_KMOD_SHIFT);
       Ctrl  : constant Boolean := Is_Mod_Active (Key_Mod, SDL_KMOD_CTRL);
    begin
+      if Scancode in SDL_SCANCODE_RETURN | SDL_SCANCODE_KP_ENTER then
+         if not Repeat
+           and then not Is_Mod_Active
+                          (Key_Mod, SDL_KMOD_CTRL or SDL_KMOD_ALT or SDL_KMOD_GUI)
+         then
+            Fire_Activated (W);
+         end if;
+         return;
+      end if;
+
       if Ctrl
         and then (Scancode = SDL_SCANCODE_Y
                   or else (Shift and then Scancode = SDL_SCANCODE_Z))

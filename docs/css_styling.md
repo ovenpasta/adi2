@@ -35,6 +35,35 @@ Comma-separated selector groups are supported and expanded per selector:
 }
 ```
 
+### Nesting
+
+A rule may hold rules (CSS Nesting 1), whose `&` stands for each of the
+rule's selectors in turn:
+
+```css
+.button {
+  padding: 8px;
+  &:hover { background-color: #333; }
+  &::label { color: white; }
+  border-radius: 4px;
+}
+```
+
+is `.button`, `.button:hover`, `.button::label` and `.button` again, in
+that order: declarations after a nested rule come after it. Both
+pipelines write each nested rule as a rule of its own. A widget
+selector has no combinators, so a nested selector without `&` (`.x`,
+`> .x`) is reported and dropped, as is a type selector's `&` anywhere
+but first (`.y&` in `label`), and an at-rule nested in a rule. Each
+selector a list gives `&` keeps its own specificity, where `:is()` would
+give all of them the list's highest. A rule past `Max_Rule_Nesting` deep,
+one whose selector list with its parents written in passes
+`Max_Nested_Selector_Length`, and every nested rule once
+`Max_Nesting_Bytes` of selector text has been written for them are
+dropped with the rules in them ([limits](limits.md#adicss_parser)). `&`
+before a name, `*` or `|` (`&div`, `&-x`) is invalid, a type selector
+coming first in its compound.
+
 ### Part Selectors
 
 Part selectors target sub-elements of a widget using `::part` pseudo-element syntax:

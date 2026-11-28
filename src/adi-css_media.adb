@@ -931,10 +931,13 @@ package body Adi.CSS_Media is
      (Literal_At (CSS, I).Stop);
 
    --  The at-rule at I ("@name prelude" then "{ body }" or ";"): its
-   --  name, prelude and body, and where it ends.
+   --  name, prelude and body, and where it ends. Nested in a rule's
+   --  block, a statement also ends before the "}" closing the block
+   --  (CSS Syntax 3 5.4.2).
    procedure Read_At_Rule
      (CSS     : String;
       I       : Positive;
+      Nested  : Boolean;
       Name    : out Unbounded_String;
       Prelude : out Unbounded_String;
       Body_First, Body_Last : out Natural;
@@ -951,7 +954,9 @@ package body Adi.CSS_Media is
       declare
          P : constant Positive := K;
       begin
-         while K <= CSS'Last and then CSS (K) not in '{' | ';' loop
+         while K <= CSS'Last and then CSS (K) not in '{' | ';'
+           and then not (Nested and then CSS (K) = '}')
+         loop
             declare
                L : constant Positive := Skip_Literal (CSS, K);
             begin
@@ -965,7 +970,8 @@ package body Adi.CSS_Media is
       Body_First := K + 1;
       Body_Last := K;
       if not Has_Body then
-         After := Positive'Min (K + 1, CSS'Last + 1);
+         After := (if K <= CSS'Last and then CSS (K) = '}' then K
+                   else Positive'Min (K + 1, CSS'Last + 1));
          return;
       end if;
 
@@ -995,16 +1001,20 @@ package body Adi.CSS_Media is
       After := Positive'Min (K + 1, CSS'Last + 1);
    end Read_At_Rule;
 
-   --  Calls Visit for every top-level at-rule of CSS, and Copy for the
-   --  text between them, braces counted so an "@" inside a rule's block
-   --  is left alone.
+   --  Calls Visit for every at-rule of CSS, and Copy for the text
+   --  between them. Nested says the at-rule is inside a style rule's
+   --  block (CSS Nesting 1 3.2): CSS is a block's content when In_Rule,
+   --  and a "{" opens one.
    generic
       with procedure Copy (Text : String);
       with procedure Visit
-        (Name, Prelude : String; Has_Body : Boolean; Body_Text : String);
-   procedure Walk (CSS : String);
+        (Name, Prelude : String;
+         Has_Body      : Boolean;
+         Body_Text     : String;
+         Nested        : Boolean);
+   procedure Walk (CSS : String; In_Rule : Boolean);
 
-   procedure Walk (CSS : String) is
+   procedure Walk (CSS : String; In_Rule : Boolean) is
       I     : Positive := CSS'First;
       Start : Positive := CSS'First;
       Depth : Natural := 0;
@@ -1021,17 +1031,18 @@ package body Adi.CSS_Media is
             elsif CSS (I) = '}' then
                Depth := (if Depth > 0 then Depth - 1 else 0);
                I := I + 1;
-            elsif CSS (I) = '@' and then Depth = 0 then
+            elsif CSS (I) = '@' then
                declare
+                  Nested        : constant Boolean := In_Rule or else Depth > 0;
                   Name, Prelude : Unbounded_String;
                   BF, BL        : Natural;
                   Has_Body      : Boolean;
                   After         : Positive;
                begin
                   Copy (CSS (Start .. I - 1));
-                  Read_At_Rule (CSS, I, Name, Prelude, BF, BL, Has_Body, After);
+                  Read_At_Rule (CSS, I, Nested, Name, Prelude, BF, BL, Has_Body, After);
                   Visit (To_String (Name), To_String (Prelude), Has_Body,
-                         CSS (BF .. (if Has_Body then BL else BF - 1)));
+                         CSS (BF .. (if Has_Body then BL else BF - 1)), Nested);
                   I := After;
                   Start := After;
                end;
@@ -1045,8 +1056,14 @@ package body Adi.CSS_Media is
       end if;
    end Walk;
 
-   --  Apply for CSS inside Depth blocks.
-   function Apply_Nested (CSS : String; View : Viewport; Depth : Natural) return String is
+   --  Apply for CSS inside Depth blocks, a style rule's block's content
+   --  when In_Rule.
+   function Apply_Nested
+     (CSS     : String;
+      View    : Viewport;
+      Depth   : Natural;
+      In_Rule : Boolean) return String
+   is
       Result : Unbounded_String;
 
       procedure Copy (Text : String) is
@@ -1054,20 +1071,39 @@ package body Adi.CSS_Media is
          Append (Result, Text);
       end Copy;
 
-      procedure Visit (Name, Prelude : String; Has_Body : Boolean; Body_Text : String) is
+      --  A block whose condition holds gives up its content; nested in
+      --  a rule, as declarations and rules of that rule, ";" either side
+      --  keeping them apart from the rule's own.
+      procedure Give_Up (Body_Text : String; Nested : Boolean) is
+      begin
+         if Nested then
+            Append (Result, ';');
+         end if;
+         Append (Result, Apply_Nested (Body_Text, View, Depth + 1, Nested));
+         if Nested then
+            Append (Result, ';');
+         end if;
+      end Give_Up;
+
+      procedure Visit
+        (Name, Prelude : String;
+         Has_Body      : Boolean;
+         Body_Text     : String;
+         Nested        : Boolean)
+      is
          Inside : constant Boolean := Has_Body and then Depth < Max_Nesting;
       begin
          if Name = "media" and then Inside then
             if Matches (Prelude, View) then
-               Append (Result, Apply_Nested (Body_Text, View, Depth + 1));
+               Give_Up (Body_Text, Nested);
             end if;
          elsif Name = "supports" and then Inside then
             if Supports (Prelude) then
-               Append (Result, Apply_Nested (Body_Text, View, Depth + 1));
+               Give_Up (Body_Text, Nested);
             end if;
          elsif Name = "layer" and then Inside then
-            Append (Result, Apply_Nested (Body_Text, View, Depth + 1));
-         elsif Name = "property" then
+            Give_Up (Body_Text, Nested);
+         elsif Name = "property" and then not Nested then
             Append (Result, "@property");
             Append (Result, Prelude);
             if Has_Body then
@@ -1082,38 +1118,43 @@ package body Adi.CSS_Media is
 
       procedure Run is new Walk (Copy, Visit);
    begin
-      Run (CSS);
+      Run (CSS, In_Rule);
       return To_String (Result);
    end Apply_Nested;
 
    function Apply (CSS : String; View : Viewport) return String is
-     (Apply_Nested (CSS, View, 0));
+     (Apply_Nested (CSS, View, 0, In_Rule => False));
 
    function Queries (CSS : String) return Query_List is
       Result : Query_List;
 
-      --  Collects the queries of Text, inside Depth blocks.
-      procedure Collect (Text : String; Depth : Natural);
+      --  Collects the queries of Text, inside Depth blocks, a style
+      --  rule's block's content when In_Rule.
+      procedure Collect (Text : String; Depth : Natural; In_Rule : Boolean);
 
-      procedure Collect (Text : String; Depth : Natural) is
+      procedure Collect (Text : String; Depth : Natural; In_Rule : Boolean) is
          procedure Copy (Text : String) is null;
 
-         procedure Visit (Name, Prelude : String; Has_Body : Boolean; Body_Text : String) is
+         procedure Visit
+           (Name, Prelude : String;
+            Has_Body      : Boolean;
+            Body_Text     : String;
+            Nested        : Boolean) is
          begin
             if Has_Body and then Depth < Max_Nesting and then Name in "media" | "layer" | "supports" then
                if Name = "media" then
                   Result.Items.Append (Prelude);
                end if;
-               Collect (Body_Text, Depth + 1);
+               Collect (Body_Text, Depth + 1, Nested);
             end if;
          end Visit;
 
          procedure Run is new Walk (Copy, Visit);
       begin
-         Run (Text);
+         Run (Text, In_Rule);
       end Collect;
    begin
-      Collect (CSS, 0);
+      Collect (CSS, 0, In_Rule => False);
       return Result;
    end Queries;
 

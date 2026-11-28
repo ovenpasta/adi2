@@ -214,6 +214,19 @@ begin
    Assert (Answers (Queries ("@supports (x:y){@media (min-width: 640px){}}"), Wide) = "1",
            "the queries inside a supports block are collected, whether it holds or not");
    Expect_Sheet ("@layer base{a{b:c}}@layer x, y;d{e:f}", Wide, "a{b:c}d{e:f}", "layers give up their rules");
+   --  Nested in a style rule (CSS Nesting 1 3.2).
+   Expect_Sheet ("a{b:c;@media (min-width: 640px){d:e;&:hover{f:g}}h:i}", Wide,
+                 "a{b:c;;d:e;&:hover{f:g};h:i}", "a nested @media gives its block to the rule");
+   Expect_Sheet ("a{b:c;@media (min-width: 640px){d:e}h:i}", Narrow,
+                 "a{b:c;h:i}", "and gives nothing when it does not hold");
+   Expect_Sheet ("a{&:hover{@supports (display:grid){@layer x{d:e}}}}", Wide,
+                 "a{&:hover{;;d:e;;}}", "nested in a nested rule, and @supports and @layer alike");
+   Expect_Sheet ("a{@property --x{syntax:'*'}@frob x;@frob y}b{c:d}", Wide,
+                 "a{}b{c:d}", "another at-rule nested in a rule is dropped, a statement to the "
+                 & "block's end");
+   Assert (Answers (Queries ("a{@media (min-width: 640px){b:c}}"), Narrow) = "0"
+             and then Answers (Queries ("a{@media (min-width: 640px){b:c}}"), Wide) = "1",
+           "a nested @media's query is collected");
    Expect_Sheet ("a{content:""@media print{""}b{c:d}", Wide, "a{content:""@media print{""}b{c:d}",
                  "an at sign in a string is text");
    Expect_Sheet ("/* @media print { */a{b:c}", Wide, "/* @media print { */a{b:c}",

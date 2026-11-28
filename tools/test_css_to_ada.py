@@ -4036,5 +4036,80 @@ class TestUnitsAndWidths(unittest.TestCase):
         self.assertNotIn("Max_Width", self._gen({"max-width": "auto"}))
 
 
+class TestNesting(unittest.TestCase):
+    """CSS Nesting 1 in a widget sheet, as Adi.CSS_Parser flattens it
+    (css_parser_test's Test_Nesting)."""
+
+    def _flat(self, css):
+        diagnostics = []
+        return css_to_ada.flatten_nesting(css, diagnostics), diagnostics
+
+    def _rules(self, css):
+        rules, diagnostics = parse_css_with_diagnostics(css)
+        return rules, diagnostics
+
+    def test_declarations_either_side_and_rule_after(self):
+        flat, _ = self._flat(".nest { padding: 1px; &:hover { padding: 2px; } margin: 3px; }"
+                             ".after { padding: 5px }")
+        self.assertEqual(
+            flat,
+            ".nest {padding: 1px;}\n.nest:hover {padding: 2px;}\n.nest {margin: 3px;}\n"
+            ".after { padding: 5px }")
+
+    def test_list_parent_and_parts(self):
+        flat, _ = self._flat(".nl, .nm { &:focus { padding: 6px } &::label { padding: 4px } }")
+        self.assertIn(".nl:focus, .nm:focus {", flat)
+        self.assertIn(".nl::label, .nm::label {", flat)
+
+    def test_dropped(self):
+        flat, diags = self._flat(
+            ".drop { & .x { padding: 7px } @media (min-width: 1px) { padding: 8px }"
+            " padding: 9px; button& { padding: 12px } } label { .y& { padding: 10px } }")
+        self.assertIn(".drop .x {", flat)
+        self.assertNotIn("8px", flat)
+        self.assertNotIn("10px", flat)
+        self.assertIn(".drop {padding: 9px;}", flat)
+        self.assertIn("button.drop {", flat)
+        codes = {d.code for d in diags}
+        self.assertIn("unsupported-at-rule", codes)
+        self.assertIn("unsupported-selector", codes)
+
+    def test_depth_limit(self):
+        css = ".deep {" + " & {" * 16 + " padding: 11px " + "}" * 17 + ".last { padding: 13px }"
+        flat, _ = self._flat(css)
+        self.assertNotIn("11px", flat)
+        self.assertIn(".last { padding: 13px }", flat)
+
+    def test_unnested_sheet_unchanged(self):
+        css = ".a { b: c; } @media x { .d { e: f } } .g { content: \"{\" }"
+        flat, _ = self._flat(css)
+        self.assertEqual(flat, css)
+
+    def test_typed_nesting_selector_refused(self):
+        flat, diags = self._flat(".aa { &-bb { padding: 1px } &div { padding: 2px } }")
+        self.assertNotIn(".aa-bb", flat)
+        self.assertNotIn("div", flat)
+        self.assertEqual(len(diags), 2)
+
+    def test_bad_nested_rule_reported_once(self):
+        _, diags = self._flat(".a { .x { padding: 1px } }")
+        self.assertEqual(len(diags), 1)
+
+    def test_amplification_bounded(self):
+        big = ".p" + "a" * 85000 + " {" + "a:b;.y{}" * 3000 + "}"
+        flat, _ = self._flat(big)
+        self.assertLess(len(flat), len(big) + css_to_ada.MAX_NESTING_BYTES)
+        self.assertEqual(flat.count("{"), 1)
+        many = ".p" + "a" * 4000 + " {" + "a:b;&{c:d}" * 3000 + "}"
+        flat, _ = self._flat(many)
+        self.assertLessEqual(len(flat) - len(many), css_to_ada.MAX_NESTING_BYTES + 3 * 6001 + 16)
+
+    def test_rules_reach_the_generator(self):
+        rules, _ = self._rules(".nest { padding: 1px; &:hover { padding: 2px } }"
+                               ".after { padding: 5px }")
+        self.assertEqual(len(rules), 3)
+        self.assertEqual(rules[2].properties, {"padding": "5px"})
+
+
 if __name__ == "__main__":
     unittest.main()

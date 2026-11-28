@@ -135,6 +135,7 @@ adi-css_media:adi-css_media.adb:Condition	320	static	own
 adi-css_media:adi-css_media.adb:Copy	16	static	own
 adi-css_media:adi-css_media.adb:Declaration_Holds	96	static	own
 adi-css_media:adi-css_media.adb:Feature	592	static	own
+adi-css_media:adi-css_media.adb:Give_Up	80	static	own
 adi-css_media:adi-css_media.adb:Has_Top_Comma	80	static	own
 adi-css_media:adi-css_media.adb:Holds	336	static	own
 adi-css_media:adi-css_media.adb:Is_Name_Char	16	static	own
@@ -153,8 +154,8 @@ adi-css_media:adi-css_media.adb:Queries	112	static	own
 adi-css_media:adi-css_media.adb:Read_At_Rule	256	static	own
 adi-css_media:adi-css_media.adb:Read_Condition	256	static	own
 adi-css_media:adi-css_media.adb:Read_In_Parens	368	static	own
-adi-css_media:adi-css_media.adb:Run#1	336	dynamic,bounded	own
-adi-css_media:adi-css_media.adb:Run#2	336	dynamic,bounded	own
+adi-css_media:adi-css_media.adb:Run#1	352	dynamic,bounded	own
+adi-css_media:adi-css_media.adb:Run#2	352	dynamic,bounded	own
 adi-css_media:adi-css_media.adb:Skip_Blank	96	static	own
 adi-css_media:adi-css_media.adb:Skip_Literal	32	static	own
 adi-css_media:adi-css_media.adb:Supports	128	static	own
@@ -163,7 +164,7 @@ adi-css_media:adi-css_media.adb:Trim_Blank	80	static	own
 adi-css_media:adi-css_media.adb:Type_Of	16	static	own
 adi-css_media:adi-css_media.adb:Unit	128	static	own
 adi-css_media:adi-css_media.adb:Value_Of	48	static	own
-adi-css_media:adi-css_media.adb:Visit#1	160	static	own
+adi-css_media:adi-css_media.adb:Visit#1	80	static	own
 adi-css_media:adi-css_media.adb:Visit#2	64	static	own
 adi-css_media:adi-css_media.adb:Without_Comments	144	static	own
 adi-css_media:adi-css_media.adb:Word	32	static	own
@@ -171,9 +172,11 @@ adi-css_media:adi-css_media.ads:Css_Media	32	static	own
 adi-css_parser:a-convec.adb:Insert	128	dynamic	other
 adi-css_parser:a-convec.adb:Insert	160	dynamic	other
 adi-css_parser:a-convec.adb:Insert	384	dynamic	other
+adi-css_parser:a-convec.adb:Insert	384	dynamic	other
 adi-css_parser:a-convec.adb:Insert	400	dynamic	other
 adi-css_parser:adi-css_parser.adb:Accepts	1104	dynamic,bounded	own
-adi-css_parser:adi-css_parser.adb:Add	32	static	own
+adi-css_parser:adi-css_parser.adb:Add#1	32	static	own
+adi-css_parser:adi-css_parser.adb:Add#2	32	static	own
 adi-css_parser:adi-css_parser.adb:Append	32	static	own
 adi-css_parser:adi-css_parser.adb:Apply	240	static	own
 adi-css_parser:adi-css_parser.adb:Apply_Binding	320	dynamic,bounded	own
@@ -197,14 +200,16 @@ adi-css_parser:adi-css_parser.adb:Bind_Root_Metadata#2	112	dynamic,bounded	own
 adi-css_parser:adi-css_parser.adb:Bind_Tag#1	16	static	own
 adi-css_parser:adi-css_parser.adb:Bind_Tag#2	16	static	own
 adi-css_parser:adi-css_parser.adb:Binding_Count	32	static	own
+adi-css_parser:adi-css_parser.adb:Block_Close	96	static	own
 adi-css_parser:adi-css_parser.adb:Bracket_End	16	static	own
 adi-css_parser:adi-css_parser.adb:Build_Root_Metadata	4080	dynamic,bounded	own
 adi-css_parser:adi-css_parser.adb:Build_Styles	3872	static	own
+adi-css_parser:adi-css_parser.adb:Charge	32	static	own
 adi-css_parser:adi-css_parser.adb:Collect_At_Property_Defaults	208	dynamic	own
 adi-css_parser:adi-css_parser.adb:Corner_Part	16	static	own
 adi-css_parser:adi-css_parser.adb:Count_One	16	static	own
 adi-css_parser:adi-css_parser.adb:Css_Integer	64	static	own
-adi-css_parser:adi-css_parser.adb:Css_Parser	48	static	own
+adi-css_parser:adi-css_parser.adb:Css_Parser	64	static	own
 adi-css_parser:adi-css_parser.adb:Css_Trimmed	80	static	own
 adi-css_parser:adi-css_parser.adb:Decl_Of	80	static	own
 adi-css_parser:adi-css_parser.adb:Declaration_End	32	static	own
@@ -223,6 +228,9 @@ adi-css_parser:adi-css_parser.adb:Find_Selector_Index	112	static	own
 adi-css_parser:adi-css_parser.adb:Find_Var_End	16	static	own
 adi-css_parser:adi-css_parser.adb:First_List_Item	80	static	own
 adi-css_parser:adi-css_parser.adb:Fits_In_Style	208	static	own
+adi-css_parser:adi-css_parser.adb:Flatten_Nesting	256	static	own
+adi-css_parser:adi-css_parser.adb:Flatten_Rule	480	dynamic	own
+adi-css_parser:adi-css_parser.adb:Flush	64	static	own
 adi-css_parser:adi-css_parser.adb:Get_Custom_Property	48	static	own
 adi-css_parser:adi-css_parser.adb:Get_Last_Error	32	static	own
 adi-css_parser:adi-css_parser.adb:Get_Metadata	160	static	own
@@ -230,9 +238,11 @@ adi-css_parser:adi-css_parser.adb:Get_Source_Path	32	static	own
 adi-css_parser:adi-css_parser.adb:Grid_Span_Of	96	static	own
 adi-css_parser:adi-css_parser.adb:Has#1	48	static	own
 adi-css_parser:adi-css_parser.adb:Has#2	80	static	own
+adi-css_parser:adi-css_parser.adb:Has_Block	80	static	own
 adi-css_parser:adi-css_parser.adb:Has_Class	16	static	own
 adi-css_parser:adi-css_parser.adb:Has_Custom_Property	80	static	own
 adi-css_parser:adi-css_parser.adb:Has_Id	16	static	own
+adi-css_parser:adi-css_parser.adb:Has_Nesting_Selector	80	static	own
 adi-css_parser:adi-css_parser.adb:Has_Root_Font_Size	16	static	own
 adi-css_parser:adi-css_parser.adb:Has_Tag	16	static	own
 adi-css_parser:adi-css_parser.adb:Has_Variable	16	static	own
@@ -245,6 +255,7 @@ adi-css_parser:adi-css_parser.adb:Is_Font_Family_List	96	static	own
 adi-css_parser:adi-css_parser.adb:Is_Name_Alone	32	static	own
 adi-css_parser:adi-css_parser.adb:Is_Valid	16	static	own
 adi-css_parser:adi-css_parser.adb:Is_Whitespace	16	static	own
+adi-css_parser:adi-css_parser.adb:Item_End	96	static	own
 adi-css_parser:adi-css_parser.adb:Last_Error	16	static	own
 adi-css_parser:adi-css_parser.adb:Line	96	static	own
 adi-css_parser:adi-css_parser.adb:Line_Of	48	static	own
@@ -256,6 +267,8 @@ adi-css_parser:adi-css_parser.adb:Load_String	416	dynamic,bounded	own
 adi-css_parser:adi-css_parser.adb:Lower	16	static	own
 adi-css_parser:adi-css_parser.adb:Name_Is_Read	96	static	own
 adi-css_parser:adi-css_parser.adb:Negation_At	96	static	own
+adi-css_parser:adi-css_parser.adb:Nested_Selector	784	dynamic	own
+adi-css_parser:adi-css_parser.adb:Nesting_Selector_Typed	80	static	own
 adi-css_parser:adi-css_parser.adb:Next_Comma	16	static	own
 adi-css_parser:adi-css_parser.adb:Next_Token	256	static	own
 adi-css_parser:adi-css_parser.adb:Non_Negative_Length	16	static	own
@@ -291,7 +304,7 @@ adi-css_parser:adi-css_parser.adb:Parse_Placement	160	static	own
 adi-css_parser:adi-css_parser.adb:Parse_Pseudo_List	192	dynamic	own
 adi-css_parser:adi-css_parser.adb:Parse_Quoted_String	144	static	own
 adi-css_parser:adi-css_parser.adb:Parse_Rules	64	dynamic,bounded	own
-adi-css_parser:adi-css_parser.adb:Parse_Rules_Of	3984	dynamic	own
+adi-css_parser:adi-css_parser.adb:Parse_Rules_Of	4000	dynamic	own
 adi-css_parser:adi-css_parser.adb:Parse_Selector	1808	static	own
 adi-css_parser:adi-css_parser.adb:Parse_Size_Value	144	static	own
 adi-css_parser:adi-css_parser.adb:Parse_Svg_Length	112	static	own
@@ -302,6 +315,7 @@ adi-css_parser:adi-css_parser.adb:Parse_Transition_Property	560	static	own
 adi-css_parser:adi-css_parser.adb:Parse_Url_Function	240	static	own
 adi-css_parser:adi-css_parser.adb:Part_Of	16	static	own
 adi-css_parser:adi-css_parser.adb:Parts_Of	16	static	own
+adi-css_parser:adi-css_parser.adb:Past_Literal	48	static	own
 adi-css_parser:adi-css_parser.adb:Placement_Of	48	static	own
 adi-css_parser:adi-css_parser.adb:Preprocess_Custom_Properties	384	static	own
 adi-css_parser:adi-css_parser.adb:Prune_One	16	static	own
@@ -313,8 +327,10 @@ adi-css_parser:adi-css_parser.adb:Read_List	176	static	own
 adi-css_parser:adi-css_parser.adb:Read_Names	96	static	own
 adi-css_parser:adi-css_parser.adb:Read_Repeat	176	static	own
 adi-css_parser:adi-css_parser.adb:Reapply_Bindings	288	dynamic,bounded	own
+adi-css_parser:adi-css_parser.adb:Refused	144	dynamic	own
 adi-css_parser:adi-css_parser.adb:Release	48	static	own
 adi-css_parser:adi-css_parser.adb:Reload_If_Changed	160	dynamic	own
+adi-css_parser:adi-css_parser.adb:Replace_Nesting	144	static	own
 adi-css_parser:adi-css_parser.adb:Report	16	static	own
 adi-css_parser:adi-css_parser.adb:Resolve_Var_References#1	928	dynamic	own
 adi-css_parser:adi-css_parser.adb:Resolve_Var_References#2	48	static	own
@@ -335,6 +351,7 @@ adi-css_parser:adi-css_parser.adb:Side_Of	48	static	own
 adi-css_parser:adi-css_parser.adb:Skip	144	dynamic	own
 adi-css_parser:adi-css_parser.adb:Snapshot	256	static	own
 adi-css_parser:adi-css_parser.adb:Split_Comma_Tokens	240	static	own
+adi-css_parser:adi-css_parser.adb:Split_Selector_List	128	static	own
 adi-css_parser:adi-css_parser.adb:Split_Whitespace_Tokens	240	static	own
 adi-css_parser:adi-css_parser.adb:Starts_Token	16	static	own
 adi-css_parser:adi-css_parser.adb:Strip_Comments	176	static	own
@@ -348,6 +365,7 @@ adi-css_parser:adi-css_parser.adb:Styles_For_Tag	32	static	own
 adi-css_parser:adi-css_parser.adb:Substitute_Vars	64	static	own
 adi-css_parser:adi-css_parser.adb:Take#1	16	static	own
 adi-css_parser:adi-css_parser.adb:Take#2	16	static	own
+adi-css_parser:adi-css_parser.adb:Take#3	112	static	own
 adi-css_parser:adi-css_parser.adb:Take_Entry	224	dynamic	own
 adi-css_parser:adi-css_parser.adb:Take_Lines	96	static	own
 adi-css_parser:adi-css_parser.adb:Take_One	528	dynamic	own
@@ -592,7 +610,7 @@ adi-widget-html_view-cascade:adi-widget-html_view-cascade.adb:Has_No_Children	17
 adi-widget-html_view-cascade:adi-widget-html_view-cascade.adb:Html_Element	16	static	own
 adi-widget-html_view-cascade:adi-widget-html_view-cascade.adb:Id_Of	112	static	own
 adi-widget-html_view-cascade:adi-widget-html_view-cascade.adb:In_State	32	static	own
-adi-widget-html_view-cascade:adi-widget-html_view-cascade.adb:Inline_Style	5520	dynamic	own
+adi-widget-html_view-cascade:adi-widget-html_view-cascade.adb:Inline_Style	5552	dynamic	own
 adi-widget-html_view-cascade:adi-widget-html_view-cascade.adb:Intern_Used	1088	static	own
 adi-widget-html_view-cascade:adi-widget-html_view-cascade.adb:Is_Right_To_Left	16	static	own
 adi-widget-html_view-cascade:adi-widget-html_view-cascade.adb:Is_Unseen	32	static	own

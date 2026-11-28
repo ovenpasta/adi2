@@ -24,6 +24,7 @@ with Ada.Unchecked_Deallocation;
 with Adi.Capped;
 with Adi.CSS_Calc;
 with Adi.CSS_Color;
+with Adi.CSS_Media;
 with Adi.CSS_Styles;    use Adi.CSS_Styles;
 with Adi.Log;
 with Adi.Style_Merge;
@@ -6349,6 +6350,544 @@ package body Adi.CSS_Parser is
       end;
    end Preprocess_Custom_Properties;
 
+   ---------------------------------------------------------------------------
+   --  Nesting (CSS Nesting 1)
+   ---------------------------------------------------------------------------
+
+   --  Past the literal at I of S -- a string, an unquoted url(), an
+   --  escape -- or I itself; never past Last + 1.
+   function Past_Literal (S : String; I, Last : Positive) return Positive is
+     (Positive'Min (Adi.CSS_Media.Literal_At (S, I).Stop, Last + 1));
+
+   --  The "}" closing the block whose "{" is at Open, no later than
+   --  Last; Last + 1 when the block runs on to the end.
+   function Block_Close (S : String; Open, Last : Positive) return Positive is
+      Depth : Natural := 1;
+      I     : Positive := Open + 1;
+   begin
+      while I <= Last loop
+         declare
+            Past : constant Positive := Past_Literal (S, I, Last);
+         begin
+            if Past > I then
+               I := Past;
+            else
+               if S (I) = '{' then
+                  Depth := Depth + 1;
+               elsif S (I) = '}' then
+                  Depth := Depth - 1;
+                  if Depth = 0 then
+                     return I;
+                  end if;
+               end if;
+               I := I + 1;
+            end if;
+         end;
+      end loop;
+      return Last + 1;
+   end Block_Close;
+
+   --  The first ";", "{" or "}" at or after From and no later than Last
+   --  outside literals, parentheses and brackets; Last + 1 when none.
+   function Item_End (S : String; From, Last : Positive) return Positive is
+      Depth : Natural := 0;
+      I     : Positive := From;
+   begin
+      while I <= Last loop
+         declare
+            Past : constant Positive := Past_Literal (S, I, Last);
+         begin
+            if Past > I then
+               I := Past;
+            else
+               if S (I) in '(' | '[' then
+                  Depth := Depth + 1;
+               elsif S (I) in ')' | ']' then
+                  Depth := (if Depth > 0 then Depth - 1 else 0);
+               elsif Depth = 0 and then S (I) in ';' | '{' | '}' then
+                  return I;
+               end if;
+               I := I + 1;
+            end if;
+         end;
+      end loop;
+      return Last + 1;
+   end Item_End;
+
+   --  Whether S (First .. Last) holds a "{" outside literals.
+   function Has_Block (S : String; First, Last : Natural) return Boolean is
+      I : Natural := First;
+   begin
+      while I <= Last loop
+         declare
+            Past : constant Positive := Past_Literal (S, I, Last);
+         begin
+            if Past > I then
+               I := Past;
+            elsif S (I) = '{' then
+               return True;
+            else
+               I := I + 1;
+            end if;
+         end;
+      end loop;
+      return False;
+   end Has_Block;
+
+   --  The selectors of a list, split at its commas outside literals,
+   --  parentheses and brackets, each trimmed; empty ones left out.
+   procedure Split_Selector_List (Text : String; Items : out Token_Vectors.Vector) is
+      Depth : Natural := 0;
+      Start : Positive := Text'First;
+      I     : Positive := Text'First;
+
+      procedure Take (Last : Natural) is
+         Item : constant String := Trimmed (Text (Start .. Last));
+      begin
+         if Item'Length > 0 then
+            Items.Append (To_Unbounded_String (Item));
+         end if;
+      end Take;
+   begin
+      Items.Clear;
+      while I <= Text'Last loop
+         declare
+            Past : constant Positive := Past_Literal (Text, I, Text'Last);
+         begin
+            if Past > I then
+               I := Past;
+            else
+               if Text (I) in '(' | '[' then
+                  Depth := Depth + 1;
+               elsif Text (I) in ')' | ']' then
+                  Depth := (if Depth > 0 then Depth - 1 else 0);
+               elsif Depth = 0 and then Text (I) = ',' then
+                  Take (I - 1);
+                  Start := I + 1;
+               end if;
+               I := I + 1;
+            end if;
+         end;
+      end loop;
+      if Start <= Text'Last then
+         Take (Text'Last);
+      end if;
+   end Split_Selector_List;
+
+   --  Whether Item holds the nesting selector, an "&" outside literals.
+   function Has_Nesting_Selector (Item : String) return Boolean is
+      I : Positive := Item'First;
+   begin
+      while I <= Item'Last loop
+         declare
+            Past : constant Positive := Past_Literal (Item, I, Item'Last);
+         begin
+            if Past > I then
+               I := Past;
+            elsif Item (I) = '&' then
+               return True;
+            else
+               I := I + 1;
+            end if;
+         end;
+      end loop;
+      return False;
+   end Has_Nesting_Selector;
+
+   --  Whether an "&" in Item is followed by what would make a type
+   --  selector of it -- a name character, an escape, "*" or "|" -- which
+   --  CSS Nesting 1 3.1 refuses: a type selector comes first in its
+   --  compound, so "&div" and "&-x" are invalid.
+   function Nesting_Selector_Typed (Item : String) return Boolean is
+      I : Positive := Item'First;
+   begin
+      while I <= Item'Last loop
+         declare
+            Past : constant Positive := Past_Literal (Item, I, Item'Last);
+         begin
+            if Past > I then
+               I := Past;
+            else
+               if Item (I) = '&' and then I < Item'Last
+                 and then (Item (I + 1) in 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9'
+                                         | '-' | '_' | '*' | '|' | '\'
+                           or else Character'Pos (Item (I + 1)) >= 128)
+               then
+                  return True;
+               end if;
+               I := I + 1;
+            end if;
+         end;
+      end loop;
+      return False;
+   end Nesting_Selector_Typed;
+
+   --  Item with each "&" outside literals replaced: by Parent where it
+   --  opens the item and Leading_Parent says the parent may stand there
+   --  as written, else by Elsewhere. Elsewhere empty refuses an "&"
+   --  that does not open the item: False.
+   function Replace_Nesting
+     (Item           : String;
+      Parent         : String;
+      Leading_Parent : Boolean;
+      Elsewhere      : String;
+      Result         : out Unbounded_String) return Boolean
+   is
+      I : Positive := Item'First;
+   begin
+      Result := Null_Unbounded_String;
+      while I <= Item'Last loop
+         declare
+            Past : constant Positive := Past_Literal (Item, I, Item'Last);
+         begin
+            if Past > I then
+               Append (Result, Item (I .. Past - 1));
+               I := Past;
+            elsif Item (I) = '&' then
+               if I = Item'First and then Leading_Parent then
+                  Append (Result, Parent);
+               elsif Elsewhere'Length = 0 then
+                  return False;
+               else
+                  Append (Result, Elsewhere);
+               end if;
+               I := I + 1;
+            else
+               Append (Result, Item (I));
+               I := I + 1;
+            end if;
+         end;
+      end loop;
+      return True;
+   end Replace_Nesting;
+
+   --  A nested rule's selector list, Nested, with its parent's, Parent,
+   --  written in. A document's matches as CSS Nesting 1 3.1 has it: an
+   --  item without "&" is relative to the parent, a leading combinator
+   --  or a descendant one; "&" is :is(Parent), which takes the
+   --  specificity of the most specific of the parent's selectors, or
+   --  the parent itself where it is one selector and the "&" opens the
+   --  item. A widget sheet's selectors have no combinators and no
+   --  :is(): each item's "&" is replaced by each of the parent's
+   --  selectors in turn, each taking its own specificity, and an item
+   --  without "&", or with one the parent's type selector cannot stand
+   --  at, is reported and left out. An item with "&" before what would
+   --  make a type selector of it is invalid in both. False, reported,
+   --  where no item is left, or the list would pass
+   --  Max_Nested_Selector_Length.
+   function Nested_Selector
+     (Parent, Nested : String;
+      Document       : Boolean;
+      Result         : out Unbounded_String) return Boolean
+   is
+      Parents, Items : Token_Vectors.Vector;
+      One            : Unbounded_String;
+      --  An item was reported, so the rule's own refusal is not.
+      Told           : Boolean := False;
+
+      function Refused return Boolean is
+      begin
+         if not Told then
+            Report
+              ("css: the rule '" & Shown (Nested) & "' nested in '" & Shown (Parent)
+               & "' cannot be read; it is dropped with the rules in it");
+         end if;
+         return False;
+      end Refused;
+
+      procedure Add (Text : Unbounded_String) is
+      begin
+         if Length (Result) > 0 then
+            Append (Result, ", ");
+         end if;
+         Append (Result, Text);
+      end Add;
+   begin
+      Result := Null_Unbounded_String;
+      --  Either longer, the list would be: refused before any text is
+      --  built from them.
+      if Parent'Length > Max_Nested_Selector_Length
+        or else Nested'Length > Max_Nested_Selector_Length
+      then
+         return Refused;
+      end if;
+      Split_Selector_List (Parent, Parents);
+      Split_Selector_List (Nested, Items);
+      if Parents.Is_Empty then
+         return Refused;
+      end if;
+
+      for Item_Text of Items loop
+         exit when Length (Result) > Max_Nested_Selector_Length;
+         declare
+            Item : constant String := To_String (Item_Text);
+         begin
+            if Nesting_Selector_Typed (Item) then
+               Told := True;
+               Report
+                 ("css: '&' in the nested selector '" & Shown (Item) & "' is followed by"
+                  & " a type selector, which must come first; it is dropped");
+            elsif Document then
+               declare
+                  Relative : constant String :=
+                    (if Has_Nesting_Selector (Item) then Item else "& " & Item);
+               begin
+                  if Replace_Nesting
+                       (Relative,
+                        Parent         => To_String (Parents.First_Element),
+                        Leading_Parent => Natural (Parents.Length) = 1,
+                        Elsewhere      => ":is(" & Trimmed (Parent) & ")",
+                        Result         => One)
+                  then
+                     Add (One);
+                  end if;
+               end;
+            elsif not Has_Nesting_Selector (Item) then
+               Told := True;
+               Report
+                 ("css: the nested selector '" & Shown (Item) & "' in '" & Shown (Parent)
+                  & "' wants a combinator, which a widget stylesheet's grammar has none of;"
+                  & " it is dropped");
+            else
+               for P_Text of Parents loop
+                  declare
+                     P : constant String := To_String (P_Text);
+                     --  A type selector opens its compound.
+                     Typed : constant Boolean :=
+                       P (P'First) not in '.' | '#' | ':' | '[';
+                  begin
+                     if Replace_Nesting (Item, P, True, (if Typed then "" else P), One) then
+                        Add (One);
+                     else
+                        Told := True;
+                        Report
+                          ("css: '" & Shown (P) & "' cannot stand where '&' is in '"
+                           & Shown (Item) & "'; that selector is dropped");
+                     end if;
+                  end;
+               end loop;
+            end if;
+         end;
+      end loop;
+      if Length (Result) not in 1 .. Max_Nested_Selector_Length then
+         return Refused;
+      end if;
+      return True;
+   end Nested_Selector;
+
+   --  A rule being read, with its block nested in the one below it.
+   type Nesting_Frame is record
+      --  Its selector list, its parents written in.
+      Selector : Unbounded_String;
+      --  Its declarations read since the last rule nested in it.
+      Decls    : Unbounded_String;
+      --  Its block's last character, and the "}" after it.
+      Last     : Natural := 0;
+      Close    : Positive := 1;
+      --  Its selector written as the sheet wrote it, once, costing
+      --  nothing: the outermost rule's first rule.
+      Free     : Boolean := False;
+   end record;
+
+   package Nesting_Frame_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Nesting_Frame);
+
+   --  CSS with every style rule nested in another written as a rule of
+   --  its own, its parent's selectors in its own (Nested_Selector). A
+   --  rule's declarations come before the rules nested in it, and those
+   --  after a nested rule follow it as a rule of their own with the
+   --  rule's selectors, so the cascade sees them in the order written
+   --  (CSS Nesting 1 3.3). A document's sheet has had its nested @media,
+   --  @supports and @layer resolved (Adi.CSS_Media.Apply); another
+   --  at-rule nested in a rule is dropped, reported in a widget sheet.
+   --  A rule past Max_Rule_Nesting deep, one whose selector cannot be
+   --  written, and every one once Max_Nesting_Bytes of selector text
+   --  has been written are dropped with what they hold. A sheet without
+   --  a nested block, or a rule whose block is left open, comes back as
+   --  it is.
+   function Flatten_Nesting (CSS : String; Document : Boolean) return String is
+      Result : Unbounded_String;
+      --  Selector text written beyond the sheet's own, every copy
+      --  counted, against Max_Nesting_Bytes; once it would pass, nothing
+      --  more is written of the rules nested in the sheet.
+      Added     : Natural := 0;
+      Exhausted : Boolean := False;
+      Pos       : Positive := CSS'First;
+      Stack     : Nesting_Frame_Vectors.Vector;
+
+      --  Whether Text, of N characters, can be written within
+      --  Max_Nesting_Bytes, counting it if so; reported once if not.
+      function Charge (N : Natural) return Boolean is
+      begin
+         if not Exhausted and then N <= Max_Nesting_Bytes - Added then
+            Added := Added + N;
+            return True;
+         end if;
+         if not Exhausted then
+            Exhausted := True;
+            Unsupported_Selectors := Unsupported_Selectors + 1;
+            Report
+              ("css: nested rules have written Max_Nesting_Bytes of selectors;"
+               & " the nested rules left, and the declarations after them, are dropped");
+         end if;
+         return False;
+      end Charge;
+
+      --  The frame's declarations so far, as a rule of its own.
+      procedure Flush (F : in out Nesting_Frame) is
+         Has_Decls : Boolean := False;
+      begin
+         for K in 1 .. Length (F.Decls) loop
+            if not Is_Whitespace (Element (F.Decls, K)) and then Element (F.Decls, K) /= ';' then
+               Has_Decls := True;
+               exit;
+            end if;
+         end loop;
+         if Has_Decls and then (F.Free or else Charge (Length (F.Selector))) then
+            F.Free := False;
+            Append (Result, F.Selector);
+            Append (Result, " {");
+            Append (Result, F.Decls);
+            Append (Result, "}" & ASCII.LF);
+         end if;
+         F.Decls := Null_Unbounded_String;
+      end Flush;
+
+      --  The rule whose prelude is CSS (First .. Open - 1) and whose
+      --  block runs from Open to Close, its nested rules flattened.
+      procedure Flatten_Rule (First, Open, Close : Positive) is
+         I : Positive := Open + 1;
+      begin
+         Stack.Clear;
+         Stack.Append
+           (Nesting_Frame'(Selector => To_Unbounded_String (Trimmed (CSS (First .. Open - 1))),
+                           Decls    => Null_Unbounded_String,
+                           Last     => Close - 1,
+                           Close    => Close,
+                           Free     => True));
+         while not Stack.Is_Empty loop
+            declare
+               --  A copy, written back before the stack changes.
+               F : Nesting_Frame := Stack.Last_Element;
+            begin
+               while I <= F.Last and then (Is_Whitespace (CSS (I)) or else CSS (I) = ';') loop
+                  I := I + 1;
+               end loop;
+
+               if I > F.Last then
+                  Flush (F);
+                  I := F.Close + 1;
+                  Stack.Delete_Last;
+               elsif CSS (I) = '@' then
+                  --  An at-rule left nested in the block: a statement to
+                  --  its ";" or the block's end, or a block.
+                  declare
+                     Stop  : constant Positive := Item_End (CSS, I, F.Last);
+                     After : constant Positive :=
+                       (if Stop <= F.Last and then CSS (Stop) = '{'
+                        then Block_Close (CSS, Stop, F.Last) + 1
+                        elsif Stop <= F.Last and then CSS (Stop) = ';' then Stop + 1
+                        else Stop);
+                  begin
+                     if not Document then
+                        Unsupported_Selectors := Unsupported_Selectors + 1;
+                        Report
+                          ("css: '" & Shown (Trimmed (CSS (I .. Stop - 1)))
+                           & "' nested in a rule is outside a widget stylesheet's grammar;"
+                           & " it is dropped");
+                     end if;
+                     I := Positive'Min (After, F.Last + 1);
+                  end;
+               else
+                  declare
+                     Stop : constant Positive := Item_End (CSS, I, F.Last);
+                  begin
+                     if Stop > F.Last or else CSS (Stop) /= '{' then
+                        --  A declaration, or a stray "}" read as the end
+                        --  of one.
+                        Append (F.Decls, CSS (I .. Stop - 1));
+                        Append (F.Decls, ';');
+                        I := Stop + 1;
+                        Stack.Replace_Element (Stack.Last_Index, F);
+                     else
+                        declare
+                           Inner_Close : constant Positive := Block_Close (CSS, Stop, F.Last);
+                           Prelude     : String renames CSS (I .. Stop - 1);
+                           Selector    : Unbounded_String;
+                        begin
+                           --  A rule dropped leaves the declarations either
+                           --  side of it one run, so nothing is written for
+                           --  it.
+                           if Exhausted then
+                              I := Inner_Close + 1;
+                           elsif Natural (Stack.Length) >= Max_Rule_Nesting then
+                              Unsupported_Selectors := Unsupported_Selectors + 1;
+                              Report
+                                ("css: the rule '" & Shown (Trimmed (Prelude))
+                                 & "' is nested past Max_Rule_Nesting; it is dropped"
+                                 & " with the rules in it");
+                              I := Inner_Close + 1;
+                           elsif not Nested_Selector
+                               (To_String (F.Selector), Trimmed (Prelude), Document, Selector)
+                           then
+                              Unsupported_Selectors := Unsupported_Selectors + 1;
+                              I := Inner_Close + 1;
+                           else
+                              Flush (F);
+                              Stack.Replace_Element (Stack.Last_Index, F);
+                              I := Stop + 1;
+                              Stack.Append
+                                (Nesting_Frame'(Selector => Selector,
+                                                Decls    => Null_Unbounded_String,
+                                                Last     => Inner_Close - 1,
+                                                Close    => Inner_Close,
+                                                Free     => False));
+                           end if;
+                        end;
+                     end if;
+                  end;
+               end if;
+            end;
+         end loop;
+      end Flatten_Rule;
+   begin
+      if CSS'Length = 0 then
+         return CSS;
+      end if;
+
+      while Pos <= CSS'Last loop
+         declare
+            Stop : constant Positive := Item_End (CSS, Pos, CSS'Last);
+         begin
+            if Stop > CSS'Last or else CSS (Stop) /= '{' then
+               --  A statement, or text no block follows: as it is.
+               Append (Result, CSS (Pos .. Natural'Min (Stop, CSS'Last)));
+               Pos := Stop + 1;
+            else
+               declare
+                  Close : constant Positive := Block_Close (CSS, Stop, CSS'Last);
+                  Start : Positive := Pos;
+               begin
+                  while Start < Stop and then Is_Whitespace (CSS (Start)) loop
+                     Start := Start + 1;
+                  end loop;
+                  --  A block left open is the parse's to refuse.
+                  if CSS (Start) = '@' or else Close > CSS'Last
+                    or else not Has_Block (CSS, Stop + 1, Close - 1)
+                  then
+                     Append (Result, CSS (Pos .. Natural'Min (Close, CSS'Last)));
+                  else
+                     Append (Result, CSS (Pos .. Start - 1));
+                     Flatten_Rule (Start, Stop, Close);
+                  end if;
+                  Pos := Close + 1;
+               end;
+            end if;
+         end;
+      end loop;
+      return To_String (Result);
+   end Flatten_Nesting;
+
    function Parse_Rules_Of
      (CSS          : String;
       Out_Rules    : out Parsed_Rule_Vectors.Vector;
@@ -6402,9 +6941,11 @@ package body Adi.CSS_Parser is
          return Extract_At_Property_Blocks (Step1);
       end Document_Text;
 
-      Clean : constant String :=
+      function Unnested return String is
         (if Keep_All then Document_Text
          else Preprocess_Custom_Properties (CSS, Out_Vars, Out_Metadata, Intern_Root));
+
+      Clean : constant String := Flatten_Nesting (Unnested, Document => Keep_All);
       Pos : Natural := (if Clean'Length = 0 then 0 else Clean'First);
    begin
       Out_Rules.Clear;

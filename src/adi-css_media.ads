@@ -83,7 +83,10 @@ package Adi.CSS_Media is
    --  resolved likewise; one whose does not is dropped. @layer blocks
    --  give up their rules too; @font-face, @keyframes, @page and other
    --  blocks are dropped, as are @import, @charset and @namespace
-   --  statements. @property is kept.
+   --  statements. @property is kept. Nested in a style rule's block
+   --  (CSS Nesting 1 3.2), a block that holds gives up its declarations
+   --  and rules to that rule, between ";"s, and any other at-rule is
+   --  dropped.
    function Apply (CSS : String; View : Viewport) return String;
 
    --  The media queries of a sheet, nested ones included (in @supports

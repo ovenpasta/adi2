@@ -2662,6 +2662,302 @@ def _drop_at_rules(css: str, diagnostics: list) -> str:
     return "".join(out)
 
 
+#  Adi.CSS_Parser's nesting limits, which this file mirrors.
+MAX_RULE_NESTING = 16
+MAX_NESTED_SELECTOR_LENGTH = 4096
+MAX_NESTING_BYTES = 16 * 2 ** 20
+
+
+def _past_literal(s: str, i: int, last: int) -> int:
+    """Past the string, unquoted url() or escape at i of s, or i
+    itself; never past last + 1 (Adi.CSS_Media.Literal_At)."""
+    n = len(s)
+    c = s[i]
+    stop = i
+    if c in "\"'":
+        k = i + 1
+        while k < n and s[k] not in (c, "\n", "\r", "\f"):
+            if s[k] != "\\":
+                k += 1
+            elif s[k + 1:k + 3] == "\r\n":
+                k += 3
+            else:
+                k += 2
+        if k >= n:
+            stop = n
+        elif s[k] == c:
+            stop = k + 1
+        else:
+            stop = k
+    elif (c in "uU" and s[i:i + 4].lower() == "url("
+          and (i == 0 or not re.match(r"[A-Za-z0-9_\-]|[^\x00-\x7f]", s[i - 1]))):
+        k = i + 4
+        while k < n and s[k] in " \t\n\r":
+            k += 1
+        if k < n and s[k] not in "\"')":
+            while k < n and s[k] != ")":
+                k += 2 if s[k] == "\\" else 1
+            stop = n if k >= n else k + 1
+    elif c == "\\":
+        stop = min(i + 2, n)
+    return min(stop, last + 1)
+
+
+def _scan(s: str, first: int, last: int):
+    """The positions of s[first .. last] outside literals, with the
+    parentheses and brackets open before each."""
+    i = first
+    depth = 0
+    while i <= last:
+        past = _past_literal(s, i, last)
+        if past > i:
+            i = past
+            continue
+        c = s[i]
+        yield i, c, depth
+        if c in "([":
+            depth += 1
+        elif c in ")]":
+            depth = max(0, depth - 1)
+        i += 1
+
+
+def _block_close(s: str, open_: int, last: int) -> int:
+    depth = 0
+    for i, c, _ in _scan(s, open_, last):
+        if c == "{":
+            depth += 1
+        elif c == "}":
+            depth -= 1
+            if depth == 0:
+                return i
+    return last + 1
+
+
+def _item_end(s: str, first: int, last: int) -> int:
+    for i, c, depth in _scan(s, first, last):
+        if depth == 0 and c in ";{}":
+            return i
+    return last + 1
+
+
+def _has_block(s: str, first: int, last: int) -> bool:
+    return any(c == "{" for _, c, _ in _scan(s, first, last))
+
+
+def _nested_selector_items(text: str) -> list[str]:
+    items, start = [], 0
+    for i, c, depth in _scan(text, 0, len(text) - 1):
+        if depth == 0 and c == ",":
+            items.append(text[start:i].strip())
+            start = i + 1
+    items.append(text[start:].strip())
+    return [it for it in items if it]
+
+
+def _replace_nesting(item: str, parent: str, elsewhere: str) -> Optional[str]:
+    out, i = [], 0
+    while i < len(item):
+        past = _past_literal(item, i, len(item) - 1)
+        if past > i:
+            out.append(item[i:past])
+            i = past
+        elif item[i] == "&":
+            if i == 0:
+                out.append(parent)
+            elif not elsewhere:
+                return None
+            else:
+                out.append(elsewhere)
+            i += 1
+        else:
+            out.append(item[i])
+            i += 1
+    return "".join(out)
+
+
+def _nesting_selector_typed(item: str) -> bool:
+    """Whether an "&" in item is followed by what would make a type
+    selector of it, which CSS Nesting 1 refuses (Nesting_Selector_Typed)."""
+    for i, c, _ in _scan(item, 0, len(item) - 1):
+        if c == "&" and i + 1 < len(item):
+            n = item[i + 1]
+            if n.isascii() and (n.isalnum() or n in "-_*|\\") or not n.isascii():
+                return True
+    return False
+
+
+def _has_nesting_selector(item: str) -> bool:
+    return any(c == "&" for _, c, _ in _scan(item, 0, len(item) - 1))
+
+
+def nested_widget_selector(parent: str, nested: str, diagnostics: list) -> Optional[str]:
+    """A nested rule's selector list with its parent's written in, as
+    Adi.CSS_Parser's Nested_Selector does for a widget sheet: each "&"
+    replaced by each of the parent's selectors in turn; an item without
+    "&", or with one the parent's type selector cannot stand at, left
+    out and reported."""
+    told = False
+
+    def refused():
+        if not told:
+            diagnostics.append(CssDiagnostic(
+                code="unsupported-selector",
+                message=(f"The rule '{nested}' nested in '{parent}' cannot be read;"
+                         " it is dropped with the rules in it"),
+                selector=nested))
+        return None
+
+    if (len(parent) > MAX_NESTED_SELECTOR_LENGTH
+            or len(nested) > MAX_NESTED_SELECTOR_LENGTH):
+        return refused()
+    parents = _nested_selector_items(parent)
+    if not parents:
+        return refused()
+    out: list[str] = []
+    for item in _nested_selector_items(nested):
+        if len(", ".join(out)) > MAX_NESTED_SELECTOR_LENGTH:
+            break
+        if _nesting_selector_typed(item):
+            told = True
+            diagnostics.append(CssDiagnostic(
+                code="unsupported-selector",
+                message=(f"'&' in the nested selector '{item}' is followed by a type"
+                         " selector, which must come first; it is dropped"),
+                selector=item))
+            continue
+        if not _has_nesting_selector(item):
+            told = True
+            diagnostics.append(CssDiagnostic(
+                code="unsupported-selector",
+                message=(f"The nested selector '{item}' wants a combinator, which a"
+                         " widget stylesheet's grammar has none of; it is dropped"),
+                selector=item))
+            continue
+        for p in parents:
+            typed = p[0] not in ".#:["
+            one = _replace_nesting(item, p, "" if typed else p)
+            if one is None:
+                told = True
+                diagnostics.append(CssDiagnostic(
+                    code="unsupported-selector",
+                    message=f"'{p}' cannot stand where '&' is in '{item}'; it is dropped",
+                    selector=item))
+            else:
+                out.append(one)
+    result = ", ".join(out)
+    return result if 1 <= len(result) <= MAX_NESTED_SELECTOR_LENGTH else refused()
+
+
+def flatten_nesting(css: str, diagnostics: list) -> str:
+    """The sheet with every style rule nested in another written as a
+    rule of its own, as Adi.CSS_Parser's Flatten_Nesting does for a
+    widget sheet (CSS Nesting 1): a rule's declarations before its
+    nested rules, those after a nested rule as a rule of their own; an
+    at-rule nested in a rule, a rule past MAX_RULE_NESTING deep and one
+    whose selector cannot be written dropped and reported."""
+    out: list[str] = []
+    state = {"added": 0, "exhausted": False}
+    pos = 0
+    n = len(css)
+
+    def charge(count: int) -> bool:
+        """Selector text written beyond the sheet's own, every copy
+        counted against MAX_NESTING_BYTES; reported once past it."""
+        if not state["exhausted"] and count <= MAX_NESTING_BYTES - state["added"]:
+            state["added"] += count
+            return True
+        if not state["exhausted"]:
+            state["exhausted"] = True
+            diagnostics.append(CssDiagnostic(
+                code="unsupported-selector",
+                message=("Nested rules have written MAX_NESTING_BYTES of selectors;"
+                         " the nested rules left, and the declarations after them,"
+                         " are dropped"),
+                selector=""))
+        return False
+
+    def flatten_rule(first: int, open_: int, close: int) -> None:
+        stack = [{"sel": css[first:open_].strip(), "decls": [], "last": close - 1,
+                  "close": close, "free": True}]
+        i = open_ + 1
+
+        def flush(f):
+            text = "".join(f["decls"])
+            if text.strip(" \t\n\r;") and (f["free"] or charge(len(f["sel"]))):
+                f["free"] = False
+                out.append(f"{f['sel']} {{{text}}}\n")
+            f["decls"] = []
+
+        while stack:
+            f = stack[-1]
+            while i <= f["last"] and (css[i] in " \t\n\r" or css[i] == ";"):
+                i += 1
+            if i > f["last"]:
+                flush(f)
+                i = f["close"] + 1
+                stack.pop()
+            elif css[i] == "@":
+                stop = _item_end(css, i, f["last"])
+                if stop <= f["last"] and css[stop] == "{":
+                    after = _block_close(css, stop, f["last"]) + 1
+                elif stop <= f["last"] and css[stop] == ";":
+                    after = stop + 1
+                else:
+                    after = stop
+                head = css[i:stop].strip()
+                diagnostics.append(CssDiagnostic(
+                    code="unsupported-at-rule",
+                    message=(f"'{head}' nested in a rule is outside a widget"
+                             " stylesheet's grammar; it is dropped"),
+                    selector=head))
+                i = min(after, f["last"] + 1)
+            else:
+                stop = _item_end(css, i, f["last"])
+                if stop > f["last"] or css[stop] != "{":
+                    f["decls"].append(css[i:stop] + ";")
+                    i = stop + 1
+                else:
+                    inner_close = _block_close(css, stop, f["last"])
+                    prelude = css[i:stop].strip()
+                    selector = None
+                    if state["exhausted"]:
+                        pass
+                    elif len(stack) >= MAX_RULE_NESTING:
+                        diagnostics.append(CssDiagnostic(
+                            code="unsupported-selector",
+                            message=(f"The rule '{prelude}' is nested past MAX_RULE_NESTING;"
+                                     " it is dropped with the rules in it"),
+                            selector=prelude))
+                    else:
+                        selector = nested_widget_selector(f["sel"], prelude, diagnostics)
+                    if selector is None:
+                        i = inner_close + 1
+                    else:
+                        flush(f)
+                        i = stop + 1
+                        stack.append({"sel": selector, "decls": [], "free": False,
+                                      "last": inner_close - 1, "close": inner_close})
+
+    while pos < n:
+        stop = _item_end(css, pos, n - 1)
+        if stop >= n or css[stop] != "{":
+            out.append(css[pos:stop + 1])
+            pos = stop + 1
+            continue
+        close = _block_close(css, stop, n - 1)
+        start = pos
+        while start < stop and css[start] in " \t\n\r":
+            start += 1
+        if css[start] == "@" or close >= n or not _has_block(css, stop + 1, close - 1):
+            out.append(css[pos:close + 1])
+        else:
+            out.append(css[pos:start])
+            flatten_rule(start, stop, close)
+        pos = close + 1
+    return "".join(out)
+
+
 #  Declarations only the HTML view lays out, which a widget stylesheet
 #  refuses: Adi.CSS_Parser's Widget_Refused.
 HTML_ONLY_VALUES = {"display": {"table", "inline-table", "table-caption", "contents"}}
@@ -3384,6 +3680,7 @@ def parse_stylesheet_with_diagnostics(
         preprocess_custom_properties_with_metadata(css_content)
     )
     diagnostics.extend(var_diagnostics)
+    css_content = flatten_nesting(css_content, diagnostics)
     css_content = _drop_at_rules(css_content, diagnostics)
 
     rules: list[ParsedRule] = []

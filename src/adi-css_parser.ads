@@ -40,6 +40,16 @@ package Adi.CSS_Parser is
    --  Characters of a sheet's text a report quotes: the rest is cut,
    --  shown as "...".
    Max_Report_Quote : constant := 200;
+   --  Style rules nested one inside another (CSS Nesting 1), the
+   --  outermost counted: a rule deeper is dropped with what it holds.
+   Max_Rule_Nesting : constant := 16;
+   --  A nested rule's selector list with its parents' written in: past
+   --  it, the rule is dropped with what it holds.
+   Max_Nested_Selector_Length : constant := 4096;
+   --  Selector text the rules nested in one sheet write beyond the
+   --  sheet's own, each copy counted: past it, the nested rules left
+   --  and the declarations after them are dropped.
+   Max_Nesting_Bytes : constant := 16 * 2 ** 20;
 
    --  Text with each var() in it replaced by Values' value for its name,
    --  else by its fallback; one with neither stays as written. A value

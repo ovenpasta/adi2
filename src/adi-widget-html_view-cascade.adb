@@ -211,7 +211,11 @@ package body Adi.Widget.Html_View.Cascade is
 
       if Ok then
          for I in 1 .. Adi.CSS_Parser.Written_Count (Tmp) loop
-            if Adi.CSS_Parser.Written_Important (Tmp, I) then
+            --  A rule nested in the attribute is none of its
+            --  declarations (CSS Style Attributes 3).
+            if Adi.CSS_Parser.Written_Selector (Tmp, I) /= ".__inline__" then
+               null;
+            elsif Adi.CSS_Parser.Written_Important (Tmp, I) then
                Result.Important :=
                  Merge (Result.Important, Slots_Of (Adi.CSS_Parser.Written_Rules (Tmp, I)));
                Result.Important_Customs.Append (Adi.CSS_Parser.Written_Customs (Tmp, I));

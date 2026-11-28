@@ -33,6 +33,9 @@ it whole.
 | `Max_Var_Length` | 65,536 | a document value with its `var()`s replaced | `Substitute_Vars` stops; the declaration is `unset` |
 | `Max_Var_Passes` | 10 | passes replacing `var()`s a replacement brought in | the rest stays as written |
 | `Max_Report_Quote` | 200 | characters of a sheet's text a report quotes | cut, shown as `...` |
+| `Max_Rule_Nesting` | 16 | style rules nested one inside another, the outermost counted | the rule is dropped with the rules in it |
+| `Max_Nested_Selector_Length` | 4,096 | a nested rule's selector list with its parents' written in | the rule is dropped with the rules in it |
+| `Max_Nesting_Bytes` | 16 MiB | selector text the rules nested in one sheet write beyond the sheet's own, each copy counted | the nested rules left, and the declarations after them, are dropped |
 
 ## `Adi.Widget.Html_View`
 

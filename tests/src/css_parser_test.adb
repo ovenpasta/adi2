@@ -2958,6 +2958,136 @@ procedure Css_Parser_Test is
          "a document refuses a negative shadow blur and mask size, not offsets");
    end Test_Units_And_Widths;
 
+   --  CSS Nesting 1: nested rules in a widget sheet and a document's,
+   --  and the rules after them kept.
+   procedure Test_Nesting is
+      Widget_CSS : constant String :=
+        ".nest { padding: 1px; &:hover { padding: 2px; } margin: 3px;"
+        & " &::label { padding: 4px } }"
+        & ".after { padding: 5px }"
+        & ".nl, .nm { &:focus { padding: 6px } }"
+        & ".drop { & .x { padding: 7px } @media (min-width: 1px) { padding: 8px }"
+        & " padding: 9px; button& { padding: 12px } }"
+        & "label { .y& { padding: 10px } }"
+        & ".deep { & { & { & { & { & { & { & { & { & { & { & { & { & { & { & {"
+        & " & { padding: 11px } } } } } } } } } } } } } } } } }"
+        & ".last { padding: 13px }"
+        & ".aa { &-bb { padding: 15px } }";
+      W_Sheet : Adi.CSS_Parser.Stylesheet;
+      W_OK    : Boolean;
+
+      function R
+        (Class : String;
+         Part  : Part_Kind := Main_Part;
+         State : Widget_States := No_States) return Resolved_Style is
+        (Compute_Resolved
+           (Adi.CSS_Parser.Styles_For_Class (W_Sheet, Class) (Part).Style, State, No_States));
+
+      function Pad (S : Resolved_Style) return Float is
+        (if S.Padding.Kind = Gap_Uniform then S.Padding.All_Sides.Amount else -1.0);
+
+      Doc_CSS : constant String :=
+        ".a, .b { color: red; &:hover { color: blue } & > p { color: green }"
+        & " .c & { color: navy } span { color: gray } background-color: red;"
+        & " @media (min-width: 1px) { color: teal } }"
+        & ".d { &.e, & + .f { color: lime } }"
+        & ".g { color: red; @media print { color: blue } }"
+        & ".z { color: olive }"
+        & ".t { &div { color: red } &-x { color: red } & * { color: lime } }";
+      Doc : Adi.CSS_Parser.Rule_Sheet;
+      Doc_OK : Boolean;
+      Seen : Unbounded_String;
+   begin
+      Put_Line ("Test: nesting");
+      Adi.CSS_Parser.Load_String (W_Sheet, Widget_CSS, W_OK);
+      Test_Support.Assert (W_OK, "a nested widget sheet loads");
+      Test_Support.Assert (Pad (R ("nest")) = 1.0 and then R ("nest").Margin (Top).Length.Amount = 3.0,
+                           "a rule's declarations either side of a nested rule");
+      Test_Support.Assert (Pad (R ("nest", State => [No_States with delta State_Hovered => True])) = 2.0,
+                           "&:hover is the rule's hover state");
+      Test_Support.Assert (Pad (R ("nest", Label_Part)) = 4.0, "&::label is its part");
+      Test_Support.Assert (Pad (R ("after")) = 5.0, "the rule after a nested one is kept");
+      Test_Support.Assert
+        (Pad (R ("nl", State => [No_States with delta State_Focused => True])) = 6.0
+           and then Pad (R ("nm", State => [No_States with delta State_Focused => True])) = 6.0,
+         "& stands for each of a list's selectors");
+      Test_Support.Assert (Pad (R ("drop")) = 9.0,
+                           "a descendant rule, a nested at-rule and a typed & are dropped, "
+                           & "the rule's own declarations kept");
+      Test_Support.Assert (not Adi.CSS_Parser.Has_Tag (W_Sheet, "button"),
+                           "button& writes button.drop, no type selector of its own");
+      Test_Support.Assert (Pad (R ("deep")) = 0.0, "a rule past Max_Rule_Nesting is dropped");
+      Test_Support.Assert (Pad (R ("last")) = 13.0, "and the sheet read on after it");
+      Test_Support.Assert (not Adi.CSS_Parser.Has_Class (W_Sheet, "aa-bb"),
+                           "& before a name is invalid, no .aa-bb");
+
+      Adi.CSS_Parser.Load_Rules (Doc, Doc_CSS, Doc_OK, Report => False);
+      Test_Support.Assert (Doc_OK, "a nested document sheet loads");
+      for I in 1 .. Adi.CSS_Parser.Written_Count (Doc) loop
+         Append (Seen, Adi.CSS_Parser.Written_Selector (Doc, I) & "|");
+      end loop;
+      Test_Support.Assert
+        (To_String (Seen) =
+           ".a|.b|:is(.a, .b):hover|:is(.a, .b) > p|.c :is(.a, .b)|:is(.a, .b) span|"
+           & ".a|.b|.d.e|.d + .f|.g|.z|.t *|",
+         "a document's nested selectors, :is() for a list, in the order written: "
+         & To_String (Seen));
+      declare
+         Trailing : constant Style_Rules := Adi.CSS_Parser.Written_Rules (Doc, 7);
+      begin
+         Test_Support.Assert
+           (Opt_Bg_Color.Is_Set (Trailing.Background_Color)
+              and then not Opt_Text_Color.Is_Specified (Trailing.Color),
+            "the declarations after the nested rules follow them as a rule "
+            & "(@media resolved by Adi.CSS_Media before the parse)");
+      end;
+   end Test_Nesting;
+
+   --  What nesting writes stays within Max_Nesting_Bytes: a long
+   --  selector over thousands of nested rules is not written out again
+   --  for each.
+   procedure Test_Nesting_Limits is
+      --  A rule whose selector is Selector_Length characters, holding
+      --  Children times Child.
+      function Sheet_Of (Selector_Length, Children : Natural; Child : String) return String is
+         R : Unbounded_String := To_Unbounded_String (".p");
+      begin
+         for K in 1 .. Selector_Length - 2 loop
+            Append (R, 'a');
+         end loop;
+         Append (R, " {");
+         for K in 1 .. Children loop
+            Append (R, Child);
+         end loop;
+         Append (R, "}");
+         return To_String (R);
+      end Sheet_Of;
+
+      procedure Check (Selector_Length, Children : Natural; Child, What : String;
+                       Max_Rules : Natural) is
+         Doc : Adi.CSS_Parser.Rule_Sheet;
+         OK  : Boolean;
+         CSS : constant String := Sheet_Of (Selector_Length, Children, Child);
+         Written : Natural := 0;
+      begin
+         Adi.CSS_Parser.Load_Rules (Doc, CSS, OK, Report => False);
+         for I in 1 .. Adi.CSS_Parser.Written_Count (Doc) loop
+            Written := Written + Adi.CSS_Parser.Written_Selector (Doc, I)'Length;
+         end loop;
+         Test_Support.Assert
+           (OK and then Adi.CSS_Parser.Written_Count (Doc) <= Max_Rules
+            and then Written <= CSS'Length + Adi.CSS_Parser.Max_Nesting_Bytes,
+            What & ":" & Natural'Image (Adi.CSS_Parser.Written_Count (Doc)) & " rules,"
+            & Natural'Image (Written) & " selector characters");
+      end Check;
+   begin
+      Put_Line ("Test: nesting limits");
+      Check (85_000, 3_000, "a:b;.y{}",
+             "a selector past Max_Nested_Selector_Length writes its rule once", 1);
+      Check (4_000, 3_000, "a:b;&{c:d}",
+             "selector text written for nested rules stays within Max_Nesting_Bytes", 6_001);
+   end Test_Nesting_Limits;
+
    procedure Test_Color_Syntax is
       Taken : Boolean;
       Col   : Color_Value;
@@ -4825,6 +4955,8 @@ begin
    Test_Color_Clamp;
    Test_Color_Syntax;
    Test_Units_And_Widths;
+   Test_Nesting;
+   Test_Nesting_Limits;
 
    Test_Support.Finish;
 end Css_Parser_Test;

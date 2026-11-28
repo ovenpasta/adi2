@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<style>
+  .card { padding: 4px; &:hover { padding: 40px; } border: 2px solid; }
+  .after { padding: 10px; }
+  .list { margin: 0px;
+    & > li { padding-left: 30px; }
+    .wide & { margin-left: 50px; }
+    p { margin: 0px; padding: 6px; }
+    @media (min-width: 400px) { padding-top: 20px; }
+    @media (max-width: 399px) { padding-top: 2px; }
+  }
+  .x, .y { & + & { margin-top: 16px; } }
+</style>
+<div class="card">A card whose hover padding is nested.</div>
+<div class="after">The rule after it is kept.</div>
+<div class="wide"><ul class="list"><li>Item</li><li><p>Paragraph in an item</p></li></ul></div>
+<div class="x">x</div>
+<div class="y">y after x</div>
+<div style="padding: 3px; &:hover { padding: 60px } margin-left: 5px">A style attribute's nested rule is none of its declarations.</div>

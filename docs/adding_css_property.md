@@ -164,7 +164,11 @@ raising it fails there.
 
 ### 2b. Resolve
 
-In the `Resolve` function, add one line per field. `Resolve` converts optional `Style_Rules` to concrete `Resolved_Style`:
+Two `Resolve` functions answer a `Resolved_Style`: one from the
+`Style_Rules` record, which an author writes, and one from the slots,
+which every runtime path reads. Each needs the property.
+
+In `Resolve (Style_Rules)`, add one line per field:
 
 ```ada
 Outline_Width  => Opt_Outline_Width.Resolve (S.Outline_Width),
@@ -172,6 +176,21 @@ Outline_Color  => Opt_Outline_Color.Resolve (S.Outline_Color),
 Outline_Style  => Opt_Outline_Style.Resolve (S.Outline_Style),
 Outline_Offset => Opt_Outline_Offset.Resolve (S.Outline_Offset),
 ```
+
+For the slots, a property holding its whole value in one slot takes an
+arm in `Resolve_Slot`, a `case` with no `others`:
+
+```ada
+when Prop_Outline_Color => R.Outline_Color := Color_Of (V);
+```
+
+A property whose field depends on another's, or that carries a value per
+part, is gathered in `Resolve_Into` and settled after the walk, as
+`outline-width` is under `outline-style`; its `Resolve_Slot` arm is
+`null`. `tests/src/parser_slots_test.adb` holds the two `Resolve`s equal
+on every list the parser builds. A new declaration needs a row in its
+`Vocabulary`: the test fails for any property, or part of one, that no
+row names.
 
 ### 2c. Set_Properties
 

@@ -57,9 +57,19 @@ procedure Parser_Slots_Test is
    --  Rules_Of writes each slot into the field it names and Slots_Of
    --  reads the fields back in property order, so the two agree exactly
    --  where the parser wrote what Slots_Of would have written.
+   --  Resolve reads the slots themselves; resolving the record they
+   --  name is the reference it answers to.
+   procedure Check_Resolves (L : Rule_Slots; Where : String) is
+   begin
+      Assert (Resolve (L) = Resolve (Rules_Of (L)),
+              Where & ": resolving the slots answers what resolving the"
+              & " rule set they name answers");
+   end Check_Resolves;
+
    procedure Check_Canonical (L : Rule_Slots; Where : String) is
    begin
       Lists_Read := Lists_Read + 1;
+      Check_Resolves (L, Where);
       Assert (Slots_Of (Rules_Of (L)) = L,
               Where & ": the slots the parser built are the slots"
               & " Slots_Of builds from the rule set they name");
@@ -571,28 +581,74 @@ procedure Parser_Slots_Test is
       D ("vertical-align: middle", "vertical_align/0"),
       D ("visibility: hidden", "visibility/0"),
       D ("white-space: pre", "white_space/0"),
-      D ("width: 10px", "width/0")];
+      D ("width: 10px", "width/0"),
+      --  The properties a document's sheet alone carries.
+      D ("border-collapse: collapse", "border_collapse/0"),
+      D ("clear: both", "clear/0"),
+      D ("content: ""x""", "content/0"),
+      D ("float: left", "float/0"),
+      D ("mask-image: url(m.svg)", "mask_image/0"),
+      D ("mask-position: right bottom", "mask_position/0"),
+      D ("mask-size: cover", "mask_size/0"),
+      D ("z-index: 2", "z_index/0")];
+
+   --  The slots Decl comes to, in a widget's sheet, else, for a property
+   --  only a document's sheet carries, in a document's.
+   function Declared (Decl : String) return Rule_Slots is
+      Widget : constant Rule_Slots := Slots_For (".k { " & Decl & "; }", "k");
+   begin
+      return (if Slot_Count (Widget) > 0 then Widget
+              else Document_Slots_For (".k { " & Decl & "; }", "k"));
+   end Declared;
 
    procedure Test_Every_Declaration_Names_Its_Keys is
    begin
       Section ("each declaration names the keys its name means");
 
-      Assert (Vocabulary'Length = 140,
-              "the table covers the parser's whole vocabulary, not"
-              & Natural'Image (Vocabulary'Length) & " of 140");
-
       for E of Vocabulary loop
          declare
             Decl : constant String := To_String (E.Decl);
             L    : constant Rule_Slots :=
-              Slots_For (".k { " & Decl & "; }", "k");
+              Declared (Decl);
          begin
             Assert (Keys_Of (L) = To_String (E.Keys),
                     "'" & Decl & "' names [" & To_String (E.Keys)
                     & "], answering [" & Keys_Of (L) & "]");
+            Check_Resolves (L, Decl);
          end;
       end loop;
    end Test_Every_Declaration_Names_Its_Keys;
+
+   --  Every key a rule set can carry -- each property's, each part of a
+   --  parted one, as clearing the property names them -- is named by
+   --  some row above, so every property reaches Check_Resolves through a
+   --  declaration and both Resolves are held to it.
+   procedure Test_Every_Key_Has_A_Row is
+      Missing : Unbounded_String;
+   begin
+      Section ("every property and part has a declaration row");
+
+      for P in CSS_Property loop
+         declare
+            Owned : Rule_Slots;
+         begin
+            Clear_Property (Owned, P);
+            for I in 1 .. Slot_Count (Owned) loop
+               declare
+                  Key : constant String :=
+                    Key_Image (Slot_Property (Owned, I), Slot_Part_Of (Owned, I));
+               begin
+                  if not (for some E of Vocabulary =>
+                            Index (" " & E.Keys & " ", " " & Key & " ") > 0)
+                  then
+                     Append (Missing, " " & Key);
+                  end if;
+               end;
+            end loop;
+         end;
+      end loop;
+      Assert (Length (Missing) = 0, "keys no Vocabulary row names:" & To_String (Missing));
+   end Test_Every_Key_Has_A_Row;
 
    --  A declaration whose value names every part it covers replaces
    --  what it names and leaves the rest of the rule set alone. Run
@@ -617,6 +673,7 @@ procedure Parser_Slots_Test is
             Assert (Slot_Count (L) = Max_Rule_Slots,
                     "'" & Decl & "' leaves the list at Max_Rule_Slots, not"
                     & Natural'Image (Slot_Count (L)));
+            Check_Resolves (L, "every key, then " & Decl);
          end;
       end loop;
    end Test_A_Declaration_Loses_No_Key;
@@ -686,7 +743,7 @@ procedure Parser_Slots_Test is
             Want : constant String :=
               Initial_Keys (Decl, To_String (E.Keys));
             L    : constant Rule_Slots :=
-              Slots_For (".k { " & Name_Of (Decl) & ": initial; }", "k");
+              Declared (Name_Of (Decl) & ": initial");
          begin
             Assert (Keys_Of (L) = Want,
                     "'" & Name_Of (Decl) & ": initial' names [" & Want
@@ -719,9 +776,69 @@ procedure Parser_Slots_Test is
                     "'" & Name_Of (Decl) & ": initial' leaves the list at"
                     & " Max_Rule_Slots, not"
                     & Natural'Image (Slot_Count (L)));
+            Check_Resolves (L, "every key, then " & Name_Of (Decl) & ": initial");
          end;
       end loop;
    end Test_Initial_Loses_No_Key;
+
+   --  The fields one property reaches through another's: an edge's
+   --  width under its style, outline-width under outline-style, gap's
+   --  axes folding, the placement lines, the overflow pair, and the
+   --  groups narrowed to their shape, each with keys cleared among them.
+   procedure Test_Resolve_Reads_The_Slots is
+      Cases : constant array (Positive range <>) of Unbounded_String :=
+        [To_Unbounded_String ("border-width: 1px 2px; border-style: solid none hidden dashed"),
+         To_Unbounded_String ("border-top-width: 4px; border-left-style: solid"),
+         To_Unbounded_String ("border-style: solid; border-right-width: initial"),
+         To_Unbounded_String ("border-style: dotted; border-width: initial; border-top-width: 1px"),
+         To_Unbounded_String ("border-color: red; border-left-color: initial"),
+         To_Unbounded_String ("border-color: red green; border-top-color: currentcolor"),
+         To_Unbounded_String ("border-radius: 1px 2px; border-top-left-radius: initial"),
+         To_Unbounded_String ("border-radius: 3px; border-bottom-left-radius: 3px"),
+         To_Unbounded_String ("padding: 1px 2px; padding-bottom: 1px"),
+         To_Unbounded_String ("padding: 1px 2px 3px; padding-left: initial"),
+         To_Unbounded_String ("margin: 1px auto; margin-top: initial"),
+         To_Unbounded_String ("outline-width: 5px"),
+         To_Unbounded_String ("outline: 2px solid red; outline-style: none"),
+         To_Unbounded_String ("outline: 2px dashed red; outline-width: initial"),
+         To_Unbounded_String ("gap: 1px 2px; row-gap: initial"),
+         To_Unbounded_String ("column-gap: 3px"),
+         To_Unbounded_String ("row-gap: 3px; column-gap: 3px"),
+         To_Unbounded_String ("gap: initial"),
+         To_Unbounded_String ("grid-area: a; grid-row-start: initial"),
+         To_Unbounded_String ("grid-column-start: 2; grid-row-end: b"),
+         To_Unbounded_String ("grid-area: initial"),
+         To_Unbounded_String ("grid-template-columns: 1fr 2fr; grid-template-columns: none"),
+         To_Unbounded_String ("grid-template-columns: initial; grid-template-rows: [a] 1fr [b]"),
+         To_Unbounded_String ("overflow-x: scroll"),
+         To_Unbounded_String ("overflow-y: clip; overflow-x: visible"),
+         To_Unbounded_String ("overflow: hidden; overflow-y: initial"),
+         To_Unbounded_String ("font-weight: bolder"),
+         To_Unbounded_String ("font-weight: lighter; font-family: serif"),
+         To_Unbounded_String ("font: italic bold 12px/2 sans-serif; font-weight: initial"),
+         To_Unbounded_String ("color: currentcolor; background-color: currentcolor"),
+         To_Unbounded_String ("color: initial; display: initial; width: initial")];
+   begin
+      Section ("resolving reads the slots as the record reads its fields");
+
+      Assert (Sets (Document_Slots_For (".v { visibility: hidden; }", "v"), Prop_Visibility)
+                and then not Sets (Document_Slots_For (".v { visibility: initial; }", "v"),
+                                   Prop_Visibility)
+                and then not Sets (Document_Slots_For (".v { color: red; }", "v"),
+                                   Prop_Visibility),
+              "Sets answers a value named, not a key cleared or absent");
+      Assert (Sets (Document_Slots_For (".v { border-top-width: 1px; }", "v"),
+                    Prop_Border_Width),
+              "and answers for a part of a property");
+
+      for C of Cases loop
+         Check_Resolves
+           (Document_Slots_For (".r { " & To_String (C) & "; }", "r"), To_String (C));
+         Check_Resolves
+           (Document_Slots_For (Whole_Vocabulary & " " & To_String (C) & "; }", "every"),
+            "every key, then " & To_String (C));
+      end loop;
+   end Test_Resolve_Reads_The_Slots;
 
 begin
    Start_Suite ("Parser Slots Test");
@@ -732,10 +849,12 @@ begin
    Test_The_Irregular_Shapes;
    Test_Order_Holds;
    Test_Every_Declaration_Names_Its_Keys;
+   Test_Every_Key_Has_A_Row;
    Test_A_Declaration_Loses_No_Key;
    Test_The_Parsers_Keys_Are_Inside_The_Bound;
    Test_Initial_Names_The_Same_Keys;
    Test_Initial_Loses_No_Key;
+   Test_Resolve_Reads_The_Slots;
 
    Finish;
 end Parser_Slots_Test;

@@ -77,8 +77,14 @@ properties a rule carries rather than eighty-nine fields:
 | `Inherit_From` | each key the parent names that the child does not, where `Inheritable_Properties` says the property inherits |
 
 None of them names a property, so the per-property statements are
-`Slots_Of` and `Rules_Of`, which convert. `Resolve` reads the record, so
-the runtime path converts once per cascade result.
+`Slots_Of` and `Rules_Of`, which convert, and `Resolve`. `Resolve` reads
+the slots into the fields they name, starting from what a rule set
+naming nothing resolves to; the fields one property reaches through
+another's (an edge's width under its style, outline-width under
+outline-style, gap's two axes, the placement lines, the overflow pair)
+are settled after the walk. `Resolve (Style_Rules)` stays for the
+authoring record, and `tests/src/parser_slots_test.adb` holds the two
+equal on every list the parser builds.
 
 `Style_Rules` stays as the aggregate an author writes and
 `Adi.CSS_Parser` fills; `Slots_Of` and `Rules_Of` are what carry it in

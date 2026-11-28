@@ -407,9 +407,8 @@ package body Adi.Window is
    end Widget_Participates;
 
    function Main_Visibility_Explicit (H : Widget_Handle) return Boolean is
-      Rules : constant Style_Rules := Get_Part_Style_Rules (H, Main_Part);
    begin
-      return Opt_Visibility.Is_Set (Rules.Visibility);
+      return Sets (Get_Part_Rule_Slots (H, Main_Part), Prop_Visibility);
    end Main_Visibility_Explicit;
 
    function Resolve_Effective_Visibility

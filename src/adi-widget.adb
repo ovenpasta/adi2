@@ -829,6 +829,10 @@ package body Adi.Widget is
       return W.Part_Styles (P).Style;
    end Effective_Part_Handle;
 
+   --  What a part inherits from a right-to-left parent widget.
+   RTL_Direction : constant Rule_Slots :=
+     Slots_Of (Style_Rules'(Direction => Set (Dir_RTL), others => <>));
+
    --  The resolved style a part takes in the states given, through the
    --  global memo. The states are parameters rather than read from W, so
    --  a state the widget has just left resolves the same way as the one
@@ -904,9 +908,7 @@ package body Adi.Widget is
          --  direction descends the widget tree: rules naming none take
          --  the parent widget's.
          if Inherited = Dir_RTL then
-            Part_Rules := Inherit_From (Slots_Of (Style_Rules'(Direction => Set (Dir_RTL),
-                                                               others    => <>)),
-                                        Part_Rules);
+            Part_Rules := Inherit_From (RTL_Direction, Part_Rules);
          end if;
 
          --  currentcolor is the part's own color, which the rules fix, so
@@ -1616,6 +1618,14 @@ package body Adi.Widget is
          W.Properties);
    end Get_Part_Style_Rules;
 
+   function Get_Part_Rule_Slots (W : Widget'Class;
+                                 P : Part_Kind) return Rule_Slots is
+     (Compute_Rules_Prepared
+        (Effective_Part_Handle (W, P),
+         Get_States (W),
+         W.Part_States (P),
+         W.Properties));
+
    package Widget_Vectors is new Ada.Containers.Vectors (Positive, Widget_Access);
 
    --  The widgets under W, W aside, dirty for layout and drawing: their
@@ -1773,6 +1783,17 @@ package body Adi.Widget is
       end if;
       return Default;
    end Get_Part_Style_Rules;
+
+   function Get_Part_Rule_Slots (H : Widget_Handle;
+                                 P : Part_Kind) return Rule_Slots is
+      Ptr : constant Widget_Access := Resolve_Handle (H);
+      Default : Rule_Slots;
+   begin
+      if Ptr /= null then
+         return Get_Part_Rule_Slots (Ptr.all, P);
+      end if;
+      return Default;
+   end Get_Part_Rule_Slots;
 
    function Get_Resolved_Part_Style (H : Widget_Handle;
                                      P : Part_Kind) return Resolved_Style is

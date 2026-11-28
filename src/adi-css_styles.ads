@@ -2327,6 +2327,10 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
 
    function Set_Properties (L : Rule_Slots) return CSS_Property_Set;
 
+   --  Whether L names P holding a value, at any part, rather than
+   --  cleared or not at all: Is_Set on the field Rules_Of would fill.
+   function Sets (L : Rule_Slots; P : CSS_Property) return Boolean;
+
    --  Each key Parent names that Child does not, where the property is
    --  in Inheritable_Properties, is taken from Parent. That table is
    --  the whole statement of the policy. A Child color of currentcolor

@@ -404,9 +404,7 @@ package body Adi.CSS_Styles is
       end case;
    end Set_Margin;
 
-   function To_Box (O : Opt_Edge_Lengths) return CSS_Box_Value is
-      S : constant CSS_Box_Sides :=
-        [for E in Edge => Opt_Length.Resolve (O (E))];
+   function Narrow_Box (S : CSS_Box_Sides) return CSS_Box_Value is
    begin
       if S (Top) = S (Right) and then S (Right) = S (Bottom)
         and then S (Bottom) = S (Left)
@@ -416,16 +414,21 @@ package body Adi.CSS_Styles is
          return CSS_Box (S (Top), S (Right));
       end if;
       return CSS_Box (S (Top), S (Right), S (Bottom), S (Left));
-   end To_Box;
+   end Narrow_Box;
 
-   function To_Border_Width
-     (O : Opt_Edge_Lengths; Styles : Opt_Edge_Styles) return Border_Width_Value
-   is
-      S : constant Edge_Lengths :=
-        [for E in Edge =>
-           (if Opt_Edge_Style.Resolve (Styles (E)) in None_Style | Hidden then Zero_Length
-            elsif Opt_Length.Is_Set (O (E)) then O (E).Value
-            else Medium_Width)];
+   function To_Box (O : Opt_Edge_Lengths) return CSS_Box_Value is
+     (Narrow_Box ([for E in Edge => Opt_Length.Resolve (O (E))]));
+
+   --  An edge's used width: none under a style of none or hidden, else
+   --  the width given, else medium.
+   function Used_Border_Width
+     (Width : Length_Value; Given : Boolean; Style : Border_Style_Kind)
+      return Length_Value is
+     (if Style in None_Style | Hidden then Zero_Length
+      elsif Given then Width
+      else Medium_Width);
+
+   function Narrow_Border_Width (S : Edge_Lengths) return Border_Width_Value is
    begin
       if S (Top) = S (Right) and then S (Right) = S (Bottom)
         and then S (Bottom) = S (Left)
@@ -433,11 +436,19 @@ package body Adi.CSS_Styles is
          return Border_Width (S (Top));
       end if;
       return Border_Width (S (Top), S (Right), S (Bottom), S (Left));
-   end To_Border_Width;
+   end Narrow_Border_Width;
 
-   function To_Border_Color (O : Opt_Edge_Colors) return Border_Color_Value is
-      S : constant Edge_Colors :=
-        [for E in Edge => Opt_Edge_Color.Resolve (O (E))];
+   function To_Border_Width
+     (O : Opt_Edge_Lengths; Styles : Opt_Edge_Styles) return Border_Width_Value
+   is
+     (Narrow_Border_Width
+        ([for E in Edge =>
+            Used_Border_Width
+              ((if Opt_Length.Is_Set (O (E)) then O (E).Value else Zero_Length),
+               Opt_Length.Is_Set (O (E)),
+               Opt_Edge_Style.Resolve (Styles (E)))]));
+
+   function Narrow_Border_Color (S : Edge_Colors) return Border_Color_Value is
    begin
       if S (Top) = S (Right) and then S (Right) = S (Bottom)
         and then S (Bottom) = S (Left)
@@ -445,11 +456,12 @@ package body Adi.CSS_Styles is
          return Border_Color (S (Top));
       end if;
       return Border_Color (S (Top), S (Right), S (Bottom), S (Left));
-   end To_Border_Color;
+   end Narrow_Border_Color;
 
-   function To_Border_Style (O : Opt_Edge_Styles) return Border_Style_Value is
-      S : constant Edge_Styles :=
-        [for E in Edge => Opt_Edge_Style.Resolve (O (E))];
+   function To_Border_Color (O : Opt_Edge_Colors) return Border_Color_Value is
+     (Narrow_Border_Color ([for E in Edge => Opt_Edge_Color.Resolve (O (E))]));
+
+   function Narrow_Border_Style (S : Edge_Styles) return Border_Style_Value is
    begin
       if S (Top) = S (Right) and then S (Right) = S (Bottom)
         and then S (Bottom) = S (Left)
@@ -457,11 +469,12 @@ package body Adi.CSS_Styles is
          return Border_Style (S (Top));
       end if;
       return Border_Style (S (Top), S (Right), S (Bottom), S (Left));
-   end To_Border_Style;
+   end Narrow_Border_Style;
 
-   function To_Border_Radius (O : Opt_Corner_Lengths) return Border_Radius_Value is
-      S : constant Corner_Radii :=
-        [for C in Corner => Opt_Length.Resolve (O (C))];
+   function To_Border_Style (O : Opt_Edge_Styles) return Border_Style_Value is
+     (Narrow_Border_Style ([for E in Edge => Opt_Edge_Style.Resolve (O (E))]));
+
+   function Narrow_Radius (S : Corner_Radii) return Border_Radius_Value is
    begin
       if S (Top_Left) = S (Top_Right) and then S (Top_Right) = S (Bottom_Right)
         and then S (Bottom_Right) = S (Bottom_Left)
@@ -470,7 +483,10 @@ package body Adi.CSS_Styles is
       end if;
       return Radius (S (Top_Left), S (Top_Right),
                      S (Bottom_Right), S (Bottom_Left));
-   end To_Border_Radius;
+   end Narrow_Radius;
+
+   function To_Border_Radius (O : Opt_Corner_Lengths) return Border_Radius_Value is
+     (Narrow_Radius ([for C in Corner => Opt_Length.Resolve (O (C))]));
 
    function Get_Border_Radius_Px (R : Border_Radius_Value) return Corner_Pixels is
       --  An expression's number names it, and is no radius:
@@ -3789,8 +3805,267 @@ package body Adi.CSS_Styles is
    function Rules_Of (L : Rule_Slots) return Style_Rules is
      (Materialise (L.Items (1 .. L.Count)));
 
+   --  The field a property holding its whole value in one slot owns,
+   --  from the slot's value. The rest are settled across their slots in
+   --  Resolve below and take no arm here.
+   procedure Resolve_Slot
+     (R : in out Resolved_Style; P : CSS_Property; V : Value_Ref) is
+   begin
+      case P is
+         when Prop_Color            => R.Color := Color_Of (V);
+         when Prop_Background_Color => R.Background_Color := Color_Of (V);
+         when Prop_Background_Image => R.Background_Image := Background_Image_Of (V);
+         when Prop_Outline_Color    => R.Outline_Color := Color_Of (V);
+         when Prop_Outline_Style    => R.Outline_Style := Outline_Style_Of (V);
+         when Prop_Outline_Offset   => R.Outline_Offset := Length_Of (V);
+         when Prop_Width            => R.Width := Size_Of (V);
+         when Prop_Height           => R.Height := Size_Of (V);
+         when Prop_Min_Width        => R.Min_Width := Size_Of (V);
+         when Prop_Max_Width        => R.Max_Width := Size_Of (V);
+         when Prop_Min_Height       => R.Min_Height := Size_Of (V);
+         when Prop_Max_Height       => R.Max_Height := Size_Of (V);
+         when Prop_Font_Family      =>
+            R.Font_Family := Resolve_Font_Family (Opt_Font.Val (Font_Family_Of (V)));
+         when Prop_Font_Size        => R.Font_Size := Length_Of (V);
+         when Prop_Font_Weight      =>
+            R.Font_Weight := Computed_Weight (Font_Weight_Of (V), Default_Font_Weight);
+         when Prop_Font_Style       => R.Font_Style := Font_Style_Of (V);
+         when Prop_Text_Align       => R.Text_Align := Text_Align_Of (V);
+         when Prop_Vertical_Align   => R.Vertical_Align := Vertical_Align_Of (V);
+         when Prop_Text_Decoration  => R.Text_Decoration := Text_Decoration_Of (V);
+         when Prop_List_Style_Type  => R.List_Style_Type := List_Style_Type_Of (V);
+         when Prop_List_Style_Image => R.List_Style_Image := List_Style_Image_Of (V);
+         when Prop_List_Style_Position =>
+            R.List_Style_Position := List_Style_Position_Of (V);
+         when Prop_White_Space      => R.White_Space := White_Space_Of (V);
+         when Prop_Text_Overflow    => R.Text_Overflow := Text_Overflow_Of (V);
+         when Prop_Text_Wrap_Mode   => R.Text_Wrap_Mode := Text_Wrap_Mode_Of (V);
+         when Prop_Line_Height      => R.Line_Height := Line_Height_Of (V);
+         when Prop_Direction        => R.Direction := Direction_Of (V);
+         when Prop_Unicode_Bidi     => R.Unicode_Bidi := Unicode_Bidi_Of (V);
+         when Prop_Display          => R.Display := Display_Of (V);
+         when Prop_Position         => R.Position := Position_Of (V);
+         when Prop_Visibility       => R.Visibility := Visibility_Of (V);
+         when Prop_Float            => R.Float_Mode := Float_Kind_Of (V);
+         when Prop_Clear            => R.Clear_Mode := Clear_Of (V);
+         when Prop_Content          => R.Content := Content_Of (V);
+         when Prop_Mask_Image       => R.Mask_Image := Background_Image_Of (V);
+         when Prop_Mask_Size        => R.Mask_Size := Mask_Size_Of (V);
+         when Prop_Mask_Position    => R.Mask_Position := Object_Position_Of (V);
+         when Prop_Top              => R.Top := Inset_Of (V);
+         when Prop_Right            => R.Right := Inset_Of (V);
+         when Prop_Bottom           => R.Bottom := Inset_Of (V);
+         when Prop_Left             => R.Left := Inset_Of (V);
+         when Prop_Opacity          => R.Opacity := Opacity_Of (V);
+         when Prop_Cursor           => R.Cursor := Cursor_Of (V);
+         when Prop_Box_Shadow       => R.Box_Shadow := Box_Shadow_Of (V);
+         when Prop_Object_Fit       => R.Object_Fit := Object_Fit_Of (V);
+         when Prop_Object_Position  => R.Object_Position := Object_Position_Of (V);
+         when Prop_Flex_Direction   => R.Flex_Direction := Flex_Direction_Of (V);
+         when Prop_Flex_Wrap        => R.Flex_Wrap := Flex_Wrap_Of (V);
+         when Prop_Justify_Content  => R.Justify_Content := Justify_Content_Of (V);
+         when Prop_Align_Items      => R.Align_Items := Align_Items_Of (V);
+         when Prop_Align_Content    => R.Align_Content := Align_Content_Of (V);
+         when Prop_Justify_Items    => R.Justify_Items := Justify_Of (V);
+         when Prop_Grid_Template_Areas => R.Grid_Template_Areas := Grid_Areas_Of (V);
+         when Prop_Align_Self       => R.Align_Self := Align_Self_Of (V);
+         when Prop_Justify_Self     => R.Justify_Self := Justify_Of (V);
+         when Prop_Flex_Grow        => R.Flex_Grow := Flex_Grow_Of (V);
+         when Prop_Flex_Shrink      => R.Flex_Shrink := Flex_Shrink_Of (V);
+         when Prop_Flex_Basis       => R.Flex_Basis := Flex_Basis_Of (V);
+         when Prop_Order            => R.Order := Order_Of (V);
+         when Prop_Grid_Column      => R.Grid_Column := Grid_Column_Of (V);
+         when Prop_Grid_Row         => R.Grid_Row := Grid_Row_Of (V);
+         when Prop_Grid_Column_Span => R.Grid_Column_Span := Grid_Column_Span_Of (V);
+         when Prop_Grid_Row_Span    => R.Grid_Row_Span := Grid_Row_Span_Of (V);
+         when Prop_Fill             => R.Fill := Paint_Id_Of (V);
+         when Prop_Stroke           => R.Stroke := Paint_Id_Of (V);
+         when Prop_Stroke_Width     => R.Stroke_Width := Length_Of (V);
+         when Prop_Fill_Opacity     => R.Fill_Opacity := Opacity_Of (V);
+         when Prop_Stroke_Opacity   => R.Stroke_Opacity := Opacity_Of (V);
+         when Prop_Fill_Rule        => R.Fill_Rule := Fill_Rule_Of (V);
+         when Prop_Stroke_Linecap   => R.Stroke_Linecap := Stroke_Linecap_Of (V);
+         when Prop_Stroke_Linejoin  => R.Stroke_Linejoin := Stroke_Linejoin_Of (V);
+         when Prop_Stroke_Dasharray => R.Stroke_Dasharray := Dash_Array_Of (V);
+         when Prop_Stroke_Dashoffset => R.Stroke_Dashoffset := Length_Of (V);
+         when Prop_Stroke_Miterlimit => R.Stroke_Miterlimit := Miter_Limit_Of (V);
+         when Prop_Border_Collapse  => R.Border_Collapse := Border_Collapse_Of (V);
+         when Prop_Z_Index          => R.Z_Index := Z_Index_Of (V);
+         when Prop_Transition       => R.Transition := Transition_Of (V);
+         when Prop_Border_Radius | Prop_Border_Width | Prop_Border_Color
+            | Prop_Border_Style | Prop_Outline_Width | Prop_Padding | Prop_Margin
+            | Prop_Overflow | Prop_Overflow_X | Prop_Overflow_Y | Prop_Gap
+            | Prop_Grid_Columns | Prop_Grid_Rows | Prop_Grid_Area =>
+            null;
+      end case;
+   end Resolve_Slot;
+
+   --  What a rule set naming nothing resolves to: every field at its
+   --  initial value, the groups at their narrowest shape.
+   Unset_Resolved : constant Resolved_Style := Resolve (Empty_Style);
+
+   --  The slots read straight into the fields they name, on the terms
+   --  Resolve (Style_Rules) reads the record Rules_Of would build: a
+   --  cleared key holds the initial value, which Unset_Resolved already
+   --  does, and the fields one property's value reaches through
+   --  another's -- the edge groups, gap's two axes, the placement lines,
+   --  outline-width under outline-style, the overflow pair -- are
+   --  gathered and settled after the walk.
+   --  No tracks is none, the initial list.
+   procedure Resolve_Tracks (R : in out Resolved_Style; V : Value_Ref)
+   with No_Inline;
+
+   procedure Resolve_Tracks (R : in out Resolved_Style; V : Value_Ref) is
+   begin
+      R.Grid_Column_Tracks := Tracks_Of (V);
+      if R.Grid_Column_Tracks.Count = 0 then
+         R.Grid_Column_Tracks := Opt_Grid_Tracks.Get_Default;
+      end if;
+   end Resolve_Tracks;
+
+   procedure Resolve_Into (R : in out Resolved_Style; Slots : Slot_List) is
+      Radius      : Corner_Radii := [others => Opt_Length.Get_Default];
+      Widths      : Edge_Lengths := [others => Zero_Length];
+      Width_Given : array (Edge) of Boolean := [others => False];
+      Styles      : Edge_Styles := [others => Opt_Edge_Style.Get_Default];
+      Colors      : Edge_Colors := [others => Opt_Edge_Color.Get_Default];
+      Pad         : CSS_Box_Sides := [others => Opt_Length.Get_Default];
+      Gaps        : Gap_Value := Default_Gap;
+      Lines       : Grid_Line_Set := Unnamed_Lines;
+      Outline_W   : Length_Value := Opt_Outline_Width.Get_Default;
+      Over_X      : Overflow_Value := Opt_Overflow.Get_Default;
+      Over_Y      : Overflow_Value := Opt_Overflow.Get_Default;
+      Radius_Named, Border_Named, Colors_Named, Pad_Named : Boolean := False;
+      Gap_Named, Lines_Named : Boolean := False;
+   begin
+      for I in Slots'Range loop
+         declare
+            E    : Prop_Slot renames Slots (I);
+            V    : Value_Ref renames E.Val;
+            Set  : constant Boolean := E.Op = Set_Value;
+            Edge_At : constant Edge := Edge'Val (Natural (E.Part));
+         begin
+            case E.Prop is
+               when Prop_Border_Radius =>
+                  Radius_Named := True;
+                  if Set then
+                     Radius (Corner'Val (Natural (E.Part))) := Length_Of (V);
+                  end if;
+               when Prop_Border_Width =>
+                  Border_Named := True;
+                  if Set then
+                     Widths (Edge_At) := Length_Of (V);
+                     Width_Given (Edge_At) := True;
+                  end if;
+               when Prop_Border_Style =>
+                  Border_Named := True;
+                  if Set then
+                     Styles (Edge_At) := Edge_Style_Of (V);
+                  end if;
+               when Prop_Border_Color =>
+                  Colors_Named := True;
+                  if Set then
+                     Colors (Edge_At) := Color_Of (V);
+                  end if;
+               when Prop_Padding =>
+                  Pad_Named := True;
+                  if Set then
+                     Pad (Edge_At) := Length_Of (V);
+                  end if;
+               when Prop_Margin =>
+                  if Set then
+                     R.Margin (Edge_At) := Margin_Of (V);
+                  end if;
+               --  Each axis set folds onto what an earlier one left.
+               when Prop_Gap =>
+                  if Set then
+                     declare
+                        Axis : constant Gap_Value :=
+                          (if E.Part = Gap_Row_Part then Gap_Row (Length_Of (V))
+                           else Gap_Column (Length_Of (V)));
+                     begin
+                        Gaps := (if Gap_Named then Overlay (Gaps, Axis) else Axis);
+                        Gap_Named := True;
+                     end;
+                  end if;
+               when Prop_Grid_Area =>
+                  Lines_Named := True;
+                  Lines (Grid_Line_Edge'Val (Natural (E.Part))) :=
+                    (if Set then (Line_Named, Grid_Line_Of (V))
+                     else (State => Line_Cleared, others => <>));
+               when Prop_Grid_Columns =>
+                  if Set then
+                     if E.Part = Tracks_Part then
+                        Resolve_Tracks (R, V);
+                     else
+                        R.Grid_Columns := Grid_Columns_Of (V);
+                     end if;
+                  end if;
+               when Prop_Grid_Rows =>
+                  if Set then
+                     if E.Part = Line_Names_Part then
+                        R.Grid_Row_Names := Line_Names_Of (V);
+                     else
+                        R.Grid_Rows := Grid_Rows_Of (V);
+                     end if;
+                  end if;
+               when Prop_Outline_Width =>
+                  if Set then
+                     Outline_W := Length_Of (V);
+                  end if;
+               when Prop_Overflow_X =>
+                  if Set then
+                     Over_X := Overflow_Of (V);
+                  end if;
+               when Prop_Overflow_Y =>
+                  if Set then
+                     Over_Y := Overflow_Of (V);
+                  end if;
+               --  A rule set holds the shorthand as its two axes.
+               when Prop_Overflow =>
+                  null;
+               when others =>
+                  if Set then
+                     Resolve_Slot (R, E.Prop, V);
+                  end if;
+            end case;
+         end;
+      end loop;
+
+      if Radius_Named then
+         R.Border_Radius := Narrow_Radius (Radius);
+      end if;
+      if Border_Named then
+         R.Border_Width :=
+           Narrow_Border_Width
+             ([for E in Edge => Used_Border_Width (Widths (E), Width_Given (E), Styles (E))]);
+         R.Border_Style := Narrow_Border_Style (Styles);
+      end if;
+      if Colors_Named then
+         R.Border_Color := Narrow_Border_Color (Colors);
+      end if;
+      if Pad_Named then
+         R.Padding := Narrow_Box (Pad);
+      end if;
+      if Gap_Named then
+         R.Gap := Gaps;
+      end if;
+      if Lines_Named then
+         R.Grid_Lines := Grid_Lines (Lines);
+      end if;
+      R.Outline_Width :=
+        (if R.Outline_Style = Outline_None then Default_Outline_Width else Outline_W);
+      --  The axes compute together (CSS Overflow 3, 3.1).
+      R.Overflow_X := Computed_Overflow (Over_X, Over_Y);
+      R.Overflow_Y := Computed_Overflow (Over_Y, Over_X);
+   end Resolve_Into;
+
    function Resolve (L : Rule_Slots) return Resolved_Style is
-     (Resolve (Rules_Of (L)));
+   begin
+      return R : Resolved_Style := Unset_Resolved do
+         Resolve_Into (R, L.Items (1 .. L.Count));
+      end return;
+   end Resolve;
 
    function Is_Current (C : Color_Value) return Boolean is
      (C.Kind = Named and then C.Name = Current_Color);
@@ -4137,6 +4412,10 @@ package body Adi.CSS_Styles is
       end loop;
       return Named;
    end Set_Properties;
+
+   function Sets (L : Rule_Slots; P : CSS_Property) return Boolean is
+     (for some I in 1 .. L.Count =>
+        L.Items (I).Prop = P and then L.Items (I).Op = Set_Value);
 
    function Hash (L : Rule_Slots) return Ada.Containers.Hash_Type is
       H : Digest := Seed;

@@ -290,6 +290,11 @@ package Adi.Widget is
    function Get_Part_Style_Rules (H : Widget_Handle;
                                   P : Part_Kind) return Style_Rules;
 
+   --  The same rule set as its slots, which is what a reader on a
+   --  runtime path asks: no 1,352-byte record is built.
+   function Get_Part_Rule_Slots (H : Widget_Handle;
+                                 P : Part_Kind) return Rule_Slots;
+
    function Get_Resolved_Part_Style (H : Widget_Handle;
                                      P : Part_Kind) return Resolved_Style;
 
@@ -1215,6 +1220,8 @@ private
                              P : Part_Kind) return Widget_Style;
    function  Get_Part_Style_Rules (W : Widget'Class;
                                    P : Part_Kind) return Style_Rules;
+   function  Get_Part_Rule_Slots (W : Widget'Class;
+                                  P : Part_Kind) return Rule_Slots;
    function  Get_Resolved_Part_Style (W : Widget'Class;
                                       P : Part_Kind) return Resolved_Style;
 

@@ -808,6 +808,12 @@ private
         Adi.CSS_Styles.Opt_Bg_Color.Unset;
       Html_Background_Image : Adi.CSS_Styles.Opt_Bg_Image.Optional :=
         Adi.CSS_Styles.Opt_Bg_Image.Unset;
+      --  html's own height, and whether body's rules or style attribute
+      --  give one: html and body are one box here, whose percentage
+      --  height is of html's when body gives it (CSS 2.1 10.5).
+      Html_Height           : Adi.CSS_Styles.Opt_Size.Optional :=
+        Adi.CSS_Styles.Opt_Size.Unset;
+      Body_Sets_Height      : Boolean := False;
       --  Each node's directionality, read with the document; empty
       --  without one.
       Directions      : Direction_Vectors.Vector;

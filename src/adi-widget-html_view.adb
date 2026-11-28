@@ -165,6 +165,23 @@ package body Adi.Widget.Html_View is
       Document_Style := Resolve_Element_Style (Document_Rules, Text_Part_Style, True);
       Cascade_Font_Size (C, Document_Style, Text_Part_Style);
 
+      --  What the root's percentage height is of. The initial containing
+      --  block has the view's size and is definite (CSS 2.1 10.1); html,
+      --  in it, is definite when its height is. html and body are one box
+      --  here: one whose height only html gives has html's, of the
+      --  initial containing block; one body gives a height to has it of
+      --  html's (10.5).
+      if not Self.Body_Sets_Height then
+         C.Block_Def_H := Content.Height;
+      elsif Opt_Size.Is_Set (Self.Html_Height)
+        and then Opt_Size.Resolve (Self.Html_Height).Kind = Fixed
+      then
+         C.Block_Def_H := Pixel_Type'Max
+           (0.0,
+            Local_Length_To_Px
+              (C, Opt_Size.Resolve (Self.Html_Height).Size, Content.Height, Root_Font_Px));
+      end if;
+
       declare
          Line : constant Line_Metrics := Line_Of (C, Document_Style);
       begin

@@ -380,9 +380,47 @@ package body Adi.Widget.Html_View.Layout_Boxes is
       Root_Font_Px : Pixel_Type renames C.Root_Font_Px;
       Content : Rectangle renames C.Content;
       Flow : Flow_State renames C.Flow;
-      Target_W : Pixel_Type := 0.0;
-      Target_H : Pixel_Type := 0.0;
-      Font_Px  : constant Pixel_Type := Local_Font_Size_Px (C, Style);
+      None    : constant Pixel_Type := Pixel_Type'Last;
+      Font_Px : constant Pixel_Type := Local_Font_Size_Px (C, Style);
+      CB_W    : constant Pixel_Type := Block_Width (C);
+      --  A percentage height is of a definite containing block height,
+      --  else a height is auto, a minimum 0 and a maximum none (CSS 2.1
+      --  10.5, 10.7).
+      CB_H    : constant Pixel_Type := C.Block_Def_H;
+      --  It has a natural ratio when it has both natural sizes.
+      Nat_W   : constant Pixel_Type := W;
+      Nat_H   : constant Pixel_Type := H;
+      Ratio   : constant Boolean := Nat_W > 0.0 and then Nat_H > 0.0;
+
+      --  Measured for a content width, a percentage of the width it is
+      --  measured for is cyclic; a minimum resolves it against zero (CSS
+      --  Sizing 3 5.2.1).
+      Intrinsic : constant Boolean := Flow.Sizing /= Normal_Sizing;
+
+      function Across
+        (S : Size_Value; Default : Pixel_Type; Of_W : Pixel_Type := CB_W) return Pixel_Type
+      is
+        (if S.Kind /= Fixed then Default
+         else Pixel_Type'Max
+                (0.0, Local_Length_To_Px (C, S.Size, Container_Size => Of_W, Font_Size => Font_Px)));
+      function Down (S : Size_Value; Default : Pixel_Type) return Pixel_Type is
+        (if S.Kind /= Fixed or else (Adi.CSS_Calc.Has_Percent (S.Size) and then CB_H < 0.0)
+         then Default
+         else Pixel_Type'Max
+                (0.0, Local_Length_To_Px (C, S.Size, Container_Size => CB_H, Font_Size => Font_Px)));
+
+      Target_W : constant Pixel_Type := Across (Style.Width, 0.0);
+      Target_H : constant Pixel_Type := Down (Style.Height, 0.0);
+      Min_W    : constant Pixel_Type :=
+        Across (Style.Min_Width, 0.0, (if Intrinsic then 0.0 else CB_W));
+      Max_W    : constant Pixel_Type := Pixel_Type'Max (Min_W, Across (Style.Max_Width, None));
+      Min_H    : constant Pixel_Type := Down (Style.Min_Height, 0.0);
+      Max_H    : constant Pixel_Type := Pixel_Type'Max (Min_H, Down (Style.Max_Height, None));
+
+      function Clamp_W (V : Pixel_Type) return Pixel_Type is
+        (Pixel_Type'Max (Min_W, Pixel_Type'Min (V, Max_W)));
+      function Clamp_H (V : Pixel_Type) return Pixel_Type is
+        (Pixel_Type'Max (Min_H, Pixel_Type'Min (V, Max_H)));
    begin
       if H <= 0.0 then
          H := Pixel_Type'Max
@@ -395,65 +433,79 @@ package body Adi.Widget.Html_View.Layout_Boxes is
                Content.Height));
       end if;
 
-      if Style.Width.Kind = Fixed then
-         Target_W := Local_Length_To_Px
-           (C, Style.Width.Size,
-            Container_Size => Block_Width (C),
-            Font_Size => Font_Px);
-      end if;
+      Sized := Nat_W > 0.0 or else Style.Width.Kind = Fixed;
 
-      if Style.Height.Kind = Fixed then
-         Target_H := Local_Length_To_Px
-           (C, Style.Height.Size,
-            Container_Size => Content.Height,
-            Font_Size => Font_Px);
-      end if;
-
+      --  A declared size stands within its limits, and an automatic one
+      --  follows it by the ratio (CSS 2.1 10.3.2, 10.6.2, 10.4, 10.7).
       if Target_W > 0.0 and then Target_H > 0.0 then
-         W := Target_W;
-         H := Target_H;
+         W := Clamp_W (Target_W);
+         H := Clamp_H (Target_H);
       elsif Target_W > 0.0 then
-         if W > 0.0 and then H > 0.0 then
-            H := H * (Target_W / W);
-         end if;
-         W := Target_W;
+         W := Clamp_W (Target_W);
+         H := Clamp_H ((if Ratio then W * Nat_H / Nat_W else H));
       elsif Target_H > 0.0 then
-         if W > 0.0 and then H > 0.0 then
-            W := W * (Target_H / H);
+         H := Clamp_H (Target_H);
+         W := Clamp_W ((if Ratio then H * Nat_W / Nat_H else W));
+      elsif not Ratio then
+         W := Clamp_W (W);
+         H := Clamp_H (H);
+      --  Both automatic: the limits' table, keeping the ratio where it
+      --  can (CSS 2.1 10.4, "Minimum and maximum widths").
+      elsif W > Max_W and then H > Max_H then
+         if Max_W / W <= Max_H / H then
+            H := Pixel_Type'Max (Min_H, Max_W * H / W);
+            W := Max_W;
+         else
+            W := Pixel_Type'Max (Min_W, Max_H * W / H);
+            H := Max_H;
          end if;
-         H := Target_H;
+      elsif W < Min_W and then H < Min_H then
+         if Min_W / W <= Min_H / H then
+            W := Pixel_Type'Min (Max_W, Min_H * W / H);
+            H := Min_H;
+         else
+            H := Pixel_Type'Min (Max_H, Min_W * H / W);
+            W := Min_W;
+         end if;
+      elsif W < Min_W and then H > Max_H then
+         W := Min_W;
+         H := Max_H;
+      elsif W > Max_W and then H < Min_H then
+         W := Max_W;
+         H := Min_H;
+      elsif W > Max_W then
+         H := Pixel_Type'Max (Max_W * H / W, Min_H);
+         W := Max_W;
+      elsif W < Min_W then
+         H := Pixel_Type'Min (Min_W * H / W, Max_H);
+         W := Min_W;
+      elsif H > Max_H then
+         W := Pixel_Type'Max (Max_H * W / H, Min_W);
+         H := Max_H;
+      elsif H < Min_H then
+         W := Pixel_Type'Min (Min_H * W / H, Max_W);
+         H := Min_H;
       end if;
 
-      Sized := W > 0.0 or else Style.Width.Kind = Fixed;
-
-      --  max-width caps the width, the height keeping the ratio.
-      if Style.Max_Width.Kind = Fixed then
+      --  An image sized by a percentage width or max-width is
+      --  compressible: its min-content contribution resolves them against
+      --  zero, leaving its min-width (CSS Sizing 3 5.2.1, 5.2.2).
+      if Flow.Sizing = Min_Content_Sizing then
          declare
-            Limit : constant Pixel_Type :=
-              Pixel_Type'Max
-                (0.0,
-                 Local_Length_To_Px
-                   (C, Style.Max_Width.Size, Container_Size => Block_Width (C), Font_Size => Font_Px));
+            Pct_W   : constant Boolean :=
+              Style.Width.Kind = Fixed and then Adi.CSS_Calc.Has_Percent (Style.Width.Size);
+            Pct_Max : constant Boolean :=
+              Style.Max_Width.Kind = Fixed
+              and then Adi.CSS_Calc.Has_Percent (Style.Max_Width.Size);
          begin
-            if W > Limit then
-               --  A declared height stands; an automatic one keeps
-               --  the ratio.
-               if W > 0.0 and then Target_H <= 0.0 then
-                  H := H * (Limit / W);
-               end if;
-               W := Limit;
+            if Pct_W or else Pct_Max then
+               W := Pixel_Type'Max
+                 (Min_W,
+                  Pixel_Type'Min
+                    ((if Pct_W then Across (Style.Width, 0.0, Of_W => 0.0) else W),
+                     (if Pct_Max then Across (Style.Max_Width, None, Of_W => 0.0) else Max_W)));
             end if;
          end;
-      end if;
-
-      --  An image sized by a percentage gives way to its container: it
-      --  asks for no width of a minimum it is measured for.
-      if Flow.Sizing = Min_Content_Sizing
-        and then ((Style.Width.Kind = Fixed and then Adi.CSS_Calc.Has_Percent (Style.Width.Size))
-                  or else (Style.Max_Width.Kind = Fixed
-                           and then Adi.CSS_Calc.Has_Percent (Style.Max_Width.Size)))
-      then
-         W := 0.0;
       end if;
 
       W := Pixel_Type'Max (0.0, W);

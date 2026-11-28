@@ -648,15 +648,25 @@ package body Adi.Widget.Html_View.Cascade is
    procedure Note_Html_Background
      (Self      : in out Html_View;
       Html_Hits : Rule_Index_Vectors.Vector;
+      Body_Hits : Rule_Index_Vectors.Vector;
+      Inline    : Inline_Style_Cache_Entry;
       Values    : Adi.CSS_Parser.Custom_Property_Maps.Map)
    with No_Inline
    is
       Html : constant Style_Rules :=
         Rules_Of (Merge (Merged (Self, Html_Hits, False, Values),
                          Merged (Self, Html_Hits, True, Values)));
+      function Names_Height (L : Rule_Slots) return Boolean is
+        (Set_Properties (L) (Prop_Height));
    begin
       Self.Html_Background := Html.Background_Color;
       Self.Html_Background_Image := Html.Background_Image;
+      Self.Html_Height := Html.Height;
+      Self.Body_Sets_Height :=
+        Names_Height (Merged (Self, Body_Hits, False, Values))
+        or else Names_Height (Inline.Rules)
+        or else Names_Height (Merged (Self, Body_Hits, True, Values))
+        or else Names_Height (Inline.Important);
    end Note_Html_Background;
 
    --  An element's rules: its tag's defaults, then presentational
@@ -745,7 +755,7 @@ package body Adi.Widget.Html_View.Cascade is
               Values_Ref (Self, Customs).Element.all;
             L : Rule_Slots := Merge (Tag_Default_Slots ("body"), Root_Direction_Hint (Self));
          begin
-            Note_Html_Background (Self, Html_Hits, Values);
+            Note_Html_Background (Self, Html_Hits, Body_Hits, Inline, Values);
             --  html's rules under body's, as a parent's values under its
             --  child's; each by origin first: the default sheet's, the
             --  document's, the style attribute, then the !important ones

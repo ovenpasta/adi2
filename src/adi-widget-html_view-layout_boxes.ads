@@ -128,9 +128,11 @@ private package Adi.Widget.Html_View.Layout_Boxes is
       Margins : in out Edge_Pixels;
       Aligned : Descendant_Align := Align_None);
 
-   --  The used size of an image of natural size W by H. Sized tells
-   --  whether it has a width, natural or declared, whatever max-width
-   --  and a measured minimum leave of it.
+   --  The used size of an image of natural size W by H: its declared
+   --  sizes, within its min- and max- sizes, its natural ratio kept
+   --  where they let it (CSS 2.1 10.4, 10.7). Sized tells whether it has
+   --  a width, natural or declared, whatever max-width and a measured
+   --  minimum leave of it.
    procedure Resolve_Image_Run_Size
      (C     : Layout_Context;
       Style : Resolved_Style;

@@ -1,0 +1,24 @@
+<style>
+  .band { display: flex; align-items: center; justify-content: center; height: 56px; margin: 8px 0px; background-color: #12284c; }
+  .band img, .band svg { max-height: 100%; max-width: 100%; width: auto; }
+  .row { height: 40px; margin: 8px 0px; background-color: #dde6ee; }
+  .row svg { max-height: 100%; }
+  .pct { height: 60px; }
+  .pct img { height: 50%; }
+  .auto img { height: 50%; }
+  .clamp { max-width: 100px; max-height: 80px; }
+  .floor { min-height: 160px; }
+  .conflict { min-width: 260px; max-height: 60px; }
+  .sized { height: 48px; max-width: 64px; }
+  .blk { display: block; max-height: 30px; }
+</style>
+<div class="band"><img src="cat.svg"></div>
+<div class="band"><svg viewBox="0 0 200 100" width="200" height="100"><rect width="200" height="100" fill="#c0d4ee"/></svg></div>
+<div class="row">A row 40 high: <svg viewBox="0 0 200 100" width="200" height="100"><rect width="200" height="100" fill="#5a7fb0"/></svg></div>
+<div class="pct"><img src="cat.svg"> half of a definite height</div>
+<div class="auto"><img src="cat.svg"> a percentage of an automatic height is auto</div>
+<p><svg class="clamp" viewBox="0 0 200 100" width="200" height="100"><rect width="200" height="100"/></svg>
+  <img class="floor" src="cat.svg">
+  <svg class="conflict" viewBox="0 0 200 100" width="200" height="100"><rect width="200" height="100"/></svg>
+  <img class="sized" src="cat.svg"></p>
+<img class="blk" src="cat.svg">

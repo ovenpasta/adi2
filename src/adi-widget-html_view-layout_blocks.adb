@@ -610,6 +610,12 @@ package body Adi.Widget.Html_View.Layout_Blocks is
                     Pixel_Type'Max
                       (Min_Box_H, Pixel_Type'Min (Decl_Box_H, Max_Box_H))
                     - Insets_H));
+         --  html and body are one box: one whose height html alone gives
+         --  holds an automatic body, whose content's percentage heights
+         --  are auto (CSS 2.1 10.5).
+         if Node_Index = 1 and then not C.View.all.Body_Sets_Height then
+            Block_Def_H := -1.0;
+         end if;
          --  An item given its border-box height (Item_Def_H) has that
          --  height, definite for its content (CSS Position 3 4.1).
          if As_Item and then Flow.Item_Def_H >= 0.0 then

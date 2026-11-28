@@ -948,6 +948,7 @@ private package Adi.Widget.Html_View.Layout_Types is
       Link_Node             : Natural := 0;
       --  The content height of the innermost block with a declared one,
       --  what a percentage height is of; negative while that is auto.
+      --  Above the root, what the root's is of (Layout_Document).
       Block_Def_H           : Pixel_Type := -1.0;
       --  The content height the innermost block's min-height asks for, 0
       --  for none: what a flex container lays its lines out in, at least.

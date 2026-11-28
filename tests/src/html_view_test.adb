@@ -835,6 +835,112 @@ procedure Html_View_Test is
       New_Line;
    end Test_Inline_SVG_Element;
 
+   --  A replaced element's min- and max- sizes, its ratio kept where
+   --  they let it (CSS 2.1 10.4, 10.7): inline, block-level and as a
+   --  flex item, against definite and automatic heights.
+   procedure Test_Replaced_Limits is
+      W : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+      --  200 by 100 natural, a ratio of 2.
+      Pic : constant String :=
+        "viewBox='0 0 200 100' width='200' height='100'><rect width='200' height='100'/></svg>";
+
+      procedure Expect (What, Markup : String; Want_W, Want_H : Adi.Core.Pixel_Type) is
+         Idx : Natural;
+      begin
+         Adi.Widget.Html_View.Set_HTML
+           (W, "<style>body { margin: 0; font-size: 16px; }</style>" & Markup);
+         Adi.Widget.Build_Items (+W);
+         Idx := Find_First_Image_Item_Index (W);
+         Assert (Idx > 0, What & ": an image");
+         if Idx > 0 then
+            declare
+               G : constant Adi.Core.Rectangle := Adi.Widget.Get_Item (+W, Positive (Idx)).Geometry;
+            begin
+               Assert (abs (G.Width - Want_W) < 0.01 and then abs (G.Height - Want_H) < 0.01,
+                       What & ":" & G.Width'Image & " x" & G.Height'Image);
+            end;
+         end if;
+      end Expect;
+   begin
+      Put_Line ("Test: replaced elements' min and max sizes");
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 480.0, Height => 400.0));
+
+      Expect ("max-height scales the width", "<svg style='max-height: 50px' " & Pic, 100.0, 50.0);
+      Expect ("min-height too", "<svg style='min-height: 150px' " & Pic, 300.0, 150.0);
+      Expect ("both maxima: the tighter wins",
+              "<svg style='max-width: 100px; max-height: 80px' " & Pic, 100.0, 50.0);
+      Expect ("the other way",
+              "<svg style='max-width: 300px; max-height: 40px' " & Pic, 80.0, 40.0);
+      Expect ("a minimum and a maximum in conflict break the ratio",
+              "<svg style='min-width: 300px; max-height: 120px' " & Pic, 300.0, 120.0);
+      Expect ("too small and too tall: both limits",
+              "<svg style='min-width: 300px; max-height: 50px' " & Pic, 300.0, 50.0);
+      Expect ("both below their minima, the height's the larger shortfall",
+              "<svg style='min-width: 300px; min-height: 200px' " & Pic, 400.0, 200.0);
+      Expect ("the width's the larger",
+              "<svg style='min-width: 500px; min-height: 120px' " & Pic, 500.0, 250.0);
+      Expect ("too wide and too short: both limits",
+              "<svg style='max-width: 150px; min-height: 120px' " & Pic, 150.0, 120.0);
+      Expect ("a declared height, its width by the ratio, then capped",
+              "<svg style='height: 60px; max-width: 100px' " & Pic, 100.0, 60.0);
+      Expect ("a declared width, its height by the ratio, then floored",
+              "<svg style='width: 100px; min-height: 80px' " & Pic, 100.0, 80.0);
+      Expect ("a percentage max-height of a definite height",
+              "<div style='height: 40px'><svg style='max-height: 100%' " & Pic & "</div>", 80.0, 40.0);
+      Expect ("none of an automatic one",
+              "<div><svg style='max-height: 10%' " & Pic & "</div>", 200.0, 100.0);
+      Expect ("a percentage height of a definite height",
+              "<div style='height: 40px'><svg style='height: 50%' " & Pic & "</div>", 40.0, 20.0);
+      Expect ("auto in an automatic one",
+              "<div><svg style='height: 50%' " & Pic & "</div>", 200.0, 100.0);
+      Expect ("block-level",
+              "<svg style='display: block; max-height: 30px' " & Pic, 60.0, 30.0);
+      Expect ("a flex item, against its container's height",
+              "<div style='display: flex; align-items: center; height: 56px'>"
+              & "<svg style='max-height: 100%; max-width: 100%; width: auto' " & Pic & "</div>",
+              112.0, 56.0);
+      Expect ("html and body at 100% keep a percentage height definite",
+              "<style>html, body { height: 100% }</style><svg style='height: 50%' " & Pic,
+              400.0, 200.0);
+      Expect ("and a percentage max-height below them",
+              "<style>html, body { height: 100% }</style><div style='height: 20%'>"
+              & "<svg style='max-height: 100%' " & Pic & "</div>", 160.0, 80.0);
+      Expect ("an automatic body leaves it auto",
+              "<style>html { height: 100% }</style><svg style='height: 50%' " & Pic,
+              200.0, 100.0);
+      Expect ("a percentage min-width counts against zero in a measured width",
+              "<div style='float: left'><svg style='min-width: 50%' " & Pic & "</div>",
+              200.0, 100.0);
+      declare
+         procedure Min_Content (What, Width : String; Want : Adi.Core.Pixel_Type) is
+            Idx : Natural;
+         begin
+            Adi.Widget.Html_View.Set_HTML
+              (W, "<style>body { margin: 0; font-size: 16px; }</style>"
+                  & "<div style='display: flex; width: 20px'><div><svg style='" & Width & "' "
+                  & Pic & "</div><span>next</span></div>");
+            Adi.Widget.Build_Items (+W);
+            Idx := Find_Text_Item_Index (W, "next");
+            Assert (Idx > 0
+                      and then abs (Adi.Widget.Get_Item (+W, Positive'Max (1, Idx)).Geometry.X - Want)
+                               < 0.01,
+                    What);
+         end Min_Content;
+      begin
+         Min_Content ("a percentage width's min-content is its min-width",
+                      "width: 50%; min-width: 60px", 60.0);
+         Min_Content ("and a calc() width's, its percentage against zero",
+                      "width: calc(50% + 70px)", 70.0);
+         Min_Content ("a percentage max-width's likewise",
+                      "max-width: 100%; min-width: 40px", 40.0);
+      end;
+      Expect ("an absolute image's percentage height is of its containing block",
+              "<div style='position: relative; height: 70px'><svg style='position: absolute; "
+              & "top: 0; left: 0; height: 100%' " & Pic & "</div>", 140.0, 70.0);
+      New_Line;
+   end Test_Replaced_Limits;
+
    --  Standard CSS never stretches replaced content (e.g. an image) to the line box height.
    procedure Test_Image_Not_Stretched_To_Line_Height is
       Tol : constant := 0.5;
@@ -2313,6 +2419,26 @@ procedure Html_View_Test is
       Load ("<div style='display: flex; height: 100px'><div style='position: relative'>"
             & "<p>item</p><div style='position: absolute; bottom: 0; left: 0'>low</div></div></div>");
       Expect ("a stretched flex item contains at its stretched height", Geom ("low").Y, 100.0 - 16.0);
+
+      --  The root's percentage height is of the view (CSS 2.1 10.1).
+      Load ("<style>html, body { height: 100% }</style><div style='height: 50%; display: flex; "
+            & "align-items: flex-end'><span>rootpct</span></div>");
+      Expect ("html and body at 100% keep a child's percentage height definite",
+              Geom ("rootpct").Y + Geom ("rootpct").Height, 450.0);
+      Load ("<style>body { height: 100% }</style><div style='height: 50%; display: flex; "
+            & "align-items: flex-end'><span>rootauto</span></div>");
+      Expect ("an automatic html leaves it auto", Geom ("rootauto").Y, 0.0);
+      Load ("<style>html { height: 100% }</style><div style='height: 50%; display: flex; "
+            & "align-items: flex-end'><span>bodyauto</span></div>");
+      Expect ("and so does an automatic body", Geom ("bodyauto").Y, 0.0);
+      Load ("<style>html { height: 500px } body { height: 50% }</style><div style='height: 50%; "
+            & "display: flex; align-items: flex-end'><span>rootlen</span></div>");
+      Expect ("body's percentage is of html's height", Geom ("rootlen").Y + Geom ("rootlen").Height,
+              125.0);
+      Load ("<style>html { height: 100% } body { display: flex; flex-direction: column; "
+            & "min-height: 100% }</style><div style='flex-grow: 1'>grow</div><div>tail</div>");
+      Expect ("a body's min-height still fills the view", Geom ("tail").Y + Geom ("tail").Height,
+              900.0);
 
       --  An absolute box whose height its insets or its own height
       --  determine has a definite height: what it holds aligns within
@@ -7603,6 +7729,7 @@ begin
    Test_SVG_Named_Colors;
    Test_Inline_SVG_Element;
    Test_Image_Not_Stretched_To_Line_Height;
+   Test_Replaced_Limits;
    Test_Img_Dimension_Attributes;
    Test_Content_Scale_Is_Linear;
    Test_Percent_Font_And_Line_Height;

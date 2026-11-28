@@ -693,7 +693,8 @@ def html_stats(id: int) -> str:
     Args:
         id: Unique widget ID of an HTML view.
 
-    Returns nodes and sheet_rules; parse_ms (the last document's tree),
+    Returns nodes, sheet_rules and dropped_rules (left out past
+    Max_Document_Rules); parse_ms (the last document's tree),
     style_ms (the last style load), layout_ms (the last layout),
     cascade_ms (the part of it computing cascades) and emit_ms (its
     items); cascades and trials (computed in the last layout); layouts.

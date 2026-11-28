@@ -36,6 +36,7 @@ it whole.
 | `Max_Rule_Nesting` | 16 | style rules nested one inside another, the outermost counted | the rule is dropped with the rules in it |
 | `Max_Nested_Selector_Length` | 4,096 | a nested rule's selector list with its parents' written in | the rule is dropped with the rules in it |
 | `Max_Nesting_Bytes` | 16 MiB | selector text the rules nested in one sheet write beyond the sheet's own, each copy counted | the nested rules left, and the declarations after them, are dropped |
+| `Max_Document_Rules` | 65,536 | rules a document's sheet (`Rule_Sheet`) keeps, one per selector of a group, a block's `!important` declarations one of their own (about 1.2 KB a rule held, some 80 MB at the cap) | the rules left are dropped, counted (`Dropped_Rules`, the view's `Statistics` and MCP `html_stats`), the first time reported |
 
 ## `Adi.Widget.Html_View`
 

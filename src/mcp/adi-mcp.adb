@@ -1686,6 +1686,7 @@ package body Adi.MCP is
                      begin
                         W.Key_Value ("nodes", Adi.JSON.JSON_Integer (S.Nodes));
                         W.Key_Value ("sheet_rules", Adi.JSON.JSON_Integer (S.Sheet_Rules));
+                        W.Key_Value ("dropped_rules", Adi.JSON.JSON_Integer (S.Dropped_Rules));
                         Milliseconds ("parse_ms", S.Parse_Time);
                         Milliseconds ("style_ms", S.Style_Time);
                         Milliseconds ("layout_ms", S.Layout_Time);

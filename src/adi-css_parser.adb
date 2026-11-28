@@ -26,6 +26,7 @@ with Adi.CSS_Calc;
 with Adi.CSS_Color;
 with Adi.CSS_Media;
 with Adi.CSS_Styles;    use Adi.CSS_Styles;
+with Adi.CSS_Styles.Rule_Pools; use Adi.CSS_Styles.Rule_Pools;
 with Adi.Log;
 with Adi.Style_Merge;
 with Adi.Widget;        use Adi.Widget;
@@ -189,9 +190,10 @@ package body Adi.CSS_Parser is
       Has_State  : Boolean := False;
    end record;
 
+   --  Style is a span of the pool the parse fills.
    type Parsed_Rule is record
       Sel   : Parsed_Selector;
-      Style : Rule_Slots;
+      Style : Rule_Span := Empty_Span;
       --  The selector as written, and whether Sel holds it; kept only by
       --  a parse that keeps every selector.
       Text    : Unbounded_String;
@@ -223,18 +225,17 @@ package body Adi.CSS_Parser is
 
    --  What a Rule_Sheet holds: the rules each selector's main part
    --  folds to, indexed by name exactly as a Stylesheet indexes its
-   --  selectors.
+   --  selectors, each a span of the sheet's pool.
    package Rules_Vectors is new Ada.Containers.Vectors
      (Index_Type   => Positive,
-      Element_Type => Rule_Slots);
+      Element_Type => Rule_Span);
 
-   --  A rule set naming nothing, which is what a selector entry opens
-   --  on.
-   Empty_Slots : constant Rule_Slots := Slots_Of (Empty_Style);
+   package Natural_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Natural);
 
    type Written_Rule is record
       Selector  : Unbounded_String;
-      Rules     : Rule_Slots;
+      Rules     : Rule_Span := Empty_Span;
       Important : Boolean := False;
       Customs, Pending : Declaration_Vectors.Vector;
    end record;
@@ -242,12 +243,16 @@ package body Adi.CSS_Parser is
    package Written_Rule_Vectors is new Ada.Containers.Vectors
      (Index_Type => Positive, Element_Type => Written_Rule);
 
-   type Rule_Sheet_Data is record
+   type Rule_Sheet_Data is limited record
+      --  The slots of every rule held, Written's and Rules'.
+      Slots         : Rule_Pool;
       Rules         : Rules_Vectors.Vector;
       --  Every rule, one per selector of a group, in the order written.
       Written       : Written_Rule_Vectors.Vector;
       Index         : Selector_Index_Array;
       Has_Root_Size : Boolean := False;
+      --  Rules the last load left out past Max_Document_Rules.
+      Left_Out      : Natural := 0;
       Root_Size     : Length_Value := Default_Font_Size;
       Last_Error    : Unbounded_String;
       Initial       : Custom_Property_Maps.Map;
@@ -7373,16 +7378,24 @@ package body Adi.CSS_Parser is
    function Parse_Rules_Of
      (CSS          : String;
       Out_Rules    : out Parsed_Rule_Vectors.Vector;
+      Out_Slots    : in out Rule_Pool;
       Out_Vars     : out Variable_Maps.Map;
       Out_Metadata : out Stylesheet_Metadata;
       Out_Error    : out Unbounded_String;
       Intern_Root  : Boolean;
       Keep_All     : Boolean) return Boolean;
 
-   --  A parse that keeps every selector is a document's.
+   --  Rules the last parse keeping every selector left out past
+   --  Max_Document_Rules, and whether that was ever reported.
+   Rules_Left_Out    : Natural := 0;
+   Left_Out_Reported : Boolean := False;
+
+   --  A parse that keeps every selector is a document's, and keeps
+   --  Max_Document_Rules of them. Each rule's slots go to Out_Slots.
    function Parse_Rules
      (CSS          : String;
       Out_Rules    : out Parsed_Rule_Vectors.Vector;
+      Out_Slots    : in out Rule_Pool;
       Out_Vars     : out Variable_Maps.Map;
       Out_Metadata : out Stylesheet_Metadata;
       Out_Error    : out Unbounded_String;
@@ -7393,7 +7406,8 @@ package body Adi.CSS_Parser is
       OK  : Boolean;
    begin
       Document_Sheet := Keep_All;
-      OK := Parse_Rules_Of (CSS, Out_Rules, Out_Vars, Out_Metadata, Out_Error,
+      Rules_Left_Out := 0;
+      OK := Parse_Rules_Of (CSS, Out_Rules, Out_Slots, Out_Vars, Out_Metadata, Out_Error,
                             Intern_Root, Keep_All);
       Document_Sheet := Was;
       return OK;
@@ -7406,6 +7420,7 @@ package body Adi.CSS_Parser is
    function Parse_Rules_Of
      (CSS          : String;
       Out_Rules    : out Parsed_Rule_Vectors.Vector;
+      Out_Slots    : in out Rule_Pool;
       Out_Vars     : out Variable_Maps.Map;
       Out_Metadata : out Stylesheet_Metadata;
       Out_Error    : out Unbounded_String;
@@ -7554,6 +7569,9 @@ package body Adi.CSS_Parser is
                         PS : Parsed_Selector;
                         Sel_Error : Unbounded_String;
                         Rule : Parsed_Rule := (others => <>);
+                        --  Rule's and Weighty's slots, as the
+                        --  declarations fill them.
+                        Rule_Style, Weighty_Style : Rule_Slots;
                      begin
                         if Sel_Text'Length = 0 then
                            --  A stray comma, which the selectors beside
@@ -7657,7 +7675,7 @@ package body Adi.CSS_Parser is
                                                    Weighty_All.Append (Kept);
                                                    Weighty_Var := Weighty_Var or else Uses_Var;
                                                    if not Uses_Var then
-                                                      Apply_Declaration (Weighty.Style, Sel_Text, Name, Plain);
+                                                      Apply_Declaration (Weighty_Style, Sel_Text, Name, Plain);
                                                    end if;
                                                 end if;
                                              elsif Custom then
@@ -7668,7 +7686,7 @@ package body Adi.CSS_Parser is
                                                    Rule_Var := Rule_Var or else Uses_Var;
                                                 end if;
                                                 if not Uses_Var then
-                                                   Apply_Declaration (Rule.Style, Sel_Text, Name, Plain);
+                                                   Apply_Declaration (Rule_Style, Sel_Text, Name, Plain);
                                                 end if;
                                              end if;
                                           end;
@@ -7689,9 +7707,23 @@ package body Adi.CSS_Parser is
                               if Weighty_Var then
                                  Weighty.Pending := Weighty_All;
                               end if;
-                              Out_Rules.Append (Rule);
+                              if not Keep_All
+                                or else Natural (Out_Rules.Length) < Max_Document_Rules
+                              then
+                                 Add (Out_Slots, Rule_Style, Rule.Style);
+                                 Out_Rules.Append (Rule);
+                              else
+                                 Rules_Left_Out := Rules_Left_Out + 1;
+                              end if;
                               if Weighty_Count > 0 then
-                                 Out_Rules.Append (Weighty);
+                                 if not Keep_All
+                                   or else Natural (Out_Rules.Length) < Max_Document_Rules
+                                 then
+                                    Add (Out_Slots, Weighty_Style, Weighty.Style);
+                                    Out_Rules.Append (Weighty);
+                                 else
+                                    Rules_Left_Out := Rules_Left_Out + 1;
+                                 end if;
                               end if;
                            end;
                         end if;
@@ -7755,6 +7787,7 @@ package body Adi.CSS_Parser is
 
    procedure Build_Styles (Impl : in out Stylesheet_Impl;
                            Rules : Parsed_Rule_Vectors.Vector;
+                           Slots : Rule_Pool;
                            Success : out Boolean) is
       Saved       : Selector_Style_Vectors.Vector;
       Saved_Index : Selector_Index_Array;
@@ -7800,15 +7833,23 @@ package body Adi.CSS_Parser is
                   end if;
 
                   Add_Rule (W, (Selector => R.Sel.Selector,
-                                Style    => Intern_Rules (R.Style),
+                                Style    => Intern_Rules (Slots_Of (Slots, R.Style)),
                                 Priority => 0));
                else
-                  W.Rules (Rule_Index).Style :=
-                    Intern_Rules
-                      (Merge (Slots_Of (W.Rules (Rule_Index).Style), R.Style));
+                  declare
+                     L : Rule_Slots := Slots_Of (W.Rules (Rule_Index).Style);
+                  begin
+                     Merge_Into (L, Slots, R.Style);
+                     W.Rules (Rule_Index).Style := Intern_Rules (L);
+                  end;
                end if;
             else
-               W.Base := Intern_Rules (Merge (Slots_Of (W.Base), R.Style));
+               declare
+                  L : Rule_Slots := Slots_Of (W.Base);
+               begin
+                  Merge_Into (L, Slots, R.Style);
+                  W.Base := Intern_Rules (L);
+               end;
             end if;
 
             C (R.Sel.Part) := (Style => Intern (W), Enabled => True);
@@ -7921,19 +7962,20 @@ package body Adi.CSS_Parser is
                           CSS_Content : String;
                           Success     : out Boolean) is
       Rules    : Parsed_Rule_Vectors.Vector;
+      Slots    : Rule_Pool;
       Vars     : Variable_Maps.Map;
       Metadata : Stylesheet_Metadata;
       Err      : Unbounded_String;
    begin
       Ensure_Impl (Sheet);
 
-      if not Parse_Rules (CSS_Content, Rules, Vars, Metadata, Err) then
+      if not Parse_Rules (CSS_Content, Rules, Slots, Vars, Metadata, Err) then
          Impl_Of (Sheet).Last_Error := Err;
          Success := False;
          return;
       end if;
 
-      Build_Styles (Impl_Of (Sheet).all, Rules, Success);
+      Build_Styles (Impl_Of (Sheet).all, Rules, Slots, Success);
       if Success then
          Impl_Of (Sheet).Metadata := Metadata;
          Impl_Of (Sheet).Variables := Vars;
@@ -8366,7 +8408,7 @@ package body Adi.CSS_Parser is
          return Element (C);
       end if;
 
-      D.Rules.Append (Empty_Slots);
+      D.Rules.Append (Empty_Span);
       D.Index (Kind).Insert (Key, D.Rules.Last_Index);
       return D.Rules.Last_Index;
    end Ensure_Rules;
@@ -8378,6 +8420,7 @@ package body Adi.CSS_Parser is
                          Quirks      : Boolean := False)
    is
       Parsed   : Parsed_Rule_Vectors.Vector;
+      Slots    : Rule_Pool;
       Vars     : Variable_Maps.Map;
       Metadata : Stylesheet_Metadata;
       Err      : Unbounded_String;
@@ -8396,7 +8439,7 @@ package body Adi.CSS_Parser is
       Reporting := Report;
       Quirks_Mode := Quirks;
       begin
-         Parsed_OK := Parse_Rules (CSS_Content, Parsed, Vars, Metadata, Err,
+         Parsed_OK := Parse_Rules (CSS_Content, Parsed, Slots, Vars, Metadata, Err,
                                    Intern_Root => False, Keep_All => True);
       exception
          when others =>
@@ -8421,6 +8464,16 @@ package body Adi.CSS_Parser is
       Sheet.Data.Has_Root_Size := Metadata.Has_Root_Font_Size;
       Sheet.Data.Root_Size     := Metadata.Root_Font_Size;
       Sheet.Data.Initial       := Vars;
+      Sheet.Data.Left_Out      := Rules_Left_Out;
+      if Rules_Left_Out > 0 and then not Left_Out_Reported then
+         Left_Out_Reported := True;
+         Adi.Log.Warning
+           ("css: a document's sheets hold more than" & Max_Document_Rules'Image
+            & " rules;" & Rules_Left_Out'Image & " are left out");
+      end if;
+      --  The parse's slots are the sheet's, the written rules' spans
+      --  with them.
+      Move (From => Slots, Into => Sheet.Data.Slots);
 
       for R of Parsed loop
          Sheet.Data.Written.Append
@@ -8431,22 +8484,61 @@ package body Adi.CSS_Parser is
                           Pending   => R.Pending));
       end loop;
 
-      for R of Parsed loop
-         if R.Has_Sel then
-         declare
-            Idx : constant Positive :=
-              Ensure_Rules (Sheet.Data.all, R.Sel.Kind, To_String (R.Sel.Name));
-         begin
-            --  A part or a state names something no element of a
-            --  document has, so the selector is held and the rule is
-            --  not. Order is the order the rules were written in, which
-            --  is what settles two declarations of one property.
-            if R.Sel.Part = Main_Part and then not R.Sel.Has_State then
-               Merge_Into (Sheet.Data.Rules (Idx), R.Style);
+      --  Each selector's rules, chained in the order written, which is
+      --  what settles two declarations of one property, then folded
+      --  once each.
+      declare
+         First, Last : Natural_Vectors.Vector;
+         Next        : Natural_Vectors.Vector;
+      begin
+         Next.Set_Length (Parsed.Length);
+         for I in 1 .. Natural (Parsed.Length) loop
+            Next.Replace_Element (I, 0);
+            declare
+               R : Parsed_Rule renames Parsed.Constant_Reference (I).Element.all;
+            begin
+               if R.Has_Sel then
+                  declare
+                     Idx : constant Positive :=
+                       Ensure_Rules (Sheet.Data.all, R.Sel.Kind, To_String (R.Sel.Name));
+                  begin
+                     while Natural (First.Length) < Idx loop
+                        First.Append (0);
+                        Last.Append (0);
+                     end loop;
+                     --  A part or a state names something no element of
+                     --  a document has, so the selector is held and the
+                     --  rule is not.
+                     if R.Sel.Part = Main_Part and then not R.Sel.Has_State then
+                        if First (Idx) = 0 then
+                           First.Replace_Element (Idx, I);
+                        else
+                           Next.Replace_Element (Last (Idx), I);
+                        end if;
+                        Last.Replace_Element (Idx, I);
+                     end if;
+                  end;
+               end if;
+            end;
+         end loop;
+
+         for Idx in 1 .. Natural (First.Length) loop
+            if First (Idx) /= 0 then
+               declare
+                  Folded : Rule_Slots;
+                  I      : Natural := First (Idx);
+                  Span   : Rule_Span;
+               begin
+                  while I /= 0 loop
+                     Merge_Into (Folded, Sheet.Data.Slots, Parsed (I).Style);
+                     I := Next (I);
+                  end loop;
+                  Add (Sheet.Data.Slots, Folded, Span);
+                  Sheet.Data.Rules.Replace_Element (Idx, Span);
+               end;
             end if;
-         end;
-         end if;
-      end loop;
+         end loop;
+      end;
 
       Success := True;
    end Load_Rules;
@@ -8478,7 +8570,7 @@ package body Adi.CSS_Parser is
          if not Has_Element (C) then
             return Empty_Style;
          end if;
-         return Rules_Of (Sheet.Data.Rules (Element (C)));
+         return Rules_Of (Slots_Of (Sheet.Data.Slots, Sheet.Data.Rules (Element (C))));
       end;
    end Base_Rules;
 
@@ -8487,6 +8579,9 @@ package body Adi.CSS_Parser is
 
    function Root_Font_Size (Sheet : Rule_Sheet) return Length_Value is
      (if Sheet.Data = null then Default_Font_Size else Sheet.Data.Root_Size);
+
+   function Dropped_Rules (Sheet : Rule_Sheet) return Natural is
+     (if Sheet.Data = null then 0 else Sheet.Data.Left_Out);
 
    function Last_Error (Sheet : Rule_Sheet) return String is
      (if Sheet.Data = null then "" else To_String (Sheet.Data.Last_Error));
@@ -8498,10 +8593,10 @@ package body Adi.CSS_Parser is
      (To_String (Sheet.Data.Written (Index).Selector));
 
    function Written_Rules (Sheet : Rule_Sheet; Index : Positive) return Style_Rules is
-     (Rules_Of (Sheet.Data.Written (Index).Rules));
+     (Rules_Of (Written_Slots (Sheet, Index)));
 
    function Written_Slots (Sheet : Rule_Sheet; Index : Positive) return Rule_Slots is
-     (Sheet.Data.Written (Index).Rules);
+     (Slots_Of (Sheet.Data.Slots, Sheet.Data.Written (Index).Rules));
 
    function Written_Important (Sheet : Rule_Sheet; Index : Positive) return Boolean is
      (Sheet.Data.Written (Index).Important);

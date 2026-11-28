@@ -28,6 +28,10 @@ package Adi.CSS_Styles.Rule_Pools is
    --  Every set dropped; the block is kept for the next.
    procedure Clear (Pool : in out Rule_Pool);
 
+   --  Into takes From's sets, their spans as they were, and its own go;
+   --  From is left empty.
+   procedure Move (From : in out Rule_Pool; Into : in out Rule_Pool);
+
    --  The slots the sets hold together, and the bytes the block holds
    --  room for. Instrumentation a test reads.
    function Slot_Total (Pool : Rule_Pool) return Natural;

@@ -190,6 +190,8 @@ package body Adi.Widget.Html_View.Cascade is
       Tmp    : Adi.CSS_Parser.Rule_Sheet;
       Ok     : Boolean := True;
       Result : Inline_Style_Cache_Entry;
+      --  Result's rules, gathered before they go to Inline_Slots.
+      Rules, Important : Rule_Slots;
 
       --  Written rule I merged into Into, its placement lines interned
       --  where it is read, which fixes their set's place in the store.
@@ -230,11 +232,11 @@ package body Adi.Widget.Html_View.Cascade is
             if Adi.CSS_Parser.Written_Selector (Tmp, I) /= ".__inline__" then
                null;
             elsif Adi.CSS_Parser.Written_Important (Tmp, I) then
-               Take (Result.Important, I);
+               Take (Important, I);
                Result.Important_Customs.Append (Adi.CSS_Parser.Written_Customs (Tmp, I));
                Result.Important_Pending.Append (Adi.CSS_Parser.Written_Pending (Tmp, I));
             else
-               Take (Result.Rules, I);
+               Take (Rules, I);
                Result.Customs.Append (Adi.CSS_Parser.Written_Customs (Tmp, I));
                Result.Pending.Append (Adi.CSS_Parser.Written_Pending (Tmp, I));
             end if;
@@ -244,6 +246,8 @@ package body Adi.Widget.Html_View.Cascade is
                         & Key (Key'First .. Natural'Min (Key'Last, Key'First + 79)));
       end if;
 
+      Add (Self.Inline_Slots, Rules, Result.Rules);
+      Add (Self.Inline_Slots, Important, Result.Important);
       Self.Inline_Style_Cache.Insert (Key, Result);
       return Result;
    end Inline_Style;
@@ -698,12 +702,15 @@ package body Adi.Widget.Html_View.Cascade is
       --  cascade reads them.
       L := Empty_Rule_Slots;
       Merge_Matched (Self, L, Body_Hits, False, Values);
-      if Names_Height (L) or else Names_Height (Inline.Rules) then
+      if Names_Height (L)
+        or else Set_Properties (Self.Inline_Slots, Inline.Rules) (Prop_Height)
+      then
          Self.Body_Sets_Height := True;
       else
          L := Empty_Rule_Slots;
          Merge_Matched (Self, L, Body_Hits, True, Values);
-         Self.Body_Sets_Height := Names_Height (L) or else Names_Height (Inline.Important);
+         Self.Body_Sets_Height :=
+           Names_Height (L) or else Set_Properties (Self.Inline_Slots, Inline.Important) (Prop_Height);
       end if;
    end Note_Html_Background;
 
@@ -714,7 +721,6 @@ package body Adi.Widget.Html_View.Cascade is
    --  A cascade as computed, before its rules go to Cascade_Slots.
    type Computed_Cascade is record
       Valid      : Boolean := False;
-      Rules      : Rule_Slots;
       Customs    : Natural := 0;
       Align      : Descendant_Align := Align_None;
       Aligned_By : Descendant_Align := Align_None;
@@ -732,10 +738,12 @@ package body Adi.Widget.Html_View.Cascade is
    end Without_Overflow;
 
    --  A ::before or ::after node's: its element's pseudo-element rules.
-   function Generated_Cascade
+   procedure Generated_Cascade
      (Self    : in out Html_View;
       Tag     : String;
-      Parent  : Positive) return Computed_Cascade
+      Parent  : Positive;
+      Rules   : out Rule_Slots;
+      C       : out Computed_Cascade)
    with No_Inline
    is
       No_Hits : Rule_Index_Vectors.Vector;
@@ -750,18 +758,20 @@ package body Adi.Widget.Html_View.Cascade is
          Values  : Adi.CSS_Parser.Custom_Property_Maps.Map renames
            Values_Ref (Self, Customs).Element.all;
       begin
-         return (Valid => True, Customs => Customs,
-                 Rules => Pseudo_Rules (Self, Hits, Pseudo, Values),
-                 Align => Self.Cascades (Parent).Align,
-                 Aligned_By => Self.Cascades (Parent).Align);
+         Rules := Pseudo_Rules (Self, Hits, Pseudo, Values);
+         C := (Valid => True, Customs => Customs,
+               Align => Self.Cascades (Parent).Align,
+               Aligned_By => Self.Cascades (Parent).Align);
       end;
    end Generated_Cascade;
 
    --  The parse root's, which is body: the html element above it has no
    --  box of its own, and its rules fold into body's.
-   function Root_Cascade
+   procedure Root_Cascade
      (Self  : in out Html_View;
-      Attrs : Element_Attributes) return Computed_Cascade
+      Attrs : Element_Attributes;
+      L     : out Rule_Slots;
+      C     : out Computed_Cascade)
    with No_Inline
    is
    begin
@@ -775,8 +785,8 @@ package body Adi.Widget.Html_View.Cascade is
          Customs   : constant Natural := Custom_Set_Of (Self, 0, Body_Hits, Html_Hits, Inline);
          Values    : Adi.CSS_Parser.Custom_Property_Maps.Map renames
            Values_Ref (Self, Customs).Element.all;
-         L : Rule_Slots := Tag_Default_Slots ("body");
       begin
+         L := Tag_Default_Slots ("body");
          Merge_Into (L, Root_Direction_Hint (Self));
          Note_Html_Background (Self, Html_Hits, Body_Hits, Inline, Values);
          --  html's rules under body's, as a parent's values under its
@@ -785,27 +795,27 @@ package body Adi.Widget.Html_View.Cascade is
          --  the other way.
          Merge_Matched (Self, L, Html_Hits, False, Values);
          Merge_Matched (Self, L, Body_Hits, False, Values);
-         Merge_Into (L, Inline.Rules);
+         Merge_Into (L, Self.Inline_Slots, Inline.Rules);
          Merge_Settled (Self, L, Inline.Pending, Values);
          Merge_Matched (Self, L, Html_Hits, True, Values);
          Merge_Matched (Self, L, Body_Hits, True, Values, Origin => Document_Origin);
-         Merge_Into (L, Inline.Important);
+         Merge_Into (L, Self.Inline_Slots, Inline.Important);
          Merge_Settled (Self, L, Inline.Important_Pending, Values);
          Merge_Matched (Self, L, Body_Hits, True, Values, Origin => Default_Origin);
          Intern_Lines (L);
          Without_Overflow (L);
-         return
-           (Valid      => True,
-            Customs    => Customs,
-            Rules      => L,
-            Align      => Align_None,
-            Aligned_By => Align_None);
+         C := (Valid      => True,
+               Customs    => Customs,
+               Align      => Align_None,
+               Aligned_By => Align_None);
       end;
    end Root_Cascade;
 
-   function Compute_Cascade_Rules
+   procedure Compute_Cascade_Rules
      (Self    : in out Html_View;
-      Element : Positive) return Computed_Cascade
+      Element : Positive;
+      L       : out Rule_Slots;
+      C       : out Computed_Cascade)
    is
       Tag    : constant String := To_String (Self.Nodes (Element).Tag_Name);
       Attrs  : constant Element_Attributes := Self.Nodes (Element).Attrs;
@@ -818,11 +828,13 @@ package body Adi.Widget.Html_View.Cascade is
       end if;
 
       if Self.Nodes (Element).Generated then
-         return Generated_Cascade (Self, Tag, Parent);
+         Generated_Cascade (Self, Tag, Parent, L, C);
+         return;
       end if;
 
       if Element = 1 then
-         return Root_Cascade (Self, Attrs);
+         Root_Cascade (Self, Attrs, L, C);
+         return;
       end if;
 
       --  The default sheet, presentational hints, the document's sheets,
@@ -839,11 +851,6 @@ package body Adi.Widget.Html_View.Cascade is
                        Hits, No_Hits, Inline);
          Values  : Adi.CSS_Parser.Custom_Property_Maps.Map renames
            Values_Ref (Self, Customs).Element.all;
-         --  A row is middle-aligned directly in a table; in a row group
-         --  it takes the group's, as cells take the row's.
-         L : Rule_Slots :=
-           (if Tag = "tr" and then not Is_Tag (Self, Parent, "table") then Tag_Default_Slots ("div")
-            else Tag_Default_Slots (Tag, Quirks => Self.Mode = Quirks));
          Hints     : Rule_Slots;
          Own       : Descendant_Align;
          Has_Align : Boolean;
@@ -870,7 +877,20 @@ package body Adi.Widget.Html_View.Cascade is
             Over (Group);
             Group := Empty_Rule_Slots;
          end Over_Group;
+
+         procedure Over (S : Rule_Span) is
+         begin
+            if S.Count > 0 then
+               Above := Above or else Set_Properties (Self.Inline_Slots, S) (Prop_Text_Align);
+               Merge_Into (L, Self.Inline_Slots, S);
+            end if;
+         end Over;
       begin
+         --  A row is middle-aligned directly in a table; in a row group
+         --  it takes the group's, as cells take the row's.
+         L :=
+           (if Tag = "tr" and then not Is_Tag (Self, Parent, "table") then Tag_Default_Slots ("div")
+            else Tag_Default_Slots (Tag, Quirks => Self.Mode = Quirks));
          Presentational_Hints (Self, Element, Hints, Own, Has_Align);
          Direction_Hints (Self, Element, Tag, Hints);
          --  An outermost svg's presentation attributes stand with them.
@@ -897,14 +917,13 @@ package body Adi.Widget.Html_View.Cascade is
          --  The alignment travels with text-align, as browsers carry it:
          --  a text-align of the element's own ends it, and one of a rule
          --  overrides the element's own alignment.
-         return (Valid      => True,
-                 Rules      => L,
-                 Customs    => Customs,
-                 Align      =>
-                   (if Own /= Align_None and then not Above then Own
-                    elsif State_Of (L, Prop_Text_Align) = Valued then Align_None
-                    else Inherited),
-                 Aligned_By => (if Has_Align then Align_None else Inherited));
+         C := (Valid      => True,
+               Customs    => Customs,
+               Align      =>
+                 (if Own /= Align_None and then not Above then Own
+                  elsif State_Of (L, Prop_Text_Align) = Valued then Align_None
+                  else Inherited),
+               Aligned_By => (if Has_Align then Align_None else Inherited));
       end;
    end Compute_Cascade_Rules;
 
@@ -938,10 +957,10 @@ package body Adi.Widget.Html_View.Cascade is
       begin
          Add_Presentation_Hints (Self, Element, Parent_Opacity, Parent_Display, L);
          Merge_Matched (Self, L, Hits, False, Values, Origin => Document_Origin);
-         Merge_Into (L, Inline.Rules);
+         Merge_Into (L, Self.Inline_Slots, Inline.Rules);
          Merge_Settled (Self, L, Inline.Pending, Values);
          Merge_Matched (Self, L, Hits, True, Values, Origin => Document_Origin);
-         Merge_Into (L, Inline.Important);
+         Merge_Into (L, Self.Inline_Slots, Inline.Important);
          Merge_Settled (Self, L, Inline.Important_Pending, Values);
       end;
       Intern_Lines (L);
@@ -990,11 +1009,13 @@ package body Adi.Widget.Html_View.Cascade is
    procedure Store_Cascade (Self : in out Html_View; Element : Positive)
    with No_Inline
    is
-      C    : Computed_Cascade := Compute_Cascade_Rules (Self, Element);
+      L    : Rule_Slots;
+      C    : Computed_Cascade;
       Span : Rule_Span;
    begin
-      Contents_As_None (Self, Element, C.Rules);
-      Add (Self.Cascade_Slots, C.Rules, Span);
+      Compute_Cascade_Rules (Self, Element, L, C);
+      Contents_As_None (Self, Element, L);
+      Add (Self.Cascade_Slots, L, Span);
       Self.Cascades.Replace_Element
         (Element,
          (Valid      => True,

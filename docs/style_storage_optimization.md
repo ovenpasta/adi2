@@ -61,7 +61,7 @@ with `grid-template-columns` as the second part of `Prop_Grid_Columns`,
 the row line names as the second part of `Prop_Grid_Rows`, and the four
 placement lines as the parts of `Prop_Grid_Area`. `overflow` carries
 none — a rule set holds it as its two axes. `Max_Rule_Slots` is the
-sum, 112, so a rule set naming the whole
+sum, 114, so a rule set naming the whole
 vocabulary fills the list exactly and no merge or inheritance pass
 composes past it. The sum does not fold at compile time, so
 `tests/src/style_property_table_test.adb` measures it through `Slots_Of`
@@ -108,6 +108,17 @@ element keeps a `Rule_Span`, where it starts and how many slots it holds.
 An element naming eight properties takes 64 bytes of slots where a
 `Style_Rules` is 1,352. Dropping the cascades (a new document or sheet,
 a hover the sheet selects on) empties the pool and keeps its block.
+
+The rules the view cascades from are held the same way: each sheet
+rule's slots are a span of the view's `Sheet_Slots`, each cached style
+attribute's two of `Inline_Slots`, and each cached `var()` declaration's
+one of `Declaration_Slots`, each pool emptied with what it serves.
+`Adi.CSS_Parser` parses into a pool too: a parsed rule holds a span, a
+`Rule_Sheet` keeps the parse's pool as its own, with its written rules'
+spans, and folds each selector's rules once into a span of it. A rule
+costs the slots it names rather than a 908-byte `Rule_Slots`, and a
+document's sheet keeps `Adi.CSS_Parser.Max_Document_Rules` rules
+([limits](limits.md)).
 
 The pool answers in place what a reader asks of a span: `State_Of` and
 `Value_Of` under one key, `Set_Properties`, `Resolve`, and `Merge_Into`
@@ -241,9 +252,9 @@ reports and `tests/src/style_handle_test.adb` pins:
 | `Widget_Style` | 4 |
 | `Style_Definition` | 268 |
 | `Part_Style` | 8 |
-| `Part_Style_Array` | 96 |
-| `Stylesheet_Metadata` | 112 |
-| `Resolved_Style` | 976 |
+| `Part_Style_Array` | 112 |
+| `Stylesheet_Metadata` | 128 |
+| `Resolved_Style` | 1,056 |
 
 A widget's fourteen part slots are 112 bytes, and every layer that stores or
 passes a style — a registered selector, a parsed selector, a stylesheet's
@@ -431,7 +442,7 @@ scattered through a sheet still merge onto one entry, and that
 
 ## Resolved Styles
 
-A `Resolved_Style` is 976 bytes of concrete values. `Adi.Resolved_Styles`
+A `Resolved_Style` is 1,056 bytes of concrete values. `Adi.Resolved_Styles`
 holds each distinct value once and answers with a `Resolved_Handle`;
 interning is canonical, so equal handles carry equal values and a handle
 comparison is a value comparison. A widget names its styles by handle:
@@ -440,7 +451,7 @@ pair per part across `Transitions`; each `Item` names two more.
 
 | | bytes |
 |---|---|
-| `Resolved_Style` | 976 |
+| `Resolved_Style` | 1,056 |
 | `Resolved_Handle` | 8 |
 | `Cached_Resolved`, fourteen parts | 112 |
 | `Last_Target`, fourteen parts | 112 |
@@ -455,7 +466,7 @@ a component out of it by name.
 `Get_Resolved_Part_Handle` answers the same question as a handle, for a
 caller that stores or compares the answer rather than reading a field out
 of it, and `Adi.Resolved_Styles.Ref` gives the value in place for a
-reader that would otherwise copy 976 bytes to reach one field.
+reader that would otherwise copy 1,056 bytes to reach one field.
 
 ### Storage and eviction
 

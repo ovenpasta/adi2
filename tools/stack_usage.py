@@ -90,6 +90,8 @@ LIBRARY_UNITS = [
     "adi-html_refresh.adb",
     "adi-html_selectors.adb",
     "adi-css_parser.adb",
+    "adi-css_styles.adb",
+    "adi-css_styles-rule_pools.adb",
     "adi-css_media.adb",
     "adi-css_imports.adb",
     "adi-css_calc.adb",

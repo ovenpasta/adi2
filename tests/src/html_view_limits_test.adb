@@ -6,6 +6,7 @@ with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ada.Text_IO; use Ada.Text_IO;
 with Adi.Core;
+with Adi.CSS_Parser;
 with Adi.CSS_Styles;
 with Adi.Resolved_Styles;
 with Adi.Widget;
@@ -496,6 +497,57 @@ procedure Html_View_Limits_Test is
       New_Line;
    end Test_Document_Nodes;
 
+   --  A document's sheets keep Adi.CSS_Parser.Max_Document_Rules rules,
+   --  one per selector of a group: a rule written within them applies,
+   --  one past them is dropped, and the view files what was kept.
+   procedure Test_Document_Rules is
+      use type Adi.CSS_Styles.Color_Value;
+      W   : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+      Cap : constant := Adi.CSS_Parser.Max_Document_Rules;
+
+      function Color_Of (Id : String) return Adi.CSS_Styles.Color_Value is
+         Found : Boolean;
+         S     : constant Adi.CSS_Styles.Resolved_Style :=
+           Adi.Widget.Html_View.Testing.Element_Style (W, Id, Found);
+      begin
+         Assert (Found, "element " & Id & " has a style");
+         return S.Color;
+      end Color_Of;
+
+      Source : Unbounded_String := To_Unbounded_String ("<style>.early { color: rgb(0, 128, 0); } ");
+   begin
+      Put_Line ("Test: document rules");
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
+      --  Cap - 2 rules after the first, then one group of two selectors:
+      --  its first is the last kept, its second the first dropped.
+      Append (Source, (Cap - 2) * ".a { color: red; } ");
+      Append (Source, ".kept, .dropped { color: rgb(0, 0, 255); } ");
+      Append (Source, ".later { color: rgb(0, 0, 255); }</style>");
+      Append (Source, "<p id='e' class='early'>e</p><p id='k' class='kept'>k</p>"
+              & "<p id='d' class='dropped'>d</p><p id='l' class='later'>l</p>");
+      Adi.Widget.Html_View.Set_HTML (W, To_String (Source));
+      Adi.Widget.Build_Items (+W);
+
+      Assert (Adi.Widget.Html_View.Statistics (W).Sheet_Rules = Cap,
+              "the view files Max_Document_Rules rules:"
+              & Adi.Widget.Html_View.Statistics (W).Sheet_Rules'Image);
+      Assert (Adi.Widget.Html_View.Statistics (W).Dropped_Rules = 2,
+              "and counts the two left out:"
+              & Adi.Widget.Html_View.Statistics (W).Dropped_Rules'Image);
+      Assert (Color_Of ("e") = Adi.CSS_Styles.RGB (0, 128, 0), "the first rule applies");
+      Assert (Color_Of ("k") = Adi.CSS_Styles.RGB (0, 0, 255), "and the last kept");
+      Assert (Color_Of ("d") /= Adi.CSS_Styles.RGB (0, 0, 255)
+                and then Color_Of ("l") /= Adi.CSS_Styles.RGB (0, 0, 255),
+              "a rule past them does not, a group's selector among them");
+
+      Adi.Widget.Html_View.Set_HTML (W, "<style>.a { color: red; }</style><p>x</p>");
+      Adi.Widget.Build_Items (+W);
+      Assert (Adi.Widget.Html_View.Statistics (W).Dropped_Rules = 0,
+              "a document within them leaves none out");
+      New_Line;
+   end Test_Document_Rules;
+
    --  The lookahead at a break opportunity reads what is glued to a word
    --  once: 100,000 short glued pieces, then one word glued to 100,000
    --  empty elements, each lay out in bounded time.
@@ -879,6 +931,7 @@ begin
    Test_Collapsed_Spans;
    Test_Tiny_Properties;
    Test_Document_Nodes;
+   Test_Document_Rules;
    Test_Glued_Content;
    Test_Many_Layers;
    Test_Nested_Measurement;

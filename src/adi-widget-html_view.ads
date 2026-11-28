@@ -220,6 +220,9 @@ package Adi.Widget.Html_View is
    type Html_Statistics is record
       Nodes        : Natural := 0;
       Sheet_Rules  : Natural := 0;
+      --  Rules the sheets held past Adi.CSS_Parser.Max_Document_Rules,
+      --  left out.
+      Dropped_Rules : Natural := 0;
       --  The last document's tree, without its style; the last style
       --  load, reading the CSS and filing its rules; the last layout,
       --  and the part of it computing cascades; the last emission of
@@ -455,10 +458,11 @@ private
      (Key_Type => String, Element_Type => Positive,
       Hash => Ada.Strings.Hash, Equivalent_Keys => "=");
 
+   --  Rules and Important are spans of the view's Inline_Slots.
    type Inline_Style_Cache_Entry is record
-      Rules       : Adi.CSS_Styles.Rule_Slots;
+      Rules       : Adi.CSS_Styles.Rule_Pools.Rule_Span := Adi.CSS_Styles.Rule_Pools.Empty_Span;
       --  Its !important declarations, which win over every rule.
-      Important   : Adi.CSS_Styles.Rule_Slots;
+      Important   : Adi.CSS_Styles.Rule_Pools.Rule_Span := Adi.CSS_Styles.Rule_Pools.Empty_Span;
       --  Its custom properties, and its declarations naming a var(),
       --  normal and !important.
       Customs, Important_Customs : Adi.CSS_Parser.Declaration_Vectors.Vector;
@@ -585,7 +589,8 @@ private
       --  The subject's type and id, "" for any, to turn rules away early.
       Tag, Id  : Unbounded_String;
       Weight   : Adi.HTML_Selectors.Specificity;
-      Rules    : Adi.CSS_Styles.Rule_Slots;
+      --  A span of the view's Sheet_Slots.
+      Rules    : Adi.CSS_Styles.Rule_Pools.Rule_Span := Adi.CSS_Styles.Rule_Pools.Empty_Span;
       --  The !important declarations of a block, which win over the
       --  rest of the cascade and the style attribute.
       Important : Boolean := False;
@@ -673,13 +678,14 @@ private
       Element_Type => Adi.CSS_Parser.Custom_Property_Maps.Map,
       "="          => Adi.CSS_Parser.Custom_Property_Maps."=");
 
-   --  A declaration naming a var(), by its name and resolved value.
+   --  A declaration naming a var(), by its name and resolved value: a
+   --  span of the view's Declaration_Slots.
    package Declaration_Rule_Maps is new Ada.Containers.Indefinite_Hashed_Maps
      (Key_Type        => String,
-      Element_Type    => Adi.CSS_Styles.Rule_Slots,
+      Element_Type    => Adi.CSS_Styles.Rule_Pools.Rule_Span,
       Hash            => Ada.Strings.Hash,
       Equivalent_Keys => "=",
-      "="             => Adi.CSS_Styles."=");
+      "="             => Adi.CSS_Styles.Rule_Pools."=");
 
    package Cascade_Vectors is new Ada.Containers.Vectors
      (Index_Type => Positive, Element_Type => Cascade_Entry);
@@ -742,6 +748,7 @@ private
       SVG_Drawings    : SVG_Drawing_Maps.Map;
       SVG_Text_Bytes  : Natural := 0;
       Inline_Style_Cache : Inline_Style_Cache_Maps.Map;
+      Inline_Slots       : Adi.CSS_Styles.Rule_Pools.Rule_Pool;
       Link_Click      : Link_Click_Signals.Signal;
       On_Load_Asset   : Asset_Load_Callback := null;
       On_Load_Resource : Resource_Load_Callback := null;
@@ -752,6 +759,7 @@ private
       --  The CSS_Sheet's rules in the order written, and whether any
       --  selects on :hover or :active.
       Sheet_Rules     : Sheet_Rule_Vectors.Vector;
+      Sheet_Slots     : Adi.CSS_Styles.Rule_Pools.Rule_Pool;
       Dynamic_Rules   : Boolean := False;
       --  Some rule is for a ::before or ::after; and the nodes made for
       --  them in this layout, by their element's index.
@@ -775,6 +783,7 @@ private
       Custom_Total     : Natural := 0;
       Initial_Customs  : Adi.CSS_Parser.Custom_Property_Maps.Map;
       Declaration_Cache : Declaration_Rule_Maps.Map;
+      Declaration_Slots : Adi.CSS_Styles.Rule_Pools.Rule_Pool;
       --  The characters of the cache's keys.
       Declaration_Bytes : Natural := 0;
       Cascade_Hover   : Natural := 0;

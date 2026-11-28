@@ -841,6 +841,7 @@ package body Adi.Widget.Html_View is
       Self.Source := To_Unbounded_String (Source);
       Drop_Image_Cache (Self);
       Self.Inline_Style_Cache.Clear;
+      Adi.CSS_Styles.Rule_Pools.Clear (Self.Inline_Slots);
       Set_Scroll_Offset_Y (Self, 0.0);
       declare
          Started : constant Adi.Clock.Time := Adi.Clock.Now;
@@ -934,6 +935,7 @@ package body Adi.Widget.Html_View is
       Self.Links.Clear;
       Drop_Image_Cache (Self);
       Self.Inline_Style_Cache.Clear;
+      Adi.CSS_Styles.Rule_Pools.Clear (Self.Inline_Slots);
       Load_Combined_CSS (Self, "");
 
       --  Everything derived from the document goes with it: the cached

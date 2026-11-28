@@ -9,6 +9,7 @@ with Ada.Streams.Stream_IO;
 with Ada.Strings;
 with Ada.Strings.Fixed;
 with Adi.Clock;
+with Adi.CSS_Styles.Rule_Pools;        use Adi.CSS_Styles.Rule_Pools;
 with Adi.Layout_Util;       use Adi.Layout_Util;
 with Adi.Log;
 with Adi.Widget.Html_View.Cascade;     use Adi.Widget.Html_View.Cascade;
@@ -120,12 +121,14 @@ package body Adi.Widget.Html_View.Sheets is
         (Self.CSS_Sheet, Adi.CSS_Media.Apply (Combined, View), Success,
          Report => False, Quirks => Self.Mode = Quirks);
       Self.Sheet_Rules.Clear;
+      Clear (Self.Sheet_Slots);
       Self.Dynamic_Rules := False;
       Self.Has_Pseudo_Rules := False;
       Self.Element_Index := (others => <>);
       Self.Pseudo_Index := (others => <>);
       Self.Initial_Customs := Adi.CSS_Parser.Initial_Values (Self.CSS_Sheet);
       Self.Declaration_Cache.Clear;
+      Clear (Self.Declaration_Slots);
       Self.Declaration_Bytes := 0;
       Drop_Cascades (Self);
       Self.Default_Rule_Last := 0;
@@ -158,17 +161,26 @@ package body Adi.Widget.Html_View.Sheets is
             Self.Default_Rule_Last := Natural (Self.Sheet_Rules.Length);
          end if;
          declare
-            Sel : Adi.HTML_Selectors.Selector;
+            Sel  : Adi.HTML_Selectors.Selector;
+            Span : Rule_Span;
          begin
             if Adi.HTML_Selectors.Parse
                  (Adi.CSS_Parser.Written_Selector (Self.CSS_Sheet, I), Sel)
             then
+               declare
+                  Written : constant Rule_Slots := Adi.CSS_Parser.Written_Slots (Self.CSS_Sheet, I);
+               begin
+                  --  Its placement lines interned where it is read, which
+                  --  fixes their set's place in the store.
+                  Intern_Lines (Written);
+                  Add (Self.Sheet_Slots, Written, Span);
+               end;
                Self.Sheet_Rules.Append
                  (Sheet_Rule'(Selector => Sel,
                    Tag      => To_Unbounded_String (Adi.HTML_Selectors.Subject_Tag (Sel)),
                    Id       => To_Unbounded_String (Adi.HTML_Selectors.Subject_Id (Sel)),
                    Weight   => Adi.HTML_Selectors.Specificity_Of (Sel),
-                   Rules    => Slots_Of (Adi.CSS_Parser.Written_Rules (Self.CSS_Sheet, I)),
+                   Rules    => Span,
                    Important => Adi.CSS_Parser.Written_Important (Self.CSS_Sheet, I),
                    Pseudo   => Adi.HTML_Selectors.Pseudo_Of (Sel),
                    Ancestors => <>,
@@ -237,6 +249,7 @@ package body Adi.Widget.Html_View.Sheets is
 
       Self.Stats.Style_Time := Since (Started);
       Self.Stats.Sheet_Rules := Natural (Self.Sheet_Rules.Length);
+      Self.Stats.Dropped_Rules := Adi.CSS_Parser.Dropped_Rules (Self.CSS_Sheet);
 
       if not Success then
          Adi.Log.Error

@@ -9,6 +9,7 @@ with Ada.Strings.Hash;
 with Ada.Strings;
 with Ada.Strings.Fixed;
 with Adi.Capped;
+with Adi.CSS_Styles.Rule_Pools;        use Adi.CSS_Styles.Rule_Pools;
 with Adi.Widget.Html_View.Markup;      use Adi.Widget.Html_View.Markup;
 
 package body Adi.Widget.Html_View.Customs is
@@ -35,13 +36,14 @@ package body Adi.Widget.Html_View.Customs is
      (Self.Custom_Sets.Constant_Reference (Natural'Max (1, Id)));
 
    --  A declaration naming a var(), its var()s replaced from Values and
-   --  then read. One Values cannot settle, or that would pass
-   --  Max_Var_Length replaced, is unset, as CSS has a value invalid where
-   --  it is computed.
-   function Resolved_Rules
+   --  then read, merged into Into. One Values cannot settle, or that
+   --  would pass Max_Var_Length replaced, is unset, as CSS has a value
+   --  invalid where it is computed.
+   procedure Merge_Resolved
      (Self   : in out Html_View;
+      Into   : in out Rule_Slots;
       D      : Adi.CSS_Parser.Declaration;
-      Values : Adi.CSS_Parser.Custom_Property_Maps.Map) return Rule_Slots
+      Values : Adi.CSS_Parser.Custom_Property_Maps.Map)
    is
       Name : constant String := To_String (D.Name);
       Fits : Boolean;
@@ -50,9 +52,11 @@ package body Adi.Widget.Html_View.Customs is
       Position : constant Declaration_Rule_Maps.Cursor := Self.Declaration_Cache.Find (Key);
    begin
       if not Fits then
-         return Adi.CSS_Parser.Declaration_Slots (Name, "unset", Self.Mode = Quirks);
+         Merge_Into (Into, Adi.CSS_Parser.Declaration_Slots (Name, "unset", Self.Mode = Quirks));
+         return;
       elsif Declaration_Rule_Maps.Has_Element (Position) then
-         return Declaration_Rule_Maps.Element (Position);
+         Merge_Into (Into, Self.Declaration_Slots, Declaration_Rule_Maps.Element (Position));
+         return;
       end if;
       declare
          --  One that reads as nothing once replaced is dropped: a value
@@ -61,6 +65,7 @@ package body Adi.Widget.Html_View.Customs is
          Rules   : constant Rule_Slots :=
            Adi.CSS_Parser.Declaration_Slots
              (Name, (if Settles then Text else "unset"), Self.Mode = Quirks);
+         Span    : Rule_Span;
       begin
          Intern_Lines (Rules);
          --  All forgotten once Max_Declarations, or keys of
@@ -69,15 +74,17 @@ package body Adi.Widget.Html_View.Customs is
            or else Key'Length > Max_Declaration_Bytes - Self.Declaration_Bytes
          then
             Self.Declaration_Cache.Clear;
+            Clear (Self.Declaration_Slots);
             Self.Declaration_Bytes := 0;
          end if;
          if Key'Length <= Max_Declaration_Bytes then
-            Self.Declaration_Cache.Insert (Key, Rules);
+            Add (Self.Declaration_Slots, Rules, Span);
+            Self.Declaration_Cache.Insert (Key, Span);
             Self.Declaration_Bytes := Self.Declaration_Bytes + Key'Length;
          end if;
-         return Rules;
+         Merge_Into (Into, Rules);
       end;
-   end Resolved_Rules;
+   end Merge_Resolved;
 
    procedure Merge_Matched
      (Self      : in out Html_View;
@@ -105,9 +112,9 @@ package body Adi.Widget.Html_View.Customs is
                  and then (if From = Default_Origin then R <= Self.Default_Rule_Last
                            else R > Self.Default_Rule_Last)
                then
-                  Merge_Into (Into, Self.Sheet_Rules (R).Rules);
+                  Merge_Into (Into, Self.Sheet_Slots, Self.Sheet_Rules (R).Rules);
                   for D of Self.Sheet_Rules (R).Pending loop
-                     Merge_Into (Into, Resolved_Rules (Self, D, Values));
+                     Merge_Resolved (Self, Into, D, Values);
                   end loop;
                end if;
             end loop;
@@ -122,7 +129,7 @@ package body Adi.Widget.Html_View.Customs is
       Values  : Adi.CSS_Parser.Custom_Property_Maps.Map) is
    begin
       for D of Pending loop
-         Merge_Into (Into, Resolved_Rules (Self, D, Values));
+         Merge_Resolved (Self, Into, D, Values);
       end loop;
    end Merge_Settled;
 

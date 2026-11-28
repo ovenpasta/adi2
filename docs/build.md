@@ -152,7 +152,7 @@ pass it.
 ## Stack usage
 
 `tools/stack_usage.py` compiles the units that read hostile input (the
-HTML view and its child units, CSS parser, media queries, `calc()`, selectors, line breaks,
+HTML view and its child units, CSS parser, CSS styles and rule pools, media queries, `calc()`, selectors, line breaks,
 layout util, the bidi algorithm, the browser) with `-fstack-usage` into `obj/stack_usage/`,
 leaving the normal object directories alone, and compares their frames
 with `tools/stack_usage_baseline.txt`. It fails when:

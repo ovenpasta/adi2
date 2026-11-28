@@ -50,6 +50,13 @@ package Adi.CSS_Parser is
    --  sheet's own, each copy counted: past it, the nested rules left
    --  and the declarations after them are dropped.
    Max_Nesting_Bytes : constant := 16 * 2 ** 20;
+   --  Rules a document's sheet (a Rule_Sheet) keeps, one per selector of
+   --  a group and a block's !important declarations one of their own:
+   --  past it, the rules left are dropped, counted (Dropped_Rules) and,
+   --  the first time, reported. A rule held costs about
+   --  1.2 KB, its selector parsed and as written with the slots it names,
+   --  so some 80 MB at the cap.
+   Max_Document_Rules : constant := 65_536;
 
    --  Text with each var() in it replaced by Values' value for its name,
    --  else by its fallback; one with neither stays as written. A value
@@ -273,6 +280,10 @@ package Adi.CSS_Parser is
      return Adi.CSS_Styles.Length_Value;
 
    function Last_Error (Sheet : Rule_Sheet) return String;
+
+   --  The rules the last load left out past Max_Document_Rules; the
+   --  first load in the process to leave any out reports it.
+   function Dropped_Rules (Sheet : Rule_Sheet) return Natural;
 
    --  Every rule the sheet was given, one per selector of a group, in
    --  the order written: the selector as written and the rules its block

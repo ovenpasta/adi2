@@ -43,6 +43,15 @@ package body Adi.CSS_Styles.Rule_Pools is
       Pool.Last := 0;
    end Clear;
 
+   procedure Move (From : in out Rule_Pool; Into : in out Rule_Pool) is
+   begin
+      Free (Into.Data);
+      Into.Data := From.Data;
+      Into.Last := From.Last;
+      From.Data := null;
+      From.Last := 0;
+   end Move;
+
    function Slot_Total (Pool : Rule_Pool) return Natural is (Pool.Last);
 
    function Held_Bytes (Pool : Rule_Pool) return Natural is

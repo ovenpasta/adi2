@@ -156,6 +156,8 @@ package body Adi.CSS_Calc is
          when Pct     => "%",
          when Vw      => "vw",
          when Vh      => "vh",
+         when Vmin    => "vmin",
+         when Vmax    => "vmax",
          when Pix     => "pix");
 
    function Trimmed (S : String) return String is
@@ -445,6 +447,26 @@ package body Adi.CSS_Calc is
    --  Reading
    ---------------------------------------------------------------------
 
+   function Viewport_Unit (Name : String; Unit : out CSS_Unit) return Boolean is
+      Skip : constant Natural :=
+        (if Name'Length > 2 and then Name (Name'First) in 's' | 'l' | 'd' then 1 else 0);
+      Base : String renames Name (Name'First + Skip .. Name'Last);
+   begin
+      Unit := Px;
+      if Base = "vw" or else Base = "vi" then
+         Unit := Vw;
+      elsif Base = "vh" or else Base = "vb" then
+         Unit := Vh;
+      elsif Base = "vmin" then
+         Unit := Vmin;
+      elsif Base = "vmax" then
+         Unit := Vmax;
+      else
+         return False;
+      end if;
+      return True;
+   end Viewport_Unit;
+
    --  Text read into E, as Parse reads it; False when Parse refuses it
    --  before building a length.
    function Read
@@ -572,12 +594,22 @@ package body Adi.CSS_Calc is
          elsif Takes ("dip") or else Takes ("dp") then return +Dip (Value);
          elsif Takes ("rem") then return +Root_Em (Value);
          elsif Takes ("em") then return +Em (Value);
-         elsif Takes ("vw") then return +Vw (Value);
-         elsif Takes ("vh") then return +Vh (Value);
          --  Half an em, as Adi.CSS_Parser reads them.
          elsif Takes ("ex") or else Takes ("ch") then return +Em (Value * 0.5);
          elsif not At_End and then S (P) in 'a' .. 'z' then
-            raise Refused;
+            declare
+               Q : Positive := P;
+               U : CSS_Unit;
+            begin
+               while Q <= S'Last and then S (Q) in 'a' .. 'z' loop
+                  Q := Q + 1;
+               end loop;
+               if not Viewport_Unit (S (P .. Q - 1), U) then
+                  raise Refused;
+               end if;
+               P := Q;
+               return +Length_Value'(Amount => Value, Unit => U);
+            end;
          end if;
          return Num (Value);
       end Dimension;

@@ -82,6 +82,13 @@ package Adi.CSS_Calc is
       L    : out Length_Value;
       Kind : Dimension_Kind := Lengths) return Boolean;
 
+   --  Name, a unit, as a viewport-percentage one (CSS Values 4 6.1.2):
+   --  vw, vh, vmin, vmax, vi, vb, each also with an s, l or d before it.
+   --  Adi's viewports are never resized by UI chrome, so the small,
+   --  large and dynamic ones are the viewport itself; its writing mode is
+   --  horizontal, so vi is vw and vb vh. False for any other name.
+   function Viewport_Unit (Name : String; Unit : out CSS_Unit) return Boolean;
+
    --  Text, the whole value, as Parse reads it, when it is a number
    --  rather than a length: its value. False otherwise, and for a result
    --  or a step no Float holds. A division by zero counts as zero.

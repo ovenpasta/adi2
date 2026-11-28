@@ -1255,12 +1255,6 @@ package body Adi.CSS_Parser is
       elsif Ends_With (V, "%") then
          Number := To_Unbounded_String (V (V'First .. V'Last - 1));
          L.Unit := Pct;
-      elsif Ends_With (V, "vw") then
-         Number := To_Unbounded_String (V (V'First .. V'Last - 2));
-         L.Unit := Vw;
-      elsif Ends_With (V, "vh") then
-         Number := To_Unbounded_String (V (V'First .. V'Last - 2));
-         L.Unit := Vh;
       elsif Ends_With (V, "ex") or else Ends_With (V, "ch") then
          --  Half an em, as browsers take them without a font's metrics.
          Number := To_Unbounded_String (V (V'First .. V'Last - 2));
@@ -1268,7 +1262,21 @@ package body Adi.CSS_Parser is
          return Parse_Number (To_String (Number), L.Amount)
            and then Set_Half (L.Amount);
       else
-         L.Unit := Px;
+         --  The letters it ends in, a viewport unit or none.
+         declare
+            First : Positive := V'Last + 1;
+         begin
+            while First > V'First and then V (First - 1) in 'a' .. 'z' loop
+               First := First - 1;
+            end loop;
+            if First > V'Last
+              or else not Adi.CSS_Calc.Viewport_Unit (V (First .. V'Last), L.Unit)
+            then
+               L.Unit := Px;
+            else
+               Number := To_Unbounded_String (V (V'First .. First - 1));
+            end if;
+         end;
       end if;
 
       return Parse_Number (To_String (Number), L.Amount);
@@ -1910,6 +1918,8 @@ package body Adi.CSS_Parser is
          when Pct     => return Pct (L.Amount);
          when Vw      => return Vw (L.Amount);
          when Vh      => return Vh (L.Amount);
+         when Vmin    => return Vmin (L.Amount);
+         when Vmax    => return Vmax (L.Amount);
          when Calc    => return (Amount => L.Amount, Unit => Calc);
       end case;
    end To_Length;

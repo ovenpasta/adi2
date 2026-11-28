@@ -1343,7 +1343,11 @@ class TestWindowExtentUnits(unittest.TestCase):
         #  The message has to say which of the two reasons applies, or a
         #  caller learns only that their stylesheet-shaped value failed.
         for bad, reason in [("10em", "font context"), ("10rem", "font context"),
-                            ("50vw", "viewport"), ("50vh", "viewport")]:
+                            ("50vw", "viewport"), ("50vh", "viewport"),
+                            ("50vmin", "viewport"), ("50vmax", "viewport"),
+                            ("50vi", "viewport"), ("50vb", "viewport"),
+                            ("50svh", "viewport"), ("50lvw", "viewport"),
+                            ("50dvmin", "viewport")]:
             with self.assertRaises(ValueError, msg=bad) as ctx:
                 xml_to_ada.parse_window_length(bad)
             self.assertIn(reason, str(ctx.exception), bad)

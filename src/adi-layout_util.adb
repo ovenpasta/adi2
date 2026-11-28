@@ -156,6 +156,10 @@ package body Adi.Layout_Util is
             return Pixel_Type (L.Amount / 100.0 * Float (Vw_Size));
          when Vh =>
             return Pixel_Type (L.Amount / 100.0 * Float (Vh_Size));
+         when Vmin =>
+            return Pixel_Type (L.Amount / 100.0 * Float (Pixel_Type'Min (Vw_Size, Vh_Size)));
+         when Vmax =>
+            return Pixel_Type (L.Amount / 100.0 * Float (Pixel_Type'Max (Vw_Size, Vh_Size)));
          when Calc =>
             declare
                function Part (P : Length_Value) return Float is

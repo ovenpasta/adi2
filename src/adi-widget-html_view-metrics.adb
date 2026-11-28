@@ -36,7 +36,7 @@ package body Adi.Widget.Html_View.Metrics is
       end if;
       --  Resolved against the default size, which carries no content
       --  scale, so em, rem and % take it here along with px and dip.
-      if Root_Font.Unit not in Vw | Vh | Pix then
+      if Root_Font.Unit not in Vw | Vh | Vmin | Vmax | Pix then
          return Base * Pixel_Type'Max (0.01, Scale);
       end if;
 

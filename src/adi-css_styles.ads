@@ -78,9 +78,11 @@ package Adi.CSS_Styles is
    --  Pix is an Adi extension: one renderer pixel, outside the DIP and UI
    --  scales and the px -> dip mapping. A font size in pix still takes
    --  the accessibility text scale.
+   --  Vw, Vh, Vmin and Vmax are percentages of the viewport's width,
+   --  height, smaller and larger side (CSS Values 4 6.1.2).
    --  Calc is a calc(), min(), max() or clamp() expression: Amount names
    --  it in Adi.CSS_Calc's table, and only Adi.CSS_Calc reads it.
-   type CSS_Unit is (Px, Dip, Em, Root_Em, Pct, Vw, Vh, Pix, Calc);
+   type CSS_Unit is (Px, Dip, Em, Root_Em, Pct, Vw, Vh, Vmin, Vmax, Pix, Calc);
 
    type Length_Value is record
       Amount : Float := 0.0;
@@ -103,6 +105,10 @@ package Adi.CSS_Styles is
    function Vw (V : Integer) return Length_Value is ((Amount => Float (V), Unit => Vw));
    function Vh (V : Float) return Length_Value is ((Amount => V, Unit => Vh));
    function Vh (V : Integer) return Length_Value is ((Amount => Float (V), Unit => Vh));
+   function Vmin (V : Float) return Length_Value is ((Amount => V, Unit => Vmin));
+   function Vmin (V : Integer) return Length_Value is ((Amount => Float (V), Unit => Vmin));
+   function Vmax (V : Float) return Length_Value is ((Amount => V, Unit => Vmax));
+   function Vmax (V : Integer) return Length_Value is ((Amount => Float (V), Unit => Vmax));
 
    Zero_Length : constant Length_Value := (Amount => 0.0, Unit => Px);
 

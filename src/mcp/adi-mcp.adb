@@ -831,6 +831,8 @@ package body Adi.MCP is
          when Pct     => return Amt & "%";
          when Vw      => return Amt & "vw";
          when Vh      => return Amt & "vh";
+         when Vmin    => return Amt & "vmin";
+         when Vmax    => return Amt & "vmax";
          when Calc    => return Adi.CSS_Calc.Image (L);
       end case;
    end Serialize_Length;

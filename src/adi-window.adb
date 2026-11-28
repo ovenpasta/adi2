@@ -293,10 +293,10 @@ package body Adi.Window is
          case L.Unit is
             when Pix | Px | Dip | Pct =>
                null;
-            when Em | Root_Em | Vw | Vh =>
+            when Em | Root_Em | Vw | Vh | Vmin | Vmax =>
                raise Constraint_Error with
                  "window extent cannot use " & L.Unit'Image
-                 & ": no font context, and vw/vh would resolve against "
+                 & ": no font context, and viewport units would resolve against "
                  & "the viewport being defined";
             when Calc =>
                raise Constraint_Error with

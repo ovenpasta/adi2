@@ -120,6 +120,9 @@ procedure Css_Parser_Test is
       " transition: opacity 1s,,box-shadow 1s; }" & ASCII.LF &
       ".sides { padding: 1px 2px 3px 4px; padding-left: 11px; margin: 5px; margin-top: 9px; }" & ASCII.LF &
       ".dpunit { padding: 7dp; }" & ASCII.LF &
+      ".vunits { width: 28svh; height: 3dvw; min-width: 5vmin; max-width: 6lvmax; "
+      & "top: 2vi; bottom: 4svb; left: calc(100dvh - 1svmin); right: 7vmax; }" & ASCII.LF &
+      ".vbad { width: 9px; width: 28sv; height: 9px; height: 3xvh; }" & ASCII.LF &
       ".pixunit { padding: 3pix; border-width: 1pix; " &
       "grid-template-columns: 40pix 1fr; }" & ASCII.LF &
        ".listprobe { list-style: url(app://marker.svg) square outside; }" & ASCII.LF &
@@ -1440,6 +1443,36 @@ procedure Css_Parser_Test is
            and then Pix_Main.Grid_Column_Tracks.Tracks (2).Kind = Track_Fr,
          "a pix grid track parses as its own kind");
    end Test_Pix_Unit;
+
+   --  The viewport units (CSS Values 4 6.1.2): small, large and
+   --  dynamic viewports are the viewport; vi and vb are vw and vh.
+   procedure Test_Viewport_Units is
+      function Main_Of (Class : String) return Resolved_Style is
+        (Compute_Resolved
+           (Adi.CSS_Parser.Styles_For_Class (Sheet, Class) (Main_Part).Style,
+            No_States, No_States));
+      V   : constant Resolved_Style := Main_Of ("vunits");
+      Bad : constant Resolved_Style := Main_Of ("vbad");
+      function Is_Len (S : Size_Value; Amount : Float; Unit : CSS_Unit) return Boolean is
+        (S.Kind = Fixed and then S.Size.Unit = Unit and then S.Size.Amount = Amount);
+      function Is_Len (S : Inset_Value; Amount : Float; Unit : CSS_Unit) return Boolean is
+        (S.Kind = Fixed and then S.Length.Unit = Unit and then S.Length.Amount = Amount);
+   begin
+      Test_Support.Assert (Is_Len (V.Width, 28.0, Vh), "28svh is 28vh");
+      Test_Support.Assert (Is_Len (V.Height, 3.0, Vw), "3dvw is 3vw");
+      Test_Support.Assert (Is_Len (V.Min_Width, 5.0, Vmin), "5vmin is its own unit");
+      Test_Support.Assert (Is_Len (V.Max_Width, 6.0, Vmax), "6lvmax is 6vmax");
+      Test_Support.Assert (Is_Len (V.Top, 2.0, Vw), "vi is vw in horizontal writing");
+      Test_Support.Assert (Is_Len (V.Bottom, 4.0, Vh), "and svb vh");
+      Test_Support.Assert (Is_Len (V.Right, 7.0, Vmax), "7vmax");
+      Test_Support.Assert
+        (V.Left.Kind = Fixed and then V.Left.Length.Unit = Calc
+           and then Adi.CSS_Calc.Image (V.Left.Length) = "calc(100vh - 1vmin)",
+         "calc() reads them: " & Adi.CSS_Calc.Image (V.Left.Length));
+      Test_Support.Assert
+        (Is_Len (Bad.Width, 9.0, Px) and then Is_Len (Bad.Height, 9.0, Px),
+         "a unit that is none of them is dropped");
+   end Test_Viewport_Units;
 
    procedure Test_Missing_DP is
       Missing_Styles : constant Part_Style_Array :=
@@ -4424,6 +4457,7 @@ begin
    Test_Svg_Aqua_Cyan;
    Test_Missing_DP;
    Test_Pix_Unit;
+   Test_Viewport_Units;
 
    Test_Outline;
    Test_Outline_Offset_None;

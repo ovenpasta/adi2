@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from typing import Optional, Union
 from enum import Enum
 
-from css_calc import is_math_function, to_ada as calc_to_ada
+from css_calc import is_math_function, to_ada as calc_to_ada, viewport_unit
 from css_spec import (
     HTML_ONLY_PROPERTIES,
     SUPPORTED_PARTS,
@@ -673,7 +673,7 @@ def parse_length(value: str) -> Optional[ParsedLength]:
         return ParsedLength(0.0, "Px")
     
     match = re.match(
-        r'^(' + CSS_NUMBER + r')(pix|px|em|rem|%|dip|dp|vw|vh|ex|ch)?$', value)
+        r'^(' + CSS_NUMBER + r')(pix|px|em|rem|%|dip|dp|ex|ch|[a-z]+)?$', value)
     if not match:
         return None
     
@@ -681,6 +681,10 @@ def parse_length(value: str) -> Optional[ParsedLength]:
     if not math.isfinite(amount):
         return None
     unit_str = match.group(2) or "px"
+    if unit_str not in ("pix", "px", "em", "rem", "%", "dip", "dp", "ex", "ch"):
+        unit_str = viewport_unit(unit_str)
+        if unit_str is None:
+            return None
     if unit_str in ("ex", "ch"):
         # Half an em, as Adi.CSS_Parser reads them.
         return ParsedLength(amount * 0.5, "Em")
@@ -695,6 +699,8 @@ def parse_length(value: str) -> Optional[ParsedLength]:
         "%": "Pct",
         "vw": "Vw",
         "vh": "Vh",
+        "vmin": "Vmin",
+        "vmax": "Vmax",
     }
     
     unit = unit_map.get(unit_str, "Px")

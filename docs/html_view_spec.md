@@ -180,7 +180,7 @@ Package: `Adi.Widget.Html_View`
   - `procedure Set_Content_Scale (Self : in out Html_View; Scale : Pixel_Type);`
   - `function Get_Content_Scale (Self : Html_View) return Pixel_Type;`
   - Scale multiplies `px` and `dip`. `em` and `rem` follow the scaled font sizes, so text, margins and padding scale once at any depth.
-  - Scale does not multiply `%`, `vw`, `vh` or `pix`.
+  - Scale does not multiply `%`, the viewport units or `pix`.
   - `rem` remains scoped to the `Html_View` stylesheet root (`:root { font-size: ... }`), not to global parser state.
 
 ## Internal Model
@@ -461,13 +461,13 @@ The renderer implements CSS-style vertical margin collapsing:
 - Images: `max-width` caps an image's width, its height keeping the ratio; one sized by a percentage `width` or `max-width` gives a container measuring its minimum no width.
 
 ## Unit Resolution Semantics
-- Supported length units include: `px`, `dip`/`dp`, `em`, `rem`, `%`, `vw`, `vh`.
-- For `Html_View`, `vw`/`vh` are resolved against the html content viewport.
+- Supported length units include: `px`, `dip`/`dp`, `em`, `rem`, `%`, and the viewport units `vw`, `vh`, `vmin`, `vmax`, `vi`, `vb` with their `s`, `l` and `d` forms (CSS Values 4 6.1.2).
+- For `Html_View`, the viewport units are resolved against the html content viewport, which no UI chrome resizes: the small, large and dynamic viewports are that one, and with no vertical writing mode `vi` is `vw` and `vb` `vh`.
 - For `Html_View`, `rem` is resolved from the widget's own stylesheet root font, falling back to the default root size when the document does not specify one.
 - Text draws at `Adi.Font.Max_Font_Size_Px` at most ([limits](limits.md)), however large its `font-size`.
 - `font-size` in `em` or `%` is of the parent's font size; `:root { font-size }` in `em` or `%` is of the default 16px.
 - `line-height` in `em` or `%` is of the element's own font size, and descendants inherit the resulting length; a number is inherited as a number.
-- For normal widget styling, `vw`/`vh` are resolved against SDL window pixel size.
+- For normal widget styling, the viewport units are resolved against SDL window pixel size.
 
 ## Parser Recovery Rules
 - Best-effort tree construction for malformed input.

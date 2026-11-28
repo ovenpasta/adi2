@@ -22,7 +22,16 @@ from typing import Optional
 MAX_EXPRESSION_NODES = 256
 MAX_DEPTH = 32
 
-_UNITS = ("pix", "px", "dip", "dp", "rem", "em", "vw", "vh", "ex", "ch")
+_UNITS = ("pix", "px", "dip", "dp", "rem", "em", "ex", "ch")
+
+
+def viewport_unit(name: str) -> Optional[str]:
+    """The viewport unit Adi.CSS_Calc.Viewport_Unit reads name as: vw,
+    vh, vmin or vmax, for each of those and vi, vb, also with an s, l
+    or d before it (CSS Values 4 6.1.2); None for any other name."""
+    base = name[1:] if len(name) > 2 and name[0] in "sld" else name
+    return {"vw": "vw", "vi": "vw", "vh": "vh", "vb": "vh",
+            "vmin": "vmin", "vmax": "vmax"}.get(base)
 _FUNCTIONS = ("calc(", "min(", "max(", "clamp(")
 _SPACE = " \t\n\r\f"
 
@@ -119,7 +128,12 @@ def parse_math(text: str):
                 return {"kind": "leaf", "length": True, "value": value,
                         "unit": "dip" if unit == "dp" else unit}
         if not at_end() and "a" <= ch() <= "z":
-            raise _Refused()
+            name = re.match(r"[a-z]+", rest).group(0)
+            unit = viewport_unit(name)
+            if unit is None:
+                raise _Refused()
+            state["p"] += len(name)
+            return {"kind": "leaf", "length": True, "value": value, "unit": unit}
         return {"kind": "number", "length": False, "value": value}
 
     def value():
@@ -258,7 +272,7 @@ def _fold(n):
 
 
 _ADA_UNITS = {"px": "Px", "pix": "Pix", "dip": "Dip", "em": "Em", "rem": "Root_Em",
-              "%": "Pct", "vw": "Vw", "vh": "Vh"}
+              "%": "Pct", "vw": "Vw", "vh": "Vh", "vmin": "Vmin", "vmax": "Vmax"}
 
 
 def ada_real(v: float) -> str:

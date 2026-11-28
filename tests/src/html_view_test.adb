@@ -6652,6 +6652,11 @@ procedure Html_View_Test is
       Assert
         (Nearly_Equal (Adi.Layout_Util.Length_To_Px (Adi.CSS_Styles.Vh (10.0)), 60.0, 0.2),
          "global vh resolves against active viewport height");
+      Assert
+        (Nearly_Equal (Adi.Layout_Util.Length_To_Px (Adi.CSS_Styles.Vmin (10.0)), 60.0, 0.2)
+           and then Nearly_Equal
+                      (Adi.Layout_Util.Length_To_Px (Adi.CSS_Styles.Vmax (10.0)), 80.0, 0.2),
+         "vmin and vmax resolve against the smaller and larger side");
 
       Adi.Widget.Html_View.Set_Content_Scale (W, 1.0);
       Adi.Widget.Html_View.Set_HTML
@@ -6686,6 +6691,26 @@ procedure Html_View_Test is
             Assert (H2 > H1 * 1.7, "html vw/vh resolve against html viewport size");
          end;
       end if;
+
+      --  The other viewport units, against the view's 600 by 400.
+      Adi.Widget.Html_View.Set_HTML
+        (W, "<style>body { margin: 0; font-size: 16px; line-height: 1.0; } div { margin: 0; }"
+            & "</style><div style='padding-top: 28svh'>svhprobe</div>"
+            & "<div style='height: 10vmin'></div><div style='height: 5dvmax'></div>"
+            & "<div style='height: calc(10lvh - 2vb)'></div><div>vmprobe</div>"
+            & "<div style='margin-left: 10vi'>viprobe</div>");
+      Adi.Widget.Build_Items (+W);
+      declare
+         function Geom (Needle : String) return Adi.Core.Rectangle is
+           (Adi.Widget.Get_Item (+W, Positive'Max (1, Find_Text_Item_Index (W, Needle))).Geometry);
+      begin
+         Assert (Nearly_Equal (Geom ("svhprobe").Y, 112.0, 0.01),
+                 "28svh is 28% of the view's height:" & Geom ("svhprobe").Y'Image);
+         Assert (Nearly_Equal (Geom ("vmprobe").Y, 112.0 + 16.0 + 40.0 + 30.0 + 32.0, 0.01),
+                 "vmin, vmax and lvh and vb in calc():" & Geom ("vmprobe").Y'Image);
+         Assert (Nearly_Equal (Geom ("viprobe").X, 60.0, 0.01),
+                 "vi is vw:" & Geom ("viprobe").X'Image);
+      end;
 
       New_Line;
    end Test_VW_VH_Context;

@@ -478,6 +478,12 @@ package body Adi.Widget.Html_View.SVG is
             when Vh =>
                D.Reads_Viewport := True;
                return L.Amount / 100.0 * Lengths.View_H;
+            when Vmin =>
+               D.Reads_Viewport := True;
+               return L.Amount / 100.0 * Float'Min (Lengths.View_W, Lengths.View_H);
+            when Vmax =>
+               D.Reads_Viewport := True;
+               return L.Amount / 100.0 * Float'Max (Lengths.View_W, Lengths.View_H);
             when Pct =>
                return 0.0;
             when Calc =>

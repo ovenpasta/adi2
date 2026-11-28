@@ -587,7 +587,7 @@ The policy approximates CSS `overflow-wrap: normal`: flooring the whole column a
 | `clear` | `none`, `left`, `right`, `both`, `inline-start`, `inline-end`; the HTML view only | `clear: both;` |
 | `border-collapse` | `separate`, `collapse`; inherited; the HTML view only | `border-collapse: collapse;` |
 | `z-index` | `auto`, integer, or a `calc()` of numbers, rounded; the HTML view only | `z-index: 10;` |
-| `top` | `auto`, length (`px`, `%`, `dp`/`dip`, `em`, `rem`, `vw`, `vh`) | `top: 10px;` |
+| `top` | `auto`, length (`px`, `%`, `dp`/`dip`, `em`, `rem`, viewport units) | `top: 10px;` |
 | `right` | `auto`, length | `right: 20%;` |
 | `bottom` | `auto`, length | `bottom: 5dp;` |
 | `left` | `auto`, length | `left: auto;` |
@@ -1037,6 +1037,9 @@ Duration formats: `100ms`, `0.3s`.
 | `%` | Percentage of parent |
 | `vw` | Viewport width percentage |
 | `vh` | Viewport height percentage |
+| `vmin` / `vmax` | Percentage of the viewport's smaller / larger side |
+| `vi` / `vb` | `vw` / `vh`: Adi writes horizontally |
+| `svw`, `lvw`, `dvw`, `svh`, … | The small, large and dynamic viewport forms of each unit above (CSS Values 4 6.1.2): the viewport itself, which no UI chrome resizes |
 | `ex` / `ch` | Half an `em`, the fallback browsers use without the font's metrics |
 
 A number, a length's included, is a CSS `<number>`: an optional sign,

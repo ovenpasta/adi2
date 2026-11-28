@@ -124,16 +124,16 @@ def parse_window_length(value: str) -> WindowLength:
         raise ValueError(f"window size {value!r} is not a number with a unit")
     unit = match.group(2)
     if unit not in WINDOW_UNITS:
-        why = {
-            "em": "em and rem need a font context, which does not exist "
-                  "when a window is created",
-            "rem": "em and rem need a font context, which does not exist "
-                   "when a window is created",
-            "vw": "vw and vh resolve against the viewport, which is what a "
-                  "window size defines",
-            "vh": "vw and vh resolve against the viewport, which is what a "
-                  "window size defines",
-        }.get(unit, f"{unit!r} is not a length unit")
+        if css_to_ada.viewport_unit(unit) is not None:
+            why = ("viewport units resolve against the viewport, which is "
+                   "what a window size defines")
+        else:
+            why = {
+                "em": "em and rem need a font context, which does not exist "
+                      "when a window is created",
+                "rem": "em and rem need a font context, which does not exist "
+                       "when a window is created",
+            }.get(unit, f"{unit!r} is not a length unit")
         raise ValueError(
             f"window size {value!r} cannot describe a window: {why}. "
             f"Use one of px, pix, dp, dip or %")

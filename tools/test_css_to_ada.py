@@ -113,6 +113,23 @@ class TestParseLength(unittest.TestCase):
         self.assertEqual(r.amount, 100.0)
         self.assertEqual(r.unit, "Vh")
 
+    def test_viewport_units(self):
+        #  Small, large and dynamic viewports are the viewport; vi and vb
+        #  are vw and vh in horizontal writing.
+        for text, unit in (("28svh", "Vh"), ("3lvh", "Vh"), ("4dvh", "Vh"),
+                           ("5svw", "Vw"), ("6vi", "Vw"), ("7dvb", "Vh"),
+                           ("8vmin", "Vmin"), ("9svmax", "Vmax"),
+                           ("2lvmin", "Vmin"), ("1dvmax", "Vmax")):
+            r = parse_length(text)
+            self.assertIsNotNone(r, text)
+            self.assertEqual((r.amount, r.unit), (float(text.rstrip("abdhilmnsvwx")), unit), text)
+        for bad in ("5xvh", "5vhh", "5svx", "5s", "5vm"):
+            self.assertIsNone(parse_length(bad), bad)
+        self.assertEqual(parse_length("calc(2vmin + 3vmin)").unit, "Vmin")
+        self.assertEqual(parse_length("calc(100svh - 10px)").expr,
+                         "((+Vh (100.0)) - (+Px (10.0)))")
+        self.assertIsNone(parse_length("calc(1svx)"))
+
     def test_zero(self):
         r = parse_length("0")
         self.assertEqual(r.amount, 0.0)

@@ -27,8 +27,8 @@ private package Adi.Widget.Html_View.Metrics is
 
    --  Only px and dip take the content scale. Em and rem take it from
    --  Font_Size and Root_Font_Size, which are device pixels with the
-   --  scale already in them; Pct, Vw and Vh from a container or viewport
-   --  that moves with it; Pix is already device pixels.
+   --  scale already in them; Pct and the viewport units from a container
+   --  or viewport that moves with it; Pix is already device pixels.
    function Html_Length_To_Px
      (L               : Length_Value;
       Scale           : Pixel_Type;

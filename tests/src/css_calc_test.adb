@@ -86,6 +86,11 @@ begin
    Folds ("calc(3pix)", Pix (3.0));
    Folds ("calc(10vw)", Vw (10.0));
    Folds ("calc(7vh)", Vh (7.0));
+   Folds ("calc(28svh)", Vh (28.0));
+   Folds ("calc(2lvw + 1dvi)", Vw (3.0));
+   Folds ("calc(4vb)", Vh (4.0));
+   Folds ("calc(2vmin + 3svmin)", Vmin (5.0));
+   Folds ("max(1vmax, 2dvmax)", Vmax (2.0));
    Folds ("calc(2ex)", Em (1.0));
    Folds ("calc(4ch + 1em)", Em (3.0));
    --  A division by zero is zero, folded as it is evaluated.
@@ -164,6 +169,8 @@ begin
    Assert (Image (Read ("calc(1.25em + 1px)")) = "calc(1.25em + 1px)",
            "a fraction's text: " & Image (Read ("calc(1.25em + 1px)")));
    Assert (Image (Px (12.0)) = "12px", "a length's text");
+   Assert (Image (Read ("calc(5vmin + 1vmax)")) = "calc(5vmin + 1vmax)",
+           "viewport units' text: " & Image (Read ("calc(5vmin + 1vmax)")));
    Assert (Image (Read ("calc(1234567px + 1%)")) = "calc(1234567px + 1%)",
            "a large whole number: " & Image (Read ("calc(1234567px + 1%)")));
    Assert (Image (Read ("calc(1e7px + 1%)")) = "calc(1.00000E+07px + 1%)",
@@ -185,6 +192,9 @@ begin
 
    Section ("what the grammar refuses");
    Refused ("10px");
+   Refused ("calc(1svx)");
+   Refused ("calc(1s)");
+   Refused ("calc(1xvh)");
    Refused ("calc(10px+5px)");
    Refused ("calc(10px -5px)");
    Refused ("calc(10px * 5px)");

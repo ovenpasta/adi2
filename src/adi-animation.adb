@@ -268,6 +268,56 @@ package body Adi.Animation is
          Result.Font_Size := Lerp_Length (From.Font_Size, To.Font_Size, T);
       end if;
 
+      --  A field taken from currentcolor at the target computes to the
+      --  keyword there, so its value follows the color, moving or not.
+      --  At both ends, or where the field does not transition itself, it
+      --  is the color; transitioning from a colour of its own, it moves
+      --  toward the color as the color stands now. Only a field that is
+      --  the color stays named in Current_Colored: a value part way to it
+      --  is a colour of its own, which a transition interrupted here
+      --  starts from.
+      declare
+         Used : constant Color_Value := Used_Current_Color (Result);
+
+         function Own (F : Current_Color_Field) return Boolean is
+           (case F is
+               when CC_Background => P (Prop_Background_Color),
+               when CC_Border_Top | CC_Border_Right | CC_Border_Bottom
+                  | CC_Border_Left => P (Prop_Border_Color),
+               when CC_Outline    => False,
+               when CC_Shadow     => P (Prop_Box_Shadow));
+
+         function Tracks (F : Current_Color_Field) return Boolean is
+           (To.Current_Colored (F)
+            and then (From.Current_Colored (F) or else not Own (F)));
+
+         --  Field F, V as the lerp or the snap left it, From_V at From.
+         function Settled
+           (F : Current_Color_Field; From_V, V : Color_Value) return Color_Value
+         is (if not To.Current_Colored (F) then V
+             elsif Tracks (F) then Used
+             else Lerp_Color (From_V, Used, T));
+
+         From_Edges : constant Edge_Colors :=
+           Expand_Border_Color (From.Border_Color);
+         Edges      : Edge_Colors := Expand_Border_Color (Result.Border_Color);
+      begin
+         Result.Background_Color :=
+           Settled (CC_Background, From.Background_Color, Result.Background_Color);
+         Result.Outline_Color :=
+           Settled (CC_Outline, From.Outline_Color, Result.Outline_Color);
+         Result.Box_Shadow.Color :=
+           Settled (CC_Shadow, From.Box_Shadow.Color, Result.Box_Shadow.Color);
+         if (for some E in Edge => To.Current_Colored (Border_Field (E))) then
+            for E in Edge loop
+               Edges (E) := Settled (Border_Field (E), From_Edges (E), Edges (E));
+            end loop;
+            Result.Border_Color := (Kind => Per_Edge, Edges => Edges);
+         end if;
+         Result.Current_Colored :=
+           [for F in Current_Color_Field => Tracks (F)];
+      end;
+
       if T < 0.5 then
          for Prop in CSS_Property loop
             if Snaps_At_Midpoint (Prop) then

@@ -909,7 +909,14 @@ package body Adi.Widget is
                                         Part_Rules);
          end if;
 
-         Result := Intern (Resolve (Part_Rules));
+         --  currentcolor is the part's own color, which the rules fix, so
+         --  the key fixes its used value too.
+         declare
+            Resolved : Resolved_Style := Resolve (Part_Rules);
+         begin
+            Use_Current_Color (Resolved);
+            Result := Intern (Resolved);
+         end;
       end;
 
       --  Interning may have cleared the store, and with it every handle

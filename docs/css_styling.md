@@ -922,7 +922,7 @@ renders *over* `background-color`, so alpha gradients composite over a solid col
 |---------|-----------|---------------|
 | Direction keywords | `to top`, `to right`, `to bottom` (default), `to left`, `to top right`, `to bottom right`, `to bottom left`, `to top left` | — |
 | Angle units | `deg`, `rad`, `grad`, `turn` | — |
-| Stop colors | any `<color>` | `currentcolor` (black) |
+| Stop colors | any `<color>`; `currentcolor` is the `color` | — |
 | Stop positions | `<n>%`; omit for auto-distribution | `px`, `em`, other length units |
 | Max stops | 16 | — |
 | Color hints | not supported (`red, 30%, blue` midpoint syntax) | — |
@@ -1290,16 +1290,33 @@ does to the last bit, as CPython built on it does.
 Special keywords: `transparent`, `inherit` (the widget convention
 above), `currentcolor`.
 
-`currentcolor` is the value of the element's `color`. An HTML view
-resolves it as CSS Color 4 §6.4 says ([HTML view](html_view_spec.md),
-CSS and Cascade): `color: currentcolor` inherits, and a border, outline,
-background or shadow colour of `currentcolor` inherits as the keyword
-and draws in each element's own `color`.
-`fill` and `stroke` keep the keyword for the svg renderer. Widgets
-draw a border, outline, background or shadow colour of `currentcolor`
-black, and the initial `border-color` and `outline-color` are
-`currentcolor`, so a widget's border without a colour is black whatever
-its `color`.
+`currentcolor` is the value of the element's `color` (CSS Color 4
+§6.4). `color: currentcolor` is `inherit`, and a `background-color`,
+border colour, `outline-color`, `box-shadow` colour or gradient stop of
+`currentcolor` draws in the element's own `color`. The initial
+`border-color` and `outline-color` are `currentcolor`, so a border or
+outline without a colour takes the `color`.
+
+In a widget, the element is the part. A sub-part's `color: currentcolor`
+takes the main part's colour; the main part's takes the initial colour,
+as a widget inherits nothing from its parent. The initial colour is
+black (CSS's `CanvasText`), so a part with no `color` draws
+`currentcolor` black. The part's resolved style holds the colours
+`currentcolor` gave, so a state rule that changes `color` changes them
+with it. In a transition, a field taken from `currentcolor` at the
+target follows `color`, whether or not `color` transitions: taken from it
+at both ends, or not transitioning itself, it is the colour as it stands;
+transitioning from a colour of its own, it moves toward that colour as
+it stands each frame. A transition interrupted part way starts from the
+colour the field had reached. Gradient stops take the target's colour at
+once. `Adi.CSS_Styles.Use_Current_Color` is the step, and
+`Current_Colored` in the resolved style names the fields it filled; code
+that assigns one of them, or `color`, afterwards clears its entry.
+
+An HTML view applies the same step to each element's own `color`
+([HTML view](html_view_spec.md), CSS and Cascade), and a colour of
+`currentcolor` inherits as the keyword. `fill` and `stroke` keep the
+keyword for the svg renderer.
 
 ### Text
 

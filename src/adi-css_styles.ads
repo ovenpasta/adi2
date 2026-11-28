@@ -2329,7 +2329,9 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
 
    --  Each key Parent names that Child does not, where the property is
    --  in Inheritable_Properties, is taken from Parent. That table is
-   --  the whole statement of the policy.
+   --  the whole statement of the policy. A Child color of currentcolor
+   --  is `inherit` (CSS Color 4 §6.4), and takes Parent's where Parent
+   --  names one.
    function Inherit_From (Parent, Child : Rule_Slots) return Rule_Slots;
 
    --  The properties a rule set carries and the values under them.
@@ -2342,6 +2344,22 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    -------------------------------------------------
    -- Resolved style for rendering
    -------------------------------------------------
+
+   --  The colour fields of a resolved style that can hold currentcolor's
+   --  used value rather than a colour of their own.
+   type Current_Color_Field is
+     (CC_Background, CC_Border_Top, CC_Border_Right, CC_Border_Bottom,
+      CC_Border_Left, CC_Outline, CC_Shadow);
+
+   type Current_Color_Fields is array (Current_Color_Field) of Boolean
+     with Pack;
+
+   No_Current_Color_Fields : constant Current_Color_Fields :=
+     [others => False];
+
+   function Border_Field (E : Edge) return Current_Color_Field is
+     (Current_Color_Field'Val
+        (Current_Color_Field'Pos (CC_Border_Top) + Edge'Pos (E)));
 
    type Resolved_Style is record
       -- Colors
@@ -2359,6 +2377,12 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Outline_Width    : Length_Value := Default_Outline_Width;
       Outline_Color    : Color_Value := Default_Outline_Color;
       Outline_Style    : Outline_Style_Kind := Default_Outline_Style;
+
+      --  The fields Use_Current_Color took from currentcolor. It answers
+      --  for a field only while nothing has assigned the field, or the
+      --  color, since: whoever does clears the entry.
+      Current_Colored  : Current_Color_Fields := No_Current_Color_Fields;
+
       Outline_Offset   : Length_Value := Default_Outline_Offset;
 
       -- Spacing
@@ -2471,6 +2495,19 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
 
    function Resolve (S : Style_Rules) return Resolved_Style;
    function Resolve (L : Rule_Slots) return Resolved_Style;
+
+   --  The colour currentcolor names in Style: its color, or black, the
+   --  initial color (CSS's CanvasText), where it has none.
+   function Used_Current_Color (Style : Resolved_Style) return Color_Value;
+
+   --  currentcolor taken to its used value (CSS Color 4 §6.4): in
+   --  background-color, each border colour, outline-color, the
+   --  box-shadow colour and the stops of a background-image gradient, to
+   --  Used_Current_Color; in color, which inherits it, to the initial
+   --  color. Current_Colored names the fields that held the keyword, so
+   --  a transition on color carries them; an entry already set stays.
+   --  fill and stroke keep it.
+   procedure Use_Current_Color (Style : in out Resolved_Style);
 
    --  The fields one property owns, copied from Source into Target.
    procedure Copy_Property

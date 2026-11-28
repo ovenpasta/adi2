@@ -81,9 +81,8 @@ private package Adi.Widget.Html_View.Cascade is
    --  C, or Color where C is currentcolor: its used value.
    function Used_Color (C, Color : Color_Value) return Color_Value;
 
-   --  Style interned with currentcolor in background-color, the border
-   --  colours, outline-color and the box-shadow colour as Style's own
-   --  color: how an item's style is interned.
+   --  Style interned with currentcolor at its used value, as
+   --  Use_Current_Color takes it: how an item's style is interned.
    function Intern_Used (Style : Resolved_Style) return Resolved_Handle
      with No_Inline;
 

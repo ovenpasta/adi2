@@ -1125,7 +1125,9 @@ package body Adi.CSS_Styles is
          Z_Index           => Opt_Z_Index.Resolve (S.Z_Index),
 
          -- Animation
-         Transition       => Opt_Transition.Resolve (S.Transition)
+         Transition       => Opt_Transition.Resolve (S.Transition),
+
+         Current_Colored  => No_Current_Color_Fields
       );
    end Resolve;
 
@@ -1138,17 +1140,26 @@ package body Adi.CSS_Styles is
          when Prop_Color => Target.Color := Source.Color;
          when Prop_Background_Color =>
             Target.Background_Color := Source.Background_Color;
+            Target.Current_Colored (CC_Background) :=
+              Source.Current_Colored (CC_Background);
          when Prop_Background_Image =>
             Target.Background_Image := Source.Background_Image;
          when Prop_Border_Radius =>
             Target.Border_Radius := Source.Border_Radius;
          when Prop_Border_Width => Target.Border_Width := Source.Border_Width;
-         when Prop_Border_Color => Target.Border_Color := Source.Border_Color;
+         when Prop_Border_Color =>
+            Target.Border_Color := Source.Border_Color;
+            for E in Edge loop
+               Target.Current_Colored (Border_Field (E)) :=
+                 Source.Current_Colored (Border_Field (E));
+            end loop;
          when Prop_Border_Style => Target.Border_Style := Source.Border_Style;
          when Prop_Outline_Width =>
             Target.Outline_Width := Source.Outline_Width;
          when Prop_Outline_Color =>
             Target.Outline_Color := Source.Outline_Color;
+            Target.Current_Colored (CC_Outline) :=
+              Source.Current_Colored (CC_Outline);
          when Prop_Outline_Style =>
             Target.Outline_Style := Source.Outline_Style;
          when Prop_Outline_Offset =>
@@ -1204,7 +1215,10 @@ package body Adi.CSS_Styles is
          when Prop_Left => Target.Left := Source.Left;
          when Prop_Opacity => Target.Opacity := Source.Opacity;
          when Prop_Cursor => Target.Cursor := Source.Cursor;
-         when Prop_Box_Shadow => Target.Box_Shadow := Source.Box_Shadow;
+         when Prop_Box_Shadow =>
+            Target.Box_Shadow := Source.Box_Shadow;
+            Target.Current_Colored (CC_Shadow) :=
+              Source.Current_Colored (CC_Shadow);
          when Prop_Object_Fit => Target.Object_Fit := Source.Object_Fit;
          when Prop_Object_Position =>
             Target.Object_Position := Source.Object_Position;
@@ -3778,6 +3792,76 @@ package body Adi.CSS_Styles is
    function Resolve (L : Rule_Slots) return Resolved_Style is
      (Resolve (Rules_Of (L)));
 
+   function Is_Current (C : Color_Value) return Boolean is
+     (C.Kind = Named and then C.Name = Current_Color);
+
+   function Used_Current_Color (Style : Resolved_Style) return Color_Value is
+     (if Style.Color.Kind = Named
+        and then Style.Color.Name in Inherit | Current_Color
+      then C (Black)
+      else Style.Color);
+
+   procedure Use_Current_Color (Style : in out Resolved_Style) is
+      Used : Color_Value;
+   begin
+      if Is_Current (Style.Color) then
+         Style.Color := Default_Color;
+      end if;
+      Used := Used_Current_Color (Style);
+
+      if Is_Current (Style.Background_Color) then
+         Style.Background_Color := Used;
+         Style.Current_Colored (CC_Background) := True;
+      end if;
+      if Is_Current (Style.Outline_Color) then
+         Style.Outline_Color := Used;
+         Style.Current_Colored (CC_Outline) := True;
+      end if;
+      if Is_Current (Style.Box_Shadow.Color) then
+         Style.Box_Shadow.Color := Used;
+         Style.Current_Colored (CC_Shadow) := True;
+      end if;
+
+      case Style.Border_Color.Kind is
+         when Gap_Uniform =>
+            if Is_Current (Style.Border_Color.All_Edges) then
+               Style.Border_Color.All_Edges := Used;
+               for E in Edge loop
+                  Style.Current_Colored (Border_Field (E)) := True;
+               end loop;
+            end if;
+         when Per_Edge =>
+            for E in Edge loop
+               if Is_Current (Style.Border_Color.Edges (E)) then
+                  Style.Border_Color.Edges (E) := Used;
+                  Style.Current_Colored (Border_Field (E)) := True;
+               end if;
+            end loop;
+      end case;
+
+      --  A gradient is shared by pointer, so one with a stop changed is
+      --  interned as its own.
+      if Style.Background_Image.Kind = Linear_Gradient_Image
+        and then Style.Background_Image.Gradient /= null
+        and then (for some I in 1 .. Style.Background_Image.Gradient.Stop_Count =>
+                    Is_Current (Style.Background_Image.Gradient.Stops (I).Color))
+      then
+         declare
+            G     : Linear_Gradient_Value renames
+              Style.Background_Image.Gradient.all;
+            Stops : Gradient_Stop_Array := G.Stops;
+         begin
+            for I in 1 .. G.Stop_Count loop
+               if Is_Current (Stops (I).Color) then
+                  Stops (I).Color := Used;
+               end if;
+            end loop;
+            Style.Background_Image :=
+              Linear_Gradient (G.Angle, Stops, G.Stop_Count);
+         end;
+      end if;
+   end Use_Current_Color;
+
    ---------------------------------------------------------------------
    --  Filling a list one value at a time
    ---------------------------------------------------------------------
@@ -4004,6 +4088,14 @@ package body Adi.CSS_Styles is
             I := I + 1;
          elsif Precedes (Child.Items (J), Parent.Items (I)) then
             Take (Child.Items (J));
+            J := J + 1;
+         elsif Child.Items (J).Prop = Prop_Color
+           and then Child.Items (J).Op = Set_Value
+           and then Color_Of (Child.Items (J).Val) = C (Current_Color)
+         then
+            --  color: currentcolor is inherit.
+            Take (Parent.Items (I));
+            I := I + 1;
             J := J + 1;
          elsif Child.Items (J).Prop = Prop_Font_Weight
            and then Child.Items (J).Op = Set_Value

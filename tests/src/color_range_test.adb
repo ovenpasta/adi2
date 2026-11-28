@@ -1,6 +1,7 @@
 pragma Ada_2022;
 
 with Ada.Exceptions;
+with Adi.Animation;
 with Adi.CSS_Parser;
 with Adi.CSS_Styles;      use Adi.CSS_Styles;
 with Adi.Font;
@@ -21,7 +22,7 @@ with Test_Support;        use Test_Support;
 --  Colours as they paint, drawn with a software renderer: past their
 --  range, clamped (CSS Color 4 §4, §5), in a widget styled from parsed
 --  declarations or from Ada values and in a document; the Color 4
---  forms; and currentColor in a document.
+--  forms; and currentColor in a document and in a widget.
 
 procedure Color_Range_Test is
 
@@ -92,6 +93,29 @@ procedure Color_Range_Test is
                  & Ada.Exceptions.Exception_Message (E));
          return False;
    end Paint;
+
+   --  As Paint, through Update, which applies styles and transitions
+   --  to the items as a frame does.
+   function Paint_Frame (H : Widget_Handle; What : String) return Boolean is
+      Ctx    : Adi.Render.Render_Context;
+      Unused : Adi.SDL.C_bool;
+   begin
+      Clear;
+      Adi.Render.Create (Ctx, Renderer);
+      Set_Geometry (H, (X => 20.0, Y => 20.0, Width => 80.0, Height => 80.0));
+      Update (H);
+      Render_Tree (H, Ctx);
+      Unused := SDL_RenderPresent (Renderer);
+      Adi.Render.Destroy (Ctx);
+      return True;
+   exception
+      when E : others =>
+         Adi.Render.Destroy (Ctx);
+         Assert (False, What & ": drawing raised "
+                 & Ada.Exceptions.Exception_Name (E) & " "
+                 & Ada.Exceptions.Exception_Message (E));
+         return False;
+   end Paint_Frame;
 
    function Rules (Pairs : String) return Style_Rules is
       R     : Style_Rules := (others => <>);
@@ -319,6 +343,289 @@ procedure Color_Range_Test is
       end;
    end Test_Current_Color;
 
+   --  A box styled S, Hover over it on hover, Pressed over both when
+   --  pressed, Text over its text part.
+   function Styled_Box
+     (S       : Style_Rules;
+      Hover   : Style_Rules := (others => <>);
+      Text    : Style_Rules := (others => <>);
+      Pressed : Style_Rules := (others => <>)) return Box_Handle
+   is
+      Box : constant Box_Handle := Create_Handle;
+   begin
+      Set_Part_Styles
+        (+Box,
+         [Main_Part => (Style => From (S).On (When_State (State_Hovered), Hover)
+                                         .On (When_State (State_Pressed), Pressed).Build,
+                        Enabled => True),
+          Text_Part => (Style => From (Text).Build, Enabled => True),
+          others    => <>]);
+      return Box;
+   end Styled_Box;
+
+   function Main_Of (B : Box_Handle) return Resolved_Style is
+     (Get_Resolved_Part_Style (+B, Main_Part));
+
+   function Edge_Color (S : Resolved_Style; E : Edge) return Color_Value is
+     (case S.Border_Color.Kind is
+         when Gap_Uniform => S.Border_Color.All_Edges,
+         when Per_Edge    => S.Border_Color.Edges (E));
+
+   function Same (A, B : Color_Value) return Boolean is
+      AR, AG, AB, BR, BG, BB : Natural;
+      AA, BA : Float;
+   begin
+      Normalize_Color (A, AR, AG, AB, AA);
+      Normalize_Color (B, BR, BG, BB, BA);
+      return abs (AR - BR) <= 2 and then abs (AG - BG) <= 2
+        and then abs (AB - BB) <= 2 and then abs (AA - BA) < 0.01;
+   end Same;
+
+   --  currentColor in a widget is the part's own color (CSS Color 4 §6.4).
+   procedure Test_Widget_Current_Color is
+   begin
+      Section ("currentColor in a widget is the part's color");
+
+      if Paint (+Styled_Box (Rules ("color:rgb(0,0,255);border:8px solid")),
+                "widget border without a colour")
+      then
+         Assert (Near (Pixel (60, 23), (0, 0, 255)),
+                 "a widget border without a colour is the color:" & Image (Pixel (60, 23)));
+      end if;
+
+      if Paint (+Styled_Box (Rules ("color:lime;border:8px solid currentColor")),
+                "widget border: currentColor")
+      then
+         Assert (Near (Pixel (60, 23), (0, 255, 0)),
+                 "border: currentColor is the color:" & Image (Pixel (60, 23)));
+      end if;
+
+      if Paint (+Styled_Box (Rules ("color:rgb(0,128,0);background-color:currentColor")),
+                "widget background: currentColor")
+      then
+         Assert (Near (Pixel (60, 60), (0, 128, 0)),
+                 "background: currentColor is the color:" & Image (Pixel (60, 60)));
+      end if;
+
+      if Paint (+Styled_Box (Rules ("color:rgb(255,0,128);outline:4px solid")),
+                "widget outline without a colour")
+      then
+         Assert (Near (Pixel (60, 18), (255, 0, 128)),
+                 "an outline without a colour is the color:" & Image (Pixel (60, 18)));
+      end if;
+
+      if Paint (+Styled_Box (Rules ("color:rgb(255,128,0);box-shadow:0 0 0 6px currentColor")),
+                "widget box-shadow: currentColor")
+      then
+         Assert (Painted ((255, 128, 0)), "a box-shadow in currentColor is the color");
+      end if;
+
+      if Paint (+Styled_Box (Rules ("color:rgb(0,160,255);"
+                                    & "background-image:linear-gradient(currentColor,currentColor)")),
+                "widget gradient of currentColor")
+      then
+         Assert (Near (Pixel (60, 60), (0, 160, 255)),
+                 "gradient stops of currentColor are the color:" & Image (Pixel (60, 60)));
+      end if;
+
+      declare
+         S : constant Resolved_Style :=
+           Main_Of (Styled_Box (Rules ("border:2px solid;outline:1px solid")));
+      begin
+         Assert (Same (Edge_Color (S, Top), C (Black)) and then Same (S.Outline_Color, C (Black)),
+                 "with no color, a border and outline without a colour are black");
+         Assert (S.Current_Colored
+                   = Current_Color_Fields'[CC_Background | CC_Shadow => False,
+                                           others => True],
+                 "the resolved style names the fields taken from currentColor");
+      end;
+
+      declare
+         S : constant Resolved_Style :=
+           Main_Of (Styled_Box (Rules ("color:blue;border:2px solid;border-top-color:red")));
+      begin
+         Assert (Same (Edge_Color (S, Top), C (Red))
+                 and then Same (Edge_Color (S, Left), C (Blue)),
+                 "an edge with a colour keeps it, the others take the color");
+         Assert (not S.Current_Colored (CC_Border_Top)
+                 and then S.Current_Colored (CC_Border_Left),
+                 "only the edges in currentColor are named");
+      end;
+
+      --  color: currentColor is inherit; a widget's main part inherits
+      --  from nothing, so it is the initial color.
+      declare
+         S : constant Resolved_Style :=
+           Main_Of (Styled_Box (Rules ("color:currentColor;border:2px solid")));
+      begin
+         Assert (S.Color = Default_Color, "a main part's color: currentColor is the initial color");
+         Assert (Same (Edge_Color (S, Top), C (Black)), "and its border is black");
+      end;
+
+      Section ("currentColor in a widget follows state and part inheritance");
+      declare
+         B : constant Box_Handle :=
+           Styled_Box (Rules ("color:blue;border:2px solid;box-shadow:0 0 0 2px currentColor"),
+                       Hover => Rules ("color:red"));
+      begin
+         Assert (Same (Edge_Color (Main_Of (B), Top), C (Blue)), "the border is the color");
+         Set_Hovered (+B);
+         Assert (Same (Edge_Color (Main_Of (B), Top), C (Red))
+                 and then Same (Main_Of (B).Box_Shadow.Color, C (Red)),
+                 "a state changing color moves the border and shadow with it");
+         Set_Hovered (+B, False);
+         Assert (Same (Edge_Color (Main_Of (B), Top), C (Blue)), "and back");
+      end;
+
+      declare
+         B : constant Box_Handle :=
+           Styled_Box (Rules ("color:green"),
+                       Hover => Rules ("color:red"),
+                       Text  => Rules ("border:2px solid"));
+      begin
+         Assert (Same (Edge_Color (Get_Resolved_Part_Style (+B, Text_Part), Top), C (Green)),
+                 "a sub-part's border is the color it inherits");
+         Set_Hovered (+B);
+         Assert (Same (Edge_Color (Get_Resolved_Part_Style (+B, Text_Part), Top), C (Red)),
+                 "and follows the main part's state");
+      end;
+
+      declare
+         B : constant Box_Handle :=
+           Styled_Box (Rules ("color:green"),
+                       Text => Rules ("color:currentColor;outline:1px solid"));
+         T : constant Resolved_Style := Get_Resolved_Part_Style (+B, Text_Part);
+      begin
+         Assert (Same (T.Color, C (Green)) and then Same (T.Outline_Color, C (Green)),
+                 "a sub-part's color: currentColor inherits the main part's");
+      end;
+
+      declare
+         B : constant Box_Handle :=
+           Styled_Box (Rules ("color:green"),
+                       Text => Rules ("color:red;border:2px solid"));
+      begin
+         Assert (Same (Edge_Color (Get_Resolved_Part_Style (+B, Text_Part), Top), C (Red)),
+                 "a sub-part's own color is its border's");
+      end;
+   end Test_Widget_Current_Color;
+
+   procedure Test_Widget_Current_Color_Transition is
+      function Used (Pairs : String) return Resolved_Style is
+         S : Resolved_Style := Resolve (Rules (Pairs));
+      begin
+         Use_Current_Color (S);
+         return S;
+      end Used;
+   begin
+      Section ("currentColor in a widget moves with a transition on color");
+      declare
+         B : constant Box_Handle :=
+           Styled_Box (Rules ("color:rgb(255,0,0);border:8px solid;transition:color 1s linear"),
+                       Hover => Rules ("color:rgb(0,0,255)"));
+      begin
+         if Paint_Frame (+B, "transition start") then
+            Set_Hovered (+B);
+            if Paint_Frame (+B, "transition begun") then
+               Tick_Animations (+B, 0.5);
+               if Paint_Frame (+B, "transition halfway") then
+                  declare
+                     P : constant RGB_Pixel := Pixel (60, 23);
+                  begin
+                     Assert (P.R in 120 .. 135 and then P.G <= 2 and then P.B in 120 .. 135,
+                             "halfway, the border is halfway between the colors:" & Image (P));
+                  end;
+               end if;
+            end if;
+         end if;
+      end;
+
+      declare
+         From : constant Resolved_Style :=
+           Used ("color:red;border:2px solid green;transition:color 1s");
+         To   : constant Resolved_Style :=
+           Used ("color:blue;border:2px solid;transition:color 1s");
+         Mid  : constant Resolved_Style := Adi.Animation.Interpolate (From, To, 0.5);
+      begin
+         Assert (Same (Edge_Color (Mid, Top), Mid.Color),
+                 "a border taking currentColor, not transitioning itself, is the moving color");
+      end;
+
+      --  Toward the color as it moves, not toward the target's.
+      declare
+         From : constant Resolved_Style :=
+           Used ("color:red;border:2px solid green;transition:color 1s, border-color 1s");
+         To   : constant Resolved_Style :=
+           Used ("color:blue;border:2px solid;transition:color 1s, border-color 1s");
+         Mid  : constant Resolved_Style := Adi.Animation.Interpolate (From, To, 0.5);
+      begin
+         Assert (Same (Mid.Color, RGBA (128, 0, 128, 1.0))
+                 and then Same (Edge_Color (Mid, Top), RGBA (64, 64, 64, 1.0)),
+                 "a border transitioning itself moves from its colour to the moving color");
+         Assert (not Mid.Current_Colored (CC_Border_Top),
+                 "and, part way, is a colour of its own");
+         declare
+            Again : constant Resolved_Style :=
+              Adi.Animation.Interpolate
+                (Mid, Used ("color:lime;border:2px solid;transition:color 1s, border-color 1s"),
+                 0.0);
+         begin
+            Assert (Same (Edge_Color (Again, Top), Edge_Color (Mid, Top)),
+                    "a transition from there starts where the border stands");
+         end;
+      end;
+
+      --  Taken from currentcolor at both ends, the border is the color's
+      --  value: with color not transitioning it snaps with it.
+      declare
+         From : constant Resolved_Style :=
+           Used ("color:red;border:2px solid;transition:border-color 1s");
+         To   : constant Resolved_Style :=
+           Used ("color:blue;border:2px solid;transition:border-color 1s");
+         Mid  : constant Resolved_Style := Adi.Animation.Interpolate (From, To, 0.5);
+      begin
+         Assert (Same (Edge_Color (Mid, Top), C (Blue))
+                 and then Mid.Current_Colored (CC_Border_Top),
+                 "a border of currentcolor at both ends snaps with the color");
+      end;
+
+      --  Interrupted part way and sent to a third target, the border
+      --  carries on from where it stands.
+      declare
+         B : constant Box_Handle :=
+           Styled_Box (Rules ("color:rgb(255,0,0);border:8px solid rgb(0,128,0);"
+                              & "transition:color 1s linear, border-color 1s linear"),
+                       Hover   => Rules ("color:rgb(0,0,255);border-color:currentColor"),
+                       Pressed => Rules ("color:rgb(0,255,0)"));
+         function Near_4 (P, Want : RGB_Pixel) return Boolean is
+           (abs (P.R - Want.R) <= 4 and then abs (P.G - Want.G) <= 4
+            and then abs (P.B - Want.B) <= 4);
+      begin
+         if Paint_Frame (+B, "interrupted start") then
+            Set_Hovered (+B);
+            if Paint_Frame (+B, "interrupted begun") then
+               Tick_Animations (+B, 0.5);
+               if Paint_Frame (+B, "interrupted halfway") then
+                  Assert (Near_4 (Pixel (60, 23), (64, 64, 64)),
+                          "halfway, the border is halfway to the moving color:"
+                          & Image (Pixel (60, 23)));
+                  Set_Pressed (+B);
+                  if Paint_Frame (+B, "retargeted") then
+                     Assert (Near_4 (Pixel (60, 23), (64, 64, 64)),
+                             "retargeted, the border starts where it stood:"
+                             & Image (Pixel (60, 23)));
+                     Tick_Animations (+B, 1.5);
+                     if Paint_Frame (+B, "retargeted done") then
+                        Assert (Near (Pixel (60, 23), (0, 255, 0)),
+                                "and ends at the new color:" & Image (Pixel (60, 23)));
+                     end if;
+                  end if;
+               end if;
+            end if;
+         end if;
+      end;
+   end Test_Widget_Current_Color_Transition;
+
 begin
    Start_Suite ("Color Range Test");
 
@@ -344,6 +651,8 @@ begin
          Test_Document;
          Test_Document_Syntax;
          Test_Current_Color;
+         Test_Widget_Current_Color;
+         Test_Widget_Current_Color_Transition;
          SDL_DestroyRenderer (Renderer);
       end if;
       SDL_DestroySurface (Canvas);

@@ -80,7 +80,7 @@ procedure Style_Property_Table_Test is
       or else L.Z_Index           /= R.Z_Index);
 
    --  A style that differs from the default in every one of the 92
-   --  fields, so copying one property's fields out of it is a change
+   --  value fields, so copying one property's fields out of it is a change
    --  the test can see.
    Contrast : constant Resolved_Style :=
      (Color               => RGB (1, 2, 3),
@@ -93,6 +93,8 @@ procedure Style_Property_Table_Test is
       Outline_Width       => Px (5.0),
       Outline_Color       => RGB (10, 11, 12),
       Outline_Style       => Outline_Solid,
+      --  Its colours are its own, none taken from currentcolor.
+      Current_Colored     => No_Current_Color_Fields,
       Outline_Offset      => Px (6.0),
       Padding             => CSS_Box (Px (7.0)),
       Margin              => [others => Margin (Px (8.0))],

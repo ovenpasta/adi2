@@ -104,7 +104,8 @@ procedure CSS_Wide_Test is
                 and then R.Overflow_Y = Default_Overflow,
               "overflow: initial reaches both axes");
       Assert (R.Outline_Width = Default_Outline_Width
-                and then R.Outline_Color = Default_Outline_Color
+                and then R.Outline_Color = Used_Current_Color (R)
+                and then R.Current_Colored (CC_Outline)
                 and then R.Outline_Style = Default_Outline_Style,
               "and a shorthand every property it fills");
       Assert (R.Grid_Column_Tracks.Count = 0,

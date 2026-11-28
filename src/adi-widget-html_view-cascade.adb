@@ -1039,19 +1039,7 @@ package body Adi.Widget.Html_View.Cascade is
    function Intern_Used (Style : Resolved_Style) return Resolved_Handle is
       Result : Resolved_Style := Style;
    begin
-      Result.Background_Color := Used_Color (Style.Background_Color, Style.Color);
-      Result.Outline_Color := Used_Color (Style.Outline_Color, Style.Color);
-      Result.Box_Shadow.Color := Used_Color (Style.Box_Shadow.Color, Style.Color);
-      case Style.Border_Color.Kind is
-         when Gap_Uniform =>
-            Result.Border_Color.All_Edges :=
-              Used_Color (Style.Border_Color.All_Edges, Style.Color);
-         when Per_Edge =>
-            for E in Edge loop
-               Result.Border_Color.Edges (E) :=
-                 Used_Color (Style.Border_Color.Edges (E), Style.Color);
-            end loop;
-      end case;
+      Use_Current_Color (Result);
       return Intern (Result);
    end Intern_Used;
 

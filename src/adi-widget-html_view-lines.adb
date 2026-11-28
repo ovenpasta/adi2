@@ -1327,6 +1327,7 @@ package body Adi.Widget.Html_View.Lines is
                Clear : Resolved_Style := Ref (P.Style_Override).all;
             begin
                Clear.Background_Color := Default_Background;
+               Clear.Current_Colored (CC_Background) := False;
                P.Style_Override := Intern_Used (Clear);
             end;
          end if;
@@ -1402,6 +1403,9 @@ package body Adi.Widget.Html_View.Lines is
             begin
                Override.Background_Color := Default_Background;
                Override.Color := Used_Color (Style.Background_Color, Style.Color);
+               --  Style is used already, and a new color leaves no field
+               --  taken from it.
+               Override.Current_Colored := No_Current_Color_Fields;
                Override.Object_Fit := Fit_Fill;
                It.Has_Style_Override := True;
                It.Style_Override := Intern_Used (Override);

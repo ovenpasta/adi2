@@ -1981,7 +1981,9 @@ class TestSideLonghandCascade(unittest.TestCase):
         self.assertIn(
             "Border_Style (Border_Style (Dashed, Solid, Solid, Solid))", ada
         )
-        self.assertIn("Border_Color (Border_Color (RGB (1, 2, 3)))", ada)
+        #  The side shorthand resets the colour it omits, on its edge.
+        self.assertIn("Clear (Prop_Border_Color, Top)", ada)
+        self.assertIn("Border_Color (Right, RGB (1, 2, 3))", ada)
 
 
 class TestAutoMargins(unittest.TestCase):
@@ -3984,6 +3986,54 @@ class TestSVGPainting(unittest.TestCase):
             #  All inherit, so unset is inherit, which Adi has no value for.
             self.assertFalse(validate_property_value(name, "unset"), name)
             self.assertFalse(validate_property_value(name, "inherit"), name)
+
+
+class TestUnitsAndWidths(unittest.TestCase):
+    """Absolute units, <line-width> keywords, shorthand resets and the
+    sizing keywords, as Adi.CSS_Parser reads them (css_parser_test's
+    Test_Units_And_Widths)."""
+
+    def _gen(self, props: dict[str, str]) -> str:
+        return "\n".join(generate_style_chain_ada(props))
+
+    def test_absolute_units(self):
+        self.assertEqual(parse_length("1in"), ParsedLength(96.0, "Px"))
+        self.assertEqual(parse_length("12pt").amount, 16.0)
+        self.assertEqual(parse_length("1pc").amount, 16.0)
+        self.assertAlmostEqual(parse_length("2.54cm").amount, 96.0, places=4)
+        self.assertAlmostEqual(parse_length("4Q").amount, 3.7795276, places=5)
+        self.assertIsNone(parse_length("1pz"))
+        ada = self._gen({"width": "calc(1in + 6pt)"})
+        self.assertIn("Width (Size (Px (104.0)))", ada)
+
+    def test_line_width_keywords(self):
+        ada = self._gen({"border-width": "thin medium thick 2px"})
+        self.assertIn("Px (1.0), Px (3.0), Px (5.0), Px (2.0)", ada)
+        self.assertIn("Outline_Width (Px (1.0))", self._gen({"outline": "thin dotted"}))
+        self.assertTrue(validate_property_value("border-top-width", "thick"))
+        self.assertTrue(validate_property_value("border", "medium solid"))
+        self.assertFalse(validate_property_value("padding", "thin"))
+
+    def test_border_resets_what_it_omits(self):
+        ada = self._gen({"border": "dashed"})
+        self.assertIn("Clear (Prop_Border_Width)", ada)
+        self.assertIn("Clear (Prop_Border_Color)", ada)
+        self.assertIn("Border_Style (Border_Style (Dashed))", ada)
+
+    def test_outline_resets_what_it_omits(self):
+        ada = self._gen({"outline": "dashed"})
+        self.assertIn("Clear (Prop_Outline_Width)", ada)
+        self.assertIn("Clear (Prop_Outline_Color)", ada)
+
+    def test_sizing_keywords(self):
+        self.assertIn("Max_Width (Auto_Size)", self._gen({"max-width": "none"}))
+        self.assertIn("Min_Height (Auto_Size)", self._gen({"min-height": "auto"}))
+        self.assertIn("Max_Height (Fit_Content_Size)",
+                      self._gen({"max-height": "fit-content"}))
+        self.assertFalse(validate_property_value("max-width", "auto"))
+        self.assertFalse(validate_property_value("min-width", "none"))
+        self.assertFalse(validate_property_value("width", "none"))
+        self.assertNotIn("Max_Width", self._gen({"max-width": "auto"}))
 
 
 if __name__ == "__main__":

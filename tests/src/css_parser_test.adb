@@ -123,7 +123,7 @@ procedure Css_Parser_Test is
       ".vunits { width: 28svh; height: 3dvw; min-width: 5vmin; max-width: 6lvmax; "
       & "top: 2vi; bottom: 4svb; left: calc(100dvh - 1svmin); right: 7vmax; }" & ASCII.LF &
       ".vbad { width: 9px; width: 28sv; height: 9px; height: 3xvh; }" & ASCII.LF &
-      ".pixunit { padding: 3pix; border-width: 1pix; " &
+      ".pixunit { padding: 3pix; border-width: 1pix; border-style: solid; " &
       "grid-template-columns: 40pix 1fr; }" & ASCII.LF &
        ".listprobe { list-style: url(app://marker.svg) square outside; }" & ASCII.LF &
        ".listprobe2 { list-style: ""-> ""; }" & ASCII.LF &
@@ -187,6 +187,7 @@ procedure Css_Parser_Test is
        ".basisauto { flex-basis: auto; }" & ASCII.LF &
        ".basiscontent { flex-basis: content; }" & ASCII.LF &
        ".borderlong { border-top-width: 2px; border-left-color: red; border-bottom-style: dotted; border-top-left-radius: 9px; }" & ASCII.LF &
+       ".borderlongw { border-style: solid; border-top-width: 2px; }" & ASCII.LF &
        ".borderside { border: 1px solid #333; border-top: 2px dashed red; }" & ASCII.LF &
        ".borderorder1 { border: 1px solid #333; border-left-width: 4px; }" & ASCII.LF &
        ".borderorder2 { border-left-width: 4px; border: 1px solid #333; }" & ASCII.LF &
@@ -1907,12 +1908,27 @@ procedure Css_Parser_Test is
       BorderSide_Main : constant Resolved_Style :=
         Compute_Resolved (BorderSide_Styles (Main_Part).Style, No_States, No_States);
    begin
+      --  An edge of style none computes to 0 whatever its width, one
+      --  with a style and no width to medium.
       Test_Support.Assert (BorderLong_Main.Border_Width.Kind = Per_Edge
-              and then BorderLong_Main.Border_Width.Edges (Top).Amount = 2.0
+              and then BorderLong_Main.Border_Width.Edges (Top).Amount = 0.0
               and then BorderLong_Main.Border_Width.Edges (Right).Amount = 0.0
-              and then BorderLong_Main.Border_Width.Edges (Bottom).Amount = 0.0
+              and then BorderLong_Main.Border_Width.Edges (Bottom).Amount = 3.0
               and then BorderLong_Main.Border_Width.Edges (Left).Amount = 0.0,
-              "border-*-width longhands should set only the target edge");
+              "a border width computes to 0 at style none, medium with a style");
+      declare
+         W : constant Resolved_Style :=
+           Compute_Resolved
+             (Adi.CSS_Parser.Styles_For_Class (Sheet, "borderlongw") (Main_Part).Style,
+              No_States, No_States);
+      begin
+         Test_Support.Assert (W.Border_Width.Kind = Per_Edge
+                 and then W.Border_Width.Edges (Top).Amount = 2.0
+                 and then W.Border_Width.Edges (Right).Amount = 3.0
+                 and then W.Border_Width.Edges (Bottom).Amount = 3.0
+                 and then W.Border_Width.Edges (Left).Amount = 3.0,
+                 "border-*-width longhands should set only the target edge");
+      end;
       Test_Support.Assert (BorderLong_Main.Border_Style.Kind = Per_Edge
               and then BorderLong_Main.Border_Style.Edges (Bottom) = Dotted
               and then BorderLong_Main.Border_Style.Edges (Top) = None_Style,
@@ -2009,7 +2025,8 @@ procedure Css_Parser_Test is
       V1           : constant String :=
         ".reloadable { background-color: rgb(10, 20, 30); }" & ASCII.LF;
       V2           : constant String :=
-        ".reloadable { background-color: rgb(40, 50, 60); border-width: 3px; }" & ASCII.LF;
+        ".reloadable { background-color: rgb(40, 50, 60); border-width: 3px; border-style: solid; }"
+        & ASCII.LF;
    begin
       Write_Text_File (Css_Path, V1);
       Adi.CSS_Parser.Load_File (Reload_Sheet, Css_Path, Reload_OK);
@@ -2789,6 +2806,158 @@ procedure Css_Parser_Test is
    end Test_Color_Clamp;
 
    --  The CSS Color 4 forms, and what is not one.
+   --  Absolute units, <line-width> keywords, the initial medium border
+   --  and outline width, shorthands resetting what they omit, the
+   --  sizing keywords, and what a document's sheet refuses.
+   procedure Test_Units_And_Widths is
+      Units_CSS : constant String :=
+        ".abs { padding: 1in 2.54cm 25.4mm 4q; font-size: 12pt;"
+        & " margin-top: 1pc; width: calc(1in + 6pt); }"
+        & ".lw { border-width: thin medium thick 2px; border-style: solid; }"
+        & ".bsolid { border: solid; }"
+        & ".breset { border: 2px solid red; border: dashed; }"
+        & ".bside { border-style: solid; border-top: thick dotted; border-left: 1px solid; }"
+        & ".ostyle { outline-style: solid; }"
+        & ".othin { outline: thin dotted; }"
+        & ".onone { outline-width: 4px; }"
+        & ".oreset { outline: 2px solid red; outline: dashed; }"
+        & ".maxnone { max-width: 50px; max-width: none; max-height: none; }"
+        & ".maxauto { max-width: 50px; max-width: auto; }"
+        & ".minnone { min-width: 7px; min-width: none; min-height: auto; }"
+        & ".unitless { width: 200; padding: -3px; }";
+      U_Sheet : Adi.CSS_Parser.Stylesheet;
+      U_OK    : Boolean;
+
+      function R (Class : String) return Resolved_Style is
+        (Compute_Resolved
+           (Adi.CSS_Parser.Styles_For_Class (U_Sheet, Class) (Main_Part).Style,
+            No_States, No_States));
+
+      function Px_Is (L : Length_Value; V : Float) return Boolean is
+        (L.Unit = Px and then Nearly_Equal (L.Amount, V, 0.001));
+
+      function Edges (W : Border_Width_Value) return Edge_Lengths is
+        (case W.Kind is
+            when Gap_Uniform => [others => W.All_Edges],
+            when Per_Edge    => W.Edges);
+
+      function Doc (Name, Value : String; Quirks : Boolean := False) return Style_Rules
+        renames Adi.CSS_Parser.Declaration_Rules;
+   begin
+      Put_Line ("Test: units and widths");
+      Adi.CSS_Parser.Load_String (U_Sheet, Units_CSS, U_OK);
+      Test_Support.Assert (U_OK, "the units sheet loads");
+
+      declare
+         A : constant Resolved_Style := R ("abs");
+      begin
+         Test_Support.Assert
+           (A.Padding.Kind = Per_Side
+              and then Px_Is (A.Padding.Sides (Top), 96.0)
+              and then Px_Is (A.Padding.Sides (Right), 96.0)
+              and then Px_Is (A.Padding.Sides (Bottom), 96.0)
+              and then Px_Is (A.Padding.Sides (Left), 3.77953),
+            "in, cm, mm and Q are px at 96 to the inch");
+         Test_Support.Assert (Px_Is (A.Font_Size, 16.0), "12pt is 16px");
+         Test_Support.Assert
+           (A.Margin (Top).Kind = Fixed and then Px_Is (A.Margin (Top).Length, 16.0),
+            "1pc is 16px");
+         Test_Support.Assert
+           (A.Width.Kind = Fixed
+              and then Nearly_Equal
+                (Adi.CSS_Calc.Plain_Amount (A.Width.Size), 104.0, 0.01),
+            "an absolute unit in calc() is px");
+      end;
+
+      declare
+         W : constant Edge_Lengths := Edges (R ("lw").Border_Width);
+      begin
+         Test_Support.Assert
+           (Px_Is (W (Top), 1.0) and then Px_Is (W (Right), 3.0)
+              and then Px_Is (W (Bottom), 5.0) and then Px_Is (W (Left), 2.0),
+            "thin, medium and thick are 1, 3 and 5px");
+      end;
+      Test_Support.Assert
+        ((for all L of Edges (R ("bsolid").Border_Width) => Px_Is (L, 3.0)),
+         "border: solid is medium wide");
+      declare
+         B : constant Resolved_Style := R ("breset");
+      begin
+         Test_Support.Assert
+           ((for all L of Edges (B.Border_Width) => Px_Is (L, 3.0))
+              and then B.Border_Color.Kind = Gap_Uniform
+              and then B.Border_Color.All_Edges = Default_Border_Color,
+            "border resets the width and colour it omits");
+      end;
+      declare
+         W : constant Edge_Lengths := Edges (R ("bside").Border_Width);
+      begin
+         Test_Support.Assert
+           (Px_Is (W (Top), 5.0) and then Px_Is (W (Left), 1.0)
+              and then Px_Is (W (Right), 3.0) and then Px_Is (W (Bottom), 3.0),
+            "a border side shorthand takes its edge alone");
+      end;
+      Test_Support.Assert (Px_Is (R ("ostyle").Outline_Width, 3.0),
+                           "an outline with a style and no width is medium");
+      Test_Support.Assert
+        (Px_Is (R ("othin").Outline_Width, 1.0) and then R ("othin").Outline_Style = Outline_Dotted,
+         "outline: thin dotted");
+      Test_Support.Assert (Px_Is (R ("onone").Outline_Width, 0.0),
+                           "an outline of style none computes to 0 wide");
+      Test_Support.Assert
+        (Px_Is (R ("oreset").Outline_Width, 3.0)
+           and then R ("oreset").Outline_Color = Default_Outline_Color,
+         "outline resets the width and colour it omits");
+
+      Test_Support.Assert
+        (R ("maxnone").Max_Width.Kind = Auto and then R ("maxnone").Max_Height.Kind = Auto,
+         "max-width: none is no maximum");
+      Test_Support.Assert
+        (R ("maxauto").Max_Width.Kind = Fixed and then Px_Is (R ("maxauto").Max_Width.Size, 50.0),
+         "max-width: auto is invalid");
+      Test_Support.Assert
+        (R ("minnone").Min_Width.Kind = Fixed and then R ("minnone").Min_Height.Kind = Auto,
+         "min-width: none is invalid, min-height: auto is not");
+      Test_Support.Assert
+        (R ("unitless").Width.Kind = Fixed and then Px_Is (R ("unitless").Width.Size, 200.0)
+           and then R ("unitless").Padding.Kind = Gap_Uniform
+           and then Px_Is (R ("unitless").Padding.All_Sides, -3.0),
+         "a widget sheet reads a number as px and keeps a negative padding");
+
+      Test_Support.Assert
+        (not Opt_Size.Is_Specified (Doc ("width", "200").Width)
+           and then Opt_Size.Is_Set (Doc ("width", "0").Width)
+           and then Opt_Size.Is_Set (Doc ("width", "200px").Width),
+         "a document refuses a number other than 0 for a length");
+      Test_Support.Assert
+        (Opt_Size.Is_Set (Doc ("width", "200", Quirks => True).Width)
+           and then Opt_Length.Is_Set (Doc ("border-top-width", "2", Quirks => True).Border_Width (Top))
+           and then Opt_Length.Is_Set (Doc ("padding-left", "2", Quirks => True).Padding (Left)),
+         "in quirks mode a number is px in the properties appendix C names");
+      Test_Support.Assert
+        (not Opt_Length.Is_Specified (Doc ("border", "2 solid", Quirks => True).Border_Width (Top))
+           and then not Opt_Length.Is_Specified
+             (Doc ("padding-inline-start", "2", Quirks => True).Padding (Left))
+           and then not Opt_Size.Is_Specified (Doc ("width", "calc(2 * 3)", Quirks => True).Width),
+         "but not in their shorthands, the logical sides or calc()");
+      Test_Support.Assert
+        (not Opt_Length.Is_Specified (Doc ("padding-top", "-1px").Padding (Top))
+           and then not Opt_Size.Is_Specified (Doc ("width", "-1px").Width)
+           and then not Opt_Font_Size.Is_Specified (Doc ("font-size", "-2px").Font_Size)
+           and then not Opt_Line_Height.Is_Specified (Doc ("line-height", "-2").Line_Height),
+         "a document refuses a negative size, padding, font size or line height");
+      Test_Support.Assert
+        (Opt_Margin.Is_Set (Doc ("margin-top", "-1px").Margin (Top))
+           and then Opt_Size.Is_Set (Doc ("width", "calc(10px - 20px)").Width)
+           and then Opt_Stroke_Width.Is_Set (Doc ("stroke-width", "2").Stroke_Width),
+         "but takes a negative margin, a calc() and a stroke width's number");
+      Test_Support.Assert
+        (not Opt_Box_Shadow.Is_Specified (Doc ("box-shadow", "1px 1px -2px red").Box_Shadow)
+           and then Opt_Box_Shadow.Is_Set (Doc ("box-shadow", "-1px -1px 2px red").Box_Shadow)
+           and then not Opt_Mask_Size.Is_Specified (Doc ("mask-size", "-1px").Mask_Size),
+         "a document refuses a negative shadow blur and mask size, not offsets");
+   end Test_Units_And_Widths;
+
    procedure Test_Color_Syntax is
       Taken : Boolean;
       Col   : Color_Value;
@@ -4108,7 +4277,7 @@ procedure Css_Parser_Test is
       Wide_CSS : constant String :=
         ".base { color: red; padding: 9px; padding-top: 3px;"
         & " font-size: 21px; display: flex; opacity: 0.25;"
-        & " border-width: 7px; border-radius: 5px;"
+        & " border-width: 7px; border-style: solid; border-radius: 5px;"
         & " grid-template-columns: 1fr 2fr 3fr;"
         & " overflow: hidden; gap: 11px; margin: 8px;"
         & " list-style: disc inside; outline: 2px solid red;"
@@ -4207,9 +4376,9 @@ procedure Css_Parser_Test is
               and then Nearly_Equal (Float (Pad.Left), 9.0),
             "padding-top: initial leaves the other edges to the cascade");
          Test_Support.Assert
-           (Nearly_Equal (Float (BW.Top), 0.0)
+           (Nearly_Equal (Float (BW.Top), 3.0)
               and then Nearly_Equal (Float (BW.Left), 7.0),
-            "border-top-width: initial clears its edge alone");
+            "border-top-width: initial is medium on its edge alone");
          Test_Support.Assert
            (Nearly_Equal (Rad.Top_Left, 0.0)
               and then Nearly_Equal (Rad.Bottom_Right, 5.0),
@@ -4655,6 +4824,7 @@ begin
    Test_Gradients;
    Test_Color_Clamp;
    Test_Color_Syntax;
+   Test_Units_And_Widths;
 
    Test_Support.Finish;
 end Css_Parser_Test;

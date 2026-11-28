@@ -50,7 +50,7 @@ package body Adi.Widget.Html_View.Customs is
       Position : constant Declaration_Rule_Maps.Cursor := Self.Declaration_Cache.Find (Key);
    begin
       if not Fits then
-         return Adi.CSS_Parser.Declaration_Rules (Name, "unset");
+         return Adi.CSS_Parser.Declaration_Rules (Name, "unset", Self.Mode = Quirks);
       elsif Declaration_Rule_Maps.Has_Element (Position) then
          return Declaration_Rule_Maps.Element (Position);
       end if;
@@ -59,7 +59,8 @@ package body Adi.Widget.Html_View.Customs is
          --  Adi does not read is not always one CSS calls invalid.
          Settles : constant Boolean := Ada.Strings.Fixed.Index (Lower (Text), "var(") = 0;
          Rules   : constant Style_Rules :=
-           Adi.CSS_Parser.Declaration_Rules (Name, (if Settles then Text else "unset"));
+           Adi.CSS_Parser.Declaration_Rules
+             (Name, (if Settles then Text else "unset"), Self.Mode = Quirks);
       begin
          --  All forgotten once Max_Declarations, or keys of
          --  Max_Declaration_Bytes, would be kept.

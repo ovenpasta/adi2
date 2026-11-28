@@ -885,6 +885,7 @@ begin
          Adi.CSS_Source.Class_Entry
            ("row",
             Main_Styles ((Border_Width => Set (Border_Width (Px (3.0))),
+                          Border_Style => Set (Border_Style (Solid)),
                           others       => <>))));
       Adi.CSS_Source.Set_Mode (Styled, Adi.CSS_Source.Static_Mode, Ok);
       Assert (Ok, "static mode");

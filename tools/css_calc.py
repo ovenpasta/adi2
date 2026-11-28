@@ -32,6 +32,31 @@ def viewport_unit(name: str) -> Optional[str]:
     base = name[1:] if len(name) > 2 and name[0] in "sld" else name
     return {"vw": "vw", "vi": "vw", "vh": "vh", "vb": "vh",
             "vmin": "vmin", "vmax": "vmax"}.get(base)
+
+
+#  Adi.CSS_Calc.Absolute_Unit: the px one of each absolute unit holds
+#  (CSS Values 4 6.2), as an Ada Float holds it.
+_ABSOLUTE_UNITS = {"in": 96.0, "cm": 96.0 / 2.54, "mm": 96.0 / 25.4,
+                   "q": 96.0 / 101.6, "pt": 96.0 / 72.0, "pc": 16.0}
+
+
+def absolute_unit(name: str) -> Optional[float]:
+    """The px one of the absolute unit name holds, rounded as an Ada
+    Float, or None for any other name."""
+    per = _ABSOLUTE_UNITS.get(name)
+    return None if per is None else f32(per)
+
+
+def absolute_px(value: float, name: str) -> Optional[float]:
+    """value of the absolute unit name in px, as Ada's Float product
+    gives it; None for another unit, or where no Float holds it."""
+    per = absolute_unit(name)
+    if per is None:
+        return None
+    px = f32(f32(value) * per)
+    return px if math.isfinite(px) else None
+
+
 _FUNCTIONS = ("calc(", "min(", "max(", "clamp(")
 _SPACE = " \t\n\r\f"
 
@@ -130,6 +155,12 @@ def parse_math(text: str, number: bool = False):
                         "unit": "dip" if unit == "dp" else unit}
         if not at_end() and "a" <= ch() <= "z":
             name = re.match(r"[a-z]+", rest).group(0)
+            if absolute_unit(name) is not None:
+                px = absolute_px(value, name)
+                if px is None:
+                    raise _Refused()
+                state["p"] += len(name)
+                return {"kind": "leaf", "length": True, "value": px, "unit": "px"}
             unit = viewport_unit(name)
             if unit is None:
                 raise _Refused()

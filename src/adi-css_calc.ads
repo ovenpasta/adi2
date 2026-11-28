@@ -89,6 +89,11 @@ package Adi.CSS_Calc is
    --  horizontal, so vi is vw and vb vh. False for any other name.
    function Viewport_Unit (Name : String; Unit : out CSS_Unit) return Boolean;
 
+   --  Name, a lower-case unit, as an absolute length (CSS Values 4 6.2):
+   --  the px one of it holds, 1in being 96px, 2.54cm, 25.4mm, 101.6q,
+   --  72pt and 6pc. False for any other name.
+   function Absolute_Unit (Name : String; Px_Per_Unit : out Float) return Boolean;
+
    --  Text, the whole value, as Parse reads it, when it is a number
    --  rather than a length: its value. False otherwise, and for a result
    --  or a step no Float holds. A division by zero counts as zero.

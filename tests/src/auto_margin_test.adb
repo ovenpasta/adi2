@@ -144,7 +144,7 @@ procedure Auto_Margin_Test is
 
       CSS : constant String :=
         ".p { padding: 8px; padding: auto; }" & ASCII.LF &
-        ".q { border-width: 3px; border-width: auto; }" & ASCII.LF &
+        ".q { border-style: solid; border-width: 2px; border-width: auto; }" & ASCII.LF &
         ".r { padding-left: auto; padding-top: 2px; }" & ASCII.LF;
 
       function Resolved (Class : String) return Resolved_Style is
@@ -182,7 +182,7 @@ procedure Auto_Margin_Test is
       declare
          E : constant Edge_Lengths := Bw_Edges (Resolved ("q").Border_Width);
       begin
-         Assert ((for all Side in Edge => E (Side) = Px (3.0)),
+         Assert ((for all Side in Edge => E (Side) = Px (2.0)),
                  "border-width: auto is dropped, leaving the earlier width");
       end;
 
@@ -565,7 +565,7 @@ procedure Auto_Margin_Test is
                  "and `padding: auto` beside it contributed nothing");
          Assert (B (Left) = Px (6.0),
                  "the id's valid border-width longhand applies");
-         Assert (B (Top) = Px (0.0),
+         Assert (B (Top) = Medium_Width,
                  "and `border-width: auto` beside it contributed nothing");
       end Expect_Invalid_Dropped;
 

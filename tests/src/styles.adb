@@ -144,6 +144,7 @@ procedure Styles is
         Padding          => Set (CSS_Box (Dip (12), Dip (24))),
         Border_Radius    => Set (Radius (Dip (6))),
         Border_Width     => Set (Border_Width (Dip (0))),
+        Border_Style     => Set (Border_Style (Solid)),
         Border_Color     => Set (Border_Color (C (Blue))),
         others           => <>
      ))
@@ -181,6 +182,7 @@ procedure Styles is
      Create
      .Base ((Background_Color => Set_Bg (C (White)),
              Border_Width => Set (Border_Width (Dip (1))),
+             Border_Style => Set (Border_Style (Solid)),
              Border_Color => Set (Border_Color (C (Light_Gray))),
              others => <>))
      .On (When_State (State_Hovered) and When_Not (State_Disabled),

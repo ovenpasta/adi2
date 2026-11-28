@@ -133,6 +133,7 @@ package Auto_Margin_Styles is
      Style_Of
         .Padding (Top, Px (3.0))
         .Border_Width (Left, Px (6.0))
+        .Border_Style (Border_Style (Solid))
      .Build;
 
    --  Part styles bundle for id 'bad'

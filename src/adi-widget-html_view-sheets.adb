@@ -118,7 +118,7 @@ package body Adi.Widget.Html_View.Sheets is
       --  read of it is no fault to log.
       Adi.CSS_Parser.Load_Rules
         (Self.CSS_Sheet, Adi.CSS_Media.Apply (Combined, View), Success,
-         Report => False);
+         Report => False, Quirks => Self.Mode = Quirks);
       Self.Sheet_Rules.Clear;
       Self.Dynamic_Rules := False;
       Self.Has_Pseudo_Rules := False;
@@ -144,7 +144,7 @@ package body Adi.Widget.Html_View.Sheets is
                   Adi.CSS_Parser.Load_Rules
                     (Default_Sheet,
                      Adi.CSS_Media.Apply (To_String (Self.Default_Closed), View),
-                     Default_Ok, Report => False);
+                     Default_Ok, Report => False, Quirks => Self.Mode = Quirks);
                   Self.Default_Count := Adi.CSS_Parser.Written_Count (Default_Sheet);
                   Self.Default_Answers := To_Unbounded_String (Answers);
                   Self.Default_Counted := True;

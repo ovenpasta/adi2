@@ -418,9 +418,14 @@ package body Adi.CSS_Styles is
       return CSS_Box (S (Top), S (Right), S (Bottom), S (Left));
    end To_Box;
 
-   function To_Border_Width (O : Opt_Edge_Lengths) return Border_Width_Value is
+   function To_Border_Width
+     (O : Opt_Edge_Lengths; Styles : Opt_Edge_Styles) return Border_Width_Value
+   is
       S : constant Edge_Lengths :=
-        [for E in Edge => Opt_Length.Resolve (O (E))];
+        [for E in Edge =>
+           (if Opt_Edge_Style.Resolve (Styles (E)) in None_Style | Hidden then Zero_Length
+            elsif Opt_Length.Is_Set (O (E)) then O (E).Value
+            else Medium_Width)];
    begin
       if S (Top) = S (Right) and then S (Right) = S (Bottom)
         and then S (Bottom) = S (Left)
@@ -1003,12 +1008,15 @@ package body Adi.CSS_Styles is
 
          -- Border
          Border_Radius    => To_Border_Radius (S.Border_Radius),
-         Border_Width     => To_Border_Width (S.Border_Width),
+         Border_Width     => To_Border_Width (S.Border_Width, S.Border_Style),
          Border_Color     => To_Border_Color (S.Border_Color),
          Border_Style     => To_Border_Style (S.Border_Style),
 
          -- Outline
-         Outline_Width    => Opt_Outline_Width.Resolve (S.Outline_Width),
+         Outline_Width    =>
+           (if Opt_Outline_Style.Resolve (S.Outline_Style) = Outline_None
+            then Default_Outline_Width
+            else Opt_Outline_Width.Resolve (S.Outline_Width)),
          Outline_Color    => Opt_Outline_Color.Resolve (S.Outline_Color),
          Outline_Style    => Opt_Outline_Style.Resolve (S.Outline_Style),
          Outline_Offset   => Opt_Outline_Offset.Resolve (S.Outline_Offset),

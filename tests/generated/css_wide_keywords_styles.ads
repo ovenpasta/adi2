@@ -44,6 +44,7 @@ package CSS_Wide_Keywords_Styles is
         .Padding (CSS_Box (Px (3.0), Px (9.0), Px (9.0), Px (9.0)))
         .Margin (CSS_Box (Px (8.0), Px (8.0), Px (8.0), Px (8.0)))
         .Border_Width (Border_Width (Px (7.0)))
+        .Border_Style (Border_Style (Solid))
         .Radius (Radius (Px (5.0)))
         .List_Style_Type (List_Style_Type_Value'(Kind => List_Style_Disc))
         .List_Style_Position (List_Inside)

@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from typing import Optional, Union
 from enum import Enum
 
-from css_calc import is_math_function, to_ada as calc_to_ada, viewport_unit
+from css_calc import absolute_px, is_math_function, to_ada as calc_to_ada, viewport_unit
 import css_color
 from css_spec import (
     HTML_ONLY_PROPERTIES,
@@ -683,6 +683,9 @@ def parse_length(value: str) -> Optional[ParsedLength]:
     if not math.isfinite(amount):
         return None
     unit_str = match.group(2) or "px"
+    px = absolute_px(amount, unit_str)
+    if px is not None:
+        return ParsedLength(px, "Px")
     if unit_str not in ("pix", "px", "em", "rem", "%", "dip", "dp", "ex", "ch"):
         unit_str = viewport_unit(unit_str)
         if unit_str is None:
@@ -1699,6 +1702,54 @@ def parse_selector(selector_str: str) -> Optional[ParsedSelector]:
     return selector
 
 
+#  The <line-width> keywords (CSS Backgrounds 3 4.3), as
+#  Adi.CSS_Styles.Thin_Width, Medium_Width and Thick_Width hold them.
+LINE_WIDTH_KEYWORDS = {"thin": 1.0, "medium": 3.0, "thick": 5.0}
+
+
+def parse_line_width(value: str) -> Optional[ParsedLength]:
+    """A <line-width>: a length, or thin, medium or thick, as
+    Adi.CSS_Parser's Parse_Line_Width reads it."""
+    low = value.strip().lower()
+    if low in LINE_WIDTH_KEYWORDS:
+        return ParsedLength(LINE_WIDTH_KEYWORDS[low], "Px")
+    return parse_length(value)
+
+
+def parse_line_width_values(value: str) -> Optional[list[ParsedLength]]:
+    """1-4 <line-width>s, for border-width."""
+    parts = split_css_whitespace_tokens(value)
+    widths = [parse_line_width(p) for p in parts]
+    if not 1 <= len(widths) <= 4 or any(w is None for w in widths):
+        return None
+    return widths
+
+
+#  The sizing properties' values (CSS Sizing 3 3.1-3.3), as
+#  Adi.CSS_Parser's Parse_Size_Value reads them: auto is a preferred or
+#  minimum size, none a maximum one, both held as Auto_Size.
+SIZE_VALIDATORS = {"size": "preferred", "min-size": "minimum", "max-size": "maximum"}
+SIZE_KEYWORDS = {
+    "min-content": "Min_Content_Size",
+    "max-content": "Max_Content_Size",
+    "fit-content": "Fit_Content_Size",
+}
+
+
+def size_ada(value: str, kind: str) -> Optional[str]:
+    """The Size_Value a sizing property's value names, as Ada; None
+    where the property refuses it."""
+    low = value.strip().lower()
+    if low == ("none" if kind == "maximum" else "auto"):
+        return "Auto_Size"
+    if low in SIZE_KEYWORDS:
+        return SIZE_KEYWORDS[low]
+    length = parse_length(value)
+    if length is None:
+        return None
+    return f"Size ({generate_length_ada(length)})"
+
+
 def parse_box_values(value: str) -> Optional[list[ParsedLength]]:
     """Parse 1-4 length values for padding (no auto allowed)."""
     parts = split_css_whitespace_tokens(value)
@@ -2501,7 +2552,7 @@ def parse_border_shorthand_components(
             style = BORDER_STYLE_MAP[low]
             continue
 
-        parsed_width = parse_length(tok)
+        parsed_width = parse_line_width(tok)
         if parsed_width is not None:
             width = parsed_width
             continue
@@ -2670,7 +2721,7 @@ def _validate_border_or_outline_shorthand(
         if token.lower() in style_map:
             any_valid = True
             continue
-        if parse_length(token) is not None:
+        if parse_line_width(token) is not None:
             any_valid = True
             continue
         if parse_color(token) is not None:
@@ -2854,6 +2905,10 @@ def validate_property_value(property_name: str, value: str) -> bool:
         return low == "auto" or parse_length(value) is not None
     if validator == "inset-1-4":
         return parse_inset_shorthand(value) is not None
+    if validator == "line-width":
+        return parse_line_width(value) is not None
+    if validator == "line-width-1-4":
+        return parse_line_width_values(value) is not None
     if validator == "box-1-4-length":
         lengths = parse_box_values(value)
         return lengths is not None and 1 <= len(lengths) <= 4
@@ -2873,10 +2928,8 @@ def validate_property_value(property_name: str, value: str) -> bool:
         return low in BORDER_STYLE_MAP
     if validator == "border-shorthand":
         return _validate_border_or_outline_shorthand(value, BORDER_STYLE_MAP)
-    if validator == "width":
-        return low in {"auto", "min-content", "max-content", "fit-content"} or parse_length(value) is not None
-    if validator == "height":
-        return low == "auto" or parse_length(value) is not None
+    if validator in SIZE_VALIDATORS:
+        return size_ada(value, SIZE_VALIDATORS[validator]) is not None
     if validator == "font-family":
         return _validate_font_family(value)
     if validator == "font-weight":
@@ -4023,6 +4076,16 @@ def assert_property_spec_consistency() -> None:
         raise RuntimeError("CSS spec mismatch: " + "; ".join(errors))
 
 
+SIZE_SETTERS = {
+    "width": ("Width", "preferred"),
+    "height": ("Height", "preferred"),
+    "min-width": ("Min_Width", "minimum"),
+    "max-width": ("Max_Width", "maximum"),
+    "min-height": ("Min_Height", "minimum"),
+    "max-height": ("Max_Height", "maximum"),
+}
+
+
 def generate_style_chain_ada(properties: dict[str, str]) -> list[str]:
     """The composer steps one CSS rule block spells.
 
@@ -4248,12 +4311,12 @@ def generate_style_chain_ada(properties: dict[str, str]) -> list[str]:
         
         # Border width
         elif prop == "border-width":
-            lengths = parse_box_values(value)
+            lengths = parse_line_width_values(value)
             if lengths:
                 border_width_sides = box_lengths_to_four(lengths)
 
         elif prop in ("border-top-width", "border-right-width", "border-bottom-width", "border-left-width"):
-            length = parse_length(value)
+            length = parse_line_width(value)
             if length:
                 side_name = prop[len("border-") : -len("-width")]
                 ensure_border_width_sides()[edge_index[side_name]] = length
@@ -4283,14 +4346,22 @@ def generate_style_chain_ada(properties: dict[str, str]) -> list[str]:
                 ensure_border_style_sides()[edge_index[side_name]] = BORDER_STYLE_MAP[low]
         
         # Border (shorthand)
+        #  A longhand the shorthand omits is reset to its initial value
+        #  (CSS Backgrounds 3 4.4), as Adi.CSS_Parser does.
         elif prop == "border":
             width, style, color = parse_border_shorthand_components(value)
             if width is not None:
                 border_width_sides = [width, width, width, width]
+            else:
+                border_width_sides = clear_sides(border_width_sides, None)
             if style is not None:
                 border_style_sides = [style, style, style, style]
+            else:
+                border_style_sides = clear_sides(border_style_sides, None)
             if color is not None:
                 border_color_sides = [color, color, color, color]
+            else:
+                border_color_sides = clear_sides(border_color_sides, None)
 
         elif prop in ("border-top", "border-right", "border-bottom", "border-left"):
             width, style, color = parse_border_shorthand_components(value)
@@ -4298,10 +4369,16 @@ def generate_style_chain_ada(properties: dict[str, str]) -> list[str]:
             idx = edge_index[side_name]
             if width is not None:
                 ensure_border_width_sides()[idx] = width
+            else:
+                border_width_sides = clear_sides(border_width_sides, idx)
             if style is not None:
                 ensure_border_style_sides()[idx] = style
+            else:
+                border_style_sides = clear_sides(border_style_sides, idx)
             if color is not None:
                 ensure_border_color_sides()[idx] = color
+            else:
+                border_color_sides = clear_sides(border_color_sides, idx)
         
         # Border radius
         elif prop == "border-radius":
@@ -4320,51 +4397,13 @@ def generate_style_chain_ada(properties: dict[str, str]) -> list[str]:
                 corner_name = prop[len("border-") : -len("-radius")]
                 ensure_border_radius_corners()[corner_index[corner_name]] = length
         
-        # Width
-        elif prop == "width":
-            if value.lower() == "auto":
-                ada_field = "Width (Auto_Size)"
-            elif value.lower() == "min-content":
-                ada_field = "Width (Min_Content_Size)"
-            elif value.lower() == "max-content":
-                ada_field = "Width (Max_Content_Size)"
-            elif value.lower() == "fit-content":
-                ada_field = "Width (Fit_Content_Size)"
-            else:
-                length = parse_length(value)
-                if length:
-                    ada_field = f"Width (Size ({generate_length_ada(length)}))"
-        
-        # Height
-        elif prop == "height":
-            if value.lower() == "auto":
-                ada_field = "Height (Auto_Size)"
-            else:
-                length = parse_length(value)
-                if length:
-                    ada_field = f"Height (Size ({generate_length_ada(length)}))"
-        
-        # Min/Max width/height
-        elif prop == "min-width":
-            length = parse_length(value)
-            if length:
-                ada_field = f"Min_Width (Size ({generate_length_ada(length)}))"
-        
-        elif prop == "max-width":
-            length = parse_length(value)
-            if length:
-                ada_field = f"Max_Width (Size ({generate_length_ada(length)}))"
-        
-        elif prop == "min-height":
-            length = parse_length(value)
-            if length:
-                ada_field = f"Min_Height (Size ({generate_length_ada(length)}))"
-        
-        elif prop == "max-height":
-            length = parse_length(value)
-            if length:
-                ada_field = f"Max_Height (Size ({generate_length_ada(length)}))"
-        
+        # Sizes
+        elif prop in SIZE_SETTERS:
+            setter, kind = SIZE_SETTERS[prop]
+            size = size_ada(value, kind)
+            if size:
+                ada_field = f"{setter} ({size})"
+
         # Font family
         elif prop == "font-family":
             name = value.strip()
@@ -4897,7 +4936,7 @@ def generate_style_chain_ada(properties: dict[str, str]) -> list[str]:
 
         # Outline
         elif prop == "outline-width":
-            length = parse_length(value)
+            length = parse_line_width(value)
             if length:
                 ada_field = f"Outline_Width ({generate_length_ada(length)})"
 
@@ -4915,19 +4954,27 @@ def generate_style_chain_ada(properties: dict[str, str]) -> list[str]:
             if length:
                 ada_field = f"Outline_Offset ({generate_length_ada(length)})"
 
+        #  An omitted longhand is reset to its initial value.
         elif prop == "outline":
             parts = split_css_whitespace_tokens(value)
+            named = set()
             for part in parts:
                 if part.lower() in OUTLINE_STYLE_MAP:
                     fields.append(f"Outline_Style ({OUTLINE_STYLE_MAP[part.lower()]})")
+                    named.add("Style")
                     continue
                 color = parse_color(part)
                 if color:
                     fields.append(f"Outline_Color ({generate_color_ada(color)})")
+                    named.add("Color")
                     continue
-                length = parse_length(part)
+                length = parse_line_width(part)
                 if length:
                     fields.append(f"Outline_Width ({generate_length_ada(length)})")
+                    named.add("Width")
+            for longhand in ("Style", "Width", "Color"):
+                if longhand not in named:
+                    fields.append(f"Clear (Prop_Outline_{longhand})")
             continue  # Skip adding ada_field since we handled it
 
         # Transition

@@ -46,6 +46,7 @@ box {
 #bad {
   padding: auto;
   padding-top: 3px;
+  border-style: solid;
   border-width: auto;
   border-left-width: 6px;
 }

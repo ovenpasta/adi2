@@ -63,6 +63,7 @@ begin
           Main_Styles ((
             Background_Color => Set_Bg (RGB (140, 150, 160)),
             Border_Width     => Set (Border_Width (Px (3.0))),
+            Border_Style     => Set (Border_Style (Solid)),
             others           => <>)))
       ];
    begin
@@ -142,6 +143,7 @@ begin
           Main_Styles ((
             Padding      => Set (CSS_Box (Px (6.0))),
             Border_Width => Set (Border_Width (Px (1.0))),
+            Border_Style => Set (Border_Style (Solid)),
             others       => <>))),
         Adi.CSS_Source.Tag_Entry (
           "li",
@@ -178,11 +180,11 @@ begin
       Css_V1   : constant String :=
         "button { background-color: rgb(40, 50, 60); opacity: 0.25; }" & ASCII.LF &
         ".primary { background-color: rgb(90, 100, 110); padding: 6px; }" & ASCII.LF &
-        "#submit { background-color: rgb(140, 150, 160); border-width: 3px; }" & ASCII.LF;
+        "#submit { background-color: rgb(140, 150, 160); border-width: 3px; border-style: solid; }" & ASCII.LF;
       Css_V2   : constant String :=
         "button { background-color: rgb(10, 20, 30); opacity: 0.33; }" & ASCII.LF &
         ".primary { background-color: rgb(70, 80, 90); padding: 9px; }" & ASCII.LF &
-        "#submit { background-color: rgb(200, 210, 220); border-width: 5px; }" & ASCII.LF;
+        "#submit { background-color: rgb(200, 210, 220); border-width: 5px; border-style: solid; }" & ASCII.LF;
    begin
       Write_Text_File (Css_Path, Css_V1);
       Adi.CSS_Source.Add_Dynamic_File (Source, Css_Path, OK);
@@ -240,7 +242,7 @@ begin
         ".base { background-color: rgb(40, 50, 60); padding: 6px; }"
         & ASCII.LF &
         ".accent { background-color: rgb(90, 100, 110); "
-        & "border-width: 3px; }" & ASCII.LF &
+        & "border-width: 3px; border-style: solid; }" & ASCII.LF &
         "#submit { margin: 4px; }" & ASCII.LF;
    begin
       Adi.CSS_Source.Add_Dynamic_String (Source, Css, OK);
@@ -299,6 +301,7 @@ begin
           Main_Styles ((
             Background_Color => Set_Bg (RGB (100, 110, 120)),
             Border_Width     => Set (Border_Width (Px (2.0))),
+            Border_Style     => Set (Border_Style (Solid)),
             others           => <>)))
       ];
    begin
@@ -366,6 +369,7 @@ begin
           Main_Styles ((
             Background_Color => Set_Bg (RGB (20, 20, 20)),
             Border_Width     => Set (Border_Width (Px (1.0))),
+            Border_Style     => Set (Border_Style (Solid)),
             others           => <>))),
         Adi.CSS_Source.Class_Entry (
           "layer3",
@@ -401,7 +405,7 @@ begin
 
       Css : constant String :=
         ".base { background-color: rgb(10, 20, 30); padding: 5px; }" & ASCII.LF &
-        ".accent { background-color: rgb(100, 110, 120); border-width: 3px; }" & ASCII.LF;
+        ".accent { background-color: rgb(100, 110, 120); border-width: 3px; border-style: solid; }" & ASCII.LF;
    begin
       Adi.CSS_Source.Add_Dynamic_String (Source, Css, OK);
       Assert (OK, "Bind_Class dynamic Add_Dynamic_String should succeed");
@@ -433,10 +437,10 @@ begin
       Css_Path : constant String := Adi.OS.Temp_Path ("adi_css_multiclass_test.css");
       Css_V1   : constant String :=
         ".base { background-color: rgb(10, 20, 30); padding: 4px; }" & ASCII.LF &
-        ".accent { background-color: rgb(100, 110, 120); border-width: 2px; }" & ASCII.LF;
+        ".accent { background-color: rgb(100, 110, 120); border-width: 2px; border-style: solid; }" & ASCII.LF;
       Css_V2   : constant String :=
         ".base { background-color: rgb(50, 60, 70); padding: 8px; }" & ASCII.LF &
-        ".accent { background-color: rgb(200, 210, 220); border-width: 5px; }" & ASCII.LF;
+        ".accent { background-color: rgb(200, 210, 220); border-width: 5px; border-style: solid; }" & ASCII.LF;
    begin
       Write_Text_File (Css_Path, Css_V1);
       Adi.CSS_Source.Add_Dynamic_File (Source, Css_Path, OK);
@@ -489,6 +493,7 @@ begin
           Main_Styles ((
             Background_Color => Set_Bg (RGB (44, 55, 66)),
             Border_Width     => Set (Border_Width (Px (4.0))),
+            Border_Style     => Set (Border_Style (Solid)),
             others           => <>))));
       Adi.CSS_Source.Set_Mode (Source, Adi.CSS_Source.Static_Mode, OK);
       Assert (OK, "Add_Static_Entry Set_Mode static should succeed");
@@ -546,6 +551,7 @@ begin
       B : constant Part_Style_Array := Main_Styles ((
         Background_Color => Set_Bg (RGB (4, 5, 6)),
         Border_Width     => Set (Border_Width (Px (7.0))),
+        Border_Style     => Set (Border_Style (Solid)),
         others           => <>));
       M : constant Part_Style_Array := Adi.CSS_Source.Merge_Part_Styles (A, B);
    begin

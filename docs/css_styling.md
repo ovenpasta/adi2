@@ -421,12 +421,12 @@ the value introspection reads back.
 
 | Property | Values | Example |
 |----------|--------|---------|
-| `width` | length, `auto`, `fit-content` | `width: 200px;` |
-| `height` | length, `auto`, `fit-content` | `height: 40px;` |
-| `min-width` | length | `min-width: 100px;` |
-| `max-width` | length | `max-width: 50%;` |
-| `min-height` | length | `min-height: 24px;` |
-| `max-height` | length | `max-height: 240px;` |
+| `width` | length, `auto`, `min-content`, `max-content`, `fit-content` | `width: 200px;` |
+| `height` | as `width` | `height: 40px;` |
+| `min-width` | as `width` | `min-width: 100px;` |
+| `max-width` | length, `none`, `min-content`, `max-content`, `fit-content` | `max-width: 50%;` |
+| `min-height` | as `width` | `min-height: 24px;` |
+| `max-height` | as `max-width` | `max-height: 240px;` |
 | `padding` | 1–4 lengths | `padding: 12px 24px;` |
 | `padding-top/right/bottom/left` | length | `padding-left: 16px;` |
 | `margin` | 1–4 lengths or `auto` | `margin: 0 auto;` |
@@ -437,7 +437,10 @@ The logical sides are the physical ones of a left-to-right box: `inline-start` i
 | `margin-top/right/bottom/left` | length or `auto` | `margin-left: auto;` |
 
 `auto` is a margin value only. `padding: auto` and `border-width: auto` are
-invalid and both pipelines drop them.
+invalid and both pipelines drop them. `none` is a maximum size only, and
+`auto` is no maximum: `max-width: auto` and `width: none` are dropped
+(CSS Sizing 3 3.1-3.3). `min-content`, `max-content` and `fit-content`
+are read and laid out as `auto`.
 
 Writing these groups as Ada rules: the whole-group forms name every side,
 an aggregate names the sides it lists and leaves the rest to the cascade.
@@ -483,8 +486,8 @@ A flex container whose own main size is still being decided — the question a p
 |----------|--------|---------|
 | `border` | shorthand (width style color) | `border: 1px solid #ccc;` |
 | `border-top/right/bottom/left` | side shorthand (width/style/color in any order) | `border-top: 2px dashed red;` |
-| `border-width` | 1–4 lengths | `border-width: 1px;` |
-| `border-top/right/bottom/left-width` | length | `border-left-width: 4px;` |
+| `border-width` | 1–4 line widths | `border-width: 1px;` |
+| `border-top/right/bottom/left-width` | line width: length, `thin`, `medium`, `thick` | `border-left-width: 4px;` |
 | `border-color` | color value | `border-color: rgb(200,200,200);` |
 | `border-top/right/bottom/left-color` | color value | `border-left-color: red;` |
 | `border-style` | `none`, `solid`, `dashed`, `dotted`, `double`, `groove`, `ridge`, `inset`, `outset`, `hidden` | `border-style: solid;` |
@@ -492,7 +495,8 @@ A flex container whose own main size is still being decided — the question a p
 | `border-radius` | 1–4 lengths | `border-radius: 8px;` |
 | `border-top-left/top-right/bottom-right/bottom-left-radius` | single length/percent | `border-top-left-radius: 10px;` |
 
-Runtime (`Adi.CSS_Parser`) and compile-time (`css_to_ada.py`) both support `border` shorthand and side/corner longhands with standard declaration order semantics (later declarations win).
+Runtime (`Adi.CSS_Parser`) and compile-time (`css_to_ada.py`) both support `border` shorthand and side/corner longhands with standard declaration order semantics (later declarations win). A border shorthand resets the longhands it omits to their initial values: `border: dashed` takes the width to `medium` and the colour to `currentcolor` (CSS Backgrounds 3 §4.4).
+`thin`, `medium` and `thick` are 1, 3 and 5px. The initial width is `medium`, and an edge whose style is `none` or `hidden` computes to width 0 whatever width it was given (§4.3): `border: solid` is 3px wide, and `border-width: 2px` alone takes no room and draws nothing. A widget style that sets a width wants a style beside it.
 On a rounded box, a side's inner corner is the outer radius less that side's width, as in CSS, and a corner changes colour at its midpoint. A side of width 0 or style `none`/`hidden` is not drawn and gives its corners to the sides beside it. A radius past half the box's shorter side draws as that half.
 For asymmetric corners, prefer `border-radius` shorthand when possible (for example, top-only rounding: `border-radius: 8px 8px 0px 0px;`) and use corner longhands only for targeted overrides.
 A corner longhand takes one length.
@@ -819,12 +823,13 @@ Outline is drawn outside the border box without affecting layout — ideal for f
 | Property | Values | Example |
 |----------|--------|---------|
 | `outline` | shorthand (width style color) | `outline: 2px solid rgb(208, 188, 255);` |
-| `outline-width` | length | `outline-width: 3px;` |
+| `outline-width` | line width: length, `thin`, `medium`, `thick` | `outline-width: 3px;` |
 | `outline-style` | `none`, `solid`, `dashed`, `dotted` | `outline-style: solid;` |
 | `outline-color` | color value | `outline-color: rgb(100, 200, 50);` |
 | `outline-offset` | length | `outline-offset: 2px;` |
 
 Unlike `border`, outline does not shift surrounding content and respects `border-radius` for rounded widgets.
+The initial width is `medium`, 3px, and an outline of style `none` computes to width 0 (CSS UI 4 §4.2); the shorthand resets what it omits.
 
 ### Visual Effects
 
@@ -1041,6 +1046,18 @@ Duration formats: `100ms`, `0.3s`.
 | `vi` / `vb` | `vw` / `vh`: Adi writes horizontally |
 | `svw`, `lvw`, `dvw`, `svh`, … | The small, large and dynamic viewport forms of each unit above (CSS Values 4 6.1.2): the viewport itself, which no UI chrome resizes |
 | `ex` / `ch` | Half an `em`, the fallback browsers use without the font's metrics |
+| `in`, `cm`, `mm`, `Q`, `pt`, `pc` | Absolute lengths read as `px` at 96 to the inch (CSS Values 4 6.2): `1in` = `2.54cm` = `25.4mm` = `101.6Q` = `72pt` = `6pc` = `96px`; in `calc()` too |
+
+A widget sheet reads a number without a unit as `px` and keeps a
+negative length wherever it is given. A document's sheet follows CSS: a
+number other than 0 is no length, and a negative padding, size, border or
+outline width, radius, gap, flex basis, font size, line height, mask size
+or box-shadow blur drops the declaration. In a quirks-mode document a number is a `px` length in
+the properties CSS Values 4 appendix C names (the four border widths and
+`border-width`, `top`/`right`/`bottom`/`left`, `font-size`,
+`vertical-align`, the sizes, and the physical margins and paddings with
+their shorthands), not inside `calc()` and not in other shorthands. The
+SVG stroke lengths take a number in any sheet.
 
 A number, a length's included, is a CSS `<number>`: an optional sign,
 digits with an optional fraction or a fraction alone (`.5`), and an

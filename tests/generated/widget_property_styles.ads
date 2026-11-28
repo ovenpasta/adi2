@@ -34,6 +34,7 @@ package Widget_Property_Styles is
         .Background (RGB (20, 20, 20))
         .Padding (CSS_Box (Px (4.0), Px (4.0), Px (4.0), Px (4.0)))
         .Border_Width (Border_Width (Px (1.0)))
+        .Border_Style (Border_Style (Solid))
      --  [severity="ok"]
      .On (When_Property (Test_Properties.Severity.Value (Test_Properties.Ok)))
         .Background (RGB (0, 128, 0))
@@ -57,6 +58,7 @@ package Widget_Property_Styles is
      --  :not([severity="critical"])
      .On (When_Not_Property (Test_Properties.Severity.Value (Test_Properties.Critical)))
         .Outline_Width (Px (2.0))
+        .Outline_Style (Outline_Solid)
      --  :not([link])
      .On (When_Not_Property_Set (Test_Properties.Link.Id))
         .Margin (CSS_Box (Px (7.0), Px (7.0), Px (7.0), Px (7.0)))

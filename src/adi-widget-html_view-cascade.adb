@@ -205,7 +205,8 @@ package body Adi.Widget.Html_View.Cascade is
       begin
          Append (Sheet, Key);
          Append (Sheet, " }");
-         Adi.CSS_Parser.Load_Rules (Tmp, To_String (Sheet), Ok, Report => False);
+         Adi.CSS_Parser.Load_Rules
+           (Tmp, To_String (Sheet), Ok, Report => False, Quirks => Self.Mode = Quirks);
       end;
 
       if Ok then

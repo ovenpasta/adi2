@@ -467,6 +467,27 @@ package body Adi.CSS_Calc is
       return True;
    end Viewport_Unit;
 
+   function Absolute_Unit (Name : String; Px_Per_Unit : out Float) return Boolean is
+   begin
+      if Name = "in" then
+         Px_Per_Unit := 96.0;
+      elsif Name = "cm" then
+         Px_Per_Unit := 96.0 / 2.54;
+      elsif Name = "mm" then
+         Px_Per_Unit := 96.0 / 25.4;
+      elsif Name = "q" then
+         Px_Per_Unit := 96.0 / 101.6;
+      elsif Name = "pt" then
+         Px_Per_Unit := 96.0 / 72.0;
+      elsif Name = "pc" then
+         Px_Per_Unit := 16.0;
+      else
+         Px_Per_Unit := 1.0;
+         return False;
+      end if;
+      return True;
+   end Absolute_Unit;
+
    --  Text read into E, as Parse reads it; False when Parse refuses it
    --  before building a length.
    function Read
@@ -600,11 +621,22 @@ package body Adi.CSS_Calc is
             declare
                Q : Positive := P;
                U : CSS_Unit;
+               Per : Float;
             begin
                while Q <= S'Last and then S (Q) in 'a' .. 'z' loop
                   Q := Q + 1;
                end loop;
-               if not Viewport_Unit (S (P .. Q - 1), U) then
+               if Absolute_Unit (S (P .. Q - 1), Per) then
+                  P := Q;
+                  declare
+                     Amount : constant Float := Value * Per;
+                  begin
+                     if not Amount'Valid then
+                        raise Refused;
+                     end if;
+                     return +Px (Amount);
+                  end;
+               elsif not Viewport_Unit (S (P .. Q - 1), U) then
                   raise Refused;
                end if;
                P := Q;

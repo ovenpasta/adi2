@@ -61,8 +61,11 @@ package Adi.CSS_Parser is
      (Index_Type => Positive, Element_Type => Declaration);
 
    --  Name: Value as a document's rule reads it; a declaration it drops
-   --  is no rule.
-   function Declaration_Rules (Name, Value : String) return Adi.CSS_Styles.Style_Rules;
+   --  is no rule. Quirks reads it for a quirks-mode document, as
+   --  Load_Rules does.
+   function Declaration_Rules
+     (Name, Value : String;
+      Quirks      : Boolean := False) return Adi.CSS_Styles.Style_Rules;
 
    --  Whether a document's rule keeps Name: Value: a custom property;
    --  a property in the parser's table with a value naming a var()
@@ -224,10 +227,17 @@ package Adi.CSS_Parser is
    --  Report False keeps what the sheet drops out of the log, for CSS
    --  written for browsers rather than for Adi; the counts in Testing
    --  are kept either way.
+   --
+   --  A Rule_Sheet is a document's: a number other than 0 is a length
+   --  in none of its properties, and a negative length is refused where
+   --  the property's grammar has none. Quirks reads the sheet of a
+   --  quirks-mode document, where a number is a px length in the
+   --  properties CSS Values 4 appendix C names.
    procedure Load_Rules (Sheet       : in out Rule_Sheet;
                          CSS_Content : String;
                          Success     : out Boolean;
-                         Report      : Boolean := True);
+                         Report      : Boolean := True;
+                         Quirks      : Boolean := False);
 
    function Has (Sheet : Rule_Sheet;
                  Kind  : Selector_Kind;

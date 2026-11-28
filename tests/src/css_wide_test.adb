@@ -120,9 +120,9 @@ procedure CSS_Wide_Test is
       Assert (Nearly (Float (Mar.Left), 0.0)
                 and then Nearly (Float (Mar.Right), 8.0),
               "margin-left: initial clears its side alone");
-      Assert (Nearly (Float (BW.Top), 0.0)
+      Assert (Nearly (Float (BW.Top), 3.0)
                 and then Nearly (Float (BW.Left), 7.0),
-              "border-top-width: initial clears its edge alone");
+              "border-top-width: initial is medium on its edge alone");
       Assert (Nearly (Rad.Top_Left, 0.0)
                 and then Nearly (Rad.Bottom_Right, 5.0),
               "border-top-left-radius: initial clears its corner alone");

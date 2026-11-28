@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<style>
+  div { margin: 4px 0px; }
+  .pt { font-size: 9pt; }
+  .abs { width: 1in; height: 0.5cm; padding: 2mm 1pc; background-color: #ddd; }
+  .widths { border-style: solid; border-width: thin medium thick 2px; }
+  .medium { border: solid red; }
+  .reset { border: 7px solid; border: dashed; }
+  .side { border-top: thick double; }
+  .cap { max-width: 120px; }
+  .cap.free { max-width: none; }
+  .badmax { max-width: 120px; max-width: auto; }
+  .num { width: 150; padding: -4px; height: -2px; }
+</style>
+<div class="pt">Nine-point text, twelve px.</div>
+<div class="abs">1in by 0.5cm</div>
+<div class="widths">Thin, medium, thick and 2px edges.</div>
+<div class="medium">border: solid red is medium, 3px.</div>
+<div class="reset">border: dashed resets the 7px width to medium.</div>
+<div class="side">A thick top border.</div>
+<div class="cap free">max-width: none lets this text run the whole width of the view.</div>
+<div class="badmax">max-width: auto is invalid: capped at 120px.</div>
+<div class="num">A number width and negative padding and height are dropped.</div>

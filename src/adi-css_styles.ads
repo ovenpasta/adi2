@@ -423,6 +423,15 @@ package Adi.CSS_Styles is
    function Border_Width (Top, Right, Bottom, Left : Length_Value) return Border_Width_Value is
       ((Kind => Per_Edge, Edges => [Top, Right, Bottom, Left]));
 
+   --  The <line-width> keywords (CSS Backgrounds 3 4.3). Medium is the
+   --  initial border and outline width; an edge whose style is none or
+   --  hidden, or an outline whose style is none, computes to 0 whatever
+   --  its width (To_Border_Width, Resolve).
+   Thin_Width   : constant Length_Value := Px (1);
+   Medium_Width : constant Length_Value := Px (3);
+   Thick_Width  : constant Length_Value := Px (5);
+
+   --  What an edge of style none computes to.
    Default_Border_Width : constant Border_Width_Value := Border_Width (Zero_Length);
 
    -- Border Color
@@ -465,6 +474,8 @@ package Adi.CSS_Styles is
 
    type Outline_Style_Kind is (Outline_None, Outline_Solid, Outline_Dashed, Outline_Dotted);
 
+   --  What an outline of style none computes to; Opt_Outline_Width's
+   --  initial value is Medium_Width.
    Default_Outline_Width  : constant Length_Value := Zero_Length;
    Default_Outline_Color  : constant Color_Value := C (Current_Color);
    Default_Outline_Style  : constant Outline_Style_Kind := Outline_None;
@@ -1521,7 +1532,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
      package Opt_Text_Wrap_Mode  is new Optional_Values (Text_Wrap_Mode_Value, Default_Text_Wrap_Mode);
     package Opt_Transition      is new Optional_Values (Transition_Spec, Default_Transition);
 
-   package Opt_Outline_Width  is new Optional_Values (Length_Value, Default_Outline_Width);
+   package Opt_Outline_Width  is new Optional_Values (Length_Value, Medium_Width);
    package Opt_Outline_Color  is new Optional_Values (Color_Value, Default_Outline_Color);
    package Opt_Outline_Style  is new Optional_Values (Outline_Style_Kind, Default_Outline_Style);
    package Opt_Outline_Offset is new Optional_Values (Length_Value, Default_Outline_Offset);
@@ -1580,7 +1591,10 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
      ([for E in Edge => Opt_Margin.Merge (Base (E), Override (E))]);
 
    function To_Box           (O : Opt_Edge_Lengths)   return CSS_Box_Value;
-   function To_Border_Width  (O : Opt_Edge_Lengths)   return Border_Width_Value;
+   --  The computed widths: 0 where Styles resolves to none or hidden,
+   --  else the width given, else Medium_Width.
+   function To_Border_Width
+     (O : Opt_Edge_Lengths; Styles : Opt_Edge_Styles) return Border_Width_Value;
    function To_Border_Color  (O : Opt_Edge_Colors)    return Border_Color_Value;
    function To_Border_Style  (O : Opt_Edge_Styles)    return Border_Style_Value;
    function To_Border_Radius (O : Opt_Corner_Lengths) return Border_Radius_Value;

@@ -126,7 +126,7 @@ procedure Side_Longhand_Test is
      ".pad-e { padding-top: 0px; }" & ASCII.LF &
      ".mar-a { margin: 6px 8px; }" & ASCII.LF &
      ".mar-a { margin-bottom: 1px; }" & ASCII.LF &
-     ".bw-a { border-width: 2px; }" & ASCII.LF &
+     ".bw-a { border-width: 2px; border-style: solid; }" & ASCII.LF &
      ".bw-a { border-left-width: 5px; }" & ASCII.LF &
      ".bc-a { border-color: rgb(17, 34, 51); }" & ASCII.LF &
      ".bc-a { border-top-color: rgb(68, 85, 102); }" & ASCII.LF &

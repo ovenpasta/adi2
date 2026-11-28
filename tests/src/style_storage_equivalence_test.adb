@@ -168,11 +168,13 @@ procedure Style_Storage_Equivalence_Test is
           "b",
           Main_Styles ((Background_Color => Set_Bg (RGB (30, 40, 50)),
                         Border_Width     => Set (Border_Width (Px (2.0))),
+                        Border_Style     => Set (Border_Style (Solid)),
                         others           => <>))),
         Adi.CSS_Source.Id_Entry (
           "x",
           Main_Styles ((Background_Color => Set_Bg (RGB (80, 90, 100)),
                         Border_Width     => Set (Border_Width (Px (1.0))),
+                        Border_Style     => Set (Border_Style (Solid)),
                         others           => <>)))
       ];
    begin

@@ -48,6 +48,18 @@ package body Adi.CSS_Parser is
    --  out (display: table), which a widget sheet refuses.
    Document_Sheet : Boolean := False;
 
+   --  Whether the document whose sheet is being read is in quirks mode,
+   --  where a number is a px length in the properties CSS Values 4
+   --  appendix C names (Quirky_Lengths).
+   Quirks_Mode : Boolean := False;
+
+   --  What Parse_Length refuses in the declaration being read, set from
+   --  its property in a document's sheet (Apply_Declaration): a number
+   --  other than 0 without a unit, and a negative amount. A widget sheet
+   --  takes a number as px, and leaves a negative amount to the layout.
+   Refuse_Unitless : Boolean := False;
+   Refuse_Negative : Boolean := False;
+
    procedure Report (Message : String) is
    begin
       if Reporting then
@@ -1211,16 +1223,13 @@ package body Adi.CSS_Parser is
       return True;
    end Parse_Grid_Tracks;
 
-   --  Halves F, and answers True: a step of a Boolean expression.
-   function Set_Half (F : in out Float) return Boolean is
-   begin
-      F := F * 0.5;
-      return True;
-   end Set_Half;
-
    function Parse_Length (Input : String; L : out Parsed_Length) return Boolean is
       V : constant String := Lower (Trimmed (Input));
       Number : Unbounded_String := To_Unbounded_String (V);
+      --  What the number is multiplied by: an absolute unit's px, and
+      --  half an em for ex and ch.
+      Scale    : Float := 1.0;
+      Unitless : Boolean := False;
    begin
       if Adi.CSS_Calc.Is_Math_Function (V) then
          declare
@@ -1260,27 +1269,34 @@ package body Adi.CSS_Parser is
          --  Half an em, as browsers take them without a font's metrics.
          Number := To_Unbounded_String (V (V'First .. V'Last - 2));
          L.Unit := Em;
-         return Parse_Number (To_String (Number), L.Amount)
-           and then Set_Half (L.Amount);
+         Scale := 0.5;
       else
-         --  The letters it ends in, a viewport unit or none.
+         --  The letters it ends in: an absolute unit, a viewport unit or
+         --  none.
          declare
             First : Positive := V'Last + 1;
          begin
             while First > V'First and then V (First - 1) in 'a' .. 'z' loop
                First := First - 1;
             end loop;
-            if First > V'Last
-              or else not Adi.CSS_Calc.Viewport_Unit (V (First .. V'Last), L.Unit)
+            L.Unit := Px;
+            if First > V'Last then
+               Unitless := True;
+            elsif Adi.CSS_Calc.Absolute_Unit (V (First .. V'Last), Scale)
+              or else Adi.CSS_Calc.Viewport_Unit (V (First .. V'Last), L.Unit)
             then
-               L.Unit := Px;
-            else
                Number := To_Unbounded_String (V (V'First .. First - 1));
             end if;
          end;
       end if;
 
-      return Parse_Number (To_String (Number), L.Amount);
+      if not Parse_Number (To_String (Number), L.Amount) then
+         return False;
+      end if;
+      L.Amount := L.Amount * Scale;
+      return L.Amount'Valid
+        and then not (Unitless and then Refuse_Unitless and then L.Amount /= 0.0)
+        and then not (Refuse_Negative and then L.Amount < 0.0);
    end Parse_Length;
 
    --  A declaration naming more text than a style value carries is
@@ -2435,18 +2451,47 @@ package body Adi.CSS_Parser is
       return True;
    end Parse_Margin_Shorthand;
 
-   function Parse_Border_Width (Input : String; Out_Width : out Border_Width_Value) return Boolean is
-      L : Length_Vectors.Vector;
+   --  A <line-width> (CSS Backgrounds 3 4.3): a length, or thin, medium
+   --  or thick.
+   function Parse_Line_Width (Input : String; L : out Parsed_Length) return Boolean is
+      V : constant String := Lower (Trimmed (Input));
+      K : constant Length_Value :=
+        (if V = "thin" then Thin_Width
+         elsif V = "medium" then Medium_Width
+         elsif V = "thick" then Thick_Width
+         else Zero_Length);
    begin
-      if not Parse_Length_List (Input, L) then
+      if V in "thin" | "medium" | "thick" then
+         L := (Amount => K.Amount, Unit => K.Unit);
+         return True;
+      end if;
+      return Parse_Length (V, L);
+   end Parse_Line_Width;
+
+   function Parse_Border_Width (Input : String; Out_Width : out Border_Width_Value) return Boolean is
+      Tokens : Token_Vectors.Vector;
+      W      : array (1 .. 4) of Length_Value := [others => Zero_Length];
+      Count  : Natural := 0;
+      L      : Parsed_Length;
+   begin
+      Out_Width := Default_Border_Width;
+      Split_Whitespace_Tokens (Input, Tokens);
+      if Natural (Tokens.Length) not in 1 .. 4 then
          return False;
       end if;
+      for T of Tokens loop
+         if not Parse_Line_Width (To_String (T), L) then
+            return False;
+         end if;
+         Count := Count + 1;
+         W (Count) := To_Length (L);
+      end loop;
 
-      case Natural (L.Length) is
-         when 1 => Out_Width := Border_Width (To_Length (L (1)));
-         when 2 => Out_Width := Border_Width (To_Length (L (1)), To_Length (L (2)));
-         when 3 => Out_Width := Border_Width (To_Length (L (1)), To_Length (L (2)), To_Length (L (3)), To_Length (L (2)));
-         when others => Out_Width := Border_Width (To_Length (L (1)), To_Length (L (2)), To_Length (L (3)), To_Length (L (4)));
+      case Count is
+         when 1 => Out_Width := Border_Width (W (1));
+         when 2 => Out_Width := Border_Width (W (1), W (2));
+         when 3 => Out_Width := Border_Width (W (1), W (2), W (3), W (2));
+         when others => Out_Width := Border_Width (W (1), W (2), W (3), W (4));
       end case;
 
       return True;
@@ -2529,7 +2574,7 @@ package body Adi.CSS_Parser is
          declare
             Tok : constant String := To_String (T);
          begin
-            if Parse_Length (Tok, L) then
+            if Parse_Line_Width (Tok, L) then
                Has_Width := True;
                Out_Width := L;
             elsif Parse_Border_Style_Value (Tok, S) then
@@ -2547,16 +2592,34 @@ package body Adi.CSS_Parser is
       end loop;
    end Parse_Border_Shorthand_Components;
 
-   function Parse_Size_Value (Input : String; Out_Size : out Size_Value) return Boolean is
+   --  Which of the sizing properties a value is read for (CSS Sizing 3
+   --  3.1-3.3): auto is a preferred or minimum size, none a maximum one,
+   --  where Size_Value holds it as Auto_Size, no limit.
+   type Size_Property is (Preferred_Size, Minimum_Size, Maximum_Size);
+
+   function Parse_Size_Value
+     (Input    : String;
+      Out_Size : out Size_Value;
+      Of_Size  : Size_Property := Preferred_Size) return Boolean
+   is
       V : constant String := Lower (Trimmed (Input));
       L : Parsed_Length;
    begin
-      if V = "auto" then Out_Size := Auto_Size; return True; end if;
-      if V = "min-content" then Out_Size := Min_Content_Size; return True; end if;
-      if V = "max-content" then Out_Size := Max_Content_Size; return True; end if;
-      if V = "fit-content" then Out_Size := Fit_Content_Size; return True; end if;
-      if Parse_Length (V, L) then Out_Size := Size (To_Length (L)); return True; end if;
-      return False;
+      Out_Size := Auto_Size;
+      if V = (if Of_Size = Maximum_Size then "none" else "auto") then
+         Out_Size := Auto_Size;
+      elsif V = "min-content" then
+         Out_Size := Min_Content_Size;
+      elsif V = "max-content" then
+         Out_Size := Max_Content_Size;
+      elsif V = "fit-content" then
+         Out_Size := Fit_Content_Size;
+      elsif Parse_Length (V, L) then
+         Out_Size := Size (To_Length (L));
+      else
+         return False;
+      end if;
+      return True;
    end Parse_Size_Value;
 
    function Parse_Box_Shadow (Input : String; Out_Shadow : out Box_Shadow_Value) return Boolean is
@@ -2597,8 +2660,12 @@ package body Adi.CSS_Parser is
          end loop;
       end;
 
+      --  A negative blur is invalid (CSS Backgrounds 3 7.1), which a
+      --  document's sheet holds to.
       if not Parse_Length_List (Trimmed (To_String (Len_Text)), Lens)
         or else Natural (Lens.Length) < 2
+        or else (Document_Sheet and then Natural (Lens.Length) > 2
+                 and then Lens (3).Unit /= Calc and then Lens (3).Amount < 0.0)
       then
          return False;
       end if;
@@ -3949,10 +4016,10 @@ package body Adi.CSS_Parser is
         Inheritable_Properties (T.Steps (I).Prop));
 
 
-   procedure Apply_Declaration (Slots    : in out Rule_Slots;
-                                Selector : String;
-                                Name     : String;
-                                Value    : String) is
+   procedure Read_Declaration (Slots    : in out Rule_Slots;
+                               Selector : String;
+                               Name     : String;
+                               Value    : String) is
       P : constant String := Lower (Trimmed (Name));
       Key : constant Decl_Name := Decl_Of (P);
       V : constant String := Trimmed (Value);
@@ -4246,28 +4313,28 @@ package body Adi.CSS_Parser is
       elsif Key = D_Border_Width then
          if Parse_Border_Width (V, BW) then Take (Prop_Border_Width, Intern (BW)); else Bad_Value; end if;
       elsif Key = D_Border_Top_Width then
-         if Parse_Length (V, LVal) then
+         if Parse_Line_Width (V, LVal) then
             Take (Prop_Border_Width, Edge_Part (Top),
                   Intern (To_Length (LVal)));
          else
             Bad_Value;
          end if;
       elsif Key = D_Border_Right_Width then
-         if Parse_Length (V, LVal) then
+         if Parse_Line_Width (V, LVal) then
             Take (Prop_Border_Width, Edge_Part (Right),
                   Intern (To_Length (LVal)));
          else
             Bad_Value;
          end if;
       elsif Key = D_Border_Bottom_Width then
-         if Parse_Length (V, LVal) then
+         if Parse_Line_Width (V, LVal) then
             Take (Prop_Border_Width, Edge_Part (Bottom),
                   Intern (To_Length (LVal)));
          else
             Bad_Value;
          end if;
       elsif Key = D_Border_Left_Width then
-         if Parse_Length (V, LVal) then
+         if Parse_Line_Width (V, LVal) then
             Take (Prop_Border_Width, Edge_Part (Left),
                   Intern (To_Length (LVal)));
          else
@@ -4329,7 +4396,9 @@ package body Adi.CSS_Parser is
          else
             Bad_Value;
          end if;
-      elsif Key = D_Border then
+      elsif Key in D_Border | D_Border_Top | D_Border_Right | D_Border_Bottom | D_Border_Left then
+         --  A longhand the shorthand omits is reset to its initial value
+         --  (CSS Backgrounds 3 4.4).
          Parse_Border_Shorthand_Components (
            V,
            Has_Border_Width,
@@ -4339,140 +4408,56 @@ package body Adi.CSS_Parser is
            Has_Border_Color,
            Border_Color_Val,
            Border_All_Read);
-         if Border_All_Read
-           and then (Has_Border_Width or else Has_Border_Style
-                     or else Has_Border_Color)
+         if not Border_All_Read
+           or else not (Has_Border_Width or else Has_Border_Style
+                        or else Has_Border_Color)
          then
+            Bad_Value;
+         elsif Key = D_Border then
             if Has_Border_Width then
                Take (Prop_Border_Width,
                      Intern (Border_Width (To_Length (Border_Width_Val))));
+            else
+               Clear_Property (Slots, Prop_Border_Width);
             end if;
             if Has_Border_Style then
                Take (Prop_Border_Style,
                      Intern (Border_Style (Border_Side)));
+            else
+               Clear_Property (Slots, Prop_Border_Style);
             end if;
             if Has_Border_Color then
                Take (Prop_Border_Color,
                      Intern (Border_Color (Border_Color_Val)));
+            else
+               Clear_Property (Slots, Prop_Border_Color);
             end if;
          else
-            Bad_Value;
-         end if;
-      elsif Key = D_Border_Top then
-         Parse_Border_Shorthand_Components (
-           V,
-           Has_Border_Width,
-           Border_Width_Val,
-           Has_Border_Style,
-           Border_Side,
-           Has_Border_Color,
-           Border_Color_Val,
-           Border_All_Read);
-         if Border_All_Read
-           and then (Has_Border_Width or else Has_Border_Style
-                     or else Has_Border_Color)
-         then
-            if Has_Border_Width then
-               Take (Prop_Border_Width, Edge_Part (Top),
-                     Intern (To_Length (Border_Width_Val)));
-            end if;
-            if Has_Border_Style then
-               Take (Prop_Border_Style, Edge_Part (Top),
-                     Intern (Border_Side));
-            end if;
-            if Has_Border_Color then
-               Take (Prop_Border_Color, Edge_Part (Top),
-                     Intern (Border_Color_Val));
-            end if;
-         else
-            Bad_Value;
-         end if;
-      elsif Key = D_Border_Right then
-         Parse_Border_Shorthand_Components (
-           V,
-           Has_Border_Width,
-           Border_Width_Val,
-           Has_Border_Style,
-           Border_Side,
-           Has_Border_Color,
-           Border_Color_Val,
-           Border_All_Read);
-         if Border_All_Read
-           and then (Has_Border_Width or else Has_Border_Style
-                     or else Has_Border_Color)
-         then
-            if Has_Border_Width then
-               Take (Prop_Border_Width, Edge_Part (Right),
-                     Intern (To_Length (Border_Width_Val)));
-            end if;
-            if Has_Border_Style then
-               Take (Prop_Border_Style, Edge_Part (Right),
-                     Intern (Border_Side));
-            end if;
-            if Has_Border_Color then
-               Take (Prop_Border_Color, Edge_Part (Right),
-                     Intern (Border_Color_Val));
-            end if;
-         else
-            Bad_Value;
-         end if;
-      elsif Key = D_Border_Bottom then
-         Parse_Border_Shorthand_Components (
-           V,
-           Has_Border_Width,
-           Border_Width_Val,
-           Has_Border_Style,
-           Border_Side,
-           Has_Border_Color,
-           Border_Color_Val,
-           Border_All_Read);
-         if Border_All_Read
-           and then (Has_Border_Width or else Has_Border_Style
-                     or else Has_Border_Color)
-         then
-            if Has_Border_Width then
-               Take (Prop_Border_Width, Edge_Part (Bottom),
-                     Intern (To_Length (Border_Width_Val)));
-            end if;
-            if Has_Border_Style then
-               Take (Prop_Border_Style, Edge_Part (Bottom),
-                     Intern (Border_Side));
-            end if;
-            if Has_Border_Color then
-               Take (Prop_Border_Color, Edge_Part (Bottom),
-                     Intern (Border_Color_Val));
-            end if;
-         else
-            Bad_Value;
-         end if;
-      elsif Key = D_Border_Left then
-         Parse_Border_Shorthand_Components (
-           V,
-           Has_Border_Width,
-           Border_Width_Val,
-           Has_Border_Style,
-           Border_Side,
-           Has_Border_Color,
-           Border_Color_Val,
-           Border_All_Read);
-         if Border_All_Read
-           and then (Has_Border_Width or else Has_Border_Style
-                     or else Has_Border_Color)
-         then
-            if Has_Border_Width then
-               Take (Prop_Border_Width, Edge_Part (Left),
-                     Intern (To_Length (Border_Width_Val)));
-            end if;
-            if Has_Border_Style then
-               Take (Prop_Border_Style, Edge_Part (Left),
-                     Intern (Border_Side));
-            end if;
-            if Has_Border_Color then
-               Take (Prop_Border_Color, Edge_Part (Left),
-                     Intern (Border_Color_Val));
-            end if;
-         else
-            Bad_Value;
+            declare
+               E : constant Edge :=
+                 (case Key is
+                     when D_Border_Top    => Top,
+                     when D_Border_Right  => Right,
+                     when D_Border_Bottom => Bottom,
+                     when others          => Left);
+            begin
+               if Has_Border_Width then
+                  Take (Prop_Border_Width, Edge_Part (E),
+                        Intern (To_Length (Border_Width_Val)));
+               else
+                  Clear_Property (Slots, Prop_Border_Width, Edge_Part (E));
+               end if;
+               if Has_Border_Style then
+                  Take (Prop_Border_Style, Edge_Part (E), Intern (Border_Side));
+               else
+                  Clear_Property (Slots, Prop_Border_Style, Edge_Part (E));
+               end if;
+               if Has_Border_Color then
+                  Take (Prop_Border_Color, Edge_Part (E), Intern (Border_Color_Val));
+               else
+                  Clear_Property (Slots, Prop_Border_Color, Edge_Part (E));
+               end if;
+            end;
          end if;
       elsif Key = D_Border_Radius then
          if Parse_Border_Radius (V, BR) then Take (Prop_Border_Radius, Intern (BR)); else Bad_Value; end if;
@@ -4509,13 +4494,29 @@ package body Adi.CSS_Parser is
       elsif Key = D_Height then
          if Parse_Size_Value (V, SVal) then Take (Prop_Height, Intern (SVal)); else Bad_Value; end if;
       elsif Key = D_Min_Width then
-         if Parse_Size_Value (V, SVal) then Take (Prop_Min_Width, Intern (SVal)); else Bad_Value; end if;
+         if Parse_Size_Value (V, SVal, Minimum_Size) then
+            Take (Prop_Min_Width, Intern (SVal));
+         else
+            Bad_Value;
+         end if;
       elsif Key = D_Max_Width then
-         if Parse_Size_Value (V, SVal) then Take (Prop_Max_Width, Intern (SVal)); else Bad_Value; end if;
+         if Parse_Size_Value (V, SVal, Maximum_Size) then
+            Take (Prop_Max_Width, Intern (SVal));
+         else
+            Bad_Value;
+         end if;
       elsif Key = D_Min_Height then
-         if Parse_Size_Value (V, SVal) then Take (Prop_Min_Height, Intern (SVal)); else Bad_Value; end if;
+         if Parse_Size_Value (V, SVal, Minimum_Size) then
+            Take (Prop_Min_Height, Intern (SVal));
+         else
+            Bad_Value;
+         end if;
       elsif Key = D_Max_Height then
-         if Parse_Size_Value (V, SVal) then Take (Prop_Max_Height, Intern (SVal)); else Bad_Value; end if;
+         if Parse_Size_Value (V, SVal, Maximum_Size) then
+            Take (Prop_Max_Height, Intern (SVal));
+         else
+            Bad_Value;
+         end if;
       elsif Key = D_Font_Family then
          if not Fits_In_Style (V) then
             null;  --  Fits_In_Style reports the length in its own words.
@@ -4653,7 +4654,11 @@ package body Adi.CSS_Parser is
          if LV = "normal" then
             Take (Prop_Line_Height, Intern (Normal_Line_Height));
          elsif Parse_Number (V, F) then
-            Take (Prop_Line_Height, Intern (Line_Height (F)));
+            if Refuse_Negative and then F < 0.0 then
+               Bad_Value;
+            else
+               Take (Prop_Line_Height, Intern (Line_Height (F)));
+            end if;
          elsif Parse_Length (V, LVal) then
             Take (Prop_Line_Height,
                   Intern (Line_Height (To_Length (LVal))));
@@ -5580,7 +5585,7 @@ package body Adi.CSS_Parser is
             end;
          end if;
       elsif Key = D_Outline_Width then
-         if Parse_Length (V, LVal) then Take (Prop_Outline_Width, Intern (To_Length (LVal))); else Bad_Value; end if;
+         if Parse_Line_Width (V, LVal) then Take (Prop_Outline_Width, Intern (To_Length (LVal))); else Bad_Value; end if;
       elsif Key = D_Outline_Color then
          if Parse_Color (V, CVal) then Take (Prop_Outline_Color, Intern (CVal)); else Bad_Value; end if;
       elsif Key = D_Outline_Style then
@@ -5628,7 +5633,7 @@ package body Adi.CSS_Parser is
                   elsif Parse_Color (Tok, Tok_C) then
                      Color_Val := Tok_C;
                      Has_Color := True;
-                  elsif Parse_Length (Tok, Tok_L) then
+                  elsif Parse_Line_Width (Tok, Tok_L) then
                      Width_Val := Tok_L;
                      Has_Width := True;
                   else
@@ -5637,18 +5642,25 @@ package body Adi.CSS_Parser is
                end;
             end loop;
 
+            --  An omitted longhand is reset to its initial value.
             if Read_All
               and then (Has_Style or else Has_Width or else Has_Color)
             then
                if Has_Style then
                   Take (Prop_Outline_Style, Intern (Style_Val));
+               else
+                  Clear_Property (Slots, Prop_Outline_Style);
                end if;
                if Has_Width then
                   Take (Prop_Outline_Width,
                         Intern (To_Length (Width_Val)));
+               else
+                  Clear_Property (Slots, Prop_Outline_Width);
                end if;
                if Has_Color then
                   Take (Prop_Outline_Color, Intern (Color_Val));
+               else
+                  Clear_Property (Slots, Prop_Outline_Color);
                end if;
             else
                Bad_Value;
@@ -5689,6 +5701,59 @@ package body Adi.CSS_Parser is
    exception
       when Constraint_Error =>
          null;
+   end Read_Declaration;
+
+   --  The properties a quirks-mode document reads a number in as a px
+   --  length (CSS Values 4 appendix C): not their shorthands, nor the
+   --  logical sides.
+   function Quirky_Length (K : Decl_Name) return Boolean is
+     (K in D_Border_Width | D_Border_Top_Width | D_Border_Right_Width
+         | D_Border_Bottom_Width | D_Border_Left_Width
+         | D_Top | D_Right | D_Bottom | D_Left
+         | D_Font_Size | D_Vertical_Align
+         | D_Width | D_Height | D_Min_Width | D_Max_Width | D_Min_Height | D_Max_Height
+         | D_Margin | D_Margin_Top | D_Margin_Right | D_Margin_Bottom | D_Margin_Left
+         | D_Padding | D_Padding_Top | D_Padding_Right | D_Padding_Bottom | D_Padding_Left);
+
+   --  The properties whose lengths a negative amount makes invalid: the
+   --  sizes, paddings, border and outline widths, radii, gaps, a flex
+   --  basis, font sizes, line heights and mask sizes.
+   function Non_Negative_Length (K : Decl_Name) return Boolean is
+     (K in D_Padding | D_Padding_Top | D_Padding_Right | D_Padding_Bottom | D_Padding_Left
+         | D_Padding_Block | D_Padding_Block_End | D_Padding_Block_Start
+         | D_Padding_Inline | D_Padding_Inline_End | D_Padding_Inline_Start
+         | D_Border | D_Border_Top | D_Border_Right | D_Border_Bottom | D_Border_Left
+         | D_Border_Width | D_Border_Top_Width | D_Border_Right_Width
+         | D_Border_Bottom_Width | D_Border_Left_Width
+         | D_Border_Radius | D_Border_Top_Left_Radius | D_Border_Top_Right_Radius
+         | D_Border_Bottom_Right_Radius | D_Border_Bottom_Left_Radius
+         | D_Outline | D_Outline_Width
+         | D_Width | D_Height | D_Min_Width | D_Max_Width | D_Min_Height | D_Max_Height
+         | D_Gap | D_Row_Gap | D_Column_Gap | D_Grid_Gap | D_Grid_Row_Gap | D_Grid_Column_Gap
+         | D_Flex_Basis | D_Font_Size | D_Line_Height | D_Mask_Size);
+
+   --  Read_Declaration, with what Parse_Length refuses set from the
+   --  property where the sheet is a document's.
+   procedure Apply_Declaration (Slots    : in out Rule_Slots;
+                                Selector : String;
+                                Name     : String;
+                                Value    : String)
+   is
+      Key : constant Decl_Name := Decl_Of (Lower (Trimmed (Name)));
+   begin
+      --  A number is one of the SVG stroke lengths' values in itself.
+      Refuse_Unitless := Document_Sheet
+        and then not (Quirks_Mode and then Quirky_Length (Key))
+        and then Key not in D_Stroke_Width | D_Stroke_Dasharray | D_Stroke_Dashoffset;
+      Refuse_Negative := Document_Sheet and then Non_Negative_Length (Key);
+      Read_Declaration (Slots, Selector, Name, Value);
+      Refuse_Unitless := False;
+      Refuse_Negative := False;
+   exception
+      when others =>
+         Refuse_Unitless := False;
+         Refuse_Negative := False;
+         raise;
    end Apply_Declaration;
 
    ---------------------------------------------------------------------------
@@ -7286,7 +7351,8 @@ package body Adi.CSS_Parser is
    procedure Load_Rules (Sheet       : in out Rule_Sheet;
                          CSS_Content : String;
                          Success     : out Boolean;
-                         Report      : Boolean := True)
+                         Report      : Boolean := True;
+                         Quirks      : Boolean := False)
    is
       Parsed   : Parsed_Rule_Vectors.Vector;
       Vars     : Variable_Maps.Map;
@@ -7294,6 +7360,7 @@ package body Adi.CSS_Parser is
       Err      : Unbounded_String;
       Parsed_OK : Boolean;
       Was_Reporting : constant Boolean := Reporting;
+      Was_Quirks    : constant Boolean := Quirks_Mode;
    begin
       if Sheet.Data = null then
          Sheet.Data := new Rule_Sheet_Data;
@@ -7304,15 +7371,18 @@ package body Adi.CSS_Parser is
       --  sheet that fails to load holds what it held, as a Stylesheet
       --  does.
       Reporting := Report;
+      Quirks_Mode := Quirks;
       begin
          Parsed_OK := Parse_Rules (CSS_Content, Parsed, Vars, Metadata, Err,
                                    Intern_Root => False, Keep_All => True);
       exception
          when others =>
             Reporting := Was_Reporting;
+            Quirks_Mode := Was_Quirks;
             raise;
       end;
       Reporting := Was_Reporting;
+      Quirks_Mode := Was_Quirks;
       if not Parsed_OK then
          Sheet.Data.Last_Error := Err;
          Success := False;
@@ -7430,21 +7500,28 @@ package body Adi.CSS_Parser is
       Fits   : out Boolean) return String is
      (Resolve_Var_References (Text, Values, Max_Var_Length, Fits));
 
-   function Declaration_Rules (Name, Value : String) return Style_Rules is
+   function Declaration_Rules
+     (Name, Value : String;
+      Quirks      : Boolean := False) return Style_Rules
+   is
       Slots         : Rule_Slots;
       Was_Document  : constant Boolean := Document_Sheet;
       Was_Reporting : constant Boolean := Reporting;
+      Was_Quirks    : constant Boolean := Quirks_Mode;
    begin
       Document_Sheet := True;
       Reporting := False;
+      Quirks_Mode := Quirks;
       Apply_Declaration (Slots, "", Name, Value);
       Document_Sheet := Was_Document;
       Reporting := Was_Reporting;
+      Quirks_Mode := Was_Quirks;
       return Rules_Of (Slots);
    exception
       when others =>
          Document_Sheet := Was_Document;
          Reporting := Was_Reporting;
+         Quirks_Mode := Was_Quirks;
          raise;
    end Declaration_Rules;
 

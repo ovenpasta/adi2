@@ -55,9 +55,10 @@ def f32(x: float) -> float:
         return math.copysign(math.inf, x)
 
 
-def parse_math(text: str):
+def parse_math(text: str, number: bool = False):
     """The expression tree Adi.CSS_Calc.Parse builds from text, or None
-    where it answers False."""
+    where it answers False; with number, the tree of one that is a
+    number rather than a length."""
     # Ada's Trim takes blanks alone.
     s = text.strip(" ").lower()
     if not is_math_function(s):
@@ -206,7 +207,7 @@ def parse_math(text: str):
     try:
         root = value()
         skip_space()
-        if not at_end() or not root["length"]:
+        if not at_end() or root["length"] == number:
             return None
     except _Refused:
         return None
@@ -269,6 +270,14 @@ def _fold(n):
     if sum(1 for u in units if _r(abs(ca.get(u, 0.0)) + abs(cb.get(u, 0.0))) != 0.0) > 1:
         return None
     return ({u: pick(ca.get(u, 0.0), cb.get(u, 0.0)) for u in units}, 0.0)
+
+
+def parse_number(text: str) -> Optional[float]:
+    """Adi.CSS_Calc.Parse_Number: the value of a math function that is
+    a number rather than a length, in 32 bits; None otherwise and for an
+    overflow."""
+    root = parse_math(text, number=True)
+    return None if root is None else _fold(root)[1]
 
 
 _ADA_UNITS = {"px": "Px", "pix": "Pix", "dip": "Dip", "em": "Em", "rem": "Root_Em",

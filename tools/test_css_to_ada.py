@@ -226,6 +226,88 @@ class TestParseColor(unittest.TestCase):
         self.assertIsNone(parse_color(""))
 
 
+class TestColor4(unittest.TestCase):
+    """CSS Color 4 and color-mix(), as Adi.CSS_Color reads them;
+    css_color_test holds both pipelines to tests/css/colors.css."""
+
+    def rgb(self, text):
+        c = parse_color(text)
+        self.assertIsNotNone(c, text)
+        return (c.r, c.g, c.b)
+
+    def test_forms(self):
+        cases = {
+            "#f008": (255, 0, 0), "rgb(1 2 3 / 50%)": (1, 2, 3), "rgba(1, 2, 3)": (1, 2, 3),
+            "rgb(10% 20 30%)": (26, 20, 77), "rgb(none 2 3)": (0, 2, 3),
+            "rgb(calc(100 + 27) 0 0)": (127, 0, 0), "rgb(-10 300 128.5)": (0, 255, 129),
+            "hsl(0.5turn 100% 50%)": (0, 255, 255), "hsla(240, 100%, 50%, 0.5)": (0, 0, 255),
+            "hwb(none 100% 0%)": (255, 255, 255), "oklab(62.8% 56.2% 31.45%)": (255, 0, 0),
+            "lch(54.29% 106.84 0.7129rad)": (255, 0, 0),
+            "oklch(44.03% 0.1603 303.37)": (102, 51, 153),
+            "oklch(63.7% 0.237 25.331)": (0xfb, 0x2c, 0x36),
+            "lab(50% 200 0)": (255, 0, 137),
+            "color-mix(in srgb, red 40%, blue)": (102, 0, 153),
+            "color-mix(in hsl, red, blue)": (255, 0, 255),
+            "color-mix(in srgb, transparent, blue)": (0, 0, 255),
+        }
+        for text, want in cases.items():
+            self.assertEqual(self.rgb(text), want, text)
+
+    def test_kinds(self):
+        self.assertEqual(parse_color("rgb(1 2 3)").kind, "rgb")
+        self.assertEqual(parse_color("rgba(1 2 3 / 1)").kind, "rgba")
+        self.assertEqual(parse_color("#11223380").kind, "rgba")
+        self.assertAlmostEqual(parse_color("color-mix(in srgb, red 20%, blue 20%)").a, 0.4)
+        self.assertEqual(parse_color("rebeccapurple").name, "Rebecca_Purple")
+
+    def test_invalid(self):
+        for text in ["rgb(1, 2)", "rgb(1 2 3 4)", "rgb(1, 2 3)", "rgb(1 2 3, 0.5)",
+                     "rgb(1px, 2, 3)", "rgb(1, 2%, 3)", "rgb(none, 2, 3)", "rgb (1,2,3)",
+                     "hsl(120, 100, 50)", "hsl(120% 50% 50%)", "hwb(120, 0%, 0%)",
+                     "lab(50% 10deg 0)", "oklch(0.5 0.1 30%)", "color(srgb 1 0 0)",
+                     "color-mix(in srgb, red)", "color-mix(in srgb, red 120%, blue)",
+                     "color-mix(in srgb, red 0%, blue 0%)", "color-mix(in srgb longer hue, red, blue)",
+                     "color-mix(in display-p3, red, blue)", "color-mix(in srgb, currentcolor, red)",
+                     "#12345", "rgb(from red r g b)", "rgb(1 2 3"]:
+            self.assertIsNone(parse_color(text), text)
+
+    def test_mix_depth(self):
+        import css_color
+        n = css_color.MAX_MIX_DEPTH
+        deep = "color-mix(in srgb, " * n + "red" + ", blue)" * n
+        self.assertIsNotNone(parse_color(deep))
+        self.assertIsNone(parse_color("color-mix(in srgb, " + deep + ", red)"))
+
+    def test_powerless_hue(self):
+        # Written in the mixing space it acts as normal; converted, missing.
+        self.assertEqual(self.rgb("color-mix(in oklch, oklch(0.5 0 120), oklch(0.5 0.2 240))"),
+                         (0, 117, 101))
+        self.assertEqual(self.rgb("color-mix(in oklch, rgb(118 118 118), oklch(0.5 0.2 240))"),
+                         (43, 115, 160))
+
+    def test_length_limit(self):
+        import css_color
+        n = css_color.MAX_COLOR_LENGTH
+        fits = "rgb(0 0 " + "0" * (n - 10) + "1)"
+        self.assertEqual(len(fits), n)
+        self.assertEqual(self.rgb("  " + fits + "  "), (0, 0, 1))
+        self.assertIsNone(parse_color("rgb(0 0 0" + "0" * (n - 10) + "1)"))
+
+    def test_ascii_case_only(self):
+        # U+212A KELVIN SIGN folds to k in Python, not in Ada.
+        self.assertIsNone(parse_color("blac\u212a"))
+
+    def test_huge_components(self):
+        self.assertEqual(self.rgb("rgb(1e400 0 0)"), (255, 0, 0))
+        self.assertIsNotNone(parse_color("lab(50% 1e30 -1e30 / 1e30)"))
+
+    def test_shadow_takes_function_colours(self):
+        s = parse_box_shadow("0 1px 3px oklch(0 0 0 / 0.1)")
+        self.assertEqual((s.color.kind, s.color.a), ("rgba", 0.1))
+        s = parse_box_shadow("color-mix(in srgb, red 50%, transparent) 0 0 4px")
+        self.assertEqual((s.color.r, s.color.a), (255, 0.5))
+
+
 class TestParseSelector(unittest.TestCase):
     def test_class(self):
         s = parse_selector(".button")

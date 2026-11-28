@@ -662,7 +662,7 @@ package body Adi.Widget.Html_View.Layout_Table is
                        0);
                begin
                   It.Has_Style_Override := True;
-                  It.Style_Override := Intern (Panel_Style (S, Zero_Edges));
+                  It.Style_Override := Intern_Used (Panel_Style (S, Zero_Edges));
                   Result.Items.Append (It);
                end;
             end if;
@@ -924,7 +924,7 @@ package body Adi.Widget.Html_View.Layout_Table is
             Edges => [for E in Edge => (if E = Side then W.Kind else None_Style)]);
          S.Border_Color := (Kind => Gap_Uniform, All_Edges => W.Color);
          It.Has_Style_Override := True;
-         It.Style_Override := Intern (S);
+         It.Style_Override := Intern_Used (S);
          C.Result.Items.Append (It);
       end Draw;
 

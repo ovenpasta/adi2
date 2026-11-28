@@ -261,6 +261,7 @@ package Adi.CSS_Styles is
       Wheat,
       White_Smoke,
       Yellow_Green,
+      Rebecca_Purple,
       Transparent,
       Inherit,
       Current_Color

@@ -857,7 +857,7 @@ renders *over* `background-color`, so alpha gradients composite over a solid col
 |---------|-----------|---------------|
 | Direction keywords | `to top`, `to right`, `to bottom` (default), `to left`, `to top right`, `to bottom right`, `to bottom left`, `to top left` | — |
 | Angle units | `deg`, `rad`, `grad`, `turn` | — |
-| Stop colors | named, `#rrggbb`, `#rgb`, `rgb()`, `rgba()` | `hsl()`, `hwb()`, `oklch()` |
+| Stop colors | any `<color>` | `currentcolor` (black) |
 | Stop positions | `<n>%`; omit for auto-distribution | `px`, `em`, other length units |
 | Max stops | 16 | — |
 | Color hints | not supported (`red, 30%, blue` midpoint syntax) | — |
@@ -1138,18 +1138,91 @@ The toggle is a process-global call — there is no per-widget or per-stylesheet
 
 ### Colors
 
+Both pipelines read the `<color>` grammar of CSS Color 4 and
+`color-mix()` of CSS Color 5 through one definition,
+`Adi.CSS_Color` and its mirror `tools/css_color.py`, and store the same
+value. A colour is converted to sRGB as it is read, eight bits a
+channel and an alpha. Both compute in doubles with the same constants;
+the Ada unit calls libm's `pow`, `sin`, `cos`, `atan2` and `sqrt`, so
+the generator agrees with it where Python's `math` answers as that libm
+does to the last bit, as CPython built on it does.
+
 | Format | Example |
 |--------|---------|
-| Named | `red`, `aliceblue`, `transparent` (140+ SVG color names) |
-| Hex | `#RGB`, `#RRGGBB`, `#RRGGBBAA` |
-| RGB | `rgb(255, 128, 0)` |
-| RGBA | `rgba(255, 128, 0, 0.5)` |
+| Named | the 148 CSS named colours, `rebeccapurple` among them; `transparent` |
+| Hex | `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa` |
+| `rgb()`, `rgba()` | `rgb(255, 128, 0)`, `rgba(255, 128, 0, .5)`, `rgb(100% 50% 0 / 50%)` |
+| `hsl()`, `hsla()` | `hsl(210, 50%, 40%)`, `hsl(210deg 50% 40% / .5)` |
+| `hwb()` | `hwb(194 0% 0%)` |
+| `lab()`, `lch()` | `lab(54.29% 80.82 69.91)`, `lch(54% 107 41)` |
+| `oklab()`, `oklch()` | `oklab(.628 .225 .126)`, `oklch(63.7% .237 25.3)` |
+| `color-mix()` | `color-mix(in oklch, red 40%, blue)` |
 
-Special keywords: `transparent`, `inherit`, `currentcolor`.
+- `rgb()` and `hsl()` take the legacy comma-separated form, every
+  channel a number or every one a percentage (`hsl()`'s saturation and
+  lightness percentages), with an optional fourth alpha; or the
+  space-separated form with an optional `/ alpha`, numbers and
+  percentages mixed. `rgba()` and `hsla()` are the same functions. The
+  others are space-separated only. Commas and spaces mixed, a wrong
+  count, a unit on a channel, or a space before `(` make the value
+  invalid.
+- A component is a number, a percentage, `none` (space-separated forms
+  only), or a `calc()`, `min()`, `max()` or `clamp()` that reads as a
+  number. A hue is a number of degrees or an angle in `deg`, `grad`,
+  `rad` or `turn`. An alpha is a number or a percentage.
+- Out of range, `rgb()` channels clamp to [0, 255], alphas to [0, 1],
+  `lab()`/`lch()` lightness to [0, 100] and `oklab()`/`oklch()`
+  lightness to [0, 1]; a negative chroma or `hsl()` saturation is 0
+  (CSS Color 4 §5.1, §7, §9). Any component past
+  `Adi.CSS_Color.Max_Component` in magnitude is clamped to it
+  ([limits](limits.md)). A channel rounds to the nearest, halves up.
+  A value longer than `Adi.CSS_Color.Max_Color_Length` characters, white
+  space either side aside, is invalid.
+- `none` is 0 in a colour on its own. In `color-mix()` it is a missing
+  component, which takes the other colour's, carried to the analogous
+  component of the mixing space (CSS Color 4 §13.4). So is a hue the
+  conversion into the mixing space leaves powerless (§4.4.1); a
+  powerless hue written in the mixing space itself acts as normal.
+- A colour outside sRGB (from `lab()`, `lch()`, `oklab()`, `oklch()`,
+  or a mix in those spaces) is brought in with the CSS gamut-mapping
+  algorithm (CSS Color 4 §13.2): it keeps the colour's OKLCh lightness
+  and hue and lowers its chroma until the clipped colour is within a
+  just-noticeable difference. Clipping alone would shift the hue. The
+  sRGB colours (`rgb()`, `hsl()`, `hwb()` and mixes in `srgb`,
+  `srgb-linear`, `hsl` and `hwb`) are clipped.
+- `color-mix(in <space> [<hue-method> hue]?, <color> <pct>?, <color>
+  <pct>?)` mixes in `srgb`, `srgb-linear`, `hsl`, `hwb`, `lab`, `lch`,
+  `oklab`, `oklch`, `xyz`, `xyz-d50` or `xyz-d65`, a polar space along
+  the `shorter` (default), `longer`, `increasing` or `decreasing` hue.
+  The percentages normalise as CSS Color 5 §2.1 says: both missing are
+  50% each, one missing is the rest of 100%, a pair summing to other
+  than 100% is scaled to it and a sum below 100% scales the alpha, a sum
+  of 0 is invalid. Colours mix premultiplied by their alpha. Mixes nest
+  to `Adi.CSS_Color.Max_Mix_Depth`.
+- A colour written without an alpha is stored as `RGB`; with one, or a
+  mix whose alpha is below 1, as `RGBA`. A named colour stays a
+  `Named_Color`.
+- A `Color_Value` built in Ada past a channel's 255 or outside an alpha
+  of [0, 1] draws at the bound.
+- Not read: relative colours (`rgb(from red r g b)`), `color()` and the
+  spaces only it names (`display-p3`, `rec2020`, ...), the system
+  colours (`Canvas`, `ButtonText`, ...), `light-dark()`, and
+  `currentcolor` inside `color-mix()`. A `calc()` in a channel reads a
+  number only, not a percentage or an angle.
 
-A channel past 255 or an alpha outside [0, 1] clamps, when it is parsed
-and again when it is drawn, so a `Color_Value` built in Ada past them
-draws at the bound (CSS Color 4 §5.1).
+Special keywords: `transparent`, `inherit` (the widget convention
+above), `currentcolor`.
+
+`currentcolor` is the value of the element's `color`. An HTML view
+resolves it as CSS Color 4 §6.4 says ([HTML view](html_view_spec.md),
+CSS and Cascade): `color: currentcolor` inherits, and a border, outline,
+background or shadow colour of `currentcolor` inherits as the keyword
+and draws in each element's own `color`.
+`fill` and `stroke` keep the keyword for the svg renderer. Widgets
+draw a border, outline, background or shadow colour of `currentcolor`
+black, and the initial `border-color` and `outline-color` are
+`currentcolor`, so a widget's border without a colour is black whatever
+its `color`.
 
 ### Text
 

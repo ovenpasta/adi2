@@ -69,10 +69,23 @@ private package Adi.Widget.Html_View.Cascade is
      (Self    : in out Html_View;
       Element : Positive) return Descendant_Align;
 
+   --  An element's style from its rules and its parent's. currentcolor
+   --  in a colour property other than color stays the keyword, so a
+   --  child inheriting it takes the keyword (CSS Color 4 §6.4); color
+   --  never holds it.
    function Resolve_Element_Style
      (Rules      : Style_Rules;
       Parent     : Resolved_Style;
       Has_Parent : Boolean) return Resolved_Style;
+
+   --  C, or Color where C is currentcolor: its used value.
+   function Used_Color (C, Color : Color_Value) return Color_Value;
+
+   --  Style interned with currentcolor in background-color, the border
+   --  colours, outline-color and the box-shadow colour as Style's own
+   --  color: how an item's style is interned.
+   function Intern_Used (Style : Resolved_Style) return Resolved_Handle
+     with No_Inline;
 
    --  What an element draws nothing of: hidden, collapsed, or fully
    --  transparent. It is still laid out.

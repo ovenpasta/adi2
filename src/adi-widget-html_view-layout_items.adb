@@ -200,7 +200,7 @@ package body Adi.Widget.Html_View.Layout_Items is
             begin
                if S.Display = Display_Contents then
                   Kind := Contents_Child;
-                  Style_H := Intern (S);
+                  Style_H := Intern_Used (S);
                   if To_String (C.Tag_Name) = "a" then
                      Link := C.Attrs.Href_Attr;
                   end if;

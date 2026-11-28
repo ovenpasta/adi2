@@ -639,6 +639,7 @@ package body Adi.CSS_Styles is
       Wheat => (R => 245, G => 222, B => 179),
       White_Smoke => (R => 245, G => 245, B => 245),
       Yellow_Green => (R => 154, G => 205, B => 50),
+      Rebecca_Purple => (R => 102, G => 51, B => 153),
       Transparent => (R => 0, G => 0, B => 0),
       Inherit => (R => 0, G => 0, B => 0),
       Current_Color => (R => 0, G => 0, B => 0)
@@ -800,6 +801,7 @@ package body Adi.CSS_Styles is
       (Name => new String'("wheat"), Value => Wheat),
       (Name => new String'("whitesmoke"), Value => White_Smoke),
       (Name => new String'("yellowgreen"), Value => Yellow_Green),
+      (Name => new String'("rebeccapurple"), Value => Rebecca_Purple),
       (Name => new String'("transparent"), Value => Transparent),
       (Name => new String'("inherit"), Value => Inherit),
       (Name => new String'("currentcolor"), Value => Current_Color)

@@ -217,7 +217,7 @@ package body Adi.Widget.Html_View is
                            others           => <>),
                           Text_Part_Style, True);
                   begin
-                     From.Background_Color := Html.Background_Color;
+                     From.Background_Color := Used_Color (Html.Background_Color, Html.Color);
                      From.Background_Image := Html.Background_Image;
                   end;
                else
@@ -226,7 +226,8 @@ package body Adi.Widget.Html_View is
                        Resolve_Element_Style
                          (Element_Cascade_Rules (Self, Self.Body_Element), Document_Style, True);
                   begin
-                     From.Background_Color := Body_Style.Background_Color;
+                     From.Background_Color :=
+                       Used_Color (Body_Style.Background_Color, Body_Style.Color);
                      From.Background_Image := Body_Style.Background_Image;
                      if Painted (Body_Style) then
                         Canvas_Body := Self.Body_Element;
@@ -244,7 +245,7 @@ package body Adi.Widget.Html_View is
                   Canvas.Opacity := From.Opacity;
                   Canvas.Visibility := From.Visibility;
                   It.Has_Style_Override := True;
-                  It.Style_Override := Intern (Canvas);
+                  It.Style_Override := Intern_Used (Canvas);
                   Result.Items.Append (It);
                   Canvas_Index := Natural (Result.Items.Last_Index);
                end;

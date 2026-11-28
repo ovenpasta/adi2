@@ -1,0 +1,21 @@
+<style>
+  .b { margin: 8px 0px; padding: 4px; }
+  .ok  { border: 6px solid oklch(62.8% 0.2577 29.23); background: color-mix(in oklab, #3b82f6 40%, white); }
+  .hsl { border: 4px solid hsl(210deg 50% 40% / 0.5); background-color: hwb(194 0% 0%); }
+  .lab { border-style: solid; border-width: 2px 12px 4px 20px; border-color: lab(54.29% 80.82 69.91) lch(70% 60 120) oklab(0.5 0.1 -0.1) #f008; }
+  .cur { color: rgb(0 0 255); border: 8px solid; outline: 2px solid currentColor; box-shadow: 0 0 0 3px currentColor; }
+  .mix { border: 3px dotted color-mix(in oklch longer hue, red 30%, blue); }
+  .bad { border: 10px solid rgb(1 2 3, 4); }
+  .shadow { box-shadow: 0 1px 3px oklch(0 0 0 / 0.1), 0 1px 2px -1px oklch(0 0 0 / 0.1); }
+  .grad { height: 20px; background-image: linear-gradient(to right, oklch(0.6 0.2 30) 10%, hsl(200 50% 50% / 0.5), color-mix(in srgb, red, blue) 90%); }
+</style>
+<div class="b ok">A 6px oklch() border; the background a color-mix() in oklab.</div>
+<div class="b hsl">A 4px hsl() border with an alpha over an hwb() background.</div>
+<div class="b lab">Per-side widths, each side's colour in lab(), lch(), oklab() and #rgba.</div>
+<div class="b cur">An 8px border, outline and shadow in currentColor, the element's blue.</div>
+<div class="b mix">A 3px dotted border mixed in oklch along the longer hue.</div>
+<div class="b bad">An invalid colour drops the border shorthand: no inset.</div>
+<div class="b shadow">Tailwind's shadow stack, its colours in oklch().</div>
+<div class="grad"></div>
+<p style="color: rgb(10% 20% 30%); text-decoration: underline">Text in rgb() percentages, underlined in its colour.</p>
+<p style="color: rebeccapurple">rebeccapurple text <svg width="12" height="12"><rect width="12" height="12" fill="currentColor"/></svg> and an icon in currentColor.</p>

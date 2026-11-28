@@ -89,6 +89,14 @@ it whole.
 | `Max_Expression_Nodes` | 256 | nodes one expression holds, and so the depth of the recursion over it | refused |
 | `Max_Expression_Depth` | 32 | parentheses and functions one inside another | refused |
 
+## `Adi.CSS_Color`
+
+| Constant | Value | Bounds | Past it |
+|----------|-------|--------|---------|
+| `Max_Mix_Depth` | 16 | `color-mix()` nested in `color-mix()` | the colour is invalid |
+| `Max_Color_Length` | 4,096 | a colour's characters, white space either side aside | the colour is invalid |
+| `Max_Component` | 10⁶ | the magnitude of a colour component, or a hue in degrees, as read | clamped to it (CSS Values 4 §4) |
+
 ## `Adi.CSS_Media`
 
 | Constant | Value | Bounds | Past it |

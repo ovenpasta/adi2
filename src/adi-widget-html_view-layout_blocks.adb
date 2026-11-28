@@ -781,7 +781,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
             It.Has_Style_Override := True;
             if not Last_Panel_Valid or else Box_Style /= Last_Panel_Style then
                Last_Panel_Style := Box_Style;
-               Last_Panel_Handle := Intern (Box_Style);
+               Last_Panel_Handle := Intern_Used (Box_Style);
                Last_Panel_Valid := True;
             end if;
             It.Style_Override := Last_Panel_Handle;

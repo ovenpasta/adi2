@@ -1,0 +1,55 @@
+/*  Corpus for css_color_test: both pipelines encode this file and
+    must agree. */
+
+.c01 { color: #f008; }
+.c02 { color: #11223380; }
+.c03 { color: rgb(10%, 20%, 30%); }
+.c04 { color: rgb(1 2 3 / 50%); }
+.c05 { color: rgba(1, 2, 3); }
+.c06 { color: rgb(1, 2, 3, 0.25); }
+.c07 { color: rgb(127.5 0.4 255.6); }
+.c08 { color: rgb(none 128 255 / none); }
+.c09 { color: rgb(calc(255 / 2) 0 0); }
+.c10 { color: hsl(120, 100%, 25%); }
+.c11 { color: hsl(210deg 50 40 / 0.5); }
+.c12 { color: hsla(1turn 30% 60%); }
+.c13 { color: hsl(200grad 40% 60%); }
+.c14 { color: hsl(1.5rad 40% 60%); }
+.c15 { color: hwb(194 0% 0%); }
+.c16 { color: hwb(90 70% 50%); }
+.c17 { color: lab(54.29% 80.82 69.91); }
+.c18 { color: lch(54.29% 106.84 40.85); }
+.c19 { color: oklab(0.628 0.2249 0.1258); }
+.c20 { color: oklch(62.8% 0.2577 29.23); }
+.c21 { color: oklch(63.7% 0.237 25.331); }
+.c22 { color: oklch(0.623 0.214 259.815); }
+.c23 { color: lab(50% 200 0); }
+.c24 { color: oklch(0.9 0.4 140 / 30%); }
+.c25 { color: oklab(40% 50% -50%); }
+.c26 { color: lch(70% 60% 120); }
+.c27 { color: color-mix(in srgb, red, blue); }
+.c28 { color: color-mix(in srgb-linear, red 30%, blue); }
+.c29 { color: color-mix(in hsl longer hue, red, blue); }
+.c30 { color: color-mix(in hwb, red 20%, lime 20%); }
+.c31 { color: color-mix(in lab, red, white); }
+.c32 { color: color-mix(in lch, red, rgb(none 0 255)); }
+.c33 { color: color-mix(in oklab, rgb(255 0 0 / 50%), blue); }
+.c34 { color: color-mix(in oklch decreasing hue, red, blue); }
+.c35 { color: color-mix(in xyz, red, blue); }
+.c36 { color: color-mix(in xyz-d50, 25% red, blue 75%); }
+.c37 { color: color-mix(in srgb, color-mix(in oklch, red, blue), white 25%); }
+.c38 { color: rebeccapurple; }
+.c39 { color: rgb(300, -20, 999); }
+.c40 { color: rgba(0, 0, 0, 2); }
+.c41 { color: hsl(none 0% 50%); }
+.c42 { color: transparent; }
+.c43 { color: currentColor; }
+.c44 { color: RGB(1 2 3); }
+.c45 { color: oklch(0.5 0.1 30deg / none); }
+.c46 { color: color-mix(in hsl, transparent, hsl(120 50% 50%)); }
+
+.edges { border: 2px solid oklch(0.7 0.15 200); outline: 1px solid hsl(30 80% 50% / 0.5);
+         background-color: color-mix(in oklab, #3b82f6 40%, white); }
+.shadow { box-shadow: 0 1px 3px oklch(0 0 0 / 0.1); }
+.shadow2 { box-shadow: color-mix(in srgb, red 50%, transparent) 0 0 4px; }
+.grad { background-image: linear-gradient(to right, oklch(0.6 0.2 30) 10%, hsl(200 50% 50% / 0.5), color-mix(in srgb, red, blue) 90%); }

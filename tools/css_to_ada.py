@@ -22,6 +22,7 @@ from typing import Optional, Union
 from enum import Enum
 
 from css_calc import is_math_function, to_ada as calc_to_ada, viewport_unit
+import css_color
 from css_spec import (
     HTML_ONLY_PROPERTIES,
     SUPPORTED_PARTS,
@@ -205,6 +206,7 @@ NAMED_COLORS = {
     "wheat": "Wheat",
     "whitesmoke": "White_Smoke",
     "yellowgreen": "Yellow_Green",
+    "rebeccapurple": "Rebecca_Purple",
     "transparent": "Transparent",
     "inherit": "Inherit",
     "currentcolor": "Current_Color",
@@ -1365,62 +1367,15 @@ def parse_grid_placement(value: str, column: bool = False
 
 
 def parse_color(value: str) -> Optional[ParsedColor]:
-    """Parse a CSS color value"""
-    value = value.strip().lower()
-    
-    # Named color
-    if value in NAMED_COLORS:
-        return ParsedColor(kind="named", name=NAMED_COLORS[value])
-    
-    # Hex color
-    hex_match = re.match(r'^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$', value)
-    if hex_match:
-        hex_str = hex_match.group(1)
-        if len(hex_str) == 3:
-            r = int(hex_str[0] * 2, 16)
-            g = int(hex_str[1] * 2, 16)
-            b = int(hex_str[2] * 2, 16)
-            return ParsedColor(kind="rgb", r=r, g=g, b=b)
-        elif len(hex_str) == 6:
-            r = int(hex_str[0:2], 16)
-            g = int(hex_str[2:4], 16)
-            b = int(hex_str[4:6], 16)
-            return ParsedColor(kind="rgb", r=r, g=g, b=b)
-        elif len(hex_str) == 8:
-            r = int(hex_str[0:2], 16)
-            g = int(hex_str[2:4], 16)
-            b = int(hex_str[4:6], 16)
-            a = int(hex_str[6:8], 16) / 255.0
-            return ParsedColor(kind="rgba", r=r, g=g, b=b, a=a)
-    
-    # rgb() function
-    # Out of range, a channel or the alpha clamps (CSS Color 4 §5.1).
-    def channel(text: str) -> int:
-        return min(int(text), 255)
-
-    rgb_match = re.match(r'^rgb\s*\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$', value)
-    if rgb_match:
-        return ParsedColor(
-            kind="rgb",
-            r=channel(rgb_match.group(1)),
-            g=channel(rgb_match.group(2)),
-            b=channel(rgb_match.group(3))
-        )
-    
-    # rgba() function
-    rgba_match = re.match(
-        r'^rgba\s*\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d*\.?\d+)\s*\)$', value
-    )
-    if rgba_match:
-        return ParsedColor(
-            kind="rgba",
-            r=channel(rgba_match.group(1)),
-            g=channel(rgba_match.group(2)),
-            b=channel(rgba_match.group(3)),
-            a=min(float(rgba_match.group(4)), 1.0)
-        )
-    
-    return None
+    """A CSS <color>, read as Adi.CSS_Color reads it (tools/css_color.py)."""
+    parsed = css_color.parse(value, NAMED_COLORS)
+    if parsed is None:
+        return None
+    if parsed[0] == "named":
+        return ParsedColor(kind="named", name=parsed[1])
+    if parsed[0] == "rgb":
+        return ParsedColor(kind="rgb", r=parsed[1], g=parsed[2], b=parsed[3])
+    return ParsedColor(kind="rgba", r=parsed[1], g=parsed[2], b=parsed[3], a=parsed[4])
 
 
 PART_INTERACTION_PSEUDOS = {"hover", "hovered", "active", "pressed"}
@@ -1855,34 +1810,15 @@ def parse_box_shadow(value: str) -> Optional[ParsedBoxShadow]:
     if value == "none":
         return None
 
-    # Extract color first (can be at start or end)
+    # The colour is one token, before or after the lengths: the first
+    # token that is a colour, as Adi.CSS_Parser takes it.
     color = None
-    color_patterns = [
-        (r'rgba?\s*\([^)]+\)', 'func'),
-        (r'#[0-9a-f]{3,8}', 'hex'),
-    ]
-
-    for pattern, kind in color_patterns:
-        match = re.search(pattern, value)
-        if match:
-            color_str = match.group(0)
-            color = parse_color(color_str)
-            value = value.replace(color_str, '').strip()
-            break
-
-    # Check for named color
-    if not color:
-        for name in NAMED_COLORS.keys():
-            if name in value.split():
-                color = parse_color(name)
-                value = value.replace(name, '').strip()
-                break
-
-    # Parse lengths: offset-x offset-y [blur-radius] [spread-radius]
-    parts = split_css_whitespace_tokens(value)
     lengths = []
-
-    for part in parts:
+    for part in split_css_whitespace_tokens(value):
+        if color is None:
+            color = parse_color(part)
+            if color is not None:
+                continue
         length = parse_length(part)
         if length:
             lengths.append(length)

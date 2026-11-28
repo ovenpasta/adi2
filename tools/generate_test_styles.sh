@@ -31,6 +31,7 @@ generate_if_needed "$CSS_DIR/auto_margin.css" "$OUT_DIR/auto_margin_styles.ads" 
 generate_if_needed "$CSS_DIR/flat_values.css" "$OUT_DIR/flat_values_styles.ads" "Flat_Values_Styles"
 generate_if_needed "$CSS_DIR/css_wide_keywords.css" "$OUT_DIR/css_wide_keywords_styles.ads" "CSS_Wide_Keywords_Styles"
 generate_if_needed "$CSS_DIR/svg_paint.css" "$OUT_DIR/svg_paint_styles.ads" "SVG_Paint_Styles"
+generate_if_needed "$CSS_DIR/colors.css" "$OUT_DIR/colors_styles.ads" "Colors_Styles"
 generate_if_needed "$CSS_DIR/widget_property.css" "$OUT_DIR/widget_property_styles.ads" "Widget_Property_Styles" \
   --properties-package Test_Properties
 generate_if_needed "$CSS_DIR/widget_property_static.css" "$OUT_DIR/widget_property_static_styles.ads" "Widget_Property_Static_Styles" \

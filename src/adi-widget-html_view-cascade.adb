@@ -1028,6 +1028,28 @@ package body Adi.Widget.Html_View.Cascade is
       return Self.Cascades (Element).Aligned_By;
    end Aligned_By;
 
+   function Used_Color (C, Color : Color_Value) return Color_Value is
+     (if C.Kind = Named and then C.Name = Current_Color then Color else C);
+
+   function Intern_Used (Style : Resolved_Style) return Resolved_Handle is
+      Result : Resolved_Style := Style;
+   begin
+      Result.Background_Color := Used_Color (Style.Background_Color, Style.Color);
+      Result.Outline_Color := Used_Color (Style.Outline_Color, Style.Color);
+      Result.Box_Shadow.Color := Used_Color (Style.Box_Shadow.Color, Style.Color);
+      case Style.Border_Color.Kind is
+         when Gap_Uniform =>
+            Result.Border_Color.All_Edges :=
+              Used_Color (Style.Border_Color.All_Edges, Style.Color);
+         when Per_Edge =>
+            for E in Edge loop
+               Result.Border_Color.Edges (E) :=
+                 Used_Color (Style.Border_Color.Edges (E), Style.Color);
+            end loop;
+      end case;
+      return Intern (Result);
+   end Intern_Used;
+
    function Resolve_Element_Style
      (Rules      : Style_Rules;
       Parent     : Resolved_Style;
@@ -1040,7 +1062,12 @@ package body Adi.Widget.Html_View.Cascade is
          return C.Kind = Named and then C.Name = Inherit;
       end Color_Is_Inherit;
    begin
+      --  color: currentcolor is inherit; with no parent, of the initial
+      --  value.
       if not Has_Parent then
+         if Result.Color = C (Current_Color) then
+            Result.Color := Opt_Text_Color.Get_Default;
+         end if;
          return Result;
       end if;
 
@@ -1048,12 +1075,19 @@ package body Adi.Widget.Html_View.Cascade is
       --  names it; `initial` names it, and leaves Resolve's initial value.
       --  Color's is Default_Color, what an element no rule gives a color
       --  has at the root; `color: inherit` is a color value and takes the
-      --  parent's.
+      --  parent's, and `color: currentcolor` is `inherit` (CSS Color 4
+      --  §6.4).
       if not Opt_Text_Color.Is_Specified (Rules.Color)
         or else (Opt_Text_Color.Is_Set (Rules.Color)
-                 and then Color_Is_Inherit (Result.Color))
+                 and then (Color_Is_Inherit (Result.Color)
+                           or else Result.Color = C (Current_Color)))
       then
          Result.Color := Parent.Color;
+      end if;
+      --  A parent outside the document (the view's text part) may hold
+      --  the keyword itself.
+      if Result.Color = C (Current_Color) then
+         Result.Color := Opt_Text_Color.Get_Default;
       end if;
 
       --  background-, outline- and border-color do not inherit, but take

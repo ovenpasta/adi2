@@ -23,6 +23,7 @@ with Ada.Unchecked_Deallocation;
 
 with Adi.Capped;
 with Adi.CSS_Calc;
+with Adi.CSS_Color;
 with Adi.CSS_Styles;    use Adi.CSS_Styles;
 with Adi.Log;
 with Adi.Style_Merge;
@@ -1924,162 +1925,9 @@ package body Adi.CSS_Parser is
       end case;
    end To_Length;
 
-   function Hex_Digit (C : Character) return Integer is
-   begin
-      if C in '0' .. '9' then
-         return Character'Pos (C) - Character'Pos ('0');
-      elsif C in 'a' .. 'f' then
-         return 10 + Character'Pos (C) - Character'Pos ('a');
-      elsif C in 'A' .. 'F' then
-         return 10 + Character'Pos (C) - Character'Pos ('A');
-      else
-         return -1;
-      end if;
-   end Hex_Digit;
-
-   function Parse_Hex_Byte (S : String; Value : out Natural) return Boolean is
-      H1, H2 : Integer;
-   begin
-      if S'Length /= 2 then
-         return False;
-      end if;
-
-      H1 := Hex_Digit (S (S'First));
-      H2 := Hex_Digit (S (S'First + 1));
-      if H1 < 0 or else H2 < 0 then
-         return False;
-      end if;
-
-      Value := Natural (H1 * 16 + H2);
-      return True;
-   end Parse_Hex_Byte;
-
+   --  The <color> grammar: Adi.CSS_Color.
    function Parse_Color (Input : String; Out_Color : out Color_Value) return Boolean is
-      V : constant String := Lower (Trimmed (Input));
-      R, G, B : Natural := 0;
-      A : Float := 1.0;
-      Open_Idx : Natural;
-      Close_Idx : Natural;
-
-      function Parse_RGB_Args (Args : String;
-                               Has_Alpha : Boolean;
-                               Out_R, Out_G, Out_B : out Natural;
-                               Out_A : out Float) return Boolean is
-         P1, P2, P3 : Natural;
-      begin
-         P1 := Fix.Index (Args, ",");
-         if P1 = 0 then
-            return False;
-         end if;
-
-         P2 := Fix.Index (Args, ",", From => P1 + 1);
-         if P2 = 0 then
-            return False;
-         end if;
-
-         if not Parse_Natural (Args (Args'First .. P1 - 1), Out_R)
-           or else not Parse_Natural (Args (P1 + 1 .. P2 - 1), Out_G)
-         then
-            return False;
-         end if;
-
-         if Has_Alpha then
-            P3 := Fix.Index (Args, ",", From => P2 + 1);
-            if P3 = 0 then
-               return False;
-            end if;
-
-            if not Parse_Natural (Args (P2 + 1 .. P3 - 1), Out_B)
-              or else not Parse_Number (Args (P3 + 1 .. Args'Last), Out_A)
-            then
-               return False;
-            end if;
-         else
-            if not Parse_Natural (Args (P2 + 1 .. Args'Last), Out_B) then
-               return False;
-            end if;
-            Out_A := 1.0;
-         end if;
-
-         --  Out of range, a channel or the alpha clamps (CSS Color 4 §5.1).
-         Out_R := Natural'Min (Out_R, 255);
-         Out_G := Natural'Min (Out_G, 255);
-         Out_B := Natural'Min (Out_B, 255);
-         Out_A := Float'Max (0.0, Float'Min (1.0, Out_A));
-         return True;
-      end Parse_RGB_Args;
-
-   begin
-      declare
-         Parsed_Name : Named_Color;
-      begin
-         if Parse_Named_Color (V, Parsed_Name) then
-            Out_Color := C (Parsed_Name);
-            return True;
-         end if;
-      end;
-
-      if V'Length = 4 and then V (V'First) = '#' then
-         declare
-            R1 : constant Integer := Hex_Digit (V (V'First + 1));
-            G1 : constant Integer := Hex_Digit (V (V'First + 2));
-            B1 : constant Integer := Hex_Digit (V (V'First + 3));
-         begin
-            if R1 < 0 or else G1 < 0 or else B1 < 0 then
-               return False;
-            end if;
-            Out_Color := RGB (Natural (R1 * 17), Natural (G1 * 17), Natural (B1 * 17));
-            return True;
-         end;
-      end if;
-
-      if V'Length = 7 and then V (V'First) = '#' then
-         if Parse_Hex_Byte (V (V'First + 1 .. V'First + 2), R)
-           and then Parse_Hex_Byte (V (V'First + 3 .. V'First + 4), G)
-           and then Parse_Hex_Byte (V (V'First + 5 .. V'First + 6), B)
-         then
-            Out_Color := RGB (R, G, B);
-            return True;
-         end if;
-      end if;
-
-      if V'Length = 9 and then V (V'First) = '#' then
-         declare
-            Ab : Natural := 255;
-         begin
-            if Parse_Hex_Byte (V (V'First + 1 .. V'First + 2), R)
-              and then Parse_Hex_Byte (V (V'First + 3 .. V'First + 4), G)
-              and then Parse_Hex_Byte (V (V'First + 5 .. V'First + 6), B)
-              and then Parse_Hex_Byte (V (V'First + 7 .. V'First + 8), Ab)
-            then
-               Out_Color := RGBA (R, G, B, Float (Ab) / 255.0);
-               return True;
-            end if;
-         end;
-      end if;
-
-      if Fix.Index (V, "rgb(") = 1 then
-         Open_Idx := Fix.Index (V, "(");
-         Close_Idx := Fix.Index (V, ")", From => Open_Idx + 1);
-         if Open_Idx > 0 and then Close_Idx > Open_Idx then
-            if Parse_RGB_Args (Trimmed (V (Open_Idx + 1 .. Close_Idx - 1)), False, R, G, B, A) then
-               Out_Color := RGB (R, G, B);
-               return True;
-            end if;
-         end if;
-      elsif Fix.Index (V, "rgba(") = 1 then
-         Open_Idx := Fix.Index (V, "(");
-         Close_Idx := Fix.Index (V, ")", From => Open_Idx + 1);
-         if Open_Idx > 0 and then Close_Idx > Open_Idx then
-            if Parse_RGB_Args (Trimmed (V (Open_Idx + 1 .. Close_Idx - 1)), True, R, G, B, A) then
-               Out_Color := RGBA (R, G, B, A);
-               return True;
-            end if;
-         end if;
-      end if;
-
-      return False;
-   end Parse_Color;
+     (Adi.CSS_Color.Parse (Input, Out_Color));
 
    -------------------------------------------------
    --  SVG painting values
@@ -2713,8 +2561,6 @@ package body Adi.CSS_Parser is
 
    function Parse_Box_Shadow (Input : String; Out_Shadow : out Box_Shadow_Value) return Boolean is
       V : constant String := Lower (Trimmed (Input));
-      Color_Start : Natural := 0;
-      Color_End   : Natural := 0;
       Col : Color_Value;
       Len_Text : Unbounded_String;
       Lens : Length_Vectors.Vector;
@@ -2724,57 +2570,32 @@ package body Adi.CSS_Parser is
          return True;
       end if;
 
-      if Fix.Index (V, "rgba(") > 0 then
-         Color_Start := Fix.Index (V, "rgba(");
-         Color_End := Fix.Index (V, ")", From => Color_Start + 5);
-      elsif Fix.Index (V, "rgb(") > 0 then
-         Color_Start := Fix.Index (V, "rgb(");
-         Color_End := Fix.Index (V, ")", From => Color_Start + 4);
-      end if;
-
-      if Color_Start > 0 and then Color_End >= Color_Start then
-         if not Parse_Color (V (Color_Start .. Color_End), Col) then
-            return False;
-         end if;
-
-         if Color_Start > V'First then
-            Append (Len_Text, Trimmed (V (V'First .. Color_Start - 1)));
-         end if;
-         if Color_End < V'Last then
-            if Length (Len_Text) > 0 then
-               Append (Len_Text, " ");
+      --  The colour is one token, before or after the lengths; the
+      --  others are the length list. tools/css_to_ada.py takes the
+      --  first token that is a colour too.
+      Col := RGBA (0, 0, 0, 0.25);
+      declare
+         Tokens : Token_Vectors.Vector;
+         Found  : Color_Value;
+         Where  : Natural := 0;
+      begin
+         Split_Whitespace_Tokens (V, Tokens);
+         for J in Tokens.First_Index .. Tokens.Last_Index loop
+            if Parse_Color (To_String (Tokens (J)), Found) then
+               Col := Found;
+               Where := J;
+               exit;
             end if;
-            Append (Len_Text, Trimmed (V (Color_End + 1 .. V'Last)));
-         end if;
-      else
-         --  A colour outside the two function forms is one token,
-         --  and CSS puts it before or after the lengths. The others are
-         --  the length list. tools/css_to_ada.py reads a named or hex
-         --  colour wherever it stands, so the runtime reads one too.
-         Col := RGBA (0, 0, 0, 0.25);
-         declare
-            Tokens : Token_Vectors.Vector;
-            Found  : Color_Value;
-            Where  : Natural := 0;
-         begin
-            Split_Whitespace_Tokens (V, Tokens);
-            for J in Tokens.First_Index .. Tokens.Last_Index loop
-               if Parse_Color (To_String (Tokens (J)), Found) then
-                  Col := Found;
-                  Where := J;
-                  exit;
+         end loop;
+         for J in Tokens.First_Index .. Tokens.Last_Index loop
+            if J /= Where then
+               if Length (Len_Text) > 0 then
+                  Append (Len_Text, " ");
                end if;
-            end loop;
-            for J in Tokens.First_Index .. Tokens.Last_Index loop
-               if J /= Where then
-                  if Length (Len_Text) > 0 then
-                     Append (Len_Text, " ");
-                  end if;
-                  Append (Len_Text, To_String (Tokens (J)));
-               end if;
-            end loop;
-         end;
-      end if;
+               Append (Len_Text, To_String (Tokens (J)));
+            end if;
+         end loop;
+      end;
 
       if not Parse_Length_List (Trimmed (To_String (Len_Text)), Lens)
         or else Natural (Lens.Length) < 2

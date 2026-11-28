@@ -2768,6 +2768,13 @@ procedure Css_Parser_Test is
       return Color_Decl (Value, Unused);
    end Color_Decl;
 
+   function Color_Taken (Value : String) return Boolean is
+      Taken  : Boolean;
+      Unused : constant Color_Value := Color_Decl (Value, Taken);
+   begin
+      return Taken;
+   end Color_Taken;
+
    --  Out of range, a channel or the alpha clamps (CSS Color 4 §5.1).
    procedure Test_Color_Clamp is
    begin
@@ -2780,6 +2787,125 @@ procedure Css_Parser_Test is
       Test_Support.Assert (Is_RGBA_Color (Color_Decl ("rgba(400, 2, 3, 1e9)"), 255, 2, 3, 1.0),
                            "both clamp in one value");
    end Test_Color_Clamp;
+
+   --  The CSS Color 4 forms, and what is not one.
+   procedure Test_Color_Syntax is
+      Taken : Boolean;
+      Col   : Color_Value;
+   begin
+      Col := Color_Decl ("#f008", Taken);
+      Test_Support.Assert (Taken and then Is_RGBA_Color (Col, 255, 0, 0, 0.533), "#f008 reads");
+      Col := Color_Decl ("#11223380", Taken);
+      Test_Support.Assert (Taken and then Is_RGBA_Color (Col, 17, 34, 51, 0.502), "#11223380 reads");
+      Col := Color_Decl ("#abc", Taken);
+      Test_Support.Assert (Taken and then Is_RGB_Color (Col, 170, 187, 204), "#abc reads");
+      Col := Color_Decl ("rgb(1 2 3)", Taken);
+      Test_Support.Assert (Taken and then Is_RGB_Color (Col, 1, 2, 3), "rgb(1 2 3) reads");
+      Col := Color_Decl ("rgb(1 2 3 / 0.5)", Taken);
+      Test_Support.Assert (Taken and then Is_RGBA_Color (Col, 1, 2, 3, 0.5), "rgb(1 2 3 / 0.5) reads");
+      Col := Color_Decl ("rgb(1 2 3 / 50%)", Taken);
+      Test_Support.Assert (Taken and then Is_RGBA_Color (Col, 1, 2, 3, 0.5), "rgb(1 2 3 / 50%) reads");
+      Col := Color_Decl ("rgba(1, 2, 3)", Taken);
+      Test_Support.Assert (Taken and then Is_RGB_Color (Col, 1, 2, 3), "rgba(1, 2, 3) reads");
+      Col := Color_Decl ("rgb(1, 2, 3, .5)", Taken);
+      Test_Support.Assert (Taken and then Is_RGBA_Color (Col, 1, 2, 3, 0.5), "rgb(1, 2, 3, .5) reads");
+      Col := Color_Decl ("rgba(1 2 3 / 1)", Taken);
+      Test_Support.Assert (Taken and then Is_RGBA_Color (Col, 1, 2, 3, 1.0), "rgba(1 2 3 / 1) reads");
+      Col := Color_Decl ("rgb(10%, 20%, 30%)", Taken);
+      Test_Support.Assert (Taken and then Is_RGB_Color (Col, 26, 51, 77), "rgb(10%, 20%, 30%) reads");
+      Col := Color_Decl ("rgb(10% 20 30%)", Taken);
+      Test_Support.Assert (Taken and then Is_RGB_Color (Col, 26, 20, 77), "rgb(10% 20 30%) reads");
+      Col := Color_Decl ("rgb(none 2 3)", Taken);
+      Test_Support.Assert (Taken and then Is_RGB_Color (Col, 0, 2, 3), "rgb(none 2 3) reads");
+      Col := Color_Decl ("rgb(1 2 3 / none)", Taken);
+      Test_Support.Assert (Taken and then Is_RGBA_Color (Col, 1, 2, 3, 0.0), "rgb(1 2 3 / none) reads");
+      Col := Color_Decl ("rgb(calc(100 + 27) 0 0)", Taken);
+      Test_Support.Assert (Taken and then Is_RGB_Color (Col, 127, 0, 0), "rgb(calc(100 + 27) 0 0) reads");
+      Col := Color_Decl ("rgb(-10 300 128.5)", Taken);
+      Test_Support.Assert (Taken and then Is_RGB_Color (Col, 0, 255, 129), "rgb(-10 300 128.5) reads");
+      Col := Color_Decl ("rgb(1e2 0 0)", Taken);
+      Test_Support.Assert (Taken and then Is_RGB_Color (Col, 100, 0, 0), "rgb(1e2 0 0) reads");
+      Col := Color_Decl ("RGB(1,2,3)", Taken);
+      Test_Support.Assert (Taken and then Is_RGB_Color (Col, 1, 2, 3), "RGB(1,2,3) reads");
+      Col := Color_Decl ("  rgb( 1 , 2 , 3 )  ", Taken);
+      Test_Support.Assert (Taken and then Is_RGB_Color (Col, 1, 2, 3), "  rgb( 1 , 2 , 3 )   reads");
+      Col := Color_Decl ("hsl(0 100% 50%)", Taken);
+      Test_Support.Assert (Taken and then Is_RGB_Color (Col, 255, 0, 0), "hsl(0 100% 50%) reads");
+      Col := Color_Decl ("hsla(240, 100%, 50%, 0.5)", Taken);
+      Test_Support.Assert (Taken and then Is_RGBA_Color (Col, 0, 0, 255, 0.5), "hsla(240, 100%, 50%, 0.5) reads");
+      Col := Color_Decl ("hsl(0.5turn 100% 50%)", Taken);
+      Test_Support.Assert (Taken and then Is_RGB_Color (Col, 0, 255, 255), "hsl(0.5turn 100% 50%) reads");
+      Col := Color_Decl ("hsl(180 100 50)", Taken);
+      Test_Support.Assert (Taken and then Is_RGB_Color (Col, 0, 255, 255), "hsl(180 100 50) reads");
+      Col := Color_Decl ("hsl(-120 100% 50%)", Taken);
+      Test_Support.Assert (Taken and then Is_RGB_Color (Col, 0, 0, 255), "hsl(-120 100% 50%) reads");
+      Col := Color_Decl ("hsl(120 -50% 50%)", Taken);
+      Test_Support.Assert (Taken and then Is_RGB_Color (Col, 128, 128, 128), "hsl(120 -50% 50%) reads");
+      Col := Color_Decl ("hwb(0 0% 0%)", Taken);
+      Test_Support.Assert (Taken and then Is_RGB_Color (Col, 255, 0, 0), "hwb(0 0% 0%) reads");
+      Col := Color_Decl ("hwb(none 100% 0%)", Taken);
+      Test_Support.Assert (Taken and then Is_RGB_Color (Col, 255, 255, 255), "hwb(none 100% 0%) reads");
+      Col := Color_Decl ("lab(54.29 80.82 69.91)", Taken);
+      Test_Support.Assert (Taken and then Is_RGB_Color (Col, 255, 0, 0), "lab(54.29 80.82 69.91) reads");
+      Col := Color_Decl ("oklab(62.8% 56.2% 31.45%)", Taken);
+      Test_Support.Assert (Taken and then Is_RGB_Color (Col, 255, 0, 0), "oklab(62.8% 56.2% 31.45%) reads");
+      Col := Color_Decl ("oklch(0.628 0.2577 29.23deg)", Taken);
+      Test_Support.Assert (Taken and then Is_RGB_Color (Col, 255, 0, 0), "oklch(0.628 0.2577 29.23deg) reads");
+      Col := Color_Decl ("lch(54.29% 106.84 0.7129rad)", Taken);
+      Test_Support.Assert (Taken and then Is_RGB_Color (Col, 255, 0, 0), "lch(54.29% 106.84 0.7129rad) reads");
+      Col := Color_Decl ("color-mix(in srgb, red, blue)", Taken);
+      Test_Support.Assert (Taken and then Is_RGB_Color (Col, 128, 0, 128), "color-mix(in srgb, red, blue) reads");
+      Col := Color_Decl ("color-mix(in oklch, red 100%, blue)", Taken);
+      Test_Support.Assert (Taken and then Is_RGB_Color (Col, 255, 0, 0), "color-mix(in oklch, red 100%, blue) reads");
+      Col := Color_Decl ("rebeccapurple", Taken);
+      Test_Support.Assert (Taken and then Is_Named_Color (Col, Rebecca_Purple), "rebeccapurple reads");
+      Test_Support.Assert (not Color_Taken ("rgb(1, 2)"), "rgb(1, 2) is invalid");
+      Test_Support.Assert (not Color_Taken ("rgb(1, 2, 3, 4, 5)"), "rgb(1, 2, 3, 4, 5) is invalid");
+      Test_Support.Assert (not Color_Taken ("rgb(1 2)"), "rgb(1 2) is invalid");
+      Test_Support.Assert (not Color_Taken ("rgb(1 2 3 4)"), "rgb(1 2 3 4) is invalid");
+      Test_Support.Assert (not Color_Taken ("rgb(1, 2 3)"), "rgb(1, 2 3) is invalid");
+      Test_Support.Assert (not Color_Taken ("rgb(1 2 3, 0.5)"), "rgb(1 2 3, 0.5) is invalid");
+      Test_Support.Assert (not Color_Taken ("rgb(1, 2, 3 / 0.5)"), "rgb(1, 2, 3 / 0.5) is invalid");
+      Test_Support.Assert (not Color_Taken ("rgb(1px, 2, 3)"), "rgb(1px, 2, 3) is invalid");
+      Test_Support.Assert (not Color_Taken ("rgb(1, 2%, 3)"), "rgb(1, 2%, 3) is invalid");
+      Test_Support.Assert (not Color_Taken ("rgb(none, 2, 3)"), "rgb(none, 2, 3) is invalid");
+      Test_Support.Assert (not Color_Taken ("rgb (1,2,3)"), "rgb (1,2,3) is invalid");
+      Test_Support.Assert (not Color_Taken ("rgb(1 2 3 / 50deg)"), "rgb(1 2 3 / 50deg) is invalid");
+      Test_Support.Assert (not Color_Taken ("rgb(1 2 3 / 0.5 / 1)"), "rgb(1 2 3 / 0.5 / 1) is invalid");
+      Test_Support.Assert (not Color_Taken ("rgb(1 2 3))"), "rgb(1 2 3)) is invalid");
+      Test_Support.Assert (not Color_Taken ("rgb(1 2 3"), "rgb(1 2 3 is invalid");
+      Test_Support.Assert (not Color_Taken ("rgb(,1,2,3)"), "rgb(,1,2,3) is invalid");
+      Test_Support.Assert (not Color_Taken ("rgb(1,,2,3)"), "rgb(1,,2,3) is invalid");
+      Test_Support.Assert (not Color_Taken ("rgb()"), "rgb() is invalid");
+      Test_Support.Assert (not Color_Taken ("hsl(120, 100, 50)"), "hsl(120, 100, 50) is invalid");
+      Test_Support.Assert (not Color_Taken ("hsl(120% 50% 50%)"), "hsl(120% 50% 50%) is invalid");
+      Test_Support.Assert (not Color_Taken ("hsl(120 50deg 50%)"), "hsl(120 50deg 50%) is invalid");
+      Test_Support.Assert (not Color_Taken ("hwb(120, 0%, 0%)"), "hwb(120, 0%, 0%) is invalid");
+      Test_Support.Assert (not Color_Taken ("lab(50% 10deg 0)"), "lab(50% 10deg 0) is invalid");
+      Test_Support.Assert (not Color_Taken ("oklch(0.5 0.1 30%)"), "oklch(0.5 0.1 30%) is invalid");
+      Test_Support.Assert (not Color_Taken ("lab(50%, 10, 0)"), "lab(50%, 10, 0) is invalid");
+      Test_Support.Assert (not Color_Taken ("color(srgb 1 0 0)"), "color(srgb 1 0 0) is invalid");
+      Test_Support.Assert (not Color_Taken ("color-mix(in srgb, red)"), "color-mix(in srgb, red) is invalid");
+      Test_Support.Assert (not Color_Taken ("color-mix(srgb, red, blue)"), "color-mix(srgb, red, blue) is invalid");
+      Test_Support.Assert (not Color_Taken ("color-mix(in srgb, red 120%, blue)"), "color-mix(in srgb, red 120%, blue) is invalid");
+      Test_Support.Assert (not Color_Taken ("color-mix(in srgb, red -1%, blue)"), "color-mix(in srgb, red -1%, blue) is invalid");
+      Test_Support.Assert (not Color_Taken ("color-mix(in srgb, red 0%, blue 0%)"), "color-mix(in srgb, red 0%, blue 0%) is invalid");
+      Test_Support.Assert (not Color_Taken ("color-mix(in srgb, red 10% 20%, blue)"), "color-mix(in srgb, red 10% 20%, blue) is invalid");
+      Test_Support.Assert (not Color_Taken ("color-mix(in srgb, red blue, blue)"), "color-mix(in srgb, red blue, blue) is invalid");
+      Test_Support.Assert (not Color_Taken ("color-mix(in hsl shorter, red, blue)"), "color-mix(in hsl shorter, red, blue) is invalid");
+      Test_Support.Assert (not Color_Taken ("color-mix(in srgb longer hue, red, blue)"), "color-mix(in srgb longer hue, red, blue) is invalid");
+      Test_Support.Assert (not Color_Taken ("color-mix(in display-p3, red, blue)"), "color-mix(in display-p3, red, blue) is invalid");
+      Test_Support.Assert (not Color_Taken ("color-mix(in srgb, currentcolor, red)"), "color-mix(in srgb, currentcolor, red) is invalid");
+      Test_Support.Assert (not Color_Taken ("color-mix(in srgb, inherit, red)"), "color-mix(in srgb, inherit, red) is invalid");
+      Test_Support.Assert (not Color_Taken ("color-mix(in srgb, red, blue, lime)"), "color-mix(in srgb, red, blue, lime) is invalid");
+      Test_Support.Assert (not Color_Taken ("#12345"), "#12345 is invalid");
+      Test_Support.Assert (not Color_Taken ("#ggg"), "#ggg is invalid");
+      Test_Support.Assert (not Color_Taken ("#"), "# is invalid");
+      Test_Support.Assert (not Color_Taken ("rgb(from red r g b)"), "rgb(from red r g b) is invalid");
+      Test_Support.Assert (not Color_Taken ("notacolor"), "notacolor is invalid");
+      Test_Support.Assert (not Color_Taken ("rgb(1 2 3)x"), "rgb(1 2 3)x is invalid");
+      Test_Support.Assert (not Color_Taken ("red blue"), "red blue is invalid");
+   end Test_Color_Syntax;
 
    procedure Test_Shadow_Takes_Any_Colour is
       function Shadow_Of (Value : String) return Box_Shadow_Value is
@@ -4528,6 +4654,7 @@ begin
 
    Test_Gradients;
    Test_Color_Clamp;
+   Test_Color_Syntax;
 
    Test_Support.Finish;
 end Css_Parser_Test;

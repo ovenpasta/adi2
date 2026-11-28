@@ -1270,7 +1270,7 @@ package body Adi.Widget.Html_View.Lines is
                end;
             end if;
             It.Has_Style_Override := True;
-            It.Style_Override := Intern (Style);
+            It.Style_Override := Intern_Used (Style);
             if B.Drawn then
                Result.Items.Replace_Element (F.Slot, It);
             end if;
@@ -1327,7 +1327,7 @@ package body Adi.Widget.Html_View.Lines is
                Clear : Resolved_Style := Ref (P.Style_Override).all;
             begin
                Clear.Background_Color := Default_Background;
-               P.Style_Override := Intern (Clear);
+               P.Style_Override := Intern_Used (Clear);
             end;
          end if;
       end;
@@ -1401,10 +1401,10 @@ package body Adi.Widget.Html_View.Lines is
                Override : Resolved_Style := Panel_Style (Style, Zero_Edges);
             begin
                Override.Background_Color := Default_Background;
-               Override.Color := Style.Background_Color;
+               Override.Color := Used_Color (Style.Background_Color, Style.Color);
                Override.Object_Fit := Fit_Fill;
                It.Has_Style_Override := True;
-               It.Style_Override := Intern (Override);
+               It.Style_Override := Intern_Used (Override);
                Result.Items.Replace_Element (Panel + 1, It);
             end;
          end if;
@@ -1903,7 +1903,7 @@ package body Adi.Widget.Html_View.Lines is
             end if;
             if not Last_Run_Valid or else Render_Style /= Last_Run_Style then
                Last_Run_Style := Render_Style;
-               Last_Run_Handle := Intern (Render_Style);
+               Last_Run_Handle := Intern_Used (Render_Style);
                Last_Run_Valid := True;
             end if;
             It.Style_Override := Last_Run_Handle;
@@ -2031,7 +2031,7 @@ package body Adi.Widget.Html_View.Lines is
          Override.Object_Position := Object_Position (Pos_Center, Pos_Top);
       end if;
       It.Has_Style_Override := True;
-      It.Style_Override := Intern (Override);
+      It.Style_Override := Intern_Used (Override);
       return It;
    end Image_Item;
 
@@ -2441,7 +2441,7 @@ package body Adi.Widget.Html_View.Lines is
          It : Item := Make_Panel (Any_Part, Rule_Geom, 1);
       begin
          It.Has_Style_Override := True;
-         It.Style_Override := Intern (Panel_Style (Style, Border_Edges (C, Style)));
+         It.Style_Override := Intern_Used (Panel_Style (Style, Border_Edges (C, Style)));
          Result.Items.Append (It);
       end;
 

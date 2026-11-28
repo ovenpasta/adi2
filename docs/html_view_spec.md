@@ -450,7 +450,7 @@ The renderer implements CSS-style vertical margin collapsing:
   - parsing html-local CSS does not mutate window-level or global root-font state
 
 ### Runtime property coverage used by Html_View
-- Typography/text flow: `font-size`, `font-weight`, `font-style`, `text-align`, `text-decoration`, `white-space`, `text-wrap-mode`, `text-overflow`, `line-height`, `direction`, `unicode-bidi` (see Direction).
+- Typography/text flow: `font`, `font-size`, `font-weight`, `font-style`, `text-align`, `text-decoration`, `white-space`, `text-wrap-mode`, `text-overflow`, `line-height`, `direction`, `unicode-bidi` (see Direction).
 - Lists: `list-style`, `list-style-type`, `list-style-image`, `list-style-position`.
 - Box/layout basics: `display`, `margin*`, `padding*`, `width/height/min/max`, `overflow`, `float`, `clear`.
 - Flex: `flex-direction`, `flex-wrap`, `justify-content`, `align-items`, `align-content`, `align-self`, `flex-grow`, `flex-shrink`, `flex-basis`, `gap`.
@@ -463,11 +463,11 @@ The renderer implements CSS-style vertical margin collapsing:
 - Images (`img`, inline `svg`), inline, block-level, flex and grid items alike: a declared `width` or `height` stands within its `min-` and `max-` limits and the other, `auto`, follows the natural ratio; with both `auto`, the limits apply by CSS 2.1 10.4's table, keeping the ratio unless they conflict (10.4, 10.7). A percentage height, minimum or maximum is of the containing block's height when that is definite (a declared height, a flex or grid container's, an absolutely positioned box's containing block), else it is `auto`, 0 or none. Measured for a container's content width, a percentage `min-width` counts against zero; one sized by a percentage `width` or `max-width` is compressible, its min-content width those resolved against zero, at least its `min-width` (CSS Sizing 3 5.2.1, 5.2.2).
 
 ## Unit Resolution Semantics
-- Supported length units include: `px`, `dip`/`dp`, `em`, `rem`, `%`, and the viewport units `vw`, `vh`, `vmin`, `vmax`, `vi`, `vb` with their `s`, `l` and `d` forms (CSS Values 4 6.1.2).
+- Supported length units include: `px`, `dip`/`dp`, `em`, `rem`, `%`, the absolute units `in`, `cm`, `mm`, `Q`, `pt` and `pc` at 96px to the inch (CSS Values 4 6.2), and the viewport units `vw`, `vh`, `vmin`, `vmax`, `vi`, `vb` with their `s`, `l` and `d` forms (CSS Values 4 6.1.2).
 - For `Html_View`, the viewport units are resolved against the html content viewport, which no UI chrome resizes: the small, large and dynamic viewports are that one, and with no vertical writing mode `vi` is `vw` and `vb` `vh`.
 - For `Html_View`, `rem` is resolved from the widget's own stylesheet root font, falling back to the default root size when the document does not specify one.
 - Text draws at `Adi.Font.Max_Font_Size_Px` at most ([limits](limits.md)), however large its `font-size`.
-- `font-size` in `em` or `%` is of the parent's font size; `:root { font-size }` in `em` or `%` is of the default 16px.
+- `font-size` in `em` or `%`, and `larger` and `smaller`, are of the parent's font size; `:root { font-size }` in `em` or `%` is of the default 16px. `bolder` and `lighter` step from the parent's computed weight.
 - `line-height` in `em` or `%` is of the element's own font size, and descendants inherit the resulting length; a number is inherited as a number.
 - For normal widget styling, the viewport units are resolved against SDL window pixel size.
 

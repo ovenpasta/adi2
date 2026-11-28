@@ -470,6 +470,8 @@ procedure Parser_Slots_Test is
       D ("flex-grow: 1", "flex_grow/0"),
       D ("flex-shrink: 1", "flex_shrink/0"),
       D ("flex-wrap: wrap", "flex_wrap/0"),
+      D ("font: bold 12px/1.5 serif",
+         "font_family/0 font_size/0 font_weight/0 font_style/0 line_height/0"),
       D ("font-family: sans-serif", "font_family/0"),
       D ("font-size: 12px", "font_size/0"),
       D ("font-style: italic", "font_style/0"),
@@ -570,9 +572,9 @@ procedure Parser_Slots_Test is
    begin
       Section ("each declaration names the keys its name means");
 
-      Assert (Vocabulary'Length = 134,
+      Assert (Vocabulary'Length = 135,
               "the table covers the parser's whole vocabulary, not"
-              & Natural'Image (Vocabulary'Length) & " of 134");
+              & Natural'Image (Vocabulary'Length) & " of 135");
 
       for E of Vocabulary loop
          declare

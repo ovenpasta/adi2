@@ -3043,6 +3043,99 @@ procedure Css_Parser_Test is
       end;
    end Test_Nesting;
 
+   --  The font shorthand, bolder and lighter, larger and smaller and the
+   --  absolute-size keywords.
+   procedure Test_Font_Shorthand is
+      Font_CSS : constant String :=
+        ".f1 { font: italic bold 12px/1.5 ""Open Sans"", sans-serif; }"
+        & ".f2 { font-weight: bold; font-style: italic; line-height: 2; font: 10px serif; }"
+        & ".f3 { font: small-caps 600 condensed larger/20px Arial; }"
+        & ".f4 { font: oblique 10deg 1em x; }"
+        & ".fbad1 { font-size: 3px; font: bold Arial; }"
+        & ".fbad2 { font-size: 3px; font: 12px; }"
+        & ".fbad3 { font-size: 3px; font: bold bold 12px x; }"
+        & ".f5 { font-size: 3px; font: menu; }"
+        & ".kw { font-size: x-large; } .sm { font-size: smaller; } .xs { font-size: xx-small; }"
+        & ".w { font-weight: bolder; } .l { font-weight: lighter; }"
+        & ".ob { font-style: oblique -20deg; } .obbad { font-style: oblique 100deg; }";
+      F_Sheet : Adi.CSS_Parser.Stylesheet;
+      F_OK    : Boolean;
+
+      function R (Class : String) return Resolved_Style is
+        (Compute_Resolved
+           (Adi.CSS_Parser.Styles_For_Class (F_Sheet, Class) (Main_Part).Style,
+            No_States, No_States));
+
+      function Px_Is (L : Length_Value; V : Float) return Boolean is
+        (L.Unit = Px and then Nearly_Equal (L.Amount, V, 0.001));
+   begin
+      Put_Line ("Test: font shorthand");
+      Adi.CSS_Parser.Load_String (F_Sheet, Font_CSS, F_OK);
+      Test_Support.Assert (F_OK, "the font sheet loads");
+      declare
+         S : constant Resolved_Style := R ("f1");
+      begin
+         Test_Support.Assert
+           (S.Font_Style = Style_Italic and then S.Font_Weight = Weight_Bold
+              and then Px_Is (S.Font_Size, 12.0)
+              and then S.Line_Height.Kind = LH_Number
+              and then Nearly_Equal (S.Line_Height.Multiplier, 1.5),
+            "font: italic bold 12px/1.5 family");
+      end;
+      Test_Support.Assert
+        (R ("f2").Font_Weight = Weight_Normal and then R ("f2").Font_Style = Style_Normal
+           and then R ("f2").Line_Height.Kind = LH_Normal and then Px_Is (R ("f2").Font_Size, 10.0),
+         "font resets the longhands it omits");
+      Test_Support.Assert
+        (R ("f3").Font_Weight = Weight_Semi_Bold
+           and then R ("f3").Font_Size.Unit = Em
+           and then Nearly_Equal (R ("f3").Font_Size.Amount, 1.2)
+           and then R ("f3").Line_Height.Kind = LH_Length,
+         "small-caps and a width keyword are read; larger/20px");
+      Test_Support.Assert
+        (R ("f4").Font_Style = Style_Oblique and then R ("f4").Font_Size.Unit = Em,
+         "oblique with an angle");
+      Test_Support.Assert
+        (Px_Is (R ("fbad1").Font_Size, 3.0) and then Px_Is (R ("fbad2").Font_Size, 3.0)
+           and then Px_Is (R ("fbad3").Font_Size, 3.0),
+         "font without a size or a family, or naming a weight twice, is dropped");
+      Test_Support.Assert
+        (Px_Is (R ("f5").Font_Size, 16.0) and then R ("f5").Font_Weight = Weight_Normal,
+         "a system font keyword sets the initial values");
+      Test_Support.Assert
+        (Px_Is (R ("kw").Font_Size, 24.0) and then Px_Is (R ("xs").Font_Size, 9.6)
+           and then R ("sm").Font_Size.Unit = Em
+           and then Nearly_Equal (R ("sm").Font_Size.Amount, 5.0 / 6.0),
+         "absolute-size keywords and smaller");
+      Test_Support.Assert
+        (R ("w").Font_Weight = Weight_Bold and then R ("l").Font_Weight = Weight_Thin,
+         "bolder and lighter step from the initial weight");
+      Test_Support.Assert
+        (R ("ob").Font_Style = Style_Oblique and then R ("obbad").Font_Style = Style_Normal,
+         "font-style: oblique takes an angle to 90deg");
+      Test_Support.Assert
+        (Resolve (Inherit_From ((Font_Weight => Set (Weight_Bold), others => <>),
+                                (Font_Weight => Set (Weight_Bolder), others => <>))).Font_Weight
+           = Weight_Black
+         and then Resolve (Inherit_From ((Font_Weight => Set (Weight_Bolder), others => <>),
+                                         (Font_Weight => Set (Weight_Lighter), others => <>))).Font_Weight
+           = Weight_Normal,
+         "a part's bolder or lighter steps from the weight it inherits");
+      Test_Support.Assert
+        ((for all W in Absolute_Font_Weight => Computed_Weight (W, Weight_Black) = W)
+           and then Computed_Weight (Weight_Bolder, Weight_Light) = Weight_Normal
+           and then Computed_Weight (Weight_Bolder, Weight_Medium) = Weight_Bold
+           and then Computed_Weight (Weight_Bolder, Weight_Semi_Bold) = Weight_Black
+           and then Computed_Weight (Weight_Lighter, Weight_Semi_Bold) = Weight_Normal
+           and then Computed_Weight (Weight_Lighter, Weight_Extra_Bold) = Weight_Bold
+           and then Computed_Weight (Weight_Lighter, Weight_Medium) = Weight_Thin,
+         "the relative weights table of CSS Fonts 4");
+      Test_Support.Assert
+        (not Opt_Font_Size.Is_Specified (Adi.CSS_Parser.Declaration_Rules ("font", "-1px x").Font_Size)
+           and then Opt_Font_Size.Is_Set (Adi.CSS_Parser.Declaration_Rules ("font", "1px x").Font_Size),
+         "a document refuses a negative font size in the shorthand");
+   end Test_Font_Shorthand;
+
    --  What nesting writes stays within Max_Nesting_Bytes: a long
    --  selector over thousands of nested rules is not written out again
    --  for each.
@@ -4957,6 +5050,7 @@ begin
    Test_Units_And_Widths;
    Test_Nesting;
    Test_Nesting_Limits;
+   Test_Font_Shorthand;
 
    Test_Support.Finish;
 end Css_Parser_Test;

@@ -1036,7 +1036,8 @@ package body Adi.CSS_Styles is
          -- Typography
          Font_Size        => Opt_Font_Size.Resolve (S.Font_Size),
          Font_Family      => Resolve_Font_Family (S.Font_Family),
-         Font_Weight      => Opt_Font_Weight.Resolve (S.Font_Weight),
+         Font_Weight      =>
+           Computed_Weight (Opt_Font_Weight.Resolve (S.Font_Weight), Default_Font_Weight),
          Font_Style       => Opt_Font_Style.Resolve (S.Font_Style),
          Text_Decoration  => Opt_Text_Decoration.Resolve (S.Text_Decoration),
          List_Style_Type  => Opt_List_Style_Type.Resolve (S.List_Style_Type),
@@ -3975,6 +3976,18 @@ package body Adi.CSS_Styles is
             I := I + 1;
          elsif Precedes (Child.Items (J), Parent.Items (I)) then
             Take (Child.Items (J));
+            J := J + 1;
+         elsif Child.Items (J).Prop = Prop_Font_Weight
+           and then Child.Items (J).Op = Set_Value
+           and then Parent.Items (I).Op = Set_Value
+         then
+            --  bolder and lighter step from the weight inherited.
+            Take ((Child.Items (J) with delta
+                     Val => Intern (Computed_Weight
+                                      (Font_Weight_Of (Child.Items (J).Val),
+                                       Computed_Weight (Font_Weight_Of (Parent.Items (I).Val),
+                                                        Default_Font_Weight)))));
+            I := I + 1;
             J := J + 1;
          else
             Take (Child.Items (J));

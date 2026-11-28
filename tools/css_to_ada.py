@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from typing import Optional, Union
 from enum import Enum
 
-from css_calc import absolute_px, is_math_function, to_ada as calc_to_ada, viewport_unit
+from css_calc import absolute_px, f32, is_math_function, to_ada as calc_to_ada, viewport_unit
 import css_color
 from css_spec import (
     HTML_ONLY_PROPERTIES,
@@ -332,6 +332,8 @@ FONT_WEIGHT_MAP = {
     "extrabold": "Weight_Extra_Bold",
     "900": "Weight_Black",
     "black": "Weight_Black",
+    "bolder": "Weight_Bolder",
+    "lighter": "Weight_Lighter",
 }
 
 # CSS font-style values to Ada
@@ -2662,6 +2664,144 @@ def _drop_at_rules(css: str, diagnostics: list) -> str:
     return "".join(out)
 
 
+#  font-size's keywords (CSS Fonts 4 2.5), as Adi.CSS_Parser's
+#  Parse_Font_Size holds them: the absolute sizes at the spec's scaling
+#  factors about a medium of 16px, and larger and smaller as 1.2 times
+#  the parent's size or under it.
+FONT_SIZE_KEYWORDS = {
+    "xx-small": ("Px", 16 * 3 / 5),
+    "x-small": ("Px", 16 * 3 / 4),
+    "small": ("Px", 16 * 8 / 9),
+    "medium": ("Px", 16.0),
+    "large": ("Px", 16 * 6 / 5),
+    "x-large": ("Px", 16 * 3 / 2),
+    "xx-large": ("Px", 32.0),
+    "xxx-large": ("Px", 48.0),
+    "larger": ("Em", 6 / 5),
+    "smaller": ("Em", 5 / 6),
+}
+
+
+def parse_font_size(value: str) -> Optional[ParsedLength]:
+    """A <font-size>: a keyword or a length."""
+    low = value.strip().lower()
+    if low in FONT_SIZE_KEYWORDS:
+        unit, amount = FONT_SIZE_KEYWORDS[low]
+        return ParsedLength(f32(amount), unit)
+    return parse_length(value)
+
+
+def is_oblique_angle(value: str) -> bool:
+    """An angle oblique takes: -90deg to 90deg (Is_Oblique_Angle)."""
+    low = value.strip().lower()
+    for unit, per in (("deg", 1.0), ("grad", 0.9), ("turn", 360.0),
+                      ("rad", 180.0 / math.pi)):
+        if low.endswith(unit):
+            if unit == "rad" and low.endswith("grad"):
+                continue
+            number = parse_css_number(low[:-len(unit)])
+            return number is not None and abs(number * per) <= 90.0
+    return False
+
+
+def parse_font_style(value: str) -> Optional[str]:
+    low = value.strip().lower()
+    if low in FONT_STYLE_MAP:
+        return FONT_STYLE_MAP[low]
+    parts = low.split(None, 1)
+    if len(parts) == 2 and parts[0] == "oblique" and is_oblique_angle(parts[1]):
+        return "Style_Oblique"
+    return None
+
+
+def parse_line_height_ada(value: str) -> Optional[str]:
+    """A <line-height> as the Line_Height_Value it names."""
+    low = value.strip().lower()
+    if low == "normal":
+        return "Normal_Line_Height"
+    number = parse_css_number(low)
+    if number is not None:
+        return f"Line_Height ({format_float(number)})"
+    length = parse_length(value)
+    if length is not None:
+        return f"Line_Height ({generate_length_ada(length)})"
+    return None
+
+
+SYSTEM_FONTS = {"caption", "icon", "menu", "message-box", "small-caption", "status-bar"}
+FONT_WIDTH_KEYWORDS = {"ultra-condensed", "extra-condensed", "condensed", "semi-condensed",
+                       "semi-expanded", "expanded", "extra-expanded", "ultra-expanded"}
+#  Adi's names for the hundreds, which the shorthand does not take.
+_ADI_WEIGHT_NAMES = {"thin", "extra-light", "ultralight", "light", "medium", "semi-bold",
+                     "semibold", "extra-bold", "extrabold", "black"}
+
+
+def parse_font_shorthand(value: str) -> Optional[list[str]]:
+    """The composer steps font (CSS Fonts 4 2.8) names, as
+    Adi.CSS_Parser's Read_Font_Shorthand reads it: [ style || small-caps
+    || weight || width ]? size [ / line-height ]? family-list, or a
+    system font keyword; a longhand omitted is cleared. None where it is
+    no font value."""
+    v = value.strip()
+    low = v.lower()
+    if low in SYSTEM_FONTS:
+        return ['Font_Family ("system-ui")', "Clear (Prop_Font_Style)",
+                "Clear (Prop_Font_Weight)", "Clear (Prop_Font_Size)",
+                "Clear (Prop_Line_Height)"]
+    tokens = []
+    for m in re.finditer(r'(?:"[^"]*"?|\'[^\']*\'?|\([^)]*\)?|[^\s"\'(])+', v):
+        tokens.append((m.start(), m.end(), m.group()))
+    style = weight = None
+    has_variant = has_width = False
+    normals = 0
+    i = 0
+    while i < len(tokens):
+        t = tokens[i][2].lower()
+        if t == "normal":
+            normals += 1
+        elif t in ("italic", "oblique") and style is None:
+            style = FONT_STYLE_MAP[t]
+            if t == "oblique" and i + 1 < len(tokens) and is_oblique_angle(tokens[i + 1][2]):
+                i += 1
+        elif t == "small-caps" and not has_variant:
+            has_variant = True
+        elif t in FONT_WIDTH_KEYWORDS and not has_width:
+            has_width = True
+        elif weight is None and t in FONT_WEIGHT_MAP and t not in _ADI_WEIGHT_NAMES:
+            weight = FONT_WEIGHT_MAP[t]
+        else:
+            break
+        i += 1
+        if normals + (style is not None) + has_variant + has_width + (weight is not None) > 4:
+            return None
+    if i >= len(tokens):
+        return None
+    start, end, text = tokens[i]
+    slash = text.find("/")
+    size = parse_font_size(text[:slash] if slash >= 0 else text)
+    if size is None:
+        return None
+    pos = start + slash if slash >= 0 else end
+    rest = v[pos:].lstrip()
+    line_height = None
+    if rest.startswith("/"):
+        rest = rest[1:].lstrip()
+        m = re.match(r'\S+', rest)
+        if not m:
+            return None
+        line_height = parse_line_height_ada(m.group())
+        if line_height is None:
+            return None
+        rest = rest[m.end():].lstrip()
+    if not rest or not _validate_font_family(rest):
+        return None
+    return [f"Font_Style ({style})" if style else "Clear (Prop_Font_Style)",
+            f"Font_Weight ({weight})" if weight else "Clear (Prop_Font_Weight)",
+            f"Font_Size ({generate_length_ada(size)})",
+            f"Line_Height ({line_height})" if line_height else "Clear (Prop_Line_Height)",
+            f"Font_Family ({ada_string_literal(rest.strip())})"]
+
+
 #  Adi.CSS_Parser's nesting limits, which this file mirrors.
 MAX_RULE_NESTING = 16
 MAX_NESTED_SELECTOR_LENGTH = 4096
@@ -3231,7 +3371,11 @@ def validate_property_value(property_name: str, value: str) -> bool:
     if validator == "font-weight":
         return low in FONT_WEIGHT_MAP
     if validator == "font-style":
-        return low in FONT_STYLE_MAP
+        return parse_font_style(value) is not None
+    if validator == "font-size":
+        return parse_font_size(value) is not None
+    if validator == "font-shorthand":
+        return parse_font_shorthand(value) is not None
     if validator == "text-align":
         return low in TEXT_ALIGN_MAP
     if validator == "vertical-align":
@@ -4072,6 +4216,8 @@ INITIAL_CLEARS: dict[str, list[str]] = {
     "min-height": ["Clear (Prop_Min_Height)"],
     "max-height": ["Clear (Prop_Max_Height)"],
     "font-family": ["Clear (Prop_Font_Family)"],
+    "font": ["Clear (Prop_Font_Style)", "Clear (Prop_Font_Weight)", "Clear (Prop_Font_Size)",
+             "Clear (Prop_Line_Height)", "Clear (Prop_Font_Family)"],
     "font-size": ["Clear (Prop_Font_Size)"],
     "font-weight": ["Clear (Prop_Font_Weight)"],
     "font-style": ["Clear (Prop_Font_Style)"],
@@ -4230,6 +4376,7 @@ def generate_border_radius_ada(lengths: list[ParsedLength]) -> str:
 
 GENERATED_PROPERTY_NAMES = {
     "color",
+    "font",
     "background-color",
     "background-image",
     "padding",
@@ -4709,9 +4856,15 @@ def generate_style_chain_ada(properties: dict[str, str]) -> list[str]:
 
         # Font size
         elif prop == "font-size":
-            length = parse_length(value)
+            length = parse_font_size(value)
             if length:
                 ada_field = f"Font_Size ({generate_length_ada(length)})"
+
+        elif prop == "font":
+            steps = parse_font_shorthand(value)
+            if steps:
+                fields.extend(steps)
+            continue
 
         # Font weight
         elif prop == "font-weight":
@@ -4720,8 +4873,9 @@ def generate_style_chain_ada(properties: dict[str, str]) -> list[str]:
 
         # Font style
         elif prop == "font-style":
-            if value.lower() in FONT_STYLE_MAP:
-                ada_field = f"Font_Style ({FONT_STYLE_MAP[value.lower()]})"
+            style = parse_font_style(value)
+            if style:
+                ada_field = f"Font_Style ({style})"
 
         # Text align
         elif prop == "text-align":
@@ -4860,21 +5014,9 @@ def generate_style_chain_ada(properties: dict[str, str]) -> list[str]:
 
         # Line height
         elif prop == "line-height":
-            if value.lower() == "normal":
-                ada_field = "Line_Height (Normal_Line_Height)"
-            else:
-                # Try as a unitless number (multiplier)
-                try:
-                    mult = float(value)
-                    if value.replace('.', '', 1).replace('-', '', 1).isdigit():
-                        ada_field = f"Line_Height (Line_Height ({format_float(mult)}))"
-                    else:
-                        raise ValueError
-                except ValueError:
-                    # Try as a length
-                    length = parse_length(value)
-                    if length:
-                        ada_field = f"Line_Height (Line_Height ({generate_length_ada(length)}))"
+            line_height = parse_line_height_ada(value)
+            if line_height:
+                ada_field = f"Line_Height ({line_height})"
 
         # Object fit
         elif prop == "object-fit":

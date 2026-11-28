@@ -79,7 +79,8 @@ SUPPORTED_PROPERTIES: dict[str, PropertySpec] = {
     "max-height": PropertySpec("max-height", "max-size"),
     # Typography and text flow
     "font-family": PropertySpec("font-family", "font-family"),
-    "font-size": PropertySpec("font-size", "length"),
+    "font": PropertySpec("font", "font-shorthand"),
+    "font-size": PropertySpec("font-size", "font-size"),
     "font-weight": PropertySpec("font-weight", "font-weight"),
     "font-style": PropertySpec("font-style", "font-style"),
     "text-align": PropertySpec("text-align", "text-align"),
@@ -197,6 +198,7 @@ INHERITED_PROPERTIES = frozenset({
     "fill",
     "fill-opacity",
     "fill-rule",
+    "font",
     "font-family",
     "font-size",
     "font-style",

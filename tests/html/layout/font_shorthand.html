@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<style>
+  .f { font: italic bold 20px/40px serif; }
+  .reset { font-weight: bold; line-height: 50px; font: 12px sans-serif; }
+  .bolder { font-weight: bolder; }
+  .lighter { font-weight: lighter; }
+  .larger { font-size: larger; }
+  .smaller { font-size: smaller; }
+  .kw { font-size: x-large; }
+  .bad { font: bold sans-serif; }
+</style>
+<p class="f">Italic bold 20px on a 40px line.</p>
+<p class="reset">font resets the weight and line height.</p>
+<p>Normal <b>bold <span class="bolder">bolder</span> <span class="lighter">lighter</span></b></p>
+<p>Base <span class="larger">larger <span class="larger">again</span></span> <span class="smaller">smaller</span></p>
+<p class="kw">x-large text</p>
+<p class="bad">A font without a size is dropped.</p>

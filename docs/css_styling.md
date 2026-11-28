@@ -545,10 +545,23 @@ A corner longhand takes one length.
 
 | Property | Values | Example |
 |----------|--------|---------|
+| `font` | `[style ‖ small-caps ‖ weight ‖ width]? size [/ line-height]? family-list`, or `caption`, `icon`, `menu`, `message-box`, `small-caption`, `status-bar` | `font: bold 14px/1.5 sans-serif;` |
 | `font-family` | comma-separated names, the thirteen CSS generic families among them | `font-family: "Open Sans", sans-serif;` |
-| `font-size` | length; text draws at `Adi.Font.Max_Font_Size_Px` at most ([limits](limits.md)) | `font-size: 16px;` |
-| `font-weight` | `100`–`900`, `thin`, `extra-light`, `light`, `normal`, `medium`, `semi-bold`, `bold`, `extra-bold`, `black` | `font-weight: 700;` |
-| `font-style` | `normal`, `italic`, `oblique` | `font-style: italic;` |
+| `font-size` | length, `xx-small` … `xxx-large`, `larger`, `smaller`; text draws at `Adi.Font.Max_Font_Size_Px` at most ([limits](limits.md)) | `font-size: 16px;` |
+| `font-weight` | `100`–`900` (hundreds), `normal`, `bold`, `bolder`, `lighter`, and Adi's `thin`, `extra-light`, `light`, `medium`, `semi-bold`, `extra-bold`, `black` | `font-weight: 700;` |
+| `font-style` | `normal`, `italic`, `oblique` with an optional angle to ±90deg (drawn as `oblique`) | `font-style: italic;` |
+
+`font` sets `font-style`, `font-weight`, `font-size`, `line-height` and
+`font-family`, resetting those it omits (CSS Fonts 4 §2.8). It reads
+`small-caps` and the `font-stretch` keywords and lays neither out, Adi
+having no `font-variant` or `font-width`; it does not take Adi's weight
+names. A system font keyword is `system-ui` at the initial values. The
+absolute sizes are the spec's scaling factors about a 16px `medium`:
+9.6, 12, 14.2, 16, 19.2, 24, 32 and 48px; `larger` and `smaller` are
+1.2 times the parent's size and 1/1.2 of it. `bolder` and `lighter` step
+from the inherited weight by the table of CSS Fonts 4 §2.2 (a part's from
+its widget's main part, an element's from its parent); a weight other
+than a hundred is dropped.
 | `text-align` | `left`, `right`, `center`, `justify`, `start`, `end` (`start` is the right in `rtl`; `justify` is not implemented and reads as `start`) | `text-align: center;` |
 | `direction` | `ltr`, `rtl` (inherited) | `direction: rtl;` |
 | `unicode-bidi` | `normal`, `embed`, `isolate`, `bidi-override`, `isolate-override`, `plaintext` | `unicode-bidi: bidi-override;` |

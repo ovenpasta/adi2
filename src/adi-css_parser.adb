@@ -2593,6 +2593,100 @@ package body Adi.CSS_Parser is
       end loop;
    end Parse_Border_Shorthand_Components;
 
+   --  A <font-weight> (CSS Fonts 4 2.2): normal, bold, bolder, lighter
+   --  or a hundred from 100 to 900, and Adi's name for each hundred.
+   function Parse_Font_Weight (Input : String; W : out Font_Weight_Value) return Boolean is
+      V : constant String := Lower (Trimmed (Input));
+   begin
+      W := Weight_Normal;
+      if V = "100" or else V = "thin" then W := Weight_Thin;
+      elsif V = "200" or else V = "extra-light" or else V = "ultralight" then W := Weight_Extra_Light;
+      elsif V = "300" or else V = "light" then W := Weight_Light;
+      elsif V = "400" or else V = "normal" then W := Weight_Normal;
+      elsif V = "500" or else V = "medium" then W := Weight_Medium;
+      elsif V = "600" or else V = "semi-bold" or else V = "semibold" then W := Weight_Semi_Bold;
+      elsif V = "700" or else V = "bold" then W := Weight_Bold;
+      elsif V = "800" or else V = "extra-bold" or else V = "extrabold" then W := Weight_Extra_Bold;
+      elsif V = "900" or else V = "black" then W := Weight_Black;
+      elsif V = "bolder" then W := Weight_Bolder;
+      elsif V = "lighter" then W := Weight_Lighter;
+      else
+         return False;
+      end if;
+      return True;
+   end Parse_Font_Weight;
+
+   --  A <font-size> (CSS Fonts 4 2.5): an <absolute-size> at the scaling
+   --  factors of the spec's table about a medium of 16px, larger or
+   --  smaller as 1.2 times the parent's size or under it, or a length.
+   function Parse_Font_Size (Input : String; L : out Length_Value) return Boolean is
+      V : constant String := Lower (Trimmed (Input));
+      P : Parsed_Length;
+   begin
+      L := Default_Font_Size;
+      if V = "xx-small" then L := Px (16.0 * 3.0 / 5.0);
+      elsif V = "x-small" then L := Px (16.0 * 3.0 / 4.0);
+      elsif V = "small" then L := Px (16.0 * 8.0 / 9.0);
+      elsif V = "medium" then L := Px (16.0);
+      elsif V = "large" then L := Px (16.0 * 6.0 / 5.0);
+      elsif V = "x-large" then L := Px (16.0 * 3.0 / 2.0);
+      elsif V = "xx-large" then L := Px (16.0 * 2.0);
+      elsif V = "xxx-large" then L := Px (16.0 * 3.0);
+      elsif V = "larger" then L := Em (6.0 / 5.0);
+      elsif V = "smaller" then L := Em (5.0 / 6.0);
+      elsif Parse_Length (V, P) then L := To_Length (P);
+      else
+         return False;
+      end if;
+      return True;
+   end Parse_Font_Size;
+
+   --  A <line-height>: normal, a number, or a length.
+   function Parse_Line_Height (Input : String; LH : out Line_Height_Value) return Boolean is
+      V : constant String := Lower (Trimmed (Input));
+      F : Float;
+      P : Parsed_Length;
+   begin
+      LH := Normal_Line_Height;
+      if V = "normal" then
+         return True;
+      elsif Parse_Number (V, F) then
+         LH := Line_Height (F);
+         return not (Refuse_Negative and then F < 0.0);
+      elsif Parse_Length (V, P) then
+         LH := Line_Height (To_Length (P));
+         return True;
+      end if;
+      return False;
+   end Parse_Line_Height;
+
+   --  An <angle> an oblique font-style takes: -90deg to 90deg, in deg,
+   --  grad, rad or turn.
+   function Is_Oblique_Angle (Input : String) return Boolean is
+      V : constant String := Lower (Trimmed (Input));
+      F : Float;
+
+      function Degrees (Unit : String; Per : Float) return Boolean is
+        (Ends_With (V, Unit)
+         and then Parse_Number (V (V'First .. V'Last - Unit'Length), F)
+         and then abs (F * Per) <= 90.0);
+   begin
+      return Degrees ("deg", 1.0) or else Degrees ("grad", 0.9)
+        or else Degrees ("turn", 360.0)
+        or else (not Ends_With (V, "grad") and then Degrees ("rad", 180.0 / Ada.Numerics.Pi));
+   end Is_Oblique_Angle;
+
+   --  The font system keywords (CSS Fonts 4 2.8), the fonts of the
+   --  platform's own controls.
+   function Is_System_Font (V : String) return Boolean is
+     (V in "caption" | "icon" | "menu" | "message-box" | "small-caption" | "status-bar");
+
+   --  The keywords of font-stretch's CSS 3 values, which the font
+   --  shorthand takes and Adi does not lay out.
+   function Is_Font_Width_Keyword (V : String) return Boolean is
+     (V in "ultra-condensed" | "extra-condensed" | "condensed" | "semi-condensed"
+         | "semi-expanded" | "expanded" | "extra-expanded" | "ultra-expanded");
+
    --  Which of the sizing properties a value is read for (CSS Sizing 3
    --  3.1-3.3): auto is a preferred or minimum size, none a maximum one,
    --  where Size_Value holds it as Auto_Size, no limit.
@@ -3440,6 +3534,7 @@ package body Adi.CSS_Parser is
       D_Flex_Shrink,
       D_Flex_Wrap,
       D_Float,
+      D_Font,
       D_Font_Family,
       D_Font_Size,
       D_Font_Style,
@@ -3588,6 +3683,7 @@ package body Adi.CSS_Parser is
       ("flex-shrink               ", D_Flex_Shrink),
       ("flex-wrap                 ", D_Flex_Wrap),
       ("float                     ", D_Float),
+      ("font                      ", D_Font),
       ("font-family               ", D_Font_Family),
       ("font-size                 ", D_Font_Size),
       ("font-style                ", D_Font_Style),
@@ -3910,6 +4006,8 @@ package body Adi.CSS_Parser is
         when D_Flex_Grow       => Whole_Of (Prop_Flex_Grow),
         when D_Flex_Shrink     => Whole_Of (Prop_Flex_Shrink),
         when D_Flex_Wrap       => Whole_Of (Prop_Flex_Wrap),
+        when D_Font            => Whole_Of (Prop_Font_Style, Prop_Font_Weight, Prop_Font_Size,
+                                            Prop_Line_Height, Prop_Font_Family),
         when D_Font_Family     => Whole_Of (Prop_Font_Family),
         when D_Font_Size       => Whole_Of (Prop_Font_Size),
         when D_Font_Style      => Whole_Of (Prop_Font_Style),
@@ -4104,6 +4202,185 @@ package body Adi.CSS_Parser is
          end loop;
          return True;
       end Take_Lines;
+
+      --  font (CSS Fonts 4 2.8): [ style || small-caps || weight ||
+      --  width ]? size [ / line-height ]? family-list, or a system font
+      --  keyword. A longhand the value omits is reset to its initial
+      --  value. small-caps and a width keyword are read and not laid
+      --  out, Adi having no font-variant or font-width; a system font is
+      --  system-ui at the initial values.
+      procedure Read_Font_Shorthand is
+         Style       : Font_Style_Value := Style_Normal;
+         Weight      : Font_Weight_Value := Weight_Normal;
+         Size        : Length_Value;
+         LH          : Line_Height_Value := Normal_Line_Height;
+         Has_Style, Has_Weight, Has_Variant, Has_Width, Has_LH : Boolean := False;
+         Normals     : Natural := 0;
+         I           : Positive := V'First;
+         Bad         : Boolean := False;
+
+         --  The next token: from I to the white space after it, outside
+         --  quotes and parentheses.
+         function Token_End (From : Positive) return Natural is
+            K     : Natural := From;
+            Depth : Natural := 0;
+            Quote : Character := ASCII.NUL;
+         begin
+            while K <= V'Last loop
+               declare
+                  C : constant Character := V (K);
+               begin
+                  if Quote /= ASCII.NUL then
+                     if C = Quote then
+                        Quote := ASCII.NUL;
+                     end if;
+                  elsif C in '"' | ''' then
+                     Quote := C;
+                  elsif C = '(' then
+                     Depth := Depth + 1;
+                  elsif C = ')' and then Depth > 0 then
+                     Depth := Depth - 1;
+                  elsif Depth = 0 and then Is_Whitespace (C) then
+                     exit;
+                  end if;
+               end;
+               K := K + 1;
+            end loop;
+            return K - 1;
+         end Token_End;
+
+         procedure Skip_Space is
+         begin
+            while I <= V'Last and then Is_Whitespace (V (I)) loop
+               I := I + 1;
+            end loop;
+         end Skip_Space;
+      begin
+         if Is_System_Font (LV) then
+            Take (Prop_Font_Family, Intern (Set_Font_Family ("system-ui").Value));
+            Clear_Property (Slots, Prop_Font_Style);
+            Clear_Property (Slots, Prop_Font_Weight);
+            Clear_Property (Slots, Prop_Font_Size);
+            Clear_Property (Slots, Prop_Line_Height);
+            return;
+         end if;
+
+         --  The keywords before the size, four at most, each kind once.
+         loop
+            Skip_Space;
+            exit when I > V'Last;
+            declare
+               Last : constant Natural := Token_End (I);
+               T    : constant String := Lower (V (I .. Last));
+               W    : Font_Weight_Value;
+            begin
+               if T = "normal" then
+                  Normals := Normals + 1;
+               elsif T in "italic" | "oblique" and then not Has_Style then
+                  Has_Style := True;
+                  Style := (if T = "italic" then Style_Italic else Style_Oblique);
+                  if T = "oblique" then
+                     declare
+                        Next : Positive := Last + 1;
+                     begin
+                        while Next <= V'Last and then Is_Whitespace (V (Next)) loop
+                           Next := Next + 1;
+                        end loop;
+                        if Next <= V'Last and then Is_Oblique_Angle (V (Next .. Token_End (Next))) then
+                           I := Token_End (Next) + 1;
+                           goto Counted;
+                        end if;
+                     end;
+                  end if;
+               elsif T = "small-caps" and then not Has_Variant then
+                  Has_Variant := True;
+               elsif Is_Font_Width_Keyword (T) and then not Has_Width then
+                  Has_Width := True;
+               elsif not Has_Weight and then Parse_Font_Weight (T, W)
+                 and then T not in "thin" | "extra-light" | "ultralight" | "light" | "medium"
+                                 | "semi-bold" | "semibold" | "extra-bold" | "extrabold" | "black"
+               then
+                  Has_Weight := True;
+                  Weight := W;
+               else
+                  exit;
+               end if;
+               I := Last + 1;
+               <<Counted>>
+               if Normals + Boolean'Pos (Has_Style) + Boolean'Pos (Has_Variant)
+                  + Boolean'Pos (Has_Width) + Boolean'Pos (Has_Weight) > 4
+               then
+                  Bad := True;
+                  exit;
+               end if;
+            end;
+         end loop;
+
+         --  The size, with a line height after a "/".
+         Skip_Space;
+         if Bad or else I > V'Last then
+            Bad_Value;
+            return;
+         end if;
+         declare
+            Last  : constant Natural := Token_End (I);
+            Slash : constant Natural := Fix.Index (V (I .. Last), "/");
+         begin
+            if not Parse_Font_Size (V (I .. (if Slash > 0 then Slash - 1 else Last)), Size) then
+               Bad_Value;
+               return;
+            end if;
+            I := (if Slash > 0 then Slash else Last + 1);
+         end;
+         Skip_Space;
+         if I <= V'Last and then V (I) = '/' then
+            I := I + 1;
+            Skip_Space;
+            declare
+               Last : constant Natural := (if I <= V'Last then Token_End (I) else V'Last);
+            begin
+               if I > V'Last or else not Parse_Line_Height (V (I .. Last), LH) then
+                  Bad_Value;
+                  return;
+               end if;
+               Has_LH := True;
+               I := Last + 1;
+            end;
+            Skip_Space;
+         end if;
+
+         --  The family list, the rest of the value.
+         if I > V'Last or else not Is_Font_Family_List (V (I .. V'Last)) then
+            Bad_Value;
+            return;
+         elsif not Fits_In_Style (V (I .. V'Last)) then
+            return;
+         end if;
+
+         if Has_Style then
+            Take (Prop_Font_Style, Intern (Style));
+         else
+            Clear_Property (Slots, Prop_Font_Style);
+         end if;
+         if Has_Weight then
+            Take (Prop_Font_Weight, Intern (Weight));
+         else
+            Clear_Property (Slots, Prop_Font_Weight);
+         end if;
+         Take (Prop_Font_Size, Intern (Size));
+         if Has_LH then
+            Take (Prop_Line_Height, Intern (LH));
+         else
+            Clear_Property (Slots, Prop_Line_Height);
+         end if;
+         declare
+            Family : constant Opt_Font.Optional := Set_Font_Family (V (I .. V'Last));
+         begin
+            if Opt_Font.Is_Set (Family) then
+               Take (Prop_Font_Family, Intern (Family.Value));
+            end if;
+         end;
+      end Read_Font_Shorthand;
 
       --  A value only a document lays out, in a widget stylesheet.
       procedure Widget_Refused is
@@ -4533,27 +4810,34 @@ package body Adi.CSS_Parser is
             Bad_Value;
          end if;
       elsif Key = D_Font_Size then
-         if Parse_Length (V, LVal) then Take (Prop_Font_Size, Intern (To_Length (LVal))); else Bad_Value; end if;
+         declare
+            Size : Length_Value;
+         begin
+            if Parse_Font_Size (V, Size) then Take (Prop_Font_Size, Intern (Size)); else Bad_Value; end if;
+         end;
       elsif Key = D_Font_Weight then
-         if LV = "100" or else LV = "thin" then Take (Prop_Font_Weight, Intern (Weight_Thin));
-         elsif LV = "200" or else LV = "extra-light" or else LV = "ultralight" then Take (Prop_Font_Weight, Intern (Weight_Extra_Light));
-         elsif LV = "300" or else LV = "light" then Take (Prop_Font_Weight, Intern (Weight_Light));
-         elsif LV = "400" or else LV = "normal" then Take (Prop_Font_Weight, Intern (Weight_Normal));
-         elsif LV = "500" or else LV = "medium" then Take (Prop_Font_Weight, Intern (Weight_Medium));
-         elsif LV = "600" or else LV = "semi-bold" or else LV = "semibold" then Take (Prop_Font_Weight, Intern (Weight_Semi_Bold));
-         elsif LV = "700" or else LV = "bold" then Take (Prop_Font_Weight, Intern (Weight_Bold));
-         elsif LV = "800" or else LV = "extra-bold" or else LV = "extrabold" then Take (Prop_Font_Weight, Intern (Weight_Extra_Bold));
-         elsif LV = "900" or else LV = "black" then Take (Prop_Font_Weight, Intern (Weight_Black));
-         else
-            Bad_Value;
-         end if;
+         declare
+            Weight : Font_Weight_Value;
+         begin
+            if Parse_Font_Weight (V, Weight) then
+               Take (Prop_Font_Weight, Intern (Weight));
+            else
+               Bad_Value;
+            end if;
+         end;
       elsif Key = D_Font_Style then
          if LV = "normal" then Take (Prop_Font_Style, Intern (Style_Normal));
          elsif LV = "italic" then Take (Prop_Font_Style, Intern (Style_Italic));
-         elsif LV = "oblique" then Take (Prop_Font_Style, Intern (Style_Oblique));
+         elsif LV = "oblique"
+           or else (LV'Length > 8 and then LV (LV'First .. LV'First + 7) = "oblique "
+                    and then Is_Oblique_Angle (LV (LV'First + 8 .. LV'Last)))
+         then
+            Take (Prop_Font_Style, Intern (Style_Oblique));
          else
             Bad_Value;
          end if;
+      elsif Key = D_Font then
+         Read_Font_Shorthand;
       elsif Key = D_Text_Decoration then
          if LV = "none" then Take (Prop_Text_Decoration, Intern (Decoration_None));
          elsif LV = "underline" then Take (Prop_Text_Decoration, Intern (Decoration_Underline));
@@ -4652,20 +4936,15 @@ package body Adi.CSS_Parser is
             Bad_Value;
          end if;
       elsif Key = D_Line_Height then
-         if LV = "normal" then
-            Take (Prop_Line_Height, Intern (Normal_Line_Height));
-         elsif Parse_Number (V, F) then
-            if Refuse_Negative and then F < 0.0 then
-               Bad_Value;
+         declare
+            LH : Line_Height_Value;
+         begin
+            if Parse_Line_Height (V, LH) then
+               Take (Prop_Line_Height, Intern (LH));
             else
-               Take (Prop_Line_Height, Intern (Line_Height (F)));
+               Bad_Value;
             end if;
-         elsif Parse_Length (V, LVal) then
-            Take (Prop_Line_Height,
-                  Intern (Line_Height (To_Length (LVal))));
-         else
-            Bad_Value;
-         end if;
+         end;
       elsif Key = D_Text_Align then
          if LV = "left" then Take (Prop_Text_Align, Intern (Text_Left));
          elsif LV = "right" then Take (Prop_Text_Align, Intern (Text_Right));
@@ -5731,7 +6010,7 @@ package body Adi.CSS_Parser is
          | D_Outline | D_Outline_Width
          | D_Width | D_Height | D_Min_Width | D_Max_Width | D_Min_Height | D_Max_Height
          | D_Gap | D_Row_Gap | D_Column_Gap | D_Grid_Gap | D_Grid_Row_Gap | D_Grid_Column_Gap
-         | D_Flex_Basis | D_Font_Size | D_Line_Height | D_Mask_Size);
+         | D_Flex_Basis | D_Font | D_Font_Size | D_Line_Height | D_Mask_Size);
 
    --  Read_Declaration, with what Parse_Length refuses set from the
    --  property where the sheet is a document's.

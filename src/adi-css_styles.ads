@@ -608,9 +608,31 @@ type Font_Weight_Value is (
    Weight_Semi_Bold,  -- 600
    Weight_Bold,       -- 700
    Weight_Extra_Bold, -- 800
-   Weight_Black       -- 900
+   Weight_Black,      -- 900
+   --  bolder and lighter (CSS Fonts 4 2.2): a step from the inherited
+   --  weight, which a computed weight has taken.
+   Weight_Bolder,
+   Weight_Lighter
 );
-Default_Font_Weight : constant Font_Weight_Value := Weight_Normal;
+subtype Absolute_Font_Weight is Font_Weight_Value range Weight_Thin .. Weight_Black;
+Default_Font_Weight : constant Absolute_Font_Weight := Weight_Normal;
+
+--  Weight computed against the inherited weight, Parent: bolder and
+--  lighter by the table of CSS Fonts 4 2.2, any other as it is.
+function Computed_Weight
+  (Weight : Font_Weight_Value; Parent : Absolute_Font_Weight) return Absolute_Font_Weight is
+  (case Weight is
+      when Weight_Bolder =>
+        (case Parent is
+            when Weight_Thin .. Weight_Light       => Weight_Normal,
+            when Weight_Normal .. Weight_Medium    => Weight_Bold,
+            when Weight_Semi_Bold .. Weight_Black  => Weight_Black),
+      when Weight_Lighter =>
+        (case Parent is
+            when Weight_Thin .. Weight_Medium      => Weight_Thin,
+            when Weight_Semi_Bold .. Weight_Bold   => Weight_Normal,
+            when Weight_Extra_Bold .. Weight_Black => Weight_Bold),
+      when Absolute_Font_Weight => Weight);
 
 type Font_Style_Value is (Style_Normal, Style_Italic, Style_Oblique);
 Default_Font_Style : constant Font_Style_Value := Style_Normal;
@@ -2328,7 +2350,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       -- Typography
       Font_Family      : Font_Handle := Default_Font;
       Font_Size        : Length_Value := Default_Font_Size;
-      Font_Weight      : Font_Weight_Value := Default_Font_Weight;
+      Font_Weight      : Absolute_Font_Weight := Default_Font_Weight;
       Font_Style       : Font_Style_Value := Default_Font_Style;
       Text_Align       : Text_Align_Value := Default_Text_Align;
       Vertical_Align   : Vertical_Align_Value := Default_Vertical_Align;

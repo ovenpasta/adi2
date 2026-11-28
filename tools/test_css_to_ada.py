@@ -3819,7 +3819,7 @@ class TestCSSWideKeywords(unittest.TestCase):
         edge fails here whichever pipeline moved it.
         """
         targets = self.ada_wide_targets()
-        self.assertEqual(len(targets), 143)
+        self.assertEqual(len(targets), 144)
         for name, keys in sorted(targets.items()):
             if name in HTML_ONLY_PROPERTIES:
                 #  The HTML view's alone; the generator refuses it.
@@ -4109,6 +4109,61 @@ class TestNesting(unittest.TestCase):
                                ".after { padding: 5px }")
         self.assertEqual(len(rules), 3)
         self.assertEqual(rules[2].properties, {"padding": "5px"})
+
+
+class TestFontShorthand(unittest.TestCase):
+    """font, bolder and lighter, larger and smaller and the absolute
+    sizes, as Adi.CSS_Parser reads them (css_parser_test's
+    Test_Font_Shorthand)."""
+
+    def _gen(self, props):
+        return "\n".join(generate_style_chain_ada(props))
+
+    def test_full(self):
+        ada = self._gen({"font": 'italic bold 12px/1.5 "Open Sans", sans-serif'})
+        self.assertIn("Font_Style (Style_Italic)", ada)
+        self.assertIn("Font_Weight (Weight_Bold)", ada)
+        self.assertIn("Font_Size (Px (12.0))", ada)
+        self.assertIn("Line_Height (Line_Height (1.5))", ada)
+        self.assertIn('Font_Family ("""Open Sans"", sans-serif")', ada)
+
+    def test_resets(self):
+        ada = self._gen({"font": "10px serif"})
+        for prop in ("Font_Style", "Font_Weight", "Line_Height"):
+            self.assertIn(f"Clear (Prop_{prop})", ada)
+
+    def test_keywords_read_not_stored(self):
+        ada = self._gen({"font": "small-caps 600 condensed larger/20px Arial"})
+        self.assertIn("Font_Weight (Weight_Semi_Bold)", ada)
+        self.assertIn("Font_Size (Em (1.2000000476837158))", ada)
+        self.assertIn("Line_Height (Line_Height (Px (20.0)))", ada)
+
+    def test_oblique_angle(self):
+        self.assertIn("Font_Style (Style_Oblique)", self._gen({"font": "oblique 10deg 1em x"}))
+        self.assertTrue(validate_property_value("font-style", "oblique -20deg"))
+        self.assertFalse(validate_property_value("font-style", "oblique 100deg"))
+
+    def test_invalid(self):
+        for value in ("bold Arial", "12px", "bold bold 12px x", "thin 12px x"):
+            self.assertFalse(validate_property_value("font", value), value)
+            self.assertNotIn("Font_Size", self._gen({"font": value}))
+
+    def test_system_font(self):
+        ada = self._gen({"font": "menu"})
+        self.assertIn('Font_Family ("system-ui")', ada)
+        self.assertIn("Clear (Prop_Font_Size)", ada)
+
+    def test_size_keywords_and_relative_weights(self):
+        self.assertIn("Font_Size (Px (24.0))", self._gen({"font-size": "x-large"}))
+        self.assertIn("Font_Size (Px (9.600000381469727))", self._gen({"font-size": "xx-small"}))
+        self.assertIn("Font_Size (Em (0.8333333134651184))", self._gen({"font-size": "smaller"}))
+        self.assertIn("Font_Weight (Weight_Bolder)", self._gen({"font-weight": "bolder"}))
+        self.assertIn("Font_Weight (Weight_Lighter)", self._gen({"font-weight": "lighter"}))
+
+    def test_initial(self):
+        ada = self._gen({"font": "initial"})
+        self.assertIn("Clear (Prop_Font_Family)", ada)
+        self.assertIn("Clear (Prop_Line_Height)", ada)
 
 
 if __name__ == "__main__":

@@ -1143,6 +1143,9 @@ package body Adi.Widget.Html_View.Cascade is
 
       if not Opt_Font_Weight.Is_Specified (Rules.Font_Weight) then
          Result.Font_Weight := Parent.Font_Weight;
+      elsif Opt_Font_Weight.Is_Set (Rules.Font_Weight) then
+         --  bolder and lighter step from the parent's weight.
+         Result.Font_Weight := Computed_Weight (Rules.Font_Weight.Value, Parent.Font_Weight);
       end if;
 
       if not Opt_Font_Style.Is_Specified (Rules.Font_Style) then

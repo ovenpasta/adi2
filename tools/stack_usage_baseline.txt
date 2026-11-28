@@ -252,7 +252,10 @@ adi-css_parser:adi-css_parser.adb:Inherits	16	static	own
 adi-css_parser:adi-css_parser.adb:Initial_Values	32	static	own
 adi-css_parser:adi-css_parser.adb:Integer_Calc	96	static	own
 adi-css_parser:adi-css_parser.adb:Is_Font_Family_List	96	static	own
+adi-css_parser:adi-css_parser.adb:Is_Font_Width_Keyword	16	static	own
 adi-css_parser:adi-css_parser.adb:Is_Name_Alone	32	static	own
+adi-css_parser:adi-css_parser.adb:Is_Oblique_Angle	272	static	own
+adi-css_parser:adi-css_parser.adb:Is_System_Font	16	static	own
 adi-css_parser:adi-css_parser.adb:Is_Valid	16	static	own
 adi-css_parser:adi-css_parser.adb:Is_Whitespace	16	static	own
 adi-css_parser:adi-css_parser.adb:Item_End	96	static	own
@@ -283,11 +286,14 @@ adi-css_parser:adi-css_parser.adb:Parse_Box_Shadow	992	static	own
 adi-css_parser:adi-css_parser.adb:Parse_Color	16	static	own
 adi-css_parser:adi-css_parser.adb:Parse_Content_Value	176	static	own
 adi-css_parser:adi-css_parser.adb:Parse_Dash_Array	784	static	own
+adi-css_parser:adi-css_parser.adb:Parse_Font_Size	112	static	own
+adi-css_parser:adi-css_parser.adb:Parse_Font_Weight	64	static	own
 adi-css_parser:adi-css_parser.adb:Parse_Grid_Line	272	static	own
 adi-css_parser:adi-css_parser.adb:Parse_Grid_Tracks	256	static	own
 adi-css_parser:adi-css_parser.adb:Parse_Integer	80	static	own
 adi-css_parser:adi-css_parser.adb:Parse_Length	752	static	own
 adi-css_parser:adi-css_parser.adb:Parse_Length_List	112	static	own
+adi-css_parser:adi-css_parser.adb:Parse_Line_Height	192	static	own
 adi-css_parser:adi-css_parser.adb:Parse_Line_Width	128	static	own
 adi-css_parser:adi-css_parser.adb:Parse_Linear_Gradient	1280	dynamic	own
 adi-css_parser:adi-css_parser.adb:Parse_List_Style_Position_Value	80	static	own
@@ -322,7 +328,8 @@ adi-css_parser:adi-css_parser.adb:Prune_One	16	static	own
 adi-css_parser:adi-css_parser.adb:Prune_Widget	32	static	own
 adi-css_parser:adi-css_parser.adb:Put_Code_Point	32	static	own
 adi-css_parser:adi-css_parser.adb:Quirky_Length	16	static	own
-adi-css_parser:adi-css_parser.adb:Read_Declaration	8496	dynamic	own
+adi-css_parser:adi-css_parser.adb:Read_Declaration	8464	dynamic	own
+adi-css_parser:adi-css_parser.adb:Read_Font_Shorthand	256	static	own
 adi-css_parser:adi-css_parser.adb:Read_List	176	static	own
 adi-css_parser:adi-css_parser.adb:Read_Names	96	static	own
 adi-css_parser:adi-css_parser.adb:Read_Repeat	176	static	own
@@ -349,6 +356,7 @@ adi-css_parser:adi-css_parser.adb:Shown	64	dynamic	own
 adi-css_parser:adi-css_parser.adb:Side	128	static	own
 adi-css_parser:adi-css_parser.adb:Side_Of	48	static	own
 adi-css_parser:adi-css_parser.adb:Skip	144	dynamic	own
+adi-css_parser:adi-css_parser.adb:Skip_Space	16	static	own
 adi-css_parser:adi-css_parser.adb:Snapshot	256	static	own
 adi-css_parser:adi-css_parser.adb:Split_Comma_Tokens	240	static	own
 adi-css_parser:adi-css_parser.adb:Split_Selector_List	128	static	own
@@ -371,6 +379,7 @@ adi-css_parser:adi-css_parser.adb:Take_Lines	96	static	own
 adi-css_parser:adi-css_parser.adb:Take_One	528	dynamic	own
 adi-css_parser:adi-css_parser.adb:Take_Property_Conditions	288	dynamic	own
 adi-css_parser:adi-css_parser.adb:To_Length	32	static	own
+adi-css_parser:adi-css_parser.adb:Token_End	16	static	own
 adi-css_parser:adi-css_parser.adb:Token_To_Spec	432	dynamic	own
 adi-css_parser:adi-css_parser.adb:Trimmed	80	static	own
 adi-css_parser:adi-css_parser.adb:Unquoted	80	static	own

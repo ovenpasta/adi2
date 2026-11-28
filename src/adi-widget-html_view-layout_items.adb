@@ -467,11 +467,14 @@ package body Adi.Widget.Html_View.Layout_Items is
       Sizing       : Sizing_Mode;
       Bottom       : out Pixel_Type;
       Extent       : out Pixel_Type;
-      Stand_In     : Boolean := False)
+      Stand_In     : Boolean := False;
+      Def_H        : Pixel_Type := -1.0)
    is
       Outer : Flow_State_Access;
    begin
+      --  A measurement is kept by width alone.
       if Stand_In
+        and then Def_H < 0.0
         and then C.Open_Trial /= null
         and then Sizing = Normal_Sizing
         and then Stood_In (C, Parent, Src, Box, Pct_Base, Bottom, Extent)
@@ -480,6 +483,7 @@ package body Adi.Widget.Html_View.Layout_Items is
       end if;
       Outer := Saved_Flow (C);
       Open_Item_Flow (C, Outer.all, Box, Margin, Pct_Base, Sizing);
+      C.Flow.Item_Def_H := Def_H;
 
       if Src.Element > 0 then
          if Src.Holder > 0 then

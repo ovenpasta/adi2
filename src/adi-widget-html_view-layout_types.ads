@@ -426,6 +426,10 @@ private package Adi.Widget.Html_View.Layout_Types is
       --  padding resolve against: its container's width. Negative
       --  outside Lay_Out_Item.
       Item_Base   : Pixel_Type := -1.0;
+      --  The item's border-box height when what places it decided one
+      --  (an absolutely positioned box's, CSS 2.1 10.6.4): definite for
+      --  its own content. Negative when its content decides.
+      Item_Def_H  : Pixel_Type := -1.0;
 
       --  Outside list markers waiting for the first line their items
       --  put content on.

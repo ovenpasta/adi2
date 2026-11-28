@@ -121,6 +121,7 @@ SUPPORTED_PROPERTIES: dict[str, PropertySpec] = {
     "right": PropertySpec("right", "inset"),
     "bottom": PropertySpec("bottom", "inset"),
     "left": PropertySpec("left", "inset"),
+    "inset": PropertySpec("inset", "inset-1-4"),
     "flex-direction": PropertySpec("flex-direction", "flex-direction"),
     "flex-wrap": PropertySpec("flex-wrap", "flex-wrap"),
     "justify-content": PropertySpec("justify-content", "justify-content"),

@@ -1467,6 +1467,22 @@ class TestGenerateStyleRulesAda(unittest.TestCase):
         for prop, bad in (("padding-block", "1px 2px 3px"), ("margin-inline", "red")):
             self.assertEqual(self._gen({prop: bad}), "", (prop, bad))
 
+    def test_inset_shorthand(self):
+        #  One to four values, top, right, bottom, left, as margin takes them.
+        ada = self._gen({"inset": "0"})
+        for side in ("Top", "Right", "Bottom", "Left"):
+            self.assertIn(f"{side} (Inset (Px (0.0)))", ada)
+        ada = self._gen({"inset": "1px auto 3px"})
+        self.assertIn("Top (Inset (Px (1.0)))", ada)
+        self.assertIn("Right (Auto_Inset)", ada)
+        self.assertIn("Bottom (Inset (Px (3.0)))", ada)
+        self.assertIn("Left (Auto_Inset)", ada)
+        ada = self._gen({"inset": "1px 2px"})
+        self.assertIn("Bottom (Inset (Px (1.0)))", ada)
+        self.assertIn("Left (Inset (Px (2.0)))", ada)
+        for bad in ("1px 2px 3px 4px 5px", "red", "1px solid"):
+            self.assertEqual(self._gen({"inset": bad}), "", bad)
+
     def test_html_only_values_are_refused(self):
         rules, diags = css_to_ada.parse_css_with_diagnostics(
             ".t { display: table; color: red; } .u { display: inline-table; }"
@@ -3469,6 +3485,8 @@ class TestCSSWideKeywords(unittest.TestCase):
         "border-top-left-radius: initial":
             ["Clear (Prop_Border_Radius, Top_Left)"],
         "margin-left: initial": ["Clear (Prop_Margin, Left)"],
+        "inset: initial": ["Clear (Prop_Top)", "Clear (Prop_Right)",
+                           "Clear (Prop_Bottom)", "Clear (Prop_Left)"],
         "row-gap: initial": ["Clear (Prop_Gap, Gap_Row_Part)"],
         "padding: initial": ["Clear (Prop_Padding)"],
         "border-width: initial": ["Clear (Prop_Border_Width)"],
@@ -3693,7 +3711,7 @@ class TestCSSWideKeywords(unittest.TestCase):
         edge fails here whichever pipeline moved it.
         """
         targets = self.ada_wide_targets()
-        self.assertEqual(len(targets), 142)
+        self.assertEqual(len(targets), 143)
         for name, keys in sorted(targets.items()):
             if name in HTML_ONLY_PROPERTIES:
                 #  The HTML view's alone; the generator refuses it.

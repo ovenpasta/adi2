@@ -1921,6 +1921,32 @@ TRANSITION_PROPERTY_MAP = {
 }
 
 
+def _inset_ada(token: str) -> Optional[str]:
+    """One inset value as Ada: `auto` or a length."""
+    if token.lower() == "auto":
+        return "Auto_Inset"
+    length = parse_length(token)
+    return f"Inset ({generate_length_ada(length)})" if length else None
+
+
+def parse_inset_shorthand(value: str) -> Optional[list[str]]:
+    """`inset`: one to four values, top, right, bottom, left, as margin
+    takes them (CSS Position 3, 3.1); the four sides as Ada, or None."""
+    parts = split_css_whitespace_tokens(value)
+    if not 1 <= len(parts) <= 4:
+        return None
+    sides = [_inset_ada(t) for t in parts]
+    if any(s is None for s in sides):
+        return None
+    if len(sides) == 1:
+        sides *= 4
+    elif len(sides) == 2:
+        sides += sides
+    elif len(sides) == 3:
+        sides.append(sides[1])
+    return sides
+
+
 def _transition_duration(token: str) -> Optional[float]:
     """Seconds if the token is a duration, else None.
 
@@ -2880,6 +2906,8 @@ def validate_property_value(property_name: str, value: str) -> bool:
         return parse_length(value) is not None
     if validator == "inset":
         return low == "auto" or parse_length(value) is not None
+    if validator == "inset-1-4":
+        return parse_inset_shorthand(value) is not None
     if validator == "box-1-4-length":
         lengths = parse_box_values(value)
         return lengths is not None and 1 <= len(lengths) <= 4
@@ -3771,6 +3799,8 @@ INITIAL_CLEARS: dict[str, list[str]] = {
     "right": ["Clear (Prop_Right)"],
     "bottom": ["Clear (Prop_Bottom)"],
     "left": ["Clear (Prop_Left)"],
+    "inset": ["Clear (Prop_Top)", "Clear (Prop_Right)", "Clear (Prop_Bottom)",
+              "Clear (Prop_Left)"],
     "flex-direction": ["Clear (Prop_Flex_Direction)"],
     "flex-wrap": ["Clear (Prop_Flex_Wrap)"],
     "justify-content": ["Clear (Prop_Justify_Content)"],
@@ -3978,6 +4008,7 @@ GENERATED_PROPERTY_NAMES = {
     "right",
     "bottom",
     "left",
+    "inset",
     "flex-direction",
     "flex-wrap",
     "justify-content",
@@ -4663,6 +4694,13 @@ def generate_style_chain_ada(properties: dict[str, str]) -> list[str]:
                 length = parse_length(value)
                 if length:
                     ada_field = f"Left (Inset ({generate_length_ada(length)}))"
+        elif prop == "inset":
+            sides = parse_inset_shorthand(value)
+            if sides is None:
+                continue
+            for field, side in zip(("Top", "Right", "Bottom", "Left"), sides):
+                fields.append(f"{field} ({side})")
+            continue
 
         # Flex direction
         elif prop == "flex-direction":

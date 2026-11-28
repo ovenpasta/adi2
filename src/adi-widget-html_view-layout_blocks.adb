@@ -610,6 +610,12 @@ package body Adi.Widget.Html_View.Layout_Blocks is
                     Pixel_Type'Max
                       (Min_Box_H, Pixel_Type'Min (Decl_Box_H, Max_Box_H))
                     - Insets_H));
+         --  An item given its border-box height (Item_Def_H) has that
+         --  height, definite for its content (CSS Position 3 4.1).
+         if As_Item and then Flow.Item_Def_H >= 0.0 then
+            Block_Def_H := Pixel_Type'Max (0.0, Flow.Item_Def_H - Insets_H);
+            Block_Min_H := 0.0;
+         end if;
 
          if not As_Item then
             E.Height_Set :=

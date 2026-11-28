@@ -35,7 +35,9 @@ private package Adi.Widget.Html_View.Layout_Items is
 
    --  Lay out one item with its border box at Box.X, Box.Y, Box.Width,
    --  in a flow of its own, and report where it ended. Box.Height is
-   --  not read: the content decides. Margin is the item's as its own
+   --  not read: the content decides, unless Def_H, when not negative,
+   --  gives the item's border-box height, definite for what it holds
+   --  (Item_Def_H). Margin is the item's as its own
    --  block entry will resolve it against Pct_Base; zero for an
    --  atomic item, which places none. The flow around it waits on the
    --  heap. With Stand_In, inside a trial, a placeable measurement kept
@@ -54,7 +56,8 @@ private package Adi.Widget.Html_View.Layout_Items is
       Sizing       : Sizing_Mode;
       Bottom       : out Pixel_Type;
       Extent       : out Pixel_Type;
-      Stand_In     : Boolean := False);
+      Stand_In     : Boolean := False;
+      Def_H        : Pixel_Type := -1.0);
 
    --  The work laying node Index out once counts (Layout_Work_Factor).
    function Node_Work (Self : Html_View; Index : Positive) return Natural;

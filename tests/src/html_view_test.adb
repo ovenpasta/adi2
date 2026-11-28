@@ -2314,6 +2314,61 @@ procedure Html_View_Test is
             & "<p>item</p><div style='position: absolute; bottom: 0; left: 0'>low</div></div></div>");
       Expect ("a stretched flex item contains at its stretched height", Geom ("low").Y, 100.0 - 16.0);
 
+      --  An absolute box whose height its insets or its own height
+      --  determine has a definite height: what it holds aligns within
+      --  it, and percentages resolve against it (CSS 2.1 10.6.4, CSS
+      --  Position 3 4.1).
+      Load ("<div style='position: relative; height: 300px'><div style='position: absolute; "
+            & "inset: 0; display: flex; align-items: center; justify-content: center'>"
+            & "<span>mid</span></div></div>");
+      Expect ("inset: 0 centres a flex item down", Geom ("mid").Y, 150.0 - Geom ("mid").Height / 2.0);
+      Expect ("and across", Geom ("mid").X, 300.0 - Geom ("mid").Width / 2.0);
+
+      Load ("<div style='position: relative; height: 300px'><div style='position: absolute; "
+            & "top: 10px; bottom: 10px; left: 0; right: 0; margin: 5px; padding: 10px; "
+            & "border: 2px solid; display: flex; align-items: flex-end'><span>low</span></div></div>");
+      Expect ("its content box is what top and bottom leave", Geom ("low").Y + Geom ("low").Height,
+              300.0 - 10.0 - 5.0 - 2.0 - 10.0);
+
+      Load ("<div style='position: relative; height: 300px'><div style='position: absolute; "
+            & "top: 0; height: 50%; width: 100px; display: flex; align-items: center'>"
+            & "<span>half</span></div></div>");
+      Expect ("a percentage height is of the containing block", Geom ("half").Y,
+              75.0 - Geom ("half").Height / 2.0);
+
+      Load ("<div style='position: relative; height: 300px'><div style='position: absolute; "
+            & "top: 0; min-height: 50%; display: flex; align-items: flex-end'>"
+            & "<span>least</span></div></div>");
+      Expect ("its percentage min-height is of the containing block too",
+              Geom ("least").Y + Geom ("least").Height, 150.0);
+
+      Load ("<div style='position: relative; height: 300px'><div style='position: absolute; "
+            & "inset: 0'><div style='height: 50%; display: flex; align-items: flex-end'>"
+            & "<span>pct</span></div></div></div>");
+      Expect ("a child's percentage height resolves against it",
+              Geom ("pct").Y + Geom ("pct").Height, 150.0);
+
+      Load ("<div style='position: relative; height: 300px'><div style='position: absolute; "
+            & "inset: 0; display: grid; grid-template-rows: 50% 50%'><span>c1</span>"
+            & "<span>c2</span></div></div>");
+      Expect ("a grid's percentage rows are of it", Geom ("c2").Y, 150.0);
+      Load ("<div style='position: relative; height: 300px'><div style='position: absolute; "
+            & "inset: 0; display: grid; grid-template-rows: 1fr 1fr'><span>f1</span>"
+            & "<span>f2</span></div></div>");
+      Expect ("and its flexible rows share it", Geom ("f2").Y, 150.0);
+
+      Load ("<div style='position: relative; height: 300px'><div style='position: absolute; "
+            & "left: 100px; right: 100px; top: 0'><div style='width: 50%; text-align: right'>"
+            & "<span>wide</span></div></div></div>");
+      Expect ("left and right give a definite width", Geom ("wide").X + Geom ("wide").Width, 300.0);
+
+      Load ("<div style='position: relative; height: 300px'><div style='position: absolute; "
+            & "inset: 20px 30px; display: flex; align-items: center; justify-content: flex-end'>"
+            & "<span>pair</span></div></div>");
+      Expect ("inset with two values: top and bottom", Geom ("pair").Y,
+              150.0 - Geom ("pair").Height / 2.0);
+      Expect ("and right and left", Geom ("pair").X + Geom ("pair").Width, 570.0);
+
       Load ("<span style='background-color: red'><div style='position: relative; left: 5px; "
             & "background-color: blue'>shifted</div></span>");
       declare

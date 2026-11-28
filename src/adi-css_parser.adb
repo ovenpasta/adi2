@@ -3556,6 +3556,7 @@ package body Adi.CSS_Parser is
       D_Grid_Template_Columns,
       D_Grid_Template_Rows,
       D_Height,
+      D_Inset,
       D_Justify_Content,
       D_Left,
       D_Line_Height,
@@ -3703,6 +3704,7 @@ package body Adi.CSS_Parser is
       ("grid-template-columns     ", D_Grid_Template_Columns),
       ("grid-template-rows        ", D_Grid_Template_Rows),
       ("height                    ", D_Height),
+      ("inset                     ", D_Inset),
       ("justify-content           ", D_Justify_Content),
       ("left                      ", D_Left),
       ("line-height               ", D_Line_Height),
@@ -3862,6 +3864,14 @@ package body Adi.CSS_Parser is
                  3 => (P3, First_Part, True),
                  others => <>]));
 
+   function Whole_Of (P1, P2, P3, P4 : CSS_Property) return Wide_Target is
+     ((Count => 4,
+       Steps => [1 => (P1, First_Part, True),
+                 2 => (P2, First_Part, True),
+                 3 => (P3, First_Part, True),
+                 4 => (P4, First_Part, True),
+                 others => <>]));
+
    function Whole_Of (P1, P2, P3, P4, P5 : CSS_Property) return Wide_Target is
      ((Count => 5,
        Steps => [1 => (P1, First_Part, True),
@@ -4015,6 +4025,7 @@ package body Adi.CSS_Parser is
         when D_Grid_Template_Columns => Whole_Of (Prop_Grid_Columns),
         when D_Grid_Template_Rows    => Whole_Of (Prop_Grid_Rows),
         when D_Height          => Whole_Of (Prop_Height),
+        when D_Inset           => Whole_Of (Prop_Top, Prop_Right, Prop_Bottom, Prop_Left),
         when D_Justify_Content => Whole_Of (Prop_Justify_Content),
         when D_Left            => Whole_Of (Prop_Left),
         when D_Line_Height     => Whole_Of (Prop_Line_Height),
@@ -4904,6 +4915,46 @@ package body Adi.CSS_Parser is
          else
             Bad_Value;
          end if;
+      --  One to four values, top, right, bottom, left, as margin takes
+      --  them (CSS Position 3, 3.1).
+      elsif Key = D_Inset then
+         declare
+            Tokens : Token_Vectors.Vector;
+            Sides  : array (1 .. 4) of Inset_Value := [others => Auto_Inset];
+            Read   : Boolean;
+         begin
+            Split_Whitespace_Tokens (V, Tokens);
+            Read := Natural (Tokens.Length) in 1 .. 4;
+            if Read then
+               for K in 1 .. Natural (Tokens.Length) loop
+                  declare
+                     Tok : constant String := To_String (Tokens (K));
+                  begin
+                     if Lower (Tok) = "auto" then
+                        Sides (K) := Auto_Inset;
+                     elsif Parse_Length (Tok, LVal) then
+                        Sides (K) := Inset (To_Length (LVal));
+                     else
+                        Read := False;
+                     end if;
+                  end;
+               end loop;
+            end if;
+            if Read then
+               case Natural (Tokens.Length) is
+                  when 1 => Sides (2 .. 4) := [others => Sides (1)];
+                  when 2 => Sides (3) := Sides (1); Sides (4) := Sides (2);
+                  when 3 => Sides (4) := Sides (2);
+                  when others => null;
+               end case;
+               Take (Prop_Top, Intern (Sides (1)));
+               Take (Prop_Right, Intern (Sides (2)));
+               Take (Prop_Bottom, Intern (Sides (3)));
+               Take (Prop_Left, Intern (Sides (4)));
+            else
+               Bad_Value;
+            end if;
+         end;
       --  One value is both axes; two are overflow-x, then overflow-y
       --  (CSS Overflow 3, 3.1).
       elsif Key = D_Overflow then

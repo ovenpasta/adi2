@@ -591,6 +591,7 @@ The policy approximates CSS `overflow-wrap: normal`: flooring the whole column a
 | `right` | `auto`, length | `right: 20%;` |
 | `bottom` | `auto`, length | `bottom: 5dp;` |
 | `left` | `auto`, length | `left: auto;` |
+| `inset` | one to four of `auto` or a length: top, right, bottom, left, as `margin` takes them | `inset: 0;` |
 | `overflow` | one or two of `visible`, `hidden`, `scroll`, `auto`, `clip` | `overflow: hidden auto;` |
 | `overflow-x` | `visible`, `hidden`, `scroll`, `auto`, `clip` | `overflow-x: hidden;` |
 | `overflow-y` | `visible`, `hidden`, `scroll`, `auto`, `clip` | `overflow-y: auto;` |
@@ -618,7 +619,7 @@ The axes compute together, for widgets and documents alike (CSS Overflow 3, 3.1)
 
 `fixed` and `sticky` are parsed and have no layout effect.
 
-Inset properties (`top`, `right`, `bottom`, `left`) default to `auto` (meaning "not set"). The `auto` keyword is supported and parsed explicitly. An inset set to `auto` has no positional effect; only `Fixed` insets (concrete lengths or percentages) participate in offset and sizing calculations.
+Inset properties (`top`, `right`, `bottom`, `left`, and the `inset` shorthand) default to `auto` (meaning "not set"). The `auto` keyword is supported and parsed explicitly. An inset set to `auto` has no positional effect; only `Fixed` insets (concrete lengths or percentages) participate in offset and sizing calculations.
 
 ### Visibility And Participation
 

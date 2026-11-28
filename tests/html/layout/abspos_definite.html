@@ -1,0 +1,13 @@
+<style>
+  .slide { position: relative; height: 160px; margin: 8px 0px; background-color: #1b2a44; }
+  .label { position: absolute; inset: 0; display: flex; justify-content: center; align-items: center; text-align: center; }
+  .label h3 { margin: 0px; color: #ffffff; }
+  .band { position: absolute; top: 12px; bottom: 12px; left: 10%; right: 10%; padding: 8px; display: grid; grid-template-rows: 1fr 1fr; background-color: #33507a; }
+  .half { position: absolute; top: 0px; right: 0px; height: 50%; width: 30%; display: flex; flex-direction: column; justify-content: space-between; background-color: #5a7fb0; }
+  .fill { position: absolute; inset: 20px 40px auto auto; width: 120px; height: 80px; }
+  .fill div { height: 50%; background-color: #c0d4ee; }
+</style>
+<div class="slide"><div class="label"><h3>Centred by its insets</h3></div></div>
+<div class="slide"><div class="band"><span>two flexible rows</span><span>share the height its insets leave</span></div></div>
+<div class="slide"><div class="half"><span>top</span><span>bottom</span></div>
+  <div class="fill"><div>half</div></div></div>

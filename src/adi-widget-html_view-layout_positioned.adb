@@ -819,7 +819,11 @@ package body Adi.Widget.Html_View.Layout_Positioned is
             Bottom, Extent     : Pixel_Type;
             Min_C, Max_C       : Pixel_Type := 0.0;
             Mark : constant Ada.Containers.Count_Type := Result.Items.Length;
+            Outer_Def_H : constant Pixel_Type := C.Block_Def_H;
          begin
+            --  Its percentage heights are of its containing block's,
+            --  which is definite (CSS 2.1 10.5).
+            C.Block_Def_H := CB.Height;
             Copy_Node (Self, E.Element, N);
             W := Declared_Px (C, Style.Width, CB.Width, Style);
             --  A table is measured whatever its width: none is narrower
@@ -884,7 +888,8 @@ package body Adi.Widget.Html_View.Layout_Positioned is
                Lay_Out_Absolutes.C.Open_Layer := E.Layer;
                Lay_Out_Item
                  (Lay_Out_Absolutes.C, N, Src, E.Parent_Style, To_String (E.Link), (Box_X, Box_Y, W, 0.0), M,
-                  CB.Width, Normal_Sizing, Bottom, Extent);
+                  CB.Width, Normal_Sizing, Bottom, Extent,
+                  Def_H => (if H = None then -1.0 else H));
                Lay_Out_Absolutes.C.Absolute_Layer := 0;
                Lay_Out_Absolutes.C.Open_Layer := 0;
                Link_Node := 0;
@@ -923,6 +928,7 @@ package body Adi.Widget.Html_View.Layout_Positioned is
             if H /= None and then Result.Items.Length > Mark then
                Result.Items.Reference (Positive (Mark) + 1).Geometry.Height := H;
             end if;
+            C.Block_Def_H := Outer_Def_H;
          end;
          I := I + 1;
       end loop;

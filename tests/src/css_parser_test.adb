@@ -193,6 +193,10 @@ procedure Css_Parser_Test is
        ".pressed-pseudo:active { background-color: rgb(44, 55, 66); }" & ASCII.LF &
        ".insets { position: absolute; top: 10px; right: 20%; bottom: 5dp; left: 3dip; }" & ASCII.LF &
        ".insetauto { top: auto; left: 8px; }" & ASCII.LF &
+       ".insetone { inset: 4px; }" & ASCII.LF &
+       ".insetthree { inset: 1px auto 3%; }" & ASCII.LF &
+       ".insetorder { inset: 0; left: 7px; }" & ASCII.LF &
+       ".insetbad { top: 2px; inset: 1px 2px 3px 4px 5px; }" & ASCII.LF &
        ".textpart::text { color: rgb(100, 200, 50); font-size: 18px; }" & ASCII.LF &
        ".gradbot  { background-image: linear-gradient(to bottom, #fff, #000); }" & ASCII.LF &
        ".gradright { background-image: linear-gradient(to right, rgb(255,0,0), rgb(0,0,255)); }" & ASCII.LF &
@@ -2088,6 +2092,39 @@ procedure Css_Parser_Test is
               and then Auto_Main.Left.Length.Amount = 8.0
               and then Auto_Main.Left.Length.Unit = Px,
               "left: 8px should parse when top: auto");
+
+      --  inset: one to four values, top, right, bottom, left.
+      declare
+         function Main_Of (Class : String) return Resolved_Style is
+           (Compute_Resolved
+              (Adi.CSS_Parser.Styles_For_Class (Sheet, Class) (Main_Part).Style,
+               No_States, No_States));
+         One   : constant Resolved_Style := Main_Of ("insetone");
+         Three : constant Resolved_Style := Main_Of ("insetthree");
+         Order : constant Resolved_Style := Main_Of ("insetorder");
+         Bad   : constant Resolved_Style := Main_Of ("insetbad");
+         function Is_Px (V : Inset_Value; Amount : Float) return Boolean is
+           (V.Kind = Fixed and then V.Length.Unit = Px
+            and then V.Length.Amount = Amount);
+      begin
+         Test_Support.Assert
+           (Is_Px (One.Top, 4.0) and then Is_Px (One.Right, 4.0)
+              and then Is_Px (One.Bottom, 4.0) and then Is_Px (One.Left, 4.0),
+            "inset: 4px sets all four sides");
+         Test_Support.Assert
+           (Is_Px (Three.Top, 1.0) and then Three.Right.Kind = Auto
+              and then Three.Bottom.Kind = Fixed
+              and then Three.Bottom.Length.Unit = Pct
+              and then Three.Bottom.Length.Amount = 3.0
+              and then Three.Left.Kind = Auto,
+            "inset with three values: left takes right's");
+         Test_Support.Assert
+           (Is_Px (Order.Top, 0.0) and then Is_Px (Order.Left, 7.0),
+            "a longhand after inset overrides its side");
+         Test_Support.Assert
+           (Is_Px (Bad.Top, 2.0) and then Bad.Right.Kind = Auto,
+            "inset with five values is dropped whole");
+      end;
    end Test_Insets;
 
    procedure Test_Text_Part is
@@ -3889,7 +3926,7 @@ procedure Css_Parser_Test is
         & " grid-template-columns: 1fr 2fr 3fr;"
         & " overflow: hidden; gap: 11px; margin: 8px;"
         & " list-style: disc inside; outline: 2px solid red;"
-        & " white-space: pre; }"
+        & " white-space: pre; top: 3px; left: 4px; }"
         & ".initial { color: initial; font-size: initial;"
         & " display: initial; opacity: initial;"
         & " grid-template-columns: initial; overflow: initial;"
@@ -3898,7 +3935,7 @@ procedure Css_Parser_Test is
         & " border-top-left-radius: initial; margin-left: initial;"
         & " row-gap: initial; }"
         & ".whole { padding: initial; border-width: initial;"
-        & " gap: initial; list-style: initial; }"
+        & " gap: initial; list-style: initial; inset: initial; }"
         & ".unset { padding: unset; display: unset; overflow: unset; }"
         & ".refused { color: unset; font-size: inherit;"
         & " white-space: unset; padding: inherit; }"
@@ -3920,7 +3957,8 @@ procedure Css_Parser_Test is
               and then Nearly_Equal (B.Font_Size.Amount, 21.0)
               and then B.Display = Flex
               and then B.Grid_Columns = 3
-              and then B.Overflow_X = Overflow_Hidden,
+              and then B.Overflow_X = Overflow_Hidden
+              and then B.Top.Kind = Fixed,
             "the base rule is what a keyword has to beat");
       end;
 
@@ -4019,6 +4057,9 @@ procedure Css_Parser_Test is
            (R.List_Style_Type = Default_List_Style_Type
               and then R.List_Style_Position = Default_List_Style_Position,
             "and list-style: initial every property it fills");
+         Test_Support.Assert
+           (R.Top.Kind = Auto and then R.Left.Kind = Auto,
+            "and inset: initial every side");
       end;
 
       declare

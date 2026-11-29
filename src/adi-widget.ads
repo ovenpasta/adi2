@@ -1225,6 +1225,13 @@ private
    function  Get_Resolved_Part_Style (W : Widget'Class;
                                       P : Part_Kind) return Resolved_Style;
 
+   --  The part's stored value in place, as Get_Resolved_Part_Handle
+   --  answers it but not counted as a lookup: for a reader taking it
+   --  again after a dispatching call, which a stored value read before
+   --  the call does not stand across.
+   function  Part_Style_Again (W : Widget'Class;
+                               P : Part_Kind) return not null Const_Style_Access;
+
    procedure Set_Geometry (W : in out Widget'Class; G : Rectangle);
    function  Get_Content_Box (W : Widget'Class) return Rectangle;
 

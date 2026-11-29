@@ -100,11 +100,10 @@ package body Adi.Widget.Html_View is
       --  The locals below, on the heap; renamed where they were declared.
       Holder : Context_Holder;
       C      : Layout_Context renames Holder.Context.all;
-      --  Copied: read again 1400+ lines down, well past any call this
-      --  function makes in between.
-      --  What the document inherits from the widget. The widget's own
-      --  opacity and visibility are its own, drawn by its renderer, and
-      --  not the page's to inherit.
+      --  What the document inherits from the widget: a copy, held in the
+      --  context, since layout reads it past calls a stored value does
+      --  not stand across. The widget's own opacity and visibility are
+      --  its own, drawn by its renderer, and not the page's to inherit.
       Text_Part_Style : Resolved_Style renames C.Text_Part_Style;
       Content          : Rectangle renames C.Content;
       Root_Font_Px     : Pixel_Type renames C.Root_Font_Px;
@@ -141,7 +140,7 @@ package body Adi.Widget.Html_View is
       C.View := Self'Unchecked_Access;
       C.Result := Result'Unrestricted_Access;
       Text_Part_Style :=
-        (Get_Resolved_Part_Style (Self, Text_Part)
+        (Ref (Get_Resolved_Part_Handle (Self, Text_Part)).all
          with delta Opacity => Opacity_Opaque, Visibility => Visibility_Visible);
       Content := Content_Box (Self.Geometry, Main_Style);
       Root_Font_Px :=
@@ -450,9 +449,10 @@ package body Adi.Widget.Html_View is
    end Emit_Items;
 
    function Current_Key (Self : Html_View) return Cache_Key is
-      Main_Style : constant Resolved_Style :=
-        Get_Resolved_Part_Style (Self, Main_Part);
-      Content : constant Rectangle := Content_Box (Self.Geometry, Main_Style);
+      Main_Style : constant Resolved_Handle :=
+        Get_Resolved_Part_Handle (Self, Main_Part);
+      Content : constant Rectangle :=
+        Content_Box (Self.Geometry, Ref (Main_Style).all);
    begin
       return
         (Valid      => True,
@@ -468,7 +468,7 @@ package body Adi.Widget.Html_View is
          Px_To_Dip  => Get_Px_Maps_To_Dip,
          Root_Font  => Self.Root_Font_Size,
          Main_Style => Main_Style,
-         Text_Style => Get_Resolved_Part_Style (Self, Text_Part),
+         Text_Style => Get_Resolved_Part_Handle (Self, Text_Part),
          --  A pointer that has left the view hovers nothing in it.
          Hover_Node  =>
            (if Self.Dynamic_Rules and then Get_States (Self) (State_Hovered)

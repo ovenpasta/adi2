@@ -1737,9 +1737,10 @@ package body Adi.Widget is
          Mark_Descendants_Dirty (W_Mut.all);
       end if;
 
-      --  Interning the result may have cleared the store, and the key
-      --  fields above were read before that. Recording them now would
-      --  claim a generation the handle does not belong to.
+      --  Only Collect moves the store's generation, and nothing above
+      --  reaches it; the result is recorded only under the generation
+      --  the key fields were read in, so a handle never claims one it
+      --  does not belong to.
       if W_Mut.Cached_Store_Gen = Adi.Resolved_Styles.Generation then
          W_Mut.Cached_Resolved (P) := Result;
          W_Mut.Cached_Resolved_Init (P) := True;
@@ -1768,6 +1769,10 @@ package body Adi.Widget is
    function Get_Resolved_Part_Style (W : Widget'Class;
                                      P : Part_Kind) return Resolved_Style is
      (Value (Get_Resolved_Part_Handle (W, P)));
+
+   function Part_Style_Again (W : Widget'Class;
+                              P : Part_Kind) return not null Const_Style_Access is
+     (Ref (Resolve_Part (W, P, Count => False)));
 
    function Get_Part_Style_Rules (H : Widget_Handle;
                                   P : Part_Kind) return Style_Rules is
@@ -7854,8 +7859,13 @@ package body Adi.Widget is
       end if;
 
       declare
-         Style : constant Resolved_Style :=
-           Get_Resolved_Part_Style (W, Main_Part);
+         Style : Resolved_Style renames
+           Ref (Get_Resolved_Part_Handle (W, Main_Part)).all;
+         --  Read before the dispatching calls below: a stored style does
+         --  not stand across them.
+         Height  : constant Size_Value := Style.Height;
+         Padding : constant Edge_Pixels := Get_Padding_Px (Style);
+         Border  : constant Edge_Pixels := Get_Border_Width_Px (Style);
          --  A box scrolling on either axis takes the floor across: what
          --  it holds is laid out at the width it is given and scrolled
          --  to, so its content does not size it.
@@ -7882,13 +7892,13 @@ package body Adi.Widget is
             Pref_W := Size_To_Px (Style.Width, W.Geometry.Width);
          elsif Scrollable_X then
             Pref_W := Outer_Size
-              ((Get_Min_Size (W).Width, 0.0), Style).Width;
+              ((Get_Min_Size (W).Width, 0.0), Padding, Border).Width;
          else
             Need_Content_W := True;
          end if;
 
          if Sized_H then
-            Pref_H := Size_To_Px (Style.Height, W.Geometry.Height);
+            Pref_H := Size_To_Px (Height, W.Geometry.Height);
          elsif Scrollable_Y then
             --  Scrollable containers should not report full content
             --  height as preferred size — use min-height instead so the
@@ -7896,7 +7906,7 @@ package body Adi.Widget is
             --  Always include padding + border so the container chrome
             --  is never clipped.
             Pref_H := Outer_Size
-              ((0.0, Get_Min_Size (W).Height), Style).Height;
+              ((0.0, Get_Min_Size (W).Height), Padding, Border).Height;
          else
             Need_Content_H := True;
          end if;
@@ -7972,7 +7982,12 @@ package body Adi.Widget is
    function Measure_At_Width
      (W : Widget'Class; Assigned_Width : Pixel_Type) return Size_2D
    is
-      Style : constant Resolved_Style := Get_Resolved_Part_Style (W, Main_Part);
+      Style : Resolved_Style renames
+        Ref (Get_Resolved_Part_Handle (W, Main_Part)).all;
+      --  Read before the dispatching calls below: a stored style does
+      --  not stand across them.
+      Padding : constant Edge_Pixels := Get_Padding_Px (Style);
+      Border  : constant Edge_Pixels := Get_Border_Width_Px (Style);
       Scrollable_Y : constant Boolean := Is_Scroll_Enabled_Y (W);
       Pref_H : Pixel_Type := 0.0;
       Need_Content_H : Boolean := False;
@@ -7996,7 +8011,7 @@ package body Adi.Widget is
                --  A scroll container reports its floor, not its content:
                --  the content is what it scrolls.
                Pref_H :=
-                 Outer_Size ((0.0, Get_Min_Size (W).Height), Style).Height;
+                 Outer_Size ((0.0, Get_Min_Size (W).Height), Padding, Border).Height;
             else
                Need_Content_H := True;
             end if;
@@ -8010,16 +8025,24 @@ package body Adi.Widget is
    end Measure_At_Width;
 
    function Effective_Min_Size (W : Widget'Class) return Size_2D is
-      Style    : constant Resolved_Style :=
-        Get_Resolved_Part_Style (W, Main_Part);
+      Style    : Resolved_Style renames
+        Ref (Get_Resolved_Part_Handle (W, Main_Part)).all;
+      --  Read before the dispatching calls below: a stored style does
+      --  not stand across them.
+      Min_W    : constant Size_Value     := Style.Min_Width;
+      Decl_W   : constant Size_Value     := Style.Width;
+      Over_X   : constant Overflow_Value := Style.Overflow_X;
+      Min_H    : constant Size_Value     := Style.Min_Height;
+      Decl_H   : constant Size_Value     := Style.Height;
+      Over_Y   : constant Overflow_Value := Style.Overflow_Y;
       Demanded : constant Size_2D := Get_Min_Size (W);
       Content  : constant Size_2D := Get_Content_Min_Size (W);
    begin
       return (Width  =>
-                Axis_Minimum (Style.Min_Width, Style.Width, Style.Overflow_X,
+                Axis_Minimum (Min_W, Decl_W, Over_X,
                               Demanded.Width, Content.Width),
               Height =>
-                Axis_Minimum (Style.Min_Height, Style.Height, Style.Overflow_Y,
+                Axis_Minimum (Min_H, Decl_H, Over_Y,
                               Demanded.Height, Content.Height));
    end Effective_Min_Size;
 
@@ -8049,14 +8072,17 @@ package body Adi.Widget is
    --  actually given rather than its unconstrained preference.
    function Make_Flex_Child_Info
      (Child          : Widget'Class;
-      Container      : Resolved_Style;
+      Direction      : Flex_Direction_Value;
       Content        : Rectangle;
       Assigned_Width : Pixel_Type := Unknown_Assigned_Width)
       return Flex_Child_Info
    is
-      Child_Style : constant Resolved_Style :=
-        Get_Resolved_Part_Style (Child, Main_Part);
-      Direction : constant Flex_Direction_Value := Container.Flex_Direction;
+      Child_Style : Resolved_Style renames
+        Ref (Get_Resolved_Part_Handle (Child, Main_Part)).all;
+      --  Read before the dispatching calls below: a stored style does
+      --  not stand across them.
+      Width  : constant Size_Value := Child_Style.Width;
+      Height : constant Size_Value := Child_Style.Height;
       Content_Size : constant Size_2D := (Content.Width, Content.Height);
       Sizes : Flex_Item_Sizes;
 
@@ -8080,8 +8106,7 @@ package body Adi.Widget is
       --  line is that container.
       declare
          Declared_Cross : constant Size_Value :=
-           (if Is_Row_Direction (Direction) then Child_Style.Height
-            else Child_Style.Width);
+           (if Is_Row_Direction (Direction) then Height else Width);
       begin
          if Declared_Cross.Kind = Fixed and then Adi.CSS_Calc.Has_Percent (Declared_Cross.Size)
          then
@@ -8106,21 +8131,32 @@ package body Adi.Widget is
 
       Sizes.Content_Min := Get_Content_Min_Size_At_Width (Child, Assigned_Width);
       Sizes.Declared    :=
-        (Declared_Px (Child_Style.Width, Content.Width),
-         Declared_Px (Child_Style.Height, Content.Height));
-      Sizes.Max         :=
-        (Max_Px (Child_Style.Max_Width, Content.Width),
-         Max_Px (Child_Style.Max_Height, Content.Height));
-      Sizes.Margin      := Get_Margin_Px (Child_Style);
+        (Declared_Px (Width, Content.Width),
+         Declared_Px (Height, Content.Height));
 
-      return Make_Flex_Child_Info (Child_Style, Direction, Sizes);
+      declare
+         Style : Resolved_Style renames Part_Style_Again (Child, Main_Part).all;
+      begin
+         Sizes.Max    :=
+           (Max_Px (Style.Max_Width, Content.Width),
+            Max_Px (Style.Max_Height, Content.Height));
+         Sizes.Margin := Get_Margin_Px (Style);
+
+         return Make_Flex_Child_Info (Style, Direction, Sizes);
+      end;
    end Make_Flex_Child_Info;
 
    function Flex_Row_Child_Widths
      (W : Widget'Class; Content_Width : Pixel_Type) return Flex_Row_Items
    is
-      Style : constant Resolved_Style :=
-        Get_Resolved_Part_Style (W, Main_Part);
+      Style : Resolved_Style renames
+        Ref (Get_Resolved_Part_Handle (W, Main_Part)).all;
+      --  Read before the dispatching calls below: a stored style does
+      --  not stand across them.
+      Direction : constant Flex_Direction_Value := Style.Flex_Direction;
+      Wrap      : constant Flex_Wrap_Value      := Style.Flex_Wrap;
+      Gap       : constant Pixel_Type :=
+        Get_Main_Gap (Style.Gap, Style.Flex_Direction);
       Content : constant Rectangle :=
         (X => 0.0, Y => 0.0, Width => Content_Width, Height => 0.0);
 
@@ -8136,7 +8172,7 @@ package body Adi.Widget is
       N : Natural := 0;
    begin
       if (Style.Display /= Flex and then Style.Display /= Inline_Flex)
-        or else not Is_Row_Direction (Style.Flex_Direction)
+        or else not Is_Row_Direction (Direction)
         or else Content_Width <= 0.0
       then
          return [1 .. 0 => <>];
@@ -8159,8 +8195,6 @@ package body Adi.Widget is
          Ranges_H : Heap_Flex_Lines.Holder (1, N);
          Ranges   : Flex_Line_Array renames Ranges_H.Data.all;
          Lines    : Natural := 0;
-         Gap    : constant Pixel_Type :=
-           Get_Main_Gap (Style.Gap, Style.Flex_Direction);
          I      : Natural := 0;
       begin
          for Child of W.Children loop
@@ -8168,7 +8202,7 @@ package body Adi.Widget is
                I := I + 1;
                Infos (I) := Make_Flex_Child_Info
                  (Child     => Child.all,
-                  Container => Style,
+                  Direction => Direction,
                   Content   => Content);
             end if;
          end loop;
@@ -8179,8 +8213,8 @@ package body Adi.Widget is
          Form_Flex_Lines
            (Container_Main => Content_Width,
             Main_Gap       => Gap,
-            Direction      => Style.Flex_Direction,
-            Wrap           => Style.Flex_Wrap,
+            Direction      => Direction,
+            Wrap           => Wrap,
             Children       => Infos,
             Lines          => Ranges,
             Count          => Lines);
@@ -8189,7 +8223,7 @@ package body Adi.Widget is
             Distribute_Main_Sizes
               (Container_Main => Content_Width,
                Main_Gap       => Gap,
-               Direction      => Style.Flex_Direction,
+               Direction      => Direction,
                Children       => Infos (Ranges (L).First .. Ranges (L).Last));
             for K in Ranges (L).First .. Ranges (L).Last loop
                Result (K) := (Width => Infos (K).Computed_Main, Line => L);
@@ -8327,17 +8361,25 @@ package body Adi.Widget is
    function Effective_Min_Size_At_Width
      (W : Widget'Class; Assigned_Width : Pixel_Type) return Size_2D
    is
-      Style    : constant Resolved_Style :=
-        Get_Resolved_Part_Style (W, Main_Part);
+      Style    : Resolved_Style renames
+        Ref (Get_Resolved_Part_Handle (W, Main_Part)).all;
+      --  Read before the dispatching calls below: a stored style does
+      --  not stand across them.
+      Min_W    : constant Size_Value     := Style.Min_Width;
+      Decl_W   : constant Size_Value     := Style.Width;
+      Over_X   : constant Overflow_Value := Style.Overflow_X;
+      Min_H    : constant Size_Value     := Style.Min_Height;
+      Decl_H   : constant Size_Value     := Style.Height;
+      Over_Y   : constant Overflow_Value := Style.Overflow_Y;
       Demanded : constant Size_2D := Get_Min_Size (W);
       Content  : constant Size_2D :=
         Get_Content_Min_Size_At_Width (W, Assigned_Width);
    begin
       return (Width  =>
-                Axis_Minimum (Style.Min_Width, Style.Width, Style.Overflow_X,
+                Axis_Minimum (Min_W, Decl_W, Over_X,
                               Demanded.Width, Content.Width),
               Height =>
-                Axis_Minimum (Style.Min_Height, Style.Height, Style.Overflow_Y,
+                Axis_Minimum (Min_H, Decl_H, Over_Y,
                               Demanded.Height, Content.Height));
    end Effective_Min_Size_At_Width;
 
@@ -8395,47 +8437,49 @@ package body Adi.Widget is
       R : constant Pixel_Type := Inset_To_Px (Child_Style.Right, Container.Width);
       T : constant Pixel_Type := Inset_To_Px (Child_Style.Top, Container.Height);
       B : constant Pixel_Type := Inset_To_Px (Child_Style.Bottom, Container.Height);
+      --  Read before Get_Preferred_Size, which dispatches: Child_Style
+      --  may be a stored value, which does not stand across it.
+      Width       : constant Size_Value := Child_Style.Width;
+      Height      : constant Size_Value := Child_Style.Height;
+      Left_Fixed  : constant Boolean := Child_Style.Left.Kind = Fixed;
+      Right_Fixed : constant Boolean := Child_Style.Right.Kind = Fixed;
+      Top_Fixed   : constant Boolean := Child_Style.Top.Kind = Fixed;
+      Bot_Fixed   : constant Boolean := Child_Style.Bottom.Kind = Fixed;
+      Left_Auto   : constant Boolean := Child_Style.Left.Kind = Auto;
+      Top_Auto    : constant Boolean := Child_Style.Top.Kind = Auto;
       Pref : constant Size_2D := Get_Preferred_Size (Child);
       CX   : Pixel_Type := Container.X + L;
       CY   : Pixel_Type := Container.Y + T;
       CW   : Pixel_Type := Pref.Width;
       CH   : Pixel_Type := Pref.Height;
    begin
-      case Child_Style.Width.Kind is
+      case Width.Kind is
          when Fixed =>
-            CW := Size_To_Px (Child_Style.Width, Container.Width);
+            CW := Size_To_Px (Width, Container.Width);
          when others =>
             --  Dual horizontal insets → derive width
-            if Child_Style.Left.Kind = Fixed
-              and then Child_Style.Right.Kind = Fixed
-            then
+            if Left_Fixed and then Right_Fixed then
                CW := Pixel_Type'Max (0.0, Container.Width - L - R);
             end if;
       end case;
 
-      case Child_Style.Height.Kind is
+      case Height.Kind is
          when Fixed =>
-            CH := Size_To_Px (Child_Style.Height, Container.Height);
+            CH := Size_To_Px (Height, Container.Height);
          when others =>
             --  Dual vertical insets → derive height
-            if Child_Style.Top.Kind = Fixed
-              and then Child_Style.Bottom.Kind = Fixed
-            then
+            if Top_Fixed and then Bot_Fixed then
                CH := Pixel_Type'Max (0.0, Container.Height - T - B);
             end if;
       end case;
 
       --  Right-only anchor (left not set)
-      if Child_Style.Left.Kind = Auto
-        and then Child_Style.Right.Kind = Fixed
-      then
+      if Left_Auto and then Right_Fixed then
          CX := Container.X + Container.Width - R - CW;
       end if;
 
       --  Bottom-only anchor (top not set)
-      if Child_Style.Top.Kind = Auto
-        and then Child_Style.Bottom.Kind = Fixed
-      then
+      if Top_Auto and then Bot_Fixed then
          CY := Container.Y + Container.Height - B - CH;
       end if;
 
@@ -8475,7 +8519,11 @@ package body Adi.Widget is
    end Apply_Relative_Offset;
 
    procedure Perform_Flex_Layout(W : in out Widget'Class) is
-      Style : constant Resolved_Style := Get_Resolved_Part_Style(W, Main_Part);
+      Style : Resolved_Style renames
+        Ref (Get_Resolved_Part_Handle (W, Main_Part)).all;
+      --  Read before the dispatching calls below: a stored style does
+      --  not stand across them.
+      Direction : constant Flex_Direction_Value := Style.Flex_Direction;
       Total_Children : constant Natural := Natural (W.Children.Length);
       Num_Children : Natural := 0;
       Num_Absolute : Natural := 0;
@@ -8533,7 +8581,7 @@ package body Adi.Widget is
                      begin
                         Info := Make_Flex_Child_Info
                           (Child          => Child.all,
-                           Container      => Style,
+                           Direction      => Direction,
                            Content        => Content,
                            Assigned_Width => Unknown_Assigned_Width);
                         Children_Info(Child_Index) := Info;
@@ -8565,21 +8613,28 @@ package body Adi.Widget is
             begin
                for I in 1 .. Num_Children loop
                   declare
-                     Child_Style : constant Resolved_Style :=
-                       Get_Resolved_Part_Style
-                         (Active_Children (I).all, Main_Part);
+                     Child_Style : Resolved_Style renames
+                       Ref (Get_Resolved_Part_Handle
+                              (Active_Children (I).all, Main_Part)).all;
+                     --  Read before the dispatching calls below: a stored style does
+                     --  not stand across them.
+                     Height_Kind : constant Size_Kind := Child_Style.Height.Kind;
+                     Main_Over   : constant Overflow_Value :=
+                       Main_Axis_Overflow (Child_Style, Direction);
+                     Shrink      : constant Flex_Shrink_Value :=
+                       Child_Style.Flex_Shrink;
                      Wanted : Size_2D;
                   begin
                      --  Direct flex sizing has already handled every
                      --  declared height, percentages included, so those
                      --  children are left alone here.
-                     if Child_Style.Height.Kind /= Fixed
+                     if Height_Kind /= Fixed
                        and then Assigned (I).Width > 0.0
                      then
                         Wanted := Measure_At_Width
                           (Active_Children (I).all, Assigned (I).Width);
 
-                        if Is_Row_Direction (Style.Flex_Direction) then
+                        if Is_Row_Direction (Direction) then
                            if abs (Wanted.Height
                                    - Children_Info (I).Content_Cross) > 0.5
                            then
@@ -8594,11 +8649,11 @@ package body Adi.Widget is
                               Children_Info (I).Flex_Basis :=
                                 Resolved_Flex_Base
                                   (Child          => Active_Children (I).all,
-                                   Direction      => Style.Flex_Direction,
+                                   Direction      => Direction,
                                    Assigned_Width => Assigned (I).Width,
                                    Container_Main => Get_Main_Size
                                      ((Content.Width, Content.Height),
-                                      Style.Flex_Direction));
+                                      Direction));
                               Remeasured := True;
                            end if;
 
@@ -8607,10 +8662,7 @@ package body Adi.Widget is
                            --  size moved, so it is recomputed from the
                            --  same width every time. An item that scrolls
                            --  its own content still has none.
-                           if not Is_Scroll_Container
-                                (Main_Axis_Overflow
-                                   (Child_Style, Style.Flex_Direction))
-                           then
+                           if not Is_Scroll_Container (Main_Over) then
                               declare
                                  Floor : constant Pixel_Type :=
                                    Pixel_Type'Max
@@ -8618,8 +8670,8 @@ package body Adi.Widget is
                                         (Effective_Min_Size_At_Width
                                            (Active_Children (I).all,
                                             Assigned (I).Width),
-                                         Style.Flex_Direction),
-                                      (if Float (Child_Style.Flex_Shrink) = 0.0
+                                         Direction),
+                                      (if Float (Shrink) = 0.0
                                        then Pixel_Type'Min
                                               (Children_Info (I).Flex_Basis,
                                                Children_Info (I).Max_Main)
@@ -8665,11 +8717,11 @@ package body Adi.Widget is
                            Get_Geometry (Active_Children (I).all);
                         Actual_Main : constant Pixel_Type := Get_Main_Size
                           ((Child_Geom.Width, Child_Geom.Height),
-                           Style.Flex_Direction);
+                           Direction);
                         Assigned_Main : constant Pixel_Type := Get_Main_Size
                           ((Assigned(I).Width,
                             Assigned(I).Height),
-                           Style.Flex_Direction);
+                           Direction);
                      begin
                         if Actual_Main > Assigned_Main then
                            Children_Info(I).Flex_Basis := Actual_Main;
@@ -8705,11 +8757,9 @@ package body Adi.Widget is
 
          for I in 1 .. Abs_Index loop
             declare
-               --  Copied, because Position_Absolute_Child reads this
-               --  on both sides of the Get_Preferred_Size its own
-               --  declarations make, and that dispatches.
-               CS : constant Resolved_Style :=
-                 Get_Resolved_Part_Style (Abs_Children (I).all, Main_Part);
+               CS : Resolved_Style renames
+                 Ref (Get_Resolved_Part_Handle
+                        (Abs_Children (I).all, Main_Part)).all;
             begin
                Position_Absolute_Child
                  (Abs_Children (I).all, CS, Content);

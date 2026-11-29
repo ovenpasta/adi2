@@ -89,6 +89,14 @@ package Adi.Layout_Util is
    function Outer_Size (Content : Size_2D;
                         Style   : Resolved_Style) return Size_2D;
 
+   --  The same two from padding and border already in pixels, for a
+   --  caller that read them before a call its style does not stand
+   --  across.
+   function Content_Box (Outer           : Rectangle;
+                         Padding, Border : Edge_Pixels) return Rectangle;
+   function Outer_Size (Content         : Size_2D;
+                        Padding, Border : Edge_Pixels) return Size_2D;
+
    function Shrink (R : Rectangle; Edges : Edge_Pixels) return Rectangle;
 
    function Expand (R : Rectangle; Edges : Edge_Pixels) return Rectangle;

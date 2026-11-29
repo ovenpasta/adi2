@@ -230,13 +230,18 @@ package body Adi.Widget.Combo_Box is
       Win_Size : Size_2D) return Pixel_Type
    is
       R : constant Widget_Ref := Borrow (+W.Popup);
-      Popup_Style : constant Resolved_Style := Get_Resolved_Part_Style (R.Ptr.all, Main_Part);
-      Content_H   : constant Pixel_Type := Resolve_Popup_Row_Content_Height (W);
+      Popup_Style : Resolved_Style renames
+        Ref (Get_Resolved_Part_Handle (R.Ptr.all, Main_Part)).all;
+      --  Read before the rows are measured: those calls dispatch, and a
+      --  stored style does not stand across them.
       Max_H       : constant Pixel_Type := Resolve_Popup_Max_Height (Popup_Style, Win_Size.Height);
       Min_H       : constant Pixel_Type :=
         Pixel_Type'Min (Resolve_Popup_Min_Height (Popup_Style, Win_Size.Height), Max_H);
+      Padding     : constant Edge_Pixels := Get_Padding_Px (Popup_Style);
+      Border      : constant Edge_Pixels := Get_Border_Width_Px (Popup_Style);
+      Content_H   : constant Pixel_Type := Resolve_Popup_Row_Content_Height (W);
       Desired_H   : constant Pixel_Type :=
-        Outer_Size ((0.0, Content_H), Popup_Style).Height;
+        Outer_Size ((0.0, Content_H), Padding, Border).Height;
    begin
       return Pixel_Type'Min (Max_H, Pixel_Type'Max (Min_H, Desired_H));
    end Resolve_Popup_Height;

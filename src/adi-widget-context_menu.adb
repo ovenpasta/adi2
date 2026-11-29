@@ -279,7 +279,6 @@ package body Adi.Widget.Context_Menu is
       Min_Width : Pixel_Type)
    is
       Win_Size : Size_2D;
-      Popup_Style : Resolved_Style;
       Content_Outer : Size_2D;
       Wd, Ht  : Pixel_Type;
       X_Pos, Y_Pos : Pixel_Type;
@@ -293,11 +292,16 @@ package body Adi.Widget.Context_Menu is
       Win_Size := Adi.Window.Get_Size (Menu.Host_Window);
       declare
          R : constant Widget_Ref := Borrow (+Menu.Popup);
+         Popup_Style : Resolved_Style renames
+           Ref (Get_Resolved_Part_Handle (R.Ptr.all, Main_Part)).all;
+         --  Read before the rows are measured: those calls dispatch, and
+         --  a stored style does not stand across them.
+         Padding : constant Edge_Pixels := Get_Padding_Px (Popup_Style);
+         Border  : constant Edge_Pixels := Get_Border_Width_Px (Popup_Style);
       begin
-         Popup_Style := Get_Resolved_Part_Style (R.Ptr.all, Main_Part);
          Content_Outer := Outer_Size
            ((Resolve_Content_Width (Menu), Resolve_Content_Height (Menu)),
-            Popup_Style);
+            Padding, Border);
 
          Wd := Pixel_Type'Max (Min_Width, Content_Outer.Width);
          Ht := Content_Outer.Height;

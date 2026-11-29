@@ -60,7 +60,8 @@ package body Adi.Widget.Html_View.Sheets is
    end Load_Text_Resource;
 
    function Media_Viewport (Self : Html_View) return Adi.CSS_Media.Viewport is
-      Main_Style : constant Resolved_Style := Get_Resolved_Part_Style (Self, Main_Part);
+      Main_Style : Resolved_Style renames
+        Ref (Get_Resolved_Part_Handle (Self, Main_Part)).all;
       Content    : constant Rectangle := Content_Box (Self.Geometry, Main_Style);
       One_Px     : constant Pixel_Type :=
         Pixel_Type'Max (0.01, Html_Length_To_Px (Px (1.0), Self.Content_Scale));

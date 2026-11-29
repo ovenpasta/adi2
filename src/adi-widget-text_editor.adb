@@ -658,6 +658,8 @@ package body Adi.Widget.Text_Editor is
    overriding procedure Build_Items (W : in out Text_Editor_Widget) is
       Main_Style   : Resolved_Style renames
         Ref (Get_Resolved_Part_Handle (W, Main_Part)).all;
+      --  A copy: Set_Scroll_Offset_Y below reaches the Scroll_Changed
+      --  observers, which a stored style does not stand across.
       Label_Style  : constant Resolved_Style :=
         Get_Resolved_Part_Style (W, Text_Part);
       Content      : constant Rectangle := Content_Box (W.Geometry, Main_Style);

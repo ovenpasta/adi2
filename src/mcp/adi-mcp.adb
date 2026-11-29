@@ -854,8 +854,8 @@ package body Adi.MCP is
       W      : in out Adi.JSON.JSON_Writer)
    is
       use Ada.Characters.Handling;
-      S          : constant Resolved_Style :=
-        Get_Resolved_Part_Style (Target, Part);
+      S          : Resolved_Style renames
+        Adi.Resolved_Styles.Ref (Get_Resolved_Part_Handle (Target, Part)).all;
    begin
       W.Start_Object;
 

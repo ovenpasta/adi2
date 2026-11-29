@@ -356,8 +356,12 @@ package body Adi.Layout_Util is
 
    function Outer_Size (Content : Size_2D;
                         Style   : Resolved_Style) return Size_2D is
-      Pad : constant Edge_Pixels := Get_Padding_Px (Style);
-      Bdr : constant Edge_Pixels := Get_Border_Width_Px (Style);
+     (Outer_Size (Content, Get_Padding_Px (Style), Get_Border_Width_Px (Style)));
+
+   function Outer_Size (Content         : Size_2D;
+                        Padding, Border : Edge_Pixels) return Size_2D is
+      Pad : Edge_Pixels renames Padding;
+      Bdr : Edge_Pixels renames Border;
    begin
       return (Width  => Content.Width  + Pad.Left + Pad.Right  + Bdr.Left + Bdr.Right,
               Height => Content.Height + Pad.Top  + Pad.Bottom + Bdr.Top  + Bdr.Bottom);
@@ -365,8 +369,10 @@ package body Adi.Layout_Util is
 
    function Content_Box (Outer : Rectangle;
                          Style : Resolved_Style) return Rectangle is
-      Padding : constant Edge_Pixels := Get_Padding_Px (Style);
-      Border  : constant Edge_Pixels := Get_Border_Width_Px (Style);
+     (Content_Box (Outer, Get_Padding_Px (Style), Get_Border_Width_Px (Style)));
+
+   function Content_Box (Outer           : Rectangle;
+                         Padding, Border : Edge_Pixels) return Rectangle is
       Total   : constant Edge_Pixels := (
          Top    => Padding.Top + Border.Top,
          Right  => Padding.Right + Border.Right,

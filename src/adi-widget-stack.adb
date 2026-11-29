@@ -198,7 +198,12 @@ package body Adi.Widget.Stack is
    end Measure_Content_At_Width;
 
    overriding function Measure_Content (W : Stack_Widget) return Size_2D is
-      Style : constant Resolved_Style := Get_Resolved_Part_Style (W, Main_Part);
+      Style : Resolved_Style renames
+        Ref (Get_Resolved_Part_Handle (W, Main_Part)).all;
+      --  Read before the dispatching calls below: a stored style does
+      --  not stand across them.
+      Padding : constant Edge_Pixels := Get_Padding_Px (Style);
+      Border  : constant Edge_Pixels := Get_Border_Width_Px (Style);
       Result : Size_2D := (0.0, 0.0);
    begin
       for Child of W.Children loop
@@ -212,7 +217,7 @@ package body Adi.Widget.Stack is
          end if;
       end loop;
 
-      return Outer_Size (Result, Style);
+      return Outer_Size (Result, Padding, Border);
    end Measure_Content;
 
    --  Minimum over the participating pages, taken as a max on both
@@ -240,8 +245,14 @@ package body Adi.Widget.Stack is
       Content_Min    : Boolean;
       Assigned_Width : Pixel_Type := Unknown_Assigned_Width) return Size_2D
    is
-      Style  : constant Resolved_Style :=
-        Get_Resolved_Part_Style (W, Main_Part);
+      Style  : Resolved_Style renames
+        Ref (Get_Resolved_Part_Handle (W, Main_Part)).all;
+      --  Read before the dispatching calls below: a stored style does
+      --  not stand across them.
+      Over_X  : constant Overflow_Value := Style.Overflow_X;
+      Over_Y  : constant Overflow_Value := Style.Overflow_Y;
+      Padding : constant Edge_Pixels := Get_Padding_Px (Style);
+      Border  : constant Edge_Pixels := Get_Border_Width_Px (Style);
       --  Pages are stacked, so each one spans the stack's content width.
       Page_Width : constant Pixel_Type :=
         (if Assigned_Width = Unknown_Assigned_Width
@@ -274,14 +285,14 @@ package body Adi.Widget.Stack is
       --  Only clipping is sound here; Layout diagnoses the scrolling
       --  case, which it sees on every frame.
       --
-      if Is_Scroll_Container (Style.Overflow_Y) then
+      if Is_Scroll_Container (Over_Y) then
          Result.Height := 0.0;
       end if;
-      if Is_Scroll_Container (Style.Overflow_X) then
+      if Is_Scroll_Container (Over_X) then
          Result.Width := 0.0;
       end if;
 
-      return Outer_Size (Result, Style);
+      return Outer_Size (Result, Padding, Border);
    end Aggregate_Page_Minimums;
 
    overriding function Get_Min_Size (W : Stack_Widget) return Size_2D is

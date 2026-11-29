@@ -461,12 +461,16 @@ pair per part across `Transitions`; each `Item` names two more.
 
 `tests/src/resolved_store_test.adb` reports the chain.
 
-`Get_Resolved_Part_Style` returns the stored value, for a site that reads
-a component out of it by name.
-`Get_Resolved_Part_Handle` answers the same question as a handle, for a
-caller that stores or compares the answer rather than reading a field out
-of it, and `Adi.Resolved_Styles.Ref` gives the value in place for a
-reader that would otherwise copy 856 bytes to reach one field.
+`Get_Resolved_Part_Handle` answers a part's style as a handle, for a
+caller that stores or compares the answer, and `Adi.Resolved_Styles.Ref`
+gives the value in place for a reader. A stored value does not stand
+across a call that may reach `Collect`, which a dispatching call is taken
+to, so a reader whose work spans one takes what it needs of the style
+before the call, or reads it again after it through
+`Adi.Widget.Part_Style_Again`, which is not counted as a lookup.
+`Get_Resolved_Part_Style` returns a copy; the library keeps one, in
+`Adi.Widget.Text_Editor`'s `Build_Items`, whose scroll update reaches the
+`Scroll_Changed` observers.
 
 ### Values held by handle
 
@@ -526,7 +530,9 @@ those items are copied from needs the generation in whatever decides the
 cache still stands: `Adi.Widget.Html_View` keeps a laid-out document
 whose items carry `Resolved_Handle`s, and `Adi.Resolved_Styles.Generation`
 is a field of its `Cache_Key` beside the document and font generations —
-nothing else in that key moves when the store lets go.
+nothing else in that key moves when the store lets go. The key holds the
+view's main and text styles by handle, which within one generation
+compare as the values do.
 `tests/src/resolved_store_test.adb` drives an eviction under a view whose
 layout still matches its key.
 

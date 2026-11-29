@@ -518,8 +518,10 @@ private
       Px_To_Dip   : Boolean := False;
       Root_Font   : Adi.CSS_Styles.Length_Value :=
         Adi.CSS_Styles.Default_Font_Size;
-      Main_Style  : Adi.CSS_Styles.Resolved_Style;
-      Text_Style  : Adi.CSS_Styles.Resolved_Style;
+      --  The main and text parts' styles by handle: within one
+      --  Store_Gen, equal handles are equal styles.
+      Main_Style  : Adi.Resolved_Styles.Resolved_Handle;
+      Text_Style  : Adi.Resolved_Styles.Resolved_Handle;
       --  The elements under the pointer and pressed, while the sheet has
       --  rules that select on them; 0 otherwise.
       Hover_Node  : Natural := 0;

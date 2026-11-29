@@ -152,7 +152,7 @@ package body Adi.Resolved_Styles is
       H := Add (H, S.Gap);
       H := Mix (H, Hash_Type (S.Grid_Columns));
       H := Mix (H, Hash_Type (S.Grid_Rows));
-      H := Mix (H, Hash_Type (S.Grid_Column_Tracks.Count));
+      H := Mix (H, Hash_Type (S.Column_Tracks));
       H := Mix (H, Align_Self_Value'Pos (S.Align_Self));
       H := Mix (H, Num (Float (S.Flex_Grow)));
       H := Mix (H, Num (Float (S.Flex_Shrink)));

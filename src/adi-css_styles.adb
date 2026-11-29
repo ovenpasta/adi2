@@ -1108,8 +1108,8 @@ package body Adi.CSS_Styles is
          Grid_Columns       => Opt_Grid_Cols.Resolve (S.Grid_Columns),
          Grid_Rows          => Opt_Grid_Rows.Resolve (S.Grid_Rows),
          Grid_Row_Names     => Opt_Line_Names.Resolve (S.Grid_Row_Names),
-         Grid_Column_Tracks =>
-           Opt_Grid_Tracks.Resolve (S.Grid_Column_Tracks),
+         Column_Tracks      =>
+           Tracks_Id (Opt_Grid_Tracks.Resolve (S.Grid_Column_Tracks)),
          Grid_Template_Areas => Opt_Grid_Areas.Resolve (S.Grid_Template_Areas),
 
          -- Flexbox Item
@@ -1250,7 +1250,7 @@ package body Adi.CSS_Styles is
          when Prop_Gap => Target.Gap := Source.Gap;
          when Prop_Grid_Columns =>
             Target.Grid_Columns := Source.Grid_Columns;
-            Target.Grid_Column_Tracks := Source.Grid_Column_Tracks;
+            Target.Column_Tracks := Source.Column_Tracks;
          when Prop_Grid_Rows =>
             Target.Grid_Rows := Source.Grid_Rows;
             Target.Grid_Row_Names := Source.Grid_Row_Names;
@@ -1369,7 +1369,7 @@ package body Adi.CSS_Styles is
          when Prop_Gap => return L.Gap /= R.Gap;
          when Prop_Grid_Columns =>
             return L.Grid_Columns /= R.Grid_Columns
-              or else L.Grid_Column_Tracks /= R.Grid_Column_Tracks;
+              or else L.Column_Tracks /= R.Column_Tracks;
          when Prop_Grid_Rows =>
             return L.Grid_Rows /= R.Grid_Rows
               or else L.Grid_Row_Names /= R.Grid_Row_Names;
@@ -2531,6 +2531,16 @@ package body Adi.CSS_Styles is
      (Stored (Track_Values.Intern (V)));
    function Tracks_Of (R : Value_Ref) return Grid_Track_List is
      (Track_Values.Get (Stored_Index (R)));
+
+   --  Grid_Tracks_Id N is entry N of Track_Values; No_Grid_Tracks has
+   --  none.
+   function Tracks_Id (List : Grid_Track_List) return Grid_Tracks_Id is
+     (if List = Default_Grid_Track_List then No_Grid_Tracks
+      else Grid_Tracks_Id (Track_Values.Intern (List)));
+
+   function Tracks_Of (Id : Grid_Tracks_Id) return Grid_Track_List is
+     (if Id = No_Grid_Tracks then Default_Grid_Track_List
+      else Track_Values.Get (Positive (Id)));
 
    function Intern (V : Grid_Line_Names_Value) return Value_Ref is
      (Immediate (Natural (V.Names)));
@@ -3917,10 +3927,9 @@ package body Adi.CSS_Styles is
 
    procedure Resolve_Tracks (R : in out Resolved_Style; V : Value_Ref) is
    begin
-      R.Grid_Column_Tracks := Tracks_Of (V);
-      if R.Grid_Column_Tracks.Count = 0 then
-         R.Grid_Column_Tracks := Opt_Grid_Tracks.Get_Default;
-      end if;
+      R.Column_Tracks :=
+        (if Tracks_Of (V).Count = 0 then No_Grid_Tracks
+         else Grid_Tracks_Id (Stored_Index (V)));
    end Resolve_Tracks;
 
    procedure Resolve_Into (R : in out Resolved_Style; Slots : Slot_List) is

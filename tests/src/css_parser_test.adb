@@ -1438,10 +1438,10 @@ procedure Css_Parser_Test is
            and then Pix_Main.Border_Width.All_Edges.Amount = 1.0,
          "1pix is the hairline border width");
       Test_Support.Assert
-        (Pix_Main.Grid_Column_Tracks.Count = 2
-           and then Pix_Main.Grid_Column_Tracks.Tracks (1).Kind = Track_Pix
-           and then Pix_Main.Grid_Column_Tracks.Tracks (1).Value = 40.0
-           and then Pix_Main.Grid_Column_Tracks.Tracks (2).Kind = Track_Fr,
+        (Grid_Column_Tracks (Pix_Main).Count = 2
+           and then Grid_Column_Tracks (Pix_Main).Tracks (1).Kind = Track_Pix
+           and then Grid_Column_Tracks (Pix_Main).Tracks (1).Value = 40.0
+           and then Grid_Column_Tracks (Pix_Main).Tracks (2).Kind = Track_Fr,
          "a pix grid track parses as its own kind");
    end Test_Pix_Unit;
 
@@ -1768,28 +1768,28 @@ procedure Css_Parser_Test is
               "display grid should parse");
       Test_Support.Assert (Gridcon_Main.Grid_Columns = 3,
               "grid-template-columns repeat(3) should parse to 3");
-      Test_Support.Assert (Gridcon_Main.Grid_Column_Tracks.Count = 3,
+      Test_Support.Assert (Grid_Column_Tracks (Gridcon_Main).Count = 3,
               "grid-template-columns repeat(3,1fr) track count should be 3");
-      Test_Support.Assert (Gridcon_Main.Grid_Column_Tracks.Tracks (1).Kind = Track_Fr,
+      Test_Support.Assert (Grid_Column_Tracks (Gridcon_Main).Tracks (1).Kind = Track_Fr,
               "grid-template-columns repeat(3,1fr) track 1 kind should be Track_Fr");
-      Test_Support.Assert (abs (Gridcon_Main.Grid_Column_Tracks.Tracks (1).Value - 1.0) < 0.001,
+      Test_Support.Assert (abs (Grid_Column_Tracks (Gridcon_Main).Tracks (1).Value - 1.0) < 0.001,
               "grid-template-columns repeat(3,1fr) track 1 value should be 1.0");
-      Test_Support.Assert (Gridcon_Main.Grid_Column_Tracks.Tracks (3).Kind = Track_Fr,
+      Test_Support.Assert (Grid_Column_Tracks (Gridcon_Main).Tracks (3).Kind = Track_Fr,
               "grid-template-columns repeat(3,1fr) track 3 kind should be Track_Fr");
       Test_Support.Assert (Gridcon_Main.Grid_Rows = 2,
               "grid-template-rows should parse track count");
       Test_Support.Assert (Gridcon_Main.Gap.Kind = Gap_Uniform
               and then Gridcon_Main.Gap.All_Gap.Amount = 10.0,
               "gap 1-value should parse to uniform gap");
-      Test_Support.Assert (Gridmixed_Main.Grid_Column_Tracks.Count = 3,
+      Test_Support.Assert (Grid_Column_Tracks (Gridmixed_Main).Count = 3,
               "grid-template-columns auto auto 1fr track count should be 3");
-      Test_Support.Assert (Gridmixed_Main.Grid_Column_Tracks.Tracks (1).Kind = Track_Auto,
+      Test_Support.Assert (Grid_Column_Tracks (Gridmixed_Main).Tracks (1).Kind = Track_Auto,
               "grid-template-columns auto auto 1fr track 1 should be Track_Auto");
-      Test_Support.Assert (Gridmixed_Main.Grid_Column_Tracks.Tracks (2).Kind = Track_Auto,
+      Test_Support.Assert (Grid_Column_Tracks (Gridmixed_Main).Tracks (2).Kind = Track_Auto,
               "grid-template-columns auto auto 1fr track 2 should be Track_Auto");
-      Test_Support.Assert (Gridmixed_Main.Grid_Column_Tracks.Tracks (3).Kind = Track_Fr,
+      Test_Support.Assert (Grid_Column_Tracks (Gridmixed_Main).Tracks (3).Kind = Track_Fr,
               "grid-template-columns auto auto 1fr track 3 should be Track_Fr");
-      Test_Support.Assert (abs (Gridmixed_Main.Grid_Column_Tracks.Tracks (3).Value - 1.0) < 0.001,
+      Test_Support.Assert (abs (Grid_Column_Tracks (Gridmixed_Main).Tracks (3).Value - 1.0) < 0.001,
               "grid-template-columns auto auto 1fr track 3 fr value should be 1.0");
       Test_Support.Assert (Griditem_Main.Grid_Column = 1,
               "grid-column start should parse");
@@ -3450,13 +3450,13 @@ procedure Css_Parser_Test is
                   & " grid-template-rows: none;");
    begin
       Test_Support.Assert
-        (Named.Grid_Columns = 2 and then Named.Grid_Column_Tracks.Count = 2,
+        (Named.Grid_Columns = 2 and then Grid_Column_Tracks (Named).Count = 2,
          "a track list names its tracks");
       Test_Support.Assert (Named.Grid_Rows = 3, "and a count its rows");
 
       Test_Support.Assert
         (Cleared.Grid_Columns = 0
-           and then Cleared.Grid_Column_Tracks.Count = 0,
+           and then Grid_Column_Tracks (Cleared).Count = 0,
          "none leaves a column count of zero, and the tracks with it");
       Test_Support.Assert
         (Cleared.Grid_Rows = 0, "and a row count of zero");
@@ -3508,7 +3508,7 @@ procedure Css_Parser_Test is
          Test_Support.Assert
            (Dropped = 1 and then S.Grid_Template_Areas = No_Grid_Areas
             and then S.Grid_Lines = No_Grid_Lines
-            and then S.Grid_Column_Tracks.Count = 0,
+            and then Grid_Column_Tracks (S).Count = 0,
             Decl & " is dropped");
       end Bad;
 
@@ -3614,9 +3614,9 @@ procedure Css_Parser_Test is
       begin
          Test_Support.Assert
            (Dropped = 0 and then S.Grid_Rows = 3 and then S.Grid_Columns = 2
-            and then S.Grid_Column_Tracks.Count = 2
-            and then S.Grid_Column_Tracks.Tracks (1) = (Track_Rem, 12.25, Min_Auto, 0.0)
-            and then S.Grid_Column_Tracks.Tracks (2) = (Track_Fr, 1.0, Min_Px, 0.0)
+            and then Grid_Column_Tracks (S).Count = 2
+            and then Grid_Column_Tracks (S).Tracks (1) = (Track_Rem, 12.25, Min_Auto, 0.0)
+            and then Grid_Column_Tracks (S).Tracks (2) = (Track_Fr, 1.0, Min_Px, 0.0)
             and then S.Grid_Template_Areas = No_Grid_Areas,
             "grid-template: rows / columns, and the areas reset");
       end;
@@ -3636,7 +3636,7 @@ procedure Css_Parser_Test is
       begin
          Test_Support.Assert
            (Dropped = 0 and then S.Grid_Columns = 0 and then S.Grid_Rows = 0
-            and then S.Grid_Column_Tracks.Count = 0,
+            and then Grid_Column_Tracks (S).Count = 0,
             "grid-template: none");
       end;
       Bad ("grid-template: 1fr");
@@ -3650,14 +3650,14 @@ procedure Css_Parser_Test is
             & " minmax(auto, 30px) repeat(2, minmax(0, 1fr));");
       begin
          Test_Support.Assert
-           (Dropped = 0 and then S.Grid_Column_Tracks.Count = 7
-            and then S.Grid_Column_Tracks.Tracks (1).Kind = Track_Min_Content
-            and then S.Grid_Column_Tracks.Tracks (2).Kind = Track_Auto
-            and then S.Grid_Column_Tracks.Tracks (3) = (Track_Fr, 2.0, Min_Px, 100.0)
-            and then S.Grid_Column_Tracks.Tracks (4) = (Track_Em, 2.0, Min_Auto, 0.0)
-            and then S.Grid_Column_Tracks.Tracks (5) = (Track_Fit_Px, 30.0, Min_Auto, 0.0)
-            and then S.Grid_Column_Tracks.Tracks (6) = (Track_Fr, 1.0, Min_Px, 0.0)
-            and then S.Grid_Column_Tracks.Tracks (7) = (Track_Fr, 1.0, Min_Px, 0.0),
+           (Dropped = 0 and then Grid_Column_Tracks (S).Count = 7
+            and then Grid_Column_Tracks (S).Tracks (1).Kind = Track_Min_Content
+            and then Grid_Column_Tracks (S).Tracks (2).Kind = Track_Auto
+            and then Grid_Column_Tracks (S).Tracks (3) = (Track_Fr, 2.0, Min_Px, 100.0)
+            and then Grid_Column_Tracks (S).Tracks (4) = (Track_Em, 2.0, Min_Auto, 0.0)
+            and then Grid_Column_Tracks (S).Tracks (5) = (Track_Fit_Px, 30.0, Min_Auto, 0.0)
+            and then Grid_Column_Tracks (S).Tracks (6) = (Track_Fr, 1.0, Min_Px, 0.0)
+            and then Grid_Column_Tracks (S).Tracks (7) = (Track_Fr, 1.0, Min_Px, 0.0),
             "min-content, max-content, minmax, em and rem tracks");
       end;
       declare
@@ -3665,9 +3665,9 @@ procedure Css_Parser_Test is
            ("grid-template-columns: minmax(0, 59.25rem) minmax(10px, 2em) minmax(0, 3pix);");
       begin
          Test_Support.Assert
-           (S.Grid_Column_Tracks.Tracks (1) = (Track_Fit_Rem, 59.25, Min_Px, 0.0)
-            and then S.Grid_Column_Tracks.Tracks (2) = (Track_Fit_Em, 2.0, Min_Px, 10.0)
-            and then S.Grid_Column_Tracks.Tracks (3) = (Track_Fit_Pix, 3.0, Min_Px, 0.0),
+           (Grid_Column_Tracks (S).Tracks (1) = (Track_Fit_Rem, 59.25, Min_Px, 0.0)
+            and then Grid_Column_Tracks (S).Tracks (2) = (Track_Fit_Em, 2.0, Min_Px, 10.0)
+            and then Grid_Column_Tracks (S).Tracks (3) = (Track_Fit_Pix, 3.0, Min_Px, 0.0),
             "minmax with a length maximum grows up to it");
       end;
       declare
@@ -3677,14 +3677,14 @@ procedure Css_Parser_Test is
             & " minmax(auto, 1fr) minmax(300px, 100px);");
       begin
          Test_Support.Assert
-           (Dropped = 0 and then S.Grid_Column_Tracks.Count = 7
-            and then S.Grid_Column_Tracks.Tracks (1) = (Track_Fr, 1.0, Min_Min_Content, 0.0)
-            and then S.Grid_Column_Tracks.Tracks (2) = (Track_Fr, 2.0, Min_Max_Content, 0.0)
-            and then S.Grid_Column_Tracks.Tracks (3) = (Track_Auto, 0.0, Min_Em, 2.0)
-            and then S.Grid_Column_Tracks.Tracks (4) = (Track_Min_Content, 0.0, Min_Rem, 1.5)
-            and then S.Grid_Column_Tracks.Tracks (5) = (Track_Fit_Px, 10.0, Min_Pix, 4.0)
-            and then S.Grid_Column_Tracks.Tracks (6) = (Track_Fr, 1.0, Min_Auto, 0.0)
-            and then S.Grid_Column_Tracks.Tracks (7) = (Track_Fit_Px, 100.0, Min_Px, 300.0),
+           (Dropped = 0 and then Grid_Column_Tracks (S).Count = 7
+            and then Grid_Column_Tracks (S).Tracks (1) = (Track_Fr, 1.0, Min_Min_Content, 0.0)
+            and then Grid_Column_Tracks (S).Tracks (2) = (Track_Fr, 2.0, Min_Max_Content, 0.0)
+            and then Grid_Column_Tracks (S).Tracks (3) = (Track_Auto, 0.0, Min_Em, 2.0)
+            and then Grid_Column_Tracks (S).Tracks (4) = (Track_Min_Content, 0.0, Min_Rem, 1.5)
+            and then Grid_Column_Tracks (S).Tracks (5) = (Track_Fit_Px, 10.0, Min_Pix, 4.0)
+            and then Grid_Column_Tracks (S).Tracks (6) = (Track_Fr, 1.0, Min_Auto, 0.0)
+            and then Grid_Column_Tracks (S).Tracks (7) = (Track_Fit_Px, 100.0, Min_Px, 300.0),
             "minmax keeps its minimum");
       end;
       declare
@@ -4169,8 +4169,8 @@ procedure Css_Parser_Test is
       begin
          Test_Support.Assert
            (Dropped = 0 and then S.Grid_Columns = 20
-            and then S.Grid_Column_Tracks.Count = 0
-            and then S.Grid_Column_Tracks.Names = No_Line_Names,
+            and then Grid_Column_Tracks (S).Count = 0
+            and then Grid_Column_Tracks (S).Names = No_Line_Names,
             "grid-template past the cap takes the earlier tracks and names off");
       end;
       --  One length bounds every grid name, an area's among them.
@@ -4199,12 +4199,12 @@ procedure Css_Parser_Test is
             S : constant Resolved_Style := Load (Decl & ";");
          begin
             Test_Support.Assert
-              (Dropped = 0 and then S.Grid_Column_Tracks.Count = Count
+              (Dropped = 0 and then Grid_Column_Tracks (S).Count = Count
                and then Natural (S.Grid_Columns) = Count
-               and then Text_Of (S.Grid_Column_Tracks.Names) = Want,
+               and then Text_Of (Grid_Column_Tracks (S).Names) = Want,
                Decl & " names its lines """ & Want & """, got """
-               & Text_Of (S.Grid_Column_Tracks.Names) & """ over"
-               & S.Grid_Column_Tracks.Count'Image);
+               & Text_Of (Grid_Column_Tracks (S).Names) & """ over"
+               & Grid_Column_Tracks (S).Count'Image);
          end Names;
 
          procedure Line (Decl : String; E : Grid_Line_Edge;
@@ -4235,11 +4235,11 @@ procedure Css_Parser_Test is
               Load ("grid-template-columns: repeat(2, 1fr 20px);");
          begin
             Test_Support.Assert
-              (Dropped = 0 and then S.Grid_Column_Tracks.Count = 4
-               and then S.Grid_Column_Tracks.Tracks (1).Kind = Track_Fr
-               and then S.Grid_Column_Tracks.Tracks (2).Kind = Track_Px
-               and then S.Grid_Column_Tracks.Tracks (3).Kind = Track_Fr
-               and then S.Grid_Column_Tracks.Tracks (4).Kind = Track_Px,
+              (Dropped = 0 and then Grid_Column_Tracks (S).Count = 4
+               and then Grid_Column_Tracks (S).Tracks (1).Kind = Track_Fr
+               and then Grid_Column_Tracks (S).Tracks (2).Kind = Track_Px
+               and then Grid_Column_Tracks (S).Tracks (3).Kind = Track_Fr
+               and then Grid_Column_Tracks (S).Tracks (4).Kind = Track_Px,
                "repeat() of two sizes repeats both, in order");
          end;
          declare
@@ -4248,7 +4248,7 @@ procedure Css_Parser_Test is
          begin
             Test_Support.Assert
               (Dropped = 0 and then S.Grid_Columns = 20
-               and then S.Grid_Column_Tracks.Count = 0,
+               and then Grid_Column_Tracks (S).Count = 0,
                "past the track cap the names go with the sizes");
          end;
          declare
@@ -4286,7 +4286,7 @@ procedure Css_Parser_Test is
             Test_Support.Assert
               (Dropped = 0 and then S.Grid_Rows = 1
                and then Text_Of (S.Grid_Row_Names) = "1 a/2 b"
-               and then Text_Of (S.Grid_Column_Tracks.Names) = "1 c/2 d",
+               and then Text_Of (Grid_Column_Tracks (S).Names) = "1 c/2 d",
                "grid-template names the lines of both lists");
          end;
 
@@ -4435,7 +4435,7 @@ procedure Css_Parser_Test is
          begin
             Test_Support.Assert
               (R.Grid_Columns = Default_Grid_Columns
-                 and then R.Grid_Column_Tracks.Count = 0,
+                 and then Grid_Column_Tracks (R).Count = 0,
                "and leaves neither tracks nor a count: " & V.all);
          end;
 
@@ -4456,7 +4456,7 @@ procedure Css_Parser_Test is
          begin
             Test_Support.Assert
               (Natural (R.Grid_Columns) = C.Count
-                 and then R.Grid_Column_Tracks.Count = C.Count,
+                 and then Grid_Column_Tracks (R).Count = C.Count,
                "with its tracks and their count: " & C.Value.all);
          end;
 
@@ -4477,7 +4477,7 @@ procedure Css_Parser_Test is
       begin
          Test_Support.Assert
            (Natural (R.Grid_Columns) = Over
-              and then R.Grid_Column_Tracks.Count = 0,
+              and then Grid_Column_Tracks (R).Count = 0,
             "and keeps its count with the sizes given up");
       end;
       Test_Support.Assert
@@ -4494,8 +4494,8 @@ procedure Css_Parser_Test is
       begin
          Test_Support.Assert
            (Natural (R.Grid_Columns) = Max_Grid_Tracks
-              and then R.Grid_Column_Tracks.Count = Max_Grid_Tracks
-              and then R.Grid_Column_Tracks.Tracks (Max_Grid_Tracks) =
+              and then Grid_Column_Tracks (R).Count = Max_Grid_Tracks
+              and then Grid_Column_Tracks (R).Tracks (Max_Grid_Tracks) =
                          (Track_Px, Float (Max_Grid_Tracks), Min_Auto, 0.0),
             "and keeps every size");
       end;
@@ -4521,7 +4521,7 @@ procedure Css_Parser_Test is
       begin
          Test_Support.Assert
            (Natural (R.Grid_Columns) = 20
-              and then R.Grid_Column_Tracks.Count = 0,
+              and then Grid_Column_Tracks (R).Count = 0,
             "and add up to one count");
       end;
    end Test_Grid_Template_Track_Grammar;
@@ -4624,7 +4624,7 @@ procedure Css_Parser_Test is
          --  the clear. Test_Grid_Template_None and grid_tracks_test
          --  hold the count `none` answers with.
          Test_Support.Assert
-           (R.Grid_Column_Tracks.Count = 0,
+           (Grid_Column_Tracks (R).Count = 0,
             "grid-template-columns: initial clears the track list");
          Test_Support.Assert
            (R.Grid_Columns = Default_Grid_Columns,
@@ -4634,7 +4634,7 @@ procedure Css_Parser_Test is
             "where `none` answers a different count, so the two"
             & " spellings of the initial value differ");
          Test_Support.Assert
-           (Merged ("base", "none-tracks").Grid_Column_Tracks.Count = 0,
+           (Grid_Column_Tracks (Merged ("base", "none-tracks")).Count = 0,
             "agreeing on the track list alone");
          Test_Support.Assert
            (R.Overflow_X = Default_Overflow

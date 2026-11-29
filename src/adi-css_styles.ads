@@ -1466,6 +1466,16 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
 
    Default_Grid_Track_List : constant Grid_Track_List := (others => <>);
 
+   --  A track list as a handle into the store Intern (Grid_Track_List)
+   --  fills, on the terms of Grid_Lines_Id: equal lists share one
+   --  handle. No_Grid_Tracks is Default_Grid_Track_List.
+   type Grid_Tracks_Id is new Natural;
+
+   No_Grid_Tracks : constant Grid_Tracks_Id := 0;
+
+   function Tracks_Id (List : Grid_Track_List) return Grid_Tracks_Id;
+   function Tracks_Of (Id : Grid_Tracks_Id) return Grid_Track_List;
+
    -------------------------------------------------
    -- Display
    -------------------------------------------------
@@ -2514,7 +2524,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Grid_Columns       : Grid_Columns_Value  := Default_Grid_Columns;
       Grid_Rows          : Grid_Rows_Value    := Default_Grid_Rows;
       Grid_Row_Names     : Grid_Line_Names_Value := No_Line_Names;
-      Grid_Column_Tracks : Grid_Track_List    := Default_Grid_Track_List;
+      --  grid-template-columns' track list; Grid_Column_Tracks reads it.
+      Column_Tracks      : Grid_Tracks_Id     := No_Grid_Tracks;
       Grid_Template_Areas : Grid_Areas_Value  := No_Grid_Areas;
 
       -- Flexbox Item
@@ -2554,6 +2565,9 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Transition       : Transition_Spec := Default_Transition;
 
    end record;
+
+   function Grid_Column_Tracks (S : Resolved_Style) return Grid_Track_List is
+     (Tracks_Of (S.Column_Tracks));
 
    function Resolve (S : Style_Rules) return Resolved_Style;
    function Resolve (L : Rule_Slots) return Resolved_Style;

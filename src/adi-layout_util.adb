@@ -2406,7 +2406,7 @@ package body Adi.Layout_Util is
    function Grid_Tracks
      (Style : Resolved_Style; Areas : Adi.Grid_Areas.Area_Map) return Grid_Track_List
    is
-      Result : Grid_Track_List := Style.Grid_Column_Tracks;
+      Result : Grid_Track_List := Grid_Column_Tracks (Style);
       Want   : constant Positive := Grid_Column_Count (Style, Areas);
    begin
       if Result.Count in 1 .. Want - 1 and then Want <= Max_Grid_Tracks then
@@ -2436,7 +2436,7 @@ package body Adi.Layout_Util is
        Column_Tracks         => Grid_Tracks (Style, Areas),
        Areas                 => Areas,
        Column_Names          =>
-         Adi.Grid_Lines.Read (Text_Of (Style.Grid_Column_Tracks.Names)),
+         Adi.Grid_Lines.Read (Text_Of (Grid_Column_Tracks (Style).Names)),
        Row_Names             =>
          Adi.Grid_Lines.Read (Text_Of (Style.Grid_Row_Names)),
        Inline_Direction      => Style.Direction));

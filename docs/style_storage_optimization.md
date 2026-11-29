@@ -254,7 +254,7 @@ reports and `tests/src/style_handle_test.adb` pins:
 | `Part_Style` | 8 |
 | `Part_Style_Array` | 112 |
 | `Stylesheet_Metadata` | 128 |
-| `Resolved_Style` | 1,056 |
+| `Resolved_Style` | 856 |
 
 A widget's fourteen part slots are 112 bytes, and every layer that stores or
 passes a style — a registered selector, a parsed selector, a stylesheet's
@@ -442,7 +442,7 @@ scattered through a sheet still merge onto one entry, and that
 
 ## Resolved Styles
 
-A `Resolved_Style` is 1,056 bytes of concrete values. `Adi.Resolved_Styles`
+A `Resolved_Style` is 856 bytes of concrete values. `Adi.Resolved_Styles`
 holds each distinct value once and answers with a `Resolved_Handle`;
 interning is canonical, so equal handles carry equal values and a handle
 comparison is a value comparison. A widget names its styles by handle:
@@ -451,7 +451,7 @@ pair per part across `Transitions`; each `Item` names two more.
 
 | | bytes |
 |---|---|
-| `Resolved_Style` | 1,056 |
+| `Resolved_Style` | 856 |
 | `Resolved_Handle` | 8 |
 | `Cached_Resolved`, fourteen parts | 112 |
 | `Last_Target`, fourteen parts | 112 |
@@ -466,7 +466,21 @@ a component out of it by name.
 `Get_Resolved_Part_Handle` answers the same question as a handle, for a
 caller that stores or compares the answer rather than reading a field out
 of it, and `Adi.Resolved_Styles.Ref` gives the value in place for a
-reader that would otherwise copy 1,056 bytes to reach one field.
+reader that would otherwise copy 856 bytes to reach one field.
+
+### Values held by handle
+
+The grid-template-columns track list (200 bytes) is held as a
+`Grid_Tracks_Id`, a handle into the store `Intern (Grid_Track_List)`
+fills for rule slots, on the terms of `Grid_Lines_Id`: `No_Grid_Tracks`
+is the default list, and equal lists share one handle, so comparing and
+hashing a resolved style compare the handle. Resolving a slot takes the
+slot's own entry; `Tracks_Id` interns a list a `Style_Rules` carries.
+`Grid_Column_Tracks (Style)` reads the list.
+
+The box shadow stays inline: a transition lerps it every frame, its
+colour too where it follows currentcolor, and a handle would intern each
+frame's value into a store that never evicts.
 
 ### Storage and eviction
 

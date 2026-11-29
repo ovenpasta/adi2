@@ -3,6 +3,7 @@ pragma Ada_2022;
 with Ada.Text_IO;       use Ada.Text_IO;
 with Adi.CSS_Source;
 with Adi.CSS_Styles;    use Adi.CSS_Styles;
+with Adi.Resolved_Styles;
 with Adi.Widget;        use Adi.Widget;
 with Adi.Widget.Box;    use Adi.Widget.Box;
 with Grid_Tracks_Styles;
@@ -39,14 +40,14 @@ procedure Grid_Tracks_Test is
    is
       OK : constant Boolean :=
         Natural (R.Grid_Columns) = Count
-        and then R.Grid_Column_Tracks.Count = Count;
+        and then Grid_Column_Tracks (R).Count = Count;
    begin
       Assert (OK, Msg);
       if not OK then
          Put_Line ("      want" & Count'Image & " columns and as many"
                    & " tracks");
          Put_Line ("      got " & R.Grid_Columns'Image & " columns");
-         Put_Tracks (R.Grid_Column_Tracks);
+         Put_Tracks (Grid_Column_Tracks (R));
       end if;
    end Assert_Columns;
 
@@ -58,15 +59,15 @@ procedure Grid_Tracks_Test is
       Msg   : String)
    is
       OK : constant Boolean :=
-        R.Grid_Column_Tracks.Count >= I
-        and then R.Grid_Column_Tracks.Tracks (I).Kind = Kind
-        and then abs (R.Grid_Column_Tracks.Tracks (I).Value - Value) < 0.001;
+        Grid_Column_Tracks (R).Count >= I
+        and then Grid_Column_Tracks (R).Tracks (I).Kind = Kind
+        and then abs (Grid_Column_Tracks (R).Tracks (I).Value - Value) < 0.001;
    begin
       Assert (OK, Msg);
       if not OK then
          Put_Line ("      want track" & I'Image & " as "
                    & Kind'Image & Value'Image);
-         Put_Tracks (R.Grid_Column_Tracks);
+         Put_Tracks (Grid_Column_Tracks (R));
       end if;
    end Assert_Track;
 
@@ -246,7 +247,7 @@ procedure Grid_Tracks_Test is
       begin
          Assert_Columns (G, Columns, Label & ": the generated sheet");
          Assert_Columns (P, Columns, Label & ": the parsed sheet");
-         Assert (G.Grid_Column_Tracks = P.Grid_Column_Tracks,
+         Assert (Grid_Column_Tracks (G) = Grid_Column_Tracks (P),
                  Label & ": the track lists agree between the pipelines");
          Assert (G.Grid_Columns = P.Grid_Columns,
                  Label & ": the column counts agree between the pipelines");
@@ -292,7 +293,7 @@ procedure Grid_Tracks_Test is
            Bound (Generated, Tag_Name => "box", Class_Name => "named named-row");
          Lines : constant Grid_Line_Set := Lines_Of (G.Grid_Lines);
       begin
-         Assert (Text_Of (G.Grid_Column_Tracks.Names)
+         Assert (Text_Of (Grid_Column_Tracks (G).Names)
                    = "1 full-start/2 content-start/3 content-end/4 full-end"
                  and then Text_Of (G.Grid_Row_Names) = "1 top/2 bottom",
                  "the generated sheet names both templates' lines");
@@ -330,6 +331,73 @@ procedure Grid_Tracks_Test is
       end;
    end Test_Pipeline_Agreement;
 
+   --  A resolved style holds its track list by handle: equal lists share
+   --  one, whichever path resolved them, and the initial list is none.
+   procedure Test_Track_Handles is
+      use type Adi.Resolved_Styles.Resolved_Handle;
+
+      Source : Adi.CSS_Source.Style_Source;
+      Ok     : Boolean := False;
+      List   : constant Grid_Track_List :=
+        (Count  => 2,
+         Names  => No_Line_Names,
+         Tracks => [1      => (Kind => Track_Px, Value => 60.0, others => <>),
+                    others => (Kind => Track_Fr, Value => 1.0, others => <>)]);
+
+      Sheet_Text : constant String :=
+        ".one { grid-template-columns: 60px 1fr; }" & ASCII.LF &
+        ".two { grid-template-columns: 60px 1fr; }" & ASCII.LF &
+        ".three { grid-template-columns: 60px 2fr; }" & ASCII.LF;
+
+      One   : constant Box_Handle := Create_Handle;
+      Two   : constant Box_Handle := Create_Handle;
+      Three : constant Box_Handle := Create_Handle;
+   begin
+      Section ("track lists by handle");
+
+      Assert (Tracks_Id (Default_Grid_Track_List) = No_Grid_Tracks,
+              "the initial list is no handle");
+      Assert (Tracks_Of (No_Grid_Tracks) = Default_Grid_Track_List,
+              "and no handle reads as the initial list");
+      Assert (Tracks_Id (List) /= No_Grid_Tracks
+                and then Tracks_Id (List) = Tracks_Id (List),
+              "a list interns to one handle");
+      Assert (Tracks_Of (Tracks_Id (List)) = List,
+              "which reads back the list");
+      Assert (Tracks_Id ((List with delta Count => 1)) /= Tracks_Id (List),
+              "a different list has a different handle");
+
+      Adi.CSS_Source.Add_Dynamic_String (Source, Sheet_Text, Ok);
+      Assert (Ok, "the handle stylesheet parses");
+      Adi.CSS_Source.Set_Mode (Source, Adi.CSS_Source.Dynamic_Mode, Ok);
+      Assert (Ok, "the handle stylesheet installs");
+      Adi.CSS_Source.Bind_Class (Source, "one", +One);
+      Adi.CSS_Source.Bind_Class (Source, "two", +Two);
+      Adi.CSS_Source.Bind_Class (Source, "three", +Three);
+
+      declare
+         A : constant Resolved_Style := Get_Resolved_Part_Style (+One, Main_Part);
+         B : constant Resolved_Style := Get_Resolved_Part_Style (+Two, Main_Part);
+         C : constant Resolved_Style := Get_Resolved_Part_Style (+Three, Main_Part);
+         Rules : Style_Rules;
+      begin
+         Rules.Grid_Column_Tracks := Set (Grid_Column_Tracks (A));
+         Assert (A.Column_Tracks /= No_Grid_Tracks
+                   and then A.Column_Tracks = B.Column_Tracks,
+                 "two rules naming one list share its handle");
+         Assert (A.Column_Tracks /= C.Column_Tracks,
+                 "a rule naming another list does not");
+         Assert (Resolve (Rules).Column_Tracks = A.Column_Tracks,
+                 "the record path resolves to the slots' handle");
+         Assert (Get_Resolved_Part_Handle (+One, Main_Part)
+                   = Get_Resolved_Part_Handle (+Two, Main_Part),
+                 "and the two resolved styles intern to one entry");
+         Assert (Get_Resolved_Part_Handle (+One, Main_Part)
+                   /= Get_Resolved_Part_Handle (+Three, Main_Part),
+                 "while the third does not");
+      end;
+   end Test_Track_Handles;
+
 begin
    Start_Suite ("Grid track cascade test");
 
@@ -337,6 +405,7 @@ begin
    Test_Within_One_Rule;
    Test_Rows;
    Test_Pipeline_Agreement;
+   Test_Track_Handles;
 
    Finish;
 end Grid_Tracks_Test;

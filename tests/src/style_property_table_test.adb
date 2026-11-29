@@ -63,7 +63,7 @@ procedure Style_Property_Table_Test is
       or else L.Grid_Columns      /= R.Grid_Columns
       or else L.Grid_Rows         /= R.Grid_Rows
       or else L.Grid_Row_Names    /= R.Grid_Row_Names
-      or else L.Grid_Column_Tracks /= R.Grid_Column_Tracks
+      or else Grid_Column_Tracks (L) /= Grid_Column_Tracks (R)
       or else L.Grid_Template_Areas /= R.Grid_Template_Areas
       or else L.Align_Self        /= R.Align_Self
       or else L.Justify_Self      /= R.Justify_Self
@@ -151,11 +151,12 @@ procedure Style_Property_Table_Test is
       Grid_Columns        => 3,
       Grid_Rows           => 4,
       Grid_Row_Names      => Line_Names ("1 top"),
-      Grid_Column_Tracks  => (Count  => 1,
-                              Names  => Line_Names ("1 left"),
-                              Tracks => [others => (Kind  => Track_Px,
-                                                    Value => 20.0,
-                                                    others => <>)]),
+      Column_Tracks       =>
+        Tracks_Id ((Count  => 1,
+                    Names  => Line_Names ("1 left"),
+                    Tracks => [others => (Kind  => Track_Px,
+                                          Value => 20.0,
+                                          others => <>)])),
       Grid_Template_Areas => Grid_Areas ("a b"),
       Align_Self          => Flex_Start,
       Justify_Self        => Justify_End,
@@ -384,7 +385,7 @@ procedure Style_Property_Table_Test is
       declare
          Tracks_Only : Resolved_Style := Base;
       begin
-         Tracks_Only.Grid_Column_Tracks := Contrast.Grid_Column_Tracks;
+         Tracks_Only.Column_Tracks := Contrast.Column_Tracks;
          Assert (Property_Differs (Prop_Grid_Columns, Base, Tracks_Only),
                  "the grid track list travels with grid-template-columns");
          Assert (Layout_Affecting_Diff (Base, Tracks_Only)
@@ -425,7 +426,7 @@ procedure Style_Property_Table_Test is
       declare
          Tracks_Only : Resolved_Style := Base;
       begin
-         Tracks_Only.Grid_Column_Tracks := Contrast.Grid_Column_Tracks;
+         Tracks_Only.Column_Tracks := Contrast.Column_Tracks;
          Assert (Adi.Resolved_Styles.Layout_Affecting_Diff
                    (Base_Handle, Intern (Tracks_Only)),
                  "and so does the grid track list on its own");

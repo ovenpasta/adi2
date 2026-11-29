@@ -709,11 +709,11 @@ procedure Layout_Flex_Grid_Test is
       Container : constant Resolved_Style :=
         (Display            => Grid,
          Grid_Columns       => 3,
-         Grid_Column_Tracks =>
-           (Count  => 3,
+         Column_Tracks =>
+           Tracks_Id ((Count  => 3,
             Names  => Line_Names
               ("1 full-start/2 content-start x/3 content-end/4 full-end x"),
-            Tracks => [others => Fr]),
+            Tracks => [others => Fr])),
          Grid_Rows          => 2,
          Grid_Row_Names     => Line_Names ("1 top/2 mid/3 bottom"),
          others             => <>);
@@ -918,11 +918,11 @@ procedure Layout_Flex_Grid_Test is
          Container : constant Resolved_Style :=
            (Display             => Grid,
             Grid_Columns        => 2,
-            Grid_Column_Tracks  =>
-              (Count  => 2,
+            Column_Tracks  =>
+              Tracks_Id ((Count  => 2,
                Names  => No_Line_Names,
                Tracks => [1 => (Track_Px, 100.0, others => <>),
-                          2 => (Track_Fr, 1.0, others => <>), others => <>]),
+                          2 => (Track_Fr, 1.0, others => <>), others => <>])),
             Grid_Template_Areas => Grid_Areas ("head head/nav main/foot foot"),
             others              => <>);
          Ctx : constant Grid_Layout_Context :=
@@ -1201,10 +1201,10 @@ procedure Layout_Flex_Grid_Test is
          Ctx : constant Grid_Layout_Context :=
            Make_Grid_Context
              ((Grid_Columns => 2,
-               Grid_Column_Tracks =>
-                 (Count => 2, Names => No_Line_Names, Tracks => [1 => (Track_Px, 200.0, others => <>),
+               Column_Tracks =>
+                 Tracks_Id ((Count => 2, Names => No_Line_Names, Tracks => [1 => (Track_Px, 200.0, others => <>),
                                          2 => (Track_Fr, 1.0, others => <>),
-                                         others => <>]),
+                                         others => <>])),
                Grid_Template_Areas => Grid_Areas ("a b c"),
                others => <>),
               (0.0, 0.0, 600.0, 0.0));

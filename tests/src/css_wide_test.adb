@@ -64,7 +64,7 @@ procedure CSS_Wide_Test is
                 and then G.Outline_Style = P.Outline_Style,
               "the outline shorthand's three properties agree");
       Assert (G.Grid_Columns = P.Grid_Columns
-                and then G.Grid_Column_Tracks = P.Grid_Column_Tracks,
+                and then Grid_Column_Tracks (G) = Grid_Column_Tracks (P),
               "the grid column count and track list agree");
       Assert (Get_Padding_Px (G) = Get_Padding_Px (P), "padding agrees");
       Assert (Get_Margin_Px (G) = Get_Margin_Px (P), "margin agrees");
@@ -108,7 +108,7 @@ procedure CSS_Wide_Test is
                 and then R.Current_Colored (CC_Outline)
                 and then R.Outline_Style = Default_Outline_Style,
               "and a shorthand every property it fills");
-      Assert (R.Grid_Column_Tracks.Count = 0,
+      Assert (Grid_Column_Tracks (R).Count = 0,
               "grid-template-columns: initial clears the track list");
       Assert (R.Grid_Columns = Default_Grid_Columns,
               "and takes the count to the property's default");

@@ -1124,6 +1124,13 @@ digits with an optional fraction or a fraction alone (`.5`), and an
 optional exponent (`1e3`). `5.` is no number, and neither is a magnitude
 past a float's range (`1e999`).
 
+Layout takes a length's amount, and the pixels it resolves to, at most
+`Adi.Core.Max_Length_Px` (2²⁵) in magnitude, clamping past it (CSS Values
+4 §4 lets an implementation clamp to the range it supports); so too
+`flex-grow`, `flex-shrink`, an `fr` and a `line-height` number. A
+coordinate or extent handed the renderer as an integer saturates at
+`Adi.Core.Max_Device_Coordinate` ([limits](limits.md)).
+
 `dp`/`dip` lengths follow the active OS display scale and the current app-level UI scale. Font-related length conversion also applies the current text scale. Application code should normally set those user scales via `Adi.Window.Set_UI_Scale` and `Adi.Window.Set_Text_Scale`.
 
 #### `calc()`, `min()`, `max()`, `clamp()`

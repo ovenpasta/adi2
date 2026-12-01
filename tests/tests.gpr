@@ -121,7 +121,8 @@ project Tests is
       "grid_placement_test",
       "grid_lines_test",
       "json_test",
-      "capped_test");
+      "capped_test",
+      "paint_range_test");
    Kind : Test_Kind := external ("TEST_KIND", "styles");
    Platform_Name := external ("ADI_PLATFORM", "linux");
 

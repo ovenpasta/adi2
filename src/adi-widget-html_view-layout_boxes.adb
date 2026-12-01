@@ -106,9 +106,12 @@ package body Adi.Widget.Html_View.Layout_Boxes is
                   Viewport_Width  => Content.Width,
                   Viewport_Height => Content.Height)
             elsif Result.Font_Size.Unit in Px | Dip then
-               Raw * Pixel_Type'Max (0.01, Self.Content_Scale)
+               Clamp_Length
+                 (Raw * Clamp_Length (Pixel_Type'Max (0.01, Self.Content_Scale)))
             else
                Raw));
+      Line_Px : constant Float :=
+        Float (Clamp_Length (Own_Px * Clamp_Length (Get_Active_Text_Scale)));
    begin
       Result.Font_Size := Pix (Float (Own_Px));
 
@@ -121,9 +124,10 @@ package body Adi.Widget.Html_View.Layout_Boxes is
          Result.Line_Height :=
            (Kind   => LH_Length,
             Height =>
-              Pix (Result.Line_Height.Height.Amount
-                   / (if Result.Line_Height.Height.Unit = Pct then 100.0 else 1.0)
-                   * Float (Own_Px * Get_Active_Text_Scale)));
+              Pix (Clamp_Length
+                     (Clamp_Length (Result.Line_Height.Height.Amount)
+                      / (if Result.Line_Height.Height.Unit = Pct then 100.0 else 1.0)
+                      * Line_Px)));
 
       --  So is an expression: its em and % as above, its other lengths
       --  as a line height in them is measured.
@@ -133,8 +137,8 @@ package body Adi.Widget.Html_View.Layout_Boxes is
          declare
             function Part (P : Length_Value) return Float is
               (case P.Unit is
-                  when Em  => P.Amount * Float (Own_Px * Get_Active_Text_Scale),
-                  when Pct => P.Amount / 100.0 * Float (Own_Px * Get_Active_Text_Scale),
+                  when Em  => Clamp_Length (Clamp_Length (P.Amount) * Line_Px),
+                  when Pct => Clamp_Length (Clamp_Length (P.Amount) / 100.0 * Line_Px),
                   when others =>
                     Float (Html_Length_To_Px
                              (P, Self.Content_Scale,
@@ -146,7 +150,8 @@ package body Adi.Widget.Html_View.Layout_Boxes is
          begin
             Result.Line_Height :=
               (Kind   => LH_Length,
-               Height => Pix (Adi.CSS_Calc.Evaluate (Result.Line_Height.Height, Part'Access)));
+               Height => Pix (Clamp_Length
+                                (Adi.CSS_Calc.Evaluate (Result.Line_Height.Height, Part'Access))));
          end;
       end if;
    end Cascade_Font_Size;

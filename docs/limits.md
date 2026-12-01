@@ -7,6 +7,26 @@ holds the authoritative value and comment
 capped by one is an `Adi.Capped` instance, which refuses an append past
 it whole.
 
+## `Adi.Core`
+
+| Constant | Value | Bounds | Past it |
+|----------|-------|--------|---------|
+| `Max_Length_Px` | 2²⁵ | a length's amount and the pixels layout resolves it to, a widget's or a document's; `flex-grow`, `flex-shrink`, an `fr`, a `line-height` number | clamped to it (`Clamp_Length`); not a number, 0 |
+| `Max_Device_Coordinate` | 2²⁹ | a coordinate or extent handed the renderer as an integer (clips, decorations, wrap widths) | saturated (`Device_Round`, `Device_Floor`, `Device_Ceiling`); not a number, 0 |
+
+## `Adi.Widget`
+
+| Constant | Value | Bounds | Past it |
+|----------|-------|--------|---------|
+| `Max_Corner_Segments` | 128 | segments a rounded corner is drawn with, one per two pixels of radius (vertices on the stack) | longer segments |
+
+## `Adi.Shadow`
+
+| Constant | Value | Bounds | Past it |
+|----------|-------|--------|---------|
+| `Max_Blur` | 256 | the blur a box-shadow texture is built for, in device pixels | the texture is built for the blur and radius scaled down to fit, its corners drawn scaled up: the shape kept, at a coarser resolution |
+| `Max_Radius` | 1,024 | the corner radius a box-shadow texture is built for, in device pixels; with `Max_Blur`, a texture of at most 3,588² pixels | as `Max_Blur` |
+
 ## `Adi.HTML_Selectors`
 
 | Constant | Value | Bounds | Past it |

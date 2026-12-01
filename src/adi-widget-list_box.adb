@@ -960,7 +960,7 @@ package body Adi.Widget.List_Box is
          then Get_Scroll_Content_Height (W) / Pixel_Type (Live_Count)
          else Default_Row_Height);
       Page_Rows : constant Integer :=
-        Integer'Max (1, Integer (Float (Content.Height / Pixel_Type'Max (1.0, Avg_Row_H))));
+        Integer'Max (1, Device_Round (Content.Height / Pixel_Type'Max (1.0, Avg_Row_H)));
       Cols : constant Natural := Get_Grid_Cols (W);
    begin
       if Live_Count = 0 then

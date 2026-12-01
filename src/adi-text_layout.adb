@@ -123,7 +123,7 @@ package body Adi.Text_Layout is
       Font_Attrs : constant Adi.Font.Font_Attributes := Make_Font_Attrs (Label_Style);
       Font       : constant TTF_Font_Access := Adi.Font.Get_TTF_Font (Font_Attrs);
       Max_Width  : constant int :=
-        int (Integer (Pixel_Type'Max (0.0, X_From_Row)));
+        int (Device_Round (Pixel_Type'Max (0.0, X_From_Row)));
       C_Text      : chars_ptr;
       Measured_W  : aliased int := 0;
       Measured_L  : aliased size_t := 0;
@@ -172,7 +172,7 @@ package body Adi.Text_Layout is
         Wrap_Enabled (Label_Style) and then Viewport_Width > 1.0;
       Font_Attrs : constant Adi.Font.Font_Attributes := Make_Font_Attrs (Label_Style);
       Font       : constant TTF_Font_Access := Adi.Font.Get_TTF_Font (Font_Attrs);
-      Max_Width  : constant int := int (Integer (Pixel_Type'Max (1.0, Viewport_Width)));
+      Max_Width  : constant int := int (Device_Round (Pixel_Type'Max (1.0, Viewport_Width)));
       C_Text      : chars_ptr;
       Measured_W  : aliased int := 0;
       Measured_L  : aliased size_t := 0;
@@ -349,7 +349,7 @@ package body Adi.Text_Layout is
          return Get_Caret (B);
       end if;
 
-      Row_I := Integer (Float'Floor (Float (Local_Y / Line_Skip))) + 1;
+      Row_I := Device_Floor (Local_Y / Line_Skip) + 1;
       Row_I := Integer'Max
         (1, Integer'Min (Row_I, Integer (Natural (L.Rows.Length))));
       Row_Idx := Positive (Row_I);

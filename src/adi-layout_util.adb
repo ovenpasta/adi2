@@ -132,41 +132,50 @@ package body Adi.Layout_Util is
         (if Viewport_Width > 0.0 then Viewport_Width else Active_Viewport_Width);
       Vh_Size : constant Pixel_Type :=
         (if Viewport_Height > 0.0 then Viewport_Height else Active_Viewport_Height);
+      --  The amount and what it is taken of are clamped, so the product
+      --  stays finite before it is clamped in turn.
+      Amount : constant Float := Clamp_Length (L.Amount);
+
+      function Of_Size (Base : Pixel_Type) return Pixel_Type is
+        (Clamp_Length (Pixel_Type (Amount) * Clamp_Length (Base)));
+
+      function Percent_Of (Base : Pixel_Type) return Pixel_Type is
+        (Clamp_Length (Pixel_Type (Amount / 100.0) * Clamp_Length (Base)));
    begin
       case L.Unit is
          when Px =>
             if Px_Maps_To_Dip_Flag then
-               return Pixel_Type (L.Amount)
-                      * Active_DIP_Scale * Active_UI_Scale;
+               return Of_Size (Active_DIP_Scale * Active_UI_Scale);
             else
-               return Pixel_Type (L.Amount);
+               return Pixel_Type (Amount);
             end if;
          when Pix =>
             --  One renderer pixel, whatever the scales are doing.
-            return Pixel_Type (L.Amount);
+            return Pixel_Type (Amount);
          when Dip =>
-            return Pixel_Type (L.Amount) * Active_DIP_Scale * Active_UI_Scale;
+            return Of_Size (Active_DIP_Scale * Active_UI_Scale);
          when Em =>
-            return Pixel_Type (L.Amount * Float (Font_Size));
+            return Of_Size (Font_Size);
          when Root_Em =>
-            return Pixel_Type (L.Amount * Float (Root_Size));
+            return Of_Size (Root_Size);
          when Pct =>
-            return Pixel_Type (L.Amount / 100.0 * Float (Container_Size));
+            return Percent_Of (Container_Size);
          when Vw =>
-            return Pixel_Type (L.Amount / 100.0 * Float (Vw_Size));
+            return Percent_Of (Vw_Size);
          when Vh =>
-            return Pixel_Type (L.Amount / 100.0 * Float (Vh_Size));
+            return Percent_Of (Vh_Size);
          when Vmin =>
-            return Pixel_Type (L.Amount / 100.0 * Float (Pixel_Type'Min (Vw_Size, Vh_Size)));
+            return Percent_Of (Pixel_Type'Min (Vw_Size, Vh_Size));
          when Vmax =>
-            return Pixel_Type (L.Amount / 100.0 * Float (Pixel_Type'Max (Vw_Size, Vh_Size)));
+            return Percent_Of (Pixel_Type'Max (Vw_Size, Vh_Size));
          when Calc =>
             declare
                function Part (P : Length_Value) return Float is
                  (Float (Length_To_Px (P, Container_Size, Font_Size, Root_Font_Size,
                                        Viewport_Width, Viewport_Height)));
             begin
-               return Pixel_Type (Adi.CSS_Calc.Evaluate (L, Part'Access));
+               return Clamp_Length
+                 (Pixel_Type (Adi.CSS_Calc.Evaluate (L, Part'Access)));
             end;
       end case;
    end Length_To_Px;
@@ -661,7 +670,7 @@ package body Adi.Layout_Util is
       --  Built where it is returned, off the stack.
       return Result : Pixel_Array (Items'Range) do
       for I in Items'Range loop
-         Total_Grow := Total_Grow + Items (I).Flex_Grow;
+         Total_Grow := Total_Grow + Clamp_Length (Items (I).Flex_Grow);
          Total_Min := Total_Min + Items (I).Min_Size;
       end loop;
 
@@ -670,10 +679,10 @@ package body Adi.Layout_Util is
             Remaining : constant Pixel_Type := Space - Total_Min;
          begin
             for I in Items'Range loop
-               if Items (I).Flex_Grow > 0.0 then
+               if Clamp_Length (Items (I).Flex_Grow) > 0.0 then
                   declare
                      Extra : constant Pixel_Type := Pixel_Type (
-                        Float (Remaining) * Items (I).Flex_Grow / Total_Grow);
+                        Float (Remaining) * Clamp_Length (Items (I).Flex_Grow) / Total_Grow);
                   begin
                      Result (I) := Items (I).Min_Size + Extra;
                   end;
@@ -833,8 +842,8 @@ package body Adi.Layout_Util is
       Is_Row : constant Boolean := Is_Row_Direction (Direction);
       Info   : Flex_Child_Info;
    begin
-      Info.Flex_Grow   := Float (Style.Flex_Grow);
-      Info.Flex_Shrink := Float (Style.Flex_Shrink);
+      Info.Flex_Grow   := Clamp_Length (Float (Style.Flex_Grow));
+      Info.Flex_Shrink := Clamp_Length (Float (Style.Flex_Shrink));
       Info.Flex_Basis  := Sizes.Base;
       --  Auto and content both derive the basis from the item, so only a
       --  declared one is definite.
@@ -1750,7 +1759,7 @@ package body Adi.Layout_Util is
                      if Tracks (C).Kind /= Track_Fr then
                         Fixed_Total := Fixed_Total + Col_Widths (C);
                      else
-                        Total_Fr := Total_Fr + Tracks (C).Value;
+                        Total_Fr := Total_Fr + Clamp_Length (Tracks (C).Value);
                      end if;
                   end loop;
                   if Total_Fr > 0.0 then
@@ -1763,7 +1772,7 @@ package body Adi.Layout_Util is
                   for C in 1 .. Cols loop
                      if Tracks (C).Kind = Track_Fr then
                         Col_Widths (C) :=
-                          Pixel_Type (Tracks (C).Value) * Fr_Px;
+                          Pixel_Type (Clamp_Length (Tracks (C).Value)) * Fr_Px;
                      end if;
                   end loop;
                end;
@@ -1979,7 +1988,7 @@ package body Adi.Layout_Util is
                            if Frozen (C) then
                               Pool := Pool - Col_Widths (C);
                            else
-                              Weight := Weight + Tracks (C).Value;
+                              Weight := Weight + Clamp_Length (Tracks (C).Value);
                            end if;
                         end if;
                      end loop;
@@ -1999,7 +2008,7 @@ package body Adi.Layout_Util is
                         then
                            declare
                               Share : constant Pixel_Type :=
-                                Pixel_Type (Tracks (C).Value) * Fr_Px;
+                                Pixel_Type (Clamp_Length (Tracks (C).Value)) * Fr_Px;
                            begin
                               if Share < Col_Floors (C) then
                                  Col_Widths (C) := Col_Floors (C);

@@ -29,6 +29,16 @@ package Adi.Widget is
    pragma Elaborate_Body;
 
    ---------------------------------------------------------------------------
+   --  Limits
+   ---------------------------------------------------------------------------
+
+   --  Segments a rounded corner is drawn with, one per two pixels of its
+   --  radius: past it, the segments grow longer (at 128, a corner of
+   --  radius 5,000 strays under a tenth of a pixel). The vertices are on
+   --  the stack.
+   Max_Corner_Segments : constant := 128;
+
+   ---------------------------------------------------------------------------
    --  Forward Declarations and Access Types
    ---------------------------------------------------------------------------
 
@@ -801,7 +811,8 @@ package Adi.Widget is
       Geom  : Rectangle) return Shadow_Geometry;
 
    --  How far an outline reaches outside the border box. Raw amounts,
-   --  because that is what the renderer draws: putting them through
+   --  clamped as lengths are (Clamp_Length), because that is what the
+   --  renderer draws: putting them through
    --  Length_To_Px here would make culling disagree with painting
    --  wherever a scale is not 1.
    function Outline_Expansion

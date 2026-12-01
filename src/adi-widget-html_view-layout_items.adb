@@ -16,7 +16,7 @@ package body Adi.Widget.Html_View.Layout_Items is
    --  The link an item's content is in: its holder's, else Link.
    function Held_Link_Of (Src : Item_Source; Link : String) return String;
 
-   function Sixty_Fourths (P : Pixel_Type) return Long_Integer;
+   function Sixty_Fourths (P : Pixel_Type) return Interfaces.Integer_64;
 
    function First_Node (C : Layout_Context; Parent : Node; Src : Item_Source) return Positive
      with No_Inline;
@@ -305,8 +305,20 @@ package body Adi.Widget.Html_View.Layout_Items is
    function Held_Link_Of (Src : Item_Source; Link : String) return String is
      (if Length (Src.Held_Link) > 0 then To_String (Src.Held_Link) else Link);
 
-   function Sixty_Fourths (P : Pixel_Type) return Long_Integer is
-     (Long_Integer (Long_Float'Rounding (Long_Float (P) * 64.0)));
+   --  Saturated past any width layout makes; not a number, 0.
+   function Sixty_Fourths (P : Pixel_Type) return Interfaces.Integer_64 is
+      Bound : constant Long_Float := 2.0 ** 60;
+      V     : constant Long_Float := Long_Float (P) * 64.0;
+   begin
+      if V >= -Bound and then V <= Bound then
+         return Interfaces.Integer_64 (Long_Float'Rounding (V));
+      elsif V > Bound then
+         return Interfaces.Integer_64 (Bound);
+      elsif V < -Bound then
+         return -Interfaces.Integer_64 (Bound);
+      end if;
+      return 0;
+   end Sixty_Fourths;
 
    function First_Node (C : Layout_Context; Parent : Node; Src : Item_Source) return Positive is
      (if Src.Element > 0 then Src.Element

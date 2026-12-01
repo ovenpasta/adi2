@@ -539,10 +539,12 @@ private
    type Trial_Key is record
       Node        : Positive;
       Sizing      : Sizing_Mode;
-      Width       : Long_Integer;
-      Base        : Long_Integer;
+      Width       : Interfaces.Integer_64;
+      Base        : Interfaces.Integer_64;
       Captionless : Natural;
    end record;
+
+   use type Interfaces.Integer_64;
 
    function "<" (L, R : Trial_Key) return Boolean is
      (if L.Node /= R.Node then L.Node < R.Node

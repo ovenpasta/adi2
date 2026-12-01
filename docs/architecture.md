@@ -466,6 +466,8 @@ opened later and landing on the recycled address reads a stale line skip.
    - Text positions snapped to integer pixels
    - Font hinting: `TTF_HINTING_LIGHT_SUBPIXEL`
    - `underline`/`line-through`/`overline` are drawn by `Adi.Widget` rather than SDL_ttf's renderer text engine, which fills them white; the upstream patch is under `deps/issues/`
+   - Coordinates and extents handed the renderer as integers saturate at `Adi.Core.Max_Device_Coordinate` (`Device_Round`, `Device_Floor`, `Device_Ceiling`)
+   - Box shadows draw a cached texture as a nine-grid, piece by piece: along an axis where a piece is more than twice the visible area it is cut to it first, the destination alone where the texture is uniform and on whole texels where it is scaled (SDL's software renderer scales a texture crossing the viewport's edge through a surface the size of its whole destination, and truncates a fractional source); past `Adi.Shadow.Max_Blur` or `Max_Radius` the texture is built scaled down and its corners drawn scaled up
 
 Render scheduling note: relayout runs only when layout/geometry is dirty (`Mark_Dirty`); pure visual updates (state changes, scroll-offset, visual-only animations) use `Mark_Render_Dirty` for repaint without forcing full tree relayout.
 

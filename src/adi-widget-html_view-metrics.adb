@@ -32,12 +32,13 @@ package body Adi.Widget.Html_View.Metrics is
         (Float (Html_Root_Font_Size_Px (P, Scale, Viewport_Width, Viewport_Height)));
    begin
       if Root_Font.Unit = Calc then
-         return Pixel_Type (Adi.CSS_Calc.Evaluate (Root_Font, Part'Access));
+         return Clamp_Length
+           (Pixel_Type (Adi.CSS_Calc.Evaluate (Root_Font, Part'Access)));
       end if;
       --  Resolved against the default size, which carries no content
       --  scale, so em, rem and % take it here along with px and dip.
       if Root_Font.Unit not in Vw | Vh | Vmin | Vmax | Pix then
-         return Base * Pixel_Type'Max (0.01, Scale);
+         return Clamp_Length (Base * Clamp_Length (Pixel_Type'Max (0.01, Scale)));
       end if;
 
       return Base;
@@ -59,7 +60,7 @@ package body Adi.Widget.Html_View.Metrics is
                    Viewport_Width, Viewport_Height)));
    begin
       if L.Unit = Calc then
-         return Pixel_Type (Adi.CSS_Calc.Evaluate (L, Part'Access));
+         return Clamp_Length (Pixel_Type (Adi.CSS_Calc.Evaluate (L, Part'Access)));
       elsif L.Unit in Px | Dip | Pix and then L.Amount = 0.0 then
          --  What the positive scales below leave of a zero, its sign kept.
          return Pixel_Type (L.Amount);
@@ -76,7 +77,7 @@ package body Adi.Widget.Html_View.Metrics is
               Viewport_Height => Viewport_Height);
       begin
          if L.Unit in Px | Dip then
-            return Base * Pixel_Type'Max (0.01, Scale);
+            return Clamp_Length (Base * Clamp_Length (Pixel_Type'Max (0.01, Scale)));
          end if;
          return Base;
       end;
@@ -186,7 +187,9 @@ package body Adi.Widget.Html_View.Metrics is
          when LH_Normal =>
             Result := Natural_Line;
          when LH_Number =>
-            Result := Pixel_Type'Max (1.0, Font_Px * Pixel_Type (Style.Line_Height.Multiplier));
+            Result := Pixel_Type'Max
+              (1.0, Clamp_Length (Clamp_Length (Font_Px)
+                                  * Pixel_Type (Clamp_Length (Style.Line_Height.Multiplier))));
          when LH_Length =>
             Result := Pixel_Type'Max
               (1.0,

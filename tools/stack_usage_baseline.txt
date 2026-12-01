@@ -1905,12 +1905,12 @@ adi-layout_util:adi-layout_util.adb:Clamp_Main	64	static	own
 adi-layout_util:adi-layout_util.adb:Cnv	48	static	own
 adi-layout_util:adi-layout_util.adb:Compute_Flex_Layout	720	static	own
 adi-layout_util:adi-layout_util.adb:Compute_Grid_Layout#1	112	static	own
-adi-layout_util:adi-layout_util.adb:Compute_Grid_Layout#2	1888	dynamic,bounded	own
+adi-layout_util:adi-layout_util.adb:Compute_Grid_Layout#2	1904	dynamic,bounded	own
 adi-layout_util:adi-layout_util.adb:Content_Box#1	64	static	own
 adi-layout_util:adi-layout_util.adb:Content_Box#2	80	static	own
 adi-layout_util:adi-layout_util.adb:Definite	176	dynamic,bounded	own
 adi-layout_util:adi-layout_util.adb:Definite_Track_Px	64	static	own
-adi-layout_util:adi-layout_util.adb:Distribute_Flex	192	static	own
+adi-layout_util:adi-layout_util.adb:Distribute_Flex	208	static	own
 adi-layout_util:adi-layout_util.adb:Distribute_Main_Sizes	880	static	own
 adi-layout_util:adi-layout_util.adb:Expand	80	static	own
 adi-layout_util:adi-layout_util.adb:Fit_Track_Limit_Px	64	static	own
@@ -1946,7 +1946,7 @@ adi-layout_util:adi-layout_util.adb:Is_Row_Direction	16	static	own
 adi-layout_util:adi-layout_util.adb:Justify_Line	288	static	own
 adi-layout_util:adi-layout_util.adb:Layout_Icon_Text	240	static	own
 adi-layout_util:adi-layout_util.adb:Layout_Util	16	static	own
-adi-layout_util:adi-layout_util.adb:Length_To_Px	256	static	own
+adi-layout_util:adi-layout_util.adb:Length_To_Px	448	static	own
 adi-layout_util:adi-layout_util.adb:Lines_Named	496	static	own
 adi-layout_util:adi-layout_util.adb:Main_Axis_Overflow	32	static	own
 adi-layout_util:adi-layout_util.adb:Make_Flex_Child_Info	240	static	own
@@ -2131,7 +2131,7 @@ adi-widget-html_view-layout_blocks:adi-widget-html_view-layout_blocks.adb:Proces
 adi-widget-html_view-layout_blocks:adi-widget-html_view-layout_blocks.adb:Size_Own_Box	288	static	own
 adi-widget-html_view-layout_boxes:adi-widget-html_view-layout_boxes.adb:Across	48	static	own
 adi-widget-html_view-layout_boxes:adi-widget-html_view-layout_boxes.adb:Block_Width	48	static	own
-adi-widget-html_view-layout_boxes:adi-widget-html_view-layout_boxes.adb:Cascade_Font_Size	160	static	own
+adi-widget-html_view-layout_boxes:adi-widget-html_view-layout_boxes.adb:Cascade_Font_Size	208	static	own
 adi-widget-html_view-layout_boxes:adi-widget-html_view-layout_boxes.adb:Declared_Px	80	static	own
 adi-widget-html_view-layout_boxes:adi-widget-html_view-layout_boxes.adb:Down	48	static	own
 adi-widget-html_view-layout_boxes:adi-widget-html_view-layout_boxes.adb:Element_Style	928	static	own
@@ -2205,7 +2205,7 @@ adi-widget-html_view-layout_items:adi-widget-html_view-layout_items.adb:Open_Tri
 adi-widget-html_view-layout_items:adi-widget-html_view-layout_items.adb:Pick_Baselines	176	static	own
 adi-widget-html_view-layout_items:adi-widget-html_view-layout_items.adb:Place_Items	400	dynamic,bounded	own
 adi-widget-html_view-layout_items:adi-widget-html_view-layout_items.adb:Saved_Flow	320	static	own
-adi-widget-html_view-layout_items:adi-widget-html_view-layout_items.adb:Sixty_Fourths	64	static	own
+adi-widget-html_view-layout_items:adi-widget-html_view-layout_items.adb:Sixty_Fourths	48	static	own
 adi-widget-html_view-layout_items:adi-widget-html_view-layout_items.adb:Start_Pick	320	static	own
 adi-widget-html_view-layout_items:adi-widget-html_view-layout_items.adb:Stood_In	256	static	own
 adi-widget-html_view-layout_items:adi-widget-html_view-layout_items.adb:Tag_Of	112	static	own
@@ -2470,9 +2470,9 @@ adi-widget-html_view-markup:adi-widget-html_view-markup.adb:Utf_8	32	static	own
 adi-widget-html_view-metrics:adi-widget-html_view-metrics.adb:Ascent_In	80	static	own
 adi-widget-html_view-metrics:adi-widget-html_view-metrics.adb:Default_Font_Px	48	static	own
 adi-widget-html_view-metrics:adi-widget-html_view-metrics.adb:Html_Font_Size_To_Px	80	static	own
-adi-widget-html_view-metrics:adi-widget-html_view-metrics.adb:Html_Length_To_Px	128	static	own
-adi-widget-html_view-metrics:adi-widget-html_view-metrics.adb:Html_Root_Font_Size_Px	96	static	own
-adi-widget-html_view-metrics:adi-widget-html_view-metrics.adb:Line_Height_In	128	static	own
+adi-widget-html_view-metrics:adi-widget-html_view-metrics.adb:Html_Length_To_Px	160	static	own
+adi-widget-html_view-metrics:adi-widget-html_view-metrics.adb:Html_Root_Font_Size_Px	128	static	own
+adi-widget-html_view-metrics:adi-widget-html_view-metrics.adb:Line_Height_In	160	static	own
 adi-widget-html_view-metrics:adi-widget-html_view-metrics.adb:Line_Key_Of	48	static	own
 adi-widget-html_view-metrics:adi-widget-html_view-metrics.adb:Measure_Line	208	dynamic,bounded	own
 adi-widget-html_view-metrics:adi-widget-html_view-metrics.adb:Measure_Line_Height	192	dynamic,bounded	own

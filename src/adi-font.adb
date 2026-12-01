@@ -2558,7 +2558,8 @@ package body Adi.Font is
             return Pixel_Type'Max (1.0, Natural_Skip);
          when LH_Number =>
             return Pixel_Type'Max
-              (1.0, Font_Size_Px * Pixel_Type (Line_Height.Multiplier));
+              (1.0, Clamp_Length (Clamp_Length (Font_Size_Px)
+                                  * Pixel_Type (Clamp_Length (Line_Height.Multiplier))));
          when LH_Length =>
             return Pixel_Type'Max
               (1.0,

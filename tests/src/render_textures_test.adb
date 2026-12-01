@@ -554,6 +554,34 @@ procedure Render_Textures_Test is
       Adi.Render.Destroy (Ctx);
    end Test_Huge_Radius_Is_Clamped;
 
+   --  A radius past Adi.Shadow.Max_Radius keeps the shadow's shape: the
+   --  texture is built for the blur and radius scaled down to fit, and
+   --  drawn scaled up.
+   procedure Test_Large_Radius_Is_Scaled is
+      Ctx   : Adi.Render.Render_Context;
+      B     : constant Adi.Widget.Box.Box_Handle :=
+        Adi.Widget.Box.Create_Handle (0.0, 0.0, 4096.0, 4096.0);
+      Rules : Style_Rules;
+   begin
+      Section ("a radius past the texture's cap is drawn scaled");
+      Adi.Render.Create (Ctx, Renderer);
+      Rules.Background_Color := Set_Bg (RGBA (255, 255, 255, 1.0));
+      Rules.Border_Radius := Set (Radius (Px (2048.0)));
+      Rules.Box_Shadow := Set (Shadow (Offset_X => Px (0.0), Offset_Y => Px (0.0),
+                                       Blur => Px (8.0), Spread => Px (0.0),
+                                       Color => RGBA (0, 0, 0, 0.6)));
+      Set_Part_Style (Adi.Widget.Box.To_Widget_Handle (B), Main_Part,
+                      From (Rules).Build);
+      Draw_Once (Ctx, B);
+      Assert (Adi.Render.Is_Valid_Texture
+                (Ctx, Adi.Render.Find_Texture
+                        (Ctx, Shape_Key (4, Adi.Shadow.Max_Radius))),
+              "A 4096px circle's shadow should be built for radius"
+              & " Max_Radius and blur 4, half its own");
+      Drop (B);
+      Adi.Render.Destroy (Ctx);
+   end Test_Large_Radius_Is_Scaled;
+
    procedure Test_Distinct_Shapes_Are_Distinct_Entries is
       Ctx : Adi.Render.Render_Context;
       A, B, C : Adi.Widget.Box.Box_Handle;
@@ -663,6 +691,7 @@ begin
    Test_Image_Destroyed_Between_Build_And_Draw;
    Test_Shadow_Is_Cached_And_Charged;
    Test_Huge_Radius_Is_Clamped;
+   Test_Large_Radius_Is_Scaled;
    Test_Distinct_Shapes_Are_Distinct_Entries;
    Test_Budget_Retains_Idle_Shadows;
 

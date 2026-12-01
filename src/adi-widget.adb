@@ -636,6 +636,159 @@ package body Adi.Widget is
    --  Render_Box_Shadow
    ---------------------------------------------------------------------------
 
+   ---------------------------------------------------------------------------
+   --  Render_Nine_Grid
+   ---------------------------------------------------------------------------
+
+   --  SDL_RenderTexture9Grid's nine pieces of a Tex_W by Tex_H texture,
+   --  in its order and sizes, each drawn by Render_Piece. Along an axis
+   --  where a piece is more than twice the visible area (the clip, else
+   --  the viewport) it is cut to it first: SDL's software renderer
+   --  scales a texture crossing the viewport's edge through a surface the
+   --  size of its whole destination. Along the axis an edge or the centre
+   --  is stretched, the texture is uniform, so only the destination is
+   --  cut; along a scaled axis the cut falls on whole texels, as that
+   --  renderer truncates a fractional source, unless one texel alone
+   --  spans more than twice the visible area. Corner sizes in the
+   --  destination are at most half of it, so corners never overlap.
+   procedure Render_Nine_Grid
+     (Renderer                 : SDL_Renderer_Ptr;
+      Texture                  : SDL_Texture_Ptr;
+      Tex_W, Tex_H             : Float;
+      Left, Right, Top, Bottom : Float;
+      Scale                    : Float;
+      Dst                      : SDL_FRect)
+   is
+      Viewport : aliased Adi.SDL.SDL_Rect := (0, 0, 0, 0);
+      Clip     : aliased Adi.SDL.SDL_Rect := (0, 0, 0, 0);
+      VX1, VY1, VX2, VY2 : Float := 0.0;
+      Known : Boolean;
+
+      --  One axis of a piece, its source S0, SW and destination D0, DW,
+      --  against the visible V0 .. V1; Empty when nothing of it shows.
+      procedure Cut
+        (S0, SW, D0, DW : in out Float;
+         V0, V1         : Float;
+         Uniform        : Boolean;
+         Empty          : out Boolean)
+      is
+         I0 : constant Float := Float'Max (D0, V0);
+         I1 : constant Float := Float'Min (D0 + DW, V1);
+      begin
+         Empty := False;
+         if DW <= 2.0 * (V1 - V0) then
+            return;
+         elsif I1 <= I0 then
+            Empty := True;
+            return;
+         end if;
+         if Uniform then
+            D0 := I0;
+            DW := I1 - I0;
+            return;
+         end if;
+         declare
+            K  : constant Float := SW / DW;
+            T0 : constant Float := S0 + (I0 - D0) * K;
+            T1 : constant Float := S0 + (I1 - D0) * K;
+            A  : constant Float := Float'Max (S0, Float'Floor (T0));
+            B  : constant Float := Float'Min (S0 + SW, Float'Ceiling (T1));
+         begin
+            if (B - A) / K <= 2.0 * (V1 - V0) then
+               D0 := D0 + (A - S0) / K;
+               DW := (B - A) / K;
+               S0 := A;
+               SW := B - A;
+            else
+               D0 := I0;
+               DW := I1 - I0;
+               S0 := T0;
+               SW := T1 - T0;
+            end if;
+         end;
+      end Cut;
+
+      procedure Render_Piece
+        (Src_X, Src_Y, Src_W, Src_H : Float;
+         Dst_X, Dst_Y, Dst_W, Dst_H : Float;
+         Uniform_X, Uniform_Y       : Boolean)
+      is
+         SX : Float := Src_X;
+         SY : Float := Src_Y;
+         SW : Float := Src_W;
+         SH : Float := Src_H;
+         DX : Float := Dst_X;
+         DY : Float := Dst_Y;
+         DW : Float := Dst_W;
+         DH : Float := Dst_H;
+         Empty  : Boolean := False;
+         Unused : Adi.SDL.C_bool;
+      begin
+         if SW <= 0.0 or else SH <= 0.0 or else DW <= 0.0 or else DH <= 0.0 then
+            return;
+         end if;
+         if Known then
+            Cut (SX, SW, DX, DW, VX1, VX2, Uniform_X, Empty);
+            if Empty then
+               return;
+            end if;
+            Cut (SY, SH, DY, DH, VY1, VY2, Uniform_Y, Empty);
+            if Empty then
+               return;
+            end if;
+         end if;
+         declare
+            S : aliased constant SDL_FRect := (SX, SY, SW, SH);
+            D : aliased constant SDL_FRect := (DX, DY, DW, DH);
+         begin
+            Unused := SDL_RenderTexture (Renderer, Texture, S'Access, D'Access);
+         end;
+      end Render_Piece;
+
+      Half_W : constant Float := Float'Floor (Dst.w / 2.0);
+      Half_H : constant Float := Float'Floor (Dst.h / 2.0);
+      DL : constant Float := Float'Min (Half_W, Float'Ceiling (Left * Scale));
+      DR : constant Float := Float'Min (Half_W, Float'Ceiling (Right * Scale));
+      DT : constant Float := Float'Min (Half_H, Float'Ceiling (Top * Scale));
+      DB : constant Float := Float'Min (Half_H, Float'Ceiling (Bottom * Scale));
+      MW : constant Float := Tex_W - Left - Right;
+      MH : constant Float := Tex_H - Top - Bottom;
+      DW : constant Float := Dst.w - DL - DR;
+      DH : constant Float := Dst.h - DT - DB;
+   begin
+      Known := Boolean (SDL_GetRenderViewport (Renderer, Viewport'Access))
+        and then Viewport.w > 0 and then Viewport.h > 0;
+      if Known then
+         VX2 := Float (Viewport.w);
+         VY2 := Float (Viewport.h);
+         if Boolean (SDL_RenderClipEnabled (Renderer))
+           and then Boolean (SDL_GetRenderClipRect (Renderer, Clip'Access))
+         then
+            VX1 := Float'Max (VX1, Float (Clip.x));
+            VY1 := Float'Max (VY1, Float (Clip.y));
+            VX2 := Float'Min (VX2, Float (Clip.x) + Float (Clip.w));
+            VY2 := Float'Min (VY2, Float (Clip.y) + Float (Clip.h));
+         end if;
+         Known := VX2 > VX1 and then VY2 > VY1;
+      end if;
+
+      --  Centre, corners, then left, right, top and bottom edges.
+      Render_Piece (Left, Top, MW, MH, Dst.x + DL, Dst.y + DT, DW, DH, True, True);
+      Render_Piece (0.0, 0.0, Left, Top, Dst.x, Dst.y, DL, DT, False, False);
+      Render_Piece (Tex_W - Right, 0.0, Right, Top, Dst.x + Dst.w - DR, Dst.y, DR, DT,
+                    False, False);
+      Render_Piece (Tex_W - Right, Tex_H - Bottom, Right, Bottom,
+                    Dst.x + Dst.w - DR, Dst.y + Dst.h - DB, DR, DB, False, False);
+      Render_Piece (0.0, Tex_H - Bottom, Left, Bottom, Dst.x, Dst.y + Dst.h - DB, DL, DB,
+                    False, False);
+      Render_Piece (0.0, Top, Left, MH, Dst.x, Dst.y + DT, DL, DH, False, True);
+      Render_Piece (Tex_W - Right, Top, Right, MH, Dst.x + Dst.w - DR, Dst.y + DT, DR, DH,
+                    False, True);
+      Render_Piece (Left, 0.0, MW, Top, Dst.x + DL, Dst.y, DW, DT, True, False);
+      Render_Piece (Left, Tex_H - Bottom, MW, Bottom, Dst.x + DL, Dst.y + Dst.h - DB, DW, DB,
+                    True, False);
+   end Render_Nine_Grid;
+
    procedure Render_Box_Shadow
       (Ctx   : in out Render_Context;
        Geom  : Rectangle;
@@ -647,7 +800,6 @@ package body Adi.Widget is
       --  Resolved once, shared with whatever decides this is worth
       --  drawing at all.
       Sh : constant Shadow_Geometry := Resolve_Shadow_Geometry (Style, Geom);
-      Blur_Px   : constant Natural := Sh.Blur;
 
       --  Get corner radius from style — Resolve_Border_Radius_Px honours
       --  px ↔ dp mapping and DIP scaling per Length_To_Px (the plain
@@ -669,9 +821,23 @@ package body Adi.Widget is
       --  Clamped to the box before converting, as the panel's radii are:
       --  a radius may be as large as a float (Tailwind's rounded-full is
       --  3.40282e38px) or infinite once scaled, and NaN reads as none.
+      Full_Rad : constant Natural :=
+         Natural'Max (0, Device_Round (Float'Min (Max_Rad, Max_Geom_Rad)));
+
+      --  Past Adi.Shadow's caps the texture is built for the blur and
+      --  radius divided by this, and its corners drawn this much larger:
+      --  the shadow keeps its shape, at a coarser resolution.
+      Grid_Scale : constant Float :=
+        Float'Max
+          (1.0,
+           Float'Max (Float (Sh.Blur) / Float (Adi.Shadow.Max_Blur),
+                      Float (Full_Rad) / Float (Adi.Shadow.Max_Radius)));
+      Blur_Px : constant Natural :=
+        Natural'Min (Adi.Shadow.Max_Blur,
+                     Natural'Max (0, Device_Round (Float (Sh.Blur) / Grid_Scale)));
       Effective_Rad : constant Natural :=
-         (if Max_Rad >= 0.0 then Natural (Float'Min (Max_Rad, Max_Geom_Rad))
-          else 0);
+        Natural'Min (Adi.Shadow.Max_Radius,
+                     Natural'Max (0, Device_Round (Float (Full_Rad) / Grid_Scale)));
 
       SR, SG, SB, SA : Uint8;
 
@@ -717,16 +883,16 @@ package body Adi.Widget is
          Unused := SDL_SetTextureColorMod (Texture, SR, SG, SB);
          Unused := SDL_SetTextureAlphaMod (Texture, SA);
 
-         Unused := SDL_RenderTexture9Grid
-            (Renderer      => Renderer,
-             Texture       => Texture,
-             Srcrect       => null,
-             Left_Width    => Grid_Left,
-             Right_Width   => Grid_Right,
-             Top_Height    => Grid_Top,
-             Bottom_Height => Grid_Bottom,
-             Scale         => 1.0,
-             Dstrect       => Dst'Access);
+         Render_Nine_Grid
+           (Renderer, Texture,
+            Tex_W  => Float (Shadow_Geom.Tex_Size),
+            Tex_H  => Float (Shadow_Geom.Tex_Size),
+            Left   => Grid_Left,
+            Right  => Grid_Right,
+            Top    => Grid_Top,
+            Bottom => Grid_Bottom,
+            Scale  => Grid_Scale,
+            Dst    => Dst);
       end Draw;
 
    begin
@@ -748,9 +914,9 @@ package body Adi.Widget is
       --  Slice where the blur has developed, but never so wide that the
       --  two sides meet: SDL would draw the shared line from both quads
       --  and blend it twice, leaving a dark seam across the shadow.
-      Grid_Left := Adi.Shadow.Slice_Border (Shadow_Geom, Dst.w);
+      Grid_Left := Adi.Shadow.Slice_Border (Shadow_Geom, Dst.w / Grid_Scale);
       Grid_Right := Grid_Left;
-      Grid_Top := Adi.Shadow.Slice_Border (Shadow_Geom, Dst.h);
+      Grid_Top := Adi.Shadow.Slice_Border (Shadow_Geom, Dst.h / Grid_Scale);
       Grid_Bottom := Grid_Top;
 
       Handle := Find_Texture (Ctx, Key);
@@ -2461,8 +2627,8 @@ package body Adi.Widget is
       Prev_Y1 : Integer := 0;
       Prev_X2 : Integer := 0;
       Prev_Y2 : Integer := 0;
-      Fallback_Min : constant Integer := -1_000_000_000;
-      Fallback_Max : constant Integer := 1_000_000_000;
+      Fallback_Min : constant Integer := -Max_Device_Coordinate;
+      Fallback_Max : constant Integer := Max_Device_Coordinate;
    begin
       if not Has_Visible_Area (Content) or else (not Clip_X and then not Clip_Y) then
          return False;
@@ -2491,25 +2657,27 @@ package body Adi.Widget is
 
       X1 :=
         (if Clip_X
-         then Integer (Float'Floor (Float (Content.X)))
+         then Device_Floor (Content.X)
          elsif Prev_Saved
          then Prev_X1
          else Integer (Viewport.x));
       Y1 :=
         (if Clip_Y
-         then Integer (Float'Floor (Float (Content.Y)))
+         then Device_Floor (Content.Y)
          elsif Prev_Saved
          then Prev_Y1
          else Integer (Viewport.y));
       X2 :=
         (if Clip_X
-         then X1 + Integer (Float'Ceiling (Float (Content.Width)))
+         then Device_Round (Float'Floor (Float (Content.X))
+                            + Float'Ceiling (Float (Content.Width)))
          elsif Prev_Saved
          then Prev_X2
          else Integer (Viewport.x) + Integer (Viewport.w));
       Y2 :=
         (if Clip_Y
-         then Y1 + Integer (Float'Ceiling (Float (Content.Height)))
+         then Device_Round (Float'Floor (Float (Content.Y))
+                            + Float'Ceiling (Float (Content.Height)))
          elsif Prev_Saved
          then Prev_Y2
          else Integer (Viewport.y) + Integer (Viewport.h));
@@ -4089,16 +4257,17 @@ package body Adi.Widget is
    end Clamp_Corner_Radii_To_Max;
 
    function Safe_Floor_To_Natural (V : Float) return Natural is
-   begin
-      --  Bounded above too: a radius may be infinite, and NaN reads as 0.
-      return (if V >= 0.0
-              then Natural (Float'Floor (Float'Min (V, 2.0 ** 30)))
-              else 0);
-   end Safe_Floor_To_Natural;
+     (Natural'Max (0, Device_Floor (V)));
+
+   --  An outline's width or offset in pixels, as its amount reads.
+   function Outline_Px (L : Length_Value) return Float is
+     (Clamp_Length (Adi.CSS_Calc.Plain_Amount (L)));
 
    function Segments_For_Radius (Radius : Float) return Positive is
    begin
-      return Positive'Max (8, Safe_Floor_To_Natural (Radius * 0.5) + 1);
+      return Positive'Min
+        (Max_Corner_Segments,
+         Positive'Max (8, Safe_Floor_To_Natural (Radius * 0.5) + 1));
    end Segments_For_Radius;
 
    procedure Render_Rounded_Rect
@@ -5980,11 +6149,11 @@ package body Adi.Widget is
       --  fill naturally covers the outline's inner aliased edge — same
       --  layering principle that makes border inner-edge AA work.
       if Style.Outline_Style /= Outline_None
-        and then Adi.CSS_Calc.Plain_Amount (Style.Outline_Width) > 0.0
+        and then Outline_Px (Style.Outline_Width) > 0.0
       then
          declare
-            OW : constant Float := Adi.CSS_Calc.Plain_Amount (Style.Outline_Width);
-            OO : constant Float := Adi.CSS_Calc.Plain_Amount (Style.Outline_Offset);
+            OW : constant Float := Outline_Px (Style.Outline_Width);
+            OO : constant Float := Outline_Px (Style.Outline_Offset);
             Expand : constant Float := Float (Outline_Expansion (Style));
             Outline_Outer : aliased constant SDL_FRect :=
               (x => Rect.x - Expand,
@@ -6580,7 +6749,7 @@ package body Adi.Widget is
       if It.Wrap_Text and then Is_Visible_Px (Geom.Width) then
          Success := TTF_SetTextWrapWidth
            (Text_Obj,
-            int (Effective_Wrap_Width (Font_Attrs, Content, Geom.Width)));
+            int (Device_Round (Effective_Wrap_Width (Font_Attrs, Content, Geom.Width))));
       else
          Success := TTF_SetTextWrapWidth (Text_Obj, 0);
       end if;
@@ -6651,10 +6820,10 @@ package body Adi.Widget is
             --  clamp again for final target placement to avoid scroll jitter.
             Deco_Offset_Y := Pixel_Type (Float'Floor (Float (Deco_Y_Raw)));
             Deco_X := Pixel_Type (Float'Floor (Float (Text_Draw_X)));
-            Deco_Y_I := Integer (Float'Floor (Float (Text_Draw_Y + Deco_Offset_Y)));
+            Deco_Y_I := Device_Floor (Text_Draw_Y + Deco_Offset_Y);
 
             if Draw_Underline then
-               Baseline_Y_I := Integer (Float'Floor (Float (Text_Draw_Y + Ascent_Px)));
+               Baseline_Y_I := Device_Floor (Text_Draw_Y + Ascent_Px);
                --  After all integer roundings, keep at least 1 px gap from
                --  text baseline to underline top.
                if Deco_Y_I - Baseline_Y_I < 1 then
@@ -6662,8 +6831,7 @@ package body Adi.Widget is
                end if;
             elsif Draw_Overline then
                declare
-                  Ascent_Top_I : constant Integer :=
-                    Integer (Float'Floor (Float (Text_Draw_Y)));
+                  Ascent_Top_I : constant Integer := Device_Floor (Text_Draw_Y);
                begin
                   --  After all integer roundings, keep at least 1 px gap from
                   --  the ascent top to overline top.
@@ -7089,10 +7257,12 @@ package body Adi.Widget is
          end if;
 
          if Clip_Replaced then
-            X1 := Integer (Float'Floor (Float (Geom.X)));
-            Y1 := Integer (Float'Floor (Float (Geom.Y)));
-            X2 := X1 + Integer (Float'Ceiling (Float (Geom.Width)));
-            Y2 := Y1 + Integer (Float'Ceiling (Float (Geom.Height)));
+            X1 := Device_Floor (Geom.X);
+            Y1 := Device_Floor (Geom.Y);
+            X2 := Device_Round (Float'Floor (Float (Geom.X))
+                                + Float'Ceiling (Float (Geom.Width)));
+            Y2 := Device_Round (Float'Floor (Float (Geom.Y))
+                                + Float'Ceiling (Float (Geom.Height)));
 
             if Clip_Saved then
                X1 := Integer'Max (X1, Integer (Prev_Clip.x));
@@ -7387,8 +7557,7 @@ package body Adi.Widget is
          --  Edges round to the nearest pixel: a clip is an edge of the
          --  content, not a box to cover.
          declare
-            function Snap (V : Pixel_Type) return Integer is
-              (Integer (Float'Rounding (Float (V))));
+            function Snap (V : Pixel_Type) return Integer renames Device_Round;
             X1 : Integer := Snap (R.X);
             Y1 : Integer := Snap (R.Y);
             X2 : Integer := Snap (R.X + R.Width);
@@ -8237,12 +8406,12 @@ package body Adi.Widget is
      (Style : Adi.CSS_Styles.Resolved_Style) return Pixel_Type is
    begin
       if Style.Outline_Style = Outline_None
-        or else Adi.CSS_Calc.Plain_Amount (Style.Outline_Width) <= 0.0
+        or else Outline_Px (Style.Outline_Width) <= 0.0
       then
          return 0.0;
       end if;
-      return Pixel_Type (Adi.CSS_Calc.Plain_Amount (Style.Outline_Offset)
-                         + Adi.CSS_Calc.Plain_Amount (Style.Outline_Width));
+      return Pixel_Type (Outline_Px (Style.Outline_Offset)
+                         + Outline_Px (Style.Outline_Width));
    end Outline_Expansion;
 
    function Resolve_Shadow_Geometry
@@ -8255,8 +8424,7 @@ package body Adi.Widget is
       Offset_Y : constant Pixel_Type :=
         Length_To_Px (Shadow.Offset_Y, Geom.Height);
       Blur : constant Natural :=
-        Natural'Max (0, Natural (Length_To_Px (Shadow.Blur_Radius,
-                                               Geom.Width)));
+        Natural'Max (0, Device_Round (Length_To_Px (Shadow.Blur_Radius, Geom.Width)));
       Spread : constant Pixel_Type :=
         Length_To_Px (Shadow.Spread_Radius, Geom.Width);
       --  A blurred shadow fades out over three radii, so that is how far

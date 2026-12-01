@@ -75,4 +75,37 @@ package Adi.Core is
    function Has_Visible_Area (R : Rectangle) return Boolean is
      (R.Width >= Min_Visible_Px and then R.Height >= Min_Visible_Px);
 
+   --  Limits
+
+   --  The magnitude of a length in pixels as layout resolves it from a
+   --  style, a widget's or a document's, of the amount it is resolved
+   --  from, and of a factor layout scales by (flex-grow, flex-shrink, an
+   --  fr, a line-height number): past it, clamped to it, as CSS Values 4
+   --  section 4 lets an implementation clamp to the range it supports
+   --  (Blink's layout units hold as much). Sums and products of a few
+   --  stay finite.
+   Max_Length_Px : constant := 2.0 ** 25;
+
+   --  The magnitude of a coordinate or extent handed the renderer as an
+   --  integer (a clip, a texture or raster side): past it, saturated, so
+   --  that the sum of two still fits a C int.
+   Max_Device_Coordinate : constant := 2 ** 29;
+
+   --  V clamped to plus or minus Max_Length_Px; not a number, 0.
+   function Clamp_Length (V : Float) return Float;
+   function Clamp_Length (V : Pixel_Type) return Pixel_Type is
+     (Pixel_Type (Clamp_Length (Float (V))));
+
+   --  V rounded to the nearest integer, floored or ceiled, saturated at
+   --  plus or minus Max_Device_Coordinate; not a number, 0.
+   function Device_Round (V : Float) return Integer;
+   function Device_Floor (V : Float) return Integer;
+   function Device_Ceiling (V : Float) return Integer;
+   function Device_Round (V : Pixel_Type) return Integer is
+     (Device_Round (Float (V)));
+   function Device_Floor (V : Pixel_Type) return Integer is
+     (Device_Floor (Float (V)));
+   function Device_Ceiling (V : Pixel_Type) return Integer is
+     (Device_Ceiling (Float (V)));
+
 end Adi.Core;

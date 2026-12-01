@@ -14,6 +14,20 @@ pragma Ada_2022;
 
 package Adi.Shadow is
 
+   --  Limits
+
+   --  The blur a shadow texture is built for, in device pixels: its side
+   --  grows with six times it, its pixels with the square. Past it, or
+   --  past Max_Radius, the texture is built for the blur and radius
+   --  scaled down to fit and its corners drawn scaled up: the shadow
+   --  keeps its shape, at a coarser resolution.
+   Max_Blur : constant := 256;
+
+   --  The corner radius a shadow texture is built for, in device pixels,
+   --  as Max_Blur. A texture is at most 3,588 pixels on a side (some
+   --  51 MB, and as much again while it is built).
+   Max_Radius : constant := 1_024;
+
    --  Pad           distance the blur carries beyond the shape edge, so the
    --                texture's transparent margin
    --  Interior_Half half-extent of the opaque rounded rect before blurring,
@@ -28,7 +42,8 @@ package Adi.Shadow is
    end record;
 
    function Geometry_For (Blur, Radius : Natural) return Geometry
-     with Post =>
+     with Pre  => Blur <= Max_Blur and then Radius <= Max_Radius,
+          Post =>
        Geometry_For'Result.Tex_Size
          = 2 * Geometry_For'Result.Grid_Border + 4
        and then Geometry_For'Result.Interior_Half
@@ -51,7 +66,8 @@ package Adi.Shadow is
    --  The rounded rect of Geometry_For (Blur, Radius), blurred by three box
    --  passes. Blur = 0 returns the unblurred mask.
    function Build_Mask (Blur, Radius : Natural) return Coverage
-     with Post => Build_Mask'Result'Length
+     with Pre  => Blur <= Max_Blur and then Radius <= Max_Radius,
+          Post => Build_Mask'Result'Length
        = Geometry_For (Blur, Radius).Tex_Size ** 2;
 
 end Adi.Shadow;

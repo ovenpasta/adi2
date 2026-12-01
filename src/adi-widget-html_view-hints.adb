@@ -8,33 +8,33 @@ with Adi.Widget.Html_View.Markup;      use Adi.Widget.Html_View.Markup;
 package body Adi.Widget.Html_View.Hints is
 
    function Is_Tag (Self : Html_View; E : Natural; Tag : String) return Boolean is
-     (E /= 0 and then Self.Nodes (E).Kind = Element_Node and then Self.Nodes (E).Tag_Name = Tag);
+     (E /= 0 and then Self.Doc.Nodes (E).Kind = Element_Node and then Self.Doc.Nodes (E).Tag_Name = Tag);
 
    --  The table whose attributes reach cell Cell: its row's, the row in
    --  a row group or not; 0 for none.
    function Table_Of_Cell (Self : Html_View; Cell : Positive) return Natural is
-      P : Natural := Self.Nodes (Cell).Parent;
+      P : Natural := Self.Doc.Nodes (Cell).Parent;
    begin
       if not Is_Tag (Self, P, "tr") then
          return 0;
       end if;
-      P := Self.Nodes (P).Parent;
+      P := Self.Doc.Nodes (P).Parent;
       if Is_Tag (Self, P, "tbody") or else Is_Tag (Self, P, "thead") or else Is_Tag (Self, P, "tfoot") then
-         P := Self.Nodes (P).Parent;
+         P := Self.Doc.Nodes (P).Parent;
       end if;
       return (if Is_Tag (Self, P, "table") then P else 0);
    end Table_Of_Cell;
 
    --  What table Table gives its cells, read once a document.
    function Cell_Hints (Self : in out Html_View; Table : Positive) return Table_Cell_Hints is
-      Position : constant Table_Hint_Maps.Cursor := Self.Table_Hints.Find (Table);
+      Position : constant Table_Hint_Maps.Cursor := Self.Doc.Table_Hints.Find (Table);
       Result   : Table_Cell_Hints;
    begin
       if Table_Hint_Maps.Has_Element (Position) then
          return Table_Hint_Maps.Element (Position);
       end if;
       declare
-         Raw     : constant String := To_String (Self.Nodes (Table).Attrs.Raw_Attrs);
+         Raw     : constant String := To_String (Self.Doc.Nodes (Table).Attrs.Raw_Attrs);
          Found   : Boolean;
          V       : Natural;
          Padding : constant String := Find_Attribute (Raw, "cellpadding", Found);
@@ -52,7 +52,7 @@ package body Adi.Widget.Html_View.Hints is
             end if;
          end;
       end;
-      Self.Table_Hints.Insert (Table, Result);
+      Self.Doc.Table_Hints.Insert (Table, Result);
       return Result;
    end Cell_Hints;
 
@@ -63,7 +63,7 @@ package body Adi.Widget.Html_View.Hints is
       or else Tag = "div" or else Tag = "p" or else Tag = "img" or else Tag = "hr"
       or else Tag = "font" or else Tag = "body"
       or else (Tag'Length = 2 and then Tag (Tag'First) = 'h' and then Tag (Tag'Last) in '1' .. '6')
-      or else (Tag = "a" and then Opt_Text_Color.Is_Set (Self.Link_Color)));
+      or else (Tag = "a" and then Opt_Text_Color.Is_Set (Self.Doc.Link_Color)));
 
    --  The slot part of an edge.
    function Edge_Part (E : Edge) return Slot_Part is (Slot_Part (Edge'Pos (E)));
@@ -78,7 +78,7 @@ package body Adi.Widget.Html_View.Hints is
       Has_Align : out Boolean)
    with No_Inline
    is
-      Raw  : constant String := To_String (Self.Nodes (Element).Attrs.Raw_Attrs);
+      Raw  : constant String := To_String (Self.Doc.Nodes (Element).Attrs.Raw_Attrs);
       Cell : constant Boolean := Tag = "td" or else Tag = "th";
       R    : Rule_Slots;
       Any  : Boolean := False;
@@ -272,7 +272,7 @@ package body Adi.Widget.Html_View.Hints is
 
       procedure Cell_Table_Hints is
          Table : constant Natural :=
-           (if Self.Has_Cell_Hints then Table_Of_Cell (Self, Element) else 0);
+           (if Self.Doc.Has_Cell_Hints then Table_Of_Cell (Self, Element) else 0);
       begin
          if Table = 0 then
             return;
@@ -298,14 +298,14 @@ package body Adi.Widget.Html_View.Hints is
       Has_Align := False;
 
       if Tag = "a" then
-         if Opt_Text_Color.Is_Set (Self.Link_Color) and then Raw'Length > 0 then
+         if Opt_Text_Color.Is_Set (Self.Doc.Link_Color) and then Raw'Length > 0 then
             declare
                Found  : Boolean;
                Unused : constant String := Find_Attribute (Raw, "href", Found);
                pragma Unreferenced (Unused);
             begin
                if Found then
-                  Apply_Property (R, Prop_Color, Intern (Self.Link_Color.Value));
+                  Apply_Property (R, Prop_Color, Intern (Self.Doc.Link_Color.Value));
                   Hints := R;
                end if;
             end;
@@ -354,7 +354,7 @@ package body Adi.Widget.Html_View.Hints is
                      Apply_Property
                        (R, Prop_White_Space,
                         Intern (White_Space_Value'
-                                  (if Self.Mode = Quirks
+                                  (if Self.Doc.Mode = Quirks
                                      and then State_Of (R, Prop_Width) = Valued
                                      and then Size_Of (Value_Of (R, Prop_Width)).Size.Unit = Px
                                    then WS_Normal else WS_Nowrap)));
@@ -397,7 +397,7 @@ package body Adi.Widget.Html_View.Hints is
       Align     : out Descendant_Align;
       Has_Align : out Boolean)
    is
-      Tag   : constant String := To_String (Self.Nodes (Element).Tag_Name);
+      Tag   : constant String := To_String (Self.Doc.Nodes (Element).Tag_Name);
       Empty : Rule_Slots;
    begin
       if Takes_Hints (Self, Tag) then
@@ -416,8 +416,8 @@ package body Adi.Widget.Html_View.Hints is
       Hints   : in out Rule_Slots)
    is
       Own : constant Boolean :=
-        Element <= Natural (Self.Directions.Length)
-        and then Self.Directions (Element).Attribute /= Dir_None;
+        Element <= Natural (Self.Doc.Directions.Length)
+        and then Self.Doc.Directions (Element).Attribute /= Dir_None;
       R   : Rule_Slots;
    begin
       if not Own and then Tag /= "bdo" then
@@ -426,7 +426,7 @@ package body Adi.Widget.Html_View.Hints is
       if Own then
          Apply_Property
            (R, Prop_Direction,
-            Intern (Direction_Value'(if Self.Directions (Element).RTL then Dir_RTL else Dir_LTR)));
+            Intern (Direction_Value'(if Self.Doc.Directions (Element).RTL then Dir_RTL else Dir_LTR)));
          Apply_Property (R, Prop_Unicode_Bidi, Intern (Bidi_Isolate));
       end if;
       if Tag = "bdo" then
@@ -438,7 +438,7 @@ package body Adi.Widget.Html_View.Hints is
    function Root_Direction_Hint (Self : Html_View) return Rule_Slots is
    begin
       return R : Rule_Slots do
-         if not Self.Directions.Is_Empty and then Self.Directions (1).RTL then
+         if not Self.Doc.Directions.Is_Empty and then Self.Doc.Directions (1).RTL then
             Apply_Property (R, Prop_Direction, Intern (Dir_RTL));
          end if;
       end return;

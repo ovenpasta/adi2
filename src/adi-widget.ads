@@ -38,6 +38,20 @@ package Adi.Widget is
    --  the stack.
    Max_Corner_Segments : constant := 128;
 
+   --  Times one widget's walk over its children in one update starts
+   --  again because a callback under it removed a child: past it, the
+   --  rest of them are updated in the next frame.
+   Max_Update_Restarts : constant := 64;
+
+   --  Raised by Destroy, Add_Child, Remove_Child and a window's overlay
+   --  calls when they would change a tree that is being laid out
+   --  (Layout_Tree) or drawn (Render_Tree), before anything is changed
+   --  or told: a callback reached from layout or drawing posts such a
+   --  change through Adi.Dispatch. Callbacks reached from the update,
+   --  rebuild and tick walks may change the tree.
+   Tree_Busy : exception;
+
+
    ---------------------------------------------------------------------------
    --  Forward Declarations and Access Types
    ---------------------------------------------------------------------------
@@ -58,6 +72,10 @@ package Adi.Widget is
    --  it stays usable once the widget is gone.
    function Hash (H : Widget_Handle) return Ada.Containers.Hash_Type;
    procedure Destroy    (H : in out Widget_Handle);
+
+   --  Whether the widget, or one above it, is being laid out or drawn:
+   --  Destroy, Add_Child and Remove_Child would raise Tree_Busy.
+   function Tree_Is_Busy (H : Widget_Handle) return Boolean;
    function Get_Handle  (W : Widget'Class) return Widget_Handle;
 
    --  Drain deferred widget destroys (call once per frame from App.Run)
@@ -1024,6 +1042,8 @@ private
 
    function Allocate_Widget_Id return Natural;
 
+   type Children_Generation is mod 2 ** 32;
+
    type Widget is abstract tagged limited record
       --  Unique identifier (monotonically increasing, assigned at creation)
       Widget_Id : Natural := Allocate_Widget_Id;
@@ -1037,6 +1057,15 @@ private
       --  Hierarchy
       Parent   : access Widget'Class := null;
       Children : Widget_List.List;
+      --  Moves whenever a node leaves Children (Remove_Child, a
+      --  destruction's clear): a walk holding a cursor into them starts
+      --  again, as the node it holds may be gone.
+      Children_Gen : Children_Generation := 0;
+      --  Layout and render walks rooted here under way: the tree below
+      --  may not change (Tree_Busy). Walks_Below: those rooted below:
+      --  this widget may not leave its parent or be destroyed.
+      Walks       : Natural := 0;
+      Walks_Below : Natural := 0;
 
       --  Geometry
       Geometry : Rectangle := (0.0, 0.0, 0.0, 0.0);
@@ -1184,11 +1213,34 @@ private
      Ada.Containers.Vectors (Positive, Destroy_Notice_Proc);
    Destroy_Notices : Destroy_Notice_Vectors.Vector;
 
+   --  Whether the window holding a widget is laying out, measuring or
+   --  drawing one of its trees: then no tree of it may change
+   --  (Tree_Busy). Installed through Adi.Widget.Window_Bridge.
+   type Busy_Query_Func is access function (H : Widget_Handle) return Boolean;
+   Window_Busy : Busy_Query_Func := null;
+
    type Widget_Ref (Ptr : access Widget'Class) is
      limited new Ada.Finalization.Limited_Controlled with record
        Id : Widget_Stores.Object_Id := Widget_Stores.Null_Id;
      end record;
    overriding procedure Finalize (R : in out Widget_Ref);
+
+   --  W pinned for the life of the object when it is registered and not
+   --  yet being destroyed (one being destroyed is pinned by whoever kept
+   --  it): a callback under the holder may destroy W, whose free waits
+   --  for the pin. Visits of children, and an Html_View lending its
+   --  document, hold one.
+   type Widget_Pin (W : not null access Widget'Class) is
+     limited new Ada.Finalization.Limited_Controlled with record
+       Id : Widget_Stores.Object_Id := Widget_Stores.Null_Id;
+     end record;
+   overriding procedure Initialize (P : in out Widget_Pin);
+   overriding procedure Finalize (P : in out Widget_Pin);
+
+   --  The pin Widget_Pin takes, for a holder that is not one: Id is
+   --  Null_Id when none was taken.
+   procedure Pin_Widget (W : Widget'Class; Id : out Widget_Stores.Object_Id);
+   procedure Unpin_Widget (Id : Widget_Stores.Object_Id);
 
    procedure Set_Label (W : in out Widget'Class; Label : String);
    function  Get_Label (W : Widget'Class) return String;

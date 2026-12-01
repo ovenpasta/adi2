@@ -189,7 +189,7 @@ package body Adi.Widget.Html_View.Layout_Items is
          Link         : out Unbounded_String)
       with No_Inline
       is
-         C : Node renames Self.Nodes.Constant_Reference (Idx).Element.all;
+         C : Node renames Self.Doc.Nodes.Constant_Reference (Idx).Element.all;
       begin
          Has_Text := False;
          Style_H := Default_Handle;
@@ -346,13 +346,13 @@ package body Adi.Widget.Html_View.Layout_Items is
          Captionless =>
            (if C.Captionless /= 0
               and then (N = C.Captionless
-                        or else C.View.all.Nodes.Constant_Reference (N).Parent = C.Captionless)
+                        or else C.View.all.Doc.Nodes.Constant_Reference (N).Parent = C.Captionless)
             then C.Captionless else 0));
    end Trial_Key_Of;
 
    function Tag_Of (C : Layout_Context; Src : Item_Source) return String is
      (if Src.Element > 0
-      then To_String (C.View.all.Nodes (Src.Element).Tag_Name)
+      then To_String (C.View.all.Doc.Nodes (Src.Element).Tag_Name)
       else "");
 
    procedure Measure_Style
@@ -524,7 +524,7 @@ package body Adi.Widget.Html_View.Layout_Items is
    end Lay_Out_Item;
 
    function Node_Work (Self : Html_View; Index : Positive) return Natural is
-      N : Node renames Self.Nodes.Constant_Reference (Index).Element.all;
+      N : Node renames Self.Doc.Nodes.Constant_Reference (Index).Element.all;
    begin
       return
         (if N.Kind = Text_Node then 1 + Length (N.Text) / Work_Text_Bytes else 1);
@@ -533,7 +533,7 @@ package body Adi.Widget.Html_View.Layout_Items is
    function Work_Limit (Self : Html_View) return Natural is
       Once : Long_Long_Integer := 0;
    begin
-      for I in 1 .. Natural (Self.Nodes.Length) loop
+      for I in 1 .. Natural (Self.Doc.Nodes.Length) loop
          Once := Once + Long_Long_Integer (Node_Work (Self, I));
       end loop;
       return Natural
@@ -550,14 +550,14 @@ package body Adi.Widget.Html_View.Layout_Items is
 
    function Count_Work (C : in out Layout_Context; Index : Positive) return Boolean is
       Self    : Html_View renames C.View.all;
-      Counted : constant Natural := Self.Float_Steps - Self.Float_Steps mod Work_Float_Steps;
+      Counted : constant Natural := Self.Doc.Float_Steps - Self.Doc.Float_Steps mod Work_Float_Steps;
    begin
       if Counted > 0 then
          Add_Work (C, Counted / Work_Float_Steps);
          Self.Stats.Float_Steps :=
            (if Self.Stats.Float_Steps <= Natural'Last - Counted
             then Self.Stats.Float_Steps + Counted else Natural'Last);
-         Self.Float_Steps := Self.Float_Steps - Counted;
+         Self.Doc.Float_Steps := Self.Doc.Float_Steps - Counted;
       end if;
       Add_Work (C, Node_Work (Self, Index));
       if Work_Out (C) and then C.Open_Trial /= null then
@@ -604,7 +604,7 @@ package body Adi.Widget.Html_View.Layout_Items is
    is
       Self  : Html_View renames C.View.all;
       Key   : constant Trial_Key := Trial_Key_Of (C, Parent, Src, Pct_Base, Normal_Sizing, Box.Width);
-      Found : constant Trial_Maps.Cursor := Self.Trials.Find (Key);
+      Found : constant Trial_Maps.Cursor := Self.Doc.Trials.Find (Key);
    begin
       Bottom := Box.Y;
       Extent := Box.X;
@@ -612,7 +612,7 @@ package body Adi.Widget.Html_View.Layout_Items is
          return False;
       end if;
       declare
-         R : Trial_Result renames Self.Trials.Constant_Reference (Found).Element.all;
+         R : Trial_Result renames Self.Doc.Trials.Constant_Reference (Found).Element.all;
       begin
          if not R.Placeable then
             return False;
@@ -635,13 +635,13 @@ package body Adi.Widget.Html_View.Layout_Items is
      (C : in out Layout_Context; Key : Trial_Key; Bottom, Extent : out Pixel_Type) return Boolean
    is
       Self : Html_View renames C.View.all;
-      Found : constant Trial_Maps.Cursor := Self.Trials.Find (Key);
+      Found : constant Trial_Maps.Cursor := Self.Doc.Trials.Find (Key);
    begin
       Bottom := 0.0;
       Extent := 0.0;
       if Trial_Maps.Has_Element (Found) then
          declare
-            R : Trial_Result renames Self.Trials.Constant_Reference (Found).Element.all;
+            R : Trial_Result renames Self.Doc.Trials.Constant_Reference (Found).Element.all;
          begin
             Note_Use (C, Key, R);
             Bottom := R.Bottom;
@@ -706,8 +706,8 @@ package body Adi.Widget.Html_View.Layout_Items is
       List_Stack := M.Lists;
       --  The key was not kept when the trial opened, and the trials
       --  inside it measured other nodes.
-      if Self.Trials.Length < Max_Kept_Trials then
-         Self.Trials.Insert (Key, R, Position, Inserted);
+      if Self.Doc.Trials.Length < Max_Kept_Trials then
+         Self.Doc.Trials.Insert (Key, R, Position, Inserted);
          pragma Assert (Inserted);
       end if;
    end Undo_Trial;

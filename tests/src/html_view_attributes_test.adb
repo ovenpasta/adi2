@@ -671,6 +671,8 @@ procedure Html_View_Attributes_Test is
 
 begin
    Start_Suite ("Html_View presentational attributes");
+   --  Made before Start_Suite set the tests' policy.
+   HV.Set_Failure_Policy (W, HV.Propagate);
    Test_Legacy_Colors;
    Test_Backgrounds;
    Test_Links;

@@ -64,6 +64,12 @@ package body Browser_Pages is
       return To_String (R);
    end Message_Page;
 
+   function Failure_Page return String is
+     (Message_Page
+        (Failure_Title,
+         "Reading or laying it out failed, so it was dropped. Back, Forward, "
+         & "Reload and the address bar still work."));
+
    function Refresh_Delay_Text (Seconds : Natural) return String is
      (if Seconds = 1 then "This page moves on after a second."
       elsif Seconds <= Max_Shown_Delay

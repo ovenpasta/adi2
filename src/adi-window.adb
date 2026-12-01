@@ -20,6 +20,38 @@ with Adi.Widget_Styles;
 
 package body Adi.Window is
 
+   --  The window counted in a layout or render walk of its trees while
+   --  the object lives: its overlays may not change meanwhile.
+   type Walk_Guard (Win : not null access Window) is
+     new Ada.Finalization.Limited_Controlled with null record;
+   overriding procedure Initialize (G : in out Walk_Guard);
+   overriding procedure Finalize (G : in out Walk_Guard);
+
+   --  Walk_Guards alive in all windows: none, and no widget is busy for
+   --  its window, at no cost.
+   Window_Walks : Natural := 0;
+
+   overriding procedure Initialize (G : in out Walk_Guard) is
+   begin
+      G.Win.Walks := G.Win.Walks + 1;
+      Window_Walks := Window_Walks + 1;
+   end Initialize;
+
+   overriding procedure Finalize (G : in out Walk_Guard) is
+   begin
+      G.Win.Walks := G.Win.Walks - 1;
+      Window_Walks := Window_Walks - 1;
+   end Finalize;
+
+   procedure Refuse_If_Walked (W : Window) is
+   begin
+      if W.Walks > 0 then
+         raise Adi.Widget.Tree_Busy with
+           "Adi.Window: its trees are being laid out or drawn; post the change"
+           & " through Adi.Dispatch";
+      end if;
+   end Refuse_If_Walked;
+
    Debug_Checked : Boolean := False;
    Debug_On      : Boolean := False;
    Debug_Tick_No : Natural := 0;
@@ -737,6 +769,23 @@ package body Adi.Window is
       return Null_Window_Handle;
    end Find_Host_Window;
 
+   --  Installed as Adi.Widget's Window_Busy: whether a window holding H
+   --  is laying out, measuring or drawing one of its trees.
+   function Host_Is_Busy (H : Widget_Handle) return Boolean is
+   begin
+      if Window_Walks = 0 then
+         return False;
+      end if;
+      for Candidate of Live_Windows loop
+         if Candidate /= null and then Candidate.Walks > 0
+           and then Window_Contains_Widget (Candidate.all, H)
+         then
+            return True;
+         end if;
+      end loop;
+      return False;
+   end Host_Is_Busy;
+
    function Active_Key_Root (W : Window) return Widget_Handle is
    begin
       for I in reverse 1 .. Natural (W.Overlays.Length) loop
@@ -883,6 +932,9 @@ package body Adi.Window is
       end if;
 
       declare
+         --  Measuring the trees: they may not change meanwhile.
+         Walking : Walk_Guard (W'Access);
+         pragma Unreferenced (Walking);
          Min     : constant Size_2D :=
            Window_Minimum (W, Display_Usable (W));
          --  SDL takes window coordinates
@@ -905,6 +957,15 @@ package body Adi.Window is
          end if;
       end;
    end Apply_Window_Min_Size_From_Layout;
+
+   --  Root_Geometry, the window counted as walking its trees meanwhile:
+   --  it measures them (Tree_Busy).
+   function Walked_Root_Geometry (W : in out Window) return Rectangle is
+      Walking : Walk_Guard (W'Access);
+      pragma Unreferenced (Walking);
+   begin
+      return Root_Geometry (W);
+   end Walked_Root_Geometry;
 
    function Root_Geometry (W : Window) return Rectangle is
    begin
@@ -1137,15 +1198,22 @@ package body Adi.Window is
          Adi.Widget.Update (W.Root);
       end if;
 
-      for I in 1 .. Natural (W.Overlays.Length) loop
-         declare
-            OH : constant Widget_Handle := W.Overlays.Element (I);
-         begin
-            if Is_Valid (OH) then
-               Adi.Widget.Update (OH);
-            end if;
-         end;
-      end loop;
+      --  The length read each time: an update may reach a callback that
+      --  closes an overlay.
+      declare
+         I : Positive := 1;
+      begin
+         while I <= Natural (W.Overlays.Length) loop
+            declare
+               OH : constant Widget_Handle := W.Overlays.Element (I);
+            begin
+               if Is_Valid (OH) then
+                  Adi.Widget.Update (OH);
+               end if;
+            end;
+            I := I + 1;
+         end loop;
+      end;
    end Update;
 
     procedure Render_Debug_Stats (W : Window) is
@@ -1336,24 +1404,41 @@ package body Adi.Window is
              if Root_Valid then
                 Debug_Log ("relayout tick=" & Natural'Image (Debug_Tick_No));
                 --  The minimum follows the content, which may have changed
-                Set_Geometry (W.Root, Root_Geometry (W));
-                Layout_Tree (W.Root);
+                Set_Geometry (W.Root, Walked_Root_Geometry (W));
+                declare
+                   Walking : Walk_Guard (W'Access);
+                   pragma Unreferenced (Walking);
+                begin
+                   Layout_Tree (W.Root);
+                end;
                 Adi.Widget.Update (W.Root);
                 Apply_Window_Min_Size_From_Layout (W);
                 W.Stats_Layout_Count := W.Stats_Layout_Count + 1;
              end if;
 
-             for I in 1 .. Natural (W.Overlays.Length) loop
-                declare
-                   OH : constant Widget_Handle := W.Overlays.Element (I);
-                begin
-                   if Is_Valid (OH) then
-                      Layout_Tree (OH);
-                      Adi.Widget.Update (OH);
-                      W.Stats_Layout_Count := W.Stats_Layout_Count + 1;
-                   end if;
-                end;
-             end loop;
+             --  The length read each time: an update may reach a
+             --  callback that closes an overlay.
+             declare
+                I : Positive := 1;
+             begin
+                while I <= Natural (W.Overlays.Length) loop
+                   declare
+                      OH : constant Widget_Handle := W.Overlays.Element (I);
+                   begin
+                      if Is_Valid (OH) then
+                         declare
+                            Walking : Walk_Guard (W'Access);
+                            pragma Unreferenced (Walking);
+                         begin
+                            Layout_Tree (OH);
+                         end;
+                         Adi.Widget.Update (OH);
+                         W.Stats_Layout_Count := W.Stats_Layout_Count + 1;
+                      end if;
+                   end;
+                   I := I + 1;
+                end loop;
+             end;
 
              W.Needs_Layout := False;
              W.Resize_Triggered_Layout := False;
@@ -1362,19 +1447,25 @@ package body Adi.Window is
             (To_Duration (Now - Stage_Start) * 1_000_000.0);
 
           Stage_Start := Now;
-          if Root_Valid then
-             Render_Tree (W.Root, W.Ctx);
-          end if;
+          declare
+             --  Drawing may not change the overlays (Tree_Busy).
+             Walking : Walk_Guard (W'Access);
+             pragma Unreferenced (Walking);
+          begin
+             if Root_Valid then
+                Render_Tree (W.Root, W.Ctx);
+             end if;
 
-          for I in 1 .. Natural (W.Overlays.Length) loop
-             declare
-                OH : constant Widget_Handle := W.Overlays.Element (I);
-             begin
-                if Is_Valid (OH) then
-                   Render_Tree (OH, W.Ctx);
-                end if;
-             end;
-          end loop;
+             for I in 1 .. Natural (W.Overlays.Length) loop
+                declare
+                   OH : constant Widget_Handle := W.Overlays.Element (I);
+                begin
+                   if Is_Valid (OH) then
+                      Render_Tree (OH, W.Ctx);
+                   end if;
+                end;
+             end loop;
+          end;
           W.Stats_Draw_Us := Natural
             (To_Duration (Now - Stage_Start) * 1_000_000.0);
 
@@ -1456,7 +1547,7 @@ package body Adi.Window is
    begin
       W.Root := Root;
       if Is_Valid (W.Root) then
-         Set_Geometry (W.Root, Root_Geometry (W));
+         Set_Geometry (W.Root, Walked_Root_Geometry (W));
          W.Needs_Layout := True;
          W.Resize_Triggered_Layout := False;
       end if;
@@ -1768,6 +1859,7 @@ package body Adi.Window is
 
    procedure Add_Overlay (W : in out Window; Overlay : Widget_Handle) is
    begin
+      Refuse_If_Walked (W);
       if not Is_Valid (Overlay) then
          return;
       end if;
@@ -1791,6 +1883,7 @@ package body Adi.Window is
    procedure Remove_Overlay (W : in out Window; Overlay : Widget_Handle) is
       Existing : Natural;
    begin
+      Refuse_If_Walked (W);
       if not Is_Valid (Overlay) then
          return;
       end if;
@@ -1827,14 +1920,17 @@ package body Adi.Window is
 
    procedure Clear_Overlays (W : in out Window) is
    begin
+      Refuse_If_Walked (W);
       if W.Overlays.Is_Empty then
          return;
       end if;
 
-      for I in 1 .. Natural (W.Overlays.Length) loop
-         declare
-            OH : constant Widget_Handle := W.Overlays.Element (I);
-         begin
+      --  Over a copy: losing focus may reach a callback that closes an
+      --  overlay.
+      declare
+         Cleared : constant Overlay_Vectors.Vector := W.Overlays;
+      begin
+         for OH of Cleared loop
             if Is_Valid (W.Focused_Widget)
               and then Is_In_Subtree (OH, W.Focused_Widget)
             then
@@ -1852,8 +1948,8 @@ package body Adi.Window is
             then
                Release_Pressed_Widget (W);
             end if;
-         end;
-      end loop;
+         end loop;
+      end;
 
       W.Overlays.Clear;
       if Is_Valid (W.Root) then
@@ -3645,15 +3741,16 @@ procedure On_Mouse_Move (W : in out Window; X, Y : Pixel_Type) is
          Tick_Animations (W.Root, DT);
       end if;
 
-      for I in 1 .. Natural (W.Overlays.Length) loop
-         declare
-            Overlay : constant Widget_Handle := W.Overlays.Element (I);
-         begin
+      --  Over a copy: a tick may reach a callback that closes an overlay.
+      declare
+         Ticked : constant Overlay_Vectors.Vector := W.Overlays;
+      begin
+         for Overlay of Ticked loop
             if Is_Valid (Overlay) then
                Tick_Animations (Overlay, DT);
             end if;
-         end;
-      end loop;
+         end loop;
+      end;
 
       Root_Dirty_After := (Is_Valid (W.Root) and then Is_Dirty (W.Root));
       Overlay_Dirty_After := Is_Any_Overlay_Dirty (W);
@@ -3806,7 +3903,7 @@ function Get_Size (W : in out Window) return Size_2D is
           W.Geometry := (0.0, 0.0, New_Size.Width, New_Size.Height);
 
           if Is_Valid (W.Root) then
-             Set_Geometry (W.Root, Root_Geometry (W));
+             Set_Geometry (W.Root, Walked_Root_Geometry (W));
              Mark_Dirty (W.Root);
           end if;
 
@@ -4025,7 +4122,9 @@ function Get_Size (W : in out Window) return Size_2D is
             Set_Root (R.Ptr.all, Null_Handle);
          end if;
 
-         Remove_Overlay (R.Ptr.all, H);
+         if Overlay_Index (Window (R.Ptr.all), H) > 0 then
+            Remove_Overlay (R.Ptr.all, H);
+         end if;
       end;
    end On_Widget_Destroy;
 
@@ -4430,6 +4529,7 @@ function Get_Size (W : in out Window) return Size_2D is
 begin
    Adi.Widget.Window_Bridge.Install_Destroy_Notice
      (On_Widget_Destroy'Access);
+   Adi.Widget.Window_Bridge.Install_Busy_Query (Host_Is_Busy'Access);
 
 
 

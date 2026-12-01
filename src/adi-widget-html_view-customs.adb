@@ -20,20 +20,20 @@ package body Adi.Widget.Html_View.Customs is
    procedure Reset_Custom_Sets (Self : in out Html_View) is
       Bytes : Natural := 0;
    begin
-      for Position in Self.Initial_Customs.Iterate loop
+      for Position in Self.Doc.Initial_Customs.Iterate loop
          Bytes := Bytes + Custom_Entry_Bytes + Adi.CSS_Parser.Custom_Property_Maps.Key (Position)'Length
            + Length (Adi.CSS_Parser.Custom_Property_Maps.Element (Position));
       end loop;
-      Self.Custom_Sets.Clear;
-      Self.Custom_Sets.Append (Self.Initial_Customs);
-      Self.Custom_Set_Bytes.Clear;
-      Self.Custom_Set_Bytes.Append (Bytes);
-      Self.Custom_Total := Natural'Min (Bytes, Max_Custom_Total_Bytes);
+      Self.Doc.Custom_Sets.Clear;
+      Self.Doc.Custom_Sets.Append (Self.Doc.Initial_Customs);
+      Self.Doc.Custom_Set_Bytes.Clear;
+      Self.Doc.Custom_Set_Bytes.Append (Bytes);
+      Self.Doc.Custom_Total := Natural'Min (Bytes, Max_Custom_Total_Bytes);
    end Reset_Custom_Sets;
 
    function Values_Ref (Self : aliased Html_View; Id : Natural)
      return Custom_Set_Vectors.Constant_Reference_Type is
-     (Self.Custom_Sets.Constant_Reference (Natural'Max (1, Id)));
+     (Self.Doc.Custom_Sets.Constant_Reference (Natural'Max (1, Id)));
 
    --  A declaration naming a var(), its var()s replaced from Values and
    --  then read, merged into Into. One Values cannot settle, or that
@@ -49,13 +49,13 @@ package body Adi.Widget.Html_View.Customs is
       Fits : Boolean;
       Text : constant String := Adi.CSS_Parser.Substitute_Vars (To_String (D.Value), Values, Fits);
       Key  : constant String := Name & ":" & Text;
-      Position : constant Declaration_Rule_Maps.Cursor := Self.Declaration_Cache.Find (Key);
+      Position : constant Declaration_Rule_Maps.Cursor := Self.Doc.Declaration_Cache.Find (Key);
    begin
       if not Fits then
-         Merge_Into (Into, Adi.CSS_Parser.Declaration_Slots (Name, "unset", Self.Mode = Quirks));
+         Merge_Into (Into, Adi.CSS_Parser.Declaration_Slots (Name, "unset", Self.Doc.Mode = Quirks));
          return;
       elsif Declaration_Rule_Maps.Has_Element (Position) then
-         Merge_Into (Into, Self.Declaration_Slots, Declaration_Rule_Maps.Element (Position));
+         Merge_Into (Into, Self.Doc.Declaration_Slots, Declaration_Rule_Maps.Element (Position));
          return;
       end if;
       declare
@@ -64,23 +64,23 @@ package body Adi.Widget.Html_View.Customs is
          Settles : constant Boolean := Ada.Strings.Fixed.Index (Lower (Text), "var(") = 0;
          Rules   : constant Rule_Slots :=
            Adi.CSS_Parser.Declaration_Slots
-             (Name, (if Settles then Text else "unset"), Self.Mode = Quirks);
+             (Name, (if Settles then Text else "unset"), Self.Doc.Mode = Quirks);
          Span    : Rule_Span;
       begin
          Intern_Lines (Rules);
          --  All forgotten once Max_Declarations, or keys of
          --  Max_Declaration_Bytes, would be kept.
-         if Natural (Self.Declaration_Cache.Length) >= Max_Declarations
-           or else Key'Length > Max_Declaration_Bytes - Self.Declaration_Bytes
+         if Natural (Self.Doc.Declaration_Cache.Length) >= Max_Declarations
+           or else Key'Length > Max_Declaration_Bytes - Self.Doc.Declaration_Bytes
          then
-            Self.Declaration_Cache.Clear;
-            Clear (Self.Declaration_Slots);
-            Self.Declaration_Bytes := 0;
+            Self.Doc.Declaration_Cache.Clear;
+            Clear (Self.Doc.Declaration_Slots);
+            Self.Doc.Declaration_Bytes := 0;
          end if;
          if Key'Length <= Max_Declaration_Bytes then
-            Add (Self.Declaration_Slots, Rules, Span);
-            Self.Declaration_Cache.Insert (Key, Span);
-            Self.Declaration_Bytes := Self.Declaration_Bytes + Key'Length;
+            Add (Self.Doc.Declaration_Slots, Rules, Span);
+            Self.Doc.Declaration_Cache.Insert (Key, Span);
+            Self.Doc.Declaration_Bytes := Self.Doc.Declaration_Bytes + Key'Length;
          end if;
          Merge_Into (Into, Rules);
       end;
@@ -107,13 +107,13 @@ package body Adi.Widget.Html_View.Customs is
                else Default_Origin);
          begin
             for R of Hits loop
-               if Self.Sheet_Rules (R).Important = Important
-                 and then Self.Sheet_Rules (R).Pseudo = Pseudo
-                 and then (if From = Default_Origin then R <= Self.Default_Rule_Last
-                           else R > Self.Default_Rule_Last)
+               if Self.Doc.Sheet_Rules (R).Important = Important
+                 and then Self.Doc.Sheet_Rules (R).Pseudo = Pseudo
+                 and then (if From = Default_Origin then R <= Self.Doc.Default_Rule_Last
+                           else R > Self.Doc.Default_Rule_Last)
                then
-                  Merge_Into (Into, Self.Sheet_Slots, Self.Sheet_Rules (R).Rules);
-                  for D of Self.Sheet_Rules (R).Pending loop
+                  Merge_Into (Into, Self.Doc.Sheet_Slots, Self.Doc.Sheet_Rules (R).Rules);
+                  for D of Self.Doc.Sheet_Rules (R).Pending loop
                      Merge_Resolved (Self, Into, D, Values);
                   end loop;
                end if;
@@ -178,7 +178,7 @@ package body Adi.Widget.Html_View.Customs is
       --  What the parent's set holds, what this one may add to it, and
       --  what its valid values have added so far.
       Parent_Bytes : constant Natural :=
-        Self.Custom_Set_Bytes.Element (Natural'Max (1, Parent));
+        Self.Doc.Custom_Set_Bytes.Element (Natural'Max (1, Parent));
       Available    : constant Natural :=
         Max_Custom_Set_Bytes - Natural'Min (Max_Custom_Set_Bytes, Parent_Bytes);
       Used         : Natural := 0;
@@ -194,12 +194,12 @@ package body Adi.Widget.Html_View.Customs is
         (From : Rule_Index_Vectors.Vector; Important : Boolean; Origin : Rule_Origin) is
       begin
          for R of From loop
-            if Self.Sheet_Rules (R).Important = Important
-              and then Self.Sheet_Rules (R).Pseudo = Pseudo
-              and then (if Origin = Default_Origin then R <= Self.Default_Rule_Last
-                        else R > Self.Default_Rule_Last)
+            if Self.Doc.Sheet_Rules (R).Important = Important
+              and then Self.Doc.Sheet_Rules (R).Pseudo = Pseudo
+              and then (if Origin = Default_Origin then R <= Self.Doc.Default_Rule_Last
+                        else R > Self.Doc.Default_Rule_Last)
             then
-               Take (Self.Sheet_Rules (R).Customs);
+               Take (Self.Doc.Sheet_Rules (R).Customs);
             end if;
          end loop;
       end Take_Rules;
@@ -435,7 +435,7 @@ package body Adi.Widget.Html_View.Customs is
             end loop;
          end;
          --  Past the document's budget the element declares nothing.
-         if Bytes > Max_Custom_Total_Bytes - Self.Custom_Total then
+         if Bytes > Max_Custom_Total_Bytes - Self.Doc.Custom_Total then
             return Parent;
          end if;
          declare
@@ -446,11 +446,11 @@ package body Adi.Widget.Html_View.Customs is
                   Values.Include (Custom_Property_Maps.Key (Position), Resolved (Position));
                end if;
             end loop;
-            Self.Custom_Sets.Append (Values);
+            Self.Doc.Custom_Sets.Append (Values);
          end;
-         Self.Custom_Set_Bytes.Append (Bytes);
-         Self.Custom_Total := Self.Custom_Total + Bytes;
-         return Natural (Self.Custom_Sets.Last_Index);
+         Self.Doc.Custom_Set_Bytes.Append (Bytes);
+         Self.Doc.Custom_Total := Self.Doc.Custom_Total + Bytes;
+         return Natural (Self.Doc.Custom_Sets.Last_Index);
       end;
    end Customs_Of;
 
@@ -467,8 +467,8 @@ package body Adi.Widget.Html_View.Customs is
 
       function Declares (From : Rule_Index_Vectors.Vector) return Boolean is
         (for some R of From =>
-           Self.Sheet_Rules (R).Pseudo = Pseudo
-           and then not Self.Sheet_Rules (R).Customs.Is_Empty);
+           Self.Doc.Sheet_Rules (R).Pseudo = Pseudo
+           and then not Self.Doc.Sheet_Rules (R).Customs.Is_Empty);
    begin
       if Inline.Customs.Is_Empty and then Inline.Important_Customs.Is_Empty
         and then not Declares (Hits) and then not Declares (Extra)

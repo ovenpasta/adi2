@@ -23,6 +23,10 @@ with Browser_URLs;
 --  as Browser_URLs.Follows_Refresh decides, as a redirect: it replaces
 --  the page in the history, and the redirects and refreshes one
 --  navigation follows together are at most Browser_Net.Max_Redirects.
+--  A page the view cannot display, or whose result raises as it is
+--  taken, is dropped and Browser_Pages.Failure_Page shown in its place:
+--  the status line says so, what the page still waits for is cancelled,
+--  and the history and address bar stay as they are.
 package Browser_Session is
 
    ----------------------------------------------------------------------

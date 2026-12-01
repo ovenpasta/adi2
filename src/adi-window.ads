@@ -676,6 +676,9 @@ private
         --  while nothing has focus.
         Key_Scroll_Anchor : Widget_Handle := Null_Handle;
         Overlays       : Overlay_Vectors.Vector;
+        --  Layout and render walks of the window's trees under way: its
+        --  overlays may not change (Adi.Widget.Tree_Busy).
+        Walks          : Natural := 0;
         Root_Font_Size  : Adi.CSS_Styles.Length_Value :=
                             (Amount => 16.0, Unit => Adi.CSS_Styles.Px);
         Enforce_Layout_Min_Size : Boolean := True;

@@ -19,6 +19,11 @@ package Browser_Pages is
    function Message_Page
      (Title, Detail : String; Link_Text, Link_URL : String := "") return String;
 
+   --  The page shown in place of one the view could not display (its
+   --  failure document): a Message_Page.
+   function Failure_Page return String;
+   Failure_Title : constant String := "This page could not be displayed";
+
    --  HTML with a bar of the browser's own at the top of its body,
    --  saying Text and linking to Link_URL with Link_Text (both text,
    --  escaped here): just after the first <body> tag, or at the end

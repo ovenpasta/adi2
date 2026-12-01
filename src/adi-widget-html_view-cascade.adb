@@ -208,10 +208,10 @@ package body Adi.Widget.Html_View.Cascade is
 
       declare
          Position : constant Inline_Style_Cache_Maps.Cursor :=
-           Self.Inline_Style_Cache.Find (Key);
+           Self.Doc.Inline_Style_Cache.Find (Key);
       begin
          if Inline_Style_Cache_Maps.Has_Element (Position) then
-            return Self.Inline_Style_Cache (Position);
+            return Self.Doc.Inline_Style_Cache (Position);
          end if;
       end;
 
@@ -222,7 +222,7 @@ package body Adi.Widget.Html_View.Cascade is
          Append (Sheet, Key);
          Append (Sheet, " }");
          Adi.CSS_Parser.Load_Rules
-           (Tmp, To_String (Sheet), Ok, Report => False, Quirks => Self.Mode = Quirks);
+           (Tmp, To_String (Sheet), Ok, Report => False, Quirks => Self.Doc.Mode = Quirks);
       end;
 
       if Ok then
@@ -246,9 +246,9 @@ package body Adi.Widget.Html_View.Cascade is
                         & Key (Key'First .. Natural'Min (Key'Last, Key'First + 79)));
       end if;
 
-      Add (Self.Inline_Slots, Rules, Result.Rules);
-      Add (Self.Inline_Slots, Important, Result.Important);
-      Self.Inline_Style_Cache.Insert (Key, Result);
+      Add (Self.Doc.Inline_Slots, Rules, Result.Rules);
+      Add (Self.Doc.Inline_Slots, Important, Result.Important);
+      Self.Doc.Inline_Style_Cache.Insert (Key, Result);
       return Result;
    end Inline_Style;
 
@@ -287,16 +287,16 @@ package body Adi.Widget.Html_View.Cascade is
    --  move it: a cascade taken for element 1 is good for the node count
    --  it was taken at, which Drop_Generated restores before each layout.
    function Html_Element (D : View_Document'Class) return Positive is
-     (Natural (D.View.Nodes.Length) + 1);
+     (Natural (D.View.Doc.Nodes.Length) + 1);
 
    overriding function Tag_Of (D : View_Document; E : Positive) return String is
      (if E = Html_Element (D) then "html"
       elsif E = 1 then "body"
-      else To_String (D.View.Nodes (E).Tag_Name));
+      else To_String (D.View.Doc.Nodes (E).Tag_Name));
 
    overriding function Id_Of (D : View_Document; E : Positive) return String is
      (if E >= Html_Element (D) then ""
-      else Trimmed (To_String (D.View.Nodes (E).Attrs.Id_Attr)));
+      else Trimmed (To_String (D.View.Doc.Nodes (E).Attrs.Id_Attr)));
 
    overriding function Has_Class
      (D : View_Document; E : Positive; Name : String) return Boolean
@@ -306,7 +306,7 @@ package body Adi.Widget.Html_View.Cascade is
          return False;
       end if;
       declare
-         Value : constant String := To_String (D.View.Nodes (E).Attrs.Class_Attr);
+         Value : constant String := To_String (D.View.Doc.Nodes (E).Attrs.Class_Attr);
          I     : Natural := Value'First;
       begin
          while I <= Value'Last loop
@@ -339,15 +339,15 @@ package body Adi.Widget.Html_View.Cascade is
       end if;
       declare
          Value : constant String :=
-           Find_Attribute (To_String (D.View.Nodes (E).Attrs.Raw_Attrs), Name, Found);
+           Find_Attribute (To_String (D.View.Doc.Nodes (E).Attrs.Raw_Attrs), Name, Found);
       begin
          --  A details element's open is its state, which a click turns.
          if Name'Length = 4 and then Lower (Name) = "open"
-           and then not D.View.Details.Is_Empty
-           and then D.View.Details.Contains (E)
+           and then not D.View.Doc.Details.Is_Empty
+           and then D.View.Doc.Details.Contains (E)
          then
             declare
-               State : constant Details_State := D.View.Details.Element (E);
+               State : constant Details_State := D.View.Doc.Details.Element (E);
             begin
                Found := State.Open;
                return (if State.Open and then State.Written_Open then Value else "");
@@ -360,7 +360,7 @@ package body Adi.Widget.Html_View.Cascade is
    overriding function Parent_Of (D : View_Document; E : Positive) return Natural is
      (if E >= Html_Element (D) then 0
       elsif E = 1 then Html_Element (D)
-      else D.View.Nodes (E).Parent);
+      else D.View.Doc.Nodes (E).Parent);
 
    --  The element sibling Step away from E among its parent's children.
    function Element_Sibling
@@ -372,8 +372,8 @@ package body Adi.Widget.Html_View.Cascade is
       end if;
       declare
          Kids : Node_Index_Vectors.Vector renames
-           D.View.Nodes (D.View.Nodes (E).Parent).Children;
-         K    : Integer := D.View.Nodes (E).Position;
+           D.View.Doc.Nodes.Constant_Reference (D.View.Doc.Nodes (E).Parent).Children;
+         K    : Integer := D.View.Doc.Nodes (E).Position;
       begin
          if K = 0 then
             return 0;
@@ -381,7 +381,7 @@ package body Adi.Widget.Html_View.Cascade is
          loop
             K := K + Step;
             exit when K < Kids.First_Index or else K > Kids.Last_Index;
-            if Kids (K) > 0 and then D.View.Nodes (Kids (K)).Kind = Element_Node then
+            if Kids (K) > 0 and then D.View.Doc.Nodes (Kids (K)).Kind = Element_Node then
                return Kids (K);
             end if;
          end loop;
@@ -405,8 +405,8 @@ package body Adi.Widget.Html_View.Cascade is
       elsif E > Html_Element (D) then
          return 0;
       end if;
-      for K of D.View.Nodes (E).Children loop
-         if K > 0 and then D.View.Nodes (K).Kind = Element_Node then
+      for K of D.View.Doc.Nodes.Constant_Reference (E).Children loop
+         if K > 0 and then D.View.Doc.Nodes (K).Kind = Element_Node then
             return K;
          end if;
       end loop;
@@ -415,9 +415,9 @@ package body Adi.Widget.Html_View.Cascade is
 
    --  The html element above body holds it.
    overriding function Has_No_Children (D : View_Document; E : Positive) return Boolean is
-     (E <= Natural (D.View.Nodes.Length)
-      and then D.View.Nodes (E).Kind = Element_Node
-      and then D.View.Nodes (E).Children.Is_Empty);
+     (E <= Natural (D.View.Doc.Nodes.Length)
+      and then D.View.Doc.Nodes (E).Kind = Element_Node
+      and then D.View.Doc.Nodes (E).Children.Is_Empty);
 
    --  The hovered or pressed element, and every element it is inside.
    overriding function In_State
@@ -426,8 +426,8 @@ package body Adi.Widget.Html_View.Cascade is
    is
       use type Adi.HTML_Selectors.Dynamic_State;
       P : Natural :=
-        (if State /= Adi.HTML_Selectors.Hovered then D.View.Active_Node
-         elsif Get_States (D.View.all) (State_Hovered) then D.View.Hovered_Node
+        (if State /= Adi.HTML_Selectors.Hovered then D.View.Doc.Active_Node
+         elsif Get_States (D.View.all) (State_Hovered) then D.View.Doc.Hovered_Node
          else 0);
    begin
       while P /= 0 loop
@@ -530,9 +530,9 @@ package body Adi.Widget.Html_View.Cascade is
       Doc   : View_Document (Self'Unrestricted_Access);
       Tag   : constant String := Lower (Doc.Tag_Of (E));
       Id    : constant String := Lower (Doc.Id_Of (E));
-      Real  : constant Boolean := E <= Natural (Self.Nodes.Length);
+      Real  : constant Boolean := E <= Natural (Self.Doc.Nodes.Length);
       Class_Value : constant String :=
-        (if Real then Lower (To_String (Self.Nodes (E).Attrs.Class_Attr)) else "");
+        (if Real then Lower (To_String (Self.Doc.Nodes (E).Attrs.Class_Attr)) else "");
       Hits : Rule_Index_Vectors.Vector;
       --  The names E's ancestors carry.
       Present : Name_Signature := [others => 0];
@@ -540,8 +540,8 @@ package body Adi.Widget.Html_View.Cascade is
       procedure Try (Rules : Rule_Index_Vectors.Vector) is
       begin
          for R of Rules loop
-            if Covers (Present, Self.Sheet_Rules (R).Ancestors)
-              and then Adi.HTML_Selectors.Matches (Self.Sheet_Rules (R).Selector, Doc, E)
+            if Covers (Present, Self.Doc.Sheet_Rules (R).Ancestors)
+              and then Adi.HTML_Selectors.Matches (Self.Doc.Sheet_Rules (R).Selector, Doc, E)
             then
                Hits.Append (R);
             end if;
@@ -563,9 +563,9 @@ package body Adi.Widget.Html_View.Cascade is
       end Add_Attribute;
 
       function Before (L, R : Positive) return Boolean is
-        (Adi.HTML_Selectors."<" (Self.Sheet_Rules (L).Weight, Self.Sheet_Rules (R).Weight)
-         or else (not Adi.HTML_Selectors."<" (Self.Sheet_Rules (R).Weight,
-                                              Self.Sheet_Rules (L).Weight)
+        (Adi.HTML_Selectors."<" (Self.Doc.Sheet_Rules (L).Weight, Self.Doc.Sheet_Rules (R).Weight)
+         or else (not Adi.HTML_Selectors."<" (Self.Doc.Sheet_Rules (R).Weight,
+                                              Self.Doc.Sheet_Rules (L).Weight)
                   and then L < R));
 
       package Sort_Hits is new Rule_Index_Vectors.Generic_Sorting ("<" => Before);
@@ -579,9 +579,9 @@ package body Adi.Widget.Html_View.Cascade is
             if Doc.Id_Of (P) /= "" then
                Mark (Present, Ancestor_Key (Adi.HTML_Selectors.Id_Name, Lower (Doc.Id_Of (P))));
             end if;
-            if P <= Natural (Self.Nodes.Length) then
+            if P <= Natural (Self.Doc.Nodes.Length) then
                declare
-                  Classes : constant String := Lower (To_String (Self.Nodes (P).Attrs.Class_Attr));
+                  Classes : constant String := Lower (To_String (Self.Doc.Nodes (P).Attrs.Class_Attr));
                   I       : Natural := Classes'First;
                begin
                   while I <= Classes'Last loop
@@ -630,11 +630,11 @@ package body Adi.Widget.Html_View.Cascade is
       end;
       if Real and then not Index.By_Attribute.Is_Empty then
          Each_Attribute_Name
-           (To_String (Self.Nodes (E).Attrs.Raw_Attrs), Add_Attribute'Access);
+           (To_String (Self.Doc.Nodes (E).Attrs.Raw_Attrs), Add_Attribute'Access);
          --  A details element opened by a click, its tag without open.
-         if not Self.Details.Is_Empty and then Self.Details.Contains (E)
-           and then Self.Details.Element (E).Open
-           and then not Self.Details.Element (E).Written_Open
+         if not Self.Doc.Details.Is_Empty and then Self.Doc.Details.Contains (E)
+           and then Self.Doc.Details.Element (E).Open
+           and then not Self.Doc.Details.Element (E).Written_Open
          then
             Add_Attribute ("open");
          end if;
@@ -682,18 +682,18 @@ package body Adi.Widget.Html_View.Cascade is
       Merge_Matched (Self, L, Html_Hits, False, Values);
       Merge_Matched (Self, L, Html_Hits, True, Values);
       Intern_Lines (L);
-      Self.Html_Background :=
+      Self.Doc.Html_Background :=
         (case State_Of (L, Prop_Background_Color) is
             when Absent  => Opt_Bg_Color.Unset,
             when Cleared => Opt_Bg_Color.Cleared,
             when Valued  => Opt_Bg_Color.Val (Color_Of (Value_Of (L, Prop_Background_Color))));
-      Self.Html_Background_Image :=
+      Self.Doc.Html_Background_Image :=
         (case State_Of (L, Prop_Background_Image) is
             when Absent  => Opt_Bg_Image.Unset,
             when Cleared => Opt_Bg_Image.Cleared,
             when Valued  =>
               Opt_Bg_Image.Val (Background_Image_Of (Value_Of (L, Prop_Background_Image))));
-      Self.Html_Height :=
+      Self.Doc.Html_Height :=
         (case State_Of (L, Prop_Height) is
             when Absent  => Opt_Size.Unset,
             when Cleared => Opt_Size.Cleared,
@@ -703,14 +703,14 @@ package body Adi.Widget.Html_View.Cascade is
       L := Empty_Rule_Slots;
       Merge_Matched (Self, L, Body_Hits, False, Values);
       if Names_Height (L)
-        or else Set_Properties (Self.Inline_Slots, Inline.Rules) (Prop_Height)
+        or else Set_Properties (Self.Doc.Inline_Slots, Inline.Rules) (Prop_Height)
       then
-         Self.Body_Sets_Height := True;
+         Self.Doc.Body_Sets_Height := True;
       else
          L := Empty_Rule_Slots;
          Merge_Matched (Self, L, Body_Hits, True, Values);
-         Self.Body_Sets_Height :=
-           Names_Height (L) or else Set_Properties (Self.Inline_Slots, Inline.Important) (Prop_Height);
+         Self.Doc.Body_Sets_Height :=
+           Names_Height (L) or else Set_Properties (Self.Doc.Inline_Slots, Inline.Important) (Prop_Height);
       end if;
    end Note_Html_Background;
 
@@ -752,16 +752,16 @@ package body Adi.Widget.Html_View.Cascade is
          Pseudo  : constant Adi.HTML_Selectors.Pseudo_Element :=
            (if Tag = "::before" then Adi.HTML_Selectors.Before else Adi.HTML_Selectors.After);
          Hits    : constant Rule_Index_Vectors.Vector :=
-           Matching_Rules (Self, Parent, Self.Pseudo_Index);
+           Matching_Rules (Self, Parent, Self.Doc.Pseudo_Index);
          Customs : constant Natural :=
-           Custom_Set_Of (Self, Self.Cascades (Parent).Customs, Hits, No_Hits, (others => <>), Pseudo);
+           Custom_Set_Of (Self, Self.Doc.Cascades (Parent).Customs, Hits, No_Hits, (others => <>), Pseudo);
          Values  : Adi.CSS_Parser.Custom_Property_Maps.Map renames
            Values_Ref (Self, Customs).Element.all;
       begin
          Rules := Pseudo_Rules (Self, Hits, Pseudo, Values);
          C := (Valid => True, Customs => Customs,
-               Align => Self.Cascades (Parent).Align,
-               Aligned_By => Self.Cascades (Parent).Align);
+               Align => Self.Doc.Cascades (Parent).Align,
+               Aligned_By => Self.Doc.Cascades (Parent).Align);
       end;
    end Generated_Cascade;
 
@@ -777,9 +777,9 @@ package body Adi.Widget.Html_View.Cascade is
    begin
       declare
          Html_Hits : constant Rule_Index_Vectors.Vector :=
-           Matching_Rules (Self, Natural (Self.Nodes.Length) + 1, Self.Element_Index);
+           Matching_Rules (Self, Natural (Self.Doc.Nodes.Length) + 1, Self.Doc.Element_Index);
          Body_Hits : constant Rule_Index_Vectors.Vector :=
-           Matching_Rules (Self, 1, Self.Element_Index);
+           Matching_Rules (Self, 1, Self.Doc.Element_Index);
          Inline    : constant Inline_Style_Cache_Entry :=
            Inline_Style (Self, To_String (Attrs.Style_Attr));
          Customs   : constant Natural := Custom_Set_Of (Self, 0, Body_Hits, Html_Hits, Inline);
@@ -795,11 +795,11 @@ package body Adi.Widget.Html_View.Cascade is
          --  the other way.
          Merge_Matched (Self, L, Html_Hits, False, Values);
          Merge_Matched (Self, L, Body_Hits, False, Values);
-         Merge_Into (L, Self.Inline_Slots, Inline.Rules);
+         Merge_Into (L, Self.Doc.Inline_Slots, Inline.Rules);
          Merge_Settled (Self, L, Inline.Pending, Values);
          Merge_Matched (Self, L, Html_Hits, True, Values);
          Merge_Matched (Self, L, Body_Hits, True, Values, Origin => Document_Origin);
-         Merge_Into (L, Self.Inline_Slots, Inline.Important);
+         Merge_Into (L, Self.Doc.Inline_Slots, Inline.Important);
          Merge_Settled (Self, L, Inline.Important_Pending, Values);
          Merge_Matched (Self, L, Body_Hits, True, Values, Origin => Default_Origin);
          Intern_Lines (L);
@@ -817,9 +817,9 @@ package body Adi.Widget.Html_View.Cascade is
       L       : out Rule_Slots;
       C       : out Computed_Cascade)
    is
-      Tag    : constant String := To_String (Self.Nodes (Element).Tag_Name);
-      Attrs  : constant Element_Attributes := Self.Nodes (Element).Attrs;
-      Parent : constant Natural := Self.Nodes (Element).Parent;
+      Tag    : constant String := To_String (Self.Doc.Nodes (Element).Tag_Name);
+      Attrs  : constant Element_Attributes := Self.Doc.Nodes (Element).Attrs;
+      Parent : constant Natural := Self.Doc.Nodes (Element).Parent;
       No_Hits : Rule_Index_Vectors.Vector;
    begin
       --  The parent's custom properties first: an element's start from them.
@@ -827,7 +827,7 @@ package body Adi.Widget.Html_View.Cascade is
          Ensure_Cascade (Self, Parent);
       end if;
 
-      if Self.Nodes (Element).Generated then
+      if Self.Doc.Nodes (Element).Generated then
          Generated_Cascade (Self, Tag, Parent, L, C);
          return;
       end if;
@@ -842,12 +842,12 @@ package body Adi.Widget.Html_View.Cascade is
       --  attribute's, the default sheet's.
       declare
          Hits    : constant Rule_Index_Vectors.Vector :=
-           Matching_Rules (Self, Element, Self.Element_Index);
+           Matching_Rules (Self, Element, Self.Doc.Element_Index);
          Inline  : constant Inline_Style_Cache_Entry :=
            (if Length (Attrs.Style_Attr) = 0 then No_Inline_Style
             else Inline_Style (Self, To_String (Attrs.Style_Attr)));
          Customs : constant Natural :=
-           Custom_Set_Of (Self, (if Parent = 0 then 0 else Self.Cascades (Parent).Customs),
+           Custom_Set_Of (Self, (if Parent = 0 then 0 else Self.Doc.Cascades (Parent).Customs),
                        Hits, No_Hits, Inline);
          Values  : Adi.CSS_Parser.Custom_Property_Maps.Map renames
            Values_Ref (Self, Customs).Element.all;
@@ -855,7 +855,7 @@ package body Adi.Widget.Html_View.Cascade is
          Own       : Descendant_Align;
          Has_Align : Boolean;
          Inherited : constant Descendant_Align :=
-           (if Parent = 0 then Align_None else Self.Cascades (Parent).Align);
+           (if Parent = 0 then Align_None else Self.Doc.Cascades (Parent).Align);
          --  A text-align named by the document, the style attribute or a
          --  default !important rule: above where Own comes from, the tag
          --  (center, with the default sheet) or the hints.
@@ -881,8 +881,8 @@ package body Adi.Widget.Html_View.Cascade is
          procedure Over (S : Rule_Span) is
          begin
             if S.Count > 0 then
-               Above := Above or else Set_Properties (Self.Inline_Slots, S) (Prop_Text_Align);
-               Merge_Into (L, Self.Inline_Slots, S);
+               Above := Above or else Set_Properties (Self.Doc.Inline_Slots, S) (Prop_Text_Align);
+               Merge_Into (L, Self.Doc.Inline_Slots, S);
             end if;
          end Over;
       begin
@@ -890,11 +890,11 @@ package body Adi.Widget.Html_View.Cascade is
          --  it takes the group's, as cells take the row's.
          L :=
            (if Tag = "tr" and then not Is_Tag (Self, Parent, "table") then Tag_Default_Slots ("div")
-            else Tag_Default_Slots (Tag, Quirks => Self.Mode = Quirks));
+            else Tag_Default_Slots (Tag, Quirks => Self.Doc.Mode = Quirks));
          Presentational_Hints (Self, Element, Hints, Own, Has_Align);
          Direction_Hints (Self, Element, Tag, Hints);
          --  An outermost svg's presentation attributes stand with them.
-         if Self.Nodes (Element).Namespace = SVG_Namespace then
+         if Self.Doc.Nodes (Element).Namespace = SVG_Namespace then
             Add_Outer_Presentation_Hints (Self, Element, Hints);
          end if;
          --  The default sheet stands with the tag defaults: a text-align of
@@ -936,7 +936,7 @@ package body Adi.Widget.Html_View.Cascade is
       Rules          : out Rule_Slots;
       Customs        : out Natural)
    is
-      Attrs   : Element_Attributes renames Self.Nodes.Constant_Reference (Element).Attrs;
+      Attrs   : Element_Attributes renames Self.Doc.Nodes.Constant_Reference (Element).Attrs;
       No_Hits : Rule_Index_Vectors.Vector;
       --  The document's rules alone: the default sheet is HTML's.
       Hits    : Rule_Index_Vectors.Vector;
@@ -945,8 +945,8 @@ package body Adi.Widget.Html_View.Cascade is
          else Inline_Style (Self, To_String (Attrs.Style_Attr)));
       L       : Rule_Slots := Tag_Default_Slots ("");
    begin
-      for R of Matching_Rules (Self, Element, Self.Element_Index) loop
-         if R > Self.Default_Rule_Last then
+      for R of Matching_Rules (Self, Element, Self.Doc.Element_Index) loop
+         if R > Self.Doc.Default_Rule_Last then
             Hits.Append (R);
          end if;
       end loop;
@@ -957,10 +957,10 @@ package body Adi.Widget.Html_View.Cascade is
       begin
          Add_Presentation_Hints (Self, Element, Parent_Opacity, Parent_Display, L);
          Merge_Matched (Self, L, Hits, False, Values, Origin => Document_Origin);
-         Merge_Into (L, Self.Inline_Slots, Inline.Rules);
+         Merge_Into (L, Self.Doc.Inline_Slots, Inline.Rules);
          Merge_Settled (Self, L, Inline.Pending, Values);
          Merge_Matched (Self, L, Hits, True, Values, Origin => Document_Origin);
-         Merge_Into (L, Self.Inline_Slots, Inline.Important);
+         Merge_Into (L, Self.Doc.Inline_Slots, Inline.Important);
          Merge_Settled (Self, L, Inline.Important_Pending, Values);
       end;
       Intern_Lines (L);
@@ -969,26 +969,26 @@ package body Adi.Widget.Html_View.Cascade is
 
    procedure Drop_Cascades (Self : in out Html_View) is
    begin
-      Self.Cascades.Clear;
-      Clear (Self.Cascade_Slots);
-      Self.Generated_Current := False;
+      Self.Doc.Cascades.Clear;
+      Clear (Self.Doc.Cascade_Slots);
+      Self.Doc.Generated_Current := False;
       Reset_Custom_Sets (Self);
-      Self.SVG_Drawings.Clear;
-      Self.SVG_Text_Bytes := 0;
+      Self.Doc.SVG_Drawings.Clear;
+      Self.Doc.SVG_Text_Bytes := 0;
    end Drop_Cascades;
 
    procedure Follow_Pointer (Self : in out Html_View) is
       Inside : constant Boolean := Get_States (Self) (State_Hovered);
    begin
-      if Self.Dynamic_Rules
-        and then (Self.Cascade_Hover /= Self.Hovered_Node
-                  or else Self.Cascade_Active /= Self.Active_Node
-                  or else Self.Cascade_Inside /= Inside)
+      if Self.Doc.Dynamic_Rules
+        and then (Self.Doc.Cascade_Hover /= Self.Doc.Hovered_Node
+                  or else Self.Doc.Cascade_Active /= Self.Doc.Active_Node
+                  or else Self.Doc.Cascade_Inside /= Inside)
       then
          Drop_Cascades (Self);
-         Self.Cascade_Hover := Self.Hovered_Node;
-         Self.Cascade_Active := Self.Active_Node;
-         Self.Cascade_Inside := Inside;
+         Self.Doc.Cascade_Hover := Self.Doc.Hovered_Node;
+         Self.Doc.Cascade_Active := Self.Doc.Active_Node;
+         Self.Doc.Cascade_Inside := Inside;
       end if;
    end Follow_Pointer;
 
@@ -997,7 +997,7 @@ package body Adi.Widget.Html_View.Cascade is
    --  elements whose content CSS does not lay out).
    procedure Contents_As_None (Self : Html_View; Element : Positive; L : in out Rule_Slots) is
    begin
-      if Self.Nodes (Element).Namespace /= HTML_Namespace
+      if Self.Doc.Nodes (Element).Namespace /= HTML_Namespace
         and then State_Of (L, Prop_Display) = Valued
         and then Display_Of (Value_Of (L, Prop_Display)) = Display_Contents
       then
@@ -1015,8 +1015,8 @@ package body Adi.Widget.Html_View.Cascade is
    begin
       Compute_Cascade_Rules (Self, Element, L, C);
       Contents_As_None (Self, Element, L);
-      Add (Self.Cascade_Slots, L, Span);
-      Self.Cascades.Replace_Element
+      Add (Self.Doc.Cascade_Slots, L, Span);
+      Self.Doc.Cascades.Replace_Element
         (Element,
          (Valid      => True,
           Rules      => Span,
@@ -1036,17 +1036,17 @@ package body Adi.Widget.Html_View.Cascade is
       --  appending many at once builds them on the stack. Capacity at
       --  least doubles: generated nodes arrive one by one, and each
       --  reallocation initialises every entry.
-      if Self.Cascades.Length < Self.Nodes.Length then
-         if Self.Cascades.Capacity < Self.Nodes.Length then
-            Self.Cascades.Reserve_Capacity
-              (Ada.Containers.Count_Type'Max (Self.Nodes.Length, 2 * Self.Cascades.Capacity));
+      if Self.Doc.Cascades.Length < Self.Doc.Nodes.Length then
+         if Self.Doc.Cascades.Capacity < Self.Doc.Nodes.Length then
+            Self.Doc.Cascades.Reserve_Capacity
+              (Ada.Containers.Count_Type'Max (Self.Doc.Nodes.Length, 2 * Self.Doc.Cascades.Capacity));
          end if;
-         while Self.Cascades.Length < Self.Nodes.Length loop
-            Self.Cascades.Append (Cascade_Entry'(Valid => False, Customs => 0, others => <>));
+         while Self.Doc.Cascades.Length < Self.Doc.Nodes.Length loop
+            Self.Doc.Cascades.Append (Cascade_Entry'(Valid => False, Customs => 0, others => <>));
          end loop;
       end if;
 
-      if Self.Cascades (Element).Valid then
+      if Self.Doc.Cascades (Element).Valid then
          return;
       end if;
 
@@ -1056,9 +1056,9 @@ package body Adi.Widget.Html_View.Cascade is
          Chain : Node_Index_Vectors.Vector;
          P     : Natural := Element;
       begin
-         while P /= 0 and then not Self.Cascades (P).Valid loop
+         while P /= 0 and then not Self.Doc.Cascades (P).Valid loop
             Chain.Append (P);
-            P := Self.Nodes (P).Parent;
+            P := Self.Doc.Nodes (P).Parent;
          end loop;
          for K in reverse Chain.First_Index .. Chain.Last_Index loop
             declare
@@ -1078,16 +1078,16 @@ package body Adi.Widget.Html_View.Cascade is
       Element : Positive) return Rule_Slots is
    begin
       Ensure_Cascade (Self, Element);
-      return Slots_Of (Self.Cascade_Slots, Self.Cascades (Element).Rules);
+      return Slots_Of (Self.Doc.Cascade_Slots, Self.Doc.Cascades (Element).Rules);
    end Element_Cascade_Rules;
 
    function Cascaded
      (Self : Html_View; Element : Positive; P : CSS_Property) return Slot_State is
-     (State_Of (Self.Cascade_Slots, Self.Cascades (Element).Rules, P));
+     (State_Of (Self.Doc.Cascade_Slots, Self.Doc.Cascades (Element).Rules, P));
 
    function Cascaded_Value
      (Self : Html_View; Element : Positive; P : CSS_Property) return Value_Ref is
-     (Value_Of (Self.Cascade_Slots, Self.Cascades (Element).Rules, P));
+     (Value_Of (Self.Doc.Cascade_Slots, Self.Doc.Cascades (Element).Rules, P));
 
    function Cascaded_Opacity (Self : Html_View; Element : Positive) return Opacity_Value is
      (if Cascaded (Self, Element, Prop_Opacity) = Valued
@@ -1104,7 +1104,7 @@ package body Adi.Widget.Html_View.Cascade is
       Element : Positive) return Descendant_Align is
    begin
       Ensure_Cascade (Self, Element);
-      return Self.Cascades (Element).Aligned_By;
+      return Self.Doc.Cascades (Element).Aligned_By;
    end Aligned_By;
 
    function Used_Color (C, Color : Color_Value) return Color_Value is
@@ -1243,18 +1243,18 @@ package body Adi.Widget.Html_View.Cascade is
       Parent     : Resolved_Style;
       Has_Parent : Boolean) return Resolved_Style
    is
-      Span       : constant Rule_Span := Self.Cascades (Element).Rules;
+      Span       : constant Rule_Span := Self.Doc.Cascades (Element).Rules;
       Weight_Set : constant Boolean :=
-        State_Of (Self.Cascade_Slots, Span, Prop_Font_Weight) = Valued;
+        State_Of (Self.Doc.Cascade_Slots, Span, Prop_Font_Weight) = Valued;
    begin
-      return Result : Resolved_Style := Resolve (Self.Cascade_Slots, Span) do
+      return Result : Resolved_Style := Resolve (Self.Doc.Cascade_Slots, Span) do
          Inherit_Document
-           (Result, Set_Properties (Self.Cascade_Slots, Span),
-            Color_Set  => State_Of (Self.Cascade_Slots, Span, Prop_Color) = Valued,
+           (Result, Set_Properties (Self.Doc.Cascade_Slots, Span),
+            Color_Set  => State_Of (Self.Doc.Cascade_Slots, Span, Prop_Color) = Valued,
             Weight_Set => Weight_Set,
             Weight     =>
               (if Weight_Set
-               then Font_Weight_Of (Value_Of (Self.Cascade_Slots, Span, Prop_Font_Weight))
+               then Font_Weight_Of (Value_Of (Self.Doc.Cascade_Slots, Span, Prop_Font_Weight))
                else Default_Font_Weight),
             Parent     => Parent,
             Has_Parent => Has_Parent);
@@ -1270,17 +1270,17 @@ package body Adi.Widget.Html_View.Cascade is
    procedure Drop_Generated (Self : in out Html_View) is
       use type Ada.Containers.Count_Type;
    begin
-      while not Self.Nodes.Is_Empty and then Self.Nodes.Last_Element.Generated loop
-         Self.Nodes.Delete_Last;
+      while not Self.Doc.Nodes.Is_Empty and then Self.Doc.Nodes.Last_Element.Generated loop
+         Self.Doc.Nodes.Delete_Last;
       end loop;
-      if Self.Cascades.Length > Self.Nodes.Length then
-         Self.Cascades.Set_Length (Self.Nodes.Length);
+      if Self.Doc.Cascades.Length > Self.Doc.Nodes.Length then
+         Self.Doc.Cascades.Set_Length (Self.Doc.Nodes.Length);
       end if;
-      Self.Pseudo_Nodes.Clear;
+      Self.Doc.Pseudo_Nodes.Clear;
    end Drop_Generated;
 
    procedure Copy_Node (Self : Html_View; Index : Positive; N : out Node) is
-      Held : Node renames Self.Nodes.Constant_Reference (Index).Element.all;
+      Held : Node renames Self.Doc.Nodes.Constant_Reference (Index).Element.all;
    begin
       if Held.Kind = Element_Node and then Held.Namespace /= HTML_Namespace then
          N := (Kind      => Element_Node,
@@ -1306,7 +1306,7 @@ package body Adi.Widget.Html_View.Cascade is
       function Make (Pseudo : Adi.HTML_Selectors.Pseudo_Element; Tag : String) return Natural is
          No_Hits : Rule_Index_Vectors.Vector;
          Customs : constant Natural :=
-           Custom_Set_Of (Self, Self.Cascades (Index).Customs, Hits, No_Hits, (others => <>), Pseudo);
+           Custom_Set_Of (Self, Self.Doc.Cascades (Index).Customs, Hits, No_Hits, (others => <>), Pseudo);
          Values  : Adi.CSS_Parser.Custom_Property_Maps.Map renames
            Values_Ref (Self, Customs).Element.all;
          Rules   : constant Rule_Slots := Pseudo_Rules (Self, Hits, Pseudo, Values);
@@ -1317,7 +1317,7 @@ package body Adi.Widget.Html_View.Cascade is
          if State_Of (Rules, Prop_Content) /= Valued or else Content.Kind /= Content_Text then
             return 0;
          end if;
-         Self.Nodes.Append
+         Self.Doc.Nodes.Append
            (Node'(Kind      => Element_Node,
                   Parent    => Index,
                   Position  => 0,
@@ -1328,14 +1328,14 @@ package body Adi.Widget.Html_View.Cascade is
                   Attrs     => <>,
                   Children  => <>));
          declare
-            Made : constant Positive := Positive (Self.Nodes.Last_Index);
+            Made : constant Positive := Positive (Self.Doc.Nodes.Last_Index);
             Text : constant String := Text_Of (Content.Text);
          begin
             if Text'Length > 0 then
-               if not Self.Bidi_Text and then Has_Bidi_Text (Text) then
-                  Self.Bidi_Text := True;
+               if not Self.Doc.Bidi_Text and then Has_Bidi_Text (Text) then
+                  Self.Doc.Bidi_Text := True;
                end if;
-               Self.Nodes.Append
+               Self.Doc.Nodes.Append
                  (Node'(Kind      => Text_Node,
                         Parent    => Made,
                         Position  => 1,
@@ -1343,21 +1343,21 @@ package body Adi.Widget.Html_View.Cascade is
                         Namespace => HTML_Namespace,
                         In_SVG    => False,
                         Text      => To_Unbounded_String (Text)));
-               Self.Nodes.Reference (Made).Children.Append (Positive (Self.Nodes.Last_Index));
+               Self.Doc.Nodes.Reference (Made).Children.Append (Positive (Self.Doc.Nodes.Last_Index));
             end if;
             return Made;
          end;
       end Make;
    begin
-      if not Self.Pseudo_Nodes.Contains (Index) then
+      if not Self.Doc.Pseudo_Nodes.Contains (Index) then
          declare
             Pair : Pseudo_Pair;
          begin
-            Hits := Matching_Rules (Self, Index, Self.Pseudo_Index);
+            Hits := Matching_Rules (Self, Index, Self.Doc.Pseudo_Index);
             Ensure_Cascade (Self, Index);
             Pair.Before := Make (Adi.HTML_Selectors.Before, "::before");
             Pair.After := Make (Adi.HTML_Selectors.After, "::after");
-            Self.Pseudo_Nodes.Insert (Index, Pair);
+            Self.Doc.Pseudo_Nodes.Insert (Index, Pair);
          end;
       end if;
    end Ensure_Pseudo;
@@ -1371,9 +1371,9 @@ package body Adi.Widget.Html_View.Cascade is
       if N.Kind /= Element_Node or else N.Generated or else N.Namespace /= HTML_Namespace then
          return N;
       end if;
-      if not Self.Details.Is_Empty then
+      if not Self.Doc.Details.Is_Empty then
          declare
-            Position : constant Details_Maps.Cursor := Self.Details.Find (Index);
+            Position : constant Details_Maps.Cursor := Self.Doc.Details.Find (Index);
          begin
             if Details_Maps.Has_Element (Position)
               and then not Details_Maps.Element (Position).Open
@@ -1385,12 +1385,12 @@ package body Adi.Widget.Html_View.Cascade is
             end if;
          end;
       end if;
-      if not Self.Has_Pseudo_Rules then
+      if not Self.Doc.Has_Pseudo_Rules then
          return N;
       end if;
       Ensure_Pseudo (Self, Index);
       declare
-         Pair : constant Pseudo_Pair := Self.Pseudo_Nodes (Index);
+         Pair : constant Pseudo_Pair := Self.Doc.Pseudo_Nodes (Index);
       begin
          if Pair.Before /= 0 then
             N.Children.Prepend (Pair.Before);
@@ -1406,7 +1406,7 @@ package body Adi.Widget.Html_View.Cascade is
       L : Kid_List := (Element => Index, others => <>);
    begin
       declare
-         Held : Node renames Self.Nodes.Constant_Reference (Index).Element.all;
+         Held : Node renames Self.Doc.Nodes.Constant_Reference (Index).Element.all;
       begin
          if Held.Kind /= Element_Node then
             return L;
@@ -1419,9 +1419,9 @@ package body Adi.Widget.Html_View.Cascade is
             return L;
          end if;
       end;
-      if not Self.Details.Is_Empty then
+      if not Self.Doc.Details.Is_Empty then
          declare
-            Position : constant Details_Maps.Cursor := Self.Details.Find (Index);
+            Position : constant Details_Maps.Cursor := Self.Doc.Details.Find (Index);
          begin
             if Details_Maps.Has_Element (Position)
               and then not Details_Maps.Element (Position).Open
@@ -1432,10 +1432,10 @@ package body Adi.Widget.Html_View.Cascade is
             end if;
          end;
       end if;
-      if Self.Has_Pseudo_Rules then
+      if Self.Doc.Has_Pseudo_Rules then
          Ensure_Pseudo (Self, Index);
-         L.Before := Self.Pseudo_Nodes (Index).Before;
-         L.After := Self.Pseudo_Nodes (Index).After;
+         L.Before := Self.Doc.Pseudo_Nodes (Index).Before;
+         L.After := Self.Doc.Pseudo_Nodes (Index).After;
       end if;
       return L;
    end Kids_Of;
@@ -1453,7 +1453,7 @@ package body Adi.Widget.Html_View.Cascade is
       elsif L.Closed then
          return L.Summary;
       else
-         return Self.Nodes.Constant_Reference (L.Element).Children (J);
+         return Self.Doc.Nodes.Constant_Reference (L.Element).Children (J);
       end if;
    end Kid;
 

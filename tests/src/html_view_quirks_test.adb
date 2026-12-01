@@ -285,6 +285,8 @@ procedure Html_View_Quirks_Test is
 
 begin
    Start_Suite ("Html_View quirks");
+   --  Made before Start_Suite set the tests' policy.
+   HV.Set_Failure_Policy (W, HV.Propagate);
    Test_Detection;
    Test_Setting;
    Test_Table_Quirk;

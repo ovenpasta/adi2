@@ -4,6 +4,7 @@
 pragma Ada_2022;
 
 with Ada.Containers.Vectors;
+private with Ada.Finalization;
 with Adi.Bidi.Algorithm;
 with Adi.CSS_Parser;
 with Adi.CSS_Styles;
@@ -264,6 +265,84 @@ package Adi.Widget.Html_View is
       Scale : Pixel_Type);
    function Get_Content_Scale (Self : Html_View) return Pixel_Type;
 
+   ----------------------------------------------------------------------
+   --  Document failures
+   ----------------------------------------------------------------------
+
+   --  Where a document failed: reading it (Set_HTML, and the setters
+   --  that read it again), laying it out, or drawing it.
+   type Failure_Stage is (No_Failure, Loading, Laying_Out, Drawing);
+
+   --  The exception a document failed with.
+   type Failure_Report is record
+      Stage   : Failure_Stage := No_Failure;
+      Name    : Unbounded_String;
+      Message : Unbounded_String;
+   end record;
+
+   --  What the view does when reading, styling, laying out or drawing
+   --  its document raises. Either way it first drops the document whole
+   --  (its tree, sheets, cascade, caches, measurements and layout) and
+   --  is ready for the next one; its settings and connections stay.
+   --  Contain then records the failure (Last_Failure), logs it
+   --  (Adi.Log.Error, development builds only), shows the failure
+   --  document (Set_Failure_HTML) and queues Failure. Propagate raises the exception again, for tests and
+   --  for applications a failure should stop. An exception from an
+   --  application's asset or resource callback is raised again under
+   --  either policy, but for Storage_Error, which the document's depth
+   --  may have caused. A stack overflow mostly reaches the view as
+   --  Program_Error, raised by finalization the overflow left no room
+   --  for, rather than Storage_Error.
+   type Failure_Policy is (Contain, Propagate);
+
+   --  Raised by Set_HTML, Clear, the setters that read the document
+   --  again (quirks detection, the resource and asset callbacks, the
+   --  default sheet) and Build_Items when called while the view reads,
+   --  lays out or draws its document: from one of its own asset or
+   --  resource callbacks. A new document is set from such a callback
+   --  through Adi.Dispatch.
+   Document_Busy : exception;
+
+   --  The policy of a view made from now on, Contain at first.
+   procedure Set_Default_Failure_Policy (Policy : Failure_Policy);
+
+   procedure Set_Failure_Policy (Self : in out Html_View; Policy : Failure_Policy);
+   function Get_Failure_Policy (Self : Html_View) return Failure_Policy;
+
+   --  The document shown in place of one that failed, under Contain:
+   --  none (an empty view) at first. Get_HTML then returns it. One that
+   --  fails too, at any stage, leaves the view empty until the next
+   --  Set_HTML, Clear or Set_Failure_HTML.
+   procedure Set_Failure_HTML (Self : in out Html_View; Source : String);
+   function Get_Failure_HTML (Self : Html_View) return String;
+
+   --  How the document last failed; Stage No_Failure when the document
+   --  shown has not. Set_HTML and Clear reset it.
+   function Last_Failure (Self : Html_View) return Failure_Report;
+
+   --  Emitted under Contain for each failure, through Adi.Dispatch: at
+   --  the start of the next frame under Adi.App.Run, or when the
+   --  application calls Adi.Dispatch.Drain. It runs outside the view's
+   --  work, so a handler may set a new document or destroy the view; an
+   --  exception it raises propagates from Drain, the reports after it
+   --  dropped. A
+   --  release build logs nothing (Adi.Log writes in development only):
+   --  an application that wants to know reads Last_Failure or connects
+   --  here.
+   type Failure_Callback is access procedure
+     (Self    : Html_View_Handle;
+      Failure : Failure_Report);
+
+   package Failure_Signals is new Adi.Signal (Failure_Callback, null);
+
+   procedure Connect_Failure
+     (Self : in out Html_View; CB : Failure_Callback);
+   function Connect_Failure
+     (Self : in out Html_View; CB : Failure_Callback)
+      return Failure_Signals.Connection_Id;
+   procedure Disconnect_Failure
+     (Self : in out Html_View; Id : Failure_Signals.Connection_Id);
+
    procedure Connect_Link_Click
      (Self : in out Html_View; CB : Link_Click_Callback);
    function Connect_Link_Click
@@ -321,8 +400,23 @@ package Adi.Widget.Html_View is
    procedure Set_Default_Stylesheet_String
      (H : Html_View_Handle; CSS : String);
    function  Get_Default_Stylesheet (H : Html_View_Handle) return String;
+   procedure Set_Failure_Policy (H : Html_View_Handle; Policy : Failure_Policy);
+   function  Get_Failure_Policy (H : Html_View_Handle) return Failure_Policy;
+   procedure Set_Failure_HTML (H : Html_View_Handle; Source : String);
+   function  Get_Failure_HTML (H : Html_View_Handle) return String;
+   function  Last_Failure (H : Html_View_Handle) return Failure_Report;
+   procedure Connect_Failure (H : Html_View_Handle; CB : Failure_Callback);
+   function  Connect_Failure
+     (H : Html_View_Handle; CB : Failure_Callback)
+      return Failure_Signals.Connection_Id;
+   procedure Disconnect_Failure
+     (H : Html_View_Handle; Id : Failure_Signals.Connection_Id);
 
    overriding procedure Build_Items (Self : in out Html_View);
+   overriding procedure Render_Content
+     (Self : in out Html_View;
+      Ctx  : in out Render_Context;
+      Area : Rectangle);
    overriding procedure Layout (Self : in out Html_View);
    overriding function Measure_Content (Self : Html_View) return Size_2D;
 
@@ -731,7 +825,23 @@ private
    package SVG_Drawing_Maps is new Ada.Containers.Ordered_Maps
      (Key_Type => Positive, Element_Type => SVG_Drawing);
 
-   type Html_View is new Widget with record
+   type Document_State;
+   type Document_Access is access Document_State;
+
+   --  What one document makes the view hold: its source and tree, its
+   --  sheets and cascade, its caches, the pointer state over it and its
+   --  layout. On the heap, owned by the view's Document_Owner, so a
+   --  document that fails is dropped whole (Drop_Document): a failure may
+   --  leave its containers busy for good, when unwinding a stack
+   --  overflow cannot finalize the references held in the deepest
+   --  frames.
+   type Document_State is record
+      --  The view's failure document, read in place of one that failed.
+      Failure_Document : Boolean := False;
+      --  Dropped while borrowed: dead, kept until the last borrow ends,
+      --  chained to the next such.
+      Dead      : Boolean := False;
+      Next_Dead : Document_Access;
       Source          : Unbounded_String := Null_Unbounded_String;
       Nodes           : Node_Vectors.Vector;
       Links           : Link_Fragment_Vectors.Vector;
@@ -753,9 +863,6 @@ private
       SVG_Text_Bytes  : Natural := 0;
       Inline_Style_Cache : Inline_Style_Cache_Maps.Map;
       Inline_Slots       : Adi.CSS_Styles.Rule_Pools.Rule_Pool;
-      Link_Click      : Link_Click_Signals.Signal;
-      On_Load_Asset   : Asset_Load_Callback := null;
-      On_Load_Resource : Resource_Load_Callback := null;
       CSS_Sheet       : Adi.CSS_Parser.Rule_Sheet;
       Root_Font_Size  : Adi.CSS_Styles.Length_Value :=
         Adi.CSS_Styles.Default_Font_Size;
@@ -845,18 +952,6 @@ private
       Pressed_Summary : Natural := 0;
       Pressed_Href    : Unbounded_String := Null_Unbounded_String;
       Pressed_Is_Link : Boolean := False;
-      Content_Scale   : Pixel_Type := 1.0;
-      Default_CSS : Unbounded_String := Null_Unbounded_String;
-      --  The default sheet closed at its end, as a document's sheets
-      --  are, so it cannot reach into them; its media queries; and how
-      --  many rules it holds when those answer as Default_Answers says,
-      --  while Default_Counted.
-      Default_Closed  : Unbounded_String := Null_Unbounded_String;
-      Default_Queries : Adi.CSS_Media.Query_List;
-      Default_Answers : Unbounded_String := Null_Unbounded_String;
-      Default_Counted : Boolean := False;
-      Default_Count   : Natural := 0;
-      Quirks_Detection : Boolean := False;
 
       --  Cached size from the most recent Layout_And_Build pass.  Used
       --  by Measure_Content so the widget reports its real document
@@ -867,11 +962,6 @@ private
       --  subsequent measures return the real values.
       Cached_Content_W : Pixel_Type := 0.0;
       Cached_Content_H : Pixel_Type := 0.0;
-
-      --  Advances whenever the document itself changes: new source, new
-      --  stylesheet, or a different asset loader, which drops the image
-      --  cache without touching the source.
-      Doc_Generation : Document_Generation := 0;
 
       Layout_Cache : Document_Layout;
       Layout_Key   : Cache_Key;
@@ -885,13 +975,79 @@ private
       --  The generated nodes were made from the cascade as it is: kept
       --  from one layout to the next until the cascade is reset.
       Generated_Current : Boolean := False;
-
-      Layout_Passes : Pass_Count := 0;
-      Stats         : Html_Statistics;
       --  Steps the layout's float queries took that it has not yet
       --  counted as work (Work_Float_Steps).
       Float_Steps   : Natural := 0;
    end record;
+
+   --  The view's document (View.Doc), its spare and the documents
+   --  dropped while borrowed: Adi.Widget.Html_View.Documents makes and
+   --  frees them all, and lends the document (Documents.Borrow) to the
+   --  work that reads, lays out or draws it. Generation moves with each
+   --  replacement.
+   type Document_Owner (View : not null access Html_View) is
+     new Ada.Finalization.Limited_Controlled with record
+      Spare      : Document_Access;
+      Dead       : Document_Access;
+      Borrows    : Natural := 0;
+      Generation : Document_Generation := 0;
+   end record;
+   overriding procedure Initialize (Owner : in out Document_Owner);
+   overriding procedure Finalize (Owner : in out Document_Owner);
+
+   --  The view's settings, connections and counters; its document is
+   --  Doc.
+   type Html_View is new Widget with record
+      Doc       : Document_Access;
+      Doc_Owner : aliased Document_Owner (Html_View'Access);
+      --  Document failures: the policy, the failure document, the last
+      --  failure, its signal; and whether an application callback raised
+      --  what is propagating.
+      Policy          : Failure_Policy := Contain;
+      Failure_HTML    : Unbounded_String := Null_Unbounded_String;
+      Failure         : Failure_Report;
+      Failure_Signal  : Failure_Signals.Signal;
+      Callback_Raised : Boolean := False;
+      --  Whether the failure document failed since the last Set_HTML,
+      --  Clear or Set_Failure_HTML: it is not read again. Whether one is
+      --  to be read by the next layout, after a failure while drawing.
+      Failure_Doc_Failed  : Boolean := False;
+      Failure_Doc_Pending : Boolean := False;
+      --  Set_HTML and Clear made since the view was: a queued report for
+      --  a document set over is dropped.
+      Document_Set : Document_Generation := 0;
+      --  A drop reset the scroll offset from Scroll_Reset_From without
+      --  telling observers yet.
+      Scroll_Reset      : Boolean := False;
+      Scroll_Reset_From : Pixel_Type := 0.0;
+      --  Set by Html_View.Testing, read in development builds only:
+      --  Constraint_Error is raised at the end of a parse (Loading), at
+      --  the element whose id is "fault" (Laying_Out), or once the items
+      --  of a document that has nodes are drawn (Drawing).
+      Test_Fault      : Failure_Stage := No_Failure;
+      Link_Click      : Link_Click_Signals.Signal;
+      On_Load_Asset   : Asset_Load_Callback := null;
+      On_Load_Resource : Resource_Load_Callback := null;
+      Content_Scale   : Pixel_Type := 1.0;
+      Default_CSS : Unbounded_String := Null_Unbounded_String;
+      --  The default sheet closed at its end, as a document's sheets
+      --  are, so it cannot reach into them; its media queries; and how
+      --  many rules it holds when those answer as Default_Answers says,
+      --  while Default_Counted.
+      Default_Closed  : Unbounded_String := Null_Unbounded_String;
+      Default_Queries : Adi.CSS_Media.Query_List;
+      Default_Answers : Unbounded_String := Null_Unbounded_String;
+      Default_Counted : Boolean := False;
+      Default_Count   : Natural := 0;
+      Quirks_Detection : Boolean := False;
+
+      --  Advances whenever the document itself changes: new source, new
+      --  stylesheet, or a different asset loader, which drops the image
+      --  cache without touching the source.
+      Doc_Generation : Document_Generation := 0;
+
+      Layout_Passes : Pass_Count := 0;
+      Stats         : Html_Statistics;   end record;
 
    type Html_View_Handle is record
       Id : Widget_Stores.Object_Id := Widget_Stores.Null_Id;

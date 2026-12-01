@@ -20,4 +20,9 @@ package body Adi.Widget.Window_Bridge is
       Adi.Widget.Destroy_Notices.Append (P);
    end Install_Destroy_Notice;
 
+   procedure Install_Busy_Query (Query : not null Busy_Query) is
+   begin
+      Adi.Widget.Window_Busy := Adi.Widget.Busy_Query_Func (Query);
+   end Install_Busy_Query;
+
 end Adi.Widget.Window_Bridge;

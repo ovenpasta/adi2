@@ -204,7 +204,7 @@ package body Adi.Widget.Html_View.Lines is
       else
          Adi.HTML_Floats.Free_Range
            (Flow.Floats, Line_Top (C), Current_Line_H, Block_Left, Block_Right, Start, Stop,
-            C.View.all.Float_Steps);
+            C.View.all.Doc.Float_Steps);
       end if;
    end Line_Range;
 
@@ -254,7 +254,7 @@ package body Adi.Widget.Html_View.Lines is
       end if;
       Adi.HTML_Floats.Fit
         (Flow.Floats, Need + (X - Old_Start), Pixel_Type'Max (Height, Current_Line_H), Line_Top (C),
-         Block_Left, Block_Right, New_Y, Start, Stop, C.View.all.Float_Steps);
+         Block_Left, Block_Right, New_Y, Start, Stop, C.View.all.Doc.Float_Steps);
       if New_Y > Line_Top (C) then
          Y := New_Y - Pending_Margin (C);
          declare
@@ -442,7 +442,7 @@ package body Adi.Widget.Html_View.Lines is
       Marker_Width := Marker_Height;
       Marker := (Kind => Image_Marker,
                  Img  => Adi.Image.To_Handle
-                           (if Self.Details.Element (Details).Open then Open_Marker
+                           (if Self.Doc.Details.Element (Details).Open then Open_Marker
                             else Closed_Marker));
    end Resolve_Summary_Marker;
 
@@ -2366,7 +2366,7 @@ package body Adi.Widget.Html_View.Lines is
          begin
             Adi.HTML_Floats.Fit
               (Flow.Floats, Width + Margins.Left + Margins.Right, Height, Y,
-               Flow.Block_Left, Flow.Block_Right, Top, Left, Right, C.View.all.Float_Steps);
+               Flow.Block_Left, Flow.Block_Right, Top, Left, Right, C.View.all.Doc.Float_Steps);
             Y := Pixel_Type'Max (Y, Top);
          end;
       end if;
@@ -2709,7 +2709,7 @@ package body Adi.Widget.Html_View.Lines is
          F.Style := Element_Style (C, Kid, Parent);
          declare
             Display_Set : constant Boolean := Cascaded (Self, Kid, Prop_Display) = Valued;
-            Tag : constant String := To_String (Self.Nodes (Kid).Tag_Name);
+            Tag : constant String := To_String (Self.Doc.Nodes (Kid).Tag_Name);
          begin
             if F.Style.Display = Display_Contents then
                null;
@@ -2745,9 +2745,9 @@ package body Adi.Widget.Html_View.Lines is
       --  an element.
       procedure Enter (Kid : Positive; Parent : Resolved_Style) is
       begin
-         case Self.Nodes (Kid).Kind is
+         case Self.Doc.Nodes (Kid).Kind is
             when Text_Node =>
-               Scan (To_String (Self.Nodes (Kid).Text), Parent);
+               Scan (To_String (Self.Doc.Nodes (Kid).Text), Parent);
             when Break_Node =>
                Done := True;
             when Element_Node =>

@@ -34,26 +34,26 @@ package body Adi.Widget.Html_View.Bidi_Prep is
    end Has_Bidi_Text;
 
    procedure Note_Directions (Self : in out Html_View) is
-      N : constant Natural := Natural (Self.Nodes.Length);
+      N : constant Natural := Natural (Self.Doc.Nodes.Length);
 
       function Attribute_Of (E : Positive) return Dir_Attribute is
          Found : Boolean;
       begin
-         if Self.Nodes (E).Kind /= Element_Node then
+         if Self.Doc.Nodes (E).Kind /= Element_Node then
             return Dir_None;
          end if;
          declare
             Value : constant String :=
               Lower (Trimmed (Find_Attribute
-                (To_String (Self.Nodes (E).Attrs.Raw_Attrs), "dir", Found)));
+                (To_String (Self.Doc.Nodes (E).Attrs.Raw_Attrs), "dir", Found)));
          begin
             if Found and then Value = "ltr" then
                return Dir_Is_LTR;
             elsif Found and then Value = "rtl" then
                return Dir_Is_RTL;
             elsif (Found and then Value = "auto")
-              or else (Self.Nodes (E).Tag_Name = "bdi"
-                       and then Self.Nodes (E).Namespace = HTML_Namespace)
+              or else (Self.Doc.Nodes (E).Tag_Name = "bdi"
+                       and then Self.Doc.Nodes (E).Namespace = HTML_Namespace)
             then
                return Dir_Auto;
             end if;
@@ -68,8 +68,8 @@ package body Adi.Widget.Html_View.Bidi_Prep is
       function Auto_RTL (E : Positive) return Boolean is
          Stack : Node_Index_Vectors.Vector;
       begin
-         for K in reverse 1 .. Natural (Self.Nodes (E).Children.Length) loop
-            Stack.Append (Self.Nodes (E).Children (K));
+         for K in reverse 1 .. Natural (Self.Doc.Nodes (E).Children.Length) loop
+            Stack.Append (Self.Doc.Nodes (E).Children (K));
          end loop;
          while not Stack.Is_Empty loop
             declare
@@ -77,22 +77,22 @@ package body Adi.Widget.Html_View.Bidi_Prep is
             begin
                Stack.Delete_Last;
                if C /= 0 then
-                  case Self.Nodes (C).Kind is
+                  case Self.Doc.Nodes (C).Kind is
                      when Text_Node =>
-                        case Adi.Bidi.First_Strong (To_String (Self.Nodes (C).Text)) is
+                        case Adi.Bidi.First_Strong (To_String (Self.Doc.Nodes (C).Text)) is
                            when Adi.Bidi.Strong_RTL => return True;
                            when Adi.Bidi.Strong_LTR => return False;
                            when Adi.Bidi.No_Strong  => null;
                         end case;
                      when Element_Node =>
-                        if Self.Directions (C).Attribute = Dir_None
-                          and then (Self.Nodes (C).Namespace /= HTML_Namespace
-                                    or else (Self.Nodes (C).Tag_Name /= "script"
-                                             and then Self.Nodes (C).Tag_Name /= "style"
-                                             and then Self.Nodes (C).Tag_Name /= "textarea"))
+                        if Self.Doc.Directions (C).Attribute = Dir_None
+                          and then (Self.Doc.Nodes (C).Namespace /= HTML_Namespace
+                                    or else (Self.Doc.Nodes (C).Tag_Name /= "script"
+                                             and then Self.Doc.Nodes (C).Tag_Name /= "style"
+                                             and then Self.Doc.Nodes (C).Tag_Name /= "textarea"))
                         then
-                           for K in reverse 1 .. Natural (Self.Nodes (C).Children.Length) loop
-                              Stack.Append (Self.Nodes (C).Children (K));
+                           for K in reverse 1 .. Natural (Self.Doc.Nodes (C).Children.Length) loop
+                              Stack.Append (Self.Doc.Nodes (C).Children (K));
                            end loop;
                         end if;
                      when Break_Node =>
@@ -105,7 +105,7 @@ package body Adi.Widget.Html_View.Bidi_Prep is
       end Auto_RTL;
 
       function Resolve (E : Positive; Parent_RTL : Boolean) return Boolean is
-        (case Self.Directions (E).Attribute is
+        (case Self.Doc.Directions (E).Attribute is
             when Dir_Is_LTR => False,
             when Dir_Is_RTL => True,
             when Dir_Auto   => Auto_RTL (E),
@@ -113,14 +113,14 @@ package body Adi.Widget.Html_View.Bidi_Prep is
 
       Html : Natural := 0;
    begin
-      Self.Directions.Clear;
-      Self.Directions.Set_Length (Ada.Containers.Count_Type (N));
+      Self.Doc.Directions.Clear;
+      Self.Doc.Directions.Set_Length (Ada.Containers.Count_Type (N));
       for E in 1 .. N loop
-         Self.Directions.Replace_Element (E, (Attribute => Attribute_Of (E), RTL => False));
-         if Html = 0 and then Self.Nodes (E).Kind = Element_Node
-           and then Self.Nodes (E).Tag_Name = "html"
-           and then Self.Nodes (E).Namespace = HTML_Namespace
-           and then not Self.Nodes (E).In_SVG
+         Self.Doc.Directions.Replace_Element (E, (Attribute => Attribute_Of (E), RTL => False));
+         if Html = 0 and then Self.Doc.Nodes (E).Kind = Element_Node
+           and then Self.Doc.Nodes (E).Tag_Name = "html"
+           and then Self.Doc.Nodes (E).Namespace = HTML_Namespace
+           and then not Self.Doc.Nodes (E).In_SVG
          then
             Html := E;
          end if;
@@ -130,40 +130,40 @@ package body Adi.Widget.Html_View.Bidi_Prep is
       end if;
       declare
          Root : constant Natural :=
-           (if Html /= 0 and then Self.Directions (Html).Attribute /= Dir_None then Html
-            elsif Self.Body_Element /= 0
-              and then Self.Directions (Self.Body_Element).Attribute /= Dir_None
-            then Self.Body_Element
+           (if Html /= 0 and then Self.Doc.Directions (Html).Attribute /= Dir_None then Html
+            elsif Self.Doc.Body_Element /= 0
+              and then Self.Doc.Directions (Self.Doc.Body_Element).Attribute /= Dir_None
+            then Self.Doc.Body_Element
             else 0);
       begin
-         Self.Directions.Reference (1).RTL := Root /= 0 and then Resolve (Root, False);
+         Self.Doc.Directions.Reference (1).RTL := Root /= 0 and then Resolve (Root, False);
       end;
       --  A parent comes before its children.
       for E in 2 .. N loop
          declare
-            P : constant Natural := Self.Nodes (E).Parent;
+            P : constant Natural := Self.Doc.Nodes (E).Parent;
          begin
-            Self.Directions.Reference (E).RTL :=
-              Resolve (E, P /= 0 and then Self.Directions (P).RTL);
+            Self.Doc.Directions.Reference (E).RTL :=
+              Resolve (E, P /= 0 and then Self.Doc.Directions (P).RTL);
          end;
       end loop;
       --  What could need reordering: an svg's content is laid out by
       --  none of it.
       for E in 1 .. N loop
-         if not Self.Nodes (E).In_SVG then
-            Self.Bidi_Dir := Self.Bidi_Dir or else Self.Directions (E).RTL;
-            if not Self.Bidi_Text and then Self.Nodes (E).Kind = Text_Node then
-               Self.Bidi_Text := Has_Bidi_Text (To_String (Self.Nodes (E).Text));
+         if not Self.Doc.Nodes (E).In_SVG then
+            Self.Doc.Bidi_Dir := Self.Doc.Bidi_Dir or else Self.Doc.Directions (E).RTL;
+            if not Self.Doc.Bidi_Text and then Self.Doc.Nodes (E).Kind = Text_Node then
+               Self.Doc.Bidi_Text := Has_Bidi_Text (To_String (Self.Doc.Nodes (E).Text));
             end if;
          end if;
       end loop;
    end Note_Directions;
 
    function Is_RTL_Node (Self : Html_View; E : Positive) return Boolean is
-     (if E <= Natural (Self.Directions.Length) then Self.Directions (E).RTL
-      elsif E <= Natural (Self.Nodes.Length) and then Self.Nodes (E).Parent /= 0
-      then Is_RTL_Node (Self, Self.Nodes (E).Parent)
-      else not Self.Directions.Is_Empty and then Self.Directions (1).RTL);
+     (if E <= Natural (Self.Doc.Directions.Length) then Self.Doc.Directions (E).RTL
+      elsif E <= Natural (Self.Doc.Nodes.Length) and then Self.Doc.Nodes (E).Parent /= 0
+      then Is_RTL_Node (Self, Self.Doc.Nodes (E).Parent)
+      else not Self.Doc.Directions.Is_Empty and then Self.Doc.Directions (1).RTL);
 
    procedure Resolve_Own_Levels
      (Text   : String;
@@ -217,6 +217,6 @@ package body Adi.Widget.Html_View.Bidi_Prep is
    end Resolve_Own_Levels;
 
    function Bidi_Possible (Self : Html_View) return Boolean is
-     (Self.Bidi_Text or else Self.Bidi_Dir or else Self.Bidi_RTL_Seen);
+     (Self.Doc.Bidi_Text or else Self.Doc.Bidi_Dir or else Self.Doc.Bidi_RTL_Seen);
 
 end Adi.Widget.Html_View.Bidi_Prep;

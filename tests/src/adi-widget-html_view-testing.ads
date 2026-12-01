@@ -107,4 +107,15 @@ package Adi.Widget.Html_View.Testing is
       Attributes   : out Unbounded_String;
       Self_Closing : out Boolean);
 
+   --  Has the view raise Constraint_Error at Stage (its Test_Fault), in
+   --  development builds: at the end of a parse, at the element whose id
+   --  is "fault", or once the items of a document with nodes are drawn.
+   --  No_Failure for none.
+   procedure Set_Test_Fault (H : Html_View_Handle; Stage : Failure_Stage);
+
+   --  Gives the I-th item the widget draws a geometry that is not a
+   --  number: drawing it raises under the development profile's
+   --  validity checks.
+   procedure Corrupt_Item (H : Html_View_Handle; I : Positive);
+
 end Adi.Widget.Html_View.Testing;

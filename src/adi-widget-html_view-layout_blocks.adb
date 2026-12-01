@@ -22,6 +22,8 @@ with Adi.Widget.Html_View.Layout_Positioned; use Adi.Widget.Html_View.Layout_Pos
 with Adi.Widget.Html_View.Layout_Table; use Adi.Widget.Html_View.Layout_Table;
 with Adi.Widget.Html_View.SVG;
 
+with Adi.Build_Profile;
+
 package body Adi.Widget.Html_View.Layout_Blocks is
 
    --  The image inline svg Node, styled Style, is drawn as, its lengths
@@ -446,12 +448,12 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       Self : Html_View renames C.View.all;
       Bidi_Source : Natural renames C.Bidi_Source;
       --  What With_Generated would answer: a leaf has nothing generated.
-      Kind : constant Node_Kind := Self.Nodes (Node_Index).Kind;
+      Kind : constant Node_Kind := Self.Doc.Nodes (Node_Index).Kind;
    begin
       case Kind is
          when Text_Node =>
             declare
-               Text : constant String := To_String (Self.Nodes (Node_Index).Text);
+               Text : constant String := To_String (Self.Doc.Nodes (Node_Index).Text);
             begin
                Bidi_Source := Node_Index;
                Process_Text_Node (C, Text, Active_Link, Parent_Style);
@@ -588,7 +590,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
            (Flow.Floats,
             Y + Pending_With (C, Margin_Edges.Top), 1.0,
             E.Prev_Block_Left, E.Prev_Block_Right, Outer_Left, Outer_Right,
-            C.View.all.Float_Steps);
+            C.View.all.Doc.Float_Steps);
          Outer_Right := Pixel_Type'Max (Outer_Left, Outer_Right);
       end if;
 
@@ -613,7 +615,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
          --  html and body are one box: one whose height html alone gives
          --  holds an automatic body, whose content's percentage heights
          --  are auto (CSS 2.1 10.5).
-         if Node_Index = 1 and then not C.View.all.Body_Sets_Height then
+         if Node_Index = 1 and then not C.View.all.Doc.Body_Sets_Height then
             Block_Def_H := -1.0;
          end if;
          --  An item given its border-box height (Item_Def_H) has that
@@ -723,7 +725,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
                     (Flow.Floats,
                      Box_W + Given_Margins.Left + Given_Margins.Right, 1.0,
                      Top, E.Prev_Block_Left, E.Prev_Block_Right,
-                     Fit_Y, Outer_Left, Outer_Right, C.View.all.Float_Steps);
+                     Fit_Y, Outer_Left, Outer_Right, C.View.all.Doc.Float_Steps);
                   Outer_Right := Pixel_Type'Max (Outer_Left, Outer_Right);
                   if Fit_Y > Top then
                      Flush_Pending_Margin (C);
@@ -1196,7 +1198,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
    begin
       --  What With_Generated answers when no rule makes a ::before or
       --  an ::after and no details element hides its content.
-      if Self.Has_Pseudo_Rules or else not Self.Details.Is_Empty then
+      if Self.Doc.Has_Pseudo_Rules or else not Self.Doc.Details.Is_Empty then
          N := With_Generated (Self, Node_Index);
       else
          Copy_Node (Self, Node_Index, N);
@@ -1218,7 +1220,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
             Cascade_Font_Size (C, Style, Parent_Style);
          end if;
          if Style.Direction = Dir_RTL then
-            Self.Bidi_RTL_Seen := True;
+            Self.Doc.Bidi_RTL_Seen := True;
          end if;
          E.Link_Href :=
            (if Tag = "a" then N.Attrs.Href_Attr else To_Unbounded_String (Active_Link));
@@ -1448,7 +1450,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
    end End_Element;
 
    function Is_Element (C : Layout_Context; Node_Index : Positive) return Boolean is
-     (C.View.all.Nodes (Node_Index).Kind = Element_Node);
+     (C.View.all.Doc.Nodes (Node_Index).Kind = Element_Node);
 
    procedure Size_Own_Box
      (C            : in out Layout_Context;
@@ -1663,7 +1665,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
          Box := Adi.HTML_Floats.Place
            (Flow.Floats, Side,
             W + M.Left + M.Right, H + M.Top + M.Bottom, Top,
-            Block_Left, Block_Right, C.View.all.Float_Steps);
+            Block_Left, Block_Right, C.View.all.Doc.Float_Steps);
       end;
 
       Lay_Out_Item
@@ -1734,6 +1736,11 @@ package body Adi.Widget.Html_View.Layout_Blocks is
 
       E := new Element_State;
       Begin_Element (C, E.all, Node_Index, Parent_Style, Active_Link, As_Item);
+      if Adi.Build_Profile.Is_Development
+        and then Self.Test_Fault = Laying_Out and then E.N.Attrs.Id_Attr = "fault"
+      then
+         raise Constraint_Error with "Html_View test fault";
+      end if;
       case E.Step is
          when Step_Done =>
             null;

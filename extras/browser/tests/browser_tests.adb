@@ -15,13 +15,21 @@ with AHT.PEM;
 with AHT.Root_Store;
 
 with Adi.CSS_Imports;
+with Adi.Dispatch;
 with Adi.Settings;
+with Adi.Widget;
+with Adi.Widget.Button;
+with Adi.Widget.Html_View;
+with Adi.Widget.Label;
+with Adi.Widget.RLottie;
+with Adi.Widget.Text_Input;
 
 with GNAT.SHA256;
 
 with Browser_History;
 with Browser_Net;
 with Browser_Pages; use Browser_Pages;
+with Browser_Session;
 with Browser_Trust;
 with Browser_URLs;  use Browser_URLs;
 
@@ -1212,6 +1220,84 @@ begin
                     "import " & Import & " in " & Sheet);
          end;
       end loop;
+   end;
+
+   --  The failure page, and a page the view cannot display: the session
+   --  shows the failure page in its place, says so on the status line,
+   --  keeps the address bar, and shows the next page.
+   Check (Ada.Strings.Fixed.Index (Failure_Page, Failure_Title) > 0,
+          "the failure page says the page could not be displayed");
+   declare
+      View    : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+      Address : constant Adi.Widget.Text_Input.Text_Input_Handle :=
+        Adi.Widget.Text_Input.Create_Handle;
+      Status  : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle;
+      Spinner : constant Adi.Widget.RLottie.RLottie_Handle := Adi.Widget.RLottie.Create_Handle;
+
+      --  Lays a document past a small stack out in View.
+      task type Lay_Out with Storage_Size => 64 * 1024 is
+         entry Done (Escaped : out Boolean);
+      end Lay_Out;
+
+      task body Lay_Out is
+         use Ada.Strings.Unbounded;
+         Page : Unbounded_String;
+         Raised : Boolean := False;
+      begin
+         Append (Page, Adi.Widget.Html_View.Max_Depth * "<table><tr><td>");
+         Append (Page, "deepest");
+         begin
+            Adi.Widget.Html_View.Set_HTML (View, To_String (Page));
+            Adi.Widget.Build_Items (Adi.Widget.Html_View."+" (View));
+         exception
+            when others =>
+               Raised := True;
+         end;
+         accept Done (Escaped : out Boolean) do
+            Escaped := Raised;
+         end Done;
+      end Lay_Out;
+
+      Escaped : Boolean := True;
+      use type Adi.Widget.Html_View.Failure_Stage;
+      use type Adi.Widget.Html_View.Failure_Policy;
+   begin
+      Adi.Widget.Set_Geometry
+        (Adi.Widget.Html_View."+" (View), (X => 0.0, Y => 0.0, Width => 800.0, Height => 600.0));
+      Browser_Session.Attach
+        (View    => View,
+         Address => Address,
+         Status  => Status,
+         Back    => Adi.Widget.Button.Create_Handle,
+         Forward => Adi.Widget.Button.Create_Handle,
+         Reload  => Adi.Widget.Button.Create_Handle,
+         Spinner => Spinner,
+         Default_CSS => "");
+      Browser_Session.Show_Start;
+      Adi.Widget.Text_Input.Set_Text (Address, "https://broken.example/");
+      declare
+         T : Lay_Out;
+      begin
+         T.Done (Escaped);
+      end;
+      Check (not Escaped, "a page past the stack does not escape the view");
+      --  The session's Failure handler runs from Adi.Dispatch.
+      Adi.Dispatch.Drain;
+      Check (Adi.Widget.Html_View.Last_Failure (View).Stage = Adi.Widget.Html_View.Laying_Out,
+             "the view reports it failed laying out");
+      Expect (Adi.Widget.Html_View.Get_HTML (View), Failure_Page, "the failure page shows");
+      Check (Adi.Widget.Html_View.Get_Failure_Policy (View) = Adi.Widget.Html_View.Contain,
+             "the session contains failures");
+      Expect (Adi.Widget.Text_Input.Get_Text (Address), "https://broken.example/",
+              "the address bar keeps the page's address");
+      Browser_Session.Show_Start;
+      Adi.Widget.Build_Items (Adi.Widget.Html_View."+" (View));
+      Check (Ada.Strings.Fixed.Index (Adi.Widget.Html_View.Get_HTML (View), "Adi Browser") > 0
+             and then Adi.Widget.Html_View.Last_Failure (View).Stage
+                        = Adi.Widget.Html_View.No_Failure
+             and then Adi.Widget.Item_Count (Adi.Widget.Html_View."+" (View)) > 1,
+             "the next page shows");
    end;
 
    --  Before Set_Trust there are no anchors: an https fetch fails as

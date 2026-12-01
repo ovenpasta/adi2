@@ -106,7 +106,7 @@ package body Adi.Widget.Html_View.Bidi_Levels is
       end Break_Paragraph;
 
       procedure Add_Text (Node_Index : Positive; Mode : White_Space_Value) is
-         Text : constant String := To_String (Self.Nodes (Node_Index).Text);
+         Text : constant String := To_String (Self.Doc.Nodes (Node_Index).Text);
          I    : Natural := Text'First;
          Code : Natural;
          Size : Positive;
@@ -206,15 +206,15 @@ package body Adi.Widget.Html_View.Bidi_Levels is
       end Push;
 
       function Generated (C : Positive) return Node is
-        (if Self.Has_Pseudo_Rules or else not Self.Details.Is_Empty
-         then With_Generated (Self, C) else Self.Nodes (C));
+        (if Self.Doc.Has_Pseudo_Rules or else not Self.Doc.Details.Is_Empty
+         then With_Generated (Self, C) else Self.Doc.Nodes (C));
 
       --  Element C, a child of the element of frame Top: a frame of
       --  its own when it is inline, a character when atomic, a break
       --  when a block.
       procedure Visit_Element (C : Positive; Top : Positive) with No_Inline is
          S   : constant Resolved_Style := Element_Style (Prepare_Bidi.C, C, Frames (Top).Style);
-         Tag : constant String := To_String (Self.Nodes (C).Tag_Name);
+         Tag : constant String := To_String (Self.Doc.Nodes (C).Tag_Name);
          Display_Set : constant Boolean := Cascaded (Self, C, Prop_Display) = Valued;
       begin
          if S.Display = Display_Contents then
@@ -250,7 +250,7 @@ package body Adi.Widget.Html_View.Bidi_Levels is
       procedure Grow_Nodes is
          use type Ada.Containers.Count_Type;
       begin
-         while Bidi_Nodes.Length < Self.Nodes.Length loop
+         while Bidi_Nodes.Length < Self.Doc.Nodes.Length loop
             Bidi_Nodes.Append (Bidi_Node'(others => <>));
          end loop;
       end Grow_Nodes;
@@ -297,7 +297,7 @@ package body Adi.Widget.Html_View.Bidi_Levels is
                begin
                   Frames.Reference (Top).Next := Frames (Top).Next + 1;
                   if C > 0 then
-                     case Self.Nodes (C).Kind is
+                     case Self.Doc.Nodes (C).Kind is
                         when Text_Node =>
                            Add_Text (C, Frames (Top).Style.White_Space);
                         when Break_Node =>
@@ -368,7 +368,7 @@ package body Adi.Widget.Html_View.Bidi_Levels is
                      + (if Para_Of (Part.First) = 1 then Bidi_RTL_Para else 0));
                else
                   declare
-                     Text : constant String := To_String (Self.Nodes (Part.Node).Text);
+                     Text : constant String := To_String (Self.Doc.Nodes (Part.Node).Text);
                      I    : Natural := Text'First;
                      K    : Natural := Part.First;
                      Code : Natural;

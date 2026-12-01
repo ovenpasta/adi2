@@ -5,6 +5,7 @@ pragma Ada_2022;
 
 with Ada.Containers;
 with Ada.Containers.Indefinite_Hashed_Maps;
+with Ada.Exceptions;
 with Ada.Containers.Indefinite_Hashed_Sets;
 with Ada.Real_Time;
 with Ada.Strings;
@@ -16,6 +17,7 @@ with System.Storage_Elements;
 with Adi.Assets;
 with Adi.HTML_Refresh;
 with Adi.Image;
+with Adi.Log;
 
 with Browser_History;
 with Browser_Net;
@@ -327,6 +329,11 @@ package body Browser_Session is
       Reserved := 0;
       Decoded_Pixels := 0;
       Page_Bytes := Length (R.Data);
+      --  Before the page is shown: a page the view cannot display
+      --  reports it as it is shown (Page_Broke).
+      Page_Failed := False;
+      Page_Note := To_Unbounded_String
+        (if R.Status >= 400 then "HTTP" & Natural'Image (R.Status) & ".  " else "");
 
       if Media in "text/html" | "application/xhtml+xml" | "" then
          Display (Browser_Pages.To_UTF8 (To_String (R.Data), Charset));
@@ -352,10 +359,6 @@ package body Browser_Session is
                      "The server sent " & Media & ", which this browser does not display."));
       end if;
       Old_Images.Clear;
-
-      Page_Failed := False;
-      Page_Note := To_Unbounded_String
-        (if R.Status >= 400 then "HTTP" & Natural'Image (R.Status) & ".  " else "");
    end Show_Page;
 
    procedure Navigate
@@ -415,6 +418,43 @@ package body Browser_Session is
       end;
    end Follow_Refresh;
 
+   --  The view could not display the page shown and shows its failure
+   --  document (Browser_Pages.Failure_Page) instead; run from
+   --  Adi.Dispatch the frame after. The status line says so, and what the
+   --  page still waits for is cancelled, unless another page is on its
+   --  way.
+   procedure Page_Broke (Self : Html_View_Handle; Failure : Failure_Report) is
+      pragma Unreferenced (Self);
+   begin
+      Page_Failed := True;
+      Page_Note := To_Unbounded_String
+        ("Failed: " & Browser_Pages.Failure_Title & " (" & To_String (Failure.Name) & ").");
+      if not Loading then
+         Generation := Generation + 1;
+         Browser_Net.Cancel_Before (Generation);
+         Sheets_Waiting.Clear;
+         Images_Waiting.Clear;
+         Relayout_Due := False;
+      end if;
+   end Page_Broke;
+
+   --  A result that raised while it was taken: the page it is for is
+   --  replaced by the failure page, as one the view could not display.
+   procedure Result_Failed (E : Ada.Exceptions.Exception_Occurrence) is
+   begin
+      Adi.Log.Error ("Browser_Session: " & Ada.Exceptions.Exception_Information (E));
+      Loading := False;
+      Display (Browser_Pages.Failure_Page);
+      Page_Failed := True;
+      Page_Note := To_Unbounded_String
+        ("Failed: " & Browser_Pages.Failure_Title & " ("
+         & Ada.Exceptions.Exception_Name (E) & ").");
+      Generation := Generation + 1;
+      Browser_Net.Cancel_Before (Generation);
+      Sheets_Waiting.Clear;
+      Images_Waiting.Clear;
+   end Result_Failed;
+
    --  Runs on the main thread when results are waiting.
    procedure Take_Results is
       R : Browser_Net.Result;
@@ -423,69 +463,74 @@ package body Browser_Session is
    begin
       while Browser_Net.Take (R) loop
          if R.Generation = Generation then
-            case R.Kind is
-               when Browser_Net.Page =>
-                  Loading := False;
-                  Browser_History.Arrived
-                    (History, To_String (if R.OK then R.Final_URL else R.URL));
-                  if R.OK then
-                     Show_Page (R);
-                     Follow_Refresh (R);
-                  else
-                     --  The page that failed is the one shown now, with
-                     --  its reason; a name typed without a scheme that
-                     --  does not resolve, with a search for the text.
-                     Current_URL := R.URL;
-                     Page_Local := False;
-                     declare
-                        Search : constant String :=
-                          (if Browser_URLs.Offers_Search
-                                (To_String (Typed_Text), R.Name_Unknown, Chain_Hops + R.Redirects)
-                           then Browser_URLs.Search_URL (To_String (Engine), To_String (Typed_Text))
-                           else "");
-                     begin
-                        Display (Browser_Pages.Message_Page
-                                   ("This page cannot be opened", To_String (R.Error),
-                                    Link_Text => (if Search = "" then ""
-                                                  else "Search for " & To_String (Typed_Text)),
-                                    Link_URL  => Search));
-                     end;
-                     Page_Failed := True;
-                     Page_Note := To_Unbounded_String ("Failed: " & To_String (R.Error));
-                  end if;
-
-               when Browser_Net.Stylesheet =>
-                  Sheets_Waiting.Exclude (To_String (R.URL));
-                  Returned (R.Kind, Length (R.Data));
-                  if R.OK and then R.Status in 200 .. 299
-                    and then Browser_Pages.Media_Type_Of (To_String (R.Content_Type))
-                             in "text/css" | ""
-                  then
-                     Sheets.Include
-                       (To_String (R.URL),
-                        Browser_Pages.To_UTF8
-                          (To_String (R.Data),
-                           Browser_Pages.Charset_Of (To_String (R.Content_Type))));
-                     Sheets_Arrived := True;
-                  else
-                     --  Asked for no more: an empty sheet answers it.
-                     Sheets.Include (To_String (R.URL), "");
-                  end if;
-
-               when Browser_Net.Image =>
-                  Images_Waiting.Exclude (To_String (R.URL));
-                  Returned (R.Kind, Length (R.Data));
-                  declare
-                     Owner : Adi.Image.Image_Owner;
-                  begin
-                     if Decode_Image (R, Owner) then
-                        Images.Include (To_String (R.URL), Owner);
-                        Images_Arrived := True;
+            begin
+               case R.Kind is
+                  when Browser_Net.Page =>
+                     Loading := False;
+                     Browser_History.Arrived
+                       (History, To_String (if R.OK then R.Final_URL else R.URL));
+                     if R.OK then
+                        Show_Page (R);
+                        Follow_Refresh (R);
                      else
-                        Images_Failed.Include (To_String (R.URL));
+                        --  The page that failed is the one shown now, with
+                        --  its reason; a name typed without a scheme that
+                        --  does not resolve, with a search for the text.
+                        Current_URL := R.URL;
+                        Page_Local := False;
+                        declare
+                           Search : constant String :=
+                             (if Browser_URLs.Offers_Search
+                                   (To_String (Typed_Text), R.Name_Unknown, Chain_Hops + R.Redirects)
+                              then Browser_URLs.Search_URL (To_String (Engine), To_String (Typed_Text))
+                              else "");
+                        begin
+                           Display (Browser_Pages.Message_Page
+                                      ("This page cannot be opened", To_String (R.Error),
+                                       Link_Text => (if Search = "" then ""
+                                                     else "Search for " & To_String (Typed_Text)),
+                                       Link_URL  => Search));
+                        end;
+                        Page_Failed := True;
+                        Page_Note := To_Unbounded_String ("Failed: " & To_String (R.Error));
                      end if;
-                  end;
-            end case;
+
+                  when Browser_Net.Stylesheet =>
+                     Sheets_Waiting.Exclude (To_String (R.URL));
+                     Returned (R.Kind, Length (R.Data));
+                     if R.OK and then R.Status in 200 .. 299
+                       and then Browser_Pages.Media_Type_Of (To_String (R.Content_Type))
+                                in "text/css" | ""
+                     then
+                        Sheets.Include
+                          (To_String (R.URL),
+                           Browser_Pages.To_UTF8
+                             (To_String (R.Data),
+                              Browser_Pages.Charset_Of (To_String (R.Content_Type))));
+                        Sheets_Arrived := True;
+                     else
+                        --  Asked for no more: an empty sheet answers it.
+                        Sheets.Include (To_String (R.URL), "");
+                     end if;
+
+                  when Browser_Net.Image =>
+                     Images_Waiting.Exclude (To_String (R.URL));
+                     Returned (R.Kind, Length (R.Data));
+                     declare
+                        Owner : Adi.Image.Image_Owner;
+                     begin
+                        if Decode_Image (R, Owner) then
+                           Images.Include (To_String (R.URL), Owner);
+                           Images_Arrived := True;
+                        else
+                           Images_Failed.Include (To_String (R.URL));
+                        end if;
+                     end;
+               end case;
+            exception
+               when E : others =>
+                  Result_Failed (E);
+            end;
          end if;
       end loop;
 
@@ -746,6 +791,10 @@ package body Browser_Session is
       Reload_H := Reload;
 
       Set_Default_Stylesheet_String (View_H, Default_CSS);
+      --  A page that fails is dropped and this shown in its place.
+      Set_Failure_Policy (View_H, Contain);
+      Set_Failure_HTML (View_H, Browser_Pages.Failure_Page);
+      Connect_Failure (View_H, Page_Broke'Access);
       --  Pages render in the mode their doctype gives, as in a browser.
       Set_Quirks_Detection (View_H, True);
       Set_On_Load_Asset (View_H, Load_Asset'Access);

@@ -12,6 +12,8 @@ with Adi.Widget.Html_View.Cascade;     use Adi.Widget.Html_View.Cascade;
 with Adi.Widget.Html_View.Markup;      use Adi.Widget.Html_View.Markup;
 with Adi.Widget.Html_View.Sheets;      use Adi.Widget.Html_View.Sheets;
 
+with Adi.Build_Profile;
+
 package body Adi.Widget.Html_View.Parser is
 
    package Fix renames Ada.Strings.Fixed;
@@ -83,7 +85,7 @@ package body Adi.Widget.Html_View.Parser is
    --  Node Index is an svg element's content: under an SVG element, or an
    --  SVG element itself.
    function Under_SVG (Self : Html_View; Index : Positive) return Boolean is
-     (Self.Nodes (Index).Namespace = SVG_Namespace or else Self.Nodes (Index).In_SVG);
+     (Self.Doc.Nodes (Index).Namespace = SVG_Namespace or else Self.Doc.Nodes (Index).In_SVG);
 
    --  An element's attributes: those the view reads, from Raw (a start
    --  tag's text, or attribute text alone), and Text, its attribute text.
@@ -110,7 +112,7 @@ package body Adi.Widget.Html_View.Parser is
    begin
       --  In place: a copy of the parent would copy all its children.
       declare
-         Parent_Node : Node renames Self.Nodes.Reference (Parent_Index).Element.all;
+         Parent_Node : Node renames Self.Doc.Nodes.Reference (Parent_Index).Element.all;
       begin
          if Parent_Node.Kind /= Element_Node then
             return;
@@ -118,7 +120,7 @@ package body Adi.Widget.Html_View.Parser is
          Parent_Node.Children.Append (Natural (Child_Index));
          Position := Parent_Node.Children.Last_Index;
       end;
-      Self.Nodes (Child_Index).Position := Position;
+      Self.Doc.Nodes (Child_Index).Position := Position;
    end Append_Child;
 
    function Append_Element_Node
@@ -130,7 +132,7 @@ package body Adi.Widget.Html_View.Parser is
    is
       Idx : Positive;
    begin
-      Self.Nodes.Append
+      Self.Doc.Nodes.Append
         (New_Item =>
            Node'
              (Kind      => Element_Node,
@@ -143,7 +145,7 @@ package body Adi.Widget.Html_View.Parser is
               Attrs     => Attrs,
               Children  => <>));
 
-      Idx := Positive (Self.Nodes.Last_Index);
+      Idx := Positive (Self.Doc.Nodes.Last_Index);
 
       if Parent > 0 then
          Append_Child (Self, Positive (Parent), Idx);
@@ -162,7 +164,7 @@ package body Adi.Widget.Html_View.Parser is
       Value : Unbounded_String;
       Idx   : Positive;
    begin
-      if Text'Length = 0 or else Natural (Self.Nodes.Length) >= Max_Document_Nodes then
+      if Text'Length = 0 or else Natural (Self.Doc.Nodes.Length) >= Max_Document_Nodes then
          return;
       end if;
       if Foreign and then Fix.Index (Text, [1 => ASCII.NUL]) > 0 then
@@ -177,7 +179,7 @@ package body Adi.Widget.Html_View.Parser is
          Value := To_Unbounded_String (Text);
       end if;
 
-      Self.Nodes.Append
+      Self.Doc.Nodes.Append
         (New_Item =>
            Node'
              (Kind      => Text_Node,
@@ -187,7 +189,7 @@ package body Adi.Widget.Html_View.Parser is
               Namespace => HTML_Namespace,
               In_SVG    => Under_SVG (Self, Parent_Index),
               Text      => Value));
-      Idx := Positive (Self.Nodes.Last_Index);
+      Idx := Positive (Self.Doc.Nodes.Last_Index);
       Append_Child (Self, Parent_Index, Idx);
    end Append_Text;
 
@@ -199,7 +201,7 @@ package body Adi.Widget.Html_View.Parser is
       Foreign      : Boolean := False)
    is
    begin
-      if S'Length > 0 and then Natural (Self.Nodes.Length) < Max_Document_Nodes then
+      if S'Length > 0 and then Natural (Self.Doc.Nodes.Length) < Max_Document_Nodes then
          Append_Text (Self, Parent_Index, Decode_Entities (S), Foreign);
       end if;
    end Append_Text_Node;
@@ -210,10 +212,10 @@ package body Adi.Widget.Html_View.Parser is
    is
       Idx : Positive;
    begin
-      if Natural (Self.Nodes.Length) >= Max_Document_Nodes then
+      if Natural (Self.Doc.Nodes.Length) >= Max_Document_Nodes then
          return;
       end if;
-      Self.Nodes.Append
+      Self.Doc.Nodes.Append
         (New_Item =>
            Node'
              (Kind      => Break_Node,
@@ -222,7 +224,7 @@ package body Adi.Widget.Html_View.Parser is
               Generated => False,
               Namespace => HTML_Namespace,
               In_SVG    => Under_SVG (Self, Parent_Index)));
-      Idx := Positive (Self.Nodes.Last_Index);
+      Idx := Positive (Self.Doc.Nodes.Last_Index);
       Append_Child (Self, Parent_Index, Idx);
    end Append_Break_Node;
 
@@ -231,26 +233,26 @@ package body Adi.Widget.Html_View.Parser is
    --  holding "Details", as its first child, while the document has room
    --  for it. One inside an svg is the svg's content.
    procedure Find_Details (Self : in out Html_View) is
-      Last : constant Natural := Natural (Self.Nodes.Length);
+      Last : constant Natural := Natural (Self.Doc.Nodes.Length);
    begin
-      Self.Details.Clear;
+      Self.Doc.Details.Clear;
       for E in 1 .. Last loop
-         if Self.Nodes (E).Kind = Element_Node and then Self.Nodes (E).Tag_Name = "details"
-           and then Self.Nodes (E).Namespace = HTML_Namespace and then not Self.Nodes (E).In_SVG
+         if Self.Doc.Nodes (E).Kind = Element_Node and then Self.Doc.Nodes (E).Tag_Name = "details"
+           and then Self.Doc.Nodes (E).Namespace = HTML_Namespace and then not Self.Doc.Nodes (E).In_SVG
          then
             declare
                Found  : Boolean;
                Unused : constant String :=
-                 Find_Attribute (To_String (Self.Nodes (E).Attrs.Raw_Attrs), "open", Found);
+                 Find_Attribute (To_String (Self.Doc.Nodes (E).Attrs.Raw_Attrs), "open", Found);
                pragma Unreferenced (Unused);
                State  : Details_State := (Open => Found, Written_Open => Found, Summary => 0);
             begin
-               for K in 1 .. Natural (Self.Nodes (E).Children.Length) loop
+               for K in 1 .. Natural (Self.Doc.Nodes (E).Children.Length) loop
                   declare
-                     C : constant Natural := Self.Nodes (E).Children (K);
+                     C : constant Natural := Self.Doc.Nodes (E).Children (K);
                   begin
-                     if C > 0 and then Self.Nodes (C).Kind = Element_Node
-                       and then Self.Nodes (C).Tag_Name = "summary"
+                     if C > 0 and then Self.Doc.Nodes (C).Kind = Element_Node
+                       and then Self.Doc.Nodes (C).Tag_Name = "summary"
                      then
                         State.Summary := C;
                         exit;
@@ -258,9 +260,9 @@ package body Adi.Widget.Html_View.Parser is
                   end;
                end loop;
                if State.Summary = 0
-                 and then Natural (Self.Nodes.Length) + 2 <= Max_Document_Nodes
+                 and then Natural (Self.Doc.Nodes.Length) + 2 <= Max_Document_Nodes
                then
-                  Self.Nodes.Append
+                  Self.Doc.Nodes.Append
                     (Node'(Kind      => Element_Node,
                            Parent    => E,
                            Position  => 1,
@@ -270,8 +272,8 @@ package body Adi.Widget.Html_View.Parser is
                            Tag_Name  => To_Unbounded_String ("summary"),
                            Attrs     => <>,
                            Children  => <>));
-                  State.Summary := Positive (Self.Nodes.Last_Index);
-                  Self.Nodes.Append
+                  State.Summary := Positive (Self.Doc.Nodes.Last_Index);
+                  Self.Doc.Nodes.Append
                     (Node'(Kind      => Text_Node,
                            Parent    => State.Summary,
                            Position  => 1,
@@ -279,21 +281,21 @@ package body Adi.Widget.Html_View.Parser is
                            Namespace => HTML_Namespace,
                            In_SVG    => False,
                            Text      => To_Unbounded_String ("Details")));
-                  Self.Nodes.Reference (State.Summary).Children.Append
-                    (Positive (Self.Nodes.Last_Index));
+                  Self.Doc.Nodes.Reference (State.Summary).Children.Append
+                    (Positive (Self.Doc.Nodes.Last_Index));
                   declare
-                     Kids : Node_Index_Vectors.Vector := Self.Nodes (E).Children;
+                     Kids : Node_Index_Vectors.Vector := Self.Doc.Nodes (E).Children;
                   begin
                      Kids.Prepend (State.Summary);
                      for K in 2 .. Kids.Last_Index loop
                         if Kids (K) > 0 then
-                           Self.Nodes.Reference (Kids (K)).Position := K;
+                           Self.Doc.Nodes.Reference (Kids (K)).Position := K;
                         end if;
                      end loop;
-                     Self.Nodes.Reference (E).Children := Kids;
+                     Self.Doc.Nodes.Reference (E).Children := Kids;
                   end;
                end if;
-               Self.Details.Insert (E, State);
+               Self.Doc.Details.Insert (E, State);
             end;
          end if;
       end loop;
@@ -382,7 +384,7 @@ package body Adi.Widget.Html_View.Parser is
       procedure Close_SVG_Style is
          Place : constant Positive := SVG_Styles_Open.Last_Element;
          Idx   : constant Positive := SVG_Sheet_Nodes (Place);
-         Raw   : constant String := To_String (Self.Nodes (Idx).Attrs.Raw_Attrs);
+         Raw   : constant String := To_String (Self.Doc.Nodes (Idx).Attrs.Raw_Attrs);
          Kind  : constant String := Lower (Trimmed (Extract_Attribute (Raw, "type")));
          Media : constant String := Trimmed (Extract_Attribute (Raw, "media"));
          Text  : Unbounded_String;
@@ -391,11 +393,11 @@ package body Adi.Widget.Html_View.Parser is
          if (Kind = "" or else Kind = "text/css") and then Adi.CSS_Imports.Plain_Media (Media) then
             declare
                Kids : Node_Index_Vectors.Vector renames
-                 Self.Nodes.Constant_Reference (Idx).Children;
+                 Self.Doc.Nodes.Constant_Reference (Idx).Children;
             begin
                for K of Kids loop
-                  if K > 0 and then Self.Nodes.Constant_Reference (K).Kind = Text_Node then
-                     Append (Text, Self.Nodes.Constant_Reference (K).Text);
+                  if K > 0 and then Self.Doc.Nodes.Constant_Reference (K).Kind = Text_Node then
+                     Append (Text, Self.Doc.Nodes.Constant_Reference (K).Text);
                   end if;
                end loop;
             end;
@@ -434,7 +436,7 @@ package body Adi.Widget.Html_View.Parser is
 
       --  The document holds Max_Document_Nodes: nothing more is read.
       function Full return Boolean is
-        (Natural (Self.Nodes.Length) >= Max_Document_Nodes);
+        (Natural (Self.Doc.Nodes.Length) >= Max_Document_Nodes);
 
       --  HTML elements open, and left unopened, whose content HTML keeps
       --  inert (template) or reads as text (textarea, xmp, iframe,
@@ -450,10 +452,10 @@ package body Adi.Widget.Html_View.Parser is
       function Inside_Inert return Boolean is (Inert_Open + Inert_Unopened > 0);
 
       function Is_SVG (Idx : Positive) return Boolean is
-        (Self.Nodes (Idx).Namespace = SVG_Namespace);
+        (Self.Doc.Nodes (Idx).Namespace = SVG_Namespace);
 
       function Integration_At (Idx : Positive) return Boolean is
-        (Is_SVG (Idx) and then Is_Integration_Point (Self.Nodes (Idx).Tag_Name));
+        (Is_SVG (Idx) and then Is_Integration_Point (Self.Doc.Nodes (Idx).Tag_Name));
 
       --  The innermost element left unopened named Name in Names, or 0.
       function Innermost (Names : Rule_Buckets.Map; Name : String) return Natural is
@@ -517,7 +519,7 @@ package body Adi.Widget.Html_View.Parser is
       begin
          Stack.Append (New_Item => Natural (Idx));
          Stack_Raw.Append (To_Unbounded_String (Raw));
-         if not Is_SVG (Idx) and then Inert (Self.Nodes (Idx).Tag_Name) then
+         if not Is_SVG (Idx) and then Inert (Self.Doc.Nodes (Idx).Tag_Name) then
             Inert_Open := Inert_Open + 1;
          end if;
       end Push;
@@ -525,7 +527,7 @@ package body Adi.Widget.Html_View.Parser is
       procedure Pop is
          Idx : constant Positive := Positive (Stack.Last_Element);
       begin
-         if not Is_SVG (Idx) and then Inert (Self.Nodes (Idx).Tag_Name) then
+         if not Is_SVG (Idx) and then Inert (Self.Doc.Nodes (Idx).Tag_Name) then
             Inert_Open := Inert_Open - 1;
          elsif not SVG_Styles_Open.Is_Empty
            and then SVG_Sheet_Nodes (SVG_Styles_Open.Last_Element) = Idx
@@ -635,7 +637,7 @@ package body Adi.Widget.Html_View.Parser is
                Append (Text, '>');
             end loop;
          end if;
-         Self.Nodes.Reference (SVG_Root).Attrs.Svg_Source_Attr := Text;
+         Self.Doc.Nodes.Reference (SVG_Root).Attrs.Svg_Source_Attr := Text;
          SVG_Root := 0;
       end Finish_SVG;
 
@@ -681,8 +683,8 @@ package body Adi.Widget.Html_View.Parser is
                   if Integration_At (Idx) then
                      return;
                   end if;
-               elsif Self.Nodes (Idx).Kind = Element_Node
-                 and then Self.Nodes (Idx).Tag_Name = Name
+               elsif Self.Doc.Nodes (Idx).Kind = Element_Node
+                 and then Self.Doc.Nodes (Idx).Tag_Name = Name
                then
                   Stack_At := S;
                   return;
@@ -694,28 +696,28 @@ package body Adi.Widget.Html_View.Parser is
       --  Anything that rebuilds the document invalidates a layout of
       --  the previous one.
       Self.Doc_Generation := Self.Doc_Generation + 1;
-      Self.Nodes.Clear;
-      Self.Pseudo_Nodes.Clear;
+      Self.Doc.Nodes.Clear;
+      Self.Doc.Pseudo_Nodes.Clear;
       Drop_Cascades (Self);
-      Self.Hovered_Node := 0;
-      Self.Active_Node := 0;
-      Self.Pressed_Summary := 0;
-      Self.Details.Clear;
+      Self.Doc.Hovered_Node := 0;
+      Self.Doc.Active_Node := 0;
+      Self.Doc.Pressed_Summary := 0;
+      Self.Doc.Details.Clear;
       --  An empty source is no document, in no quirks, as after Clear.
-      Self.Mode :=
+      Self.Doc.Mode :=
         (if Self.Quirks_Detection and then Source'Length > 0 then Document_Mode_Of (Source)
          else No_Quirks);
-      Self.Has_Cell_Hints := False;
-      Self.Refresh := Adi.HTML_Refresh.No_Refresh;
-      Self.Body_Element := 0;
-      Self.Link_Color := Opt_Text_Color.Unset;
-      Self.Table_Hints.Clear;
-      Self.Directions.Clear;
-      Self.Bidi_Text := False;
-      Self.Bidi_Dir := False;
-      Self.Bidi_RTL_Seen := False;
+      Self.Doc.Has_Cell_Hints := False;
+      Self.Doc.Refresh := Adi.HTML_Refresh.No_Refresh;
+      Self.Doc.Body_Element := 0;
+      Self.Doc.Link_Color := Opt_Text_Color.Unset;
+      Self.Doc.Table_Hints.Clear;
+      Self.Doc.Directions.Clear;
+      Self.Doc.Bidi_Text := False;
+      Self.Doc.Bidi_Dir := False;
+      Self.Doc.Bidi_RTL_Seen := False;
 
-      Self.Nodes.Append
+      Self.Doc.Nodes.Append
         (New_Item =>
            Node'
              (Kind      => Element_Node,
@@ -809,7 +811,7 @@ package body Adi.Widget.Html_View.Parser is
                begin
                   if not Is_SVG (Idx) then
                      return False;
-                  elsif Folded_Equal (Self.Nodes (Idx).Tag_Name, Name) then
+                  elsif Folded_Equal (Self.Doc.Nodes (Idx).Tag_Name, Name) then
                      Pop_To (S, (if Idx = SVG_Root then Tag_Last else I - 1),
                              Closed => Idx = SVG_Root);
                      Clear_Unopened;
@@ -1113,15 +1115,15 @@ package body Adi.Widget.Html_View.Parser is
                                             Positive (Stack.Element (Positive (S_Pos)));
                                        begin
                                           exit when Is_SVG (Candidate_Idx);
-                                          if Self.Nodes (Candidate_Idx).Kind = Element_Node then
+                                          if Self.Doc.Nodes (Candidate_Idx).Kind = Element_Node then
                                              if In_List (Implied_Targets (Name),
-                                                         Self.Nodes (Candidate_Idx).Tag_Name)
+                                                         Self.Doc.Nodes (Candidate_Idx).Tag_Name)
                                              then
                                                 Implied_Pos := S_Pos;
                                                 exit;
                                              end if;
                                              exit when In_List (Implied_Scope (Name),
-                                                                Self.Nodes (Candidate_Idx).Tag_Name);
+                                                                Self.Doc.Nodes (Candidate_Idx).Tag_Name);
                                           end if;
                                        end;
                                     end loop;
@@ -1136,12 +1138,12 @@ package body Adi.Widget.Html_View.Parser is
                               --  is the document's, but for one in
                               --  inert content or what HTML reads as
                               --  text.
-                              if Name = "meta" and then not Self.Refresh.Present
+                              if Name = "meta" and then not Self.Doc.Refresh.Present
                                 and then Adi.HTML_Refresh.Is_Refresh
                                            (Extract_Attribute (Raw_Tag, "http-equiv"))
                                 and then not Inside_Inert
                               then
-                                 Self.Refresh :=
+                                 Self.Doc.Refresh :=
                                    Adi.HTML_Refresh.Parse (Extract_Attribute (Raw_Tag, "content"));
                               end if;
 
@@ -1165,11 +1167,11 @@ package body Adi.Widget.Html_View.Parser is
                                     if not Is_Self_Closing (Raw_Tag, Name) then
                                        Push (New_Node_Idx, Raw_Tag_Name (Raw_Tag));
                                     end if;
-                                    if Self.Nodes (New_Node_Idx).In_SVG then
+                                    if Self.Doc.Nodes (New_Node_Idx).In_SVG then
                                        null;
-                                    elsif Name = "body" and then Self.Body_Element = 0 then
-                                       Self.Body_Element := New_Node_Idx;
-                                    elsif Name = "table" and then not Self.Has_Cell_Hints then
+                                    elsif Name = "body" and then Self.Doc.Body_Element = 0 then
+                                       Self.Doc.Body_Element := New_Node_Idx;
+                                    elsif Name = "table" and then not Self.Doc.Has_Cell_Hints then
                                        declare
                                           Raw : constant String := To_String (Attrs.Raw_Attrs);
                                           Padded, Bordered : Boolean;
@@ -1179,7 +1181,7 @@ package body Adi.Widget.Html_View.Parser is
                                             Find_Attribute (Raw, "border", Bordered);
                                           pragma Unreferenced (Unused_P, Unused_B);
                                        begin
-                                          Self.Has_Cell_Hints := Padded or else Bordered;
+                                          Self.Doc.Has_Cell_Hints := Padded or else Bordered;
                                        end;
                                     end if;
                                  elsif not Is_Self_Closing (Raw_Tag, Name) then
@@ -1228,16 +1230,16 @@ package body Adi.Widget.Html_View.Parser is
       end;
 
       --  The body's link attribute colours every link.
-      if Self.Body_Element /= 0 then
+      if Self.Doc.Body_Element /= 0 then
          declare
             Found : Boolean;
             Text  : constant String :=
               Find_Attribute
-                (To_String (Self.Nodes (Self.Body_Element).Attrs.Raw_Attrs), "link", Found);
+                (To_String (Self.Doc.Nodes (Self.Doc.Body_Element).Attrs.Raw_Attrs), "link", Found);
             Col   : Color_Value;
          begin
             if Found and then Legacy_Color (Text, Col) then
-               Self.Link_Color := Set (Col);
+               Self.Doc.Link_Color := Set (Col);
             end if;
          end;
       end if;
@@ -1246,17 +1248,20 @@ package body Adi.Widget.Html_View.Parser is
       Find_Details (Self);
       Note_Directions (Self);
       Load_Combined_CSS (Self, To_String (CSS_Buffer));
+      if Adi.Build_Profile.Is_Development and then Self.Test_Fault = Loading then
+         raise Constraint_Error with "Html_View test fault";
+      end if;
    end Parse_HTML;
 
    function Details_Of_Summary (Self : Html_View; Index : Positive) return Natural is
    begin
-      if Self.Details.Is_Empty or else Index > Natural (Self.Nodes.Length) then
+      if Self.Doc.Details.Is_Empty or else Index > Natural (Self.Doc.Nodes.Length) then
          return 0;
       end if;
       declare
-         Parent   : constant Natural := Self.Nodes (Index).Parent;
+         Parent   : constant Natural := Self.Doc.Nodes (Index).Parent;
          Position : constant Details_Maps.Cursor :=
-           (if Parent = 0 then Details_Maps.No_Element else Self.Details.Find (Parent));
+           (if Parent = 0 then Details_Maps.No_Element else Self.Doc.Details.Find (Parent));
       begin
          return (if Details_Maps.Has_Element (Position)
                    and then Details_Maps.Element (Position).Summary = Index

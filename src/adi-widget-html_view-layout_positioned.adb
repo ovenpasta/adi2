@@ -57,7 +57,7 @@ package body Adi.Widget.Html_View.Layout_Positioned is
       Self : Html_View renames C.View.all;
    begin
       for Idx of Parent.Children loop
-         if Idx > 0 and then Self.Nodes (Idx).Kind = Element_Node then
+         if Idx > 0 and then Self.Doc.Nodes (Idx).Kind = Element_Node then
             declare
                S : constant Resolved_Style := Element_Style (C, Idx, Parent_Style);
             begin
@@ -451,7 +451,7 @@ package body Adi.Widget.Html_View.Layout_Positioned is
    --  descendant; the order the layout met them breaks ties.
    procedure Order_Layers (S : in out Paint_State; C : Layout_Context) is
       Self    : Html_View renames C.View.all;
-      Nodes   : constant Natural := Natural (Self.Nodes.Length);
+      Nodes   : constant Natural := Natural (Self.Doc.Nodes.Length);
       Rank_H  : Heap_Indices.Holder (1, Nodes);
       Rank    : Index_Array renames Rank_H.Data.all;
       Last_H  : Heap_Indices.Holder (1, Nodes);
@@ -466,7 +466,7 @@ package body Adi.Widget.Html_View.Layout_Positioned is
       --  N's children joined to Kids, in order-modified document order
       --  where any is a flex or grid item with an order.
       procedure Push (N : Positive) is
-         Parent : Node renames Self.Nodes.Constant_Reference (N).Element.all;
+         Parent : Node renames Self.Doc.Nodes.Constant_Reference (N).Element.all;
          From   : constant Positive := Natural (Kids.Length) + 1;
          Sorted : Boolean := False;
       begin
@@ -545,7 +545,7 @@ package body Adi.Widget.Html_View.Layout_Positioned is
          begin
             if E <= Nodes then
                declare
-                  N : Node renames Self.Nodes.Constant_Reference (E).Element.all;
+                  N : Node renames Self.Doc.Nodes.Constant_Reference (E).Element.all;
                begin
                   if not N.Generated then
                      Key := 2 * Rank (E);

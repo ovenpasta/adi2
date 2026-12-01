@@ -192,7 +192,7 @@ package body Adi.Widget.Html_View.Layout_Table is
       Self : Html_View renames C.View.all;
    begin
       for C of Table.Children loop
-         if C > 0 and then Self.Nodes (C).Kind = Element_Node then
+         if C > 0 and then Self.Doc.Nodes (C).Kind = Element_Node then
             Ensure_Cascade (Self, C);
             if Cascaded (Self, C, Prop_Display) = Valued
               and then Display_Of (Cascaded_Value (Self, C, Prop_Display)) = Table_Caption
@@ -229,7 +229,7 @@ package body Adi.Widget.Html_View.Layout_Table is
       function Span_Attribute (Element : Positive; Name : String) return Integer is
          Found : Boolean;
          Text  : constant String :=
-           Find_Attribute (To_String (Self.Nodes (Element).Attrs.Raw_Attrs), Name, Found);
+           Find_Attribute (To_String (Self.Doc.Nodes (Element).Attrs.Raw_Attrs), Name, Found);
          V     : Integer := 1;
       begin
          if not Found or else not Parse_Integer (Trimmed (Text), V) then
@@ -267,8 +267,8 @@ package body Adi.Widget.Html_View.Layout_Table is
       procedure Add_Rows (Group : Node; Group_Style : Resolved_Style; Group_Element : Positive) is
       begin
          for Idx of Group.Children loop
-            if Idx > 0 and then Self.Nodes (Idx).Kind = Element_Node
-              and then To_String (Self.Nodes (Idx).Tag_Name) = "tr"
+            if Idx > 0 and then Self.Doc.Nodes (Idx).Kind = Element_Node
+              and then To_String (Self.Doc.Nodes (Idx).Tag_Name) = "tr"
             then
                Add_Row (Idx, Group_Style, Group_Element);
             end if;
@@ -292,9 +292,9 @@ package body Adi.Widget.Html_View.Layout_Table is
 
       --  Captions, and rows in document order, in or out of a group.
       for Idx of Parent.Children loop
-         if Idx > 0 and then Self.Nodes (Idx).Kind = Element_Node then
+         if Idx > 0 and then Self.Doc.Nodes (Idx).Kind = Element_Node then
             declare
-               Tag : constant String := To_String (Self.Nodes (Idx).Tag_Name);
+               Tag : constant String := To_String (Self.Doc.Nodes (Idx).Tag_Name);
             begin
                if Tag = "caption" then
                   if Element_Style (C, Idx, Style).Display /= Display_None then
@@ -307,7 +307,7 @@ package body Adi.Widget.Html_View.Layout_Table is
                      G : constant Resolved_Style := Element_Style (C, Idx, Style);
                   begin
                      if G.Display /= Display_None then
-                        Add_Rows (Self.Nodes.Element (Idx), G, Idx);
+                        Add_Rows (Self.Doc.Nodes.Element (Idx), G, Idx);
                      end if;
                   end;
                end if;
@@ -325,12 +325,12 @@ package body Adi.Widget.Html_View.Layout_Table is
          --  Columns can be no more than the widest row's spans.
          for R of Rows.Contents loop
             declare
-               Row_Node : constant Node := Self.Nodes (R.Element);
+               Row_Node : constant Node := Self.Doc.Nodes (R.Element);
                Total    : Natural := 0;
             begin
                for Idx of Row_Node.Children loop
-                  if Idx > 0 and then Self.Nodes (Idx).Kind = Element_Node
-                    and then To_String (Self.Nodes (Idx).Tag_Name) in "td" | "th"
+                  if Idx > 0 and then Self.Doc.Nodes (Idx).Kind = Element_Node
+                    and then To_String (Self.Doc.Nodes (Idx).Tag_Name) in "td" | "th"
                   then
                      Total := Total + Integer'Max (1, Span_Attribute (Idx, "colspan"));
                   end if;
@@ -358,12 +358,12 @@ package body Adi.Widget.Html_View.Layout_Table is
             for RI in 1 .. Row_Count loop
                declare
                   R   : constant Row_Record := Rows (RI);
-                  Row_Node : constant Node := Self.Nodes (R.Element);
+                  Row_Node : constant Node := Self.Doc.Nodes (R.Element);
                   Col : Positive := 1;
                begin
                   for Idx of Row_Node.Children loop
-                     if Idx > 0 and then Self.Nodes (Idx).Kind = Element_Node
-                       and then To_String (Self.Nodes (Idx).Tag_Name) in "td" | "th"
+                     if Idx > 0 and then Self.Doc.Nodes (Idx).Kind = Element_Node
+                       and then To_String (Self.Doc.Nodes (Idx).Tag_Name) in "td" | "th"
                      then
                         declare
                            S  : constant Resolved_Style := Element_Style (C, Idx, R.Style);

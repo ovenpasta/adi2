@@ -3,17 +3,22 @@
 
 pragma Ada_2022;
 
+with Ada.Exceptions;
 with Ada.Strings;
+with Ada.Unchecked_Deallocation;
+with Adi.Build_Profile;
 with Adi.Bidi;
 with Adi.Clock;
 with Adi.CSS_Styles;        use Adi.CSS_Styles;
 with Adi.CSS_Imports;
+with Adi.Dispatch;
 with Adi.Log;
 with Adi.Layout_Util;       use Adi.Layout_Util;
 with Adi.SDL.TTF;           use Adi.SDL.TTF;
 
 with Adi.Widget.Html_View.Bidi_Prep;   use Adi.Widget.Html_View.Bidi_Prep;
 with Adi.Widget.Html_View.Cascade;     use Adi.Widget.Html_View.Cascade;
+with Adi.Widget.Html_View.Documents;
 with Adi.Widget.Html_View.Images;      use Adi.Widget.Html_View.Images;
 with Adi.Widget.Html_View.Layout_Boxes;   use Adi.Widget.Html_View.Layout_Boxes;
 with Adi.Widget.Html_View.Layout_Blocks; use Adi.Widget.Html_View.Layout_Blocks;
@@ -27,6 +32,254 @@ with Adi.Widget.Html_View.Sheets;      use Adi.Widget.Html_View.Sheets;
 
 package body Adi.Widget.Html_View is
 
+   overriding procedure Initialize (Owner : in out Document_Owner) is
+   begin
+      Documents.Open (Owner);
+   end Initialize;
+
+   overriding procedure Finalize (Owner : in out Document_Owner) is
+   begin
+      Documents.Close (Owner);
+   end Finalize;
+
+   --  What changes or re-enters the document is refused while it is
+   --  lent to the work reading, laying out or drawing it: a callback
+   --  reaching it from that work would replace what the work holds.
+   --  Two drops out of memory in a row may leave the view without a
+   --  document: a call that changes or lays it out makes one first.
+   procedure Refuse_If_Busy (Self : in out Html_View) is
+   begin
+      if Documents.Busy (Self.Doc_Owner) then
+         raise Document_Busy with
+           "Html_View: its document is being read, laid out or drawn";
+      end if;
+      Documents.Ensure (Self.Doc_Owner);
+   end Refuse_If_Busy;
+
+   --  A drop resets the scroll offset without telling observers, which
+   --  must not run inside the view's work; this tells them once it is
+   --  done.
+   procedure Announce_Scroll_Reset (Self : in out Html_View) is
+      From : constant Pixel_Type := Self.Scroll_Reset_From;
+   begin
+      if Self.Scroll_Reset and then Self.Scroll_Offset_Y = 0.0 then
+         Self.Scroll_Reset := False;
+         Self.Scroll_Offset_Y := From;
+         Set_Scroll_Offset_Y (Self, 0.0);
+      end if;
+      Self.Scroll_Reset := False;
+   end Announce_Scroll_Reset;
+
+   --  The document dropped whole for an empty one, with what the widget
+   --  shows of it; the view's settings and connections stay. Nothing of
+   --  the old one is used again, as a failure may have left any of it
+   --  half built: its tree, sheets, cascade, caches, measurements and
+   --  layout go together (Documents.Replace).
+   procedure Drop_Document (Self : in out Html_View) is
+   begin
+      Documents.Replace (Self.Doc_Owner);
+      Self.Doc_Generation := Self.Doc_Generation + 1;
+      Clear_Items (Self);
+      if Self.Scroll_Offset_Y /= 0.0 then
+         if not Self.Scroll_Reset then
+            Self.Scroll_Reset := True;
+            Self.Scroll_Reset_From := Self.Scroll_Offset_Y;
+         end if;
+         Self.Scroll_Offset_Y := 0.0;
+         Update_Scrollbar_Geometry (Self);
+      end if;
+      Mark_Dirty (Self);
+   end Drop_Document;
+
+   --  Reports waiting to be emitted, each with its view: emitted from
+   --  Adi.Dispatch, outside the view's work, so a handler may set a new
+   --  document or destroy the view. Main thread, as widgets are.
+   type Pending_Report;
+   type Pending_Access is access Pending_Report;
+   type Pending_Report is record
+      View   : Html_View_Handle;
+      Report : Failure_Report;
+      --  The view's Document_Set when it failed: a report for a document
+      --  set over since is dropped.
+      Set    : Document_Generation;
+      Next   : Pending_Access;
+   end record;
+
+   procedure Free is new Ada.Unchecked_Deallocation (Pending_Report, Pending_Access);
+
+   --  First and last waiting, in the order the failures came.
+   First_Pending, Last_Pending : Pending_Access;
+
+   procedure Emit_Reports is
+      --  Taken whole: failures a handler causes wait for the next drain.
+      P : Pending_Access := First_Pending;
+   begin
+      First_Pending := null;
+      Last_Pending := null;
+      while P /= null loop
+         declare
+            Next : constant Pending_Access := P.Next;
+         begin
+            if Widget_Stores.Get (P.View.Id) /= null
+              and then Html_View (Widget_Stores.Get (P.View.Id).all).Document_Set = P.Set
+            then
+               declare
+                  --  Pinned: a handler may destroy the view.
+                  Ref    : constant Widget_Ref := Borrow (To_Widget_Handle (P.View));
+                  Report : constant Failure_Report := P.Report;
+                  H      : constant Html_View_Handle := P.View;
+                  procedure Call (CB : Failure_Callback) is
+                  begin
+                     CB (H, Report);
+                  end Call;
+                  procedure Emit is new Failure_Signals.For_Each (Call);
+               begin
+                  Free (P);
+                  P := Next;
+                  Emit (Html_View (Ref.Ptr.all).Failure_Signal);
+               end;
+            else
+               Free (P);
+               P := Next;
+            end if;
+         end;
+      end loop;
+   exception
+      --  A handler's exception propagates; the reports after it go.
+      when others =>
+         while P /= null loop
+            declare
+               Next : constant Pending_Access := P.Next;
+            begin
+               Free (P);
+               P := Next;
+            end;
+         end loop;
+         raise;
+   end Emit_Reports;
+
+   procedure Queue_Report (Self : Html_View) is
+      P : Pending_Access;
+   begin
+      if Self.Failure_Signal.Subscriber_Count = 0 then
+         return;
+      end if;
+      P := new Pending_Report'
+        (View   => Try_As_Html_View (Get_Handle (Widget'Class (Self))),
+         Report => Self.Failure,
+         Set    => Self.Document_Set,
+         Next   => null);
+      if Last_Pending = null then
+         First_Pending := P;
+      else
+         Last_Pending.Next := P;
+      end if;
+      Last_Pending := P;
+      --  Posted for each report: should another posted procedure raise
+      --  ahead of it in a Drain, the reports wait for the next report's
+      --  post. A run that finds none does nothing.
+      Adi.Dispatch.Post (Emit_Reports'Access);
+   end Queue_Report;
+
+   --  Reads the failure document, if any, in place of the dropped one;
+   --  one that fails too is dropped in turn, the view left empty until
+   --  the next document. An application callback's exception propagates.
+   procedure Read_Failure_Document (Self : in out Html_View) is
+   begin
+      if Length (Self.Failure_HTML) = 0 or else Self.Failure_Doc_Failed then
+         return;
+      end if;
+      Self.Doc.Source := Self.Failure_HTML;
+      Self.Doc.Failure_Document := True;
+      Parse_HTML (Self, To_String (Self.Failure_HTML));
+   exception
+      when E : others =>
+         Drop_Document (Self);
+         Self.Failure_Doc_Failed := True;
+         if Self.Callback_Raised then
+            Self.Callback_Raised := False;
+            raise;
+         end if;
+         Adi.Log.Error ("Html_View: the failure document failed too: "
+                        & Ada.Exceptions.Exception_Name (E));
+   end Read_Failure_Document;
+
+   --  The failure boundary, entered from a handler once the stack has
+   --  unwound to the view's own entry point: the document is dropped;
+   --  then, under Contain, the failure is recorded, logged and queued
+   --  for Failure, and the failure document read, unless the document
+   --  that failed was it; under Propagate, or for an exception an
+   --  application callback raised, the exception goes on.
+   procedure Fail
+     (Self  : in out Html_View;
+      Stage : Failure_Stage;
+      E     : Ada.Exceptions.Exception_Occurrence)
+     with No_Inline;
+
+   procedure Fail
+     (Self  : in out Html_View;
+      Stage : Failure_Stage;
+      E     : Ada.Exceptions.Exception_Occurrence)
+   is
+      Saved         : Ada.Exceptions.Exception_Occurrence;
+      From_Callback : constant Boolean := Self.Callback_Raised;
+      Was_Failure   : constant Boolean :=
+        Self.Doc /= null and then Self.Doc.Failure_Document;
+   begin
+      Ada.Exceptions.Save_Occurrence (Saved, E);
+      Self.Callback_Raised := False;
+      Drop_Document (Self);
+      Self.Failure :=
+        (Stage   => Stage,
+         Name    => To_Unbounded_String (Ada.Exceptions.Exception_Name (Saved)),
+         Message => To_Unbounded_String (Ada.Exceptions.Exception_Message (Saved)));
+      if From_Callback or else Self.Policy = Propagate then
+         Ada.Exceptions.Reraise_Occurrence (Saved);
+      end if;
+      Adi.Log.Error
+        ("Html_View: the document failed "
+         & (case Stage is
+               when Loading    => "loading",
+               when Laying_Out => "laying out",
+               when Drawing    => "drawing",
+               when No_Failure => "")
+         & " and was dropped: " & Ada.Exceptions.Exception_Information (Saved));
+      Queue_Report (Self);
+      if Was_Failure then
+         Self.Failure_Doc_Failed := True;
+      end if;
+      --  Drawing reaches no callback: the failure document is read by
+      --  the next layout.
+      if Stage = Drawing then
+         Self.Failure_Doc_Pending := True;
+      else
+         Read_Failure_Document (Self);
+      end if;
+   end Fail;
+
+   --  Parse_HTML within the failure boundary. The view is pinned past the
+   --  borrow, so the scroll reset is told on every way out, outside the
+   --  work.
+   procedure Read_Document (Self : in out Html_View; Source : String) is
+      Pin : Widget_Pin (Self'Access);
+      pragma Unreferenced (Pin);
+   begin
+      declare
+         Hold : Documents.Borrow (Self.Doc_Owner'Access);
+         pragma Unreferenced (Hold);
+      begin
+         Parse_HTML (Self, Source);
+      exception
+         when E : others =>
+            Fail (Self, Loading, E);
+      end;
+      Announce_Scroll_Reset (Self);
+   exception
+      when others =>
+         Announce_Scroll_Reset (Self);
+         raise;
+   end Read_Document;
+
    --  The link fragment under (X, Y), or 0.
    --  A link under it wins over a summary's box, which may be laid out
    --  after the links inside it.
@@ -36,16 +289,19 @@ package body Adi.Widget.Html_View is
    is
       Summary : Natural := 0;
    begin
+      if Self.Doc = null then
+         return 0;
+      end if;
       --  Last first: what was laid out later is drawn on top.
-      for I in reverse 1 .. Natural (Self.Links.Length) loop
+      for I in reverse 1 .. Natural (Self.Doc.Links.Length) loop
          declare
-            G : constant Rectangle := Self.Links.Element (Positive (I)).Geometry;
+            G : constant Rectangle := Self.Doc.Links.Element (Positive (I)).Geometry;
          begin
             if Has_Visible_Area (G)
               and then X >= G.X and then X <= G.X + G.Width
               and then Y >= G.Y and then Y <= G.Y + G.Height
             then
-               if Length (Self.Links.Element (Positive (I)).Href) > 0 then
+               if Length (Self.Doc.Links.Element (Positive (I)).Href) > 0 then
                   return I;
                elsif Summary = 0 then
                   Summary := I;
@@ -63,7 +319,7 @@ package body Adi.Widget.Html_View is
    is
       I : constant Natural := Link_At (Self, X, Y);
    begin
-      return (if I = 0 then "" else To_String (Self.Links (I).Href));
+      return (if I = 0 then "" else To_String (Self.Doc.Links (I).Href));
    end Find_Link_At;
 
    --  The a element under (X, Y), or 0.
@@ -73,21 +329,21 @@ package body Adi.Widget.Html_View is
    is
       I : constant Natural := Link_At (Self, X, Y);
    begin
-      return (if I = 0 then 0 else Self.Links (I).Node);
+      return (if I = 0 then 0 else Self.Doc.Links (I).Node);
    end Link_Node_At;
 
    --  The canvas background html's own rules give, as rules.
    function Html_Background_Slots (Self : Html_View) return Rule_Slots is
    begin
       return L : Rule_Slots do
-         if Opt_Bg_Color.Is_Set (Self.Html_Background) then
-            Apply_Property (L, Prop_Background_Color, Intern (Self.Html_Background.Value));
-         elsif Opt_Bg_Color.Is_None (Self.Html_Background) then
+         if Opt_Bg_Color.Is_Set (Self.Doc.Html_Background) then
+            Apply_Property (L, Prop_Background_Color, Intern (Self.Doc.Html_Background.Value));
+         elsif Opt_Bg_Color.Is_None (Self.Doc.Html_Background) then
             Clear_Property (L, Prop_Background_Color);
          end if;
-         if Opt_Bg_Image.Is_Set (Self.Html_Background_Image) then
-            Apply_Property (L, Prop_Background_Image, Intern (Self.Html_Background_Image.Value));
-         elsif Opt_Bg_Image.Is_None (Self.Html_Background_Image) then
+         if Opt_Bg_Image.Is_Set (Self.Doc.Html_Background_Image) then
+            Apply_Property (L, Prop_Background_Image, Intern (Self.Doc.Html_Background_Image.Value));
+         elsif Opt_Bg_Image.Is_None (Self.Doc.Html_Background_Image) then
             Clear_Property (L, Prop_Background_Image);
          end if;
       end return;
@@ -147,7 +403,7 @@ package body Adi.Widget.Html_View is
         Pixel_Type'Max
           (1.0,
            Html_Root_Font_Size_Px
-             (Self.Root_Font_Size,
+             (Self.Doc.Root_Font_Size,
               Self.Content_Scale,
               Content.Width,
               Content.Height));
@@ -161,7 +417,7 @@ package body Adi.Widget.Html_View is
       Self.Stats.Layout_Work := 0;
       Self.Stats.Work_Cut := False;
       Self.Stats.Float_Steps := 0;
-      Self.Float_Steps := 0;
+      Self.Doc.Float_Steps := 0;
       C.Work_Limit := Layout_Items.Work_Limit (Self);
       Result.Items.Clear;
       Result.Links.Clear;
@@ -174,7 +430,7 @@ package body Adi.Widget.Html_View is
          return;
       end if;
 
-      if not Self.Nodes.Is_Empty then
+      if not Self.Doc.Nodes.Is_Empty then
          Document_Rules := Element_Cascade_Rules (Self, 1);
       end if;
 
@@ -187,15 +443,15 @@ package body Adi.Widget.Html_View is
       --  here: one whose height only html gives has html's, of the
       --  initial containing block; one body gives a height to has it of
       --  html's (10.5).
-      if not Self.Body_Sets_Height then
+      if not Self.Doc.Body_Sets_Height then
          C.Block_Def_H := Content.Height;
-      elsif Opt_Size.Is_Set (Self.Html_Height)
-        and then Opt_Size.Resolve (Self.Html_Height).Kind = Fixed
+      elsif Opt_Size.Is_Set (Self.Doc.Html_Height)
+        and then Opt_Size.Resolve (Self.Doc.Html_Height).Kind = Fixed
       then
          C.Block_Def_H := Pixel_Type'Max
            (0.0,
             Local_Length_To_Px
-              (C, Opt_Size.Resolve (Self.Html_Height).Size, Content.Height, Root_Font_Px));
+              (C, Opt_Size.Resolve (Self.Doc.Html_Height).Size, Content.Height, Root_Font_Px));
       end if;
 
       declare
@@ -211,7 +467,7 @@ package body Adi.Widget.Html_View is
       Current_Line_Align := Document_Style.Text_Align;
       Current_Line_RTL := Document_Style.Direction = Dir_RTL;
 
-      if Natural (Self.Nodes.Length) > 0 then
+      if Natural (Self.Doc.Nodes.Length) > 0 then
          --  The canvas, behind everything, takes html's background; else
          --  the body element's, which then paints none of its own. Without
          --  a body element, the root (html and body rules) is the body.
@@ -221,9 +477,9 @@ package body Adi.Widget.Html_View is
                or else S.Background_Image /= Default_Background_Image);
             From : Resolved_Style := Document_Style;
          begin
-            if Self.Body_Element /= 0 then
-               if Opt_Bg_Color.Is_Set (Self.Html_Background)
-                 or else Opt_Bg_Image.Is_Set (Self.Html_Background_Image)
+            if Self.Doc.Body_Element /= 0 then
+               if Opt_Bg_Color.Is_Set (Self.Doc.Html_Background)
+                 or else Opt_Bg_Image.Is_Set (Self.Doc.Html_Background_Image)
                then
                   declare
                      Html : constant Resolved_Style :=
@@ -233,16 +489,16 @@ package body Adi.Widget.Html_View is
                      From.Background_Image := Html.Background_Image;
                   end;
                else
-                  Ensure_Cascade (Self, Self.Body_Element);
+                  Ensure_Cascade (Self, Self.Doc.Body_Element);
                   declare
                      Body_Style : constant Resolved_Style :=
-                       Resolve_Element_Style (Self, Self.Body_Element, Document_Style, True);
+                       Resolve_Element_Style (Self, Self.Doc.Body_Element, Document_Style, True);
                   begin
                      From.Background_Color :=
                        Used_Color (Body_Style.Background_Color, Body_Style.Color);
                      From.Background_Image := Body_Style.Background_Image;
                      if Painted (Body_Style) then
-                        Canvas_Body := Self.Body_Element;
+                        Canvas_Body := Self.Doc.Body_Element;
                      end if;
                   end;
                end if;
@@ -264,7 +520,7 @@ package body Adi.Widget.Html_View is
             end if;
          end;
 
-         if Self.Nodes (1).Kind = Element_Node then
+         if Self.Doc.Nodes (1).Kind = Element_Node then
             Layout_Node (C, 1, Text_Part_Style, "");
          end if;
       end if;
@@ -332,9 +588,9 @@ package body Adi.Widget.Html_View is
       --  return leaves the previous metrics standing, as before.
       Result.Sized := True;
       Self.Stats.Float_Steps :=
-        (if Self.Stats.Float_Steps <= Natural'Last - Self.Float_Steps
-         then Self.Stats.Float_Steps + Self.Float_Steps else Natural'Last);
-      Self.Float_Steps := 0;
+        (if Self.Stats.Float_Steps <= Natural'Last - Self.Doc.Float_Steps
+         then Self.Stats.Float_Steps + Self.Doc.Float_Steps else Natural'Last);
+      Self.Doc.Float_Steps := 0;
    end Layout_Document;
    procedure Emit_Items (Self : in out Html_View; L : Document_Layout) is
       Main_Style : Resolved_Style renames
@@ -424,13 +680,13 @@ package body Adi.Widget.Html_View is
 
       --  Hit testing cannot reach outside the viewport either, so the
       --  same band decides which links are worth keeping.
-      Self.Links.Clear;
+      Self.Doc.Links.Clear;
       for Frag of L.Links loop
          declare
             Placed_Frag : constant Rectangle := Placed (Frag.Geometry);
          begin
             if not Frag.Hidden and then Overlaps_Band (Placed_Frag) then
-               Self.Links.Append
+               Self.Doc.Links.Append
                  (Link_Fragment'(Geometry => Clipped (Placed_Frag),
                                  Href     => Frag.Href,
                                  Node     => Frag.Node,
@@ -441,8 +697,8 @@ package body Adi.Widget.Html_View is
 
       if L.Sized then
          Self.Scroll_Content_H  := L.Scroll_H;
-         Self.Cached_Content_W  := L.Content_W;
-         Self.Cached_Content_H  := L.Content_H;
+         Self.Doc.Cached_Content_W  := L.Content_W;
+         Self.Doc.Cached_Content_H  := L.Content_H;
          Self.Scroll_Viewport_H := L.Viewport_H;
          Update_Scrollbar_Geometry (Self);
       end if;
@@ -466,14 +722,14 @@ package body Adi.Widget.Html_View is
          Text_Scale => Get_Active_Text_Scale,
          HTML_Scale => Self.Content_Scale,
          Px_To_Dip  => Get_Px_Maps_To_Dip,
-         Root_Font  => Self.Root_Font_Size,
+         Root_Font  => Self.Doc.Root_Font_Size,
          Main_Style => Main_Style,
          Text_Style => Get_Resolved_Part_Handle (Self, Text_Part),
          --  A pointer that has left the view hovers nothing in it.
          Hover_Node  =>
-           (if Self.Dynamic_Rules and then Get_States (Self) (State_Hovered)
-            then Self.Hovered_Node else 0),
-         Active_Node => (if Self.Dynamic_Rules then Self.Active_Node else 0));
+           (if Self.Doc.Dynamic_Rules and then Get_States (Self) (State_Hovered)
+            then Self.Doc.Hovered_Node else 0),
+         Active_Node => (if Self.Doc.Dynamic_Rules then Self.Doc.Active_Node else 0));
    end Current_Key;
 
    --  The buffer must never have been rendered: rendering fills the
@@ -490,10 +746,10 @@ package body Adi.Widget.Html_View is
    --  otherwise than the one it was loaded for.
    procedure Follow_Media (Self : in out Html_View) is
    begin
-      if Adi.CSS_Media.Answers (Self.Media_Queries, Media_Viewport (Self))
-           /= To_String (Self.Media_Answers)
+      if Adi.CSS_Media.Answers (Self.Doc.Media_Queries, Media_Viewport (Self))
+           /= To_String (Self.Doc.Media_Answers)
       then
-         Load_Combined_CSS (Self, To_String (Self.Document_CSS));
+         Load_Combined_CSS (Self, To_String (Self.Doc.Document_CSS));
       end if;
    end Follow_Media;
 
@@ -504,7 +760,7 @@ package body Adi.Widget.Html_View is
    --  holding an image that has loaded since, and those that took one
    --  that went.
    procedure Keep_Trials (Self : in out Html_View; Key : Cache_Key) is
-      Last_Node : constant Natural := Natural (Self.Nodes.Length);
+      Last_Node : constant Natural := Natural (Self.Doc.Nodes.Length);
       Env       : Cache_Key := Key;
 
       package Loaded_Maps is new Ada.Containers.Indefinite_Hashed_Maps
@@ -529,23 +785,23 @@ package body Adi.Widget.Html_View is
       end Loaded;
    begin
       Env.Valid := True;
-      if not Self.Trials_Key.Valid or else Self.Trials_Key /= Env then
-         Self.Trials.Clear;
-         Self.Trials_Key := Env;
+      if not Self.Doc.Trials_Key.Valid or else Self.Doc.Trials_Key /= Env then
+         Self.Doc.Trials.Clear;
+         Self.Doc.Trials_Key := Env;
          return;
       end if;
       declare
-         Position : Trial_Maps.Cursor := Self.Trials.First;
+         Position : Trial_Maps.Cursor := Self.Doc.Trials.First;
          Next     : Trial_Maps.Cursor;
          Dropped  : Boolean := True;
       begin
          while Trial_Maps.Has_Element (Position) loop
             Next := Trial_Maps.Next (Position);
             if Trial_Maps.Key (Position).Node > Last_Node
-              or else (for some Src of Self.Trials.Constant_Reference (Position).Unloaded =>
+              or else (for some Src of Self.Doc.Trials.Constant_Reference (Position).Unloaded =>
                          Loaded (Src))
             then
-               Self.Trials.Delete (Position);
+               Self.Doc.Trials.Delete (Position);
             end if;
             Position := Next;
          end loop;
@@ -554,13 +810,13 @@ package body Adi.Widget.Html_View is
          --  later: from the last, one pass mostly does.
          while Dropped loop
             Dropped := False;
-            Position := Self.Trials.Last;
+            Position := Self.Doc.Trials.Last;
             while Trial_Maps.Has_Element (Position) loop
                Next := Trial_Maps.Previous (Position);
-               if (for some Key of Self.Trials.Constant_Reference (Position).Uses =>
-                     not Self.Trials.Contains (Key))
+               if (for some Key of Self.Doc.Trials.Constant_Reference (Position).Uses =>
+                     not Self.Doc.Trials.Contains (Key))
                then
-                  Self.Trials.Delete (Position);
+                  Self.Doc.Trials.Delete (Position);
                   Dropped := True;
                end if;
                Position := Next;
@@ -575,13 +831,13 @@ package body Adi.Widget.Html_View is
       declare
          Key : constant Cache_Key := Current_Key (Self);
       begin
-      if not Self.Layout_Key.Valid or else Self.Layout_Key /= Key then
+      if not Self.Doc.Layout_Key.Valid or else Self.Doc.Layout_Key /= Key then
          Self.Layout_Passes := Self.Layout_Passes + 1;
          --  Generated nodes go only with the cascade they came from.
          Follow_Pointer (Self);
-         if not Self.Generated_Current then
+         if not Self.Doc.Generated_Current then
             Drop_Generated (Self);
-            Self.Generated_Current := True;
+            Self.Doc.Generated_Current := True;
          end if;
          Keep_Trials (Self, Key);
          Self.Stats.Cascade_Time := 0.0;
@@ -595,47 +851,55 @@ package body Adi.Widget.Html_View is
             declare
                Gate : constant Boolean := Bidi_Possible (Self);
             begin
-               Layout_Document (Self, Self.Layout_Cache);
+               Layout_Document (Self, Self.Doc.Layout_Cache);
                --  The layout met what needs bidi reordering only as it
                --  went, a style with direction: rtl or generated text: once
                --  more with every block read for it.
                if Bidi_Possible (Self) /= Gate then
-                  Self.Trials.Clear;
-                  Layout_Document (Self, Self.Layout_Cache);
+                  Self.Doc.Trials.Clear;
+                  Layout_Document (Self, Self.Doc.Layout_Cache);
                end if;
             end;
             --  Once a measurement was cut short for want of work, none
             --  made in the layout is kept.
             if Self.Stats.Work_Cut then
-               Self.Trials.Clear;
+               Self.Doc.Trials.Clear;
             end if;
             --  The measurements hold for what the layout left: fonts it
             --  loaded were loaded before anything measured with them.
-            Self.Trials_Key := Current_Key (Self);
+            Self.Doc.Trials_Key := Current_Key (Self);
             Self.Stats.Layout_Time := Since (Started);
             Self.Stats.Text_Measures := Text_Measures - Measures;
             Self.Stats.Text_Time := Text_Time - Spent;
          end;
          Self.Stats.Layouts := Self.Stats.Layouts + 1;
-         Self.Layout_Key := Key;
-         pragma Assert (Unrendered (Self.Layout_Cache),
+         Self.Doc.Layout_Key := Key;
+         pragma Assert (Unrendered (Self.Doc.Layout_Cache),
                         "a rendered layout must not be cached");
       end if;
 
-      pragma Assert (Unrendered (Self.Layout_Cache),
+      pragma Assert (Unrendered (Self.Doc.Layout_Cache),
                      "the cached layout must still be unrendered");
       declare
          Started : constant Adi.Clock.Time := Adi.Clock.Now;
       begin
-         Emit_Items (Self, Self.Layout_Cache);
+         Emit_Items (Self, Self.Doc.Layout_Cache);
          Self.Stats.Emit_Time := Since (Started);
       end;
       end;
    end Layout_And_Build;
 
+   Default_Policy : Failure_Policy := Contain;
+
+   procedure Set_Default_Failure_Policy (Policy : Failure_Policy) is
+   begin
+      Default_Policy := Policy;
+   end Set_Default_Failure_Policy;
+
    function Create return Html_View_Access is
       Result : constant Html_View_Access := new Html_View;
    begin
+      Result.Policy := Default_Policy;
       Set_Flag (Result.all, Visible, True);
       Set_Flag (Result.all, Clickable, True);
       --  No styles of its own: a fresh view brings neither appearance
@@ -695,10 +959,13 @@ package body Adi.Widget.Html_View is
 
    procedure Assets_Changed (Self : in out Html_View) is
    begin
-      Self.Layout_Key.Valid := False;
+      if Self.Doc = null then
+         return;
+      end if;
+      Self.Doc.Layout_Key.Valid := False;
       --  An image that arrives may change the document's height.
-      Self.Cached_Content_W := 0.0;
-      Self.Cached_Content_H := 0.0;
+      Self.Doc.Cached_Content_W := 0.0;
+      Self.Doc.Cached_Content_H := 0.0;
       Mark_Dirty (Self);
    end Assets_Changed;
 
@@ -711,10 +978,15 @@ package body Adi.Widget.Html_View is
    end Assets_Changed;
 
    procedure Set_HTML (H : Html_View_Handle; Source : String) is
-      Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
    begin
-      if Ptr /= null then
-         Set_HTML (Html_View (Ptr.all), Source);
+      if Widget_Stores.Get (H.Id) /= null then
+         declare
+            --  Pinned: reading the document reaches the resource
+            --  callback, which may destroy the view.
+            Ref : constant Widget_Ref := Borrow (To_Widget_Handle (H));
+         begin
+            Set_HTML (Html_View (Ref.Ptr.all), Source);
+         end;
       end if;
    end Set_HTML;
 
@@ -728,10 +1000,14 @@ package body Adi.Widget.Html_View is
    end Get_HTML;
 
    procedure Clear (H : Html_View_Handle) is
-      Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
    begin
-      if Ptr /= null then
-         Clear (Html_View (Ptr.all));
+      if Widget_Stores.Get (H.Id) /= null then
+         declare
+            --  Pinned, as Set_HTML is.
+            Ref : constant Widget_Ref := Borrow (To_Widget_Handle (H));
+         begin
+            Clear (Html_View (Ref.Ptr.all));
+         end;
       end if;
    end Clear;
 
@@ -797,30 +1073,45 @@ package body Adi.Widget.Html_View is
    procedure Set_On_Load_Resource
      (H : Html_View_Handle; Callback : Resource_Load_Callback)
    is
-      Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
    begin
-      if Ptr /= null then
-         Set_On_Load_Resource (Html_View (Ptr.all), Callback);
+      if Widget_Stores.Get (H.Id) /= null then
+         declare
+            --  Pinned: reading the document reaches the resource
+            --  callback, which may destroy the view.
+            Ref : constant Widget_Ref := Borrow (To_Widget_Handle (H));
+         begin
+            Set_On_Load_Resource (Html_View (Ref.Ptr.all), Callback);
+         end;
       end if;
    end Set_On_Load_Resource;
 
    procedure Set_Default_Stylesheet
      (H : Html_View_Handle; Path : String)
    is
-      Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
    begin
-      if Ptr /= null then
-         Set_Default_Stylesheet (Html_View (Ptr.all), Path);
+      if Widget_Stores.Get (H.Id) /= null then
+         declare
+            --  Pinned: reading the document reaches the resource
+            --  callback, which may destroy the view.
+            Ref : constant Widget_Ref := Borrow (To_Widget_Handle (H));
+         begin
+            Set_Default_Stylesheet (Html_View (Ref.Ptr.all), Path);
+         end;
       end if;
    end Set_Default_Stylesheet;
 
    procedure Set_Default_Stylesheet_String
      (H : Html_View_Handle; CSS : String)
    is
-      Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
    begin
-      if Ptr /= null then
-         Set_Default_Stylesheet_String (Html_View (Ptr.all), CSS);
+      if Widget_Stores.Get (H.Id) /= null then
+         declare
+            --  Pinned: reading the document reaches the resource
+            --  callback, which may destroy the view.
+            Ref : constant Widget_Ref := Borrow (To_Widget_Handle (H));
+         begin
+            Set_Default_Stylesheet_String (Html_View (Ref.Ptr.all), CSS);
+         end;
       end if;
    end Set_Default_Stylesheet_String;
 
@@ -838,67 +1129,81 @@ package body Adi.Widget.Html_View is
       Source : String)
    is
    begin
-      Self.Source := To_Unbounded_String (Source);
+      Refuse_If_Busy (Self);
+      Self.Failure := (others => <>);
+      Self.Failure_Doc_Failed := False;
+      Self.Failure_Doc_Pending := False;
+      Self.Doc.Failure_Document := False;
+      Self.Document_Set := Self.Document_Set + 1;
+      Self.Doc.Source := To_Unbounded_String (Source);
       Drop_Image_Cache (Self);
-      Self.Inline_Style_Cache.Clear;
-      Adi.CSS_Styles.Rule_Pools.Clear (Self.Inline_Slots);
+      Self.Doc.Inline_Style_Cache.Clear;
+      Adi.CSS_Styles.Rule_Pools.Clear (Self.Doc.Inline_Slots);
       Set_Scroll_Offset_Y (Self, 0.0);
       declare
          Started : constant Adi.Clock.Time := Adi.Clock.Now;
       begin
-         Parse_HTML (Self, Source);
+         Read_Document (Self, Source);
          --  Parse_HTML ends by loading the style, timed apart.
          Self.Stats.Parse_Time :=
            Duration'Max (0.0, Since (Started) - Self.Stats.Style_Time);
-         Self.Stats.Nodes := Natural (Self.Nodes.Length);
+         Self.Stats.Nodes := Natural (Self.Doc.Nodes.Length);
       end;
       --  Invalidate measure cache so next layout pass re-measures the
       --  document — the new source may be a different height.
-      Self.Cached_Content_W := 0.0;
-      Self.Cached_Content_H := 0.0;
+      Self.Doc.Cached_Content_W := 0.0;
+      Self.Doc.Cached_Content_H := 0.0;
       Mark_Dirty (Self);
    end Set_HTML;
 
    function Get_HTML (Self : Html_View) return String is
    begin
-      return To_String (Self.Source);
+      return (if Self.Doc = null then "" else To_String (Self.Doc.Source));
    end Get_HTML;
 
-   function Get_Document_Mode (Self : Html_View) return Document_Mode is (Self.Mode);
+   function Get_Document_Mode (Self : Html_View) return Document_Mode is
+     (if Self.Doc = null then No_Quirks else Self.Doc.Mode);
 
    function Get_Document_Mode (H : Html_View_Handle) return Document_Mode is
       Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
    begin
-      return (if Ptr = null then No_Quirks else Html_View (Ptr.all).Mode);
+      return (if Ptr = null then No_Quirks else Get_Document_Mode (Html_View (Ptr.all)));
    end Get_Document_Mode;
 
    procedure Set_Quirks_Detection (Self : in out Html_View; Detect : Boolean) is
    begin
+      Refuse_If_Busy (Self);
       if Self.Quirks_Detection = Detect then
          return;
       end if;
       Self.Quirks_Detection := Detect;
-      if Length (Self.Source) > 0 then
-         Parse_HTML (Self, To_String (Self.Source));
+      if Length (Self.Doc.Source) > 0 then
+         Read_Document (Self, To_String (Self.Doc.Source));
       end if;
       Mark_Dirty (Self);
    end Set_Quirks_Detection;
 
    function Get_Quirks_Detection (Self : Html_View) return Boolean is (Self.Quirks_Detection);
 
-   function Get_Refresh (Self : Html_View) return Adi.HTML_Refresh.Refresh is (Self.Refresh);
+   function Get_Refresh (Self : Html_View) return Adi.HTML_Refresh.Refresh is
+     (if Self.Doc = null then Adi.HTML_Refresh.No_Refresh else Self.Doc.Refresh);
 
    function Get_Refresh (H : Html_View_Handle) return Adi.HTML_Refresh.Refresh is
       Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
    begin
-      return (if Ptr = null then Adi.HTML_Refresh.No_Refresh else Html_View (Ptr.all).Refresh);
+      return (if Ptr = null then Adi.HTML_Refresh.No_Refresh else Get_Refresh (Html_View (Ptr.all)));
    end Get_Refresh;
 
    procedure Set_Quirks_Detection (H : Html_View_Handle; Detect : Boolean) is
-      Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
    begin
-      if Ptr /= null then
-         Set_Quirks_Detection (Html_View (Ptr.all), Detect);
+      if Widget_Stores.Get (H.Id) /= null then
+         declare
+            --  Pinned: reading the document reaches the resource
+            --  callback, which may destroy the view.
+            Ref : constant Widget_Ref := Borrow (To_Widget_Handle (H));
+         begin
+            Set_Quirks_Detection (Html_View (Ref.Ptr.all), Detect);
+         end;
       end if;
    end Set_Quirks_Detection;
 
@@ -918,36 +1223,140 @@ package body Adi.Widget.Html_View is
 
    procedure Clear (Self : in out Html_View) is
    begin
-      Self.Source := Null_Unbounded_String;
-      Self.Nodes.Clear;
-      Self.Pseudo_Nodes.Clear;
-      Self.Details.Clear;
-      Self.Pressed_Summary := 0;
-      Self.Mode := No_Quirks;
-      Self.Refresh := Adi.HTML_Refresh.No_Refresh;
-      Self.Body_Element := 0;
-      Self.Link_Color := Opt_Text_Color.Unset;
-      Self.Table_Hints.Clear;
-      Self.Directions.Clear;
-      Self.Bidi_Text := False;
-      Self.Bidi_Dir := False;
-      Self.Bidi_RTL_Seen := False;
-      Self.Links.Clear;
+      Refuse_If_Busy (Self);
+      Self.Failure := (others => <>);
+      Self.Failure_Doc_Failed := False;
+      Self.Failure_Doc_Pending := False;
+      Self.Doc.Failure_Document := False;
+      Self.Document_Set := Self.Document_Set + 1;
+      Self.Doc.Source := Null_Unbounded_String;
+      Self.Doc.Nodes.Clear;
+      Self.Doc.Pseudo_Nodes.Clear;
+      Self.Doc.Details.Clear;
+      Self.Doc.Pressed_Summary := 0;
+      Self.Doc.Mode := No_Quirks;
+      Self.Doc.Refresh := Adi.HTML_Refresh.No_Refresh;
+      Self.Doc.Body_Element := 0;
+      Self.Doc.Link_Color := Opt_Text_Color.Unset;
+      Self.Doc.Table_Hints.Clear;
+      Self.Doc.Directions.Clear;
+      Self.Doc.Bidi_Text := False;
+      Self.Doc.Bidi_Dir := False;
+      Self.Doc.Bidi_RTL_Seen := False;
+      Self.Doc.Links.Clear;
       Drop_Image_Cache (Self);
-      Self.Inline_Style_Cache.Clear;
-      Adi.CSS_Styles.Rule_Pools.Clear (Self.Inline_Slots);
+      Self.Doc.Inline_Style_Cache.Clear;
+      Adi.CSS_Styles.Rule_Pools.Clear (Self.Doc.Inline_Slots);
       Load_Combined_CSS (Self, "");
 
       --  Everything derived from the document goes with it: the cached
       --  measurements would otherwise report the old size until another
       --  layout ran, and the offset would scroll an empty view.
-      Self.Cached_Content_W := 0.0;
-      Self.Cached_Content_H := 0.0;
+      Self.Doc.Cached_Content_W := 0.0;
+      Self.Doc.Cached_Content_H := 0.0;
       Set_Scroll_Offset_Y (Self, 0.0);
 
       --  Styling belongs to whoever applied it, and stays.
       Mark_Dirty (Self);
    end Clear;
+
+   procedure Set_Failure_Policy (Self : in out Html_View; Policy : Failure_Policy) is
+   begin
+      Self.Policy := Policy;
+   end Set_Failure_Policy;
+
+   function Get_Failure_Policy (Self : Html_View) return Failure_Policy is (Self.Policy);
+
+   procedure Set_Failure_HTML (Self : in out Html_View; Source : String) is
+   begin
+      Self.Failure_HTML := To_Unbounded_String (Source);
+      Self.Failure_Doc_Failed := False;
+   end Set_Failure_HTML;
+
+   function Get_Failure_HTML (Self : Html_View) return String is
+     (To_String (Self.Failure_HTML));
+
+   function Last_Failure (Self : Html_View) return Failure_Report is (Self.Failure);
+
+   procedure Connect_Failure
+     (Self : in out Html_View; CB : Failure_Callback) is
+   begin
+      Self.Failure_Signal.Connect (CB);
+   end Connect_Failure;
+
+   function Connect_Failure
+     (Self : in out Html_View; CB : Failure_Callback)
+      return Failure_Signals.Connection_Id is
+   begin
+      return Self.Failure_Signal.Connect (CB);
+   end Connect_Failure;
+
+   procedure Disconnect_Failure
+     (Self : in out Html_View; Id : Failure_Signals.Connection_Id) is
+   begin
+      Self.Failure_Signal.Disconnect (Id);
+   end Disconnect_Failure;
+
+   procedure Set_Failure_Policy (H : Html_View_Handle; Policy : Failure_Policy) is
+      Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
+   begin
+      if Ptr /= null then
+         Set_Failure_Policy (Html_View (Ptr.all), Policy);
+      end if;
+   end Set_Failure_Policy;
+
+   function Get_Failure_Policy (H : Html_View_Handle) return Failure_Policy is
+      Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
+   begin
+      return (if Ptr = null then Contain else Html_View (Ptr.all).Policy);
+   end Get_Failure_Policy;
+
+   procedure Set_Failure_HTML (H : Html_View_Handle; Source : String) is
+      Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
+   begin
+      if Ptr /= null then
+         Set_Failure_HTML (Html_View (Ptr.all), Source);
+      end if;
+   end Set_Failure_HTML;
+
+   function Get_Failure_HTML (H : Html_View_Handle) return String is
+      Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
+   begin
+      return (if Ptr = null then "" else To_String (Html_View (Ptr.all).Failure_HTML));
+   end Get_Failure_HTML;
+
+   function Last_Failure (H : Html_View_Handle) return Failure_Report is
+      Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
+   begin
+      return (if Ptr = null then (others => <>) else Html_View (Ptr.all).Failure);
+   end Last_Failure;
+
+   procedure Connect_Failure (H : Html_View_Handle; CB : Failure_Callback) is
+      Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
+   begin
+      if Ptr /= null then
+         Connect_Failure (Html_View (Ptr.all), CB);
+      end if;
+   end Connect_Failure;
+
+   function Connect_Failure
+     (H : Html_View_Handle; CB : Failure_Callback)
+      return Failure_Signals.Connection_Id
+   is
+      Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
+   begin
+      return (if Ptr = null then Failure_Signals.No_Connection
+              else Connect_Failure (Html_View (Ptr.all), CB));
+   end Connect_Failure;
+
+   procedure Disconnect_Failure
+     (H : Html_View_Handle; Id : Failure_Signals.Connection_Id) is
+      Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
+   begin
+      if Ptr /= null then
+         Disconnect_Failure (Html_View (Ptr.all), Id);
+      end if;
+   end Disconnect_Failure;
 
    procedure Set_Content_Scale
      (Self  : in out Html_View;
@@ -995,6 +1404,7 @@ package body Adi.Widget.Html_View is
       Callback : Asset_Load_Callback)
    is
    begin
+      Refuse_If_Busy (Self);
       Self.On_Load_Asset := Callback;
       Drop_Image_Cache (Self);
       Self.Doc_Generation := Self.Doc_Generation + 1;
@@ -1006,9 +1416,10 @@ package body Adi.Widget.Html_View is
       Callback : Resource_Load_Callback)
    is
    begin
+      Refuse_If_Busy (Self);
       Self.On_Load_Resource := Callback;
-      if Length (Self.Source) > 0 then
-         Parse_HTML (Self, To_String (Self.Source));
+      if Length (Self.Doc.Source) > 0 then
+         Read_Document (Self, To_String (Self.Doc.Source));
       end if;
       Mark_Dirty (Self);
    end Set_On_Load_Resource;
@@ -1038,6 +1449,7 @@ package body Adi.Widget.Html_View is
       Path : String)
    is
    begin
+      Refuse_If_Busy (Self);
       if Path'Length = 0 then
          Set_Default_Text (Self, "");
       else
@@ -1050,8 +1462,8 @@ package body Adi.Widget.Html_View is
                Set_Default_Text (Self, "");
          end;
       end if;
-      if Length (Self.Source) > 0 then
-         Parse_HTML (Self, To_String (Self.Source));
+      if Length (Self.Doc.Source) > 0 then
+         Read_Document (Self, To_String (Self.Doc.Source));
       end if;
       Mark_Dirty (Self);
    end Set_Default_Stylesheet;
@@ -1061,9 +1473,10 @@ package body Adi.Widget.Html_View is
       CSS  : String)
    is
    begin
+      Refuse_If_Busy (Self);
       Set_Default_Text (Self, CSS);
-      if Length (Self.Source) > 0 then
-         Parse_HTML (Self, To_String (Self.Source));
+      if Length (Self.Doc.Source) > 0 then
+         Read_Document (Self, To_String (Self.Doc.Source));
       end if;
       Mark_Dirty (Self);
    end Set_Default_Stylesheet_String;
@@ -1073,10 +1486,84 @@ package body Adi.Widget.Html_View is
       return To_String (Self.Default_CSS);
    end Get_Default_Stylesheet;
 
-   overriding procedure Build_Items (Self : in out Html_View) is
+   --  After a failure laying out: the document that replaces it laid
+   --  out now, as the widget goes clean after Build_Items.
+   procedure Lay_Out_Replacement (Self : in out Html_View)
+     with No_Inline;
+
+   procedure Lay_Out_Replacement (Self : in out Html_View) is
    begin
       Layout_And_Build (Self);
+   exception
+      when E : others =>
+         Drop_Document (Self);
+         Self.Failure_Doc_Failed := True;
+         if Self.Callback_Raised then
+            Self.Callback_Raised := False;
+            raise;
+         end if;
+         Adi.Log.Error ("Html_View: the failure document failed too: "
+                        & Ada.Exceptions.Exception_Name (E));
+         Layout_And_Build (Self);
+   end Lay_Out_Replacement;
+
+   overriding procedure Build_Items (Self : in out Html_View) is
+      Pin : Widget_Pin (Self'Access);
+      pragma Unreferenced (Pin);
+   begin
+      Refuse_If_Busy (Self);
+      declare
+         Hold : Documents.Borrow (Self.Doc_Owner'Access);
+         pragma Unreferenced (Hold);
+      begin
+         --  A failure while drawing left the failure document to read.
+         if Self.Failure_Doc_Pending then
+            Self.Failure_Doc_Pending := False;
+            Read_Failure_Document (Self);
+         end if;
+         begin
+            Layout_And_Build (Self);
+         exception
+            when E : others =>
+               Fail (Self, Laying_Out, E);
+               Lay_Out_Replacement (Self);
+         end;
+      end;
+      Announce_Scroll_Reset (Self);
+   exception
+      when others =>
+         Announce_Scroll_Reset (Self);
+         raise;
    end Build_Items;
+
+   overriding procedure Render_Content
+     (Self : in out Html_View;
+      Ctx  : in out Render_Context;
+      Area : Rectangle)
+   is
+      Pin : Widget_Pin (Self'Access);
+      pragma Unreferenced (Pin);
+   begin
+      Refuse_If_Busy (Self);
+      declare
+         Hold : Documents.Borrow (Self.Doc_Owner'Access);
+         pragma Unreferenced (Hold);
+      begin
+         Adi.Widget.Render_Content (Widget (Self), Ctx, Area);
+         if Adi.Build_Profile.Is_Development
+           and then Self.Test_Fault = Drawing
+           and then Self.Doc /= null and then not Self.Doc.Nodes.Is_Empty
+         then
+            raise Constraint_Error with "Html_View test fault";
+         end if;
+      exception
+         --  What replaces it is laid out on the next frame.
+         when E : others =>
+            Fail (Self, Drawing, E);
+      end;
+      --  The scroll reset a drop made here is told by the next layout:
+      --  observers do not run inside a render walk.
+   end Render_Content;
 
    overriding procedure Layout (Self : in out Html_View) is
    begin
@@ -1090,11 +1577,11 @@ package body Adi.Widget.Html_View is
       --  flex has something to assign; afterwards the document size.
       --  Scroll_Content_H is independent of the slot.
       W : constant Pixel_Type :=
-        (if Self.Cached_Content_W > 0.0 then Self.Cached_Content_W
-         else 320.0);
+        (if Self.Doc /= null and then Self.Doc.Cached_Content_W > 0.0
+         then Self.Doc.Cached_Content_W else 320.0);
       H : constant Pixel_Type :=
-        (if Self.Cached_Content_H > 0.0 then Self.Cached_Content_H
-         else 120.0);
+        (if Self.Doc /= null and then Self.Doc.Cached_Content_H > 0.0
+         then Self.Doc.Cached_Content_H else 120.0);
    begin
       return Outer_Size ((W, H), Main_Style);
    end Measure_Content;
@@ -1107,11 +1594,11 @@ package body Adi.Widget.Html_View is
       if Details = 0 then
          return;
       end if;
-      Self.Details.Reference (Details).Open := not Self.Details.Element (Details).Open;
+      Self.Doc.Details.Reference (Details).Open := not Self.Doc.Details.Element (Details).Open;
       Self.Doc_Generation := Self.Doc_Generation + 1;
       Drop_Cascades (Self);
-      Self.Cached_Content_W := 0.0;
-      Self.Cached_Content_H := 0.0;
+      Self.Doc.Cached_Content_W := 0.0;
+      Self.Doc.Cached_Content_H := 0.0;
       Mark_Dirty (Self);
    end Toggle_Summary;
 
@@ -1128,24 +1615,24 @@ package body Adi.Widget.Html_View is
          return;
       end if;
 
-      if Handle_Scroll_Mouse_Down (Self, X, Y, Button) then
+      if Handle_Scroll_Mouse_Down (Self, X, Y, Button) or else Self.Doc = null then
          return;
       end if;
 
       if Href'Length > 0 then
-         Self.Pressed_Is_Link := True;
-         Self.Pressed_Href := To_Unbounded_String (Href);
+         Self.Doc.Pressed_Is_Link := True;
+         Self.Doc.Pressed_Href := To_Unbounded_String (Href);
       else
-         Self.Pressed_Is_Link := False;
-         Self.Pressed_Href := Null_Unbounded_String;
+         Self.Doc.Pressed_Is_Link := False;
+         Self.Doc.Pressed_Href := Null_Unbounded_String;
       end if;
 
-      Self.Active_Node := Link_Node_At (Self, X, Y);
-      Self.Pressed_Summary :=
-        (if Href'Length = 0 and then Self.Active_Node /= 0
-           and then Details_Of_Summary (Self, Self.Active_Node) /= 0
-         then Self.Active_Node else 0);
-      if Self.Dynamic_Rules and then Self.Active_Node /= 0 then
+      Self.Doc.Active_Node := Link_Node_At (Self, X, Y);
+      Self.Doc.Pressed_Summary :=
+        (if Href'Length = 0 and then Self.Doc.Active_Node /= 0
+           and then Details_Of_Summary (Self, Self.Doc.Active_Node) /= 0
+         then Self.Doc.Active_Node else 0);
+      if Self.Doc.Dynamic_Rules and then Self.Doc.Active_Node /= 0 then
          Mark_Dirty (Self);
       end if;
    end On_Mouse_Down;
@@ -1157,17 +1644,20 @@ package body Adi.Widget.Html_View is
       Href : constant String := Find_Link_At (Self, X, Y);
    begin
       Handle_Scroll_Mouse_Move (Self, X, Y);
+      if Self.Doc = null then
+         return;
+      end if;
 
-      if Href /= To_String (Self.Hovered_Href) then
-         Self.Hovered_Href := To_Unbounded_String (Href);
+      if Href /= To_String (Self.Doc.Hovered_Href) then
+         Self.Doc.Hovered_Href := To_Unbounded_String (Href);
          Mark_Dirty (Self);
       end if;
 
       declare
          Node : constant Natural := Link_Node_At (Self, X, Y);
       begin
-         if Node /= Self.Hovered_Node then
-            Self.Hovered_Node := Node;
+         if Node /= Self.Doc.Hovered_Node then
+            Self.Doc.Hovered_Node := Node;
             Mark_Dirty (Self);
          end if;
       end;
@@ -1181,11 +1671,14 @@ package body Adi.Widget.Html_View is
       Href : constant String := Find_Link_At (Self, X, Y);
    begin
       Handle_Scroll_Mouse_Up (Self, Button);
+      if Self.Doc = null then
+         return;
+      end if;
 
       if Button = Left_Button
-        and then Self.Pressed_Is_Link
+        and then Self.Doc.Pressed_Is_Link
         and then Href'Length > 0
-        and then Href = To_String (Self.Pressed_Href)
+        and then Href = To_String (Self.Doc.Pressed_Href)
         and then Self.Link_Click.Subscriber_Count > 0
       then
          declare
@@ -1198,20 +1691,20 @@ package body Adi.Widget.Html_View is
          begin
             Emit (Self.Link_Click);
          end;
-      elsif Button = Left_Button and then Self.Pressed_Is_Link then
+      elsif Button = Left_Button and then Self.Doc.Pressed_Is_Link then
          Adi.Log.Debug ("Html_View: link click did not resolve on mouse up");
-      elsif Button = Left_Button and then Self.Pressed_Summary /= 0
+      elsif Button = Left_Button and then Self.Doc.Pressed_Summary /= 0
         and then Href'Length = 0
-        and then Link_Node_At (Self, X, Y) = Self.Pressed_Summary
+        and then Link_Node_At (Self, X, Y) = Self.Doc.Pressed_Summary
       then
-         Toggle_Summary (Self, Self.Pressed_Summary);
+         Toggle_Summary (Self, Self.Doc.Pressed_Summary);
       end if;
 
-      Self.Pressed_Is_Link := False;
-      Self.Pressed_Summary := 0;
-      Self.Pressed_Href := Null_Unbounded_String;
-      if Self.Active_Node /= 0 then
-         Self.Active_Node := 0;
+      Self.Doc.Pressed_Is_Link := False;
+      Self.Doc.Pressed_Summary := 0;
+      Self.Doc.Pressed_Href := Null_Unbounded_String;
+      if Self.Doc.Active_Node /= 0 then
+         Self.Doc.Active_Node := 0;
          Mark_Dirty (Self);
       end if;
    end On_Mouse_Up;

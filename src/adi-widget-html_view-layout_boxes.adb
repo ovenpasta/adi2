@@ -558,7 +558,7 @@ package body Adi.Widget.Html_View.Layout_Boxes is
       Self : Html_View renames C.View.all;
       List_Stack : List_Context_Vectors.Vector renames C.List_Stack;
       Ctx_Idx : constant Natural :=
-        Find_List_Context (C, Self.Nodes.Element (Node_Index).Parent);
+        Find_List_Context (C, Self.Doc.Nodes.Element (Node_Index).Parent);
       Ctx : List_Context;
       Explicit_Value : Integer := 0;
       Number : Integer := 0;

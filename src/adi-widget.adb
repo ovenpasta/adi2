@@ -118,6 +118,94 @@ package body Adi.Widget is
       end if;
    end Finalize;
 
+   procedure Pin_Widget (W : Widget'Class; Id : out Widget_Stores.Object_Id) is
+   begin
+      Id := Widget_Stores.Null_Id;
+      if W.Store_Index /= 0 then
+         declare
+            H : constant Widget_Handle := Get_Handle (W);
+         begin
+            if Widget_Stores.Get (H.Id) /= null then
+               Widget_Stores.Pin (H.Id);
+               Id := H.Id;
+            end if;
+         end;
+      end if;
+   end Pin_Widget;
+
+   procedure Unpin_Widget (Id : Widget_Stores.Object_Id) is
+      use type Widget_Stores.Object_Id;
+   begin
+      if Id /= Widget_Stores.Null_Id then
+         Widget_Stores.Unpin (Id);
+      end if;
+   end Unpin_Widget;
+
+   overriding procedure Initialize (P : in out Widget_Pin) is
+   begin
+      Pin_Widget (P.W.all, P.Id);
+   end Initialize;
+
+   overriding procedure Finalize (P : in out Widget_Pin) is
+   begin
+      Unpin_Widget (P.Id);
+      P.Id := Widget_Stores.Null_Id;
+   end Finalize;
+
+   --  Whether W or a widget above it is being laid out or drawn.
+   function In_Walked_Tree (W : Widget'Class) return Boolean is
+      P : access Widget'Class := W.Parent;
+   begin
+      if W.Walks > 0 then
+         return True;
+      end if;
+      while P /= null loop
+         if P.Walks > 0 then
+            return True;
+         end if;
+         P := P.Parent;
+      end loop;
+      return False;
+   end In_Walked_Tree;
+
+   --  Whether W's window is laying out, measuring or drawing a tree.
+   function In_Busy_Window (W : Widget'Class) return Boolean is
+     (Window_Busy /= null and then W.Store_Index /= 0
+      and then Window_Busy (Get_Handle (W)));
+
+   procedure Refuse is
+   begin
+      raise Tree_Busy with
+        "Adi.Widget: the tree is being laid out or drawn; post the change"
+        & " through Adi.Dispatch";
+   end Refuse;
+
+   --  W's children may not change: it is in a tree being walked.
+   procedure Refuse_If_Walked (W : Widget'Class) is
+   begin
+      if In_Walked_Tree (W) or else In_Busy_Window (W) then
+         Refuse;
+      end if;
+   end Refuse_If_Walked;
+
+   --  W may not leave its parent or go: as above, or a walk is rooted
+   --  below it.
+   procedure Refuse_If_Held (W : Widget'Class) is
+   begin
+      if W.Walks_Below > 0 then
+         Refuse;
+      end if;
+      Refuse_If_Walked (W);
+   end Refuse_If_Held;
+
+   function Tree_Is_Busy (H : Widget_Handle) return Boolean is
+      Obj : constant Widget_Access := Widget_Stores.Get (H.Id);
+   begin
+      return Obj /= null
+        and then (Obj.Walks_Below > 0 or else In_Walked_Tree (Obj.all)
+                  or else In_Busy_Window (Obj.all));
+   end Tree_Is_Busy;
+
    Library_Finalizing : Boolean := False;
 
    function In_Library_Finalization return Boolean is (Library_Finalizing);
@@ -138,6 +226,7 @@ package body Adi.Widget is
          H.Id := Widget_Stores.Null_Id;
          return;
       end if;
+      Refuse_If_Held (Obj.all);
 
       --  Tell the layers above before detaching from the parent: the
       --  window finds the host by subtree membership, so the widget has
@@ -193,6 +282,7 @@ package body Adi.Widget is
       --  Under library finalization the tagged-type vtables may be gone, so
       --  nothing dispatches and nothing is freed (Begin_Library_Finalization).
       if In_Library_Finalization then
+         W.Children_Gen := W.Children_Gen + 1;
          W.Children.Clear;
          return;
       end if;
@@ -206,6 +296,7 @@ package body Adi.Widget is
       end loop;
       W.Has_Any_Animation := False;
 
+      W.Children_Gen := W.Children_Gen + 1;
       W.Children.Clear;
 
       if W.Store_Index > 0 then
@@ -261,6 +352,41 @@ package body Adi.Widget is
          end;
       end if;
    end Wrap_Prim_Proc;
+
+   --  W counted as the root of a layout or render walk while the object
+   --  lives, when On: the tree below may not change (Tree_Busy).
+   type Walk_Mark (W : not null access Widget'Class; On : Boolean) is
+     new Ada.Finalization.Limited_Controlled with null record;
+   overriding procedure Initialize (M : in out Walk_Mark);
+   overriding procedure Finalize (M : in out Walk_Mark);
+
+   --  The walk counted on its root and, as one below them, on each of
+   --  the root's ancestors; the chain cannot change while it is counted.
+   overriding procedure Initialize (M : in out Walk_Mark) is
+      P : access Widget'Class := M.W.Parent;
+   begin
+      if M.On then
+         M.W.Walks := M.W.Walks + 1;
+         while P /= null loop
+            P.Walks_Below := P.Walks_Below + 1;
+            P := P.Parent;
+         end loop;
+      end if;
+   end Initialize;
+
+   overriding procedure Finalize (M : in out Walk_Mark) is
+      P : access Widget'Class := M.W.Parent;
+   begin
+      if M.On then
+         M.W.Walks := M.W.Walks - 1;
+         while P /= null loop
+            if P.Walks_Below > 0 then
+               P.Walks_Below := P.Walks_Below - 1;
+            end if;
+            P := P.Parent;
+         end loop;
+      end if;
+   end Finalize;
 
    generic
       type R is private;
@@ -2331,7 +2457,9 @@ package body Adi.Widget is
    procedure Add_Child (W : in out Widget'Class; C : access Widget'Class) is
       CA : Widget_Access := null;
    begin
+      Refuse_If_Walked (W);
       if C /= null then
+         Refuse_If_Held (C.all);
          --  Capture a stable class-wide pointer without triggering
          --  anonymous-to-named access runtime accessibility checks.
          CA := C.all'Unchecked_Access;
@@ -2372,13 +2500,16 @@ package body Adi.Widget is
       CA     : Widget_Access := null;
       Cursor : Widget_List.Cursor;
    begin
+      Refuse_If_Walked (W);
       if C /= null then
+         Refuse_If_Held (C.all);
          CA := C.all'Unchecked_Access;
       end if;
       Cursor := W.Children.Find (CA);
       if Cursor /= No_Element then
          C.Parent := null;
          Bump_Direction_Gen;
+         W.Children_Gen := W.Children_Gen + 1;
          W.Children.Delete (Cursor);
          Mark_Dirty (C.all);
          Mark_Dirty (W);
@@ -2400,6 +2531,10 @@ package body Adi.Widget is
 
    procedure Set_Parent (W : in out Widget'Class; P : access Widget'Class) is
    begin
+      Refuse_If_Held (W);
+      if P /= null then
+         Refuse_If_Walked (P.all);
+      end if;
       if W.Parent /= null then
          Remove_Child (W.Parent.all, W'Unchecked_Access);
       end if;
@@ -7375,6 +7510,13 @@ package body Adi.Widget is
          if Clip_Replaced then
             Restore_Clip (Renderer, Prev_Clip'Access, Clip_Saved, Image_Item);
          end if;
+      exception
+         --  The renderer is left as it was found, whatever raised.
+         when others =>
+            if Clip_Replaced then
+               Restore_Clip (Renderer, Prev_Clip'Access, Clip_Saved, Image_Item);
+            end if;
+            raise;
       end;
    end Render_Image_Item;
 
@@ -7635,9 +7777,13 @@ package body Adi.Widget is
               Ref (Current.Computed_Style).all;
             Wants : constant Item_Clip :=
               (if Use_Clip then Clip_For (Current) else No_Clip);
+            --  Each axis shifted and not yet shifted back.
+            Shifted_X, Shifted_Y : Boolean := False;
          begin
             Current.Geometry.X := Current.Geometry.X + Scroll_Shift_X;
+            Shifted_X := True;
             Current.Geometry.Y := Current.Geometry.Y + Scroll_Shift;
+            Shifted_Y := True;
 
             if Clip_Is_Empty (Wants) then
                --  Nothing of this item could be seen anyway.
@@ -7685,14 +7831,36 @@ package body Adi.Widget is
                end if;
             end if;
 
+            Shifted_X := False;
             Current.Geometry.X := Current.Geometry.X - Scroll_Shift_X;
+            Shifted_Y := False;
             Current.Geometry.Y := Current.Geometry.Y - Scroll_Shift;
+         exception
+            --  Each axis shifted back once, even if that raises.
+            when others =>
+               if Shifted_X then
+                  Shifted_X := False;
+                  Current.Geometry.X := Current.Geometry.X - Scroll_Shift_X;
+               end if;
+               if Shifted_Y then
+                  Shifted_Y := False;
+                  Current.Geometry.Y := Current.Geometry.Y - Scroll_Shift;
+               end if;
+               raise;
          end;
       end loop;
 
       if Active /= No_Clip then
          Restore_Previous_Clip;
       end if;
+   exception
+      --  Whatever raised, the items keep their geometry and the renderer
+      --  its clip.
+      when others =>
+         if Active /= No_Clip then
+            Restore_Previous_Clip;
+         end if;
+         raise;
    end Render_Items;
 
    procedure Render_Shared_Scrollbar
@@ -7855,6 +8023,11 @@ package body Adi.Widget is
             end loop;
             Set_Scroll_X (Ctx, Saved_Scroll_X);
             Set_Scroll_Y (Ctx, Saved_Scroll_Y);
+         exception
+            when others =>
+               Set_Scroll_X (Ctx, Saved_Scroll_X);
+               Set_Scroll_Y (Ctx, Saved_Scroll_Y);
+               raise;
          end;
       end if;
 
@@ -7865,9 +8038,19 @@ package body Adi.Widget is
       if Widget_Is_Visible then
          Render_Shared_Scrollbar (W, Ctx);
       end if;
+   exception
+      --  A widget that raises while drawing leaves the context's scroll
+      --  and the renderer's clip as they were found.
+      when others =>
+         if Use_Clip then
+            Restore_Clip (Renderer, Prev_Clip'Access, Clip_Saved, Widget_Tree);
+         end if;
+         raise;
    end Render_Tree_Impl;
 
    procedure Render_Tree (W : in out Widget'Class; Ctx : in out Render_Context) is
+      Mark : Walk_Mark (W'Access, True);
+      pragma Unreferenced (Mark);
    begin
       Render_Tree_Impl (W, Ctx, Visibility_Visible);
    end Render_Tree;
@@ -9063,8 +9246,12 @@ package body Adi.Widget is
        end loop;
     end Mark_Subtree_Dirty;
 
-    procedure Update_Subtree (W : in out Widget'Class) is
+    --  Cut when a walk below W, or W's own, stopped at
+    --  Max_Update_Restarts: W and every widget above it are then left
+    --  dirty, so the next frame walks down to what is left.
+    procedure Update_Walk (W : in out Widget'Class; Cut : out Boolean) is
     begin
+       Cut := False;
        if Is_Dirty (W) then
           --  Layout must have run before this.
           Build_Items (W);
@@ -9072,15 +9259,60 @@ package body Adi.Widget is
           Apply_Styles_To_Items (W);
        end if;
 
-       for Child of W.Children loop
-          if Is_Dirty (Child.all) then
-             Update_Subtree (Child.all);
-          end if;
-       end loop;
+       --  A child's update may reach an application callback that
+       --  removes it or another child, or destroys it: each child is
+       --  pinned while it updates, and the walk goes by cursor, starting
+       --  again whenever a node left the children (Children_Gen); the
+       --  children updated are clean by then. Past Max_Update_Restarts
+       --  the rest get another frame. Children that keep removing one
+       --  another (an application's livelock) hold back those after them
+       --  for as long as they do, and keep the frame loop busy.
+       declare
+          C         : Widget_List.Cursor := W.Children.First;
+          Gen       : Children_Generation;
+          Restarts  : Natural := 0;
+          Child_Cut : Boolean;
+       begin
+          while Widget_List.Has_Element (C) loop
+             declare
+                Child : constant Widget_Access := Widget_List.Element (C);
+             begin
+                if Is_Dirty (Child.all) then
+                   Gen := W.Children_Gen;
+                   declare
+                      Pin : Widget_Pin (Child);
+                      pragma Unreferenced (Pin);
+                   begin
+                      Update_Walk (Child.all, Child_Cut);
+                   end;
+                   Cut := Cut or else Child_Cut;
+                   if W.Children_Gen = Gen then
+                      C := Widget_List.Next (C);
+                   elsif Restarts = Max_Update_Restarts then
+                      Cut := True;
+                      exit;
+                   else
+                      Restarts := Restarts + 1;
+                      C := W.Children.First;
+                   end if;
+                else
+                   C := Widget_List.Next (C);
+                end if;
+             end;
+          end loop;
+       end;
 
-       if Is_Dirty (W) then
+       if Cut then
+          W.Dirty := True;
+       elsif Is_Dirty (W) then
           Mark_Clean (W);
        end if;
+    end Update_Walk;
+
+    procedure Update_Subtree (W : in out Widget'Class) is
+       Cut : Boolean;
+    begin
+       Update_Walk (W, Cut);
     end Update_Subtree;
 
     --  The one point at which the resolved-style store clears, and the
@@ -9110,16 +9342,55 @@ package body Adi.Widget is
        Update_Subtree (W);
     end Update;
 
-procedure Rebuild_All_Items (W : in out Widget'Class) is
+--  Cut as for Update_Walk: a walk below W stopped at
+--  Max_Update_Restarts leaves W and those above it dirty.
+procedure Rebuild_Walk (W : in out Widget'Class; Cut : out Boolean) is
 begin
+   Cut := False;
    Build_Items (W);
    Build_Label_Overlay (W);
    Apply_Styles_To_Items (W);
 
-   for Child of W.Children loop
-      Rebuild_All_Items (Child.all);
-   end loop;
-   Mark_Clean (W);
+   --  As Update_Walk walks: pinned, by cursor, again from the first
+   --  when a node left the children, at most Max_Update_Restarts times;
+   --  a child rebuilt before a restart is rebuilt again.
+   declare
+      C         : Widget_List.Cursor := W.Children.First;
+      Gen       : Children_Generation;
+      Restarts  : Natural := 0;
+      Child_Cut : Boolean;
+   begin
+      while Widget_List.Has_Element (C) loop
+         Gen := W.Children_Gen;
+         declare
+            Pin : Widget_Pin (Widget_List.Element (C));
+            pragma Unreferenced (Pin);
+         begin
+            Rebuild_Walk (Widget_List.Element (C).all, Child_Cut);
+         end;
+         Cut := Cut or else Child_Cut;
+         if W.Children_Gen = Gen then
+            C := Widget_List.Next (C);
+         elsif Restarts = Max_Update_Restarts then
+            Cut := True;
+            exit;
+         else
+            Restarts := Restarts + 1;
+            C := W.Children.First;
+         end if;
+      end loop;
+   end;
+   if Cut then
+      W.Dirty := True;
+   else
+      Mark_Clean (W);
+   end if;
+end Rebuild_Walk;
+
+procedure Rebuild_All_Items (W : in out Widget'Class) is
+   Cut : Boolean;
+begin
+   Rebuild_Walk (W, Cut);
 end Rebuild_All_Items;
 
 procedure Rebuild_All_Items_W is new Wrap_CW_Proc (Rebuild_All_Items);
@@ -9194,6 +9465,8 @@ end Layout_Tree_Impl;
 ---------------------------------------------------------------------------
 
 procedure Layout_Tree (W : in out Widget'Class) is
+   Mark : Walk_Mark (W'Access, True);
+   pragma Unreferenced (Mark);
 begin
    Bump_Layout_Epoch;
    Layout_Tree_Impl (W);
@@ -9325,12 +9598,31 @@ begin
       W.Ticks_Wanted := True;
    end if;
 
-   for Child of W.Children loop
-      Tick_Animations (Child.all, DT);
-      if Child.Ticks_Wanted then
-         W.Ticks_Wanted := True;
-      end if;
-   end loop;
+   --  Pinned and by cursor, as Update_Subtree walks: when a tick removed
+   --  a node from the children, the rest tick in the next frame.
+   declare
+      C   : Widget_List.Cursor := W.Children.First;
+      Gen : Children_Generation;
+   begin
+      while Widget_List.Has_Element (C) loop
+         Gen := W.Children_Gen;
+         declare
+            Child : constant Widget_Access := Widget_List.Element (C);
+            Pin   : Widget_Pin (Child);
+            pragma Unreferenced (Pin);
+         begin
+            Tick_Animations (Child.all, DT);
+            if Child.Ticks_Wanted then
+               W.Ticks_Wanted := True;
+            end if;
+         end;
+         if W.Children_Gen /= Gen then
+            W.Ticks_Wanted := True;
+            exit;
+         end if;
+         C := Widget_List.Next (C);
+      end loop;
+   end;
 
 exception
    when others =>

@@ -19,6 +19,7 @@ it whole.
 | Constant | Value | Bounds | Past it |
 |----------|-------|--------|---------|
 | `Max_Corner_Segments` | 128 | segments a rounded corner is drawn with, one per two pixels of radius (vertices on the stack) | longer segments |
+| `Max_Update_Restarts` | 64 | times one widget's walk over its children in one update (or rebuild) starts again because a callback under it removed a child | the rest get another frame: the widget and every one above it are left dirty, so the next frame walks down to them; children that keep removing one another (an application's livelock) hold back those after them for as long as they do, and keep the frame loop busy |
 
 ## `Adi.Shadow`
 

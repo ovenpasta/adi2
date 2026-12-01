@@ -466,6 +466,8 @@ opened later and landing on the recycled address reads a stale line skip.
    - Text positions snapped to integer pixels
    - Font hinting: `TTF_HINTING_LIGHT_SUBPIXEL`
    - `underline`/`line-through`/`overline` are drawn by `Adi.Widget` rather than SDL_ttf's renderer text engine, which fills them white; the upstream patch is under `deps/issues/`
+   - The tree does not change under layout or drawing: `Destroy`, `Add_Child`, `Remove_Child` and a window's overlay calls raise `Tree_Busy` while `Layout_Tree`, `Render_Tree` or a window's measure of its minimum size walks the tree they would change ([handle_ownership.md](handle_ownership.md)); the update, rebuild and tick walks allow it
+   - An exception while drawing leaves the renderer's clip, the context's scroll and the items' geometry as they were found (`Render_Tree`, `Render_Items`, image items), then propagates; a widget may catch it in its `Render_Content`, as `Html_View` does (its failure policy)
    - Coordinates and extents handed the renderer as integers saturate at `Adi.Core.Max_Device_Coordinate` (`Device_Round`, `Device_Floor`, `Device_Ceiling`)
    - Box shadows draw a cached texture as a nine-grid, piece by piece: along an axis where a piece is more than twice the visible area it is cut to it first, the destination alone where the texture is uniform and on whole texels where it is scaled (SDL's software renderer scales a texture crossing the viewport's edge through a surface the size of its whole destination, and truncates a fractional source); past `Adi.Shadow.Max_Blur` or `Max_Radius` the texture is built scaled down and its corners drawn scaled up
 

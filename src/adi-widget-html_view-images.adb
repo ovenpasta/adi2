@@ -9,6 +9,8 @@ with Ada.Strings.Fixed;
 with Adi.SDL.Surface;
 with Adi.Widget.Html_View.Markup;      use Adi.Widget.Html_View.Markup;
 
+with Adi.Widget.Html_View.Documents;
+
 package body Adi.Widget.Html_View.Images is
 
    --  Cached SVG marker images (created lazily on first use)
@@ -73,7 +75,7 @@ package body Adi.Widget.Html_View.Images is
      (Self : Html_View;
       Src  : String) return Natural
    is
-      Position : constant Image_Index_Maps.Cursor := Self.Image_Index.Find (Src);
+      Position : constant Image_Index_Maps.Cursor := Self.Doc.Image_Index.Find (Src);
    begin
       return (if Image_Index_Maps.Has_Element (Position)
               then Image_Index_Maps.Element (Position) else 0);
@@ -88,15 +90,15 @@ package body Adi.Widget.Html_View.Images is
       if At_Index = 0 then
          return Adi.Image.Null_Image_Handle;
       end if;
-      Self.Image_Cache.Reference (At_Index).Used := Self.Layout_Passes;
-      return Self.Image_Cache.Element (At_Index).Img;
+      Self.Doc.Image_Cache.Reference (At_Index).Used := Self.Layout_Passes;
+      return Self.Doc.Image_Cache.Element (At_Index).Img;
    end Lookup_Image;
 
    function Peek_Image (Self : Html_View; Key : String) return Adi.Image.Image_Handle is
       At_Index : constant Natural := Cache_Index (Self, Key);
    begin
       return (if At_Index = 0 then Adi.Image.Null_Image_Handle
-              else Self.Image_Cache.Element (At_Index).Img);
+              else Self.Doc.Image_Cache.Element (At_Index).Img);
    end Peek_Image;
 
    procedure Add_Image
@@ -106,17 +108,17 @@ package body Adi.Widget.Html_View.Images is
       Own    : Adi.Image.Image_Owner := Adi.Image.Null_Image_Owner;
       Pixels : Natural := 0) is
    begin
-      Self.Image_Cache.Append
+      Self.Doc.Image_Cache.Append
         (New_Item =>
            Cached_Image'(Src    => To_Unbounded_String (Key),
                          Img    => Img,
                          Own    => Own,
                          Used   => Self.Layout_Passes,
                          Pixels => Pixels));
-      Self.Image_Index.Include (Key, Self.Image_Cache.Last_Index);
+      Self.Doc.Image_Index.Include (Key, Self.Doc.Image_Cache.Last_Index);
       if Adi.Image.Is_Owned (Own) then
-         Self.Derived_Images := Self.Derived_Images + 1;
-         Self.Mask_Pixels := Self.Mask_Pixels + Pixels;
+         Self.Doc.Derived_Images := Self.Doc.Derived_Images + 1;
+         Self.Doc.Mask_Pixels := Self.Doc.Mask_Pixels + Pixels;
       end if;
    end Add_Image;
 
@@ -126,45 +128,45 @@ package body Adi.Widget.Html_View.Images is
       procedure Give_Up (C : in out Cached_Image) is
       begin
          if Adi.Image.Is_Owned (C.Own) then
-            Self.Derived_Images := Self.Derived_Images - 1;
-            Self.Mask_Pixels := Self.Mask_Pixels - C.Pixels;
+            Self.Doc.Derived_Images := Self.Doc.Derived_Images - 1;
+            Self.Doc.Mask_Pixels := Self.Doc.Mask_Pixels - C.Pixels;
          end if;
          Adi.Image.Release (C.Own);
          C.Img := Adi.Image.Null_Image_Handle;
       end Give_Up;
-      Last : constant Positive := Self.Image_Cache.Last_Index;
+      Last : constant Positive := Self.Doc.Image_Cache.Last_Index;
    begin
-      Self.Image_Index.Delete (To_String (Self.Image_Cache (I).Src));
-      Self.Image_Cache.Update_Element (I, Give_Up'Access);
+      Self.Doc.Image_Index.Delete (To_String (Self.Doc.Image_Cache (I).Src));
+      Self.Doc.Image_Cache.Update_Element (I, Give_Up'Access);
       if I /= Last then
-         Self.Image_Cache.Replace_Element (I, Self.Image_Cache.Last_Element);
-         Self.Image_Index.Replace (To_String (Self.Image_Cache (I).Src), I);
+         Self.Doc.Image_Cache.Replace_Element (I, Self.Doc.Image_Cache.Last_Element);
+         Self.Doc.Image_Index.Replace (To_String (Self.Doc.Image_Cache (I).Src), I);
       end if;
-      Self.Image_Cache.Delete_Last;
+      Self.Doc.Image_Cache.Delete_Last;
    end Remove_Image;
 
    procedure Make_Room (Self : in out Html_View; Pixels : Natural := 0) is
    begin
-      if (Self.Derived_Images >= Max_Derived_Images
-          or else Pixels > Max_Mask_Pixels - Self.Mask_Pixels)
-        and then Self.Swept_Pass /= Self.Layout_Passes
+      if (Self.Doc.Derived_Images >= Max_Derived_Images
+          or else Pixels > Max_Mask_Pixels - Self.Doc.Mask_Pixels)
+        and then Self.Doc.Swept_Pass /= Self.Layout_Passes
       then
-         for I in reverse 1 .. Self.Image_Cache.Last_Index loop
-            if Adi.Image.Is_Owned (Self.Image_Cache (I).Own)
-              and then Self.Image_Cache (I).Used /= Self.Layout_Passes
+         for I in reverse 1 .. Self.Doc.Image_Cache.Last_Index loop
+            if Adi.Image.Is_Owned (Self.Doc.Image_Cache (I).Own)
+              and then Self.Doc.Image_Cache (I).Used /= Self.Layout_Passes
             then
                Remove_Image (Self, I);
             end if;
          end loop;
-         Self.Swept_Pass := Self.Layout_Passes;
+         Self.Doc.Swept_Pass := Self.Layout_Passes;
       end if;
    end Make_Room;
 
    function May_Derive (Self : in out Html_View; Pixels : Natural := 0) return Boolean is
    begin
       Make_Room (Self, Pixels);
-      return Self.Derived_Images < Max_Derived_Images
-        and then Pixels <= Max_Mask_Pixels - Self.Mask_Pixels;
+      return Self.Doc.Derived_Images < Max_Derived_Images
+        and then Pixels <= Max_Mask_Pixels - Self.Doc.Mask_Pixels;
    end May_Derive;
 
    procedure Drop_Image_Cache (Self : in out Html_View) is
@@ -176,13 +178,13 @@ package body Adi.Widget.Html_View.Images is
          C.Img := Adi.Image.Null_Image_Handle;
       end Give_Up;
    begin
-      for I in 1 .. Natural (Self.Image_Cache.Length) loop
-         Self.Image_Cache.Update_Element (I, Give_Up'Access);
+      for I in 1 .. Natural (Self.Doc.Image_Cache.Length) loop
+         Self.Doc.Image_Cache.Update_Element (I, Give_Up'Access);
       end loop;
-      Self.Image_Cache.Clear;
-      Self.Image_Index.Clear;
-      Self.Derived_Images := 0;
-      Self.Mask_Pixels := 0;
+      Self.Doc.Image_Cache.Clear;
+      Self.Doc.Image_Index.Clear;
+      Self.Doc.Derived_Images := 0;
+      Self.Doc.Mask_Pixels := 0;
    end Drop_Image_Cache;
 
    function Resolve_Image
@@ -199,7 +201,7 @@ package body Adi.Widget.Html_View.Images is
          At_Index : constant Natural := Cache_Index (Self, Src);
       begin
          if At_Index /= 0 then
-            Img := Self.Image_Cache.Element (At_Index).Img;
+            Img := Self.Doc.Image_Cache.Element (At_Index).Img;
 
             --  A borrowed image whose owner has let go. Asking again is
             --  the only way this view can recover: it cannot reload what
@@ -215,8 +217,18 @@ package body Adi.Widget.Html_View.Images is
          declare
             Self_H : constant Html_View_Handle :=
               Try_As_Html_View (Get_Handle (Widget'Class (Self)));
+            Lent   : constant Document_Generation := Documents.Generation (Self.Doc_Owner);
          begin
             Img := Self.On_Load_Asset (Self_H, Src);
+            Documents.Check_Unreplaced (Self.Doc_Owner, Lent);
+         exception
+            --  The application's, not the document's (see Fail); an
+            --  overflow is the document's depth.
+            when Storage_Error =>
+               raise;
+            when others =>
+               Self.Callback_Raised := True;
+               raise;
          end;
       end if;
 

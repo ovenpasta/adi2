@@ -127,6 +127,8 @@ procedure Html_View_Snapshot_Test is
 
 begin
    Test_Support.Start_Suite ("html_view_snapshot_test");
+   --  Made before Start_Suite set the tests' policy.
+   HV.Set_Failure_Policy (W, HV.Propagate);
 
    HV.Connect_Link_Click (W, Record_Link'Access);
    HV.Set_HTML (W, Document);

@@ -122,7 +122,9 @@ project Tests is
       "grid_lines_test",
       "json_test",
       "capped_test",
-      "paint_range_test");
+      "paint_range_test",
+      "html_view_failure_test",
+      "tree_walk_test");
    Kind : Test_Kind := external ("TEST_KIND", "styles");
    Platform_Name := external ("ADI_PLATFORM", "linux");
 

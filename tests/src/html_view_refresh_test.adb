@@ -286,6 +286,8 @@ procedure Html_View_Refresh_Test is
 
 begin
    Start_Suite ("HTML view refresh and noscript test");
+   --  Made before Start_Suite set the tests' policy.
+   HV.Set_Failure_Policy (W, HV.Propagate);
 
    Test_Parse;
    Test_Noscript;

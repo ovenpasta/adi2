@@ -4,7 +4,8 @@ with Adi.Image;
 
 package Test_Support is
 
-   --  Print the suite header line.
+   --  Print the suite header line. Html views made after it raise when
+   --  their document fails (Adi.Widget.Html_View.Propagate).
    procedure Start_Suite (Name : String);
 
    --  Print a section marker ("-- Name --").

@@ -2,6 +2,7 @@ pragma Ada_2022;
 
 with Ada.Containers.Vectors;
 with Adi.Image; use type Adi.Image.Image_Owner;
+with Adi.Widget.Html_View;
 
 with Ada.Command_Line;
 with Ada.Text_IO;
@@ -26,6 +27,9 @@ package body Test_Support is
    procedure Start_Suite (Name : String) is
    begin
       Ada.Text_IO.Put_Line ("=== " & Name & " ===");
+      --  A document that fails raises in a test, rather than being
+      --  contained, so a test cannot pass for want of an exception.
+      Adi.Widget.Html_View.Set_Default_Failure_Policy (Adi.Widget.Html_View.Propagate);
    end Start_Suite;
 
    -------------

@@ -82,6 +82,40 @@ slot is retired when the call unwinds, not underneath it. The pin keeps
 the widget readable, not usable — its teardown has already run, and its
 handle answers `Is_Valid` False from that moment.
 
+`Html_View`'s `Set_HTML`, `Set_Quirks_Detection`, `Set_On_Load_Resource`,
+`Set_Default_Stylesheet` and `Set_Default_Stylesheet_String` borrow too:
+reading the document reaches the resource callback, as does `Clear`.
+
+The walks over a widget's children that can reach a callback — a
+frame's update (`Update`), `Rebuild_All_Items` and `Tick_Animations` —
+pin each child while it is visited (`Widget_Pin`) and go by cursor. A
+widget counts the nodes that leave its children (`Children_Gen`:
+`Remove_Child`, a destruction's clear); when that moved under a visit,
+the walk starts again from the first child (the update and the rebuild,
+at most `Max_Update_Restarts` times, the widget and those above it left
+dirty for the rest, which the next frame reaches) or stops for this frame
+(the tick). A window's update and relayout read its overlay count afresh
+at each step; its tick and `Clear_Overlays` go over a copy of its
+overlays.
+
+So callbacks reached from the update, rebuild and tick walks, and from
+an `Html_View`'s `Set_HTML`, may destroy, move or remove widgets, their
+own included, and close overlays. Callbacks reached from layout
+(`Layout_Tree`, and a window's measure of its root's minimum size) and
+from drawing (`Render_Tree`) may not: while such a walk is under way the
+widget it started at counts it (`Walks`) and each widget above that
+counts it as one below (`Walks_Below`). `Destroy`, `Add_Child` and
+`Remove_Child` of a widget at or below a walk's root, and the destroying,
+removing or moving of one above it, raise `Tree_Busy` before anything is
+changed or told. A window counts its own layout, measuring and drawing of
+its trees; for as long as it does, the same calls on a widget in any of
+its trees, and its overlay calls, raise `Tree_Busy` too, asked up front
+through `Adi.Widget.Window_Bridge`. Such a change is
+posted through `Adi.Dispatch`. `Tree_Is_Busy` answers whether a widget
+is in such a tree. A measurement through a widget's own handle
+(`Get_Min_Size`, `Get_Preferred_Size`, ...) is no such walk: as any call
+through a handle it pins the widget, and its callback may destroy it.
+
 Every other typed-handle setter — `Set_Label`, `Text_Input.Set_Text`,
 `Slider.Set_Value`, `Value_Input.Set_Value`, `Switch.Set_Checked`,
 `Button.Set_Toggled` and the rest — resolves raw and does not pin. What
@@ -139,6 +173,39 @@ and must outlive the widgets drawing it.
 One limit is worth stating: nothing pins a slot, so every operation must
 run on the render thread — including the release an owner performs on
 its way out of scope.
+
+## Html View Documents
+
+An `Html_View` keeps its document (`Document_State`: the tree, sheets,
+cascade, caches and layout) on the heap, owned by the view's
+`Document_Owner`. `Adi.Widget.Html_View.Documents` is the only place a
+document is made or freed: `Open` and `Close` with the view, `Replace`
+when the document is dropped.
+
+- The work that reads, lays out or draws the document takes a
+  `Documents.Borrow`, a limited controlled object released on normal
+  exit and on exception.
+- A `Replace` while the document is borrowed marks it dead, chains it on
+  the owner and bumps the owner's generation; it is freed when the
+  outermost borrow ends, so references the work still holds stay
+  readable. The outermost borrow ends all of them: a stack overflow can
+  leave no room to finalize the inner ones, and the counts it would have
+  restored are not trusted. Container tampering counts play no part.
+- While the document is borrowed, a call that would replace or re-enter
+  it (`Set_HTML`, `Clear`, the setters that read it again,
+  `Build_Items`) raises `Document_Busy`: refused, not deferred. A
+  callback sets a new document through `Adi.Dispatch`.
+- A callback that returns to a document replaced under it is stale use,
+  caught by its generation (`Program_Error`).
+- The owner keeps an empty spare, so a drop out of memory still leaves
+  the view a document. Two drops out of memory in a row may leave it
+  none: the view then reads as empty, and the next call that changes or
+  lays out the document makes one (`Documents.Ensure`).
+- The view is never freed while its document is borrowed: a
+  `Documents.Borrow` pins the view, whoever called the work, so a
+  callback destroying it defers the free past the work. The boundaries
+  hold a `Widget_Pin` of their own past the borrow, for what they do
+  after it.
 
 ## Context Menu Ownership
 

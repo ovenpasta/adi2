@@ -269,7 +269,7 @@ package body Adi.Widget.Html_View.SVG is
          end;
       end Take;
    begin
-      Each_Attribute (To_String (Self.Nodes.Constant_Reference (Element).Attrs.Raw_Attrs), Take'Access);
+      Each_Attribute (To_String (Self.Doc.Nodes.Constant_Reference (Element).Attrs.Raw_Attrs), Take'Access);
       if Any then
          Merge_Into (Hints, R);
       end if;
@@ -280,10 +280,10 @@ package body Adi.Widget.Html_View.SVG is
       Element : Positive;
       Hints   : in out Rule_Slots)
    is
-      Parent : constant Natural := Self.Nodes.Constant_Reference (Element).Parent;
+      Parent : constant Natural := Self.Doc.Nodes.Constant_Reference (Element).Parent;
       Valid  : constant Boolean :=
-        Parent /= 0 and then Parent <= Natural (Self.Cascades.Length)
-        and then Self.Cascades (Parent).Valid;
+        Parent /= 0 and then Parent <= Natural (Self.Doc.Cascades.Length)
+        and then Self.Doc.Cascades (Parent).Valid;
    begin
       if Valid then
          Add_Presentation_Hints
@@ -404,7 +404,7 @@ package body Adi.Widget.Html_View.SVG is
       Text  : SVG_Texts.Capped_String;
       --  What the view may still keep of texts.
       Room  : constant Natural :=
-        Max_SVG_Text_Total - Natural'Min (Max_SVG_Text_Total, Self.SVG_Text_Bytes);
+        Max_SVG_Text_Total - Natural'Min (Max_SVG_Text_Total, Self.Doc.SVG_Text_Bytes);
       Over  : Boolean := False;
       Stack : Frame_Vectors.Vector;
       --  Some element has an id, and so may be referenced; some
@@ -626,7 +626,7 @@ package body Adi.Widget.Html_View.SVG is
             end if;
          end Keep_Declared;
 
-         Attrs : Element_Attributes renames Self.Nodes.Constant_Reference (E).Attrs;
+         Attrs : Element_Attributes renames Self.Doc.Nodes.Constant_Reference (E).Attrs;
       begin
          Each_Attribute (To_String (Attrs.Raw_Attrs), Keep'Access);
          Each_Attribute (To_String (Attrs.Raw_Attrs), Keep_Href'Access);
@@ -774,7 +774,7 @@ package body Adi.Widget.Html_View.SVG is
       with No_Inline
       is
          Parent  : constant Frame := Stack.Last_Element;
-         Tag     : constant String := To_String (Self.Nodes.Constant_Reference (Child).Tag_Name);
+         Tag     : constant String := To_String (Self.Doc.Nodes.Constant_Reference (Child).Tag_Name);
          Rules   : Rule_Slots;
          Customs : Natural;
          Shown   : Display_Value;
@@ -802,7 +802,7 @@ package body Adi.Widget.Html_View.SVG is
          if Hidden then
             Put_Attribute ("display", "none");
          end if;
-         if Self.Nodes.Constant_Reference (Child).Children.Is_Empty then
+         if Self.Doc.Nodes.Constant_Reference (Child).Children.Is_Empty then
             Put ("/>");
          else
             Put (">");
@@ -834,7 +834,7 @@ package body Adi.Widget.Html_View.SVG is
       --  child's last.
       loop
          declare
-            N : Node renames Self.Nodes.Constant_Reference (Last).Element.all;
+            N : Node renames Self.Doc.Nodes.Constant_Reference (Last).Element.all;
          begin
             exit when N.Kind /= Element_Node or else N.Children.Is_Empty
               or else N.Children.Last_Element = 0;
@@ -843,7 +843,7 @@ package body Adi.Widget.Html_View.SVG is
       end loop;
       for K in Root .. Last loop
          declare
-            N : Node renames Self.Nodes.Constant_Reference (K).Element.all;
+            N : Node renames Self.Doc.Nodes.Constant_Reference (K).Element.all;
          begin
             if N.Kind = Element_Node and then N.Namespace = SVG_Namespace then
                Has_Ids := Has_Ids or else Length (N.Attrs.Id_Attr) > 0;
@@ -859,7 +859,7 @@ package body Adi.Widget.Html_View.SVG is
       Put_Kept (Root);
       Put_Root_Values;
       Put (">");
-      Stack.Append (Frame'(Node => Root, Next => 0, Customs => Self.Cascades (Root).Customs,
+      Stack.Append (Frame'(Node => Root, Next => 0, Customs => Self.Doc.Cascades (Root).Customs,
                      Font_Px => Lengths.Font_Px,
                      Opacity => Cascaded_Opacity (Self, Root),
                      Display => Style.Display));
@@ -872,7 +872,7 @@ package body Adi.Widget.Html_View.SVG is
          begin
             declare
                Kids : Node_Index_Vectors.Vector renames
-                 Self.Nodes.Constant_Reference (Top.Node).Children;
+                 Self.Doc.Nodes.Constant_Reference (Top.Node).Children;
             begin
                More := Top.Next < Natural (Kids.Length);
                if More then
@@ -883,7 +883,7 @@ package body Adi.Widget.Html_View.SVG is
                Stack.Reference (Stack.Last_Index).Next := Top.Next + 1;
                if Child > 0 then
                   declare
-                     N : Node renames Self.Nodes.Constant_Reference (Child).Element.all;
+                     N : Node renames Self.Doc.Nodes.Constant_Reference (Child).Element.all;
                   begin
                      if N.Kind = Element_Node and then N.Namespace = SVG_Namespace
                        and then Is_Read (To_String (N.Tag_Name))
@@ -894,7 +894,7 @@ package body Adi.Widget.Html_View.SVG is
                end if;
             else
                Put ("</");
-               Put (Written_Name (To_String (Self.Nodes.Constant_Reference (Top.Node).Tag_Name)));
+               Put (Written_Name (To_String (Self.Doc.Nodes.Constant_Reference (Top.Node).Tag_Name)));
                Put (">");
                Stack.Delete_Last;
             end if;
@@ -919,13 +919,13 @@ package body Adi.Widget.Html_View.SVG is
       Element : Positive;
       Lengths : SVG_Lengths) return Boolean
    is
-      Position : constant SVG_Drawing_Maps.Cursor := Self.SVG_Drawings.Find (Element);
+      Position : constant SVG_Drawing_Maps.Cursor := Self.Doc.SVG_Drawings.Find (Element);
    begin
       if not SVG_Drawing_Maps.Has_Element (Position) then
          return False;
       end if;
       declare
-         D : SVG_Drawing renames Self.SVG_Drawings.Constant_Reference (Position).Element.all;
+         D : SVG_Drawing renames Self.Doc.SVG_Drawings.Constant_Reference (Position).Element.all;
       begin
          return not (D.Reads_Font
                      and then (D.Font_Px /= Lengths.Font_Px or else D.Root_Font_Px /= Lengths.Root_Font_Px))
@@ -945,16 +945,16 @@ package body Adi.Widget.Html_View.SVG is
    is
       D : SVG_Drawing;
    begin
-      if Self.SVG_Drawings.Contains (Element) then
-         Self.SVG_Text_Bytes :=
-           Self.SVG_Text_Bytes - Length (Self.SVG_Drawings.Constant_Reference (Element).Text);
-         Self.SVG_Drawings.Delete (Element);
+      if Self.Doc.SVG_Drawings.Contains (Element) then
+         Self.Doc.SVG_Text_Bytes :=
+           Self.Doc.SVG_Text_Bytes - Length (Self.Doc.SVG_Drawings.Constant_Reference (Element).Text);
+         Self.Doc.SVG_Drawings.Delete (Element);
       end if;
       Write_Drawing
         (Self, Element, Style, Lengths,
-         To_String (Self.Nodes.Constant_Reference (Element).Attrs.Svg_Source_Attr), D);
-      Self.SVG_Text_Bytes := Self.SVG_Text_Bytes + Length (D.Text);
-      Self.SVG_Drawings.Insert (Element, D);
+         To_String (Self.Doc.Nodes.Constant_Reference (Element).Attrs.Svg_Source_Attr), D);
+      Self.Doc.SVG_Text_Bytes := Self.Doc.SVG_Text_Bytes + Length (D.Text);
+      Self.Doc.SVG_Drawings.Insert (Element, D);
    end Rewrite;
 
    --  Text's image in Color, made under Key and owned by the view, which
@@ -982,7 +982,7 @@ package body Adi.Widget.Html_View.SVG is
       Lengths : SVG_Lengths) return Adi.Image.Image_Handle
    is
       Source_Length : constant Natural :=
-        Length (Self.Nodes.Constant_Reference (Element).Attrs.Svg_Source_Attr);
+        Length (Self.Doc.Nodes.Constant_Reference (Element).Attrs.Svg_Source_Attr);
       Color : constant Color_8 := Current_Color_Of (Style);
       Img   : Adi.Image.Image_Handle := Adi.Image.Null_Image_Handle;
       Used  : Boolean := False;
@@ -994,7 +994,7 @@ package body Adi.Widget.Html_View.SVG is
          Rewrite (Self, Element, Style, Lengths);
       end if;
       declare
-         D : SVG_Drawing renames Self.SVG_Drawings.Constant_Reference (Element).Element.all;
+         D : SVG_Drawing renames Self.Doc.SVG_Drawings.Constant_Reference (Element).Element.all;
          Fits       : constant Boolean := D.Fits;
          Added      : constant Natural := D.Added;
          Drawn_Key  : constant String := Inline_SVG_Key (To_String (D.Text_Digest), Color);
@@ -1008,28 +1008,28 @@ package body Adi.Widget.Html_View.SVG is
             Used := Img /= Adi.Image.Null_Image_Handle;
          end if;
          if not Used then
-            if Self.SVG_Pass /= Self.Layout_Passes then
-               Self.SVG_Pass := Self.Layout_Passes;
-               Self.SVG_Parsed := 0;
-               Self.SVG_Added := 0;
+            if Self.Doc.SVG_Pass /= Self.Layout_Passes then
+               Self.Doc.SVG_Pass := Self.Layout_Passes;
+               Self.Doc.SVG_Parsed := 0;
+               Self.Doc.SVG_Added := 0;
             end if;
             --  What drawing from the nodes adds is counted apart: it never
             --  keeps an svg, this one or a later one, from being drawn.
-            Used := Fits and then Added <= Max_Pass_SVG_Added - Self.SVG_Added;
+            Used := Fits and then Added <= Max_Pass_SVG_Added - Self.Doc.SVG_Added;
             if not Used then
                Img := Lookup_Image (Self, Source_Key);
             end if;
             if Img = Adi.Image.Null_Image_Handle
-              and then Source_Length <= Max_Pass_SVG_Bytes - Self.SVG_Parsed
+              and then Source_Length <= Max_Pass_SVG_Bytes - Self.Doc.SVG_Parsed
               and then May_Derive (Self)
             then
-               Self.SVG_Parsed := Self.SVG_Parsed + Source_Length;
+               Self.Doc.SVG_Parsed := Self.Doc.SVG_Parsed + Source_Length;
                if Used then
-                  Self.SVG_Added := Self.SVG_Added + Added;
+                  Self.Doc.SVG_Added := Self.Doc.SVG_Added + Added;
                   Img := Load (Self, Drawn_Key, To_String (D.Text), Color);
                else
                   Img := Load (Self, Source_Key,
-                               To_String (Self.Nodes.Constant_Reference (Element).Attrs.Svg_Source_Attr),
+                               To_String (Self.Doc.Nodes.Constant_Reference (Element).Attrs.Svg_Source_Attr),
                                Color);
                end if;
             end if;
@@ -1037,7 +1037,7 @@ package body Adi.Widget.Html_View.SVG is
       end;
       Used := Used and then Img /= Adi.Image.Null_Image_Handle;
       declare
-         D : SVG_Drawing renames Self.SVG_Drawings.Reference (Element).Element.all;
+         D : SVG_Drawing renames Self.Doc.SVG_Drawings.Reference (Element).Element.all;
       begin
          D.Drawn := Used;
          D.Color := Color;

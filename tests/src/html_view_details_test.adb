@@ -397,6 +397,8 @@ procedure Html_View_Details_Test is
 
 begin
    Start_Suite ("Html View Details Test");
+   --  Made before Start_Suite set the tests' policy.
+   HV.Set_Failure_Policy (W, HV.Propagate);
    Test_Static;
    Test_Styling;
    Test_Toggle;

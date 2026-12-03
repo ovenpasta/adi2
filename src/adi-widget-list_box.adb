@@ -3,10 +3,13 @@
 
 pragma Ada_2022;
 
+with System;
 with Adi.SDL.Events;  use Adi.SDL.Events;
 with Adi.Layout_Util;  use Adi.Layout_Util;
 
 package body Adi.Widget.List_Box is
+
+   use type System.Address;
 
    Default_Row_Height : constant Pixel_Type := 24.0;
 
@@ -23,15 +26,30 @@ package body Adi.Widget.List_Box is
       return Natural (Style.Grid_Columns);
    end Get_Grid_Cols;
 
+   --  Row Index while it is alive and still a child of W, else null.
+   function Row_At
+     (W : List_Box_Widget'Class; Index : Positive) return Row_Widget_Access
+   is
+      Ptr : Widget_Access;
+   begin
+      if Index > Natural (W.Rows.Length) then
+         return null;
+      end if;
+      Ptr := Widget_Stores.Get (W.Rows.Element (Index).Id);
+      if Ptr = null or else Ptr.Parent = null
+        or else Ptr.Parent.all'Address /= W'Address
+      then
+         return null;
+      end if;
+      return Row_Widget_Access (Ptr);
+   end Row_At;
+
    function Row_Participates
      (W : List_Box_Widget'Class; Index : Positive) return Boolean
    is
-      Row : constant Row_Widget_Access :=
-        (if Index <= Natural (W.Rows.Length)
-         then W.Rows.Element (Index)
-         else null);
+      Row : constant Row_Widget_Access := Row_At (W, Index);
    begin
-      return Row = null or else Widget_Participates (Row.all);
+      return Row /= null and then Widget_Participates (Row.all);
    end Row_Participates;
 
    function Participating_Row_Count (W : List_Box_Widget'Class) return Natural is
@@ -63,7 +81,7 @@ package body Adi.Widget.List_Box is
    begin
       for I in 1 .. Natural (W.Rows.Length) loop
          declare
-            Row : constant Row_Widget_Access := W.Rows.Element (I);
+            Row : constant Row_Widget_Access := Row_At (W, I);
          begin
             if Row /= null then
                Set_Selected (Row.all, W.Selected.Element (I));
@@ -341,7 +359,7 @@ package body Adi.Widget.List_Box is
       end if;
 
       Add_Child (W, To_Widget_Access (Row));
-      W.Rows.Append (Row);
+      W.Rows.Append (Get_Handle (Row.all));
       W.Selected.Append (False);
       W.Row_Heights.Append (Default_Row_Height);
 
@@ -357,7 +375,7 @@ package body Adi.Widget.List_Box is
    begin
       for I in reverse 1 .. Natural (W.Rows.Length) loop
          declare
-            Row : constant Row_Widget_Access := W.Rows.Element (I);
+            Row : constant Row_Widget_Access := Row_At (W, I);
          begin
             if Row /= null then
                Remove_Child (W, To_Widget_Access (Row));
@@ -384,10 +402,7 @@ package body Adi.Widget.List_Box is
 
    function Get_Row (W : List_Box_Widget; Index : Positive) return Row_Widget_Access is
    begin
-      if Index <= Natural (W.Rows.Length) then
-         return W.Rows.Element (Index);
-      end if;
-      return null;
+      return Row_At (W, Index);
    end Get_Row;
 
    function Get_Row_Handle
@@ -673,13 +688,11 @@ package body Adi.Widget.List_Box is
       --  Measure the rows that take part; the rest take no height.
       for I in 1 .. N loop
          declare
-            Row  : constant Row_Widget_Access := W.Rows.Element (I);
+            Row  : constant Row_Widget_Access := Row_At (W, I);
             Pref : Size_2D;
          begin
-            if not Row_Participates (W, I) then
+            if Row = null or else not Widget_Participates (Row.all) then
                Row_H := 0.0;
-            elsif Row = null then
-               Row_H := Default_Row_Height;
             else
                Pref := Get_Preferred_Size (Row.all);
                Row_H := (if Pref.Height > 0.0 then Pref.Height else Default_Row_Height);
@@ -739,7 +752,7 @@ package body Adi.Widget.List_Box is
                              Height => Kids (I).Computed_Height));
 
                declare
-                  Row : constant Row_Widget_Access := W.Rows.Element (I);
+                  Row : constant Row_Widget_Access := Row_At (W, I);
                begin
                   if Row /= null and then Row_Participates (W, I) then
                      Set_Geometry
@@ -773,7 +786,7 @@ package body Adi.Widget.List_Box is
                                 Height => Row_H));
 
                   declare
-                     Row : constant Row_Widget_Access := W.Rows.Element (I);
+                     Row : constant Row_Widget_Access := Row_At (W, I);
                   begin
                      if Row /= null then
                         Set_Geometry
@@ -915,12 +928,19 @@ package body Adi.Widget.List_Box is
       Handle_Scroll_Mouse_Move (W, X, Y);
 
       if Hit /= W.Hovered_Row then
-         if W.Hovered_Row in 1 .. Natural (W.Rows.Length) then
-            Set_State (W.Rows (W.Hovered_Row).all, State_Hovered, False);
-         end if;
-         if Hit in 1 .. Natural (W.Rows.Length) then
-            Set_State (W.Rows (Hit).all, State_Hovered, True);
-         end if;
+         declare
+            Old_Row : constant Row_Widget_Access :=
+              (if W.Hovered_Row = 0 then null else Row_At (W, W.Hovered_Row));
+            New_Row : constant Row_Widget_Access :=
+              (if Hit = 0 then null else Row_At (W, Hit));
+         begin
+            if Old_Row /= null then
+               Set_State (Old_Row.all, State_Hovered, False);
+            end if;
+            if New_Row /= null then
+               Set_State (New_Row.all, State_Hovered, True);
+            end if;
+         end;
          W.Hovered_Row := Hit;
       end if;
    end On_Mouse_Move;

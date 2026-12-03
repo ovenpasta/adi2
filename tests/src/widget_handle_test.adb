@@ -1942,6 +1942,50 @@ procedure Widget_Handle_Test is
               "the list box is gone once Select_Row has unwound");
    end Test_Select_Row_Destroys_Own_List;
 
+   --  A row destroyed, or moved to another parent, is no longer the
+   --  list's: it takes no room and nothing reaches it through the list.
+   procedure Test_List_Box_Row_Leaves is
+      use Test_List_Box;
+      H     : constant List_Box_Handle := Create_Handle;
+      R1    : Widget_Handle := +Label.Create_Handle ("Row1");
+      R2    : constant Widget_Handle := +Label.Create_Handle ("Row2");
+      R3    : constant Widget_Handle := +Label.Create_Handle ("Row3");
+      Other : constant Widget_Handle := +Box.Create_Handle;
+      Top   : Adi.Core.Pixel_Type;
+   begin
+      Put_Line ("-- a list box row destroyed or moved away --");
+      Append_Row (H, R1);
+      Append_Row (H, R2);
+      Append_Row (H, R3);
+      Set_Geometry (+H, (0.0, 0.0, 200.0, 200.0));
+      Layout (+H);
+      Top := Get_Geometry (R1).Y;
+      Destroy (R1);
+      Pump_Widget_Store;
+      Add_Child (Other, R2);
+      Test_Support.Assert (Row_Count (H) = 3
+                           and then Get_Row_Handle (H, 1) = Null_Handle
+                           and then Get_Row_Handle (H, 2) = Null_Handle
+                           and then Get_Row_Handle (H, 3) = R3,
+                           "the list holds neither");
+      Set_Selection_Mode (H, Multi_Selection);
+      Select_Row (H, 1);
+      Select_Row (H, 2);
+      Select_Row (H, 3);
+      Ensure_Row_Visible (H, 1);
+      Mark_Dirty (+H);
+      Layout (+H);
+      Update (+H);
+      Test_Support.Assert (Adi.Core."=" (Get_Geometry (R3).Y, Top)
+                           and then Get_Parent_Handle (R2) = Other,
+                           "the rows left take no room, the moved one is"
+                           & " left where it went");
+      Clear_Rows (H);
+      Test_Support.Assert (Row_Count (H) = 0 and then Child_Count (Other) = 1
+                           and then Child_Count (To_Widget_Handle (H)) = 0,
+                           "clearing the rows leaves the moved one alone");
+   end Test_List_Box_Row_Leaves;
+
    ---------------------------------------------------------------------------
    --  Test: destroy under the wrapper generics
    --
@@ -2232,6 +2276,7 @@ begin
    Test_Key_Up_Destroys_Own_Button;
    Test_Set_Active_Destroys_Own_Stack;
    Test_Select_Row_Destroys_Own_List;
+   Test_List_Box_Row_Leaves;
    Test_Update_Destroys_Own_Widget;
    Test_Min_Size_Destroys_Own_Widget;
    Test_Preferred_Size_Destroys_Own_Widget;

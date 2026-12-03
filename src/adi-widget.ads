@@ -1206,6 +1206,11 @@ private
 
    Null_Handle : constant Widget_Handle := (Id => Widget_Stores.Null_Id);
 
+   --  Handles in order, for a container keeping a record of its children
+   --  (List_Box's rows). Instantiated here: GNAT 16.1 fails on it inside
+   --  an instance of a generic child.
+   package Handle_Vectors is new Ada.Containers.Vectors (Positive, Widget_Handle);
+
    --  How the layers above are told a widget is going away.  Installed
    --  through Adi.Widget.Window_Bridge, which is the only unit that may
    --  add to it, and read by Destroy.  Here rather than in the visible

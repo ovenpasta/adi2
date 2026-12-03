@@ -67,7 +67,9 @@ of a widget that has one take it out of that parent first, as
 moves it last. A widget cannot go under itself or a widget below it:
 `Program_Error`, the tree left as it was. A container that keeps a
 record of its children of its own keeps handles and counts one only
-while it is still its child (`Stack`'s pages).
+while it is still its child (`Stack`'s pages, `List_Box`'s rows: a row
+destroyed or moved away stays a slot that takes no room until
+`Clear_Rows`).
 
 `Stack.Add_Page` gives a page one id: the page shown stays shown, under
 its new id. A stack whose active page went keeps its id as `Get_Active`

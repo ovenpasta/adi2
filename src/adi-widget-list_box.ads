@@ -173,13 +173,14 @@ private
 
    type Row_Widget_Access is access all Row_Widget'Class;
 
-   package Row_Vectors is new Ada.Containers.Vectors (Positive, Row_Widget_Access);
    package Bool_Vectors is new Ada.Containers.Vectors (Positive, Boolean);
    package Height_Vectors is new Ada.Containers.Vectors (Positive, Pixel_Type);
    package Rect_Vectors is new Ada.Containers.Vectors (Positive, Rectangle);
 
    type List_Box_Widget is new Widget with record
-      Rows           : Row_Vectors.Vector;
+      --  By handle: a row destroyed, or moved to another parent, stays
+      --  a slot that takes no room until Clear_Rows.
+      Rows           : Handle_Vectors.Vector;
       Selected       : Bool_Vectors.Vector;
       Row_Heights    : Height_Vectors.Vector;
       Cell_Rects     : Rect_Vectors.Vector;

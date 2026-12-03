@@ -60,6 +60,20 @@ Core APIs:
 - `Pump_Widget_Store`
 
 `Destroy_Subtree` is bottom-up and calls dispatching `On_Destroy` before final request-destroy, allowing widgets to clean external bindings.
+`Destroy` first tells the layers above (the window releasing focus may
+reach application code); an exception there ends it before anything is
+marked or detached. It then tears the subtree down without recursing,
+going back up by the parent links, so no tree is too deep for it. Each widget
+is marked as being destroyed when the teardown reaches it, and one below
+a marked widget counts as marked: a `Destroy` of any of them does
+nothing (it goes with the destroy under way), and `Add_Child`,
+`Remove_Child`, moving one of them, or making one a window's root or
+overlay raise `Tree_Busy`. An exception from `On_Destroy`, or from the
+destroy notice of a widget below, does not stop the teardown: the first
+is raised again once the whole subtree is gone, the later ones are
+logged. `Storage_Error` stops it: the widgets not yet torn down are
+unmarked and whole but for the children already gone, and can be
+destroyed again.
 
 A widget has one parent. `Add_Child`, `Set_Parent` and `Stack.Add_Page`
 of a widget that has one take it out of that parent first, as

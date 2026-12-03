@@ -20,6 +20,12 @@ package body Adi.Widget.Window_Bridge is
       Adi.Widget.Destroy_Notices.Append (P);
    end Install_Destroy_Notice;
 
+   function Is_Destroying (H : Widget_Handle) return Boolean is
+      Obj : constant Widget_Access := Widget_Stores.Get (H.Id);
+   begin
+      return Obj /= null and then In_Destroyed_Tree (Obj.all);
+   end Is_Destroying;
+
    procedure Install_Busy_Query (Query : not null Busy_Query) is
    begin
       Adi.Widget.Window_Busy := Adi.Widget.Busy_Query_Func (Query);

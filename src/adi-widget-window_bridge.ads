@@ -36,6 +36,10 @@ package Adi.Widget.Window_Bridge is
    --  any of its trees: Destroy, Add_Child and Remove_Child of a widget
    --  in it then raise Tree_Busy.
    type Busy_Query is access function (H : Widget_Handle) return Boolean;
+
+   --  Whether the widget, or one above it, is being destroyed: it may
+   --  not become a window's root or overlay (Tree_Busy).
+   function Is_Destroying (H : Widget_Handle) return Boolean;
    procedure Install_Busy_Query (Query : not null Busy_Query);
 
 end Adi.Widget.Window_Bridge;

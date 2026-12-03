@@ -673,6 +673,243 @@ procedure Tree_Walk_Test is
          Assert (False, "pinned calls: " & Image (E));
    end Test_Pinned_Calls;
 
+   ---------------------------------------------------------------------
+   --  On_Destroy changing the subtree being destroyed: a Destroy in it
+   --  does nothing, a change of its children raises Tree_Busy, and the
+   --  teardown finishes either way.
+   ---------------------------------------------------------------------
+
+   Victim, Dying_Parent : Widget_Handle;
+   Busy_Seen            : Boolean := False;
+
+   procedure Destroy_Victim (Self : Widget_Handle) is
+      pragma Unreferenced (Self);
+      T : Widget_Handle := Victim;
+   begin
+      Destroy (T);
+   end Destroy_Victim;
+
+   procedure Remove_Victim (Self : Widget_Handle) is
+      pragma Unreferenced (Self);
+   begin
+      Remove_Child (Dying_Parent, Victim);
+   exception
+      when Tree_Busy =>
+         Busy_Seen := True;
+   end Remove_Victim;
+
+   procedure Adopt_Into_Dying (Self : Widget_Handle) is
+      pragma Unreferenced (Self);
+   begin
+      Add_Child (Dying_Parent, Victim);
+   end Adopt_Into_Dying;
+
+   Overflow_Once : Boolean := False;
+
+   procedure Overflow_Once_In_Destroy (Self : Widget_Handle) is
+      pragma Unreferenced (Self);
+   begin
+      if Overflow_Once then
+         Overflow_Once := False;
+         raise Storage_Error with "test: out of stack";
+      end if;
+   end Overflow_Once_In_Destroy;
+
+   procedure Raise_Program_Error (Self : Widget_Handle) is
+      pragma Unreferenced (Self);
+   begin
+      raise Program_Error with "test: second failure";
+   end Raise_Program_Error;
+
+   procedure Raise_Constraint_Error (Self : Widget_Handle) is
+      pragma Unreferenced (Self);
+   begin
+      raise Constraint_Error with "test: first failure";
+   end Raise_Constraint_Error;
+
+   Overlay_Refused : Boolean := False;
+
+   procedure Show_Self_As_Overlay (Self : Widget_Handle) is
+   begin
+      Add_Overlay (Win, Self);
+   exception
+      when Tree_Busy =>
+         Overlay_Refused := True;
+   end Show_Self_As_Overlay;
+
+   procedure Test_On_Destroy is
+      function Family (Act : Action; Destroy_Root : Boolean := True) return Boolean is
+         P : Widget_Handle := New_Box;
+         K : constant Hooks.Handle := Hooks.New_Widget;
+         S : constant Widget_Handle := New_Box;
+         T : constant Widget_Handle := New_Box;
+         C : constant Widget_Handle := New_Box;
+      begin
+         Add_Child (P, +K);
+         Add_Child (P, S);
+         Add_Child (P, T);
+         Add_Child (S, New_Box);
+         Add_Child (+K, C);
+         Dying_Parent := P;
+         Victim := (if Victim = Null_Handle then S else Victim);
+         Set (K);
+         Hooks.Borrow (K).On_Destroy_Do := Act;
+         if Destroy_Root then
+            Destroy (P);
+         else
+            declare
+               KW : Widget_Handle := +K;
+            begin
+               Destroy (KW);
+            end;
+         end if;
+         Pump_Widget_Store;
+         return not Is_Valid (S) and then not Is_Valid (T) and then not Is_Valid (C)
+           and then not Hooks.Is_Valid (K) and then not Is_Valid (P);
+      end Family;
+   begin
+      Section ("On_Destroy changing the subtree being destroyed");
+      Victim := Null_Handle;
+      Assert (Family (Destroy_Victim'Unrestricted_Access),
+              "destroying a sibling goes with the teardown");
+      Victim := Null_Handle;
+      Busy_Seen := False;
+      Assert (Family (Remove_Victim'Unrestricted_Access) and then Busy_Seen,
+              "removing a sibling raises Tree_Busy, the teardown finishes");
+      Victim := Null_Handle;
+      Assert (Family (Destroy_Self'Unrestricted_Access),
+              "a widget destroying itself is destroyed once");
+      declare
+         P : Widget_Handle := New_Box;
+         K : constant Hooks.Handle := Hooks.New_Widget;
+      begin
+         Add_Child (P, +K);
+         Victim := P;
+         Hooks.Borrow (K).On_Destroy_Do := Destroy_Victim'Unrestricted_Access;
+         Destroy (P);
+         Pump_Widget_Store;
+         Assert (not Is_Valid (Victim) and then not Hooks.Is_Valid (K),
+                 "destroying the root under way does nothing more");
+      end;
+      declare
+         Raised : Boolean := False;
+         Orphan : constant Widget_Handle := New_Box;
+      begin
+         Victim := Orphan;
+         begin
+            Assert (Family (Adopt_Into_Dying'Unrestricted_Access), "unreached");
+         exception
+            when Tree_Busy =>
+               Raised := True;
+         end;
+         Pump_Widget_Store;
+         Assert (Raised and then Is_Valid (Orphan)
+                 and then Get_Parent_Handle (Orphan) = Null_Handle,
+                 "adding a child to a widget being destroyed raises once the"
+                 & " teardown is over, the child kept out");
+         declare
+            O : Widget_Handle := Orphan;
+         begin
+            Destroy (O);
+         end;
+      end;
+      Victim := Null_Handle;
+
+      --  Two failures: the first is raised once all is gone.
+      declare
+         P  : Widget_Handle := New_Box;
+         K1 : constant Hooks.Handle := Hooks.New_Widget;
+         K2 : constant Hooks.Handle := Hooks.New_Widget;
+         Got_First : Boolean := False;
+      begin
+         Add_Child (P, +K1);
+         Add_Child (P, +K2);
+         Hooks.Borrow (K1).On_Destroy_Do := Raise_Constraint_Error'Unrestricted_Access;
+         Hooks.Borrow (K2).On_Destroy_Do := Raise_Program_Error'Unrestricted_Access;
+         begin
+            Destroy (P);
+         exception
+            when Constraint_Error =>
+               Got_First := True;
+         end;
+         Pump_Widget_Store;
+         Assert (Got_First and then not Hooks.Is_Valid (K1)
+                 and then not Hooks.Is_Valid (K2) and then not Is_Valid (P),
+                 "two On_Destroy failures: the first raised, all destroyed");
+      end;
+
+      --  Storage_Error stops the teardown; what is left can go again.
+      declare
+         P : Widget_Handle := New_Box;
+         A : constant Widget_Handle := New_Box;
+         B : constant Hooks.Handle := Hooks.New_Widget;
+         C : constant Widget_Handle := New_Box;
+         Stopped : Boolean := False;
+      begin
+         Add_Child (P, A);
+         Add_Child (A, +B);
+         Add_Child (+B, C);
+         Overflow_Once := True;
+         Hooks.Borrow (B).On_Destroy_Do := Overflow_Once_In_Destroy'Unrestricted_Access;
+         begin
+            Destroy (P);
+         exception
+            when Storage_Error =>
+               Stopped := True;
+         end;
+         Assert (Stopped and then Is_Valid (P) and then Is_Valid (A)
+                 and then Hooks.Is_Valid (B) and then not Is_Valid (C)
+                 and then not Tree_Is_Busy (P) and then not Tree_Is_Busy (+B)
+                 and then Get_Parent_Handle (+B) = A,
+                 "Storage_Error stops the teardown: the rest unmarked, whole");
+         Destroy (P);
+         Pump_Widget_Store;
+         Assert (not Is_Valid (P) and then not Is_Valid (A) and then not Hooks.Is_Valid (B),
+                 "and destroyed again afterwards");
+      end;
+
+      --  A chain far deeper than the stack would take a frame a level.
+      declare
+         Depth : constant := 15_000;
+         Leaf  : constant Widget_Handle := New_Box;
+         Top   : Widget_Handle := Leaf;
+      begin
+         for I in 1 .. Depth loop
+            declare
+               Up : constant Widget_Handle := New_Box;
+            begin
+               Add_Child (Up, Top);
+               Top := Up;
+            end;
+         end loop;
+         Destroy (Top);
+         Pump_Widget_Store;
+         Assert (not Is_Valid (Leaf), "a chain 15000 deep is destroyed");
+      end;
+
+      --  One being destroyed may not become an overlay.
+      declare
+         K : Hooks.Handle := Hooks.New_Widget;
+      begin
+         Win := Create_Window_Handle ("tree walk", (320.0, 240.0));
+         Set_Root (Win, New_Box);
+         Overlay_Refused := False;
+         Hooks.Borrow (K).On_Destroy_Do := Show_Self_As_Overlay'Unrestricted_Access;
+         declare
+            KW : Widget_Handle := +K;
+         begin
+            Destroy (KW);
+         end;
+         Pump_Widget_Store;
+         Assert (Overlay_Refused and then Overlay_Count (Win) = 0,
+                 "Add_Overlay from On_Destroy raises Tree_Busy");
+         Destroy (Win);
+      end;
+   exception
+      when E : others =>
+         Assert (False, "on destroy: " & Image (E));
+   end Test_On_Destroy;
+
 begin
    Start_Suite ("Tree Walk Test");
    Ada.Environment_Variables.Set ("SDL_VIDEODRIVER", "dummy");
@@ -693,5 +930,6 @@ begin
    Test_Handle_Measure;
    Test_Focus_Callbacks;
    Test_Pinned_Calls;
+   Test_On_Destroy;
    Finish;
 end Tree_Walk_Test;

@@ -11,6 +11,13 @@ package body Tree_Walk_Widgets is
       end if;
    end Build_Items;
 
+   overriding procedure On_Destroy (W : in out Hooked) is
+   begin
+      if W.On_Destroy_Do /= null then
+         W.On_Destroy_Do (Get_Handle (W));
+      end if;
+   end On_Destroy;
+
    overriding procedure On_Tick (W : in out Hooked; DT : Duration) is
    begin
       Adi.Widget.Box.On_Tick (Adi.Widget.Box.Box_Widget (W), DT);

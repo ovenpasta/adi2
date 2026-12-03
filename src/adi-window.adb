@@ -43,6 +43,15 @@ package body Adi.Window is
       Window_Walks := Window_Walks - 1;
    end Finalize;
 
+   --  A widget being destroyed may not become a root or an overlay.
+   procedure Refuse_If_Destroying (H : Widget_Handle) is
+   begin
+      if Adi.Widget.Window_Bridge.Is_Destroying (H) then
+         raise Adi.Widget.Tree_Busy with
+           "Adi.Window: the widget is being destroyed";
+      end if;
+   end Refuse_If_Destroying;
+
    procedure Refuse_If_Walked (W : Window) is
    begin
       if W.Walks > 0 then
@@ -1545,6 +1554,7 @@ package body Adi.Window is
 
    procedure Set_Root (W : in out Window; Root : Widget_Handle) is
    begin
+      Refuse_If_Destroying (Root);
       W.Root := Root;
       if Is_Valid (W.Root) then
          Set_Geometry (W.Root, Walked_Root_Geometry (W));
@@ -1860,6 +1870,7 @@ package body Adi.Window is
    procedure Add_Overlay (W : in out Window; Overlay : Widget_Handle) is
    begin
       Refuse_If_Walked (W);
+      Refuse_If_Destroying (Overlay);
       if not Is_Valid (Overlay) then
          return;
       end if;

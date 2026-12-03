@@ -49,7 +49,8 @@ package Adi.Widget is
    --  handle (Get_Min_Size, ...), before anything is changed or told: a
    --  callback reached from layout, measuring or drawing posts such a
    --  change through Adi.Dispatch. Callbacks reached from the update,
-   --  rebuild and tick walks may change the tree.
+   --  rebuild and tick walks may change the tree. Add_Child and
+   --  Remove_Child raise it too for a widget being destroyed.
    Tree_Busy : exception;
 
 
@@ -1074,6 +1075,10 @@ private
       --  this widget may not leave its parent or be destroyed.
       Walks       : Natural := 0;
       Walks_Below : Natural := 0;
+      --  Set when a teardown reaches the widget, cleared again if the
+      --  teardown is cut short: a Destroy of it, or of one below, does
+      --  nothing, and their children may not change (Tree_Busy).
+      Destroying  : Boolean := False;
 
       --  Geometry
       Geometry : Rectangle := (0.0, 0.0, 0.0, 0.0);
@@ -1249,6 +1254,9 @@ private
      end record;
    overriding procedure Initialize (P : in out Widget_Pin);
    overriding procedure Finalize (P : in out Widget_Pin);
+
+   --  Whether W or a widget above it is being destroyed.
+   function In_Destroyed_Tree (W : Widget'Class) return Boolean;
 
    --  Layout (W) counted as a walk rooted at W, for a caller laying out
    --  a widget outside Layout_Tree.

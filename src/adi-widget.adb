@@ -8,6 +8,7 @@ with Ada.Numerics.Elementary_Functions; use Ada.Numerics.Elementary_Functions;
 with Ada.Containers; use Ada.Containers;
 with Ada.Containers.Hashed_Maps;
 with Ada.Containers.Vectors;
+with Ada.Exceptions;
 with Ada.Unchecked_Conversion;
 with Adi.Bidi;
 with Adi.Heap_Arrays;
@@ -181,9 +182,26 @@ package body Adi.Widget is
         & " the change through Adi.Dispatch";
    end Refuse;
 
-   --  W's children may not change: it is in a tree being walked.
+   function In_Destroyed_Tree (W : Widget'Class) return Boolean is
+      P : access constant Widget'Class := W'Unchecked_Access;
+   begin
+      while P /= null loop
+         if P.Destroying then
+            return True;
+         end if;
+         P := P.Parent;
+      end loop;
+      return False;
+   end In_Destroyed_Tree;
+
+   --  W's children may not change: it is in a tree being walked, or
+   --  being destroyed.
    procedure Refuse_If_Walked (W : Widget'Class) is
    begin
+      if In_Destroyed_Tree (W) then
+         raise Tree_Busy with
+           "Adi.Widget: the widget is being destroyed";
+      end if;
       if In_Walked_Tree (W) or else In_Busy_Window (W) then
          Refuse;
       end if;
@@ -203,7 +221,8 @@ package body Adi.Widget is
       Obj : constant Widget_Access := Widget_Stores.Get (H.Id);
    begin
       return Obj /= null
-        and then (Obj.Walks_Below > 0 or else In_Walked_Tree (Obj.all)
+        and then (In_Destroyed_Tree (Obj.all) or else Obj.Walks_Below > 0
+                  or else In_Walked_Tree (Obj.all)
                   or else In_Busy_Window (Obj.all));
    end Tree_Is_Busy;
 
@@ -223,7 +242,8 @@ package body Adi.Widget is
    procedure Destroy (H : in out Widget_Handle) is
       Obj : constant Widget_Access := Widget_Stores.Get (H.Id);
    begin
-      if Obj = null then
+      --  One being destroyed goes with the destroy under way.
+      if Obj = null or else In_Destroyed_Tree (Obj.all) then
          H.Id := Widget_Stores.Null_Id;
          return;
       end if;
@@ -253,7 +273,16 @@ package body Adi.Widget is
          Remove_Child (Obj.Parent.all, Obj);
       end if;
 
-      Destroy_Subtree (Obj);
+      begin
+         Destroy_Subtree (Obj);
+      exception
+         when others =>
+            --  H kept while the widget is still there to destroy again.
+            if not Widget_Stores.Is_Valid (H.Id) then
+               H.Id := Widget_Stores.Null_Id;
+            end if;
+            raise;
+      end;
       H.Id := Widget_Stores.Null_Id;
    end Destroy;
 
@@ -267,55 +296,135 @@ package body Adi.Widget is
       Library_Finalizing := False;
    end End_Library_Finalization;
 
+   --  Bottom-up, the children of a widget first to last, without
+   --  recursing: the way back up is the parent links, which a widget
+   --  keeps until it is torn down. A widget is marked as being destroyed
+   --  (Destroying) when the walk reaches it; one below it, not reached
+   --  yet, is one by its ancestor (In_Destroyed_Tree), so what
+   --  On_Destroy and the notices reach can neither change the children
+   --  walked here nor destroy one of them twice. A child leaves its
+   --  parent's list once it is torn down, so the tree stays whole until
+   --  then. An exception from a callback does not stop the teardown: the
+   --  first is raised again at its end, the others logged. Storage_Error
+   --  stops it: the widgets from the one reached up to W are unmarked
+   --  again, whole but for the children already gone, and can be
+   --  destroyed again.
    procedure Destroy_Subtree (W : not null Widget_Access) is
-      use Widget_List;
-   begin
-      declare
-         C : Widget_List.Cursor := W.Children.First;
+      Finalizing : constant Boolean := In_Library_Finalization;
+      Failure    : Ada.Exceptions.Exception_Occurrence;
+      Failures   : Natural := 0;
+      N          : Widget_Access := W;
+      --  The parent N is detached from while it is torn down.
+      Up         : Widget_Access := null;
+
+      procedure Keep (E : Ada.Exceptions.Exception_Occurrence) is
       begin
-         while C /= No_Element loop
+         Failures := Failures + 1;
+         if Failures = 1 then
+            Ada.Exceptions.Save_Occurrence (Failure, E);
+         else
+            Adi.Log.Warning
+              ("Adi.Widget.Destroy: exception" & Failures'Image
+               & " during a teardown, dropped: "
+               & Ada.Exceptions.Exception_Information (E));
+         end if;
+      end Keep;
+
+   begin
+      W.Destroying := not Finalizing;
+      loop
+         if not N.Children.Is_Empty then
             declare
-               Child : constant Widget_Access := Element (C);
+               Child : constant Widget_Access := N.Children.First_Element;
             begin
-               Next (C);
-               if Child /= null then
-                  Child.Parent := null;
-                  if Child.Store_Index > 0 then
-                     if not In_Library_Finalization then
-                        Notify_Destroy (Get_Handle (Child.all));
-                     end if;
-                     Destroy_Subtree (Child);
+               if Child = null or else Child.Store_Index = 0 then
+                  --  Never in the store: dropped, not destroyed.
+                  if Child /= null then
+                     Child.Parent := null;
                   end if;
+                  N.Children_Gen := N.Children_Gen + 1;
+                  N.Children.Delete_First;
+               else
+                  Child.Destroying := not Finalizing;
+                  if not Finalizing then
+                     --  Told as detached, as the widget it is under
+                     --  was: no window looks for it up the tree.
+                     Child.Parent := null;
+                     begin
+                        Notify_Destroy (Get_Handle (Child.all));
+                     exception
+                        when Storage_Error =>
+                           Child.Parent := N;
+                           Child.Destroying := False;
+                           raise;
+                        when E : others =>
+                           Keep (E);
+                     end;
+                     Child.Parent := N;
+                  end if;
+                  N := Child;
                end if;
             end;
-         end loop;
-      end;
+         else
+            --  N's own teardown, its children gone, detached first so
+            --  that nothing it does walks up the tree (Up keeps the way
+            --  back). Under library finalization the tagged-type vtables
+            --  may be gone: nothing dispatches and nothing is freed.
+            if N /= W then
+               Up := N.Parent.all'Unchecked_Access;
+               N.Parent := null;
+            end if;
+            if not Finalizing then
+               begin
+                  On_Destroy (N.all);
+               exception
+                  when Storage_Error =>
+                     raise;
+                  when E : others =>
+                     Keep (E);
+               end;
+               Clear_Items (N.all);
 
-      --  Under library finalization the tagged-type vtables may be gone, so
-      --  nothing dispatches and nothing is freed (Begin_Library_Finalization).
-      if In_Library_Finalization then
-         W.Children_Gen := W.Children_Gen + 1;
-         W.Children.Clear;
-         return;
-      end if;
-
-      On_Destroy (W.all);
-      Clear_Items (W.all);
-
-      --  A transition still running holds a slot out of a fixed pool.
-      for P in Part_Kind loop
-         Cancel (W.Transitions (P));
+               --  A transition still running holds a slot out of a
+               --  fixed pool.
+               for P in Part_Kind loop
+                  Cancel (N.Transitions (P));
+               end loop;
+               N.Has_Any_Animation := False;
+            end if;
+            declare
+               Done : constant Widget_Access := N;
+            begin
+               if Done /= W then
+                  N := Up;
+                  Up := null;
+                  N.Children_Gen := N.Children_Gen + 1;
+                  N.Children.Delete_First;
+               end if;
+               if not Finalizing and then Done.Store_Index > 0 then
+                  Widget_Stores.Request_Destroy
+                    ((Index => Widget_Stores.Slot_Index (Done.Store_Index),
+                      Gen   => Widget_Stores.Generation (Done.Store_Gen)));
+               end if;
+               exit when Done = W;
+            end;
+         end if;
       end loop;
-      W.Has_Any_Animation := False;
 
-      W.Children_Gen := W.Children_Gen + 1;
-      W.Children.Clear;
-
-      if W.Store_Index > 0 then
-         Widget_Stores.Request_Destroy
-           ((Index => Widget_Stores.Slot_Index (W.Store_Index),
-             Gen   => Widget_Stores.Generation (W.Store_Gen)));
+      if Failures > 0 then
+         Ada.Exceptions.Reraise_Occurrence (Failure);
       end if;
+   exception
+      when Storage_Error =>
+         if Up /= null then
+            N.Parent := Up;
+         end if;
+         loop
+            N.Destroying := False;
+            exit when N = W or else N.Parent = null;
+            N := N.Parent.all'Unchecked_Access;
+         end loop;
+         raise;
    end Destroy_Subtree;
 
    procedure Register_Widget (Obj : not null Widget_Access) is

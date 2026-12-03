@@ -31,4 +31,18 @@ package body Adi.Widget.Window_Bridge is
       Adi.Widget.Window_Busy := Adi.Widget.Busy_Query_Func (Query);
    end Install_Busy_Query;
 
+   function Is_Window_Top (H : Widget_Handle) return Boolean is
+      Obj : constant Widget_Access := Widget_Stores.Get (H.Id);
+   begin
+      return Obj /= null and then Obj.Window_Top;
+   end Is_Window_Top;
+
+   procedure Set_Window_Top (H : Widget_Handle; Top : Boolean) is
+      Obj : constant Widget_Access := Widget_Stores.Get (H.Id);
+   begin
+      if Obj /= null then
+         Obj.Window_Top := Top;
+      end if;
+   end Set_Window_Top;
+
 end Adi.Widget.Window_Bridge;

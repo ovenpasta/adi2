@@ -795,6 +795,24 @@ package body Adi.Window is
       return False;
    end Host_Is_Busy;
 
+   --  A child is no window's root or overlay, and a root or overlay no
+   --  other one, in this window or another.
+   procedure Refuse_If_Placed (H : Widget_Handle) is
+   begin
+      if Get_Parent_Handle (H) /= Null_Handle then
+         raise Program_Error with
+           "Adi.Window: a child cannot be a window's root or overlay";
+      end if;
+      if Adi.Widget.Window_Bridge.Is_Window_Top (H) then
+         raise Program_Error with
+           "Adi.Window: a window's root or overlay cannot be another one";
+      end if;
+   end Refuse_If_Placed;
+
+   --  Every root and overlay a window takes or drops is marked so.
+   procedure Mark_Top (H : Widget_Handle; Top : Boolean)
+     renames Adi.Widget.Window_Bridge.Set_Window_Top;
+
    function Active_Key_Root (W : Window) return Widget_Handle is
    begin
       for I in reverse 1 .. Natural (W.Overlays.Length) loop
@@ -1552,16 +1570,27 @@ package body Adi.Window is
        end;
     end Render;
 
-   procedure Set_Root (W : in out Window; Root : Widget_Handle) is
+   --  The window's own bookkeeping, past the refusals of Set_Root.
+   procedure Place_Root (W : in out Window; Root : Widget_Handle) is
    begin
-      Refuse_If_Destroying (Root);
+      Mark_Top (W.Root, False);
       W.Root := Root;
+      Mark_Top (Root, True);
       if Is_Valid (W.Root) then
          Set_Geometry (W.Root, Walked_Root_Geometry (W));
          W.Needs_Layout := True;
          W.Resize_Triggered_Layout := False;
       end if;
       Apply_Window_Min_Size_From_Layout (W);
+   end Place_Root;
+
+   procedure Set_Root (W : in out Window; Root : Widget_Handle) is
+   begin
+      Refuse_If_Destroying (Root);
+      if Root /= W.Root then
+         Refuse_If_Placed (Root);
+      end if;
+      Place_Root (W, Root);
    end Set_Root;
 
    procedure Set_Root (H : Window_Handle; Root : Widget_Handle) is
@@ -1875,15 +1904,19 @@ package body Adi.Window is
          return;
       end if;
 
+      --  One of its overlays already goes last.
       declare
          Existing : constant Natural := Overlay_Index (W, Overlay);
       begin
          if Existing > 0 then
             W.Overlays.Delete (Existing);
+         else
+            Refuse_If_Placed (Overlay);
          end if;
       end;
 
       W.Overlays.Append (Overlay);
+      Mark_Top (Overlay, True);
       Mark_Dirty (Overlay);
       if Is_Valid (W.Root) then
          Mark_Dirty (W.Root);
@@ -1908,6 +1941,7 @@ package body Adi.Window is
       --  may reach application code, which then finds the overlays as
       --  they are and cannot focus into this one again.
       W.Overlays.Delete (Existing);
+      Mark_Top (Overlay, False);
       if Is_Valid (W.Root) then
          Mark_Dirty (W.Root);
       end if;
@@ -1929,6 +1963,9 @@ package body Adi.Window is
          Cleared : constant Overlay_Vectors.Vector := W.Overlays;
       begin
          W.Overlays.Clear;
+         for OH of Cleared loop
+            Mark_Top (OH, False);
+         end loop;
          if Is_Valid (W.Root) then
             Mark_Dirty (W.Root);
          end if;
@@ -3844,6 +3881,9 @@ function Get_Size (W : in out Window) return Size_2D is
       begin
          W.Overlays.Clear;
          for OH of Snapshot loop
+            Mark_Top (OH, False);
+         end loop;
+         for OH of Snapshot loop
             if Is_Valid (OH) then
                declare
                   H : Widget_Handle := OH;
@@ -3858,6 +3898,7 @@ function Get_Size (W : in out Window) return Size_2D is
          declare
             H : Widget_Handle := W.Root;
          begin
+            Mark_Top (W.Root, False);
             W.Root := Null_Handle;
             Destroy (H);
          end;
@@ -4142,7 +4183,7 @@ function Get_Size (W : in out Window) return Size_2D is
          Clear_Widget_Refs_In_Subtree (R.Ptr.all, H);
 
          if R.Ptr.Root = H then
-            Set_Root (R.Ptr.all, Null_Handle);
+            Place_Root (Window (R.Ptr.all), Null_Handle);
          end if;
 
          if Overlay_Index (Window (R.Ptr.all), H) > 0 then

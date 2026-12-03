@@ -42,4 +42,10 @@ package Adi.Widget.Window_Bridge is
    function Is_Destroying (H : Widget_Handle) return Boolean;
    procedure Install_Busy_Query (Query : not null Busy_Query);
 
+   --  Whether H is a window's root or one of its overlays, as the window
+   --  marks it when it takes or drops one: then Add_Child of it raises
+   --  Program_Error, and making it another root or overlay too.
+   function Is_Window_Top (H : Widget_Handle) return Boolean;
+   procedure Set_Window_Top (H : Widget_Handle; Top : Boolean);
+
 end Adi.Widget.Window_Bridge;

@@ -375,7 +375,8 @@ package Adi.Widget is
    ---------------------------------------------------------------------------
 
    --  Child goes last under Parent, out of the parent it has, Parent
-   --  included. Program_Error when Child is Parent or above it.
+   --  included. Program_Error when Child is Parent or above it, or a
+   --  window's root or overlay.
    procedure Add_Child (Parent : Widget_Handle; Child : Widget_Handle);
    procedure Remove_Child (Parent : Widget_Handle; Child : Widget_Handle);
    procedure Set_Parent (W : Widget_Handle; P : Widget_Handle);
@@ -1082,6 +1083,10 @@ private
       --  teardown is cut short: a Destroy of it, or of one below, does
       --  nothing, and their children may not change (Tree_Busy).
       Destroying  : Boolean := False;
+      --  A window's root or one of its overlays, as the window marks it
+      --  through Window_Bridge: no child, nor another root or overlay
+      --  (Program_Error).
+      Window_Top  : Boolean := False;
 
       --  Geometry
       Geometry : Rectangle := (0.0, 0.0, 0.0, 0.0);

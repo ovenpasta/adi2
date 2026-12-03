@@ -119,6 +119,8 @@ package Adi.Window is
 
     procedure Render (W : in out Window);
 
+    --  Program_Error for a widget that has a parent, or that is a root
+    --  or overlay of a window, this one's root excepted.
     procedure Set_Root (W : in out Window; Root : Widget_Handle);
     procedure Set_Root (H : Window_Handle; Root : Widget_Handle);
     function Get_Root_Handle (W : Window) return Widget_Handle;
@@ -187,7 +189,9 @@ package Adi.Window is
     --  Overlay widgets render above the root tree and are hit-tested first.
     --  Focus, hover and pressed state pointing into an overlay being
     --  removed/cleared are released, so an overlay shown again comes back
-    --  in the state it would have if it had just been built.
+    --  in the state it would have if it had just been built. Add_Overlay
+    --  of one of the window's overlays puts it last; of a widget that has
+    --  a parent, or is a root or overlay of a window, Program_Error.
     procedure Add_Overlay (W : in out Window; Overlay : Widget_Handle);
     procedure Remove_Overlay (W : in out Window; Overlay : Widget_Handle);
     procedure Clear_Overlays (W : in out Window);

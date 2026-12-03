@@ -79,7 +79,29 @@ A widget has one parent. `Add_Child`, `Set_Parent` and `Stack.Add_Page`
 of a widget that has one take it out of that parent first, as
 `Remove_Child` would, and append it last; under its own parent that
 moves it last. A widget cannot go under itself or a widget below it:
-`Program_Error`, the tree left as it was. A container that keeps a
+`Program_Error`, the tree left as it was.
+
+A widget has one place: a child, a window's root, or one of a window's
+overlays, never two. `Add_Child`, `Set_Parent`, `Box.Add_Child`,
+`Stack.Add_Page` and `List_Box.Append_Row` of a window's root or overlay
+raise `Program_Error`, and so do `Set_Root` and `Add_Overlay` of a child
+or of a root or overlay of any window, this one included, the tree and
+the windows left as they were. `Set_Root` of the root a window has, and
+`Add_Overlay` of one of its overlays (it goes last), are accepted. The
+window marks each root and overlay it takes and clears the mark when it
+drops one (`Set_Root`, `Remove_Overlay`, `Clear_Overlays`, a destroy).
+So:
+
+- to wrap a window's root in a new container, make the container the
+  root first, then add the old root to it;
+- a dialog that is shown, a combo box's open dropdown or a context menu
+  that is open is an overlay: it is no child until hidden or closed;
+- moving a root or overlay into a tree, or to another window, takes
+  `Remove_Overlay` or another `Set_Root` first;
+- one widget is not the root of two windows, nor both a root and an
+  overlay.
+
+A container that keeps a
 record of its children of its own keeps handles and counts one only
 while it is still its child (`Stack`'s pages, `List_Box`'s rows: a row
 destroyed or moved away stays a slot that takes no room until

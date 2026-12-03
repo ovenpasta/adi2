@@ -2649,6 +2649,15 @@ package body Adi.Widget is
       end if;
    end Refuse_Cycle;
 
+   --  A window's root or overlay is no child.
+   procedure Refuse_If_Top (C : Widget'Class) is
+   begin
+      if C.Window_Top then
+         raise Program_Error with
+           "Adi.Widget: a window's root or overlay cannot be a child";
+      end if;
+   end Refuse_If_Top;
+
    procedure Add_Child (W : in out Widget'Class; C : access Widget'Class) is
       CA : Widget_Access := null;
    begin
@@ -2656,6 +2665,7 @@ package body Adi.Widget is
       if C /= null then
          Refuse_If_Held (C.all);
          Refuse_Cycle (W, C);
+         Refuse_If_Top (C.all);
          --  A child has one parent: it leaves the one it has, W
          --  included, and goes last.
          if C.Parent /= null then

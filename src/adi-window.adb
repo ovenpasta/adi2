@@ -2,6 +2,7 @@
 --  SPDX-License-Identifier: Apache-2.0
 
 pragma Ada_2022;
+with Ada.Exceptions;
 with Ada.Unchecked_Deallocation;
 with Adi.Clock; use Adi.Clock;
 with Ada.Environment_Variables;
@@ -43,9 +44,14 @@ package body Adi.Window is
       Window_Walks := Window_Walks - 1;
    end Finalize;
 
-   --  A widget being destroyed may not become a root or an overlay.
-   procedure Refuse_If_Destroying (H : Widget_Handle) is
+   --  A widget being destroyed may not become a root or an overlay, nor
+   --  one of a window being destroyed.
+   procedure Refuse_If_Destroying (W : Window; H : Widget_Handle) is
    begin
+      if W.Destroying then
+         raise Adi.Widget.Tree_Busy with
+           "Adi.Window: the window is being destroyed";
+      end if;
       if Adi.Widget.Window_Bridge.Is_Destroying (H) then
          raise Adi.Widget.Tree_Busy with
            "Adi.Window: the widget is being destroyed";
@@ -1586,7 +1592,7 @@ package body Adi.Window is
 
    procedure Set_Root (W : in out Window; Root : Widget_Handle) is
    begin
-      Refuse_If_Destroying (Root);
+      Refuse_If_Destroying (W, Root);
       if Root /= W.Root then
          Refuse_If_Placed (Root);
       end if;
@@ -1899,7 +1905,7 @@ package body Adi.Window is
    procedure Add_Overlay (W : in out Window; Overlay : Widget_Handle) is
    begin
       Refuse_If_Walked (W);
-      Refuse_If_Destroying (Overlay);
+      Refuse_If_Destroying (W, Overlay);
       if not Is_Valid (Overlay) then
          return;
       end if;
@@ -3863,32 +3869,91 @@ function Get_Size (W : in out Window) return Size_2D is
       null;
    end Initialize;
 
-   --------------
-   --------------------------
-   -- Destroy_Widget_Tree --
-   --------------------------
+   ---------------
+   -- Tear_Down --
+   ---------------
 
-   procedure Destroy_Widget_Tree (W : in out Window) is
+   --  The overlays, then the root. An exception from one tree's teardown
+   --  does not stop it: the first is kept in Failure, the later ones
+   --  logged. A tree still there after its Destroy raised (refused) is
+   --  put back and Stood set. Storage_Error stops it, the tree it reached
+   --  and those not reached left the window's.
+   procedure Tear_Down
+     (W        : in out Window;
+      Failure  : in out Ada.Exceptions.Exception_Occurrence;
+      Failures : in out Natural;
+      Stood    : out Boolean)
+   is
+      procedure Keep (E : Ada.Exceptions.Exception_Occurrence) is
+      begin
+         Failures := Failures + 1;
+         if Failures = 1 then
+            Ada.Exceptions.Save_Occurrence (Failure, E);
+         else
+            Adi.Log.Warning
+              ("Adi.Window.Destroy: exception" & Failures'Image
+               & " during a teardown, dropped: "
+               & Ada.Exceptions.Exception_Information (E));
+         end if;
+      end Keep;
+
+      --  Whether T is gone after its Destroy, or goes with a destroy
+      --  under way.
+      function Tear (T : Widget_Handle) return Boolean is
+         H : Widget_Handle := T;
+      begin
+         begin
+            Destroy (H);
+         exception
+            when Storage_Error =>
+               raise;
+            when E : others =>
+               Keep (E);
+         end;
+         return not Is_Valid (T)
+           or else Adi.Widget.Window_Bridge.Is_Destroying (T);
+      end Tear;
+
+      --  Overlays put back, ahead of those not reached.
+      Kept : Natural := 0;
    begin
+      Stood := False;
       --  Clear all widget refs first so Destroy hooks don't chase stale state.
       W.Focused_Widget := Null_Handle;
       W.Hovered_Widget := Null_Handle;
       W.Pressed_Widget := Null_Handle;
 
-      --  Destroy overlay widgets (snapshot list since Destroy modifies it)
+      --  Each overlay leaves the list as it is reached; one a callback
+      --  took out meanwhile is destroyed all the same.
       declare
          Snapshot : constant Overlay_Vectors.Vector := W.Overlays;
       begin
-         W.Overlays.Clear;
-         for OH of Snapshot loop
-            Mark_Top (OH, False);
-         end loop;
          for OH of Snapshot loop
             if Is_Valid (OH) then
                declare
-                  H : Widget_Handle := OH;
+                  At_I : constant Natural := Overlay_Index (W, OH);
+                  Gone : Boolean;
                begin
-                  Destroy (H);
+                  if At_I > 0 then
+                     W.Overlays.Delete (At_I);
+                     Mark_Top (OH, False);
+                  end if;
+                  begin
+                     Gone := Tear (OH);
+                  exception
+                     when Storage_Error =>
+                        if Is_Valid (OH) then
+                           W.Overlays.Insert (Kept + 1, OH);
+                           Mark_Top (OH, True);
+                        end if;
+                        raise;
+                  end;
+                  if not Gone then
+                     W.Overlays.Insert (Kept + 1, OH);
+                     Mark_Top (OH, True);
+                     Kept := Kept + 1;
+                     Stood := True;
+                  end if;
                end;
             end if;
          end loop;
@@ -3896,30 +3961,108 @@ function Get_Size (W : in out Window) return Size_2D is
 
       if Is_Valid (W.Root) then
          declare
-            H : Widget_Handle := W.Root;
+            R    : constant Widget_Handle := W.Root;
+            Gone : Boolean;
          begin
-            Mark_Top (W.Root, False);
+            Mark_Top (R, False);
             W.Root := Null_Handle;
-            Destroy (H);
+            begin
+               Gone := Tear (R);
+            exception
+               when Storage_Error =>
+                  if Is_Valid (R) then
+                     W.Root := R;
+                     Mark_Top (R, True);
+                  end if;
+                  raise;
+            end;
+            if not Gone then
+               W.Root := R;
+               Mark_Top (R, True);
+               Stood := True;
+            end if;
          end;
+      end if;
+   end Tear_Down;
+
+   --  What a widget Destroy refuses of one of the window's trees, refused
+   --  up front: one being laid out, measured or drawn. One already being
+   --  destroyed goes with that destroy.
+   procedure Refuse_If_Held (W : Window) is
+      function Held (T : Widget_Handle) return Boolean is
+        (Is_Valid (T) and then Adi.Widget.Tree_Is_Busy (T)
+         and then not Adi.Widget.Window_Bridge.Is_Destroying (T));
+   begin
+      Refuse_If_Walked (W);
+      if Held (W.Root) or else (for some O of W.Overlays => Held (O)) then
+         raise Adi.Widget.Tree_Busy with
+           "Adi.Window: a tree of the window is being laid out, measured or"
+           & " drawn; post the change through Adi.Dispatch";
+      end if;
+   end Refuse_If_Held;
+
+   --  Tear_Down, refused up front, W marked as being destroyed. The mark
+   --  is the caller's to clear but on Storage_Error.
+   procedure Tear_Down_Marked
+     (W        : in out Window;
+      Failure  : in out Ada.Exceptions.Exception_Occurrence;
+      Failures : in out Natural;
+      Stood    : out Boolean) is
+   begin
+      Refuse_If_Held (W);
+      W.Destroying := True;
+      Tear_Down (W, Failure, Failures, Stood);
+   exception
+      when Storage_Error =>
+         W.Destroying := False;
+         raise;
+   end Tear_Down_Marked;
+
+   procedure Destroy_Widget_Tree (W : in out Window) is
+      Failure  : Ada.Exceptions.Exception_Occurrence;
+      Failures : Natural := 0;
+      Stood    : Boolean;
+   begin
+      if W.Destroying then
+         return;
+      end if;
+      Tear_Down_Marked (W, Failure, Failures, Stood);
+      W.Destroying := False;
+
+      if Failures > 0 then
+         Ada.Exceptions.Reraise_Occurrence (Failure);
       end if;
    end Destroy_Widget_Tree;
 
    procedure Destroy (H : in out Window_Handle) is
-      Ptr : constant Window_Access := Live (H);
+      Ptr      : constant Window_Access := Live (H);
+      Failure  : Ada.Exceptions.Exception_Occurrence;
+      Failures : Natural := 0;
+      Stood    : Boolean;
    begin
-      if Ptr = null then
+      --  One being destroyed goes with the destroy under way.
+      if Ptr = null or else Ptr.Destroying then
          H.Id := Window_Stores.Null_Id;
          return;
       end if;
+      Tear_Down_Marked (Ptr.all, Failure, Failures, Stood);
 
-      Destroy_Widget_Tree (Ptr.all);
-      if Dispatch_Depth > 0 then
-         Pending_Destroy_Ids.Append (H.Id);
+      if Stood then
+         --  H kept: the window and what is left of its trees are there
+         --  to destroy again.
+         Ptr.Destroying := False;
       else
-         Window_Stores.Request_Destroy (H.Id);
+         if Dispatch_Depth > 0 then
+            Pending_Destroy_Ids.Append (H.Id);
+         else
+            Window_Stores.Request_Destroy (H.Id);
+         end if;
+         H.Id := Window_Stores.Null_Id;
       end if;
-      H.Id := Window_Stores.Null_Id;
+
+      if Failures > 0 then
+         Ada.Exceptions.Reraise_Occurrence (Failure);
+      end if;
    end Destroy;
 
    -- Finalize --
@@ -3937,9 +4080,30 @@ function Get_Size (W : in out Window) return Size_2D is
       --  the level where GNAT's signal-to-exception mapping is still
       --  active.  See Destroy_Subtree's comment for the full rationale.
       if Is_Valid (W.Root) or else not W.Overlays.Is_Empty then
-         Adi.Widget.Begin_Library_Finalization;
-         Destroy_Widget_Tree (W);
-         Adi.Widget.End_Library_Finalization;
+         declare
+            Failure  : Ada.Exceptions.Exception_Occurrence;
+            Failures : Natural := 0;
+            Stood    : Boolean;
+         begin
+            Adi.Widget.Begin_Library_Finalization;
+            begin
+               Tear_Down (W, Failure, Failures, Stood);
+            exception
+               --  Out of memory: what is left is the application's, and
+               --  no window's.
+               when E : others =>
+                  Adi.Log.Error
+                    ("Adi.Window.Finalize: teardown stopped: "
+                     & Ada.Exceptions.Exception_Name (E));
+                  for O of W.Overlays loop
+                     Mark_Top (O, False);
+                  end loop;
+                  W.Overlays.Clear;
+                  Mark_Top (W.Root, False);
+                  W.Root := Null_Handle;
+            end;
+            Adi.Widget.End_Library_Finalization;
+         end;
       end if;
 
       if W.Internal /= null then

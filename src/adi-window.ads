@@ -112,6 +112,13 @@ package Adi.Window is
       limited new Ada.Finalization.Limited_Controlled with private
       with Implicit_Dereference => Ptr;
     function Borrow (H : Window_Handle) return Window_Ref;
+    --  Destroys the window's trees, then the window, and nulls H.
+    --  Tree_Busy, nothing changed, while one of its trees is laid out,
+    --  measured or drawn. An exception from a tree's teardown does not
+    --  stop it: the first is raised again at the end. A tree left
+    --  standing, or Storage_Error, keeps the window, and H, with what is
+    --  left of its trees, to destroy again. A Destroy of the window from
+    --  its teardown does nothing.
     procedure Destroy (H : in out Window_Handle);
     procedure Pump_Window_Store;
 
@@ -120,7 +127,8 @@ package Adi.Window is
     procedure Render (W : in out Window);
 
     --  Program_Error for a widget that has a parent, or that is a root
-    --  or overlay of a window, this one's root excepted.
+    --  or overlay of a window, this one's root excepted; Tree_Busy while
+    --  the window is being destroyed.
     procedure Set_Root (W : in out Window; Root : Widget_Handle);
     procedure Set_Root (H : Window_Handle; Root : Widget_Handle);
     function Get_Root_Handle (W : Window) return Widget_Handle;
@@ -191,7 +199,8 @@ package Adi.Window is
     --  removed/cleared are released, so an overlay shown again comes back
     --  in the state it would have if it had just been built. Add_Overlay
     --  of one of the window's overlays puts it last; of a widget that has
-    --  a parent, or is a root or overlay of a window, Program_Error.
+    --  a parent, or is a root or overlay of a window, Program_Error;
+    --  Tree_Busy while the window is being destroyed.
     procedure Add_Overlay (W : in out Window; Overlay : Widget_Handle);
     procedure Remove_Overlay (W : in out Window; Overlay : Widget_Handle);
     procedure Clear_Overlays (W : in out Window);
@@ -446,6 +455,8 @@ package Adi.Window is
     --  instantiations that created widgets) is still alive, because
     --  Unchecked_Deallocation needs valid dispatch tables.
     --  Finalize skips widget destruction when this has already been called.
+    --  As in Destroy: an exception from one tree does not stop it, and the
+    --  first is raised again once the trees are done.
     procedure Destroy_Widget_Tree (W : in out Window);
 
     procedure Reshape (W : in out Window; SZ : Size_2D);
@@ -688,6 +699,10 @@ private
         --  Layout and render walks of the window's trees under way: its
         --  overlays may not change (Adi.Widget.Tree_Busy).
         Walks          : Natural := 0;
+        --  Its trees are being torn down: Destroy and Destroy_Widget_Tree
+        --  of it do nothing, Set_Root and Add_Overlay raise
+        --  Adi.Widget.Tree_Busy.
+        Destroying     : Boolean := False;
         Root_Font_Size  : Adi.CSS_Styles.Length_Value :=
                             (Amount => 16.0, Unit => Adi.CSS_Styles.Px);
         Enforce_Layout_Min_Size : Boolean := True;

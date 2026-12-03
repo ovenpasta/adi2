@@ -320,6 +320,18 @@ Window destruction path:
 2. Destroy overlays and root via widget handles.
 3. Finalize SDL resources (`Renderer`, `Window`) after widget teardown.
 
+`Destroy` follows the widget teardown rule. It raises `Tree_Busy` up
+front, nothing changed, while one of the window's trees is laid out,
+measured or drawn. While the trees are torn down the window is marked:
+a `Destroy` of it does nothing (it goes with the destroy under way), and
+`Set_Root` and `Add_Overlay` on it raise `Tree_Busy`. An exception from
+one tree's teardown does not stop it: the window goes, and the first is
+raised again at the end, the later ones logged. A tree its `Destroy`
+left standing stays the window's, and the window stays, handle and all,
+to be destroyed again; `Storage_Error` stops the teardown there, with the
+trees not reached left in place. `Destroy_Widget_Tree` does the same to
+the trees alone.
+
 A widget kept past its window, or moved to another, keeps nothing of
 it: the text objects its engine made are destroyed with it and never
 drawn in another window, and textures are found per window by key

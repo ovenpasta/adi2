@@ -20,6 +20,7 @@ with Adi.Widget.Stack;
 with Adi.Widget_Styles;       use Adi.Widget_Styles;
 with Adi.Window;
 with Test_Support;            use Test_Support;
+with Tree_Walk_Widgets;       use Tree_Walk_Widgets;
 
 --  What a widget keeps of the window that drew it, and how a window's
 --  trees end. Text is checked by the pixels each window draws.
@@ -32,6 +33,10 @@ procedure Window_Lifetime_Test is
    package Stacks is new Adi.Widget.Stack (Page);
    package Lists is new Adi.Widget.List_Box (Label_Widget);
    use Stacks, Lists;
+
+   function "+" (H : Hooks.Handle) return Widget_Handle renames Hooks."+";
+   function Hooked_Widget return Hooks.Handle renames Hooks.New_Widget;
+
 
    Win_W : constant := 240;
    Win_H : constant := 60;
@@ -172,7 +177,7 @@ procedure Window_Lifetime_Test is
       Root_A, Root_B : Widget_Handle;
       A : Adi.Window.Window_Handle := New_Window (Root_A);
       B : Adi.Window.Window_Handle := New_Window (Root_B);
-      L : Widget_Handle := New_Label;
+      L : constant Widget_Handle := New_Label;
    begin
       Section ("text moved to another window draws there");
       Add_Child (Root_A, L);
@@ -525,6 +530,260 @@ procedure Window_Lifetime_Test is
          Assert (False, "unexpected " & Exception_Information (E));
    end Test_One_Place;
 
+   --------------------------------------------------------- window teardown
+
+   --  The window under test, for the callbacks.
+   Current : Adi.Window.Window_Handle;
+   Extra   : Widget_Handle;
+   Refusal : Natural := 0;
+
+   procedure Raise_First (Self : Widget_Handle) is
+      pragma Unreferenced (Self);
+   begin
+      raise Constraint_Error with "first teardown failure";
+   end Raise_First;
+
+   procedure Raise_Second (Self : Widget_Handle) is
+      pragma Unreferenced (Self);
+   begin
+      raise Program_Error with "second teardown failure";
+   end Raise_Second;
+
+   procedure Raise_Storage (Self : Widget_Handle) is
+      pragma Unreferenced (Self);
+   begin
+      raise Storage_Error with "out of memory in a teardown";
+   end Raise_Storage;
+
+   procedure Destroy_Current (Self : Widget_Handle) is
+      pragma Unreferenced (Self);
+      W : Adi.Window.Window_Handle := Current;
+   begin
+      Adi.Window.Destroy (W);
+   exception
+      when Tree_Busy =>
+         Refusal := Refusal + 1;
+   end Destroy_Current;
+
+   procedure Adopt_Extra (Self : Widget_Handle) is
+      pragma Unreferenced (Self);
+   begin
+      begin
+         Adi.Window.Add_Overlay (Current, Extra);
+      exception
+         when Tree_Busy =>
+            Refusal := Refusal + 1;
+      end;
+      begin
+         Adi.Window.Set_Root (Current, Extra);
+      exception
+         when Tree_Busy =>
+            Refusal := Refusal + 1;
+      end;
+   end Adopt_Extra;
+
+   procedure Test_Teardown_Carries_On is
+      Root : Widget_Handle;
+      K    : constant Hooks.Handle := Hooked_Widget;
+      O1   : constant Hooks.Handle := Hooked_Widget;
+      O2   : constant Widget_Handle := +Adi.Widget.Box.Create_Handle;
+      W    : Adi.Window.Window_Handle := New_Window (Root);
+   begin
+      Section ("a window's destroy carries on past a failing teardown");
+      Add_Child (Root, +K);
+      Adi.Window.Add_Overlay (W, +O1);
+      Adi.Window.Add_Overlay (W, O2);
+      Hooks.Borrow (K).On_Destroy_Do := Raise_First'Unrestricted_Access;
+      Hooks.Borrow (O1).On_Destroy_Do := Raise_Second'Unrestricted_Access;
+      begin
+         Adi.Window.Destroy (W);
+         Assert (False, "Destroy returns normally");
+      exception
+         when E : Program_Error =>
+            Assert (Exception_Message (E) = "second teardown failure",
+                    "the first failure, an overlay's, is raised again");
+      end;
+      Adi.Window.Pump_Window_Store;
+      Assert (not Adi.Window.Is_Valid (W), "the window is gone");
+      Assert (not Hooks.Is_Valid (O1) and then not Is_Valid (O2),
+              "every overlay is gone");
+      Assert (not Is_Valid (Root) and then not Hooks.Is_Valid (K),
+              "the root tree is gone");
+   exception
+      when E : others =>
+         Assert (False, "unexpected " & Exception_Information (E));
+   end Test_Teardown_Carries_On;
+
+   procedure Test_Destroyed_From_Teardown is
+      Root : Widget_Handle;
+      O1   : constant Hooks.Handle := Hooked_Widget;
+      O2   : constant Hooks.Handle := Hooked_Widget;
+   begin
+      Section ("a window destroyed again from its teardown");
+      Current := New_Window (Root);
+      Extra := +Adi.Widget.Box.Create_Handle;
+      Refusal := 0;
+      Adi.Window.Add_Overlay (Current, +O1);
+      Adi.Window.Add_Overlay (Current, +O2);
+      Hooks.Borrow (O1).On_Destroy_Do := Destroy_Current'Unrestricted_Access;
+      Hooks.Borrow (O2).On_Destroy_Do := Adopt_Extra'Unrestricted_Access;
+      Adi.Window.Destroy (Current);
+      Adi.Window.Pump_Window_Store;
+      Assert (not Adi.Window.Is_Valid (Current),
+              "the destroy under way carries the nested one");
+      Assert (not Is_Valid (Root) and then not Hooks.Is_Valid (O2),
+              "the trees after the nested destroy are gone");
+      Assert (Refusal = 2,
+              "Add_Overlay and Set_Root of a window being destroyed raise"
+              & " Tree_Busy");
+      Assert (Is_Valid (Extra) and then Get_Parent_Handle (Extra) = Null_Handle,
+              "the widget refused stays the application's");
+      Destroy (Extra);
+   exception
+      when E : others =>
+         Assert (False, "unexpected " & Exception_Information (E));
+   end Test_Destroyed_From_Teardown;
+
+   procedure Test_Destroyed_From_Overlay_Teardown is
+      Root : Widget_Handle;
+      O1   : constant Hooks.Handle := Hooked_Widget;
+      O2   : constant Widget_Handle := +Adi.Widget.Box.Create_Handle;
+      OH   : Widget_Handle;
+   begin
+      Section ("a window destroyed from an overlay's own destroy");
+      Current := New_Window (Root);
+      Adi.Window.Add_Overlay (Current, +O1);
+      Adi.Window.Add_Overlay (Current, O2);
+      Hooks.Borrow (O1).On_Destroy_Do := Destroy_Current'Unrestricted_Access;
+      OH := +O1;
+      Destroy (OH);
+      Pump_Widget_Store;
+      Adi.Window.Pump_Window_Store;
+      Assert (not Adi.Window.Is_Valid (Current),
+              "the window goes, the overlay with the destroy under way");
+      Assert (not Hooks.Is_Valid (O1) and then not Is_Valid (O2)
+              and then not Is_Valid (Root), "and every tree of it");
+   exception
+      when E : others =>
+         Assert (False, "unexpected " & Exception_Information (E));
+   end Test_Destroyed_From_Overlay_Teardown;
+
+   --  The widget a callback destroys.
+   Doomed : Widget_Handle;
+
+   procedure Destroy_Doomed (Self : Widget_Handle) is
+      pragma Unreferenced (Self);
+      D : Widget_Handle := Doomed;
+   begin
+      Destroy (D);
+   end Destroy_Doomed;
+
+   procedure Test_Root_Destroyed_From_Teardown is
+      Root : Widget_Handle;
+      O    : constant Hooks.Handle := Hooked_Widget;
+      W    : Adi.Window.Window_Handle := New_Window (Root);
+   begin
+      Section ("a window's root destroyed from an overlay's teardown");
+      Adi.Window.Add_Overlay (W, +O);
+      Doomed := Root;
+      Hooks.Borrow (O).On_Destroy_Do := Destroy_Doomed'Unrestricted_Access;
+      Adi.Window.Destroy (W);
+      Adi.Window.Pump_Window_Store;
+      Assert (not Adi.Window.Is_Valid (W) and then not Is_Valid (Root)
+              and then not Hooks.Is_Valid (O),
+              "the window, its root and the overlay are gone, nothing raised");
+   exception
+      when E : others =>
+         Assert (False, "unexpected " & Exception_Information (E));
+   end Test_Root_Destroyed_From_Teardown;
+
+   procedure Test_Teardown_Out_Of_Memory is
+      Root : Widget_Handle;
+      O1   : constant Hooks.Handle := Hooked_Widget;
+      O2   : constant Widget_Handle := +Adi.Widget.Box.Create_Handle;
+      W    : Adi.Window.Window_Handle := New_Window (Root);
+      Kept : constant Adi.Window.Window_Handle := W;
+   begin
+      Section ("Storage_Error stops a window's destroy, to be done again");
+      Adi.Window.Add_Overlay (W, +O1);
+      Adi.Window.Add_Overlay (W, O2);
+      Hooks.Borrow (O1).On_Destroy_Do := Raise_Storage'Unrestricted_Access;
+      begin
+         Adi.Window.Destroy (W);
+         Assert (False, "Destroy returns normally");
+      exception
+         when Storage_Error =>
+            null;
+      end;
+      Assert (Adi.Window.Is_Valid (W) and then Adi.Window."=" (W, Kept),
+              "the window and its handle stay");
+      Assert (Hooks.Is_Valid (O1) and then Adi.Window.Has_Overlay (W, +O1),
+              "the overlay it stopped in stays an overlay");
+      Assert (Adi.Window.Has_Overlay (W, O2)
+              and then Adi.Window.Overlay_Count (W) = 2,
+              "the overlay not reached stays one, in its place");
+      Assert (Adi.Window.Get_Overlay_Handle (W, 1) = +O1, "in order");
+      Assert (Adi.Window.Get_Root_Handle (W) = Root and then Is_Valid (Root),
+              "the root stays");
+      begin
+         Add_Child (+Adi.Widget.Box.Create_Handle, +O1);
+         Assert (False, "the overlay left is a child");
+      exception
+         when Program_Error =>
+            null;
+      end;
+
+      Hooks.Borrow (O1).On_Destroy_Do := null;
+      Adi.Window.Destroy (W);
+      Adi.Window.Pump_Window_Store;
+      Assert (not Adi.Window.Is_Valid (Kept), "destroyed again, it goes");
+      Assert (not Hooks.Is_Valid (O1) and then not Is_Valid (O2)
+              and then not Is_Valid (Root), "and its trees with it");
+   exception
+      when E : others =>
+         Assert (False, "unexpected " & Exception_Information (E));
+   end Test_Teardown_Out_Of_Memory;
+
+   procedure Test_Busy_Window_Refused is
+      Root : Widget_Handle;
+      K    : constant Hooks.Handle := Hooked_Widget;
+      O    : constant Widget_Handle := +Adi.Widget.Box.Create_Handle;
+      M    : Size_2D;
+   begin
+      Section ("a window whose tree is walked is not destroyed");
+      Current := New_Window (Root);
+      Refusal := 0;
+      Add_Child (Root, +K);
+      Adi.Window.Add_Overlay (Current, O);
+      Hooks.Borrow (K).On_Draw := Destroy_Current'Unrestricted_Access;
+      Adi.Window.Request_Redraw (Current);
+      Adi.Window.Render (Current);
+      Assert (Refusal = 1, "Destroy from a draw raises Tree_Busy");
+      Assert (Adi.Window.Is_Valid (Current)
+              and then Adi.Window.Get_Root_Handle (Current) = Root
+              and then Adi.Window.Has_Overlay (Current, O),
+              "the window is left as it was");
+
+      Hooks.Borrow (K).On_Draw := null;
+      Add_Child (+K, +Adi.Widget.Box.Create_Handle);
+      Hooks.Borrow (K).On_Measure := Destroy_Current'Unrestricted_Access;
+      M := Get_Min_Size (+K);
+      Assert (M.Width >= 0.0 and then Refusal = 2,
+              "Destroy from a measure of one of its trees raises Tree_Busy");
+      Assert (Adi.Window.Is_Valid (Current) and then Hooks.Is_Valid (K)
+              and then Adi.Window.Has_Overlay (Current, O),
+              "the window is left as it was again");
+
+      Hooks.Borrow (K).On_Measure := null;
+      Adi.Window.Destroy (Current);
+      Adi.Window.Pump_Window_Store;
+      Assert (not Is_Valid (Root) and then not Is_Valid (O),
+              "and goes when nothing walks it");
+   exception
+      when E : others =>
+         Assert (False, "unexpected " & Exception_Information (E));
+   end Test_Busy_Window_Refused;
+
 begin
    Start_Suite ("Window Lifetime Test");
    Init_SDL;
@@ -535,6 +794,12 @@ begin
       Test_Top_Is_No_Child;
       Test_Child_Is_No_Top;
       Test_One_Place;
+      Test_Teardown_Carries_On;
+      Test_Destroyed_From_Teardown;
+      Test_Destroyed_From_Overlay_Teardown;
+      Test_Root_Destroyed_From_Teardown;
+      Test_Teardown_Out_Of_Memory;
+      Test_Busy_Window_Refused;
    end if;
    if Captured /= null then
       SDL_DestroySurface (Captured);

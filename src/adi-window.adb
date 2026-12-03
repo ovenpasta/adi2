@@ -1893,29 +1893,15 @@ package body Adi.Window is
          return;
       end if;
 
-      if Is_Valid (W.Focused_Widget)
-        and then Is_In_Subtree (Overlay, W.Focused_Widget)
-      then
-         Set_Focused_Widget (W, Null_Handle);
-      end if;
-
-      if Is_Valid (W.Hovered_Widget)
-        and then Is_In_Subtree (Overlay, W.Hovered_Widget)
-      then
-         Release_Hover_In_Subtree (W, Overlay);
-      end if;
-
-      if Is_Valid (W.Pressed_Widget)
-        and then Is_In_Subtree (Overlay, W.Pressed_Widget)
-      then
-         Release_Pressed_Widget (W);
-      end if;
-
+      --  Out of the window before its focus is released: losing focus
+      --  may reach application code, which then finds the overlays as
+      --  they are and cannot focus into this one again.
       W.Overlays.Delete (Existing);
       if Is_Valid (W.Root) then
          Mark_Dirty (W.Root);
       end if;
       W.Needs_Layout := True;
+      Clear_Widget_Refs_In_Subtree (W, Overlay);
    end Remove_Overlay;
 
    procedure Clear_Overlays (W : in out Window) is
@@ -1925,37 +1911,21 @@ package body Adi.Window is
          return;
       end if;
 
-      --  Over a copy: losing focus may reach a callback that closes an
-      --  overlay.
+      --  Out of the window before their focus is released, as in
+      --  Remove_Overlay; released over a copy. An overlay added by a
+      --  callback meanwhile stays.
       declare
          Cleared : constant Overlay_Vectors.Vector := W.Overlays;
       begin
+         W.Overlays.Clear;
+         if Is_Valid (W.Root) then
+            Mark_Dirty (W.Root);
+         end if;
+         W.Needs_Layout := True;
          for OH of Cleared loop
-            if Is_Valid (W.Focused_Widget)
-              and then Is_In_Subtree (OH, W.Focused_Widget)
-            then
-               Set_Focused_Widget (W, Null_Handle);
-            end if;
-
-            if Is_Valid (W.Hovered_Widget)
-              and then Is_In_Subtree (OH, W.Hovered_Widget)
-            then
-               Release_Hover_In_Subtree (W, OH);
-            end if;
-
-            if Is_Valid (W.Pressed_Widget)
-              and then Is_In_Subtree (OH, W.Pressed_Widget)
-            then
-               Release_Pressed_Widget (W);
-            end if;
+            Clear_Widget_Refs_In_Subtree (W, OH);
          end loop;
       end;
-
-      W.Overlays.Clear;
-      if Is_Valid (W.Root) then
-         Mark_Dirty (W.Root);
-      end if;
-      W.Needs_Layout := True;
    end Clear_Overlays;
 
    function Overlay_Count (H : Window_Handle) return Natural is
@@ -2113,12 +2083,8 @@ package body Adi.Window is
          return;
       end if;
 
-      if Is_Valid (W.Focused_Widget)
-        and then Is_In_Subtree (Target, W.Focused_Widget)
-      then
-         Set_Focused_Widget (W, Null_Handle);
-      end if;
-
+      --  Focus last: releasing hover and press reaches no application
+      --  code, losing focus may.
       if Is_Valid (W.Hovered_Widget)
         and then Is_In_Subtree (Target, W.Hovered_Widget)
       then
@@ -2129,6 +2095,12 @@ package body Adi.Window is
         and then Is_In_Subtree (Target, W.Pressed_Widget)
       then
          Release_Pressed_Widget (W);
+      end if;
+
+      if Is_Valid (W.Focused_Widget)
+        and then Is_In_Subtree (Target, W.Focused_Widget)
+      then
+         Set_Focused_Widget (W, Null_Handle);
       end if;
    end Clear_Widget_Refs_In_Subtree;
 

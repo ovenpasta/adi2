@@ -139,7 +139,10 @@ way, close the overlay holding the focus, or destroy the widget losing
 it. A target that callback disabled, destroyed or took out of the window
 does not get the focus. `Destroy` pins the widget while it tells the window, which releases
 the focus, and stops there when a callback destroyed the widget
-meanwhile. Hover and press reach no application code.
+meanwhile. Hover and press reach no application code. `Remove_Overlay`
+and `Clear_Overlays` take the overlays out of the window before the
+focus leaves them, so such a callback finds the overlays as they now are
+and cannot focus into one removed.
 
 Every other typed-handle setter — `Set_Label`, `Text_Input.Set_Text`,
 `Slider.Set_Value`, `Value_Input.Set_Value`, `Switch.Set_Checked`,

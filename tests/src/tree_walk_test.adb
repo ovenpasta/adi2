@@ -528,6 +528,30 @@ procedure Tree_Walk_Test is
                  & " not get it");
       end;
       Destroy (Win);
+
+      declare
+         O1 : constant Widget_Handle := New_Box;
+         O2 : constant Widget_Handle := New_Box;
+         O3 : constant Widget_Handle := New_Box;
+         V  : constant VI.Value_Input_Handle := VI.Create_Handle (0.0, 10.0, 1.0);
+      begin
+         Win := Create_Window_Handle ("tree walk", (320.0, 240.0));
+         Set_Root (Win, New_Box);
+         Add_Child (O2, +V);
+         Set_Geometry (O2, (0.0, 0.0, 200.0, 100.0));
+         Add_Overlay (Win, O1);
+         Add_Overlay (Win, O2);
+         Add_Overlay (Win, O3);
+         Adi.Window.Render (Win);
+         Set_Focus (Win, +V);
+         Doomed := O1;
+         VI.Connect_Value_Changed (V, Close_On_Value'Unrestricted_Access);
+         Remove_Overlay (Win, O2);
+         Assert (Overlay_Count (Win) = 1 and then Get_Overlay_Handle (Win, 1) = O3,
+                 "removing the overlay holding the focus, whose loss closes"
+                 & " another, removes those two");
+      end;
+      Destroy (Win);
    exception
       when E : others =>
          Assert (False, "focus callbacks: " & Image (E));

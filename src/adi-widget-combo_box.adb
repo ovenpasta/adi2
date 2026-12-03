@@ -690,8 +690,27 @@ package body Adi.Widget.Combo_Box is
          (X => 0.0, Y => 0.0, Width => Win_Size.Width, Height => Win_Size.Height));
    end Position_Dismiss_Layer;
 
+   --  The combo's dismiss layer, by handle: it goes with the combo.
+   function Dismiss_Of (W : Combo_Box_Widget) return Widget_Handle is
+   begin
+      for I in 1 .. Natural (Popup_Bindings.Length) loop
+         if Popup_Bindings.Element (I).Owner = W'Unrestricted_Access then
+            return
+              (if Popup_Bindings.Element (I).Dismiss = null then Null_Handle
+               else Get_Handle
+                      (Widget'Class (Popup_Bindings.Element (I).Dismiss.all)));
+         end if;
+      end loop;
+      return Null_Handle;
+   end Dismiss_Of;
+
+   --  Selecting and scrolling the popup emit, and a subscriber may
+   --  destroy the combo, its popup and its dismiss layer with it: what
+   --  follows goes by handle and stops when the combo is gone. Callers
+   --  pin the combo.
    procedure Open_Dropdown (W : in out Combo_Box_Widget) is
-      Dismiss : Dismiss_Layer_Widget_Access := null;
+      Self    : constant Widget_Handle := Get_Handle (W);
+      Dismiss : Widget_Handle;
    begin
       Ensure_Host_Window (W);
       if Is_Open (W) or else not Adi.Window.Is_Valid (W.Host_Window)
@@ -700,34 +719,35 @@ package body Adi.Widget.Combo_Box is
          return;
       end if;
 
-      for I in 1 .. Natural (Popup_Bindings.Length) loop
-         if Popup_Bindings.Element (I).Owner = W'Unchecked_Access then
-            Dismiss := Popup_Bindings.Element (I).Dismiss;
-            exit;
-         end if;
-      end loop;
-
+      Dismiss := Dismiss_Of (W);
       Position_Dismiss_Layer (W);
       Position_Popup (W);
 
       if W.Selected > 0 then
          Popup_Lists.Select_Row (W.Popup, Positive (W.Selected));
          Popup_Lists.Ensure_Row_Visible (W.Popup, Positive (W.Selected));
+         if not Is_Valid (Self) or else not Popup_Lists.Is_Valid (W.Popup)
+           or else not Adi.Window.Is_Valid (W.Host_Window)
+         then
+            return;
+         end if;
       end if;
 
-      if Dismiss /= null then
-         Adi.Window.Add_Overlay (W.Host_Window, Get_Handle (Dismiss.all));
+      if Is_Valid (Dismiss) then
+         Adi.Window.Add_Overlay (W.Host_Window, Dismiss);
       end if;
       Adi.Window.Add_Overlay (W.Host_Window, +W.Popup);
-      if Dismiss /= null then
-         Mark_Dirty (Dismiss.all);
+      if Is_Valid (Dismiss) then
+         Mark_Dirty (Dismiss);
       end if;
       Mark_Dirty (+W.Popup);
       Mark_Dirty (W);
    end Open_Dropdown;
 
+   --  Removing the popup may release the focus, which reaches
+   --  application code: the dismiss layer goes by handle.
    procedure Close_Dropdown (W : in out Combo_Box_Widget) is
-      Dismiss : Dismiss_Layer_Widget_Access := null;
+      Dismiss : Widget_Handle;
    begin
       --  Both are removed whether or not the popup still is an overlay:
       --  a dismiss layer left behind would swallow every click
@@ -737,17 +757,9 @@ package body Adi.Widget.Combo_Box is
          return;
       end if;
 
-      for I in 1 .. Natural (Popup_Bindings.Length) loop
-         if Popup_Bindings.Element (I).Owner = W'Unchecked_Access then
-            Dismiss := Popup_Bindings.Element (I).Dismiss;
-            exit;
-         end if;
-      end loop;
-
+      Dismiss := Dismiss_Of (W);
       Adi.Window.Remove_Overlay (W.Host_Window, +W.Popup);
-      if Dismiss /= null then
-         Adi.Window.Remove_Overlay (W.Host_Window, Get_Handle (Dismiss.all));
-      end if;
+      Adi.Window.Remove_Overlay (W.Host_Window, Dismiss);
       Mark_Dirty (W);
    end Close_Dropdown;
 
@@ -1178,11 +1190,17 @@ package body Adi.Widget.Combo_Box is
       end if;
    end Add_Item;
 
+   --  Open_Dropdown, Close_Dropdown, Toggle_Dropdown and Clear_Items
+   --  borrow: they reach the popup's emits.
    procedure Clear_Items (H : Combo_Box_Handle) is
       Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
    begin
       if Ptr /= null then
-         Adi.Widget.Combo_Box.Clear_Items (Combo_Box_Widget (Ptr.all));
+         declare
+            Pin : constant Widget_Ref := Borrow (To_Widget_Handle (H));
+         begin
+            Adi.Widget.Combo_Box.Clear_Items (Combo_Box_Widget (Pin.Ptr.all));
+         end;
       end if;
    end Clear_Items;
 
@@ -1325,7 +1343,11 @@ package body Adi.Widget.Combo_Box is
       Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
    begin
       if Ptr /= null then
-         Open_Dropdown (Combo_Box_Widget (Ptr.all));
+         declare
+            Pin : constant Widget_Ref := Borrow (To_Widget_Handle (H));
+         begin
+            Open_Dropdown (Combo_Box_Widget (Pin.Ptr.all));
+         end;
       end if;
    end Open_Dropdown;
 
@@ -1333,7 +1355,11 @@ package body Adi.Widget.Combo_Box is
       Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
    begin
       if Ptr /= null then
-         Close_Dropdown (Combo_Box_Widget (Ptr.all));
+         declare
+            Pin : constant Widget_Ref := Borrow (To_Widget_Handle (H));
+         begin
+            Close_Dropdown (Combo_Box_Widget (Pin.Ptr.all));
+         end;
       end if;
    end Close_Dropdown;
 
@@ -1341,7 +1367,11 @@ package body Adi.Widget.Combo_Box is
       Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
    begin
       if Ptr /= null then
-         Toggle_Dropdown (Combo_Box_Widget (Ptr.all));
+         declare
+            Pin : constant Widget_Ref := Borrow (To_Widget_Handle (H));
+         begin
+            Toggle_Dropdown (Combo_Box_Widget (Pin.Ptr.all));
+         end;
       end if;
    end Toggle_Dropdown;
 

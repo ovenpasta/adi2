@@ -11,6 +11,7 @@ with Adi.SDL.Surface;     use Adi.SDL.Surface;
 with Adi.SDL.TTF;
 with Adi.Widget;          use Adi.Widget;
 with Adi.Widget.Box;
+with Adi.Widget.Combo_Box;
 with Adi.Widget.Dialog;
 with Adi.Widget.Value_Input;
 with Adi.Widget_Styles;
@@ -30,6 +31,7 @@ procedure Tree_Walk_Test is
 
    package VI is new Adi.Widget.Value_Input (Float);
    package DL renames Adi.Widget.Dialog;
+   package CBX renames Adi.Widget.Combo_Box;
 
    function "+" (H : Hooks.Handle) return Widget_Handle renames Hooks."+";
    function "+" (H : VI.Value_Input_Handle) return Widget_Handle renames VI."+";
@@ -910,6 +912,88 @@ procedure Tree_Walk_Test is
          Assert (False, "on destroy: " & Image (E));
    end Test_On_Destroy;
 
+   ---------------------------------------------------------------------
+   --  A combo box opened through its handle, a scroll observer
+   --  destroying it; a window destroyed from a focus callback reached
+   --  through its own handle.
+   ---------------------------------------------------------------------
+
+   Doomed_Combo : Widget_Handle;
+
+   procedure Destroy_Combo_On_Scroll (Scrolled : not null access Widget'Class) is
+      pragma Unreferenced (Scrolled);
+      T : Widget_Handle := Doomed_Combo;
+   begin
+      if Is_Valid (T) then
+         Destroy (T);
+      end if;
+   end Destroy_Combo_On_Scroll;
+
+   procedure Destroy_Window_On_Value (W : Widget_Handle; Value : Float) is
+      pragma Unreferenced (W, Value);
+   begin
+      Destroy (Win);
+   end Destroy_Window_On_Value;
+
+   procedure Test_Pinned_Owners is
+      Combo : constant CBX.Combo_Box_Handle := CBX.Create_Handle;
+      Root  : constant Widget_Handle := New_Box;
+      Id    : Scroll_Signals.Connection_Id;
+   begin
+      Section ("a combo opened, a window's overlay removed, each destroyed meanwhile");
+      Win := Create_Window_Handle ("tree walk", (320.0, 240.0));
+      for I in 1 .. 60 loop
+         CBX.Add_Item (Combo, "item" & I'Image);
+      end loop;
+      Add_Child (Root, CBX."+" (Combo));
+      Set_Root (Win, Root);
+      CBX.Set_Selected_Index (Combo, 58);
+      Adi.Window.Render (Win);
+      CBX.Open_Dropdown (Combo);
+      Adi.Window.Render (Win);
+      Adi.Window.Render (Win);
+      Set_Scroll_Offset_Y (Get_Overlay_Handle (Win, 2), 0.0);
+      CBX.Close_Dropdown (Combo);
+      Adi.Window.Render (Win);
+      Doomed_Combo := CBX."+" (Combo);
+      Id := Connect_Scroll_Changed (Destroy_Combo_On_Scroll'Unrestricted_Access);
+      CBX.Open_Dropdown (Combo);
+      Disconnect_Scroll_Changed (Id);
+      Pump_Widget_Store;
+      Assert (not CBX.Is_Valid (Combo) and then Overlay_Count (Win) = 0,
+              "the combo is destroyed, its dropdown never opened");
+      Adi.Window.Render (Win);
+      Destroy (Win);
+
+      declare
+         O : constant Widget_Handle := New_Box;
+         V : constant VI.Value_Input_Handle := VI.Create_Handle (0.0, 10.0, 1.0);
+      begin
+         Win := Create_Window_Handle ("tree walk", (320.0, 240.0));
+         Set_Root (Win, New_Box);
+         Add_Child (O, +V);
+         Set_Geometry (O, (0.0, 0.0, 200.0, 100.0));
+         Add_Overlay (Win, O);
+         --  Not drawn: text drawn by a window does not outlive it.
+         Set_Focus (Win, +V);
+         VI.Connect_Value_Changed (V, Destroy_Window_On_Value'Unrestricted_Access);
+         Remove_Overlay (Win, O);
+         Pump_Window_Store;
+         Pump_Widget_Store;
+         Assert (not Is_Valid (Win) and then VI.Is_Valid (V),
+                 "removing an overlay whose focus loss destroys the window:"
+                 & " the window goes, the overlay it no longer held stays");
+         declare
+            T : Widget_Handle := O;
+         begin
+            Destroy (T);
+         end;
+      end;
+   exception
+      when E : others =>
+         Assert (False, "pinned owners: " & Image (E));
+   end Test_Pinned_Owners;
+
 begin
    Start_Suite ("Tree Walk Test");
    Ada.Environment_Variables.Set ("SDL_VIDEODRIVER", "dummy");
@@ -931,5 +1015,6 @@ begin
    Test_Focus_Callbacks;
    Test_Pinned_Calls;
    Test_On_Destroy;
+   Test_Pinned_Owners;
    Finish;
 end Tree_Walk_Test;

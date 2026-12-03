@@ -1996,11 +1996,17 @@ package body Adi.Window is
       end if;
    end Add_Overlay;
 
+   --  Remove_Overlay, Clear_Overlays and Set_Focus borrow: releasing
+   --  the focus reaches application code, which may destroy the window.
    procedure Remove_Overlay (H : Window_Handle; Overlay : Widget_Handle) is
       Ptr : constant Window_Access := Live (H);
    begin
       if Ptr /= null then
-         Remove_Overlay (Ptr.all, Overlay);
+         declare
+            R : constant Window_Ref := Borrow (H);
+         begin
+            Remove_Overlay (R.Ptr.all, Overlay);
+         end;
       end if;
    end Remove_Overlay;
 
@@ -2017,7 +2023,11 @@ package body Adi.Window is
       Ptr : constant Window_Access := Live (H);
    begin
       if Ptr /= null then
-         Clear_Overlays (Ptr.all);
+         declare
+            R : constant Window_Ref := Borrow (H);
+         begin
+            Clear_Overlays (R.Ptr.all);
+         end;
       end if;
    end Clear_Overlays;
 
@@ -2597,7 +2607,11 @@ package body Adi.Window is
       Ptr : constant Window_Access := Live (H);
    begin
       if Ptr /= null then
-         Set_Focus (Ptr.all, Target);
+         declare
+            R : constant Window_Ref := Borrow (H);
+         begin
+            Set_Focus (R.Ptr.all, Target);
+         end;
       end if;
    end Set_Focus;
 

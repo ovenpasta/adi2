@@ -106,7 +106,8 @@ typed-handle setters that end in an emit — `Set_Scroll_Offset_Y`,
 `Stack.Set_Active`, `Combo_Box.Set_Selected_Index`,
 `List_Box.Select_Row`, `Toggle_Row_Selected`, `Clear_Selection`,
 `Clear_Rows`, `Set_Scroll_Offset`, `Scroll_By`, `Ensure_Row_Visible`,
-`Tick_Animations`, `Dialog.Show` and `Hide`; and the places where one
+`Tick_Animations`, `Dialog.Show` and `Hide`, `Combo_Box.Open_Dropdown`,
+`Close_Dropdown`, `Toggle_Dropdown` and `Clear_Items`; and the places where one
 widget reaches into another to emit on it — a dialog button forwarding
 Escape to its dialog, a text input or text editor firing `Changed` for a
 context-menu command, a combo box's popup selecting in the combo and a
@@ -296,6 +297,10 @@ Window destruction path:
 1. Clear focus/hover/pressed refs.
 2. Destroy overlays and root via widget handles.
 3. Finalize SDL resources (`Renderer`, `Window`) after widget teardown.
+
+`Remove_Overlay`, `Clear_Overlays` and `Set_Focus` through a
+`Window_Handle` borrow the window: releasing the focus reaches
+application code, which may destroy it.
 
 When `Destroy(Window_Handle)` is called from inside window-dispatch callbacks
 (mouse/keyboard/tick/render/close-request), destruction is queued and applied

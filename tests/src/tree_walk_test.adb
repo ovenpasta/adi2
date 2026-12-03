@@ -12,6 +12,7 @@ with Adi.SDL.TTF;
 with Adi.Widget;          use Adi.Widget;
 with Adi.Widget.Box;
 with Adi.Widget.Value_Input;
+with Adi.Widget_Styles;
 with Adi.Window;          use Adi.Window;
 with Test_Support;        use Test_Support;
 with Tree_Walk_Widgets;   use Tree_Walk_Widgets;
@@ -21,7 +22,8 @@ with Tree_Walk_Widgets;   use Tree_Walk_Widgets;
 --  again too often finishes in later frames, two levels down and
 --  through a window. Under layout and drawing they may not: Destroy and
 --  Remove_Child raise Tree_Busy, the tree left as it was. A tick and a
---  focus change may close overlays.
+--  focus change may close overlays; a focus change may move the focus
+--  or destroy the widget losing it.
 
 procedure Tree_Walk_Test is
 
@@ -398,6 +400,139 @@ procedure Tree_Walk_Test is
       Destroy (Win);
    end Test_Overlays;
 
+   ---------------------------------------------------------------------
+   --  Focus changes whose callbacks move the focus, close what holds it
+   --  or destroy the widget losing it: the window's focus is written
+   --  before each callback.
+   ---------------------------------------------------------------------
+
+   Refocus_To : Widget_Handle;
+
+   procedure Refocus_On_Value (W : Widget_Handle; Value : Float) is
+      pragma Unreferenced (W, Value);
+   begin
+      if Is_Valid (Refocus_To) then
+         Set_Focus (Win, Refocus_To);
+         Refocus_To := Null_Handle;
+      end if;
+   end Refocus_On_Value;
+
+   procedure Destroy_On_Value (W : Widget_Handle; Value : Float) is
+      pragma Unreferenced (Value);
+      T : Widget_Handle := W;
+   begin
+      Destroy (T);
+   end Destroy_On_Value;
+
+   Clear_Armed : Boolean := False;
+
+   procedure Clear_On_Value (W : Widget_Handle; Value : Float) is
+      pragma Unreferenced (W, Value);
+   begin
+      if Clear_Armed then
+         Clear_Armed := False;
+         Set_Focus (Win, Null_Handle);
+      end if;
+   end Clear_On_Value;
+
+   function Focused (H : Widget_Handle) return Boolean is
+     (Has_State (H, Adi.Widget_Styles.State_Focused));
+
+   procedure Test_Focus_Callbacks is
+      R  : constant Widget_Handle := New_Box;
+      V1 : constant VI.Value_Input_Handle := VI.Create_Handle (0.0, 10.0, 1.0);
+      V2 : constant VI.Value_Input_Handle := VI.Create_Handle (0.0, 10.0, 1.0);
+      V3 : constant VI.Value_Input_Handle := VI.Create_Handle (0.0, 10.0, 1.0);
+   begin
+      Section ("focus callbacks moving focus, closing or destroying");
+      Win := Create_Window_Handle ("tree walk", (320.0, 240.0));
+      Set_Root (Win, R);
+      Add_Child (R, +V1);
+      Add_Child (R, +V2);
+      Add_Child (R, +V3);
+      Adi.Window.Render (Win);
+
+      Set_Focus (Win, +V1);
+      Refocus_To := +V2;
+      VI.Connect_Value_Changed (V1, Refocus_On_Value'Unrestricted_Access);
+      Set_Focus (Win, +V3);
+      Assert (Get_Focus_Handle (Win) = +V2 and then Focused (+V2)
+              and then not Focused (+V1) and then not Focused (+V3),
+              "a focus change made while focus leaves wins");
+
+      VI.Connect_Value_Changed (V2, Destroy_On_Value'Unrestricted_Access);
+      declare
+         T : Widget_Handle := +V2;
+      begin
+         Destroy (T);
+      end;
+      Pump_Widget_Store;
+      Assert (not VI.Is_Valid (V2) and then Get_Focus_Handle (Win) = Null_Handle
+              and then Child_Count (R) = 2,
+              "destroying the focused widget, which destroys itself as"
+              & " focus leaves it, destroys it once");
+      Destroy (Win);
+
+      declare
+         O1 : constant Widget_Handle := New_Box;
+         O2 : constant Widget_Handle := New_Box;
+         V  : constant VI.Value_Input_Handle := VI.Create_Handle (0.0, 10.0, 1.0);
+      begin
+         Win := Create_Window_Handle ("tree walk", (320.0, 240.0));
+         Set_Root (Win, New_Box);
+         Add_Child (O1, +V);
+         Set_Geometry (O1, (0.0, 0.0, 200.0, 100.0));
+         Add_Overlay (Win, O1);
+         Add_Overlay (Win, O2);
+         Adi.Window.Render (Win);
+         Set_Focus (Win, +V);
+         Doomed := O1;
+         VI.Connect_Value_Changed (V, Close_On_Value'Unrestricted_Access);
+         Clear_Overlays (Win);
+         Assert (Overlay_Count (Win) = 0 and then Get_Focus_Handle (Win) = Null_Handle,
+                 "clearing overlays while focus leaving one closes that one");
+      end;
+      Destroy (Win);
+
+      declare
+         R2 : constant Widget_Handle := New_Box;
+         O  : constant Widget_Handle := New_Box;
+         A  : constant VI.Value_Input_Handle := VI.Create_Handle (0.0, 10.0, 1.0);
+         B  : constant VI.Value_Input_Handle := VI.Create_Handle (0.0, 10.0, 1.0);
+         C  : constant VI.Value_Input_Handle := VI.Create_Handle (0.0, 10.0, 1.0);
+      begin
+         Win := Create_Window_Handle ("tree walk", (320.0, 240.0));
+         Set_Root (Win, R2);
+         Add_Child (R2, +A);
+         Add_Child (R2, +B);
+         Add_Child (O, +C);
+         Set_Geometry (O, (0.0, 0.0, 200.0, 100.0));
+         Add_Overlay (Win, O);
+         Adi.Window.Render (Win);
+
+         Set_Focus (Win, +A);
+         Clear_Armed := True;
+         VI.Connect_Value_Changed (A, Clear_On_Value'Unrestricted_Access);
+         Set_Focus (Win, +B);
+         Assert (Get_Focus_Handle (Win) = Null_Handle and then not Focused (+B)
+                 and then not Focused (+A),
+                 "clearing the focus while it leaves wins too");
+
+         Set_Focus (Win, +B);
+         Doomed := O;
+         VI.Connect_Value_Changed (B, Close_On_Value'Unrestricted_Access);
+         Set_Focus (Win, +C);
+         Assert (Overlay_Count (Win) = 0 and then Get_Focus_Handle (Win) = Null_Handle
+                 and then not Focused (+C),
+                 "a target taken out of the window while focus leaves does"
+                 & " not get it");
+      end;
+      Destroy (Win);
+   exception
+      when E : others =>
+         Assert (False, "focus callbacks: " & Image (E));
+   end Test_Focus_Callbacks;
+
 begin
    Start_Suite ("Tree Walk Test");
    Ada.Environment_Variables.Set ("SDL_VIDEODRIVER", "dummy");
@@ -415,5 +550,6 @@ begin
    Test_Walk_Root_Ancestors;
    Test_Window_Trees;
    Test_Overlays;
+   Test_Focus_Callbacks;
    Finish;
 end Tree_Walk_Test;

@@ -234,7 +234,18 @@ package body Adi.Widget is
       --  library finalization: a subscriber reached then may itself be
       --  gone, which is why the subtree walk below is guarded too.
       if not In_Library_Finalization then
-         Notify_Destroy (H);
+         --  The notice may reach application code (a focus leaving the
+         --  widget) that destroys it: pinned meanwhile, and done then.
+         declare
+            Pin : Widget_Pin (Obj);
+            pragma Unreferenced (Pin);
+         begin
+            Notify_Destroy (H);
+         end;
+         if not Widget_Stores.Is_Valid (H.Id) then
+            H.Id := Widget_Stores.Null_Id;
+            return;
+         end if;
       end if;
 
       if Obj.Parent /= null then

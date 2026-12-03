@@ -648,6 +648,8 @@ private
 
     type Internal;
     type Internal_Access is access Internal;
+    type Focus_Request_Count is mod 2 ** 32;
+
     type Window is new Ada.Finalization.Limited_Controlled with record
         Internal       : Internal_Access;
         Store_Index    : Natural := 0;
@@ -672,6 +674,9 @@ private
         Last_Tap_X     : Pixel_Type    := 0.0;
         Last_Tap_Y     : Pixel_Type    := 0.0;
         Focused_Widget : Widget_Handle := Null_Handle;
+        --  Calls to change the focus so far: one made from a focus
+        --  callback is seen by the change under way, and wins.
+        Focus_Requests : Focus_Request_Count := 0;
         --  Where the last press landed: the keys scroll from there
         --  while nothing has focus.
         Key_Scroll_Anchor : Widget_Handle := Null_Handle;

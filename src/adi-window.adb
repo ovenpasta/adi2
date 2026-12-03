@@ -2536,33 +2536,59 @@ package body Adi.Window is
    -- Set_Focused_Widget --
    ------------------------
 
+   --  On_Focus_Lost and On_Focus_Gained may reach application code that
+   --  moves focus again or closes what holds it, so the window's focus
+   --  is written before each: such a call sees the change made. A focus
+   --  change made under On_Focus_Lost, to null included, wins over this
+   --  one.
    procedure Set_Focused_Widget
      (W         : in out Window;
       New_Focus : Widget_Handle)
    is
       Candidate : Widget_Handle := New_Focus;
+      Old       : constant Widget_Handle := W.Focused_Widget;
       Ignore    : Adi.SDL.C_bool;
+      Request   : Focus_Request_Count;
    begin
+      W.Focus_Requests := W.Focus_Requests + 1;
+      Request := W.Focus_Requests;
+
       if Is_Valid (Candidate) and then not Is_Focus_Candidate (Candidate) then
          Candidate := Null_Handle;
       end if;
 
-      if Candidate = W.Focused_Widget then
+      if Candidate = Old then
          return;
       end if;
 
-      if Is_Valid (W.Focused_Widget) then
-         Set_Focused (W.Focused_Widget, False);
-         On_Focus_Lost (W.Focused_Widget);
+      W.Focused_Widget := Null_Handle;
+      if Is_Valid (Old) then
+         Set_Focused (Old, False);
+         On_Focus_Lost (Old);
+         if W.Focus_Requests /= Request then
+            if not Is_Valid (W.Focused_Widget) then
+               Ignore := Adi.SDL.Video.SDL_StopTextInput (W.Internal.win);
+            end if;
+            return;
+         end if;
+         --  The callback may have destroyed or disabled the candidate,
+         --  or taken it out of the window.
+         if Is_Valid (Candidate)
+           and then (not Is_Focus_Candidate (Candidate)
+                     or else not Window_Contains_Widget (W, Candidate))
+         then
+            Candidate := Null_Handle;
+         end if;
       end if;
 
       W.Focused_Widget := Candidate;
 
-      if Is_Valid (W.Focused_Widget) then
+      if Is_Valid (Candidate) then
          Ignore := Adi.SDL.Video.SDL_StartTextInput (W.Internal.win);
-         Set_Focused (W.Focused_Widget, True);
-         On_Focus_Gained (W.Focused_Widget);
+         Set_Focused (Candidate, True);
+         On_Focus_Gained (Candidate);
       else
+         W.Focused_Widget := Null_Handle;
          Ignore := Adi.SDL.Video.SDL_StopTextInput (W.Internal.win);
       end if;
    end Set_Focused_Widget;

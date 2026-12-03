@@ -132,6 +132,15 @@ is in such a tree. A measurement through a widget's own handle
 (`Get_Min_Size`, `Get_Preferred_Size`, ...) is no such walk: as any call
 through a handle it pins the widget, and its callback may destroy it.
 
+A window writes its focus before it calls `On_Focus_Lost` or
+`On_Focus_Gained`, so a callback reached from either sees the change
+made: it may move or clear the focus, which wins over the change under
+way, close the overlay holding the focus, or destroy the widget losing
+it. A target that callback disabled, destroyed or took out of the window
+does not get the focus. `Destroy` pins the widget while it tells the window, which releases
+the focus, and stops there when a callback destroyed the widget
+meanwhile. Hover and press reach no application code.
+
 Every other typed-handle setter — `Set_Label`, `Text_Input.Set_Text`,
 `Slider.Set_Value`, `Value_Input.Set_Value`, `Switch.Set_Checked`,
 `Button.Set_Toggled` and the rest — resolves raw and does not pin. What

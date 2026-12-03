@@ -284,8 +284,17 @@ package body Adi.Widget.Combo_Box is
          return;
       end if;
 
-      Set_Selected_Index (Owner.all, Natural (Index));
-      Close_Dropdown (Owner.all);
+      --  The dispatch pins the popup, not the combo, which a Changed
+      --  subscriber may destroy.
+      declare
+         Pin : Widget_Pin (Owner);
+         pragma Unreferenced (Pin);
+      begin
+         Set_Selected_Index (Owner.all, Natural (Index));
+         if Widget_Stores.Is_Valid (Get_Handle (Owner.all).Id) then
+            Close_Dropdown (Owner.all);
+         end if;
+      end;
    end On_Popup_Item_Clicked;
 
    function Create_Handle return Combo_Box_Handle is

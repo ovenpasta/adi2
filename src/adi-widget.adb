@@ -3669,11 +3669,16 @@ package body Adi.Widget is
    procedure Update_W is new Wrap_CW_Proc (Update);
    procedure Update (H : Widget_Handle) renames Update_W;
 
+   --  Borrows: a tick may reach a callback that destroys the widget.
    procedure Tick_Animations (H : Widget_Handle; DT : Duration) is
       Ptr : constant Widget_Access := Resolve_Handle (H);
    begin
       if Ptr /= null then
-         Tick_Animations (Ptr.all, DT);
+         declare
+            Pin : constant Widget_Ref := Borrow (H);
+         begin
+            Tick_Animations (Pin.Ptr.all, DT);
+         end;
       end if;
    end Tick_Animations;
 

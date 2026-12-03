@@ -11,6 +11,7 @@ with Adi.SDL.Surface;     use Adi.SDL.Surface;
 with Adi.SDL.TTF;
 with Adi.Widget;          use Adi.Widget;
 with Adi.Widget.Box;
+with Adi.Widget.Dialog;
 with Adi.Widget.Value_Input;
 with Adi.Widget_Styles;
 with Adi.Window;          use Adi.Window;
@@ -28,6 +29,7 @@ with Tree_Walk_Widgets;   use Tree_Walk_Widgets;
 procedure Tree_Walk_Test is
 
    package VI is new Adi.Widget.Value_Input (Float);
+   package DL renames Adi.Widget.Dialog;
 
    function "+" (H : Hooks.Handle) return Widget_Handle renames Hooks."+";
    function "+" (H : VI.Value_Input_Handle) return Widget_Handle renames VI."+";
@@ -613,6 +615,64 @@ procedure Tree_Walk_Test is
          Assert (False, "focus callbacks: " & Image (E));
    end Test_Focus_Callbacks;
 
+   ---------------------------------------------------------------------
+   --  Calls through a handle that tick or move focus pin their widget.
+   ---------------------------------------------------------------------
+
+   procedure Destroy_Self_Once (Self : Widget_Handle) is
+      W : Widget_Handle := Self;
+   begin
+      Set (Hooks.Try_As (Self));
+      Destroy (W);
+   end Destroy_Self_Once;
+
+   Doomed_Dialog : Widget_Handle;
+
+   procedure Destroy_Dialog_On_Value (W : Widget_Handle; Value : Float) is
+      pragma Unreferenced (W, Value);
+      T : Widget_Handle := Doomed_Dialog;
+   begin
+      Destroy (T);
+   end Destroy_Dialog_On_Value;
+
+   procedure Test_Pinned_Calls is
+      R : constant Hooks.Handle := Hooks.New_Widget;
+   begin
+      Section ("a window's root ticked, a dialog hidden, destroyed by a callback");
+      Win := Create_Window_Handle ("tree walk", (320.0, 240.0));
+      Set_Root (Win, +R);
+      Adi.Window.Render (Win);
+      Set (R, Tick => Destroy_Self_Once'Unrestricted_Access);
+      Request_Tick (+R);
+      Tick (Win, 0.016);
+      Pump_Widget_Store;
+      Assert (not Hooks.Is_Valid (R) and then Get_Root_Handle (Win) = Null_Handle,
+              "the root destroys itself from its tick");
+
+      declare
+         D : constant DL.Dialog_Handle := DL.Create_Handle;
+         V : constant VI.Value_Input_Handle := VI.Create_Handle (0.0, 10.0, 1.0);
+      begin
+         Set_Root (Win, New_Box);
+         DL.Attach_Window (D, Win);
+         DL.Set_Content (D, +V);
+         DL.Show (D);
+         Adi.Window.Render (Win);
+         Set_Focus (Win, +V);
+         Doomed_Dialog := DL."+" (D);
+         VI.Connect_Value_Changed (V, Destroy_Dialog_On_Value'Unrestricted_Access);
+         DL.Hide (D);
+         Pump_Widget_Store;
+         Assert (not DL.Is_Valid (D) and then Overlay_Count (Win) = 0,
+                 "hiding a dialog whose focused input destroys it on losing"
+                 & " focus");
+      end;
+      Destroy (Win);
+   exception
+      when E : others =>
+         Assert (False, "pinned calls: " & Image (E));
+   end Test_Pinned_Calls;
+
 begin
    Start_Suite ("Tree Walk Test");
    Ada.Environment_Variables.Set ("SDL_VIDEODRIVER", "dummy");
@@ -632,5 +692,6 @@ begin
    Test_Overlays;
    Test_Handle_Measure;
    Test_Focus_Callbacks;
+   Test_Pinned_Calls;
    Finish;
 end Tree_Walk_Test;

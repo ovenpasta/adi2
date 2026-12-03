@@ -1099,11 +1099,17 @@ package body Adi.Widget.Dialog is
       end if;
    end Set_Yes_No_Cancel;
 
+   --  Show and Hide borrow: moving the focus may reach a callback that
+   --  destroys the dialog.
    procedure Show (H : Dialog_Handle) is
       Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
    begin
       if Ptr /= null then
-         Show (Dialog_Widget (Ptr.all));
+         declare
+            Pin : constant Widget_Ref := Borrow (To_Widget_Handle (H));
+         begin
+            Show (Dialog_Widget (Pin.Ptr.all));
+         end;
       end if;
    end Show;
 
@@ -1111,7 +1117,11 @@ package body Adi.Widget.Dialog is
       Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
    begin
       if Ptr /= null then
-         Hide (Dialog_Widget (Ptr.all));
+         declare
+            Pin : constant Widget_Ref := Borrow (To_Widget_Handle (H));
+         begin
+            Hide (Dialog_Widget (Pin.Ptr.all));
+         end;
       end if;
    end Hide;
 

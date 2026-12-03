@@ -91,12 +91,14 @@ ten hand-written event overloads (`Handle_Scroll_Mouse_Down/Move/Up`,
 typed-handle setters that end in an emit — `Set_Scroll_Offset_Y`,
 `Stack.Set_Active`, `Combo_Box.Set_Selected_Index`,
 `List_Box.Select_Row`, `Toggle_Row_Selected`, `Clear_Selection`,
-`Clear_Rows`, `Set_Scroll_Offset`, `Scroll_By`, `Ensure_Row_Visible`; and
-the places where one widget reaches into another to emit on it — a
-dialog button forwarding Escape to its dialog, and a text input or text
-editor firing `Changed` for a context-menu command, where the dispatch
-that got there is holding the button or the menu popup and not the
-target.
+`Clear_Rows`, `Set_Scroll_Offset`, `Scroll_By`, `Ensure_Row_Visible`,
+`Tick_Animations`, `Dialog.Show` and `Hide`; and the places where one
+widget reaches into another to emit on it — a dialog button forwarding
+Escape to its dialog, a text input or text editor firing `Changed` for a
+context-menu command, a combo box's popup selecting in the combo and a
+context menu's popup emitting `Item_Selected` (the menu pinned in its own
+store), where the dispatch that got there is holding the button or the
+popup and not the target.
 
 So a callback may destroy the widget whose call it is running under: the
 slot is retired when the call unwinds, not underneath it. The pin keeps

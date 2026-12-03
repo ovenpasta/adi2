@@ -357,7 +357,8 @@ package body Adi.Widget.Context_Menu is
          Label_Text := Owner.Items.Element (Index);
       end if;
 
-      Hide (Owner.all);
+      --  The dispatch pins the popup, not the menu, which hiding it or a
+      --  subscriber may destroy: pinned until the emit is over.
       declare
          Idx : constant Positive := Index;
          Txt : constant String := To_String (Label_Text);
@@ -365,8 +366,24 @@ package body Adi.Widget.Context_Menu is
          procedure Call (CB : Item_Selected_Callback) is
          begin CB (Owner_H, Idx, Txt); end Call;
          procedure Emit is new Item_Selected_Signals.For_Each (Call);
+         Pinned : constant Boolean := Menu_Stores.Is_Valid (Owner_H.Id);
       begin
-         Emit (Owner.Item_Selected);
+         if Pinned then
+            Menu_Stores.Pin (Owner_H.Id);
+         end if;
+         begin
+            Hide (Owner.all);
+            Emit (Owner.Item_Selected);
+         exception
+            when others =>
+               if Pinned then
+                  Menu_Stores.Unpin (Owner_H.Id);
+               end if;
+               raise;
+         end;
+         if Pinned then
+            Menu_Stores.Unpin (Owner_H.Id);
+         end if;
       end;
    end On_Popup_Item_Clicked;
 

@@ -45,8 +45,9 @@ package Adi.Widget is
 
    --  Raised by Destroy, Add_Child, Remove_Child and a window's overlay
    --  calls when they would change a tree that is being laid out
-   --  (Layout_Tree) or drawn (Render_Tree), before anything is changed
-   --  or told: a callback reached from layout or drawing posts such a
+   --  (Layout_Tree, Layout), drawn (Render_Tree), or measured through a
+   --  handle (Get_Min_Size, ...), before anything is changed or told: a
+   --  callback reached from layout, measuring or drawing posts such a
    --  change through Adi.Dispatch. Callbacks reached from the update,
    --  rebuild and tick walks may change the tree.
    Tree_Busy : exception;
@@ -73,7 +74,8 @@ package Adi.Widget is
    function Hash (H : Widget_Handle) return Ada.Containers.Hash_Type;
    procedure Destroy    (H : in out Widget_Handle);
 
-   --  Whether the widget, or one above it, is being laid out or drawn:
+   --  Whether the widget, or one above it, is being laid out, measured
+   --  or drawn:
    --  Destroy, Add_Child and Remove_Child would raise Tree_Busy.
    function Tree_Is_Busy (H : Widget_Handle) return Boolean;
    function Get_Handle  (W : Widget'Class) return Widget_Handle;
@@ -1242,6 +1244,10 @@ private
      end record;
    overriding procedure Initialize (P : in out Widget_Pin);
    overriding procedure Finalize (P : in out Widget_Pin);
+
+   --  Layout (W) counted as a walk rooted at W, for a caller laying out
+   --  a widget outside Layout_Tree.
+   procedure Layout_Walked (W : in out Widget'Class);
 
    --  The pin Widget_Pin takes, for a holder that is not one: Id is
    --  Null_Id when none was taken.

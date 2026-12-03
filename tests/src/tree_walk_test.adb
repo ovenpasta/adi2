@@ -401,6 +401,62 @@ procedure Tree_Walk_Test is
    end Test_Overlays;
 
    ---------------------------------------------------------------------
+   --  Measuring through a handle: a container's loop over its children
+   --  is a walk, so a callback below may not change the tree; a widget
+   --  measured on its own may destroy itself.
+   ---------------------------------------------------------------------
+
+   procedure Test_Handle_Measure is
+      B : constant Widget_Handle := New_Box;
+      K : constant Hooks.Handle := Hooks.New_Widget;
+      M : Size_2D;
+   begin
+      Section ("a measure through a handle, a callback below changing the tree");
+      Add_Child (B, +K);
+      Add_Child (B, New_Box);
+      Set_Geometry (B, (0.0, 0.0, 300.0, 300.0));
+      Adi.Widget.Update (B);
+      Set (K, Measure => Kill_Target'Unrestricted_Access);
+
+      Target := B;
+      Refused := False;
+      M := Get_Min_Size (B);
+      Assert (Refused and then Is_Valid (B) and then Hooks.Is_Valid (K)
+              and then Child_Count (B) = 2 and then not Tree_Is_Busy (B),
+              "a child destroying the container measuring it: refused, the"
+              & " tree kept");
+
+      Target := +K;
+      Refused := False;
+      M := Get_Min_Size (B);
+      Assert (Refused and then Hooks.Is_Valid (K) and then Child_Count (B) = 2,
+              "a child destroying itself while its parent measures it: the"
+              & " same");
+
+      Set (K, Lay => Kill_Target'Unrestricted_Access);
+      Refused := False;
+      Layout (B);
+      Assert (Refused and then Hooks.Is_Valid (K) and then Child_Count (B) = 2,
+              "and while its parent is laid out through its handle");
+
+      Set (K, Measure => Kill_Target'Unrestricted_Access);
+      Refused := False;
+      M := Get_Min_Size (+K);
+      Pump_Widget_Store;
+      Assert (not Refused and then not Hooks.Is_Valid (K) and then Child_Count (B) = 1,
+              "measured through its own handle, it destroys itself");
+      Assert (M.Width >= 0.0, "and the measure still answers");
+      declare
+         W : Widget_Handle := B;
+      begin
+         Destroy (W);
+      end;
+   exception
+      when E : others =>
+         Assert (False, "handle measure: " & Image (E));
+   end Test_Handle_Measure;
+
+   ---------------------------------------------------------------------
    --  Focus changes whose callbacks move the focus, close what holds it
    --  or destroy the widget losing it: the window's focus is written
    --  before each callback.
@@ -574,6 +630,7 @@ begin
    Test_Walk_Root_Ancestors;
    Test_Window_Trees;
    Test_Overlays;
+   Test_Handle_Measure;
    Test_Focus_Callbacks;
    Finish;
 end Tree_Walk_Test;

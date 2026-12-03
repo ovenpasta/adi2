@@ -152,7 +152,8 @@ package body Adi.Widget is
       P.Id := Widget_Stores.Null_Id;
    end Finalize;
 
-   --  Whether W or a widget above it is being laid out or drawn.
+   --  Whether W or a widget above it is being laid out, measured or
+   --  drawn.
    function In_Walked_Tree (W : Widget'Class) return Boolean is
       P : access Widget'Class := W.Parent;
    begin
@@ -176,8 +177,8 @@ package body Adi.Widget is
    procedure Refuse is
    begin
       raise Tree_Busy with
-        "Adi.Widget: the tree is being laid out or drawn; post the change"
-        & " through Adi.Dispatch";
+        "Adi.Widget: the tree is being laid out, measured or drawn; post"
+        & " the change through Adi.Dispatch";
    end Refuse;
 
    --  W's children may not change: it is in a tree being walked.
@@ -364,12 +365,17 @@ package body Adi.Widget is
       end if;
    end Wrap_Prim_Proc;
 
-   --  W counted as the root of a layout or render walk while the object
-   --  lives, when On: the tree below may not change (Tree_Busy).
+   --  W counted as the root of a layout, measuring or render walk while
+   --  the object lives, when On: the tree at and below W may not change,
+   --  nor W leave its parent or an ancestor go (Tree_Busy).
    type Walk_Mark (W : not null access Widget'Class; On : Boolean) is
      new Ada.Finalization.Limited_Controlled with null record;
    overriding procedure Initialize (M : in out Walk_Mark);
    overriding procedure Finalize (M : in out Walk_Mark);
+
+   --  Whether W has children for a walk to hold still.
+   function Walks_Children (W : Widget'Class) return Boolean is
+     (not W.Children.Is_Empty);
 
    --  The walk counted on its root and, as one below them, on each of
    --  the root's ancestors; the chain cannot change while it is counted.
@@ -434,6 +440,50 @@ package body Adi.Widget is
       end if;
       return Default;
    end Wrap_Prim_Func;
+
+   --  A measure through a handle: the widget pinned, as Wrap_CW_Func
+   --  pins it, and, when it has children, a walk rooted at it, so a
+   --  callback below may not change the tree (Tree_Busy). The one mark
+   --  covers every loop the measure makes below.
+   generic
+      with function Op (W : Widget'Class) return Size_2D;
+   function Wrap_Measure (H : Widget_Handle) return Size_2D;
+   function Wrap_Measure (H : Widget_Handle) return Size_2D is
+      Ptr : constant Widget_Access := Resolve_Handle (H);
+   begin
+      if Ptr = null then
+         return (0.0, 0.0);
+      end if;
+      declare
+         Pin     : constant Widget_Ref := Borrow (H);
+         Walking : Walk_Mark (Ptr, Walks_Children (Ptr.all));
+         pragma Unreferenced (Walking);
+      begin
+         return Op (Pin.Ptr.all);
+      end;
+   end Wrap_Measure;
+
+   generic
+      with function Op
+        (W : Widget'Class; Assigned_Width : Pixel_Type) return Size_2D;
+   function Wrap_Measure_At
+     (H : Widget_Handle; Assigned_Width : Pixel_Type) return Size_2D;
+   function Wrap_Measure_At
+     (H : Widget_Handle; Assigned_Width : Pixel_Type) return Size_2D
+   is
+      Ptr : constant Widget_Access := Resolve_Handle (H);
+   begin
+      if Ptr = null then
+         return (0.0, 0.0);
+      end if;
+      declare
+         Pin     : constant Widget_Ref := Borrow (H);
+         Walking : Walk_Mark (Ptr, Walks_Children (Ptr.all));
+         pragma Unreferenced (Walking);
+      begin
+         return Op (Pin.Ptr.all, Assigned_Width);
+      end;
+   end Wrap_Measure_At;
 
    --  Per-frame perf counters for debug stats overlay.
    --  Reset by the Window before each frame, read after rendering.
@@ -8187,8 +8237,9 @@ package body Adi.Widget is
       return Result;
    end Measure_Content;
 
-   function Measure_Content_W is
-     new Wrap_Prim_Func (Size_2D, (0.0, 0.0), Measure_Content);
+   function Measure_Content_CW (W : Widget'Class) return Size_2D is
+     (Measure_Content (W));
+   function Measure_Content_W is new Wrap_Measure (Measure_Content_CW);
    function Measure_Content (H : Widget_Handle) return Size_2D
      renames Measure_Content_W;
 
@@ -8335,13 +8386,15 @@ package body Adi.Widget is
       end;
    end Get_Preferred_Size;
 
-   function Get_Min_Size_W is
-     new Wrap_Prim_Func (Size_2D, (0.0, 0.0), Get_Min_Size);
+   function Get_Min_Size_CW (W : Widget'Class) return Size_2D is
+     (Get_Min_Size (W));
+   function Get_Min_Size_W is new Wrap_Measure (Get_Min_Size_CW);
    function Get_Min_Size (H : Widget_Handle) return Size_2D
      renames Get_Min_Size_W;
 
-   function Get_Content_Min_Size_W is
-     new Wrap_Prim_Func (Size_2D, (0.0, 0.0), Get_Content_Min_Size);
+   function Get_Content_Min_Size_CW (W : Widget'Class) return Size_2D is
+     (Get_Content_Min_Size (W));
+   function Get_Content_Min_Size_W is new Wrap_Measure (Get_Content_Min_Size_CW);
    function Get_Content_Min_Size (H : Widget_Handle) return Size_2D
      renames Get_Content_Min_Size_W;
 
@@ -8443,14 +8496,9 @@ package body Adi.Widget is
                               Demanded.Height, Content.Height));
    end Effective_Min_Size;
 
-   function Effective_Min_Size (H : Widget_Handle) return Size_2D is
-      Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
-   begin
-      if Ptr = null then
-         return (0.0, 0.0);
-      end if;
-      return Effective_Min_Size (Ptr.all);
-   end Effective_Min_Size;
+   function Effective_Min_Size_W is new Wrap_Measure (Effective_Min_Size);
+   function Effective_Min_Size (H : Widget_Handle) return Size_2D
+     renames Effective_Min_Size_W;
 
    function Get_Content_Min_Size_At_Width
      (W : Widget; Assigned_Width : Pixel_Type) return Size_2D
@@ -8779,34 +8827,29 @@ package body Adi.Widget is
                               Demanded.Height, Content.Height));
    end Effective_Min_Size_At_Width;
 
+   function Effective_Min_Size_At_Width_W is
+     new Wrap_Measure_At (Effective_Min_Size_At_Width);
    function Effective_Min_Size_At_Width
      (H : Widget_Handle; Assigned_Width : Pixel_Type) return Size_2D
-   is
-      Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
-   begin
-      if Ptr = null then
-         return (0.0, 0.0);
-      end if;
-      return Effective_Min_Size_At_Width (Ptr.all, Assigned_Width);
-   end Effective_Min_Size_At_Width;
+     renames Effective_Min_Size_At_Width_W;
 
+   function Measure_At_Width_W is new Wrap_Measure_At (Measure_At_Width);
    function Measure_At_Width
      (H : Widget_Handle; Assigned_Width : Pixel_Type) return Size_2D
-   is
-      Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
-   begin
-      if Ptr = null then
-         return (0.0, 0.0);
-      end if;
-      return Measure_At_Width (Ptr.all, Assigned_Width);
-   end Measure_At_Width;
+     renames Measure_At_Width_W;
 
-   function Get_Preferred_Size_W is
-     new Wrap_CW_Func (Size_2D, (0.0, 0.0), Get_Preferred_Size);
+   function Get_Preferred_Size_W is new Wrap_Measure (Get_Preferred_Size);
    function Get_Preferred_Size (H : Widget_Handle) return Size_2D
      renames Get_Preferred_Size_W;
 
-   procedure Layout_W is new Wrap_Prim_Proc (Layout);
+   procedure Layout_Walked (W : in out Widget'Class) is
+      Walking : Walk_Mark (W'Access, True);
+      pragma Unreferenced (Walking);
+   begin
+      Layout (W);
+   end Layout_Walked;
+
+   procedure Layout_W is new Wrap_CW_Proc (Layout_Walked);
    procedure Layout (H : Widget_Handle) renames Layout_W;
 
    ---------------------------------------------------------------------------

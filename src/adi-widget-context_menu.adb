@@ -323,7 +323,7 @@ package body Adi.Widget.Context_Menu is
          Set_Geometry
            (R.Ptr.all,
             (X => X_Pos, Y => Y_Pos, Width => Wd, Height => Ht));
-         Layout (R.Ptr.all);
+         Layout_Walked (R.Ptr.all);
       end;
    end Position_Popup;
 

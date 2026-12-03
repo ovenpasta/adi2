@@ -117,8 +117,9 @@ overlays.
 So callbacks reached from the update, rebuild and tick walks, and from
 an `Html_View`'s `Set_HTML`, may destroy, move or remove widgets, their
 own included, and close overlays. Callbacks reached from layout
-(`Layout_Tree`, and a window's measure of its root's minimum size) and
-from drawing (`Render_Tree`) may not: while such a walk is under way the
+(`Layout_Tree`, `Layout` through a handle, and a window's measure of its
+root's minimum size), from measuring through a handle a widget that has
+children, and from drawing (`Render_Tree`) may not: while such a walk is under way the
 widget it started at counts it (`Walks`) and each widget above that
 counts it as one below (`Walks_Below`). `Destroy`, `Add_Child` and
 `Remove_Child` of a widget at or below a walk's root, and the destroying,
@@ -128,9 +129,25 @@ its trees; for as long as it does, the same calls on a widget in any of
 its trees, and its overlay calls, raise `Tree_Busy` too, asked up front
 through `Adi.Widget.Window_Bridge`. Such a change is
 posted through `Adi.Dispatch`. `Tree_Is_Busy` answers whether a widget
-is in such a tree. A measurement through a widget's own handle
-(`Get_Min_Size`, `Get_Preferred_Size`, ...) is no such walk: as any call
-through a handle it pins the widget, and its callback may destroy it.
+is in such a tree.
+
+Measuring is that second regime. The walk is taken once, where the
+measuring or laying out starts from outside a walk: `Layout_Tree`,
+`Layout` through a handle and a popup's placement (`Layout_Walked`), and
+every measure through a handle (`Get_Min_Size`, `Get_Preferred_Size`,
+`Measure_Content`, `Get_Content_Min_Size`, `Effective_Min_Size`,
+`Measure_At_Width`, `Effective_Min_Size_At_Width`), which pins the
+widget as well. The loops below it — `Box`'s and `Stack`'s measuring and
+layout, the base `Measure_Content`, the flex helpers in `Adi.Widget` and
+`Adi.Layout_Util`, `List_Box`'s, `Dialog`'s and `Combo_Box`'s layout —
+take none of their own. A measure through a handle of a widget without
+children walks nothing: a callback reached from it may destroy the
+widget, which the pin keeps readable until the call returns. Nor is a
+widget measuring itself, or a child, by object from its own
+`Build_Items` or an event handler: a callback reached from such a
+measure must not change the tree, and one removing a child the measure
+is looping over raises `Program_Error` (tampering) after the destroy
+notice has gone out.
 
 A window writes its focus before it calls `On_Focus_Lost` or
 `On_Focus_Gained`, so a callback reached from either sees the change

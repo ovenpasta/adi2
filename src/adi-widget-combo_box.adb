@@ -651,7 +651,7 @@ package body Adi.Widget.Combo_Box is
          Set_Geometry
            (R.Ptr.all,
             (X => X_Pos, Y => Y_Pos, Width => Anchor.Width, Height => Popup_H));
-         Layout (R.Ptr.all);
+         Layout_Walked (R.Ptr.all);
       end;
    end Position_Popup;
 

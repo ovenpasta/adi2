@@ -2275,8 +2275,11 @@ package body Adi.Widget is
          New_Item.Computed_Style := Get_Resolved_Part_Handle (W, I.Part);
       end if;
       --  One pin per stored element naming the face, so a value copied
-      --  from a rendered item carries its own.
+      --  from a rendered item carries its own. The text object stays
+      --  with the item that made it: a copy makes its own when drawn.
       Adi.Font.Pin_Face (New_Item.Cached_Font);
+      New_Item.Cached_TTF_Text := No_Text;
+      New_Item.Cached_Text_String := Null_Unbounded_String;
       W.Items.Append (New_Item);
       Mark_Render_Dirty (W);
    end Add_Item;
@@ -2287,10 +2290,7 @@ package body Adi.Widget is
          declare
             It : Item renames W.Items.Reference (I).Element.all;
          begin
-            if It.Cached_TTF_Text /= null then
-               TTF_DestroyText (It.Cached_TTF_Text);
-               It.Cached_TTF_Text := null;
-            end if;
+            Release_Text (It.Cached_TTF_Text);
             Adi.Font.Unpin_Face (It.Cached_Font);
             It.Cached_Font := null;
          end;
@@ -2392,7 +2392,7 @@ package body Adi.Widget is
                           I : Item) is
       New_Item : Item := I;
       Old_Font : TTF_Font_Access := null;
-      Old_Text : TTF_Text_Access := null;
+      Old_Text : Cached_Text := No_Text;
    begin
       if Index <= Positive (W.Items.Length) then
          if New_Item.Has_Style_Override then
@@ -2403,25 +2403,24 @@ package body Adi.Widget is
 
          --  The element being replaced hands back its pin and the value
          --  arriving takes one of its own, so a write-back carrying the
-         --  same face nets to nothing. The text object is the caller's
-         --  either way: destroyed only when the arrival names another
-         --  one, this being the only place it is dropped outside
-         --  Clear_Items.
+         --  same face nets to nothing. The element keeps its text object
+         --  only when the arrival names it: otherwise it is destroyed,
+         --  and one the arrival copied from another item is not taken.
          declare
             Old : Item renames W.Items.Reference (Index).Element.all;
          begin
             Old_Font := Old.Cached_Font;
             if Old.Cached_TTF_Text /= New_Item.Cached_TTF_Text then
                Old_Text := Old.Cached_TTF_Text;
+               New_Item.Cached_TTF_Text := No_Text;
+               New_Item.Cached_Text_String := Null_Unbounded_String;
             end if;
          end;
 
          Adi.Font.Pin_Face (New_Item.Cached_Font);
          W.Items.Replace_Element (Index, New_Item);
 
-         if Old_Text /= null then
-            TTF_DestroyText (Old_Text);
-         end if;
+         Release_Text (Old_Text);
          Adi.Font.Unpin_Face (Old_Font);
 
          Mark_Render_Dirty (W);
@@ -7019,30 +7018,32 @@ package body Adi.Widget is
       --  cached text. Nothing here mutates the font.
 
       Adi.Font.Cover (Font, Content);
-      Text_Obj := It.Cached_TTF_Text;
+
+      --  One made in another window, or in one gone, is not this
+      --  window's to draw with.
+      Text_Obj := Text_Object (Ctx, It.Cached_TTF_Text);
+      if Text_Obj = null then
+         Release_Text (It.Cached_TTF_Text);
+      end if;
 
       if Text_Obj /= null and then (Font_Key_Changed or else Prev_Font /= Font) then
          Success := TTF_SetTextFont (Text_Obj, Font);
          if not Boolean (Success) then
-            TTF_DestroyText (Text_Obj);
+            Release_Text (It.Cached_TTF_Text);
             Text_Obj := null;
-            It.Cached_TTF_Text := null;
-            It.Cached_Text_String := Null_Unbounded_String;
          end if;
       end if;
 
       if Text_Obj = null then
-         C_Text := New_String (Content);
-         Text_Obj := TTF_CreateText (Engine, Font, C_Text,
-                                     size_t (Content'Length));
-         Free (C_Text);
+         It.Cached_TTF_Text := Create_Text (Ctx, Font, Content);
+         Text_Obj := Text_Object (Ctx, It.Cached_TTF_Text);
 
          if Text_Obj = null then
+            It.Cached_Text_String := Null_Unbounded_String;
             Adi.Log.Error ("Failed to create text object");
             return;
          end if;
 
-         It.Cached_TTF_Text := Text_Obj;
          It.Cached_Text_String := To_Unbounded_String (Content);
 
       elsif It.Cached_Text_String /= It.Text_Content then

@@ -298,6 +298,11 @@ Window destruction path:
 2. Destroy overlays and root via widget handles.
 3. Finalize SDL resources (`Renderer`, `Window`) after widget teardown.
 
+A widget kept past its window, or moved to another, keeps nothing of
+it: the text objects its engine made are destroyed with it and never
+drawn in another window, and textures are found per window by key
+(`Adi.Render` in [architecture.md](architecture.md)).
+
 `Remove_Overlay`, `Clear_Overlays` and `Set_Focus` through a
 `Window_Handle` borrow the window: releasing the focus reaches
 application code, which may destroy it.

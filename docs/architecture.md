@@ -67,6 +67,7 @@
 - `Render_Context`: bundles `SDL_Renderer_Ptr` with the texture cache and TTF text engine
 - Texture cache: reached through `Find_Texture`/`Store_Texture`/`Borrow_Texture`, never handed out — a reference to it could outlive `Destroy`. Budgeted at `Default_Texture_Budget` (64 MiB) of **idle** residency — what the cache retains for reuse, not what the scene may display. Per context and never per process: a texture belongs to the renderer that made it
 - `Advance_Frame`: called by `Adi.Window` once per frame that is actually drawn, so idle ticks do not age entries
+- Text objects (`Cached_Text`, held in `Item.Cached_TTF_Text`): a `TTF_Text` is made with one context's text engine and names that context by a serial never reused. `Destroy` destroys the ones still held, before the engine; `Text_Object` answers null for one another context made or one whose context is gone, so a widget drawn in another window makes its text there, and one kept past its window drops it without passing it to SDL. An item's text object is its own: `Add_Item` and `Update_Item` do not take one that a value copied from another item carries, so a copy makes its own when drawn
 - Owned by `Adi.Window`; threaded through render calls
 - Budget and residency are reachable from a window via `Set_Texture_Budget` and `Get_Texture_Stats`, which reports per-kind active/idle/retired bytes; compare `idle_bytes` against the budget, not total residency
 

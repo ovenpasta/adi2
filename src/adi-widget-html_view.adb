@@ -736,10 +736,10 @@ package body Adi.Widget.Html_View is
    --  TTF and font caches on the items it draws, and those belong to
    --  the copies in Self.Items, not to a layout that outlives them.
    function Unrendered (L : Document_Layout) return Boolean is
-      use type Adi.SDL.TTF.TextEngine.TTF_Text_Access;
    begin
       return (for all It of L.Items =>
-                It.Cached_TTF_Text = null and then It.Cached_Font = null);
+                Adi.Render.Is_Empty (It.Cached_TTF_Text)
+                and then It.Cached_Font = null);
    end Unrendered;
 
    --  The sheet again for a viewport whose media queries answer

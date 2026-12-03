@@ -124,7 +124,8 @@ project Tests is
       "capped_test",
       "paint_range_test",
       "html_view_failure_test",
-      "tree_walk_test");
+      "tree_walk_test",
+      "window_lifetime_test");
    Kind : Test_Kind := external ("TEST_KIND", "styles");
    Platform_Name := external ("ADI_PLATFORM", "linux");
 

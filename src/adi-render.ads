@@ -5,6 +5,7 @@ pragma Ada_2022;
 
 with Adi.SDL;
 with Adi.SDL.Render;
+with Adi.SDL.TTF;
 with Adi.SDL.TTF.TextEngine;
 with Adi.Clock;
 with Adi.Texture_Cache;
@@ -94,6 +95,34 @@ package Adi.Render is
      (Ctx : in out Render_Context)
       return Adi.SDL.TTF.TextEngine.TTF_TextEngine_Access;
 
+   ---------------------------------------------------------------------------
+   --  Text objects
+   ---------------------------------------------------------------------------
+
+   --  A TTF_Text made with one context's text engine, and that context.
+   --  The context destroys the ones still held when it is destroyed,
+   --  before its engine. Held past that, or met in another context, one
+   --  answers null from Text_Object and never reaches SDL again.
+   type Cached_Text is private;
+   No_Text : constant Cached_Text;
+
+   function Is_Empty (Text : Cached_Text) return Boolean;
+
+   --  The object, when Ctx made Text; null otherwise.
+   function Text_Object
+     (Ctx  : Render_Context;
+      Text : Cached_Text) return Adi.SDL.TTF.TextEngine.TTF_Text_Access;
+
+   --  Made with Ctx's text engine; No_Text when SDL refuses.
+   function Create_Text
+     (Ctx     : in out Render_Context;
+      Font    : Adi.SDL.TTF.TTF_Font_Access;
+      Content : String) return Cached_Text;
+
+   --  Destroys the object while the context that made it lives; Text is
+   --  empty after.
+   procedure Release_Text (Text : in out Cached_Text);
+
    --  Accumulated from parent scrollable containers.
    function Get_Scroll_X (Ctx : Render_Context) return Float;
    procedure Set_Scroll_X (Ctx : in out Render_Context; Value : Float);
@@ -101,6 +130,16 @@ package Adi.Render is
    procedure Set_Scroll_Y (Ctx : in out Render_Context; Value : Float);
 
 private
+   --  Never reused, so a context made later is not taken for one gone.
+   type Context_Serial is mod 2 ** 64;
+
+   type Cached_Text is record
+      Object : Adi.SDL.TTF.TextEngine.TTF_Text_Access := null;
+      Owner  : Context_Serial := 0;
+   end record;
+
+   No_Text : constant Cached_Text := (Object => null, Owner => 0);
+
    type Render_Data;
    type Render_Data_Access is access Render_Data;
 

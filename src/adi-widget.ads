@@ -15,7 +15,6 @@ with Adi.Resolved_Styles;   use Adi.Resolved_Styles;
 with Adi.Widget_Properties;
 with Adi.Font;
 with Adi.SDL.TTF;
-with Adi.SDL.TTF.TextEngine;
 with Adi.SDL.Events;
 with Adi.Signal;
 with Adi.Render;            use Adi.Render;
@@ -199,8 +198,10 @@ package Adi.Widget is
       Image_Source   : Image_Handle := Null_Image_Handle;
       Is_Background  : Boolean := False;
 
-      --  Text rendering cache (only used by Text_Item)
-      Cached_TTF_Text    : Adi.SDL.TTF.TextEngine.TTF_Text_Access := null;
+      --  Text rendering cache (only used by Text_Item). The text object
+      --  belongs to the window that drew it: drawn in another, the item
+      --  makes one there.
+      Cached_TTF_Text    : Adi.Render.Cached_Text := Adi.Render.No_Text;
       Cached_Text_String : Unbounded_String := Null_Unbounded_String;
       Cached_Font        : Adi.SDL.TTF.TTF_Font_Access := null;
       Cached_Font_Attrs  : Adi.Font.Font_Attributes :=
@@ -345,6 +346,8 @@ package Adi.Widget is
    --  Item Management (Widget'Class — used by widget implementations)
    ---------------------------------------------------------------------------
 
+   --  A stored item's text object is its own: Add_Item and Update_Item
+   --  do not take one that a value copied from another item carries.
    procedure Add_Item (W : in out Widget'Class; I : Item);
    procedure Clear_Items (W : in out Widget'Class);
    procedure Update_Item (W : in out Widget'Class;

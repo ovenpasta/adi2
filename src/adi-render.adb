@@ -3,20 +3,59 @@
 
 pragma Ada_2022;
 
+with Ada.Containers.Hashed_Sets;
+with Ada.Containers.Vectors;
 with Ada.Unchecked_Deallocation;
+with Interfaces.C.Strings;
+with System.Storage_Elements;
 with Adi.SDL.Render; use Adi.SDL.Render;
+with Adi.SDL.TTF; use Adi.SDL.TTF;
 with Adi.SDL.TTF.TextEngine; use Adi.SDL.TTF.TextEngine;
 
 package body Adi.Render is
+
+   use type System.Storage_Elements.Integer_Address;
+
+   function Hash (T : TTF_Text_Access) return Ada.Containers.Hash_Type is
+     (Ada.Containers.Hash_Type'Mod
+        (System.Storage_Elements.To_Integer (T.all'Address) / 16));
+
+   package Text_Sets is new Ada.Containers.Hashed_Sets
+     (Element_Type        => TTF_Text_Access,
+      Hash                => Hash,
+      Equivalent_Elements => "=");
 
    type Render_Data is limited record
       Renderer    : SDL_Renderer_Ptr;
       Text_Engine : TTF_TextEngine_Access := null;
       Textures    : Adi.Texture_Cache.Cache;
+      Serial      : Context_Serial := 0;
+      --  The text objects made with Text_Engine and not yet released.
+      Texts       : Text_Sets.Set;
    end record;
 
    procedure Free is new Ada.Unchecked_Deallocation
      (Render_Data, Render_Data_Access);
+
+   package Data_Vectors is new Ada.Containers.Vectors
+     (Positive, Render_Data_Access);
+
+   --  The contexts not yet destroyed, which a Cached_Text finds its
+   --  owner among by serial.
+   Live        : Data_Vectors.Vector;
+   Last_Serial : Context_Serial := 0;
+
+   function Find_Live (Serial : Context_Serial) return Render_Data_Access is
+   begin
+      if Serial /= 0 then
+         for D of Live loop
+            if D.Serial = Serial then
+               return D;
+            end if;
+         end loop;
+      end if;
+      return null;
+   end Find_Live;
 
    ------------
    -- Create --
@@ -29,6 +68,9 @@ package body Adi.Render is
    begin
       Ctx.Data := new Render_Data;
       Ctx.Data.Renderer := Renderer;
+      Last_Serial := Last_Serial + 1;
+      Ctx.Data.Serial := Last_Serial;
+      Live.Append (Ctx.Data);
       Adi.Texture_Cache.Set_Budget
         (Ctx.Data.Textures, Default_Texture_Budget);
    end Create;
@@ -125,6 +167,20 @@ package body Adi.Render is
          return;
       end if;
 
+      --  SDL_ttf requires a text gone before its engine.
+      for T of Ctx.Data.Texts loop
+         TTF_DestroyText (T);
+      end loop;
+      Ctx.Data.Texts.Clear;
+
+      declare
+         I : constant Data_Vectors.Extended_Index := Live.Find_Index (Ctx.Data);
+      begin
+         if I /= Data_Vectors.No_Index then
+            Live.Delete (I);
+         end if;
+      end;
+
       if Ctx.Data.Text_Engine /= null then
          TTF_DestroyRendererTextEngine (Ctx.Data.Text_Engine);
          Ctx.Data.Text_Engine := null;
@@ -160,6 +216,63 @@ package body Adi.Render is
       end if;
       return Ctx.Data.Text_Engine;
    end Get_Text_Engine;
+
+   ------------------
+   -- Text objects --
+   ------------------
+
+   function Is_Empty (Text : Cached_Text) return Boolean is
+     (Text.Object = null);
+
+   function Text_Object
+     (Ctx  : Render_Context;
+      Text : Cached_Text) return TTF_Text_Access
+   is (if Ctx.Data /= null and then Text.Owner = Ctx.Data.Serial
+       then Text.Object else null);
+
+   function Create_Text
+     (Ctx     : in out Render_Context;
+      Font    : TTF_Font_Access;
+      Content : String) return Cached_Text
+   is
+      use Interfaces.C.Strings;
+      Engine : constant TTF_TextEngine_Access := Get_Text_Engine (Ctx);
+      C_Text : chars_ptr;
+      Obj    : TTF_Text_Access;
+   begin
+      if Engine = null then
+         return No_Text;
+      end if;
+      C_Text := New_String (Content);
+      Obj := TTF_CreateText
+        (Engine, Font, C_Text, Interfaces.C.size_t (Content'Length));
+      Free (C_Text);
+      if Obj = null then
+         return No_Text;
+      end if;
+      begin
+         Ctx.Data.Texts.Insert (Obj);
+      exception
+         when others =>
+            TTF_DestroyText (Obj);
+            raise;
+      end;
+      return (Object => Obj, Owner => Ctx.Data.Serial);
+   end Create_Text;
+
+   procedure Release_Text (Text : in out Cached_Text) is
+      D : Render_Data_Access;
+   begin
+      if Text.Object /= null then
+         D := Find_Live (Text.Owner);
+         --  Its context gone, the object went with it.
+         if D /= null and then D.Texts.Contains (Text.Object) then
+            D.Texts.Delete (Text.Object);
+            TTF_DestroyText (Text.Object);
+         end if;
+      end if;
+      Text := No_Text;
+   end Release_Text;
 
    function Get_Scroll_X (Ctx : Render_Context) return Float is
    begin

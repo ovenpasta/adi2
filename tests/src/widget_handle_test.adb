@@ -300,6 +300,72 @@ procedure Widget_Handle_Test is
    end Test_Add_Child_Handle;
 
    ---------------------------------------------------------------------------
+   --  Test: Add_Child of a widget that has a parent moves it; one that
+   --  would hold itself or an ancestor raises Program_Error
+   ---------------------------------------------------------------------------
+
+   procedure Test_Add_Child_Moves is
+      P1 : constant Widget_Handle := +Box.Create_Handle;
+      P2 : constant Widget_Handle := +Box.Create_Handle;
+      A  : constant Widget_Handle := +Box.Create_Handle;
+      B  : constant Widget_Handle := +Box.Create_Handle;
+      C  : Widget_Handle := +Box.Create_Handle;
+      Raised : Boolean;
+   begin
+      Put_Line ("-- Add_Child moves a child from its parent --");
+      Add_Child (P1, C);
+      Add_Child (P2, C);
+      Test_Support.Assert (Child_Count (P1) = 0 and then Child_Count (P2) = 1
+                           and then Get_Parent_Handle (C) = P2,
+                           "the child left its first parent");
+      Box.Add_Child (Box.Try_As_Box (P1), C);
+      Test_Support.Assert (Child_Count (P1) = 1 and then Child_Count (P2) = 0
+                           and then Get_Parent_Handle (C) = P1,
+                           "and the typed overload moves it back");
+      Add_Child (P1, C);
+      Test_Support.Assert (Child_Count (P1) = 1,
+                           "adding it to the parent it has keeps one entry");
+
+      Add_Child (P2, A);
+      Add_Child (P2, B);
+      Add_Child (P2, A);
+      Test_Support.Assert (Child_Count (P2) = 2
+                           and then Get_Child_Handle (P2, 1) = B
+                           and then Get_Child_Handle (P2, 2) = A,
+                           "and goes last");
+
+      --  The parent left behind holds no pointer to it.
+      Destroy (C);
+      Pump_Widget_Store;
+      Mark_Dirty (P1);
+      Update (P1);
+      Test_Support.Assert (Child_Count (P1) = 0,
+                           "destroying the moved child leaves both parents"
+                           & " without it");
+
+      Add_Child (A, B);
+      Raised := False;
+      begin
+         Add_Child (B, P2);
+      exception
+         when Program_Error =>
+            Raised := True;
+      end;
+      Test_Support.Assert (Raised and then Get_Parent_Handle (P2) = Null_Handle
+                           and then Child_Count (B) = 0,
+                           "a widget under its own child raises, the tree kept");
+      Raised := False;
+      begin
+         Add_Child (A, A);
+      exception
+         when Program_Error =>
+            Raised := True;
+      end;
+      Test_Support.Assert (Raised and then Get_Parent_Handle (A) = P2,
+                           "and so does a widget under itself");
+   end Test_Add_Child_Moves;
+
+   ---------------------------------------------------------------------------
    --  Test: Add_Child with Null_Handle is a no-op
    ---------------------------------------------------------------------------
 
@@ -1134,7 +1200,96 @@ procedure Widget_Handle_Test is
 
       Test_Support.Assert (not Is_Valid (Null_Stack_Handle),
               "Null_Stack_Handle should be invalid");
+
+      --  A page that leaves the stack is no longer one.
+      declare
+         Other : constant Widget_Handle := +Box.Create_Handle;
+         PA    : Widget_Handle := Get_Page_Handle (H, Page_A);
+      begin
+         Add_Child (Other, PA);
+         Test_Support.Assert (Get_Page_Handle (H, Page_A) = Null_Handle
+                              and then Child_Count (WH) = 1,
+                              "a page moved to another parent leaves the stack");
+         Set_Active (H, Page_A);
+         Test_Support.Assert (Get_Active (H) = Page_B,
+                              "and cannot be made active");
+         Destroy (PA);
+         declare
+            PB : Widget_Handle := Get_Page_Handle (H, Page_B);
+         begin
+            Destroy (PB);
+         end;
+         Pump_Widget_Store;
+         Test_Support.Assert (Get_Active_Widget_Handle (H) = Null_Handle
+                              and then Get_Page_Handle (H, Page_B) = Null_Handle,
+                              "a destroyed page is gone from the stack");
+         Set_Active (H, Page_A);
+         Set_Active (H, Page_B);
+         Test_Support.Assert (Get_Active (H) = Page_B,
+                              "switching to destroyed pages does nothing");
+      end;
    end Test_Stack_Handle;
+
+   --  A page has one id; the page shown stays shown.
+   Page_Changes : Natural := 0;
+
+   procedure Count_Page_Change (Id : Test_Page) is
+      pragma Unreferenced (Id);
+   begin
+      Page_Changes := Page_Changes + 1;
+   end Count_Page_Change;
+
+   procedure Test_Stack_Page_Ids is
+      use Test_Stack;
+      S : constant Stack_Handle := Create_Handle;
+      A : Widget_Handle := +Box.Create_Handle;
+      B : constant Widget_Handle := +Box.Create_Handle;
+      C : constant Widget_Handle := +Box.Create_Handle;
+   begin
+      Put_Line ("-- Stack: a page added again, replaced, gone --");
+      Page_Changes := 0;
+      Connect_Changed (S, Count_Page_Change'Unrestricted_Access);
+      Add_Page (S, Page_A, A);
+      Test_Support.Assert (Page_Changes = 1, "the first page shown is announced");
+      Add_Page (S, Page_B, B);
+      Add_Page (S, Page_B, A);
+      Test_Support.Assert (Get_Active (S) = Page_B
+                           and then Get_Active_Widget_Handle (S) = A
+                           and then Has_Flag (A, Visible)
+                           and then not Has_Flag (B, Visible)
+                           and then Get_Page_Handle (S, Page_A) = Null_Handle
+                           and then Child_Count (+S) = 2,
+                           "the shown page added under another id stays shown"
+                           & " there, the page it replaced hidden");
+      Add_Page (S, Page_A, C);
+      Test_Support.Assert (Get_Active (S) = Page_B and then not Has_Flag (C, Visible),
+                           "a page added under another id is hidden");
+      Destroy (A);
+      Test_Support.Assert (Get_Active (S) = Page_B
+                           and then Get_Active_Widget_Handle (S) = Null_Handle,
+                           "the shown page gone: the id stays, nothing shown");
+      Add_Page (S, Page_B, B);
+      Test_Support.Assert (Get_Active_Widget_Handle (S) = B and then Has_Flag (B, Visible),
+                           "and the next page added is shown");
+      Test_Support.Assert (Page_Changes = 3,
+                           "each change of the page shown or its id announced:"
+                           & Page_Changes'Image);
+
+      --  The shown page taken out and put back is an ordinary child.
+      declare
+         Other : constant Widget_Handle := +Box.Create_Handle;
+      begin
+         Add_Child (Other, B);
+         Add_Child (+S, B);
+         Set_Geometry (+S, (0.0, 0.0, 100.0, 100.0));
+         Layout (+S);
+         Test_Support.Assert (Get_Page_Handle (S, Page_B) = Null_Handle
+                              and then Get_Active_Widget_Handle (S) = Null_Handle
+                              and then not Has_Flag (B, Visible),
+                              "a page put back with Add_Child has no id and is"
+                              & " hidden");
+      end;
+   end Test_Stack_Page_Ids;
 
    ---------------------------------------------------------------------------
    --  Test: List_Box_Handle (generic)
@@ -1999,6 +2154,7 @@ begin
    Test_Borrow_Identity;
    Test_Create_Handle_Fn;
    Test_Add_Child_Handle;
+   Test_Add_Child_Moves;
    Test_Add_Child_Null_Handle;
 
    --  Typed handle tests
@@ -2027,6 +2183,7 @@ begin
    Test_Combo_Box_Handle;
    Test_Dialog_Handle;
    Test_Stack_Handle;
+   Test_Stack_Page_Ids;
    Test_List_Box_Handle;
    Test_Widget_Handle_Base_Overloads;
    Test_Widget_Ref;

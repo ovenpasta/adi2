@@ -2454,17 +2454,50 @@ package body Adi.Widget is
    --  Hierarchy Management
    ---------------------------------------------------------------------------
 
+   --  Whether A is W or one of W's ancestors.
+   function Is_At_Or_Above
+     (A : not null access constant Widget'Class;
+      W : Widget'Class) return Boolean
+   is
+      P : access constant Widget'Class := W'Unchecked_Access;
+   begin
+      while P /= null loop
+         if P = A then
+            return True;
+         end if;
+         P := P.Parent;
+      end loop;
+      return False;
+   end Is_At_Or_Above;
+
+   procedure Refuse_Cycle (W : Widget'Class; C : not null access Widget'Class)
+   is
+   begin
+      if Is_At_Or_Above (C, W) then
+         raise Program_Error with
+           "Adi.Widget: a widget cannot be a child of itself or of a"
+           & " widget below it";
+      end if;
+   end Refuse_Cycle;
+
    procedure Add_Child (W : in out Widget'Class; C : access Widget'Class) is
       CA : Widget_Access := null;
    begin
       Refuse_If_Walked (W);
       if C /= null then
          Refuse_If_Held (C.all);
+         Refuse_Cycle (W, C);
+         --  A child has one parent: it leaves the one it has, W
+         --  included, and goes last.
+         if C.Parent /= null then
+            Remove_Child (C.Parent.all, C);
+         end if;
          --  Capture a stable class-wide pointer without triggering
          --  anonymous-to-named access runtime accessibility checks.
          CA := C.all'Unchecked_Access;
          W.Children.Append (CA);
          C.Parent := W'Unchecked_Access;
+         C.Attach_Gen := C.Attach_Gen + 1;
          Bump_Direction_Gen;
          Mark_Dirty (C.all);
          Mark_Dirty (W);
@@ -2534,6 +2567,7 @@ package body Adi.Widget is
       Refuse_If_Held (W);
       if P /= null then
          Refuse_If_Walked (P.all);
+         Refuse_Cycle (P.all, W'Unchecked_Access);
       end if;
       if W.Parent /= null then
          Remove_Child (W.Parent.all, W'Unchecked_Access);

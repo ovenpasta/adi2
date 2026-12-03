@@ -60,6 +60,17 @@ package Adi.Widget.Stack is
      (W : in out Stack_Widget; Id : Page_Changed_Signals.Connection_Id);
 
    --  Handle methods
+
+   --  Page goes under Id, out of any other id it had, and last among the
+   --  children (Add_Child); a page it replaces under Id stays a child,
+   --  hidden. The page shown keeps being shown, under Id if it is Page;
+   --  Page is shown when no page is, or when it replaces the one shown.
+   --  A page destroyed or taken out of the stack leaves it for good: its
+   --  id answers no page, put back with Add_Child it is an ordinary
+   --  child, and while it was the active one Get_Active still names it,
+   --  nothing is shown, and the next Add_Page is shown. Page_Changed is
+   --  emitted when Add_Page changes the page shown or its id. The stack
+   --  shows its active page only: Layout hides every other child.
    procedure Add_Page (H : Stack_Handle; Id : Page_Id; Page : Widget_Handle);
    procedure Set_Active (H : Stack_Handle; Id : Page_Id);
    function  Get_Active (H : Stack_Handle) return Page_Id;
@@ -90,10 +101,17 @@ private
 
    Panel_Idx : constant Positive := 1;
 
-   type Page_Array is array (Page_Id) of Widget_Access;
+   --  By handle, with the page's Attach_Gen when it was added: a page
+   --  destroyed, or taken out of the stack, is no longer one, even put
+   --  back (Page_At).
+   type Page_Entry is record
+      Page : Widget_Handle := Null_Handle;
+      Gen  : Children_Generation := 0;
+   end record;
+   type Page_Array is array (Page_Id) of Page_Entry;
 
    type Stack_Widget is new Widget with record
-      Pages      : Page_Array := [others => null];
+      Pages      : Page_Array := [others => (Null_Handle, 0)];
       Active     : Page_Id := Page_Id'First;
       Has_Active : Boolean := False;
       Changed : Page_Changed_Signals.Signal;

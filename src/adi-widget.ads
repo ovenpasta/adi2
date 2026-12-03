@@ -368,6 +368,8 @@ package Adi.Widget is
    --  Hierarchy Management
    ---------------------------------------------------------------------------
 
+   --  Child goes last under Parent, out of the parent it has, Parent
+   --  included. Program_Error when Child is Parent or above it.
    procedure Add_Child (Parent : Widget_Handle; Child : Widget_Handle);
    procedure Remove_Child (Parent : Widget_Handle; Child : Widget_Handle);
    procedure Set_Parent (W : Widget_Handle; P : Widget_Handle);
@@ -1056,6 +1058,10 @@ private
 
       --  Hierarchy
       Parent   : access Widget'Class := null;
+      --  Moves each time the widget is put under a parent (Add_Child):
+      --  a container keeping its own record of a child tells it apart
+      --  from the same widget put back later.
+      Attach_Gen : Children_Generation := 0;
       Children : Widget_List.List;
       --  Moves whenever a node leaves Children (Remove_Child, a
       --  destruction's clear): a walk holding a cursor into them starts

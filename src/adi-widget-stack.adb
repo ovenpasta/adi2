@@ -67,9 +67,30 @@ package body Adi.Widget.Stack is
    --  Page Management
    ---------------------------------------------------------------------------
 
+   --  The page added under Id while it is still alive and the child of
+   --  W it was made then.
+   function Page_At (W : Stack_Widget; Id : Page_Id) return Widget_Access is
+      Page : constant Widget_Access :=
+        Widget_Stores.Get (W.Pages (Id).Page.Id);
+   begin
+      if Page /= null and then Page.Attach_Gen = W.Pages (Id).Gen
+        and then Get_Parent_Handle (Page.all) = Get_Handle (W)
+      then
+         return Page;
+      end if;
+      return null;
+   end Page_At;
+
+   procedure Emit_Changed (W : in out Stack_Widget; Id : Page_Id) is
+      procedure Call (CB : Page_Changed_Callback) is begin CB (Id); end Call;
+      procedure Emit is new Page_Changed_Signals.For_Each (Call);
+   begin
+      Emit (W.Changed);
+   end Emit_Changed;
+
    procedure Set_Active (W : in out Stack_Widget; Id : Page_Id) is
       Old_Page : Widget_Access;
-      New_Page : constant Widget_Access := W.Pages (Id);
+      New_Page : constant Widget_Access := Page_At (W, Id);
    begin
       if New_Page = null then
          return;
@@ -80,7 +101,7 @@ package body Adi.Widget.Stack is
       end if;
 
       if W.Has_Active then
-         Old_Page := W.Pages (W.Active);
+         Old_Page := Page_At (W, W.Active);
          if Old_Page /= null then
             Set_Flag (Old_Page.all, Visible, False);
          end if;
@@ -90,13 +111,7 @@ package body Adi.Widget.Stack is
       W.Has_Active := True;
       Set_Flag (New_Page.all, Visible, True);
       Mark_Dirty (W);
-
-      declare
-         procedure Call (CB : Page_Changed_Callback) is begin CB (Id); end Call;
-         procedure Emit is new Page_Changed_Signals.For_Each (Call);
-      begin
-         Emit (W.Changed);
-      end;
+      Emit_Changed (W, Id);
    end Set_Active;
 
    function Get_Active (W : Stack_Widget) return Page_Id is
@@ -107,7 +122,7 @@ package body Adi.Widget.Stack is
    function Get_Active_Widget (W : Stack_Widget) return Widget_Access is
    begin
       if W.Has_Active then
-         return W.Pages (W.Active);
+         return Page_At (W, W.Active);
       end if;
       return null;
    end Get_Active_Widget;
@@ -121,10 +136,8 @@ package body Adi.Widget.Stack is
       return Get_Handle (Page.all);
    end Get_Active_Widget_Handle;
 
-   function Get_Page (W : Stack_Widget; Id : Page_Id) return Widget_Access is
-   begin
-      return W.Pages (Id);
-   end Get_Page;
+   function Get_Page (W : Stack_Widget; Id : Page_Id) return Widget_Access
+     renames Page_At;
 
    function Get_Page_Handle
      (W  : Stack_Widget;
@@ -363,6 +376,18 @@ package body Adi.Widget.Stack is
          Warn_Unsupported_Stack_Scrolling;
       end if;
 
+      --  Only the active page shows.
+      declare
+         Shown : constant Widget_Access :=
+           (if W.Has_Active then Page_At (W, W.Active) else null);
+      begin
+         for Child of W.Children loop
+            if Child /= Shown then
+               Set_Flag (Child.all, Visible, False);
+            end if;
+         end loop;
+      end;
+
       for I in 1 .. Child_Count (W) loop
          declare
             Child_H : constant Widget_Handle := Get_Child_Handle (W, I);
@@ -384,21 +409,44 @@ package body Adi.Widget.Stack is
    --  Handle methods
    ---------------------------------------------------------------------------
 
+   --  Borrows: making a page shown emits Page_Changed.
    procedure Add_Page (H : Stack_Handle; Id : Page_Id; Page : Widget_Handle) is
       Ptr      : constant Widget_Access := Widget_Stores.Get (H.Id);
       Page_Ptr : constant Widget_Access := Widget_Stores.Get (Page.Id);
    begin
       if Ptr /= null and then Page_Ptr /= null then
          declare
-            SW : Stack_Widget renames Stack_Widget (Ptr.all);
+            Pin   : constant Widget_Ref := Borrow (To_Widget_Handle (H));
+            SW    : Stack_Widget renames Stack_Widget (Pin.Ptr.all);
+            Shown : constant Widget_Access :=
+              (if SW.Has_Active then Page_At (SW, SW.Active) else null);
+            Was   : constant Page_Id := SW.Active;
+            Old   : constant Widget_Access := Page_At (SW, Id);
          begin
             Add_Child (SW, Page);
-            SW.Pages (Id) := Page_Ptr;
 
-            if not SW.Has_Active then
+            --  One id per page: the page leaves any other it had.
+            for Other in Page_Id loop
+               if Other /= Id and then SW.Pages (Other).Page = Page then
+                  SW.Pages (Other) := (Null_Handle, 0);
+               end if;
+            end loop;
+            SW.Pages (Id) := (Page, Page_Ptr.Attach_Gen);
+
+            --  A page replaced under its id stays a child, hidden.
+            if Old /= null and then Old /= Page_Ptr then
+               Set_Flag (Old.all, Visible, False);
+            end if;
+
+            --  The page shown stays shown, under its new id; with none
+            --  shown, or the shown one replaced, this one is.
+            if Shown = null or else Shown = Page_Ptr or else Shown = Old then
                SW.Active := Id;
                SW.Has_Active := True;
                Set_Flag (Page_Ptr.all, Visible, True);
+               if Shown /= Page_Ptr or else Was /= Id then
+                  Emit_Changed (SW, Id);
+               end if;
             else
                Set_Flag (Page_Ptr.all, Visible, False);
             end if;

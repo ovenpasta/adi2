@@ -61,6 +61,22 @@ Core APIs:
 
 `Destroy_Subtree` is bottom-up and calls dispatching `On_Destroy` before final request-destroy, allowing widgets to clean external bindings.
 
+A widget has one parent. `Add_Child`, `Set_Parent` and `Stack.Add_Page`
+of a widget that has one take it out of that parent first, as
+`Remove_Child` would, and append it last; under its own parent that
+moves it last. A widget cannot go under itself or a widget below it:
+`Program_Error`, the tree left as it was. A container that keeps a
+record of its children of its own keeps handles and counts one only
+while it is still its child (`Stack`'s pages).
+
+`Stack.Add_Page` gives a page one id: the page shown stays shown, under
+its new id. A stack whose active page went keeps its id as `Get_Active`
+and shows nothing until a page is added or made active. A page taken out
+and put back with `Add_Child` is an ordinary child, and a stack shows
+its active page only, hiding every other child at layout. `Add_Page`
+emits `Page_Changed` when it changes the page shown or its id, and
+borrows the stack.
+
 An operation reached through a handle borrows for the length of its call
 when that call can reach an application callback. That is: the four
 wrapper generics the `Widget_Handle` overloads are built from

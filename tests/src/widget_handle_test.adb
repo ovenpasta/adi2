@@ -1,5 +1,6 @@
 pragma Ada_2022;
 
+with Ada.Exceptions;
 with Ada.Text_IO; use Ada.Text_IO;
 with Test_Support;
 with Adi.Core;
@@ -364,6 +365,33 @@ procedure Widget_Handle_Test is
       Test_Support.Assert (Raised and then Get_Parent_Handle (A) = P2,
                            "and so does a widget under itself");
    end Test_Add_Child_Moves;
+
+   ---------------------------------------------------------------------------
+   --  Test: Set_Parent through handles
+   ---------------------------------------------------------------------------
+
+   procedure Test_Set_Parent_Handle is
+      P1 : constant Widget_Handle := +Box.Create_Handle;
+      P2 : constant Widget_Handle := +Box.Create_Handle;
+      C  : constant Widget_Handle := +Box.Create_Handle;
+   begin
+      Put_Line ("-- Set_Parent(handle, handle) --");
+      Set_Parent (C, P1);
+      Test_Support.Assert (Get_Parent_Handle (C) = P1 and then Child_Count (P1) = 1,
+                           "Set_Parent puts the widget under the parent");
+      Set_Parent (C, P2);
+      Test_Support.Assert (Get_Parent_Handle (C) = P2 and then Child_Count (P1) = 0
+                           and then Child_Count (P2) = 1,
+                           "and moves it to another");
+      Set_Parent (C, Null_Handle);
+      Test_Support.Assert (Get_Parent_Handle (C) = Null_Handle
+                           and then Child_Count (P2) = 0,
+                           "and takes it out with no parent");
+   exception
+      when E : others =>
+         Test_Support.Assert (False, "Set_Parent(handle, handle) raised "
+                              & Ada.Exceptions.Exception_Information (E));
+   end Test_Set_Parent_Handle;
 
    ---------------------------------------------------------------------------
    --  Test: Add_Child with Null_Handle is a no-op
@@ -2155,6 +2183,7 @@ begin
    Test_Create_Handle_Fn;
    Test_Add_Child_Handle;
    Test_Add_Child_Moves;
+   Test_Set_Parent_Handle;
    Test_Add_Child_Null_Handle;
 
    --  Typed handle tests

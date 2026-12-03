@@ -77,6 +77,9 @@ its active page only, hiding every other child at layout. `Add_Page`
 emits `Page_Changed` when it changes the page shown or its id, and
 borrows the stack.
 
+`Set_Parent (W, P)`, either form, is `Add_Child (P, W)`; with no `P` it
+takes `W` out of its parent.
+
 An operation reached through a handle borrows for the length of its call
 when that call can reach an application callback. That is: the four
 wrapper generics the `Widget_Handle` overloads are built from

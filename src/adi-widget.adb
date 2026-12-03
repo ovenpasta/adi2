@@ -2623,29 +2623,17 @@ package body Adi.Widget is
          null;
    end Remove_Child;
 
+   --  As Add_Child of W to P; with no P, W leaves its parent.
    procedure Set_Parent (W : in out Widget'Class; P : access Widget'Class) is
    begin
-      Refuse_If_Held (W);
       if P /= null then
-         Refuse_If_Walked (P.all);
-         Refuse_Cycle (P.all, W'Unchecked_Access);
+         Add_Child (P.all, W'Unchecked_Access);
+      else
+         Refuse_If_Held (W);
+         if W.Parent /= null then
+            Remove_Child (W.Parent.all, W'Unchecked_Access);
+         end if;
       end if;
-      if W.Parent /= null then
-         Remove_Child (W.Parent.all, W'Unchecked_Access);
-      end if;
-
-      W.Parent := P;
-      Bump_Direction_Gen;
-
-      if P /= null then
-         declare
-            WA : constant Widget_Access := W'Unchecked_Access;
-         begin
-            P.Children.Append (WA);
-         end;
-      end if;
-
-      Mark_Dirty (W);
    end Set_Parent;
 
    procedure Set_Parent (W : Widget_Handle; P : Widget_Handle) is

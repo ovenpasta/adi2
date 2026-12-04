@@ -1094,6 +1094,11 @@ private
       Html_Height           : Adi.CSS_Styles.Opt_Size.Optional :=
         Adi.CSS_Styles.Opt_Size.Unset;
       Body_Sets_Height      : Boolean := False;
+      --  html's own overflow is visible on both axes, by html's rules as
+      --  the root's and the html element's own: body's overflow then goes
+      --  to the viewport. Set with element 1's cascade, then narrowed by
+      --  the html element's.
+      Html_Overflow_Visible : Boolean := True;
       --  Each node's directionality, read with the document; empty
       --  without one.
       Directions      : Direction_Vectors.Vector;

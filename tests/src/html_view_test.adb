@@ -1688,6 +1688,193 @@ procedure Html_View_Test is
               Adi.Widget.Get_Scroll_Max_Offset_Y (+W), 50.0 + 16.0 + 50.0 - 100.0);
       Expect ("the canvas is as tall as the document",
               Adi.Widget.Get_Item (+W, 2).Geometry.Height, 116.0);
+
+      --  html and body as tall as the view, overflowing it: the root's
+      --  overflow goes to the viewport and the html and body elements
+      --  clip nothing, so the document scrolls to its end (CSS Overflow
+      --  3, 3.3).
+      declare
+         Blocks : constant String :=
+           "<div style='height: 1500px'>top</div><div style='height: 1500px'>bottom</div>";
+
+         procedure Scrolls (Doctype, CSS, What : String; Quirks : Boolean := False) is
+         begin
+            Adi.Widget.Html_View.Set_Quirks_Detection (W, Quirks);
+            Adi.Widget.Html_View.Set_HTML
+              (W, Doctype & "<html><head><style>" & CSS & "</style></head><body>"
+                  & Blocks & "</body></html>");
+            Adi.Widget.Build_Items (+W);
+            Expect (What, Adi.Widget.Get_Scroll_Content_Height (+W), 3000.0);
+            declare
+               Unclipped : Boolean := False;
+            begin
+               for I in 1 .. Adi.Widget.Html_View.Testing.Document_Item_Count (W) loop
+                  declare
+                     It : constant Adi.Widget.Item := Adi.Widget.Html_View.Testing.Document_Item (W, I);
+                  begin
+                     if To_String (It.Text_Content) = "bottom" then
+                        Unclipped := It.Geometry.Y = 1500.0 and then not It.Has_Clip;
+                     end if;
+                  end;
+               end loop;
+               Assert (Unclipped, What & ": the bottom block is there, unclipped");
+            end;
+         end Scrolls;
+
+         All_Three : constant String :=
+           "body { margin: 0 } html { overflow-x: hidden; overflow-y: scroll } body, html { height: 100% }";
+      begin
+         Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
+         Scrolls ("<!doctype html>", All_Three, "html scrolling, html and body 100% high");
+         Scrolls ("", All_Three, "the same in quirks mode", Quirks => True);
+         Scrolls ("<!doctype html>",
+                  "html { overflow-x: hidden; overflow-y: scroll } body, html { height: 100% }",
+                  "without body's margin rule");
+         Scrolls ("<!doctype html>", "body { margin: 0 } body, html { height: 100% }",
+                  "without html's overflow");
+         Scrolls ("<!doctype html>",
+                  "body { margin: 0 } html { overflow-x: hidden; overflow-y: scroll } html { height: 100% }",
+                  "with only html 100% high");
+         Scrolls ("<!doctype html>",
+                  "body { margin: 0 } html { overflow-x: hidden; overflow-y: scroll } body { height: 100% }",
+                  "with only body 100% high");
+         Scrolls ("<!doctype html>",
+                  "body { margin: 0 } html { overflow-x: hidden; overflow-y: scroll }"
+                  & " body, html { min-height: 100% }",
+                  "with min-height");
+         Scrolls ("<!doctype html>",
+                  "body { margin: 0; overflow-x: hidden; overflow-y: scroll } body, html { height: 100% }",
+                  "with body's overflow");
+         Scrolls ("<!doctype html>",
+                  "body { margin: 0 } html { overflow: hidden } body, html { height: 100% }",
+                  "with html's overflow hidden");
+         Adi.Widget.Html_View.Set_Quirks_Detection (W, False);
+      end;
+
+      --  Where html's overflow is not visible, it alone goes to the
+      --  viewport: body keeps its own, clips its content and holds its
+      --  floats and its children's margins (CSS Overflow 3, 3.3; CSS 2.1
+      --  9.4.1).
+      declare
+         Blocks : constant String :=
+           "<div>top</div><div style='height: 1500px'></div><div>bottom</div>";
+
+         --  The document Y of the text item Needle, or -1.
+         function Text_Y (Needle : String) return Adi.Core.Pixel_Type is
+         begin
+            for I in 1 .. Adi.Widget.Html_View.Testing.Document_Item_Count (W) loop
+               declare
+                  It : constant Adi.Widget.Item := Adi.Widget.Html_View.Testing.Document_Item (W, I);
+               begin
+                  if To_String (It.Text_Content) = Needle then
+                     return It.Geometry.Y;
+                  end if;
+               end;
+            end loop;
+            return -1.0;
+         end Text_Y;
+
+         --  The text item Needle is drawn: no clip leaves it out.
+         function Shown (Needle : String) return Boolean is
+         begin
+            for I in 1 .. Adi.Widget.Html_View.Testing.Document_Item_Count (W) loop
+               declare
+                  It : constant Adi.Widget.Item := Adi.Widget.Html_View.Testing.Document_Item (W, I);
+               begin
+                  if To_String (It.Text_Content) = Needle then
+                     return not It.Has_Clip
+                       or else (It.Geometry.Y < It.Clip.Y + It.Clip.Height
+                                and then It.Clip.Y < It.Geometry.Y + It.Geometry.Height);
+                  end if;
+               end;
+            end loop;
+            return False;
+         end Shown;
+
+         procedure Load (Doctype, CSS, Markup : String; Quirks : Boolean := False) is
+         begin
+            Adi.Widget.Html_View.Set_Quirks_Detection (W, Quirks);
+            Adi.Widget.Html_View.Set_HTML
+              (W, Doctype & "<html><head><style>" & CSS & "</style></head><body>"
+                  & Markup & "</body></html>");
+            Adi.Widget.Build_Items (+W);
+         end Load;
+
+         procedure Clipped (Doctype, CSS, What : String; Quirks : Boolean := False) is
+         begin
+            Load (Doctype, CSS, Blocks, Quirks);
+            Expect (What & ": the document is the view's height",
+                    Adi.Widget.Get_Scroll_Content_Height (+W), 400.0);
+            Assert (Shown ("top") and then not Shown ("bottom"), What & ": body clips its content");
+         end Clipped;
+
+         Kept : constant String :=
+           "html { overflow: hidden } body { overflow: hidden; margin: 0; position: relative }";
+         Taken : constant String := "body { overflow: hidden; margin: 0; position: relative }";
+         Margin : constant String :=
+           "<div style='position: absolute; top: 0; left: 0'>edge</div><div style='margin-top: 30px'>in</div>";
+         Float : constant String :=
+           "<div style='float: left; width: 50px; height: 200px'></div>"
+           & "<div style='position: absolute; bottom: 0; left: 100px; height: 20px'>foot</div>";
+      begin
+         Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
+         Clipped ("<!doctype html>", "html { overflow: hidden } body { overflow: hidden; height: 100px; margin: 0 }",
+                  "both hidden");
+         Clipped ("", "html { overflow: hidden } body { overflow: hidden; height: 100px; margin: 0 }",
+                  "both hidden, in quirks mode", Quirks => True);
+         Clipped ("<!doctype html>", "html { overflow: clip } body { overflow: hidden; height: 100px; margin: 0 }",
+                  "html clip, body hidden");
+         Clipped ("<!doctype html>",
+                  "html { overflow-x: hidden } body { overflow-y: hidden; height: 100px; margin: 0 }",
+                  "html hidden across, body hidden down");
+         Clipped ("<!doctype html>",
+                  "html { overflow: hidden; height: 100% } body { overflow: hidden; height: 100%; margin: 0 }",
+                  "both hidden, 100% high");
+         --  html's overflow from its rules as the root's (:root, which
+         --  matches the root) or the html element's own.
+         Clipped ("<!doctype html>", ":root { overflow: hidden } body { margin: 0; overflow: hidden; height: 100px }",
+                  ":root hidden, body hidden");
+         Adi.Widget.Html_View.Set_HTML
+           (W, "<!doctype html><html><head><style>html { overflow: hidden } body { margin: 0 }"
+               & " .b { overflow: hidden; height: 100px }</style></head><body class='b'>"
+               & Blocks & "</body></html>");
+         Adi.Widget.Build_Items (+W);
+         Expect ("html hidden, body hidden by its class: the document is the view's height",
+                 Adi.Widget.Get_Scroll_Content_Height (+W), 400.0);
+         Assert (Shown ("top") and then not Shown ("bottom"),
+                 "html hidden, body hidden by its class: body clips its content");
+         Load ("<!doctype html>", ":root { overflow: hidden } body { margin: 0 }", Blocks);
+         Assert (Adi.Widget.Get_Scroll_Content_Height (+W) > 1500.0 and then Shown ("bottom"),
+                 ":root's alone goes to the viewport, and nothing clips");
+         --  A media query giving html its overflow, answered again as the
+         --  view is resized.
+         Load ("<!doctype html>",
+               "@media (min-width: 500px) { :root { overflow: hidden } }"
+               & " body { margin: 0; overflow: hidden; height: 100px }", Blocks);
+         Assert (not Shown ("bottom"), ":root hidden by a query that holds: body clips");
+         Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 400.0, Height => 400.0));
+         Adi.Widget.Build_Items (+W);
+         Assert (Shown ("bottom") and then Adi.Widget.Get_Scroll_Content_Height (+W) > 1500.0,
+                 "narrower, the query fails: body's goes to the viewport");
+         Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
+         Adi.Widget.Build_Items (+W);
+         Assert (not Shown ("bottom"), "wider again, body clips again");
+         Load ("<!doctype html>", "body { overflow: hidden; height: 100px; margin: 0 }", Blocks);
+         Assert (Adi.Widget.Get_Scroll_Content_Height (+W) > 1500.0,
+                 "body's alone goes to the viewport:" & Adi.Widget.Get_Scroll_Content_Height (+W)'Image);
+         Assert (Shown ("bottom"), "and body clips nothing");
+
+         Load ("<!doctype html>", Kept, Margin);
+         Expect ("body keeping its overflow keeps its child's margin", Text_Y ("edge"), 0.0);
+         Expect ("inside it", Text_Y ("in"), 30.0);
+         Load ("<!doctype html>", Taken, Margin);
+         Expect ("body giving it up lets the margin through", Text_Y ("edge"), 30.0);
+         Load ("<!doctype html>", Kept, Float);
+         Expect ("body keeping its overflow holds its float", Text_Y ("foot"), 180.0);
+         Load ("<!doctype html>", Taken, Float);
+         Expect ("body giving it up does not", Text_Y ("foot"), -20.0);
+         Adi.Widget.Html_View.Set_Quirks_Detection (W, False);
+      end;
       New_Line;
    end Test_Body_Box;
 

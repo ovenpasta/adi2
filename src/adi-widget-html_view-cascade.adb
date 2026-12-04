@@ -1196,6 +1196,20 @@ package body Adi.Widget.Html_View.Cascade is
       end return;
    end Pseudo_Rules;
 
+   --  Element E is the document's html element, under the parse root.
+   function Is_Root_Html (Self : Html_View; E : Positive) return Boolean is
+     (Self.Doc.Nodes.Constant_Reference (E).Kind = Element_Node
+      and then Self.Doc.Nodes.Constant_Reference (E).Parent = 1
+      and then Self.Doc.Nodes.Constant_Reference (E).Namespace = HTML_Namespace
+      and then Self.Doc.Nodes.Constant_Reference (E).Tag_Name = "html");
+
+   --  L leaves overflow visible on both axes.
+   function Overflow_Visible (L : Rule_Slots) return Boolean is
+     ((State_Of (L, Prop_Overflow_X) /= Valued
+       or else Overflow_Of (Value_Of (L, Prop_Overflow_X)) = Overflow_Visible)
+      and then (State_Of (L, Prop_Overflow_Y) /= Valued
+                or else Overflow_Of (Value_Of (L, Prop_Overflow_Y)) = Overflow_Visible));
+
    --  The background html's own rules give, for the canvas.
    procedure Note_Html_Background
      (Self      : in out Html_View;
@@ -1223,6 +1237,7 @@ package body Adi.Widget.Html_View.Cascade is
             when Cleared => Opt_Bg_Image.Cleared,
             when Valued  =>
               Opt_Bg_Image.Val (Background_Image_Of (Value_Of (L, Prop_Background_Image))));
+      Self.Doc.Html_Overflow_Visible := Overflow_Visible (L);
       Self.Doc.Html_Height :=
         (case State_Of (L, Prop_Height) is
             when Absent  => Opt_Size.Unset,
@@ -1444,6 +1459,20 @@ package body Adi.Widget.Html_View.Cascade is
          Merge_Matched (Self, Group, Hits, True, Values, Origin => Default_Origin);
          Over_Group;
          Intern_Lines (L);
+         --  The html element's overflow goes to the viewport, and, while
+         --  that is visible, that of the body element in it (Root_Cascade).
+         --  html's is not visible when its rules as the root's
+         --  (Note_Html_Background, first) or its own set one.
+         if Is_Root_Html (Self, Element) then
+            Self.Doc.Html_Overflow_Visible :=
+              Self.Doc.Html_Overflow_Visible and then Overflow_Visible (L);
+            Without_Overflow (L);
+         elsif Element = Self.Doc.Body_Element
+           and then Self.Doc.Html_Overflow_Visible
+           and then (Parent = 1 or else Is_Root_Html (Self, Parent))
+         then
+            Without_Overflow (L);
+         end if;
          --  The alignment travels with text-align, as browsers carry it:
          --  a text-align of the element's own ends it, and one of a rule
          --  overrides the element's own alignment.

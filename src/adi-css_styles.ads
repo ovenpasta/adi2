@@ -346,14 +346,24 @@ package Adi.CSS_Styles is
    --  An empty path, or one past Max_CSS_Text_Length, answers No_Image.
    function Background_Image_URL (URI : String) return Background_Image_Value;
 
+   --  Limits. Listed in docs/limits.md.
+
+   --  Distinct gradients the gradient store holds, some 500 bytes each
+   --  with their index (~8 MB). A new gradient past it reads as none
+   --  (No_Image); the first refusal is reported through Adi.Log. A
+   --  gradient already held is still found.
+   Max_Gradients : constant := 16_384;
+
+   --  A gradient shared by pointer with every equal one, or none
+   --  (No_Image) when it is new and the store holds Max_Gradients.
    function Linear_Gradient
      (Angle : Float; Stops : Gradient_Stop_Array; Count : Natural)
       return Background_Image_Value;
 
-   --  Distinct gradients the store holds, and the storage elements they
-   --  occupy. A gradient is shared by pointer so that equal values
-   --  compare equal, so the store holds one entry per distinct gradient
-   --  for the life of the process.
+   --  Distinct gradients the store holds, and the storage its values,
+   --  pointers and index hold. A gradient is shared by pointer so that
+   --  equal values compare equal, so the store holds one entry per
+   --  distinct gradient for the life of the process.
    function Interned_Gradients return Natural;
    function Interned_Gradient_Bytes return Natural;
 

@@ -222,8 +222,9 @@ MCP `perf_stats` answers all of them under `style_stores`, beside
 `resolved_cap` and `resolved_generation`. Only the resolved store evicts,
 so its count is read against the cap; every other count rises and never
 falls, and one that keeps climbing across a steady scene names the store
-something is feeding. The paint and dash-array stores stop at
-`Max_Paints` and `Max_Dash_Arrays`, past which a new value reads as none.
+something is feeding. The gradient, paint and dash-array stores stop at
+`Max_Gradients`, `Max_Paints` and `Max_Dash_Arrays`, past which a new
+value reads as none.
 
 ## What the layers hold to
 
@@ -307,15 +308,19 @@ probe, never a wrong answer, because equality settles it.
 
 `Background_Image` holds a gradient by `Linear_Gradient_Ref`, and a
 pointer is what equality on the enclosing style compares. `Linear_Gradient`
-therefore returns a shared pointer: it scans a store of gradient values
-and allocates only for one it has not seen, so a style carrying a
-gradient equals its own copy and `Same_As_Applied` sees a source handed
+therefore returns a shared pointer: it looks the value up in a store of
+gradients and allocates only for one it has not seen, so a style carrying
+a gradient equals its own copy and `Same_As_Applied` sees a source handed
 its own configuration again as unchanged.
 
-The store is scanned rather than hashed. A sheet has a handful of
-gradients, and the angle and stop positions are floats, where equal
-values need not share their bits. Nothing writes through the pointer:
-the three `Render_Gradient_*` helpers take the value as `in`.
+The store is grouped by a digest of the angle and the live stops, like
+the value stores. The angle and stop positions are floats, where equal
+values need not share their bits, so the digest reads them through
+`Value_Hash.Num`, which takes equal floats to one key, and equality
+settles a bucket. The digest of a `Background_Image_Value` reads the
+whole gradient too. Past `Max_Gradients` a new gradient reads as `none`.
+Nothing writes through the pointer: the three `Render_Gradient_*`
+helpers take the value as `in`.
 
 Text a style value names — the `background-image` and
 `list-style-image` paths, the `list-style-type` marker and the

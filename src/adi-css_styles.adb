@@ -9,6 +9,7 @@ with Ada.Containers.Indefinite_Hashed_Maps;
 with Ada.Containers.Vectors;
 with Ada.Strings.Hash;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
+with Adi.Build_Profile;
 with Adi.Log;
 
 package body Adi.CSS_Styles is
@@ -232,13 +233,28 @@ package body Adi.CSS_Styles is
    --  copy: it interns twice, and a source handed its own configuration
    --  again restyles every widget bound to it.
    --
-   --  Scanned rather than hashed. A sheet has a handful of gradients,
-   --  and the angle and stop positions are floats, where equal values
-   --  need not share their bits.
+   --  The store is grouped by digest like a value store. The angle and
+   --  stop positions are floats, where equal values need not share their
+   --  bits, so the digest reads them through Value_Hash.Num, which takes
+   --  equal floats to one key, and equality settles a bucket.
    package Gradient_Vectors is new Ada.Containers.Vectors
      (Positive, Linear_Gradient_Ref);
+   package Gradient_Index_Vectors is new Ada.Containers.Vectors
+     (Positive, Positive);
 
-   Gradient_Store : Gradient_Vectors.Vector;
+   function Gradient_Key (H : Ada.Containers.Hash_Type)
+     return Ada.Containers.Hash_Type is (H);
+
+   package Gradient_Index_Maps is new Ada.Containers.Hashed_Maps
+     (Key_Type        => Ada.Containers.Hash_Type,
+      Element_Type    => Gradient_Index_Vectors.Vector,
+      Hash            => Gradient_Key,
+      Equivalent_Keys => Ada.Containers."=",
+      "="             => Gradient_Index_Vectors."=");
+
+   Gradient_Store          : Gradient_Vectors.Vector;
+   Gradient_Index          : Gradient_Index_Maps.Map;
+   Gradients_Full_Reported : Boolean := False;
 
    --  The stop array is a fixed sixteen slots of which Stop_Count are
    --  live, so two gradients that agree are the ones whose live stops
@@ -259,37 +275,100 @@ package body Adi.CSS_Styles is
       return True;
    end Same_Gradient;
 
-   function Shared_Gradient (V : Linear_Gradient_Value)
-     return Linear_Gradient_Ref is
+   --  Over what Same_Gradient compares, so equal gradients digest alike.
+   function Gradient_Digest
+     (H : Ada.Containers.Hash_Type; V : Linear_Gradient_Value)
+      return Ada.Containers.Hash_Type
+   is
+      use Value_Hash;
+      Result : Digest :=
+        Mix (Mix (H, Num (V.Angle)), Digest (V.Stop_Count));
    begin
-      for G of Gradient_Store loop
-         if Same_Gradient (G.all, V) then
-            return G;
-         end if;
+      for I in 1 .. V.Stop_Count loop
+         Result := Mix (Mix (Add (Result, V.Stops (I).Color),
+                             Num (V.Stops (I).Position)),
+                        Boolean'Pos (V.Stops (I).Has_Pos));
       end loop;
+      return Result;
+   end Gradient_Digest;
+
+   --  The held pointer equal to V; null when V is new and the store is
+   --  full.
+   function Shared_Gradient (V : Linear_Gradient_Value)
+     return Linear_Gradient_Ref
+   is
+      use Gradient_Index_Maps;
+      Key    : constant Ada.Containers.Hash_Type :=
+        Gradient_Digest (Value_Hash.Seed, V);
+      Bucket : constant Cursor := Gradient_Index.Find (Key);
+   begin
+      if Has_Element (Bucket) then
+         for I of Element (Bucket) loop
+            if Same_Gradient (Gradient_Store (I).all, V) then
+               return Gradient_Store (I);
+            end if;
+         end loop;
+      end if;
+
+      if Natural (Gradient_Store.Length) >= Max_Gradients then
+         if Adi.Build_Profile.Is_Development and then not Gradients_Full_Reported then
+            Gradients_Full_Reported := True;
+            Adi.Log.Warning
+              ("CSS gradient store holds" & Natural'Image (Max_Gradients)
+               & " gradients; a new one is dropped and reads as none");
+         end if;
+         return null;
+      end if;
 
       Gradient_Store.Append (new Linear_Gradient_Value'(V));
+      if Has_Element (Bucket) then
+         Gradient_Index.Reference (Bucket).Append (Gradient_Store.Last_Index);
+      else
+         declare
+            Fresh : Gradient_Index_Vectors.Vector;
+         begin
+            Fresh.Append (Gradient_Store.Last_Index);
+            Gradient_Index.Insert (Key, Fresh);
+         end;
+      end if;
       return Gradient_Store.Last_Element;
    end Shared_Gradient;
 
    function Interned_Gradients return Natural is
      (Natural (Gradient_Store.Length));
 
+   --  The values, the pointer vector's capacity and the index's buckets,
+   --  nodes and index vectors. Allocator headers are not in it.
    function Interned_Gradient_Bytes return Natural is
-     (Natural (Gradient_Store.Length)
-      * (Linear_Gradient_Value'Max_Size_In_Storage_Elements
-         + Linear_Gradient_Ref'Max_Size_In_Storage_Elements));
+      Link  : constant Natural := Standard'Address_Size / 8;
+      Bytes : Natural :=
+        Natural (Gradient_Store.Length)
+          * Linear_Gradient_Value'Max_Size_In_Storage_Elements
+        + Natural (Gradient_Store.Capacity) * Link
+        + Natural (Gradient_Index.Capacity) * Link;
+   begin
+      for Ids of Gradient_Index loop
+         Bytes := Bytes
+           + Ada.Containers.Hash_Type'Max_Size_In_Storage_Elements
+           + Gradient_Index_Vectors.Vector'Max_Size_In_Storage_Elements + Link
+           + Natural (Ids.Capacity) * Positive'Max_Size_In_Storage_Elements;
+      end loop;
+      return Bytes;
+   end Interned_Gradient_Bytes;
 
    function Linear_Gradient
      (Angle : Float; Stops : Gradient_Stop_Array; Count : Natural)
       return Background_Image_Value
    is
+      Shared : constant Linear_Gradient_Ref :=
+        Shared_Gradient ((Angle      => Angle,
+                          Stop_Count => Count,
+                          Stops      => Stops));
    begin
-      return (Kind     => Linear_Gradient_Image,
-              Gradient => Shared_Gradient
-                ((Angle      => Angle,
-                  Stop_Count => Count,
-                  Stops      => Stops)));
+      if Shared = null then
+         return No_Background_Image;
+      end if;
+      return (Kind => Linear_Gradient_Image, Gradient => Shared);
    end Linear_Gradient;
 
    -------------------------------------------------
@@ -1554,8 +1633,9 @@ package body Adi.CSS_Styles is
 
       --  A picture reaches the digest as its kind and whether it names a
       --  live image, the two things Image_Handle answers from outside
-      --  Adi.Image. A gradient reaches it through the value, which
-      --  Shared_Gradient has already made canonical.
+      --  Adi.Image. A gradient reaches it through the whole value, which
+      --  Shared_Gradient has already made canonical, so gradients that
+      --  share an angle and a stop count fall in different buckets.
       function Add (H : Digest; B : Background_Image_Value) return Digest is
         (case B.Kind is
             when No_Image      => Mix (H, 32),
@@ -1564,8 +1644,7 @@ package body Adi.CSS_Styles is
             when Url_Image     => Mix (Mix (H, 34), Digest (B.URI)),
             when Linear_Gradient_Image =>
               (if B.Gradient = null then Mix (H, 35)
-               else Mix (Mix (Mix (H, 36), Num (B.Gradient.Angle)),
-                         Digest (B.Gradient.Stop_Count))));
+               else Gradient_Digest (Mix (H, 36), B.Gradient.all)));
 
       function Add (H : Digest; F : Font_Family_Value) return Digest is
         (case F.Kind is

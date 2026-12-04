@@ -336,6 +336,76 @@ procedure Style_Interning_Test is
               "a gradient survives interning");
    end Test_Gradients_Are_Shared;
 
+   --  Two stops, red to a blue that varies with N, at Angle.
+   function Fade (Angle : Float; N : Natural) return Background_Image_Value is
+     (Linear_Gradient
+        (Angle,
+         [1      => Gradient_Stop_Auto (RGB (255, 0, 0)),
+          2      => Gradient_Stop_At (RGB (0, 0, N mod 256),
+                                      Float (N / 256) / 1000.0),
+          others => <>],
+         2));
+
+   --  The store finds a gradient by value: equal floats with other bits
+   --  share it, and a stop past Stop_Count is not part of it.
+   procedure Test_Gradient_Lookup is
+      Stops : Gradient_Stop_Array :=
+        [1      => Gradient_Stop_Auto (C (Black)),
+         2      => Gradient_Stop_Auto (C (White)),
+         others => <>];
+      Plus  : constant Background_Image_Value := Linear_Gradient (0.0, Stops, 2);
+      Minus : constant Background_Image_Value := Linear_Gradient (-0.0, Stops, 2);
+   begin
+      Section ("gradient lookup");
+      Stops (3) := Gradient_Stop_Auto (RGB (9, 9, 9));
+      Assert (Plus.Gradient = Minus.Gradient,
+              "0 and -0 degrees are one gradient");
+      Assert (Linear_Gradient (0.0, Stops, 2).Gradient = Plus.Gradient,
+              "a stop past the count leaves the gradient as it was");
+      Assert (Fade (90.0, 1).Gradient /= Fade (90.0, 2).Gradient
+                and then Fade (90.0, 1).Gradient = Fade (90.0, 1).Gradient,
+              "gradients differing in one stop are two");
+   end Test_Gradient_Lookup;
+
+   --  Run last: it fills the process's gradient store.
+   procedure Test_Gradient_Cap is
+      N    : Natural := 0;
+      Last : Background_Image_Value;
+   begin
+      Section ("Max_Gradients");
+      while Interned_Gradients < Max_Gradients loop
+         Last := Fade (45.0, N);
+         N := N + 1;
+      end loop;
+      Assert (Interned_Gradients = Max_Gradients
+                and then Last.Kind = Linear_Gradient_Image
+                and then Last.Gradient /= null,
+              "the gradient at the cap is held");
+      Assert (Fade (45.0, N).Kind = No_Image
+                and then Interned_Gradients = Max_Gradients,
+              "one past it reads as none and is not held");
+      Assert (Fade (45.0, N - 1).Gradient = Last.Gradient,
+              "a gradient already held is still found");
+      Assert (Interned_Gradient_Bytes
+                >= Max_Gradients
+                   * Linear_Gradient_Value'Max_Size_In_Storage_Elements,
+              "the byte figure counts at least each gradient's value");
+      declare
+         Sheet : Adi.CSS_Parser.Stylesheet;
+         OK    : Boolean := False;
+      begin
+         Adi.CSS_Parser.Load_String
+           (Sheet,
+            ".k { background-image: linear-gradient(10deg, red, rgb(1, 2, 3)) }",
+            OK);
+         Assert (OK and then Opt_Bg_Image.Resolve
+                   (Rules_Of (Definition (Adi.CSS_Parser.Styles_For_Class
+                      (Sheet, "k") (Main_Part).Style).Base)
+                      .Background_Image).Kind = No_Image,
+                 "a sheet naming a new gradient past the cap gets none");
+      end;
+   end Test_Gradient_Cap;
+
 begin
    Start_Suite ("Style Interning Test");
 
@@ -349,6 +419,8 @@ begin
    Test_Sheet_Without_Selectors;
    Test_Rules_Merge_Before_Interning;
    Test_Gradients_Are_Shared;
+   Test_Gradient_Lookup;
+   Test_Gradient_Cap;
 
    Finish;
 end Style_Interning_Test;

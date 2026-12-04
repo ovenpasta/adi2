@@ -32,5 +32,10 @@ td, th { padding: 1px; }
 th { font-weight: 700; text-align: center; }
 caption { text-align: center; }
 
+/* Form controls size their border box, as browsers' sheets have it. */
+button, select, meter, progress,
+input[type=button], input[type=submit], input[type=reset], input[type=search],
+input[type=checkbox], input[type=radio], input[type=color] { box-sizing: border-box; }
+
 /* The hidden attribute, as browsers have it. */
 [hidden] { display: none; }

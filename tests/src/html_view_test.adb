@@ -4427,6 +4427,85 @@ procedure Html_View_Test is
       New_Line;
    end Test_Kept_Measurements;
 
+   --  A measurement is kept for the context it was made in: what the
+   --  content's percentage heights are of is part of it.
+   procedure Test_Measurement_Contexts is
+      Q : constant Character := '"';
+
+      --  The first panel of background R, G, B in V's last layout.
+      function Panel
+        (V : Adi.Widget.Html_View.Html_View_Handle; R, G, B : Natural) return Adi.Core.Rectangle is
+      begin
+         for I in 1 .. Adi.Widget.Html_View.Testing.Document_Item_Count (V) loop
+            declare
+               It : constant Adi.Widget.Item := Adi.Widget.Html_View.Testing.Document_Item (V, I);
+            begin
+               if Adi.Widget."=" (It.Kind, Adi.Widget.Panel_Item)
+                 and then It.Has_Style_Override
+                 and then Adi.CSS_Styles."="
+                   (Ref (It.Style_Override).Background_Color, Adi.CSS_Styles.RGB (R, G, B))
+               then
+                  return It.Geometry;
+               end if;
+            end;
+         end loop;
+         return (0.0, 0.0, -1.0, -1.0);
+      end Panel;
+   begin
+      Put_Line ("Test: measurements and their contexts");
+
+      --  An image arriving in an absolutely positioned box's containing
+      --  block makes the box taller, and the percentage heights inside
+      --  it with it: the flex item there whose width follows its height
+      --  is measured again, not taken as measured under the old height.
+      declare
+         Page : constant String :=
+           "<style>body { margin: 0 }</style>"
+           & "<div style='position: relative; width: 400px'>"
+           & "<img src='late.svg' style='display: block'>"
+           & "<div style='position: absolute; top: 0; bottom: 0; left: 0; width: 300px; display: flex'>"
+           & "<div style='height: 100%; background: rgb(4, 5, 6)'>"
+           & "<svg viewBox='0 0 10 10' style='display: block; height: 100%'></svg></div></div>"
+           & "<div style='height: 40px'></div></div>";
+         V     : constant Adi.Widget.Html_View.Html_View_Handle := Adi.Widget.Html_View.Create_Handle;
+         Fresh : constant Adi.Widget.Html_View.Html_View_Handle := Adi.Widget.Html_View.Create_Handle;
+         Before, After, Expected : Adi.Core.Rectangle;
+      begin
+         Nested_Owner := Adi.Image.Load_SVG_From_String
+           ("<svg xmlns=" & Q & "http://www.w3.org/2000/svg" & Q
+            & " width=" & Q & "120" & Q & " height=" & Q & "90" & Q & ">"
+            & "<rect width=" & Q & "120" & Q & " height=" & Q & "90" & Q & "/></svg>");
+         Nested_Ready := False;
+         Adi.Widget.Set_Geometry (+V, (X => 0.0, Y => 0.0, Width => 600.0, Height => 800.0));
+         Adi.Widget.Html_View.Set_On_Load_Asset (V, Nested_Asset'Unrestricted_Access);
+         Adi.Widget.Html_View.Set_HTML (V, Page);
+         Adi.Widget.Build_Items (+V);
+         Before := Panel (V, 4, 5, 6);
+         Nested_Ready := True;
+         Adi.Widget.Html_View.Assets_Changed (V);
+         Adi.Widget.Build_Items (+V);
+         After := Panel (V, 4, 5, 6);
+         Adi.Widget.Set_Geometry (+Fresh, (X => 0.0, Y => 0.0, Width => 600.0, Height => 800.0));
+         Adi.Widget.Html_View.Set_On_Load_Asset (Fresh, Nested_Asset'Unrestricted_Access);
+         Adi.Widget.Html_View.Set_HTML (Fresh, Page);
+         Adi.Widget.Build_Items (+Fresh);
+         Expected := Panel (Fresh, 4, 5, 6);
+         Assert (Nearly_Equal (Before.Width, 40.0, 0.01) and then Nearly_Equal (Before.Height, 40.0, 0.01),
+                 "the item is as wide as the box is tall:" & Before.Width'Image & Before.Height'Image);
+         Assert (Nearly_Equal (Expected.Width, 130.0, 0.01)
+                 and then Nearly_Equal (Expected.Height, 130.0, 0.01),
+                 "with the image, the box is taller:" & Expected.Width'Image & Expected.Height'Image);
+         Assert (Adi.Core."=" (After, Expected),
+                 "the arrived image lays the item out as in a view that had it from the start:"
+                 & After.Width'Image & After.Height'Image);
+         Adi.Widget.Html_View.Set_On_Load_Asset (V, null);
+         Adi.Widget.Html_View.Set_On_Load_Asset (Fresh, null);
+         Adi.Image.Release (Nested_Owner);
+         Nested_Ready := False;
+      end;
+      New_Line;
+   end Test_Measurement_Contexts;
+
    procedure Test_Max_Width_Measures_Content is
       W : constant Adi.Widget.Html_View.Html_View_Handle :=
         Adi.Widget.Html_View.Create_Handle;
@@ -7840,6 +7919,7 @@ begin
    Test_Clear_Keeps_Applied_Styles;
    Test_Clipping_Aware_Link_Hit_Test;
    Test_Kept_Measurements;
+   Test_Measurement_Contexts;
    Test_Link_Click_Destroys_Own_View;
    Test_Link_Does_Not_Consume_Leading_Space;
    Test_Scroll_Content_Height_Stability;

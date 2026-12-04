@@ -664,13 +664,16 @@ private
 
    --  A measurement of an item: the node, how and at what width (in
    --  sixty-fourths of a pixel; zero for the width-free modes), what
-   --  its percentages are of, and, when the node is a table measured
-   --  passing over its captions or one of those captions, that table.
+   --  its percentages are of across and down (the definite height it
+   --  is measured in, -1 while that is auto), and, when the node is a
+   --  table measured passing over its captions or one of those
+   --  captions, that table.
    type Trial_Key is record
       Node        : Positive;
       Sizing      : Sizing_Mode;
       Width       : Interfaces.Integer_64;
       Base        : Interfaces.Integer_64;
+      Of_H        : Interfaces.Integer_64;
       Captionless : Natural;
    end record;
 
@@ -681,6 +684,7 @@ private
       elsif L.Sizing /= R.Sizing then L.Sizing < R.Sizing
       elsif L.Width /= R.Width then L.Width < R.Width
       elsif L.Base /= R.Base then L.Base < R.Base
+      elsif L.Of_H /= R.Of_H then L.Of_H < R.Of_H
       else L.Captionless < R.Captionless);
 
    package Source_Vectors is new Ada.Containers.Vectors

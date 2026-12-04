@@ -343,6 +343,7 @@ package body Adi.Widget.Html_View.Layout_Items is
          Sizing => Sizing,
          Width  => (if Sizing = Normal_Sizing then Sixty_Fourths (Width) else 0),
          Base   => Sixty_Fourths (Pct_Base),
+         Of_H   => (if C.Block_Def_H < 0.0 then -1 else Sixty_Fourths (C.Block_Def_H)),
          Captionless =>
            (if C.Captionless /= 0
               and then (N = C.Captionless

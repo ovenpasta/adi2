@@ -5,6 +5,7 @@ pragma Ada_2022;
 
 with Adi.CSS_Calc;
 with Adi.Widget.Html_View.Cascade;     use Adi.Widget.Html_View.Cascade;
+with Adi.Widget.Html_View.Lines;
 with Adi.Widget.Html_View.Markup;      use Adi.Widget.Html_View.Markup;
 with Adi.Widget.Html_View.Metrics;     use Adi.Widget.Html_View.Metrics;
 
@@ -185,6 +186,33 @@ package body Adi.Widget.Html_View.Layout_Boxes is
       then Local_Length_To_Px (C, S.Size, Of_Size, Local_Font_Size_Px (C, Style))
       else Pixel_Type'Last);
 
+   function Box_Insets
+     (C : Layout_Context; Style : Resolved_Style; Of_W : Pixel_Type) return Edge_Pixels
+   is
+      Pad : constant Edge_Pixels :=
+        (if Style.Border_Collapse = Collapse_Borders
+           and then Style.Display in Table | Inline_Table
+         then Zero_Edges
+         else Resolve_Box_Edges (C, Style.Padding, Style, Of_W));
+      Brd : constant Edge_Pixels := Lines.Border_Edges (C, Style);
+   begin
+      return (Top    => Pad.Top + Brd.Top,
+              Right  => Pad.Right + Brd.Right,
+              Bottom => Pad.Bottom + Brd.Bottom,
+              Left   => Pad.Left + Brd.Left);
+   end Box_Insets;
+
+   function Box_Px
+     (C          : Layout_Context;
+      S          : Size_Value; Of_Size : Pixel_Type; Style : Resolved_Style;
+      Insets     : Pixel_Type;
+      Border_Box : Boolean := False) return Pixel_Type
+   is
+      D : constant Pixel_Type := Declared_Px (C, S, Of_Size, Style);
+   begin
+      return (if D = Pixel_Type'Last then D else Box_Size (Style, D, Insets, Border_Box));
+   end Box_Px;
+
    function Block_Width (C : Layout_Context) return Pixel_Type is
      (Pixel_Type'Max (0.0, C.Flow.Block_Right - C.Flow.Block_Left));
 
@@ -284,15 +312,16 @@ package body Adi.Widget.Html_View.Layout_Boxes is
       Pct_Of : constant Pixel_Type := (if Normal then Of_W else 0.0);
       Auto_W : constant Pixel_Type :=
         Pixel_Type'Max (0.0, Avail - Margins.Left - Margins.Right);
-      Min_W  : constant Pixel_Type := Declared_Px (C, Style.Min_Width, Pct_Of, Style);
-      Decl_W : constant Pixel_Type := Declared_Px (C, Style.Width, Pct_Of, Style);
+      Min_W  : constant Pixel_Type := Box_Px (C, Style.Min_Width, Pct_Of, Style, Insets_W);
+      Decl_W : constant Pixel_Type := Box_Px (C, Style.Width, Pct_Of, Style, Insets_W);
+      Max_W  : constant Pixel_Type := Box_Px (C, Style.Max_Width, Pct_Of, Style, Insets_W);
    begin
       W := Decl_W;
       if W = Pixel_Type'Last then
          W := (if Fit_Max < 0.0 then Auto_W
                else Pixel_Type'Max (Fit_Min, Pixel_Type'Min (Fit_Max, Auto_W)));
       end if;
-      W := Pixel_Type'Min (W, Declared_Px (C, Style.Max_Width, Pct_Of, Style));
+      W := Pixel_Type'Min (W, Max_W);
       if Min_W /= Pixel_Type'Last then
          W := Pixel_Type'Max (W, Min_W);
       end if;
@@ -316,7 +345,6 @@ package body Adi.Widget.Html_View.Layout_Boxes is
          declare
             Floor : constant Pixel_Type :=
               Pixel_Type'Max (Insets_W, (if Min_W = Pixel_Type'Last then 0.0 else Min_W));
-            Max_W : constant Pixel_Type := Declared_Px (C, Style.Max_Width, Pct_Of, Style);
          begin
             Claim := (if Floor > 0.0 then Floor else -1.0);
             Cap := (if Max_W = Pixel_Type'Last then Max_W else Pixel_Type'Max (Floor, Max_W));
@@ -600,13 +628,13 @@ package body Adi.Widget.Html_View.Layout_Boxes is
    end Gap_Px;
 
    function Minimum_Px
-     (C : Layout_Context;
-      V : Size_Value; Of_Size : Pixel_Type; Style : Resolved_Style)
-      return Pixel_Type
+     (C      : Layout_Context;
+      V      : Size_Value; Of_Size : Pixel_Type; Style : Resolved_Style;
+      Insets : Pixel_Type) return Pixel_Type
    is
-      P : constant Pixel_Type := Declared_Px (C, V, Of_Size, Style);
+      P : constant Pixel_Type := Box_Px (C, V, Of_Size, Style, Insets);
    begin
-      return (if P = Pixel_Type'Last then 0.0 else P);
+      return (if P = Pixel_Type'Last then Insets else P);
    end Minimum_Px;
 
    function Across (M : Edge_Pixels) return Pixel_Type is (M.Left + M.Right);

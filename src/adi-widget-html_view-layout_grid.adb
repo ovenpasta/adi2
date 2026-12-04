@@ -137,11 +137,12 @@ package body Adi.Widget.Html_View.Layout_Grid is
             declare
                It     : Item_Measure renames Items (I);
                S      : Resolved_Style renames It.Style;
+               Edge_W : constant Pixel_Type := Across (It.Insets);
                Decl_W : constant Pixel_Type := Before_Cell (S.Width, It.Decl_W);
                Max_W  : constant Pixel_Type :=
                  Pixel_Type'Max
                    (It.Least_W,
-                    Before_Cell (S.Max_Width, Declared_Px (C, S.Max_Width, Pct_Base, S)));
+                    Before_Cell (S.Max_Width, Box_Px (C, S.Max_Width, Pct_Base, S, Edge_W)));
                Min_W  : constant Pixel_Type :=
                  Pixel_Type'Max
                    (It.Least_W,
@@ -152,7 +153,7 @@ package body Adi.Widget.Html_View.Layout_Grid is
                                               and then not Is_Pct (S.Min_Width),
                           Declared_Size    => Decl_W,
                           Overflow         => S.Overflow_X,
-                          Demand           => Minimum_Px (C, S.Min_Width, 0.0, S),
+                          Demand           => Minimum_Px (C, S.Min_Width, 0.0, S, Edge_W),
                           Content_Min      => It.Min_C)));
                Pref_W : constant Pixel_Type :=
                  Pixel_Type'Max
@@ -174,7 +175,7 @@ package body Adi.Widget.Html_View.Layout_Grid is
                --  and max-width (CSS Sizing 3, 5.1).
                Content_W : constant Pixel_Type :=
                  Pixel_Type'Max
-                   (Pixel_Type'Max (It.Least_W, Minimum_Px (C, S.Min_Width, 0.0, S)),
+                   (Pixel_Type'Max (It.Least_W, Minimum_Px (C, S.Min_Width, 0.0, S, Edge_W)),
                     Pixel_Type'Min
                       (Max_W, (if Decl_W /= Pixel_Type'Last then Decl_W else It.Min_C)));
             begin
@@ -184,7 +185,8 @@ package body Adi.Widget.Html_View.Layout_Grid is
                                 (if It.Decl_H /= Pixel_Type'Last
                                  then It.Decl_H + Down (It.Margin) else 0.0)),
                   Minimum   => (Floor_W + Across (It.Margin),
-                                Minimum_Px (C, S.Min_Height, Of_H, S) + Down (It.Margin)));
+                                Minimum_Px (C, S.Min_Height, Of_H, S, Down (It.Insets))
+                                + Down (It.Margin)));
                Kids (I).Min_Content_Width := Content_W + Across (It.Margin);
                Kids (I).Grid_Row := Natural'Min (Kids (I).Grid_Row, Max_Grid_Row_Line);
                Kids (I).Grid_Row_Span := Natural'Min (Kids (I).Grid_Row_Span, Max_Grid_Row_Line);
@@ -234,15 +236,17 @@ package body Adi.Widget.Html_View.Layout_Grid is
    procedure Size_Grid_Box
      (C : Layout_Context; G : in out Grid_State; It : Item_Measure; I : Positive)
    is
-      S    : Resolved_Style renames It.Style;
-      Cell : constant Pixel_Type := G.Kids_H.Data (I).Computed_Width;
+      S      : Resolved_Style renames It.Style;
+      Cell   : constant Pixel_Type := G.Kids_H.Data (I).Computed_Width;
+      Edge_W : constant Pixel_Type := Across (It.Insets);
+      Decl_W : constant Pixel_Type := Box_Px (C, S.Width, Cell, S, Edge_W);
    begin
       G.Box_W_H.Data (I) := Pixel_Type'Max
-        (Pixel_Type'Max (It.Least_W, Minimum_Px (C, S.Min_Width, Cell, S)),
+        (Pixel_Type'Max (It.Least_W, Minimum_Px (C, S.Min_Width, Cell, S, Edge_W)),
          Pixel_Type'Min
-           (Declared_Px (C, S.Max_Width, Cell, S),
-            (if Declared_Px (C, S.Width, Cell, S) /= Pixel_Type'Last
-             then Declared_Px (C, S.Width, Cell, S)
+           (Box_Px (C, S.Max_Width, Cell, S, Edge_W),
+            (if Decl_W /= Pixel_Type'Last
+             then Decl_W
              else Pixel_Type'Max (0.0, Cell - Across (It.Margin)))));
    end Size_Grid_Box;
 
@@ -276,9 +280,9 @@ package body Adi.Widget.Html_View.Layout_Grid is
                   Height =>
                     (if It.Decl_H /= Pixel_Type'Last then It.Decl_H
                      else Pixel_Type'Max
-                            (Minimum_Px (C, S.Min_Height, Of_H, S),
+                            (Minimum_Px (C, S.Min_Height, Of_H, S, Down (It.Insets)),
                              Pixel_Type'Min
-                               (Declared_Px (C, S.Max_Height, Of_H, S),
+                               (Box_Px (C, S.Max_Height, Of_H, S, Down (It.Insets)),
                                 Pixel_Type'Max (0.0, Cells (I).Height - Down (M))))));
                G.Bottom_Edge := Pixel_Type'Max
                  (G.Bottom_Edge, Cells (I).Y + Cells (I).Height);

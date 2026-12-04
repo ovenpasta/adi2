@@ -665,8 +665,12 @@ private package Adi.Widget.Html_View.Layout_Types is
       --  What the item's own flow places it by: an atomic item places
       --  nothing, and hr keeps its margins in its own flow.
       Flow_Margin : Edge_Pixels := Zero_Edges;
+      --  Its padding and border (Layout_Boxes.Box_Insets): what a
+      --  content-box size leaves out, and the least its border box is.
+      Insets      : Edge_Pixels := Zero_Edges;
       Min_C       : Pixel_Type := 0.0;
       Max_C       : Pixel_Type := 0.0;
+      --  Its declared border-box sizes.
       Decl_W      : Pixel_Type := Pixel_Type'Last;
       Decl_H      : Pixel_Type := Pixel_Type'Last;
       --  The narrowest it can be whatever its sizes say: a table's

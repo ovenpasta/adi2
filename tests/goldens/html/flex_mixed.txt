@@ -14,18 +14,18 @@
 13: TEXT_ITEM TEXT_PART z=1 [236.00,0.00 35.00x24.00] override wrap=FALSE off=0.00,0.00 text="bold"
 14: TEXT_ITEM TEXT_PART z=1 [281.00,0.00 39.00x24.00] override wrap=FALSE off=0.00,0.00 text="after."
 15: PANEL_ITEM ANY_PART z=0 [0.00,28.00 640.00x36.00] override
-16: PANEL_ITEM ANY_PART z=0 [0.00,28.00 140.00x36.00] override
+16: PANEL_ITEM ANY_PART z=0 [0.00,28.00 152.00x36.00] override
 17: TEXT_ITEM TEXT_PART z=1 [6.00,34.00 35.00x24.00] override wrap=FALSE off=0.00,0.00 text="Card"
 18: TEXT_ITEM TEXT_PART z=1 [41.00,34.00 32.00x24.00] override wrap=FALSE off=0.00,0.00 text=" one"
-19: PANEL_ITEM ANY_PART z=0 [150.00,28.00 140.00x36.00] override
-20: TEXT_ITEM TEXT_PART z=1 [156.00,34.00 35.00x24.00] override wrap=FALSE off=0.00,0.00 text="Card"
-21: TEXT_ITEM TEXT_PART z=1 [191.00,34.00 31.00x24.00] override wrap=FALSE off=0.00,0.00 text=" two"
-22: PANEL_ITEM ANY_PART z=0 [300.00,28.00 140.00x36.00] override
-23: TEXT_ITEM TEXT_PART z=1 [306.00,34.00 35.00x24.00] override wrap=FALSE off=0.00,0.00 text="Card"
-24: TEXT_ITEM TEXT_PART z=1 [341.00,34.00 44.00x24.00] override wrap=FALSE off=0.00,0.00 text=" three"
-25: PANEL_ITEM ANY_PART z=0 [450.00,28.00 140.00x36.00] override
-26: TEXT_ITEM TEXT_PART z=1 [456.00,34.00 35.00x24.00] override wrap=FALSE off=0.00,0.00 text="Card"
-27: TEXT_ITEM TEXT_PART z=1 [491.00,34.00 35.00x24.00] override wrap=FALSE off=0.00,0.00 text=" four"
+19: PANEL_ITEM ANY_PART z=0 [162.00,28.00 152.00x36.00] override
+20: TEXT_ITEM TEXT_PART z=1 [168.00,34.00 35.00x24.00] override wrap=FALSE off=0.00,0.00 text="Card"
+21: TEXT_ITEM TEXT_PART z=1 [203.00,34.00 31.00x24.00] override wrap=FALSE off=0.00,0.00 text=" two"
+22: PANEL_ITEM ANY_PART z=0 [324.00,28.00 152.00x36.00] override
+23: TEXT_ITEM TEXT_PART z=1 [330.00,34.00 35.00x24.00] override wrap=FALSE off=0.00,0.00 text="Card"
+24: TEXT_ITEM TEXT_PART z=1 [365.00,34.00 44.00x24.00] override wrap=FALSE off=0.00,0.00 text=" three"
+25: PANEL_ITEM ANY_PART z=0 [486.00,28.00 152.00x36.00] override
+26: TEXT_ITEM TEXT_PART z=1 [492.00,34.00 35.00x24.00] override wrap=FALSE off=0.00,0.00 text="Card"
+27: TEXT_ITEM TEXT_PART z=1 [527.00,34.00 35.00x24.00] override wrap=FALSE off=0.00,0.00 text=" four"
 28: PANEL_ITEM ANY_PART z=0 [0.00,64.00 640.00x28.00] override
 29: PANEL_ITEM ANY_PART z=0 [0.00,64.00 60.00x28.00] override
 30: TEXT_ITEM TEXT_PART z=1 [6.00,66.00 48.00x24.00] override wrap=FALSE off=0.00,0.00 text="Visible"
@@ -129,18 +129,18 @@ link@53 [37.00,166.00 37.00x24.00] -> #a
 13: TEXT_ITEM TEXT_PART z=1 [236.00,0.00 35.00x24.00] override wrap=FALSE off=0.00,0.00 text="bold"
 14: TEXT_ITEM TEXT_PART z=1 [281.00,0.00 39.00x24.00] override wrap=FALSE off=0.00,0.00 text="after."
 15: PANEL_ITEM ANY_PART z=0 [0.00,28.00 320.00x82.00] override
-16: PANEL_ITEM ANY_PART z=0 [0.00,28.00 140.00x36.00] override
+16: PANEL_ITEM ANY_PART z=0 [0.00,28.00 152.00x36.00] override
 17: TEXT_ITEM TEXT_PART z=1 [6.00,34.00 35.00x24.00] override wrap=FALSE off=0.00,0.00 text="Card"
 18: TEXT_ITEM TEXT_PART z=1 [41.00,34.00 32.00x24.00] override wrap=FALSE off=0.00,0.00 text=" one"
-19: PANEL_ITEM ANY_PART z=0 [150.00,28.00 140.00x36.00] override
-20: TEXT_ITEM TEXT_PART z=1 [156.00,34.00 35.00x24.00] override wrap=FALSE off=0.00,0.00 text="Card"
-21: TEXT_ITEM TEXT_PART z=1 [191.00,34.00 31.00x24.00] override wrap=FALSE off=0.00,0.00 text=" two"
-22: PANEL_ITEM ANY_PART z=0 [0.00,74.00 140.00x36.00] override
+19: PANEL_ITEM ANY_PART z=0 [162.00,28.00 152.00x36.00] override
+20: TEXT_ITEM TEXT_PART z=1 [168.00,34.00 35.00x24.00] override wrap=FALSE off=0.00,0.00 text="Card"
+21: TEXT_ITEM TEXT_PART z=1 [203.00,34.00 31.00x24.00] override wrap=FALSE off=0.00,0.00 text=" two"
+22: PANEL_ITEM ANY_PART z=0 [0.00,74.00 152.00x36.00] override
 23: TEXT_ITEM TEXT_PART z=1 [6.00,80.00 35.00x24.00] override wrap=FALSE off=0.00,0.00 text="Card"
 24: TEXT_ITEM TEXT_PART z=1 [41.00,80.00 44.00x24.00] override wrap=FALSE off=0.00,0.00 text=" three"
-25: PANEL_ITEM ANY_PART z=0 [150.00,74.00 140.00x36.00] override
-26: TEXT_ITEM TEXT_PART z=1 [156.00,80.00 35.00x24.00] override wrap=FALSE off=0.00,0.00 text="Card"
-27: TEXT_ITEM TEXT_PART z=1 [191.00,80.00 35.00x24.00] override wrap=FALSE off=0.00,0.00 text=" four"
+25: PANEL_ITEM ANY_PART z=0 [162.00,74.00 152.00x36.00] override
+26: TEXT_ITEM TEXT_PART z=1 [168.00,80.00 35.00x24.00] override wrap=FALSE off=0.00,0.00 text="Card"
+27: TEXT_ITEM TEXT_PART z=1 [203.00,80.00 35.00x24.00] override wrap=FALSE off=0.00,0.00 text=" four"
 28: PANEL_ITEM ANY_PART z=0 [0.00,110.00 320.00x28.00] override
 29: PANEL_ITEM ANY_PART z=0 [0.00,110.00 60.00x28.00] override
 30: TEXT_ITEM TEXT_PART z=1 [6.00,112.00 48.00x24.00] override wrap=FALSE off=0.00,0.00 text="Visible"
@@ -244,18 +244,18 @@ link@53 [37.00,212.00 37.00x24.00] -> #a
 13: TEXT_ITEM TEXT_PART z=1 [474.00,0.00 70.00x48.00] override wrap=FALSE off=0.00,0.00 text="bold"
 14: TEXT_ITEM TEXT_PART z=1 [564.00,0.00 79.00x48.00] override wrap=FALSE off=0.00,0.00 text="after."
 15: PANEL_ITEM ANY_PART z=0 [0.00,56.00 1280.00x72.00] override
-16: PANEL_ITEM ANY_PART z=0 [0.00,56.00 280.00x72.00] override
+16: PANEL_ITEM ANY_PART z=0 [0.00,56.00 304.00x72.00] override
 17: TEXT_ITEM TEXT_PART z=1 [12.00,68.00 70.00x48.00] override wrap=FALSE off=0.00,0.00 text="Card"
 18: TEXT_ITEM TEXT_PART z=1 [82.00,68.00 65.00x48.00] override wrap=FALSE off=0.00,0.00 text=" one"
-19: PANEL_ITEM ANY_PART z=0 [300.00,56.00 280.00x72.00] override
-20: TEXT_ITEM TEXT_PART z=1 [312.00,68.00 70.00x48.00] override wrap=FALSE off=0.00,0.00 text="Card"
-21: TEXT_ITEM TEXT_PART z=1 [382.00,68.00 63.00x48.00] override wrap=FALSE off=0.00,0.00 text=" two"
-22: PANEL_ITEM ANY_PART z=0 [600.00,56.00 280.00x72.00] override
-23: TEXT_ITEM TEXT_PART z=1 [612.00,68.00 70.00x48.00] override wrap=FALSE off=0.00,0.00 text="Card"
-24: TEXT_ITEM TEXT_PART z=1 [682.00,68.00 88.00x48.00] override wrap=FALSE off=0.00,0.00 text=" three"
-25: PANEL_ITEM ANY_PART z=0 [900.00,56.00 280.00x72.00] override
-26: TEXT_ITEM TEXT_PART z=1 [912.00,68.00 70.00x48.00] override wrap=FALSE off=0.00,0.00 text="Card"
-27: TEXT_ITEM TEXT_PART z=1 [982.00,68.00 71.00x48.00] override wrap=FALSE off=0.00,0.00 text=" four"
+19: PANEL_ITEM ANY_PART z=0 [324.00,56.00 304.00x72.00] override
+20: TEXT_ITEM TEXT_PART z=1 [336.00,68.00 70.00x48.00] override wrap=FALSE off=0.00,0.00 text="Card"
+21: TEXT_ITEM TEXT_PART z=1 [406.00,68.00 63.00x48.00] override wrap=FALSE off=0.00,0.00 text=" two"
+22: PANEL_ITEM ANY_PART z=0 [648.00,56.00 304.00x72.00] override
+23: TEXT_ITEM TEXT_PART z=1 [660.00,68.00 70.00x48.00] override wrap=FALSE off=0.00,0.00 text="Card"
+24: TEXT_ITEM TEXT_PART z=1 [730.00,68.00 88.00x48.00] override wrap=FALSE off=0.00,0.00 text=" three"
+25: PANEL_ITEM ANY_PART z=0 [972.00,56.00 304.00x72.00] override
+26: TEXT_ITEM TEXT_PART z=1 [984.00,68.00 70.00x48.00] override wrap=FALSE off=0.00,0.00 text="Card"
+27: TEXT_ITEM TEXT_PART z=1 [1054.00,68.00 71.00x48.00] override wrap=FALSE off=0.00,0.00 text=" four"
 28: PANEL_ITEM ANY_PART z=0 [0.00,128.00 1280.00x56.00] override
 29: PANEL_ITEM ANY_PART z=0 [0.00,128.00 120.00x56.00] override
 30: TEXT_ITEM TEXT_PART z=1 [12.00,132.00 96.00x48.00] override wrap=FALSE off=0.00,0.00 text="Visible"

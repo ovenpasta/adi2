@@ -1,7 +1,7 @@
 == width 640
 1: PANEL_ITEM MAIN_PART z=0 [0.00,0.00 640.00x2000.00]
-2: PANEL_ITEM ANY_PART z=0 [0.00,0.00 640.00x484.00] override
-3: PANEL_ITEM ANY_PART z=0 [0.00,6.00 640.00x472.00] override
+2: PANEL_ITEM ANY_PART z=0 [0.00,0.00 640.00x460.00] override
+3: PANEL_ITEM ANY_PART z=0 [0.00,6.00 640.00x448.00] override
 4: PANEL_ITEM ANY_PART z=0 [0.00,6.00 640.00x52.00] override
 5: PANEL_ITEM ANY_PART z=0 [0.00,6.00 336.28x52.00] override
 6: PANEL_ITEM ANY_PART z=0 [0.00,6.00 78.07x52.00] override
@@ -70,37 +70,37 @@
 69: TEXT_ITEM TEXT_PART z=1 [100.00,234.00 19.00x24.00] override wrap=FALSE off=0.00,0.00 text="on"
 70: TEXT_ITEM TEXT_PART z=1 [119.00,234.00 13.00x24.00] override wrap=FALSE off=0.00,0.00 text=" a"
 71: TEXT_ITEM TEXT_PART z=1 [132.00,234.00 31.00x24.00] override wrap=FALSE off=0.00,0.00 text=" line"
-72: PANEL_ITEM ANY_PART z=0 [0.00,272.00 640.00x124.00] override
-73: PANEL_ITEM ANY_PART z=0 [0.00,272.00 104.00x124.00] override
+72: PANEL_ITEM ANY_PART z=0 [0.00,272.00 640.00x100.00] override
+73: PANEL_ITEM ANY_PART z=0 [0.00,272.00 116.00x100.00] override
 74: TEXT_ITEM TEXT_PART z=1 [6.00,274.00 31.00x24.00] override wrap=FALSE off=0.00,0.00 text="Half"
 75: TEXT_ITEM TEXT_PART z=1 [37.00,274.00 21.00x24.00] override wrap=FALSE off=0.00,0.00 text=" its"
 76: TEXT_ITEM TEXT_PART z=1 [58.00,274.00 28.00x24.00] override wrap=FALSE off=0.00,0.00 text=" cell"
-77: PANEL_ITEM ANY_PART z=0 [216.00,272.00 60.00x124.00] override
+77: PANEL_ITEM ANY_PART z=0 [216.00,272.00 72.00x100.00] override
 78: TEXT_ITEM TEXT_PART z=1 [222.00,274.00 32.00x24.00] override wrap=FALSE off=0.00,0.00 text="Max"
-79: TEXT_ITEM TEXT_PART z=1 [222.00,298.00 18.00x24.00] override wrap=FALSE off=0.00,0.00 text="60"
-80: TEXT_ITEM TEXT_PART z=1 [222.00,322.00 35.00x24.00] override wrap=FALSE off=0.00,0.00 text="wide"
-81: TEXT_ITEM TEXT_PART z=1 [222.00,346.00 70.00x24.00] override wrap=FALSE off=0.00,0.00 text="wrapping"
-82: TEXT_ITEM TEXT_PART z=1 [222.00,370.00 29.00x24.00] override wrap=FALSE off=0.00,0.00 text="text"
-83: PANEL_ITEM ANY_PART z=0 [432.00,272.00 208.00x124.00] override
+79: TEXT_ITEM TEXT_PART z=1 [254.00,274.00 22.00x24.00] override wrap=FALSE off=0.00,0.00 text=" 60"
+80: TEXT_ITEM TEXT_PART z=1 [222.00,298.00 35.00x24.00] override wrap=FALSE off=0.00,0.00 text="wide"
+81: TEXT_ITEM TEXT_PART z=1 [222.00,322.00 70.00x24.00] override wrap=FALSE off=0.00,0.00 text="wrapping"
+82: TEXT_ITEM TEXT_PART z=1 [222.00,346.00 29.00x24.00] override wrap=FALSE off=0.00,0.00 text="text"
+83: PANEL_ITEM ANY_PART z=0 [432.00,272.00 208.00x100.00] override
 84: TEXT_ITEM TEXT_PART z=1 [438.00,274.00 28.00x24.00] override wrap=FALSE off=0.00,0.00 text="Min"
 85: TEXT_ITEM TEXT_PART z=1 [466.00,274.00 31.00x24.00] override wrap=FALSE off=0.00,0.00 text=" 150"
-86: PANEL_ITEM ANY_PART z=0 [0.00,402.00 640.00x76.00] override
-87: PANEL_ITEM ANY_PART z=0 [0.00,402.00 40.00x76.00] override
-88: TEXT_ITEM TEXT_PART z=1 [6.00,404.00 57.00x24.00] override wrap=FALSE off=0.00,0.00 text="Capped"
-89: TEXT_ITEM TEXT_PART z=1 [6.00,428.00 34.00x24.00] override wrap=FALSE off=0.00,0.00 text="auto"
-90: TEXT_ITEM TEXT_PART z=1 [6.00,452.00 55.00x24.00] override wrap=FALSE off=0.00,0.00 text="column"
-91: PANEL_ITEM ANY_PART z=0 [48.00,402.00 592.00x20.00] override
-92: TEXT_ITEM TEXT_PART z=1 [54.00,404.00 32.00x24.00] override wrap=FALSE off=0.00,0.00 text="Max"
-93: TEXT_ITEM TEXT_PART z=1 [86.00,404.00 51.00x24.00] override wrap=FALSE off=0.00,0.00 text=" height"
-94: TEXT_ITEM TEXT_PART z=1 [137.00,404.00 18.00x24.00] override wrap=FALSE off=0.00,0.00 text=" in"
-95: TEXT_ITEM TEXT_PART z=1 [155.00,404.00 13.00x24.00] override wrap=FALSE off=0.00,0.00 text=" a"
-96: TEXT_ITEM TEXT_PART z=1 [168.00,404.00 26.00x24.00] override wrap=FALSE off=0.00,0.00 text=" tall"
-97: TEXT_ITEM TEXT_PART z=1 [194.00,404.00 33.00x24.00] override wrap=FALSE off=0.00,0.00 text=" row"
-doc: 640.00x484.00 scroll_h=2000.00
+86: PANEL_ITEM ANY_PART z=0 [0.00,378.00 640.00x76.00] override
+87: PANEL_ITEM ANY_PART z=0 [0.00,378.00 52.00x76.00] override
+88: TEXT_ITEM TEXT_PART z=1 [6.00,380.00 57.00x24.00] override wrap=FALSE off=0.00,0.00 text="Capped"
+89: TEXT_ITEM TEXT_PART z=1 [6.00,404.00 34.00x24.00] override wrap=FALSE off=0.00,0.00 text="auto"
+90: TEXT_ITEM TEXT_PART z=1 [6.00,428.00 55.00x24.00] override wrap=FALSE off=0.00,0.00 text="column"
+91: PANEL_ITEM ANY_PART z=0 [60.00,378.00 580.00x24.00] override
+92: TEXT_ITEM TEXT_PART z=1 [66.00,380.00 32.00x24.00] override wrap=FALSE off=0.00,0.00 text="Max"
+93: TEXT_ITEM TEXT_PART z=1 [98.00,380.00 51.00x24.00] override wrap=FALSE off=0.00,0.00 text=" height"
+94: TEXT_ITEM TEXT_PART z=1 [149.00,380.00 18.00x24.00] override wrap=FALSE off=0.00,0.00 text=" in"
+95: TEXT_ITEM TEXT_PART z=1 [167.00,380.00 13.00x24.00] override wrap=FALSE off=0.00,0.00 text=" a"
+96: TEXT_ITEM TEXT_PART z=1 [180.00,380.00 26.00x24.00] override wrap=FALSE off=0.00,0.00 text=" tall"
+97: TEXT_ITEM TEXT_PART z=1 [206.00,380.00 33.00x24.00] override wrap=FALSE off=0.00,0.00 text=" row"
+doc: 640.00x460.00 scroll_h=2000.00
 == width 320
 1: PANEL_ITEM MAIN_PART z=0 [0.00,0.00 320.00x2000.00]
-2: PANEL_ITEM ANY_PART z=0 [0.00,0.00 320.00x580.00] override
-3: PANEL_ITEM ANY_PART z=0 [0.00,6.00 320.00x568.00] override
+2: PANEL_ITEM ANY_PART z=0 [0.00,0.00 320.00x556.00] override
+3: PANEL_ITEM ANY_PART z=0 [0.00,6.00 320.00x544.00] override
 4: PANEL_ITEM ANY_PART z=0 [0.00,6.00 320.00x100.00] override
 5: PANEL_ITEM ANY_PART z=0 [0.00,6.00 212.00x100.00] override
 6: PANEL_ITEM ANY_PART z=0 [0.00,6.00 47.00x52.00] override
@@ -169,37 +169,37 @@ doc: 640.00x484.00 scroll_h=2000.00
 69: TEXT_ITEM TEXT_PART z=1 [100.00,330.00 19.00x24.00] override wrap=FALSE off=0.00,0.00 text="on"
 70: TEXT_ITEM TEXT_PART z=1 [119.00,330.00 13.00x24.00] override wrap=FALSE off=0.00,0.00 text=" a"
 71: TEXT_ITEM TEXT_PART z=1 [132.00,330.00 31.00x24.00] override wrap=FALSE off=0.00,0.00 text=" line"
-72: PANEL_ITEM ANY_PART z=0 [0.00,368.00 320.00x124.00] override
-73: PANEL_ITEM ANY_PART z=0 [0.00,368.00 38.50x124.00] override
+72: PANEL_ITEM ANY_PART z=0 [0.00,368.00 320.00x100.00] override
+73: PANEL_ITEM ANY_PART z=0 [0.00,368.00 47.00x100.00] override
 74: TEXT_ITEM TEXT_PART z=1 [6.00,370.00 31.00x24.00] override wrap=FALSE off=0.00,0.00 text="Half"
 75: TEXT_ITEM TEXT_PART z=1 [6.00,394.00 17.00x24.00] override wrap=FALSE off=0.00,0.00 text="its"
 76: TEXT_ITEM TEXT_PART z=1 [6.00,418.00 24.00x24.00] override wrap=FALSE off=0.00,0.00 text="cell"
-77: PANEL_ITEM ANY_PART z=0 [85.00,368.00 60.00x124.00] override
-78: TEXT_ITEM TEXT_PART z=1 [91.00,370.00 32.00x24.00] override wrap=FALSE off=0.00,0.00 text="Max"
-79: TEXT_ITEM TEXT_PART z=1 [91.00,394.00 18.00x24.00] override wrap=FALSE off=0.00,0.00 text="60"
-80: TEXT_ITEM TEXT_PART z=1 [91.00,418.00 35.00x24.00] override wrap=FALSE off=0.00,0.00 text="wide"
-81: TEXT_ITEM TEXT_PART z=1 [91.00,442.00 70.00x24.00] override wrap=FALSE off=0.00,0.00 text="wrapping"
-82: TEXT_ITEM TEXT_PART z=1 [91.00,466.00 29.00x24.00] override wrap=FALSE off=0.00,0.00 text="text"
-83: PANEL_ITEM ANY_PART z=0 [170.00,368.00 150.00x124.00] override
-84: TEXT_ITEM TEXT_PART z=1 [176.00,370.00 28.00x24.00] override wrap=FALSE off=0.00,0.00 text="Min"
-85: TEXT_ITEM TEXT_PART z=1 [204.00,370.00 31.00x24.00] override wrap=FALSE off=0.00,0.00 text=" 150"
-86: PANEL_ITEM ANY_PART z=0 [0.00,498.00 320.00x76.00] override
-87: PANEL_ITEM ANY_PART z=0 [0.00,498.00 40.00x76.00] override
-88: TEXT_ITEM TEXT_PART z=1 [6.00,500.00 57.00x24.00] override wrap=FALSE off=0.00,0.00 text="Capped"
-89: TEXT_ITEM TEXT_PART z=1 [6.00,524.00 34.00x24.00] override wrap=FALSE off=0.00,0.00 text="auto"
-90: TEXT_ITEM TEXT_PART z=1 [6.00,548.00 55.00x24.00] override wrap=FALSE off=0.00,0.00 text="column"
-91: PANEL_ITEM ANY_PART z=0 [48.00,498.00 272.00x20.00] override
-92: TEXT_ITEM TEXT_PART z=1 [54.00,500.00 32.00x24.00] override wrap=FALSE off=0.00,0.00 text="Max"
-93: TEXT_ITEM TEXT_PART z=1 [86.00,500.00 51.00x24.00] override wrap=FALSE off=0.00,0.00 text=" height"
-94: TEXT_ITEM TEXT_PART z=1 [137.00,500.00 18.00x24.00] override wrap=FALSE off=0.00,0.00 text=" in"
-95: TEXT_ITEM TEXT_PART z=1 [155.00,500.00 13.00x24.00] override wrap=FALSE off=0.00,0.00 text=" a"
-96: TEXT_ITEM TEXT_PART z=1 [168.00,500.00 26.00x24.00] override wrap=FALSE off=0.00,0.00 text=" tall"
-97: TEXT_ITEM TEXT_PART z=1 [194.00,500.00 33.00x24.00] override wrap=FALSE off=0.00,0.00 text=" row"
-doc: 320.00x580.00 scroll_h=2000.00
+77: PANEL_ITEM ANY_PART z=0 [78.00,368.00 72.00x100.00] override
+78: TEXT_ITEM TEXT_PART z=1 [84.00,370.00 32.00x24.00] override wrap=FALSE off=0.00,0.00 text="Max"
+79: TEXT_ITEM TEXT_PART z=1 [116.00,370.00 22.00x24.00] override wrap=FALSE off=0.00,0.00 text=" 60"
+80: TEXT_ITEM TEXT_PART z=1 [84.00,394.00 35.00x24.00] override wrap=FALSE off=0.00,0.00 text="wide"
+81: TEXT_ITEM TEXT_PART z=1 [84.00,418.00 70.00x24.00] override wrap=FALSE off=0.00,0.00 text="wrapping"
+82: TEXT_ITEM TEXT_PART z=1 [84.00,442.00 29.00x24.00] override wrap=FALSE off=0.00,0.00 text="text"
+83: PANEL_ITEM ANY_PART z=0 [158.00,368.00 162.00x100.00] override
+84: TEXT_ITEM TEXT_PART z=1 [164.00,370.00 28.00x24.00] override wrap=FALSE off=0.00,0.00 text="Min"
+85: TEXT_ITEM TEXT_PART z=1 [192.00,370.00 31.00x24.00] override wrap=FALSE off=0.00,0.00 text=" 150"
+86: PANEL_ITEM ANY_PART z=0 [0.00,474.00 320.00x76.00] override
+87: PANEL_ITEM ANY_PART z=0 [0.00,474.00 52.00x76.00] override
+88: TEXT_ITEM TEXT_PART z=1 [6.00,476.00 57.00x24.00] override wrap=FALSE off=0.00,0.00 text="Capped"
+89: TEXT_ITEM TEXT_PART z=1 [6.00,500.00 34.00x24.00] override wrap=FALSE off=0.00,0.00 text="auto"
+90: TEXT_ITEM TEXT_PART z=1 [6.00,524.00 55.00x24.00] override wrap=FALSE off=0.00,0.00 text="column"
+91: PANEL_ITEM ANY_PART z=0 [60.00,474.00 260.00x24.00] override
+92: TEXT_ITEM TEXT_PART z=1 [66.00,476.00 32.00x24.00] override wrap=FALSE off=0.00,0.00 text="Max"
+93: TEXT_ITEM TEXT_PART z=1 [98.00,476.00 51.00x24.00] override wrap=FALSE off=0.00,0.00 text=" height"
+94: TEXT_ITEM TEXT_PART z=1 [149.00,476.00 18.00x24.00] override wrap=FALSE off=0.00,0.00 text=" in"
+95: TEXT_ITEM TEXT_PART z=1 [167.00,476.00 13.00x24.00] override wrap=FALSE off=0.00,0.00 text=" a"
+96: TEXT_ITEM TEXT_PART z=1 [180.00,476.00 26.00x24.00] override wrap=FALSE off=0.00,0.00 text=" tall"
+97: TEXT_ITEM TEXT_PART z=1 [206.00,476.00 33.00x24.00] override wrap=FALSE off=0.00,0.00 text=" row"
+doc: 320.00x556.00 scroll_h=2000.00
 == width 1280 scale 2
 1: PANEL_ITEM MAIN_PART z=0 [0.00,0.00 1280.00x4000.00]
-2: PANEL_ITEM ANY_PART z=0 [0.00,0.00 1280.00x968.00] override
-3: PANEL_ITEM ANY_PART z=0 [0.00,12.00 1280.00x944.00] override
+2: PANEL_ITEM ANY_PART z=0 [0.00,0.00 1280.00x920.00] override
+3: PANEL_ITEM ANY_PART z=0 [0.00,12.00 1280.00x896.00] override
 4: PANEL_ITEM ANY_PART z=0 [0.00,12.00 1280.00x104.00] override
 5: PANEL_ITEM ANY_PART z=0 [0.00,12.00 672.55x104.00] override
 6: PANEL_ITEM ANY_PART z=0 [0.00,12.00 156.14x104.00] override
@@ -268,30 +268,30 @@ doc: 320.00x580.00 scroll_h=2000.00
 69: TEXT_ITEM TEXT_PART z=1 [200.00,468.00 38.00x48.00] override wrap=FALSE off=0.00,0.00 text="on"
 70: TEXT_ITEM TEXT_PART z=1 [238.00,468.00 26.00x48.00] override wrap=FALSE off=0.00,0.00 text=" a"
 71: TEXT_ITEM TEXT_PART z=1 [264.00,468.00 62.00x48.00] override wrap=FALSE off=0.00,0.00 text=" line"
-72: PANEL_ITEM ANY_PART z=0 [0.00,544.00 1280.00x248.00] override
-73: PANEL_ITEM ANY_PART z=0 [0.00,544.00 208.00x248.00] override
+72: PANEL_ITEM ANY_PART z=0 [0.00,544.00 1280.00x200.00] override
+73: PANEL_ITEM ANY_PART z=0 [0.00,544.00 232.00x200.00] override
 74: TEXT_ITEM TEXT_PART z=1 [12.00,548.00 62.00x48.00] override wrap=FALSE off=0.00,0.00 text="Half"
 75: TEXT_ITEM TEXT_PART z=1 [74.00,548.00 43.00x48.00] override wrap=FALSE off=0.00,0.00 text=" its"
 76: TEXT_ITEM TEXT_PART z=1 [117.00,548.00 57.00x48.00] override wrap=FALSE off=0.00,0.00 text=" cell"
-77: PANEL_ITEM ANY_PART z=0 [432.00,544.00 120.00x248.00] override
+77: PANEL_ITEM ANY_PART z=0 [432.00,544.00 144.00x200.00] override
 78: TEXT_ITEM TEXT_PART z=1 [444.00,548.00 63.00x48.00] override wrap=FALSE off=0.00,0.00 text="Max"
-79: TEXT_ITEM TEXT_PART z=1 [444.00,596.00 36.00x48.00] override wrap=FALSE off=0.00,0.00 text="60"
-80: TEXT_ITEM TEXT_PART z=1 [444.00,644.00 70.00x48.00] override wrap=FALSE off=0.00,0.00 text="wide"
-81: TEXT_ITEM TEXT_PART z=1 [444.00,692.00 139.00x48.00] override wrap=FALSE off=0.00,0.00 text="wrapping"
-82: TEXT_ITEM TEXT_PART z=1 [444.00,740.00 57.00x48.00] override wrap=FALSE off=0.00,0.00 text="text"
-83: PANEL_ITEM ANY_PART z=0 [864.00,544.00 416.00x248.00] override
+79: TEXT_ITEM TEXT_PART z=1 [507.00,548.00 44.00x48.00] override wrap=FALSE off=0.00,0.00 text=" 60"
+80: TEXT_ITEM TEXT_PART z=1 [444.00,596.00 70.00x48.00] override wrap=FALSE off=0.00,0.00 text="wide"
+81: TEXT_ITEM TEXT_PART z=1 [444.00,644.00 139.00x48.00] override wrap=FALSE off=0.00,0.00 text="wrapping"
+82: TEXT_ITEM TEXT_PART z=1 [444.00,692.00 57.00x48.00] override wrap=FALSE off=0.00,0.00 text="text"
+83: PANEL_ITEM ANY_PART z=0 [864.00,544.00 416.00x200.00] override
 84: TEXT_ITEM TEXT_PART z=1 [876.00,548.00 56.00x48.00] override wrap=FALSE off=0.00,0.00 text="Min"
 85: TEXT_ITEM TEXT_PART z=1 [932.00,548.00 63.00x48.00] override wrap=FALSE off=0.00,0.00 text=" 150"
-86: PANEL_ITEM ANY_PART z=0 [0.00,804.00 1280.00x152.00] override
-87: PANEL_ITEM ANY_PART z=0 [0.00,804.00 80.00x152.00] override
-88: TEXT_ITEM TEXT_PART z=1 [12.00,808.00 114.00x48.00] override wrap=FALSE off=0.00,0.00 text="Capped"
-89: TEXT_ITEM TEXT_PART z=1 [12.00,856.00 68.00x48.00] override wrap=FALSE off=0.00,0.00 text="auto"
-90: TEXT_ITEM TEXT_PART z=1 [12.00,904.00 111.00x48.00] override wrap=FALSE off=0.00,0.00 text="column"
-91: PANEL_ITEM ANY_PART z=0 [96.00,804.00 1184.00x40.00] override
-92: TEXT_ITEM TEXT_PART z=1 [108.00,808.00 63.00x48.00] override wrap=FALSE off=0.00,0.00 text="Max"
-93: TEXT_ITEM TEXT_PART z=1 [171.00,808.00 102.00x48.00] override wrap=FALSE off=0.00,0.00 text=" height"
-94: TEXT_ITEM TEXT_PART z=1 [273.00,808.00 36.00x48.00] override wrap=FALSE off=0.00,0.00 text=" in"
-95: TEXT_ITEM TEXT_PART z=1 [309.00,808.00 26.00x48.00] override wrap=FALSE off=0.00,0.00 text=" a"
-96: TEXT_ITEM TEXT_PART z=1 [335.00,808.00 53.00x48.00] override wrap=FALSE off=0.00,0.00 text=" tall"
-97: TEXT_ITEM TEXT_PART z=1 [388.00,808.00 65.00x48.00] override wrap=FALSE off=0.00,0.00 text=" row"
-doc: 1280.00x968.00 scroll_h=4000.00
+86: PANEL_ITEM ANY_PART z=0 [0.00,756.00 1280.00x152.00] override
+87: PANEL_ITEM ANY_PART z=0 [0.00,756.00 104.00x152.00] override
+88: TEXT_ITEM TEXT_PART z=1 [12.00,760.00 114.00x48.00] override wrap=FALSE off=0.00,0.00 text="Capped"
+89: TEXT_ITEM TEXT_PART z=1 [12.00,808.00 68.00x48.00] override wrap=FALSE off=0.00,0.00 text="auto"
+90: TEXT_ITEM TEXT_PART z=1 [12.00,856.00 111.00x48.00] override wrap=FALSE off=0.00,0.00 text="column"
+91: PANEL_ITEM ANY_PART z=0 [120.00,756.00 1160.00x48.00] override
+92: TEXT_ITEM TEXT_PART z=1 [132.00,760.00 63.00x48.00] override wrap=FALSE off=0.00,0.00 text="Max"
+93: TEXT_ITEM TEXT_PART z=1 [195.00,760.00 102.00x48.00] override wrap=FALSE off=0.00,0.00 text=" height"
+94: TEXT_ITEM TEXT_PART z=1 [297.00,760.00 36.00x48.00] override wrap=FALSE off=0.00,0.00 text=" in"
+95: TEXT_ITEM TEXT_PART z=1 [333.00,760.00 26.00x48.00] override wrap=FALSE off=0.00,0.00 text=" a"
+96: TEXT_ITEM TEXT_PART z=1 [359.00,760.00 53.00x48.00] override wrap=FALSE off=0.00,0.00 text=" tall"
+97: TEXT_ITEM TEXT_PART z=1 [412.00,760.00 65.00x48.00] override wrap=FALSE off=0.00,0.00 text=" row"
+doc: 1280.00x920.00 scroll_h=4000.00

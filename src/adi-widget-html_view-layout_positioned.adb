@@ -789,9 +789,10 @@ package body Adi.Widget.Html_View.Layout_Positioned is
             Pad   : constant Edge_Pixels :=
               Resolve_Box_Edges (C, Style.Padding, Style, CB.Width);
             Brd   : constant Edge_Pixels := Border_Edges (C, Style);
-            --  A height leaves the content no less than nothing, so the
-            --  box keeps its padding and border, as in flow (CSS 2.1
+            --  A size leaves the content no less than nothing, so the box
+            --  keeps its padding and border, as in flow (CSS 2.1 10.3.7,
             --  10.6.4).
+            Insets_W : constant Pixel_Type := Pad.Left + Pad.Right + Brd.Left + Brd.Right;
             Insets_H : constant Pixel_Type := Pad.Top + Pad.Bottom + Brd.Top + Brd.Bottom;
 
             function Px (V : Inset_Value; Of_Size : Pixel_Type) return Pixel_Type is
@@ -807,14 +808,13 @@ package body Adi.Widget.Html_View.Layout_Positioned is
             B : constant Pixel_Type := Px (Style.Bottom, CB.Height);
 
             function Clamped
-              (V : Pixel_Type; Min_S, Max_S : Size_Value; Of_Size : Pixel_Type)
+              (V : Pixel_Type; Min_S, Max_S : Size_Value; Of_Size, Edges : Pixel_Type)
                return Pixel_Type
             is
-               Lo : constant Pixel_Type := Declared_Px (C, Min_S, Of_Size, Style);
             begin
                return Pixel_Type'Max
-                 ((if Lo = None then 0.0 else Lo),
-                  Pixel_Type'Min (V, Declared_Px (C, Max_S, Of_Size, Style)));
+                 (Minimum_Px (C, Min_S, Of_Size, Style, Edges),
+                  Pixel_Type'Min (V, Box_Px (C, Max_S, Of_Size, Style, Edges)));
             end Clamped;
 
             Is_Table : constant Boolean := Style.Display in Table | Inline_Table;
@@ -828,7 +828,7 @@ package body Adi.Widget.Html_View.Layout_Positioned is
             --  which is definite (CSS 2.1 10.5).
             C.Block_Def_H := CB.Height;
             Copy_Node (Self, E.Element, N);
-            W := Declared_Px (C, Style.Width, CB.Width, Style);
+            W := Box_Px (C, Style.Width, CB.Width, Style, Insets_W);
             --  A table is measured whatever its width: none is narrower
             --  than its content (CSS 2.1 17.5.2.2).
             if Is_Table then
@@ -850,18 +850,19 @@ package body Adi.Widget.Html_View.Layout_Positioned is
                   end;
                end if;
             end if;
-            W := Clamped (W, Style.Min_Width, Style.Max_Width, CB.Width);
+            W := Clamped (W, Style.Min_Width, Style.Max_Width, CB.Width, Insets_W);
             if Is_Table then
                W := Pixel_Type'Max (W, Min_C);
             end if;
 
-            H := Declared_Px (C, Style.Height, CB.Height, Style);
+            H := Box_Px (C, Style.Height, CB.Height, Style, Insets_H);
             if H = None and then T /= None and then B /= None then
                H := Pixel_Type'Max (0.0, CB.Height - T - B - M.Top - M.Bottom);
             end if;
             if H /= None then
                H := Pixel_Type'Max
-                 (Insets_H, Clamped (H, Style.Min_Height, Style.Max_Height, CB.Height));
+                 (Insets_H,
+                  Clamped (H, Style.Min_Height, Style.Max_Height, CB.Height, Insets_H));
             end if;
 
             Box_X :=

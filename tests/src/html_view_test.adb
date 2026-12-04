@@ -1520,7 +1520,9 @@ procedure Html_View_Test is
             & "<div style='width: 200px; margin-left: auto'>right</div>"
             & "<div style='max-width: 300px; margin: 0 auto'>centred</div>"
             & "<div style='width: 50%; margin: 0 auto'>half</div>"
-            & "<div style='width: 200px; padding-left: 20px; margin-left: auto'>borderbox</div>"
+            & "<div style='width: 200px; padding-left: 20px; margin-left: auto'>contentbox</div>"
+            & "<div style='width: 200px; padding-left: 20px; margin-left: auto; "
+            & "box-sizing: border-box'>borderbox</div>"
             & "<div style='min-width: 300px; max-width: 100px; margin-left: auto'>minwins</div>"
             & "<div style='width: 900px; margin: 0 auto'>toowide</div>"
             & "<div style='width: 200px; margin-right: auto; margin-left: 10px'>leftauto</div>"
@@ -1528,6 +1530,8 @@ procedure Html_View_Test is
             & "<div style='height: 100px'>tall</div><div>aftertall</div>"
             & "<div style='height: 10px'>short<br>overflow</div><div>aftershort</div>"
             & "<div style='height: 100px; padding: 10px'>padded</div><div>afterpadded</div>"
+            & "<div style='height: 100px; padding: 10px; box-sizing: border-box'>bpadded</div>"
+            & "<div>afterbpadded</div>"
             & "<div style='min-height: 50px'>minh</div><div>afterminh</div>"
             & "<div style='max-height: 20px'>maxh<br>b<br>c</div><div>aftermaxh</div>"
             & "<div style='height: 200px'><div style='height: 50%'>pct</div><div>afterpct</div></div>"
@@ -1545,7 +1549,8 @@ procedure Html_View_Test is
       Expect ("margin-left: auto pushes a sized block right", Geom ("right").X, 400.0);
       Expect ("max-width with auto margins centres", Geom ("centred").X, 150.0);
       Expect ("a percentage width with auto margins centres", Geom ("half").X, 150.0);
-      Expect ("width is border-box", Geom ("borderbox").X, 420.0);
+      Expect ("width is the content box's", Geom ("contentbox").X, 400.0);
+      Expect ("under border-box, the border box's", Geom ("borderbox").X, 420.0);
       Expect ("min-width outweighs max-width", Geom ("minwins").X, 300.0);
       Expect ("auto margins of an overwide block are zero", Geom ("toowide").X, 0.0);
       Expect ("margin-right: auto keeps the left margin", Geom ("leftauto").X, 10.0);
@@ -1553,7 +1558,8 @@ procedure Html_View_Test is
 
       Expect ("height", Gap ("tall", "aftertall"), 100.0);
       Expect ("content overflows a short height", Gap ("short", "aftershort"), 10.0);
-      Expect ("height is border-box", Gap ("padded", "afterpadded"), 100.0 - 10.0);
+      Expect ("height is the content box's", Gap ("padded", "afterpadded"), 100.0 + 10.0);
+      Expect ("a border-box height, the border box's", Gap ("bpadded", "afterbpadded"), 100.0 - 10.0);
       Expect ("min-height", Gap ("minh", "afterminh"), 50.0);
       Expect ("max-height", Gap ("maxh", "aftermaxh"), 20.0);
       Expect ("a percentage of a declared height", Gap ("pct", "afterpct"), 100.0);
@@ -1586,6 +1592,405 @@ procedure Html_View_Test is
       end;
       New_Line;
    end Test_Block_Sizing;
+
+   --  box-sizing in a document (CSS Sizing 3, 3.3): each box's border
+   --  box as Chromium lays the same document out.
+   procedure Test_Box_Sizing is
+      use type Adi.Core.Pixel_Type;
+      W : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+
+      --  The panel painted in rgb(10, 20, K).
+      function Box (K : Natural) return Adi.Core.Rectangle is
+      begin
+         for I in 1 .. Adi.Widget.Item_Count (+W) loop
+            declare
+               It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, I);
+            begin
+               if Adi.Widget."=" (It.Kind, Adi.Widget.Panel_Item)
+                 and then It.Has_Style_Override
+                 and then Adi.CSS_Styles."="
+                   (Ref (It.Style_Override).Background_Color, Adi.CSS_Styles.RGB (10, 20, K))
+               then
+                  return It.Geometry;
+               end if;
+            end;
+         end loop;
+         return (-1.0, -1.0, -1.0, -1.0);
+      end Box;
+
+      procedure Expect
+        (What : String; K : Natural; X, Y, Width, Height : Adi.Core.Pixel_Type;
+         Size_Only : Boolean := False)
+      is
+         G : constant Adi.Core.Rectangle := Box (K);
+      begin
+         Assert ((Size_Only or else (abs (G.X - X) < 0.5 and then abs (G.Y - Y) < 0.5))
+                 and then abs (G.Width - Width) < 0.5
+                 and then abs (G.Height - Height) < 0.5,
+                 What & ", box" & K'Image & ":" & G.X'Image & G.Y'Image
+                 & G.Width'Image & G.Height'Image);
+      end Expect;
+
+      procedure Load (Doc : String) is
+      begin
+         Adi.Widget.Html_View.Set_HTML (W, Doc);
+         Adi.Widget.Build_Items (+W);
+      end Load;
+   begin
+      Put_Line ("Test: box-sizing");
+      Adi.Widget.Html_View.Set_Quirks_Detection (W, True);
+      Adi.Widget.Set_Geometry
+        (+W, (X => 0.0, Y => 0.0, Width => 800.0, Height => 600.0));
+
+      Load
+        ("<!DOCTYPE html><style>body{margin:0;font-size:16px;line-height:1.0}td,th{pad"
+         & "ding:0}</style><div style=""position:relative;width:400px;height:300px;""><div"
+         & " id=B1 style=""width:100px;height:50px;padding:3px 5px 7px 11px;border:solid;"
+         & "border-width:2px 4px 6px 8px;background:rgb(10,20,1);""></div><div id=B2 styl"
+         & "e=""width:40%;height:calc(10% + 20px);padding:3px 5px 7px 11px;border:solid;b"
+         & "order-width:2px 4px 6px 8px;background:rgb(10,20,2);""></div><div id=B3 style"
+         & "=""min-width:150px;max-width:60px;max-height:20px;padding:3px 5px 7px 11px;bo"
+         & "rder:solid;border-width:2px 4px 6px 8px;background:rgb(10,20,3);""><div style"
+         & "=""width:50px;height:30px""></div></div></div>");
+      declare
+         What : constant String :=
+           "content-box: a size, a percentage and calc, and limits size the content box";
+      begin
+         Expect (What, 1, 0.0, 0.0, 128.0, 68.0);
+         Expect (What, 2, 0.0, 68.0, 188.0, 68.0);
+         Expect (What, 3, 0.0, 136.0, 178.0, 38.0);
+      end;
+
+      Load
+        ("<!DOCTYPE html><style>body{margin:0;font-size:16px;line-height:1.0}td,th{pad"
+         & "ding:0}</style><div style=""position:relative;width:400px;height:300px;""><div"
+         & " id=B1 style=""box-sizing:border-box;width:100px;height:50px;padding:3px 5px "
+         & "7px 11px;border:solid;border-width:2px 4px 6px 8px;background:rgb(10,20,1);"""
+         & "></div><div id=B2 style=""box-sizing:border-box;width:10px;height:10px;paddin"
+         & "g:3px 5px 7px 11px;border:solid;border-width:2px 4px 6px 8px;background:rgb("
+         & "10,20,2);""></div></div>");
+      declare
+         What : constant String :=
+           "border-box: the border box, its content no less than nothing";
+      begin
+         Expect (What, 1, 0.0, 0.0, 100.0, 50.0);
+         Expect (What, 2, 0.0, 50.0, 28.0, 18.0);
+      end;
+
+      Load
+        ("<!DOCTYPE html><style>body{margin:0;font-size:16px;line-height:1.0}td,th{pad"
+         & "ding:0}</style><div style=""position:relative;width:400px;height:300px;""><div"
+         & " id=B1 style=""box-sizing:border-box;width:200px;background:rgb(10,20,1);""><d"
+         & "iv id=B2 style=""width:100px;height:20px;padding:3px 5px 7px 11px;border:soli"
+         & "d;border-width:2px 4px 6px 8px;background:rgb(10,20,2);""></div></div></div>");
+      declare
+         What : constant String :=
+           "border-box on a parent is not inherited";
+      begin
+         Expect (What, 1, 0.0, 0.0, 200.0, 38.0);
+         Expect (What, 2, 0.0, 0.0, 128.0, 38.0);
+      end;
+
+      Load
+        ("<!DOCTYPE html><style>body{margin:0;font-size:16px;line-height:1.0}td,th{pad"
+         & "ding:0}*,*::before,*::after{box-sizing:border-box}</style><div style=""positi"
+         & "on:relative;width:400px;height:300px;""><div id=B1 style=""width:100px;height:"
+         & "50px;padding:3px 5px 7px 11px;border:solid;border-width:2px 4px 6px 8px;back"
+         & "ground:rgb(10,20,1);""></div><div id=B2 style=""box-sizing:content-box;width:1"
+         & "00px;height:50px;padding:3px 5px 7px 11px;border:solid;border-width:2px 4px "
+         & "6px 8px;background:rgb(10,20,2);""></div></div>");
+      declare
+         What : constant String :=
+           "a border-box reset, and content-box under it";
+      begin
+         Expect (What, 1, 0.0, 0.0, 100.0, 50.0);
+         Expect (What, 2, 0.0, 50.0, 128.0, 68.0);
+      end;
+
+      Load
+        ("<!DOCTYPE html><style>body{margin:0;font-size:16px;line-height:1.0}td,th{pad"
+         & "ding:0}html{box-sizing:border-box}*,*::before,*::after{box-sizing:inherit}</"
+         & "style><div style=""position:relative;width:400px;height:300px;""><div id=B1 st"
+         & "yle=""width:100px;height:50px;padding:3px 5px 7px 11px;border:solid;border-wi"
+         & "dth:2px 4px 6px 8px;background:rgb(10,20,1);""></div><div style=""box-sizing:c"
+         & "ontent-box""><div id=B2 style=""width:100px;height:20px;padding:3px 5px 7px 11"
+         & "px;border:solid;border-width:2px 4px 6px 8px;background:rgb(10,20,2);""></div"
+         & "></div></div>");
+      declare
+         What : constant String :=
+           "inherit takes the parent's, down a chain";
+      begin
+         Expect (What, 1, 0.0, 0.0, 100.0, 50.0);
+         Expect (What, 2, 0.0, 50.0, 128.0, 38.0);
+      end;
+
+      Load
+        ("<!DOCTYPE html><style>body{margin:0;font-size:16px;line-height:1.0}td,th{pad"
+         & "ding:0}html{box-sizing:inherit;background:white}body{box-sizing:inherit;widt"
+         & "h:100px;height:20px;padding:0 10px;background:rgb(10,20,1);}</style><body id"
+         & "=B1></body>");
+      declare
+         What : constant String :=
+           "html's inherit is the initial value";
+      begin
+         Expect (What, 1, 0.0, 0.0, 120.0, 20.0);
+      end;
+
+      Load
+        ("<!DOCTYPE html><style>body{margin:0;font-size:16px;line-height:1.0}td,th{pad"
+         & "ding:0}</style><div style=""position:relative;width:400px;height:300px;""><div"
+         & " id=B2 style=""float:left;width:60px;min-height:70px;padding:3px 5px 7px 11px"
+         & ";border:solid;border-width:2px 4px 6px 8px;background:rgb(10,20,2);""></div><"
+         & "div id=B1 style=""display:inline-block;vertical-align:top;width:100px;height:"
+         & "50px;padding:3px 5px 7px 11px;border:solid;border-width:2px 4px 6px 8px;back"
+         & "ground:rgb(10,20,1);""></div></div>");
+      declare
+         What : constant String :=
+           "floats and inline-blocks";
+      begin
+         Expect (What, 1, 88.0, 0.0, 128.0, 68.0);
+         Expect (What, 2, 0.0, 0.0, 88.0, 88.0);
+      end;
+
+      Load
+        ("<!DOCTYPE html><style>body{margin:0;font-size:16px;line-height:1.0}td,th{pad"
+         & "ding:0}</style><div style=""position:relative;width:400px;height:300px;""><div"
+         & " id=B1 style=""position:absolute;left:10px;top:10px;width:100px;height:50px;p"
+         & "adding:3px 5px 7px 11px;border:solid;border-width:2px 4px 6px 8px;background"
+         & ":rgb(10,20,1);""></div><div id=B2 style=""position:absolute;left:10px;right:10"
+         & "px;bottom:10px;max-width:200px;height:20%;padding:3px 5px 7px 11px;border:so"
+         & "lid;border-width:2px 4px 6px 8px;background:rgb(10,20,2);""></div></div>");
+      declare
+         What : constant String :=
+           "absolutely positioned: sizes, and the insets' equations";
+      begin
+         Expect (What, 1, 10.0, 10.0, 128.0, 68.0);
+         Expect (What, 2, 10.0, 212.0, 228.0, 78.0);
+      end;
+
+      Load
+        ("<!DOCTYPE html><style>body{margin:0;font-size:16px;line-height:1.0}td,th{pad"
+         & "ding:0}</style><div style=""position:relative;width:400px;height:300px;displa"
+         & "y:flex;align-items:flex-start""><div id=B1 style=""width:100px;height:50px;pad"
+         & "ding:3px 5px 7px 11px;border:solid;border-width:2px 4px 6px 8px;background:r"
+         & "gb(10,20,1);""></div><div id=B2 style=""flex:0 0 80px;padding:3px 5px 7px 11px"
+         & ";border:solid;border-width:2px 4px 6px 8px;background:rgb(10,20,2);""></div><"
+         & "div id=B3 style=""flex:1;max-width:50px;padding:3px 5px 7px 11px;border:solid"
+         & ";border-width:2px 4px 6px 8px;background:rgb(10,20,3);""></div></div>");
+      declare
+         What : constant String :=
+           "flex items: width, flex-basis and max-width";
+      begin
+         Expect (What, 1, 0.0, 0.0, 128.0, 68.0);
+         Expect (What, 2, 128.0, 0.0, 108.0, 18.0);
+         Expect (What, 3, 236.0, 0.0, 78.0, 18.0);
+      end;
+
+      Load
+        ("<!DOCTYPE html><style>body{margin:0;font-size:16px;line-height:1.0}td,th{pad"
+         & "ding:0}</style><div style=""position:relative;width:400px;height:300px;displa"
+         & "y:flex;flex-direction:column;align-items:flex-start""><div id=B1 style=""flex:"
+         & "0 0 60px;padding:3px 5px 7px 11px;border:solid;border-width:2px 4px 6px 8px;"
+         & "background:rgb(10,20,1);""></div><div id=B2 style=""height:40px;min-width:120p"
+         & "x;padding:3px 5px 7px 11px;border:solid;border-width:2px 4px 6px 8px;backgro"
+         & "und:rgb(10,20,2);""></div></div>");
+      declare
+         What : constant String :=
+           "flex items in a column: flex-basis and min-width";
+      begin
+         Expect (What, 1, 0.0, 0.0, 28.0, 78.0);
+         Expect (What, 2, 0.0, 78.0, 148.0, 58.0);
+      end;
+
+      Load
+        ("<!DOCTYPE html><style>body{margin:0;font-size:16px;line-height:1.0}td,th{pad"
+         & "ding:0}</style><div style=""position:relative;width:400px;height:300px;displa"
+         & "y:grid;grid-template-columns:200px 100px""><div id=B1 style=""width:100px;heig"
+         & "ht:50px;padding:3px 5px 7px 11px;border:solid;border-width:2px 4px 6px 8px;b"
+         & "ackground:rgb(10,20,1);""></div><div id=B2 style=""padding:3px 5px 7px 11px;bo"
+         & "rder:solid;border-width:2px 4px 6px 8px;background:rgb(10,20,2);""></div></di"
+         & "v>");
+      declare
+         What : constant String :=
+           "grid items";
+      begin
+         Expect (What, 1, 0.0, 0.0, 128.0, 68.0);
+         Expect (What, 2, 200.0, 0.0, 100.0, 300.0);
+      end;
+
+      Load
+        ("<!DOCTYPE html><style>body{margin:0;font-size:16px;line-height:1.0}td,th{pad"
+         & "ding:0}</style><div style=""position:relative;width:400px;height:300px;""><tab"
+         & "le cellspacing=0 id=B1 style=""width:200px;height:50px;padding:3px 5px 7px 11"
+         & "px;border:solid;border-width:2px 4px 6px 8px;background:rgb(10,20,1);""><tr><"
+         & "td><div style=""width:50px;height:30px""></div></td></tr></table><div id=B2 st"
+         & "yle=""display:table;width:200px;padding:3px 5px 7px 11px;border:solid;border-"
+         & "width:2px 4px 6px 8px;background:rgb(10,20,2);""><div style=""width:50px;heigh"
+         & "t:30px""></div></div><table cellspacing=0><tr><td id=B3 style=""width:100px;he"
+         & "ight:40px;padding:3px 5px 7px 11px;border:solid;border-width:2px 4px 6px 8px"
+         & ";background:rgb(10,20,3);""></td></tr></table><table cellspacing=0 style=""wid"
+         & "th:300px""><tr><td id=B4 style=""width:50%;height:10px;padding:3px 5px 7px 11p"
+         & "x;border:solid;border-width:2px 4px 6px 8px;background:rgb(10,20,4);""></td><"
+         & "td></td></tr></table></div>");
+      declare
+         What : constant String :=
+           "tables: border-box; a cell's length, its content box; a percentage, its border box";
+      begin
+         Expect (What, 1, 0.0, 0.0, 200.0, 50.0);
+         Expect (What, 2, 0.0, 50.0, 228.0, 48.0);
+         Expect (What, 3, 0.0, 98.0, 128.0, 58.0);
+         Expect (What, 4, 0.0, 156.0, 150.0, 28.0);
+      end;
+
+      Load
+        ("<style>body{margin:0;font-size:16px;line-height:1.0}td,th{padding:0}</style>"
+         & "<table cellspacing=0><tr><td id=B1 style=""width:100px;height:40px;padding:3p"
+         & "x 5px 7px 11px;border:solid;border-width:2px 4px 6px 8px;background:rgb(10,2"
+         & "0,1);""></td></tr></table>");
+      declare
+         What : constant String :=
+           "in quirks mode a cell's height is its border box's";
+      begin
+         Expect (What, 1, 0.0, 0.0, 128.0, 40.0);
+      end;
+
+      Load
+        ("<!DOCTYPE html><style>body{margin:0;font-size:16px;line-height:1.0}td,th{pad"
+         & "ding:0}</style><hr id=B1 style=""margin:0;width:100px;height:4px;padding:0 5p"
+         & "x;border:1px solid;background:rgb(10,20,1);"">");
+      declare
+         What : constant String :=
+           "hr";
+      begin
+         Expect (What, 1, 0.0, 0.0, 112.0, 6.0, Size_Only => True);
+      end;
+
+      Load
+        ("<!DOCTYPE html><style>body{margin:0;font-size:16px;line-height:1.0}td,th{pad"
+         & "ding:0}</style><div style=""position:relative;width:400px;height:300px;""><div"
+         & " id=B1 style=""box-sizing:border-box;width:10px;height:10px;padding:20px;back"
+         & "ground:rgb(10,20,1);""></div><div id=B2 style=""box-sizing:border-box;width:10"
+         & "px;height:10px;padding:20px;border:3px solid;padding:0;background:rgb(10,20,"
+         & "2);""></div></div>");
+      declare
+         What : constant String :=
+           "a border box is no smaller than its padding and border: blocks";
+      begin
+         Expect (What, 1, 0.0, 0.0, 40.0, 40.0);
+         Expect (What, 2, 0.0, 40.0, 10.0, 10.0);
+      end;
+
+      Load
+        ("<!DOCTYPE html><style>body{margin:0;font-size:16px;line-height:1.0}td,th{pad"
+         & "ding:0}</style><div style=""position:relative;width:400px;height:300px;""><div"
+         & " id=B1 style=""float:left;box-sizing:border-box;width:10px;height:10px;paddin"
+         & "g:20px;background:rgb(10,20,1);""></div><div id=B2 style=""display:inline-bloc"
+         & "k;vertical-align:top;box-sizing:border-box;width:10px;height:10px;padding:20"
+         & "px;background:rgb(10,20,2);""></div></div>");
+      declare
+         What : constant String :=
+           "the floor: floats and inline-blocks";
+      begin
+         Expect (What, 1, 0.0, 0.0, 40.0, 40.0);
+         Expect (What, 2, 40.0, 0.0, 40.0, 40.0);
+      end;
+
+      Load
+        ("<!DOCTYPE html><style>body{margin:0;font-size:16px;line-height:1.0}td,th{pad"
+         & "ding:0}</style><div style=""position:relative;width:400px;height:300px;""><div"
+         & " id=B1 style=""position:absolute;left:0;top:0;box-sizing:border-box;width:10p"
+         & "x;height:10px;padding:20px;background:rgb(10,20,1);""></div><div id=B2 style="
+         & """position:absolute;left:100px;right:290px;top:100px;bottom:190px;box-sizing:"
+         & "border-box;padding:20px;background:rgb(10,20,2);""></div><div id=B3 style=""po"
+         & "sition:absolute;left:200px;top:200px;min-width:5px;max-width:8px;max-height:"
+         & "8px;box-sizing:border-box;padding:20px;background:rgb(10,20,3);""></div></div"
+         & ">");
+      declare
+         What : constant String :=
+           "the floor: absolutely positioned, by size, limits and insets";
+      begin
+         Expect (What, 1, 0.0, 0.0, 40.0, 40.0);
+         Expect (What, 2, 100.0, 100.0, 40.0, 40.0);
+         Expect (What, 3, 200.0, 200.0, 40.0, 40.0);
+      end;
+
+      Load
+        ("<!DOCTYPE html><style>body{margin:0;font-size:16px;line-height:1.0}td,th{pad"
+         & "ding:0}</style><div style=""position:relative;width:400px;height:300px;displa"
+         & "y:flex;align-items:flex-start""><div id=B1 style=""box-sizing:border-box;width"
+         & ":10px;height:10px;padding:20px;background:rgb(10,20,1);""></div><div id=B2 st"
+         & "yle=""flex:0 0 10px;box-sizing:border-box;padding:20px;height:10px;background"
+         & ":rgb(10,20,2);""></div><div id=B3 style=""flex:0 1 auto;width:300px;overflow:h"
+         & "idden;padding:0 30px;background:rgb(10,20,3);""></div><div id=B4 style=""flex:"
+         & "none;width:300px;height:10px;background:rgb(10,20,4);""></div></div>");
+      declare
+         What : constant String :=
+           "the floor: flex items, flex-basis and a shrunk item";
+      begin
+         Expect (What, 1, 0.0, 0.0, 40.0, 40.0);
+         Expect (What, 2, 40.0, 0.0, 40.0, 40.0);
+         Expect (What, 3, 80.0, 0.0, 60.0, 0.0);
+         Expect (What, 4, 140.0, 0.0, 300.0, 10.0);
+      end;
+
+      Load
+        ("<!DOCTYPE html><style>body{margin:0;font-size:16px;line-height:1.0}td,th{pad"
+         & "ding:0}</style><div style=""position:relative;width:400px;height:300px;displa"
+         & "y:flex;flex-direction:column;align-items:flex-start""><div id=B1 style=""box-s"
+         & "izing:border-box;width:10px;height:10px;padding:20px;background:rgb(10,20,1)"
+         & ";""></div><div id=B2 style=""flex:0 0 10px;box-sizing:border-box;padding:20px;"
+         & "width:10px;background:rgb(10,20,2);""></div></div>");
+      declare
+         What : constant String :=
+           "the floor: flex items in a column";
+      begin
+         Expect (What, 1, 0.0, 0.0, 40.0, 40.0);
+         Expect (What, 2, 0.0, 40.0, 40.0, 40.0);
+      end;
+
+      Load
+        ("<!DOCTYPE html><style>body{margin:0;font-size:16px;line-height:1.0}td,th{pad"
+         & "ding:0}</style><div style=""position:relative;width:400px;height:300px;displa"
+         & "y:grid;grid-template-columns:200px 50px""><div id=B1 style=""box-sizing:border"
+         & "-box;width:10px;height:10px;padding:20px;background:rgb(10,20,1);""></div><di"
+         & "v id=B2 style=""box-sizing:border-box;padding:0 40px;background:rgb(10,20,2);"
+         & """></div></div>");
+      declare
+         What : constant String :=
+           "the floor: grid items, past their cell";
+      begin
+         Expect (What, 1, 0.0, 0.0, 40.0, 40.0);
+         Expect (What, 2, 200.0, 0.0, 80.0, 300.0);
+      end;
+
+      Load
+        ("<!DOCTYPE html><style>body{margin:0;font-size:16px;line-height:1.0}td,th{pad"
+         & "ding:0}</style><hr id=B1 style=""margin:0;box-sizing:border-box;width:10px;he"
+         & "ight:10px;padding:5px;border:2px solid;background:rgb(10,20,1);""><hr id=B2 s"
+         & "tyle=""margin:20px 0 0;width:50px;border:3px solid;padding:0;background:rgb(1"
+         & "0,20,2);"">");
+      declare
+         What : constant String :=
+           "the floor: hr";
+      begin
+         Expect (What, 1, 0.0, 0.0, 14.0, 14.0, Size_Only => True);
+         Expect (What, 2, 0.0, 34.0, 56.0, 6.0, Size_Only => True);
+      end;
+
+      Load
+        ("<!DOCTYPE html><style>body{margin:0;font-size:16px;line-height:1.0}td,th{pad"
+         & "ding:0}</style><table cellspacing=0><tr><td id=B1 style=""box-sizing:border-b"
+         & "ox;width:10px;height:10px;padding:20px;background:rgb(10,20,1);""></td></tr><"
+         & "/table>");
+      declare
+         What : constant String :=
+           "the floor: cells";
+      begin
+         Expect (What, 1, 0.0, 0.0, 40.0, 40.0);
+      end;
+      New_Line;
+   end Test_Box_Sizing;
 
    --  body is a block box of its own; its background paints the canvas.
    procedure Test_Body_Box is
@@ -1639,7 +2044,7 @@ procedure Html_View_Test is
         (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 900.0));
 
       Load ("body { max-width: 300px; margin: 0 auto; padding: 10px; }", "<p>page</p>");
-      Expect ("body is centred by max-width and auto margins", Geom ("page").X, 160.0);
+      Expect ("body is centred by max-width and auto margins", Geom ("page").X, 150.0);
       Expect ("body's padding insets its content", Geom ("page").Y, 10.0);
 
       Load ("html { padding-left: 20px; }", "<p>outer</p>");
@@ -2589,7 +2994,7 @@ procedure Html_View_Test is
             & "width: 50px'>corner</div></div>");
       Expect ("right: 0 against the positioned block's padding box",
               Geom ("corner").X, 40.0 + 560.0 - 50.0);
-      Expect ("bottom: 0 against it", Geom ("corner").Y, Geom ("in").Y - 10.0 + 100.0 - 16.0);
+      Expect ("bottom: 0 against it", Geom ("corner").Y, Geom ("in").Y - 10.0 + 120.0 - 16.0);
 
       Load ("<p>xx</p><div style='position: absolute'>static</div>"
             & "<p>aa<span style='position: absolute'>inl</span></p>");
@@ -3086,7 +3491,7 @@ procedure Html_View_Test is
       Adi.Widget.Set_Geometry
         (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 900.0));
 
-      Load ("<p>above</p><div style='height: 30px; overflow: hidden; padding: 5px; "
+      Load ("<p>above</p><div style='height: 16px; overflow: hidden; padding: 5px; "
             & "border: 2px solid black'><p>one</p><p><a href='#x'>two</a></p><p>three</p></div>"
             & "<p>below</p>");
       declare
@@ -3096,7 +3501,7 @@ procedure Html_View_Test is
          Expect ("to the padding box's left", Three.Clip.X, 2.0);
          Expect ("top", Three.Clip.Y, 16.0 + 2.0);
          Expect ("width", Three.Clip.Width, 600.0 - 4.0);
-         Expect ("height", Three.Clip.Height, 30.0 - 4.0);
+         Expect ("height", Three.Clip.Height, 16.0 + 10.0);
       end;
       Assert (not Get ("below").Has_Clip, "what follows the block is not clipped");
       Assert (not Get ("above").Has_Clip, "nor what precedes it");
@@ -3140,7 +3545,7 @@ procedure Html_View_Test is
          Assert (Wide.Clip.Height > 1.0E6, "but not down");
       end;
 
-      Load ("<div style='height: 40px; padding-top: 30px; overflow: hidden'>"
+      Load ("<div style='height: 10px; padding-top: 30px; overflow: hidden'>"
             & "<div style='height: 20px; overflow: hidden'><p>nested</p></div></div>");
       Expect ("nested clips meet", Get ("nested").Clip.Y, 30.0);
       Expect ("at the outer's bottom", Get ("nested").Clip.Height, 10.0);
@@ -8380,6 +8785,7 @@ begin
    Test_Percent_Font_And_Line_Height;
    Test_Selectors;
    Test_Block_Sizing;
+   Test_Box_Sizing;
    Test_Body_Box;
    Test_Inline_Boxes;
    Test_Atomic_Inlines;

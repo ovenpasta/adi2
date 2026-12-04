@@ -388,6 +388,8 @@ package body Adi.Widget.Html_View.Layout_Items is
          else Zero_Edges);
       It.Flow_Margin :=
         (if Is_Atomic (Tag_Of (C, Src)) then Zero_Edges else It.Margin);
+      It.Insets :=
+        (if Src.Element > 0 then Box_Insets (C, It.Style, Pct_Base) else Zero_Edges);
    end Measure_Style;
 
    procedure Know_Item
@@ -889,8 +891,8 @@ package body Adi.Widget.Html_View.Layout_Items is
             Item_Content_Widths
               (C, Parent, Src, It.Style, Style, It.Flow_Margin, Pct_Base, It.Min_C, It.Max_C);
             Item_Style_For := 0;
-            It.Decl_W := Declared_Px (C, It.Style.Width, Pct_Base, It.Style);
-            It.Decl_H := Declared_Px (C, It.Style.Height, Of_H, It.Style);
+            It.Decl_W := Box_Px (C, It.Style.Width, Pct_Base, It.Style, Across (It.Insets));
+            It.Decl_H := Box_Px (C, It.Style.Height, Of_H, It.Style, Down (It.Insets));
             --  A table is no narrower than its content (CSS 2.1
             --  17.5.2.2), whatever its width and limits.
             if It.Style.Display in Table | Inline_Table then

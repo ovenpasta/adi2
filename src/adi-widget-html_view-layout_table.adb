@@ -461,24 +461,41 @@ package body Adi.Widget.Html_View.Layout_Table is
       return W;
    end Span_Width;
 
+   --  A cell's padding and border, its border half the collapsed lines
+   --  beside it where borders collapse.
+   function Cell_Insets
+     (Ctx : Layout_Context; T : Table_State; C : Table_Cell) return Edge_Pixels is
+     (if not T.Collapse then Box_Insets (Ctx, C.Style, T.Pct_Base)
+      else
+        (declare
+           Pad : constant Edge_Pixels :=
+             Resolve_Box_Edges (Ctx, C.Style.Padding, C.Style, T.Pct_Base);
+         begin
+           (Top    => Pad.Top + C.Half.Top,
+            Right  => Pad.Right + C.Half.Right,
+            Bottom => Pad.Bottom + C.Half.Bottom,
+            Left   => Pad.Left + C.Half.Left)));
+
    procedure Declare_Cell_Width (Ctx : Layout_Context; T : in out Table_State; CI : Positive) is
       C        : Table_Cell renames T.Cells (CI);
       Declared : Flag_Array renames T.Sizes.Declared.Data.all;
       Pct_Col  : Flag_Array renames T.Sizes.Pct_Col.Data.all;
-      Decl     : constant Pixel_Type := Declared_Px (Ctx, C.Style.Width, T.Pct_Base, C.Style);
+      Pct      : constant Boolean :=
+        C.Style.Width.Kind = Fixed and then Adi.CSS_Calc.Has_Percent (C.Style.Width.Size);
+      --  A percentage of the table sizes the cell's border box, as
+      --  Chromium has it; a length, the box box-sizing names.
+      Decl     : constant Pixel_Type :=
+        Box_Px (Ctx, C.Style.Width, T.Pct_Base, C.Style, Across (Cell_Insets (Ctx, T, C)),
+                Border_Box => Pct);
    begin
       if Decl /= Pixel_Type'Last then
-         if not (C.Style.Width.Kind = Fixed
-                 and then Adi.CSS_Calc.Has_Percent (C.Style.Width.Size))
-         then
+         if not Pct then
             C.Min_W := Pixel_Type'Max (C.Min_W, Pixel_Type'Min (Decl, C.Max_W));
          end if;
          C.Max_W := Pixel_Type'Max (C.Min_W, Decl);
          if C.Col_Span = 1 then
             Declared (C.Col) := True;
-            Pct_Col (C.Col) := Pct_Col (C.Col)
-              or else (C.Style.Width.Kind = Fixed
-                       and then Adi.CSS_Calc.Has_Percent (C.Style.Width.Size));
+            Pct_Col (C.Col) := Pct_Col (C.Col) or else Pct;
          end if;
       end if;
    end Declare_Cell_Width;
@@ -620,7 +637,12 @@ package body Adi.Widget.Html_View.Layout_Table is
    procedure Fit_Cell_Rows (Ctx : Layout_Context; T : in out Table_State; CI : Positive) is
       C    : Table_Cell renames T.Cells (CI);
       Row_H : Layout_Util.Pixel_Array renames T.Sizes.Row_H.Data.all;
-      Decl : constant Pixel_Type := Declared_Px (Ctx, C.Style.Height, 0.0, C.Style);
+      --  In quirks mode a cell's height is its border box's, as
+      --  Chromium has it.
+      Decl : constant Pixel_Type :=
+        Box_Px
+          (Ctx, C.Style.Height, 0.0, C.Style, Down (Cell_Insets (Ctx, T, C)),
+           Border_Box => Ctx.View.all.Doc.Mode = Quirks);
       Have : Pixel_Type := T.Spacing * Pixel_Type (C.Row_Span - 1);
       Last : constant Positive := C.Row + C.Row_Span - 1;
    begin

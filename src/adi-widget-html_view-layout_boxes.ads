@@ -65,11 +65,38 @@ private package Adi.Widget.Html_View.Layout_Boxes is
       return Pixel_Type;
 
    --  A declared size in pixels, or Pixel_Type'Last when there is none
-   --  or it is a percentage of nothing.
+   --  or it is a percentage of nothing. It is the box box-sizing names;
+   --  Box_Px is the border box layout works in.
    function Declared_Px
      (C : Layout_Context;
       S : Size_Value; Of_Size : Pixel_Type; Style : Resolved_Style)
       return Pixel_Type;
+
+   --  Style's padding and border together, the padding's percentages of
+   --  Of_W; an element displayed as a table whose borders collapse has
+   --  no padding.
+   function Box_Insets
+     (C : Layout_Context; Style : Resolved_Style; Of_W : Pixel_Type) return Edge_Pixels;
+
+   --  The border-box size a size D of Style declares, Insets its padding
+   --  and border on D's axis (CSS Sizing 3, 3.3): D plus Insets under
+   --  box-sizing content-box, D under border-box, never less than
+   --  Insets, a content box being no less than nothing. Border_Box
+   --  takes D as the border box's whatever box-sizing says. The one
+   --  place box-sizing is read.
+   function Box_Size
+     (Style      : Resolved_Style;
+      D, Insets  : Pixel_Type;
+      Border_Box : Boolean := False) return Pixel_Type is
+     (if Style.Box_Sizing = Content_Box_Sizing and then not Border_Box then D + Insets
+      else Pixel_Type'Max (D, Insets));
+
+   --  Box_Size of the size S declares; Pixel_Type'Last for none.
+   function Box_Px
+     (C          : Layout_Context;
+      S          : Size_Value; Of_Size : Pixel_Type; Style : Resolved_Style;
+      Insets     : Pixel_Type;
+      Border_Box : Boolean := False) return Pixel_Type;
 
    --  The containing block's content edges, and its width: what
    --  percentages, nested blocks and containers are measured against.
@@ -102,6 +129,7 @@ private package Adi.Widget.Html_View.Layout_Boxes is
    --  a min- or max-content measure sees, Pixel_Type'Last for no
    --  limit. Measured, a declared width is both; an auto width claims
    --  its min-width and insets, and its max-width caps its content.
+   --  Insets_W is the padding and border across, the least width.
    procedure Size_Block_Width
      (C        : Layout_Context;
       Style    : Resolved_Style;
@@ -154,11 +182,12 @@ private package Adi.Widget.Html_View.Layout_Boxes is
       G : Gap_Value; Row_Gap : Boolean; Of_Size : Pixel_Type;
       Style : Resolved_Style) return Pixel_Type;
 
-   --  A declared minimum that does not resolve is none.
+   --  The least border-box size: a declared minimum as Box_Px has it,
+   --  else Insets, the padding and border on its axis.
    function Minimum_Px
-     (C : Layout_Context;
-      V : Size_Value; Of_Size : Pixel_Type; Style : Resolved_Style)
-      return Pixel_Type;
+     (C      : Layout_Context;
+      V      : Size_Value; Of_Size : Pixel_Type; Style : Resolved_Style;
+      Insets : Pixel_Type) return Pixel_Type;
 
    function Across (M : Edge_Pixels) return Pixel_Type;
 

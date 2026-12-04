@@ -146,12 +146,14 @@ package body Adi.Widget.Html_View.Layout_Flex is
       It    : Item_Measure renames Items (I);
       S     : Resolved_Style renames It.Style;
       M     : Edge_Pixels renames It.Margin;
+      Edge_W : constant Pixel_Type := Layout_Boxes.Across (It.Insets);
+      Edge_H : constant Pixel_Type := Down (It.Insets);
       Max_W : constant Pixel_Type :=
-        Pixel_Type'Max (It.Least_W, Declared_Px (C, S.Max_Width, Pct_Base, S));
-      Max_H : constant Pixel_Type := Declared_Px (C, S.Max_Height, Of_H, S);
+        Pixel_Type'Max (It.Least_W, Box_Px (C, S.Max_Width, Pct_Base, S, Edge_W));
+      Max_H : constant Pixel_Type := Box_Px (C, S.Max_Height, Of_H, S, Edge_H);
       Min_W : constant Pixel_Type :=
-        Pixel_Type'Max (It.Least_W, Minimum_Px (C, S.Min_Width, Pct_Base, S));
-      Min_H : constant Pixel_Type := Minimum_Px (C, S.Min_Height, Of_H, S);
+        Pixel_Type'Max (It.Least_W, Minimum_Px (C, S.Min_Width, Pct_Base, S, Edge_W));
+      Min_H : constant Pixel_Type := Minimum_Px (C, S.Min_Height, Of_H, S, Edge_H);
 
       function Clamp_W (W : Pixel_Type) return Pixel_Type is
         (Pixel_Type'Max (Min_W, Pixel_Type'Min (Max_W, W)));
@@ -170,8 +172,11 @@ package body Adi.Widget.Html_View.Layout_Flex is
             Sizes.Base :=
               (case S.Flex_Basis.Kind is
                   when Fixed =>
-                     Local_Length_To_Px
-                       (C, S.Flex_Basis.Size, Pct_Base, Local_Font_Size_Px (C, S)),
+                     Box_Size
+                       (S,
+                        Local_Length_To_Px
+                          (C, S.Flex_Basis.Size, Pct_Base, Local_Font_Size_Px (C, S)),
+                        Edge_W),
                   when CSS_Styles.Content => It.Max_C,
                   when Auto => Pref_W);
             Sizes.Content_Min := (It.Min_C, 0.0);
@@ -207,13 +212,28 @@ package body Adi.Widget.Html_View.Layout_Flex is
       else
          Sizes.Base :=
            (if S.Flex_Basis.Kind = Fixed
-            then Local_Length_To_Px
-                   (C, S.Flex_Basis.Size, F.Of_H, Local_Font_Size_Px (C, S))
+            then Box_Size
+                   (S,
+                    Local_Length_To_Px
+                      (C, S.Flex_Basis.Size, F.Of_H, Local_Font_Size_Px (C, S)),
+                    Down (It.Insets))
             else H);
          Sizes.Content_Min := (It.Min_C, H);
          Sizes.Preferred.Height := H;
       end if;
       F.Infos_H.Data (I) := Make_Flex_Child_Info (S, F.Dir, Sizes);
+      --  Its hypothetical and flexed sizes hold its padding and border
+      --  (CSS Flexbox 9.2, 9.7), whatever its automatic minimum.
+      declare
+         Info : Flex_Child_Info renames F.Infos_H.Data (I);
+      begin
+         Info.Min_Main := Pixel_Type'Max
+           (Info.Min_Main,
+            (if F.Is_Row then Layout_Boxes.Across (It.Insets) else Down (It.Insets)));
+         Info.Min_Cross := Pixel_Type'Max
+           (Info.Min_Cross,
+            (if F.Is_Row then Down (It.Insets) else Layout_Boxes.Across (It.Insets)));
+      end;
    end Finish_Flex_Item;
 
    function Lines_Cross

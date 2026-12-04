@@ -2399,6 +2399,7 @@ package body Adi.Widget.Html_View.Lines is
       Pending_Space : Boolean renames C.Flow.Pending_Space;
       Margin_Edges : Edge_Pixels :=
         Resolve_Margin_Edges (C, Style.Margin, Style, Block_Width (C));
+      Edges  : constant Edge_Pixels := Box_Insets (C, Style, Block_Width (C));
       Rule_H : Pixel_Type := 1.0;
       Rule_W : Pixel_Type;
       Claim  : Pixel_Type;
@@ -2407,8 +2408,8 @@ package body Adi.Widget.Html_View.Lines is
       Rule_Geom : Rectangle;
    begin
       Size_Block_Width
-        (C, Style, Block_Width (C), Block_Width (C), 0.0, Margin_Edges, Sized, Rule_W, Claim, Cap,
-         Aligned => Aligned);
+        (C, Style, Block_Width (C), Block_Width (C), Across (Edges),
+         Margin_Edges, Sized, Rule_W, Claim, Cap, Aligned => Aligned);
 
       if Has_Line_Content (C) or else Pending_Space then
          New_Line (C);
@@ -2424,11 +2425,13 @@ package body Adi.Widget.Html_View.Lines is
 
       declare
          Decl_H : constant Pixel_Type :=
-           Declared_Px (C, Style.Height, Pixel_Type'Max (0.0, Block_Def_H), Style);
+           Box_Px (C, Style.Height, Pixel_Type'Max (0.0, Block_Def_H), Style, Down (Edges));
       begin
          if Decl_H /= Pixel_Type'Last then
             Rule_H := Pixel_Type'Max (1.0, Decl_H);
          end if;
+         --  Its border box holds its padding and border.
+         Rule_H := Pixel_Type'Max (Rule_H, Down (Edges));
       end;
 
        Current_Line_H := Pixel_Type'Max (Current_Line_H, Rule_H);

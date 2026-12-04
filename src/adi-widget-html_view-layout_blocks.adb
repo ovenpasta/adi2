@@ -165,9 +165,11 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       W, H         : out Pixel_Type)
      with No_Inline;
 
-   --  Height H within Style's min-height and max-height.
+   --  Border-box height H within Style's min-height and max-height;
+   --  Edges, its padding and border down, the least it is.
    function Height_Within
-     (C : Layout_Context; Style : Resolved_Style; H : Pixel_Type) return Pixel_Type;
+     (C : Layout_Context; Style : Resolved_Style; H : Pixel_Type; Edges : Pixel_Type)
+      return Pixel_Type;
 
    --  An atomic inline E (CSS 2.1 9.2.2, 10.3.9, 10.6.6): its source,
    --  margins and the width its line's block has, what its width is
@@ -599,9 +601,9 @@ package body Adi.Widget.Html_View.Layout_Blocks is
          Of_H     : constant Pixel_Type := Pixel_Type'Max (0.0, Block_Def_H);
          Insets_H : constant Pixel_Type := Inset_Edges.Top + Inset_Edges.Bottom;
       begin
-         Decl_Box_H := Declared_Px (C, Style.Height, Of_H, Style);
-         Max_Box_H := Declared_Px (C, Style.Max_Height, Of_H, Style);
-         Min_Box_H := Declared_Px (C, Style.Min_Height, Of_H, Style);
+         Decl_Box_H := Box_Px (C, Style.Height, Of_H, Style, Insets_H);
+         Max_Box_H := Box_Px (C, Style.Max_Height, Of_H, Style, Insets_H);
+         Min_Box_H := Box_Px (C, Style.Min_Height, Of_H, Style, Insets_H);
          if Min_Box_H = Pixel_Type'Last then
             Min_Box_H := 0.0;
          end if;
@@ -1578,10 +1580,11 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       None : constant Pixel_Type := Pixel_Type'Last;
       Of_H : constant Pixel_Type := Pixel_Type'Max (0.0, C.Block_Def_H);
       Is_Table : constant Boolean := Style.Display in Table | Inline_Table;
+      Edges : constant Edge_Pixels := Box_Insets (C, Style, Pct_Base);
       Lo, Decl_H : Pixel_Type;
       Min_C, Max_C : Pixel_Type := 0.0;
    begin
-      W := Declared_Px (C, Style.Width, Pct_Base, Style);
+      W := Box_Px (C, Style.Width, Pct_Base, Style, Across (Edges));
       --  A table is measured whatever its width: none is narrower than
       --  its content (CSS 2.1 17.5.2.2).
       if Is_Table then
@@ -1594,35 +1597,40 @@ package body Adi.Widget.Html_View.Layout_Blocks is
          W := Pixel_Type'Min
            (Max_C, Pixel_Type'Max (Min_C, CB_W - M.Left - M.Right));
       end if;
-      W := Pixel_Type'Min (W, Declared_Px (C, Style.Max_Width, Pct_Base, Style));
-      Lo := Declared_Px (C, Style.Min_Width, Pct_Base, Style);
+      W := Pixel_Type'Min (W, Box_Px (C, Style.Max_Width, Pct_Base, Style, Across (Edges)));
+      Lo := Box_Px (C, Style.Min_Width, Pct_Base, Style, Across (Edges));
       if Lo /= None then
          W := Pixel_Type'Max (W, Lo);
       end if;
       if Is_Table then
          W := Pixel_Type'Max (W, Min_C);
       end if;
-      W := Pixel_Type'Max (0.0, W);
+      W := Pixel_Type'Max (Across (Edges), W);
 
-      Decl_H := Declared_Px (C, Style.Height, Of_H, Style);
-      H := Height_Within
-        (C, Style,
-         (if Decl_H /= None then Decl_H
-          elsif Content_H then Height_At (C, N, Src, Parent_Style, Flow_M, Pct_Base, W)
-          else 0.0));
+      Decl_H := Box_Px (C, Style.Height, Of_H, Style, Down (Edges));
+      if Decl_H /= None or else Content_H then
+         H := Height_Within
+           (C, Style,
+            (if Decl_H /= None then Decl_H
+             else Height_At (C, N, Src, Parent_Style, Flow_M, Pct_Base, W)),
+            Down (Edges));
+      else
+         --  Its content not laid out, it stands for no height but its
+         --  min-height's until it is.
+         Lo := Box_Px (C, Style.Min_Height, Of_H, Style, Down (Edges));
+         H := (if Lo = None then 0.0 else Lo);
+      end if;
    end Size_Own_Box;
 
    function Height_Within
-     (C : Layout_Context; Style : Resolved_Style; H : Pixel_Type) return Pixel_Type
+     (C : Layout_Context; Style : Resolved_Style; H : Pixel_Type; Edges : Pixel_Type)
+      return Pixel_Type
    is
       Of_H : constant Pixel_Type := Pixel_Type'Max (0.0, C.Block_Def_H);
-      Lo   : constant Pixel_Type := Declared_Px (C, Style.Min_Height, Of_H, Style);
-      R    : Pixel_Type := Pixel_Type'Min (H, Declared_Px (C, Style.Max_Height, Of_H, Style));
    begin
-      if Lo /= Pixel_Type'Last then
-         R := Pixel_Type'Max (R, Lo);
-      end if;
-      return R;
+      return Pixel_Type'Max
+        (Minimum_Px (C, Style.Min_Height, Of_H, Style, Edges),
+         Pixel_Type'Min (H, Box_Px (C, Style.Max_Height, Of_H, Style, Edges)));
    end Height_Within;
 
    procedure Prepare_Atomic
@@ -1698,7 +1706,9 @@ package body Adi.Widget.Html_View.Layout_Blocks is
             if Declared_Px (C, Style.Height, Pixel_Type'Max (0.0, C.Block_Def_H), Style)
                = Pixel_Type'Last
             then
-               A.H := Height_Within (C, Style, Pixel_Type'Max (0.0, A.Bottom - P.Y));
+               A.H := Height_Within
+                 (C, Style, Pixel_Type'Max (0.0, A.Bottom - P.Y),
+                  Down (Box_Insets (C, Style, A.Pct_Base)));
             end if;
             P.Height := A.H;
             From_X := From_X + (P.X - A.Box.X);

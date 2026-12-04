@@ -697,7 +697,9 @@ def html_stats(id: int) -> str:
     Max_Document_Rules); parse_ms (the last document's tree),
     style_ms (the last style load), layout_ms (the last layout),
     cascade_ms (the part of it computing cascades) and emit_ms (its
-    items); cascades and trials (computed in the last layout); layouts.
+    items); cascades and trials (computed in the last layout);
+    cascade_work and cascade_cut (the work the cascades in use did
+    matching selectors, and whether it ran out); layouts.
     """
     result = send_command({"command": "html_stats", "id": id}, _target_pid)
     if result.get("status") != "ok":

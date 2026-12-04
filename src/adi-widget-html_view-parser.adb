@@ -699,6 +699,7 @@ package body Adi.Widget.Html_View.Parser is
       Self.Doc.Nodes.Clear;
       Self.Doc.Pseudo_Nodes.Clear;
       Drop_Cascades (Self);
+      Self.Doc.Cut_Reported := False;
       Self.Doc.Hovered_Node := 0;
       Self.Doc.Active_Node := 0;
       Self.Doc.Pressed_Summary := 0;

@@ -54,6 +54,14 @@ private package Adi.Widget.Html_View.Markup is
 
    function Decode_Entities (S : String) return String;
 
+   --  Each attribute of a tag's text in the order written, its name in
+   --  lower case and its value as written, Tag_Content (First .. Last)
+   --  (empty for one written without a value), until Process sets Stop.
+   procedure Scan_Attributes
+     (Tag_Content : String;
+      Process     : not null access procedure
+        (Key : String; First : Positive; Last : Natural; Stop : out Boolean));
+
    --  The value of attribute Name in a tag's text, character references
    --  decoded; Found False when the tag has none. An attribute written
    --  without a value is found, with value "".

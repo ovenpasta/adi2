@@ -923,6 +923,219 @@ procedure Html_View_Limits_Test is
       New_Line;
    end Test_Work_Cut_Only_When_Cut;
 
+   --  Rules every element matches, more than the cascades' work budget
+   --  lets the document's sheets be matched for all of them: the
+   --  elements cascaded once it is spent take the default sheet's rules
+   --  alone, at the same element every time, and the cut is counted.
+   procedure Test_Cascade_Budget is
+      use type Adi.CSS_Styles.Color_Value;
+      W      : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+      Divs   : constant := 400;
+      Rules  : constant := 4_096;
+      Page   : Unbounded_String := To_Unbounded_String ("<style>");
+      Red    : constant Adi.CSS_Styles.Color_Value := Adi.CSS_Styles.RGB (255, 0, 0);
+      Blue   : constant Adi.CSS_Styles.Color_Value := Adi.CSS_Styles.RGB (0, 0, 255);
+
+      function Id (K : Positive) return String is
+        ("d" & Ada.Strings.Fixed.Trim (K'Image, Ada.Strings.Both));
+
+      function Style_Of (K : Positive) return Adi.CSS_Styles.Resolved_Style is
+         Found : Boolean;
+      begin
+         return S : constant Adi.CSS_Styles.Resolved_Style :=
+           Adi.Widget.Html_View.Testing.Element_Style (W, Id (K), Found)
+         do
+            Assert (Found, "element " & Id (K) & " has a style");
+         end return;
+      end Style_Of;
+
+      --  The first element the document's rules no longer reach.
+      function First_Cut return Natural is
+      begin
+         for K in 1 .. Divs loop
+            if Style_Of (K).Color /= Red then
+               return K;
+            end if;
+         end loop;
+         return 0;
+      end First_Cut;
+
+      Cut_At : Natural;
+   begin
+      Put_Line ("Test: cascade work budget");
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
+      Adi.Widget.Html_View.Set_Default_Stylesheet_String
+        (W, "div { background-color: rgb(0, 0, 255) }");
+      Append (Page, Rules * "div { color: rgb(255, 0, 0) } ");
+      Append (Page, "a:hover { color: rgb(0, 128, 0) }</style><a href='#h'>link</a>");
+      for K in 1 .. Divs loop
+         Append (Page, "<div id='" & Id (K) & "'>x</div>");
+      end loop;
+      Adi.Widget.Html_View.Set_HTML (W, To_String (Page));
+      Adi.Widget.Build_Items (+W);
+      declare
+         S      : constant Adi.Widget.Html_View.Html_Statistics :=
+           Adi.Widget.Html_View.Statistics (W);
+         Budget : constant Natural :=
+           Natural'Max (Adi.Widget.Html_View.Min_Cascade_Work,
+                        Adi.Widget.Html_View.Cascade_Work_Factor * S.Nodes);
+      begin
+         Assert (S.Cascade_Cut, "the cascades run out of work:" & S.Cascade_Work'Image
+                 & " of" & Budget'Image);
+         Assert (S.Cascade_Work >= Budget and then S.Cascade_Work <= 2 * Budget,
+                 "having done their budget, and at most twice it:" & S.Cascade_Work'Image);
+      end;
+      Cut_At := First_Cut;
+      Assert (Cut_At > 1 and then Cut_At < Divs,
+              "the first elements take the document's rules, the last do not:" & Cut_At'Image);
+      Assert ((for all K in Cut_At .. Divs => Style_Of (K).Color /= Red)
+                and then (for all K in 1 .. Divs => Style_Of (K).Background_Color = Blue),
+              "past it none does, and all take the default sheet's");
+
+      --  Cut, it keeps its cascades as the pointer moves.
+      declare
+         Spent : constant Natural := Adi.Widget.Html_View.Statistics (W).Cascade_Work;
+         Link  : Natural := 0;
+      begin
+         for I in 1 .. Adi.Widget.Item_Count (+W) loop
+            if Index (Adi.Widget.Get_Item (+W, I).Text_Content, "link") > 0 then
+               Link := I;
+            end if;
+         end loop;
+         Assert (Link > 0, "the link is laid out");
+         if Link > 0 then
+            declare
+               G : constant Adi.Core.Rectangle := Adi.Widget.Get_Item (+W, Link).Geometry;
+               use type Adi.Core.Pixel_Type;
+            begin
+               Adi.Widget.Set_Hovered (+W);
+               Adi.Widget.On_Mouse_Move (+W, X => G.X + G.Width / 2.0, Y => G.Y + G.Height / 2.0);
+               Adi.Widget.Build_Items (+W);
+               Adi.Widget.Set_Hovered (+W, False);
+               Adi.Widget.Build_Items (+W);
+            end;
+         end if;
+         Assert (Adi.Widget.Html_View.Statistics (W).Cascade_Cut
+                   and then Adi.Widget.Html_View.Statistics (W).Cascade_Work = Spent
+                   and then First_Cut = Cut_At,
+                 "a cut document is not cascaded again as the pointer moves");
+      end;
+
+      --  The same document again stops at the same element.
+      Adi.Widget.Html_View.Set_HTML (W, To_String (Page));
+      Adi.Widget.Build_Items (+W);
+      Assert (First_Cut = Cut_At, "a document laid out alike is cut alike:" & First_Cut'Image);
+
+      --  A document within it is not cut.
+      Adi.Widget.Html_View.Set_HTML
+        (W, "<style>div { color: rgb(255, 0, 0) }</style><div id='d1'>x</div>");
+      Adi.Widget.Build_Items (+W);
+      Assert (not Adi.Widget.Html_View.Statistics (W).Cascade_Cut
+                and then Style_Of (1).Color = Red,
+              "a document within its budget is matched whole");
+      New_Line;
+   end Test_Cascade_Budget;
+
+   --  Work that grows with the document alone: ::before and ::after on
+   --  every element of a long document, and elements of thousands of
+   --  classes tested against thousands of class rules, each class test
+   --  a lookup.
+   procedure Test_Cascade_Linear is
+      W    : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+      Page : Unbounded_String;
+      Pairs   : constant := 20_000;
+      Classes : constant := 5_000;
+   begin
+      Put_Line ("Test: cascade work grows with the document");
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
+      Page := To_Unbounded_String
+        ("<style>p::before { content: 'b' } p::after { content: 'a' }"
+         & " div p { color: red }</style>");
+      for K in 1 .. Pairs loop
+         Append (Page, "<div><p>x</p></div>");
+      end loop;
+      Adi.Widget.Html_View.Set_HTML (W, To_String (Page));
+      Adi.Widget.Build_Items (+W);
+      declare
+         S : constant Adi.Widget.Html_View.Html_Statistics := Adi.Widget.Html_View.Statistics (W);
+      begin
+         Assert (not S.Cascade_Cut and then S.Cascade_Work <= 64 * S.Nodes,
+                 "generated content:" & S.Cascade_Work'Image & " work for" & S.Nodes'Image & " nodes");
+      end;
+
+      Page := To_Unbounded_String ("<style>");
+      for K in 1 .. Classes loop
+         Append (Page, ".a.y" & Ada.Strings.Fixed.Trim (K'Image, Ada.Strings.Both) & " { color: blue } ");
+      end loop;
+      Append (Page, "</style>");
+      for D in 1 .. 40 loop
+         Append (Page, "<div class='a");
+         for K in 1 .. Classes loop
+            Append (Page, " z" & Ada.Strings.Fixed.Trim (K'Image, Ada.Strings.Both));
+         end loop;
+         Append (Page, "'>x</div>");
+      end loop;
+      Adi.Widget.Html_View.Set_HTML (W, To_String (Page));
+      Adi.Widget.Build_Items (+W);
+      declare
+         S : constant Adi.Widget.Html_View.Html_Statistics := Adi.Widget.Html_View.Statistics (W);
+      begin
+         Assert (not S.Cascade_Cut and then S.Cascade_Work <= 20 * Classes * 40,
+                 "many classes against many class rules:" & S.Cascade_Work'Image & " work");
+      end;
+      New_Line;
+   end Test_Cascade_Linear;
+
+   --  More classes and attributes than the cascades index: the elements
+   --  past Max_Indexed_Classes and Max_Indexed_Attributes are matched by
+   --  reading their tags as written, alike.
+   procedure Test_Index_Limits is
+      use type Adi.CSS_Styles.Color_Value;
+      W     : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+      Each  : constant := 16;
+      Divs  : constant := Adi.Widget.Html_View.Max_Indexed_Attributes / Each + 64;
+      Page  : Unbounded_String := To_Unbounded_String
+        ("<style>.k15[data-a15='v&'] { color: rgb(255, 0, 0) }</style>");
+      Red   : constant Adi.CSS_Styles.Color_Value := Adi.CSS_Styles.RGB (255, 0, 0);
+
+      function Color_Of (Id : String) return Adi.CSS_Styles.Color_Value is
+         Found : Boolean;
+         S     : constant Adi.CSS_Styles.Resolved_Style :=
+           Adi.Widget.Html_View.Testing.Element_Style (W, Id, Found);
+      begin
+         Assert (Found, "element " & Id & " has a style");
+         return S.Color;
+      end Color_Of;
+   begin
+      Put_Line ("Test: class and attribute index limits");
+      pragma Assert (Each * Divs > Adi.Widget.Html_View.Max_Indexed_Classes);
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
+      for D in 1 .. Divs loop
+         Append (Page, "<div id=d" & Ada.Strings.Fixed.Trim (D'Image, Ada.Strings.Both) & " class='");
+         for K in 0 .. Each - 1 loop
+            Append (Page, " k" & Ada.Strings.Fixed.Trim (K'Image, Ada.Strings.Both));
+         end loop;
+         Append (Page, "'");
+         for K in 1 .. Each - 2 loop
+            Append (Page, " data-a" & Ada.Strings.Fixed.Trim (K'Image, Ada.Strings.Both) & "=x");
+         end loop;
+         Append (Page, (if D = Divs - 1 then " data-a15='v'>x</div>" else " data-a15='v&amp;'>x</div>"));
+      end loop;
+      Adi.Widget.Html_View.Set_HTML (W, To_String (Page));
+      Adi.Widget.Build_Items (+W);
+      Assert (not Adi.Widget.Html_View.Statistics (W).Cascade_Cut, "within the work budget");
+      Assert (Color_Of ("d1") = Red, "an indexed element matches");
+      Assert (Color_Of ("d" & Ada.Strings.Fixed.Trim (Divs'Image, Ada.Strings.Both)) = Red,
+              "one past the limits matches alike, read as written");
+      Assert (Color_Of ("d" & Ada.Strings.Fixed.Trim (Natural'Image (Divs - 1), Ada.Strings.Both))
+                /= Red,
+              "and one whose value differs does not");
+      New_Line;
+   end Test_Index_Limits;
+
 begin
    Start_Suite ("HTML view limits test");
    Test_Large_Documents;
@@ -938,5 +1151,8 @@ begin
    Test_Many_Floats;
    Test_Work_Budget;
    Test_Work_Cut_Only_When_Cut;
+   Test_Cascade_Budget;
+   Test_Cascade_Linear;
+   Test_Index_Limits;
    Finish;
 end Html_View_Limits_Test;

@@ -437,13 +437,13 @@ package body Adi.Widget.Html_View.Markup is
       return I <= S'Last and then S (I) = '/';
    end Is_Closing_Tag;
 
-   function Find_Attribute
+   procedure Scan_Attributes
      (Tag_Content : String;
-      Name        : String;
-      Found       : out Boolean) return String
+      Process     : not null access procedure
+        (Key : String; First : Positive; Last : Natural; Stop : out Boolean))
    is
-      Name_Low : constant String := Lower (Name);
-      I        : Integer := Tag_Content'First;
+      I    : Integer := Tag_Content'First;
+      Stop : Boolean := False;
 
       procedure Skip_Spaces is
       begin
@@ -469,43 +469,36 @@ package body Adi.Widget.Html_View.Markup is
          return Lower (Tag_Content (Start .. I - 1));
       end Read_Ident;
 
-      function Read_Value return String is
+      --  The value at I: First .. Last of Tag_Content, empty (Last
+      --  below First) where there is none or its quote is not closed.
+      procedure Read_Value (First : out Positive; Last : out Natural) is
          Quote : Character;
-         Start : Integer;
       begin
+         First := I;
+         Last := I - 1;
          if I > Tag_Content'Last then
-            return "";
+            return;
          end if;
 
          if Tag_Content (I) = '"' or else Tag_Content (I) = ''' then
             Quote := Tag_Content (I);
             I := I + 1;
-            Start := I;
+            First := I;
             while I <= Tag_Content'Last and then Tag_Content (I) /= Quote loop
                I := I + 1;
             end loop;
 
-            if I <= Tag_Content'Last then
-               return Tag_Content (Start .. I - 1);
-            end if;
-
-            return "";
+            Last := (if I <= Tag_Content'Last then I - 1 else First - 1);
+            return;
          end if;
 
-         Start := I;
          while I <= Tag_Content'Last loop
             exit when Is_HTML_Space (Tag_Content (I)) or else Tag_Content (I) = '>';
             I := I + 1;
          end loop;
-
-         if I <= Start then
-            return "";
-         end if;
-
-         return Tag_Content (Start .. I - 1);
+         Last := I - 1;
       end Read_Value;
    begin
-      Found := False;
       while I <= Tag_Content'Last loop
          Skip_Spaces;
          exit when I > Tag_Content'Last;
@@ -522,26 +515,42 @@ package body Adi.Widget.Html_View.Markup is
                   I := I + 1;
                   Skip_Spaces;
                   declare
-                     Value : constant String := Read_Value;
+                     First : Positive;
+                     Last  : Natural;
                   begin
-                     if Key = Name_Low then
-                        Found := True;
-                        return Decode_Entities (Value);
-                     end if;
+                     Read_Value (First, Last);
+                     Process (Key, First, Last, Stop);
                   end;
-               elsif Key = Name_Low then
-                  Found := True;
-                  return "";
+               else
+                  Process (Key, I, I - 1, Stop);
                end if;
+               exit when Stop;
             end if;
          end;
       end loop;
+   end Scan_Attributes;
 
-      return "";
-   exception
-      when others =>
-         Found := False;
-         return "";
+   function Find_Attribute
+     (Tag_Content : String;
+      Name        : String;
+      Found       : out Boolean) return String
+   is
+      Name_Low : constant String := Lower (Name);
+      Hit      : Boolean := False;
+      Result   : Unbounded_String;
+
+      procedure Take (Key : String; First : Positive; Last : Natural; Stop : out Boolean) is
+      begin
+         Stop := Key = Name_Low;
+         if Stop then
+            Hit := True;
+            Result := To_Unbounded_String (Decode_Entities (Tag_Content (First .. Last)));
+         end if;
+      end Take;
+   begin
+      Scan_Attributes (Tag_Content, Take'Access);
+      Found := Hit;
+      return To_String (Result);
    end Find_Attribute;
 
    function Extract_Attribute

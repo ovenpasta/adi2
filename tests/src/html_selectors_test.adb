@@ -685,6 +685,49 @@ begin
    Rejects (Repeat (":is(", Max_Nesting + 1) & "p" & Repeat (")", Max_Nesting + 1));
    Rejects (":is(p, " & Repeat (":where(", Max_Nesting) & "p" & Repeat (")", Max_Nesting + 1));
 
+   Section ("places among siblings");
+   Assert (Sibling_Position (Doc, 9, From_End => False, Of_Type => False) = 2
+             and then Sibling_Position (Doc, 9, From_End => True, Of_Type => False) = 1
+             and then Sibling_Position (Doc, 4, From_End => True, Of_Type => True) = 2
+             and then Sibling_Position (Doc, 6, From_End => False, Of_Type => True) = 2,
+           "a document's places walk its siblings, the type folded to lower case");
+   Expect ("li:nth-child(2)", 9, True);
+   Expect ("li:nth-last-child(2)", 8, True);
+   Expect ("p:nth-of-type(2)", 6, True);
+   Expect ("p:nth-last-of-type(2)", 4, True);
+   Expect ("p:only-of-type", 4, False);
+   Expect ("ul:only-of-type", 7, True);
+
+   Section ("a match given a limit");
+   declare
+      S      : Selector;
+      Result : Boolean;
+      Full   : Natural;
+      Steps  : Natural := 0;
+   begin
+      Assert (Parse ("html body div p a", S), "the chain parses");
+      Full := Adi.HTML_Selectors.Testing.Match_Steps (S, Doc, 5, Result);
+      Assert (Result and then Full >= 5, "unlimited, it matches in" & Full'Image & " compounds");
+      Assert (Matches (S, Doc, 5, Limit => Full, Steps => Steps) and then Steps = Full,
+              "a limit it reaches lets it match");
+      Assert (not Matches (S, Doc, 5, Limit => Full - 1, Steps => Steps)
+                and then Steps <= Full - 1,
+              "one short, it gives up without a match:" & Steps'Image);
+      Assert (not Matches (S, Doc, 5, Limit => 0, Steps => Steps) and then Steps = 0,
+              "a limit of none tries nothing");
+   end;
+   declare
+      S      : Selector;
+      Steps  : Natural := 0;
+      Flat   : Chain_Document (Flat => True);
+   begin
+      Assert (Parse ("b:has(~ div)", S), "a :has() selector parses");
+      Assert (Matches (S, Flat, 1, Limit => Natural'Last, Steps => Steps) and then Steps > 10,
+              "unlimited, it walks the line of siblings to the div:" & Steps'Image);
+      Assert (not Matches (S, Flat, 1, Limit => 10, Steps => Steps) and then Steps <= 10,
+              "a :has() walk stops at the limit:" & Steps'Image);
+   end;
+
    Section ("dynamic");
    declare
       S : Selector;

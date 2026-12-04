@@ -3,10 +3,15 @@
 
 pragma Ada_2022;
 
+with Ada.Characters.Handling;
+with Ada.Containers.Indefinite_Hashed_Maps;
+with Ada.Containers.Vectors;
+with Ada.Strings.Fixed;
 with Ada.Strings.Hash;
 with Ada.Strings;
 with Adi.Clock;
 with Adi.CSS_Styles.Rule_Pools;        use Adi.CSS_Styles.Rule_Pools;
+with Adi.Build_Profile;
 with Adi.Log;
 with Adi.Widget.Html_View.Bidi_Prep;   use Adi.Widget.Html_View.Bidi_Prep;
 with Adi.Widget.Html_View.Customs;     use Adi.Widget.Html_View.Customs;
@@ -282,6 +287,8 @@ package body Adi.Widget.Html_View.Cascade is
    overriding function Has_No_Children (D : View_Document; E : Positive) return Boolean;
    overriding function First_Child_Of (D : View_Document; E : Positive) return Natural;
    overriding function Is_Right_To_Left (D : View_Document; E : Positive) return Boolean;
+   overriding function Sibling_Position
+     (D : View_Document; E : Positive; From_End, Of_Type : Boolean) return Positive;
 
    --  Past the last node. Generated nodes, appended during a layout,
    --  move it: a cascade taken for element 1 is good for the node count
@@ -298,56 +305,317 @@ package body Adi.Widget.Html_View.Cascade is
      (if E >= Html_Element (D) then ""
       else Trimmed (To_String (D.View.Doc.Nodes (E).Attrs.Id_Attr)));
 
+   --  Work added to the cascades' (Cascade_Work_Factor), saturating.
+   procedure Add_Work (Doc : not null Document_Access; Work : Natural) is
+   begin
+      Doc.Cascade_Work :=
+        (if Work >= Natural'Last - Doc.Cascade_Work then Natural'Last
+         else Doc.Cascade_Work + Work);
+   end Add_Work;
+
+   --  The id of Name, lower case, in Ids; made where Make and
+   --  Max_Indexed_Name_Bytes allow it, else 0 when it has none.
+   function Name_Id
+     (Doc  : not null Document_Access;
+      Ids  : in out Name_Id_Maps.Map;
+      Name : String;
+      Make : Boolean) return Natural
+   is
+      Position : constant Name_Id_Maps.Cursor := Ids.Find (Name);
+   begin
+      if Name_Id_Maps.Has_Element (Position) then
+         return Name_Id_Maps.Element (Position);
+      elsif not Make or else Name'Length > Max_Indexed_Name_Bytes - Doc.Index_Name_Bytes then
+         return 0;
+      end if;
+      Ids.Insert (Name, Natural (Ids.Length) + 1);
+      Doc.Index_Name_Bytes := Doc.Index_Name_Bytes + Name'Length;
+      return Natural (Ids.Length);
+   end Name_Id;
+
+   --  Element E's span, grown to the nodes geometrically.
+   procedure Grow_Spans
+     (Doc : not null Document_Access; Spans : in out Index_Span_Vectors.Vector)
+   is
+      use type Ada.Containers.Count_Type;
+   begin
+      if Spans.Length < Doc.Nodes.Length then
+         if Spans.Capacity < Doc.Nodes.Length then
+            Spans.Reserve_Capacity
+              (Ada.Containers.Count_Type'Max (Doc.Nodes.Length, 2 * Spans.Capacity));
+         end if;
+         while Spans.Length < Doc.Nodes.Length loop
+            Spans.Append (Index_Span'(others => <>));
+         end loop;
+      end if;
+   end Grow_Spans;
+
+   function Span_Of (Spans : Index_Span_Vectors.Vector; E : Positive) return Index_Span is
+     (if E <= Spans.Last_Index then Spans.Element (E) else (others => <>));
+
+   package Sort_Ids is new Id_Vectors.Generic_Sorting;
+
+   function Entry_Before (L, R : Attribute_Entry) return Boolean is
+     (L.Name < R.Name or else (L.Name = R.Name and then L.First < R.First));
+
+   package Sort_Entries is new Attribute_Entry_Vectors.Generic_Sorting (Entry_Before);
+
+   --  The work reading Bytes of a tag's text stands for.
+   function Read_Work (Bytes : Natural) return Natural is
+     (Work_Compound * (1 + Bytes / Adi.HTML_Selectors.Step_Bytes));
+
+   --  Whether Lower (a class of Value) is Name: a class attribute read as
+   --  written.
+   function Lists_Class (Value : String; Name : String) return Boolean is
+      I : Natural := Value'First;
+   begin
+      while I <= Value'Last loop
+         while I <= Value'Last and then Is_Whitespace (Value (I)) loop
+            I := I + 1;
+         end loop;
+         declare
+            Start : constant Natural := I;
+         begin
+            while I <= Value'Last and then not Is_Whitespace (Value (I)) loop
+               I := I + 1;
+            end loop;
+            if I > Start and then I - Start = Name'Length
+              and then (for all K in 0 .. Name'Length - 1 =>
+                          Ada.Characters.Handling.To_Lower (Value (Start + K))
+                          = Name (Name'First + K))
+            then
+               return True;
+            end if;
+         end;
+      end loop;
+      return False;
+   end Lists_Class;
+
+   --  Element E's classes, lower case, indexed once: a class test then
+   --  costs a binary search, however many classes E has.
+   procedure Index_Classes (Doc : not null Document_Access; E : Positive)
+   with No_Inline
+   is
+      Value : constant String := To_String (Doc.Nodes (E).Attrs.Class_Attr);
+      I     : Natural := Value'First;
+      Ids   : Id_Vectors.Vector;
+      Room  : constant Natural := Max_Indexed_Classes - Natural (Doc.Class_Pool.Length);
+      Fits  : Boolean := True;
+   begin
+      Grow_Spans (Doc, Doc.Class_Spans);
+      while Fits and then I <= Value'Last loop
+         while I <= Value'Last and then Is_Whitespace (Value (I)) loop
+            I := I + 1;
+         end loop;
+         declare
+            Start : constant Natural := I;
+         begin
+            while I <= Value'Last and then not Is_Whitespace (Value (I)) loop
+               I := I + 1;
+            end loop;
+            if I > Start then
+               Add_Work (Doc, Work_Compound);
+               declare
+                  Id : constant Natural :=
+                    Name_Id (Doc, Doc.Class_Ids, Lower (Value (Start .. I - 1)), True);
+               begin
+                  --  Room for E's classes, written twice or not, or
+                  --  E is not indexed.
+                  Fits := Id /= 0 and then Natural (Ids.Length) < Room;
+                  if Fits then
+                     Ids.Append (Id);
+                  end if;
+               end;
+            end if;
+         end;
+      end loop;
+      if not Fits then
+         Doc.Class_Spans.Replace_Element (E, (State => Past_Limit, others => <>));
+         return;
+      end if;
+      Sort_Ids.Sort (Ids);
+      declare
+         First : constant Positive := Doc.Class_Pool.Last_Index + 1;
+      begin
+         for K in Ids.First_Index .. Ids.Last_Index loop
+            if K = Ids.First_Index or else Ids (K) /= Ids (K - 1) then
+               Doc.Class_Pool.Append (Ids (K));
+            end if;
+         end loop;
+         Doc.Class_Spans.Replace_Element
+           (E, (State => Indexed, First => First,
+                Count => Doc.Class_Pool.Last_Index - First + 1));
+      end;
+   end Index_Classes;
+
    overriding function Has_Class
      (D : View_Document; E : Positive; Name : String) return Boolean
    is
+      Doc : constant not null Document_Access := D.View.Doc;
    begin
       if E >= Html_Element (D) then
          return False;
       end if;
+      if Span_Of (Doc.Class_Spans, E).State = Not_Indexed then
+         Index_Classes (Doc, E);
+      end if;
       declare
-         Value : constant String := To_String (D.View.Doc.Nodes (E).Attrs.Class_Attr);
-         I     : Natural := Value'First;
+         Span : constant Index_Span := Doc.Class_Spans.Element (E);
       begin
-         while I <= Value'Last loop
-            while I <= Value'Last and then Is_Whitespace (Value (I)) loop
-               I := I + 1;
+         if Span.State = Past_Limit then
+            Add_Work (Doc, Read_Work (Length (Doc.Nodes (E).Attrs.Class_Attr)));
+            return Lists_Class (To_String (Doc.Nodes (E).Attrs.Class_Attr), Name);
+         end if;
+         declare
+            Id   : constant Natural := Name_Id (Doc, Doc.Class_Ids, Name, Make => False);
+            Low  : Natural := Span.First;
+            High : Integer := Span.First + Span.Count - 1;
+         begin
+            if Id = 0 then
+               return False;
+            end if;
+            while Low <= High loop
+               declare
+                  Mid : constant Natural := (Low + High) / 2;
+                  At_Mid : constant Positive := Doc.Class_Pool.Element (Mid);
+               begin
+                  if At_Mid = Id then
+                     return True;
+                  elsif At_Mid < Id then
+                     Low := Mid + 1;
+                  else
+                     High := Mid - 1;
+                  end if;
+               end;
             end loop;
-            declare
-               Start : constant Natural := I;
-            begin
-               while I <= Value'Last and then not Is_Whitespace (Value (I)) loop
-                  I := I + 1;
-               end loop;
-               if I > Start and then Lower (Value (Start .. I - 1)) = Name then
-                  return True;
-               end if;
-            end;
-         end loop;
-         return False;
+            return False;
+         end;
       end;
    end Has_Class;
+
+   --  Element E's attributes indexed once, each the first written under
+   --  its name, as Find_Attribute reads them: its value stays where the
+   --  tag's text holds it.
+   procedure Index_Attributes (Doc : not null Document_Access; E : Positive)
+   with No_Inline
+   is
+      Found : Attribute_Entry_Vectors.Vector;
+      Room  : constant Natural :=
+        Max_Indexed_Attributes - Natural (Doc.Attribute_Pool.Length);
+      Fits  : Boolean := True;
+
+      procedure Take (Key : String; First : Positive; Last : Natural; Stop : out Boolean) is
+         Id : constant Natural := Name_Id (Doc, Doc.Attribute_Ids, Key, True);
+      begin
+         Add_Work (Doc, Read_Work (Key'Length + Natural'Max (0, Last - First + 1)));
+         Fits := Id /= 0 and then Natural (Found.Length) < Room;
+         Stop := not Fits;
+         if Fits then
+            Found.Append (Attribute_Entry'(Name => Id, First => First, Last => Last));
+         end if;
+      end Take;
+   begin
+      Grow_Spans (Doc, Doc.Attribute_Spans);
+      Scan_Attributes (To_String (Doc.Nodes (E).Attrs.Raw_Attrs), Take'Access);
+      Sort_Entries.Sort (Found);
+      if not Fits then
+         Doc.Attribute_Spans.Replace_Element (E, (State => Past_Limit, others => <>));
+         return;
+      end if;
+      declare
+         First : constant Positive := Doc.Attribute_Pool.Last_Index + 1;
+      begin
+         for K in Found.First_Index .. Found.Last_Index loop
+            if K = Found.First_Index or else Found (K).Name /= Found (K - 1).Name then
+               Doc.Attribute_Pool.Append (Found (K));
+            end if;
+         end loop;
+         Doc.Attribute_Spans.Replace_Element
+           (E, (State => Indexed, First => First,
+                Count => Doc.Attribute_Pool.Last_Index - First + 1));
+      end;
+   end Index_Attributes;
+
+   --  Raw (First .. Last), character references decoded, from 1.
+   function Value_At (Raw : Unbounded_String; First : Positive; Last : Natural) return String is
+   begin
+      if Last < First then
+         return "";
+      end if;
+      declare
+         S : String renames Slice (Raw, First, Last);
+      begin
+         if Ada.Strings.Fixed.Index (S, "&") > 0 then
+            return Decode_Entities (S);
+         end if;
+         return R : String (1 .. S'Length) do
+            R := S;
+         end return;
+      end;
+   end Value_At;
 
    overriding function Attribute_Of
      (D : View_Document; E : Positive; Name : String; Found : out Boolean)
       return String
    is
+      Doc : constant not null Document_Access := D.View.Doc;
+
+      --  E's value for Name, from the index or, past its limits, from
+      --  the tag's text as written.
+      function Own_Value return String is
+      begin
+         if Span_Of (Doc.Attribute_Spans, E).State = Not_Indexed then
+            Index_Attributes (Doc, E);
+         end if;
+         declare
+            Span : constant Index_Span := Doc.Attribute_Spans.Element (E);
+         begin
+            if Span.State = Past_Limit then
+               Add_Work (Doc, Read_Work (Length (Doc.Nodes (E).Attrs.Raw_Attrs)));
+               return Find_Attribute (To_String (Doc.Nodes (E).Attrs.Raw_Attrs), Name, Found);
+            end if;
+            declare
+               Id   : constant Natural :=
+                 Name_Id (Doc, Doc.Attribute_Ids, Lower (Name), Make => False);
+               Low  : Natural := Span.First;
+               High : Integer := Span.First + Span.Count - 1;
+            begin
+               if Id /= 0 then
+                  while Low <= High loop
+                     declare
+                        Mid    : constant Natural := (Low + High) / 2;
+                        At_Mid : constant Attribute_Entry := Doc.Attribute_Pool.Element (Mid);
+                     begin
+                        if At_Mid.Name = Id then
+                           Found := True;
+                           return Value_At (Doc.Nodes (E).Attrs.Raw_Attrs, At_Mid.First, At_Mid.Last);
+                        elsif At_Mid.Name < Id then
+                           Low := Mid + 1;
+                        else
+                           High := Mid - 1;
+                        end if;
+                     end;
+                  end loop;
+               end if;
+               return "";
+            end;
+         end;
+      end Own_Value;
    begin
       Found := False;
       if E >= Html_Element (D) then
          return "";
       end if;
       declare
-         Value : constant String :=
-           Find_Attribute (To_String (D.View.Doc.Nodes (E).Attrs.Raw_Attrs), Name, Found);
+         Value : constant String := Own_Value;
       begin
          --  A details element's open is its state, which a click turns.
          if Name'Length = 4 and then Lower (Name) = "open"
-           and then not D.View.Doc.Details.Is_Empty
-           and then D.View.Doc.Details.Contains (E)
+           and then not Doc.Details.Is_Empty
+           and then Doc.Details.Contains (E)
          then
             declare
-               State : constant Details_State := D.View.Doc.Details.Element (E);
+               State : constant Details_State := Doc.Details.Element (E);
             begin
                Found := State.Open;
                return (if State.Open and then State.Written_Open then Value else "");
@@ -396,6 +664,120 @@ package body Adi.Widget.Html_View.Cascade is
    overriding function Next_Sibling_Of
      (D : View_Document; E : Positive) return Natural is
      (Element_Sibling (D, E, +1));
+
+   package Type_Count_Maps is new Ada.Containers.Indefinite_Hashed_Maps
+     (Key_Type        => String,
+      Element_Type    => Positive,
+      Hash            => Ada.Strings.Hash,
+      Equivalent_Keys => "=");
+
+   --  The places of Parent's element children, made at once: the tags
+   --  folded to lower case, each a count kept per tag, so a parent of N
+   --  children costs N rather than N squared.
+   procedure Place_Children (Doc : not null Document_Access; Parent : Positive)
+   with No_Inline
+   is
+      use type Ada.Containers.Count_Type;
+      Kids    : Node_Index_Vectors.Vector renames
+        Doc.Nodes.Constant_Reference (Parent).Children;
+      Count   : Natural := 0;
+      Of_Type : Type_Count_Maps.Map;
+
+      function Is_Element (K : Natural) return Boolean is
+        (K > 0 and then Doc.Nodes (K).Kind = Element_Node);
+   begin
+      --  Grown geometrically, as Ensure_Cascade grows Cascades:
+      --  generated nodes arrive one at a time.
+      if Doc.Sibling_Places.Length < Doc.Nodes.Length then
+         if Doc.Sibling_Places.Capacity < Doc.Nodes.Length then
+            Doc.Sibling_Places.Reserve_Capacity
+              (Ada.Containers.Count_Type'Max
+                 (Doc.Nodes.Length, 2 * Doc.Sibling_Places.Capacity));
+         end if;
+         while Doc.Sibling_Places.Length < Doc.Nodes.Length loop
+            Doc.Sibling_Places.Append (Sibling_Place'(others => 0));
+         end loop;
+      end if;
+      for K of Kids loop
+         if Is_Element (K) then
+            Count := Count + 1;
+            declare
+               Tag : constant String := Lower (To_String (Doc.Nodes (K).Tag_Name));
+               At_Tag : constant Type_Count_Maps.Cursor := Of_Type.Find (Tag);
+               Seen   : Positive := 1;
+            begin
+               if Type_Count_Maps.Has_Element (At_Tag) then
+                  Seen := Type_Count_Maps.Element (At_Tag) + 1;
+                  Of_Type.Replace_Element (At_Tag, Seen);
+               else
+                  Of_Type.Insert (Tag, 1);
+               end if;
+               Doc.Sibling_Places (K) := (First         => Count,
+                                          Last          => 0,
+                                          First_Of_Type => Seen,
+                                          Last_Of_Type  => 0);
+            end;
+         end if;
+      end loop;
+      for K of Kids loop
+         if Is_Element (K) then
+            declare
+               Place : Sibling_Place renames Doc.Sibling_Places.Reference (K);
+            begin
+               Place.Last := Count - Place.First + 1;
+               Place.Last_Of_Type :=
+                 Of_Type (Lower (To_String (Doc.Nodes (K).Tag_Name)))
+                 - Place.First_Of_Type + 1;
+            end;
+         end if;
+      end loop;
+   end Place_Children;
+
+   --  Read from the places made for E's parent. body, the html element
+   --  and a generated node have no element siblings.
+   overriding function Sibling_Position
+     (D : View_Document; E : Positive; From_End, Of_Type : Boolean) return Positive
+   is
+      use type Ada.Containers.Count_Type;
+      Doc : constant not null Document_Access := D.View.Doc;
+
+      function Place_Of (Place : Sibling_Place) return Positive is
+        (if Of_Type then (if From_End then Place.Last_Of_Type else Place.First_Of_Type)
+         else (if From_End then Place.Last else Place.First));
+   begin
+      if E = 1 or else E >= Html_Element (D) then
+         return 1;
+      end if;
+      if Doc.Sibling_Places.Length >= Ada.Containers.Count_Type (E) then
+         declare
+            Place : constant Sibling_Place := Doc.Sibling_Places.Element (E);
+         begin
+            if Place.First /= 0 then
+               return Place_Of (Place);
+            end if;
+         end;
+      end if;
+      declare
+         Held : Node renames Doc.Nodes.Constant_Reference (E).Element.all;
+      begin
+         if Held.Kind /= Element_Node or else Held.Position = 0 then
+            return Adi.HTML_Selectors.Sibling_Position
+              (Adi.HTML_Selectors.Document (D), E, From_End, Of_Type);
+         end if;
+         if Doc.Sibling_Places.Length < Ada.Containers.Count_Type (E)
+           or else Doc.Sibling_Places (E).First = 0
+         then
+            Place_Children (Doc, Held.Parent);
+         end if;
+      end;
+      --  A node its parent does not list among its children has no
+      --  place there: walked as the matcher would.
+      if Doc.Sibling_Places.Element (E).First = 0 then
+         return Adi.HTML_Selectors.Sibling_Position
+           (Adi.HTML_Selectors.Document (D), E, From_End, Of_Type);
+      end if;
+      return Place_Of (Doc.Sibling_Places.Element (E));
+   end Sibling_Position;
 
    --  The html element above body holds only body.
    overriding function First_Child_Of (D : View_Document; E : Positive) return Natural is
@@ -522,29 +904,189 @@ package body Adi.Widget.Html_View.Cascade is
    function Covers (Have, Need : Name_Signature) return Boolean is
      (for all W in Name_Signature'Range => Interfaces."=" (Interfaces."and" (Have (W), Need (W)), Need (W)));
 
+   --  The names node P carries for the elements below it: its type, id
+   --  and classes, lower case.
+   procedure Mark_Own_Names
+     (Doc : View_Document; P : Positive; Present : in out Name_Signature)
+   with No_Inline
+   is
+   begin
+      Mark (Present, Ancestor_Key (Adi.HTML_Selectors.Tag_Name, Lower (Doc.Tag_Of (P))));
+      if Doc.Id_Of (P) /= "" then
+         Mark (Present, Ancestor_Key (Adi.HTML_Selectors.Id_Name, Lower (Doc.Id_Of (P))));
+      end if;
+      if P <= Natural (Doc.View.Doc.Nodes.Length) then
+         declare
+            Classes : constant String :=
+              Lower (To_String (Doc.View.Doc.Nodes (P).Attrs.Class_Attr));
+            I       : Natural := Classes'First;
+         begin
+            while I <= Classes'Last loop
+               while I <= Classes'Last and then Is_Whitespace (Classes (I)) loop
+                  I := I + 1;
+               end loop;
+               declare
+                  Start : constant Natural := I;
+               begin
+                  while I <= Classes'Last and then not Is_Whitespace (Classes (I)) loop
+                     I := I + 1;
+                  end loop;
+                  if I > Start then
+                     Mark (Present,
+                           Ancestor_Key (Adi.HTML_Selectors.Class_Name, Classes (Start .. I - 1)));
+                     Add_Work (Doc.View.Doc, 1);
+                  end if;
+               end;
+            end loop;
+         end;
+      end if;
+   end Mark_Own_Names;
+
+   --  The names E's ancestors carry, each node's made from its parent's
+   --  and kept until the cascades are dropped. The html element has
+   --  none above it.
+   function Names_Above (Doc : View_Document; E : Positive) return Name_Signature is
+      use type Ada.Containers.Count_Type;
+      State : constant not null Document_Access := Doc.View.Doc;
+   begin
+      if E > Natural (State.Nodes.Length) then
+         return [others => 0];
+      end if;
+      --  Grown geometrically, as Place_Children grows Sibling_Places.
+      if State.Ancestors_Above.Length < State.Nodes.Length then
+         if State.Ancestors_Above.Capacity < State.Nodes.Length then
+            State.Ancestors_Above.Reserve_Capacity
+              (Ada.Containers.Count_Type'Max
+                 (State.Nodes.Length, 2 * State.Ancestors_Above.Capacity));
+         end if;
+         while State.Ancestors_Above.Length < State.Nodes.Length loop
+            State.Ancestors_Above.Append (Ancestor_Names'(others => <>));
+         end loop;
+      end if;
+      if not State.Ancestors_Above (E).Made then
+         declare
+            Chain : Node_Index_Vectors.Vector;
+            P     : Natural := E;
+         begin
+            while P /= 0 and then P <= Natural (State.Nodes.Length)
+              and then not State.Ancestors_Above (P).Made
+            loop
+               Chain.Append (P);
+               P := Doc.Parent_Of (P);
+            end loop;
+            for K in reverse Chain.First_Index .. Chain.Last_Index loop
+               declare
+                  Child  : constant Positive := Chain (K);
+                  Parent : constant Natural := Doc.Parent_Of (Child);
+                  Above  : Name_Signature := [others => 0];
+               begin
+                  if Parent /= 0 then
+                     Above := Names_Above (Doc, Parent);
+                     Mark_Own_Names (Doc, Parent, Above);
+                  end if;
+                  State.Ancestors_Above (Child) := (Made => True, Names => Above);
+               end;
+            end loop;
+         end;
+      end if;
+      return State.Ancestors_Above (E).Names;
+   end Names_Above;
+
+   package Order_Key_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Interfaces.Unsigned_64,
+      "=" => Interfaces."=");
+   package Sort_Keys is new Order_Key_Vectors.Generic_Sorting (Interfaces."<");
+
+   --  The bits of an Order key holding the rule's index.
+   Index_Mask : constant Interfaces.Unsigned_64 :=
+     Interfaces.Unsigned_64 (2 ** Order_Shift - 1);
+
+   --  The work the cascades may do before the document's sheets are no
+   --  longer matched.
+   function Cascade_Budget (Self : Html_View) return Natural is
+     (Natural'Max
+        (Min_Cascade_Work,
+         Natural'Min (Natural'Last / Cascade_Work_Factor, Natural (Self.Doc.Nodes.Length))
+         * Cascade_Work_Factor));
+
    function Matching_Rules
      (Self  : Html_View;
       E     : Positive;
       Index : Rule_Index) return Rule_Index_Vectors.Vector
    is
       Doc   : View_Document (Self'Unrestricted_Access);
+      State : constant not null Document_Access := Self.Doc;
       Tag   : constant String := Lower (Doc.Tag_Of (E));
       Id    : constant String := Lower (Doc.Id_Of (E));
       Real  : constant Boolean := E <= Natural (Self.Doc.Nodes.Length);
       Class_Value : constant String :=
         (if Real then Lower (To_String (Self.Doc.Nodes (E).Attrs.Class_Attr)) else "");
-      Hits : Rule_Index_Vectors.Vector;
+      --  The rules matched, each its Order with its index.
+      Hits : Order_Key_Vectors.Vector;
       --  The names E's ancestors carry.
-      Present : Name_Signature := [others => 0];
+      Present : constant Name_Signature := Names_Above (Doc, E);
+      Budget  : constant Natural := Cascade_Budget (Self);
+      --  The work ran out while E was matched: it keeps the default
+      --  sheet's rules alone.
+      Cut_Here : Boolean := False;
 
+      procedure Count (Work : Natural) is
+      begin
+         Add_Work (State, Work);
+      end Count;
+
+      --  Whether rule R matches E: its selector matched once for every
+      --  rule written with it.
+      function Rule_Matches (R : Positive; Filter : Rule_Filter) return Boolean is
+         Memo  : constant Match_Memo := State.Match_Memos.Element (Filter.First_Same);
+         Own   : constant Boolean := R <= State.Default_Rule_Last;
+         Steps : Natural;
+         Hit   : Boolean;
+      begin
+         Count (1);
+         if Memo.Stamp = State.Match_Stamp then
+            return Memo.Matched;
+         end if;
+         if not Own and then State.Cascade_Work >= Budget then
+            Cut_Here := True;
+            return False;
+         end if;
+         Steps := 0;
+         Hit := Covers (Present, Filter.Ancestors)
+           and then Adi.HTML_Selectors.Matches
+             (State.Sheet_Rules.Constant_Reference (R).Selector, Doc, E,
+              Limit => (if Own then Natural'Last
+                        else (Budget - State.Cascade_Work + Work_Compound - 1) / Work_Compound),
+              Steps => Steps);
+         Count (Natural'Min (Steps, Natural'Last / Work_Compound) * Work_Compound);
+         if not Own and then State.Cascade_Work >= Budget and then not Hit then
+            --  It gave up for want of work, or used the last of it: an
+            --  outcome either way is not kept.
+            Cut_Here := True;
+            return False;
+         end if;
+         State.Match_Memos.Replace_Element
+           (Filter.First_Same, (Stamp => State.Match_Stamp, Matched => Hit));
+         return Hit;
+      end Rule_Matches;
+
+      --  A bucket holds the default sheet's rules first: once the work
+      --  has run out, the rest of it is the document's.
       procedure Try (Rules : Rule_Index_Vectors.Vector) is
       begin
          for R of Rules loop
-            if Covers (Present, Self.Doc.Sheet_Rules (R).Ancestors)
-              and then Adi.HTML_Selectors.Matches (Self.Doc.Sheet_Rules (R).Selector, Doc, E)
-            then
-               Hits.Append (R);
+            if R > State.Default_Rule_Last and then State.Cascade_Work >= Budget then
+               Cut_Here := True;
+               exit;
             end if;
+            declare
+               Filter : constant Rule_Filter := State.Rule_Filters.Element (R);
+            begin
+               if Rule_Matches (R, Filter) then
+                  Count (Work_Matched_Rule);
+                  Hits.Append (Interfaces."or" (Filter.Order, Interfaces.Unsigned_64 (R)));
+               end if;
+            end;
          end loop;
       end Try;
 
@@ -559,52 +1101,19 @@ package body Adi.Widget.Html_View.Cascade is
 
       procedure Add_Attribute (Name : String) is
       begin
+         Count (1);
          Add (Index.By_Attribute, Name);
       end Add_Attribute;
 
-      function Before (L, R : Positive) return Boolean is
-        (Adi.HTML_Selectors."<" (Self.Doc.Sheet_Rules (L).Weight, Self.Doc.Sheet_Rules (R).Weight)
-         or else (not Adi.HTML_Selectors."<" (Self.Doc.Sheet_Rules (R).Weight,
-                                              Self.Doc.Sheet_Rules (L).Weight)
-                  and then L < R));
-
-      package Sort_Hits is new Rule_Index_Vectors.Generic_Sorting ("<" => Before);
       Unique : Rule_Index_Vectors.Vector;
    begin
-      declare
-         P : Natural := Doc.Parent_Of (E);
-      begin
-         while P /= 0 loop
-            Mark (Present, Ancestor_Key (Adi.HTML_Selectors.Tag_Name, Lower (Doc.Tag_Of (P))));
-            if Doc.Id_Of (P) /= "" then
-               Mark (Present, Ancestor_Key (Adi.HTML_Selectors.Id_Name, Lower (Doc.Id_Of (P))));
-            end if;
-            if P <= Natural (Self.Doc.Nodes.Length) then
-               declare
-                  Classes : constant String := Lower (To_String (Self.Doc.Nodes (P).Attrs.Class_Attr));
-                  I       : Natural := Classes'First;
-               begin
-                  while I <= Classes'Last loop
-                     while I <= Classes'Last and then Is_Whitespace (Classes (I)) loop
-                        I := I + 1;
-                     end loop;
-                     declare
-                        Start : constant Natural := I;
-                     begin
-                        while I <= Classes'Last and then not Is_Whitespace (Classes (I)) loop
-                           I := I + 1;
-                        end loop;
-                        if I > Start then
-                           Mark (Present,
-                                 Ancestor_Key (Adi.HTML_Selectors.Class_Name, Classes (Start .. I - 1)));
-                        end if;
-                     end;
-                  end loop;
-               end;
-            end if;
-            P := Doc.Parent_Of (P);
+      if State.Match_Stamp = Natural'Last then
+         for M of State.Match_Memos loop
+            M.Stamp := 0;
          end loop;
-      end;
+         State.Match_Stamp := 0;
+      end if;
+      State.Match_Stamp := State.Match_Stamp + 1;
 
       Try (Index.Any);
       Add (Index.By_Tag, Tag);
@@ -623,6 +1132,7 @@ package body Adi.Widget.Html_View.Cascade is
                   I := I + 1;
                end loop;
                if I > Start then
+                  Count (1);
                   Add (Index.By_Class, Class_Value (Start .. I - 1));
                end if;
             end;
@@ -640,13 +1150,33 @@ package body Adi.Widget.Html_View.Cascade is
          end if;
       end if;
 
-      --  A class or an attribute written twice files its rules twice.
-      Sort_Hits.Sort (Hits);
-      for R of Hits loop
-         if Unique.Is_Empty or else Unique.Last_Element /= R then
-            Unique.Append (R);
-         end if;
+      --  By specificity, then as written. A class or an attribute
+      --  written twice files its rules twice.
+      if not Sort_Keys.Is_Sorted (Hits) then
+         Sort_Keys.Sort (Hits);
+      end if;
+      for Key of Hits loop
+         declare
+            R : constant Positive :=
+              Positive (Interfaces."and" (Key, Index_Mask));
+         begin
+            if (Unique.Is_Empty or else Unique.Last_Element /= R)
+              and then (not Cut_Here or else R <= State.Default_Rule_Last)
+            then
+               Unique.Append (R);
+            end if;
+         end;
       end loop;
+      if Cut_Here then
+         State.Cascade_Cut := True;
+         if Adi.Build_Profile.Is_Development and then not State.Cut_Reported then
+            State.Cut_Reported := True;
+            Adi.Log.Warning
+              ("Html_View: matching selectors took the cascades' work budget"
+               & Natural'Image (Budget) & " (Cascade_Work_Factor); elements"
+               & " cascaded from here on take the default sheet's rules alone");
+         end if;
+      end if;
       return Unique;
    end Matching_Rules;
 
@@ -970,6 +1500,17 @@ package body Adi.Widget.Html_View.Cascade is
    procedure Drop_Cascades (Self : in out Html_View) is
    begin
       Self.Doc.Cascades.Clear;
+      Self.Doc.Sibling_Places.Clear;
+      Self.Doc.Ancestors_Above.Clear;
+      Self.Doc.Class_Ids.Clear;
+      Self.Doc.Class_Spans.Clear;
+      Self.Doc.Class_Pool.Clear;
+      Self.Doc.Attribute_Ids.Clear;
+      Self.Doc.Attribute_Spans.Clear;
+      Self.Doc.Attribute_Pool.Clear;
+      Self.Doc.Index_Name_Bytes := 0;
+      Self.Doc.Cascade_Work := 0;
+      Self.Doc.Cascade_Cut := False;
       Clear (Self.Doc.Cascade_Slots);
       Self.Doc.Generated_Current := False;
       Reset_Custom_Sets (Self);
@@ -980,7 +1521,11 @@ package body Adi.Widget.Html_View.Cascade is
    procedure Follow_Pointer (Self : in out Html_View) is
       Inside : constant Boolean := Get_States (Self) (State_Hovered);
    begin
+      --  A document whose cascades ran out of work keeps them as they
+      --  are: matching it again for each pointer move would spend the
+      --  whole budget each time.
       if Self.Doc.Dynamic_Rules
+        and then not Self.Doc.Cascade_Cut
         and then (Self.Doc.Cascade_Hover /= Self.Doc.Hovered_Node
                   or else Self.Doc.Cascade_Active /= Self.Doc.Active_Node
                   or else Self.Doc.Cascade_Inside /= Inside)
@@ -1068,6 +1613,8 @@ package body Adi.Widget.Html_View.Cascade is
                Store_Cascade (Self, Entry_At);
                Self.Stats.Cascade_Time := Self.Stats.Cascade_Time + Since (Started);
                Self.Stats.Cascades := Self.Stats.Cascades + 1;
+               Self.Stats.Cascade_Work := Self.Doc.Cascade_Work;
+               Self.Stats.Cascade_Cut := Self.Doc.Cascade_Cut;
             end;
          end loop;
       end;
@@ -1275,6 +1822,18 @@ package body Adi.Widget.Html_View.Cascade is
       end loop;
       if Self.Doc.Cascades.Length > Self.Doc.Nodes.Length then
          Self.Doc.Cascades.Set_Length (Self.Doc.Nodes.Length);
+      end if;
+      if Self.Doc.Sibling_Places.Length > Self.Doc.Nodes.Length then
+         Self.Doc.Sibling_Places.Set_Length (Self.Doc.Nodes.Length);
+      end if;
+      if Self.Doc.Ancestors_Above.Length > Self.Doc.Nodes.Length then
+         Self.Doc.Ancestors_Above.Set_Length (Self.Doc.Nodes.Length);
+      end if;
+      if Self.Doc.Class_Spans.Length > Self.Doc.Nodes.Length then
+         Self.Doc.Class_Spans.Set_Length (Self.Doc.Nodes.Length);
+      end if;
+      if Self.Doc.Attribute_Spans.Length > Self.Doc.Nodes.Length then
+         Self.Doc.Attribute_Spans.Set_Length (Self.Doc.Nodes.Length);
       end if;
       Self.Doc.Pseudo_Nodes.Clear;
    end Drop_Generated;

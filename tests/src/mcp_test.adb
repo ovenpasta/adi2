@@ -1361,6 +1361,9 @@ procedure MCP_Test is
             Assert (Error_Of (R) = "" and then Int_Of (R, "nodes") > 0
                     and then Int_Of (R, "layouts") > 0,
                     "html_stats reports the document and its layouts: " & R);
+            Assert (Ada.Strings.Fixed.Index (R, """cascade_work"":") > 0
+                    and then Ada.Strings.Fixed.Index (R, """cascade_cut"":false") > 0,
+                    "and the work its cascades did: " & R);
          end;
          Assert (Error_Of (Ask ("hs2", """command"": ""html_stats"", ""id"":"
                                 & Natural (Get_Id (+One))'Image)) = "widget is not an HTML view",

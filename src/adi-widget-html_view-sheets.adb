@@ -4,9 +4,12 @@
 pragma Ada_2022;
 
 with Ada.Characters.Handling;
+with Ada.Containers.Indefinite_Hashed_Maps;
 with Ada.Directories;
 with Ada.Streams.Stream_IO;
 with Ada.Strings;
+with Ada.Strings.Hash;
+with Interfaces;
 with Ada.Strings.Fixed;
 with Adi.Clock;
 with Adi.CSS_Styles.Rule_Pools;        use Adi.CSS_Styles.Rule_Pools;
@@ -19,6 +22,12 @@ with Adi.Widget.Html_View.Metrics;     use Adi.Widget.Html_View.Metrics;
 with Adi.Widget.Html_View.Documents;
 
 package body Adi.Widget.Html_View.Sheets is
+
+   package Selector_Firsts is new Ada.Containers.Indefinite_Hashed_Maps
+     (Key_Type        => String,
+      Element_Type    => Positive,
+      Hash            => Ada.Strings.Hash,
+      Equivalent_Keys => "=");
 
    function Read_File (Path : String) return String is
       use Ada.Directories;
@@ -109,6 +118,19 @@ package body Adi.Widget.Html_View.Sheets is
       end if;
    end Load_Combined_CSS;
 
+   --  W packed above a rule's index, so that sorting the keys sorts by
+   --  specificity, then by the order written.
+   function Order_Of (W : Adi.HTML_Selectors.Specificity) return Interfaces.Unsigned_64 is
+      subtype Key is Interfaces.Unsigned_64;
+      use type Key;
+      Top : constant := 2 ** Order_Bits - 1;
+   begin
+      return
+        ((Key (Natural'Min (W.Ids, Top)) * 2 ** Order_Bits
+          + Key (Natural'Min (W.Classes, Top))) * 2 ** Order_Bits
+         + Key (Natural'Min (W.Types, Top))) * 2 ** Order_Shift;
+   end Order_Of;
+
    procedure Load_Sheets
      (Self     : in out Html_View;
       CSS_Text : String;
@@ -118,6 +140,8 @@ package body Adi.Widget.Html_View.Sheets is
       Success : Boolean := True;
       View : constant Adi.CSS_Media.Viewport := Media_Viewport (Self);
       Default_Count : Natural := 0;
+      --  Each selector as written, by the first rule naming it.
+      Firsts : Selector_Firsts.Map;
    begin
       --  Anything that rebuilds the document invalidates a layout of
       --  the previous one.
@@ -167,6 +191,9 @@ package body Adi.Widget.Html_View.Sheets is
             Default_Count := Self.Default_Count;
          end;
       end if;
+      Self.Doc.Rule_Filters.Clear;
+      Self.Doc.Match_Memos.Clear;
+      Self.Doc.Match_Stamp := 0;
       for I in 1 .. Adi.CSS_Parser.Written_Count (Self.Doc.CSS_Sheet) loop
          if I = Default_Count + 1 then
             Self.Doc.Default_Rule_Last := Natural (Self.Doc.Sheet_Rules.Length);
@@ -194,9 +221,25 @@ package body Adi.Widget.Html_View.Sheets is
                    Rules    => Span,
                    Important => Adi.CSS_Parser.Written_Important (Self.Doc.CSS_Sheet, I),
                    Pseudo   => Adi.HTML_Selectors.Pseudo_Of (Sel),
-                   Ancestors => <>,
                    Customs  => Adi.CSS_Parser.Written_Customs (Self.Doc.CSS_Sheet, I),
                    Pending  => Adi.CSS_Parser.Written_Pending (Self.Doc.CSS_Sheet, I)));
+               Self.Doc.Rule_Filters.Append
+                 (Rule_Filter'(Ancestors  => [others => 0],
+                               First_Same => Self.Doc.Sheet_Rules.Last_Index,
+                               Order      => Order_Of (Adi.HTML_Selectors.Specificity_Of (Sel))));
+               Self.Doc.Match_Memos.Append (Match_Memo'(others => <>));
+               declare
+                  Text  : constant String :=
+                    Adi.CSS_Parser.Written_Selector (Self.Doc.CSS_Sheet, I);
+                  First : constant Selector_Firsts.Cursor := Firsts.Find (Text);
+               begin
+                  if Selector_Firsts.Has_Element (First) then
+                     Self.Doc.Rule_Filters.Reference (Self.Doc.Rule_Filters.Last_Index).First_Same :=
+                       Selector_Firsts.Element (First);
+                  else
+                     Firsts.Insert (Text, Self.Doc.Sheet_Rules.Last_Index);
+                  end if;
+               end;
                Self.Doc.Has_Pseudo_Rules :=
                  Self.Doc.Has_Pseudo_Rules
                  or else Adi.HTML_Selectors."/="
@@ -223,7 +266,7 @@ package body Adi.Widget.Html_View.Sheets is
 
                   procedure Note (Kind : Adi.HTML_Selectors.Name_Kind; Name : String) is
                   begin
-                     Mark (Self.Doc.Sheet_Rules.Reference (Index).Ancestors, Ancestor_Key (Kind, Name));
+                     Mark (Self.Doc.Rule_Filters.Reference (Index).Ancestors, Ancestor_Key (Kind, Name));
                   end Note;
 
                   procedure File_In (Into : in out Rule_Index) is
@@ -259,6 +302,8 @@ package body Adi.Widget.Html_View.Sheets is
       end if;
 
       Self.Stats.Style_Time := Since (Started);
+      Self.Stats.Cascade_Work := Self.Doc.Cascade_Work;
+      Self.Stats.Cascade_Cut := Self.Doc.Cascade_Cut;
       Self.Stats.Sheet_Rules := Natural (Self.Doc.Sheet_Rules.Length);
       Self.Stats.Dropped_Rules := Adi.CSS_Parser.Dropped_Rules (Self.Doc.CSS_Sheet);
 

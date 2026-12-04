@@ -149,6 +149,38 @@ package Adi.Widget.Html_View is
    --  it, a new one is not kept.
    Max_Kept_Trials : constant := 2 ** 18;
 
+   --  Work the cascades do matching the document's selectors, from when
+   --  they are made until they are dropped (a new document or sheet, a
+   --  details element toggled, the pointer moving where a sheet selects
+   --  on :hover or :active): each rule a bucket offers an element counts
+   --  one, each step the matcher takes (Adi.HTML_Selectors.Matches)
+   --  and each class or attribute an element's index takes in
+   --  Work_Compound, and each rule that matches Work_Matched_Rule more,
+   --  for sorting and merging it. They may do Cascade_Work_Factor times
+   --  the document's nodes, and Min_Cascade_Work at least. Past it the
+   --  document's sheets are not matched any more: an element cascaded
+   --  then, and the one the work ran out on, takes the default sheet's
+   --  rules alone, with its tag's defaults, presentational hints and
+   --  style attribute, and inherits from its parent as always. Elements
+   --  are cascaded in the order layout reaches them, so the same
+   --  document laid out alike gives the same result. Once cut, the
+   --  cascades are kept as the pointer moves: :hover and :active no
+   --  longer restyle the document until a new document, sheet or details
+   --  toggle drops them. The first time for a document is reported
+   --  through Adi.Log in development builds.
+   Cascade_Work_Factor : constant := 1024;
+   Work_Compound       : constant := 4;
+   Work_Matched_Rule   : constant := 16;
+   Min_Cascade_Work    : constant := 2 ** 22;
+   --  Classes and attributes the cascades index, all elements' together
+   --  (4 and 12 bytes each), and the characters of the distinct names
+   --  they name: an element whose own would pass any of them is not
+   --  indexed, and is matched by reading its tag's text as written for
+   --  each test, that read counted as work by its length.
+   Max_Indexed_Classes    : constant := 2 ** 20;
+   Max_Indexed_Attributes : constant := 2 ** 20;
+   Max_Indexed_Name_Bytes : constant := 2 ** 22;
+
    type Html_View is new Widget with private;
 
    --  How the doctype has the document rendered, as HTML decides it
@@ -248,6 +280,10 @@ package Adi.Widget.Html_View is
       --  In the last layout: the steps its float queries took
       --  (Adi.HTML_Floats), each Work_Float_Steps of them one work.
       Float_Steps  : Natural := 0;
+      --  The work the cascades in use did matching selectors, and
+      --  whether it ran out (Cascade_Work_Factor).
+      Cascade_Work : Natural := 0;
+      Cascade_Cut  : Boolean := False;
       --  In the last layout: blocks whose lines were reordered for bidi,
       --  blocks past Max_Bidi_Block_Characters laid out unreordered, and
       --  box fragments not drawn past Max_Bidi_Line_Slots.
@@ -675,6 +711,17 @@ private
    package Trial_Maps is new Ada.Containers.Ordered_Maps
      (Key_Type => Trial_Key, Element_Type => Trial_Result);
 
+   --  A specificity's parts are each below Order_Bits bits: a selector
+   --  holds at most Adi.HTML_Selectors.Max_Selector_Length characters.
+   --  A rule's index sits below Order_Shift.
+   Order_Bits  : constant := 13;
+   Order_Shift : constant := 21;
+   pragma Compile_Time_Error
+     (2 ** Order_Bits <= Adi.HTML_Selectors.Max_Selector_Length
+      or else 2 ** Order_Shift <= Adi.CSS_Parser.Max_Document_Rules
+      or else 3 * Order_Bits + Order_Shift > 64,
+      "a rule's Order does not hold its weight and index");
+
    --  A rule of the document's sheet, its selector parsed once.
    --  Names (tags, ids, classes) as bits, two each: a rule's ancestors
    --  must carry every bit of its mask, an element's carry those of
@@ -694,9 +741,6 @@ private
       Important : Boolean := False;
       --  The pseudo-element of its subject the rule is for.
       Pseudo    : Adi.HTML_Selectors.Pseudo_Element := Adi.HTML_Selectors.No_Pseudo;
-      --  The names its subject's ancestors must carry: an element whose
-      --  ancestors lack a bit of it is not tried.
-      Ancestors : Name_Signature := [others => 0];
       --  Its custom properties, and its declarations naming a var(), as
       --  written: an element's values settle them.
       Customs, Pending : Adi.CSS_Parser.Declaration_Vectors.Vector;
@@ -704,6 +748,25 @@ private
 
    package Sheet_Rule_Vectors is new Ada.Containers.Vectors
      (Index_Type => Positive, Element_Type => Sheet_Rule);
+
+   --  What matching reads of a sheet rule before its selector, kept apart
+   --  from it, small and flat, so that turning a rule away copies little.
+   type Rule_Filter is record
+      --  The names its subject's ancestors must carry: an element whose
+      --  ancestors lack a bit of it is not tried.
+      Ancestors  : Name_Signature := [others => 0];
+      --  The sheet's first rule with the same selector as written,
+      --  itself if none comes before it: an element is matched once
+      --  against all of them.
+      First_Same : Positive := 1;
+      --  Its weight, Ids, Classes and Types each below 2 ** Order_Bits,
+      --  above Order_Shift bits for its index: sorting the keys sorts by
+      --  weight, then by the order written.
+      Order      : Interfaces.Unsigned_64 := 0;
+   end record;
+
+   package Rule_Filter_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Rule_Filter);
 
    --  Sheet rules by what their subject must be: each rule sits under its
    --  subject's id, else its first class, else its type, else with the
@@ -788,6 +851,74 @@ private
    package Cascade_Vectors is new Ada.Containers.Vectors
      (Index_Type => Positive, Element_Type => Cascade_Entry);
 
+   --  An element's place among its parent's element children, 1 for the
+   --  first, from the first and from the last, among all of them and
+   --  among those of its type; 0 where not made.
+   type Sibling_Place is record
+      First, Last                 : Natural := 0;
+      First_Of_Type, Last_Of_Type : Natural := 0;
+   end record;
+
+   --  Whether a rule matched the element matched under Stamp.
+   type Match_Memo is record
+      Stamp   : Natural := 0;
+      Matched : Boolean := False;
+   end record;
+
+   package Match_Memo_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Match_Memo);
+
+   --  An element's classes and attributes as matching reads them, made
+   --  the first time one is asked about: each name, lower case, by an id
+   --  the document gives it; an element's names a run of a pool, sorted
+   --  by id, so a test is a binary search. An attribute's value is where
+   --  its tag's text holds it. Indexed, past the pool's or the names'
+   --  limit (Max_Indexed_Classes, Max_Indexed_Attributes,
+   --  Max_Indexed_Name_Bytes), or not yet asked about.
+   package Name_Id_Maps is new Ada.Containers.Indefinite_Hashed_Maps
+     (Key_Type        => String,
+      Element_Type    => Positive,
+      Hash            => Ada.Strings.Hash,
+      Equivalent_Keys => "=");
+
+   type Index_State is (Not_Indexed, Indexed, Past_Limit);
+
+   type Index_Span is record
+      State : Index_State := Not_Indexed;
+      First : Positive := 1;
+      Count : Natural := 0;
+   end record;
+
+   package Index_Span_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Index_Span);
+
+   package Id_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Positive);
+
+   --  An attribute: its name's id and its value's place in the element's
+   --  Raw_Attrs, First .. Last.
+   type Attribute_Entry is record
+      Name  : Positive := 1;
+      First : Positive := 1;
+      Last  : Natural := 0;
+   end record;
+
+   package Attribute_Entry_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Attribute_Entry);
+
+   package Sibling_Place_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Sibling_Place);
+
+   --  The names an element's ancestors carry (Name_Signature), and
+   --  whether they are made.
+   type Ancestor_Names is record
+      Made  : Boolean := False;
+      Names : Name_Signature := [others => 0];
+   end record;
+
+   package Ancestor_Name_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Ancestor_Names);
+
    --  A details element: whether it is open, whether its tag says so,
    --  and the summary it shows, or 0.
    type Details_State is record
@@ -870,6 +1001,7 @@ private
       --  The CSS_Sheet's rules in the order written, and whether any
       --  selects on :hover or :active.
       Sheet_Rules     : Sheet_Rule_Vectors.Vector;
+      Rule_Filters    : Rule_Filter_Vectors.Vector;
       Sheet_Slots     : Adi.CSS_Styles.Rule_Pools.Rule_Pool;
       Dynamic_Rules   : Boolean := False;
       --  Some rule is for a ::before or ::after; and the nodes made for
@@ -883,6 +1015,33 @@ private
       --  Each element's cascade, and the pointer state it was taken in
       --  when the sheet selects on it.
       Cascades        : Cascade_Vectors.Vector;
+      --  What matching selectors reads of the tree, kept until the
+      --  cascades are dropped: each element's place among its siblings,
+      --  made for all of a parent's children at once, and the names its
+      --  ancestors carry.
+      Sibling_Places  : Sibling_Place_Vectors.Vector;
+      Ancestors_Above : Ancestor_Name_Vectors.Vector;
+      --  Each selector's outcome for the element being matched, by its
+      --  First_Same rule, and the stamp of that element's matching.
+      Match_Memos     : Match_Memo_Vectors.Vector;
+      Match_Stamp     : Natural := 0;
+      --  Each element's classes and attributes, indexed the first time
+      --  matching asks about one (Name_Id_Maps), until the cascades are
+      --  dropped.
+      Class_Ids        : Name_Id_Maps.Map;
+      Class_Spans      : Index_Span_Vectors.Vector;
+      Class_Pool       : Id_Vectors.Vector;
+      Attribute_Ids    : Name_Id_Maps.Map;
+      Attribute_Spans  : Index_Span_Vectors.Vector;
+      Attribute_Pool   : Attribute_Entry_Vectors.Vector;
+      --  Characters of the names the two name maps hold.
+      Index_Name_Bytes : Natural := 0;
+      --  The cascades' work since they were last dropped
+      --  (Cascade_Work_Factor), whether it ran out, and whether that was
+      --  reported for this document.
+      Cascade_Work    : Natural := 0;
+      Cascade_Cut     : Boolean := False;
+      Cut_Reported    : Boolean := False;
       --  The rules of the cascades computed, each element's a span.
       Cascade_Slots   : Adi.CSS_Styles.Rule_Pools.Rule_Pool;
       --  The custom properties elements declare, each element's set its

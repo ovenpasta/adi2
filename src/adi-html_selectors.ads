@@ -96,7 +96,7 @@ package Adi.HTML_Selectors is
 
    --  A document as the matcher reads it. Elements are positive indices,
    --  0 is none. Names come back as written; the matcher folds case.
-   type Document is limited interface;
+   type Document is abstract tagged limited null record;
 
    function Tag_Of (D : Document; E : Positive) return String is abstract;
    function Id_Of (D : Document; E : Positive) return String is abstract;
@@ -120,8 +120,35 @@ package Adi.HTML_Selectors is
    --  :dir(ltr) does not.
    function Is_Right_To_Left (D : Document; E : Positive) return Boolean is abstract;
 
+   --  E's place among its parent's element children, 1 for the first:
+   --  counted from the last when From_End, and among those of E's type
+   --  alone, case-insensitively, when Of_Type. What :nth-child() and
+   --  its kin, :first-of-type, :last-of-type and :only-of-type read.
+   --  This one walks E's siblings, so matching them on every child of a
+   --  parent takes time quadratic in its children; a document that
+   --  keeps its elements' places answers from them instead.
+   function Sibling_Position
+     (D : Document; E : Positive; From_End, Of_Type : Boolean) return Positive;
+
    function Matches
      (S : Selector; D : Document'Class; E : Positive) return Boolean;
+
+   --  An attribute test counts one step more for each Step_Bytes
+   --  characters of the value it reads.
+   Step_Bytes : constant := 64;
+
+   --  Matches, giving up once it has taken Limit steps, which then
+   --  answers no match. Steps is the steps it took: one for each
+   --  compound tried, each class and attribute it tests, and each
+   --  Step_Bytes characters of an attribute's value; at most Limit but
+   --  for the last compound's tests. It is the work a caller counts
+   --  against a budget of its own.
+   function Matches
+     (S     : Selector;
+      D     : Document'Class;
+      E     : Positive;
+      Limit : Natural;
+      Steps : out Natural) return Boolean;
 
 private
 

@@ -99,6 +99,13 @@ it whole.
 | `Work_Float_Steps` | 1,024 | steps of float queries (`Adi.HTML_Floats`) one unit of that work stands for | — |
 | `Min_Layout_Work` | 2¹⁶ | that work, at least, for a small document | as `Layout_Work_Factor` |
 | `Max_Kept_Trials` | 2¹⁸ | measurements a view keeps for later ones and later layouts | a new one is not kept |
+| `Cascade_Work_Factor` | 1,024 | work the cascades do matching the document's selectors, from when they are made until they are dropped, as a multiple of the document's nodes (a rule a bucket offers an element counts one, a compound the matcher tries `Work_Compound`, a rule matched `Work_Matched_Rule` more) | the document's sheets are no longer matched: an element cascaded then, and the one the work ran out on, takes the default sheet's rules alone, with its tag's defaults, presentational hints and style attribute; cut at the same element for the same document laid out alike; the cascades are then kept as the pointer moves; the first cut logged in development builds, counted (`Statistics`, MCP `html_stats`) |
+| `Work_Compound` | 4 | the work a step the matcher takes stands for: a compound tried, a class or attribute it tests, `Adi.HTML_Selectors.Step_Bytes` characters of an attribute value read; and a class or attribute an element's index takes in | — |
+| `Work_Matched_Rule` | 16 | the work a rule that matches an element stands for (sorting and merging it) | — |
+| `Min_Cascade_Work` | 2²² | that work, at least, for a small document | as `Cascade_Work_Factor` |
+| `Max_Indexed_Classes` | 2²⁰ | classes the cascades index for matching, all elements' together (4 bytes each), until they are dropped | an element whose classes, counted as written, would pass it is not indexed: each class test reads its class attribute as written, counted as work by its length |
+| `Max_Indexed_Attributes` | 2²⁰ | attributes the cascades index, all elements' together (12 bytes each: a name id and where the value lies in the tag's text) | likewise, each attribute test reads the element's tag as written |
+| `Max_Indexed_Name_Bytes` | 4 MiB | characters of the distinct class and attribute names those indexes name | an element bringing a new name past it is not indexed, as above |
 
 ## `Adi.Bidi.Algorithm`
 

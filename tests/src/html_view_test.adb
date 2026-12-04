@@ -1415,6 +1415,78 @@ procedure Html_View_Test is
             & "<p><a href='#a'>cold</a></p>");
       Adi.Widget.Build_Items (+W);
       Expect ("cold", 16.0, "a reparse forgets the hovered link");
+
+      --  Places among siblings, counted once per parent: from either
+      --  end, of all and of a type, text between them not counted.
+      Adi.Widget.Html_View.Set_HTML
+        (W, Base
+            & "li:nth-child(2n+1) { font-size: 20px; } "
+            & "li:nth-last-child(1) { font-size: 24px; } "
+            & "p:nth-of-type(2) { font-size: 30px; } "
+            & "p:nth-last-of-type(1) { font-size: 12px; } "
+            & "h5:only-of-type { font-size: 26px; } "
+            & "</style>"
+            & "<ul><li>l1</li> gap <li>l2</li><li>l3</li><li>l4</li></ul>"
+            & "<div><p>e1</p><h5>b1</h5><p>e2</p> text <p>e3</p>"
+            & "<section><p>inner</p></section></div>");
+      Adi.Widget.Build_Items (+W);
+      Expect ("l1", 20.0, ":nth-child(2n+1) takes the first");
+      Expect ("l2", 16.0, "not the second, text between them aside");
+      Expect ("l3", 20.0, "the third");
+      Expect ("l4", 24.0, ":nth-last-child(1) takes the last");
+      Expect ("e1", 16.0, ":nth-of-type(2) leaves the first");
+      Expect ("e2", 30.0, ":nth-of-type counts its type alone");
+      Expect ("e3", 12.0, ":nth-last-of-type counts from the end");
+      Expect ("b1", 26.0, ":only-of-type among siblings of other types");
+      Expect ("inner", 12.0, "a nested element counts among its own siblings");
+
+      --  The places hold across the pointer moving, which drops them
+      --  with the cascades.
+      Adi.Widget.Html_View.Set_HTML
+        (W, Base
+            & "li:nth-child(2):hover { font-size: 24px; } "
+            & "li:nth-last-child(2) a { font-size: 20px; }</style>"
+            & "<ul><li><a href='#1'>one</a></li><li><a href='#2'>two</a></li>"
+            & "<li><a href='#3'>three</a></li></ul>");
+      Adi.Widget.Build_Items (+W);
+      Expect ("two", 20.0, "before the pointer comes");
+      Adi.Widget.Set_Hovered (+W);
+      for Round in 1 .. 2 loop
+         declare
+            G : constant Adi.Core.Rectangle :=
+              Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, "three")).Geometry;
+         begin
+            Adi.Widget.On_Mouse_Move (+W, X => G.X + G.Width / 2.0, Y => G.Y + G.Height / 2.0);
+            Adi.Widget.Build_Items (+W);
+            Expect ("two", 20.0, "another item hovered, round" & Round'Image);
+         end;
+         declare
+            G : constant Adi.Core.Rectangle :=
+              Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, "two")).Geometry;
+         begin
+            Adi.Widget.On_Mouse_Move (+W, X => G.X + G.Width / 2.0, Y => G.Y + G.Height / 2.0);
+            Adi.Widget.Build_Items (+W);
+            Expect ("two", 24.0, "the second item hovered, round" & Round'Image);
+            Expect ("one", 16.0, "the first is not, round" & Round'Image);
+         end;
+      end loop;
+      Adi.Widget.Set_Hovered (+W, False);
+      Adi.Widget.Build_Items (+W);
+      Expect ("two", 20.0, "and after the pointer leaves");
+
+      --  A selector written more than once is matched once for all its
+      --  rules, which still cascade in the order written.
+      Adi.Widget.Html_View.Set_HTML
+        (W, Base
+            & ".r { font-size: 10px; } .q { font-size: 12px; } .r { font-size: 10px; } "
+            & ".s { font-size: 10px; } .t { font-size: 12px; } "
+            & "p.u { font-size: 14px; } .u { font-size: 18px; } p.u { font-size: 22px; } "
+            & "</style>"
+            & "<p class='q r'>rq</p><p class='t s'>st</p><p class='u'>u</p>");
+      Adi.Widget.Build_Items (+W);
+      Expect ("rq", 10.0, "the later copy of a repeated selector wins");
+      Expect ("st", 12.0, "a later selector of equal weight wins");
+      Expect ("u", 22.0, "copies of a weightier selector order among themselves");
       New_Line;
    end Test_Selectors;
 

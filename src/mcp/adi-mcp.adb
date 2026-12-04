@@ -1699,6 +1699,8 @@ package body Adi.MCP is
                         W.Key_Value ("layout_work", Adi.JSON.JSON_Integer (S.Layout_Work));
                         W.Key_Value ("work_cut", S.Work_Cut);
                         W.Key_Value ("float_steps", Adi.JSON.JSON_Integer (S.Float_Steps));
+                        W.Key_Value ("cascade_work", Adi.JSON.JSON_Integer (S.Cascade_Work));
+                        W.Key_Value ("cascade_cut", S.Cascade_Cut);
                         W.Key_Value ("layouts", Adi.JSON.JSON_Integer (S.Layouts));
                      end;
                   end if;

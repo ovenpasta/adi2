@@ -865,6 +865,11 @@ package body Adi.HTML_Selectors is
    --  Far. Limited, so passed by reference: Near is never copied.
    type Match_State is limited record
       Steps     : Natural := 0;
+      --  Steps past the compounds: the classes and attributes tested and
+      --  the values read (Step_Bytes).
+      Extra     : Natural := 0;
+      --  Steps the match may take, Extra among them, before it gives up.
+      Limit     : Natural := Natural'Last;
       Failed    : Failure_Set_Access;
       Overflown : Boolean := False;
       Depth     : Natural := 0;
@@ -916,36 +921,64 @@ package body Adi.HTML_Selectors is
      (S : Selector; State : in out Match_State; R : Compound_Range;
       D : Document'Class; E : Positive) return Boolean;
 
+   --  Bytes of a value read, one more step for each Step_Bytes of them.
+   procedure Count_Bytes (State : in out Match_State; Bytes : Natural) is
+      More : constant Natural := Bytes / Step_Bytes;
+   begin
+      State.Extra :=
+        (if More >= Natural'Last - State.Extra then Natural'Last else State.Extra + More);
+   end Count_Bytes;
+
+   --  The steps taken, Extra among them.
+   function Taken (State : Match_State) return Natural is
+     (if State.Extra >= Natural'Last - State.Steps then Natural'Last
+      else State.Steps + State.Extra);
+
+   --  Lower (Written) = Name, without making either string.
+   function Same_Lower (Written : String; Name : Unbounded_String) return Boolean is
+     (Written'Length = Length (Name)
+      and then (for all K in Written'Range =>
+                  Ada.Characters.Handling.To_Lower (Written (K))
+                  = Element (Name, K - Written'First + 1)));
+
    function Compound_Matches
      (S : Selector; State : in out Match_State; C : Compound;
       D : Document'Class; E : Positive) return Boolean is
    begin
-      if Length (C.Tag) > 0 and then Lower (D.Tag_Of (E)) /= To_String (C.Tag) then
+      if Length (C.Tag) > 0 and then not Same_Lower (D.Tag_Of (E), C.Tag) then
          return False;
       end if;
 
-      if Length (C.Id) > 0 and then Lower (D.Id_Of (E)) /= To_String (C.Id) then
+      if Length (C.Id) > 0 and then not Same_Lower (D.Id_Of (E), C.Id) then
          return False;
       end if;
 
-      for Name of C.Classes loop
-         if not D.Has_Class (E, To_String (Name)) then
-            return False;
-         end if;
-      end loop;
-
-      for A of C.Attributes loop
-         declare
-            Found : Boolean;
-            Value : constant String := D.Attribute_Of (E, To_String (A.Name), Found);
-         begin
-            if not Found
-              or else (A.Has_Value and then not Value_Matches (Value, A))
-            then
+      --  Each loop below only where its list holds something: iterating
+      --  an empty one still costs its iterator.
+      if not C.Classes.Is_Empty then
+         for Name of C.Classes loop
+            Count_Bytes (State, Step_Bytes);
+            if not D.Has_Class (E, To_String (Name)) then
                return False;
             end if;
-         end;
-      end loop;
+         end loop;
+      end if;
+
+      if not C.Attributes.Is_Empty then
+         for A of C.Attributes loop
+            declare
+               Found : Boolean;
+               Value : constant String := D.Attribute_Of (E, To_String (A.Name), Found);
+            begin
+               Count_Bytes (State, Step_Bytes + Value'Length);
+               if not Found
+                 or else (A.Has_Value and then not Value_Matches (Value, A))
+               then
+                  return False;
+               end if;
+            end;
+         end loop;
+      end if;
 
       if (C.Pseudos (Hover) and then not D.In_State (E, Hovered))
         or else (C.Pseudos (Active) and then not D.In_State (E, Activated))
@@ -999,24 +1032,8 @@ package body Adi.HTML_Selectors is
         or else C.Pseudos (Only_Of_Type) or else not C.Nths.Is_Empty
       then
          declare
-            Tag : constant String := Lower (D.Tag_Of (E));
-
-            --  E's position among its element siblings, 1 for the first,
-            --  from the start or from the end, of all or of E's type.
             function Position (From_End, Of_Type : Boolean) return Positive is
-               P     : Positive := 1;
-               Other : Natural :=
-                 (if From_End then D.Next_Sibling_Of (E) else D.Previous_Sibling_Of (E));
-            begin
-               while Other /= 0 loop
-                  if not Of_Type or else Lower (D.Tag_Of (Other)) = Tag then
-                     P := P + 1;
-                  end if;
-                  Other := (if From_End then D.Next_Sibling_Of (Other)
-                            else D.Previous_Sibling_Of (Other));
-               end loop;
-               return P;
-            end Position;
+              (D.Sibling_Position (E, From_End, Of_Type));
 
             --  An+B names P for some n >= 0.
             function Names (T : Nth_Test; P : Positive) return Boolean is
@@ -1050,23 +1067,25 @@ package body Adi.HTML_Selectors is
          end;
       end if;
 
-      for F of C.Functions loop
-         declare
-            Any : Boolean := False;
-         begin
-            for A in F.First_Alt .. F.Last_Alt loop
-               if (if F.Kind = Has_Any then Has_Match (S, State, S.Alts (A), D, E)
-                   else Matches_From (S, State, S.Alts (A).First, S.Alts (A).Last, D, E))
-               then
-                  Any := True;
-                  exit;
+      if not C.Functions.Is_Empty then
+         for F of C.Functions loop
+            declare
+               Any : Boolean := False;
+            begin
+               for A in F.First_Alt .. F.Last_Alt loop
+                  if (if F.Kind = Has_Any then Has_Match (S, State, S.Alts (A), D, E)
+                      else Matches_From (S, State, S.Alts (A).First, S.Alts (A).Last, D, E))
+                  then
+                     Any := True;
+                     exit;
+                  end if;
+               end loop;
+               if Any = (F.Kind = Not_Any) then
+                  return False;
                end if;
-            end loop;
-            if Any = (F.Kind = Not_Any) then
-               return False;
-            end if;
-         end;
-      end loop;
+            end;
+         end loop;
+      end if;
 
       return True;
    end Compound_Matches;
@@ -1093,7 +1112,9 @@ package body Adi.HTML_Selectors is
       Decided := True;
       Outcome := False;
       P := 1;
-      if State.Steps < Natural'Last then
+      if Taken (State) >= State.Limit then
+         State.Overflown := True;
+      else
          State.Steps := State.Steps + 1;
       end if;
       if State.Overflown
@@ -1240,7 +1261,7 @@ package body Adi.HTML_Selectors is
       function Any_Below (Root : Positive) return Boolean is
          X : Natural := D.First_Child_Of (Root);
       begin
-         while X /= 0 loop
+         while X /= 0 and then not State.Overflown loop
             if Try (X) then
                return True;
             end if;
@@ -1270,7 +1291,7 @@ package body Adi.HTML_Selectors is
                declare
                   X : Natural := D.First_Child_Of (E);
                begin
-                  while X /= 0 loop
+                  while X /= 0 and then not State.Overflown loop
                      if Try (X) then
                         return True;
                      end if;
@@ -1287,7 +1308,7 @@ package body Adi.HTML_Selectors is
                if Single and then Lead = Next_Sibling then
                   return X /= 0 and then Try (X);
                end if;
-               while X /= 0 loop
+               while X /= 0 and then not State.Overflown loop
                   if Try (X) or else (not Single and then Any_Below (X)) then
                      return True;
                   end if;
@@ -1297,6 +1318,53 @@ package body Adi.HTML_Selectors is
             end;
       end case;
    end Has_Match;
+
+   function Sibling_Position
+     (D : Document; E : Positive; From_End, Of_Type : Boolean) return Positive
+   is
+      This  : Document'Class renames Document'Class (D);
+      Tag   : constant String := (if Of_Type then Lower (This.Tag_Of (E)) else "");
+      P     : Positive := 1;
+      Other : Natural :=
+        (if From_End then This.Next_Sibling_Of (E) else This.Previous_Sibling_Of (E));
+   begin
+      while Other /= 0 loop
+         if not Of_Type or else Lower (This.Tag_Of (Other)) = Tag then
+            P := P + 1;
+         end if;
+         Other := (if From_End then This.Next_Sibling_Of (Other)
+                   else This.Previous_Sibling_Of (Other));
+      end loop;
+      return P;
+   end Sibling_Position;
+
+   function Matches
+     (S     : Selector;
+      D     : Document'Class;
+      E     : Positive;
+      Limit : Natural;
+      Steps : out Natural) return Boolean
+   is
+      State  : Match_State;
+      Result : Boolean;
+   begin
+      Steps := 0;
+      if not S.Valid then
+         return False;
+      end if;
+      State.Limit := Limit;
+      Result := Matches_From (S, State, S.Top.First, S.Top.Last, D, E)
+        and then not State.Overflown;
+      Free (State.Failed);
+      Free (State.Far);
+      Steps := Taken (State);
+      return Result;
+   exception
+      when others =>
+         Free (State.Failed);
+         Free (State.Far);
+         raise;
+   end Matches;
 
    function Matches_Counted
      (S : Selector; D : Document'Class; E : Positive; Steps : out Natural)

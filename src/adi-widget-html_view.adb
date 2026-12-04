@@ -1231,6 +1231,7 @@ package body Adi.Widget.Html_View is
       Self.Document_Set := Self.Document_Set + 1;
       Self.Doc.Source := Null_Unbounded_String;
       Self.Doc.Nodes.Clear;
+      Self.Doc.Cut_Reported := False;
       Self.Doc.Pseudo_Nodes.Clear;
       Self.Doc.Details.Clear;
       Self.Doc.Pressed_Summary := 0;

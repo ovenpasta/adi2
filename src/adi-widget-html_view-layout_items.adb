@@ -683,6 +683,7 @@ package body Adi.Widget.Html_View.Layout_Items is
       M.Links := Result.Links.Length;
       M.Lists := List_Stack;
       M.Absolutes := Absolutes.Length;
+      M.Containing := C.Containing.Length;
       M.Floats := Float_Ranges.Length;
       M.Atomics := C.Atomic_Ranges.Length;
       M.Shifts := Shifts.Length;
@@ -711,6 +712,7 @@ package body Adi.Widget.Html_View.Layout_Items is
       Result.Items.Set_Length (M.Items);
       Result.Links.Set_Length (M.Links);
       Absolutes.Set_Length (M.Absolutes);
+      C.Containing.Set_Length (M.Containing);
       Float_Ranges.Set_Length (M.Floats);
       C.Atomic_Ranges.Set_Length (M.Atomics);
       Shifts.Set_Length (M.Shifts);

@@ -625,9 +625,9 @@ private package Adi.Widget.Html_View.Layout_Types is
    procedure Free is new Ada.Unchecked_Deallocation (Flow_State, Flow_State_Access);
 
    --  What a trial undoes: how long what layout makes was before it,
-   --  and the list contexts open.
+   --  the positioned blocks among it, and the list contexts open.
    type Trial_Marks is record
-      Items, Links, Absolutes, Floats, Atomics, Shifts, Clips, Masks, Layers, Owned :
+      Items, Links, Absolutes, Containing, Floats, Atomics, Shifts, Clips, Masks, Layers, Owned :
         Ada.Containers.Count_Type := 0;
       Lists    : List_Context_Vectors.Vector;
    end record;

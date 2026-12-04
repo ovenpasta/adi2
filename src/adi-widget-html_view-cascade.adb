@@ -142,11 +142,16 @@ package body Adi.Widget.Html_View.Cascade is
             Text_Align => Set (Text_Center),
             others     => <>),
          when Caption_Default => (Display => Set (Table_Caption), others => <>),
-         when Table_Default   => (Display => Set (Table), others => <>),
+         --  A table's width and height size its border box (HTML 15.3.8).
+         when Table_Default   =>
+           (Display    => Set (Table),
+            Box_Sizing => Set (Border_Box_Sizing),
+            others     => <>),
          --  In quirks mode a table inherits none of these: HTML's
          --  rendering section sets them to their initial values.
          when Quirks_Table_Default =>
            (Display     => Set (Table),
+            Box_Sizing  => Set (Border_Box_Sizing),
             Font_Size   => Set_Font (Default_Font_Size),
             Font_Weight => Set (Default_Font_Weight),
             Font_Style  => Set (Default_Font_Style),
@@ -1609,13 +1614,14 @@ package body Adi.Widget.Html_View.Cascade is
    --  Result, resolved from an element's rules, taking what it takes from
    --  Parent: Names, the properties the rules name; Color_Set, whether
    --  they give color a value; Weight, the font-weight they give, when
-   --  Weight_Set.
+   --  Weight_Set; Sizing_Set, whether they give box-sizing a value.
    procedure Inherit_Document
      (Result     : in out Resolved_Style;
       Names      : CSS_Property_Set;
       Color_Set  : Boolean;
       Weight_Set : Boolean;
       Weight     : Font_Weight_Value;
+      Sizing_Set : Boolean;
       Parent     : Resolved_Style;
       Has_Parent : Boolean)
    is
@@ -1624,6 +1630,14 @@ package body Adi.Widget.Html_View.Cascade is
          return C.Kind = Named and then C.Name = Inherit;
       end Color_Is_Inherit;
    begin
+      --  box-sizing does not inherit, and a document's initial value is
+      --  not a widget's; `inherit` takes the parent's.
+      if not Sizing_Set then
+         Result.Box_Sizing := Document_Box_Sizing;
+      elsif Result.Box_Sizing = Inherit_Box_Sizing then
+         Result.Box_Sizing := (if Has_Parent then Parent.Box_Sizing else Document_Box_Sizing);
+      end if;
+
       --  color: currentcolor is inherit; with no parent, of the initial
       --  value.
       if not Has_Parent then
@@ -1721,6 +1735,7 @@ package body Adi.Widget.Html_View.Cascade is
             Weight     =>
               (if Weight_Set then Font_Weight_Of (Value_Of (Rules, Prop_Font_Weight))
                else Default_Font_Weight),
+            Sizing_Set => State_Of (Rules, Prop_Box_Sizing) = Valued,
             Parent     => Parent,
             Has_Parent => Has_Parent);
       end return;
@@ -1745,6 +1760,7 @@ package body Adi.Widget.Html_View.Cascade is
               (if Weight_Set
                then Font_Weight_Of (Value_Of (Self.Doc.Cascade_Slots, Span, Prop_Font_Weight))
                else Default_Font_Weight),
+            Sizing_Set => State_Of (Self.Doc.Cascade_Slots, Span, Prop_Box_Sizing) = Valued,
             Parent     => Parent,
             Has_Parent => Has_Parent);
       end return;

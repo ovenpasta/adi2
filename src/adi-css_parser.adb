@@ -3662,6 +3662,7 @@ package body Adi.CSS_Parser is
       D_Border_Width,
       D_Bottom,
       D_Box_Shadow,
+      D_Box_Sizing,
       D_Clear,
       D_Color,
       D_Column_Gap,
@@ -3816,6 +3817,7 @@ package body Adi.CSS_Parser is
       ("border-width              ", D_Border_Width),
       ("bottom                    ", D_Bottom),
       ("box-shadow                ", D_Box_Shadow),
+      ("box-sizing                ", D_Box_Sizing),
       ("clear                     ", D_Clear),
       ("color                     ", D_Color),
       ("column-gap                ", D_Column_Gap),
@@ -4140,6 +4142,7 @@ package body Adi.CSS_Parser is
 
         when D_Bottom          => Whole_Of (Prop_Bottom),
         when D_Box_Shadow      => Whole_Of (Prop_Box_Shadow),
+        when D_Box_Sizing      => Whole_Of (Prop_Box_Sizing),
         when D_Color           => Whole_Of (Prop_Color),
         when D_Column_Gap | D_Grid_Column_Gap => Part_Of (Prop_Gap, Gap_Column_Part),
         when D_Row_Gap | D_Grid_Row_Gap       => Part_Of (Prop_Gap, Gap_Row_Part),
@@ -4586,10 +4589,10 @@ package body Adi.CSS_Parser is
          return;
       end if;
 
-      --  Floats, generated content, masks, table borders and stack
-      --  levels are the HTML view's, keywords and all.
+      --  Floats, generated content, masks, table borders, stack levels
+      --  and box sizing are the HTML view's, keywords and all.
       if Key in D_Float | D_Clear | D_Content | D_Mask_Image | D_Mask_Size | D_Mask_Position
-              | D_Border_Collapse | D_Z_Index
+              | D_Border_Collapse | D_Z_Index | D_Box_Sizing
         and then not Document_Sheet
       then
          Widget_Refused;
@@ -4604,8 +4607,10 @@ package body Adi.CSS_Parser is
       --  `inherit` within it. `revert` is left to the grammars: Adi has
       --  one cascade origin, so it would be `initial` under another
       --  name, and claiming it would claim a cascade Adi has not got.
+      --  A document's box-sizing holds `inherit` as a value, which the
+      --  view resolves against the element's parent, as color's.
       if LV = "initial" or else LV = "unset"
-        or else (LV = "inherit" and then not Color_Reading (Key))
+        or else (LV = "inherit" and then not Color_Reading (Key) and then Key /= D_Box_Sizing)
       then
          declare
             Target : constant Wide_Target := Wide_Target_Of (Key);
@@ -5361,6 +5366,13 @@ package body Adi.CSS_Parser is
       elsif Key = D_Border_Collapse then
          if LV = "separate" then Take (Prop_Border_Collapse, Intern (Separate_Borders));
          elsif LV = "collapse" then Take (Prop_Border_Collapse, Intern (Collapse_Borders));
+         else
+            Bad_Value;
+         end if;
+      elsif Key = D_Box_Sizing then
+         if LV = "content-box" then Take (Prop_Box_Sizing, Intern (Content_Box_Sizing));
+         elsif LV = "border-box" then Take (Prop_Box_Sizing, Intern (Border_Box_Sizing));
+         elsif LV = "inherit" then Take (Prop_Box_Sizing, Intern (Inherit_Box_Sizing));
          else
             Bad_Value;
          end if;

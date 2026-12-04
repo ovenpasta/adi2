@@ -9,9 +9,9 @@ with Test_Support;   use Test_Support;
 --  Layout_Affecting_Properties for the layout/repaint decision, and the
 --  snap set Interpolate applies below T = 0.5. Neither changed what the
 --  code does, and this test is what says so — the old lists are kept
---  here and every one of the 91 properties is classified against them.
---  justify-items and justify-self came after the tables, classified as
---  layout-affecting and snapping, as their neighbours are.
+--  here and every one of the 92 properties is classified against them.
+--  justify-items, justify-self and box-sizing came after the tables,
+--  classified as layout-affecting and snapping, as their neighbours are.
 
 procedure Style_Property_Table_Test is
 
@@ -77,9 +77,10 @@ procedure Style_Property_Table_Test is
       or else L.Grid_Row_Span     /= R.Grid_Row_Span
       or else L.Grid_Lines        /= R.Grid_Lines
       or else L.Border_Collapse   /= R.Border_Collapse
-      or else L.Z_Index           /= R.Z_Index);
+      or else L.Z_Index           /= R.Z_Index
+      or else L.Box_Sizing        /= R.Box_Sizing);
 
-   --  A style that differs from the default in every one of the 92
+   --  A style that differs from the default in every one of the 93
    --  value fields, so copying one property's fields out of it is a change
    --  the test can see.
    Contrast : constant Resolved_Style :=
@@ -104,6 +105,7 @@ procedure Style_Property_Table_Test is
       Max_Width           => Size (Px (103.0)),
       Min_Height          => Size (Px (104.0)),
       Max_Height          => Size (Px (105.0)),
+      Box_Sizing          => Content_Box_Sizing,
       Font_Family         => Font_Handle (7),
       Font_Size           => Px (13.0),
       Font_Weight         => Weight_Bold,
@@ -206,7 +208,7 @@ procedure Style_Property_Table_Test is
       Prop_Grid_Template_Areas | Prop_Grid_Area        |
       Prop_Fill                | Prop_Stroke           | Prop_Fill_Rule    |
       Prop_Stroke_Linecap      | Prop_Stroke_Linejoin  | Prop_Stroke_Dasharray |
-      Prop_Border_Collapse     | Prop_Z_Index
+      Prop_Border_Collapse     | Prop_Z_Index          | Prop_Box_Sizing
         => True,
       others => False];
 
@@ -232,6 +234,7 @@ procedure Style_Property_Table_Test is
       Max_Width           => Set (Size (Px (103.0))),
       Min_Height          => Set (Size (Px (104.0))),
       Max_Height          => Set (Size (Px (105.0))),
+      Box_Sizing          => Set (Content_Box_Sizing),
       Font_Family         => Set (Font_Handle (7)),
       Font_Size           => Set_Font (Px (13.0)),
       Font_Weight         => Set (Weight_Bold),

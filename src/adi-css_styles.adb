@@ -1151,6 +1151,7 @@ package body Adi.CSS_Styles is
          -- Layout
          Display          => Opt_Display.Resolve (S.Display),
          Position         => Opt_Position.Resolve (S.Position),
+         Box_Sizing       => Opt_Box_Sizing.Resolve (S.Box_Sizing),
          Top              => Opt_Top.Resolve (S.Top),
          Right            => Opt_Right.Resolve (S.Right),
          Bottom           => Opt_Bottom.Resolve (S.Bottom),
@@ -1267,6 +1268,7 @@ package body Adi.CSS_Styles is
          when Prop_Max_Width => Target.Max_Width := Source.Max_Width;
          when Prop_Min_Height => Target.Min_Height := Source.Min_Height;
          when Prop_Max_Height => Target.Max_Height := Source.Max_Height;
+         when Prop_Box_Sizing => Target.Box_Sizing := Source.Box_Sizing;
          when Prop_Font_Family => Target.Font_Family := Source.Font_Family;
          when Prop_Font_Size => Target.Font_Size := Source.Font_Size;
          when Prop_Font_Weight => Target.Font_Weight := Source.Font_Weight;
@@ -1391,6 +1393,7 @@ package body Adi.CSS_Styles is
          when Prop_Max_Width => return L.Max_Width /= R.Max_Width;
          when Prop_Min_Height => return L.Min_Height /= R.Min_Height;
          when Prop_Max_Height => return L.Max_Height /= R.Max_Height;
+         when Prop_Box_Sizing => return L.Box_Sizing /= R.Box_Sizing;
          when Prop_Font_Family => return L.Font_Family /= R.Font_Family;
          when Prop_Font_Size => return L.Font_Size /= R.Font_Size;
          when Prop_Font_Weight => return L.Font_Weight /= R.Font_Weight;
@@ -2579,6 +2582,10 @@ package body Adi.CSS_Styles is
      (Immediate (Border_Collapse_Value'Pos (V)));
    function Border_Collapse_Of (R : Value_Ref) return Border_Collapse_Value is
      (Border_Collapse_Value'Val (Payload (R)));
+   function Intern (V : Box_Sizing_Value) return Value_Ref is
+     (Immediate (Box_Sizing_Value'Pos (V)));
+   function Box_Sizing_Of (R : Value_Ref) return Box_Sizing_Value is
+     (Box_Sizing_Value'Val (Payload (R)));
 
    --  auto is 0 and a level L from 0 below Integer'Last is L + 1 in the
    --  reference; the store answers for the rest.
@@ -2721,6 +2728,8 @@ package body Adi.CSS_Styles is
             S.Min_Height := Set (Size_Of (R));
          when Prop_Max_Height =>
             S.Max_Height := Set (Size_Of (R));
+         when Prop_Box_Sizing =>
+            S.Box_Sizing := Set (Box_Sizing_Of (R));
          when Prop_Font_Size =>
             S.Font_Size := Set_Font (Length_Of (R));
          when Prop_Font_Weight =>
@@ -2904,6 +2913,7 @@ package body Adi.CSS_Styles is
          when Prop_Max_Width        => S.Max_Width := Opt_Size.Cleared;
          when Prop_Min_Height       => S.Min_Height := Opt_Size.Cleared;
          when Prop_Max_Height       => S.Max_Height := Opt_Size.Cleared;
+         when Prop_Box_Sizing       => S.Box_Sizing := Opt_Box_Sizing.Cleared;
          when Prop_Font_Size        => S.Font_Size := Opt_Font_Size.Cleared;
          when Prop_Font_Weight      => S.Font_Weight := Opt_Font_Weight.Cleared;
          when Prop_Text_Align       => S.Text_Align := Opt_Text_Align.Cleared;
@@ -3413,6 +3423,12 @@ package body Adi.CSS_Styles is
                elsif Opt_Size.Is_None (S.Max_Height) then
                   Wipe (P, First_Part);
                end if;
+            when Prop_Box_Sizing =>
+               if Opt_Box_Sizing.Is_Set (S.Box_Sizing) then
+                  Emit (P, First_Part, Intern (S.Box_Sizing.Value));
+               elsif Opt_Box_Sizing.Is_None (S.Box_Sizing) then
+                  Wipe (P, First_Part);
+               end if;
             when Prop_Font_Family =>
                if Opt_Font.Is_Set (S.Font_Family) then
                   Emit (P, First_Part, Intern (S.Font_Family.Value));
@@ -3913,6 +3929,7 @@ package body Adi.CSS_Styles is
          when Prop_Max_Width        => R.Max_Width := Size_Of (V);
          when Prop_Min_Height       => R.Min_Height := Size_Of (V);
          when Prop_Max_Height       => R.Max_Height := Size_Of (V);
+         when Prop_Box_Sizing       => R.Box_Sizing := Box_Sizing_Of (V);
          when Prop_Font_Family      =>
             R.Font_Family := Resolve_Font_Family (Opt_Font.Val (Font_Family_Of (V)));
          when Prop_Font_Size        => R.Font_Size := Length_Of (V);
@@ -4448,6 +4465,7 @@ package body Adi.CSS_Styles is
          when Prop_Width | Prop_Height | Prop_Min_Width | Prop_Max_Width
             | Prop_Min_Height | Prop_Max_Height =>
             Emit (First_Part, Intern (Size_Of (R)));
+         when Prop_Box_Sizing    => Emit (First_Part, Intern (Box_Sizing_Of (R)));
          when Prop_Font_Family   => Emit (First_Part, Intern (Font_Family_Of (R)));
          when Prop_List_Style_Type => Emit (First_Part, Intern (List_Style_Type_Of (R)));
          when Prop_List_Style_Image => Emit (First_Part, Intern (List_Style_Image_Of (R)));

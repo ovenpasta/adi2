@@ -4062,6 +4062,55 @@ procedure Css_Parser_Test is
          Doc ("border-collapse: collapse; border-collapse: merge;", Collapse_Borders, Drops => 1);
       end;
 
+      --  box-sizing likewise: a widget's box is its border box, so a
+      --  widget sheet refuses it, inherit and all; a document's reads
+      --  content-box, border-box and inherit, a value the view resolves
+      --  against the parent. initial and unset clear it.
+      declare
+         S : constant Resolved_Style :=
+           Load ("box-sizing: content-box; box-sizing: inherit; box-sizing: initial;");
+      begin
+         Test_Support.Assert
+           (Dropped = 3 and then S.Box_Sizing = Border_Box_Sizing,
+            "a widget sheet refuses box-sizing");
+      end;
+      Test_Support.Assert
+        (not Inheritable_Properties (Prop_Box_Sizing)
+         and then not Document_Inherited_Properties (Prop_Box_Sizing),
+         "box-sizing is not inherited");
+      declare
+         procedure Doc
+           (Decls : String; B : Box_Sizing_Value; Cleared : Boolean := False;
+            Drops : Natural := 0)
+         is
+            Doc_Sheet : Adi.CSS_Parser.Rule_Sheet;
+            OK_D      : Boolean;
+         begin
+            Adi.CSS_Parser.Testing.Reset_Reports;
+            Adi.CSS_Parser.Load_Rules (Doc_Sheet, ".d { " & Decls & " }", OK_D, Report => False);
+            declare
+               R : constant Style_Rules :=
+                 Adi.CSS_Parser.Base_Rules (Doc_Sheet, Adi.CSS_Parser.Class_Selector, "d");
+            begin
+               Test_Support.Assert
+                 (OK_D and then Dropped = Drops
+                  and then Opt_Box_Sizing.Resolve (R.Box_Sizing) = B
+                  and then Opt_Box_Sizing.Is_None (R.Box_Sizing) = Cleared,
+                  "a document sheet reads " & Decls);
+            end;
+         end Doc;
+      begin
+         Doc ("box-sizing: border-box;", Border_Box_Sizing);
+         Doc ("box-sizing: BORDER-BOX;", Border_Box_Sizing);
+         Doc ("box-sizing: content-box;", Content_Box_Sizing);
+         Doc ("box-sizing: border-box; box-sizing: content-box;", Content_Box_Sizing);
+         Doc ("box-sizing: inherit;", Inherit_Box_Sizing);
+         Doc ("box-sizing: content-box; box-sizing: initial;", Default_Box_Sizing, Cleared => True);
+         Doc ("box-sizing: content-box; box-sizing: unset;", Default_Box_Sizing, Cleared => True);
+         Doc ("box-sizing: content-box; box-sizing: padding-box;", Content_Box_Sizing, Drops => 1);
+         Doc ("box-sizing: border-box content-box;", Default_Box_Sizing, Drops => 1);
+      end;
+
       --  z-index likewise: auto or a CSS integer, saturating past
       --  Integer's range; not inherited.
       declare

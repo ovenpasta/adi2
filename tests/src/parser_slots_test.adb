@@ -245,6 +245,7 @@ procedure Parser_Slots_Test is
      & " display: flex; position: absolute;"
      & " overflow-x: auto; overflow-y: scroll; visibility: hidden;"
      & " float: left; clear: both; content: ""x""; border-collapse: collapse; z-index: 2;"
+     & " box-sizing: border-box;"
      & " mask-image: url(m.svg); mask-size: cover; mask-position: right bottom;"
      & " top: 1px; right: 2px; bottom: 3px; left: 4px;"
      & " opacity: 0.5; cursor: pointer;"
@@ -585,6 +586,7 @@ procedure Parser_Slots_Test is
       D ("width: 10px", "width/0"),
       --  The properties a document's sheet alone carries.
       D ("border-collapse: collapse", "border_collapse/0"),
+      D ("box-sizing: border-box", "box_sizing/0"),
       D ("clear: both", "clear/0"),
       D ("content: ""x""", "content/0"),
       D ("float: left", "float/0"),

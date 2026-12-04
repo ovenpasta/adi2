@@ -217,6 +217,10 @@ flipping a line there is the whole change. Whether a document's element
 inherits it from its parent is `Document_Inherited_Properties` beside it,
 which `Adi.Widget.Html_View`'s `Resolve_Element_Style` reads the same
 way; the two differ where a document departs from a widget's parts.
+A property whose initial value in a document is not a widget's keeps the
+widget's as its `Default_`; `Inherit_Document` in
+`Adi.Widget.Html_View.Cascade` gives the document's where an element's
+rules give it no value, as it does `box-sizing`'s `Document_Box_Sizing`.
 
 A property that is interpolated rather than snapped also needs a branch
 in `Interpolate` and an `Animatable_Property` literal.
@@ -229,7 +233,7 @@ that equality settles, never a wrong answer.
 A `CSS_Property_Set` aggregate that stops one literal short is still
 legal Ada, so `Adi.CSS_Styles` pins `CSS_Property'Last`: a literal
 appended past `Prop_Transition` is a compile error naming the tables.
-`tests/src/style_property_table_test.adb` walks all 91 properties against
+`tests/src/style_property_table_test.adb` walks all 92 properties against
 the field lists these tables replaced.
 
 ### 2e. The composer

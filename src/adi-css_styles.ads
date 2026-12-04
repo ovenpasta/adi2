@@ -539,6 +539,18 @@ package Adi.CSS_Styles is
    Default_Size      : constant Size_Value := Auto_Size;
    Default_Font_Size : constant Length_Value := Px (16);
 
+   --  box-sizing (CSS Sizing 3, 3.3): which box width, height and
+   --  their limits size, the content box or the border box. Only a
+   --  document reads it. A widget's box is its border box, and that is
+   --  the default here; a document element's initial value is
+   --  Document_Box_Sizing, which Adi.Widget.Html_View gives an element
+   --  whose rules name no value. Inherit_Box_Sizing is `inherit`, which
+   --  the view resolves to its parent's value; no resolved style of an
+   --  element holds it.
+   type Box_Sizing_Value is (Content_Box_Sizing, Border_Box_Sizing, Inherit_Box_Sizing);
+   Default_Box_Sizing  : constant Box_Sizing_Value := Border_Box_Sizing;
+   Document_Box_Sizing : constant Box_Sizing_Value := Content_Box_Sizing;
+
    -------------------------------------------------
    -- Inset (top/right/bottom/left) — auto = "not set"
    -------------------------------------------------
@@ -1531,6 +1543,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    package Opt_Bg_Color      is new Optional_Values (Color_Value, Default_Background);
    package Opt_Bg_Image      is new Optional_Values (Background_Image_Value, Default_Background_Image);
    package Opt_Size          is new Optional_Values (Size_Value, Default_Size);
+   package Opt_Box_Sizing    is new Optional_Values (Box_Sizing_Value, Default_Box_Sizing);
    package Opt_Font_Size     is new Optional_Values (Length_Value, Default_Font_Size);
    package Opt_Display       is new Optional_Values (Display_Value, Default_Display);
    package Opt_Position      is new Optional_Values (Position_Value, Default_Position);
@@ -1799,6 +1812,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
 
       -- Object/Image properties
       Object_Fit       : Opt_Object_Fit.Optional   := Opt_Object_Fit.Unset;
+      --  Here, in what would be alignment padding before the next field.
+      Box_Sizing       : Opt_Box_Sizing.Optional   := Opt_Box_Sizing.Unset;
       Object_Position  : Opt_Object_Pos.Optional   := Opt_Object_Pos.Unset;
 
       -- Flexbox Container
@@ -1903,6 +1918,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       --  Sizing
       Prop_Width, Prop_Height,
       Prop_Min_Width, Prop_Max_Width, Prop_Min_Height, Prop_Max_Height,
+      Prop_Box_Sizing,
       --  Typography
       Prop_Font_Family, Prop_Font_Size, Prop_Font_Weight, Prop_Font_Style,
       Prop_Text_Align, Prop_Vertical_Align, Prop_Text_Decoration,
@@ -2105,6 +2121,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    function Intern (V : Stroke_Linejoin_Value)  return Value_Ref;
    function Intern (V : Miter_Limit_Value)      return Value_Ref;
    function Intern (V : Border_Collapse_Value)  return Value_Ref;
+   function Intern (V : Box_Sizing_Value)       return Value_Ref;
    function Intern (V : Z_Index_Value)          return Value_Ref;
 
    --  The value a reference names. Reading one as the wrong type
@@ -2185,6 +2202,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    function Stroke_Linejoin_Of (R : Value_Ref) return Stroke_Linejoin_Value;
    function Miter_Limit_Of     (R : Value_Ref) return Miter_Limit_Value;
    function Border_Collapse_Of (R : Value_Ref) return Border_Collapse_Value;
+   function Box_Sizing_Of      (R : Value_Ref) return Box_Sizing_Value;
    function Z_Index_Of         (R : Value_Ref) return Z_Index_Value;
 
    --  What a reference carries where the property's value cascades one
@@ -2304,7 +2322,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  from another both stand. Every other property carries one, and
    --  the shorthand `overflow` carries none: it is stored as its two
    --  axes. So a rule set naming the whole vocabulary at once is
-   --  seventy-eight single slots and thirty-four group slots, and
+   --  eighty-one single slots and thirty-four group slots, and
    --  nothing composes past that -- merging and inheriting each answer
    --  with the union of two such lists.
    --
@@ -2312,7 +2330,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  is style_property_table_test, which measures it through Slots_Of
    --  on a rule set naming every property. A part added without raising
    --  this fails there rather than indexing past the list.
-   Max_Rule_Slots : constant := 114;
+   Max_Rule_Slots : constant := 115;
 
    function Slots_Of (S : Style_Rules)  return Rule_Slots;
    function Slots_Of (H : Rules_Handle) return Rule_Slots;
@@ -2500,6 +2518,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       -- Layout (stored per-axis; `overflow` shorthand expands to both)
       Display          : Display_Value := Default_Display;
       Position         : Position_Value := Default_Position;
+      --  Here, in what would be alignment padding before the next field.
+      Box_Sizing       : Box_Sizing_Value := Default_Box_Sizing;
       Top              : Inset_Value := Default_Inset;
       Right            : Inset_Value := Default_Inset;
       Bottom           : Inset_Value := Default_Inset;
@@ -2631,6 +2651,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Prop_Max_Width           => True,
       Prop_Min_Height          => True,
       Prop_Max_Height          => True,
+      Prop_Box_Sizing          => True,
       Prop_Font_Family         => True,
       Prop_Font_Size           => True,
       Prop_Font_Weight         => True,
@@ -2780,6 +2801,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
 
    -- Size
    function Set (V : Size_Value) return Opt_Size.Optional renames Opt_Size.Val;
+   function Set (V : Box_Sizing_Value) return Opt_Box_Sizing.Optional
+     renames Opt_Box_Sizing.Val;
    function Set_Font (V : Length_Value) return Opt_Font_Size.Optional renames Opt_Font_Size.Val;
    No_Size      : constant Opt_Size.Optional      := Opt_Size.Cleared;
    No_Font_Size : constant Opt_Font_Size.Optional := Opt_Font_Size.Cleared;

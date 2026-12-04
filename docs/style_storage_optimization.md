@@ -61,7 +61,7 @@ with `grid-template-columns` as the second part of `Prop_Grid_Columns`,
 the row line names as the second part of `Prop_Grid_Rows`, and the four
 placement lines as the parts of `Prop_Grid_Area`. `overflow` carries
 none — a rule set holds it as its two axes. `Max_Rule_Slots` is the
-sum, 114, so a rule set naming the whole
+sum, 115, so a rule set naming the whole
 vocabulary fills the list exactly and no merge or inheritance pass
 composes past it. The sum does not fold at compile time, so
 `tests/src/style_property_table_test.adb` measures it through `Slots_Of`
@@ -116,7 +116,7 @@ one of `Declaration_Slots`, each pool emptied with what it serves.
 `Adi.CSS_Parser` parses into a pool too: a parsed rule holds a span, a
 `Rule_Sheet` keeps the parse's pool as its own, with its written rules'
 spans, and folds each selector's rules once into a span of it. A rule
-costs the slots it names rather than a 908-byte `Rule_Slots`, and a
+costs the slots it names rather than a 924-byte `Rule_Slots`, and a
 document's sheet keeps `Adi.CSS_Parser.Max_Document_Rules` rules
 ([limits](limits.md)).
 
@@ -556,7 +556,7 @@ geometry. `tests/src/style_property_table_test.adb` pins the handle
 comparison against `Adi.CSS_Styles.Layout_Affecting_Diff` property by
 property.
 
-Thirty-four of the 91 properties stay outside the projection, so the layout
+Thirty-four of the 92 properties stay outside the projection, so the layout
 entries are a fraction of the style entries.
 
 ### Hashing a resolved style

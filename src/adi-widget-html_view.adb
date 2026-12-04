@@ -342,7 +342,8 @@ package body Adi.Widget.Html_View is
       --  What the document inherits from the widget: a copy, held in the
       --  context, since layout reads it past calls a stored value does
       --  not stand across. The widget's own opacity and visibility are
-      --  its own, drawn by its renderer, and not the page's to inherit.
+      --  its own, drawn by its renderer, and not the page's to inherit;
+      --  html's `box-sizing: inherit` is the document's initial value.
       Text_Part_Style : Resolved_Style renames C.Text_Part_Style;
       Content          : Rectangle renames C.Content;
       Root_Font_Px     : Pixel_Type renames C.Root_Font_Px;
@@ -382,7 +383,9 @@ package body Adi.Widget.Html_View is
       C.Result := Result'Unrestricted_Access;
       Text_Part_Style :=
         (Ref (Get_Resolved_Part_Handle (Self, Text_Part)).all
-         with delta Opacity => Opacity_Opaque, Visibility => Visibility_Visible);
+         with delta Opacity    => Opacity_Opaque,
+                    Visibility => Visibility_Visible,
+                    Box_Sizing => Document_Box_Sizing);
       Content := Content_Box (Self.Geometry, Main_Style);
       Root_Font_Px :=
         Pixel_Type'Max

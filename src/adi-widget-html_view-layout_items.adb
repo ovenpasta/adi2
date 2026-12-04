@@ -10,6 +10,7 @@ with Adi.Widget.Html_View.Layout_Boxes;   use Adi.Widget.Html_View.Layout_Boxes;
 with Adi.Widget.Html_View.Markup;      use Adi.Widget.Html_View.Markup;
 with Adi.Widget.Html_View.Lines;          use Adi.Widget.Html_View.Lines;
 with Adi.Widget.Html_View.Layout_Blocks; use Adi.Widget.Html_View.Layout_Blocks;
+with Adi.Widget.Html_View.Layout_Table; use Adi.Widget.Html_View.Layout_Table;
 
 package body Adi.Widget.Html_View.Layout_Items is
 
@@ -97,6 +98,20 @@ package body Adi.Widget.Html_View.Layout_Items is
    --  Throws away what a trial laid out, and keeps its result for Key.
    procedure Undo_Trial
      (C : in out Layout_Context; M : Trial_Marks; Key : Trial_Key; R : in out Trial_Result)
+     with No_Inline;
+
+   --  An item's min-content and max-content border-box widths, Style
+   --  its own: a table's are its wrapper's, as Table_Content_Widths
+   --  measures them.
+   procedure Item_Content_Widths
+     (C            : in out Layout_Context;
+      Parent       : Node;
+      Src          : Item_Source;
+      Style        : Resolved_Style;
+      Parent_Style : Resolved_Style;
+      Margin       : Edge_Pixels;
+      Pct_Base     : Pixel_Type;
+      Min_W, Max_W : out Pixel_Type)
      with No_Inline;
 
    --  Returns null with the kept measurement in Bottom and Extent, or
@@ -831,6 +846,25 @@ package body Adi.Widget.Html_View.Layout_Items is
       return Pixel_Type'Max (0.0, Bottom);
    end Height_At;
 
+   procedure Item_Content_Widths
+     (C            : in out Layout_Context;
+      Parent       : Node;
+      Src          : Item_Source;
+      Style        : Resolved_Style;
+      Parent_Style : Resolved_Style;
+      Margin       : Edge_Pixels;
+      Pct_Base     : Pixel_Type;
+      Min_W, Max_W : out Pixel_Type) is
+   begin
+      if Src.Element > 0 and then Style.Display in Table | Inline_Table then
+         Table_Content_Widths
+           (C, With_Generated (C.View.all, Src.Element), Src, Parent_Style, Margin, Pct_Base,
+            Min_W, Max_W);
+      else
+         Content_Widths (C, Parent, Src, Parent_Style, Margin, Pct_Base, Min_W, Max_W);
+      end if;
+   end Item_Content_Widths;
+
    function Measure_Items
      (C        : in out Layout_Context;
       Parent   : Node;
@@ -850,8 +884,8 @@ package body Adi.Widget.Html_View.Layout_Items is
          begin
             Measure_Style (C, It, Src, Style, Pct_Base);
             Know_Item (C, Src, It.Style);
-            Content_Widths
-              (C, Parent, Src, Style, It.Flow_Margin, Pct_Base, It.Min_C, It.Max_C);
+            Item_Content_Widths
+              (C, Parent, Src, It.Style, Style, It.Flow_Margin, Pct_Base, It.Min_C, It.Max_C);
             Item_Style_For := 0;
             It.Decl_W := Declared_Px (C, It.Style.Width, Pct_Base, It.Style);
             It.Decl_H := Declared_Px (C, It.Style.Height, Of_H, It.Style);

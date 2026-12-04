@@ -830,7 +830,7 @@ package body Adi.Widget.Html_View.Layout_Positioned is
             --  than its content (CSS 2.1 17.5.2.2).
             if Is_Table then
                Table_Content_Widths
-                 (C, N, E.Element, E.Parent_Style, M, CB.Width, Min_C, Max_C);
+                 (C, N, Src, E.Parent_Style, M, CB.Width, Min_C, Max_C);
             elsif W = None and then (L = None or else R = None) then
                Content_Widths (C, N, Src, E.Parent_Style, M, CB.Width, Min_C, Max_C);
             end if;

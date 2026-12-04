@@ -6073,6 +6073,38 @@ procedure Html_View_Test is
       Assert (Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, "caplast")).Geometry.Y
                 > Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, "capfirst")).Geometry.Y + 30.0,
               "a caption element wraps to its table's width");
+
+      --  As a flex or grid item, too: the item's sizes are its table
+      --  wrapper's, the caption widening it to its narrowest only (CSS
+      --  Tables 3, 3.9.3).
+      declare
+         procedure Check (Container : String) is
+         begin
+            Adi.Widget.Html_View.Set_HTML
+              (W, "<style>body { margin: 0; font-size: 16px; line-height: 1.0; }"
+                  & " figure { display: table; margin: 0; } figcaption { display: table-caption; }</style>"
+                  & "<div style='" & Container & "'>"
+                  & "<figure><svg width='100' height='40'><rect width='100' height='40'/></svg>"
+                  & "<figcaption>captionstart a long caption that would be far wider than the"
+                  & " picture it sits under if it set the width captionend</figcaption></figure></div>");
+            Adi.Widget.Build_Items (+W);
+            declare
+               Last : constant Adi.Core.Rectangle :=
+                 Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, "captionend")).Geometry;
+               First : constant Adi.Core.Rectangle :=
+                 Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, "captionstart")).Geometry;
+            begin
+               Assert (Last.Y > First.Y + 30.0, Container & ": the caption wraps over several lines");
+               Assert (Last.X + Last.Width <= 140.0,
+                       Container & ": within about the image's width:" & Last.X'Image);
+            end;
+         end Check;
+      begin
+         Check ("display: flex");
+         Check ("display: grid; grid-template-columns: max-content");
+         Check ("display: inline-flex");
+         Check ("display: flex; flex-direction: column; align-items: flex-start");
+      end;
       New_Line;
    end Test_Display_Table;
 

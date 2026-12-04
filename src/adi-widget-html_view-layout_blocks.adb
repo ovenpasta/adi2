@@ -1475,7 +1475,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       --  its content (CSS 2.1 17.5.2.2).
       if Is_Table then
          Table_Content_Widths
-           (C, N, Src.Element, Parent_Style, Flow_M, Pct_Base, Min_C, Max_C);
+           (C, N, Src, Parent_Style, Flow_M, Pct_Base, Min_C, Max_C);
       elsif W = None then
          Content_Widths (C, N, Src, Parent_Style, Flow_M, Pct_Base, Min_C, Max_C);
       end if;
@@ -1776,7 +1776,8 @@ package body Adi.Widget.Html_View.Layout_Blocks is
             if E.Block_Flow then
                if E.Measure_Table then
                   Table_Content_Widths
-                    (C, E.N, Node_Index, Parent_Style, E.Margin_Edges,
+                    (C, E.N, (Element => Node_Index, First => 1, Last => 1, others => <>),
+                     Parent_Style, E.Margin_Edges,
                      E.Local_Container_W, E.Fit_Min, E.Fit_Max);
                end if;
                Place_Block (C, E.all, Node_Index, As_Item);

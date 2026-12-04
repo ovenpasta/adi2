@@ -11,13 +11,13 @@ with Adi.Widget.Html_View.Layout_Types; use Adi.Widget.Html_View.Layout_Types;
 --  stretched to their rows, and collapsed borders chosen and drawn.
 private package Adi.Widget.Html_View.Layout_Table is
 
-   --  An element displayed as a table: its content's widths, its
-   --  captions wrapping to its width, so that they widen it to their
+   --  Src, an element Table displayed as a table: its content's widths,
+   --  its captions wrapping to its width, so that they widen it to their
    --  narrowest rather than their widest.
    procedure Table_Content_Widths
      (C            : in out Layout_Context;
-      Parent       : Node;
-      Element      : Positive;
+      Table        : Node;
+      Src          : Item_Source;
       Parent_Style : Resolved_Style;
       Margin       : Edge_Pixels;
       Pct_Base     : Pixel_Type;

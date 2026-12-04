@@ -1335,25 +1335,24 @@ package body Adi.Widget.Html_View.Layout_Table is
 
    procedure Table_Content_Widths
      (C            : in out Layout_Context;
-      Parent       : Node;
-      Element      : Positive;
+      Table        : Node;
+      Src          : Item_Source;
       Parent_Style : Resolved_Style;
       Margin       : Edge_Pixels;
       Pct_Base     : Pixel_Type;
       Min_W, Max_W : out Pixel_Type)
    is
       Captionless : Natural renames C.Captionless;
-      Src   : constant Item_Source := (Element => Element, First => 1, Last => 1, others => <>);
       Saved : constant Natural := Captionless;
       Bare_Min, Bare_Max : Pixel_Type;
    begin
-      Content_Widths (C, Parent, Src, Parent_Style, Margin, Pct_Base, Min_W, Max_W);
+      Content_Widths (C, Table, Src, Parent_Style, Margin, Pct_Base, Min_W, Max_W);
       --  Without a caption the measure passing over captions is this one.
-      if not Has_Caption (C, Parent) then
+      if not Has_Caption (C, Table) then
          return;
       end if;
-      Captionless := Element;
-      Content_Widths (C, Parent, Src, Parent_Style, Margin, Pct_Base, Bare_Min, Bare_Max);
+      Captionless := Src.Element;
+      Content_Widths (C, Table, Src, Parent_Style, Margin, Pct_Base, Bare_Min, Bare_Max);
       Captionless := Saved;
       Max_W := Pixel_Type'Max (Bare_Max, Min_W);
    exception

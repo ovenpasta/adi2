@@ -21,6 +21,23 @@ package Adi.Font is
    --  larger one as this.
    Max_Font_Size_Px : constant := 2048.0;
 
+   --  Font files the system font search indexes, in the order the font
+   --  directories are walked: those past it are not indexed, so never
+   --  found; the first time is reported through Adi.Log.
+   Max_System_Font_Files : constant := 65_536;
+   --  Family names the system font search remembers it did not find:
+   --  past it a new miss is not remembered, so asking for that family
+   --  again looks it up in the index again (no directory is walked); the
+   --  first time is reported through Adi.Log.
+   Max_Missed_Families : constant := 4_096;
+   --  Characters of a family name the system font search looks for: a
+   --  longer one is not searched for and finds nothing.
+   Max_Family_Name_Length : constant := 256;
+   --  Times the system font search tries to open a font file it indexed:
+   --  one that has not opened by then is passed over until
+   --  Rescan_System_Fonts.
+   Max_Font_Open_Tries : constant := 3;
+
    --  SDL aligns wrapped lines three ways, and only per font.
    type Wrap_Alignment is (Wrap_Left, Wrap_Center, Wrap_Right);
 
@@ -140,6 +157,12 @@ package Adi.Font is
    --  immediately without scanning.  Names that were previously searched and
    --  not found are cached, so repeated misses are cheap.
    --
+   --  The directories are walked once, on the first search, into an index
+   --  of their font files' names, and a file is opened to read its family
+   --  the first time a search's file-name stem matches it, once: a search
+   --  costs a lookup in the index. A font installed or removed while the
+   --  program runs is seen after Rescan_System_Fonts.
+   --
    --  System directories searched:
    --    Linux:   /usr/share/fonts, /usr/local/share/fonts,
    --             /usr/share/fonts/truetype
@@ -149,6 +172,16 @@ package Adi.Font is
    ---------------------------------------------------------------------------
 
    function Find (Name : String) return Font_Handle;
+
+   --  Drops the index of the system font directories, which the next
+   --  search walks again, and the families remembered as missing. Faces
+   --  already loaded stay; Environment_Generation moves.
+   procedure Rescan_System_Fonts;
+
+   --  Font files the index holds (0 before the first search), and those
+   --  of them opened and read.
+   function System_Font_Files return Natural;
+   function System_Font_Files_Read return Natural;
 
    ---------------------------------------------------------------------------
    --  CSS font-family resolution mode.

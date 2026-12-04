@@ -2143,7 +2143,8 @@ Fonts must be registered before they can be referenced by CSS `font-family`. Use
 | `Load_Asset (Asset_Path, Name)` | Resolve via `Adi.Assets`, then `Load` with explicit name. |
 | `Register_Name (Name, Handle)` | Create a case-insensitive alias for an existing handle. |
 | `Lookup (Name)` | Return the handle for a registered name, or `Null_Font`. Only checks the in-memory registry. |
-| `Find (Name)` | Like `Lookup`, but on a miss also searches system font directories recursively. Loads all matching variants. Caches misses so repeated lookups for unknown names are cheap. |
+| `Find (Name)` | Like `Lookup`, but on a miss also searches the system font directories, through an index of them made on the first search. Loads all matching variants. Caches misses so repeated lookups for unknown names are cheap. |
+| `Rescan_System_Fonts` | Drop the index of the system font directories and the cached misses: the next search walks the directories again. |
 | `Enable_System_Font_Search` | Switch the CSS `font-family` resolver to use `Find` instead of `Lookup`, so unregistered names trigger a system font search on first use. |
 
 #### Loading Fonts
@@ -2191,7 +2192,9 @@ Adi.Font.Register_Name ("body-font", H);
 H : Font_Handle := Adi.Font.Lookup ("body-font");
 ```
 
-`Find` checks the name registry first, so already-loaded fonts are returned immediately. Names that were searched and not found are cached so that repeated misses do not trigger further filesystem scans.
+The first search walks those directories once into an index of their font files' names, in the order walked; a search then looks its file-name stem up in the index and opens only the files whose names start with it, each file once for the run, to read its family (one that does not open is tried again by later searches, `Max_Font_Open_Tries` times in all). A font installed or removed while the program runs is seen after `Rescan_System_Fonts`, which drops the index and the cached misses and moves `Environment_Generation`.
+
+`Find` checks the name registry first, so already-loaded fonts are returned immediately. Names that were searched and not found are cached, up to `Max_Missed_Families`; past it a miss is looked up in the index again each time. A name longer than `Max_Family_Name_Length` is not searched for, and the index holds at most `Max_System_Font_Files` files ([limits](limits.md)).
 
 #### CSS Usage
 

@@ -164,6 +164,10 @@ it whole.
 | Constant | Value | Bounds | Past it |
 |----------|-------|--------|---------|
 | `Max_Font_Size_Px` | 2,048 | the size a face opens at | taken as it |
+| `Max_System_Font_Files` | 65,536 | font files the system font index holds, in the order the directories are walked | not indexed, so not found; the first time reported |
+| `Max_Missed_Families` | 4,096 | family names the system font search remembers it did not find | a new miss is not remembered: asked again, it is looked up in the index again (no directory walked); the first time reported |
+| `Max_Font_Open_Tries` | 3 | times the system font search tries to open an indexed font file that does not open | passed over until `Rescan_System_Fonts` |
+| `Max_Family_Name_Length` | 256 | characters of a family name the system font search looks for | not searched for: nothing found |
 
 ## `Adi.Image`
 

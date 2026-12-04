@@ -1373,5 +1373,68 @@ begin
       Adi.Font.Set_Face_Budget (Adi.Font.Default_Face_Budget);
    end;
 
+   Test_Support.Section ("the system font index");
+   declare
+      use type Adi.Font.Font_Generation;
+      Files : constant Natural := Adi.Font.System_Font_Files;
+      Read  : constant Natural := Adi.Font.System_Font_Files_Read;
+      Long  : constant String (1 .. Adi.Font.Max_Family_Name_Length + 1) :=
+        [others => 'q'];
+      Before : Adi.Font.Font_Generation;
+   begin
+      --  Searches ran above, so the index is made: it holds what the
+      --  directories held then, and has read at most each file once.
+      Test_Support.Assert (Read <= Files, "a file is read at most once");
+      Test_Support.Assert
+        (Adi.Font.Find ("Zz Index Probe One") = Null_Font
+           and then Adi.Font.Find ("ZZ INDEX PROBE TWO") = Null_Font
+           and then Adi.Font.System_Font_Files = Files
+           and then Adi.Font.System_Font_Files_Read = Read,
+         "a family no file is named for opens nothing and walks nothing");
+      Test_Support.Assert
+        (Adi.Font.Testing.Searched_As_Family ("zz index probe one")
+           and then Adi.Font.Testing.Searched_As_Family ("Zz Index Probe Two"),
+         "misses are remembered whatever the case");
+
+      Test_Support.Assert
+        (Adi.Font.Find (Long) = Null_Font
+           and then not Adi.Font.Testing.Searched_As_Family (Long),
+         "a name past Max_Family_Name_Length is not searched for");
+
+      --  Past Max_Missed_Families a miss is not remembered, and is
+      --  still a miss.
+      for I in 1 .. Adi.Font.Max_Missed_Families loop
+         exit when Adi.Font.Find ("Zz Filler" & I'Image) /= Null_Font;
+      end loop;
+      Test_Support.Assert
+        (Adi.Font.Find ("Zz Past The Cap") = Null_Font
+           and then not Adi.Font.Testing.Searched_As_Family ("Zz Past The Cap")
+           and then Adi.Font.Testing.Searched_As_Family ("Zz Index Probe One"),
+         "past Max_Missed_Families a new miss is not remembered");
+
+      Before := Adi.Font.Environment_Generation;
+      Adi.Font.Rescan_System_Fonts;
+      Test_Support.Assert
+        (Adi.Font.System_Font_Files = 0
+           and then not Adi.Font.Testing.Searched_As_Family ("Zz Index Probe One")
+           and then Adi.Font.Environment_Generation /= Before,
+         "Rescan_System_Fonts drops the index and the misses");
+      Test_Support.Assert
+        (Adi.Font.Find ("Zz Index Probe One") = Null_Font
+           and then Adi.Font.System_Font_Files = Files,
+         "and the next search walks the directories again");
+      if Adi.Build_Target.Platform = Adi.Build_Target.Linux then
+         declare
+            DJ : constant Font_Handle := Adi.Font.Find ("dejavu SANS");
+         begin
+            if DJ /= Null_Font then
+               Test_Support.Assert
+                 (DJ = Adi.Font.Find ("DejaVu Sans"),
+                  "a family is found whatever the case of its name");
+            end if;
+         end;
+      end if;
+   end;
+
    Test_Support.Finish;
 end Font_Test;

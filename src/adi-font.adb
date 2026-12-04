@@ -17,6 +17,7 @@ with Adi.Assets;
 with Adi.Bidi;
 with Adi.Build_Target;
 with Adi.Layout_Util;
+with Adi.Build_Profile;
 with Adi.Log;
 with Adi.SDL;
 with Adi.SDL.TTF.TextEngine;
@@ -54,6 +55,8 @@ package body Adi.Font is
    --  Prevents repeated filesystem scans for the same missing name.
    package Name_Sets is new Ada.Containers.Indefinite_Ordered_Sets (String);
    Name_Miss_Cache : Name_Sets.Set;
+   --  The cache holds Max_Missed_Families: a new miss is not remembered.
+   Missed_Full : Boolean := False;
 
    -------------------------------------------------
    --  TTF metadata helpers
@@ -603,20 +606,6 @@ package body Adi.Font is
       end;
    end Has_Font_Extension;
 
-   function Starts_With_Prefix (Name, Prefix : String) return Boolean is
-      Lower_Name   : constant String := Ada.Characters.Handling.To_Lower (Name);
-      Lower_Prefix : constant String := Ada.Characters.Handling.To_Lower (Prefix);
-   begin
-      if Prefix'Length = 0 then
-         return True;
-      end if;
-      if Lower_Name'Length < Lower_Prefix'Length then
-         return False;
-      end if;
-      return Lower_Name (Lower_Name'First .. Lower_Name'First + Lower_Prefix'Length - 1)
-        = Lower_Prefix;
-   end Starts_With_Prefix;
-
    function Derive_File_Prefix (Family_Name : String) return String is
       Result : String (1 .. Family_Name'Length);
       Len    : Natural := 0;
@@ -641,12 +630,44 @@ package body Adi.Font is
       Count      : Natural := 0;
    end record;
 
-   procedure Scan_Dir
-     (State       : in out Scan_State;
-      Dir         : String;
-      Name_Prefix : String;
-      Family_Name : String)
-   is
+   --  A font file of the system font directories, in the order they are
+   --  walked: each directory's files, then its subdirectories, depth
+   --  first. Its family, weight and style are read the first time a
+   --  search's stem matches its name and it opens, and kept: Read says
+   --  whether that is done, a file that does not open being tried again
+   --  by later searches up to Max_Font_Open_Tries times in all; Opened
+   --  whether it opened, Family is lower case, Score its distance from a
+   --  regular face.
+   type Indexed_Font is record
+      Path       : Unbounded_String;
+      Lower_Name : Unbounded_String;
+      Read       : Boolean := False;
+      Tries      : Natural := 0;
+      Opened     : Boolean := False;
+      Family     : Unbounded_String;
+      Score      : Natural := 0;
+   end record;
+
+   package Indexed_Font_Vectors is new Ada.Containers.Vectors
+     (Positive, Indexed_Font);
+   package Entry_Vectors is new Ada.Containers.Vectors (Positive, Positive);
+
+   --  The index, made on the first search and kept until
+   --  Rescan_System_Fonts, and its entries by name, then walk order.
+   Font_Index    : Indexed_Font_Vectors.Vector;
+   By_Name       : Entry_Vectors.Vector;
+   Index_Made    : Boolean := False;
+   Files_Dropped : Boolean := False;
+
+   function Name_Before (L, R : Positive) return Boolean is
+     (Font_Index (L).Lower_Name < Font_Index (R).Lower_Name
+      or else (Font_Index (L).Lower_Name = Font_Index (R).Lower_Name
+               and then L < R));
+
+   package Sort_By_Name is new Entry_Vectors.Generic_Sorting (Name_Before);
+   package Sort_By_Walk is new Entry_Vectors.Generic_Sorting;
+
+   procedure Index_Dir (Dir : String) is
       use Ada.Directories;
       Search  : Search_Type;
       Dir_Ent : Directory_Entry_Type;
@@ -667,52 +688,16 @@ package body Adi.Font is
          declare
             SN : constant String := Simple_Name (Dir_Ent);
          begin
-            if Has_Font_Extension (SN)
-              and then Starts_With_Prefix (SN, Name_Prefix)
-              and then State.Count < State.Candidates'Last
-            then
-               declare
-                  FP     : constant String := Dir & Sep & SN;
-                  C_Path : chars_ptr := New_String (FP);
-                  F      : TTF_Font_Access;
-               begin
-                  F := TTF_OpenFont (C_Path, Default_Font_Size_Px);
-                  Free (C_Path);
-
-                  if F /= null then
-                     declare
-                        Fam_Ptr : constant chars_ptr :=
-                          TTF_GetFontFamilyName (F);
-                        Fam_Lower : constant String :=
-                          (if Fam_Ptr /= Null_Ptr
-                           then Ada.Characters.Handling.To_Lower
-                                  (Value (Fam_Ptr))
-                           else "");
-                     begin
-                        if Fam_Lower = Family_Name then
-                           declare
-                              W : constant int := TTF_GetFontWeight (F);
-                              Style_Ptr : constant chars_ptr :=
-                                TTF_GetFontStyleName (F);
-                              St : constant Font_Style_Value :=
-                                (if Style_Ptr /= Null_Ptr
-                                 then TTF_Style_Name_To_Ada (Value (Style_Ptr))
-                                 else Style_Normal);
-                              Wd : constant Natural :=
-                                Natural (abs (W - 400));
-                              Sp : constant Natural :=
-                                (if St /= Style_Normal then 1000 else 0);
-                           begin
-                              State.Count := State.Count + 1;
-                              State.Candidates (State.Count) :=
-                                (Path  => To_Unbounded_String (FP),
-                                 Score => Wd + Sp);
-                           end;
-                        end if;
-                        TTF_CloseFont (F);
-                     end;
-                  end if;
-               end;
+            if Has_Font_Extension (SN) then
+               if Natural (Font_Index.Length) < Max_System_Font_Files then
+                  Font_Index.Append
+                    (Indexed_Font'(Path       => To_Unbounded_String (Dir & Sep & SN),
+                      Lower_Name => To_Unbounded_String
+                                      (Ada.Characters.Handling.To_Lower (SN)),
+                      others     => <>));
+               else
+                  Files_Dropped := True;
+               end if;
             end if;
          end;
       end loop;
@@ -735,18 +720,94 @@ package body Adi.Font is
                Sub_Name : constant String := Simple_Name (Sub_Dir_Ent);
             begin
                if Sub_Name /= "." and then Sub_Name /= ".." then
-                  Scan_Dir (State, Dir & Sep & Sub_Name, Name_Prefix, Family_Name);
-                  if State.Count >= State.Candidates'Last then
-                     End_Search (Sub_Search);
-                     return;
-                  end if;
+                  Index_Dir (Dir & Sep & Sub_Name);
                end if;
             end;
          end loop;
 
          End_Search (Sub_Search);
       end;
-   end Scan_Dir;
+   end Index_Dir;
+
+   procedure Make_Index is
+   begin
+      if Index_Made then
+         return;
+      end if;
+      Index_Made := True;
+      case Adi.Build_Target.Platform is
+         when Adi.Build_Target.Windows =>
+            for Dir of Windows_Fallback_Paths loop
+               Index_Dir (Dir.all);
+            end loop;
+         when Adi.Build_Target.macOS =>
+            for Dir of macOS_Fallback_Paths loop
+               Index_Dir (Dir.all);
+            end loop;
+            declare
+               Home : constant String :=
+                 Ada.Environment_Variables.Value ("HOME", "");
+            begin
+               if Home'Length > 0 then
+                  Index_Dir (Home & "/Library/Fonts");
+               end if;
+            end;
+         when Adi.Build_Target.Linux =>
+            for Dir of Linux_Fallback_Paths loop
+               Index_Dir (Dir.all);
+            end loop;
+      end case;
+      if Adi.Build_Profile.Is_Development and then Files_Dropped then
+         Adi.Log.Warning
+           ("font directories hold more than" & Natural'Image (Max_System_Font_Files)
+            & " font files; the rest are not searched");
+      end if;
+      for I in 1 .. Natural (Font_Index.Length) loop
+         By_Name.Append (I);
+      end loop;
+      Sort_By_Name.Sort (By_Name);
+      if Debug_Font_Loading then
+         Log ("system font index: " & Natural'Image (Natural (Font_Index.Length)) & " files");
+      end if;
+   end Make_Index;
+
+   --  Entry I's family, weight and style, read once it opens.
+   procedure Read_Entry (I : Positive) is
+      E      : Indexed_Font renames Font_Index.Reference (I);
+      C_Path : chars_ptr;
+      F      : TTF_Font_Access;
+   begin
+      if E.Read then
+         return;
+      end if;
+      E.Tries := E.Tries + 1;
+      C_Path := New_String (To_String (E.Path));
+      F := TTF_OpenFont (C_Path, Default_Font_Size_Px);
+      Free (C_Path);
+      if F = null then
+         E.Read := E.Tries >= Max_Font_Open_Tries;
+         return;
+      end if;
+      E.Read := True;
+      declare
+         Fam_Ptr   : constant chars_ptr := TTF_GetFontFamilyName (F);
+         W         : constant int := TTF_GetFontWeight (F);
+         Style_Ptr : constant chars_ptr := TTF_GetFontStyleName (F);
+         St        : constant Font_Style_Value :=
+           (if Style_Ptr /= Null_Ptr
+            then TTF_Style_Name_To_Ada (Value (Style_Ptr))
+            else Style_Normal);
+      begin
+         E.Opened := True;
+         E.Family := To_Unbounded_String
+           (if Fam_Ptr /= Null_Ptr
+            then Ada.Characters.Handling.To_Lower (Value (Fam_Ptr))
+            else "");
+         E.Score := Natural (abs (W - 400))
+           + (if St /= Style_Normal then 1000 else 0);
+      end;
+      TTF_CloseFont (F);
+   end Read_Entry;
 
    --  Returns the base (most-regular) face's handle, or Null_Font if nothing matched.
    function Load_Scanned (State : in out Scan_State) return Font_Handle is
@@ -780,7 +841,9 @@ package body Adi.Font is
            Load_Internal (To_String (State.Candidates (1).Path), "");
       begin
          if H /= Null_Font then
-            Log ("system font loaded: " & To_String (State.Candidates (1).Path));
+            if Debug_Font_Loading then
+               Log ("system font loaded: " & To_String (State.Candidates (1).Path));
+            end if;
 
             --  Load remaining as variants (auto-merge by family name)
             for I in 2 .. State.Count loop
@@ -795,39 +858,68 @@ package body Adi.Font is
       end;
    end Load_Scanned;
 
-   --  File_Prefix filters filenames; the lowercased Family_Name in the TTF
-   --  metadata is what matches. Null_Font when nothing matched.
+   --  File_Prefix filters filenames, case-insensitively; the lowercased
+   --  Family_Name in the TTF metadata is what matches. The first
+   --  candidates in walk order are taken. Null_Font when nothing matched.
    function Search_System_Font
      (Family_Name : String;
       File_Prefix : String) return Font_Handle
    is
-      State : Scan_State;
+      Prefix : constant String := Ada.Characters.Handling.To_Lower (File_Prefix);
+      State  : Scan_State;
+      Found  : Entry_Vectors.Vector;
+      Low    : Positive := 1;
+      High   : Natural;
    begin
-      case Adi.Build_Target.Platform is
-         when Adi.Build_Target.Windows =>
-            for Dir of Windows_Fallback_Paths loop
-               Scan_Dir (State, Dir.all, File_Prefix, Family_Name);
-            end loop;
-         when Adi.Build_Target.macOS =>
-            for Dir of macOS_Fallback_Paths loop
-               Scan_Dir (State, Dir.all, File_Prefix, Family_Name);
-            end loop;
-            declare
-               Home : constant String :=
-                 Ada.Environment_Variables.Value ("HOME", "");
-            begin
-               if Home'Length > 0 then
-                  Scan_Dir (State, Home & "/Library/Fonts",
-                            File_Prefix, Family_Name);
-               end if;
-            end;
-         when Adi.Build_Target.Linux =>
-            for Dir of Linux_Fallback_Paths loop
-               Scan_Dir (State, Dir.all, File_Prefix, Family_Name);
-            end loop;
-      end case;
+      Make_Index;
+      High := Natural (By_Name.Length);
+      --  The first name not below Prefix: those starting with it follow.
+      while Low <= High loop
+         declare
+            Mid : constant Positive := (Low + High) / 2;
+         begin
+            if Font_Index (By_Name (Mid)).Lower_Name < Prefix then
+               Low := Mid + 1;
+            else
+               High := Mid - 1;
+            end if;
+         end;
+      end loop;
+      for K in Low .. Natural (By_Name.Length) loop
+         declare
+            Name : Unbounded_String renames Font_Index (By_Name (K)).Lower_Name;
+         begin
+            exit when Length (Name) < Prefix'Length
+              or else Slice (Name, 1, Prefix'Length) /= Prefix;
+            Found.Append (By_Name (K));
+         end;
+      end loop;
+      Sort_By_Walk.Sort (Found);
+      for I of Found loop
+         exit when State.Count = State.Candidates'Last;
+         Read_Entry (I);
+         if Font_Index (I).Opened and then Font_Index (I).Family = Family_Name then
+            State.Count := State.Count + 1;
+            State.Candidates (State.Count) :=
+              (Path => Font_Index (I).Path, Score => Font_Index (I).Score);
+         end if;
+      end loop;
       return Load_Scanned (State);
    end Search_System_Font;
+
+
+   function System_Font_Files return Natural is (Natural (Font_Index.Length));
+
+   function System_Font_Files_Read return Natural is
+      Count : Natural := 0;
+   begin
+      for E of Font_Index loop
+         if E.Opened then
+            Count := Count + 1;
+         end if;
+      end loop;
+      return Count;
+   end System_Font_Files_Read;
 
    ---------------------------------------------------------------------------
    --  Find_Fallback — locate a default system font
@@ -900,7 +992,9 @@ package body Adi.Font is
             end loop;
       end case;
 
-      Log ("ERROR: No fallback font found");
+      if Debug_Font_Loading then
+         Log ("ERROR: No fallback font found");
+      end if;
       Fallback_Found := True;
    end Search_Fallback;
 
@@ -1002,8 +1096,10 @@ package body Adi.Font is
          TTF_ClearFallbackFonts (F);
          TTF_CloseFont (F);
          Release_Fallbacks (Held);
-         Log ("close face: family=" & Font_Handle'Image (Key.Attrs.Family)
-              & ", size_q=" & Natural'Image (Key.Size_Q));
+         if Debug_Font_Loading then
+            Log ("close face: family=" & Font_Handle'Image (Key.Attrs.Family)
+                 & ", size_q=" & Natural'Image (Key.Size_Q));
+         end if;
       end;
    end Close_Face;
 
@@ -1159,6 +1255,17 @@ package body Adi.Font is
    Env_Generation : Font_Generation := 0;
 
    function Environment_Generation return Font_Generation is (Env_Generation);
+
+   procedure Rescan_System_Fonts is
+   begin
+      Font_Index.Clear;
+      By_Name.Clear;
+      Index_Made := False;
+      Files_Dropped := False;
+      Name_Miss_Cache.Clear;
+      Missed_Full := False;
+      Env_Generation := Env_Generation + 1;
+   end Rescan_System_Fonts;
 
    procedure Bump_Generation (Handle : Font_Handle) is
       H     : constant Font_Handle := Canonical_Handle (Handle);
@@ -1483,7 +1590,9 @@ package body Adi.Font is
 
       Stream := SDL_IOFromConstMem (Addr, Interfaces.C.size_t (Len));
       if Stream = null then
-         Log ("ERROR: Failed to create IO stream for memory font");
+         if Debug_Font_Loading then
+            Log ("ERROR: Failed to create IO stream for memory font");
+         end if;
          return null;
       end if;
 
@@ -1491,14 +1600,18 @@ package body Adi.Font is
       if F /= null then
          TTF_SetFontHinting (F, TTF_HINTING_LIGHT_SUBPIXEL);
          TTF_SetFontStyle (F, Flags);
-         Log ("open sized memory font: size=" & Float'Image (Size)
-              & ", flags=" & TTF_FontStyleFlags'Image (Flags));
+         if Debug_Font_Loading then
+            Log ("open sized memory font: size=" & Float'Image (Size)
+                 & ", flags=" & TTF_FontStyleFlags'Image (Flags));
+         end if;
       else
          declare
             Err : constant chars_ptr := Adi.SDL.SDL_GetError;
          begin
-            Log ("ERROR: Failed to open memory font at size"
-                 & Float'Image (Size) & " - " & Value (Err));
+            if Debug_Font_Loading then
+               Log ("ERROR: Failed to open memory font at size"
+                    & Float'Image (Size) & " - " & Value (Err));
+            end if;
          end;
       end if;
 
@@ -1529,16 +1642,20 @@ package body Adi.Font is
          declare
             Err : constant chars_ptr := Adi.SDL.SDL_GetError;
          begin
-            Log ("ERROR: Failed to open font " & Path
-                                  & " at size" & Float'Image (Size)
-                                  & " - " & Value (Err));
+            if Debug_Font_Loading then
+               Log ("ERROR: Failed to open font " & Path
+                                     & " at size" & Float'Image (Size)
+                                     & " - " & Value (Err));
+            end if;
          end;
       end if;
 
       if F /= null then
-         Log ("open sized font: path=" & Path
-              & ", size=" & Float'Image (Size)
-              & ", flags=" & TTF_FontStyleFlags'Image (Flags));
+         if Debug_Font_Loading then
+            Log ("open sized font: path=" & Path
+                 & ", size=" & Float'Image (Size)
+                 & ", flags=" & TTF_FontStyleFlags'Image (Flags));
+         end if;
       end if;
 
       return F;
@@ -1559,8 +1676,10 @@ package body Adi.Font is
          declare
             Err : constant chars_ptr := Adi.SDL.SDL_GetError;
          begin
-            Log ("ERROR: Failed to open font for metadata: " & Path
-                 & " - " & Value (Err));
+            if Debug_Font_Loading then
+               Log ("ERROR: Failed to open font for metadata: " & Path
+                    & " - " & Value (Err));
+            end if;
          end;
          return Null_Font;
       end if;
@@ -1598,11 +1717,13 @@ package body Adi.Font is
       begin
          if Existing /= Null_Font then
             Register_Variant (Existing, Det_Weight, Det_Style, Path);
-            Log ("load variant: handle=" & Font_Handle'Image (Existing)
-                 & ", family=" & To_String (Family_Str)
-                 & ", weight=" & Det_Weight'Image
-                 & ", style=" & Det_Style'Image
-                 & ", path=" & Path);
+            if Debug_Font_Loading then
+               Log ("load variant: handle=" & Font_Handle'Image (Existing)
+                    & ", family=" & To_String (Family_Str)
+                    & ", weight=" & Det_Weight'Image
+                    & ", style=" & Det_Style'Image
+                    & ", path=" & Path);
+            end if;
             return Existing;
          end if;
 
@@ -1615,11 +1736,13 @@ package body Adi.Font is
          begin
             Register_Name (To_String (Family_Str), H);
             Register_Variant (H, Det_Weight, Det_Style, Path);
-            Log ("load family: handle=" & Font_Handle'Image (H)
-                 & ", family=" & To_String (Family_Str)
-                 & ", weight=" & Det_Weight'Image
-                 & ", style=" & Det_Style'Image
-                 & ", path=" & Path);
+            if Debug_Font_Loading then
+               Log ("load family: handle=" & Font_Handle'Image (H)
+                    & ", family=" & To_String (Family_Str)
+                    & ", weight=" & Det_Weight'Image
+                    & ", style=" & Det_Style'Image
+                    & ", path=" & Path);
+            end if;
             return H;
          end;
       end;
@@ -1652,7 +1775,9 @@ package body Adi.Font is
 
       Stream := SDL_IOFromConstMem (Data, Interfaces.C.size_t (Length));
       if Stream = null then
-         Log ("ERROR: Failed to create IO stream for memory font metadata");
+         if Debug_Font_Loading then
+            Log ("ERROR: Failed to create IO stream for memory font metadata");
+         end if;
          return Null_Font;
       end if;
 
@@ -1661,8 +1786,10 @@ package body Adi.Font is
          declare
             Err : constant chars_ptr := Adi.SDL.SDL_GetError;
          begin
-            Log ("ERROR: Failed to open memory font for metadata - "
-                 & Value (Err));
+            if Debug_Font_Loading then
+               Log ("ERROR: Failed to open memory font for metadata - "
+                    & Value (Err));
+            end if;
          end;
          return Null_Font;
       end if;
@@ -1721,10 +1848,12 @@ package body Adi.Font is
          end;
 
          Bump_Generation (H);
-         Log ("load memory font: handle=" & Font_Handle'Image (H)
-              & ", family=" & To_String (Family_Str)
-              & ", weight=" & Det_Weight'Image
-              & ", style=" & Det_Style'Image);
+         if Debug_Font_Loading then
+            Log ("load memory font: handle=" & Font_Handle'Image (H)
+                 & ", family=" & To_String (Family_Str)
+                 & ", weight=" & Det_Weight'Image
+                 & ", style=" & Det_Style'Image);
+         end if;
          return H;
       end;
    end Load_From_Memory;
@@ -1747,10 +1876,12 @@ package body Adi.Font is
          Variant_Registry.Insert (Key, To_Unbounded_String (Path));
       end if;
 
-      Log ("register variant: handle=" & Font_Handle'Image (H)
-           & ", weight=" & Weight'Image
-           & ", style=" & Style'Image
-           & ", path=" & Path);
+      if Debug_Font_Loading then
+         Log ("register variant: handle=" & Font_Handle'Image (H)
+              & ", weight=" & Weight'Image
+              & ", style=" & Style'Image
+              & ", path=" & Path);
+      end if;
 
       Bump_Generation (H);
    end Register_Variant;
@@ -1764,7 +1895,9 @@ package body Adi.Font is
       else
          Name_Registry.Insert (Key, Handle);
       end if;
-      Log ("register name: """ & Name & """ -> handle=" & Font_Handle'Image (Handle));
+      if Debug_Font_Loading then
+         Log ("register name: """ & Name & """ -> handle=" & Font_Handle'Image (Handle));
+      end if;
    end Register_Name;
 
    procedure Forget_Name (Name : String) is
@@ -1783,21 +1916,32 @@ package body Adi.Font is
       return Null_Font;
    end Lookup;
 
+   --  The system font search for Key, a family name in lower case, under
+   --  the stem Prefix, its misses remembered.
+   function Search_Family (Key : String; Prefix : String) return Font_Handle;
+
    --  Prefix is the filename stem to look for, which is not always
    --  derivable from the family name: Consolas ships as consola.ttf and
-   --  Courier New as cour.ttf.
+   --  Courier New as cour.ttf. A name past Max_Family_Name_Length is
+   --  not searched for.
    function Find_With_Prefix
      (Family : String; Prefix : String) return Font_Handle
    is
       Key : constant String := Ada.Characters.Handling.To_Lower (Family);
-      Miss_Key : constant String :=
-        Key & '|' & Ada.Characters.Handling.To_Lower (Prefix);
       H   : Font_Handle;
    begin
       H := Lookup (Key);
-      if H /= Null_Font then
+      if H /= Null_Font or else Family'Length > Max_Family_Name_Length then
          return H;
       end if;
+      return Search_Family (Key, Prefix);
+   end Find_With_Prefix;
+
+   function Search_Family (Key : String; Prefix : String) return Font_Handle is
+      Miss_Key : constant String :=
+        Key & '|' & Ada.Characters.Handling.To_Lower (Prefix);
+      H : Font_Handle;
+   begin
 
       --  Keyed by stem plus family: Find looks a family up under a derived stem
       --  and the generic tables under a curated one, and a miss on one must not
@@ -1808,13 +1952,24 @@ package body Adi.Font is
 
       H := Search_System_Font (Key, Prefix);
       if H /= Null_Font then
-         Log ("find: resolved """ & Family & """ from system fonts");
+         if Debug_Font_Loading then
+            Log ("find: resolved """ & Key & """ from system fonts");
+         end if;
       else
-         Log ("find: """ & Family & """ not found in system fonts");
-         Name_Miss_Cache.Include (Miss_Key);
+         if Debug_Font_Loading then
+            Log ("find: """ & Key & """ not found in system fonts");
+         end if;
+         if Natural (Name_Miss_Cache.Length) < Max_Missed_Families then
+            Name_Miss_Cache.Include (Miss_Key);
+         elsif Adi.Build_Profile.Is_Development and then not Missed_Full then
+            Missed_Full := True;
+            Adi.Log.Warning
+              ("font search remembers" & Natural'Image (Max_Missed_Families)
+               & " missing families; a new one is searched for each time");
+         end if;
       end if;
       return H;
-   end Find_With_Prefix;
+   end Search_Family;
 
    function Find (Name : String) return Font_Handle
    is (Find_With_Prefix (Name, Derive_File_Prefix (Name)));
@@ -1851,8 +2006,10 @@ package body Adi.Font is
       --  may register a face for the generic later.
       if H /= Null_Font then
          Generic_Cache (G) := H;
-         Log ("generic " & Generic_Family'Image (G)
-              & " resolved to handle=" & Font_Handle'Image (H));
+         if Debug_Font_Loading then
+            Log ("generic " & Generic_Family'Image (G)
+                 & " resolved to handle=" & Font_Handle'Image (H));
+         end if;
       end if;
       return H;
    end Resolve_Generic;
@@ -1900,7 +2057,9 @@ package body Adi.Font is
             if BD.Addr /= System.Null_Address then
                return Load_From_Memory (BD.Addr, BD.Length);
             end if;
-            Log ("ERROR: Load_Asset bundle not found: " & Asset_Path);
+            if Debug_Font_Loading then
+               Log ("ERROR: Load_Asset bundle not found: " & Asset_Path);
+            end if;
             return Null_Font;
          end;
       end if;
@@ -1909,7 +2068,9 @@ package body Adi.Font is
          Resolved : constant String := Adi.Assets.Resolve_Path (Asset_Path);
       begin
          if Resolved = "" then
-            Log ("ERROR: Load_Asset could not resolve: " & Asset_Path);
+            if Debug_Font_Loading then
+               Log ("ERROR: Load_Asset could not resolve: " & Asset_Path);
+            end if;
             return Null_Font;
          end if;
          return Load (Resolved);
@@ -1927,7 +2088,9 @@ package body Adi.Font is
             if BD.Addr /= System.Null_Address then
                return Load_From_Memory (BD.Addr, BD.Length, Name);
             end if;
-            Log ("ERROR: Load_Asset bundle not found: " & Asset_Path);
+            if Debug_Font_Loading then
+               Log ("ERROR: Load_Asset bundle not found: " & Asset_Path);
+            end if;
             return Null_Font;
          end;
       end if;
@@ -1936,7 +2099,9 @@ package body Adi.Font is
          Resolved : constant String := Adi.Assets.Resolve_Path (Asset_Path);
       begin
          if Resolved = "" then
-            Log ("ERROR: Load_Asset could not resolve: " & Asset_Path);
+            if Debug_Font_Loading then
+               Log ("ERROR: Load_Asset could not resolve: " & Asset_Path);
+            end if;
             return Null_Font;
          end if;
          return Load (Resolved, Name);
@@ -2014,12 +2179,14 @@ package body Adi.Font is
          --  A layout asks for a face per run of text: the message is
          --  built only when it is wanted.
          if Debug_Font_Loading then
-            Log ("cache hit: family=" & Font_Handle'Image (Key.Attrs.Family)
-                 & ", size_q=" & Natural'Image (Key.Size_Q)
-                 & ", weight=" & Key.Attrs.Weight'Image
-                 & ", style=" & Key.Attrs.Style'Image
-                 & ", deco=" & Key.Attrs.Decoration'Image
-                 & ", gen=" & Natural'Image (Key.Generation));
+            if Debug_Font_Loading then
+               Log ("cache hit: family=" & Font_Handle'Image (Key.Attrs.Family)
+                    & ", size_q=" & Natural'Image (Key.Size_Q)
+                    & ", weight=" & Key.Attrs.Weight'Image
+                    & ", style=" & Key.Attrs.Style'Image
+                    & ", deco=" & Key.Attrs.Decoration'Image
+                    & ", gen=" & Natural'Image (Key.Generation));
+            end if;
          end if;
          Sized_Cache.Reference (Cursor).Last_Used := Frame_Now;
          return Cursor;
@@ -2033,22 +2200,26 @@ package body Adi.Font is
          if Request.From_Mem then
             F := Open_Sized_From_Memory (Request.Mem_Addr, Request.Mem_Len,
                                          Key.Attrs.Size, Request.Flags);
-            Log ("cache miss -> resolve (memory): family="
-                 & Font_Handle'Image (Key.Attrs.Family)
-                 & ", size=" & Float'Image (Key.Attrs.Size)
-                 & ", flags=" & TTF_FontStyleFlags'Image (Request.Flags));
+            if Debug_Font_Loading then
+               Log ("cache miss -> resolve (memory): family="
+                    & Font_Handle'Image (Key.Attrs.Family)
+                    & ", size=" & Float'Image (Key.Attrs.Size)
+                    & ", flags=" & TTF_FontStyleFlags'Image (Request.Flags));
+            end if;
          else
             F := Open_Sized (To_String (Request.Path),
                              Key.Attrs.Size, Request.Flags);
-            Log ("cache miss -> resolve: family="
-                 & Font_Handle'Image (Key.Attrs.Family)
-                 & ", size=" & Float'Image (Key.Attrs.Size)
-                 & ", size_q=" & Natural'Image (Key.Size_Q)
-                 & ", weight=" & Key.Attrs.Weight'Image
-                 & ", style=" & Key.Attrs.Style'Image
-                 & ", deco=" & Key.Attrs.Decoration'Image
-                 & ", resolved_path=" & To_String (Request.Path)
-                 & ", flags=" & TTF_FontStyleFlags'Image (Request.Flags));
+            if Debug_Font_Loading then
+               Log ("cache miss -> resolve: family="
+                    & Font_Handle'Image (Key.Attrs.Family)
+                    & ", size=" & Float'Image (Key.Attrs.Size)
+                    & ", size_q=" & Natural'Image (Key.Size_Q)
+                    & ", weight=" & Key.Attrs.Weight'Image
+                    & ", style=" & Key.Attrs.Style'Image
+                    & ", deco=" & Key.Attrs.Decoration'Image
+                    & ", resolved_path=" & To_String (Request.Path)
+                    & ", flags=" & TTF_FontStyleFlags'Image (Request.Flags));
+            end if;
          end if;
          if F /= null then
             --  Snapshot the face's own spacing first. Natural_Line_Skip_Px
@@ -2248,7 +2419,9 @@ package body Adi.Font is
                            if Fallback /= null then
                               Held.Append (Key);
                               if not Boolean (TTF_AddFallbackFont (Font, Fallback)) then
-                                 Log ("ERROR: fallback face refused: " & FE.Family_Name.all);
+                                 if Debug_Font_Loading then
+                                    Log ("ERROR: fallback face refused: " & FE.Family_Name.all);
+                                 end if;
                               end if;
                            end if;
                         end;

@@ -8084,6 +8084,61 @@ procedure Html_View_Test is
       New_Line;
    end Test_Root_Font_Size_Drives_Rem;
 
+   --  A box whose height a declared height, a min-height or a
+   --  max-height decides: the automatic height first, holding the last
+   --  child's bottom margin where that margin cannot collapse with the
+   --  box's own, then the limits (CSS 2.1 8.3.1, 10.6.3, 10.7; the
+   --  values are Chromium's).
+   procedure Test_Height_Limits_And_Margins is
+      W : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+      Kid : constant String := "<div style='margin-bottom: 30px; height: 100px'></div>";
+
+      procedure Expect_Next (Box_Style, What : String; Want : Adi.Core.Pixel_Type) is
+      begin
+         Adi.Widget.Html_View.Set_HTML
+           (W, "<style>body { margin: 0; line-height: 20px }</style>"
+               & "<div style='" & Box_Style & "'>" & Kid & "</div><p style='margin: 0'>next</p>");
+         Adi.Widget.Build_Items (+W);
+         declare
+            Idx : constant Natural := Find_Text_Item_Index (W, "next");
+            Y   : constant Adi.Core.Pixel_Type :=
+              (if Idx = 0 then -1.0 else Adi.Widget.Get_Item (+W, Idx).Geometry.Y);
+         begin
+            Assert (Nearly_Equal (Y, Want), What & ":" & Y'Image & " /=" & Want'Image);
+         end;
+      end Expect_Next;
+   begin
+      Put_Line ("Test: height limits and the last child's margin");
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
+
+      Expect_Next ("display: flow-root; min-height: 10px", "a formatting context holds the margin", 130.0);
+      Expect_Next ("overflow: hidden; min-height: 10px", "overflow too", 130.0);
+      Expect_Next ("display: flow-root; min-height: 115px", "a min-height under it", 130.0);
+      Expect_Next ("display: flow-root; min-height: 140px", "a min-height over it", 140.0);
+      Expect_Next ("display: flow-root; max-height: 110px", "a max-height cuts it off", 110.0);
+      Expect_Next ("border-bottom: 2px solid; min-height: 10px", "bottom border holds it", 132.0);
+      Expect_Next ("min-height: 10px", "a plain block lets it collapse through", 130.0);
+      Expect_Next ("min-height: 10px; margin-bottom: 20px", "with its own", 130.0);
+      Expect_Next ("min-height: 100px", "a min-height that adds nothing", 130.0);
+      Expect_Next ("min-height: 115px", "one that adds closes the box, the margin inside", 115.0);
+      Expect_Next ("min-height: 115px; margin-bottom: 20px", "its own margin after", 135.0);
+      Expect_Next ("max-height: 110px", "a max-height that cuts nothing", 130.0);
+      Expect_Next ("max-height: 50px", "one that cuts", 50.0);
+      Expect_Next ("height: 120px", "a declared height", 120.0);
+
+      --  The root holds a formatting context: body's bottom margin is in
+      --  html's height whatever its min-height.
+      Adi.Widget.Html_View.Set_HTML
+        (W, "<!doctype html><style>html { min-height: 100% } body { margin: 10px }</style>"
+            & "<div style='height: 1000px'></div>");
+      Adi.Widget.Build_Items (+W);
+      Assert (Nearly_Equal (Adi.Widget.Get_Scroll_Content_Height (+W), 1020.0),
+              "html's min-height keeps body's margin:"
+              & Adi.Widget.Get_Scroll_Content_Height (+W)'Image);
+      New_Line;
+   end Test_Height_Limits_And_Margins;
+
 begin
    Test_Support.Start_Suite ("HTML view widget test");
 
@@ -8164,6 +8219,7 @@ begin
    Test_Default_Stylesheet;
    Test_Parsing_A_Document_Leaves_Nothing_Behind;
    Test_Root_Font_Size_Drives_Rem;
+   Test_Height_Limits_And_Margins;
    Test_Initial_Is_Not_Inherited;
 
    Test_Support.Finish;

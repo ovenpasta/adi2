@@ -1038,38 +1038,47 @@ package body Adi.Widget.Html_View.Layout_Blocks is
          Adi.HTML_Floats.Move (Flow.Floats, E.Outer_Floats);
       end if;
 
-      --  A declared height or a height limit closes the
-      --  box: what is inside stays inside, and the box
-      --  is as tall as the limits make it.
-      --  A declared height or min-height closes the box:
-      --  what is inside stays inside. max-height alone
-      --  closes it only when it cuts the content short.
+      --  A declared height or a height limit: the automatic height
+      --  first, then the limits (CSS 2.1 10.6.3, 10.7). The last child's
+      --  bottom margin is in the automatic height where it cannot
+      --  collapse with the box's own (8.3.1): a declared height, a
+      --  formatting context of its own, an item, bottom padding or
+      --  border. Otherwise it collapses through, unless the limits change
+      --  the height: the box is then closed, what is inside staying
+      --  inside, as Chromium has it.
       if E.Height_Set then
          declare
-            Top : constant Pixel_Type :=
-              Result.Items.Reference (Positive (Block_Item_Index)).Geometry.Y;
-            Auto_H : constant Pixel_Type :=
-              Pixel_Type'Max (Y, Top + Inset_Edges.Top) - Top
-              + Inset_Edges.Bottom;
-            H : Pixel_Type :=
-              (if Decl_Box_H /= Pixel_Type'Last then Decl_Box_H else Auto_H);
+            Holds : constant Boolean :=
+              Decl_Box_H /= Pixel_Type'Last or else As_Item or else E.Own_Context
+              or else Inset_Edges.Bottom > 0.0;
          begin
-            H := Pixel_Type'Min (H, Max_Box_H);
-            H := Pixel_Type'Max (H, Min_Box_H);
-            H := Pixel_Type'Max (H, Inset_Edges.Top + Inset_Edges.Bottom);
-            Box_Closed :=
-              Decl_Box_H /= Pixel_Type'Last or else Min_Box_H > 0.0
-              or else H /= Auto_H;
-            if Box_Closed then
+            if Holds then
                Flush_Pending_Margin (C);
-               declare
-                  Final_Top : constant Pixel_Type :=
-                    Result.Items.Reference
-                      (Positive (Block_Item_Index)).Geometry.Y;
-               begin
-                  Y := Final_Top + H - Inset_Edges.Bottom;
-               end;
             end if;
+            declare
+               Top : constant Pixel_Type :=
+                 Result.Items.Reference (Positive (Block_Item_Index)).Geometry.Y;
+               Auto_H : constant Pixel_Type :=
+                 Pixel_Type'Max (Y, Top + Inset_Edges.Top) - Top
+                 + Inset_Edges.Bottom;
+               H : Pixel_Type :=
+                 (if Decl_Box_H /= Pixel_Type'Last then Decl_Box_H else Auto_H);
+            begin
+               H := Pixel_Type'Min (H, Max_Box_H);
+               H := Pixel_Type'Max (H, Min_Box_H);
+               H := Pixel_Type'Max (H, Inset_Edges.Top + Inset_Edges.Bottom);
+               Box_Closed := Holds or else H /= Auto_H;
+               if Box_Closed then
+                  Flush_Pending_Margin (C);
+                  declare
+                     Final_Top : constant Pixel_Type :=
+                       Result.Items.Reference
+                         (Positive (Block_Item_Index)).Geometry.Y;
+                  begin
+                     Y := Final_Top + H - Inset_Edges.Bottom;
+                  end;
+               end if;
+            end;
          end;
       end if;
 

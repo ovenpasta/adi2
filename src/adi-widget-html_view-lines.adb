@@ -2249,6 +2249,7 @@ package body Adi.Widget.Html_View.Lines is
             E : Absolute_Entry renames C.Absolutes.Reference (K).Element.all;
          begin
             E.Static_X := E.Static_X + DX;
+            E.Static_Right := E.Static_Right + DX;
             E.Static_Y := E.Static_Y + DY;
          end;
       end loop;

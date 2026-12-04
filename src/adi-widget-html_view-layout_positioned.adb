@@ -28,6 +28,7 @@ package body Adi.Widget.Html_View.Layout_Positioned is
       Rel_DX : Pixel_Type renames C.Rel_DX;
       Rel_DY : Pixel_Type renames C.Rel_DY;
       Block_Left : Pixel_Type renames C.Flow.Block_Left;
+      Block_Right : Pixel_Type renames C.Flow.Block_Right;
       X : Pixel_Type renames C.Flow.X;
       Y : Pixel_Type renames C.Flow.Y;
       Current_Line_H : Pixel_Type renames C.Flow.Current_Line_H;
@@ -42,6 +43,8 @@ package body Adi.Widget.Html_View.Layout_Positioned is
               (if not Block_Level then Y
                elsif Has_Line_Content (C) then Y + Current_Line_H
                else Y + Pending_Margin (C)) + Rel_DY,
+            Static_RTL   => Block_Level and then C.Flow.Current_Line_RTL,
+            Static_Right => Block_Right + Rel_DX,
             Block        =>
               (if Fixed or else Open_Containing.Is_Empty then 0
                else Open_Containing.Last_Element),
@@ -864,6 +867,7 @@ package body Adi.Widget.Html_View.Layout_Positioned is
             Box_X :=
               (if L /= None then CB.X + L + M.Left
                elsif R /= None then CB.X + CB.Width - R - M.Right - W
+               elsif E.Static_RTL then E.Static_Right - M.Right - W
                else E.Static_X + M.Left);
             Box_Y :=
               (if T /= None then CB.Y + T + M.Top

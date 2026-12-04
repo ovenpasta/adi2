@@ -73,7 +73,8 @@ HTML's rendering section maps these to CSS as presentational hints: above the de
 - An outside list marker sits at the right of an `rtl` item, its gutter inside the item's right edge; a decimal marker reads `.1`.
 - A table with `direction: rtl` puts column 1 at the right; flex rows and grid columns run from the right (`docs/css_styling.md`), and a grid item narrower than its cell sits at the cell's right.
 - A block whose width, `min-width` or `max-width` decides its width, with neither side margin `auto`, sits at the right of an `rtl` containing block, one wider than it reaching out at the left (CSS 2.1 10.3.3, the left margin giving way). `auto` margins, floats and `clear` are physical and unchanged.
-- Not mirrored: the static position of an absolutely positioned element with `left` and `right` both `auto` (it stays at the left edge), and `text-indent`, which the view does not read.
+- A block-level absolutely positioned element with `left` and `right` both `auto` is put by its right edge at the right edge of the `rtl` block it would have been in (CSS 2.1 10.3.7): that block's direction decides, not its own.
+- Not mirrored: the static position of an inline-level absolutely positioned element, which is where its line had reached before the line was aligned and reordered, and `text-indent`, which the view does not read.
 - The logical properties (`margin-inline-start`, `padding-inline-end`, ...) are the physical left and right whatever the direction, so a default sheet's `ul { padding-left: 40px }` leaves an `rtl` list's padding on the left: give `:dir(rtl)` lists their own.
 - The view itself does not change sides: its scrollbar stays at the right of an `rtl` document.
 

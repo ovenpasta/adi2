@@ -475,12 +475,16 @@ private package Adi.Widget.Html_View.Layout_Types is
    --  Absolutely positioned elements, out of the flow and laid out
    --  after it, over it: each with where the flow would have put it and
    --  its containing block, an index into Containing or 0 for the view.
+   --  A block-level one met in an rtl block is put there by its right
+   --  edge, Static_Right (CSS 2.1 10.3.7).
    type Absolute_Entry is record
       Element      : Positive;
       Parent_Style : Resolved_Style;
       Link         : Unbounded_String;
       Static_X     : Pixel_Type := 0.0;
       Static_Y     : Pixel_Type := 0.0;
+      Static_RTL   : Boolean := False;
+      Static_Right : Pixel_Type := 0.0;
       Block        : Natural := 0;
       --  The a element whose content is being laid out, or 0.
       Link_Node    : Natural := 0;

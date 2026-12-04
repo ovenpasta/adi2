@@ -441,6 +441,82 @@ procedure Html_View_Rtl_Test is
      (if Panel_With (Color, Nth) = 0 then (-1.0, -1.0, 0.0, 0.0)
       else T.Document_Item (W, Panel_With (Color, Nth)).Geometry);
 
+   --  With left and right both auto, an absolutely positioned box met
+   --  in an rtl block is put by its right edge at that block's (CSS 2.1
+   --  10.3.7): the direction of the block it would have been in decides,
+   --  not its own.
+   procedure Test_Static_Position is
+   begin
+      Section ("static position in an rtl block");
+      declare
+         Box : constant String :=
+           "position: absolute; height: 20px; background: rgb(1, 2, 3)";
+         procedure Expect (HTML, What : String; X, Box_W : Pixel_Type) is
+            G : Rectangle;
+         begin
+            Lay_Out (HTML);
+            G := Panel_Geometry (RGB (1, 2, 3));
+            Assert (Near (G.X, X) and then Near (G.Width, Box_W),
+                    What & ":" & G.X'Image & G.Width'Image);
+         end Expect;
+      begin
+         Expect ("<div dir=""rtl"" style=""position: relative; width: 400px"">"
+                 & "<div style=""" & Box & "; width: 100px""></div></div>",
+                 "at the right of its block", 300.0, 100.0);
+         Expect ("<div dir=""rtl"" style=""position: relative; width: 400px"">"
+                 & "<div style=""" & Box & "; width: 100px; margin: 0 5px""></div></div>",
+                 "its right margin from there", 295.0, 100.0);
+         Expect ("<div dir=""rtl"" style=""position: relative; width: 400px"">"
+                 & "<div style=""padding-right: 30px""><div style=""" & Box
+                 & "; width: 100px""></div></div></div>",
+                 "at the right of the block it is in", 270.0, 100.0);
+         Expect ("<div style=""position: relative; width: 400px""><div dir=""rtl"" style=""width: 200px"">"
+                 & "<div style=""" & Box & "; width: 100px""></div></div></div>",
+                 "that block's, not its containing block's", 100.0, 100.0);
+         Expect ("<div dir=""rtl"" style=""position: relative; width: 400px"">"
+                 & "<div dir=""ltr"" style=""" & Box & "; width: 100px""></div></div>",
+                 "whatever its own direction", 300.0, 100.0);
+         Expect ("<div style=""position: relative; width: 400px"">"
+                 & "<div dir=""rtl"" style=""" & Box & "; width: 100px""></div></div>",
+                 "an rtl box in an ltr block at the left", 0.0, 100.0);
+         Expect ("<div dir=""rtl"" style=""position: relative; width: 400px"">"
+                 & "<div style=""float: right; width: 50px; height: 50px""></div>"
+                 & "<div style=""" & Box & "; width: 100px""></div></div>",
+                 "past the floats", 300.0, 100.0);
+         Expect ("<div dir=""rtl"" style=""position: relative; width: 400px; display: flex"">"
+                 & "<div>x</div><div style=""" & Box & "; width: 100px""></div></div>",
+                 "in an rtl flex container", 300.0, 100.0);
+         --  Inside an atomic inline, the static position moves with it
+         --  as its line is aligned and reordered.
+         Expect ("<div style=""position: relative; width: 400px; text-align: center"">"
+                 & "<span dir=""rtl"" style=""display: inline-block; width: 100px"">"
+                 & "<div style=""" & Box & "; width: 50px""></div>x</span></div>",
+                 "in an rtl inline-block on a centred line", 200.0, 50.0);
+         Expect ("<div style=""position: relative; width: 400px; text-align: right"">"
+                 & "<span dir=""rtl"" style=""display: inline-block; width: 100px"">"
+                 & "<div style=""" & Box & "; width: 50px""></div>x</span></div>",
+                 "in an rtl inline-block on a right-aligned line", 350.0, 50.0);
+         Expect ("<div dir=""rtl"" style=""position: relative; width: 400px"">"
+                 & "<span style=""display: inline-block; width: 100px"">"
+                 & "<div style=""" & Box & "; width: 50px""></div>x</span></div>",
+                 "in an inline-block alone on an rtl line", 350.0, 50.0);
+         Expect ("<div dir=""rtl"" style=""position: relative; width: 400px"">"
+                 & "<span style=""display: inline-block; width: 100px"">a</span>"
+                 & "<span style=""display: inline-block; width: 100px"">"
+                 & "<div style=""" & Box & "; width: 50px""></div>x</span></div>",
+                 "in the second inline-block of an rtl line", 250.0, 50.0);
+         Expect ("<div style=""position: relative; width: 400px; text-align: center"">"
+                 & "<div dir=""rtl"" style=""display: inline-flex; width: 100px"">"
+                 & "<div style=""" & Box & "; width: 50px""></div></div></div>",
+                 "in a centred rtl inline-flex", 200.0, 50.0);
+         Lay_Out ("<div dir=""rtl"" style=""position: relative; width: 400px"">"
+                  & "<div class=""lat"" style=""" & Box & """>shrink</div></div>");
+         Assert (Near (Panel_Geometry (RGB (1, 2, 3)).X + Panel_Geometry (RGB (1, 2, 3)).Width, 400.0)
+                 and then Panel_Geometry (RGB (1, 2, 3)).Width < 100.0,
+                 "shrunk to fit, at the right");
+      end;
+   end Test_Static_Position;
+
    procedure Test_Bidi is
       Year : constant String := U ([16#5E9#, 16#5E0#, 16#5EA#]);   --  shnat
    begin
@@ -908,6 +984,7 @@ begin
    Test_Selector;
    Test_Lines;
    Test_Blocks;
+   Test_Static_Position;
    Test_Inline_Boxes;
    Test_More_Rtl;
    Test_Bidi;

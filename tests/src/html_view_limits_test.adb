@@ -441,10 +441,11 @@ procedure Html_View_Limits_Test is
         Adi.Widget.Html_View.Create_Handle;
       Cap : constant := Adi.Widget.Html_View.Max_Document_Nodes;
 
-      --  The root, a hidden div holding Cap / 2 - 2 elements of a text
-      --  each, and a line break when Break: Cap - 1 nodes, or Cap - 2.
+      --  html, head and body, a hidden div holding Cap / 2 - 3 elements
+      --  of a text each, and a line break when Break: Cap - 1 nodes, or
+      --  Cap - 2.
       function Bulk (Break : Boolean) return Unbounded_String is
-        ("<div style='display: none'>" & (Cap / 2 - 2) * "<i>x</i>" & "</div>"
+        ("<div style='display: none'>" & (Cap / 2 - 3) * "<i>x</i>" & "</div>"
          & (if Break then "<br>" else ""));
 
       procedure Load (Head : Unbounded_String; Tail : String) is

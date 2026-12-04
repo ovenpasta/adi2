@@ -220,14 +220,14 @@ procedure Html_View_Attributes_Test is
    procedure Test_Backgrounds is
    begin
       Section ("bgcolor and text");
-      Lay_Out ("<body id=""b"" bgcolor=""#102030"" text=""#405060"">"
+      Lay_Out ("<html id=""root""><body id=""b"" bgcolor=""#102030"" text=""#405060"">"
                & "<table id=""t"" bgcolor=""#111111""><thead id=""h"" bgcolor=""#222222"">"
                & "<tr id=""r"" bgcolor=""#333333""><td id=""d"" bgcolor=""#444444"">x</td>"
                & "<th id=""e"" bgcolor=""#555555"">y</th></tr></thead></table>"
                & "<p id=""p"" bgcolor=""#666666"">no</p></body>");
       Assert (Background_Is ("b", 16#10#, 16#20#, 16#30#), "body bgcolor");
       Assert (Color_Is ("b", 16#40#, 16#50#, 16#60#), "body text");
-      Assert (No_Background (""), "the hints are the body element's alone");
+      Assert (No_Background ("root"), "the hints are the body element's alone");
       declare
          Covering : Boolean;
          N        : constant Natural := Panels_In (16#10#, 16#20#, 16#30#, Covering);

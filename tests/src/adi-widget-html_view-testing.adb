@@ -114,7 +114,7 @@ package body Adi.Widget.Html_View.Testing is
          return (others => <>);
       end if;
       if Id = "" then
-         E := 1;
+         E := V.Doc.Body_Element;
       else
          for K in 1 .. Natural (V.Doc.Nodes.Length) loop
             if V.Doc.Nodes (K).Kind = Element_Node
@@ -145,7 +145,10 @@ package body Adi.Widget.Html_View.Testing is
       if V = null then
          return Style;
       end if;
-      for K in 1 .. Natural (V.Doc.Nodes.Length) loop
+      if Id = "" then
+         E := V.Doc.Body_Element;
+      end if;
+      for K in 1 .. (if Id = "" then 0 else Natural (V.Doc.Nodes.Length)) loop
          if V.Doc.Nodes (K).Kind = Element_Node
            and then To_String (V.Doc.Nodes (K).Attrs.Id_Attr) = Id
          then
@@ -171,7 +174,7 @@ package body Adi.Widget.Html_View.Testing is
       return Style;
    end Element_Style;
 
-   function Document_Tree (H : Html_View_Handle) return String is
+   function Document_Tree (H : Html_View_Handle; Whole : Boolean := False) return String is
       V      : constant access constant Html_View := View (H);
       Result : Unbounded_String;
       --  Nodes to visit, last first, with their depth.
@@ -179,11 +182,15 @@ package body Adi.Widget.Html_View.Testing is
    begin
       if V = null or else V.Doc.Nodes.Is_Empty then
          return "";
-      end if;
-      for K in reverse 1 .. Natural (V.Doc.Nodes (1).Children.Length) loop
-         Todo.Append (V.Doc.Nodes (1).Children (K));
+      elsif Whole then
+         Todo.Append (1);
          Depths.Append (0);
-      end loop;
+      elsif V.Doc.Body_Element /= 0 then
+         for K in reverse 1 .. Natural (V.Doc.Nodes (V.Doc.Body_Element).Children.Length) loop
+            Todo.Append (V.Doc.Nodes (V.Doc.Body_Element).Children (K));
+            Depths.Append (0);
+         end loop;
+      end if;
       while not Todo.Is_Empty loop
          declare
             N     : constant Positive := Todo.Last_Element;
@@ -239,7 +246,7 @@ package body Adi.Widget.Html_View.Testing is
       if V = null then
          return 0;
       end if;
-      --  A parent comes before its children.
+      --  A parent comes before its children; html is one above body.
       for N in 1 .. Natural (V.Doc.Nodes.Length) loop
          declare
             Level : constant Natural :=
@@ -249,7 +256,7 @@ package body Adi.Widget.Html_View.Testing is
             Deepest := Natural'Max (Deepest, Level);
          end;
       end loop;
-      return Deepest;
+      return Natural'Max (0, Deepest - 1);
    end Tree_Depth;
 
    function Inline_SVG_Source (H : Html_View_Handle; K : Positive) return String is

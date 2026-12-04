@@ -1,66 +1,69 @@
 == width 640
 1: PANEL_ITEM MAIN_PART z=0 [0.00,0.00 640.00x2000.00]
-2: PANEL_ITEM ANY_PART z=0 [0.00,0.00 640.00x284.00] override
-3: PANEL_ITEM ANY_PART z=0 [0.00,0.00 640.00x164.00] override
-4: PANEL_ITEM ANY_PART z=0 [0.00,100.00 640.00x24.00] override
-5: TEXT_ITEM TEXT_PART z=1 [0.00,100.00 11.00x24.00] override wrap=FALSE off=0.00,0.00 text="A"
-6: TEXT_ITEM TEXT_PART z=1 [11.00,100.00 39.00x24.00] override wrap=FALSE off=0.00,0.00 text=" hero"
-7: TEXT_ITEM TEXT_PART z=1 [50.00,100.00 61.00x24.00] override wrap=FALSE off=0.00,0.00 text=" padded"
-8: TEXT_ITEM TEXT_PART z=1 [111.00,100.00 22.00x24.00] override wrap=FALSE off=0.00,0.00 text=" by"
-9: TEXT_ITEM TEXT_PART z=1 [133.00,100.00 28.00x24.00] override wrap=FALSE off=0.00,0.00 text=" the"
-10: TEXT_ITEM TEXT_PART z=1 [161.00,100.00 43.00x24.00] override wrap=FALSE off=0.00,0.00 text=" small"
-11: TEXT_ITEM TEXT_PART z=1 [204.00,100.00 32.00x24.00] override wrap=FALSE off=0.00,0.00 text=" and"
-12: TEXT_ITEM TEXT_PART z=1 [236.00,100.00 41.00x24.00] override wrap=FALSE off=0.00,0.00 text=" large"
-13: TEXT_ITEM TEXT_PART z=1 [277.00,100.00 69.00x24.00] override wrap=FALSE off=0.00,0.00 text=" viewport"
-14: TEXT_ITEM TEXT_PART z=1 [346.00,100.00 63.00x24.00] override wrap=FALSE off=0.00,0.00 text=" heights."
-15: PANEL_ITEM ANY_PART z=0 [0.00,168.00 640.00x116.00] override
-16: PANEL_ITEM ANY_PART z=0 [0.00,168.00 192.00x20.00] override
-17: PANEL_ITEM ANY_PART z=0 [0.00,192.00 128.00x20.00] override
-18: PANEL_ITEM ANY_PART z=0 [0.00,216.00 200.00x20.00] override
-19: PANEL_ITEM ANY_PART z=0 [0.00,240.00 160.00x20.00] override
-20: PANEL_ITEM ANY_PART z=0 [0.00,264.00 307.20x20.00] override
+2: PANEL_ITEM ANY_PART z=0 [0.00,0.00 640.00x288.00] override
+3: PANEL_ITEM ANY_PART z=0 [0.00,0.00 640.00x284.00] override
+4: PANEL_ITEM ANY_PART z=0 [0.00,0.00 640.00x164.00] override
+5: PANEL_ITEM ANY_PART z=0 [0.00,100.00 640.00x24.00] override
+6: TEXT_ITEM TEXT_PART z=1 [0.00,100.00 11.00x24.00] override wrap=FALSE off=0.00,0.00 text="A"
+7: TEXT_ITEM TEXT_PART z=1 [11.00,100.00 39.00x24.00] override wrap=FALSE off=0.00,0.00 text=" hero"
+8: TEXT_ITEM TEXT_PART z=1 [50.00,100.00 61.00x24.00] override wrap=FALSE off=0.00,0.00 text=" padded"
+9: TEXT_ITEM TEXT_PART z=1 [111.00,100.00 22.00x24.00] override wrap=FALSE off=0.00,0.00 text=" by"
+10: TEXT_ITEM TEXT_PART z=1 [133.00,100.00 28.00x24.00] override wrap=FALSE off=0.00,0.00 text=" the"
+11: TEXT_ITEM TEXT_PART z=1 [161.00,100.00 43.00x24.00] override wrap=FALSE off=0.00,0.00 text=" small"
+12: TEXT_ITEM TEXT_PART z=1 [204.00,100.00 32.00x24.00] override wrap=FALSE off=0.00,0.00 text=" and"
+13: TEXT_ITEM TEXT_PART z=1 [236.00,100.00 41.00x24.00] override wrap=FALSE off=0.00,0.00 text=" large"
+14: TEXT_ITEM TEXT_PART z=1 [277.00,100.00 69.00x24.00] override wrap=FALSE off=0.00,0.00 text=" viewport"
+15: TEXT_ITEM TEXT_PART z=1 [346.00,100.00 63.00x24.00] override wrap=FALSE off=0.00,0.00 text=" heights."
+16: PANEL_ITEM ANY_PART z=0 [0.00,168.00 640.00x116.00] override
+17: PANEL_ITEM ANY_PART z=0 [0.00,168.00 192.00x20.00] override
+18: PANEL_ITEM ANY_PART z=0 [0.00,192.00 128.00x20.00] override
+19: PANEL_ITEM ANY_PART z=0 [0.00,216.00 200.00x20.00] override
+20: PANEL_ITEM ANY_PART z=0 [0.00,240.00 160.00x20.00] override
+21: PANEL_ITEM ANY_PART z=0 [0.00,264.00 307.20x20.00] override
 doc: 640.00x288.00 scroll_h=2000.00
 == width 320
 1: PANEL_ITEM MAIN_PART z=0 [0.00,0.00 320.00x2000.00]
-2: PANEL_ITEM ANY_PART z=0 [0.00,0.00 320.00x308.00] override
-3: PANEL_ITEM ANY_PART z=0 [0.00,0.00 320.00x188.00] override
-4: PANEL_ITEM ANY_PART z=0 [0.00,100.00 320.00x48.00] override
-5: TEXT_ITEM TEXT_PART z=1 [0.00,100.00 11.00x24.00] override wrap=FALSE off=0.00,0.00 text="A"
-6: TEXT_ITEM TEXT_PART z=1 [11.00,100.00 39.00x24.00] override wrap=FALSE off=0.00,0.00 text=" hero"
-7: TEXT_ITEM TEXT_PART z=1 [50.00,100.00 61.00x24.00] override wrap=FALSE off=0.00,0.00 text=" padded"
-8: TEXT_ITEM TEXT_PART z=1 [111.00,100.00 22.00x24.00] override wrap=FALSE off=0.00,0.00 text=" by"
-9: TEXT_ITEM TEXT_PART z=1 [133.00,100.00 28.00x24.00] override wrap=FALSE off=0.00,0.00 text=" the"
-10: TEXT_ITEM TEXT_PART z=1 [161.00,100.00 43.00x24.00] override wrap=FALSE off=0.00,0.00 text=" small"
-11: TEXT_ITEM TEXT_PART z=1 [204.00,100.00 32.00x24.00] override wrap=FALSE off=0.00,0.00 text=" and"
-12: TEXT_ITEM TEXT_PART z=1 [236.00,100.00 41.00x24.00] override wrap=FALSE off=0.00,0.00 text=" large"
-13: TEXT_ITEM TEXT_PART z=1 [0.00,124.00 65.00x24.00] override wrap=FALSE off=0.00,0.00 text="viewport"
-14: TEXT_ITEM TEXT_PART z=1 [65.00,124.00 63.00x24.00] override wrap=FALSE off=0.00,0.00 text=" heights."
-15: PANEL_ITEM ANY_PART z=0 [0.00,192.00 320.00x116.00] override
-16: PANEL_ITEM ANY_PART z=0 [0.00,192.00 96.00x20.00] override
-17: PANEL_ITEM ANY_PART z=0 [0.00,216.00 64.00x20.00] override
-18: PANEL_ITEM ANY_PART z=0 [0.00,240.00 200.00x20.00] override
-19: PANEL_ITEM ANY_PART z=0 [0.00,264.00 80.00x20.00] override
-20: PANEL_ITEM ANY_PART z=0 [0.00,288.00 153.60x20.00] override
+2: PANEL_ITEM ANY_PART z=0 [0.00,0.00 320.00x312.00] override
+3: PANEL_ITEM ANY_PART z=0 [0.00,0.00 320.00x308.00] override
+4: PANEL_ITEM ANY_PART z=0 [0.00,0.00 320.00x188.00] override
+5: PANEL_ITEM ANY_PART z=0 [0.00,100.00 320.00x48.00] override
+6: TEXT_ITEM TEXT_PART z=1 [0.00,100.00 11.00x24.00] override wrap=FALSE off=0.00,0.00 text="A"
+7: TEXT_ITEM TEXT_PART z=1 [11.00,100.00 39.00x24.00] override wrap=FALSE off=0.00,0.00 text=" hero"
+8: TEXT_ITEM TEXT_PART z=1 [50.00,100.00 61.00x24.00] override wrap=FALSE off=0.00,0.00 text=" padded"
+9: TEXT_ITEM TEXT_PART z=1 [111.00,100.00 22.00x24.00] override wrap=FALSE off=0.00,0.00 text=" by"
+10: TEXT_ITEM TEXT_PART z=1 [133.00,100.00 28.00x24.00] override wrap=FALSE off=0.00,0.00 text=" the"
+11: TEXT_ITEM TEXT_PART z=1 [161.00,100.00 43.00x24.00] override wrap=FALSE off=0.00,0.00 text=" small"
+12: TEXT_ITEM TEXT_PART z=1 [204.00,100.00 32.00x24.00] override wrap=FALSE off=0.00,0.00 text=" and"
+13: TEXT_ITEM TEXT_PART z=1 [236.00,100.00 41.00x24.00] override wrap=FALSE off=0.00,0.00 text=" large"
+14: TEXT_ITEM TEXT_PART z=1 [0.00,124.00 65.00x24.00] override wrap=FALSE off=0.00,0.00 text="viewport"
+15: TEXT_ITEM TEXT_PART z=1 [65.00,124.00 63.00x24.00] override wrap=FALSE off=0.00,0.00 text=" heights."
+16: PANEL_ITEM ANY_PART z=0 [0.00,192.00 320.00x116.00] override
+17: PANEL_ITEM ANY_PART z=0 [0.00,192.00 96.00x20.00] override
+18: PANEL_ITEM ANY_PART z=0 [0.00,216.00 64.00x20.00] override
+19: PANEL_ITEM ANY_PART z=0 [0.00,240.00 200.00x20.00] override
+20: PANEL_ITEM ANY_PART z=0 [0.00,264.00 80.00x20.00] override
+21: PANEL_ITEM ANY_PART z=0 [0.00,288.00 153.60x20.00] override
 doc: 320.00x312.00 scroll_h=2000.00
 == width 1280 scale 2
 1: PANEL_ITEM MAIN_PART z=0 [0.00,0.00 1280.00x4000.00]
-2: PANEL_ITEM ANY_PART z=0 [0.00,0.00 1280.00x568.00] override
-3: PANEL_ITEM ANY_PART z=0 [0.00,0.00 1280.00x328.00] override
-4: PANEL_ITEM ANY_PART z=0 [0.00,200.00 1280.00x48.00] override
-5: TEXT_ITEM TEXT_PART z=1 [0.00,200.00 21.00x48.00] override wrap=FALSE off=0.00,0.00 text="A"
-6: TEXT_ITEM TEXT_PART z=1 [21.00,200.00 78.00x48.00] override wrap=FALSE off=0.00,0.00 text=" hero"
-7: TEXT_ITEM TEXT_PART z=1 [99.00,200.00 122.00x48.00] override wrap=FALSE off=0.00,0.00 text=" padded"
-8: TEXT_ITEM TEXT_PART z=1 [221.00,200.00 44.00x48.00] override wrap=FALSE off=0.00,0.00 text=" by"
-9: TEXT_ITEM TEXT_PART z=1 [265.00,200.00 57.00x48.00] override wrap=FALSE off=0.00,0.00 text=" the"
-10: TEXT_ITEM TEXT_PART z=1 [322.00,200.00 87.00x48.00] override wrap=FALSE off=0.00,0.00 text=" small"
-11: TEXT_ITEM TEXT_PART z=1 [409.00,200.00 65.00x48.00] override wrap=FALSE off=0.00,0.00 text=" and"
-12: TEXT_ITEM TEXT_PART z=1 [474.00,200.00 82.00x48.00] override wrap=FALSE off=0.00,0.00 text=" large"
-13: TEXT_ITEM TEXT_PART z=1 [556.00,200.00 138.00x48.00] override wrap=FALSE off=0.00,0.00 text=" viewport"
-14: TEXT_ITEM TEXT_PART z=1 [694.00,200.00 126.00x48.00] override wrap=FALSE off=0.00,0.00 text=" heights."
-15: PANEL_ITEM ANY_PART z=0 [0.00,336.00 1280.00x232.00] override
-16: PANEL_ITEM ANY_PART z=0 [0.00,336.00 384.00x40.00] override
-17: PANEL_ITEM ANY_PART z=0 [0.00,384.00 256.00x40.00] override
-18: PANEL_ITEM ANY_PART z=0 [0.00,432.00 400.00x40.00] override
-19: PANEL_ITEM ANY_PART z=0 [0.00,480.00 320.00x40.00] override
-20: PANEL_ITEM ANY_PART z=0 [0.00,528.00 614.40x40.00] override
+2: PANEL_ITEM ANY_PART z=0 [0.00,0.00 1280.00x576.00] override
+3: PANEL_ITEM ANY_PART z=0 [0.00,0.00 1280.00x568.00] override
+4: PANEL_ITEM ANY_PART z=0 [0.00,0.00 1280.00x328.00] override
+5: PANEL_ITEM ANY_PART z=0 [0.00,200.00 1280.00x48.00] override
+6: TEXT_ITEM TEXT_PART z=1 [0.00,200.00 21.00x48.00] override wrap=FALSE off=0.00,0.00 text="A"
+7: TEXT_ITEM TEXT_PART z=1 [21.00,200.00 78.00x48.00] override wrap=FALSE off=0.00,0.00 text=" hero"
+8: TEXT_ITEM TEXT_PART z=1 [99.00,200.00 122.00x48.00] override wrap=FALSE off=0.00,0.00 text=" padded"
+9: TEXT_ITEM TEXT_PART z=1 [221.00,200.00 44.00x48.00] override wrap=FALSE off=0.00,0.00 text=" by"
+10: TEXT_ITEM TEXT_PART z=1 [265.00,200.00 57.00x48.00] override wrap=FALSE off=0.00,0.00 text=" the"
+11: TEXT_ITEM TEXT_PART z=1 [322.00,200.00 87.00x48.00] override wrap=FALSE off=0.00,0.00 text=" small"
+12: TEXT_ITEM TEXT_PART z=1 [409.00,200.00 65.00x48.00] override wrap=FALSE off=0.00,0.00 text=" and"
+13: TEXT_ITEM TEXT_PART z=1 [474.00,200.00 82.00x48.00] override wrap=FALSE off=0.00,0.00 text=" large"
+14: TEXT_ITEM TEXT_PART z=1 [556.00,200.00 138.00x48.00] override wrap=FALSE off=0.00,0.00 text=" viewport"
+15: TEXT_ITEM TEXT_PART z=1 [694.00,200.00 126.00x48.00] override wrap=FALSE off=0.00,0.00 text=" heights."
+16: PANEL_ITEM ANY_PART z=0 [0.00,336.00 1280.00x232.00] override
+17: PANEL_ITEM ANY_PART z=0 [0.00,336.00 384.00x40.00] override
+18: PANEL_ITEM ANY_PART z=0 [0.00,384.00 256.00x40.00] override
+19: PANEL_ITEM ANY_PART z=0 [0.00,432.00 400.00x40.00] override
+20: PANEL_ITEM ANY_PART z=0 [0.00,480.00 320.00x40.00] override
+21: PANEL_ITEM ANY_PART z=0 [0.00,528.00 614.40x40.00] override
 doc: 1280.00x576.00 scroll_h=4000.00

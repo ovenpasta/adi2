@@ -3174,7 +3174,7 @@ procedure Html_View_Test is
       Expect ("two values clip both axes", Get ("cut").Clip.Width, 600.0);
 
       --  The root's overflow, or body's, goes to the viewport and the
-      --  root box clips nothing (CSS Overflow 3, 3.3).
+      --  element it came from clips nothing (CSS Overflow 3, 3.3).
       declare
          procedure Check (Sheet : String) is
          begin
@@ -3185,10 +3185,15 @@ procedure Html_View_Test is
                     "nothing below the body box is clipped under " & Sheet);
          end Check;
       begin
-         Check ("html, body { overflow-x: hidden; height: 50px }");
          Check ("body { overflow: hidden; height: 50px }");
          Check ("html { overflow: hidden auto } body { height: 50px }");
       end;
+      --  Where html's is not visible, body keeps its own and clips.
+      Load ("<style>html, body { overflow-x: hidden; height: 50px }</style>"
+            & "<div style='height: 200px'><p>lower</p></div>"
+            & "<div style='position: relative'><p style='position: absolute; top: 100px'>deep</p></div>");
+      Assert (Get ("deep").Has_Clip and then Get ("deep").Clip.Height < 60.0,
+              "body clips under html, body { overflow-x: hidden; height: 50px }");
       New_Line;
    end Test_Overflow_Clip;
 
@@ -3796,7 +3801,8 @@ procedure Html_View_Test is
       Assert (Find_Text_Item_Index (W, "wideonly") > 0, "an escaped class name matches past the breakpoint");
       Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
 
-      --  A hidden body paints no canvas; a visible child still shows.
+      --  A hidden body still gives the canvas its background, as Chromium
+      --  paints it; a visible child still shows.
       Adi.Widget.Html_View.Set_HTML
         (W, "<style>body { visibility: hidden; background: red; }</style>"
             & "<p>bodytext <span style='visibility: visible'>stillshown</span></p>");
@@ -3804,11 +3810,9 @@ procedure Html_View_Test is
       Assert (Find_Text_Item_Index (W, "bodytext") = 0
               and then Find_Text_Item_Index (W, "stillshown") > 0,
               "a hidden body hides its text, not a visible child");
-      for I in 2 .. Adi.Widget.Item_Count (+W) loop
-         Assert (not Adi.Widget."=" (Adi.Widget.Get_Item (+W, I).Kind, Adi.Widget.Panel_Item)
-                 or else Adi.Widget.Get_Item (+W, I).Geometry.Height < 100.0,
-                 "a hidden body paints no canvas");
-      end loop;
+      Assert (Adi.Widget."=" (Adi.Widget.Get_Item (+W, 2).Kind, Adi.Widget.Panel_Item)
+              and then Adi.Widget.Get_Item (+W, 2).Geometry.Height >= 400.0,
+              "a hidden body's background paints the canvas");
 
       --  The widget's own opacity and visibility do not pass to the page.
       declare
@@ -8084,6 +8088,162 @@ procedure Html_View_Test is
       New_Line;
    end Test_Root_Font_Size_Drives_Rem;
 
+   --  html and body are elements of their own: the parser makes one of
+   --  each, as HTML's tree builder does, and each is a box, matched and
+   --  cascaded once with its own attributes.
+   procedure Test_Html_And_Body_Boxes is
+      W  : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+      LF : constant Character := ASCII.LF;
+
+      procedure Load (Source : String) is
+      begin
+         Adi.Widget.Html_View.Set_HTML (W, Source);
+         Adi.Widget.Build_Items (+W);
+      end Load;
+
+      function Tree return String is
+        (Adi.Widget.Html_View.Testing.Document_Tree (W, Whole => True));
+
+      procedure Expect_Tree (Source, Expected, What : String) is
+      begin
+         Load (Source);
+         Assert (Tree = Expected, What & ":" & LF & Tree & "expected:" & LF & Expected);
+      end Expect_Tree;
+
+      function At_Text (Needle : String) return Adi.Widget.Item is
+         Idx : constant Natural := Find_Text_Item_Index (W, Needle);
+      begin
+         Assert (Idx > 0, Needle & " is drawn");
+         return Adi.Widget.Get_Item (+W, (if Idx > 0 then Idx else 1));
+      end At_Text;
+
+      procedure Expect_At (Needle : String; X, Y : Adi.Core.Pixel_Type; What : String) is
+         G : constant Adi.Core.Rectangle := At_Text (Needle).Geometry;
+      begin
+         Assert (Nearly_Equal (G.X, X) and then Nearly_Equal (G.Y, Y),
+                 What & ": at" & G.X'Image & G.Y'Image & ", not" & X'Image & Y'Image);
+      end Expect_At;
+
+      --  The panels of rgb(R, G, B).
+      function Panels (R, G, B : Natural) return Natural is
+         Count : Natural := 0;
+      begin
+         for I in 2 .. Adi.Widget.Item_Count (+W) loop
+            declare
+               It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, I);
+            begin
+               if Adi.Widget."=" (It.Kind, Adi.Widget.Panel_Item)
+                 and then It.Has_Style_Override
+                 and then Is_RGB (Ref (It.Style_Override).Background_Color, R, G, B)
+               then
+                  Count := Count + 1;
+               end if;
+            end;
+         end loop;
+         return Count;
+      end Panels;
+
+      --  Item 2 is the canvas, as wide and tall as the view, of rgb(R, G, B).
+      function Canvas_Is (R, G, B : Natural) return Boolean is
+         It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, 2);
+      begin
+         return Adi.Widget."=" (It.Kind, Adi.Widget.Panel_Item)
+           and then It.Has_Style_Override
+           and then Is_RGB (Ref (It.Style_Override).Background_Color, R, G, B)
+           and then Nearly_Equal (It.Geometry.Width, 600.0)
+           and then It.Geometry.Height >= 400.0;
+      end Canvas_Is;
+   begin
+      Put_Line ("Test: html and body boxes");
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
+
+      --  The tree.
+      Expect_Tree
+        ("<p>x</p>",
+         "<html>" & LF & "  <head>" & LF & "  <body>" & LF & "    <p>" & LF & "      ""x""" & LF,
+         "a fragment gets html, head and body");
+      Expect_Tree
+        ("", "<html>" & LF & "  <head>" & LF & "  <body>" & LF, "so does an empty source");
+      Expect_Tree
+        ("<!doctype html><title>t</title><meta charset=""u"">hello",
+         "<html>" & LF & "  <head>" & LF & "    <meta charset=""u"">" & LF
+         & "  <body>" & LF & "    ""hello""" & LF,
+         "head's elements go to head; text starts the body");
+      Expect_Tree
+        ("<html class=a>" & LF & "<head></head>" & LF & "<body id=b><p>x</p></body></html><div>after</div>",
+         "<html class=a>" & LF & "  <head>" & LF & "  <body id=b>" & LF & "    <p>" & LF
+         & "      ""x""" & LF & "    <div>" & LF & "      ""after""" & LF,
+         "white space before body is dropped; what follows </body> and </html> is body's");
+      Expect_Tree
+        ("<body class=a><p>x</p><body class=b id=c style='margin: 0'><p>y</p>",
+         "<html>" & LF & "  <head>" & LF & "  <body class=a id=""c"" style=""margin: 0"">" & LF
+         & "    <p>" & LF & "      ""x""" & LF & "    <p>" & LF & "      ""y""" & LF,
+         "a second body gives the body the attributes it lacks");
+      Expect_Tree
+        ("x<html lang=en><body><div><html dir=rtl lang=fr></div>",
+         "<html lang=en dir=""rtl"">" & LF & "  <head>" & LF & "  <body>" & LF
+         & "    ""x""" & LF & "    <div>" & LF,
+         "html start tags anywhere add to html");
+      Expect_Tree
+        ("<head><meta name=a></head><meta name=b><body><head><meta name=c>",
+         "<html>" & LF & "  <head>" & LF & "    <meta name=a>" & LF & "    <meta name=b>" & LF
+         & "  <body>" & LF & "    <meta name=c>" & LF,
+         "head's elements after it go back into it, but not once body is open");
+      Expect_Tree
+        ("<base href=x><p>y</p>",
+         "<html>" & LF & "  <head>" & LF & "    <base href=x>" & LF & "  <body>" & LF
+         & "    <p>" & LF & "      ""y""" & LF,
+         "base is void");
+
+      --  One cascade each.
+      Load ("<style>body { margin: 20px; border: 1px solid } html { padding: 5px }</style><p>one</p>");
+      Expect_At ("one", 26.0, 26.0, "html's padding and body's margin and border once");
+      Load ("<html><head><style>body { margin: 20px; border: 1px solid } html { padding: 5px }"
+            & "</style></head><body><p>two</p></body></html>");
+      Expect_At ("two", 26.0, 26.0, "with the tags, once too");
+      Load ("<html class=k><style>:root.k { padding: 12px } html:not(.k) { margin: 40px }"
+            & " body { margin: 0 }</style><p>root</p>");
+      Expect_At ("root", 12.0, 12.0, ":root is the html element, with its classes");
+      Load ("<style>.k { padding: 3px } body { margin: 9px }</style>"
+            & "<body class=k style='margin: 0'><p>attrs</p>");
+      Expect_At ("attrs", 3.0, 3.0, "body's class and style attribute");
+      Load ("<style>body:first-child { margin: 50px } head + body { margin: 7px }</style><p>kin</p>");
+      Expect_At ("kin", 7.0, 7.0, "head comes before body");
+      Load ("<html style='font-size: 10px'><style>body { margin: 0 } p { font-size: 2rem;"
+            & " line-height: 1; margin: 0 }</style><p>big</p><p>next</p>");
+      Expect_At ("next", 0.0, 20.0, "rem is of html's font-size, its style attribute among it");
+
+      --  Heights, margins and direction.
+      Load ("<style>html { height: 200px } body { height: 50%; margin: 0 }"
+            & " div { height: 50% } p { margin: 0 }</style><div></div><p>half</p>");
+      Expect_At ("half", 0.0, 50.0, "body's percentage height is of html's, html's of the view");
+      Load ("<style>body { height: 50%; margin: 0 } div { height: 50% } p { margin: 0 }</style>"
+            & "<div></div><p>auto</p>");
+      Expect_At ("auto", 0.0, 0.0, "and auto under an automatic html");
+      Load ("<style>body { margin: 8px } p { margin: 30px 0 0 }</style><p>collapse</p>");
+      Expect_At ("collapse", 8.0, 30.0, "body's margin collapses with its first child's");
+      Load ("<style>html { margin-top: 10px } body { margin: 8px } p { margin: 30px 0 0 }</style>"
+            & "<p>root</p>");
+      Expect_At ("root", 8.0, 40.0, "not through html, which holds a context of its own");
+      Load ("<style>html { display: inline; margin: 20px } body { margin: 0 }</style><p>inline</p>");
+      Expect_At ("inline", 20.0, 20.0, "the root is a block whatever its display");
+
+      --  The canvas.
+      Load ("<style>body { background: #ff0000; margin: 50px }</style><p>c</p>");
+      Assert (Canvas_Is (255, 0, 0) and then Panels (255, 0, 0) = 1,
+              "body's background is the canvas's, and its box paints none");
+      Load ("<style>html { background: #0000ff } body { background: #ff0000; margin: 50px }</style><p>c</p>");
+      Assert (Canvas_Is (0, 0, 255) and then Panels (0, 0, 255) = 1 and then Panels (255, 0, 0) = 1,
+              "html's background is the canvas's, and body paints its own");
+      Load ("<body bgcolor='#00ff00'><p>c</p>");
+      Assert (Canvas_Is (0, 255, 0), "body's bgcolor reaches the canvas");
+      Load ("<style>body { background: #ff0000; display: none }</style><p>c</p>");
+      Assert (Panels (255, 0, 0) = 0, "a body without a box gives the canvas nothing");
+
+      New_Line;
+   end Test_Html_And_Body_Boxes;
+
    --  A box whose height a declared height, a min-height or a
    --  max-height decides: the automatic height first, holding the last
    --  child's bottom margin where that margin cannot collapse with the
@@ -8219,6 +8379,7 @@ begin
    Test_Default_Stylesheet;
    Test_Parsing_A_Document_Leaves_Nothing_Behind;
    Test_Root_Font_Size_Drives_Rem;
+   Test_Html_And_Body_Boxes;
    Test_Height_Limits_And_Margins;
    Test_Initial_Is_Not_Inherited;
 

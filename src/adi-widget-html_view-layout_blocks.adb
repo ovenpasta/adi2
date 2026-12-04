@@ -612,12 +612,6 @@ package body Adi.Widget.Html_View.Layout_Blocks is
                     Pixel_Type'Max
                       (Min_Box_H, Pixel_Type'Min (Decl_Box_H, Max_Box_H))
                     - Insets_H));
-         --  html and body are one box: one whose height html alone gives
-         --  holds an automatic body, whose content's percentage heights
-         --  are auto (CSS 2.1 10.5).
-         if Node_Index = 1 and then not C.View.all.Doc.Body_Sets_Height then
-            Block_Def_H := -1.0;
-         end if;
          --  An item given its border-box height (Item_Def_H) has that
          --  height, definite for its content (CSS Position 3 4.1).
          if As_Item and then Flow.Item_Def_H >= 0.0 then
@@ -657,7 +651,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       Masked : Node_Index_Vectors.Vector renames C.Masked;
       Containing : Containing_Vectors.Vector renames C.Containing;
       Open_Containing : Node_Index_Vectors.Vector renames C.Open_Containing;
-      Canvas_Body : Natural renames C.Canvas_Body;
+      Canvas_Node : Natural renames C.Canvas_Node;
       Rel_DX : Pixel_Type renames C.Rel_DX;
       Rel_DY : Pixel_Type renames C.Rel_DY;
       Block_Left : Pixel_Type renames C.Flow.Block_Left;
@@ -777,8 +771,8 @@ package body Adi.Widget.Html_View.Layout_Blocks is
             Box_Style : Resolved_Style :=
               Panel_Style (Style, (if E.Collapsed then Zero_Edges else Border_Px));
          begin
-            --  body's background is the canvas's.
-            if Node_Index = 1 or else Node_Index = Canvas_Body then
+            --  Its background is the canvas's.
+            if Node_Index = Canvas_Node then
                Box_Style.Background_Color := Default_Background;
                Box_Style.Background_Image := Default_Background_Image;
             end if;
@@ -1227,6 +1221,10 @@ package body Adi.Widget.Html_View.Layout_Blocks is
             Style := Resolve_Element_Style (Self, Node_Index, Parent_Style, True);
             Display_Set := Cascaded (Self, Node_Index, Prop_Display) = Valued;
             Cascade_Font_Size (C, Style, Parent_Style);
+            --  html lays body out in body's direction (Layout_Document).
+            if Node_Index = 1 then
+               Style.Direction := C.Root_Direction;
+            end if;
          end if;
          if Style.Direction = Dir_RTL then
             Self.Doc.Bidi_RTL_Seen := True;
@@ -1409,13 +1407,15 @@ package body Adi.Widget.Html_View.Layout_Blocks is
             E.Prev_Block_Right := Block_Right;
             E.Outer_Left := Block_Left;
             E.Outer_Right := Block_Right;
+            --  The root holds a formatting context of its own.
             E.Own_Context :=
               not As_Item
-              and then (Is_Scroll_Container (Style.Overflow_X)
+              and then (Node_Index = 1
+                        or else Is_Scroll_Container (Style.Overflow_X)
                         or else Is_Scroll_Container (Style.Overflow_Y)
                         or else Style.Display in Flow_Root | Flex | Inline_Flex | Grid | Inline_Grid
                                                | Table | Inline_Table);
-            E.New_Context := not As_Item and then (Node_Index = 1 or else E.Own_Context);
+            E.New_Context := not As_Item and then E.Own_Context;
             E.Prev_Line_Align := Current_Line_Align;
             E.Prev_Line_RTL := Current_Line_RTL;
             E.Prev_Bidi_Block := Flow.Bidi_Block;

@@ -145,7 +145,7 @@ package body Adi.Widget.Html_View.Customs is
    package Name_Sets is new Ada.Containers.Indefinite_Ordered_Sets (String);
 
    --  The custom properties of an element whose parent's are set Parent,
-   --  whose rules are Hits (and Extra, for element 1), those for Pseudo
+   --  whose rules are Hits, those for Pseudo
    --  alone, and whose style attribute is Inline: Parent's set where it
    --  declares none, changes nothing in it or would take the document
    --  past Max_Custom_Total_Bytes, else a new one. A declared
@@ -158,7 +158,6 @@ package body Adi.Widget.Html_View.Customs is
      (Self   : in out Html_View;
       Parent : Natural;
       Hits   : Rule_Index_Vectors.Vector;
-      Extra  : Rule_Index_Vectors.Vector;
       Inline : Inline_Style_Cache_Entry;
       Pseudo : Adi.HTML_Selectors.Pseudo_Element)
       return Natural
@@ -357,15 +356,10 @@ package body Adi.Widget.Html_View.Customs is
       Names   : Name_Sets.Set;
       Changed : Boolean := False;
    begin
-      --  As the cascade takes declarations: origin first, html's (Extra)
-      --  under the element's.
-      Take_Rules (Extra, False, Default_Origin);
-      Take_Rules (Extra, False, Document_Origin);
+      --  As the cascade takes declarations: origin first.
       Take_Rules (Hits, False, Default_Origin);
       Take_Rules (Hits, False, Document_Origin);
       Take (Inline.Customs);
-      Take_Rules (Extra, True, Document_Origin);
-      Take_Rules (Extra, True, Default_Origin);
       Take_Rules (Hits, True, Document_Origin);
       Take (Inline.Important_Customs);
       Take_Rules (Hits, True, Default_Origin);
@@ -458,7 +452,6 @@ package body Adi.Widget.Html_View.Customs is
      (Self   : in out Html_View;
       Parent : Natural;
       Hits   : Rule_Index_Vectors.Vector;
-      Extra  : Rule_Index_Vectors.Vector;
       Inline : Inline_Style_Cache_Entry;
       Pseudo : Adi.HTML_Selectors.Pseudo_Element := Adi.HTML_Selectors.No_Pseudo)
       return Natural
@@ -471,11 +464,11 @@ package body Adi.Widget.Html_View.Customs is
            and then not Self.Doc.Sheet_Rules (R).Customs.Is_Empty);
    begin
       if Inline.Customs.Is_Empty and then Inline.Important_Customs.Is_Empty
-        and then not Declares (Hits) and then not Declares (Extra)
+        and then not Declares (Hits)
       then
          return Parent;
       end if;
-      return Customs_Of (Self, Parent, Hits, Extra, Inline, Pseudo);
+      return Customs_Of (Self, Parent, Hits, Inline, Pseudo);
    end Custom_Set_Of;
 
 end Adi.Widget.Html_View.Customs;

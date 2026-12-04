@@ -178,15 +178,20 @@ procedure Html_View_Rtl_Test is
       Lay_Out ("<p id=""n"" style=""direction: ltr"" dir=""rtl"">x</p>");
       Assert (Is_LTR ("n"), "the style attribute beats the hint");
 
-      Section ("html's and body's dir reach the root");
-      Lay_Out ("<html dir=""rtl""><body><p id=""a"">x</p></body></html>");
-      Assert (Is_RTL (""), "html dir=rtl: the root is rtl");
-      Lay_Out ("<html><body dir=""rtl""><p id=""a"">x</p></body></html>");
-      Assert (Is_RTL (""), "body dir=rtl: the root is rtl");
-      Lay_Out ("<html dir=""ltr""><body dir=""rtl""><p id=""a"">x</p></body></html>");
-      Assert (not Opt_Direction.Is_Set (Direction_Of ("")), "html's dir wins over body's");
+      Section ("html's and body's dir");
+      Lay_Out ("<html id=""h"" dir=""rtl""><body><p id=""a"">x</p></body></html>");
+      Assert (Is_RTL ("h") and then not Opt_Direction.Is_Set (Direction_Of ("")),
+              "html dir=rtl: html's own, which body inherits");
+      Lay_Out ("<html id=""h""><body dir=""rtl""><p id=""a"">x</p></body></html>");
+      Assert (Is_RTL ("") and then not Opt_Direction.Is_Set (Direction_Of ("h")), "body dir=rtl: body's own");
+      Lay_Out ("<html id=""h"" dir=""ltr""><body dir=""rtl""><p id=""a"">x</p></body></html>");
+      Assert (Is_LTR ("h") and then Is_RTL (""), "each takes its own");
       Lay_Out ("<p id=""a"">x</p>");
       Assert (not Opt_Direction.Is_Set (Direction_Of ("")), "without either, no hint");
+      --  html lays body out in body's direction (CSS Writing Modes 3, 8).
+      Lay_Out ("<html dir=""ltr""><body dir=""rtl"" style=""width: 100px; margin: 0"">"
+               & "<p style=""margin: 0"">bodyword</p></body></html>");
+      Assert (Near (Right_Of ("bodyword"), Width), "an rtl body sits at the right of html");
    end Test_Attribute;
 
    procedure Test_Selector is

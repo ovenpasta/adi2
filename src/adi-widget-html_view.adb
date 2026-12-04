@@ -332,23 +332,6 @@ package body Adi.Widget.Html_View is
       return (if I = 0 then 0 else Self.Doc.Links (I).Node);
    end Link_Node_At;
 
-   --  The canvas background html's own rules give, as rules.
-   function Html_Background_Slots (Self : Html_View) return Rule_Slots is
-   begin
-      return L : Rule_Slots do
-         if Opt_Bg_Color.Is_Set (Self.Doc.Html_Background) then
-            Apply_Property (L, Prop_Background_Color, Intern (Self.Doc.Html_Background.Value));
-         elsif Opt_Bg_Color.Is_None (Self.Doc.Html_Background) then
-            Clear_Property (L, Prop_Background_Color);
-         end if;
-         if Opt_Bg_Image.Is_Set (Self.Doc.Html_Background_Image) then
-            Apply_Property (L, Prop_Background_Image, Intern (Self.Doc.Html_Background_Image.Value));
-         elsif Opt_Bg_Image.Is_None (Self.Doc.Html_Background_Image) then
-            Clear_Property (L, Prop_Background_Image);
-         end if;
-      end return;
-   end Html_Background_Slots;
-
    procedure Layout_Document
      (Self : in out Html_View; Result : out Document_Layout) is
       Main_Style       : Resolved_Style renames
@@ -366,11 +349,13 @@ package body Adi.Widget.Html_View is
 
       Document_Rules   : Rule_Slots renames C.Document_Rules;
       Document_Style   : Resolved_Style renames C.Document_Style;
-      --  The item painting body's background over the canvas, or 0.
+      Body_Style       : Resolved_Style renames C.Body_Style;
+      Body_Box         : Boolean;
+      --  The item painting the canvas, or 0.
       Canvas_Index     : Natural renames C.Canvas_Index;
-      --  The body element whose background the canvas took, or 0: its
-      --  own box paints none.
-      Canvas_Body      : Natural renames C.Canvas_Body;
+      --  The element whose background the canvas took, html or body, or
+      --  0: its own box paints none.
+      Canvas_Node      : Natural renames C.Canvas_Node;
       Flow_Items       : Natural renames C.Flow_Items;
 
       Flow : Flow_State renames C.Flow;
@@ -407,7 +392,7 @@ package body Adi.Widget.Html_View is
               Self.Content_Scale,
               Content.Width,
               Content.Height));
-      Document_Rules := Tag_Default_Slots ("body");
+      Document_Rules := Tag_Default_Slots ("html");
       Flow.Block_Right := Content.Width;
       Bidi_Gate := Bidi_Possible (Self);
 
@@ -437,22 +422,25 @@ package body Adi.Widget.Html_View is
       Document_Style := Resolve_Element_Style (Document_Rules, Text_Part_Style, True);
       Cascade_Font_Size (C, Document_Style, Text_Part_Style);
 
-      --  What the root's percentage height is of. The initial containing
-      --  block has the view's size and is definite (CSS 2.1 10.1); html,
-      --  in it, is definite when its height is. html and body are one box
-      --  here: one whose height only html gives has html's, of the
-      --  initial containing block; one body gives a height to has it of
-      --  html's (10.5).
-      if not Self.Doc.Body_Sets_Height then
-         C.Block_Def_H := Content.Height;
-      elsif Opt_Size.Is_Set (Self.Doc.Html_Height)
-        and then Opt_Size.Resolve (Self.Doc.Html_Height).Kind = Fixed
-      then
-         C.Block_Def_H := Pixel_Type'Max
-           (0.0,
-            Local_Length_To_Px
-              (C, Opt_Size.Resolve (Self.Doc.Html_Height).Size, Content.Height, Root_Font_Px));
+      --  html, in the initial containing block, takes its direction from
+      --  body (CSS Writing Modes 3, 8), and its background goes to the
+      --  canvas, or body's where html has none (CSS Backgrounds 3,
+      --  2.11.2): a body with a box, as Chromium has it. body's style is
+      --  of html's computed one.
+      Body_Box := False;
+      if Self.Doc.Body_Element /= 0 then
+         Ensure_Cascade (Self, Self.Doc.Body_Element);
+         Body_Style := Resolve_Element_Style (Self, Self.Doc.Body_Element, Document_Style, True);
+         Body_Box := Body_Style.Display not in Display_None | Display_Contents;
+         if Body_Box then
+            Document_Style.Direction := Body_Style.Direction;
+         end if;
       end if;
+      C.Root_Direction := Document_Style.Direction;
+
+      --  html's percentage height is of the initial containing block,
+      --  the view's content box, which is definite (CSS 2.1 10.1).
+      C.Block_Def_H := Content.Height;
 
       declare
          Line : constant Line_Metrics := Line_Of (C, Document_Style);
@@ -467,51 +455,28 @@ package body Adi.Widget.Html_View is
       Current_Line_Align := Document_Style.Text_Align;
       Current_Line_RTL := Document_Style.Direction = Dir_RTL;
 
-      if Natural (Self.Doc.Nodes.Length) > 0 then
+      if Natural (Self.Doc.Nodes.Length) > 0 and then Document_Style.Display /= Display_None then
          --  The canvas, behind everything, takes html's background; else
-         --  the body element's, which then paints none of its own. Without
-         --  a body element, the root (html and body rules) is the body.
+         --  body's, where html's is transparent and none. The element it
+         --  came from paints none of its own. html's opacity applies to
+         --  it, and no visibility: Chromium paints it under a hidden root.
          declare
             function Painted (S : Resolved_Style) return Boolean is
               (S.Background_Color /= Default_Background
                or else S.Background_Image /= Default_Background_Image);
-            From : Resolved_Style := Document_Style;
+            From : constant Resolved_Style :=
+              (if Painted (Document_Style) or else not Body_Box
+               then Document_Style else Body_Style);
          begin
-            if Self.Doc.Body_Element /= 0 then
-               if Opt_Bg_Color.Is_Set (Self.Doc.Html_Background)
-                 or else Opt_Bg_Image.Is_Set (Self.Doc.Html_Background_Image)
-               then
-                  declare
-                     Html : constant Resolved_Style :=
-                       Resolve_Element_Style (Html_Background_Slots (Self), Text_Part_Style, True);
-                  begin
-                     From.Background_Color := Used_Color (Html.Background_Color, Html.Color);
-                     From.Background_Image := Html.Background_Image;
-                  end;
-               else
-                  Ensure_Cascade (Self, Self.Doc.Body_Element);
-                  declare
-                     Body_Style : constant Resolved_Style :=
-                       Resolve_Element_Style (Self, Self.Doc.Body_Element, Document_Style, True);
-                  begin
-                     From.Background_Color :=
-                       Used_Color (Body_Style.Background_Color, Body_Style.Color);
-                     From.Background_Image := Body_Style.Background_Image;
-                     if Painted (Body_Style) then
-                        Canvas_Body := Self.Doc.Body_Element;
-                     end if;
-                  end;
-               end if;
-            end if;
             if Painted (From) then
+               Canvas_Node := (if Painted (Document_Style) then 1 else Self.Doc.Body_Element);
                declare
                   Canvas : Resolved_Style;
                   It     : Item := Make_Panel (Any_Part, (0.0, 0.0, 0.0, 0.0), 0);
                begin
-                  Canvas.Background_Color := From.Background_Color;
+                  Canvas.Background_Color := Used_Color (From.Background_Color, From.Color);
                   Canvas.Background_Image := From.Background_Image;
-                  Canvas.Opacity := From.Opacity;
-                  Canvas.Visibility := From.Visibility;
+                  Canvas.Opacity := Document_Style.Opacity;
                   It.Has_Style_Override := True;
                   It.Style_Override := Intern_Used (Canvas);
                   Result.Items.Append (It);

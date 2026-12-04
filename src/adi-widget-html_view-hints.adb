@@ -435,13 +435,4 @@ package body Adi.Widget.Html_View.Hints is
       Merge_Into (Hints, R);
    end Direction_Hints;
 
-   function Root_Direction_Hint (Self : Html_View) return Rule_Slots is
-   begin
-      return R : Rule_Slots do
-         if not Self.Doc.Directions.Is_Empty and then Self.Doc.Directions (1).RTL then
-            Apply_Property (R, Prop_Direction, Intern (Dir_RTL));
-         end if;
-      end return;
-   end Root_Direction_Hint;
-
 end Adi.Widget.Html_View.Hints;

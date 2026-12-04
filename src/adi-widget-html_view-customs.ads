@@ -51,7 +51,6 @@ private package Adi.Widget.Html_View.Customs is
      (Self   : in out Html_View;
       Parent : Natural;
       Hits   : Rule_Index_Vectors.Vector;
-      Extra  : Rule_Index_Vectors.Vector;
       Inline : Inline_Style_Cache_Entry;
       Pseudo : Adi.HTML_Selectors.Pseudo_Element := Adi.HTML_Selectors.No_Pseudo)
       return Natural;

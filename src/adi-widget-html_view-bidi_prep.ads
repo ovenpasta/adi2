@@ -22,15 +22,13 @@ private package Adi.Widget.Html_View.Bidi_Prep is
    --  character of its text (Adi.Bidi) is right-to-left, passing over
    --  the text of bdi, script, style and textarea elements and of
    --  elements with a dir of their own; with none, its parent's; text,
-   --  its parent's. The parse root takes the html element's dir, failing
-   --  that the body element's, and is ltr without either. And whether
+   --  its parent's; the html element's is ltr without one. And whether
    --  the document holds what bidi reordering needs (Bidi_Possible).
    procedure Note_Directions (Self : in out Html_View)
      with No_Inline;
 
    --  E's directionality: a node made after the document was read, a
-   --  ::before or ::after, and the html element above the parse root
-   --  take their parent's and the root's.
+   --  ::before or ::after, takes its parent's.
    function Is_RTL_Node (Self : Html_View; E : Positive) return Boolean;
 
    subtype Bidi_Level is Adi.Bidi.Algorithm.Level;

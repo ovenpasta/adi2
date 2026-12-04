@@ -519,9 +519,11 @@ procedure Html_View_Svg_Test is
       Lay_Out ("<svg><style>p { color: red; }</style></svg><p id='x'>t</p>");
       Assert (Colored ("x"), "an svg's style element is a sheet of the document");
 
+      --  A body start tag in an integration point is read as HTML's: it
+      --  gives the document's body the attributes it lacks.
       Lay_Out ("<svg><foreignObject><body link='#ff0000'></body></foreignObject></svg>"
                & "<p><a id='l' href='u'>L</a></p>");
-      Assert (not Colored ("l"), "a body in it is not the document's");
+      Assert (Colored ("l"), "a body in it adds its attributes to the document's");
 
       Lay_Out ("<ol><li>one</li><li>a<svg><foreignObject><ol><li>xx2</li><li>yy2</li></ol></foreignObject></svg></li>"
                & "<li>three</li></ol>");

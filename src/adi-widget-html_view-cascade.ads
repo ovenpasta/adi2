@@ -68,6 +68,11 @@ private package Adi.Widget.Html_View.Cascade is
      (Self    : in out Html_View;
       Element : Positive) return Rule_Slots;
 
+   --  The html element's font-size by its rules and style attribute,
+   --  which rem is of; the initial one without a document. Kept by no
+   --  cascade, so a sheet's load may ask it.
+   function Root_Font_Size (Self : in out Html_View) return Length_Value;
+
    --  What Element's cascade, computed, holds under P.
    function Cascaded
      (Self : Html_View; Element : Positive; P : CSS_Property) return Slot_State;

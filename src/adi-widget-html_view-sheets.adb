@@ -313,26 +313,8 @@ package body Adi.Widget.Html_View.Sheets is
             Adi.CSS_Parser.Last_Error (Self.Doc.CSS_Sheet));
       end if;
 
-      --  rem is of the html element's font-size, which the rules matching
-      --  it (:root among them) decide.
-      declare
-         Html    : constant Positive := Natural (Self.Doc.Nodes.Length) + 1;
-         Hits    : constant Rule_Index_Vectors.Vector :=
-           Matching_Rules (Self, Html, Self.Doc.Element_Index);
-         No_Hits : Rule_Index_Vectors.Vector;
-         Customs : constant Natural := Custom_Set_Of (Self, 0, Hits, No_Hits, (others => <>));
-         Values  : Adi.CSS_Parser.Custom_Property_Maps.Map renames
-           Values_Ref (Self, Customs).Element.all;
-         Root    : Rule_Slots;
-      begin
-         Merge_Matched (Self, Root, Hits, False, Values);
-         Merge_Matched (Self, Root, Hits, True, Values);
-         Intern_Lines (Root);
-         Self.Doc.Root_Font_Size :=
-           (if State_Of (Root, Prop_Font_Size) = Valued
-            then Length_Of (Value_Of (Root, Prop_Font_Size))
-            else Default_Font_Size);
-      end;
+      --  rem is of the html element's font-size.
+      Self.Doc.Root_Font_Size := Root_Font_Size (Self);
       Reset_Custom_Sets (Self);
    end Load_Sheets;
 

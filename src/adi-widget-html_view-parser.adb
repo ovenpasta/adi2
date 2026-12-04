@@ -3,8 +3,10 @@
 
 pragma Ada_2022;
 
+with Ada.Containers.Indefinite_Hashed_Sets;
 with Ada.Strings;
 with Ada.Strings.Fixed;
+with Ada.Strings.Hash;
 with Adi.CSS_Imports;
 with Adi.Log;
 with Adi.Widget.Html_View.Bidi_Prep;   use Adi.Widget.Html_View.Bidi_Prep;
@@ -17,6 +19,11 @@ with Adi.Build_Profile;
 package body Adi.Widget.Html_View.Parser is
 
    package Fix renames Ada.Strings.Fixed;
+
+   package Name_Sets is new Ada.Containers.Indefinite_Hashed_Sets
+     (Element_Type        => String,
+      Hash                => Ada.Strings.Hash,
+      Equivalent_Elements => "=");
 
    --  What a self-closed outermost <svg/> draws from.
    Empty_SVG : constant String := "<svg xmlns=""http://www.w3.org/2000/svg""></svg>";
@@ -325,6 +332,19 @@ package body Adi.Widget.Html_View.Parser is
       SVG_Root     : Natural := 0;
       SVG_First    : Positive := 1;
       SVG_Position : Natural := 0;
+      --  The head element (the html element is node 1), whether it is
+      --  open, and whether a head start tag has given it its attributes.
+      Head          : Natural := 0;
+      Head_Open     : Boolean := False;
+      Head_Tag_Seen : Boolean := False;
+      --  What html's and body's start tags give them, as attribute text
+      --  and names, added to while their tags repeat and given to the
+      --  elements once read: each name is looked up once.
+      type Held_Attributes is record
+         Text  : Unbounded_String;
+         Names : Name_Sets.Set;
+      end record;
+      Html_Held, Body_Held : Held_Attributes;
 
       --  An imported sheet, unless its media cannot match with any view
       --  size: as for a link.
@@ -654,6 +674,140 @@ package body Adi.Widget.Html_View.Parser is
          end loop;
       end Pop_To;
 
+      --  Room for one more element open inside html: Max_Depth of them,
+      --  body among them.
+      function Has_Room return Boolean is (Natural (Stack.Length) <= Max_Depth);
+
+      --  The attributes of Raw, a start tag's text, that Held lacks, added
+      --  to it; all of them to an empty one, as written.
+      procedure Merge_Attributes (Held : in out Held_Attributes; Raw : String)
+      with No_Inline;
+      procedure Merge_Attributes (Held : in out Held_Attributes; Raw : String) is
+         Text : constant String := Attribute_Text (Raw);
+         Copy : constant Boolean := Held.Names.Is_Empty;
+
+         procedure Add (Key : String; First : Positive; Last : Natural; Stop : out Boolean) is
+         begin
+            Stop := False;
+            if not Held.Names.Contains (Key) then
+               Held.Names.Insert (Key);
+               if not Copy then
+                  Append (Held.Text, ' ');
+                  Append (Held.Text, Key);
+                  if Last >= First then
+                     Append (Held.Text, "=""");
+                     for C of Text (First .. Last) loop
+                        if C = '"' then
+                           Append (Held.Text, "&quot;");
+                        else
+                           Append (Held.Text, C);
+                        end if;
+                     end loop;
+                     Append (Held.Text, '"');
+                  end if;
+               end if;
+            end if;
+         end Add;
+      begin
+         Scan_Attributes (Text, Add'Access);
+         if Copy then
+            Held.Text := To_Unbounded_String (Text);
+         end if;
+      end Merge_Attributes;
+
+      --  The body element, under html, given the attributes of Raw (a
+      --  start tag's text, "" for none); head and what is open in it are
+      --  closed first.
+      procedure Start_Body (Raw : String) with No_Inline;
+      procedure Start_Body (Raw : String) is
+      begin
+         if Full then
+            return;
+         end if;
+         if Head_Open then
+            while Natural (Stack.Length) > 1 loop
+               Pop;
+            end loop;
+            Head_Open := False;
+         end if;
+         Self.Doc.Body_Element :=
+           Append_Element_Node (Self, 1, "body", (others => Null_Unbounded_String));
+         Push (Self.Doc.Body_Element, "body");
+         if Raw /= "" then
+            Merge_Attributes (Body_Held, Raw);
+         end if;
+      end Start_Body;
+
+      --  What is read now comes before the body element, in html or head:
+      --  HTML's "in head" and "after head" insertion modes.
+      function Before_Body return Boolean is
+        (Self.Doc.Body_Element = 0 and then Unopened.Is_Empty
+         and then (Current_Parent = 1 or else Current_Parent = Head));
+
+      --  An element that belongs in head when met before the body.
+      function In_Head (Name : String) return Boolean is
+        (Name = "base" or else Name = "basefont" or else Name = "bgsound"
+         or else Name = "link" or else Name = "meta" or else Name = "noframes"
+         or else Name = "script" or else Name = "style" or else Name = "template"
+         or else Name = "title");
+
+      --  A tag met before the body element: head's content goes into
+      --  head, opened again after its end tag; html, head and body start
+      --  tags are taken below; any other start tag, and a body, html or br
+      --  end tag, starts the body. head's end tag closes it.
+      procedure Before_Body_Tag (Name : String; Closing : Boolean) with No_Inline;
+      procedure Before_Body_Tag (Name : String; Closing : Boolean) is
+      begin
+         if Closing then
+            if Name = "head" then
+               if Head_Open and then Current_Parent = Head then
+                  Pop;
+                  Head_Open := False;
+               end if;
+            elsif Name = "body" or else Name = "html" or else Name = "br" then
+               Start_Body ("");
+            end if;
+         elsif Name = "html" or else Name = "head" or else Name = "body" then
+            null;
+         elsif In_Head (Name) then
+            if not Head_Open then
+               Push (Head, "head");
+               Head_Open := True;
+            end if;
+         else
+            Start_Body ("");
+         end if;
+      end Before_Body_Tag;
+
+      --  head's start tag gives head its attributes.
+      procedure Head_Attributes (Raw : String) with No_Inline;
+      procedure Head_Attributes (Raw : String) is
+      begin
+         Self.Doc.Nodes.Reference (Head).Attrs :=
+           Attributes_Of (Raw, To_Unbounded_String (Attribute_Text (Raw)));
+      end Head_Attributes;
+
+      --  The end of the source: a document that ends before its body
+      --  still has one; html and body take what their start tags gave
+      --  them.
+      procedure Finish_Html_Body with No_Inline;
+      procedure Finish_Html_Body is
+      begin
+         if Self.Doc.Body_Element = 0 then
+            while Natural (Stack.Length) > 1 loop
+               Pop;
+            end loop;
+            Head_Open := False;
+            Start_Body ("");
+         end if;
+         Self.Doc.Nodes.Reference (1).Attrs :=
+           Attributes_Of (To_String (Html_Held.Text), Html_Held.Text);
+         if Self.Doc.Body_Element /= 0 then
+            Self.Doc.Nodes.Reference (Self.Doc.Body_Element).Attrs :=
+              Attributes_Of (To_String (Body_Held.Text), Body_Held.Text);
+         end if;
+      end Finish_Html_Body;
+
       --  Where an HTML end tag Name finds its element: among those left
       --  unopened or open, the innermost HTML element of that name. SVG
       --  elements are passed over, but an integration point bounds the
@@ -727,13 +881,17 @@ package body Adi.Widget.Html_View.Parser is
               Generated => False,
               Namespace => HTML_Namespace,
               In_SVG    => False,
-              Tag_Name  => To_Unbounded_String ("__root__"),
+              Tag_Name  => To_Unbounded_String ("html"),
               Attrs     => (others => Null_Unbounded_String),
               Children  => <>));
       Stack.Append (New_Item => 1);
-      Stack_Raw.Append (Null_Unbounded_String);
+      Stack_Raw.Append (To_Unbounded_String ("html"));
+      Head := Append_Element_Node (Self, 1, "head", (others => Null_Unbounded_String));
+      Push (Head, "head");
+      Head_Open := True;
 
       if Source'Length = 0 then
+         Start_Body ("");
          Load_Combined_CSS (Self, "");
          return;
       end if;
@@ -745,13 +903,27 @@ package body Adi.Widget.Html_View.Parser is
 
          --  Source (First .. Last) as text, unless it is lost; in foreign
          --  content, NULs read as U+FFFD.
+         --  Before the body, leading white space is dropped, as it
+         --  renders nothing, and the rest starts the body.
          procedure Add_Text (First, Last : Positive) is
+            From : Positive := First;
          begin
-            if not Lost then
-               Append_Text_Node
-                 (Self, Current_Parent, Source (First .. Last),
-                  Foreign => Current_Is_SVG and then not Current_Is_Integration);
+            if Lost then
+               return;
+            elsif Before_Body then
+               while From <= Last
+                 and then Source (From) in ' ' | ASCII.HT | ASCII.LF | ASCII.FF | ASCII.CR
+               loop
+                  From := From + 1;
+               end loop;
+               if From > Last then
+                  return;
+               end if;
+               Start_Body ("");
             end if;
+            Append_Text_Node
+              (Self, Current_Parent, Source (From .. Last),
+               Foreign => Current_Is_SVG and then not Current_Is_Integration);
          end Add_Text;
 
          procedure Flush_Text (Stop_At : Natural) is
@@ -833,7 +1005,7 @@ package body Adi.Widget.Html_View.Parser is
             Read_Foreign_Tag (Raw_Tag, Text, Self_Closing);
             if Full then
                null;
-            elsif Natural (Stack.Length) < Max_Depth then
+            elsif Has_Room then
                declare
                   Idx : constant Positive :=
                     Append_Element_Node
@@ -939,6 +1111,12 @@ package body Adi.Widget.Html_View.Parser is
                            Consumed_Tag : Boolean := False;
                            Was_Foreign  : Boolean := False;
                         begin
+                           if Name'Length > 0 and then Name (Name'First) not in '!' | '?'
+                             and then Before_Body
+                           then
+                              Before_Body_Tag (Name, Closing);
+                           end if;
+
                            if Name'Length = 0 then
                               Add_Text (I, End_Pos);
 
@@ -949,6 +1127,33 @@ package body Adi.Widget.Html_View.Parser is
 
                            elsif Foreign_Token (Raw_Tag, Name, Closing, End_Pos) then
                               Was_Foreign := True;
+
+                           --  HTML's tree builder makes one html, head and
+                           --  body element: their start tags met again add
+                           --  their attributes, or are ignored, and their
+                           --  end tags close nothing (what follows </body>
+                           --  is the body's).
+                           elsif Name = "html" and then not Closing then
+                              Merge_Attributes (Html_Held, Raw_Tag);
+                           elsif Name = "head" and then not Closing then
+                              if Head_Open and then not Head_Tag_Seen
+                                and then Current_Parent = Head
+                              then
+                                 Head_Attributes (Raw_Tag);
+                              end if;
+                              Head_Tag_Seen := True;
+                           --  In head's template or the like, a body start
+                           --  tag is ignored.
+                           elsif Name = "body" and then not Closing then
+                              if Self.Doc.Body_Element /= 0 then
+                                 Merge_Attributes (Body_Held, Raw_Tag);
+                              elsif Before_Body then
+                                 Start_Body (Raw_Tag);
+                              end if;
+                           elsif Closing
+                             and then (Name = "html" or else Name = "head" or else Name = "body")
+                           then
+                              null;
 
                            elsif Name = "style" and then not Closing then
                               declare
@@ -1042,7 +1247,7 @@ package body Adi.Widget.Html_View.Parser is
                                  Read_Foreign_Tag (Raw_Tag, Text, Self_Closing);
                                  if Full then
                                     null;
-                                 elsif Natural (Stack.Length) < Max_Depth then
+                                 elsif Has_Room then
                                     declare
                                        Attrs : Element_Attributes := Attributes_Of (To_String (Text), Text);
                                        Idx   : Positive;
@@ -1157,7 +1362,7 @@ package body Adi.Widget.Html_View.Parser is
                                  --  its text goes to the deepest one open.
                                  if Full then
                                     null;
-                                 elsif Natural (Stack.Length) < Max_Depth then
+                                 elsif Has_Room then
                                     New_Node_Idx :=
                                       Append_Element_Node
                                         (Self,
@@ -1170,8 +1375,6 @@ package body Adi.Widget.Html_View.Parser is
                                     end if;
                                     if Self.Doc.Nodes (New_Node_Idx).In_SVG then
                                        null;
-                                    elsif Name = "body" and then Self.Doc.Body_Element = 0 then
-                                       Self.Doc.Body_Element := New_Node_Idx;
                                     elsif Name = "table" and then not Self.Doc.Has_Cell_Hints then
                                        declare
                                           Raw : constant String := To_String (Attrs.Raw_Attrs);
@@ -1229,6 +1432,8 @@ package body Adi.Widget.Html_View.Parser is
             Finish_SVG (Natural'Min (I - 1, Source'Last), Closed => False);
          end if;
       end;
+
+      Finish_Html_Body;
 
       --  The body's link attribute colours every link.
       if Self.Doc.Body_Element /= 0 then

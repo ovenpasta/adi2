@@ -111,35 +111,14 @@ package body Adi.Widget.Html_View.Bidi_Prep is
             when Dir_Auto   => Auto_RTL (E),
             when Dir_None   => Parent_RTL);
 
-      Html : Natural := 0;
    begin
       Self.Doc.Directions.Clear;
       Self.Doc.Directions.Set_Length (Ada.Containers.Count_Type (N));
       for E in 1 .. N loop
          Self.Doc.Directions.Replace_Element (E, (Attribute => Attribute_Of (E), RTL => False));
-         if Html = 0 and then Self.Doc.Nodes (E).Kind = Element_Node
-           and then Self.Doc.Nodes (E).Tag_Name = "html"
-           and then Self.Doc.Nodes (E).Namespace = HTML_Namespace
-           and then not Self.Doc.Nodes (E).In_SVG
-         then
-            Html := E;
-         end if;
       end loop;
-      if N = 0 then
-         return;
-      end if;
-      declare
-         Root : constant Natural :=
-           (if Html /= 0 and then Self.Doc.Directions (Html).Attribute /= Dir_None then Html
-            elsif Self.Doc.Body_Element /= 0
-              and then Self.Doc.Directions (Self.Doc.Body_Element).Attribute /= Dir_None
-            then Self.Doc.Body_Element
-            else 0);
-      begin
-         Self.Doc.Directions.Reference (1).RTL := Root /= 0 and then Resolve (Root, False);
-      end;
-      --  A parent comes before its children.
-      for E in 2 .. N loop
+      --  A parent comes before its children; the html element has none.
+      for E in 1 .. N loop
          declare
             P : constant Natural := Self.Doc.Nodes (E).Parent;
          begin

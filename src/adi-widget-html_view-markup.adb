@@ -90,6 +90,9 @@ package body Adi.Widget.Html_View.Markup is
         or else Name = "img"
         or else Name = "link"
         or else Name = "meta"
+        or else Name = "base"
+        or else Name = "basefont"
+        or else Name = "bgsound"
         or else Name = "input";
    end Is_Void_Tag;
 
@@ -489,6 +492,10 @@ package body Adi.Widget.Html_View.Markup is
             end loop;
 
             Last := (if I <= Tag_Content'Last then I - 1 else First - 1);
+            --  Past the closing quote, which starts no attribute.
+            if I <= Tag_Content'Last then
+               I := I + 1;
+            end if;
             return;
          end if;
 

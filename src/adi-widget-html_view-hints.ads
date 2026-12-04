@@ -32,7 +32,4 @@ private package Adi.Widget.Html_View.Hints is
       Hints   : in out Rule_Slots)
      with No_Inline;
 
-   --  The parse root's direction, from html's or body's dir.
-   function Root_Direction_Hint (Self : Html_View) return Rule_Slots;
-
 end Adi.Widget.Html_View.Hints;

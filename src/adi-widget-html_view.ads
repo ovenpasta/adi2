@@ -27,16 +27,17 @@ package Adi.Widget.Html_View is
    --  docs/limits.md.
    ----------------------------------------------------------------------
 
-   --  Elements open at once, SVG elements among them: one past it is not
-   --  opened, its text going to the deepest one open, unless it is an
-   --  svg's text and that one is outside the svg: then it is dropped.
+   --  Elements open at once inside html, body and SVG elements among
+   --  them: one past it is not opened, its text going to the deepest one
+   --  open, unless it is an svg's text and that one is outside the svg:
+   --  then it is dropped.
    Max_Depth : constant := 256;
 
-   --  Nodes the parser makes of a document, its root, elements, text and
-   --  line breaks, an svg's content among them: at the last it stops
-   --  reading, the rest of the source, style sheets and all, left out.
-   --  The ::before and ::after layout makes are not counted: at most four
-   --  nodes an element.
+   --  Nodes the parser makes of a document, elements (html, head and
+   --  body among them), text and line breaks, an svg's content among
+   --  them: at the last it stops reading, the rest of the source, style
+   --  sheets and all, left out. The ::before and ::after layout makes are
+   --  not counted: at most four nodes an element.
    Max_Document_Nodes : constant := 2 ** 18;
 
    --  A custom property's resolved value: longer is invalid.
@@ -251,6 +252,8 @@ package Adi.Widget.Html_View is
    --  What the document and its last layout cost, for development
    --  tools: Adi.MCP's html_stats reports it.
    type Html_Statistics is record
+      --  The document's nodes as Max_Document_Nodes counts them: html,
+      --  head and body among them.
       Nodes        : Natural := 0;
       Sheet_Rules  : Natural := 0;
       --  Rules the sheets held past Adi.CSS_Parser.Max_Document_Rules,
@@ -1071,8 +1074,9 @@ private
       Media_Answers   : Unbounded_String;
       --  The document's details elements, by node.
       Details         : Details_Maps.Map;
-      --  The doctype's mode; the document's refresh; the first body
-      --  element, or 0, and the colour its link attribute gives links;
+      --  The doctype's mode; the document's refresh; the body element,
+      --  html's child (0 without a document), and the colour its link
+      --  attribute gives links;
       --  the last rule of the default sheet in Sheet_Rules, or 0:
       --  presentational hints sit above it and below the document's
       --  rules.
@@ -1082,22 +1086,8 @@ private
       Link_Color      : Adi.CSS_Styles.Opt_Text_Color.Optional :=
         Adi.CSS_Styles.Opt_Text_Color.Unset;
       Default_Rule_Last : Natural := 0;
-      --  The background html's own rules give, which the canvas takes
-      --  over body's; set with element 1's cascade.
-      Html_Background       : Adi.CSS_Styles.Opt_Bg_Color.Optional :=
-        Adi.CSS_Styles.Opt_Bg_Color.Unset;
-      Html_Background_Image : Adi.CSS_Styles.Opt_Bg_Image.Optional :=
-        Adi.CSS_Styles.Opt_Bg_Image.Unset;
-      --  html's own height, and whether body's rules or style attribute
-      --  give one: html and body are one box here, whose percentage
-      --  height is of html's when body gives it (CSS 2.1 10.5).
-      Html_Height           : Adi.CSS_Styles.Opt_Size.Optional :=
-        Adi.CSS_Styles.Opt_Size.Unset;
-      Body_Sets_Height      : Boolean := False;
-      --  html's own overflow is visible on both axes, by html's rules as
-      --  the root's and the html element's own: body's overflow then goes
-      --  to the viewport. Set with element 1's cascade, then narrowed by
-      --  the html element's.
+      --  The html element's overflow is visible on both axes: body's then
+      --  goes to the viewport. Set with html's cascade.
       Html_Overflow_Visible : Boolean := True;
       --  Each node's directionality, read with the document; empty
       --  without one.

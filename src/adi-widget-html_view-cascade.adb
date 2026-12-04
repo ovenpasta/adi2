@@ -33,7 +33,7 @@ package body Adi.Widget.Html_View.Cascade is
    type Tag_Default is
      (Inline_Default, Block_Default, Img_Default, Pre_Default, UL_Default,
       OL_Default, Center_Default, Caption_Default, Table_Default, Row_Default,
-      Sub_Default, Sup_Default, Quirks_Table_Default);
+      Sub_Default, Sup_Default, Quirks_Table_Default, Hidden_Default);
 
    function Tag_Default_Of (Tag : String) return Tag_Default is
    begin
@@ -46,6 +46,10 @@ package body Adi.Widget.Html_View.Cascade is
       --  Center: structural text-align default
       elsif Tag = "center" then
          return Center_Default;
+
+      --  head's content is metadata, not rendered.
+      elsif Tag = "head" then
+         return Hidden_Default;
 
       --  Block elements
       elsif Tag = "html"
@@ -161,7 +165,8 @@ package body Adi.Widget.Html_View.Cascade is
          when Sup_Default     =>
            (Display        => Set (Inline),
             Vertical_Align => Set (VA_Super),
-            others         => <>));
+            others         => <>),
+         when Hidden_Default  => (Display => Set (Display_None), others => <>));
 
    --  Default_Rules as slots, each made on first use.
    Default_Slots      : array (Tag_Default) of Rule_Slots;
@@ -261,9 +266,8 @@ package body Adi.Widget.Html_View.Cascade is
    No_Inline_Style : constant Inline_Style_Cache_Entry := (others => <>);
 
    ---------------------------------------------------------------------------
-   --  The document as Adi.HTML_Selectors reads it. Element 1, the parse
-   --  root, stands for body, under an html element numbered one past the
-   --  last node.
+   --  The document as Adi.HTML_Selectors reads it: its nodes, element 1
+   --  the html element.
    ---------------------------------------------------------------------------
 
    type View_Document (View : not null access constant Html_View) is
@@ -290,20 +294,11 @@ package body Adi.Widget.Html_View.Cascade is
    overriding function Sibling_Position
      (D : View_Document; E : Positive; From_End, Of_Type : Boolean) return Positive;
 
-   --  Past the last node. Generated nodes, appended during a layout,
-   --  move it: a cascade taken for element 1 is good for the node count
-   --  it was taken at, which Drop_Generated restores before each layout.
-   function Html_Element (D : View_Document'Class) return Positive is
-     (Natural (D.View.Doc.Nodes.Length) + 1);
-
    overriding function Tag_Of (D : View_Document; E : Positive) return String is
-     (if E = Html_Element (D) then "html"
-      elsif E = 1 then "body"
-      else To_String (D.View.Doc.Nodes (E).Tag_Name));
+     (To_String (D.View.Doc.Nodes (E).Tag_Name));
 
    overriding function Id_Of (D : View_Document; E : Positive) return String is
-     (if E >= Html_Element (D) then ""
-      else Trimmed (To_String (D.View.Doc.Nodes (E).Attrs.Id_Attr)));
+     (Trimmed (To_String (D.View.Doc.Nodes (E).Attrs.Id_Attr)));
 
    --  Work added to the cascades' (Cascade_Work_Factor), saturating.
    procedure Add_Work (Doc : not null Document_Access; Work : Natural) is
@@ -453,9 +448,6 @@ package body Adi.Widget.Html_View.Cascade is
    is
       Doc : constant not null Document_Access := D.View.Doc;
    begin
-      if E >= Html_Element (D) then
-         return False;
-      end if;
       if Span_Of (Doc.Class_Spans, E).State = Not_Indexed then
          Index_Classes (Doc, E);
       end if;
@@ -603,9 +595,6 @@ package body Adi.Widget.Html_View.Cascade is
       end Own_Value;
    begin
       Found := False;
-      if E >= Html_Element (D) then
-         return "";
-      end if;
       declare
          Value : constant String := Own_Value;
       begin
@@ -626,16 +615,14 @@ package body Adi.Widget.Html_View.Cascade is
    end Attribute_Of;
 
    overriding function Parent_Of (D : View_Document; E : Positive) return Natural is
-     (if E >= Html_Element (D) then 0
-      elsif E = 1 then Html_Element (D)
-      else D.View.Doc.Nodes (E).Parent);
+     (D.View.Doc.Nodes (E).Parent);
 
    --  The element sibling Step away from E among its parent's children.
    function Element_Sibling
      (D : View_Document'Class; E : Positive; Step : Integer) return Natural
    is
    begin
-      if E = 1 or else E >= Html_Element (D) then
+      if D.View.Doc.Nodes (E).Parent = 0 then
          return 0;
       end if;
       declare
@@ -733,8 +720,8 @@ package body Adi.Widget.Html_View.Cascade is
       end loop;
    end Place_Children;
 
-   --  Read from the places made for E's parent. body, the html element
-   --  and a generated node have no element siblings.
+   --  Read from the places made for E's parent. The html element and a
+   --  generated node have no element siblings.
    overriding function Sibling_Position
      (D : View_Document; E : Positive; From_End, Of_Type : Boolean) return Positive
    is
@@ -745,7 +732,7 @@ package body Adi.Widget.Html_View.Cascade is
         (if Of_Type then (if From_End then Place.Last_Of_Type else Place.First_Of_Type)
          else (if From_End then Place.Last else Place.First));
    begin
-      if E = 1 or else E >= Html_Element (D) then
+      if E = 1 then
          return 1;
       end if;
       if Doc.Sibling_Places.Length >= Ada.Containers.Count_Type (E) then
@@ -779,14 +766,8 @@ package body Adi.Widget.Html_View.Cascade is
       return Place_Of (Doc.Sibling_Places.Element (E));
    end Sibling_Position;
 
-   --  The html element above body holds only body.
    overriding function First_Child_Of (D : View_Document; E : Positive) return Natural is
    begin
-      if E = Html_Element (D) then
-         return 1;
-      elsif E > Html_Element (D) then
-         return 0;
-      end if;
       for K of D.View.Doc.Nodes.Constant_Reference (E).Children loop
          if K > 0 and then D.View.Doc.Nodes (K).Kind = Element_Node then
             return K;
@@ -795,10 +776,8 @@ package body Adi.Widget.Html_View.Cascade is
       return 0;
    end First_Child_Of;
 
-   --  The html element above body holds it.
    overriding function Has_No_Children (D : View_Document; E : Positive) return Boolean is
-     (E <= Natural (D.View.Doc.Nodes.Length)
-      and then D.View.Doc.Nodes (E).Kind = Element_Node
+     (D.View.Doc.Nodes (E).Kind = Element_Node
       and then D.View.Doc.Nodes (E).Children.Is_Empty);
 
    --  The hovered or pressed element, and every element it is inside.
@@ -1196,68 +1175,12 @@ package body Adi.Widget.Html_View.Cascade is
       end return;
    end Pseudo_Rules;
 
-   --  Element E is the document's html element, under the parse root.
-   function Is_Root_Html (Self : Html_View; E : Positive) return Boolean is
-     (Self.Doc.Nodes.Constant_Reference (E).Kind = Element_Node
-      and then Self.Doc.Nodes.Constant_Reference (E).Parent = 1
-      and then Self.Doc.Nodes.Constant_Reference (E).Namespace = HTML_Namespace
-      and then Self.Doc.Nodes.Constant_Reference (E).Tag_Name = "html");
-
    --  L leaves overflow visible on both axes.
    function Overflow_Visible (L : Rule_Slots) return Boolean is
      ((State_Of (L, Prop_Overflow_X) /= Valued
        or else Overflow_Of (Value_Of (L, Prop_Overflow_X)) = Overflow_Visible)
       and then (State_Of (L, Prop_Overflow_Y) /= Valued
                 or else Overflow_Of (Value_Of (L, Prop_Overflow_Y)) = Overflow_Visible));
-
-   --  The background html's own rules give, for the canvas.
-   procedure Note_Html_Background
-     (Self      : in out Html_View;
-      Html_Hits : Rule_Index_Vectors.Vector;
-      Body_Hits : Rule_Index_Vectors.Vector;
-      Inline    : Inline_Style_Cache_Entry;
-      Values    : Adi.CSS_Parser.Custom_Property_Maps.Map)
-   with No_Inline
-   is
-      L : Rule_Slots;
-      function Names_Height (L : Rule_Slots) return Boolean is
-        (Set_Properties (L) (Prop_Height));
-   begin
-      Merge_Matched (Self, L, Html_Hits, False, Values);
-      Merge_Matched (Self, L, Html_Hits, True, Values);
-      Intern_Lines (L);
-      Self.Doc.Html_Background :=
-        (case State_Of (L, Prop_Background_Color) is
-            when Absent  => Opt_Bg_Color.Unset,
-            when Cleared => Opt_Bg_Color.Cleared,
-            when Valued  => Opt_Bg_Color.Val (Color_Of (Value_Of (L, Prop_Background_Color))));
-      Self.Doc.Html_Background_Image :=
-        (case State_Of (L, Prop_Background_Image) is
-            when Absent  => Opt_Bg_Image.Unset,
-            when Cleared => Opt_Bg_Image.Cleared,
-            when Valued  =>
-              Opt_Bg_Image.Val (Background_Image_Of (Value_Of (L, Prop_Background_Image))));
-      Self.Doc.Html_Overflow_Visible := Overflow_Visible (L);
-      Self.Doc.Html_Height :=
-        (case State_Of (L, Prop_Height) is
-            when Absent  => Opt_Size.Unset,
-            when Cleared => Opt_Size.Cleared,
-            when Valued  => Opt_Size.Val (Size_Of (Value_Of (L, Prop_Height))));
-      --  What body's own rules name, each part asked in turn as the
-      --  cascade reads them.
-      L := Empty_Rule_Slots;
-      Merge_Matched (Self, L, Body_Hits, False, Values);
-      if Names_Height (L)
-        or else Set_Properties (Self.Doc.Inline_Slots, Inline.Rules) (Prop_Height)
-      then
-         Self.Doc.Body_Sets_Height := True;
-      else
-         L := Empty_Rule_Slots;
-         Merge_Matched (Self, L, Body_Hits, True, Values);
-         Self.Doc.Body_Sets_Height :=
-           Names_Height (L) or else Set_Properties (Self.Doc.Inline_Slots, Inline.Important) (Prop_Height);
-      end if;
-   end Note_Html_Background;
 
    --  An element's rules: its tag's defaults, then presentational
    --  attributes, then the sheet in cascade order, then its style
@@ -1271,16 +1194,35 @@ package body Adi.Widget.Html_View.Cascade is
       Aligned_By : Descendant_Align := Align_None;
    end record;
 
-   --  The root's overflow, or body's where the root's is visible, goes
-   --  to the viewport, and the element it came from is visible (CSS
-   --  Overflow 3, 3.3). html and body are one box here, so it is
-   --  visible whichever gave it; the view is the viewport, which
-   --  scrolls as the widget's own overflow says and never across.
+   --  An overflow going to the viewport, which scrolls as the widget's
+   --  own overflow says and never across, leaves its element visible.
    procedure Without_Overflow (L : in out Rule_Slots) is
    begin
       Remove_Property (L, Prop_Overflow_X);
       Remove_Property (L, Prop_Overflow_Y);
    end Without_Overflow;
+
+   --  The root element's display is blockified, contents among the
+   --  inline-level ones (CSS Display 3, 2.5 and 2.7).
+   procedure Blockify_Root (L : in out Rule_Slots) is
+   begin
+      if State_Of (L, Prop_Display) = Valued then
+         declare
+            Given : constant Display_Value := Display_Of (Value_Of (L, Prop_Display));
+            Block_Level : constant Display_Value :=
+              (case Given is
+                  when Inline | Inline_Block | Table_Caption | Display_Contents => Block,
+                  when Inline_Flex  => Flex,
+                  when Inline_Grid  => Grid,
+                  when Inline_Table => Table,
+                  when others       => Given);
+         begin
+            if Block_Level /= Given then
+               Apply_Property (L, Prop_Display, Intern (Block_Level));
+            end if;
+         end;
+      end if;
+   end Blockify_Root;
 
    --  A ::before or ::after node's: its element's pseudo-element rules.
    procedure Generated_Cascade
@@ -1291,7 +1233,6 @@ package body Adi.Widget.Html_View.Cascade is
       C       : out Computed_Cascade)
    with No_Inline
    is
-      No_Hits : Rule_Index_Vectors.Vector;
    begin
       declare
          Pseudo  : constant Adi.HTML_Selectors.Pseudo_Element :=
@@ -1299,7 +1240,7 @@ package body Adi.Widget.Html_View.Cascade is
          Hits    : constant Rule_Index_Vectors.Vector :=
            Matching_Rules (Self, Parent, Self.Doc.Pseudo_Index);
          Customs : constant Natural :=
-           Custom_Set_Of (Self, Self.Doc.Cascades (Parent).Customs, Hits, No_Hits, (others => <>), Pseudo);
+           Custom_Set_Of (Self, Self.Doc.Cascades (Parent).Customs, Hits, (others => <>), Pseudo);
          Values  : Adi.CSS_Parser.Custom_Property_Maps.Map renames
            Values_Ref (Self, Customs).Element.all;
       begin
@@ -1310,52 +1251,6 @@ package body Adi.Widget.Html_View.Cascade is
       end;
    end Generated_Cascade;
 
-   --  The parse root's, which is body: the html element above it has no
-   --  box of its own, and its rules fold into body's.
-   procedure Root_Cascade
-     (Self  : in out Html_View;
-      Attrs : Element_Attributes;
-      L     : out Rule_Slots;
-      C     : out Computed_Cascade)
-   with No_Inline
-   is
-   begin
-      declare
-         Html_Hits : constant Rule_Index_Vectors.Vector :=
-           Matching_Rules (Self, Natural (Self.Doc.Nodes.Length) + 1, Self.Doc.Element_Index);
-         Body_Hits : constant Rule_Index_Vectors.Vector :=
-           Matching_Rules (Self, 1, Self.Doc.Element_Index);
-         Inline    : constant Inline_Style_Cache_Entry :=
-           Inline_Style (Self, To_String (Attrs.Style_Attr));
-         Customs   : constant Natural := Custom_Set_Of (Self, 0, Body_Hits, Html_Hits, Inline);
-         Values    : Adi.CSS_Parser.Custom_Property_Maps.Map renames
-           Values_Ref (Self, Customs).Element.all;
-      begin
-         L := Tag_Default_Slots ("body");
-         Merge_Into (L, Root_Direction_Hint (Self));
-         Note_Html_Background (Self, Html_Hits, Body_Hits, Inline, Values);
-         --  html's rules under body's, as a parent's values under its
-         --  child's; each by origin first: the default sheet's, the
-         --  document's, the style attribute, then the !important ones
-         --  the other way.
-         Merge_Matched (Self, L, Html_Hits, False, Values);
-         Merge_Matched (Self, L, Body_Hits, False, Values);
-         Merge_Into (L, Self.Doc.Inline_Slots, Inline.Rules);
-         Merge_Settled (Self, L, Inline.Pending, Values);
-         Merge_Matched (Self, L, Html_Hits, True, Values);
-         Merge_Matched (Self, L, Body_Hits, True, Values, Origin => Document_Origin);
-         Merge_Into (L, Self.Doc.Inline_Slots, Inline.Important);
-         Merge_Settled (Self, L, Inline.Important_Pending, Values);
-         Merge_Matched (Self, L, Body_Hits, True, Values, Origin => Default_Origin);
-         Intern_Lines (L);
-         Without_Overflow (L);
-         C := (Valid      => True,
-               Customs    => Customs,
-               Align      => Align_None,
-               Aligned_By => Align_None);
-      end;
-   end Root_Cascade;
-
    procedure Compute_Cascade_Rules
      (Self    : in out Html_View;
       Element : Positive;
@@ -1365,7 +1260,6 @@ package body Adi.Widget.Html_View.Cascade is
       Tag    : constant String := To_String (Self.Doc.Nodes (Element).Tag_Name);
       Attrs  : constant Element_Attributes := Self.Doc.Nodes (Element).Attrs;
       Parent : constant Natural := Self.Doc.Nodes (Element).Parent;
-      No_Hits : Rule_Index_Vectors.Vector;
    begin
       --  The parent's custom properties first: an element's start from them.
       if Parent /= 0 then
@@ -1374,11 +1268,6 @@ package body Adi.Widget.Html_View.Cascade is
 
       if Self.Doc.Nodes (Element).Generated then
          Generated_Cascade (Self, Tag, Parent, L, C);
-         return;
-      end if;
-
-      if Element = 1 then
-         Root_Cascade (Self, Attrs, L, C);
          return;
       end if;
 
@@ -1393,7 +1282,7 @@ package body Adi.Widget.Html_View.Cascade is
             else Inline_Style (Self, To_String (Attrs.Style_Attr)));
          Customs : constant Natural :=
            Custom_Set_Of (Self, (if Parent = 0 then 0 else Self.Doc.Cascades (Parent).Customs),
-                       Hits, No_Hits, Inline);
+                       Hits, Inline);
          Values  : Adi.CSS_Parser.Custom_Property_Maps.Map renames
            Values_Ref (Self, Customs).Element.all;
          Hints     : Rule_Slots;
@@ -1459,18 +1348,14 @@ package body Adi.Widget.Html_View.Cascade is
          Merge_Matched (Self, Group, Hits, True, Values, Origin => Default_Origin);
          Over_Group;
          Intern_Lines (L);
-         --  The html element's overflow goes to the viewport, and, while
-         --  that is visible, that of the body element in it (Root_Cascade).
-         --  html's is not visible when its rules as the root's
-         --  (Note_Html_Background, first) or its own set one.
-         if Is_Root_Html (Self, Element) then
-            Self.Doc.Html_Overflow_Visible :=
-              Self.Doc.Html_Overflow_Visible and then Overflow_Visible (L);
+         --  The root's overflow goes to the viewport, and, while it is
+         --  visible on both axes, body's (CSS Overflow 3, 3.3); body's
+         --  cascade comes after its parent's.
+         if Element = 1 then
+            Self.Doc.Html_Overflow_Visible := Overflow_Visible (L);
             Without_Overflow (L);
-         elsif Element = Self.Doc.Body_Element
-           and then Self.Doc.Html_Overflow_Visible
-           and then (Parent = 1 or else Is_Root_Html (Self, Parent))
-         then
+            Blockify_Root (L);
+         elsif Element = Self.Doc.Body_Element and then Self.Doc.Html_Overflow_Visible then
             Without_Overflow (L);
          end if;
          --  The alignment travels with text-align, as browsers carry it:
@@ -1486,6 +1371,35 @@ package body Adi.Widget.Html_View.Cascade is
       end;
    end Compute_Cascade_Rules;
 
+   function Root_Font_Size (Self : in out Html_View) return Length_Value is
+   begin
+      if Self.Doc.Nodes.Is_Empty then
+         return Default_Font_Size;
+      end if;
+      declare
+         Style_Text : constant String := To_String (Self.Doc.Nodes (1).Attrs.Style_Attr);
+         Hits       : constant Rule_Index_Vectors.Vector :=
+           Matching_Rules (Self, 1, Self.Doc.Element_Index);
+         Inline     : constant Inline_Style_Cache_Entry :=
+           (if Style_Text = "" then No_Inline_Style else Inline_Style (Self, Style_Text));
+         Customs    : constant Natural := Custom_Set_Of (Self, 0, Hits, Inline);
+         Values     : Adi.CSS_Parser.Custom_Property_Maps.Map renames
+           Values_Ref (Self, Customs).Element.all;
+         L          : Rule_Slots;
+      begin
+         Merge_Matched (Self, L, Hits, False, Values);
+         Merge_Into (L, Self.Doc.Inline_Slots, Inline.Rules);
+         Merge_Settled (Self, L, Inline.Pending, Values);
+         Merge_Matched (Self, L, Hits, True, Values, Origin => Document_Origin);
+         Merge_Into (L, Self.Doc.Inline_Slots, Inline.Important);
+         Merge_Settled (Self, L, Inline.Important_Pending, Values);
+         Merge_Matched (Self, L, Hits, True, Values, Origin => Default_Origin);
+         return (if State_Of (L, Prop_Font_Size) = Valued
+                 then Length_Of (Value_Of (L, Prop_Font_Size))
+                 else Default_Font_Size);
+      end;
+   end Root_Font_Size;
+
    procedure SVG_Content_Cascade
      (Self           : in out Html_View;
       Element        : Positive;
@@ -1496,7 +1410,6 @@ package body Adi.Widget.Html_View.Cascade is
       Customs        : out Natural)
    is
       Attrs   : Element_Attributes renames Self.Doc.Nodes.Constant_Reference (Element).Attrs;
-      No_Hits : Rule_Index_Vectors.Vector;
       --  The document's rules alone: the default sheet is HTML's.
       Hits    : Rule_Index_Vectors.Vector;
       Inline  : constant Inline_Style_Cache_Entry :=
@@ -1509,7 +1422,7 @@ package body Adi.Widget.Html_View.Cascade is
             Hits.Append (R);
          end if;
       end loop;
-      Customs := Custom_Set_Of (Self, Parent_Customs, Hits, No_Hits, Inline);
+      Customs := Custom_Set_Of (Self, Parent_Customs, Hits, Inline);
       declare
          Values : Adi.CSS_Parser.Custom_Property_Maps.Map renames
            Values_Ref (Self, Customs).Element.all;
@@ -1892,9 +1805,8 @@ package body Adi.Widget.Html_View.Cascade is
       Hits : Rule_Index_Vectors.Vector;
 
       function Make (Pseudo : Adi.HTML_Selectors.Pseudo_Element; Tag : String) return Natural is
-         No_Hits : Rule_Index_Vectors.Vector;
          Customs : constant Natural :=
-           Custom_Set_Of (Self, Self.Doc.Cascades (Index).Customs, Hits, No_Hits, (others => <>), Pseudo);
+           Custom_Set_Of (Self, Self.Doc.Cascades (Index).Customs, Hits, (others => <>), Pseudo);
          Values  : Adi.CSS_Parser.Custom_Property_Maps.Map renames
            Values_Ref (Self, Customs).Element.all;
          Rules   : constant Rule_Slots := Pseudo_Rules (Self, Hits, Pseudo, Values);

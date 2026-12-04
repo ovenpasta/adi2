@@ -53,30 +53,32 @@ package Adi.Widget.Html_View.Testing is
 
    --  The rules the last cascade gave the first element whose id
    --  attribute is Id; Found False when there is none, or it has no
-   --  cascade. Id "" names the document root, which stands for body.
+   --  cascade. Id "" names the body element.
    function Element_Rules
      (H : Html_View_Handle; Id : String; Found : out Boolean)
       return Adi.CSS_Styles.Style_Rules;
 
    --  That element's style resolved down its ancestors from the root, as
-   --  layout resolves it, before font sizes cascade.
+   --  layout resolves it, before font sizes cascade. Id "" names the
+   --  body element.
    function Element_Style
      (H : Html_View_Handle; Id : String; Found : out Boolean)
       return Adi.CSS_Styles.Resolved_Style;
 
-   --  The document tree, a line a node in document order, indented two
-   --  spaces a level below the root: an element as <name attributes>,
+   --  The body element's content, a line a node in document order,
+   --  indented two spaces a level below body; with Whole, the document
+   --  from the html element: an element as <name attributes>,
    --  an SVG element's name after svg:, a node inside an svg followed by
    --  " ^"; a text as its text in quotes; a line break as <br>. Nodes made
    --  for ::before and ::after are left out.
-   function Document_Tree (H : Html_View_Handle) return String;
+   function Document_Tree (H : Html_View_Handle; Whole : Boolean := False) return String;
 
    --  The work a layout of the view's document may do
    --  (Layout_Work_Factor), and the measurements the view keeps.
    function Work_Limit (H : Html_View_Handle) return Natural;
    function Kept_Trial_Count (H : Html_View_Handle) return Natural;
 
-   --  How many levels the deepest node is below the root.
+   --  How many levels the deepest node is below the body element.
    function Tree_Depth (H : Html_View_Handle) return Natural;
 
    --  The source the K-th svg element outside any other is drawn from;

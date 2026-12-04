@@ -506,7 +506,10 @@ package body Adi.Widget.Html_View is
       declare
          Content_End_Y : Pixel_Type :=
            (if Has_Line_Content (C) then Y + Current_Line_H else Y);
-         Flow_End_Y    : Pixel_Type := Content_End_Y;
+         --  The quirks-mode fill is the view's height, not the content's:
+         --  the measured height leaves it out (Layout_Blocks.Fill_Box).
+         Flow_End_Y    : Pixel_Type :=
+           (if C.Unfilled_Bottom >= 0.0 then C.Unfilled_Bottom else Content_End_Y);
       begin
          for I in 2 .. Natural (Result.Items.Length) loop
             declare
@@ -522,7 +525,9 @@ package body Adi.Widget.Html_View is
                if Bottom > Content_End_Y then
                   Content_End_Y := Bottom;
                end if;
-               if I <= Flow_Items and then Bottom > Flow_End_Y then
+               if I <= Flow_Items and then Bottom > Flow_End_Y
+                 and then not C.Filled_Panels.Contains (I)
+               then
                   Flow_End_Y := Bottom;
                end if;
             end;

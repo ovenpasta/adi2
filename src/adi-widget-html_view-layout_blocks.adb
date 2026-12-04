@@ -595,6 +595,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       end if;
 
       declare
+         Above_H  : constant Pixel_Type := Block_Def_H;
          Of_H     : constant Pixel_Type := Pixel_Type'Max (0.0, Block_Def_H);
          Insets_H : constant Pixel_Type := Inset_Edges.Top + Inset_Edges.Bottom;
       begin
@@ -612,6 +613,44 @@ package body Adi.Widget.Html_View.Layout_Blocks is
                     Pixel_Type'Max
                       (Min_Box_H, Pixel_Type'Min (Decl_Box_H, Max_Box_H))
                     - Insets_H));
+         C.Def_Is_Fill := False;
+         --  Quirks mode, an automatic height in the flow (Quirks Mode
+         --  Standard 3.5 to 3.7, as Chromium has them): html of display
+         --  block, flow-root, flex or grid fills the initial containing
+         --  block, and such a body html's content box, less their margins
+         --  (Close_Block). A percentage height in a block, flow-root or
+         --  flex one is of that height less its own margins, which a flex
+         --  container does not lay its items out in; in a grid, whose items
+         --  Chromium sizes in their stretched rows, it stays auto. An
+         --  automatic block or flow-root passes the percentage base around
+         --  it on.
+         if Decl_Box_H = Pixel_Type'Last and then not As_Item
+           and then C.View.all.Doc.Mode = Quirks
+         then
+            if (Node_Index = 1 or else Node_Index = C.View.all.Doc.Body_Element)
+              and then Style.Display in Block | Flow_Root | Flex | Grid
+              and then (Node_Index = 1 or else C.Root_Panel /= 0)
+            then
+               E.Fill_Root := Node_Index = 1;
+               E.Fill_Bottom :=
+                 (if Node_Index = 1 then Of_H - Margin_Edges.Bottom
+                  else Result.Items (C.Root_Panel).Geometry.Y + C.Root_Inset_Top + Of_H);
+               if Style.Display /= Grid then
+                  Block_Def_H :=
+                    Pixel_Type'Max
+                      (0.0,
+                       Pixel_Type'Max
+                         (Min_Box_H,
+                          Pixel_Type'Min
+                            (Of_H - Margin_Edges.Top - Margin_Edges.Bottom, Max_Box_H))
+                       - Insets_H);
+                  C.Def_Is_Fill := True;
+               end if;
+            elsif Style.Display in Block | Flow_Root then
+               Block_Def_H := Above_H;
+               C.Def_Is_Fill := E.Prev_Def_Fill;
+            end if;
+         end if;
          --  An item given its border-box height (Item_Def_H) has that
          --  height, definite for its content (CSS Position 3 4.1).
          if As_Item and then Flow.Item_Def_H >= 0.0 then
@@ -785,6 +824,10 @@ package body Adi.Widget.Html_View.Layout_Blocks is
             It.Style_Override := Last_Panel_Handle;
             Result.Items.Append (It);
             Block_Item_Index := Natural (Result.Items.Last_Index);
+            if Node_Index = 1 then
+               C.Root_Panel := Block_Item_Index;
+               C.Root_Inset_Top := Inset_Edges.Top;
+            end if;
             if Style.Mask_Image.Kind = Url_Image then
                Result.Items.Append
                  (Make_Image (Any_Part, (0.0, 0.0, 0.0, 0.0),
@@ -957,6 +1000,59 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       end if;
    end Place_Block;
 
+   --  Quirks mode: html, or body, filled to E.Fill_Bottom (Open_Block),
+   --  body less the bottom margin it collapses with, its top committed
+   --  first; the margins inside a body that holds none still collapse
+   --  through it. What it took, and html's bottom without it, are kept
+   --  for the document's measured height.
+   procedure Fill_Box
+     (C       : in out Layout_Context;
+      E       : in out Element_State;
+      As_Item : Boolean)
+   with No_Inline;
+
+   procedure Fill_Box
+     (C       : in out Layout_Context;
+      E       : in out Element_State;
+      As_Item : Boolean)
+   is
+      Result : Document_Layout renames C.Result.all;
+      Flow   : Flow_State renames C.Flow;
+      Y      : Pixel_Type renames C.Flow.Y;
+      Holds  : constant Boolean :=
+        E.Box_Closed or else As_Item or else E.Own_Context or else E.Inset_Edges.Bottom > 0.0;
+      Top_Pending : constant Boolean :=
+        (for some K of Flow.Pending_Tops => K = E.Block_Item_Index);
+   begin
+      if Holds or else Top_Pending then
+         Flush_Pending_Margin (C);
+      end if;
+      declare
+         Top    : constant Pixel_Type :=
+           Result.Items.Reference (Positive (E.Block_Item_Index)).Geometry.Y;
+         Before : constant Pixel_Type := Y;
+         Target : Pixel_Type :=
+           (if E.Fill_Root then E.Fill_Bottom
+            else E.Fill_Bottom
+                 - (if Holds then E.Margin_Edges.Bottom
+                    else Pending_With (C, E.Margin_Edges.Bottom)));
+      begin
+         if E.Max_Box_H /= Pixel_Type'Last then
+            Target := Pixel_Type'Min (Target, Top + E.Max_Box_H);
+         end if;
+         Y := Pixel_Type'Max (Y, Target - E.Inset_Edges.Bottom);
+         C.Filled_Panels.Append (E.Block_Item_Index);
+         if not E.Fill_Root then
+            C.Body_Fill_Extra := Y - Before;
+         else
+            C.Unfilled_Bottom :=
+              Pixel_Type'Max
+                (Before - C.Body_Fill_Extra, Top + E.Min_Box_H - E.Inset_Edges.Bottom)
+              + E.Inset_Edges.Bottom + Pixel_Type'Max (0.0, E.Margin_Edges.Bottom);
+         end if;
+      end;
+   end Fill_Box;
+
    procedure Close_Block
      (C       : in out Layout_Context;
       E       : in out Element_State;
@@ -1076,6 +1172,10 @@ package body Adi.Widget.Html_View.Layout_Blocks is
          end;
       end if;
 
+      if E.Fill_Bottom >= 0.0 then
+         Fill_Box (C, E, As_Item);
+      end if;
+
       declare
          Has_Bot_Sep : constant Boolean :=
            As_Item or else E.Own_Context or else Box_Closed or else Inset_Edges.Bottom > 0.0;
@@ -1146,6 +1246,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       end if;
       Flow.Right_Inset := Prev_Right_Inset;
       Block_Def_H := E.Prev_Def_H;
+      C.Def_Is_Fill := E.Prev_Def_Fill;
       Block_Min_H := E.Prev_Min_H;
       Flow.Open_Boxes := E.Outer_Boxes;
       Clear_Line_Boxes (C);
@@ -1424,6 +1525,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
               (if As_Item and then Flow.Item_Base >= 0.0
                then Flow.Item_Base else Block_Width (C));
             E.Prev_Def_H := Block_Def_H;
+            E.Prev_Def_Fill := C.Def_Is_Fill;
             E.Prev_Min_H := Block_Min_H;
             if E.Block_Flow then
                Open_Block (C, E, Node_Index, As_Item);

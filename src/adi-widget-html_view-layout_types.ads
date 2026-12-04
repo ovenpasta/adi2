@@ -889,8 +889,14 @@ private package Adi.Widget.Html_View.Layout_Types is
       Min_Box_H         : Pixel_Type := 0.0;
       Max_Box_H         : Pixel_Type := Pixel_Type'Last;
       Prev_Def_H        : Pixel_Type := 0.0;
+      Prev_Def_Fill     : Boolean := False;
       Prev_Min_H        : Pixel_Type := 0.0;
       Box_Closed        : Boolean := False;
+      --  Quirks mode: the bottom of the border box html or body fills
+      --  to, before body's collapsed bottom margin; negative when it
+      --  fills nothing.
+      Fill_Bottom       : Pixel_Type := -1.0;
+      Fill_Root         : Boolean := False;
       --  Inline boxes open around this block: it splits them, and its
       --  own lines are not part of them.
       Outer_Boxes       : Inline_Box_Vectors.Vector;
@@ -961,6 +967,19 @@ private package Adi.Widget.Html_View.Layout_Types is
       --  what a percentage height is of; negative while that is auto.
       --  Above the root, what the root's is of (Layout_Document).
       Block_Def_H           : Pixel_Type := -1.0;
+      --  Block_Def_H is a quirks-mode fill (Layout_Blocks.Open_Block):
+      --  what a percentage height is of, but no definite height a flex
+      --  container lays its items out in.
+      Def_Is_Fill           : Boolean := False;
+      --  Quirks mode: html's panel and its top inset, what body fills;
+      --  how far the fill took body's bottom, and html's margin-box
+      --  bottom without either fill, for the document's measured height
+      --  (Layout_Document); the panels of the two when filled.
+      Root_Panel            : Natural := 0;
+      Root_Inset_Top        : Pixel_Type := 0.0;
+      Body_Fill_Extra       : Pixel_Type := 0.0;
+      Unfilled_Bottom       : Pixel_Type := -1.0;
+      Filled_Panels         : Node_Index_Vectors.Vector;
       --  The content height the innermost block's min-height asks for, 0
       --  for none: what a flex container lays its lines out in, at least.
       Block_Min_H           : Pixel_Type := 0.0;

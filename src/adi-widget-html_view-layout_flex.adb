@@ -100,9 +100,14 @@ package body Adi.Widget.Html_View.Layout_Flex is
       F.Left := Block_Left;
       F.Avail := Block_Width (C);
       F.Pct_Base := (if Flow.Sizing = Normal_Sizing then F.Avail else 0.0);
-      F.Fixed_H := Fixed_Content_Height (C);
+      --  A quirks-mode fill is what the items' percentage heights are of,
+      --  and no height to lay them out in (Layout_Blocks.Open_Block).
+      F.Fixed_H := (if C.Def_Is_Fill then Pixel_Type'Last else Fixed_Content_Height (C));
       F.Min_H := Block_Min_H;
-      F.Of_H := (if F.Fixed_H = Pixel_Type'Last then 0.0 else F.Fixed_H);
+      F.Of_H :=
+        (if F.Fixed_H /= Pixel_Type'Last then F.Fixed_H
+         elsif C.Def_Is_Fill then Pixel_Type'Max (0.0, C.Block_Def_H)
+         else 0.0);
       F.Column_Gap := Gap_Px (C, Style.Gap, False, F.Pct_Base, Style);
       F.Row_Gap := Gap_Px (C, Style.Gap, True, F.Of_H, Style);
       F.Main_Gap := (if F.Is_Row then F.Column_Gap else F.Row_Gap);

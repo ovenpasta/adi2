@@ -8125,6 +8125,8 @@ procedure Html_View_Test is
                  What & ": at" & G.X'Image & G.Y'Image & ", not" & X'Image & Y'Image);
       end Expect_At;
 
+      type Heights is array (1 .. 4) of Adi.Core.Pixel_Type;
+
       --  The panels of rgb(R, G, B).
       function Panels (R, G, B : Natural) return Natural is
          Count : Natural := 0;
@@ -8241,6 +8243,64 @@ procedure Html_View_Test is
       Load ("<style>body { background: #ff0000; display: none }</style><p>c</p>");
       Assert (Panels (255, 0, 0) = 0, "a body without a box gives the canvas nothing");
 
+      --  Quirks mode: html fills the view, body html, less their margins.
+      Adi.Widget.Html_View.Set_Quirks_Detection (W, True);
+      Load ("<style>body { margin: 8px } div { height: 50% } p { margin: 0 }</style><div></div><p>q</p>");
+      Expect_At ("q", 8.0, 200.0, "in quirks mode a percentage height is of body's filled height");
+      Load ("<!doctype html><style>body { margin: 8px } div { height: 50% } p { margin: 0 }</style>"
+            & "<div></div><p>s</p>");
+      Expect_At ("s", 8.0, 8.0, "not in standards mode");
+
+      --  The document's height, as Chromium has it: a taller one keeps its
+      --  trailing margins; a short one, whose margins collapse through
+      --  body's, is as tall as the view.
+      declare
+         procedure Expect_Height (Source : String; Want : Adi.Core.Pixel_Type; What : String) is
+         begin
+            Load ("<style>body { line-height: 20px }</style>" & Source);
+            Assert (Nearly_Equal (Adi.Widget.Get_Scroll_Content_Height (+W), Want),
+                    What & ":" & Adi.Widget.Get_Scroll_Content_Height (+W)'Image & " /=" & Want'Image);
+         end Expect_Height;
+      begin
+         Expect_Height ("<style>body { margin: 8px }</style><div style='height: 1000px'></div>",
+                        1016.0, "body's margins below a tall document");
+         Expect_Height ("<style>body { margin: 10px } div { margin-bottom: 40px }</style>"
+                        & "<div style='height: 1000px'></div>", 1050.0, "and its last child's");
+         Expect_Height ("<style>body { margin: 0 } div { margin-bottom: 900px }</style><div>line</div>",
+                        920.0, "a margin past the view through body");
+         Expect_Height ("<style>body { margin: 20px 0 }</style><div style='height: 1000px'></div>",
+                        1040.0, "top and bottom");
+         Expect_Height ("<style>body { margin: 8px }</style><div style='margin-top: 30px'>x</div>",
+                        400.0, "a first child's top margin collapses with body's");
+         Expect_Height ("<style>body { margin: 0 }</style><div style='margin: 50px 0'>x</div>",
+                        400.0, "both of them");
+         Expect_Height ("<style>div { margin: 40px 0 }</style><div><div>x</div></div>",
+                        400.0, "nested");
+         Expect_Height ("<style>body { margin: 8px; overflow: hidden }</style>"
+                        & "<div style='margin-top: 10px'>x</div>", 400.0, "under overflow");
+      end;
+
+      --  A flex body is filled without stretching its items; a table body
+      --  is not filled.
+      Load ("<style>body { margin: 10px; display: flex; flex-direction: column; line-height: 20px }"
+            & " #a { flex: 1 }</style><div id=a>a</div><div>after</div>");
+      Expect_At ("after", 10.0, 30.0, "a flex body's items keep their heights");
+      Load ("<style>body { margin: 10px; display: table; line-height: 20px } #a { height: 100% }</style>"
+            & "<div id=a>a</div><div>after</div>");
+      Expect_At ("after", 10.0, 30.0, "a table body is not filled");
+
+      --  What the fill takes is the view's, not the content's: the
+      --  measured height is the content's whatever height the view had.
+      Load ("<style>body { margin: 0; line-height: 20px } p { margin: 0 }</style><p>Short</p>");
+      for H of Heights'(600.0, 100.0, 1000.0, 300.0) loop
+         Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => H));
+         Adi.Widget.Build_Items (+W);
+         Assert (Nearly_Equal (Adi.Widget.Measure_Content (+W).Height, 20.0),
+                 "the measured height leaves the fill out at" & H'Image & ":"
+                 & Adi.Widget.Measure_Content (+W).Height'Image);
+      end loop;
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
+      Adi.Widget.Html_View.Set_Quirks_Detection (W, False);
       New_Line;
    end Test_Html_And_Body_Boxes;
 

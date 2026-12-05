@@ -4535,6 +4535,33 @@ procedure Css_Parser_Test is
       As_Flat (".a { color: red; } @import ""x.css"";", ".a { color: red; }", Reports => 1);
    end Test_Last_Rule_Whole;
 
+   --  :root's declarations take !important as a rule's do in a widget
+   --  sheet: the importance reported, the value applied. A sheet's root
+   --  metadata, its font size included, is the same without it.
+   --  tools/test_css_to_ada.py drives the same sheets through the
+   --  generator.
+   procedure Test_Root_Importance is
+      procedure As_Plain (Weighty, Plain : String;
+                          Reports : Adi.CSS_Parser.Testing.Count := 1;
+                          Invalid : Adi.CSS_Parser.Testing.Count := 0) is
+      begin
+         Loads_As (Weighty, Plain, Adi.CSS_Parser.Class_Selector, "a", Reports, Invalid);
+      end As_Plain;
+   begin
+      Put_Line ("Test: !important in :root");
+
+      As_Plain (":root { color: red !important; } .a { color: blue; }",
+                ":root { color: red; } .a { color: blue; }");
+      As_Plain (":root { font-size: 20px !IMPORTANT; padding: 2px; } .a { padding: 1rem; }",
+                ":root { font-size: 20px; padding: 2px; } .a { padding: 1rem; }");
+      As_Plain (":root { color: red; padding: 3px ! important; } .a { }",
+                ":root { color: red; padding: 3px; } .a { }");
+      As_Plain (":root { box-sizing: content-box !important; } .a { color: red; }",
+                ":root { float: left; } .a { color: red; }", Reports => 2, Invalid => 1);
+      As_Plain (":root { box-sizing: border-box !important; color: red; } .a { }",
+                ":root { color: red; } .a { }", Reports => 0);
+   end Test_Root_Importance;
+
    procedure Test_Grid_Template_Track_Grammar is
       use type Adi.CSS_Parser.Testing.Count;
       type Text is access constant String;
@@ -5286,6 +5313,7 @@ begin
    Test_Grid_Areas;
    Test_Widget_Box_Sizing;
    Test_Last_Rule_Whole;
+   Test_Root_Importance;
    Test_Font_Family_Grammar;
    Test_CSS_Wide_Keywords;
    Test_Var_Resolution;

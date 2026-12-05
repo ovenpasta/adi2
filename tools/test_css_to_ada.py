@@ -2741,6 +2741,59 @@ class TestLastRuleWhole(unittest.TestCase):
             [(n, f) for n, f, _ in self.CASES])
 
 
+class TestRootImportance(unittest.TestCase):
+    """:root's declarations take !important as a rule's do: the
+    importance reported, the value applied. Against Test_Root_Importance
+    in tests/src/css_parser_test.adb, which loads the same sheets."""
+
+    IGNORED = "important-ignored"
+
+    #  (with !important, without, diagnostics of the first)
+    CASES = [
+        (":root { color: red !important; } .a { color: blue; }",
+         ":root { color: red; } .a { color: blue; }", [IGNORED]),
+        (":root { font-size: 20px !IMPORTANT; padding: 2px; } .a { padding: 1rem; }",
+         ":root { font-size: 20px; padding: 2px; } .a { padding: 1rem; }", [IGNORED]),
+        (":root { color: red; padding: 3px ! important; } .a { }",
+         ":root { color: red; padding: 3px; } .a { }", [IGNORED]),
+        (":root { box-sizing: content-box !important; } .a { color: red; }",
+         ":root { float: left; } .a { color: red; }", [IGNORED, "html-view-only"]),
+        (":root { box-sizing: border-box !important; color: red; } .a { }",
+         ":root { color: red; } .a { }", []),
+    ]
+
+    @staticmethod
+    def generate(css: str):
+        stylesheet, diags = css_to_ada.parse_stylesheet_with_diagnostics(css)
+        ada = css_to_ada.generate_ada_package(
+            stylesheet, group_rules_by_widget(stylesheet.rules), "Tmp_Styles")
+        return ada, [d.code for d in diags]
+
+    def test_importance_is_reported_and_the_value_applied(self):
+        for weighty, plain, want in self.CASES:
+            ada, codes = self.generate(weighty)
+            self.assertEqual(codes, want, weighty)
+            self.assertEqual(ada, self.generate(plain)[0], weighty)
+
+    def test_the_root_keeps_its_value(self):
+        stylesheet, _ = css_to_ada.parse_stylesheet_with_diagnostics(
+            ":root { color: red !important; font-size: 20px !important; }")
+        self.assertEqual(stylesheet.root_properties,
+                         {"color": "red", "font-size": "20px"})
+
+    def test_the_ada_suite_loads_the_same_sheets(self):
+        adb = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "tests", "src", "css_parser_test.adb")
+        with open(adb, encoding="utf-8") as f:
+            source = f.read()
+        start = source.index("procedure Test_Root_Importance is")
+        body = source[start:source.index("end Test_Root_Importance;", start)]
+        literal = r'"((?:[^"]|"")*)"'
+        calls = re.findall(rf'\bAs_Plain \({literal},\s*{literal}', body)
+        self.assertEqual(calls, [(w, p) for w, p, _ in self.CASES])
+
+
 class TestCliStrictMode(unittest.TestCase):
     def _run(self, css: str, *extra_args: str):
         tools_dir = os.path.dirname(os.path.abspath(__file__))

@@ -6833,9 +6833,20 @@ package body Adi.CSS_Parser is
                declare
                   Prop_Name  : constant String :=
                     Trimmed (Decl (Decl'First .. Sep - 1));
-                  Prop_Value : constant String :=
+                  Written    : constant String :=
                     Trimmed (Decl (Sep + 1 .. Decl'Last));
+                  Bang       : constant Natural := Important_Mark (Written);
+                  Prop_Value : constant String :=
+                    (if Bang = 0 then Written
+                     else Trimmed (Written (Written'First .. Bang - 1)));
                begin
+                  --  !important as in a rule: reported, the value applied.
+                  if Bang > 0 then
+                     Report
+                       ("css: !important for '" & Shown (Prop_Name)
+                        & "' in ':root' has no effect in a widget stylesheet;"
+                        & " the declaration applies without it");
+                  end if;
                   Metadata.Has_Root_Style := True;
                   Touched := True;
                   Apply_Declaration (Base, ":root", Prop_Name, Prop_Value);

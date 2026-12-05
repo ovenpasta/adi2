@@ -3653,14 +3653,15 @@ def collect_at_property_blocks(
 def collect_root_variables(
     css_content: str,
     defaults: dict[str, str],
-) -> tuple[dict[str, str], dict[str, str], str, list[CssDiagnostic]]:
+) -> tuple[dict[str, str], list[tuple[str, str]], str, list[CssDiagnostic]]:
     """Extract :root { ... } blocks.
 
-    Collect root-scoped custom properties and normal root properties
-    separately. Returns (variables, root_properties, cleaned_css, diagnostics).
+    Collect root-scoped custom properties, and the normal root
+    declarations in order, each as written, importance and all.
+    Returns (variables, root_declarations, cleaned_css, diagnostics).
     """
     variables = dict(defaults)
-    root_properties: dict[str, str] = {}
+    root_properties: list[tuple[str, str]] = []
     diagnostics: list[CssDiagnostic] = []
 
     root_pattern = re.compile(r':root\s*\{([^}]*)\}', re.DOTALL)
@@ -3670,7 +3671,7 @@ def collect_root_variables(
             if prop_name.startswith('--'):
                 variables[prop_name] = prop_value
             else:
-                set_css_property(root_properties, prop_name.lower(), prop_value)
+                root_properties.append((prop_name.lower(), prop_value))
     cleaned = root_pattern.sub('', css_content)
     return variables, root_properties, cleaned, diagnostics
 
@@ -3859,7 +3860,7 @@ def resolve_variable_map(
 
 def preprocess_custom_properties_with_metadata(
     css_content: str,
-) -> tuple[str, dict[str, str], dict[str, str], list[CssDiagnostic]]:
+) -> tuple[str, dict[str, str], list[tuple[str, str]], list[CssDiagnostic]]:
     """Full custom-property preprocessing pipeline.
 
     1. Collect @property defaults
@@ -3868,7 +3869,8 @@ def preprocess_custom_properties_with_metadata(
     3. Strip non-root custom properties
     4. Resolve var() references
 
-    Returns (preprocessed CSS, resolved_variables, resolved_root_properties, diagnostics).
+    Returns (preprocessed CSS, resolved_variables, resolved root
+    declarations in order, diagnostics).
     """
     all_diagnostics: list[CssDiagnostic] = []
 
@@ -3885,10 +3887,10 @@ def preprocess_custom_properties_with_metadata(
     css_content, diags = resolve_var_references(css_content, variables)
     all_diagnostics.extend(diags)
 
-    resolved_root_properties: dict[str, str] = {}
-    for prop_name, prop_value in root_properties.items():
+    resolved_root_properties: list[tuple[str, str]] = []
+    for prop_name, prop_value in root_properties:
         resolved_value, diags = resolve_var_references(prop_value, variables)
-        resolved_root_properties[prop_name] = resolved_value
+        resolved_root_properties.append((prop_name, resolved_value))
         all_diagnostics.extend(diags)
 
     return css_content, variables, resolved_root_properties, all_diagnostics
@@ -3958,9 +3960,25 @@ def parse_stylesheet_with_diagnostics(
 
     rules: list[ParsedRule] = []
 
+    #  Each :root declaration as a rule's: Adi.CSS_Parser's
+    #  Build_Root_Metadata.
     validated_root_properties: dict[str, str] = {}
-    for raw_name, prop_value in root_properties.items():
-        prop_value = strip_important(prop_value)
+    for raw_name, written_value in root_properties:
+        if is_widget_border_box(raw_name, written_value):
+            continue
+        prop_value = strip_important(written_value)
+        if prop_value != written_value:
+            diagnostics.append(
+                CssDiagnostic(
+                    code="important-ignored",
+                    message=(f"!important for '{raw_name}' has no effect in a"
+                             " widget stylesheet; the declaration applies"
+                             " without it"),
+                    selector=":root",
+                    property_name=raw_name,
+                    property_value=written_value,
+                )
+            )
         if not is_supported_property(raw_name):
             diagnostics.append(
                 CssDiagnostic(
@@ -3971,9 +3989,6 @@ def parse_stylesheet_with_diagnostics(
                     property_value=prop_value,
                 )
             )
-            continue
-
-        if is_widget_border_box(raw_name, prop_value):
             continue
 
         canonical_name = canonical_property_name(raw_name)

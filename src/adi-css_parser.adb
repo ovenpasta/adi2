@@ -77,6 +77,18 @@ package body Adi.CSS_Parser is
      (if Text'Length <= Max_Report_Quote then Text
       else Text (Text'First .. Text'First + Max_Report_Quote - 1) & "...");
 
+   --  Shown (Text) appended to Message: a report built on the heap, so
+   --  no frame holds text sized by the sheet.
+   procedure Append_Shown (Message : in out Unbounded_String; Text : String) is
+   begin
+      if Text'Length <= Max_Report_Quote then
+         Append (Message, Text);
+      else
+         Append (Message, Text (Text'First .. Text'First + Max_Report_Quote - 1));
+         Append (Message, "...");
+      end if;
+   end Append_Shown;
+
    package Fix renames Ada.Strings.Fixed;
    package Char renames Ada.Characters.Handling;
 
@@ -4574,13 +4586,19 @@ package body Adi.CSS_Parser is
       end Widget_Refused;
 
       --  A box-sizing other than a widget's, in a widget stylesheet.
+      --  The message is built on the heap: no frame holds text sized by
+      --  the sheet.
       procedure Box_Sizing_Refused is
+         Message : Unbounded_String;
       begin
          Invalid_Declarations := Invalid_Declarations + 1;
-         Report
-           ("css: 'box-sizing: " & Shown (V) & "' in '" & Shown (Selector)
-            & "'; a widget's box is its border box, so a widget stylesheet"
-            & " takes border-box alone and drops the declaration");
+         Append (Message, "css: 'box-sizing: ");
+         Append_Shown (Message, V);
+         Append (Message, "' in '");
+         Append_Shown (Message, Selector);
+         Append (Message, "'; a widget's box is its border box, so a widget stylesheet"
+                          & " takes border-box alone and drops the declaration");
+         Report (To_String (Message));
       end Box_Sizing_Refused;
 
       --  A keyword whose value comes from outside the rule: `inherit`,
@@ -6784,6 +6802,20 @@ package body Adi.CSS_Parser is
       return To_String (Result);
    end Strip_Non_Root_Custom_Properties;
 
+   --  The report of a :root declaration's ignored !important, built on
+   --  the heap: no frame holds text sized by the sheet.
+   procedure Importance_Ignored (Name : String) with No_Inline;
+
+   procedure Importance_Ignored (Name : String) is
+      Message : Unbounded_String;
+   begin
+      Append (Message, "css: !important for '");
+      Append_Shown (Message, Name);
+      Append (Message, "' in ':root' has no effect in a widget stylesheet;"
+                       & " the declaration applies without it");
+      Report (To_String (Message));
+   end Importance_Ignored;
+
    --  Intern_Styles False answers the font size alone and leaves
    --  Root_Styles empty: a caller that never reads them has no reason to
    --  leave a rule set and a style in the stores for the process.
@@ -6836,16 +6868,16 @@ package body Adi.CSS_Parser is
                   Written    : constant String :=
                     Trimmed (Decl (Sep + 1 .. Decl'Last));
                   Bang       : constant Natural := Important_Mark (Written);
-                  Prop_Value : constant String :=
+                  --  A function result, kept where it is returned: a
+                  --  value may be as long as its sheet.
+                  function Plain_Value return String is
                     (if Bang = 0 then Written
                      else Trimmed (Written (Written'First .. Bang - 1)));
+                  Prop_Value : constant String := Plain_Value;
                begin
                   --  !important as in a rule: reported, the value applied.
                   if Bang > 0 then
-                     Report
-                       ("css: !important for '" & Shown (Prop_Name)
-                        & "' in ':root' has no effect in a widget stylesheet;"
-                        & " the declaration applies without it");
+                     Importance_Ignored (Prop_Name);
                   end if;
                   Metadata.Has_Root_Style := True;
                   Touched := True;

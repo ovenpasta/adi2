@@ -64,6 +64,7 @@ package body Adi.CSS_Parser is
 
    procedure Report (Message : String) is
    begin
+      Reports_Made := Reports_Made + 1;
       if Reporting then
          Adi.Log.Warning (Message);
       end if;
@@ -728,6 +729,18 @@ package body Adi.CSS_Parser is
       --  L is indexed from 1, Value from wherever its slice starts.
       return (if K >= L'First and then L (K) = '!' then Value'First + (K - L'First) else 0);
    end Important_Mark;
+
+   --  Whether Name: Value, importance aside, is `box-sizing: border-box`
+   --  in a widget sheet: what a widget's box is, so the sheet takes it
+   --  without a report and it sets nothing.
+   function Widget_Border_Box (Name, Value : String) return Boolean is
+      Bang : constant Natural := Important_Mark (Value);
+   begin
+      return not Document_Sheet
+        and then Lower (Trimmed (Name)) = "box-sizing"
+        and then Lower (Trimmed (if Bang = 0 then Value
+                                 else Value (Value'First .. Bang - 1))) = "border-box";
+   end Widget_Border_Box;
 
    --  A comma-separated list's first item: the text before the first
    --  comma outside parentheses.
@@ -4560,6 +4573,16 @@ package body Adi.CSS_Parser is
             & "' is laid out by the HTML view only; a widget stylesheet drops it");
       end Widget_Refused;
 
+      --  A box-sizing other than a widget's, in a widget stylesheet.
+      procedure Box_Sizing_Refused is
+      begin
+         Invalid_Declarations := Invalid_Declarations + 1;
+         Report
+           ("css: 'box-sizing: " & Shown (V) & "' in '" & Shown (Selector)
+            & "'; a widget's box is its border box, so a widget stylesheet"
+            & " takes border-box alone and drops the declaration");
+      end Box_Sizing_Refused;
+
       --  A keyword whose value comes from outside the rule: `inherit`,
       --  and `unset` where the property inherits. The property is one
       --  the parser carries and the value is one it can hold none of,
@@ -4589,13 +4612,30 @@ package body Adi.CSS_Parser is
          return;
       end if;
 
-      --  Floats, generated content, masks, table borders, stack levels
-      --  and box sizing are the HTML view's, keywords and all.
+      --  Floats, generated content, masks, table borders and stack
+      --  levels are the HTML view's, keywords and all.
       if Key in D_Float | D_Clear | D_Content | D_Mask_Image | D_Mask_Size | D_Mask_Position
-              | D_Border_Collapse | D_Z_Index | D_Box_Sizing
+              | D_Border_Collapse | D_Z_Index
         and then not Document_Sheet
       then
          Widget_Refused;
+         return;
+      end if;
+
+      --  A widget's box is its border box. A widget sheet takes
+      --  border-box as said and sets nothing; it refuses content-box and
+      --  the keywords that come to it or to the parent's: `initial` and
+      --  `unset`, content-box in CSS, and `inherit`, as it refuses
+      --  `inherit` for every property but a colour. Any other value is
+      --  invalid, `revert` among them, as everywhere.
+      if Key = D_Box_Sizing and then not Document_Sheet then
+         if LV = "border-box" then
+            null;
+         elsif LV in "content-box" | "initial" | "unset" | "inherit" then
+            Box_Sizing_Refused;
+         else
+            Bad_Value;
+         end if;
          return;
       end if;
 
@@ -6780,7 +6820,11 @@ package body Adi.CSS_Parser is
                else Trimmed (Root_CSS (Pos .. Decl_End - 1)));
             Sep      : constant Natural := Fix.Index (Decl, ":");
          begin
-            if Sep > 0 then
+            --  border-box sizing sets nothing, here as in a rule.
+            if Sep > 0
+              and then not Widget_Border_Box (Decl (Decl'First .. Sep - 1),
+                                              Decl (Sep + 1 .. Decl'Last))
+            then
                declare
                   Prop_Name  : constant String :=
                     Trimmed (Decl (Decl'First .. Sep - 1));
@@ -7658,7 +7702,11 @@ package body Adi.CSS_Parser is
                                           --  cascade where a document is
                                           --  cascaded; a widget sheet reads the
                                           --  declaration and has no use for it.
-                                          if Bang > 0 and then not Keep_All then
+                                          --  border-box sizing goes unsaid.
+                                          if Bang > 0 and then not Keep_All
+                                            and then not Widget_Border_Box
+                                                           (Decl (Decl'First .. Sep - 1), Plain)
+                                          then
                                              Report
                                                ("css: !important for '"
                                                 & Shown (Trimmed (Decl (Decl'First .. Sep - 1)))

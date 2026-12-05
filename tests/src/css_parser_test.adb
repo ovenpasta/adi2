@@ -4062,17 +4062,18 @@ procedure Css_Parser_Test is
          Doc ("border-collapse: collapse; border-collapse: merge;", Collapse_Borders, Drops => 1);
       end;
 
-      --  box-sizing likewise: a widget's box is its border box, so a
-      --  widget sheet refuses it, inherit and all; a document's reads
-      --  content-box, border-box and inherit, a value the view resolves
-      --  against the parent. initial and unset clear it.
+      --  box-sizing: a widget's box is its border box, so a widget
+      --  sheet refuses content-box, inherit and initial (border-box is
+      --  Test_Widget_Box_Sizing's); a document's reads content-box,
+      --  border-box and inherit, a value the view resolves against the
+      --  parent. initial and unset clear it.
       declare
          S : constant Resolved_Style :=
            Load ("box-sizing: content-box; box-sizing: inherit; box-sizing: initial;");
       begin
          Test_Support.Assert
            (Dropped = 3 and then S.Box_Sizing = Border_Box_Sizing,
-            "a widget sheet refuses box-sizing");
+            "a widget sheet refuses box-sizing but border-box");
       end;
       Test_Support.Assert
         (not Inheritable_Properties (Prop_Box_Sizing)
@@ -4396,6 +4397,114 @@ procedure Css_Parser_Test is
          Bad ("grid-column: " & [1 .. 65 => 'n']);
       end;
    end Test_Grid_Areas;
+
+   --  box-sizing in a widget sheet. A widget's box is its border box:
+   --  border-box, in every form the sheet can write it, is taken without
+   --  a report and sets nothing, so the sheet answers as it does without
+   --  it. content-box, initial, unset and inherit are refused, any other
+   --  value is invalid, and the rest of the rule applies either way.
+   --  tools/test_css_to_ada.py drives the same sheets through the
+   --  generator.
+   procedure Test_Widget_Box_Sizing is
+      use type Adi.CSS_Parser.Testing.Count;
+      use type Adi.CSS_Parser.Stylesheet_Metadata;
+      use Adi.CSS_Parser;
+
+      --  With_It and Without load alike at Kind Name; loading With_It
+      --  made Reports reports, Invalid of them invalid values.
+      procedure Check
+        (With_It, Without : String;
+         Kind             : Selector_Kind;
+         Name             : String;
+         Reports, Invalid : Adi.CSS_Parser.Testing.Count)
+      is
+         A, B     : Stylesheet;
+         OK_A, OK_B : Boolean;
+         Made, Bad : Adi.CSS_Parser.Testing.Count;
+      begin
+         Adi.CSS_Parser.Testing.Reset_Reports;
+         Load_String (A, With_It, OK_A);
+         Made := Adi.CSS_Parser.Testing.Report_Count;
+         Bad := Adi.CSS_Parser.Testing.Invalid_Value_Count;
+         Load_String (B, Without, OK_B);
+         Test_Support.Assert
+           (OK_A and then OK_B and then Made = Reports and then Bad = Invalid
+            and then Has (A, Kind, Name) = Has (B, Kind, Name)
+            and then Styles_For (A, Kind, Name) = Styles_For (B, Kind, Name)
+            and then Get_Metadata (A) = Get_Metadata (B),
+            With_It & " loads as " & Without & " with" & Made'Image & " reports,"
+            & Bad'Image & " invalid");
+      end Check;
+
+      procedure Silent (With_It, Without : String;
+                        Kind : Selector_Kind := Class_Selector; Name : String := "a") is
+      begin
+         Check (With_It, Without, Kind, Name, Reports => 0, Invalid => 0);
+      end Silent;
+
+      procedure Dropped (With_It, Without : String) is
+      begin
+         Check (With_It, Without, Class_Selector, "a", Reports => 1, Invalid => 1);
+      end Dropped;
+   begin
+      Put_Line ("Test: box-sizing in a widget sheet");
+
+      Silent (".a { box-sizing: border-box; }", ".a { }");
+      Silent (".a { color: red; box-sizing: border-box; padding: 3px; }",
+              ".a { color: red; padding: 3px; }");
+      Silent (".a { box-sizing: BORDER-BOX; color: red; }", ".a { color: red; }");
+      Silent (".a { box-sizing: border-box !important; color: red; }", ".a { color: red; }");
+      Silent (".a { box-sizing:border-box!IMPORTANT; color: red; }", ".a { color: red; }");
+      Silent ("#i { box-sizing: border-box; margin: 2px; }", "#i { margin: 2px; }",
+              Id_Selector, "i");
+      Silent ("box { box-sizing: border-box; margin: 2px; }", "box { margin: 2px; }",
+              Tag_Selector, "box");
+      Silent ("* { box-sizing: border-box; color: red; }", "* { color: red; }",
+              Tag_Selector, "*");
+      Silent (".a::label { box-sizing: border-box; color: red; }", ".a::label { color: red; }");
+      Silent (".a:hover { box-sizing: border-box; color: red; }", ".a:hover { color: red; }");
+      Silent (".a::label:hover { color: red; box-sizing: border-box !important; }",
+              ".a::label:hover { color: red; }");
+      Silent (".a, #i { box-sizing: border-box; color: red; }", ".a, #i { color: red; }");
+      Silent (".a { color: red; &:hover { box-sizing: border-box; color: blue; } } .z { }",
+              ".a { color: red; &:hover { color: blue; } } .z { }");
+      Silent (":root { --b: border-box; } .a { box-sizing: var(--b); color: red; }",
+              ":root { --b: border-box; } .a { color: red; }");
+      Silent (":root { box-sizing: border-box; font-size: 20px; } .a { color: red; }",
+              ":root { font-size: 20px; } .a { color: red; }");
+      Silent (":root { box-sizing: border-box !important; } .a { color: red; }",
+              ".a { color: red; }");
+
+      --  content-box, and the keywords that come to it (initial, and
+      --  unset, box-sizing not inheriting) or to the parent's (inherit),
+      --  refused; the rest of the rule applies. Its !important is
+      --  reported as any other's.
+      Dropped (".a { color: red; box-sizing: content-box; padding: 3px; }",
+               ".a { color: red; padding: 3px; }");
+      Check (".a { box-sizing: CONTENT-BOX !important; color: red; }", ".a { color: red; }",
+             Class_Selector, "a", Reports => 2, Invalid => 1);
+      Dropped (".a { color: red; box-sizing: initial; }", ".a { color: red; }");
+      Dropped (".a { color: red; box-sizing: unset; }", ".a { color: red; }");
+      Dropped (".a { color: red; box-sizing: inherit; }", ".a { color: red; }");
+      Dropped (".a { color: red; &:hover { box-sizing: content-box; color: blue; } } .z { }",
+               ".a { color: red; &:hover { color: blue; } } .z { }");
+      Dropped (":root { box-sizing: content-box; } .a { color: red; }",
+               ":root { float: left; } .a { color: red; }");
+
+      --  Invalid as for any property: revert is not claimed.
+      Dropped (".a { color: red; box-sizing: padding-box; }", ".a { color: red; }");
+      Dropped (".a { color: red; box-sizing: revert; }", ".a { color: red; }");
+      Dropped (".a { color: red; box-sizing: border-box content-box; }", ".a { color: red; }");
+      Dropped (".a { color: red; box-sizing: ; }", ".a { color: red; }");
+
+      --  A widget sheet has no @supports: the block is dropped, reported
+      --  as an at-rule. A document's answers for both values.
+      Check ("@supports (box-sizing: border-box) { .a { color: red; } }", "",
+             Class_Selector, "a", Reports => 1, Invalid => 0);
+      Test_Support.Assert
+        (Accepts ("box-sizing", "border-box") and then Accepts ("box-sizing", "content-box"),
+         "@supports takes either box-sizing in a document");
+   end Test_Widget_Box_Sizing;
 
    procedure Test_Grid_Template_Track_Grammar is
       use type Adi.CSS_Parser.Testing.Count;
@@ -5146,6 +5255,7 @@ begin
    Test_Grid_Template_None;
    Test_Grid_Template_Track_Grammar;
    Test_Grid_Areas;
+   Test_Widget_Box_Sizing;
    Test_Font_Family_Grammar;
    Test_CSS_Wide_Keywords;
    Test_Var_Resolution;

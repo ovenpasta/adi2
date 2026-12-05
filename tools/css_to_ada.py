@@ -3206,6 +3206,40 @@ def strip_important(value: str) -> str:
     return value[:m.start()].strip() if m else value
 
 
+#  box-sizing in a widget sheet, as Adi.CSS_Parser reads it. A widget's
+#  box is its border box: border-box is taken without a diagnostic and
+#  sets nothing; content-box and the keywords that come to it or to the
+#  parent's are refused; any other value is invalid.
+WIDGET_BOX_SIZING_REFUSED = frozenset({"content-box", "initial", "unset", "inherit"})
+
+
+def is_widget_border_box(name: str, value: str) -> bool:
+    """Whether name: value, importance aside, is box-sizing: border-box."""
+    return (name.strip().lower() == "box-sizing"
+            and strip_important(value).strip().lower() == "border-box")
+
+
+def widget_box_sizing_diagnostic(value: str, selector: str) -> CssDiagnostic:
+    """The diagnostic for a widget sheet's box-sizing other than border-box."""
+    if value.strip().lower() in WIDGET_BOX_SIZING_REFUSED:
+        return CssDiagnostic(
+            code="html-view-only",
+            message=(f"'box-sizing: {value}': a widget's box is its border box,"
+                     " so a widget stylesheet takes border-box alone and drops"
+                     " the declaration"),
+            selector=selector,
+            property_name="box-sizing",
+            property_value=value,
+        )
+    return CssDiagnostic(
+        code="invalid-property-value",
+        message="Invalid value for 'box-sizing'",
+        selector=selector,
+        property_name="box-sizing",
+        property_value=value,
+    )
+
+
 def set_css_property(properties: dict[str, str], name: str, value: str) -> None:
     """Set/override a CSS property while preserving declaration order semantics."""
     value = strip_important(value)
@@ -3939,10 +3973,15 @@ def parse_stylesheet_with_diagnostics(
             )
             continue
 
+        if is_widget_border_box(raw_name, prop_value):
+            continue
+
         canonical_name = canonical_property_name(raw_name)
         set_css_property(validated_root_properties, canonical_name, prop_value)
 
-        if not validate_property_value(raw_name, prop_value):
+        if raw_name == "box-sizing":
+            diagnostics.append(widget_box_sizing_diagnostic(prop_value, ":root"))
+        elif not validate_property_value(raw_name, prop_value):
             diagnostics.append(
                 CssDiagnostic(
                     code="invalid-property-value",
@@ -3985,6 +4024,8 @@ def parse_stylesheet_with_diagnostics(
             properties: dict[str, str] = {}
             for raw_name, written_value in split_declarations(properties_str):
                 raw_name = raw_name.lower()
+                if is_widget_border_box(raw_name, written_value):
+                    continue
                 prop_value = strip_important(written_value)
                 if prop_value != written_value:
                     #  Adi.CSS_Parser reports the same at runtime.
@@ -4011,6 +4052,11 @@ def parse_stylesheet_with_diagnostics(
                         )
                     )
                     set_css_property(properties, raw_name, prop_value)
+                    continue
+
+                if raw_name == "box-sizing":
+                    diagnostics.append(
+                        widget_box_sizing_diagnostic(prop_value, selector_text))
                     continue
 
                 if is_html_only(raw_name, prop_value):

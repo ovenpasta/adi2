@@ -456,7 +456,7 @@ the value introspection reads back.
 | `max-width` | length, `none`, `min-content`, `max-content`, `fit-content` | `max-width: 50%;` |
 | `min-height` | as `width` | `min-height: 24px;` |
 | `max-height` | as `max-width` | `max-height: 240px;` |
-| `box-sizing` | `content-box`, `border-box`; the HTML view only | `box-sizing: border-box;` |
+| `box-sizing` | `content-box`, `border-box`; a widget sheet takes `border-box` alone | `box-sizing: border-box;` |
 | `padding` | 1–4 lengths | `padding: 12px 24px;` |
 | `padding-top/right/bottom/left` | length | `padding-left: 16px;` |
 | `margin` | 1–4 lengths or `auto` | `margin: 0 auto;` |
@@ -473,7 +473,9 @@ invalid and both pipelines drop them. `none` is a maximum size only, and
 are read and laid out as `auto`.
 
 A widget's sizes are its border box: `width` and `height` include its
-padding and border. A document in an HTML view sizes the box
+padding and border. A widget sheet takes `box-sizing: border-box` without
+a report, setting nothing, and refuses the other values. A document in
+an HTML view sizes the box
 `box-sizing` names, the content box unless it says `border-box`
 ([HTML view](html_view_spec.md), Box Sizing).
 
@@ -2275,7 +2277,7 @@ differ:
 | `mask-image`, `mask-size`, `mask-position` | refused, any value (runtime report, `html-view-only` diagnostic) | the background painted through the image's alpha |
 | `border-collapse` | refused, any value (runtime report, `html-view-only` diagnostic) | a table's cell borders merged |
 | `z-index` | refused, any value (runtime report, `html-view-only` diagnostic) | stack level and stacking contexts |
-| `box-sizing` | refused, any value (runtime report, `html-view-only` diagnostic): sizes are the border box | the content box, initially, or the border box |
+| `box-sizing` | `border-box` taken without a report, `!important` and all, setting nothing: sizes are the border box. `content-box`, `initial`, `unset` and `inherit` refused (runtime report, `html-view-only` diagnostic, both saying so); another value invalid | the content box, initially, or the border box |
 
 A selector outside the widget grammar is reported and its rule dropped,
 so a feature the HTML view has and widgets do not never passes silently.

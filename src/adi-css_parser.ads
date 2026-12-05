@@ -368,6 +368,11 @@ private
    --  there it is the name.
    Invalid_Declarations : Binding_Counter := 0;
 
+   --  Reports a parse made, logged or not: the three counts above and
+   --  those that drop nothing, such as an ignored !important. On the
+   --  same terms.
+   Reports_Made : Binding_Counter := 0;
+
    --  Impls allocated and not yet destroyed, over all sheets.
    function Live_Impl_Count return Natural;
 

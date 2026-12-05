@@ -1618,12 +1618,13 @@ class TestGenerateStyleRulesAda(unittest.TestCase):
         self.assertEqual([d.code for d in diags], ["html-view-only"] * 4)
         self.assertEqual(list(rules[0].properties), ["color"])
 
-    def test_box_sizing_is_refused_whatever_the_value(self):
-        #  A widget's box is its border box; only a document reads it.
+    def test_box_sizing_is_refused_but_border_box(self):
+        #  A widget's box is its border box; only a document reads the
+        #  others. TestWidgetBoxSizing has the rest.
         rules, diags = css_to_ada.parse_css_with_diagnostics(
             ".a { box-sizing: border-box; color: red; box-sizing: content-box;"
             " box-sizing: inherit; box-sizing: initial; }")
-        self.assertEqual([d.code for d in diags], ["html-view-only"] * 4)
+        self.assertEqual([d.code for d in diags], ["html-view-only"] * 3)
         self.assertEqual(list(rules[0].properties), ["color"])
 
     def test_semicolons_in_strings_and_parentheses_end_nothing(self):
@@ -2544,6 +2545,155 @@ class TestStateRuleLimit(unittest.TestCase):
             self.assertNotEqual(proc.returncode, 0)
             self.assertIn("class 'c'", proc.stderr)
             self.assertFalse(os.path.exists(output_path))
+
+
+class TestWidgetBoxSizing(unittest.TestCase):
+    """box-sizing in a widget sheet, against Test_Widget_Box_Sizing in
+    tests/src/css_parser_test.adb, which loads the same sheets.
+
+    A widget's box is its border box: border-box, in every form, gives
+    no diagnostic and generates what the sheet without it does.
+    content-box, initial, unset and inherit are refused, any other value
+    is invalid, and the rest of the rule stands either way.
+    """
+
+    #  (with it, without it): no diagnostic, the same Ada.
+    SILENT = [
+        (".a { box-sizing: border-box; }", ".a { }"),
+        (".a { color: red; box-sizing: border-box; padding: 3px; }",
+         ".a { color: red; padding: 3px; }"),
+        (".a { box-sizing: BORDER-BOX; color: red; }", ".a { color: red; }"),
+        (".a { box-sizing: border-box !important; color: red; }", ".a { color: red; }"),
+        (".a { box-sizing:border-box!IMPORTANT; color: red; }", ".a { color: red; }"),
+        ("#i { box-sizing: border-box; margin: 2px; }", "#i { margin: 2px; }"),
+        ("box { box-sizing: border-box; margin: 2px; }", "box { margin: 2px; }"),
+        ("* { box-sizing: border-box; color: red; }", "* { color: red; }"),
+        (".a::label { box-sizing: border-box; color: red; }", ".a::label { color: red; }"),
+        (".a:hover { box-sizing: border-box; color: red; }", ".a:hover { color: red; }"),
+        (".a::label:hover { color: red; box-sizing: border-box !important; }",
+         ".a::label:hover { color: red; }"),
+        (".a, #i { box-sizing: border-box; color: red; }", ".a, #i { color: red; }"),
+        (".a { color: red; &:hover { box-sizing: border-box; color: blue; } } .z { }",
+         ".a { color: red; &:hover { color: blue; } } .z { }"),
+        (":root { --b: border-box; } .a { box-sizing: var(--b); color: red; }",
+         ":root { --b: border-box; } .a { color: red; }"),
+        (":root { box-sizing: border-box; font-size: 20px; } .a { color: red; }",
+         ":root { font-size: 20px; } .a { color: red; }"),
+        (":root { box-sizing: border-box !important; } .a { color: red; }",
+         ".a { color: red; }"),
+    ]
+
+    #  (with it, without it, diagnostics): the declaration dropped, the
+    #  rest as without it.
+    REFUSED = "html-view-only"
+    INVALID = "invalid-property-value"
+    DROPPED = [
+        (".a { color: red; box-sizing: content-box; padding: 3px; }",
+         ".a { color: red; padding: 3px; }", [REFUSED]),
+        (".a { box-sizing: CONTENT-BOX !important; color: red; }", ".a { color: red; }",
+         ["important-ignored", REFUSED]),
+        (".a { color: red; box-sizing: initial; }", ".a { color: red; }", [REFUSED]),
+        (".a { color: red; box-sizing: unset; }", ".a { color: red; }", [REFUSED]),
+        (".a { color: red; box-sizing: inherit; }", ".a { color: red; }", [REFUSED]),
+        (".a { color: red; &:hover { box-sizing: content-box; color: blue; } } .z { }",
+         ".a { color: red; &:hover { color: blue; } } .z { }", [REFUSED]),
+        (":root { box-sizing: content-box; } .a { color: red; }",
+         ":root { float: left; } .a { color: red; }", [REFUSED]),
+        (".a { color: red; box-sizing: padding-box; }", ".a { color: red; }", [INVALID]),
+        (".a { color: red; box-sizing: revert; }", ".a { color: red; }", [INVALID]),
+        (".a { color: red; box-sizing: border-box content-box; }", ".a { color: red; }",
+         [INVALID]),
+        (".a { color: red; box-sizing: ; }", ".a { color: red; }", [INVALID]),
+        ("@supports (box-sizing: border-box) { .a { color: red; } }", "",
+         ["unsupported-at-rule"]),
+    ]
+
+    @staticmethod
+    def generate(css: str):
+        stylesheet, diags = css_to_ada.parse_stylesheet_with_diagnostics(css)
+        ada = css_to_ada.generate_ada_package(
+            stylesheet, group_rules_by_widget(stylesheet.rules), "Tmp_Styles")
+        return ada, [d.code for d in diags]
+
+    def test_border_box_changes_nothing(self):
+        for with_it, without in self.SILENT:
+            ada, codes = self.generate(with_it)
+            self.assertEqual(codes, [], with_it)
+            self.assertEqual(ada, self.generate(without)[0], with_it)
+
+    def test_the_rest_is_dropped_and_the_rule_stands(self):
+        for with_it, without, want in self.DROPPED:
+            ada, codes = self.generate(with_it)
+            self.assertEqual(codes, want, with_it)
+            #  :root's sheet without it says what it has instead: a
+            #  refused declaration, which leaves the root a style.
+            if not without.startswith(":root"):
+                self.assertEqual(self.generate(without)[1], [], without)
+            self.assertEqual(ada, self.generate(without)[0], with_it)
+
+    def test_the_refusal_says_widgets_are_border_box(self):
+        for value in ("content-box", "initial", "unset", "inherit"):
+            _, diags = css_to_ada.parse_css_with_diagnostics(
+                f".a {{ box-sizing: {value}; }}")
+            self.assertEqual(len(diags), 1, value)
+            self.assertIn("a widget's box is its border box", diags[0].message, value)
+            self.assertIn("border-box alone", diags[0].message, value)
+
+    def test_strict_takes_border_box_and_generates_the_same(self):
+        with_it = "\n".join(w for w, _ in self.SILENT)
+        without = "\n".join(w for _, w in self.SILENT)
+        tools_dir = os.path.dirname(os.path.abspath(__file__))
+        script = os.path.join(tools_dir, "css_to_ada.py")
+        out = {}
+        with tempfile.TemporaryDirectory() as td:
+            for name, css in (("with", with_it), ("without", without)):
+                css_path = os.path.join(td, name + ".css")
+                ads_path = os.path.join(td, name + ".ads")
+                with open(css_path, "w", encoding="utf-8") as f:
+                    f.write(css)
+                proc = subprocess.run(
+                    [sys.executable, script, css_path, ads_path,
+                     "--package-name", "Tmp_Styles", "--strict"],
+                    capture_output=True, text=True)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertEqual(proc.stderr.strip(), "")
+                with open(ads_path, encoding="utf-8") as f:
+                    spec = f.read()
+                with open(ads_path[:-4] + ".adb", encoding="utf-8") as f:
+                    out[name] = (spec, f.read())
+        self.assertEqual(out["with"], out["without"])
+
+    def test_strict_fails_on_content_box(self):
+        tools_dir = os.path.dirname(os.path.abspath(__file__))
+        script = os.path.join(tools_dir, "css_to_ada.py")
+        with tempfile.TemporaryDirectory() as td:
+            css_path = os.path.join(td, "in.css")
+            ads_path = os.path.join(td, "out.ads")
+            with open(css_path, "w", encoding="utf-8") as f:
+                f.write(".a { box-sizing: content-box; color: red; }")
+            proc = subprocess.run(
+                [sys.executable, script, css_path, ads_path,
+                 "--package-name", "Tmp_Styles", "--strict"],
+                capture_output=True, text=True)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("html-view-only", proc.stderr)
+            self.assertFalse(os.path.exists(ads_path))
+
+    def test_the_ada_suite_loads_the_same_sheets(self):
+        adb = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "tests", "src", "css_parser_test.adb")
+        with open(adb, encoding="utf-8") as f:
+            source = f.read()
+        start = source.index("procedure Test_Widget_Box_Sizing is")
+        body = source[start:source.index("end Test_Widget_Box_Sizing;", start)]
+        literal = r'"((?:[^"]|"")*)"'
+        calls = re.findall(
+            rf'\b(Silent|Dropped|Check) \({literal},\s*{literal}', body)
+        ada_silent = [(w, wo) for kind, w, wo in calls if kind == "Silent"]
+        ada_dropped = [(w, wo) for kind, w, wo in calls if kind != "Silent"]
+        self.assertEqual(ada_silent, self.SILENT)
+        self.assertEqual(ada_dropped, [(w, wo) for w, wo, _ in self.DROPPED])
 
 
 class TestCliStrictMode(unittest.TestCase):

@@ -33,11 +33,15 @@ package body Adi.CSS_Parser.Testing is
    function Invalid_Value_Count return Count is
      (Count (Invalid_Declarations));
 
+   function Report_Count return Count is
+     (Count (Reports_Made));
+
    procedure Reset_Reports is
    begin
       Unsupported_Declarations := 0;
       Unsupported_Selectors := 0;
       Invalid_Declarations := 0;
+      Reports_Made := 0;
    end Reset_Reports;
 
    function Selector_Count (Sheet : Stylesheet) return Natural is

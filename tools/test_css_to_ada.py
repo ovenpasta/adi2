@@ -2794,6 +2794,39 @@ class TestRootImportance(unittest.TestCase):
         self.assertEqual(calls, [(w, p) for w, p, _ in self.CASES])
 
 
+class TestEmptyNestedRules(unittest.TestCase):
+    """A nested rule with no declarations, or none left, is an empty
+    rule, its parent too, as unnested: against Test_Empty_Nested_Rules
+    in tests/src/css_parser_test.adb, which loads the same sheets."""
+
+    CASES = [
+        (".a { &:hover { } }", ".a { } .a:hover { }", []),
+        (".a { &:hover { box-sizing: border-box; } }", ".a { } .a:hover { }", []),
+        (".a { &:hover { float: left; } }", ".a { } .a:hover { }", ["html-view-only"]),
+        (".a { &::label { color: blue; } }", ".a { } .a::label { color: blue; }", []),
+    ]
+
+    generate = staticmethod(TestLastRuleWhole.generate)
+
+    def test_empty_nested_rules_generate_as_flat(self):
+        for nested, flat, want in self.CASES:
+            ada, codes = self.generate(nested)
+            self.assertEqual(codes, want, nested)
+            self.assertEqual(ada, self.generate(flat)[0], nested)
+
+    def test_the_ada_suite_loads_the_same_sheets(self):
+        adb = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "tests", "src", "css_parser_test.adb")
+        with open(adb, encoding="utf-8") as f:
+            source = f.read()
+        start = source.index("procedure Test_Empty_Nested_Rules is")
+        body = source[start:source.index("end Test_Empty_Nested_Rules;", start)]
+        literal = r'"((?:[^"]|"")*)"'
+        calls = re.findall(rf'\bAs_Flat \({literal},\s*{literal}', body)
+        self.assertEqual(calls, [(n, f) for n, f, _ in self.CASES])
+
+
 class TestCliStrictMode(unittest.TestCase):
     def _run(self, css: str, *extra_args: str):
         tools_dir = os.path.dirname(os.path.abspath(__file__))

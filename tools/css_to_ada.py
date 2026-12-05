@@ -3110,13 +3110,17 @@ def flatten_nesting(css: str, diagnostics: list) -> str:
 
     def flatten_rule(first: int, open_: int, close: int) -> None:
         stack = [{"sel": css[first:open_].strip(), "decls": [], "last": close - 1,
-                  "close": close, "free": True}]
+                  "close": close, "free": True, "wrote": False}]
         i = open_ + 1
 
         def flush(f):
+            #  A rule with no declarations is still written, once, with
+            #  an empty block: unnested, it would name its selector.
             text = "".join(f["decls"])
-            if text.strip(" \t\n\r;") and (f["free"] or charge(len(f["sel"]))):
+            if ((text.strip(" \t\n\r;") or not f["wrote"])
+                    and (f["free"] or charge(len(f["sel"])))):
                 f["free"] = False
+                f["wrote"] = True
                 out.append(f"{f['sel']} {{{text}}}\n")
             f["decls"] = []
 
@@ -3168,6 +3172,7 @@ def flatten_nesting(css: str, diagnostics: list) -> str:
                         flush(f)
                         i = stop + 1
                         stack.append({"sel": selector, "decls": [], "free": False,
+                                      "wrote": False,
                                       "last": inner_close - 1, "close": inner_close})
 
     while pos < n:

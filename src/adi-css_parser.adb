@@ -7246,6 +7246,8 @@ package body Adi.CSS_Parser is
       --  Its selector written as the sheet wrote it, once, costing
       --  nothing: the outermost rule's first rule.
       Free     : Boolean := False;
+      --  Whether a rule of its own has been written for it.
+      Wrote    : Boolean := False;
    end record;
 
    package Nesting_Frame_Vectors is new Ada.Containers.Vectors
@@ -7292,7 +7294,9 @@ package body Adi.CSS_Parser is
          return False;
       end Charge;
 
-      --  The frame's declarations so far, as a rule of its own.
+      --  The frame's declarations so far, as a rule of its own. In a
+      --  widget sheet a rule with none is still written, once, with an
+      --  empty block: unnested, it would name its selector all the same.
       procedure Flush (F : in out Nesting_Frame) is
          Has_Decls : Boolean := False;
       begin
@@ -7302,8 +7306,11 @@ package body Adi.CSS_Parser is
                exit;
             end if;
          end loop;
-         if Has_Decls and then (F.Free or else Charge (Length (F.Selector))) then
+         if (Has_Decls or else (not Document and then not F.Wrote))
+           and then (F.Free or else Charge (Length (F.Selector)))
+         then
             F.Free := False;
+            F.Wrote := True;
             Append (Result, F.Selector);
             Append (Result, " {");
             Append (Result, F.Decls);
@@ -7323,7 +7330,8 @@ package body Adi.CSS_Parser is
                            Decls    => Null_Unbounded_String,
                            Last     => Close - 1,
                            Close    => Close,
-                           Free     => True));
+                           Free     => True,
+                           Wrote    => False));
          while not Stack.Is_Empty loop
             declare
                --  A copy, written back before the stack changes.
@@ -7400,7 +7408,8 @@ package body Adi.CSS_Parser is
                                                 Decls    => Null_Unbounded_String,
                                                 Last     => Inner_Close - 1,
                                                 Close    => Inner_Close,
-                                                Free     => False));
+                                                Free     => False,
+                                                Wrote    => False));
                            end if;
                         end;
                      end if;

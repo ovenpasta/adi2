@@ -51,7 +51,8 @@ rule's selectors in turn:
 
 is `.button`, `.button:hover`, `.button::label` and `.button` again, in
 that order: declarations after a nested rule come after it. Both
-pipelines write each nested rule as a rule of its own. A widget
+pipelines write each nested rule as a rule of its own; one with no
+declarations, or none left, is an empty rule, as unnested. A widget
 selector has no combinators, so a nested selector without `&` (`.x`,
 `> .x`) is reported and dropped, as is a type selector's `&` anywhere
 but first (`.y&` in `label`), and an at-rule nested in a rule. Each

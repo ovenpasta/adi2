@@ -4535,6 +4535,26 @@ procedure Css_Parser_Test is
       As_Flat (".a { color: red; } @import ""x.css"";", ".a { color: red; }", Reports => 1);
    end Test_Last_Rule_Whole;
 
+   --  A nested rule with no declarations, or none left once a widget
+   --  sheet drops or takes them silently, is an empty rule, its parent
+   --  too, as unnested. tools/test_css_to_ada.py drives the same sheets
+   --  through the generator.
+   procedure Test_Empty_Nested_Rules is
+      procedure As_Flat (Nested, Flat : String;
+                         Reports : Adi.CSS_Parser.Testing.Count := 0;
+                         Invalid : Adi.CSS_Parser.Testing.Count := 0) is
+      begin
+         Loads_As (Nested, Flat, Adi.CSS_Parser.Class_Selector, "a", Reports, Invalid);
+      end As_Flat;
+   begin
+      Put_Line ("Test: empty nested rules");
+      As_Flat (".a { &:hover { } }", ".a { } .a:hover { }");
+      As_Flat (".a { &:hover { box-sizing: border-box; } }", ".a { } .a:hover { }");
+      As_Flat (".a { &:hover { float: left; } }", ".a { } .a:hover { }",
+               Reports => 1, Invalid => 1);
+      As_Flat (".a { &::label { color: blue; } }", ".a { } .a::label { color: blue; }");
+   end Test_Empty_Nested_Rules;
+
    --  :root's declarations take !important as a rule's do in a widget
    --  sheet: the importance reported, the value applied. A sheet's root
    --  metadata, its font size included, is the same without it.
@@ -5313,6 +5333,7 @@ begin
    Test_Grid_Areas;
    Test_Widget_Box_Sizing;
    Test_Last_Rule_Whole;
+   Test_Empty_Nested_Rules;
    Test_Root_Importance;
    Test_Font_Family_Grammar;
    Test_CSS_Wide_Keywords;

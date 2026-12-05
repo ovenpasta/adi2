@@ -6707,7 +6707,12 @@ package body Adi.CSS_Parser is
          declare
             Open : constant Natural := Fix.Index (CSS, "{", From => I);
          begin
-            exit when Open = 0;
+            --  What follows the last block, kept: the rest of a rule a
+            --  nested block left open, or a statement.
+            if Open = 0 then
+               Append (Result, CSS (I .. CSS'Last));
+               exit;
+            end if;
             declare
                Close : constant Natural := Fix.Index (CSS, "}", From => Open + 1);
             begin

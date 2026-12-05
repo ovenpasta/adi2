@@ -4398,6 +4398,36 @@ procedure Css_Parser_Test is
       end;
    end Test_Grid_Areas;
 
+   --  With_It and Without load alike at Kind Name, as widget sheets;
+   --  loading With_It made Reports reports, Invalid of them invalid
+   --  values.
+   procedure Loads_As
+     (With_It, Without : String;
+      Kind             : Adi.CSS_Parser.Selector_Kind;
+      Name             : String;
+      Reports, Invalid : Adi.CSS_Parser.Testing.Count)
+   is
+      use type Adi.CSS_Parser.Testing.Count;
+      use type Adi.CSS_Parser.Stylesheet_Metadata;
+      use Adi.CSS_Parser;
+      A, B       : Stylesheet;
+      OK_A, OK_B : Boolean;
+      Made, Bad  : Adi.CSS_Parser.Testing.Count;
+   begin
+      Adi.CSS_Parser.Testing.Reset_Reports;
+      Load_String (A, With_It, OK_A);
+      Made := Adi.CSS_Parser.Testing.Report_Count;
+      Bad := Adi.CSS_Parser.Testing.Invalid_Value_Count;
+      Load_String (B, Without, OK_B);
+      Test_Support.Assert
+        (OK_A and then OK_B and then Made = Reports and then Bad = Invalid
+         and then Has (A, Kind, Name) = Has (B, Kind, Name)
+         and then Styles_For (A, Kind, Name) = Styles_For (B, Kind, Name)
+         and then Get_Metadata (A) = Get_Metadata (B),
+         With_It & " loads as " & Without & " with" & Made'Image & " reports,"
+         & Bad'Image & " invalid");
+   end Loads_As;
+
    --  box-sizing in a widget sheet. A widget's box is its border box:
    --  border-box, in every form the sheet can write it, is taken without
    --  a report and sets nothing, so the sheet answers as it does without
@@ -4406,35 +4436,13 @@ procedure Css_Parser_Test is
    --  tools/test_css_to_ada.py drives the same sheets through the
    --  generator.
    procedure Test_Widget_Box_Sizing is
-      use type Adi.CSS_Parser.Testing.Count;
-      use type Adi.CSS_Parser.Stylesheet_Metadata;
       use Adi.CSS_Parser;
 
-      --  With_It and Without load alike at Kind Name; loading With_It
-      --  made Reports reports, Invalid of them invalid values.
       procedure Check
         (With_It, Without : String;
          Kind             : Selector_Kind;
          Name             : String;
-         Reports, Invalid : Adi.CSS_Parser.Testing.Count)
-      is
-         A, B     : Stylesheet;
-         OK_A, OK_B : Boolean;
-         Made, Bad : Adi.CSS_Parser.Testing.Count;
-      begin
-         Adi.CSS_Parser.Testing.Reset_Reports;
-         Load_String (A, With_It, OK_A);
-         Made := Adi.CSS_Parser.Testing.Report_Count;
-         Bad := Adi.CSS_Parser.Testing.Invalid_Value_Count;
-         Load_String (B, Without, OK_B);
-         Test_Support.Assert
-           (OK_A and then OK_B and then Made = Reports and then Bad = Invalid
-            and then Has (A, Kind, Name) = Has (B, Kind, Name)
-            and then Styles_For (A, Kind, Name) = Styles_For (B, Kind, Name)
-            and then Get_Metadata (A) = Get_Metadata (B),
-            With_It & " loads as " & Without & " with" & Made'Image & " reports,"
-            & Bad'Image & " invalid");
-      end Check;
+         Reports, Invalid : Adi.CSS_Parser.Testing.Count) renames Loads_As;
 
       procedure Silent (With_It, Without : String;
                         Kind : Selector_Kind := Class_Selector; Name : String := "a") is
@@ -4466,8 +4474,8 @@ procedure Css_Parser_Test is
       Silent (".a::label:hover { color: red; box-sizing: border-box !important; }",
               ".a::label:hover { color: red; }");
       Silent (".a, #i { box-sizing: border-box; color: red; }", ".a, #i { color: red; }");
-      Silent (".a { color: red; &:hover { box-sizing: border-box; color: blue; } } .z { }",
-              ".a { color: red; &:hover { color: blue; } } .z { }");
+      Silent (".a { color: red; &:hover { box-sizing: border-box; color: blue; } }",
+              ".a { color: red; &:hover { color: blue; } }");
       Silent (":root { --b: border-box; } .a { box-sizing: var(--b); color: red; }",
               ":root { --b: border-box; } .a { color: red; }");
       Silent (":root { box-sizing: border-box; font-size: 20px; } .a { color: red; }",
@@ -4486,8 +4494,8 @@ procedure Css_Parser_Test is
       Dropped (".a { color: red; box-sizing: initial; }", ".a { color: red; }");
       Dropped (".a { color: red; box-sizing: unset; }", ".a { color: red; }");
       Dropped (".a { color: red; box-sizing: inherit; }", ".a { color: red; }");
-      Dropped (".a { color: red; &:hover { box-sizing: content-box; color: blue; } } .z { }",
-               ".a { color: red; &:hover { color: blue; } } .z { }");
+      Dropped (".a { color: red; &:hover { box-sizing: content-box; color: blue; } }",
+               ".a { color: red; &:hover { color: blue; } }");
       Dropped (":root { box-sizing: content-box; } .a { color: red; }",
                ":root { float: left; } .a { color: red; }");
 
@@ -4505,6 +4513,27 @@ procedure Css_Parser_Test is
         (Accepts ("box-sizing", "border-box") and then Accepts ("box-sizing", "content-box"),
          "@supports takes either box-sizing in a document");
    end Test_Widget_Box_Sizing;
+
+   --  A widget sheet's last rule loads whole: a rule nested in it, the
+   --  declarations after that rule, and a statement after the last rule
+   --  are kept, as in the same rules unnested. tools/test_css_to_ada.py
+   --  drives the same sheets through the generator.
+   procedure Test_Last_Rule_Whole is
+      procedure As_Flat (Nested, Flat : String;
+                         Reports : Adi.CSS_Parser.Testing.Count := 0) is
+      begin
+         Loads_As (Nested, Flat, Adi.CSS_Parser.Class_Selector, "a", Reports, 0);
+      end As_Flat;
+   begin
+      Put_Line ("Test: a widget sheet's last rule loads whole");
+      As_Flat (".a { color: red; &:hover { color: blue; } }",
+               ".a { color: red; } .a:hover { color: blue; }");
+      As_Flat (".a { &:hover { color: blue; } color: red; }",
+               ".a:hover { color: blue; } .a { color: red; }");
+      As_Flat (":root { --c: red; } .a { color: var(--c); &:hover { color: blue; } }",
+               ":root { --c: red; } .a { color: var(--c); } .a:hover { color: blue; }");
+      As_Flat (".a { color: red; } @import ""x.css"";", ".a { color: red; }", Reports => 1);
+   end Test_Last_Rule_Whole;
 
    procedure Test_Grid_Template_Track_Grammar is
       use type Adi.CSS_Parser.Testing.Count;
@@ -5256,6 +5285,7 @@ begin
    Test_Grid_Template_Track_Grammar;
    Test_Grid_Areas;
    Test_Widget_Box_Sizing;
+   Test_Last_Rule_Whole;
    Test_Font_Family_Grammar;
    Test_CSS_Wide_Keywords;
    Test_Var_Resolution;

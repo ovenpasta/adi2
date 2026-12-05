@@ -2573,8 +2573,8 @@ class TestWidgetBoxSizing(unittest.TestCase):
         (".a::label:hover { color: red; box-sizing: border-box !important; }",
          ".a::label:hover { color: red; }"),
         (".a, #i { box-sizing: border-box; color: red; }", ".a, #i { color: red; }"),
-        (".a { color: red; &:hover { box-sizing: border-box; color: blue; } } .z { }",
-         ".a { color: red; &:hover { color: blue; } } .z { }"),
+        (".a { color: red; &:hover { box-sizing: border-box; color: blue; } }",
+         ".a { color: red; &:hover { color: blue; } }"),
         (":root { --b: border-box; } .a { box-sizing: var(--b); color: red; }",
          ":root { --b: border-box; } .a { color: red; }"),
         (":root { box-sizing: border-box; font-size: 20px; } .a { color: red; }",
@@ -2595,8 +2595,8 @@ class TestWidgetBoxSizing(unittest.TestCase):
         (".a { color: red; box-sizing: initial; }", ".a { color: red; }", [REFUSED]),
         (".a { color: red; box-sizing: unset; }", ".a { color: red; }", [REFUSED]),
         (".a { color: red; box-sizing: inherit; }", ".a { color: red; }", [REFUSED]),
-        (".a { color: red; &:hover { box-sizing: content-box; color: blue; } } .z { }",
-         ".a { color: red; &:hover { color: blue; } } .z { }", [REFUSED]),
+        (".a { color: red; &:hover { box-sizing: content-box; color: blue; } }",
+         ".a { color: red; &:hover { color: blue; } }", [REFUSED]),
         (":root { box-sizing: content-box; } .a { color: red; }",
          ":root { float: left; } .a { color: red; }", [REFUSED]),
         (".a { color: red; box-sizing: padding-box; }", ".a { color: red; }", [INVALID]),
@@ -2694,6 +2694,51 @@ class TestWidgetBoxSizing(unittest.TestCase):
         ada_dropped = [(w, wo) for kind, w, wo in calls if kind != "Silent"]
         self.assertEqual(ada_silent, self.SILENT)
         self.assertEqual(ada_dropped, [(w, wo) for w, wo, _ in self.DROPPED])
+
+
+class TestLastRuleWhole(unittest.TestCase):
+    """A widget sheet's last rule generates whole, as the same rules
+    unnested: against Test_Last_Rule_Whole in
+    tests/src/css_parser_test.adb, which loads the same sheets."""
+
+    #  (nested, flat, diagnostics of the nested sheet)
+    CASES = [
+        (".a { color: red; &:hover { color: blue; } }",
+         ".a { color: red; } .a:hover { color: blue; }", []),
+        (".a { &:hover { color: blue; } color: red; }",
+         ".a:hover { color: blue; } .a { color: red; }", []),
+        (":root { --c: red; } .a { color: var(--c); &:hover { color: blue; } }",
+         ":root { --c: red; } .a { color: var(--c); } .a:hover { color: blue; }", []),
+        ('.a { color: red; } @import "x.css";', ".a { color: red; }",
+         ["unsupported-at-rule"]),
+    ]
+
+    @staticmethod
+    def generate(css: str):
+        stylesheet, diags = css_to_ada.parse_stylesheet_with_diagnostics(css)
+        ada = css_to_ada.generate_ada_package(
+            stylesheet, group_rules_by_widget(stylesheet.rules), "Tmp_Styles")
+        return ada, [d.code for d in diags]
+
+    def test_the_last_rule_generates_whole(self):
+        for nested, flat, want in self.CASES:
+            ada, codes = self.generate(nested)
+            self.assertEqual(codes, want, nested)
+            self.assertEqual(ada, self.generate(flat)[0], nested)
+
+    def test_the_ada_suite_loads_the_same_sheets(self):
+        adb = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "tests", "src", "css_parser_test.adb")
+        with open(adb, encoding="utf-8") as f:
+            source = f.read()
+        start = source.index("procedure Test_Last_Rule_Whole is")
+        body = source[start:source.index("end Test_Last_Rule_Whole;", start)]
+        literal = r'"((?:[^"]|"")*)"'
+        calls = re.findall(rf'\bAs_Flat \({literal},\s*{literal}', body)
+        self.assertEqual(
+            [(n.replace('""', '"'), f.replace('""', '"')) for n, f in calls],
+            [(n, f) for n, f, _ in self.CASES])
 
 
 class TestCliStrictMode(unittest.TestCase):

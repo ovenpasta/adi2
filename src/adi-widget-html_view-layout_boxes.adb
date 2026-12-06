@@ -402,88 +402,117 @@ package body Adi.Widget.Html_View.Layout_Boxes is
       end if;
    end Place_In_Width;
 
-   procedure Resolve_Image_Run_Size
-     (C     : Layout_Context;
-      Style : Resolved_Style;
-      W     : in out Pixel_Type;
-      H     : in out Pixel_Type;
-      Sized : out Boolean)
+   procedure Size_Replaced
+     (C       : Layout_Context;
+      Style   : Resolved_Style;
+      Nat     : Natural_Size;
+      Of_W    : Pixel_Type;
+      Of_H    : Pixel_Type;
+      Insets  : Edge_Pixels;
+      W, H    : out Pixel_Type;
+      Fill        : Pixel_Type := -1.0;
+      Fixed_W     : Pixel_Type := -1.0;
+      Min_Content : Boolean := False)
    is
-      Self : Html_View renames C.View.all;
-      Root_Font_Px : Pixel_Type renames C.Root_Font_Px;
-      Content : Rectangle renames C.Content;
-      Flow : Flow_State renames C.Flow;
+      Self    : Html_View renames C.View.all;
       None    : constant Pixel_Type := Pixel_Type'Last;
-      Font_Px : constant Pixel_Type := Local_Font_Size_Px (C, Style);
-      CB_W    : constant Pixel_Type := Block_Width (C);
-      --  A percentage height is of a definite containing block height,
-      --  else a height is auto, a minimum 0 and a maximum none (CSS 2.1
-      --  10.5, 10.7).
-      CB_H    : constant Pixel_Type := C.Block_Def_H;
-      --  It has a natural ratio when it has both natural sizes.
-      Nat_W   : constant Pixel_Type := W;
-      Nat_H   : constant Pixel_Type := H;
-      Ratio   : constant Boolean := Nat_W > 0.0 and then Nat_H > 0.0;
+      Scale   : constant Pixel_Type := Pixel_Type'Max (0.01, Self.Content_Scale);
+      In_W    : constant Pixel_Type := Across (Insets);
+      In_H    : constant Pixel_Type := Down (Insets);
+      Measured : constant Boolean := Of_W < 0.0;
 
-      --  Measured for a content width, a percentage of the width it is
-      --  measured for is cyclic; a minimum resolves it against zero (CSS
-      --  Sizing 3 5.2.1).
-      Intrinsic : constant Boolean := Flow.Sizing /= Normal_Sizing;
-
-      function Across
-        (S : Size_Value; Default : Pixel_Type; Of_W : Pixel_Type := CB_W) return Pixel_Type
+      --  A declared size as a content size; None for auto or a
+      --  percentage of nothing.
+      function Content
+        (S : Size_Value; Of_Size, Insets_Sum : Pixel_Type) return Pixel_Type
       is
-        (if S.Kind /= Fixed then Default
-         else Pixel_Type'Max
-                (0.0, Local_Length_To_Px (C, S.Size, Container_Size => Of_W, Font_Size => Font_Px)));
-      function Down (S : Size_Value; Default : Pixel_Type) return Pixel_Type is
-        (if S.Kind /= Fixed or else (Adi.CSS_Calc.Has_Percent (S.Size) and then CB_H < 0.0)
-         then Default
-         else Pixel_Type'Max
-                (0.0, Local_Length_To_Px (C, S.Size, Container_Size => CB_H, Font_Size => Font_Px)));
+         P : constant Pixel_Type := Box_Px (C, S, Of_Size, Style, Insets_Sum);
+      begin
+         return (if P = None then None else Pixel_Type'Max (0.0, P - Insets_Sum));
+      end Content;
 
-      Target_W : constant Pixel_Type := Across (Style.Width, 0.0);
-      Target_H : constant Pixel_Type := Down (Style.Height, 0.0);
-      Min_W    : constant Pixel_Type :=
-        Across (Style.Min_Width, 0.0, (if Intrinsic then 0.0 else CB_W));
-      Max_W    : constant Pixel_Type := Pixel_Type'Max (Min_W, Across (Style.Max_Width, None));
-      Min_H    : constant Pixel_Type := Down (Style.Min_Height, 0.0);
-      Max_H    : constant Pixel_Type := Pixel_Type'Max (Min_H, Down (Style.Max_Height, None));
+      Decl_W : constant Pixel_Type := Content (Style.Width, Of_W, In_W);
+      Decl_H : constant Pixel_Type := Content (Style.Height, Of_H, In_H);
+      Min_W  : constant Pixel_Type :=
+        (if Content (Style.Min_Width, Of_W, In_W) = None then 0.0
+         else Content (Style.Min_Width, Of_W, In_W));
+      Max_W  : constant Pixel_Type := Pixel_Type'Max (Min_W, Content (Style.Max_Width, Of_W, In_W));
+      Min_H  : constant Pixel_Type :=
+        (if Content (Style.Min_Height, Of_H, In_H) = None then 0.0
+         else Content (Style.Min_Height, Of_H, In_H));
+      Max_H  : constant Pixel_Type := Pixel_Type'Max (Min_H, Content (Style.Max_Height, Of_H, In_H));
+
+      Ratio  : constant Pixel_Type := Nat.Ratio;
+      --  The natural size, a missing side from the other by the ratio.
+      Nat_W  : constant Pixel_Type :=
+        (if Nat.W > 0.0 then Nat.W elsif Nat.H > 0.0 and then Ratio > 0.0 then Nat.H * Ratio
+         else 0.0);
+      Nat_H  : constant Pixel_Type :=
+        (if Nat.H > 0.0 then Nat.H elsif Nat.W > 0.0 and then Ratio > 0.0 then Nat.W / Ratio
+         else 0.0);
 
       function Clamp_W (V : Pixel_Type) return Pixel_Type is
         (Pixel_Type'Max (Min_W, Pixel_Type'Min (V, Max_W)));
       function Clamp_H (V : Pixel_Type) return Pixel_Type is
         (Pixel_Type'Max (Min_H, Pixel_Type'Min (V, Max_H)));
-   begin
-      if H <= 0.0 then
-         H := Pixel_Type'Max
-           (1.0,
-            Measure_Line_Height
-              (Style,
-               Self.Content_Scale,
-               Root_Font_Px,
-               Content.Width,
-               Content.Height));
-      end if;
 
-      Sized := Nat_W > 0.0 or else Style.Width.Kind = Fixed;
+      --  The height of a width V: from the ratio, else natural, else
+      --  the default object height.
+      function Height_Of (V : Pixel_Type) return Pixel_Type is
+        (if Ratio > 0.0 then V / Ratio
+         elsif Nat_H > 0.0 then Nat_H
+         else Default_Object_H * Scale);
+   begin
+      if Fixed_W >= 0.0 then
+         W := Fixed_W;
+         H := Clamp_H ((if Decl_H /= None then Decl_H else Height_Of (W)));
+         return;
+      end if;
 
       --  A declared size stands within its limits, and an automatic one
       --  follows it by the ratio (CSS 2.1 10.3.2, 10.6.2, 10.4, 10.7).
-      if Target_W > 0.0 and then Target_H > 0.0 then
-         W := Clamp_W (Target_W);
-         H := Clamp_H (Target_H);
-      elsif Target_W > 0.0 then
-         W := Clamp_W (Target_W);
-         H := Clamp_H ((if Ratio then W * Nat_H / Nat_W else H));
-      elsif Target_H > 0.0 then
-         H := Clamp_H (Target_H);
-         W := Clamp_W ((if Ratio then H * Nat_W / Nat_H else W));
-      elsif not Ratio then
-         W := Clamp_W (W);
-         H := Clamp_H (H);
-      --  Both automatic: the limits' table, keeping the ratio where it
-      --  can (CSS 2.1 10.4, "Minimum and maximum widths").
+      if Decl_W /= None and then Decl_H /= None then
+         W := Clamp_W (Decl_W);
+         H := Clamp_H (Decl_H);
+      elsif Decl_W /= None then
+         W := Clamp_W (Decl_W);
+         H := Clamp_H (Height_Of (W));
+      elsif Decl_H /= None then
+         H := Clamp_H (Decl_H);
+         W := Clamp_W
+           ((if Ratio > 0.0 then H * Ratio
+             elsif Nat_W > 0.0 then Nat_W
+             else Default_Object_W * Scale));
+      elsif Ratio <= 0.0 then
+         --  No ratio: a missing side is the default object's, and the
+         --  limits apply apart.
+         W := Clamp_W ((if Nat_W > 0.0 then Nat_W else Default_Object_W * Scale));
+         H := Clamp_H ((if Nat_H > 0.0 then Nat_H else Default_Object_H * Scale));
+      else
+         --  A ratio without a natural size is as wide as the room a
+         --  block has (CSS 2.1 10.3.2), else the default object.
+         W := (if Nat_W > 0.0 then Nat_W
+               elsif Fill >= 0.0 then Fill
+               else Default_Object_W * Scale);
+         H := (if Nat.W > 0.0 and then Nat.H > 0.0 then Nat.H else W / Ratio);
+         --  No room: the limits, the ratio kept where they let it.
+         if W <= 0.0 then
+            W := Clamp_W (0.0);
+            H := W / Ratio;
+            if H < Min_H then
+               H := Min_H;
+               W := Clamp_W (H * Ratio);
+            end if;
+            H := Clamp_H (H);
+         end if;
+      end if;
+
+      --  Both automatic with a ratio: the limits' table, keeping the
+      --  ratio where it can (CSS 2.1 10.4).
+      if Decl_W /= None or else Decl_H /= None or else Ratio <= 0.0
+        or else W <= 0.0 or else H <= 0.0
+      then
+         null;
       elsif W > Max_W and then H > Max_H then
          if Max_W / W <= Max_H / H then
             H := Pixel_Type'Max (Min_H, Max_W * H / W);
@@ -523,27 +552,56 @@ package body Adi.Widget.Html_View.Layout_Boxes is
       --  An image sized by a percentage width or max-width is
       --  compressible: its min-content contribution resolves them against
       --  zero, leaving its min-width (CSS Sizing 3 5.2.1, 5.2.2).
-      if Flow.Sizing = Min_Content_Sizing then
+      if Measured and then Min_Content then
          declare
             Pct_W   : constant Boolean :=
               Style.Width.Kind = Fixed and then Adi.CSS_Calc.Has_Percent (Style.Width.Size);
             Pct_Max : constant Boolean :=
               Style.Max_Width.Kind = Fixed
               and then Adi.CSS_Calc.Has_Percent (Style.Max_Width.Size);
+            Font_Px : constant Pixel_Type :=
+              (if Pct_W or else Pct_Max then Local_Font_Size_Px (C, Style) else 0.0);
+            --  S against a width of zero, as a content width.
+            function At_Zero (S : Size_Value) return Pixel_Type is
+              (Pixel_Type'Max
+                 (0.0,
+                  Box_Size (Style, Pixel_Type'Max (0.0, Local_Length_To_Px (C, S.Size, 0.0, Font_Px)),
+                            In_W)
+                  - In_W));
          begin
             if Pct_W or else Pct_Max then
                W := Pixel_Type'Max
                  (Min_W,
                   Pixel_Type'Min
-                    ((if Pct_W then Across (Style.Width, 0.0, Of_W => 0.0) else W),
-                     (if Pct_Max then Across (Style.Max_Width, None, Of_W => 0.0) else Max_W)));
+                    ((if Pct_W then At_Zero (Style.Width) else W),
+                     (if Pct_Max then At_Zero (Style.Max_Width) else W)));
             end if;
          end;
       end if;
 
       W := Pixel_Type'Max (0.0, W);
       H := Pixel_Type'Max (0.0, H);
-   end Resolve_Image_Run_Size;
+   end Size_Replaced;
+
+   procedure Size_Replaced_Box
+     (C          : Layout_Context;
+      Style      : Resolved_Style;
+      Nat        : Natural_Size;
+      Of_W, Of_H : Pixel_Type;
+      Insets     : Edge_Pixels;
+      Room       : Pixel_Type;
+      W, H       : out Pixel_Type;
+      Min_Content : Boolean := False)
+   is
+      CW, CH : Pixel_Type;
+   begin
+      Size_Replaced
+        (C, Style, Nat, Of_W, Of_H, Insets, CW, CH,
+         Fill => (if Of_W < 0.0 then 0.0 else Pixel_Type'Max (0.0, Room - Across (Insets))),
+         Min_Content => Min_Content);
+      W := CW + Across (Insets);
+      H := CH + Down (Insets);
+   end Size_Replaced_Box;
 
    function Element_Style
      (C       : Layout_Context;

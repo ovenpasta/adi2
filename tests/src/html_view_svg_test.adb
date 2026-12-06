@@ -565,7 +565,8 @@ procedure Html_View_Svg_Test is
       Assert (Colored ("p"), ":has() sees svg content");
       Assert (Colored ("d"), "type names match in any case");
       Assert (Colored ("i"), "HTML siblings of the svg are as before");
-      Lay_Out ("<style>svg:empty { width: 5px; }</style>"
+      --  min-width: an outer svg's width attribute is its width (SVG 2 8.2).
+      Lay_Out ("<style>svg:empty { min-width: 5px; }</style>"
                & "<svg id='full' width='10' height='10'><rect/></svg><svg id='empty' width='10' height='10'></svg>");
       declare
          Found_F, Found_E : Boolean;
@@ -573,7 +574,7 @@ procedure Html_View_Svg_Test is
          Empty : constant Style_Rules := Rules ("empty", Found_E);
       begin
          Assert (Found_F and then Found_E, "both svgs have a cascade");
-         Assert (not Opt_Size.Is_Set (Full.Width) and then Opt_Size.Is_Set (Empty.Width),
+         Assert (not Opt_Size.Is_Set (Full.Min_Width) and then Opt_Size.Is_Set (Empty.Min_Width),
                  ":empty holds only for an svg without content");
       end;
    end Test_Selectors;

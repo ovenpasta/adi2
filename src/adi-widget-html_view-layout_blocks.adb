@@ -9,7 +9,6 @@ with Adi.HTML_Floats;
 with Adi.Image;
 with Adi.Layout_Util;       use Adi.Layout_Util;
 with Adi.Widget.Html_View.Cascade;     use Adi.Widget.Html_View.Cascade;
-with Adi.Widget.Html_View.Images;      use Adi.Widget.Html_View.Images;
 with Adi.Widget.Html_View.Layout_Boxes;   use Adi.Widget.Html_View.Layout_Boxes;
 with Adi.Widget.Html_View.Metrics;     use Adi.Widget.Html_View.Metrics;
 with Adi.Widget.Html_View.Parser;      use Adi.Widget.Html_View.Parser;
@@ -20,31 +19,11 @@ with Adi.Widget.Html_View.Layout_Grid; use Adi.Widget.Html_View.Layout_Grid;
 with Adi.Widget.Html_View.Layout_Items; use Adi.Widget.Html_View.Layout_Items;
 with Adi.Widget.Html_View.Layout_Positioned; use Adi.Widget.Html_View.Layout_Positioned;
 with Adi.Widget.Html_View.Layout_Table; use Adi.Widget.Html_View.Layout_Table;
-with Adi.Widget.Html_View.SVG;
+with Adi.Widget.Html_View.Replaced; use Adi.Widget.Html_View.Replaced;
 
 with Adi.Build_Profile;
 
 package body Adi.Widget.Html_View.Layout_Blocks is
-
-   --  The image inline svg Node, styled Style, is drawn as, its lengths
-   --  of the layout's in CSS px.
-   function Inline_SVG_Of
-     (C     : Layout_Context;
-      Node  : Positive;
-      Style : Resolved_Style) return Adi.Image.Image_Handle
-   with No_Inline
-   is
-      Self   : Html_View renames C.View.all;
-      One_Px : constant Pixel_Type :=
-        Pixel_Type'Max (0.01, Html_Length_To_Px (Px (1.0), Self.Content_Scale));
-   begin
-      return Adi.Widget.Html_View.SVG.Inline_SVG_Image
-        (Self, Node, Style,
-         (Font_Px      => Float (Local_Font_Size_Px (C, Style) / One_Px),
-          Root_Font_Px => Float (C.Root_Font_Px / One_Px),
-          View_W       => Float (C.Content.Width / One_Px),
-          View_H       => Float (C.Content.Height / One_Px)));
-   end Inline_SVG_Of;
 
    --  Drops the last item, a kept item nothing filled. A range opened
    --  after it starts where the next item now goes.
@@ -125,6 +104,28 @@ package body Adi.Widget.Html_View.Layout_Blocks is
    procedure End_Element (C : in out Layout_Context; E : in out Element_State)
      with No_Inline;
 
+   --  An img or svg: what it is laid out as, in E.Replaced, and E.Style
+   --  as it is laid out with (Replaced.Classify).
+   procedure Classify_Element
+     (C           : in out Layout_Context;
+      E           : in out Element_State;
+      Node_Index  : Positive;
+      As_Item     : Boolean)
+     with No_Inline;
+
+   --  A replaced img or svg (E.Replaced.Mode = Picture), sized once by
+   --  Size_Replaced: on a line, as a block-level box, or, in an item's
+   --  flow, filling the border box its container gave it.
+   procedure Lay_Out_Replaced
+     (C : in out Layout_Context; E : in out Element_State; Node_Index : Positive; As_Item : Boolean)
+     with No_Inline;
+
+   --  A fallback box's content (E.Replaced.Content): its alt text, or
+   --  nothing.
+   procedure Lay_Out_Fallback
+     (C : in out Layout_Context; E : in out Element_State; Node_Index : Positive)
+     with No_Inline;
+
    function Is_Element (C : Layout_Context; Node_Index : Positive) return Boolean
      with No_Inline;
 
@@ -134,14 +135,17 @@ package body Adi.Widget.Html_View.Layout_Blocks is
    --  yet and below it otherwise; laid out there in a flow of its own.
    --  In an intrinsic measure every float is a left one, so that they
    --  add up rather than reach the measure's far edge. N is the
-   --  element's node, what its measures take as their parent.
+   --  element's node, what its measures take as their parent. A
+   --  replaced one (Replaced.Mode = Picture) is the size Size_Replaced
+   --  gives it (CSS 2.1 10.3.6, 10.6.2).
    procedure Lay_Out_Float
      (C            : in out Layout_Context;
       Element      : Positive;
       N            : Node;
       Style        : Resolved_Style;
       Parent_Style : Resolved_Style;
-      Link         : String)
+      Link         : String;
+      Replaced     : Replaced_Box)
      with No_Inline;
 
    --  The border-box size of a box laid out in a flow of its own and
@@ -151,7 +155,8 @@ package body Adi.Widget.Html_View.Layout_Blocks is
    --  widths; its height the declared one, else, when Content_H, its
    --  content's at that width, else 0; each within its limits, and a
    --  table's width no less than its content's minimum. Flow_M: the
-   --  margins its own flow places it by.
+   --  margins its own flow places it by. An img's fallback box (Replaced)
+   --  is measured by its alt text (Replaced.Fallback_Widths).
    procedure Size_Own_Box
      (C            : in out Layout_Context;
       Src          : Item_Source;
@@ -162,7 +167,8 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       CB_W         : Pixel_Type;
       Pct_Base     : Pixel_Type;
       Content_H    : Boolean;
-      W, H         : out Pixel_Type)
+      W, H         : out Pixel_Type;
+      Replaced     : Replaced_Box := (others => <>))
      with No_Inline;
 
    --  Border-box height H within Style's min-height and max-height;
@@ -843,15 +849,18 @@ package body Adi.Widget.Html_View.Layout_Blocks is
                   C.Owned.Append (Owned_Item'(Item => K, Layer => E.Layer, Background => True));
                end loop;
             end if;
+            --  A sized fallback box clips its alt text, its layout as
+            --  it was (Replaced.Classify).
             if Overflow_Clips (Style.Overflow_X)
               or else Overflow_Clips (Style.Overflow_Y)
+              or else E.Replaced.Clip
             then
                Clips.Append
                  (Clip_Entry'
                     (Panel      => Block_Item_Index,
-                     Border     => Border_Px,
-                     Clip_X     => Overflow_Clips (Style.Overflow_X),
-                     Clip_Y     => Overflow_Clips (Style.Overflow_Y),
+                     Border     => (if E.Replaced.Clip then Inset_Edges else Border_Px),
+                     Clip_X     => E.Replaced.Clip or else Overflow_Clips (Style.Overflow_X),
+                     Clip_Y     => E.Replaced.Clip or else Overflow_Clips (Style.Overflow_Y),
                      First_Item => Block_Item_Index + 1,
                      First_Link => Natural (Result.Links.Length) + 1,
                      Parent     => Open_Clip,
@@ -1332,6 +1341,12 @@ package body Adi.Widget.Html_View.Layout_Blocks is
          if Style.Direction = Dir_RTL then
             Self.Doc.Bidi_RTL_Seen := True;
          end if;
+         E.Replaced := (others => <>);
+         if (Tag = "img" or else Tag = "svg")
+           and then Style.Display not in Display_None | Display_Contents
+         then
+            Classify_Element (C, E, Node_Index, As_Item);
+         end if;
          E.Link_Href :=
            (if Tag = "a" then N.Attrs.Href_Attr else To_Unbounded_String (Active_Link));
          E.Outer_Link_Node := Link_Node;
@@ -1379,7 +1394,10 @@ package body Adi.Widget.Html_View.Layout_Blocks is
 
          --  An atomic inline lays out in a flow of its own, which its
          --  item's Begin_Element opens, its relative offset among it.
-         if not As_Item and then Is_Atomic_Inline (Tag, Display_Set, Style) then
+         if not As_Item
+           and then (Is_Atomic_Inline (Tag, Display_Set, Style)
+                     or else (E.Replaced.Mode = Fallback and then Is_Atomic_Display (Style)))
+         then
             E.Step := Step_Atomic;
             return;
          end if;
@@ -1428,70 +1446,8 @@ package body Adi.Widget.Html_View.Layout_Blocks is
          then
             null;
 
-         elsif Tag = "img" then
-            declare
-               Link_Href : constant String := To_String (E.Link_Href);
-               Src : constant String := To_String (N.Attrs.Src_Attr);
-               Alt : constant String := To_String (N.Attrs.Alt_Attr);
-               Img : constant Adi.Image.Image_Handle := Resolve_Image (Self, Src);
-               --  Laid out as a block; an item is one already.
-               Block_Level : constant Boolean := not As_Item and then Is_Block_Level (Style);
-               W   : Pixel_Type := 0.0;
-               H   : Pixel_Type := 0.0;
-               Sized : Boolean;
-            begin
-               if Adi.Image.Is_Valid (Img) then
-                  Adi.Image.Get_Size (Img, W, H);
-                  W := W * Pixel_Type'Max (0.01, Self.Content_Scale);
-                  H := H * Pixel_Type'Max (0.01, Self.Content_Scale);
-               elsif Src'Length > 0 then
-                  Note_Unloaded (C, To_Unbounded_String (Src));
-               end if;
-
-               Resolve_Image_Run_Size (C, Style, W, H, Sized);
-
-               --  An image, or a box sized for one, is replaced, though
-               --  max-width or a measured minimum leave it no width (CSS
-               --  Sizing 3 5.2.2); only an img with neither renders its
-               --  alt text (HTML 15.4.1).
-               if (Adi.Image.Is_Valid (Img) or else Sized) and then Block_Level then
-                  Add_Block_Image (C, Img, W, H, Link_Href, Style, Aligned_By (Self, Node_Index));
-               elsif Adi.Image.Is_Valid (Img) or else Sized then
-                  Add_Image_Run (C, Img, W, H, Link_Href, Style, Node_Index);
-               elsif Alt'Length > 0 then
-                  Add_Text_Run (C, Alt, Link_Href, Style);
-               end if;
-
-               if not Block_Level then
-                  Pending_Space := True;
-                  Flow.Space_Breaks := Wrap_Allowed (Style);
-               end if;
-            end;
-
-         elsif Tag = "svg" then
-            declare
-               Link_Href : constant String := To_String (E.Link_Href);
-               Img : constant Adi.Image.Image_Handle := Inline_SVG_Of (C, Node_Index, Style);
-               Block_Level : constant Boolean := not As_Item and then Is_Block_Level (Style);
-               W   : Pixel_Type := 0.0;
-               H   : Pixel_Type := 0.0;
-               Sized : Boolean;
-            begin
-               if Adi.Image.Is_Valid (Img) then
-                  Adi.Image.Get_Size (Img, W, H);
-                  W := W * Pixel_Type'Max (0.01, Self.Content_Scale);
-                  H := H * Pixel_Type'Max (0.01, Self.Content_Scale);
-               end if;
-
-               Resolve_Image_Run_Size (C, Style, W, H, Sized);
-               if Block_Level then
-                  Add_Block_Image (C, Img, W, H, Link_Href, Style, Aligned_By (Self, Node_Index));
-               else
-                  Add_Image_Run (C, Img, W, H, Link_Href, Style, Node_Index);
-                  Pending_Space := True;
-                  Flow.Space_Breaks := Wrap_Allowed (Style);
-               end if;
-            end;
+         elsif E.Replaced.Mode = Picture then
+            Lay_Out_Replaced (C, E, Node_Index, As_Item);
 
          elsif Tag = "hr" then
             Add_Horizontal_Rule (C, Style, Aligned_By (Self, Node_Index));
@@ -1501,7 +1457,10 @@ package body Adi.Widget.Html_View.Layout_Blocks is
             --  and its margins do not collapse with what is
             --  inside it.
             E.Step := Step_Box;
-            E.Block_Flow := As_Item or else Is_Block_Element (Tag, Display_Set, Style);
+            --  An img's fallback box not on a line is a block.
+            E.Block_Flow :=
+              As_Item or else E.Replaced.Mode = Fallback
+              or else Is_Block_Element (Tag, Display_Set, Style);
             E.Prev_Right_Inset := Flow.Right_Inset;
             E.Prev_Base_H := Line_Base_H;
             E.Prev_Base_Ascent := Line_Base_Ascent;
@@ -1575,7 +1534,8 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       CB_W         : Pixel_Type;
       Pct_Base     : Pixel_Type;
       Content_H    : Boolean;
-      W, H         : out Pixel_Type)
+      W, H         : out Pixel_Type;
+      Replaced     : Replaced_Box := (others => <>))
    is
       None : constant Pixel_Type := Pixel_Type'Last;
       Of_H : constant Pixel_Type := Pixel_Type'Max (0.0, C.Block_Def_H);
@@ -1590,6 +1550,9 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       if Is_Table then
          Table_Content_Widths
            (C, N, Src, Parent_Style, Flow_M, Pct_Base, Min_C, Max_C);
+      elsif W = None and then Replaced.Mode = Fallback then
+         Fallback_Widths
+           (C, Src.Element, Replaced.Content, Style, Across (Edges), Pct_Base, Min_C, Max_C);
       elsif W = None then
          Content_Widths (C, N, Src, Parent_Style, Flow_M, Pct_Base, Min_C, Max_C);
       end if;
@@ -1737,13 +1700,99 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       end if;
    end Close_Atomic;
 
+   procedure Classify_Element
+     (C           : in out Layout_Context;
+      E           : in out Element_State;
+      Node_Index  : Positive;
+      As_Item     : Boolean)
+   is
+      On_Line : constant Boolean :=
+        not As_Item and then E.Style.Display = Inline
+        and then E.Style.Position not in Absolute | Fixed
+        and then E.Style.Float_Mode = Float_None;
+   begin
+      Classify (C, Node_Index, E.Style, On_Line, E.Replaced);
+   end Classify_Element;
+
+   procedure Lay_Out_Replaced
+     (C : in out Layout_Context; E : in out Element_State; Node_Index : Positive; As_Item : Boolean)
+   is
+      Self    : Html_View renames C.View.all;
+      Flow    : Flow_State renames C.Flow;
+      Style   : Resolved_Style renames E.Style;
+      B       : Replaced_Box renames E.Replaced;
+      Link    : constant String := To_String (E.Link_Href);
+      Normal  : constant Boolean := Flow.Sizing = Normal_Sizing;
+      Block_Level : constant Boolean := not As_Item and then Is_Block_Level (Style);
+      --  Its containing block's width: an item's is its container's.
+      CB_W    : constant Pixel_Type :=
+        (if As_Item and then Flow.Item_Base >= 0.0 then Flow.Item_Base else Block_Width (C));
+      Pct_Of  : constant Pixel_Type := (if Normal then CB_W else 0.0);
+      Insets  : constant Edge_Pixels := Box_Insets (C, Style, Pct_Of);
+      --  An item's container places its margins.
+      Margins : constant Edge_Pixels :=
+        (if As_Item then Zero_Edges else Resolve_Margin_Edges (C, Style.Margin, Style, Pct_Of));
+      --  An img's box keeps its picture item while its image is away.
+      Img_Box : constant Boolean := E.N.Tag_Name = "img";
+      W, H    : Pixel_Type;
+   begin
+      if As_Item and then Normal then
+         --  Its container gave it its border box: the width across,
+         --  the height too when definite.
+         declare
+            Box_W : constant Pixel_Type := Pixel_Type'Max (0.0, Block_Width (C) - Across (Insets));
+         begin
+            if Flow.Item_Def_H >= 0.0 then
+               W := Box_W;
+               H := Pixel_Type'Max (0.0, Flow.Item_Def_H - Down (Insets));
+            else
+               Size_Replaced
+                 (C, Style, B.Nat, CB_W, C.Block_Def_H, Insets, W, H, Fixed_W => Box_W);
+            end if;
+         end;
+      else
+         Size_Replaced
+           (C, Style, B.Nat, (if Normal then CB_W else -1.0), C.Block_Def_H, Insets, W, H,
+            Fill => (if Normal then Pixel_Type'Max (0.0, CB_W - Across (Margins) - Across (Insets))
+                     else 0.0),
+            Min_Content => Flow.Sizing = Min_Content_Sizing);
+      end if;
+      if As_Item or else Block_Level then
+         Add_Block_Image
+           (C, B.Img, W, H, Insets, Margins, Link, Style,
+            (if As_Item then Align_None else Aligned_By (Self, Node_Index)),
+            Keep_Empty => Img_Box);
+      else
+         Add_Replaced_Run
+           (C, B.Img, W, H, Insets, Margins, Link, Style, Node_Index, Keep_Empty => Img_Box);
+      end if;
+   end Lay_Out_Replaced;
+
+   procedure Lay_Out_Fallback
+     (C : in out Layout_Context; E : in out Element_State; Node_Index : Positive)
+   is
+   begin
+      case E.Replaced.Content is
+         when Alt_Text =>
+            declare
+               Alt : constant String := Alt_Text_Of (C, Node_Index);
+            begin
+               Add_Work (C, Alt'Length / Work_Text_Bytes);
+               Process_Text_Node (C, Alt, To_String (E.Link_Href), E.Style);
+            end;
+         when No_Content =>
+            null;
+      end case;
+   end Lay_Out_Fallback;
+
    procedure Lay_Out_Float
      (C            : in out Layout_Context;
       Element      : Positive;
       N            : Node;
       Style        : Resolved_Style;
       Parent_Style : Resolved_Style;
-      Link         : String)
+      Link         : String;
+      Replaced     : Replaced_Box)
    is
       Result : Document_Layout renames C.Result.all;
       Flow : Flow_State renames C.Flow;
@@ -1760,9 +1809,9 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       CB_W     : constant Pixel_Type := Block_Width (C);
       Pct_Base : constant Pixel_Type := (if Normal then CB_W else 0.0);
       M        : constant Edge_Pixels := Resolve_Margin_Edges (C, Style.Margin, Style, CB_W);
-      --  An atomic float places no margin of its own.
-      Flow_M   : constant Edge_Pixels :=
-        (if Is_Atomic (Tag) and then Tag /= "hr" then Zero_Edges else M);
+      Is_Picture : constant Boolean := Replaced.Mode = Picture;
+      --  A replaced float places no margin of its own.
+      Flow_M   : constant Edge_Pixels := (if Is_Picture then Zero_Edges else M);
       Side     : constant Adi.HTML_Floats.Float_Side :=
         (if Style.Float_Mode = Float_Right and then Normal
          then Adi.HTML_Floats.Right else Adi.HTML_Floats.Left);
@@ -1773,9 +1822,16 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       Box       : Rectangle;
       Mark      : constant Ada.Containers.Count_Type := Result.Items.Length;
    begin
-      Size_Own_Box
-        (C, Src, N, Style, Parent_Style, Flow_M, M, CB_W, Pct_Base,
-         Content_H => True, W => W, H => H);
+      if Is_Picture then
+         Size_Replaced_Box
+           (C, Style, Replaced.Nat, (if Normal then CB_W else -1.0), C.Block_Def_H,
+            Box_Insets (C, Style, Pct_Base), CB_W - Across (M), W, H,
+            Min_Content => Flow.Sizing = Min_Content_Sizing);
+      else
+         Size_Own_Box
+           (C, Src, N, Style, Parent_Style, Flow_M, M, CB_W, Pct_Base,
+            Content_H => True, W => W, H => H, Replaced => Replaced);
+      end if;
 
       declare
          Top : constant Pixel_Type :=
@@ -1792,12 +1848,14 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       Lay_Out_Item
         (C, N, Src, Parent_Style, Link,
          (Box.X + M.Left, Box.Y + M.Top, W, 0.0), Flow_M,
-         Pct_Base, Normal_Sizing, Bottom, Extent, Stand_In => True);
+         Pct_Base, Normal_Sizing, Bottom, Extent,
+         Stand_In => not Is_Picture, Def_H => (if Is_Picture then H else -1.0));
 
       if Result.Items.Length > Mark then
          --  A declared height or a limit sizes its panel, the first
-         --  thing a block adds; an atomic float is its own size.
-         if not Is_Atomic (Tag) then
+         --  thing a block adds; a replaced float or a rule is its own
+         --  size.
+         if not Is_Picture and then Tag /= "hr" then
             Result.Items.Reference (Positive (Mark) + 1).Geometry.Height := H;
          end if;
          Float_Ranges.Append
@@ -1877,14 +1935,19 @@ package body Adi.Widget.Html_View.Layout_Blocks is
             Pop_Path (C, E);
 
          when Step_Float =>
-            Lay_Out_Float (C, Node_Index, E.N, E.Style, Parent_Style, Active_Link);
+            Lay_Out_Float (C, Node_Index, E.N, E.Style, Parent_Style, Active_Link, E.Replaced);
 
          when Step_Atomic =>
+            --  An img's fallback box is laid out with the style it was
+            --  given (Replaced.Classify).
+            if E.Replaced.Mode = Fallback then
+               Know_Item (C, (Element => Node_Index, First => 1, Last => 1, others => <>), E.Style);
+            end if;
             Prepare_Atomic (C, E.all, Node_Index);
             Size_Own_Box
               (C, E.Atomic.Src, E.N, E.Style, Parent_Style, E.Atomic.Margin, E.Atomic.Margin,
                E.Atomic.CB_W, E.Atomic.Pct_Base,
-               Content_H => False, W => E.Atomic.W, H => E.Atomic.H);
+               Content_H => False, W => E.Atomic.W, H => E.Atomic.H, Replaced => E.Replaced);
             Open_Atomic (C, E.all, Node_Index, Parent_Style, Active_Link);
             if E.Atomic.Content then
                Lay_Out_Item
@@ -1892,6 +1955,9 @@ package body Adi.Widget.Html_View.Layout_Blocks is
                   E.Atomic.Pct_Base, Normal_Sizing, E.Atomic.Bottom, E.Atomic.Extent);
             end if;
             Close_Atomic (C, E.all, Parent_Style);
+            if E.Replaced.Mode = Fallback then
+               C.Item_Style_For := 0;
+            end if;
 
          when Step_Box =>
             if E.Block_Flow then
@@ -1910,6 +1976,8 @@ package body Adi.Widget.Html_View.Layout_Blocks is
                Layout_Grid_Container (C, E.N, E.Style, To_String (E.Link_Href));
             elsif E.Block_Flow and then E.N.Tag_Name = "table" then
                Layout_Table_Container (C, E.N, E.Style, To_String (E.Link_Href));
+            elsif E.Block_Flow and then E.Replaced.Mode = Fallback then
+               Lay_Out_Fallback (C, E.all, Node_Index);
             elsif E.Block_Flow then
                Push_Path (C, E, Node_Index, Path_Block);
                for K in 1 .. Natural (E.N.Children.Length) loop

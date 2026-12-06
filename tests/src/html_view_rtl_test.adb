@@ -384,9 +384,10 @@ procedure Html_View_Rtl_Test is
                & " margin-right: 5px""><rect width=""10"" height=""10""/></svg></p>"
                & "<p><svg width=""10"" height=""10"" style=""margin-left: 20px;"
                & " margin-right: 5px""><rect width=""10"" height=""10""/></svg></p>");
-      Assert (Near (Image_X (1), Width - 10.0), "rtl: the image at the right edge");
-      Assert (Near (Image_X (2), 0.0),
-              "ltr: at the left edge; an inline image's margins take no room either way");
+      Assert (Near (Image_X (1), Width - 15.0),
+              "rtl: the image at the right edge, its right margin beside it");
+      Assert (Near (Image_X (2), 20.0),
+              "ltr: at the left edge after its left margin; an inline image's margins take room");
 
       Section ("rtl flex wrapping with a gap");
       Lay_Out ("<div dir=""rtl"" style=""display: flex; flex-wrap: wrap; gap: 10px"">"

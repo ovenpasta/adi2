@@ -10,8 +10,11 @@ with Adi.Widget.Html_View.Cascade;
 with Adi.Widget.Html_View.Images;
 with Adi.Widget.Html_View.Layout_Items;
 with Adi.Widget.Html_View.Markup;
+with Adi.Widget.Html_View.Replaced;
 
 package body Adi.Widget.Html_View.Testing is
+
+   function Max_Alt_Text_Bytes return Natural is (Replaced.Max_Alt_Text_Bytes);
 
    function Layout_Pass_Count (H : Html_View_Handle) return Layout_Pass_Counter
    is

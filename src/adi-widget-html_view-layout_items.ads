@@ -14,9 +14,6 @@ private package Adi.Widget.Html_View.Layout_Items is
    --  The width an item is laid out at for its widest content.
    Unbounded_Width : constant Pixel_Type := 1.0E6;
 
-   function Is_Atomic (Tag : String) return Boolean
-     with Inline;
-
    --  The items of a flex or grid container: its element children,
    --  and runs of its other children holding text. An element of
    --  display: contents is no item: its children are, gathered alike.
@@ -104,14 +101,19 @@ private package Adi.Widget.Html_View.Layout_Items is
       Width        : Pixel_Type) return Pixel_Type;
 
    --  Styles, margins, declared sizes and min-/max-content widths.
-   --  Percentages resolve against Pct_Base across and Of_H down.
+   --  Percentages resolve against Pct_Base across and Of_H down. A
+   --  replaced item with a ratio and no natural or declared size asks
+   --  for the room Pct_Base leaves its margins, as Chromium's flex items
+   --  do; in a grid (Grid), whose auto tracks are not stretched, no more
+   --  than the default object width.
    function Measure_Items
      (C        : in out Layout_Context;
       Parent   : Node;
       Style    : Resolved_Style;
       Sources  : Item_Source_Vectors.Vector;
       Pct_Base : Pixel_Type;
-      Of_H     : Pixel_Type) return Item_Measure_Array;
+      Of_H     : Pixel_Type;
+      Grid     : Boolean := False) return Item_Measure_Array;
 
    --  The first and last baselines of the item Lay_Out_Item last laid
    --  out at Box: its flow's (Flow_State.Has_Base), else synthesized

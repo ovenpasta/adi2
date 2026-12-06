@@ -24,17 +24,19 @@ private package Adi.Widget.Html_View.SVG is
    --  font-size. A value naming a var() or holding a `!` is invalid,
    --  font-size takes a number as px, as SVG reads lengths, and inherit
    --  takes the parent's value: Parent_Opacity and Parent_Display for the
-   --  two that do not inherit.
+   --  two that do not inherit. With Sizes, width and height too, a number
+   --  as px: an outermost svg's (SVG 2 8.2).
    procedure Add_Presentation_Hints
      (Self           : in out Html_View;
       Element        : Positive;
       Parent_Opacity : Opacity_Value;
       Parent_Display : Display_Value;
-      Hints          : in out Rule_Slots)
+      Hints          : in out Rule_Slots;
+      Sizes          : Boolean := False)
    with No_Inline;
 
-   --  Add_Presentation_Hints for an outermost svg, its parent's values
-   --  read from the parent's cascade.
+   --  Add_Presentation_Hints for an outermost svg, with its width and
+   --  height, its parent's values read from the parent's cascade.
    procedure Add_Outer_Presentation_Hints
      (Self    : in out Html_View;
       Element : Positive;

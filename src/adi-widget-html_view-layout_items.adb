@@ -11,6 +11,7 @@ with Adi.Widget.Html_View.Markup;      use Adi.Widget.Html_View.Markup;
 with Adi.Widget.Html_View.Lines;          use Adi.Widget.Html_View.Lines;
 with Adi.Widget.Html_View.Layout_Blocks; use Adi.Widget.Html_View.Layout_Blocks;
 with Adi.Widget.Html_View.Layout_Table; use Adi.Widget.Html_View.Layout_Table;
+with Adi.Widget.Html_View.Replaced;     use Adi.Widget.Html_View.Replaced;
 
 package body Adi.Widget.Html_View.Layout_Items is
 
@@ -32,7 +33,7 @@ package body Adi.Widget.Html_View.Layout_Items is
 
    --  An item's style and margins.
    procedure Measure_Style
-     (C        : Layout_Context;
+     (C        : in out Layout_Context;
       It       : in out Item_Measure;
       Src      : Item_Source;
       Style    : Resolved_Style;
@@ -172,9 +173,6 @@ package body Adi.Widget.Html_View.Layout_Items is
       Width        : Pixel_Type;
       Bottom       : out Pixel_Type;
       Extent       : out Pixel_Type);
-
-   function Is_Atomic (Tag : String) return Boolean is
-     (Tag = "img" or else Tag = "svg" or else Tag = "hr");
 
    function Item_Sources
      (C      : in out Layout_Context;
@@ -372,7 +370,7 @@ package body Adi.Widget.Html_View.Layout_Items is
       else "");
 
    procedure Measure_Style
-     (C        : Layout_Context;
+     (C        : in out Layout_Context;
       It       : in out Item_Measure;
       Src      : Item_Source;
       Style    : Resolved_Style;
@@ -386,8 +384,21 @@ package body Adi.Widget.Html_View.Layout_Items is
         (if Src.Element > 0 and then Tag_Of (C, Src) /= "hr"
          then Resolve_Margin_Edges (C, It.Style.Margin, It.Style, Pct_Base)
          else Zero_Edges);
+      It.Replaced := False;
+      It.Fallback := False;
+      if Tag_Of (C, Src) in "img" | "svg" and then It.Style.Display /= Display_None then
+         declare
+            Box : Replaced_Box;
+         begin
+            Classify (C, Src.Element, It.Style, Inline => False, Box => Box);
+            It.Replaced := Box.Mode = Picture;
+            It.Fallback := Box.Mode = Fallback;
+            It.Nat := Box.Nat;
+            It.Content := Box.Content;
+         end;
+      end if;
       It.Flow_Margin :=
-        (if Is_Atomic (Tag_Of (C, Src)) then Zero_Edges else It.Margin);
+        (if It.Replaced or else Tag_Of (C, Src) = "hr" then Zero_Edges else It.Margin);
       It.Insets :=
         (if Src.Element > 0 then Box_Insets (C, It.Style, Pct_Base) else Zero_Edges);
    end Measure_Style;
@@ -875,7 +886,8 @@ package body Adi.Widget.Html_View.Layout_Items is
       Style    : Resolved_Style;
       Sources  : Item_Source_Vectors.Vector;
       Pct_Base : Pixel_Type;
-      Of_H     : Pixel_Type) return Item_Measure_Array
+      Of_H     : Pixel_Type;
+      Grid     : Boolean := False) return Item_Measure_Array
    is
       Item_Style_For : Natural renames C.Item_Style_For;
    begin
@@ -888,8 +900,47 @@ package body Adi.Widget.Html_View.Layout_Items is
          begin
             Measure_Style (C, It, Src, Style, Pct_Base);
             Know_Item (C, Src, It.Style);
-            Item_Content_Widths
-              (C, Parent, Src, It.Style, Style, It.Flow_Margin, Pct_Base, It.Min_C, It.Max_C);
+            --  A replaced item and an img's fallback box are measured
+            --  without laying them out.
+            if It.Replaced then
+               declare
+                  Unused : Pixel_Type;
+               begin
+                  Size_Replaced_Box
+                    (C, It.Style, It.Nat, -1.0, Of_H, It.Insets, 0.0, It.Min_C, Unused,
+                     Min_Content => True);
+                  Size_Replaced_Box
+                    (C, It.Style, It.Nat, -1.0, Of_H, It.Insets, 0.0, It.Max_C, Unused);
+                  --  A ratio without a natural size or a declared size
+                  --  asks for the room a block would have (CSS 2.1
+                  --  10.3.2).
+                  if It.Nat.W <= 0.0 and then It.Nat.H <= 0.0 and then It.Nat.Ratio > 0.0
+                    and then It.Style.Width.Kind /= Fixed and then It.Style.Height.Kind /= Fixed
+                    and then Pct_Base > 0.0
+                  then
+                     declare
+                        Room : constant Pixel_Type := Pct_Base - Across (It.Margin);
+                     begin
+                        Size_Replaced_Box
+                          (C, It.Style, It.Nat, Pct_Base, Of_H, It.Insets,
+                           (if Grid
+                            then Pixel_Type'Min
+                                   (Room, Default_Object_W
+                                          * Pixel_Type'Max (0.01, C.View.all.Content_Scale)
+                                          + Across (It.Insets))
+                            else Room),
+                           It.Max_C, Unused);
+                     end;
+                  end if;
+               end;
+            elsif It.Fallback then
+               Fallback_Widths
+                 (C, Src.Element, It.Content, It.Style, Across (It.Insets), Pct_Base,
+                  It.Min_C, It.Max_C);
+            else
+               Item_Content_Widths
+                 (C, Parent, Src, It.Style, Style, It.Flow_Margin, Pct_Base, It.Min_C, It.Max_C);
+            end if;
             Item_Style_For := 0;
             It.Decl_W := Box_Px (C, It.Style.Width, Pct_Base, It.Style, Across (It.Insets));
             It.Decl_H := Box_Px (C, It.Style.Height, Of_H, It.Style, Down (It.Insets));
@@ -997,14 +1048,18 @@ package body Adi.Widget.Html_View.Layout_Items is
             if Src.Element > 0 and then Items (I).Style.Order /= 0 then
                C.Item_Orders.Include (Src.Element, Integer (Items (I).Style.Order));
             end if;
+            --  A replaced item fills the box it was given.
             Lay_Out_Item
               (C, Parent, Src, Style, Link, Boxes (I), Items (I).Flow_Margin,
-               Pct_Base, Normal_Sizing, Bottom, Extent, Stand_In => True);
+               Pct_Base, Normal_Sizing, Bottom, Extent,
+               Stand_In => not Items (I).Replaced,
+               Def_H    => (if Items (I).Replaced then Boxes (I).Height else -1.0));
             Item_Style_For := 0;
             --  The item's own panel is the first thing it added; the
             --  box the layout gave it overrides its content.
             if Src.Element > 0
-              and then not Is_Atomic (Tag_Of (C, Src))
+              and then not Items (I).Replaced
+              and then Tag_Of (C, Src) /= "hr"
               and then Result.Items.Length > Mark
             then
                Result.Items.Reference (Positive (Mark) + 1).Geometry := Boxes (I);

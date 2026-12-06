@@ -43,8 +43,20 @@ private package Adi.Widget.Html_View.Metrics is
    Text_Measures : Natural := 0;
    Text_Time     : Duration := 0.0;
 
+   --  Measure_Text keeps in the document what it measured of a text of
+   --  at most Max_Kept_Measure_Bytes, in a face, for the next asking,
+   --  until the fonts change; past Max_Kept_Measures texts it starts
+   --  afresh. A text in a face past the document's first
+   --  Max_Measure_Faces (Adi.Widget.Html_View) is measured each time,
+   --  not kept. Text_Measures and Text_Time count the texts measured,
+   --  not those found kept.
+   Max_Kept_Measure_Bytes : constant := 64;
+   Max_Kept_Measures      : constant := 2 ** 15;
+
+   --  Doc keeps the sizes of texts it measured (Max_Kept_Measure_Bytes).
    function Measure_Text
-     (Style : Resolved_Style;
+     (Doc   : in out Document_State;
+      Style : Resolved_Style;
       S     : String;
       Scale : Pixel_Type;
       Root_Font_Size : Pixel_Type;

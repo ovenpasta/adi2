@@ -7,6 +7,40 @@ with Adi.CSS_Calc;
 
 package body Adi.Widget.Html_View.Metrics is
 
+   --  The place of a face among Doc's, added when new; 0 past them all.
+   function Face_Of
+     (Doc : in out Document_State; Attrs : Adi.Font.Font_Attributes; Shaping : Adi.Bidi.Shaping)
+      return Natural
+   with No_Inline;
+
+   function Face_Of
+     (Doc : in out Document_State; Attrs : Adi.Font.Font_Attributes; Shaping : Adi.Bidi.Shaping)
+      return Natural
+   is
+      use type Adi.Font.Font_Attributes;
+      use type Adi.Bidi.Shaping;
+      Last : Natural renames Doc.Last_Measure_Face;
+   begin
+      if Last /= 0 and then Doc.Measure_Faces (Last).Attrs = Attrs
+        and then Doc.Measure_Faces (Last).Shaping = Shaping
+      then
+         return Last;
+      end if;
+      for F in 1 .. Doc.Measure_Face_Count loop
+         if Doc.Measure_Faces (F).Attrs = Attrs and then Doc.Measure_Faces (F).Shaping = Shaping then
+            Last := F;
+            return F;
+         end if;
+      end loop;
+      if Doc.Measure_Face_Count = Max_Measure_Faces then
+         return 0;
+      end if;
+      Doc.Measure_Face_Count := Doc.Measure_Face_Count + 1;
+      Doc.Measure_Faces (Doc.Measure_Face_Count) := (Attrs, Shaping);
+      Last := Doc.Measure_Face_Count;
+      return Last;
+   end Face_Of;
+
    function Since (Start : Adi.Clock.Time) return Duration is
      (Adi.Clock.To_Duration (Adi.Clock."-" (Adi.Clock.Now, Start)));
 
@@ -111,7 +145,8 @@ package body Adi.Widget.Html_View.Metrics is
    end Html_Font_Size_To_Px;
 
    function Measure_Text
-     (Style : Resolved_Style;
+     (Doc   : in out Document_State;
+      Style : Resolved_Style;
       S     : String;
       Scale : Pixel_Type;
       Root_Font_Size : Pixel_Type;
@@ -132,14 +167,49 @@ package body Adi.Widget.Html_View.Metrics is
            Style      => Style.Font_Style,
            Decoration => Style.Text_Decoration);
       Measured : Size_2D;
+      Face     : Natural := 0;
+      Kept     : Boolean := S'Length <= Max_Kept_Measure_Bytes;
+      Hit      : Boolean := False;
+      --  The face's place, then the text: of a bounded length.
+      Key      : String (1 .. Max_Kept_Measure_Bytes + 1);
    begin
-      Measured :=
-        (if Shaping = Adi.Bidi.Shape_Default
-         then Adi.Font.Measure_Text (Attrs => Font_Attrs, Content => S)
-         else Adi.Font.Measure_Text
-                (Attrs => Font_Attrs, Content => S, RTL => Shaping = Adi.Bidi.Shape_RTL));
-      Text_Measures := Text_Measures + 1;
-      Text_Time := Text_Time + Since (Started);
+      if Kept then
+         if Adi.Font."/=" (Doc.Measure_Fonts, Adi.Font.Environment_Generation) then
+            Doc.Measures.Clear;
+            Doc.Measure_Face_Count := 0;
+            Doc.Last_Measure_Face := 0;
+            Doc.Measure_Fonts := Adi.Font.Environment_Generation;
+         end if;
+         Face := Face_Of (Doc, Font_Attrs, Shaping);
+         Kept := Face /= 0;
+      end if;
+      if Kept then
+         Key (1) := Character'Val (Face);
+         Key (2 .. S'Length + 1) := S;
+         declare
+            Found : constant Measure_Maps.Cursor := Doc.Measures.Find (Key (1 .. S'Length + 1));
+         begin
+            if Measure_Maps.Has_Element (Found) then
+               Measured := Measure_Maps.Element (Found);
+               Hit := True;
+            end if;
+         end;
+      end if;
+      if not Hit then
+         Measured :=
+           (if Shaping = Adi.Bidi.Shape_Default
+            then Adi.Font.Measure_Text (Attrs => Font_Attrs, Content => S)
+            else Adi.Font.Measure_Text
+                   (Attrs => Font_Attrs, Content => S, RTL => Shaping = Adi.Bidi.Shape_RTL));
+         Text_Measures := Text_Measures + 1;
+         Text_Time := Text_Time + Since (Started);
+         if Kept then
+            if Natural (Doc.Measures.Length) >= Max_Kept_Measures then
+               Doc.Measures.Clear;
+            end if;
+            Doc.Measures.Insert (Key (1 .. S'Length + 1), Measured);
+         end if;
+      end if;
 
       if S'Length > 0 and then (Measured.Width <= 0.0 or else Measured.Height <= 0.0) then
          return

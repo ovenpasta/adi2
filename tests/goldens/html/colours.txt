@@ -92,12 +92,13 @@
 91: PANEL_ITEM ANY_PART z=0 [0.00,412.00 640.00x24.00] override
 92: TEXT_ITEM TEXT_PART z=1 [0.00,412.00 107.00x24.00] override wrap=FALSE off=0.00,0.00 text="rebeccapurple"
 93: TEXT_ITEM TEXT_PART z=1 [107.00,412.00 33.00x24.00] override wrap=FALSE off=0.00,0.00 text=" text"
-94: IMAGE_ITEM ICON_PART z=1 [140.00,418.00 12.00x12.00] override bg=FALSE src=set
-95: TEXT_ITEM TEXT_PART z=1 [152.00,412.00 32.00x24.00] override wrap=FALSE off=0.00,0.00 text=" and"
-96: TEXT_ITEM TEXT_PART z=1 [184.00,412.00 22.00x24.00] override wrap=FALSE off=0.00,0.00 text=" an"
-97: TEXT_ITEM TEXT_PART z=1 [206.00,412.00 35.00x24.00] override wrap=FALSE off=0.00,0.00 text=" icon"
-98: TEXT_ITEM TEXT_PART z=1 [241.00,412.00 18.00x24.00] override wrap=FALSE off=0.00,0.00 text=" in"
-99: TEXT_ITEM TEXT_PART z=1 [259.00,412.00 103.00x24.00] override wrap=FALSE off=0.00,0.00 text=" currentColor."
+94: TEXT_ITEM TEXT_PART z=1 [140.00,412.00 4.00x24.00] override wrap=FALSE off=0.00,0.00 text=" "
+95: IMAGE_ITEM ICON_PART z=1 [144.00,418.00 12.00x12.00] override bg=FALSE src=set
+96: TEXT_ITEM TEXT_PART z=1 [156.00,412.00 32.00x24.00] override wrap=FALSE off=0.00,0.00 text=" and"
+97: TEXT_ITEM TEXT_PART z=1 [188.00,412.00 22.00x24.00] override wrap=FALSE off=0.00,0.00 text=" an"
+98: TEXT_ITEM TEXT_PART z=1 [210.00,412.00 35.00x24.00] override wrap=FALSE off=0.00,0.00 text=" icon"
+99: TEXT_ITEM TEXT_PART z=1 [245.00,412.00 18.00x24.00] override wrap=FALSE off=0.00,0.00 text=" in"
+100: TEXT_ITEM TEXT_PART z=1 [263.00,412.00 103.00x24.00] override wrap=FALSE off=0.00,0.00 text=" currentColor."
 doc: 640.00x452.00 scroll_h=2000.00
 == width 320
 1: PANEL_ITEM MAIN_PART z=0 [0.00,0.00 320.00x2000.00]
@@ -193,12 +194,13 @@ doc: 640.00x452.00 scroll_h=2000.00
 91: PANEL_ITEM ANY_PART z=0 [0.00,604.00 320.00x48.00] override
 92: TEXT_ITEM TEXT_PART z=1 [0.00,604.00 107.00x24.00] override wrap=FALSE off=0.00,0.00 text="rebeccapurple"
 93: TEXT_ITEM TEXT_PART z=1 [107.00,604.00 33.00x24.00] override wrap=FALSE off=0.00,0.00 text=" text"
-94: IMAGE_ITEM ICON_PART z=1 [140.00,610.00 12.00x12.00] override bg=FALSE src=set
-95: TEXT_ITEM TEXT_PART z=1 [152.00,604.00 32.00x24.00] override wrap=FALSE off=0.00,0.00 text=" and"
-96: TEXT_ITEM TEXT_PART z=1 [184.00,604.00 22.00x24.00] override wrap=FALSE off=0.00,0.00 text=" an"
-97: TEXT_ITEM TEXT_PART z=1 [206.00,604.00 35.00x24.00] override wrap=FALSE off=0.00,0.00 text=" icon"
-98: TEXT_ITEM TEXT_PART z=1 [241.00,604.00 18.00x24.00] override wrap=FALSE off=0.00,0.00 text=" in"
-99: TEXT_ITEM TEXT_PART z=1 [0.00,628.00 99.00x24.00] override wrap=FALSE off=0.00,0.00 text="currentColor."
+94: TEXT_ITEM TEXT_PART z=1 [140.00,604.00 4.00x24.00] override wrap=FALSE off=0.00,0.00 text=" "
+95: IMAGE_ITEM ICON_PART z=1 [144.00,610.00 12.00x12.00] override bg=FALSE src=set
+96: TEXT_ITEM TEXT_PART z=1 [156.00,604.00 32.00x24.00] override wrap=FALSE off=0.00,0.00 text=" and"
+97: TEXT_ITEM TEXT_PART z=1 [188.00,604.00 22.00x24.00] override wrap=FALSE off=0.00,0.00 text=" an"
+98: TEXT_ITEM TEXT_PART z=1 [210.00,604.00 35.00x24.00] override wrap=FALSE off=0.00,0.00 text=" icon"
+99: TEXT_ITEM TEXT_PART z=1 [245.00,604.00 18.00x24.00] override wrap=FALSE off=0.00,0.00 text=" in"
+100: TEXT_ITEM TEXT_PART z=1 [0.00,628.00 99.00x24.00] override wrap=FALSE off=0.00,0.00 text="currentColor."
 doc: 320.00x668.00 scroll_h=2000.00
 == width 1280 scale 2
 1: PANEL_ITEM MAIN_PART z=0 [0.00,0.00 1280.00x4000.00]
@@ -294,10 +296,11 @@ doc: 320.00x668.00 scroll_h=2000.00
 91: PANEL_ITEM ANY_PART z=0 [0.00,824.00 1280.00x48.00] override
 92: TEXT_ITEM TEXT_PART z=1 [0.00,824.00 214.00x48.00] override wrap=FALSE off=0.00,0.00 text="rebeccapurple"
 93: TEXT_ITEM TEXT_PART z=1 [214.00,824.00 65.00x48.00] override wrap=FALSE off=0.00,0.00 text=" text"
-94: IMAGE_ITEM ICON_PART z=1 [279.00,835.00 24.00x24.00] override bg=FALSE src=set
-95: TEXT_ITEM TEXT_PART z=1 [303.00,824.00 65.00x48.00] override wrap=FALSE off=0.00,0.00 text=" and"
-96: TEXT_ITEM TEXT_PART z=1 [368.00,824.00 45.00x48.00] override wrap=FALSE off=0.00,0.00 text=" an"
-97: TEXT_ITEM TEXT_PART z=1 [413.00,824.00 70.00x48.00] override wrap=FALSE off=0.00,0.00 text=" icon"
-98: TEXT_ITEM TEXT_PART z=1 [483.00,824.00 36.00x48.00] override wrap=FALSE off=0.00,0.00 text=" in"
-99: TEXT_ITEM TEXT_PART z=1 [519.00,824.00 206.00x48.00] override wrap=FALSE off=0.00,0.00 text=" currentColor."
+94: TEXT_ITEM TEXT_PART z=1 [279.00,824.00 8.00x48.00] override wrap=FALSE off=0.00,0.00 text=" "
+95: IMAGE_ITEM ICON_PART z=1 [287.00,835.00 24.00x24.00] override bg=FALSE src=set
+96: TEXT_ITEM TEXT_PART z=1 [311.00,824.00 65.00x48.00] override wrap=FALSE off=0.00,0.00 text=" and"
+97: TEXT_ITEM TEXT_PART z=1 [376.00,824.00 45.00x48.00] override wrap=FALSE off=0.00,0.00 text=" an"
+98: TEXT_ITEM TEXT_PART z=1 [421.00,824.00 70.00x48.00] override wrap=FALSE off=0.00,0.00 text=" icon"
+99: TEXT_ITEM TEXT_PART z=1 [491.00,824.00 36.00x48.00] override wrap=FALSE off=0.00,0.00 text=" in"
+100: TEXT_ITEM TEXT_PART z=1 [527.00,824.00 206.00x48.00] override wrap=FALSE off=0.00,0.00 text=" currentColor."
 doc: 1280.00x904.00 scroll_h=4000.00

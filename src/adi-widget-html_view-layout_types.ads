@@ -656,15 +656,50 @@ private package Adi.Widget.Html_View.Layout_Types is
 
    procedure Free is new Ada.Unchecked_Deallocation (Trial_State, Trial_State_Access);
 
+   --  What a replaced element has of its own size (CSS Images 3 4.1):
+   --  a natural width, a natural height, 0 where it has none, and a
+   --  natural ratio, width over height, 0 for none.
+   type Natural_Size is record
+      W, H  : Pixel_Type := 0.0;
+      Ratio : Pixel_Type := 0.0;
+   end record;
+
+   --  What an img or svg is laid out as (Replaced.Classify).
+   --  Not_Replaced: not an img or svg. Picture: a replaced box drawing
+   --  Img, none for an empty box. Fallback: an img without an image laid
+   --  out as a box of its own holding Content, an inline-block when its
+   --  display is inline, a block otherwise.
+   type Box_Mode is (Not_Replaced, Picture, Fallback);
+
+   --  A fallback's content: its alt text, or nothing.
+   type Fallback_Content is (Alt_Text, No_Content);
+
+   type Replaced_Box is record
+      Mode    : Box_Mode := Not_Replaced;
+      Img     : Adi.Image.Image_Handle := Adi.Image.Null_Image_Handle;
+      Nat     : Natural_Size;
+      Content : Fallback_Content := No_Content;
+      --  A fallback box of a declared size: its content is clipped to
+      --  its padding box, its layout as it is.
+      Clip    : Boolean := False;
+   end record;
+
    --  What a flex or grid container learns about each of its items
    --  before it places them.
    type Item_Measure is record
       Style       : aliased Resolved_Style;
       --  What the solver places the item by.
       Margin      : Edge_Pixels := Zero_Edges;
-      --  What the item's own flow places it by: an atomic item places
+      --  What the item's own flow places it by: a replaced item places
       --  nothing, and hr keeps its margins in its own flow.
       Flow_Margin : Edge_Pixels := Zero_Edges;
+      --  A replaced img or svg (Replaced.Classify): it fills the box
+      --  the container gives it. Nat: its natural size.
+      Replaced    : Boolean := False;
+      Nat         : Natural_Size;
+      --  An img's fallback box, and what it holds.
+      Fallback    : Boolean := False;
+      Content     : Fallback_Content := No_Content;
       --  Its padding and border (Layout_Boxes.Box_Insets): what a
       --  content-box size leaves out, and the least its border box is.
       Insets      : Edge_Pixels := Zero_Edges;
@@ -724,6 +759,9 @@ private package Adi.Widget.Html_View.Layout_Types is
       Cols        : Heap_Pixels.Array_Access;
       Kids_H      : Heap_Grid_Infos.Holder (1, Count);
       Box_W_H     : Heap_Pixels.Holder (1, Count);
+      --  A replaced item's border-box height, from its width; the
+      --  others' are their cells'.
+      Box_H_H     : Heap_Pixels.Holder (1, Count);
       Boxes_H     : Heap_Rectangles.Holder (1, Count);
       --  Each item's cell.
       Cells_H     : Heap_Rectangles.Holder (1, Count);
@@ -829,7 +867,7 @@ private package Adi.Widget.Html_View.Layout_Types is
    --  one, and Layout_Node's frame holds only the access.
    type Element_State is record
       N               : Node;
-      Style           : Resolved_Style;
+      Style           : aliased Resolved_Style;
       Link_Href       : Unbounded_String;
       Outer_Link_Node : Natural := 0;
       Rel_Shift       : Natural := 0;
@@ -918,6 +956,8 @@ private package Adi.Widget.Html_View.Layout_Types is
       Path_Index        : Natural := 0;
       --  An atomic inline's.
       Atomic            : Atomic_Inline;
+      --  An img or svg: what it is laid out as.
+      Replaced          : Replaced_Box;
    end record;
 
    type Element_State_Access is access Element_State;
@@ -988,6 +1028,9 @@ private package Adi.Widget.Html_View.Layout_Types is
       --  for none: what a flex container lays its lines out in, at least.
       Block_Min_H           : Pixel_Type := 0.0;
       Absolutes             : Absolute_Vectors.Vector;
+      --  The img sources the asset callback answered with none in this
+      --  layout: asked once a layout (Replaced.Classify).
+      Missing_Images        : Source_Sets.Set;
       --  Each float's items.
       Float_Ranges          : Item_Range_Vectors.Vector;
       --  Each atomic inline's content, its panel first: its floats paint

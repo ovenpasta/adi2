@@ -190,19 +190,56 @@ private package Adi.Widget.Html_View.Lines is
       Style          : Resolved_Style;
       Wraps          : Boolean);
 
-   --  A block-level replaced img or svg of used size Width by Height:
-   --  on lines of its own, its margins collapsing as a block's, auto
-   --  ones sharing the room left (CSS 2.1 10.3.4); no line box.
+   --  An inline replaced img or svg, its picture Width by Height inside
+   --  Insets, its padding and border, and Margins: an atomic inline
+   --  (Open_Atomic_Run, Close_Atomic_Run), its baseline its margin box's
+   --  bottom (CSS 2.1 10.8.1). Its border box is a panel when it paints
+   --  (Replaced_Items); without edges or margins, the picture is the
+   --  run's own item. Node: the element, whose level a reordered line
+   --  places it by. Without an image, it has a picture item only with
+   --  Keep_Empty: an img's box waiting for its image.
+   procedure Add_Replaced_Run
+     (C          : in out Layout_Context;
+      Img        : Adi.Image.Image_Handle;
+      Width      : Pixel_Type;
+      Height     : Pixel_Type;
+      Insets     : Edge_Pixels;
+      Margins    : Edge_Pixels;
+      Href       : String;
+      Style      : Resolved_Style;
+      Node       : Positive;
+      Keep_Empty : Boolean := False);
+
+   --  A block-level replaced img or svg, its picture Width by Height
+   --  inside Insets, its padding and border, and Margins: on lines of
+   --  its own, its margins collapsing as a block's, auto ones sharing
+   --  the room left (CSS 2.1 10.3.4); no line box. In an item's flow,
+   --  Margins are zero: the item's box is its border box. Keep_Empty as
+   --  for Add_Replaced_Run.
    procedure Add_Block_Image
-     (C       : in out Layout_Context;
-      Img     : Adi.Image.Image_Handle;
-      Width   : Pixel_Type;
-      Height  : Pixel_Type;
-      Href    : String;
-      Style   : Resolved_Style;
-      Aligned : Descendant_Align);
+     (C          : in out Layout_Context;
+      Img        : Adi.Image.Image_Handle;
+      Width      : Pixel_Type;
+      Height     : Pixel_Type;
+      Insets     : Edge_Pixels;
+      Margins    : Edge_Pixels;
+      Href       : String;
+      Style      : Resolved_Style;
+      Aligned    : Descendant_Align;
+      Keep_Empty : Boolean := False);
 
    procedure Add_Horizontal_Rule (C : in out Layout_Context; Style : Resolved_Style; Aligned : Descendant_Align);
+
+   --  The min- and max-content widths of Text in Style laid out alone,
+   --  as Process_Text_Node lays it out: broken where it breaks (white
+   --  space that wraps, Line_Breaks' opportunities inside a word, a
+   --  preserved newline), each run measured as it is laid out, so a box
+   --  of those widths holds the text as laid out.
+   procedure Text_Widths
+     (C            : Layout_Context;
+      Text         : String;
+      Style        : Resolved_Style;
+      Min_W, Max_W : out Pixel_Type);
 
    procedure Process_Collapsed_Text
      (C     : in out Layout_Context;

@@ -108,7 +108,8 @@ package body Adi.Widget.Html_View.Cascade is
       elsif Tag = "sup" then
          return Sup_Default;
 
-      --  Inline-block elements (atomic inline boxes)
+      --  Replaced elements: inline, as browsers' sheets have them; their
+      --  boxes are atomic whatever their display (Layout_Blocks).
       elsif Tag = "img" or else Tag = "svg" then
          return Img_Default;
 
@@ -122,7 +123,7 @@ package body Adi.Widget.Html_View.Cascade is
      (case Kind is
          when Inline_Default  => Default_Content_Style,
          when Block_Default   => (Display => Set (Block), others => <>),
-         when Img_Default     => (Display => Set (Inline_Block), others => <>),
+         when Img_Default     => (Display => Set (Inline), others => <>),
          when Pre_Default     =>
            (Display     => Set (Block),
             White_Space => Set (WS_Pre_Wrap),

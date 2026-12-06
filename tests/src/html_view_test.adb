@@ -848,8 +848,11 @@ procedure Html_View_Test is
       procedure Expect (What, Markup : String; Want_W, Want_H : Adi.Core.Pixel_Type) is
          Idx : Natural;
       begin
+         --  The svg's width and height attributes are its declared sizes
+         --  (SVG 2 8.2): auto here, they give its natural size alone.
          Adi.Widget.Html_View.Set_HTML
-           (W, "<style>body { margin: 0; font-size: 16px; }</style>" & Markup);
+           (W, "<style>body { margin: 0; font-size: 16px; } svg { width: auto; height: auto; }"
+               & "</style>" & Markup);
          Adi.Widget.Build_Items (+W);
          Idx := Find_First_Image_Item_Index (W);
          Assert (Idx > 0, What & ": an image");
@@ -1094,6 +1097,387 @@ procedure Html_View_Test is
       Wide_Owner := Adi.Image.Null_Image_Owner;
       New_Line;
    end Test_Img_Dimension_Attributes;
+
+   --  120x80 natural, for the replaced boxes below.
+   Pic_Owner : Adi.Image.Image_Owner := Adi.Image.Null_Image_Owner;
+
+   function Pic_Asset
+     (Self : Adi.Widget.Html_View.Html_View_Handle;
+      URI  : String) return Adi.Image.Image_Handle
+   is
+      pragma Unreferenced (Self);
+   begin
+      return (if URI = "pic" then Adi.Image.To_Handle (Pic_Owner) else Adi.Image.Null_Image_Handle);
+   end Pic_Asset;
+
+   --  Replaced boxes as Chromium lays them out: edges and box-sizing,
+   --  margins and the space before them on a line, floats, absolutely
+   --  positioned boxes, flex and grid items, svg size attributes, and an
+   --  img without its image (HTML 15.4.1).
+   procedure Test_Replaced_Boxes is
+      use type Adi.Widget.Item_Kind;
+      W : constant Adi.Widget.Html_View.Html_View_Handle := Adi.Widget.Html_View.Create_Handle;
+
+      procedure Load (Markup : String) is
+      begin
+         Adi.Widget.Html_View.Set_HTML
+           (W, "<!DOCTYPE html><style>body { margin: 0; font-size: 16px; line-height: normal; }"
+               & " p { margin: 0; }</style>" & Markup);
+         Adi.Widget.Build_Items (+W);
+      end Load;
+
+      function Image (Nth : Positive := 1) return Adi.Core.Rectangle is
+         Seen : Natural := 0;
+      begin
+         for I in 1 .. Adi.Widget.Item_Count (+W) loop
+            if Adi.Widget.Get_Item (+W, I).Kind = Adi.Widget.Image_Item then
+               Seen := Seen + 1;
+               if Seen = Nth then
+                  return Adi.Widget.Get_Item (+W, I).Geometry;
+               end if;
+            end if;
+         end loop;
+         return (-1.0, -1.0, 0.0, 0.0);
+      end Image;
+
+      function Images return Natural is
+         N : Natural := 0;
+      begin
+         for I in 1 .. Adi.Widget.Item_Count (+W) loop
+            if Adi.Widget.Get_Item (+W, I).Kind = Adi.Widget.Image_Item then
+               N := N + 1;
+            end if;
+         end loop;
+         return N;
+      end Images;
+
+      function Panel (R, G, B : Natural) return Adi.Core.Rectangle is
+      begin
+         for I in 1 .. Adi.Widget.Item_Count (+W) loop
+            declare
+               It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, I);
+            begin
+               if It.Kind = Adi.Widget.Panel_Item and then It.Has_Style_Override
+                 and then Adi.CSS_Styles."="
+                   (Ref (It.Style_Override).Background_Color, Adi.CSS_Styles.RGB (R, G, B))
+               then
+                  return It.Geometry;
+               end if;
+            end;
+         end loop;
+         return (-1.0, -1.0, 0.0, 0.0);
+      end Panel;
+
+      function Text (Needle : String) return Adi.Core.Rectangle is
+        (if Find_Text_Item_Index (W, Needle) = 0 then (-1.0, -1.0, 0.0, 0.0)
+         else Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, Needle)).Geometry);
+
+      function Near (A, B : Adi.Core.Pixel_Type) return Boolean is (abs (A - B) < 0.6);
+
+      function Is_At (G : Adi.Core.Rectangle; X, Y, Width, Height : Adi.Core.Pixel_Type) return Boolean is
+        (Near (G.X, X) and then Near (G.Y, Y) and then Near (G.Width, Width)
+         and then Near (G.Height, Height));
+
+      function Image (G : Adi.Core.Rectangle) return String is
+        (G.X'Image & G.Y'Image & G.Width'Image & G.Height'Image);
+
+      function U (Code : Natural) return String is
+        (WW_Encode.Encode
+           (Item => [1 => Wide_Wide_Character'Val (Code)], Output_BOM => False));
+   begin
+      Put_Line ("Test: replaced boxes");
+      Pic_Owner := Adi.Image.Load_SVG_From_String
+        ("<svg xmlns='http://www.w3.org/2000/svg' width='120' height='80'>"
+         & "<rect width='120' height='80'/></svg>");
+      Adi.Widget.Html_View.Set_On_Load_Asset (W, Pic_Asset'Unrestricted_Access);
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 600.0));
+
+      --  Padding and border around the picture, the panel the border box.
+      Load ("<div><img src='pic' style='padding: 3px 5px 7px 11px; border: solid rgb(0, 0, 0);"
+            & " border-width: 2px 4px 6px 8px; background: rgb(1, 2, 3)'></div>");
+      Assert (Is_At (Panel (1, 2, 3), 0.0, 0.0, 148.0, 98.0),
+              "the border box holds padding and border:" & Image (Panel (1, 2, 3)));
+      Assert (Is_At (Image, 19.0, 5.0, 120.0, 80.0),
+              "the picture is in the content box:" & Image (Image));
+      Load ("<img src='pic' style='box-sizing: border-box; width: 100px; padding: 10px;"
+            & " background: rgb(1, 2, 3)'>");
+      Assert (Near (Panel (1, 2, 3).Width, 100.0) and then Near (Image.Width, 80.0)
+              and then Near (Image.Height, 80.0 * 80.0 / 120.0),
+              "border-box: the width is the border box's, the picture what the padding leaves:"
+              & Image (Image));
+
+      --  On a line: margins take room, the space before it stays, the
+      --  baseline is the margin box's bottom.
+      Load ("<p>a <img src='pic' style='margin: 0 7px 5px 9px'>b</p>");
+      declare
+         Space : constant Natural := Find_Exact_Text_Item_Index (W, " ");
+      begin
+         Assert (Space > 0
+                 and then Near (Image.X, Adi.Widget.Get_Item (+W, Space).Geometry.X
+                                         + Adi.Widget.Get_Item (+W, Space).Geometry.Width + 9.0)
+                 and then Near (Adi.Widget.Get_Item (+W, Space).Geometry.X,
+                                Text ("a").X + Text ("a").Width),
+                 "the space before it, then its left margin:" & Image (Image));
+      end;
+      Assert (Near (Text ("b").X, Image.X + 120.0 + 7.0), "its right margin before the next text");
+      Assert (Near (Image.Y, 0.0), "the line's top is its top margin edge");
+
+      --  A float's percentage width is of its containing block, once.
+      Load ("<div style='width: 400px'><img src='pic' style='float: left; width: 50%'></div>");
+      Assert (Is_At (Image, 0.0, 0.0, 200.0, 200.0 * 80.0 / 120.0),
+              "a floated percentage width:" & Image (Image));
+
+      --  Absolutely positioned: its own size, auto margins centring it.
+      Load ("<div style='position: relative; width: 400px; height: 300px'><img src='pic'"
+            & " style='position: absolute; inset: 0; margin: auto'></div>");
+      Assert (Is_At (Image, 140.0, 110.0, 120.0, 80.0),
+              "insets do not stretch it; auto margins centre it:" & Image (Image));
+
+      --  Flex and grid items: no line box around them; a grid's not stretched.
+      Load ("<div style='display: flex; align-items: flex-start'><img src='pic'></div>"
+            & "<div style='height: 5px; background: rgb(4, 5, 6)'></div>");
+      Assert (Near (Panel (4, 5, 6).Y, 80.0), "a flex item takes no line box:" & Image (Panel (4, 5, 6)));
+      Load ("<div style='display: grid; grid-template-columns: 200px'><img src='pic'"
+            & " style='height: 30px'></div>");
+      Assert (Is_At (Image, 0.0, 0.0, 45.0, 30.0),
+              "a grid item keeps its ratio, not stretched to its column:" & Image (Image));
+
+      --  An outer svg's width and height are its width and height.
+      Load ("<p style='font-size: 20px'><svg width='1em' height='1em' viewBox='0 0 10 10'>"
+            & "<rect width='10' height='10'/></svg></p>");
+      Assert (Near (Image.Width, 20.0) and then Near (Image.Height, 20.0),
+              "svg width='1em' is 1em:" & Image (Image));
+      Load ("<style>svg { width: 50px; }</style><svg width='100' height='40' viewBox='0 0 10 10'>"
+            & "<rect width='10' height='10'/></svg>");
+      Assert (Near (Image.Width, 50.0) and then Near (Image.Height, 40.0),
+              "a rule wins over them, the other attribute standing:" & Image (Image));
+      --  Its natural size and ratio: absolute width and height first,
+      --  the viewBox's ratio only without them (Chromium's sizes).
+      declare
+         procedure Svg (Attrs, Css : String; Want_W, Want_H : Adi.Core.Pixel_Type; What : String) is
+         begin
+            Load ("<div style='width: 400px'><svg " & Attrs & " style='" & Css & "'>"
+                  & "<rect width='4' height='4'/></svg></div>");
+            Assert (Near (Image.Width, Want_W) and then Near (Image.Height, Want_H),
+                    What & ":" & Image (Image));
+         end Svg;
+      begin
+         Svg ("width='100' height='50' viewBox='0 0 10 10'", "width: 100%; height: auto", 400.0, 200.0,
+              "width and height give the ratio over the viewBox");
+         Svg ("width='100' height='50' viewBox='0 0 10 40'", "width: 100%; height: auto", 400.0, 200.0,
+              "whatever the viewBox");
+         Svg ("width='100' height='50' viewBox='0 0 10 10'", "height: auto", 100.0, 50.0,
+              "and the natural height");
+         Svg ("width='100' height='50' viewBox='0 0 10 10'", "max-width: 60px; height: auto", 60.0, 30.0,
+              "a max-width keeps their ratio");
+         Svg ("width='100' height='50' viewBox='0 0 10 10'", "width: auto; height: auto", 100.0, 50.0,
+              "both auto: the natural size");
+         Svg ("width='10em' height='2em' viewBox='0 0 10 10'", "width: auto; height: auto", 160.0, 32.0,
+              "em are lengths");
+         Svg ("width=' 50 ' height='20 ' viewBox='0 0 40 20'", "width: auto; height: auto", 50.0, 20.0,
+              "white space around them is not read");
+         Svg ("width='100%' height='50' viewBox='0 0 10 10'", "width: auto; height: auto", 50.0, 50.0,
+              "a percentage is no natural size: the viewBox's ratio");
+      end;
+      Load ("<div style='width: 400px; display: flex'><svg viewBox='0 0 40 20'>"
+            & "<rect width='40' height='20'/></svg><span>M1</span></div>");
+      Assert (Image.Width > 300.0 and then Near (Image.Height, Image.Width / 2.0),
+              "a viewBox alone as a flex item: the room the line leaves it:" & Image (Image));
+      Load ("<svg viewBox='0 0 40 20' style='display: block'><rect width='40' height='20'/></svg>");
+      Assert (Near (Image.Width, 600.0) and then Near (Image.Height, 300.0),
+              "a viewBox alone: as wide as a block, by its ratio:" & Image (Image));
+      Load ("<svg style='display: block'><rect width='4' height='2'/></svg>");
+      Assert (Near (Image.Width, 300.0) and then Near (Image.Height, 150.0),
+              "nothing to go by: 300 by 150:" & Image (Image));
+
+      --  An img without its image: with no size, its alt text.
+      Load ("<div style='width: 300px'>x <img src='gone' width='100'"
+            & " style='background: rgb(7, 8, 9)' alt='A long alternative text that does not fit in"
+            & " the box at all'> y</div>");
+      declare
+         Box : constant Adi.Core.Rectangle := Panel (7, 8, 9);
+         Inside : Boolean := True;
+      begin
+         for I in 1 .. Adi.Widget.Item_Count (+W) loop
+            declare
+               It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, I);
+            begin
+               if It.Kind = Adi.Widget.Text_Item
+                 and then (Ada.Strings.Fixed.Index (To_String (It.Text_Content), "long") > 0
+                           or else Ada.Strings.Fixed.Index (To_String (It.Text_Content), "box") > 0)
+                 and then It.Geometry.X + It.Geometry.Width > Box.X + Box.Width + 0.5
+               then
+                  Inside := False;
+               end if;
+            end;
+         end loop;
+         Assert (Near (Box.Width, 300.0)
+                 and then Near (Box.Y + Box.Height, Text ("all").Y + Text ("all").Height),
+                 "a width alone does not apply on a line: as wide as the line,"
+                 & " as tall as its text:" & Image (Box));
+         Assert (Inside and then Text ("all").Y > Text ("long").Y, "its text wraps inside it");
+         Assert (Near (Text ("A").X, Box.X), "from the box's content edge");
+         Assert (Images = 0, "and no picture is drawn");
+      end;
+      Load ("<p>x <img src='gone' width='100' height='40' alt='Some alt text'"
+            & " style='background: rgb(7, 8, 9)'> y</p>");
+      Assert (Near (Panel (7, 8, 9).Width, 100.0) and then Near (Panel (7, 8, 9).Height, 40.0)
+              and then Find_Text_Item_Index (W, "alt") = 0,
+              "sized, it is the empty box its image will fill:" & Image (Panel (7, 8, 9)));
+      Load ("<img src='gone' alt='Some alt text' style='display: block; width: 60px;"
+            & " background: rgb(7, 8, 9)'>");
+      Assert (Near (Panel (7, 8, 9).Width, 60.0), "a block keeps its width:"
+              & Image (Panel (7, 8, 9)));
+      declare
+         Idx : constant Natural := Find_Text_Item_Index (W, "alt");
+      begin
+         Assert (Idx > 0 and then Adi.Widget.Get_Item (+W, Idx).Has_Clip
+                 and then Near (Adi.Widget.Get_Item (+W, Idx).Clip.Width, 60.0),
+                 "its text clipped to it");
+      end;
+      Load ("<div style='display: flex; width: 100px'><img src='gone'"
+            & " alt='Anunbreakablewordlongerthanitscontainer'></div>");
+      declare
+         Idx : constant Natural := Find_Text_Item_Index (W, "Anunbreakable");
+      begin
+         Assert (Idx > 0 and then Adi.Widget.Get_Item (+W, Idx).Geometry.Width > 100.0
+                 and then (not Adi.Widget.Get_Item (+W, Idx).Has_Clip
+                           or else Adi.Widget.Get_Item (+W, Idx).Clip.X
+                                   + Adi.Widget.Get_Item (+W, Idx).Clip.Width
+                                   >= Adi.Widget.Get_Item (+W, Idx).Geometry.X
+                                      + Adi.Widget.Get_Item (+W, Idx).Geometry.Width - 0.01),
+                 "a flex item grows to its word, which shows whole");
+      end;
+      --  Its widths are its text's as laid out: a box as wide as its
+      --  max-content holds the text on its lines, one as wide as its
+      --  min-content its widest piece, whatever the text and its
+      --  white-space.
+      declare
+         type Text_Access is access constant String;
+         Ideographs : aliased constant String :=
+           U (16#65E5#) & U (16#672C#) & U (16#8A9E#) & U (16#306E#) & U (16#30C6#)
+           & U (16#30AD#) & U (16#30B9#) & U (16#30C8#);
+         Glued      : aliased constant String := "a" & U (16#A0#) & "long" & U (16#A0#) & "glued word";
+         Words      : aliased constant String := "Some words of an alternative text, wrapped";
+         Mixed      : aliased constant String := "Mixed " & U (16#65E5#) & U (16#672C#) & U (16#8A9E#) & " text";
+         Lines_Text : aliased constant String := "First line" & ASCII.LF & "second, longer line";
+         Texts : constant array (1 .. 5) of Text_Access :=
+           [Ideographs'Access, Glued'Access, Words'Access, Mixed'Access, Lines_Text'Access];
+         Spaces : constant array (1 .. 5) of access constant String :=
+           [new String'("normal"), new String'("nowrap"), new String'("pre"),
+            new String'("pre-line"), new String'("pre-wrap")];
+
+         --  The right edge of the furthest text item.
+         function Reach return Adi.Core.Pixel_Type is
+            R : Adi.Core.Pixel_Type := 0.0;
+         begin
+            for I in 1 .. Adi.Widget.Item_Count (+W) loop
+               declare
+                  It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, I);
+               begin
+                  if It.Kind = Adi.Widget.Text_Item then
+                     R := Adi.Core.Pixel_Type'Max (R, It.Geometry.X + It.Geometry.Width);
+                  end if;
+               end;
+            end loop;
+            return R;
+         end Reach;
+
+         procedure Check (T, WS, Room : String) is
+         begin
+            Load ("<div style='width: " & Room & "'><img src='gone' alt='" & T
+                  & "' style='white-space: " & WS & "; background: rgb(7, 8, 9)'></div>");
+            Assert (abs (Panel (7, 8, 9).X + Panel (7, 8, 9).Width - Reach) < 0.01,
+                    "measured as laid out (" & WS & ", room " & Room & "):"
+                    & Image (Panel (7, 8, 9)) & Reach'Image);
+         end Check;
+      begin
+         for T of Texts loop
+            for WS of Spaces loop
+               Check (T.all, WS.all, "4000px");
+               Check (T.all, WS.all, "0");
+            end loop;
+         end loop;
+      end;
+      --  Ideographs break between them, a no-break space does not.
+      Load ("<div style='width: 60px'><img src='gone' alt='" & U (16#65E5#) & U (16#672C#)
+            & U (16#8A9E#) & U (16#306E#) & U (16#30C6#) & U (16#30AD#) & U (16#30B9#) & U (16#30C8#)
+            & "' style='background: rgb(7, 8, 9)'></div>");
+      Assert (Panel (7, 8, 9).Width <= 60.0 and then Panel (7, 8, 9).Height > 30.0,
+              "ideographs wrap in a narrow box:" & Image (Panel (7, 8, 9)));
+      Load ("<div style='width: 40px'><img src='gone' alt='a" & U (16#A0#) & "glued" & U (16#A0#)
+            & "word' style='background: rgb(7, 8, 9)'></div>");
+      Assert (Panel (7, 8, 9).Width > 40.0 and then Panel (7, 8, 9).Height < 30.0,
+              "no-break spaces keep one line:" & Image (Panel (7, 8, 9)));
+      --  Its text never reaches out of it.
+      Load ("<p>X <img src='gone' alt='Supercalifragilisticexpialidocious'"
+            & " style='max-width: 60px; background: rgb(7, 8, 9)'> Y</p>");
+      declare
+         Idx : constant Natural := Find_Text_Item_Index (W, "Supercal");
+      begin
+         Assert (Near (Panel (7, 8, 9).Width, 60.0)
+                 and then Idx > 0 and then Adi.Widget.Get_Item (+W, Idx).Has_Clip
+                 and then Near (Adi.Widget.Get_Item (+W, Idx).Clip.Width, 60.0),
+                 "a word longer than its max-width is clipped to its content box");
+      end;
+      Load ("<p>x<img src='gone' alt='' style='background: rgb(7, 8, 9)'>y</p>");
+      Assert (Panel (7, 8, 9).Width <= 0.0 and then Near (Text ("y").X, Text ("x").X + Text ("x").Width),
+              "an empty alt is nothing on a line");
+      Load ("<p><img src='gone' width='60' height='40' style='background: rgb(7, 8, 9)'></p>");
+      Assert (Is_At (Panel (7, 8, 9), 0.0, 0.0, 60.0, 40.0),
+              "without alt text, sized, it is an empty box of its size:" & Image (Panel (7, 8, 9)));
+      Load ("<img src='gone' width='600' height='300' style='max-width: 100px; height: auto;"
+            & " display: block; background: rgb(7, 8, 9)'>");
+      Assert (Is_At (Panel (7, 8, 9), 0.0, 0.0, 100.0, 50.0),
+              "its attributes' ratio sizes it until its image comes:" & Image (Panel (7, 8, 9)));
+      declare
+         Long : constant String (1 .. 3 * Adi.Widget.Html_View.Testing.Max_Alt_Text_Bytes) :=
+           [others => 'w'];
+         Laid : Natural := 0;
+      begin
+         Load ("<p><img src='gone' alt='" & Long & "'></p>");
+         for I in 1 .. Adi.Widget.Item_Count (+W) loop
+            if Adi.Widget.Get_Item (+W, I).Kind = Adi.Widget.Text_Item then
+               Laid := Laid + Length (Adi.Widget.Get_Item (+W, I).Text_Content);
+            end if;
+         end loop;
+         Assert (Laid <= Adi.Widget.Html_View.Testing.Max_Alt_Text_Bytes,
+                 "at most Max_Alt_Text_Bytes of its alt text:" & Laid'Image);
+      end;
+
+      --  Quirks mode: a size on one side is the other's.
+      declare
+         Q : constant Adi.Widget.Html_View.Html_View_Handle := Adi.Widget.Html_View.Create_Handle;
+      begin
+         Adi.Widget.Html_View.Set_Quirks_Detection (Q, True);
+         Adi.Widget.Set_Geometry (+Q, (X => 0.0, Y => 0.0, Width => 600.0, Height => 600.0));
+         Adi.Widget.Html_View.Set_HTML
+           (Q, "<body style='margin: 0'><img src='gone' width='50'"
+               & " style='display: block; background: rgb(7, 8, 9)'>");
+         Adi.Widget.Build_Items (+Q);
+         declare
+            G : Adi.Core.Rectangle := (-1.0, -1.0, 0.0, 0.0);
+         begin
+            for I in 1 .. Adi.Widget.Item_Count (+Q) loop
+               declare
+                  It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+Q, I);
+               begin
+                  if It.Kind = Adi.Widget.Panel_Item and then It.Has_Style_Override
+                    and then Adi.CSS_Styles."="
+                      (Ref (It.Style_Override).Background_Color, Adi.CSS_Styles.RGB (7, 8, 9))
+                  then
+                     G := It.Geometry;
+                  end if;
+               end;
+            end loop;
+            Assert (Near (G.Width, 50.0) and then Near (G.Height, 50.0),
+                    "quirks: a width alone is its height too:" & Image (G));
+         end;
+      end;
+
+      Pic_Owner := Adi.Image.Null_Image_Owner;
+      New_Line;
+   end Test_Replaced_Boxes;
 
    procedure Test_Grid_Px_Track_Follows_Content_Scale is
       W   : constant Adi.Widget.Html_View.Html_View_Handle :=
@@ -5636,7 +6020,7 @@ procedure Html_View_Test is
 
       --  An image's max-width, and what a percentage one asks of a flex
       --  item's minimum.
-      Load (".n { width: 100px; } svg { max-width: 100%; }"
+      Load (".n { width: 100px; } svg { max-width: 100%; height: auto; }"
             & " .f { display: flex; } .i { flex: 1; background: rgb(4, 5, 6); }",
             "<div class='n'><svg width='400' height='200'><rect width='400' height='200'/></svg></div>"
             & "<div class='f'><div class='i box'><svg width='2000' height='10'>"
@@ -6697,11 +7081,16 @@ procedure Html_View_Test is
         (W, "<p><img src='missing.png' alt='Caf&eacute; &amp; more'></p>");
       Adi.Widget.Build_Items (+W);
       declare
-         Idx : constant Natural := Find_Text_Item_Index (W, "Caf");
+         Idx  : constant Natural := Find_Text_Item_Index (W, "Caf");
+         --  The alt text is laid out as text, a run a word.
+         Text : Unbounded_String;
       begin
-         Assert (Idx > 0
-                 and then To_String (Adi.Widget.Get_Item (+W, Positive (Idx)).Text_Content)
-                          = "Caf" & U (16#E9#) & " & more",
+         if Idx > 0 then
+            for I in Idx .. Natural'Min (Idx + 2, Adi.Widget.Item_Count (+W)) loop
+               Append (Text, Adi.Widget.Get_Item (+W, I).Text_Content);
+            end loop;
+         end if;
+         Assert (Idx > 0 and then To_String (Text) = "Caf" & U (16#E9#) & " & more",
                  "an img alt attribute is decoded");
       end;
       New_Line;
@@ -8781,6 +9170,7 @@ begin
    Test_Image_Not_Stretched_To_Line_Height;
    Test_Replaced_Limits;
    Test_Img_Dimension_Attributes;
+   Test_Replaced_Boxes;
    Test_Content_Scale_Is_Linear;
    Test_Percent_Font_And_Line_Height;
    Test_Selectors;

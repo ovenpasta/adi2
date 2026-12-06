@@ -12,6 +12,7 @@ with Adi.Widget.Html_View.Layout_Boxes;   use Adi.Widget.Html_View.Layout_Boxes;
 with Adi.Widget.Html_View.Lines;          use Adi.Widget.Html_View.Lines;
 with Adi.Widget.Html_View.Layout_Items; use Adi.Widget.Html_View.Layout_Items;
 with Adi.Widget.Html_View.Layout_Table; use Adi.Widget.Html_View.Layout_Table;
+with Adi.Widget.Html_View.Replaced;     use Adi.Widget.Html_View.Replaced;
 
 package body Adi.Widget.Html_View.Layout_Positioned is
 
@@ -751,6 +752,78 @@ package body Adi.Widget.Html_View.Layout_Positioned is
       end loop;
    end Apply_Shifts;
 
+   --  An absolutely positioned replaced box (CSS 2.1 10.3.8, 10.6.5):
+   --  its size Size_Replaced's, the room its insets leave what a ratio
+   --  without a natural size fills; then, where the insets on both
+   --  sides are set, auto margins share what is left, the start one
+   --  giving way when it is negative across. W and H are its border box.
+   procedure Size_Replaced_Absolute
+     (C          : Layout_Context;
+      Style      : Resolved_Style;
+      Nat        : Natural_Size;
+      CB         : Rectangle;
+      L, R, T, B : Pixel_Type;
+      Insets     : Edge_Pixels;
+      M          : in out Edge_Pixels;
+      W, H       : out Pixel_Type)
+   with No_Inline;
+
+   procedure Size_Replaced_Absolute
+     (C          : Layout_Context;
+      Style      : Resolved_Style;
+      Nat        : Natural_Size;
+      CB         : Rectangle;
+      L, R, T, B : Pixel_Type;
+      Insets     : Edge_Pixels;
+      M          : in out Edge_Pixels;
+      W, H       : out Pixel_Type)
+   is
+      None : constant Pixel_Type := Pixel_Type'Last;
+      function Set (V : Pixel_Type) return Pixel_Type is (if V = None then 0.0 else V);
+   begin
+      Size_Replaced_Box
+        (C, Style, Nat, CB.Width, CB.Height, Insets,
+         CB.Width - Set (L) - Set (R) - M.Left - M.Right, W, H);
+      if L /= None and then R /= None then
+         declare
+            Auto_L : constant Boolean := Style.Margin (Left).Kind = Auto;
+            Auto_R : constant Boolean := Style.Margin (Right).Kind = Auto;
+            Free   : constant Pixel_Type := CB.Width - L - R - W - M.Left - M.Right;
+         begin
+            if Auto_L and then Auto_R then
+               if Free >= 0.0 then
+                  M.Left := Free / 2.0;
+                  M.Right := Free / 2.0;
+               elsif Style.Direction = Dir_RTL then
+                  M.Left := Free;
+               else
+                  M.Right := Free;
+               end if;
+            elsif Auto_L then
+               M.Left := Free;
+            elsif Auto_R then
+               M.Right := Free;
+            end if;
+         end;
+      end if;
+      if T /= None and then B /= None then
+         declare
+            Auto_T : constant Boolean := Style.Margin (Top).Kind = Auto;
+            Auto_B : constant Boolean := Style.Margin (Bottom).Kind = Auto;
+            Free   : constant Pixel_Type := CB.Height - T - B - H - M.Top - M.Bottom;
+         begin
+            if Auto_T and then Auto_B then
+               M.Top := Free / 2.0;
+               M.Bottom := Free / 2.0;
+            elsif Auto_T then
+               M.Top := Free;
+            elsif Auto_B then
+               M.Bottom := Free;
+            end if;
+         end;
+      end if;
+   end Size_Replaced_Absolute;
+
    procedure Lay_Out_Absolutes (C : in out Layout_Context) is
       Self : Html_View renames C.View.all;
       Result : Document_Layout renames C.Result.all;
@@ -780,11 +853,12 @@ package body Adi.Widget.Html_View.Layout_Positioned is
             CB    : constant Rectangle :=
               (if E.Block = 0 then (0.0, 0.0, Content.Width, Content.Height)
                else Padding_Box (Containing (E.Block)));
-            Style : constant Resolved_Style := Element_Style (C, E.Element, E.Parent_Style);
+            RB    : Replaced_Box;
+            Style : constant Resolved_Style := Classified_Style (C, E.Element, E.Parent_Style, RB);
             Font  : constant Pixel_Type := Local_Font_Size_Px (C, Style);
             N     : Node;
             Src   : constant Item_Source := (Element => E.Element, First => 1, Last => 1, others => <>);
-            M     : constant Edge_Pixels :=
+            M     : Edge_Pixels :=
               Resolve_Margin_Edges (C, Style.Margin, Style, CB.Width);
             Pad   : constant Edge_Pixels :=
               Resolve_Box_Edges (C, Style.Padding, Style, CB.Width);
@@ -828,41 +902,54 @@ package body Adi.Widget.Html_View.Layout_Positioned is
             --  which is definite (CSS 2.1 10.5).
             C.Block_Def_H := CB.Height;
             Copy_Node (Self, E.Element, N);
-            W := Box_Px (C, Style.Width, CB.Width, Style, Insets_W);
-            --  A table is measured whatever its width: none is narrower
-            --  than its content (CSS 2.1 17.5.2.2).
-            if Is_Table then
-               Table_Content_Widths
-                 (C, N, Src, E.Parent_Style, M, CB.Width, Min_C, Max_C);
-            elsif W = None and then (L = None or else R = None) then
-               Content_Widths (C, N, Src, E.Parent_Style, M, CB.Width, Min_C, Max_C);
-            end if;
-            if W = None then
-               if L /= None and then R /= None then
-                  W := Pixel_Type'Max (0.0, CB.Width - L - R - M.Left - M.Right);
-               else
-                  declare
-                     Room : constant Pixel_Type := Pixel_Type'Max
-                       (0.0, CB.Width - (if L = None then 0.0 else L)
-                             - (if R = None then 0.0 else R) - M.Left - M.Right);
-                  begin
-                     W := Pixel_Type'Min (Max_C, Pixel_Type'Max (Min_C, Room));
-                  end;
+            if RB.Mode = Picture then
+               Size_Replaced_Absolute
+                 (C, Style, RB.Nat, CB, L, R, T, B,
+                  (Top    => Pad.Top + Brd.Top,
+                   Right  => Pad.Right + Brd.Right,
+                   Bottom => Pad.Bottom + Brd.Bottom,
+                   Left   => Pad.Left + Brd.Left),
+                  M, W, H);
+            else
+               W := Box_Px (C, Style.Width, CB.Width, Style, Insets_W);
+               --  A table is measured whatever its width: none is narrower
+               --  than its content (CSS 2.1 17.5.2.2).
+               if Is_Table then
+                  Table_Content_Widths
+                    (C, N, Src, E.Parent_Style, M, CB.Width, Min_C, Max_C);
+               elsif W = None and then (L = None or else R = None) and then RB.Mode = Fallback then
+                  Fallback_Widths
+                    (C, E.Element, RB.Content, Style, Insets_W, CB.Width, Min_C, Max_C);
+               elsif W = None and then (L = None or else R = None) then
+                  Content_Widths (C, N, Src, E.Parent_Style, M, CB.Width, Min_C, Max_C);
                end if;
-            end if;
-            W := Clamped (W, Style.Min_Width, Style.Max_Width, CB.Width, Insets_W);
-            if Is_Table then
-               W := Pixel_Type'Max (W, Min_C);
-            end if;
+               if W = None then
+                  if L /= None and then R /= None then
+                     W := Pixel_Type'Max (0.0, CB.Width - L - R - M.Left - M.Right);
+                  else
+                     declare
+                        Room : constant Pixel_Type := Pixel_Type'Max
+                          (0.0, CB.Width - (if L = None then 0.0 else L)
+                                - (if R = None then 0.0 else R) - M.Left - M.Right);
+                     begin
+                        W := Pixel_Type'Min (Max_C, Pixel_Type'Max (Min_C, Room));
+                     end;
+                  end if;
+               end if;
+               W := Clamped (W, Style.Min_Width, Style.Max_Width, CB.Width, Insets_W);
+               if Is_Table then
+                  W := Pixel_Type'Max (W, Min_C);
+               end if;
 
-            H := Box_Px (C, Style.Height, CB.Height, Style, Insets_H);
-            if H = None and then T /= None and then B /= None then
-               H := Pixel_Type'Max (0.0, CB.Height - T - B - M.Top - M.Bottom);
-            end if;
-            if H /= None then
-               H := Pixel_Type'Max
-                 (Insets_H,
-                  Clamped (H, Style.Min_Height, Style.Max_Height, CB.Height, Insets_H));
+               H := Box_Px (C, Style.Height, CB.Height, Style, Insets_H);
+               if H = None and then T /= None and then B /= None then
+                  H := Pixel_Type'Max (0.0, CB.Height - T - B - M.Top - M.Bottom);
+               end if;
+               if H /= None then
+                  H := Pixel_Type'Max
+                    (Insets_H,
+                     Clamped (H, Style.Min_Height, Style.Max_Height, CB.Height, Insets_H));
+               end if;
             end if;
 
             Box_X :=
@@ -892,7 +979,8 @@ package body Adi.Widget.Html_View.Layout_Positioned is
                Lay_Out_Absolutes.C.Absolute_Layer := E.Layer;
                Lay_Out_Absolutes.C.Open_Layer := E.Layer;
                Lay_Out_Item
-                 (Lay_Out_Absolutes.C, N, Src, E.Parent_Style, To_String (E.Link), (Box_X, Box_Y, W, 0.0), M,
+                 (Lay_Out_Absolutes.C, N, Src, E.Parent_Style, To_String (E.Link), (Box_X, Box_Y, W, 0.0),
+                  (if RB.Mode = Picture then Zero_Edges else M),
                   CB.Width, Normal_Sizing, Bottom, Extent,
                   Def_H => (if H = None then -1.0 else H));
                Lay_Out_Absolutes.C.Absolute_Layer := 0;
@@ -929,8 +1017,9 @@ package body Adi.Widget.Html_View.Layout_Positioned is
                end loop;
             end;
 
-            --  Its own panel is the first thing it added.
-            if H /= None and then Result.Items.Length > Mark then
+            --  Its own panel is the first thing it added; a replaced
+            --  box is its size already.
+            if H /= None and then RB.Mode /= Picture and then Result.Items.Length > Mark then
                Result.Items.Reference (Positive (Mark) + 1).Geometry.Height := H;
             end if;
             C.Block_Def_H := Outer_Def_H;

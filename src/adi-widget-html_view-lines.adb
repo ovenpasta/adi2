@@ -390,7 +390,7 @@ package body Adi.Widget.Html_View.Lines is
 
          Marker_Size :=
            Measure_Text
-             (Style,
+             (C.View.all.Doc.all, Style,
               Marker_Text,
               Self.Content_Scale,
               Root_Font_Px,
@@ -1722,7 +1722,7 @@ package body Adi.Widget.Html_View.Lines is
       declare
          W : constant Pixel_Type :=
            Measure_Text
-             (Style, Text (Text'First .. Last), Self.Content_Scale, Root_Font_Px,
+             (C.View.all.Doc.all, Style, Text (Text'First .. Last), Self.Content_Scale, Root_Font_Px,
               Content.Width, Content.Height).Width;
       begin
          return (if Current_Line_RTL then -W else W);
@@ -1783,7 +1783,7 @@ package body Adi.Widget.Html_View.Lines is
                declare
                   Size : constant Size_2D :=
                     Measure_Text
-                      (Style, Text (First .. Text'Last), Self.Content_Scale, Root_Font_Px,
+                      (C.View.all.Doc.all, Style, Text (First .. Text'Last), Self.Content_Scale, Root_Font_Px,
                        Content.Width, Content.Height);
                begin
                   Make_Room (C, Size.Width, Size.Height);
@@ -1803,7 +1803,7 @@ package body Adi.Widget.Html_View.Lines is
                       and then Adi.Line_Breaks.Glues_Atomic (Text, Before => False))
          and then X
            + Measure_Text
-               (Style,
+               (C.View.all.Doc.all, Style,
                 Text,
                 Self.Content_Scale,
                 Root_Font_Px,
@@ -1828,7 +1828,7 @@ package body Adi.Widget.Html_View.Lines is
 
       Run_W :=
         Measure_Text
-          (Style,
+          (C.View.all.Doc.all, Style,
            To_String (Draw_Text),
            Self.Content_Scale,
            Root_Font_Px,
@@ -1999,7 +1999,7 @@ package body Adi.Widget.Html_View.Lines is
                      W     : constant Pixel_Type :=
                        (if A = Slice_First and then B = Slice_Last and then Guess then Run_W
                         else Measure_Text
-                               (Style, Piece, Self.Content_Scale, Root_Font_Px,
+                               (C.View.all.Doc.all, Style, Piece, Self.Content_Scale, Root_Font_Px,
                                 Content.Width, Content.Height,
                                 (if Guess then Adi.Bidi.Shape_Default
                                  else Piece_Shaping (Lv))).Width);
@@ -2189,7 +2189,7 @@ package body Adi.Widget.Html_View.Lines is
       if Space then
          Space_W :=
            Measure_Text
-             (Outer_Style, " ", Self.Content_Scale, C.Root_Font_Px, C.Content.Width,
+             (C.View.all.Doc.all, Outer_Style, " ", Self.Content_Scale, C.Root_Font_Px, C.Content.Width,
               C.Content.Height).Width;
       end if;
       --  A space before it, outside it, unless the line breaks there.
@@ -2335,38 +2335,201 @@ package body Adi.Widget.Html_View.Lines is
       Flow.Break_Next := Wraps;
    end Close_Atomic_Run;
 
-   procedure Add_Block_Image
-     (C       : in out Layout_Context;
-      Img     : Adi.Image.Image_Handle;
-      Width   : Pixel_Type;
-      Height  : Pixel_Type;
-      Href    : String;
-      Style   : Resolved_Style;
-      Aligned : Descendant_Align)
+   --  Whether a replaced element's box paints anything of its own:
+   --  a background, a border or a shadow.
+   function Box_Paints (C : Layout_Context; Style : Resolved_Style) return Boolean is
+     (Style.Background_Color /= Default_Background
+      or else Style.Background_Image /= Default_Background_Image
+      or else Style.Box_Shadow /= No_Shadow
+      or else Border_Edges (C, Style) /= Zero_Edges);
+
+   --  The picture of a replaced box, in its content box Geom inside
+   --  Insets of its border box Border: its corners those of the border
+   --  box less the insets, so it is clipped to the content edge's curve
+   --  (CSS Backgrounds 3 5.3).
+   function Picture_Item
+     (C      : Layout_Context;
+      Img    : Adi.Image.Image_Handle;
+      Geom   : Rectangle;
+      Border : Rectangle;
+      Insets : Edge_Pixels;
+      Style  : Resolved_Style) return Item
+   with No_Inline;
+
+   function Picture_Item
+     (C      : Layout_Context;
+      Img    : Adi.Image.Image_Handle;
+      Geom   : Rectangle;
+      Border : Rectangle;
+      Insets : Edge_Pixels;
+      Style  : Resolved_Style) return Item
    is
-      Result : Document_Layout renames C.Result.all;
+   begin
+      if Insets = Zero_Edges then
+         return Image_Item (C, Img, Geom, Style);
+      end if;
+      declare
+         Inner : Resolved_Style := Style;
+         R     : constant Corner_Pixels :=
+           Resolve_Border_Radius_Px (Style.Border_Radius, Border.Width, Border.Height);
+         function Less (V : Float; A, B : Pixel_Type) return Length_Value is
+           (Pixels_As_Length (Pixel_Type'Max (0.0, Pixel_Type (V) - Pixel_Type'Max (A, B))));
+      begin
+         Inner.Border_Radius :=
+           Radius (Less (R.Top_Left, Insets.Left, Insets.Top),
+                   Less (R.Top_Right, Insets.Right, Insets.Top),
+                   Less (R.Bottom_Right, Insets.Right, Insets.Bottom),
+                   Less (R.Bottom_Left, Insets.Left, Insets.Bottom));
+         Inner.Border_Width := Default_Border_Width;
+         return Image_Item (C, Img, Geom, Inner);
+      end;
+   end Picture_Item;
+
+   --  A replaced box's items at its border box Border: a panel when it
+   --  paints, then its picture in its content box, Insets in, when it
+   --  has an image or Keep_Empty; and its link over the border box.
+   procedure Replaced_Items
+     (C      : in out Layout_Context;
+      Img    : Adi.Image.Image_Handle;
+      Border : Rectangle;
+      Insets : Edge_Pixels;
+      Href   : String;
+      Style  : Resolved_Style;
+      Keep_Empty : Boolean)
+   with No_Inline;
+
+   procedure Replaced_Items
+     (C      : in out Layout_Context;
+      Img    : Adi.Image.Image_Handle;
+      Border : Rectangle;
+      Insets : Edge_Pixels;
+      Href   : String;
+      Style  : Resolved_Style;
+      Keep_Empty : Boolean)
+   is
+      Result  : Document_Layout renames C.Result.all;
+      Content : constant Rectangle :=
+        (X      => Border.X + Insets.Left,
+         Y      => Border.Y + Insets.Top,
+         Width  => Pixel_Type'Max (0.0, Border.Width - Across (Insets)),
+         Height => Pixel_Type'Max (0.0, Border.Height - Down (Insets)));
+      Link    : Natural;
+      pragma Unreferenced (Link);
+   begin
+      if Box_Paints (C, Style) then
+         declare
+            It : Item := Make_Panel (Any_Part, Border, 0);
+         begin
+            It.Has_Style_Override := True;
+            It.Style_Override := Intern_Used (Panel_Style (Style, Border_Edges (C, Style)));
+            Result.Items.Append (It);
+         end;
+      end if;
+      if (Keep_Empty or else Img /= Adi.Image.Null_Image_Handle)
+        and then Content.Width > 0.0 and then Content.Height > 0.0
+      then
+         Result.Items.Append (Picture_Item (C, Img, Content, Border, Insets, Style));
+      end if;
+      if Border.Width > 0.0 and then Border.Height > 0.0 then
+         Link := Add_Link_Fragment (C, Border, Href, Is_Unseen (Style));
+      end if;
+   end Replaced_Items;
+
+   procedure Add_Replaced_Run
+     (C          : in out Layout_Context;
+      Img        : Adi.Image.Image_Handle;
+      Width      : Pixel_Type;
+      Height     : Pixel_Type;
+      Insets     : Edge_Pixels;
+      Margins    : Edge_Pixels;
+      Href       : String;
+      Style      : Resolved_Style;
+      Node       : Positive;
+      Keep_Empty : Boolean := False)
+   is
+      Result  : Document_Layout renames C.Result.all;
+      Box_W   : constant Pixel_Type := Width + Across (Insets);
+      Box_H   : constant Pixel_Type := Height + Down (Insets);
+      Outer_W : constant Pixel_Type := Margins.Left + Box_W + Margins.Right;
+      Outer_H : constant Pixel_Type := Margins.Top + Box_H + Margins.Bottom;
+      Wraps   : constant Boolean := Wrap_Allowed (Style);
+      --  Its picture is its run's item, without edges or margins.
+      Plain   : constant Boolean :=
+        Insets = Zero_Edges and then Margins = Zero_Edges and then not Box_Paints (C, Style);
+      A       : Atomic_Inline;
+      From_X, From_Y : Pixel_Type;
+   begin
+      A.Links := Natural (Result.Links.Length);
+      A.Absolutes := Natural (C.Absolutes.Length);
+      Open_Atomic_Run (C, A, Node, Outer_W, Outer_H, Wraps, Href, Style);
+      A.Links := Natural (Result.Links.Length);
+      From_X := C.Flow.X;
+      From_Y := Line_Top (C);
+      if Plain then
+         --  Its picture stands for the slot.
+         if Keep_Empty or else Img /= Adi.Image.Null_Image_Handle then
+            Result.Items.Replace_Element
+              (A.Slot, Image_Item (C, Img, (From_X, From_Y, Box_W, Box_H), Style));
+         end if;
+         if Box_W > 0.0 and then Box_H > 0.0 then
+            declare
+               Link : constant Natural :=
+                 Add_Link_Fragment (C, (From_X, From_Y, Box_W, Box_H), Href, Is_Unseen (Style));
+               pragma Unreferenced (Link);
+            begin
+               null;
+            end;
+         end if;
+      else
+         Replaced_Items
+           (C, Img, (From_X + Margins.Left, From_Y + Margins.Top, Box_W, Box_H), Insets,
+            Href, Style, Keep_Empty);
+      end if;
+      --  Its baseline is its margin box's bottom (CSS 2.1 10.8.1); an
+      --  img's box without its image, its content box's, as Chromium
+      --  places the box it draws in its place.
+      Close_Atomic_Run
+        (C, A, Outer_W, Outer_H, From_X, From_Y,
+         (if Keep_Empty and then Img = Adi.Image.Null_Image_Handle
+          then Outer_H - Margins.Bottom - Insets.Bottom else Outer_H),
+         Style, Wraps);
+   end Add_Replaced_Run;
+
+   procedure Add_Block_Image
+     (C          : in out Layout_Context;
+      Img        : Adi.Image.Image_Handle;
+      Width      : Pixel_Type;
+      Height     : Pixel_Type;
+      Insets     : Edge_Pixels;
+      Margins    : Edge_Pixels;
+      Href       : String;
+      Style      : Resolved_Style;
+      Aligned    : Descendant_Align;
+      Keep_Empty : Boolean := False)
+   is
       Flow : Flow_State renames C.Flow;
       Y : Pixel_Type renames C.Flow.Y;
-      Margins : Edge_Pixels := Resolve_Margin_Edges (C, Style.Margin, Style, Block_Width (C));
+      M     : Edge_Pixels := Margins;
+      Box_W : constant Pixel_Type := Width + Across (Insets);
+      Box_H : constant Pixel_Type := Height + Down (Insets);
       Left  : Pixel_Type := Flow.Block_Left;
       Right : Pixel_Type := Flow.Block_Right;
       Geom  : Rectangle;
-      Link  : Natural;
    begin
       if Has_Line_Content (C) or else Flow.Pending_Space then
          New_Line (C);
       end if;
-      Clear_Floats (C, Style.Clear_Mode, Margins.Top);
-      Collapse_Into (C, Margins.Top);
+      Clear_Floats (C, Style.Clear_Mode, M.Top);
+      Collapse_Into (C, M.Top);
       Flush_Pending_Margin (C);
 
-      --  Its border box stays clear of floats (CSS 2.1 9.5).
+      --  Its margin box stays clear of floats (CSS 2.1 9.5).
       if not Adi.HTML_Floats.Is_Empty (Flow.Floats) then
          declare
             Top : Pixel_Type;
          begin
             Adi.HTML_Floats.Fit
-              (Flow.Floats, Width + Margins.Left + Margins.Right, Height, Y,
+              (Flow.Floats, Box_W + M.Left + M.Right, Box_H, Y,
                Flow.Block_Left, Flow.Block_Right, Top, Left, Right, C.View.all.Doc.Float_Steps);
             Y := Pixel_Type'Max (Y, Top);
          end;
@@ -2375,19 +2538,16 @@ package body Adi.Widget.Html_View.Lines is
       --  An outside marker waiting for a line goes beside its top.
       Place_Markers_At_Top (C);
 
-      Place_In_Width (C, Style, Right - Left, Width, Margins, Aligned);
-      Geom := (X => Left + Margins.Left, Y => Y, Width => Width, Height => Height);
-      if Width > 0.0 and then Height > 0.0 then
-         Result.Items.Append (Image_Item (C, Img, Geom, Style));
-         Link := Add_Link_Fragment (C, Geom, Href, Is_Unseen (Style));
-      end if;
+      Place_In_Width (C, Style, Right - Left, Box_W, M, Aligned);
+      Geom := (X => Left + M.Left, Y => Y, Width => Box_W, Height => Box_H);
+      Replaced_Items (C, Img, Geom, Insets, Href, Style, Keep_Empty);
 
       Flow.Extent :=
-        Pixel_Type'Max (Flow.Extent, Geom.X + Width + Margins.Right + Flow.Right_Inset);
-      Y := Y + Pixel_Type'Max (0.0, Height);
+        Pixel_Type'Max (Flow.Extent, Geom.X + Box_W + M.Right + Flow.Right_Inset);
+      Y := Y + Pixel_Type'Max (0.0, Box_H);
       Flow.X := Line_Start (C);
       Flow.Pending_Space := False;
-      Set_Pending (C, Margins.Bottom);
+      Set_Pending (C, M.Bottom);
    end Add_Block_Image;
 
    procedure Add_Horizontal_Rule (C : in out Layout_Context; Style : Resolved_Style; Aligned : Descendant_Align) is
@@ -2490,7 +2650,7 @@ package body Adi.Widget.Html_View.Lines is
 
             function Fits (Index : Positive) return Boolean is
               (Measure_Text
-                 (Style, Joined (Head, Word (First .. Ends (Index))), Self.Content_Scale,
+                 (C.View.all.Doc.all, Style, Joined (Head, Word (First .. Ends (Index))), Self.Content_Scale,
                   Root_Font_Px, Content.Width, Content.Height).Width <= Room);
 
             --  The longest piece that fits, else the shortest: pieces
@@ -2642,7 +2802,7 @@ package body Adi.Widget.Html_View.Lines is
       begin
          Acc := Acc
            + Measure_Text
-               (S, Text, Self.Content_Scale, C.Root_Font_Px, C.Content.Width,
+               (C.View.all.Doc.all, S, Text, Self.Content_Scale, C.Root_Font_Px, C.Content.Width,
                 C.Content.Height).Width;
          Done := Done or else Acc > Room;
          Keep_Last (Text);
@@ -2877,13 +3037,122 @@ package body Adi.Widget.Html_View.Lines is
          Room : constant Pixel_Type :=
            Line_End (C) + Fit_Slack - C.Flow.X
            - Measure_Text
-               (Style, Joined ((if C.Flow.Pending_Space then " " else ""), Word),
+               (C.View.all.Doc.all, Style, Joined ((if C.Flow.Pending_Space then " " else ""), Word),
                 Self.Content_Scale, C.Root_Font_Px, C.Content.Width, C.Content.Height).Width;
       begin
          return Room < 0.0
            or else Glued_Width (C, Word, Text (Stop .. Text'Last), Style, Source, Room) > Room;
       end;
    end Glued_Overflows;
+
+   procedure Text_Widths
+     (C            : Layout_Context;
+      Text         : String;
+      Style        : Resolved_Style;
+      Min_W, Max_W : out Pixel_Type)
+   is
+      Self  : Html_View renames C.View.all;
+      Wraps : constant Boolean := Wrap_Allowed (Style);
+
+      function Width (S : String) return Pixel_Type is
+        (Measure_Text (C.View.all.Doc.all, Style, S, Self.Content_Scale, C.Root_Font_Px,
+                       C.Content.Width, C.Content.Height).Width);
+
+      --  T's words on one line, each run as Process_Collapsed_Text adds
+      --  it at no width limit; and its pieces as it adds them on lines
+      --  of no width.
+      procedure Collapsed (T : String) is
+         Line  : Pixel_Type := 0.0;
+         Start : Integer := T'First;
+         Stop  : Integer;
+         First : Boolean := True;
+      begin
+         while Start <= T'Last loop
+            if Is_Whitespace (T (Start)) then
+               Start := Start + 1;
+            else
+               Stop := Start;
+               while Stop <= T'Last and then not Is_Whitespace (T (Stop)) loop
+                  Stop := Stop + 1;
+               end loop;
+               declare
+                  Word  : String renames T (Start .. Stop - 1);
+                  Run_W : constant Pixel_Type := Width (Joined ((if First then "" else " "), Word));
+               begin
+                  Line := Line + Run_W;
+                  if Wraps and then Adi.Line_Breaks.Has_Break (Word) then
+                     declare
+                        From : Positive := Word'First;
+                        B    : Natural := Adi.Line_Breaks.Next_Break (Word, Word'First);
+                     begin
+                        loop
+                           declare
+                              Last : constant Positive := (if B = 0 then Word'Last else B);
+                           begin
+                              Min_W := Pixel_Type'Max (Min_W, Width (Word (From .. Last)));
+                              exit when Last >= Word'Last;
+                              From := Last + 1;
+                              B := Adi.Line_Breaks.Next_Break (Word (From .. Word'Last), From);
+                           end;
+                        end loop;
+                     end;
+                  elsif Wraps then
+                     Min_W := Pixel_Type'Max (Min_W, (if First then Run_W else Width (Word)));
+                  end if;
+                  First := False;
+               end;
+               Start := Stop;
+            end if;
+         end loop;
+         Max_W := Pixel_Type'Max (Max_W, Line);
+         if not Wraps then
+            Min_W := Pixel_Type'Max (Min_W, Line);
+         end if;
+      end Collapsed;
+   begin
+      Min_W := 0.0;
+      Max_W := 0.0;
+      case Style.White_Space is
+         when WS_Pre | WS_Pre_Wrap =>
+            --  A line a run, its carriage returns dropped.
+            declare
+               Buffer : Unbounded_String;
+            begin
+               for I in Text'Range loop
+                  if Text (I) = ASCII.LF then
+                     Max_W := Pixel_Type'Max (Max_W, (if Length (Buffer) = 0 then 0.0
+                                                      else Width (To_String (Buffer))));
+                     Buffer := Null_Unbounded_String;
+                  elsif Text (I) /= ASCII.CR then
+                     Append (Buffer, Text (I));
+                  end if;
+               end loop;
+               if Length (Buffer) > 0 then
+                  Max_W := Pixel_Type'Max (Max_W, Width (To_String (Buffer)));
+               end if;
+               Min_W := Max_W;
+            end;
+         when WS_Pre_Line =>
+            declare
+               Seg : Integer := Text'First;
+               I   : Integer := Text'First;
+            begin
+               while I <= Text'Last loop
+                  if Text (I) in ASCII.LF | ASCII.CR then
+                     Collapsed (Text (Seg .. I - 1));
+                     if Text (I) = ASCII.CR and then I < Text'Last and then Text (I + 1) = ASCII.LF then
+                        I := I + 1;
+                     end if;
+                     Seg := I + 1;
+                  end if;
+                  I := I + 1;
+               end loop;
+               Collapsed (Text (Seg .. Text'Last));
+            end;
+         when others =>
+            Collapsed (Text);
+      end case;
+   end Text_Widths;
 
    procedure Process_Collapsed_Text
      (C     : in out Layout_Context;

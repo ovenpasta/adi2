@@ -156,17 +156,50 @@ private package Adi.Widget.Html_View.Layout_Boxes is
       Margins : in out Edge_Pixels;
       Aligned : Descendant_Align := Align_None);
 
-   --  The used size of an image of natural size W by H: its declared
-   --  sizes, within its min- and max- sizes, its natural ratio kept
-   --  where they let it (CSS 2.1 10.4, 10.7). Sized tells whether it has
-   --  a width, natural or declared, whatever max-width and a measured
-   --  minimum leave of it.
-   procedure Resolve_Image_Run_Size
-     (C     : Layout_Context;
-      Style : Resolved_Style;
-      W     : in out Pixel_Type;
-      H     : in out Pixel_Type;
-      Sized : out Boolean);
+   --  The default object size: 300 by 150 CSS px (CSS Images 3 5.2).
+   Default_Object_W : constant Pixel_Type := 300.0;
+   Default_Object_H : constant Pixel_Type := 150.0;
+
+   --  The used content size of a replaced element of natural size Nat,
+   --  the one place it is worked out (CSS 2.1 10.3.2, 10.6.2, 10.4,
+   --  10.7): a declared width or height, of the box box-sizing names
+   --  less Insets, within its min- and max- sizes; an auto one from the
+   --  other by the ratio, else natural; both auto, the natural size
+   --  within the limits by 10.4's table, keeping the ratio where they
+   --  let it. With a ratio and no natural size, the width fills Fill,
+   --  the room a block would have, when not negative, else is the
+   --  default object width. Of_W is the containing block's width,
+   --  negative when the width is measured for (a percentage width is
+   --  then auto, a minimum 0, a maximum none); Of_H its height when
+   --  definite, else negative (10.5). Measured for a min-content width
+   --  (Min_Content), one sized by a percentage width or max-width is
+   --  compressible: those resolve against zero (CSS Sizing 3 5.2.2). With
+   --  Fixed_W not negative, the width is that, its height following it:
+   --  the size a container gave it, laid out.
+   procedure Size_Replaced
+     (C       : Layout_Context;
+      Style   : Resolved_Style;
+      Nat     : Natural_Size;
+      Of_W    : Pixel_Type;
+      Of_H    : Pixel_Type;
+      Insets  : Edge_Pixels;
+      W, H    : out Pixel_Type;
+      Fill        : Pixel_Type := -1.0;
+      Fixed_W     : Pixel_Type := -1.0;
+      Min_Content : Boolean := False);
+
+   --  Size_Replaced as a border box W by H, for a box placed by its own
+   --  margins: the content fills what Room, the width its margin box may
+   --  take, leaves less Insets; Of_W negative, it is measured.
+   procedure Size_Replaced_Box
+     (C          : Layout_Context;
+      Style      : Resolved_Style;
+      Nat        : Natural_Size;
+      Of_W, Of_H : Pixel_Type;
+      Insets     : Edge_Pixels;
+      Room       : Pixel_Type;
+      W, H       : out Pixel_Type;
+      Min_Content : Boolean := False);
 
    function Element_Style
      (C       : Layout_Context;

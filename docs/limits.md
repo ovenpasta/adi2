@@ -88,6 +88,7 @@ it whole.
 | `Max_Grid_Row_Line` | 65,536 | a grid item's row line and row span, a grid's declared rows | read as it |
 | `Max_Grid_Row_Spans` | 65,536 | rows past their first a grid's items span together (one-row items cost nothing); each row they cover costs about 450 bytes at `Max_Grid_Columns`, the worst grid taking some 40 MB and 0.3 s | the item spans one row |
 | `Max_Grid_Columns` | 1,024 | a grid's columns | read as it |
+| `Max_Alt_Text_Bytes` | 4,096 | bytes of an `img`'s alt text its fallback box lays out | cut at a character's start |
 | `Max_Attribute_Value` | 10⁷ | a presentational attribute's length (`width`, `cellpadding`, `hspace`, ...) | read as it |
 | `Max_Legacy_Color_Length` | 128 | characters of a legacy colour value (`bgcolor`, `color`, ...) read past its named and `#rgb` forms | ignored |
 | `Max_Bidi_Block_Characters` | 2¹⁹ | characters one block's paragraphs hand the bidi algorithm, `unicode-bidi` controls among them (some 70 bytes each while resolved) | the block is laid out unreordered |
@@ -98,6 +99,9 @@ it whole.
 | `Work_Text_Bytes` | 64 | text one more unit of that work stands for | — |
 | `Work_Float_Steps` | 1,024 | steps of float queries (`Adi.HTML_Floats`) one unit of that work stands for | — |
 | `Min_Layout_Work` | 2¹⁶ | that work, at least, for a small document | as `Layout_Work_Factor` |
+| `Max_Kept_Measure_Bytes` | 64 | a text whose measured size the view keeps (`Metrics`) | measured each time |
+| `Max_Measure_Faces` | 255 | faces a document keeps measured text sizes for (`Metrics.Measure_Text`); declared in the private part of `Adi.Widget.Html_View`, as it sizes the document's array | a text in a further face is measured each time, not kept |
+| `Max_Kept_Measures` | 2¹⁵ | measured sizes a document keeps until the fonts change | all forgotten; keeping starts afresh |
 | `Max_Kept_Trials` | 2¹⁸ | measurements a view keeps for later ones and later layouts | a new one is not kept |
 | `Cascade_Work_Factor` | 1,024 | work the cascades do matching the document's selectors, from when they are made until they are dropped, as a multiple of the document's nodes (a rule a bucket offers an element counts one, a compound the matcher tries `Work_Compound`, a rule matched `Work_Matched_Rule` more) | the document's sheets are no longer matched: an element cascaded then, and the one the work ran out on, takes the default sheet's rules alone, with its tag's defaults, presentational hints and style attribute; cut at the same element for the same document laid out alike; the cascades are then kept as the pointer moves; the first cut logged in development builds, counted (`Statistics`, MCP `html_stats`) |
 | `Work_Compound` | 4 | the work a step the matcher takes stands for: a compound tried, a class or attribute it tests, `Adi.HTML_Selectors.Step_Bytes` characters of an attribute value read; and a class or attribute an element's index takes in | — |

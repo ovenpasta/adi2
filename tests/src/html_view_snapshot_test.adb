@@ -110,9 +110,12 @@ procedure Html_View_Snapshot_Test is
      & "40: TEXT_ITEM TEXT_PART z=1 [68.96,134.40 8.80x19.20] override wrap=FALSE off=0.00,0.00 text="" """ & ASCII.LF
      & "41: TEXT_ITEM INDICATOR_PART z=1 [77.76,134.40 35.20x19.20] override wrap=FALSE off=0.00,0.00 text=""item""" & ASCII.LF
      & "42: PANEL_ITEM ANY_PART z=0 [0.00,153.60 320.00x19.20] override" & ASCII.LF
-     & "43: TEXT_ITEM TEXT_PART z=1 [0.00,153.60 70.40x19.20] override wrap=FALSE off=0.00,0.00 text=""alt text""" & ASCII.LF
-     & "44: TEXT_ITEM TEXT_PART z=1 [70.40,153.60 79.20x19.20] override wrap=FALSE off=0.00,0.00 text="" trailing""" & ASCII.LF
-     & "45: TEXT_ITEM TEXT_PART z=1 [149.60,153.60 61.60x19.20] override wrap=FALSE off=0.00,0.00 text="" prose.""" & ASCII.LF
+     & "43: PANEL_ITEM ANY_PART z=0 [0.00,153.60 70.40x19.20] override" & ASCII.LF
+     & "44: PANEL_ITEM ANY_PART z=0 [0.00,153.60 70.40x19.20] override" & ASCII.LF
+     & "45: TEXT_ITEM TEXT_PART z=1 [0.00,153.60 26.40x19.20] override clip=[0.00,153.60 70.40x19.20] wrap=FALSE off=0.00,0.00 text=""alt""" & ASCII.LF
+     & "46: TEXT_ITEM TEXT_PART z=1 [26.40,153.60 44.00x19.20] override clip=[0.00,153.60 70.40x19.20] wrap=FALSE off=0.00,0.00 text="" text""" & ASCII.LF
+     & "47: TEXT_ITEM TEXT_PART z=1 [70.40,153.60 79.20x19.20] override wrap=FALSE off=0.00,0.00 text="" trailing""" & ASCII.LF
+     & "48: TEXT_ITEM TEXT_PART z=1 [149.60,153.60 61.60x19.20] override wrap=FALSE off=0.00,0.00 text="" prose.""" & ASCII.LF
      & "doc: 320.00x172.80 scroll_h=240.00" & ASCII.LF
      & "link@21 [264.00,38.40 8.80x19.20] -> https://example.com/one" & ASCII.LF
      & "link@22 [272.80,38.40 44.00x19.20] -> https://example.com/one" & ASCII.LF

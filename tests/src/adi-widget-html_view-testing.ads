@@ -78,6 +78,10 @@ package Adi.Widget.Html_View.Testing is
    function Work_Limit (H : Html_View_Handle) return Natural;
    function Kept_Trial_Count (H : Html_View_Handle) return Natural;
 
+   --  The most bytes of an img's alt text its fallback box lays out
+   --  (Replaced.Max_Alt_Text_Bytes).
+   function Max_Alt_Text_Bytes return Natural;
+
    --  How many levels the deepest node is below the body element.
    function Tree_Depth (H : Html_View_Handle) return Natural;
 

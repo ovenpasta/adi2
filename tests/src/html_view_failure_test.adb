@@ -236,6 +236,59 @@ procedure Html_View_Failure_Test is
       Assert (Reports = 1, "which reports nothing");
    end Test_Contained;
 
+   --  A fault while an item is measured, its texts' sizes kept by its
+   --  document: the next document measures the same texts as a fresh
+   --  view does, in this view and in any other.
+   procedure Test_Measure_Fault is
+      Texts : constant String :=
+        "<p>Words measured before the fault, kept as they were measured.</p>";
+      Faulty : constant String :=
+        Texts & "<div style='display: flex'><div>Measured item words"
+        & "<span id='fault'>x</span></div></div>";
+      Next  : constant String := Texts & "<div style='display: flex'><div>Measured item words</div></div>";
+      V     : constant HV.Html_View_Handle := New_View;
+      Other : constant HV.Html_View_Handle := New_View;
+      Fresh : constant HV.Html_View_Handle := New_View;
+
+      function Items (W : HV.Html_View_Handle) return String is
+         R : Unbounded_String;
+      begin
+         for I in 1 .. HVT.Document_Item_Count (W) loop
+            declare
+               G : constant Adi.Core.Rectangle := HVT.Document_Item (W, I).Geometry;
+            begin
+               Append (R, G.X'Image & G.Y'Image & G.Width'Image & G.Height'Image & ";");
+            end;
+         end loop;
+         return To_String (R);
+      end Items;
+   begin
+      Section ("contained: a fault while an item is measured");
+      HV.Set_Failure_HTML (V, "<p>Undisplayable</p>");
+      HV.Set_HTML (Other, Texts);
+      Adi.Widget.Build_Items (HV."+" (Other));
+      HVT.Set_Test_Fault (V, HV.Laying_Out);
+      begin
+         HV.Set_HTML (V, Faulty);
+         Adi.Widget.Build_Items (HV."+" (V));
+         Assert (True, "a fault in a measurement does not escape");
+      exception
+         when E : others =>
+            Assert (False, "a fault in a measurement escaped: " & Image (E));
+      end;
+      Assert (HV.Last_Failure (V).Stage = HV.Laying_Out, "it is reported");
+      HVT.Set_Test_Fault (V, HV.No_Failure);
+      HV.Set_HTML (V, Next);
+      Adi.Widget.Build_Items (HV."+" (V));
+      HV.Set_HTML (Other, Next);
+      Adi.Widget.Build_Items (HV."+" (Other));
+      HV.Set_HTML (Fresh, Next);
+      Adi.Widget.Build_Items (HV."+" (Fresh));
+      Assert (Shows (V, "Measured") and then Items (V) = Items (Fresh),
+              "the view lays the next document out and measures it as a fresh view");
+      Assert (Items (Other) = Items (Fresh), "and so does another view");
+   end Test_Measure_Fault;
+
    procedure Test_Propagated is
       V : constant HV.Html_View_Handle := New_View;
       Raised : Boolean := False;
@@ -820,6 +873,7 @@ begin
    Test_Callbacks;
    Test_Destroyed_By_Callback;
    Test_Walks;
+   Test_Measure_Fault;
    --  The rest raise through test hooks, read in development builds
    --  only, and read invalid data through its validity checks.
    if Adi.Build_Profile.Is_Development then

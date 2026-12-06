@@ -269,7 +269,8 @@ package Adi.Widget.Html_View is
       Cascade_Time : Duration := 0.0;
       Emit_Time    : Duration := 0.0;
       --  In the last layout: cascades computed, the trial layouts that
-      --  measured content, and the text measured, with what it took.
+      --  measured content, and the texts the font measured, with what it
+      --  took; a text whose size the document kept counts in neither.
       Cascades     : Natural := 0;
       Trials       : Natural := 0;
       Text_Measures : Natural := 0;
@@ -966,6 +967,23 @@ private
    type Document_State;
    type Document_Access is access Document_State;
 
+   --  The sizes Metrics.Measure_Text measured, by a key of the face's
+   --  place among Measure_Faces, a character, then the text.
+   package Measure_Maps is new Ada.Containers.Indefinite_Hashed_Maps
+     (Key_Type => String, Element_Type => Size_2D,
+      Hash => Ada.Strings.Hash, Equivalent_Keys => "=");
+
+   --  A face text is measured in.
+   type Measure_Face is record
+      Attrs   : Adi.Font.Font_Attributes;
+      Shaping : Adi.Bidi.Shaping := Adi.Bidi.Shape_Default;
+   end record;
+
+   --  The most faces a document keeps measured sizes for (enforced by
+   --  Metrics.Measure_Text; here, as it sizes the document's array).
+   Max_Measure_Faces : constant := 255;
+   type Measure_Face_Array is array (1 .. Max_Measure_Faces) of Measure_Face;
+
    --  What one document makes the view hold: its source and tree, its
    --  sheets and cascade, its caches, the pointer state over it and its
    --  layout. On the heap, owned by the view's Document_Owner, so a
@@ -1129,6 +1147,16 @@ private
       --  provisional ones dropped before each.
       Trials     : Trial_Maps.Map;
       Trials_Key : Cache_Key;
+
+      --  Texts measured in this document (Metrics.Measure_Text): their
+      --  sizes, the faces they were measured in, and the fonts as they
+      --  were then. Owned here, they go with a document dropped for a
+      --  failure.
+      Measures           : Measure_Maps.Map;
+      Measure_Faces      : Measure_Face_Array;
+      Measure_Face_Count : Natural := 0;
+      Last_Measure_Face  : Natural := 0;
+      Measure_Fonts      : Adi.Font.Font_Generation := 0;
 
       --  The generated nodes were made from the cascade as it is: kept
       --  from one layout to the next until the cascade is reset.

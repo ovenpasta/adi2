@@ -241,6 +241,14 @@ package body Adi.Widget.Html_View.Layout_Grid is
       Edge_W : constant Pixel_Type := Across (It.Insets);
       Decl_W : constant Pixel_Type := Box_Px (C, S.Width, Cell, S, Edge_W);
    begin
+      --  A replaced item is its own size, at its cell's start: normal
+      --  alignment does not stretch it (CSS Grid 6.2, 11.3).
+      if It.Replaced then
+         Size_Replaced_Box
+           (C, S, It.Nat, Cell, (if G.Of_H > 0.0 then G.Of_H else -1.0), It.Insets,
+            Cell - Across (It.Margin), G.Box_W_H.Data (I), G.Box_H_H.Data (I));
+         return;
+      end if;
       G.Box_W_H.Data (I) := Pixel_Type'Max
         (Pixel_Type'Max (It.Least_W, Minimum_Px (C, S.Min_Width, Cell, S, Edge_W)),
          Pixel_Type'Min
@@ -278,7 +286,8 @@ package body Adi.Widget.Html_View.Layout_Grid is
                   Y      => Cells (I).Y + M.Top,
                   Width  => Box_W (I),
                   Height =>
-                    (if It.Decl_H /= Pixel_Type'Last then It.Decl_H
+                    (if It.Replaced then G.Box_H_H.Data (I)
+                     elsif It.Decl_H /= Pixel_Type'Last then It.Decl_H
                      else Pixel_Type'Max
                             (Minimum_Px (C, S.Min_Height, Of_H, S, Down (It.Insets)),
                              Pixel_Type'Min
@@ -330,7 +339,7 @@ package body Adi.Widget.Html_View.Layout_Grid is
 
       declare
          Items : constant Item_Measure_Array :=
-           Measure_Items (C, Parent, Style, Sources, Pct_Base, Of_H);
+           Measure_Items (C, Parent, Style, Sources, Pct_Base, Of_H, Grid => True);
       begin
          G := new Grid_State (Count);
          G.Left := Left;
@@ -350,7 +359,9 @@ package body Adi.Widget.Html_View.Layout_Grid is
          --  Rows grow to what each item needs at its column's width.
          for I in 1 .. Count loop
             Size_Grid_Box (C, G.all, Items (I), I);
-            if Items (I).Decl_H = Pixel_Type'Last then
+            if Items (I).Replaced then
+               G.Kids_H.Data (I).Pref_Height := G.Box_H_H.Data (I) + Down (Items (I).Margin);
+            elsif Items (I).Decl_H = Pixel_Type'Last then
                Know_Item (C, Sources.Element (I), Items (I).Style);
                G.Kids_H.Data (I).Pref_Height :=
                  Height_At (C, Parent, Sources.Element (I), Style, Items (I).Flow_Margin,

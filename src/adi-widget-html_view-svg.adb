@@ -221,14 +221,16 @@ package body Adi.Widget.Html_View.SVG is
       Element        : Positive;
       Parent_Opacity : Opacity_Value;
       Parent_Display : Display_Value;
-      Hints          : in out Rule_Slots)
+      Hints          : in out Rule_Slots;
+      Sizes          : Boolean := False)
    is
       R   : Rule_Slots;
       Any : Boolean := False;
 
       procedure Take (Name, Value : String) is
+         Size : constant Boolean := Sizes and then Name in "width" | "height";
       begin
-         if not Is_Presentation (Name) then
+         if not Is_Presentation (Name) and then not Size then
             return;
          end if;
          declare
@@ -256,7 +258,10 @@ package body Adi.Widget.Html_View.SVG is
             declare
                Got : constant Rule_Slots := Adi.CSS_Parser.Declaration_Slots (Name, V);
             begin
-               if Name = "font-size" and then State_Of (Got, Prop_Font_Size) = Absent
+               --  A number is a length in px, as SVG reads lengths.
+               if ((Name = "font-size" and then State_Of (Got, Prop_Font_Size) = Absent)
+                   or else (Size and then State_Of (Got, (if Name = "width" then Prop_Width
+                                                         else Prop_Height)) = Absent))
                  and then V (V'Last) in '0' .. '9' | '.'
                then
                   Merge_Into (R, Adi.CSS_Parser.Declaration_Slots
@@ -287,9 +292,10 @@ package body Adi.Widget.Html_View.SVG is
    begin
       if Valid then
          Add_Presentation_Hints
-           (Self, Element, Cascaded_Opacity (Self, Parent), Cascaded_Display (Self, Parent), Hints);
+           (Self, Element, Cascaded_Opacity (Self, Parent), Cascaded_Display (Self, Parent), Hints,
+            Sizes => True);
       else
-         Add_Presentation_Hints (Self, Element, Opacity_Opaque, Inline, Hints);
+         Add_Presentation_Hints (Self, Element, Opacity_Opaque, Inline, Hints, Sizes => True);
       end if;
    end Add_Outer_Presentation_Hints;
 

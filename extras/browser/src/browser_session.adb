@@ -193,18 +193,24 @@ package body Browser_Session is
    --  What the view asks for while it parses and lays out a page.
    ---------------------------------------------------------------------------
 
-   --  Whether the page may ask for one more resource of Kind at URL: not
-   --  while it is being replaced, within its counts and bytes, and not
-   --  into a private network from a public page.
+   --  Whether the page shown will never get a resource of Kind at URL:
+   --  stopped, past its counts or bytes, or into a private network from
+   --  a public page.
+   function Refused (Kind : Browser_Net.Request_Kind; URL : String) return Boolean is
+     (Stopped
+      or else not Browser_URLs.Is_Web (URL)
+      --  A secure page loads nothing over plain http.
+      or else Browser_URLs.Downgrades (To_String (Current_URL), URL)
+      or else (not Page_Local and then Browser_URLs.Is_Private (URL))
+      or else Requested >= Max_Stylesheets + Max_Images
+      or else Page_Bytes + Browser_Net.Limit (Kind) > Max_Page_Bytes);
+
+   --  Whether the page may ask for one more resource of Kind at URL now:
+   --  not refused, not while it is being replaced, and within the bytes
+   --  the requests on their way may still bring.
    function May_Request (Kind : Browser_Net.Request_Kind; URL : String) return Boolean is
      (not Loading
-      and then not Stopped
-      and then Browser_URLs.Is_Web (URL)
-      --  A secure page loads nothing over plain http.
-      and then not Browser_URLs.Downgrades (To_String (Current_URL), URL)
-      and then (Page_Local
-                or else not Browser_URLs.Is_Private (URL))
-      and then Requested < Max_Stylesheets + Max_Images
+      and then not Refused (Kind, URL)
       and then Page_Bytes + Reserved + Browser_Net.Limit (Kind) <= Max_Page_Bytes);
 
    procedure Request (Kind : Browser_Net.Request_Kind; URL : String) is
@@ -239,22 +245,29 @@ package body Browser_Session is
       return "";
    end Load_Resource;
 
-   function Load_Asset (Self : Html_View_Handle; URI : String) return Adi.Image.Image_Handle is
+   function Load_Asset (Self : Html_View_Handle; URI : String) return Asset_Result is
       pragma Unreferenced (Self);
       URL : constant String := Browser_URLs.Resolve (To_String (Current_URL), URI);
    begin
       if Images.Contains (URL) then
-         return Adi.Image.To_Handle (Images.Element (URL));
-      elsif not Images_Waiting.Contains (URL)
-        and then not Images_Failed.Contains (URL)
-        and then Natural (Images.Length + Images_Waiting.Length + Images_Failed.Length)
-                   < Max_Images
-        and then May_Request (Browser_Net.Image, URL)
-      then
-         Images_Waiting.Include (URL);
-         Request (Browser_Net.Image, URL);
+         return (State => Available, Image => Adi.Image.To_Handle (Images.Element (URL)));
+      elsif Images_Failed.Contains (URL) then
+         --  It will not come: the view shows what stands for it.
+         return (State => Failed);
+      elsif not Images_Waiting.Contains (URL) then
+         if Natural (Images.Length + Images_Waiting.Length + Images_Failed.Length) >= Max_Images
+           or else Refused (Browser_Net.Image, URL)
+         then
+            --  Never to be asked for, so never coming.
+            return (State => Failed);
+         elsif May_Request (Browser_Net.Image, URL) then
+            Images_Waiting.Include (URL);
+            Request (Browser_Net.Image, URL);
+         end if;
+         --  Else not now: a navigation is under way, or the requests on
+         --  their way hold the bytes; it is asked for again later.
       end if;
-      return Adi.Image.Null_Image_Handle;
+      return (State => Pending);
    end Load_Asset;
 
    procedure Link_Clicked (Self : Html_View_Handle; Href : String) is
@@ -524,6 +537,9 @@ package body Browser_Session is
                            Images_Arrived := True;
                         else
                            Images_Failed.Include (To_String (R.URL));
+                           --  Laid out again, its images ask once more
+                           --  and answer that they failed (Load_Asset).
+                           Images_Arrived := True;
                         end if;
                      end;
                end case;
@@ -728,6 +744,11 @@ package body Browser_Session is
 
       Set_Status ("Stopped.", (if Position = 0 then Neutral else Page_Kind));
       Update_Buttons;
+
+      --  What the page shown waited for will not come: laid out again,
+      --  its images answer so (Load_Asset).
+      Relayout_Due := True;
+      Tick (Adi.Window.Null_Window_Handle);
    end Stop;
 
    procedure Show_Start is
@@ -797,7 +818,7 @@ package body Browser_Session is
       Connect_Failure (View_H, Page_Broke'Access);
       --  Pages render in the mode their doctype gives, as in a browser.
       Set_Quirks_Detection (View_H, True);
-      Set_On_Load_Asset (View_H, Load_Asset'Access);
+      Set_On_Load_Asset_Result (View_H, Load_Asset'Access);
       Set_On_Load_Resource (View_H, Load_Resource'Access);
       Connect_Link_Click (View_H, Link_Clicked'Access);
       Browser_Net.Start (Take_Results'Access);

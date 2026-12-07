@@ -1320,6 +1320,57 @@ begin
                         (Ada.Strings.Unbounded.To_String (R.Error), "no trust anchors") > 0,
              "https before Set_Trust: " & Ada.Strings.Unbounded.To_String (R.Error));
    end;
+
+   --  A navigation under way: the page shown still lays out, and an
+   --  image it has not asked for is on its way, not failed; once
+   --  stopped, it will not come. After the requests above, as it moves
+   --  the generation on past theirs.
+   declare
+      use type Adi.Widget.Item_Kind;
+      View : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+
+      function Shows_Alt return Boolean is
+      begin
+         for I in 1 .. Adi.Widget.Item_Count (Adi.Widget.Html_View."+" (View)) loop
+            declare
+               It : constant Adi.Widget.Item :=
+                 Adi.Widget.Get_Item (Adi.Widget.Html_View."+" (View), I);
+            begin
+               if It.Kind = Adi.Widget.Text_Item
+                 and then Ada.Strings.Fixed.Index
+                            (Ada.Strings.Unbounded.To_String (It.Text_Content), "Alt") > 0
+               then
+                  return True;
+               end if;
+            end;
+         end loop;
+         return False;
+      end Shows_Alt;
+   begin
+      Adi.Widget.Set_Geometry
+        (Adi.Widget.Html_View."+" (View), (X => 0.0, Y => 0.0, Width => 800.0, Height => 600.0));
+      Browser_Session.Attach
+        (View    => View,
+         Address => Adi.Widget.Text_Input.Create_Handle,
+         Status  => Adi.Widget.Label.Create_Handle,
+         Back    => Adi.Widget.Button.Create_Handle,
+         Forward => Adi.Widget.Button.Create_Handle,
+         Reload  => Adi.Widget.Button.Create_Handle,
+         Spinner => Adi.Widget.RLottie.Create_Handle,
+         Default_CSS => "");
+      Adi.Widget.Html_View.Set_HTML
+        (View, "<p><img src='https://img.example/a.png' width='100' height='40'"
+               & " alt='Alt words'></p>");
+      --  Fails before anything is dialled: no trust anchors.
+      Browser_Session.Go_To ("https://127.0.0.1:1/");
+      Adi.Widget.Build_Items (Adi.Widget.Html_View."+" (View));
+      Check (not Shows_Alt, "while a navigation is under way, an image is on its way");
+      --  Stop lays the page out again itself.
+      Browser_Session.Stop;
+      Adi.Widget.Build_Items (Adi.Widget.Html_View."+" (View));
+      Check (Shows_Alt, "stopped, it will not come: its alt text shows");
+   end;
    Browser_Net.Stop;
 
    Put_Line ("Results:" & Passed'Image & " passed," & Failed'Image & " failed");

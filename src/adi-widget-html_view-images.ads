@@ -32,8 +32,16 @@ private package Adi.Widget.Html_View.Images is
    --  images this view built are released here rather than by Clear.
    procedure Drop_Image_Cache (Self : in out Html_View);
 
-   --  The image at Src, as the asset callback answers for it. One it
-   --  answers with none for is not kept, so it is asked again.
+   --  What the asset callback in force answers for Src: an image cached
+   --  from before, else its answer, Asset_Load_Callback's as Available
+   --  with a valid image and Pending otherwise, Available with an image
+   --  that is not valid as Pending. An image answered is kept; an absent
+   --  one is not, so it is asked again. The one place the view asks.
+   function Load_Asset
+     (Self : in out Html_View;
+      Src  : String) return Asset_Result;
+
+   --  The image Load_Asset answers for Src, or none.
    function Resolve_Image
      (Self : in out Html_View;
       Src  : String) return Adi.Image.Image_Handle;

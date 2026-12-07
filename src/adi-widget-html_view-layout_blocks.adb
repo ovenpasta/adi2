@@ -1676,7 +1676,10 @@ package body Adi.Widget.Html_View.Layout_Blocks is
             P.Height := A.H;
             From_X := From_X + (P.X - A.Box.X);
             From_Y := From_Y + (P.Y - A.Box.Y);
+            --  A replaced box holding alt text has no baseline of its
+            --  text's.
             if C.Item_Has_Base
+              and then not E.Replaced.Sized_Alt
               and then not (Uses_Last
                             and then (Overflow_Clips (Style.Overflow_X)
                                       or else Overflow_Clips (Style.Overflow_Y)))

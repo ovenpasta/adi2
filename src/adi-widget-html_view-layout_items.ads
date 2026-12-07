@@ -65,10 +65,11 @@ private package Adi.Widget.Html_View.Layout_Items is
    --  The layout has done all the work it may.
    function Work_Out (C : Layout_Context) return Boolean is (C.Work > C.Work_Limit);
 
-   --  Src, an image laid out before it loaded, noted, once, in the
-   --  trial open around it, if any: its measurement holds until the
-   --  image loads.
-   procedure Note_Unloaded (C : in out Layout_Context; Src : Unbounded_String)
+   --  Src, an image laid out without its image, on its way or, with
+   --  Failed, failed, noted, once, in the trial open around it, if any:
+   --  its measurement holds while the asset callback answers so.
+   procedure Note_Unloaded
+     (C : in out Layout_Context; Src : Unbounded_String; Failed : Boolean := False)
      with No_Inline;
 
    --  Laying out work counted: Add units, as Node_Work counts them.

@@ -1363,9 +1363,14 @@ procedure Html_View_Test is
          Lines_Text : aliased constant String := "First line" & ASCII.LF & "second, longer line";
          Texts : constant array (1 .. 5) of Text_Access :=
            [Ideographs'Access, Glued'Access, Words'Access, Mixed'Access, Lines_Text'Access];
-         Spaces : constant array (1 .. 5) of access constant String :=
-           [new String'("normal"), new String'("nowrap"), new String'("pre"),
-            new String'("pre-line"), new String'("pre-wrap")];
+         WS_Normal   : aliased constant String := "normal";
+         WS_Nowrap   : aliased constant String := "nowrap";
+         WS_Pre      : aliased constant String := "pre";
+         WS_Pre_Line : aliased constant String := "pre-line";
+         WS_Pre_Wrap : aliased constant String := "pre-wrap";
+         Spaces : constant array (1 .. 5) of Text_Access :=
+           [WS_Normal'Access, WS_Nowrap'Access, WS_Pre'Access, WS_Pre_Line'Access,
+            WS_Pre_Wrap'Access];
 
          --  The right edge of the furthest text item.
          function Reach return Adi.Core.Pixel_Type is
@@ -1478,6 +1483,264 @@ procedure Html_View_Test is
       Pic_Owner := Adi.Image.Null_Image_Owner;
       New_Line;
    end Test_Replaced_Boxes;
+
+   --  What the result callback answers for every source, its image when
+   --  Available, and how often each callback was asked.
+   Answer_Now   : Adi.Widget.Html_View.Asset_State := Adi.Widget.Html_View.Pending;
+   Answer_Owner : Adi.Image.Image_Owner := Adi.Image.Null_Image_Owner;
+   Result_Calls : Natural := 0;
+   Image_Calls  : Natural := 0;
+
+   function Result_Asset
+     (Self : Adi.Widget.Html_View.Html_View_Handle;
+      URI  : String) return Adi.Widget.Html_View.Asset_Result
+   is
+      pragma Unreferenced (Self, URI);
+   begin
+      Result_Calls := Result_Calls + 1;
+      return
+        (case Answer_Now is
+            when Adi.Widget.Html_View.Available =>
+              (State => Adi.Widget.Html_View.Available, Image => Adi.Image.To_Handle (Answer_Owner)),
+            when Adi.Widget.Html_View.Pending => (State => Adi.Widget.Html_View.Pending),
+            when Adi.Widget.Html_View.Failed  => (State => Adi.Widget.Html_View.Failed));
+   end Result_Asset;
+
+   --  The image callback: none, or the image when Answer_Now says so.
+   function Image_Asset
+     (Self : Adi.Widget.Html_View.Html_View_Handle;
+      URI  : String) return Adi.Image.Image_Handle
+   is
+      pragma Unreferenced (Self, URI);
+      use type Adi.Widget.Html_View.Asset_State;
+   begin
+      Image_Calls := Image_Calls + 1;
+      return (if Answer_Now = Adi.Widget.Html_View.Available
+              then Adi.Image.To_Handle (Answer_Owner) else Adi.Image.Null_Image_Handle);
+   end Image_Asset;
+
+   --  An img whose image is on its way keeps the box of its size; one
+   --  whose image will not come shows its alt text; the state is what
+   --  the callback answers each time it is asked.
+   procedure Test_Failed_Assets is
+      use type Adi.Widget.Item_Kind;
+      use Adi.Widget.Html_View;
+      W : constant Html_View_Handle := Create_Handle;
+      Sized : constant String :=
+        "<!DOCTYPE html><style>body { margin: 0; font-size: 16px; }</style>"
+        & "<p>x <img src='f' width='100' height='40' alt='Some alt text'"
+        & " style='background: rgb(7, 8, 9)'> y</p>";
+
+      function Panel (V : Html_View_Handle := W) return Adi.Core.Rectangle is
+      begin
+         for I in 1 .. Adi.Widget.Item_Count (+V) loop
+            declare
+               It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+V, I);
+            begin
+               if It.Kind = Adi.Widget.Panel_Item and then It.Has_Style_Override
+                 and then Adi.CSS_Styles."="
+                   (Ref (It.Style_Override).Background_Color, Adi.CSS_Styles.RGB (7, 8, 9))
+               then
+                  return It.Geometry;
+               end if;
+            end;
+         end loop;
+         return (-1.0, -1.0, 0.0, 0.0);
+      end Panel;
+
+      function Near (A, B : Adi.Core.Pixel_Type) return Boolean is (abs (A - B) < 0.6);
+
+      function Items_Of (V : Html_View_Handle) return String is
+         R : Unbounded_String;
+      begin
+         for I in 1 .. Adi.Widget.Item_Count (+V) loop
+            declare
+               G : constant Adi.Core.Rectangle := Adi.Widget.Get_Item (+V, I).Geometry;
+            begin
+               Append (R, Adi.Widget.Item_Kind'Image (Adi.Widget.Get_Item (+V, I).Kind)
+                          & G.X'Image & G.Y'Image & G.Width'Image & G.Height'Image & ";");
+            end;
+         end loop;
+         return To_String (R);
+      end Items_Of;
+
+      function Fresh_View (Result : Boolean := True) return Html_View_Handle is
+         V : constant Html_View_Handle := Create_Handle;
+      begin
+         if Result then
+            Set_On_Load_Asset_Result (V, Result_Asset'Unrestricted_Access);
+         else
+            Set_On_Load_Asset (V, Image_Asset'Unrestricted_Access);
+         end if;
+         Adi.Widget.Set_Geometry (+V, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
+         return V;
+      end Fresh_View;
+
+      procedure Show (V : Html_View_Handle; Doc : String; State : Asset_State) is
+      begin
+         Answer_Now := State;
+         Set_HTML (V, Doc);
+         Adi.Widget.Build_Items (+V);
+      end Show;
+   begin
+      Put_Line ("Test: failed assets");
+      Answer_Owner := Adi.Image.Load_SVG_From_String
+        ("<svg xmlns='http://www.w3.org/2000/svg' width='120' height='80'>"
+         & "<rect width='120' height='80'/></svg>");
+      --  An answer that changes between layouts lays out as that answer
+      --  from the start: floats, cells, flex and grid items.
+      declare
+         Alt  : constant String :=
+           " alt='A long alternative text that does not fit beside it at all'";
+         type Page_Access is access constant String;
+         Float_Page : aliased constant String :=
+           "<div style='width: 300px'><img src='f' width='100' height='40'" & Alt
+           & " style='float: left'>Text beside the float, long enough to wrap.</div>";
+         Cell_Page  : aliased constant String :=
+           "<table><tr><td><img src='f' width='100' height='40'" & Alt
+           & "></td><td>Next cell</td></tr></table>";
+         Flex_Page  : aliased constant String :=
+           "<div style='display: flex; width: 300px'><img src='f' width='100'"
+           & " height='40'" & Alt & "><span>after</span></div>";
+         Grid_Page  : aliased constant String :=
+           "<div style='display: grid; grid-template-columns: auto auto; width: 300px'>"
+           & "<img src='f' width='100' height='40'" & Alt & "><span>after</span></div>";
+         Pages : constant array (1 .. 4) of Page_Access :=
+           [Float_Page'Access, Cell_Page'Access, Flex_Page'Access, Grid_Page'Access];
+         type Change is record
+            From, To : Asset_State;
+         end record;
+         --  An image given is kept until its owner lets it go, so it
+         --  is not asked again.
+         Changes : constant array (1 .. 4) of Change :=
+           [(Pending, Failed), (Pending, Available), (Failed, Available), (Failed, Pending)];
+      begin
+         for P of Pages loop
+            for Ch of Changes loop
+               declare
+                  Doc : constant String :=
+                    "<!DOCTYPE html><style>body { margin: 0; font-size: 16px; }</style>" & P.all;
+                  Late  : constant Html_View_Handle := Fresh_View;
+                  Early : constant Html_View_Handle := Fresh_View;
+               begin
+                  Show (Late, Doc, Ch.From);
+                  Answer_Now := Ch.To;
+                  Assets_Changed (Late);
+                  Adi.Widget.Build_Items (+Late);
+                  Show (Early, Doc, Ch.To);
+                  Assert (Items_Of (Late) = Items_Of (Early),
+                          Ch.From'Image & " then " & Ch.To'Image & ", as " & Ch.To'Image
+                          & " from the start: " & P.all);
+               end;
+            end loop;
+         end loop;
+      end;
+
+      --  The image callback is the result callback answering Available or
+      --  Pending, asked no more often.
+      declare
+         Old : constant Html_View_Handle := Fresh_View (Result => False);
+         New_View : constant Html_View_Handle := Fresh_View;
+         Doc : constant String := Sized & "<p><img src='f' alt='again'><img src='f'></p>";
+         type State_List is array (1 .. 2) of Asset_State;
+         States : constant State_List := [Pending, Available];
+      begin
+         for State of States loop
+            Image_Calls := 0;
+            Result_Calls := 0;
+            Show (Old, Doc, State);
+            Show (New_View, Doc, State);
+            Assets_Changed (Old);
+            Adi.Widget.Build_Items (+Old);
+            Assets_Changed (New_View);
+            Adi.Widget.Build_Items (+New_View);
+            Assert (Items_Of (Old) = Items_Of (New_View),
+                    "the image callback lays out as the result callback: " & State'Image);
+            Assert (Result_Calls = Image_Calls,
+                    "and is asked as often:" & Result_Calls'Image & Image_Calls'Image);
+         end loop;
+         --  Available with no image is Pending.
+         Answer_Owner := Adi.Image.Null_Image_Owner;
+         Show (New_View, Sized, Available);
+         Assert (Near (Panel (New_View).Width, 100.0) and then Find_Text_Item_Index (New_View, "alt") = 0,
+                 "Available without an image is Pending");
+         Answer_Owner := Adi.Image.Load_SVG_From_String
+           ("<svg xmlns='http://www.w3.org/2000/svg' width='120' height='80'>"
+            & "<rect width='120' height='80'/></svg>");
+      end;
+
+      Set_On_Load_Asset_Result (W, Result_Asset'Unrestricted_Access);
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
+      Show (W, Sized, Pending);
+      Assert (Near (Panel.Width, 100.0) and then Near (Panel.Height, 40.0)
+              and then Find_Text_Item_Index (W, "alt") = 0,
+              "on its way: the box of its size, empty");
+      Answer_Now := Failed;
+      Assets_Changed (W);
+      Adi.Widget.Build_Items (+W);
+      Assert (Find_Text_Item_Index (W, "alt") > 0 and then not Near (Panel.Width, 100.0),
+              "failed: its alt text, its sizes not applying on a line");
+      --  One callback at a time, the last set.
+      Set_On_Load_Asset (W, Image_Asset'Unrestricted_Access);
+      Adi.Widget.Build_Items (+W);
+      Assert (Find_Text_Item_Index (W, "alt") = 0, "the image callback set replaces it: on its way");
+      Set_On_Load_Asset_Result (W, Result_Asset'Unrestricted_Access);
+      Adi.Widget.Build_Items (+W);
+      Assert (Find_Text_Item_Index (W, "alt") > 0, "and the result callback set replaces that");
+      Set_On_Load_Asset (W, null);
+      Adi.Widget.Build_Items (+W);
+      Assert (Find_Text_Item_Index (W, "alt") = 0, "null clears it: on its way");
+      Set_On_Load_Asset_Result (W, Result_Asset'Unrestricted_Access);
+      Set_On_Load_Asset_Result (W, null);
+      Adi.Widget.Build_Items (+W);
+      Assert (Find_Text_Item_Index (W, "alt") = 0, "so does a null result callback");
+
+      Set_On_Load_Asset_Result (W, Result_Asset'Unrestricted_Access);
+      Show (W, "<!DOCTYPE html><style>body { margin: 0; font-size: 16px; }</style>"
+               & "<span style='float: left'><img src='f' width='100' height='40'"
+               & " alt='A long alternative text that does not fit'"
+               & " style='display: inline-block; background: rgb(7, 8, 9)'></span>", Failed);
+      Assert (Near (Panel.Width, 100.0) and then Near (Panel.Height, 40.0),
+              "an author's inline-block keeps its sizes");
+      declare
+         Idx : constant Natural := Find_Text_Item_Index (W, "long");
+      begin
+         Assert (Idx > 0 and then Adi.Widget.Get_Item (+W, Idx).Has_Clip, "its text clipped");
+      end;
+      Show (W, "<!DOCTYPE html><style>body { margin: 0; font-size: 16px; }</style>"
+               & "<p><img width='100' height='40' alt='No source'"
+               & " style='background: rgb(7, 8, 9)'></p>", Pending);
+      Assert (Find_Text_Item_Index (W, "source") > 0, "an img naming no source will not load");
+      declare
+         Q : constant Html_View_Handle := Fresh_View;
+         G : Adi.Core.Rectangle := (-1.0, -1.0, 0.0, 0.0);
+         Clipped : Boolean := False;
+      begin
+         Set_Quirks_Detection (Q, True);
+         Show (Q, "<body style='margin: 0'><p><img src='f' width='100' height='40'"
+                  & " alt='A long alternative text that does not fit'"
+                  & " style='background: rgb(7, 8, 9)'></p>", Failed);
+         for I in 1 .. Adi.Widget.Item_Count (+Q) loop
+            declare
+               It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+Q, I);
+            begin
+               if It.Kind = Adi.Widget.Panel_Item and then It.Has_Style_Override
+                 and then Adi.CSS_Styles."="
+                   (Ref (It.Style_Override).Background_Color, Adi.CSS_Styles.RGB (7, 8, 9))
+               then
+                  G := It.Geometry;
+               elsif It.Kind = Adi.Widget.Text_Item and then It.Has_Clip then
+                  Clipped := True;
+               end if;
+            end;
+         end loop;
+         Assert (Near (G.Width, 100.0) and then Near (G.Height, 40.0) and then Clipped,
+                 "quirks: failed, a box of its size, its alt text clipped in it");
+      end;
+      Answer_Now := Pending;
+      Answer_Owner := Adi.Image.Null_Image_Owner;
+      New_Line;
+   end Test_Failed_Assets;
 
    procedure Test_Grid_Px_Track_Follows_Content_Scale is
       W   : constant Adi.Widget.Html_View.Html_View_Handle :=
@@ -9171,6 +9434,7 @@ begin
    Test_Replaced_Limits;
    Test_Img_Dimension_Attributes;
    Test_Replaced_Boxes;
+   Test_Failed_Assets;
    Test_Content_Scale_Is_Linear;
    Test_Percent_Font_And_Line_Height;
    Test_Selectors;

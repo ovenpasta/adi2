@@ -736,26 +736,27 @@ package body Adi.Widget.Html_View is
       Last_Node : constant Natural := Natural (Self.Doc.Nodes.Length);
       Env       : Cache_Key := Key;
 
-      package Loaded_Maps is new Ada.Containers.Indefinite_Hashed_Maps
-        (Key_Type => String, Element_Type => Boolean,
+      package Answer_Maps is new Ada.Containers.Indefinite_Hashed_Maps
+        (Key_Type => String, Element_Type => Asset_State,
          Hash => Ada.Strings.Hash, Equivalent_Keys => "=");
       --  Each image asked about once.
-      Asked : Loaded_Maps.Map;
+      Asked : Answer_Maps.Map;
 
-      function Loaded (Src : Unbounded_String) return Boolean is
+      --  What the asset callback answers for Src now.
+      function Answer (Src : Unbounded_String) return Asset_State is
          S : constant String := To_String (Src);
-         C : constant Loaded_Maps.Cursor := Asked.Find (S);
+         C : constant Answer_Maps.Cursor := Asked.Find (S);
       begin
-         if Loaded_Maps.Has_Element (C) then
-            return Loaded_Maps.Element (C);
+         if Answer_Maps.Has_Element (C) then
+            return Answer_Maps.Element (C);
          end if;
          declare
-            Now : constant Boolean := Adi.Image.Is_Valid (Resolve_Image (Self, S));
+            Now : constant Asset_State := Load_Asset (Self, S).State;
          begin
             Asked.Insert (S, Now);
             return Now;
          end;
-      end Loaded;
+      end Answer;
    begin
       Env.Valid := True;
       if not Self.Doc.Trials_Key.Valid or else Self.Doc.Trials_Key /= Env then
@@ -772,7 +773,9 @@ package body Adi.Widget.Html_View is
             Next := Trial_Maps.Next (Position);
             if Trial_Maps.Key (Position).Node > Last_Node
               or else (for some Src of Self.Doc.Trials.Constant_Reference (Position).Unloaded =>
-                         Loaded (Src))
+                         Answer (Src) /= Pending)
+              or else (for some Src of Self.Doc.Trials.Constant_Reference (Position).Failed =>
+                         Answer (Src) /= Failed)
             then
                Self.Doc.Trials.Delete (Position);
             end if;
@@ -1032,6 +1035,16 @@ package body Adi.Widget.Html_View is
          Disconnect_Link_Click (Html_View (Ptr.all), Id);
       end if;
    end Disconnect_Link_Click;
+
+   procedure Set_On_Load_Asset_Result
+     (H : Html_View_Handle; Callback : Asset_Result_Callback)
+   is
+      Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
+   begin
+      if Ptr /= null then
+         Set_On_Load_Asset_Result (Html_View (Ptr.all), Callback);
+      end if;
+   end Set_On_Load_Asset_Result;
 
    procedure Set_On_Load_Asset
      (H : Html_View_Handle; Callback : Asset_Load_Callback)
@@ -1380,10 +1393,24 @@ package body Adi.Widget.Html_View is
    begin
       Refuse_If_Busy (Self);
       Self.On_Load_Asset := Callback;
+      Self.On_Load_Asset_Result := null;
       Drop_Image_Cache (Self);
       Self.Doc_Generation := Self.Doc_Generation + 1;
       Mark_Dirty (Self);
    end Set_On_Load_Asset;
+
+   procedure Set_On_Load_Asset_Result
+     (Self     : in out Html_View;
+      Callback : Asset_Result_Callback)
+   is
+   begin
+      Refuse_If_Busy (Self);
+      Self.On_Load_Asset_Result := Callback;
+      Self.On_Load_Asset := null;
+      Drop_Image_Cache (Self);
+      Self.Doc_Generation := Self.Doc_Generation + 1;
+      Mark_Dirty (Self);
+   end Set_On_Load_Asset_Result;
 
    procedure Set_On_Load_Resource
      (Self     : in out Html_View;

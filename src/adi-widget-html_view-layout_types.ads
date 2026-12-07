@@ -4,6 +4,7 @@
 pragma Ada_2022;
 
 with Ada.Containers.Generic_Array_Sort;
+with Ada.Containers.Hashed_Maps;
 with Ada.Containers.Hashed_Sets;
 with Ada.Containers.Ordered_Maps;
 with Ada.Containers.Ordered_Sets;
@@ -632,6 +633,13 @@ private package Adi.Widget.Html_View.Layout_Types is
       Lists    : List_Context_Vectors.Vector;
    end record;
 
+   --  Image sources without an image, and whether they failed.
+   package Absent_Maps is new Ada.Containers.Hashed_Maps
+     (Key_Type        => Unbounded_String,
+      Element_Type    => Boolean,
+      Hash            => Ada.Strings.Unbounded.Hash,
+      Equivalent_Keys => "=");
+
    package Source_Sets is new Ada.Containers.Hashed_Sets
      (Element_Type        => Unbounded_String,
       Hash                => Ada.Strings.Unbounded.Hash,
@@ -682,6 +690,9 @@ private package Adi.Widget.Html_View.Layout_Types is
       --  A fallback box of a declared size: its content is clipped to
       --  its padding box, its layout as it is.
       Clip    : Boolean := False;
+      --  A replaced box of its size holding its alt text: its baseline
+      --  its margin box's bottom.
+      Sized_Alt : Boolean := False;
    end record;
 
    --  What a flex or grid container learns about each of its items
@@ -1028,9 +1039,10 @@ private package Adi.Widget.Html_View.Layout_Types is
       --  for none: what a flex container lays its lines out in, at least.
       Block_Min_H           : Pixel_Type := 0.0;
       Absolutes             : Absolute_Vectors.Vector;
-      --  The img sources the asset callback answered with none in this
-      --  layout: asked once a layout (Replaced.Classify).
-      Missing_Images        : Source_Sets.Set;
+      --  The img sources the asset callback answered with no image in
+      --  this layout, and whether it said they failed: asked once a
+      --  layout (Replaced.Classify).
+      Absent_Images         : Absent_Maps.Map;
       --  Each float's items.
       Float_Ranges          : Item_Range_Vectors.Vector;
       --  Each atomic inline's content, its panel first: its floats paint

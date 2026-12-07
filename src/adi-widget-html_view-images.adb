@@ -187,39 +187,52 @@ package body Adi.Widget.Html_View.Images is
       Self.Doc.Mask_Pixels := 0;
    end Drop_Image_Cache;
 
-   function Resolve_Image
+   function Load_Asset
      (Self : in out Html_View;
-      Src  : String) return Adi.Image.Image_Handle
+      Src  : String) return Asset_Result
    is
-      Img : Adi.Image.Image_Handle := Adi.Image.Null_Image_Handle;
+      Answer : Asset_Result := (State => Pending);
    begin
       if Src'Length = 0 then
-         return Adi.Image.Null_Image_Handle;
+         return Answer;
       end if;
 
       declare
          At_Index : constant Natural := Cache_Index (Self, Src);
       begin
          if At_Index /= 0 then
-            Img := Self.Doc.Image_Cache.Element (At_Index).Img;
-
-            --  A borrowed image whose owner has let go. Asking again is
-            --  the only way this view can recover: it cannot reload what
-            --  it never owned.
-            if Adi.Image.Is_Valid (Img) then
-               return Img;
-            end if;
+            declare
+               Img : constant Adi.Image.Image_Handle := Self.Doc.Image_Cache.Element (At_Index).Img;
+            begin
+               --  A borrowed image whose owner has let go. Asking again
+               --  is the only way this view can recover: it cannot
+               --  reload what it never owned.
+               if Adi.Image.Is_Valid (Img) then
+                  return (State => Available, Image => Img);
+               end if;
+            end;
             Remove_Image (Self, At_Index);
          end if;
       end;
 
-      if Self.On_Load_Asset /= null then
+      if Self.On_Load_Asset /= null or else Self.On_Load_Asset_Result /= null then
          declare
             Self_H : constant Html_View_Handle :=
               Try_As_Html_View (Get_Handle (Widget'Class (Self)));
             Lent   : constant Document_Generation := Documents.Generation (Self.Doc_Owner);
          begin
-            Img := Self.On_Load_Asset (Self_H, Src);
+            if Self.On_Load_Asset_Result /= null then
+               Answer := Self.On_Load_Asset_Result (Self_H, Src);
+            else
+               --  The image callback's answer: an image or none yet.
+               declare
+                  Img : constant Adi.Image.Image_Handle := Self.On_Load_Asset (Self_H, Src);
+               begin
+                  if Adi.Image.Is_Valid (Img) then
+                     Answer := (State => Available, Image => Img);
+                  end if;
+               end;
+            end if;
             Documents.Check_Unreplaced (Self.Doc_Owner, Lent);
          exception
             --  The application's, not the document's (see Fail); an
@@ -232,11 +245,23 @@ package body Adi.Widget.Html_View.Images is
          end;
       end if;
 
-      --  Borrowed: whoever answered the callback owns it.
-      if Adi.Image.Is_Valid (Img) then
-         Add_Image (Self, Src, Img);
+      if Answer.State = Available then
+         if not Adi.Image.Is_Valid (Answer.Image) then
+            return (State => Pending);
+         end if;
+         --  Borrowed: whoever answered the callback owns it.
+         Add_Image (Self, Src, Answer.Image);
       end if;
-      return Img;
+      return Answer;
+   end Load_Asset;
+
+   function Resolve_Image
+     (Self : in out Html_View;
+      Src  : String) return Adi.Image.Image_Handle
+   is
+      Answer : constant Asset_Result := Load_Asset (Self, Src);
+   begin
+      return (if Answer.State = Available then Answer.Image else Adi.Image.Null_Image_Handle);
    end Resolve_Image;
 
    function Draws_Nothing (Source : String) return Boolean is

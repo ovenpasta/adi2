@@ -124,21 +124,41 @@ Package: `Adi.Widget.Html_View`
     procedure Set_On_Load_Asset
       (Self     : in out Html_View;
        Callback : Asset_Load_Callback);
+
+    type Asset_State is (Available, Pending, Failed);
+
+    type Asset_Result (State : Asset_State := Pending) is record
+       case State is
+          when Available => Image : Adi.Image.Image_Handle;
+          when others    => null;
+       end case;
+    end record;
+
+    type Asset_Result_Callback is access function
+      (Self : Html_View_Handle;
+       URI  : String)
+       return Asset_Result;
+
+    procedure Set_On_Load_Asset_Result
+      (Self     : in out Html_View;
+       Callback : Asset_Result_Callback);
     ```
+  - Two callback forms: `Asset_Load_Callback` answers an image or none (pending); `Asset_Result_Callback` also says an image failed. One is in force at a time, the last set: setting either replaces the other, and null, through either setter, clears both. The setters have different names so that `Set_On_Load_Asset (V, null)` stays unambiguous; an `Asset_Load_Callback` works as before.
   - Ownership: the callback returns an `Image_Handle`, which keeps
     nothing. The callback must hold an `Image_Owner` for as long as the
     view draws the image — typically the asset cache's, or one of its
     own. Loading into a local owner and returning its handle yields a
     handle that is already stale.
   - Resolution path for `img src`:
-    1. If `On_Load_Asset` is set, call it first with the raw `src` value.
-    2. If the callback returns a valid handle, use it.
-    3. If the callback is null or the handle names nothing, the image is treated as unavailable (render `alt` fallback if present).
+    1. If a callback is set, call it with the raw `src` value.
+    2. `Available` with a valid handle, or `Asset_Load_Callback`'s valid handle: use it.
+    3. `Failed`: the image will not come.
+    4. `Pending`, `Available` with a handle that names nothing, an `Asset_Load_Callback` handle that names nothing, or no callback: the image is on its way.
   - The view caches what the callback gave it, keyed by `src`. An entry
     whose image has since been released is dropped and the callback
     asked again, so an owner may be let go and the image reloaded on the
     next request.
-  - A callback with nothing to give yet, such as one fetching the image, answers with no handle and calls `Assets_Changed` once it has it: the view lays the document out again and asks again for every image it got none for, keeping the document and its scroll position.
+  - A callback with nothing to give yet, such as one fetching the image, answers pending and calls `Assets_Changed` once it has the image or knows it failed: the view lays the document out again and asks again for every image it got none for, keeping the document and its scroll position. An image's state is what the callback answers each time it is asked, and a measurement made under one answer is made again once the answer changes: a layout after pending turns to an image or failed, or failed to an image or pending, matches one where the callback answered so from the start. An image once given is not asked about again until its owner releases it, so a change from an image to failed or pending is not followed: the picture stays.
   - Callback may implement custom URI schemes (e.g. `app://`, in-memory bundles, virtual FS).
   - Widget does not take ownership of callback internals; image lifetime follows normal `Adi.Image` ownership conventions.
 
@@ -525,11 +545,11 @@ The renderer implements CSS-style vertical margin collapsing:
 ## Images (`img`/`svg`) and `hr`
 - `img`:
   - It is `inline` unless a rule says otherwise, as in browsers' sheets (so is an `svg`); whatever its display, it is a replaced box.
-  - Source resolution is callback-driven through `Set_On_Load_Asset`. The callback is asked once a layout for a source it answered with none, however many `img` elements and measurements name it.
+  - Source resolution is callback-driven through `Set_On_Load_Asset`. The callback is asked once a layout for a source it answered with no image, however many `img` elements and measurements name it; that answer, pending or failed, holds for the layout.
   - `width`/`height` attributes set the CSS `width`/`height` as presentational hints, below every document rule and the inline `style`. A value is digits with an optional fraction, then an optional `%`; text after that is ignored, and a value not starting with a digit is ignored.
   - Its natural size is its image's, in CSS px; with only one of `width` and `height` set, the other follows the image's ratio.
   - Padding, border, `border-radius`, `background` and `box-shadow` apply: the border box is a panel when it paints, the picture is drawn in the content box, clipped to the content edge's curve, and fitted there by `object-fit`; a link's hit area is the border box. On a line it is an atomic inline: its margins take room, it breaks and glues as one, and its baseline is its margin box's bottom (CSS 2.1 10.8.1), so the line holds its margins, border and padding.
-  - An `img` whose image the callback answers with none is taken to be on its way: the callback cannot say it failed. In quirks mode a `width` or `height` given alone is the other's too. With both, or one and `width` and `height` attributes (whose ratio it then has, HTML 15.4.4), it is the empty replaced box its image will fill, as Chromium leaves one loading, its baseline its content box's bottom; nothing of its alt text is shown. An application whose callback never says otherwise shows a sized absent image so for good. Without a size it represents its alt text (HTML 15.4.1), as Chromium renders it once the image fails: on a line a box of its own laid out as an inline-block whose `width` and `height` do not apply, so it is as wide as its text within the line, the text starting at its content edge and wrapping inside it, the line no taller than the text makes it; as a block, float, absolutely positioned box or item a block keeping its sizes, its text wrapped. Its content is always clipped to its content box, as browsers' sheets have it (`overflow: clip; overflow-clip-margin: content-box`), which changes nothing of its layout: its min-content width is still its widest piece of text. An empty alt, or none, makes it nothing on a line and an empty block of its sizes otherwise. Its widths come from measuring its alt text without laying it out (`Lines.Text_Widths`): broken where layout breaks it (white space that wraps, `Line_Breaks`' opportunities such as between ideographs, preserved newlines; not at a no-break space), each run measured as layout measures it, so they are the widths its text is laid out in; the text counts toward the layout's work. At most `Max_Alt_Text_Bytes` of the alt text are laid out ([limits](limits.md)). The alt text is text: it is found as text and takes the `img`'s link. When the image arrives the box becomes the image. Not done: Chromium's 16 px broken image icon, before the alt text and alone for an `img` without alt, and its 1 px silver border around a sized box, are neither drawn nor given room; the `border` attribute is not read; as in text, a soft hyphen and a URL's `/` and `-` are no break opportunities in an alt box; an `img` with `align=left` or `right` met in the middle of a line floats below that line, where Chromium places it at the line's top, as with any float met there.
+  - An `img` whose image the callback answers pending is on its way; one it answers failed, or one naming no source, will not come. In quirks mode a `width` or `height` given alone is the other's too. With both, or one and `width` and `height` attributes (whose ratio it then has, HTML 15.4.4), it is the empty replaced box its image will fill, as Chromium leaves one loading, its baseline its content box's bottom; nothing of its alt text is shown. An application whose callback never answers failed shows a sized absent image so for good. Once its image will not come it stays that box only without alt text or in quirks mode, there holding its alt text clipped. Without a size, or with alt text once its image will not come, it represents its alt text (HTML 15.4.1), as Chromium renders an image that failed: on a line a box of its own laid out as an inline-block whose `width` and `height` do not apply, so it is as wide as its text within the line, the text starting at its content edge and wrapping inside it, the line no taller than the text makes it; as a block, float, absolutely positioned box or item a block keeping its sizes, its text wrapped. Its content is always clipped to its content box, as browsers' sheets have it (`overflow: clip; overflow-clip-margin: content-box`), which changes nothing of its layout: its min-content width is still its widest piece of text. An empty alt, or none, makes it nothing on a line and an empty block of its sizes otherwise. Its widths come from measuring its alt text without laying it out (`Lines.Text_Widths`): broken where layout breaks it (white space that wraps, `Line_Breaks`' opportunities such as between ideographs, preserved newlines; not at a no-break space), each run measured as layout measures it, so they are the widths its text is laid out in; the text counts toward the layout's work. At most `Max_Alt_Text_Bytes` of the alt text are laid out ([limits](limits.md)). The alt text is text: it is found as text and takes the `img`'s link. When the image arrives the box becomes the image. Not done: Chromium's 16 px broken image icon, before the alt text and alone for an `img` without alt, and its 1 px silver border around a sized box, are neither drawn nor given room; the `border` attribute is not read; as in text, a soft hyphen and a URL's `/` and `-` are no break opportunities in an alt box; an `img` with `align=left` or `right` met in the middle of a line floats below that line, where Chromium places it at the line's top, as with any float met there.
   - One whose `display` is block-level (`block`, `flex`, `grid`, `table`) is a block-level replaced box (CSS 2.1 9.2.1, 10.3.4): it ends the line before it and starts one after, has no line box around it, so no strut, takes its margins as a block does, collapsing vertically, `auto` ones sharing the room left, and keeps clear of floats beside it (9.5). Measured, it counts its own width. A flex or grid item is one already; `inline-flex` and the other inline displays leave it inline. Not done: the room it looks for beside floats is its border box, not its margin box; `display: list-item` is not read, so it gives no marker; an outside marker of its `li` sits beside its top, there being no `::marker`.
 - Inline `svg`:
   - Standard nested SVG markup in HTML content is supported.

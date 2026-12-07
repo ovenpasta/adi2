@@ -596,7 +596,9 @@ package body Adi.Widget.Html_View.Layout_Items is
       return False;
    end Count_Work;
 
-   procedure Note_Unloaded (C : in out Layout_Context; Src : Unbounded_String) is
+   procedure Note_Unloaded
+     (C : in out Layout_Context; Src : Unbounded_String; Failed : Boolean := False)
+   is
       T        : constant Trial_State_Access := C.Open_Trial;
       Position : Source_Sets.Cursor;
       Inserted : Boolean;
@@ -604,7 +606,11 @@ package body Adi.Widget.Html_View.Layout_Items is
       if T /= null then
          T.Seen.Insert (Src, Position, Inserted);
          if Inserted then
-            T.R.Unloaded.Append (Src);
+            if Failed then
+               T.R.Failed.Append (Src);
+            else
+               T.R.Unloaded.Append (Src);
+            end if;
          end if;
       end if;
    end Note_Unloaded;
@@ -614,7 +620,9 @@ package body Adi.Widget.Html_View.Layout_Items is
       Position : Trial_Key_Sets.Cursor;
       Inserted : Boolean;
    begin
-      if T /= null and then not (R.Unloaded.Is_Empty and then R.Uses.Is_Empty) then
+      if T /= null
+        and then not (R.Unloaded.Is_Empty and then R.Failed.Is_Empty and then R.Uses.Is_Empty)
+      then
          T.Used.Insert (Key, Position, Inserted);
          if Inserted then
             T.R.Uses.Append (Key);

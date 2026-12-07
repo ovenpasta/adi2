@@ -208,10 +208,32 @@ package Adi.Widget.Html_View is
    --
    --  The view caches what it is given, and asks again for an entry
    --  whose image has since been released -- so an owner may be let go
-   --  and the image reloaded on the next request.
+   --  and the image reloaded on the next request. A handle naming
+   --  nothing is an image on its way; Asset_Result_Callback can also
+   --  say one failed.
    type Asset_Load_Callback is access function
      (Self : Html_View_Handle;
       URI  : String) return Adi.Image.Image_Handle;
+
+   --  What an asset callback answers for an image: Available, the image;
+   --  Pending, on its way (the view asks again after Assets_Changed);
+   --  Failed, it will not come. Asset_Load_Callback answers Available
+   --  with a valid handle, else Pending. Available with a handle that is
+   --  not valid is Pending.
+   type Asset_State is (Available, Pending, Failed);
+
+   type Asset_Result (State : Asset_State := Pending) is record
+      case State is
+         when Available => Image : Adi.Image.Image_Handle;
+         when others    => null;
+      end case;
+   end record;
+
+   --  An asset callback that can say an image failed. The image it
+   --  answers with is held as Asset_Load_Callback's is.
+   type Asset_Result_Callback is access function
+     (Self : Html_View_Handle;
+      URI  : String) return Asset_Result;
 
    type Resource_Load_Callback is access function
      (Self : Html_View_Handle;
@@ -391,9 +413,15 @@ package Adi.Widget.Html_View is
    procedure Disconnect_Link_Click
      (Self : in out Html_View; Id : Link_Click_Signals.Connection_Id);
 
+   --  The asset callback: one is in force at a time, the last set, so
+   --  setting either replaces the other; null clears both.
    procedure Set_On_Load_Asset
      (Self     : in out Html_View;
       Callback : Asset_Load_Callback);
+
+   procedure Set_On_Load_Asset_Result
+     (Self     : in out Html_View;
+      Callback : Asset_Result_Callback);
 
    procedure Set_On_Load_Resource
      (Self     : in out Html_View;
@@ -432,6 +460,8 @@ package Adi.Widget.Html_View is
      (H : Html_View_Handle; Id : Link_Click_Signals.Connection_Id);
    procedure Set_On_Load_Asset
      (H : Html_View_Handle; Callback : Asset_Load_Callback);
+   procedure Set_On_Load_Asset_Result
+     (H : Html_View_Handle; Callback : Asset_Result_Callback);
    procedure Set_On_Load_Resource
      (H : Html_View_Handle; Callback : Resource_Load_Callback);
    procedure Assets_Changed (H : Html_View_Handle);
@@ -712,7 +742,10 @@ private
       First_Base, Last_Base : Pixel_Type := 0.0;
       Emits                 : Boolean := False;
       Placeable             : Boolean := False;
+      --  The image sources it met on their way, and those whose
+      --  callback said they failed: it holds while they stay so.
       Unloaded              : Source_Vectors.Vector;
+      Failed                : Source_Vectors.Vector;
       Uses                  : Trial_Key_Vectors.Vector;
    end record;
 
@@ -1213,6 +1246,7 @@ private
       Test_Fault      : Failure_Stage := No_Failure;
       Link_Click      : Link_Click_Signals.Signal;
       On_Load_Asset   : Asset_Load_Callback := null;
+      On_Load_Asset_Result : Asset_Result_Callback := null;
       On_Load_Resource : Resource_Load_Callback := null;
       Content_Scale   : Pixel_Type := 1.0;
       Default_CSS : Unbounded_String := Null_Unbounded_String;

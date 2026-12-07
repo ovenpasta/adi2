@@ -256,6 +256,7 @@ package body Adi.Widget.Html_View.Replaced is
       Self : Html_View renames C.View.all;
       Tag  : constant String :=
         To_String (Self.Doc.Nodes.Constant_Reference (Node_Index).Tag_Name);
+      Will_Fail : Boolean := False;
    begin
       Box := (others => <>);
       if Tag = "svg" then
@@ -268,19 +269,26 @@ package body Adi.Widget.Html_View.Replaced is
       end if;
 
       declare
-         Src_U : constant Unbounded_String :=
+         Src_U  : constant Unbounded_String :=
            Self.Doc.Nodes.Constant_Reference (Node_Index).Attrs.Src_Attr;
-         Src   : constant String := To_String (Src_U);
+         Src    : constant String := To_String (Src_U);
+         Absent : constant Absent_Maps.Cursor := C.Absent_Images.Find (Src_U);
+         Answer : Asset_Result := (State => Failed);
       begin
-         --  Asked once a layout for a source it has none for.
-         if Src'Length > 0 and then not C.Missing_Images.Contains (Src_U) then
-            Box.Img := Resolve_Image (Self, Src);
+         --  Asked once a layout for a source it has no image for, which
+         --  answer it gave kept; one naming no source will not come.
+         if Absent_Maps.Has_Element (Absent) then
+            Answer :=
+              (if Absent_Maps.Element (Absent) then (State => Failed) else (State => Pending));
+         elsif Src'Length > 0 then
+            Answer := Load_Asset (Self, Src);
          end if;
-         if Adi.Image.Is_Valid (Box.Img) then
+         if Answer.State = Available then
             declare
                Scale : constant Pixel_Type := Pixel_Type'Max (0.01, Self.Content_Scale);
                W, H  : Pixel_Type;
             begin
+               Box.Img := Answer.Image;
                Adi.Image.Get_Size (Box.Img, W, H);
                Box.Mode := Picture;
                Box.Nat := (W     => W * Scale,
@@ -289,10 +297,13 @@ package body Adi.Widget.Html_View.Replaced is
             end;
             return;
          end if;
+         --  A measurement holds while the answer it was made under does
+         --  (Keep_Trials).
          if Src'Length > 0 then
-            C.Missing_Images.Include (Src_U);
-            Note_Unloaded (C, Src_U);
+            C.Absent_Images.Include (Src_U, Answer.State = Failed);
+            Note_Unloaded (C, Src_U, Failed => Answer.State = Failed);
          end if;
+         Will_Fail := Answer.State = Failed;
       end;
 
       --  No image: what HTML 15.4.1 renders, as Chromium does. Its width
@@ -303,6 +314,9 @@ package body Adi.Widget.Html_View.Replaced is
          Quirky   : constant Boolean := Self.Doc.Mode = Quirks;
          Has_Text : constant Boolean :=
            Length (Self.Doc.Nodes.Constant_Reference (Node_Index).Attrs.Alt_Attr) > 0;
+         --  It will not come: it names no source, or the asset
+         --  callback said so.
+         Failed   : constant Boolean := Will_Fail;
       begin
          --  Quirks mode makes a size on one side the other's.
          if Quirky then
@@ -314,13 +328,24 @@ package body Adi.Widget.Html_View.Replaced is
          end if;
 
          --  Its size known, it is the box its image will fill: empty
-         --  until the image comes, as Chromium leaves one loading. The
-         --  asset callback cannot say an image failed, so this is the
-         --  state an absent image is in.
+         --  until the image comes, as Chromium leaves one loading. Once
+         --  it will not come, it is that box only without alt text or in
+         --  quirks mode, its alt text clipped in it (HTML 15.4.1).
          if (Style.Width.Kind = Fixed or else Box.Nat.Ratio > 0.0)
            and then (Style.Height.Kind = Fixed or else Box.Nat.Ratio > 0.0)
+           and then (not Failed or else not Has_Text or else Quirky)
          then
-            Box.Mode := Picture;
+            if Failed and then Has_Text then
+               Box.Mode := Fallback;
+               Box.Content := Alt_Text;
+               Box.Clip := True;
+               Box.Sized_Alt := True;
+               if Inline then
+                  Style.Display := Inline_Block;
+               end if;
+            else
+               Box.Mode := Picture;
+            end if;
             return;
          end if;
 

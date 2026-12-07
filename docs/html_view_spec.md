@@ -116,15 +116,6 @@ Package: `Adi.Widget.Html_View`
   - ```ada
     with Adi.Image;
 
-    type Asset_Load_Callback is access function
-      (Self : Html_View_Handle;
-       URI  : String)
-       return Adi.Image.Image_Handle;
-
-    procedure Set_On_Load_Asset
-      (Self     : in out Html_View;
-       Callback : Asset_Load_Callback);
-
     type Asset_State is (Available, Pending, Failed);
 
     type Asset_Result (State : Asset_State := Pending) is record
@@ -143,17 +134,18 @@ Package: `Adi.Widget.Html_View`
       (Self     : in out Html_View;
        Callback : Asset_Result_Callback);
     ```
-  - Two callback forms: `Asset_Load_Callback` answers an image or none (pending); `Asset_Result_Callback` also says an image failed. One is in force at a time, the last set: setting either replaces the other, and null, through either setter, clears both. The setters have different names so that `Set_On_Load_Asset (V, null)` stays unambiguous; an `Asset_Load_Callback` works as before.
-  - Ownership: the callback returns an `Image_Handle`, which keeps
+  - One callback is in force at a time, the last set; null clears it.
+  - Obsolescent: `Asset_Load_Callback`, a function returning an `Adi.Image.Image_Handle`, and `Set_On_Load_Asset`, carry GNAT's `Obsolescent` aspect, which `-gnatwj` (part of `-gnatwa`) reports at each use. They work as before: a valid handle is `Available`, any other `Pending`, so such a callback cannot say an image failed. Setting either form replaces the other, and null through either setter clears both. To migrate, return `(State => Available, Image => H)` for an image, `(State => Pending)` for one on its way, `(State => Failed)` for one that will not come, and set the callback with `Set_On_Load_Asset_Result`.
+  - Ownership: the callback answers with an `Image_Handle`, which keeps
     nothing. The callback must hold an `Image_Owner` for as long as the
     view draws the image — typically the asset cache's, or one of its
     own. Loading into a local owner and returning its handle yields a
     handle that is already stale.
   - Resolution path for `img src`:
     1. If a callback is set, call it with the raw `src` value.
-    2. `Available` with a valid handle, or `Asset_Load_Callback`'s valid handle: use it.
+    2. `Available` with a valid handle: use it.
     3. `Failed`: the image will not come.
-    4. `Pending`, `Available` with a handle that names nothing, an `Asset_Load_Callback` handle that names nothing, or no callback: the image is on its way.
+    4. `Pending`, `Available` with a handle that names nothing, or no callback: the image is on its way.
   - The view caches what the callback gave it, keyed by `src`. An entry
     whose image has since been released is dropped and the callback
     asked again, so an owner may be let go and the image reloaded on the
@@ -545,7 +537,7 @@ The renderer implements CSS-style vertical margin collapsing:
 ## Images (`img`/`svg`) and `hr`
 - `img`:
   - It is `inline` unless a rule says otherwise, as in browsers' sheets (so is an `svg`); whatever its display, it is a replaced box.
-  - Source resolution is callback-driven through `Set_On_Load_Asset`. The callback is asked once a layout for a source it answered with no image, however many `img` elements and measurements name it; that answer, pending or failed, holds for the layout.
+  - Source resolution is callback-driven through `Set_On_Load_Asset_Result`. The callback is asked once a layout for a source it answered with no image, however many `img` elements and measurements name it; that answer, pending or failed, holds for the layout.
   - `width`/`height` attributes set the CSS `width`/`height` as presentational hints, below every document rule and the inline `style`. A value is digits with an optional fraction, then an optional `%`; text after that is ignored, and a value not starting with a digit is ignored.
   - Its natural size is its image's, in CSS px; with only one of `width` and `height` set, the other follows the image's ratio.
   - Padding, border, `border-radius`, `background` and `box-shadow` apply: the border box is a panel when it paints, the picture is drawn in the content box, clipped to the content edge's curve, and fitted there by `object-fit`; a link's hit area is the border box. On a line it is an atomic inline: its margins take room, it breaks and glues as one, and its baseline is its margin box's bottom (CSS 2.1 10.8.1), so the line holds its margins, border and padding.

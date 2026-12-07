@@ -90,24 +90,24 @@ procedure Html_View_Golden_Test is
       else "");
 
    function Load_Asset (Self : HV.Html_View_Handle; URI : String)
-     return Adi.Image.Image_Handle
+     return HV.Asset_Result
    is
       pragma Unreferenced (Self);
       Path : constant String := App_Path (URI);
    begin
       if URI = "cat.svg" then
-         return Adi.Image.To_Handle (Cat);
+         return (State => HV.Available, Image => Adi.Image.To_Handle (Cat));
       end if;
       if Path = "" or else not Ada.Directories.Exists (Path) then
-         return Adi.Image.Null_Image_Handle;
+         return (State => HV.Pending);
       end if;
       for O of Owned loop
          if O.URI = URI then
-            return Adi.Image.To_Handle (O.Owner);
+            return (State => HV.Available, Image => Adi.Image.To_Handle (O.Owner));
          end if;
       end loop;
       Owned.Append (Owned_Image'(To_Unbounded_String (URI), Adi.Image.Load_From_File (Path)));
-      return Adi.Image.To_Handle (Owned.Last_Element.Owner);
+      return (State => HV.Available, Image => Adi.Image.To_Handle (Owned.Last_Element.Owner));
    end Load_Asset;
 
    function Read_File (Path : String) return String;
@@ -161,7 +161,7 @@ procedure Html_View_Golden_Test is
             HV.Set_Quirks_Detection
               (View, Name'Length >= 6 and then Name (Name'First .. Name'First + 5) = "quirks");
             HV.Set_Default_Stylesheet (View, To_String (Src.Stylesheet));
-            HV.Set_On_Load_Asset (View, Load_Asset'Unrestricted_Access);
+            HV.Set_On_Load_Asset_Result (View, Load_Asset'Unrestricted_Access);
             HV.Set_On_Load_Resource (View, Load_Resource'Unrestricted_Access);
             HV.Connect_Link_Click (View, Html_View_Dump.Record_Link'Access);
             HV.Set_HTML (View, Read_File (To_String (Src.HTML)));

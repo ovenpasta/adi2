@@ -130,11 +130,15 @@ begin
 
       function On_Load_Asset
         (Self : Adi.Widget.Html_View.Html_View_Handle;
-         URI  : String) return Adi.Image.Image_Handle
+         URI  : String) return Adi.Widget.Html_View.Asset_Result
       is
          pragma Unreferenced (Self);
+         Img : constant Adi.Image.Image_Handle := Adi.Assets.Get_Image (URI);
       begin
-         return Adi.Assets.Get_Image (URI);
+         --  Loaded at once: one not found will not come.
+         return (if Adi.Image.Is_Valid (Img)
+                 then (State => Adi.Widget.Html_View.Available, Image => Img)
+                 else (State => Adi.Widget.Html_View.Failed));
       end On_Load_Asset;
 
       function On_Load_Resource
@@ -196,7 +200,7 @@ begin
 
       Adi.Widget.Html_View.Connect_Link_Click
         (View, On_Link_Click'Unrestricted_Access);
-      Adi.Widget.Html_View.Set_On_Load_Asset
+      Adi.Widget.Html_View.Set_On_Load_Asset_Result
         (View, On_Load_Asset'Unrestricted_Access);
       Adi.Widget.Html_View.Set_On_Load_Resource
         (View, On_Load_Resource'Unrestricted_Access);

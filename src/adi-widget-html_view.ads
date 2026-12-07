@@ -201,19 +201,12 @@ package Adi.Widget.Html_View is
 
    package Link_Click_Signals is new Adi.Signal (Link_Click_Callback, null);
 
-   --  Answer with a view of an image the callback keeps an owner for.
-   --  The view returns a handle, which keeps nothing: loading into a
-   --  local owner and returning its handle yields one that is already
-   --  stale by the time the view draws.
-   --
-   --  The view caches what it is given, and asks again for an entry
-   --  whose image has since been released -- so an owner may be let go
-   --  and the image reloaded on the next request. A handle naming
-   --  nothing is an image on its way; Asset_Result_Callback can also
-   --  say one failed.
+   --  Obsolescent: Asset_Result_Callback replaces it. A valid handle is
+   --  Available, any other Pending; it cannot say an image failed.
    type Asset_Load_Callback is access function
      (Self : Html_View_Handle;
-      URI  : String) return Adi.Image.Image_Handle;
+      URI  : String) return Adi.Image.Image_Handle
+   with Obsolescent => "use Asset_Result_Callback";
 
    --  What an asset callback answers for an image: Available, the image;
    --  Pending, on its way (the view asks again after Assets_Changed);
@@ -229,8 +222,14 @@ package Adi.Widget.Html_View is
       end case;
    end record;
 
-   --  An asset callback that can say an image failed. The image it
-   --  answers with is held as Asset_Load_Callback's is.
+   --  The asset callback. Answer Available with a view of an image the
+   --  callback keeps an owner for: the view takes a handle, which keeps
+   --  nothing, so loading into a local owner and returning its handle
+   --  yields one already stale by the time the view draws.
+   --
+   --  The view caches what it is given, and asks again for an entry
+   --  whose image has since been released -- so an owner may be let go
+   --  and the image reloaded on the next request.
    type Asset_Result_Callback is access function
      (Self : Html_View_Handle;
       URI  : String) return Asset_Result;
@@ -415,13 +414,15 @@ package Adi.Widget.Html_View is
 
    --  The asset callback: one is in force at a time, the last set, so
    --  setting either replaces the other; null clears both.
-   procedure Set_On_Load_Asset
-     (Self     : in out Html_View;
-      Callback : Asset_Load_Callback);
-
    procedure Set_On_Load_Asset_Result
      (Self     : in out Html_View;
       Callback : Asset_Result_Callback);
+
+   --  Obsolescent: Set_On_Load_Asset_Result replaces it.
+   procedure Set_On_Load_Asset
+     (Self     : in out Html_View;
+      Callback : Asset_Load_Callback)
+   with Obsolescent => "use Set_On_Load_Asset_Result";
 
    procedure Set_On_Load_Resource
      (Self     : in out Html_View;
@@ -459,7 +460,8 @@ package Adi.Widget.Html_View is
    procedure Disconnect_Link_Click
      (H : Html_View_Handle; Id : Link_Click_Signals.Connection_Id);
    procedure Set_On_Load_Asset
-     (H : Html_View_Handle; Callback : Asset_Load_Callback);
+     (H : Html_View_Handle; Callback : Asset_Load_Callback)
+   with Obsolescent => "use Set_On_Load_Asset_Result";
    procedure Set_On_Load_Asset_Result
      (H : Html_View_Handle; Callback : Asset_Result_Callback);
    procedure Set_On_Load_Resource
@@ -1268,6 +1270,16 @@ private
 
       Layout_Passes : Pass_Count := 0;
       Stats         : Html_Statistics;   end record;
+
+   --  An asset callback is set.
+   function Has_Asset_Callback (Self : Html_View) return Boolean is
+     (Self.On_Load_Asset /= null or else Self.On_Load_Asset_Result /= null);
+
+   --  What the asset callback in force answers for URI, asked as H:
+   --  Asset_Load_Callback's valid handle as Available, any other as
+   --  Pending. Pending without a callback.
+   function Ask_Asset_Callback
+     (Self : Html_View; H : Html_View_Handle; URI : String) return Asset_Result;
 
    type Html_View_Handle is record
       Id : Widget_Stores.Object_Id := Widget_Stores.Null_Id;

@@ -1399,6 +1399,25 @@ package body Adi.Widget.Html_View is
       Mark_Dirty (Self);
    end Set_On_Load_Asset;
 
+   function Ask_Asset_Callback
+     (Self : Html_View; H : Html_View_Handle; URI : String) return Asset_Result
+   is
+   begin
+      if Self.On_Load_Asset_Result /= null then
+         return Self.On_Load_Asset_Result (H, URI);
+      elsif Self.On_Load_Asset /= null then
+         --  The image callback's answer: an image or none yet.
+         declare
+            Img : constant Adi.Image.Image_Handle := Self.On_Load_Asset (H, URI);
+         begin
+            if Adi.Image.Is_Valid (Img) then
+               return (State => Available, Image => Img);
+            end if;
+         end;
+      end if;
+      return (State => Pending);
+   end Ask_Asset_Callback;
+
    procedure Set_On_Load_Asset_Result
      (Self     : in out Html_View;
       Callback : Asset_Result_Callback)

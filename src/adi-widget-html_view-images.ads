@@ -33,10 +33,10 @@ private package Adi.Widget.Html_View.Images is
    procedure Drop_Image_Cache (Self : in out Html_View);
 
    --  What the asset callback in force answers for Src: an image cached
-   --  from before, else its answer, Asset_Load_Callback's as Available
-   --  with a valid image and Pending otherwise, Available with an image
-   --  that is not valid as Pending. An image answered is kept; an absent
-   --  one is not, so it is asked again. The one place the view asks.
+   --  from before, else its answer (Ask_Asset_Callback), Available with
+   --  an image that is not valid as Pending. An image answered is kept;
+   --  an absent one is not, so it is asked again. The one place the
+   --  view asks.
    function Load_Asset
      (Self : in out Html_View;
       Src  : String) return Asset_Result;

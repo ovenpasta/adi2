@@ -242,18 +242,18 @@ procedure Html_View_Test is
 
       function On_Load_Asset
         (Self : Adi.Widget.Html_View.Html_View_Handle;
-         URI  : String) return Adi.Image.Image_Handle
+         URI  : String) return Adi.Widget.Html_View.Asset_Result
       is
          pragma Unreferenced (Self, URI);
       begin
-         return Adi.Image.Null_Image_Handle;
+         return (State => Adi.Widget.Html_View.Pending);
       end On_Load_Asset;
    begin
       Put_Line ("Test: Callback registration and mouse safety");
 
       Adi.Widget.Html_View.Connect_Link_Click
         (W, On_Link_Click'Unrestricted_Access);
-      Adi.Widget.Html_View.Set_On_Load_Asset
+      Adi.Widget.Html_View.Set_On_Load_Asset_Result
         (W, On_Load_Asset'Unrestricted_Access);
 
       Adi.Widget.Html_View.Set_HTML
@@ -295,21 +295,21 @@ procedure Html_View_Test is
 
       function On_Load_Asset
         (Self : Adi.Widget.Html_View.Html_View_Handle;
-         URI  : String) return Adi.Image.Image_Handle
+         URI  : String) return Adi.Widget.Html_View.Asset_Result
       is
          pragma Unreferenced (Self);
       begin
          if URI = "app://tests/image.png" then
             Asset_Hits := Asset_Hits + 1;
          end if;
-         return Adi.Image.Null_Image_Handle;
+         return (State => Adi.Widget.Html_View.Pending);
       end On_Load_Asset;
    begin
       Put_Line ("Test: Embedded style and linked stylesheet");
 
       Adi.Widget.Html_View.Set_On_Load_Resource
         (W, On_Load_Resource'Unrestricted_Access);
-      Adi.Widget.Html_View.Set_On_Load_Asset
+      Adi.Widget.Html_View.Set_On_Load_Asset_Result
         (W, On_Load_Asset'Unrestricted_Access);
 
       Adi.Widget.Html_View.Set_HTML
@@ -335,13 +335,13 @@ procedure Html_View_Test is
 
    function Reload_Asset
      (Self : Adi.Widget.Html_View.Html_View_Handle;
-      URI  : String) return Adi.Image.Image_Handle
+      URI  : String) return Adi.Widget.Html_View.Asset_Result
    is
       pragma Unreferenced (Self);
       Q : constant Character := '"';
    begin
       if URI /= "app://tests/reload.svg" then
-         return Adi.Image.Null_Image_Handle;
+         return (State => Adi.Widget.Html_View.Pending);
       end if;
 
       Reload_Hits := Reload_Hits + 1;
@@ -350,7 +350,7 @@ procedure Html_View_Test is
          & " width=" & Q & "8" & Q & " height=" & Q & "8" & Q & ">"
          & "<rect width=" & Q & "8" & Q & " height=" & Q & "8" & Q
          & "/></svg>");
-      return Adi.Image.To_Handle (Reload_Owner);
+      return (State => Adi.Widget.Html_View.Available, Image => Adi.Image.To_Handle (Reload_Owner));
    end Reload_Asset;
 
    procedure Test_Released_Asset_Is_Asked_For_Again is
@@ -360,7 +360,7 @@ procedure Html_View_Test is
    begin
       Put_Line ("Test: a released callback image is asked for again");
 
-      Adi.Widget.Html_View.Set_On_Load_Asset
+      Adi.Widget.Html_View.Set_On_Load_Asset_Result
         (W, Reload_Asset'Unrestricted_Access);
       Adi.Widget.Html_View.Set_HTML
         (W, "<p><img src='app://tests/reload.svg' alt='r'></p>");
@@ -406,13 +406,14 @@ procedure Html_View_Test is
 
    function Late_Asset
      (Self : Adi.Widget.Html_View.Html_View_Handle;
-      URI  : String) return Adi.Image.Image_Handle
+      URI  : String) return Adi.Widget.Html_View.Asset_Result
    is
       pragma Unreferenced (Self, URI);
    begin
       Late_Hits := Late_Hits + 1;
-      return (if Late_Ready then Adi.Image.To_Handle (Late_Owner)
-              else Adi.Image.Null_Image_Handle);
+      return (if Late_Ready
+              then (State => Adi.Widget.Html_View.Available, Image => Adi.Image.To_Handle (Late_Owner))
+              else (State => Adi.Widget.Html_View.Pending));
    end Late_Asset;
 
    procedure Test_Assets_Changed_Asks_Again is
@@ -425,7 +426,7 @@ procedure Html_View_Test is
            Adi.Widget."=" (Adi.Widget.Get_Item (+W, I).Kind, Adi.Widget.Image_Item));
    begin
       Put_Line ("Test: Assets_Changed asks again for missing images");
-      Adi.Widget.Html_View.Set_On_Load_Asset (W, Late_Asset'Unrestricted_Access);
+      Adi.Widget.Html_View.Set_On_Load_Asset_Result (W, Late_Asset'Unrestricted_Access);
       Adi.Widget.Html_View.Set_HTML
         (W, "<p><img src='late.svg' alt='waiting'></p>"
             & "<div style='height: 600px'></div><p>end</p>");
@@ -1023,11 +1024,11 @@ procedure Html_View_Test is
 
    function Wide_Asset
      (Self : Adi.Widget.Html_View.Html_View_Handle;
-      URI  : String) return Adi.Image.Image_Handle
+      URI  : String) return Adi.Widget.Html_View.Asset_Result
    is
       pragma Unreferenced (Self, URI);
    begin
-      return Adi.Image.To_Handle (Wide_Owner);
+      return (State => Adi.Widget.Html_View.Available, Image => Adi.Image.To_Handle (Wide_Owner));
    end Wide_Asset;
 
    procedure Test_Img_Dimension_Attributes is
@@ -1041,7 +1042,7 @@ procedure Html_View_Test is
            Adi.Widget.Html_View.Create_Handle;
          Idx : Natural;
       begin
-         Adi.Widget.Html_View.Set_On_Load_Asset (W, Wide_Asset'Unrestricted_Access);
+         Adi.Widget.Html_View.Set_On_Load_Asset_Result (W, Wide_Asset'Unrestricted_Access);
          Adi.Widget.Html_View.Set_Default_Stylesheet_String (W, Default_CSS);
          Adi.Widget.Set_Geometry
            (+W, (X => 0.0, Y => 0.0, Width => 400.0, Height => 300.0));
@@ -1103,11 +1104,13 @@ procedure Html_View_Test is
 
    function Pic_Asset
      (Self : Adi.Widget.Html_View.Html_View_Handle;
-      URI  : String) return Adi.Image.Image_Handle
+      URI  : String) return Adi.Widget.Html_View.Asset_Result
    is
       pragma Unreferenced (Self);
    begin
-      return (if URI = "pic" then Adi.Image.To_Handle (Pic_Owner) else Adi.Image.Null_Image_Handle);
+      return (if URI = "pic"
+              then (State => Adi.Widget.Html_View.Available, Image => Adi.Image.To_Handle (Pic_Owner))
+              else (State => Adi.Widget.Html_View.Pending));
    end Pic_Asset;
 
    --  Replaced boxes as Chromium lays them out: edges and box-sizing,
@@ -1189,7 +1192,7 @@ procedure Html_View_Test is
       Pic_Owner := Adi.Image.Load_SVG_From_String
         ("<svg xmlns='http://www.w3.org/2000/svg' width='120' height='80'>"
          & "<rect width='120' height='80'/></svg>");
-      Adi.Widget.Html_View.Set_On_Load_Asset (W, Pic_Asset'Unrestricted_Access);
+      Adi.Widget.Html_View.Set_On_Load_Asset_Result (W, Pic_Asset'Unrestricted_Access);
       Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 600.0));
 
       --  Padding and border around the picture, the panel the border box.
@@ -1570,7 +1573,10 @@ procedure Html_View_Test is
          if Result then
             Set_On_Load_Asset_Result (V, Result_Asset'Unrestricted_Access);
          else
+            --  The obsolescent image callback, kept working.
+            pragma Warnings (Off, "call to obsolescent procedure");
             Set_On_Load_Asset (V, Image_Asset'Unrestricted_Access);
+            pragma Warnings (On, "call to obsolescent procedure");
          end if;
          Adi.Widget.Set_Geometry (+V, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
          return V;
@@ -1680,14 +1686,20 @@ procedure Html_View_Test is
       Adi.Widget.Build_Items (+W);
       Assert (Find_Text_Item_Index (W, "alt") > 0 and then not Near (Panel.Width, 100.0),
               "failed: its alt text, its sizes not applying on a line");
-      --  One callback at a time, the last set.
+      --  One callback at a time, the last set; the obsolescent setter
+      --  is under test here.
+      pragma Warnings (Off, "call to obsolescent procedure");
       Set_On_Load_Asset (W, Image_Asset'Unrestricted_Access);
+      pragma Warnings (On, "call to obsolescent procedure");
       Adi.Widget.Build_Items (+W);
       Assert (Find_Text_Item_Index (W, "alt") = 0, "the image callback set replaces it: on its way");
       Set_On_Load_Asset_Result (W, Result_Asset'Unrestricted_Access);
       Adi.Widget.Build_Items (+W);
       Assert (Find_Text_Item_Index (W, "alt") > 0, "and the result callback set replaces that");
+      --  The obsolescent setter's null clears the result callback.
+      pragma Warnings (Off, "call to obsolescent procedure");
       Set_On_Load_Asset (W, null);
+      pragma Warnings (On, "call to obsolescent procedure");
       Adi.Widget.Build_Items (+W);
       Assert (Find_Text_Item_Index (W, "alt") = 0, "null clears it: on its way");
       Set_On_Load_Asset_Result (W, Result_Asset'Unrestricted_Access);
@@ -5457,12 +5469,13 @@ procedure Html_View_Test is
 
    function Nested_Asset
      (Self : Adi.Widget.Html_View.Html_View_Handle;
-      URI  : String) return Adi.Image.Image_Handle
+      URI  : String) return Adi.Widget.Html_View.Asset_Result
    is
       pragma Unreferenced (Self);
    begin
-      return (if Nested_Ready and then URI = "late.svg" then Adi.Image.To_Handle (Nested_Owner)
-              else Adi.Image.Null_Image_Handle);
+      return (if Nested_Ready and then URI = "late.svg"
+              then (State => Adi.Widget.Html_View.Available, Image => Adi.Image.To_Handle (Nested_Owner))
+              else (State => Adi.Widget.Html_View.Pending));
    end Nested_Asset;
 
    --  A measurement kept of an item stands for laying the item out
@@ -5636,7 +5649,7 @@ procedure Html_View_Test is
             & " width=" & Q & "120" & Q & " height=" & Q & "90" & Q & ">"
             & "<rect width=" & Q & "120" & Q & " height=" & Q & "90" & Q & "/></svg>");
          Nested_Ready := False;
-         Adi.Widget.Html_View.Set_On_Load_Asset (W, Nested_Asset'Unrestricted_Access);
+         Adi.Widget.Html_View.Set_On_Load_Asset_Result (W, Nested_Asset'Unrestricted_Access);
          Adi.Widget.Html_View.Set_HTML (W, To_String (Page));
          Adi.Widget.Build_Items (+W);
          declare
@@ -5655,7 +5668,7 @@ procedure Html_View_Test is
          end loop;
 
          Adi.Widget.Set_Geometry (+Fresh, (X => 0.0, Y => 0.0, Width => 600.0, Height => 800.0));
-         Adi.Widget.Html_View.Set_On_Load_Asset (Fresh, Nested_Asset'Unrestricted_Access);
+         Adi.Widget.Html_View.Set_On_Load_Asset_Result (Fresh, Nested_Asset'Unrestricted_Access);
          Adi.Widget.Html_View.Set_HTML (Fresh, To_String (Page));
          Adi.Widget.Build_Items (+Fresh);
          Same := Adi.Widget.Html_View.Testing.Document_Item_Count (Fresh) = Natural (Late.Length);
@@ -5664,7 +5677,7 @@ procedure Html_View_Test is
               (Adi.Widget.Html_View.Testing.Document_Item (Fresh, I).Geometry, Late (I).Geometry);
          end loop;
          Assert (Same, "the arrived image lays out as in a view that had it from the start");
-         Adi.Widget.Html_View.Set_On_Load_Asset (W, null);
+         Adi.Widget.Html_View.Set_On_Load_Asset_Result (W, null);
          Adi.Image.Release (Nested_Owner);
       end;
       New_Line;
@@ -5720,7 +5733,7 @@ procedure Html_View_Test is
             & "<rect width=" & Q & "120" & Q & " height=" & Q & "90" & Q & "/></svg>");
          Nested_Ready := False;
          Adi.Widget.Set_Geometry (+V, (X => 0.0, Y => 0.0, Width => 600.0, Height => 800.0));
-         Adi.Widget.Html_View.Set_On_Load_Asset (V, Nested_Asset'Unrestricted_Access);
+         Adi.Widget.Html_View.Set_On_Load_Asset_Result (V, Nested_Asset'Unrestricted_Access);
          Adi.Widget.Html_View.Set_HTML (V, Page);
          Adi.Widget.Build_Items (+V);
          Before := Panel (V, 4, 5, 6);
@@ -5729,7 +5742,7 @@ procedure Html_View_Test is
          Adi.Widget.Build_Items (+V);
          After := Panel (V, 4, 5, 6);
          Adi.Widget.Set_Geometry (+Fresh, (X => 0.0, Y => 0.0, Width => 600.0, Height => 800.0));
-         Adi.Widget.Html_View.Set_On_Load_Asset (Fresh, Nested_Asset'Unrestricted_Access);
+         Adi.Widget.Html_View.Set_On_Load_Asset_Result (Fresh, Nested_Asset'Unrestricted_Access);
          Adi.Widget.Html_View.Set_HTML (Fresh, Page);
          Adi.Widget.Build_Items (+Fresh);
          Expected := Panel (Fresh, 4, 5, 6);
@@ -5741,8 +5754,8 @@ procedure Html_View_Test is
          Assert (Adi.Core."=" (After, Expected),
                  "the arrived image lays the item out as in a view that had it from the start:"
                  & After.Width'Image & After.Height'Image);
-         Adi.Widget.Html_View.Set_On_Load_Asset (V, null);
-         Adi.Widget.Html_View.Set_On_Load_Asset (Fresh, null);
+         Adi.Widget.Html_View.Set_On_Load_Asset_Result (V, null);
+         Adi.Widget.Html_View.Set_On_Load_Asset_Result (Fresh, null);
          Adi.Image.Release (Nested_Owner);
          Nested_Ready := False;
       end;
@@ -6002,12 +6015,13 @@ procedure Html_View_Test is
 
       function Loader
         (Self : Adi.Widget.Html_View.Html_View_Handle;
-         URI  : String) return Adi.Image.Image_Handle
+         URI  : String) return Adi.Widget.Html_View.Asset_Result
       is
          pragma Unreferenced (Self);
       begin
-         return (if Serve and then URI = "icon.svg" then Adi.Image.To_Handle (Icon)
-                 else Adi.Image.Null_Image_Handle);
+         return (if Serve and then URI = "icon.svg"
+                 then (State => Adi.Widget.Html_View.Available, Image => Adi.Image.To_Handle (Icon))
+                 else (State => Adi.Widget.Html_View.Pending));
       end Loader;
 
       --  The item painted in rgb(9, 8, 7), an image's tint or a panel's
@@ -6046,7 +6060,7 @@ procedure Html_View_Test is
    begin
       Put_Line ("Test: mask-image");
       Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
-      Adi.Widget.Html_View.Set_On_Load_Asset (W, Loader'Unrestricted_Access);
+      Adi.Widget.Html_View.Set_On_Load_Asset_Result (W, Loader'Unrestricted_Access);
       Adi.Widget.Html_View.Set_HTML (W, Page);
       Adi.Widget.Build_Items (+W);
       declare
@@ -7998,7 +8012,7 @@ procedure Html_View_Test is
 
       function On_Load_Asset
         (Self : Adi.Widget.Html_View.Html_View_Handle;
-         URI  : String) return Adi.Image.Image_Handle
+         URI  : String) return Adi.Widget.Html_View.Asset_Result
       is
          pragma Unreferenced (Self);
       begin
@@ -8006,12 +8020,12 @@ procedure Html_View_Test is
             Marker_Asset_Hits := Marker_Asset_Hits + 1;
          end if;
 
-         return Adi.Image.Null_Image_Handle;
+         return (State => Adi.Widget.Html_View.Pending);
       end On_Load_Asset;
    begin
       Put_Line ("Test: list-style shorthand and image markers");
 
-      Adi.Widget.Html_View.Set_On_Load_Asset
+      Adi.Widget.Html_View.Set_On_Load_Asset_Result
         (W, On_Load_Asset'Unrestricted_Access);
       Adi.Widget.Set_Geometry
         (+W, (X => 0.0, Y => 0.0, Width => 640.0, Height => 320.0));
@@ -8278,11 +8292,11 @@ procedure Html_View_Test is
 
       function On_Load_Asset
         (Self : Adi.Widget.Html_View.Html_View_Handle;
-         URI  : String) return Adi.Image.Image_Handle
+         URI  : String) return Adi.Widget.Html_View.Asset_Result
       is
          pragma Unreferenced (Self, URI);
       begin
-         return Adi.Image.Null_Image_Handle;
+         return (State => Adi.Widget.Html_View.Pending);
       end On_Load_Asset;
 
       procedure Parse_Build_And_Probe (Path : String) is
@@ -8307,7 +8321,7 @@ procedure Html_View_Test is
    begin
       Put_Line ("Test: HTML folder stress cases");
 
-      Adi.Widget.Html_View.Set_On_Load_Asset
+      Adi.Widget.Html_View.Set_On_Load_Asset_Result
         (W, On_Load_Asset'Unrestricted_Access);
 
       Parse_Build_And_Probe ("tests/html/basic_nested.html");

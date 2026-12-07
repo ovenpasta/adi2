@@ -148,11 +148,11 @@ procedure Html_View_Details_Test is
 
    Assets_Asked : Natural := 0;
 
-   function Load_Asset (Self : HV.Html_View_Handle; URI : String) return Adi.Image.Image_Handle is
+   function Load_Asset (Self : HV.Html_View_Handle; URI : String) return HV.Asset_Result is
       pragma Unreferenced (Self, URI);
    begin
       Assets_Asked := Assets_Asked + 1;
-      return Adi.Image.Null_Image_Handle;
+      return (State => HV.Pending);
    end Load_Asset;
 
    procedure Test_Static is
@@ -386,13 +386,13 @@ procedure Html_View_Details_Test is
    procedure Test_Hidden_Content_Loads_Nothing is
    begin
       Section ("hidden content");
-      HV.Set_On_Load_Asset (W, Load_Asset'Unrestricted_Access);
+      HV.Set_On_Load_Asset_Result (W, Load_Asset'Unrestricted_Access);
       Assets_Asked := 0;
       Lay_Out ("<details><summary>Sum</summary><img src='hidden.png'></details>");
       Assert (Assets_Asked = 0, "a closed details element's images are not asked for");
       Click_Summary;
       Assert (Assets_Asked > 0, "once open, they are");
-      HV.Set_On_Load_Asset (W, null);
+      HV.Set_On_Load_Asset_Result (W, null);
    end Test_Hidden_Content_Loads_Nothing;
 
 begin

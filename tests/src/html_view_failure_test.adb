@@ -8,7 +8,6 @@ with Adi.Core;
 with Adi.Dispatch;
 with Adi.CSS_Styles;      use Adi.CSS_Styles;
 with Adi.Font;
-with Adi.Image;
 with Adi.Render;
 with Adi.SDL;             use Adi.SDL;
 with Adi.SDL.PixelFormat; use Adi.SDL.PixelFormat;
@@ -319,12 +318,12 @@ procedure Html_View_Failure_Test is
 
    --  An application callback's exception is the application's.
    function Raising_Asset
-     (Self : HV.Html_View_Handle; URI : String) return Adi.Image.Image_Handle
+     (Self : HV.Html_View_Handle; URI : String) return HV.Asset_Result
    is
       pragma Unreferenced (Self, URI);
    begin
       raise Program_Error with "application callback";
-      return Adi.Image.Null_Image_Handle;
+      return (State => HV.Pending);
    end Raising_Asset;
 
    function Raising_Sheet (Self : HV.Html_View_Handle; URI : String) return String is
@@ -340,7 +339,7 @@ procedure Html_View_Failure_Test is
    begin
       Section ("an application callback raising");
       HV.Connect_Failure (V, On_Failure'Unrestricted_Access);
-      HV.Set_On_Load_Asset (V, Raising_Asset'Unrestricted_Access);
+      HV.Set_On_Load_Asset_Result (V, Raising_Asset'Unrestricted_Access);
       Report_Count := 0;
       begin
          HV.Set_HTML (V, "<div><p><img src='a.png'></p></div>");
@@ -351,7 +350,7 @@ procedure Html_View_Failure_Test is
       end;
       Assert (Raised, "the asset callback's exception reaches the caller under Contain");
       Assert (Reports = 0, "and is not reported as the document's");
-      HV.Set_On_Load_Asset (V, null);
+      HV.Set_On_Load_Asset_Result (V, null);
       Assert (Reusable (V), "the view lays out the next document");
 
       Raised := False;
@@ -380,7 +379,7 @@ procedure Html_View_Failure_Test is
    Inner_Fails : Boolean := True;
 
    function Replacing_Asset
-     (Self : HV.Html_View_Handle; URI : String) return Adi.Image.Image_Handle
+     (Self : HV.Html_View_Handle; URI : String) return HV.Asset_Result
    is
       pragma Unreferenced (Self, URI);
    begin
@@ -390,12 +389,12 @@ procedure Html_View_Failure_Test is
       else
          HV.Set_HTML (Busy_View, "<p>inner</p>");
       end if;
-      return Adi.Image.Null_Image_Handle;
+      return (State => HV.Pending);
    exception
       when HV.Document_Busy =>
          Saw_Busy := True;
          if Catch_Busy then
-            return Adi.Image.Null_Image_Handle;
+            return (State => HV.Pending);
          end if;
          raise;
    end Replacing_Asset;
@@ -405,7 +404,7 @@ procedure Html_View_Failure_Test is
    begin
       Section ("a callback setting the document under way");
       Busy_View := New_View;
-      HV.Set_On_Load_Asset (Busy_View, Replacing_Asset'Unrestricted_Access);
+      HV.Set_On_Load_Asset_Result (Busy_View, Replacing_Asset'Unrestricted_Access);
       begin
          HV.Set_HTML (Busy_View, "<div><p>outer <img src='a.png'></p></div>");
          Adi.Widget.Build_Items (HV."+" (Busy_View));
@@ -415,13 +414,13 @@ procedure Html_View_Failure_Test is
       end;
       Assert (Saw_Busy, "Set_HTML of a failing document from the callback raises Document_Busy");
       Assert (Raised, "which reaches the caller as the callback's exception");
-      HV.Set_On_Load_Asset (Busy_View, null);
+      HV.Set_On_Load_Asset_Result (Busy_View, null);
       Assert (Reusable (Busy_View), "the view lays out the next document");
 
       Saw_Busy := False;
       Raised := False;
       Inner_Fails := False;
-      HV.Set_On_Load_Asset (Busy_View, Replacing_Asset'Unrestricted_Access);
+      HV.Set_On_Load_Asset_Result (Busy_View, Replacing_Asset'Unrestricted_Access);
       begin
          HV.Set_HTML (Busy_View, "<div><p>outer <img src='a.png'></p></div>");
          Adi.Widget.Build_Items (HV."+" (Busy_View));
@@ -430,12 +429,12 @@ procedure Html_View_Failure_Test is
             Raised := True;
       end;
       Assert (Saw_Busy and then Raised, "so does a document that would not fail");
-      HV.Set_On_Load_Asset (Busy_View, null);
+      HV.Set_On_Load_Asset_Result (Busy_View, null);
       Assert (Reusable (Busy_View), "and the view lays out the next document");
 
       Saw_Busy := False;
       Catch_Busy := True;
-      HV.Set_On_Load_Asset (Busy_View, Replacing_Asset'Unrestricted_Access);
+      HV.Set_On_Load_Asset_Result (Busy_View, Replacing_Asset'Unrestricted_Access);
       HVT.Set_Test_Fault (Busy_View, HV.No_Failure);
       HV.Set_HTML (Busy_View, "<div><p>outer <img src='a.png'></p></div>");
       Adi.Widget.Build_Items (HV."+" (Busy_View));
@@ -444,7 +443,7 @@ procedure Html_View_Failure_Test is
               "a callback that takes the refusal leaves the layout whole");
       Assert (HV.Get_HTML (Busy_View) = "<div><p>outer <img src='a.png'></p></div>",
               "and the document as it was");
-      HV.Set_On_Load_Asset (Busy_View, null);
+      HV.Set_On_Load_Asset_Result (Busy_View, null);
       HVT.Set_Test_Fault (Busy_View, HV.No_Failure);
    end Test_Reentry;
 
@@ -507,13 +506,13 @@ procedure Html_View_Failure_Test is
    end Destroying_Sheet;
 
    function Destroying_Asset
-     (Self : HV.Html_View_Handle; URI : String) return Adi.Image.Image_Handle
+     (Self : HV.Html_View_Handle; URI : String) return HV.Asset_Result
    is
       pragma Unreferenced (URI);
       W : Adi.Widget.Widget_Handle := HV."+" (Self);
    begin
       Adi.Widget.Destroy (W);
-      return Adi.Image.Null_Image_Handle;
+      return (State => HV.Pending);
    end Destroying_Asset;
 
    procedure Test_Destroyed_By_Callback is
@@ -539,7 +538,7 @@ procedure Html_View_Failure_Test is
          Adi.Widget.Box.Add_Child (Parent, HV."+" (Child));
          Adi.Widget.Set_Geometry (P, Box);
          HV.Set_HTML (Other, "<p>other</p>");
-         HV.Set_On_Load_Asset (Child, Destroying_Asset'Unrestricted_Access);
+         HV.Set_On_Load_Asset_Result (Child, Destroying_Asset'Unrestricted_Access);
          HV.Set_HTML (Child, "<div><p><img src='a.png'></p></div>");
          Adi.Widget.Update (P);
          Assert (not HV.Is_Valid (Child) and then Adi.Widget.Child_Count (P) = 1,
@@ -562,10 +561,10 @@ procedure Html_View_Failure_Test is
    Spawn       : Boolean := False;
 
    function Moving_Asset
-     (Self : HV.Html_View_Handle; URI : String) return Adi.Image.Image_Handle;
+     (Self : HV.Html_View_Handle; URI : String) return HV.Asset_Result;
 
    function Moving_Asset
-     (Self : HV.Html_View_Handle; URI : String) return Adi.Image.Image_Handle
+     (Self : HV.Html_View_Handle; URI : String) return HV.Asset_Result
    is
       pragma Unreferenced (URI);
    begin
@@ -577,7 +576,7 @@ procedure Html_View_Failure_Test is
                Fresh : constant HV.Html_View_Handle := New_View;
             begin
                Adi.Widget.Destroy (W);
-               HV.Set_On_Load_Asset (Fresh, Moving_Asset'Unrestricted_Access);
+               HV.Set_On_Load_Asset_Result (Fresh, Moving_Asset'Unrestricted_Access);
                HV.Set_HTML (Fresh, "<div><p><img src='a.png'></p></div>");
                Adi.Widget.Add_Child (Walk_Parent, HV."+" (Fresh));
             end;
@@ -586,20 +585,20 @@ procedure Html_View_Failure_Test is
             Adi.Widget.Add_Child (Walk_Parent, HV."+" (Self));
          end if;
       end if;
-      return Adi.Image.Null_Image_Handle;
+      return (State => HV.Pending);
    end Moving_Asset;
 
    Doomed : Adi.Widget.Widget_Handle;
 
    function Ancestor_Destroying_Asset
-     (Self : HV.Html_View_Handle; URI : String) return Adi.Image.Image_Handle
+     (Self : HV.Html_View_Handle; URI : String) return HV.Asset_Result
    is
       pragma Unreferenced (Self, URI);
    begin
       if Adi.Widget.Is_Valid (Doomed) then
          Adi.Widget.Destroy (Doomed);
       end if;
-      return Adi.Image.Null_Image_Handle;
+      return (State => HV.Pending);
    end Ancestor_Destroying_Asset;
 
    procedure Test_Walks is
@@ -615,7 +614,7 @@ procedure Html_View_Failure_Test is
          Adi.Widget.Add_Child (Walk_Parent, HV."+" (Mover));
          Adi.Widget.Add_Child (Walk_Parent, HV."+" (Other));
          HV.Set_HTML (Other, "<p>other</p>");
-         HV.Set_On_Load_Asset (Mover, Moving_Asset'Unrestricted_Access);
+         HV.Set_On_Load_Asset_Result (Mover, Moving_Asset'Unrestricted_Access);
          HV.Set_HTML (Mover, "<div><p><img src='a.png'></p></div>");
          Moves := 0;
          Max_Moves := 1;
@@ -653,7 +652,7 @@ procedure Html_View_Failure_Test is
          Doomed := Adi.Widget.Box.To_Widget_Handle (Middle);
          Adi.Widget.Add_Child (R, Doomed);
          Adi.Widget.Add_Child (Doomed, HV."+" (V));
-         HV.Set_On_Load_Asset (V, Ancestor_Destroying_Asset'Unrestricted_Access);
+         HV.Set_On_Load_Asset_Result (V, Ancestor_Destroying_Asset'Unrestricted_Access);
          HV.Set_HTML (V, "<div><p><img src='a.png'></p></div>");
          Adi.Widget.Rebuild_All_Items (R);
          Assert (not Adi.Widget.Is_Valid (Doomed) and then not HV.Is_Valid (V)

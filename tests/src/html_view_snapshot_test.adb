@@ -12,7 +12,6 @@ with Adi.Font;
 with Adi.Layout_Util;
 with Adi.Widget.Box;
 with Adi.Widget.Html_View;
-with Adi.Image;
 with Adi.Widget.Html_View.Testing;
 with Html_View_Dump;  use Html_View_Dump;
 with Test_Support;
@@ -60,11 +59,11 @@ procedure Html_View_Snapshot_Test is
      is (Ada.Strings.Fixed.Trim (S, Ada.Strings.Both));
 
    function Probe_Loader (Self : HV.Html_View_Handle; URI : String)
-     return Adi.Image.Image_Handle
+     return HV.Asset_Result
    is
       pragma Unreferenced (Self, URI);
    begin
-      return Adi.Image.Null_Image_Handle;
+      return (State => HV.Pending);
    end Probe_Loader;
 
    Expected : constant String :=
@@ -433,7 +432,7 @@ begin
       Rebuild;
       Expect (1, "new source lays out once");
 
-      HV.Set_On_Load_Asset (C, Probe_Loader'Unrestricted_Access);
+      HV.Set_On_Load_Asset_Result (C, Probe_Loader'Unrestricted_Access);
       Rebuild;
       Expect (1, "a different asset loader lays out once");
 

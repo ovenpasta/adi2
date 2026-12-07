@@ -215,24 +215,13 @@ package body Adi.Widget.Html_View.Images is
          end if;
       end;
 
-      if Self.On_Load_Asset /= null or else Self.On_Load_Asset_Result /= null then
+      if Has_Asset_Callback (Self) then
          declare
             Self_H : constant Html_View_Handle :=
               Try_As_Html_View (Get_Handle (Widget'Class (Self)));
             Lent   : constant Document_Generation := Documents.Generation (Self.Doc_Owner);
          begin
-            if Self.On_Load_Asset_Result /= null then
-               Answer := Self.On_Load_Asset_Result (Self_H, Src);
-            else
-               --  The image callback's answer: an image or none yet.
-               declare
-                  Img : constant Adi.Image.Image_Handle := Self.On_Load_Asset (Self_H, Src);
-               begin
-                  if Adi.Image.Is_Valid (Img) then
-                     Answer := (State => Available, Image => Img);
-                  end if;
-               end;
-            end if;
+            Answer := Ask_Asset_Callback (Self, Self_H, Src);
             Documents.Check_Unreplaced (Self.Doc_Owner, Lent);
          exception
             --  The application's, not the document's (see Fail); an

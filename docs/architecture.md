@@ -446,7 +446,7 @@ opened later and landing on the recycled address reads a stale line skip.
 - Html `vw`/`vh` resolve against the html content viewport (normal widget `vw`/`vh` resolve against SDL window size)
 - `:root` metadata is host-scoped to each `Html_View`: the widget stores its own root font size for `rem`, and parsing embedded/linked css does not mutate global parser root-font state
 - Hyperlink interaction through the `Link_Click` signal (`Connect_Link_Click`) with clipping-aware hit regions from final laid-out runs
-- Resource loading is callback-driven: `Set_On_Load_Asset` for `img`, `Set_On_Load_Resource` for linked stylesheets
+- Resource loading is callback-driven: `Set_On_Load_Asset_Result` for `img`, `Set_On_Load_Resource` for linked stylesheets
 - Embedded `<style>` and callback-loaded `<link rel="stylesheet">` are parsed with `Adi.CSS_Parser`
 - Standard inline SVG blocks are supported (`<svg ...><path .../></svg>`) and rendered as inline image items
 - Block elements emit styled panel items, so element `background`/`border` styles are visible in Html_View output

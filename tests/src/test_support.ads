@@ -21,6 +21,16 @@ package Test_Support is
 
    function Failures return Natural;
 
+   --  The wall-clock bound a check with no work count to read keeps: it
+   --  catches a hang or a cost grown by orders of magnitude (a quadratic
+   --  walk over a large input), not a slowdown. Not a performance bound.
+   --  The slowest such check, html_view_work_test's 50,000 leveled
+   --  siblings, takes 2.1 s on a quiet development machine and 5 to 6 s
+   --  under load; the glued content there 1.1 s and 3 s; the rest, in
+   --  html_view_svg_test, html_view_test, html_view_svg_paint_test,
+   --  html_view_rtl_test and bidi_test, under 0.4 s quiet.
+   Hang_Guard : constant Duration := 60.0;
+
    --  Keep an image for the rest of the program and hand back a view of
    --  it. A test draws through views, and something has to own; where
    --  what is under test is the owning itself, hold the owner instead.

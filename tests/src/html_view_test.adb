@@ -567,14 +567,16 @@ procedure Html_View_Test is
                  "unopened elements inside the one closed do not close open ones");
       end;
 
-      --  Unmatched closing tags in bulk parse in linear time.
+      --  Unmatched closing tags in bulk parse. No count sees the parser's
+      --  work: a hang guard.
       declare
          Many  : constant Unbounded_String := 100_000 * "</x>";
          Started : constant Ada.Calendar.Time := Ada.Calendar.Clock;
          use type Ada.Calendar.Time;
       begin
          Adi.Widget.Html_View.Set_HTML (W, To_String ("<div><p>a</p>" & Many & "<p>strayend</p></div>"));
-         Assert (Ada.Calendar.Clock - Started < 5.0, "100k stray closing tags parse quickly");
+         Assert (Ada.Calendar.Clock - Started < Hang_Guard,
+                 "100k stray closing tags parse within the hang guard");
       end;
       New_Line;
    end Test_Deep_Nesting_Is_Bounded;

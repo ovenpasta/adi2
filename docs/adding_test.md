@@ -35,6 +35,7 @@ end My_Feature_Test;
 - `Assert (Condition, Message)` — counts the check; failures print `[FAIL] Message`, passes are silent
 - `Finish` — prints the pass/fail summary and sets a failing process exit status if any check failed. Call it as the last statement of the main procedure.
 - `Failures` — number of failed checks so far, for the rare test that needs to branch on it
+- `Hang_Guard` — the wall-clock bound a check keeps when no work count sees what it bounds: it catches a hang or a quadratic walk, not a slowdown
 
 Key conventions:
 - The procedure name must match the file name (e.g., `my_feature_test.adb` contains `procedure My_Feature_Test`)
@@ -42,6 +43,8 @@ Key conventions:
 - Use descriptive `Assert` messages — on failure they are the only clue in the output
 - For floating-point comparisons, use an epsilon-based local helper that delegates to `Assert`
 - Always end with `Finish` — a test that never calls it cannot fail the process
+- Bound cost by work counts, not the clock (`Html_View.Statistics`: `Layout_Work`, `Cascade_Work`, `Float_Steps`; a package's `Testing` child): a time bound fails on a slow or busy machine without a bug. Where nothing counts the work, `Hang_Guard` is the only time bound
+- Keep a test well within `TEST_TIMEOUT` ([build](build.md#running)); `tools/run_tests.sh` reports each test's seconds after its name
 
 ## 2. Register in `tests/tests.gpr`
 

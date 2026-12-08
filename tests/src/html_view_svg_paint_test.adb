@@ -490,7 +490,8 @@ procedure Html_View_Svg_Paint_Test is
               "20,000 styled elements are drawn from their nodes");
       Assert (Source'Length > 20_000 * 50 and then Has (Source, "<path d=""M0 0"" fill=""#ff0000"" stroke=""#0000ff"" stroke-width=""2""/>"),
               "each with its values:" & Source'Length'Image);
-      Assert (Ada.Calendar.Clock - Start < 20.0, "in bounded time");
+      --  No count sees drawing from nodes: a hang guard.
+      Assert (Ada.Calendar.Clock - Start < Hang_Guard, "within the hang guard");
 
       --  Some 13,500 paths of 640 bytes each: past Max_SVG_Text
       --  written, a few hundred kilobytes as written.

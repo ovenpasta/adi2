@@ -5,9 +5,11 @@ with Ada.Calendar;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ada.Text_IO; use Ada.Text_IO;
+with Interfaces;
 with Adi.Core;
 with Adi.CSS_Parser;
 with Adi.CSS_Styles;
+with Adi.Grid_Placement.Testing;
 with Adi.Resolved_Styles;
 with Adi.Widget;
 with Adi.Widget.Html_View;
@@ -289,16 +291,20 @@ procedure Html_View_Limits_Test is
       --  item take reaches, and then an item of that span, which the
       --  cursor slides past every row above the blockers before it fits
       --  below. The blockers span one row each and cost the budget nothing.
+      --  Placing them takes steps within four times (rows + spans) x
+      --  (words + 1), as grid_placement_test bounds them: rows to twice
+      --  the span, spans the span and a row a blocker.
       declare
+         use type Interfaces.Unsigned_64;
          Cols   : constant := Adi.Widget.Html_View.Max_Grid_Columns;
          Span   : constant := Natural'Min (Adi.Widget.Html_View.Max_Grid_Row_Spans + 1,
                                            Adi.Widget.Html_View.Max_Grid_Row_Line);
+         Model  : constant := (2 * Span + Span + Cols) * (Cols / 64 + 1);
          Page   : Unbounded_String := To_Unbounded_String
            ("<style>body { margin: 0; } .g { display: grid; row-gap: 1px;"
             & " grid-template-columns:" & Natural'Image (Cols) & "; }"
             & " b { display: block; background: rgb(1, 2, 3); }</style><div class='g'>");
-         Started : constant Ada.Calendar.Time := Ada.Calendar.Clock;
-         Took    : Duration;
+         Steps  : Interfaces.Unsigned_64;
       begin
          for C in 1 .. Cols loop
             Append (Page, "<i style='grid-row:" & Natural'Image (Span) & "'></i>");
@@ -306,10 +312,12 @@ procedure Html_View_Limits_Test is
          Append (Page, "<b style='grid-row: span" & Natural'Image (Span) & "'></b></div>");
          Adi.Widget.Html_View.Set_HTML (W, To_String (Page));
          Adi.Widget.Build_Items (+W);
-         Took := Ada.Calendar."-" (Ada.Calendar.Clock, Started);
+         Steps := Adi.Grid_Placement.Testing.Last_Work;
          Assert (abs (Panel.Y - Adi.Core.Pixel_Type (Span)) < 1.0,
                  "an item spanning past every column's blocker goes below them:" & Panel.Y'Image);
-         Assert (Took < 20.0, "and the slowest grid within the limits lays out in time:" & Took'Image);
+         Assert (Steps <= 4 * Model,
+                 "and the slowest grid within the limits is placed in" & Steps'Image
+                 & " steps, within four times (rows + spans) x (words + 1):" & Natural'Image (Model));
       end;
       New_Line;
    end Test_Grid_Limits;
@@ -353,40 +361,38 @@ procedure Html_View_Limits_Test is
 
    --  A table of every grid cell Max_Table_Cells allows, each row one
    --  cell spanning its columns: collapsing its borders reads each row
-   --  as runs of one cell, not column by column, so it takes about as
-   --  long as keeping them apart.
+   --  as runs of one cell, not column by column, so it adds to the
+   --  layout's work less a row than a quarter of the columns.
    procedure Test_Collapsed_Spans is
       W : constant Adi.Widget.Html_View.Html_View_Handle :=
         Adi.Widget.Html_View.Create_Handle;
       Span : constant := Adi.Widget.Html_View.Max_Table_Span;
       Rows : constant := Adi.Widget.Html_View.Max_Table_Cells / Span;
 
-      function Lay_Out (Collapse : String) return Duration is
+      function Lay_Out (Collapse : String) return Natural is
          Page : Unbounded_String := To_Unbounded_String
            ("<style>body { margin: 0; } table { border-collapse: " & Collapse & "; }"
             & " td { border: 1px solid red; padding: 0; }</style><table>");
-         Started : Ada.Calendar.Time;
       begin
          for R in 1 .. Rows loop
             Append (Page, "<tr><td colspan=" & Natural'Image (Span) & ">x</td></tr>");
          end loop;
          Append (Page, "</table>");
-         Started := Ada.Calendar.Clock;
          Adi.Widget.Html_View.Set_HTML (W, To_String (Page));
          Adi.Widget.Build_Items (+W);
-         return Ada.Calendar."-" (Ada.Calendar.Clock, Started);
+         return Adi.Widget.Html_View.Statistics (W).Layout_Work;
       end Lay_Out;
    begin
       Put_Line ("Test: collapsed spans");
       Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
       declare
-         Apart    : constant Duration := Lay_Out ("separate");
-         Together : constant Duration := Lay_Out ("collapse");
+         Apart    : constant Natural := Lay_Out ("separate");
+         Together : constant Natural := Lay_Out ("collapse");
       begin
-         Put_Line ("  separate" & Apart'Image & " s, collapse" & Together'Image & " s");
-         Assert (Together < 2.0 * Apart + 1.0,
+         Put_Line ("  separate" & Apart'Image & " work, collapse" & Together'Image & " work");
+         Assert (Together <= Apart + Rows * (Span / 4),
                  "collapsing" & Natural'Image (Rows) & " spans of" & Natural'Image (Span)
-                 & " columns costs about what keeping them apart does:"
+                 & " columns adds less work a row than a quarter of the columns:"
                  & Together'Image & " against" & Apart'Image);
       end;
       New_Line;
@@ -556,7 +562,8 @@ procedure Html_View_Limits_Test is
 
    --  The lookahead at a break opportunity reads what is glued to a word
    --  once: 100,000 short glued pieces, then one word glued to 100,000
-   --  empty elements, each lay out in bounded time.
+   --  empty elements, each lay out. No count sees the lookahead, so the
+   --  clock keeps a hang guard (Hang_Guard), far past what they take.
    procedure Test_Glued_Content is
       W : constant Adi.Widget.Html_View.Html_View_Handle :=
         Adi.Widget.Html_View.Create_Handle;
@@ -571,7 +578,7 @@ procedure Html_View_Limits_Test is
          Took := Ada.Calendar."-" (Ada.Calendar.Clock, Started);
          Put_Line ("  " & What & Took'Image);
          Assert (Adi.Widget.Html_View.Testing.Document_Item_Count (W) > 1, What & " lays out");
-         Assert (Took < 20.0, What & " in time:" & Took'Image);
+         Assert (Took < Hang_Guard, What & " within the hang guard:" & Took'Image);
       end Time;
    begin
       Put_Line ("Test: glued content");
@@ -592,8 +599,8 @@ procedure Html_View_Limits_Test is
       Siblings : constant := 50_000;
       Depth    : constant := Adi.Widget.Html_View.Max_Depth - 2;
 
-      --  The layout's work stays within Per_Node for each node; the
-      --  clock only catches what no count sees, far past it.
+      --  The layout's work stays within Per_Node for each node; for what
+      --  no count sees the clock keeps a hang guard (Hang_Guard).
       procedure Time (What : String; Page : Unbounded_String; Per_Node : Positive := 8) is
          Started : constant Ada.Calendar.Time := Ada.Calendar.Clock;
          Took    : Duration;
@@ -609,7 +616,7 @@ procedure Html_View_Limits_Test is
             Assert (not S.Work_Cut and then S.Layout_Work <= Per_Node * S.Nodes,
                     What & ":" & S.Layout_Work'Image & " work for" & S.Nodes'Image & " nodes");
          end;
-         Assert (Took < 300.0, What & " in time:" & Took'Image);
+         Assert (Took < Hang_Guard, What & " within the hang guard:" & Took'Image);
       end Time;
 
       Page : Unbounded_String;

@@ -638,7 +638,8 @@ procedure Html_View_Svg_Test is
          Append (Page, "/></svg><p>after</p>");
          Lay_Out (To_String (Page));
          Assert (Shown ("after"), "a tag of 400,000 attributes, half duplicates, reads");
-         Assert (Ada.Calendar.Clock - Start < 20.0, "in linear time");
+         --  No count sees the parser's work: a hang guard.
+         Assert (Ada.Calendar.Clock - Start < Hang_Guard, "within the hang guard");
       end;
    end Test_Limits;
 
@@ -763,7 +764,8 @@ procedure Html_View_Svg_Test is
          Append (Page, "flood3");
          Start := Ada.Calendar.Clock;
          Lay_Out (To_String (Page));
-         Assert (Shown ("flood3") and then Ada.Calendar.Clock - Start < 10.0,
+         --  No count sees the parser's work: a hang guard.
+         Assert (Shown ("flood3") and then Ada.Calendar.Clock - Start < Hang_Guard,
                  "and 100,000 list items past 100,000 unopened elements");
       end;
    end Test_Review;

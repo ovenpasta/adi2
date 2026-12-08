@@ -684,7 +684,8 @@ procedure Html_View_Rtl_Test is
       return Left;
    end Row_Left;
 
-   --  Deep nesting and many controls: bounded and quick.
+   --  Deep nesting and many controls: bounded. No count sees bidi
+   --  resolution, so the clock keeps a hang guard (Hang_Guard).
    procedure Test_Bidi_Hostile is
       use type Ada.Calendar.Time;
       Deep  : Unbounded_String;
@@ -706,7 +707,8 @@ procedure Html_View_Rtl_Test is
       end loop;
       Start := Ada.Calendar.Clock;
       Lay_Out (To_String (Deep));
-      Assert (Ada.Calendar.Clock - Start < 20.0, "nested isolates and 40,000 controls lay out quickly");
+      Assert (Ada.Calendar.Clock - Start < Hang_Guard,
+              "nested isolates and 40,000 controls lay out within the hang guard");
       Assert (Count_Text ("x") = 150 and then Count_Text (Alef) = 150,
               "every nested element's text is laid out");
       Assert (Count_Starting (Bet) = 1 and then T.Document_Item_Count (W) < 2_000,
@@ -722,7 +724,8 @@ procedure Html_View_Rtl_Test is
       Append (Deep, "</p>");
       Start := Ada.Calendar.Clock;
       Lay_Out (To_String (Deep));
-      Assert (Ada.Calendar.Clock - Start < 20.0, "a word of 100,000 level changes lays out quickly");
+      Assert (Ada.Calendar.Clock - Start < Hang_Guard,
+              "a word of 100,000 level changes lays out within the hang guard");
       Assert (T.Document_Item_Count (W) <= HV.Max_Bidi_Run_Pieces + 10,
               "in at most Max_Bidi_Run_Pieces pieces");
 
@@ -739,7 +742,8 @@ procedure Html_View_Rtl_Test is
       Append (Deep, "</p>");
       Start := Ada.Calendar.Clock;
       Lay_Out (To_String (Deep));
-      Assert (Ada.Calendar.Clock - Start < 30.0, "250 boxes over 4,000 level changes lay out quickly");
+      Assert (Ada.Calendar.Clock - Start < Hang_Guard,
+              "250 boxes over 4,000 level changes lay out within the hang guard");
       Assert (T.Document_Item_Count (W) <= 6_000 + 250 + HV.Max_Bidi_Line_Slots + 20,
               "the line keeps at most Max_Bidi_Line_Slots items past each box's first");
       Assert (HV.Statistics (W).Bidi_Undrawn = 0, "and draws every fragment");
@@ -777,7 +781,8 @@ procedure Html_View_Rtl_Test is
       Append (Deep, Alef & "</p>");
       Start := Ada.Calendar.Clock;
       Lay_Out (To_String (Deep));
-      Assert (Ada.Calendar.Clock - Start < 30.0, "250 embeddings over 20,000 breaks lay out quickly");
+      Assert (Ada.Calendar.Clock - Start < Hang_Guard,
+              "250 embeddings over 20,000 breaks lay out within the hang guard");
       Assert (HV.Statistics (W).Bidi_Unordered = 1 and then HV.Statistics (W).Bidi_Blocks = 0,
               "the block passes Max_Bidi_Block_Characters and is laid out unreordered");
       Assert (Count_Text ("a") = 20_000, "all of it");

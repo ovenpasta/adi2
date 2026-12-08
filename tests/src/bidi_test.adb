@@ -585,7 +585,8 @@ procedure Bidi_Test is
          Visual_Order (Levels, Order);
          Took := Ada.Calendar.Clock - Start;
          Ada.Text_IO.Put_Line ("  " & N'Image & " characters:" & Took'Image & " s");
-         Assert (Took < 5.0, "nested controls and brackets resolve in linear time");
+         --  Resolve counts no work: a hang guard.
+         Assert (Took < Hang_Guard, "nested controls and brackets resolve within the hang guard");
       end loop;
    end Test_Hostile;
 

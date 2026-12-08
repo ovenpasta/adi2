@@ -12,8 +12,9 @@ with Interfaces;
 with Adi.Layout_Util;  use Adi.Layout_Util;
 with Test_Support;     use Test_Support;
 
---  Adi.Grid_Placement against a reference: the search that tries every
---  area against the items covering its rows. Generated grids place
+--  Adi.Grid_Placement against a reference: the search that tries each
+--  area against every item placed, going on past the columns of the
+--  first it overlaps. Generated grids place
 --  every item where the reference does, and the grid comes to as many
 --  rows; edge cases are checked by hand.
 procedure Grid_Placement_Test is
@@ -35,9 +36,6 @@ procedure Grid_Placement_Test is
    package Row_Column_Maps is new Ada.Containers.Hashed_Maps
      (Key_Type => Positive, Element_Type => Positive,
       Hash => Row_Hash, Equivalent_Keys => "=");
-   package Row_Item_Maps is new Ada.Containers.Hashed_Maps
-     (Key_Type => Positive, Element_Type => Index_Vectors.Vector,
-      Hash => Row_Hash, Equivalent_Keys => "=", "=" => Index_Vectors."=");
 
    function Last_Row (R, Span : Positive) return Positive is
      (if R > Natural'Last - (Span - 1) then Natural'Last else R + (Span - 1));
@@ -49,42 +47,50 @@ procedure Grid_Placement_Test is
       Row_Start, Col_Start, Row_Span, Col_Span : out Natural_Array;
       Rows          : out Natural)
    is
-      Placed_In : Row_Item_Maps.Map;
+      --  The items placed so far, in the order placed.
+      Placed      : Index_Vectors.Vector;
       Needed_Rows : Natural := Explicit_Rows;
 
-      function Taken (R, C, RS, CS : Positive) return Boolean is
+      --  The first item placed so far that overlaps rows R .. R + RS - 1
+      --  and columns C .. C + CS - 1, or 0. An item of CS columns starting
+      --  at any column from C to the last the blocker covers overlaps it
+      --  too, so a search for room goes on past that column.
+      function Blocker (R, C, RS, CS : Positive) return Natural is
+         Last : constant Positive := Last_Row (R, RS);
       begin
-         for Row in R .. Last_Row (R, RS) loop
-            declare
-               Position : constant Row_Item_Maps.Cursor := Placed_In.Find (Row);
-            begin
-               if Row_Item_Maps.Has_Element (Position) then
-                  for J of Placed_In.Constant_Reference (Position) loop
-                     if C < Col_Start (J) + Col_Span (J) and then Col_Start (J) < C + CS then
-                        return True;
-                     end if;
-                  end loop;
-               end if;
-            end;
+         for J of Placed loop
+            if R <= Last_Row (Row_Start (J), Row_Span (J)) and then Row_Start (J) <= Last
+              and then C < Col_Start (J) + Col_Span (J) and then Col_Start (J) < C + CS
+            then
+               return J;
+            end if;
          end loop;
-         return False;
-      end Taken;
+         return 0;
+      end Blocker;
+
+      function Taken (R, C, RS, CS : Positive) return Boolean is (Blocker (R, C, RS, CS) /= 0);
+
+      --  The first column, From or past it, where an item of RS x CS at
+      --  row R overlaps none placed and ends within the grid, or 0.
+      function First_Free (R, From, RS, CS : Positive) return Natural is
+         C : Positive := From;
+         J : Natural;
+      begin
+         while C + CS - 1 <= Cols loop
+            J := Blocker (R, C, RS, CS);
+            if J = 0 then
+               return C;
+            end if;
+            C := Col_Start (J) + Col_Span (J);
+         end loop;
+         return 0;
+      end First_Free;
 
       procedure Place (I : Positive; R, C : Positive) is
       begin
          Row_Start (I) := R;
          Col_Start (I) := C;
-         for Row in R .. Last_Row (R, Row_Span (I)) loop
-            declare
-               Position : constant Row_Item_Maps.Cursor := Placed_In.Find (Row);
-            begin
-               if Row_Item_Maps.Has_Element (Position) then
-                  Placed_In.Reference (Position).Append (I);
-               else
-                  Placed_In.Insert (Row, Index_Vectors.To_Vector (I, 1));
-               end if;
-            end;
-         end loop;
+         Placed.Append (I);
          Needed_Rows := Natural'Max (Needed_Rows, Last_Row (R, Row_Span (I)));
       end Place;
    begin
@@ -139,12 +145,7 @@ procedure Grid_Placement_Test is
                   if Cursors.Contains (R) then
                      From := Cursors.Element (R);
                   end if;
-                  for C in From .. Cols - Col_Span (I) + 1 loop
-                     if not Taken (R, C, Row_Span (I), Col_Span (I)) then
-                        Found := C;
-                        exit;
-                     end if;
-                  end loop;
+                  Found := First_Free (R, From, Row_Span (I), Col_Span (I));
                   Place (I, R, (if Found > 0 then Found else 1));
                   Cursors.Include (R, Col_Start (I) + Col_Span (I));
                end;
@@ -155,6 +156,7 @@ procedure Grid_Placement_Test is
       declare
          Cursor_R : Positive := 1;
          Cursor_C : Positive := 1;
+         Found    : Natural;
       begin
          for I in Children'Range loop
             if Children (I).Active and then Children (I).Grid_Row = 0 then
@@ -172,15 +174,12 @@ procedure Grid_Placement_Test is
                   end;
                else
                   loop
-                     while Cursor_C + Col_Span (I) - 1 <= Cols
-                       and then Taken (Cursor_R, Cursor_C, Row_Span (I), Col_Span (I))
-                     loop
-                        Cursor_C := Cursor_C + 1;
-                     end loop;
-                     exit when Cursor_C + Col_Span (I) - 1 <= Cols;
+                     Found := First_Free (Cursor_R, Cursor_C, Row_Span (I), Col_Span (I));
+                     exit when Found > 0;
                      Cursor_R := Cursor_R + 1;
                      Cursor_C := 1;
                   end loop;
+                  Cursor_C := Found;
                end if;
                Place (I, Cursor_R, Cursor_C);
             end if;

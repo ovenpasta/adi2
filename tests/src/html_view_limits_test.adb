@@ -127,15 +127,20 @@ procedure Html_View_Limits_Test is
       end;
       Load ("CJK run", Page ("<p>", Han, "</p>"));
 
+      --  Cleared first, each setter below has no document to read
+      --  again.
+      Adi.Widget.Html_View.Clear (W);
       Adi.Widget.Html_View.Set_Default_Stylesheet_String (W, "p { margin: 0; }");
       Load ("<style> over a default sheet", Page ("<style>", ".a { color: red; } ", "</style><p>x</p>"),
             Rules => 2);
+      Adi.Widget.Html_View.Clear (W);
       Adi.Widget.Html_View.Set_Default_Stylesheet_String (W, "");
 
       Sheet := Page ("", ".a { color: red; } ", "");
       Adi.Widget.Html_View.Set_On_Load_Resource (W, Load_Sheet'Unrestricted_Access);
       Load ("page with an 8 MiB external sheet",
             To_Unbounded_String ("<link rel='stylesheet' href='big.css'><p>x</p>"), Rules => 1);
+      Adi.Widget.Html_View.Clear (W);
       Adi.Widget.Html_View.Set_On_Load_Resource (W, null);
       New_Line;
    end Test_Large_Documents;

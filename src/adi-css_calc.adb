@@ -11,7 +11,9 @@ with Ada.Strings.Hash;
 with Ada.Strings.Unbounded;
 with Ada.Unchecked_Conversion;
 with Interfaces;
+with Adi.Build_Profile;
 with Adi.Capped;
+with Adi.Intern_Trace;
 
 package body Adi.CSS_Calc is
 
@@ -29,6 +31,18 @@ package body Adi.CSS_Calc is
    Roots : Root_Maps.Map;
 
    function Node_Count return Natural is (Nodes.Length);
+
+   --  Tells Adi.Intern_Trace of an expression the table answered: its
+   --  root node, zero when the table refused it.
+   procedure Trace (Key : String; Root : Natural) with Inline is
+      use type Adi.Intern_Trace.Hook;
+   begin
+      if Adi.Build_Profile.Is_Development
+        and then Adi.Intern_Trace.Current /= null
+      then
+         Adi.Intern_Trace.Current ("calc", Ada.Strings.Hash (Key), Root);
+      end if;
+   end Trace;
 
    function Node_Bytes return Natural is
       Link  : constant Natural := Standard'Address_Size / 8;
@@ -441,7 +455,12 @@ package body Adi.CSS_Calc is
          Moved : Node_Vectors.Vector;
       begin
          if Root_Maps.Has_Element (Found) then
-            return (Amount => Float (Root_Maps.Element (Found)), Unit => Calc);
+            declare
+               Held : constant Positive := Root_Maps.Element (Found);
+            begin
+               Trace (K, Held);
+               return (Amount => Float (Held), Unit => Calc);
+            end;
          end if;
          for N of E.Tree loop
             Moved.Append
@@ -450,9 +469,11 @@ package body Adi.CSS_Calc is
                   Right => (if N.Right = 0 then 0 else N.Right + Base)));
          end loop;
          if not Nodes.Append (Moved) then
+            Trace (K, 0);
             raise Constraint_Error with "calc(): the expression table is full";
          end if;
          Roots.Insert (K, Base + R);
+         Trace (K, Base + R);
          return (Amount => Float (Base + R), Unit => Calc);
       end;
    end Calc;

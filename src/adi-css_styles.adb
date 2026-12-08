@@ -10,6 +10,7 @@ with Ada.Containers.Vectors;
 with Ada.Strings.Hash;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Adi.Build_Profile;
+with Adi.Intern_Trace;
 with Adi.Log;
 
 package body Adi.CSS_Styles is
@@ -17,6 +18,7 @@ package body Adi.CSS_Styles is
    package Char renames Ada.Characters.Handling;
    package Stats renames Store_Statistics;
    use all type Stats.Value_Store_Name;
+   use type Adi.Intern_Trace.Hook;
 
    --  The figures Store_Statistics reports, completed with the stores.
    function Store_Entries (Store : Stats.Value_Store_Name) return Natural;
@@ -44,6 +46,18 @@ package body Adi.CSS_Styles is
       end Store_Key;
 
    end Store_Statistics;
+
+   --  Tells Adi.Intern_Trace of an intern, once the store has answered.
+   procedure Trace
+     (Store : String; Digest : Ada.Containers.Hash_Type; Index : Natural)
+     with Inline is
+   begin
+      if Adi.Build_Profile.Is_Development
+        and then Adi.Intern_Trace.Current /= null
+      then
+         Adi.Intern_Trace.Current (Store, Digest, Index);
+      end if;
+   end Trace;
 
    Current_Resolver : Font_Name_Resolver := null;
 
@@ -76,6 +90,16 @@ package body Adi.CSS_Styles is
    Text_Spans : Span_Vectors.Vector;
    Text_Index : Text_Index_Maps.Map;
 
+   --  What the trace is told of a text, held or refused.
+   procedure Trace_Text (Text : String; Id : CSS_Text_Id) with Inline is
+   begin
+      if Adi.Build_Profile.Is_Development
+        and then Adi.Intern_Trace.Current /= null
+      then
+         Trace ("text", Ada.Strings.Hash (Text), Natural (Id));
+      end if;
+   end Trace_Text;
+
    --  One entry per distinct text, never released: the store grows
    --  with the vocabulary an application names, not with how often it
    --  names it.
@@ -92,6 +116,7 @@ package body Adi.CSS_Styles is
             & " characters exceeds the" & Natural'Image (Max_CSS_Text_Length)
             & " a style value carries, and is dropped: "
             & Text (Text'First .. Text'First + 39) & "...");
+         Trace_Text (Text, No_CSS_Text);
          return No_CSS_Text;
       end if;
 
@@ -99,7 +124,12 @@ package body Adi.CSS_Styles is
          C : constant Cursor := Text_Index.Find (Text);
       begin
          if Has_Element (C) then
-            return Element (C);
+            declare
+               Held : constant CSS_Text_Id := Element (C);
+            begin
+               Trace_Text (Text, Held);
+               return Held;
+            end;
          end if;
       end;
 
@@ -112,6 +142,7 @@ package body Adi.CSS_Styles is
          Id : constant CSS_Text_Id := CSS_Text_Id (Text_Spans.Last_Index);
       begin
          Text_Index.Insert (Text, Id);
+         Trace_Text (Text, Id);
          return Id;
       end;
    end Intern_Text;
@@ -334,7 +365,12 @@ package body Adi.CSS_Styles is
       if Has_Element (Bucket) then
          for I of Element (Bucket) loop
             if Same_Gradient (Gradient_Store (I).all, V) then
-               return Gradient_Store (I);
+               declare
+                  Held : constant Linear_Gradient_Ref := Gradient_Store (I);
+               begin
+                  Trace ("gradients", Key, I);
+                  return Held;
+               end;
             end if;
          end loop;
       end if;
@@ -346,6 +382,7 @@ package body Adi.CSS_Styles is
               ("CSS gradient store holds" & Natural'Image (Max_Gradients)
                & " gradients; a new one is dropped and reads as none");
          end if;
+         Trace ("gradients", Key, 0);
          return null;
       end if;
 
@@ -360,7 +397,12 @@ package body Adi.CSS_Styles is
             Gradient_Index.Insert (Key, Fresh);
          end;
       end if;
-      return Gradient_Store.Last_Element;
+      declare
+         Fresh : constant Linear_Gradient_Ref := Gradient_Store.Last_Element;
+      begin
+         Trace ("gradients", Key, Gradient_Store.Last_Index);
+         return Fresh;
+      end;
    end Shared_Gradient;
 
    function Interned_Gradients return Natural is
@@ -1759,6 +1801,7 @@ package body Adi.CSS_Styles is
    --  and a store never releases: the vocabulary a program names is
    --  what bounds it.
    generic
+      Name : Stats.Value_Store_Name;
       type Value_Type is private;
       with function Digest (H : Value_Hash.Digest; V : Value_Type)
         return Value_Hash.Digest;
@@ -1766,6 +1809,9 @@ package body Adi.CSS_Styles is
       function Intern (V : Value_Type) return Positive;
       --  The index V is held at, zero if it is not.
       function Find (V : Value_Type) return Natural;
+      --  Tells the trace of an intern answered without Intern: V found
+      --  held at Index, or refused, Index zero.
+      procedure Trace (V : Value_Type; Index : Natural);
       function Get (I : Positive) return Value_Type;
       function Count return Natural;
       function Bytes return Natural;
@@ -1822,6 +1868,25 @@ package body Adi.CSS_Styles is
          return 0;
       end Find;
 
+      procedure Report (Key : Ada.Containers.Hash_Type; Index : Natural)
+        with Inline is
+      begin
+         if Adi.Build_Profile.Is_Development
+           and then Adi.Intern_Trace.Current /= null
+         then
+            Adi.CSS_Styles.Trace (Stats.Store_Key (Name), Key, Index);
+         end if;
+      end Report;
+
+      procedure Trace (V : Value_Type; Index : Natural) is
+      begin
+         if Adi.Build_Profile.Is_Development
+           and then Adi.Intern_Trace.Current /= null
+         then
+            Report (Digest (Value_Hash.Seed, V), Index);
+         end if;
+      end Trace;
+
       function Intern (V : Value_Type) return Positive is
          Key    : constant Ada.Containers.Hash_Type :=
            Digest (Value_Hash.Seed, V);
@@ -1830,6 +1895,7 @@ package body Adi.CSS_Styles is
          if Index_Maps.Has_Element (Bucket) then
             for I of Index_Maps.Element (Bucket) loop
                if Store.Element (I) = V then
+                  Report (Key, I);
                   return I;
                end if;
             end loop;
@@ -1850,6 +1916,7 @@ package body Adi.CSS_Styles is
                   By_Digest.Insert (Key, Fresh);
                end;
             end if;
+            Report (Key, Fresh_Index);
             return Fresh_Index;
          end;
       end Intern;
@@ -1859,43 +1926,54 @@ package body Adi.CSS_Styles is
    function Float_Digest (H : Value_Hash.Digest; V : Float)
      return Value_Hash.Digest is (Value_Hash.Mix (H, Value_Hash.Num (V)));
 
-   package Color_Values is new Value_Store (Color_Value, Value_Hash.Add);
-   package Length_Values is new Value_Store (Length_Value, Value_Hash.Add);
-   package Size_Values is new Value_Store (Size_Value, Value_Hash.Add);
-   package Box_Values is new Value_Store (CSS_Box_Value, Value_Hash.Add);
+   package Color_Values is
+     new Value_Store (Color_Store, Color_Value, Value_Hash.Add);
+   package Length_Values is
+     new Value_Store (Length_Store, Length_Value, Value_Hash.Add);
+   package Size_Values is
+     new Value_Store (Size_Store, Size_Value, Value_Hash.Add);
+   package Box_Values is
+     new Value_Store (Box_Store, CSS_Box_Value, Value_Hash.Add);
    package Border_Width_Values is
-     new Value_Store (Border_Width_Value, Value_Hash.Add);
+     new Value_Store (Border_Width_Store, Border_Width_Value, Value_Hash.Add);
    package Border_Color_Values is
-     new Value_Store (Border_Color_Value, Value_Hash.Add);
+     new Value_Store (Border_Color_Store, Border_Color_Value, Value_Hash.Add);
    package Border_Style_Values is
-     new Value_Store (Border_Style_Value, Value_Hash.Add);
+     new Value_Store (Border_Style_Store, Border_Style_Value, Value_Hash.Add);
    package Border_Radius_Values is
-     new Value_Store (Border_Radius_Value, Value_Hash.Add);
-   package Gap_Values is new Value_Store (Gap_Value, Value_Hash.Add);
-   package Shadow_Values is new Value_Store (Box_Shadow_Value, Value_Hash.Add);
+     new Value_Store
+       (Border_Radius_Store, Border_Radius_Value, Value_Hash.Add);
+   package Gap_Values is new Value_Store (Gap_Store, Gap_Value, Value_Hash.Add);
+   package Shadow_Values is
+     new Value_Store (Shadow_Store, Box_Shadow_Value, Value_Hash.Add);
    package Transition_Values is
-     new Value_Store (Transition_Spec, Value_Hash.Add);
-   package Float_Kinds is new Value_Store (Float, Float_Digest);
+     new Value_Store (Transition_Store, Transition_Spec, Value_Hash.Add);
+   package Float_Kinds is new Value_Store (Float_Store, Float, Float_Digest);
 
-   package Inset_Values is new Value_Store (Inset_Value, Value_Hash.Add);
+   package Inset_Values is
+     new Value_Store (Inset_Store, Inset_Value, Value_Hash.Add);
    package Line_Height_Values is
-     new Value_Store (Line_Height_Value, Value_Hash.Add);
+     new Value_Store (Line_Height_Store, Line_Height_Value, Value_Hash.Add);
    package Flex_Basis_Values is
-     new Value_Store (Flex_Basis_Value, Value_Hash.Add);
+     new Value_Store (Flex_Basis_Store, Flex_Basis_Value, Value_Hash.Add);
    package Object_Position_Values is
-     new Value_Store (Object_Position_Value, Value_Hash.Add);
+     new Value_Store
+       (Object_Position_Store, Object_Position_Value, Value_Hash.Add);
    package Bg_Image_Values is
-     new Value_Store (Background_Image_Value, Value_Hash.Add);
+     new Value_Store
+       (Background_Image_Store, Background_Image_Value, Value_Hash.Add);
    package Font_Family_Values is
-     new Value_Store (Font_Family_Value, Value_Hash.Add);
+     new Value_Store (Font_Family_Store, Font_Family_Value, Value_Hash.Add);
    package List_Type_Values is
-     new Value_Store (List_Style_Type_Value, Value_Hash.Add);
+     new Value_Store
+       (List_Style_Type_Store, List_Style_Type_Value, Value_Hash.Add);
    package List_Image_Values is
-     new Value_Store (List_Style_Image_Value, Value_Hash.Add);
+     new Value_Store
+       (List_Style_Image_Store, List_Style_Image_Value, Value_Hash.Add);
    package Content_Values is
-     new Value_Store (Content_Value, Value_Hash.Add);
+     new Value_Store (Content_Store, Content_Value, Value_Hash.Add);
    package Mask_Size_Values is
-     new Value_Store (Mask_Size_Value, Value_Hash.Add);
+     new Value_Store (Mask_Size_Store, Mask_Size_Value, Value_Hash.Add);
 
    --  An order is the one signed value a rule holds, so the reference
    --  carries the non-negative ones outright and the store answers for
@@ -1904,7 +1982,8 @@ package body Adi.CSS_Styles is
      return Value_Hash.Digest is
      (Value_Hash.Mix (H, Value_Hash.Digest (Integer (V) mod 2 ** 24)));
 
-   package Order_Values is new Value_Store (Order_Value, Order_Digest);
+   package Order_Values is
+     new Value_Store (Order_Store, Order_Value, Order_Digest);
 
    --  The z-index levels the reference cannot carry: negative ones and
    --  Integer'Last.
@@ -1912,21 +1991,26 @@ package body Adi.CSS_Styles is
      return Value_Hash.Digest is
      (Value_Hash.Mix (H, Value_Hash.Digest (Integer (V) mod 2 ** 24)));
 
-   package Z_Index_Values is new Value_Store (Z_Index_Value, Z_Index_Digest);
+   package Z_Index_Values is
+     new Value_Store (Z_Index_Store, Z_Index_Value, Z_Index_Digest);
 
    --  The two a rule set names through a slot and a chain step never
    --  does: one margin side, and the track list travelling with
    --  grid-template-columns.
-   package Margin_Values is new Value_Store (Margin_Value, Value_Hash.Add);
-   package Track_Values is new Value_Store (Grid_Track_List, Value_Hash.Add);
-   package Grid_Line_Values is new Value_Store (Grid_Line_Value, Value_Hash.Add);
+   package Margin_Values is
+     new Value_Store (Margin_Store, Margin_Value, Value_Hash.Add);
+   package Track_Values is
+     new Value_Store (Grid_Track_Store, Grid_Track_List, Value_Hash.Add);
+   package Grid_Line_Values is
+     new Value_Store (Grid_Line_Store, Grid_Line_Value, Value_Hash.Add);
 
    -------------------------------------------------
    -- Grid line sets
    -------------------------------------------------
 
    --  Grid_Lines_Id N is entry N; No_Grid_Lines, Unnamed_Lines, has none.
-   package Line_Set_Values is new Value_Store (Grid_Line_Set, Value_Hash.Add);
+   package Line_Set_Values is
+     new Value_Store (Grid_Line_Set_Store, Grid_Line_Set, Value_Hash.Add);
 
    --  Each store's refusals are reported once.
    Line_Sets_Full_Reported   : Boolean := False;
@@ -1941,6 +2025,7 @@ package body Adi.CSS_Styles is
          Held : constant Natural := Line_Set_Values.Find (Set);
       begin
          if Held > 0 then
+            Line_Set_Values.Trace (Set, Held);
             return Grid_Lines_Id (Held);
          end if;
       end;
@@ -1951,6 +2036,7 @@ package body Adi.CSS_Styles is
               ("CSS grid-line store holds" & Natural'Image (Max_Grid_Line_Sets)
                & " sets; a new one is dropped and its lines read as unnamed");
          end if;
+         Line_Set_Values.Trace (Set, 0);
          return No_Grid_Lines;
       end if;
       return Grid_Lines_Id (Line_Set_Values.Intern (Set));
@@ -1969,7 +2055,8 @@ package body Adi.CSS_Styles is
 
    --  A Paint_Id is the store index less one, so the four constants
    --  name the four entries interned first, below.
-   package Paint_Values is new Value_Store (Paint_Value, Value_Hash.Add);
+   package Paint_Values is
+     new Value_Store (Paint_Store, Paint_Value, Value_Hash.Add);
 
    --  A url paint's fallback color is black unless it is read, so equal
    --  paints are one entry however they were spelt.
@@ -1984,11 +2071,13 @@ package body Adi.CSS_Styles is
       Held : constant Natural := Paint_Values.Find (Canonical);
    begin
       if Held /= 0 then
+         Paint_Values.Trace (Canonical, Held);
          return Paint_Id (Held - 1);
       elsif Paint_Values.Count >= Max_Paints then
          Adi.Log.Warning
            ("CSS paint store holds" & Natural'Image (Max_Paints)
             & " paints; a new one is dropped and reads as none");
+         Paint_Values.Trace (Canonical, 0);
          return No_Paint;
       end if;
       return Paint_Id (Paint_Values.Intern (Canonical) - 1);
@@ -2070,6 +2159,11 @@ package body Adi.CSS_Styles is
       and then (for all K in Lengths'Range =>
                   Dash_At (Id, K - Lengths'First + 1) = Lengths (K)));
 
+   procedure Trace_Dashes (Key : Digest; Id : Dash_Array_Id) with Inline is
+   begin
+      Trace ("dash_arrays", Key, Natural (Id));
+   end Trace_Dashes;
+
    function Dashes (Lengths : Dash_Lengths) return Dash_Array_Id is
       use Dash_Index_Maps;
       Key : Digest := Mix (Seed, Digest (Lengths'Length));
@@ -2088,6 +2182,7 @@ package body Adi.CSS_Styles is
          if Has_Element (Bucket) then
             for Id of Element (Bucket) loop
                if Holds (Id, Lengths) then
+                  Trace_Dashes (Key, Id);
                   return Id;
                end if;
             end loop;
@@ -2097,6 +2192,7 @@ package body Adi.CSS_Styles is
             Adi.Log.Warning
               ("CSS dash-array store holds" & Natural'Image (Max_Dash_Arrays)
                & " lists; a new one is dropped and reads as none");
+            Trace_Dashes (Key, No_Dashes);
             return No_Dashes;
          end if;
 
@@ -2121,6 +2217,7 @@ package body Adi.CSS_Styles is
                   Dash_Index.Insert (Key, Fresh);
                end;
             end if;
+            Trace_Dashes (Key, Fresh_Id);
             return Fresh_Id;
          end;
       end;
@@ -2814,6 +2911,7 @@ package body Adi.CSS_Styles is
            ("CSS grid-line store holds" & Natural'Image (Max_Grid_Line_Values)
             & " lines; a new one is dropped and reads as auto");
       end if;
+      Grid_Line_Values.Trace (V, 0);
       return Intern (Auto_Grid_Line);
    end Intern;
 

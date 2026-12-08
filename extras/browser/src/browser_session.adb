@@ -761,7 +761,7 @@ package body Browser_Session is
          & "<p>It opens http and https pages, with their stylesheets and their PNG, "
          & "JPEG, GIF and SVG images. It runs no scripts, sends no cookies, verifies "
          & "every certificate, and caps what a page may bring.</p>"
-         & "<p>Try <a href='https://example.com/'>example.com</a>.</p></div>");
+         & "<p>Try <a href='https://www.wikipedia.org/'>wikipedia.org</a>.</p></div>");
       Set_Status ("Ready.  " & To_String (Trust_Description));
    end Show_Start;
 

@@ -14,9 +14,13 @@
 #  Each test gets TEST_TIMEOUT seconds and is reported as a failure if it
 #  runs past that. Some tests answer a "does this loop for ever" question
 #  by finishing at all, so a hang has to end the suite with a verdict
-#  rather than wedge it. The Ada and Python tests normally run in under a
-#  minute together, so the default leaves two orders of magnitude of
-#  headroom on a loaded machine.
+#  rather than wedge it. On a quiet development machine the Ada and
+#  Python tests take about two minutes together, one at a time; the
+#  slowest, html_view_large_test, some 20 s, and 40 s under load. The
+#  default, 120, is six times the first and three times the second; a
+#  machine three times slower and loaded would run past it, so CI sets
+#  its own margin. A PASS or FAIL line ends with the seconds the test
+#  took.
 #
 #  Each Ada test, the browser's included, runs under a stack of
 #  STACK_KIB KiB (ulimit -s), below the 8 MiB a Linux main thread gets
@@ -69,23 +73,46 @@ else
   exit 1
 fi
 
-#  Run one command under a time limit and report. $1 is the label, $2 the
-#  limit in seconds, the rest is the command. Exit 124 is timeout's own
-#  "expired"; 137 is the follow-up KILL for a process that ignored the
-#  TERM.
+#  Now, in tenths of a second: from EPOCHREALTIME (bash 5) where there
+#  is one, else from SECONDS, in whole seconds.
+now_tenths () {
+  if [[ -n ${EPOCHREALTIME:-} ]]; then
+    local us=${EPOCHREALTIME//[!0-9]/}
+    echo $(( 10#$us / 100000 ))
+  else
+    echo $(( SECONDS * 10 ))
+  fi
+}
+
+#  Tenths of a second $1 as seconds: "12.3s", or "12s" where only whole
+#  seconds are measured.
+seconds_image () {
+  if [[ -n ${EPOCHREALTIME:-} ]]; then
+    echo "$(( $1 / 10 )).$(( $1 % 10 ))s"
+  else
+    echo "$(( $1 / 10 ))s"
+  fi
+}
+
+#  Run one command under a time limit and report, with the seconds it
+#  took after the label. $1 is the label, $2 the limit in seconds, the
+#  rest is the command. Exit 124 is timeout's own "expired"; 137 is the
+#  follow-up KILL for a process that ignored the TERM.
 run_one () {
   local label="$1" limit="$2"; shift 2
-  local out rc
+  local out rc start took
+  start=$(now_tenths)
   out=$("$TIMEOUT" --kill-after=10 "$limit" "$@" 2>&1)
   rc=$?
+  took=$(seconds_image $(( $(now_tenths) - start )))
   if [[ $rc -eq 0 ]]; then
-    echo "PASS $label"
+    echo "PASS $label $took"
     return 0
   fi
   if [[ $rc -eq 124 || $rc -eq 137 ]]; then
     echo "TIMEOUT $label: still running after ${limit}s"
   else
-    echo "FAIL $label"
+    echo "FAIL $label $took"
     #  The failed checks first: a long suite pushes them off the tail.
     echo "$out" | grep -F "[FAIL]"
     echo "$out" | tail -20

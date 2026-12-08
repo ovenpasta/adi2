@@ -26,9 +26,12 @@ jobs:
         run: alr build -- -j0
 
       - name: Run the suite
+        #  TEST_TIMEOUT: a margin for a runner slower than a development
+        #  machine; the PASS lines report what each test took.
         env:
           PYTHON: python
           ADI_SKIP_TREE_GOLDENS: 1
+          TEST_TIMEOUT: 300
         run: |
           $msys = "$env:LOCALAPPDATA\alire\cache\msys64"
           $env:PATH = "$msys\mingw64\bin;$msys\usr\bin;$env:PATH"

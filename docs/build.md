@@ -115,7 +115,7 @@ build` has fetched AHT. An AHT pin it cannot read in
 | Variable | Default | Effect |
 |----------|---------|--------|
 | `STACK_KIB` | 1024 | stack of each Ada test, in KiB |
-| `TEST_TIMEOUT` | 120 | seconds per test |
+| `TEST_TIMEOUT` | 120 | seconds per test; the CI workflows set 300. A `PASS` or `FAIL` line ends with the seconds the test took |
 | `STACK_USAGE_TIMEOUT` | 900 | seconds for `stack_usage.py`, which recompiles its units each run |
 | `TREE_TIMEOUT` | 900 | seconds for the widget-tree goldens |
 | `ADI_SKIP_STACK_USAGE` | 0 | `1` leaves out `stack_usage.py` |

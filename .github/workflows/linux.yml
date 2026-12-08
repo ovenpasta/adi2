@@ -24,5 +24,9 @@ jobs:
       - name: Build the library
         run: alr build -- -j0
 
+      #  TEST_TIMEOUT: a margin for a runner slower than a development
+      #  machine; the PASS lines report what each test took.
       - name: Run the suite
+        env:
+          TEST_TIMEOUT: 300
         run: alr exec -- tools/run_tests.sh

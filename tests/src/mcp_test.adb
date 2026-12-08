@@ -13,7 +13,9 @@ with GNAT.OS_Lib;
 
 with Adi.Build_Target;
 with Adi.Core;                 use Adi.Core;
+with Adi.CSS_Calc;
 with Adi.CSS_Styles;           use Adi.CSS_Styles;
+use Adi.CSS_Styles.Store_Statistics;
 with Adi.Font;
 with Adi.JSON;
 with Adi.Widget;               use Adi.Widget;
@@ -822,6 +824,128 @@ procedure MCP_Test is
       end;
    end Test_Style_Stores_Schema;
 
+   ---------------------------------------------------------------------------
+   --  Test: the value stores one at a time. A value new to its store
+   --  moves that store's count and no other one, and an equal value
+   --  moves nothing, so each name answers for its own store.
+   ---------------------------------------------------------------------------
+
+   procedure Test_Value_Stores_By_Name is
+      use Adi.JSON;
+
+      type Store_Figures is record
+         Count, Bytes, Held : Integer := 0;
+      end record;
+
+      type Figure_Array is array (Value_Store_Name) of Store_Figures;
+
+      --  What one response reports; a parsed value lives no longer
+      --  than its parser, so the figures are copied out.
+      type Snapshot is record
+         Values      : Figure_Array;
+         Calc_Count  : Integer := 0;
+         Paint_Bytes : Integer := 0;
+         Paint_Held  : Integer := 0;
+      end record;
+
+      function Take return Snapshot is
+         W      : Adi.JSON.JSON_Writer := Adi.JSON.Create;
+         Result : Snapshot;
+      begin
+         W.Start_Object;
+         Adi.MCP.Testing.Write_Style_Stores (W);
+         W.End_Object;
+         declare
+            P      : Parsers.Parser := Parsers.Create (W.To_String);
+            Root   : constant Types.JSON_Value := P.Parse;
+            Stores : constant Types.JSON_Value := Root.Get ("style_stores");
+
+            function Field (V : Types.JSON_Value; Name : String) return Integer is
+              (Integer (JSON_Integer'(V.Get (Name).Value)));
+         begin
+            for S in Value_Store_Name loop
+               if S /= Paint_Store then
+                  declare
+                     V : constant Types.JSON_Value := Stores.Get ("values").Get (Store_Key (S));
+                  begin
+                     Result.Values (S) := (Count => Field (V, "count"),
+                                           Bytes => Field (V, "bytes"),
+                                           Held  => Field (V, "held_bytes"));
+                  end;
+               end if;
+            end loop;
+            Result.Calc_Count  := Field (Stores.Get ("calc"), "count");
+            Result.Paint_Bytes := Field (Stores.Get ("paints"), "bytes");
+            Result.Paint_Held  := Field (Stores.Get ("paints"), "held_bytes");
+         end;
+         return Result;
+      end Take;
+
+      Fresh_Color  : constant Color_Value := RGBA (11, 22, 33, 0.371);
+      Fresh_Length : constant Length_Value := Px (12.375);
+
+      procedure Intern_Fresh is
+         R : Value_Ref;
+         L : Length_Value;
+         pragma Unreferenced (R, L);
+      begin
+         R := Intern (Fresh_Color);
+         R := Intern (Fresh_Length);
+         L := Adi.CSS_Calc.Calc
+           (Adi.CSS_Calc."-" (Adi.CSS_Calc."+" (Pct (100.0)),
+                              Adi.CSS_Calc."+" (Px (17.125))));
+      end Intern_Fresh;
+
+      Before : constant Snapshot := Take;
+   begin
+      Section ("perf_stats value stores by name");
+
+      Intern_Fresh;
+      declare
+         After : constant Snapshot := Take;
+         Sum   : Natural := 0;
+      begin
+         for S in Value_Store_Name loop
+            if S /= Paint_Store then
+               declare
+                  F     : Store_Figures renames After.Values (S);
+                  Moved : constant Integer := F.Count - Before.Values (S).Count;
+               begin
+                  Assert (Moved = (if S in Color_Store | Length_Store then 1 else 0),
+                          "values." & Store_Key (S) & " moves with its own store only:" & Moved'Image);
+                  Assert (F.Count = Entries (S) and then F.Bytes = Entry_Bytes (S),
+                          "values." & Store_Key (S) & " reports its store's figures");
+                  Assert ((F.Count = 0) = (F.Bytes = 0) and then F.Held >= F.Bytes,
+                          "values." & Store_Key (S) & " holds at least its entries");
+                  Sum := Sum + F.Count;
+               end;
+            end if;
+         end loop;
+         Assert (Sum = Interned_Values,
+                 "the per-store counts add up to Interned_Values:" & Sum'Image
+                 & Interned_Values'Image);
+         Assert (After.Calc_Count > Before.Calc_Count
+                 and then After.Calc_Count = Adi.CSS_Calc.Node_Count,
+                 "calc reports the expression table's nodes");
+         Assert (After.Paint_Held >= After.Paint_Bytes and then After.Paint_Bytes > 0,
+                 "paints holds at least its entries");
+
+         Intern_Fresh;
+         declare
+            Again : constant Snapshot := Take;
+         begin
+            for S in Value_Store_Name loop
+               if S /= Paint_Store then
+                  Assert (Again.Values (S).Count = After.Values (S).Count,
+                          "an equal value moves values." & Store_Key (S) & " no further");
+               end if;
+            end loop;
+            Assert (Again.Calc_Count = After.Calc_Count,
+                    "nor an equal expression calc");
+         end;
+      end;
+   end Test_Value_Stores_By_Name;
+
    --  Adi.Font.Byte_Count reaches 2**40 and the budget behind it is the
    --  application's to set, so the figures leaving here are asserted at
    --  a width no Natural holds. Getting that wrong raises inside the
@@ -1396,6 +1520,7 @@ begin
    Test_Texture_Cache_Schema;
    Test_Frame_Stats_Schema;
    Test_Style_Stores_Schema;
+   Test_Value_Stores_By_Name;
    Test_Font_Budget_Beyond_A_Natural;
    Test_Unreadable_Command;
    Test_Long_Command;

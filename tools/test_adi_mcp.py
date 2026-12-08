@@ -338,7 +338,8 @@ class TestSendCommand(unittest.TestCase):
 
         The payload carries the per-frame counters as well as the
         timings, and the three style-cache layers only add up if all
-        four keys survive the trip.
+        four keys survive the trip; the style stores arrive nested,
+        the value stores one object deeper.
         """
         import threading
 
@@ -351,6 +352,15 @@ class TestSendCommand(unittest.TestCase):
             "layout_calls": 31, "layout_skips": 32,
             "pref_calls": 33, "pref_hits": 34,
             "texture_cache": {"budget": 64, "bytes": 8},
+            "style_stores": {
+                "paints": {"count": 4, "bytes": 48, "held_bytes": 96},
+                "calc": {"count": 3, "bytes": 120},
+                "values": {
+                    "color": {"count": 2, "bytes": 24, "held_bytes": 200},
+                    "grid_line_set": {"count": 0, "bytes": 0,
+                                      "held_bytes": 0},
+                },
+            },
         }
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -380,6 +390,8 @@ class TestSendCommand(unittest.TestCase):
                     t.join()
 
         self.assertEqual(stats, payload)
+        self.assertEqual(
+            stats["style_stores"]["values"]["color"]["held_bytes"], 200)
         self.assertNotIn("status", stats)
         self.assertNotIn("req_id", stats)
         self.assertEqual(

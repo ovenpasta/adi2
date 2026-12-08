@@ -30,6 +30,20 @@ package body Adi.CSS_Calc is
 
    function Node_Count return Natural is (Nodes.Length);
 
+   function Node_Bytes return Natural is
+      Link  : constant Natural := Standard'Address_Size / 8;
+      Total : Natural :=
+        Natural (Nodes.Contents.Capacity) * Node'Max_Size_In_Storage_Elements
+        + Natural (Roots.Capacity) * Link;
+   begin
+      for C in Roots.Iterate loop
+         Total := Total + Root_Maps.Key (C)'Length
+           + 2 * Integer'Max_Size_In_Storage_Elements
+           + Positive'Max_Size_In_Storage_Elements + 3 * Link;
+      end loop;
+      return Total;
+   end Node_Bytes;
+
    function Is_Math_Function (Text : String) return Boolean is
       T : constant String :=
         Ada.Characters.Handling.To_Lower (Ada.Strings.Fixed.Trim (Text, Ada.Strings.Both));

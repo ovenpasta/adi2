@@ -216,15 +216,22 @@ Each store answers a count and a byte figure:
 | gradients | `Adi.CSS_Styles.Interned_Gradients` | `Interned_Gradient_Bytes` |
 | paints | `Adi.CSS_Styles.Interned_Paints` | `Interned_Paint_Bytes` |
 | dash arrays | `Adi.CSS_Styles.Interned_Dash_Arrays` | `Interned_Dash_Array_Bytes` |
+| each value store | `Adi.CSS_Styles.Store_Statistics.Entries (Store)` | `Entry_Bytes (Store)`, `Held_Bytes (Store)` |
+| `calc()` expressions | `Adi.CSS_Calc.Node_Count` | `Node_Bytes` |
 | widget properties | `Adi.Widget_Properties.Set_Count` | `Store_Bytes` + `Name_Bytes` |
 
-MCP `perf_stats` answers all of them under `style_stores`, beside
-`resolved_cap` and `resolved_generation`. Only the resolved store evicts,
+MCP `perf_stats` answers all of them under `style_stores`, the value
+stores under `values`, beside `resolved_cap` and `resolved_generation`.
+`Store_Statistics` follows the store layout and changes with it;
+`Held_Bytes` counts a store's containers, which `Entry_Bytes` leaves
+out. Only the resolved store evicts,
 so its count is read against the cap; every other count rises and never
 falls, and one that keeps climbing across a steady scene names the store
 something is feeding. The gradient, paint and dash-array stores stop at
 `Max_Gradients`, `Max_Paints` and `Max_Dash_Arrays`, past which a new
-value reads as none.
+value reads as none; the grid-line stores at `Max_Grid_Line_Sets` and
+`Max_Grid_Line_Values`, and the `calc()` table at
+`Adi.CSS_Calc.Max_Nodes`.
 
 ## What the layers hold to
 

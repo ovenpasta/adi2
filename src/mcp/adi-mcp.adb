@@ -108,6 +108,16 @@ package body Adi.MCP is
       begin
          Store (Name, Count, Adi.JSON.JSON_Integer (Bytes));
       end Store;
+
+      procedure Store (Name : String; Count, Bytes, Held : Natural) is
+      begin
+         W.Key (Name);
+         W.Start_Object;
+         W.Key_Value ("count", Adi.JSON.JSON_Integer (Count));
+         W.Key_Value ("bytes", Adi.JSON.JSON_Integer (Bytes));
+         W.Key_Value ("held_bytes", Adi.JSON.JSON_Integer (Held));
+         W.End_Object;
+      end Store;
    begin
       W.Key ("style_stores");
       W.Start_Object;
@@ -128,10 +138,33 @@ package body Adi.MCP is
              Adi.CSS_Styles.Interned_Gradient_Bytes);
       Store ("paints",
              Adi.CSS_Styles.Interned_Paints,
-             Adi.CSS_Styles.Interned_Paint_Bytes);
+             Adi.CSS_Styles.Interned_Paint_Bytes,
+             Adi.CSS_Styles.Store_Statistics.Held_Bytes
+               (Adi.CSS_Styles.Store_Statistics.Paint_Store));
       Store ("dash_arrays",
              Adi.CSS_Styles.Interned_Dash_Arrays,
              Adi.CSS_Styles.Interned_Dash_Array_Bytes);
+      Store ("calc",
+             Adi.CSS_Calc.Node_Count,
+             Adi.CSS_Calc.Node_Bytes);
+
+      --  The per-type value stores, each under its type, the paint store
+      --  being paints above: bytes its entries, held_bytes its
+      --  containers, the entries among them.
+      declare
+         package Stats renames Adi.CSS_Styles.Store_Statistics;
+         use all type Stats.Value_Store_Name;
+      begin
+         W.Key ("values");
+         W.Start_Object;
+         for S in Stats.Value_Store_Name loop
+            if S /= Paint_Store then
+               Store (Stats.Store_Key (S), Stats.Entries (S),
+                      Stats.Entry_Bytes (S), Stats.Held_Bytes (S));
+            end if;
+         end loop;
+         W.End_Object;
+      end;
       --  Its bytes are the registry and the set store, both fixed; the
       --  count is what an application's declarations move.
       Store ("widget_properties",

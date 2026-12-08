@@ -2291,9 +2291,44 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
 
    --  Distinct values the per-type stores hold, and the storage
    --  elements their entries occupy. A value narrow enough to sit in a
-   --  reference reaches no store and counts in neither.
+   --  reference reaches no store and counts in neither. The paint store
+   --  is not in them: Interned_Paints reports it.
    function Interned_Values return Natural;
    function Interned_Value_Bytes return Natural;
+
+   --  Instrumentation: the per-type value stores one at a time, for
+   --  MCP's perf_stats and for tests. It follows how the stores are
+   --  laid out and changes with them; Interned_Values and
+   --  Interned_Value_Bytes are the figures that stay.
+   package Store_Statistics is
+
+      type Value_Store_Name is
+        (Color_Store, Length_Store, Size_Store, Box_Store,
+         Border_Width_Store, Border_Color_Store, Border_Style_Store,
+         Border_Radius_Store, Gap_Store, Shadow_Store, Transition_Store,
+         Float_Store, Inset_Store, Line_Height_Store, Flex_Basis_Store,
+         Object_Position_Store, Background_Image_Store, Font_Family_Store,
+         List_Style_Type_Store, List_Style_Image_Store, Content_Store,
+         Mask_Size_Store, Order_Store, Z_Index_Store, Margin_Store,
+         Grid_Track_Store, Grid_Line_Store, Grid_Line_Set_Store,
+         Paint_Store);
+
+      --  Entries the store holds, and the storage elements they occupy.
+      function Entries (Store : Value_Store_Name) return Natural;
+      function Entry_Bytes (Store : Value_Store_Name) return Natural;
+
+      --  The storage the store's containers hold: the value vector's
+      --  capacity and the digest index's buckets, nodes and index
+      --  vectors, each index vector at its length. Allocator headers are
+      --  not in it.
+      function Held_Bytes (Store : Value_Store_Name) return Natural;
+
+      --  The store's key in perf_stats' style_stores, which the intern
+      --  trace names it by too: "paints" for the paint store, the type
+      --  for the rest ("color", "grid_line_set"), which sit under values.
+      function Store_Key (Store : Value_Store_Name) return String;
+
+   end Store_Statistics;
 
    -------------------------------------------------
    --  A rule set as a slot list

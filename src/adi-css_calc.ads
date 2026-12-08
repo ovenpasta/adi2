@@ -127,6 +127,11 @@ package Adi.CSS_Calc is
    --  Nodes the table holds now.
    function Node_Count return Natural;
 
+   --  The storage the table holds: the node vector's capacity, and the
+   --  index from an expression's text to its root, keys among it.
+   --  Allocator headers are not in it. It walks the index.
+   function Node_Bytes return Natural;
+
 private
 
    subtype Plain_Unit is CSS_Unit range Px .. Pix;

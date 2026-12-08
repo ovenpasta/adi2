@@ -15,6 +15,35 @@ with Adi.Log;
 package body Adi.CSS_Styles is
 
    package Char renames Ada.Characters.Handling;
+   package Stats renames Store_Statistics;
+   use all type Stats.Value_Store_Name;
+
+   --  The figures Store_Statistics reports, completed with the stores.
+   function Store_Entries (Store : Stats.Value_Store_Name) return Natural;
+   function Store_Entry_Bytes (Store : Stats.Value_Store_Name) return Natural;
+   function Store_Held_Bytes (Store : Stats.Value_Store_Name) return Natural;
+
+   package body Store_Statistics is
+
+      function Entries (Store : Value_Store_Name) return Natural is
+        (Store_Entries (Store));
+
+      function Entry_Bytes (Store : Value_Store_Name) return Natural is
+        (Store_Entry_Bytes (Store));
+
+      function Held_Bytes (Store : Value_Store_Name) return Natural is
+        (Store_Held_Bytes (Store));
+
+      function Store_Key (Store : Value_Store_Name) return String is
+         Image : constant String := Char.To_Lower (Store'Image);
+      begin
+         if Store = Paint_Store then
+            return "paints";
+         end if;
+         return Image (Image'First .. Image'Last - String'("_store")'Length);
+      end Store_Key;
+
+   end Store_Statistics;
 
    Current_Resolver : Font_Name_Resolver := null;
 
@@ -1719,6 +1748,12 @@ package body Adi.CSS_Styles is
    -- Value stores
    -------------------------------------------------
 
+   --  A value store's containers, read for Store_Statistics.Held_Bytes.
+   type Store_Shape is record
+      Value_Size, Index_Size          : Natural := 0;
+      Capacity, Buckets, Slots, Count : Ada.Containers.Count_Type := 0;
+   end record;
+
    --  One store per value type wide enough to want one. Interning is by
    --  value, so RGBA (0, 0, 0, 0.25) named in six rules is one entry,
    --  and a store never releases: the vocabulary a program names is
@@ -1734,6 +1769,7 @@ package body Adi.CSS_Styles is
       function Get (I : Positive) return Value_Type;
       function Count return Natural;
       function Bytes return Natural;
+      function Shape return Store_Shape;
    end Value_Store;
 
    package body Value_Store is
@@ -1761,6 +1797,14 @@ package body Adi.CSS_Styles is
 
       function Bytes return Natural is
         (Count * Value_Type'Max_Size_In_Storage_Elements);
+
+      function Shape return Store_Shape is
+        ((Value_Size => Value_Type'Max_Size_In_Storage_Elements,
+          Index_Size => Index_Vectors.Vector'Max_Size_In_Storage_Elements,
+          Capacity   => Store.Capacity,
+          Buckets    => By_Digest.Length,
+          Slots      => By_Digest.Capacity,
+          Count      => Store.Length));
 
       function Get (I : Positive) return Value_Type is (Store.Element (I));
 
@@ -2102,33 +2146,141 @@ package body Adi.CSS_Styles is
       return Bytes;
    end Interned_Dash_Array_Bytes;
 
+   --  Each store's three figures, by name.
+   type Store_Figures is record
+      Count, Bytes : not null access function return Natural;
+      Shape        : not null access function return Store_Shape;
+   end record;
+
+   Figures : constant array (Stats.Value_Store_Name) of Store_Figures :=
+     [Color_Store =>
+        (Color_Values.Count'Access, Color_Values.Bytes'Access,
+         Color_Values.Shape'Access),
+      Length_Store =>
+        (Length_Values.Count'Access, Length_Values.Bytes'Access,
+         Length_Values.Shape'Access),
+      Size_Store =>
+        (Size_Values.Count'Access, Size_Values.Bytes'Access,
+         Size_Values.Shape'Access),
+      Box_Store =>
+        (Box_Values.Count'Access, Box_Values.Bytes'Access,
+         Box_Values.Shape'Access),
+      Border_Width_Store =>
+        (Border_Width_Values.Count'Access, Border_Width_Values.Bytes'Access,
+         Border_Width_Values.Shape'Access),
+      Border_Color_Store =>
+        (Border_Color_Values.Count'Access, Border_Color_Values.Bytes'Access,
+         Border_Color_Values.Shape'Access),
+      Border_Style_Store =>
+        (Border_Style_Values.Count'Access, Border_Style_Values.Bytes'Access,
+         Border_Style_Values.Shape'Access),
+      Border_Radius_Store =>
+        (Border_Radius_Values.Count'Access, Border_Radius_Values.Bytes'Access,
+         Border_Radius_Values.Shape'Access),
+      Gap_Store =>
+        (Gap_Values.Count'Access, Gap_Values.Bytes'Access,
+         Gap_Values.Shape'Access),
+      Shadow_Store =>
+        (Shadow_Values.Count'Access, Shadow_Values.Bytes'Access,
+         Shadow_Values.Shape'Access),
+      Transition_Store =>
+        (Transition_Values.Count'Access, Transition_Values.Bytes'Access,
+         Transition_Values.Shape'Access),
+      Float_Store =>
+        (Float_Kinds.Count'Access, Float_Kinds.Bytes'Access,
+         Float_Kinds.Shape'Access),
+      Inset_Store =>
+        (Inset_Values.Count'Access, Inset_Values.Bytes'Access,
+         Inset_Values.Shape'Access),
+      Line_Height_Store =>
+        (Line_Height_Values.Count'Access, Line_Height_Values.Bytes'Access,
+         Line_Height_Values.Shape'Access),
+      Flex_Basis_Store =>
+        (Flex_Basis_Values.Count'Access, Flex_Basis_Values.Bytes'Access,
+         Flex_Basis_Values.Shape'Access),
+      Object_Position_Store =>
+        (Object_Position_Values.Count'Access, Object_Position_Values.Bytes'Access,
+         Object_Position_Values.Shape'Access),
+      Background_Image_Store =>
+        (Bg_Image_Values.Count'Access, Bg_Image_Values.Bytes'Access,
+         Bg_Image_Values.Shape'Access),
+      Font_Family_Store =>
+        (Font_Family_Values.Count'Access, Font_Family_Values.Bytes'Access,
+         Font_Family_Values.Shape'Access),
+      List_Style_Type_Store =>
+        (List_Type_Values.Count'Access, List_Type_Values.Bytes'Access,
+         List_Type_Values.Shape'Access),
+      List_Style_Image_Store =>
+        (List_Image_Values.Count'Access, List_Image_Values.Bytes'Access,
+         List_Image_Values.Shape'Access),
+      Content_Store =>
+        (Content_Values.Count'Access, Content_Values.Bytes'Access,
+         Content_Values.Shape'Access),
+      Mask_Size_Store =>
+        (Mask_Size_Values.Count'Access, Mask_Size_Values.Bytes'Access,
+         Mask_Size_Values.Shape'Access),
+      Order_Store =>
+        (Order_Values.Count'Access, Order_Values.Bytes'Access,
+         Order_Values.Shape'Access),
+      Z_Index_Store =>
+        (Z_Index_Values.Count'Access, Z_Index_Values.Bytes'Access,
+         Z_Index_Values.Shape'Access),
+      Margin_Store =>
+        (Margin_Values.Count'Access, Margin_Values.Bytes'Access,
+         Margin_Values.Shape'Access),
+      Grid_Track_Store =>
+        (Track_Values.Count'Access, Track_Values.Bytes'Access,
+         Track_Values.Shape'Access),
+      Grid_Line_Store =>
+        (Grid_Line_Values.Count'Access, Grid_Line_Values.Bytes'Access,
+         Grid_Line_Values.Shape'Access),
+      Grid_Line_Set_Store =>
+        (Line_Set_Values.Count'Access, Line_Set_Values.Bytes'Access,
+         Line_Set_Values.Shape'Access),
+      Paint_Store =>
+        (Paint_Values.Count'Access, Paint_Values.Bytes'Access,
+         Paint_Values.Shape'Access)];
+
+   function Store_Entries (Store : Stats.Value_Store_Name) return Natural is
+     (Figures (Store).Count.all);
+
+   function Store_Entry_Bytes (Store : Stats.Value_Store_Name) return Natural is
+     (Figures (Store).Bytes.all);
+
+   --  Each bucket's index vector is taken at its length, which is what
+   --  keeps this from walking the index.
+   function Store_Held_Bytes (Store : Stats.Value_Store_Name) return Natural is
+      Link : constant Natural := Standard'Address_Size / 8;
+      S    : constant Store_Shape := Figures (Store).Shape.all;
+   begin
+      return Natural (S.Capacity) * S.Value_Size + Natural (S.Slots) * Link
+        + Natural (S.Buckets)
+          * (Ada.Containers.Hash_Type'Max_Size_In_Storage_Elements
+             + S.Index_Size + Link)
+        + Natural (S.Count) * Positive'Max_Size_In_Storage_Elements;
+   end Store_Held_Bytes;
+
    function Interned_Values return Natural is
-     (Color_Values.Count + Length_Values.Count + Size_Values.Count
-      + Box_Values.Count + Border_Width_Values.Count
-      + Border_Color_Values.Count + Border_Style_Values.Count
-      + Border_Radius_Values.Count + Gap_Values.Count
-      + Shadow_Values.Count + Transition_Values.Count
-      + Float_Kinds.Count + Inset_Values.Count
-      + Line_Height_Values.Count + Flex_Basis_Values.Count
-      + Object_Position_Values.Count + Bg_Image_Values.Count
-      + Font_Family_Values.Count + List_Type_Values.Count
-      + List_Image_Values.Count + Order_Values.Count + Z_Index_Values.Count
-      + Margin_Values.Count + Track_Values.Count
-      + Grid_Line_Values.Count + Line_Set_Values.Count);
+      Total : Natural := 0;
+   begin
+      for S in Stats.Value_Store_Name loop
+         if S /= Paint_Store then
+            Total := Total + Figures (S).Count.all;
+         end if;
+      end loop;
+      return Total;
+   end Interned_Values;
 
    function Interned_Value_Bytes return Natural is
-     (Color_Values.Bytes + Length_Values.Bytes + Size_Values.Bytes
-      + Box_Values.Bytes + Border_Width_Values.Bytes
-      + Border_Color_Values.Bytes + Border_Style_Values.Bytes
-      + Border_Radius_Values.Bytes + Gap_Values.Bytes
-      + Shadow_Values.Bytes + Transition_Values.Bytes
-      + Float_Kinds.Bytes + Inset_Values.Bytes
-      + Line_Height_Values.Bytes + Flex_Basis_Values.Bytes
-      + Object_Position_Values.Bytes + Bg_Image_Values.Bytes
-      + Font_Family_Values.Bytes + List_Type_Values.Bytes
-      + List_Image_Values.Bytes + Order_Values.Bytes + Z_Index_Values.Bytes
-      + Margin_Values.Bytes + Track_Values.Bytes
-      + Grid_Line_Values.Bytes + Line_Set_Values.Bytes);
+      Total : Natural := 0;
+   begin
+      for S in Stats.Value_Store_Name loop
+         if S /= Paint_Store then
+            Total := Total + Figures (S).Bytes.all;
+         end if;
+      end loop;
+      return Total;
+   end Interned_Value_Bytes;
 
    -------------------------------------------------
    -- Value references

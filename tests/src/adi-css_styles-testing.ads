@@ -60,7 +60,7 @@ package Adi.CSS_Styles.Testing is
    function Arena_Of (Id : Grid_Lines_Id) return Arena;
    function Arena_Of (Id : Grid_Tracks_Id) return Arena;
    function Arena_Of (L : Length_Value) return Arena;
-   function Arena_Of (G : Linear_Gradient_Ref) return Arena;
+   function Arena_Of (G : Gradient_Id) return Arena;
 
    function Target return Arena;
    procedure Enter (A : Arena; Saved : out Arena);

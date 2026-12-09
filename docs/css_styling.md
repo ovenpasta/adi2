@@ -938,6 +938,16 @@ renders *over* `background-color`, so alpha gradients composite over a solid col
 | `repeating-linear-gradient()` | not supported | — |
 | `radial-gradient()` | not supported | — |
 
+From Ada, `Linear_Gradient (Angle, Stops, Count)` builds the value; no
+access type allocates one. Its `Gradient` field is a `Gradient_Id`, a
+handle (`No_Gradient` for none), declared in the nested package
+`Gradient_Handles` and renamed beside the record (the package name is
+visible too). Equal handles are equal gradients; a document's and the
+application's are compared by value.
+`Gradient_Of (B.Gradient)` reads it: a reference, null for none or for a
+gradient of a document since released, read where it is used and not
+kept.
+
 **Rounded-rect limitation:** 3+ stops on non-axis-aligned rounded rects may show
 per-triangle color artifacts (fan triangulation is not geometrically exact for
 multi-stop gradients).
@@ -1748,9 +1758,9 @@ The four values that carry a `CSS_Text_Id` — `font-family`'s name arm,
 value rather than in the reference. A kind tag beside a `Natural`-ranged
 id is wider than the 31 bits a reference spends on a value, so no exact
 immediate encoding exists for them. `background-image`'s gradient arm
-reaches the same store as the `Linear_Gradient_Ref` it holds:
-`Linear_Gradient` hands out one pointer per distinct gradient, so equal
-gradients are one entry here as they are one value everywhere else.
+reaches the same store as the `Gradient_Id` it holds: `Linear_Gradient`
+hands out one handle per distinct gradient, so equal gradients are one
+entry here as they are one value everywhere else.
 
 ### Which properties compose
 

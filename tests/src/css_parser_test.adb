@@ -862,9 +862,9 @@ procedure Css_Parser_Test is
          begin
             Test_Support.Assert (R.Background_Image.Kind = Linear_Gradient_Image,
                     "to bottom: kind = Linear_Gradient_Image");
-            Test_Support.Assert (Nearly_Equal (R.Background_Image.Gradient.all.Angle, 180.0),
+            Test_Support.Assert (Nearly_Equal (Gradient_Of (R.Background_Image.Gradient).Angle, 180.0),
                     "to bottom: angle = 180.0");
-            Test_Support.Assert (R.Background_Image.Gradient.all.Stop_Count = 2,
+            Test_Support.Assert (Gradient_Of (R.Background_Image.Gradient).Stop_Count = 2,
                     "to bottom: 2 stops");
          end;
 
@@ -877,9 +877,9 @@ procedure Css_Parser_Test is
          begin
             Test_Support.Assert (R.Background_Image.Kind = Linear_Gradient_Image,
                     "to right: kind = Linear_Gradient_Image");
-            Test_Support.Assert (Nearly_Equal (R.Background_Image.Gradient.all.Angle, 90.0),
+            Test_Support.Assert (Nearly_Equal (Gradient_Of (R.Background_Image.Gradient).Angle, 90.0),
                     "to right: angle = 90.0");
-            Test_Support.Assert (R.Background_Image.Gradient.all.Stop_Count = 2,
+            Test_Support.Assert (Gradient_Of (R.Background_Image.Gradient).Stop_Count = 2,
                     "to right: 2 stops");
          end;
 
@@ -892,7 +892,7 @@ procedure Css_Parser_Test is
          begin
             Test_Support.Assert (R.Background_Image.Kind = Linear_Gradient_Image,
                     "45deg: kind = Linear_Gradient_Image");
-            Test_Support.Assert (Nearly_Equal (R.Background_Image.Gradient.all.Angle, 45.0),
+            Test_Support.Assert (Nearly_Equal (Gradient_Of (R.Background_Image.Gradient).Angle, 45.0),
                     "45deg: angle = 45.0");
          end;
 
@@ -905,7 +905,7 @@ procedure Css_Parser_Test is
          begin
             Test_Support.Assert (R.Background_Image.Kind = Linear_Gradient_Image,
                     "default angle: kind = Linear_Gradient_Image");
-            Test_Support.Assert (Nearly_Equal (R.Background_Image.Gradient.all.Angle, 180.0),
+            Test_Support.Assert (Nearly_Equal (Gradient_Of (R.Background_Image.Gradient).Angle, 180.0),
                     "default angle: angle = 180.0");
          end;
 
@@ -915,7 +915,7 @@ procedure Css_Parser_Test is
               Adi.CSS_Parser.Styles_For_Class (Grad_Sheet, "grad3");
             R : constant Resolved_Style :=
               Compute_Resolved (S (Main_Part).Style, No_States, No_States);
-            G : Linear_Gradient_Value renames R.Background_Image.Gradient.all;
+            G : Linear_Gradient_Value renames Gradient_Of (R.Background_Image.Gradient).all;
          begin
             Test_Support.Assert (R.Background_Image.Kind = Linear_Gradient_Image,
                     "3-stop: kind = Linear_Gradient_Image");
@@ -962,9 +962,9 @@ procedure Css_Parser_Test is
          begin
             Test_Support.Assert (R.Background_Image.Kind = Linear_Gradient_Image,
                     "1turn: kind = Linear_Gradient_Image");
-            Test_Support.Assert (Nearly_Equal (R.Background_Image.Gradient.all.Angle, 360.0),
+            Test_Support.Assert (Nearly_Equal (Gradient_Of (R.Background_Image.Gradient).Angle, 360.0),
                     "1turn: angle = 360.0");
-            Test_Support.Assert (R.Background_Image.Gradient.all.Stop_Count = 2,
+            Test_Support.Assert (Gradient_Of (R.Background_Image.Gradient).Stop_Count = 2,
                     "1turn: 2 stops");
          end;
 
@@ -977,7 +977,7 @@ procedure Css_Parser_Test is
          begin
             Test_Support.Assert (R.Background_Image.Kind = Linear_Gradient_Image,
                     "1.5708rad: kind = Linear_Gradient_Image");
-            Test_Support.Assert (Nearly_Equal (R.Background_Image.Gradient.all.Angle, 90.0,
+            Test_Support.Assert (Nearly_Equal (Gradient_Of (R.Background_Image.Gradient).Angle, 90.0,
                                   Eps => 0.01),
                     "1.5708rad: angle ~= 90.0");
          end;
@@ -991,7 +991,7 @@ procedure Css_Parser_Test is
          begin
             Test_Support.Assert (R.Background_Image.Kind = Linear_Gradient_Image,
                     "100grad: kind = Linear_Gradient_Image");
-            Test_Support.Assert (Nearly_Equal (R.Background_Image.Gradient.all.Angle, 90.0),
+            Test_Support.Assert (Nearly_Equal (Gradient_Of (R.Background_Image.Gradient).Angle, 90.0),
                     "100grad: angle = 90.0");
          end;
 
@@ -1004,7 +1004,7 @@ procedure Css_Parser_Test is
          begin
             Test_Support.Assert (R.Background_Image.Kind = Linear_Gradient_Image,
                     "200grad: kind = Linear_Gradient_Image");
-            Test_Support.Assert (Nearly_Equal (R.Background_Image.Gradient.all.Angle, 180.0),
+            Test_Support.Assert (Nearly_Equal (Gradient_Of (R.Background_Image.Gradient).Angle, 180.0),
                     "200grad: angle = 180.0 (not mis-parsed as rad)");
          end;
 
@@ -1017,9 +1017,9 @@ procedure Css_Parser_Test is
          begin
             Test_Support.Assert (R.Background_Image.Kind = Linear_Gradient_Image,
                     "multiline to right: kind = Linear_Gradient_Image");
-            Test_Support.Assert (Nearly_Equal (R.Background_Image.Gradient.all.Angle, 90.0),
+            Test_Support.Assert (Nearly_Equal (Gradient_Of (R.Background_Image.Gradient).Angle, 90.0),
                     "multiline to right: angle = 90.0");
-            Test_Support.Assert (R.Background_Image.Gradient.all.Stop_Count = 2,
+            Test_Support.Assert (Gradient_Of (R.Background_Image.Gradient).Stop_Count = 2,
                     "multiline to right: 2 stops");
          end;
 
@@ -1032,7 +1032,7 @@ procedure Css_Parser_Test is
          begin
             Test_Support.Assert (R.Background_Image.Kind = Linear_Gradient_Image,
                     "multiline 45deg: kind = Linear_Gradient_Image");
-            Test_Support.Assert (Nearly_Equal (R.Background_Image.Gradient.all.Angle, 45.0),
+            Test_Support.Assert (Nearly_Equal (Gradient_Of (R.Background_Image.Gradient).Angle, 45.0),
                     "multiline 45deg: angle = 45.0");
          end;
 
@@ -1045,9 +1045,9 @@ procedure Css_Parser_Test is
          begin
             Test_Support.Assert (R.Background_Image.Kind = Linear_Gradient_Image,
                     "multiline default: kind = Linear_Gradient_Image");
-            Test_Support.Assert (Nearly_Equal (R.Background_Image.Gradient.all.Angle, 180.0),
+            Test_Support.Assert (Nearly_Equal (Gradient_Of (R.Background_Image.Gradient).Angle, 180.0),
                     "multiline default: angle = 180.0");
-            Test_Support.Assert (R.Background_Image.Gradient.all.Stop_Count = 2,
+            Test_Support.Assert (Gradient_Of (R.Background_Image.Gradient).Stop_Count = 2,
                     "multiline default: 2 stops");
          end;
       end if;

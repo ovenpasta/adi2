@@ -56,7 +56,7 @@ package body Adi.CSS_Styles.Testing is
      (T (Arenas.Arena_Of_Id (Natural (Id))));
    function Arena_Of (L : Length_Value) return Arena is
      (T (Arenas.Arena_Of_Id (Local_Calc_Id (L))));
-   function Arena_Of (G : Linear_Gradient_Ref) return Arena is (T (Gradient_Arena (G)));
+   function Arena_Of (G : Gradient_Id) return Arena is (T (Gradient_Arena (G)));
 
    function Target return Arena is (T (Arenas.Target));
 

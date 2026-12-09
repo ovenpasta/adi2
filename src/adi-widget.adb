@@ -6312,6 +6312,11 @@ package body Adi.Widget is
       BW_Bottom  : Float;
       BW_Left    : Float;
       Uniform      : Boolean;
+      --  The background's gradient; null for none, or one whose document
+      --  was released, which draws as no image.
+      Gradient     : constant access constant Linear_Gradient_Value :=
+        (if Style.Background_Image.Kind = Linear_Gradient_Image
+         then Gradient_Of (Style.Background_Image.Gradient) else null);
       Has_Gradient : Boolean;
       Op           : constant Float := Float (Style.Opacity);
       function Edge_Style (E : Edge) return Border_Style_Kind is
@@ -6482,8 +6487,7 @@ package body Adi.Widget is
       Rect.w := Float (Geom.Width);
       Rect.h := Float (Geom.Height);
 
-      Has_Gradient :=
-         Style.Background_Image.Kind = Linear_Gradient_Image;
+      Has_Gradient := Gradient /= null;
 
       --  Outline (drawn outside the border box, does not affect layout).
       --  Rendered BEFORE background/border so the widget's own background
@@ -6725,12 +6729,12 @@ package body Adi.Widget is
                          Top_Right    => Float'Max (0.0, Max_Rad - BW_Top),
                          Bottom_Right => Float'Max (0.0, Max_Rad - BW_Top),
                          Bottom_Left  => Float'Max (0.0, Max_Rad - BW_Top)),
-                        Style.Background_Image.Gradient.all, Op,
+                        Gradient.all, Op,
                         Min_Segments => Seg);
                   else
                      Render_Gradient_Rounded_Rect
                        (Renderer, Inner, Inner_Radii,
-                        Style.Background_Image.Gradient.all, Op,
+                        Gradient.all, Op,
                         Min_Segments => Seg);
                   end if;
                end if;
@@ -6864,12 +6868,12 @@ package body Adi.Widget is
                if Has_Gradient then
                   Render_Gradient_Rounded_Rect
                     (Renderer, Rect, Radius_Px,
-                     Style.Background_Image.Gradient.all, Op,
+                     Gradient.all, Op,
                      Min_Segments => (if Has_Border then Seg else 0));
                   if (for some E in Edge => not Shown (E)) then
                      Render_Gradient_AA_Fringe
                        (Renderer, Rect, Radius_Px,
-                        Style.Background_Image.Gradient.all, Op,
+                        Gradient.all, Op,
                         Min_Segments => (if Has_Border then Seg else 0),
                         Bordered     => Shown);
                   end if;
@@ -6906,7 +6910,7 @@ package body Adi.Widget is
 
          if Has_Gradient then
             Render_Gradient_Rect
-              (Renderer, Rect, Style.Background_Image.Gradient.all, Op);
+              (Renderer, Rect, Gradient.all, Op);
          end if;
 
          if Has_Border then

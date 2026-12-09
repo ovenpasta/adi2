@@ -272,15 +272,8 @@ none. Numbers go round: a released number is taken again once every
 other free number has been handed out since (after about a thousand
 navigations with a few views open, at once with all but one taken),
 and a reference kept from before then reads the new arena's value at
-its index, within that arena's store. A gradient pointer carries no
-bits: one is found in the open arenas' own gradient stores, and nothing
-outside an arena records it. That lookup has a cost while any arena
-holds values: interning a gradient background (a sheet load, a live
-reload, building a style; never hashing, comparing or drawing one)
-digests the gradient and scans the 1,023 numbers, with a hash lookup
-per arena that holds a set — 10.1 ms a reload becomes 13.1 ms with 100
-arenas open, 41.6 ms with 1,000. Nothing pays it while no arena is
-open; it goes when gradients are named by id like the other stores.
+its index, within that arena's store. A `Gradient_Id` is laid out as a
+text id is.
 
 A writer interns where the write scope says (`Adi.Value_Arenas.Target`,
 set by `Enter` and `Leave`). `Adi.Value_Arenas.Writers` holds the
@@ -389,11 +382,11 @@ probe, never a wrong answer, because equality settles it.
 
 ### Composite values are canonical
 
-`Background_Image` holds a gradient by `Linear_Gradient_Ref`, and a
-pointer is what equality on the enclosing style compares. `Linear_Gradient`
-therefore returns a shared pointer: it looks the value up in a store of
-gradients and allocates only for one it has not seen, so a style carrying
-a gradient equals its own copy and `Same_As_Applied` sees a source handed
+`Background_Image` holds a gradient by `Gradient_Id`, and the handle is
+what equality on the enclosing style compares. `Linear_Gradient`
+therefore returns a shared handle: it looks the value up in a store of
+gradients and adds only one it has not seen, so a style carrying a
+gradient equals its own copy and `Same_As_Applied` sees a source handed
 its own configuration again as unchanged.
 
 The store is grouped by a digest of the angle and the live stops, like
@@ -401,9 +394,10 @@ the value stores. The angle and stop positions are floats, where equal
 values need not share their bits, so the digest reads them through
 `Value_Hash.Num`, which takes equal floats to one key, and equality
 settles a bucket. The digest of a `Background_Image_Value` reads the
-whole gradient too. Past `Max_Gradients` a new gradient reads as `none`.
-Nothing writes through the pointer: the three `Render_Gradient_*`
-helpers take the value as `in`.
+handle. Past `Max_Gradients` a new gradient reads as `none`.
+`Gradient_Of` reads a handle as a reference to the stored value, each
+allocated apart so the store's growth does not move it; nothing writes
+through it.
 
 Text a style value names — the `background-image` and
 `list-style-image` paths, the `list-style-type` marker and the

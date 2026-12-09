@@ -6,6 +6,7 @@ pragma Ada_2022;
 with Ada.Containers;
 with Adi.Core;
 with Adi.Image;
+private with Ada.Unchecked_Conversion;
 private with Adi.Value_Arenas;
 
 package Adi.CSS_Styles is
@@ -309,7 +310,26 @@ package Adi.CSS_Styles is
       Stops      : Gradient_Stop_Array;
    end record;
 
-   type Linear_Gradient_Ref is access Linear_Gradient_Value;
+   --  A gradient the gradient store holds, or none. Equal gradients are
+   --  one handle within a store, so a handle compares as its value does.
+   --  Declared in a package of its own so that its full view is complete
+   --  before Background_Image_Value uses it.
+   package Gradient_Handles is
+      type Gradient_Id is private;
+      No_Gradient : constant Gradient_Id;
+   private
+      type Gradient_Id is new Natural;
+      No_Gradient : constant Gradient_Id := 0;
+   end Gradient_Handles;
+
+   subtype Gradient_Id is Gradient_Handles.Gradient_Id;
+   No_Gradient : Gradient_Id renames Gradient_Handles.No_Gradient;
+   function "=" (L, R : Gradient_Id) return Boolean renames Gradient_Handles."=";
+
+   --  The gradient G names; null for No_Gradient, and for a handle whose
+   --  document was released: a gradient background then reads as none.
+   --  Valid while the store holding it lives: read it, do not keep it.
+   function Gradient_Of (G : Gradient_Id) return access constant Linear_Gradient_Value;
 
    function Gradient_Stop_At
      (Color : Color_Value; Position : Float) return Gradient_Stop is
@@ -334,9 +354,12 @@ package Adi.CSS_Styles is
          when Url_Image =>
             URI : CSS_Text_Id := No_CSS_Text;
          when Linear_Gradient_Image =>
-            Gradient : Linear_Gradient_Ref := null;
+            Gradient : Gradient_Id := No_Gradient;
       end case;
-   end record;
+   end record
+   --  A pointer's alignment, which the record has had: the size of
+   --  every style holding one stays as it was.
+   with Alignment => Standard'Address_Size / 8;
 
    function No_Background_Image return Background_Image_Value is
       ((Kind => No_Image));
@@ -355,14 +378,14 @@ package Adi.CSS_Styles is
    --  gradient already held is still found.
    Max_Gradients : constant := 16_384;
 
-   --  A gradient shared by pointer with every equal one, or none
+   --  A gradient shared by handle with every equal one, or none
    --  (No_Image) when it is new and the store holds Max_Gradients.
    function Linear_Gradient
      (Angle : Float; Stops : Gradient_Stop_Array; Count : Natural)
       return Background_Image_Value;
 
    --  Distinct gradients the store holds, and the storage its values,
-   --  pointers and index hold. A gradient is shared by pointer so that
+   --  pointers and index hold. A gradient is shared by handle so that
    --  equal values compare equal, so the store holds one entry per
    --  distinct gradient for the life of the process.
    function Interned_Gradients return Natural;
@@ -2066,10 +2089,10 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  The four values that carry a CSS_Text_Id. A kind tag beside a
    --  Natural-ranged id does not fit the 31 bits a reference spends on
    --  a value, so these reach a store and the id rides in the stored
-   --  value. A gradient background rides there too, as the
-   --  Linear_Gradient_Ref it holds: Linear_Gradient hands out one
-   --  pointer per distinct gradient, so equal gradients are one
-   --  reference here as they are one value everywhere else.
+   --  value. A gradient background rides there too, as the Gradient_Id
+   --  it holds: Linear_Gradient hands out one handle per distinct
+   --  gradient, so equal gradients are one reference here as they are
+   --  one value everywhere else.
    function Intern (V : Background_Image_Value)  return Value_Ref;
    function Intern (V : Font_Family_Value)       return Value_Ref;
    function Intern (V : List_Style_Type_Value)   return Value_Ref;
@@ -3001,6 +3024,11 @@ private
    --  An index into the rule-set store, zero for Empty_Style.
    type Rules_Handle is new Natural;
 
+   --  A Gradient_Id's bits: an index into the global gradient store, or
+   --  a local id (Adi.Value_Arenas) into an arena's; zero for none.
+   function Gradient_Number is new Ada.Unchecked_Conversion (Gradient_Id, Natural);
+   function To_Gradient_Id is new Ada.Unchecked_Conversion (Natural, Gradient_Id);
+
    --  Bit 31 set names an entry in the store for the value's own type;
    --  clear, the remaining 31 bits are the value itself. Each reader
    --  below fixes what those bits mean for its type.
@@ -3027,7 +3055,8 @@ private
    function Ref_Arena (R : Value_Ref) return Value_Arena is
      (if Is_Local (R) then Arenas.Arena_Of_Id (Natural (R and 16#7FFF_FFFF#))
       else Global_Values);
-   function Gradient_Arena (G : Linear_Gradient_Ref) return Value_Arena;
+   function Gradient_Arena (G : Gradient_Id) return Value_Arena is
+     (Arenas.Arena_Of_Id (Gradient_Number (G)));
 
    --  A calc() length in an arena's table (Arenas.Calc_Amount), and the
    --  local id a length names, zero for any other.

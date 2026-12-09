@@ -392,7 +392,7 @@ procedure Value_Arena_Test is
               "a paint naming it");
       Assert (VA.Arena_Of (Dashes ([Px (1), L])) = A, "a dash array holding the length");
       VA.Release (A);
-      Assert (VA.Arena_Of (Grad.Gradient) = VA.Global, "a freed gradient is no arena's");
+      Assert (Gradient_Of (Grad.Gradient) = null, "a freed gradient reads as none");
    end Test_Taint;
 
    ---------------------------------------------------------------------
@@ -518,7 +518,7 @@ procedure Value_Arena_Test is
          VA.Use_Current_Color (Style, A);
          Assert (VA.Arena_Of (Style.Background_Image.Gradient) = A,
                  "Use_Current_Color's gradient goes Into");
-         Assert (Style.Background_Image.Gradient.Stops (1).Color = C (Red),
+         Assert (Gradient_Of (Style.Background_Image.Gradient).Stops (1).Color = C (Red),
                  "with currentcolor taken");
       end;
       VA.Release (A);

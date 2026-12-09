@@ -267,16 +267,20 @@ package body Adi.CSS_Styles is
    -- Linear_Gradient
    -------------------------------------------------
 
-   --  A gradient is held by pointer, and a pointer is what equality on
+   --  A gradient is held by handle, and a handle is what equality on
    --  the enclosing style compares. Two equal gradients must therefore
-   --  be one pointer, or a style carrying one is unequal to its own
+   --  be one handle, or a style carrying one is unequal to its own
    --  copy: it interns twice, and a source handed its own configuration
    --  again restyles every widget bound to it.
    --
    --  The store is grouped by digest like a value store. The angle and
    --  stop positions are floats, where equal values need not share their
    --  bits, so the digest reads them through Value_Hash.Num, which takes
-   --  equal floats to one key, and equality settles a bucket.
+   --  equal floats to one key, and equality settles a bucket. Each value
+   --  is allocated apart, so Gradient_Of's reference outlives the
+   --  store's growth.
+   type Linear_Gradient_Ref is access Linear_Gradient_Value;
+
    package Gradient_Vectors is new Ada.Containers.Vectors
      (Positive, Linear_Gradient_Ref);
    package Gradient_Index_Vectors is new Ada.Containers.Vectors
@@ -1675,9 +1679,8 @@ package body Adi.CSS_Styles is
 
       --  A picture reaches the digest as its kind and whether it names a
       --  live image, the two things Image_Handle answers from outside
-      --  Adi.Image. A gradient reaches it through the whole value, which
-      --  Shared_Gradient has already made canonical, so gradients that
-      --  share an angle and a stop count fall in different buckets.
+      --  Adi.Image. A gradient reaches it as its handle, which
+      --  Shared_Gradient has already made canonical.
       function Add (H : Digest; B : Background_Image_Value) return Digest is
         (case B.Kind is
             when No_Image      => Mix (H, 32),
@@ -1685,8 +1688,8 @@ package body Adi.CSS_Styles is
               Mix (Mix (H, 33), Boolean'Pos (Adi.Image.Is_Valid (B.Image))),
             when Url_Image     => Mix (Mix (H, 34), Digest (B.URI)),
             when Linear_Gradient_Image =>
-              (if B.Gradient = null then Mix (H, 35)
-               else Gradient_Digest (Mix (H, 36), B.Gradient.all)));
+              (if B.Gradient = No_Gradient then Mix (H, 35)
+               else Mix (Mix (H, 36), Digest (Gradient_Number (B.Gradient)))));
 
       function Add (H : Digest; F : Font_Family_Value) return Digest is
         (case F.Kind is
@@ -2174,33 +2177,6 @@ package body Adi.CSS_Styles is
    function Set_Of (A : Value_Arena) return Store_Set_Access is
      (if A in Arena_Number then Arena_Sets (A) else Global_Set);
 
-   --  The arena holding gradient G, found in the open arenas' own
-   --  gradient stores: nothing outside an arena records its pointers.
-   --  Out of line, and reached only while an arena is open.
-   function Find_Gradient_Arena (G : not null Linear_Gradient_Ref) return Value_Arena
-   with No_Inline;
-
-   function Find_Gradient_Arena (G : not null Linear_Gradient_Ref) return Value_Arena is
-      Key : constant Ada.Containers.Hash_Type := Gradient_Digest (Value_Hash.Seed, G.all);
-   begin
-      for A in Arena_Number loop
-         if Arena_Sets (A) /= null then
-            declare
-               I : constant Natural := Find_Gradient (Arena_Sets (A).Gradients, G.all, Key);
-            begin
-               if I > 0 and then Arena_Sets (A).Gradients.Refs (I) = G then
-                  return A;
-               end if;
-            end;
-         end if;
-      end loop;
-      return Global_Values;
-   end Find_Gradient_Arena;
-
-   function Gradient_Arena (G : Linear_Gradient_Ref) return Value_Arena is
-     (if G = null or else Arenas.Live_Arenas = 0 then Global_Values
-      else Find_Gradient_Arena (G));
-
    procedure Free is new Ada.Unchecked_Deallocation (Store_Set, Store_Set_Access);
    procedure Free is new Ada.Unchecked_Deallocation
      (Linear_Gradient_Value, Linear_Gradient_Ref);
@@ -2683,10 +2659,10 @@ package body Adi.CSS_Styles is
    -- Gradients
    -------------------------------------------------
 
-   --  The held pointer equal to V; null when V is new and the store
-   --  where it goes is full.
+   --  The handle of the held gradient equal to V; No_Gradient when V is
+   --  new and the store where it goes is full.
    function Shared_Gradient
-     (V : Linear_Gradient_Value; Into : Value_Arena) return Linear_Gradient_Ref
+     (V : Linear_Gradient_Value; Into : Value_Arena) return Gradient_Id
    is
       Key   : constant Ada.Containers.Hash_Type :=
         Gradient_Digest (Value_Hash.Seed, V);
@@ -2695,13 +2671,12 @@ package body Adi.CSS_Styles is
       Held  : Natural;
    begin
       if Set = null then
-         return null;
+         return No_Gradient;
       end if;
       Held := Find_Gradient (Set.Gradients, V, Key);
       if Held > 0 then
-         Trace ("gradients", Key,
-                (if Where in Arena_Number then Arenas.Local_Id (Where, Held) else Held));
-         return Set.Gradients.Refs (Held);
+         Trace ("gradients", Key, Arenas.Id (Where, Held));
+         return To_Gradient_Id (Arenas.Id (Where, Held));
       end if;
 
       if Where in Arena_Number then
@@ -2709,7 +2684,7 @@ package body Adi.CSS_Styles is
                   (Where, Natural (Set.Gradients.Refs.Length), Gradient_Cost)
          then
             Trace ("gradients", Key, 0);
-            return null;
+            return No_Gradient;
          end if;
       elsif Natural (Set.Gradients.Refs.Length) >= Max_Gradients then
          if Adi.Build_Profile.Is_Development and then not Gradients_Full_Reported then
@@ -2719,21 +2694,26 @@ package body Adi.CSS_Styles is
                & " gradients; a new one is dropped and reads as none");
          end if;
          Trace ("gradients", Key, 0);
-         return null;
+         return No_Gradient;
       end if;
 
       Held := Add_Gradient (Set.Gradients, V, Key);
-      declare
-         Fresh : constant Linear_Gradient_Ref := Set.Gradients.Refs (Held);
-      begin
-         if Where in Arena_Number then
-            Trace ("gradients", Key, Arenas.Local_Id (Where, Held));
-         else
-            Trace ("gradients", Key, Held);
-         end if;
-         return Fresh;
-      end;
+      Trace ("gradients", Key, Arenas.Id (Where, Held));
+      return To_Gradient_Id (Arenas.Id (Where, Held));
    end Shared_Gradient;
+
+   function Gradient_Of (G : Gradient_Id) return access constant Linear_Gradient_Value is
+      Id    : constant Natural := Gradient_Number (G);
+      Local : constant Boolean := Arenas.Is_Local_Id (Id);
+      Set   : constant Store_Set_Access :=
+        (if Local then Set_Of (Arenas.Arena_Of_Id (Id)) else Global_Set);
+      I     : constant Natural := (if Local then Arenas.Local_Index (Id) else Id);
+   begin
+      if Set = null or else I = 0 or else I > Set.Gradients.Refs.Last_Index then
+         return null;
+      end if;
+      return Set.Gradients.Refs.Element (I);
+   end Gradient_Of;
 
    function Interned_Gradients return Natural is
      (Natural (Global.Gradients.Refs.Length));
@@ -2745,12 +2725,12 @@ package body Adi.CSS_Styles is
      (Angle : Float; Stops : Gradient_Stop_Array; Count : Natural;
       Into  : Value_Arena) return Background_Image_Value
    is
-      Shared : constant Linear_Gradient_Ref :=
+      Shared : constant Gradient_Id :=
         Shared_Gradient ((Angle      => Angle,
                           Stop_Count => Count,
                           Stops      => Stops), Into);
    begin
-      if Shared = null then
+      if Shared = No_Gradient then
          return No_Background_Image;
       end if;
       return (Kind => Linear_Gradient_Image, Gradient => Shared);
@@ -5268,25 +5248,28 @@ package body Adi.CSS_Styles is
             end loop;
       end case;
 
-      --  A gradient is shared by pointer, so one with a stop changed is
+      --  A gradient is shared by handle, so one with a stop changed is
       --  interned as its own.
-      if Style.Background_Image.Kind = Linear_Gradient_Image
-        and then Style.Background_Image.Gradient /= null
-        and then (for some I in 1 .. Style.Background_Image.Gradient.Stop_Count =>
-                    Is_Current (Style.Background_Image.Gradient.Stops (I).Color))
-      then
+      if Style.Background_Image.Kind = Linear_Gradient_Image then
          declare
-            G     : Linear_Gradient_Value renames
-              Style.Background_Image.Gradient.all;
-            Stops : Gradient_Stop_Array := G.Stops;
+            G : constant access constant Linear_Gradient_Value :=
+              Gradient_Of (Style.Background_Image.Gradient);
          begin
-            for I in 1 .. G.Stop_Count loop
-               if Is_Current (Stops (I).Color) then
-                  Stops (I).Color := Used;
-               end if;
-            end loop;
-            Style.Background_Image :=
-              Linear_Gradient_In (G.Angle, Stops, G.Stop_Count, Into);
+            if G /= null
+              and then (for some I in 1 .. G.Stop_Count => Is_Current (G.Stops (I).Color))
+            then
+               declare
+                  Stops : Gradient_Stop_Array := G.Stops;
+               begin
+                  for I in 1 .. G.Stop_Count loop
+                     if Is_Current (Stops (I).Color) then
+                        Stops (I).Color := Used;
+                     end if;
+                  end loop;
+                  Style.Background_Image :=
+                    Linear_Gradient_In (G.Angle, Stops, G.Stop_Count, Into);
+               end;
+            end if;
          end;
       end if;
    end Use_Current_Color;

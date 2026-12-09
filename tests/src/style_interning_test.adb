@@ -379,7 +379,7 @@ procedure Style_Interning_Test is
       end loop;
       Assert (Interned_Gradients = Max_Gradients
                 and then Last.Kind = Linear_Gradient_Image
-                and then Last.Gradient /= null,
+                and then Last.Gradient /= No_Gradient,
               "the gradient at the cap is held");
       Assert (Fade (45.0, N).Kind = No_Image
                 and then Interned_Gradients = Max_Gradients,

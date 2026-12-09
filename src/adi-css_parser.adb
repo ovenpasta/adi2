@@ -36,9 +36,13 @@ with Adi.Widget_Properties;
 with Adi.Widget_Styles; use Adi.Widget_Styles;
 
 with Adi.Grid_Areas;
+with Adi.Build_Profile;
+with Adi.Value_Arenas;
 with Adi.Grid_Lines;
 
 package body Adi.CSS_Parser is
+
+   package Arenas renames Adi.Value_Arenas;
 
    --  Whether what a sheet drops is written to the log. A load that asks
    --  for silence turns it off for its own parse; the counts are kept
@@ -6293,6 +6297,52 @@ package body Adi.CSS_Parser is
          | D_Gap | D_Row_Gap | D_Column_Gap | D_Grid_Gap | D_Grid_Row_Gap | D_Grid_Column_Gap
          | D_Flex_Basis | D_Font | D_Font_Size | D_Line_Height | D_Mask_Size);
 
+   --  Whether the last declaration Apply_Declaration read named a value
+   --  its document's arena refused (Adi.Value_Arenas.Max_Arena_Bytes).
+   --  Such a declaration is dropped, as an invalid one is. Its slots are
+   --  written as it is read, which keeps the order values are interned
+   --  in. Once the arena has refused a value it is at its budget, and
+   --  each declaration's slots are kept before it is read and put back
+   --  on a refusal (Declaration_Restored); the first refusal finds none
+   --  kept, and its caller reads the slots again without it -- a rule
+   --  from its other declarations, once for the arena, a lone
+   --  declaration as empty. A rule's work stays linear in its
+   --  declarations, and a document under its budget pays nothing.
+   Declaration_Refused  : Boolean := False;
+   Declaration_Restored : Boolean := False;
+
+   --  Read_Declaration into a document's arena, the refusal noted.
+   procedure Read_Into_Arena (Slots    : in out Rule_Slots;
+                              Selector : String;
+                              Name     : String;
+                              Value    : String)
+     with No_Inline;
+
+   procedure Read_Into_Arena (Slots    : in out Rule_Slots;
+                              Selector : String;
+                              Name     : String;
+                              Value    : String)
+   is
+      Arena  : constant Arenas.Value_Arena := Arenas.Target;
+      Before : constant Natural := Arenas.Refusals (Arena);
+   begin
+      if Before = 0 then
+         Read_Declaration (Slots, Selector, Name, Value);
+         Declaration_Refused := Arenas.Refusals (Arena) /= Before;
+      else
+         declare
+            Kept : constant Rule_Slots := Slots;
+         begin
+            Read_Declaration (Slots, Selector, Name, Value);
+            Declaration_Refused := Arenas.Refusals (Arena) /= Before;
+            if Declaration_Refused then
+               Slots := Kept;
+               Declaration_Restored := True;
+            end if;
+         end;
+      end if;
+   end Read_Into_Arena;
+
    --  Read_Declaration, with what Parse_Length refuses set from the
    --  property where the sheet is a document's.
    procedure Apply_Declaration (Slots    : in out Rule_Slots;
@@ -6307,7 +6357,16 @@ package body Adi.CSS_Parser is
         and then not (Quirks_Mode and then Quirky_Length (Key))
         and then Key not in D_Stroke_Width | D_Stroke_Dasharray | D_Stroke_Dashoffset;
       Refuse_Negative := Document_Sheet and then Non_Negative_Length (Key);
-      Read_Declaration (Slots, Selector, Name, Value);
+      Declaration_Refused := False;
+      Declaration_Restored := False;
+      if Adi.Build_Profile.Is_Development then
+         Declarations_Read := Declarations_Read + 1;
+      end if;
+      if Document_Sheet and then Arenas.Target in Arenas.Arena_Number then
+         Read_Into_Arena (Slots, Selector, Name, Value);
+      else
+         Read_Declaration (Slots, Selector, Name, Value);
+      end if;
       Refuse_Unitless := False;
       Refuse_Negative := False;
    exception
@@ -6316,6 +6375,26 @@ package body Adi.CSS_Parser is
          Refuse_Negative := False;
          raise;
    end Apply_Declaration;
+
+   --  Slots read again from a rule's Kept declarations, those naming
+   --  var() left to the cascade as when first read: what a refused
+   --  declaration wrote goes, taken out of Kept first.
+   procedure Read_Again
+     (Slots    : in out Rule_Slots;
+      Kept     : Declaration_Vectors.Vector;
+      Selector : String) is
+   begin
+      Slots := Empty_Rule_Slots;
+      for D of Kept loop
+         declare
+            Value : constant String := To_String (D.Value);
+         begin
+            if Fix.Index (Lower (Value), "var(") = 0 then
+               Apply_Declaration (Slots, Selector, To_String (D.Name), Value);
+            end if;
+         end;
+      end loop;
+   end Read_Again;
 
    ---------------------------------------------------------------------------
    --  Custom Property Preprocessing (var(), :root, @property)
@@ -7793,6 +7872,12 @@ package body Adi.CSS_Parser is
                                                    Weighty_Var := Weighty_Var or else Uses_Var;
                                                    if not Uses_Var then
                                                       Apply_Declaration (Weighty_Style, Sel_Text, Name, Plain);
+                                                      if Declaration_Refused then
+                                                         Weighty_All.Delete_Last;
+                                                         if not Declaration_Restored then
+                                                            Read_Again (Weighty_Style, Weighty_All, Sel_Text);
+                                                         end if;
+                                                      end if;
                                                    end if;
                                                 end if;
                                              elsif Custom then
@@ -7804,6 +7889,12 @@ package body Adi.CSS_Parser is
                                                 end if;
                                                 if not Uses_Var then
                                                    Apply_Declaration (Rule_Style, Sel_Text, Name, Plain);
+                                                   if Declaration_Refused then
+                                                      Rule_All.Delete_Last;
+                                                      if not Declaration_Restored then
+                                                         Read_Again (Rule_Style, Rule_All, Sel_Text);
+                                                      end if;
+                                                   end if;
                                                 end if;
                                              end if;
                                           end;
@@ -8751,6 +8842,9 @@ package body Adi.CSS_Parser is
       Reporting := False;
       Quirks_Mode := Quirks;
       Apply_Declaration (Slots, "", Name, Value);
+      if Declaration_Refused then
+         Slots := Empty_Rule_Slots;
+      end if;
       Document_Sheet := Was_Document;
       Reporting := Was_Reporting;
       Quirks_Mode := Was_Quirks;
@@ -8762,6 +8856,19 @@ package body Adi.CSS_Parser is
          Quirks_Mode := Was_Quirks;
          raise;
    end Declaration_Slots;
+
+   --  The arena feature queries read their declarations into, opened
+   --  the first time a document asks one; Global_Values until then, and
+   --  while every arena number is taken (the document's own then).
+   Probe_Arena : Arenas.Value_Arena := Arenas.Global_Values;
+
+   function Probe_Values return Arenas.Value_Arena is
+   begin
+      if not Arenas.Is_Open (Probe_Arena) then
+         Probe_Arena := Arenas.Open;
+      end if;
+      return (if Arenas.Is_Open (Probe_Arena) then Probe_Arena else Arenas.Scope_Values);
+   end Probe_Values;
 
    function Accepts (Name, Value : String) return Boolean is
       P  : constant String := Lower (Trimmed (Name));
@@ -8794,17 +8901,30 @@ package body Adi.CSS_Parser is
       end if;
       Document_Sheet := True;
       Reporting := False;
-      Apply_Declaration (Slots, "", P, V);
+      declare
+         --  A document's probe reads into the scratch arena, emptied
+         --  after: what it answers depends on no document's budget.
+         Probe : Arenas.Write_Scope
+           (if Arenas.Target in Arenas.Arena_Number then Probe_Values
+            else Arenas.Scope_Values);
+         pragma Unreferenced (Probe);
+      begin
+         Apply_Declaration (Slots, "", P, V);
+      end;
+      Arenas.Empty (Probe_Arena);
       Kept := Unsupported_Declarations = Unsupported
         and then Invalid_Declarations = Invalid
+        and then not Declaration_Refused
         and then Slot_Count (Slots) > 0;
       Restore;
       return Kept;
    exception
       when Constraint_Error =>
+         Arenas.Empty (Probe_Arena);
          Restore;
          return False;
       when others =>
+         Arenas.Empty (Probe_Arena);
          Restore;
          raise;
    end Accepts;

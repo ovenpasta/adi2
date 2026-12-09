@@ -357,6 +357,10 @@ private
    --  the reason Probed_Bindings is.
    Unsupported_Declarations : Binding_Counter := 0;
 
+   --  Declarations read (Apply_Declaration), for tests to bound the work
+   --  a sheet takes; counted in a development build only.
+   Declarations_Read : Binding_Counter := 0;
+
    --  Selectors passed over, on the same terms. One of these costs the
    --  whole rule block behind it, where a dropped declaration costs
    --  just itself.

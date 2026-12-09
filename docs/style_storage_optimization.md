@@ -301,9 +301,15 @@ refuse a list naming one in a development build.
 An arena takes `Max_Arena_Values` of a type and `Max_Arena_Bytes` of
 heap in all, each entry charged its value and `Entry_Overhead`, the heap
 an entry takes besides (150 bytes, measured); past either a new value is
-refused and reads as none, counted ([limits](limits.md)). The global
-caps then bound the application's values, and a document's only when
-every arena number is taken.
+refused, counted ([limits](limits.md)). A document's declaration naming
+a refused value, in a sheet, a style attribute or an SVG presentation
+attribute, is dropped as an invalid one is, whatever the kind; a value
+made at layout (a gradient taking `currentcolor`) that is refused reads
+as its type's none. The global caps then bound the application's values,
+and a document's only when every arena number is taken. A feature query
+(`@supports`, `Adi.CSS_Parser.Accepts`) reads its declaration into a
+scratch arena emptied after each, so its answer depends on no
+document's budget; that arena holds one number for the process.
 
 Resolved styles are still global (`Adi.Resolved_Styles`). A document's
 style naming an arena's value is a new entry on every visit, since the

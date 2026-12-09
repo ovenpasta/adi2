@@ -152,6 +152,11 @@ private package Adi.Value_Arenas is
    --  after it. Releasing Global_Values does nothing.
    procedure Release (Arena : in out Value_Arena);
 
+   --  What Arena holds freed and its budget given back, the hooks told;
+   --  it stays open under its number. For a scratch arena whose ids no
+   --  one keeps.
+   procedure Empty (Arena : Value_Arena);
+
    function Is_Open (Arena : Value_Arena) return Boolean;
    function Live_Arenas return Natural with Inline;
 

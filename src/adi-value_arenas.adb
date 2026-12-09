@@ -67,6 +67,16 @@ package body Adi.Value_Arenas is
       Arena := Global_Values;
    end Release;
 
+   procedure Empty (Arena : Value_Arena) is
+   begin
+      if Arena in Arena_Number and then States (Arena).Open then
+         States (Arena) := (Open => True, others => 0);
+         for I in 1 .. N_Hooks loop
+            Hooks (I) (Arena);
+         end loop;
+      end if;
+   end Empty;
+
    function Is_Open (Arena : Value_Arena) return Boolean is
      (Arena in Arena_Number and then States (Arena).Open);
 

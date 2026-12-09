@@ -251,6 +251,9 @@ package Adi.Widget.Html_View is
      (H : Html_View_Handle; Styles : Part_Style_Array);
 
    --  Widget methods
+
+   --  Set_HTML and Clear drop the document whole: the view has no items
+   --  until its next layout.
    procedure Set_HTML
      (Self   : in out Html_View;
       Source : String);

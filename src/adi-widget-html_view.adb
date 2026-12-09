@@ -91,6 +91,53 @@ package body Adi.Widget.Html_View is
       Mark_Dirty (Self);
    end Drop_Document;
 
+   --  A new document set (Set_HTML, Clear): the old one dropped whole,
+   --  its images given up first, as a freed container need not release
+   --  what it holds. Hit testing reads what the pointer met in it until
+   --  the next layout, so that is kept: the link pressed and hovered,
+   --  and, for a document to be read (Reading, Set_HTML), the links laid
+   --  out; for Clear, which reads none, the element hovered and active,
+   --  which reading a document starts afresh (Parse_HTML). So are the
+   --  sizes texts were measured at, which name no style value and hold
+   --  for any document.
+   procedure Replace_Document (Self : in out Html_View; Reading : Boolean) is
+      Hovered_Href    : constant Unbounded_String := Self.Doc.Hovered_Href;
+      Pressed_Href    : constant Unbounded_String := Self.Doc.Pressed_Href;
+      Pressed_Is_Link : constant Boolean := Self.Doc.Pressed_Is_Link;
+      Hovered_Node    : constant Natural := Self.Doc.Hovered_Node;
+      Active_Node     : constant Natural := Self.Doc.Active_Node;
+      Links           : Link_Fragment_Vectors.Vector;
+      Measures        : Measure_Maps.Map;
+      --  On the heap: some 8 KiB.
+      type Faces_Access is access Measure_Face_Array;
+      procedure Free is new Ada.Unchecked_Deallocation (Measure_Face_Array, Faces_Access);
+      Faces           : Faces_Access := new Measure_Face_Array'(Self.Doc.Measure_Faces);
+      Face_Count      : constant Natural := Self.Doc.Measure_Face_Count;
+      Last_Face       : constant Natural := Self.Doc.Last_Measure_Face;
+      Fonts           : constant Adi.Font.Font_Generation := Self.Doc.Measure_Fonts;
+   begin
+      Drop_Image_Cache (Self);
+      if Reading then
+         Links.Move (Self.Doc.Links);
+      end if;
+      Measures.Move (Self.Doc.Measures);
+      Drop_Document (Self);
+      Self.Doc.Hovered_Href := Hovered_Href;
+      Self.Doc.Pressed_Href := Pressed_Href;
+      Self.Doc.Pressed_Is_Link := Pressed_Is_Link;
+      if not Reading then
+         Self.Doc.Hovered_Node := Hovered_Node;
+         Self.Doc.Active_Node := Active_Node;
+      end if;
+      Self.Doc.Links.Move (Links);
+      Self.Doc.Measures.Move (Measures);
+      Self.Doc.Measure_Faces := Faces.all;
+      Free (Faces);
+      Self.Doc.Measure_Face_Count := Face_Count;
+      Self.Doc.Last_Measure_Face := Last_Face;
+      Self.Doc.Measure_Fonts := Fonts;
+   end Replace_Document;
+
    --  Reports waiting to be emitted, each with its view: emitted from
    --  Adi.Dispatch, outside the view's work, so a handler may set a new
    --  document or destroy the view. Main thread, as widgets are.
@@ -1128,13 +1175,10 @@ package body Adi.Widget.Html_View is
       Self.Failure := (others => <>);
       Self.Failure_Doc_Failed := False;
       Self.Failure_Doc_Pending := False;
-      Self.Doc.Failure_Document := False;
       Self.Document_Set := Self.Document_Set + 1;
+      Replace_Document (Self, Reading => True);
       Self.Doc.Source := To_Unbounded_String (Source);
-      Drop_Image_Cache (Self);
-      Self.Doc.Inline_Style_Cache.Clear;
-      Adi.CSS_Styles.Rule_Pools.Clear (Self.Doc.Inline_Slots);
-      Set_Scroll_Offset_Y (Self, 0.0);
+      Announce_Scroll_Reset (Self);
       declare
          Started : constant Adi.Clock.Time := Adi.Clock.Now;
       begin
@@ -1144,10 +1188,6 @@ package body Adi.Widget.Html_View is
            Duration'Max (0.0, Since (Started) - Self.Stats.Style_Time);
          Self.Stats.Nodes := Natural (Self.Doc.Nodes.Length);
       end;
-      --  Invalidate measure cache so next layout pass re-measures the
-      --  document — the new source may be a different height.
-      Self.Doc.Cached_Content_W := 0.0;
-      Self.Doc.Cached_Content_H := 0.0;
       Mark_Dirty (Self);
    end Set_HTML;
 
@@ -1222,35 +1262,10 @@ package body Adi.Widget.Html_View is
       Self.Failure := (others => <>);
       Self.Failure_Doc_Failed := False;
       Self.Failure_Doc_Pending := False;
-      Self.Doc.Failure_Document := False;
       Self.Document_Set := Self.Document_Set + 1;
-      Self.Doc.Source := Null_Unbounded_String;
-      Self.Doc.Nodes.Clear;
-      Self.Doc.Cut_Reported := False;
-      Self.Doc.Pseudo_Nodes.Clear;
-      Self.Doc.Details.Clear;
-      Self.Doc.Pressed_Summary := 0;
-      Self.Doc.Mode := No_Quirks;
-      Self.Doc.Refresh := Adi.HTML_Refresh.No_Refresh;
-      Self.Doc.Body_Element := 0;
-      Self.Doc.Link_Color := Opt_Text_Color.Unset;
-      Self.Doc.Table_Hints.Clear;
-      Self.Doc.Directions.Clear;
-      Self.Doc.Bidi_Text := False;
-      Self.Doc.Bidi_Dir := False;
-      Self.Doc.Bidi_RTL_Seen := False;
-      Self.Doc.Links.Clear;
-      Drop_Image_Cache (Self);
-      Self.Doc.Inline_Style_Cache.Clear;
-      Adi.CSS_Styles.Rule_Pools.Clear (Self.Doc.Inline_Slots);
+      Replace_Document (Self, Reading => False);
       Load_Combined_CSS (Self, "");
-
-      --  Everything derived from the document goes with it: the cached
-      --  measurements would otherwise report the old size until another
-      --  layout ran, and the offset would scroll an empty view.
-      Self.Doc.Cached_Content_W := 0.0;
-      Self.Doc.Cached_Content_H := 0.0;
-      Set_Scroll_Offset_Y (Self, 0.0);
+      Announce_Scroll_Reset (Self);
 
       --  Styling belongs to whoever applied it, and stays.
       Mark_Dirty (Self);

@@ -56,7 +56,7 @@ Private to the library ([style storage](style_storage_optimization.md#value-aren
 |----------|-------|--------|---------|
 | `Max_Live_Arenas` | 1,023 | value arenas open at once: one per HTML document with content, and one feature queries share | `Open` answers `Global_Values`: the caller interns into the global stores |
 | `Max_Arena_Values` | 2²⁰ − 1 | values of one type an arena holds, the index a local id carries; `Max_Arena_Bytes` is reached first | as `Max_Arena_Bytes` |
-| `Max_Arena_Bytes` | 16 MiB | the heap an arena's entries take: each charged its value's bytes (a text twice, a dash list's lengths, a `calc()` expression's nodes and key) and `Entry_Overhead` (150 bytes, measured); the value vectors' spare capacity adds at most the values' own bytes again | a new value is refused, counted (`Refusals`): a document's declaration naming it is dropped as an invalid one is; one made at layout reads as its type's none |
+| `Max_Arena_Bytes` | 16 MiB | the heap an arena's entries take: each charged its value's bytes (a text twice, a dash list's lengths, a `calc()` expression's nodes and key) and `Entry_Overhead` (150 bytes, measured); the value vectors' spare capacity adds at most the values' own bytes again | a new value is refused, counted (`Refusals`; a document's in `Html_Statistics.Values_Refused` and MCP `html_stats`): a document's declaration naming it is dropped as an invalid one is; one made at layout reads as its type's none |
 
 A document's gradients, paints, dash arrays, grid lines and `calc()`
 expressions go to its arena, so the `Adi.CSS_Styles` caps on those stores

@@ -1273,12 +1273,16 @@ package body Adi.Widget.Html_View is
       return Ptr /= null and then Html_View (Ptr.all).Quirks_Detection;
    end Get_Quirks_Detection;
 
-   function Statistics (Self : Html_View) return Html_Statistics is (Self.Stats);
+   function Statistics (Self : Html_View) return Html_Statistics is
+     (if Self.Doc = null then Self.Stats
+      else (Self.Stats with delta
+              Value_Bytes    => Adi.Value_Arenas.Charged_Bytes (Self.Doc.Values),
+              Values_Refused => Adi.Value_Arenas.Refusals (Self.Doc.Values)));
 
    function Statistics (H : Html_View_Handle) return Html_Statistics is
       Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
    begin
-      return (if Ptr = null then (others => <>) else Html_View (Ptr.all).Stats);
+      return (if Ptr = null then (others => <>) else Statistics (Html_View (Ptr.all)));
    end Statistics;
 
    procedure Clear (Self : in out Html_View) is

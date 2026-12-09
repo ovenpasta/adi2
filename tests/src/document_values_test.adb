@@ -313,6 +313,9 @@ procedure Document_Values_Test is
       begin
          Assert (VA.Refused (A) > 0, "the document's arena refuses past its budget:"
                  & VA.Refused (A)'Image);
+         Assert (HV.Statistics (Filler).Values_Refused = VA.Refused (A)
+                 and then HV.Statistics (Filler).Value_Bytes = VA.Value_Bytes (A),
+                 "Statistics reports them and what the values are charged");
          Assert (Found and then G /= null and then G.Stops (1).Color = C (Red)
                  and then G.Stops (2).Color = C (Blue),
                  "a declaration naming a refused value is dropped: the element keeps "

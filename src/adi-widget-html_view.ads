@@ -322,6 +322,12 @@ package Adi.Widget.Html_View is
       Bidi_Blocks      : Natural := 0;
       Bidi_Unordered   : Natural := 0;
       Bidi_Undrawn     : Natural := 0;
+      --  The style values the document holds in stores of its own: the
+      --  bytes they are charged, at most 16 MiB (docs/limits.md), and the
+      --  refusals past that, each dropping the declaration that named
+      --  the value: a value asked for again is counted again.
+      Value_Bytes    : Natural := 0;
+      Values_Refused : Natural := 0;
    end record;
 
    function Statistics (Self : Html_View) return Html_Statistics;

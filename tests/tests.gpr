@@ -128,7 +128,8 @@ project Tests is
       "html_view_failure_test",
       "tree_walk_test",
       "window_lifetime_test",
-      "value_store_growth_test");
+      "value_store_growth_test",
+      "value_arena_test");
    Kind : Test_Kind := external ("TEST_KIND", "styles");
    Platform_Name := external ("ADI_PLATFORM", "linux");
 

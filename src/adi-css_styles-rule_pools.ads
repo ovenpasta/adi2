@@ -23,13 +23,17 @@ package Adi.CSS_Styles.Rule_Pools is
    --  What names no slot, in any pool.
    Empty_Span : constant Rule_Span := (First => 1, Count => 0);
 
+   --  A pool is bound by the first set added while the write scope names
+   --  an arena (Adi.Value_Arenas), until Clear; resolving its sets
+   --  interns there, and a development build refuses a set naming
+   --  another arena's value. Sets added outside a scope bind nothing.
    procedure Add (Pool : in out Rule_Pool; L : Rule_Slots; Span : out Rule_Span);
 
-   --  Every set dropped; the block is kept for the next.
+   --  Every set dropped, and the binding; the block is kept for the next.
    procedure Clear (Pool : in out Rule_Pool);
 
    --  Into takes From's sets, their spans as they were, and its own go;
-   --  From is left empty.
+   --  From is left empty. Into takes From's binding too.
    procedure Move (From : in out Rule_Pool; Into : in out Rule_Pool);
 
    --  The slots the sets hold together, and the bytes the block holds
@@ -64,8 +68,10 @@ private
    type Slot_List_Access is access Slot_List;
 
    type Rule_Pool is new Ada.Finalization.Limited_Controlled with record
-      Data : Slot_List_Access := null;
-      Last : Natural := 0;
+      Data  : Slot_List_Access := null;
+      Last  : Natural := 0;
+      --  The arena the pool is bound to; Scope_Values until its first set.
+      Bound : Value_Arena := Scope_Values;
    end record;
 
    overriding procedure Finalize (Pool : in out Rule_Pool);

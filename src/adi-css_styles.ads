@@ -6,6 +6,7 @@ pragma Ada_2022;
 with Ada.Containers;
 with Adi.Core;
 with Adi.Image;
+private with Adi.Value_Arenas;
 
 package Adi.CSS_Styles is
 
@@ -3007,6 +3008,40 @@ private
 
    No_Value_Ref : constant Value_Ref := 0;
 
+   --  Value arenas (Adi.Value_Arenas): a second set of the stores this
+   --  package holds, per arena, freed whole. A reference or id says
+   --  which set holds its value, so a reader is told nothing.
+   package Arenas renames Adi.Value_Arenas;
+   use type Arenas.Value_Arena;
+   subtype Value_Arena is Arenas.Value_Arena;
+   subtype Arena_Number is Arenas.Arena_Number;
+   Global_Values : constant Value_Arena := Arenas.Global_Values;
+   Scope_Values  : constant Value_Arena := Arenas.Scope_Values;
+
+   --  Whether R names an entry in an arena.
+   function Is_Local (R : Value_Ref) return Boolean is
+     ((R and 16#C000_0000#) = 16#C000_0000#);
+
+   --  The arena a value lives in, Global_Values for one of the global
+   --  stores or one held in the reference.
+   function Ref_Arena (R : Value_Ref) return Value_Arena is
+     (if Is_Local (R) then Arenas.Arena_Of_Id (Natural (R and 16#7FFF_FFFF#))
+      else Global_Values);
+   function Gradient_Arena (G : Linear_Gradient_Ref) return Value_Arena;
+
+   --  A calc() length in an arena's table (Arenas.Calc_Amount), and the
+   --  local id a length names, zero for any other.
+   function Local_Calc_Length (Id : Natural) return Length_Value is
+     ((Amount => Arenas.Calc_Amount (Id), Unit => Calc))
+   with Pre => Arenas.Is_Local_Id (Id);
+   function Local_Calc_Id (L : Length_Value) return Natural is
+     (if L.Unit = Calc then Arenas.Calc_Id (L.Amount) else 0);
+
+   --  The entries an arena's stores hold: value-store entries, texts,
+   --  gradients and dash lists; not calc() nodes, which Adi.CSS_Calc
+   --  keeps and the budget charges. Instrumentation a test reads.
+   function Arena_Value_Count (A : Value_Arena) return Natural;
+
    Empty_Rules : constant Rules_Handle := 0;
 
    --  A slot says "set" by existing, so clearing -- named, and holding
@@ -3037,6 +3072,16 @@ private
    end record;
 
    Empty_Rule_Slots : constant Rule_Slots := (others => <>);
+
+   --  The arena a slot's value lives in, by the property that reads it:
+   --  a stored reference, or an immediate carrying a text, paint or
+   --  dash-array id. Global_Values when it names none.
+   function Slot_Arena (E : Prop_Slot) return Value_Arena;
+
+   --  Whether Slots name a value in an arena other than Allowed, which
+   --  a list going into a store of Allowed's may not.
+   function Names_Other_Arena
+     (Slots : Slot_List; Allowed : Value_Arena) return Boolean;
 
    --  Slot lists stored elsewhere, read in place by Adi.CSS_Styles.Rule_Pools.
    function Resolve_List (Slots : Slot_List) return Resolved_Style;

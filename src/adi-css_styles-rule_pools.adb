@@ -4,6 +4,7 @@
 pragma Ada_2022;
 
 with Ada.Unchecked_Deallocation;
+with Adi.Build_Profile;
 
 package body Adi.CSS_Styles.Rule_Pools is
 
@@ -17,6 +18,19 @@ package body Adi.CSS_Styles.Rule_Pools is
       if L.Count = 0 then
          Span := Empty_Span;
          return;
+      end if;
+      --  Bound by the first set added in an arena's scope; a set added
+      --  outside one binds nothing, so a pool a document fills reaches
+      --  its arena however its first set came.
+      if Pool.Bound = Scope_Values and then Arenas.Target /= Global_Values then
+         Pool.Bound := Arenas.Target;
+      end if;
+      if Adi.Build_Profile.Is_Development
+        and then Names_Other_Arena
+                   (L.Items (1 .. L.Count),
+                    (if Pool.Bound = Scope_Values then Arenas.Target else Pool.Bound))
+      then
+         raise Program_Error with "Rule_Pools.Add: a set naming another arena's value";
       end if;
       if Pool.Data = null or else Pool.Last + L.Count > Pool.Data'Length then
          declare
@@ -41,6 +55,7 @@ package body Adi.CSS_Styles.Rule_Pools is
    procedure Clear (Pool : in out Rule_Pool) is
    begin
       Pool.Last := 0;
+      Pool.Bound := Scope_Values;
    end Clear;
 
    procedure Move (From : in out Rule_Pool; Into : in out Rule_Pool) is
@@ -48,6 +63,7 @@ package body Adi.CSS_Styles.Rule_Pools is
       Free (Into.Data);
       Into.Data := From.Data;
       Into.Last := From.Last;
+      Into.Bound := From.Bound;
       From.Data := null;
       From.Last := 0;
    end Move;
@@ -68,9 +84,28 @@ package body Adi.CSS_Styles.Rule_Pools is
       end return;
    end Slots_Of;
 
+   --  What resolving interns goes to the pool's arena.
    function Resolve (Pool : Rule_Pool; Span : Rule_Span) return Resolved_Style is
-     (if Span.Count = 0 then Resolve (Empty_Rule_Slots)
-      else Resolve_List (Pool.Data (Span.First .. Span.First + Span.Count - 1)));
+      Saved : Value_Arena;
+   begin
+      if Span.Count = 0 then
+         return Resolve (Empty_Rule_Slots);
+      elsif Pool.Bound = Scope_Values or else Pool.Bound = Arenas.Target then
+         return Resolve_List (Pool.Data (Span.First .. Span.First + Span.Count - 1));
+      end if;
+      Arenas.Enter (Pool.Bound, Saved);
+      begin
+         return R : constant Resolved_Style :=
+           Resolve_List (Pool.Data (Span.First .. Span.First + Span.Count - 1))
+         do
+            Arenas.Leave (Saved);
+         end return;
+      exception
+         when others =>
+            Arenas.Leave (Saved);
+            raise;
+      end;
+   end Resolve;
 
    function Set_Properties (Pool : Rule_Pool; Span : Rule_Span) return CSS_Property_Set is
      (if Span.Count = 0 then [others => False]

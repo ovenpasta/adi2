@@ -8,6 +8,7 @@ with Ada.Containers.Hashed_Maps;
 with Ada.Containers.Indefinite_Hashed_Maps;
 with Ada.Containers.Vectors;
 with Ada.Strings.Hash;
+with Ada.Unchecked_Deallocation;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Adi.Build_Profile;
 with Adi.Intern_Trace;
@@ -78,7 +79,8 @@ package body Adi.CSS_Styles is
       Length : Natural  := 0;
    end record;
 
-   package Span_Vectors is new Ada.Containers.Vectors (Positive, Text_Span);
+   package Span_Vectors is new Ada.Containers.Vectors
+     (Positive, Text_Span);
 
    package Text_Index_Maps is new Ada.Containers.Indefinite_Hashed_Maps
      (Key_Type        => String,
@@ -86,92 +88,70 @@ package body Adi.CSS_Styles is
       Hash            => Ada.Strings.Hash,
       Equivalent_Keys => "=");
 
-   Text_Chars : Unbounded_String;
-   Text_Spans : Span_Vectors.Vector;
-   Text_Index : Text_Index_Maps.Map;
+   --  The index a text store answers with: the id itself in the global
+   --  store, the index part of a local id in an arena's.
+   type Text_Store is limited record
+      Chars : Unbounded_String;
+      Spans : Span_Vectors.Vector;
+      Index : Text_Index_Maps.Map;
+   end record;
 
    --  What the trace is told of a text, held or refused.
-   procedure Trace_Text (Text : String; Id : CSS_Text_Id) with Inline is
+   procedure Trace_Text (Text : String; Id : Natural) with Inline is
    begin
       if Adi.Build_Profile.Is_Development
         and then Adi.Intern_Trace.Current /= null
       then
-         Trace ("text", Ada.Strings.Hash (Text), Natural (Id));
+         Trace ("text", Ada.Strings.Hash (Text), Id);
       end if;
    end Trace_Text;
 
-   --  One entry per distinct text, never released: the store grows
-   --  with the vocabulary an application names, not with how often it
-   --  names it.
-   function Intern_Text (Text : String) return CSS_Text_Id is
+   --  Text's index in S, zero when it is not held.
+   function Find_Text (S : Text_Store; Text : String) return Natural is
       use Text_Index_Maps;
+      C : constant Cursor := S.Index.Find (Text);
    begin
-      if Text'Length = 0 then
-         return No_CSS_Text;
-      end if;
+      return (if Has_Element (C) then Natural (Element (C)) else 0);
+   end Find_Text;
 
-      if Text'Length > Max_CSS_Text_Length then
-         Adi.Log.Warning
-           ("CSS text of" & Natural'Image (Text'Length)
-            & " characters exceeds the" & Natural'Image (Max_CSS_Text_Length)
-            & " a style value carries, and is dropped: "
-            & Text (Text'First .. Text'First + 39) & "...");
-         Trace_Text (Text, No_CSS_Text);
-         return No_CSS_Text;
-      end if;
-
-      declare
-         C : constant Cursor := Text_Index.Find (Text);
-      begin
-         if Has_Element (C) then
-            declare
-               Held : constant CSS_Text_Id := Element (C);
-            begin
-               Trace_Text (Text, Held);
-               return Held;
-            end;
-         end if;
-      end;
-
-      Append (Text_Chars, Text);
-      Text_Spans.Append
-        (Text_Span'(First  => Length (Text_Chars) - Text'Length + 1,
+   --  Text added to S, which does not hold it: its index.
+   function Add_Text (S : in out Text_Store; Text : String) return Positive is
+   begin
+      Append (S.Chars, Text);
+      S.Spans.Append
+        (Text_Span'(First  => Length (S.Chars) - Text'Length + 1,
                     Length => Text'Length));
+      S.Index.Insert (Text, CSS_Text_Id (S.Spans.Last_Index));
+      return S.Spans.Last_Index;
+   end Add_Text;
 
-      declare
-         Id : constant CSS_Text_Id := CSS_Text_Id (Text_Spans.Last_Index);
-      begin
-         Text_Index.Insert (Text, Id);
-         Trace_Text (Text, Id);
-         return Id;
-      end;
-   end Intern_Text;
+   function Text_Count (S : Text_Store) return Natural is (S.Spans.Last_Index);
 
-   function Interned_Texts return Natural is (Text_Spans.Last_Index);
+   --  What one text of Length characters costs an arena: the characters,
+   --  once in the blob and once as the index's key, and the heap an entry
+   --  takes besides (Arenas.Entry_Overhead).
+   function Text_Cost (Length : Natural) return Natural is
+     (2 * Length + Arenas.Entry_Overhead);
 
-   --  The characters, once in the blob and once as the index's key, plus
-   --  a span and an id per string. Container and allocator overhead is
-   --  not in it.
-   function Interned_Text_Bytes return Natural is
-     (2 * Length (Text_Chars)
-      + Text_Spans.Last_Index
+   function Text_Bytes (S : Text_Store) return Natural is
+     (2 * Length (S.Chars)
+      + S.Spans.Last_Index
         * (Text_Span'Max_Size_In_Storage_Elements
            + CSS_Text_Id'Max_Size_In_Storage_Elements));
 
-   function Text_Of (Id : CSS_Text_Id) return String is
+   --  The text at Index in S; "" past what S holds.
+   function Text_At (S : Text_Store; Index : Natural) return String is
    begin
-      if Id = No_CSS_Text
-        or else Natural (Id) > Text_Spans.Last_Index
-      then
+      if Index = 0 or else Index > S.Spans.Last_Index then
          return "";
       end if;
 
       declare
-         Span : constant Text_Span := Text_Spans.Element (Positive (Id));
+         Span : constant Text_Span := S.Spans.Element (Index);
       begin
-         return Slice (Text_Chars, Span.First, Span.First + Span.Length - 1);
+         return Slice (S.Chars, Span.First, Span.First + Span.Length - 1);
       end;
-   end Text_Of;
+   end Text_At;
 
    -------------------------------------------------
    -- Values built over interned text
@@ -312,8 +292,11 @@ package body Adi.CSS_Styles is
       Equivalent_Keys => Ada.Containers."=",
       "="             => Gradient_Index_Vectors."=");
 
-   Gradient_Store          : Gradient_Vectors.Vector;
-   Gradient_Index          : Gradient_Index_Maps.Map;
+   type Gradient_Store is limited record
+      Refs  : Gradient_Vectors.Vector;
+      Index : Gradient_Index_Maps.Map;
+   end record;
+
    Gradients_Full_Reported : Boolean := False;
 
    --  The stop array is a fixed sixteen slots of which Stop_Count are
@@ -352,95 +335,68 @@ package body Adi.CSS_Styles is
       return Result;
    end Gradient_Digest;
 
-   --  The held pointer equal to V; null when V is new and the store is
-   --  full.
-   function Shared_Gradient (V : Linear_Gradient_Value)
-     return Linear_Gradient_Ref
+   --  The index of the pointer S holds equal to V, digesting to Key; zero
+   --  when S holds none.
+   function Find_Gradient
+     (S : Gradient_Store; V : Linear_Gradient_Value; Key : Ada.Containers.Hash_Type)
+      return Natural
    is
       use Gradient_Index_Maps;
-      Key    : constant Ada.Containers.Hash_Type :=
-        Gradient_Digest (Value_Hash.Seed, V);
-      Bucket : constant Cursor := Gradient_Index.Find (Key);
+      Bucket : constant Cursor := S.Index.Find (Key);
    begin
       if Has_Element (Bucket) then
          for I of Element (Bucket) loop
-            if Same_Gradient (Gradient_Store (I).all, V) then
-               declare
-                  Held : constant Linear_Gradient_Ref := Gradient_Store (I);
-               begin
-                  Trace ("gradients", Key, I);
-                  return Held;
-               end;
+            if Same_Gradient (S.Refs (I).all, V) then
+               return I;
             end if;
          end loop;
       end if;
+      return 0;
+   end Find_Gradient;
 
-      if Natural (Gradient_Store.Length) >= Max_Gradients then
-         if Adi.Build_Profile.Is_Development and then not Gradients_Full_Reported then
-            Gradients_Full_Reported := True;
-            Adi.Log.Warning
-              ("CSS gradient store holds" & Natural'Image (Max_Gradients)
-               & " gradients; a new one is dropped and reads as none");
-         end if;
-         Trace ("gradients", Key, 0);
-         return null;
-      end if;
-
-      Gradient_Store.Append (new Linear_Gradient_Value'(V));
+   --  V, which S does not hold, allocated and added: its index.
+   function Add_Gradient
+     (S : in out Gradient_Store; V : Linear_Gradient_Value;
+      Key : Ada.Containers.Hash_Type) return Positive
+   is
+      use Gradient_Index_Maps;
+      Bucket : constant Cursor := S.Index.Find (Key);
+   begin
+      S.Refs.Append (new Linear_Gradient_Value'(V));
       if Has_Element (Bucket) then
-         Gradient_Index.Reference (Bucket).Append (Gradient_Store.Last_Index);
+         S.Index.Reference (Bucket).Append (S.Refs.Last_Index);
       else
          declare
             Fresh : Gradient_Index_Vectors.Vector;
          begin
-            Fresh.Append (Gradient_Store.Last_Index);
-            Gradient_Index.Insert (Key, Fresh);
+            Fresh.Append (S.Refs.Last_Index);
+            S.Index.Insert (Key, Fresh);
          end;
       end if;
-      declare
-         Fresh : constant Linear_Gradient_Ref := Gradient_Store.Last_Element;
-      begin
-         Trace ("gradients", Key, Gradient_Store.Last_Index);
-         return Fresh;
-      end;
-   end Shared_Gradient;
-
-   function Interned_Gradients return Natural is
-     (Natural (Gradient_Store.Length));
+      return S.Refs.Last_Index;
+   end Add_Gradient;
 
    --  The values, the pointer vector's capacity and the index's buckets,
    --  nodes and index vectors. Allocator headers are not in it.
-   function Interned_Gradient_Bytes return Natural is
+   function Gradient_Bytes (S : Gradient_Store) return Natural is
       Link  : constant Natural := Standard'Address_Size / 8;
       Bytes : Natural :=
-        Natural (Gradient_Store.Length)
+        Natural (S.Refs.Length)
           * Linear_Gradient_Value'Max_Size_In_Storage_Elements
-        + Natural (Gradient_Store.Capacity) * Link
-        + Natural (Gradient_Index.Capacity) * Link;
+        + Natural (S.Refs.Capacity) * Link
+        + Natural (S.Index.Capacity) * Link;
    begin
-      for Ids of Gradient_Index loop
+      for Ids of S.Index loop
          Bytes := Bytes
            + Ada.Containers.Hash_Type'Max_Size_In_Storage_Elements
            + Gradient_Index_Vectors.Vector'Max_Size_In_Storage_Elements + Link
            + Natural (Ids.Capacity) * Positive'Max_Size_In_Storage_Elements;
       end loop;
       return Bytes;
-   end Interned_Gradient_Bytes;
+   end Gradient_Bytes;
 
-   function Linear_Gradient
-     (Angle : Float; Stops : Gradient_Stop_Array; Count : Natural)
-      return Background_Image_Value
-   is
-      Shared : constant Linear_Gradient_Ref :=
-        Shared_Gradient ((Angle      => Angle,
-                          Stop_Count => Count,
-                          Stops      => Stops));
-   begin
-      if Shared = null then
-         return No_Background_Image;
-      end if;
-      return (Kind => Linear_Gradient_Image, Gradient => Shared);
-   end Linear_Gradient;
+   Gradient_Cost : constant Natural :=
+     Linear_Gradient_Value'Max_Size_In_Storage_Elements + Arenas.Entry_Overhead;
 
    -------------------------------------------------
    -- Get_Border_Radius_Px
@@ -1591,8 +1547,20 @@ package body Adi.CSS_Styles is
 
    package body Value_Hash is
 
+      --  A calc() length in an arena digests its id: Num would fold the
+      --  ids' Floats into a handful of keys. Out of line, so a length in
+      --  another unit pays one comparison.
+      function Add_Calc (H : Digest; L : Length_Value) return Digest
+      with No_Inline;
+
+      function Add_Calc (H : Digest; L : Length_Value) return Digest is
+        (Mix (Mix (H, (if L.Amount < 0.0 then Digest (Local_Calc_Id (L))
+                       else Num (L.Amount))),
+              CSS_Unit'Pos (L.Unit)));
+
       function Add (H : Digest; L : Length_Value) return Digest is
-        (Mix (Mix (H, Num (L.Amount)), CSS_Unit'Pos (L.Unit)));
+        (if L.Unit = Calc then Add_Calc (H, L)
+         else Mix (Mix (H, Num (L.Amount)), CSS_Unit'Pos (L.Unit)));
 
       function Add (H : Digest; C : Color_Value) return Digest is
         (case C.Kind is
@@ -1799,30 +1767,44 @@ package body Adi.CSS_Styles is
    --  One store per value type wide enough to want one. Interning is by
    --  value, so RGBA (0, 0, 0, 0.25) named in six rules is one entry,
    --  and a store never releases: the vocabulary a program names is
-   --  what bounds it.
+   --  what bounds it. A Store is one type's entries; the global stores
+   --  are one set of them, each value arena another (Store_Set).
    generic
       Name : Stats.Value_Store_Name;
       type Value_Type is private;
       with function Digest (H : Value_Hash.Digest; V : Value_Type)
         return Value_Hash.Digest;
+      --  What a reference into a released arena reads as.
+      None : Value_Type;
+      --  Instantiated outside: an instance inside the generic's spec
+      --  would size its element on the stack dynamically.
+      with package Value_Vectors is new Ada.Containers.Vectors
+        (Index_Type => Positive, Element_Type => Value_Type, others => <>);
    package Value_Store is
-      function Intern (V : Value_Type) return Positive;
+      type Store is limited private;
+      --  V's index in S, added when S does not hold it. Arena is the
+      --  set S is in, which the trace names an entry by.
+      function Intern
+        (S : in out Store; V : Value_Type; Arena : Value_Arena) return Positive;
       --  The index V is held at, zero if it is not.
-      function Find (V : Value_Type) return Natural;
+      function Find (S : Store; V : Value_Type) return Natural;
       --  Tells the trace of an intern answered without Intern: V found
       --  held at Index, or refused, Index zero.
       procedure Trace (V : Value_Type; Index : Natural);
-      function Get (I : Positive) return Value_Type;
-      function Count return Natural;
-      function Bytes return Natural;
-      function Shape return Store_Shape;
-   end Value_Store;
-
-   package body Value_Store is
-
-      package Value_Vectors is new Ada.Containers.Vectors
-        (Positive, Value_Type);
-      package Index_Vectors is new Ada.Containers.Vectors (Positive, Positive);
+      function Get (S : Store; I : Positive) return Value_Type;
+      --  The value at I: past what S holds, None for a local reference
+      --  (Local) and Constraint_Error for a global one, as Get raises.
+      function Get_At (S : Store; I : Natural; Local : Boolean) return Value_Type;
+      function Count (S : Store) return Natural;
+      function Bytes (S : Store) return Natural;
+      function Shape (S : Store) return Store_Shape;
+      --  What an entry costs an arena: the value and the heap it takes
+      --  besides (Arenas.Entry_Overhead).
+      function Entry_Cost return Natural is
+        (Value_Type'Max_Size_In_Storage_Elements + Arenas.Entry_Overhead);
+   private
+      package Index_Vectors is new Ada.Containers.Vectors
+     (Positive, Positive);
 
       function Same_Hash (H : Ada.Containers.Hash_Type)
         return Ada.Containers.Hash_Type is (H);
@@ -1836,31 +1818,42 @@ package body Adi.CSS_Styles is
          Equivalent_Keys => Ada.Containers."=",
          "="             => Index_Vectors."=");
 
-      Store    : Value_Vectors.Vector;
-      By_Digest : Index_Maps.Map;
+      type Store is limited record
+         Values    : Value_Vectors.Vector;
+         By_Digest : Index_Maps.Map;
+      end record;
+   end Value_Store;
 
-      function Count return Natural is (Natural (Store.Length));
+   package body Value_Store is
 
-      function Bytes return Natural is
-        (Count * Value_Type'Max_Size_In_Storage_Elements);
+      function Count (S : Store) return Natural is (Natural (S.Values.Length));
 
-      function Shape return Store_Shape is
+      function Bytes (S : Store) return Natural is
+        (Count (S) * Value_Type'Max_Size_In_Storage_Elements);
+
+      function Shape (S : Store) return Store_Shape is
         ((Value_Size => Value_Type'Max_Size_In_Storage_Elements,
           Index_Size => Index_Vectors.Vector'Max_Size_In_Storage_Elements,
-          Capacity   => Store.Capacity,
-          Buckets    => By_Digest.Length,
-          Slots      => By_Digest.Capacity,
-          Count      => Store.Length));
+          Capacity   => S.Values.Capacity,
+          Buckets    => S.By_Digest.Length,
+          Slots      => S.By_Digest.Capacity,
+          Count      => S.Values.Length));
 
-      function Get (I : Positive) return Value_Type is (Store.Element (I));
+      function Get (S : Store; I : Positive) return Value_Type is
+        (S.Values.Element (I));
 
-      function Find (V : Value_Type) return Natural is
+      function Get_At (S : Store; I : Natural; Local : Boolean) return Value_Type is
+        (if I in 1 .. S.Values.Last_Index then S.Values.Element (I)
+         elsif Local then None
+         else raise Constraint_Error with "a reference past its store");
+
+      function Find (S : Store; V : Value_Type) return Natural is
          Bucket : constant Index_Maps.Cursor :=
-           By_Digest.Find (Digest (Value_Hash.Seed, V));
+           S.By_Digest.Find (Digest (Value_Hash.Seed, V));
       begin
          if Index_Maps.Has_Element (Bucket) then
             for I of Index_Maps.Element (Bucket) loop
-               if Store.Element (I) = V then
+               if S.Values.Element (I) = V then
                   return I;
                end if;
             end loop;
@@ -1887,36 +1880,41 @@ package body Adi.CSS_Styles is
          end if;
       end Trace;
 
-      function Intern (V : Value_Type) return Positive is
+      function Intern
+        (S : in out Store; V : Value_Type; Arena : Value_Arena) return Positive
+      is
          Key    : constant Ada.Containers.Hash_Type :=
            Digest (Value_Hash.Seed, V);
-         Bucket : constant Index_Maps.Cursor := By_Digest.Find (Key);
+         Bucket : constant Index_Maps.Cursor := S.By_Digest.Find (Key);
+
+         function Named (I : Positive) return Natural is
+           (if Arena in Arena_Number then Arenas.Local_Id (Arena, I) else I);
       begin
          if Index_Maps.Has_Element (Bucket) then
             for I of Index_Maps.Element (Bucket) loop
-               if Store.Element (I) = V then
-                  Report (Key, I);
+               if S.Values.Element (I) = V then
+                  Report (Key, Named (I));
                   return I;
                end if;
             end loop;
          end if;
 
-         Store.Append (V);
+         S.Values.Append (V);
 
          declare
-            Fresh_Index : constant Positive := Positive (Store.Length);
+            Fresh_Index : constant Positive := Positive (S.Values.Length);
          begin
             if Index_Maps.Has_Element (Bucket) then
-               By_Digest.Reference (Bucket).Append (Fresh_Index);
+               S.By_Digest.Reference (Bucket).Append (Fresh_Index);
             else
                declare
                   Fresh : Index_Vectors.Vector;
                begin
                   Fresh.Append (Fresh_Index);
-                  By_Digest.Insert (Key, Fresh);
+                  S.By_Digest.Insert (Key, Fresh);
                end;
             end if;
-            Report (Key, Fresh_Index);
+            Report (Key, Named (Fresh_Index));
             return Fresh_Index;
          end;
       end Intern;
@@ -1926,54 +1924,111 @@ package body Adi.CSS_Styles is
    function Float_Digest (H : Value_Hash.Digest; V : Float)
      return Value_Hash.Digest is (Value_Hash.Mix (H, Value_Hash.Num (V)));
 
-   package Color_Values is
-     new Value_Store (Color_Store, Color_Value, Value_Hash.Add);
-   package Length_Values is
-     new Value_Store (Length_Store, Length_Value, Value_Hash.Add);
-   package Size_Values is
-     new Value_Store (Size_Store, Size_Value, Value_Hash.Add);
-   package Box_Values is
-     new Value_Store (Box_Store, CSS_Box_Value, Value_Hash.Add);
-   package Border_Width_Values is
-     new Value_Store (Border_Width_Store, Border_Width_Value, Value_Hash.Add);
-   package Border_Color_Values is
-     new Value_Store (Border_Color_Store, Border_Color_Value, Value_Hash.Add);
-   package Border_Style_Values is
-     new Value_Store (Border_Style_Store, Border_Style_Value, Value_Hash.Add);
-   package Border_Radius_Values is
-     new Value_Store
-       (Border_Radius_Store, Border_Radius_Value, Value_Hash.Add);
-   package Gap_Values is new Value_Store (Gap_Store, Gap_Value, Value_Hash.Add);
-   package Shadow_Values is
-     new Value_Store (Shadow_Store, Box_Shadow_Value, Value_Hash.Add);
-   package Transition_Values is
-     new Value_Store (Transition_Store, Transition_Spec, Value_Hash.Add);
-   package Float_Kinds is new Value_Store (Float_Store, Float, Float_Digest);
+   package Color_Vectors is new Ada.Containers.Vectors
+     (Positive, Color_Value);
+   package Color_Values is new Value_Store
+     (Color_Store, Color_Value, Value_Hash.Add,
+      C (Transparent), Color_Vectors);
+   package Length_Vectors is new Ada.Containers.Vectors
+     (Positive, Length_Value);
+   package Length_Values is new Value_Store
+     (Length_Store, Length_Value, Value_Hash.Add, Zero_Length, Length_Vectors);
+   package Size_Vectors is new Ada.Containers.Vectors
+     (Positive, Size_Value);
+   package Size_Values is new Value_Store
+     (Size_Store, Size_Value, Value_Hash.Add, Default_Size, Size_Vectors);
+   package Box_Vectors is new Ada.Containers.Vectors
+     (Positive, CSS_Box_Value);
+   package Box_Values is new Value_Store
+     (Box_Store, CSS_Box_Value, Value_Hash.Add, Default_CSS_Box, Box_Vectors);
+   package Border_Width_Vectors is new Ada.Containers.Vectors
+     (Positive, Border_Width_Value);
+   package Border_Width_Values is new Value_Store
+     (Border_Width_Store, Border_Width_Value, Value_Hash.Add,
+      Default_Border_Width, Border_Width_Vectors);
+   package Border_Color_Vectors is new Ada.Containers.Vectors
+     (Positive, Border_Color_Value);
+   package Border_Color_Values is new Value_Store
+     (Border_Color_Store, Border_Color_Value, Value_Hash.Add,
+      Default_Border_Color_Val, Border_Color_Vectors);
+   package Border_Style_Vectors is new Ada.Containers.Vectors
+     (Positive, Border_Style_Value);
+   package Border_Style_Values is new Value_Store
+     (Border_Style_Store, Border_Style_Value, Value_Hash.Add,
+      Default_Border_Style, Border_Style_Vectors);
+   package Border_Radius_Vectors is new Ada.Containers.Vectors
+     (Positive, Border_Radius_Value);
+   package Border_Radius_Values is new Value_Store
+     (Border_Radius_Store, Border_Radius_Value, Value_Hash.Add,
+      Default_Radius, Border_Radius_Vectors);
+   package Gap_Vectors is new Ada.Containers.Vectors
+     (Positive, Gap_Value);
+   package Gap_Values is new Value_Store
+     (Gap_Store, Gap_Value, Value_Hash.Add, Default_Gap, Gap_Vectors);
+   package Shadow_Vectors is new Ada.Containers.Vectors
+     (Positive, Box_Shadow_Value);
+   package Shadow_Values is new Value_Store
+     (Shadow_Store, Box_Shadow_Value, Value_Hash.Add,
+      No_Shadow, Shadow_Vectors);
+   package Transition_Vectors is new Ada.Containers.Vectors
+     (Positive, Transition_Spec);
+   package Transition_Values is new Value_Store
+     (Transition_Store, Transition_Spec, Value_Hash.Add,
+      Default_Transition, Transition_Vectors);
+   package Float_Vectors is new Ada.Containers.Vectors
+     (Positive, Float);
+   package Float_Kinds is new Value_Store
+     (Float_Store, Float, Float_Digest, 0.0, Float_Vectors);
 
-   package Inset_Values is
-     new Value_Store (Inset_Store, Inset_Value, Value_Hash.Add);
-   package Line_Height_Values is
-     new Value_Store (Line_Height_Store, Line_Height_Value, Value_Hash.Add);
-   package Flex_Basis_Values is
-     new Value_Store (Flex_Basis_Store, Flex_Basis_Value, Value_Hash.Add);
-   package Object_Position_Values is
-     new Value_Store
-       (Object_Position_Store, Object_Position_Value, Value_Hash.Add);
-   package Bg_Image_Values is
-     new Value_Store
-       (Background_Image_Store, Background_Image_Value, Value_Hash.Add);
-   package Font_Family_Values is
-     new Value_Store (Font_Family_Store, Font_Family_Value, Value_Hash.Add);
-   package List_Type_Values is
-     new Value_Store
-       (List_Style_Type_Store, List_Style_Type_Value, Value_Hash.Add);
-   package List_Image_Values is
-     new Value_Store
-       (List_Style_Image_Store, List_Style_Image_Value, Value_Hash.Add);
-   package Content_Values is
-     new Value_Store (Content_Store, Content_Value, Value_Hash.Add);
-   package Mask_Size_Values is
-     new Value_Store (Mask_Size_Store, Mask_Size_Value, Value_Hash.Add);
+   package Inset_Vectors is new Ada.Containers.Vectors
+     (Positive, Inset_Value);
+   package Inset_Values is new Value_Store
+     (Inset_Store, Inset_Value, Value_Hash.Add, Default_Inset, Inset_Vectors);
+   package Line_Height_Vectors is new Ada.Containers.Vectors
+     (Positive, Line_Height_Value);
+   package Line_Height_Values is new Value_Store
+     (Line_Height_Store, Line_Height_Value, Value_Hash.Add,
+      Default_Line_Height, Line_Height_Vectors);
+   package Flex_Basis_Vectors is new Ada.Containers.Vectors
+     (Positive, Flex_Basis_Value);
+   package Flex_Basis_Values is new Value_Store
+     (Flex_Basis_Store, Flex_Basis_Value, Value_Hash.Add,
+      Default_Flex_Basis, Flex_Basis_Vectors);
+   package Object_Position_Vectors is new Ada.Containers.Vectors
+     (Positive, Object_Position_Value);
+   package Object_Position_Values is new Value_Store
+     (Object_Position_Store, Object_Position_Value, Value_Hash.Add,
+      Default_Object_Position, Object_Position_Vectors);
+   package Bg_Image_Vectors is new Ada.Containers.Vectors
+     (Positive, Background_Image_Value);
+   package Bg_Image_Values is new Value_Store
+     (Background_Image_Store, Background_Image_Value, Value_Hash.Add,
+      Default_Background_Image, Bg_Image_Vectors);
+   package Font_Family_Vectors is new Ada.Containers.Vectors
+     (Positive, Font_Family_Value);
+   package Font_Family_Values is new Value_Store
+     (Font_Family_Store, Font_Family_Value, Value_Hash.Add,
+      Default_Font_Family, Font_Family_Vectors);
+   package List_Type_Vectors is new Ada.Containers.Vectors
+     (Positive, List_Style_Type_Value);
+   package List_Type_Values is new Value_Store
+     (List_Style_Type_Store, List_Style_Type_Value, Value_Hash.Add,
+      Default_List_Style_Type, List_Type_Vectors);
+   package List_Image_Vectors is new Ada.Containers.Vectors
+     (Positive, List_Style_Image_Value);
+   package List_Image_Values is new Value_Store
+     (List_Style_Image_Store, List_Style_Image_Value, Value_Hash.Add,
+      No_List_Image, List_Image_Vectors);
+   package Content_Vectors is new Ada.Containers.Vectors
+     (Positive, Content_Value);
+   package Content_Values is new Value_Store
+     (Content_Store, Content_Value, Value_Hash.Add,
+      Default_Content, Content_Vectors);
+   package Mask_Size_Vectors is new Ada.Containers.Vectors
+     (Positive, Mask_Size_Value);
+   package Mask_Size_Values is new Value_Store
+     (Mask_Size_Store, Mask_Size_Value, Value_Hash.Add,
+      Default_Mask_Size, Mask_Size_Vectors);
 
    --  An order is the one signed value a rule holds, so the reference
    --  carries the non-negative ones outright and the store answers for
@@ -1982,8 +2037,10 @@ package body Adi.CSS_Styles is
      return Value_Hash.Digest is
      (Value_Hash.Mix (H, Value_Hash.Digest (Integer (V) mod 2 ** 24)));
 
-   package Order_Values is
-     new Value_Store (Order_Store, Order_Value, Order_Digest);
+   package Order_Vectors is new Ada.Containers.Vectors
+     (Positive, Order_Value);
+   package Order_Values is new Value_Store
+     (Order_Store, Order_Value, Order_Digest, Default_Order, Order_Vectors);
 
    --  The z-index levels the reference cannot carry: negative ones and
    --  Integer'Last.
@@ -1991,134 +2048,51 @@ package body Adi.CSS_Styles is
      return Value_Hash.Digest is
      (Value_Hash.Mix (H, Value_Hash.Digest (Integer (V) mod 2 ** 24)));
 
-   package Z_Index_Values is
-     new Value_Store (Z_Index_Store, Z_Index_Value, Z_Index_Digest);
+   package Z_Index_Vectors is new Ada.Containers.Vectors
+     (Positive, Z_Index_Value);
+   package Z_Index_Values is new Value_Store
+     (Z_Index_Store, Z_Index_Value, Z_Index_Digest,
+      Default_Z_Index, Z_Index_Vectors);
 
    --  The two a rule set names through a slot and a chain step never
    --  does: one margin side, and the track list travelling with
    --  grid-template-columns.
-   package Margin_Values is
-     new Value_Store (Margin_Store, Margin_Value, Value_Hash.Add);
-   package Track_Values is
-     new Value_Store (Grid_Track_Store, Grid_Track_List, Value_Hash.Add);
-   package Grid_Line_Values is
-     new Value_Store (Grid_Line_Store, Grid_Line_Value, Value_Hash.Add);
-
-   -------------------------------------------------
-   -- Grid line sets
-   -------------------------------------------------
+   package Margin_Vectors is new Ada.Containers.Vectors
+     (Positive, Margin_Value);
+   package Margin_Values is new Value_Store
+     (Margin_Store, Margin_Value, Value_Hash.Add, Zero_Margin, Margin_Vectors);
+   package Track_Vectors is new Ada.Containers.Vectors
+     (Positive, Grid_Track_List);
+   package Track_Values is new Value_Store
+     (Grid_Track_Store, Grid_Track_List, Value_Hash.Add,
+      Default_Grid_Track_List, Track_Vectors);
+   package Grid_Line_Vectors is new Ada.Containers.Vectors
+     (Positive, Grid_Line_Value);
+   package Grid_Line_Values is new Value_Store
+     (Grid_Line_Store, Grid_Line_Value, Value_Hash.Add,
+      Auto_Grid_Line, Grid_Line_Vectors);
 
    --  Grid_Lines_Id N is entry N; No_Grid_Lines, Unnamed_Lines, has none.
-   package Line_Set_Values is
-     new Value_Store (Grid_Line_Set_Store, Grid_Line_Set, Value_Hash.Add);
-
-   --  Each store's refusals are reported once.
-   Line_Sets_Full_Reported   : Boolean := False;
-   Line_Values_Full_Reported : Boolean := False;
-
-   function Grid_Lines (Set : Grid_Line_Set) return Grid_Lines_Id is
-   begin
-      if Set = Unnamed_Lines then
-         return No_Grid_Lines;
-      end if;
-      declare
-         Held : constant Natural := Line_Set_Values.Find (Set);
-      begin
-         if Held > 0 then
-            Line_Set_Values.Trace (Set, Held);
-            return Grid_Lines_Id (Held);
-         end if;
-      end;
-      if Line_Set_Values.Count >= Max_Grid_Line_Sets then
-         if not Line_Sets_Full_Reported then
-            Line_Sets_Full_Reported := True;
-            Adi.Log.Warning
-              ("CSS grid-line store holds" & Natural'Image (Max_Grid_Line_Sets)
-               & " sets; a new one is dropped and its lines read as unnamed");
-         end if;
-         Line_Set_Values.Trace (Set, 0);
-         return No_Grid_Lines;
-      end if;
-      return Grid_Lines_Id (Line_Set_Values.Intern (Set));
-   end Grid_Lines;
-
-   function Lines_Of (Id : Grid_Lines_Id) return Grid_Line_Set is
-     (if Id = No_Grid_Lines then Unnamed_Lines
-      else Line_Set_Values.Get (Positive (Id)));
-
-   function Interned_Grid_Line_Sets return Natural is (Line_Set_Values.Count);
-   function Interned_Grid_Line_Values return Natural is (Grid_Line_Values.Count);
-
-   -------------------------------------------------
-   -- Paints
-   -------------------------------------------------
+   package Line_Set_Vectors is new Ada.Containers.Vectors
+     (Positive, Grid_Line_Set);
+   package Line_Set_Values is new Value_Store
+     (Grid_Line_Set_Store, Grid_Line_Set, Value_Hash.Add,
+      Unnamed_Lines, Line_Set_Vectors);
 
    --  A Paint_Id is the store index less one, so the four constants
    --  name the four entries interned first, below.
-   package Paint_Values is
-     new Value_Store (Paint_Store, Paint_Value, Value_Hash.Add);
-
-   --  A url paint's fallback color is black unless it is read, so equal
-   --  paints are one entry however they were spelt.
-   function Intern_Paint (V : Paint_Value) return Paint_Id is
-      Canonical : constant Paint_Value :=
-        (if V.Kind = Paint_URL and then V.Fallback /= Fallback_Color
-         then (Kind           => Paint_URL,
-               Reference      => V.Reference,
-               Fallback       => V.Fallback,
-               Fallback_Color => C (Black))
-         else V);
-      Held : constant Natural := Paint_Values.Find (Canonical);
-   begin
-      if Held /= 0 then
-         Paint_Values.Trace (Canonical, Held);
-         return Paint_Id (Held - 1);
-      elsif Paint_Values.Count >= Max_Paints then
-         Adi.Log.Warning
-           ("CSS paint store holds" & Natural'Image (Max_Paints)
-            & " paints; a new one is dropped and reads as none");
-         Paint_Values.Trace (Canonical, 0);
-         return No_Paint;
-      end if;
-      return Paint_Id (Paint_Values.Intern (Canonical) - 1);
-   end Intern_Paint;
-
-   function Paint_Of (Id : Paint_Id) return Paint_Value is
-     (if Natural (Id) < Paint_Values.Count
-      then Paint_Values.Get (Natural (Id) + 1)
-      else (Kind => Paint_None));
-
-   function Paint_URL
-     (Reference : String;
-      Fallback  : Paint_Fallback := No_Fallback;
-      Color     : Color_Value    := C (Black)) return Paint_Id is
-     (Intern_Paint
-        ((Kind           => Paint_URL,
-          Reference      => Intern_Text (Reference),
-          Fallback       => Fallback,
-          Fallback_Color => Color)));
-
-   function Interned_Paints return Natural is (Paint_Values.Count);
-   function Interned_Paint_Bytes return Natural is (Paint_Values.Bytes);
-
-   function Seed_Paints return Boolean is
-     (Intern_Paint ((Kind => Paint_None)) = No_Paint
-      and then Intern_Paint ((Kind => Paint_Color, Color => C (Black)))
-                 = Black_Paint
-      and then Intern_Paint ((Kind => Paint_Context_Fill))
-                 = Context_Fill_Paint
-      and then Intern_Paint ((Kind => Paint_Context_Stroke))
-                 = Context_Stroke_Paint);
-
-   Paints_Seeded : constant Boolean := Seed_Paints;
-   pragma Assert (Paints_Seeded);
+   package Paint_Vectors is new Ada.Containers.Vectors
+     (Positive, Paint_Value);
+   package Paint_Values is new Value_Store
+     (Paint_Store, Paint_Value, Value_Hash.Add,
+      (Kind => Paint_None), Paint_Vectors);
 
    -------------------------------------------------
-   -- Dash arrays
+   -- Dash-array stores
    -------------------------------------------------
 
    --  One length blob and one span per list, grouped by digest like a
-   --  value store. Id N is span N; No_Dashes, the empty list, has none.
+   --  value store. Index N is span N; No_Dashes, the empty list, has none.
    type Dash_Span is record
       First : Positive := 1;
       Count : Natural  := 0;
@@ -2141,243 +2115,381 @@ package body Adi.CSS_Styles is
       Equivalent_Keys => Ada.Containers."=",
       "="             => Dash_Id_Vectors."=");
 
-   Dash_Lengths_Held : Dash_Length_Vectors.Vector;
-   Dash_Spans        : Dash_Span_Vectors.Vector;
-   Dash_Index        : Dash_Index_Maps.Map;
-
-   function Dash_Count (Id : Dash_Array_Id) return Natural is
-     (if Id = No_Dashes or else Natural (Id) > Dash_Spans.Last_Index then 0
-      else Dash_Spans.Element (Positive (Id)).Count);
-
-   function Dash_At (Id : Dash_Array_Id; I : Positive) return Length_Value is
-     (Dash_Lengths_Held.Element
-        (Dash_Spans.Element (Positive (Id)).First + I - 1));
-
-   function Holds (Id : Dash_Array_Id; Lengths : Dash_Lengths)
-     return Boolean is
-     (Dash_Count (Id) = Lengths'Length
-      and then (for all K in Lengths'Range =>
-                  Dash_At (Id, K - Lengths'First + 1) = Lengths (K)));
-
-   procedure Trace_Dashes (Key : Digest; Id : Dash_Array_Id) with Inline is
-   begin
-      Trace ("dash_arrays", Key, Natural (Id));
-   end Trace_Dashes;
-
-   function Dashes (Lengths : Dash_Lengths) return Dash_Array_Id is
-      use Dash_Index_Maps;
-      Key : Digest := Mix (Seed, Digest (Lengths'Length));
-   begin
-      if Lengths'Length = 0 then
-         return No_Dashes;
-      end if;
-
-      for L of Lengths loop
-         Key := Add (Key, L);
-      end loop;
-
-      declare
-         Bucket : constant Cursor := Dash_Index.Find (Key);
-      begin
-         if Has_Element (Bucket) then
-            for Id of Element (Bucket) loop
-               if Holds (Id, Lengths) then
-                  Trace_Dashes (Key, Id);
-                  return Id;
-               end if;
-            end loop;
-         end if;
-
-         if Dash_Spans.Last_Index >= Max_Dash_Arrays then
-            Adi.Log.Warning
-              ("CSS dash-array store holds" & Natural'Image (Max_Dash_Arrays)
-               & " lists; a new one is dropped and reads as none");
-            Trace_Dashes (Key, No_Dashes);
-            return No_Dashes;
-         end if;
-
-         for L of Lengths loop
-            Dash_Lengths_Held.Append (L);
-         end loop;
-         Dash_Spans.Append
-           (Dash_Span'(First => Dash_Lengths_Held.Last_Index - Lengths'Length + 1,
-             Count => Lengths'Length));
-
-         declare
-            Fresh_Id : constant Dash_Array_Id :=
-              Dash_Array_Id (Dash_Spans.Last_Index);
-         begin
-            if Has_Element (Bucket) then
-               Dash_Index.Reference (Bucket).Append (Fresh_Id);
-            else
-               declare
-                  Fresh : Dash_Id_Vectors.Vector;
-               begin
-                  Fresh.Append (Fresh_Id);
-                  Dash_Index.Insert (Key, Fresh);
-               end;
-            end if;
-            Trace_Dashes (Key, Fresh_Id);
-            return Fresh_Id;
-         end;
-      end;
-   end Dashes;
-
-   function Interned_Dash_Arrays return Natural is (Dash_Spans.Last_Index);
-
-   function Interned_Dash_Array_Bytes return Natural is
-      Link  : constant Natural := Standard'Address_Size / 8;
-      Bytes : Natural :=
-        Natural (Dash_Lengths_Held.Capacity)
-          * Length_Value'Max_Size_In_Storage_Elements
-        + Natural (Dash_Spans.Capacity)
-          * Dash_Span'Max_Size_In_Storage_Elements
-        + Natural (Dash_Index.Capacity) * Link;
-   begin
-      for Ids of Dash_Index loop
-         Bytes := Bytes
-           + Ada.Containers.Hash_Type'Max_Size_In_Storage_Elements
-           + Dash_Id_Vectors.Vector'Max_Size_In_Storage_Elements + Link
-           + Natural (Ids.Capacity) * Dash_Array_Id'Max_Size_In_Storage_Elements;
-      end loop;
-      return Bytes;
-   end Interned_Dash_Array_Bytes;
-
-   --  Each store's three figures, by name.
-   type Store_Figures is record
-      Count, Bytes : not null access function return Natural;
-      Shape        : not null access function return Store_Shape;
+   type Dash_Store is limited record
+      Lengths : Dash_Length_Vectors.Vector;
+      Spans   : Dash_Span_Vectors.Vector;
+      Index   : Dash_Index_Maps.Map;
    end record;
 
-   Figures : constant array (Stats.Value_Store_Name) of Store_Figures :=
-     [Color_Store =>
-        (Color_Values.Count'Access, Color_Values.Bytes'Access,
-         Color_Values.Shape'Access),
-      Length_Store =>
-        (Length_Values.Count'Access, Length_Values.Bytes'Access,
-         Length_Values.Shape'Access),
-      Size_Store =>
-        (Size_Values.Count'Access, Size_Values.Bytes'Access,
-         Size_Values.Shape'Access),
-      Box_Store =>
-        (Box_Values.Count'Access, Box_Values.Bytes'Access,
-         Box_Values.Shape'Access),
-      Border_Width_Store =>
-        (Border_Width_Values.Count'Access, Border_Width_Values.Bytes'Access,
-         Border_Width_Values.Shape'Access),
-      Border_Color_Store =>
-        (Border_Color_Values.Count'Access, Border_Color_Values.Bytes'Access,
-         Border_Color_Values.Shape'Access),
-      Border_Style_Store =>
-        (Border_Style_Values.Count'Access, Border_Style_Values.Bytes'Access,
-         Border_Style_Values.Shape'Access),
-      Border_Radius_Store =>
-        (Border_Radius_Values.Count'Access, Border_Radius_Values.Bytes'Access,
-         Border_Radius_Values.Shape'Access),
-      Gap_Store =>
-        (Gap_Values.Count'Access, Gap_Values.Bytes'Access,
-         Gap_Values.Shape'Access),
-      Shadow_Store =>
-        (Shadow_Values.Count'Access, Shadow_Values.Bytes'Access,
-         Shadow_Values.Shape'Access),
-      Transition_Store =>
-        (Transition_Values.Count'Access, Transition_Values.Bytes'Access,
-         Transition_Values.Shape'Access),
-      Float_Store =>
-        (Float_Kinds.Count'Access, Float_Kinds.Bytes'Access,
-         Float_Kinds.Shape'Access),
-      Inset_Store =>
-        (Inset_Values.Count'Access, Inset_Values.Bytes'Access,
-         Inset_Values.Shape'Access),
-      Line_Height_Store =>
-        (Line_Height_Values.Count'Access, Line_Height_Values.Bytes'Access,
-         Line_Height_Values.Shape'Access),
-      Flex_Basis_Store =>
-        (Flex_Basis_Values.Count'Access, Flex_Basis_Values.Bytes'Access,
-         Flex_Basis_Values.Shape'Access),
-      Object_Position_Store =>
-        (Object_Position_Values.Count'Access, Object_Position_Values.Bytes'Access,
-         Object_Position_Values.Shape'Access),
-      Background_Image_Store =>
-        (Bg_Image_Values.Count'Access, Bg_Image_Values.Bytes'Access,
-         Bg_Image_Values.Shape'Access),
-      Font_Family_Store =>
-        (Font_Family_Values.Count'Access, Font_Family_Values.Bytes'Access,
-         Font_Family_Values.Shape'Access),
-      List_Style_Type_Store =>
-        (List_Type_Values.Count'Access, List_Type_Values.Bytes'Access,
-         List_Type_Values.Shape'Access),
-      List_Style_Image_Store =>
-        (List_Image_Values.Count'Access, List_Image_Values.Bytes'Access,
-         List_Image_Values.Shape'Access),
-      Content_Store =>
-        (Content_Values.Count'Access, Content_Values.Bytes'Access,
-         Content_Values.Shape'Access),
-      Mask_Size_Store =>
-        (Mask_Size_Values.Count'Access, Mask_Size_Values.Bytes'Access,
-         Mask_Size_Values.Shape'Access),
-      Order_Store =>
-        (Order_Values.Count'Access, Order_Values.Bytes'Access,
-         Order_Values.Shape'Access),
-      Z_Index_Store =>
-        (Z_Index_Values.Count'Access, Z_Index_Values.Bytes'Access,
-         Z_Index_Values.Shape'Access),
-      Margin_Store =>
-        (Margin_Values.Count'Access, Margin_Values.Bytes'Access,
-         Margin_Values.Shape'Access),
-      Grid_Track_Store =>
-        (Track_Values.Count'Access, Track_Values.Bytes'Access,
-         Track_Values.Shape'Access),
-      Grid_Line_Store =>
-        (Grid_Line_Values.Count'Access, Grid_Line_Values.Bytes'Access,
-         Grid_Line_Values.Shape'Access),
-      Grid_Line_Set_Store =>
-        (Line_Set_Values.Count'Access, Line_Set_Values.Bytes'Access,
-         Line_Set_Values.Shape'Access),
-      Paint_Store =>
-        (Paint_Values.Count'Access, Paint_Values.Bytes'Access,
-         Paint_Values.Shape'Access)];
+   -------------------------------------------------
+   -- Store sets and arenas
+   -------------------------------------------------
 
-   function Store_Entries (Store : Stats.Value_Store_Name) return Natural is
-     (Figures (Store).Count.all);
+   --  Every store a reference or an id can name: the global set, and
+   --  one per open arena that has interned something.
+   type Store_Set is limited record
+      Colors          : aliased Color_Values.Store;
+      Lengths         : aliased Length_Values.Store;
+      Sizes           : aliased Size_Values.Store;
+      Boxes           : aliased Box_Values.Store;
+      Border_Widths   : aliased Border_Width_Values.Store;
+      Border_Colors   : aliased Border_Color_Values.Store;
+      Border_Styles   : aliased Border_Style_Values.Store;
+      Border_Radii    : aliased Border_Radius_Values.Store;
+      Gaps            : aliased Gap_Values.Store;
+      Shadows         : aliased Shadow_Values.Store;
+      Transitions     : aliased Transition_Values.Store;
+      Floats          : aliased Float_Kinds.Store;
+      Insets          : aliased Inset_Values.Store;
+      Line_Heights    : aliased Line_Height_Values.Store;
+      Flex_Bases      : aliased Flex_Basis_Values.Store;
+      Positions       : aliased Object_Position_Values.Store;
+      Bg_Images       : aliased Bg_Image_Values.Store;
+      Font_Families   : aliased Font_Family_Values.Store;
+      List_Types      : aliased List_Type_Values.Store;
+      List_Images     : aliased List_Image_Values.Store;
+      Contents        : aliased Content_Values.Store;
+      Mask_Sizes      : aliased Mask_Size_Values.Store;
+      Orders          : aliased Order_Values.Store;
+      Z_Indexes       : aliased Z_Index_Values.Store;
+      Margins         : aliased Margin_Values.Store;
+      Tracks          : aliased Track_Values.Store;
+      Grid_Lines      : aliased Grid_Line_Values.Store;
+      Line_Sets       : aliased Line_Set_Values.Store;
+      Paints          : aliased Paint_Values.Store;
+      Texts           : Text_Store;
+      Gradients       : Gradient_Store;
+      Dashes          : Dash_Store;
+   end record;
 
-   function Store_Entry_Bytes (Store : Stats.Value_Store_Name) return Natural is
-     (Figures (Store).Bytes.all);
+   type Store_Set_Access is access all Store_Set;
 
-   --  Each bucket's index vector is taken at its length, which is what
-   --  keeps this from walking the index.
-   function Store_Held_Bytes (Store : Stats.Value_Store_Name) return Natural is
-      Link : constant Natural := Standard'Address_Size / 8;
-      S    : constant Store_Shape := Figures (Store).Shape.all;
+   Global     : aliased Store_Set;
+   Global_Set : constant not null Store_Set_Access := Global'Access;
+
+   --  The arenas' sets by number, null where an arena holds none.
+   Arena_Sets : array (Arena_Number) of Store_Set_Access;
+
+   --  The set A names: the global one, an open arena's, or null.
+   function Set_Of (A : Value_Arena) return Store_Set_Access is
+     (if A in Arena_Number then Arena_Sets (A) else Global_Set);
+
+   --  The arena holding gradient G, found in the open arenas' own
+   --  gradient stores: nothing outside an arena records its pointers.
+   --  Out of line, and reached only while an arena is open.
+   function Find_Gradient_Arena (G : not null Linear_Gradient_Ref) return Value_Arena
+   with No_Inline;
+
+   function Find_Gradient_Arena (G : not null Linear_Gradient_Ref) return Value_Arena is
+      Key : constant Ada.Containers.Hash_Type := Gradient_Digest (Value_Hash.Seed, G.all);
    begin
-      return Natural (S.Capacity) * S.Value_Size + Natural (S.Slots) * Link
-        + Natural (S.Buckets)
-          * (Ada.Containers.Hash_Type'Max_Size_In_Storage_Elements
-             + S.Index_Size + Link)
-        + Natural (S.Count) * Positive'Max_Size_In_Storage_Elements;
-   end Store_Held_Bytes;
-
-   function Interned_Values return Natural is
-      Total : Natural := 0;
-   begin
-      for S in Stats.Value_Store_Name loop
-         if S /= Paint_Store then
-            Total := Total + Figures (S).Count.all;
+      for A in Arena_Number loop
+         if Arena_Sets (A) /= null then
+            declare
+               I : constant Natural := Find_Gradient (Arena_Sets (A).Gradients, G.all, Key);
+            begin
+               if I > 0 and then Arena_Sets (A).Gradients.Refs (I) = G then
+                  return A;
+               end if;
+            end;
          end if;
       end loop;
-      return Total;
-   end Interned_Values;
+      return Global_Values;
+   end Find_Gradient_Arena;
 
-   function Interned_Value_Bytes return Natural is
-      Total : Natural := 0;
+   function Gradient_Arena (G : Linear_Gradient_Ref) return Value_Arena is
+     (if G = null or else Arenas.Live_Arenas = 0 then Global_Values
+      else Find_Gradient_Arena (G));
+
+   procedure Free is new Ada.Unchecked_Deallocation (Store_Set, Store_Set_Access);
+   procedure Free is new Ada.Unchecked_Deallocation
+     (Linear_Gradient_Value, Linear_Gradient_Ref);
+
+   --  The set a writer interns into in arena A, made the first time; null
+   --  for an arena not open.
+   function Set_For (A : Arena_Number) return Store_Set_Access is
    begin
-      for S in Stats.Value_Store_Name loop
-         if S /= Paint_Store then
-            Total := Total + Figures (S).Bytes.all;
+      if Arena_Sets (A) = null and then Arenas.Is_Open (A) then
+         Arena_Sets (A) := new Store_Set;
+      end if;
+      return Arena_Sets (A);
+   end Set_For;
+
+   --  The set a writer told A interns into: the global one, an open
+   --  arena's (made the first time), or null.
+   function Write_Set (A : Value_Arena) return Store_Set_Access is
+     (if A in Arena_Number then Set_For (A) else Global_Set);
+
+   --  Arena A's set freed as it is released (Arenas' release hook). The
+   --  number is free already, so whatever freeing the set meets -- a
+   --  container a failure left busy -- what named it reads as none.
+   procedure Drop_Set (A : Arena_Number) is
+      Set : Store_Set_Access := Arena_Sets (A);
+   begin
+      Arena_Sets (A) := null;
+      if Set /= null then
+         for I in 1 .. Set.Gradients.Refs.Last_Index loop
+            declare
+               G : Linear_Gradient_Ref := Set.Gradients.Refs.Element (I);
+            begin
+               Free (G);
+            end;
+         end loop;
+         Free (Set);
+      end if;
+   exception
+      when others =>
+         null;
+   end Drop_Set;
+
+   --  Where a value goes: the arena a part of it lives in, which it may
+   --  not leave, or else where the writer was told.
+   function Place (Home, Into : Value_Arena) return Value_Arena is
+     (if Home /= Global_Values then Home else Arenas.Destination (Into))
+   with Inline;
+
+   function Either (A, B : Value_Arena) return Value_Arena is
+     (if A /= Global_Values then A else B);
+
+   --  The arena of the parts a value names (Global_Values for none).
+   generic
+      type T is private;
+   function Nowhere (V : T) return Value_Arena;
+
+   function Nowhere (V : T) return Value_Arena is
+      pragma Unreferenced (V);
+   begin
+      return Global_Values;
+   end Nowhere;
+
+   function Home is new Nowhere (Color_Value);
+   function Home (L : Length_Value) return Value_Arena is
+     (if L.Unit /= Calc or else not (L.Amount < 0.0) then Global_Values
+      else Arenas.Arena_Of_Id (Local_Calc_Id (L)));
+   function Home (V : Size_Value) return Value_Arena is
+     (if V.Kind = Fixed then Home (V.Size) else Global_Values);
+   function Home (V : CSS_Box_Value) return Value_Arena is
+     (case V.Kind is
+         when Gap_Uniform => Home (V.All_Sides),
+         when Axis        => Either (Home (V.Vertical), Home (V.Horizontal)),
+         when Per_Side    =>
+           Either (Either (Home (V.Sides (Top)), Home (V.Sides (Right))),
+                   Either (Home (V.Sides (Bottom)), Home (V.Sides (Left)))));
+   function Home (V : Border_Width_Value) return Value_Arena is
+     (case V.Kind is
+         when Gap_Uniform => Home (V.All_Edges),
+         when Per_Edge    =>
+           Either (Either (Home (V.Edges (Top)), Home (V.Edges (Right))),
+                   Either (Home (V.Edges (Bottom)), Home (V.Edges (Left)))));
+   function Home is new Nowhere (Border_Color_Value);
+   function Home is new Nowhere (Border_Style_Value);
+   function Home (V : Border_Radius_Value) return Value_Arena is
+     (case V.Kind is
+         when Gap_Uniform => Home (V.All_Corners),
+         when Per_Corner  =>
+           Either (Either (Home (V.Corners (Top_Left)), Home (V.Corners (Top_Right))),
+                   Either (Home (V.Corners (Bottom_Right)),
+                           Home (V.Corners (Bottom_Left)))));
+   function Home (V : Gap_Value) return Value_Arena is
+     (case V.Kind is
+         when Gap_Uniform  => Home (V.All_Gap),
+         when Gap_Separate => Either (Home (V.Row_Gap), Home (V.Column_Gap)));
+   function Home (V : Box_Shadow_Value) return Value_Arena is
+     (Either (Either (Home (V.Offset_X), Home (V.Offset_Y)),
+              Either (Home (V.Blur_Radius), Home (V.Spread_Radius))));
+   function Home is new Nowhere (Transition_Spec);
+   function Home is new Nowhere (Float);
+   function Home (V : Inset_Value) return Value_Arena is
+     (if V.Kind = Fixed then Home (V.Length) else Global_Values);
+   function Home (V : Line_Height_Value) return Value_Arena is
+     (if V.Kind = LH_Length then Home (V.Height) else Global_Values);
+   function Home (V : Flex_Basis_Value) return Value_Arena is
+     (if V.Kind = Fixed then Home (V.Size) else Global_Values);
+   function Home (V : Object_Position_Value) return Value_Arena is
+     (if V.Kind = Length_Pos then Either (Home (V.X_Offset), Home (V.Y_Offset))
+      else Global_Values);
+   function Home (V : Background_Image_Value) return Value_Arena is
+     (case V.Kind is
+         when Url_Image             => Arenas.Arena_Of_Id (Natural (V.URI)),
+         when Linear_Gradient_Image => Gradient_Arena (V.Gradient),
+         when No_Image | Picture_Image => Global_Values);
+   function Home (V : Font_Family_Value) return Value_Arena is
+     (if V.Kind = By_Name then Arenas.Arena_Of_Id (Natural (V.Name)) else Global_Values);
+   function Home (V : List_Style_Type_Value) return Value_Arena is
+     (if V.Kind = List_Style_Custom_String then Arenas.Arena_Of_Id (Natural (V.Marker))
+      else Global_Values);
+   function Home (V : List_Style_Image_Value) return Value_Arena is
+     (if V.Kind = List_Image_URL then Arenas.Arena_Of_Id (Natural (V.URI))
+      else Global_Values);
+   function Home (V : Content_Value) return Value_Arena is
+     (Arenas.Arena_Of_Id (Natural (V.Text)));
+   function Home (V : Mask_Size_Value) return Value_Arena is
+     (Either (Home (V.Width), Home (V.Height)));
+   function Home is new Nowhere (Order_Value);
+   function Home is new Nowhere (Z_Index_Value);
+   function Home (V : Margin_Value) return Value_Arena is
+     (if V.Kind = Fixed then Home (V.Length) else Global_Values);
+   function Home (V : Grid_Track_List) return Value_Arena is
+     (Arenas.Arena_Of_Id (Natural (V.Names.Names)));
+   function Home (V : Grid_Line_Value) return Value_Arena is
+     (Arenas.Arena_Of_Id (Natural (V.Name)));
+   function Home (V : Grid_Line_Set) return Value_Arena is
+     (Either (Either (Home (V (Row_Start_Line).Line), Home (V (Column_Start_Line).Line)),
+              Either (Home (V (Row_End_Line).Line), Home (V (Column_End_Line).Line))));
+   function Home (V : Paint_Value) return Value_Arena is
+     (if V.Kind = Paint_URL then Arenas.Arena_Of_Id (Natural (V.Reference))
+      else Global_Values);
+
+   function Home (V : Dash_Lengths) return Value_Arena is
+   begin
+      for L of V loop
+         if Home (L) /= Global_Values then
+            return Home (L);
          end if;
       end loop;
-      return Total;
-   end Interned_Value_Bytes;
+      return Global_Values;
+   end Home;
+
+   --  The index V is held at in the store Field names in open arena A:
+   --  added when it is new and A has room, else zero, counted refused.
+   generic
+      with package Values is new Value_Store (<>);
+      with function Field (Set : not null Store_Set_Access)
+        return not null access Values.Store;
+   function Intern_Local (V : Values.Value_Type; A : Arena_Number) return Natural;
+
+   function Intern_Local (V : Values.Value_Type; A : Arena_Number) return Natural is
+      Set : constant Store_Set_Access := Set_For (A);
+   begin
+      if Set = null then
+         return 0;
+      end if;
+      declare
+         S    : Values.Store renames Field (Set).all;
+         Held : constant Natural := Values.Find (S, V);
+      begin
+         if Held > 0 then
+            Values.Trace (V, Arenas.Local_Id (A, Held));
+            return Held;
+         elsif not Arenas.Take (A, Values.Count (S), Values.Entry_Cost) then
+            Values.Trace (V, 0);
+            return 0;
+         end if;
+         return Values.Intern (S, V, A);
+      end;
+   end Intern_Local;
+
+   --  V interned where Place says, as a stored reference. A local one
+   --  refused names index zero, which reads as the store's None.
+   generic
+      with package Values is new Value_Store (<>);
+      with function Field (Set : not null Store_Set_Access)
+        return not null access Values.Store;
+      with function Home (V : Values.Value_Type) return Value_Arena is <>;
+   function Store_In (V : Values.Value_Type; Into : Value_Arena) return Value_Ref
+   with Inline;
+
+   --  The value id P names, global (an index) or local: the set and the
+   --  index are picked, and one read serves both, so a reader stays a
+   --  leaf the size it was. A global index past the store raises, as
+   --  the store's read did; a local one, or one of a released arena,
+   --  reads as None.
+   generic
+      with package Values is new Value_Store (<>);
+      with function Field (Set : not null Store_Set_Access)
+        return not null access Values.Store;
+   function Read_Id (P : Natural) return Values.Value_Type
+   with Inline;
+
+   function Read_Id (P : Natural) return Values.Value_Type is
+      A   : constant Value_Arena := Arenas.Arena_Of_Id (P);
+      Set : constant Store_Set_Access :=
+        (if not Arenas.Is_Local_Id (P) then Global_Set
+         elsif A in Arena_Number then Arena_Sets (A)
+         else null);
+   begin
+      if Set = null then
+         return Values.None;
+      end if;
+      return Values.Get_At
+        (Field (Set).all,
+         (if Arenas.Is_Local_Id (P) then Arenas.Local_Index (P) else P),
+         Local => Arenas.Is_Local_Id (P));
+   end Read_Id;
+
+   --  The value stored reference R names, as Read_Id reads it.
+   generic
+      with package Values is new Value_Store (<>);
+      with function Field (Set : not null Store_Set_Access)
+        return not null access Values.Store;
+   function Read_Ref (R : Value_Ref) return Values.Value_Type
+   with Inline;
+
+   function Read_Ref (R : Value_Ref) return Values.Value_Type is
+      function Read is new Read_Id (Values, Field);
+   begin
+      return Read (Natural (R and 16#7FFF_FFFF#));
+   end Read_Ref;
+
+   function Colors_In (S : not null Store_Set_Access)
+     return not null access Color_Values.Store is (S.Colors'Access);
+   function Lengths_In (S : not null Store_Set_Access)
+     return not null access Length_Values.Store is (S.Lengths'Access);
+   function Sizes_In (S : not null Store_Set_Access)
+     return not null access Size_Values.Store is (S.Sizes'Access);
+   function Boxes_In (S : not null Store_Set_Access)
+     return not null access Box_Values.Store is (S.Boxes'Access);
+   function Border_Widths_In (S : not null Store_Set_Access)
+     return not null access Border_Width_Values.Store is (S.Border_Widths'Access);
+   function Border_Colors_In (S : not null Store_Set_Access)
+     return not null access Border_Color_Values.Store is (S.Border_Colors'Access);
+   function Border_Styles_In (S : not null Store_Set_Access)
+     return not null access Border_Style_Values.Store is (S.Border_Styles'Access);
+   function Border_Radii_In (S : not null Store_Set_Access)
+     return not null access Border_Radius_Values.Store is (S.Border_Radii'Access);
+   function Gaps_In (S : not null Store_Set_Access)
+     return not null access Gap_Values.Store is (S.Gaps'Access);
+   function Shadows_In (S : not null Store_Set_Access)
+     return not null access Shadow_Values.Store is (S.Shadows'Access);
+   function Transitions_In (S : not null Store_Set_Access)
+     return not null access Transition_Values.Store is (S.Transitions'Access);
+   function Floats_In (S : not null Store_Set_Access)
+     return not null access Float_Kinds.Store is (S.Floats'Access);
+   function Insets_In (S : not null Store_Set_Access)
+     return not null access Inset_Values.Store is (S.Insets'Access);
+   function Line_Heights_In (S : not null Store_Set_Access)
+     return not null access Line_Height_Values.Store is (S.Line_Heights'Access);
+   function Flex_Bases_In (S : not null Store_Set_Access)
+     return not null access Flex_Basis_Values.Store is (S.Flex_Bases'Access);
+   function Positions_In (S : not null Store_Set_Access)
+     return not null access Object_Position_Values.Store is (S.Positions'Access);
+   function Bg_Images_In (S : not null Store_Set_Access)
+     return not null access Bg_Image_Values.Store is (S.Bg_Images'Access);
+   function Font_Families_In (S : not null Store_Set_Access)
+     return not null access Font_Family_Values.Store is (S.Font_Families'Access);
+   function List_Types_In (S : not null Store_Set_Access)
+     return not null access List_Type_Values.Store is (S.List_Types'Access);
+   function List_Images_In (S : not null Store_Set_Access)
+     return not null access List_Image_Values.Store is (S.List_Images'Access);
+   function Contents_In (S : not null Store_Set_Access)
+     return not null access Content_Values.Store is (S.Contents'Access);
+   function Mask_Sizes_In (S : not null Store_Set_Access)
+     return not null access Mask_Size_Values.Store is (S.Mask_Sizes'Access);
+   function Orders_In (S : not null Store_Set_Access)
+     return not null access Order_Values.Store is (S.Orders'Access);
+   function Z_Indexes_In (S : not null Store_Set_Access)
+     return not null access Z_Index_Values.Store is (S.Z_Indexes'Access);
+   function Margins_In (S : not null Store_Set_Access)
+     return not null access Margin_Values.Store is (S.Margins'Access);
+   function Tracks_In (S : not null Store_Set_Access)
+     return not null access Track_Values.Store is (S.Tracks'Access);
+   function Grid_Lines_In (S : not null Store_Set_Access)
+     return not null access Grid_Line_Values.Store is (S.Grid_Lines'Access);
+   function Line_Sets_In (S : not null Store_Set_Access)
+     return not null access Line_Set_Values.Store is (S.Line_Sets'Access);
+   function Paints_In (S : not null Store_Set_Access)
+     return not null access Paint_Values.Store is (S.Paints'Access);
+
 
    -------------------------------------------------
    -- Value references
@@ -2391,6 +2503,8 @@ package body Adi.CSS_Styles is
 
    function Immediate (P : Natural) return Value_Ref is (Value_Ref (P));
 
+   --  The 31 bits under the stored bit: a value, a global index, or a
+   --  local id.
    function Payload (R : Value_Ref) return Natural is
      (Natural (R and Payload_Mask));
 
@@ -2399,6 +2513,646 @@ package body Adi.CSS_Styles is
 
    function Stored_Index (R : Value_Ref) return Positive is
      (Positive (R and Payload_Mask));
+
+   --  V interned in arena A as a stored reference.
+   generic
+      with package Values is new Value_Store (<>);
+      with function Field (Set : not null Store_Set_Access)
+        return not null access Values.Store;
+   function Store_Local (V : Values.Value_Type; A : Arena_Number) return Value_Ref;
+
+   function Store_Local (V : Values.Value_Type; A : Arena_Number) return Value_Ref is
+      function Local is new Intern_Local (Values, Field);
+   begin
+      return Stored (Arenas.Local_Id (A, Local (V, A)));
+   end Store_Local;
+
+   function Store_In (V : Values.Value_Type; Into : Value_Arena) return Value_Ref is
+      --  Out of line: what an intern runs is the global path.
+      function Local_Ref is new Store_Local (Values, Field) with No_Inline;
+
+      Where : constant Value_Arena := Place (Home (V), Into);
+   begin
+      if Where in Arena_Number then
+         return Local_Ref (V, Where);
+      end if;
+      return Stored (Values.Intern (Field (Global_Set).all, V, Global_Values));
+   end Store_In;
+
+   function Store_Color is new Store_In (Color_Values, Colors_In);
+   function Store_Length is new Store_In (Length_Values, Lengths_In);
+   function Store_Size is new Store_In (Size_Values, Sizes_In);
+   function Store_Box is new Store_In (Box_Values, Boxes_In);
+   function Store_Border_Width is new Store_In (Border_Width_Values, Border_Widths_In);
+   function Store_Border_Color is new Store_In (Border_Color_Values, Border_Colors_In);
+   function Store_Border_Style is new Store_In (Border_Style_Values, Border_Styles_In);
+   function Store_Border_Radius is new Store_In (Border_Radius_Values, Border_Radii_In);
+   function Store_Gap is new Store_In (Gap_Values, Gaps_In);
+   function Store_Shadow is new Store_In (Shadow_Values, Shadows_In);
+   function Store_Transition is new Store_In (Transition_Values, Transitions_In);
+   function Store_Float is new Store_In (Float_Kinds, Floats_In);
+   function Store_Inset is new Store_In (Inset_Values, Insets_In);
+   function Store_Line_Height is new Store_In (Line_Height_Values, Line_Heights_In);
+   function Store_Flex_Basis is new Store_In (Flex_Basis_Values, Flex_Bases_In);
+   function Store_Position is new Store_In (Object_Position_Values, Positions_In);
+   function Store_Bg_Image is new Store_In (Bg_Image_Values, Bg_Images_In);
+   function Store_Font_Family is new Store_In (Font_Family_Values, Font_Families_In);
+   function Store_List_Type is new Store_In (List_Type_Values, List_Types_In);
+   function Store_List_Image is new Store_In (List_Image_Values, List_Images_In);
+   function Store_Content is new Store_In (Content_Values, Contents_In);
+   function Store_Mask_Size is new Store_In (Mask_Size_Values, Mask_Sizes_In);
+   function Store_Order is new Store_In (Order_Values, Orders_In);
+   function Store_Z_Index is new Store_In (Z_Index_Values, Z_Indexes_In);
+   function Store_Margin is new Store_In (Margin_Values, Margins_In);
+   function Store_Tracks is new Store_In (Track_Values, Tracks_In);
+
+   --  The readers of a stored reference.
+   function Ref_Color is new Read_Ref (Color_Values, Colors_In);
+   function Ref_Length is new Read_Ref (Length_Values, Lengths_In);
+   function Ref_Size is new Read_Ref (Size_Values, Sizes_In);
+   function Ref_Box is new Read_Ref (Box_Values, Boxes_In);
+   function Ref_Border_Width is new Read_Ref (Border_Width_Values, Border_Widths_In);
+   function Ref_Border_Color is new Read_Ref (Border_Color_Values, Border_Colors_In);
+   function Ref_Border_Style is new Read_Ref (Border_Style_Values, Border_Styles_In);
+   function Ref_Border_Radius is new Read_Ref (Border_Radius_Values, Border_Radii_In);
+   function Ref_Gap is new Read_Ref (Gap_Values, Gaps_In);
+   function Ref_Shadow is new Read_Ref (Shadow_Values, Shadows_In);
+   function Ref_Transition is new Read_Ref (Transition_Values, Transitions_In);
+   function Ref_Float is new Read_Ref (Float_Kinds, Floats_In);
+   function Ref_Inset is new Read_Ref (Inset_Values, Insets_In);
+   function Ref_Line_Height is new Read_Ref (Line_Height_Values, Line_Heights_In);
+   function Ref_Flex_Basis is new Read_Ref (Flex_Basis_Values, Flex_Bases_In);
+   function Ref_Position is new Read_Ref (Object_Position_Values, Positions_In);
+   function Ref_Bg_Image is new Read_Ref (Bg_Image_Values, Bg_Images_In);
+   function Ref_Font_Family is new Read_Ref (Font_Family_Values, Font_Families_In);
+   function Ref_List_Type is new Read_Ref (List_Type_Values, List_Types_In);
+   function Ref_List_Image is new Read_Ref (List_Image_Values, List_Images_In);
+   function Ref_Content is new Read_Ref (Content_Values, Contents_In);
+   function Ref_Mask_Size is new Read_Ref (Mask_Size_Values, Mask_Sizes_In);
+   function Ref_Order is new Read_Ref (Order_Values, Orders_In);
+   function Ref_Z_Index is new Read_Ref (Z_Index_Values, Z_Indexes_In);
+   function Ref_Margin is new Read_Ref (Margin_Values, Margins_In);
+   function Ref_Tracks is new Read_Ref (Track_Values, Tracks_In);
+   function Ref_Grid_Line is new Read_Ref (Grid_Line_Values, Grid_Lines_In);
+
+   --  The readers of an id.
+   function Read_Tracks is new Read_Id (Track_Values, Tracks_In);
+   function Read_Line_Set is new Read_Id (Line_Set_Values, Line_Sets_In);
+   function Read_Paint is new Read_Id (Paint_Values, Paints_In);
+
+   function Local_Grid_Line is new Intern_Local (Grid_Line_Values, Grid_Lines_In);
+   function Local_Line_Set is new Intern_Local (Line_Set_Values, Line_Sets_In);
+   function Local_Paint is new Intern_Local (Paint_Values, Paints_In);
+
+   -------------------------------------------------
+   -- Text
+   -------------------------------------------------
+
+   function Intern_Text_In (Text : String; Into : Value_Arena) return CSS_Text_Id is
+      Where : constant Value_Arena := Arenas.Destination (Into);
+   begin
+      if Text'Length = 0 then
+         return No_CSS_Text;
+      end if;
+
+      if Text'Length > Max_CSS_Text_Length then
+         Trace_Text (Text, 0);
+         return No_CSS_Text;
+      end if;
+
+      declare
+         Set  : constant Store_Set_Access := Write_Set (Where);
+         Held : Natural;
+      begin
+         if Set = null then
+            return No_CSS_Text;
+         end if;
+         Held := Find_Text (Set.Texts, Text);
+         if Held = 0 then
+            if Where in Arena_Number
+              and then not Arenas.Take
+                             (Where, Text_Count (Set.Texts), Text_Cost (Text'Length))
+            then
+               Trace_Text (Text, 0);
+               return No_CSS_Text;
+            end if;
+            Held := Add_Text (Set.Texts, Text);
+         end if;
+         declare
+            Id : constant Natural :=
+              (if Where in Arena_Number then Arenas.Local_Id (Where, Held) else Held);
+         begin
+            Trace_Text (Text, Id);
+            return CSS_Text_Id (Id);
+         end;
+      end;
+   end Intern_Text_In;
+
+   --  One entry per distinct text, never released: the store grows
+   --  with the vocabulary an application names, not with how often it
+   --  names it.
+   function Intern_Text (Text : String) return CSS_Text_Id is
+   begin
+      if Text'Length > Max_CSS_Text_Length then
+         Adi.Log.Warning
+           ("CSS text of" & Natural'Image (Text'Length)
+            & " characters exceeds the" & Natural'Image (Max_CSS_Text_Length)
+            & " a style value carries, and is dropped: "
+            & Text (Text'First .. Text'First + 39) & "...");
+      end if;
+      return Intern_Text_In (Text, Scope_Values);
+   end Intern_Text;
+
+   function Interned_Texts return Natural is (Text_Count (Global.Texts));
+
+   function Interned_Text_Bytes return Natural is (Text_Bytes (Global.Texts));
+
+   function Local_Text (Id : Natural) return String with No_Inline;
+
+   function Local_Text (Id : Natural) return String is
+      Set : constant Store_Set_Access := Set_Of (Arenas.Arena_Of_Id (Id));
+   begin
+      return (if Set = null then "" else Text_At (Set.Texts, Arenas.Local_Index (Id)));
+   end Local_Text;
+
+   function Text_Of (Id : CSS_Text_Id) return String is
+     (if Arenas.Is_Local_Id (Natural (Id)) then Local_Text (Natural (Id))
+      else Text_At (Global.Texts, Natural (Id)));
+
+   -------------------------------------------------
+   -- Gradients
+   -------------------------------------------------
+
+   --  The held pointer equal to V; null when V is new and the store
+   --  where it goes is full.
+   function Shared_Gradient
+     (V : Linear_Gradient_Value; Into : Value_Arena) return Linear_Gradient_Ref
+   is
+      Key   : constant Ada.Containers.Hash_Type :=
+        Gradient_Digest (Value_Hash.Seed, V);
+      Where : constant Value_Arena := Arenas.Destination (Into);
+      Set   : constant Store_Set_Access := Write_Set (Where);
+      Held  : Natural;
+   begin
+      if Set = null then
+         return null;
+      end if;
+      Held := Find_Gradient (Set.Gradients, V, Key);
+      if Held > 0 then
+         Trace ("gradients", Key,
+                (if Where in Arena_Number then Arenas.Local_Id (Where, Held) else Held));
+         return Set.Gradients.Refs (Held);
+      end if;
+
+      if Where in Arena_Number then
+         if not Arenas.Take
+                  (Where, Natural (Set.Gradients.Refs.Length), Gradient_Cost)
+         then
+            Trace ("gradients", Key, 0);
+            return null;
+         end if;
+      elsif Natural (Set.Gradients.Refs.Length) >= Max_Gradients then
+         if Adi.Build_Profile.Is_Development and then not Gradients_Full_Reported then
+            Gradients_Full_Reported := True;
+            Adi.Log.Warning
+              ("CSS gradient store holds" & Natural'Image (Max_Gradients)
+               & " gradients; a new one is dropped and reads as none");
+         end if;
+         Trace ("gradients", Key, 0);
+         return null;
+      end if;
+
+      Held := Add_Gradient (Set.Gradients, V, Key);
+      declare
+         Fresh : constant Linear_Gradient_Ref := Set.Gradients.Refs (Held);
+      begin
+         if Where in Arena_Number then
+            Trace ("gradients", Key, Arenas.Local_Id (Where, Held));
+         else
+            Trace ("gradients", Key, Held);
+         end if;
+         return Fresh;
+      end;
+   end Shared_Gradient;
+
+   function Interned_Gradients return Natural is
+     (Natural (Global.Gradients.Refs.Length));
+
+   function Interned_Gradient_Bytes return Natural is
+     (Gradient_Bytes (Global.Gradients));
+
+   function Linear_Gradient_In
+     (Angle : Float; Stops : Gradient_Stop_Array; Count : Natural;
+      Into  : Value_Arena) return Background_Image_Value
+   is
+      Shared : constant Linear_Gradient_Ref :=
+        Shared_Gradient ((Angle      => Angle,
+                          Stop_Count => Count,
+                          Stops      => Stops), Into);
+   begin
+      if Shared = null then
+         return No_Background_Image;
+      end if;
+      return (Kind => Linear_Gradient_Image, Gradient => Shared);
+   end Linear_Gradient_In;
+
+   function Linear_Gradient
+     (Angle : Float; Stops : Gradient_Stop_Array; Count : Natural)
+      return Background_Image_Value is
+     (Linear_Gradient_In (Angle, Stops, Count, Scope_Values));
+
+   -------------------------------------------------
+   -- Grid line sets
+   -------------------------------------------------
+
+   --  Each store's refusals are reported once.
+   Line_Sets_Full_Reported   : Boolean := False;
+   Line_Values_Full_Reported : Boolean := False;
+
+   function Grid_Lines_In (Set : Grid_Line_Set; Into : Value_Arena) return Grid_Lines_Id is
+   begin
+      if Set = Unnamed_Lines then
+         return No_Grid_Lines;
+      end if;
+      declare
+         Where : constant Value_Arena := Place (Home (Set), Into);
+      begin
+         if Where in Arena_Number then
+            declare
+               I : constant Natural := Local_Line_Set (Set, Where);
+            begin
+               return (if I = 0 then No_Grid_Lines
+                       else Grid_Lines_Id (Arenas.Local_Id (Where, I)));
+            end;
+         end if;
+      end;
+      declare
+         Held : constant Natural := Line_Set_Values.Find (Global.Line_Sets, Set);
+      begin
+         if Held > 0 then
+            Line_Set_Values.Trace (Set, Held);
+            return Grid_Lines_Id (Held);
+         end if;
+      end;
+      if Line_Set_Values.Count (Global.Line_Sets) >= Max_Grid_Line_Sets then
+         if not Line_Sets_Full_Reported then
+            Line_Sets_Full_Reported := True;
+            Adi.Log.Warning
+              ("CSS grid-line store holds" & Natural'Image (Max_Grid_Line_Sets)
+               & " sets; a new one is dropped and its lines read as unnamed");
+         end if;
+         Line_Set_Values.Trace (Set, 0);
+         return No_Grid_Lines;
+      end if;
+      return Grid_Lines_Id
+        (Line_Set_Values.Intern (Global.Line_Sets, Set, Global_Values));
+   end Grid_Lines_In;
+
+   function Grid_Lines (Set : Grid_Line_Set) return Grid_Lines_Id is
+     (Grid_Lines_In (Set, Scope_Values));
+
+   function Lines_Of (Id : Grid_Lines_Id) return Grid_Line_Set is
+     (if Id = No_Grid_Lines then Unnamed_Lines
+      else Read_Line_Set (Natural (Id)));
+
+   function Interned_Grid_Line_Sets return Natural is
+     (Line_Set_Values.Count (Global.Line_Sets));
+   function Interned_Grid_Line_Values return Natural is
+     (Grid_Line_Values.Count (Global.Grid_Lines));
+
+   -------------------------------------------------
+   -- Paints
+   -------------------------------------------------
+
+   --  A url paint's fallback color is black unless it is read, so equal
+   --  paints are one entry however they were spelt.
+   function Intern_Paint_In (V : Paint_Value; Into : Value_Arena) return Paint_Id is
+      Canonical : constant Paint_Value :=
+        (if V.Kind = Paint_URL and then V.Fallback /= Fallback_Color
+         then (Kind           => Paint_URL,
+               Reference      => V.Reference,
+               Fallback       => V.Fallback,
+               Fallback_Color => C (Black))
+         else V);
+      Where : constant Value_Arena := Place (Home (Canonical), Into);
+   begin
+      if Where in Arena_Number then
+         declare
+            I : constant Natural := Local_Paint (Canonical, Where);
+         begin
+            return (if I = 0 then No_Paint else Paint_Id (Arenas.Local_Id (Where, I - 1)));
+         end;
+      end if;
+      declare
+         Held : constant Natural := Paint_Values.Find (Global.Paints, Canonical);
+      begin
+         if Held /= 0 then
+            Paint_Values.Trace (Canonical, Held);
+            return Paint_Id (Held - 1);
+         elsif Paint_Values.Count (Global.Paints) >= Max_Paints then
+            Adi.Log.Warning
+              ("CSS paint store holds" & Natural'Image (Max_Paints)
+               & " paints; a new one is dropped and reads as none");
+            Paint_Values.Trace (Canonical, 0);
+            return No_Paint;
+         end if;
+      end;
+      return Paint_Id
+        (Paint_Values.Intern (Global.Paints, Canonical, Global_Values) - 1);
+   end Intern_Paint_In;
+
+   function Intern_Paint (V : Paint_Value) return Paint_Id is
+     (Intern_Paint_In (V, Scope_Values));
+
+   --  A local paint id's index is its entry's less one, as a global
+   --  one's is.
+   function Paint_Of (Id : Paint_Id) return Paint_Value is
+     (if not Arenas.Is_Local_Id (Natural (Id))
+        and then Natural (Id) >= Paint_Values.Count (Global.Paints)
+      then (Kind => Paint_None)
+      else Read_Paint (Natural (Id) + 1));
+
+   function Paint_URL
+     (Reference : String;
+      Fallback  : Paint_Fallback := No_Fallback;
+      Color     : Color_Value    := C (Black)) return Paint_Id is
+     (Intern_Paint_In
+        ((Kind           => Paint_URL,
+          Reference      => Intern_Text_In (Reference, Scope_Values),
+          Fallback       => Fallback,
+          Fallback_Color => Color), Scope_Values));
+
+   function Interned_Paints return Natural is (Paint_Values.Count (Global.Paints));
+   function Interned_Paint_Bytes return Natural is
+     (Paint_Values.Bytes (Global.Paints));
+
+   function Seed_Paints return Boolean is
+     (Intern_Paint ((Kind => Paint_None)) = No_Paint
+      and then Intern_Paint ((Kind => Paint_Color, Color => C (Black)))
+                 = Black_Paint
+      and then Intern_Paint ((Kind => Paint_Context_Fill))
+                 = Context_Fill_Paint
+      and then Intern_Paint ((Kind => Paint_Context_Stroke))
+                 = Context_Stroke_Paint);
+
+   Paints_Seeded : constant Boolean := Seed_Paints;
+   pragma Assert (Paints_Seeded);
+
+   -------------------------------------------------
+   -- Dash arrays
+   -------------------------------------------------
+
+   function Dash_Count_At (S : Dash_Store; I : Natural) return Natural is
+     (if I = 0 or else I > S.Spans.Last_Index then 0
+      else S.Spans.Element (I).Count);
+
+   function Holds (S : Dash_Store; I : Positive; Lengths : Dash_Lengths)
+     return Boolean is
+     (Dash_Count_At (S, I) = Lengths'Length
+      and then (for all K in Lengths'Range =>
+                  S.Lengths.Element (S.Spans.Element (I).First + K - Lengths'First)
+                    = Lengths (K)));
+
+   procedure Trace_Dashes (Key : Digest; Id : Natural) with Inline is
+   begin
+      Trace ("dash_arrays", Key, Id);
+   end Trace_Dashes;
+
+   function Local_Dashes (Id : Natural) return Natural is
+     (Arenas.Local_Index (Id));
+
+   function Dash_Count (Id : Dash_Array_Id) return Natural is
+   begin
+      if Arenas.Is_Local_Id (Natural (Id)) then
+         declare
+            Set : constant Store_Set_Access := Set_Of (Arenas.Arena_Of_Id (Natural (Id)));
+         begin
+            return (if Set = null then 0
+                    else Dash_Count_At (Set.Dashes, Local_Dashes (Natural (Id))));
+         end;
+      end if;
+      return Dash_Count_At (Global.Dashes, Natural (Id));
+   end Dash_Count;
+
+   function Dash_At (Id : Dash_Array_Id; I : Positive) return Length_Value is
+   begin
+      if not Arenas.Is_Local_Id (Natural (Id)) then
+         return Global.Dashes.Lengths.Element
+           (Global.Dashes.Spans.Element (Positive (Id)).First + I - 1);
+      end if;
+      declare
+         Set : constant Store_Set_Access := Set_Of (Arenas.Arena_Of_Id (Natural (Id)));
+         N   : constant Natural := Local_Dashes (Natural (Id));
+      begin
+         if Set = null or else I > Dash_Count_At (Set.Dashes, N) then
+            return Zero_Length;
+         end if;
+         return Set.Dashes.Lengths.Element (Set.Dashes.Spans.Element (N).First + I - 1);
+      end;
+   end Dash_At;
+
+   function Dashes (Lengths : Dash_Lengths) return Dash_Array_Id is
+      use Dash_Index_Maps;
+      Into : constant Value_Arena := Scope_Values;
+      Key : Digest := Mix (Seed, Digest (Lengths'Length));
+   begin
+      if Lengths'Length = 0 then
+         return No_Dashes;
+      end if;
+
+      for L of Lengths loop
+         Key := Add (Key, L);
+      end loop;
+
+      if Write_Set (Place (Home (Lengths), Into)) = null then
+         return No_Dashes;
+      end if;
+
+      declare
+         Where  : constant Value_Arena := Place (Home (Lengths), Into);
+         Local  : constant Boolean := Where in Arena_Number;
+         S      : Dash_Store renames Write_Set (Where).Dashes;
+         Bucket : constant Cursor := S.Index.Find (Key);
+
+         function Named (I : Natural) return Natural is
+           (if Local and then I > 0 then Arenas.Local_Id (Where, I) else I);
+      begin
+         if Has_Element (Bucket) then
+            for Id of Element (Bucket) loop
+               if Holds (S, Positive (Id), Lengths) then
+                  Trace_Dashes (Key, Named (Natural (Id)));
+                  return Dash_Array_Id (Named (Natural (Id)));
+               end if;
+            end loop;
+         end if;
+
+         if Local then
+            if not Arenas.Take
+                     (Where, S.Spans.Last_Index,
+                      Lengths'Length * Length_Value'Max_Size_In_Storage_Elements
+                      + Arenas.Entry_Overhead)
+            then
+               Trace_Dashes (Key, 0);
+               return No_Dashes;
+            end if;
+         elsif S.Spans.Last_Index >= Max_Dash_Arrays then
+            Adi.Log.Warning
+              ("CSS dash-array store holds" & Natural'Image (Max_Dash_Arrays)
+               & " lists; a new one is dropped and reads as none");
+            Trace_Dashes (Key, 0);
+            return No_Dashes;
+         end if;
+
+         for L of Lengths loop
+            S.Lengths.Append (L);
+         end loop;
+         S.Spans.Append
+           (Dash_Span'(First => S.Lengths.Last_Index - Lengths'Length + 1,
+             Count => Lengths'Length));
+
+         declare
+            Fresh_Id : constant Dash_Array_Id :=
+              Dash_Array_Id (S.Spans.Last_Index);
+         begin
+            if Has_Element (Bucket) then
+               S.Index.Reference (Bucket).Append (Fresh_Id);
+            else
+               declare
+                  Fresh : Dash_Id_Vectors.Vector;
+               begin
+                  Fresh.Append (Fresh_Id);
+                  S.Index.Insert (Key, Fresh);
+               end;
+            end if;
+            Trace_Dashes (Key, Named (Natural (Fresh_Id)));
+            return Dash_Array_Id (Named (Natural (Fresh_Id)));
+         end;
+      end;
+   end Dashes;
+
+   function Dash_Bytes (S : Dash_Store) return Natural is
+      Link  : constant Natural := Standard'Address_Size / 8;
+      Bytes : Natural :=
+        Natural (S.Lengths.Capacity)
+          * Length_Value'Max_Size_In_Storage_Elements
+        + Natural (S.Spans.Capacity)
+          * Dash_Span'Max_Size_In_Storage_Elements
+        + Natural (S.Index.Capacity) * Link;
+   begin
+      for Ids of S.Index loop
+         Bytes := Bytes
+           + Ada.Containers.Hash_Type'Max_Size_In_Storage_Elements
+           + Dash_Id_Vectors.Vector'Max_Size_In_Storage_Elements + Link
+           + Natural (Ids.Capacity) * Dash_Array_Id'Max_Size_In_Storage_Elements;
+      end loop;
+      return Bytes;
+   end Dash_Bytes;
+
+   function Interned_Dash_Arrays return Natural is (Global.Dashes.Spans.Last_Index);
+
+   function Interned_Dash_Array_Bytes return Natural is (Dash_Bytes (Global.Dashes));
+
+   -------------------------------------------------
+   -- Store figures
+   -------------------------------------------------
+
+   --  A value store of Set, by name.
+   function Shape_Of (Set : Store_Set; Store : Stats.Value_Store_Name)
+     return Store_Shape is
+     (case Store is
+         when Color_Store            => Color_Values.Shape (Set.Colors),
+         when Length_Store           => Length_Values.Shape (Set.Lengths),
+         when Size_Store             => Size_Values.Shape (Set.Sizes),
+         when Box_Store              => Box_Values.Shape (Set.Boxes),
+         when Border_Width_Store     => Border_Width_Values.Shape (Set.Border_Widths),
+         when Border_Color_Store     => Border_Color_Values.Shape (Set.Border_Colors),
+         when Border_Style_Store     => Border_Style_Values.Shape (Set.Border_Styles),
+         when Border_Radius_Store    => Border_Radius_Values.Shape (Set.Border_Radii),
+         when Gap_Store              => Gap_Values.Shape (Set.Gaps),
+         when Shadow_Store           => Shadow_Values.Shape (Set.Shadows),
+         when Transition_Store       => Transition_Values.Shape (Set.Transitions),
+         when Float_Store            => Float_Kinds.Shape (Set.Floats),
+         when Inset_Store            => Inset_Values.Shape (Set.Insets),
+         when Line_Height_Store      => Line_Height_Values.Shape (Set.Line_Heights),
+         when Flex_Basis_Store       => Flex_Basis_Values.Shape (Set.Flex_Bases),
+         when Object_Position_Store  => Object_Position_Values.Shape (Set.Positions),
+         when Background_Image_Store => Bg_Image_Values.Shape (Set.Bg_Images),
+         when Font_Family_Store      => Font_Family_Values.Shape (Set.Font_Families),
+         when List_Style_Type_Store  => List_Type_Values.Shape (Set.List_Types),
+         when List_Style_Image_Store => List_Image_Values.Shape (Set.List_Images),
+         when Content_Store          => Content_Values.Shape (Set.Contents),
+         when Mask_Size_Store        => Mask_Size_Values.Shape (Set.Mask_Sizes),
+         when Order_Store            => Order_Values.Shape (Set.Orders),
+         when Z_Index_Store          => Z_Index_Values.Shape (Set.Z_Indexes),
+         when Margin_Store           => Margin_Values.Shape (Set.Margins),
+         when Grid_Track_Store       => Track_Values.Shape (Set.Tracks),
+         when Grid_Line_Store        => Grid_Line_Values.Shape (Set.Grid_Lines),
+         when Grid_Line_Set_Store    => Line_Set_Values.Shape (Set.Line_Sets),
+         when Paint_Store            => Paint_Values.Shape (Set.Paints));
+
+   function Store_Entries (Store : Stats.Value_Store_Name) return Natural is
+     (Natural (Shape_Of (Global, Store).Count));
+
+   function Store_Entry_Bytes (Store : Stats.Value_Store_Name) return Natural is
+      S : constant Store_Shape := Shape_Of (Global, Store);
+   begin
+      return Natural (S.Count) * S.Value_Size;
+   end Store_Entry_Bytes;
+
+   --  Each bucket's index vector is taken at its length, which is what
+   --  keeps this from walking the index.
+   function Store_Held_Bytes (Store : Stats.Value_Store_Name) return Natural is
+      Link : constant Natural := Standard'Address_Size / 8;
+      S    : constant Store_Shape := Shape_Of (Global, Store);
+   begin
+      return Natural (S.Capacity) * S.Value_Size + Natural (S.Slots) * Link
+        + Natural (S.Buckets)
+          * (Ada.Containers.Hash_Type'Max_Size_In_Storage_Elements
+             + S.Index_Size + Link)
+        + Natural (S.Count) * Positive'Max_Size_In_Storage_Elements;
+   end Store_Held_Bytes;
+
+   function Interned_Values return Natural is
+      Total : Natural := 0;
+   begin
+      for S in Stats.Value_Store_Name loop
+         if S /= Paint_Store then
+            Total := Total + Store_Entries (S);
+         end if;
+      end loop;
+      return Total;
+   end Interned_Values;
+
+   function Interned_Value_Bytes return Natural is
+      Total : Natural := 0;
+   begin
+      for S in Stats.Value_Store_Name loop
+         if S /= Paint_Store then
+            Total := Total + Store_Entry_Bytes (S);
+         end if;
+      end loop;
+      return Total;
+   end Interned_Value_Bytes;
+
+   --  Every entry an arena holds: its value stores, text, gradients and
+   --  dash arrays.
+   function Arena_Value_Count (A : Value_Arena) return Natural is
+      Total : Natural := 0;
+   begin
+      if A not in Arena_Number or else Arena_Sets (A) = null then
+         return 0;
+      end if;
+      declare
+         Set : Store_Set renames Arena_Sets (A).all;
+      begin
+         for S in Stats.Value_Store_Name loop
+            Total := Total + Natural (Shape_Of (Set, S).Count);
+         end loop;
+         return Total + Text_Count (Set.Texts)
+           + Natural (Set.Gradients.Refs.Length) + Set.Dashes.Spans.Last_Index;
+      end;
+   end Arena_Value_Count;
+
 
    --  What an immediate holds a number as: a whole magnitude in sixteen
    --  bits, which is what the lengths and the flex factors a stylesheet
@@ -2437,13 +3191,13 @@ package body Adi.CSS_Styles is
          when RGBA =>
             null;
       end case;
-      return Stored (Color_Values.Intern (V));
+      return Store_Color (V, Scope_Values);
    end Intern;
 
    function Color_Of (R : Value_Ref) return Color_Value is
    begin
       if Is_Stored (R) then
-         return Color_Values.Get (Stored_Index (R));
+         return Ref_Color (R);
       end if;
 
       declare
@@ -2466,19 +3220,19 @@ package body Adi.CSS_Styles is
      (if Fits_Whole (V.Amount)
       then Immediate
         (CSS_Unit'Pos (V.Unit) * Length_Unit_Unit + Whole (V.Amount))
-      else Stored (Length_Values.Intern (V)));
+      else Store_Length (V, Scope_Values));
 
    function Length_Of (R : Value_Ref) return Length_Value is
-     (if Is_Stored (R) then Length_Values.Get (Stored_Index (R))
+     (if Is_Stored (R) then Ref_Length (R)
       else (Amount => Float (Payload (R) mod Length_Unit_Unit),
             Unit   => CSS_Unit'Val (Payload (R) / Length_Unit_Unit)));
 
    function Intern_Float (V : Float) return Value_Ref is
      (if Fits_Whole (V) then Immediate (Whole (V))
-      else Stored (Float_Kinds.Intern (V)));
+      else Store_Float (V, Scope_Values));
 
    function Float_Of (R : Value_Ref) return Float is
-     (if Is_Stored (R) then Float_Kinds.Get (Stored_Index (R))
+     (if Is_Stored (R) then Ref_Float (R)
       else Float (Payload (R)));
 
    function Intern (V : Opacity_Value) return Value_Ref is
@@ -2504,100 +3258,100 @@ package body Adi.CSS_Styles is
    ---------------------------------------------------------------------
 
    function Intern (V : Size_Value) return Value_Ref is
-     (Stored (Size_Values.Intern (V)));
+     (Store_Size (V, Scope_Values));
    function Size_Of (R : Value_Ref) return Size_Value is
-     (Size_Values.Get (Stored_Index (R)));
+     (Ref_Size (R));
 
    function Intern (V : CSS_Box_Value) return Value_Ref is
-     (Stored (Box_Values.Intern (V)));
+     (Store_Box (V, Scope_Values));
    function Box_Of (R : Value_Ref) return CSS_Box_Value is
-     (Box_Values.Get (Stored_Index (R)));
+     (Ref_Box (R));
 
    function Intern (V : Border_Width_Value) return Value_Ref is
-     (Stored (Border_Width_Values.Intern (V)));
+     (Store_Border_Width (V, Scope_Values));
    function Border_Width_Of (R : Value_Ref) return Border_Width_Value is
-     (Border_Width_Values.Get (Stored_Index (R)));
+     (Ref_Border_Width (R));
 
    function Intern (V : Border_Color_Value) return Value_Ref is
-     (Stored (Border_Color_Values.Intern (V)));
+     (Store_Border_Color (V, Scope_Values));
    function Border_Color_Of (R : Value_Ref) return Border_Color_Value is
-     (Border_Color_Values.Get (Stored_Index (R)));
+     (Ref_Border_Color (R));
 
    function Intern (V : Border_Style_Value) return Value_Ref is
-     (Stored (Border_Style_Values.Intern (V)));
+     (Store_Border_Style (V, Scope_Values));
    function Border_Style_Of (R : Value_Ref) return Border_Style_Value is
-     (Border_Style_Values.Get (Stored_Index (R)));
+     (Ref_Border_Style (R));
 
    function Intern (V : Border_Radius_Value) return Value_Ref is
-     (Stored (Border_Radius_Values.Intern (V)));
+     (Store_Border_Radius (V, Scope_Values));
    function Border_Radius_Of (R : Value_Ref) return Border_Radius_Value is
-     (Border_Radius_Values.Get (Stored_Index (R)));
+     (Ref_Border_Radius (R));
 
    function Intern (V : Gap_Value) return Value_Ref is
-     (Stored (Gap_Values.Intern (V)));
+     (Store_Gap (V, Scope_Values));
    function Gap_Of (R : Value_Ref) return Gap_Value is
-     (Gap_Values.Get (Stored_Index (R)));
+     (Ref_Gap (R));
 
    function Intern (V : Box_Shadow_Value) return Value_Ref is
-     (Stored (Shadow_Values.Intern (V)));
+     (Store_Shadow (V, Scope_Values));
    function Box_Shadow_Of (R : Value_Ref) return Box_Shadow_Value is
-     (Shadow_Values.Get (Stored_Index (R)));
+     (Ref_Shadow (R));
 
    function Intern (V : Transition_Spec) return Value_Ref is
-     (Stored (Transition_Values.Intern (V)));
+     (Store_Transition (V, Scope_Values));
    function Transition_Of (R : Value_Ref) return Transition_Spec is
-     (Transition_Values.Get (Stored_Index (R)));
+     (Ref_Transition (R));
 
    function Intern (V : Inset_Value) return Value_Ref is
-     (Stored (Inset_Values.Intern (V)));
+     (Store_Inset (V, Scope_Values));
    function Inset_Of (R : Value_Ref) return Inset_Value is
-     (Inset_Values.Get (Stored_Index (R)));
+     (Ref_Inset (R));
 
    function Intern (V : Line_Height_Value) return Value_Ref is
-     (Stored (Line_Height_Values.Intern (V)));
+     (Store_Line_Height (V, Scope_Values));
    function Line_Height_Of (R : Value_Ref) return Line_Height_Value is
-     (Line_Height_Values.Get (Stored_Index (R)));
+     (Ref_Line_Height (R));
 
    function Intern (V : Flex_Basis_Value) return Value_Ref is
-     (Stored (Flex_Basis_Values.Intern (V)));
+     (Store_Flex_Basis (V, Scope_Values));
    function Flex_Basis_Of (R : Value_Ref) return Flex_Basis_Value is
-     (Flex_Basis_Values.Get (Stored_Index (R)));
+     (Ref_Flex_Basis (R));
 
    function Intern (V : Object_Position_Value) return Value_Ref is
-     (Stored (Object_Position_Values.Intern (V)));
+     (Store_Position (V, Scope_Values));
    function Object_Position_Of (R : Value_Ref) return Object_Position_Value is
-     (Object_Position_Values.Get (Stored_Index (R)));
+     (Ref_Position (R));
 
    function Intern (V : Background_Image_Value) return Value_Ref is
-     (Stored (Bg_Image_Values.Intern (V)));
+     (Store_Bg_Image (V, Scope_Values));
    function Background_Image_Of (R : Value_Ref)
      return Background_Image_Value is
-     (Bg_Image_Values.Get (Stored_Index (R)));
+     (Ref_Bg_Image (R));
 
    function Intern (V : Font_Family_Value) return Value_Ref is
-     (Stored (Font_Family_Values.Intern (V)));
+     (Store_Font_Family (V, Scope_Values));
    function Font_Family_Of (R : Value_Ref) return Font_Family_Value is
-     (Font_Family_Values.Get (Stored_Index (R)));
+     (Ref_Font_Family (R));
 
    function Intern (V : Content_Value) return Value_Ref is
-     (Stored (Content_Values.Intern (V)));
+     (Store_Content (V, Scope_Values));
    function Content_Of (R : Value_Ref) return Content_Value is
-     (Content_Values.Get (Stored_Index (R)));
+     (Ref_Content (R));
    function Intern (V : Mask_Size_Value) return Value_Ref is
-     (Stored (Mask_Size_Values.Intern (V)));
+     (Store_Mask_Size (V, Scope_Values));
    function Mask_Size_Of (R : Value_Ref) return Mask_Size_Value is
-     (Mask_Size_Values.Get (Stored_Index (R)));
+     (Ref_Mask_Size (R));
 
    function Intern (V : List_Style_Type_Value) return Value_Ref is
-     (Stored (List_Type_Values.Intern (V)));
+     (Store_List_Type (V, Scope_Values));
    function List_Style_Type_Of (R : Value_Ref) return List_Style_Type_Value is
-     (List_Type_Values.Get (Stored_Index (R)));
+     (Ref_List_Type (R));
 
    function Intern (V : List_Style_Image_Value) return Value_Ref is
-     (Stored (List_Image_Values.Intern (V)));
+     (Store_List_Image (V, Scope_Values));
    function List_Style_Image_Of (R : Value_Ref)
      return List_Style_Image_Value is
-     (List_Image_Values.Get (Stored_Index (R)));
+     (Ref_List_Image (R));
 
    ---------------------------------------------------------------------
    --  The one signed value: non-negative in the reference, the rest in
@@ -2606,10 +3360,10 @@ package body Adi.CSS_Styles is
 
    function Intern (V : Order_Value) return Value_Ref is
      (if V >= 0 then Immediate (Natural (V))
-      else Stored (Order_Values.Intern (V)));
+      else Store_Order (V, Scope_Values));
 
    function Order_Of (R : Value_Ref) return Order_Value is
-     (if Is_Stored (R) then Order_Values.Get (Stored_Index (R))
+     (if Is_Stored (R) then Ref_Order (R)
       else Order_Value (Payload (R)));
 
    ---------------------------------------------------------------------
@@ -2841,9 +3595,9 @@ package body Adi.CSS_Styles is
    function Intern (V : Z_Index_Value) return Value_Ref is
      (if V = Auto_Z_Index then Immediate (0)
       elsif V in 0 .. Z_Index_Value'Last - 1 then Immediate (Natural (V) + 1)
-      else Stored (Z_Index_Values.Intern (V)));
+      else Store_Z_Index (V, Scope_Values));
    function Z_Index_Of (R : Value_Ref) return Z_Index_Value is
-     (if Is_Stored (R) then Z_Index_Values.Get (Stored_Index (R))
+     (if Is_Stored (R) then Ref_Z_Index (R)
       elsif Payload (R) = 0 then Auto_Z_Index
       else Z_Index_Value (Payload (R) - 1));
 
@@ -2853,9 +3607,9 @@ package body Adi.CSS_Styles is
    ---------------------------------------------------------------------
 
    function Intern (V : Margin_Value) return Value_Ref is
-     (Stored (Margin_Values.Intern (V)));
+     (Store_Margin (V, Scope_Values));
    function Margin_Of (R : Value_Ref) return Margin_Value is
-     (Margin_Values.Get (Stored_Index (R)));
+     (Ref_Margin (R));
 
    function Intern (V : Border_Style_Kind) return Value_Ref is
      (Immediate (Border_Style_Kind'Pos (V)));
@@ -2863,19 +3617,20 @@ package body Adi.CSS_Styles is
      (Border_Style_Kind'Val (Payload (R)));
 
    function Intern (V : Grid_Track_List) return Value_Ref is
-     (Stored (Track_Values.Intern (V)));
+     (Store_Tracks (V, Scope_Values));
    function Tracks_Of (R : Value_Ref) return Grid_Track_List is
-     (Track_Values.Get (Stored_Index (R)));
+     (Ref_Tracks (R));
 
    --  Grid_Tracks_Id N is entry N of Track_Values; No_Grid_Tracks has
    --  none.
+   --  A local one is the local id, which the stored reference carries.
    function Tracks_Id (List : Grid_Track_List) return Grid_Tracks_Id is
      (if List = Default_Grid_Track_List then No_Grid_Tracks
-      else Grid_Tracks_Id (Track_Values.Intern (List)));
+      else Grid_Tracks_Id (Payload (Store_Tracks (List, Scope_Values))));
 
    function Tracks_Of (Id : Grid_Tracks_Id) return Grid_Track_List is
      (if Id = No_Grid_Tracks then Default_Grid_Track_List
-      else Track_Values.Get (Positive (Id)));
+      else Read_Tracks (Natural (Id)));
 
    function Intern (V : Grid_Line_Names_Value) return Value_Ref is
      (Immediate (Natural (V.Names)));
@@ -2891,19 +3646,38 @@ package body Adi.CSS_Styles is
    function Is_Inline (V : Grid_Line_Value) return Boolean is
      (V.Name = No_CSS_Text and then abs (Long_Long_Integer (V.Number)) <= Inline_Line_Number);
 
+   --  Where a line that is not inline goes: an arena's, or the global
+   --  store.
+   function Line_Place (V : Grid_Line_Value) return Value_Arena is
+     (Place (Home (V), Scope_Values));
+
    function Line_Fits (V : Grid_Line_Value) return Boolean is
-     (Is_Inline (V) or else Grid_Line_Values.Find (V) > 0
-      or else Grid_Line_Values.Count < Max_Grid_Line_Values);
+     (Is_Inline (V)
+      or else (if Line_Place (V) in Arena_Number
+               then Arenas.Is_Open (Line_Place (V))
+                 and then (Set_Of (Line_Place (V)) = null
+                           or else Grid_Line_Values.Find
+                                     (Set_Of (Line_Place (V)).Grid_Lines, V) > 0
+                           or else Grid_Line_Values.Count
+                                     (Set_Of (Line_Place (V)).Grid_Lines)
+                                   < Arenas.Max_Arena_Values)
+               else Grid_Line_Values.Find (Global.Grid_Lines, V) > 0
+                 or else Grid_Line_Values.Count (Global.Grid_Lines)
+                           < Max_Grid_Line_Values));
 
    function Intern (V : Grid_Line_Value) return Value_Ref is
    begin
       if Is_Inline (V) then
          return Immediate
            (V.Number + Line_Offset + (if V.Span then Line_Span_Bit else 0));
-      elsif Grid_Line_Values.Find (V) > 0
-        or else Grid_Line_Values.Count < Max_Grid_Line_Values
+      elsif Line_Place (V) in Arena_Number then
+         return Stored
+           (Arenas.Local_Id (Line_Place (V), Local_Grid_Line (V, Line_Place (V))));
+      elsif Grid_Line_Values.Find (Global.Grid_Lines, V) > 0
+        or else Grid_Line_Values.Count (Global.Grid_Lines) < Max_Grid_Line_Values
       then
-         return Stored (Grid_Line_Values.Intern (V));
+         return Stored
+           (Grid_Line_Values.Intern (Global.Grid_Lines, V, Global_Values));
       end if;
       if not Line_Values_Full_Reported then
          Line_Values_Full_Reported := True;
@@ -2918,7 +3692,7 @@ package body Adi.CSS_Styles is
    function Grid_Line_Of (R : Value_Ref) return Grid_Line_Value is
    begin
       if Is_Stored (R) then
-         return Grid_Line_Values.Get (Stored_Index (R));
+         return Ref_Grid_Line (R);
       end if;
       declare
          P : constant Natural := Payload (R);
@@ -4278,7 +5052,8 @@ package body Adi.CSS_Styles is
          else Grid_Tracks_Id (Stored_Index (V)));
    end Resolve_Tracks;
 
-   procedure Resolve_Into (R : in out Resolved_Style; Slots : Slot_List) is
+   procedure Resolve_Into
+     (R : in out Resolved_Style; Slots : Slot_List; Into : Value_Arena) is
       Radius      : Corner_Radii := [others => Opt_Length.Get_Default];
       Widths      : Edge_Lengths := [others => Zero_Length];
       Width_Given : array (Edge) of Boolean := [others => False];
@@ -4406,7 +5181,7 @@ package body Adi.CSS_Styles is
          R.Gap := Gaps;
       end if;
       if Lines_Named then
-         R.Grid_Lines := Grid_Lines (Lines);
+         R.Grid_Lines := Grid_Lines_In (Lines, Into);
       end if;
       R.Outline_Width :=
         (if R.Outline_Style = Outline_None then Default_Outline_Width else Outline_W);
@@ -4418,7 +5193,7 @@ package body Adi.CSS_Styles is
    function Resolve_List (Slots : Slot_List) return Resolved_Style is
    begin
       return R : Resolved_Style := Unset_Resolved do
-         Resolve_Into (R, Slots);
+         Resolve_Into (R, Slots, Scope_Values);
       end return;
    end Resolve_List;
 
@@ -4426,6 +5201,7 @@ package body Adi.CSS_Styles is
      (Resolve_List (L.Items (1 .. L.Count)));
 
    procedure Intern_Lines (L : Rule_Slots) is
+      Into  : constant Value_Arena := Scope_Values;
       Lines : Grid_Line_Set := Unnamed_Lines;
       Named : Boolean := False;
       Id    : Grid_Lines_Id with Unreferenced;
@@ -4440,7 +5216,7 @@ package body Adi.CSS_Styles is
          end if;
       end loop;
       if Named then
-         Id := Grid_Lines (Lines);
+         Id := Grid_Lines_In (Lines, Into);
       end if;
    end Intern_Lines;
 
@@ -4454,6 +5230,7 @@ package body Adi.CSS_Styles is
       else Style.Color);
 
    procedure Use_Current_Color (Style : in out Resolved_Style) is
+      Into : constant Value_Arena := Scope_Values;
       Used : Color_Value;
    begin
       if Is_Current (Style.Color) then
@@ -4509,7 +5286,7 @@ package body Adi.CSS_Styles is
                end if;
             end loop;
             Style.Background_Image :=
-              Linear_Gradient (G.Angle, Stops, G.Stop_Count);
+              Linear_Gradient_In (G.Angle, Stops, G.Stop_Count, Into);
          end;
       end if;
    end Use_Current_Color;
@@ -4804,16 +5581,42 @@ package body Adi.CSS_Styles is
       end case;
    end Put_Whole;
 
-   procedure Apply_Property
-     (L : in out Rule_Slots; P : CSS_Property; R : Value_Ref) is
+   --  Work with the write scope on Home when it is an arena: the values
+   --  a slot list takes from a reference into an arena are interned
+   --  where it lives, so a value of an arena's is never copied to the
+   --  global stores, and one interned again there is the reference it
+   --  was.
+   procedure In_Home (Home : Value_Arena; Work : not null access procedure) is
+      Saved : Value_Arena;
    begin
-      Take_Out_All (L, P);
-      Put_Whole (L, P, R);
+      Arenas.Enter (Home, Saved);
+      Work.all;
+      Arenas.Leave (Saved);
+   exception
+      when others =>
+         Arenas.Leave (Saved);
+         raise;
+   end In_Home;
+
+   procedure Apply_Property
+     (L : in out Rule_Slots; P : CSS_Property; R : Value_Ref)
+   is
+      procedure Work is
+      begin
+         Take_Out_All (L, P);
+         Put_Whole (L, P, R);
+      end Work;
+   begin
+      if Is_Local (R) then
+         In_Home (Ref_Arena (R), Work'Access);
+      else
+         Work;
+      end if;
    end Apply_Property;
 
    --  One part, on the terms the record's four-argument Apply_Property
    --  states; a property outside Parted_Properties takes its whole value.
-   procedure Apply_Property
+   procedure Apply_Part
      (L : in out Rule_Slots; P : CSS_Property; Part : Slot_Part;
       R : Value_Ref)
    is
@@ -4856,6 +5659,22 @@ package body Adi.CSS_Styles is
          when others =>
             Put_Whole (L, P, R);
       end case;
+   end Apply_Part;
+
+   procedure Apply_Property
+     (L : in out Rule_Slots; P : CSS_Property; Part : Slot_Part;
+      R : Value_Ref)
+   is
+      procedure Work is
+      begin
+         Apply_Part (L, P, Part, R);
+      end Work;
+   begin
+      if Is_Local (R) then
+         In_Home (Ref_Arena (R), Work'Access);
+      else
+         Apply_Part (L, P, Part, R);
+      end if;
    end Apply_Property;
 
    --  The slots clearing the whole of P comes to, as Slots_Of answers
@@ -5202,10 +6021,33 @@ package body Adi.CSS_Styles is
 
    function Index (H : Rules_Handle) return Natural is (Natural (H));
 
+   function Slot_Arena (E : Prop_Slot) return Value_Arena is
+     (if Is_Stored (E.Val) then Ref_Arena (E.Val)
+      elsif E.Op = Set_Value
+        and then (E.Prop in Prop_Fill | Prop_Stroke | Prop_Stroke_Dasharray
+                          | Prop_Grid_Template_Areas
+                  or else (E.Prop = Prop_Grid_Rows and then E.Part = Line_Names_Part))
+      then Arenas.Arena_Of_Id (Payload (E.Val))
+      else Global_Values);
+
+   function Names_Other_Arena
+     (Slots : Slot_List; Allowed : Value_Arena) return Boolean is
+     (for some E of Slots =>
+        Slot_Arena (E) /= Global_Values and then Slot_Arena (E) /= Allowed);
+
+   --  The store holds rule sets for the life of the process, so one
+   --  naming a value in an arena would outlive it.
    function Intern_Rules (L : Rule_Slots) return Rules_Handle is
    begin
       if L.Count = 0 then
          return Empty_Rules;
+      end if;
+
+      if Adi.Build_Profile.Is_Development
+        and then Names_Other_Arena (L.Items (1 .. L.Count), Global_Values)
+      then
+         raise Program_Error with
+           "Intern_Rules: a rule set naming a value in an arena";
       end if;
 
       declare
@@ -5250,4 +6092,6 @@ package body Adi.CSS_Styles is
    function Merge (Base, Override : Rules_Handle) return Rules_Handle is
      (Intern_Rules (Merge (Slots_Of (Base), Override)));
 
+begin
+   Arenas.Add_Release_Hook (Drop_Set'Access);
 end Adi.CSS_Styles;

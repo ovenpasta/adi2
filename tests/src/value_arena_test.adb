@@ -1,0 +1,802 @@
+--  Copyright (C) 2026 Aldo Nicolas Bruno
+--  SPDX-License-Identifier: Apache-2.0
+
+pragma Ada_2022;
+
+with Ada.Strings.Fixed;
+
+with Adi.Build_Profile;
+with Adi.Core;                       use Adi.Core;
+with Adi.CSS_Calc;
+with Adi.CSS_Parser;
+with Adi.CSS_Styles;                 use Adi.CSS_Styles;
+use Adi.CSS_Styles.Store_Statistics;
+with Adi.CSS_Styles.Rule_Pools;      use Adi.CSS_Styles.Rule_Pools;
+with Adi.CSS_Styles.Testing;
+with Test_Support;                   use Test_Support;
+
+--  Value arenas: a reference or id into one carries the local bit and
+--  the arena's number, every reader answers it through the registry,
+--  what names an arena's value goes to that arena, and a released
+--  arena's values read as their type's none. Nothing here reaches the
+--  global stores: their counts stay as they were.
+procedure Value_Arena_Test is
+
+   package VA renames Adi.CSS_Styles.Testing;
+   use type VA.Arena;
+
+   function Img (K : Long_Long_Integer) return String is
+     (Ada.Strings.Fixed.Trim (K'Image, Ada.Strings.Left));
+
+   type Value_Counts is array (Value_Store_Name) of Natural;
+
+   type Global_Counts is record
+      Values    : Value_Counts;
+      Texts     : Natural;
+      Gradients : Natural;
+      Paints    : Natural;
+      Dashes    : Natural;
+      Calc      : Natural;
+      Rule_Sets : Natural;
+   end record;
+
+   function Take return Global_Counts is
+     ((Values    => [for S in Value_Store_Name => Entries (S)],
+       Texts     => Interned_Texts,
+       Gradients => Interned_Gradients,
+       Paints    => Interned_Paints,
+       Dashes    => Interned_Dash_Arrays,
+       Calc      => Adi.CSS_Calc.Node_Count,
+       Rule_Sets => Interned_Rule_Sets));
+
+   Before : Global_Counts;
+
+   --  Bit 31 stored, bit 30 local, the arena's number in bits 29..20,
+   --  the index below.
+   function Local_Ref_Bits (A : VA.Arena; Index : Natural) return Long_Long_Integer is
+     (2 ** 31 + 2 ** 30 + Long_Long_Integer (A) * 2 ** 20
+      + Long_Long_Integer (Index));
+
+   ---------------------------------------------------------------------
+   --  Every value store's reader, through an arena and after it.
+   ---------------------------------------------------------------------
+
+   --  Make builds the value inside the arena's scope, so any text or
+   --  gradient it names is the arena's too.
+   generic
+      type T is private;
+      with function Make return T;
+      with function Intern (V : T) return Value_Ref is <>;
+      with function Read (R : Value_Ref) return T;
+      None : T;
+   procedure Round_Trip (Name : String);
+
+   procedure Round_Trip (Name : String) is
+      A     : VA.Arena := VA.Open;
+      Saved : VA.Arena;
+      V     : T;
+      R     : Value_Ref;
+   begin
+      VA.Enter (A, Saved);
+      V := Make;
+      R := Intern (V);
+      VA.Leave (Saved);
+      Assert (VA.Arena_Of (R) = A, Name & ": the reference names the arena");
+      Assert (Adi.CSS_Styles.Testing.Bits (R) = Local_Ref_Bits (A, 1),
+              Name & ": stored, local, the arena's number, index 1 (got "
+              & Img (Adi.CSS_Styles.Testing.Bits (R)) & ")");
+      Assert (Read (R) = V, Name & ": reads back");
+      Assert (VA.Value_Count (A) >= 1, Name & ": the arena counts it");
+      VA.Release (A);
+      Assert (A = VA.Global, Name & ": release leaves the name global");
+      Assert (Read (R) = None, Name & ": a released arena's value reads as none");
+   end Round_Trip;
+
+   function Stops return Gradient_Stop_Array is
+     ([1 => Gradient_Stop_Auto (C (Red)), 2 => Gradient_Stop_Auto (C (Blue)),
+       others => <>]);
+
+   function Make_Color return Color_Value is (RGBA (1, 2, 3, 0.5));
+   function Make_Length return Length_Value is (Px (10.5));
+   function Make_Size return Size_Value is ((Kind => Fixed, Size => Px (10.5)));
+   function Make_Box return CSS_Box_Value is (CSS_Box (Px (1.5), Px (2.5)));
+   function Make_B_Width return Border_Width_Value is (Border_Width (Px (1.5)));
+   function Make_B_Color return Border_Color_Value is
+     (Border_Color (RGBA (9, 8, 7, 0.5)));
+   function Make_B_Style return Border_Style_Value is
+     (Border_Style (Solid, Dashed, Solid, Dashed));
+   function Make_B_Radius return Border_Radius_Value is (Radius (Px (3.5)));
+   function Make_Gap return Gap_Value is (Gap (Px (4.5)));
+   function Make_Shadow return Box_Shadow_Value is
+     ((Offset_X => Px (2), Offset_Y => Px (3), others => <>));
+   function Make_Trans return Transition_Spec is
+     ((No_Transition with delta Duration => 0.25));
+   function Make_Opacity return Opacity_Value is (0.5);
+   function Make_Inset return Inset_Value is ((Kind => Fixed, Length => Px (3.5)));
+   function Make_L_Height return Line_Height_Value is
+     ((Kind => LH_Number, Multiplier => 1.5));
+   function Make_Basis return Flex_Basis_Value is ((Kind => Fixed, Size => Px (7.5)));
+   function Make_Position return Object_Position_Value is
+     (Object_Position (Px (1.5), Pct (20.0)));
+   function Make_Url return Background_Image_Value is
+     (Background_Image_URL ("arena/a.png"));
+   function Make_Gradient return Background_Image_Value is
+     (Linear_Gradient (33.0, Stops, 2));
+   function Make_Family return Font_Family_Value is
+     ((Kind => By_Name, Name => Intern_Text ("Arena Sans")));
+   function Make_L_Type return List_Style_Type_Value is (List_String ("->"));
+   function Make_L_Image return List_Style_Image_Value is (List_Image ("arena/b.png"));
+   function Make_Content return Content_Value is
+     ((Kind => Content_Text, Text => Intern_Text ("arena text")));
+   function Make_Mask return Mask_Size_Value is
+     ((Kind => Mask_Lengths, Width => Px (5), others => <>));
+   function Make_Order return Order_Value is (-3);
+   function Make_Z return Z_Index_Value is (-5);
+   function Make_Margin return Margin_Value is (Margin (Px (1.5)));
+   function Make_Tracks return Grid_Track_List is
+     ((Count  => 1,
+       Names  => Line_Names ("[a] [b]"),
+       Tracks => [1 => (Kind => Track_Px, Value => 12.0, others => <>),
+                  others => (Kind => Track_Fr, Value => 1.0, others => <>)]));
+   function Make_Line return Grid_Line_Value is
+     (Grid_Line (Number => 2, Name => "arena-line"));
+
+   procedure Test_Readers is
+      procedure Color is new Round_Trip
+        (Color_Value, Make_Color, Read => Color_Of, None => C (Transparent));
+      procedure Length is new Round_Trip
+        (Length_Value, Make_Length, Read => Length_Of, None => Zero_Length);
+      procedure Size is new Round_Trip
+        (Size_Value, Make_Size, Read => Size_Of, None => Default_Size);
+      procedure Box is new Round_Trip
+        (CSS_Box_Value, Make_Box, Read => Box_Of, None => Default_CSS_Box);
+      procedure B_Width is new Round_Trip
+        (Border_Width_Value, Make_B_Width, Read => Border_Width_Of,
+         None => Default_Border_Width);
+      procedure B_Color is new Round_Trip
+        (Border_Color_Value, Make_B_Color, Read => Border_Color_Of,
+         None => Default_Border_Color_Val);
+      procedure B_Style is new Round_Trip
+        (Border_Style_Value, Make_B_Style, Read => Border_Style_Of,
+         None => Default_Border_Style);
+      procedure B_Radius is new Round_Trip
+        (Border_Radius_Value, Make_B_Radius, Read => Border_Radius_Of,
+         None => Default_Radius);
+      procedure Gaps is new Round_Trip
+        (Gap_Value, Make_Gap, Read => Gap_Of, None => Default_Gap);
+      procedure Shadow is new Round_Trip
+        (Box_Shadow_Value, Make_Shadow, Read => Box_Shadow_Of, None => No_Shadow);
+      procedure Trans is new Round_Trip
+        (Transition_Spec, Make_Trans, Read => Transition_Of, None => Default_Transition);
+      procedure Opacity is new Round_Trip
+        (Opacity_Value, Make_Opacity, Read => Opacity_Of, None => 0.0);
+      procedure Inset is new Round_Trip
+        (Inset_Value, Make_Inset, Read => Inset_Of, None => Default_Inset);
+      procedure L_Height is new Round_Trip
+        (Line_Height_Value, Make_L_Height, Read => Line_Height_Of,
+         None => Default_Line_Height);
+      procedure Basis is new Round_Trip
+        (Flex_Basis_Value, Make_Basis, Read => Flex_Basis_Of, None => Default_Flex_Basis);
+      procedure Position is new Round_Trip
+        (Object_Position_Value, Make_Position, Read => Object_Position_Of,
+         None => Default_Object_Position);
+      procedure Url is new Round_Trip
+        (Background_Image_Value, Make_Url, Read => Background_Image_Of,
+         None => Default_Background_Image);
+      procedure Gradient is new Round_Trip
+        (Background_Image_Value, Make_Gradient, Read => Background_Image_Of,
+         None => Default_Background_Image);
+      procedure Family is new Round_Trip
+        (Font_Family_Value, Make_Family, Read => Font_Family_Of,
+         None => Default_Font_Family);
+      procedure L_Type is new Round_Trip
+        (List_Style_Type_Value, Make_L_Type, Read => List_Style_Type_Of,
+         None => Default_List_Style_Type);
+      procedure L_Image is new Round_Trip
+        (List_Style_Image_Value, Make_L_Image, Read => List_Style_Image_Of,
+         None => No_List_Image);
+      procedure Cont is new Round_Trip
+        (Content_Value, Make_Content, Read => Content_Of, None => Default_Content);
+      procedure Mask is new Round_Trip
+        (Mask_Size_Value, Make_Mask, Read => Mask_Size_Of, None => Default_Mask_Size);
+      procedure Order is new Round_Trip
+        (Order_Value, Make_Order, Read => Order_Of, None => Default_Order);
+      procedure Z is new Round_Trip
+        (Z_Index_Value, Make_Z, Read => Z_Index_Of, None => Default_Z_Index);
+      procedure Marg is new Round_Trip
+        (Margin_Value, Make_Margin, Read => Margin_Of, None => Zero_Margin);
+      procedure Tracks is new Round_Trip
+        (Grid_Track_List, Make_Tracks, Read => Tracks_Of,
+         None => Default_Grid_Track_List);
+      procedure Line is new Round_Trip
+        (Grid_Line_Value, Make_Line, Read => Grid_Line_Of, None => Auto_Grid_Line);
+   begin
+      Section ("every value store's reader answers a local reference");
+      Color ("color");
+      Length ("length");
+      Size ("size");
+      Box ("box");
+      B_Width ("border width");
+      B_Color ("border color");
+      B_Style ("border style");
+      B_Radius ("border radius");
+      Gaps ("gap");
+      Shadow ("box shadow");
+      Trans ("transition");
+      Opacity ("opacity");
+      Inset ("inset");
+      L_Height ("line height");
+      Basis ("flex basis");
+      Position ("object position");
+      Url ("background image (url)");
+      Gradient ("background image (gradient)");
+      Family ("font family");
+      L_Type ("list style type");
+      L_Image ("list style image");
+      Cont ("content");
+      Mask ("mask size");
+      Order ("order");
+      Z ("z-index");
+      Marg ("margin");
+      Tracks ("track list");
+      Line ("grid line");
+   end Test_Readers;
+
+   ---------------------------------------------------------------------
+   --  The ids, and calc()
+   ---------------------------------------------------------------------
+
+   procedure Test_Ids is
+      A     : VA.Arena := VA.Open;
+      Saved : VA.Arena;
+      T     : CSS_Text_Id;
+      P     : Paint_Id;
+      D     : Dash_Array_Id;
+      G     : Grid_Lines_Id;
+      K     : Grid_Tracks_Id;
+      L     : Length_Value;
+      Set   : Grid_Line_Set := Unnamed_Lines;
+      List  : Grid_Track_List;
+      Calc_Before : constant Natural := Adi.CSS_Calc.Node_Count;
+
+      function Leaf (Part : Length_Value) return Float is
+        (if Part.Unit = Pct then Part.Amount * 2.0 else Part.Amount);
+   begin
+      Section ("ids carry the local bit and the arena's number");
+      VA.Enter (A, Saved);
+      T := Intern_Text ("arena-only text");
+      Set (Row_Start_Line) := (Line_Named, Grid_Line (Name => "arena-area"));
+      G := Grid_Lines (Set);
+      List.Count := 2;
+      K := Tracks_Id (List);
+      VA.Leave (Saved);
+      P := VA.Paint_URL ("#arena-paint", A);
+      D := VA.Dashes ([Px (3), Px (1.5)], A);
+
+      Assert (VA.Arena_Of (T) = A and then Text_Of (T) = "arena-only text", "text");
+      Assert (Natural (T) = 2 ** 30 + Natural (A) * 2 ** 20 + 1,
+              "a text id: the local bit, the number, index 1");
+      Assert (VA.Arena_Of (P) = A
+              and then Paint_Of (P).Kind = Paint_URL
+              and then Text_Of (Paint_Of (P).Reference) = "#arena-paint", "paint");
+      Assert (VA.Arena_Of (D) = A and then Dash_Count (D) = 2
+              and then Dash_At (D, 2) = Px (1.5), "dash array");
+      Assert (VA.Arena_Of (G) = A
+              and then Text_Of (Lines_Of (G) (Row_Start_Line).Line.Name) = "arena-area",
+              "grid line set");
+      Assert (VA.Arena_Of (K) = A and then Tracks_Of (K).Count = 2, "track list id");
+
+      Assert (VA.Parse_Calc ("calc(100% - 3px)", L, A), "calc() parses into the arena");
+      Assert (VA.Arena_Of (L) = A, "a calc() length names the arena");
+      Assert (L.Amount < 0.0, "its amount is negative (got" & L.Amount'Image & ")");
+      Assert (Adi.CSS_Calc.Image (L) = "calc(100% - 3px)",
+              "its expression prints (got " & Adi.CSS_Calc.Image (L) & ")");
+      Assert (abs (Adi.CSS_Calc.Evaluate (L, Leaf'Access) - 197.0) < 0.001, "it evaluates");
+      Assert (Adi.CSS_Calc.Has_Percent (L), "it holds a percentage");
+      declare
+         Again : Length_Value;
+         Read  : constant Boolean :=
+           VA.Parse_Calc ("calc(100% - 3px)", Again, A);
+      begin
+         Assert (Read and then Again = L, "the same expression is the same length");
+      end;
+      Assert (Adi.CSS_Calc.Node_Count = Calc_Before, "the global calc() table is untouched");
+
+      Section ("a released arena's ids read as none");
+      VA.Release (A);
+      Assert (Text_Of (T) = "", "text");
+      Assert (Paint_Of (P).Kind = Paint_None, "paint");
+      Assert (Dash_Count (D) = 0, "dash array");
+      Assert (Lines_Of (G) = Unnamed_Lines, "grid line set");
+      Assert (Tracks_Of (K) = Default_Grid_Track_List, "track list id");
+      Assert (Adi.CSS_Calc.Evaluate (L, Leaf'Access) = 0.0, "calc() evaluates to zero");
+      Assert (Adi.CSS_Calc.Image (L) = "calc(0px)", "calc() prints as zero");
+      Assert (not Adi.CSS_Calc.Has_Percent (L), "calc() holds no percentage");
+   end Test_Ids;
+
+   ---------------------------------------------------------------------
+   --  Immediates using bit 30 stay immediates
+   ---------------------------------------------------------------------
+
+   type Ref_List is array (Positive range <>) of Value_Ref;
+
+   procedure Test_Immediates is
+      A     : VA.Arena := VA.Open;
+      Saved : VA.Arena;
+      O     : Value_Ref;
+      Z     : Value_Ref;
+      Line  : Value_Ref;
+      Big   : constant Order_Value := 2 ** 30 + 5;
+      Span  : constant Grid_Line_Value := Grid_Line (Number => 7, Span => True);
+   begin
+      Section ("an immediate with bit 30 set is no local reference");
+      VA.Enter (A, Saved);
+      O := Intern (Big);
+      Z := Intern (Z_Index_Value'(Z_Index_Value'Last - 1));
+      Line := Intern (Span);
+      VA.Leave (Saved);
+      for R of Ref_List'[O, Z, Line] loop
+         Assert (Adi.CSS_Styles.Testing.Bits (R) in 2 ** 30 .. 2 ** 31 - 1,
+                 "bit 30 set, bit 31 clear (got " & Img (Adi.CSS_Styles.Testing.Bits (R)) & ")");
+         Assert (VA.Arena_Of (R) = VA.Global, "reads as global");
+      end loop;
+      VA.Release (A);
+      Assert (Order_Of (O) = Big, "order reads back past the release");
+      Assert (Z_Index_Of (Z) = Z_Index_Value'Last - 1, "z-index reads back");
+      Assert (Grid_Line_Of (Line) = Span, "a spanning line reads back");
+   end Test_Immediates;
+
+   ---------------------------------------------------------------------
+   --  What names an arena's value goes to that arena
+   ---------------------------------------------------------------------
+
+   procedure Test_Taint is
+      A     : VA.Arena := VA.Open;
+      Saved : VA.Arena;
+      T     : CSS_Text_Id;
+      Grad  : Background_Image_Value;
+      L     : Length_Value;
+      Stops : Gradient_Stop_Array;
+      Set   : Grid_Line_Set := Unnamed_Lines;
+      List  : Grid_Track_List;
+   begin
+      Section ("a value naming an arena's value goes to the arena");
+      Stops (1) := Gradient_Stop_Auto (C (Green));
+      Stops (2) := Gradient_Stop_Auto (C (Yellow));
+      VA.Enter (A, Saved);
+      T := Intern_Text ("taint");
+      Grad := Linear_Gradient (12.0, Stops, 2);
+      VA.Leave (Saved);
+      Assert (VA.Arena_Of (Grad.Gradient) = A, "the gradient is the arena's");
+      Assert (VA.Parse_Calc ("calc(50% + 1px)", L, A), "calc() parses");
+      Assert (VA.Target = VA.Global, "the scope is global again");
+
+      Assert (VA.Arena_Of (Intern (Font_Family_Value'(Kind => By_Name, Name => T))) = A,
+              "a font family naming the arena's text");
+      Assert (VA.Arena_Of (Intern (Grad)) = A, "a background naming the arena's gradient");
+      Assert (VA.Arena_Of (Intern (L)) = A, "a calc() length of the arena's");
+      Assert (VA.Arena_Of (Intern (Size_Value'(Kind => Fixed, Size => L))) = A,
+              "a size holding it");
+      Assert (VA.Arena_Of (Intern (CSS_Box (Px (1), L))) = A, "a box holding it");
+      Assert (VA.Arena_Of (Intern (Margin (L))) = A, "a margin holding it");
+      Assert (VA.Arena_Of (Intern (Content_Value'(Kind => Content_Text, Text => T))) = A,
+              "content naming the text");
+      Assert (VA.Arena_Of (Intern (Grid_Line_Value'(Number => 1, Name => T, Span => False))) = A,
+              "a grid line naming it");
+      Set (Column_End_Line) := (Line_Named, (Number => 0, Name => T, Span => False));
+      Assert (VA.Arena_Of (Grid_Lines (Set)) = A, "a grid line set naming it");
+      List.Count := 1;
+      List.Names := (Names => T);
+      Assert (VA.Arena_Of (Tracks_Id (List)) = A, "a track list naming it");
+      Assert (VA.Arena_Of (Intern_Paint ((Kind => Paint_URL, Reference => T, others => <>))) = A,
+              "a paint naming it");
+      Assert (VA.Arena_Of (Dashes ([Px (1), L])) = A, "a dash array holding the length");
+      VA.Release (A);
+      Assert (VA.Arena_Of (Grad.Gradient) = VA.Global, "a freed gradient is no arena's");
+   end Test_Taint;
+
+   ---------------------------------------------------------------------
+   --  Rule sets, pools, resolving
+   ---------------------------------------------------------------------
+
+   procedure Test_Rules is
+      A      : VA.Arena := VA.Open;
+      Saved  : VA.Arena;
+      R      : Value_Ref;
+      L      : Rule_Slots;
+      Global_Pool, Bound_Pool : Rule_Pool;
+      Span   : Rule_Span;
+      Refused : Boolean := False;
+   begin
+      Section ("rule sets, pools and resolving");
+      --  Apply_Property interns the value again, in the scope.
+      VA.Enter (A, Saved);
+      R := Intern (RGBA (10, 20, 30, 0.5));
+      Apply_Property (L, Prop_Color, R);
+      VA.Leave (Saved);
+      Assert (VA.Arena_Of (Value_Of (L, Prop_Color)) = A, "the slot names the arena");
+
+      if Adi.Build_Profile.Is_Development then
+         begin
+            declare
+               H : constant Rules_Handle := Intern_Rules (L) with Unreferenced;
+            begin
+               null;
+            end;
+         exception
+            when Program_Error =>
+               Refused := True;
+         end;
+         Assert (Refused, "Intern_Rules refuses a rule set naming an arena's value");
+
+         Refused := False;
+         begin
+            Add (Global_Pool, L, Span);
+         exception
+            when Program_Error =>
+               Refused := True;
+         end;
+         Assert (Refused, "a pool added to outside the arena's scope refuses it");
+      end if;
+
+      VA.Add (Bound_Pool, L, Span, A);
+      Assert (Resolve (Bound_Pool, Span).Color = RGBA (10, 20, 30, 0.5),
+              "a pool whose first set came in the arena's scope takes it and resolves it");
+      Add (Bound_Pool, L, Span);
+      Assert (Resolve (Bound_Pool, Span).Color = RGBA (10, 20, 30, 0.5),
+              "the pool stays bound: a later set of its arena's, in any scope");
+      if Adi.Build_Profile.Is_Development then
+         declare
+            B     : VA.Arena := VA.Open;
+            Other : Rule_Slots;
+         begin
+            VA.Enter (B, Saved);
+            Apply_Property (Other, Prop_Color, Intern (RGBA (7, 7, 7, 0.5)));
+            VA.Leave (Saved);
+            Refused := False;
+            begin
+               VA.Add (Bound_Pool, Other, Span, B);
+            exception
+               when Program_Error =>
+                  Refused := True;
+            end;
+            Assert (Refused, "a pool bound to one arena refuses another's value, in its scope too");
+            VA.Release (B);
+         end;
+      end if;
+
+      --  A slot list given an arena's reference keeps it, in any scope.
+      declare
+         Copy    : Rule_Slots;
+         Colors  : constant Natural := Entries (Color_Store);
+         Box     : Value_Ref;
+      begin
+         Apply_Property (Copy, Prop_Color, R);
+         Assert (Value_Of (Copy, Prop_Color) = R,
+                 "Apply_Property keeps an arena's reference as it is");
+         VA.Enter (A, Saved);
+         Box := Intern (CSS_Box (Px (1.25), Px (2.75)));
+         VA.Leave (Saved);
+         Apply_Property (Copy, Prop_Padding, Box);
+         Assert (VA.Arena_Of (Value_Of (Copy, Prop_Padding, Slot_Part (Edge'Pos (Top)))) = A
+                 and then Length_Of (Value_Of (Copy, Prop_Padding, Slot_Part (Edge'Pos (Left))))
+                            = Px (2.75),
+                 "its parts go to its arena");
+         Apply_Property (Copy, Prop_Border_Color, Slot_Part (Edge'Pos (Right)), R);
+         Assert (Value_Of (Copy, Prop_Border_Color, Slot_Part (Edge'Pos (Right))) = R,
+                 "and so does one part");
+         Assert (Entries (Color_Store) = Colors, "the global colour store is untouched");
+      end;
+
+      declare
+         Lines : Rule_Slots;
+      begin
+         Apply_Property (Lines, Prop_Grid_Area, Line_Part (Row_Start_Line),
+                         Intern (Grid_Line (Number => 4)));
+         declare
+            In_Arena : constant Resolved_Style := VA.Resolve (Lines, A);
+         begin
+            Assert (VA.Arena_Of (In_Arena.Grid_Lines) = A, "Resolve interns the lines Into");
+            Assert (Lines_Of (In_Arena.Grid_Lines) (Row_Start_Line).Line.Number = 4,
+                    "and they read back");
+         end;
+         Add (Bound_Pool, Lines, Span);
+         Assert (VA.Arena_Of (Resolve (Bound_Pool, Span).Grid_Lines) = A,
+                 "a pool resolves into the arena it is bound to");
+      end;
+
+      declare
+         Style : Resolved_Style;
+         Stops : Gradient_Stop_Array;
+      begin
+         Stops (1) := Gradient_Stop_Auto (C (Current_Color));
+         Stops (2) := Gradient_Stop_Auto (C (White));
+         VA.Enter (A, Saved);
+         Style.Background_Image := Linear_Gradient (90.0, Stops, 2);
+         VA.Leave (Saved);
+         Style.Color := C (Red);
+         VA.Use_Current_Color (Style, A);
+         Assert (VA.Arena_Of (Style.Background_Image.Gradient) = A,
+                 "Use_Current_Color's gradient goes Into");
+         Assert (Style.Background_Image.Gradient.Stops (1).Color = C (Red),
+                 "with currentcolor taken");
+      end;
+      VA.Release (A);
+   end Test_Rules;
+
+   --  A pool binds at its first set added in an arena's scope, never
+   --  outside one, and Clear unbinds it.
+   procedure Test_Pool_Binding is
+      A     : VA.Arena := VA.Open;
+      B     : VA.Arena := VA.Open;
+      Saved : VA.Arena;
+      Plain, In_A, In_B : Rule_Slots;
+      Pool  : Rule_Pool;
+      Span  : Rule_Span;
+      Refused : Boolean := False;
+   begin
+      Section ("binding a pool");
+      Apply_Property (Plain, Prop_Color, Intern (C (Red)));
+      VA.Enter (A, Saved);
+      Apply_Property (In_A, Prop_Color, Intern (RGBA (43, 44, 45, 0.5)));
+      VA.Leave (Saved);
+      VA.Enter (B, Saved);
+      Apply_Property (In_B, Prop_Color, Intern (RGBA (46, 47, 48, 0.5)));
+      VA.Leave (Saved);
+
+      Add (Pool, Plain, Span);
+      VA.Add (Pool, In_A, Span, A);
+      Assert (Resolve (Pool, Span).Color = RGBA (43, 44, 45, 0.5),
+              "a set added outside a scope binds nothing: the first scoped one binds");
+      if Adi.Build_Profile.Is_Development then
+         begin
+            VA.Add (Pool, In_B, Span, B);
+         exception
+            when Program_Error =>
+               Refused := True;
+         end;
+         Assert (Refused, "bound to one arena, it refuses another's");
+      end if;
+      Clear (Pool);
+      VA.Add (Pool, In_B, Span, B);
+      Assert (Resolve (Pool, Span).Color = RGBA (46, 47, 48, 0.5),
+              "Clear unbinds: the next scoped set binds anew");
+      Clear (Pool);
+      VA.Release (A);
+      VA.Release (B);
+   end Test_Pool_Binding;
+
+   ---------------------------------------------------------------------
+   --  Numbers and the budget
+   ---------------------------------------------------------------------
+
+   procedure Test_Numbers is
+      Held  : array (1 .. VA.Max_Live_Arenas) of VA.Arena := [others => VA.Global];
+      Count : Natural := 0;
+      Live  : constant Natural := VA.Live_Arenas;
+      First, Again : VA.Arena;
+   begin
+      Section ("arena numbers go round, and run out");
+      First := VA.Open;
+      VA.Release (First);
+      Again := VA.Open;
+      Assert (Again /= First, "a released number is not the next taken");
+      VA.Release (Again);
+
+      for I in Held'Range loop
+         Held (I) := VA.Open;
+         exit when Held (I) = VA.Global;
+         Count := Count + 1;
+      end loop;
+      Assert (Count = VA.Max_Live_Arenas - Live,
+              "every free number opens (" & Count'Image & ")");
+      Assert (VA.Open = VA.Global, "past Max_Live_Arenas Open answers the global stores");
+      for A of Held loop
+         VA.Release (A);
+      end loop;
+      Assert (VA.Live_Arenas = Live, "every one released");
+   end Test_Numbers;
+
+   procedure Test_Budget is
+      A       : VA.Arena := VA.Open;
+      Saved   : VA.Arena;
+      Last    : CSS_Text_Id := No_CSS_Text;
+      Taken   : Natural := 0;
+      Texts   : constant Natural := Interned_Texts;
+
+      function Text (K : Natural) return String is
+        (K'Image & [1 .. Max_CSS_Text_Length - 12 => 'x']);
+   begin
+      Section ("an arena's byte budget");
+      VA.Enter (A, Saved);
+      for K in 1 .. VA.Max_Arena_Bytes / Max_CSS_Text_Length loop
+         Last := Intern_Text (Text (K));
+         exit when Last = No_CSS_Text;
+         Taken := Taken + 1;
+      end loop;
+      VA.Leave (Saved);
+      Assert (Last = No_CSS_Text, "a text past the budget is refused (" & Taken'Image & " taken)");
+      Assert (VA.Refused (A) = 1, "and counted");
+      Assert (VA.Value_Bytes (A) <= VA.Max_Arena_Bytes, "within the budget");
+      Assert (Interned_Texts = Texts, "the global text store is untouched");
+
+      --  The budget is the arena's, every store's.
+      declare
+         Stops : Gradient_Stop_Array;
+         L     : Length_Value;
+         R     : Value_Ref;
+         Set   : Grid_Line_Set := Unnamed_Lines;
+      begin
+         Stops (1) := Gradient_Stop_Auto (C (Olive));
+         Stops (2) := Gradient_Stop_Auto (C (Navy));
+         Set (Row_Start_Line) := (Line_Named, Grid_Line (Number => 77, Span => True));
+         VA.Enter (A, Saved);
+         --  What the texts left, taken by colours.
+         for K in 1 .. 1_000 loop
+            R := Intern (RGBA (K mod 256, K / 256, 4, 0.5));
+            exit when Color_Of (R) = C (Transparent);
+         end loop;
+         Assert (Color_Of (R) = C (Transparent), "a colour past the budget reads as none");
+         Assert (Linear_Gradient (5.0, Stops, 2).Kind = No_Image, "a gradient is refused");
+         Assert (Dashes ([Px (9), Px (2), Px (1), Px (5)]) = No_Dashes, "a dash list is refused");
+         Assert (Intern_Paint ((Kind => Paint_Color, Color => RGBA (9, 9, 9, 0.5))) = No_Paint,
+                 "a paint is refused");
+         Assert (Grid_Lines (Set) = No_Grid_Lines, "a grid line set is refused");
+         declare
+            Read : constant Boolean := Adi.CSS_Calc.Parse ("calc(10% + 3px)", L);
+         begin
+            Assert (not Read and then L = Zero_Length, "a calc() expression is refused");
+         end;
+         VA.Leave (Saved);
+         Assert (VA.Refused (A) = 7, "each counted (" & VA.Refused (A)'Image & ")");
+      end;
+      VA.Release (A);
+   end Test_Budget;
+
+   ---------------------------------------------------------------------
+   --  The edges of the layout, a number taken again
+   ---------------------------------------------------------------------
+
+   --  Decode only: no arena is filled to 2**20 - 1 entries, the byte
+   --  budget refusing long before (Adi.Value_Arenas asserts it at
+   --  compile time), so the per-type cap is a guard no test reaches.
+   procedure Test_Edges is
+      Last : constant Long_Long_Integer :=
+        2 ** 31 + 2 ** 30 + 1_023 * 2 ** 20 + (2 ** 20 - 1);
+      R    : constant Value_Ref := Adi.CSS_Styles.Testing.Ref_Of_Bits (Last);
+   begin
+      Section ("arena 1,023, index 2**20 - 1");
+      Assert (Integer (VA.Arena_Of (R)) = 1_023, "the last arena number decodes");
+      Assert (Color_Of (R) = C (Transparent) and then Size_Of (R) = Default_Size,
+              "an arena not open, and an index past its store, read as none");
+      Assert (Text_Of (CSS_Text_Id (Last - 2 ** 31)) = "", "a text id there reads as empty");
+   end Test_Edges;
+
+   --  A number is taken again once every other free one has been. A
+   --  reference kept from the released arena then reads the new arena's
+   --  value at its index: wrong, but within the new arena's store.
+   procedure Test_Reuse is
+      First, Again, Saved : VA.Arena;
+      Held_Others : array (1 .. VA.Max_Live_Arenas) of VA.Arena := [others => VA.Global];
+      N      : Natural := 0;
+      Stale, Fresh : Value_Ref;
+   begin
+      Section ("a number taken again, and a reference kept from before");
+      First := VA.Open;
+      VA.Enter (First, Saved);
+      Stale := Intern (RGBA (11, 12, 13, 0.5));
+      VA.Leave (Saved);
+      declare
+         Number : constant VA.Arena := First;
+         Free   : Natural;
+      begin
+         VA.Release (First);
+         Free := VA.Max_Live_Arenas - VA.Live_Arenas;
+         Assert (Color_Of (Stale) = C (Transparent), "released: reads as none");
+         loop
+            Again := VA.Open;
+            exit when Again = Number or else Again = VA.Global;
+            N := N + 1;
+            Held_Others (N) := Again;
+         end loop;
+         Assert (Again = Number,
+                 "the number comes back after every other free one (" & N'Image & " between)");
+         Assert (N = Free - 1, "every other free number was taken first");
+      end;
+      VA.Enter (Again, Saved);
+      Fresh := Intern (RGBA (21, 22, 23, 0.5));
+      VA.Leave (Saved);
+      Assert (Fresh = Stale, "the new arena's first value has the stale reference's bits");
+      Assert (Color_Of (Stale) = RGBA (21, 22, 23, 0.5),
+              "so the stale reference reads the new arena's value");
+      VA.Release (Again);
+      for K in 1 .. N loop
+         VA.Release (Held_Others (K));
+      end loop;
+   end Test_Reuse;
+
+   ---------------------------------------------------------------------
+   --  The parser's entry points
+   ---------------------------------------------------------------------
+
+   procedure Test_Parser is
+      A     : VA.Arena := VA.Open;
+      Sheet : Adi.CSS_Parser.Rule_Sheet;
+      OK    : Boolean;
+      Slots : Rule_Slots;
+   begin
+      Section ("a parse interns Into");
+      Slots := VA.Declaration_Slots ("color", "rgba(1, 2, 3, 0.25)", A);
+      Assert (VA.Arena_Of (Value_Of (Slots, Prop_Color)) = A
+              and then Color_Of (Value_Of (Slots, Prop_Color)) = RGBA (1, 2, 3, 0.25),
+              "Declaration_Slots");
+      Slots := VA.Declaration_Slots ("font-family", "Arena Mono", A);
+      Assert (VA.Arena_Of (Font_Family_Of (Value_Of (Slots, Prop_Font_Family)).Name) = A,
+              "its text goes there too");
+      VA.Load_Rules
+        (Sheet,
+         "p { color: rgba(4, 5, 6, 0.25); width: calc(100% - 7px);"
+         & " background-image: linear-gradient(red, blue) }",
+         OK, A);
+      Assert (OK and then Adi.CSS_Parser.Written_Count (Sheet) = 1, "Load_Rules reads the sheet");
+      declare
+         W : constant Rule_Slots := Adi.CSS_Parser.Written_Slots (Sheet, 1);
+      begin
+         Assert (VA.Arena_Of (Value_Of (W, Prop_Color)) = A, "its colour is the arena's");
+         Assert (VA.Arena_Of (Size_Of (Value_Of (W, Prop_Width)).Size) = A,
+                 "its calc() width is the arena's");
+         Assert (VA.Arena_Of (Value_Of (W, Prop_Width)) = A, "and so is the size holding it");
+         Assert (VA.Arena_Of (Background_Image_Of (Value_Of (W, Prop_Background_Image)).Gradient)
+                 = A, "its gradient is the arena's");
+      end;
+      Assert (VA.Target = VA.Global, "the scope is global after the parse");
+      VA.Release (A);
+   end Test_Parser;
+
+   After : Global_Counts;
+begin
+   Start_Suite ("Value Arena Test");
+   Before := Take;
+
+   Test_Readers;
+   Test_Ids;
+   Test_Immediates;
+   Test_Taint;
+   Test_Rules;
+   Test_Pool_Binding;
+   Test_Numbers;
+   Test_Budget;
+   Test_Edges;
+   Test_Reuse;
+   Test_Parser;
+
+   Section ("the global stores");
+   After := Take;
+   for S in Value_Store_Name loop
+      Assert (After.Values (S) = Before.Values (S),
+              Store_Key (S) & ": nothing local reached the global store ("
+              & Before.Values (S)'Image & " ->" & After.Values (S)'Image & ")");
+   end loop;
+   Assert (After.Texts = Before.Texts, "text");
+   Assert (After.Gradients = Before.Gradients, "gradients");
+   Assert (After.Paints = Before.Paints, "paints");
+   Assert (After.Dashes = Before.Dashes, "dash arrays");
+   Assert (After.Calc = Before.Calc, "calc()");
+   Assert (VA.Live_Arenas = 0, "every arena released");
+
+   Section ("with no arena named, the global stores");
+   declare
+      Lines : Rule_Slots;
+      Set_Before : constant Natural := Interned_Grid_Line_Sets;
+   begin
+      Apply_Property (Lines, Prop_Grid_Area, Line_Part (Row_Start_Line),
+                      Intern (Grid_Line (Number => 9)));
+      Assert (VA.Arena_Of (Resolve (Lines).Grid_Lines) = VA.Global
+              and then Interned_Grid_Line_Sets = Set_Before + 1,
+              "Resolve with no Into interns the lines globally");
+   end;
+   Assert (VA.Arena_Of (Intern (Px (1.25))) = VA.Global
+           and then Entries (Length_Store) = Before.Values (Length_Store) + 1,
+           "a value naming nothing local, interned with no scope, is global");
+   Finish;
+end Value_Arena_Test;

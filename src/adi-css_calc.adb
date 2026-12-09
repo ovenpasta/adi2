@@ -10,9 +10,11 @@ with Ada.Strings.Fixed;
 with Ada.Strings.Hash;
 with Ada.Strings.Unbounded;
 with Ada.Unchecked_Conversion;
+with Ada.Unchecked_Deallocation;
 with Interfaces;
 with Adi.Build_Profile;
 with Adi.Capped;
+with Adi.Value_Arenas;
 with Adi.Intern_Trace;
 
 package body Adi.CSS_Calc is
@@ -27,10 +29,63 @@ package body Adi.CSS_Calc is
 
    package Node_Tables is new Adi.Capped.Vectors (Node_Vectors, Max_Nodes);
 
-   Nodes : Node_Tables.Capped_Vector;
-   Roots : Root_Maps.Map;
+   package Arenas renames Adi.Value_Arenas;
+   use type Arenas.Value_Arena;
 
-   function Node_Count return Natural is (Nodes.Length);
+   --  Expressions, each kept once and named by its root: the global
+   --  table, and one per value arena that has interned one.
+   type Calc_Table is limited record
+      Nodes : Node_Tables.Capped_Vector;
+      Roots : Root_Maps.Map;
+   end record;
+
+   type Table_Access is access all Calc_Table;
+
+   Shared       : aliased Calc_Table;
+   Arena_Tables : array (Arenas.Arena_Number) of Table_Access;
+
+   procedure Free is new Ada.Unchecked_Deallocation (Calc_Table, Table_Access);
+
+   --  An arena's table goes with it (Value_Arenas' release hook).
+   procedure Drop_Table (Arena : Arenas.Arena_Number) is
+   begin
+      Free (Arena_Tables (Arena));
+   exception
+      when others =>
+         Arena_Tables (Arena) := null;
+   end Drop_Table;
+
+   --  The table L's expression is in and its root there; null and zero
+   --  when L names none, or names one in a table since dropped.
+   procedure Locate (L : Length_Value; T : out Table_Access; Root : out Natural) is
+   begin
+      if L.Unit = Calc and then L.Amount >= 1.0 then
+         --  The global table's: a whole amount, the root.
+         T := Shared'Access;
+         Root := 0;
+         if L.Amount <= Float (Shared.Nodes.Last_Index)
+           and then L.Amount = Float'Truncation (L.Amount)
+         then
+            Root := Natural (L.Amount);
+         end if;
+      else
+         --  An arena's: the local id the amount's bits carry.
+         declare
+            Id : constant Natural :=
+              (if L.Unit = Calc then Arenas.Calc_Id (L.Amount) else 0);
+         begin
+            T := (if Id = 0 then null
+                  else Arena_Tables (Arenas.Arena_Of_Id (Id)));
+            Root := Arenas.Local_Index (Id);
+         end;
+      end if;
+      if T = null or else Root = 0 or else Root > T.Nodes.Last_Index then
+         T := null;
+         Root := 0;
+      end if;
+   end Locate;
+
+   function Node_Count return Natural is (Shared.Nodes.Length);
 
    --  Tells Adi.Intern_Trace of an expression the table answered: its
    --  root node, zero when the table refused it.
@@ -47,10 +102,10 @@ package body Adi.CSS_Calc is
    function Node_Bytes return Natural is
       Link  : constant Natural := Standard'Address_Size / 8;
       Total : Natural :=
-        Natural (Nodes.Contents.Capacity) * Node'Max_Size_In_Storage_Elements
-        + Natural (Roots.Capacity) * Link;
+        Natural (Shared.Nodes.Contents.Capacity) * Node'Max_Size_In_Storage_Elements
+        + Natural (Shared.Roots.Capacity) * Link;
    begin
-      for C in Roots.Iterate loop
+      for C in Shared.Roots.Iterate loop
          Total := Total + Root_Maps.Key (C)'Length
            + 2 * Integer'Max_Size_In_Storage_Elements
            + Positive'Max_Size_In_Storage_Elements + 3 * Link;
@@ -283,28 +338,22 @@ package body Adi.CSS_Calc is
       return Ada.Strings.Unbounded.To_String (Text);
    end Key;
 
-   function Valid_Id (L : Length_Value) return Natural is
-   begin
-      if L.Unit = Calc and then L.Amount >= 1.0 and then L.Amount <= Float (Nodes.Last_Index)
-        and then L.Amount = Float'Truncation (L.Amount)
-      then
-         return Natural (L.Amount);
-      end if;
-      return 0;
-   end Valid_Id;
-
    function Image (L : Length_Value) return String is
+      T    : Table_Access;
+      Root : Natural;
    begin
       if L.Unit /= Calc then
          return Number_Image (L.Amount) & Unit_Suffix (L.Unit);
-      elsif Valid_Id (L) = 0 then
+      end if;
+      Locate (L, T, Root);
+      if Root = 0 then
          return "calc(0px)";
       end if;
       declare
          use Ada.Strings.Unbounded;
          Text : Unbounded_String := To_Unbounded_String ("calc");
       begin
-         Append_Infix (Text, Nodes.Contents, Valid_Id (L));
+         Append_Infix (Text, T.Nodes.Contents, Root);
          --  A sum is already parenthesised.
          if Element (Text, 5) /= '(' then
             Insert (Text, 5, "(");
@@ -326,17 +375,19 @@ package body Adi.CSS_Calc is
       return E.Tree.Last_Index;
    end Root;
 
-   --  Nodes (From) and what is under it, appended to Tree.
-   procedure Copy (From : Positive; Tree : in out Node_Vectors.Vector) is
-      N : Node := Nodes (From);
+   --  T's node From and what is under it, appended to Tree.
+   procedure Copy
+     (T : not null Table_Access; From : Positive; Tree : in out Node_Vectors.Vector)
+   is
+      N : Node := T.Nodes (From);
    begin
       if N.Kind in Leaf | Number then
          Tree.Append (N);
          return;
       end if;
-      Copy (N.Left, Tree);
+      Copy (T, N.Left, Tree);
       N.Left := Tree.Last_Index;
-      Copy (N.Right, Tree);
+      Copy (T, N.Right, Tree);
       N.Right := Tree.Last_Index;
       Tree.Append (N);
    end Copy;
@@ -345,10 +396,16 @@ package body Adi.CSS_Calc is
       E : Expr;
    begin
       if L.Unit = Calc then
-         if Valid_Id (L) = 0 then
-            raise Constraint_Error with "a Calc length naming no expression";
-         end if;
-         Copy (Valid_Id (L), E.Tree);
+         declare
+            T    : Table_Access;
+            Root : Natural;
+         begin
+            Locate (L, T, Root);
+            if Root = 0 then
+               raise Constraint_Error with "a Calc length naming no expression";
+            end if;
+            Copy (T, Root, E.Tree);
+         end;
       else
          --  Zero has no sign here: text and Ada literals agree on it.
          E.Tree.Append
@@ -424,6 +481,8 @@ package body Adi.CSS_Calc is
    function Clamp (Low, Value, High : Expr) return Expr is
      (Join (Max, Low, Join (Min, Value, High)));
 
+   --  Kept in the table of the arena the write scope names
+   --  (Adi.Value_Arenas), the global one outside a scope.
    function Calc (E : Expr) return Length_Value is
       R : constant Positive := Root (E);
    begin
@@ -449,32 +508,59 @@ package body Adi.CSS_Calc is
       end;
 
       declare
-         K     : constant String := Key (E.Tree, R);
-         Found : constant Root_Maps.Cursor := Roots.Find (K);
-         Base  : constant Natural := Nodes.Length;
-         Moved : Node_Vectors.Vector;
+         Where : constant Arenas.Value_Arena := Arenas.Target;
+         N     : constant Natural := (if Where in Arenas.Arena_Number then Natural (Where) else 0);
       begin
-         if Root_Maps.Has_Element (Found) then
-            declare
-               Held : constant Positive := Root_Maps.Element (Found);
-            begin
-               Trace (K, Held);
-               return (Amount => Float (Held), Unit => Calc);
-            end;
+         if N > 0 and then not Arenas.Is_Open (Where) then
+            raise Constraint_Error with "calc(): an arena since released";
+         elsif N > 0 and then Arena_Tables (Where) = null then
+            Arena_Tables (Where) := new Calc_Table;
          end if;
-         for N of E.Tree loop
-            Moved.Append
-              ((N with delta
-                  Left  => (if N.Left = 0 then 0 else N.Left + Base),
-                  Right => (if N.Right = 0 then 0 else N.Right + Base)));
-         end loop;
-         if not Nodes.Append (Moved) then
-            Trace (K, 0);
-            raise Constraint_Error with "calc(): the expression table is full";
-         end if;
-         Roots.Insert (K, Base + R);
-         Trace (K, Base + R);
-         return (Amount => Float (Base + R), Unit => Calc);
+
+         declare
+            T     : constant not null Table_Access :=
+              (if N = 0 then Shared'Access else Arena_Tables (Where));
+            K     : constant String := Key (E.Tree, R);
+            Found : constant Root_Maps.Cursor := T.Roots.Find (K);
+            Base  : constant Natural := T.Nodes.Length;
+            Moved : Node_Vectors.Vector;
+
+            function Named (Root : Positive) return Length_Value is
+              (if N = 0 then (Amount => Float (Root), Unit => Calc)
+               else (Amount => Arenas.Calc_Amount (Arenas.Local_Id (Where, Root)),
+                     Unit   => Calc));
+         begin
+            if Root_Maps.Has_Element (Found) then
+               declare
+                  Held : constant Positive := Root_Maps.Element (Found);
+               begin
+                  Trace (K, Arenas.Id (Where, Held));
+                  return Named (Held);
+               end;
+            end if;
+            for M of E.Tree loop
+               Moved.Append
+                 ((M with delta
+                     Left  => (if M.Left = 0 then 0 else M.Left + Base),
+                     Right => (if M.Right = 0 then 0 else M.Right + Base)));
+            end loop;
+            if N > 0
+              and then not Arenas.Take
+                             (Where, Base + Natural (Moved.Length) - 1,
+                              Natural (Moved.Length) * Node'Max_Size_In_Storage_Elements
+                              + 2 * K'Length + Arenas.Entry_Overhead)
+            then
+               Trace (K, 0);
+               raise Constraint_Error with "calc(): the arena's table is full";
+            end if;
+            if not T.Nodes.Append (Moved) then
+               Trace (K, 0);
+               raise Constraint_Error with "calc(): the expression table is full";
+            end if;
+            T.Roots.Insert (K, Base + R);
+            Trace (K, Arenas.Id (Where, Base + R));
+            return Named (Base + R);
+         end;
       end;
    end Calc;
 
@@ -873,8 +959,11 @@ package body Adi.CSS_Calc is
    is
       --  Every step is checked, so an overflow anywhere makes the whole
       --  zero whatever checks the build has.
+      T    : Table_Access;
+      Root : Natural;
+
       function Eval (I : Positive) return Float is
-         N : constant Node := Nodes (I);
+         N : constant Node := T.Nodes (I);
       begin
          case N.Kind is
             when Adi.CSS_Calc.Leaf => return Checked (Leaf ((Amount => N.Value, Unit => N.Unit)));
@@ -895,11 +984,13 @@ package body Adi.CSS_Calc is
    begin
       if L.Unit /= Calc then
          return Leaf (L);
-      elsif Valid_Id (L) = 0 then
+      end if;
+      Locate (L, T, Root);
+      if Root = 0 then
          return 0.0;
       end if;
       declare
-         R : constant Float := Eval (Valid_Id (L));
+         R : constant Float := Eval (Root);
       begin
          return (if R'Valid then R else 0.0);
       end;
@@ -909,10 +1000,20 @@ package body Adi.CSS_Calc is
    end Evaluate;
 
    function Has_Percent (L : Length_Value) return Boolean is
-     (case L.Unit is
-         when Pct    => True,
-         when Calc   => Valid_Id (L) /= 0 and then Nodes (Valid_Id (L)).Has_Pct,
-         when others => False);
+   begin
+      case L.Unit is
+         when Pct    => return True;
+         when Calc   =>
+            declare
+               T    : Table_Access;
+               Root : Natural;
+            begin
+               Locate (L, T, Root);
+               return Root /= 0 and then T.Nodes (Root).Has_Pct;
+            end;
+         when others => return False;
+      end case;
+   end Has_Percent;
 
    function Plain_Amount (L : Length_Value) return Float is
       function Part (P : Length_Value) return Float is (P.Amount);
@@ -920,4 +1021,6 @@ package body Adi.CSS_Calc is
       return Evaluate (L, Part'Access);
    end Plain_Amount;
 
+begin
+   Arenas.Add_Release_Hook (Drop_Table'Access);
 end Adi.CSS_Calc;

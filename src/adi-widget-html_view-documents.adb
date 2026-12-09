@@ -4,6 +4,7 @@
 pragma Ada_2022;
 
 with Ada.Unchecked_Deallocation;
+with Adi.Value_Arenas;
 
 package body Adi.Widget.Html_View.Documents is
 
@@ -15,9 +16,12 @@ package body Adi.Widget.Html_View.Documents is
    --  Frees a document whatever it holds: one dropped for a failure may
    --  hold containers it left busy, which raise as they are finalized,
    --  a vector after giving back its elements. What such a map holds is
-   --  lost.
+   --  lost. Its value arena goes first, and goes whatever the rest does.
    procedure Release (Doc : in out Document_Access) is
    begin
+      if Doc /= null then
+         Adi.Value_Arenas.Release (Doc.Values);
+      end if;
       Free (Doc);
    exception
       when others =>

@@ -3,6 +3,8 @@
 
 pragma Ada_2022;
 
+with Adi.CSS_Styles.Testing;
+
 --  Instrumentation the tests need and applications do not.
 package Adi.Widget.Html_View.Testing is
 
@@ -118,6 +120,10 @@ package Adi.Widget.Html_View.Testing is
    --  is "fault", or once the items of a document with nodes are drawn.
    --  No_Failure for none.
    procedure Set_Test_Fault (H : Html_View_Handle; Stage : Failure_Stage);
+
+   --  The value arena of the view's document, opened if it has none
+   --  (Document_Values); Global without a document.
+   function Document_Arena (H : Html_View_Handle) return Adi.CSS_Styles.Testing.Arena;
 
    --  Gives the I-th item the widget draws a geometry that is not a
    --  number: drawing it raises under the development profile's

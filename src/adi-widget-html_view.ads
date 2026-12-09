@@ -14,6 +14,7 @@ with Adi.Image;
 private with Adi.CSS_Media;
 private with Adi.CSS_Styles.Rule_Pools;
 private with Adi.HTML_Selectors;
+private with Adi.Value_Arenas;
 private with Ada.Containers.Indefinite_Hashed_Maps;
 private with Ada.Containers.Ordered_Maps;
 private with Interfaces;
@@ -1033,6 +1034,9 @@ private
       --  chained to the next such.
       Dead      : Boolean := False;
       Next_Dead : Document_Access;
+      --  The document's value arena (Adi.Value_Arenas), opened when first
+      --  asked for (Document_Values) and released with the document.
+      Values    : Adi.Value_Arenas.Value_Arena := Adi.Value_Arenas.Global_Values;
       Source          : Unbounded_String := Null_Unbounded_String;
       Nodes           : Node_Vectors.Vector;
       Links           : Link_Fragment_Vectors.Vector;
@@ -1206,6 +1210,11 @@ private
    --  frees them all, and lends the document (Documents.Borrow) to the
    --  work that reads, lays out or draws it. Generation moves with each
    --  replacement.
+   --  Doc's value arena, opened on the first call; Global_Values while
+   --  every arena number is taken (a later call tries again).
+   function Document_Values
+     (Doc : not null Document_Access) return Adi.Value_Arenas.Value_Arena;
+
    type Document_Owner (View : not null access Html_View) is
      new Ada.Finalization.Limited_Controlled with record
       Spare      : Document_Access;

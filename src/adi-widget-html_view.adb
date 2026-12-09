@@ -322,6 +322,15 @@ package body Adi.Widget.Html_View is
       return (if I = 0 then "" else To_String (Self.Doc.Links (I).Href));
    end Find_Link_At;
 
+   function Document_Values
+     (Doc : not null Document_Access) return Adi.Value_Arenas.Value_Arena is
+   begin
+      if not Adi.Value_Arenas.Is_Open (Doc.Values) then
+         Doc.Values := Adi.Value_Arenas.Open;
+      end if;
+      return Doc.Values;
+   end Document_Values;
+
    --  The a element under (X, Y), or 0.
    function Link_Node_At
      (Self : Html_View;

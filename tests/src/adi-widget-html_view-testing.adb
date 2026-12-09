@@ -369,6 +369,15 @@ package body Adi.Widget.Html_View.Testing is
       end if;
    end Set_Test_Fault;
 
+   function Document_Arena (H : Html_View_Handle) return Adi.CSS_Styles.Testing.Arena is
+      Ptr : constant Widget_Access := Resolve_Handle (To_Widget_Handle (H));
+   begin
+      if Ptr = null or else Html_View (Ptr.all).Doc = null then
+         return Adi.CSS_Styles.Testing.Global;
+      end if;
+      return Adi.CSS_Styles.Testing.Arena (Document_Values (Html_View (Ptr.all).Doc));
+   end Document_Arena;
+
    procedure Corrupt_Item (H : Html_View_Handle; I : Positive) is
       function To_Pixel is new Ada.Unchecked_Conversion
         (Interfaces.Unsigned_32, Pixel_Type);

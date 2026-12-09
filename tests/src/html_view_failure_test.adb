@@ -7,6 +7,7 @@ with Adi.Build_Profile;
 with Adi.Core;
 with Adi.Dispatch;
 with Adi.CSS_Styles;      use Adi.CSS_Styles;
+with Adi.CSS_Styles.Testing;
 with Adi.Font;
 with Adi.Render;
 with Adi.SDL;             use Adi.SDL;
@@ -234,6 +235,54 @@ procedure Html_View_Failure_Test is
       Assert (Reusable (V), "the view lays out the next document");
       Assert (Reports = 1, "which reports nothing");
    end Test_Contained;
+
+   --  A document dropped by a fault goes with its value arena: the
+   --  arena's number is free, and what named a value in it reads as
+   --  none.
+   procedure Test_Arena_Dropped is
+      package VA renames Adi.CSS_Styles.Testing;
+      use type VA.Arena;
+      V     : constant HV.Html_View_Handle := New_View;
+      Live  : constant Natural := VA.Live_Arenas;
+      A     : VA.Arena;
+      Saved : VA.Arena;
+      R     : Value_Ref;
+   begin
+      Section ("a fault drops the document's value arena");
+      HV.Set_HTML (V, "<p>held</p>");
+      Adi.Widget.Build_Items (HV."+" (V));
+      A := HVT.Document_Arena (V);
+      Assert (VA.Is_Open (A) and then VA.Live_Arenas = Live + 1,
+              "the document opens an arena when asked");
+      VA.Enter (A, Saved);
+      R := Intern (RGBA (1, 2, 3, 0.5));
+      VA.Leave (Saved);
+      Assert (VA.Arena_Of (R) = A and then Color_Of (R) = RGBA (1, 2, 3, 0.5),
+              "a value goes into it");
+      HVT.Set_Test_Fault (V, HV.Laying_Out);
+      HV.Set_HTML (V, Nested_Fault);
+      Adi.Widget.Build_Items (HV."+" (V));
+      Assert (HV.Last_Failure (V).Stage = HV.Laying_Out, "the document fails");
+      Assert (not VA.Is_Open (A) and then VA.Live_Arenas = Live,
+              "its arena is released, the number free");
+      Assert (Color_Of (R) = C (Transparent), "a stale reference reads as none");
+      Assert (Reusable (V), "the view lays out the next document");
+
+      --  Closing the view releases its document's arena.
+      declare
+         Closing : HV.Html_View_Handle := New_View;
+         W       : Adi.Widget.Widget_Handle;
+      begin
+         HV.Set_HTML (Closing, "<p>closing</p>");
+         A := HVT.Document_Arena (Closing);
+         Assert (VA.Is_Open (A), "a second view's document opens an arena");
+         W := HV."+" (Closing);
+         Adi.Widget.Destroy (W);
+         Closing := HV.Null_Html_View_Handle;
+         Assert (not VA.Is_Open (A) and then VA.Live_Arenas = Live,
+                 "destroying the view releases it");
+      end;
+   end Test_Arena_Dropped;
 
    --  A fault while an item is measured, its texts' sizes kept by its
    --  document: the next document measures the same texts as a fresh
@@ -877,6 +926,7 @@ begin
    --  only, and read invalid data through its validity checks.
    if Adi.Build_Profile.Is_Development then
       Test_Contained;
+      Test_Arena_Dropped;
       Test_Propagated;
       Test_Reentry;
       Test_Handlers;

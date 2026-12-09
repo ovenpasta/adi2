@@ -16,6 +16,7 @@ with Adi.CSS_Styles.Testing;
 with Adi.Widget;
 with Adi.Widget.Html_View;
 with Adi.Widget.Html_View.Testing;
+with Adi.Resolved_Styles;
 with Adi.Widget_Styles;
 with Test_Support;                  use Test_Support;
 
@@ -33,11 +34,21 @@ procedure Value_Store_Growth_Test is
    --  A document's gradients, paints, dash arrays, grid lines and calc()
    --  expressions go to the capped global stores, so one document
    --  filling a store refuses every later document and the application.
-   Capped_Stores_Shared : constant Boolean := True;
+   Capped_Stores_Shared : constant Boolean := False;
 
    --  A document's other values and texts go to the global stores and
-   --  stay after the document is gone.
+   --  stay after the document is gone. Flips with
+   --  Adi.Value_Arenas.Uncapped_Local, which value_arena_test's
+   --  Test_Routing pins at False.
    Value_Stores_Shared : constant Boolean := True;
+
+   --  A document's resolved styles go to the global resolved store, and
+   --  one naming a value of the document's arena is a new entry each
+   --  visit: every round of revisits adds the same number, more than
+   --  none and no more than the first visits added. The resolved stage
+   --  keeps them with the document: a round adds none, and none is left
+   --  once the view is cleared.
+   Resolved_Store_Shared : constant Boolean := True;
 
    function Img (K : Natural) return String is
      (Ada.Strings.Fixed.Trim (K'Image, Ada.Strings.Left));
@@ -93,6 +104,19 @@ procedure Value_Store_Growth_Test is
    Refused  : Natural := 0;
    Held     : Counts;
 
+   --  Interns answered with a local id (an arena's entry), and those of
+   --  them in a store other than the capped ones and the ones whose
+   --  values name a capped value.
+   Local_Bit       : constant := 2 ** 30;
+   Local           : Natural := 0;
+   Local_Elsewhere : Natural := 0;
+
+   function Capped_Or_Naming (Store : String) return Boolean is
+     (Store in "gradients" | "paints" | "dash_arrays" | "grid_line" | "grid_line_set"
+             | "calc"
+      --  A gradient background, and a size or length on calc().
+             | "background_image" | "size" | "length");
+
    --  What the store keyed Store held when the window opened. A paint's
    --  index is its Paint_Id plus one and a calc() expression's its root
    --  node, so each is read against its store's count.
@@ -116,9 +140,17 @@ procedure Value_Store_Growth_Test is
       pragma Unreferenced (Digest);
    begin
       Traced := Traced + 1;
+      if Index >= Local_Bit then
+         Local := Local + 1;
+         if not Capped_Or_Naming (Store) then
+            Local_Elsewhere := Local_Elsewhere + 1;
+         end if;
+      end if;
       if Index = 0 then
          Refused := Refused + 1;
-      elsif Index > Held_In (Store) then
+      elsif (if Capped_Stores_Shared then Index > Held_In (Store)
+             else Index < Local_Bit and then Index > Held_In (Store))
+      then
          Beyond := Beyond + 1;
       end if;
    end On_Intern;
@@ -129,6 +161,8 @@ procedure Value_Store_Growth_Test is
       Traced := 0;
       Beyond := 0;
       Refused := 0;
+      Local := 0;
+      Local_Elsewhere := 0;
    end Open_Window;
 
    ---------------------------------------------------------------------
@@ -200,13 +234,25 @@ procedure Value_Store_Growth_Test is
    procedure Test_Repeat_Visits is
       W      : constant HV.Html_View_Handle := HV.Create_Handle;
       Start  : constant Counts := Take;
+      --  Local interns of each document's first visit, and of revisits.
+      First_A, First_B, Again_A : Natural := 0;
+      Same_Again : Boolean := True;
+      Resolved_Start, Resolved_Before, First_Resolved : Natural := 0;
+      Round_Resolved : array (1 .. 3) of Integer := [others => 0];
       A      : constant String := Document (1);
       B      : constant String := Document (2);
    begin
       Section ("navigating between two documents again adds no entry");
 
+      Adi.CSS_Styles.Testing.Set_Intern_Trace (On_Intern'Unrestricted_Access);
+      Open_Window;
+      Resolved_Start := Adi.Resolved_Styles.Entry_Count;
       Visit (W, A);
+      First_A := Local;
       Visit (W, B);
+      First_B := Local - First_A;
+      First_Resolved := Adi.Resolved_Styles.Entry_Count - Resolved_Start;
+      Adi.CSS_Styles.Testing.Set_Intern_Trace (null);
       declare
          Seen : constant Counts := Take;
       begin
@@ -245,10 +291,32 @@ procedure Value_Store_Growth_Test is
          Adi.CSS_Styles.Testing.Set_Intern_Trace (On_Intern'Unrestricted_Access);
          Open_Window;
          for Round in 1 .. 3 loop
-            Visit (W, A);
-            Visit (W, B);
+            Resolved_Before := Adi.Resolved_Styles.Entry_Count;
+            declare
+               At_Start : constant Natural := Local;
+            begin
+               Visit (W, A);
+               Again_A := (if Round = 1 then Local - At_Start else Again_A);
+               Same_Again := Same_Again and then Local - At_Start = First_A;
+            end;
+            declare
+               At_Start : constant Natural := Local;
+            begin
+               Visit (W, B);
+               Same_Again := Same_Again and then Local - At_Start = First_B;
+            end;
+            Round_Resolved (Round) := Adi.Resolved_Styles.Entry_Count - Resolved_Before;
          end loop;
          Adi.CSS_Styles.Testing.Set_Intern_Trace (null);
+
+         Assert ((for all R of Round_Resolved => R = Round_Resolved (1))
+                 and then (if Resolved_Store_Shared
+                           then Round_Resolved (1) > 0
+                                and then Round_Resolved (1) <= First_Resolved
+                           else Round_Resolved (1) = 0),
+                 "each round of revisits adds the same resolved entries, no more than "
+                 & "the first visits did:" & Round_Resolved (1)'Image
+                 & Round_Resolved (2)'Image & Round_Resolved (3)'Image & First_Resolved'Image);
 
          Assert (Take = Seen,
                  "three more rounds leave every store where the first left it:"
@@ -259,8 +327,18 @@ procedure Value_Store_Growth_Test is
             Assert (Traced > 0 and then Beyond = 0 and then Refused = 0,
                     "every value is interned again and found held:" & Traced'Image
                     & Beyond'Image & Refused'Image);
+            Assert ((Local > 0) /= Capped_Stores_Shared and then Local_Elsewhere = 0,
+                    "a document's capped values, and what names them, go to its "
+                    & "arena:" & Local'Image & Local_Elsewhere'Image);
+            Assert (Same_Again,
+                    "a revisit interns as many into the fresh arena as the first "
+                    & "visit did:" & First_A'Image & First_B'Image & Again_A'Image);
          end if;
       end;
+      HV.Clear (W);
+      Adi.Widget.Build_Items (+W);
+      Assert (Resolved_Store_Shared or else Adi.Resolved_Styles.Entry_Count = Resolved_Start,
+              "cleared, the view leaves no resolved entry of its documents");
    end Test_Repeat_Visits;
 
    ---------------------------------------------------------------------

@@ -3,6 +3,8 @@
 
 pragma Ada_2022;
 
+with Ada.Finalization;
+
 private with Ada.Unchecked_Conversion;
 private with Interfaces;
 
@@ -25,8 +27,11 @@ private with Interfaces;
 --  new arena's store: wrong, never out of bounds).
 --
 --  A writer interns where the write scope says (Target), or where an
---  Into of Writers says. A value naming an arena's value goes to that
---  arena whatever it was told, so the global stores never hold one.
+--  Into of Writers says, for the capped kinds: gradients, paints, dash
+--  arrays, grid lines and their sets, calc() expressions. The other
+--  kinds stay global (Uncapped_Local). A value naming an arena's value
+--  goes to that arena whatever it was told, so the global stores never
+--  hold one.
 private package Adi.Value_Arenas is
 
    ---------------------------------------------------------------------
@@ -55,8 +60,11 @@ private package Adi.Value_Arenas is
    Entry_Overhead : constant := 150;
 
    --  The byte budget is reached first: Max_Arena_Values entries take at
-   --  least that many times Entry_Overhead. Max_Arena_Values is then the
-   --  guard the index field needs, never the limit a document meets.
+   --  least that many times Entry_Overhead. A calc() table's index counts
+   --  nodes, charged their own size and an Entry_Overhead an expression,
+   --  which Adi.CSS_Calc holds to the same bound. Max_Arena_Values is
+   --  then the guard the index field needs, never the limit a document
+   --  meets.
    pragma Compile_Time_Error
      (Max_Arena_Values * Entry_Overhead <= Max_Arena_Bytes,
       "an arena could fill its index before its budget");
@@ -84,6 +92,20 @@ private package Adi.Value_Arenas is
    --  Saved what it was; Leave (Saved) puts that back.
    procedure Enter (Arena : Value_Arena; Saved : out Value_Arena);
    procedure Leave (Saved : Value_Arena);
+
+   --  Enter (Arena) for the object's life, left as it goes: on a return
+   --  and on an exception too.
+   type Write_Scope (Arena : Value_Arena) is
+     new Ada.Finalization.Limited_Controlled with private;
+
+   --  Whether a scope, or a writer's Into, takes the kinds without a cap
+   --  of their own (the other value stores, text) into its arena. False:
+   --  they stay global, and an arena holds the capped kinds and what
+   --  names them. Read only where a writer names an arena. Set by tests
+   --  alone (Adi.CSS_Styles.Testing), to reach every store's local path.
+   --  The stage-2 switch: when the uncapped stores go local it becomes
+   --  True and goes, with value_store_growth_test's Value_Stores_Shared.
+   Uncapped_Local : Boolean := False;
 
    ---------------------------------------------------------------------
    --  Local ids
@@ -154,6 +176,14 @@ private package Adi.Value_Arenas is
    function Hook_Count return Natural;
 
 private
+
+   type Write_Scope (Arena : Value_Arena) is
+     new Ada.Finalization.Limited_Controlled with record
+      Saved : Value_Arena := Global_Values;
+   end record;
+
+   overriding procedure Initialize (S : in out Write_Scope);
+   overriding procedure Finalize (S : in out Write_Scope);
 
    use type Interfaces.Unsigned_32;
 

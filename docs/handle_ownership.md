@@ -287,10 +287,14 @@ when the document is dropped.
 - A callback that returns to a document replaced under it is stale use,
   caught by its generation (`Program_Error`).
 - A document's value arena (`Document_State.Values`,
-  `Adi.Value_Arenas`) is opened when first asked for and
-  released as the document is freed, before its containers, so a
-  document dropped with busy containers still gives its arena back; a
-  reference into it then reads as none.
+  `Adi.Value_Arenas`) is opened when a document with content is first
+  read or laid out, and released as the document is freed (`Set_HTML`,
+  `Clear`, a failure, the view's end), before its containers, so a
+  document dropped with busy containers still gives its arena back. A
+  reference into it then reads as none: an item, or a style handle, the
+  application kept from it names a gradient that reads as no image,
+  until its arena's number is taken again (after about a thousand
+  navigations), when it reads the new document's value at its index.
 - The owner keeps an empty spare, so a drop out of memory still leaves
   the view a document. Two drops out of memory in a row may leave it
   none: the view then reads as empty, and the next call that changes or

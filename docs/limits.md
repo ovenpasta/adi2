@@ -54,9 +54,14 @@ Private to the library ([style storage](style_storage_optimization.md#value-aren
 
 | Constant | Value | Bounds | Past it |
 |----------|-------|--------|---------|
-| `Max_Live_Arenas` | 1,023 | value arenas open at once, one per HTML document that asked for one | `Open` answers `Global_Values`: the caller interns into the global stores |
+| `Max_Live_Arenas` | 1,023 | value arenas open at once, one per HTML document with content | `Open` answers `Global_Values`: the caller interns into the global stores |
 | `Max_Arena_Values` | 2²⁰ − 1 | values of one type an arena holds, the index a local id carries; `Max_Arena_Bytes` is reached first | as `Max_Arena_Bytes` |
 | `Max_Arena_Bytes` | 16 MiB | the heap an arena's entries take: each charged its value's bytes (a text twice, a dash list's lengths, a `calc()` expression's nodes and key) and `Entry_Overhead` (150 bytes, measured); the value vectors' spare capacity adds at most the values' own bytes again | a new value is refused, counted (`Refusals`): it reads as its type's none |
+
+A document's gradients, paints, dash arrays, grid lines and `calc()`
+expressions go to its arena, so the `Adi.CSS_Styles` caps on those stores
+and `Adi.CSS_Calc.Max_Nodes` bound the application's values, and a
+document's only while every arena number is taken.
 
 ## `Adi.CSS_Parser`
 

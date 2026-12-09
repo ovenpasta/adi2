@@ -381,6 +381,12 @@ procedure CSS_SVG_Paint_Test is
               "and none of them reaches layout");
    end Test_Inheritance;
 
+   --  A document's paints and dash lists are in its own stores, so they
+   --  are compared with the application's by value.
+   function Same_Dashes (A, B : Dash_Array_Id) return Boolean is
+     (Dash_Count (A) = Dash_Count (B)
+      and then (for all I in 1 .. Dash_Count (A) => Dash_At (A, I) = Dash_At (B, I)));
+
    procedure Test_Document_Inheritance is
       package HV renames Adi.Widget.Html_View;
       W     : constant HV.Html_View_Handle := HV.Create_Handle;
@@ -402,9 +408,9 @@ procedure CSS_SVG_Paint_Test is
            Adi.Widget.Html_View.Testing.Element_Style (W, "b", Found);
       begin
          Assert (Found, "the inner element has a style");
-         Assert (B.Fill = Paint (RGB (9, 8, 7))
+         Assert (Paint_Of (B.Fill) = Paint_Of (Paint (RGB (9, 8, 7)))
                    and then B.Stroke_Width = Px (2.5)
-                   and then B.Stroke_Dasharray = Dashes ([Px (3.0), Px (1.0)]),
+                   and then Same_Dashes (B.Stroke_Dasharray, Dashes ([Px (3.0), Px (1.0)])),
                  "a descendant inherits fill, stroke-width and stroke-dasharray");
       end;
       declare
@@ -413,7 +419,8 @@ procedure CSS_SVG_Paint_Test is
       begin
          Assert (Found and then C_Style.Stroke_Width = Px (1)
                    and then C_Style.Fill = Context_Fill_Paint
-                   and then C_Style.Stroke_Dasharray = Dashes ([Px (3.0), Px (1.0)]),
+                   and then Same_Dashes (C_Style.Stroke_Dasharray,
+                                         Dashes ([Px (3.0), Px (1.0)])),
                  "initial takes the initial value, context-fill stays, the rest inherit");
       end;
       Assert (Adi.Widget.Html_View.Testing.Element_Style (W, "d", Found).Fill
@@ -426,9 +433,9 @@ procedure CSS_SVG_Paint_Test is
          E : constant Resolved_Style :=
            Adi.Widget.Html_View.Testing.Element_Style (W, "e", Found);
       begin
-         Assert (Found and then E.Fill = Paint (C (Blue)),
+         Assert (Found and then Paint_Of (E.Fill) = Paint_Of (Paint (C (Blue))),
                  "fill: inherit in a document sheet is dropped");
-         Assert (E.Stroke = Paint (C (Red)), "and so is stroke: unset");
+         Assert (Paint_Of (E.Stroke) = Paint_Of (Paint (C (Red))), "and so is stroke: unset");
       end;
    end Test_Document_Inheritance;
 

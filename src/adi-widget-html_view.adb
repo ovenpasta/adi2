@@ -275,6 +275,13 @@ package body Adi.Widget.Html_View is
    begin
       Ada.Exceptions.Save_Occurrence (Saved, E);
       Self.Callback_Raised := False;
+      --  A view's work is entered outside any write scope. A scope is
+      --  left by its guard's finalization, which unwinding normally runs,
+      --  an overflow's included; this backstop is for an unwinding that
+      --  could not finalize a frame (no stack left to run it), which no
+      --  test reaches: without it the next application intern would go
+      --  to the dropped document's arena.
+      Adi.Value_Arenas.Leave (Adi.Value_Arenas.Global_Values);
       Drop_Document (Self);
       Self.Failure :=
         (Stage   => Stage,
@@ -369,6 +376,12 @@ package body Adi.Widget.Html_View is
       return (if I = 0 then "" else To_String (Self.Doc.Links (I).Href));
    end Find_Link_At;
 
+   function Document_Scope
+     (Doc : not null Document_Access; Has_Content : Boolean)
+      return Adi.Value_Arenas.Value_Arena is
+     (if Has_Content or else Adi.Value_Arenas.Is_Open (Doc.Values)
+      then Document_Values (Doc) else Adi.Value_Arenas.Global_Values);
+
    function Document_Values
      (Doc : not null Document_Access) return Adi.Value_Arenas.Value_Arena is
    begin
@@ -434,14 +447,26 @@ package body Adi.Widget.Html_View is
       Current_Line_Align   : Text_Align_Value renames Flow.Current_Line_Align;
       Current_Line_RTL     : Boolean renames Flow.Current_Line_RTL;
 
+      Values : Adi.Value_Arenas.Write_Scope
+        (Document_Scope (Self.Doc, Has_Content => Length (Self.Doc.Source) > 0));
+      pragma Unreferenced (Values);
    begin
       C.View := Self'Unchecked_Access;
       C.Result := Result'Unrestricted_Access;
-      Text_Part_Style :=
-        (Ref (Get_Resolved_Part_Handle (Self, Text_Part)).all
-         with delta Opacity    => Opacity_Opaque,
-                    Visibility => Visibility_Visible,
-                    Box_Sizing => Document_Box_Sizing);
+      --  Current_Key has resolved the text part outside any scope before
+      --  this runs; the asset callback Keep_Trials asks between the two
+      --  may restyle the view, and then it resolves here. Belt and
+      --  braces: no test reaches that order.
+      declare
+         Widget_Style : Outside;
+         pragma Unreferenced (Widget_Style);
+      begin
+         Text_Part_Style :=
+           (Ref (Get_Resolved_Part_Handle (Self, Text_Part)).all
+            with delta Opacity    => Opacity_Opaque,
+                       Visibility => Visibility_Visible,
+                       Box_Sizing => Document_Box_Sizing);
+      end;
       Content := Content_Box (Self.Geometry, Main_Style);
       Root_Font_Px :=
         Pixel_Type'Max
@@ -1426,6 +1451,8 @@ package body Adi.Widget.Html_View is
    function Ask_Asset_Callback
      (Self : Html_View; H : Html_View_Handle; URI : String) return Asset_Result
    is
+      Callback : Outside;
+      pragma Unreferenced (Callback);
    begin
       if Self.On_Load_Asset_Result /= null then
          return Self.On_Load_Asset_Result (H, URI);

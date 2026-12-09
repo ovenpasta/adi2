@@ -246,7 +246,7 @@ procedure Html_View_Failure_Test is
       Live  : constant Natural := VA.Live_Arenas;
       A     : VA.Arena;
       Saved : VA.Arena;
-      R     : Value_Ref;
+      R     : Paint_Id;
    begin
       Section ("a fault drops the document's value arena");
       HV.Set_HTML (V, "<p>held</p>");
@@ -255,9 +255,9 @@ procedure Html_View_Failure_Test is
       Assert (VA.Is_Open (A) and then VA.Live_Arenas = Live + 1,
               "the document opens an arena when asked");
       VA.Enter (A, Saved);
-      R := Intern (RGBA (1, 2, 3, 0.5));
+      R := Intern_Paint ((Kind => Paint_Color, Color => RGBA (1, 2, 3, 0.5)));
       VA.Leave (Saved);
-      Assert (VA.Arena_Of (R) = A and then Color_Of (R) = RGBA (1, 2, 3, 0.5),
+      Assert (VA.Arena_Of (R) = A and then Paint_Of (R).Color = RGBA (1, 2, 3, 0.5),
               "a value goes into it");
       HVT.Set_Test_Fault (V, HV.Laying_Out);
       HV.Set_HTML (V, Nested_Fault);
@@ -265,13 +265,15 @@ procedure Html_View_Failure_Test is
       Assert (HV.Last_Failure (V).Stage = HV.Laying_Out, "the document fails");
       Assert (not VA.Is_Open (A) and then VA.Live_Arenas = Live,
               "its arena is released, the number free");
-      Assert (Color_Of (R) = C (Transparent), "a stale reference reads as none");
+      Assert (Paint_Of (R).Kind = Paint_None, "a stale reference reads as none");
       Assert (Reusable (V), "the view lays out the next document");
 
       --  Closing the view releases its document's arena.
       declare
          Closing : HV.Html_View_Handle := New_View;
          W       : Adi.Widget.Widget_Handle;
+         --  The first view's next document holds one.
+         Live    : constant Natural := VA.Live_Arenas;
       begin
          HV.Set_HTML (Closing, "<p>closing</p>");
          A := HVT.Document_Arena (Closing);

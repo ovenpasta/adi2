@@ -13,6 +13,7 @@ with Adi.Widget.Html_View.Bidi_Prep;   use Adi.Widget.Html_View.Bidi_Prep;
 with Adi.Widget.Html_View.Cascade;     use Adi.Widget.Html_View.Cascade;
 with Adi.Widget.Html_View.Markup;      use Adi.Widget.Html_View.Markup;
 with Adi.Widget.Html_View.Sheets;      use Adi.Widget.Html_View.Sheets;
+with Adi.Value_Arenas;
 
 with Adi.Build_Profile;
 
@@ -309,6 +310,9 @@ package body Adi.Widget.Html_View.Parser is
    end Find_Details;
 
    procedure Parse_HTML (Self : in out Html_View; Source : String) is
+      Values     : Adi.Value_Arenas.Write_Scope
+        (Document_Scope (Self.Doc, Has_Content => Source'Length > 0));
+      pragma Unreferenced (Values);
       Stack      : Node_Index_Vectors.Vector;
       --  How each element on Stack is spelled in the source, for the end
       --  tags an svg's source is closed with.

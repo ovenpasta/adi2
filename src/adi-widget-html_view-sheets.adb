@@ -20,6 +20,7 @@ with Adi.Widget.Html_View.Customs;     use Adi.Widget.Html_View.Customs;
 with Adi.Widget.Html_View.Metrics;     use Adi.Widget.Html_View.Metrics;
 
 with Adi.Widget.Html_View.Documents;
+with Adi.Value_Arenas;
 
 package body Adi.Widget.Html_View.Sheets is
 
@@ -57,6 +58,8 @@ package body Adi.Widget.Html_View.Sheets is
    begin
       if Self.On_Load_Resource /= null then
          declare
+            Callback : Outside;
+            pragma Unreferenced (Callback);
             Self_H : constant Html_View_Handle :=
               Try_As_Html_View (Get_Handle (Widget'Class (Self)));
             Lent   : constant Document_Generation := Documents.Generation (Self.Doc_Owner);
@@ -79,6 +82,9 @@ package body Adi.Widget.Html_View.Sheets is
    end Load_Text_Resource;
 
    function Media_Viewport (Self : Html_View) return Adi.CSS_Media.Viewport is
+      --  The widget's own style.
+      Widget_Style : Outside;
+      pragma Unreferenced (Widget_Style);
       Main_Style : Resolved_Style renames
         Ref (Get_Resolved_Part_Handle (Self, Main_Part)).all;
       Content    : constant Rectangle := Content_Box (Self.Geometry, Main_Style);
@@ -142,6 +148,9 @@ package body Adi.Widget.Html_View.Sheets is
       Default_Count : Natural := 0;
       --  Each selector as written, by the first rule naming it.
       Firsts : Selector_Firsts.Map;
+      Values : Adi.Value_Arenas.Write_Scope
+        (Document_Scope (Self.Doc, Has_Content => Combined'Length > 0));
+      pragma Unreferenced (Values);
    begin
       --  Anything that rebuilds the document invalidates a layout of
       --  the previous one.

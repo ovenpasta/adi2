@@ -44,6 +44,12 @@ package body Adi.CSS_Calc is
    Shared       : aliased Calc_Table;
    Arena_Tables : array (Arenas.Arena_Number) of Table_Access;
 
+   --  An arena's table, its nodes charged their size, meets
+   --  Arenas.Max_Arena_Bytes before the index a local id carries fills.
+   pragma Compile_Time_Error
+     (Arenas.Max_Arena_Values * Node'Max_Size_In_Storage_Elements <= Arenas.Max_Arena_Bytes,
+      "an arena's calc() table could fill its index before its budget");
+
    procedure Free is new Ada.Unchecked_Deallocation (Calc_Table, Table_Access);
 
    --  An arena's table goes with it (Value_Arenas' release hook).

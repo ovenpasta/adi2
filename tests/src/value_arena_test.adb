@@ -754,9 +754,78 @@ procedure Value_Arena_Test is
    end Test_Parser;
 
    After : Global_Counts;
+   ---------------------------------------------------------------------
+   --  The routing documents use (Uncapped_Local False): under a scope the
+   --  capped kinds go to the arena, the others and text stay global
+   --  unless they name an arena's value. Stage 2 flips it with
+   --  value_store_growth_test's Value_Stores_Shared.
+   ---------------------------------------------------------------------
+
+   procedure Test_Routing is
+      A      : VA.Arena := VA.Open;
+      Saved  : VA.Arena;
+      Stops  : Gradient_Stop_Array;
+      Set    : Grid_Line_Set := Unnamed_Lines;
+      L      : Length_Value;
+      Grad   : Background_Image_Value;
+      T      : CSS_Text_Id;
+      P      : Paint_Id;
+      Counts : constant Global_Counts := Take;
+   begin
+      Section ("the capped kinds go to a scope's arena, the others stay global");
+      VA.Set_Uncapped_Local (False);
+      Stops (1) := Gradient_Stop_Auto (RGB (31, 41, 59));
+      Stops (2) := Gradient_Stop_Auto (C (Red));
+      VA.Enter (A, Saved);
+      Assert (VA.Arena_Of (Intern (RGBA (31, 41, 59, 0.37))) = VA.Global,
+              "a colour stays global");
+      Assert (VA.Arena_Of (Intern (Size_Value'(Kind => Fixed, Size => Px (31.25)))) = VA.Global,
+              "a size stays global");
+      T := Intern_Text ("routing-text");
+      Assert (VA.Arena_Of (T) = VA.Global, "a text stays global");
+      Grad := Linear_Gradient (31.0, Stops, 2);
+      Assert (VA.Arena_Of (Grad.Gradient) = A, "a gradient goes to the arena");
+      Assert (VA.Arena_Of (Intern (Grad)) = A, "and the background naming it");
+      Assert (VA.Arena_Of (Intern (Background_Image_URL ("routing.png"))) = VA.Global,
+              "a url() background names a global text and stays global");
+      Assert (VA.Arena_Of (Intern_Paint ((Kind => Paint_Color, Color => RGB (31, 41, 60))))
+                = A, "a paint goes to the arena");
+      P := Intern_Paint ((Kind => Paint_URL, Reference => T, others => <>));
+      Assert (VA.Arena_Of (P) = A and then Text_Of (Paint_Of (P).Reference) = "routing-text",
+              "a paint naming a global text goes to the arena, the text global");
+      Assert (VA.Arena_Of (Dashes ([Px (31), Px (41.5)])) = A, "a dash list goes to the arena");
+      Set (Row_Start_Line) := (Line_Named, (Number => 0, Name => T, Span => False));
+      Assert (VA.Arena_Of (Grid_Lines (Set)) = A, "a grid line set goes to the arena");
+      Assert (VA.Arena_Of (Intern (Grid_Line_Value'(Number => 1, Name => T, Span => False))) = A,
+              "a grid line goes to the arena");
+      L := Adi.CSS_Calc.Calc (Adi.CSS_Calc."-" (Adi.CSS_Calc."+" (Pct (31.0)),
+                                                Adi.CSS_Calc."+" (Px (41.25))));
+      Assert (VA.Arena_Of (L) = A, "a calc() expression goes to the arena's table");
+      Assert (VA.Arena_Of (Intern (Size_Value'(Kind => Fixed, Size => L))) = A,
+              "and a size holding it, naming it");
+      VA.Leave (Saved);
+      declare
+         Now : constant Global_Counts := Take;
+      begin
+         Assert (Now.Gradients = Counts.Gradients and then Now.Paints = Counts.Paints
+                 and then Now.Dashes = Counts.Dashes and then Now.Calc = Counts.Calc
+                 and then Now.Values (Grid_Line_Store) = Counts.Values (Grid_Line_Store)
+                 and then Now.Values (Grid_Line_Set_Store) = Counts.Values (Grid_Line_Set_Store),
+                 "no capped global store grew");
+         Assert (Now.Texts = Counts.Texts + 2
+                 and then Now.Values (Color_Store) = Counts.Values (Color_Store) + 1
+                 and then Now.Values (Size_Store) = Counts.Values (Size_Store) + 1,
+                 "the text, colour and size went to the global stores");
+      end;
+      VA.Release (A);
+      Assert (Gradient_Of (Grad.Gradient) = null, "the arena's gradient goes with it");
+   end Test_Routing;
+
 begin
    Start_Suite ("Value Arena Test");
    Before := Take;
+   --  The sections below reach every store's local path.
+   VA.Set_Uncapped_Local (True);
 
    Test_Readers;
    Test_Ids;
@@ -783,6 +852,8 @@ begin
    Assert (After.Dashes = Before.Dashes, "dash arrays");
    Assert (After.Calc = Before.Calc, "calc()");
    Assert (VA.Live_Arenas = 0, "every arena released");
+
+   Test_Routing;
 
    Section ("with no arena named, the global stores");
    declare

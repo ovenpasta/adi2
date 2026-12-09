@@ -310,8 +310,10 @@ package Adi.CSS_Styles is
       Stops      : Gradient_Stop_Array;
    end record;
 
-   --  A gradient the gradient store holds, or none. Equal gradients are
-   --  one handle within a store, so a handle compares as its value does.
+   --  A gradient the gradient store holds, or none. A handle names an
+   --  entry of one store, the application's or one document's (released
+   --  with it): equal handles are equal gradients, and handles from two
+   --  stores are compared by value (Gradient_Of).
    --  Declared in a package of its own so that its full view is complete
    --  before Background_Image_Value uses it.
    package Gradient_Handles is
@@ -1103,10 +1105,13 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       end case;
    end record;
 
-   --  A paint as a handle into a store the body holds: one entry per
-   --  distinct paint, never released, so equal handles are equal paints
-   --  and a style carries four bytes. The four constants are entries the
-   --  store starts with. Past Max_Paints entries a new paint is refused.
+   --  A paint as a handle into a store the body holds, one entry per
+   --  distinct paint, so a style carries four bytes. A handle names an
+   --  entry of one store, the application's or one document's (released
+   --  with it): equal handles are equal paints, and handles from two
+   --  stores are compared by value (Paint_Of). The four constants are
+   --  entries the application's store starts with. Past Max_Paints
+   --  entries a new paint is refused.
    type Paint_Id is new Natural;
 
    No_Paint             : constant Paint_Id := 0;
@@ -1150,7 +1155,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
 
    --  stroke-dasharray: none, or a list of lengths (SVG 2 §13.5.6), as
    --  a handle into a store of lists the body holds, on the terms of
-   --  Paint_Id; past Max_Dash_Arrays lists a new one is refused. A
+   --  Paint_Id (compared across stores by Dash_Count and Dash_At); past
+   --  Max_Dash_Arrays lists a new one is refused. A
    --  unitless number is a length in px, one user unit. The
    --  list stays as written: an odd count is repeated, and an all-zero
    --  list read as none, by whoever draws it.
@@ -1419,7 +1425,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    Unnamed_Lines : constant Grid_Line_Set := [others => (others => <>)];
 
    --  An item's four lines as a handle into a store the body holds, on
-   --  the terms of Dash_Array_Id. No_Grid_Lines is Unnamed_Lines.
+   --  the terms of Paint_Id (compared across stores by Lines_Of).
+   --  No_Grid_Lines is Unnamed_Lines.
    type Grid_Lines_Id is new Natural;
 
    No_Grid_Lines : constant Grid_Lines_Id := 0;

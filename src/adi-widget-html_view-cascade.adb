@@ -180,7 +180,10 @@ package body Adi.Widget.Html_View.Cascade is
 
    procedure Make_Default_Slots (Kind : Tag_Default) with No_Inline;
 
+   --  Kept for every document: global.
    procedure Make_Default_Slots (Kind : Tag_Default) is
+      Shared : Outside;
+      pragma Unreferenced (Shared);
    begin
       Default_Slots (Kind) := Slots_Of (Default_Rules (Kind));
       Default_Slots_Made (Kind) := True;

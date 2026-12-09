@@ -243,12 +243,16 @@ the life of the process. An arena is a further set, freed whole:
 write scope and each arena's budget, and tells `Adi.CSS_Styles` and
 `Adi.CSS_Calc` to free their part on `Release`; each makes its part the
 first time something is interned there. `Adi.Widget.Html_View` gives a
-document one (`Document_State.Values`, opened by `Document_Values` and
-released by `Documents.Release`, the failure path's among them). In
-this stage nothing opens an arena outside the tests: `Document_Values`
-has no caller in the library, so every writer of the view names the
-global set, and the local branches below are not reached. Nothing of
-this is visible to an application.
+document with content one (`Document_State.Values`, opened by
+`Document_Values` and released by `Documents.Release` as the document
+goes: on `Set_HTML`, `Clear`, a failure and the view's end). A
+document's capped kinds go to it: gradients and the backgrounds naming
+them, paints, dash arrays, grid lines and their sets, `calc()`
+expressions. The other value stores and text stay global
+(`Uncapped_Local`, False; tests set it to reach every store's local
+path), but for a value naming one of the arena's (a size on a document's
+`calc()`), which goes with it. Nothing of this is visible to an
+application.
 
 A value in an arena is named by a local id, so readers keep their
 signatures and are told nothing:
@@ -276,12 +280,17 @@ its index, within that arena's store. A `Gradient_Id` is laid out as a
 text id is.
 
 A writer interns where the write scope says (`Adi.Value_Arenas.Target`,
-set by `Enter` and `Leave`). `Adi.Value_Arenas.Writers` holds the
-writers the view will call for a document, each taking an `Into` and
-opening the scope for the call: `Load_Rules`, `Declaration_Slots`,
-`Resolve` on slots, a pool's `Add`, `Intern_Lines`,
-`Use_Current_Color`, `Paint_URL`, `Dashes`, and `calc()` parsing. A
-`Rule_Pool` is bound by its first set to the scope's arena then; its
+set by `Enter` and `Leave`, or held by a `Write_Scope` object for its
+life). The view holds one on the document's arena in `Parse_HTML`,
+`Sheets.Load_Sheets` and `Layout_Document`, which every reading,
+styling and layout of a document passes through, and one on
+`Global_Values` (`Outside`) around what is global by design: a tag's
+default slots, made the first time any document asks and kept for all;
+the widget's own part styles read during the work; the application's
+asset and resource callbacks, which run outside any document's scope.
+The view's failure boundary closes a scope an overflow left open.
+`Adi.Value_Arenas.Writers` holds writers taking an `Into` for a single
+call. A `Rule_Pool` is bound by its first set to the scope's arena; its
 spans resolve into that arena. A value naming an arena's value (a text, a gradient,
 a `calc()` length) goes to that arena whatever the scope, so the global
 set never holds one; `Apply_Property` on a slot list interns the parts
@@ -292,7 +301,17 @@ refuse a list naming one in a development build.
 An arena takes `Max_Arena_Values` of a type and `Max_Arena_Bytes` of
 heap in all, each entry charged its value and `Entry_Overhead`, the heap
 an entry takes besides (150 bytes, measured); past either a new value is
-refused and reads as none, counted ([limits](limits.md)). At the cap a
+refused and reads as none, counted ([limits](limits.md)). The global
+caps then bound the application's values, and a document's only when
+every arena number is taken.
+
+Resolved styles are still global (`Adi.Resolved_Styles`). A document's
+style naming an arena's value is a new entry on every visit, since the
+value's id is new with each arena: revisiting a page adds some 12 to 15
+resolved entries a visit (none before arenas). It is memory-safe, held
+by the store's cap and eviction, and small beside what a new page adds
+(hundreds); it goes when documents keep their resolved styles.
+`value_store_growth_test` pins it (`Resolved_Store_Shared`). At the cap a
 document has made the process hold about 16 MiB for its arena, and at
 most the values' own bytes again in the value vectors' spare capacity
 (under 32 MiB; 16 to 19 MiB for the value mixes measured); the byte

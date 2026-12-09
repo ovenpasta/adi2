@@ -253,7 +253,10 @@ package Adi.Widget.Html_View is
    --  Widget methods
 
    --  Set_HTML and Clear drop the document whole: the view has no items
-   --  until its next layout.
+   --  until its next layout, and the styles an Item kept from the old
+   --  document names read their gradients, paints, dash lists, grid
+   --  lines and calc() lengths as none (after about a thousand
+   --  navigations, possibly as a later document's values).
    procedure Set_HTML
      (Self   : in out Html_View;
       Source : String);
@@ -1208,15 +1211,31 @@ private
       Float_Steps   : Natural := 0;
    end record;
 
+   --  Doc's value arena, opened on the first call; Global_Values while
+   --  every arena number is taken (a later call tries again). The work
+   --  on a document interns in it: Parse_HTML, Sheets.Load_Sheets and
+   --  Layout_Document each hold a write scope on it, inside which what
+   --  is global by design is interned under Global_Values (Outside).
+   function Document_Values
+     (Doc : not null Document_Access) return Adi.Value_Arenas.Value_Arena;
+
+   --  The arena work on Doc interns in: Doc's, opened once there is
+   --  something to read (Has_Content); Global_Values for a document that
+   --  is empty and has none, which interns nothing of its own.
+   function Document_Scope
+     (Doc : not null Document_Access; Has_Content : Boolean)
+      return Adi.Value_Arenas.Value_Arena;
+
+   --  The write scope for what the view interns for no one document (a
+   --  tag's defaults, the widget's own styles) and for the application's
+   --  callbacks, which run outside any document's scope.
+   subtype Outside is Adi.Value_Arenas.Write_Scope (Adi.Value_Arenas.Global_Values);
+
    --  The view's document (View.Doc), its spare and the documents
    --  dropped while borrowed: Adi.Widget.Html_View.Documents makes and
    --  frees them all, and lends the document (Documents.Borrow) to the
    --  work that reads, lays out or draws it. Generation moves with each
    --  replacement.
-   --  Doc's value arena, opened on the first call; Global_Values while
-   --  every arena number is taken (a later call tries again).
-   function Document_Values
-     (Doc : not null Document_Access) return Adi.Value_Arenas.Value_Arena;
 
    type Document_Owner (View : not null access Html_View) is
      new Ada.Finalization.Limited_Controlled with record

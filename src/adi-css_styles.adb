@@ -2224,6 +2224,17 @@ package body Adi.CSS_Styles is
      (if Home /= Global_Values then Home else Arenas.Destination (Into))
    with Inline;
 
+   --  Where a value of a kind without a cap of its own goes: the arena a
+   --  part of it lives in, else the global stores, whatever the writer
+   --  was told (Arenas.Uncapped_Local).
+   --  The switch is read only where the writer names an arena.
+   function Place_Uncapped (Home, Into : Value_Arena) return Value_Arena is
+     (if Home /= Global_Values then Home
+      elsif Arenas.Destination (Into) in Arena_Number and then Arenas.Uncapped_Local
+      then Arenas.Destination (Into)
+      else Global_Values)
+   with Inline;
+
    function Either (A, B : Value_Arena) return Value_Arena is
      (if A /= Global_Values then A else B);
 
@@ -2507,7 +2518,7 @@ package body Adi.CSS_Styles is
       --  Out of line: what an intern runs is the global path.
       function Local_Ref is new Store_Local (Values, Field) with No_Inline;
 
-      Where : constant Value_Arena := Place (Home (V), Into);
+      Where : constant Value_Arena := Place_Uncapped (Home (V), Into);
    begin
       if Where in Arena_Number then
          return Local_Ref (V, Where);
@@ -2585,7 +2596,7 @@ package body Adi.CSS_Styles is
    -------------------------------------------------
 
    function Intern_Text_In (Text : String; Into : Value_Arena) return CSS_Text_Id is
-      Where : constant Value_Arena := Arenas.Destination (Into);
+      Where : constant Value_Arena := Place_Uncapped (Global_Values, Into);
    begin
       if Text'Length = 0 then
          return No_CSS_Text;

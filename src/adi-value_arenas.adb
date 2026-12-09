@@ -28,6 +28,16 @@ package body Adi.Value_Arenas is
       Target := Destination (Saved);
    end Leave;
 
+   overriding procedure Initialize (S : in out Write_Scope) is
+   begin
+      Enter (S.Arena, S.Saved);
+   end Initialize;
+
+   overriding procedure Finalize (S : in out Write_Scope) is
+   begin
+      Leave (S.Saved);
+   end Finalize;
+
    function Open return Value_Arena is
    begin
       if Live = Max_Live_Arenas then

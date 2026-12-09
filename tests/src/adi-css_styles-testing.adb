@@ -72,6 +72,11 @@ package body Adi.CSS_Styles.Testing is
       Arenas.Leave (V (Saved));
    end Leave;
 
+   procedure Set_Uncapped_Local (On : Boolean) is
+   begin
+      Arenas.Uncapped_Local := On;
+   end Set_Uncapped_Local;
+
    procedure Load_Rules
      (Sheet : in out Adi.CSS_Parser.Rule_Sheet; CSS : String;
       Success : out Boolean; Into : Arena) is

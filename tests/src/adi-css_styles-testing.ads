@@ -66,6 +66,10 @@ package Adi.CSS_Styles.Testing is
    procedure Enter (A : Arena; Saved : out Arena);
    procedure Leave (Saved : Arena);
 
+   --  Adi.Value_Arenas.Uncapped_Local: True takes every kind into a
+   --  scope's arena, to reach each store's local path.
+   procedure Set_Uncapped_Local (On : Boolean);
+
    --  Adi.Value_Arenas.Writers.
    procedure Load_Rules
      (Sheet : in out Adi.CSS_Parser.Rule_Sheet; CSS : String;

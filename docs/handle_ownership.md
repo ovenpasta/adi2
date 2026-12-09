@@ -286,6 +286,11 @@ when the document is dropped.
   callback sets a new document through `Adi.Dispatch`.
 - A callback that returns to a document replaced under it is stale use,
   caught by its generation (`Program_Error`).
+- A document's value arena (`Document_State.Values`,
+  `Adi.Value_Arenas`) is opened when first asked for and
+  released as the document is freed, before its containers, so a
+  document dropped with busy containers still gives its arena back; a
+  reference into it then reads as none.
 - The owner keeps an empty spare, so a drop out of memory still leaves
   the view a document. Two drops out of memory in a row may leave it
   none: the view then reads as empty, and the next call that changes or

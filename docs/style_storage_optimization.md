@@ -233,6 +233,82 @@ value reads as none; the grid-line stores at `Max_Grid_Line_Sets` and
 `Max_Grid_Line_Values`, and the `calc()` table at
 `Adi.CSS_Calc.Max_Nodes`.
 
+### Value arenas
+
+The value stores, text, gradients, paints, dash arrays, grid lines and
+track lists, and the `calc()` table form one set. The global set is
+what every writer fills unless told otherwise, and holds a value for
+the life of the process. An arena is a further set, freed whole:
+`Adi.Value_Arenas`, a private package, numbers the arenas, holds the
+write scope and each arena's budget, and tells `Adi.CSS_Styles` and
+`Adi.CSS_Calc` to free their part on `Release`; each makes its part the
+first time something is interned there. `Adi.Widget.Html_View` gives a
+document one (`Document_State.Values`, opened by `Document_Values` and
+released by `Documents.Release`, the failure path's among them). In
+this stage nothing opens an arena outside the tests: `Document_Values`
+has no caller in the library, so every writer of the view names the
+global set, and the local branches below are not reached. Nothing of
+this is visible to an application.
+
+A value in an arena is named by a local id, so readers keep their
+signatures and are told nothing:
+
+| | bits |
+|---|---|
+| stored `Value_Ref` | 31 stored, 30 local, 29..20 arena number, 19..0 index |
+| `CSS_Text_Id`, `Paint_Id`, `Dash_Array_Id`, `Grid_Lines_Id`, `Grid_Tracks_Id` | 30 local, 29..20 arena number, 19..0 index |
+| `calc()` length | `Amount` the negative `Float` whose bits are those of -1.0 plus bits 29..0 of the id |
+
+An immediate `Value_Ref` (bit 31 clear) is never local, so the
+immediates that use bit 30 (an order or z-index past 2³⁰, a spanning
+inline grid line) are untouched. A global index stays below 2³⁰. A
+`calc()` amount does not hold 30 bits as a number, so a local one is
+read by its bits; the length digest takes the id, not `Num`.
+
+A reader tests the local bit and picks the arena's set from a fixed
+array of sets by number, or the global set; one read of the store
+serves both. A number not open, or one released, reads as the type's
+none. Numbers go round: a released number is taken again once every
+other free number has been handed out since (after about a thousand
+navigations with a few views open, at once with all but one taken),
+and a reference kept from before then reads the new arena's value at
+its index, within that arena's store. A gradient pointer carries no
+bits: one is found in the open arenas' own gradient stores, and nothing
+outside an arena records it. That lookup has a cost while any arena
+holds values: interning a gradient background (a sheet load, a live
+reload, building a style; never hashing, comparing or drawing one)
+digests the gradient and scans the 1,023 numbers, with a hash lookup
+per arena that holds a set — 10.1 ms a reload becomes 13.1 ms with 100
+arenas open, 41.6 ms with 1,000. Nothing pays it while no arena is
+open; it goes when gradients are named by id like the other stores.
+
+A writer interns where the write scope says (`Adi.Value_Arenas.Target`,
+set by `Enter` and `Leave`). `Adi.Value_Arenas.Writers` holds the
+writers the view will call for a document, each taking an `Into` and
+opening the scope for the call: `Load_Rules`, `Declaration_Slots`,
+`Resolve` on slots, a pool's `Add`, `Intern_Lines`,
+`Use_Current_Color`, `Paint_URL`, `Dashes`, and `calc()` parsing. A
+`Rule_Pool` is bound by its first set to the scope's arena then; its
+spans resolve into that arena. A value naming an arena's value (a text, a gradient,
+a `calc()` length) goes to that arena whatever the scope, so the global
+set never holds one; `Apply_Property` on a slot list interns the parts
+of an arena's reference in that arena, so it keeps the reference;
+`Intern_Rules`, and a pool bound to another arena or the global stores,
+refuse a list naming one in a development build.
+
+An arena takes `Max_Arena_Values` of a type and `Max_Arena_Bytes` of
+heap in all, each entry charged its value and `Entry_Overhead`, the heap
+an entry takes besides (150 bytes, measured); past either a new value is
+refused and reads as none, counted ([limits](limits.md)). At the cap a
+document has made the process hold about 16 MiB for its arena, and at
+most the values' own bytes again in the value vectors' spare capacity
+(under 32 MiB; 16 to 19 MiB for the value mixes measured); the byte
+budget is reached long before `Max_Arena_Values`.
+`tests/src/value_arena_test.adb`, through `Adi.CSS_Styles.Testing`,
+holds the layout, every reader's local branch before and after a
+release, the immediates, the routing and the refusals, and the global
+counts unchanged.
+
 ## What the layers hold to
 
 - The `Any_Part` fallback: a part with no style of its own resolves

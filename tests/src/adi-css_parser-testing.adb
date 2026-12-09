@@ -19,6 +19,8 @@ package body Adi.CSS_Parser.Testing is
 
    function Probe_Count return Count is (Count (Probed_Bindings));
 
+   function Declaration_Reads return Count is (Count (Declarations_Read));
+
    procedure Reset_Probes is
    begin
       Probed_Bindings := 0;

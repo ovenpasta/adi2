@@ -38,6 +38,10 @@ package Adi.CSS_Parser.Testing is
    function Skipped_Selector_Count return Count;
    function Invalid_Value_Count return Count;
    function Report_Count return Count;
+
+   --  Declarations the parser read since the process began, every sheet
+   --  and every document's included; zero outside a development build.
+   function Declaration_Reads return Count;
    procedure Reset_Reports;
 
    --  The selectors a sheet names, so a differential test can walk all

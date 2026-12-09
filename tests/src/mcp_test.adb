@@ -15,6 +15,7 @@ with Adi.Build_Target;
 with Adi.Core;                 use Adi.Core;
 with Adi.CSS_Calc;
 with Adi.CSS_Styles;           use Adi.CSS_Styles;
+with Adi.Resolved_Styles;
 use Adi.CSS_Styles.Store_Statistics;
 with Adi.Font;
 with Adi.JSON;
@@ -1492,6 +1493,55 @@ procedure MCP_Test is
          Assert (Error_Of (Ask ("hs2", """command"": ""html_stats"", ""id"":"
                                 & Natural (Get_Id (+One))'Image)) = "widget is not an HTML view",
                  "another widget is refused");
+
+         --  An item kept from a document navigated away from names its
+         --  values, which read as none; the view answers for itself.
+         Set_Part_Style
+           (Adi.Widget.Html_View."+" (V), Main_Part,
+            From (Item_Rules).Build);
+         Assert (Error_Of (Ask ("sh2", """command"": ""set_html"", ""id"":" & Id'Image
+                                & ", ""html"": ""<html style='background-image:"
+                                & "linear-gradient(rgb(5,6,7),rgb(7,6,5))'><p>g</p>""")) = "",
+                 "set_html a gradient canvas");
+         Adi.Window.Render (W);
+         declare
+            Kept  : Item;
+            Found : Boolean := False;
+            Gone  : constant String :=
+              "<p style='background-image:linear-gradient(red,blue)'>next</p>";
+         begin
+            for K in 1 .. Item_Count (Adi.Widget.Html_View."+" (V)) loop
+               Kept := Get_Item (Adi.Widget.Html_View."+" (V), K);
+               Found := Kept.Has_Style_Override
+                 and then Adi.Resolved_Styles.Ref (Kept.Style_Override).Background_Image.Kind
+                            = Linear_Gradient_Image
+                 and then Gradient_Of
+                   (Adi.Resolved_Styles.Ref (Kept.Style_Override).Background_Image.Gradient)
+                   /= null;
+               exit when Found;
+            end loop;
+            Assert (Found, "the canvas item paints the gradient");
+            Assert (Error_Of (Ask ("sh3", """command"": ""set_html"", ""id"":" & Id'Image
+                                   & ", ""html"": """ & Gone & """")) = "",
+                    "set_html navigates away");
+            Adi.Window.Render (W);
+            Assert (Found
+                    and then Gradient_Of
+                      (Adi.Resolved_Styles.Ref (Kept.Style_Override).Background_Image.Gradient)
+                      = null,
+                    "the kept item's gradient reads as none");
+            declare
+               R : constant String :=
+                 Ask ("cv1", """command"": ""css_values"", ""id"":" & Id'Image);
+            begin
+               Assert (Error_Of (R) = ""
+                       and then Ada.Strings.Fixed.Index (R, """background_color"":") > 0,
+                       "css_values answers for the view after the navigation: " & R);
+            end;
+            Assert (Error_Of (Ask ("wi1", """command"": ""widget_info"", ""id"":" & Id'Image))
+                      = "",
+                    "and widget_info");
+         end;
       end;
       Assert (not Raised, "no command raised");
 

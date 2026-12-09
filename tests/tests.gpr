@@ -129,7 +129,8 @@ project Tests is
       "tree_walk_test",
       "window_lifetime_test",
       "value_store_growth_test",
-      "value_arena_test");
+      "value_arena_test",
+      "document_values_test");
    Kind : Test_Kind := external ("TEST_KIND", "styles");
    Platform_Name := external ("ADI_PLATFORM", "linux");
 

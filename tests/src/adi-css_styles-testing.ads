@@ -62,6 +62,12 @@ package Adi.CSS_Styles.Testing is
    function Arena_Of (L : Length_Value) return Arena;
    function Arena_Of (G : Gradient_Id) return Arena;
 
+   --  G's index in its store, global or its arena's.
+   function Gradient_Index (G : Gradient_Id) return Natural;
+
+   --  Whether a slot of L names a value in an arena.
+   function Names_Arena (L : Rule_Slots) return Boolean;
+
    function Target return Arena;
    procedure Enter (A : Arena; Saved : out Arena);
    procedure Leave (Saved : Arena);

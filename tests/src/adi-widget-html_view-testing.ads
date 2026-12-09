@@ -125,6 +125,14 @@ package Adi.Widget.Html_View.Testing is
    --  (Document_Values); Global without a document.
    function Document_Arena (H : Html_View_Handle) return Adi.CSS_Styles.Testing.Arena;
 
+   --  The value arena the view's document holds, not opening one: Global
+   --  for none.
+   function Open_Arena (H : Html_View_Handle) return Adi.CSS_Styles.Testing.Arena;
+
+   --  Whether Tag's default slots (Cascade.Tag_Default_Slots) name a
+   --  value in an arena.
+   function Tag_Default_Names_Arena (Tag : String) return Boolean;
+
    --  Gives the I-th item the widget draws a geometry that is not a
    --  number: drawing it raises under the development profile's
    --  validity checks.

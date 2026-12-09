@@ -58,6 +58,13 @@ package body Adi.CSS_Styles.Testing is
      (T (Arenas.Arena_Of_Id (Local_Calc_Id (L))));
    function Arena_Of (G : Gradient_Id) return Arena is (T (Gradient_Arena (G)));
 
+   function Gradient_Index (G : Gradient_Id) return Natural is
+     (if Arenas.Is_Local_Id (Gradient_Number (G))
+      then Arenas.Local_Index (Gradient_Number (G)) else Gradient_Number (G));
+
+   function Names_Arena (L : Rule_Slots) return Boolean is
+     (for some I in 1 .. L.Count => Slot_Arena (L.Items (I)) /= Global_Values);
+
    function Target return Arena is (T (Arenas.Target));
 
    procedure Enter (A : Arena; Saved : out Arena) is

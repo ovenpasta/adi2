@@ -325,7 +325,8 @@ budget is reached long before `Max_Arena_Values`.
 `tests/src/value_arena_test.adb`, through `Adi.CSS_Styles.Testing`,
 holds the layout, every reader's local branch before and after a
 release, the immediates, the routing and the refusals, and the global
-counts unchanged.
+counts unchanged; `tests/src/document_values_test.adb` holds a view's
+documents to it.
 
 ## What the layers hold to
 

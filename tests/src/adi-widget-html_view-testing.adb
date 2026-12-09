@@ -11,6 +11,7 @@ with Adi.Widget.Html_View.Images;
 with Adi.Widget.Html_View.Layout_Items;
 with Adi.Widget.Html_View.Markup;
 with Adi.Widget.Html_View.Replaced;
+with Adi.Value_Arenas;
 
 package body Adi.Widget.Html_View.Testing is
 
@@ -377,6 +378,20 @@ package body Adi.Widget.Html_View.Testing is
       end if;
       return Adi.CSS_Styles.Testing.Arena (Document_Values (Html_View (Ptr.all).Doc));
    end Document_Arena;
+
+   function Open_Arena (H : Html_View_Handle) return Adi.CSS_Styles.Testing.Arena is
+      Ptr : constant Widget_Access := Resolve_Handle (To_Widget_Handle (H));
+   begin
+      if Ptr = null or else Html_View (Ptr.all).Doc = null
+        or else not Adi.Value_Arenas.Is_Open (Html_View (Ptr.all).Doc.Values)
+      then
+         return Adi.CSS_Styles.Testing.Global;
+      end if;
+      return Adi.CSS_Styles.Testing.Arena (Html_View (Ptr.all).Doc.Values);
+   end Open_Arena;
+
+   function Tag_Default_Names_Arena (Tag : String) return Boolean is
+     (Adi.CSS_Styles.Testing.Names_Arena (Cascade.Tag_Default_Slots (Tag)));
 
    procedure Corrupt_Item (H : Html_View_Handle; I : Positive) is
       function To_Pixel is new Ada.Unchecked_Conversion

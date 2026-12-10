@@ -367,19 +367,22 @@ procedure Document_Values_Test is
       use type Adi.CSS_Parser.Testing.Count;
       V : constant HV.Html_View_Handle := HV.Create_Handle;
 
-      --  Enough gradients to fill the budget, then Body.
-      function Full (Body_Text : String) return String is
+      --  Enough gradients to fill the budget, then Rules. The documents
+      --  are megabytes: built on the heap, never concatenated as Strings.
+      function Full (Rules : Unbounded_String) return Unbounded_String is
          S : Unbounded_String := To_Unbounded_String ("<style>");
       begin
          for K in 1 .. 30_000 loop
             Append (S, ".f" & Img (K) & "{background-image:linear-gradient(rgb("
                     & Img (K mod 256) & "," & Img (K / 256 mod 256) & ",3),red)}");
          end loop;
-         return To_String (S) & Body_Text & "</style><p id=q class=r>q</p>";
+         Append (S, Rules);
+         Append (S, "</style><p id=q class=r>q</p>");
+         return S;
       end Full;
 
       --  One rule of N pairs, an accepted colour and a new gradient.
-      function One_Rule (N : Positive) return String is
+      function One_Rule (N : Positive) return Unbounded_String is
          S : Unbounded_String := To_Unbounded_String ("#q{");
       begin
          for K in 1 .. N loop
@@ -387,25 +390,26 @@ procedure Document_Values_Test is
                     & "linear-gradient(rgb(" & Img (K mod 256) & "," & Img (K / 256)
                     & ",77),blue);");
          end loop;
-         return To_String (S) & "}";
+         Append (S, "}");
+         return S;
       end One_Rule;
 
       --  N rules, each with one new gradient.
-      function Many_Rules (N : Positive) return String is
+      function Many_Rules (N : Positive) return Unbounded_String is
          S : Unbounded_String;
       begin
          for K in 1 .. N loop
             Append (S, ".r{color:red;background-image:linear-gradient(rgb("
                     & Img (K mod 256) & "," & Img (K / 256) & ",88),blue)}");
          end loop;
-         return To_String (S);
+         return S;
       end Many_Rules;
 
-      function Reads (Source : String) return Natural is
+      function Reads (Source : Unbounded_String) return Natural is
          Before : constant Adi.CSS_Parser.Testing.Count :=
            Adi.CSS_Parser.Testing.Declaration_Reads;
       begin
-         Load (V, Source);
+         Load (V, To_String (Source));
          return Natural (Adi.CSS_Parser.Testing.Declaration_Reads - Before);
       end Reads;
 

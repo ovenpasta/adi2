@@ -212,6 +212,7 @@ Each store answers a count and a byte figure:
 | rule sets | `Adi.CSS_Styles.Interned_Rule_Sets` | `Interned_Rule_Bytes` |
 | styles | `Adi.Widget_Styles.Interned_Styles` | `Interned_Style_Bytes` |
 | resolved styles | `Adi.Resolved_Styles.Entry_Count` | `Entry_Bytes` |
+| documents' resolved styles | `Html_Statistics.Resolved_Entries`, each view's | `Resolved_Bytes` |
 | text | `Adi.CSS_Styles.Interned_Texts` | `Interned_Text_Bytes` |
 | gradients | `Adi.CSS_Styles.Interned_Gradients` | `Interned_Gradient_Bytes` |
 | paints | `Adi.CSS_Styles.Interned_Paints` | `Interned_Paint_Bytes` |
@@ -221,7 +222,8 @@ Each store answers a count and a byte figure:
 | widget properties | `Adi.Widget_Properties.Set_Count` | `Store_Bytes` + `Name_Bytes` |
 
 MCP `perf_stats` answers all of them under `style_stores`, the value
-stores under `values`, beside `resolved_cap` and `resolved_generation`.
+stores under `values`, the documents' resolved styles together under
+`resolved_documents`, beside `resolved_cap` and `resolved_generation`.
 `Store_Statistics` follows the store layout and changes with it;
 `Held_Bytes` counts a store's containers, which `Entry_Bytes` leaves
 out. Only the resolved store evicts,
@@ -240,9 +242,10 @@ track lists, and the `calc()` table form one set. The global set is
 what every writer fills unless told otherwise, and holds a value for
 the life of the process. An arena is a further set, freed whole:
 `Adi.Value_Arenas`, a private package, numbers the arenas, holds the
-write scope and each arena's budget, and tells `Adi.CSS_Styles` and
-`Adi.CSS_Calc` to free their part on `Release`; each makes its part the
-first time something is interned there. `Adi.Widget.Html_View` gives a
+write scope and each arena's budget, and tells `Adi.CSS_Styles`,
+`Adi.CSS_Calc` and `Adi.Resolved_Styles` (the arena's region) to free
+their part on `Release`; each makes its part the first time something is
+interned there. `Adi.Widget.Html_View` gives a
 document with content one (`Document_State.Values`, opened by
 `Document_Values` and released by `Documents.Release` as the document
 goes: on `Set_HTML`, `Clear`, a failure and the view's end). A
@@ -311,13 +314,8 @@ and a document's only when every arena number is taken. A feature query
 scratch arena emptied after each, so its answer depends on no
 document's budget; that arena holds one number for the process.
 
-Resolved styles are still global (`Adi.Resolved_Styles`). A document's
-style naming an arena's value is a new entry on every visit, since the
-value's id is new with each arena: revisiting a page adds some 12 to 15
-resolved entries a visit (none before arenas). It is memory-safe, held
-by the store's cap and eviction, and small beside what a new page adds
-(hundreds); it goes when documents keep their resolved styles.
-`value_store_growth_test` pins it (`Resolved_Store_Shared`). At the cap a
+A document's resolved styles go to its arena's region
+([resolved styles](#regions)), charged to the same budget. At the cap a
 document has made the process hold about 16 MiB for its arena, and at
 most the values' own bytes again in the value vectors' spare capacity
 (under 32 MiB; 16 to 19 MiB for the value mixes measured); the byte
@@ -571,7 +569,11 @@ pair per part across `Transitions`; each `Item` names two more.
 
 `Get_Resolved_Part_Handle` answers a part's style as a handle, for a
 caller that stores or compares the answer, and `Adi.Resolved_Styles.Ref`
-gives the value in place for a reader. A stored value does not stand
+gives the value in place for a reader. A widget's style is the store's:
+its address stays good for the life of the process. A document's style,
+an HTML view item's `Style_Override`, is its region's: address and value
+stand until the document is dropped, which a `Collect` never does
+([regions](#regions)). A stored value does not stand
 across a call that may reach `Collect`, which a dispatching call is taken
 to, so a reader whose work spans one takes what it needs of the style
 before the call, or reads it again after it through
@@ -598,7 +600,9 @@ frame's value into a store that never evicts.
 
 Entries sit in fixed blocks of 128, so an address stays put as the store
 grows and a clear returns the blocks to the pool rather than to the
-allocator.
+allocator. The store and each region below are one record, a set: its
+blocks, its count, its hash index and its layout index; the store's is a
+package-level object, so its reads address static data.
 
 `Collect` is the one place the store clears: it drops every entry when
 the count has passed `Entry_Cap`, 16,384, and raises `Generation`.
@@ -637,15 +641,81 @@ its items from its own styles every time. A widget that caches something
 those items are copied from needs the generation in whatever decides the
 cache still stands: `Adi.Widget.Html_View` keeps a laid-out document
 whose items carry `Resolved_Handle`s, and `Adi.Resolved_Styles.Generation`
-is a field of its `Cache_Key` beside the document and font generations —
-nothing else in that key moves when the store lets go. The key holds the
-view's main and text styles by handle, which within one generation
-compare as the values do.
-`tests/src/resolved_store_test.adb` drives an eviction under a view whose
-layout still matches its key.
+is a field of its `Cache_Key` beside the document and font generations.
+The items' handles are the document's region's, which a clear leaves,
+but a document laid out without an arena holds the store's; the key's
+main and text styles, the view's own, are the store's too, held by
+handle, which within one generation compare as the values do.
+`tests/src/resolved_store_test.adb` drives an eviction under a view with
+a laid-out document.
 
 Because `Collect` runs at the top of `Update`, before the layout pass and
 the draw that follow it, no handle goes stale part-way through a frame.
+
+### Regions
+
+A document's resolved styles live in a region of their own, a set made
+the first time something is interned into its value arena
+([value arenas](#value-arenas)) and freed by the arena's release hook,
+with the document. `Intern` follows the value write scope
+(`Adi.Value_Arenas.Target`): inside a document's work, held by the HTML
+view, into that document's region; elsewhere, into the store. The store
+then holds the application's and its widgets' styles alone.
+
+| handle | `Index` | `Gen` |
+|---|---|---|
+| default | 0 | 0 |
+| store | 1 .. count | the store's generation |
+| scratch | above 2²⁴ | the slot's serial |
+| region | 30 local, 29..20 arena number, 19..0 index (a local id) | the region's serial |
+
+`Ref`, `Is_Held`, `Layout_Of` and `Write` tell them apart by `Index`:
+the region test sits inside the branch above 2²⁴, so the store's path is
+the one it was. A region takes a serial no region took before, so a
+handle from a region gone reads the default style, its arena's number
+taken again or not; a write through a region handle is dropped, as one
+through a store handle is.
+
+A region hash-conses as the store does. An entry's layout projection
+is made the first time `Layout_Of` asks for it, into the same region, and
+kept; nothing in the library asks for a document's, so a region holds
+the styles its document used and no projections (on the real pages the
+projections were a third to two fifths of the entries). A new entry, a
+projection included, is charged to the arena's budget (`Take`):
+`Region_Entry_Bytes`, the 856-byte value and `Entry_Overhead`. A style
+the budget refuses takes the default handle and is counted with the
+document's refusals; an entry whose projection is refused is its own
+projection, so a layout comparison through it reports a change.
+
+A region's blocks double from 4 entries to the store's 128 (4, 8, 16,
+32, 64, then 128 each), so a document of ten styles holds twelve cells
+rather than a block of 128. Each small block is an array of its own
+size, found by comparing the index with where each starts; past them
+the blocks are the store's, reached as the store's are. No entry moves
+as the region grows, and at most the last block allocated stands
+unfilled. The store's blocks are 128 from the first.
+
+`Collect` clears the store alone: a region's handles stand across it,
+and a document's styles never count toward `Entry_Cap`, so a page of
+more distinct styles than the cap neither clears the store nor lays
+itself out again every frame. A region's handles stand until the
+document is dropped (`Set_HTML`, `Clear`, a failure, the view's end), and
+so does the address `Ref` answers for them. With every arena number
+taken a document has no arena, and its styles go to the store as its
+values go global.
+
+In a development build the store refuses a style naming an arena's
+value (`Program_Error`; `Adi.CSS_Styles` answers which arena a style
+names, `Adi.Value_Arenas.Styles`), and `Adi.Widget`'s memo refuses to
+resolve inside a document's write scope: either is a document's style
+or a widget's interned on the wrong side of a scope.
+
+`tests/src/document_values_test.adb` holds a view's documents to it: no
+clear and no layout each frame past a lowered cap, navigations and a
+destroyed view leaving the store as it was, a kept item reading the
+default style after one navigation and after its arena's number came
+back, two views' budgets apart, and every number taken;
+`tests/src/html_view_failure_test.adb` a failed document's region freed.
 
 ### Layout inputs
 
@@ -706,7 +776,12 @@ destroyed mid-transition leaves none held.
 `tests/src/resolved_store_test.adb` covers canonical interning, the
 default handle, the layout handle, the scratch pool and its ceiling, a
 transition holding and returning a slot, an intern whose layout
-projection crosses the cap, and four eviction cases: one under a widget
+projection crosses the cap, regions (a handle read, held and canonical,
+read as the default after a release and after its number is taken again,
+a write dropped, a `Collect` and a region leaving each other alone, the
+budget, projections made when asked for, the growing blocks, each region
+and block freed as the store's own count of them shows, the handle layout
+at arenas 1 and 1,023), and four eviction cases, in a development build: one under a widget
 that is asked for its style again, one under a widget that has gone clean
 and is reached only through `Update`, one under a clean child of a dirty
 parent, which is what pins the descent, and one under an `Html_View`

@@ -337,9 +337,11 @@ def perf_stats() -> str:
     cumulative build_us.
 
     A style_stores object reports what the style stores hold:
-    rule_sets, styles, resolved, text, gradients, paints, dash_arrays,
-    calc, widget_properties and fonts, each with a count and a bytes,
-    plus resolved_cap and resolved_generation. Its values object holds
+    rule_sets, styles, resolved, resolved_documents (the HTML views'
+    documents' resolved styles, each document's freed with it), text,
+    gradients, paints, dash_arrays, calc, widget_properties and fonts,
+    each with a count and a bytes, plus resolved_cap and
+    resolved_generation. Its values object holds
     the per-type value stores by type (color, length, ..., grid_line_set),
     each with a count, a bytes for its entries and a held_bytes for its
     containers; paints carries a held_bytes too. Only the resolved store
@@ -348,8 +350,9 @@ def perf_stats() -> str:
     resolved_generation for a clear; read font_idle_bytes against
     font_budget, and font_evictions rising across a steady scene says
     the budget sits below the working set. The rest hold what they have
-    for the life of the process, so a count that keeps climbing across a
-    steady scene names the store something is feeding.
+    for the life of the process, resolved_documents aside, which falls
+    as documents go, so a count that keeps climbing across a steady
+    scene names the store something is feeding.
     """
     result = send_command({"command": "perf_stats"}, _target_pid)
     if result.get("status") != "ok":
@@ -704,8 +707,10 @@ def html_stats(id: int) -> str:
     items); cascades and trials (computed in the last layout);
     cascade_work and cascade_cut (the work the cascades in use did
     matching selectors, and whether it ran out); value_bytes and
-    values_refused (the document's own style values, and the refusals
-    past its budget, a value asked for again counted again); layouts.
+    values_refused (the document's own style values, its resolved
+    styles among them, and the refusals past its budget, a value asked
+    for again counted again); resolved_entries and resolved_bytes (the
+    document's resolved styles and the blocks they sit in); layouts.
     """
     result = send_command({"command": "html_stats", "id": id}, _target_pid)
     if result.get("status") != "ok":

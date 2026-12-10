@@ -19,7 +19,16 @@ it whole.
 | Constant | Value | Bounds | Past it |
 |----------|-------|--------|---------|
 | `Max_Corner_Segments` | 128 | segments a rounded corner is drawn with, one per two pixels of radius (vertices on the stack) | longer segments |
+| `Max_Global_Resolved_Entries` | 32,768 | a part's resolutions the global resolved-style memo keeps, keyed by its styles, states, properties, inherited direction and font generation; declared in the private part | the memo is emptied and fills again from the next resolution |
 | `Max_Update_Restarts` | 64 | times one widget's walk over its children in one update (or rebuild) starts again because a callback under it removed a child | the rest get another frame: the widget and every one above it are left dirty, so the next frame walks down to them; children that keep removing one another (an application's livelock) hold back those after them for as long as they do, and keep the frame loop busy |
+
+## `Adi.Resolved_Styles`
+
+Declared in the private part.
+
+| Constant | Value | Bounds | Past it |
+|----------|-------|--------|---------|
+| `Cap_Entries` | 16,384 | resolved styles the store holds (`Entry_Cap`): the application's and its widgets', and a document's only while every arena number is taken (856 bytes each, some 14 MiB at the cap); a test lowers it through `Adi.Resolved_Styles.Testing`, which development builds alone honour | the next `Collect` clears the store and raises `Generation`; every holder resolves again |
 
 ## `Adi.Shadow`
 
@@ -56,12 +65,16 @@ Private to the library ([style storage](style_storage_optimization.md#value-aren
 |----------|-------|--------|---------|
 | `Max_Live_Arenas` | 1,023 | value arenas open at once: one per HTML document with content, and one feature queries share | `Open` answers `Global_Values`: the caller interns into the global stores |
 | `Max_Arena_Values` | 2²⁰ − 1 | values of one type an arena holds, the index a local id carries; `Max_Arena_Bytes` is reached first | as `Max_Arena_Bytes` |
-| `Max_Arena_Bytes` | 16 MiB | the heap an arena's entries take: each charged its value's bytes (a text twice, a dash list's lengths, a `calc()` expression's nodes and key) and `Entry_Overhead` (150 bytes, measured); the value vectors' spare capacity adds at most the values' own bytes again | a new value is refused, counted (`Refusals`; a document's in `Html_Statistics.Values_Refused` and MCP `html_stats`): a document's declaration naming it is dropped as an invalid one is; one made at layout reads as its type's none |
+| `Max_Arena_Bytes` | 16 MiB | the heap an arena's entries take: each charged its value's bytes (a text twice, a dash list's lengths, a `calc()` expression's nodes and key) and `Entry_Overhead` (150 bytes, measured); its region's resolved styles each `Adi.Resolved_Styles.Region_Entry_Bytes` (856 and `Entry_Overhead`, some 16,000 styles alone); the value vectors' spare capacity adds at most the values' own bytes again, the region's blocks at most the last one allocated (4 to 128 styles) unfilled | a new value is refused, counted (`Refusals`; a document's in `Html_Statistics.Values_Refused` and MCP `html_stats`): a document's declaration naming it is dropped as an invalid one is; one made at layout reads as its type's none; a resolved style takes the default handle, its element drawn in the default style |
+| `Max_Release_Hooks` | 3 | packages told as an arena is released: `Adi.CSS_Styles`, `Adi.CSS_Calc`, `Adi.Resolved_Styles` | `Add_Release_Hook`'s precondition fails, at elaboration |
 
 A document's gradients, paints, dash arrays, grid lines and `calc()`
-expressions go to its arena, so the `Adi.CSS_Styles` caps on those stores
-and `Adi.CSS_Calc.Max_Nodes` bound the application's values, and a
-document's only while every arena number is taken.
+expressions go to its arena, and its resolved styles to the arena's
+region, so the `Adi.CSS_Styles` caps on those stores,
+`Adi.CSS_Calc.Max_Nodes` and `Adi.Resolved_Styles.Cap_Entries` bound the
+application's values and styles, and a document's only while every arena
+number is taken: its styles then go to the store, as its values go to
+the global stores.
 
 ## `Adi.CSS_Parser`
 

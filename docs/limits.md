@@ -68,13 +68,15 @@ Private to the library ([style storage](style_storage_optimization.md#value-aren
 | `Max_Arena_Bytes` | 16 MiB | the heap an arena's entries take: each charged its value's bytes (a text twice, a dash list's lengths, a `calc()` expression's nodes and key) and `Entry_Overhead` (150 bytes, measured); its region's resolved styles each `Adi.Resolved_Styles.Region_Entry_Bytes` (856 and `Entry_Overhead`, some 16,000 styles alone); the value vectors' spare capacity adds at most the values' own bytes again, the region's blocks at most the last one allocated (4 to 128 styles) unfilled | a new value is refused, counted (`Refusals`; a document's in `Html_Statistics.Values_Refused` and MCP `html_stats`): a document's declaration naming it is dropped as an invalid one is; one made at layout reads as its type's none; a resolved style takes the default handle, its element drawn in the default style |
 | `Max_Release_Hooks` | 3 | packages told as an arena is released: `Adi.CSS_Styles`, `Adi.CSS_Calc`, `Adi.Resolved_Styles` | `Add_Release_Hook`'s precondition fails, at elaboration |
 
-A document's gradients, paints, dash arrays, grid lines and `calc()`
-expressions go to its arena, and its resolved styles to the arena's
-region, so the `Adi.CSS_Styles` caps on those stores,
+Every value and text of a document goes to its arena, and its resolved
+styles to the arena's region, so the `Adi.CSS_Styles` caps,
 `Adi.CSS_Calc.Max_Nodes` and `Adi.Resolved_Styles.Cap_Entries` bound the
-application's values and styles, and a document's only while every arena
-number is taken: its styles then go to the store, as its values go to
-the global stores.
+application's values and styles alone, and the stores without a cap grow
+with the application's vocabulary alone. While every arena number is
+taken a document has no arena: its values go to the global stores and
+stay there, where text and most value stores have no count cap (only
+gradients, paints, dash arrays, grid lines and their sets and `calc()`
+nodes do), and its styles go to the store.
 
 ## `Adi.CSS_Parser`
 

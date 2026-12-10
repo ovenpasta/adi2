@@ -294,10 +294,12 @@ when the document is dropped.
   borrowed, and before its containers, so a document dropped with busy
   containers still gives its arena back. A style handle the application
   kept from it (an item's `Style_Override`) then reads the default style
-  for good, as a region's serial is never taken again; a value it copied
-  out of a style (a gradient) reads as none until its arena's number is
-  taken again (after about a thousand navigations), when it reads the
-  new document's value at its index.
+  for good, as a region's serial is never taken again; an id it copied
+  out of a style (a gradient, a text: a url, a list marker, generated
+  content) reads as none or empty until its arena's number is taken
+  again (after about a thousand navigations), when it reads the new
+  document's value at its index, of any kind, or none past what that
+  document holds.
 - The owner keeps an empty spare, so a drop out of memory still leaves
   the view a document. Two drops out of memory in a row may leave it
   none: the view then reads as empty, and the next call that changes or

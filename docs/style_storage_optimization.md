@@ -229,7 +229,9 @@ stores under `values`, the documents' resolved styles together under
 out. Only the resolved store evicts,
 so its count is read against the cap; every other count rises and never
 falls, and one that keeps climbing across a steady scene names the store
-something is feeding. The gradient, paint and dash-array stores stop at
+something is feeding. They count the global stores: an HTML document's
+values are its arena's (`Html_Statistics.Value_Bytes`), so loading and
+dropping pages moves none of them. The gradient, paint and dash-array stores stop at
 `Max_Gradients`, `Max_Paints` and `Max_Dash_Arrays`, past which a new
 value reads as none; the grid-line stores at `Max_Grid_Line_Sets` and
 `Max_Grid_Line_Values`, and the `calc()` table at
@@ -248,13 +250,20 @@ their part on `Release`; each makes its part the first time something is
 interned there. `Adi.Widget.Html_View` gives a
 document with content one (`Document_State.Values`, opened by
 `Document_Values` and released by `Documents.Release` as the document
-goes: on `Set_HTML`, `Clear`, a failure and the view's end). A
-document's capped kinds go to it: gradients and the backgrounds naming
-them, paints, dash arrays, grid lines and their sets, `calc()`
-expressions. The other value stores and text stay global
-(`Uncapped_Local`, False; tests set it to reach every store's local
-path), but for a value naming one of the arena's (a size on a document's
-`calc()`), which goes with it. Nothing of this is visible to an
+goes: on `Set_HTML`, `Clear`, a failure and the view's end). Every value
+of a document goes to it: each value store's, text, gradients, paints,
+dash arrays, grid lines and their sets, `calc()` expressions; its
+resolved styles go to the arena's region, so a page leaves nothing in a
+global style store. The global stores hold the application's values:
+its widgets' styles, generated sheets, what its callbacks make, and what
+is global by design below. What a page still reaches process-wide is
+outside the style stores, each bounded: fonts (the families its names
+load, their sized faces under the font budget, and the names a search
+missed, copied, `Adi.Font.Max_Missed_Families`), textures of its images
+(`Adi.Texture_Cache`, under the window's budget), the tags' default
+slots (made once for every document; two stored values), the number of
+the parser's feature-query arena (one for the process), and the view's
+own styles in the resolved store. Nothing of this is visible to an
 application.
 
 A value in an arena is named by a local id, so readers keep their
@@ -279,18 +288,31 @@ none. Numbers go round: a released number is taken again once every
 other free number has been handed out since (after about a thousand
 navigations with a few views open, at once with all but one taken),
 and a reference kept from before then reads the new arena's value at
-its index, within that arena's store. A `Gradient_Id` is laid out as a
-text id is.
+its index, within that arena's store, or none past what it holds. This
+holds for every plain id an application copies out of a document's
+style, a text id as a gradient: kept past its document it reads empty,
+and after about 1,023 navigations it may read another document's text
+at that index, of any kind (a url, a marker, generated content). A
+`Gradient_Id` is laid out as a text id is.
 
 A writer interns where the write scope says (`Adi.Value_Arenas.Target`,
 set by `Enter` and `Leave`, or held by a `Write_Scope` object for its
-life). The view holds one on the document's arena in `Parse_HTML`,
-`Sheets.Load_Sheets` and `Layout_Document`, which every reading,
-styling and layout of a document passes through, and one on
-`Global_Values` (`Outside`) around what is global by design: a tag's
-default slots, made the first time any document asks and kept for all;
-the widget's own part styles read during the work; the application's
-asset and resource callbacks, which run outside any document's scope.
+life): under an arena's scope every kind goes to the arena, outside any
+every kind goes to the global stores. The view holds one on the
+document's arena in `Parse_HTML`, `Sheets.Load_Sheets`,
+`Layout_Document` and `Follow_Media` (its media queries answered again
+when a build meets a viewport they were not answered for, their
+`calc()` expressions found where the first answer interned them), which
+every reading, styling, layout and query of a document passes through; what runs outside them (hit testing, hover,
+`Follow_Pointer`, emission, drawing, `Statistics`, MCP) reads and
+interns nothing. One on `Global_Values` (`Outside`) is held around what
+is global by design: a tag's default slots, made the first time any
+document asks and kept for all; the widget's own part styles read
+during the work (`Media_Viewport`, the text part `Layout_Document`
+reads); the application's asset and resource callbacks, which run
+outside any document's scope. What a document inherits from the
+widget's own style names global values, which a document's styles may
+hold; the reverse never happens.
 The view's failure boundary closes a scope an overflow left open.
 `Adi.Value_Arenas.Writers` holds writers taking an `Into` for a single
 call. A `Rule_Pool` is bound by its first set to the scope's arena; its
@@ -303,13 +325,16 @@ refuse a list naming one in a development build.
 
 An arena takes `Max_Arena_Values` of a type and `Max_Arena_Bytes` of
 heap in all, each entry charged its value and `Entry_Overhead`, the heap
-an entry takes besides (150 bytes, measured); past either a new value is
-refused, counted ([limits](limits.md)). A document's declaration naming
-a refused value, in a sheet, a style attribute or an SVG presentation
-attribute, is dropped as an invalid one is, whatever the kind; a value
-made at layout (a gradient taking `currentcolor`) that is refused reads
-as its type's none. The global caps then bound the application's values,
-and a document's only when every arena number is taken. A feature query
+an entry takes besides (150 bytes, measured), a text twice its length
+and `Entry_Overhead`; past either a new value is refused, counted
+([limits](limits.md)). A document's declaration naming a refused value,
+in a sheet, a style attribute or an SVG presentation attribute, is
+dropped as an invalid one is, whatever the kind; a value made at layout
+(a gradient taking `currentcolor`) that is refused reads as its type's
+none. The real pages measured charge 0.3 to 0.7 MiB, their resolved
+styles included. The global caps then bound the application's values,
+and a document's only when every arena number is taken: its values then
+go to the global stores, as before arenas. A feature query
 (`@supports`, `Adi.CSS_Parser.Accepts`) reads its declaration into a
 scratch arena emptied after each, so its answer depends on no
 document's budget; that arena holds one number for the process.
@@ -321,10 +346,20 @@ most the values' own bytes again in the value vectors' spare capacity
 (under 32 MiB; 16 to 19 MiB for the value mixes measured); the byte
 budget is reached long before `Max_Arena_Values`.
 `tests/src/value_arena_test.adb`, through `Adi.CSS_Styles.Testing`,
-holds the layout, every reader's local branch before and after a
-release, the immediates, the routing and the refusals, and the global
-counts unchanged; `tests/src/document_values_test.adb` holds a view's
-documents to it.
+holds the layout, every reader's local branch (each text reader's too)
+before and after a release, the immediates, the routing and the
+refusals, and the global counts unchanged;
+`tests/src/document_values_test.adb` holds a view's documents to it:
+every global store as it was after the test pages, documents of every
+kind (media and feature queries' `calc()` among them) and 500
+navigations; ids kept from a document gone; budgets filled by text
+alone, by colours alone and by media queries alone. Each `Outside`, and
+`Follow_Media`'s scope, is caught: the resource and asset callbacks'
+and `Follow_Media`'s by tests in any build; the tags' defaults by a test
+and the pool's development check; `Media_Viewport`'s and
+`Layout_Document`'s text part by the memo's development check alone
+(document_values_test reaches the latter through a callback restyling
+the view mid-layout).
 
 ## What the layers hold to
 

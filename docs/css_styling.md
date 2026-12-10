@@ -1757,7 +1757,9 @@ The four values that carry a `CSS_Text_Id` — `font-family`'s name arm,
 `background-image`'s URL — reach a store, and the id rides in the stored
 value rather than in the reference. A kind tag beside a `Natural`-ranged
 id is wider than the 31 bits a reference spends on a value, so no exact
-immediate encoding exists for them. `background-image`'s gradient arm
+immediate encoding exists for them. Equal ids are equal texts within one
+store; a document's ids and the application's are compared by value
+(`Text_Of`), as every value reference and handle of the two is. `background-image`'s gradient arm
 reaches the same store as the `Gradient_Id` it holds: `Linear_Gradient`
 hands out one handle per distinct gradient, so equal gradients are one
 entry here as they are one value everywhere else.

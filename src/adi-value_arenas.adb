@@ -9,10 +9,22 @@ package body Adi.Value_Arenas is
       Open     : Boolean := False;
       Bytes    : Natural := 0;
       Refusals : Natural := 0;
+      Resolved_Entries : Natural := 0;
+      Resolved_Bytes   : Natural := 0;
    end record;
 
    States      : array (Arena_Number) of Arena_State;
    Last_Opened : Value_Arena := Global_Values;
+
+   --  The open arenas' resolved entries and bytes together.
+   Total_Resolved_Entries, Total_Resolved_Bytes : Natural := 0;
+
+   --  Arena's resolved counts taken out of the totals, as it is emptied.
+   procedure Forget_Resolved (Arena : Arena_Number) is
+   begin
+      Total_Resolved_Entries := Total_Resolved_Entries - States (Arena).Resolved_Entries;
+      Total_Resolved_Bytes := Total_Resolved_Bytes - States (Arena).Resolved_Bytes;
+   end Forget_Resolved;
 
    Hooks   : array (1 .. Max_Release_Hooks) of Release_Hook;
    N_Hooks : Natural := 0;
@@ -58,6 +70,7 @@ package body Adi.Value_Arenas is
    procedure Release (Arena : in out Value_Arena) is
    begin
       if Arena in Arena_Number and then States (Arena).Open then
+         Forget_Resolved (Arena);
          States (Arena) := (others => <>);
          Live := Live - 1;
          for I in 1 .. N_Hooks loop
@@ -70,6 +83,7 @@ package body Adi.Value_Arenas is
    procedure Empty (Arena : Value_Arena) is
    begin
       if Arena in Arena_Number and then States (Arena).Open then
+         Forget_Resolved (Arena);
          States (Arena) := (Open => True, others => 0);
          for I in 1 .. N_Hooks loop
             Hooks (I) (Arena);
@@ -108,6 +122,26 @@ package body Adi.Value_Arenas is
 
    function Refusals (Arena : Value_Arena) return Natural is
      (if Is_Open (Arena) then States (Arena).Refusals else 0);
+
+   procedure Count_Resolved (Arena : Arena_Number; Entries, Bytes : Natural) is
+   begin
+      if States (Arena).Open then
+         Forget_Resolved (Arena);
+         States (Arena).Resolved_Entries := Entries;
+         States (Arena).Resolved_Bytes := Bytes;
+         Total_Resolved_Entries := Total_Resolved_Entries + Entries;
+         Total_Resolved_Bytes := Total_Resolved_Bytes + Bytes;
+      end if;
+   end Count_Resolved;
+
+   function Resolved_Entries (Arena : Value_Arena) return Natural is
+     (if Is_Open (Arena) then States (Arena).Resolved_Entries else 0);
+
+   function Resolved_Bytes (Arena : Value_Arena) return Natural is
+     (if Is_Open (Arena) then States (Arena).Resolved_Bytes else 0);
+
+   function All_Resolved_Entries return Natural is (Total_Resolved_Entries);
+   function All_Resolved_Bytes return Natural is (Total_Resolved_Bytes);
 
    procedure Add_Release_Hook (Hook : not null Release_Hook) is
    begin

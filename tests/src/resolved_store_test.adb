@@ -5,6 +5,7 @@ pragma Ada_2022;
 
 with Ada.Text_IO; use Ada.Text_IO;
 with Adi.CSS_Styles; use Adi.CSS_Styles;
+with Adi.CSS_Styles.Testing;
 with Adi.Resolved_Styles; use Adi.Resolved_Styles;
 with Adi.Resolved_Styles.Testing;
 with Adi.Widget; use Adi.Widget;
@@ -19,7 +20,10 @@ with Test_Support; use Test_Support;
 --  handle into it. The store evicts, so what a holder does with a
 --  handle taken before an eviction is the question this test settles,
 --  along with the ceiling the animation scratch pool puts on the
---  per-frame styles a transition mints.
+--  per-frame styles a transition mints, and how a document's region
+--  holds, refuses and frees its styles. Eviction is exercised in a
+--  development build, the one that honours a lowered cap; another says
+--  so for each eviction section it skips.
 procedure Resolved_Store_Test is
 
    function Coloured (R, G, B : Natural) return Resolved_Style is
@@ -117,12 +121,23 @@ procedure Resolved_Store_Test is
    --  Eviction
    ---------------------------------------------------------------------
 
+   --  Eviction needs the store's cap lowered, which a development build
+   --  alone honours (Adi.Resolved_Styles.Testing.Cap_Lowers).
+   procedure Skip_Eviction is
+   begin
+      Put_Line ("  skipped: the store's cap is lowered in development builds alone");
+   end Skip_Eviction;
+
    procedure Test_Eviction_Invalidates_Old_Handles is
       Cap   : constant Positive := 64;
       Kept  : Resolved_Handle;
       Gen   : Natural;
    begin
       Section ("an eviction with handles outstanding");
+      if not Adi.Resolved_Styles.Testing.Cap_Lowers then
+         Skip_Eviction;
+         return;
+      end if;
 
       Adi.Resolved_Styles.Testing.Set_Entry_Cap (Cap);
       Kept := Intern (Coloured (200, 201, 202));
@@ -178,6 +193,10 @@ procedure Resolved_Store_Test is
       Wrong : Natural := 0;
    begin
       Section ("interning a style whose projection crosses the cap");
+      if not Adi.Resolved_Styles.Testing.Cap_Lowers then
+         Skip_Eviction;
+         return;
+      end if;
 
       Adi.Resolved_Styles.Testing.Set_Entry_Cap (Cap);
       for N in 1 .. 8 * Cap loop
@@ -213,6 +232,10 @@ procedure Resolved_Store_Test is
       Before : Resolved_Style;
    begin
       Section ("an eviction under a live widget");
+      if not Adi.Resolved_Styles.Testing.Cap_Lowers then
+         Skip_Eviction;
+         return;
+      end if;
 
       Set_Part_Style (+W, Main_Part, Style);
       Before := Get_Resolved_Part_Style (+W, Main_Part);
@@ -247,6 +270,325 @@ procedure Resolved_Store_Test is
       Adi.Resolved_Styles.Testing.Set_Entry_Cap
         (Adi.Resolved_Styles.Testing.Default_Entry_Cap);
    end Test_Eviction_Under_A_Live_Widget;
+
+   ---------------------------------------------------------------------
+   --  Regions
+   ---------------------------------------------------------------------
+
+   package VA renames Adi.CSS_Styles.Testing;
+   package RT renames Adi.Resolved_Styles.Testing;
+   use type VA.Arena;
+
+   Default_Style : constant Resolved_Style := (others => <>);
+
+   --  An arena whose number is N: arenas opened and released until the
+   --  registry hands N out, which takes one round of the numbers at most.
+   function Open_Number (N : VA.Arena) return VA.Arena is
+      A : VA.Arena;
+   begin
+      for Tries in 1 .. VA.Max_Live_Arenas + 1 loop
+         A := VA.Open;
+         exit when A = N or else A = VA.Global;
+         VA.Release (A);
+      end loop;
+      return A;
+   end Open_Number;
+
+   procedure Test_Region_Reads is
+      Live   : constant Natural := RT.Allocated_Regions;
+      Bytes  : constant Natural := RT.Allocated_Region_Bytes;
+      A      : VA.Arena := VA.Open;
+      Held   : constant Natural := Entry_Count;
+      Gen    : constant Natural := Generation;
+      H      : constant Resolved_Handle := RT.Intern_Into (A, Coloured (11, 22, 33));
+      Again  : constant Resolved_Handle := RT.Intern_Into (A, Coloured (11, 22, 33));
+      Other  : constant Resolved_Handle := RT.Intern_Into (A, Coloured (11, 22, 34));
+      Global : constant Resolved_Handle := Intern (Coloured (11, 22, 33));
+      Plain     : constant Resolved_Style := Coloured (1, 2, 3);
+      Repainted : Resolved_Style := Plain;
+      Relaid    : Resolved_Style := Plain;
+   begin
+      Section ("a region's handle reads its value");
+      Assert (A /= VA.Global, "an arena is open");
+      Assert (Value (H) = Coloured (11, 22, 33) and then Ref (H).Background_Color = RGB (11, 22, 33),
+              "the handle reads back the value stored");
+      Assert (Is_Held (H), "and is held");
+      Assert (Again = H and then Other /= H, "interning in a region is canonical");
+      Assert (RT.Index_Of (H) >= 2 ** 30
+              and then (RT.Index_Of (H) - 2 ** 30) / 2 ** 20 = Natural (A),
+              "its index is a local id of its arena");
+      Assert (Global /= H and then Value (Global) = Value (H),
+              "the store holds its own entry for the same value");
+      Assert (Entry_Count = Held + 1 and then Generation = Gen,
+              "and the region's entries are not the store's");
+      Assert (RT.Region_Entries (A) = 2
+              and then RT.Region_Bytes (A) > 0
+              and then VA.Value_Bytes (A) = 2 * RT.Region_Entry_Bytes,
+              "the region's two entries are counted, and charged to the arena:"
+              & RT.Region_Entries (A)'Image & VA.Value_Bytes (A)'Image);
+      Assert (RT.Intern_Into (A, Default_Style) = Default_Handle,
+              "the default style takes the default handle in a region too");
+
+      Repainted.Background_Color := RGB (4, 5, 6);
+      Relaid.Padding := CSS_Box (Px (11.0));
+      Assert (not Adi.Resolved_Styles.Layout_Affecting_Diff
+                    (RT.Intern_Into (A, Plain), RT.Intern_Into (A, Repainted))
+              and then Adi.Resolved_Styles.Layout_Affecting_Diff
+                         (RT.Intern_Into (A, Plain), RT.Intern_Into (A, Relaid)),
+              "a region's entries carry their layout projection");
+      Assert (Layout_Of (RT.Intern_Into (A, Relaid)) /= Default_Handle
+              and then Value (Layout_Of (RT.Intern_Into (A, Relaid)))
+                         = Layout_Projection (Relaid),
+              "which reads as the projection");
+
+      Write (H, Coloured (9, 9, 9));
+      Assert (Value (H) = Coloured (11, 22, 33), "a write through a region handle is dropped");
+
+      VA.Release (A);
+      Assert (not Is_Held (H) and then Value (H) = Default_Style
+              and then Layout_Of (H) = Default_Handle,
+              "released, the arena's region goes: its handle reads the default style");
+      Assert (RT.Region_Entries (A) = 0, "and nothing is counted for it");
+      Assert (RT.Allocated_Regions = Live and then RT.Allocated_Region_Bytes = Bytes,
+              "the region and its blocks are freed");
+      Assert (Is_Held (Global) and then Value (Global) = Coloured (11, 22, 33),
+              "the store's entry stays");
+   end Test_Region_Reads;
+
+   --  A number comes back once every other free one has been handed out:
+   --  what the old region's handles named reads the default style, never
+   --  the new region's entry at the same index.
+   procedure Test_Region_Reuse is
+      A     : VA.Arena := VA.Open;
+      First : constant VA.Arena := A;
+      H     : constant Resolved_Handle := RT.Intern_Into (A, Coloured (40, 41, 42));
+      Next  : Resolved_Handle;
+   begin
+      Section ("a region taken again under a reused number");
+      VA.Release (A);
+      A := Open_Number (First);
+      Assert (A = First, "the number comes back");
+      Next := RT.Intern_Into (A, Coloured (50, 51, 52));
+      Assert (RT.Index_Of (Next) = RT.Index_Of (H) and then RT.Gen_Of (Next) /= RT.Gen_Of (H),
+              "the new region's first entry has the old one's index and a new serial");
+      Assert (not Is_Held (H) and then Value (H) = Default_Style,
+              "the old handle reads the default style, not the new entry");
+      Assert (Value (Next) = Coloured (50, 51, 52), "the new handle reads its own");
+      VA.Release (A);
+   end Test_Region_Reuse;
+
+   --  A Collect clears the store alone; a region released takes nothing
+   --  of the store with it.
+   procedure Test_Region_And_Collect is
+      Cap : constant Positive := 64;
+      A   : VA.Arena := VA.Open;
+      R   : constant Resolved_Handle := RT.Intern_Into (A, Coloured (60, 61, 62));
+      G   : Resolved_Handle;
+      Gen : Natural;
+      Count : Natural;
+   begin
+      Section ("a Collect and a region");
+      if not RT.Cap_Lowers then
+         Skip_Eviction;
+      else
+         Gen := Generation;
+         RT.Set_Entry_Cap (Cap);
+         Fill (4 * Cap);
+         Assert (Generation > Gen, "the store clears at its cap");
+         Assert (Is_Held (R) and then Value (R) = Coloured (60, 61, 62),
+                 "a region's entry stands across the clear");
+         RT.Set_Entry_Cap (RT.Default_Entry_Cap);
+      end if;
+      G := Intern (Coloured (63, 64, 65));
+      Count := Entry_Count;
+      for K in 1 .. 300 loop
+         G := RT.Intern_Into (A, Ordered (K));
+      end loop;
+      G := Intern (Coloured (63, 64, 65));
+      Assert (Entry_Count = Count, "a region's entries leave the store's count alone");
+      VA.Release (A);
+      Assert (Is_Held (G) and then Value (G) = Coloured (63, 64, 65) and then Entry_Count = Count,
+              "and its release leaves the store's entries as they were");
+   end Test_Region_And_Collect;
+
+   --  Each entry is charged to the arena's budget; past it a new style
+   --  is refused, takes the default handle and is counted, and what the
+   --  region holds stands.
+   procedure Test_Region_Budget is
+      Regions  : constant Natural := RT.All_Region_Entries;
+      Live     : constant Natural := RT.Allocated_Regions;
+      Bytes    : constant Natural := RT.Allocated_Region_Bytes;
+      A        : VA.Arena := VA.Open;
+      Cost     : constant Natural := RT.Region_Entry_Bytes;
+      First    : constant Resolved_Handle := RT.Intern_Into (A, Ordered (1));
+      Held     : constant Natural := Entry_Count;
+      K        : Natural := 1;
+      Last     : Resolved_Handle;
+      Refused  : Natural;
+
+      --  A colour and an order: the projection, the order alone, is a
+      --  second entry.
+      function Pair (N : Natural) return Resolved_Style is
+         Result : Resolved_Style := (others => <>);
+      begin
+         Result.Background_Color := RGB (N mod 256, 3, 4);
+         Result.Order := Order_Value (N);
+         return Result;
+      end Pair;
+   begin
+      Section ("a region's budget");
+      --  An order alone is its own projection: one entry each.
+      while VA.Max_Arena_Bytes - VA.Value_Bytes (A) >= 2 * Cost loop
+         K := K + 1;
+         Last := RT.Intern_Into (A, Ordered (K));
+      end loop;
+      Assert (Is_Held (Last) and then VA.Refused (A) = 0,
+              "the region takes entries up to the budget:" & K'Image);
+      Assert (VA.Value_Bytes (A) = RT.Region_Entries (A) * Cost,
+              "each charged" & Cost'Image & " bytes");
+
+      --  Room for one entry more: the style is taken; its projection,
+      --  asked for once the room is gone, is refused, and the entry
+      --  stands for its own layout.
+      Last := RT.Intern_Into (A, Pair (K + 1));
+      Assert (Is_Held (Last) and then VA.Refused (A) = 0,
+              "a style is taken in the last room, its projection not asked for");
+      Assert (Layout_Of (Last) = Last and then VA.Refused (A) = 1,
+              "asked for, the projection is refused: the entry is its own layout "
+              & "handle, so a comparison through it reports a change");
+      Assert (Layout_Of (Last) = Last and then VA.Refused (A) = 1,
+              "and stays so, refused once");
+
+      Refused := VA.Refused (A);
+      Last := RT.Intern_Into (A, Ordered (K + 2));
+      Assert (Last = Default_Handle and then VA.Refused (A) = Refused + 1,
+              "past the budget a new style takes the default handle, counted");
+      Assert (RT.Intern_Into (A, Ordered (2)) /= Default_Handle
+              and then Value (RT.Intern_Into (A, Ordered (2))) = Ordered (2),
+              "one held is still found");
+      Assert (Is_Held (First) and then VA.Value_Bytes (A) <= VA.Max_Arena_Bytes,
+              "what the region holds stands, within the budget");
+      Assert (Entry_Count = Held, "and the store takes none of it");
+      VA.Release (A);
+      Assert (RT.All_Region_Entries = Regions,
+              "released, its region's entries are counted no more");
+      Assert (RT.Allocated_Regions = Live and then RT.Allocated_Region_Bytes = Bytes,
+              "and the full region and its blocks are freed");
+   end Test_Region_Budget;
+
+   --  A region projects an entry the first time Layout_Of asks, into
+   --  the region and charged once; never asked, it holds none.
+   procedure Test_Region_Lazy_Projection is
+      A       : VA.Arena := VA.Open;
+      Cost    : constant Natural := RT.Region_Entry_Bytes;
+      Relaid  : Resolved_Style := Coloured (5, 6, 7);
+      H, L1, L2, Ignored : Resolved_Handle;
+      Before  : Natural;
+   begin
+      Section ("a region's layout projections are made when asked for");
+      Relaid.Padding := CSS_Box (Px (13.0));
+      H := RT.Intern_Into (A, Relaid);
+      for K in 1 .. 20 loop
+         Ignored := RT.Intern_Into
+           (A, (Ordered (K) with delta Background_Color => RGB (K, 9, 9)));
+      end loop;
+      Assert (RT.Region_Entries (A) = 21 and then VA.Value_Bytes (A) = 21 * Cost,
+              "twenty-one styles, none asked for, hold twenty-one entries:"
+              & RT.Region_Entries (A)'Image);
+      Before := RT.Region_Entries (A);
+      L1 := Layout_Of (H);
+      Assert (RT.Region_Entries (A) = Before + 1
+              and then VA.Value_Bytes (A) = (Before + 1) * Cost,
+              "the first Layout_Of adds the projection, charged once");
+      L2 := Layout_Of (H);
+      Assert (L2 = L1 and then RT.Region_Entries (A) = Before + 1,
+              "a second answers the same handle and adds nothing");
+      Assert (Value (L1) = Layout_Projection (Relaid)
+              and then Value (L1) = Value (Layout_Of (Intern (Relaid))),
+              "it is the projection the store makes of the same style");
+      Assert (RT.Index_Of (L1) >= 2 ** 30 and then Layout_Of (L1) = L1,
+              "in the region, and its own projection");
+      VA.Release (A);
+   end Test_Region_Lazy_Projection;
+
+   --  A region's blocks double from four entries to the store's 128:
+   --  a few styles hold a few cells, and no entry moves as it grows.
+   procedure Test_Region_Blocks is
+      Live   : constant Natural := RT.Allocated_Regions;
+      Bytes  : constant Natural := RT.Allocated_Region_Bytes;
+      A      : VA.Arena := VA.Open;
+      Size   : constant Natural := Resolved_Style'Max_Size_In_Storage_Elements;
+      H      : array (1 .. 300) of Resolved_Handle;
+      First  : Const_Style_Access;
+      Wrong  : Natural := 0;
+   begin
+      Section ("a region's blocks grow with it");
+      H (1) := RT.Intern_Into (A, Coloured (1, 200, 1));
+      First := Ref (H (1));
+      Assert (RT.Region_Bytes (A) = 4 * Size, "one style holds a block of four:"
+              & RT.Region_Bytes (A)'Image);
+      for K in 2 .. 10 loop
+         H (K) := RT.Intern_Into (A, Coloured (K, 200, 1));
+      end loop;
+      Assert (RT.Region_Bytes (A) = 12 * Size, "ten hold blocks of four and eight");
+      for K in 11 .. 300 loop
+         H (K) := RT.Intern_Into (A, Coloured (K mod 256, 200, K / 256 + 1));
+      end loop;
+      Assert (RT.Region_Entries (A) = 300
+              and then RT.Region_Bytes (A) = (4 + 8 + 16 + 32 + 64 + 128 + 128) * Size,
+              "three hundred hold the small blocks and two of 128:"
+              & RT.Region_Bytes (A)'Image);
+      for K in H'Range loop
+         if Value (H (K)) /= Coloured (K mod 256, 200, (if K <= 10 then 1 else K / 256 + 1)) then
+            Wrong := Wrong + 1;
+         end if;
+      end loop;
+      Assert (Wrong = 0, "every entry reads its own value across the block edges:" & Wrong'Image);
+      Assert (Ref (H (1)) = First, "and the first entry's address has not moved");
+      Assert (RT.Allocated_Regions = Live + 1
+              and then RT.Allocated_Region_Bytes = Bytes + RT.Region_Bytes (A),
+              "the blocks allocated are the ones counted");
+      VA.Release (A);
+      Assert (RT.Allocated_Regions = Live and then RT.Allocated_Region_Bytes = Bytes,
+              "released, every block is freed");
+   end Test_Region_Blocks;
+
+   --  The handle layout at its ends: arenas 1 and 1,023, the first index,
+   --  and the largest a handle can carry.
+   procedure Test_Region_Encoding is
+      One  : VA.Arena := Open_Number (1);
+      Last : VA.Arena := Open_Number (1_023);
+      H1, H2 : Resolved_Handle;
+   begin
+      Section ("region handles at the ends of the layout");
+      Assert (One = 1 and then Last = 1_023, "arenas 1 and 1,023 open");
+      H1 := RT.Intern_Into (One, Coloured (70, 71, 72));
+      H2 := RT.Intern_Into (Last, Coloured (73, 74, 75));
+      Assert (RT.Index_Of (H1) = 2 ** 30 + 2 ** 20 + 1
+              and then RT.Index_Of (H2) = 2 ** 30 + 1_023 * 2 ** 20 + 1,
+              "the first entries' indexes:" & RT.Index_Of (H1)'Image & RT.Index_Of (H2)'Image);
+      Assert (Value (H1) = Coloured (70, 71, 72) and then Value (H2) = Coloured (73, 74, 75),
+              "each reads its own value");
+      declare
+         Largest : constant Resolved_Handle := RT.Handle (Natural'Last, RT.Gen_Of (H2));
+         Zeroth  : constant Resolved_Handle := RT.Handle (2 ** 30 + 1_023 * 2 ** 20, RT.Gen_Of (H2));
+         No_Arena : constant Resolved_Handle := RT.Handle (2 ** 30 + 5, RT.Gen_Of (H2));
+      begin
+         Assert (Natural'Last = 2 ** 30 + 1_023 * 2 ** 20 + (2 ** 20 - 1),
+                 "the largest index is arena 1,023's last");
+         Assert (not Is_Held (Largest) and then Value (Largest) = Default_Style
+                 and then Layout_Of (Largest) = Default_Handle,
+                 "an index past what the region holds reads the default style");
+         Assert (not Is_Held (Zeroth) and then Value (Zeroth) = Default_Style,
+                 "so does index 0 of a region");
+         Assert (not Is_Held (No_Arena) and then Value (No_Arena) = Default_Style,
+                 "and a local id of no arena");
+         Write (Largest, Coloured (1, 1, 1));
+         Assert (Value (H2) = Coloured (73, 74, 75), "a write through one reaches nothing");
+      end;
+      VA.Release (One);
+      VA.Release (Last);
+   end Test_Region_Encoding;
 
    ---------------------------------------------------------------------
    --  Animation scratch
@@ -321,6 +663,10 @@ procedure Resolved_Store_Test is
       Gen   : Natural;
    begin
       Section ("an eviction under a widget that has gone clean");
+      if not Adi.Resolved_Styles.Testing.Cap_Lowers then
+         Skip_Eviction;
+         return;
+      end if;
 
       Set_Part_Style (+W, Main_Part, Style);
       Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 120.0, Height => 40.0));
@@ -365,6 +711,10 @@ procedure Resolved_Store_Test is
                others           => <>)).Build;
    begin
       Section ("an eviction under a clean child of a dirty parent");
+      if not Adi.Resolved_Styles.Testing.Cap_Lowers then
+         Skip_Eviction;
+         return;
+      end if;
 
       Add_Child (Widget_Handle'(+Parent), Widget_Handle'(+Child));
       Set_Part_Style (+Child, Main_Part, Style);
@@ -423,6 +773,10 @@ procedure Resolved_Store_Test is
         (Value (Get_Item (+V, Positive (Idx)).Computed_Style).Color);
    begin
       Section ("an eviction under a cached html layout");
+      if not Adi.Resolved_Styles.Testing.Cap_Lowers then
+         Skip_Eviction;
+         return;
+      end if;
 
       Set_Geometry (+V, (X => 0.0, Y => 0.0, Width => 400.0, Height => 200.0));
       Adi.Widget.Html_View.Set_HTML
@@ -440,7 +794,6 @@ procedure Resolved_Store_Test is
       Adi.Resolved_Styles.Testing.Set_Entry_Cap (Cap);
       Fill (4 * Cap);
       Assert (Generation > Gen, "churn elsewhere cleared the store");
-
       --  The ordinary frame that follows.
       Update (Widget_Handle'(+V));
 
@@ -596,6 +949,8 @@ procedure Resolved_Store_Test is
 begin
    Start_Suite ("Resolved Store Test");
 
+   --  First, while every arena number is free.
+   Test_Region_Encoding;
    Test_Interning_Is_Canonical;
    Test_Default_Handle;
    Test_Layout_Handle;
@@ -608,6 +963,12 @@ begin
    Test_Eviction_Under_A_Cached_Html_Layout;
    Test_A_Transition_Takes_A_Slot;
    Test_A_Full_Pool_Snaps;
+   Test_Region_Reads;
+   Test_Region_Reuse;
+   Test_Region_And_Collect;
+   Test_Region_Budget;
+   Test_Region_Lazy_Projection;
+   Test_Region_Blocks;
    Test_Sizes;
 
    Finish;

@@ -5,11 +5,17 @@ pragma Ada_2022;
 
 with Ada.Containers.Hashed_Maps;
 with Ada.Containers.Vectors;
+with Ada.Unchecked_Deallocation;
+with Adi.Build_Profile;
 with Adi.Slot_Pool.Refs;
 
 package body Adi.Resolved_Styles is
 
    use Ada.Containers;
+
+   package Arenas renames Adi.Value_Arenas;
+   use type Arenas.Value_Arena;
+   subtype Arena_Number is Arenas.Arena_Number;
 
    ---------------------------------------------------------------------------
    --  Storage
@@ -26,12 +32,56 @@ package body Adi.Resolved_Styles is
    package Block_Vectors is new Ada.Containers.Vectors
      (Positive, Style_Block_Access);
 
+   --  A region's blocks double from 4 entries to Block_Size, then
+   --  stay at it, so a document of a few styles holds a few cells, not
+   --  a whole block: five small blocks of 4, 8, 16, 32 and 64 entries,
+   --  then blocks of the store's type. Entries never move, so an address
+   --  stands for the region's life.
+   type Small_1 is array (0 .. 3) of aliased Resolved_Style;
+   type Small_2 is array (0 .. 7) of aliased Resolved_Style;
+   type Small_3 is array (0 .. 15) of aliased Resolved_Style;
+   type Small_4 is array (0 .. 31) of aliased Resolved_Style;
+   type Small_5 is array (0 .. 63) of aliased Resolved_Style;
+   type Small_1_Access is access Small_1;
+   type Small_2_Access is access Small_2;
+   type Small_3_Access is access Small_3;
+   type Small_4_Access is access Small_4;
+   type Small_5_Access is access Small_5;
+
+   --  The entries the small blocks hold, and where each starts.
+   Small_Blocks : constant := 5;
+   Small_Total  : constant := 124;
+   Start_2 : constant := 4;
+   Start_3 : constant := 12;
+   Start_4 : constant := 28;
+   Start_5 : constant := 60;
+
+   pragma Compile_Time_Error
+     (Start_5 + 64 /= Small_Total or else 2 * 64 /= Block_Size,
+      "a region's small blocks must double up to Block_Size");
+
+   --  The entries a region's first N small blocks hold.
+   function Small_Capacity (N : Natural) return Natural is
+     (case N is when 0 => 0, when 1 => Start_2, when 2 => Start_3,
+                when 3 => Start_4, when 4 => Start_5, when others => Small_Total)
+   with Pre => N <= Small_Blocks;
+
    --  Where a scratch handle starts. The store cannot reach it.
    Scratch_Base : constant := 16#0100_0000#;
 
    pragma Compile_Time_Error
-     (Scratch_Base <= 16_384,
+     (Scratch_Base <= Cap_Entries,
       "the scratch range overlaps the store's own index range");
+
+   --  Where a region handle starts: its index is a local id
+   --  (Adi.Value_Arenas), the arena's number in bits 29..20 and the
+   --  entry's index in the region in bits 19..0; its Gen is the
+   --  region's serial.
+   Region_Base : constant := Arenas.Local_Bit;
+
+   pragma Compile_Time_Error
+     (Region_Base <= Scratch_Base + 2 * Scratch_Slots,
+      "the region range overlaps the scratch range");
 
    --  Indexes grouped by hash, so interning probes a handful of
    --  candidates instead of the whole store.
@@ -46,25 +96,72 @@ package body Adi.Resolved_Styles is
       Equivalent_Keys => Ada.Containers."=",
       "="             => Index_Vectors."=");
 
-   --  The layout projection of each entry, as an index into this same
-   --  store. Zero while the entry is being filled in.
+   --  The layout projection of each entry, as an index into the same
+   --  set. Zero while the entry is being filled in; a region's entry
+   --  holds Unprojected until Layout_Of first asks for it.
    package Layout_Vectors is new Ada.Containers.Vectors (Positive, Natural);
 
    --  A set of entries, hash-consed, each with its layout projection in
-   --  the same set.
+   --  the same set: the store, or an arena's region.
    type Style_Set is limited record
+      --  The store's blocks; a region's past its small ones.
       Blocks       : Block_Vectors.Vector;
+      --  A region's small blocks, made as it grows (Small_Count of them).
+      Small_Count  : Natural := 0;
+      Cells_1      : Small_1_Access;
+      Cells_2      : Small_2_Access;
+      Cells_3      : Small_3_Access;
+      Cells_4      : Small_4_Access;
+      Cells_5      : Small_5_Access;
       --  Entries the set holds, which Scratch_Pool.Held does not name:
       --  see the rule against a use clause on the instantiation.
       Held         : Natural := 0;
-      --  What a handle into the set carries in Resolved_Handle.Gen.
+      --  What a handle into the set carries in Resolved_Handle.Gen: the
+      --  store's generation, a region's serial.
       Gen          : Natural := 1;
       Index        : Index_Maps.Map;
       Layout_Index : Layout_Vectors.Vector;
+      --  The region's arena, and what a handle's index adds to the
+      --  entry's: Global_Values and zero for the store.
+      Arena        : Arenas.Value_Arena := Arenas.Global_Values;
+      Base         : Natural := 0;
    end record;
+
+   type Style_Set_Access is access Style_Set;
+
+   procedure Free is new Ada.Unchecked_Deallocation (Style_Set, Style_Set_Access);
+   procedure Free is new Ada.Unchecked_Deallocation (Style_Block, Style_Block_Access);
+   procedure Free is new Ada.Unchecked_Deallocation (Small_1, Small_1_Access);
+   procedure Free is new Ada.Unchecked_Deallocation (Small_2, Small_2_Access);
+   procedure Free is new Ada.Unchecked_Deallocation (Small_3, Small_3_Access);
+   procedure Free is new Ada.Unchecked_Deallocation (Small_4, Small_4_Access);
+   procedure Free is new Ada.Unchecked_Deallocation (Small_5, Small_5_Access);
 
    --  The store: a package-level set, its components static data.
    Global : Style_Set;
+
+   --  The regions by arena number, null where an arena holds none. A
+   --  region is made the first time something is interned into its
+   --  arena, freed as the arena is released (Drop_Region), and takes a
+   --  serial no region took before, so a handle kept from a region gone
+   --  reads as the default style, its number taken again or not.
+   Regions       : array (Arena_Number) of Style_Set_Access;
+   Region_Serial : Natural := 0;
+
+   --  The regions allocated and not yet freed, and the cells of their
+   --  blocks: counted where they are allocated and where they are freed.
+   Live_Regions, Live_Region_Cells : Natural := 0;
+
+   function Allocated_Regions return Natural is (Live_Regions);
+   function Allocated_Region_Cells return Natural is (Live_Region_Cells);
+
+   --  Lower_Cap's cap; zero for none.
+   Lowered_Cap : Natural := 0;
+
+   --  The cap Collect clears the store at.
+   function Cap return Natural is
+     (if Adi.Build_Profile.Is_Development and then Lowered_Cap /= 0
+      then Lowered_Cap else Cap_Entries);
 
    Default_Style : aliased constant Resolved_Style := (others => <>);
 
@@ -196,11 +293,78 @@ package body Adi.Resolved_Styles is
    function Slot_Of (I : Positive) return Positive is
      (1 + (I - 1) mod Block_Size);
 
-   function Cell (Set : Style_Set; I : Positive) return not null access Resolved_Style is
+   function Store_Cell (Set : Style_Set; I : Positive) return not null access Resolved_Style is
      (Set.Blocks.Element (Block_Of (I)) (Slot_Of (I))'Access);
 
-   function Const_Cell (Set : Style_Set; I : Positive) return not null Const_Style_Access is
+   function Const_Store_Cell (Set : Style_Set; I : Positive) return not null Const_Style_Access is
      (Set.Blocks.Element (Block_Of (I)) (Slot_Of (I))'Access);
+
+   --  A region's entry I: in a small block, else in the blocks past
+   --  them, laid out as the store's.
+   function Region_Cell (Set : Style_Set; I : Positive) return not null access Resolved_Style
+   with Inline;
+
+   function Region_Cell (Set : Style_Set; I : Positive) return not null access Resolved_Style is
+   begin
+      if I > Small_Total then
+         return Store_Cell (Set, I - Small_Total);
+      elsif I > Start_5 then
+         return Set.Cells_5 (I - Start_5 - 1)'Access;
+      elsif I > Start_4 then
+         return Set.Cells_4 (I - Start_4 - 1)'Access;
+      elsif I > Start_3 then
+         return Set.Cells_3 (I - Start_3 - 1)'Access;
+      elsif I > Start_2 then
+         return Set.Cells_2 (I - Start_2 - 1)'Access;
+      else
+         return Set.Cells_1 (I - 1)'Access;
+      end if;
+   end Region_Cell;
+
+   function Cell (Set : Style_Set; I : Positive) return not null access Resolved_Style is
+     (if Set.Base = 0 then Store_Cell (Set, I) else Region_Cell (Set, I));
+
+   function Const_Cell (Set : Style_Set; I : Positive) return not null Const_Style_Access is
+     (if Set.Base = 0 then Const_Store_Cell (Set, I)
+      else Const_Style_Access (Region_Cell (Set, I)));
+
+   function Handle_Of (Set : Style_Set; I : Natural) return Resolved_Handle is
+     (if I = 0 then Default_Handle else (Index => Set.Base + I, Gen => Set.Gen));
+
+   --  The region a region handle names, while it still holds the entry;
+   --  null for one released, or taken again since (its serial moved).
+   function Region_Of (H : Resolved_Handle) return Style_Set_Access
+   with Inline;
+
+   function Region_Of (H : Resolved_Handle) return Style_Set_Access is
+      A : constant Arenas.Value_Arena := Arenas.Arena_Of_Id (H.Index);
+   begin
+      if A in Arena_Number then
+         declare
+            Set : constant Style_Set_Access := Regions (A);
+         begin
+            if Set /= null
+              and then Set.Gen = H.Gen
+              and then Arenas.Local_Index (H.Index) in 1 .. Set.Held
+            then
+               return Set;
+            end if;
+         end;
+      end if;
+      return null;
+   end Region_Of;
+
+   function Region_Ref (H : Resolved_Handle) return not null Const_Style_Access
+   with No_Inline;
+
+   function Region_Ref (H : Resolved_Handle) return not null Const_Style_Access is
+      Set : constant Style_Set_Access := Region_Of (H);
+   begin
+      if Set = null then
+         return Default_Style'Access;
+      end if;
+      return Const_Style_Access (Region_Cell (Set.all, Arenas.Local_Index (H.Index)));
+   end Region_Ref;
 
    --  A scratch handle splits into the slot it names and which of the
    --  slot's two cells. The pool answers a slot released since, or
@@ -219,6 +383,9 @@ package body Adi.Resolved_Styles is
          return Default_Style'Access;
 
       elsif H.Index > Scratch_Base then
+         if H.Index >= Region_Base then
+            return Region_Ref (H);
+         end if;
          declare
             Cells : constant Scratch_Refs.Const_Access :=
               Cells_Of (Scratch_Of (H));
@@ -230,7 +397,7 @@ package body Adi.Resolved_Styles is
          end;
 
       elsif H.Gen = Global.Gen and then H.Index <= Global.Held then
-         return Const_Cell (Global, H.Index);
+         return Const_Store_Cell (Global, H.Index);
 
       else
          return Default_Style'Access;
@@ -244,6 +411,9 @@ package body Adi.Resolved_Styles is
       if H.Index = 0 then
          return True;
       elsif H.Index > Scratch_Base then
+         if H.Index >= Region_Base then
+            return Region_Of (H) /= null;
+         end if;
          return Live (Scratch_Of (H));
       else
          return H.Gen = Global.Gen and then H.Index <= Global.Held;
@@ -301,12 +471,21 @@ package body Adi.Resolved_Styles is
       end if;
    end Record_Index;
 
+   --  What Intern_In answers for a new entry a region's budget refuses.
+   Refused : constant Natural := Natural'Last;
+
+   --  A region entry's layout index until Layout_Of first asks for it.
+   Unprojected : constant Natural := Natural'Last;
+
    --  The index of the entry of Set equal to S, added when new; zero for
    --  the default style. Interning never clears. Collect is the one
    --  place a slot changes hands, so a handle stays good from the call
    --  that minted it until the next Collect, and the entry and the
    --  layout projection behind it can both be appended without a clear
-   --  landing between them.
+   --  landing between them. A region charges a new entry to its arena's
+   --  budget (Arenas.Take), Refused past it, and leaves its projection
+   --  to the first Layout_Of (Region_Layout_Of); the store projects at
+   --  once.
    function Intern_In (Set : in out Style_Set; S : Resolved_Style) return Natural is
    begin
       if S = Default_Style then
@@ -321,10 +500,36 @@ package body Adi.Resolved_Styles is
             return Hit;
          end if;
 
+         if Set.Base /= 0
+           and then not Arenas.Take (Set.Arena, Set.Held, Region_Entry_Bytes)
+         then
+            return Refused;
+         end if;
+
          Set.Held := Set.Held + 1;
-         while Set.Blocks.Length * Block_Size < Count_Type (Set.Held) loop
-            Set.Blocks.Append (new Style_Block);
-         end loop;
+         if Set.Base = 0 then
+            while Set.Blocks.Length * Block_Size < Count_Type (Set.Held) loop
+               Set.Blocks.Append (new Style_Block);
+            end loop;
+         else
+            if Set.Held > Small_Total then
+               while Small_Total + Set.Blocks.Length * Block_Size < Count_Type (Set.Held) loop
+                  Set.Blocks.Append (new Style_Block);
+                  Live_Region_Cells := Live_Region_Cells + Block_Size;
+               end loop;
+            elsif Set.Held > Small_Capacity (Set.Small_Count) then
+               case Set.Small_Count is
+                  when 0      => Set.Cells_1 := new Small_1;
+                  when 1      => Set.Cells_2 := new Small_2;
+                  when 2      => Set.Cells_3 := new Small_3;
+                  when 3      => Set.Cells_4 := new Small_4;
+                  when others => Set.Cells_5 := new Small_5;
+               end case;
+               Live_Region_Cells := Live_Region_Cells
+                 + Small_Capacity (Set.Small_Count + 1) - Small_Capacity (Set.Small_Count);
+               Set.Small_Count := Set.Small_Count + 1;
+            end if;
+         end if;
 
          declare
             Mine : constant Positive := Set.Held;
@@ -332,6 +537,16 @@ package body Adi.Resolved_Styles is
             Cell (Set, Mine).all := S;
             Set.Layout_Index.Append (0);
             Record_Index (Set, Key, Mine);
+
+            if Set.Base /= 0 then
+               --  A region's projection waits for Layout_Of.
+               Set.Layout_Index.Replace_Element (Mine, Unprojected);
+               Arenas.Count_Resolved
+                 (Set.Arena, Set.Held,
+                  (Small_Capacity (Set.Small_Count) + Natural (Set.Blocks.Length) * Block_Size)
+                  * Resolved_Style'Max_Size_In_Storage_Elements);
+               return Mine;
+            end if;
 
             Set.Layout_Index.Replace_Element
               (Mine, Intern_In (Set, Layout_Projection (S)));
@@ -347,12 +562,108 @@ package body Adi.Resolved_Styles is
       return (if I = 0 then Default_Handle else (Index => I, Gen => Global.Gen));
    end Intern;
 
+   --  Arena A's region, made the first time; null for an arena not open.
+   function Region_For (A : Arena_Number) return Style_Set_Access is
+   begin
+      if Regions (A) = null and then Arenas.Is_Open (A) then
+         Region_Serial := (if Region_Serial = Natural'Last then 1 else Region_Serial + 1);
+         Regions (A) := new Style_Set;
+         Live_Regions := Live_Regions + 1;
+         Regions (A).Gen := Region_Serial;
+         Regions (A).Arena := A;
+         Regions (A).Base := Arenas.Local_Id (A, 0);
+      end if;
+      return Regions (A);
+   end Region_For;
+
+   function Intern_In
+     (Arena : Adi.Value_Arenas.Value_Arena; S : Resolved_Style) return Resolved_Handle is
+   begin
+      if Arena not in Arena_Number then
+         return Intern (S);
+      end if;
+      declare
+         Set : constant Style_Set_Access := Region_For (Arena);
+         I   : Natural;
+      begin
+         if Set = null then
+            return Default_Handle;
+         end if;
+         I := Intern_In (Set.all, S);
+         return (if I = Refused then Default_Handle else Handle_Of (Set.all, I));
+      end;
+   end Intern_In;
+
+   --  Arena A's region freed as A is released (Arenas' release hook). Its
+   --  number is free already, and the region's serial goes with it, so
+   --  whatever freeing it meets -- a container a failure left busy --
+   --  what named it reads as the default style.
+   procedure Drop_Region (A : Arena_Number) is
+      Set : Style_Set_Access := Regions (A);
+   begin
+      Regions (A) := null;
+      if Set /= null then
+         --  Each block counted out as it is freed.
+         Free (Set.Cells_1);
+         Free (Set.Cells_2);
+         Free (Set.Cells_3);
+         Free (Set.Cells_4);
+         Free (Set.Cells_5);
+         Live_Region_Cells := Live_Region_Cells - Small_Capacity (Set.Small_Count);
+         for I in 1 .. Natural (Set.Blocks.Length) loop
+            declare
+               B : Style_Block_Access := Set.Blocks.Element (I);
+            begin
+               Free (B);
+               Live_Region_Cells := Live_Region_Cells - Block_Size;
+            end;
+         end loop;
+         Free (Set);
+         Live_Regions := Live_Regions - 1;
+      end if;
+   exception
+      when others =>
+         null;
+   end Drop_Region;
+
    procedure Collect is
    begin
-      if Global.Held >= Cap_Entries then
+      if Global.Held >= Cap then
          Evict (Global);
       end if;
    end Collect;
+
+   procedure Lower_Cap (Entries : Natural) is
+   begin
+      Lowered_Cap := Entries;
+   end Lower_Cap;
+
+   function Region_Layout_Of (H : Resolved_Handle) return Resolved_Handle
+   with No_Inline;
+
+   --  A region entry's projection, interned into the region the first
+   --  time it is asked for and kept: charged then, and when the budget
+   --  refuses it the entry is its own projection, so a layout comparison
+   --  through it reports a difference rather than missing one.
+   function Region_Layout_Of (H : Resolved_Handle) return Resolved_Handle is
+      Set : constant Style_Set_Access := Region_Of (H);
+      I   : Positive;
+   begin
+      if Set = null then
+         return Default_Handle;
+      end if;
+      I := Arenas.Local_Index (H.Index);
+      if Set.Layout_Index.Element (I) = Unprojected then
+         declare
+            Projection : constant Natural :=
+              Intern_In (Set.all, Layout_Projection (Region_Cell (Set.all, I).all));
+         begin
+            Set.Layout_Index.Replace_Element
+              (I, (if Projection = Refused then I else Projection));
+         end;
+      end if;
+      return Handle_Of (Set.all, Set.Layout_Index.Element (I));
+   end Region_Layout_Of;
 
    function Layout_Of (H : Resolved_Handle) return Resolved_Handle is
    begin
@@ -361,6 +672,9 @@ package body Adi.Resolved_Styles is
         or else H.Gen /= Global.Gen
         or else H.Index > Global.Held
       then
+         if H.Index >= Region_Base then
+            return Region_Layout_Of (H);
+         end if;
          return Default_Handle;
       end if;
       declare
@@ -378,7 +692,7 @@ package body Adi.Resolved_Styles is
    function Generation return Natural is (Global.Gen);
    function Entry_Count return Natural is (Global.Held);
 
-   function Entry_Cap return Natural is (Cap_Entries);
+   function Entry_Cap return Natural is (Cap);
 
    function Entry_Bytes return Natural is
      (Natural (Global.Blocks.Length)
@@ -414,7 +728,8 @@ package body Adi.Resolved_Styles is
    procedure Write (H : Resolved_Handle; S : Resolved_Style) is
       use type Scratch_Refs.Var_Access;
    begin
-      if H.Index <= Scratch_Base then
+      --  A store or region handle is canonical.
+      if H.Index <= Scratch_Base or else H.Index >= Region_Base then
          return;
       end if;
 
@@ -428,4 +743,6 @@ package body Adi.Resolved_Styles is
       end;
    end Write;
 
+begin
+   Arenas.Add_Release_Hook (Drop_Region'Access);
 end Adi.Resolved_Styles;

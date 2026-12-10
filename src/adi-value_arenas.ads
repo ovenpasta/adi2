@@ -171,11 +171,22 @@ private package Adi.Value_Arenas is
    function Charged_Bytes (Arena : Value_Arena) return Natural;
    function Refusals (Arena : Value_Arena) return Natural;
 
+   --  What Arena's region of resolved styles holds (Adi.Resolved_Styles,
+   --  which keeps it and reports it here as it grows): its entries, and
+   --  the bytes of the blocks they sit in; and those of every open arena
+   --  together. A release takes them to zero.
+   procedure Count_Resolved (Arena : Arena_Number; Entries, Bytes : Natural);
+   function Resolved_Entries (Arena : Value_Arena) return Natural;
+   function Resolved_Bytes (Arena : Value_Arena) return Natural;
+   function All_Resolved_Entries return Natural;
+   function All_Resolved_Bytes return Natural;
+
    --  Called with each arena as it is released, after its number is
-   --  free: Adi.CSS_Styles and Adi.CSS_Calc free what they hold for it.
-   --  They register at elaboration.
+   --  free: Adi.CSS_Styles, Adi.CSS_Calc and Adi.Resolved_Styles free
+   --  what they hold for it. They register at elaboration; past
+   --  Max_Release_Hooks, the precondition fails.
    type Release_Hook is access procedure (Arena : Arena_Number);
-   Max_Release_Hooks : constant := 2;
+   Max_Release_Hooks : constant := 3;
    procedure Add_Release_Hook (Hook : not null Release_Hook)
    with Pre => Hook_Count < Max_Release_Hooks;
    function Hook_Count return Natural;

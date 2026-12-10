@@ -5,6 +5,7 @@ pragma Ada_2022;
 
 with Adi.CSS_Styles; use Adi.CSS_Styles;
 private with Adi.Slot_Pool;
+private with Adi.Value_Arenas;
 
 --  One store for the resolved styles the runtime holds. Interning is
 --  canonical, so equal values share a handle and a handle comparison is
@@ -145,8 +146,45 @@ private
 
    No_Scratch : constant Scratch_Slot := Scratch_Slot (Scratch_Pool.No_Slot);
 
-   --  A test lowers this to reach the clear without interning its way
-   --  to the ceiling.
-   Cap_Entries : Natural := 16_384;
+   ---------------------------------------------------------------------------
+   --  Limits. Listed in docs/limits.md.
+   ---------------------------------------------------------------------------
+
+   --  Entries past which Collect clears the store (Entry_Cap): every
+   --  handle into it then reads as the default style, and its holders
+   --  resolve again.
+   Cap_Entries : constant := 16_384;
+
+   --  A cap Collect reads in Cap_Entries' place, for a test to reach the
+   --  clear without interning its way there (Adi.Resolved_Styles.Testing);
+   --  honoured in development builds alone. Zero puts Cap_Entries back.
+   procedure Lower_Cap (Entries : Natural);
+
+   ---------------------------------------------------------------------------
+   --  Regions
+   ---------------------------------------------------------------------------
+
+   --  S interned into Arena's region, the set of resolved styles that
+   --  goes with a value arena (Adi.Value_Arenas): made the first time,
+   --  hash-consed as the store is, each entry charged to the arena's
+   --  budget, an entry's layout projection made when Layout_Of first
+   --  asks for it, freed as the arena is released. The default handle for an
+   --  arena not open, and for an entry the budget refuses; the store's
+   --  Intern for Global_Values.
+   function Intern_In
+     (Arena : Adi.Value_Arenas.Value_Arena; S : Resolved_Style) return Resolved_Handle;
+
+   --  What the arena's budget is charged for a region's entry: the value
+   --  and what holding it takes besides (its index slot, its digest
+   --  bucket, allocator headers). The blocks the entries sit in come on
+   --  top: at most the last one allocated unfilled.
+   Region_Entry_Bytes : constant Natural :=
+     Resolved_Style'Max_Size_In_Storage_Elements + Adi.Value_Arenas.Entry_Overhead;
+
+   --  The regions allocated and not yet freed, and the cells their blocks
+   --  hold, as the allocations and frees themselves count them: for a
+   --  test that a region released is freed (Adi.Resolved_Styles.Testing).
+   function Allocated_Regions return Natural;
+   function Allocated_Region_Cells return Natural;
 
 end Adi.Resolved_Styles;

@@ -753,6 +753,69 @@ procedure Value_Arena_Test is
       VA.Release (A);
    end Test_Parser;
 
+   ---------------------------------------------------------------------
+   --  Every reader of a text a value names, through an arena and after
+   --  it: written by the parser into the arena, read off the resolved
+   --  style.
+   ---------------------------------------------------------------------
+
+   procedure Test_Text_Readers is
+      A     : VA.Arena := VA.Open;
+      Saved : VA.Arena;
+      S     : Resolved_Style;
+      Areas : Grid_Areas_Value;
+      Area  : Grid_Area_Value;
+      Names : Grid_Line_Names_Value;
+      T     : CSS_Text_Id;
+   begin
+      Section ("every text reader answers a local id");
+      S := VA.Resolve
+        (Merge (Merge (Merge (VA.Declaration_Slots ("background-image", "url(arena/bg.png)", A),
+                              VA.Declaration_Slots ("list-style-type", """arena-marker""", A)),
+                       Merge (VA.Declaration_Slots ("list-style-image", "url(arena/li.png)", A),
+                              VA.Declaration_Slots ("content", """arena-content""", A))),
+                Merge (Merge (VA.Declaration_Slots ("mask-image", "url(arena/mask.png)", A),
+                              VA.Declaration_Slots ("grid-template-areas", """x y""", A)),
+                       VA.Declaration_Slots ("grid-template-rows", "[arena-row] 1px", A))),
+         A);
+      VA.Enter (A, Saved);
+      Areas := Grid_Areas ("p q");
+      Area := Grid_Area ("arena-cell");
+      Names := Line_Names ("[n1] [n2]");
+      T := Intern_Text ("arena words");
+      VA.Leave (Saved);
+      Assert (S.Background_Image.Kind = Url_Image
+              and then VA.Arena_Of (S.Background_Image.URI) = A
+              and then Text_Of (S.Background_Image.URI) = "arena/bg.png", "a url() background");
+      Assert (S.List_Style_Type.Kind = List_Style_Custom_String
+              and then VA.Arena_Of (S.List_Style_Type.Marker) = A
+              and then Text_Of (S.List_Style_Type.Marker) = "arena-marker", "a list marker");
+      Assert (S.List_Style_Image.Kind = List_Image_URL
+              and then VA.Arena_Of (S.List_Style_Image.URI) = A
+              and then Text_Of (S.List_Style_Image.URI) = "arena/li.png", "a list image");
+      Assert (S.Content.Kind = Content_Text and then VA.Arena_Of (S.Content.Text) = A
+              and then Text_Of (S.Content.Text) = "arena-content", "generated content");
+      Assert (S.Mask_Image.Kind = Url_Image and then VA.Arena_Of (S.Mask_Image.URI) = A
+              and then Text_Of (S.Mask_Image.URI) = "arena/mask.png", "a mask image");
+      Assert (VA.Arena_Of (S.Grid_Template_Areas.Template) = A
+              and then Text_Of (S.Grid_Template_Areas) /= "", "grid template areas");
+      Assert (VA.Arena_Of (S.Grid_Row_Names.Names) = A
+              and then Ada.Strings.Fixed.Index (Text_Of (S.Grid_Row_Names), "arena-row") > 0,
+              "grid row line names");
+      Assert (VA.Arena_Of (Areas.Template) = A and then Text_Of (Areas) /= ""
+              and then VA.Arena_Of (Area.Name) = A and then Text_Of (Area) = "arena-cell"
+              and then VA.Arena_Of (Names.Names) = A and then Text_Of (Names) /= ""
+              and then VA.Arena_Of (T) = A and then Text_Of (T) = "arena words",
+              "the text values' own readers");
+      VA.Release (A);
+      Assert (Text_Of (S.Background_Image.URI) = "" and then Text_Of (S.List_Style_Type.Marker) = ""
+              and then Text_Of (S.List_Style_Image.URI) = "" and then Text_Of (S.Content.Text) = ""
+              and then Text_Of (S.Mask_Image.URI) = "" and then Text_Of (S.Grid_Template_Areas) = ""
+              and then Text_Of (S.Grid_Row_Names) = "" and then Text_Of (Areas) = ""
+              and then Text_Of (Area) = "" and then Text_Of (Names) = "" and then Text_Of (T) = "",
+              "released, each reads as empty");
+   end Test_Text_Readers;
+
    After : Global_Counts;
    ---------------------------------------------------------------------
    --  The routing documents use (Uncapped_Local False): under a scope the
@@ -838,6 +901,7 @@ begin
    Test_Edges;
    Test_Reuse;
    Test_Parser;
+   Test_Text_Readers;
 
    Section ("the global stores");
    After := Take;

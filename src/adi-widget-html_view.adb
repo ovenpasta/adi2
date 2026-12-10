@@ -454,9 +454,9 @@ package body Adi.Widget.Html_View is
       C.View := Self'Unchecked_Access;
       C.Result := Result'Unrestricted_Access;
       --  Current_Key has resolved the text part outside any scope before
-      --  this runs; the asset callback Keep_Trials asks between the two
-      --  may restyle the view, and then it resolves here. Belt and
-      --  braces: no test reaches that order.
+      --  this runs; an asset callback asked since (by Keep_Trials, or by
+      --  the pass before a second one for bidi) may restyle the view, and
+      --  then it resolves here.
       declare
          Widget_Style : Outside;
          pragma Unreferenced (Widget_Style);
@@ -797,14 +797,32 @@ package body Adi.Widget.Html_View is
    end Unrendered;
 
    --  The sheet again for a viewport whose media queries answer
-   --  otherwise than the one it was loaded for.
+   --  otherwise than the one it was loaded for. The answers depend on
+   --  the queries and the viewport alone, so they are asked again only
+   --  for a viewport they were not given for; the queries' calc()
+   --  expressions are the document's, read under its scope, where the
+   --  first answer interned them.
    procedure Follow_Media (Self : in out Html_View) is
+      use type Adi.CSS_Media.Viewport;
+      View : constant Adi.CSS_Media.Viewport := Media_Viewport (Self);
    begin
-      if Adi.CSS_Media.Answers (Self.Doc.Media_Queries, Media_Viewport (Self))
-           /= To_String (Self.Doc.Media_Answers)
-      then
-         Load_Combined_CSS (Self, To_String (Self.Doc.Document_CSS));
+      if Self.Doc.Media_Viewed and then View = Self.Doc.Media_View then
+         return;
       end if;
+      declare
+         Values : Adi.Value_Arenas.Write_Scope
+           (Document_Scope (Self.Doc, Has_Content => Length (Self.Doc.Source) > 0));
+         pragma Unreferenced (Values);
+      begin
+         if Adi.CSS_Media.Answers (Self.Doc.Media_Queries, View)
+              /= To_String (Self.Doc.Media_Answers)
+         then
+            Load_Combined_CSS (Self, To_String (Self.Doc.Document_CSS));
+         else
+            Self.Doc.Media_View := View;
+            Self.Doc.Media_Viewed := True;
+         end if;
+      end;
    end Follow_Media;
 
    --  What of the measurements kept still holds for a layout of Key:

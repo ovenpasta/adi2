@@ -1150,6 +1150,10 @@ private
       Document_CSS    : Unbounded_String;
       Media_Queries   : Adi.CSS_Media.Query_List;
       Media_Answers   : Unbounded_String;
+      --  The viewport Media_Answers holds for, once there is one: the
+      --  answers depend on the queries and the viewport alone.
+      Media_View      : Adi.CSS_Media.Viewport;
+      Media_Viewed    : Boolean := False;
       --  The document's details elements, by node.
       Details         : Details_Maps.Map;
       --  The doctype's mode; the document's refresh; the body element,

@@ -20,35 +20,17 @@ with Adi.Resolved_Styles;
 with Adi.Widget_Styles;
 with Test_Support;                  use Test_Support;
 
---  What HTML documents leave in the process-wide style stores.
+--  What HTML documents leave in the process-wide style stores: nothing.
 --
---  Documents intern into the stores applications use, and those stores
---  keep every entry for the process. The two constants below say so;
---  moving documents into stores of their own flips them, and each
---  assertion that reads one turns round with it.
+--  A document's values of every kind, its text and its resolved styles
+--  live in its own arena and region, so visiting, revisiting and
+--  dropping documents leaves the global stores as they were, and one
+--  document filling its budget refuses neither the next document nor
+--  the application.
 procedure Value_Store_Growth_Test is
 
    package HV renames Adi.Widget.Html_View;
    use type HV.Html_View_Handle;
-
-   --  A document's gradients, paints, dash arrays, grid lines and calc()
-   --  expressions go to the capped global stores, so one document
-   --  filling a store refuses every later document and the application.
-   Capped_Stores_Shared : constant Boolean := False;
-
-   --  A document's other values and texts go to the global stores and
-   --  stay after the document is gone. Flips with
-   --  Adi.Value_Arenas.Uncapped_Local, which value_arena_test's
-   --  Test_Routing pins at False.
-   Value_Stores_Shared : constant Boolean := True;
-
-   --  A document's resolved styles go to the global resolved store, and
-   --  one naming a value of the document's arena is a new entry each
-   --  visit: every round of revisits adds the same number, more than
-   --  none and no more than the first visits added. False: they live in
-   --  the document's region, so a round adds none to the store, and none
-   --  is left once the view is cleared.
-   Resolved_Store_Shared : constant Boolean := False;
 
    function Img (K : Natural) return String is
      (Ada.Strings.Fixed.Trim (K'Image, Ada.Strings.Left));
@@ -110,6 +92,7 @@ procedure Value_Store_Growth_Test is
    Local_Bit       : constant := 2 ** 30;
    Local           : Natural := 0;
    Local_Elsewhere : Natural := 0;
+   Global_Index    : Natural := 0;
 
    function Capped_Or_Naming (Store : String) return Boolean is
      (Store in "gradients" | "paints" | "dash_arrays" | "grid_line" | "grid_line_set"
@@ -140,6 +123,9 @@ procedure Value_Store_Growth_Test is
       pragma Unreferenced (Digest);
    begin
       Traced := Traced + 1;
+      if Index in 1 .. Local_Bit - 1 then
+         Global_Index := Global_Index + 1;
+      end if;
       if Index >= Local_Bit then
          Local := Local + 1;
          if not Capped_Or_Naming (Store) then
@@ -148,9 +134,7 @@ procedure Value_Store_Growth_Test is
       end if;
       if Index = 0 then
          Refused := Refused + 1;
-      elsif (if Capped_Stores_Shared then Index > Held_In (Store)
-             else Index < Local_Bit and then Index > Held_In (Store))
-      then
+      elsif Index < Local_Bit and then Index > Held_In (Store) then
          Beyond := Beyond + 1;
       end if;
    end On_Intern;
@@ -163,6 +147,7 @@ procedure Value_Store_Growth_Test is
       Refused := 0;
       Local := 0;
       Local_Elsewhere := 0;
+      Global_Index := 0;
    end Open_Window;
 
    ---------------------------------------------------------------------
@@ -186,6 +171,7 @@ procedure Value_Store_Growth_Test is
         & "background-image:linear-gradient(currentColor,rgba(0,0," & N & ",.5))}"
         & ".a" & N & ":hover{color:rgba(40,50," & N & ",.5)}"
         & "@media (max-width:500px){.a" & N & "{margin-left:3." & N & "px;width:4" & N & "px}}"
+        & "@media (min-width:calc(1em + " & N & "px)){.a" & N & "{outline-offset:5." & N & "px}}"
         & ".g{display:grid;grid-template-columns:1" & N & "px 1fr;"
         & "grid-template-areas:""x" & N & " y" & N & """}"
         & ".g>i{grid-area:x" & N & "}"
@@ -262,34 +248,19 @@ procedure Value_Store_Growth_Test is
       declare
          Seen : constant Counts := Take;
       begin
-         Assert ((Seen.Values (Paint_Store) > Start.Values (Paint_Store)
-                  and then Seen.Values (Grid_Line_Set_Store)
-                             > Start.Values (Grid_Line_Set_Store)
-                  and then Seen.Gradients > Start.Gradients
-                  and then Seen.Dashes > Start.Dashes
-                  and then Seen.Calc > Start.Calc)
-                 = Capped_Stores_Shared
-                 and then (Seen.Values (Paint_Store) = Start.Values (Paint_Store)
-                           and then Seen.Values (Grid_Line_Set_Store)
-                                      = Start.Values (Grid_Line_Set_Store)
-                           and then Seen.Gradients = Start.Gradients
-                           and then Seen.Dashes = Start.Dashes
-                           and then Seen.Calc = Start.Calc)
-                      /= Capped_Stores_Shared,
-                 "the two documents reach the global capped stores:" & Image (Seen));
-         Assert ((Seen.Values (Color_Store) > Start.Values (Color_Store)
-                  and then Seen.Values (Length_Store) > Start.Values (Length_Store)
-                  and then Seen.Values (Shadow_Store) > Start.Values (Shadow_Store)
-                  and then Seen.Values (Grid_Track_Store) > Start.Values (Grid_Track_Store)
-                  and then Seen.Texts > Start.Texts)
-                 = Value_Stores_Shared
-                 and then (Seen.Values (Color_Store) = Start.Values (Color_Store)
-                           and then Seen.Values (Length_Store) = Start.Values (Length_Store)
-                           and then Seen.Values (Shadow_Store) = Start.Values (Shadow_Store)
-                           and then Seen.Values (Grid_Track_Store)
-                                      = Start.Values (Grid_Track_Store)
-                           and then Seen.Texts = Start.Texts)
-                      /= Value_Stores_Shared,
+         Assert (Seen.Values (Paint_Store) = Start.Values (Paint_Store)
+                 and then Seen.Values (Grid_Line_Set_Store)
+                            = Start.Values (Grid_Line_Set_Store)
+                 and then Seen.Gradients = Start.Gradients
+                 and then Seen.Dashes = Start.Dashes
+                 and then Seen.Calc = Start.Calc,
+                 "the two documents leave the global capped stores, the calc() of "
+                 & "their media queries included:" & Image (Seen));
+         Assert (Seen.Values (Color_Store) = Start.Values (Color_Store)
+                 and then Seen.Values (Length_Store) = Start.Values (Length_Store)
+                 and then Seen.Values (Shadow_Store) = Start.Values (Shadow_Store)
+                 and then Seen.Values (Grid_Track_Store) = Start.Values (Grid_Track_Store)
+                 and then Seen.Texts = Start.Texts,
                  "and the other global value stores and the text store");
          Assert (Seen.Rule_Sets = Start.Rule_Sets and then Seen.Styles = Start.Styles,
                  "and neither the rule-set store nor the style store");
@@ -316,12 +287,8 @@ procedure Value_Store_Growth_Test is
          Adi.CSS_Styles.Testing.Set_Intern_Trace (null);
 
          Assert ((for all R of Round_Resolved => R = Round_Resolved (1))
-                 and then (if Resolved_Store_Shared
-                           then Round_Resolved (1) > 0
-                                and then Round_Resolved (1) <= First_Resolved
-                           else Round_Resolved (1) = 0),
-                 "each round of revisits adds the same resolved entries, no more than "
-                 & "the first visits did:" & Round_Resolved (1)'Image
+                 and then Round_Resolved (1) = 0,
+                 "a round of revisits adds no resolved entry to the store:" & Round_Resolved (1)'Image
                  & Round_Resolved (2)'Image & Round_Resolved (3)'Image & First_Resolved'Image);
 
          Assert (Take = Seen,
@@ -333,9 +300,10 @@ procedure Value_Store_Growth_Test is
             Assert (Traced > 0 and then Beyond = 0 and then Refused = 0,
                     "every value is interned again and found held:" & Traced'Image
                     & Beyond'Image & Refused'Image);
-            Assert ((Local > 0) /= Capped_Stores_Shared and then Local_Elsewhere = 0,
-                    "a document's capped values, and what names them, go to its "
-                    & "arena:" & Local'Image & Local_Elsewhere'Image);
+            Assert (Local > 0 and then Local_Elsewhere > 0 and then Global_Index = 0,
+                    "a document's values of every kind go to its arena, none answered "
+                    & "from a global store:" & Local'Image & Local_Elsewhere'Image
+                    & Global_Index'Image);
             Assert (Same_Again,
                     "a revisit interns as many into the fresh arena as the first "
                     & "visit did:" & First_A'Image & First_B'Image & Again_A'Image);
@@ -343,7 +311,7 @@ procedure Value_Store_Growth_Test is
       end;
       HV.Clear (W);
       Adi.Widget.Build_Items (+W);
-      Assert (Resolved_Store_Shared or else Adi.Resolved_Styles.Entry_Count = Resolved_Start,
+      Assert (Adi.Resolved_Styles.Entry_Count = Resolved_Start,
               "cleared, the view leaves no resolved entry of its documents");
    end Test_Repeat_Visits;
 
@@ -356,9 +324,9 @@ procedure Value_Store_Growth_Test is
       W     : constant HV.Html_View_Handle := HV.Create_Handle;
       Start : constant Counts := Take;
       Pages : constant := 20;
-      Left  : constant Natural := (if Value_Stores_Shared then Pages else 0);
+      Left  : constant Natural := 0;
    begin
-      Section ("each distinct document leaves its values behind");
+      Section ("distinct documents leave none of their values behind");
       Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 300.0, Height => 200.0));
 
       for K in 1 .. Pages loop
@@ -383,9 +351,9 @@ procedure Value_Store_Growth_Test is
    end Test_Distinct_Documents;
 
    ---------------------------------------------------------------------
-   --  One document filling a capped store refuses what the next
-   --  document and the application ask of it. Last, as it leaves the
-   --  stores full for the process.
+   --  One document naming more than every global cap holds refuses
+   --  nothing the next document and the application ask: its values
+   --  went to its own arena.
    ---------------------------------------------------------------------
 
    --  A calc() expression of Calc_Terms terms, one node per term and
@@ -417,7 +385,7 @@ procedure Value_Store_Growth_Test is
       Short  : constant Positive :=
         (Adi.CSS_Calc.Max_Nodes - Before.Calc) mod Calc_Nodes / 3 + 1;
    begin
-      Section ("a document filling a capped store refuses the next document and the application");
+      Section ("a document past every global cap refuses neither the next document nor the application");
 
       Append (Sheet, "<style>");
       for K in 1 .. Max_Gradients + 1 loop
@@ -441,16 +409,10 @@ procedure Value_Store_Growth_Test is
       declare
          Now : constant Counts := Take;
       begin
-         Assert (Now.Gradients = (if Capped_Stores_Shared then Max_Gradients
-                                  else Before.Gradients)
-                 and then Now.Dashes = (if Capped_Stores_Shared then Max_Dash_Arrays
-                                        else Before.Dashes),
-                 "a document's sheet fills the global gradient and dash-array stores:"
-                 & Now.Gradients'Image & Now.Dashes'Image);
-         Assert ((if Capped_Stores_Shared
-                  then Now.Calc > Adi.CSS_Calc.Max_Nodes - 3
-                  else Now.Calc = Before.Calc),
-                 "and the calc() table:" & Now.Calc'Image);
+         Assert (Now.Gradients = Before.Gradients and then Now.Dashes = Before.Dashes,
+                 "a document's sheet past every global cap leaves the global gradient "
+                 & "and dash-array stores:" & Now.Gradients'Image & Now.Dashes'Image);
+         Assert (Now.Calc = Before.Calc, "and the calc() table:" & Now.Calc'Image);
       end;
 
       HV.Clear (Filler);
@@ -466,13 +428,11 @@ procedure Value_Store_Growth_Test is
          S : constant Resolved_Style := HV.Testing.Element_Style (Reader, "n", Found);
       begin
          Assert (Found, "the second document's element resolves");
-         Assert ((S.Background_Image.Kind = No_Image) = Capped_Stores_Shared,
+         Assert (S.Background_Image.Kind /= No_Image,
                  "after the first is cleared, a second document's new gradient "
-                 & "is refused: " & S.Background_Image.Kind'Image);
-         Assert ((S.Stroke_Dasharray = No_Dashes) = Capped_Stores_Shared,
-                 "and its new dash array");
-         Assert ((S.Width.Kind /= Fixed) = Capped_Stores_Shared,
-                 "and its new calc() width: " & S.Width.Kind'Image);
+                 & "is taken: " & S.Background_Image.Kind'Image);
+         Assert (S.Stroke_Dasharray /= No_Dashes, "and its new dash array");
+         Assert (S.Width.Kind = Fixed, "and its new calc() width: " & S.Width.Kind'Image);
       end;
 
       declare
@@ -483,10 +443,9 @@ procedure Value_Store_Growth_Test is
       begin
          Stops (1).Color := RGB (200, 100, 50);
          Stops (2).Color := RGB (1, 2, 3);
-         Assert ((Linear_Gradient (45.0, Stops, 2).Kind = No_Image) = Capped_Stores_Shared,
+         Assert (Linear_Gradient (45.0, Stops, 2).Kind /= No_Image,
                  "as is a new gradient the application makes");
-         Assert ((Dashes ([Px (5), Px (55555)]) = No_Dashes) = Capped_Stores_Shared,
-                 "and a new dash array");
+         Assert (Dashes ([Px (5), Px (55555)]) /= No_Dashes, "and a new dash array");
          begin
             Length := Adi.CSS_Calc.Calc
               (Adi.CSS_Calc."-" (Adi.CSS_Calc."+" (Pct (50.0)),
@@ -495,7 +454,7 @@ procedure Value_Store_Growth_Test is
             when Constraint_Error =>
                Raised := True;
          end;
-         Assert (Raised = Capped_Stores_Shared, "and a new calc() expression");
+         Assert (not Raised, "and a new calc() expression");
       end;
    end Test_Capped_Store_Refusal_Crosses_Documents;
 

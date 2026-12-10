@@ -159,6 +159,8 @@ package body Adi.Widget.Html_View.Sheets is
       Self.Doc.Media_Queries := Adi.CSS_Media.Queries (Combined);
       Self.Doc.Media_Answers :=
         To_Unbounded_String (Adi.CSS_Media.Answers (Self.Doc.Media_Queries, View));
+      Self.Doc.Media_View := View;
+      Self.Doc.Media_Viewed := True;
       --  A document's CSS is written for browsers, and what Adi does not
       --  read of it is no fault to log.
       Adi.CSS_Parser.Load_Rules

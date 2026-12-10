@@ -40,6 +40,11 @@ package body Adi.CSS_Styles.Testing is
    function Is_Open (A : Arena) return Boolean is (Arenas.Is_Open (V (A)));
    function Live_Arenas return Natural is (Arenas.Live_Arenas);
    function Value_Count (A : Arena) return Natural is (Arena_Value_Count (V (A)));
+
+   procedure Text_Figures (A : Arena; Count, Keys, Chars : out Natural) is
+   begin
+      CSS_Styles.Text_Figures (V (A), Count, Keys, Chars);
+   end Text_Figures;
    function Value_Bytes (A : Arena) return Natural is (Arenas.Charged_Bytes (V (A)));
    function Refused (A : Arena) return Natural is (Arenas.Refusals (V (A)));
 
@@ -78,11 +83,6 @@ package body Adi.CSS_Styles.Testing is
    begin
       Arenas.Leave (V (Saved));
    end Leave;
-
-   procedure Set_Uncapped_Local (On : Boolean) is
-   begin
-      Arenas.Uncapped_Local := On;
-   end Set_Uncapped_Local;
 
    procedure Load_Rules
      (Sheet : in out Adi.CSS_Parser.Rule_Sheet; CSS : String;

@@ -4,6 +4,7 @@
 pragma Ada_2022;
 
 with Ada.Strings.Fixed;
+with Ada.Strings.Unbounded;          use Ada.Strings.Unbounded;
 
 with Adi.Build_Profile;
 with Adi.Core;                       use Adi.Core;
@@ -650,8 +651,91 @@ procedure Value_Arena_Test is
          VA.Leave (Saved);
          Assert (VA.Refused (A) = 7, "each counted (" & VA.Refused (A)'Image & ")");
       end;
+
+      --  A refusal leaves the text store as it was: no index entry, span
+      --  or character of the refused text; asked again, it is refused
+      --  again and counted again.
+      declare
+         Count, Keys, Chars, Count_2, Keys_2, Chars_2 : Natural;
+         Bytes : constant Natural := VA.Value_Bytes (A);
+      begin
+         VA.Text_Figures (A, Count, Keys, Chars);
+         Assert (Count = Taken and then Keys = Count,
+                 "the refused text left no index entry:" & Count'Image & Keys'Image);
+         VA.Enter (A, Saved);
+         Last := Intern_Text (Text (Taken + 1));
+         VA.Leave (Saved);
+         VA.Text_Figures (A, Count_2, Keys_2, Chars_2);
+         Assert (Last = No_CSS_Text and then VA.Refused (A) = 8,
+                 "the same text asked again is refused again, counted (" & VA.Refused (A)'Image & ")");
+         Assert (Count_2 = Count and then Keys_2 = Keys and then Chars_2 = Chars
+                 and then VA.Value_Bytes (A) = Bytes,
+                 "and the store and the charge are as they were");
+      end;
       VA.Release (A);
+
    end Test_Budget;
+
+   ---------------------------------------------------------------------
+   --  A text refused at the budget leaves nothing: a smaller text that
+   --  still fits takes the next index, and the refused one asked again is
+   --  refused again, never answered with the smaller one's index.
+   ---------------------------------------------------------------------
+
+   procedure Test_Refused_Text is
+      --  Room left, after texts of Length fill an arena past its budget:
+      --  enough for a text of at least eight characters (2 * 8 + 150).
+      Room_Needed : constant := 2 * 8 + 150;
+   begin
+      Section ("a refused text leaves no entry another text could answer for");
+      for Length in reverse 3_000 .. 4_000 loop
+         declare
+            A       : VA.Arena := VA.Open;
+            Saved   : VA.Arena;
+            Last    : CSS_Text_Id := No_CSS_Text;
+            Taken   : Natural := 0;
+
+            function Text (K : Natural) return String is
+              (Img (Long_Long_Integer (K + 1_000_000)) & [1 .. Length => 'r']);
+         begin
+            VA.Enter (A, Saved);
+            loop
+               Last := Intern_Text (Text (Taken + 1));
+               exit when Last = No_CSS_Text;
+               Taken := Taken + 1;
+            end loop;
+            VA.Leave (Saved);
+            if VA.Max_Arena_Bytes - VA.Value_Bytes (A) >= Room_Needed then
+               declare
+                  Room  : constant Natural := VA.Max_Arena_Bytes - VA.Value_Bytes (A);
+                  Small : constant String := [1 .. (Room - 150) / 2 => 's'];
+                  Bytes : constant Natural := VA.Value_Bytes (A);
+                  S, T  : CSS_Text_Id;
+                  Count, Keys, Chars : Natural;
+               begin
+                  VA.Enter (A, Saved);
+                  S := Intern_Text (Small);
+                  T := Intern_Text (Text (Taken + 1));
+                  VA.Leave (Saved);
+                  VA.Text_Figures (A, Count, Keys, Chars);
+                  Assert (S /= No_CSS_Text and then Text_Of (S) = Small,
+                          "a smaller text after the refusal fits");
+                  Assert (T = No_CSS_Text, "the refused text asked again is refused again");
+                  Assert (Text_Of (T) /= Small, "and never answers as the smaller one");
+                  Assert (VA.Refused (A) = 2, "both refusals counted (" & VA.Refused (A)'Image & ")");
+                  Assert (Count = Taken + 1 and then Keys = Count
+                          and then VA.Value_Bytes (A) = Bytes + 2 * Small'Length + 150,
+                          "the store holds the texts taken and the smaller one alone:"
+                          & Count'Image & Keys'Image);
+               end;
+               VA.Release (A);
+               return;
+            end if;
+            VA.Release (A);
+         end;
+      end loop;
+      Assert (False, "a fill leaving room for a smaller text was found");
+   end Test_Refused_Text;
 
    ---------------------------------------------------------------------
    --  The edges of the layout, a number taken again
@@ -818,10 +902,9 @@ procedure Value_Arena_Test is
 
    After : Global_Counts;
    ---------------------------------------------------------------------
-   --  The routing documents use (Uncapped_Local False): under a scope the
-   --  capped kinds go to the arena, the others and text stay global
-   --  unless they name an arena's value. Stage 2 flips it with
-   --  value_store_growth_test's Value_Stores_Shared.
+   --  The routing documents use: under an arena's scope every kind goes
+   --  to the arena, text too; outside any, every kind goes to the global
+   --  stores.
    ---------------------------------------------------------------------
 
    procedure Test_Routing is
@@ -834,61 +917,120 @@ procedure Value_Arena_Test is
       T      : CSS_Text_Id;
       P      : Paint_Id;
       Counts : constant Global_Counts := Take;
+
+      --  One value of each kind, each new to every store, from Seed.
+      procedure Each_Kind (Seed : Natural; Where : VA.Arena; Label : String) is
+         N : constant Float := Float (Seed);
+      begin
+         Assert (VA.Arena_Of (Intern (RGBA (31, 41, Seed, 0.37))) = Where,
+                 Label & ": a colour");
+         --  Outside, the length the last section finds held.
+         Assert (VA.Arena_Of (Intern (Px (N - 30.75))) = Where, Label & ": a length");
+         Assert (VA.Arena_Of (Intern (Size_Value'(Kind => Fixed, Size => Px (N + 31.25))))
+                   = Where, Label & ": a size");
+         Assert (VA.Arena_Of (Intern (CSS_Box (Px (N + 1.5), Px (2.5)))) = Where,
+                 Label & ": a box");
+         Assert (VA.Arena_Of (Intern (Box_Shadow_Value'(Offset_X => Px (N + 2.5), others => <>)))
+                   = Where, Label & ": a shadow");
+         Assert (VA.Arena_Of (Intern (Line_Height_Value'(Kind => LH_Number,
+                                                          Multiplier => N + 1.5)))
+                   = Where, Label & ": a line height");
+         Assert (VA.Arena_Of (Intern (Order_Value (-Seed - 3))) = Where, Label & ": an order");
+         Assert (VA.Arena_Of (Intern (Margin (Px (N + 0.75)))) = Where, Label & ": a margin");
+         T := Intern_Text ("routing-text-" & Img (Long_Long_Integer (Seed)));
+         Assert (VA.Arena_Of (T) = Where, Label & ": a text");
+         Assert (VA.Arena_Of (Intern (Font_Family_Value'(Kind => By_Name, Name => T))) = Where,
+                 Label & ": a font family naming it");
+         Assert (VA.Arena_Of (Intern (Background_Image_URL
+                                        ("routing-" & Img (Long_Long_Integer (Seed)) & ".png")))
+                   = Where, Label & ": a url() background");
+         Stops (1) := Gradient_Stop_Auto (RGB (31, 41, Seed));
+         Stops (2) := Gradient_Stop_Auto (C (Red));
+         Grad := Linear_Gradient (N, Stops, 2);
+         Assert (VA.Arena_Of (Grad.Gradient) = Where, Label & ": a gradient");
+         Assert (VA.Arena_Of (Intern (Grad)) = Where, Label & ": the background naming it");
+         Assert (VA.Arena_Of (Intern_Paint ((Kind => Paint_Color, Color => RGB (31, 41, Seed))))
+                   = Where, Label & ": a paint");
+         P := Intern_Paint ((Kind => Paint_URL, Reference => T, others => <>));
+         Assert (VA.Arena_Of (P) = Where
+                 and then Text_Of (Paint_Of (P).Reference)
+                            = "routing-text-" & Img (Long_Long_Integer (Seed)),
+                 Label & ": a paint naming the text");
+         Assert (VA.Arena_Of (Dashes ([Px (N), Px (41.5)])) = Where, Label & ": a dash list");
+         Set (Row_Start_Line) := (Line_Named, (Number => 0, Name => T, Span => False));
+         Assert (VA.Arena_Of (Grid_Lines (Set)) = Where, Label & ": a grid line set");
+         Assert (VA.Arena_Of (Intern (Grid_Line_Value'(Number => 1, Name => T, Span => False)))
+                   = Where, Label & ": a grid line");
+         L := Adi.CSS_Calc.Calc (Adi.CSS_Calc."-" (Adi.CSS_Calc."+" (Pct (N)),
+                                                   Adi.CSS_Calc."+" (Px (41.25))));
+         Assert (VA.Arena_Of (L) = Where, Label & ": a calc() expression");
+         Assert (VA.Arena_Of (Intern (Size_Value'(Kind => Fixed, Size => L))) = Where,
+                 Label & ": a size naming it");
+      end Each_Kind;
    begin
-      Section ("the capped kinds go to a scope's arena, the others stay global");
-      VA.Set_Uncapped_Local (False);
-      Stops (1) := Gradient_Stop_Auto (RGB (31, 41, 59));
-      Stops (2) := Gradient_Stop_Auto (C (Red));
+      Section ("under an arena's scope every kind goes to the arena");
       VA.Enter (A, Saved);
-      Assert (VA.Arena_Of (Intern (RGBA (31, 41, 59, 0.37))) = VA.Global,
-              "a colour stays global");
-      Assert (VA.Arena_Of (Intern (Size_Value'(Kind => Fixed, Size => Px (31.25)))) = VA.Global,
-              "a size stays global");
-      T := Intern_Text ("routing-text");
-      Assert (VA.Arena_Of (T) = VA.Global, "a text stays global");
-      Grad := Linear_Gradient (31.0, Stops, 2);
-      Assert (VA.Arena_Of (Grad.Gradient) = A, "a gradient goes to the arena");
-      Assert (VA.Arena_Of (Intern (Grad)) = A, "and the background naming it");
-      Assert (VA.Arena_Of (Intern (Background_Image_URL ("routing.png"))) = VA.Global,
-              "a url() background names a global text and stays global");
-      Assert (VA.Arena_Of (Intern_Paint ((Kind => Paint_Color, Color => RGB (31, 41, 60))))
-                = A, "a paint goes to the arena");
-      P := Intern_Paint ((Kind => Paint_URL, Reference => T, others => <>));
-      Assert (VA.Arena_Of (P) = A and then Text_Of (Paint_Of (P).Reference) = "routing-text",
-              "a paint naming a global text goes to the arena, the text global");
-      Assert (VA.Arena_Of (Dashes ([Px (31), Px (41.5)])) = A, "a dash list goes to the arena");
-      Set (Row_Start_Line) := (Line_Named, (Number => 0, Name => T, Span => False));
-      Assert (VA.Arena_Of (Grid_Lines (Set)) = A, "a grid line set goes to the arena");
-      Assert (VA.Arena_Of (Intern (Grid_Line_Value'(Number => 1, Name => T, Span => False))) = A,
-              "a grid line goes to the arena");
-      L := Adi.CSS_Calc.Calc (Adi.CSS_Calc."-" (Adi.CSS_Calc."+" (Pct (31.0)),
-                                                Adi.CSS_Calc."+" (Px (41.25))));
-      Assert (VA.Arena_Of (L) = A, "a calc() expression goes to the arena's table");
-      Assert (VA.Arena_Of (Intern (Size_Value'(Kind => Fixed, Size => L))) = A,
-              "and a size holding it, naming it");
+      Each_Kind (31, A, "in scope");
       VA.Leave (Saved);
       declare
          Now : constant Global_Counts := Take;
       begin
-         Assert (Now.Gradients = Counts.Gradients and then Now.Paints = Counts.Paints
-                 and then Now.Dashes = Counts.Dashes and then Now.Calc = Counts.Calc
-                 and then Now.Values (Grid_Line_Store) = Counts.Values (Grid_Line_Store)
-                 and then Now.Values (Grid_Line_Set_Store) = Counts.Values (Grid_Line_Set_Store),
-                 "no capped global store grew");
+         Assert (Now = Counts, "no global store grew");
+      end;
+
+      Section ("outside any, every kind goes to the global stores");
+      Each_Kind (32, VA.Global, "outside");
+      declare
+         Now : constant Global_Counts := Take;
+
+         function Grown return String is
+            Result : Unbounded_String;
+         begin
+            for S in Value_Store_Name loop
+               if Now.Values (S) /= Counts.Values (S) then
+                  Append (Result, " " & Store_Key (S));
+               end if;
+            end loop;
+            return To_String (Result);
+         end Grown;
+      begin
          Assert (Now.Texts = Counts.Texts + 2
-                 and then Now.Values (Color_Store) = Counts.Values (Color_Store) + 1
-                 and then Now.Values (Size_Store) = Counts.Values (Size_Store) + 1,
-                 "the text, colour and size went to the global stores");
+                 and then Now.Gradients = Counts.Gradients + 1
+                 and then Now.Paints = Counts.Paints + 2
+                 and then Now.Dashes = Counts.Dashes + 1
+                 and then Now.Calc > Counts.Calc
+                 and then (for all S in Value_Store_Name =>
+                             (if S in Color_Store | Length_Store | Size_Store | Box_Store
+                                    | Shadow_Store | Line_Height_Store | Order_Store
+                                    | Margin_Store | Font_Family_Store
+                                    | Background_Image_Store | Grid_Line_Store
+                                    | Grid_Line_Set_Store | Paint_Store
+                              then Now.Values (S) > Counts.Values (S)
+                              else Now.Values (S) = Counts.Values (S))),
+                 "the global stores took each:" & Grown & Now.Texts'Image & Counts.Texts'Image
+                 & Now.Paints'Image & Counts.Paints'Image);
+      end;
+      --  The global store: a held text interned again, and one past the
+      --  length a value carries, leave it as it was.
+      declare
+         Count, Keys, Chars, Count_2, Keys_2, Chars_2 : Natural;
+      begin
+         VA.Text_Figures (VA.Global, Count, Keys, Chars);
+         Assert (Keys = Count, "the global index names each text once");
+         Assert (Intern_Text ("routing-text-32") = T
+                 and then Intern_Text ([1 .. Max_CSS_Text_Length + 1 => 'y']) = No_CSS_Text,
+                 "a held text is found, one too long refused");
+         VA.Text_Figures (VA.Global, Count_2, Keys_2, Chars_2);
+         Assert (Count_2 = Count and then Keys_2 = Keys and then Chars_2 = Chars,
+                 "and the global text store is as it was");
       end;
       VA.Release (A);
-      Assert (Gradient_Of (Grad.Gradient) = null, "the arena's gradient goes with it");
+      Assert (Gradient_Of (Grad.Gradient) /= null, "a global gradient outlives the arena");
    end Test_Routing;
 
 begin
    Start_Suite ("Value Arena Test");
    Before := Take;
-   --  The sections below reach every store's local path.
-   VA.Set_Uncapped_Local (True);
 
    Test_Readers;
    Test_Ids;
@@ -898,6 +1040,7 @@ begin
    Test_Pool_Binding;
    Test_Numbers;
    Test_Budget;
+   Test_Refused_Text;
    Test_Edges;
    Test_Reuse;
    Test_Parser;

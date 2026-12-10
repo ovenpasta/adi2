@@ -27,11 +27,10 @@ private with Interfaces;
 --  new arena's store: wrong, never out of bounds).
 --
 --  A writer interns where the write scope says (Target), or where an
---  Into of Writers says, for the capped kinds: gradients, paints, dash
---  arrays, grid lines and their sets, calc() expressions. The other
---  kinds stay global (Uncapped_Local). A value naming an arena's value
---  goes to that arena whatever it was told, so the global stores never
---  hold one.
+--  Into of Writers says: every value store, text, gradients, paints,
+--  dash arrays, grid lines and their sets, calc() expressions. A value
+--  naming an arena's value goes to that arena whatever it was told, so
+--  the global stores never hold one.
 private package Adi.Value_Arenas is
 
    ---------------------------------------------------------------------
@@ -97,15 +96,6 @@ private package Adi.Value_Arenas is
    --  and on an exception too.
    type Write_Scope (Arena : Value_Arena) is
      new Ada.Finalization.Limited_Controlled with private;
-
-   --  Whether a scope, or a writer's Into, takes the kinds without a cap
-   --  of their own (the other value stores, text) into its arena. False:
-   --  they stay global, and an arena holds the capped kinds and what
-   --  names them. Read only where a writer names an arena. Set by tests
-   --  alone (Adi.CSS_Styles.Testing), to reach every store's local path.
-   --  The stage-2 switch: when the uncapped stores go local it becomes
-   --  True and goes, with value_store_growth_test's Value_Stores_Shared.
-   Uncapped_Local : Boolean := False;
 
    ---------------------------------------------------------------------
    --  Local ids

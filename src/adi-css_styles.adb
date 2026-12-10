@@ -107,25 +107,6 @@ package body Adi.CSS_Styles is
       end if;
    end Trace_Text;
 
-   --  Text's index in S, zero when it is not held.
-   function Find_Text (S : Text_Store; Text : String) return Natural is
-      use Text_Index_Maps;
-      C : constant Cursor := S.Index.Find (Text);
-   begin
-      return (if Has_Element (C) then Natural (Element (C)) else 0);
-   end Find_Text;
-
-   --  Text added to S, which does not hold it: its index.
-   function Add_Text (S : in out Text_Store; Text : String) return Positive is
-   begin
-      Append (S.Chars, Text);
-      S.Spans.Append
-        (Text_Span'(First  => Length (S.Chars) - Text'Length + 1,
-                    Length => Text'Length));
-      S.Index.Insert (Text, CSS_Text_Id (S.Spans.Last_Index));
-      return S.Spans.Last_Index;
-   end Add_Text;
-
    function Text_Count (S : Text_Store) return Natural is (S.Spans.Last_Index);
 
    --  What one text of Length characters costs an arena: the characters,
@@ -139,6 +120,55 @@ package body Adi.CSS_Styles is
       + S.Spans.Last_Index
         * (Text_Span'Max_Size_In_Storage_Elements
            + CSS_Text_Id'Max_Size_In_Storage_Elements));
+
+   --  Text's index in S, added when S does not hold it, hashed once.
+   --  Charged is told the text's index were it added, and answers
+   --  whether it may be; zero when not. The index entry goes in first,
+   --  which is the one lookup; whatever then refuses or fails (Charged
+   --  saying no, an exception while the characters and the span are
+   --  appended) takes the entry out and truncates the two append-only
+   --  vectors back, so S is exactly as it was before the call.
+   generic
+      with function Charged (Count : Natural) return Boolean;
+   function Intern_In_Store (S : in out Text_Store; Text : String) return Natural;
+
+   function Intern_In_Store (S : in out Text_Store; Text : String) return Natural is
+      Position : Text_Index_Maps.Cursor;
+      Inserted : Boolean;
+      Spans    : constant Natural := S.Spans.Last_Index;
+      Chars    : constant Natural := Length (S.Chars);
+
+      procedure Undo is
+      begin
+         if Length (S.Chars) > Chars then
+            Delete (S.Chars, Chars + 1, Length (S.Chars));
+         end if;
+         if S.Spans.Last_Index > Spans then
+            S.Spans.Set_Length (Ada.Containers.Count_Type (Spans));
+         end if;
+         S.Index.Delete (Position);
+      end Undo;
+   begin
+      S.Index.Insert (Text, CSS_Text_Id (Spans + 1), Position, Inserted);
+      if not Inserted then
+         return Natural (Text_Index_Maps.Element (Position));
+      end if;
+      begin
+         if not Charged (Spans) then
+            Undo;
+            return 0;
+         end if;
+         Append (S.Chars, Text);
+         S.Spans.Append
+           (Text_Span'(First  => Chars + 1,
+                       Length => Text'Length));
+      exception
+         when others =>
+            Undo;
+            raise;
+      end;
+      return S.Spans.Last_Index;
+   end Intern_In_Store;
 
    --  The text at Index in S; "" past what S holds.
    function Text_At (S : Text_Store; Index : Natural) return String is
@@ -1790,6 +1820,11 @@ package body Adi.CSS_Styles is
       --  set S is in, which the trace names an entry by.
       function Intern
         (S : in out Store; V : Value_Type; Arena : Value_Arena) return Positive;
+      --  As Intern, S being open arena Arena's: a new entry is charged to
+      --  its budget (Arenas.Take), and zero answers one refused. V is
+      --  digested once.
+      function Intern_Charged (S : in out Store; V : Value_Type; Arena : Arena_Number)
+        return Natural;
       --  The index V is held at, zero if it is not.
       function Find (S : Store; V : Value_Type) return Natural;
       --  Tells the trace of an intern answered without Intern: V found
@@ -1922,6 +1957,46 @@ package body Adi.CSS_Styles is
             return Fresh_Index;
          end;
       end Intern;
+
+      function Intern_Charged (S : in out Store; V : Value_Type; Arena : Arena_Number)
+        return Natural
+      is
+         Key    : constant Ada.Containers.Hash_Type :=
+           Digest (Value_Hash.Seed, V);
+         Bucket : constant Index_Maps.Cursor := S.By_Digest.Find (Key);
+      begin
+         if Index_Maps.Has_Element (Bucket) then
+            for I of Index_Maps.Element (Bucket) loop
+               if S.Values.Element (I) = V then
+                  Report (Key, Arenas.Local_Id (Arena, I));
+                  return I;
+               end if;
+            end loop;
+         end if;
+
+         if not Arenas.Take (Arena, Count (S), Entry_Cost) then
+            Report (Key, 0);
+            return 0;
+         end if;
+         S.Values.Append (V);
+
+         declare
+            Fresh_Index : constant Positive := Positive (S.Values.Length);
+         begin
+            if Index_Maps.Has_Element (Bucket) then
+               S.By_Digest.Reference (Bucket).Append (Fresh_Index);
+            else
+               declare
+                  Fresh : Index_Vectors.Vector;
+               begin
+                  Fresh.Append (Fresh_Index);
+                  S.By_Digest.Insert (Key, Fresh);
+               end;
+            end if;
+            Report (Key, Arenas.Local_Id (Arena, Fresh_Index));
+            return Fresh_Index;
+         end;
+      end Intern_Charged;
 
    end Value_Store;
 
@@ -2225,17 +2300,6 @@ package body Adi.CSS_Styles is
      (if Home /= Global_Values then Home else Arenas.Destination (Into))
    with Inline;
 
-   --  Where a value of a kind without a cap of its own goes: the arena a
-   --  part of it lives in, else the global stores, whatever the writer
-   --  was told (Arenas.Uncapped_Local).
-   --  The switch is read only where the writer names an arena.
-   function Place_Uncapped (Home, Into : Value_Arena) return Value_Arena is
-     (if Home /= Global_Values then Home
-      elsif Arenas.Destination (Into) in Arena_Number and then Arenas.Uncapped_Local
-      then Arenas.Destination (Into)
-      else Global_Values)
-   with Inline;
-
    function Either (A, B : Value_Arena) return Value_Arena is
      (if A /= Global_Values then A else B);
 
@@ -2405,19 +2469,7 @@ package body Adi.CSS_Styles is
       if Set = null then
          return 0;
       end if;
-      declare
-         S    : Values.Store renames Field (Set).all;
-         Held : constant Natural := Values.Find (S, V);
-      begin
-         if Held > 0 then
-            Values.Trace (V, Arenas.Local_Id (A, Held));
-            return Held;
-         elsif not Arenas.Take (A, Values.Count (S), Values.Entry_Cost) then
-            Values.Trace (V, 0);
-            return 0;
-         end if;
-         return Values.Intern (S, V, A);
-      end;
+      return Values.Intern_Charged (Field (Set).all, V, A);
    end Intern_Local;
 
    --  V interned where Place says, as a stored reference. A local one
@@ -2572,7 +2624,7 @@ package body Adi.CSS_Styles is
       --  Out of line: what an intern runs is the global path.
       function Local_Ref is new Store_Local (Values, Field) with No_Inline;
 
-      Where : constant Value_Arena := Place_Uncapped (Home (V), Into);
+      Where : constant Value_Arena := Place (Home (V), Into);
    begin
       if Where in Arena_Number then
          return Local_Ref (V, Where);
@@ -2650,7 +2702,7 @@ package body Adi.CSS_Styles is
    -------------------------------------------------
 
    function Intern_Text_In (Text : String; Into : Value_Arena) return CSS_Text_Id is
-      Where : constant Value_Arena := Place_Uncapped (Global_Values, Into);
+      Where : constant Value_Arena := Arenas.Destination (Into);
    begin
       if Text'Length = 0 then
          return No_CSS_Text;
@@ -2664,20 +2716,19 @@ package body Adi.CSS_Styles is
       declare
          Set  : constant Store_Set_Access := Write_Set (Where);
          Held : Natural;
+
+         function Charged (Count : Natural) return Boolean is
+           (Where not in Arena_Number
+            or else Arenas.Take (Where, Count, Text_Cost (Text'Length)));
+         function Intern is new Intern_In_Store (Charged);
       begin
          if Set = null then
             return No_CSS_Text;
          end if;
-         Held := Find_Text (Set.Texts, Text);
+         Held := Intern (Set.Texts, Text);
          if Held = 0 then
-            if Where in Arena_Number
-              and then not Arenas.Take
-                             (Where, Text_Count (Set.Texts), Text_Cost (Text'Length))
-            then
-               Trace_Text (Text, 0);
-               return No_CSS_Text;
-            end if;
-            Held := Add_Text (Set.Texts, Text);
+            Trace_Text (Text, 0);
+            return No_CSS_Text;
          end if;
          declare
             Id : constant Natural :=
@@ -2715,6 +2766,19 @@ package body Adi.CSS_Styles is
    begin
       return (if Set = null then "" else Text_At (Set.Texts, Arenas.Local_Index (Id)));
    end Local_Text;
+
+   procedure Text_Figures (A : Value_Arena; Count, Keys, Chars : out Natural) is
+      Set : constant Store_Set_Access := Set_Of (A);
+   begin
+      Count := 0;
+      Keys := 0;
+      Chars := 0;
+      if Set /= null then
+         Count := Text_Count (Set.Texts);
+         Keys := Natural (Set.Texts.Index.Length);
+         Chars := Length (Set.Texts.Chars);
+      end if;
+   end Text_Figures;
 
    function Text_Of (Id : CSS_Text_Id) return String is
      (if Arenas.Is_Local_Id (Natural (Id)) then Local_Text (Natural (Id))

@@ -3,6 +3,8 @@
 
 pragma Ada_2022;
 
+with Ada.Directories;
+with Ada.Streams.Stream_IO;
 with Ada.Strings.Fixed;
 with Ada.Text_IO;                    use Ada.Text_IO;
 with Ada.Strings.Unbounded;          use Ada.Strings.Unbounded;
@@ -25,14 +27,14 @@ with Adi.Widget.Label;
 with Adi.Widget_Styles;              use Adi.Widget_Styles;
 with Test_Support;                   use Test_Support;
 
---  A document's capped values (gradients and what names them, paints,
+--  A document's values (every value store, text, gradients, paints,
 --  dash arrays, grid lines and their sets, calc() expressions) live in
 --  its own value arena, and its resolved styles in the region that goes
 --  with it: navigating leaves the global stores as they were, one
 --  document's budget refuses it alone, what the view or the application
 --  kept of a document gone reads as none or as the default style, and
---  what is global by design (tag defaults, the application's callbacks)
---  stays global.
+--  what is global by design (tag defaults, the view's own styles, the
+--  application's callbacks) stays global.
 procedure Document_Values_Test is
 
    package HV renames Adi.Widget.Html_View;
@@ -167,12 +169,10 @@ procedure Document_Values_Test is
         & "</svg><pre>p</pre><blockquote>q</blockquote><a href=x>a</a>";
    begin
       Section ("tag defaults are global, made inside a document's scope");
-      --  Under stage-2 routing, where every kind a scope sees goes to its
-      --  arena: the defaults, made here for the first time in the
-      --  process, would go too but for their Global_Values scope.
-      VA.Set_Uncapped_Local (True);
+      --  Every kind a scope sees goes to its arena: the defaults, made
+      --  here for the first time in the process, would go too but for
+      --  their Global_Values scope.
       Load (V, "<style>p{width:calc(50% - 3px)}</style>" & Tags);
-      VA.Set_Uncapped_Local (False);
       Assert (HVT.Open_Arena (V) /= VA.Global, "the document has an arena");
       for Tag of Tag_List'
                  [To_Unbounded_String ("html"), To_Unbounded_String ("body"),
@@ -248,6 +248,221 @@ procedure Document_Values_Test is
               "as it does for a widget sharing the style");
    end Test_Own_Styles;
 
+   ---------------------------------------------------------------------
+   --  Every global store
+   ---------------------------------------------------------------------
+
+   type Value_Counts is array (Value_Store_Name) of Natural;
+
+   --  What every process-wide style store holds.
+   type All_Counts is record
+      Values    : Value_Counts;
+      Texts, Gradients, Dashes, Calc, Resolved, Rule_Sets, Styles : Natural;
+   end record;
+
+   function Take_All return All_Counts is
+     ((Values    => [for S in Value_Store_Name => Entries (S)],
+       Texts     => Interned_Texts,
+       Gradients => Interned_Gradients,
+       Dashes    => Interned_Dash_Arrays,
+       Calc      => Adi.CSS_Calc.Node_Count,
+       Resolved  => RS.Entry_Count,
+       Rule_Sets => Interned_Rule_Sets,
+       Styles    => Adi.Widget_Styles.Interned_Styles));
+
+   --  The stores that differ, each as before -> now.
+   function Differences (Before, Now : All_Counts) return String is
+      Result : Unbounded_String;
+      procedure Note (Name : String; B, N : Natural) is
+      begin
+         if B /= N then
+            Append (Result, " " & Name & B'Image & " ->" & N'Image);
+         end if;
+      end Note;
+   begin
+      for S in Value_Store_Name loop
+         Note (Store_Key (S), Before.Values (S), Now.Values (S));
+      end loop;
+      Note ("text", Before.Texts, Now.Texts);
+      Note ("gradients", Before.Gradients, Now.Gradients);
+      Note ("dash_arrays", Before.Dashes, Now.Dashes);
+      Note ("calc", Before.Calc, Now.Calc);
+      Note ("resolved", Before.Resolved, Now.Resolved);
+      Note ("rule_sets", Before.Rule_Sets, Now.Rule_Sets);
+      Note ("styles", Before.Styles, Now.Styles);
+      return To_String (Result);
+   end Differences;
+
+   --  A document of Count distinct values of every kind the capped
+   --  stores leave out, and distinct text, from Seed.
+   function Every_Kind (Seed, Count : Natural) return Unbounded_String is
+      S : Unbounded_String := To_Unbounded_String ("<!DOCTYPE html><style>");
+      B : Unbounded_String;
+   begin
+      for K in Seed .. Seed + Count - 1 loop
+         declare
+            N : constant String := Img (K);
+            F : constant String := Img (K mod 1000);
+         begin
+            Append (S, ".e" & N & "{color:rgba(" & Img (K mod 256) & ",3," & Img (K / 256 mod 256)
+                    & ",.5);padding:1." & F & "px 2.5px;width:1" & F & ".5px;"
+                    & "border:1." & F & "px dashed rgba(9," & Img (K mod 256) & ",2,.25);"
+                    & "border-radius:2." & F & "px;gap:3." & F & "px;"
+                    & "box-shadow:1px 2px 3." & F & "px rgba(1,2,3,.5);"
+                    & "transition:opacity 1." & F & "s;opacity:.3" & F & ";"
+                    & "position:relative;top:4." & F & "px;line-height:1." & F & ";"
+                    & "flex-basis:5." & F & "px;object-position:6." & F & "px 20%;"
+                    & "background-image:url(bg-" & N & ".png);font-family:fam-" & N & ";"
+                    & "list-style-type:""m-" & N & """;list-style-image:url(li-" & N & ".png);"
+                    & "mask-size:7." & F & "px;order:-" & N & ";z-index:-" & N & ";"
+                    & "margin-left:8." & F & "px;display:grid;"
+                    & "grid-template-columns:[c" & N & "] 9." & F & "px 1fr;"
+                    & "grid-template-rows:[r" & N & "] 1px;"
+                    & "grid-template-areas:""a" & N & " b" & N & """}"
+                    & ".e" & N & ">i{grid-area:a" & N & "}"
+                    & ".e" & N & "::before{content:""before-" & N & """}"
+                    & ".e" & N & ":hover{color:rgba(40,50," & Img (K mod 256) & ",.75)}");
+            Append (B, "<div class=""e" & N & """><i>i</i><ul><li>l</li></ul>"
+                    & "<svg width=""4"" height=""4""><rect fill=""url(#p" & N & ") rgb(1,2,3)"""
+                    & " width=""4"" height=""4""/></svg></div>"
+                    & "<p style=""text-indent:1." & F & "px;--v" & N & ":2." & F
+                    & "px;padding-top:var(--v" & N & ")"" title=""t-" & N & """>p</p>");
+         end;
+      end loop;
+      return S & "</style><body>" & B & "</body>";
+   end Every_Kind;
+
+   --  A document of Count distinct calc() media queries and feature
+   --  queries from Seed, in mixed units so that none folds to a length.
+   function Query_Calc (Seed, Count : Natural; Terms : Positive := 1) return Unbounded_String is
+      S : Unbounded_String := To_Unbounded_String ("<!DOCTYPE html><style>");
+   begin
+      for K in Seed .. Seed + Count - 1 loop
+         Append (S, "@media (min-width:calc(" & Img (K) & "px");
+         for T in 1 .. Terms loop
+            Append (S, " + " & Img (T) & "em");
+         end loop;
+         Append (S, ")){.q" & Img (K) & "{color:red}}"
+                 & "@supports (width:calc(" & Img (K) & "px + 2em)){.s" & Img (K)
+                 & "{color:blue}}");
+      end loop;
+      Append (S, "</style><p class=q1>q</p>");
+      return S;
+   end Query_Calc;
+
+   --  Laid out at two widths, then the pointer passed over it.
+   procedure Visit (V : HV.Html_View_Handle; Source : String) is
+   begin
+      HV.Set_HTML (V, Source);
+      Show (V, 400.0);
+      Show (V, 900.0);
+      for Y in 0 .. 6 loop
+         for X in 0 .. 4 loop
+            Adi.Widget.On_Mouse_Move (HV."+" (V), X => Pixel_Type (X) * 200.0,
+                                      Y => Pixel_Type (Y) * 40.0);
+            Adi.Widget.Build_Items (HV."+" (V));
+         end loop;
+      end loop;
+      Adi.Widget.On_Mouse_Move (HV."+" (V), X => -1.0, Y => -1.0);
+      Adi.Widget.Build_Items (HV."+" (V));
+   end Visit;
+
+   function Read_File (Path : String) return String is
+      package SIO renames Ada.Streams.Stream_IO;
+      F : SIO.File_Type;
+   begin
+      SIO.Open (F, SIO.In_File, Path);
+      declare
+         S : String (1 .. Natural (SIO.Size (F)));
+      begin
+         String'Read (SIO.Stream (F), S);
+         SIO.Close (F);
+         return S;
+      end;
+   end Read_File;
+
+   Page_Dir : constant String := "tests/html/layout";
+
+   --  The golden pages' sheets, as the application hands them over.
+   function Page_Resource (H : HV.Html_View_Handle; URI : String) return String is
+      pragma Unreferenced (H);
+      Path : constant String := Page_Dir & "/" & URI;
+      use type Ada.Directories.File_Kind;
+   begin
+      return (if Ada.Directories.Exists (Path)
+                and then Ada.Directories.Kind (Path) = Ada.Directories.Ordinary_File
+              then Read_File (Path) else "");
+   end Page_Resource;
+
+   --  Each page under tests/html, Visit'ed in V.
+   procedure Visit_Pages (V : HV.Html_View_Handle; Pages : out Natural) is
+      procedure Visit_Dir (Dir : String) is
+         use Ada.Directories;
+         Search : Search_Type;
+         Found  : Directory_Entry_Type;
+      begin
+         Start_Search (Search, Dir, "*.html", [Ordinary_File => True, others => False]);
+         while More_Entries (Search) loop
+            Get_Next_Entry (Search, Found);
+            Visit (V, Read_File (Full_Name (Found)));
+            Pages := Pages + 1;
+         end loop;
+         End_Search (Search);
+      end Visit_Dir;
+   begin
+      Pages := 0;
+      Visit_Dir ("tests/html");
+      Visit_Dir (Page_Dir);
+   end Visit_Pages;
+
+   --  A document making every tag's defaults, in standards and quirks.
+   Every_Tag : constant String :=
+     "<ul><li>u</li></ul><ol><li>o</li></ol><center>c</center><table><caption>t</caption>"
+     & "<tr><td>d</td></tr></table><pre>p</pre><sub>s</sub><sup>s</sup><img src=x.png>"
+     & "<div>d</div><b>b</b>";
+
+   --  The test pages and documents of every kind, then cleared: every
+   --  global store holds what it held before, the application's own
+   --  (the view's styles, the tags' defaults made for every document,
+   --  each made by a first visit).
+   procedure Test_Every_Store is
+      V       : constant HV.Html_View_Handle := HV.Create_Handle;
+      Before  : All_Counts;
+      Pages   : Natural;
+      Arenas  : Natural;
+   begin
+      Section ("pages and hostile documents of every kind, media and feature queries' "
+               & "calc() among them, leave every global store as it was");
+      HV.Set_On_Load_Resource (V, Page_Resource'Unrestricted_Access);
+      HV.Set_Default_Stylesheet_String (V, Read_File (Page_Dir & "/default.css"));
+      --  A feature query opens the parser's probe arena, which stays.
+      Visit (V, "<!DOCTYPE html><style>@supports (display:grid){p{color:red}}</style>"
+             & Every_Tag);
+      Visit (V, Every_Tag);
+      HV.Clear (V);
+      Show (V);
+      Before := Take_All;
+      --  The cleared view's default sheet is read into an arena of its
+      --  own, as a document's sheets are.
+      Arenas := VA.Live_Arenas;
+      Visit_Pages (V, Pages);
+      for K in 0 .. 49 loop
+         Visit (V, To_String (Every_Kind (100_000 + K * 20, 20)));
+      end loop;
+      for K in 0 .. 19 loop
+         Visit (V, To_String (Query_Calc (300_000 + K * 50, 50)));
+      end loop;
+      Assert (Pages >= 40, "the test pages are read:" & Pages'Image);
+      Assert (HV.Statistics (V).Value_Bytes > 0 and then HV.Statistics (V).Values_Refused = 0,
+              "the last document's values are its arena's, none refused:"
+              & HV.Statistics (V).Value_Bytes'Image);
+      HV.Clear (V);
+      Show (V);
+      Assert (Take_All = Before, "every global store as it was:" & Differences (Before, Take_All));
+      Assert (VA.Live_Arenas = Arenas, "and no arena left open:" & Arenas'Image
+              & VA.Live_Arenas'Image);
+   end Test_Every_Store;
+
    procedure Test_Navigations is
       V        : constant HV.Html_View_Handle := HV.Create_Handle;
       Start    : constant Capped_Counts := Take;
@@ -312,7 +527,7 @@ procedure Document_Values_Test is
       Count   : constant := 30_000;
    begin
       Section ("a document filling its budget is refused alone");
-      Append (Sheet, "<style>.x{background-image:linear-gradient(red,blue)}");
+      Append (Sheet, "<style>.x{background-image:linear-gradient(red,blue)}#s0{width:7px}");
       for K in 1 .. Count loop
          Append (Sheet, ".g" & Img (K) & "{background-image:linear-gradient(rgb("
                  & Img (K mod 256) & "," & Img (K / 256 mod 256) & ",9),red)}");
@@ -331,20 +546,21 @@ procedure Document_Values_Test is
               & "#y{--g:linear-gradient(rgb(9,9,254),rgb(1,250,5));"
               & "background-image:linear-gradient(red,blue);background-image:var(--g)}"
               & "@supports (background-image:linear-gradient(rgb(3,1,4),rgb(1,5,9)))"
-              & "{#s{width:7px}}"
+              & "{#s{width:7px}#s2{width:8.25px}}"
               & "</style><p id=t class=x>t</p><p id=u>u</p><p id=v>v</p><p id=w>w</p>"
-              & "<p id=y>y</p><p id=s>s</p>");
+              & "<p id=y>y</p><p id=s>s</p><p id=s2>s</p>");
       Load (Filler, To_String (Sheet));
       declare
          A : constant VA.Arena := HVT.Open_Arena (Filler);
          S : constant Resolved_Style := HVT.Element_Style (Filler, "t", Found);
          G : constant access constant Linear_Gradient_Value := Grad (S);
-         Found_U, Found_V, Found_W, Found_Y, Found_S : Boolean;
+         Found_U, Found_V, Found_W, Found_Y, Found_S, Found_S2 : Boolean;
          U  : constant Resolved_Style := HVT.Element_Style (Filler, "u", Found_U);
          V  : constant Resolved_Style := HVT.Element_Style (Filler, "v", Found_V);
          W  : constant Resolved_Style := HVT.Element_Style (Filler, "w", Found_W);
          Y  : constant Resolved_Style := HVT.Element_Style (Filler, "y", Found_Y);
          Sq : constant Resolved_Style := HVT.Element_Style (Filler, "s", Found_S);
+         Sq2 : constant Resolved_Style := HVT.Element_Style (Filler, "s2", Found_S2);
       begin
          Assert (VA.Refused (A) > 0, "the document's arena refuses past its budget:"
                  & VA.Refused (A)'Image);
@@ -363,7 +579,9 @@ procedure Document_Values_Test is
          Assert (Found_W and then Red_Blue (W), "so is an !important one");
          Assert (Found_Y and then Red_Blue (Y), "and one through var()");
          Assert (Found_S and then Sq.Width.Kind = Fixed and then Sq.Width.Size = Px (7),
-                 "a feature query does not depend on the budget");
+                 "a feature query does not depend on the budget: its rule applies a held value");
+         Assert (Found_S2 and then not (Sq2.Width.Kind = Fixed and then Sq2.Width.Size = Px (8.25)),
+                 "and its declaration naming a new value is refused like any other");
          --  A refused gradient reads as none while its declaration is
          --  read: a background of none, global as `background-image:
          --  none` is, held once for the process.
@@ -556,6 +774,353 @@ procedure Document_Values_Test is
       Assert (Freed_To (Before), "cleared, every one of them is freed:" & Image (Before)
               & " /" & Image (Mark));
    end Test_Reuse;
+
+   --  500 distinct navigations: the global stores stay where they were
+   --  all along.
+   procedure Test_Many_Navigations is
+      V      : constant HV.Html_View_Handle := HV.Create_Handle;
+      Before : All_Counts;
+      Moved  : Natural := 0;
+   begin
+      Section ("500 distinct navigations leave every global store flat");
+      Load (V, To_String (Every_Kind (200_000, 2)));
+      HV.Clear (V);
+      Show (V);
+      Before := Take_All;
+      for K in 1 .. 500 loop
+         Load (V, To_String (Every_Kind (200_000 + K * 2, 2)));
+         if K mod 100 = 0 and then Take_All /= Before then
+            Moved := Moved + 1;
+         end if;
+      end loop;
+      HV.Clear (V);
+      Show (V);
+      Assert (Moved = 0 and then Take_All = Before,
+              "flat at every hundredth and after:" & Moved'Image & Differences (Before, Take_All));
+   end Test_Many_Navigations;
+
+   --  A document with text and colours, K its mark.
+   function Marked (K : Natural) return String is
+     ("<p id=k style=""color:rgba(" & Img (K mod 256) & ",1,2,.5);list-style-type:'m-" & Img (K)
+      & "';background-image:url(u-" & Img (K) & ".png);content:'c-" & Img (K)
+      & "';grid-template-areas:'a" & Img (K) & "'"">k</p>");
+
+   --  What an element of V reads, by id.
+   function Style_Of (V : HV.Html_View_Handle; Id : String) return Resolved_Style is
+      Found : Boolean;
+   begin
+      return S : constant Resolved_Style := HVT.Element_Style (V, Id, Found) do
+         Assert (Found, "element " & Id & " resolves");
+      end return;
+   end Style_Of;
+
+   --  Values the application copied out of a document's style: after the
+   --  document goes, each reads as none or empty, and after its arena's
+   --  number is taken again, as none, empty or the new document's own
+   --  value at that index; never what a freed store held.
+   procedure Test_Kept_Values is
+      V       : constant HV.Html_View_Handle := HV.Create_Handle;
+      Kept    : Resolved_Style;
+      First   : VA.Arena;
+      Reused  : Boolean := False;
+      Wrong   : Natural := 0;
+      Misread : Natural := 0;
+      Before  : All_Counts;
+   begin
+      Section ("values and text ids kept from a document gone; numbers reused over 1,100 "
+               & "navigations with texts and colours");
+      Load (V, Marked (0));
+      HV.Clear (V);
+      Show (V);
+      Before := Take_All;
+      Load (V, Marked (1));
+      First := HVT.Open_Arena (V);
+      Kept := Style_Of (V, "k");
+      Assert (Kept.Color = RGBA (1, 1, 2, 0.5) and then Text_Of (Kept.List_Style_Type.Marker) = "m-1"
+              and then Text_Of (Kept.Background_Image.URI) = "u-1.png"
+              and then Text_Of (Kept.Content.Text) = "c-1"
+              and then VA.Arena_Of (Kept.Content.Text) = First,
+              "the document's text and colour are read, its text its arena's");
+      Load (V, Marked (2));
+      Assert (Text_Of (Kept.List_Style_Type.Marker) = "" and then Text_Of (Kept.Background_Image.URI) = ""
+              and then Text_Of (Kept.Content.Text) = "" and then Text_Of (Kept.Grid_Template_Areas) = "",
+              "once the document goes, a kept text id reads as empty");
+      Assert (Kept.Color = RGBA (1, 1, 2, 0.5), "a colour copied out is the application's copy");
+      for K in 3 .. 1_100 loop
+         Load (V, Marked (K));
+         if HVT.Open_Arena (V) = First then
+            Reused := True;
+         end if;
+         declare
+            S : constant Resolved_Style := Style_Of (V, "k");
+            M : constant String := Text_Of (Kept.List_Style_Type.Marker);
+            C : constant String := Text_Of (Kept.Content.Text);
+         begin
+            if S.Color /= RGBA (K mod 256, 1, 2, 0.5)
+              or else Text_Of (S.List_Style_Type.Marker) /= "m-" & Img (K)
+              or else Text_Of (S.Content.Text) /= "c-" & Img (K)
+              or else Text_Of (S.Background_Image.URI) /= "u-" & Img (K) & ".png"
+            then
+               Wrong := Wrong + 1;
+            end if;
+            if (M /= "" and then (HVT.Open_Arena (V) /= First or else M /= Text_Of (S.List_Style_Type.Marker)))
+              or else (C /= "" and then (HVT.Open_Arena (V) /= First or else C /= Text_Of (S.Content.Text)))
+            then
+               Misread := Misread + 1;
+            end if;
+         end;
+      end loop;
+      Assert (Reused, "the first number is taken again");
+      Assert (Wrong = 0, "every navigation reads its own texts and colour:" & Wrong'Image);
+      Assert (Misread = 0,
+              "a kept text id reads empty, or, under its number taken again, that document's "
+              & "own text at its index:" & Misread'Image);
+      HV.Clear (V);
+      Show (V);
+      Assert (Take_All = Before, "the global stores as they were:" & Differences (Before, Take_All));
+   end Test_Kept_Values;
+
+   --  Two views' documents hold different text at the same local index.
+   procedure Test_Same_Text_Index is
+      One, Two : constant HV.Html_View_Handle := HV.Create_Handle;
+   begin
+      Section ("two views hold the same local text index for different strings");
+      Load (One, Marked (7001));
+      Load (Two, Marked (7002));
+      declare
+         T1 : constant CSS_Text_Id := Style_Of (One, "k").List_Style_Type.Marker;
+         T2 : constant CSS_Text_Id := Style_Of (Two, "k").List_Style_Type.Marker;
+      begin
+         Assert (Natural (T1) mod 2 ** 20 = Natural (T2) mod 2 ** 20
+                 and then VA.Arena_Of (T1) /= VA.Arena_Of (T2)
+                 and then VA.Arena_Of (T1) = HVT.Open_Arena (One)
+                 and then VA.Arena_Of (T2) = HVT.Open_Arena (Two),
+                 "the same index in two arenas:" & Natural'Image (Natural (T1) mod 2 ** 20));
+         Assert (Text_Of (T1) = "m-7001" and then Text_Of (T2) = "m-7002",
+                 "each reads its own string");
+      end;
+      HV.Clear (One);
+      HV.Clear (Two);
+   end Test_Same_Text_Index;
+
+   --  A document filling its budget with its media queries' calc() is
+   --  refused alone: the global calc() table is untouched, the
+   --  application's calc() still parses, and the queries answer alike on
+   --  every build, so idle builds lay nothing out again.
+   procedure Test_Media_Budget is
+      Filler : constant HV.Html_View_Handle := HV.Create_Handle;
+      Reader : constant HV.Html_View_Handle := HV.Create_Handle;
+      Before : constant All_Counts := Take_All;
+      Layouts, Refused : Natural;
+      L      : Length_Value;
+   begin
+      Section ("a document filling its budget with media queries' calc() is refused alone");
+      Load (Filler, To_String (Query_Calc (400_000, 9_000, Terms => 24)));
+      Assert (HV.Statistics (Filler).Values_Refused > 0
+              and then HV.Statistics (Filler).Value_Bytes <= VA.Max_Arena_Bytes,
+              "the document is refused past its budget:"
+              & HV.Statistics (Filler).Values_Refused'Image
+              & HV.Statistics (Filler).Value_Bytes'Image);
+      Assert (Take_All = Before, "the global stores, the calc() table among them, as they were:"
+              & Differences (Before, Take_All));
+      Layouts := HV.Statistics (Filler).Layouts;
+      Refused := HV.Statistics (Filler).Values_Refused;
+      for K in 1 .. 10 loop
+         Adi.Widget.Build_Items (HV."+" (Filler));
+      end loop;
+      Assert (HV.Statistics (Filler).Layouts = Layouts,
+              "ten idle builds lay nothing out again:" & Layouts'Image
+              & HV.Statistics (Filler).Layouts'Image);
+      Assert (HV.Statistics (Filler).Values_Refused = Refused,
+              "and refuse nothing more:" & Refused'Image
+              & HV.Statistics (Filler).Values_Refused'Image);
+      --  A resize asks the queries again, under the same answers.
+      Show (Filler, 401.0);
+      Assert (HV.Statistics (Filler).Layouts = Layouts + 1,
+              "a resize lays the document out once more, its sheet kept:"
+              & HV.Statistics (Filler).Layouts'Image);
+      Load (Reader, To_String (Query_Calc (500_000, 20)));
+      Assert (HV.Statistics (Reader).Values_Refused = 0
+              and then HV.Statistics (Reader).Value_Bytes > 0,
+              "a second view's media queries are its own, refusing nothing");
+      Assert (Adi.CSS_Calc.Parse ("calc(50% - 3.375px)", L)
+              and then VA.Arena_Of (L) = VA.Global,
+              "the application's calc() still parses, globally");
+      HV.Clear (Filler);
+      HV.Clear (Reader);
+   end Test_Media_Budget;
+
+   --  The media answers a document's sheet was loaded under are asked
+   --  again only for a viewport they were not given for: whatever a query
+   --  reads (width, height, aspect ratio, orientation, resolution) moves
+   --  the viewport, and a new document or sheet answers afresh. Each
+   --  change below must reach the element; idle builds in between change
+   --  nothing.
+   Media_Sheet : Unbounded_String;
+
+   function Media_Resource (H : HV.Html_View_Handle; URI : String) return String is
+      pragma Unreferenced (H);
+   begin
+      return (if URI = "m.css" then To_String (Media_Sheet) else "");
+   end Media_Resource;
+
+   procedure Test_Media_Answers is
+      V : constant HV.Html_View_Handle := HV.Create_Handle;
+
+      procedure Size (W, H : Pixel_Type) is
+      begin
+         Adi.Widget.Set_Geometry (HV."+" (V), (X => 0.0, Y => 0.0, Width => W, Height => H));
+         for K in 1 .. 3 loop
+            Adi.Widget.Build_Items (HV."+" (V));
+         end loop;
+      end Size;
+
+      --  Which of rgb(1,0,0), rgb(2,0,0), rgb(3,0,0) the element is; 0 for
+      --  another colour.
+      function Red return Natural is
+        (if Style_Of (V, "m").Color = RGB (1, 0, 0) then 1
+         elsif Style_Of (V, "m").Color = RGB (2, 0, 0) then 2
+         elsif Style_Of (V, "m").Color = RGB (3, 0, 0) then 3
+         else 0);
+
+      procedure Check (Query : String; Off_W, Off_H, On_W, On_H : Pixel_Type) is
+      begin
+         HV.Set_HTML (V, "<style>#m{color:rgb(1,0,0)}@media " & Query
+                         & "{#m{color:rgb(2,0,0)}}</style><p id=m>m</p>");
+         Size (Off_W, Off_H);
+         Assert (Red = 1, Query & ": does not hold at" & Off_W'Image & Off_H'Image);
+         Size (On_W, On_H);
+         Assert (Red = 2, Query & ": holds at" & On_W'Image & On_H'Image);
+         Size (Off_W, Off_H);
+         Assert (Red = 1, Query & ": and no longer, back");
+      end Check;
+   begin
+      Section ("media answers follow every input a query reads");
+      Check ("(min-width:500px)", 400.0, 300.0, 600.0, 300.0);
+      Check ("(min-width:calc(400px + 1em))", 410.0, 300.0, 430.0, 300.0);
+      Check ("(min-height:500px)", 400.0, 300.0, 400.0, 700.0);
+      Check ("(orientation:portrait)", 700.0, 300.0, 300.0, 700.0);
+      Check ("(min-aspect-ratio:2/1)", 500.0, 400.0, 900.0, 400.0);
+
+      --  Resolution: the content scale.
+      HV.Set_HTML (V, "<style>#m{color:rgb(1,0,0)}@media (min-resolution:2dppx)"
+                      & "{#m{color:rgb(2,0,0)}}</style><p id=m>m</p>");
+      Size (400.0, 300.0);
+      Assert (Red = 1, "resolution: 1dppx");
+      HV.Set_Content_Scale (V, 2.0);
+      Size (400.0, 300.0);
+      Assert (Red = 2, "resolution: 2dppx once the content scale is 2");
+      HV.Set_Content_Scale (V, 1.0);
+      Size (400.0, 300.0);
+      Assert (Red = 1, "resolution: 1dppx again");
+
+      --  The view's own padding narrows its content box.
+      HV.Set_HTML (V, "<style>#m{color:rgb(1,0,0)}@media (min-width:500px)"
+                      & "{#m{color:rgb(2,0,0)}}</style><p id=m>m</p>");
+      Size (600.0, 300.0);
+      Assert (Red = 2, "padding: none, the query holds");
+      Adi.Widget.Set_Part_Style
+        (HV."+" (V), Adi.Widget.Main_Part,
+         From (Style_Rules'(Padding => Set (CSS_Box (Px (0), Px (100))), others => <>)).Build);
+      Size (600.0, 300.0);
+      Assert (Red = 1, "padding: the view's own padding leaves 400px, the query fails");
+      Adi.Widget.Set_Part_Style (HV."+" (V), Adi.Widget.Main_Part, Empty_Widget_Style);
+      Size (600.0, 300.0);
+      Assert (Red = 2, "padding: gone, the query holds again");
+
+      --  A new document at the same viewport.
+      HV.Set_HTML (V, "<style>#m{color:rgb(1,0,0)}@media (max-width:500px)"
+                      & "{#m{color:rgb(2,0,0)}}</style><p id=m>m</p>");
+      Size (600.0, 300.0);
+      Assert (Red = 1, "a new document at the same viewport answers its own queries");
+
+      --  The default sheet replaced.
+      HV.Set_HTML (V, "<p id=m>m</p>");
+      HV.Set_Default_Stylesheet_String (V, "@media (min-width:100px){#m{color:rgb(3,0,0)}}");
+      Size (600.0, 300.0);
+      Assert (Red = 3, "a default sheet's query holds");
+      HV.Set_Default_Stylesheet_String (V, "@media (min-width:5000px){#m{color:rgb(3,0,0)}}");
+      Size (600.0, 300.0);
+      Assert (Red = 0, "and a replaced one answers afresh");
+      HV.Set_Default_Stylesheet_String (V, "");
+
+      --  A sheet through the resource callback.
+      Media_Sheet := To_Unbounded_String ("#m{color:rgb(1,0,0)}@media (min-width:500px)"
+                                          & "{#m{color:rgb(2,0,0)}}");
+      HV.Set_On_Load_Resource (V, Media_Resource'Unrestricted_Access);
+      HV.Set_HTML (V, "<link rel=stylesheet href=m.css><p id=m>m</p>");
+      Size (400.0, 300.0);
+      Assert (Red = 1, "a fetched sheet's query fails at 400px");
+      Size (600.0, 300.0);
+      Assert (Red = 2, "and holds at 600px");
+      HV.Set_On_Load_Resource (V, null);
+      HV.Clear (V);
+   end Test_Media_Answers;
+
+   --  A document at its budget from text alone, and from colours alone,
+   --  is refused alone: a second view and the application go on.
+   procedure Test_Budget_Of_Kind (Text : Boolean) is
+      Filler : constant HV.Html_View_Handle := HV.Create_Handle;
+      Reader : constant HV.Html_View_Handle := HV.Create_Handle;
+      Sheet  : Unbounded_String := To_Unbounded_String ("<style>#t{color:rgba(5,6,7,.5);list-style-type:'first'}");
+      Pad    : constant String (1 .. 1_000) := [others => 'x'];
+      --  Past the 16 MiB budget: a text charged twice its length and 150
+      --  bytes, a colour its size and 150 bytes, three to a rule.
+      Count  : constant Natural := (if Text then 9_000 else 40_000);
+
+      function Colour (K : Natural) return String is
+        ("rgba(" & Img (K mod 256) & "," & Img (K / 256 mod 256) & "," & Img (K / 65_536) & ",.5)");
+      Before : All_Counts;
+   begin
+      Section ("a document at its budget from " & (if Text then "text" else "colours")
+               & " alone is refused alone");
+      for K in 1 .. Count loop
+         if Text then
+            Append (Sheet, ".t" & Img (K) & "{list-style-type:'" & Pad & Img (K) & "'}");
+         else
+            Append (Sheet, ".c" & Img (K) & "{color:" & Colour (3 * K) & ";background-color:"
+                    & Colour (3 * K + 1) & ";outline-color:" & Colour (3 * K + 2) & "}");
+         end if;
+      end loop;
+      --  Past the budget: a rule naming a value of the kind not held,
+      --  after one that names held ones. A text longer than any refused,
+      --  so that no gap the budget left fits it.
+      Append (Sheet, (if Text then "#t{list-style-type:'" & Pad & "past the budget'}"
+                      else "#t{color:rgba(250,251,252,.25)}")
+              & "</style><p id=t>t</p>");
+      Before := Take_All;
+      Load (Filler, To_String (Sheet));
+      declare
+         S : constant Resolved_Style := Style_Of (Filler, "t");
+      begin
+         Assert (HV.Statistics (Filler).Values_Refused > 0
+                 and then HV.Statistics (Filler).Value_Bytes <= VA.Max_Arena_Bytes,
+                 "the document is refused past its budget:"
+                 & HV.Statistics (Filler).Values_Refused'Image
+                 & HV.Statistics (Filler).Value_Bytes'Image);
+         Assert (S.Color = RGBA (5, 6, 7, 0.5) and then Text_Of (S.List_Style_Type.Marker) = "first",
+                 "a declaration naming a refused value is dropped: the rule before it stands");
+      end;
+      Assert (Take_All = Before, "the global stores take none of it:" & Differences (Before, Take_All));
+      Load (Reader, Marked (9_999));
+      declare
+         S : constant Resolved_Style := Style_Of (Reader, "k");
+      begin
+         Assert (S.Color = RGBA (9_999 mod 256, 1, 2, 0.5) and then Text_Of (S.List_Style_Type.Marker) = "m-9999"
+                 and then HV.Statistics (Reader).Values_Refused = 0,
+                 "a second view keeps interning, refusing nothing");
+      end;
+      declare
+         T : constant CSS_Text_Id := Intern_Text ("the application's " & (if Text then "t" else "c"));
+         R : constant Value_Ref := Intern (RGBA (201, 202, 203, 0.5));
+      begin
+         Assert (T /= No_CSS_Text and then VA.Arena_Of (T) = VA.Global
+                 and then VA.Arena_Of (R) = VA.Global and then Color_Of (R) = RGBA (201, 202, 203, 0.5),
+                 "and the application, in the global stores");
+      end;
+      HV.Clear (Filler);
+      HV.Clear (Reader);
+   end Test_Budget_Of_Kind;
 
    ---------------------------------------------------------------------
    --  Resolved styles in the document's region
@@ -844,6 +1409,38 @@ procedure Document_Values_Test is
       return "p{color:red}";
    end On_Resource;
 
+   --  An asset callback restyling the view while its document is laid
+   --  out: a layout run again for bidi then resolves the view's text part
+   --  afresh, outside the document's scope.
+   Restyled_View : HV.Html_View_Handle;
+   Restyles      : Natural := 0;
+
+   function Restyle (H : HV.Html_View_Handle; URI : String) return HV.Asset_Result is
+      pragma Unreferenced (H, URI);
+   begin
+      Restyles := Restyles + 1;
+      if Restyles = 1 then
+         Adi.Widget.Set_Part_Style
+           (HV."+" (Restyled_View), Adi.Widget.Text_Part,
+            From (Style_Rules'(Color => Set (RGB (61, 62, 63)), others => <>)).Build);
+      end if;
+      return (State => HV.Pending);
+   end Restyle;
+
+   procedure Test_Restyled_In_Callback is
+      V : constant HV.Html_View_Handle := HV.Create_Handle;
+   begin
+      Section ("the view restyled by a callback during its layout resolves outside the scope");
+      Restyled_View := V;
+      HV.Set_On_Load_Asset_Result (V, Restyle'Unrestricted_Access);
+      Load (V, "<img src=a.png><p style=""direction:rtl"">abc</p>");
+      Assert (Restyles > 0, "the callback ran:" & Restyles'Image);
+      Assert (HV."=" (HV.Last_Failure (V).Stage, HV.No_Failure), "the document did not fail");
+      Assert (RS.Ref (Adi.Widget.Get_Resolved_Part_Handle (HV."+" (V), Adi.Widget.Text_Part)).Color
+                = RGB (61, 62, 63), "the view's text part reads its new style");
+      HV.Clear (V);
+   end Test_Restyled_In_Callback;
+
    procedure Test_Callbacks is
       V : constant HV.Html_View_Handle := HV.Create_Handle;
    begin
@@ -865,18 +1462,27 @@ begin
    Start_Suite ("Document Values Test");
    Test_Tag_Defaults;
    Test_Own_Styles;
+   Test_Every_Store;
    Test_Navigations;
    Test_Release;
    Test_Same_Index;
+   Test_Same_Text_Index;
    Test_Stale;
    Test_Reuse;
+   Test_Kept_Values;
+   Test_Many_Navigations;
    Test_Callbacks;
+   Test_Restyled_In_Callback;
    Test_No_Frame_Loop;
    Test_Destroyed_View;
    Test_Two_Regions;
    Test_Numbers_Taken;
    Test_Scope_Checks;
    Test_Budget;
+   Test_Media_Budget;
+   Test_Media_Answers;
+   Test_Budget_Of_Kind (Text => True);
+   Test_Budget_Of_Kind (Text => False);
    Test_Refusal_Work;
    Finish;
 end Document_Values_Test;

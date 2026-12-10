@@ -55,6 +55,9 @@ package Adi.CSS_Styles is
    --  in the body. See docs/css_styling.md.
    Max_CSS_Text_Length : constant := 4096;
 
+   --  Equal ids are equal texts within one store; ids from two stores
+   --  (a document's and the application's) are compared by value
+   --  (Text_Of).
    type CSS_Text_Id is new Natural;
 
    --  The empty string, and the answer for text past the limit.
@@ -1520,8 +1523,9 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    Default_Grid_Track_List : constant Grid_Track_List := (others => <>);
 
    --  A track list as a handle into the store Intern (Grid_Track_List)
-   --  fills, on the terms of Grid_Lines_Id: equal lists share one
-   --  handle. No_Grid_Tracks is Default_Grid_Track_List.
+   --  fills, on the terms of Grid_Lines_Id (compared across stores by
+   --  Tracks_Of): equal lists share one handle. No_Grid_Tracks is
+   --  Default_Grid_Track_List.
    type Grid_Tracks_Id is new Natural;
 
    No_Grid_Tracks : constant Grid_Tracks_Id := 0;
@@ -2058,8 +2062,10 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  Four bytes standing for one property's value. A value narrow
    --  enough sits in the reference itself and reaches no store; a wider
    --  one is an index into the store for its own type, so equal values
-   --  across a program share one entry. Intern is overloaded per value
-   --  type, so the argument picks the store.
+   --  in one store share one entry, and references from two stores (a
+   --  document's and the application's) are compared by value, through
+   --  their readers. Intern is overloaded per value type, so the argument
+   --  picks the store.
    --
    --  A reference carries no record of which type made it: the property
    --  a chain step names is what says which reader to hand it to, which
@@ -3077,6 +3083,10 @@ private
    --  gradients and dash lists; not calc() nodes, which Adi.CSS_Calc
    --  keeps and the budget charges. Instrumentation a test reads.
    function Arena_Value_Count (A : Value_Arena) return Natural;
+
+   --  A's text store (the global one for Global_Values): its texts, its
+   --  index's entries and its characters. Instrumentation a test reads.
+   procedure Text_Figures (A : Value_Arena; Count, Keys, Chars : out Natural);
 
    Empty_Rules : constant Rules_Handle := 0;
 

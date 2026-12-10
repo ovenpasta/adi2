@@ -51,6 +51,9 @@ package Adi.CSS_Styles.Testing is
    --  and dash lists. Not calc() nodes, which Value_Bytes charges.
    function Value_Count (A : Arena) return Natural;
    function Value_Bytes (A : Arena) return Natural;
+   --  A's text store, Global's the global one: texts, index entries and
+   --  characters.
+   procedure Text_Figures (A : Arena; Count, Keys, Chars : out Natural);
    function Refused (A : Arena) return Natural;
 
    function Arena_Of (R : Value_Ref) return Arena;
@@ -71,10 +74,6 @@ package Adi.CSS_Styles.Testing is
    function Target return Arena;
    procedure Enter (A : Arena; Saved : out Arena);
    procedure Leave (Saved : Arena);
-
-   --  Adi.Value_Arenas.Uncapped_Local: True takes every kind into a
-   --  scope's arena, to reach each store's local path.
-   procedure Set_Uncapped_Local (On : Boolean);
 
    --  Adi.Value_Arenas.Writers.
    procedure Load_Rules

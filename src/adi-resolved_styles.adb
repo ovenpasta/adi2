@@ -26,14 +26,6 @@ package body Adi.Resolved_Styles is
    package Block_Vectors is new Ada.Containers.Vectors
      (Positive, Style_Block_Access);
 
-   Blocks : Block_Vectors.Vector;
-
-   --  Entries the store holds, which Scratch_Pool.Held does not name:
-   --  see the rule against a use clause on the instantiation.
-   Held : Natural := 0;
-
-   Gen : Natural := 1;
-
    --  Where a scratch handle starts. The store cannot reach it.
    Scratch_Base : constant := 16#0100_0000#;
 
@@ -54,13 +46,25 @@ package body Adi.Resolved_Styles is
       Equivalent_Keys => Ada.Containers."=",
       "="             => Index_Vectors."=");
 
-   Index : Index_Maps.Map;
-
    --  The layout projection of each entry, as an index into this same
    --  store. Zero while the entry is being filled in.
    package Layout_Vectors is new Ada.Containers.Vectors (Positive, Natural);
 
-   Layout_Index : Layout_Vectors.Vector;
+   --  A set of entries, hash-consed, each with its layout projection in
+   --  the same set.
+   type Style_Set is limited record
+      Blocks       : Block_Vectors.Vector;
+      --  Entries the set holds, which Scratch_Pool.Held does not name:
+      --  see the rule against a use clause on the instantiation.
+      Held         : Natural := 0;
+      --  What a handle into the set carries in Resolved_Handle.Gen.
+      Gen          : Natural := 1;
+      Index        : Index_Maps.Map;
+      Layout_Index : Layout_Vectors.Vector;
+   end record;
+
+   --  The store: a package-level set, its components static data.
+   Global : Style_Set;
 
    Default_Style : aliased constant Resolved_Style := (others => <>);
 
@@ -192,11 +196,11 @@ package body Adi.Resolved_Styles is
    function Slot_Of (I : Positive) return Positive is
      (1 + (I - 1) mod Block_Size);
 
-   function Cell (I : Positive) return not null access Resolved_Style is
-     (Blocks.Element (Block_Of (I)) (Slot_Of (I))'Access);
+   function Cell (Set : Style_Set; I : Positive) return not null access Resolved_Style is
+     (Set.Blocks.Element (Block_Of (I)) (Slot_Of (I))'Access);
 
-   function Const_Cell (I : Positive) return not null Const_Style_Access is
-     (Blocks.Element (Block_Of (I)) (Slot_Of (I))'Access);
+   function Const_Cell (Set : Style_Set; I : Positive) return not null Const_Style_Access is
+     (Set.Blocks.Element (Block_Of (I)) (Slot_Of (I))'Access);
 
    --  A scratch handle splits into the slot it names and which of the
    --  slot's two cells. The pool answers a slot released since, or
@@ -225,8 +229,8 @@ package body Adi.Resolved_Styles is
             return Cells (Which_Cell (H))'Access;
          end;
 
-      elsif H.Gen = Gen and then H.Index <= Held then
-         return Const_Cell (H.Index);
+      elsif H.Gen = Global.Gen and then H.Index <= Global.Held then
+         return Const_Cell (Global, H.Index);
 
       else
          return Default_Style'Access;
@@ -242,7 +246,7 @@ package body Adi.Resolved_Styles is
       elsif H.Index > Scratch_Base then
          return Live (Scratch_Of (H));
       else
-         return H.Gen = Gen and then H.Index <= Held;
+         return H.Gen = Global.Gen and then H.Index <= Global.Held;
       end if;
    end Is_Held;
 
@@ -261,20 +265,20 @@ package body Adi.Resolved_Styles is
       end return;
    end Layout_Projection;
 
-   procedure Evict is
+   procedure Evict (Set : in out Style_Set) is
    begin
-      Held := 0;
-      Index.Clear;
-      Layout_Index.Clear;
-      Gen := Gen + 1;
+      Set.Held := 0;
+      Set.Index.Clear;
+      Set.Layout_Index.Clear;
+      Set.Gen := Set.Gen + 1;
    end Evict;
 
-   function Probe (Key : Hash_Type; S : Resolved_Style) return Natural is
-      Bucket : constant Index_Maps.Cursor := Index.Find (Key);
+   function Probe (Set : Style_Set; Key : Hash_Type; S : Resolved_Style) return Natural is
+      Bucket : constant Index_Maps.Cursor := Set.Index.Find (Key);
    begin
       if Index_Maps.Has_Element (Bucket) then
          for I of Index_Maps.Element (Bucket) loop
-            if Const_Cell (I).all = S then
+            if Const_Cell (Set, I).all = S then
                return I;
             end if;
          end loop;
@@ -282,63 +286,71 @@ package body Adi.Resolved_Styles is
       return 0;
    end Probe;
 
-   procedure Record_Index (Key : Hash_Type; I : Positive) is
-      Bucket : constant Index_Maps.Cursor := Index.Find (Key);
+   procedure Record_Index (Set : in out Style_Set; Key : Hash_Type; I : Positive) is
+      Bucket : constant Index_Maps.Cursor := Set.Index.Find (Key);
    begin
       if Index_Maps.Has_Element (Bucket) then
-         Index.Reference (Bucket).Append (I);
+         Set.Index.Reference (Bucket).Append (I);
       else
          declare
             Fresh : Index_Vectors.Vector;
          begin
             Fresh.Append (I);
-            Index.Insert (Key, Fresh);
+            Set.Index.Insert (Key, Fresh);
          end;
       end if;
    end Record_Index;
 
-   --  Interning never clears. Collect is the one place a slot changes
-   --  hands, so a handle stays good from the call that minted it until
-   --  the next Collect, and the entry and the layout projection behind
-   --  it can both be appended without a clear landing between them.
-   function Intern (S : Resolved_Style) return Resolved_Handle is
+   --  The index of the entry of Set equal to S, added when new; zero for
+   --  the default style. Interning never clears. Collect is the one
+   --  place a slot changes hands, so a handle stays good from the call
+   --  that minted it until the next Collect, and the entry and the
+   --  layout projection behind it can both be appended without a clear
+   --  landing between them.
+   function Intern_In (Set : in out Style_Set; S : Resolved_Style) return Natural is
    begin
       if S = Default_Style then
-         return Default_Handle;
+         return 0;
       end if;
 
       declare
          Key : constant Hash_Type := Hash (S);
-         Hit : constant Natural := Probe (Key, S);
+         Hit : constant Natural := Probe (Set, Key, S);
       begin
          if Hit /= 0 then
-            return (Index => Hit, Gen => Gen);
+            return Hit;
          end if;
 
-         Held := Held + 1;
-         while Blocks.Length * Block_Size < Count_Type (Held) loop
-            Blocks.Append (new Style_Block);
+         Set.Held := Set.Held + 1;
+         while Set.Blocks.Length * Block_Size < Count_Type (Set.Held) loop
+            Set.Blocks.Append (new Style_Block);
          end loop;
 
          declare
-            Mine : constant Positive := Held;
+            Mine : constant Positive := Set.Held;
          begin
-            Cell (Mine).all := S;
-            Layout_Index.Append (0);
-            Record_Index (Key, Mine);
+            Cell (Set, Mine).all := S;
+            Set.Layout_Index.Append (0);
+            Record_Index (Set, Key, Mine);
 
-            Layout_Index.Replace_Element
-              (Mine, Intern (Layout_Projection (S)).Index);
+            Set.Layout_Index.Replace_Element
+              (Mine, Intern_In (Set, Layout_Projection (S)));
 
-            return (Index => Mine, Gen => Gen);
+            return Mine;
          end;
       end;
+   end Intern_In;
+
+   function Intern (S : Resolved_Style) return Resolved_Handle is
+      I : constant Natural := Intern_In (Global, S);
+   begin
+      return (if I = 0 then Default_Handle else (Index => I, Gen => Global.Gen));
    end Intern;
 
    procedure Collect is
    begin
-      if Held >= Cap_Entries then
-         Evict;
+      if Global.Held >= Cap_Entries then
+         Evict (Global);
       end if;
    end Collect;
 
@@ -346,16 +358,16 @@ package body Adi.Resolved_Styles is
    begin
       if H.Index = 0
         or else H.Index > Scratch_Base
-        or else H.Gen /= Gen
-        or else H.Index > Held
+        or else H.Gen /= Global.Gen
+        or else H.Index > Global.Held
       then
          return Default_Handle;
       end if;
       declare
-         Projection : constant Natural := Layout_Index.Element (H.Index);
+         Projection : constant Natural := Global.Layout_Index.Element (H.Index);
       begin
          return (Index => Projection,
-                 Gen   => (if Projection = 0 then 0 else Gen));
+                 Gen   => (if Projection = 0 then 0 else Global.Gen));
       end;
    end Layout_Of;
 
@@ -363,13 +375,13 @@ package body Adi.Resolved_Styles is
    --  Lifetime
    ---------------------------------------------------------------------------
 
-   function Generation return Natural is (Gen);
-   function Entry_Count return Natural is (Held);
+   function Generation return Natural is (Global.Gen);
+   function Entry_Count return Natural is (Global.Held);
 
    function Entry_Cap return Natural is (Cap_Entries);
 
    function Entry_Bytes return Natural is
-     (Natural (Blocks.Length)
+     (Natural (Global.Blocks.Length)
       * (Style_Block'Max_Size_In_Storage_Elements));
 
    ---------------------------------------------------------------------------

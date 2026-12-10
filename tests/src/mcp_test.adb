@@ -816,6 +816,18 @@ procedure MCP_Test is
                     "style_stores.dash_arrays agrees with itself");
          end;
 
+         --  What the documents' regions hold: no view holds a document
+         --  here.
+         declare
+            Count : constant Integer := Integer (JSON_Integer'
+              (Stores.Get ("resolved_documents").Get ("count").Value));
+            Bytes : constant Integer := Integer (JSON_Integer'
+              (Stores.Get ("resolved_documents").Get ("bytes").Value));
+         begin
+            Assert ((Count = 0) = (Bytes = 0),
+                    "style_stores.resolved_documents agrees with itself");
+         end;
+
          Assert (Integer (JSON_Integer'
                    (Stores.Get ("resolved_cap").Value)) > 0,
                  "with the cap the resolved store clears at");
@@ -1492,13 +1504,15 @@ procedure MCP_Test is
             Assert (Ada.Strings.Fixed.Index (R, """values_refused"":0") > 0
                     and then Ada.Strings.Fixed.Index (R, """value_bytes"":") > 0,
                     "and the document's own style values: " & R);
+            Assert (Int_Of (R, "resolved_entries") >= 0 and then Int_Of (R, "resolved_bytes") >= 0,
+                    "and its resolved styles: " & R);
          end;
          Assert (Error_Of (Ask ("hs2", """command"": ""html_stats"", ""id"":"
                                 & Natural (Get_Id (+One))'Image)) = "widget is not an HTML view",
                  "another widget is refused");
 
-         --  An item kept from a document navigated away from names its
-         --  values, which read as none; the view answers for itself.
+         --  An item kept from a document navigated away from reads the
+         --  default style; the view answers for itself.
          Set_Part_Style
            (Adi.Widget.Html_View."+" (V), Main_Part,
             From (Item_Rules).Build);
@@ -1529,10 +1543,10 @@ procedure MCP_Test is
                     "set_html navigates away");
             Adi.Window.Render (W);
             Assert (Found
-                    and then Gradient_Of
-                      (Adi.Resolved_Styles.Ref (Kept.Style_Override).Background_Image.Gradient)
-                      = null,
-                    "the kept item's gradient reads as none");
+                    and then not Adi.Resolved_Styles.Is_Held (Kept.Style_Override)
+                    and then Adi.Resolved_Styles.Ref (Kept.Style_Override).Background_Image.Kind
+                               = No_Image,
+                    "the kept item's style reads as the default style");
             declare
                R : constant String :=
                  Ask ("cv1", """command"": ""css_values"", ""id"":" & Id'Image);

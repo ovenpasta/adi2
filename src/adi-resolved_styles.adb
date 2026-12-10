@@ -8,6 +8,7 @@ with Ada.Containers.Vectors;
 with Ada.Unchecked_Deallocation;
 with Adi.Build_Profile;
 with Adi.Slot_Pool.Refs;
+with Adi.Value_Arenas.Styles;
 
 package body Adi.Resolved_Styles is
 
@@ -15,6 +16,7 @@ package body Adi.Resolved_Styles is
 
    package Arenas renames Adi.Value_Arenas;
    use type Arenas.Value_Arena;
+   use type Adi.Value_Arenas.Styles.Style_Arena_Function;
    subtype Arena_Number is Arenas.Arena_Number;
 
    ---------------------------------------------------------------------------
@@ -556,11 +558,26 @@ package body Adi.Resolved_Styles is
       end;
    end Intern_In;
 
-   function Intern (S : Resolved_Style) return Resolved_Handle is
-      I : constant Natural := Intern_In (Global, S);
+   --  S interned into the store, which outlives every arena: in a
+   --  development build, a style naming an arena's value is refused
+   --  there (Program_Error), as Adi.CSS_Styles refuses a rule set naming
+   --  one. Such a style is a document's, interned outside its document's
+   --  write scope.
+   function Intern_Global (S : Resolved_Style) return Resolved_Handle is
    begin
-      return (if I = 0 then Default_Handle else (Index => I, Gen => Global.Gen));
-   end Intern;
+      if Adi.Build_Profile.Is_Development
+        and then Adi.Value_Arenas.Styles.Style_Arena /= null
+        and then Adi.Value_Arenas.Styles.Style_Arena (S) /= Arenas.Global_Values
+      then
+         raise Program_Error with
+           "Adi.Resolved_Styles: the store takes a style naming an arena's value";
+      end if;
+      declare
+         I : constant Natural := Intern_In (Global, S);
+      begin
+         return (if I = 0 then Default_Handle else (Index => I, Gen => Global.Gen));
+      end;
+   end Intern_Global;
 
    --  Arena A's region, made the first time; null for an arena not open.
    function Region_For (A : Arena_Number) return Style_Set_Access is
@@ -580,7 +597,7 @@ package body Adi.Resolved_Styles is
      (Arena : Adi.Value_Arenas.Value_Arena; S : Resolved_Style) return Resolved_Handle is
    begin
       if Arena not in Arena_Number then
-         return Intern (S);
+         return Intern_Global (S);
       end if;
       declare
          Set : constant Style_Set_Access := Region_For (Arena);
@@ -593,6 +610,11 @@ package body Adi.Resolved_Styles is
          return (if I = Refused then Default_Handle else Handle_Of (Set.all, I));
       end;
    end Intern_In;
+
+   --  Where the value write scope says: the region of the arena it
+   --  names, else the store.
+   function Intern (S : Resolved_Style) return Resolved_Handle is
+     (Intern_In (Arenas.Target, S));
 
    --  Arena A's region freed as A is released (Arenas' release hook). Its
    --  number is free already, and the region's serial goes with it, so

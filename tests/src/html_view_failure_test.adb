@@ -10,6 +10,8 @@ with Adi.CSS_Styles;      use Adi.CSS_Styles;
 with Adi.CSS_Styles.Testing;
 with Adi.Font;
 with Adi.Render;
+with Adi.Resolved_Styles;
+with Adi.Resolved_Styles.Testing;
 with Adi.SDL;             use Adi.SDL;
 with Adi.SDL.PixelFormat; use Adi.SDL.PixelFormat;
 with Adi.SDL.Render;      use Adi.SDL.Render;
@@ -236,17 +238,24 @@ procedure Html_View_Failure_Test is
       Assert (Reports = 1, "which reports nothing");
    end Test_Contained;
 
-   --  A document dropped by a fault goes with its value arena: the
-   --  arena's number is free, and what named a value in it reads as
-   --  none.
+   --  A document dropped by a fault goes with its value arena and the
+   --  region of its resolved styles: the arena's number is free, and
+   --  what named a value in it reads as none, a style the default one.
    procedure Test_Arena_Dropped is
       package VA renames Adi.CSS_Styles.Testing;
+      package RS renames Adi.Resolved_Styles;
+      package RT renames Adi.Resolved_Styles.Testing;
       use type VA.Arena;
-      V     : constant HV.Html_View_Handle := New_View;
-      Live  : constant Natural := VA.Live_Arenas;
-      A     : VA.Arena;
-      Saved : VA.Arena;
-      R     : Paint_Id;
+      V       : constant HV.Html_View_Handle := New_View;
+      Live    : constant Natural := VA.Live_Arenas;
+      Regions : constant Natural := RT.All_Region_Entries;
+      Held    : constant Natural := RS.Entry_Count;
+      Allocated : constant Natural := RT.Allocated_Regions;
+      Allocated_Bytes : constant Natural := RT.Allocated_Region_Bytes;
+      A       : VA.Arena;
+      Saved   : VA.Arena;
+      R       : Paint_Id;
+      Styled  : RS.Resolved_Handle;
    begin
       Section ("a fault drops the document's value arena");
       HV.Set_HTML (V, "<p>held</p>");
@@ -256,17 +265,62 @@ procedure Html_View_Failure_Test is
               "the document opens an arena when asked");
       VA.Enter (A, Saved);
       R := Intern_Paint ((Kind => Paint_Color, Color => RGBA (1, 2, 3, 0.5)));
+      Styled := RS.Intern ((Resolved_Style'(others => <>) with delta Color => RGB (3, 4, 5)));
       VA.Leave (Saved);
       Assert (VA.Arena_Of (R) = A and then Paint_Of (R).Color = RGBA (1, 2, 3, 0.5),
               "a value goes into it");
+      Assert (RT.Region_Entries (A) > 0 and then RS.Is_Held (Styled)
+              and then RS.Ref (Styled).Color = RGB (3, 4, 5) and then RS.Entry_Count = Held,
+              "and a style into its region");
       HVT.Set_Test_Fault (V, HV.Laying_Out);
-      HV.Set_HTML (V, Nested_Fault);
+      HV.Set_HTML
+        (V, "<p style='color:rgb(6,7,8);background-color:rgb(8,7,6)'>first</p>" & Nested_Fault);
       Adi.Widget.Build_Items (HV."+" (V));
       Assert (HV.Last_Failure (V).Stage = HV.Laying_Out, "the document fails");
       Assert (not VA.Is_Open (A) and then VA.Live_Arenas = Live,
               "its arena is released, the number free");
       Assert (Paint_Of (R).Kind = Paint_None, "a stale reference reads as none");
+      Assert (not RS.Is_Held (Styled) and then RS.Ref (Styled).Color = Default_Color,
+              "a stale style reads the default style");
+      Assert (RT.All_Region_Entries = Regions and then RS.Entry_Count = Held,
+              "the failed document's styles went with it, the store untouched");
+      Assert (RT.Allocated_Regions = Allocated
+              and then RT.Allocated_Region_Bytes = Allocated_Bytes,
+              "its region and the one before it are freed");
       Assert (Reusable (V), "the view lays out the next document");
+      HV.Set_HTML (V, "<p style='color:rgb(10,11,12)'>next</p>");
+      Adi.Widget.Build_Items (HV."+" (V));
+      declare
+         Found : Boolean := False;
+      begin
+         for K in 1 .. Adi.Widget.Item_Count (HV."+" (V)) loop
+            declare
+               It : constant Adi.Widget.Item := Adi.Widget.Get_Item (HV."+" (V), K);
+            begin
+               if It.Has_Style_Override and then RS.Is_Held (It.Style_Override)
+                 and then RS.Ref (It.Style_Override).Color = RGB (10, 11, 12)
+                 and then RT.Index_Of (It.Style_Override) >= 2 ** 30
+               then
+                  Found := True;
+               end if;
+            end;
+         end loop;
+         Assert (Found and then HV.Statistics (V).Resolved_Entries > 0
+                 and then RS.Entry_Count = Held,
+                 "and the next document's styles go to its own region");
+      end;
+      declare
+         W : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
+      begin
+         Adi.Widget.Set_Part_Style
+           (Adi.Widget.Box."+" (W), Adi.Widget.Main_Part,
+            From (Style_Rules'(Color => Set (RGB (13, 14, 15)), others => <>)).Build);
+         Assert (RS.Ref (Adi.Widget.Get_Resolved_Part_Handle
+                           (Adi.Widget.Box."+" (W), Adi.Widget.Main_Part)).Color
+                   = RGB (13, 14, 15)
+                 and then RS.Entry_Count > Held,
+                 "while a widget's style goes to the store");
+      end;
 
       --  Closing the view releases its document's arena.
       declare
@@ -274,15 +328,22 @@ procedure Html_View_Failure_Test is
          W       : Adi.Widget.Widget_Handle;
          --  The first view's next document holds one.
          Live    : constant Natural := VA.Live_Arenas;
+         Before  : constant Natural := RT.Allocated_Regions;
+         Before_Bytes : constant Natural := RT.Allocated_Region_Bytes;
       begin
-         HV.Set_HTML (Closing, "<p>closing</p>");
+         HV.Set_HTML (Closing, "<p style='color:rgb(1,2,3)'>closing</p>");
+         Adi.Widget.Build_Items (HV."+" (Closing));
          A := HVT.Document_Arena (Closing);
          Assert (VA.Is_Open (A), "a second view's document opens an arena");
+         Assert (RT.Allocated_Regions = Before + 1, "and a region for its styles");
          W := HV."+" (Closing);
          Adi.Widget.Destroy (W);
          Closing := HV.Null_Html_View_Handle;
          Assert (not VA.Is_Open (A) and then VA.Live_Arenas = Live,
                  "destroying the view releases it");
+         Assert (RT.Allocated_Regions = Before
+                 and then RT.Allocated_Region_Bytes = Before_Bytes,
+                 "and frees its document's region");
       end;
    end Test_Arena_Dropped;
 

@@ -973,6 +973,16 @@ package Adi.Widget is
 
 private
 
+   ---------------------------------------------------------------------------
+   --  Limits. Listed in docs/limits.md.
+   ---------------------------------------------------------------------------
+
+   --  Entries the global resolved-style memo holds: a part's resolution
+   --  keyed by its styles, states, properties, inherited direction and
+   --  font generation. Past it the memo is emptied and fills again from
+   --  the next resolution.
+   Max_Global_Resolved_Entries : constant := 32_768;
+
    --  For a widget that steps once per wheel notch: adds Delta_Y to
    --  Accum and answers +1 or -1 when a whole notch has gathered, else 0.
    --  A touchpad reports a notch in fractions; a turn back drops what

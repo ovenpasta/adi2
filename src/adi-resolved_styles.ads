@@ -7,10 +7,12 @@ with Adi.CSS_Styles; use Adi.CSS_Styles;
 private with Adi.Slot_Pool;
 private with Adi.Value_Arenas;
 
---  One store for the resolved styles the runtime holds. Interning is
---  canonical, so equal values share a handle and a handle comparison is
---  a value comparison. A widget, an item and a transition each name a
---  value by handle rather than carrying one.
+--  The resolved styles the runtime holds: one store for the
+--  application's and its widgets', and a region of its own for each
+--  document an HTML view holds, freed with the document. Interning is
+--  canonical within each, so equal values share a handle there and a
+--  handle comparison is a value comparison. A widget, an item and a
+--  transition each name a value by handle rather than carrying one.
 package Adi.Resolved_Styles is
 
    type Resolved_Handle is private;
@@ -18,26 +20,37 @@ package Adi.Resolved_Styles is
    --  What a style with nothing set resolves to. Every holder starts here.
    Default_Handle : constant Resolved_Handle;
 
+   --  Into the store; while an HTML view reads or lays out a document,
+   --  into that document's region, which its budget bounds: a style the
+   --  budget refuses takes the default handle. An application, outside
+   --  any view's work (its callbacks included), interns into the store.
+   --  A style read from a document's item names that document's values
+   --  and is not for the application to intern: a development build
+   --  raises Program_Error.
    function Intern (S : Resolved_Style) return Resolved_Handle;
 
    --  The stored value. A handle the store no longer holds -- one taken
-   --  before an eviction, or one into a released scratch slot -- reads as
-   --  the default style, which Is_Held distinguishes.
+   --  before an eviction, one into a released scratch slot, or one into
+   --  the region of a document dropped since -- reads as the default
+   --  style, which Is_Held distinguishes.
    function Value (H : Resolved_Handle) return Resolved_Style;
 
    type Const_Style_Access is access constant Resolved_Style;
 
    --  The stored value in place, for a reader that would otherwise copy
-   --  the whole record to reach one component. The address stays good
-   --  for the life of the process; the value under it stands until the
-   --  event that hands its cell on, and which event that is follows the
-   --  handle. A store handle stands until the next Collect. A handle
-   --  into a scratch slot stands until that slot is released or handed
-   --  out again, which Collect never does and Acquire_Scratch and
-   --  Release_Scratch both do -- reached from Adi.Animation's Start,
-   --  Cancel and Advance, and from Destroy_Subtree. Never hold the
-   --  result past the statement that dereferences it, and never across
-   --  a call that may reach any of them.
+   --  the whole record to reach one component. Which event ends it
+   --  follows the handle. A store handle: the address stays good for the
+   --  life of the process, and the value under it stands until the next
+   --  Collect. A handle into a scratch slot: the address stays good for
+   --  the life of the process, and the value stands until that slot is
+   --  released or handed out again, which Collect never does and
+   --  Acquire_Scratch and Release_Scratch both do -- reached from
+   --  Adi.Animation's Start, Cancel and Advance, and from
+   --  Destroy_Subtree. A handle into a document's region: the address
+   --  and the value stand until the document is dropped (Set_HTML,
+   --  Clear, a failure, the view's end); a Collect leaves them. Never
+   --  hold the result past the statement that dereferences it, and never
+   --  across a call that may reach any of these.
    function Ref (H : Resolved_Handle) return not null Const_Style_Access;
 
    function Is_Held (H : Resolved_Handle) return Boolean;
@@ -63,11 +76,12 @@ package Adi.Resolved_Styles is
    ---------------------------------------------------------------------------
 
    --  Clears the store when it has passed its cap, and raises
-   --  Generation. This is the one place a handle stops naming its value,
-   --  so a caller that drives it once per frame -- Adi.Widget.Update
-   --  does -- gives every handle minted in a frame the whole of that
-   --  frame. Interning never clears on its own: a clear taken inside it
-   --  would strand the handles the frame had already handed out.
+   --  Generation; documents' regions are left as they are. This is the
+   --  one place a store handle stops naming its value, so a caller that
+   --  drives it once per frame -- Adi.Widget.Update does -- gives every
+   --  handle minted in a frame the whole of that frame. Interning never
+   --  clears on its own: a clear taken inside it would strand the
+   --  handles the frame had already handed out.
    procedure Collect;
 
    --  Rises at a Collect that cleared. A holder that keeps a handle
@@ -76,9 +90,10 @@ package Adi.Resolved_Styles is
    function Generation return Natural;
 
    --  Entries the store holds, and the storage elements the blocks
-   --  behind them occupy. A clear takes the count to zero and keeps the
-   --  blocks for the entries that follow. The count passes the cap by
-   --  what one frame interns past it, since Collect is what acts on it.
+   --  behind them occupy; documents' regions are not counted. A clear
+   --  takes the count to zero and keeps the blocks for the entries that
+   --  follow. The count passes the cap by what one frame interns past
+   --  it, since Collect is what acts on it.
    function Entry_Count return Natural;
    function Entry_Bytes return Natural;
 

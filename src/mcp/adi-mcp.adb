@@ -18,6 +18,7 @@ with Adi.Font;
 with Adi.CSS_Styles;             use Adi.CSS_Styles;
 with Adi.CSS_Calc;
 with Adi.Resolved_Styles;
+with Adi.Value_Arenas;
 with Adi.Screenshot;
 with Adi.SDL.Events;             use Adi.SDL.Events;
 with Adi.Texture_Cache;
@@ -130,6 +131,11 @@ package body Adi.MCP is
       Store ("resolved",
              Adi.Resolved_Styles.Entry_Count,
              Adi.Resolved_Styles.Entry_Bytes);
+      --  What the documents' regions hold, all of them together: each
+      --  goes with its document, outside the store's count and cap.
+      Store ("resolved_documents",
+             Adi.Value_Arenas.All_Resolved_Entries,
+             Adi.Value_Arenas.All_Resolved_Bytes);
       Store ("text",
              Adi.CSS_Styles.Interned_Texts,
              Adi.CSS_Styles.Interned_Text_Bytes);
@@ -1737,6 +1743,10 @@ package body Adi.MCP is
                         W.Key_Value ("value_bytes", Adi.JSON.JSON_Integer (S.Value_Bytes));
                         W.Key_Value ("values_refused",
                                      Adi.JSON.JSON_Integer (S.Values_Refused));
+                        W.Key_Value ("resolved_entries",
+                                     Adi.JSON.JSON_Integer (S.Resolved_Entries));
+                        W.Key_Value ("resolved_bytes",
+                                     Adi.JSON.JSON_Integer (S.Resolved_Bytes));
                         W.Key_Value ("layouts", Adi.JSON.JSON_Integer (S.Layouts));
                      end;
                   end if;

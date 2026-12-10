@@ -4,6 +4,7 @@
 pragma Ada_2022;
 
 with Ada.Strings.Fixed;
+with Ada.Text_IO;                    use Ada.Text_IO;
 with Ada.Strings.Unbounded;          use Ada.Strings.Unbounded;
 
 with Adi.Build_Profile;
@@ -15,7 +16,9 @@ use Adi.CSS_Styles.Store_Statistics;
 with Adi.CSS_Styles.Testing;
 with Adi.Image;
 with Adi.Resolved_Styles;
+with Adi.Resolved_Styles.Testing;
 with Adi.Widget;
+with Adi.Widget.Box;
 with Adi.Widget.Html_View;
 with Adi.Widget.Html_View.Testing;
 with Adi.Widget.Label;
@@ -24,16 +27,20 @@ with Test_Support;                   use Test_Support;
 
 --  A document's capped values (gradients and what names them, paints,
 --  dash arrays, grid lines and their sets, calc() expressions) live in
---  its own value arena: navigating leaves the global stores as they
---  were, one document's budget refuses it alone, what the view or the
---  application kept of a document gone reads as none, and what is
---  global by design (tag defaults, the application's callbacks) stays
---  global.
+--  its own value arena, and its resolved styles in the region that goes
+--  with it: navigating leaves the global stores as they were, one
+--  document's budget refuses it alone, what the view or the application
+--  kept of a document gone reads as none or as the default style, and
+--  what is global by design (tag defaults, the application's callbacks)
+--  stays global.
 procedure Document_Values_Test is
 
    package HV renames Adi.Widget.Html_View;
    package HVT renames Adi.Widget.Html_View.Testing;
    package VA renames Adi.CSS_Styles.Testing;
+   package RT renames Adi.Resolved_Styles.Testing;
+   package RS renames Adi.Resolved_Styles;
+   use type RS.Resolved_Handle;
    use type HV.Html_View_Handle;
    use type VA.Arena;
    use type Adi.Image.Image_Handle;
@@ -129,6 +136,20 @@ procedure Document_Values_Test is
    function Red_Blue (S : Resolved_Style) return Boolean is
      (Grad (S) /= null and then Grad (S).Stop_Count = 2
       and then Grad (S).Stops (1).Color = C (Red) and then Grad (S).Stops (2).Color = C (Blue));
+
+   --  What Adi.Resolved_Styles holds allocated for regions, as its own
+   --  allocations and frees count it, and whether it is back at Mark.
+   type Region_Mark is record
+      Regions, Bytes : Natural;
+   end record;
+
+   function Mark return Region_Mark is
+     ((RT.Allocated_Regions, RT.Allocated_Region_Bytes));
+
+   function Freed_To (M : Region_Mark) return Boolean is (Mark = M);
+
+   function Image (M : Region_Mark) return String is
+     (M.Regions'Image & M.Bytes'Image);
 
    ---------------------------------------------------------------------
 
@@ -228,20 +249,34 @@ procedure Document_Values_Test is
    end Test_Own_Styles;
 
    procedure Test_Navigations is
-      V      : constant HV.Html_View_Handle := HV.Create_Handle;
-      Start  : constant Capped_Counts := Take;
-      Live   : constant Natural := VA.Live_Arenas;
+      V        : constant HV.Html_View_Handle := HV.Create_Handle;
+      Start    : constant Capped_Counts := Take;
+      Live     : constant Natural := VA.Live_Arenas;
+      Resolved : constant Natural := RS.Entry_Count;
+      Regions  : constant Natural := RT.All_Region_Entries;
+      Gen      : constant Natural := RS.Generation;
+      Before   : constant Region_Mark := Mark;
    begin
       Section ("navigating between distinct hostile documents leaves the capped stores");
       for K in 0 .. 59 loop
          Load (V, Hostile (K * 25, 25));
          Assert (VA.Live_Arenas = Live + 1, "one arena at a time" & K'Image);
+         Assert (RS.Entry_Count = Resolved, "and the resolved store as it was" & K'Image);
       end loop;
+      Assert (RT.All_Region_Entries > Regions
+              and then HV.Statistics (V).Resolved_Entries = RT.All_Region_Entries - Regions,
+              "the document's resolved styles are its region's:"
+              & HV.Statistics (V).Resolved_Entries'Image);
       HV.Clear (V);
       Show (V);
       Assert (Take = Start, "every capped global store as it was:" & ASCII.LF
               & Image (Start) & ASCII.LF & Image (Take));
       Assert (VA.Live_Arenas = Live, "the cleared view holds no arena");
+      Assert (RS.Entry_Count = Resolved and then RS.Generation = Gen
+              and then RT.All_Region_Entries = Regions,
+              "nor any resolved style, and the store never cleared");
+      Assert (Freed_To (Before), "every document's region is freed:" & Image (Before)
+              & " /" & Image (Mark));
    end Test_Navigations;
 
    procedure Test_Release is
@@ -466,17 +501,13 @@ procedure Document_Values_Test is
       V  : constant HV.Html_View_Handle := HV.Create_Handle;
       It : Adi.Widget.Item;
    begin
-      Section ("what a navigated-away document left reads as none");
+      Section ("what a navigated-away document left reads as the default style");
       Load (V, Canvas (33));
       Assert (Canvas_Gradient (V, It) /= null, "the canvas is a gradient");
       Load (V, "<p>next</p>");
-      declare
-         S : constant Resolved_Style := Adi.Resolved_Styles.Ref (It.Style_Override).all;
-      begin
-         Assert (S.Background_Image.Kind = Linear_Gradient_Image
-                 and then Gradient_Of (S.Background_Image.Gradient) = null,
-                 "a kept item's style names its gradient, which reads as none");
-      end;
+      Assert (not RS.Is_Held (It.Style_Override)
+              and then RS.Ref (It.Style_Override).all = Resolved_Style'(others => <>),
+              "a kept item's style reads as the default style");
       Assert (Canvas_Gradient (V, It) = null, "the view's items name none of it");
    end Test_Stale;
 
@@ -485,17 +516,24 @@ procedure Document_Values_Test is
    procedure Test_Reuse is
       V      : constant HV.Html_View_Handle := HV.Create_Handle;
       It     : Adi.Widget.Item;
+      Kept   : Adi.Widget.Item;
       Wrong  : Natural := 0;
+      Misread : Natural := 0;
       First  : VA.Arena;
       Reused : Boolean := False;
+      Before : constant Region_Mark := Mark;
    begin
       Section ("arena numbers reused over 1,100 navigations");
       for K in 1 .. 1_100 loop
          Load (V, Canvas (K mod 360, K mod 256));
          if K = 1 then
             First := HVT.Open_Arena (V);
+            Assert (Canvas_Gradient (V, Kept) /= null, "the first canvas is kept");
          elsif HVT.Open_Arena (V) = First then
             Reused := True;
+         end if;
+         if K > 1 and then RS.Ref (Kept.Style_Override).all /= Resolved_Style'(others => <>) then
+            Misread := Misread + 1;
          end if;
          declare
             G : constant access constant Linear_Gradient_Value := Canvas_Gradient (V, It);
@@ -509,7 +547,270 @@ procedure Document_Values_Test is
       end loop;
       Assert (Reused, "the first number is taken again");
       Assert (Wrong = 0, "every navigation shows its own document:" & Wrong'Image);
+      Assert (Misread = 0 and then not RS.Is_Held (Kept.Style_Override),
+              "an item kept from the first reads the default style after each, never a "
+              & "later document's:" & Misread'Image);
+      Assert (RT.Allocated_Regions = Before.Regions + 1,
+              "one region at a time is allocated");
+      HV.Clear (V);
+      Assert (Freed_To (Before), "cleared, every one of them is freed:" & Image (Before)
+              & " /" & Image (Mark));
    end Test_Reuse;
+
+   ---------------------------------------------------------------------
+   --  Resolved styles in the document's region
+   ---------------------------------------------------------------------
+
+   --  Count paragraphs from Seed, each its own colour and background.
+   function Colours (Seed, Count : Natural) return Unbounded_String is
+      S : Unbounded_String := To_Unbounded_String ("<!DOCTYPE html><body>");
+   begin
+      for K in Seed .. Seed + Count - 1 loop
+         Append (S, "<p style=""color:rgb(" & Img (K mod 256) & "," & Img (K / 256 mod 256)
+                 & ",7);background-color:rgb(1," & Img (K mod 256) & ","
+                 & Img (K / 256 mod 256) & ")"">p</p>");
+      end loop;
+      Append (S, "</body>");
+      return S;
+   end Colours;
+
+   --  The items of V naming a style of their own: how many, and how many
+   --  of them read their style from the region of V's document.
+   procedure Own_Items (V : HV.Html_View_Handle; Count, In_Region : out Natural) is
+      A : constant VA.Arena := HVT.Open_Arena (V);
+   begin
+      Count := 0;
+      In_Region := 0;
+      for K in 1 .. Adi.Widget.Item_Count (HV."+" (V)) loop
+         declare
+            H : constant RS.Resolved_Handle := Adi.Widget.Get_Item (HV."+" (V), K).Style_Override;
+         begin
+            if Adi.Widget.Get_Item (HV."+" (V), K).Has_Style_Override and then H /= RS.Default_Handle then
+               Count := Count + 1;
+               if RT.Index_Of (H) >= 2 ** 30
+                 and then (RT.Index_Of (H) - 2 ** 30) / 2 ** 20 = Natural (A)
+                 and then RS.Is_Held (H)
+               then
+                  In_Region := In_Region + 1;
+               end if;
+            end if;
+         end;
+      end loop;
+   end Own_Items;
+
+   --  Past the store's cap a document of more distinct styles than the
+   --  cap no longer makes every frame clear the store and lay the
+   --  document out again: its styles are its region's.
+   procedure Test_No_Frame_Loop is
+      Box   : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
+      B     : constant Adi.Widget.Widget_Handle := Adi.Widget.Box."+" (Box);
+      Mark  : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("m");
+      V     : constant HV.Html_View_Handle := HV.Create_Handle;
+      Cap   : constant := 64;
+      Gen   : Natural;
+      Count, In_Region : Natural;
+   begin
+      Section ("a document past the store's cap: no clear and no layout each frame");
+      if not RT.Cap_Lowers then
+         Put_Line ("  skipped: the store's cap is lowered in development builds alone");
+         return;
+      end if;
+      Adi.Widget.Add_Child (B, Adi.Widget.Label."+" (Mark));
+      Adi.Widget.Add_Child (B, HV."+" (V));
+      Adi.Widget.Set_Geometry (B, (0.0, 0.0, 1024.0, 768.0));
+      Adi.Widget.Set_Geometry (HV."+" (V), (0.0, 0.0, 1024.0, 700.0));
+      Adi.Widget.Set_Geometry (Adi.Widget.Label."+" (Mark), (0.0, 700.0, 100.0, 20.0));
+      RT.Set_Entry_Cap (Cap);
+      HV.Set_HTML (V, To_String (Colours (0, 200)));
+      --  The first frames clear what earlier tests left in the store.
+      Adi.Widget.Update (B);
+      Adi.Widget.Update (B);
+      Gen := RS.Generation;
+      Assert (HV.Statistics (V).Layouts = 1, "the document is laid out once:"
+              & HV.Statistics (V).Layouts'Image);
+      for Frame in 1 .. 10 loop
+         Adi.Widget.Mark_Render_Dirty (Adi.Widget.Label."+" (Mark));
+         Adi.Widget.Update (B);
+      end loop;
+      Assert (RS.Generation = Gen, "ten frames, something dirty in each, clear nothing");
+      Assert (HV.Statistics (V).Layouts = 1, "and lay the document out no more:"
+              & HV.Statistics (V).Layouts'Image);
+      Assert (RS.Entry_Count < Cap, "the store holds the application's styles alone:"
+              & RS.Entry_Count'Image);
+      Own_Items (V, Count, In_Region);
+      Assert (Count > 0 and then In_Region = Count
+              and then HV.Statistics (V).Resolved_Entries >= 200,
+              "the document's styles are its region's:" & Count'Image & In_Region'Image
+              & HV.Statistics (V).Resolved_Entries'Image);
+      RT.Set_Entry_Cap (RT.Default_Entry_Cap);
+      HV.Clear (V);
+   end Test_No_Frame_Loop;
+
+   --  A view destroyed with a document of thousands of distinct styles
+   --  gives them all back: the store holds what it held before.
+   procedure Test_Destroyed_View is
+      Held    : constant Natural := RS.Entry_Count;
+      Bytes   : constant Natural := RS.Entry_Bytes;
+      Regions : constant Natural := RT.All_Region_Entries;
+      Region_Bytes : constant Natural := RT.All_Region_Bytes;
+      Before  : constant Region_Mark := Mark;
+   begin
+      Section ("a view destroyed gives its document's resolved styles back");
+      declare
+         V : constant HV.Html_View_Handle := HV.Create_Handle;
+         W : Adi.Widget.Widget_Handle := HV."+" (V);
+      begin
+         Load (V, To_String (Colours (1_000, 3_000)));
+         Assert (HV.Statistics (V).Resolved_Entries >= 3_000
+                 and then RT.All_Region_Entries = Regions + HV.Statistics (V).Resolved_Entries
+                 and then RT.All_Region_Bytes = Region_Bytes + HV.Statistics (V).Resolved_Bytes,
+                 "the document's region holds its styles:"
+                 & HV.Statistics (V).Resolved_Entries'Image);
+         Assert (RS.Entry_Count = Held, "and the store none of them");
+         Adi.Widget.Destroy (W);
+      end;
+      Assert (RS.Entry_Count = Held and then RS.Entry_Bytes = Bytes,
+              "destroyed, the store holds what it held:" & RS.Entry_Bytes'Image & Bytes'Image);
+      Assert (RT.All_Region_Entries = Regions and then RT.All_Region_Bytes = Region_Bytes,
+              "and the region is gone");
+      Assert (Freed_To (Before), "freed with its blocks:" & Image (Before) & " /" & Image (Mark));
+   end Test_Destroyed_View;
+
+   --  Two views: each document's styles in its own region, and one
+   --  document filling its budget with them refuses its own alone.
+   procedure Test_Two_Regions is
+      Big   : constant HV.Html_View_Handle := HV.Create_Handle;
+      Small : constant HV.Html_View_Handle := HV.Create_Handle;
+      Twin  : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("t");
+      Count, In_Region : Natural;
+      Held  : Natural;
+      Before : constant Region_Mark := Mark;
+   begin
+      Section ("two views, one of them at its budget");
+      Load (Small, To_String (Colours (50_000, 40)));
+      Own_Items (Small, Count, In_Region);
+      Assert (Count >= 40 and then In_Region = Count, "a view's items read its region");
+      Held := RS.Entry_Count;
+      --  Two styles a paragraph, each charged about a kilobyte: past the
+      --  16 MiB budget.
+      Load (Big, To_String (Colours (60_000, 10_000)));
+      Assert (HV.Statistics (Big).Values_Refused > 0
+              and then HV.Statistics (Big).Value_Bytes <= VA.Max_Arena_Bytes,
+              "the document filling its budget is refused past it:"
+              & HV.Statistics (Big).Values_Refused'Image
+              & HV.Statistics (Big).Resolved_Entries'Image);
+      Own_Items (Big, Count, In_Region);
+      Assert (In_Region > 0 and then In_Region < 20_000,
+              "its items read its region up to the budget:" & In_Region'Image);
+      Assert (RS.Entry_Count = Held, "the store takes none of its styles");
+      Show (Small, 500.0);
+      Own_Items (Small, Count, In_Region);
+      Assert (Count >= 40 and then In_Region = Count
+              and then HV.Statistics (Small).Values_Refused = 0,
+              "the other view lays out again into its own region, refusing nothing");
+      Adi.Widget.Set_Part_Style
+        (Adi.Widget.Label."+" (Twin), Adi.Widget.Main_Part,
+         From (Style_Rules'(Color => Set (RGB (91, 92, 93)), others => <>)).Build);
+      Assert (RS.Ref (Adi.Widget.Get_Resolved_Part_Handle
+                        (Adi.Widget.Label."+" (Twin), Adi.Widget.Main_Part)).Color
+                = RGB (91, 92, 93),
+              "and the application's styles resolve in the store");
+      HV.Clear (Big);
+      HV.Clear (Small);
+      Assert (Freed_To (Before), "cleared, both regions are freed, the full one too:"
+              & Image (Before) & " /" & Image (Mark));
+   end Test_Two_Regions;
+
+   --  With every arena number taken a document has no arena, and its
+   --  styles go to the store, as everything else of it goes global.
+   procedure Test_Numbers_Taken is
+      V     : constant HV.Html_View_Handle := HV.Create_Handle;
+      Taken : array (1 .. VA.Max_Live_Arenas) of VA.Arena := [others => VA.Global];
+      Held  : constant Natural := RS.Entry_Count;
+      Count, In_Region : Natural;
+      Right : Boolean := True;
+   begin
+      Section ("every arena number taken: a document's styles go to the store");
+      for T of Taken loop
+         T := VA.Open;
+         exit when T = VA.Global;
+      end loop;
+      Load (V, To_String (Colours (70_000, 30)));
+      Assert (HVT.Open_Arena (V) = VA.Global, "the document has no arena");
+      Assert (HV.Statistics (V).Resolved_Entries = 0 and then RS.Entry_Count > Held,
+              "its styles are the store's");
+      Own_Items (V, Count, In_Region);
+      for K in 1 .. Adi.Widget.Item_Count (HV."+" (V)) loop
+         declare
+            It : constant Adi.Widget.Item := Adi.Widget.Get_Item (HV."+" (V), K);
+         begin
+            if It.Has_Style_Override and then not RS.Is_Held (It.Style_Override) then
+               Right := False;
+            end if;
+         end;
+      end loop;
+      Assert (Count >= 30 and then In_Region = 0 and then Right,
+              "and its items read them:" & Count'Image);
+      for T of Taken loop
+         VA.Release (T);
+      end loop;
+      HV.Clear (V);
+   end Test_Numbers_Taken;
+
+   --  The two development checks on the scope: a widget's style
+   --  resolved inside a document's write scope, and a style naming an
+   --  arena's value interned into the store outside it, each raise.
+   procedure Test_Scope_Checks is
+      A     : VA.Arena := VA.Open;
+      Saved : VA.Arena;
+      Label : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("s");
+      Local : Resolved_Style;
+      Raised : Boolean;
+      H     : RS.Resolved_Handle;
+   begin
+      Section ("the development checks on the write scope");
+      if not Adi.Build_Profile.Is_Development then
+         Put_Line ("  skipped: the scope checks are in development builds alone");
+         VA.Release (A);
+         return;
+      end if;
+      Adi.Widget.Set_Part_Style
+        (Adi.Widget.Label."+" (Label), Adi.Widget.Main_Part,
+         From (Style_Rules'(Color => Set (RGB (31, 32, 33)), others => <>)).Build);
+
+      Raised := False;
+      VA.Enter (A, Saved);
+      begin
+         H := Adi.Widget.Get_Resolved_Part_Handle
+           (Adi.Widget.Label."+" (Label), Adi.Widget.Main_Part);
+      exception
+         when Program_Error =>
+            Raised := True;
+      end;
+      VA.Leave (Saved);
+      Assert (Raised, "a widget's style resolved inside a document's scope raises");
+      Assert (RS.Ref (Adi.Widget.Get_Resolved_Part_Handle
+                        (Adi.Widget.Label."+" (Label), Adi.Widget.Main_Part)).Color
+                = RGB (31, 32, 33),
+              "and resolves outside it");
+
+      Local := VA.Resolve (VA.Declaration_Slots ("width", "calc(50% - 3px)", A), A);
+      Assert (VA.Arena_Of (Local.Width.Size) = A, "a style naming the arena's calc()");
+      Raised := False;
+      begin
+         H := RS.Intern (Local);
+      exception
+         when Program_Error =>
+            Raised := True;
+      end;
+      Assert (Raised, "the store refuses it outside the arena's scope");
+      VA.Enter (A, Saved);
+      H := RS.Intern (Local);
+      VA.Leave (Saved);
+      Assert (RS.Is_Held (H) and then RT.Index_Of (H) >= 2 ** 30,
+              "inside it, it goes to the arena's region");
+      VA.Release (A);
+   end Test_Scope_Checks;
 
    --  An application callback runs outside the document's scope.
    Called    : Natural := 0;
@@ -570,6 +871,11 @@ begin
    Test_Stale;
    Test_Reuse;
    Test_Callbacks;
+   Test_No_Frame_Loop;
+   Test_Destroyed_View;
+   Test_Two_Regions;
+   Test_Numbers_Taken;
+   Test_Scope_Checks;
    Test_Budget;
    Test_Refusal_Work;
    Finish;

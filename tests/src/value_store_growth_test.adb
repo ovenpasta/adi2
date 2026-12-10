@@ -45,10 +45,10 @@ procedure Value_Store_Growth_Test is
    --  A document's resolved styles go to the global resolved store, and
    --  one naming a value of the document's arena is a new entry each
    --  visit: every round of revisits adds the same number, more than
-   --  none and no more than the first visits added. The resolved stage
-   --  keeps them with the document: a round adds none, and none is left
-   --  once the view is cleared.
-   Resolved_Store_Shared : constant Boolean := True;
+   --  none and no more than the first visits added. False: they live in
+   --  the document's region, so a round adds none to the store, and none
+   --  is left once the view is cleared.
+   Resolved_Store_Shared : constant Boolean := False;
 
    function Img (K : Natural) return String is
      (Ada.Strings.Fixed.Trim (K'Image, Ada.Strings.Left));
@@ -238,12 +238,18 @@ procedure Value_Store_Growth_Test is
       First_A, First_B, Again_A : Natural := 0;
       Same_Again : Boolean := True;
       Resolved_Start, Resolved_Before, First_Resolved : Natural := 0;
+      Ignored : Adi.Resolved_Styles.Resolved_Handle;
       Round_Resolved : array (1 .. 3) of Integer := [others => 0];
       A      : constant String := Document (1);
       B      : constant String := Document (2);
    begin
       Section ("navigating between two documents again adds no entry");
 
+      --  The view's own styles are the application's, in the store by
+      --  design: resolved before the store is counted.
+      for P in Adi.Widget.Part_Kind loop
+         Ignored := Adi.Widget.Get_Resolved_Part_Handle (+W, P);
+      end loop;
       Adi.CSS_Styles.Testing.Set_Intern_Trace (On_Intern'Unrestricted_Access);
       Open_Window;
       Resolved_Start := Adi.Resolved_Styles.Entry_Count;

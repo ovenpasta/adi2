@@ -745,13 +745,14 @@ procedure Resolved_Store_Test is
    end Test_Eviction_Under_A_Clean_Child;
 
    --  An Html_View lays its document out once and keeps the result,
-   --  items and all. Those items hold their styles by handle, and the
-   --  key that decides whether the layout still stands is made of the
-   --  document, the fonts, the scales and two resolved values -- none of
-   --  which moves when the store lets go. Update dirties the subtree and
-   --  Build_Items runs, but a layout whose key still matches is emitted
-   --  rather than rebuilt, so what it hands on are the handles the store
-   --  has released.
+   --  items and all. Those items hold their styles by handle, in the
+   --  document's region, which a clear of the store leaves alone; the
+   --  view's own main and text styles, which the key that decides
+   --  whether the layout still stands holds, are the store's. Update
+   --  dirties the subtree and Build_Items runs: the key, through the
+   --  store's generation and those two handles, sees the clear and the
+   --  layout is rebuilt, and what it hands on reads the document's
+   --  styles before the frame and after it.
    procedure Test_Eviction_Under_A_Cached_Html_Layout is
       Cap : constant Positive := 64;
       V   : constant Adi.Widget.Html_View.Html_View_Handle :=
@@ -794,6 +795,11 @@ procedure Resolved_Store_Test is
       Adi.Resolved_Styles.Testing.Set_Entry_Cap (Cap);
       Fill (4 * Cap);
       Assert (Generation > Gen, "churn elsewhere cleared the store");
+      if Idx > 0 then
+         Assert (Text_Colour = RGB (61, 72, 83),
+                 "the item still reads the document's colour: the clear left its region");
+      end if;
+
       --  The ordinary frame that follows.
       Update (Widget_Handle'(+V));
 

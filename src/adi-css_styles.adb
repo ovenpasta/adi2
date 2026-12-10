@@ -12,6 +12,7 @@ with Ada.Unchecked_Deallocation;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Adi.Build_Profile;
 with Adi.Intern_Trace;
+with Adi.Value_Arenas.Styles;
 with Adi.Log;
 
 package body Adi.CSS_Styles is
@@ -2336,6 +2337,59 @@ package body Adi.CSS_Styles is
       end loop;
       return Global_Values;
    end Home;
+
+   --  The arena of a value S names, Global_Values for none
+   --  (Adi.Value_Arenas.Styles). Its font family is a handle, global.
+   function Style_Arena (S : Resolved_Style) return Value_Arena is
+      A : Value_Arena := Global_Values;
+      procedure Take (B : Value_Arena) is
+      begin
+         A := Either (A, B);
+      end Take;
+      function Id (N : Natural) return Value_Arena renames Arenas.Arena_Of_Id;
+   begin
+      Take (Home (S.Background_Image));
+      Take (Home (S.Border_Radius));
+      Take (Home (S.Border_Width));
+      Take (Home (S.Outline_Width));
+      Take (Home (S.Outline_Offset));
+      Take (Home (S.Padding));
+      for M of S.Margin loop
+         Take (Home (M));
+      end loop;
+      Take (Home (S.Width));
+      Take (Home (S.Height));
+      Take (Home (S.Min_Width));
+      Take (Home (S.Max_Width));
+      Take (Home (S.Min_Height));
+      Take (Home (S.Max_Height));
+      Take (Home (S.Font_Size));
+      Take (Home (S.List_Style_Type));
+      Take (Home (S.List_Style_Image));
+      Take (Home (S.Line_Height));
+      Take (Home (S.Top));
+      Take (Home (S.Right));
+      Take (Home (S.Bottom));
+      Take (Home (S.Left));
+      Take (Home (S.Content));
+      Take (Home (S.Mask_Image));
+      Take (Home (S.Mask_Size));
+      Take (Home (S.Mask_Position));
+      Take (Home (S.Box_Shadow));
+      Take (Home (S.Object_Position));
+      Take (Home (S.Gap));
+      Take (Id (Natural (S.Grid_Row_Names.Names)));
+      Take (Id (Natural (S.Column_Tracks)));
+      Take (Id (Natural (S.Grid_Template_Areas.Template)));
+      Take (Home (S.Flex_Basis));
+      Take (Id (Natural (S.Grid_Lines)));
+      Take (Id (Natural (S.Fill)));
+      Take (Id (Natural (S.Stroke)));
+      Take (Home (S.Stroke_Width));
+      Take (Id (Natural (S.Stroke_Dasharray)));
+      Take (Home (S.Stroke_Dashoffset));
+      return A;
+   end Style_Arena;
 
    --  The index V is held at in the store Field names in open arena A:
    --  added when it is new and A has room, else zero, counted refused.
@@ -6088,4 +6142,7 @@ package body Adi.CSS_Styles is
 
 begin
    Arenas.Add_Release_Hook (Drop_Set'Access);
+   if Adi.Build_Profile.Is_Development then
+      Adi.Value_Arenas.Styles.Style_Arena := Style_Arena'Access;
+   end if;
 end Adi.CSS_Styles;

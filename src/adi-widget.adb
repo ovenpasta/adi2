@@ -28,9 +28,13 @@ with Interfaces.C.Strings;
 with Interfaces;
 with System;
 
+with Adi.Build_Profile;
 with Adi.CSS_Calc;
+with Adi.Value_Arenas;
 
 package body Adi.Widget is
+
+   use type Adi.Value_Arenas.Value_Arena;
 
    --  Arrays as long as a container's children, held on the heap.
    type Child_Array is array (Positive range <>) of Widget_Access;
@@ -648,7 +652,6 @@ package body Adi.Widget is
       Hash            => Hash_Resolved_Cache_Key,
       Equivalent_Keys => "=");
 
-   Max_Global_Resolved_Entries : constant Count_Type := 32_768;
    Global_Resolved_Cache : Resolved_Cache_Maps.Map;
 
    --  The store generation the memo's handles name. A store that has
@@ -1328,6 +1331,16 @@ package body Adi.Widget is
          Inherited_Dir    => Inherited);
       Result : Resolved_Handle;
    begin
+      --  A widget's styles are the application's, global: resolved inside
+      --  a document's write scope they would go to its region, and the
+      --  memo would keep them past the document.
+      if Adi.Build_Profile.Is_Development
+        and then Adi.Value_Arenas.Target /= Adi.Value_Arenas.Global_Values
+      then
+         raise Program_Error with
+           "Memo_Resolved_Style: a widget's style resolved in a document's write scope";
+      end if;
+
       if Memo_Store_Gen /= Adi.Resolved_Styles.Generation then
          Global_Resolved_Cache.Clear;
          Memo_Store_Gen := Adi.Resolved_Styles.Generation;
@@ -1386,7 +1399,7 @@ package body Adi.Widget is
          Memo_Store_Gen := Adi.Resolved_Styles.Generation;
       end if;
 
-      if Global_Resolved_Cache.Length >= Max_Global_Resolved_Entries then
+      if Global_Resolved_Cache.Length >= Count_Type (Max_Global_Resolved_Entries) then
          Global_Resolved_Cache.Clear;
       end if;
       Global_Resolved_Cache.Insert (Key, Result);

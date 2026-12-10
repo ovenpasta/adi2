@@ -1276,8 +1276,10 @@ package body Adi.Widget.Html_View is
    function Statistics (Self : Html_View) return Html_Statistics is
      (if Self.Doc = null then Self.Stats
       else (Self.Stats with delta
-              Value_Bytes    => Adi.Value_Arenas.Charged_Bytes (Self.Doc.Values),
-              Values_Refused => Adi.Value_Arenas.Refusals (Self.Doc.Values)));
+              Value_Bytes      => Adi.Value_Arenas.Charged_Bytes (Self.Doc.Values),
+              Values_Refused   => Adi.Value_Arenas.Refusals (Self.Doc.Values),
+              Resolved_Entries => Adi.Value_Arenas.Resolved_Entries (Self.Doc.Values),
+              Resolved_Bytes   => Adi.Value_Arenas.Resolved_Bytes (Self.Doc.Values)));
 
    function Statistics (H : Html_View_Handle) return Html_Statistics is
       Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);

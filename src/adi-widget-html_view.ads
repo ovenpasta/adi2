@@ -325,9 +325,16 @@ package Adi.Widget.Html_View is
       --  The style values the document holds in stores of its own: the
       --  bytes they are charged, at most 16 MiB (docs/limits.md), and the
       --  refusals past that, each dropping the declaration that named
-      --  the value: a value asked for again is counted again.
+      --  the value: a value asked for again is counted again. Its
+      --  resolved styles below are among them.
       Value_Bytes    : Natural := 0;
       Values_Refused : Natural := 0;
+      --  The document's resolved styles, held in a region of their own
+      --  and charged to the same budget (Value_Bytes; a style refused is
+      --  drawn in the default style and counted in Values_Refused): the
+      --  entries, and the bytes of the blocks they sit in.
+      Resolved_Entries : Natural := 0;
+      Resolved_Bytes   : Natural := 0;
    end record;
 
    function Statistics (Self : Html_View) return Html_Statistics;
@@ -683,10 +690,12 @@ private
       Doc_Gen     : Document_Generation := 0;
       Font_Gen    : Adi.Font.Font_Generation := 0;
       --  The resolved-style store's generation. The cached items hold
-      --  their styles by handle, and a Collect that cleared leaves every
-      --  one of them naming nothing; emitting them again would draw the
-      --  default style. Nothing else in this key moves when that
-      --  happens, so the layout is rebuilt on the difference.
+      --  their styles by handle: in the document's region, which a
+      --  Collect leaves alone, but in the store for a document laid out
+      --  without an arena (none open yet, or every number taken), and a
+      --  Collect that cleared leaves those naming nothing; emitting them
+      --  again would draw the default style. So the layout is rebuilt on
+      --  the difference, as it is for the main and text styles below.
       Store_Gen   : Natural := 0;
       Content_W   : Pixel_Type := 0.0;
       Content_H   : Pixel_Type := 0.0;

@@ -273,7 +273,7 @@ signatures and are told nothing:
 |---|---|
 | stored `Value_Ref` | 31 stored, 30 local, 29..20 arena number, 19..0 index |
 | `CSS_Text_Id`, `Paint_Id`, `Dash_Array_Id`, `Grid_Lines_Id`, `Grid_Tracks_Id` | 30 local, 29..20 arena number, 19..0 index |
-| `calc()` length | `Amount` the negative `Float` whose bits are those of -1.0 plus bits 29..0 of the id |
+| `calc()` length | `Amount` the negative `Float` whose bits are those of -1.0 plus bits 29..0 of the id; the index is the expression's number in the arena's table |
 
 An immediate `Value_Ref` (bit 31 clear) is never local, so the
 immediates that use bit 30 (an order or z-index past 2³⁰, a spanning
@@ -341,10 +341,19 @@ document's budget; that arena holds one number for the process.
 
 A document's resolved styles go to its arena's region
 ([resolved styles](#regions)), charged to the same budget. At the cap a
-document has made the process hold about 16 MiB for its arena, and at
-most the values' own bytes again in the value vectors' spare capacity
-(under 32 MiB; 16 to 19 MiB for the value mixes measured); the byte
-budget is reached long before `Max_Arena_Values`.
+document has made the process hold about 64 MiB for its arena, at most
+the values' own bytes again in the value vectors' spare capacity
+(measured: 0.84 to 1.0 times the charge, the spare capacity included,
+for colours, texts, resolved styles and `calc()` expressions each
+filling an arena alone); releasing it gives the allocator back all of
+it. The byte budget is reached long before `Max_Arena_Values`: every
+entry an arena's index counts is charged `Entry_Overhead` at least, so
+2²⁰ of them would take 150 MiB. An arena's `calc()` table names its
+expressions by number, as the other stores name their entries, each
+charged its nodes, its key and `Entry_Overhead`; its nodes, each charged
+its size at least (24 bytes on x86-64), fit a table sized from the
+budget. `Adi.Value_Arenas` holds the index bound as one compile-time
+check covering every store, the `calc()` table's and the region's.
 `tests/src/value_arena_test.adb`, through `Adi.CSS_Styles.Testing`,
 holds the layout, every reader's local branch (each text reader's too)
 before and after a release, the immediates, the routing and the

@@ -323,7 +323,7 @@ package Adi.Widget.Html_View is
       Bidi_Unordered   : Natural := 0;
       Bidi_Undrawn     : Natural := 0;
       --  The style values the document holds in stores of its own: the
-      --  bytes they are charged, at most 16 MiB (docs/limits.md), and the
+      --  bytes they are charged, at most 64 MiB (docs/limits.md), and the
       --  refusals past that, each dropping the declaration that named
       --  the value: a value asked for again is counted again. Its
       --  resolved styles below are among them.

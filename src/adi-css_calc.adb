@@ -27,16 +27,31 @@ package body Adi.CSS_Calc is
       Hash            => Ada.Strings.Hash,
       Equivalent_Keys => "=");
 
-   package Node_Tables is new Adi.Capped.Vectors (Node_Vectors, Max_Nodes);
-
    package Arenas renames Adi.Value_Arenas;
    use type Arenas.Value_Arena;
 
-   --  Expressions, each kept once and named by its root: the global
-   --  table, and one per value arena that has interned one.
+   --  The nodes an arena's budget pays for, each charged its size at
+   --  least (Node'Max_Size_In_Storage_Elements: 24 bytes on x86-64); a
+   --  table holds that many, or Max_Nodes, the global table's limit,
+   --  whichever is more (the global table is held to Max_Nodes where it
+   --  appends).
+   Arena_Nodes : constant Natural :=
+     Arenas.Max_Arena_Bytes / Node'Max_Size_In_Storage_Elements;
+   Table_Nodes : constant Natural := Natural'Max (Max_Nodes, Arena_Nodes);
+
+   package Node_Tables is new Adi.Capped.Vectors (Node_Vectors, Table_Nodes);
+
+   package Root_Vectors is new Ada.Containers.Vectors (Positive, Positive);
+
+   --  Expressions, each kept once: the global table, whose expressions
+   --  are named by their root node, and one per value arena that has
+   --  interned one, whose expressions are named by number (Exprs, each
+   --  one's root node), so that the index a local id carries counts
+   --  expressions, each charged Arenas.Entry_Overhead.
    type Calc_Table is limited record
       Nodes : Node_Tables.Capped_Vector;
       Roots : Root_Maps.Map;
+      Exprs : Root_Vectors.Vector;
    end record;
 
    type Table_Access is access all Calc_Table;
@@ -44,11 +59,10 @@ package body Adi.CSS_Calc is
    Shared       : aliased Calc_Table;
    Arena_Tables : array (Arenas.Arena_Number) of Table_Access;
 
-   --  An arena's table, its nodes charged their size, meets
-   --  Arenas.Max_Arena_Bytes before the index a local id carries fills.
-   pragma Compile_Time_Error
-     (Arenas.Max_Arena_Values * Node'Max_Size_In_Storage_Elements <= Arenas.Max_Arena_Bytes,
-      "an arena's calc() table could fill its index before its budget");
+   --  An arena's table meets its budget before the index a local id
+   --  carries fills, each expression charged Entry_Overhead at least
+   --  (Adi.Value_Arenas' check), and before its nodes fill the table,
+   --  each node charged its size at least (Table_Nodes).
 
    procedure Free is new Ada.Unchecked_Deallocation (Calc_Table, Table_Access);
 
@@ -77,12 +91,14 @@ package body Adi.CSS_Calc is
       else
          --  An arena's: the local id the amount's bits carry.
          declare
-            Id : constant Natural :=
+            Id   : constant Natural :=
               (if L.Unit = Calc then Arenas.Calc_Id (L.Amount) else 0);
+            Expr : constant Natural := Arenas.Local_Index (Id);
          begin
             T := (if Id = 0 then null
                   else Arena_Tables (Arenas.Arena_Of_Id (Id)));
-            Root := Arenas.Local_Index (Id);
+            Root := (if T /= null and then Expr in 1 .. T.Exprs.Last_Index
+                     then T.Exprs.Element (Expr) else 0);
          end;
       end if;
       if T = null or else Root = 0 or else Root > T.Nodes.Last_Index then
@@ -92,6 +108,18 @@ package body Adi.CSS_Calc is
    end Locate;
 
    function Node_Count return Natural is (Shared.Nodes.Length);
+
+   procedure Table_Figures (Arena : Natural; Nodes, Expressions : out Natural) is
+      T : constant Table_Access :=
+        (if Arena = 0 then Shared'Access
+         elsif Arena <= Natural (Arenas.Arena_Number'Last)
+         then Arena_Tables (Arenas.Arena_Number (Arena)) else null);
+   begin
+      Nodes := (if T = null then 0 else T.Nodes.Length);
+      Expressions := (if T = null then 0
+                      elsif Arena = 0 then Natural (T.Roots.Length)
+                      else T.Exprs.Last_Index);
+   end Table_Figures;
 
    --  Tells Adi.Intern_Trace of an expression the table answered: its
    --  root node, zero when the table refused it.
@@ -531,9 +559,11 @@ package body Adi.CSS_Calc is
             Base  : constant Natural := T.Nodes.Length;
             Moved : Node_Vectors.Vector;
 
-            function Named (Root : Positive) return Length_Value is
-              (if N = 0 then (Amount => Float (Root), Unit => Calc)
-               else (Amount => Arenas.Calc_Amount (Arenas.Local_Id (Where, Root)),
+            --  The length naming the expression Name names: its root in
+            --  the global table, its number in an arena's.
+            function Named (Name : Positive) return Length_Value is
+              (if N = 0 then (Amount => Float (Name), Unit => Calc)
+               else (Amount => Arenas.Calc_Amount (Arenas.Local_Id (Where, Name)),
                      Unit   => Calc));
          begin
             if Root_Maps.Has_Element (Found) then
@@ -552,20 +582,30 @@ package body Adi.CSS_Calc is
             end loop;
             if N > 0
               and then not Arenas.Take
-                             (Where, Base + Natural (Moved.Length) - 1,
+                             (Where, T.Exprs.Last_Index,
                               Natural (Moved.Length) * Node'Max_Size_In_Storage_Elements
                               + 2 * K'Length + Arenas.Entry_Overhead)
             then
                Trace (K, 0);
                raise Constraint_Error with "calc(): the arena's table is full";
             end if;
-            if not T.Nodes.Append (Moved) then
+            if (N = 0 and then Base + Natural (Moved.Length) > Max_Nodes)
+              or else not T.Nodes.Append (Moved)
+            then
                Trace (K, 0);
                raise Constraint_Error with "calc(): the expression table is full";
             end if;
-            T.Roots.Insert (K, Base + R);
-            Trace (K, Arenas.Id (Where, Base + R));
-            return Named (Base + R);
+            declare
+               Name : Positive := Base + R;
+            begin
+               if N > 0 then
+                  T.Exprs.Append (Base + R);
+                  Name := T.Exprs.Last_Index;
+               end if;
+               T.Roots.Insert (K, Name);
+               Trace (K, Arenas.Id (Where, Name));
+               return Named (Name);
+            end;
          end;
       end;
    end Calc;

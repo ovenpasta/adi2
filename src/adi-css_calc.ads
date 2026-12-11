@@ -23,7 +23,8 @@ package Adi.CSS_Calc is
    --  Limits. Listed in docs/limits.md.
    ---------------------------------------------------------------------
 
-   --  Nodes the table holds at most; past it Calc and Parse refuse.
+   --  Nodes the global table holds at most; past it Calc and Parse
+   --  refuse. An arena's table holds what the arena's budget pays for.
    Max_Nodes : constant := 2 ** 20;
    --  Nodes one expression holds: past it the expression is refused. A
    --  tree of this many is at most half as deep, which bounds the
@@ -133,6 +134,11 @@ package Adi.CSS_Calc is
    function Node_Bytes return Natural;
 
 private
+
+   --  The nodes and expressions arena Arena's table holds (the global
+   --  table's for 0; zero for an arena holding none): instrumentation a
+   --  test reads (Adi.CSS_Calc.Testing).
+   procedure Table_Figures (Arena : Natural; Nodes, Expressions : out Natural);
 
    subtype Plain_Unit is CSS_Unit range Px .. Pix;
 

@@ -118,4 +118,10 @@ package body Adi.CSS_Styles.Testing is
    function Parse_Calc (Text : String; L : out Length_Value; Into : Arena) return Boolean is
      (W.Parse_Calc (Text, L, V (Into)));
 
+   function Calc_Index (L : Length_Value) return Natural is
+     (if Local_Calc_Id (L) = 0 then 0 else Arenas.Local_Index (Local_Calc_Id (L)));
+
+   function Calc_Length (A : Arena; Index : Natural) return Length_Value is
+     (Local_Calc_Length (Arenas.Local_Id (V (A), Index)));
+
 end Adi.CSS_Styles.Testing;

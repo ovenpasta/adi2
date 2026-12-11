@@ -15,7 +15,8 @@ package Adi.CSS_Styles.Testing is
    --  in perf_stats' style_stores (Store_Statistics.Store_Key for a
    --  value store, else "text", "gradients", "dash_arrays" or "calc"),
    --  the value's digest, and the index answered, zero for a refusal; a
-   --  calc() expression's index is its root node. A value held in the
+   --  calc() expression's index is its root node in the global table,
+   --  its number in an arena's. A value held in the
    --  reference, or a calc() folded to a length, reaches no store and
    --  is not reported; neither is a lookup that interns nothing
    --  (Line_Fits). Two builds interning the same values in the same
@@ -88,5 +89,12 @@ package Adi.CSS_Styles.Testing is
    function Paint_URL (Reference : String; Into : Arena) return Paint_Id;
    function Dashes (Lengths : Dash_Lengths; Into : Arena) return Dash_Array_Id;
    function Parse_Calc (Text : String; L : out Length_Value; Into : Arena) return Boolean;
+
+   --  The index a calc() length of an arena carries (its expression's
+   --  number), zero for any other length; and the length carrying Index
+   --  in A, whether A holds it or not.
+   function Calc_Index (L : Length_Value) return Natural;
+   function Calc_Length (A : Arena; Index : Natural) return Length_Value
+   with Pre => A /= Global and then Index < 2 ** 20;
 
 end Adi.CSS_Styles.Testing;

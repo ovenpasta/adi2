@@ -16,11 +16,11 @@
 #  by finishing at all, so a hang has to end the suite with a verdict
 #  rather than wedge it. On a quiet development machine the Ada and
 #  Python tests take about two minutes together, one at a time; the
-#  slowest, html_view_large_test, some 20 s, and 40 s under load. The
-#  default, 120, is six times the first and three times the second; a
-#  machine three times slower and loaded would run past it, so CI sets
-#  its own margin. A PASS or FAIL line ends with the seconds the test
-#  took.
+#  slowest, html_view_large_test and document_values_test, some 20 s and
+#  17 s, and twice that under load. The default, 120, is six times the
+#  slowest's time quiet and three times its time loaded; a machine three
+#  times slower and loaded would run past it, so CI sets its own margin.
+#  A PASS or FAIL line ends with the seconds the test took.
 #
 #  Each Ada test, the browser's included, runs under a stack of
 #  STACK_KIB KiB (ulimit -s), below the 8 MiB a Linux main thread gets

@@ -50,7 +50,7 @@ private package Adi.Value_Arenas is
    --  nodes and key) and Entry_Overhead. Past it a new value is refused
    --  as above. The value vectors' spare capacity comes on top: at most
    --  the values' own bytes again.
-   Max_Arena_Bytes : constant := 16 * 2 ** 20;
+   Max_Arena_Bytes : constant := 64 * 2 ** 20;
 
    --  What an entry takes on the heap besides its value: its index slot,
    --  its digest bucket's node and vector, allocator headers. Measured:
@@ -58,10 +58,15 @@ private package Adi.Value_Arenas is
    --  sizes, short texts), 612 for a 456-byte gradient.
    Entry_Overhead : constant := 150;
 
-   --  The byte budget is reached first: Max_Arena_Values entries take at
-   --  least that many times Entry_Overhead. A calc() table's index counts
-   --  nodes, charged their own size and an Entry_Overhead an expression,
-   --  which Adi.CSS_Calc holds to the same bound. Max_Arena_Values is
+   --  The byte budget is reached first, for every index a local id or
+   --  handle carries: each entry of each value store (Adi.CSS_Styles:
+   --  its value and Entry_Overhead), each text (twice its length and
+   --  Entry_Overhead), gradient, paint, dash list, grid line and set,
+   --  each calc() expression (Adi.CSS_Calc: its nodes, its key and
+   --  Entry_Overhead) and each region entry (Adi.Resolved_Styles:
+   --  Region_Entry_Bytes, the style and Entry_Overhead) is charged
+   --  Entry_Overhead at least, so Max_Arena_Values entries of one kind
+   --  take at least that many times Entry_Overhead. Max_Arena_Values is
    --  then the guard the index field needs, never the limit a document
    --  meets.
    pragma Compile_Time_Error

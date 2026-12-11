@@ -523,14 +523,17 @@ procedure Document_Values_Test is
       Found   : Boolean;
       Stops   : Gradient_Stop_Array;
       --  Past the budget whatever the entry: each is charged its value
-      --  and 150 bytes.
-      Count   : constant := 30_000;
+      --  and 150 bytes; a rule names a gradient and a list marker of 400
+      --  characters (charged twice).
+      Count   : constant := 40_000;
+      Marker  : constant String (1 .. 400) := [others => 'm'];
    begin
       Section ("a document filling its budget is refused alone");
       Append (Sheet, "<style>.x{background-image:linear-gradient(red,blue)}#s0{width:7px}");
       for K in 1 .. Count loop
          Append (Sheet, ".g" & Img (K) & "{background-image:linear-gradient(rgb("
-                 & Img (K mod 256) & "," & Img (K / 256 mod 256) & ",9),red)}");
+                 & Img (K mod 256) & "," & Img (K / 256 mod 256) & ",9),red);"
+                 & "list-style-type:'" & Marker & Img (K) & "'}");
       end loop;
       --  Past the budget, each naming a gradient not held: a rule of its
       --  own; one after an earlier declaration of the property in its
@@ -624,10 +627,12 @@ procedure Document_Values_Test is
       --  are megabytes: built on the heap, never concatenated as Strings.
       function Full (Rules : Unbounded_String) return Unbounded_String is
          S : Unbounded_String := To_Unbounded_String ("<style>");
+         Marker : constant String (1 .. 400) := [others => 'm'];
       begin
-         for K in 1 .. 30_000 loop
+         for K in 1 .. 40_000 loop
             Append (S, ".f" & Img (K) & "{background-image:linear-gradient(rgb("
-                    & Img (K mod 256) & "," & Img (K / 256 mod 256) & ",3),red)}");
+                    & Img (K mod 256) & "," & Img (K / 256 mod 256) & ",3),red);"
+                    & "list-style-type:'" & Marker & Img (K) & "'}");
          end loop;
          Append (S, Rules);
          Append (S, "</style><p id=q class=r>q</p>");
@@ -663,6 +668,9 @@ procedure Document_Values_Test is
            Adi.CSS_Parser.Testing.Declaration_Reads;
       begin
          Load (V, To_String (Source));
+         Assert (HV.Statistics (V).Values_Refused > 0,
+                 "the filler takes the document past its budget:"
+                 & HV.Statistics (V).Values_Refused'Image);
          return Natural (Adi.CSS_Parser.Testing.Declaration_Reads - Before);
       end Reads;
 
@@ -915,7 +923,7 @@ procedure Document_Values_Test is
       L      : Length_Value;
    begin
       Section ("a document filling its budget with media queries' calc() is refused alone");
-      Load (Filler, To_String (Query_Calc (400_000, 9_000, Terms => 24)));
+      Load (Filler, To_String (Query_Calc (400_000, 20_000, Terms => 60)));
       Assert (HV.Statistics (Filler).Values_Refused > 0
               and then HV.Statistics (Filler).Value_Bytes <= VA.Max_Arena_Bytes,
               "the document is refused past its budget:"
@@ -1063,10 +1071,10 @@ procedure Document_Values_Test is
       Filler : constant HV.Html_View_Handle := HV.Create_Handle;
       Reader : constant HV.Html_View_Handle := HV.Create_Handle;
       Sheet  : Unbounded_String := To_Unbounded_String ("<style>#t{color:rgba(5,6,7,.5);list-style-type:'first'}");
-      Pad    : constant String (1 .. 1_000) := [others => 'x'];
-      --  Past the 16 MiB budget: a text charged twice its length and 150
-      --  bytes, a colour its size and 150 bytes, three to a rule.
-      Count  : constant Natural := (if Text then 9_000 else 40_000);
+      Pad    : constant String (1 .. 4_000) := [others => 'x'];
+      --  Past the 64 MiB budget: a text charged twice its length and 150
+      --  bytes, a colour its size and 150 bytes, seven to a rule.
+      Count  : constant Natural := (if Text then 9_000 else 62_000);
 
       function Colour (K : Natural) return String is
         ("rgba(" & Img (K mod 256) & "," & Img (K / 256 mod 256) & "," & Img (K / 65_536) & ",.5)");
@@ -1078,8 +1086,12 @@ procedure Document_Values_Test is
          if Text then
             Append (Sheet, ".t" & Img (K) & "{list-style-type:'" & Pad & Img (K) & "'}");
          else
-            Append (Sheet, ".c" & Img (K) & "{color:" & Colour (3 * K) & ";background-color:"
-                    & Colour (3 * K + 1) & ";outline-color:" & Colour (3 * K + 2) & "}");
+            Append (Sheet, ".c" & Img (K) & "{color:" & Colour (7 * K) & ";background-color:"
+                    & Colour (7 * K + 1) & ";outline-color:" & Colour (7 * K + 2)
+                    & ";border-top-color:" & Colour (7 * K + 3)
+                    & ";border-right-color:" & Colour (7 * K + 4)
+                    & ";border-bottom-color:" & Colour (7 * K + 5)
+                    & ";border-left-color:" & Colour (7 * K + 6) & "}");
          end if;
       end loop;
       --  Past the budget: a rule naming a value of the kind not held,
@@ -1250,6 +1262,7 @@ procedure Document_Values_Test is
       Count, In_Region : Natural;
       Held  : Natural;
       Before : constant Region_Mark := Mark;
+      Paragraphs : constant := 40_000;
    begin
       Section ("two views, one of them at its budget");
       Load (Small, To_String (Colours (50_000, 40)));
@@ -1257,15 +1270,15 @@ procedure Document_Values_Test is
       Assert (Count >= 40 and then In_Region = Count, "a view's items read its region");
       Held := RS.Entry_Count;
       --  Two styles a paragraph, each charged about a kilobyte: past the
-      --  16 MiB budget.
-      Load (Big, To_String (Colours (60_000, 10_000)));
+      --  64 MiB budget.
+      Load (Big, To_String (Colours (60_000, Paragraphs)));
       Assert (HV.Statistics (Big).Values_Refused > 0
               and then HV.Statistics (Big).Value_Bytes <= VA.Max_Arena_Bytes,
               "the document filling its budget is refused past it:"
               & HV.Statistics (Big).Values_Refused'Image
               & HV.Statistics (Big).Resolved_Entries'Image);
       Own_Items (Big, Count, In_Region);
-      Assert (In_Region > 0 and then In_Region < 20_000,
+      Assert (In_Region > 0 and then In_Region < 2 * Paragraphs,
               "its items read its region up to the budget:" & In_Region'Image);
       Assert (RS.Entry_Count = Held, "the store takes none of its styles");
       Show (Small, 500.0);

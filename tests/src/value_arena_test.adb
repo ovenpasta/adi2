@@ -9,6 +9,7 @@ with Ada.Strings.Unbounded;          use Ada.Strings.Unbounded;
 with Adi.Build_Profile;
 with Adi.Core;                       use Adi.Core;
 with Adi.CSS_Calc;
+with Adi.CSS_Calc.Testing;
 with Adi.CSS_Parser;
 with Adi.CSS_Styles;                 use Adi.CSS_Styles;
 use Adi.CSS_Styles.Store_Statistics;
@@ -738,6 +739,140 @@ procedure Value_Arena_Test is
    end Test_Refused_Text;
 
    ---------------------------------------------------------------------
+   --  An arena's calc() table names its expressions by number: several
+   --  read back each its own, an equal one answers the number it has, a
+   --  number past what the table holds (a released arena's, taken again
+   --  by one holding fewer; zero; the largest) reads as calc(0px), never
+   --  out of bounds, and one within it the new arena's own expression.
+   ---------------------------------------------------------------------
+
+   procedure Test_Calc_Table is
+      function Leaf (Part : Length_Value) return Float is
+        (case Part.Unit is
+            when Pct => Part.Amount * 2.0,
+            when Em  => Part.Amount * 16.0,
+            when others => Part.Amount);
+
+      function Value (L : Length_Value) return Float is
+        (Adi.CSS_Calc.Evaluate (L, Leaf'Access));
+
+      type Case_Text is record
+         Text  : Unbounded_String;
+         Value : Float;
+         Index : Natural;
+      end record;
+      function U (S : String) return Unbounded_String renames To_Unbounded_String;
+      Cases : constant array (1 .. 6) of Case_Text :=
+        [(U ("calc(100% - 3px)"), 197.0, 1),
+         (U ("calc(50% + 2em)"), 132.0, 2),
+         (U ("calc(100% - (2em + 3px))"), 165.0, 3),
+         (U ("min(10%, 3px + 1em)"), 19.0, 4),
+         (U ("calc(50% + 2em)"), 132.0, 2),
+         (U ("max(5px, 30% - 1em)"), 44.0, 5)];
+      L      : array (Cases'Range) of Length_Value;
+      A      : VA.Arena := VA.Open;
+      Number : constant VA.Arena := A;
+      Held   : array (1 .. VA.Max_Live_Arenas) of VA.Arena := [others => VA.Global];
+      N      : Natural := 0;
+      Again  : VA.Arena;
+      Fresh  : Length_Value;
+      Nodes, Exprs : Natural;
+   begin
+      Section ("an arena's calc() expressions by number");
+      for K in Cases'Range loop
+         Assert (VA.Parse_Calc (To_String (Cases (K).Text), L (K), A)
+                 and then L (K).Unit = Calc and then VA.Arena_Of (L (K)) = A,
+                 To_String (Cases (K).Text) & ": parsed into the arena");
+         Assert (VA.Calc_Index (L (K)) = Cases (K).Index,
+                 To_String (Cases (K).Text) & ": expression" & Cases (K).Index'Image
+                 & " (got" & VA.Calc_Index (L (K))'Image & ")");
+      end loop;
+      Assert (L (5) = L (2), "an equal expression is the same length");
+      for K in Cases'Range loop
+         Assert (abs (Value (L (K)) - Cases (K).Value) < 0.001,
+                 To_String (Cases (K).Text) & ": reads its own value (" & Value (L (K))'Image & ")");
+      end loop;
+      Adi.CSS_Calc.Testing.Table_Figures (Natural (A), Nodes, Exprs);
+      Assert (Exprs = 5, "the table holds five expressions:" & Exprs'Image);
+      Assert (Adi.CSS_Calc.Image (VA.Calc_Length (A, 0)) = "calc(0px)"
+              and then Value (VA.Calc_Length (A, 0)) = 0.0,
+              "index zero reads as calc(0px)");
+      Assert (Adi.CSS_Calc.Image (VA.Calc_Length (A, 6)) = "calc(0px)"
+              and then Adi.CSS_Calc.Image (VA.Calc_Length (A, 2 ** 20 - 1)) = "calc(0px)",
+              "one past the last, and the largest index, read as calc(0px)");
+
+      --  The number taken again, by an arena holding one expression.
+      VA.Release (A);
+      loop
+         Again := VA.Open;
+         exit when Again = Number or else Again = VA.Global;
+         N := N + 1;
+         Held (N) := Again;
+      end loop;
+      Assert (Again = Number, "the number comes back");
+      Assert (VA.Parse_Calc ("calc(7px + 1em)", Fresh, Again) and then VA.Calc_Index (Fresh) = 1,
+              "the new arena's first expression");
+      Assert (Adi.CSS_Calc.Image (L (3)) = "calc(0px)" and then Value (L (3)) = 0.0
+              and then Adi.CSS_Calc.Image (L (6)) = "calc(0px)",
+              "a kept length past what the new arena holds reads as calc(0px)");
+      Assert (abs (Value (L (1)) - 23.0) < 0.001,
+              "one within it reads the new arena's own expression (" & Value (L (1))'Image & ")");
+      for K in 2 .. 4 loop
+         Assert (VA.Parse_Calc ("calc(" & Img (Long_Long_Integer (K)) & "px + 1em)", Fresh, Again),
+                 "the new arena takes more");
+      end loop;
+      Assert (abs (Value (L (4)) - 20.0) < 0.001,
+              "a kept length reads the new arena's expression at its number (" & Value (L (4))'Image & ")");
+      VA.Release (Again);
+      for K in 1 .. N loop
+         VA.Release (Held (K));
+      end loop;
+   end Test_Calc_Table;
+
+   --  At the budget a refused calc() expression leaves the table as it
+   --  was: its nodes, its expressions, the arena's charge.
+   procedure Test_Calc_Refused is
+      A     : VA.Arena := VA.Open;
+      Saved : VA.Arena;
+      Pad   : constant String (1 .. 4_000) := [others => 'p'];
+      K     : Natural := 0;
+      T     : CSS_Text_Id;
+      R     : Value_Ref;
+      L     : Length_Value;
+      Nodes, Exprs, Nodes_2, Exprs_2 : Natural;
+   begin
+      Section ("a calc() expression refused at the budget leaves the table as it was");
+      Assert (VA.Parse_Calc ("calc(50% - 1px)", L, A), "an expression first");
+      VA.Enter (A, Saved);
+      loop
+         K := K + 1;
+         T := Intern_Text (Img (Long_Long_Integer (K)) & Pad);
+         exit when T = No_CSS_Text;
+      end loop;
+      loop
+         K := K + 1;
+         R := Intern (RGBA (K mod 256, K / 256 mod 256, 3, 0.5));
+         exit when Color_Of (R) = C (Transparent);
+      end loop;
+      VA.Leave (Saved);
+      declare
+         Refused : constant Natural := VA.Refused (A);
+         Bytes   : constant Natural := VA.Value_Bytes (A);
+      begin
+         Adi.CSS_Calc.Testing.Table_Figures (Natural (A), Nodes, Exprs);
+         Assert (not VA.Parse_Calc ("calc(100% - (2em + 3px))", L, A),
+                 "a new expression is refused");
+         Adi.CSS_Calc.Testing.Table_Figures (Natural (A), Nodes_2, Exprs_2);
+         Assert (Nodes_2 = Nodes and then Exprs_2 = Exprs and then Exprs = 1,
+                 "the table holds what it held:" & Nodes'Image & Exprs'Image & Nodes_2'Image
+                 & Exprs_2'Image);
+         Assert (VA.Value_Bytes (A) = Bytes and then VA.Refused (A) = Refused + 1,
+                 "the charge is unchanged, the refusal counted");
+      end;
+      VA.Release (A);
+   end Test_Calc_Refused;
+
+   ---------------------------------------------------------------------
    --  The edges of the layout, a number taken again
    ---------------------------------------------------------------------
 
@@ -1041,6 +1176,8 @@ begin
    Test_Numbers;
    Test_Budget;
    Test_Refused_Text;
+   Test_Calc_Table;
+   Test_Calc_Refused;
    Test_Edges;
    Test_Reuse;
    Test_Parser;

@@ -43,7 +43,7 @@ Key conventions:
 - Use descriptive `Assert` messages — on failure they are the only clue in the output
 - For floating-point comparisons, use an epsilon-based local helper that delegates to `Assert`
 - Always end with `Finish` — a test that never calls it cannot fail the process
-- Bound cost by work counts, not the clock (`Html_View.Statistics`: `Layout_Work`, `Cascade_Work`, `Float_Steps`; a package's `Testing` child): a time bound fails on a slow or busy machine without a bug. Where nothing counts the work, `Hang_Guard` is the only time bound
+- Bound cost by work counts, not the clock (`Html_View.Statistics`: `Layout_Work`, `Cascade_Work`, `Float_Steps`, `Parse_Work`; a package's `Testing` child): a time bound fails on a slow or busy machine without a bug. Where nothing counts the work, `Hang_Guard` is the only time bound
 - Keep a test well within `TEST_TIMEOUT` ([build](build.md#running)); `tools/run_tests.sh` reports each test's seconds after its name
 
 ## 2. Register in `tests/tests.gpr`

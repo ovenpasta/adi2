@@ -714,8 +714,13 @@ procedure Html_View_Svg_Test is
 
       Section ("end tag floods");
       declare
-         use type Ada.Calendar.Time;
-         Start : Ada.Calendar.Time;
+         --  Each end tag and list item is looked up by name: the parser's
+         --  work (Statistics.Parse_Work) lies from the work measured to a
+         --  quarter above it, where a walk of the open elements for each
+         --  would read about Max_Depth entries.
+         function Within (Measured : Positive) return Boolean is
+           (HV.Statistics (W).Parse_Work >= Measured
+            and then HV.Statistics (W).Parse_Work <= Measured + Measured / 4);
       begin
          Page := Null_Unbounded_String;
          for K in 1 .. HV.Max_Depth loop
@@ -728,10 +733,11 @@ procedure Html_View_Svg_Test is
             Append (Page, "</x>");
          end loop;
          Append (Page, "flood1");
-         Start := Ada.Calendar.Clock;
          Lay_Out (To_String (Page));
-         Assert (Shown ("flood1") and then Ada.Calendar.Clock - Start < 10.0,
-                 "175,000 unmatched end tags past 100,000 unopened HTML elements");
+         --  Measured 875,258: 5 an end tag, and one each element opened.
+         Assert (Shown ("flood1") and then Within (875_258),
+                 "175,000 unmatched end tags past 100,000 unopened HTML elements:"
+                 & HV.Statistics (W).Parse_Work'Image & " parse work");
 
          Page := Null_Unbounded_String;
          for K in 1 .. HV.Max_Depth - 2 loop
@@ -745,10 +751,11 @@ procedure Html_View_Svg_Test is
             Append (Page, "</x>");
          end loop;
          Append (Page, "</svg>flood2");
-         Start := Ada.Calendar.Clock;
          Lay_Out (To_String (Page));
-         Assert (Shown ("flood2") and then Ada.Calendar.Clock - Start < 10.0,
-                 "and past 100,000 unopened SVG elements");
+         --  Measured 1,225,260: 7 an end tag, and one each element opened.
+         Assert (Shown ("flood2") and then Within (1_225_260),
+                 "and past 100,000 unopened SVG elements:"
+                 & HV.Statistics (W).Parse_Work'Image & " parse work");
 
          Page := Null_Unbounded_String;
          for K in 1 .. HV.Max_Depth loop
@@ -762,11 +769,11 @@ procedure Html_View_Svg_Test is
             Append (Page, "<li><i>");
          end loop;
          Append (Page, "flood3");
-         Start := Ada.Calendar.Clock;
          Lay_Out (To_String (Page));
-         --  No count sees the parser's work: a hang guard.
-         Assert (Shown ("flood3") and then Ada.Calendar.Clock - Start < Hang_Guard,
-                 "and 100,000 list items past 100,000 unopened elements");
+         --  Measured 600,258: 6 a list item, and one each element opened.
+         Assert (Shown ("flood3") and then Within (600_258),
+                 "and 100,000 list items past 100,000 unopened elements:"
+                 & HV.Statistics (W).Parse_Work'Image & " parse work");
       end;
    end Test_Review;
 

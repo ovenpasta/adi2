@@ -9377,6 +9377,69 @@ procedure Html_View_Test is
       New_Line;
    end Test_Html_And_Body_Boxes;
 
+   --  The bounds an end tag, or a start tag closing an element, stops at
+   --  however the open elements are found: an HTML end tag at an
+   --  integration point, an SVG end tag at an HTML element, an implied
+   --  li end at an SVG element, a breakout at an integration point; and
+   --  an end tag of another name hashing alike closes nothing.
+   procedure Test_End_Tag_Bounds is
+      W  : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+      LF : constant Character := ASCII.LF;
+
+      procedure Expect_Tree (Source, Expected, What : String) is
+      begin
+         Adi.Widget.Html_View.Set_HTML (W, Source);
+         declare
+            Got : constant String := Adi.Widget.Html_View.Testing.Document_Tree (W);
+         begin
+            Assert (Got = Expected, What & ":" & LF & Got & "expected:" & LF & Expected);
+         end;
+      end Expect_Tree;
+   begin
+      Put_Line ("Test: end tag bounds");
+      Expect_Tree ("<div><svg><foreignObject><p>x</div>y",
+         "<div>" & LF
+         & "  <svg:svg>" & LF
+         & "    <svg:foreignObject> ^" & LF
+         & "      <p> ^" & LF
+         & "        ""x"" ^" & LF
+         & "        ""y"" ^" & LF,
+         "an HTML end tag stops at an integration point");
+      Expect_Tree ("<svg><g><foreignObject><div><svg><rect></g>w",
+         "<svg:svg>" & LF
+         & "  <svg:g> ^" & LF
+         & "    <svg:foreignObject> ^" & LF
+         & "      <div> ^" & LF
+         & "        <svg:svg> ^" & LF
+         & "          <svg:rect> ^" & LF
+         & "            ""w"" ^" & LF,
+         "an SVG end tag stops at an HTML element");
+      Expect_Tree ("<ul><li><svg><foreignObject><li>z",
+         "<ul>" & LF
+         & "  <li>" & LF
+         & "    <svg:svg>" & LF
+         & "      <svg:foreignObject> ^" & LF
+         & "        <li> ^" & LF
+         & "          ""z"" ^" & LF,
+         "an implied li end stops at an SVG element");
+      Expect_Tree ("<svg><foreignObject><svg><g><p>q",
+         "<svg:svg>" & LF
+         & "  <svg:foreignObject> ^" & LF
+         & "    <svg:svg> ^" & LF
+         & "      <svg:g> ^" & LF
+         & "    <p> ^" & LF
+         & "      ""q"" ^" & LF,
+         "a breakout stops at an integration point");
+      --  Names whose hashes are the same are told apart.
+      Expect_Tree ("<x@a@z>a</xaba;>b",
+         "<x@a@z>" & LF
+         & "  ""a""" & LF
+         & "  ""b""" & LF,
+         "an end tag of a name hashing alike closes nothing");
+      New_Line;
+   end Test_End_Tag_Bounds;
+
    --  A box whose height a declared height, a min-height or a
    --  max-height decides: the automatic height first, holding the last
    --  child's bottom margin where that margin cannot collapse with the
@@ -9516,6 +9579,7 @@ begin
    Test_Parsing_A_Document_Leaves_Nothing_Behind;
    Test_Root_Font_Size_Drives_Rem;
    Test_Html_And_Body_Boxes;
+   Test_End_Tag_Bounds;
    Test_Height_Limits_And_Margins;
    Test_Initial_Is_Not_Inherited;
 

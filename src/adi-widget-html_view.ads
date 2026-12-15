@@ -316,6 +316,11 @@ package Adi.Widget.Html_View is
       --  whether it ran out (Cascade_Work_Factor).
       Cascade_Work : Natural := 0;
       Cascade_Cut  : Boolean := False;
+      --  The last document's tree: the work finding what each tag closes,
+      --  one for each look-up by name among the elements left unopened
+      --  past Max_Depth, and each slot probed in the table of the names of
+      --  the elements open. Clear keeps it, as it keeps Nodes.
+      Parse_Work   : Natural := 0;
       --  In the last layout: blocks whose lines were reordered for bidi,
       --  blocks past Max_Bidi_Block_Characters laid out unreordered, and
       --  box fragments not drawn past Max_Bidi_Line_Slots.

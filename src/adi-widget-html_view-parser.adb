@@ -4,9 +4,11 @@
 pragma Ada_2022;
 
 with Ada.Containers.Indefinite_Hashed_Sets;
+with Ada.Finalization;
 with Ada.Strings;
 with Ada.Strings.Fixed;
 with Ada.Strings.Hash;
+with Ada.Unchecked_Deallocation;
 with Adi.CSS_Imports;
 with Adi.Log;
 with Adi.Widget.Html_View.Bidi_Prep;   use Adi.Widget.Html_View.Bidi_Prep;
@@ -44,42 +46,86 @@ package body Adi.Widget.Html_View.Parser is
    Unopened_SVG_Element : constant := 1;
    Unopened_Integration : constant := 2;
 
-   --  Whether Name, in ASCII lower case, is Tag folded to ASCII lower case.
-   function Folded_Equal (Tag : Unbounded_String; Name : String) return Boolean is
-   begin
-      if Length (Tag) /= Name'Length then
-         return False;
-      end if;
-      for K in 1 .. Name'Length loop
-         declare
-            C : constant Character := Element (Tag, K);
-         begin
-            if (if C in 'A' .. 'Z' then Character'Val (Character'Pos (C) + 32) else C)
-                 /= Name (Name'First + K - 1)
-            then
-               return False;
-            end if;
-         end;
-      end loop;
-      return True;
-   end Folded_Equal;
+   --  Slots of the parser's table of the names of the elements open: a
+   --  power of two at least four times the names open at once, at most
+   --  Max_Depth + 1, so the table stays at most a quarter full.
+   Open_Name_Slots : constant := 2048;
+   pragma Compile_Time_Error
+     (Open_Name_Slots < 4 * (Max_Depth + 1), "Open_Name_Slots below four times Max_Depth + 1");
 
-   --  Whether Tag is a word of List, words separated by spaces.
-   function In_List (List : String; Tag : Unbounded_String) return Boolean is
-      First : Positive := List'First;
+   --  Ada.Strings.Hash of Name, of a name past 16 characters its first
+   --  and last eight with its length, the bits mixed so that the low
+   --  ones, which pick a slot, depend on all of them. A probe passes at
+   --  most the names open, however they hash.
+   function Mixed_Hash (Name : String) return Ada.Containers.Hash_Type is
+      use type Ada.Containers.Hash_Type;
+      Ends : String (1 .. 16);
+      H    : Ada.Containers.Hash_Type;
    begin
-      for K in List'Range loop
-         if List (K) = ' ' then
-            if K > First and then Tag = List (First .. K - 1) then
-               return True;
-            end if;
-            First := K + 1;
-         elsif K = List'Last and then Tag = List (First .. K) then
-            return True;
-         end if;
-      end loop;
-      return False;
-   end In_List;
+      if Name'Length <= 16 then
+         H := Ada.Strings.Hash (Name);
+      else
+         Ends (1 .. 8) := Name (Name'First .. Name'First + 7);
+         Ends (9 .. 16) := Name (Name'Last - 7 .. Name'Last);
+         H := Ada.Strings.Hash (Ends) + Ada.Containers.Hash_Type'Mod (Name'Length) * 16#9E37_79B9#;
+      end if;
+      H := (H xor H / 2 ** 16) * 16#45D9_F3B#;
+      H := (H xor H / 2 ** 16) * 16#45D9_F3B#;
+      return H xor H / 2 ** 16;
+   end Mixed_Hash;
+
+   --  The elements open at once: html, and Max_Depth inside it.
+   Max_Open : constant := Max_Depth + 1;
+   type Open_Array is array (1 .. Max_Open) of Natural;
+   type Open_Bits is array (1 .. Max_Open) of Boolean;
+   type Slot_Array is array (1 .. Open_Name_Slots) of Natural;
+
+   --  The parser's elements open, filed by name. The names of the
+   --  elements open each have an id while an element of that name is
+   --  open, at most Max_Open: Slots, hashed by name (linear probing, 0
+   --  for a free slot), hold the ids; by id, the slot its hash picks and
+   --  the slot it is in, the places of the innermost HTML and SVG
+   --  elements of that name, 0 for none, whose tag names it, and whether
+   --  its SVG elements' tag differs from the name in case (SVG's
+   --  camel-case names). A name leaves when its last element closes; its
+   --  id waits in Free. By place
+   --  on the stack, the element's name id and the place of the next
+   --  element below it of the same name and namespace; and the places of
+   --  the HTML elements, of the SVG elements and of the integration
+   --  points, innermost last.
+   type Open_Table is record
+      Slots              : Slot_Array := [others => 0];
+      Home, Slot_Of      : Open_Array := [others => 0];
+      Innermost_HTML     : Open_Array := [others => 0];
+      Innermost_SVG      : Open_Array := [others => 0];
+      Folded             : Open_Bits := [others => False];
+      Ids                : Natural := 0;
+      Free               : Open_Array := [others => 0];
+      Free_Count         : Natural := 0;
+      Place_Name         : Open_Array := [others => 0];
+      Below_Same         : Open_Array := [others => 0];
+      HTML_At, SVG_At    : Open_Array := [others => 0];
+      Integration_At     : Open_Array := [others => 0];
+      HTML_Count         : Natural := 0;
+      SVG_Count          : Natural := 0;
+      Integration_Count  : Natural := 0;
+   end record;
+
+   type Open_Table_Access is access Open_Table;
+
+   procedure Free is new Ada.Unchecked_Deallocation (Open_Table, Open_Table_Access);
+
+   --  An Open_Table on the heap, as long as the holder.
+   type Open_Table_Holder is new Ada.Finalization.Limited_Controlled with record
+      Table : Open_Table_Access := new Open_Table;
+   end record;
+
+   overriding procedure Finalize (H : in out Open_Table_Holder);
+
+   overriding procedure Finalize (H : in out Open_Table_Holder) is
+   begin
+      Free (H.Table);
+   end Finalize;
 
    --  The open elements a start tag Name closes when in scope (li the
    --  open li, a cell the open cell, ...): HTML's implied end tags.
@@ -325,9 +371,16 @@ package body Adi.Widget.Html_View.Parser is
       Unopened_Space : Node_Index_Vectors.Vector;
       --  Where the HTML ones are and where the SVG ones are among them;
       --  and, by name, where each HTML and each SVG one is. An end tag or
-      --  a start tag closing one finds it in constant time.
+      --  a start tag closing one finds it by a look-up of its name.
       HTML_At, SVG_At       : Node_Index_Vectors.Vector;
       HTML_Names, SVG_Names : Rule_Buckets.Map;
+      --  The elements open, filed by name (Open_Table): Push and Pop keep
+      --  them, so a tag finds the open element it closes, or that there is
+      --  none, probing a table that holds the names open alone. An HTML
+      --  element is filed under its name, an SVG element under its name
+      --  in ASCII lower case.
+      Open_Names : Open_Table_Holder;
+      T          : Open_Table renames Open_Names.Table.all;
       CSS_Buffer : Unbounded_String := Null_Unbounded_String;
       --  What the document's imports have spent of their limits.
       Imports    : Adi.CSS_Imports.Budget;
@@ -481,36 +534,181 @@ package body Adi.Widget.Html_View.Parser is
       function Integration_At (Idx : Positive) return Boolean is
         (Is_SVG (Idx) and then Is_Integration_Point (Self.Doc.Nodes (Idx).Tag_Name));
 
-      --  The innermost element left unopened named Name in Names, or 0.
-      function Innermost (Names : Rule_Buckets.Map; Name : String) return Natural is
-         Position : constant Rule_Buckets.Cursor := Names.Find (Name);
+      --  An entry read finding what a tag closes (Statistics.Parse_Work),
+      --  saturating.
+      procedure Visit with Inline is
       begin
-         if Rule_Buckets.Has_Element (Position) then
+         if Self.Stats.Parse_Work < Natural'Last then
+            Self.Stats.Parse_Work := Self.Stats.Parse_Work + 1;
+         end if;
+      end Visit;
+
+      --  Whether Name, in ASCII lower case, is the name id Id files: the
+      --  tag of an HTML element of that name, which is in lower case, or
+      --  of an SVG element, folded to lower case where SVG gives the name
+      --  another case (Folded).
+      function Is_Name (Id : Positive; Name : String) return Boolean is
+         HTML  : constant Boolean := T.Innermost_HTML (Id) /= 0;
+         Place : constant Positive :=
+           (if HTML then T.Innermost_HTML (Id) else T.Innermost_SVG (Id));
+         Tag   : Unbounded_String renames Self.Doc.Nodes.Constant_Reference (Stack.Element (Place)).Tag_Name;
+      begin
+         if HTML or else not T.Folded (Id) then
+            return Tag = Name;
+         end if;
+         return ASCII_Lower (To_String (Tag)) = Name;
+      end Is_Name;
+
+      --  The slot after Slot, the first after the last.
+      function Next_Slot (Slot : Positive) return Positive is
+        (if Slot = Open_Name_Slots then 1 else Slot + 1);
+
+      --  The slot of Name, whose Mixed_Hash picks Home: the one holding
+      --  its id, else the free one it would take; each slot probed read.
+      function Name_Slot (Name : String; Home : Positive) return Positive is
+         Slot : Positive := Home;
+      begin
+         loop
+            Visit;
             declare
-               At_List : Rule_Index_Vectors.Vector renames
-                 Names.Constant_Reference (Position).Element.all;
+               Id : constant Natural := T.Slots (Slot);
             begin
-               if not At_List.Is_Empty then
-                  return At_List.Last_Element;
-               end if;
+               exit when Id = 0 or else (T.Home (Id) = Home and then Is_Name (Id, Name));
+            end;
+            Slot := Next_Slot (Slot);
+         end loop;
+         return Slot;
+      end Name_Slot;
+
+      --  The slot Name's hash picks.
+      function Home_Of (Name : String) return Positive is
+        (Natural (Ada.Containers."mod" (Mixed_Hash (Name), Open_Name_Slots)) + 1);
+
+      --  The id of Name, 0 when no element of that name is open.
+      function Name_Id (Name : String) return Natural is
+        (T.Slots (Name_Slot (Name, Home_Of (Name))));
+
+      --  The id of Name, it filed when no element of that name is open.
+      procedure File_Name (Name : String; Id : out Positive) is
+         Home : constant Positive := Home_Of (Name);
+         Slot : constant Positive := Name_Slot (Name, Home);
+      begin
+         if T.Slots (Slot) /= 0 then
+            Id := T.Slots (Slot);
+            return;
+         end if;
+         if T.Free_Count = 0 then
+            T.Ids := T.Ids + 1;
+            Id := T.Ids;
+         else
+            Id := T.Free (T.Free_Count);
+            T.Free_Count := T.Free_Count - 1;
+         end if;
+         T.Home (Id) := Home;
+         T.Slot_Of (Id) := Slot;
+         T.Folded (Id) := False;
+         T.Slots (Slot) := Id;
+      end File_Name;
+
+      --  Id's name out of the table, its last element closed. Names enter
+      --  and leave last in, first out: one is filed when its outermost
+      --  element opens and leaves when that element closes, and elements
+      --  close in reverse. So each name after the freed slot in its run
+      --  was filed before it, while that slot was taken, and a probe from
+      --  its home still finds it: nothing moves (development builds check).
+      procedure Remove_Name (Id : Positive) is
+         Hole : constant Positive := T.Slot_Of (Id);
+      begin
+         T.Slots (Hole) := 0;
+         T.Slot_Of (Id) := 0;
+         T.Free_Count := T.Free_Count + 1;
+         T.Free (T.Free_Count) := Id;
+         if Adi.Build_Profile.Is_Development then
+            declare
+               Slot : Positive := Next_Slot (Hole);
+            begin
+               while T.Slots (Slot) /= 0 loop
+                  declare
+                     Home : constant Positive := T.Home (T.Slots (Slot));
+                  begin
+                     --  A name whose home is outside (Hole, Slot] would
+                     --  have to move back into the hole.
+                     if (if Hole <= Slot then Home <= Hole or else Home > Slot
+                         else Home <= Hole and then Home > Slot)
+                     then
+                        raise Program_Error with "Html_View: a name would have to move in the table of open names";
+                     end if;
+                  end;
+                  Slot := Next_Slot (Slot);
+               end loop;
             end;
          end if;
-         return 0;
+      end Remove_Name;
+
+      --  The innermost HTML element, SVG element and integration point
+      --  open, 0 for none.
+      function Last_HTML return Natural is
+        (if T.HTML_Count = 0 then 0 else T.HTML_At (T.HTML_Count));
+      function Last_SVG return Natural is
+        (if T.SVG_Count = 0 then 0 else T.SVG_At (T.SVG_Count));
+      function Last_Integration return Natural is
+        (if T.Integration_Count = 0 then 0 else T.Integration_At (T.Integration_Count));
+
+      --  Where the elements a tag may close are filed by name: those left
+      --  unopened, HTML (Left_HTML) or SVG (Left_SVG), and those open.
+      type Filing is (Left_HTML, Left_SVG, Open_HTML, Open_SVG);
+
+      --  The innermost element named Name among those filed in Filed, or
+      --  0: one entry read among those left unopened, each slot probed
+      --  among those open.
+      function Innermost (Filed : Filing; Name : String) return Natural is
+
+         function Last_Placed (Names : Rule_Buckets.Map) return Natural is
+            Position : constant Rule_Buckets.Cursor := Names.Find (Name);
+         begin
+            if Rule_Buckets.Has_Element (Position) then
+               declare
+                  At_List : Rule_Index_Vectors.Vector renames
+                    Names.Constant_Reference (Position).Element.all;
+               begin
+                  if not At_List.Is_Empty then
+                     return At_List.Last_Element;
+                  end if;
+               end;
+            end if;
+            return 0;
+         end Last_Placed;
+
+         Id : Natural;
+      begin
+         case Filed is
+            when Left_HTML =>
+               Visit;
+               return Last_Placed (HTML_Names);
+            when Left_SVG =>
+               Visit;
+               return Last_Placed (SVG_Names);
+            when Open_HTML | Open_SVG =>
+               Id := Name_Id (Name);
+               return (if Id = 0 then 0
+                       elsif Filed = Open_HTML then T.Innermost_HTML (Id)
+                       else T.Innermost_SVG (Id));
+         end case;
       end Innermost;
 
       --  The innermost of those named by a word of List.
-      function Innermost_Of (Names : Rule_Buckets.Map; List : String) return Natural is
+      function Innermost_Of (Filed : Filing; List : String) return Natural is
          Result : Natural := 0;
          First  : Positive := List'First;
       begin
          for K in List'Range loop
             if List (K) = ' ' then
                if K > First then
-                  Result := Natural'Max (Result, Innermost (Names, List (First .. K - 1)));
+                  Result := Natural'Max (Result, Innermost (Filed, List (First .. K - 1)));
                end if;
                First := K + 1;
             elsif K = List'Last then
-               Result := Natural'Max (Result, Innermost (Names, List (First .. K)));
+               Result := Natural'Max (Result, Innermost (Filed, List (First .. K)));
             end if;
          end loop;
          return Result;
@@ -521,7 +719,7 @@ package body Adi.Widget.Html_View.Parser is
 
       --  The innermost integration point left unopened, or 0.
       function Innermost_Integration return Natural is
-        (Innermost_Of (SVG_Names, "foreignobject desc title"));
+        (Innermost_Of (Left_SVG, "foreignobject desc title"));
 
       --  HTML's adjusted current node: the innermost element left
       --  unopened, else the current node. Is it an SVG element, an
@@ -539,19 +737,66 @@ package body Adi.Widget.Html_View.Parser is
       function Lost return Boolean is
         (not SVG_At.Is_Empty and then not Under_SVG (Self, Current_Parent));
 
+      --  The name an SVG element is filed under.
+      function SVG_Key (Idx : Positive) return String is
+        (ASCII_Lower (To_String (Self.Doc.Nodes (Idx).Tag_Name)));
+
       procedure Push (Idx : Positive; Raw : String) is
+         N     : Node renames Self.Doc.Nodes.Constant_Reference (Idx).Element.all;
+         Place : Positive;
+         Id    : Positive;
       begin
          Stack.Append (New_Item => Natural (Idx));
          Stack_Raw.Append (To_Unbounded_String (Raw));
-         if not Is_SVG (Idx) and then Inert (Self.Doc.Nodes (Idx).Tag_Name) then
-            Inert_Open := Inert_Open + 1;
+         Place := Positive (Stack.Length);
+         if N.Namespace = SVG_Namespace then
+            declare
+               Key : constant String := ASCII_Lower (To_String (N.Tag_Name));
+            begin
+               File_Name (Key, Id);
+               T.Folded (Id) := N.Tag_Name /= Key;
+            end;
+            T.Below_Same (Place) := T.Innermost_SVG (Id);
+            T.Innermost_SVG (Id) := Place;
+            T.SVG_Count := T.SVG_Count + 1;
+            T.SVG_At (T.SVG_Count) := Place;
+            if Is_Integration_Point (N.Tag_Name) then
+               T.Integration_Count := T.Integration_Count + 1;
+               T.Integration_At (T.Integration_Count) := Place;
+            end if;
+         else
+            File_Name (To_String (N.Tag_Name), Id);
+            T.Below_Same (Place) := T.Innermost_HTML (Id);
+            T.Innermost_HTML (Id) := Place;
+            T.HTML_Count := T.HTML_Count + 1;
+            T.HTML_At (T.HTML_Count) := Place;
+            if Inert (N.Tag_Name) then
+               Inert_Open := Inert_Open + 1;
+            end if;
          end if;
+         T.Place_Name (Place) := Id;
       end Push;
 
       procedure Pop is
-         Idx : constant Positive := Positive (Stack.Last_Element);
+         Idx   : constant Positive := Positive (Stack.Last_Element);
+         Place : constant Positive := Positive (Stack.Length);
+         Id    : constant Positive := T.Place_Name (Place);
+         SVG   : constant Boolean := Last_SVG = Place;
       begin
-         if not Is_SVG (Idx) and then Inert (Self.Doc.Nodes (Idx).Tag_Name) then
+         if SVG then
+            T.Innermost_SVG (Id) := T.Below_Same (Place);
+            T.SVG_Count := T.SVG_Count - 1;
+            if Last_Integration = Place then
+               T.Integration_Count := T.Integration_Count - 1;
+            end if;
+         else
+            T.Innermost_HTML (Id) := T.Below_Same (Place);
+            T.HTML_Count := T.HTML_Count - 1;
+         end if;
+         if T.Innermost_HTML (Id) = 0 and then T.Innermost_SVG (Id) = 0 then
+            Remove_Name (Id);
+         end if;
+         if not SVG and then Inert (Self.Doc.Nodes (Idx).Tag_Name) then
             Inert_Open := Inert_Open - 1;
          elsif not SVG_Styles_Open.Is_Empty
            and then SVG_Sheet_Nodes (SVG_Styles_Open.Last_Element) = Idx
@@ -816,13 +1061,15 @@ package body Adi.Widget.Html_View.Parser is
       --  unopened or open, the innermost HTML element of that name. SVG
       --  elements are passed over, but an integration point bounds the
       --  search, as HTML's special elements and scopes do. 0 for none.
+      --  Found by name: one look-up among those left unopened, a probe
+      --  of the names open.
       procedure Find_HTML_End (Name : String; Unopened_At, Stack_At : out Natural) is
       begin
          Unopened_At := 0;
          Stack_At := 0;
          if not Unopened.Is_Empty then
             declare
-               Found : constant Natural := Innermost (HTML_Names, Name);
+               Found : constant Natural := Innermost (Left_HTML, Name);
                Bound : constant Natural := Innermost_Integration;
             begin
                if Found > Bound then
@@ -833,27 +1080,110 @@ package body Adi.Widget.Html_View.Parser is
                end if;
             end;
          end if;
-         for S in reverse 1 .. Natural (Stack.Length) loop
+         declare
+            Found : constant Natural := Innermost (Open_HTML, Name);
+         begin
+            if Found > Last_Integration then
+               Stack_At := Found;
+            end if;
+         end;
+      end Find_HTML_End;
+
+      --  Development builds: the elements open, filed by name, are those
+      --  on Stack, each under its own name and in its place; the table
+      --  holds the names open alone, each where a probe finds it; closing
+      --  them all, innermost first, leaves no name with one open.
+      procedure Check_Open_Names with No_Inline;
+      procedure Check_Open_Names is
+         HTML_Left        : Natural := T.HTML_Count;
+         SVG_Left         : Natural := T.SVG_Count;
+         Integration_Left : Natural := T.Integration_Count;
+         Innermost_HTML   : Open_Array := T.Innermost_HTML;
+         Innermost_SVG    : Open_Array := T.Innermost_SVG;
+
+         procedure Out_Of_Step is
+         begin
+            raise Program_Error with "Html_View: the open elements filed by name are out of step";
+         end Out_Of_Step;
+
+         procedure Expect (At_List : Open_Array; Left : in out Natural; Place : Positive) is
+         begin
+            if Left = 0 or else At_List (Left) /= Place then
+               Out_Of_Step;
+            end if;
+            Left := Left - 1;
+         end Expect;
+
+         --  The innermost element named Id in Places is at Place: the next
+         --  below it becomes the innermost.
+         procedure Take (Places : in out Open_Array; Id : Positive; Place : Positive) is
+         begin
+            if Places (Id) /= Place then
+               Out_Of_Step;
+            end if;
+            Places (Id) := T.Below_Same (Place);
+         end Take;
+
+         --  The table's probes are not the document's work.
+         Work  : constant Natural := Self.Stats.Parse_Work;
+         Filed : Natural := 0;
+      begin
+         for Slot in T.Slots'Range loop
             declare
-               Idx : constant Positive := Positive (Stack.Element (S));
+               Id : constant Natural := T.Slots (Slot);
             begin
-               if Is_SVG (Idx) then
-                  if Integration_At (Idx) then
-                     return;
+               if Id /= 0 then
+                  Filed := Filed + 1;
+                  if T.Slot_Of (Id) /= Slot
+                    or else Name_Slot (ASCII_Lower (To_String (Self.Doc.Nodes (Stack.Element
+                                         (if T.Innermost_HTML (Id) /= 0 then T.Innermost_HTML (Id)
+                                          else T.Innermost_SVG (Id))).Tag_Name)), T.Home (Id)) /= Slot
+                    or else (T.Innermost_HTML (Id) = 0 and then T.Innermost_SVG (Id) = 0)
+                  then
+                     Out_Of_Step;
                   end if;
-               elsif Self.Doc.Nodes (Idx).Kind = Element_Node
-                 and then Self.Doc.Nodes (Idx).Tag_Name = Name
-               then
-                  Stack_At := S;
-                  return;
                end if;
             end;
          end loop;
-      end Find_HTML_End;
+         Self.Stats.Parse_Work := Work;
+         if Filed + T.Free_Count /= T.Ids then
+            Out_Of_Step;
+         end if;
+         for S in reverse 1 .. Natural (Stack.Length) loop
+            declare
+               Idx : constant Positive := Positive (Stack (S));
+               Id  : constant Positive := T.Place_Name (S);
+            begin
+               if Is_SVG (Idx) then
+                  if not Is_Name (Id, SVG_Key (Idx)) then
+                     Out_Of_Step;
+                  end if;
+                  Expect (T.SVG_At, SVG_Left, S);
+                  Take (Innermost_SVG, Id, S);
+                  if Integration_At (Idx) then
+                     Expect (T.Integration_At, Integration_Left, S);
+                  end if;
+               else
+                  if not Is_Name (Id, To_String (Self.Doc.Nodes (Idx).Tag_Name)) then
+                     Out_Of_Step;
+                  end if;
+                  Expect (T.HTML_At, HTML_Left, S);
+                  Take (Innermost_HTML, Id, S);
+               end if;
+            end;
+         end loop;
+         if HTML_Left + SVG_Left + Integration_Left > 0
+           or else (for some Place of Innermost_HTML => Place /= 0)
+           or else (for some Place of Innermost_SVG => Place /= 0)
+         then
+            Out_Of_Step;
+         end if;
+      end Check_Open_Names;
    begin
       --  Anything that rebuilds the document invalidates a layout of
       --  the previous one.
       Self.Doc_Generation := Self.Doc_Generation + 1;
+      Self.Stats.Parse_Work := 0;
       Self.Doc.Nodes.Clear;
       Self.Doc.Pseudo_Nodes.Clear;
       Drop_Cascades (Self);
@@ -888,14 +1218,16 @@ package body Adi.Widget.Html_View.Parser is
               Tag_Name  => To_Unbounded_String ("html"),
               Attrs     => (others => Null_Unbounded_String),
               Children  => <>));
-      Stack.Append (New_Item => 1);
-      Stack_Raw.Append (To_Unbounded_String ("html"));
+      Push (1, "html");
       Head := Append_Element_Node (Self, 1, "head", (others => Null_Unbounded_String));
       Push (Head, "head");
       Head_Open := True;
 
       if Source'Length = 0 then
          Start_Body ("");
+         if Adi.Build_Profile.Is_Development then
+            Check_Open_Names;
+         end if;
          Load_Combined_CSS (Self, "");
          return;
       end if;
@@ -947,9 +1279,8 @@ package body Adi.Widget.Html_View.Parser is
             S     : Natural := Natural (Stack.Length);
          begin
             if Bound = 0 then
-               while S > 1 and then Is_SVG (Stack (S)) and then not Integration_At (Stack (S)) loop
-                  S := S - 1;
-               end loop;
+               --  Down to the innermost HTML element or integration point.
+               S := Natural'Max (Last_HTML, Last_Integration);
                --  The svg's source closed before what is open in it goes.
                if SVG_Root /= 0 and then S < SVG_Position then
                   Finish_SVG (I - 1, Closed => False);
@@ -971,7 +1302,7 @@ package body Adi.Widget.Html_View.Parser is
          begin
             if not Unopened.Is_Empty then
                declare
-                  Found : constant Natural := Innermost (SVG_Names, Name);
+                  Found : constant Natural := Innermost (Left_SVG, Name);
                   Bound : constant Natural := Last_Of (HTML_At);
                begin
                   if Found > Bound then
@@ -982,20 +1313,22 @@ package body Adi.Widget.Html_View.Parser is
                   end if;
                end;
             end if;
-            for S in reverse 2 .. Natural (Stack.Length) loop
-               declare
-                  Idx : constant Positive := Positive (Stack.Element (S));
-               begin
-                  if not Is_SVG (Idx) then
-                     return False;
-                  elsif Folded_Equal (Self.Doc.Nodes (Idx).Tag_Name, Name) then
-                     Pop_To (S, (if Idx = SVG_Root then Tag_Last else I - 1),
+            --  The innermost SVG element open of that name, unless an HTML
+            --  element is open inside it.
+            declare
+               Found : constant Natural := Innermost (Open_SVG, Name);
+            begin
+               if Found > Last_HTML then
+                  declare
+                     Idx : constant Positive := Positive (Stack.Element (Found));
+                  begin
+                     Pop_To (Found, (if Idx = SVG_Root then Tag_Last else I - 1),
                              Closed => Idx = SVG_Root);
                      Clear_Unopened;
                      return True;
-                  end if;
-               end;
-            end loop;
+                  end;
+               end if;
+            end;
             return False;
          end End_Foreign;
 
@@ -1305,9 +1638,9 @@ package body Adi.Widget.Html_View.Parser is
                               if Implied_Scope (Name) /= "" and then not Unopened.Is_Empty then
                                  declare
                                     Target : constant Natural :=
-                                      Innermost_Of (HTML_Names, Implied_Targets (Name));
+                                      Innermost_Of (Left_HTML, Implied_Targets (Name));
                                     Bound  : constant Natural :=
-                                      Natural'Max (Innermost_Of (HTML_Names, Implied_Scope (Name)),
+                                      Natural'Max (Innermost_Of (Left_HTML, Implied_Scope (Name)),
                                                    Last_Of (SVG_At));
                                  begin
                                     if Target > Bound then
@@ -1316,30 +1649,19 @@ package body Adi.Widget.Html_View.Parser is
                                  end;
 
                               elsif Implied_Scope (Name) /= "" then
+                                 --  The innermost target open, unless an
+                                 --  element bounding its scope, or an SVG
+                                 --  element, is open inside it (none is
+                                 --  when it is the current node).
                                  declare
-                                    Implied_Pos : Natural := 0;
+                                    Target : constant Natural :=
+                                      Innermost_Of (Open_HTML, Implied_Targets (Name));
                                  begin
-                                    for S_Pos in reverse 1 .. Natural (Stack.Length) loop
-                                       declare
-                                          Candidate_Idx : constant Positive :=
-                                            Positive (Stack.Element (Positive (S_Pos)));
-                                       begin
-                                          exit when Is_SVG (Candidate_Idx);
-                                          if Self.Doc.Nodes (Candidate_Idx).Kind = Element_Node then
-                                             if In_List (Implied_Targets (Name),
-                                                         Self.Doc.Nodes (Candidate_Idx).Tag_Name)
-                                             then
-                                                Implied_Pos := S_Pos;
-                                                exit;
-                                             end if;
-                                             exit when In_List (Implied_Scope (Name),
-                                                                Self.Doc.Nodes (Candidate_Idx).Tag_Name);
-                                          end if;
-                                       end;
-                                    end loop;
-
-                                    if Implied_Pos > 0 then
-                                       Pop_To (Implied_Pos, I - 1);
+                                    if Target > Last_SVG
+                                      and then (Target = Natural (Stack.Length)
+                                                or else Target >= Innermost_Of (Open_HTML, Implied_Scope (Name)))
+                                    then
+                                       Pop_To (Target, I - 1);
                                     end if;
                                  end;
                               end if;
@@ -1438,6 +1760,9 @@ package body Adi.Widget.Html_View.Parser is
       end;
 
       Finish_Html_Body;
+      if Adi.Build_Profile.Is_Development then
+         Check_Open_Names;
+      end if;
 
       --  The body's link attribute colours every link.
       if Self.Doc.Body_Element /= 0 then

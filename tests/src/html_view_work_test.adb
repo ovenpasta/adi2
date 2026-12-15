@@ -14,8 +14,10 @@ with Test_Support; use Test_Support;
 --  Adi.Widget.Html_View against inputs that make its layout work: glued
 --  content, many layers, measurement nested past Max_Depth, tens of
 --  thousands of floats, and the layout's work budget. The work stays
---  within a bound for each node, or stops at the budget. Kept apart from
---  html_view_limits_test, whose time budget it would share.
+--  within a bound for each node, or stops at the budget. And the parser's
+--  work finding what each tag closes, the same however deep the tag.
+--  Kept apart from html_view_limits_test, whose time budget it would
+--  share.
 procedure Html_View_Work_Test is
 
    use type Adi.Widget.Html_View.Html_View_Handle;
@@ -396,6 +398,164 @@ procedure Html_View_Work_Test is
       New_Line;
    end Test_Work_Cut_Only_When_Cut;
 
+   --  The parser's work (Statistics.Parse_Work): a tag finds what it
+   --  closes by name, so the entries it reads do not grow with the depth
+   --  of the elements open, or of those left unopened past Max_Depth, nor
+   --  with the names that were open once: the table of names holds those
+   --  open alone. Each case adds units inside Depth levels (divs, or g
+   --  elements in an svg, or divs in an integration point) at two depths:
+   --  the work the units add to the page without them is the same at
+   --  both, and from the work measured to a quarter above it. A walk of
+   --  the open elements would read about Depth entries a tag at the
+   --  deeper one; names kept once closed would be probed again by each
+   --  tag whose name collides with theirs. (A development build also
+   --  checks, at the end of every document, that the open elements filed
+   --  by name are those open, and the table holds their names alone.)
+   procedure Test_Parse_Work is
+      W : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+      Count : constant := 2_000;
+
+      --  The parse work of Units after Open and Depth Levels.
+      function Work (Open, Level : String; Depth : Natural; Units : Unbounded_String)
+        return Natural
+      is
+         Page : Unbounded_String;
+      begin
+         Append (Page, Open);
+         Append (Page, Depth * Level);
+         Append (Page, Units);
+         Append (Page, "<p>end</p>");
+         Adi.Widget.Html_View.Set_HTML (W, To_String (Page));
+         return Adi.Widget.Html_View.Statistics (W).Parse_Work;
+      end Work;
+
+      --  Units opening Room elements at most add the same work 4 levels
+      --  deep and as deep as leaves them and the last paragraph open, and
+      --  from Measured to a quarter above it; past Max_Depth (Unopened),
+      --  10 and 1,000 levels past it.
+      procedure Check
+        (What : String; Units : Unbounded_String; Room : Natural; Measured : Positive;
+         Unopened : Boolean := False; Open : String := ""; Level : String := "<div>")
+      is
+         Opened  : constant Natural := Ada.Strings.Fixed.Count (Open, "<");
+         Tags    : constant Natural := Ada.Strings.Unbounded.Count (Units, "<");
+         Low     : constant Natural :=
+           (if Unopened then Adi.Widget.Html_View.Max_Depth + 10 else 4);
+         High    : constant Natural :=
+           (if Unopened then Adi.Widget.Html_View.Max_Depth + 1_000
+            else Adi.Widget.Html_View.Max_Depth - 2 - Room - Opened);
+         Shallow : constant Natural :=
+           Work (Open, Level, Low, Units) - Work (Open, Level, Low, Null_Unbounded_String);
+         Deep    : constant Natural :=
+           Work (Open, Level, High, Units) - Work (Open, Level, High, Null_Unbounded_String);
+      begin
+         Put_Line ("  " & What & ":" & Shallow'Image & " and" & Deep'Image & " for" & Tags'Image
+                   & " tags," & Low'Image & " and" & High'Image & " deep");
+         Assert (Shallow = Deep, What & ": the same work" & Low'Image & " and" & High'Image
+                 & " deep:" & Shallow'Image & Deep'Image);
+         Assert (Deep >= Measured and then Deep <= Measured + Measured / 4,
+                 What & ": the work measured," & Measured'Image & ", to a quarter above it:"
+                 & Deep'Image & " for" & Tags'Image & " tags");
+      end Check;
+
+      function Repeated (Unit : String) return Unbounded_String is (Count * Unit);
+
+      --  The I-th of 4,096 names whose Ada.Strings.Hash is the same: the
+      --  blocks "@a@z" and "aba;" hash alike.
+      function Colliding (I : Natural) return String is
+         Name : Unbounded_String := To_Unbounded_String ("x");
+      begin
+         for Bit in 0 .. 11 loop
+            Append (Name, (if I / 2 ** Bit mod 2 = 1 then "aba;" else "@a@z"));
+         end loop;
+         return To_String (Name);
+      end Colliding;
+
+      --  A name of the same length as those, not colliding.
+      function Sequential (I : Natural) return String is
+         Digits_Of : constant String := Ada.Strings.Fixed.Trim (I'Image, Ada.Strings.Left);
+      begin
+         return "x" & Ada.Strings.Fixed."*" (48 - Digits_Of'Length, '0') & Digits_Of;
+      end Sequential;
+
+      type Namer is access function (I : Natural) return String;
+
+      --  Count elements each opened and closed under its own name, then
+      --  Count end tags of a name none of them has.
+      function Opened_And_Closed (Name : Namer) return Unbounded_String is
+         Units : Unbounded_String;
+      begin
+         for I in 0 .. Count - 1 loop
+            Append (Units, "<" & Name (I) & "></" & Name (I) & ">");
+         end loop;
+         Append (Units, Count * ("</" & Name (Count) & ">"));
+         return Units;
+      end Opened_And_Closed;
+
+      --  Open names open at once, Count end tags of a name none of them
+      --  has, then their end tags.
+      function Open_At_Once (Name : Namer; Open : Positive) return Unbounded_String is
+         Units : Unbounded_String;
+      begin
+         for I in 0 .. Open - 1 loop
+            Append (Units, "<" & Name (I) & ">");
+         end loop;
+         Append (Units, Count * ("</" & Name (Count) & ">"));
+         for I in reverse 0 .. Open - 1 loop
+            Append (Units, "</" & Name (I) & ">");
+         end loop;
+         return Units;
+      end Open_At_Once;
+
+      Collide : constant Namer := Colliding'Unrestricted_Access;
+      Ordered : constant Namer := Sequential'Unrestricted_Access;
+   begin
+      Put_Line ("Test: parse work");
+      --  Measured: the work the units add at either depth, here; Count
+      --  for Count stray end tags, one probe each.
+      Check ("stray end tags", Repeated ("</x>"), Room => 0, Measured => Count);
+      Check ("stray end tags of many names",
+             Repeated ("</b></li></td></tr></table></svg></g></foreignObject></p></html>"),
+             Room => 0, Measured => 18_000);
+      Check ("matched end tags", Repeated ("<p>x</p>"), Room => 1, Measured => 4_000);
+      Check ("implied list item ends", Repeated ("<ul><li><b>a<li><i>b<li>c</ul>"),
+             Room => 3, Measured => 40_000);
+      Check ("self-closed list items", Repeated ("<li/>"), Room => 0, Measured => 2_000);
+      Check ("implied cell and row ends", Repeated ("<table><tr><td>a<td>b<th>c<tr><td>d</table>"),
+             Room => 3, Measured => 44_000);
+      Check ("mis-nested formatting", Repeated ("<b><i>x</b>y</i>"), Room => 2, Measured => 8_000);
+      Check ("svg content",
+             Repeated ("<svg><g><rect/></x></g><foreignObject><div>t</div></foreignObject></svg>"),
+             Room => 4, Measured => 20_000);
+      Check ("breakouts", Repeated ("<svg><g><g><p>x</p>"), Room => 4, Measured => 16_000);
+      Check ("stray end tags past Max_Depth", Repeated ("</x>"), Room => 0, Measured => 10_000,
+             Unopened => True);
+      Check ("list items past Max_Depth", Repeated ("<ul><li><b>a<li><i>b<li>c</ul>"),
+             Room => 0, Measured => 44_000, Unopened => True);
+      Check ("stray end tags in svg content", Repeated ("</x>"), Room => 0, Measured => 4_000,
+             Open => "<svg>", Level => "<g>");
+      Check ("matched end tags in svg content", Repeated ("<g><rect/></g>"), Room => 1,
+             Measured => 4_000, Open => "<svg>", Level => "<g>");
+      Check ("stray end tags in an integration point", Repeated ("</x>"), Room => 0,
+             Measured => Count, Open => "<svg><foreignObject>");
+      Check ("colliding names opened and closed, then stray end tags",
+             Opened_And_Closed (Collide), Room => 1, Measured => 6_000);
+      Check ("the same in svg content", Opened_And_Closed (Collide), Room => 1, Measured => 8_000,
+             Open => "<svg>", Level => "<g>");
+      Check ("sequential names opened and closed, then stray end tags",
+             Opened_And_Closed (Ordered), Room => 1, Measured => 6_002);
+      Check ("the same in svg content", Opened_And_Closed (Ordered), Room => 1, Measured => 8_006,
+             Open => "<svg>", Level => "<g>");
+      --  Colliding names open at once are probed by each tag of a name
+      --  colliding with theirs: at most the names open, Max_Depth + 1.
+      Check ("200 colliding names open at once, then stray end tags",
+             Open_At_Once (Collide, 200), Room => 200, Measured => 299_370);
+      Check ("200 sequential names open at once, then stray end tags",
+             Open_At_Once (Ordered, 200), Room => 200, Measured => 2_432);
+      New_Line;
+   end Test_Parse_Work;
+
 begin
    Start_Suite ("HTML view layout work test");
    Test_Glued_Content;
@@ -404,5 +564,6 @@ begin
    Test_Many_Floats;
    Test_Work_Budget;
    Test_Work_Cut_Only_When_Cut;
+   Test_Parse_Work;
    Finish;
 end Html_View_Work_Test;

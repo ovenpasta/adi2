@@ -706,7 +706,10 @@ def html_stats(id: int) -> str:
     cascade_ms (the part of it computing cascades) and emit_ms (its
     items); cascades and trials (computed in the last layout);
     cascade_work and cascade_cut (the work the cascades in use did
-    matching selectors, and whether it ran out); value_bytes and
+    matching selectors, and whether it ran out); parse_work (the work
+    the last document's parse did finding what each tag closes:
+    look-ups by name among the elements left unopened, and each slot
+    probed in the table of the names open); value_bytes and
     values_refused (the document's own style values, its resolved
     styles among them, and the refusals past its budget, a value asked
     for again counted again); resolved_entries and resolved_bytes (the

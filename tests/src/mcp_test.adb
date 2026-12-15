@@ -1501,6 +1501,9 @@ procedure MCP_Test is
             Assert (Ada.Strings.Fixed.Index (R, """cascade_work"":") > 0
                     and then Ada.Strings.Fixed.Index (R, """cascade_cut"":false") > 0,
                     "and the work its cascades did: " & R);
+            Assert (Int_Of (R, "parse_work") = 5,
+                    "and the work its parse did, a probe for each of html, head, body and p"
+                    & " filed and one for its end tag: " & R);
             Assert (Ada.Strings.Fixed.Index (R, """values_refused"":0") > 0
                     and then Ada.Strings.Fixed.Index (R, """value_bytes"":") > 0,
                     "and the document's own style values: " & R);

@@ -534,6 +534,7 @@ The renderer implements CSS-style vertical margin collapsing:
 - A doctype or other `<!...>` declaration, and a `<?...>` processing instruction, make no element; each ends at its first `>`, quotes or not.
 - Character references, in text and attribute values: the HTML 4 named set, case-sensitive, with `&amp;`, `&lt;`, `&gt;`, `&quot;` and `&apos;` in any case; numeric references, decimal or hex, to any Unicode scalar value, decoded to UTF-8. `&#128;` to `&#159;` decode as windows-1252, and zero, surrogates and values past U+10FFFF as U+FFFD.
 - Unknown references remain literal text.
+- U+0000: in text, dropped, after it has ended a character reference it interrupts; in foreign content's text and CDATA, U+FFFD, but dropped at an integration point. In a tag's name, an attribute's name or value, an inline svg's source, a style element's text and every sheet the document loads (linked or imported, before its imports are read), U+FFFD; `Max_Import_Bytes` counts an imported sheet after that, three bytes a NUL. `textarea`, `xmp`, `iframe`, `noembed`, `noframes` and `plaintext` content is read as markup, not as RCDATA, RAWTEXT or PLAINTEXT, so a NUL there is dropped, not U+FFFD.
 
 ## Images (`img`/`svg`) and `hr`
 - `img`:

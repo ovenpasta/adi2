@@ -197,6 +197,7 @@
 - Sized `TTF_Font` instances cached per `(handle, size)` pair
 - Variant-aware cache with `Register_Variant` and fallback probing
 - Platform font paths and generic-family candidates selected on `Adi.Build_Target.Platform`, a per-platform spec under `config/`
+- A text ends at its first NUL, measured and drawn alike: `Adi.C_Text` hands SDL_ttf a NUL-terminated copy of the bytes before it. Bytes past it are kept and edited as stored, and not shown: a password mask covers the characters before it alone. Copying gives the clipboard the part of the selection before its first NUL; cutting removes the whole selection
 
 #### Face metrics
 

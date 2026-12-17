@@ -176,7 +176,7 @@ nodes do), and its styles go to the store.
 |----------|-------|--------|---------|
 | `Max_Import_Depth` | 8 | sheets one inside another through `@import`, a document's own at 0 | the import is not followed |
 | `Max_Imports` | 256 | imports one document follows | not followed |
-| `Max_Import_Bytes` | 16 MiB | characters the sheets one document imports bring, a sheet counted each time it is imported, with what closing it adds (the last may pass it by that, at most three times its length) | the import is not followed |
+| `Max_Import_Bytes` | 16 MiB | characters the sheets one document imports bring, a sheet counted each time it is imported, with what closing it adds (the last may pass it by that, at most three times its length), after a NUL in it is made U+FFFD (three bytes) | the import is not followed |
 
 ## `Adi.Layout_Util`
 
@@ -202,6 +202,12 @@ nodes do), and its styles go to the store.
 | `Max_Missed_Families` | 4,096 | family names the system font search remembers it did not find | a new miss is not remembered: asked again, it is looked up in the index again (no directory walked); the first time reported |
 | `Max_Font_Open_Tries` | 3 | times the system font search tries to open an indexed font file that does not open | passed over until `Rescan_System_Fonts` |
 | `Max_Family_Name_Length` | 256 | characters of a family name the system font search looks for | not searched for: nothing found |
+
+## `Adi.C_Text`
+
+| Constant | Value | Bounds | Past it |
+|----------|-------|--------|---------|
+| `Stack_Bytes` | 256 | the bytes of a text copied to the stack, NUL-terminated, for an SDL_ttf call | the copy is made on the heap |
 
 ## `Adi.Image`
 

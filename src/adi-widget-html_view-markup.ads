@@ -19,6 +19,13 @@ private package Adi.Widget.Html_View.Markup is
    function Is_Whitespace (C : Character) return Boolean
      with Inline;
 
+   --  HTML's tokenizer reads a NUL in a tag's name, an attribute or a
+   --  style element's text as U+FFFD, and CSS one in a sheet; its tree
+   --  builder drops one in HTML text.
+   function Has_NUL (S : String) return Boolean;
+   function NUL_Replaced (S : String) return String;
+   function NUL_Dropped (S : String) return String;
+
    function Is_Block_Tag (Name : String) return Boolean;
 
    --  Whether a start tag Name closes an open element Open, and the
@@ -45,14 +52,17 @@ private package Adi.Widget.Html_View.Markup is
    function ASCII_Lower (S : String) return String;
 
    --  A tag's name as written, after < and any /, to HTML's white space
-   --  (form feed among it), a / or a >; Extract_Tag_Name in ASCII lower
-   --  case.
-   function Raw_Tag_Name (S : String) return String;
-   function Extract_Tag_Name (S : String) return String;
+   --  (form feed among it), a / or a >, a NUL in it U+FFFD;
+   --  Extract_Tag_Name in ASCII lower case. NULs False: S holds none
+   --  (its source has none), and it is not searched for one.
+   function Raw_Tag_Name (S : String; NULs : Boolean := True) return String;
+   function Extract_Tag_Name (S : String; NULs : Boolean := True) return String;
 
    function Is_Closing_Tag (S : String) return Boolean;
 
-   function Decode_Entities (S : String) return String;
+   --  S with its character references decoded and a NUL as U+FFFD, or
+   --  dropped when Drop_NUL, as in HTML's text. A NUL ends a reference.
+   function Decode_Entities (S : String; Drop_NUL : Boolean := False) return String;
 
    --  Each attribute of a tag's text in the order written, its name in
    --  lower case and its value as written, Tag_Content (First .. Last)
@@ -75,8 +85,9 @@ private package Adi.Widget.Html_View.Markup is
      (Tag_Content : String;
       Name        : String) return String;
 
-   --  A tag's text after its name: the attributes alone.
-   function Attribute_Text (Raw_Tag : String) return String;
+   --  A tag's text after its name: the attributes alone, a NUL in them
+   --  U+FFFD. NULs as for Raw_Tag_Name.
+   function Attribute_Text (Raw_Tag : String; NULs : Boolean := True) return String;
 
    ---------------------------------------------------------------------------
    --  Foreign content: HTML's "rules for parsing tokens in foreign content"
@@ -105,12 +116,14 @@ private package Adi.Widget.Html_View.Markup is
    --  written ` name="value"`: the name lower case through
    --  SVG_Attribute_Name, the first of duplicates kept, the value's
    --  character references decoded and written back escaped (&, ", <, >,
-   --  tab and line breaks as references, NUL as U+FFFD). Self_Closing when
-   --  a / ends the tag outside an unquoted value.
+   --  tab and line breaks as references), a NUL in either U+FFFD.
+   --  Self_Closing when a / ends the tag outside an unquoted value. NULs
+   --  as for Raw_Tag_Name.
    procedure Read_Foreign_Tag
      (Raw_Tag      : String;
       Attributes   : out Unbounded_String;
-      Self_Closing : out Boolean);
+      Self_Closing : out Boolean;
+      NULs         : Boolean := True);
 
    --  An HTML dimension attribute: digits with an optional fraction, then
    --  an optional `%`, after leading whitespace; anything after is

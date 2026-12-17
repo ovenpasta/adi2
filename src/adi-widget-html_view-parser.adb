@@ -31,10 +31,6 @@ package body Adi.Widget.Html_View.Parser is
    --  What a self-closed outermost <svg/> draws from.
    Empty_SVG : constant String := "<svg xmlns=""http://www.w3.org/2000/svg""></svg>";
 
-   --  U+FFFD, which a NUL in foreign content becomes.
-   Replacement : constant String :=
-     [Character'Val (16#EF#), Character'Val (16#BF#), Character'Val (16#BD#)];
-
    --  An SVG element HTML's parser reads the content of as HTML.
    function Is_Integration_Point (Name : String) return Boolean is
      (Name = "foreignObject" or else Name = "desc" or else Name = "title");
@@ -208,29 +204,44 @@ package body Adi.Widget.Html_View.Parser is
       return Idx;
    end Append_Element_Node;
 
-   --  A text node of Text, in foreign content (Foreign) its NULs U+FFFD.
+   --  A text node of Text, its character references decoded when Decode,
+   --  its NULs U+FFFD in foreign content (Foreign) and dropped in HTML's;
+   --  none when nothing is left. NULs False: Text holds none.
    procedure Append_Text
      (Self         : in out Html_View;
       Parent_Index : Positive;
       Text         : String;
-      Foreign      : Boolean)
+      Foreign      : Boolean;
+      Decode       : Boolean := False;
+      NULs         : Boolean := True)
    is
       Value : Unbounded_String;
       Idx   : Positive;
    begin
       if Text'Length = 0 or else Natural (Self.Doc.Nodes.Length) >= Max_Document_Nodes then
          return;
-      end if;
-      if Foreign and then Fix.Index (Text, [1 => ASCII.NUL]) > 0 then
-         for C of Text loop
-            if C = ASCII.NUL then
-               Append (Value, Replacement);
-            else
-               Append (Value, C);
-            end if;
-         end loop;
+      elsif not NULs or else not Has_NUL (Text) then
+         if Decode then
+            Value := To_Unbounded_String (Decode_Entities (Text));
+         else
+            Value := To_Unbounded_String (Text);
+         end if;
+      elsif Foreign then
+         --  The decoding makes a NUL U+FFFD.
+         if Decode then
+            Value := To_Unbounded_String (Decode_Entities (Text));
+         else
+            Value := To_Unbounded_String (NUL_Replaced (Text));
+         end if;
       else
-         Value := To_Unbounded_String (Text);
+         if Decode then
+            Value := To_Unbounded_String (Decode_Entities (Text, Drop_NUL => True));
+         else
+            Value := To_Unbounded_String (NUL_Dropped (Text));
+         end if;
+         if Length (Value) = 0 then
+            return;
+         end if;
       end if;
 
       Self.Doc.Nodes.Append
@@ -252,12 +263,11 @@ package body Adi.Widget.Html_View.Parser is
      (Self         : in out Html_View;
       Parent_Index : Positive;
       S            : String;
-      Foreign      : Boolean := False)
+      Foreign      : Boolean := False;
+      NULs         : Boolean := True)
    is
    begin
-      if S'Length > 0 and then Natural (Self.Doc.Nodes.Length) < Max_Document_Nodes then
-         Append_Text (Self, Parent_Index, Decode_Entities (S), Foreign);
-      end if;
+      Append_Text (Self, Parent_Index, S, Foreign, Decode => True, NULs => NULs);
    end Append_Text_Node;
 
    procedure Append_Break_Node
@@ -356,6 +366,9 @@ package body Adi.Widget.Html_View.Parser is
    end Find_Details;
 
    procedure Parse_HTML (Self : in out Html_View; Source : String) is
+      --  One search of the source for a NUL: a document without one is
+      --  not searched again, token by token.
+      Source_NULs : constant Boolean := Has_NUL (Source);
       Values     : Adi.Value_Arenas.Write_Scope
         (Document_Scope (Self.Doc, Has_Content => Source'Length > 0));
       pragma Unreferenced (Values);
@@ -406,13 +419,24 @@ package body Adi.Widget.Html_View.Parser is
       --  An imported sheet, unless its media cannot match with any view
       --  size: as for a link.
       function Fetch_Import (Reference, Media : String) return String is
-        (if Media = "" or else Sized_Query (Media)
-            or else Adi.CSS_Media.Matches (Media, Media_Viewport (Self))
-         then Load_Text_Resource (Self, Reference)
-         else "");
+      begin
+         if Media = "" or else Sized_Query (Media)
+           or else Adi.CSS_Media.Matches (Media, Media_Viewport (Self))
+         then
+            declare
+               Text : constant String := Load_Text_Resource (Self, Reference);
+            begin
+               return (if Has_NUL (Text) then NUL_Replaced (Text) else Text);
+            end;
+         end if;
+         return "";
+      end Fetch_Import;
 
       --  A sheet named by Base ("" for one in the document), under the
       --  media query list Media, its imports followed, appended to Into.
+      --  Each sheet's text, and each import's, is read as CSS reads its
+      --  input (CSS Syntax 3.3) and HTML a style element's: a NUL in it
+      --  is U+FFFD before anything reads it.
       procedure Append_Sheet_To
         (Into : in out Unbounded_String; Sheet, Base, Media : String) is
       begin
@@ -424,8 +448,12 @@ package body Adi.Widget.Html_View.Parser is
             Append (Into, Media);
             Append (Into, " {");
          end if;
-         Adi.CSS_Imports.Expand
-           (Sheet, Base, Fetch_Import'Access, Imports, Into);
+         if Has_NUL (Sheet) then
+            Adi.CSS_Imports.Expand
+              (NUL_Replaced (Sheet), Base, Fetch_Import'Access, Imports, Into);
+         else
+            Adi.CSS_Imports.Expand (Sheet, Base, Fetch_Import'Access, Imports, Into);
+         end if;
          if Media /= "" then
             Append (Into, ASCII.LF);
             Append (Into, '}');
@@ -891,7 +919,12 @@ package body Adi.Widget.Html_View.Parser is
       procedure Finish_SVG (Last : Natural; Closed : Boolean) is
          Text : Unbounded_String;
       begin
-         if Last >= SVG_First then
+         --  A NUL in it is U+FFFD, as in the tree.
+         if Last < SVG_First then
+            null;
+         elsif Source_NULs and then Has_NUL (Source (SVG_First .. Last)) then
+            Append (Text, NUL_Replaced (Source (SVG_First .. Last)));
+         else
             Append (Text, Source (SVG_First .. Last));
          end if;
          if not Closed then
@@ -932,7 +965,7 @@ package body Adi.Widget.Html_View.Parser is
       procedure Merge_Attributes (Held : in out Held_Attributes; Raw : String)
       with No_Inline;
       procedure Merge_Attributes (Held : in out Held_Attributes; Raw : String) is
-         Text : constant String := Attribute_Text (Raw);
+         Text : constant String := Attribute_Text (Raw, Source_NULs);
          Copy : constant Boolean := Held.Names.Is_Empty;
 
          procedure Add (Key : String; First : Positive; Last : Natural; Stop : out Boolean) is
@@ -1033,7 +1066,7 @@ package body Adi.Widget.Html_View.Parser is
       procedure Head_Attributes (Raw : String) is
       begin
          Self.Doc.Nodes.Reference (Head).Attrs :=
-           Attributes_Of (Raw, To_Unbounded_String (Attribute_Text (Raw)));
+           Attributes_Of (Raw, To_Unbounded_String (Attribute_Text (Raw, Source_NULs)));
       end Head_Attributes;
 
       --  The end of the source: a document that ends before its body
@@ -1259,7 +1292,8 @@ package body Adi.Widget.Html_View.Parser is
             end if;
             Append_Text_Node
               (Self, Current_Parent, Source (From .. Last),
-               Foreign => Current_Is_SVG and then not Current_Is_Integration);
+               Foreign => Current_Is_SVG and then not Current_Is_Integration,
+               NULs    => Source_NULs);
          end Add_Text;
 
          procedure Flush_Text (Stop_At : Natural) is
@@ -1339,7 +1373,7 @@ package body Adi.Widget.Html_View.Parser is
             Text         : Unbounded_String;
             Self_Closing : Boolean;
          begin
-            Read_Foreign_Tag (Raw_Tag, Text, Self_Closing);
+            Read_Foreign_Tag (Raw_Tag, Text, Self_Closing, Source_NULs);
             if Full then
                null;
             elsif Has_Room then
@@ -1350,14 +1384,14 @@ package body Adi.Widget.Html_View.Parser is
                        SVG_Namespace);
                begin
                   if not Self_Closing then
-                     Push (Idx, Raw_Tag_Name (Raw_Tag));
+                     Push (Idx, Raw_Tag_Name (Raw_Tag, Source_NULs));
                      if Tag = "style" then
                         Open_SVG_Style (Idx);
                      end if;
                   end if;
                end;
             elsif not Self_Closing then
-               Push_Unopened (Name, Raw_Tag_Name (Raw_Tag), SVG => True);
+               Push_Unopened (Name, Raw_Tag_Name (Raw_Tag, Source_NULs), SVG => True);
             end if;
          end Start_Foreign;
 
@@ -1416,7 +1450,8 @@ package body Adi.Widget.Html_View.Parser is
                   begin
                      if Last >= I + 9 and then not Lost then
                         Append_Text (Self, Current_Parent, Source (I + 9 .. Last),
-                                     Foreign => not Current_Is_Integration);
+                                     Foreign => not Current_Is_Integration,
+                                     NULs    => Source_NULs);
                      end if;
                      I := (if Close = 0 then Source'Last + 1 else Close + 3);
                      Text_Start := I;
@@ -1443,7 +1478,7 @@ package body Adi.Widget.Html_View.Parser is
                      else
                         declare
                            Raw_Tag      : String renames Source (I + 1 .. End_Pos - 1);
-                           Name         : constant String := Extract_Tag_Name (Raw_Tag);
+                           Name         : constant String := Extract_Tag_Name (Raw_Tag, Source_NULs);
                            Closing      : constant Boolean := Is_Closing_Tag (Raw_Tag);
                            Consumed_Tag : Boolean := False;
                            Was_Foreign  : Boolean := False;
@@ -1581,7 +1616,7 @@ package body Adi.Widget.Html_View.Parser is
                                  Self_Closing : Boolean;
                                  Outermost    : constant Boolean := not Under_SVG (Self, Current_Parent);
                               begin
-                                 Read_Foreign_Tag (Raw_Tag, Text, Self_Closing);
+                                 Read_Foreign_Tag (Raw_Tag, Text, Self_Closing, Source_NULs);
                                  if Full then
                                     null;
                                  elsif Has_Room then
@@ -1595,7 +1630,7 @@ package body Adi.Widget.Html_View.Parser is
                                        Idx := Append_Element_Node
                                          (Self, Current_Parent, Name, Attrs, SVG_Namespace);
                                        if not Self_Closing then
-                                          Push (Idx, Raw_Tag_Name (Raw_Tag));
+                                          Push (Idx, Raw_Tag_Name (Raw_Tag, Source_NULs));
                                           if Outermost then
                                              SVG_Root := Idx;
                                              SVG_First := I;
@@ -1604,7 +1639,7 @@ package body Adi.Widget.Html_View.Parser is
                                        end if;
                                     end;
                                  elsif not Self_Closing then
-                                    Push_Unopened (Name, Raw_Tag_Name (Raw_Tag), SVG => True);
+                                    Push_Unopened (Name, Raw_Tag_Name (Raw_Tag, Source_NULs), SVG => True);
                                  end if;
                               end;
 
@@ -1681,7 +1716,7 @@ package body Adi.Widget.Html_View.Parser is
 
                               declare
                                  Attrs : constant Element_Attributes :=
-                                   Attributes_Of (Raw_Tag, To_Unbounded_String (Attribute_Text (Raw_Tag)));
+                                   Attributes_Of (Raw_Tag, To_Unbounded_String (Attribute_Text (Raw_Tag, Source_NULs)));
                                  New_Node_Idx : Positive;
                               begin
                                  --  Past Max_Depth an element is not opened;
@@ -1697,7 +1732,7 @@ package body Adi.Widget.Html_View.Parser is
                                          Attrs  => Attrs);
 
                                     if not Is_Self_Closing (Raw_Tag, Name) then
-                                       Push (New_Node_Idx, Raw_Tag_Name (Raw_Tag));
+                                       Push (New_Node_Idx, Raw_Tag_Name (Raw_Tag, Source_NULs));
                                     end if;
                                     if Self.Doc.Nodes (New_Node_Idx).In_SVG then
                                        null;
@@ -1715,7 +1750,7 @@ package body Adi.Widget.Html_View.Parser is
                                        end;
                                     end if;
                                  elsif not Is_Self_Closing (Raw_Tag, Name) then
-                                    Push_Unopened (Name, Raw_Tag_Name (Raw_Tag), SVG => False);
+                                    Push_Unopened (Name, Raw_Tag_Name (Raw_Tag, Source_NULs), SVG => False);
                                  end if;
                               end;
                            end if;

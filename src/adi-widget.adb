@@ -11,6 +11,7 @@ with Ada.Containers.Vectors;
 with Ada.Exceptions;
 with Ada.Unchecked_Conversion;
 with Adi.Bidi;
+with Adi.C_Text;
 with Adi.Heap_Arrays;
 with Adi.Layout_Util; use Adi.Layout_Util;
 with Adi.Log;
@@ -6937,7 +6938,6 @@ package body Adi.Widget is
       Ctx : in out Render_Context;
       It  : in out Item)
    is
-      use Interfaces.C.Strings;
       use type Adi.Font.Font_Attributes;
 
       Content    : constant String := To_String (It.Text_Content);
@@ -6946,7 +6946,6 @@ package body Adi.Widget is
       Text_Obj   : TTF_Text_Access;
       Font       : TTF_Font_Access;
       Prev_Font  : constant TTF_Font_Access := It.Cached_Font;
-      C_Text     : chars_ptr;
       Font_Sz    : Float;
       Font_Attrs : Adi.Font.Font_Attributes;
       Font_Key_Changed : Boolean;
@@ -7044,7 +7043,7 @@ package body Adi.Widget is
       --  Font_Key_Changed above has already dropped or re-pointed the
       --  cached text. Nothing here mutates the font.
 
-      Adi.Font.Cover (Font, Content);
+      Adi.Font.Cover (Font, Content (Content'First .. Adi.C_Text.Shown_Last (Content)));
 
       --  One made in another window, or in one gone, is not this
       --  window's to draw with.
@@ -7074,9 +7073,14 @@ package body Adi.Widget is
          It.Cached_Text_String := To_Unbounded_String (Content);
 
       elsif It.Cached_Text_String /= It.Text_Content then
-         C_Text := New_String (Content);
-         Success := TTF_SetTextString (Text_Obj, C_Text, size_t (Content'Length));
-         Free (C_Text);
+         declare
+            procedure Set (Text : Interfaces.C.Strings.chars_ptr; Length : size_t) is
+            begin
+               Success := TTF_SetTextString (Text_Obj, Text, Length);
+            end Set;
+         begin
+            Adi.C_Text.With_Text (Content, Set'Access);
+         end;
          It.Cached_Text_String := It.Text_Content;
       end if;
 

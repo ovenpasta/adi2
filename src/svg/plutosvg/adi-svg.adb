@@ -198,7 +198,11 @@ package body Adi.SVG is
          return Doc;
       end if;
 
-      Doc.Source := new String'(Source);
+      --  NUL-terminated: what plutosvg reads stops at the length, or at
+      --  the NUL past it.
+      Doc.Source := new String (1 .. Source'Length + 1);
+      Doc.Source (1 .. Source'Length) := Source;
+      Doc.Source (Doc.Source'Last) := ASCII.NUL;
       Handle :=
         Document_Load_From_Data
           (Data         => Doc.Source (Doc.Source'First)'Address,

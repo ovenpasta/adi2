@@ -113,7 +113,8 @@ package Adi.Render is
      (Ctx  : Render_Context;
       Text : Cached_Text) return Adi.SDL.TTF.TextEngine.TTF_Text_Access;
 
-   --  Made with Ctx's text engine; No_Text when SDL refuses.
+   --  Made with Ctx's text engine, of Content to its first NUL; No_Text
+   --  when SDL refuses.
    function Create_Text
      (Ctx     : in out Render_Context;
       Font    : Adi.SDL.TTF.TTF_Font_Access;

@@ -5,6 +5,7 @@ pragma Ada_2022;
 
 with Ada.Characters.Latin_1;
 with Ada.Containers.Vectors;
+with Adi.C_Text;
 with Adi.CSS_Styles;          use Adi.CSS_Styles;
 with Adi.Font;
 with Adi.Layout_Util;         use Adi.Layout_Util;
@@ -185,8 +186,11 @@ package body Adi.Widget.Text_Input is
 
    package WWS renames Ada.Strings.UTF_Encoding.Wide_Wide_Strings;
 
+   --  A text ends at its first NUL: the mask covers what shows, and a
+   --  column past the NUL is where what shows ends.
    function Masked_Line (Source : String; Mask : String) return String is
-      N : constant Natural := WWS.Decode (Source)'Length;
+      Shown  : String renames Source (Source'First .. Adi.C_Text.Shown_Last (Source));
+      N : constant Natural := WWS.Decode (Shown)'Length;
       Result : String (1 .. N * Mask'Length);
    begin
       for I in 1 .. N loop
@@ -198,11 +202,12 @@ package body Adi.Widget.Text_Input is
    function Source_Col_To_Display_Col
      (Source : String; Col : Natural; Mask : String) return Natural
    is
-      Bound      : constant Natural := Natural'Min (Col, Source'Length);
+      Shown      : String renames Source (Source'First .. Adi.C_Text.Shown_Last (Source));
+      Bound      : constant Natural := Natural'Min (Col, Shown'Length);
       Codepoints : constant Natural :=
         (if Bound = 0 then 0
          else WWS.Decode
-                (Source (Source'First .. Source'First + Bound - 1))'Length);
+                (Shown (Shown'First .. Shown'First + Bound - 1))'Length);
    begin
       return Codepoints * Mask'Length;
    end Source_Col_To_Display_Col;
@@ -210,8 +215,9 @@ package body Adi.Widget.Text_Input is
    function Display_Col_To_Source_Col
      (Source : String; Display_Col : Natural; Mask : String) return Natural
    is
+      Shown      : String renames Source (Source'First .. Adi.C_Text.Shown_Last (Source));
       Codepoints : constant Natural := Display_Col / Mask'Length;
-      Decoded    : constant Wide_Wide_String := WWS.Decode (Source);
+      Decoded    : constant Wide_Wide_String := WWS.Decode (Shown);
       Take       : constant Natural := Natural'Min (Codepoints, Decoded'Length);
    begin
       if Take = 0 then
@@ -242,19 +248,21 @@ package body Adi.Widget.Text_Input is
            Style      => Label_Style.Font_Style,
            Decoration => Label_Style.Text_Decoration);
       Font     : constant TTF_Font_Access := Adi.Font.Get_TTF_Font (Font_Attrs);
-      C_Text   : chars_ptr;
+      Shown    : String renames Prefix (Prefix'First .. Adi.C_Text.Shown_Last (Prefix));
       W, H     : aliased int;
-      Ok       : Adi.SDL.C_bool;
+      Ok       : Adi.SDL.C_bool := False;
+
+      procedure Size (Text : chars_ptr; Length : size_t) is
+      begin
+         Ok := TTF_GetStringSize (Font, Text, Length, W'Access, H'Access);
+      end Size;
    begin
-      if Prefix'Length = 0 or else Font = null then
+      if Shown'Length = 0 or else Font = null then
          return 0.0;
       end if;
 
-      Adi.Font.Cover (Font, Prefix);
-      C_Text := New_String (Prefix);
-      Ok := TTF_GetStringSize
-        (Font, C_Text, size_t (Prefix'Length), W'Access, H'Access);
-      Free (C_Text);
+      Adi.Font.Cover (Font, Shown);
+      Adi.C_Text.With_Text (Shown, Size'Access);
 
       if not Boolean (Ok) then
          return 0.0;
@@ -276,7 +284,6 @@ package body Adi.Widget.Text_Input is
       Display_Line : constant String :=
         (if W.Password_Mode then Masked_Line (Source_Line, Mask)
          else Source_Line);
-      Line_Len    : constant Natural := Display_Line'Length;
       Font_Attrs  : constant Adi.Font.Font_Attributes :=
         Adi.Font.Make_Attributes
           (Family     => Label_Style.Font_Family,
@@ -288,26 +295,30 @@ package body Adi.Widget.Text_Input is
       Max_Width   : constant int := int
         (Integer
            (Pixel_Type'Max (0.0, X - Content.X + W.Horizontal_Scroll)));
-      C_Text      : chars_ptr;
+      Shown       : String renames
+        Display_Line (Display_Line'First .. Adi.C_Text.Shown_Last (Display_Line));
       Measured_W  : aliased int := 0;
       Measured_L  : aliased size_t := 0;
-      Ok          : Adi.SDL.C_bool;
+      Ok          : Adi.SDL.C_bool := False;
       Display_Col : Natural;
+
+      procedure Measure (Text : chars_ptr; Length : size_t) is
+      begin
+         Ok := TTF_MeasureString
+           (Font            => Font,
+            Text            => Text,
+            Length          => Length,
+            Max_Width       => Max_Width,
+            Measured_Width  => Measured_W'Access,
+            Measured_Length => Measured_L'Access);
+      end Measure;
    begin
-      if Line_Len = 0 or else Font = null then
+      if Shown'Length = 0 or else Font = null then
          return 0;
       end if;
 
-      Adi.Font.Cover (Font, Display_Line);
-      C_Text := New_String (Display_Line);
-      Ok := TTF_MeasureString
-        (Font            => Font,
-         Text            => C_Text,
-         Length          => size_t (Line_Len),
-         Max_Width       => Max_Width,
-         Measured_Width  => Measured_W'Access,
-         Measured_Length => Measured_L'Access);
-      Free (C_Text);
+      Adi.Font.Cover (Font, Shown);
+      Adi.C_Text.With_Text (Shown, Measure'Access);
 
       if not Boolean (Ok) then
          return 0;
@@ -814,7 +825,8 @@ package body Adi.Widget.Text_Input is
       Text_Size    : constant Size_2D :=
         Adi.Font.Measure_Text (Attrs => Font_Attrs, Content => Display_Line);
       Metric_Text  : constant String :=
-        (if Display_Line'Length = 0 then "M" else Display_Line);
+        (if Adi.C_Text.Shown_Last (Display_Line) < Display_Line'First then "M"
+         else Display_Line);
       Line_Height  : constant Pixel_Type :=
         Adi.Font.Measure_Text (Attrs => Font_Attrs, Content => Metric_Text).Height;
       Source_Caret_Col : constant Natural :=

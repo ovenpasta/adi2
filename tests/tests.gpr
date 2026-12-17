@@ -69,6 +69,7 @@ project Tests is
       "close_request_test",
       "window_handle_test",
       "text_editor_test",
+      "text_nul_test",
       "handle_store_test",
       "widget_handle_test",
       "combo_box_item_test",

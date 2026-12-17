@@ -3,6 +3,7 @@
 
 pragma Ada_2022;
 
+with Adi.C_Text;
 with Adi.Layout_Util; use Adi.Layout_Util;
 with Adi.SDL;
 with Adi.SDL.TTF;      use Adi.SDL.TTF;
@@ -86,19 +87,21 @@ package body Adi.Text_Layout is
                     .. Line'First + Integer (Safe_End) - 1));
       Font_Attrs : constant Adi.Font.Font_Attributes := Make_Font_Attrs (Label_Style);
       Font       : constant TTF_Font_Access := Adi.Font.Get_TTF_Font (Font_Attrs);
-      C_Text     : chars_ptr;
+      Shown      : String renames Segment (Segment'First .. Adi.C_Text.Shown_Last (Segment));
       W, H       : aliased int;
-      Ok         : Adi.SDL.C_bool;
+      Ok         : Adi.SDL.C_bool := False;
+
+      procedure Size (Text : chars_ptr; Length : size_t) is
+      begin
+         Ok := TTF_GetStringSize (Font, Text, Length, W'Access, H'Access);
+      end Size;
    begin
-      if Segment'Length = 0 or else Font = null then
+      if Shown'Length = 0 or else Font = null then
          return 0.0;
       end if;
 
-      Adi.Font.Cover (Font, Segment);
-      C_Text := New_String (Segment);
-      Ok := TTF_GetStringSize
-        (Font, C_Text, size_t (Segment'Length), W'Access, H'Access);
-      Free (C_Text);
+      Adi.Font.Cover (Font, Shown);
+      Adi.C_Text.With_Text (Shown, Size'Access);
 
       if not Boolean (Ok) then
          return 0.0;
@@ -124,12 +127,23 @@ package body Adi.Text_Layout is
       Font       : constant TTF_Font_Access := Adi.Font.Get_TTF_Font (Font_Attrs);
       Max_Width  : constant int :=
         int (Device_Round (Pixel_Type'Max (0.0, X_From_Row)));
-      C_Text      : chars_ptr;
+      Shown       : String renames Segment (Segment'First .. Adi.C_Text.Shown_Last (Segment));
       Measured_W  : aliased int := 0;
       Measured_L  : aliased size_t := 0;
-      Ok          : Adi.SDL.C_bool;
+      Ok          : Adi.SDL.C_bool := False;
+
+      procedure Measure (Text : chars_ptr; Length : size_t) is
+      begin
+         Ok := TTF_MeasureString
+           (Font            => Font,
+            Text            => Text,
+            Length          => Length,
+            Max_Width       => Max_Width,
+            Measured_Width  => Measured_W'Access,
+            Measured_Length => Measured_L'Access);
+      end Measure;
    begin
-      if Segment'Length = 0 or else Font = null then
+      if Shown'Length = 0 or else Font = null then
          return Safe_Start;
       end if;
 
@@ -137,16 +151,8 @@ package body Adi.Text_Layout is
          return Safe_Start;
       end if;
 
-      Adi.Font.Cover (Font, Segment);
-      C_Text := New_String (Segment);
-      Ok := TTF_MeasureString
-        (Font            => Font,
-         Text            => C_Text,
-         Length          => size_t (Segment'Length),
-         Max_Width       => Max_Width,
-         Measured_Width  => Measured_W'Access,
-         Measured_Length => Measured_L'Access);
-      Free (C_Text);
+      Adi.Font.Cover (Font, Shown);
+      Adi.C_Text.With_Text (Shown, Measure'Access);
 
       if not Boolean (Ok) then
          return Safe_Start;
@@ -173,11 +179,23 @@ package body Adi.Text_Layout is
       Font_Attrs : constant Adi.Font.Font_Attributes := Make_Font_Attrs (Label_Style);
       Font       : constant TTF_Font_Access := Adi.Font.Get_TTF_Font (Font_Attrs);
       Max_Width  : constant int := int (Device_Round (Pixel_Type'Max (1.0, Viewport_Width)));
-      C_Text      : chars_ptr;
       Measured_W  : aliased int := 0;
       Measured_L  : aliased size_t := 0;
-      Ok          : Adi.SDL.C_bool;
+      Shown_Len   : size_t := 0;
+      Ok          : Adi.SDL.C_bool := False;
       Line_Len    : Natural;
+
+      procedure Measure (Text : chars_ptr; Length : size_t) is
+      begin
+         Shown_Len := Length;
+         Ok := TTF_MeasureString
+           (Font            => Font,
+            Text            => Text,
+            Length          => Length,
+            Max_Width       => Max_Width,
+            Measured_Width  => Measured_W'Access,
+            Measured_Length => Measured_L'Access);
+      end Measure;
       Start_Col   : Natural;
       End_Col     : Natural;
    begin
@@ -222,20 +240,15 @@ package body Adi.Text_Layout is
                Start_Col := 0;
                Adi.Font.Cover (Font, Line_Text);
                while Start_Col < Line_Len loop
-                  C_Text :=
-                    New_String
-                      (Line_Text (Line_Text'First + Integer (Start_Col)
-                                  .. Line_Text'Last));
-                  Ok := TTF_MeasureString
-                    (Font            => Font,
-                     Text            => C_Text,
-                     Length          => size_t (Line_Len - Start_Col),
-                     Max_Width       => Max_Width,
-                     Measured_Width  => Measured_W'Access,
-                     Measured_Length => Measured_L'Access);
-                  Free (C_Text);
+                  Adi.C_Text.With_Text
+                    (Line_Text (Line_Text'First + Integer (Start_Col) .. Line_Text'Last),
+                     Measure'Access);
 
-                  if Boolean (Ok) and then Natural (Measured_L) > 0 then
+                  --  All that shows of the rest fits: the row takes the
+                  --  rest, past a NUL too, after which nothing shows.
+                  if Boolean (Ok) and then Measured_L = Shown_Len then
+                     End_Col := Line_Len;
+                  elsif Boolean (Ok) and then Natural (Measured_L) > 0 then
                      End_Col := Normalize_Column
                        (Line_Text, Start_Col + Natural (Measured_L));
                   else

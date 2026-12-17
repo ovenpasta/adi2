@@ -8,6 +8,7 @@ with Ada.Containers.Vectors;
 with Ada.Unchecked_Deallocation;
 with Interfaces.C.Strings;
 with System.Storage_Elements;
+with Adi.C_Text;
 with Adi.SDL.Render; use Adi.SDL.Render;
 with Adi.SDL.TTF; use Adi.SDL.TTF;
 with Adi.SDL.TTF.TextEngine; use Adi.SDL.TTF.TextEngine;
@@ -235,18 +236,19 @@ package body Adi.Render is
       Font    : TTF_Font_Access;
       Content : String) return Cached_Text
    is
-      use Interfaces.C.Strings;
       Engine : constant TTF_TextEngine_Access := Get_Text_Engine (Ctx);
-      C_Text : chars_ptr;
-      Obj    : TTF_Text_Access;
+      Obj    : TTF_Text_Access := null;
+
+      procedure Create
+        (Text : Interfaces.C.Strings.chars_ptr; Length : Interfaces.C.size_t) is
+      begin
+         Obj := TTF_CreateText (Engine, Font, Text, Length);
+      end Create;
    begin
       if Engine = null then
          return No_Text;
       end if;
-      C_Text := New_String (Content);
-      Obj := TTF_CreateText
-        (Engine, Font, C_Text, Interfaces.C.size_t (Content'Length));
-      Free (C_Text);
+      Adi.C_Text.With_Text (Content, Create'Access);
       if Obj = null then
          return No_Text;
       end if;

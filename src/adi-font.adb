@@ -16,6 +16,7 @@ with System.Storage_Elements; use System.Storage_Elements;
 with Adi.Assets;
 with Adi.Bidi;
 with Adi.Build_Target;
+with Adi.C_Text;
 with Adi.Layout_Util;
 with Adi.Build_Profile;
 with Adi.Log;
@@ -2526,20 +2527,21 @@ package body Adi.Font is
                           Content : String) return Size_2D
    is
       F      : constant TTF_Font_Access := Get_TTF_Font (Attrs);
-      C_Text : chars_ptr;
+      Shown  : String renames Content (Content'First .. Adi.C_Text.Shown_Last (Content));
       W, H   : aliased int;
-      Ok     : Adi.SDL.C_bool;
+      Ok     : Adi.SDL.C_bool := False;
+
+      procedure Size (Text : chars_ptr; Length : size_t) is
+      begin
+         Ok := TTF_GetStringSize (F, Text, Length, W'Access, H'Access);
+      end Size;
    begin
-      if F = null or else Content'Length = 0 then
+      if F = null or else Shown'Length = 0 then
          return (0.0, 0.0);
       end if;
 
-      Cover (F, Content);
-      C_Text := New_String (Content);
-      Ok := TTF_GetStringSize (F, C_Text,
-                               size_t (Content'Length),
-                               W'Access, H'Access);
-      Free (C_Text);
+      Cover (F, Shown);
+      Adi.C_Text.With_Text (Shown, Size'Access);
 
       --  A failed call leaves W and H untouched, so returning them would
       --  hand layout whatever the stack held.
@@ -2556,19 +2558,22 @@ package body Adi.Font is
    is
       use Adi.SDL.TTF.TextEngine;
       F      : constant TTF_Font_Access := Get_TTF_Font (Attrs);
-      C_Text : chars_ptr;
-      Text   : TTF_Text_Access;
+      Shown  : String renames Content (Content'First .. Adi.C_Text.Shown_Last (Content));
+      Text   : TTF_Text_Access := null;
       W, H   : aliased int;
       Ok     : Adi.SDL.C_bool;
+
+      procedure Create (C_Text : chars_ptr; Length : size_t) is
+      begin
+         Text := TTF_CreateText (null, F, C_Text, Length);
+      end Create;
    begin
-      if F = null or else Content'Length = 0 then
+      if F = null or else Shown'Length = 0 then
          return (0.0, 0.0);
       end if;
 
-      Cover (F, Content);
-      C_Text := New_String (Content);
-      Text := TTF_CreateText (null, F, C_Text, size_t (Content'Length));
-      Free (C_Text);
+      Cover (F, Shown);
+      Adi.C_Text.With_Text (Shown, Create'Access);
       if Text = null then
          return Measure_Text (Attrs, Content);
       end if;
@@ -2628,21 +2633,21 @@ package body Adi.Font is
       --  TTF_GetStringSizeWrapped reads the font's line skip for the
       --  multi-line height, and this instance already carries the caller's.
       F      : constant TTF_Font_Access := Get_TTF_Font (Attrs);
-      C_Text : chars_ptr;
+      Shown  : String renames Content (Content'First .. Adi.C_Text.Shown_Last (Content));
       W, H   : aliased int;
-      Ok     : Adi.SDL.C_bool;
+      Ok     : Adi.SDL.C_bool := False;
+
+      procedure Size (Text : chars_ptr; Length : size_t) is
+      begin
+         Ok := TTF_GetStringSizeWrapped (F, Text, Length, int (Wrap_Width), W'Access, H'Access);
+      end Size;
    begin
-      if F = null or else Content'Length = 0 then
+      if F = null or else Shown'Length = 0 then
          return (0.0, 0.0);
       end if;
 
-      Cover (F, Content);
-      C_Text := New_String (Content);
-      Ok := TTF_GetStringSizeWrapped (F, C_Text,
-                                      size_t (Content'Length),
-                                      int (Wrap_Width),
-                                      W'Access, H'Access);
-      Free (C_Text);
+      Cover (F, Shown);
+      Adi.C_Text.With_Text (Shown, Size'Access);
 
       if not Boolean (Ok) then
          return (0.0, 0.0);
@@ -2657,20 +2662,21 @@ package body Adi.Font is
       function Is_Break (C : Character) return Boolean is
         (C = ' ' or else C = ASCII.HT or else C = ASCII.LF or else C = ASCII.CR);
 
+      Shown      : String renames Content (Content'First .. Adi.C_Text.Shown_Last (Content));
       Max_W      : Pixel_Type := 0.0;
-      Word_Start : Integer := Content'First;
-      I          : Integer := Content'First;
+      Word_Start : Integer := Shown'First;
+      I          : Integer := Shown'First;
    begin
-      if Content'Length = 0 then
+      if Shown'Length = 0 then
          return 0.0;
       end if;
 
-      while I <= Content'Last loop
-         if Is_Break (Content (I)) then
+      while I <= Shown'Last loop
+         if Is_Break (Shown (I)) then
             if I > Word_Start then
                declare
                   W : constant Size_2D :=
-                    Measure_Text (Attrs, Content (Word_Start .. I - 1));
+                    Measure_Text (Attrs, Shown (Word_Start .. I - 1));
                begin
                   if W.Width > Max_W then
                      Max_W := W.Width;
@@ -2682,10 +2688,10 @@ package body Adi.Font is
          I := I + 1;
       end loop;
 
-      if Word_Start <= Content'Last then
+      if Word_Start <= Shown'Last then
          declare
             W : constant Size_2D :=
-              Measure_Text (Attrs, Content (Word_Start .. Content'Last));
+              Measure_Text (Attrs, Shown (Word_Start .. Shown'Last));
          begin
             if W.Width > Max_W then
                Max_W := W.Width;

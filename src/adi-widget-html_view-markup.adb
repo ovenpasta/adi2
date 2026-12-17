@@ -10,6 +10,7 @@ with Ada.Strings;
 with Ada.Strings.Fixed;
 with Ada.Strings.Hash;
 with Ada.Strings.UTF_Encoding.Wide_Wide_Strings;
+with Adi.C_Text;
 
 package body Adi.Widget.Html_View.Markup is
 
@@ -30,6 +31,38 @@ package body Adi.Widget.Html_View.Markup is
 
    function Is_Whitespace (C : Character) return Boolean is
      (C = ' ' or else C = ASCII.HT or else C = ASCII.LF or else C = ASCII.CR);
+
+   --  U+FFFD in UTF-8.
+   Replacement : constant String :=
+     [Character'Val (16#EF#), Character'Val (16#BF#), Character'Val (16#BD#)];
+
+   function Has_NUL (S : String) return Boolean is
+     (Adi.C_Text.Shown_Last (S) < S'Last);
+
+   --  Built on the heap: S may be as long as its page.
+   function NUL_Replaced (S : String) return String is
+      Result : Unbounded_String;
+   begin
+      for C of S loop
+         if C = ASCII.NUL then
+            Append (Result, Replacement);
+         else
+            Append (Result, C);
+         end if;
+      end loop;
+      return To_String (Result);
+   end NUL_Replaced;
+
+   function NUL_Dropped (S : String) return String is
+      Result : Unbounded_String;
+   begin
+      for C of S loop
+         if C /= ASCII.NUL then
+            Append (Result, C);
+         end if;
+      end loop;
+      return To_String (Result);
+   end NUL_Dropped;
 
    function Is_Block_Tag (Name : String) return Boolean is
    begin
@@ -401,7 +434,7 @@ package body Adi.Widget.Html_View.Markup is
       end return;
    end ASCII_Lower;
 
-   function Raw_Tag_Name (S : String) return String is
+   function Raw_Tag_Name (S : String; NULs : Boolean := True) return String is
       I : Positive := S'First;
       J : Natural := 0;
    begin
@@ -425,10 +458,14 @@ package body Adi.Widget.Html_View.Markup is
          return "";
       end if;
 
+      if NULs and then Has_NUL (S (I .. J - 1)) then
+         return NUL_Replaced (S (I .. J - 1));
+      end if;
       return S (I .. J - 1);
    end Raw_Tag_Name;
 
-   function Extract_Tag_Name (S : String) return String is (ASCII_Lower (Raw_Tag_Name (S)));
+   function Extract_Tag_Name (S : String; NULs : Boolean := True) return String is
+     (ASCII_Lower (Raw_Tag_Name (S, NULs)));
 
    function Is_Closing_Tag (S : String) return Boolean is
       I : Positive := S'First;
@@ -569,7 +606,7 @@ package body Adi.Widget.Html_View.Markup is
       return Find_Attribute (Tag_Content, Name, Found);
    end Extract_Attribute;
 
-   function Attribute_Text (Raw_Tag : String) return String is
+   function Attribute_Text (Raw_Tag : String; NULs : Boolean := True) return String is
       I : Natural := Raw_Tag'First;
    begin
       while I <= Raw_Tag'Last and then Is_HTML_Space (Raw_Tag (I)) loop
@@ -581,6 +618,9 @@ package body Adi.Widget.Html_View.Markup is
       loop
          I := I + 1;
       end loop;
+      if NULs and then Has_NUL (Raw_Tag (I .. Raw_Tag'Last)) then
+         return NUL_Replaced (Raw_Tag (I .. Raw_Tag'Last));
+      end if;
       return Raw_Tag (I .. Raw_Tag'Last);
    end Attribute_Text;
 
@@ -703,8 +743,8 @@ package body Adi.Widget.Html_View.Markup is
    --  Character references: the HTML 4 names, case-sensitive, with the
    --  five XML ones in any case; and numeric ones, decimal or hex, to any
    --  Unicode scalar value. A reference that names nothing stays as
-   --  written.
-   function Decode_Entities (S : String) return String is
+   --  written. A NUL is U+FFFD, or dropped when Drop_NUL.
+   function Decode_Entities (S : String; Drop_NUL : Boolean := False) return String is
       Result : Unbounded_String := Null_Unbounded_String;
       I      : Positive := S'First;
 
@@ -786,7 +826,12 @@ package body Adi.Widget.Html_View.Markup is
       end Numeric_Code;
    begin
       while I <= S'Last loop
-         if S (I) /= '&' then
+         if S (I) = ASCII.NUL then
+            if not Drop_NUL then
+               Append (Result, Replacement);
+            end if;
+            I := I + 1;
+         elsif S (I) /= '&' then
             Append (Result, S (I));
             I := I + 1;
          else
@@ -940,7 +985,8 @@ package body Adi.Widget.Html_View.Markup is
    procedure Read_Foreign_Tag
      (Raw_Tag      : String;
       Attributes   : out Unbounded_String;
-      Self_Closing : out Boolean)
+      Self_Closing : out Boolean;
+      NULs         : Boolean := True)
    is
       --  HTML's tokenizer states from "before attribute name" on; the
       --  tag's > ends the text.
@@ -968,7 +1014,6 @@ package body Adi.Widget.Html_View.Markup is
                when ASCII.HT => Append (Attributes, "&#9;");
                when ASCII.LF => Append (Attributes, "&#10;");
                when ASCII.CR => Append (Attributes, "&#13;");
-               when ASCII.NUL => Append (Attributes, UTF_8 (Replacement_Character));
                when others => Append (Attributes, C);
             end case;
          end loop;
@@ -979,8 +1024,11 @@ package body Adi.Widget.Html_View.Markup is
       begin
          if Name_Last >= Name_First then
             declare
-               Name : constant String :=
-                 SVG_Attribute_Name (ASCII_Lower (Raw_Tag (Name_First .. Name_Last)));
+               Written : String renames Raw_Tag (Name_First .. Name_Last);
+               Name    : constant String :=
+                 (if NULs and then Has_NUL (Written)
+                  then NUL_Replaced (SVG_Attribute_Name (ASCII_Lower (Written)))
+                  else SVG_Attribute_Name (ASCII_Lower (Written)));
             begin
                if not Seen.Contains (Name) then
                   Seen.Insert (Name);

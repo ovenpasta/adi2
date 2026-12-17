@@ -360,7 +360,10 @@ package body Adi.Widget.Html_View.Testing is
    procedure Read_Foreign_Tag
      (Raw_Tag      : String;
       Attributes   : out Unbounded_String;
-      Self_Closing : out Boolean) renames Markup.Read_Foreign_Tag;
+      Self_Closing : out Boolean) is
+   begin
+      Markup.Read_Foreign_Tag (Raw_Tag, Attributes, Self_Closing);
+   end Read_Foreign_Tag;
 
    procedure Set_Test_Fault (H : Html_View_Handle; Stage : Failure_Stage) is
       Ptr : constant Widget_Access := Resolve_Handle (To_Widget_Handle (H));

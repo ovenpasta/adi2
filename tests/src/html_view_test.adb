@@ -9440,6 +9440,188 @@ procedure Html_View_Test is
       New_Line;
    end Test_End_Tag_Bounds;
 
+   --  U+0000 in a page, as HTML's tokenizer and tree builder read it: in
+   --  text, dropped (a NUL character token is ignored in body); in
+   --  foreign content's text and CDATA, U+FFFD, but dropped at an
+   --  integration point, whose text HTML's rules take; in a tag's name, an
+   --  attribute's name or value, and a style element's text, U+FFFD; in a
+   --  comment or a script, nothing that shows. No NUL is left in the
+   --  document, an inline svg's source, or a URI handed to a callback.
+   procedure Test_NUL_In_Source is
+      W   : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+      LF  : constant Character := ASCII.LF;
+      NUL : constant Character := ASCII.NUL;
+      R   : constant String :=
+        [Character'Val (16#EF#), Character'Val (16#BF#), Character'Val (16#BD#)];
+
+      function No_NUL (S : String) return Boolean is
+        (Ada.Strings.Fixed.Index (S, [1 => NUL]) = 0);
+
+      procedure Expect_Tree (Source, Expected, What : String) is
+      begin
+         Adi.Widget.Html_View.Set_HTML (W, Source);
+         declare
+            Got : constant String := Adi.Widget.Html_View.Testing.Document_Tree (W);
+         begin
+            Assert (Got = Expected, What & ":" & LF & Got & "expected:" & LF & Expected);
+         end;
+      end Expect_Tree;
+
+      --  No NUL in the document built from Source, its inline svgs'
+      --  sources, nor in what it shows.
+      procedure Expect_Clean (Source, What : String) is
+         Clean : Boolean;
+      begin
+         Adi.Widget.Html_View.Set_HTML (W, Source);
+         Adi.Widget.Build_Items (+W);
+         Clean := No_NUL (Adi.Widget.Html_View.Testing.Document_Tree (W, Whole => True));
+         for I in 1 .. Adi.Widget.Item_Count (+W) loop
+            Clean := Clean and then No_NUL (To_String (Adi.Widget.Get_Item (+W, I).Text_Content));
+         end loop;
+         for K in 1 .. 8 loop
+            Clean := Clean
+              and then No_NUL (Adi.Widget.Html_View.Testing.Inline_SVG_Source (W, K));
+         end loop;
+         Assert (Clean, What & ": no NUL is left in the document or what it shows");
+      end Expect_Clean;
+   begin
+      Put_Line ("Test: NUL in a page");
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 400.0, Height => 300.0));
+
+      Expect_Tree ("<p>n" & NUL & "m x</p>", "<p>" & LF & "  ""nm x""" & LF,
+                   "a NUL in text is dropped");
+      Expect_Tree ("<p>" & NUL & NUL & "</p>x", "<p>" & LF & """x""" & LF,
+                   "a text of NULs alone makes no text");
+      Expect_Tree ("<p>a&#0;b" & NUL & "</p>", "<p>" & LF & "  ""a" & R & "b""" & LF,
+                   "a reference to zero is U+FFFD still");
+      Expect_Tree ("<p>&" & NUL & "amp; &#" & NUL & "65; &l" & NUL & "t;</p>",
+                   "<p>" & LF & "  ""&amp; &#65; &lt;""" & LF,
+                   "a NUL ends a character reference before it is dropped");
+      Expect_Tree (NUL & "<p>x</p>", "<p>" & LF & "  ""x""" & LF,
+                   "a NUL before the body starts it, and is dropped");
+      Expect_Tree ("<table><tr><td>a" & NUL & "b</td></tr></table>",
+                   "<table>" & LF & "  <tr>" & LF & "    <td>" & LF & "      ""ab""" & LF,
+                   "in a table cell too");
+
+      Expect_Tree ("<svg><g>a" & NUL & "b</g></svg>",
+                   "<svg:svg>" & LF & "  <svg:g> ^" & LF & "    ""a" & R & "b"" ^" & LF,
+                   "in foreign content's text it is U+FFFD");
+      Expect_Tree ("<svg><desc>a" & NUL & "b</desc></svg>",
+                   "<svg:svg>" & LF & "  <svg:desc> ^" & LF & "    ""ab"" ^" & LF,
+                   "at an integration point, HTML's text: dropped");
+      Expect_Tree ("<svg><g><![CDATA[a" & NUL & "b]]></g></svg>",
+                   "<svg:svg>" & LF & "  <svg:g> ^" & LF & "    ""a" & R & "b"" ^" & LF,
+                   "in foreign CDATA, U+FFFD");
+      Expect_Tree ("<svg><desc><![CDATA[a" & NUL & "b]]></desc></svg>",
+                   "<svg:svg>" & LF & "  <svg:desc> ^" & LF & "    ""ab"" ^" & LF,
+                   "in CDATA at an integration point, dropped");
+      Expect_Tree ("<svg><g a" & NUL & "b=""c" & NUL & "d""/></svg>",
+                   "<svg:svg>" & LF & "  <svg:g a" & R & "b=""c" & R & "d""> ^" & LF,
+                   "in a foreign attribute's name and value, U+FFFD");
+
+      Expect_Tree ("<p title=""a" & NUL & "b"" lang='c" & NUL & "' dir=e" & NUL & "f>x</p>",
+                   "<p title=""a" & R & "b"" lang='c" & R & "' dir=e" & R & "f>" & LF
+                   & "  ""x""" & LF,
+                   "in an attribute value, quoted or not, U+FFFD");
+      Expect_Tree ("<p a" & NUL & "b=1>x</p>",
+                   "<p a" & R & "b=1>" & LF & "  ""x""" & LF,
+                   "in an attribute's name, U+FFFD");
+      Expect_Tree ("<p" & NUL & ">x</p" & NUL & ">y",
+                   "<p" & R & ">" & LF & "  ""x""" & LF & """y""" & LF,
+                   "in a tag's name, U+FFFD: an element of another name, its end tag closing it");
+      Expect_Tree ("<p>x</p" & NUL & ">y",
+                   "<p>" & LF & "  ""x""" & LF & "  ""y""" & LF,
+                   "which does not close a p");
+
+      Adi.Widget.Html_View.Set_HTML (W, "<img alt=""a" & NUL & "b"">");
+      Adi.Widget.Build_Items (+W);
+      Assert (Find_Text_Item_Index (W, "a" & R & "b") > 0,
+              "an img's alt text shows its NUL as U+FFFD");
+      Adi.Widget.Html_View.Set_HTML (W, "<img alt=""&" & NUL & "amp;"">");
+      Adi.Widget.Build_Items (+W);
+      Assert (Find_Text_Item_Index (W, "&" & R & "amp;") > 0,
+              "and a NUL ends a reference in it too");
+      Adi.Widget.Html_View.Set_HTML
+        (W, "<style>p::before { content: ""a" & NUL & "b"" }</style><p>x</p>");
+      Adi.Widget.Build_Items (+W);
+      Assert (Find_Text_Item_Index (W, "a" & R & "b") > 0,
+              "a style element's NUL is U+FFFD in the sheet");
+
+      Expect_Tree ("<p>a<!--x" & NUL & "y-->b</p>", "<p>" & LF & "  ""a""" & LF & "  ""b""" & LF,
+                   "a comment's NUL shows nowhere");
+      Expect_Tree ("<script>a" & NUL & "b</script><p>c</p>", "<p>" & LF & "  ""c""" & LF,
+                   "nor a script's");
+
+      Expect_Clean ("<p>abc" & NUL, "a NUL at the end");
+      Expect_Clean ("<p" & NUL, "a NUL in a tag the source ends in");
+      Expect_Clean ("<p title=""" & NUL, "in a value the source ends in");
+      Expect_Clean ([1 => NUL], "a NUL alone");
+      Expect_Clean ("<" & NUL & "p>x", "a NUL after <");
+      Expect_Clean ("<!DOCTYPE ht" & NUL & "ml><p>x" & NUL & "<?a" & NUL & "?><!" & NUL & ">",
+                    "in a doctype, a processing instruction and a declaration");
+      Expect_Clean ("<svg><foreignObject><p>a" & NUL & "</p></foreignObject>"
+                    & "<style>g{fill:red" & NUL & "}</style></svg>",
+                    "in an svg's foreignObject and style");
+      Expect_Clean ("<svg>" & NUL & NUL & "</svg>", "in an svg's text");
+      Expect_Clean ("<svg><g a=""" & NUL & """></g></svg" & NUL & ">x", "in an svg's tags");
+
+      --  Every URI the view hands the application: resources (linked and
+      --  imported sheets), assets (images, from attributes and from url()
+      --  in sheets, style attributes and imported sheets), links.
+      declare
+         Asked : Unbounded_String;
+
+         function Resource
+           (Self : Adi.Widget.Html_View.Html_View_Handle; URI : String) return String
+         is
+            pragma Unreferenced (Self);
+         begin
+            Append (Asked, URI & LF);
+            if Ada.Strings.Fixed.Index (URI, "e") > 0 then
+               return "@import ""i" & NUL & ".css""; div { background: url(j" & NUL & ".png) }";
+            end if;
+            return "li { list-style-image: url(q" & NUL & ".png) }";
+         end Resource;
+
+         function Asset
+           (Self : Adi.Widget.Html_View.Html_View_Handle; URI : String)
+           return Adi.Widget.Html_View.Asset_Result
+         is
+            pragma Unreferenced (Self);
+         begin
+            Append (Asked, URI & LF);
+            return (State => Adi.Widget.Html_View.Failed);
+         end Asset;
+
+         Links : Boolean := True;
+      begin
+         Adi.Widget.Html_View.Set_On_Load_Resource (W, Resource'Unrestricted_Access);
+         Adi.Widget.Html_View.Set_On_Load_Asset_Result (W, Asset'Unrestricted_Access);
+         Adi.Widget.Html_View.Set_HTML
+           (W, "<base href=""http://h" & NUL & "/x/"">"
+               & "<link rel=stylesheet href=""e" & NUL & "f.css"">"
+               & "<style>@import ""a" & NUL & "b.css""; @import url(c" & NUL & "d.css);"
+               & " p { background-image: url(g" & NUL & ".png) }"
+               & " ul { list-style-image: url(h" & NUL & ".png) }</style>"
+               & "<img src=""a" & NUL & ".png""><img srcset=""b" & NUL & ".png 1x, c.png 2x"">"
+               & "<a href=""k" & NUL & """>x</a><object data=""l" & NUL & """></object>"
+               & "<embed src=""m" & NUL & """>"
+               & "<svg><image href=""n" & NUL & ".png"" width=""4"" height=""4""/></svg>"
+               & "<p style=""background-image: url(o" & NUL & ".png)"">p</p>"
+               & "<ul><li>i</li></ul><div>d</div>");
+         Adi.Widget.Build_Items (+W);
+         for I in 1 .. Adi.Widget.Html_View.Testing.Document_Link_Count (W) loop
+            Links := Links and then No_NUL (Adi.Widget.Html_View.Testing.Document_Link_Href (W, I));
+         end loop;
+         Assert (Length (Asked) > 0 and then No_NUL (To_String (Asked)) and then Links,
+                 "no URI handed to a callback, nor a link, holds a NUL:" & LF & To_String (Asked));
+         Adi.Widget.Html_View.Set_On_Load_Resource (W, null);
+         Adi.Widget.Html_View.Set_On_Load_Asset_Result (W, null);
+      end;
+      New_Line;
+   end Test_NUL_In_Source;
+
    --  A box whose height a declared height, a min-height or a
    --  max-height decides: the automatic height first, holding the last
    --  child's bottom margin where that margin cannot collapse with the
@@ -9580,6 +9762,7 @@ begin
    Test_Root_Font_Size_Drives_Rem;
    Test_Html_And_Body_Boxes;
    Test_End_Tag_Bounds;
+   Test_NUL_In_Source;
    Test_Height_Limits_And_Margins;
    Test_Initial_Is_Not_Inherited;
 

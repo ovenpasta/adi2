@@ -355,6 +355,9 @@ package Adi.Font is
 
    ---------------------------------------------------------------------------
    --  Text measurement
+   --
+   --  A text ends at its first NUL, as SDL_ttf draws it: what follows is
+   --  not measured.
    ---------------------------------------------------------------------------
 
    function Measure_Text (Handle    : Font_Handle;

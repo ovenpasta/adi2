@@ -662,6 +662,34 @@ procedure Html_View_Svg_Test is
               "a breakout closes the levels past Max_Depth too: " & T.Inline_SVG_Source (W, 1));
       Assert (Shown ("after"), "and what follows shows");
 
+      --  One g open past those divs, the rest left unopened: an end tag
+      --  closes the innermost of its name and kind (SVG, or HTML in an
+      --  integration point), in any case, and not one whose name hashes
+      --  alike (Ada.Strings.Hash: "x@a@z", "xaba;").
+      declare
+         Divs : Unbounded_String;
+
+         procedure Closed (Content, Expected, What : String) is
+         begin
+            Lay_Out (To_String (Divs & "<svg><g>" & Content));
+            Assert (T.Inline_SVG_Source (W, 1) = "<svg><g>" & Content & Expected & "</g></svg>",
+                    What & ": " & T.Inline_SVG_Source (W, 1));
+         end Closed;
+      begin
+         for K in 1 .. HV.Max_Depth - 3 loop
+            Append (Divs, "<div>");
+         end loop;
+         Closed ("<x@a@z></xaba;>", "</x@a@z>", "an end tag past Max_Depth closes no name hashing alike");
+         Closed ("<G><g><G></g>", "</g></G>", "each end tag of a name left unopened several times closes one");
+         Closed ("<G><g><G></G></G>", "</G>", "in any case");
+         Closed ("<foreignObject><DIV><div></Div>", "</DIV></foreignObject>",
+                 "HTML ones in an integration point, in any case");
+         Closed ("<foreignObject><g></g>", "</foreignObject>",
+                 "an HTML g in one closes, not an SVG g");
+         Closed ("<G><foreignObject></FOREIGNOBJECT></g>", "",
+                 "an integration point and the g around it close, in any case");
+      end;
+
       Lay_Out ("<svg><lineargradient><stop/><p>x</p>");
       Assert (T.Inline_SVG_Source (W, 1) = "<svg><lineargradient><stop/></lineargradient></svg>",
               "end tags are spelled as their start tags: " & T.Inline_SVG_Source (W, 1));
@@ -734,8 +762,9 @@ procedure Html_View_Svg_Test is
          end loop;
          Append (Page, "flood1");
          Lay_Out (To_String (Page));
-         --  Measured 875,258: 5 an end tag, and one each element opened.
-         Assert (Shown ("flood1") and then Within (875_258),
+         --  Measured 1,450,257: 6 an end tag, 4 each b left unopened
+         --  but the first, and one each element opened.
+         Assert (Shown ("flood1") and then Within (1_450_257),
                  "175,000 unmatched end tags past 100,000 unopened HTML elements:"
                  & HV.Statistics (W).Parse_Work'Image & " parse work");
 
@@ -752,8 +781,9 @@ procedure Html_View_Svg_Test is
          end loop;
          Append (Page, "</svg>flood2");
          Lay_Out (To_String (Page));
-         --  Measured 1,225,260: 7 an end tag, and one each element opened.
-         Assert (Shown ("flood2") and then Within (1_225_260),
+         --  Measured 2,575,259: 13 an end tag, 3 each g left unopened but
+         --  the first, and one each element opened.
+         Assert (Shown ("flood2") and then Within (2_575_259),
                  "and past 100,000 unopened SVG elements:"
                  & HV.Statistics (W).Parse_Work'Image & " parse work");
 
@@ -770,8 +800,9 @@ procedure Html_View_Svg_Test is
          end loop;
          Append (Page, "flood3");
          Lay_Out (To_String (Page));
-         --  Measured 600,258: 6 a list item, and one each element opened.
-         Assert (Shown ("flood3") and then Within (600_258),
+         --  Measured 5,200,245: 48 a list item but the first, 4 each b
+         --  left unopened, and one each element opened.
+         Assert (Shown ("flood3") and then Within (5_200_245),
                  "and 100,000 list items past 100,000 unopened elements:"
                  & HV.Statistics (W).Parse_Work'Image & " parse work");
       end;

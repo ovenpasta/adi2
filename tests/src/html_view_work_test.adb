@@ -410,7 +410,8 @@ procedure Html_View_Work_Test is
    --  deeper one; names kept once closed would be probed again by each
    --  tag whose name collides with theirs. (A development build also
    --  checks, at the end of every document, that the open elements filed
-   --  by name are those open, and the table holds their names alone.)
+   --  by name are those open, and the table holds their names alone, and
+   --  that those left unopened are filed under their names.)
    procedure Test_Parse_Work is
       W : constant Adi.Widget.Html_View.Html_View_Handle :=
         Adi.Widget.Html_View.Create_Handle;
@@ -529,10 +530,13 @@ procedure Html_View_Work_Test is
              Repeated ("<svg><g><rect/></x></g><foreignObject><div>t</div></foreignObject></svg>"),
              Room => 4, Measured => 20_000);
       Check ("breakouts", Repeated ("<svg><g><g><p>x</p>"), Room => 4, Measured => 16_000);
-      Check ("stray end tags past Max_Depth", Repeated ("</x>"), Room => 0, Measured => 10_000,
+      --  Past Max_Depth a look-up among those left unopened, filing one
+      --  and closing it each count one and the names compared: 6 a stray
+      --  end tag, one name compared, and 128 a unit.
+      Check ("stray end tags past Max_Depth", Repeated ("</x>"), Room => 0, Measured => 12_000,
              Unopened => True);
       Check ("list items past Max_Depth", Repeated ("<ul><li><b>a<li><i>b<li>c</ul>"),
-             Room => 0, Measured => 44_000, Unopened => True);
+             Room => 0, Measured => 256_000, Unopened => True);
       Check ("stray end tags in svg content", Repeated ("</x>"), Room => 0, Measured => 4_000,
              Open => "<svg>", Level => "<g>");
       Check ("matched end tags in svg content", Repeated ("<g><rect/></g>"), Room => 1,
@@ -556,6 +560,141 @@ procedure Html_View_Work_Test is
       New_Line;
    end Test_Parse_Work;
 
+   --  Past Max_Depth the elements left unopened are filed by name in a
+   --  balanced tree ordered by name, Parse_Work counting each look-up
+   --  and each name it compares: a look-up compares at most 2 log2 (N +
+   --  1) + 1 of the N names filed, however they hash (colliding: alike
+   --  for Ada.Strings.Hash), sort (sequential), share a prefix (long:
+   --  1,000 characters differing in the last nine) or not (ordinary:
+   --  short). Each case leaves Population names unopened at once inside
+   --  divs past Max_Depth, then adds Strays end tags of a name none of
+   --  them has. Both lie from the work measured to a quarter above it.
+   --  A stray end tag's work is its look-up, the three of the
+   --  integration points left unopened and the probe of the names open,
+   --  5, and the names its look-up compares; a name's filing is 1 and
+   --  the names it compares. So the strays' work is at most Strays times
+   --  5 and the bound (the divs' name filed too), and the filing's at
+   --  most Population times 1 and the bound. A
+   --  name leaves when its last element left unopened closes: a look-up
+   --  past 20,000 names unopened and closed again compares at most the
+   --  two names filed.
+   procedure Test_Unopened_Work is
+      W : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+      Strays : constant := 2_000;
+      Deep   : constant Unbounded_String := (Adi.Widget.Html_View.Max_Depth + 4) * To_Unbounded_String ("<div>");
+
+      function Ceiling_Log_2 (N : Positive) return Natural is
+         L : Natural := 0;
+      begin
+         while 2 ** L < N loop
+            L := L + 1;
+         end loop;
+         return L;
+      end Ceiling_Log_2;
+
+      --  The most names a look-up among N compares.
+      function Compared_At_Most (N : Positive) return Natural is (2 * Ceiling_Log_2 (N + 1) + 1);
+
+      function Work (Page : Unbounded_String) return Natural is
+      begin
+         Adi.Widget.Html_View.Set_HTML (W, To_String (Page & "<p>end</p>"));
+         return Adi.Widget.Html_View.Statistics (W).Parse_Work;
+      end Work;
+
+      function Digits_Of (I : Natural; Width : Positive) return String is
+         Image : constant String := Ada.Strings.Fixed.Trim (I'Image, Ada.Strings.Left);
+      begin
+         return Ada.Strings.Fixed."*" (Width - Image'Length, '0') & Image;
+      end Digits_Of;
+
+      --  The I-th of 32,768 names Ada.Strings.Hash hashes alike.
+      function Colliding (I : Natural) return String is
+         Name : Unbounded_String := To_Unbounded_String ("x");
+      begin
+         for Bit in 0 .. 14 loop
+            Append (Name, (if I / 2 ** Bit mod 2 = 1 then "aba;" else "@a@z"));
+         end loop;
+         return To_String (Name);
+      end Colliding;
+
+      function Sequential (I : Natural) return String is ("x" & Digits_Of (I, 60));
+      function Long (I : Natural) return String is (Ada.Strings.Fixed."*" (991, 'a') & Digits_Of (I, 9));
+      function Ordinary (I : Natural) return String is
+        ("n" & Ada.Strings.Fixed.Trim (I'Image, Ada.Strings.Left));
+
+      type Namer is access function (I : Natural) return String;
+
+      --  Population names of Name left unopened at once, then Strays end
+      --  tags of a name none of them has: the work the names add, from
+      --  Filing to a quarter above it, and the strays, from Looking_Up.
+      procedure Check (What : String; Name : Namer; Population : Positive; Filing, Looking_Up : Positive) is
+         Page  : Unbounded_String := Deep;
+         Bound : constant Natural := Compared_At_Most (Population + 1);
+         Base, Filed, Strayed : Natural;
+      begin
+         Base := Work (Page);
+         for I in 0 .. Population - 1 loop
+            Append (Page, "<" & Name (I) & ">");
+         end loop;
+         Filed := Work (Page) - Base;
+         Append (Page, Strays * ("</" & Name (Population) & ">"));
+         Strayed := Work (Page) - Base - Filed;
+         Put_Line ("  " & What & ":" & Filed'Image & " filing" & Population'Image & " names,"
+                   & Strayed'Image & " for" & Strays'Image & " stray end tags");
+         Assert (Filed >= Filing and then Filed <= Filing + Filing / 4,
+                 What & ": filing the names, the work measured," & Filing'Image & ", to a quarter above it:"
+                 & Filed'Image);
+         Assert (Filed <= Population * (1 + Bound),
+                 What & ": the filings compare at most" & Bound'Image & " names each, on average:" & Filed'Image);
+         Assert (Strayed >= Looking_Up and then Strayed <= Looking_Up + Looking_Up / 4,
+                 What & ": the stray end tags, the work measured," & Looking_Up'Image
+                 & ", to a quarter above it:" & Strayed'Image);
+         Assert (Strayed <= Strays * (5 + Bound),
+                 What & ": the look-ups compare at most" & Bound'Image & " names each, on average:" & Strayed'Image);
+      end Check;
+
+      Collide  : constant Namer := Colliding'Unrestricted_Access;
+      Ordered  : constant Namer := Sequential'Unrestricted_Access;
+      Prefixed : constant Namer := Long'Unrestricted_Access;
+      Plain    : constant Namer := Ordinary'Unrestricted_Access;
+   begin
+      Put_Line ("Test: work past Max_Depth");
+      --  Measured, the work filing the names and the strays' (each stray's
+      --  names compared: its work less 5): colliding 1,622 and 26,000 (8),
+      --  287,517 and 40,000 (15); sequential 2,424 and 36,000 (13), 502,777
+      --  and 62,000 (26); long 2,439 and 38,000 (14), 502,813 and 64,000
+      --  (27); ordinary 2,230 and 30,000 (10), 435,202 and 46,000 (18).
+      Check ("200 colliding names", Collide, 200, Filing => 1_622, Looking_Up => 26_000);
+      Check ("20,000 colliding names", Collide, 20_000, Filing => 287_517, Looking_Up => 40_000);
+      Check ("200 sequential names", Ordered, 200, Filing => 2_424, Looking_Up => 36_000);
+      Check ("20,000 sequential names", Ordered, 20_000, Filing => 502_777, Looking_Up => 62_000);
+      Check ("200 long names", Prefixed, 200, Filing => 2_439, Looking_Up => 38_000);
+      Check ("20,000 long names", Prefixed, 20_000, Filing => 502_813, Looking_Up => 64_000);
+      Check ("200 ordinary names", Plain, 200, Filing => 2_230, Looking_Up => 30_000);
+      Check ("20,000 ordinary names", Plain, 20_000, Filing => 435_202, Looking_Up => 46_000);
+
+      --  20,000 names each left unopened and closed inside one kept
+      --  unopened: the names filed are div and keep again. Measured
+      --  12,000, one name compared a stray.
+      declare
+         Page : Unbounded_String := Deep & "<keep>";
+         Base, Strayed : Natural;
+      begin
+         for I in 0 .. 19_999 loop
+            Append (Page, "<" & Ordinary (I) & "></" & Ordinary (I) & ">");
+         end loop;
+         Base := Work (Page);
+         Append (Page, Strays * ("</" & Ordinary (20_000) & ">"));
+         Strayed := Work (Page) - Base;
+         Put_Line ("  names closed again:" & Strayed'Image & " for" & Strays'Image & " stray end tags");
+         Assert (Strayed >= 12_000 and then Strayed <= 12_000 + 12_000 / 4
+                   and then Strayed <= Strays * (5 + Compared_At_Most (2)),
+                 "a name leaves when its last element left unopened closes:" & Strayed'Image);
+      end;
+      New_Line;
+   end Test_Unopened_Work;
+
 begin
    Start_Suite ("HTML view layout work test");
    Test_Glued_Content;
@@ -565,5 +704,6 @@ begin
    Test_Work_Budget;
    Test_Work_Cut_Only_When_Cut;
    Test_Parse_Work;
+   Test_Unopened_Work;
    Finish;
 end Html_View_Work_Test;

@@ -4,6 +4,7 @@
 pragma Ada_2022;
 
 with Ada.Containers.Indefinite_Hashed_Sets;
+with Ada.Containers.Indefinite_Ordered_Maps;
 with Ada.Finalization;
 with Ada.Strings;
 with Ada.Strings.Fixed;
@@ -27,6 +28,33 @@ package body Adi.Widget.Html_View.Parser is
      (Element_Type        => String,
       Hash                => Ada.Strings.Hash,
       Equivalent_Elements => "=");
+
+   --  The names Name_Less compared since Names_Compared was cleared. An
+   --  operation on Unopened_Maps runs no code of the application's, only
+   --  Name_Less, so another parse (a resource callback setting a view's
+   --  document) starts only between operations; a parser clears the
+   --  count before each operation and reads it after.
+   Names_Compared : Natural := 0;
+
+   --  Whether Left sorts before Right, two names compared among the
+   --  elements left unopened: counted.
+   function Name_Less (Left, Right : String) return Boolean is
+   begin
+      if Names_Compared < Natural'Last then
+         Names_Compared := Names_Compared + 1;
+      end if;
+      return Left < Right;
+   end Name_Less;
+
+   --  The elements a parser leaves unopened past Max_Depth, HTML or SVG,
+   --  filed by name, in ASCII lower case: the place of the innermost of
+   --  that name. A red-black tree ordered by name, so a look-up, an
+   --  insertion or a removal compares at most 2 log2 (N + 1) + 1 of the
+   --  N names filed, however they hash, each comparison reading at most
+   --  the shorter name. A name leaves when its last element left
+   --  unopened closes.
+   package Unopened_Maps is new Ada.Containers.Indefinite_Ordered_Maps
+     (Key_Type => String, Element_Type => Positive, "<" => Name_Less);
 
    --  What a self-closed outermost <svg/> draws from.
    Empty_SVG : constant String := "<svg xmlns=""http://www.w3.org/2000/svg""></svg>";
@@ -383,10 +411,11 @@ package body Adi.Widget.Html_View.Parser is
       Unopened_Raw   : Source_Vectors.Vector;
       Unopened_Space : Node_Index_Vectors.Vector;
       --  Where the HTML ones are and where the SVG ones are among them;
-      --  and, by name, where each HTML and each SVG one is. An end tag or
-      --  a start tag closing one finds it by a look-up of its name.
-      HTML_At, SVG_At       : Node_Index_Vectors.Vector;
-      HTML_Names, SVG_Names : Rule_Buckets.Map;
+      --  and, by place, the next one below of the same name and kind
+      --  (HTML or SVG), 0 for none. HTML_Names and SVG_Names file them
+      --  by name.
+      HTML_At, SVG_At : Node_Index_Vectors.Vector;
+      Unopened_Below  : Node_Index_Vectors.Vector;
       --  The elements open, filed by name (Open_Table): Push and Pop keep
       --  them, so a tag finds the open element it closes, or that there is
       --  none, probing a table that holds the names open alone. An HTML
@@ -571,6 +600,21 @@ package body Adi.Widget.Html_View.Parser is
          end if;
       end Visit;
 
+      --  By name, in ASCII lower case, the place of the innermost element
+      --  of that name left unopened, HTML or SVG (Unopened_Maps).
+      HTML_Names, SVG_Names : Unopened_Maps.Map;
+
+      --  The names the operation on HTML_Names or SVG_Names just done
+      --  compared, each read; Names_Compared cleared before it.
+      procedure Read_Compared is
+         Compared : constant Natural := Names_Compared;
+      begin
+         Names_Compared := 0;
+         for K in 1 .. Compared loop
+            Visit;
+         end loop;
+      end Read_Compared;
+
       --  Whether Name, in ASCII lower case, is the name id Id files: the
       --  tag of an HTML element of that name, which is in lower case, or
       --  of an SVG element, folded to lower case where SVG gives the name
@@ -687,34 +731,26 @@ package body Adi.Widget.Html_View.Parser is
       type Filing is (Left_HTML, Left_SVG, Open_HTML, Open_SVG);
 
       --  The innermost element named Name among those filed in Filed, or
-      --  0: one entry read among those left unopened, each slot probed
-      --  among those open.
+      --  0: the look-up read, and each name it compares, among those
+      --  left unopened; each slot probed among those open.
       function Innermost (Filed : Filing; Name : String) return Natural is
 
-         function Last_Placed (Names : Rule_Buckets.Map) return Natural is
-            Position : constant Rule_Buckets.Cursor := Names.Find (Name);
+         function Last_Placed (Names : Unopened_Maps.Map) return Natural is
+            Position : Unopened_Maps.Cursor;
          begin
-            if Rule_Buckets.Has_Element (Position) then
-               declare
-                  At_List : Rule_Index_Vectors.Vector renames
-                    Names.Constant_Reference (Position).Element.all;
-               begin
-                  if not At_List.Is_Empty then
-                     return At_List.Last_Element;
-                  end if;
-               end;
-            end if;
-            return 0;
+            Visit;
+            Names_Compared := 0;
+            Position := Names.Find (Name);
+            Read_Compared;
+            return (if Unopened_Maps.Has_Element (Position) then Unopened_Maps.Element (Position) else 0);
          end Last_Placed;
 
          Id : Natural;
       begin
          case Filed is
             when Left_HTML =>
-               Visit;
                return Last_Placed (HTML_Names);
             when Left_SVG =>
-               Visit;
                return Last_Placed (SVG_Names);
             when Open_HTML | Open_SVG =>
                Id := Name_Id (Name);
@@ -835,20 +871,42 @@ package body Adi.Widget.Html_View.Parser is
          Stack_Raw.Delete_Last;
       end Pop;
 
-      procedure Note (Names : in out Rule_Buckets.Map; Name : String; Place : Positive) is
-         Position : Rule_Buckets.Cursor := Names.Find (Name);
+      --  The element left unopened at Place, the innermost, filed under
+      --  Name in Names; the one of that name it was filed over is below
+      --  it. The insertion read, and each name it compares.
+      procedure Note (Names : in out Unopened_Maps.Map; Name : String; Place : Positive) is
+         Position : Unopened_Maps.Cursor;
          Inserted : Boolean;
       begin
-         if not Rule_Buckets.Has_Element (Position) then
-            Names.Insert (Name, Rule_Index_Vectors.Empty_Vector, Position, Inserted);
+         Visit;
+         Names_Compared := 0;
+         Names.Insert (Name, Place, Position, Inserted);
+         Read_Compared;
+         if Inserted then
+            Unopened_Below.Append (0);
+         else
+            Unopened_Below.Append (Unopened_Maps.Element (Position));
+            Names.Replace_Element (Position, Place);
          end if;
-         Names.Reference (Position).Append (Place);
       end Note;
 
-      procedure Forget (Names : in out Rule_Buckets.Map; Name : String) is
-         Position : constant Rule_Buckets.Cursor := Names.Find (Name);
+      --  The innermost element left unopened, filed under Name in Names,
+      --  closed: the one below it of that name is filed, or the name
+      --  leaves. The look-up read, and each name it compares.
+      procedure Forget (Names : in out Unopened_Maps.Map; Name : String) is
+         Below    : constant Natural := Unopened_Below.Last_Element;
+         Position : Unopened_Maps.Cursor;
       begin
-         Names.Reference (Position).Delete_Last;
+         Visit;
+         Names_Compared := 0;
+         Position := Names.Find (Name);
+         Read_Compared;
+         if Below = 0 then
+            Names.Delete (Position);
+         else
+            Names.Replace_Element (Position, Below);
+         end if;
+         Unopened_Below.Delete_Last;
       end Forget;
 
       --  An element left unopened: Name in ASCII lower case, Raw as
@@ -900,13 +958,19 @@ package body Adi.Widget.Html_View.Parser is
          end loop;
       end Pop_Unopened_To;
 
+      --  None left unopened: nothing is filed, each name having left with
+      --  its last element.
       procedure Clear_Unopened is
       begin
+         if Unopened.Is_Empty then
+            return;
+         end if;
          Unopened.Clear;
          Unopened_Raw.Clear;
          Unopened_Space.Clear;
          HTML_At.Clear;
          SVG_At.Clear;
+         Unopened_Below.Clear;
          HTML_Names.Clear;
          SVG_Names.Clear;
          Inert_Unopened := 0;
@@ -1212,6 +1276,43 @@ package body Adi.Widget.Html_View.Parser is
             Out_Of_Step;
          end if;
       end Check_Open_Names;
+
+      --  Development builds: the elements left unopened, filed by name,
+      --  are those on Unopened: from each name's entry, the places below
+      --  descend through elements of that name and kind alone, and reach
+      --  each element once, so each name's entry is its innermost.
+      procedure Check_Unopened_Names with No_Inline;
+      procedure Check_Unopened_Names is
+         Reached : Natural := 0;
+
+         procedure Walk (Names : Unopened_Maps.Map; Kind_HTML : Boolean) is
+         begin
+            for Position in Names.Iterate loop
+               declare
+                  Place : Natural := Unopened_Maps.Element (Position);
+                  Above : Natural := Natural'Last;
+               begin
+                  while Place /= 0 loop
+                     if Place >= Above or else Place > Natural (Unopened.Length)
+                       or else (Unopened_Space (Place) = Unopened_HTML) /= Kind_HTML
+                       or else Unopened (Place) /= Unopened_Maps.Key (Position)
+                     then
+                        raise Program_Error with "Html_View: the elements left unopened filed by name are out of step";
+                     end if;
+                     Reached := Reached + 1;
+                     Above := Place;
+                     Place := Unopened_Below (Place);
+                  end loop;
+               end;
+            end loop;
+         end Walk;
+      begin
+         Walk (HTML_Names, Kind_HTML => True);
+         Walk (SVG_Names, Kind_HTML => False);
+         if Reached /= Natural (Unopened.Length) or else Natural (Unopened_Below.Length) /= Natural (Unopened.Length) then
+            raise Program_Error with "Html_View: the elements left unopened filed by name are out of step";
+         end if;
+      end Check_Unopened_Names;
    begin
       --  Anything that rebuilds the document invalidates a layout of
       --  the previous one.
@@ -1797,6 +1898,7 @@ package body Adi.Widget.Html_View.Parser is
       Finish_Html_Body;
       if Adi.Build_Profile.Is_Development then
          Check_Open_Names;
+         Check_Unopened_Names;
       end if;
 
       --  The body's link attribute colours every link.

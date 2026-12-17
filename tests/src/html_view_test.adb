@@ -567,6 +567,61 @@ procedure Html_View_Test is
                  "unopened elements inside the one closed do not close open ones");
       end;
 
+      --  An end tag past the cap closes the innermost element left
+      --  unopened of its name, in any case, and no other: not one whose
+      --  name hashes alike (Ada.Strings.Hash: "x@a@z", "xaba;"), nor one
+      --  open of its name. Each text's level below body in the tree: the
+      --  deepest open is 255.
+      declare
+         Opens : constant String := To_String (300 * "<div>");
+
+         function Level (Text : String) return Integer is
+            Tree : constant String := Adi.Widget.Html_View.Testing.Document_Tree (W);
+            At_Text : constant Natural := Ada.Strings.Fixed.Index (Tree, """" & Text & """");
+            First   : Natural := At_Text;
+         begin
+            if At_Text = 0 then
+               return -1;
+            end if;
+            while First > Tree'First and then Tree (First - 1) /= ASCII.LF loop
+               First := First - 1;
+            end loop;
+            return (At_Text - First) / 2;
+         end Level;
+      begin
+         Adi.Widget.Html_View.Set_HTML
+           (W, "<x@a@z>" & Opens & "<x@a@z></xaba;></x@a@z>deep1</x@a@z>top1");
+         Assert (Level ("deep1") = 255 and then Level ("top1") = 0,
+                 "an end tag closes no element left unopened whose name hashes alike:"
+                 & Level ("deep1")'Image & Level ("top1")'Image);
+         Adi.Widget.Html_View.Set_HTML
+           (W, "<b>" & Opens & "<b><B><b></B>deep1</b>deep2</B>deep3</b>top1");
+         Assert (Level ("deep1") = 255 and then Level ("deep2") = 255 and then Level ("deep3") = 255
+                 and then Level ("top1") = 0,
+                 "each end tag of a name left unopened several times closes one, in any case:"
+                 & Level ("deep1")'Image & Level ("deep2")'Image & Level ("deep3")'Image & Level ("top1")'Image);
+         Adi.Widget.Html_View.Set_HTML
+           (W, "<x@a@z>" & Opens & "<i><x@a@z><xaba;></i>deep1</x@a@z>top1");
+         Assert (Level ("deep1") = 255 and then Level ("top1") = 0,
+                 "it closes those left unopened inside the one it closes: an end tag of their name"
+                 & " then closes one open:" & Level ("deep1")'Image & Level ("top1")'Image);
+
+         --  Closing an open element closes all left unopened and forgets
+         --  their names: x and y, unopened again later, are filed afresh.
+         --  255 spans open, 145 left unopened, x among them closed; the
+         --  145 unopened spans close, then 5 open: t at level 250.
+         Adi.Widget.Html_View.Set_HTML
+           (W, "<i>" & Opens & "<x><y></i>" & To_String (400 * "<span>") & "<x></x></x>"
+               & To_String (150 * "</span>") & "t");
+         Assert (Level ("t") = 250,
+                 "names left unopened inside an open element closed are forgotten:" & Level ("t")'Image);
+         Adi.Widget.Html_View.Set_HTML
+           (W, "<i>" & To_String (252 * "<div>") & "<svg><g><x><y></i>" & To_String (253 * "<div>")
+               & "<svg><g><a><x></x></x>");
+         Assert (Adi.Widget.Html_View.Testing.Inline_SVG_Source (W, 2) = "<svg><g><a><x></x></x></a></g></svg>",
+                 "and SVG ones: " & Adi.Widget.Html_View.Testing.Inline_SVG_Source (W, 2));
+      end;
+
       --  Unmatched closing tags in bulk parse. No count sees the parser's
       --  work: a hang guard.
       declare

@@ -103,6 +103,8 @@ tools/build_examples.sh stack_example
 ./tests/bin/list_box_visibility_test
 ./tests/bin/idle_tick_test
 ./tests/bin/parser_slots_test
+./tests/bin/html_view_budget_test
+./tests/bin/text_slice_test
 
 # Check every example's widget tree against tests/goldens/trees/
 # (rebuilds the examples; --update accepts what the apps report now)
@@ -256,7 +258,7 @@ Each tool below is a subcommand of the same name. `--cli --help` lists them; `--
 | `send_keys(keys)` | Send keystrokes to the focused widget |
 | `set_text(id, text)` | Set widget text directly, without simulating input |
 | `set_html(id, html, file)` | Set an HTML view's document, from text or a local file |
-| `html_stats(id)` | What an HTML view's document and last layout cost (parse, style, layout, cascade, text times; trials; parse work; value and resolved-style bytes, entries and refusals) |
+| `html_stats(id)` | What an HTML view's document and last layout cost (parse, style, layout, cascade, text times; trials; the last load's and the last layout's work and the work budget; value and resolved-style bytes, entries and refusals) |
 | `get_focus()` | The currently focused widget |
 | `set_focus(id)` | Move keyboard focus to a widget |
 | `css_values(id, path, part)` | Resolved CSS values for a widget part |

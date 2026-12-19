@@ -9,6 +9,7 @@ with Ada.Finalization;
 with Ada.Strings;
 with Ada.Strings.Fixed;
 with Ada.Strings.Hash;
+with Ada.Strings.Maps.Constants;
 with Ada.Unchecked_Deallocation;
 with Adi.CSS_Imports;
 with Adi.Log;
@@ -23,6 +24,11 @@ with Adi.Build_Profile;
 package body Adi.Widget.Html_View.Parser is
 
    package Fix renames Ada.Strings.Fixed;
+
+   --  Where an end tag's text Pattern (lower case) starts in Source,
+   --  searching from From, in any case; 0 for none.
+   function Index_Folded (Source, Pattern : String; From : Positive) return Natural is
+     (Fix.Index (Source, Pattern, From, Mapping => Ada.Strings.Maps.Constants.Lower_Case_Map));
 
    package Name_Sets is new Ada.Containers.Indefinite_Hashed_Sets
      (Element_Type        => String,
@@ -1369,7 +1375,6 @@ package body Adi.Widget.Html_View.Parser is
       declare
          I            : Positive := Source'First;
          Text_Start   : Positive := Source'First;
-         Lower_Source : constant String := Lower (Source);
 
          --  Source (First .. Last) as text, unless it is lost; in foreign
          --  content, NULs read as U+FFFD.
@@ -1631,7 +1636,7 @@ package body Adi.Widget.Html_View.Parser is
                            elsif Name = "style" and then not Closing then
                               declare
                                  Close_Pos : constant Natural :=
-                                   Fix.Index (Lower_Source, "</style>", From => End_Pos + 1);
+                                   Index_Folded (Source, "</style>", From => End_Pos + 1);
                               begin
                                  if Close_Pos = 0 then
                                     if End_Pos + 1 <= Source'Last then
@@ -1656,7 +1661,7 @@ package body Adi.Widget.Html_View.Parser is
                            then
                               declare
                                  Close_Pos : constant Natural :=
-                                   Fix.Index (Lower_Source, "</" & Name, From => End_Pos + 1);
+                                   Index_Folded (Source, "</" & Name, From => End_Pos + 1);
                                  Gt : constant Natural :=
                                    (if Close_Pos = 0 then 0
                                     else Fix.Index (Source, ">", From => Close_Pos));

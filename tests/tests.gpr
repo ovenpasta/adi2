@@ -14,6 +14,7 @@ project Tests is
       "text_buffer_test",
       "text_layout_test",
       "text_overflow_test",
+      "text_slice_test",
       "html_view_test",
       "html_view_limits_test",
       "html_view_large_test",

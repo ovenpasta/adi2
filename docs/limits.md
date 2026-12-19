@@ -44,7 +44,8 @@ Declared in the private part.
 | `Max_Selector_Length` | 4,096 | a selector's characters | outside the grammar: matches nothing |
 | `Max_Nesting` | 16 | `:is()`, `:where()`, `:not()`, `:has()` nesting | outside the grammar |
 | `Remember_After` | 64 | compounds a match tries before it remembers failures | failures are remembered |
-| `Max_Failures` | 2²⁰ | failures one match remembers | once it has remembered that many, the match gives up: no match |
+| `Max_Failures` | 2²⁰ | failures one match remembers | once it has remembered that many, the match gives up: no match; the HTML view fails the pass with `Work_Exhausted` |
+| `Max_Sibling_Memo` | 2¹⁸ | scans a `Sibling_Memo` keeps across the matches of a document, one for each selector, compound a `~` follows and parent: how far the parent's children have been tried against the compound and the first that matched (about 22 MB at the cap, measured) | the memo is emptied and fills again from the next match: each scan starts again from its parent's first child, so a sheet of thousands of `~` rules over many parents costs more, within the work budget |
 
 ## `Adi.CSS_Styles`
 
@@ -125,18 +126,12 @@ nodes do), and its styles go to the store.
 | `Max_Bidi_Reopened` | `Adi.Bidi.Algorithm.Max_Depth` | controls of the elements open at a paragraph break opened again after it | the deeper ones' are left out, with their closing ones |
 | `Max_Bidi_Run_Pieces` | 256 | pieces a text run is split into where its levels change | the last piece takes the rest at its first character's level |
 | `Max_Bidi_Line_Slots` | 1,024 | items a reordered line keeps for inline box fragments past each box's first | none more kept; a fragment without one is not drawn |
-| `Layout_Work_Factor` | 32 | work one layout does, measurements included, as a multiple of laying each node out once (a node counts one, a text node one more per `Work_Text_Bytes` of text, a measurement standing for laying an item out one, float queries one per `Work_Float_Steps` of their steps) | measuring stops: a measurement under way lays out nothing more, a later one nothing, so content not yet measured counts as zero wide and tall; every node is still laid out once, and nothing measured is kept |
-| `Work_Text_Bytes` | 64 | text one more unit of that work stands for | — |
-| `Work_Float_Steps` | 1,024 | steps of float queries (`Adi.HTML_Floats`) one unit of that work stands for | — |
-| `Min_Layout_Work` | 2¹⁶ | that work, at least, for a small document | as `Layout_Work_Factor` |
+| `Document_Work_Factor` | 2¹⁷ | work one pass over the document does, reading it (`Set_HTML`, the setters that read it again) or laying it out (each layout: a new size, an image arrived, the pointer restyling it, a `details` toggled), as a multiple of its size: its nodes, one more for each 64 bytes of its text and of its sheets' (the default sheet among them), fixed once the parse has read the tree, which it reads under the budget of the nodes made so far. The parse (look-up entries, nodes made), the cascades and layout charge it, each unit weighed by what it costs (34 to 94 instructions across the phases and pages measured); every legitimate document measured takes a thirtieth of it or less | the pass raises `Work_Exhausted`: the document fails whole, as for any exception (`Last_Failure`, `Failure`, the failure document); counted (`Load_Work`, `Layout_Work`, `Work_Budget` in `Statistics`, MCP `html_stats`) |
+| `Min_Document_Work` | 2²⁷ | that work, at least, for a small document | as `Document_Work_Factor` |
 | `Max_Kept_Measure_Bytes` | 64 | a text whose measured size the view keeps (`Metrics`) | measured each time |
 | `Max_Measure_Faces` | 255 | faces a document keeps measured text sizes for (`Metrics.Measure_Text`); declared in the private part of `Adi.Widget.Html_View`, as it sizes the document's array | a text in a further face is measured each time, not kept |
 | `Max_Kept_Measures` | 2¹⁵ | measured sizes a document keeps until the fonts change | all forgotten; keeping starts afresh |
 | `Max_Kept_Trials` | 2¹⁸ | measurements a view keeps for later ones and later layouts | a new one is not kept |
-| `Cascade_Work_Factor` | 1,024 | work the cascades do matching the document's selectors, from when they are made until they are dropped, as a multiple of the document's nodes (a rule a bucket offers an element counts one, a compound the matcher tries `Work_Compound`, a rule matched `Work_Matched_Rule` more) | the document's sheets are no longer matched: an element cascaded then, and the one the work ran out on, takes the default sheet's rules alone, with its tag's defaults, presentational hints and style attribute; cut at the same element for the same document laid out alike; the cascades are then kept as the pointer moves; the first cut logged in development builds, counted (`Statistics`, MCP `html_stats`) |
-| `Work_Compound` | 4 | the work a step the matcher takes stands for: a compound tried, a class or attribute it tests, `Adi.HTML_Selectors.Step_Bytes` characters of an attribute value read; and a class or attribute an element's index takes in | — |
-| `Work_Matched_Rule` | 16 | the work a rule that matches an element stands for (sorting and merging it) | — |
-| `Min_Cascade_Work` | 2²² | that work, at least, for a small document | as `Cascade_Work_Factor` |
 | `Max_Indexed_Classes` | 2²⁰ | classes the cascades index for matching, all elements' together (4 bytes each), until they are dropped | an element whose classes, counted as written, would pass it is not indexed: each class test reads its class attribute as written, counted as work by its length |
 | `Max_Indexed_Attributes` | 2²⁰ | attributes the cascades index, all elements' together (12 bytes each: a name id and where the value lies in the tag's text) | likewise, each attribute test reads the element's tag as written |
 | `Max_Indexed_Name_Bytes` | 4 MiB | characters of the distinct class and attribute names those indexes name | an element bringing a new name past it is not indexed, as above |

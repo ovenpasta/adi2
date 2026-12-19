@@ -313,8 +313,6 @@ package body Adi.Widget.Html_View.Sheets is
       end if;
 
       Self.Stats.Style_Time := Since (Started);
-      Self.Stats.Cascade_Work := Self.Doc.Cascade_Work;
-      Self.Stats.Cascade_Cut := Self.Doc.Cascade_Cut;
       Self.Stats.Sheet_Rules := Natural (Self.Doc.Sheet_Rules.Length);
       Self.Stats.Dropped_Rules := Adi.CSS_Parser.Dropped_Rules (Self.Doc.CSS_Sheet);
 

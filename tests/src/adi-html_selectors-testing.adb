@@ -15,4 +15,6 @@ package body Adi.HTML_Selectors.Testing is
       return Steps;
    end Match_Steps;
 
+   function Memo_Entries (Memo : Sibling_Memo) return Natural is (Natural (Memo.Map.Length));
+
 end Adi.HTML_Selectors.Testing;

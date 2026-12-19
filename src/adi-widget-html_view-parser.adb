@@ -17,6 +17,7 @@ with Adi.Widget.Html_View.Bidi_Prep;   use Adi.Widget.Html_View.Bidi_Prep;
 with Adi.Widget.Html_View.Cascade;     use Adi.Widget.Html_View.Cascade;
 with Adi.Widget.Html_View.Markup;      use Adi.Widget.Html_View.Markup;
 with Adi.Widget.Html_View.Sheets;      use Adi.Widget.Html_View.Sheets;
+with Adi.Widget.Html_View.Work;
 with Adi.Value_Arenas;
 
 with Adi.Build_Profile;
@@ -216,6 +217,7 @@ package body Adi.Widget.Html_View.Parser is
    is
       Idx : Positive;
    begin
+      Work.Charge (Self.Doc, Node_Phase, 1);
       Self.Doc.Nodes.Append
         (New_Item =>
            Node'
@@ -278,6 +280,7 @@ package body Adi.Widget.Html_View.Parser is
          end if;
       end if;
 
+      Work.Charge (Self.Doc, Node_Phase, 1);
       Self.Doc.Nodes.Append
         (New_Item =>
            Node'
@@ -313,6 +316,7 @@ package body Adi.Widget.Html_View.Parser is
       if Natural (Self.Doc.Nodes.Length) >= Max_Document_Nodes then
          return;
       end if;
+      Work.Charge (Self.Doc, Node_Phase, 1);
       Self.Doc.Nodes.Append
         (New_Item =>
            Node'
@@ -597,12 +601,16 @@ package body Adi.Widget.Html_View.Parser is
       function Integration_At (Idx : Positive) return Boolean is
         (Is_SVG (Idx) and then Is_Integration_Point (Self.Doc.Nodes (Idx).Tag_Name));
 
-      --  An entry read finding what a tag closes (Statistics.Parse_Work),
-      --  saturating.
-      procedure Visit with Inline is
+      --  Checking the tables in a development build, whose reads are
+      --  not the document's work.
+      Checking : Boolean := False;
+
+      --  Entries read finding what a tag closes, charged to the pass
+      --  (Work.Parse_Phase).
+      procedure Visit (Entries : Natural := 1) with Inline is
       begin
-         if Self.Stats.Parse_Work < Natural'Last then
-            Self.Stats.Parse_Work := Self.Stats.Parse_Work + 1;
+         if not Checking then
+            Work.Charge (Self.Doc, Parse_Phase, Entries);
          end if;
       end Visit;
 
@@ -616,9 +624,7 @@ package body Adi.Widget.Html_View.Parser is
          Compared : constant Natural := Names_Compared;
       begin
          Names_Compared := 0;
-         for K in 1 .. Compared loop
-            Visit;
-         end loop;
+         Visit (Compared);
       end Read_Compared;
 
       --  Whether Name, in ASCII lower case, is the name id Id files: the
@@ -1227,10 +1233,9 @@ package body Adi.Widget.Html_View.Parser is
             Places (Id) := T.Below_Same (Place);
          end Take;
 
-         --  The table's probes are not the document's work.
-         Work  : constant Natural := Self.Stats.Parse_Work;
          Filed : Natural := 0;
       begin
+         Checking := True;
          for Slot in T.Slots'Range loop
             declare
                Id : constant Natural := T.Slots (Slot);
@@ -1248,7 +1253,7 @@ package body Adi.Widget.Html_View.Parser is
                end if;
             end;
          end loop;
-         Self.Stats.Parse_Work := Work;
+         Checking := False;
          if Filed + T.Free_Count /= T.Ids then
             Out_Of_Step;
          end if;
@@ -1323,11 +1328,10 @@ package body Adi.Widget.Html_View.Parser is
       --  Anything that rebuilds the document invalidates a layout of
       --  the previous one.
       Self.Doc_Generation := Self.Doc_Generation + 1;
-      Self.Stats.Parse_Work := 0;
+      Work.Start_Load (Self);
       Self.Doc.Nodes.Clear;
       Self.Doc.Pseudo_Nodes.Clear;
       Drop_Cascades (Self);
-      Self.Doc.Cut_Reported := False;
       Self.Doc.Hovered_Node := 0;
       Self.Doc.Active_Node := 0;
       Self.Doc.Pressed_Summary := 0;
@@ -1368,7 +1372,9 @@ package body Adi.Widget.Html_View.Parser is
          if Adi.Build_Profile.Is_Development then
             Check_Open_Names;
          end if;
+         Work.Fix_Budget (Self, Length (Self.Default_Closed));
          Load_Combined_CSS (Self, "");
+         Work.End_Load (Self);
          return;
       end if;
 
@@ -1924,7 +1930,9 @@ package body Adi.Widget.Html_View.Parser is
       Place_SVG_Sheets;
       Find_Details (Self);
       Note_Directions (Self);
+      Work.Fix_Budget (Self, Length (Self.Default_Closed) + Length (CSS_Buffer));
       Load_Combined_CSS (Self, To_String (CSS_Buffer));
+      Work.End_Load (Self);
       if Adi.Build_Profile.Is_Development and then Self.Test_Fault = Loading then
          raise Constraint_Error with "Html_View test fault";
       end if;

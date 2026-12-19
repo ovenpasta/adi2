@@ -1735,12 +1735,9 @@ package body Adi.MCP is
                         W.Key_Value ("trials", Adi.JSON.JSON_Integer (S.Trials));
                         W.Key_Value ("text_measures", Adi.JSON.JSON_Integer (S.Text_Measures));
                         Milliseconds ("text_ms", S.Text_Time);
+                        W.Key_Value ("load_work", Adi.JSON.JSON_Integer (S.Load_Work));
                         W.Key_Value ("layout_work", Adi.JSON.JSON_Integer (S.Layout_Work));
-                        W.Key_Value ("work_cut", S.Work_Cut);
-                        W.Key_Value ("float_steps", Adi.JSON.JSON_Integer (S.Float_Steps));
-                        W.Key_Value ("cascade_work", Adi.JSON.JSON_Integer (S.Cascade_Work));
-                        W.Key_Value ("cascade_cut", S.Cascade_Cut);
-                        W.Key_Value ("parse_work", Adi.JSON.JSON_Integer (S.Parse_Work));
+                        W.Key_Value ("work_budget", Adi.JSON.JSON_Integer (S.Work_Budget));
                         W.Key_Value ("value_bytes", Adi.JSON.JSON_Integer (S.Value_Bytes));
                         W.Key_Value ("values_refused",
                                      Adi.JSON.JSON_Integer (S.Values_Refused));

@@ -5,7 +5,6 @@ with Ada.Calendar;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ada.Text_IO; use Ada.Text_IO;
-with Adi.Core;
 with Adi.Widget;
 with Adi.Widget.Html_View;
 with Adi.Widget.Html_View.Testing;
@@ -13,14 +12,30 @@ with Test_Support; use Test_Support;
 
 --  Adi.Widget.Html_View against inputs that make its layout work: glued
 --  content, many layers, measurement nested past Max_Depth, tens of
---  thousands of floats, and the layout's work budget. The work stays
---  within a bound for each node, or stops at the budget. And the parser's
---  work finding what each tag closes, the same however deep the tag.
---  Kept apart from html_view_limits_test, whose time budget it would
---  share.
+--  thousands of floats; and the parser's work finding what each tag
+--  closes, the same however deep the tag. The work stays within a bound
+--  for each node. Kept apart from html_view_limits_test, whose time
+--  budget it would share; the document's work budget is
+--  html_view_budget_test's.
 procedure Html_View_Work_Test is
 
    use type Adi.Widget.Html_View.Html_View_Handle;
+
+   package HVT renames Adi.Widget.Html_View.Testing;
+
+   --  The layout units of the last layout pass, its float steps 1,024
+   --  to a unit.
+   function Layout_Count (W : Adi.Widget.Html_View.Html_View_Handle) return Natural is
+     (Natural (HVT.Layout_Units (W, HVT.Layout_Share) + HVT.Layout_Units (W, HVT.Float_Share) / 1024));
+
+   --  The float steps of the last layout pass.
+   function Float_Steps (W : Adi.Widget.Html_View.Html_View_Handle) return Natural is
+     (Natural (HVT.Layout_Units (W, HVT.Float_Share)));
+
+   --  The entries the last pass reading a document read finding what
+   --  each tag closes.
+   function Parse_Count (W : Adi.Widget.Html_View.Html_View_Handle) return Natural is
+     (Natural (HVT.Load_Units (W, HVT.Parse_Share)));
 
    --  The lookahead at a break opportunity reads what is glued to a word
    --  once: 100,000 short glued pieces, then one word glued to 100,000
@@ -75,8 +90,8 @@ procedure Html_View_Work_Test is
          declare
             S : constant Adi.Widget.Html_View.Html_Statistics := Adi.Widget.Html_View.Statistics (W);
          begin
-            Assert (not S.Work_Cut and then S.Layout_Work <= Per_Node * S.Nodes,
-                    What & ":" & S.Layout_Work'Image & " work for" & S.Nodes'Image & " nodes");
+            Assert (not HVT.Counts_Work or else Layout_Count (W) <= Per_Node * S.Nodes,
+                    What & ":" & Layout_Count (W)'Image & " work for" & S.Nodes'Image & " nodes");
          end;
          Assert (Took < Hang_Guard, What & " within the hang guard:" & Took'Image);
       end Time;
@@ -127,8 +142,8 @@ procedure Html_View_Work_Test is
          declare
             S : constant Adi.Widget.Html_View.Html_Statistics := Adi.Widget.Html_View.Statistics (W);
          begin
-            Assert (not S.Work_Cut and then S.Layout_Work <= Per_Node * S.Nodes,
-                    What & ":" & S.Layout_Work'Image & " work for" & S.Nodes'Image & " nodes");
+            Assert (not HVT.Counts_Work or else Layout_Count (W) <= Per_Node * S.Nodes,
+                    What & ":" & Layout_Count (W)'Image & " work for" & S.Nodes'Image & " nodes");
          end;
          for I in 1 .. Adi.Widget.Html_View.Testing.Document_Item_Count (W) loop
             declare
@@ -185,8 +200,8 @@ procedure Html_View_Work_Test is
          declare
             S : constant Adi.Widget.Html_View.Html_Statistics := Adi.Widget.Html_View.Statistics (W);
          begin
-            Assert (not S.Work_Cut and then S.Layout_Work <= 32 * S.Nodes,
-                    "40 tables around 3,000 paragraphs:" & S.Layout_Work'Image & " work for"
+            Assert (not HVT.Counts_Work or else Layout_Count (W) <= 32 * S.Nodes,
+                    "40 tables around 3,000 paragraphs:" & Layout_Count (W)'Image & " work for"
                     & S.Nodes'Image & " nodes");
          end;
       end;
@@ -212,7 +227,8 @@ procedure Html_View_Work_Test is
          return L;
       end Log_2;
 
-      procedure Count (What : String; Page : Unbounded_String; Per_Node : Positive := 8) is
+      procedure Count
+        (What : String; Page : Unbounded_String; Floats : Positive; Per_Node : Positive := 8) is
       begin
          Adi.Widget.Html_View.Set_HTML (W, To_String (Page));
          Adi.Widget.Build_Items (+W);
@@ -220,11 +236,15 @@ procedure Html_View_Work_Test is
          declare
             S : constant Adi.Widget.Html_View.Html_Statistics := Adi.Widget.Html_View.Statistics (W);
          begin
-            Put_Line ("  " & What & ":" & S.Float_Steps'Image & " float steps");
-            Assert (S.Float_Steps <= 4 * (Log_2 (S.Nodes) + 1) ** 2 * S.Nodes,
-                    What & ":" & S.Float_Steps'Image & " float steps for" & S.Nodes'Image & " nodes");
-            Assert (not S.Work_Cut and then S.Layout_Work <= Per_Node * S.Nodes,
-                    What & ":" & S.Layout_Work'Image & " work for" & S.Nodes'Image & " nodes");
+            Put_Line ("  " & What & ":" & Float_Steps (W)'Image & " float steps");
+            Assert (not HVT.Counts_Work or else Float_Steps (W) <= 4 * (Log_2 (S.Nodes) + 1) ** 2 * S.Nodes,
+                    What & ":" & Float_Steps (W)'Image & " float steps for" & S.Nodes'Image & " nodes");
+            --  Each float placed takes a step at least: every one is
+            --  counted.
+            Assert (not HVT.Counts_Work or else Float_Steps (W) >= Floats,
+                    What & ":" & Float_Steps (W)'Image & " float steps for" & Floats'Image & " floats");
+            Assert (not HVT.Counts_Work or else Layout_Count (W) <= Per_Node * S.Nodes,
+                    What & ":" & Layout_Count (W)'Image & " work for" & S.Nodes'Image & " nodes");
          end;
       end Count;
 
@@ -241,25 +261,25 @@ procedure Html_View_Work_Test is
       Put_Line ("Test: many floats");
       Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
       Count ("40,000 left floats of no height",
-            40_000 * To_Unbounded_String ("<div style='float: left; width: 10px'></div>"));
+            40_000 * To_Unbounded_String ("<div style='float: left; width: 10px'></div>"), 40_000);
       for I in 1 .. 40_000 loop
          Append (Page, Float_Box ("right", I));
       end loop;
-      Count ("40,000 right floats in rows", Page);
+      Count ("40,000 right floats in rows", Page, 40_000);
       Page := Null_Unbounded_String;
       for I in 1 .. 40_000 loop
          Append (Page, Float_Box ((if I mod 3 = 0 then "right" else "left"), I));
       end loop;
-      Count ("40,000 floats on both sides", Page);
+      Count ("40,000 floats on both sides", Page, 40_000);
       Page := Null_Unbounded_String;
       for I in 1 .. 20_000 loop
          Append (Page, Float_Box ((if I mod 5 = 0 then "right" else "left"), I) & "word" & Img (I) & " ");
       end loop;
-      Count ("20,000 floats with text beside them", Page);
+      Count ("20,000 floats with text beside them", Page, 20_000);
       Count ("10,000 lines, each beside the tall floats of no width of the lines above",
             10_000 * To_Unbounded_String
               ("x<div style='float: left; height: 99999px'></div>"
-               & "<div style='float: left; height: 1px'></div><br>"));
+               & "<div style='float: left; height: 1px'></div><br>"), 20_000);
       Page := Null_Unbounded_String;
       for I in 1 .. 10_000 loop
          Append (Page, Float_Box ("left", I));
@@ -267,138 +287,18 @@ procedure Html_View_Work_Test is
       for I in 1 .. 10_000 loop
          Append (Page, "<div style='overflow: hidden'>x</div><span style='display: inline-block'>y</span>");
       end loop;
-      Count ("10,000 floats, then as many blocks and atomic inlines of their own", Page);
+      Count ("10,000 floats, then as many blocks and atomic inlines of their own", Page, 10_000);
       Page := Null_Unbounded_String;
       for I in 1 .. 8_000 loop
          Append (Page, "<div style='float: left; width: 0; height:" & Integer'Image (100_000 - I)
                  & "px'></div><div style='float: left; width: 0; height: 1px'></div>");
       end loop;
       Append (Page, "<div style='float: left; width: 601px; height: 5px'></div>");
-      Count ("a float wider than the context below 16,000 of no width", Page);
+      Count ("a float wider than the context below 16,000 of no width", Page, 16_001);
       New_Line;
    end Test_Many_Floats;
 
-   --  Floats with percentage margins, each holding a paragraph: every
-   --  float is measured again inside each measurement around it, as its
-   --  margin changes with the width it is measured in. The layout stops
-   --  measuring at its work budget, every node still laid out, and
-   --  keeps nothing it measured.
-   procedure Test_Work_Budget is
-      W : constant Adi.Widget.Html_View.Html_View_Handle :=
-        Adi.Widget.Html_View.Create_Handle;
-      Levels : constant := Adi.Widget.Html_View.Max_Depth - 6;
-      Page   : Unbounded_String := To_Unbounded_String ("<p>");
-      Deepest, After : Boolean := False;
-      First  : Natural;
-   begin
-      Put_Line ("Test: work budget");
-      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
-      Append (Page, Levels * ("<div style='float: left; margin-left: 2%'>" & 20 * "lorem ipsum "));
-      Append (Page, "deepest");
-      Append (Page, Levels * "</div>");
-      Append (Page, "</p><p>after</p>");
-      Adi.Widget.Html_View.Set_HTML (W, To_String (Page));
-      Adi.Widget.Build_Items (+W);
-      declare
-         S     : constant Adi.Widget.Html_View.Html_Statistics := Adi.Widget.Html_View.Statistics (W);
-         Limit : constant Natural := Adi.Widget.Html_View.Testing.Work_Limit (W);
-      begin
-         Assert (S.Work_Cut, "the layout runs out of work:" & S.Layout_Work'Image & " of" & Limit'Image);
-         Assert (S.Layout_Work <= 2 * Limit, "and does at most twice its budget:" & S.Layout_Work'Image);
-         Assert (Adi.Widget.Html_View.Testing.Kept_Trial_Count (W) = 0, "and keeps no measurement");
-      end;
-      First := Adi.Widget.Html_View.Testing.Document_Item_Count (W);
-      for I in 1 .. First loop
-         declare
-            It : constant Adi.Widget.Item := Adi.Widget.Html_View.Testing.Document_Item (W, I);
-         begin
-            Deepest := Deepest or else Index (It.Text_Content, "deepest") > 0;
-            After := After or else Index (It.Text_Content, "after") > 0;
-         end;
-      end loop;
-      Assert (Deepest and then After, "its deepest text and what follows show");
-
-      --  Laid out again, it stops at the same point.
-      declare
-         Before : Adi.Widget.Items_List.Vector;
-         Same   : Boolean;
-      begin
-         for I in 1 .. First loop
-            Before.Append (Adi.Widget.Html_View.Testing.Document_Item (W, I));
-         end loop;
-         Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 599.0, Height => 400.0));
-         Adi.Widget.Build_Items (+W);
-         Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
-         Adi.Widget.Build_Items (+W);
-         Same := Adi.Widget.Html_View.Testing.Document_Item_Count (W) = First;
-         for I in 1 .. (if Same then First else 0) loop
-            Same := Same and then Adi.Core."="
-              (Adi.Widget.Html_View.Testing.Document_Item (W, I).Geometry, Before (I).Geometry);
-         end loop;
-         Assert (Same, "laid out again, the same");
-      end;
-      New_Line;
-   end Test_Work_Budget;
-
-   --  A layout passing its budget only once every measurement is done,
-   --  as it places the last of the document, cuts nothing: it is not cut
-   --  short and keeps what it measured.
-   procedure Test_Work_Cut_Only_When_Cut is
-      W : constant Adi.Widget.Html_View.Html_View_Handle :=
-        Adi.Widget.Html_View.Create_Handle;
-      Budget : constant := Adi.Widget.Html_View.Min_Layout_Work;
-
-      --  N floats, each measured in each measurement around it, then
-      --  Tail elements laid out once.
-      procedure Load (N, Tail : Natural) is
-         Page : Unbounded_String := To_Unbounded_String ("<p>");
-      begin
-         Append (Page, N * "<div style='float: left; margin-left: 2%'>a ");
-         Append (Page, "deep");
-         Append (Page, N * "</div>");
-         Append (Page, "</p>");
-         Append (Page, Tail * "<i>x</i>");
-         Adi.Widget.Html_View.Set_HTML (W, To_String (Page));
-         Adi.Widget.Build_Items (+W);
-      end Load;
-
-      Low, High : Natural;
-      Measured  : Natural;
-   begin
-      Put_Line ("Test: work cut only when cut short");
-      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
-      --  The most floats whose measurements stay within the budget.
-      Low := 10;
-      High := 160;
-      while Low < High loop
-         declare
-            Mid : constant Natural := (Low + High + 1) / 2;
-         begin
-            Load (Mid, 0);
-            if Adi.Widget.Html_View.Statistics (W).Layout_Work <= Budget - 100 then
-               Low := Mid;
-            else
-               High := Mid - 1;
-            end if;
-         end;
-      end loop;
-      Load (Low, 0);
-      Measured := Adi.Widget.Html_View.Statistics (W).Layout_Work;
-      --  Each tail element counts two, for itself and its text.
-      Load (Low, (Budget - Measured) / 2 + 50);
-      declare
-         S : constant Adi.Widget.Html_View.Html_Statistics := Adi.Widget.Html_View.Statistics (W);
-      begin
-         Assert (Adi.Widget.Html_View.Testing.Work_Limit (W) = Budget,
-                 "the document is small enough for the least budget");
-         Assert (S.Layout_Work > Budget, "the layout passes its budget:" & S.Layout_Work'Image);
-         Assert (not S.Work_Cut, "placing the last nodes, so nothing is cut short");
-         Assert (Adi.Widget.Html_View.Testing.Kept_Trial_Count (W) > 0, "and it keeps its measurements");
-      end;
-      New_Line;
-   end Test_Work_Cut_Only_When_Cut;
-
-   --  The parser's work (Statistics.Parse_Work): a tag finds what it
+   --  The parser's work (its share of Load_Work): a tag finds what it
    --  closes by name, so the entries it reads do not grow with the depth
    --  of the elements open, or of those left unopened past Max_Depth, nor
    --  with the names that were open once: the table of names holds those
@@ -428,7 +328,7 @@ procedure Html_View_Work_Test is
          Append (Page, Units);
          Append (Page, "<p>end</p>");
          Adi.Widget.Html_View.Set_HTML (W, To_String (Page));
-         return Adi.Widget.Html_View.Statistics (W).Parse_Work;
+         return Parse_Count (W);
       end Work;
 
       --  Units opening Room elements at most add the same work 4 levels
@@ -513,6 +413,12 @@ procedure Html_View_Work_Test is
       Ordered : constant Namer := Sequential'Unrestricted_Access;
    begin
       Put_Line ("Test: parse work");
+      if not HVT.Counts_Work then
+         Put_Line ("  (development builds alone count the parse's share)");
+         return;
+      end if;
+      --  Room for the floods below, past what their size buys.
+      HVT.Set_Work_Budget (W, 2 ** 40);
       --  Measured: the work the units add at either depth, here; Count
       --  for Count stray end tags, one probe each.
       Check ("stray end tags", Repeated ("</x>"), Room => 0, Measured => Count);
@@ -561,7 +467,7 @@ procedure Html_View_Work_Test is
    end Test_Parse_Work;
 
    --  Past Max_Depth the elements left unopened are filed by name in a
-   --  balanced tree ordered by name, Parse_Work counting each look-up
+   --  balanced tree ordered by name, the parse's work counting each look-up
    --  and each name it compares: a look-up compares at most 2 log2 (N +
    --  1) + 1 of the N names filed, however they hash (colliding: alike
    --  for Ada.Strings.Hash), sort (sequential), share a prefix (long:
@@ -599,7 +505,7 @@ procedure Html_View_Work_Test is
       function Work (Page : Unbounded_String) return Natural is
       begin
          Adi.Widget.Html_View.Set_HTML (W, To_String (Page & "<p>end</p>"));
-         return Adi.Widget.Html_View.Statistics (W).Parse_Work;
+         return Parse_Count (W);
       end Work;
 
       function Digits_Of (I : Natural; Width : Positive) return String is
@@ -660,6 +566,11 @@ procedure Html_View_Work_Test is
       Plain    : constant Namer := Ordinary'Unrestricted_Access;
    begin
       Put_Line ("Test: work past Max_Depth");
+      if not HVT.Counts_Work then
+         Put_Line ("  (development builds alone count the parse's share)");
+         return;
+      end if;
+      HVT.Set_Work_Budget (W, 2 ** 40);
       --  Measured, the work filing the names and the strays' (each stray's
       --  names compared: its work less 5): colliding 1,622 and 26,000 (8),
       --  287,517 and 40,000 (15); sequential 2,424 and 36,000 (13), 502,777
@@ -701,8 +612,6 @@ begin
    Test_Many_Layers;
    Test_Nested_Measurement;
    Test_Many_Floats;
-   Test_Work_Budget;
-   Test_Work_Cut_Only_When_Cut;
    Test_Parse_Work;
    Test_Unopened_Work;
    Finish;

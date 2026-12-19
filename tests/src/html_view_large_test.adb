@@ -8,9 +8,9 @@ with Adi.Widget.Html_View;
 with Test_Support; use Test_Support;
 
 --  Adi.Widget.Html_View against documents as large as the browser lets
---  a page be: each loads within the stack and lays out within its work
---  budget. Kept apart from html_view_limits_test, whose time budget it
---  would share.
+--  a page be: each loads within the stack and reads and lays out within
+--  a thirty-second of its work budget. Kept apart from
+--  html_view_limits_test, whose time budget it would share.
 procedure Html_View_Large_Test is
 
    use type Adi.Widget.Html_View.Html_View_Handle;
@@ -63,7 +63,15 @@ procedure Html_View_Large_Test is
          Assert (Adi.Widget.Item_Count (+W) > 0, "and lays out");
          Assert (Adi.Widget.Html_View.Statistics (W).Sheet_Rules >= Rules,
                  "and its sheet is read, " & What & ":" & Adi.Widget.Html_View.Statistics (W).Sheet_Rules'Image);
-         Assert (not Adi.Widget.Html_View.Statistics (W).Work_Cut, "within its work budget");
+         declare
+            S : constant Adi.Widget.Html_View.Html_Statistics := Adi.Widget.Html_View.Statistics (W);
+         begin
+            Put_Line ("  " & What & ": load" & S.Load_Work'Image & ", layout" & S.Layout_Work'Image
+                      & " of" & S.Work_Budget'Image);
+            Assert (S.Load_Work <= S.Work_Budget / 32 and then S.Layout_Work <= S.Work_Budget / 32,
+                    "within a thirty-second of its work budget, " & What & ": load" & S.Load_Work'Image
+                    & ", layout" & S.Layout_Work'Image & " of" & S.Work_Budget'Image);
+         end;
       end Load;
 
       Han : constant String :=

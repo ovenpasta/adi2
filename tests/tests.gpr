@@ -19,6 +19,7 @@ project Tests is
       "html_view_limits_test",
       "html_view_large_test",
       "html_view_work_test",
+      "html_view_budget_test",
       "html_view_depth_test",
       "texture_view_test",
       "html_view_snapshot_test",

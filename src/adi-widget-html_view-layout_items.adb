@@ -12,6 +12,7 @@ with Adi.Widget.Html_View.Lines;          use Adi.Widget.Html_View.Lines;
 with Adi.Widget.Html_View.Layout_Blocks; use Adi.Widget.Html_View.Layout_Blocks;
 with Adi.Widget.Html_View.Layout_Table; use Adi.Widget.Html_View.Layout_Table;
 with Adi.Widget.Html_View.Replaced;     use Adi.Widget.Html_View.Replaced;
+with Adi.Widget.Html_View.Work;
 
 package body Adi.Widget.Html_View.Layout_Items is
 
@@ -556,44 +557,26 @@ package body Adi.Widget.Html_View.Layout_Items is
       N : Node renames Self.Doc.Nodes.Constant_Reference (Index).Element.all;
    begin
       return
-        (if N.Kind = Text_Node then 1 + Length (N.Text) / Work_Text_Bytes else 1);
+        (if N.Kind = Text_Node then 1 + Length (N.Text) / Work.Text_Bytes_Per_Unit else 1);
    end Node_Work;
-
-   function Work_Limit (Self : Html_View) return Natural is
-      Once : Long_Long_Integer := 0;
-   begin
-      for I in 1 .. Natural (Self.Doc.Nodes.Length) loop
-         Once := Once + Long_Long_Integer (Node_Work (Self, I));
-      end loop;
-      return Natural
-        (Long_Long_Integer'Min
-           (Long_Long_Integer (Natural'Last),
-            Long_Long_Integer'Max (Min_Layout_Work, Layout_Work_Factor * Once)));
-   end Work_Limit;
 
    procedure Add_Work (C : in out Layout_Context; Add : Natural) is
    begin
-      C.Work := (if C.Work <= Natural'Last - Add then C.Work + Add else Natural'Last);
-      C.View.all.Stats.Layout_Work := C.Work;
+      Work.Charge (C.View.all.Doc, Layout_Phase, Add);
    end Add_Work;
 
-   function Count_Work (C : in out Layout_Context; Index : Positive) return Boolean is
-      Self    : Html_View renames C.View.all;
-      Counted : constant Natural := Self.Doc.Float_Steps - Self.Doc.Float_Steps mod Work_Float_Steps;
+   procedure Count_Work (C : in out Layout_Context; Index : Positive) is
+      Self : Html_View renames C.View.all;
    begin
-      if Counted > 0 then
-         Add_Work (C, Counted / Work_Float_Steps);
-         Self.Stats.Float_Steps :=
-           (if Self.Stats.Float_Steps <= Natural'Last - Counted
-            then Self.Stats.Float_Steps + Counted else Natural'Last);
-         Self.Doc.Float_Steps := Self.Doc.Float_Steps - Counted;
+      if Self.Doc.Float_Steps > 0 then
+         declare
+            Steps : constant Natural := Self.Doc.Float_Steps;
+         begin
+            Self.Doc.Float_Steps := 0;
+            Work.Charge (Self.Doc, Float_Phase, Steps);
+         end;
       end if;
       Add_Work (C, Node_Work (Self, Index));
-      if Work_Out (C) and then C.Open_Trial /= null then
-         C.View.all.Stats.Work_Cut := True;
-         return True;
-      end if;
-      return False;
    end Count_Work;
 
    procedure Note_Unloaded
@@ -766,10 +749,6 @@ package body Adi.Widget.Html_View.Layout_Items is
       T   : Trial_State_Access;
    begin
       if Kept_Trial (C, Key, Bottom, Extent) then
-         return null;
-      end if;
-      if Work_Out (C) then
-         C.View.all.Stats.Work_Cut := True;
          return null;
       end if;
       T := new Trial_State;

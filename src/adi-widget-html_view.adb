@@ -22,13 +22,13 @@ with Adi.Widget.Html_View.Documents;
 with Adi.Widget.Html_View.Images;      use Adi.Widget.Html_View.Images;
 with Adi.Widget.Html_View.Layout_Boxes;   use Adi.Widget.Html_View.Layout_Boxes;
 with Adi.Widget.Html_View.Layout_Blocks; use Adi.Widget.Html_View.Layout_Blocks;
-with Adi.Widget.Html_View.Layout_Items;
 with Adi.Widget.Html_View.Layout_Positioned; use Adi.Widget.Html_View.Layout_Positioned;
 with Adi.Widget.Html_View.Lines;          use Adi.Widget.Html_View.Lines;
 with Adi.Widget.Html_View.Layout_Types; use Adi.Widget.Html_View.Layout_Types;
 with Adi.Widget.Html_View.Metrics;     use Adi.Widget.Html_View.Metrics;
 with Adi.Widget.Html_View.Parser;      use Adi.Widget.Html_View.Parser;
 with Adi.Widget.Html_View.Sheets;      use Adi.Widget.Html_View.Sheets;
+with Adi.Widget.Html_View.Work;
 
 package body Adi.Widget.Html_View is
 
@@ -282,6 +282,13 @@ package body Adi.Widget.Html_View is
       --  test reaches: without it the next application intern would go
       --  to the dropped document's arena.
       Adi.Value_Arenas.Leave (Adi.Value_Arenas.Global_Values);
+      if Self.Doc /= null then
+         case Stage is
+            when Loading    => Work.End_Load (Self);
+            when Laying_Out => Work.End_Layout (Self);
+            when others     => null;
+         end case;
+      end if;
       Drop_Document (Self);
       Self.Failure :=
         (Stage   => Stage,
@@ -483,11 +490,7 @@ package body Adi.Widget.Html_View is
       Self.Stats.Bidi_Blocks := 0;
       Self.Stats.Bidi_Unordered := 0;
       Self.Stats.Bidi_Undrawn := 0;
-      Self.Stats.Layout_Work := 0;
-      Self.Stats.Work_Cut := False;
-      Self.Stats.Float_Steps := 0;
       Self.Doc.Float_Steps := 0;
-      C.Work_Limit := Layout_Items.Work_Limit (Self);
       Result.Items.Clear;
       Result.Links.Clear;
       --  A placeholder so every index below lines up; emission gives it
@@ -641,10 +644,12 @@ package body Adi.Widget.Html_View is
       --  Reached only when the widget had somewhere to lay out. An early
       --  return leaves the previous metrics standing, as before.
       Result.Sized := True;
-      Self.Stats.Float_Steps :=
-        (if Self.Stats.Float_Steps <= Natural'Last - Self.Doc.Float_Steps
-         then Self.Stats.Float_Steps + Self.Doc.Float_Steps else Natural'Last);
-      Self.Doc.Float_Steps := 0;
+      declare
+         Steps : constant Natural := Self.Doc.Float_Steps;
+      begin
+         Self.Doc.Float_Steps := 0;
+         Work.Charge (Self.Doc, Float_Phase, Steps);
+      end;
    end Layout_Document;
    procedure Emit_Items (Self : in out Html_View; L : Document_Layout) is
       Main_Style : Resolved_Style renames
@@ -902,6 +907,7 @@ package body Adi.Widget.Html_View is
 
    procedure Layout_And_Build (Self : in out Html_View) is
    begin
+      Work.Start_Layout (Self);
       Follow_Media (Self);
       declare
          Key : constant Cache_Key := Current_Key (Self);
@@ -935,11 +941,6 @@ package body Adi.Widget.Html_View is
                   Layout_Document (Self, Self.Doc.Layout_Cache);
                end if;
             end;
-            --  Once a measurement was cut short for want of work, none
-            --  made in the layout is kept.
-            if Self.Stats.Work_Cut then
-               Self.Doc.Trials.Clear;
-            end if;
             --  The measurements hold for what the layout left: fonts it
             --  loaded were loaded before anything measured with them.
             Self.Doc.Trials_Key := Current_Key (Self);
@@ -948,6 +949,7 @@ package body Adi.Widget.Html_View is
             Self.Stats.Text_Time := Text_Time - Spent;
          end;
          Self.Stats.Layouts := Self.Stats.Layouts + 1;
+         Work.End_Layout (Self);
          Self.Doc.Layout_Key := Key;
          pragma Assert (Unrendered (Self.Doc.Layout_Cache),
                         "a rendered layout must not be cached");
@@ -1294,6 +1296,7 @@ package body Adi.Widget.Html_View is
    function Statistics (Self : Html_View) return Html_Statistics is
      (if Self.Doc = null then Self.Stats
       else (Self.Stats with delta
+              Work_Budget      => Self.Doc.Work_Budget,
               Value_Bytes      => Adi.Value_Arenas.Charged_Bytes (Self.Doc.Values),
               Values_Refused   => Adi.Value_Arenas.Refusals (Self.Doc.Values),
               Resolved_Entries => Adi.Value_Arenas.Resolved_Entries (Self.Doc.Values),

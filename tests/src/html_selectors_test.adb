@@ -262,6 +262,32 @@ procedure Html_Selectors_Test is
       return "";
    end Attribute_Of;
 
+   --  The flat chain and line, their elements the children of one more,
+   --  a body: a Sibling_Memo follows only siblings that have a parent.
+   type Parented_Chain is new Chain_Document (Flat => True) with null record;
+
+   overriding function Tag_Of (D : Parented_Chain; E : Positive) return String is
+     (if E > Chain then "body" else Tag_Of (Chain_Document (D), E));
+   overriding function Parent_Of (D : Parented_Chain; E : Positive) return Natural is
+     (if E > Chain then 0 else Chain + 1);
+   overriding function Previous_Sibling_Of
+     (D : Parented_Chain; E : Positive) return Natural is
+     (if E > Chain then 0 else E - 1);
+   overriding function First_Child_Of (D : Parented_Chain; E : Positive) return Natural is
+     (if E > Chain then 1 else 0);
+
+   type Parented_Line is new Line_Document (Flat => True) with null record;
+
+   overriding function Tag_Of (D : Parented_Line; E : Positive) return String is
+     (if E > Line then "body" else Tag_Of (Line_Document (D), E));
+   overriding function Parent_Of (D : Parented_Line; E : Positive) return Natural is
+     (if E > Line then 0 else Line + 1);
+   overriding function Previous_Sibling_Of
+     (D : Parented_Line; E : Positive) return Natural is
+     (if E > Line then 0 else E - 1);
+   overriding function First_Child_Of (D : Parented_Line; E : Positive) return Natural is
+     (if E > Line then 1 else 0);
+
    --  A selector within Max_Selector_Length gives Want at the line's
    --  last element, trying Tries compounds on the way to a match: each
    --  once.
@@ -726,6 +752,190 @@ begin
               "unlimited, it walks the line of siblings to the div:" & Steps'Image);
       Assert (not Matches (S, Flat, 1, Limit => 10, Steps => Steps) and then Steps <= 10,
               "a :has() walk stops at the limit:" & Steps'Image);
+   end;
+
+   --  A Sibling_Memo kept across the matches of a selector over every
+   --  element answers as matching each alone does, in any order, and
+   --  makes the matches over a parent's children try each child once
+   --  for each compound a ~ follows.
+   Section ("sibling memo");
+   declare
+      Nested   : Chain_Document (Flat => False);
+      Parented : Parented_Chain;
+      type Text_Access is access constant String;
+      Texts  : constant array (Positive range <>) of Text_Access :=
+        [new String'(".p ~ .x"), new String'(".p ~ .y"), new String'(".x ~ .y ~ div"),
+         new String'(".p + .x ~ .y"), new String'(".y ~ .x"), new String'("i ~ i ~ i"),
+         new String'(".p ~ :not(.x)"), new String'(":is(.p, .y) ~ .y"),
+         new String'(".p ~ .x:has(~ div)"), new String'("b ~ i.y ~ div"),
+         new String'(".x ~ .x ~ .y"), new String'("* ~ div"), new String'(".x ~ .p"),
+         new String'(":not(.p ~ .x)"), new String'(".p ~ :is(.x ~ .y)"), new String'(".p > .x"),
+         new String'(".p .x ~ .y"), new String'(".p ~ .x + .x ~ .y"), new String'(".x + .y ~ div"),
+         new String'(".x ~ .y:first-child"), new String'(".p ~ .y ~ .x"),
+         new String'("body > .p ~ .y"), new String'("body .x ~ div"), new String'("div ~ .p ~ .x"),
+         new String'(":is(.p ~ .x, .y) ~ div"), new String'(".x:not(.p ~ .y) ~ .y"),
+         new String'(".x ~ :has(~ .y) ~ .y"), new String'(":nth-child(3n) ~ .y:nth-child(even)"),
+         new String'(".p ~ .x:last-child"), new String'("body:has(> .p ~ div) .x ~ .y")];
+      Tree_Texts : constant array (Positive range <>) of Text_Access :=
+        [new String'("p ~ *"), new String'("* ~ li"), new String'("div ~ *"), new String'("p ~ p"),
+         new String'(":is(p, li) ~ *"), new String'("* ~ :not(p)"), new String'("div ~ ul > li ~ li"),
+         new String'("body > * ~ *"), new String'("#main > p ~ .extra")];
+
+      --  The order elements are matched in: forward, backward, and odd
+      --  places forward then even ones backward.
+      type Order is (Forward, Backward, Interleaved);
+
+      function Nth (O : Order; N, Last : Positive) return Positive is
+        (case O is
+            when Forward  => N,
+            when Backward => Last + 1 - N,
+            when Interleaved =>
+              (if N <= (Last + 1) / 2 then 2 * N - 1
+               else 2 * (Last / 2 - (N - (Last + 1) / 2) + 1)));
+
+      --  The memo's answers, matching in each order, against each match
+      --  alone.
+      procedure Same (Text : String; D : Document'Class; Last : Positive) is
+         S       : Selector;
+         Steps   : Natural;
+         Gave_Up : Boolean;
+      begin
+         Assert (Parse (Text, S), "'" & Text & "' parses");
+         for O in Order loop
+            declare
+               Memo : Sibling_Memo;
+               Same : Boolean := True;
+               Seen : array (1 .. Last) of Boolean := [others => False];
+            begin
+               for N in 1 .. Last loop
+                  declare
+                     E : constant Positive := Nth (O, N, Last);
+                  begin
+                     Seen (E) := True;
+                     Same := Same
+                       and then Matches (S, D, E, Natural'Last, 1, Memo, Steps, Gave_Up)
+                                = Matches (S, D, E)
+                       and then not Gave_Up;
+                  end;
+               end loop;
+               Assert (Same and then (for all B of Seen => B),
+                       "'" & Text & "' with a memo, " & O'Image & ", answers as without");
+            end;
+         end loop;
+      end Same;
+
+      Line_Flat : Parented_Line;
+
+      --  Text over the first Run elements of the line, each after the
+      --  last, matching those from From on (none if From is 0): the steps
+      --  with a memo, within Most (exactly Most if Exact), and the scans
+      --  it keeps; without one, for a selector of two compounds, at least
+      --  half the square of Run.
+      Run : constant := 1_000;
+
+      procedure Linear
+        (Text : String; Most : Natural; Scans : Natural; Quadratic : Boolean := False;
+         From : Natural := 0; Exact : Boolean := False)
+      is
+         S       : Selector;
+         Memo    : Sibling_Memo;
+         Steps   : Natural;
+         Gave_Up : Boolean;
+         Right   : Boolean := True;
+         With_Memo, Without : Natural := 0;
+      begin
+         Assert (Parse (Text, S), "'" & Text & "' parses");
+         for E in 1 .. Run loop
+            Right := Right
+              and then Matches (S, Line_Flat, E, Natural'Last, 7, Memo, Steps, Gave_Up)
+                         = (From /= 0 and then E >= From);
+            With_Memo := With_Memo + Steps;
+            if Quadratic and then not Matches (S, Line_Flat, E, Natural'Last, Steps) then
+               Without := Without + Steps;
+            end if;
+         end loop;
+         Assert (Right, "'" & Text & "' matches the elements of the line it selects");
+         Assert ((if Exact then With_Memo = Most else With_Memo <= Most),
+                 "'" & Text & "' over" & Run'Image & " siblings:" & With_Memo'Image
+                 & " steps with a memo, " & (if Exact then "" else "within") & Most'Image);
+         Assert (not Quadratic or else Without >= Run * Run / 2,
+                 "and" & Without'Image & " without one");
+         Assert (Adi.HTML_Selectors.Testing.Memo_Entries (Memo) = Scans,
+                 "the memo keeping a scan for each compound a ~ follows:"
+                 & Adi.HTML_Selectors.Testing.Memo_Entries (Memo)'Image);
+         Clear (Memo);
+         Assert (Adi.HTML_Selectors.Testing.Memo_Entries (Memo) = 0, "and none once cleared");
+      end Linear;
+   begin
+      for T of Texts loop
+         Same (T.all, Nested, Chain);
+         Same (T.all, Parented, Chain + 1);
+      end loop;
+      --  The fixed tree: siblings under three parents.
+      for T of Tree_Texts loop
+         Same (T.all, Doc, Tree'Last);
+      end loop;
+      Linear ("b ~ i", 3 * Run, Scans => 1, Quadratic => True);
+      Linear ("b ~ i ~ i ~ i", 8 * Run, Scans => 3);
+      Linear ("b ~ * ~ i", 6 * Run, Scans => 2);
+      --  Found at the 500th: each element a step and a look-up, each of
+      --  the first 500 tried once, the first one matching kept.
+      Linear (":nth-child(500) ~ i", 2 * Run + 500 - 1, Scans => 1, From => 501, Exact => True);
+      declare
+         S       : Selector;
+         Memo    : Sibling_Memo;
+         Steps   : Natural;
+         Gave_Up : Boolean;
+      begin
+         Assert (Parse ("b " & Repeat ("* ", 40) & "*", S), "a long selector parses");
+         Assert (not Matches (S, Nested, Chain, 10, 1, Memo, Steps, Gave_Up) and then Gave_Up,
+                 "a match past its limit says it gave up:" & Steps'Image);
+         Assert (Matches (S, Nested, Chain, Natural'Last, 1, Memo, Steps, Gave_Up) = Matches (S, Nested, Chain)
+                 and then not Gave_Up,
+                 "and one within it does not");
+      end;
+
+      --  A match that gives up keeps nothing: ".x ~ .y" stopped three
+      --  steps in at the last .y keeps no scan, and the next match
+      --  answers right.
+      declare
+         S       : Selector;
+         Memo    : Sibling_Memo;
+         Steps   : Natural;
+         Gave_Up : Boolean;
+      begin
+         Assert (Parse (".x ~ .y", S), "'.x ~ .y' parses");
+         Assert (not Matches (S, Parented, Chain - 1, 3, 1, Memo, Steps, Gave_Up) and then Gave_Up,
+                 "a scan past its limit gives up");
+         Assert (Adi.HTML_Selectors.Testing.Memo_Entries (Memo) = 0, "and keeps no scan");
+         Assert (Matches (S, Parented, Chain - 1, Natural'Last, 1, Memo, Steps, Gave_Up)
+                 and then not Gave_Up, "the next match finds the .x");
+      end;
+
+      --  At Max_Sibling_Memo scans the memo empties and fills again: one
+      --  scan for each of that many owners and one more, then every
+      --  owner's answers as before.
+      declare
+         S, T    : Selector;
+         Memo    : Sibling_Memo;
+         Steps   : Natural;
+         Gave_Up : Boolean;
+         Right   : Boolean := True;
+      begin
+         Assert (Parse (".p ~ .x", S) and then Parse (".y ~ .x", T), "'.p ~ .x', '.y ~ .x' parse");
+         for Owner in 1 .. Max_Sibling_Memo + 1 loop
+            Right := Right and then Matches (S, Parented, 3, Natural'Last, Owner, Memo, Steps, Gave_Up);
+         end loop;
+         Assert (Right, "every owner's scan finds the .p");
+         Assert (Adi.HTML_Selectors.Testing.Memo_Entries (Memo) = 1,
+                 "the memo emptied at its cap, then kept the last:"
+                 & Adi.HTML_Selectors.Testing.Memo_Entries (Memo)'Image);
+         for Owner in Max_Sibling_Memo - 1 .. Max_Sibling_Memo + 1 loop
+            Right := Right and then Matches (S, Parented, 4, Natural'Last, Owner, Memo, Steps, Gave_Up)
+              and then not Matches (T, Parented, 4, Natural'Last, Owner + 2 ** 19, Memo, Steps, Gave_Up);
+         end loop;
+         Assert (Right, "and they answer as before");
+      end;
    end;
 
    Section ("dynamic");

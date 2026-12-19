@@ -10,6 +10,7 @@ with Adi.Widget.Html_View.Layout_Items; use Adi.Widget.Html_View.Layout_Items;
 with Adi.Widget.Html_View.Lines;
 with Adi.Widget.Html_View.Markup;       use Adi.Widget.Html_View.Markup;
 with Adi.Widget.Html_View.SVG;
+with Adi.Widget.Html_View.Work;
 
 package body Adi.Widget.Html_View.Replaced is
 
@@ -392,7 +393,7 @@ package body Adi.Widget.Html_View.Replaced is
          declare
             Alt : constant String := Alt_Text_Of (C, Node_Index);
          begin
-            Add_Work (C, 1 + Alt'Length / Work_Text_Bytes);
+            Add_Work (C, 1 + Alt'Length / Work.Text_Bytes_Per_Unit);
             Lines.Text_Widths (C, Alt, Style, Text_Min, Text_Max);
          end;
       end if;

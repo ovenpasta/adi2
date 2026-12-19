@@ -11,7 +11,6 @@ with Ada.Strings.Hash;
 with Ada.Strings;
 with Adi.Clock;
 with Adi.CSS_Styles.Rule_Pools;        use Adi.CSS_Styles.Rule_Pools;
-with Adi.Build_Profile;
 with Adi.Log;
 with Adi.Widget.Html_View.Bidi_Prep;   use Adi.Widget.Html_View.Bidi_Prep;
 with Adi.Widget.Html_View.Customs;     use Adi.Widget.Html_View.Customs;
@@ -19,6 +18,7 @@ with Adi.Widget.Html_View.Hints;       use Adi.Widget.Html_View.Hints;
 with Adi.Widget.Html_View.Markup;      use Adi.Widget.Html_View.Markup;
 with Adi.Widget.Html_View.Metrics;     use Adi.Widget.Html_View.Metrics;
 with Adi.Widget.Html_View.SVG;         use Adi.Widget.Html_View.SVG;
+with Adi.Widget.Html_View.Work;
 
 package body Adi.Widget.Html_View.Cascade is
 
@@ -309,12 +309,10 @@ package body Adi.Widget.Html_View.Cascade is
    overriding function Id_Of (D : View_Document; E : Positive) return String is
      (Trimmed (To_String (D.View.Doc.Nodes (E).Attrs.Id_Attr)));
 
-   --  Work added to the cascades' (Cascade_Work_Factor), saturating.
-   procedure Add_Work (Doc : not null Document_Access; Work : Natural) is
+   --  Cascade work charged to the pass (Work.Cascade_Phase).
+   procedure Add_Work (Doc : not null Document_Access; Units : Natural) with Inline is
    begin
-      Doc.Cascade_Work :=
-        (if Work >= Natural'Last - Doc.Cascade_Work then Natural'Last
-         else Doc.Cascade_Work + Work);
+      Work.Charge (Doc, Cascade_Phase, Units);
    end Add_Work;
 
    --  The id of Name, lower case, in Ids; made where Make and
@@ -366,7 +364,7 @@ package body Adi.Widget.Html_View.Cascade is
 
    --  The work reading Bytes of a tag's text stands for.
    function Read_Work (Bytes : Natural) return Natural is
-     (Work_Compound * (1 + Bytes / Adi.HTML_Selectors.Step_Bytes));
+     (Work.Compound_Units * (1 + Bytes / Adi.HTML_Selectors.Step_Bytes));
 
    --  Whether Lower (a class of Value) is Name: a class attribute read as
    --  written.
@@ -418,7 +416,7 @@ package body Adi.Widget.Html_View.Cascade is
                I := I + 1;
             end loop;
             if I > Start then
-               Add_Work (Doc, Work_Compound);
+               Add_Work (Doc, Work.Compound_Units);
                declare
                   Id : constant Natural :=
                     Name_Id (Doc, Doc.Class_Ids, Lower (Value (Start .. I - 1)), True);
@@ -989,14 +987,6 @@ package body Adi.Widget.Html_View.Cascade is
    Index_Mask : constant Interfaces.Unsigned_64 :=
      Interfaces.Unsigned_64 (2 ** Order_Shift - 1);
 
-   --  The work the cascades may do before the document's sheets are no
-   --  longer matched.
-   function Cascade_Budget (Self : Html_View) return Natural is
-     (Natural'Max
-        (Min_Cascade_Work,
-         Natural'Min (Natural'Last / Cascade_Work_Factor, Natural (Self.Doc.Nodes.Length))
-         * Cascade_Work_Factor));
-
    function Matching_Rules
      (Self  : Html_View;
       E     : Positive;
@@ -1013,65 +1003,52 @@ package body Adi.Widget.Html_View.Cascade is
       Hits : Order_Key_Vectors.Vector;
       --  The names E's ancestors carry.
       Present : constant Name_Signature := Names_Above (Doc, E);
-      Budget  : constant Natural := Cascade_Budget (Self);
-      --  The work ran out while E was matched: it keeps the default
-      --  sheet's rules alone.
-      Cut_Here : Boolean := False;
 
-      procedure Count (Work : Natural) is
+      procedure Count (Units : Natural) is
       begin
-         Add_Work (State, Work);
+         Add_Work (State, Units);
       end Count;
 
       --  Whether rule R matches E: its selector matched once for every
       --  rule written with it.
       function Rule_Matches (R : Positive; Filter : Rule_Filter) return Boolean is
-         Memo  : constant Match_Memo := State.Match_Memos.Element (Filter.First_Same);
-         Own   : constant Boolean := R <= State.Default_Rule_Last;
-         Steps : Natural;
-         Hit   : Boolean;
+         Memo    : constant Match_Memo := State.Match_Memos.Element (Filter.First_Same);
+         Steps   : Natural := 0;
+         Gave_Up : Boolean := False;
+         Hit     : Boolean;
       begin
          Count (1);
          if Memo.Stamp = State.Match_Stamp then
             return Memo.Matched;
          end if;
-         if not Own and then State.Cascade_Work >= Budget then
-            Cut_Here := True;
-            return False;
-         end if;
-         Steps := 0;
          Hit := Covers (Present, Filter.Ancestors)
            and then Adi.HTML_Selectors.Matches
              (State.Sheet_Rules.Constant_Reference (R).Selector, Doc, E,
-              Limit => (if Own then Natural'Last
-                        else (Budget - State.Cascade_Work + Work_Compound - 1) / Work_Compound),
-              Steps => Steps);
-         Count (Natural'Min (Steps, Natural'Last / Work_Compound) * Work_Compound);
-         if not Own and then State.Cascade_Work >= Budget and then not Hit then
-            --  It gave up for want of work, or used the last of it: an
-            --  outcome either way is not kept.
-            Cut_Here := True;
-            return False;
+              Limit   => Work.Steps_Left (State, Cascade_Phase, Work.Compound_Units),
+              Owner   => Filter.First_Same,
+              Memo    => State.Sibling_Memo,
+              Steps   => Steps,
+              Gave_Up => Gave_Up);
+         Work.Charge_Long (State, Cascade_Phase, Long_Long_Integer (Steps) * Work.Compound_Units);
+         --  A match given up at the steps left has passed the budget, and
+         --  one given up past Max_Failures fails the document alike: its
+         --  answer is not the selector's.
+         if Gave_Up then
+            Work.Exhaust (State);
          end if;
          State.Match_Memos.Replace_Element
            (Filter.First_Same, (Stamp => State.Match_Stamp, Matched => Hit));
          return Hit;
       end Rule_Matches;
 
-      --  A bucket holds the default sheet's rules first: once the work
-      --  has run out, the rest of it is the document's.
       procedure Try (Rules : Rule_Index_Vectors.Vector) is
       begin
          for R of Rules loop
-            if R > State.Default_Rule_Last and then State.Cascade_Work >= Budget then
-               Cut_Here := True;
-               exit;
-            end if;
             declare
                Filter : constant Rule_Filter := State.Rule_Filters.Element (R);
             begin
                if Rule_Matches (R, Filter) then
-                  Count (Work_Matched_Rule);
+                  Count (Work.Matched_Rule_Units);
                   Hits.Append (Interfaces."or" (Filter.Order, Interfaces.Unsigned_64 (R)));
                end if;
             end;
@@ -1148,23 +1125,11 @@ package body Adi.Widget.Html_View.Cascade is
             R : constant Positive :=
               Positive (Interfaces."and" (Key, Index_Mask));
          begin
-            if (Unique.Is_Empty or else Unique.Last_Element /= R)
-              and then (not Cut_Here or else R <= State.Default_Rule_Last)
-            then
+            if Unique.Is_Empty or else Unique.Last_Element /= R then
                Unique.Append (R);
             end if;
          end;
       end loop;
-      if Cut_Here then
-         State.Cascade_Cut := True;
-         if Adi.Build_Profile.Is_Development and then not State.Cut_Reported then
-            State.Cut_Reported := True;
-            Adi.Log.Warning
-              ("Html_View: matching selectors took the cascades' work budget"
-               & Natural'Image (Budget) & " (Cascade_Work_Factor); elements"
-               & " cascaded from here on take the default sheet's rules alone");
-         end if;
-      end if;
       return Unique;
    end Matching_Rules;
 
@@ -1460,8 +1425,7 @@ package body Adi.Widget.Html_View.Cascade is
       Self.Doc.Attribute_Spans.Clear;
       Self.Doc.Attribute_Pool.Clear;
       Self.Doc.Index_Name_Bytes := 0;
-      Self.Doc.Cascade_Work := 0;
-      Self.Doc.Cascade_Cut := False;
+      Adi.HTML_Selectors.Clear (Self.Doc.Sibling_Memo);
       Clear (Self.Doc.Cascade_Slots);
       Self.Doc.Generated_Current := False;
       Reset_Custom_Sets (Self);
@@ -1472,11 +1436,7 @@ package body Adi.Widget.Html_View.Cascade is
    procedure Follow_Pointer (Self : in out Html_View) is
       Inside : constant Boolean := Get_States (Self) (State_Hovered);
    begin
-      --  A document whose cascades ran out of work keeps them as they
-      --  are: matching it again for each pointer move would spend the
-      --  whole budget each time.
       if Self.Doc.Dynamic_Rules
-        and then not Self.Doc.Cascade_Cut
         and then (Self.Doc.Cascade_Hover /= Self.Doc.Hovered_Node
                   or else Self.Doc.Cascade_Active /= Self.Doc.Active_Node
                   or else Self.Doc.Cascade_Inside /= Inside)
@@ -1564,8 +1524,6 @@ package body Adi.Widget.Html_View.Cascade is
                Store_Cascade (Self, Entry_At);
                Self.Stats.Cascade_Time := Self.Stats.Cascade_Time + Since (Started);
                Self.Stats.Cascades := Self.Stats.Cascades + 1;
-               Self.Stats.Cascade_Work := Self.Doc.Cascade_Work;
-               Self.Stats.Cascade_Cut := Self.Doc.Cascade_Cut;
             end;
          end loop;
       end;

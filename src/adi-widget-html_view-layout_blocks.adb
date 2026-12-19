@@ -20,6 +20,7 @@ with Adi.Widget.Html_View.Layout_Items; use Adi.Widget.Html_View.Layout_Items;
 with Adi.Widget.Html_View.Layout_Positioned; use Adi.Widget.Html_View.Layout_Positioned;
 with Adi.Widget.Html_View.Layout_Table; use Adi.Widget.Html_View.Layout_Table;
 with Adi.Widget.Html_View.Replaced; use Adi.Widget.Html_View.Replaced;
+with Adi.Widget.Html_View.Work;
 
 with Adi.Build_Profile;
 
@@ -1780,7 +1781,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
             declare
                Alt : constant String := Alt_Text_Of (C, Node_Index);
             begin
-               Add_Work (C, Alt'Length / Work_Text_Bytes);
+               Add_Work (C, Alt'Length / Work.Text_Bytes_Per_Unit);
                Process_Text_Node (C, Alt, To_String (E.Link_Href), E.Style);
             end;
          when No_Content =>
@@ -1908,9 +1909,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       Self : Html_View renames C.View.all;
       E : Element_State_Access;
    begin
-      if Count_Work (C, Node_Index) then
-         return;
-      end if;
+      Count_Work (C, Node_Index);
       if not Is_Element (C, Node_Index) then
          Lay_Out_Leaf (C, Node_Index, Parent_Style, Active_Link);
          return;

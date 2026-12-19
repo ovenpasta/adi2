@@ -12,4 +12,7 @@ package Adi.HTML_Selectors.Testing is
      (S : Selector; D : Document'Class; E : Positive; Result : out Boolean)
       return Natural;
 
+   --  The scans Memo keeps.
+   function Memo_Entries (Memo : Sibling_Memo) return Natural;
+
 end Adi.HTML_Selectors.Testing;

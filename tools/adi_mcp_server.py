@@ -705,11 +705,11 @@ def html_stats(id: int) -> str:
     style_ms (the last style load), layout_ms (the last layout),
     cascade_ms (the part of it computing cascades) and emit_ms (its
     items); cascades and trials (computed in the last layout);
-    cascade_work and cascade_cut (the work the cascades in use did
-    matching selectors, and whether it ran out); parse_work (the work
-    the last document's parse did finding what each tag closes:
-    look-ups by name among the elements left unopened, and each slot
-    probed in the table of the names open); value_bytes and
+    load_work and layout_work (the work of the last pass reading a
+    document and of the last laying one out, one that ran out
+    included) and work_budget (what each pass over the document shown
+    may do, Document_Work_Factor: after a failure, the failure
+    document's); value_bytes and
     values_refused (the document's own style values, its resolved
     styles among them, and the refusals past its budget, a value asked
     for again counted again); resolved_entries and resolved_bytes (the

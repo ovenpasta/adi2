@@ -23,6 +23,7 @@ with Adi.Widget;               use Adi.Widget;
 with Adi.Widget.Box;
 with Adi.Widget.Button;
 with Adi.Widget.Html_View;
+with Adi.Widget.Html_View.Testing;
 use type Adi.Widget.Box.Box_Handle;
 with Adi.Widget.Label;
 with Adi.Widget.Introspection; use Adi.Widget.Introspection;
@@ -1498,12 +1499,25 @@ procedure MCP_Test is
             Assert (Error_Of (R) = "" and then Int_Of (R, "nodes") > 0
                     and then Int_Of (R, "layouts") > 0,
                     "html_stats reports the document and its layouts: " & R);
-            Assert (Ada.Strings.Fixed.Index (R, """cascade_work"":") > 0
-                    and then Ada.Strings.Fixed.Index (R, """cascade_cut"":false") > 0,
-                    "and the work its cascades did: " & R);
-            Assert (Int_Of (R, "parse_work") = 5,
-                    "and the work its parse did, a probe for each of html, head, body and p"
-                    & " filed and one for its end tag: " & R);
+            declare
+               package HVT renames Adi.Widget.Html_View.Testing;
+               S : constant Adi.Widget.Html_View.Html_Statistics := Adi.Widget.Html_View.Statistics (V);
+               --  The work of the last load, by who charged it.
+               Load : Long_Long_Integer := 0;
+            begin
+               for P in HVT.Work_Phase_Name loop
+                  Load := Load + HVT.Load_Units (V, P) * HVT.Work_Weight (P);
+               end loop;
+               Assert (Long_Long_Integer (Int_Of (R, "load_work")) = S.Load_Work
+                       and then Long_Long_Integer (Int_Of (R, "layout_work")) = S.Layout_Work
+                       and then Long_Long_Integer (Int_Of (R, "work_budget")) = S.Work_Budget
+                       and then S.Work_Budget = Adi.Widget.Html_View.Min_Document_Work,
+                       "and the work its passes did, and their budget: " & R);
+               Assert (not HVT.Counts_Work
+                       or else (HVT.Load_Units (V, HVT.Parse_Share) = 5 and then S.Load_Work = Load),
+                       "the load's, its parse's a probe for each of html, head, body and p"
+                       & " filed and one for its end tag:" & Load'Image & " " & R);
+            end;
             Assert (Ada.Strings.Fixed.Index (R, """values_refused"":0") > 0
                     and then Ada.Strings.Fixed.Index (R, """value_bytes"":") > 0,
                     "and the document's own style values: " & R);

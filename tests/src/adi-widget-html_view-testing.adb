@@ -8,9 +8,10 @@ with Interfaces;
 with Adi.CSS_Styles.Rule_Pools;
 with Adi.Widget.Html_View.Cascade;
 with Adi.Widget.Html_View.Images;
-with Adi.Widget.Html_View.Layout_Items;
 with Adi.Widget.Html_View.Markup;
 with Adi.Widget.Html_View.Replaced;
+with Adi.Widget.Html_View.Work;
+with Adi.Build_Profile;
 with Adi.Value_Arenas;
 
 package body Adi.Widget.Html_View.Testing is
@@ -236,9 +237,6 @@ package body Adi.Widget.Html_View.Testing is
       return To_String (Result);
    end Document_Tree;
 
-   function Work_Limit (H : Html_View_Handle) return Natural is
-     (if View (H) = null then 0 else Layout_Items.Work_Limit (View (H).all));
-
    function Kept_Trial_Count (H : Html_View_Handle) return Natural is
      (if View (H) = null then 0 else Natural (View (H).Doc.Trials.Length));
 
@@ -364,6 +362,42 @@ package body Adi.Widget.Html_View.Testing is
    begin
       Markup.Read_Foreign_Tag (Raw_Tag, Attributes, Self_Closing);
    end Read_Foreign_Tag;
+
+   function Phase_Of (P : Work_Phase_Name) return Work_Phase is
+     (case P is
+         when Parse_Share   => Parse_Phase,
+         when Node_Share    => Node_Phase,
+         when Cascade_Share => Cascade_Phase,
+         when Layout_Share  => Layout_Phase,
+         when Float_Share   => Float_Phase);
+
+   function Load_Units (H : Html_View_Handle; Phase : Work_Phase_Name) return Long_Long_Integer is
+     (if View (H) = null then 0 else View (H).Load_Units (Phase_Of (Phase)));
+
+   function Layout_Units (H : Html_View_Handle; Phase : Work_Phase_Name) return Long_Long_Integer is
+     (if View (H) = null then 0 else View (H).Layout_Units (Phase_Of (Phase)));
+
+   function Work_Weight (Phase : Work_Phase_Name) return Long_Long_Integer is
+     (Work.Weight (Phase_Of (Phase)));
+
+   function Work_Size (H : Html_View_Handle) return Long_Long_Integer is
+     (if View (H) = null or else View (H).Doc = null then 0 else View (H).Doc.Work_Size);
+
+   function Work_Budget (H : Html_View_Handle) return Long_Long_Integer is
+     (if View (H) = null or else View (H).Doc = null then 0 else View (H).Doc.Work_Budget);
+
+   function Size_Budget (Size : Long_Long_Integer) return Long_Long_Integer is
+     (Work.Size_Budget (Size));
+
+   procedure Set_Work_Budget (H : Html_View_Handle; Budget : Long_Long_Integer) is
+      Ptr : constant Widget_Access := Resolve_Handle (To_Widget_Handle (H));
+   begin
+      if Ptr /= null then
+         Html_View (Ptr.all).Test_Work_Budget := Budget;
+      end if;
+   end Set_Work_Budget;
+
+   function Counts_Work return Boolean is (Adi.Build_Profile.Is_Development);
 
    procedure Set_Test_Fault (H : Html_View_Handle; Stage : Failure_Stage) is
       Ptr : constant Widget_Access := Resolve_Handle (To_Widget_Handle (H));

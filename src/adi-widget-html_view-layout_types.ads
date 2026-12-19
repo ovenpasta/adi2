@@ -1133,10 +1133,6 @@ private package Adi.Widget.Html_View.Layout_Types is
       --  anything.
       Item_Stood            : Boolean := False;
       Item_Emits            : Boolean := False;
-      --  The work done so far, and what the layout may do before
-      --  measuring stops (Layout_Work_Factor).
-      Work                  : Natural := 0;
-      Work_Limit            : Natural := Natural'Last;
    end record;
 
    type Layout_Context_Access is access Layout_Context;

@@ -56,14 +56,8 @@ private package Adi.Widget.Html_View.Layout_Items is
       Stand_In     : Boolean := False;
       Def_H        : Pixel_Type := -1.0);
 
-   --  The work laying node Index out once counts (Layout_Work_Factor).
+   --  The layout units laying node Index out once counts (Work).
    function Node_Work (Self : Html_View; Index : Positive) return Natural;
-
-   --  The work a layout of Self's document may do.
-   function Work_Limit (Self : Html_View) return Natural;
-
-   --  The layout has done all the work it may.
-   function Work_Out (C : Layout_Context) return Boolean is (C.Work > C.Work_Limit);
 
    --  Src, an image laid out without its image, on its way or, with
    --  Failed, failed, noted, once, in the trial open around it, if any:
@@ -72,13 +66,13 @@ private package Adi.Widget.Html_View.Layout_Items is
      (C : in out Layout_Context; Src : Unbounded_String; Failed : Boolean := False)
      with No_Inline;
 
-   --  Laying out work counted: Add units, as Node_Work counts them.
+   --  Add layout units, as Node_Work counts them, charged to the pass.
    procedure Add_Work (C : in out Layout_Context; Add : Natural)
-     with No_Inline;
+     with Inline;
 
-   --  Node Index laid out counted toward the layout's work: True when
-   --  it is to be passed over, inside a trial once the work is out.
-   function Count_Work (C : in out Layout_Context; Index : Positive) return Boolean
+   --  Node Index laid out charged to the pass, with the float steps
+   --  taken since the last charge.
+   procedure Count_Work (C : in out Layout_Context; Index : Positive)
      with No_Inline;
 
    --  An item's min-content and max-content border-box widths.

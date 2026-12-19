@@ -743,13 +743,36 @@ procedure Html_View_Svg_Test is
       Section ("end tag floods");
       declare
          --  Each end tag and list item is looked up by name: the parser's
-         --  work (Statistics.Parse_Work) lies from the work measured to a
+         --  work (its share of Load_Work) lies from the work measured to a
          --  quarter above it, where a walk of the open elements for each
-         --  would read about Max_Depth entries.
+         --  would read about Max_Depth entries. Each flood is read with
+         --  room for it, then at the default budget, which it is within, its
+         --  load's work from what was measured to an eighth above it.
+         function Parse_Work return Long_Long_Integer is
+           (T.Load_Units (W, T.Parse_Share));
+
          function Within (Measured : Positive) return Boolean is
-           (HV.Statistics (W).Parse_Work >= Measured
-            and then HV.Statistics (W).Parse_Work <= Measured + Measured / 4);
+           (not T.Counts_Work
+            or else (Parse_Work >= Long_Long_Integer (Measured)
+            and then Parse_Work <= Long_Long_Integer (Measured + Measured / 4)));
+
+         --  Page read under the default budget.
+         procedure Within_Default (What : String; Measured : Long_Long_Integer) is
+         begin
+            T.Set_Work_Budget (W, 0);
+            HV.Set_HTML (W, To_String (Page));
+            declare
+               Load : constant Long_Long_Integer := HV.Statistics (W).Load_Work;
+            begin
+               Assert (Load >= Measured and then Load <= Measured + Measured / 8
+                       and then Load <= HV.Statistics (W).Work_Budget,
+                       What & " is read within the default budget, its work from" & Measured'Image
+                       & " to an eighth above it:" & Load'Image & " of" & HV.Statistics (W).Work_Budget'Image);
+            end;
+            T.Set_Work_Budget (W, 2 ** 40);
+         end Within_Default;
       begin
+         T.Set_Work_Budget (W, 2 ** 40);
          Page := Null_Unbounded_String;
          for K in 1 .. HV.Max_Depth loop
             Append (Page, "<div>");
@@ -766,7 +789,8 @@ procedure Html_View_Svg_Test is
          --  but the first, and one each element opened.
          Assert (Shown ("flood1") and then Within (1_450_257),
                  "175,000 unmatched end tags past 100,000 unopened HTML elements:"
-                 & HV.Statistics (W).Parse_Work'Image & " parse work");
+                 & Parse_Work'Image & " parse work");
+         Within_Default ("that flood", 17_488_224);
 
          Page := Null_Unbounded_String;
          for K in 1 .. HV.Max_Depth - 2 loop
@@ -785,7 +809,8 @@ procedure Html_View_Svg_Test is
          --  the first, and one each element opened.
          Assert (Shown ("flood2") and then Within (2_575_259),
                  "and past 100,000 unopened SVG elements:"
-                 & HV.Statistics (W).Parse_Work'Image & " parse work");
+                 & Parse_Work'Image & " parse work");
+         Within_Default ("that flood", 30_988_248);
 
          Page := Null_Unbounded_String;
          for K in 1 .. HV.Max_Depth loop
@@ -804,7 +829,9 @@ procedure Html_View_Svg_Test is
          --  left unopened, and one each element opened.
          Assert (Shown ("flood3") and then Within (5_200_245),
                  "and 100,000 list items past 100,000 unopened elements:"
-                 & HV.Statistics (W).Parse_Work'Image & " parse work");
+                 & Parse_Work'Image & " parse work");
+         Within_Default ("that flood", 62_488_080);
+         T.Set_Work_Budget (W, 0);
       end;
    end Test_Review;
 

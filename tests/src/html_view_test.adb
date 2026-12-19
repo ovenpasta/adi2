@@ -5711,9 +5711,12 @@ procedure Html_View_Test is
          Adi.Widget.Build_Items (+W);
          declare
             S : constant Adi.Widget.Html_View.Html_Statistics := Adi.Widget.Html_View.Statistics (W);
+            Units : constant Natural := Natural
+              (Adi.Widget.Html_View.Testing.Layout_Units (W, Adi.Widget.Html_View.Testing.Layout_Share)
+               + Adi.Widget.Html_View.Testing.Layout_Units (W, Adi.Widget.Html_View.Testing.Float_Share) / 1024);
          begin
-            Assert (not S.Work_Cut and then S.Layout_Work <= 24 * S.Nodes,
-                    "images not loaded yet keep the work linear:" & S.Layout_Work'Image
+            Assert (not Adi.Widget.Html_View.Testing.Counts_Work or else Units <= 24 * S.Nodes,
+                    "images not loaded yet keep the work linear:" & Units'Image
                     & " for" & S.Nodes'Image & " nodes");
          end;
          Nested_Ready := True;

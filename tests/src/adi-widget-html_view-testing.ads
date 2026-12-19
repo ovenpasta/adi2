@@ -75,10 +75,42 @@ package Adi.Widget.Html_View.Testing is
    --  for ::before and ::after are left out.
    function Document_Tree (H : Html_View_Handle; Whole : Boolean := False) return String;
 
-   --  The work a layout of the view's document may do
-   --  (Layout_Work_Factor), and the measurements the view keeps.
-   function Work_Limit (H : Html_View_Handle) return Natural;
+   --  The measurements the view keeps.
    function Kept_Trial_Count (H : Html_View_Handle) return Natural;
+
+   --  The work meter (Document_Work_Factor). Who charges a pass, each in
+   --  units of their own (Adi.Widget.Html_View.Work): the parser's
+   --  entries read finding what a tag closes, and the nodes it makes;
+   --  the cascades' matching; layout's nodes and measurements; the float
+   --  queries' steps.
+   type Work_Phase_Name is (Parse_Share, Node_Share, Cascade_Share, Layout_Share, Float_Share);
+
+   --  Whether the units below are counted and Set_Work_Budget is
+   --  honoured: in development builds alone.
+   function Counts_Work return Boolean;
+
+   --  The units Phase charged in the last pass reading a document and
+   --  in the last laying one out, one that ran out included; 0 outside
+   --  a development build.
+   function Load_Units (H : Html_View_Handle; Phase : Work_Phase_Name) return Long_Long_Integer;
+   function Layout_Units (H : Html_View_Handle; Phase : Work_Phase_Name) return Long_Long_Integer;
+
+   --  What a unit of Phase weighs in Load_Work and Layout_Work.
+   function Work_Weight (Phase : Work_Phase_Name) return Long_Long_Integer;
+
+   --  The size the document's budget was fixed from, and the budget
+   --  (also Statistics.Work_Budget).
+   function Work_Size (H : Html_View_Handle) return Long_Long_Integer;
+   function Work_Budget (H : Html_View_Handle) return Long_Long_Integer;
+
+   --  The budget of a document of Size (Min_Document_Work,
+   --  Document_Work_Factor).
+   function Size_Budget (Size : Long_Long_Integer) return Long_Long_Integer;
+
+   --  Gives each pass over a document the view reads from now on Budget
+   --  in place of what its size gives (0 for that), in development
+   --  builds alone (Counts_Work): the failure document's among them.
+   procedure Set_Work_Budget (H : Html_View_Handle; Budget : Long_Long_Integer);
 
    --  The most bytes of an img's alt text its fallback box lays out
    --  (Replaced.Max_Alt_Text_Bytes).

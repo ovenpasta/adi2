@@ -839,11 +839,14 @@ package body Adi.HTML_Selectors is
      (Failure_Sets.Set, Failure_Set_Access);
 
    --  A compound K whose combinator is being followed: compound K - 1
-   --  is tried at P. Uninitialised: a frame is read only once Push
-   --  writes it.
+   --  is tried at P. Following a ~ through the memo, P is the child at
+   --  Place among its parent's, tried forward up to the sibling before
+   --  the element compound K matched; Place is 0 otherwise.
+   --  Uninitialised: a frame is read only once Push writes it.
    type Match_Frame is record
-      K : Positive;
-      P : Positive;
+      K     : Positive;
+      P     : Positive;
+      Place : Natural;
    end record;
 
    --  Frames a match holds without allocating; the rest go on the heap.
@@ -875,9 +878,16 @@ package body Adi.HTML_Selectors is
       Depth     : Natural := 0;
       Near      : Near_Frame_Array;
       Far       : Frame_Vector_Access;
+      --  The memo kept across matches, or null, the owner's number, and
+      --  whether a frame has followed a ~ through it.
+      Memo      : access Sibling_Memo;
+      Owner     : Natural := 0;
+      Scanned   : Boolean := False;
    end record;
 
-   procedure Push (State : in out Match_State; F : Match_Frame) is
+   procedure Push (State : in out Match_State; F : Match_Frame)
+   with Inline
+   is
    begin
       State.Depth := State.Depth + 1;
       if State.Depth <= Near_Frames then
@@ -894,7 +904,9 @@ package body Adi.HTML_Selectors is
      (if State.Depth <= Near_Frames then State.Near (State.Depth)
       else State.Far.Last_Element);
 
-   procedure Replace_Top (State : in out Match_State; F : Match_Frame) is
+   procedure Replace_Top (State : in out Match_State; F : Match_Frame)
+   with Inline
+   is
    begin
       if State.Depth <= Near_Frames then
          State.Near (State.Depth) := F;
@@ -1092,7 +1104,8 @@ package body Adi.HTML_Selectors is
 
    --  Compound K at E, apart from the compounds before it: Decided
    --  True with Outcome when that settles the match, else False with P
-   --  the first element compound K - 1 is tried at.
+   --  the first element compound K - 1 is tried at, Join the combinator
+   --  that reaches it.
    procedure Start_Compound
      (S       : Selector;
       State   : in out Match_State;
@@ -1103,7 +1116,8 @@ package body Adi.HTML_Selectors is
       Anchor  : Natural;
       Decided : out Boolean;
       Outcome : out Boolean;
-      P       : out Positive)
+      P       : out Positive;
+      Join    : out Combinator)
    with No_Inline
    is
       C : Compound renames S.Parts (K);
@@ -1112,6 +1126,7 @@ package body Adi.HTML_Selectors is
       Decided := True;
       Outcome := False;
       P := 1;
+      Join := C.Joined_By;
       if Taken (State) >= State.Limit then
          State.Overflown := True;
       else
@@ -1185,6 +1200,120 @@ package body Adi.HTML_Selectors is
       end if;
    end Remember;
 
+   function Hash (Key : Interfaces.Unsigned_64) return Ada.Containers.Hash_Type is
+      use type Interfaces.Unsigned_64;
+   begin
+      return Ada.Containers.Hash_Type'Mod ((Key * 16#9E37_79B9_7F4A_7C15#) / 2 ** 32);
+   end Hash;
+
+   procedure Clear (Memo : in out Sibling_Memo) is
+   begin
+      Memo.Map.Clear;
+   end Clear;
+
+   --  Owners', compounds' and parents' numbers past which no key packs
+   --  them.
+   Owner_Bits    : constant := 21;
+   Compound_Bits : constant := 13;
+   Parent_Bits   : constant := 30;
+
+   --  State's memo, outside a :has() argument, follows a ~ to compound K
+   --  among Parent's children: for numbers that pack. Elements without a
+   --  parent are tried as they are reached.
+   function Memo_Follows (State : Match_State; K : Positive; Parent : Natural) return Boolean is
+     (Parent /= 0 and then State.Owner < 2 ** Owner_Bits and then K < 2 ** Compound_Bits
+      and then Parent < 2 ** Parent_Bits);
+
+   function Key (State : Match_State; K, Parent : Positive) return Interfaces.Unsigned_64 is
+      use type Interfaces.Unsigned_64;
+   begin
+      return (Interfaces.Unsigned_64 (State.Owner) * 2 ** Compound_Bits
+              + Interfaces.Unsigned_64 (K)) * 2 ** Parent_Bits + Interfaces.Unsigned_64 (Parent);
+   end Key;
+
+   --  The scan of compound K among P's siblings kept as Scan, unless the
+   --  match has given up, its outcomes not to be trusted; the memo
+   --  emptied first at Max_Sibling_Memo.
+   procedure Keep
+     (State : in out Match_State; D : Document'Class; K, P : Positive; Scan : Sibling_Scan)
+   with No_Inline
+   is
+      Code : constant Interfaces.Unsigned_64 := Key (State, K, D.Parent_Of (P));
+   begin
+      if State.Overflown then
+         return;
+      end if;
+      if Natural (State.Memo.Map.Length) >= Max_Sibling_Memo
+        and then not State.Memo.Map.Contains (Code)
+      then
+         State.Memo.Map.Clear;
+      end if;
+      State.Memo.Map.Include (Code, Scan);
+   end Keep;
+
+   --  A match: each scan the memo follows, in State's frames past Base,
+   --  found its compound at the child it reached, the first to match.
+   procedure Note_Found (State : in out Match_State; D : Document'Class; Base : Natural)
+   with No_Inline
+   is
+   begin
+      for Level in Base + 1 .. State.Depth loop
+         declare
+            F : constant Match_Frame :=
+              (if Level <= Near_Frames then State.Near (Level)
+               else State.Far.Element (Level - Near_Frames));
+         begin
+            if F.Place /= 0 then
+               Keep (State, D, F.K - 1, F.P,
+                     (Tried => F.P, Tried_Place => F.Place, Found_Place => F.Place));
+            end if;
+         end;
+      end loop;
+   end Note_Found;
+
+   --  A ~ from compound K to P or a sibling before it, through the memo,
+   --  a step: what the scan kept settles it (Decided, Outcome), or the
+   --  scan goes on from Y, the child after the last it tried, a frame
+   --  pushed for it.
+   procedure Follow_Scan
+     (State   : in out Match_State;
+      D       : Document'Class;
+      K, P    : Positive;
+      Decided : out Boolean;
+      Outcome : out Boolean;
+      Y       : out Natural)
+   with No_Inline
+   is
+      Parent : constant Positive := D.Parent_Of (P);
+      Last   : constant Positive := D.Sibling_Position (P, From_End => False, Of_Type => False);
+      Kept   : constant Sibling_Maps.Cursor := State.Memo.Map.Find (Key (State, K - 1, Parent));
+      Scan   : Sibling_Scan;
+   begin
+      Decided := True;
+      Outcome := False;
+      Y := 0;
+      if Taken (State) >= State.Limit then
+         State.Overflown := True;
+         return;
+      end if;
+      State.Steps := State.Steps + 1;
+      if Sibling_Maps.Has_Element (Kept) then
+         Scan := Sibling_Maps.Element (Kept);
+      end if;
+      if Scan.Found_Place /= 0 then
+         Outcome := Scan.Found_Place <= Last;
+         return;
+      elsif Scan.Tried_Place >= Last then
+         return;
+      end if;
+      Y := (if Scan.Tried = 0 then D.First_Child_Of (Parent) else D.Next_Sibling_Of (Scan.Tried));
+      if Y /= 0 then
+         Decided := False;
+         State.Scanned := True;
+         Push (State, (K => K, P => Y, Place => Scan.Tried_Place + 1));
+      end if;
+   end Follow_Scan;
+
    --  Compound K matches E, and the compounds before it match the
    --  elements its combinator reaches. Matched right to left, as browsers
    --  do: the last compound is the most selective. With an Anchor, the
@@ -1203,41 +1332,80 @@ package body Adi.HTML_Selectors is
       Decided : Boolean;
       Outcome : Boolean;
       P       : Positive;
+      Join    : Combinator;
+      Y       : Natural;
    begin
       loop
-         Start_Compound (S, State, First, At_K, D, At_E, Anchor, Decided, Outcome, P);
+         Start_Compound (S, State, First, At_K, D, At_E, Anchor, Decided, Outcome, P, Join);
+         if not Decided then
+            if Join = Later_Sibling and then State.Memo /= null and then Anchor = 0
+              and then Memo_Follows (State, At_K - 1, D.Parent_Of (P))
+            then
+               Follow_Scan (State, D, At_K, P, Decided, Outcome, Y);
+               if not Decided then
+                  At_K := At_K - 1;
+                  At_E := Y;
+               end if;
+            else
+               Push (State, (K => At_K, P => P, Place => 0));
+               At_K := At_K - 1;
+               At_E := P;
+            end if;
+         end if;
          if Decided then
             --  A match settles every compound waiting on it. A failure
             --  sends the one waiting to the next element its
             --  combinator reaches, or fails it too.
             loop
-               if Outcome or else State.Depth = Base then
+               if Outcome then
+                  if State.Scanned and then Anchor = 0 then
+                     Note_Found (State, D, Base);
+                  end if;
                   Cut (State, Base);
-                  return Outcome;
+                  return True;
+               elsif State.Depth = Base then
+                  Cut (State, Base);
+                  return False;
                end if;
                declare
                   F    : constant Match_Frame := Top (State);
                   Join : constant Combinator := S.Parts (F.K).Joined_By;
                   Q    : Natural := 0;
                begin
-                  if Join in Descendant | Later_Sibling then
-                     Remember (State, F.K, F.P, Anchor);
-                     Q := (if Join = Descendant then D.Parent_Of (F.P)
-                           else D.Previous_Sibling_Of (F.P));
-                  end if;
-                  if Q /= 0 and then Q /= Anchor then
-                     Replace_Top (State, (F.K, Q));
-                     At_K := F.K - 1;
-                     At_E := Q;
-                     exit;
+                  if F.Place /= 0 then
+                     --  A scan through the memo, on to the next child up
+                     --  to the one before where compound F.K matched (E,
+                     --  or the frame below's); past it, kept.
+                     Q := D.Next_Sibling_Of (F.P);
+                     if Q = (if State.Depth = Base + 1 then E
+                             elsif State.Depth - 1 <= Near_Frames then State.Near (State.Depth - 1).P
+                             else State.Far.Element (State.Depth - 1 - Near_Frames).P)
+                     then
+                        Q := 0;
+                     end if;
+                     if Q /= 0 then
+                        Replace_Top (State, (F.K, Q, F.Place + 1));
+                        At_K := F.K - 1;
+                        At_E := Q;
+                        exit;
+                     end if;
+                     Keep (State, D, F.K - 1, F.P, (Tried => F.P, Tried_Place => F.Place, Found_Place => 0));
+                  else
+                     if Join in Descendant | Later_Sibling then
+                        Remember (State, F.K, F.P, Anchor);
+                        Q := (if Join = Descendant then D.Parent_Of (F.P)
+                              else D.Previous_Sibling_Of (F.P));
+                     end if;
+                     if Q /= 0 and then Q /= Anchor then
+                        Replace_Top (State, (F.K, Q, 0));
+                        At_K := F.K - 1;
+                        At_E := Q;
+                        exit;
+                     end if;
                   end if;
                   Cut (State, State.Depth - 1);
                end;
             end loop;
-         else
-            Push (State, (At_K, P));
-            At_K := At_K - 1;
-            At_E := P;
          end if;
       end loop;
    end Matches_From;
@@ -1358,6 +1526,41 @@ package body Adi.HTML_Selectors is
       Free (State.Failed);
       Free (State.Far);
       Steps := Taken (State);
+      return Result;
+   exception
+      when others =>
+         Free (State.Failed);
+         Free (State.Far);
+         raise;
+   end Matches;
+
+   function Matches
+     (S       : Selector;
+      D       : Document'Class;
+      E       : Positive;
+      Limit   : Natural;
+      Owner   : Positive;
+      Memo    : in out Sibling_Memo;
+      Steps   : out Natural;
+      Gave_Up : out Boolean) return Boolean
+   is
+      State  : Match_State;
+      Result : Boolean;
+   begin
+      Steps := 0;
+      Gave_Up := False;
+      if not S.Valid then
+         return False;
+      end if;
+      State.Limit := Limit;
+      State.Memo := Memo'Unrestricted_Access;
+      State.Owner := Owner;
+      Result := Matches_From (S, State, S.Top.First, S.Top.Last, D, E)
+        and then not State.Overflown;
+      Free (State.Failed);
+      Free (State.Far);
+      Steps := Taken (State);
+      Gave_Up := State.Overflown;
       return Result;
    exception
       when others =>

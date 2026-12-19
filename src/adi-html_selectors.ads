@@ -3,8 +3,10 @@
 
 pragma Ada_2022;
 
+private with Ada.Containers.Hashed_Maps;
 private with Ada.Containers.Vectors;
 private with Ada.Strings.Unbounded;
+private with Interfaces;
 
 --  CSS selectors over a document tree, for a caller that cascades a
 --  document itself.
@@ -31,7 +33,18 @@ private with Ada.Strings.Unbounded;
 --
 --  Matching takes time polynomial in the selector and the document: a
 --  compound that failed at an element is not tried there again within
---  one match.
+--  one match. Across the matches of a document, a Sibling_Memo keeps,
+--  for each compound a later-sibling combinator (~) follows and each
+--  parent, how far its children have been tried and the first that
+--  matched: until the memo empties at Max_Sibling_Memo, the matches of
+--  a selector over all of a parent's children try each child once for
+--  each such compound, in whatever order the children are matched. Each
+--  emptying starts the scans again from a parent's first child, so
+--  thousands of rules with ~ over many parents cost more, which the
+--  caller's Limit bounds. Inside a :has() argument, whose outcome depends
+--  on the element :has() is tried at, the memo is not used: a ~ there
+--  tries the siblings again for each element, in time quadratic in them,
+--  which the caller's Limit bounds.
 package Adi.HTML_Selectors is
 
    ----------------------------------------------------------------------
@@ -48,6 +61,10 @@ package Adi.HTML_Selectors is
    --  Failures one match remembers: once it has remembered that many,
    --  the match gives up and the selector does not match.
    Max_Failures : constant := 2 ** 20;
+   --  Scans one Sibling_Memo keeps, one for each selector, compound a ~
+   --  follows and parent (about 22 MB at it, measured): at it, the memo
+   --  is emptied and fills again.
+   Max_Sibling_Memo : constant := 2 ** 18;
 
    type Selector is private;
 
@@ -150,6 +167,33 @@ package Adi.HTML_Selectors is
       Limit : Natural;
       Steps : out Natural) return Boolean;
 
+   --  What the matches of a document's selectors found following ~: for
+   --  a selector, by the number its caller gives it (Owner), a compound a
+   --  ~ follows and a parent, how far its children have been tried
+   --  against that compound and those before it, and the first that
+   --  matched. It holds while the document and every state its selectors
+   --  read (pointer states, attributes, the tree) stay as they were: the
+   --  caller clears it when any changes, and between documents. Children
+   --  are placed by Sibling_Position, which a document answers in
+   --  constant time for the memo to keep matching linear.
+   type Sibling_Memo is limited private;
+
+   procedure Clear (Memo : in out Sibling_Memo);
+
+   --  Matches with Limit, Owner's scans kept in Memo and read from it.
+   --  Gave_Up: it took Limit steps, or remembered Max_Failures failures,
+   --  and answers no match for want of them; Memo keeps nothing it found
+   --  after.
+   function Matches
+     (S       : Selector;
+      D       : Document'Class;
+      E       : Positive;
+      Limit   : Natural;
+      Owner   : Positive;
+      Memo    : in out Sibling_Memo;
+      Steps   : out Natural;
+      Gave_Up : out Boolean) return Boolean;
+
 private
 
    use Ada.Strings.Unbounded;
@@ -236,6 +280,29 @@ private
       Alts  : Range_Vectors.Vector;
       Valid : Boolean := False;
       Element : Pseudo_Element := No_Pseudo;
+   end record;
+
+   function Hash (Key : Interfaces.Unsigned_64) return Ada.Containers.Hash_Type;
+
+   --  A parent's children tried, in order from its first, against a
+   --  compound and those before it: up to the one at Tried_Place (Tried,
+   --  0 for none yet), none matching before the one at Found_Place (0
+   --  while none has matched).
+   type Sibling_Scan is record
+      Tried       : Natural := 0;
+      Tried_Place : Natural := 0;
+      Found_Place : Natural := 0;
+   end record;
+
+   --  By an owner's number, a compound's and a parent's, packed.
+   package Sibling_Maps is new Ada.Containers.Hashed_Maps
+     (Key_Type        => Interfaces.Unsigned_64,
+      Element_Type    => Sibling_Scan,
+      Hash            => Hash,
+      Equivalent_Keys => Interfaces."=");
+
+   type Sibling_Memo is limited record
+      Map : Sibling_Maps.Map;
    end record;
 
    --  Matches, and the compounds it tried on the way; read through

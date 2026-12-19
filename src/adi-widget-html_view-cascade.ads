@@ -37,9 +37,7 @@ private package Adi.Widget.Html_View.Cascade is
 
    --  Every cascade dropped when the pointer has moved and the sheet
    --  selects on it: what the pointer is over is part of the cascade
-   --  only for a sheet that does. Cascades that ran out of work
-   --  (Cascade_Work_Factor) are kept: the document no longer follows
-   --  the pointer until they are dropped otherwise.
+   --  only for a sheet that does.
    procedure Follow_Pointer (Self : in out Html_View);
 
    --  Every element's cascade dropped, and what was made from them: the

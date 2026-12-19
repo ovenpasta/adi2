@@ -132,48 +132,27 @@ package Adi.Widget.Html_View is
    --  without one is not drawn.
    Max_Bidi_Line_Slots : constant := 1024;
 
-   --  Work one layout does: a node laid out counts one, a text node one
-   --  more for each Work_Text_Bytes of its text, those laid out to
-   --  measure content among them, a measurement standing for laying
-   --  an item out one, and the float queries one for each
-   --  Work_Float_Steps of their steps. A layout may do Layout_Work_Factor
-   --  times the work of laying each node out once, and Min_Layout_Work
-   --  at least. Past it, measuring stops: a measurement under way lays
-   --  out nothing more and a later one nothing at all, so content not
-   --  yet measured counts as zero wide and zero tall. Every node is
-   --  still laid out where it goes, and the layout keeps no measurement
-   --  for the next.
-   Layout_Work_Factor : constant := 32;
-   Work_Text_Bytes    : constant := 64;
-   Work_Float_Steps   : constant := 1024;
-   Min_Layout_Work    : constant := 2 ** 16;
+   --  Work one pass over the document does: reading it (Set_HTML, and
+   --  the setters that read it again), or laying it out (each layout,
+   --  for a new size, an image arrived, the pointer restyling it, a
+   --  details element toggled), the parse (its look-ups and the nodes it
+   --  makes), the cascades and layout each counting theirs, weighed
+   --  alike by what it costs. Each pass may do
+   --  Document_Work_Factor times the document's size, and
+   --  Min_Document_Work at least: its size is its nodes, with one more
+   --  for each 64 bytes of its text and of its sheets', the default
+   --  sheet among them, fixed once the parse has read the tree, which it
+   --  reads under the budget of the nodes made so far. Past it the pass
+   --  raises Work_Exhausted, and the document fails (Last_Failure,
+   --  Failure). A unit is 34 to 94 instructions across the phases and
+   --  pages measured; every legitimate document measured takes a
+   --  thirtieth of its budget or less.
+   Min_Document_Work    : constant := 2 ** 27;
+   Document_Work_Factor : constant := 2 ** 17;
    --  Measurements a view keeps for later ones and later layouts: past
    --  it, a new one is not kept.
    Max_Kept_Trials : constant := 2 ** 18;
 
-   --  Work the cascades do matching the document's selectors, from when
-   --  they are made until they are dropped (a new document or sheet, a
-   --  details element toggled, the pointer moving where a sheet selects
-   --  on :hover or :active): each rule a bucket offers an element counts
-   --  one, each step the matcher takes (Adi.HTML_Selectors.Matches)
-   --  and each class or attribute an element's index takes in
-   --  Work_Compound, and each rule that matches Work_Matched_Rule more,
-   --  for sorting and merging it. They may do Cascade_Work_Factor times
-   --  the document's nodes, and Min_Cascade_Work at least. Past it the
-   --  document's sheets are not matched any more: an element cascaded
-   --  then, and the one the work ran out on, takes the default sheet's
-   --  rules alone, with its tag's defaults, presentational hints and
-   --  style attribute, and inherits from its parent as always. Elements
-   --  are cascaded in the order layout reaches them, so the same
-   --  document laid out alike gives the same result. Once cut, the
-   --  cascades are kept as the pointer moves: :hover and :active no
-   --  longer restyle the document until a new document, sheet or details
-   --  toggle drops them. The first time for a document is reported
-   --  through Adi.Log in development builds.
-   Cascade_Work_Factor : constant := 1024;
-   Work_Compound       : constant := 4;
-   Work_Matched_Rule   : constant := 16;
-   Min_Cascade_Work    : constant := 2 ** 22;
    --  Classes and attributes the cascades index, all elements' together
    --  (4 and 12 bytes each), and the characters of the distinct names
    --  they name: an element whose own would pass any of them is not
@@ -305,23 +284,14 @@ package Adi.Widget.Html_View is
       Text_Time    : Duration := 0.0;
       --  Layouts since the view was made.
       Layouts      : Natural := 0;
-      --  In the last layout: the work it did, and whether it cut a
-      --  measurement short for want of work (Layout_Work_Factor).
-      Layout_Work  : Natural := 0;
-      Work_Cut     : Boolean := False;
-      --  In the last layout: the steps its float queries took
-      --  (Adi.HTML_Floats), each Work_Float_Steps of them one work.
-      Float_Steps  : Natural := 0;
-      --  The work the cascades in use did matching selectors, and
-      --  whether it ran out (Cascade_Work_Factor).
-      Cascade_Work : Natural := 0;
-      Cascade_Cut  : Boolean := False;
-      --  The last document's tree: the work finding what each tag closes,
-      --  one for each look-up, filing and removal by name among the
-      --  elements left unopened past Max_Depth and for each name it
-      --  compares, and one for each slot probed in the table of the names
-      --  of the elements open. Clear keeps it, as it keeps Nodes.
-      Parse_Work   : Natural := 0;
+      --  The work of the last pass reading a document and of the last
+      --  laying one out, one that ran out included; and the work each
+      --  pass over the document shown may do (Document_Work_Factor):
+      --  after a failure, the failure document's. Clear keeps the first
+      --  two, as it keeps Nodes.
+      Load_Work    : Long_Long_Integer := 0;
+      Layout_Work  : Long_Long_Integer := 0;
+      Work_Budget  : Long_Long_Integer := 0;
       --  In the last layout: blocks whose lines were reordered for bidi,
       --  blocks past Max_Bidi_Block_Characters laid out unreordered, and
       --  box fragments not drawn past Max_Bidi_Line_Slots.
@@ -389,6 +359,11 @@ package Adi.Widget.Html_View is
    --  resource callbacks. A new document is set from such a callback
    --  through Adi.Dispatch.
    Document_Busy : exception;
+
+   --  What a pass over a document raises once its work passes the
+   --  budget (Document_Work_Factor): the document fails as for any other
+   --  exception.
+   Work_Exhausted : exception;
 
    --  The policy of a view made from now on, Contain at first.
    procedure Set_Default_Failure_Policy (Policy : Failure_Policy);
@@ -1027,6 +1002,11 @@ private
    package SVG_Drawing_Maps is new Ada.Containers.Ordered_Maps
      (Key_Type => Positive, Element_Type => SVG_Drawing);
 
+   --  The work a pass is charged, by who charged it
+   --  (Adi.Widget.Html_View.Work), each in units of its own.
+   type Work_Phase is (Parse_Phase, Node_Phase, Cascade_Phase, Layout_Phase, Float_Phase);
+   type Phase_Units is array (Work_Phase) of Long_Long_Integer;
+
    type Document_State;
    type Document_Access is access Document_State;
 
@@ -1113,9 +1093,12 @@ private
       Sibling_Places  : Sibling_Place_Vectors.Vector;
       Ancestors_Above : Ancestor_Name_Vectors.Vector;
       --  Each selector's outcome for the element being matched, by its
-      --  First_Same rule, and the stamp of that element's matching.
+      --  First_Same rule, and the stamp of that element's matching; and
+      --  the scans matching made following ~, by First_Same rule,
+      --  compound and parent, kept until the cascades are dropped.
       Match_Memos     : Match_Memo_Vectors.Vector;
       Match_Stamp     : Natural := 0;
+      Sibling_Memo    : Adi.HTML_Selectors.Sibling_Memo;
       --  Each element's classes and attributes, indexed the first time
       --  matching asks about one (Name_Id_Maps), until the cascades are
       --  dropped.
@@ -1127,12 +1110,6 @@ private
       Attribute_Pool   : Attribute_Entry_Vectors.Vector;
       --  Characters of the names the two name maps hold.
       Index_Name_Bytes : Natural := 0;
-      --  The cascades' work since they were last dropped
-      --  (Cascade_Work_Factor), whether it ran out, and whether that was
-      --  reported for this document.
-      Cascade_Work    : Natural := 0;
-      Cascade_Cut     : Boolean := False;
-      Cut_Reported    : Boolean := False;
       --  The rules of the cascades computed, each element's a span.
       Cascade_Slots   : Adi.CSS_Styles.Rule_Pools.Rule_Pool;
       --  The custom properties elements declare, each element's set its
@@ -1231,9 +1208,20 @@ private
       --  The generated nodes were made from the cascade as it is: kept
       --  from one layout to the next until the cascade is reset.
       Generated_Current : Boolean := False;
-      --  Steps the layout's float queries took that it has not yet
-      --  counted as work (Work_Float_Steps).
+      --  Steps the layout's float queries took (Adi.HTML_Floats) that it
+      --  has not yet charged.
       Float_Steps   : Natural := 0;
+
+      --  The work meter (Adi.Widget.Html_View.Work): the work of the pass
+      --  under way, what each pass may do, the size that was fixed from
+      --  and whether it is, which the parse does once it has read the
+      --  tree; in development builds, the units each phase charged in the
+      --  pass.
+      Work        : Long_Long_Integer := 0;
+      Work_Budget : Long_Long_Integer := Min_Document_Work;
+      Work_Size   : Long_Long_Integer := 0;
+      Work_Fixed  : Boolean := True;
+      Work_Units  : Phase_Units := [others => 0];
    end record;
 
    --  Doc's value arena, opened on the first call; Global_Values while
@@ -1302,6 +1290,13 @@ private
       --  the element whose id is "fault" (Laying_Out), or once the items
       --  of a document that has nodes are drawn (Drawing).
       Test_Fault      : Failure_Stage := No_Failure;
+      --  Set by Html_View.Testing, read in development builds only: the
+      --  work each pass over a document read from then on may do, 0 for
+      --  what its size gives.
+      Test_Work_Budget : Long_Long_Integer := 0;
+      --  The units each phase charged in the last pass reading a document
+      --  and in the last laying one out, in development builds.
+      Load_Units, Layout_Units : Phase_Units := [others => 0];
       Link_Click      : Link_Click_Signals.Signal;
       On_Load_Asset   : Asset_Load_Callback := null;
       On_Load_Asset_Result : Asset_Result_Callback := null;

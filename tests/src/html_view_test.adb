@@ -6642,6 +6642,120 @@ procedure Html_View_Test is
                  "and makes no set per element:"
                  & Adi.Widget.Html_View.Testing.Custom_Set_Count (W)'Image);
       end;
+      --  Elements whose custom properties come from their rules alone
+      --  share a set for each parent's set and rules: 1,000 siblings
+      --  declaring one through the same rule, under 50 declared on
+      --  every element, hold one set between them; and each reads what
+      --  its own parent's set and rules give.
+      declare
+         Star : Unbounded_String := To_Unbounded_String ("* {");
+         Page : Unbounded_String;
+      begin
+         for K in 1 .. 50 loop
+            Append (Star, " --s" & K'Image (2 .. K'Image'Last) & ": " & K'Image & "px;");
+         end loop;
+         Append (Star, " } .k { --k: 3px; }");
+         for K in 1 .. 1_000 loop
+            Append (Page, "<i class='k'></i>");
+         end loop;
+         Load (To_String (Star) & " .w { width: calc(var(--s50) + var(--k)); background: rgb(4, 5, 6); }",
+               To_String (Page) & "<div class='k w box'></div>");
+         Assert (Near (Panel (4, 5, 6).Width, 53.0), "1,000 siblings read their rules' values:"
+                 & Panel (4, 5, 6).Width'Image);
+         Assert (Adi.Widget.Html_View.Testing.Custom_Set_Count (W) <= 4,
+                 "and hold one set between them:"
+                 & Adi.Widget.Html_View.Testing.Custom_Set_Count (W)'Image);
+
+         Page := Null_Unbounded_String;
+         for K in 1 .. 100 loop
+            Append (Page, "<div class='d'>");
+         end loop;
+         Append (Page, "<div class='w box'></div><div class='mid'>");
+         for K in 1 .. 100 loop
+            Append (Page, "<div class='d'>");
+         end loop;
+         Append (Page, "<div class='v box'></div>");
+         for K in 1 .. 201 loop
+            Append (Page, "</div>");
+         end loop;
+         Append (Page, "<div class='u box'></div>");
+         Load (To_String (Star) & " .mid { --m: 60px; } .d { --k: 1px; }"
+               & " .w { width: calc(var(--m, 9px) + var(--k)); background: rgb(4, 5, 6); }"
+               & " .v { width: calc(var(--m, 9px) + var(--k)); background: rgb(7, 8, 9); }"
+               & " .u { width: var(--m, 50px); background: rgb(1, 2, 3); }",
+               To_String (Page));
+         Assert (Near (Panel (4, 5, 6).Width, 10.0) and then Near (Panel (7, 8, 9).Width, 61.0)
+                 and then Near (Panel (1, 2, 3).Width, 50.0),
+                 "100 deep, a property overridden in the middle of the chain reaches its subtree alone:"
+                 & Panel (4, 5, 6).Width'Image & Panel (7, 8, 9).Width'Image & Panel (1, 2, 3).Width'Image);
+      end;
+
+      --  The same rules over different parents' sets, different rules
+      --  over the same, and the same rules beside a style attribute.
+      Load (".a { --x: 10px; } .b { --x: 20px; } .y { --w: var(--x); width: var(--w); }"
+            & " .a > .y { background: rgb(4, 5, 6); } .b > .y { background: rgb(7, 8, 9); }",
+            "<div class='a'><div class='y box'></div></div><div class='b'><div class='y box'></div></div>");
+      Assert (Near (Panel (4, 5, 6).Width, 10.0) and then Near (Panel (7, 8, 9).Width, 20.0),
+              "the same rules read each parent's values:"
+              & Panel (4, 5, 6).Width'Image & Panel (7, 8, 9).Width'Image);
+      Load (".m { --w: 30px; } .n { --w: 40px; } .m, .n { width: var(--w); }"
+            & " .m { background: rgb(4, 5, 6); } .n { background: rgb(7, 8, 9); }",
+            "<div><div class='m box'></div><div class='n box'></div></div>");
+      Assert (Near (Panel (4, 5, 6).Width, 30.0) and then Near (Panel (7, 8, 9).Width, 40.0),
+              "different rules over the same parent's set give their own:"
+              & Panel (4, 5, 6).Width'Image & Panel (7, 8, 9).Width'Image);
+      Load (".y { --x: 1px; width: var(--x); } .p { background: rgb(4, 5, 6); } .q { background: rgb(7, 8, 9); }",
+            "<div><div class='y p box' style='--x: 5px'></div><div class='y q box' style='--x: 7px'></div>"
+            & "<div class='y box' style='background: rgb(1, 2, 3)'></div></div>");
+      Assert (Near (Panel (4, 5, 6).Width, 5.0) and then Near (Panel (7, 8, 9).Width, 7.0)
+              and then Near (Panel (1, 2, 3).Width, 1.0),
+              "a style attribute's own properties are its element's alone:"
+              & Panel (4, 5, 6).Width'Image & Panel (7, 8, 9).Width'Image & Panel (1, 2, 3).Width'Image);
+
+      --  An element's ::before and ::after, from the same parent's set,
+      --  each with rules of its own: each reads its own.
+      declare
+         function Count (Text : String) return Natural is
+            N : Natural := 0;
+         begin
+            for I in 1 .. Adi.Widget.Item_Count (+W) loop
+               if To_String (Adi.Widget.Get_Item (+W, I).Text_Content) = Text then
+                  N := N + 1;
+               end if;
+            end loop;
+            return N;
+         end Count;
+      begin
+         Load (".e::before { --c: ""B""; content: var(--c, ""-""); }"
+               & " .e::after { --c: ""A""; content: var(--c, ""-""); } .f { --c: ""F""; }",
+               "<div><p class='e'>x</p><p class='e'>x</p><p class='e'>x</p><p class='e f'>y</p></div>");
+         Assert (Count ("B") = 4 and then Count ("A") = 4 and then Count ("-") = 0 and then Count ("F") = 0,
+                 "each ::before reads its own value and each ::after its own:" & Count ("B")'Image
+                 & Count ("A")'Image & Count ("-")'Image & Count ("F")'Image);
+      end;
+
+      --  Values that hang on the pointer follow it, the sets made again
+      --  each time the cascades are.
+      Load (".h { --w: 30px; } .h:hover { --w: 70px; } .h i { --z: 1px; }"
+            & " .t { display: inline-block; height: 5px; width: var(--w); background: rgb(4, 5, 6); }",
+            "<p><a href='#h' class='h'>link<i class='t'></i></a></p><p><a href='#g' class='h'>more<i></i></a></p>");
+      Adi.Widget.Set_Hovered (+W);
+      for Round in 1 .. 2 loop
+         declare
+            G : constant Adi.Core.Rectangle :=
+              Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, "link")).Geometry;
+         begin
+            Adi.Widget.On_Mouse_Move (+W, X => G.X + G.Width / 2.0, Y => G.Y + G.Height / 2.0);
+            Adi.Widget.Build_Items (+W);
+            Assert (Near (Panel (4, 5, 6).Width, 70.0), "hovered, the box reads its hover value:"
+                    & Panel (4, 5, 6).Width'Image);
+            Adi.Widget.On_Mouse_Move (+W, X => 599.0, Y => 399.0);
+            Adi.Widget.Build_Items (+W);
+            Assert (Near (Panel (4, 5, 6).Width, 30.0), "and left, its own again:"
+                    & Panel (4, 5, 6).Width'Image);
+         end;
+      end loop;
+      Adi.Widget.Set_Hovered (+W, False);
       New_Line;
    end Test_Custom_Properties;
 

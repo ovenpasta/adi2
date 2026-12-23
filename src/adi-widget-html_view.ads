@@ -1115,6 +1115,11 @@ private
       --  The custom properties elements declare, each element's set its
       --  parent's with its own, and those @property starts them at.
       Custom_Sets      : Custom_Set_Vectors.Vector;
+      --  The set an element whose custom properties come from its rules
+      --  alone gets, one more, by its parent's set and the rules
+      --  declaring them, which name its pseudo-element
+      --  (Customs.Custom_Set_Of).
+      Custom_Memo      : Name_Id_Maps.Map;
       --  The characters, names and values, each set holds.
       Custom_Set_Bytes : Size_Vectors.Vector;
       --  What all of them hold, within Max_Custom_Total_Bytes.

@@ -25,6 +25,7 @@ package body Adi.Widget.Html_View.Customs is
            + Length (Adi.CSS_Parser.Custom_Property_Maps.Element (Position));
       end loop;
       Self.Doc.Custom_Sets.Clear;
+      Self.Doc.Custom_Memo.Clear;
       Self.Doc.Custom_Sets.Append (Self.Doc.Initial_Customs);
       Self.Doc.Custom_Set_Bytes.Clear;
       Self.Doc.Custom_Set_Bytes.Append (Bytes);
@@ -462,13 +463,38 @@ package body Adi.Widget.Html_View.Customs is
         (for some R of From =>
            Self.Doc.Sheet_Rules (R).Pseudo = Pseudo
            and then not Self.Doc.Sheet_Rules (R).Customs.Is_Empty);
+
+      Own : constant Boolean :=
+        not Inline.Customs.Is_Empty or else not Inline.Important_Customs.Is_Empty;
    begin
-      if Inline.Customs.Is_Empty and then Inline.Important_Customs.Is_Empty
-        and then not Declares (Hits)
-      then
+      if not Own and then not Declares (Hits) then
          return Parent;
+      elsif Own then
+         return Customs_Of (Self, Parent, Hits, Inline, Pseudo);
       end if;
-      return Customs_Of (Self, Parent, Hits, Inline, Pseudo);
+      --  From rules alone: the same parent's set and the same rules make
+      --  the same set, made once.
+      declare
+         Key : Unbounded_String := To_Unbounded_String (Parent'Image);
+      begin
+         for R of Hits loop
+            if Self.Doc.Sheet_Rules (R).Pseudo = Pseudo
+              and then not Self.Doc.Sheet_Rules (R).Customs.Is_Empty
+            then
+               Append (Key, R'Image);
+            end if;
+         end loop;
+         declare
+            Found : constant Name_Id_Maps.Cursor := Self.Doc.Custom_Memo.Find (To_String (Key));
+         begin
+            if Name_Id_Maps.Has_Element (Found) then
+               return Name_Id_Maps.Element (Found) - 1;
+            end if;
+         end;
+         return Made : constant Natural := Customs_Of (Self, Parent, Hits, Inline, Pseudo) do
+            Self.Doc.Custom_Memo.Insert (To_String (Key), Made + 1);
+         end return;
+      end;
    end Custom_Set_Of;
 
 end Adi.Widget.Html_View.Customs;

@@ -46,7 +46,9 @@ private package Adi.Widget.Html_View.Customs is
       Values  : Adi.CSS_Parser.Custom_Property_Maps.Map);
 
    --  Customs_Of, answering Parent without building anything for an
-   --  element that declares no custom property.
+   --  element that declares no custom property, and for one whose own
+   --  come from its rules alone the set made before from the same
+   --  parent's set and rules: sets are not changed once made.
    function Custom_Set_Of
      (Self   : in out Html_View;
       Parent : Natural;

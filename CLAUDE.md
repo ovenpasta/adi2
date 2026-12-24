@@ -207,6 +207,29 @@ Incremental build for examples: `tools/generate_example_bundles.sh`. Full refere
 - **Report line counts** (added/removed in `src`, `tests`, `docs`) with
   every change; a cleanup is net negative.
 
+## Let the Types Do It
+
+Ada 2022 contracts state a rule once, where the compiler and every
+caller can see it. Prefer them to a runtime check plus a comment. Full
+guidance: `docs/coding_conventions.md` (Contracts and Types).
+
+- **Make the invalid value unrepresentable** before validating it: an
+  enumeration over a Boolean pair, a constrained subtype over `Natural`,
+  one code point over a `String` that must hold exactly one. A wrong
+  type does not compile; nothing else is that strong.
+- **A range constraint** is checked in every build. **Predicates, `Pre`
+  and `Post`** are checked in development and validation only, and a
+  parameter's predicate where the call is compiled.
+- **`Pre`** for what a caller owes, in place of "must be…" in a comment;
+  **`Post`** where callers rely on a property of the result;
+  **`Type_Invariant`** for a private type whose fields must agree.
+- **What must hold in release gets an explicit check and `raise`.** A
+  body stays memory-safe when its contract is not checked.
+- A contract is not input validation: text from a page, a file or the
+  user is checked in code and handled, never asserted.
+- When a change touches a spec, turn the rules its comments state into
+  contracts in the same change. No sweeping rewrites.
+
 ## CSS Quick Reference
 
 - Selectors: `.class`, `#id`, `tag`; part selectors `::main`, `::label`, `::icon`, `::cursor`, `::selected`, `::indicator`, `::scroll`, `::knob`, `::items`

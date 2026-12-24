@@ -5,6 +5,40 @@
 - Library uses `-gnatef` for full error paths
 - Tests use `-g -gnatwa -gnata` (debug, all warnings, assertions)
 
+## Contracts and Types
+
+State a rule in the type or the contract, not in a comment.
+
+- **Type first.** A parameter type that cannot hold the bad value is
+  checked by the compiler in every build: `Text_Input.Code_Point` for a
+  password mask, where a `String` could be empty, long or malformed.
+- **Range constraints** (`range 0 .. 16#10FFFF#`) raise
+  `Constraint_Error` in every profile.
+- **Subtype predicates** for rules a range cannot state. GNAT warns on a
+  static value that fails a `Static_Predicate`; it does not reject it.
+- **`Pre` / `Post`** on public subprograms; an expression function when
+  tests or callers need the same condition.
+- **`Type_Invariant`** on a private type whose components must agree.
+
+Which build checks what:
+
+| Check | development | validation | release |
+|---|---|---|---|
+| Wrong type | compile error | compile error | compile error |
+| Range constraint | yes | yes | yes |
+| `Pre`, `Post`, invariants, `pragma Assert` in the library | yes | yes | no |
+| Predicate on a parameter | where the call is compiled with `-gnata` | same | same |
+
+- A check that must hold in release is written as code: test and
+  `raise`. A body stays memory-safe when its contract is unchecked.
+- Contracts state what callers owe. Input from a page, a file or the
+  user is validated and handled, never asserted.
+- An assertion states what the code guarantees, not what is usual:
+  overflow, empty and negative-room cases are legal layouts.
+- `SDL_Assert` logs a failed SDL call in development and never raises.
+- The standard containers' own assertions are active in development;
+  a map read in a hot loop costs more there.
+
 ## Naming Patterns
 - Types: `Widget`, `Rectangle`, `Color_Value`
 - Handle types: `Widget_Handle`, `Label_Handle`, `Image_Handle` — what callers hold

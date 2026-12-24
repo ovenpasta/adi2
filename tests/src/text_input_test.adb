@@ -88,6 +88,11 @@ procedure Text_Input_Test is
       Set_Password_Character (W, "a" & Bullet_UTF8);
       Test_Support.Assert (Get_Password_Character (W) = "*",
               "ASCII + non-ASCII multi-codepoint rejected");
+
+      Set_Password_Character (W, [1 => Character'Val (16#80#)]);
+      Set_Password_Character (W, [Character'Val (16#C3#), 'a']);
+      Test_Support.Assert (Get_Password_Character (W) = "*",
+              "malformed UTF-8 is rejected");
    end Test_Set_Password_Character_Multi_Codepoint_Rejected;
 
    procedure Test_Double_Click_Selects_All_In_Password_Mode is

@@ -135,13 +135,23 @@ package body Adi.Widget.Text_Input is
       Set_Caret (W.Buffer, (Line => 1, Column => E), Extend_Selection => True);
    end Select_Word_At_Caret;
 
-   package WWS renames Ada.Strings.UTF_Encoding.Wide_Wide_Strings;
+   --  The characters of Text, a mask each: those Next_Column steps over.
+   function Character_Count (Text : String) return Natural is
+      Col : Natural := 0;
+   begin
+      return Count : Natural := 0 do
+         while Col < Text'Length loop
+            Col := Next_Column (Text, Col);
+            Count := Count + 1;
+         end loop;
+      end return;
+   end Character_Count;
 
    --  A text ends at its first NUL: the mask covers what shows, and a
    --  column past the NUL is where what shows ends.
    function Masked_Line (Source : String; Mask : String) return String is
       Shown  : String renames Source (Source'First .. Adi.C_Text.Shown_Last (Source));
-      N : constant Natural := WWS.Decode (Shown)'Length;
+      N : constant Natural := Character_Count (Shown);
       Result : String (1 .. N * Mask'Length);
    begin
       for I in 1 .. N loop
@@ -153,33 +163,22 @@ package body Adi.Widget.Text_Input is
    function Source_Col_To_Display_Col
      (Source : String; Col : Natural; Mask : String) return Natural
    is
-      Shown      : String renames Source (Source'First .. Adi.C_Text.Shown_Last (Source));
-      Bound      : constant Natural := Natural'Min (Col, Shown'Length);
-      Codepoints : constant Natural :=
-        (if Bound = 0 then 0
-         else WWS.Decode
-                (Shown (Shown'First .. Shown'First + Bound - 1))'Length);
+      Shown : String renames Source (Source'First .. Adi.C_Text.Shown_Last (Source));
+      Bound : constant Natural := Natural'Min (Col, Shown'Length);
    begin
-      return Codepoints * Mask'Length;
+      return Character_Count (Shown (Shown'First .. Shown'First + Bound - 1)) * Mask'Length;
    end Source_Col_To_Display_Col;
 
    function Display_Col_To_Source_Col
      (Source : String; Display_Col : Natural; Mask : String) return Natural
    is
-      Shown      : String renames Source (Source'First .. Adi.C_Text.Shown_Last (Source));
-      Codepoints : constant Natural := Display_Col / Mask'Length;
-      Decoded    : constant Wide_Wide_String := WWS.Decode (Shown);
-      Take       : constant Natural := Natural'Min (Codepoints, Decoded'Length);
+      Shown : String renames Source (Source'First .. Adi.C_Text.Shown_Last (Source));
    begin
-      if Take = 0 then
-         return 0;
-      end if;
-      declare
-         Encoded : constant String :=
-           WWS.Encode (Decoded (Decoded'First .. Decoded'First + Take - 1));
-      begin
-         return Encoded'Length;
-      end;
+      return Col : Natural := 0 do
+         for I in 1 .. Display_Col / Mask'Length loop
+            Col := Next_Column (Shown, Col);
+         end loop;
+      end return;
    end Display_Col_To_Source_Col;
 
    function Prefix_Width_For_Column
@@ -657,14 +656,21 @@ package body Adi.Widget.Text_Input is
    end Is_Password_Mode;
 
    procedure Set_Password_Character
-     (W : in out Text_Input_Widget; Char : String) is
+     (W : in out Text_Input_Widget; Char : String)
+   is
+      Code : Natural;
+      Size : Positive;
    begin
       --  Must hold exactly one codepoint: the rendering and caret math
       --  assume every source codepoint maps to Char'Length display bytes.
       --  Reject silently on any other shape so misuse doesn't corrupt
       --  hit-testing at runtime.
-      if Char'Length = 0
-        or else WWS.Decode (Char)'Length /= 1
+      if Char'Length = 0 then
+         return;
+      end if;
+      Decode (Char, Char'First, Code, Size);
+      if Size /= Char'Length
+        or else (Code = 0 and then Char (Char'First) /= ASCII.NUL)
       then
          return;
       end if;

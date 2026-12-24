@@ -58,8 +58,9 @@ package Adi.Widget.Text_Input is
    function  Is_Password_Mode (W : Text_Input_Widget) return Boolean;
 
    --  The mask drawn for each codepoint when Password_Mode is on. Char must
-   --  hold exactly one UTF-8 codepoint; other inputs (empty, or two or more
-   --  codepoints) are rejected silently and leave the mask unchanged.
+   --  hold exactly one UTF-8 codepoint; other inputs (empty, malformed, or
+   --  two or more codepoints) are rejected silently and leave the mask
+   --  unchanged.
    --  Default is U+2022 BULLET.
    procedure Set_Password_Character
      (W : in out Text_Input_Widget; Char : String);

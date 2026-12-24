@@ -43,6 +43,7 @@ procedure Text_Nul_Test is
 
    type Handles is array (Positive range <>) of Widget_Handle;
    type Naturals is array (Positive range <>) of Natural;
+   type Scancodes is array (Positive range <>) of SDL_Scancode;
 
    package Text_Vectors is new Ada.Containers.Indefinite_Vectors (Positive, String);
 
@@ -433,6 +434,95 @@ procedure Text_Nul_Test is
       Set_Password_Mode (W, False);
       Set_Password_Mode (Plain, False);
    end Test_Text_Input;
+
+   --  A masked input over malformed UTF-8 is one of as many letters as
+   --  the text has caret stops: mask, caret, selection, clicks, edits.
+   procedure Test_Masked_Malformed is
+      use Adi.Widget.Text_Input;
+      W : constant Text_Input_Handle := Create_Handle;
+      P : constant Text_Input_Handle := Create_Handle;
+
+      procedure Check (What, Text : String; Stops : Positive) is
+         function Mask (T : Text_Input_Handle) return String is
+           (To_String (Only_Item (+T, Text_Part).Text_Content));
+         function Same (Part : Part_Kind) return Boolean is
+           (Only_Item (+W, Part).Geometry = Only_Item (+P, Part).Geometry);
+
+         procedure Both (Code : SDL_Scancode; Mods : SDL_Keymod := 0) is
+         begin
+            Key (+W, Code, Mods);
+            Key (+P, Code, Mods);
+         end Both;
+
+         procedure Reset is
+         begin
+            Set_Text (W, Text);
+            Set_Text (P, [1 .. Stops => 'x']);
+            Both (SDL_SCANCODE_HOME);
+         end Reset;
+
+         Masks, Carets, Selections, Clicks, Edits : Boolean := True;
+         X : Pixel_Type;
+      begin
+         Reset;
+         Masks := Mask (W) = Mask (P);
+         for Stop in 0 .. Stops loop
+            Reset;
+            for K in 1 .. Stop loop
+               Both (SDL_SCANCODE_RIGHT);
+            end loop;
+            Carets := Carets and then Same (Cursor_Part);
+            X := Only_Item_X (+P, Cursor_Part);
+            Both (SDL_SCANCODE_END, SDL_KMOD_SHIFT);
+            Selections := Selections and then Same (Selected_Part);
+
+            Reset;
+            On_Mouse_Down (+W, X + 1.0, 20.0, Left_Button, 1);
+            On_Mouse_Up (+W, X + 1.0, 20.0, Left_Button);
+            Clicks := Clicks and then Only_Item_X (+W, Cursor_Part) = X;
+            Both (SDL_SCANCODE_END, SDL_KMOD_SHIFT);
+            Both (SDL_SCANCODE_DELETE);
+            Edits := Edits and then Mask (W)'Length = Stop * Get_Password_Character (W)'Length;
+         end loop;
+         for Code of Scancodes'[SDL_SCANCODE_BACKSPACE, SDL_SCANCODE_DELETE] loop
+            Reset;
+            if Code = SDL_SCANCODE_BACKSPACE then
+               Both (SDL_SCANCODE_END);
+            end if;
+            for K in 1 .. Stops loop
+               Edits := Edits and then Get_Text (W) /= "";
+               Both (Code);
+               Edits := Edits and then Mask (W) = Mask (P) and then Same (Cursor_Part);
+            end loop;
+            Edits := Edits and then Get_Text (W) = "";
+         end loop;
+         Assert (Masks, What & ": a mask a caret stop");
+         Assert (Carets, What & ": the caret");
+         Assert (Selections, What & ": the selection");
+         Assert (Clicks, What & ": a click");
+         Assert (Edits, What & ": edits");
+      end Check;
+   begin
+      Section ("a masked text input over malformed UTF-8");
+      for Each of Handles'[+W, +P] loop
+         Set_Geometry (Each, (X => 0.0, Y => 0.0, Width => 300.0, Height => 40.0));
+         Set_State (Each, State_Focused, True);
+      end loop;
+      Set_Password_Mode (W, True);
+      Set_Password_Mode (P, True);
+
+      Check ("well formed", B (16#C3#) & B (16#A9#) & B (16#F0#) & B (16#9F#) & B (16#98#) & B (16#80#) & "b", 3);
+      Check ("U+FFFF", B (16#EF#) & B (16#BF#) & B (16#BF#) & "b", 2);
+      Check ("U+FEFF first", B (16#EF#) & B (16#BB#) & B (16#BF#) & "ab", 3);
+      Check ("a stray continuation byte", "a" & B (16#80#), 1);
+      Check ("a lead byte last", "a" & B (16#E2#), 2);
+      Check ("a surrogate", "a" & B (16#ED#) & B (16#A0#) & B (16#80#) & "b", 3);
+
+      Set_Text (W, "a" & B (16#80#) & NUL & B (16#C3#));
+      Set_Text (P, "x");
+      Assert (Only_Item (+W, Text_Part).Text_Content = Only_Item (+P, Text_Part).Text_Content,
+              "the mask covers the text before a NUL");
+   end Test_Masked_Malformed;
 
    --  A text input draws as one of the text to its NUL, and so does one
    --  drawn before and given that text, its text object kept.
@@ -840,6 +930,7 @@ begin
    Test_Measures;
    Test_Text_Buffer;
    Test_Text_Input;
+   Test_Masked_Malformed;
    Test_Text_Editor;
    Test_Page;
    Test_Null_Ranges;

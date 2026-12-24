@@ -7468,6 +7468,10 @@ procedure Html_View_Test is
         (WW_Encode.Encode
            (Item => [1 => Wide_Wide_Character'Val (Code)], Output_BOM => False));
 
+      --  Spelled out: the Ada library refuses to encode these two.
+      FFFE : constant String := Character'Val (16#EF#) & Character'Val (16#BF#) & Character'Val (16#BE#);
+      FFFF : constant String := Character'Val (16#EF#) & Character'Val (16#BF#) & Character'Val (16#BF#);
+
       --  Decodes one reference between brackets, so it lands in one text
       --  item, and compares what was drawn.
       procedure Check (Reference, Expected, What : String) is
@@ -7521,6 +7525,11 @@ procedure Html_View_Test is
       Check ("&#x110000;", U (16#FFFD#), "one past it");
       Check ("&#xDFFF;", U (16#FFFD#), "the last surrogate");
       Check ("&#99999999999999999999;", U (16#FFFD#), "a number past 64 bits");
+      Check ("&#xFFFE;", FFFE, "a noncharacter is itself");
+      Check ("&#xFFFF;", FFFF, "the last code of the basic plane");
+      Check ("&#x1FFFE;", U (16#1FFFE#), "a noncharacter past the basic plane");
+      Check ("&#xFDD0;", U (16#FDD0#), "a noncharacter within it");
+      Check ("&#x81;", U (16#81#), "a C1 code windows-1252 leaves unmapped");
       Check ("&&amp;", "&&", "a bare ampersand before a reference");
       Check ("&amp", "&amp", "a reference without its semicolon stays as written");
       Check ("&lt;b&gt;", "<b>", "decoded angle brackets are text, not a tag");
@@ -7543,6 +7552,22 @@ procedure Html_View_Test is
          end if;
          Assert (Idx > 0 and then To_String (Text) = "Caf" & U (16#E9#) & " & more",
                  "an img alt attribute is decoded");
+      end;
+
+      Adi.Widget.Html_View.Set_HTML
+        (W, "<p class='a&#xFFFE;' style='color: red; --x: &#xFFFE;'>before</p>"
+            & "<p><img src='missing.png' alt='[&#xFFFF;&#x80;&#xD800;]'>"
+            & "<a href='x&#xFFFF;'>after</a></p>");
+      Adi.Widget.Build_Items (+W);
+      declare
+         Idx : constant Natural := Find_Text_Item_Index (W, "[");
+      begin
+         Assert (Idx > 0
+                 and then To_String (Adi.Widget.Get_Item (+W, Idx).Text_Content)
+                          = "[" & FFFF & U (16#20AC#) & U (16#FFFD#) & "]"
+                 and then Find_Text_Item_Index (W, "before") > 0
+                 and then Find_Text_Item_Index (W, "after") > 0,
+                 "attributes holding noncharacters are decoded, and the page shows");
       end;
       New_Line;
    end Test_Character_References;

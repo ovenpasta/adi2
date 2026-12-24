@@ -9,7 +9,6 @@ with Ada.Containers.Indefinite_Hashed_Sets;
 with Ada.Strings;
 with Ada.Strings.Fixed;
 with Ada.Strings.Hash;
-with Ada.Strings.UTF_Encoding.Wide_Wide_Strings;
 with Adi.C_Text;
 with Adi.UTF8;
 
@@ -737,10 +736,6 @@ package body Adi.Widget.Html_View.Markup is
 
    Replacement_Character : constant := 16#FFFD#;
 
-   function UTF_8 (Code : Natural) return String is
-     (Ada.Strings.UTF_Encoding.Wide_Wide_Strings.Encode
-        ([1 => Wide_Wide_Character'Val (Code)]));
-
    --  Character references: the HTML 4 names, case-sensitive, with the
    --  five XML ones in any case; and numeric ones, decimal or hex, to any
    --  Unicode scalar value. A reference that names nothing stays as
@@ -868,7 +863,7 @@ package body Adi.Widget.Html_View.Markup is
                end if;
 
                if Code >= 0 then
-                  Append (Result, UTF_8 (Code));
+                  Append (Result, UTF8.Encode (Code));
                   I := Semi + 1;
                else
                   Append (Result, '&');

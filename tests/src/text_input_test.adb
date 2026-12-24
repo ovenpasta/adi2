@@ -1,26 +1,27 @@
 pragma Ada_2022;
 
 with Ada.Environment_Variables;
+with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ada.Text_IO; use Ada.Text_IO;
 with Adi.Core; use Adi.Core;
+with Adi.Font;
 with Adi.OS;
 with Adi.SDL;
+with Adi.SDL.TTF;
 with Adi.Widget; use Adi.Widget;
 with Adi.Widget.Box;
 with Adi.Widget.Label;
 with Adi.Widget.Text_Input; use Adi.Widget.Text_Input;
+with Adi.Widget_Styles; use Adi.Widget_Styles;
 with Adi.Window;
 with Adi.SDL.Events; use Adi.SDL.Events;
 with Test_Support;
 
 procedure Text_Input_Test is
 
-   --  U+2022 BULLET as UTF-8 (E2 80 A2). Spelled out so the test source
-   --  has no implicit dependency on the production Default_Password_Char.
-   Bullet_UTF8 : constant String :=
-     Character'Val (16#E2#)
-       & Character'Val (16#80#)
-       & Character'Val (16#A2#);
+   type Handle_Pair is array (Positive range <>) of Text_Input_Handle;
+
+   Bullet : constant Code_Point := Wide_Wide_Character'Val (16#2022#);
 
    procedure Test_Default_Password_State is
       W : constant Text_Input_Handle := Create_Handle ("hello");
@@ -28,7 +29,7 @@ procedure Text_Input_Test is
       Put_Line ("Test: Default password state");
       Test_Support.Assert (not Is_Password_Mode (W),
               "password mode is False by default");
-      Test_Support.Assert (Get_Password_Character (W) = Bullet_UTF8,
+      Test_Support.Assert (Get_Password_Character (W) = Bullet,
               "default password character is U+2022 BULLET");
    end Test_Default_Password_State;
 
@@ -51,49 +52,84 @@ procedure Text_Input_Test is
               "Get_Text still returns the unmasked text");
    end Test_Get_Text_Returns_Real_Text;
 
+   --  Code_Point excludes what is no mask: no character or several,
+   --  malformed bytes, a surrogate.
    procedure Test_Set_Password_Character is
-      W : constant Text_Input_Handle := Create_Handle ("");
+      W : constant Text_Input_Handle := Create_Handle ("ab");
+
+      procedure Check (Mask : Code_Point; Bytes : String) is
+      begin
+         Set_Password_Character (W, Mask);
+         Build_Items (+W);
+         Test_Support.Assert
+           (Get_Password_Character (W) = Mask
+            and then To_String (Get_Items_For_Part (+W, Text_Part).First_Element.Text_Content)
+                     = Bytes & Bytes,
+            "the mask of code" & Wide_Wide_Character'Pos (Mask)'Image & " masks each character");
+      end Check;
+
+      function B (Code : Natural) return Character is (Character'Val (Code));
    begin
       Put_Line ("Test: Set_Password_Character");
-      Set_Password_Character (W, "*");
-      Test_Support.Assert (Get_Password_Character (W) = "*",
-              "password character is now '*'");
-      Set_Password_Character (W, Bullet_UTF8);
-      Test_Support.Assert (Get_Password_Character (W) = Bullet_UTF8,
-              "password character round-trips multi-byte UTF-8");
+      Set_Password_Mode (W, True);
+      Check ('*', "*");
+      Check (Bullet, B (16#E2#) & B (16#80#) & B (16#A2#));
+      Check (Wide_Wide_Character'Val (16#1F600#),
+             B (16#F0#) & B (16#9F#) & B (16#98#) & B (16#80#));
    end Test_Set_Password_Character;
 
-   procedure Test_Set_Password_Character_Empty_Ignored is
-      W : constant Text_Input_Handle := Create_Handle ("");
-   begin
-      Put_Line ("Test: Set_Password_Character empty is ignored");
-      Set_Password_Character (W, "*");
-      Set_Password_Character (W, "");
-      Test_Support.Assert (Get_Password_Character (W) = "*",
-              "empty argument leaves password character unchanged");
-   end Test_Set_Password_Character_Empty_Ignored;
+   --  The field looks empty whatever it holds.
+   procedure Test_No_Echo is
+      W     : constant Text_Input_Handle := Create_Handle ("");
+      Empty : constant Text_Input_Handle := Create_Handle ("");
 
-   procedure Test_Set_Password_Character_Multi_Codepoint_Rejected is
-      W : constant Text_Input_Handle := Create_Handle ("");
-   begin
-      Put_Line ("Test: Set_Password_Character rejects multi-codepoint strings");
-      Set_Password_Character (W, "*");
-      Set_Password_Character (W, "**");
-      Test_Support.Assert (Get_Password_Character (W) = "*",
-              "two ASCII characters rejected");
-      Set_Password_Character (W, "ab");
-      Test_Support.Assert (Get_Password_Character (W) = "*",
-              "two-letter string rejected");
-      --  "a" + U+2022 BULLET: 4 bytes, 2 codepoints
-      Set_Password_Character (W, "a" & Bullet_UTF8);
-      Test_Support.Assert (Get_Password_Character (W) = "*",
-              "ASCII + non-ASCII multi-codepoint rejected");
+      function Only (H : Text_Input_Handle; P : Part_Kind) return Item is
+      begin
+         Build_Items (+H);
+         return Get_Items_For_Part (+H, P).First_Element;
+      end Only;
 
-      Set_Password_Character (W, [1 => Character'Val (16#80#)]);
-      Set_Password_Character (W, [Character'Val (16#C3#), 'a']);
-      Test_Support.Assert (Get_Password_Character (W) = "*",
-              "malformed UTF-8 is rejected");
-   end Test_Set_Password_Character_Multi_Codepoint_Rejected;
+      procedure Looks_Empty (What : String) is
+      begin
+         Test_Support.Assert
+           (Length (Only (W, Text_Part).Text_Content) = 0
+            and then Only (W, Text_Part).Geometry = Only (Empty, Text_Part).Geometry
+            and then Only (W, Cursor_Part).Geometry = Only (Empty, Cursor_Part).Geometry
+            and then Only (W, Selected_Part).Geometry.Width = 0.0,
+            "looks empty " & What);
+      end Looks_Empty;
+
+      procedure Key (Code : SDL_Scancode; Mods : SDL_Keymod := 0) is
+      begin
+         On_Key_Down (+W, Code, Mods, False);
+      end Key;
+   begin
+      Put_Line ("Test: No_Echo shows nothing");
+      for H of Handle_Pair'[W, Empty] loop
+         Set_Geometry (+H, (X => 0.0, Y => 0.0, Width => 300.0, Height => 40.0));
+         Set_State (+H, State_Focused, True);
+      end loop;
+      Set_Password_Mode (W, True);
+      Set_Password_Character (W, No_Echo);
+
+      On_Text_Input (+W, "secr");
+      Looks_Empty ("once typed in");
+      Key (SDL_SCANCODE_BACKSPACE);
+      Test_Support.Assert (Get_Text (W) = "sec", "backspace deletes a character");
+      On_Mouse_Down (+W, 100.0, 20.0, Left_Button, 1);
+      On_Mouse_Up (+W, 100.0, 20.0, Left_Button);
+      On_Text_Input (+W, "ret");
+      Test_Support.Assert (Get_Text (W) = "secret", "typing after a click goes on at the end");
+      Key (SDL_SCANCODE_HOME);
+      Key (SDL_SCANCODE_RIGHT);
+      Looks_Empty ("the caret moved");
+      Key (SDL_SCANCODE_DELETE);
+      Test_Support.Assert (Get_Text (W) = "scret", "the keys move the caret in the text");
+      Key (SDL_SCANCODE_A, SDL_KMOD_CTRL);
+      Looks_Empty ("all selected");
+      On_Text_Input (+W, "x");
+      Test_Support.Assert (Get_Text (W) = "x", "typing replaces the selection");
+   end Test_No_Echo;
 
    procedure Test_Double_Click_Selects_All_In_Password_Mode is
       W : constant Text_Input_Handle := Create_Handle ("abc def");
@@ -280,9 +316,6 @@ begin
    Test_Default_Password_State;
    Test_Toggle_Password_Mode;
    Test_Get_Text_Returns_Real_Text;
-   Test_Set_Password_Character;
-   Test_Set_Password_Character_Empty_Ignored;
-   Test_Set_Password_Character_Multi_Codepoint_Rejected;
    Test_Double_Click_Selects_All_In_Password_Mode;
    Test_Cut_Suppressed_In_Password_Mode;
    Test_Cut_Keeps_Text_When_Clipboard_Refuses;
@@ -292,6 +325,12 @@ begin
    Start_SDL;
    Test_Cut_Works_When_Not_Password;
    Test_Menu_Command_Destroys_Own_Input;
+
+   Test_Support.Assert (Boolean (Adi.SDL.TTF.TTF_Init), "SDL_ttf initialises");
+   Adi.Font.Set_Default_Font
+     (Adi.Font.Load ("vendor/open-sans/static/OpenSans-Regular.ttf"));
+   Test_Set_Password_Character;
+   Test_No_Echo;
 
    New_Line;
    Test_Support.Finish;

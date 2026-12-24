@@ -647,6 +647,32 @@ class TestExistingFunctionality(unittest.TestCase):
         self.assertIn("Adi.Widget.Widget_Handle", spec)
 
 
+class TestCodepointAttribute(unittest.TestCase):
+    """password-character reaches its setter as one code point."""
+
+    def generate(self, attribute: str) -> str:
+        return xml_to_ada.generate_body(
+            parse_xml(f'<adi><box><text-input id="A" {attribute}/></box></adi>'),
+            "Test_UI")
+
+    def test_values(self):
+        for value, mask in (("*", "Wide_Wide_Character'Val (16#2A#)"),
+                            ("\u2022", "Wide_Wide_Character'Val (16#2022#)"),
+                            ("&#x1F600;", "Wide_Wide_Character'Val (16#1F600#)"),
+                            ("", "Adi.Widget.Text_Input.No_Echo")):
+            self.assertIn(
+                f"Adi.Widget.Text_Input.Set_Password_Character (A, {mask});",
+                self.generate(f'password-character="{value}"'))
+
+    def test_absent_calls_nothing(self):
+        self.assertNotIn("Set_Password_Character", self.generate(""))
+
+    def test_two_characters_fail(self):
+        with self.assertRaises(ValueError) as ctx:
+            self.generate('password-character="ab"')
+        self.assertIn("password-character", str(ctx.exception))
+
+
 class TestImageAttribute(unittest.TestCase):
     """Tests for image-type attribute code generation."""
 

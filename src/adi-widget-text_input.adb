@@ -147,6 +147,11 @@ package body Adi.Widget.Text_Input is
       end return;
    end Character_Count;
 
+   --  The bytes drawn for each character: none for No_Echo.
+   function Mask_Bytes (W : Text_Input_Widget) return String is
+     (if W.Password_Character = No_Echo then ""
+      else Encode (Wide_Wide_Character'Pos (W.Password_Character)));
+
    --  A text ends at its first NUL: the mask covers what shows, and a
    --  column past the NUL is where what shows ends.
    function Masked_Line (Source : String; Mask : String) return String is
@@ -230,7 +235,7 @@ package body Adi.Widget.Text_Input is
         Ref (Get_Resolved_Part_Handle (W, Text_Part)).all;
       Content      : constant Rectangle := Content_Box (W.Geometry, Main_Style);
       Source_Line  : constant String := Get_Line (W.Buffer, 1);
-      Mask         : constant String := To_String (W.Password_Character);
+      Mask         : constant String := Mask_Bytes (W);
       Display_Line : constant String :=
         (if W.Password_Mode then Masked_Line (Source_Line, Mask)
          else Source_Line);
@@ -263,7 +268,10 @@ package body Adi.Widget.Text_Input is
             Measured_Length => Measured_L'Access);
       end Measure;
    begin
-      if Shown'Length = 0 or else Font = null then
+      if W.Password_Mode and then W.Password_Character = No_Echo then
+         --  No column is seen: a click is past the end of the text.
+         return Adi.C_Text.Shown_Last (Source_Line) - Source_Line'First + 1;
+      elsif Shown'Length = 0 or else Font = null then
          return 0;
       end if;
 
@@ -532,22 +540,22 @@ package body Adi.Widget.Text_Input is
    end Is_Password_Mode;
 
    procedure Set_Password_Character
-     (H : Text_Input_Handle; Char : String)
+     (H : Text_Input_Handle; Mask : Code_Point)
    is
       Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
    begin
       if Ptr /= null then
-         Set_Password_Character (Text_Input_Widget (Ptr.all), Char);
+         Set_Password_Character (Text_Input_Widget (Ptr.all), Mask);
       end if;
    end Set_Password_Character;
 
-   function Get_Password_Character (H : Text_Input_Handle) return String is
+   function Get_Password_Character (H : Text_Input_Handle) return Code_Point is
       Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
    begin
       if Ptr /= null then
          return Get_Password_Character (Text_Input_Widget (Ptr.all));
       end if;
-      return "";
+      return No_Echo;
    end Get_Password_Character;
 
    procedure Connect_Changed
@@ -656,33 +664,19 @@ package body Adi.Widget.Text_Input is
    end Is_Password_Mode;
 
    procedure Set_Password_Character
-     (W : in out Text_Input_Widget; Char : String)
-   is
-      Code : Natural;
-      Size : Positive;
+     (W : in out Text_Input_Widget; Mask : Code_Point) is
    begin
-      --  Must hold exactly one codepoint: the rendering and caret math
-      --  assume every source codepoint maps to Char'Length display bytes.
-      --  Reject silently on any other shape so misuse doesn't corrupt
-      --  hit-testing at runtime.
-      if Char'Length = 0 then
-         return;
-      end if;
-      Decode (Char, Char'First, Code, Size);
-      if Size /= Char'Length
-        or else (Code = 0 and then Char (Char'First) /= ASCII.NUL)
-      then
-         return;
-      end if;
-      W.Password_Character := To_Unbounded_String (Char);
+      --  A release build checks no predicate: a surrogate gets here.
+      W.Password_Character :=
+        (if Mask in Code_Point then Mask else Wide_Wide_Character'Val (16#FFFD#));
       if W.Password_Mode then
          Mark_Dirty (W);
       end if;
    end Set_Password_Character;
 
-   function Get_Password_Character (W : Text_Input_Widget) return String is
+   function Get_Password_Character (W : Text_Input_Widget) return Code_Point is
    begin
-      return To_String (W.Password_Character);
+      return W.Password_Character;
    end Get_Password_Character;
 
    procedure Connect_Changed (W : in out Text_Input_Widget;
@@ -764,7 +758,7 @@ package body Adi.Widget.Text_Input is
       Content      : constant Rectangle := Content_Box (W.Geometry, Main_Style);
       Full_Text    : constant String := Get_Text (W.Buffer);
       Source_Line  : constant String := Get_Line (W.Buffer, 1);
-      Mask         : constant String := To_String (W.Password_Character);
+      Mask         : constant String := Mask_Bytes (W);
       Display_Line : constant String :=
         (if W.Password_Mode then Masked_Line (Source_Line, Mask)
          else Source_Line);

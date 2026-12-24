@@ -482,7 +482,7 @@ procedure Text_Nul_Test is
             Clicks := Clicks and then Only_Item_X (+W, Cursor_Part) = X;
             Both (SDL_SCANCODE_END, SDL_KMOD_SHIFT);
             Both (SDL_SCANCODE_DELETE);
-            Edits := Edits and then Mask (W)'Length = Stop * Get_Password_Character (W)'Length;
+            Edits := Edits and then Mask (W)'Length = Stop * 3;
          end loop;
          for Code of Scancodes'[SDL_SCANCODE_BACKSPACE, SDL_SCANCODE_DELETE] loop
             Reset;

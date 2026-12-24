@@ -299,6 +299,15 @@ WIDGET_PACKAGES = {
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
 
+def _codepoint_expr(name: str, value: str, package: str) -> str:
+    """The Ada code point a codepoint attribute's value stands for."""
+    if value == "":
+        return f"{package}.No_Echo"
+    if len(value) != 1:
+        raise ValueError(f"{name} {value!r} must be one character, or empty")
+    return f"Wide_Wide_Character'Val (16#{ord(value):X}#)"
+
+
 def _attr_to_field(attr_name: str) -> str:
     """Map a grammar attribute name to an XmlWidget field name."""
     if attr_name == "generic":
@@ -699,6 +708,9 @@ class Parser:
                 field_name = _attr_to_field(attr["name"])
                 if attr["type"] == "bool":
                     value = elem.get(attr["name"], "").lower() == "true"
+                elif attr["type"] == "codepoint" and attr["name"] in elem.attrib:
+                    value = _codepoint_expr(attr["name"], elem.get(attr["name"]),
+                                            GRAMMAR[tag]["package"])
                 else:
                     value = elem.get(attr["name"], "")
                 setattr(widget, field_name, value)

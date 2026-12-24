@@ -3,7 +3,6 @@
 
 pragma Ada_2022;
 
-with Ada.Strings.UTF_Encoding.Wide_Wide_Strings;
 with Adi.Core;
 with Adi.SDL.Events;
 with Adi.Signal;
@@ -57,14 +56,21 @@ package Adi.Widget.Text_Input is
      (W : in out Text_Input_Widget; Value : Boolean := True);
    function  Is_Password_Mode (W : Text_Input_Widget) return Boolean;
 
-   --  The mask drawn for each codepoint when Password_Mode is on. Char must
-   --  hold exactly one UTF-8 codepoint; other inputs (empty, malformed, or
-   --  two or more codepoints) are rejected silently and leave the mask
-   --  unchanged.
-   --  Default is U+2022 BULLET.
+   --  A Unicode scalar value. A surrogate that no check stops masks as
+   --  U+FFFD.
+   subtype Code_Point is Wide_Wide_Character
+     range Wide_Wide_Character'Val (0) .. Wide_Wide_Character'Val (16#10FFFF#)
+     with Static_Predicate =>
+       Code_Point not in Wide_Wide_Character'Val (16#D800#) .. Wide_Wide_Character'Val (16#DFFF#);
+
+   --  The mask that shows nothing as the user types.
+   No_Echo : constant Code_Point := Wide_Wide_Character'Val (0);
+
+   --  The mask drawn for each codepoint when Password_Mode is on, U+2022
+   --  BULLET by default.
    procedure Set_Password_Character
-     (W : in out Text_Input_Widget; Char : String);
-   function  Get_Password_Character (W : Text_Input_Widget) return String;
+     (W : in out Text_Input_Widget; Mask : Code_Point);
+   function  Get_Password_Character (W : Text_Input_Widget) return Code_Point;
 
    type Change_Callback is access procedure
      (W : Widget_Handle; Text : String);
@@ -94,8 +100,8 @@ package Adi.Widget.Text_Input is
      (H : Text_Input_Handle; Value : Boolean := True);
    function  Is_Password_Mode (H : Text_Input_Handle) return Boolean;
    procedure Set_Password_Character
-     (H : Text_Input_Handle; Char : String);
-   function  Get_Password_Character (H : Text_Input_Handle) return String;
+     (H : Text_Input_Handle; Mask : Code_Point);
+   function  Get_Password_Character (H : Text_Input_Handle) return Code_Point;
    procedure Connect_Changed
      (H : Text_Input_Handle; CB : Change_Callback);
    function  Connect_Changed
@@ -152,12 +158,6 @@ private
    Text_Idx      : constant Positive := 3;
    Cursor_Idx    : constant Positive := 4;
 
-   --  U+2022 BULLET, encoded once as UTF-8 so the record default can be
-   --  a plain String literal rather than raw byte values.
-   Default_Password_Char : constant String :=
-     Ada.Strings.UTF_Encoding.Wide_Wide_Strings.Encode
-       (Wide_Wide_String'(1 => Wide_Wide_Character'Val (16#2022#)));
-
    type Text_Input_Widget is new Widget with record
       Buffer     : aliased Adi.Text_Buffer.Text_Buffer;
       Changed : Change_Signals.Signal;
@@ -174,8 +174,7 @@ private
       Context_Item_Styles : Part_Style_Array := Empty_Part_Styles;
       Has_Context_Item_Styles : Boolean := False;
       Password_Mode : Boolean := False;
-      Password_Character : Unbounded_String :=
-        To_Unbounded_String (Default_Password_Char);
+      Password_Character : Code_Point := Wide_Wide_Character'Val (16#2022#);
    end record;
 
    --  The field scrolls its line sideways once the text outgrows it,

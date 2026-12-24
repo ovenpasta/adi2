@@ -235,7 +235,7 @@ All widgets support:
 | `disabled` | button, switch, text-input, text-editor, combo-box, slider, integer-slider, value-input, integer-value-input | bool | Disables the widget (flag setter) |
 | `read-only` | text-editor | bool | Makes the editor read-only (flag setter) |
 | `password-mode` | text-input | bool | Masks each codepoint with `password-character`; also suppresses Cut/Copy (keys and menu) (flag setter) |
-| `password-character` | text-input | string | Mask character — exactly one UTF-8 codepoint; default `•` (U+2022 BULLET). Other lengths are ignored |
+| `password-character` | text-input | codepoint | Mask character; default `•` (U+2022 BULLET). `""` is `No_Echo`: nothing shows as the user types |
 | `icon` | label, button | image | Icon image (calls `Set_Icon` with `Adi.Assets.Get_Image`) |
 | `src` | image | image | Image source (calls `Set_Image` with `Adi.Assets.Get_Image`) |
 | `generic` | stack, list-box, slider, integer-slider, value-input, integer-value-input | string | Name of generic instantiation (meta; not emitted as Ada) |
@@ -246,6 +246,7 @@ All widgets support:
 - **bool** — `"true"` or `"false"`. If `setter-style="flag"`, the setter is called with no arguments when true. If `setter-target="base"`, the call is routed to `Adi.Widget` (base class) with a `+` handle conversion instead of the widget's own package
 - **image** — Asset URL string. Emits `Adi.Assets.Get_Image ("url")` and adds `with Adi.Assets;` to the body. Supports sprite query syntax (e.g. `icons.svg?id=home`). Query parameters may use `;` as separator to avoid XML escaping (e.g. `sheet.png?x=0;y=32;w=16;h=16`); `&amp;` also works
 - **int** — Integer value. Passed directly to the setter (e.g. `Set_Min_Visible_Chars (W, 30)`)
+- **codepoint** — One character, passed to the setter as `Wide_Wide_Character'Val (16#2022#)`; `""` passes the widget package's `No_Echo`. Two or more fail the generation
 - **callback** — References a `<callback>` name. Wired with null-guard: `if Cb /= null then W.Set_On_X (Cb); end if;`
 
 ---

@@ -13,7 +13,7 @@
     <create-handle>- Template for Create_Handle expression
     <attribute>    - Widget-specific attribute from input XML
       name         - XML attribute name
-      type         - "string", "bool", or "callback"
+      type         - "string", "bool", "int", "image", "codepoint" or "callback"
       create-param - "true" if used in the <create-handle> template
       default      - Default value for create-param bools
       setter       - Ada setter procedure name
@@ -76,7 +76,7 @@
     <attribute name="min-visible-chars" type="int" setter="Set_Min_Visible_Chars"/>
     <attribute name="disabled" type="bool" setter="Set_Disabled" setter-style="flag" setter-target="base"/>
     <attribute name="password-mode" type="bool" setter="Set_Password_Mode" setter-style="flag"/>
-    <attribute name="password-character" type="string" setter="Set_Password_Character"/>
+    <attribute name="password-character" type="codepoint" setter="Set_Password_Character"/>
     <attribute name="on-changed" type="callback" setter="Connect_Changed"/>
   </widget>
 

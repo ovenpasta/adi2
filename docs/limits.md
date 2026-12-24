@@ -102,7 +102,7 @@ documents the stack must hold. `Max_Alt_Text_Bytes` is in `Replaced`,
 | Constant | Value | Bounds | Past it |
 |----------|-------|--------|---------|
 | `Max_Depth` | 256 | elements open at once inside html, body and SVG elements among them | not opened; text goes to the deepest open, but an svg's is dropped when that is outside it |
-| `Max_Document_Nodes` | 2¹⁸ | nodes the parser makes of a document (elements, html, head and body among them, text, line breaks), an svg's content among them; not the `::before` and `::after` layout makes | the parser stops reading: the rest of the source, style sheets included, is left out |
+| `Max_Document_Nodes` | 2¹⁸ | nodes the parser makes of a document (elements, html, head and body among them, text, line breaks), an svg's content among them; not the `::before` and `::after` layout makes, at most four nodes an element | the parser stops reading: the rest of the source, style sheets included, is left out |
 | `Max_Custom_Length` | `Max_Var_Length` | a custom property's resolved value | invalid |
 | `Max_Custom_Depth` | 64 | references and fallbacks one resolution nests | invalid |
 | `Custom_Entry_Bytes` | 64 | what holding one property costs, counted with its name and value | — |

@@ -115,6 +115,7 @@ package body Adi.C_Text_Testing is
       --  A, U+00E9, U+1F600, a stray continuation byte after it, B.
       Text : constant String (5 .. 13) :=
         ['A', B (16#C3#), B (16#A9#), B (16#F0#), B (16#9F#), B (16#98#), B (16#80#), B (16#80#), 'B'];
+      Strays : constant String (5 .. 7) := [others => B (16#80#)];
       Starts : constant array (0 .. 10) of Natural := [0, 1, 1, 3, 3, 3, 3, 3, 8, 9, 9];
       Prevs  : constant array (0 .. 10) of Natural := [0, 0, 0, 1, 1, 1, 1, 1, 3, 8, 8];
       Nexts  : constant array (0 .. 10) of Natural := [1, 3, 3, 8, 8, 8, 8, 8, 9, 9, 9];
@@ -131,7 +132,15 @@ package body Adi.C_Text_Testing is
         & Read ("overlong 4", [B (16#F0#), B (16#8F#), B (16#BF#), B (16#BF#)], 0, 1)
         & Read ("surrogate", Adi.UTF8.Encode (16#D800#), 0, 1)
         & Read ("past U+10FFFF", [B (16#F4#), B (16#90#), B (16#80#), B (16#80#)], 0, 1)
+        & Read ("F5", [B (16#F5#), B (16#80#), B (16#80#), B (16#80#)], 0, 1)
+        & Read ("F6", [B (16#F6#), B (16#80#), B (16#80#), B (16#80#)], 0, 1)
+        & Read ("F7", [B (16#F7#), B (16#BF#), B (16#BF#), B (16#BF#)], 0, 1)
         & Read ("FF", [B (16#FF#), B (16#BF#), B (16#BF#), B (16#BF#)], 0, 1)
+        & (if Adi.UTF8.Sequence_Length (B (16#C0#)) = 2
+             and then Adi.UTF8.Sequence_Length (B (16#C1#)) = 2
+           then "" else "length of C0, C1; ")
+        & (if Adi.UTF8.Character_Start (Strays, 7) = 5
+           then "" else "start before 'First; ")
         & (if Adi.UTF8.Code_Of (Adi.UTF8.Encode (16#D800#), 1, 3) = 16#D800# then "" else "unchecked; ")
         & (if (for all C in Starts'Range =>
                  Adi.UTF8.Normalize_Column (Text, C) = Starts (C)

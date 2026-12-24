@@ -46,11 +46,8 @@ package Adi.CSS_Imports is
    Max_Import_Depth : constant := 8;
    --  Imports one document follows: past it, the rest are not.
    Max_Imports : constant := 256;
-   --  Characters the sheets one document imports bring, a sheet counted
-   --  each time it is imported, with what closing it adds: an import
-   --  whose sheet would pass it is not followed. Closing is counted once
-   --  the sheet is in, so the last one followed may pass it by what
-   --  closing it added, at most three times its length.
+   --  Characters the sheets one document imports bring, each counted
+   --  with what closing it adds: an import past it is not followed.
    Max_Import_Bytes : constant := 16 * 2 ** 20;
 
    --  What one document's imports have spent of those limits, carried

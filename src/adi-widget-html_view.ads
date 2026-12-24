@@ -24,143 +24,25 @@ with Adi.Signal;
 package Adi.Widget.Html_View is
 
    ----------------------------------------------------------------------
-   --  Limits: what a document may make the view hold or do. Listed in
+   --  Limits: those Statistics and Work_Exhausted report against, and the
+   --  depth the stack must hold; the rest are private. Listed in
    --  docs/limits.md.
    ----------------------------------------------------------------------
 
-   --  Elements open at once inside html, body and SVG elements among
-   --  them: one past it is not opened, its text going to the deepest one
-   --  open, unless it is an svg's text and that one is outside the svg:
-   --  then it is dropped.
+   --  Elements open at once: one past it is not opened.
    Max_Depth : constant := 256;
-
-   --  Nodes the parser makes of a document, elements (html, head and
-   --  body among them), text and line breaks, an svg's content among
-   --  them: at the last it stops reading, the rest of the source, style
-   --  sheets and all, left out. The ::before and ::after layout makes are
-   --  not counted: at most four nodes an element.
+   --  Nodes the parser makes of a document: at it, it stops reading.
    Max_Document_Nodes : constant := 2 ** 18;
-
-   --  A custom property's resolved value: longer is invalid.
-   Max_Custom_Length : constant := Adi.CSS_Parser.Max_Var_Length;
-   --  References and fallbacks one resolution may nest through: deeper
-   --  is invalid.
-   Max_Custom_Depth : constant := 64;
-   --  Names and values one element's custom-property set holds, each
-   --  property counted Custom_Entry_Bytes more for what holding it
-   --  costs: a value that would pass it is invalid, names settling in
-   --  name order.
-   Max_Custom_Set_Bytes : constant := 2 ** 20;
-   Custom_Entry_Bytes   : constant := 64;
-   --  Names and values all of a document's sets hold, counted as above:
-   --  past it, an element's custom declarations are not applied, and it
-   --  shares its parent's set.
-   Max_Custom_Total_Bytes : constant := 32 * 2 ** 20;
-
-   --  Declarations naming a var() kept read, and their keys' characters:
-   --  past either, all are forgotten.
-   Max_Declarations      : constant := 4096;
-   Max_Declaration_Bytes : constant := 4 * 2 ** 20;
-
-   --  Images the view derives (inline SVGs, mask silhouettes): past it,
-   --  those the current layout does not use go, and once none can, a
-   --  new one draws nothing.
-   Max_Derived_Images : constant := 512;
-   --  Inline SVG source one layout parses, counted as written: past it,
-   --  an inline SVG draws nothing.
-   Max_Pass_SVG_Bytes : constant := 8 * 2 ** 20;
-   --  What drawing svgs from their nodes adds, in one layout, to the
-   --  source they parse: past it, an svg is drawn from its source.
-   Max_Pass_SVG_Added : constant := 8 * 2 ** 20;
-   --  One svg's text written from its nodes, and all such texts the view
-   --  keeps: past either, an svg is drawn from its source, and its text
-   --  is not kept.
-   Max_SVG_Text       : constant := 8 * 2 ** 20;
-   Max_SVG_Text_Total : constant := 32 * 2 ** 20;
-   --  Pixels all mask silhouettes hold: past it, a mask draws nothing.
-   Max_Mask_Pixels : constant := 32 * 2 ** 20;
-   --  A mask's drawn width and height: larger is drawn at this.
-   Max_Mask_Extent : constant := 1.0E6;
-
-   --  Table columns one cell spans, columns a table has, and rows it lays
-   --  out: past them, a span is cut, cells are dropped, rows are not laid
-   --  out. A table's grid holds at most Max_Table_Cells, its columns
-   --  fewer as its rows grow; a rowspan adds Max_Rowspan_Columns columns
-   --  at most past the widest row.
-   Max_Table_Span      : constant := 256;
-   Max_Table_Columns   : constant := 1024;
-   Max_Table_Rows      : constant := 65_536;
-   Max_Table_Cells     : constant := 4 * 2 ** 20;
-   Max_Rowspan_Columns : constant := 64;
-
-   --  A grid item's row line and row span, and a grid's declared rows:
-   --  larger are read as this, so a grid has no more rows than its items
-   --  and these allow.
-   Max_Grid_Row_Line : constant := 65_536;
-   --  Rows past their first that a grid's items span together: past it,
-   --  an item spans one row. Placement reads the rows a grid covers, 8
-   --  bytes per 64 columns each, and holds that and a map node for each
-   --  covered row: with the row tracks, some 450 bytes a row at
-   --  Max_Grid_Columns. At this, the worst grid takes about 40 MB more
-   --  and lays out in about 0.3 s.
-   Max_Grid_Row_Spans : constant := 65_536;
-   --  A grid's columns: more are read as this.
-   Max_Grid_Columns : constant := 1024;
-
-   --  A presentational attribute's length in pixels or percent (width,
-   --  cellpadding, hspace, ...): larger is read as this.
-   Max_Attribute_Value : constant := 1.0E7;
-   --  Characters of a legacy colour value (bgcolor, color, ...) read
-   --  past its named and #rgb forms; the rest is ignored, as HTML's
-   --  "rules for parsing a legacy colour value" have it.
-   Max_Legacy_Color_Length : constant := 128;
-
-   --  Bidi reordering. Characters one block's paragraphs hand the bidi
-   --  algorithm, the controls standing for unicode-bidi among them: past
-   --  it the block is laid out unreordered, each run shaped by its first
-   --  strong character. The algorithm keeps some 70 bytes a character.
+   --  Characters one block hands the bidi algorithm: past it, the block
+   --  is laid out unreordered.
    Max_Bidi_Block_Characters : constant := 2 ** 19;
-   --  Controls of the elements open at a paragraph break opened again
-   --  after it, the outermost first: deeper ones would overflow the
-   --  algorithm's depth and are left out, their closing ones with them.
-   Max_Bidi_Reopened : constant := Adi.Bidi.Algorithm.Max_Depth;
-   --  Pieces one text run is split into where its levels change: the
-   --  last takes the rest of the run at its first character's level.
-   Max_Bidi_Run_Pieces : constant := 256;
-   --  Items one reordered line keeps for inline box fragments past each
-   --  box's first: past it none more are kept, and a fragment left
-   --  without one is not drawn.
+   --  Items a reordered line keeps for box fragments past each box's
+   --  first: a fragment left without one is not drawn.
    Max_Bidi_Line_Slots : constant := 1024;
-
-   --  Work one pass over the document does: reading it (Set_HTML, and
-   --  the setters that read it again), or laying it out (each layout,
-   --  for a new size, an image arrived, the pointer restyling it, a
-   --  details element toggled), the parse (its look-ups and the nodes it
-   --  makes), the cascades and layout each counting theirs, weighed
-   --  alike by what it costs. Each pass may do
-   --  Document_Work_Factor times the document's size, and
-   --  Min_Document_Work at least: its size is its nodes, with one more
-   --  for each 64 bytes of its text and of its sheets', the default
-   --  sheet among them, fixed once the parse has read the tree, which it
-   --  reads under the budget of the nodes made so far. Past it the pass
-   --  raises Work_Exhausted, and the document fails (Last_Failure,
-   --  Failure). A unit is 34 to 94 instructions across the phases and
-   --  pages measured; every legitimate document measured takes a
-   --  thirtieth of its budget or less.
+   --  Work one pass over the document may do, Document_Work_Factor times
+   --  its size and Min_Document_Work at least: past it, Work_Exhausted.
    Min_Document_Work    : constant := 2 ** 27;
    Document_Work_Factor : constant := 2 ** 17;
-   --  Measurements a view keeps for later ones and later layouts: past
-   --  it, a new one is not kept.
-   Max_Kept_Trials : constant := 2 ** 18;
-
-   --  Classes and attributes the cascades index, all elements' together
-   --  (4 and 12 bytes each), and the characters of the distinct names
-   --  they name: an element whose own would pass any of them is not
-   --  indexed, and is matched by reading its tag's text as written for
-   --  each test, that read counted as work by its length.
-   Max_Indexed_Classes    : constant := 2 ** 20;
-   Max_Indexed_Attributes : constant := 2 ** 20;
-   Max_Indexed_Name_Bytes : constant := 2 ** 22;
 
    type Html_View is new Widget with private;
 
@@ -299,10 +181,10 @@ package Adi.Widget.Html_View is
       Bidi_Unordered   : Natural := 0;
       Bidi_Undrawn     : Natural := 0;
       --  The style values the document holds in stores of its own: the
-      --  bytes they are charged, at most 64 MiB (docs/limits.md), and the
-      --  refusals past that, each dropping the declaration that named
-      --  the value: a value asked for again is counted again. Its
-      --  resolved styles below are among them.
+      --  bytes they are charged, within the arena's budget
+      --  (docs/limits.md), and the refusals past that, each dropping the
+      --  declaration that named the value: a value asked for again is
+      --  counted again. Its resolved styles below are among them.
       Value_Bytes    : Natural := 0;
       Values_Refused : Natural := 0;
       --  The document's resolved styles, held in a region of their own
@@ -507,6 +389,78 @@ package Adi.Widget.Html_View is
       Button : Mouse_Button);
 
 private
+   ----------------------------------------------------------------------
+   --  Limits an application has no use for. Listed in docs/limits.md.
+   ----------------------------------------------------------------------
+
+   --  A custom property's resolved value, and the references and
+   --  fallbacks one resolution nests: past either, invalid.
+   Max_Custom_Length : constant := Adi.CSS_Parser.Max_Var_Length;
+   Max_Custom_Depth  : constant := 64;
+   --  Bytes one element's custom-property set holds, each property
+   --  counted Custom_Entry_Bytes more: past it, a value is invalid.
+   Max_Custom_Set_Bytes : constant := 2 ** 20;
+   Custom_Entry_Bytes   : constant := 64;
+   --  Bytes all of a document's sets hold: past it, an element's custom
+   --  declarations are not applied.
+   Max_Custom_Total_Bytes : constant := 32 * 2 ** 20;
+   --  Declarations naming a var() kept read, and their keys' bytes: past
+   --  either, all are forgotten.
+   Max_Declarations      : constant := 4096;
+   Max_Declaration_Bytes : constant := 4 * 2 ** 20;
+
+   --  Derived images (inline SVGs, mask silhouettes): past it, unused
+   --  ones go, then a new one draws nothing.
+   Max_Derived_Images : constant := 512;
+   --  Inline SVG source one layout parses: past it, an svg draws nothing.
+   Max_Pass_SVG_Bytes : constant := 8 * 2 ** 20;
+   --  What svgs drawn from their nodes add in one layout, one svg's text
+   --  written, all texts kept: past any, an svg is drawn from its source.
+   Max_Pass_SVG_Added : constant := 8 * 2 ** 20;
+   Max_SVG_Text       : constant := 8 * 2 ** 20;
+   Max_SVG_Text_Total : constant := 32 * 2 ** 20;
+   --  Pixels all mask silhouettes hold: past it, a mask draws nothing.
+   Max_Mask_Pixels : constant := 32 * 2 ** 20;
+   --  A mask's drawn width and height: larger is drawn at this.
+   Max_Mask_Extent : constant := 1.0E6;
+
+   --  A cell's span, a table's columns, rows and grid cells, columns a
+   --  rowspan adds: past them a span is cut, a cell dropped, a row not
+   --  laid out, columns fewer.
+   Max_Table_Span      : constant := 256;
+   Max_Table_Columns   : constant := 1024;
+   Max_Table_Rows      : constant := 65_536;
+   Max_Table_Cells     : constant := 4 * 2 ** 20;
+   Max_Rowspan_Columns : constant := 64;
+
+   --  A grid item's row line and span, a grid's declared rows, and its
+   --  columns: larger are read as these.
+   Max_Grid_Row_Line : constant := 65_536;
+   Max_Grid_Columns  : constant := 1024;
+   --  Rows past their first a grid's items span together: past it, an
+   --  item spans one row.
+   Max_Grid_Row_Spans : constant := 65_536;
+
+   --  A presentational attribute's length: larger is read as this.
+   Max_Attribute_Value : constant := 1.0E7;
+   --  Characters of a legacy colour value read: the rest is ignored.
+   Max_Legacy_Color_Length : constant := 128;
+
+   --  Controls opened again after a paragraph break: deeper ones are
+   --  left out.
+   Max_Bidi_Reopened : constant := Adi.Bidi.Algorithm.Max_Depth;
+   --  Pieces a text run is split into: the last takes the rest.
+   Max_Bidi_Run_Pieces : constant := 256;
+
+   --  Measurements a view keeps: past it, a new one is not kept.
+   Max_Kept_Trials : constant := 2 ** 18;
+
+   --  Classes and attributes the cascades index, and the bytes of their
+   --  names: an element past any is matched by reading its tag's text.
+   Max_Indexed_Classes    : constant := 2 ** 20;
+   Max_Indexed_Attributes : constant := 2 ** 20;
+   Max_Indexed_Name_Bytes : constant := 2 ** 22;
+
    type Node_Kind is (Element_Node, Text_Node, Break_Node);
 
    type Element_Attributes is record

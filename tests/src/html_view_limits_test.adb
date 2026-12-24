@@ -76,7 +76,7 @@ procedure Html_View_Limits_Test is
       end Load;
 
       Last_Line : constant Adi.Core.Pixel_Type :=
-        Adi.Core.Pixel_Type (Adi.Widget.Html_View.Max_Grid_Row_Line - 1);
+        Adi.Core.Pixel_Type (HVT.Max_Grid_Row_Line - 1);
    begin
       Put_Line ("Test: grid limits");
       Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
@@ -97,12 +97,12 @@ procedure Html_View_Limits_Test is
       --  The budget is the grid's: items past what earlier ones took span
       --  one row. The first takes Max_Grid_Row_Line - 1 of it, Left stay.
       declare
-         Left : constant := Adi.Widget.Html_View.Max_Grid_Row_Spans
-                            - (Adi.Widget.Html_View.Max_Grid_Row_Line - 1);
+         Left : constant Natural := HVT.Max_Grid_Row_Spans
+                            - (HVT.Max_Grid_Row_Line - 1);
          Head : constant String :=
            "<style>body { margin: 0; } .g { display: grid; row-gap: 1px; }"
            & " b { display: block; background: rgb(1, 2, 3); }</style><div class='g'>"
-           & "<i style='grid-row: span" & Natural'Image (Adi.Widget.Html_View.Max_Grid_Row_Line)
+           & "<i style='grid-row: span" & Natural'Image (HVT.Max_Grid_Row_Line)
            & "'></i>";
       begin
          Adi.Widget.Html_View.Set_HTML
@@ -161,16 +161,16 @@ procedure Html_View_Limits_Test is
             & " b { display: block; background: rgb(1, 2, 3); }</style>"
             & "<div class='g'><b style='grid-column: 100000'></b></div>");
       Adi.Widget.Build_Items (+W);
-      Assert (abs (Panel.X - 600.0 * Adi.Core.Pixel_Type (Adi.Widget.Html_View.Max_Grid_Columns - 1)
-                             / Adi.Core.Pixel_Type (Adi.Widget.Html_View.Max_Grid_Columns)) < 1.0
-              and then abs (Panel.Width - 600.0 / Adi.Core.Pixel_Type (Adi.Widget.Html_View.Max_Grid_Columns)) < 0.1,
+      Assert (abs (Panel.X - 600.0 * Adi.Core.Pixel_Type (HVT.Max_Grid_Columns - 1)
+                             / Adi.Core.Pixel_Type (HVT.Max_Grid_Columns)) < 1.0
+              and then abs (Panel.Width - 600.0 / Adi.Core.Pixel_Type (HVT.Max_Grid_Columns)) < 0.1,
               "100,000 columns are read as Max_Grid_Columns:" & Panel.X'Image & Panel.Width'Image);
 
       --  Declared rows past Max_Grid_Row_Line: the grid's height is
       --  shared among that many, a pixel each here.
       Adi.Widget.Html_View.Set_HTML
         (W, "<style>body { margin: 0; } .g { display: grid; grid-template-rows: 1000000; height:"
-            & Natural'Image (Adi.Widget.Html_View.Max_Grid_Row_Line) & "px; }"
+            & Natural'Image (HVT.Max_Grid_Row_Line) & "px; }"
             & " b { display: block; background: rgb(1, 2, 3); }</style>"
             & "<div class='g'><b style='grid-row: 2'></b></div>");
       Adi.Widget.Build_Items (+W);
@@ -187,10 +187,10 @@ procedure Html_View_Limits_Test is
       --  the span, spans the span and a row a blocker.
       declare
          use type Interfaces.Unsigned_64;
-         Cols   : constant := Adi.Widget.Html_View.Max_Grid_Columns;
-         Span   : constant := Natural'Min (Adi.Widget.Html_View.Max_Grid_Row_Spans + 1,
-                                           Adi.Widget.Html_View.Max_Grid_Row_Line);
-         Model  : constant := (2 * Span + Span + Cols) * (Cols / 64 + 1);
+         Cols   : constant Natural := HVT.Max_Grid_Columns;
+         Span   : constant Natural := Natural'Min (HVT.Max_Grid_Row_Spans + 1,
+                                           HVT.Max_Grid_Row_Line);
+         Model  : constant Natural := (2 * Span + Span + Cols) * (Cols / 64 + 1);
          Page   : Unbounded_String := To_Unbounded_String
            ("<style>body { margin: 0; } .g { display: grid; row-gap: 1px;"
             & " grid-template-columns:" & Natural'Image (Cols) & "; }"
@@ -206,7 +206,7 @@ procedure Html_View_Limits_Test is
          Steps := Adi.Grid_Placement.Testing.Last_Work;
          Assert (abs (Panel.Y - Adi.Core.Pixel_Type (Span)) < 1.0,
                  "an item spanning past every column's blocker goes below them:" & Panel.Y'Image);
-         Assert (Steps <= 4 * Model,
+         Assert (Steps <= 4 * Interfaces.Unsigned_64 (Model),
                  "and the slowest grid within the limits is placed in" & Steps'Image
                  & " steps, within four times (rows + spans) x (words + 1):" & Natural'Image (Model));
       end;
@@ -227,7 +227,7 @@ procedure Html_View_Limits_Test is
    begin
       Put_Line ("Test: table rows");
       Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
-      Append (Page, (Adi.Widget.Html_View.Max_Table_Rows + 1) * "<tr></tr>");
+      Append (Page, (HVT.Max_Table_Rows + 1) * "<tr></tr>");
       Append (Page, "</table><b></b>");
       Adi.Widget.Html_View.Set_HTML (W, To_String (Page));
       Adi.Widget.Build_Items (+W);
@@ -245,7 +245,7 @@ procedure Html_View_Limits_Test is
             end if;
          end;
       end loop;
-      Assert (abs (Below - Adi.Core.Pixel_Type (Adi.Widget.Html_View.Max_Table_Rows)) < 0.5,
+      Assert (abs (Below - Adi.Core.Pixel_Type (HVT.Max_Table_Rows)) < 0.5,
               "Max_Table_Rows rows are laid out, not one more:" & Below'Image);
       New_Line;
    end Test_Table_Rows;
@@ -257,8 +257,8 @@ procedure Html_View_Limits_Test is
    procedure Test_Collapsed_Spans is
       W : constant Adi.Widget.Html_View.Html_View_Handle :=
         Adi.Widget.Html_View.Create_Handle;
-      Span : constant := Adi.Widget.Html_View.Max_Table_Span;
-      Rows : constant := Adi.Widget.Html_View.Max_Table_Cells / Span;
+      Span : constant Natural := HVT.Max_Table_Span;
+      Rows : constant Natural := HVT.Max_Table_Cells / Span;
 
       function Lay_Out (Collapse : String) return Natural is
          Page : Unbounded_String := To_Unbounded_String
@@ -324,11 +324,11 @@ procedure Html_View_Limits_Test is
          end loop;
          Load (CSS, Page);
          Assert (Adi.Widget.Html_View.Testing.Largest_Custom_Set_Entries (W)
-                   <= Adi.Widget.Html_View.Max_Custom_Set_Bytes / Adi.Widget.Html_View.Custom_Entry_Bytes,
+                   <= HVT.Max_Custom_Set_Bytes / HVT.Custom_Entry_Bytes,
                  "a set of tiny properties holds no more than the entry cost allows:"
                  & Adi.Widget.Html_View.Testing.Largest_Custom_Set_Entries (W)'Image);
          Assert (Adi.Widget.Html_View.Testing.Custom_Total_Bytes (W)
-                   <= Adi.Widget.Html_View.Max_Custom_Total_Bytes,
+                   <= HVT.Max_Custom_Total_Bytes,
                  "and all of them stay within the budget:"
                  & Adi.Widget.Html_View.Testing.Custom_Total_Bytes (W)'Image);
       end;
@@ -506,7 +506,7 @@ procedure Html_View_Limits_Test is
       W     : constant Adi.Widget.Html_View.Html_View_Handle :=
         Adi.Widget.Html_View.Create_Handle;
       Each  : constant := 16;
-      Divs  : constant := Adi.Widget.Html_View.Max_Indexed_Attributes / Each + 64;
+      Divs  : constant Natural := HVT.Max_Indexed_Attributes / Each + 64;
       Page  : Unbounded_String := To_Unbounded_String
         ("<style>.k15[data-a15='v&'] { color: rgb(255, 0, 0) }</style>");
       Red   : constant Adi.CSS_Styles.Color_Value := Adi.CSS_Styles.RGB (255, 0, 0);
@@ -521,7 +521,7 @@ procedure Html_View_Limits_Test is
       end Color_Of;
    begin
       Put_Line ("Test: class and attribute index limits");
-      pragma Assert (Each * Divs > Adi.Widget.Html_View.Max_Indexed_Classes);
+      pragma Assert (Each * Divs > HVT.Max_Indexed_Classes);
       Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
       for D in 1 .. Divs loop
          Append (Page, "<div id=d" & Ada.Strings.Fixed.Trim (D'Image, Ada.Strings.Both) & " class='");

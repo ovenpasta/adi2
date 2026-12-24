@@ -726,7 +726,7 @@ procedure Html_View_Rtl_Test is
       Lay_Out (To_String (Deep));
       Assert (Ada.Calendar.Clock - Start < Hang_Guard,
               "a word of 100,000 level changes lays out within the hang guard");
-      Assert (T.Document_Item_Count (W) <= HV.Max_Bidi_Run_Pieces + 10,
+      Assert (T.Document_Item_Count (W) <= T.Max_Bidi_Run_Pieces + 10,
               "in at most Max_Bidi_Run_Pieces pieces");
 
       --  250 nested drawn boxes around words alternating directions: one

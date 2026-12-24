@@ -55,15 +55,13 @@ package Adi.HTML_Selectors is
    --  nest: past either, the selector is outside the grammar.
    Max_Selector_Length : constant := 4096;
    Max_Nesting         : constant := 16;
-   --  Compounds a match tries before it remembers failures, so a match
-   --  that backtracks no further allocates nothing.
+   --  Compounds a match tries before it remembers failures.
    Remember_After : constant := 64;
    --  Failures one match remembers: once it has remembered that many,
    --  the match gives up and the selector does not match.
    Max_Failures : constant := 2 ** 20;
-   --  Scans one Sibling_Memo keeps, one for each selector, compound a ~
-   --  follows and parent (about 22 MB at it, measured): at it, the memo
-   --  is emptied and fills again.
+   --  Scans one Sibling_Memo keeps: at it, the memo is emptied and fills
+   --  again.
    Max_Sibling_Memo : constant := 2 ** 18;
 
    type Selector is private;

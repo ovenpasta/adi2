@@ -499,7 +499,7 @@ procedure Html_View_Svg_Paint_Test is
       Append (Page, "<style>path { stroke-dasharray: ");
       Append (Page, Dashes);
       Append (Page, " }</style>");
-      Paths (HV.Max_SVG_Text / 620);
+      Paths (T.Max_SVG_Text / 620);
       Lay_Out (To_String (Page));
       Assert (not T.Drawn_From_Nodes (W, 1) and then Item_Image /= Adi.Image.Null_Image_Handle,
               "past Max_SVG_Text written, it is drawn from its source");
@@ -512,8 +512,8 @@ procedure Html_View_Svg_Paint_Test is
       Append (Page, "<style>path { stroke-dasharray: ");
       Append (Page, Dashes);
       Append (Page, " }</style>");
-      Paths (HV.Max_Pass_SVG_Added * 5 / 8 / 640);
-      Paths (HV.Max_Pass_SVG_Added * 5 / 8 / 640, Rect => "9");
+      Paths (T.Max_Pass_SVG_Added * 5 / 8 / 640);
+      Paths (T.Max_Pass_SVG_Added * 5 / 8 / 640, Rect => "9");
       Lay_Out (To_String (Page));
       Assert (T.Drawn_From_Nodes (W, 1), "the first is drawn from its nodes");
       Assert (not T.Drawn_From_Nodes (W, 2) and then Item_Image (2) /= Adi.Image.Null_Image_Handle,
@@ -530,8 +530,8 @@ procedure Html_View_Svg_Paint_Test is
          Paths (2 ** 20 / 640);
       end loop;
       Lay_Out (To_String (Page));
-      Assert (T.SVG_Text_Bytes (W) <= HV.Max_SVG_Text_Total
-              and then T.SVG_Text_Bytes (W) > HV.Max_SVG_Text_Total / 2,
+      Assert (T.SVG_Text_Bytes (W) <= T.Max_SVG_Text_Total
+              and then T.SVG_Text_Bytes (W) > T.Max_SVG_Text_Total / 2,
               "the texts kept stay within Max_SVG_Text_Total:" & T.SVG_Text_Bytes (W)'Image);
       Assert (T.Drawn_From_Nodes (W, 1), "the first is drawn from its nodes");
       Assert (not T.Drawn_From_Nodes (W, 40) and then Item_Image (40) /= Adi.Image.Null_Image_Handle,

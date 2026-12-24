@@ -26,10 +26,8 @@ package Adi.CSS_Media is
    ----------------------------------------------------------------------
 
    --  @media, @supports and @layer blocks one inside another, and
-   --  parentheses one inside another in a media query (a math
-   --  function's among them) or a supports condition: a block past it
-   --  is dropped, its queries not collected; a query or a condition
-   --  past it does not hold.
+   --  parentheses in a query or condition: a block past it is dropped,
+   --  a query or condition past it does not hold.
    Max_Nesting : constant := 16;
 
    type Viewport is record

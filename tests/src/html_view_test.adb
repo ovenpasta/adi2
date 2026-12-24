@@ -6434,7 +6434,7 @@ procedure Html_View_Test is
          Tail : constant String := "px)";
          CSS  : Unbounded_String := To_Unbounded_String (".e { --x: " & Head);
       begin
-         Append (CSS, (Adi.Widget.Html_View.Max_Custom_Length - Head'Length - Tail'Length) * '0');
+         Append (CSS, (Adi.Widget.Html_View.Testing.Max_Custom_Length - Head'Length - Tail'Length) * '0');
          Append (CSS, Tail & "; --y: var(--x); --z: var(--x)0; }"
                  & " .e .a { width: var(--y, 44px); background: rgb(4, 5, 6); }"
                  & " .e .b { width: var(--z, 44px); background: rgb(7, 8, 9); }");
@@ -6561,9 +6561,9 @@ procedure Html_View_Test is
          end loop;
          Load (To_String (CSS), To_String (Page) & "<div class='w box'></div>");
          Assert (Adi.Widget.Html_View.Testing.Custom_Total_Bytes (W)
-                   <= Adi.Widget.Html_View.Max_Custom_Total_Bytes
+                   <= Adi.Widget.Html_View.Testing.Max_Custom_Total_Bytes
                  and then Adi.Widget.Html_View.Testing.Custom_Total_Bytes (W)
-                   > Adi.Widget.Html_View.Max_Custom_Total_Bytes - 2 * Adi.Widget.Html_View.Max_Custom_Set_Bytes,
+                   > Adi.Widget.Html_View.Testing.Max_Custom_Total_Bytes - 2 * Adi.Widget.Html_View.Testing.Max_Custom_Set_Bytes,
                  "a document's custom-property sets stop at their budget:"
                  & Adi.Widget.Html_View.Testing.Custom_Total_Bytes (W)'Image);
          Assert (Adi.Widget.Html_View.Testing.Custom_Set_Count (W) < 100,

@@ -4,7 +4,7 @@ with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ada.Text_IO; use Ada.Text_IO;
 with Adi.Core;
 with Adi.Widget;
-with Adi.Widget.Html_View;
+with Adi.Widget.Html_View.Testing;
 with Test_Support; use Test_Support;
 
 --  Adi.Widget.Html_View against documents as large as the browser lets
@@ -123,7 +123,7 @@ procedure Html_View_Large_Test is
                      Item, "</div>", Mid));
          --  Past the row-span budget each spans one row, two to a row.
          Assert (Adi.Core."<=" (Adi.Widget.Measure_Content (+W).Height,
-                                Adi.Core.Pixel_Type (Items / 2 + Adi.Widget.Html_View.Max_Grid_Row_Spans)),
+                                Adi.Core.Pixel_Type (Items / 2 + Adi.Widget.Html_View.Testing.Max_Grid_Row_Spans)),
                  "and is as tall as its row-span budget lets it be:"
                  & Adi.Widget.Measure_Content (+W).Height'Image);
       end;

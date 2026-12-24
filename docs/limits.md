@@ -2,7 +2,7 @@
 
 Caps on input and work, by the package that enforces them. Each is a
 named constant under a `Limits` heading in that package's spec, which
-holds the authoritative value and comment
+holds its value and a line on it; the row here describes it
 ([coding conventions](coding_conventions.md#limits)). A vector or string
 capped by one is an `Adi.Capped` instance, which refuses an append past
 it whole.
@@ -93,15 +93,21 @@ nodes do), and its styles go to the store.
 
 ## `Adi.Widget.Html_View`
 
+Private but for what `Statistics` and `Work_Exhausted` report against
+(`Max_Document_Nodes`, `Max_Bidi_Block_Characters`, `Max_Bidi_Line_Slots`,
+`Min_Document_Work`, `Document_Work_Factor`) and `Max_Depth`, whose
+documents the stack must hold. `Max_Alt_Text_Bytes` is in `Replaced`,
+`Max_Kept_Measure_Bytes` and `Max_Kept_Measures` in `Metrics`.
+
 | Constant | Value | Bounds | Past it |
 |----------|-------|--------|---------|
 | `Max_Depth` | 256 | elements open at once inside html, body and SVG elements among them | not opened; text goes to the deepest open, but an svg's is dropped when that is outside it |
-| `Max_Document_Nodes` | 2¹⁸ | nodes the parser makes of a document (elements, html, head and body among them, text, line breaks), an svg's content among them | the parser stops reading: the rest of the source, style sheets included, is left out |
+| `Max_Document_Nodes` | 2¹⁸ | nodes the parser makes of a document (elements, html, head and body among them, text, line breaks), an svg's content among them; not the `::before` and `::after` layout makes | the parser stops reading: the rest of the source, style sheets included, is left out |
 | `Max_Custom_Length` | `Max_Var_Length` | a custom property's resolved value | invalid |
 | `Max_Custom_Depth` | 64 | references and fallbacks one resolution nests | invalid |
 | `Custom_Entry_Bytes` | 64 | what holding one property costs, counted with its name and value | — |
 | `Max_Custom_Set_Bytes` | 1 MiB | names and values in one element's set | invalid, names settling in name order |
-| `Max_Custom_Total_Bytes` | 32 MiB | names and values in all of a document's sets | the element's custom declarations are not applied |
+| `Max_Custom_Total_Bytes` | 32 MiB | names and values in all of a document's sets | the element's custom declarations are not applied: it shares its parent's set |
 | `Max_Declarations` | 4,096 | declarations naming a `var()` kept read | all forgotten |
 | `Max_Declaration_Bytes` | 4 MiB | characters of their keys | all forgotten |
 | `Max_Derived_Images` | 512 | inline SVGs and mask silhouettes held | unused ones go; then a new one draws nothing |
@@ -122,14 +128,14 @@ nodes do), and its styles go to the store.
 | `Max_Alt_Text_Bytes` | 4,096 | bytes of an `img`'s alt text its fallback box lays out | cut at a character's start |
 | `Max_Attribute_Value` | 10⁷ | a presentational attribute's length (`width`, `cellpadding`, `hspace`, ...) | read as it |
 | `Max_Legacy_Color_Length` | 128 | characters of a legacy colour value (`bgcolor`, `color`, ...) read past its named and `#rgb` forms | ignored |
-| `Max_Bidi_Block_Characters` | 2¹⁹ | characters one block's paragraphs hand the bidi algorithm, `unicode-bidi` controls among them (some 70 bytes each while resolved) | the block is laid out unreordered |
+| `Max_Bidi_Block_Characters` | 2¹⁹ | characters one block's paragraphs hand the bidi algorithm, `unicode-bidi` controls among them (some 70 bytes each while resolved) | the block is laid out unreordered, each run shaped by its first strong character |
 | `Max_Bidi_Reopened` | `Adi.Bidi.Algorithm.Max_Depth` | controls of the elements open at a paragraph break opened again after it | the deeper ones' are left out, with their closing ones |
 | `Max_Bidi_Run_Pieces` | 256 | pieces a text run is split into where its levels change | the last piece takes the rest at its first character's level |
 | `Max_Bidi_Line_Slots` | 1,024 | items a reordered line keeps for inline box fragments past each box's first | none more kept; a fragment without one is not drawn |
 | `Document_Work_Factor` | 2¹⁷ | work one pass over the document does, reading it (`Set_HTML`, the setters that read it again) or laying it out (each layout: a new size, an image arrived, the pointer restyling it, a `details` toggled), as a multiple of its size: its nodes, one more for each 64 bytes of its text and of its sheets' (the default sheet among them), fixed once the parse has read the tree, which it reads under the budget of the nodes made so far. The parse (look-up entries, nodes made), the cascades and layout charge it, each unit weighed by what it costs (34 to 94 instructions across the phases and pages measured); every legitimate document measured takes a thirtieth of it or less | the pass raises `Work_Exhausted`: the document fails whole, as for any exception (`Last_Failure`, `Failure`, the failure document); counted (`Load_Work`, `Layout_Work`, `Work_Budget` in `Statistics`, MCP `html_stats`) |
 | `Min_Document_Work` | 2²⁷ | that work, at least, for a small document | as `Document_Work_Factor` |
 | `Max_Kept_Measure_Bytes` | 64 | a text whose measured size the view keeps (`Metrics`) | measured each time |
-| `Max_Measure_Faces` | 255 | faces a document keeps measured text sizes for (`Metrics.Measure_Text`); declared in the private part of `Adi.Widget.Html_View`, as it sizes the document's array | a text in a further face is measured each time, not kept |
+| `Max_Measure_Faces` | 255 | faces a document keeps measured text sizes for (`Metrics.Measure_Text`) | a text in a further face is measured each time, not kept |
 | `Max_Kept_Measures` | 2¹⁵ | measured sizes a document keeps until the fonts change | all forgotten; keeping starts afresh |
 | `Max_Kept_Trials` | 2¹⁸ | measurements a view keeps for later ones and later layouts | a new one is not kept |
 | `Max_Indexed_Classes` | 2²⁰ | classes the cascades index for matching, all elements' together (4 bytes each), until they are dropped | an element whose classes, counted as written, would pass it is not indexed: each class test reads its class attribute as written, counted as work by its length |

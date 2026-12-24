@@ -116,6 +116,13 @@ package Adi.Widget.Html_View.Testing is
    --  (Replaced.Max_Alt_Text_Bytes).
    function Max_Alt_Text_Bytes return Natural;
 
+   --  The private limits the tests check (Adi.Widget.Html_View's).
+   Max_Custom_Length, Max_Custom_Set_Bytes, Custom_Entry_Bytes,
+   Max_Custom_Total_Bytes, Max_Pass_SVG_Added, Max_SVG_Text,
+   Max_SVG_Text_Total, Max_Table_Span, Max_Table_Rows, Max_Table_Cells,
+   Max_Grid_Row_Line, Max_Grid_Row_Spans, Max_Grid_Columns,
+   Max_Bidi_Run_Pieces, Max_Indexed_Classes, Max_Indexed_Attributes : constant Natural;
+
    --  How many levels the deepest node is below the body element.
    function Tree_Depth (H : Html_View_Handle) return Natural;
 
@@ -169,5 +176,24 @@ package Adi.Widget.Html_View.Testing is
    --  number: drawing it raises under the development profile's
    --  validity checks.
    procedure Corrupt_Item (H : Html_View_Handle; I : Positive);
+
+private
+
+   Max_Custom_Length      : constant Natural := Adi.Widget.Html_View.Max_Custom_Length;
+   Max_Custom_Set_Bytes   : constant Natural := Adi.Widget.Html_View.Max_Custom_Set_Bytes;
+   Custom_Entry_Bytes     : constant Natural := Adi.Widget.Html_View.Custom_Entry_Bytes;
+   Max_Custom_Total_Bytes : constant Natural := Adi.Widget.Html_View.Max_Custom_Total_Bytes;
+   Max_Pass_SVG_Added     : constant Natural := Adi.Widget.Html_View.Max_Pass_SVG_Added;
+   Max_SVG_Text           : constant Natural := Adi.Widget.Html_View.Max_SVG_Text;
+   Max_SVG_Text_Total     : constant Natural := Adi.Widget.Html_View.Max_SVG_Text_Total;
+   Max_Table_Span         : constant Natural := Adi.Widget.Html_View.Max_Table_Span;
+   Max_Table_Rows         : constant Natural := Adi.Widget.Html_View.Max_Table_Rows;
+   Max_Table_Cells        : constant Natural := Adi.Widget.Html_View.Max_Table_Cells;
+   Max_Grid_Row_Line      : constant Natural := Adi.Widget.Html_View.Max_Grid_Row_Line;
+   Max_Grid_Row_Spans     : constant Natural := Adi.Widget.Html_View.Max_Grid_Row_Spans;
+   Max_Grid_Columns       : constant Natural := Adi.Widget.Html_View.Max_Grid_Columns;
+   Max_Bidi_Run_Pieces    : constant Natural := Adi.Widget.Html_View.Max_Bidi_Run_Pieces;
+   Max_Indexed_Classes    : constant Natural := Adi.Widget.Html_View.Max_Indexed_Classes;
+   Max_Indexed_Attributes : constant Natural := Adi.Widget.Html_View.Max_Indexed_Attributes;
 
 end Adi.Widget.Html_View.Testing;

@@ -224,6 +224,21 @@ begin
 
    New_Line;
 
+   Put_Line ("--- a label smaller than its padding ---");
+   declare
+      Lbl   : constant Widget_Handle := +Adi.Widget.Label.Create_Handle ("Hi");
+      Rules : constant Style_Rules :=
+        (Padding => Set (CSS_Box (Px (20.0))), others => <>);
+   begin
+      Set_Part_Style (Lbl, Main_Part, From (Rules).Build);
+      Set_Geometry (Lbl, (0.0, 0.0, 10.0, 10.0));
+      Layout (Lbl);
+      Check ("it is laid out, its content box less than nothing",
+             Get_Geometry (Lbl).Width = 10.0);
+   end;
+
+   New_Line;
+
    ----------------------------------------------------------------------
    --  A grid measures a wrapping cell at the width that cell will
    --  actually be rendered at -- its own declared width when it has one,

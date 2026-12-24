@@ -9352,11 +9352,6 @@ package body Adi.Widget is
    is
       Num_Items : constant Natural := Natural (Items.Length);
    begin
-      pragma Assert (Container_Geom.Width >= 0.0,
-         "Container width must be non-negative");
-      pragma Assert (Container_Geom.Height >= 0.0,
-         "Container height must be non-negative");
-
       if Num_Items = 0 then
          return;
       end if;
@@ -9441,16 +9436,6 @@ package body Adi.Widget is
                "Item width must be non-negative");
             pragma Assert (Item.Geometry.Height >= 0.0,
                "Item height must be non-negative");
-            pragma Assert (Item.Geometry.X >= Container_Geom.X,
-               "Item X must be >= container X");
-            pragma Assert (Item.Geometry.Y >= Container_Geom.Y,
-               "Item Y must be >= container Y");
-            pragma Assert (Item.Geometry.X + Item.Geometry.Width <=
-                          Container_Geom.X + Container_Geom.Width + 1.0,
-               "Item must fit within container width (with 1px tolerance)");
-            pragma Assert (Item.Geometry.Y + Item.Geometry.Height <=
-                          Container_Geom.Y + Container_Geom.Height + 1.0,
-               "Item must fit within container height (with 1px tolerance)");
 
             Index := Index + 1;
          end loop;

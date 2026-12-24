@@ -124,7 +124,7 @@ private package Adi.Value_Arenas is
    --  The id naming entry Index of A: Index itself for Global_Values.
    function Id (A : Value_Arena; Index : Natural) return Natural is
      (if A in Arena_Number then Local_Id (A, Index) else Index)
-   with Pre => Index < Arena_Unit;
+   with Pre => Index < (if A in Arena_Number then Arena_Unit else Local_Bit);
 
    --  A calc() expression in an arena's table is named by a length whose
    --  amount is the negative Float whose bits are those of -1.0 plus the

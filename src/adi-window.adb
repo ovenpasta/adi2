@@ -1203,8 +1203,8 @@ package body Adi.Window is
             Ren_Ptr);
       end if;
       Free (C_Title_Str);
-      --  Not SDL_Assert: assertions are off in release builds, and
-      --  carrying on would register a Window holding null SDL pointers.
+      --  Not SDL_Assert: it never raises, and carrying on would
+      --  register a Window holding null SDL pointers.
       if not Boolean (Success) or else Win_Ptr = null or else Ren_Ptr = null
       then
          raise Adi.SDL.SDL_Error with
@@ -3852,11 +3852,16 @@ function Get_Size (W : in out Window) return Size_2D is
 
     function Actual_Size(W: in out Window) return Size_2D is
        W_Width, W_Height : aliased int;
+       Ok                : Adi.SDL.C_bool;
     begin
        --  Pixel size, not point size: the layout system, mouse coords (via
        --  SDL_ConvertEventToRenderCoordinates) and the renderer all operate
        --  in physical pixels.
-       SDL_Assert (SDL_GetWindowSizeInPixels (W.Internal.win, W_Width'Access, W_Height'Access), "SDL_GetWindowSizeInPixels");
+       Ok := SDL_GetWindowSizeInPixels (W.Internal.win, W_Width'Access, W_Height'Access);
+       SDL_Assert (Ok, "SDL_GetWindowSizeInPixels");
+       if not Boolean (Ok) then
+          return W.Size;
+       end if;
        return (Width => Pixel_Type (W_Width), Height => Pixel_Type (W_Height));
     end Actual_Size;
 

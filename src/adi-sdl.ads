@@ -137,6 +137,9 @@ package Adi.SDL is
     --  SDL Helper Utilities
     ---------------------------------------------------------------------------
 
+    --  Logs a failed call, Result False, with SDL's error text, in a
+    --  development build; does nothing in the others. It never raises: a
+    --  caller that cannot go on after the failure tests Result itself.
     procedure SDL_Assert (Result : C_bool; Func_Name : String);
 
 end Adi.SDL;

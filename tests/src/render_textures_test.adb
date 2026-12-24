@@ -1,6 +1,8 @@
 pragma Ada_2022;
 
 with Ada.Environment_Variables;
+with Ada.Strings.Fixed;
+with Ada.Text_IO;
 with Adi.SDL;             use Adi.SDL;
 with Adi.SDL.Render;      use Adi.SDL.Render;
 with Adi.SDL.Surface;     use Adi.SDL.Surface;
@@ -663,6 +665,28 @@ procedure Render_Textures_Test is
       Adi.Render.Destroy (Ctx);
    end Test_Budget_Retains_Idle_Shadows;
 
+   ---------------------------------------------------------------------------
+
+   procedure Test_Failed_Call_Is_Logged is
+      Log  : Ada.Text_IO.File_Type;
+      Line : String (1 .. 200);
+      Last : Natural;
+   begin
+      Section ("a failed SDL call is logged, not raised");
+
+      Ada.Text_IO.Create (Log);
+      Ada.Text_IO.Set_Output (Log);
+      SDL_Assert (SDL_RenderClear (null), "SDL_RenderClear");
+      Ada.Text_IO.Set_Output (Ada.Text_IO.Standard_Output);
+      Ada.Text_IO.Reset (Log, Ada.Text_IO.In_File);
+      Ada.Text_IO.Get_Line (Log, Line, Last);
+      Ada.Text_IO.Close (Log);
+
+      Assert (Ada.Strings.Fixed.Index
+                (Line (1 .. Last), "SDL_RenderClear failed: Parameter") > 0,
+              "the call and SDL's error should be logged: " & Line (1 .. Last));
+   end Test_Failed_Call_Is_Logged;
+
 begin
    Ada.Environment_Variables.Set ("SDL_VIDEODRIVER", "dummy");
 
@@ -694,6 +718,7 @@ begin
    Test_Large_Radius_Is_Scaled;
    Test_Distinct_Shapes_Are_Distinct_Entries;
    Test_Budget_Retains_Idle_Shadows;
+   Test_Failed_Call_Is_Logged;
 
    SDL_DestroyRenderer (Renderer);
    SDL_DestroySurface (Canvas);

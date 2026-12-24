@@ -28,7 +28,9 @@ package body Adi.Screenshot is
       begin
          Interfaces.C.Strings.Free (C_Path);
          SDL_DestroySurface (Surf);
-         SDL_Assert (Ok, "IMG_SavePNG");
+         if not Boolean (Ok) then
+            raise Program_Error with "IMG_SavePNG failed";
+         end if;
       end;
    end Capture;
 

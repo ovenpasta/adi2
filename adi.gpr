@@ -68,7 +68,7 @@ project Adi is
       when "validation" =>
          Profile_Ada_Compiler_Switches := ("-O2", "-g", "-gnata");
       when "development" =>
-         Profile_Ada_Compiler_Switches := ("-Og", "-g", "-gnatwa", "-gnatw.X", "-gnatVa", "-gnatW8");
+         Profile_Ada_Compiler_Switches := ("-Og", "-g", "-gnata", "-gnatwa", "-gnatw.X", "-gnatVa", "-gnatW8");
    end case;
    --  -fstack-check probes each frame, so overflowing any stack, a task's
    --  included, raises Storage_Error instead of writing past the guard

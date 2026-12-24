@@ -255,6 +255,10 @@ Set `ADI_BUILD_PROFILE` to select another profile:
 ADI_BUILD_PROFILE=release tools/build_examples.sh font_example
 ```
 
+`development` and `validation` check the library's contracts (`-gnata`);
+`release` does not. A parameter's predicate is checked where the call is
+compiled: by an application built with assertions, whatever the profile.
+
 The test suite only builds in `development`. `tests/src/adi-mcp-testing.adb` is
 a child of `Adi.MCP` and reads `Write_Texture_Cache` from its private part,
 which exists in `src/mcp/` but not in the `src/mcp_stub/` that the other
@@ -282,5 +286,6 @@ See also: [docs/gprbuild_without_alire.md](gprbuild_without_alire.md)
 ## Runtime Logging
 - Library/runtime logging goes through `Adi.Log`.
 - Logging is a **no-op** in `release` and `validation` build profiles — no `debug.log` is created and nothing is written to stdout.
+- A failed SDL call passed to `Adi.SDL.SDL_Assert` is logged with SDL's error text and never raises.
 - In the `development` profile, on Windows (`-XADI_PLATFORM=windows`), logs are written to `debug.log` to avoid crashes from missing console output handles in GUI apps.
 - In the `development` profile, on Linux (`-XADI_PLATFORM=linux`) and macOS (`-XADI_PLATFORM=darwin`), logs go to standard output.

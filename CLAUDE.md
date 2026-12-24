@@ -185,6 +185,28 @@ Incremental build for examples: `tools/generate_example_bundles.sh`. Full refere
 - `others` not allowed in delta aggregates: use `[for I in T => I = X]` pattern.
 - `height: 100%` becomes a **window** minimum, and inside `overflow-y: auto` it defeats scrolling. Use `align-items: stretch` and `flex-grow` instead. See `docs/layout_minimums.md`.
 
+## Keep It Small
+
+- **One home per concern.** Search before writing a helper; extend the
+  shared one. UTF-8 handling lives in `Adi.UTF8`; text handed to C goes
+  through `Adi.C_Text`. Never open-code either.
+- **No new package, limit, public API, test kind or doc section** without
+  asking first. A fix that seems to need one is usually aimed at the
+  wrong place.
+- **No bound per attack.** A document pass has one work budget
+  (`docs/limits.md`); hostile input ends there. When ordinary pages are
+  slow, fix the algorithm. A new cap is the last resort and needs
+  approval.
+- **Do not guard or test input nobody produces** (strings indexed near
+  `Positive'Last`, sizes no page reaches). Do handle a `String` whose
+  `'First` is not 1: a lowered or trimmed copy has its own indices.
+- **Tests in proportion to the change.** A test pins the behaviour the
+  change touches, not every neighbouring entry point.
+- **Describe a limit once**, in `docs/limits.md`; spec comments say what
+  it bounds and what happens past it, in a line or two.
+- **Report line counts** (added/removed in `src`, `tests`, `docs`) with
+  every change; a cleanup is net negative.
+
 ## CSS Quick Reference
 
 - Selectors: `.class`, `#id`, `tag`; part selectors `::main`, `::label`, `::icon`, `::cursor`, `::selected`, `::indicator`, `::scroll`, `::knob`, `::items`

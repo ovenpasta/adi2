@@ -670,7 +670,8 @@ class TestCodepointAttribute(unittest.TestCase):
     def test_two_characters_fail(self):
         with self.assertRaises(ValueError) as ctx:
             self.generate('password-character="ab"')
-        self.assertIn("password-character", str(ctx.exception))
+        self.assertEqual("password-character 'ab' must be one code point, or empty",
+                         str(ctx.exception))
 
 
 class TestImageAttribute(unittest.TestCase):

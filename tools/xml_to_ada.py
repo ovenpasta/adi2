@@ -304,7 +304,7 @@ def _codepoint_expr(name: str, value: str, package: str) -> str:
     if value == "":
         return f"{package}.No_Echo"
     if len(value) != 1:
-        raise ValueError(f"{name} {value!r} must be one character, or empty")
+        raise ValueError(f"{name} {value!r} must be one code point, or empty")
     return f"Wide_Wide_Character'Val (16#{ord(value):X}#)"
 
 

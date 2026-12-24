@@ -14,6 +14,7 @@ with Adi.SDL.Events;          use Adi.SDL.Events;
 with Adi.SDL.TTF;             use Adi.SDL.TTF;
 with Adi.Text_Layout;         use Adi.Text_Layout;
 with Adi.Text_Buffer;         use Adi.Text_Buffer;
+with Adi.UTF8;                use Adi.UTF8;
 with Adi.Widget.Text_Context_Menu;
 
 package body Adi.Widget.Text_Editor is
@@ -100,54 +101,6 @@ package body Adi.Widget.Text_Editor is
               (Float'Floor
                  (Float'Max (0.0, Float (Viewport_H / Line_Skip))))));
    end Lines_Per_Page_From_Viewport;
-
-   function Is_UTF8_Continuation_Byte (C : Character) return Boolean is
-      V : constant Natural := Character'Pos (C);
-   begin
-      return V in 16#80# .. 16#BF#;
-   end Is_UTF8_Continuation_Byte;
-
-   function Normalize_Column (Line : String; Col : Natural) return Natural is
-      C : Natural := Natural'Min (Col, Line'Length);
-   begin
-      while C > 0
-        and then Integer (C) < Line'Length
-        and then Is_UTF8_Continuation_Byte (Line (Integer (C + 1)))
-      loop
-         C := C - 1;
-      end loop;
-      return C;
-   end Normalize_Column;
-
-   function Prev_Column (Line : String; Col : Natural) return Natural is
-      C : Natural := Normalize_Column (Line, Col);
-   begin
-      if C = 0 then
-         return 0;
-      end if;
-      C := C - 1;
-      while C > 0
-        and then Is_UTF8_Continuation_Byte (Line (Integer (C + 1)))
-      loop
-         C := C - 1;
-      end loop;
-      return C;
-   end Prev_Column;
-
-   function Next_Column (Line : String; Col : Natural) return Natural is
-      C : Natural := Normalize_Column (Line, Col);
-   begin
-      if C >= Line'Length then
-         return Line'Length;
-      end if;
-      C := C + 1;
-      while C < Line'Length
-        and then Is_UTF8_Continuation_Byte (Line (Integer (C + 1)))
-      loop
-         C := C + 1;
-      end loop;
-      return C;
-   end Next_Column;
 
    function Is_Word_Char_At (Line : String; Col : Natural) return Boolean is
       B : Natural;

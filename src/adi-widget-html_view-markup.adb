@@ -11,6 +11,7 @@ with Ada.Strings.Fixed;
 with Ada.Strings.Hash;
 with Ada.Strings.UTF_Encoding.Wide_Wide_Strings;
 with Adi.C_Text;
+with Adi.UTF8;
 
 package body Adi.Widget.Html_View.Markup is
 
@@ -1298,7 +1299,7 @@ package body Adi.Widget.Html_View.Markup is
                elsif B in 16#F0# .. 16#F7# then
                   Put ('0');
                   Put ('0');
-               elsif B not in 16#80# .. 16#BF# then
+               elsif not UTF8.Is_Continuation (T (K)) then
                   Put ('0');
                end if;
             end;

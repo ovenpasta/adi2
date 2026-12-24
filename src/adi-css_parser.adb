@@ -39,6 +39,7 @@ with Adi.Grid_Areas;
 with Adi.Build_Profile;
 with Adi.Value_Arenas;
 with Adi.Grid_Lines;
+with Adi.UTF8;
 
 package body Adi.CSS_Parser is
 
@@ -1491,28 +1492,6 @@ package body Adi.CSS_Parser is
       I    : Natural := V'First;
       Any  : Boolean := False;
 
-      procedure Put_Code_Point (Code : Natural) is
-         C : constant Natural :=
-           (if Code = 0 or else Code > 16#10FFFF# or else Code in 16#D800# .. 16#DFFF#
-            then 16#FFFD# else Code);
-      begin
-         if C < 16#80# then
-            Append (Text, Character'Val (C));
-         elsif C < 16#800# then
-            Append (Text, Character'Val (16#C0# + C / 64));
-            Append (Text, Character'Val (16#80# + C mod 64));
-         elsif C < 16#10000# then
-            Append (Text, Character'Val (16#E0# + C / 4096));
-            Append (Text, Character'Val (16#80# + (C / 64) mod 64));
-            Append (Text, Character'Val (16#80# + C mod 64));
-         else
-            Append (Text, Character'Val (16#F0# + C / 262144));
-            Append (Text, Character'Val (16#80# + (C / 4096) mod 64));
-            Append (Text, Character'Val (16#80# + (C / 64) mod 64));
-            Append (Text, Character'Val (16#80# + C mod 64));
-         end if;
-      end Put_Code_Point;
-
       function Hex (C : Character) return Integer is
         (case C is
             when '0' .. '9' => Character'Pos (C) - Character'Pos ('0'),
@@ -1560,7 +1539,8 @@ package body Adi.CSS_Parser is
                            Count := Count + 1;
                            I := I + 1;
                         end loop;
-                        Put_Code_Point (Code);
+                        Append (Text, UTF8.Encode
+                          (if Code in 1 .. 16#D7FF# | 16#E000# .. 16#10FFFF# then Code else 16#FFFD#));
                         --  One white space ends the escape, a CR LF
                         --  pair being one.
                         if I < V'Last and then V (I) = ASCII.CR and then V (I + 1) = ASCII.LF then

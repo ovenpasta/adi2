@@ -7,6 +7,7 @@ with Adi.C_Text;
 with Adi.Layout_Util; use Adi.Layout_Util;
 with Adi.SDL;
 with Adi.SDL.TTF;      use Adi.SDL.TTF;
+with Adi.UTF8;         use Adi.UTF8;
 with Ada.Containers;   use type Ada.Containers.Count_Type;
 with Interfaces.C;     use Interfaces.C;
 with Interfaces.C.Strings; use Interfaces.C.Strings;
@@ -16,39 +17,6 @@ package body Adi.Text_Layout is
    use Adi.Core;
    use Adi.CSS_Styles;
    use Adi.Text_Buffer;
-
-   function Is_UTF8_Continuation_Byte (C : Character) return Boolean is
-      V : constant Natural := Character'Pos (C);
-   begin
-      return V in 16#80# .. 16#BF#;
-   end Is_UTF8_Continuation_Byte;
-
-   function Normalize_Column (Line : String; Col : Natural) return Natural is
-      C : Natural := Natural'Min (Col, Line'Length);
-   begin
-      while C > 0
-        and then Integer (C) < Line'Length
-        and then Is_UTF8_Continuation_Byte (Line (Integer (C + 1)))
-      loop
-         C := C - 1;
-      end loop;
-      return C;
-   end Normalize_Column;
-
-   function Next_Column (Line : String; Col : Natural) return Natural is
-      C : Natural := Normalize_Column (Line, Col);
-   begin
-      if C >= Line'Length then
-         return Line'Length;
-      end if;
-      C := C + 1;
-      while C < Line'Length
-        and then Is_UTF8_Continuation_Byte (Line (Integer (C + 1)))
-      loop
-         C := C + 1;
-      end loop;
-      return C;
-   end Next_Column;
 
    function Make_Font_Attrs
      (Label_Style : Resolved_Style) return Adi.Font.Font_Attributes

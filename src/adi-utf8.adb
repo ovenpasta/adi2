@@ -1,0 +1,94 @@
+--  Copyright (C) 2026 Aldo Nicolas Bruno
+--  SPDX-License-Identifier: Apache-2.0
+
+pragma Ada_2022;
+
+package body Adi.UTF8 is
+
+   function Code_Of (Text : String; I, Length : Positive) return Natural is
+      B    : constant Natural := Character'Pos (Text (I));
+      Code : Natural :=
+        (case Length is
+            when 1      => B,
+            when 2      => B mod 16#20#,
+            when 3      => B mod 16#10#,
+            when others => B mod 16#08#);
+   begin
+      for K in I + 1 .. I + Length - 1 loop
+         Code := Code * 64 + Character'Pos (Text (K)) mod 64;
+      end loop;
+      return Code;
+   end Code_Of;
+
+   procedure Decode
+     (Text : String; I : Positive; Code : out Natural; Size : out Positive)
+   is
+      B    : constant Natural := Character'Pos (Text (I));
+      Len  : Positive;
+      Next : Natural;
+   begin
+      Code := (if B < 16#80# then B else 0);
+      Size := 1;
+      if B not in 16#C2# .. 16#F4# then
+         return;
+      end if;
+      Len := Sequence_Length (Text (I));
+      if I > Text'Last - (Len - 1) then
+         return;
+      end if;
+      Next := Character'Pos (Text (I + 1));
+      if (B = 16#E0# and then Next < 16#A0#)
+        or else (B = 16#ED# and then Next >= 16#A0#)
+        or else (B = 16#F0# and then Next < 16#90#)
+        or else (B = 16#F4# and then Next >= 16#90#)
+        or else (for some K in I + 1 .. I + Len - 1 => not Is_Continuation (Text (K)))
+      then
+         return;
+      end if;
+      Code := Code_Of (Text, I, Len);
+      Size := Len;
+   end Decode;
+
+   function Encode (Code : Natural) return String is
+      function B (V : Natural) return Character is (Character'Val (V));
+      --  The continuation byte whose lowest bit is worth Unit.
+      function C (Unit : Positive) return Character is
+        (B (16#80# + (Code / Unit) mod 64));
+   begin
+      return (if Code < 16#80# then [B (Code)]
+              elsif Code < 16#800# then [B (16#C0# + Code / 64), C (1)]
+              elsif Code < 16#1_0000# then [B (16#E0# + Code / 4096), C (64), C (1)]
+              else [B (16#F0# + Code / 262144), C (4096), C (64), C (1)]);
+   end Encode;
+
+   function Character_Start (Text : String; I : Integer) return Integer is
+   begin
+      return Start : Integer := I do
+         while Start > Text'First and then Is_Continuation (Text (Start)) loop
+            Start := Start - 1;
+         end loop;
+      end return;
+   end Character_Start;
+
+   function Normalize_Column (Text : String; Col : Natural) return Natural is
+     (if Col >= Text'Length then Text'Length
+      else Character_Start (Text, Text'First + Col) - Text'First);
+
+   function Prev_Column (Text : String; Col : Natural) return Natural is
+      C : constant Natural := Normalize_Column (Text, Col);
+   begin
+      return (if C = 0 then 0 else Normalize_Column (Text, C - 1));
+   end Prev_Column;
+
+   function Next_Column (Text : String; Col : Natural) return Natural is
+      C : Natural := Normalize_Column (Text, Col);
+   begin
+      loop
+         exit when C >= Text'Length;
+         C := C + 1;
+         exit when C = Text'Length or else not Is_Continuation (Text (Text'First + C));
+      end loop;
+      return C;
+   end Next_Column;
+
+end Adi.UTF8;

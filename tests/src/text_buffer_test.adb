@@ -1,6 +1,7 @@
 pragma Ada_2022;
 
 with Ada.Text_IO; use Ada.Text_IO;
+with Adi.C_Text_Testing;
 with Test_Support; use Test_Support;
 with Adi.Text_Buffer; use Adi.Text_Buffer;
 
@@ -219,6 +220,7 @@ begin
    Start_Suite ("Text buffer undo/redo test");
    Put_Line ("");
 
+   Assert (Adi.C_Text_Testing.UTF8_Failure = "", "UTF-8: " & Adi.C_Text_Testing.UTF8_Failure);
    Test_Basic_Undo_Redo;
    Test_Redo_Invalidated_By_New_Edit;
    Test_Selection_Replace_Undo_Redo;

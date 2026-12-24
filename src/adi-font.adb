@@ -23,6 +23,7 @@ with Adi.Log;
 with Adi.SDL;
 with Adi.SDL.TTF.TextEngine;
 with Adi.SDL.IO;            use Adi.SDL.IO;
+with Adi.UTF8;
 with Interfaces.C;          use Interfaces.C;
 with Interfaces.C.Strings;  use Interfaces.C.Strings;
 
@@ -2344,24 +2345,11 @@ package body Adi.Font is
    begin
       while I <= Content'Last loop
          declare
-            B    : constant Natural := Character'Pos (Content (I));
-            Len  : constant Natural :=
-              (if B < 16#80# then 1
-               elsif B >= 16#F0# then 4
-               elsif B >= 16#E0# then 3
-               elsif B >= 16#C0# then 2
-               else 1);
-            Code : Natural :=
-              (case Len is
-                  when 4      => B mod 16#08#,
-                  when 3      => B mod 16#10#,
-                  when 2      => B mod 16#20#,
-                  when others => B);
+            Len  : constant Positive := UTF8.Sequence_Length (Content (I));
+            Code : Natural;
          begin
             if Len > 1 and then I + Len - 1 <= Content'Last then
-               for K in 1 .. Len - 1 loop
-                  Code := Code * 64 + Character'Pos (Content (I + K)) mod 64;
-               end loop;
+               Code := UTF8.Code_Of (Content, I, Len);
                --  Joiners, selectors and spaces draw nothing to fall back for.
                if Code > 16#A0#
                  and then Code not in 16#200B# .. 16#200F# | 16#FE00# .. 16#FE0F#

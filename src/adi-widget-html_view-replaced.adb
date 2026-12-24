@@ -3,6 +3,7 @@
 
 pragma Ada_2022;
 
+with Adi.UTF8;
 with Adi.Widget.Html_View.Images;       use Adi.Widget.Html_View.Images;
 with Adi.Widget.Html_View.Layout_Boxes; use Adi.Widget.Html_View.Layout_Boxes;
 with Adi.Widget.Html_View.Metrics;      use Adi.Widget.Html_View.Metrics;
@@ -364,7 +365,7 @@ package body Adi.Widget.Html_View.Replaced is
       Last : Natural := Natural'Min (Length (Alt), Max_Alt_Text_Bytes);
    begin
       while Last > 0 and then Last < Length (Alt)
-        and then Character'Pos (Element (Alt, Last + 1)) in 16#80# .. 16#BF#
+        and then UTF8.Is_Continuation (Element (Alt, Last + 1))
       loop
          Last := Last - 1;
       end loop;

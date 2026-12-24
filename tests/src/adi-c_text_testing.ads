@@ -21,4 +21,7 @@ package Adi.C_Text_Testing is
    --  Adi.C_Text.Heap_Copies.
    function Heap_Copies return Natural;
 
+   --  The first check of the private Adi.UTF8 that fails, "" for none.
+   function UTF8_Failure return String;
+
 end Adi.C_Text_Testing;

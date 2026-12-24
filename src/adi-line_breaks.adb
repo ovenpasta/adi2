@@ -3,28 +3,17 @@
 
 pragma Ada_2022;
 
+with Adi.UTF8;
+
 package body Adi.Line_Breaks is
 
    --  The code point at I and the index of its last byte; a malformed
    --  byte is a character of its own.
    procedure Decode (Text : String; I : Positive; Code : out Natural; Last : out Positive) is
-      B   : constant Natural := Character'Pos (Text (I));
-      Len : constant Positive :=
-        (if B >= 16#F0# then 4 elsif B >= 16#E0# then 3 elsif B >= 16#C0# then 2 else 1);
+      Len : constant Positive := UTF8.Sequence_Length (Text (I));
    begin
-      if Len = 1 or else I + Len - 1 > Text'Last then
-         Code := B;
-         Last := I;
-         return;
-      end if;
-      Code := (case Len is
-                  when 2      => B mod 16#20#,
-                  when 3      => B mod 16#10#,
-                  when others => B mod 16#08#);
-      for K in 1 .. Len - 1 loop
-         Code := Code * 64 + Character'Pos (Text (I + K)) mod 64;
-      end loop;
-      Last := I + Len - 1;
+      Last := (if I + Len - 1 > Text'Last then I else I + Len - 1);
+      Code := (if Last = I then Character'Pos (Text (I)) else UTF8.Code_Of (Text, I, Len));
    end Decode;
 
    --  Ideographs, kana, hangul, CJK symbols and fullwidth forms.
@@ -102,9 +91,7 @@ package body Adi.Line_Breaks is
          return False;
       end if;
       if Before then
-         while I > Text'First and then Character'Pos (Text (I)) in 16#80# .. 16#BF# loop
-            I := I - 1;
-         end loop;
+         I := UTF8.Character_Start (Text, I);
       end if;
       Decode (Text, I, Code, Last);
       return Code in 16#034F# | 16#035C# .. 16#0362# | 16#0F08# | 16#0F0C# | 16#0F12#

@@ -5,6 +5,7 @@ pragma Ada_2022;
 
 with Adi.Bidi.Algorithm;
 with Adi.Bidi_Data; use type Adi.Bidi_Data.Bidi_Class;
+with Adi.UTF8;
 
 package body Adi.Bidi is
 
@@ -23,57 +24,7 @@ package body Adi.Bidi is
 
    procedure Decode
      (Text : String; I : Positive; Code : out Natural; Size : out Positive)
-   is
-      B : constant Natural := Character'Pos (Text (I));
-      Need : Natural;
-   begin
-      Code := 0;
-      Size := 1;
-      if B < 16#80# then
-         Code := B;
-         return;
-      elsif B in 16#C2# .. 16#DF# then
-         Need := 1;
-         Code := B mod 32;
-      elsif B in 16#E0# .. 16#EF# then
-         Need := 2;
-         Code := B mod 16;
-      elsif B in 16#F0# .. 16#F4# then
-         Need := 3;
-         Code := B mod 8;
-      else
-         return;
-      end if;
-      if I > Text'Last - Need then
-         Code := 0;
-         return;
-      end if;
-      --  Overlong forms, surrogates and past U+10FFFF are no character.
-      declare
-         C1 : constant Natural := Character'Pos (Text (I + 1));
-      begin
-         if (B = 16#E0# and then C1 < 16#A0#)
-           or else (B = 16#ED# and then C1 >= 16#A0#)
-           or else (B = 16#F0# and then C1 < 16#90#)
-           or else (B = 16#F4# and then C1 >= 16#90#)
-         then
-            Code := 0;
-            return;
-         end if;
-      end;
-      for K in 1 .. Need loop
-         declare
-            C : constant Natural := Character'Pos (Text (I + K));
-         begin
-            if C not in 16#80# .. 16#BF# then
-               Code := 0;
-               return;
-            end if;
-            Code := Code * 64 + C mod 64;
-         end;
-      end loop;
-      Size := Need + 1;
-   end Decode;
+      renames Adi.UTF8.Decode;
 
    function First_Strong (Text : String) return Strong_Direction is
       I    : Natural := Text'First;

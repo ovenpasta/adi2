@@ -5,61 +5,12 @@ pragma Ada_2022;
 
 with Ada.Characters.Latin_1;
 with Adi.SDL;
+with Adi.UTF8; use Adi.UTF8;
 with Interfaces.C.Strings; use Interfaces.C.Strings;
 
 package body Adi.Text_Buffer is
 
    Max_History_Depth : constant Natural := 200;
-
-   function Is_UTF8_Continuation_Byte (C : Character) return Boolean is
-      V : constant Natural := Character'Pos (C);
-   begin
-      return V in 16#80# .. 16#BF#;
-   end Is_UTF8_Continuation_Byte;
-
-   function Normalize_UTF8_Column (S : String; Col : Natural) return Natural is
-      C : Natural := Natural'Min (Col, S'Length);
-   begin
-      while C > 0
-        and then Integer (C) < S'Length
-        and then Is_UTF8_Continuation_Byte (S (Integer (C + 1)))
-      loop
-         C := C - 1;
-      end loop;
-      return C;
-   end Normalize_UTF8_Column;
-
-   function Prev_UTF8_Column (S : String; Col : Natural) return Natural is
-      C : Natural := Normalize_UTF8_Column (S, Col);
-   begin
-      if C = 0 then
-         return 0;
-      end if;
-
-      C := C - 1;
-      while C > 0
-        and then Is_UTF8_Continuation_Byte (S (Integer (C + 1)))
-      loop
-         C := C - 1;
-      end loop;
-      return C;
-   end Prev_UTF8_Column;
-
-   function Next_UTF8_Column (S : String; Col : Natural) return Natural is
-      C : Natural := Normalize_UTF8_Column (S, Col);
-   begin
-      if C >= S'Length then
-         return S'Length;
-      end if;
-
-      C := C + 1;
-      while C < S'Length
-        and then Is_UTF8_Continuation_Byte (S (Integer (C + 1)))
-      loop
-         C := C + 1;
-      end loop;
-      return C;
-   end Next_UTF8_Column;
 
    function Clamp_Column (S : String; Col : Natural) return Natural is
    begin
@@ -92,7 +43,7 @@ package body Adi.Text_Buffer is
       declare
          Line_S : constant String := To_String (B.Lines.Element (Result.Line));
       begin
-         Result.Column := Normalize_UTF8_Column
+         Result.Column := Normalize_Column
            (Line_S, Clamp_Column (Line_S, Result.Column));
       end;
       return Result;
@@ -523,7 +474,7 @@ package body Adi.Text_Buffer is
          B.Content_Version := Next_Version (B.Content_Version);
          declare
             Line_Text : constant String := To_String (B.Lines.Element (Cur.Line));
-            Prev_Col  : constant Natural := Prev_UTF8_Column (Line_Text, Cur.Column);
+            Prev_Col  : constant Natural := Prev_Column (Line_Text, Cur.Column);
             Left_Part  : constant String :=
               (if Prev_Col = 0 then "" else Line_Text (1 .. Integer (Prev_Col)));
             Right_Part : constant String :=
@@ -568,7 +519,7 @@ package body Adi.Text_Buffer is
          Record_Edit (B);
          B.Content_Version := Next_Version (B.Content_Version);
          declare
-            Next_Col : constant Natural := Next_UTF8_Column (Line_Text, Cur.Column);
+            Next_Col : constant Natural := Next_Column (Line_Text, Cur.Column);
             Left_Part  : constant String :=
               (if Cur.Column = 0 then "" else Line_Text (1 .. Integer (Cur.Column)));
             Right_Part : constant String :=
@@ -719,7 +670,7 @@ package body Adi.Text_Buffer is
          declare
             Line_Text : constant String := To_String (B.Lines.Element (B.Caret.Line));
          begin
-            B.Caret.Column := Prev_UTF8_Column (Line_Text, B.Caret.Column);
+            B.Caret.Column := Prev_Column (Line_Text, B.Caret.Column);
          end;
       elsif B.Caret.Line > 1 then
          B.Caret.Line := B.Caret.Line - 1;
@@ -744,7 +695,7 @@ package body Adi.Text_Buffer is
          Line_Text : constant String := To_String (B.Lines.Element (B.Caret.Line));
       begin
          if B.Caret.Column < Line_Text'Length then
-            B.Caret.Column := Next_UTF8_Column (Line_Text, B.Caret.Column);
+            B.Caret.Column := Next_Column (Line_Text, B.Caret.Column);
          elsif B.Caret.Line < B.Lines.Last_Index then
             B.Caret.Line := B.Caret.Line + 1;
             B.Caret.Column := 0;

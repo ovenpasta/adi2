@@ -7,6 +7,7 @@ with Ada.Characters.Handling;
 with Ada.Containers.Hashed_Sets;
 with Ada.Strings.Fixed;
 with Ada.Unchecked_Deallocation;
+with Adi.UTF8;
 
 package body Adi.HTML_Selectors is
 
@@ -47,24 +48,6 @@ package body Adi.HTML_Selectors is
       function Is_Hex (C : Character) return Boolean is
         (C in '0' .. '9' | 'a' .. 'f' | 'A' .. 'F');
 
-      --  A code point as UTF-8.
-      function UTF8 (Code : Natural) return String is
-         function B (V : Natural) return Character is (Character'Val (V));
-      begin
-         if Code < 16#80# then
-            return [B (Code)];
-         elsif Code < 16#800# then
-            return [B (16#C0# + Code / 64), B (16#80# + Code mod 64)];
-         elsif Code < 16#10000# then
-            return [B (16#E0# + Code / 4096), B (16#80# + (Code / 64) mod 64),
-                    B (16#80# + Code mod 64)];
-         elsif Code <= 16#10FFFF# then
-            return [B (16#F0# + Code / 262144), B (16#80# + (Code / 4096) mod 64),
-                    B (16#80# + (Code / 64) mod 64), B (16#80# + Code mod 64)];
-         end if;
-         return UTF8 (16#FFFD#);
-      end UTF8;
-
       --  The escape whose backslash is just before I, decoded into Into:
       --  \: a colon, \31 a 1.
       procedure Read_Escape (Into : in out Unbounded_String) is
@@ -82,7 +65,7 @@ package body Adi.HTML_Selectors is
                if not At_End and then Is_Space (Text (I)) then
                   I := I + 1;
                end if;
-               Append (Into, UTF8 (if Code = 0 then 16#FFFD# else Code));
+               Append (Into, UTF8.Encode (if Code in 1 .. 16#10FFFF# then Code else 16#FFFD#));
             end;
          else
             Append (Into, Text (I));

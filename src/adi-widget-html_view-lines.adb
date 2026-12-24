@@ -8,6 +8,7 @@ with Ada.Unchecked_Deallocation;
 with Adi.Bidi;
 with Adi.Bidi.Algorithm;
 with Adi.Line_Breaks;
+with Adi.UTF8;
 with Adi.Widget.Html_View.Cascade;     use Adi.Widget.Html_View.Cascade;
 with Adi.Widget.Html_View.Images;      use Adi.Widget.Html_View.Images;
 with Adi.Widget.Html_View.Layout_Boxes;   use Adi.Widget.Html_View.Layout_Boxes;
@@ -2761,20 +2762,9 @@ package body Adi.Widget.Html_View.Lines is
       Last_Length : Natural := 0;
       Top   : Glue_Frame_Access;
 
-      --  The length of the UTF-8 character that starts with B.
-      function Char_Length (B : Character) return Positive is
-        (case Character'Pos (B) is
-            when 16#F0# .. 16#FF# => 4,
-            when 16#E0# .. 16#EF# => 3,
-            when 16#C0# .. 16#DF# => 2,
-            when others           => 1);
-
       procedure Keep_Last (Text : String) is
-         I : Integer := Text'Last;
+         I : constant Integer := UTF8.Character_Start (Text, Text'Last);
       begin
-         while I > Text'First and then Character'Pos (Text (I)) in 16#80# .. 16#BF# loop
-            I := I - 1;
-         end loop;
          Last_Length := Natural'Min (4, Text'Last - I + 1);
          Last (1 .. Last_Length) := Text (I .. I + Last_Length - 1);
       end Keep_Last;
@@ -2788,7 +2778,7 @@ package body Adi.Widget.Html_View.Lines is
          end if;
          declare
             First : constant Positive :=
-              Natural'Min (Text'Length, Char_Length (Text (Text'First)));
+              Natural'Min (Text'Length, UTF8.Sequence_Length (Text (Text'First)));
             Pair  : String (1 .. 8) := [others => ' '];
          begin
             Pair (1 .. Last_Length) := Last (1 .. Last_Length);

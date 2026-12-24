@@ -10,6 +10,7 @@ with Adi.Image;
 with Adi.Layout_Util;       use Adi.Layout_Util;
 with Adi.Widget.Html_View.Cascade;     use Adi.Widget.Html_View.Cascade;
 with Adi.Widget.Html_View.Layout_Boxes;   use Adi.Widget.Html_View.Layout_Boxes;
+with Adi.Widget.Html_View.Markup;         use Adi.Widget.Html_View.Markup;
 with Adi.Widget.Html_View.Metrics;     use Adi.Widget.Html_View.Metrics;
 with Adi.Widget.Html_View.Parser;      use Adi.Widget.Html_View.Parser;
 with Adi.Widget.Html_View.Lines;          use Adi.Widget.Html_View.Lines;

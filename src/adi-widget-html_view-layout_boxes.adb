@@ -13,35 +13,6 @@ package body Adi.Widget.Html_View.Layout_Boxes is
 
    function Find_List_Context (C : Layout_Context; Node_Index : Natural) return Natural;
 
-   function Parse_Integer
-     (Text  : String;
-      Value : out Integer) return Boolean
-   is
-      I        : Natural := Text'First;
-      Negative : Boolean := False;
-      Mag      : Long_Long_Integer := 0;
-   begin
-      Value := 0;
-      while I <= Text'Last and then Is_Whitespace (Text (I)) loop
-         I := I + 1;
-      end loop;
-      if I <= Text'Last and then Text (I) in '+' | '-' then
-         Negative := Text (I) = '-';
-         I := I + 1;
-      end if;
-      if I > Text'Last or else Text (I) not in '0' .. '9' then
-         return False;
-      end if;
-      while I <= Text'Last and then Text (I) in '0' .. '9' loop
-         Mag := Long_Long_Integer'Min
-           (Long_Long_Integer (Integer'Last),
-            Mag * 10 + Long_Long_Integer (Character'Pos (Text (I)) - Character'Pos ('0')));
-         I := I + 1;
-      end loop;
-      Value := Integer (if Negative then -Mag else Mag);
-      return True;
-   end Parse_Integer;
-
    function Is_Block_Element
      (Tag         : String;
       Display_Set : Boolean;

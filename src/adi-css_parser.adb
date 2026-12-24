@@ -428,6 +428,10 @@ package body Adi.CSS_Parser is
    function Is_Whitespace (C : Character) return Boolean is
      (C = ' ' or else C = ASCII.HT or else C = ASCII.LF or else C = ASCII.CR);
 
+   --  CSS white space, a form feed among it.
+   function Is_CSS_Space (C : Character) return Boolean is
+     (C in ' ' | ASCII.HT | ASCII.LF | ASCII.CR | ASCII.FF);
+
    --  The ';' at or after From that ends a declaration or statement in
    --  Text: one outside strings, parentheses and brackets, as in
    --  content: ";" or url(data:...;base64,...); a string left open ends
@@ -1072,9 +1076,6 @@ package body Adi.CSS_Parser is
          return False;
       end Token_To_Spec;
 
-      function Is_Space (C : Character) return Boolean is
-        (C in ' ' | ASCII.HT | ASCII.LF | ASCII.CR | ASCII.FF);
-
       --  The names of one bracketed group, V (First .. Last) inside
       --  the brackets, as written, given to the line after the tracks
       --  so far.
@@ -1085,13 +1086,13 @@ package body Adi.CSS_Parser is
             return False;
          end if;
          while K <= Last loop
-            if Is_Space (V (K)) then
+            if Is_CSS_Space (V (K)) then
                K := K + 1;
             else
                declare
                   Start : constant Positive := K;
                begin
-                  while K <= Last and then not Is_Space (V (K)) loop
+                  while K <= Last and then not Is_CSS_Space (V (K)) loop
                      K := K + 1;
                   end loop;
                   declare
@@ -1175,7 +1176,7 @@ package body Adi.CSS_Parser is
       begin
          Sizes := 0;
          while I <= Last loop
-            if Is_Space (V (I)) then
+            if Is_CSS_Space (V (I)) then
                I := I + 1;
             elsif V (I) = '[' then
                Start := I + 1;
@@ -1201,7 +1202,7 @@ package body Adi.CSS_Parser is
                         I := I + 1;
                         exit;
                      end if;
-                  elsif Depth = 0 and then (Is_Space (V (I)) or else V (I) in '[' | ']')
+                  elsif Depth = 0 and then (Is_CSS_Space (V (I)) or else V (I) in '[' | ']')
                   then
                      exit;
                   end if;
@@ -1359,11 +1360,6 @@ package body Adi.CSS_Parser is
    --  this same grammar, or a declaration one pipeline kept would be
    --  one the other dropped.
    function Is_Font_Family_List (Input : String) return Boolean is
-
-      --  CSS counts a form feed as white space, where the parser's own
-      --  Is_Whitespace stops at the four this file reads elsewhere.
-      function Is_CSS_Space (C : Character) return Boolean is
-        (C in ' ' | ASCII.HT | ASCII.LF | ASCII.CR | ASCII.FF);
 
       function Ident_Start (C : Character) return Boolean is
         (C in 'a' .. 'z' | 'A' .. 'Z' | '_'

@@ -132,6 +132,12 @@ private package Adi.Widget.Html_View.Markup is
    function Dimension_Attribute
      (S : String; Nonzero : Boolean := False) return Opt_Size.Optional;
 
+   --  An HTML integer: leading whitespace, an optional sign, then
+   --  digits; anything after them is ignored.
+   function Parse_Integer
+     (Text  : String;
+      Value : out Integer) return Boolean;
+
    --  HTML's rules for parsing non-negative integers: whitespace, an
    --  optional sign, digits; anything after is ignored. False for no
    --  digits or a value below zero.

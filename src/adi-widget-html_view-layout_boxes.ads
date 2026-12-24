@@ -11,12 +11,6 @@ with Adi.Widget.Html_View.Layout_Types; use Adi.Widget.Html_View.Layout_Types;
 --  font size settled, and list item numbers.
 private package Adi.Widget.Html_View.Layout_Boxes is
 
-   --  An HTML integer: leading whitespace, an optional sign, then
-   --  digits; anything after them is ignored.
-   function Parse_Integer
-     (Text  : String;
-      Value : out Integer) return Boolean;
-
    --  Display_Set: the element's rules name its display.
    function Is_Block_Element
      (Tag         : String;

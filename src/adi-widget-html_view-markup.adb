@@ -1198,33 +1198,41 @@ package body Adi.Widget.Html_View.Markup is
       return Set (Size (Px (Value)));
    end Dimension_Attribute;
 
-   function Integer_Attribute (S : String; Value : out Natural) return Boolean is
-      I        : Integer := S'First;
+   function Parse_Integer
+     (Text  : String;
+      Value : out Integer) return Boolean
+   is
+      I        : Natural := Text'First;
       Negative : Boolean := False;
-      V        : Float := 0.0;
+      Mag      : Long_Long_Integer := 0;
    begin
       Value := 0;
-      while I <= S'Last and then Is_Whitespace (S (I)) loop
+      while I <= Text'Last and then Is_Whitespace (Text (I)) loop
          I := I + 1;
       end loop;
-      if I <= S'Last and then S (I) in '+' | '-' then
-         Negative := S (I) = '-';
+      if I <= Text'Last and then Text (I) in '+' | '-' then
+         Negative := Text (I) = '-';
          I := I + 1;
       end if;
-      if I > S'Last or else S (I) not in '0' .. '9' then
+      if I > Text'Last or else Text (I) not in '0' .. '9' then
          return False;
       end if;
-      while I <= S'Last and then S (I) in '0' .. '9' loop
-         V := Float'Min
-           (Max_Attribute_Value,
-            V * 10.0 + Float (Character'Pos (S (I)) - Character'Pos ('0')));
+      while I <= Text'Last and then Text (I) in '0' .. '9' loop
+         Mag := Long_Long_Integer'Min
+           (Long_Long_Integer (Integer'Last),
+            Mag * 10 + Long_Long_Integer (Character'Pos (Text (I)) - Character'Pos ('0')));
          I := I + 1;
       end loop;
-      if Negative and then V > 0.0 then
-         return False;
-      end if;
-      Value := Natural (V);
+      Value := Integer (if Negative then -Mag else Mag);
       return True;
+   end Parse_Integer;
+
+   function Integer_Attribute (S : String; Value : out Natural) return Boolean is
+      V     : Integer;
+      Valid : constant Boolean := Parse_Integer (S, V) and then V >= 0;
+   begin
+      Value := (if Valid then Integer'Min (V, Integer (Max_Attribute_Value)) else 0);
+      return Valid;
    end Integer_Attribute;
 
    function Hex_Digit (C : Character) return Natural is

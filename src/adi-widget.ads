@@ -916,7 +916,8 @@ package Adi.Widget is
    procedure Perform_Item_Flex_Layout
       (Container_Geom  : Rectangle;
        Container_Style : Resolved_Style;
-       Items           : in out Layout_Item_List.Vector);
+       Items           : in out Layout_Item_List.Vector)
+     with Pre => Container_Geom.Width >= 0.0 and then Container_Geom.Height >= 0.0;
 
    --  Check if widget uses flex display
    function Is_Flex_Container(W : Widget'Class) return Boolean;

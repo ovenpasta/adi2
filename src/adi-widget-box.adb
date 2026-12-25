@@ -1418,8 +1418,11 @@ overriding procedure Layout (W : in out Box_Widget) is
                --  growing; clip sizes to its content as visible does.
                if not Is_Scroll_Container (Over_Y) then
                   declare
+                     --  Not Content's bottom edge, which stands past this
+                     --  one where the padding is larger than the box.
                      Content_Bottom : constant Pixel_Type :=
-                       Content.Y + Content.Height;
+                       W.Geometry.Y + W.Geometry.Height
+                         - Padding.Bottom - Border.Bottom;
                      Max_Bottom : Pixel_Type := Content.Y;
                   begin
                      for I in 1 .. N loop
@@ -1526,28 +1529,16 @@ overriding procedure Layout (W : in out Box_Widget) is
       else
          --  Simple block layout: stack children down the content area
          declare
-            Pad : constant Edge_Pixels := Get_Padding_Px(Style);
-            Border : constant Edge_Pixels := Get_Border_Width_Px(Style);
-
-            Content_X : constant Pixel_Type :=
-               W.Geometry.X + Pad.Left + Border.Left;
-            Content_Y : constant Pixel_Type :=
-               W.Geometry.Y + Pad.Top + Border.Top;
-            Content_W : constant Pixel_Type :=
-               W.Geometry.Width - Pad.Left - Pad.Right - Border.Left - Border.Right;
-            Content_H : constant Pixel_Type :=
-               W.Geometry.Height - Pad.Top - Pad.Bottom - Border.Top - Border.Bottom;
-            Block_Content : constant Rectangle :=
-              (Content_X, Content_Y, Content_W, Content_H);
+            Content : constant Rectangle := Content_Box (W.Geometry, Style);
 
             --  A line wider than the content box runs past its end edge:
             --  the right one left to right, the left one right to left.
             RTL    : constant Boolean := Style.Direction = Dir_RTL;
-            Line   : constant Pixel_Type := Block_Line_Width (W, Content_W);
+            Line   : constant Pixel_Type := Block_Line_Width (W, Content.Width);
             Line_X : constant Pixel_Type :=
-              (if RTL then Content_X + Content_W - Line else Content_X);
+              (if RTL then Content.X + Content.Width - Line else Content.X);
 
-            Current_Y : Pixel_Type := Content_Y;
+            Current_Y : Pixel_Type := Content.Y;
          begin
             for Child of W.Children loop
                if Child_Participates (Child) then
@@ -1561,7 +1552,7 @@ overriding procedure Layout (W : in out Box_Widget) is
                              Get_Margin_Px (Child_Style);
                            Child_W : constant Pixel_Type :=
                              Block_Child_Width
-                               (Child_Style, Content_W, Line, Margin);
+                               (Child_Style, Content.Width, Line, Margin);
                            Child_X : constant Pixel_Type :=
                              Line_X + Block_Child_Left_Margin
                                (Child_Style, Line, Child_W, Margin, RTL);
@@ -1584,9 +1575,7 @@ overriding procedure Layout (W : in out Box_Widget) is
                            Child_H : constant Pixel_Type :=
                              (if Child_Style.Height.Kind = Fixed
                                 and then Adi.CSS_Calc.Has_Percent (Child_Style.Height.Size)
-                              then Size_To_Px
-                                     (Child_Style.Height,
-                                      Pixel_Type'Max (0.0, Content_H))
+                              then Size_To_Px (Child_Style.Height, Content.Height)
                               else Measure_At_Width
                                      (Child.all, Child_W).Height);
                         begin
@@ -1601,7 +1590,7 @@ overriding procedure Layout (W : in out Box_Widget) is
 
                            Layout_Child (Child.all);
                            Apply_Relative_Offset
-                             (Child.all, Block_Content);
+                             (Child.all, Content);
                         end;
                      end if;
                   end;
@@ -1616,7 +1605,7 @@ overriding procedure Layout (W : in out Box_Widget) is
                   begin
                      if CS.Position = Absolute then
                         Position_Absolute_Child
-                          (Child.all, CS, Block_Content);
+                          (Child.all, CS, Content);
                      end if;
                   end;
                end if;

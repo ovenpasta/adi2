@@ -351,8 +351,8 @@ package body Adi.Layout_Util is
    begin
       return (X => R.X + Edges.Left,
               Y => R.Y + Edges.Top,
-              Width => R.Width - Edges.Left - Edges.Right,
-              Height => R.Height - Edges.Top - Edges.Bottom);
+              Width => Pixel_Type'Max (0.0, R.Width - Edges.Left - Edges.Right),
+              Height => Pixel_Type'Max (0.0, R.Height - Edges.Top - Edges.Bottom));
    end Shrink;
 
    function Expand (R : Rectangle; Edges : Edge_Pixels) return Rectangle is

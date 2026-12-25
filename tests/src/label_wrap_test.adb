@@ -233,8 +233,56 @@ begin
       Set_Part_Style (Lbl, Main_Part, From (Rules).Build);
       Set_Geometry (Lbl, (0.0, 0.0, 10.0, 10.0));
       Layout (Lbl);
-      Check ("it is laid out, its content box less than nothing",
+      Check ("it is laid out, its content box no less than nothing",
              Get_Geometry (Lbl).Width = 10.0);
+   end;
+
+   declare
+      --  Where a 24 px icon lands: the content box is a point at 70, 70.
+      procedure Check_Icon
+        (Justify   : Justify_Content_Value;
+         Align     : Align_Items_Value;
+         X, Y      : Pixel_Type;
+         Direction : Flex_Direction_Value := Row;
+         Inline    : Direction_Value := Dir_LTR)
+      is
+         Lbl   : constant Widget_Handle := +Adi.Widget.Label.Create_Handle ("");
+         Rules : constant Style_Rules :=
+           (Display         => Set (Flex),
+            Flex_Direction  => Set (Direction),
+            Justify_Content => Set (Justify),
+            Align_Items     => Set (Align),
+            Direction       => Set (Inline),
+            Padding         => Set (CSS_Box (Px (20.0))),
+            others          => <>);
+         Icon_Rules : constant Style_Rules :=
+           (Width  => Set (Size (Px (24.0))),
+            Height => Set (Size (Px (24.0))),
+            others => <>);
+      begin
+         Set_Part_Style (Lbl, Main_Part, From (Rules).Build);
+         Set_Part_Style (Lbl, Icon_Part, From (Icon_Rules).Build);
+         Adi.Widget.Label.Set_Icon
+           (Adi.Widget.Label.Try_As_Label (Lbl),
+            Test_Support.Keep (Adi.Image.Create_Empty));
+         Set_Geometry (Lbl, (50.0, 50.0, 10.0, 10.0));
+         Layout (Lbl);
+         Update (Lbl);
+         Check ("its icon, " & Direction'Image & " " & Inline'Image & " "
+                & Justify'Image & " " & Align'Image,
+                Get_Items_For_Part (Lbl, Icon_Part).First_Element.Geometry
+                  = (X, Y, 24.0, 24.0));
+      end Check_Icon;
+   begin
+      Check_Icon (Flex_Start, Flex_Start, 70.0, 70.0);
+      Check_Icon (Center, Center, 58.0, 58.0);
+      Check_Icon (Flex_End, Flex_End, 46.0, 46.0);
+      Check_Icon (Center, Flex_End, 46.0, 58.0, Column);
+      Check_Icon (Flex_End, Center, 58.0, 46.0, Column);
+      Check_Icon (Flex_Start, Flex_Start, 46.0, 70.0, Inline => Dir_RTL);
+      Check_Icon (Center, Flex_Start, 58.0, 70.0, Inline => Dir_RTL);
+      Check_Icon (Flex_End, Flex_Start, 70.0, 70.0, Inline => Dir_RTL);
+      Check_Icon (Flex_Start, Flex_End, 70.0, 70.0, Column, Dir_RTL);
    end;
 
    New_Line;

@@ -521,6 +521,80 @@ procedure Block_Layout_Test is
       end loop;
    end Test_Percentage_Height_Under_Content_Sized_Parent;
 
+   ---------------------------------------------------------------------------
+   --  Lengths at the bottom of their range: a content box and a size are
+   --  no less than nothing (CSS Sizing 3, 3.3; CSS Values 4, 10.12).
+   ---------------------------------------------------------------------------
+
+   Child_Rules : constant Style_Rules :=
+     (Width       => Set (Size (Px (24.0))),
+      Height      => Set (Size (Px (24.0))),
+      Flex_Shrink => Set (Flex_Shrink_Value (0.0)),
+      others      => <>);
+
+   --  Where a box styled Rules, at Geom, puts a child styled Kid.
+   function Placed
+     (Rules : Style_Rules;
+      Geom  : Rectangle;
+      Kid   : Style_Rules := Child_Rules) return Rectangle
+   is
+      Box   : constant Widget_Handle :=
+        Adi.Widget.Box."+" (Adi.Widget.Box.Create_Handle);
+      Child : constant Widget_Handle :=
+        Adi.Widget.Box."+" (Adi.Widget.Box.Create_Handle);
+   begin
+      Set_Part_Style (Box, Main_Part, From (Rules).Build);
+      Set_Part_Style (Child, Main_Part, From (Kid).Build);
+      Add_Child (Box, Child);
+      Set_Geometry (Box, Geom);
+      Layout (Box);
+      return Get_Geometry (Child);
+   end Placed;
+
+   procedure Test_Padding_Larger_Than_The_Box is
+      Geom : constant Rectangle := (50.0, 50.0, 10.0, 10.0);
+      Pad  : constant Style_Rules :=
+        (Padding => Set (CSS_Box (Px (20.0))), others => <>);
+      Rules : Style_Rules := Pad;
+   begin
+      Section ("padding larger than the box");
+
+      Assert (Placed (Rules, Geom) = (70.0, 70.0, 24.0, 24.0),
+              "a block child starts at the padding");
+      Rules.Direction := Set (Dir_RTL);
+      Assert (Placed (Rules, Geom) = (46.0, 70.0, 24.0, 24.0),
+              "or ends there right to left");
+
+      Rules := Pad;
+      Rules.Display := Set (Grid);
+      Assert (Placed (Rules, Geom) = (70.0, 70.0, 24.0, 24.0),
+              "so does a grid child");
+      Assert (Placed (Rules, Geom, (Width  => Set (Size (Pct (100.0))),
+                                    others => <>)).Width = 0.0,
+              "a percentage of nothing is nothing");
+      declare
+         Box   : constant Widget_Handle :=
+           Adi.Widget.Box."+" (Adi.Widget.Box.Create_Handle);
+         Child : constant Widget_Handle :=
+           Adi.Widget.Box."+" (Adi.Widget.Box.Create_Handle);
+      begin
+         Set_Part_Style (Box, Main_Part, From (Rules).Build);
+         Set_Part_Style (Child, Main_Part, From (Child_Rules).Build);
+         Add_Child (Box, Child);
+         Set_Geometry (Box, Geom);
+         Layout (Box);
+         Assert (Get_Geometry (Box) = (50.0, 50.0, 10.0, 64.0),
+                 "a grid grows to its row and both paddings");
+      end;
+
+      Rules := Pad;
+      Rules.Display := Set (Flex);
+      Rules.Justify_Content := Set (Center);
+      Rules.Align_Items := Set (Flex_End);
+      Assert (Placed (Rules, Geom) = (58.0, 46.0, 24.0, 24.0),
+              "a flex child centres on and ends at the empty content box");
+   end Test_Padding_Larger_Than_The_Box;
+
 begin
    Start_Suite ("Block Layout Test");
 
@@ -534,6 +608,7 @@ begin
    Test_Percentage_Height_Is_Stable_Across_Passes;
    Test_Full_Percentage_Height_Fills_The_Container;
    Test_Percentage_Height_Under_Content_Sized_Parent;
+   Test_Padding_Larger_Than_The_Box;
 
    Finish;
 end Block_Layout_Test;

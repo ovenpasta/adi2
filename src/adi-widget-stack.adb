@@ -348,21 +348,7 @@ package body Adi.Widget.Stack is
    overriding procedure Layout (W : in out Stack_Widget) is
       Style   : Resolved_Style renames
         Ref (Get_Resolved_Part_Handle (W, Main_Part)).all;
-      Pad     : constant Edge_Pixels := Get_Padding_Px (Style);
-      Border  : constant Edge_Pixels := Get_Border_Width_Px (Style);
-
-      Content_X : constant Pixel_Type :=
-         W.Geometry.X + Pad.Left + Border.Left;
-      Content_Y : constant Pixel_Type :=
-         W.Geometry.Y + Pad.Top + Border.Top;
-      Content_W : constant Pixel_Type :=
-         W.Geometry.Width - Pad.Left - Pad.Right - Border.Left - Border.Right;
-      Content_H : constant Pixel_Type :=
-         W.Geometry.Height - Pad.Top - Pad.Bottom - Border.Top - Border.Bottom;
-
-      Child_Geom : constant Rectangle :=
-         (X => Content_X, Y => Content_Y,
-          Width => Content_W, Height => Content_H);
+      Child_Geom : constant Rectangle := Content_Box (W.Geometry, Style);
    begin
       --  Scrolling a Stack directly is not supported: every page gets the
       --  stack's content box, so a page taller or wider than the viewport

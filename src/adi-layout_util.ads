@@ -78,11 +78,14 @@ package Adi.Layout_Util is
    -- Content Box Calculation
    -------------------------------------------------
 
-   --  Get inner content area after subtracting padding and border
+   --  Outer less padding and border, no less than nothing on either axis
+   --  (CSS Sizing 3, 3.3): its start edge stands where they are the larger.
    function Content_Box (Outer : Rectangle;
-                         Style : Resolved_Style) return Rectangle;
+                         Style : Resolved_Style) return Rectangle
+     with Post => Content_Box'Result.Width >= 0.0
+                  and then Content_Box'Result.Height >= 0.0;
 
-   --  Get inner area after subtracting only padding
+   --  Outer less padding alone, floored the same way.
    function Padding_Box (Outer : Rectangle;
                          Style : Resolved_Style) return Rectangle;
 
@@ -93,10 +96,13 @@ package Adi.Layout_Util is
    --  caller that read them before a call its style does not stand
    --  across.
    function Content_Box (Outer           : Rectangle;
-                         Padding, Border : Edge_Pixels) return Rectangle;
+                         Padding, Border : Edge_Pixels) return Rectangle
+     with Post => Content_Box'Result.Width >= 0.0
+                  and then Content_Box'Result.Height >= 0.0;
    function Outer_Size (Content         : Size_2D;
                         Padding, Border : Edge_Pixels) return Size_2D;
 
+   --  R less Edges, its width and height no less than nothing.
    function Shrink (R : Rectangle; Edges : Edge_Pixels) return Rectangle;
 
    function Expand (R : Rectangle; Edges : Edge_Pixels) return Rectangle;

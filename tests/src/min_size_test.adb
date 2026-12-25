@@ -3053,6 +3053,22 @@ begin
       Test_Support.Assert
          (abs (Get_Content_Min_Size (Stacked).Width - 100.0) < 0.001,
           "a stack caps its pages the same way a box caps its children");
+
+      declare
+         S    : constant Probe_Stack.Stack_Handle := Probe_Stack.Create_Handle;
+         Page : constant Widget_Handle := +Adi.Widget.Box.Create_Handle;
+         W    : constant Widget_Handle := Probe_Stack.To_Widget_Handle (S);
+         Pad  : constant Style_Rules :=
+           (Padding => Set (CSS_Box (Px (20.0))), others => <>);
+      begin
+         Set_Part_Style (W, Main_Part, From (Pad).Build);
+         Probe_Stack.Add_Page (S, Only_Page, Page);
+         Set_Geometry (W, (0.0, 0.0, 10.0, 30.0));
+         Layout (W);
+         Test_Support.Assert
+            (Get_Geometry (Page) = (20.0, 20.0, 0.0, 0.0),
+             "a page of a stack smaller than its padding has no size");
+      end;
    end;
 
    Ada.Text_IO.New_Line;

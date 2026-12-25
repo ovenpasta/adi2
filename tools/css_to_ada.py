@@ -25,6 +25,7 @@ from css_calc import absolute_px, f32, is_math_function, to_ada as calc_to_ada, 
 import css_color
 from css_spec import (
     HTML_ONLY_PROPERTIES,
+    NON_NEGATIVE_PROPERTIES,
     SUPPORTED_PARTS,
     all_supported_properties,
     canonical_property_name,
@@ -803,6 +804,13 @@ def parse_length(value: str) -> Optional[ParsedLength]:
     
     unit = unit_map.get(unit_str, "Px")
     return ParsedLength(amount, unit)
+
+
+def is_negative_length(token: str) -> bool:
+    """Whether token is a length or a number below zero as written: a
+    calc() that comes out negative is left to the layout."""
+    length = parse_length(token) if token.startswith("-") else None
+    return length is not None and length.amount < 0.0
 
 
 #  Adi.CSS_Styles.Max_Grid_Tracks in src/adi-css_styles.ads, the length
@@ -1956,6 +1964,7 @@ def parse_box_shadow(value: str) -> Optional[ParsedBoxShadow]:
 
     # The colour is one token, before or after the lengths: the first
     # token that is a colour, as Adi.CSS_Parser takes it.
+    # A negative blur is invalid, one from a calc() aside.
     color = None
     lengths = []
     for part in split_css_whitespace_tokens(value):
@@ -1965,6 +1974,8 @@ def parse_box_shadow(value: str) -> Optional[ParsedBoxShadow]:
                 continue
         length = parse_length(part)
         if length:
+            if len(lengths) == 2 and is_negative_length(part):
+                return None
             lengths.append(length)
 
     if len(lengths) < 2:
@@ -3256,6 +3267,15 @@ def set_css_property(properties: dict[str, str], name: str, value: str) -> None:
     properties[name] = value
 
 
+def take_declaration(properties: dict[str, str], name: str, value: str) -> bool:
+    """Set a declaration and say whether its value is valid. An invalid one
+    leaves an earlier one standing, except where a var() is unresolved."""
+    valid = validate_property_value(name, value)
+    if valid or "var(" in value:
+        set_css_property(properties, canonical_property_name(name), value)
+    return valid
+
+
 def merge_css_properties(target: dict[str, str], source: dict[str, str]) -> None:
     """Merge properties into target, preserving source declaration order."""
     for prop_name, prop_value in source.items():
@@ -3455,6 +3475,12 @@ def validate_property_value(property_name: str, value: str) -> bool:
     if css_wide_keyword(property_name, value) is not None:
         return clears_to_initial(property_name, value)
 
+    #  The slash is font's, between size and line height.
+    if property_name in NON_NEGATIVE_PROPERTIES and any(
+            is_negative_length(t)
+            for t in split_css_whitespace_tokens(value.replace("/", " "))):
+        return False
+
     low = value.strip().lower()
 
     if validator == "color":
@@ -3540,6 +3566,8 @@ def validate_property_value(property_name: str, value: str) -> bool:
         return _validate_list_style_shorthand(value)
     if validator == "number":
         return _is_float(value)
+    if validator == "number-non-negative":
+        return _is_float(value) and float(value) >= 0.0
     if validator == "int":
         return _is_int(value)
     if validator == "overflow":
@@ -3996,12 +4024,9 @@ def parse_stylesheet_with_diagnostics(
             )
             continue
 
-        canonical_name = canonical_property_name(raw_name)
-        set_css_property(validated_root_properties, canonical_name, prop_value)
-
         if raw_name == "box-sizing":
             diagnostics.append(widget_box_sizing_diagnostic(prop_value, ":root"))
-        elif not validate_property_value(raw_name, prop_value):
+        elif not take_declaration(validated_root_properties, raw_name, prop_value):
             diagnostics.append(
                 CssDiagnostic(
                     code="invalid-property-value",
@@ -4093,10 +4118,7 @@ def parse_stylesheet_with_diagnostics(
                     )
                     continue
 
-                canonical_name = canonical_property_name(raw_name)
-                set_css_property(properties, canonical_name, prop_value)
-
-                if not validate_property_value(raw_name, prop_value):
+                if not take_declaration(properties, raw_name, prop_value):
                     diagnostics.append(
                         CssDiagnostic(
                             code="invalid-property-value",

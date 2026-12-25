@@ -142,8 +142,8 @@ SUPPORTED_PROPERTIES: dict[str, PropertySpec] = {
     "grid-row-gap": PropertySpec("row-gap", "length"),
     "grid-column-gap": PropertySpec("column-gap", "length"),
     "flex": PropertySpec("flex", "flex"),
-    "flex-grow": PropertySpec("flex-grow", "number"),
-    "flex-shrink": PropertySpec("flex-shrink", "number"),
+    "flex-grow": PropertySpec("flex-grow", "number-non-negative"),
+    "flex-shrink": PropertySpec("flex-shrink", "number-non-negative"),
     "flex-basis": PropertySpec("flex-basis", "flex-basis"),
     "order": PropertySpec("order", "int"),
     "grid-template-columns": PropertySpec("grid-template-columns", "grid-template-columns"),
@@ -194,6 +194,24 @@ CSS_WIDE_KEYWORDS = frozenset({"initial", "inherit", "unset"})
 COLOR_READING_VALIDATORS = frozenset(
     {"color", "border-shorthand", "outline-shorthand"})
 
+
+#  The properties a negative length, or line-height's negative number,
+#  makes invalid: Adi.CSS_Parser's Non_Negative_Length, the HTML view's
+#  mask-size aside.
+NON_NEGATIVE_PROPERTIES = frozenset({
+    "padding", "padding-top", "padding-right", "padding-bottom", "padding-left",
+    "padding-block", "padding-block-start", "padding-block-end",
+    "padding-inline", "padding-inline-start", "padding-inline-end",
+    "border", "border-top", "border-right", "border-bottom", "border-left",
+    "border-width", "border-top-width", "border-right-width",
+    "border-bottom-width", "border-left-width",
+    "border-radius", "border-top-left-radius", "border-top-right-radius",
+    "border-bottom-right-radius", "border-bottom-left-radius",
+    "outline", "outline-width",
+    "width", "height", "min-width", "max-width", "min-height", "max-height",
+    "gap", "row-gap", "column-gap", "grid-gap", "grid-row-gap", "grid-column-gap",
+    "flex", "flex-basis", "font", "font-size", "line-height",
+})
 
 #  Adi.CSS_Styles.Inheritable_Properties by CSS name, and the one
 #  shorthand standing over them: where `unset` means `inherit`.

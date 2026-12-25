@@ -61,9 +61,10 @@ package body Adi.CSS_Parser is
    Quirks_Mode : Boolean := False;
 
    --  What Parse_Length refuses in the declaration being read, set from
-   --  its property in a document's sheet (Apply_Declaration): a number
-   --  other than 0 without a unit, and a negative amount. A widget sheet
-   --  takes a number as px, and leaves a negative amount to the layout.
+   --  its property (Apply_Declaration): in a document's sheet a number
+   --  other than 0 without a unit, which a widget sheet takes as px, and
+   --  in either a negative amount. A calc() that comes out negative is
+   --  left to the layout.
    Refuse_Unitless : Boolean := False;
    Refuse_Negative : Boolean := False;
 
@@ -2872,6 +2873,8 @@ package body Adi.CSS_Parser is
       Col : Color_Value;
       Len_Text : Unbounded_String;
       Lens : Length_Vectors.Vector;
+      Len_Count   : Natural := 0;
+      Signed_Blur : Boolean := False;
    begin
       if V = "none" then
          Out_Shadow := No_Shadow;
@@ -2901,16 +2904,19 @@ package body Adi.CSS_Parser is
                   Append (Len_Text, " ");
                end if;
                Append (Len_Text, To_String (Tokens (J)));
+               Len_Count := Len_Count + 1;
+               if Len_Count = 3 then
+                  Signed_Blur := Element (Tokens (J), 1) = '-';
+               end if;
             end if;
          end loop;
       end;
 
-      --  A negative blur is invalid (CSS Backgrounds 3 7.1), which a
-      --  document's sheet holds to.
+      --  A negative blur is invalid (CSS Backgrounds 3 7.1), one from a
+      --  calc() aside.
       if not Parse_Length_List (Trimmed (To_String (Len_Text)), Lens)
         or else Natural (Lens.Length) < 2
-        or else (Document_Sheet and then Natural (Lens.Length) > 2
-                 and then Lens (3).Unit /= Calc and then Lens (3).Amount < 0.0)
+        or else (Signed_Blur and then Lens (3).Amount < 0.0)
       then
          return False;
       end if;
@@ -6258,7 +6264,8 @@ package body Adi.CSS_Parser is
 
    --  The properties whose lengths a negative amount makes invalid: the
    --  sizes, paddings, border and outline widths, radii, gaps, a flex
-   --  basis, font sizes, line heights and mask sizes.
+   --  basis, font sizes, line heights and mask sizes. tools/css_spec.py's
+   --  NON_NEGATIVE_PROPERTIES is the widget sheet's part of them.
    function Non_Negative_Length (K : Decl_Name) return Boolean is
      (K in D_Padding | D_Padding_Top | D_Padding_Right | D_Padding_Bottom | D_Padding_Left
          | D_Padding_Block | D_Padding_Block_End | D_Padding_Block_Start
@@ -6271,7 +6278,7 @@ package body Adi.CSS_Parser is
          | D_Outline | D_Outline_Width
          | D_Width | D_Height | D_Min_Width | D_Max_Width | D_Min_Height | D_Max_Height
          | D_Gap | D_Row_Gap | D_Column_Gap | D_Grid_Gap | D_Grid_Row_Gap | D_Grid_Column_Gap
-         | D_Flex_Basis | D_Font | D_Font_Size | D_Line_Height | D_Mask_Size);
+         | D_Flex | D_Flex_Basis | D_Font | D_Font_Size | D_Line_Height | D_Mask_Size);
 
    --  Whether the last declaration Apply_Declaration read named a value
    --  its document's arena refused (Adi.Value_Arenas.Max_Arena_Bytes).
@@ -6320,7 +6327,7 @@ package body Adi.CSS_Parser is
    end Read_Into_Arena;
 
    --  Read_Declaration, with what Parse_Length refuses set from the
-   --  property where the sheet is a document's.
+   --  property and the sheet.
    procedure Apply_Declaration (Slots    : in out Rule_Slots;
                                 Selector : String;
                                 Name     : String;
@@ -6332,7 +6339,7 @@ package body Adi.CSS_Parser is
       Refuse_Unitless := Document_Sheet
         and then not (Quirks_Mode and then Quirky_Length (Key))
         and then Key not in D_Stroke_Width | D_Stroke_Dasharray | D_Stroke_Dashoffset;
-      Refuse_Negative := Document_Sheet and then Non_Negative_Length (Key);
+      Refuse_Negative := Non_Negative_Length (Key);
       Declaration_Refused := False;
       Declaration_Restored := False;
       if Adi.Build_Profile.Is_Development then

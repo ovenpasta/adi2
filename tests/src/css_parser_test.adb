@@ -2805,6 +2805,155 @@ procedure Css_Parser_Test is
                            "both clamp in one value");
    end Test_Color_Clamp;
 
+   --  A negative length or number as written is no value of the properties
+   --  CSS restricts; one from a calc() is, and the layout takes it as zero.
+   --  tools/test_css_to_ada.py reads these two tables too.
+   procedure Test_Negative_Literals is
+      use type Adi.CSS_Parser.Testing.Count;
+      type Text is access constant String;
+      type Decl is record
+         Name : Text;
+         Val  : Text;
+      end record;
+      type Decl_List is array (Positive range <>) of Decl;
+
+      Negative_Refused : constant Decl_List :=
+        [
+         (new String'("padding"), new String'("-5px")),
+         (new String'("padding-top"), new String'("-5px")),
+         (new String'("padding-right"), new String'("-5px")),
+         (new String'("padding-bottom"), new String'("-5px")),
+         (new String'("padding-left"), new String'("-5px")),
+         (new String'("padding-block"), new String'("-5px")),
+         (new String'("padding-block-start"), new String'("-5px")),
+         (new String'("padding-block-end"), new String'("-5px")),
+         (new String'("padding-inline"), new String'("-5px")),
+         (new String'("padding-inline-start"), new String'("-5px")),
+         (new String'("padding-inline-end"), new String'("-5px")),
+         (new String'("border"), new String'("-5px")),
+         (new String'("border-top"), new String'("-5px")),
+         (new String'("border-right"), new String'("-5px")),
+         (new String'("border-bottom"), new String'("-5px")),
+         (new String'("border-left"), new String'("-5px")),
+         (new String'("border-width"), new String'("-5px")),
+         (new String'("border-top-width"), new String'("-5px")),
+         (new String'("border-right-width"), new String'("-5px")),
+         (new String'("border-bottom-width"), new String'("-5px")),
+         (new String'("border-left-width"), new String'("-5px")),
+         (new String'("border-radius"), new String'("-5px")),
+         (new String'("border-top-left-radius"), new String'("-5px")),
+         (new String'("border-top-right-radius"), new String'("-5px")),
+         (new String'("border-bottom-right-radius"), new String'("-5px")),
+         (new String'("border-bottom-left-radius"), new String'("-5px")),
+         (new String'("outline"), new String'("-5px")),
+         (new String'("outline-width"), new String'("-5px")),
+         (new String'("width"), new String'("-5px")),
+         (new String'("height"), new String'("-5px")),
+         (new String'("min-width"), new String'("-5px")),
+         (new String'("max-width"), new String'("-5px")),
+         (new String'("min-height"), new String'("-5px")),
+         (new String'("max-height"), new String'("-5px")),
+         (new String'("gap"), new String'("-5px")),
+         (new String'("row-gap"), new String'("-5px")),
+         (new String'("column-gap"), new String'("-5px")),
+         (new String'("grid-gap"), new String'("-5px")),
+         (new String'("grid-row-gap"), new String'("-5px")),
+         (new String'("grid-column-gap"), new String'("-5px")),
+         (new String'("flex"), new String'("-5px")),
+         (new String'("flex-basis"), new String'("-5px")),
+         (new String'("font-size"), new String'("-5px")),
+         (new String'("line-height"), new String'("-5px")),
+         (new String'("padding"), new String'("4px -2px")),
+         (new String'("border"), new String'("-1px solid red")),
+         (new String'("border-width"), new String'("1px 2px -3px")),
+         (new String'("outline"), new String'("solid -1px")),
+         (new String'("border-radius"), new String'("1px -1px")),
+         (new String'("gap"), new String'("4px -0.5em")),
+         (new String'("flex"), new String'("1 1 -5px")),
+         (new String'("flex"), new String'("-5px 1")),
+         (new String'("line-height"), new String'("-2")),
+         (new String'("line-height"), new String'("-20%")),
+         (new String'("flex"), new String'("-1")),
+         (new String'("flex"), new String'("1 -1")),
+         (new String'("flex-grow"), new String'("-1")),
+         (new String'("flex-shrink"), new String'("-0.5")),
+         (new String'("font"), new String'("-12px serif")),
+         (new String'("font"), new String'("12px/-2 serif")),
+         (new String'("font"), new String'("12px / -20px serif")),
+         (new String'("width"), new String'("-5")),
+         (new String'("height"), new String'("-1e1vh")),
+         (new String'("box-shadow"), new String'("1px 1px -2px red")),
+         (new String'("box-shadow"), new String'("red 1px 1px -2px 3px"))];
+
+      Negative_Read : constant Decl_List :=
+        [
+         (new String'("width"), new String'("-0px")),
+         (new String'("width"), new String'("calc(10px - 40px)")),
+         (new String'("padding"), new String'("calc(-2px) 1px")),
+         (new String'("line-height"), new String'("calc(1px - 1em)")),
+         (new String'("flex"), new String'("1 1 calc(-5px)")),
+         (new String'("font"), new String'("oblique -10deg 12px serif")),
+         (new String'("font"), new String'("12px/calc(-2px) -apple-system")),
+         (new String'("box-shadow"), new String'("-1px -1px 2px -3px red")),
+         (new String'("box-shadow"), new String'("1px 1px calc(-2px) red")),
+         (new String'("margin"), new String'("-1px auto")),
+         (new String'("margin-left"), new String'("-1px")),
+         (new String'("margin-inline"), new String'("-1px -2px")),
+         (new String'("top"), new String'("-1px")),
+         (new String'("inset"), new String'("-1px")),
+         (new String'("outline-offset"), new String'("-1px")),
+         (new String'("object-position"), new String'("-1px -2px")),
+         (new String'("stroke-dashoffset"), new String'("-1px")),
+         (new String'("order"), new String'("-1"))];
+
+      Sheet : Adi.CSS_Parser.Stylesheet;
+      OK    : Boolean;
+
+      function Reports (D : Decl) return Adi.CSS_Parser.Testing.Count is
+      begin
+         Adi.CSS_Parser.Testing.Reset_Reports;
+         Adi.CSS_Parser.Load_String
+           (Sheet, ".u { " & D.Name.all & ": " & D.Val.all & "; }", OK);
+         Test_Support.Assert
+           (OK and then Adi.CSS_Parser.Testing.Unsupported_Count = 0,
+            "the parser carries the name: " & D.Name.all);
+         return Adi.CSS_Parser.Testing.Invalid_Value_Count;
+      end Reports;
+   begin
+      Put_Line ("Test: negative literals");
+      for D of Negative_Refused loop
+         Test_Support.Assert
+           (Reports (D) = 1 and then not Adi.CSS_Parser.Accepts (D.Name.all, D.Val.all),
+            "a widget sheet and a document's refuse " & D.Name.all & ": " & D.Val.all);
+      end loop;
+      for D of Negative_Read loop
+         Test_Support.Assert
+           (Reports (D) = 0 and then Adi.CSS_Parser.Accepts (D.Name.all, D.Val.all),
+            "a widget sheet and a document's read " & D.Name.all & ": " & D.Val.all);
+      end loop;
+
+      Adi.CSS_Parser.Load_String
+        (Sheet,
+         ".u { width: 100px; width: -5px; padding: 3px; padding-left: -1px; height: -5px;"
+         & " min-width: calc(10px - 40px); }",
+         OK);
+      declare
+         R : constant Resolved_Style :=
+           Compute_Resolved
+             (Adi.CSS_Parser.Styles_For_Class (Sheet, "u") (Main_Part).Style,
+              No_States, No_States);
+      begin
+         Test_Support.Assert
+           (Adi.Layout_Util.Size_To_Px (R.Width) = 100.0
+              and then Adi.Layout_Util.Get_Padding_Px (R).Left = 3.0
+              and then R.Height.Kind = Auto,
+            "a refused value leaves the earlier one, or the initial");
+         Test_Support.Assert
+           (R.Min_Width.Kind = Fixed and then Adi.Layout_Util.Size_To_Px (R.Min_Width) = 0.0,
+            "a calc() that comes out negative is laid out as zero");
+      end;
+   end Test_Negative_Literals;
+
    --  The CSS Color 4 forms, and what is not one.
    --  Absolute units, <line-width> keywords, the initial medium border
    --  and outline width, shorthands resetting what they omit, the
@@ -2921,8 +3070,8 @@ procedure Css_Parser_Test is
       Test_Support.Assert
         (R ("unitless").Width.Kind = Fixed and then Px_Is (R ("unitless").Width.Size, 200.0)
            and then R ("unitless").Padding.Kind = Gap_Uniform
-           and then Px_Is (R ("unitless").Padding.All_Sides, -3.0),
-         "a widget sheet reads a number as px and keeps a negative padding");
+           and then Px_Is (R ("unitless").Padding.All_Sides, 0.0),
+         "a widget sheet reads a number as px and refuses a negative padding");
 
       Test_Support.Assert
         (not Opt_Size.Is_Specified (Doc ("width", "200").Width)
@@ -5345,6 +5494,7 @@ begin
    Test_Gradients;
    Test_Color_Clamp;
    Test_Color_Syntax;
+   Test_Negative_Literals;
    Test_Units_And_Widths;
    Test_Nesting;
    Test_Nesting_Limits;

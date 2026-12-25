@@ -1127,14 +1127,15 @@ Duration formats: `100ms`, `0.3s`.
 | `ex` / `ch` | Half an `em`, the fallback browsers use without the font's metrics |
 | `in`, `cm`, `mm`, `Q`, `pt`, `pc` | Absolute lengths read as `px` at 96 to the inch (CSS Values 4 6.2): `1in` = `2.54cm` = `25.4mm` = `101.6Q` = `72pt` = `6pc` = `96px`; in `calc()` too |
 
-A widget sheet reads a number without a unit as `px` and keeps a
-negative length wherever it is given. In either sheet a size, padding,
-border or outline width, radius, gap or flex basis that comes out
-negative, from a `calc()` too, is laid out as 0; margins and offsets stay
-negative. A document's sheet follows CSS: a number other than 0 is no
-length, and a negative padding, size, border or outline width, radius,
-gap, flex basis, font size, line height, mask size or box-shadow blur
-drops the declaration. In a quirks-mode document a number is a `px` length in
+A widget sheet reads a number without a unit as `px`; in a document's
+sheet a number other than 0 is no length. In either a negative padding,
+size, border or outline width, radius, gap, flex basis, font size, line
+height or box-shadow blur drops the declaration, and the generator
+reports it as `invalid-property-value`; so does a negative `mask-size` in
+a document's, the one that takes the property. Margins and offsets may
+be negative. A `calc()` is no literal: one that comes out negative is
+read, and a size, padding, border width, radius, gap or flex basis it
+gives is laid out as 0. In a quirks-mode document a number is a `px` length in
 the properties CSS Values 4 appendix C names (the four border widths and
 `border-width`, `top`/`right`/`bottom`/`left`, `font-size`,
 `vertical-align`, the sizes, and the physical margins and paddings with

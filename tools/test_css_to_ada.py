@@ -3540,6 +3540,41 @@ class TestRuntimeParserVocabulary(unittest.TestCase):
         names = [name for name, _ in self._table()]
         self.assertEqual(sorted(names), sorted(all_supported_properties()))
 
+    @staticmethod
+    def _root():
+        return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+    def test_the_same_properties_refuse_a_negative_length(self):
+        with open(os.path.join(self._root(), "src", "adi-css_parser.adb"),
+                  encoding="utf-8") as f:
+            body = re.search(r"function Non_Negative_Length .*?is\n(.*?);", f.read(), re.S)
+        literals = set(re.findall(r"D_\w+", body.group(1)))
+        self.assertEqual(
+            {name for name, literal in self._table() if literal in literals},
+            css_to_ada.NON_NEGATIVE_PROPERTIES | {"mask-size"})
+
+    def test_negative_literals_as_css_parser_test_has_them(self):
+        with open(os.path.join(self._root(), "tests", "src", "css_parser_test.adb"),
+                  encoding="utf-8") as f:
+            source = f.read()
+        for table, valid in (("Negative_Refused", False), ("Negative_Read", True)):
+            text = re.search(table + r" : constant Decl_List :=\n(.*?)\];", source, re.S)
+            cases = re.findall(r"String'\(\"(.*?)\"\), new String'\(\"(.*?)\"\)", text.group(1))
+            self.assertGreater(len(cases), 15)
+            for name, value in cases:
+                _, diags = css_to_ada.parse_css_with_diagnostics(
+                    f".u {{ {name}: {value}; }}")
+                self.assertEqual([d.code for d in diags],
+                                 [] if valid else ["invalid-property-value"],
+                                 f"{name}: {value}")
+
+    def test_a_refused_value_leaves_the_earlier_one(self):
+        rules = parse_css(".u { width: 100px; width: -5px; padding: 3px;"
+                          " padding-left: -1px; height: -5px;"
+                          " flex-grow: 3; flex-grow: -1; }")
+        self.assertEqual(rules[0].properties,
+                         {"width": "100px", "padding": "3px", "flex-grow": "3"})
+
     def test_the_table_is_sorted(self):
         # Decl_Of is a binary search over names padded with spaces, and
         # no name character sorts below a space, so the padded order is

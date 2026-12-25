@@ -3,6 +3,7 @@ pragma Ada_2022;
 with Adi.Core;           use Adi.Core;
 with Adi.CSS_Calc;   use Adi.CSS_Calc;
 with Adi.CSS_Styles;     use Adi.CSS_Styles;
+with Adi.Layout_Util;
 with Adi.Widget;         use Adi.Widget;
 with Adi.Widget.Box;
 with Adi.Widget.Label;
@@ -10,6 +11,8 @@ with Adi.Widget_Styles;  use Adi.Widget_Styles;
 with Test_Support;       use Test_Support;
 
 procedure Block_Layout_Test is
+
+   use type Adi.Layout_Util.Edge_Pixels;
 
    Eps : constant Pixel_Type := 0.01;
 
@@ -595,6 +598,78 @@ procedure Block_Layout_Test is
               "a flex child centres on and ends at the empty content box");
    end Test_Padding_Larger_Than_The_Box;
 
+   procedure Test_Negative_Lengths is
+      Geom : constant Rectangle := (0.0, 0.0, 200.0, 100.0);
+      Neg  : constant Length_Value := Calc (+Px (10.0) - (+Px (40.0)));
+      Row  : constant Style_Rules := (Display => Set (Flex), others => <>);
+      Rules, Kid : Style_Rules;
+   begin
+      Section ("a calc() that comes out negative");
+
+      Kid := Child_Rules;
+      Kid.Width := Set (Size (Neg));
+      Assert (Placed (Row, Geom, Kid) = (0.0, 0.0, 0.0, 24.0), "a width is zero");
+      Kid := Child_Rules;
+      Kid.Height := Set (Size (Neg));
+      Assert (Placed ((others => <>), Geom, Kid) = (0.0, 0.0, 24.0, 0.0), "a height is zero");
+      Kid := Child_Rules;
+      Kid.Flex_Basis := Set (Basis (Neg));
+      Assert (Placed (Row, Geom, Kid).Width = 0.0, "a flex basis is zero");
+      declare
+         Box  : constant Widget_Handle :=
+           Adi.Widget.Box."+" (Adi.Widget.Box.Create_Handle);
+         Kids : constant array (1 .. 2) of Widget_Handle :=
+           [others => Adi.Widget.Box."+" (Adi.Widget.Box.Create_Handle)];
+         Grow : Style_Rules := (Flex_Grow => Set (Flex_Grow_Value (1.0)), others => <>);
+      begin
+         Set_Part_Style (Box, Main_Part, From (Row).Build);
+         Grow.Flex_Basis := Set (Basis (Neg));
+         Set_Part_Style (Kids (1), Main_Part, From (Grow).Build);
+         Grow.Flex_Basis := Set (Basis (Px (0.0)));
+         Set_Part_Style (Kids (2), Main_Part, From (Grow).Build);
+         Add_Child (Box, Kids (1));
+         Add_Child (Box, Kids (2));
+         Set_Geometry (Box, Geom);
+         Layout (Box);
+         Assert (Get_Geometry (Kids (1)).Width = 100.0
+                   and then Get_Geometry (Kids (2)).Width = 100.0,
+                 "and grows as one of 0 does");
+      end;
+      Kid := Child_Rules;
+      Kid.Max_Width := Set (Size (Neg));
+      Assert (Placed (Row, Geom, Kid).Width = 0.0, "a maximum is zero");
+      Kid.Min_Width := Set (Size (Px (60.0)));
+      Assert (Placed (Row, Geom, Kid).Width = 60.0, "and a minimum above it wins");
+      Kid := Child_Rules;
+      Kid.Min_Width := Set (Size (Neg));
+      Assert (Placed (Row, Geom, Kid).Width = 24.0, "a minimum is zero");
+
+      Rules := Row;
+      Rules.Padding := Set (CSS_Box (Neg));
+      Assert (Placed (Rules, Geom) = (0.0, 0.0, 24.0, 24.0), "a padding is zero");
+      Assert (Adi.Layout_Util.Get_Row_Gap (Gap (Neg, Px (3.0))) = 0.0
+                and then Adi.Layout_Util.Get_Column_Gap (Gap (Px (3.0), Neg)) = 0.0
+                and then Adi.Layout_Util.Font_Length_To_Px (Neg) = 0.0,
+              "so are a gap and a font size");
+      Assert (Adi.Layout_Util.Border_To_Pixels ((Kind => Gap_Uniform, All_Edges => Neg))
+                  = Adi.Layout_Util.Zero_Edges
+                and then Adi.Layout_Util.Resolve_Border_Radius_Px
+                           ((Kind => Gap_Uniform, All_Corners => Neg)) = (others => 0.0),
+              "a border width and a radius");
+
+      Kid := Child_Rules;
+      Kid.Margin := Set_Margin (CSS_Box (Neg));
+      Assert (Placed (Row, Geom, Kid) = (-30.0, -30.0, 24.0, 24.0), "a margin stays negative");
+      Assert (Adi.Layout_Util.Outer_Size
+                ((-36.0, 3.0), Adi.Layout_Util.Zero_Edges, Adi.Layout_Util.Zero_Edges)
+                = (0.0, 3.0),
+              "though margins that outweigh the content leave no less than nothing");
+      Kid := Child_Rules;
+      Kid.Position := Set (Relative);
+      Kid.Left := Set_Left (Inset (Neg));
+      Assert (Placed (Row, Geom, Kid) = (-30.0, 0.0, 24.0, 24.0), "and so does an offset");
+   end Test_Negative_Lengths;
+
 begin
    Start_Suite ("Block Layout Test");
 
@@ -609,6 +684,7 @@ begin
    Test_Full_Percentage_Height_Fills_The_Container;
    Test_Percentage_Height_Under_Content_Sized_Parent;
    Test_Padding_Larger_Than_The_Box;
+   Test_Negative_Lengths;
 
    Finish;
 end Block_Layout_Test;

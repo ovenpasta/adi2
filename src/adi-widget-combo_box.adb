@@ -965,11 +965,6 @@ package body Adi.Widget.Combo_Box is
                Indicator_Size.Width :=
                  Indicator_Size.Height * Intrinsic.Width / Intrinsic.Height;
             end if;
-
-            Indicator_Size.Width :=
-              Pixel_Type'Max (0.0, Indicator_Size.Width);
-            Indicator_Size.Height :=
-              Pixel_Type'Max (0.0, Indicator_Size.Height);
          end;
       end if;
 
@@ -1011,9 +1006,6 @@ package body Adi.Widget.Combo_Box is
                Icon_Size.Width :=
                  Icon_Size.Height * Intrinsic.Width / Intrinsic.Height;
             end if;
-
-            Icon_Size.Width  := Pixel_Type'Max (0.0, Icon_Size.Width);
-            Icon_Size.Height := Pixel_Type'Max (0.0, Icon_Size.Height);
 
             W.Layout_Items.Append (Layout_Item'(
                Part           => Icon_Part,

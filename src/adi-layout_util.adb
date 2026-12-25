@@ -190,14 +190,21 @@ package body Adi.Layout_Util is
       return Pixel_Type
    is
    begin
-      return Length_To_Px
-        (L,
-         Container_Size,
-         Font_Size,
-         Root_Font_Size,
-         Viewport_Width,
-         Viewport_Height) * Active_Text_Scale;
+      return Pixel_Type'Max
+        (0.0,
+         Length_To_Px
+           (L,
+            Container_Size,
+            Font_Size,
+            Root_Font_Size,
+            Viewport_Width,
+            Viewport_Height)) * Active_Text_Scale;
    end Font_Length_To_Px;
+
+   --  A length whose property takes none below zero: a calc() that
+   --  comes out negative is zero (CSS Values 4, 10.12).
+   function Non_Negative_Px (L : Length_Value) return Pixel_Type is
+     (Pixel_Type'Max (0.0, Length_To_Px (L)));
 
    function Inset_To_Px (V : CSS_Styles.Inset_Value;
                           Container_Size : Pixel_Type := 0.0)
@@ -221,13 +228,15 @@ package body Adi.Layout_Util is
    begin
       case S.Kind is
          when Fixed =>
-            return Length_To_Px
-              (S.Size,
-               Container_Size,
-               Font_Size,
-               Root_Font_Size,
-               Viewport_Width,
-               Viewport_Height);
+            return Pixel_Type'Max
+              (0.0,
+               Length_To_Px
+                 (S.Size,
+                  Container_Size,
+                  Font_Size,
+                  Root_Font_Size,
+                  Viewport_Width,
+                  Viewport_Height));
          when Auto | Min_Content | Max_Content | Fit_Content =>
             return 0.0;
       end case;
@@ -248,13 +257,13 @@ package body Adi.Layout_Util is
       pragma Unreferenced (Container_Height);
       function Cnv (L : CSS_Styles.Length_Value) return Float is
       begin
-         return Float (Length_To_Px
+         return Float'Max (0.0, Float (Length_To_Px
            (L,
             Container_Width,
             Font_Size,
             Root_Font_Size,
             Viewport_Width,
-            Viewport_Height));
+            Viewport_Height)));
       end Cnv;
    begin
       case R.Kind is
@@ -282,23 +291,23 @@ package body Adi.Layout_Util is
       case B.Kind is
          when Gap_Uniform =>
             declare
-               V : constant Pixel_Type := Length_To_Px (B.All_Sides);
+               V : constant Pixel_Type := Non_Negative_Px (B.All_Sides);
             begin
                return (V, V, V, V);
             end;
          when Axis =>
             declare
-               Vert : constant Pixel_Type := Length_To_Px (B.Vertical);
-               Horiz : constant Pixel_Type := Length_To_Px (B.Horizontal);
+               Vert : constant Pixel_Type := Non_Negative_Px (B.Vertical);
+               Horiz : constant Pixel_Type := Non_Negative_Px (B.Horizontal);
             begin
                return (Top => Vert, Bottom => Vert,
                        Left => Horiz, Right => Horiz);
             end;
          when Per_Side =>
-            return (Top    => Length_To_Px (B.Sides (Top)),
-                    Right  => Length_To_Px (B.Sides (Right)),
-                    Bottom => Length_To_Px (B.Sides (Bottom)),
-                    Left   => Length_To_Px (B.Sides (Left)));
+            return (Top    => Non_Negative_Px (B.Sides (Top)),
+                    Right  => Non_Negative_Px (B.Sides (Right)),
+                    Bottom => Non_Negative_Px (B.Sides (Bottom)),
+                    Left   => Non_Negative_Px (B.Sides (Left)));
       end case;
    end Box_To_Pixels;
 
@@ -307,15 +316,15 @@ package body Adi.Layout_Util is
       case B.Kind is
          when Gap_Uniform =>
             declare
-               V : constant Pixel_Type := Length_To_Px (B.All_Edges);
+               V : constant Pixel_Type := Non_Negative_Px (B.All_Edges);
             begin
                return (V, V, V, V);
             end;
          when Per_Edge =>
-            return (Top    => Length_To_Px (B.Edges (Top)),
-                    Right  => Length_To_Px (B.Edges (Right)),
-                    Bottom => Length_To_Px (B.Edges (Bottom)),
-                    Left   => Length_To_Px (B.Edges (Left)));
+            return (Top    => Non_Negative_Px (B.Edges (Top)),
+                    Right  => Non_Negative_Px (B.Edges (Right)),
+                    Bottom => Non_Negative_Px (B.Edges (Bottom)),
+                    Left   => Non_Negative_Px (B.Edges (Left)));
       end case;
    end Border_To_Pixels;
 
@@ -372,8 +381,10 @@ package body Adi.Layout_Util is
       Pad : Edge_Pixels renames Padding;
       Bdr : Edge_Pixels renames Border;
    begin
-      return (Width  => Content.Width  + Pad.Left + Pad.Right  + Bdr.Left + Bdr.Right,
-              Height => Content.Height + Pad.Top  + Pad.Bottom + Bdr.Top  + Bdr.Bottom);
+      return (Width  => Pixel_Type'Max (0.0, Content.Width)
+                          + Pad.Left + Pad.Right + Bdr.Left + Bdr.Right,
+              Height => Pixel_Type'Max (0.0, Content.Height)
+                          + Pad.Top + Pad.Bottom + Bdr.Top + Bdr.Bottom);
    end Outer_Size;
 
    function Content_Box (Outer : Rectangle;
@@ -708,9 +719,9 @@ package body Adi.Layout_Util is
    begin
       case G.Kind is
          when Gap_Uniform =>
-            return Length_To_Px(G.All_Gap);
+            return Non_Negative_Px (G.All_Gap);
          when Gap_Separate =>
-            return Length_To_Px(G.Row_Gap);
+            return Non_Negative_Px (G.Row_Gap);
       end case;
    end Get_Row_Gap;
 
@@ -718,9 +729,9 @@ package body Adi.Layout_Util is
    begin
       case G.Kind is
          when Gap_Uniform =>
-            return Length_To_Px(G.All_Gap);
+            return Non_Negative_Px (G.All_Gap);
          when Gap_Separate =>
-            return Length_To_Px(G.Column_Gap);
+            return Non_Negative_Px (G.Column_Gap);
       end case;
    end Get_Column_Gap;
 

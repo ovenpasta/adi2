@@ -204,10 +204,12 @@ package body Adi.Widget.Html_View.Layout_Boxes is
 
       function To_Px (L : Length_Value) return Pixel_Type is
       begin
-         return Local_Length_To_Px
-           (C, L,
-            Container_Size => Container_Width,
-            Font_Size => Font_Px);
+         return Pixel_Type'Max
+           (0.0,
+            Local_Length_To_Px
+              (C, L,
+               Container_Size => Container_Width,
+               Font_Size => Font_Px));
       end To_Px;
    begin
       case Box.Kind is
@@ -536,7 +538,7 @@ package body Adi.Widget.Html_View.Layout_Boxes is
             function At_Zero (S : Size_Value) return Pixel_Type is
               (Pixel_Type'Max
                  (0.0,
-                  Box_Size (Style, Pixel_Type'Max (0.0, Local_Length_To_Px (C, S.Size, 0.0, Font_Px)),
+                  Box_Size (Style, Local_Length_To_Px (C, S.Size, 0.0, Font_Px),
                             In_W)
                   - In_W));
          begin
@@ -653,7 +655,8 @@ package body Adi.Widget.Html_View.Layout_Boxes is
             when Gap_Uniform  => G.All_Gap,
             when Gap_Separate => (if Row_Gap then G.Row_Gap else G.Column_Gap));
    begin
-      return Local_Length_To_Px (C, L, Of_Size, Local_Font_Size_Px (C, Style));
+      return Pixel_Type'Max
+        (0.0, Local_Length_To_Px (C, L, Of_Size, Local_Font_Size_Px (C, Style)));
    end Gap_Px;
 
    function Minimum_Px

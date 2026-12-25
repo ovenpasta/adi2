@@ -8344,9 +8344,6 @@ package body Adi.Widget is
                                  then
                                     Img_W := Img_H * Intrinsic_W / Intrinsic_H;
                                  end if;
-
-                                 Img_W := Pixel_Type'Max (0.0, Img_W);
-                                 Img_H := Pixel_Type'Max (0.0, Img_H);
                               end;
                            end if;
 
@@ -8891,7 +8888,8 @@ package body Adi.Widget is
    begin
       case Style.Flex_Basis.Kind is
          when Fixed =>
-            return Length_To_Px (Style.Flex_Basis.Size, Container_Main);
+            return Pixel_Type'Max
+              (0.0, Length_To_Px (Style.Flex_Basis.Size, Container_Main));
          when CSS_Styles.Content =>
             --  Sized from the content and nothing else. That is what
             --  separates it from auto, which lets a declared width or

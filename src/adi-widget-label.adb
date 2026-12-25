@@ -190,8 +190,7 @@ package body Adi.Widget.Label is
          end if;
       end;
 
-      return (Pixel_Type'Max (0.0, Result.Width),
-              Pixel_Type'Max (0.0, Result.Height));
+      return Result;
    end Resolved_Icon_Size;
 
    --  Shared by the unconstrained and the width-constrained measurement.

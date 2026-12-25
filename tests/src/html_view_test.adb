@@ -5388,6 +5388,27 @@ procedure Html_View_Test is
             & " afterimagenowrapwordfarpasttheend</div>");
       Assert (Text ("afterimage").Y < 15.0, "nor nowrap text after an image");
 
+      --  A size, padding or gap whose calc() comes out negative is zero.
+      Load ("<div style='width: calc(10px - 40px); height: calc(10px - 40px); padding: 10px;"
+            & " background: rgb(4, 5, 6)'></div>"
+            & "<div style='width: 50px; height: 10px; padding: calc(10px - 40px);"
+            & " background: rgb(7, 8, 9)'></div>"
+            & "<div style='display: flex; gap: calc(10px - 40px)'><div style='width: 50px'></div>"
+            & "<div style='width: 50px; height: 10px; background: rgb(1, 2, 3)'></div></div>");
+      Assert (Near (Panel (4, 5, 6).Width, 20.0) and then Near (Panel (4, 5, 6).Height, 20.0),
+              "a negative calc() size leaves the padding:"
+              & Panel (4, 5, 6).Width'Image & Panel (4, 5, 6).Height'Image);
+      Assert (Near (Panel (7, 8, 9).Width, 50.0) and then Near (Panel (7, 8, 9).Height, 10.0),
+              "a negative calc() padding is none:" & Panel (7, 8, 9).Width'Image);
+      Assert (Near (Panel (1, 2, 3).X, 50.0),
+              "nor does a negative calc() gap overlap items:" & Panel (1, 2, 3).X'Image);
+      Load ("<div style='display: flex; width: 300px; height: 10px'>"
+            & "<div style='flex: 1 1 calc(10px - 40px); background: rgb(4, 5, 6)'></div>"
+            & "<div style='flex: 1 1 0px; background: rgb(7, 8, 9)'></div></div>");
+      Assert (Near (Panel (4, 5, 6).Width, 150.0) and then Near (Panel (7, 8, 9).Width, 150.0),
+              "a negative calc() flex basis grows as 0 does:"
+              & Panel (4, 5, 6).Width'Image & Panel (7, 8, 9).Width'Image);
+
       --  calc() in a document: a width of the containing block less a
       --  length, a float beside it sized the same way.
       Load ("<div class='b' style='width: calc(100% - 100px); height: 10px'></div>"

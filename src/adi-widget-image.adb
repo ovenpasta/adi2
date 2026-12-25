@@ -147,9 +147,6 @@ package body Adi.Widget.Image is
                Img_Size.Width :=
                  Img_Size.Height * Intrinsic.Width / Intrinsic.Height;
             end if;
-
-            Img_Size.Width := Pixel_Type'Max (0.0, Img_Size.Width);
-            Img_Size.Height := Pixel_Type'Max (0.0, Img_Size.Height);
          end;
       end if;
 

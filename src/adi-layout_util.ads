@@ -71,6 +71,7 @@ package Adi.Layout_Util is
    function Get_Margin_Px (Style : Resolved_Style) return Edge_Pixels;
    function Get_Border_Width_Px (Style : Resolved_Style) return Edge_Pixels;
 
+   --  Padding and border widths: no edge is less than nothing.
    function Box_To_Pixels (B : CSS_Box_Value) return Edge_Pixels;
    function Border_To_Pixels (B : Border_Width_Value) return Edge_Pixels;
 
@@ -89,6 +90,8 @@ package Adi.Layout_Util is
    function Padding_Box (Outer : Rectangle;
                          Style : Resolved_Style) return Rectangle;
 
+   --  Content with padding and border around it. A content size less than
+   --  nothing, as negative margins can sum to, counts as nothing.
    function Outer_Size (Content : Size_2D;
                         Style   : Resolved_Style) return Size_2D;
 
@@ -205,7 +208,8 @@ package Adi.Layout_Util is
                            Viewport_Height : Pixel_Type := 0.0)
        return Pixel_Type;
 
-   --  Convert a font-related length to pixels, applying the active text scale.
+   --  Convert a font size to pixels, applying the active text scale; one
+   --  that comes out negative is zero.
    function Font_Length_To_Px
      (L : CSS_Styles.Length_Value;
       Container_Size : Pixel_Type := 0.0;
@@ -213,20 +217,25 @@ package Adi.Layout_Util is
       Root_Font_Size : Pixel_Type := 0.0;
       Viewport_Width : Pixel_Type := 0.0;
       Viewport_Height : Pixel_Type := 0.0)
-      return Pixel_Type;
+      return Pixel_Type
+     with Post => Font_Length_To_Px'Result >= 0.0;
 
    --  Convert Inset_Value to pixels; Auto yields 0.0
    function Inset_To_Px (V : CSS_Styles.Inset_Value;
                           Container_Size : Pixel_Type := 0.0)
        return Pixel_Type;
 
+   --  A width, height, or a minimum or maximum of one: auto and the
+   --  content keywords yield 0.0, and so does a calc() or percentage
+   --  that comes out negative (CSS Values 4, 10.12).
    function Size_To_Px (S : Size_Value;
                          Container_Size : Pixel_Type := 0.0;
                          Font_Size : Pixel_Type := Default_Root_Font_Size_Px;
                          Root_Font_Size : Pixel_Type := 0.0;
                          Viewport_Width : Pixel_Type := 0.0;
                          Viewport_Height : Pixel_Type := 0.0)
-       return Pixel_Type;
+       return Pixel_Type
+     with Post => Size_To_Px'Result >= 0.0;
 
    --  Resolve Border_Radius_Value to per-corner pixel values, properly
    --  routing each corner Length_Value through Length_To_Px so px ↔ dp
@@ -365,7 +374,7 @@ package Adi.Layout_Util is
       Context  : Flex_Layout_Context;
       Children : Flex_Child_Info_Array) return Rectangle_Array;
 
-   --  Gap extraction helpers
+   --  Gap extraction helpers; a gap is no less than nothing.
    function Get_Row_Gap(G : Gap_Value) return Pixel_Type;
    function Get_Column_Gap(G : Gap_Value) return Pixel_Type;
    function Get_Main_Gap(G : Gap_Value; Dir : Flex_Direction_Value) return Pixel_Type;

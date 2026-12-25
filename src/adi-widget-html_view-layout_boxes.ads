@@ -82,7 +82,8 @@ private package Adi.Widget.Html_View.Layout_Boxes is
      (Style      : Resolved_Style;
       D, Insets  : Pixel_Type;
       Border_Box : Boolean := False) return Pixel_Type is
-     (if Style.Box_Sizing = Content_Box_Sizing and then not Border_Box then D + Insets
+     (if Style.Box_Sizing = Content_Box_Sizing and then not Border_Box
+      then Pixel_Type'Max (0.0, D) + Insets
       else Pixel_Type'Max (D, Insets));
 
    --  Box_Size of the size S declares; Pixel_Type'Last for none.

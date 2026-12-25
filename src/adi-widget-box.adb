@@ -459,9 +459,8 @@ package body Adi.Widget.Box is
             return Get_Preferred_Size (W);
          when others =>
             return (Width  => Assigned_Width,
-                    Height => Block_Stack_Height
-                                + Padding.Top + Padding.Bottom
-                                + Border.Top + Border.Bottom);
+                    Height => Outer_Size
+                      ((0.0, Block_Stack_Height), Padding, Border).Height);
       end case;
 
       Count := In_Flow_Count (W);
@@ -524,8 +523,7 @@ package body Adi.Widget.Box is
       end if;
 
       return (Width  => Assigned_Width,
-              Height => Height + Padding.Top + Padding.Bottom
-                               + Border.Top + Border.Bottom);
+              Height => Outer_Size ((0.0, Height), Padding, Border).Height);
    end Measure_Content_At_Width;
 
    overriding function Measure_Content (W : Box_Widget) return Size_2D is
@@ -851,11 +849,9 @@ package body Adi.Widget.Box is
       --  off the width it was given.
       Inner_Width : constant Pixel_Type :=
         (if Assigned_Width = Unknown_Width then Unknown_Width
-         else Pixel_Type'Max
-                (0.0,
-                 Content_Box
-                   ((X => 0.0, Y => 0.0,
-                     Width => Assigned_Width, Height => 0.0), Style).Width));
+         else Content_Box
+                ((X => 0.0, Y => 0.0,
+                  Width => Assigned_Width, Height => 0.0), Style).Width);
 
       --  Read before the dispatching calls below, Flex_Row_Child_Widths
       --  the first of them: a stored style does not stand across them.

@@ -329,7 +329,7 @@ procedure Widget_Extension_Test is
          Float_Inputs."+" (Float_Inputs.Create_Handle (0.0, 10.0, 5.0)),
          Value_Inputs."+" (Value_Inputs.New_Widget));
       Check_Same_Flags
-        ("html view", Clicking,
+        ("html view", Pressable,
          Adi.Widget.Html_View."+" (Adi.Widget.Html_View.Create_Handle),
          Html_Views."+" (Html_Views.New_Widget));
       Check_Same_Flags

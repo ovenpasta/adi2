@@ -3628,5 +3628,51 @@ begin
          "a percentage max-height is none where the content gave the height");
    end;
 
+   --  An item shrinks below its declared size, down to its content (CSS
+   --  Flexbox 4.5, 9.7), whether it scrolls or not.
+   declare
+      procedure Check (Direction : Flex_Direction_Value; Overflow : Overflow_Value) is
+         Line  : Widget_Handle := +Adi.Widget.Box.Create_Handle;
+         Kids  : constant Widget_Pair (1 .. 3) := [others => +Adi.Widget.Box.Create_Handle];
+         Forty : constant Style_Rules :=
+           (Width      => Set (Size (Px (40.0))), Height => Set (Size (Px (40.0))),
+            Overflow_X => Set (Overflow), Overflow_Y => Set (Overflow), others => <>);
+
+         function Sizes (Main_1, Main_2 : Pixel_Type) return Boolean is
+           (abs (Get_Main_Size ((Get_Geometry (Kids (1)).Width, Get_Geometry (Kids (1)).Height),
+                                Direction) - Main_1) < 0.01
+            and then abs (Get_Main_Size ((Get_Geometry (Kids (2)).Width,
+                                          Get_Geometry (Kids (2)).Height), Direction)
+                          - Main_2) < 0.01);
+         Name : constant String := Direction'Image & " " & Overflow'Image;
+      begin
+         Set_Part_Style (Line, Main_Part, From
+           (Style_Rules'(Display => Set (Flex), Flex_Direction => Set (Direction),
+                         others  => <>)).Build);
+         for K in 1 .. 2 loop
+            Set_Part_Style (Kids (K), Main_Part, From (Forty).Build);
+            Add_Child (Line, Kids (K));
+         end loop;
+         Set_Geometry (Line, (0.0, 0.0, 50.0, 50.0));
+         Layout (Line);
+         Test_Support.Assert (Sizes (25.0, 25.0), Name & ": two 40px boxes share 50px");
+
+         Set_Part_Style (Kids (3), Main_Part, From
+           (Style_Rules'(Min_Width => Set (Size (Px (30.0))), Min_Height => Set (Size (Px (30.0))),
+                         others    => <>)).Build);
+         Add_Child (Kids (1), Kids (3));
+         Layout (Line);
+         Test_Support.Assert
+           ((if Overflow = Overflow_Visible then Sizes (30.0, 20.0) else Sizes (25.0, 25.0)),
+            Name & ": content holds a box that does not scroll");
+         Destroy (Line);
+      end Check;
+   begin
+      for Direction in Row .. Column loop
+         Check (Direction, Overflow_Visible);
+         Check (Direction, Overflow_Auto);
+      end loop;
+   end;
+
    Test_Support.Finish;
 end Min_Size_Test;

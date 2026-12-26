@@ -605,7 +605,9 @@ package body Adi.Widget.Html_View.Layout_Blocks is
          Of_H     : constant Pixel_Type := Pixel_Type'Max (0.0, Block_Def_H);
          Insets_H : constant Pixel_Type := Inset_Edges.Top + Inset_Edges.Bottom;
       begin
-         Decl_Box_H := Box_Px (C, Style.Height, Of_H, Style, Insets_H);
+         Decl_Box_H :=
+           (if As_Item and then Flow.Item_Auto_H then Pixel_Type'Last
+            else Box_Px (C, Style.Height, Of_H, Style, Insets_H));
          Max_Box_H := Box_Px (C, Style.Max_Height, Of_H, Style, Insets_H);
          Min_Box_H := Box_Px (C, Style.Min_Height, Of_H, Style, Insets_H);
          if Min_Box_H = Pixel_Type'Last then

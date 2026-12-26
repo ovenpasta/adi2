@@ -439,6 +439,8 @@ private package Adi.Widget.Html_View.Layout_Types is
       --  (an absolutely positioned box's, CSS 2.1 10.6.4): definite for
       --  its own content. Negative when its content decides.
       Item_Def_H  : Pixel_Type := -1.0;
+      --  The item is measured as if its declared height were auto.
+      Item_Auto_H : Boolean := False;
 
       --  Outside list markers waiting for the first line their items
       --  put content on.

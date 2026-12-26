@@ -34,7 +34,8 @@ private package Adi.Widget.Html_View.Layout_Items is
    --  in a flow of its own, and report where it ended. Box.Height is
    --  not read: the content decides, unless Def_H, when not negative,
    --  gives the item's border-box height, definite for what it holds
-   --  (Item_Def_H). Margin is the item's as its own
+   --  (Item_Def_H); Auto_H passes over the height it declares. Margin is
+   --  the item's as its own
    --  block entry will resolve it against Pct_Base; zero for an
    --  atomic item, which places none. The flow around it waits on the
    --  heap. With Stand_In, inside a trial, a placeable measurement kept
@@ -54,7 +55,8 @@ private package Adi.Widget.Html_View.Layout_Items is
       Bottom       : out Pixel_Type;
       Extent       : out Pixel_Type;
       Stand_In     : Boolean := False;
-      Def_H        : Pixel_Type := -1.0);
+      Def_H        : Pixel_Type := -1.0;
+      Auto_H       : Boolean := False);
 
    --  The layout units laying node Index out once counts (Work).
    function Node_Work (Self : Html_View; Index : Positive) return Natural;
@@ -85,7 +87,8 @@ private package Adi.Widget.Html_View.Layout_Items is
       Pct_Base     : Pixel_Type;
       Min_W, Max_W : out Pixel_Type);
 
-   --  An item's border-box height at border-box width Width.
+   --  An item's border-box height at border-box width Width; with
+   --  Auto_H, its content's, whatever height it declares.
    function Height_At
      (C            : in out Layout_Context;
       Parent       : Node;
@@ -93,7 +96,8 @@ private package Adi.Widget.Html_View.Layout_Items is
       Parent_Style : Resolved_Style;
       Margin       : Edge_Pixels;
       Pct_Base     : Pixel_Type;
-      Width        : Pixel_Type) return Pixel_Type;
+      Width        : Pixel_Type;
+      Auto_H       : Boolean := False) return Pixel_Type;
 
    --  Styles, margins, declared sizes and min-/max-content widths.
    --  Percentages resolve against Pct_Base across and Of_H down. A

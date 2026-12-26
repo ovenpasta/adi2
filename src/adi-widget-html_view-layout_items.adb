@@ -30,7 +30,8 @@ package body Adi.Widget.Html_View.Layout_Items is
       Src      : Item_Source;
       Pct_Base : Pixel_Type;
       Sizing   : Sizing_Mode;
-      Width    : Pixel_Type) return Trial_Key;
+      Width    : Pixel_Type;
+      Auto_H   : Boolean := False) return Trial_Key;
 
    --  An item's style and margins.
    procedure Measure_Style
@@ -126,6 +127,7 @@ package body Adi.Widget.Html_View.Layout_Items is
       Pct_Base : Pixel_Type;
       Sizing   : Sizing_Mode;
       Width    : Pixel_Type;
+      Auto_H   : Boolean;
       Bottom   : out Pixel_Type;
       Extent   : out Pixel_Type) return Trial_State_Access
      with No_Inline;
@@ -173,7 +175,8 @@ package body Adi.Widget.Html_View.Layout_Items is
       Sizing       : Sizing_Mode;
       Width        : Pixel_Type;
       Bottom       : out Pixel_Type;
-      Extent       : out Pixel_Type);
+      Extent       : out Pixel_Type;
+      Auto_H       : Boolean := False);
 
    function Item_Sources
      (C      : in out Layout_Context;
@@ -346,7 +349,8 @@ package body Adi.Widget.Html_View.Layout_Items is
       Src      : Item_Source;
       Pct_Base : Pixel_Type;
       Sizing   : Sizing_Mode;
-      Width    : Pixel_Type) return Trial_Key
+      Width    : Pixel_Type;
+      Auto_H   : Boolean := False) return Trial_Key
    is
       N : constant Positive := First_Node (C, Parent, Src);
    begin
@@ -358,6 +362,7 @@ package body Adi.Widget.Html_View.Layout_Items is
          Width  => (if Sizing = Normal_Sizing then Sixty_Fourths (Width) else 0),
          Base   => Sixty_Fourths (Pct_Base),
          Of_H   => (if C.Block_Def_H < 0.0 then -1 else Sixty_Fourths (C.Block_Def_H)),
+         Auto_H => Auto_H,
          Captionless =>
            (if C.Captionless /= 0
               and then (N = C.Captionless
@@ -510,7 +515,8 @@ package body Adi.Widget.Html_View.Layout_Items is
       Bottom       : out Pixel_Type;
       Extent       : out Pixel_Type;
       Stand_In     : Boolean := False;
-      Def_H        : Pixel_Type := -1.0)
+      Def_H        : Pixel_Type := -1.0;
+      Auto_H       : Boolean := False)
    is
       Outer : Flow_State_Access;
    begin
@@ -526,6 +532,7 @@ package body Adi.Widget.Html_View.Layout_Items is
       Outer := Saved_Flow (C);
       Open_Item_Flow (C, Outer.all, Box, Margin, Pct_Base, Sizing);
       C.Flow.Item_Def_H := Def_H;
+      C.Flow.Item_Auto_H := Auto_H;
 
       if Src.Element > 0 then
          if Src.Holder > 0 then
@@ -741,11 +748,12 @@ package body Adi.Widget.Html_View.Layout_Items is
       Pct_Base : Pixel_Type;
       Sizing   : Sizing_Mode;
       Width    : Pixel_Type;
+      Auto_H   : Boolean;
       Bottom   : out Pixel_Type;
       Extent   : out Pixel_Type) return Trial_State_Access
    is
       --  Margin follows from Pct_Base, so the key need not carry it.
-      Key : constant Trial_Key := Trial_Key_Of (C, Parent, Src, Pct_Base, Sizing, Width);
+      Key : constant Trial_Key := Trial_Key_Of (C, Parent, Src, Pct_Base, Sizing, Width, Auto_H);
       T   : Trial_State_Access;
    begin
       if Kept_Trial (C, Key, Bottom, Extent) then
@@ -786,10 +794,11 @@ package body Adi.Widget.Html_View.Layout_Items is
       Sizing       : Sizing_Mode;
       Width        : Pixel_Type;
       Bottom       : out Pixel_Type;
-      Extent       : out Pixel_Type)
+      Extent       : out Pixel_Type;
+      Auto_H       : Boolean := False)
    is
       T : Trial_State_Access :=
-        Open_Trial (C, Parent, Src, Pct_Base, Sizing, Width, Bottom, Extent);
+        Open_Trial (C, Parent, Src, Pct_Base, Sizing, Width, Auto_H, Bottom, Extent);
    begin
       if T = null then
          return;
@@ -799,7 +808,7 @@ package body Adi.Widget.Html_View.Layout_Items is
       begin
          Lay_Out_Item
            (C, Parent, Src, Parent_Style, "", (0.0, 0.0, Width, 0.0), Margin,
-            Pct_Base, Sizing, T.R.Bottom, T.R.Extent);
+            Pct_Base, Sizing, T.R.Bottom, T.R.Extent, Auto_H => Auto_H);
       exception
          when others =>
             C.Open_Trial := T.Outer;
@@ -839,12 +848,13 @@ package body Adi.Widget.Html_View.Layout_Items is
       Parent_Style : Resolved_Style;
       Margin       : Edge_Pixels;
       Pct_Base     : Pixel_Type;
-      Width        : Pixel_Type) return Pixel_Type
+      Width        : Pixel_Type;
+      Auto_H       : Boolean := False) return Pixel_Type
    is
       Bottom, Extent : Pixel_Type;
    begin
       Trial (C, Parent, Src, Parent_Style, Margin, Pct_Base,
-             Normal_Sizing, Width, Bottom, Extent);
+             Normal_Sizing, Width, Bottom, Extent, Auto_H);
       return Pixel_Type'Max (0.0, Bottom);
    end Height_At;
 
@@ -1040,7 +1050,13 @@ package body Adi.Widget.Html_View.Layout_Items is
               (C, Parent, Src, Style, Link, Boxes (I), Items (I).Flow_Margin,
                Pct_Base, Normal_Sizing, Bottom, Extent,
                Stand_In => not Items (I).Replaced,
-               Def_H    => (if Items (I).Replaced then Boxes (I).Height else -1.0));
+               --  A height flexed away from the declared one is the
+               --  definite one (CSS Flexbox 9.8).
+               Def_H    =>
+                 (if Items (I).Replaced
+                    or else (Items (I).Decl_H /= Pixel_Type'Last
+                             and then Boxes (I).Height /= Items (I).Decl_H)
+                  then Boxes (I).Height else -1.0));
             Item_Style_For := 0;
             --  The item's own panel is the first thing it added; the
             --  box the layout gave it overrides its content.

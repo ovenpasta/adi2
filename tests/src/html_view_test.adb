@@ -2736,6 +2736,31 @@ procedure Html_View_Test is
       Expect ("and the item after it", 2, 0.0, 30.0, 100.0, 20.0);
       Expect ("a row item's max-width", 3, 0.0, 200.0, 30.0, 20.0);
 
+      --  A column item shrinks below its declared height, down to its
+      --  content (CSS Flexbox 4.5, 9.7), and what it holds is laid out
+      --  in the height it comes to (9.8).
+      Load
+        ("<!DOCTYPE html><style>body{margin:0}.c{display:flex;flex-direction:column;"
+         & "width:100px;height:50px}.c>div{height:40px}</style>"
+         & "<div class=c><div style='background:rgb(10,20,1);display:flex;align-items:center'>"
+         & "<p style='margin:0;width:10px;height:5px;background:rgb(10,20,2)'></p></div>"
+         & "<div style='background:rgb(10,20,3)'></div></div>"
+         & "<div class=c><div style='background:rgb(10,20,4)'><div style='height:30px'></div></div>"
+         & "<div style='background:rgb(10,20,5)'></div></div>"
+         & "<div class=c><div style='background:rgb(10,20,6);flex-shrink:0'></div>"
+         & "<div style='background:rgb(10,20,7);min-height:15px'></div></div>"
+         & "<div class=c style='height:100px'><div style='background:rgb(10,20,8);flex:1;height:80px'>"
+         & "</div><div style='background:rgb(10,20,9);flex:1'></div></div>");
+      Expect ("two 40px items share 50px", 1, 0.0, 0.0, 100.0, 25.0);
+      Expect ("content centred in the shrunk box", 2, 0.0, 10.0, 10.0, 5.0);
+      Expect ("the second of them", 3, 0.0, 25.0, 100.0, 25.0);
+      Expect ("content holds an item", 4, 0.0, 50.0, 100.0, 30.0);
+      Expect ("and the other gives way", 5, 0.0, 80.0, 100.0, 20.0);
+      Expect ("flex-shrink: 0 keeps the height", 6, 0.0, 100.0, 100.0, 40.0);
+      Expect ("a minimum holds", 7, 0.0, 140.0, 100.0, 15.0);
+      Expect ("a zero basis stands over a height", 8, 0.0, 150.0, 100.0, 50.0);
+      Expect ("both sharing alike", 9, 0.0, 200.0, 100.0, 50.0);
+
       --  A wrapped column's items stretch to their line (CSS Flexbox
       --  9.4 steps 7, 8 and 11).
       Load

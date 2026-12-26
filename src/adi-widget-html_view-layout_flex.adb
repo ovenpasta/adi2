@@ -42,15 +42,26 @@ package body Adi.Widget.Html_View.Layout_Flex is
       Style  : Resolved_Style)
      with No_Inline;
 
-   --  Item I's sizes from its preferred height H, and what the solver
-   --  places it by.
+   --  Item I's sizes from its preferred height H and, in a column, the
+   --  height Content_H of its content, and what the solver places it by.
    procedure Finish_Flex_Item
-     (C     : Layout_Context;
-      F     : in out Flex_State;
-      It    : Item_Measure;
-      I     : Positive;
-      H     : Pixel_Type)
+     (C         : Layout_Context;
+      F         : in out Flex_State;
+      It        : Item_Measure;
+      I         : Positive;
+      H         : Pixel_Type;
+      Content_H : Pixel_Type)
      with No_Inline;
+
+   --  What a column's items ask for, margins and gaps included.
+   function Items_Down (F : Flex_State; Items : Item_Measure_Array) return Pixel_Type;
+
+   --  Whether item I of a column, Asked being Items_Down, may end below
+   --  its declared height, so that its automatic minimum needs the height
+   --  of its content (CSS Flexbox 4.5).
+   function May_Shrink
+     (F : Flex_State; Items : Item_Measure_Array; I : Positive; Style : Resolved_Style;
+      Asked : Pixel_Type) return Boolean;
 
    --  Item I known, and the width given out to it in F.Across.
    procedure Start_Reheight
@@ -201,12 +212,40 @@ package body Adi.Widget.Html_View.Layout_Flex is
       Know_Flex_Item (C, F, Items, I);
    end Start_Flex_Item;
 
+   function Items_Down (F : Flex_State; Items : Item_Measure_Array) return Pixel_Type is
+      Total : Pixel_Type := F.Main_Gap * Pixel_Type (F.Count - 1);
+   begin
+      for I in 1 .. F.Count loop
+         Total := Total + Hypothetical_Main_Size (F.Infos_H.Data (I))
+           + Items (I).Margin.Top + Items (I).Margin.Bottom;
+      end loop;
+      return Total;
+   end Items_Down;
+
+   function May_Shrink
+     (F : Flex_State; Items : Item_Measure_Array; I : Positive; Style : Resolved_Style;
+      Asked : Pixel_Type) return Boolean
+   is
+      It   : Item_Measure renames Items (I);
+      Info : Flex_Child_Info renames F.Infos_H.Data (I);
+      Line : constant Pixel_Type :=
+        (if Style.Flex_Wrap = No_Wrap then Asked
+         else Hypothetical_Main_Size (Info) + It.Margin.Top + It.Margin.Bottom);
+   begin
+      return It.Decl_H /= Pixel_Type'Last
+        and then It.Style.Min_Height.Kind /= Fixed
+        and then not Is_Scroll_Container (It.Style.Overflow_Y)
+        and then (Info.Flex_Basis < Info.Min_Main
+                  or else (Info.Flex_Shrink > 0.0 and then Line > F.Fixed_H));
+   end May_Shrink;
+
    procedure Finish_Flex_Item
-     (C     : Layout_Context;
-      F     : in out Flex_State;
-      It    : Item_Measure;
-      I     : Positive;
-      H     : Pixel_Type)
+     (C         : Layout_Context;
+      F         : in out Flex_State;
+      It        : Item_Measure;
+      I         : Positive;
+      H         : Pixel_Type;
+      Content_H : Pixel_Type)
    is
       S     : Resolved_Style renames It.Style;
       Sizes : Flex_Item_Sizes renames F.Sizes;
@@ -222,7 +261,7 @@ package body Adi.Widget.Html_View.Layout_Flex is
                       (C, S.Flex_Basis.Size, F.Of_H, Local_Font_Size_Px (C, S)),
                     Down (It.Insets))
             else H);
-         Sizes.Content_Min := (It.Min_C, H);
+         Sizes.Content_Min := (It.Min_C, Content_H);
          Sizes.Preferred.Height := H;
       end if;
       F.Infos_H.Data (I) := Make_Flex_Child_Info (S, F.Dir, Sizes);
@@ -290,13 +329,7 @@ package body Adi.Widget.Html_View.Layout_Flex is
          if F.Fixed_H /= Pixel_Type'Last then
             F.Ctx.Container.Height := F.Fixed_H;
          else
-            for I in 1 .. F.Count loop
-               F.Ctx.Container.Height := F.Ctx.Container.Height
-                 + Hypothetical_Main_Size (Infos (I))
-                 + Items (I).Margin.Top + Items (I).Margin.Bottom
-                 + (if I > 1 then F.Main_Gap else 0.0);
-            end loop;
-            F.Ctx.Container.Height := Pixel_Type'Max (F.Ctx.Container.Height, F.Min_H);
+            F.Ctx.Container.Height := Pixel_Type'Max (Items_Down (F, Items), F.Min_H);
          end if;
          Compute_Flex_Layout (F.Ctx, Infos);
       end if;
@@ -399,14 +432,34 @@ package body Adi.Widget.Html_View.Layout_Flex is
          --  A row's heights wait for the widths the lines give out.
          for I in 1 .. F.Count loop
             Start_Flex_Item (C, F.all, Items, I, Style);
-            Finish_Flex_Item
-              (C, F.all, Items (I), I,
-               (if Items (I).Decl_H /= Pixel_Type'Last then Items (I).Decl_H
-                elsif F.Is_Row then 0.0
-                else Height_At (C, Parent, F.Src, Style,
-                                Items (I).Flow_Margin, F.Pct_Base, F.Across)));
+            declare
+               H : constant Pixel_Type :=
+                 (if Items (I).Decl_H /= Pixel_Type'Last then Items (I).Decl_H
+                  elsif F.Is_Row then 0.0
+                  else Height_At (C, Parent, F.Src, Style,
+                                  Items (I).Flow_Margin, F.Pct_Base, F.Across));
+            begin
+               Finish_Flex_Item (C, F.all, Items (I), I, H, Content_H => H);
+            end;
             Item_Style_For := 0;
          end loop;
+
+         if not F.Is_Row then
+            declare
+               Asked : constant Pixel_Type := Items_Down (F.all, Items);
+            begin
+               for I in 1 .. F.Count loop
+                  if May_Shrink (F.all, Items, I, Style, Asked) then
+                     Start_Flex_Item (C, F.all, Items, I, Style);
+                     Finish_Flex_Item
+                       (C, F.all, Items (I), I, Items (I).Decl_H,
+                        Content_H => Height_At (C, Parent, F.Src, Style, Items (I).Flow_Margin,
+                                                F.Pct_Base, F.Across, Auto_H => True));
+                     Item_Style_For := 0;
+                  end if;
+               end loop;
+            end;
+         end if;
 
          Start_Flex_Lines (F.all, Items, Style);
 

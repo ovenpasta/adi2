@@ -11652,6 +11652,34 @@ procedure Html_View_Test is
          Tick (Win, 0.1);
          Assert (Offset = Old, "until the release");
       end;
+
+      Show ("<p>some words <a href='x'>link</a> <span>more</span></p>");
+      HV.Select_All (W);
+      HV.Set_Selectable (W, False);
+      Expect ("", "a view made not selectable drops its selection");
+      HV.Select_All (W);
+      Adi.Widget.On_Key_Down
+        (+W, Adi.SDL.Events.SDL_SCANCODE_A, Adi.SDL.Events.SDL_KMOD_CTRL, False);
+      Click ("words", 2, 16.0);
+      declare
+         P : constant Adi.Core.Rectangle := Point ("some");
+         Q : constant Adi.Core.Rectangle := Point ("more");
+      begin
+         On_Mouse_Down (Win, P.X, P.Y, Adi.Core.Left_Button, 1);
+         On_Mouse_Move (Win, Q.X, Q.Y);
+         On_Mouse_Up (Win, Q.X, Q.Y, Adi.Core.Left_Button);
+      end;
+      Hold ("some", 100.0);
+      Expect ("", "and takes none by call, key, click, drag or finger");
+      Assert (not Adi.Widget.Takes_Key
+                    (+W, Adi.SDL.Events.SDL_SCANCODE_C, Adi.SDL.Events.SDL_KMOD_CTRL),
+              "nor the keys of one");
+      Clicks := 0;
+      Click ("link", 1);
+      Assert (Clicks = 1, "its links work:" & Clicks'Image);
+      HV.Set_Selectable (W, True);
+      Click ("words", 2, 16.0);
+      Expect ("words", "until it is selectable again");
       Destroy (Win);
       New_Line;
    end Test_Selection_In_Window;

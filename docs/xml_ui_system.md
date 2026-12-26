@@ -165,7 +165,7 @@ All 19 widget tags defined in `tools/widgets.xml`:
 | `animated-widget` | `Adi.Widget.Animated_Widget` | children | no | `looping` |
 | `rlottie` | `Adi.Widget.RLottie` | children | no | `looping` |
 | `image` | `Adi.Widget.Image` | children | no | `src` |
-| `html-view` | `Adi.Widget.Html_View` | children | no | — |
+| `html-view` | `Adi.Widget.Html_View` | children | no | `selectable` |
 | `texture-view` | `Adi.Widget.Texture_View` | children | no | — |
 | `list-box` | `Adi.Widget.List_Box` | rows | yes | `generic`, `on-item-clicked`, `on-item-activated`, `on-selection-changed` |
 | `slider` | `Adi.Widget.Slider` | — | yes | `generic`, `min`, `max`, `value`, `on-changed` |

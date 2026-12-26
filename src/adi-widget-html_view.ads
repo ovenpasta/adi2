@@ -377,6 +377,12 @@ package Adi.Widget.Html_View is
    --  The selected text as the last layout shows it, as plain text; ""
    --  without a selection. Document_Busy as for Set_HTML.
    function Selected_Text (H : Html_View_Handle) return String;
+   --  Whether text can be selected and copied; True at first. While it
+   --  cannot, nothing is selected: the pointer only follows links and
+   --  opens details, and Select_All does nothing. Document_Busy as for
+   --  Set_HTML.
+   procedure Set_Selectable (H : Html_View_Handle; Value : Boolean);
+   function Is_Selectable (H : Html_View_Handle) return Boolean;
 
    overriding procedure Build_Items (Self : in out Html_View);
    overriding procedure Render_Content
@@ -402,7 +408,7 @@ package Adi.Widget.Html_View is
    --  Selecting past its top or bottom, a view that scrolls does.
    overriding procedure On_Tick (Self : in out Html_View; DT : Duration);
 
-   overriding function Selects_Word_On_Long_Press (Self : Html_View) return Boolean is (True);
+   overriding function Selects_Word_On_Long_Press (Self : Html_View) return Boolean;
    --  Selects the word, and activates no link or summary.
    overriding procedure On_Long_Press (Self : in out Html_View; X, Y : Pixel_Type);
 
@@ -1372,6 +1378,7 @@ private
       Default_Counted : Boolean := False;
       Default_Count   : Natural := 0;
       Quirks_Detection : Boolean := False;
+      Selectable       : Boolean := True;
 
       --  Advances whenever the document itself changes: new source, new
       --  stylesheet, or a different asset loader, which drops the image

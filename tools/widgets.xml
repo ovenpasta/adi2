@@ -137,6 +137,7 @@
     <package>Adi.Widget.Html_View</package>
     <handle-type>Html_View_Handle</handle-type>
     <create-handle>{package}.Create_Handle</create-handle>
+    <attribute name="selectable" type="bool" setter="Set_Selectable"/>
   </widget>
 
   <widget tag="list-box" generic="true" children-mode="rows">

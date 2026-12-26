@@ -1531,8 +1531,10 @@ package body Adi.Widget.Html_View is
    begin
       if Ptr /= null then
          Refuse_If_Busy (Html_View (Ptr.all));
-         Selection.Select_All (Html_View (Ptr.all).Doc.all);
-         Mark_Render_Dirty (Ptr.all);
+         if Html_View (Ptr.all).Selectable then
+            Selection.Select_All (Html_View (Ptr.all).Doc.all);
+            Mark_Render_Dirty (Ptr.all);
+         end if;
       end if;
    end Select_All;
 
@@ -1545,6 +1547,32 @@ package body Adi.Widget.Html_View is
       Refuse_If_Busy (Html_View (Ptr.all));
       return Selection.Text (Html_View (Ptr.all).Doc.all);
    end Selected_Text;
+
+   procedure Set_Selectable (H : Html_View_Handle; Value : Boolean) is
+      Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
+   begin
+      if Ptr = null then
+         return;
+      end if;
+      declare
+         View : Html_View renames Html_View (Ptr.all);
+      begin
+         Refuse_If_Busy (View);
+         View.Selectable := Value;
+         if not Value and then View.Doc /= null then
+            View.Doc.Selected := (others => <>);
+            View.Doc.Anchor := (others => <>);
+            View.Doc.Gesture := No_Gesture;
+            Mark_Render_Dirty (Ptr.all);
+         end if;
+      end;
+   end Set_Selectable;
+
+   function Is_Selectable (H : Html_View_Handle) return Boolean is
+      Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
+   begin
+      return Ptr /= null and then Html_View (Ptr.all).Selectable;
+   end Is_Selectable;
 
    procedure Set_Content_Scale
      (Self  : in out Html_View;
@@ -1944,6 +1972,10 @@ package body Adi.Widget.Html_View is
          Mark_Dirty (Self);
       end if;
 
+      if not Self.Selectable then
+         return;
+      end if;
+
       Self.Doc.Gesture := Press_Held;
       Self.Doc.Pointer_X := X;
       Self.Doc.Pointer_Y := Y;
@@ -1958,6 +1990,9 @@ package body Adi.Widget.Html_View is
          Selection.Select_Block (Self, X, Y);
       end if;
    end On_Mouse_Down;
+
+   overriding function Selects_Word_On_Long_Press (Self : Html_View) return Boolean is
+     (Self.Selectable);
 
    overriding procedure On_Long_Press (Self : in out Html_View; X, Y : Pixel_Type) is
    begin
@@ -2049,10 +2084,10 @@ package body Adi.Widget.Html_View is
       Scancode : Adi.SDL.Events.SDL_Scancode;
       Key_Mod  : Adi.SDL.Events.SDL_Keymod) return Boolean
    is
-      pragma Unreferenced (Self);
       use Adi.SDL.Events;
    begin
-      return (Key_Mod and SDL_KMOD_CTRL) /= 0
+      return Self.Selectable
+        and then (Key_Mod and SDL_KMOD_CTRL) /= 0
         and then (Scancode = SDL_SCANCODE_A or else Scancode = SDL_SCANCODE_C);
    end Takes_Key;
 

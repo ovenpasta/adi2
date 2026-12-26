@@ -20,4 +20,18 @@ private package Adi.Widget.Html_View.Selection is
    --  around a p, a tab between cells; none at either end.
    function Text (Doc : Document_State) return String;
 
+   --  What is selected of an item drawing Run, its text Length bytes
+   --  long: the bytes after From up to To; none when they are equal.
+   procedure Selected_Columns
+     (Doc      : Document_State;
+      Run      : Text_Run;
+      Length   : Natural;
+      From, To : out Natural)
+   with Post => From <= To and then To <= Length;
+
+   --  Where in It, a text item, the first Column bytes of its text end:
+   --  its right edge for none of a right-to-left one. Measured in the
+   --  item's own style.
+   function Edge_Of (Self : in out Html_View; It : Item; Column : Natural) return Pixel_Type;
+
 end Adi.Widget.Html_View.Selection;

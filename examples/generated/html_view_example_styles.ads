@@ -264,12 +264,19 @@ package Html_View_Example_Styles is
         .Radius (Radius (Px (5.0)))
      .Build;
 
+   --  Style for class 'html-view'::selected
+   Html_View_Class_Selected_Widget : constant Widget_Style :=
+     Style_Of
+        .Background (RGBA (134, 111, 86, 0.28))
+     .Build;
+
    --  Part styles bundle for class 'html-view'
    Html_View_Class_Part_Styles : constant Part_Style_Array :=
      [
       Main_Part => (Style => Html_View_Class_Widget, Enabled => True),
       Knob_Part => (Style => Html_View_Class_Knob_Widget, Enabled => True),
       Scroll_Part => (Style => Html_View_Class_Scroll_Widget, Enabled => True),
+      Selected_Part => (Style => Html_View_Class_Selected_Widget, Enabled => True),
       others => <>
    ];
 

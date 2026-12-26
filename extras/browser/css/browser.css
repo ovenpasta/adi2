@@ -131,6 +131,10 @@
     background-color: #ffffff;
 }
 
+.view::selected {
+    background-color: rgba(59, 130, 246, 0.25);
+}
+
 .view::scroll {
     width: 10px;
     padding: 2px;

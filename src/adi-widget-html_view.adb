@@ -713,6 +713,67 @@ package body Adi.Widget.Html_View is
         (R.Y + R.Height >= Band.Y and then R.Y <= Band.Y + Band.Height);
 
       First : Boolean := True;
+
+      Selecting : constant Boolean :=
+        Selection.Precedes (Self.Doc.Selected.First, Self.Doc.Selected.Last);
+      --  The last highlight, on whole pixels, and its item while the next
+      --  text beside it may share it: nothing was drawn since.
+      Last   : Rectangle := (others => 0.0);
+      Shared : Natural := 0;
+
+      --  The highlight of text item It, placed: added before it, or
+      --  the last one widened over it. Beside another on its line it
+      --  starts at that one's edge, so no pixel between them is painted
+      --  twice or left out.
+      procedure Add_Highlight (It : Item) is
+         function Snap (V : Pixel_Type) return Pixel_Type is (Pixel_Type (Device_Round (V)));
+         Top         : constant Pixel_Type := Snap (It.Geometry.Y);
+         Height      : constant Pixel_Type := Snap (It.Geometry.Y + It.Geometry.Height) - Top;
+         From, To    : Natural := 0;
+         Edge, Left, Right : Pixel_Type;
+         Beside      : Boolean := False;
+      begin
+         if It.Source > 0 then
+            Selection.Selected_Columns
+              (Self.Doc.all, L.Runs (It.Source), Length (It.Text_Content), From, To);
+         end if;
+         if From = To then
+            Shared := 0;
+            return;
+         end if;
+         Edge := Snap (Selection.Edge_Of (Self, It, From));
+         Right := Snap (Selection.Edge_Of (Self, It, To));
+         Left := Pixel_Type'Min (Edge, Right);
+         Right := Pixel_Type'Max (Edge, Right);
+         if Last.Y = Top and then Last.Height = Height then
+            if abs (Left - (Last.X + Last.Width)) <= 1.0 then
+               Left := Last.X + Last.Width;
+               Beside := True;
+            elsif abs (Right - Last.X) <= 1.0 then
+               Right := Last.X;
+               Beside := True;
+            end if;
+         end if;
+         Right := Pixel_Type'Max (Left, Right);
+         if Beside and then Shared > 0
+           and then Self.Items (Shared).Has_Clip = It.Has_Clip
+           and then Self.Items (Shared).Clip = It.Clip
+         then
+            Last.Width := Last.Width + Right - Left;
+            Last.X := Pixel_Type'Min (Last.X, Left);
+            Self.Items.Reference (Shared).Geometry := Last;
+         else
+            Last := (Left, Top, Right - Left, Height);
+            declare
+               Panel : Item := Make_Panel (Selected_Part, Last, It.Z_Order);
+            begin
+               Panel.Has_Clip := It.Has_Clip;
+               Panel.Clip := It.Clip;
+               Add_Item (Self, Panel);
+            end;
+            Shared := Item_Count (Self);
+         end if;
+      end Add_Highlight;
    begin
       Clear_Items (Self);
       for It of L.Items loop
@@ -740,6 +801,9 @@ package body Adi.Widget.Html_View is
                        and then Is_Unseen (Ref (It.Style_Override).all))
                  and then Overlaps_Band (Paint_Bounds (It, Placed_Item.Geometry))
                then
+                  if Selecting then
+                     Add_Highlight (Placed_Item);
+                  end if;
                   Add_Item (Self, Placed_Item);
                end if;
             end if;
@@ -1444,6 +1508,7 @@ package body Adi.Widget.Html_View is
       if Ptr /= null then
          Refuse_If_Busy (Html_View (Ptr.all));
          Selection.Select_All (Html_View (Ptr.all).Doc.all);
+         Mark_Render_Dirty (Ptr.all);
       end if;
    end Select_All;
 

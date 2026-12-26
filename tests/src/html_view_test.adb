@@ -1,6 +1,7 @@
 pragma Ada_2022;
 
 with Ada.Calendar;
+with Ada.Containers.Vectors;
 with Ada.Environment_Variables;
 with Ada.Exceptions;
 with Ada.Strings.Fixed;
@@ -15,6 +16,8 @@ with Adi.Layout_Util;
 with Adi.OS;
 with Adi.SDL;
 with Adi.SDL.Events;
+with Adi.SDL.Render;
+with Adi.SDL.Surface;
 with Adi.Resolved_Styles; use Adi.Resolved_Styles;
 with Adi.Widget_Styles;
 with Adi.Widget;
@@ -22,6 +25,8 @@ with Adi.CSS_Parser.Testing;
 with Adi.Line_Breaks;
 with Adi.Widget.Html_View;
 with Adi.Widget.Html_View.Testing;
+with Adi.Window;
+with Interfaces.C;
 with Test_Support; use Test_Support;
 
 procedure Html_View_Test is
@@ -10294,6 +10299,207 @@ procedure Html_View_Test is
       New_Line;
    end Test_Selected_Text;
 
+   use type Adi.Core.Rectangle;
+   package Panel_Vectors is new Ada.Containers.Vectors (Positive, Adi.Core.Rectangle);
+
+   --  The panels lying under the selected text of W.
+   function Highlights
+     (W : Adi.Widget.Html_View.Html_View_Handle) return Panel_Vectors.Vector is
+   begin
+      return Result : Panel_Vectors.Vector do
+         for I in 1 .. Adi.Widget.Item_Count (+W) loop
+            if Adi.Widget.Get_Item (+W, I).Part = Adi.Widget.Selected_Part then
+               Result.Append (Adi.Widget.Get_Item (+W, I).Geometry);
+            end if;
+         end loop;
+      end return;
+   end Highlights;
+
+   procedure Test_Selection_Highlight is
+      package HV renames Adi.Widget.Html_View;
+      use type HV.Testing.Layout_Pass_Counter;
+      W : constant HV.Html_View_Handle := HV.Create_Handle;
+
+      procedure Show (HTML : String; Width : Adi.Core.Pixel_Type := 600.0) is
+      begin
+         HV.Set_HTML (W, "<style>body { margin: 0; font-size: 20px }</style>" & HTML);
+         Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => Width, Height => 400.0));
+         Adi.Widget.Build_Items (+W);
+      end Show;
+
+      procedure Select_From (First, Last : String) is
+      begin
+         HV.Testing.Select_Between (W, First, Last);
+         Adi.Widget.Build_Items (+W);
+      end Select_From;
+
+      function Text_Box (Needle : String) return Adi.Core.Rectangle is
+        (Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, Needle)).Geometry);
+
+      function Right_Of (R : Adi.Core.Rectangle) return Adi.Core.Pixel_Type is (R.X + R.Width);
+
+      procedure Expect (Got, Left, Right : Adi.Core.Pixel_Type; Panel_Right : Adi.Core.Pixel_Type;
+                        What : String) is
+      begin
+         Assert (Nearly_Equal (Got, Left, 1.0) and then Nearly_Equal (Panel_Right, Right, 1.0),
+                 What & ":" & Got'Image & " .." & Panel_Right'Image
+                 & " /=" & Left'Image & " .." & Right'Image);
+      end Expect;
+
+      procedure Expect (Panel : Adi.Core.Rectangle; Left, Right : Adi.Core.Pixel_Type; What : String) is
+      begin
+         Expect (Panel.X, Left, Right, Right_Of (Panel), What);
+      end Expect;
+
+      P : Panel_Vectors.Vector;
+   begin
+      Put_Line ("Test: selection highlight");
+
+      Show ("<div>one two <b>three</b></div>");
+      Assert (Highlights (W).Is_Empty, "nothing selected, nothing highlighted");
+      declare
+         Passes : constant HV.Testing.Layout_Pass_Counter := HV.Testing.Layout_Pass_Count (W);
+         First  : constant Positive := Find_Text_Item_Index (W, "one");
+      begin
+         HV.Select_All (W);
+         Assert (Adi.Widget.Is_Dirty (+W), "selecting repaints");
+         Adi.Widget.Build_Items (+W);
+         P := Highlights (W);
+         Assert (HV.Testing.Layout_Pass_Count (W) = Passes, "without a layout");
+         Assert (P.Last_Index = 1, "words side by side share a panel");
+         Expect (P (1), Text_Box ("one").X, Right_Of (Text_Box ("three")), "over all of them");
+         Assert (P (1).Y = Text_Box ("one").Y and then P (1).Height = Text_Box ("one").Height,
+                 "as tall as their line");
+         Assert (Adi.Widget.Get_Item (+W, First).Part = Adi.Widget.Selected_Part
+                 and then Find_Text_Item_Index (W, "one") = First + 1,
+                 "drawn just before the text");
+      end;
+
+      Show ("<div>one two three four</div>", 100.0);
+      Select_From ("two", "three");
+      P := Highlights (W);
+      Assert (P.Last_Index = 2, "a panel a line:" & P.Last_Index'Image);
+      Assert (P (1).Y + P (1).Height = P (2).Y, "the lines' panels meet");
+
+      Show ("<div>A<span>BC</span>D</div><p>ABCD</p>");
+      Select_From ("BCD", "BC");
+      P := Highlights (W);
+      Assert (P.Last_Index = 1, "one panel in a word");
+      Expect (P (1), Text_Box ("ABCD").X + Text_Box ("BC").X - Text_Box ("A").X,
+              Text_Box ("ABCD").X + Right_Of (Text_Box ("BC")) - Text_Box ("A").X,
+              "part of a word");
+
+      declare
+         Word   : constant String := WW_Encode.Encode (Wide_Wide_String'("שלום"));
+         Letter : constant String := WW_Encode.Encode (Wide_Wide_String'("ש"));
+         Next   : constant String := WW_Encode.Encode (Wide_Wide_String'("גד"));
+         Box    : Adi.Core.Rectangle;
+      begin
+         Show ("<div>" & Word & "</div>");
+         Select_From (Letter, Letter);
+         Box := Text_Box (Word);
+         P := Highlights (W);
+         Assert (P.Last_Index = 1 and then Nearly_Equal (Right_Of (P (1)), Right_Of (Box), 1.0)
+                 and then P (1).Width > 0.0 and then P (1).Width < 0.6 * Box.Width,
+                 "the first letter right to left is at the right");
+         Show ("<div dir='rtl'>" & Word & " <b>" & Next & "</b></div>");
+         Select_From (Word, Next);
+         P := Highlights (W);
+         Assert (P.Last_Index = 1 and then Nearly_Equal (P (1).X, Text_Box (Next).X, 1.0)
+                 and then Nearly_Equal (Right_Of (P (1)), Right_Of (Text_Box (Word)), 1.0),
+                 "words right to left share a panel");
+      end;
+
+      Show ("<table cellspacing='6'><tr><td>a<td>b</table>");
+      Select_From ("a", "b");
+      P := Highlights (W);
+      Assert (P.Last_Index = 2 and then Right_Of (P (1)) + 5.0 <= P (2).X, "a panel a cell");
+
+      Show ("<div style='overflow: hidden; width: 40px; height: 20px; white-space: nowrap'>"
+            & "one two three</div>");
+      Select_From ("one", "three");
+      for I in 1 .. Adi.Widget.Item_Count (+W) loop
+         declare
+            It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, I);
+         begin
+            Assert (It.Part /= Adi.Widget.Selected_Part
+                    or else (It.Has_Clip and then It.Clip.Width = 40.0),
+                    "a clipped text's panel is clipped with it");
+         end;
+      end loop;
+
+      Show ("<div>one<span style='display: inline-block; overflow: hidden; vertical-align: top'>two</span></div>");
+      Select_From ("one", "two");
+      P := Highlights (W);
+      Assert (P.Last_Index = 2 and then P (1).Y = P (2).Y, "one clipped apart has its own");
+      New_Line;
+   end Test_Selection_Highlight;
+
+   --  Neighbouring selected words under a translucent colour, drawn by the
+   --  software renderer: panels that meet, with no gap and no overlap.
+   procedure Test_Highlight_Pixels is
+      package HV renames Adi.Widget.Html_View;
+      use Adi.SDL;
+      use Adi.SDL.Surface;
+      use Adi.CSS_Styles;
+      W     : constant HV.Html_View_Handle := HV.Create_Handle;
+      Win   : Adi.Window.Window_Handle :=
+        Adi.Window.Create_Window_Handle ("Selection", (300.0, 80.0));
+      Frame : SDL_Surface_Ptr;
+      Band  : Panel_Vectors.Vector;
+
+      procedure Capture
+        (Win : Adi.Window.Window_Handle; Renderer : Adi.SDL.Render.SDL_Renderer_Ptr)
+      is
+         pragma Unreferenced (Win);
+      begin
+         if Frame /= null then
+            SDL_DestroySurface (Frame);
+         end if;
+         Frame := Adi.SDL.Render.SDL_RenderReadPixels (Renderer, Rect => null);
+      end Capture;
+
+      function Red (X, Y : Integer) return Integer is
+         R, G, B, A : aliased Uint8 := 0;
+      begin
+         return (if Boolean (SDL_ReadSurfacePixel
+                               (Frame, Interfaces.C.int (X), Interfaces.C.int (Y), R'Access, G'Access, B'Access, A'Access))
+                 then Integer (R) else -1);
+      end Red;
+   begin
+      Put_Line ("Test: selection pixels");
+      HV.Set_HTML
+        (W, "<style>body { margin: 7.3px; background: white; font-size: 17px;"
+            & " color: rgba(0, 0, 0, 0) } i { background: white }</style>"
+            & "<div>one two <i>three</i> four</div>");
+      Adi.Widget.Set_Part_Style
+        (+W, Adi.Widget.Selected_Part,
+         Adi.Widget_Styles.From
+           (Style_Rules'(Background_Color => Set_Bg (RGBA (0, 0, 255, 0.5)), others => <>)).Build);
+      Adi.Window.Set_Enforce_Layout_Min_Size (Win, False);
+      Adi.Window.Set_Root (Win, +W);
+      Adi.Window.Connect_Post_Render (Win, Capture'Unrestricted_Access);
+      Adi.Window.Render (Win);
+      HV.Select_All (W);
+      Adi.Window.Render (Win);
+      Band := Highlights (W);
+      Assert (Band.Last_Index > 1, "a background between the words parts their panels");
+      declare
+         X1    : constant Integer := Integer (Band.First_Element.X);
+         X2    : constant Integer := Integer (Band.Last_Element.X + Band.Last_Element.Width) - 1;
+         Y     : constant Integer := Integer (Band.First_Element.Y + 3.0);
+         Shade : constant Integer := Red (X1, Y);
+      begin
+         Assert (Shade in 120 .. 135, "the colour is blended once:" & Shade'Image);
+         Assert (X2 > X1 + 100 and then (for all X in X1 .. X2 => Red (X, Y) = Shade),
+                 "an even band");
+         Assert (Red (X1 - 1, Y) = 255 and then Red (X2 + 1, Y) = 255, "and nothing beside it");
+      end;
+      SDL_DestroySurface (Frame);
+      Adi.Window.Destroy (Win);
+      New_Line;
+   end Test_Highlight_Pixels;
+
 begin
    Test_Support.Start_Suite ("HTML view widget test");
 
@@ -10384,6 +10590,8 @@ begin
    Test_Height_Limits_And_Margins;
    Test_Initial_Is_Not_Inherited;
    Test_Selected_Text;
+   Test_Selection_Highlight;
+   Test_Highlight_Pixels;
 
    Test_Support.Finish;
 end Html_View_Test;

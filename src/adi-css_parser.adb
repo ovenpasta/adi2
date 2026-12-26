@@ -1988,6 +1988,10 @@ package body Adi.CSS_Parser is
      (Input : String; Id : out Dash_Array_Id) return Boolean
    with No_Inline;
 
+   --  border-spacing: one or two lengths, no percentage (CSS 2.1 17.6.1).
+   function Parse_Spacing (Input : String; Id : out Dash_Array_Id) return Boolean
+   with No_Inline;
+
    function Parse_Paint (Input : String; Id : out Paint_Id) return Boolean is
       V  : constant String := Trimmed (Input);
       LV : constant String := Lower (V);
@@ -2161,6 +2165,30 @@ package body Adi.CSS_Parser is
       Id := Dashes (Lengths (1 .. Count));
       return True;
    end Parse_Dash_Array;
+
+   function Parse_Spacing (Input : String; Id : out Dash_Array_Id) return Boolean is
+      Tokens  : Token_Vectors.Vector;
+      P       : Parsed_Length;
+      Lengths : Dash_Lengths (1 .. 2);
+      Count   : Natural := 0;
+   begin
+      Id := No_Dashes;
+      Split_Whitespace_Tokens (Input, Tokens);
+      if Natural (Tokens.Length) not in Lengths'Range then
+         return False;
+      end if;
+      for T of Tokens loop
+         if not Parse_Length (To_String (T), P)
+           or else Adi.CSS_Calc.Has_Percent (To_Length (P))
+         then
+            return False;
+         end if;
+         Count := Count + 1;
+         Lengths (Count) := To_Length (P);
+      end loop;
+      Id := Dashes (Lengths (1 .. (if Lengths (1) = Lengths (Count) then 1 else Count)));
+      return True;
+   end Parse_Spacing;
 
    function Parse_Linear_Gradient
      (Input   : String;
@@ -3653,6 +3681,7 @@ package body Adi.CSS_Parser is
       D_Border_Bottom_Style,
       D_Border_Bottom_Width,
       D_Border_Collapse,
+      D_Border_Spacing,
       D_Border_Color,
       D_Border_Left,
       D_Border_Left_Color,
@@ -3818,6 +3847,7 @@ package body Adi.CSS_Parser is
       ("border-right-color        ", D_Border_Right_Color),
       ("border-right-style        ", D_Border_Right_Style),
       ("border-right-width        ", D_Border_Right_Width),
+      ("border-spacing            ", D_Border_Spacing),
       ("border-style              ", D_Border_Style),
       ("border-top                ", D_Border_Top),
       ("border-top-color          ", D_Border_Top_Color),
@@ -4111,6 +4141,7 @@ package body Adi.CSS_Parser is
         when D_Border_Left   => Side_Of (Left),
 
         when D_Border_Collapse => Whole_Of (Prop_Border_Collapse),
+        when D_Border_Spacing => Whole_Of (Prop_Border_Spacing),
         when D_Border_Color  => Whole_Of (Prop_Border_Color),
         when D_Border_Top_Color =>
            Part_Of (Prop_Border_Color, Edge_Part (Top)),
@@ -4619,7 +4650,7 @@ package body Adi.CSS_Parser is
       --  Floats, generated content, masks, table borders and stack
       --  levels are the HTML view's, keywords and all.
       if Key in D_Float | D_Clear | D_Content | D_Mask_Image | D_Mask_Size | D_Mask_Position
-              | D_Border_Collapse | D_Z_Index
+              | D_Border_Collapse | D_Border_Spacing | D_Z_Index
         and then not Document_Sheet
       then
          Widget_Refused;
@@ -5413,6 +5444,16 @@ package body Adi.CSS_Parser is
          else
             Bad_Value;
          end if;
+      elsif Key = D_Border_Spacing then
+         declare
+            Spacing : Dash_Array_Id;
+         begin
+            if Parse_Spacing (V, Spacing) then
+               Take (Prop_Border_Spacing, Intern (Spacing));
+            else
+               Bad_Value;
+            end if;
+         end;
       elsif Key = D_Box_Sizing then
          if LV = "content-box" then Take (Prop_Box_Sizing, Intern (Content_Box_Sizing));
          elsif LV = "border-box" then Take (Prop_Box_Sizing, Intern (Border_Box_Sizing));
@@ -6257,7 +6298,7 @@ package body Adi.CSS_Parser is
      (K in D_Border_Width | D_Border_Top_Width | D_Border_Right_Width
          | D_Border_Bottom_Width | D_Border_Left_Width
          | D_Top | D_Right | D_Bottom | D_Left
-         | D_Font_Size | D_Vertical_Align
+         | D_Font_Size | D_Vertical_Align | D_Border_Spacing
          | D_Width | D_Height | D_Min_Width | D_Max_Width | D_Min_Height | D_Max_Height
          | D_Margin | D_Margin_Top | D_Margin_Right | D_Margin_Bottom | D_Margin_Left
          | D_Padding | D_Padding_Top | D_Padding_Right | D_Padding_Bottom | D_Padding_Left);
@@ -6274,7 +6315,7 @@ package body Adi.CSS_Parser is
          | D_Border_Width | D_Border_Top_Width | D_Border_Right_Width
          | D_Border_Bottom_Width | D_Border_Left_Width
          | D_Border_Radius | D_Border_Top_Left_Radius | D_Border_Top_Right_Radius
-         | D_Border_Bottom_Right_Radius | D_Border_Bottom_Left_Radius
+         | D_Border_Bottom_Right_Radius | D_Border_Bottom_Left_Radius | D_Border_Spacing
          | D_Outline | D_Outline_Width
          | D_Width | D_Height | D_Min_Width | D_Max_Width | D_Min_Height | D_Max_Height
          | D_Gap | D_Row_Gap | D_Column_Gap | D_Grid_Gap | D_Grid_Row_Gap | D_Grid_Column_Gap

@@ -4211,6 +4211,38 @@ procedure Css_Parser_Test is
          Doc ("border-collapse: collapse; border-collapse: merge;", Collapse_Borders, Drops => 1);
       end;
 
+      --  border-spacing: a document's one or two lengths, none negative,
+      --  no percentage.
+      Test_Support.Assert
+        (Load ("border-spacing: 2px;").Border_Spacing = No_Dashes and then Dropped = 1,
+         "a widget sheet refuses border-spacing");
+      declare
+         procedure Doc (Decls : String; Spacing : Dash_Array_Id; Drops : Natural := 0) is
+            Doc_Sheet : Adi.CSS_Parser.Rule_Sheet;
+            OK_D      : Boolean;
+         begin
+            Adi.CSS_Parser.Testing.Reset_Reports;
+            Adi.CSS_Parser.Load_Rules (Doc_Sheet, ".d { " & Decls & " }", OK_D, Report => False);
+            Test_Support.Assert
+              (OK_D and then Dropped = Drops
+               and then Opt_Border_Spacing.Resolve
+                          (Adi.CSS_Parser.Base_Rules
+                             (Doc_Sheet, Adi.CSS_Parser.Class_Selector, "d").Border_Spacing)
+                        = Spacing,
+               "a document sheet reads " & Decls);
+         end Doc;
+
+         Two : constant Dash_Array_Id := Dashes ([Px (2)]);
+      begin
+         Doc ("border-spacing: 2px;", Two);
+         Doc ("border-spacing: 2px 2px;", Two);
+         Doc ("border-spacing: 1em 3px;", Dashes ([Em (1.0), Px (3)]));
+         Doc ("border-spacing: 2px; border-spacing: initial;", No_Dashes);
+         Doc ("border-spacing: 2px; border-spacing: -1px; border-spacing: 5%;"
+              & " border-spacing: 1px 2px 3px; border-spacing: 4;"
+              & " border-spacing: calc(1px + 1%);", Two, Drops => 5);
+      end;
+
       --  box-sizing: a widget's box is its border box, so a widget
       --  sheet refuses content-box, inherit and initial (border-box is
       --  Test_Widget_Box_Sizing's); a document's reads content-box,

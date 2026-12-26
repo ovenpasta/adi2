@@ -70,11 +70,11 @@ private package Adi.Widget.Html_View.Layout_Types is
    package Table_Cell_Vectors is new Ada.Containers.Vectors (Positive, Table_Cell);
 
    --  A table's columns and rows as layout sizes them: each column's
-   --  narrowest and widest content, its width and start, and whether a
-   --  single cell declares its width, and as a percentage; each row's
-   --  height and start.
+   --  narrowest and widest content, its width and start, the spacing
+   --  before it, and whether a single cell declares its width, and as a
+   --  percentage; each row's height and start.
    type Table_Sizes (Cols, Rows : Positive) is limited record
-      Col_Min, Col_Max, Col_W, Col_X : Heap_Pixels.Holder (1, Cols);
+      Col_Min, Col_Max, Col_W, Col_X, Col_Gap : Heap_Pixels.Holder (1, Cols);
       Declared, Pct_Col              : Heap_Flags.Holder (1, Cols);
       Row_H, Row_Y                   : Heap_Pixels.Holder (1, Rows);
    end record;
@@ -797,7 +797,11 @@ private package Adi.Widget.Html_View.Layout_Types is
       Rows        : Row_Lists.Capped_Vector;
       Cells       : Table_Cell_Vectors.Vector;
       Captions    : Node_Index_Vectors.Vector;
-      Spacing     : Pixel_Type := 0.0;
+      --  Its border-spacing, across and down; none where borders
+      --  collapse, or without cells.
+      Gap_X, Gap_Y : Pixel_Type := 0.0;
+      --  The spacing across in all.
+      Gaps_W       : Pixel_Type := 0.0;
       --  Its borders collapse (CSS 2.1 17.6.2): its rows' groups, each
       --  as a row of no group, and half of the widest border on each
       --  edge of its grid, which the grid is inset by.

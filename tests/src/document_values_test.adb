@@ -1382,6 +1382,17 @@ procedure Document_Values_Test is
             Raised := True;
       end;
       Assert (Raised, "the store refuses it outside the arena's scope");
+      declare
+         Spaced : constant Rule_Slots := VA.Declaration_Slots ("border-spacing", "3px 5px", A);
+      begin
+         Assert (VA.Names_Arena (Spaced), "a rule set names the arena's border-spacing");
+         Raised := False;
+         H := RS.Intern (VA.Resolve (Spaced, A));
+      exception
+         when Program_Error =>
+            Raised := True;
+      end;
+      Assert (Raised, "and the store refuses a style of it");
       VA.Enter (A, Saved);
       H := RS.Intern (Local);
       VA.Leave (Saved);

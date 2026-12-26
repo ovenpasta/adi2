@@ -116,6 +116,7 @@ SUPPORTED_PROPERTIES: dict[str, PropertySpec] = {
     "mask-size": PropertySpec("mask-size", "html-only"),
     "mask-position": PropertySpec("mask-position", "html-only"),
     "border-collapse": PropertySpec("border-collapse", "html-only"),
+    "border-spacing": PropertySpec("border-spacing", "html-only"),
     "z-index": PropertySpec("z-index", "html-only"),
     "box-sizing": PropertySpec("box-sizing", "html-only"),
     "position": PropertySpec("position", "position"),

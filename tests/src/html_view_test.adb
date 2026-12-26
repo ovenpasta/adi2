@@ -4468,6 +4468,31 @@ procedure Html_View_Test is
       Expect ("cellspacing before the first cell", Geom ("s1").X, 5.0);
       Expect ("and between cells", Geom ("s2").X, 5.0 + Geom ("s1").Width + 5.0);
 
+      --  border-spacing (CSS 2.1 17.6.1), over cellspacing's hint.
+      Load ("<table cellspacing='5' style='border-spacing: 10px 4px; width: 230px'>"
+            & "<tr><td style='width: 50%'>p1</td><td>p2</td></tr>"
+            & "<tr><td colspan='2'>p3</td></tr>"
+            & "<tr><td rowspan='2'>p4</td><td>p5</td></tr><tr><td>p6</td></tr></table><p>pz</p>");
+      Expect ("spacing at the start edge", Geom ("p1").X, 10.0);
+      Expect ("at the top edge", Geom ("p1").Y, 4.0);
+      Expect ("a percentage is of the width without it", Geom ("p2").X, 10.0 + 100.0 + 10.0);
+      Expect ("between rows", Geom ("p3").Y, 4.0 + 16.0 + 4.0);
+      Expect ("a rowspan covers the spacing inside it", Geom ("p4").Y, 44.0 + 10.0);
+      Expect ("and at the bottom edge", Geom ("pz").Y, 4.0 * 20.0 + 4.0);
+
+      Load ("<table cellspacing='10'><tr><td colspan='9'>m1</td><td>m2</td></tr></table>");
+      Expect ("columns only spanned have no spacing", Geom ("m2").X, 20.0 + Geom ("m1").Width);
+      Load ("<table style='width: 400px'><tr><td colspan='2' style='width: 100px'>m3</td><td>m4</td></tr></table>");
+      Expect ("but share the width", Geom ("m4").X, 400.0 * 100.0 / (100.0 + Geom ("m4").Width));
+      Load ("<table width='100'><tr><td style='width: 1e-43%'>m5</td><td>m6</td></tr></table>");
+      Assert (Geom ("m6").X > 0.0, "a tiny percentage does not overflow");
+      Load ("<table cellspacing='5'><tr><td><table><tr><td>in1</td></tr></table></td></tr></table>");
+      Expect ("a table inside takes none of it", Geom ("in1").X, 5.0);
+      Load ("<table style='border-spacing: 5px'><tr></tr></table><p>none</p>");
+      Expect ("a table of no cells has none", Geom ("none").Y, 0.0);
+      Load ("<table style='font-size: 32px; border-spacing: 0.5em'><tr><td>em1</td></tr></table>");
+      Expect ("em is of the table's font", Geom ("em1").X, 16.0);
+
       Load ("<table><caption>cap</caption><tr><td>under</td></tr></table>");
       Expect ("the caption is above the rows", Geom ("under").Y, 16.0);
 

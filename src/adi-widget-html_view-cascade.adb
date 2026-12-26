@@ -143,11 +143,13 @@ package body Adi.Widget.Html_View.Cascade is
             Text_Align => Set (Text_Center),
             others     => <>),
          when Caption_Default => (Display => Set (Table_Caption), others => <>),
-         --  A table's width and height size its border box (HTML 15.3.8).
+         --  A table's width and height size its border box, and it takes
+         --  no spacing from a table around it (HTML 15.3.8).
          when Table_Default   =>
-           (Display    => Set (Table),
-            Box_Sizing => Set (Border_Box_Sizing),
-            others     => <>),
+           (Display        => Set (Table),
+            Box_Sizing     => Set (Border_Box_Sizing),
+            Border_Spacing => Set_Border_Spacing (Default_Border_Spacing),
+            others         => <>),
          --  In quirks mode a table inherits none of these: HTML's
          --  rendering section sets them to their initial values.
          when Quirks_Table_Default =>
@@ -159,6 +161,7 @@ package body Adi.Widget.Html_View.Cascade is
             Line_Height => Set (Default_Line_Height),
             White_Space => Set (Default_White_Space),
             Text_Align  => Opt_Text_Align.Val (Default_Text_Align),
+            Border_Spacing => Set_Border_Spacing (Default_Border_Spacing),
             others      => <>),
          when Row_Default     =>
            (Display        => Set (Block),

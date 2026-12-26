@@ -1280,6 +1280,7 @@ package body Adi.CSS_Styles is
          Stroke_Dashoffset => Opt_Stroke_Dashoffset.Resolve (S.Stroke_Dashoffset),
          Stroke_Miterlimit => Opt_Stroke_Miterlimit.Resolve (S.Stroke_Miterlimit),
          Border_Collapse   => Opt_Border_Collapse.Resolve (S.Border_Collapse),
+         Border_Spacing    => Opt_Border_Spacing.Resolve (S.Border_Spacing),
          Z_Index           => Opt_Z_Index.Resolve (S.Z_Index),
 
          -- Animation
@@ -1424,6 +1425,7 @@ package body Adi.CSS_Styles is
          when Prop_Stroke_Dashoffset => Target.Stroke_Dashoffset := Source.Stroke_Dashoffset;
          when Prop_Stroke_Miterlimit => Target.Stroke_Miterlimit := Source.Stroke_Miterlimit;
          when Prop_Border_Collapse => Target.Border_Collapse := Source.Border_Collapse;
+         when Prop_Border_Spacing => Target.Border_Spacing := Source.Border_Spacing;
          when Prop_Z_Index => Target.Z_Index := Source.Z_Index;
          when Prop_Transition => Target.Transition := Source.Transition;
       end case;
@@ -1543,6 +1545,7 @@ package body Adi.CSS_Styles is
          when Prop_Stroke_Dashoffset => return L.Stroke_Dashoffset /= R.Stroke_Dashoffset;
          when Prop_Stroke_Miterlimit => return L.Stroke_Miterlimit /= R.Stroke_Miterlimit;
          when Prop_Border_Collapse => return L.Border_Collapse /= R.Border_Collapse;
+         when Prop_Border_Spacing => return L.Border_Spacing /= R.Border_Spacing;
          when Prop_Z_Index => return L.Z_Index /= R.Z_Index;
          when Prop_Transition => return L.Transition /= R.Transition;
       end case;
@@ -2451,6 +2454,7 @@ package body Adi.CSS_Styles is
       Take (Id (Natural (S.Stroke)));
       Take (Home (S.Stroke_Width));
       Take (Id (Natural (S.Stroke_Dasharray)));
+      Take (Id (Natural (S.Border_Spacing)));
       Take (Home (S.Stroke_Dashoffset));
       return A;
    end Style_Arena;
@@ -4020,6 +4024,8 @@ package body Adi.CSS_Styles is
             S.Stroke_Miterlimit := Set_Stroke_Miterlimit (Miter_Limit_Of (R));
          when Prop_Border_Collapse =>
             S.Border_Collapse := Set (Border_Collapse_Of (R));
+         when Prop_Border_Spacing =>
+            S.Border_Spacing := Set_Border_Spacing (Dash_Array_Of (R));
          when Prop_Z_Index =>
             S.Z_Index := Set (Z_Index_Of (R));
       end case;
@@ -4161,6 +4167,8 @@ package body Adi.CSS_Styles is
             S.Stroke_Miterlimit := Opt_Stroke_Miterlimit.Cleared;
          when Prop_Border_Collapse =>
             S.Border_Collapse := Opt_Border_Collapse.Cleared;
+         when Prop_Border_Spacing =>
+            S.Border_Spacing := Opt_Border_Spacing.Cleared;
          when Prop_Z_Index =>
             S.Z_Index := Opt_Z_Index.Cleared;
       end case;
@@ -4986,6 +4994,12 @@ package body Adi.CSS_Styles is
                elsif Opt_Border_Collapse.Is_None (S.Border_Collapse) then
                   Wipe (P, First_Part);
                end if;
+            when Prop_Border_Spacing =>
+               if Opt_Border_Spacing.Is_Set (S.Border_Spacing) then
+                  Emit (P, First_Part, Intern (S.Border_Spacing.Value));
+               elsif Opt_Border_Spacing.Is_None (S.Border_Spacing) then
+                  Wipe (P, First_Part);
+               end if;
             when Prop_Z_Index =>
                if Opt_Z_Index.Is_Set (S.Z_Index) then
                   Emit (P, First_Part, Intern (S.Z_Index.Value));
@@ -5129,6 +5143,7 @@ package body Adi.CSS_Styles is
          when Prop_Stroke_Dashoffset => R.Stroke_Dashoffset := Length_Of (V);
          when Prop_Stroke_Miterlimit => R.Stroke_Miterlimit := Miter_Limit_Of (V);
          when Prop_Border_Collapse  => R.Border_Collapse := Border_Collapse_Of (V);
+         when Prop_Border_Spacing   => R.Border_Spacing := Dash_Array_Of (V);
          when Prop_Z_Index          => R.Z_Index := Z_Index_Of (V);
          when Prop_Transition       => R.Transition := Transition_Of (V);
          when Prop_Border_Radius | Prop_Border_Width | Prop_Border_Color
@@ -5686,7 +5701,8 @@ package body Adi.CSS_Styles is
          when Prop_Fill_Rule     => Emit (First_Part, Intern (Fill_Rule_Of (R)));
          when Prop_Stroke_Linecap => Emit (First_Part, Intern (Stroke_Linecap_Of (R)));
          when Prop_Stroke_Linejoin => Emit (First_Part, Intern (Stroke_Linejoin_Of (R)));
-         when Prop_Stroke_Dasharray => Emit (First_Part, Intern (Dash_Array_Of (R)));
+         when Prop_Stroke_Dasharray | Prop_Border_Spacing =>
+            Emit (First_Part, Intern (Dash_Array_Of (R)));
          when Prop_Stroke_Miterlimit => Emit (First_Part, Intern (Miter_Limit_Of (R)));
          when Prop_Border_Collapse => Emit (First_Part, Intern (Border_Collapse_Of (R)));
          when Prop_Z_Index       => Emit (First_Part, Intern (Z_Index_Of (R)));
@@ -6137,6 +6153,7 @@ package body Adi.CSS_Styles is
      (if Is_Stored (E.Val) then Ref_Arena (E.Val)
       elsif E.Op = Set_Value
         and then (E.Prop in Prop_Fill | Prop_Stroke | Prop_Stroke_Dasharray
+                          | Prop_Border_Spacing
                           | Prop_Grid_Template_Areas
                   or else (E.Prop = Prop_Grid_Rows and then E.Part = Line_Names_Part))
       then Arenas.Arena_Of_Id (Payload (E.Val))

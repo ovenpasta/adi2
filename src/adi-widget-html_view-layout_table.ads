@@ -28,7 +28,7 @@ private package Adi.Widget.Html_View.Layout_Table is
    --  sit on a grid by colspan and rowspan; columns share the width by
    --  their cells' min- and max-content widths; rows are as tall as
    --  their tallest cell, and every cell stretches to its rows, its
-   --  content placed by its vertical-align. cellspacing spaces cells;
+   --  content placed by its vertical-align. border-spacing spaces cells;
    --  where borders collapse, there is no spacing, each cell is inset
    --  by half its collapsed borders and the grid by half its edges',
    --  and the table draws them.

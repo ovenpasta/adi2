@@ -9,7 +9,7 @@ with Test_Support;   use Test_Support;
 --  Layout_Affecting_Properties for the layout/repaint decision, and the
 --  snap set Interpolate applies below T = 0.5. Neither changed what the
 --  code does, and this test is what says so — the old lists are kept
---  here and every one of the 92 properties is classified against them.
+--  here and every one of the 93 properties is classified against them.
 --  justify-items, justify-self and box-sizing came after the tables,
 --  classified as layout-affecting and snapping, as their neighbours are.
 
@@ -77,10 +77,11 @@ procedure Style_Property_Table_Test is
       or else L.Grid_Row_Span     /= R.Grid_Row_Span
       or else L.Grid_Lines        /= R.Grid_Lines
       or else L.Border_Collapse   /= R.Border_Collapse
+      or else L.Border_Spacing    /= R.Border_Spacing
       or else L.Z_Index           /= R.Z_Index
       or else L.Box_Sizing        /= R.Box_Sizing);
 
-   --  A style that differs from the default in every one of the 93
+   --  A style that differs from the default in every one of the 94
    --  value fields, so copying one property's fields out of it is a change
    --  the test can see.
    Contrast : constant Resolved_Style :=
@@ -183,6 +184,7 @@ procedure Style_Property_Table_Test is
       Stroke_Dashoffset   => Px (4.0),
       Stroke_Miterlimit   => 8.0,
       Border_Collapse     => Collapse_Borders,
+      Border_Spacing      => Dashes ([Px (5.0), Px (6.0)]),
       Z_Index             => Z_Level (-3),
       Transition          => (Duration   => 0.5,
                               Easing     => Ease_In,
@@ -208,7 +210,7 @@ procedure Style_Property_Table_Test is
       Prop_Grid_Template_Areas | Prop_Grid_Area        |
       Prop_Fill                | Prop_Stroke           | Prop_Fill_Rule    |
       Prop_Stroke_Linecap      | Prop_Stroke_Linejoin  | Prop_Stroke_Dasharray |
-      Prop_Border_Collapse     | Prop_Z_Index          | Prop_Box_Sizing
+      Prop_Border_Collapse     | Prop_Border_Spacing   | Prop_Z_Index          | Prop_Box_Sizing
         => True,
       others => False];
 
@@ -311,6 +313,7 @@ procedure Style_Property_Table_Test is
       Stroke_Dashoffset   => Set_Stroke_Dashoffset (Px (4.0)),
       Stroke_Miterlimit   => Set_Stroke_Miterlimit (8.0),
       Border_Collapse     => Set (Collapse_Borders),
+      Border_Spacing      => Set_Border_Spacing (Dashes ([Px (5.0), Px (6.0)])),
       Z_Index             => Set (Z_Level (-3)),
       Transition          => Set (Transition_Spec'(Duration   => 0.5,
                                                    Easing     => Ease_In,
@@ -330,7 +333,7 @@ procedure Style_Property_Table_Test is
       Prop_Fill | Prop_Stroke | Prop_Stroke_Width | Prop_Fill_Opacity |
       Prop_Stroke_Opacity | Prop_Fill_Rule | Prop_Stroke_Linecap |
       Prop_Stroke_Linejoin | Prop_Stroke_Dasharray | Prop_Stroke_Dashoffset |
-      Prop_Stroke_Miterlimit | Prop_Border_Collapse
+      Prop_Stroke_Miterlimit | Prop_Border_Collapse | Prop_Border_Spacing
         => True,
       others => False];
 

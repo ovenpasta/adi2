@@ -23,7 +23,7 @@ package body Adi.Widget.Html_View.Layout_Table is
    procedure Add_Group (T : in out Table_State; Element : Positive; Style : Resolved_Style)
      with No_Inline;
 
-   --  A table's cellspacing, captions, and rows in document order, in
+   --  A table's border-spacing, captions, and rows in document order, in
    --  or out of a group; then its cells on the grid, each taking the
    --  first column its row has free and holding the rows and columns
    --  it spans; then the sizes it is laid out by.
@@ -34,10 +34,18 @@ package body Adi.Widget.Html_View.Layout_Table is
       Style  : Resolved_Style)
      with No_Inline;
 
-   --  What a spanning cell needs beyond its columns, spread evenly
-   --  over them.
+   --  The spacing before each column, none before one no cell starts or
+   --  ends at (CSS Tables 3 3.3.2, track merging), and in all.
+   procedure Find_Column_Gaps (T : in out Table_State)
+     with No_Inline;
+
+   --  The spacing between the columns cell C spans.
+   function Span_Gaps (T : Table_State; C : Table_Cell) return Pixel_Type;
+
+   --  What a spanning cell needs beyond its columns and the Gaps
+   --  between them, spread evenly over them.
    procedure Widen
-     (Cols : in out Layout_Util.Pixel_Array; Spacing : Pixel_Type;
+     (Cols : in out Layout_Util.Pixel_Array; Gaps : Pixel_Type;
       C    : Table_Cell; Need : Pixel_Type);
 
    --  Where cell C's box starts: at its first column, or in rtl at
@@ -275,21 +283,6 @@ package body Adi.Widget.Html_View.Layout_Table is
          end loop;
       end Add_Rows;
    begin
-      --  Collapsed borders leave no spacing (CSS 2.1 17.6.2).
-      declare
-         V : Integer;
-         Found : Boolean;
-         Text : constant String :=
-           Find_Attribute
-             (To_String (Parent.Attrs.Raw_Attrs), "cellspacing", Found);
-      begin
-         if not T.Collapse and then Found and then Parse_Integer (Trimmed (Text), V)
-           and then V > 0
-         then
-            T.Spacing := Pixel_Type (V) * Pixel_Type'Max (0.01, Self.Content_Scale);
-         end if;
-      end;
-
       --  Captions, and rows in document order, in or out of a group.
       for Idx of Parent.Children loop
          if Idx > 0 and then Self.Doc.Nodes (Idx).Kind = Element_Node then
@@ -427,16 +420,56 @@ package body Adi.Widget.Html_View.Layout_Table is
       for C of Cells loop
          T.Col_Count := Natural'Max (T.Col_Count, C.Col + C.Col_Span - 1);
       end loop;
+      --  Collapsed borders leave no spacing (CSS 2.1 17.6.2).
+      if not T.Collapse and then not Cells.Is_Empty
+        and then Style.Border_Spacing /= No_Dashes
+      then
+         declare
+            function To_Px (I : Positive) return Pixel_Type is
+              (Pixel_Type'Max
+                 (0.0, Local_Length_To_Px
+                         (C, Dash_At (Style.Border_Spacing, I), 0.0,
+                          Local_Font_Size_Px (C, Style))));
+         begin
+            T.Gap_X := To_Px (1);
+            T.Gap_Y := To_Px (Dash_Count (Style.Border_Spacing));
+         end;
+      end if;
       T.Sizes := new Table_Sizes
         (Cols => Natural'Max (1, T.Col_Count), Rows => Natural'Max (1, T.Row_Count));
+      Find_Column_Gaps (T);
       T.Top := Y;
    end Collect_Table;
 
+   procedure Find_Column_Gaps (T : in out Table_State) is
+      Gap : Layout_Util.Pixel_Array renames T.Sizes.Col_Gap.Data.all;
+   begin
+      for C of T.Cells loop
+         Gap (C.Col) := T.Gap_X;
+         if C.Col + C.Col_Span <= T.Col_Count then
+            Gap (C.Col + C.Col_Span) := T.Gap_X;
+         end if;
+      end loop;
+      T.Gaps_W := T.Gap_X;
+      for G of Gap loop
+         T.Gaps_W := T.Gaps_W + G;
+      end loop;
+   end Find_Column_Gaps;
+
+   function Span_Gaps (T : Table_State; C : Table_Cell) return Pixel_Type is
+      Gaps : Pixel_Type := 0.0;
+   begin
+      for K in C.Col + 1 .. C.Col + C.Col_Span - 1 loop
+         Gaps := Gaps + T.Sizes.Col_Gap.Data (K);
+      end loop;
+      return Gaps;
+   end Span_Gaps;
+
    procedure Widen
-     (Cols : in out Layout_Util.Pixel_Array; Spacing : Pixel_Type;
+     (Cols : in out Layout_Util.Pixel_Array; Gaps : Pixel_Type;
       C    : Table_Cell; Need : Pixel_Type)
    is
-      Have : Pixel_Type := Spacing * Pixel_Type (C.Col_Span - 1);
+      Have : Pixel_Type := Gaps;
    begin
       for K in C.Col .. C.Col + C.Col_Span - 1 loop
          Have := Have + Cols (K);
@@ -453,7 +486,7 @@ package body Adi.Widget.Html_View.Layout_Table is
 
    function Span_Width (T : Table_State; C : Table_Cell) return Pixel_Type is
       Col_W : Layout_Util.Pixel_Array renames T.Sizes.Col_W.Data.all;
-      W     : Pixel_Type := T.Spacing * Pixel_Type (C.Col_Span - 1);
+      W     : Pixel_Type := Span_Gaps (T, C);
    begin
       for K in C.Col .. C.Col + C.Col_Span - 1 loop
          W := W + Col_W (K);
@@ -482,14 +515,19 @@ package body Adi.Widget.Html_View.Layout_Table is
       Pct_Col  : Flag_Array renames T.Sizes.Pct_Col.Data.all;
       Pct      : constant Boolean :=
         C.Style.Width.Kind = Fixed and then Adi.CSS_Calc.Has_Percent (C.Style.Width.Size);
-      --  A percentage of the table sizes the cell's border box, as
-      --  Chromium has it; a length, the box box-sizing names.
-      Decl     : constant Pixel_Type :=
-        Box_Px (Ctx, C.Style.Width, T.Pct_Base, C.Style, Across (Cell_Insets (Ctx, T, C)),
+      --  A percentage, of the table's width without its spacing (CSS
+      --  Tables 3 3.9.3), sizes the cell's border box, as Chromium has
+      --  it; a length, the box box-sizing names.
+      Of_W     : constant Pixel_Type :=
+        Pixel_Type'Max (0.0, T.Pct_Base - T.Gaps_W);
+      Decl     : Pixel_Type :=
+        Box_Px (Ctx, C.Style.Width, Of_W, C.Style, Across (Cell_Insets (Ctx, T, C)),
                 Border_Box => Pct);
    begin
       if Decl /= Pixel_Type'Last then
-         if not Pct then
+         if Pct then
+            Decl := Decl + Span_Gaps (T, C);
+         else
             C.Min_W := Pixel_Type'Max (C.Min_W, Pixel_Type'Min (Decl, C.Max_W));
          end if;
          C.Max_W := Pixel_Type'Max (C.Min_W, Decl);
@@ -502,7 +540,6 @@ package body Adi.Widget.Html_View.Layout_Table is
 
    procedure Share_Columns (T : in out Table_State) is
       Col_Count : constant Natural := T.Col_Count;
-      Spacing   : constant Pixel_Type := T.Spacing;
       Col_Min   : Layout_Util.Pixel_Array renames T.Sizes.Col_Min.Data.all;
       Col_Max   : Layout_Util.Pixel_Array renames T.Sizes.Col_Max.Data.all;
       Col_W     : Layout_Util.Pixel_Array renames T.Sizes.Col_W.Data.all;
@@ -513,8 +550,8 @@ package body Adi.Widget.Html_View.Layout_Table is
       for Pass in 1 .. 2 loop
          for C of T.Cells loop
             if (Pass = 1) = (C.Col_Span = 1) then
-               Widen (Col_Min, Spacing, C, C.Min_W);
-               Widen (Col_Max, Spacing, C, C.Max_W);
+               Widen (Col_Min, Span_Gaps (T, C), C, C.Min_W);
+               Widen (Col_Max, Span_Gaps (T, C), C, C.Max_W);
             end if;
          end loop;
       end loop;
@@ -526,7 +563,7 @@ package body Adi.Widget.Html_View.Layout_Table is
       end loop;
 
       declare
-         Gaps  : constant Pixel_Type := Spacing * Pixel_Type (Col_Count + 1);
+         Gaps  : constant Pixel_Type := T.Gaps_W;
          Space : Pixel_Type;
       begin
          T.Used_W :=
@@ -585,7 +622,7 @@ package body Adi.Widget.Html_View.Layout_Table is
                         if Want > 0.0 and then Left_Over > 0.0 then
                            declare
                               Share : constant Pixel_Type :=
-                                Pixel_Type'Min (1.0, Left_Over / Want);
+                                (if Left_Over >= Want then 1.0 else Left_Over / Want);
                            begin
                               for K in 1 .. Col_Count loop
                                  if In_Phase (K, Phase) then
@@ -606,17 +643,18 @@ package body Adi.Widget.Html_View.Layout_Table is
    procedure Start_Rows (C : Layout_Context; T : in out Table_State) is
       Col_W : Layout_Util.Pixel_Array renames T.Sizes.Col_W.Data.all;
       Col_X : Layout_Util.Pixel_Array renames T.Sizes.Col_X.Data.all;
+      Gap   : Layout_Util.Pixel_Array renames T.Sizes.Col_Gap.Data.all;
       Row_H : Layout_Util.Pixel_Array renames T.Sizes.Row_H.Data.all;
    begin
       if T.RTL and then T.Col_Count > 0 then
-         Col_X (1) := T.Left + T.Grid_In.Left + T.Used_W - T.Spacing - Col_W (1);
+         Col_X (1) := T.Left + T.Grid_In.Left + T.Used_W - T.Gap_X - Col_W (1);
          for K in 2 .. T.Col_Count loop
-            Col_X (K) := Col_X (K - 1) - T.Spacing - Col_W (K);
+            Col_X (K) := Col_X (K - 1) - Gap (K) - Col_W (K);
          end loop;
       else
-         Col_X (1) := T.Left + T.Grid_In.Left + T.Spacing;
+         Col_X (1) := T.Left + T.Grid_In.Left + T.Gap_X;
          for K in 2 .. T.Col_Count loop
-            Col_X (K) := Col_X (K - 1) + Col_W (K - 1) + T.Spacing;
+            Col_X (K) := Col_X (K - 1) + Col_W (K - 1) + Gap (K);
          end loop;
       end if;
 
@@ -643,7 +681,7 @@ package body Adi.Widget.Html_View.Layout_Table is
         Box_Px
           (Ctx, C.Style.Height, 0.0, C.Style, Down (Cell_Insets (Ctx, T, C)),
            Border_Box => Ctx.View.all.Doc.Mode = Quirks);
-      Have : Pixel_Type := T.Spacing * Pixel_Type (C.Row_Span - 1);
+      Have : Pixel_Type := T.Gap_Y * Pixel_Type (C.Row_Span - 1);
       Last : constant Positive := C.Row + C.Row_Span - 1;
    begin
       for RR in C.Row .. Last loop
@@ -665,9 +703,9 @@ package body Adi.Widget.Html_View.Layout_Table is
       Row_H : Layout_Util.Pixel_Array renames T.Sizes.Row_H.Data.all;
       Row_Y : Layout_Util.Pixel_Array renames T.Sizes.Row_Y.Data.all;
    begin
-      Row_Y (1) := T.Top + T.Grid_In.Top + T.Spacing;
+      Row_Y (1) := T.Top + T.Grid_In.Top + T.Gap_Y;
       for RI in 2 .. T.Row_Count loop
-         Row_Y (RI) := Row_Y (RI - 1) + Row_H (RI - 1) + T.Spacing;
+         Row_Y (RI) := Row_Y (RI - 1) + Row_H (RI - 1) + T.Gap_Y;
       end loop;
 
       for RI in 1 .. T.Row_Count loop
@@ -681,8 +719,8 @@ package body Adi.Widget.Html_View.Layout_Table is
                   It : Item :=
                     Make_Panel
                       (Any_Part,
-                       (T.Left + T.Grid_In.Left + T.Spacing, Row_Y (RI),
-                        Pixel_Type'Max (0.0, T.Used_W - 2.0 * T.Spacing), Row_H (RI)),
+                       (T.Left + T.Grid_In.Left + T.Gap_X, Row_Y (RI),
+                        Pixel_Type'Max (0.0, T.Used_W - 2.0 * T.Gap_X), Row_H (RI)),
                        0);
                begin
                   It.Has_Style_Override := True;
@@ -1346,7 +1384,7 @@ package body Adi.Widget.Html_View.Layout_Table is
    function Table_Bottom (T : Table_State) return Pixel_Type is
      (if T.Row_Count > 0
       then T.Sizes.Row_Y.Data (T.Row_Count) + T.Sizes.Row_H.Data (T.Row_Count)
-           + T.Spacing + T.Grid_In.Bottom
+           + T.Gap_Y + T.Grid_In.Bottom
       else T.Top + T.Grid_In.Top + T.Grid_In.Bottom);
 
    procedure Restore_Cell (C : in out Layout_Context; T : Table_State) is

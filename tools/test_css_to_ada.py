@@ -1605,10 +1605,11 @@ class TestGenerateStyleRulesAda(unittest.TestCase):
         self.assertEqual([d.code for d in diags], ["html-view-only"] * 5)
         self.assertEqual(list(rules[0].properties), ["color"])
 
-    def test_border_collapse_is_refused_whatever_the_value(self):
+    def test_table_borders_are_refused_whatever_the_value(self):
         rules, diags = css_to_ada.parse_css_with_diagnostics(
-            ".a { border-collapse: collapse; color: red; border-collapse: initial; }")
-        self.assertEqual([d.code for d in diags], ["html-view-only"] * 2)
+            ".a { border-collapse: collapse; color: red; border-collapse: initial;"
+            " border-spacing: 2px; }")
+        self.assertEqual([d.code for d in diags], ["html-view-only"] * 3)
         self.assertEqual(list(rules[0].properties), ["color"])
 
     def test_z_index_is_refused_whatever_the_value(self):
@@ -3551,7 +3552,7 @@ class TestRuntimeParserVocabulary(unittest.TestCase):
         literals = set(re.findall(r"D_\w+", body.group(1)))
         self.assertEqual(
             {name for name, literal in self._table() if literal in literals},
-            css_to_ada.NON_NEGATIVE_PROPERTIES | {"mask-size"})
+            css_to_ada.NON_NEGATIVE_PROPERTIES | {"mask-size", "border-spacing"})
 
     def test_negative_literals_as_css_parser_test_has_them(self):
         with open(os.path.join(self._root(), "tests", "src", "css_parser_test.adb"),
@@ -4143,7 +4144,7 @@ class TestCSSWideKeywords(unittest.TestCase):
         edge fails here whichever pipeline moved it.
         """
         targets = self.ada_wide_targets()
-        self.assertEqual(len(targets), 150)
+        self.assertEqual(len(targets), 151)
         for name, keys in sorted(targets.items()):
             if name in HTML_ONLY_PROPERTIES:
                 #  The HTML view's alone; the generator refuses it.

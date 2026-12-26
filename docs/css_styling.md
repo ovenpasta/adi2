@@ -641,6 +641,7 @@ The policy approximates CSS `overflow-wrap: normal`: flooring the whole column a
 | `float` | `none`, `left`, `right`, `inline-start`, `inline-end`; the HTML view only | `float: right;` |
 | `clear` | `none`, `left`, `right`, `both`, `inline-start`, `inline-end`; the HTML view only | `clear: both;` |
 | `border-collapse` | `separate`, `collapse`; inherited; the HTML view only | `border-collapse: collapse;` |
+| `border-spacing` | one or two lengths (across, down), no `%`; inherited; the HTML view only | `border-spacing: 2px 4px;` |
 | `z-index` | `auto`, integer, or a `calc()` of numbers, rounded; the HTML view only | `z-index: 10;` |
 | `top` | `auto`, length (`px`, `%`, `dp`/`dip`, `em`, `rem`, viewport units) | `top: 10px;` |
 | `right` | `auto`, length | `right: 20%;` |
@@ -1138,7 +1139,7 @@ read, and a size, padding, border width, radius, gap or flex basis it
 gives is laid out as 0. In a quirks-mode document a number is a `px` length in
 the properties CSS Values 4 appendix C names (the four border widths and
 `border-width`, `top`/`right`/`bottom`/`left`, `font-size`,
-`vertical-align`, the sizes, and the physical margins and paddings with
+`vertical-align`, `border-spacing`, the sizes, and the physical margins and paddings with
 their shorthands), not inside `calc()` and not in other shorthands. The
 SVG stroke lengths take a number in any sheet.
 
@@ -1770,7 +1771,7 @@ entry here as they are one value everywhere else.
 
 ### Which properties compose
 
-`Adi.CSS_Styles.Composable_Properties` is `[others => True]`: all 92
+`Adi.CSS_Styles.Composable_Properties` is `[others => True]`: all 93
 `CSS_Property` literals compose, and every one has a setter. The set has
 no exception because composing asks for a defined expansion rather than a
 field of one's own, which is what lets `Prop_Overflow` in.
@@ -2292,7 +2293,7 @@ differ:
 | `float`, `clear` | refused, any value (runtime report, `html-view-only` diagnostic) | laid out |
 | `content` | refused, any value (runtime report, `html-view-only` diagnostic) | strings, for `::before` and `::after` |
 | `mask-image`, `mask-size`, `mask-position` | refused, any value (runtime report, `html-view-only` diagnostic) | the background painted through the image's alpha |
-| `border-collapse` | refused, any value (runtime report, `html-view-only` diagnostic) | a table's cell borders merged |
+| `border-collapse`, `border-spacing` | refused, any value (runtime report, `html-view-only` diagnostic) | a table's cell borders merged, or its cells spaced |
 | `z-index` | refused, any value (runtime report, `html-view-only` diagnostic) | stack level and stacking contexts |
 | `box-sizing` | `border-box` taken without a report, `!important` and all, setting nothing: sizes are the border box. `content-box`, `initial`, `unset` and `inherit` refused (runtime report, `html-view-only` diagnostic, both saying so); another value invalid | the content box, initially, or the border box |
 

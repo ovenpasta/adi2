@@ -1217,6 +1217,11 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    type Border_Collapse_Value is (Separate_Borders, Collapse_Borders);
    Default_Border_Collapse : constant Border_Collapse_Value := Separate_Borders;
 
+   --  border-spacing (CSS 2.1 17.6.1): a list of the lengths across and
+   --  down, one when they are equal, in stroke-dasharray's store, so a
+   --  spacing the store refuses is none.
+   Default_Border_Spacing : constant Dash_Array_Id := No_Dashes;
+
    -------------------------------------------------
    -- Flexbox Layout
    -------------------------------------------------
@@ -1659,6 +1664,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    package Opt_Stroke_Dashoffset is new Optional_Values (Length_Value, Default_Stroke_Dashoffset);
    package Opt_Stroke_Miterlimit is new Optional_Values (Miter_Limit_Value, Default_Stroke_Miterlimit);
    package Opt_Border_Collapse is new Optional_Values (Border_Collapse_Value, Default_Border_Collapse);
+   package Opt_Border_Spacing is new Optional_Values (Dash_Array_Id, Default_Border_Spacing);
    package Opt_Z_Index is new Optional_Values (Z_Index_Value, Default_Z_Index);
 
    -------------------------------------------------
@@ -1787,6 +1793,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Outline_Width    : Opt_Outline_Width.Optional  := Opt_Outline_Width.Unset;
       Outline_Color    : Opt_Outline_Color.Optional  := Opt_Outline_Color.Unset;
       Outline_Style    : Opt_Outline_Style.Optional  := Opt_Outline_Style.Unset;
+      --  Here in what would be alignment padding before the next field.
+      Cursor           : Opt_Cursor.Optional         := Opt_Cursor.Unset;
       Outline_Offset   : Opt_Outline_Offset.Optional := Opt_Outline_Offset.Unset;
 
       -- Spacing
@@ -1842,7 +1850,6 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
 
       -- Visual
       Opacity          : Opt_Opacity.Optional      := Opt_Opacity.Unset;
-      Cursor           : Opt_Cursor.Optional       := Opt_Cursor.Unset;
       Box_Shadow       : Opt_Box_Shadow.Optional   := Opt_Box_Shadow.Unset;
 
       -- Object/Image properties
@@ -1895,6 +1902,9 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
 
       -- Stacking
       Z_Index           : Opt_Z_Index.Optional           := Opt_Z_Index.Unset;
+
+      -- Tables
+      Border_Spacing    : Opt_Border_Spacing.Optional    := Opt_Border_Spacing.Unset;
 
       -- Animation
       Transition       : Opt_Transition.Optional   := Opt_Transition.Unset;
@@ -1984,7 +1994,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Prop_Stroke_Linecap, Prop_Stroke_Linejoin, Prop_Stroke_Dasharray,
       Prop_Stroke_Dashoffset, Prop_Stroke_Miterlimit,
       --  Tables
-      Prop_Border_Collapse,
+      Prop_Border_Collapse, Prop_Border_Spacing,
       --  Stacking
       Prop_Z_Index,
       --  Animation
@@ -2021,7 +2031,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Prop_Fill_Opacity    | Prop_Stroke_Opacity | Prop_Fill_Rule       |
       Prop_Stroke_Linecap  | Prop_Stroke_Linejoin | Prop_Stroke_Dasharray |
       Prop_Stroke_Dashoffset | Prop_Stroke_Miterlimit |
-      Prop_Border_Collapse => True,
+      Prop_Border_Collapse | Prop_Border_Spacing => True,
       others => False];
 
    --  Properties an element of a document (Adi.Widget.Html_View) takes
@@ -2047,7 +2057,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Prop_Fill_Opacity    | Prop_Stroke_Opacity | Prop_Fill_Rule       |
       Prop_Stroke_Linecap  | Prop_Stroke_Linejoin | Prop_Stroke_Dasharray |
       Prop_Stroke_Dashoffset | Prop_Stroke_Miterlimit |
-      Prop_Border_Collapse => True,
+      Prop_Border_Collapse | Prop_Border_Spacing => True,
       others => False];
 
    --  Inherit inheritable CSS properties from Parent into Child.
@@ -2394,7 +2404,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  from another both stand. Every other property carries one, and
    --  the shorthand `overflow` carries none: it is stored as its two
    --  axes. So a rule set naming the whole vocabulary at once is
-   --  eighty-one single slots and thirty-four group slots, and
+   --  eighty-two single slots and thirty-four group slots, and
    --  nothing composes past that -- merging and inheriting each answer
    --  with the union of two such lists.
    --
@@ -2402,7 +2412,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  is style_property_table_test, which measures it through Slots_Of
    --  on a rule set naming every property. A part added without raising
    --  this fails there rather than indexing past the list.
-   Max_Rule_Slots : constant := 115;
+   Max_Rule_Slots : constant := 116;
 
    function Slots_Of (S : Style_Rules)  return Rule_Slots;
    function Slots_Of (H : Rules_Handle) return Rule_Slots;
@@ -2602,6 +2612,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Float_Mode       : Float_Kind := Default_Float;
       Clear_Mode       : Clear_Kind := Default_Clear;
       Content          : Content_Value := Default_Content;
+      --  Here, in what would be alignment padding before the next field.
+      Border_Spacing   : Dash_Array_Id := Default_Border_Spacing;
       Mask_Image       : Background_Image_Value := Default_Background_Image;
       Mask_Size        : Mask_Size_Value := Default_Mask_Size;
       Mask_Position    : Object_Position_Value := Default_Mask_Position;
@@ -2794,6 +2806,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Prop_Stroke_Dashoffset   => False,
       Prop_Stroke_Miterlimit   => False,
       Prop_Border_Collapse     => True,
+      Prop_Border_Spacing      => True,
       Prop_Z_Index             => True,
       Prop_Transition          => False];
 
@@ -3008,6 +3021,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    -- Tables
    function Set (V : Border_Collapse_Value) return Opt_Border_Collapse.Optional
      renames Opt_Border_Collapse.Val;
+   function Set_Border_Spacing (V : Dash_Array_Id) return Opt_Border_Spacing.Optional
+     renames Opt_Border_Spacing.Val;
 
    -- Stacking
    function Set (V : Z_Index_Value) return Opt_Z_Index.Optional

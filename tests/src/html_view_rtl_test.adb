@@ -414,6 +414,8 @@ procedure Html_View_Rtl_Test is
       Assert (Right_Of (Alef) > Right_Of (Bet) + 5.0, "the spanning cell in column 1, at the right");
       Assert (Near (Right_Of (Bet), Right_Of (Gimel)), "both rows' second cells in column 2");
       Assert (Geometry_Of (Gimel).Y > Geometry_Of (Bet).Y, "on rows of their own");
+      Assert (Near (Pixel_Type'Min (Geometry_Of (Bet).X, Geometry_Of (Gimel).X), 5.0),
+              "the last column ends the spacing before the edge");
 
       Section ("an element's dir inside a line of the other direction");
       Lay_Out ("<p><span dir=""rtl"">" & Alef & " " & Bet & "</span></p>");

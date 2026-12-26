@@ -213,6 +213,14 @@ package body Adi.Widget.Html_View.Hints is
          Color_Hint ("bgcolor", Background => True);
          Size_Hint ("width", Prop_Width, Nonzero => True);
          Size_Hint ("height", Prop_Height);
+         declare
+            Spacing : constant String := Find_Attribute (Raw, "cellspacing", Found);
+         begin
+            if Found and then Integer_Attribute (Spacing, V) then
+               Apply_Property (R, Prop_Border_Spacing, Intern (Dashes ([Px (V)])));
+               Any := True;
+            end if;
+         end;
          if A = "left" then
             Apply_Property (R, Prop_Float, Intern (Float_Left));
             Any := True;

@@ -295,6 +295,8 @@ package Adi.Layout_Util is
       Max_Main     : Pixel_Type := Pixel_Type'Last;
       Min_Cross    : Pixel_Type := 0.0;
       Max_Cross    : Pixel_Type := Pixel_Type'Last;
+      --  What Max_Main leaves of the content's automatic minimum.
+      Cap_Main     : Pixel_Type := Pixel_Type'Last;
 
       --  Content/preferred sizes
       Content_Main  : Pixel_Type := 0.0;
@@ -429,6 +431,9 @@ package Adi.Layout_Util is
       Declared    : Size_2D := (Pixel_Type'Last, Pixel_Type'Last);
       --  max-width and max-height; Pixel_Type'Last where none.
       Max         : Size_2D := (Pixel_Type'Last, Pixel_Type'Last);
+      --  Whether the main one caps the automatic minimum: a percentage of
+      --  a height the content may have given is none (CSS 2.1 10.7).
+      Max_Caps    : Boolean := True;
       Margin      : Edge_Pixels := Zero_Edges;
    end record;
 

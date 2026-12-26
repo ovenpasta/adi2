@@ -851,6 +851,8 @@ package body Adi.Layout_Util is
       Sizes     : Flex_Item_Sizes) return Flex_Child_Info
    is
       Is_Row : constant Boolean := Is_Row_Direction (Direction);
+      Min_Declared : constant Boolean :=
+        (if Is_Row then Style.Min_Width.Kind else Style.Min_Height.Kind) = Fixed;
       Info   : Flex_Child_Info;
    begin
       Info.Flex_Grow   := Clamp_Length (Float (Style.Flex_Grow));
@@ -861,19 +863,22 @@ package body Adi.Layout_Util is
       Info.Basis_Is_Definite := Style.Flex_Basis.Kind = Fixed;
       Info.Align_Self := Style.Align_Self;
 
+      Info.Max_Main  := Get_Main_Size (Sizes.Max, Direction);
+      Info.Max_Cross := Get_Cross_Size (Sizes.Max, Direction);
+      if Sizes.Max_Caps and then not Min_Declared then
+         Info.Cap_Main := Info.Max_Main;
+      end if;
+
       Info.Min_Cross := Get_Cross_Size (Sizes.Demand, Direction);
-      --  Main axis only. See docs/layout_minimums.md.
+      --  Main axis only. See docs/layout_minimums.md. The maximum caps it
+      --  as a declared size does (CSS Flexbox 4.5).
       Info.Min_Main := Automatic_Minimum
-        (Minimum_Declared =>
-           (if Is_Row then Style.Min_Width.Kind
-            else Style.Min_Height.Kind) = Fixed,
-         Declared_Size    => Get_Main_Size (Sizes.Declared, Direction),
+        (Minimum_Declared => Min_Declared,
+         Declared_Size    => Pixel_Type'Min
+           (Get_Main_Size (Sizes.Declared, Direction), Info.Cap_Main),
          Overflow         => Main_Axis_Overflow (Style, Direction),
          Demand           => Get_Main_Size (Sizes.Demand, Direction),
          Content_Min      => Get_Main_Size (Sizes.Content_Min, Direction));
-
-      Info.Max_Main  := Get_Main_Size (Sizes.Max, Direction);
-      Info.Max_Cross := Get_Cross_Size (Sizes.Max, Direction);
 
       --  An item that cannot shrink is laid out at its flex base, so that
       --  base is its floor, capped by the maximum. Not the preferred

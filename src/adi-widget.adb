@@ -8918,6 +8918,13 @@ package body Adi.Widget is
       return (Assigned_Width, Pref_H);
    end Measure_At_Width;
 
+   --  What Maximum leaves of a content minimum (CSS Flexbox 4.5). A
+   --  percentage has no container to resolve against here.
+   function Capped (Content : Pixel_Type; Maximum : Size_Value) return Pixel_Type is
+     (if Maximum.Kind = Fixed and then not Adi.CSS_Calc.Has_Percent (Maximum.Size)
+      then Pixel_Type'Min (Content, Size_To_Px (Maximum))
+      else Content);
+
    function Effective_Min_Size (W : Widget'Class) return Size_2D is
       Style    : Resolved_Style renames
         Ref (Get_Resolved_Part_Handle (W, Main_Part)).all;
@@ -8929,15 +8936,17 @@ package body Adi.Widget is
       Min_H    : constant Size_Value     := Style.Min_Height;
       Decl_H   : constant Size_Value     := Style.Height;
       Over_Y   : constant Overflow_Value := Style.Overflow_Y;
+      Max_W    : constant Size_Value     := Style.Max_Width;
+      Max_H    : constant Size_Value     := Style.Max_Height;
       Demanded : constant Size_2D := Get_Min_Size (W);
       Content  : constant Size_2D := Get_Content_Min_Size (W);
    begin
       return (Width  =>
                 Axis_Minimum (Min_W, Decl_W, Over_X,
-                              Demanded.Width, Content.Width),
+                              Demanded.Width, Capped (Content.Width, Max_W)),
               Height =>
                 Axis_Minimum (Min_H, Decl_H, Over_Y,
-                              Demanded.Height, Content.Height));
+                              Demanded.Height, Capped (Content.Height, Max_H)));
    end Effective_Min_Size;
 
    function Effective_Min_Size_W is new Wrap_Measure (Effective_Min_Size);
@@ -9029,6 +9038,11 @@ package body Adi.Widget is
          Sizes.Max    :=
            (Max_Px (Style.Max_Width, Content.Width),
             Max_Px (Style.Max_Height, Content.Height));
+         Sizes.Max_Caps :=
+           Is_Row_Direction (Direction)
+           or else Style.Max_Height.Kind /= Fixed
+           or else not Adi.CSS_Calc.Has_Percent (Style.Max_Height.Size)
+           or else Part_Style_Again (Child.Parent.all, Main_Part).Height.Kind = Fixed;
          Sizes.Margin := Get_Margin_Px (Style);
 
          return Make_Flex_Child_Info (Style, Direction, Sizes);
@@ -9260,16 +9274,18 @@ package body Adi.Widget is
       Min_H    : constant Size_Value     := Style.Min_Height;
       Decl_H   : constant Size_Value     := Style.Height;
       Over_Y   : constant Overflow_Value := Style.Overflow_Y;
+      Max_W    : constant Size_Value     := Style.Max_Width;
+      Max_H    : constant Size_Value     := Style.Max_Height;
       Demanded : constant Size_2D := Get_Min_Size (W);
       Content  : constant Size_2D :=
         Get_Content_Min_Size_At_Width (W, Assigned_Width);
    begin
       return (Width  =>
                 Axis_Minimum (Min_W, Decl_W, Over_X,
-                              Demanded.Width, Content.Width),
+                              Demanded.Width, Capped (Content.Width, Max_W)),
               Height =>
                 Axis_Minimum (Min_H, Decl_H, Over_Y,
-                              Demanded.Height, Content.Height));
+                              Demanded.Height, Capped (Content.Height, Max_H)));
    end Effective_Min_Size_At_Width;
 
    function Effective_Min_Size_At_Width_W is
@@ -9550,11 +9566,11 @@ package body Adi.Widget is
                               declare
                                  Floor : constant Pixel_Type :=
                                    Pixel_Type'Max
-                                     (Get_Main_Size
+                                     (Pixel_Type'Min
                                         (Effective_Min_Size_At_Width
                                            (Active_Children (I).all,
-                                            Assigned (I).Width),
-                                         Direction),
+                                            Assigned (I).Width).Height,
+                                         Children_Info (I).Cap_Main),
                                       (if Float (Shrink) = 0.0
                                        then Pixel_Type'Min
                                               (Children_Info (I).Flex_Basis,

@@ -28,6 +28,10 @@ automatic minimum = min (specified size suggestion, content size suggestion)
 - **specified size suggestion** — the item's own `width`/`height` in the
   main axis, when definite. A declared size caps the floor: `height:
   10px` on a 19px-tall label means the label may shrink to 10px.
+- **maximum** — the item's `max-width`/`max-height` in the main axis
+  caps the floor the same way; a declared minimum still wins over it.
+  A percentage `max-height` does so only in a container that declares
+  its height.
 - The floor is **zero** when the item is its own scroll container in
   that axis (`overflow: auto`/`scroll`/`hidden`). The axes compute
   together (CSS Overflow 3, 3.1), so `overflow-y: auto` alone makes the

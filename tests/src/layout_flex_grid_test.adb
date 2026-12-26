@@ -1806,6 +1806,7 @@ procedure Layout_Flex_Grid_Test is
          Content_Min => (40.0, 18.0),
          Declared    => (Pixel_Type'Last, Pixel_Type'Last),
          Max         => (200.0, 300.0),
+         Max_Caps    => True,
          Margin      => (1.0, 2.0, 3.0, 4.0));
       Style : Resolved_Style :=
         (Flex_Grow   => 2.0,
@@ -1864,6 +1865,13 @@ procedure Layout_Flex_Grid_Test is
       Info := Make_Flex_Child_Info
         (Style, Column, (Sizes with delta Declared => (25.0, 12.0)));
       Assert_Close (Info.Min_Main, 12.0, "column: a declared height caps the content floor");
+      Info := Make_Flex_Child_Info (Style, Row, (Sizes with delta Max => (30.0, 300.0)));
+      Assert_Close (Info.Min_Main, 30.0, "a maximum caps the content floor");
+      Style.Min_Width := Size (Px (35.0));
+      Info := Make_Flex_Child_Info
+        (Style, Row, (Sizes with delta Demand => (35.0, 0.0), Max => (30.0, 300.0)));
+      Assert_Close (Info.Min_Main, 35.0, "but not a declared minimum");
+      Style.Min_Width := Default_Size;
 
       Style.Height := Size (Px (20.0));
       Style.Flex_Basis := (Kind => Fixed, Size => Px (0.0));

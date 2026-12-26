@@ -225,11 +225,6 @@ package body Adi.Widget.Html_View.Layout_Flex is
          Sizes.Content_Min := (It.Min_C, H);
          Sizes.Preferred.Height := H;
       end if;
-      --  A maximum caps the content an automatic minimum keeps (CSS
-      --  Flexbox 4.5).
-      Sizes.Content_Min :=
-        (Pixel_Type'Min (Sizes.Content_Min.Width, Sizes.Max.Width),
-         Pixel_Type'Min (Sizes.Content_Min.Height, Sizes.Max.Height));
       F.Infos_H.Data (I) := Make_Flex_Child_Info (S, F.Dir, Sizes);
       --  Its hypothetical and flexed sizes hold its padding and border
       --  (CSS Flexbox 9.2, 9.7), whatever its automatic minimum.

@@ -3558,5 +3558,75 @@ begin
    end;
 
    Ada.Text_IO.New_Line;
+
+   --  An item's maximum caps its automatic minimum (CSS Flexbox 4.5), in
+   --  the layout and, where it is definite, in what its container needs.
+   declare
+      procedure Check
+        (Direction : Flex_Direction_Value; Maximum : Size_Value; Expected : Pixel_Type;
+         Name      : String)
+      is
+         Line : constant Widget_Handle := +Adi.Widget.Box.Create_Handle;
+         Kid  : constant Widget_Handle :=
+           +Adi.Widget.Label.Create_Handle ("Incomprehensibilities");
+         Kid_Rules : Style_Rules;
+      begin
+         if Direction = Row then
+            Kid_Rules.Max_Width := Set (Maximum);
+         else
+            Kid_Rules.Max_Height := Set (Maximum);
+         end if;
+         Set_Part_Style (Line, Main_Part, From
+           (Style_Rules'(Display => Set (Flex), Flex_Direction => Set (Direction),
+                         Height  => Set (Size (Px (20.0))), others => <>)).Build);
+         Set_Part_Style (Kid, Main_Part, From (Kid_Rules).Build);
+         Add_Child (Line, Kid);
+         Set_Geometry (Line, (0.0, 0.0, 100.0, 20.0));
+         Layout (Line);
+         declare
+            G : constant Rectangle := Get_Geometry (Kid);
+         begin
+            Test_Support.Assert
+              (abs (Get_Main_Size ((G.Width, G.Height), Direction) - Expected) < 0.01,
+               Name & " holds an item below its content:" & G.Width'Image & G.Height'Image);
+         end;
+         if Maximum.Size.Unit /= Pct then
+            Test_Support.Assert
+              (abs (Get_Main_Size (Get_Content_Min_Size (Line), Direction) - Expected) < 0.01,
+               Name & " is all its container keeps for it");
+         end if;
+      end Check;
+   begin
+      Check (Row, Size (Px (30.0)), 30.0, "max-width");
+      Check (Column, Size (Px (8.0)), 8.0, "max-height");
+      Check (Column, Size (Pct (25.0)), 5.0, "max-height in percent");
+   end;
+
+   --  A percentage of a height the content gave caps nothing (CSS 2.1
+   --  10.7).
+   declare
+      Root, Line, Kid, Held : constant Widget_Handle := +Adi.Widget.Box.Create_Handle;
+   begin
+      Set_Part_Style (Root, Main_Part, From
+        (Style_Rules'(Display => Set (Flex), Align_Items => Set (Flex_Start),
+                      others  => <>)).Build);
+      Set_Part_Style (Line, Main_Part, From
+        (Style_Rules'(Display => Set (Flex), Flex_Direction => Set (Column),
+                      others  => <>)).Build);
+      Set_Part_Style (Kid, Main_Part, From
+        (Style_Rules'(Max_Height => Set (Size (Pct (50.0))), others => <>)).Build);
+      Set_Part_Style (Held, Main_Part, From
+        (Style_Rules'(Width => Set (Size (Px (20.0))), Min_Height => Set (Size (Px (30.0))),
+                      others => <>)).Build);
+      Add_Child (Kid, Held);
+      Add_Child (Line, Kid);
+      Add_Child (Root, Line);
+      Set_Geometry (Root, (0.0, 0.0, 200.0, 100.0));
+      Layout (Root);
+      Test_Support.Assert
+        (Get_Geometry (Kid) = (0.0, 0.0, 20.0, 30.0),
+         "a percentage max-height is none where the content gave the height");
+   end;
+
    Test_Support.Finish;
 end Min_Size_Test;

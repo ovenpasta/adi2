@@ -4493,6 +4493,66 @@ procedure Html_View_Test is
       Load ("<table style='font-size: 32px; border-spacing: 0.5em'><tr><td>em1</td></tr></table>");
       Expect ("em is of the table's font", Geom ("em1").X, 16.0);
 
+      --  Its height, more than its rows', goes to them.
+      Load ("<table style='height: 100px'><tr><td>h1</td></tr><tr><td>h2<br>h3</td></tr></table>");
+      Expect ("a row grows in proportion to its height", Geom ("h1").Y, (100.0 / 3.0 - 16.0) / 2.0);
+      Expect ("and so the next", Geom ("h2").Y, 100.0 / 3.0 + (200.0 / 3.0 - 32.0) / 2.0);
+      Load ("<style>td { vertical-align: top }</style><table style='min-height: 100px'>"
+            & "<tr style='height: 20px'><td>k1</td></tr><tr><td>k2</td></tr><tr><td>k3</td></tr></table>");
+      Expect ("a row of a declared height keeps it", Geom ("k2").Y, 20.0);
+      Expect ("the others share a min-height's room", Geom ("k3").Y, 60.0);
+      Load ("<style>td { vertical-align: top }</style><table style='height: 200px'>"
+            & "<thead style='height: 40px'><tr><td>t1</td></tr></thead><tbody>"
+            & "<tr style='height: 50%'><td>t2</td></tr><tr><td>t3</td></tr></tbody></table>");
+      Expect ("a row group's height goes to its rows", Geom ("t2").Y, 40.0);
+      Expect ("a percentage row takes its part of the table", Geom ("t3").Y, 140.0);
+      Load ("<style>td { vertical-align: top }</style><table style='height: 200px'>"
+            & "<thead><tr><td>u1</td></tr></thead><tbody style='height: 100%'>"
+            & "<tr><td style='height: 25%'>u2</td></tr><tr><td>u3</td></tr></tbody></table>");
+      Expect ("a percentage group takes what room there is", Geom ("u2").Y, 16.0);
+      Expect ("a percentage cell is of its group", Geom ("u3").Y, 16.0 + 46.0);
+      Load ("<style>td { vertical-align: top }</style><table style='height: 30px'><tbody style='height: 60px'>"
+            & "<tr><td></td></tr><tr><td></td></tr><tr><td>v1</td></tr></tbody></table>");
+      Expect ("empty rows do not grow beside others", Geom ("v1").Y, 0.0);
+      Load ("<style>td { vertical-align: top }</style><table style='height: 100px; border-spacing: 10px'>"
+            & "<tr><td>w1</td></tr><tr><td>w2</td></tr></table>");
+      Expect ("spacing keeps its size", Geom ("w2").Y, 10.0 + 35.0 + 10.0);
+      declare
+         --  Where "at" lands and what follows the table, each row 16px.
+         procedure Heights (What, Table : String; At_Y, End_Y : Adi.Core.Pixel_Type) is
+         begin
+            Load ("<style>td { vertical-align: top }</style>" & Table & "</table><p>end</p>");
+            Expect (What, Geom ("at").Y, At_Y);
+            Expect (What & ", what follows", Geom ("end").Y, End_Y);
+         end Heights;
+      begin
+         Heights ("a caption is outside the height, collapsed edges inside",
+                  "<table style='height: 110px; border: 10px solid; border-collapse: collapse'>"
+                  & "<caption>c</caption><tr><td>x<tr><td>at", 71.0, 126.0);
+         Heights ("a rowspan cell's percentage asks nothing of its rows",
+                  "<table style='height: 100px'><tr><td rowspan=2 style='height: 90%'>x<td>y"
+                  & "<tr><td>at", 50.0, 100.0);
+         Heights ("a percentage group takes what those before it left",
+                  "<table style='height: 100px'><tbody style='height: 80%'><tr><td>x"
+                  & "<tbody style='height: 80%'><tr><td>at", 80.0, 100.0);
+         Heights ("rows all declared share by their heights",
+                  "<table style='height: 100px'><tr style='height: 20px'><td>x"
+                  & "<tr style='height: 30px'><td>at", 40.0, 100.0);
+         Heights ("a cell's height is its row's",
+                  "<table style='height: 100px'><tr><td style='height: 20px'>x<tr><td>at", 20.0, 100.0);
+         Heights ("a tiny percentage does not overflow",
+                  "<table style='height: 100px'><tr style='height: 1e-37%'><td>"
+                  & "<tr><td>at", 0.0, 100.0);
+         Heights ("a percentage in a cell is of the cell's own, its group's part",
+                  "<table style='height: 200px'><tbody style='height: 100px'>"
+                  & "<tr><td style='height: 50%'><div style='height: 50%'></div>at<tr><td>x", 25.0, 200.0);
+         Heights ("a table is no shorter than its rows",
+                  "<table style='height: 10px'><tr><td>x<tr><td>at", 16.0, 32.0);
+         Heights ("nor is an inline one",
+                  "<table style='display: inline-table; max-height: 10px'><tr><td>x<tr><td>at",
+                  16.0, 32.0);
+      end;
+
       Load ("<table><caption>cap</caption><tr><td>under</td></tr></table>");
       Expect ("the caption is above the rows", Geom ("under").Y, 16.0);
 

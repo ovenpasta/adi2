@@ -45,7 +45,7 @@ private package Adi.Widget.Html_View.Layout_Types is
       Element : Positive;
       Style   : Resolved_Style;
       --  Its row group in the table's Groups, 0 for none; kept only
-      --  where borders collapse.
+      --  where borders collapse, or the group has a height.
       Group   : Natural := 0;
    end record;
 
@@ -72,11 +72,15 @@ private package Adi.Widget.Html_View.Layout_Types is
    --  A table's columns and rows as layout sizes them: each column's
    --  narrowest and widest content, its width and start, the spacing
    --  before it, and whether a single cell declares its width, and as a
-   --  percentage; each row's height and start.
+   --  percentage; each row's height and start, whether a height is
+   --  declared for it, its own, a single-row cell's or its group's, the
+   --  height a percentage asks for, and what percentage heights in it
+   --  are of, negative for none.
    type Table_Sizes (Cols, Rows : Positive) is limited record
       Col_Min, Col_Max, Col_W, Col_X, Col_Gap : Heap_Pixels.Holder (1, Cols);
       Declared, Pct_Col              : Heap_Flags.Holder (1, Cols);
-      Row_H, Row_Y                   : Heap_Pixels.Holder (1, Rows);
+      Row_H, Row_Y, Row_Want, Row_Of : Heap_Pixels.Holder (1, Rows);
+      Row_Set                        : Heap_Flags.Holder (1, Rows);
    end record;
 
    type Table_Sizes_Access is access Table_Sizes;
@@ -802,14 +806,19 @@ private package Adi.Widget.Html_View.Layout_Types is
       Gap_X, Gap_Y : Pixel_Type := 0.0;
       --  The spacing across in all.
       Gaps_W       : Pixel_Type := 0.0;
-      --  Its borders collapse (CSS 2.1 17.6.2): its rows' groups, each
-      --  as a row of no group, and half of the widest border on each
-      --  edge of its grid, which the grid is inset by.
+      --  The content height its height or min-height asks for, its
+      --  captions not in it, and the room that leaves its rows.
+      Least_H, Room : Pixel_Type := 0.0;
+      --  Its borders collapse (CSS 2.1 17.6.2): half of the widest
+      --  border on each edge of its grid, which the grid is inset by.
+      --  Groups: its rows' groups (Row_Record), each as a row of no group.
       Collapse    : Boolean := False;
       Groups      : Row_Vectors.Vector;
       Grid_In     : Edge_Pixels := Zero_Edges;
-      --  The collapsed cell this table is laid out in, restored after.
+      --  The collapsed cell this table is laid out in, and its own
+      --  content height for percentages, restored after its cells.
       Outer_Cell  : Natural := 0;
+      Outer_Def_H : Pixel_Type := -1.0;
       Outer_Edges : Edge_Pixels := Zero_Edges;
       Col_Count   : Natural := 0;
       Row_Count   : Natural := 0;

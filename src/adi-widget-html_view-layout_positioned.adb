@@ -961,8 +961,11 @@ package body Adi.Widget.Html_View.Layout_Positioned is
               (if T /= None then CB.Y + T + M.Top
                elsif B /= None then
                  CB.Y + CB.Height - B - M.Bottom
-                 - (if H /= None then H
-                    else Height_At (C, N, Src, E.Parent_Style, M, CB.Width, W))
+                 - (if H = None then Height_At (C, N, Src, E.Parent_Style, M, CB.Width, W)
+                    elsif Is_Table
+                    then Pixel_Type'Max
+                           (H, Height_At (C, N, Src, E.Parent_Style, M, CB.Width, W))
+                    else H)
                else E.Static_Y + M.Top);
 
             declare
@@ -1020,7 +1023,9 @@ package body Adi.Widget.Html_View.Layout_Positioned is
             --  Its own panel is the first thing it added; a replaced
             --  box is its size already.
             if H /= None and then RB.Mode /= Picture and then Result.Items.Length > Mark then
-               Result.Items.Reference (Positive (Mark) + 1).Geometry.Height := H;
+               --  A table is no shorter than its content.
+               Result.Items.Reference (Positive (Mark) + 1).Geometry.Height :=
+                 (if Is_Table then Pixel_Type'Max (H, Bottom - Box_Y) else H);
             end if;
             C.Block_Def_H := Outer_Def_H;
          end;

@@ -1170,6 +1170,11 @@ package body Adi.Widget.Html_View.Layout_Blocks is
                H := Pixel_Type'Min (H, Max_Box_H);
                H := Pixel_Type'Max (H, Min_Box_H);
                H := Pixel_Type'Max (H, Inset_Edges.Top + Inset_Edges.Bottom);
+               --  A table is no shorter than its content (CSS 2.1
+               --  17.5.3), its rows grown to its height and its captions.
+               if E.Style.Display in Table | Inline_Table then
+                  H := Pixel_Type'Max (H, Auto_H);
+               end if;
                Box_Closed := Holds or else H /= Auto_H;
                if Box_Closed then
                   Flush_Pending_Margin (C);
@@ -1579,6 +1584,11 @@ package body Adi.Widget.Html_View.Layout_Blocks is
             (if Decl_H /= None then Decl_H
              else Height_At (C, N, Src, Parent_Style, Flow_M, Pct_Base, W)),
             Down (Edges));
+         --  A table is no shorter than its content (CSS 2.1 17.5.3).
+         if Is_Table and then Content_H then
+            H := Pixel_Type'Max
+              (H, Height_At (C, N, Src, Parent_Style, Flow_M, Pct_Base, W));
+         end if;
       else
          --  Its content not laid out, it stands for no height but its
          --  min-height's until it is.
@@ -1666,14 +1676,17 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       if Laid then
          declare
             P : Rectangle renames Result.Items.Reference (Panel).Element.Geometry;
+            Content : constant Pixel_Type := Pixel_Type'Max (0.0, A.Bottom - P.Y);
             Uses_Last : constant Boolean := Style.Display = Inline_Block;
          begin
             if Declared_Px (C, Style.Height, Pixel_Type'Max (0.0, C.Block_Def_H), Style)
                = Pixel_Type'Last
             then
                A.H := Height_Within
-                 (C, Style, Pixel_Type'Max (0.0, A.Bottom - P.Y),
-                  Down (Box_Insets (C, Style, A.Pct_Base)));
+                 (C, Style, Content, Down (Box_Insets (C, Style, A.Pct_Base)));
+            end if;
+            if Style.Display = Inline_Table then
+               A.H := Pixel_Type'Max (A.H, Content);
             end if;
             P.Height := A.H;
             From_X := From_X + (P.X - A.Box.X);

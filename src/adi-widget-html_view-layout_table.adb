@@ -78,6 +78,39 @@ package body Adi.Widget.Html_View.Layout_Table is
    procedure Fit_Cell_Rows (Ctx : Layout_Context; T : in out Table_State; CI : Positive)
      with No_Inline;
 
+   function Is_Percentage (S : Size_Value) return Boolean is
+     (S.Kind = Fixed and then Adi.CSS_Calc.Has_Percent (S.Size));
+
+   --  The height of rows First to Last, with the spacing between them.
+   function Rows_Height (T : Table_State; First, Last : Positive) return Pixel_Type;
+
+   --  The declared height of row R's group, Pixel_Type'Last for none:
+   --  a percentage is of the room for the table's rows, none without any.
+   function Group_Height (C : Layout_Context; T : Table_State; R : Positive) return Pixel_Type
+     with No_Inline;
+
+   --  The room the table's height or min-height leaves its rows, its
+   --  spacing in it and its captions outside it, and what percentage
+   --  heights in each row are of: its group's height, else that room.
+   procedure Find_Room (C : Layout_Context; T : in out Table_State)
+     with No_Inline;
+
+   --  Rows First to Last grown to Height with the spacing between them,
+   --  never shrunk: those of a percentage toward it first, sharing by
+   --  what they lack; what is left, in proportion to their heights, to
+   --  the rows of no declared height, evenly when they are all empty;
+   --  without any, to all of them.
+   procedure Grow_Rows
+     (T : in out Table_State; First, Last : Positive; Height : Pixel_Type)
+     with No_Inline, Pre => First <= Last and then Last <= T.Row_Count;
+
+   --  The rows, as tall as their cells, grown to the heights declared
+   --  around them, as browsers do: each row group's to its height, then
+   --  all to the table's room. A group's percentage is met as far as
+   --  the table has room.
+   procedure Distribute_Height (C : Layout_Context; T : in out Table_State)
+     with No_Inline;
+
    --  Where the rows start, and the backgrounds of those that draw
    --  one, beneath their cells.
    procedure Place_Rows (C : Layout_Context; T : in out Table_State)
@@ -123,8 +156,9 @@ package body Adi.Widget.Html_View.Layout_Table is
    function Spans_Rows (T : Table_State; CI : Positive) return Boolean
      with No_Inline;
 
-   --  Cell CI as the cell measured or laid out next, and, where
-   --  borders collapse, what it is inset by.
+   --  Cell CI as the cell measured or laid out next: what its
+   --  percentage heights are of, and, where borders collapse, what it is
+   --  inset by.
    procedure Start_Cell (C : in out Layout_Context; T : in out Table_State; CI : Positive)
      with No_Inline;
 
@@ -167,7 +201,8 @@ package body Adi.Widget.Html_View.Layout_Table is
    procedure Start_Table (C : Layout_Context; T : in out Table_State; Style : Resolved_Style)
      with No_Inline;
 
-   --  The collapsed cell T's table is in, back in C.
+   --  The collapsed cell T's table is in and the table's own height,
+   --  back in C after T's cells.
    procedure Restore_Cell (C : in out Layout_Context; T : Table_State)
      with No_Inline;
 
@@ -247,18 +282,20 @@ package body Adi.Widget.Html_View.Layout_Table is
       end Span_Attribute;
 
       --  A row; in a group, Group_Element, kept in T.Groups with its
-      --  first row where borders collapse.
+      --  first row where borders collapse or it has a height.
       procedure Add_Row
         (Element : Positive; Group_Style : Resolved_Style; Group_Element : Natural := 0)
       is
          S : constant Resolved_Style := Element_Style (C, Element, Group_Style);
+         Kept : constant Boolean :=
+           Group_Element /= 0 and then (T.Collapse or else Group_Style.Height.Kind = Fixed);
          New_Group : constant Boolean :=
-           T.Collapse and then Group_Element /= 0
+           Kept
            and then (T.Groups.Is_Empty
                      or else T.Groups.Constant_Reference (T.Groups.Last_Index).Element
                              /= Group_Element);
          Group : constant Natural :=
-           (if not T.Collapse or else Group_Element = 0 then 0
+           (if not Kept then 0
             elsif New_Group then Natural (T.Groups.Length) + 1
             else Natural (T.Groups.Length));
       begin
@@ -667,6 +704,7 @@ package body Adi.Widget.Html_View.Layout_Table is
          begin
             if D /= Pixel_Type'Last then
                Row_H (RI) := D;
+               T.Sizes.Row_Set.Data (RI) := True;
             end if;
          end;
       end loop;
@@ -681,12 +719,12 @@ package body Adi.Widget.Html_View.Layout_Table is
         Box_Px
           (Ctx, C.Style.Height, 0.0, C.Style, Down (Cell_Insets (Ctx, T, C)),
            Border_Box => Ctx.View.all.Doc.Mode = Quirks);
-      Have : Pixel_Type := T.Gap_Y * Pixel_Type (C.Row_Span - 1);
       Last : constant Positive := C.Row + C.Row_Span - 1;
+      Have : constant Pixel_Type := Rows_Height (T, C.Row, Last);
    begin
-      for RR in C.Row .. Last loop
-         Have := Have + Row_H (RR);
-      end loop;
+      if C.Row_Span = 1 and then Decl /= Pixel_Type'Last then
+         T.Sizes.Row_Set.Data (C.Row) := True;
+      end if;
       declare
          Need : constant Pixel_Type :=
            Pixel_Type'Max
@@ -697,6 +735,145 @@ package body Adi.Widget.Html_View.Layout_Table is
          end if;
       end;
    end Fit_Cell_Rows;
+
+   function Rows_Height (T : Table_State; First, Last : Positive) return Pixel_Type is
+      H : Pixel_Type := T.Gap_Y * Pixel_Type (Last - First);
+   begin
+      for R in First .. Last loop
+         H := H + T.Sizes.Row_H.Data (R);
+      end loop;
+      return H;
+   end Rows_Height;
+
+   function Group_Height (C : Layout_Context; T : Table_State; R : Positive) return Pixel_Type is
+      Group : constant Natural := T.Rows (R).Group;
+   begin
+      return
+        (if Group = 0 or else (T.Room = 0.0 and then Is_Percentage (T.Groups (Group).Style.Height))
+         then Pixel_Type'Last
+         else Declared_Px (C, T.Groups (Group).Style.Height, T.Room, T.Groups (Group).Style));
+   end Group_Height;
+
+   procedure Find_Room (C : Layout_Context; T : in out Table_State) is
+   begin
+      T.Least_H := Pixel_Type'Max (0.0, Pixel_Type'Max (C.Block_Def_H, C.Block_Min_H));
+      T.Room := Pixel_Type'Max (0.0, T.Least_H - Down (T.Grid_In) - 2.0 * T.Gap_Y);
+      for R in 1 .. T.Row_Count loop
+         T.Sizes.Row_Of.Data (R) :=
+           (declare
+              H : constant Pixel_Type := Group_Height (C, T, R);
+            begin
+              (if H /= Pixel_Type'Last then H elsif T.Room > 0.0 then T.Room else -1.0));
+      end loop;
+   end Find_Room;
+
+   procedure Grow_Rows
+     (T : in out Table_State; First, Last : Positive; Height : Pixel_Type)
+   is
+      Row_H   : Layout_Util.Pixel_Array renames T.Sizes.Row_H.Data.all;
+      Want    : Layout_Util.Pixel_Array renames T.Sizes.Row_Want.Data.all;
+      Is_Set  : Flag_Array renames T.Sizes.Row_Set.Data.all;
+      Extra   : Pixel_Type := Height - Rows_Height (T, First, Last);
+      Lack    : Pixel_Type := 0.0;
+      All_H, Auto_H : Pixel_Type := 0.0;
+      Auto_N  : Natural := 0;
+   begin
+      if Extra <= 0.0 then
+         return;
+      end if;
+      for R in First .. Last loop
+         Lack := Lack + Pixel_Type'Max (0.0, Want (R) - Row_H (R));
+      end loop;
+      for R in First .. Last loop
+         Row_H (R) := Row_H (R)
+           + Pixel_Type'Max (0.0, Want (R) - Row_H (R))
+             * (if Extra >= Lack then 1.0 else Extra / Lack);
+         All_H := All_H + Row_H (R);
+         if not Is_Set (R) then
+            Auto_H := Auto_H + Row_H (R);
+            Auto_N := Auto_N + 1;
+         end if;
+      end loop;
+      Extra := Pixel_Type'Max (0.0, Extra - Lack);
+      for R in First .. Last loop
+         Row_H (R) := Row_H (R)
+           + Extra
+             * (if Auto_N > 0 and then Is_Set (R) then 0.0
+                elsif Auto_H > 0.0 then Row_H (R) / Auto_H
+                elsif Auto_N > 0 then 1.0 / Pixel_Type (Auto_N)
+                elsif All_H > 0.0 then Row_H (R) / All_H
+                else 1.0 / Pixel_Type (Last - First + 1));
+      end loop;
+   end Grow_Rows;
+
+   procedure Distribute_Height (C : Layout_Context; T : in out Table_State) is
+      Want   : Layout_Util.Pixel_Array renames T.Sizes.Row_Want.Data.all;
+      Row_Of : Layout_Util.Pixel_Array renames T.Sizes.Row_Of.Data.all;
+      Is_Set : Flag_Array renames T.Sizes.Row_Set.Data.all;
+
+      --  Row R asks for H, a percentage's height.
+      procedure Ask (R : Positive; H : Pixel_Type) is
+      begin
+         Want (R) := Pixel_Type'Max (Want (R), H);
+         Is_Set (R) := True;
+      end Ask;
+
+      Left  : Pixel_Type;
+      First : Positive := 1;
+      Last  : Natural;
+      Next  : Positive := 1;
+   begin
+      if T.Row_Count = 0 or else (T.Room = 0.0 and then T.Groups.Is_Empty) then
+         return;
+      end if;
+      Left := Pixel_Type'Max (0.0, T.Room - Rows_Height (T, 1, T.Row_Count));
+      while First <= T.Row_Count loop
+         Last := First;
+         while Last < T.Row_Count and then T.Rows (Last + 1).Group = T.Rows (First).Group loop
+            Last := Last + 1;
+         end loop;
+         declare
+            Decl : constant Boolean := Group_Height (C, T, First) /= Pixel_Type'Last;
+            Had  : constant Pixel_Type := Rows_Height (T, First, Last);
+            Of_H : constant Pixel_Type :=
+              (if Decl and then Is_Percentage (T.Groups (T.Rows (First).Group).Style.Height)
+               then Pixel_Type'Min (Row_Of (First), Had + Left)
+               else Row_Of (First));
+         begin
+            Row_Of (First .. Last) := [others => Of_H];
+            for R in First .. Last loop
+               if Of_H >= 0.0 and then Is_Percentage (T.Rows (R).Style.Height) then
+                  Ask (R, Declared_Px (C, T.Rows (R).Style.Height, Of_H, T.Rows (R).Style));
+               end if;
+            end loop;
+            --  The cells are in their rows' order.
+            while Next <= Natural (T.Cells.Length) and then T.Cells (Next).Row <= Last loop
+               declare
+                  Cell : Table_Cell renames T.Cells (Next);
+               begin
+                  if Of_H >= 0.0 and then Cell.Row_Span = 1
+                    and then Is_Percentage (Cell.Style.Height)
+                  then
+                     Ask (Cell.Row,
+                          Box_Px (C, Cell.Style.Height, Of_H, Cell.Style,
+                                  Down (Cell_Insets (C, T, Cell)), Border_Box => True));
+                  end if;
+               end;
+               Next := Next + 1;
+            end loop;
+            if Decl then
+               Grow_Rows (T, First, Last, Of_H);
+               Left := Pixel_Type'Max (0.0, Left - Pixel_Type'Max (0.0, Of_H - Had));
+               for R in First .. Last loop
+                  Is_Set (R) := True;
+                  Want (R) := 0.0;
+               end loop;
+            end if;
+         end;
+         First := Last + 1;
+      end loop;
+      Grow_Rows (T, 1, T.Row_Count, T.Room);
+   end Distribute_Height;
 
    procedure Place_Rows (C : Layout_Context; T : in out Table_State) is
       Result : Document_Layout renames C.Result.all;
@@ -1372,6 +1549,7 @@ package body Adi.Widget.Html_View.Layout_Table is
    procedure Start_Table (C : Layout_Context; T : in out Table_State; Style : Resolved_Style) is
    begin
       T.Outer_Cell := C.Collapsed_Cell;
+      T.Outer_Def_H := C.Block_Def_H;
       T.Outer_Edges := C.Collapsed_Edges;
       T.Left := C.Flow.Block_Left;
       T.Avail := Block_Width (C);
@@ -1390,6 +1568,7 @@ package body Adi.Widget.Html_View.Layout_Table is
    procedure Restore_Cell (C : in out Layout_Context; T : Table_State) is
    begin
       C.Collapsed_Cell := T.Outer_Cell;
+      C.Block_Def_H := T.Outer_Def_H;
       C.Collapsed_Edges := T.Outer_Edges;
    end Restore_Cell;
 
@@ -1466,6 +1645,7 @@ package body Adi.Widget.Html_View.Layout_Table is
    begin
       T.Src := Element_Source (Cell.Element);
       T.Row_Style := Cell.Row_Style'Unchecked_Access;
+      C.Block_Def_H := T.Sizes.Row_Of.Data (Cell.Row);
       C.Collapsed_Cell := (if T.Collapse then Cell.Element else 0);
       C.Collapsed_Edges := Cell.Half;
    end Start_Cell;
@@ -1591,7 +1771,9 @@ package body Adi.Widget.Html_View.Layout_Table is
 
       Collect_Table (C, T.all, Parent, Style);
       Collapse_Edges (C, T.all, Style, Emit => False);
+      Find_Room (C, T.all);
       Measure_Table_Cells (C, T.all, Parent);
+      Restore_Cell (C, T.all);
       Share_Columns (T.all);
       Lay_Out_Captions (C, T.all, Parent, Style, Link);
 
@@ -1600,10 +1782,11 @@ package body Adi.Widget.Html_View.Layout_Table is
       else
          Start_Rows (C, T.all);
          Fit_Table_Rows (C, T.all, Parent);
+         Distribute_Height (C, T.all);
          Place_Rows (C, T.all);
          Lay_Out_Table_Cells (C, T.all, Parent, Link);
          Collapse_Edges (C, T.all, Style, Emit => True);
-         Y := Table_Bottom (T.all);
+         Y := Pixel_Type'Max (Table_Bottom (T.all), T.Top + T.Least_H);
       end if;
 
       X := Line_Start (C);

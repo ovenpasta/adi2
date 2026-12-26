@@ -1437,7 +1437,7 @@ package body Adi.Widget.Html_View.Cascade is
    end Drop_Cascades;
 
    procedure Follow_Pointer (Self : in out Html_View) is
-      Inside : constant Boolean := Get_States (Self) (State_Hovered);
+      Inside : constant Boolean := Pointer_Inside (Self);
    begin
       if Self.Doc.Dynamic_Rules
         and then (Self.Doc.Cascade_Hover /= Self.Doc.Hovered_Node

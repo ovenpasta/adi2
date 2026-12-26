@@ -1322,6 +1322,12 @@ private
    --  a widget outside Layout_Tree.
    procedure Layout_Walked (W : in out Widget'Class);
 
+   --  A pointer held down drags once it is further than this from where
+   --  it went down, on either axis.
+   Drag_Threshold_Px : constant Pixel_Type := 4.0;
+   function Is_Drag (DX, DY : Pixel_Type) return Boolean is
+     (abs DX > Drag_Threshold_Px or else abs DY > Drag_Threshold_Px);
+
    --  The pin Widget_Pin takes, for a holder that is not one: Id is
    --  Null_Id when none was taken.
    procedure Pin_Widget (W : Widget'Class; Id : out Widget_Stores.Object_Id);

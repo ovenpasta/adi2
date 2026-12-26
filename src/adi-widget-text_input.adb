@@ -20,8 +20,6 @@ with Interfaces.C.Strings;    use Interfaces.C.Strings;
 
 package body Adi.Widget.Text_Input is
 
-   Drag_Threshold_Px : constant Pixel_Type := 4.0;
-
    use type Adi.Widget.Context_Menu.Menu_Handle;
    use type Context_Menu_Signals.Connection_Id;
 
@@ -1156,9 +1154,7 @@ package body Adi.Widget.Text_Input is
    is
    begin
       if W.Pending_Word_Select then
-         if abs (X - W.Press_X) > Drag_Threshold_Px
-           or else abs (Y - W.Press_Y) > Drag_Threshold_Px
-         then
+         if Is_Drag (X - W.Press_X, Y - W.Press_Y) then
             W.Pending_Word_Select := False;
             W.Drag_Selecting := True;
          else

@@ -11,6 +11,15 @@ private package Adi.Widget.Html_View.Selection is
    function Precedes (L, R : Text_Position) return Boolean is
      (L.Node < R.Node or else (L.Node = R.Node and then L.Offset < R.Offset));
 
+   --  The place in the document's text nearest X, Y: in the last layout's
+   --  nearest line down, then its nearest item across, the nearest edge
+   --  between characters. Node 0 without text.
+   function Position_At (Self : in out Html_View; X, Y : Pixel_Type) return Text_Position;
+
+   --  Everything between P and the end that stays (Document_State.Anchor)
+   --  selected, or, with Restart, nothing, P being that end.
+   procedure Move_To (Self : in out Html_View; P : Text_Position; Restart : Boolean := False);
+
    --  The whole document, with what a later layout shows of it.
    procedure Select_All (Doc : in out Document_State);
 

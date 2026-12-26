@@ -4,6 +4,9 @@
 pragma Ada_2022;
 
 with Adi.Bidi;
+with Adi.Layout_Util; use Adi.Layout_Util;
+with Adi.UTF8;
+with Adi.Widget.Html_View.Markup;  use Adi.Widget.Html_View.Markup;
 with Adi.Widget.Html_View.Metrics; use Adi.Widget.Html_View.Metrics;
 
 package body Adi.Widget.Html_View.Selection is
@@ -31,7 +34,126 @@ package body Adi.Widget.Html_View.Selection is
             Offset =>
               (if Doc.Nodes (Last).Kind = Text_Node then Length (Doc.Nodes (Last).Text) + 1
                else 1)));
+      Doc.Anchor := Doc.Selected.First;
    end Select_All;
+
+   --  The bytes of an item's text ahead of its run's own, Length being
+   --  the text's: a collapsed space.
+   function Lead_Of (Run : Text_Run; Length : Natural) return Natural is
+     (if Run.Kind = Collapsed_Space then 0 else Length - Run.Length);
+
+   --  Where the first Column bytes of an item drawing Run end in the
+   --  document: ahead of its collapsed space, at the white space it
+   --  stands for, when that is in the same node.
+   function Place_Of
+     (Doc : Document_State; Run : Text_Run; Length, Column : Natural) return Text_Position
+   is
+      Lead   : constant Natural := Lead_Of (Run, Length);
+      Offset : Positive := Run.Start.Offset;
+   begin
+      if Column >= Lead then
+         return (Run.Start.Node, Offset + (Column - Lead));
+      end if;
+      declare
+         Text : Unbounded_String renames
+           Doc.Nodes.Constant_Reference (Run.Start.Node).Element.Text;
+      begin
+         while Offset > 1 and then Is_Whitespace (Element (Text, Offset - 1)) loop
+            Offset := Offset - 1;
+         end loop;
+      end;
+      return (Run.Start.Node, Offset);
+   end Place_Of;
+
+   function Position_At (Self : in out Html_View; X, Y : Pixel_Type) return Text_Position is
+      L       : Document_Layout renames Self.Doc.Layout_Cache;
+      Content : constant Rectangle :=
+        Content_Box (Self.Geometry, Ref (Get_Resolved_Part_Handle (Self, Main_Part)).all);
+      --  The point in the document.
+      PX      : constant Pixel_Type := X - Content.X;
+      PY      : constant Pixel_Type := Y - Content.Y + Get_Scroll_Offset_Y (Self);
+      Best    : Natural := 0;
+      Best_X, Best_Y : Pixel_Type := Pixel_Type'Last;
+
+      function Distance (V, Low, High : Pixel_Type) return Pixel_Type is
+        (Pixel_Type'Max (0.0, Pixel_Type'Max (Low - V, V - High)));
+   begin
+      for I in L.Items.First_Index .. L.Items.Last_Index loop
+         declare
+            It : Item renames L.Items.Constant_Reference (I).Element.all;
+            Left, Top     : Pixel_Type;
+            Right, Bottom : Pixel_Type;
+            DX, DY        : Pixel_Type;
+         begin
+            if It.Source in 1 .. L.Runs.Last_Index then
+               Left := It.Geometry.X;
+               Top := It.Geometry.Y;
+               Right := Left + It.Geometry.Width;
+               Bottom := Top + It.Geometry.Height;
+               if It.Has_Clip then
+                  Left := Pixel_Type'Max (Left, It.Clip.X);
+                  Top := Pixel_Type'Max (Top, It.Clip.Y);
+                  Right := Pixel_Type'Min (Right, It.Clip.X + It.Clip.Width);
+                  Bottom := Pixel_Type'Min (Bottom, It.Clip.Y + It.Clip.Height);
+               end if;
+               if Left < Right and then Top < Bottom then
+                  DX := Distance (PX, Left, Right);
+                  DY := Distance (PY, Top, Bottom);
+                  --  The last of equals is drawn on top.
+                  if DY < Best_Y or else (DY = Best_Y and then DX <= Best_X) then
+                     Best := I;
+                     Best_X := DX;
+                     Best_Y := DY;
+                  end if;
+               end if;
+            end if;
+         end;
+      end loop;
+      if Best = 0 then
+         return (others => <>);
+      end if;
+
+      declare
+         It   : constant Item := L.Items (Best);
+         Text : constant String := To_String (It.Text_Content);
+         --  Its edges after Low and High bytes are on either side of the
+         --  point, or at the end nearest it: they close in on it.
+         Low  : Natural := 0;
+         High : Natural := Text'Length;
+         Mid, First, Last : Natural;
+         RTL  : constant Boolean := Edge_Of (Self, It, 0) > Edge_Of (Self, It, High);
+      begin
+         loop
+            UTF8.Letter_At (Text, (Low + High) / 2, First, Last);
+            Mid := (if First > Low then First else Last);
+            exit when Mid >= High;
+            if (Edge_Of (Self, It, Mid) <= PX) /= RTL then
+               Low := Mid;
+            else
+               High := Mid;
+            end if;
+         end loop;
+         return Place_Of
+           (Self.Doc.all, L.Runs (It.Source), Text'Length,
+            (if abs (Edge_Of (Self, It, Low) - PX) < abs (Edge_Of (Self, It, High) - PX)
+             then Low else High));
+      end;
+   end Position_At;
+
+   procedure Move_To (Self : in out Html_View; P : Text_Position; Restart : Boolean := False) is
+      Doc : Document_State renames Self.Doc.all;
+      Old : constant Text_Selection := Doc.Selected;
+   begin
+      if Restart or else Doc.Anchor.Node = 0 then
+         Doc.Anchor := P;
+      end if;
+      Doc.Selected :=
+        (if Precedes (P, Doc.Anchor) then (First => P, Last => Doc.Anchor)
+         else (First => Doc.Anchor, Last => P));
+      if Doc.Selected /= Old then
+         Mark_Render_Dirty (Self);
+      end if;
+   end Move_To;
 
    function Text (Doc : Document_State) return String is
       First : Text_Position renames Doc.Selected.First;
@@ -173,8 +295,7 @@ package body Adi.Widget.Html_View.Selection is
       From, To : out Natural)
    is
       Sel  : Text_Selection renames Doc.Selected;
-      --  A collapsed space drawn before the run's own bytes, or alone.
-      Lead : constant Natural := (if Run.Kind = Collapsed_Space then 0 else Length - Run.Length);
+      Lead : constant Natural := Lead_Of (Run, Length);
 
       function Column_Of (P : Text_Position) return Natural is
         (if Precedes (P, Run.Start) then 0

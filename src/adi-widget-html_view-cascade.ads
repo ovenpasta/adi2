@@ -35,6 +35,12 @@ private package Adi.Widget.Html_View.Cascade is
    --  attribute.
    procedure Ensure_Cascade (Self : in out Html_View; Element : Positive);
 
+   --  The pointer is over the view, for :hover: while it selects, as when
+   --  it started to.
+   function Pointer_Inside (Self : Html_View) return Boolean is
+     (if Self.Doc.Gesture = Drag_Selecting then Self.Doc.Cascade_Inside
+      else Get_States (Self) (State_Hovered));
+
    --  Every cascade dropped when the pointer has moved and the sheet
    --  selects on it: what the pointer is over is part of the cascade
    --  only for a sheet that does.

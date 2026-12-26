@@ -10241,6 +10241,7 @@ procedure Html_View_Test is
          Assert (HV.Testing.Layout_Pass_Count (W) = Passes, "selecting lays nothing out");
          Adi.Widget.On_Mouse_Down (+W, Box.X + 2.0, Box.Y + 2.0, Adi.Core.Left_Button, 1);
          Adi.Widget.On_Mouse_Up (+W, Box.X + 2.0, Box.Y + 2.0, Adi.Core.Left_Button);
+         HV.Select_All (W);
          Assert (HV.Selected_Text (W) = "s", "as last laid out");
          Lay_Out (300.0);
          Assert (HV.Selected_Text (W) = "s" & LF & "a b",
@@ -10500,6 +10501,203 @@ procedure Html_View_Test is
       New_Line;
    end Test_Highlight_Pixels;
 
+   procedure Test_Selection_By_Pointer is
+      package HV renames Adi.Widget.Html_View;
+      use type HV.Testing.Layout_Pass_Counter;
+      LF     : constant Character := ASCII.LF;
+      W      : constant HV.Html_View_Handle := HV.Create_Handle;
+      Clicks : Natural := 0;
+
+      procedure On_Link (Self : HV.Html_View_Handle; Href : String) is
+         pragma Unreferenced (Self, Href);
+      begin
+         Clicks := Clicks + 1;
+      end On_Link;
+
+      procedure Show (HTML : String; Width : Adi.Core.Pixel_Type := 600.0) is
+      begin
+         HV.Set_HTML (W, "<style>body { margin: 0; font-size: 20px }</style>" & HTML);
+         Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => Width, Height => 400.0));
+         Adi.Widget.Build_Items (+W);
+      end Show;
+
+      function Text_Box (Needle : String) return Adi.Core.Rectangle is
+        (Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, Needle)).Geometry);
+
+      --  The pointer at the start or the end of the item showing Needle.
+      type End_Kind is (Start, Stop);
+
+      function X_Of (Needle : String; Side : End_Kind) return Adi.Core.Pixel_Type is
+        (if Side = Start then Text_Box (Needle).X + 1.0
+         else Text_Box (Needle).X + Text_Box (Needle).Width - 1.0);
+      function Y_Of (Needle : String) return Adi.Core.Pixel_Type is
+        (Text_Box (Needle).Y + Text_Box (Needle).Height / 2.0);
+
+      procedure Press (X, Y : Adi.Core.Pixel_Type) is
+      begin
+         Adi.Widget.Set_Pressed (+W, True);
+         Adi.Widget.On_Mouse_Down (+W, X, Y, Adi.Core.Left_Button, 1);
+      end Press;
+
+      procedure Release (X, Y : Adi.Core.Pixel_Type) is
+      begin
+         Adi.Widget.On_Mouse_Up (+W, X, Y, Adi.Core.Left_Button);
+         Adi.Widget.Set_Pressed (+W, False);
+      end Release;
+
+      procedure Drag (From : String; From_Side : End_Kind; To : String; To_Side : End_Kind) is
+      begin
+         Press (X_Of (From, From_Side), Y_Of (From));
+         Adi.Widget.On_Mouse_Move (+W, X_Of (To, To_Side), Y_Of (To));
+         Release (X_Of (To, To_Side), Y_Of (To));
+      end Drag;
+
+      procedure Expect (Want, What : String) is
+      begin
+         Assert (HV.Selected_Text (W) = Want, What & ": """ & HV.Selected_Text (W) & """");
+      end Expect;
+   begin
+      Put_Line ("Test: selection by pointer");
+      HV.Connect_Link_Click (W, On_Link'Unrestricted_Access);
+
+      Show ("<p style='margin: 0'>one two three</p><p style='margin: 0'>four <a href='x'>five</a> six</p>");
+      declare
+         Passes : constant HV.Testing.Layout_Pass_Counter := HV.Testing.Layout_Pass_Count (W);
+      begin
+         Drag ("one", Start, "two", Stop);
+         Expect ("one two", "a drag selects");
+         Drag ("four", Stop, "three", Start);
+         Expect ("three" & LF & LF & "four", "backwards and over lines too");
+         Drag ("five", Start, "six", Stop);
+         Expect ("five six", "from a link");
+         Assert (Clicks = 0, "which it does not follow");
+         Adi.Widget.Build_Items (+W);
+         Assert (HV.Testing.Layout_Pass_Count (W) = Passes, "without a layout");
+      end;
+
+      Press (X_Of ("five", Start), Y_Of ("five"));
+      Adi.Widget.On_Mouse_Move (+W, X_Of ("five", Start) + 3.0, Y_Of ("five") + 3.0);
+      Release (X_Of ("five", Start) + 3.0, Y_Of ("five") + 3.0);
+      Assert (Clicks = 1, "a press moved within the threshold follows it");
+      Expect ("", "and clears the selection");
+
+      Press (X_Of ("one", Start), Y_Of ("one"));
+      Release (X_Of ("one", Start), Y_Of ("one"));
+      Adi.SDL.Events.SDL_SetModState (Adi.SDL.Events.SDL_KMOD_SHIFT);
+      Press (X_Of ("two", Stop), Y_Of ("two"));
+      Release (X_Of ("two", Stop), Y_Of ("two"));
+      Expect ("one two", "Shift+press moves the end");
+      Press (X_Of ("five", Stop), Y_Of ("five"));
+      Release (X_Of ("five", Stop), Y_Of ("five"));
+      Assert (Clicks = 1, "and follows no link");
+      Press (X_Of ("one", Stop), Y_Of ("one"));
+      Release (X_Of ("one", Stop), Y_Of ("one"));
+      Expect ("one", "again from where it started");
+      Adi.SDL.Events.SDL_SetModState (0);
+
+      Adi.Widget.On_Mouse_Down (+W, 1.0, 1.0, Adi.Core.Right_Button, 1);
+      Expect ("one", "a right press leaves it");
+      Press (590.0, 390.0);
+      Release (590.0, 390.0);
+      Expect ("", "a press on empty space clears it");
+      Press (590.0, 390.0);
+      Adi.Widget.On_Mouse_Move (+W, X_Of ("five", Start), Y_Of ("five"));
+      Expect ("five six", "a drag from there starts at the nearest text");
+      Adi.Widget.Set_Pressed (+W, False);
+      Adi.Widget.On_Mouse_Move (+W, X_Of ("one", Start), Y_Of ("one"));
+      Expect ("five six", "and ends with the press, its release unseen");
+      Press (590.0, 390.0);
+      Adi.Widget.On_Mouse_Move (+W, X_Of ("five", Start), Y_Of ("five"));
+
+      --  The document replaced under a held button.
+      Show ("<p>new text</p>");
+      Adi.Widget.On_Mouse_Move (+W, 300.0, 5.0);
+      Adi.Widget.On_Mouse_Move (+W, X_Of ("new", Start), Y_Of ("new"));
+      Expect ("", "a new document ends the drag");
+      Release (300.0, 5.0);
+
+      Adi.SDL.Events.SDL_SetModState (Adi.SDL.Events.SDL_KMOD_SHIFT);
+      Press (X_Of ("text", Start), Y_Of ("text"));
+      Release (X_Of ("text", Start), Y_Of ("text"));
+      Expect ("", "Shift+press with nothing to extend starts there");
+      Adi.SDL.Events.SDL_SetModState (0);
+
+      declare
+         Word : constant String := WW_Encode.Encode (Wide_Wide_String'("שלום"));
+      begin
+         Show ("<p>" & Word & "</p>");
+         Press (X_Of (Word, Stop), Y_Of (Word));
+         Adi.Widget.On_Mouse_Move (+W, X_Of (Word, Start), Y_Of (Word));
+         Expect (Word, "right to left, from the right edge to the left");
+         Release (X_Of (Word, Start), Y_Of (Word));
+      end;
+
+      --  A press anywhere on a letter of several characters, then a drag
+      --  to the end of the text, takes it whole or not at all.
+      declare
+         type Letters is array (Positive range <>) of Unbounded_String;
+         function Of_Text (T : Wide_Wide_String) return Unbounded_String is
+           (To_Unbounded_String (WW_Encode.Encode (T)));
+      begin
+         for Letter of Letters'
+           (Of_Text ("e" & Wide_Wide_Character'Val (16#301#)),
+            Of_Text ([Wide_Wide_Character'Val (16#5E9#), Wide_Wide_Character'Val (16#5C1#),
+                      Wide_Wide_Character'Val (16#5B8#)]),
+            Of_Text ([Wide_Wide_Character'Val (16#1F469#), Wide_Wide_Character'Val (16#200D#),
+                      Wide_Wide_Character'Val (16#1F467#)]))
+         loop
+            declare
+               L : constant String := To_String (Letter);
+               Split : Unbounded_String;
+            begin
+               Show ("<p>" & L & "</p><p>end</p>");
+               for K in 0 .. 10 loop
+                  Press (Text_Box (L).X + Text_Box (L).Width * Adi.Core.Pixel_Type (K) / 10.0, Y_Of (L));
+                  Adi.Widget.On_Mouse_Move (+W, X_Of ("end", Stop), Y_Of ("end"));
+                  Release (X_Of ("end", Stop), Y_Of ("end"));
+                  if HV.Selected_Text (W) not in L & LF & LF & "end" | "end" then
+                     Append (Split, K'Image & " [" & HV.Selected_Text (W) & "]");
+                  end if;
+               end loop;
+               Assert (Length (Split) = 0, "a letter is not split: " & L & To_String (Split));
+            end;
+         end loop;
+      end;
+
+      Show ("<div style='overflow: hidden; height: 24px; line-height: 24px'>in<br>cut</div>"
+            & "<div style='margin-top: 24px'>out</div>");
+      Press (X_Of ("in", Start), Y_Of ("in"));
+      Adi.Widget.On_Mouse_Move (+W, 500.0, 30.0);
+      Expect ("in", "what is clipped away is passed over");
+      Release (0.0, 0.0);
+
+      Show ("<style>a:hover { color: red }</style><p><a href='x'>link</a> text more</p>");
+      Adi.Widget.Set_Hovered (+W, True);
+      Adi.Widget.Build_Items (+W);
+      declare
+         Passes : HV.Testing.Layout_Pass_Counter;
+      begin
+         Press (X_Of ("more", Stop), Y_Of ("more"));
+         Adi.Widget.On_Mouse_Move (+W, X_Of ("text", Stop), Y_Of ("text"));
+         Adi.Widget.Build_Items (+W);
+         Passes := HV.Testing.Layout_Pass_Count (W);
+         Adi.Widget.On_Mouse_Move (+W, X_Of ("link", Start), Y_Of ("link"));
+         Adi.Widget.Set_Hovered (+W, False);
+         Adi.Widget.Build_Items (+W);
+         Assert (HV.Testing.Layout_Pass_Count (W) = Passes, "a drag over a link restyles nothing");
+         Adi.Widget.Set_Hovered (+W, True);
+         Release (X_Of ("link", Start), Y_Of ("link"));
+         Adi.Widget.Build_Items (+W);
+         Assert (HV.Testing.Layout_Pass_Count (W) /= Passes, "its release does");
+         Expect ("link text more", "and the selection stays");
+         Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 60.0, Height => 400.0));
+         Adi.Widget.Build_Items (+W);
+         Expect ("link text more", "over a resize too");
+         Assert (Highlights (W).Last_Index > 1, "highlighted on each line");
+      end;
+      New_Line;
+   end Test_Selection_By_Pointer;
+
 begin
    Test_Support.Start_Suite ("HTML view widget test");
 
@@ -10592,6 +10790,7 @@ begin
    Test_Selected_Text;
    Test_Selection_Highlight;
    Test_Highlight_Pixels;
+   Test_Selection_By_Pointer;
 
    Test_Support.Finish;
 end Html_View_Test;

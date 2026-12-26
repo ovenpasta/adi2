@@ -333,6 +333,8 @@ package body Adi.Widget.Html_View is
       begin
          --  Read again, the document has new nodes.
          Self.Doc.Selected := (others => <>);
+         Self.Doc.Anchor := (others => <>);
+         Self.Doc.Gesture := No_Gesture;
          Self.Doc.Layout_Cache.Runs.Clear;
          Parse_HTML (Self, Source);
       exception
@@ -859,7 +861,7 @@ package body Adi.Widget.Html_View is
          Text_Style => Get_Resolved_Part_Handle (Self, Text_Part),
          --  A pointer that has left the view hovers nothing in it.
          Hover_Node  =>
-           (if Self.Doc.Dynamic_Rules and then Get_States (Self) (State_Hovered)
+           (if Self.Doc.Dynamic_Rules and then Pointer_Inside (Self)
             then Self.Doc.Hovered_Node else 0),
          Active_Node => (if Self.Doc.Dynamic_Rules then Self.Doc.Active_Node else 0));
    end Current_Key;
@@ -1801,6 +1803,42 @@ package body Adi.Widget.Html_View is
       Mark_Dirty (Self);
    end Toggle_Summary;
 
+   --  The link or summary pressed is not activated by the release.
+   procedure Cancel_Click (Self : in out Html_View) is
+   begin
+      Self.Doc.Pressed_Is_Link := False;
+      Self.Doc.Pressed_Summary := 0;
+      Self.Doc.Pressed_Href := Null_Unbounded_String;
+      if Self.Doc.Active_Node /= 0 then
+         Self.Doc.Active_Node := 0;
+         Mark_Dirty (Self);
+      end if;
+   end Cancel_Click;
+
+   --  A press the window let go of, as when another button goes down, has
+   --  no release coming.
+   procedure Drop_Lost_Gesture (Self : in out Html_View) is
+   begin
+      if not Has_State (Self, State_Pressed) then
+         Self.Doc.Gesture := No_Gesture;
+      end if;
+   end Drop_Lost_Gesture;
+
+   --  What the pointer is over, for :hover.
+   procedure Follow_Hover (Self : in out Html_View; X, Y : Pixel_Type) is
+      Href : constant String := Find_Link_At (Self, X, Y);
+      Node : constant Natural := Link_Node_At (Self, X, Y);
+   begin
+      if Href /= To_String (Self.Doc.Hovered_Href) then
+         Self.Doc.Hovered_Href := To_Unbounded_String (Href);
+         Mark_Dirty (Self);
+      end if;
+      if Node /= Self.Doc.Hovered_Node then
+         Self.Doc.Hovered_Node := Node;
+         Mark_Dirty (Self);
+      end if;
+   end Follow_Hover;
+
    overriding procedure On_Mouse_Down
      (Self   : in out Html_View;
       X, Y   : Pixel_Type;
@@ -1808,7 +1846,9 @@ package body Adi.Widget.Html_View is
       Clicks : Natural := 1)
    is
       pragma Unreferenced (Clicks);
-      Href : constant String := Find_Link_At (Self, X, Y);
+      use Adi.SDL.Events;
+      Href   : constant String := Find_Link_At (Self, X, Y);
+      Extend : constant Boolean := (SDL_GetModState and SDL_KMOD_SHIFT) /= 0;
    begin
       if Button /= Left_Button then
          return;
@@ -1834,32 +1874,38 @@ package body Adi.Widget.Html_View is
       if Self.Doc.Dynamic_Rules and then Self.Doc.Active_Node /= 0 then
          Mark_Dirty (Self);
       end if;
+
+      Self.Doc.Gesture := Press_Held;
+      Self.Doc.Press_X := X;
+      Self.Doc.Press_Y := Y;
+      if Extend then
+         Cancel_Click (Self);
+      end if;
+      Selection.Move_To (Self, Selection.Position_At (Self, X, Y), Restart => not Extend);
    end On_Mouse_Down;
 
    overriding procedure On_Mouse_Move
      (Self : in out Html_View;
       X, Y : Pixel_Type)
    is
-      Href : constant String := Find_Link_At (Self, X, Y);
    begin
       Handle_Scroll_Mouse_Move (Self, X, Y);
       if Self.Doc = null then
          return;
       end if;
 
-      if Href /= To_String (Self.Doc.Hovered_Href) then
-         Self.Doc.Hovered_Href := To_Unbounded_String (Href);
-         Mark_Dirty (Self);
+      Drop_Lost_Gesture (Self);
+      if Self.Doc.Gesture = Press_Held
+        and then Is_Drag (X - Self.Doc.Press_X, Y - Self.Doc.Press_Y)
+      then
+         Self.Doc.Gesture := Drag_Selecting;
+         Cancel_Click (Self);
       end if;
-
-      declare
-         Node : constant Natural := Link_Node_At (Self, X, Y);
-      begin
-         if Node /= Self.Doc.Hovered_Node then
-            Self.Doc.Hovered_Node := Node;
-            Mark_Dirty (Self);
-         end if;
-      end;
+      if Self.Doc.Gesture = Drag_Selecting then
+         Selection.Move_To (Self, Selection.Position_At (Self, X, Y));
+      else
+         Follow_Hover (Self, X, Y);
+      end if;
    end On_Mouse_Move;
 
    overriding procedure On_Mouse_Up
@@ -1873,6 +1919,17 @@ package body Adi.Widget.Html_View is
       if Self.Doc = null then
          return;
       end if;
+
+      --  Any button's: the window sends no more moves after it.
+      if Self.Doc.Gesture = Drag_Selecting then
+         Self.Doc.Gesture := No_Gesture;
+         Follow_Hover (Self, X, Y);
+         if Self.Doc.Dynamic_Rules then
+            Mark_Dirty (Self);
+         end if;
+         return;
+      end if;
+      Self.Doc.Gesture := No_Gesture;
 
       if Button = Left_Button
         and then Self.Doc.Pressed_Is_Link
@@ -1899,13 +1956,7 @@ package body Adi.Widget.Html_View is
          Toggle_Summary (Self, Self.Doc.Pressed_Summary);
       end if;
 
-      Self.Doc.Pressed_Is_Link := False;
-      Self.Doc.Pressed_Summary := 0;
-      Self.Doc.Pressed_Href := Null_Unbounded_String;
-      if Self.Doc.Active_Node /= 0 then
-         Self.Doc.Active_Node := 0;
-         Mark_Dirty (Self);
-      end if;
+      Cancel_Click (Self);
    end On_Mouse_Up;
 
    overriding function Takes_Key

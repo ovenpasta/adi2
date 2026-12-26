@@ -3,6 +3,9 @@
 
 pragma Ada_2022;
 
+with Adi.Bidi.Algorithm;
+with Adi.Bidi_Data;
+
 package body Adi.UTF8 is
 
    function Code_Of (Text : String; I, Length : Positive) return Natural is
@@ -90,5 +93,33 @@ package body Adi.UTF8 is
       end loop;
       return C;
    end Next_Column;
+
+   procedure Letter_At (Text : String; Col : Natural; First, Last : out Natural) is
+      Joiner : constant := 16#200D#;
+
+      function Code_At (C : Natural) return Natural is
+         Code : Natural;
+         Size : Positive;
+      begin
+         Decode (Text, Text'First + C, Code, Size);
+         return Code;
+      end Code_At;
+
+      --  Whether the character at C belongs to the letter before it.
+      function Continues (C : Natural) return Boolean is
+        (Code_At (C) = Joiner
+         or else Adi.Bidi.Algorithm.Class_Of (Adi.Bidi_Data.Code_Point (Code_At (C)))
+                   in Adi.Bidi_Data.NSM
+         or else Code_At (Prev_Column (Text, C)) = Joiner);
+   begin
+      First := Normalize_Column (Text, Col);
+      Last := Next_Column (Text, Col);
+      while First > 0 and then Continues (First) loop
+         First := Prev_Column (Text, First);
+      end loop;
+      while Last < Text'Length and then Continues (Last) loop
+         Last := Next_Column (Text, Last);
+      end loop;
+   end Letter_At;
 
 end Adi.UTF8;

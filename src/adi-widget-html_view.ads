@@ -630,6 +630,10 @@ private
       First, Last : Text_Position;
    end record;
 
+   --  What the left button held down on the document does: nothing yet,
+   --  so that its release clicks; or select, up to the pointer.
+   type Pointer_Gesture is (No_Gesture, Press_Held, Drag_Selecting);
+
    --  A piece of a text node, Length bytes from Start, Spaced_Words after
    --  a collapsed space; a collapsed space apart from any; or a br or
    --  preserved newline. The last two have no Length. One item draws a
@@ -1064,6 +1068,11 @@ private
       --  those after are made: a details' missing summary, generated.
       Source_Nodes    : Natural := 0;
       Selected        : Text_Selection;
+      --  The end of it that stays while the pointer moves the other; what
+      --  the pointer is doing, and where it went down.
+      Anchor          : Text_Position;
+      Gesture         : Pointer_Gesture := No_Gesture;
+      Press_X, Press_Y : Pixel_Type := 0.0;
       Links           : Link_Fragment_Vectors.Vector;
       Image_Cache     : Cached_Image_Vectors.Vector;
       Image_Index     : Image_Index_Maps.Map;

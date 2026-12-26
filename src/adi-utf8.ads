@@ -50,4 +50,11 @@ private package Adi.UTF8 is
    function Prev_Column (Text : String; Col : Natural) return Natural;
    function Next_Column (Text : String; Col : Natural) return Natural;
 
+   --  The letter Col is in, not at the end of Text: a character with the
+   --  marks after it and all that zero width joiners join to it, from
+   --  column First to Last.
+   procedure Letter_At (Text : String; Col : Natural; First, Last : out Natural)
+   with Pre  => Col < Text'Length,
+        Post => First <= Col and then Col < Last and then Last <= Text'Length;
+
 end Adi.UTF8;

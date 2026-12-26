@@ -2802,16 +2802,16 @@ def _drop_at_rules(css: str, diagnostics: list) -> str:
 
 
 #  font-size's keywords (CSS Fonts 4 2.5), as Adi.CSS_Parser's
-#  Parse_Font_Size holds them: the absolute sizes at the spec's scaling
-#  factors about a medium of 16px, and larger and smaller as 1.2 times
-#  the parent's size or under it.
+#  Parse_Font_Size holds them: the absolute sizes as browsers have them
+#  for a medium of 16px, and larger and smaller as 1.2 times the parent's
+#  size or under it.
 FONT_SIZE_KEYWORDS = {
-    "xx-small": ("Px", 16 * 3 / 5),
-    "x-small": ("Px", 16 * 3 / 4),
-    "small": ("Px", 16 * 8 / 9),
+    "xx-small": ("Px", 9.0),
+    "x-small": ("Px", 10.0),
+    "small": ("Px", 13.0),
     "medium": ("Px", 16.0),
-    "large": ("Px", 16 * 6 / 5),
-    "x-large": ("Px", 16 * 3 / 2),
+    "large": ("Px", 18.0),
+    "x-large": ("Px", 24.0),
     "xx-large": ("Px", 32.0),
     "xxx-large": ("Px", 48.0),
     "larger": ("Em", 6 / 5),

@@ -3283,7 +3283,7 @@ procedure Css_Parser_Test is
         (Px_Is (R ("f5").Font_Size, 16.0) and then R ("f5").Font_Weight = Weight_Normal,
          "a system font keyword sets the initial values");
       Test_Support.Assert
-        (Px_Is (R ("kw").Font_Size, 24.0) and then Px_Is (R ("xs").Font_Size, 9.6)
+        (Px_Is (R ("kw").Font_Size, 24.0) and then Px_Is (R ("xs").Font_Size, 9.0)
            and then R ("sm").Font_Size.Unit = Em
            and then Nearly_Equal (R ("sm").Font_Size.Amount, 5.0 / 6.0),
          "absolute-size keywords and smaller");

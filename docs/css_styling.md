@@ -571,8 +571,8 @@ A corner longhand takes one length.
 `small-caps` and the `font-stretch` keywords and lays neither out, Adi
 having no `font-variant` or `font-width`; it does not take Adi's weight
 names. A system font keyword is `system-ui` at the initial values. The
-absolute sizes are the spec's scaling factors about a 16px `medium`:
-9.6, 12, 14.2, 16, 19.2, 24, 32 and 48px; `larger` and `smaller` are
+absolute sizes are those of browsers for a 16px `medium`:
+9, 10, 13, 16, 18, 24, 32 and 48px; `larger` and `smaller` are
 1.2 times the parent's size and 1/1.2 of it. `bolder` and `lighter` step
 from the inherited weight by the table of CSS Fonts 4 §2.2 (a part's from
 its widget's main part, an element's from its parent); a weight other

@@ -4505,7 +4505,7 @@ class TestFontShorthand(unittest.TestCase):
 
     def test_size_keywords_and_relative_weights(self):
         self.assertIn("Font_Size (Px (24.0))", self._gen({"font-size": "x-large"}))
-        self.assertIn("Font_Size (Px (9.600000381469727))", self._gen({"font-size": "xx-small"}))
+        self.assertIn("Font_Size (Px (9.0))", self._gen({"font-size": "xx-small"}))
         self.assertIn("Font_Size (Em (0.8333333134651184))", self._gen({"font-size": "smaller"}))
         self.assertIn("Font_Weight (Weight_Bolder)", self._gen({"font-weight": "bolder"}))
         self.assertIn("Font_Weight (Weight_Lighter)", self._gen({"font-weight": "lighter"}))

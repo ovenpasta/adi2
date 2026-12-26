@@ -2676,22 +2676,22 @@ package body Adi.CSS_Parser is
       return True;
    end Parse_Font_Weight;
 
-   --  A <font-size> (CSS Fonts 4 2.5): an <absolute-size> at the scaling
-   --  factors of the spec's table about a medium of 16px, larger or
-   --  smaller as 1.2 times the parent's size or under it, or a length.
+   --  A <font-size> (CSS Fonts 4 2.5): an <absolute-size> as browsers
+   --  have them for a medium of 16px, larger or smaller as 1.2 times the
+   --  parent's size or under it, or a length.
    function Parse_Font_Size (Input : String; L : out Length_Value) return Boolean is
       V : constant String := Lower (Trimmed (Input));
       P : Parsed_Length;
    begin
       L := Default_Font_Size;
-      if V = "xx-small" then L := Px (16.0 * 3.0 / 5.0);
-      elsif V = "x-small" then L := Px (16.0 * 3.0 / 4.0);
-      elsif V = "small" then L := Px (16.0 * 8.0 / 9.0);
+      if V = "xx-small" then L := Px (9.0);
+      elsif V = "x-small" then L := Px (10.0);
+      elsif V = "small" then L := Px (13.0);
       elsif V = "medium" then L := Px (16.0);
-      elsif V = "large" then L := Px (16.0 * 6.0 / 5.0);
-      elsif V = "x-large" then L := Px (16.0 * 3.0 / 2.0);
-      elsif V = "xx-large" then L := Px (16.0 * 2.0);
-      elsif V = "xxx-large" then L := Px (16.0 * 3.0);
+      elsif V = "large" then L := Px (18.0);
+      elsif V = "x-large" then L := Px (24.0);
+      elsif V = "xx-large" then L := Px (32.0);
+      elsif V = "xxx-large" then L := Px (48.0);
       elsif V = "larger" then L := Em (6.0 / 5.0);
       elsif V = "smaller" then L := Em (5.0 / 6.0);
       elsif Parse_Length (V, P) then L := To_Length (P);

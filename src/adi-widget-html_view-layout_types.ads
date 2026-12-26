@@ -477,11 +477,28 @@ private package Adi.Widget.Html_View.Layout_Types is
       Last_Base   : Pixel_Type := 0.0;
    end record;
 
+   --  The flex container an absolute is a child of, if its parent is
+   --  one: how that aligns, its panel, and its padding and border. Its
+   --  content box is read from the panel when its absolutes are laid
+   --  out, after anything that sizes the panel late.
+   type Flex_Parent (Is_Flex : Boolean := False) is record
+      case Is_Flex is
+         when True =>
+            Context : Flex_Layout_Context;
+            Panel   : Positive;
+            Insets  : Edge_Pixels;
+         when False =>
+            null;
+      end case;
+   end record;
+
    --  Absolutely positioned elements, out of the flow and laid out
    --  after it, over it: each with where the flow would have put it and
    --  its containing block, an index into Containing or 0 for the view.
    --  A block-level one met in an rtl block is put there by its right
-   --  edge, Static_Right (CSS 2.1 10.3.7).
+   --  edge, Static_Right (CSS 2.1 10.3.7); a flex container's child,
+   --  where Container aligns it from that corner, Static_X, Static_Y, of
+   --  the container's content box (CSS Flexbox 4.1).
    type Absolute_Entry is record
       Element      : Positive;
       Parent_Style : Resolved_Style;
@@ -490,6 +507,7 @@ private package Adi.Widget.Html_View.Layout_Types is
       Static_Y     : Pixel_Type := 0.0;
       Static_RTL   : Boolean := False;
       Static_Right : Pixel_Type := 0.0;
+      Container    : Flex_Parent;
       Block        : Natural := 0;
       --  The a element whose content is being laid out, or 0.
       Link_Node    : Natural := 0;

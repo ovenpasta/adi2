@@ -50,7 +50,8 @@ package body Adi.Widget.Html_View.Layout_Positioned is
               (if Fixed or else Open_Containing.Is_Empty then 0
                else Open_Containing.Last_Element),
             Link_Node    => Link_Node,
-            Layer        => Natural (C.Layers.Length) + 1));
+            Layer        => Natural (C.Layers.Length) + 1,
+            others       => <>));
       --  Its place among the layers is where the flow met it.
       C.Layers.Append (Paint_Layer'(Element => Element, Parent => C.Open_Layer, others => <>));
    end Enqueue_Absolute;
@@ -824,6 +825,48 @@ package body Adi.Widget.Html_View.Layout_Positioned is
       end if;
    end Size_Replaced_Absolute;
 
+   --  Where a flex container's absolute child, a W by H border box, is
+   --  put: aligned in Box, the container's content box, as its only item,
+   --  both of a fixed size (CSS Flexbox 4.1). That box is its line, so
+   --  align-content has no say, and stretch is flex-start.
+   function Static_In_Flex
+     (Container : Flex_Layout_Context; Box : Rectangle;
+      Align     : Align_Self_Value; M : Edge_Pixels; W, H : Pixel_Type) return Rectangle
+   with No_Inline;
+
+   function Static_In_Flex
+     (Container : Flex_Layout_Context; Box : Rectangle;
+      Align     : Align_Self_Value; M : Edge_Pixels; W, H : Pixel_Type) return Rectangle
+   is
+      Is_Row  : constant Boolean := Is_Row_Direction (Container.Direction);
+      Swapped : constant Boolean := Container.Wrap = Wrap_Reverse;
+
+      function Aligned (Self : Align_Self_Value; Items : Align_Items_Value) return Boolean is
+        (Align = Self or else (Align = Auto and then Container.Align_Items = Items));
+      Ctx     : Flex_Layout_Context := Container;
+      Child   : Flex_Child_Info_Array (1 .. 1);
+   begin
+      Ctx.Container := Box;
+      Ctx.Wrap := No_Wrap;
+      --  wrap-reverse swaps the line's flex-start and flex-end, but not
+      --  the start a baseline falls back to (CSS Box Alignment 3 4.2).
+      Child (1) :=
+        (Flex_Shrink       => 0.0,
+         Flex_Basis        => (if Is_Row then W else H),
+         Basis_Is_Definite => True,
+         Align_Self        =>
+           (if Aligned (Center, Center) then Center
+            elsif Aligned (Baseline, Baseline) then Flex_Start
+            elsif Aligned (Flex_End, Flex_End) /= Swapped then Flex_End
+            else Flex_Start),
+         Content_Cross     => (if Is_Row then H else W),
+         Cross_Is_Definite => True,
+         Margin            => M,
+         others            => <>);
+      Compute_Flex_Layout (Ctx, Child);
+      return Flex_To_Rectangles (Ctx, Child) (1);
+   end Static_In_Flex;
+
    procedure Lay_Out_Absolutes (C : in out Layout_Context) is
       Self : Html_View renames C.View.all;
       Result : Document_Layout renames C.Result.all;
@@ -892,7 +935,8 @@ package body Adi.Widget.Html_View.Layout_Positioned is
             end Clamped;
 
             Is_Table : constant Boolean := Style.Display in Table | Inline_Table;
-            W, H, Box_X, Box_Y : Pixel_Type;
+            W, H, Tall, Box_X, Box_Y : Pixel_Type;
+            Static_Box         : Rectangle;
             Bottom, Extent     : Pixel_Type;
             Min_C, Max_C       : Pixel_Type := 0.0;
             Mark : constant Ada.Containers.Count_Type := Result.Items.Length;
@@ -952,20 +996,42 @@ package body Adi.Widget.Html_View.Layout_Positioned is
                end if;
             end if;
 
+            --  Its height, where its place depends on it; a table is no
+            --  shorter than its content.
+            Tall := H;
+            if (H = None or else Is_Table) and then T = None
+              and then (B /= None or else E.Container.Is_Flex)
+            then
+               Tall := Height_At (C, N, Src, E.Parent_Style, M, CB.Width, W);
+               if H /= None then
+                  Tall := Pixel_Type'Max (H, Tall);
+               end if;
+            end if;
+            if E.Container.Is_Flex then
+               declare
+                  Outer  : Rectangle renames Result.Items (E.Container.Panel).Geometry;
+                  Insets : Edge_Pixels renames E.Container.Insets;
+               begin
+                  Static_Box :=
+                    Static_In_Flex
+                      (E.Container.Context,
+                       (E.Static_X, E.Static_Y,
+                        Pixel_Type'Max (0.0, Outer.Width - Across (Insets)),
+                        Pixel_Type'Max (0.0, Outer.Height - Down (Insets))),
+                       Style.Align_Self, M, W, (if Tall = None then 0.0 else Tall));
+               end;
+            end if;
             Box_X :=
               (if L /= None then CB.X + L + M.Left
                elsif R /= None then CB.X + CB.Width - R - M.Right - W
+               elsif E.Container.Is_Flex then Static_Box.X
                elsif E.Static_RTL then E.Static_Right - M.Right - W
                else E.Static_X + M.Left);
             Box_Y :=
               (if T /= None then CB.Y + T + M.Top
                elsif B /= None then
-                 CB.Y + CB.Height - B - M.Bottom
-                 - (if H = None then Height_At (C, N, Src, E.Parent_Style, M, CB.Width, W)
-                    elsif Is_Table
-                    then Pixel_Type'Max
-                           (H, Height_At (C, N, Src, E.Parent_Style, M, CB.Width, W))
-                    else H)
+                 CB.Y + CB.Height - B - M.Bottom - Tall
+               elsif E.Container.Is_Flex then Static_Box.Y
                else E.Static_Y + M.Top);
 
             declare

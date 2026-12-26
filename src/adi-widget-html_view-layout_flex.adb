@@ -7,7 +7,6 @@ with Adi.Widget.Html_View.Layout_Boxes;   use Adi.Widget.Html_View.Layout_Boxes;
 with Adi.Widget.Html_View.Lines;          use Adi.Widget.Html_View.Lines;
 with Adi.Widget.Html_View.Layout_Items; use Adi.Widget.Html_View.Layout_Items;
 with Adi.Widget.Html_View.Layout_Positioned; use Adi.Widget.Html_View.Layout_Positioned;
-with Adi.Layout_Util;       use Adi.Layout_Util;
 
 package body Adi.Widget.Html_View.Layout_Flex is
 
@@ -350,7 +349,9 @@ package body Adi.Widget.Html_View.Layout_Flex is
      (C       : in out Layout_Context;
       Parent  : Node;
       Style   : Resolved_Style;
-      Link    : String)
+      Link    : String;
+      Panel   : Positive;
+      Insets  : Edge_Pixels)
    is
       Flow : Flow_State renames C.Flow;
       Item_Style_For : Natural renames C.Item_Style_For;
@@ -358,9 +359,17 @@ package body Adi.Widget.Html_View.Layout_Flex is
       Y : Pixel_Type renames C.Flow.Y;
       Pending_Space : Boolean renames C.Flow.Pending_Space;
       F : Flex_State_Access := New_Flex (C, Parent, Style);
+      First_Absolute : constant Positive := Natural (C.Absolutes.Length) + 1;
    begin
       Start_Flex (C, F.all, Style);
       Enqueue_Sourced_Absolutes (C, Parent, Style, Link);
+      for K in First_Absolute .. Natural (C.Absolutes.Length) loop
+         C.Absolutes.Reference (K).Container :=
+           (Is_Flex => True,
+            Context => Make_Flex_Context (Style, (others => 0.0)),
+            Panel   => Panel,
+            Insets  => Insets);
+      end loop;
       Flush_Pending_Margin (C);
       Place_Markers_At_Top (C);
       F.Top := Y;

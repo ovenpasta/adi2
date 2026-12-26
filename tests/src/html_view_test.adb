@@ -3916,6 +3916,96 @@ procedure Html_View_Test is
       New_Line;
    end Test_Positioning;
 
+   --  Where absolute boxes with auto insets in a flex container, or
+   --  auto margins between insets, land.
+   procedure Test_Absolute_Alignment is
+      W : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+
+      Box : constant String := "<div id=a>x</div>";
+
+      --  Where Box, an absolute 20px square styled Child, is in Markup.
+      --  #c is a positioned 100px square.
+      procedure Expect_In (Markup, Child : String; X, Y : Adi.Core.Pixel_Type) is
+      begin
+         Adi.Widget.Html_View.Set_HTML
+           (W, "<!DOCTYPE html><style>body { margin: 0; font-size: 10px; line-height: 1 } "
+            & "#c { position: relative; width: 100px; height: 100px } .f { display: flex } "
+            & "#a { position: absolute; width: 20px; height: 20px; background: rgb(1, 2, 3); "
+            & Child & " }</style>" & Markup);
+         Adi.Widget.Build_Items (+W);
+         for I in 1 .. Adi.Widget.Item_Count (+W) loop
+            declare
+               It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, I);
+            begin
+               if It.Has_Style_Override
+                 and then Adi.Widget."=" (It.Kind, Adi.Widget.Panel_Item)
+                 and then Adi.CSS_Styles."="
+                   (Ref (It.Style_Override).Background_Color, Adi.CSS_Styles.RGB (1, 2, 3))
+               then
+                  Assert (abs (It.Geometry.X - X) < 0.01 and then abs (It.Geometry.Y - Y) < 0.01,
+                          Markup & " | " & Child & ":" & It.Geometry.X'Image & It.Geometry.Y'Image);
+                  return;
+               end if;
+            end;
+         end loop;
+         Assert (False, "a box for " & Markup & " | " & Child);
+      end Expect_In;
+
+      --  Box in #c styled Parent.
+      procedure Expect (Parent, Child : String; X, Y : Adi.Core.Pixel_Type) is
+      begin
+         Expect_In ("<div id=c style='" & Parent & "'>" & Box & "</div>", Child, X, Y);
+      end Expect;
+   begin
+      Put_Line ("Test: absolute alignment");
+      Adi.Widget.Set_Geometry
+        (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 900.0));
+
+      --  The static position in a flex container (CSS Flexbox 4.1).
+      Expect ("display: flex; justify-content: center; align-items: center", "", 40.0, 40.0);
+      Expect ("display: flex; justify-content: flex-end", "align-self: flex-end", 80.0, 80.0);
+      Expect ("display: flex", "", 0.0, 0.0);
+      Expect ("display: flex; padding: 5px; justify-content: space-around", "margin: 4px 0 0 10px",
+              50.0, 9.0);
+      Expect ("display: flex; flex-direction: column; justify-content: center; align-items: flex-end",
+              "", 80.0, 40.0);
+      Expect ("display: flex; flex-direction: row-reverse; flex-wrap: wrap-reverse", "", 80.0, 80.0);
+      Expect ("display: flex; direction: rtl; align-items: center", "", 80.0, 40.0);
+      Expect ("display: flex; justify-content: center; align-items: center", "width: 140px",
+              -20.0, 40.0);
+      Expect ("display: flex; justify-content: center; align-items: center", "height: auto",
+              40.0, 45.0);
+      Expect ("display: flex; justify-content: center; align-items: center", "top: 3px", 40.0, 3.0);
+      Expect ("display: flex; height: auto; min-height: 60px; align-items: center", "", 0.0, 20.0);
+      Expect ("display: flex; flex-wrap: wrap-reverse; align-items: baseline", "", 0.0, 0.0);
+
+      --  The container's height is its used one: stretched by the row,
+      --  cell or column around it, its content's, or capped.
+      Expect_In ("<div id=c class=f><div class=f style='flex: 1; align-items: center'>"
+                 & Box & "</div></div>", "", 0.0, 40.0);
+      Expect_In ("<div id=c class=f><div class=f style='flex: 1; align-items: flex-end; "
+                 & "position: relative; padding: 5px'>" & Box & "</div></div>", "", 5.0, 75.0);
+      Expect_In ("<div id=c class=f><div class=f style='flex: 1; align-items: center; "
+                 & "position: relative'>" & Box & "</div></div>", "width: 100%; height: 100%",
+                 0.0, 0.0);
+      Expect_In ("<div id=c class=f style='flex-direction: column'>"
+                 & "<div class=f style='flex: 1; align-items: center'>" & Box & "</div></div>",
+                 "", 0.0, 40.0);
+      Expect_In ("<div id=c style='display: grid; grid-template-columns: 1fr 1fr; height: auto'>"
+                 & "<div style='height: 60px'></div><div class=f style='align-items: center'>"
+                 & Box & "</div></div>", "", 50.0, 20.0);
+      Expect_In ("<div id=c class=f style='height: auto'><div style='width: 10px; height: 60px'></div>"
+                 & "<div class=f style='flex: 1; align-items: center'>"
+                 & "<div style='width: 10px; height: 30px'></div>" & Box & "</div></div>",
+                 "", 10.0, 20.0);
+      Expect_In ("<div id=c class=f style='height: auto; align-items: center'>"
+                 & "<div style='width: 10px; height: 80px'></div>" & Box & "</div>", "", 0.0, 30.0);
+      Expect_In ("<div id=c class=f style='height: auto; max-height: 50px; align-items: flex-end'>"
+                 & "<div style='width: 10px; height: 80px'></div>" & Box & "</div>", "", 0.0, 30.0);
+      New_Line;
+   end Test_Absolute_Alignment;
+
    --  Painting order (CSS 2.1 9.9, Appendix E): stacking contexts and
    --  stack levels, and links found in the order they paint.
    procedure Test_Stacking is
@@ -10008,6 +10098,7 @@ begin
    Test_Inline_Boxes;
    Test_Atomic_Inlines;
    Test_Positioning;
+   Test_Absolute_Alignment;
    Test_Stacking;
    Test_Overflow_Clip;
    Test_Vertical_Align;

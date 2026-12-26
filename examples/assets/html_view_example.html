@@ -314,6 +314,59 @@
     color: rgb(110, 96, 80);
     font-weight: 600;
   }
+
+  .bg-box {
+    margin: 6px 0px 12px 0px;
+    padding: 14px;
+    border: 1px solid rgb(190, 211, 228);
+    border-radius: 6px;
+  }
+
+  .bg-tiles {
+    background: rgb(236, 244, 250) url(app://cat.svg) 0px 0px / 32px 32px;
+    height: 68px;
+  }
+
+  .bg-cover {
+    background: url(app://bg.jpg) center / cover no-repeat;
+    height: 90px;
+  }
+
+  .bg-layers {
+    background-image: linear-gradient(rgb(44, 104, 164), rgb(44, 104, 164)),
+                      linear-gradient(to right, rgb(190, 211, 228), rgb(255, 252, 247));
+    background-size: 8px 100%, auto;
+    background-repeat: no-repeat;
+    padding-left: 22px;
+  }
+
+  .sprite {
+    width: 64px;
+    height: 52px;
+    background: url(app://happycat.png) no-repeat;
+  }
+
+  .stage {
+    position: relative;
+    margin: 10px 0px 12px 0px;
+    background-color: rgb(246, 238, 226);
+    border-radius: 6px;
+  }
+
+  .badge {
+    position: absolute;
+    top: -8px;
+    right: -8px;
+    padding: 0px 8px;
+    background-color: rgb(173, 92, 42);
+    color: rgb(255, 255, 255);
+    border-radius: 999px;
+    font-size: 13px;
+  }
+
+  summary {
+    font-weight: 600;
+  }
 </style>
 
 <div id="html-doc-root" class="doc">
@@ -644,6 +697,41 @@ exactly as for normal blocks.</p>
     <div class="grid-cell" style="margin: 8px 16px;">margin: 8px 16px</div>
   </div>
 
+  <p class="demo-label">grid-template-areas: a page whose header and footer cross both columns; the main column comes before the sidebar in the source</p>
+  <div class="grid-demo" style="grid-template: 'head head' auto 'side main' 90px 'foot foot' auto / 140px 1fr;">
+    <div class="grid-cell grid-cell-strong" style="grid-area: head;">head</div>
+    <div class="grid-cell" style="grid-area: main;">main, in a row 90px high</div>
+    <div class="grid-cell" style="grid-area: side;">side</div>
+    <div class="grid-cell grid-cell-strong" style="grid-area: foot;">foot</div>
+  </div>
+
+  <p class="demo-label">repeat(auto-fill, minmax(150px, 1fr)): as many columns as fit, all equally wide; resize the window</p>
+  <div class="grid-demo" style="grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));">
+    <div class="flex-panel">Card one</div>
+    <div class="flex-panel">Card two</div>
+    <div class="flex-panel">Card three</div>
+    <div class="flex-panel">Card four</div>
+    <div class="flex-panel">Card five</div>
+  </div>
+
+  <p class="demo-label">One row of 70px in the template; the rows after it take grid-auto-rows: 40px</p>
+  <div class="grid-demo" style="grid-template: 70px / repeat(3, 1fr); grid-auto-rows: 40px;">
+    <div class="grid-cell grid-cell-strong">70px</div>
+    <div class="grid-cell grid-cell-strong">70px</div>
+    <div class="grid-cell grid-cell-strong">70px</div>
+    <div class="grid-cell">40px</div>
+    <div class="grid-cell">40px</div>
+    <div class="grid-cell">40px</div>
+    <div class="grid-cell">40px</div>
+  </div>
+
+  <p class="demo-label">place-items: center keeps each item in the middle of its cell; the last one has place-self: end</p>
+  <div class="grid-demo stage" style="grid-template: 80px / repeat(3, 1fr); place-items: center;">
+    <span class="flex-pill">centre</span>
+    <span class="flex-pill flex-pill-tall">centre</span>
+    <span class="flex-pill" style="place-self: end;">end</span>
+  </div>
+
   <p class="demo-label">Grid inside flex, flex inside grid</p>
   <div class="flex-row">
     <div class="flex-panel">
@@ -687,7 +775,73 @@ exactly as for normal blocks.</p>
 
   <hr>
 
-  <h2>14) Long Scroll Content</h2>
+  <h2>14) Backgrounds</h2>
+  <p class="demo-label">An image tiled at background-size: 32px 32px, cut at the box's edges</p>
+  <div class="bg-box bg-tiles"></div>
+
+  <p class="demo-label">background-size: cover, centred: the picture fills the box and keeps its proportions</p>
+  <div class="bg-box bg-cover"></div>
+
+  <p class="demo-label">Two gradients as layers: a solid bar 8px wide over one that fades to the right</p>
+  <div class="bg-box bg-layers">The first image of the list is on top.</div>
+
+  <p class="demo-label">background-position picks a part of one picture: four boxes, a quarter of the cat in each</p>
+  <div class="grid-demo" style="grid-template-columns: 64px 64px; gap: 4px;">
+    <div class="sprite"></div>
+    <div class="sprite" style="background-position: -64px 0px;"></div>
+    <div class="sprite" style="background-position: 0px -52px;"></div>
+    <div class="sprite" style="background-position: -64px -52px;"></div>
+  </div>
+
+  <hr>
+
+  <h2>15) Positioning</h2>
+  <p class="demo-label">A badge on the corner of its card: position: absolute with top and right of -8px</p>
+  <div class="flex-row">
+    <div class="flex-card" style="position: relative;">Inbox<span class="badge">12</span></div>
+    <div class="flex-card" style="position: relative;">Drafts<span class="badge">3</span></div>
+    <div class="flex-card">Sent</div>
+  </div>
+
+  <p class="demo-label">inset: 0 and margin: auto centre a box of a set size both ways</p>
+  <div class="stage" style="height: 100px;">
+    <div class="grid-cell grid-cell-strong" style="position: absolute; inset: 0px; margin: auto; width: 160px; height: 44px;">centred</div>
+  </div>
+
+  <p class="demo-label">width: calc(100% - 150px) beside 140px and a gap of 10px: the two fill the line exactly</p>
+  <div class="flex-row">
+    <div class="flex-panel" style="width: 140px; flex-shrink: 0;">140px</div>
+    <div class="flex-panel" style="width: calc(100% - 150px); flex-shrink: 0;">calc(100% - 150px)</div>
+  </div>
+
+  <hr>
+
+  <h2>16) Text</h2>
+  <p class="demo-label">details: click a summary to open or close it</p>
+  <details class="panel" open>
+    <summary>Open from the start</summary>
+    <p>The content shows while the element is open.</p>
+  </details>
+  <details class="panel">
+    <summary>Closed from the start</summary>
+    <p>What follows moves down to make room for this.</p>
+  </details>
+
+  <p class="demo-label">pre keeps its spaces and line breaks</p>
+  <pre class="panel">procedure Hello is
+begin
+   Put_Line ("Hello");
+end Hello;</pre>
+
+  <p class="demo-label">sup and sub</p>
+  <p class="panel">E = mc<sup>2</sup>, H<sub>2</sub>O, x<sub>1</sub><sup>2</sup> + x<sub>2</sub><sup>2</sup>, and a note<sup>[1]</sup>.</p>
+
+  <p class="demo-label">dir="rtl": the line starts at the right, and Latin words and numbers inside it read left to right</p>
+  <p class="panel" dir="rtl" lang="he">שלום עולם! הספרייה Adi 2022 מציגה טקסט מימין לשמאל, <strong>גם מודגש</strong>, ושוברת שורות כרגיל.</p>
+
+  <hr>
+
+  <h2>17) Long Scroll Content</h2>
   <p>Row 01: The quick brown fox jumps over the lazy dog.</p>
   <p>Row 02: Pack my box with five dozen liquor jugs.</p>
   <p>Row 03: Sphinx of black quartz, judge my vow.</p>

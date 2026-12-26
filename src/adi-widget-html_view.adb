@@ -498,6 +498,7 @@ package body Adi.Widget.Html_View is
       Result.Text_Breaks :=
         Text_Break_Vectors.To_Vector
           (No_Break, Ada.Containers.Count_Type (Self.Doc.Source_Nodes));
+      Result.Strips.Clear;
       --  A placeholder so every index below lines up; emission gives it
       --  the widget's own box, which is not part of the document.
       Result.Items.Append
@@ -560,9 +561,14 @@ package body Adi.Widget.Html_View is
                begin
                   Canvas.Background_Color := Used_Color (From.Background_Color, From.Color);
                   Canvas.Background_Image := From.Background_Image;
+                  Canvas.Background_Geometry := From.Background_Geometry;
+                  --  What its images' currentcolor and em are of.
+                  Canvas.Color := From.Color;
+                  Canvas.Font_Size := From.Font_Size;
                   Canvas.Opacity := Document_Style.Opacity;
                   It.Has_Style_Override := True;
                   It.Style_Override := Intern_Used (Canvas);
+                  It.Text_Offset_Y := -1.0;
                   Result.Items.Append (It);
                   Canvas_Index := Natural (Result.Items.Last_Index);
                end;
@@ -622,7 +628,21 @@ package body Adi.Widget.Html_View is
          if Canvas_Index > 0 then
             Result.Items.Reference (Canvas_Index).Geometry :=
               (0.0, 0.0, Content.Width, Result.Scroll_H);
+            Result.Canvas_Area := Result.Items (Canvas_Index).Geometry;
+            if C.Root_Panel /= 0 then
+               declare
+                  Outer  : constant Rectangle := Result.Items (C.Root_Panel).Geometry;
+                  Border : constant Edge_Pixels := Border_Edges (C, Document_Style);
+               begin
+                  Result.Canvas_Area :=
+                    (X      => Outer.X + Border.Left,
+                     Y      => Outer.Y + Border.Top,
+                     Width  => Pixel_Type'Max (0.0, Outer.Width - Across (Border)),
+                     Height => Pixel_Type'Max (0.0, Outer.Height - Down (Border)));
+               end;
+            end if;
          end if;
+         Result.Root_Font_Px := Root_Font_Px;
 
          --  Track the document's intrinsic size so Measure_Content can
          --  return it.  Cached_Content_H is the real (un-clamped) bottom
@@ -632,6 +652,8 @@ package body Adi.Widget.Html_View is
          Result.Content_W := Content.Width;
          Result.Content_H := Pixel_Type'Max (0.0, Flow_End_Y);
       end;
+
+      Load_Backgrounds (Self, Result, C.Absent_Images);
 
       --  Reordered once what the flow reaches is measured: absolutes
       --  then paint among it.
@@ -648,6 +670,12 @@ package body Adi.Widget.Html_View is
          Work.Charge (Self.Doc, Float_Phase, Steps);
       end;
    end Layout_Document;
+
+   overriding function Background_Layers
+     (Self : in out Html_View; Index : Positive; Shape : Rectangle; Radii : Corner_Pixels)
+      return Painted_Layer_Vectors.Vector is
+     (Painted_Layers (Self, Index, Shape, Radii));
+
    procedure Emit_Items (Self : in out Html_View; L : Document_Layout) is
       Main_Style : Resolved_Style renames
         Ref (Get_Resolved_Part_Handle (Self, Main_Part)).all;

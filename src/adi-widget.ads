@@ -42,6 +42,10 @@ package Adi.Widget is
    --  rest of them are updated in the next frame.
    Max_Update_Restarts : constant := 64;
 
+   --  Background tiles handed to the renderer between flushes, which
+   --  bounds the vertices it holds at once.
+   Tiles_Per_Flush : constant := 10_000;
+
    --  Raised by Destroy, Add_Child, Remove_Child and a window's overlay
    --  calls when they would change a tree that is being laid out
    --  (Layout_Tree, Layout), drawn (Render_Tree), or measured through a
@@ -188,6 +192,7 @@ package Adi.Widget is
       --  Text_Item fields (unused by other kinds)
       Text_Content   : Unbounded_String := Null_Unbounded_String;
       Wrap_Text      : Boolean := True;
+      --  Used by the HTML view's panels too: Html_View.Images, Painted_Layers.
       Text_Offset_X  : Pixel_Type := 0.0;
       Text_Offset_Y  : Pixel_Type := 0.0;
       --  The direction it is shaped in, when its owner decides it (the
@@ -1066,6 +1071,33 @@ private
    --  such as a value input inherits it, and private, so a stylesheet
    --  cannot switch it off. It clips only the parts the widget scrolls.
    function Clips_Own_Content (W : Widget) return Boolean;
+
+   --  One background layer ready to paint: Gradient, or Image where it
+   --  has no stops, over Tile, relative to the item's box, and repeated
+   --  or not along each axis.
+   type Painted_Layer is record
+      Image              : Image_Handle := Null_Image_Handle;
+      Gradient           : Linear_Gradient_Value;
+      Tile               : Rectangle := (0.0, 0.0, 0.0, 0.0);
+      Repeat_X, Repeat_Y : Boolean := False;
+   end record;
+
+   package Painted_Layer_Vectors is new
+     Ada.Containers.Vectors (Positive, Painted_Layer);
+
+   --  The images of panel item Index's background, the top one first;
+   --  painted above its color and beneath its border, within Shape,
+   --  relative to its box. Its corners are cut by Radii, which is for
+   --  the images to follow (Drawn_Layer). None here: a widget's gradient
+   --  is the panel's, its picture an item of its own.
+   function Background_Layers
+     (W : in out Widget; Index : Positive; Shape : Rectangle; Radii : Corner_Pixels)
+      return Painted_Layer_Vectors.Vector;
+
+   --  L as an image of its own, over Width by Height, which L.Tile is
+   --  relative to, its corners rounded; none where it cannot be made.
+   function Drawn_Layer
+     (L : Painted_Layer; Width, Height : Positive; Radii : Corner_Pixels) return Image_Owner;
 
    --  Kept private so no consumer can drop another subsystem's
    --  subscription with Disconnect_All.

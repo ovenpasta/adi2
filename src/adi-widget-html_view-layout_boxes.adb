@@ -28,21 +28,8 @@ package body Adi.Widget.Html_View.Layout_Boxes is
    end Is_Block_Element;
 
    function Local_Font_Size_Px (C : Layout_Context; Style : Resolved_Style) return Pixel_Type is
-      Self : Html_View renames C.View.all;
-      Root_Font_Px : Pixel_Type renames C.Root_Font_Px;
-      Content : Rectangle renames C.Content;
-   begin
-      return Pixel_Type'Max
-        (1.0,
-         Html_Length_To_Px
-           (Style.Font_Size,
-            Self.Content_Scale,
-            Container_Size => Default_Font_Px (Self.Content_Scale),
-            Font_Size      => Default_Font_Px (Self.Content_Scale),
-            Root_Font_Size => Root_Font_Px,
-            Viewport_Width => Content.Width,
-            Viewport_Height => Content.Height));
-   end Local_Font_Size_Px;
+     (Html_Font_Size_Px
+        (Style.Font_Size, C.View.Content_Scale, C.Root_Font_Px, C.Content.Width, C.Content.Height));
 
    procedure Cascade_Font_Size
      (C            : Layout_Context;

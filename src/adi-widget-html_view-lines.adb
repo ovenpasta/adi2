@@ -983,6 +983,12 @@ package body Adi.Widget.Html_View.Lines is
       --  An open box's fragment on this line runs to its end.
       for B of Flow.Open_Boxes loop
          if B.Frag_X >= 0.0 and then not B.Carry then
+            if B.Strip = 0 and then B.Style.Background_Image /= Default_Background_Image
+              and then not (Flow.Bidi_Block or else Current_Line_RTL)
+            then
+               Result.Strips.Append (0.0);
+               B.Strip := Result.Strips.Last_Index;
+            end if;
             Flow.Line_Fragments.Append
               (Box_Fragment'(Box => B, Slot => B.Slot, X1 => B.Frag_X, X2 => X,
                              Has_Left => B.First, Has_Right => False));
@@ -1233,6 +1239,17 @@ package body Adi.Widget.Html_View.Lines is
             end if;
             It.Has_Style_Override := True;
             It.Style_Override := Intern_Used (Style);
+            --  Its images are laid out as if it were not broken: how far
+            --  into the strip its pieces make this one is, and which.
+            if B.Strip > 0 then
+               declare
+                  Strip : Pixel_Type renames Result.Strips.Reference (B.Strip).Element.all;
+               begin
+                  It.Text_Offset_X := Strip;
+                  It.Text_Offset_Y := Pixel_Type (B.Strip);
+                  Strip := Strip + Pixel_Type'Max (0.0, It.Geometry.Width - Across (Border));
+               end;
+            end if;
             if B.Drawn then
                Result.Items.Replace_Element (F.Slot, It);
             end if;
@@ -1269,17 +1286,10 @@ package body Adi.Widget.Html_View.Lines is
       Img   : constant Adi.Image.Image_Handle := Resolve_Image (Self, URL);
       Scale : constant Pixel_Type := Pixel_Type'Max (0.01, Self.Content_Scale);
       Font  : constant Pixel_Type := Local_Font_Size_Px (C, Style);
-      Iw, Ih, W, H : Pixel_Type := 0.0;
+      Iw, Ih : Pixel_Type := 0.0;
 
-      --  Where along an axis Free wide the image starts.
-      function Offset (V : Length_Value; Free : Pixel_Type) return Pixel_Type is
-        (Local_Length_To_Px (C, V, Container_Size => Free, Font_Size => Font));
-
-      function Keyword_Offset (K : Object_Position_Keyword; Free : Pixel_Type) return Pixel_Type is
-        (case K is
-            when Pos_Left | Pos_Top     => 0.0,
-            when Pos_Right | Pos_Bottom => Free,
-            when others                 => Free / 2.0);
+      function Px (L : Length_Value; Of_Size : Pixel_Type) return Pixel_Type is
+        (Local_Length_To_Px (C, L, Container_Size => Of_Size, Font_Size => Font));
    begin
       declare
          P : Item renames Result.Items.Reference (Panel).Element.all;
@@ -1289,6 +1299,10 @@ package body Adi.Widget.Html_View.Lines is
                Clear : Resolved_Style := Ref (P.Style_Override).all;
             begin
                Clear.Background_Color := Default_Background;
+               --  Its images would paint unmasked.
+               if Clear.Background_Image.Kind in Url_Image | Layered_Images then
+                  Clear.Background_Image := Default_Background_Image;
+               end if;
                Clear.Current_Colored (CC_Background) := False;
                P.Style_Override := Intern_Used (Clear);
             end;
@@ -1299,68 +1313,23 @@ package body Adi.Widget.Html_View.Lines is
          return;
       end if;
       Adi.Image.Get_Size (Img, Iw, Ih);
-      Iw := Iw * Scale;
-      Ih := Ih * Scale;
       if Iw <= 0.0 or else Ih <= 0.0 then
          return;
       end if;
 
-      case Style.Mask_Size.Kind is
-         when Mask_Auto =>
-            W := Iw;
-            H := Ih;
-         when Mask_Contain | Mask_Cover =>
-            declare
-               R : constant Pixel_Type :=
-                 (if Style.Mask_Size.Kind = Mask_Contain
-                  then Pixel_Type'Min (Box.Width / Iw, Box.Height / Ih)
-                  else Pixel_Type'Max (Box.Width / Iw, Box.Height / Ih));
-            begin
-               W := Iw * R;
-               H := Ih * R;
-            end;
-         when Mask_Lengths =>
-            declare
-               M : Mask_Size_Value renames Style.Mask_Size;
-            begin
-               if not M.Auto_Width then
-                  W := Local_Length_To_Px (C, M.Width, Container_Size => Box.Width, Font_Size => Font);
-               end if;
-               if not M.Auto_Height then
-                  H := Local_Length_To_Px (C, M.Height, Container_Size => Box.Height, Font_Size => Font);
-               end if;
-               if M.Auto_Width and then M.Auto_Height then
-                  W := Iw;
-                  H := Ih;
-               elsif M.Auto_Width then
-                  W := H * Iw / Ih;
-               elsif M.Auto_Height then
-                  H := W * Ih / Iw;
-               end if;
-            end;
-      end case;
-      --  NaN too.
-      if not (W >= 0.5 and then H >= 0.5) then
-         return;
-      end if;
-      W := Pixel_Type'Min (W, Max_Mask_Extent);
-      H := Pixel_Type'Min (H, Max_Mask_Extent);
-
       declare
-         P  : Object_Position_Value renames Style.Mask_Position;
-         DX : constant Pixel_Type :=
-           (if P.Kind = Keyword_Pos then Keyword_Offset (P.H_Keyword, Box.Width - W)
-            else Offset (P.X_Offset, Box.Width - W));
-         DY : constant Pixel_Type :=
-           (if P.Kind = Keyword_Pos then Keyword_Offset (P.V_Keyword, Box.Height - H)
-            else Offset (P.Y_Offset, Box.Height - H));
-         PW : constant Positive := Positive (Pixel_Type'Max (1.0, Pixel_Type'Rounding (W)));
-         PH : constant Positive := Positive (Pixel_Type'Max (1.0, Pixel_Type'Rounding (H)));
-         Sil : constant Adi.Image.Image_Handle := Mask_Silhouette (Self, URL, Img, PW, PH);
+         Place : constant Rectangle :=
+           Placed_Image (Box, Style.Mask_Size, Style.Mask_Position, Iw * Scale, Ih * Scale,
+                         Px'Access);
+         PW : constant Positive := Positive (Pixel_Type'Max (1.0, Pixel_Type'Rounding (Place.Width)));
+         PH : constant Positive := Positive (Pixel_Type'Max (1.0, Pixel_Type'Rounding (Place.Height)));
+         Sil : constant Adi.Image.Image_Handle :=
+           (if Place.Width < 0.5 or else Place.Height < 0.5 then Adi.Image.Null_Image_Handle
+            else Mask_Silhouette (Self, URL, Img, PW, PH));
       begin
          if Adi.Image.Is_Valid (Sil) then
             declare
-               It       : Item := Make_Image (Any_Part, (Box.X + DX, Box.Y + DY, W, H), Sil, 1);
+               It       : Item := Make_Image (Any_Part, Place, Sil, 1);
                Override : Resolved_Style := Panel_Style (Style, Zero_Edges);
             begin
                Override.Background_Color := Default_Background;

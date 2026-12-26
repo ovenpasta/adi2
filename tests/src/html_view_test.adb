@@ -11074,7 +11074,9 @@ procedure Html_View_Test is
       Put_Line ("Test: selection pixels");
       HV.Set_HTML
         (W, "<style>body { margin: 7.3px; background: white; font-size: 17px;"
-            & " color: rgba(0, 0, 0, 0) } i { background: white }</style>"
+            & " color: rgba(0, 0, 0, 0) }"
+            --  White images over black: the highlight lies over them.
+            & " div, i { background: linear-gradient(white, white) 0 0/9px 9px, black }</style>"
             & "<div>one two <i>three</i> four</div>");
       Adi.Widget.Set_Part_Style
         (+W, Adi.Widget.Selected_Part,

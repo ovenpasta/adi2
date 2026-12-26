@@ -222,6 +222,9 @@ private package Adi.Widget.Html_View.Layout_Types is
       Lead, Edge  : Pixel_Type := 0.0;
       --  Any of its content is laid out.
       Has_Content : Boolean := False;
+      --  Its entry in Document_Layout.Strips once a line breaks it, 0
+      --  where it has no images or its lines are rtl or reordered.
+      Strip       : Natural := 0;
       --  A wrap is moving it, start edge and all, to the next line.
       Carry       : Boolean := False;
       --  The relative range open around it.

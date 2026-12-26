@@ -4,6 +4,7 @@
 pragma Ada_2022;
 
 with Adi.Image;
+with Adi.Widget.Html_View.Layout_Types;  use Adi.Widget.Html_View.Layout_Types;
 
 --  The view's images: those the asset callback answers, cached by
 --  source; those the view derives (inline SVGs, mask silhouettes) within
@@ -54,6 +55,40 @@ private package Adi.Widget.Html_View.Images is
       URL           : String;
       Img           : Adi.Image.Image_Handle;
       Width, Height : Positive) return Adi.Image.Image_Handle;
+
+   --  Where an image of Natural_W by Natural_H goes in Box: at Size and
+   --  Position, as CSS Backgrounds 3 3.6 and 3.9 and CSS Masking 1 have
+   --  it. One without a size of its own (zero), as a gradient, fills
+   --  Box where Size leaves it to. Px resolves a length, a percentage
+   --  of Of_Size. Empty where nothing is drawn.
+   function Placed_Image
+     (Box                  : Rectangle;
+      Size                 : Mask_Size_Value;
+      Position             : Object_Position_Value;
+      Natural_W, Natural_H : Pixel_Type;
+      Px                   : not null access function
+        (L : Length_Value; Of_Size : Pixel_Type) return Pixel_Type) return Rectangle;
+
+   --  The images L's shown backgrounds name, asked for (Load_Asset), one
+   --  not there once a layout: Absent has those.
+   procedure Load_Backgrounds
+     (Self   : in out Html_View;
+      L      : Document_Layout;
+      Absent : in out Absent_Maps.Map);
+
+   --  A layer of more than Few_Tiles tiles, none over Pattern_Side
+   --  pixels a side, is drawn from an image of them repeated into about
+   --  that: a draw call each would make a tiny tile cost a frame.
+   Few_Tiles    : constant := 64.0;
+   Pattern_Side : constant := 256.0;
+
+   --  Adi.Widget.Background_Layers for item Index of the view: the
+   --  images there are by now. One of many small tiles, or one a rounded
+   --  corner cuts, is drawn from an image kept among the derived ones;
+   --  past their budget the first draws nothing, the second is square.
+   function Painted_Layers
+     (Self : in out Html_View; Index : Positive; Shape : Rectangle; Radii : Corner_Pixels)
+      return Painted_Layer_Vectors.Vector;
 
    --  The color an element's currentColor is.
    function Current_Color_Of (Style : Resolved_Style) return Color_8;

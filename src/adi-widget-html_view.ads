@@ -438,8 +438,9 @@ private
    Max_Declarations      : constant := 4096;
    Max_Declaration_Bytes : constant := 4 * 2 ** 20;
 
-   --  Derived images (inline SVGs, mask silhouettes): past it, unused
-   --  ones go, then a new one draws nothing.
+   --  Derived images (inline SVGs, mask silhouettes, background
+   --  layers):
+   --  past it, unused ones go, then a new one draws nothing.
    Max_Derived_Images : constant := 512;
    --  Inline SVG source one layout parses: past it, an svg draws nothing.
    Max_Pass_SVG_Bytes : constant := 8 * 2 ** 20;
@@ -448,9 +449,11 @@ private
    Max_Pass_SVG_Added : constant := 8 * 2 ** 20;
    Max_SVG_Text       : constant := 8 * 2 ** 20;
    Max_SVG_Text_Total : constant := 32 * 2 ** 20;
-   --  Pixels all mask silhouettes hold: past it, a mask draws nothing.
+   --  Pixels mask silhouettes and background layers hold: past it, a new
+   --  mask draws nothing (a layer: Images.Painted_Layers).
    Max_Mask_Pixels : constant := 32 * 2 ** 20;
-   --  A mask's drawn width and height: larger is drawn at this.
+   --  A mask's and a background image's drawn width and height: larger
+   --  is drawn at this.
    Max_Mask_Extent : constant := 1.0E6;
 
    --  A cell's span, a table's columns, rows and grid cells, columns a
@@ -668,6 +671,8 @@ private
    package Text_Break_Vectors is new Ada.Containers.Vectors
      (Index_Type => Positive, Element_Type => Text_Break);
 
+   package Pixel_Vectors is new Ada.Containers.Vectors (Positive, Pixel_Type);
+
    --  What one layout pass decided, before any of it reaches the
    --  widget. Item is the buffer: entries come from Make_* and so carry
    --  null renderer caches, and this vector is never rendered -- only
@@ -683,6 +688,14 @@ private
       Content_H  : Pixel_Type := 0.0;
       Scroll_H   : Pixel_Type := 0.0;
       Viewport_H : Pixel_Type := 0.0;
+      --  What the canvas's background images are placed in: the root
+      --  element's padding box (CSS Backgrounds 3 2.11.1); and what rem
+      --  is of.
+      Canvas_Area  : Rectangle := (0.0, 0.0, 0.0, 0.0);
+      --  The padding widths of the inline boxes broken over lines, their
+      --  pieces end to end.
+      Strips       : Pixel_Vectors.Vector;
+      Root_Font_Px : Pixel_Type := 0.0;
       --  False when the widget had no visible area to lay out in.
       Sized      : Boolean := False;
    end record;
@@ -1367,6 +1380,10 @@ private
 
       Layout_Passes : Pass_Count := 0;
       Stats         : Html_Statistics;   end record;
+
+   overriding function Background_Layers
+     (Self : in out Html_View; Index : Positive; Shape : Rectangle; Radii : Corner_Pixels)
+      return Painted_Layer_Vectors.Vector;
 
    --  An asset callback is set.
    function Has_Asset_Callback (Self : Html_View) return Boolean is

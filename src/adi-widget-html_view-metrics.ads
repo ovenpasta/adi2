@@ -38,6 +38,17 @@ private package Adi.Widget.Html_View.Metrics is
       Viewport_Width  : Pixel_Type := 0.0;
       Viewport_Height : Pixel_Type := 0.0) return Pixel_Type;
 
+   --  What a style's Font_Size comes to, em being of the default size.
+   function Html_Font_Size_Px
+     (Font_Size                       : Length_Value;
+      Scale, Root_Font_Size           : Pixel_Type;
+      Viewport_Width, Viewport_Height : Pixel_Type) return Pixel_Type
+   is (Pixel_Type'Max
+         (1.0,
+          Html_Length_To_Px
+            (Font_Size, Scale, Default_Font_Px (Scale), Default_Font_Px (Scale),
+             Root_Font_Size, Viewport_Width, Viewport_Height)));
+
    --  Text measured, and the time it took, since the view started:
    --  each layout reports what it added.
    Text_Measures : Natural := 0;

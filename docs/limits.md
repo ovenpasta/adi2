@@ -111,13 +111,15 @@ documents the stack must hold (on macOS an overflow is fatal, see
 | `Max_Custom_Total_Bytes` | 32 MiB | names and values in all of a document's sets | the element's custom declarations are not applied: it shares its parent's set |
 | `Max_Declarations` | 4,096 | declarations naming a `var()` kept read | all forgotten |
 | `Max_Declaration_Bytes` | 4 MiB | characters of their keys | all forgotten |
-| `Max_Derived_Images` | 512 | inline SVGs and mask silhouettes held | unused ones go; then a new one draws nothing |
+| `Max_Derived_Images` | 512 | inline SVGs, mask silhouettes and background layers drawn beforehand held | unused ones go; then a new one draws nothing, but a layer cut by rounded corners is drawn square |
 | `Max_Pass_SVG_Bytes` | 8 MiB | inline SVG source one layout parses, counted as written | the inline SVG draws nothing |
 | `Max_Pass_SVG_Added` | 8 MiB | what drawing svgs from their nodes adds, in one layout, to the source they parse | the svg is drawn from its source as written |
 | `Max_SVG_Text` | 8 MiB | one svg's text written from its nodes | the svg is drawn from its source as written; no text is kept |
 | `Max_SVG_Text_Total` | 32 MiB | the texts written from their nodes a view keeps, until its cascade is dropped | a new svg is drawn from its source as written; no text is kept |
-| `Max_Mask_Pixels` | 32 Mi | pixels of all mask silhouettes | the mask draws nothing |
-| `Max_Mask_Extent` | 1,000,000 | a mask's drawn width and height | drawn at it |
+| `Max_Mask_Pixels` | 32 Mi | pixels of all mask silhouettes and background layers drawn beforehand (one at most `Adi.Image.Max_SVG_Side` a side) | as above |
+| `Few_Tiles`, `Pattern_Side` | 64, 256 | the background tiles drawn one by one, and the side in pixels of the image more of them, none larger, are repeated into (`Html_View.Images`) | the image is what repeats |
+| `Tiles_Per_Flush` | 10,000 | the background tiles the renderer batches (`Adi.Widget`) | they are drawn, and a new batch starts |
+| `Max_Mask_Extent` | 1,000,000 | a mask's and a background image's drawn width and height | drawn at it |
 | `Max_Table_Span` | 256 | columns one cell spans | the span is cut |
 | `Max_Table_Columns` | 1,024 | a table's columns | the cell is dropped |
 | `Max_Table_Rows` | 65,536 | rows a table lays out | not laid out |

@@ -30,6 +30,7 @@ with Interfaces.C; use Interfaces.C;
 with Interfaces.C.Strings;
 with Interfaces;
 with System;
+with System.Storage_Elements;
 
 with Adi.Build_Profile;
 with Adi.CSS_Calc;
@@ -5949,7 +5950,8 @@ package body Adi.Widget is
      (Renderer : SDL_Renderer_Ptr;
       Rect     : SDL_FRect;
       G        : Linear_Gradient_Value;
-      Opacity  : Float)
+      Opacity  : Float;
+      Blend    : SDL_BlendMode := SDL_BLENDMODE_BLEND)
    is
       G_Stops : Resolved_Stop_Array;
       G_Count : Natural;
@@ -6058,8 +6060,7 @@ package body Adi.Widget is
                Idxs (3 * K + 1) := int (K + 1);
                Idxs (3 * K + 2) := int (K + 2);
             end loop;
-            SDL_Assert (SDL_SetRenderDrawBlendMode
-                          (Renderer, SDL_BLENDMODE_BLEND),
+            SDL_Assert (SDL_SetRenderDrawBlendMode (Renderer, Blend),
                         "SDL_SetRenderDrawBlendMode");
             Unused := SDL_RenderGeometry
               (Renderer     => Renderer,
@@ -6709,10 +6710,13 @@ package body Adi.Widget is
       Flush;
    end Render_Square_Edges;
 
+   --  Paint_Layers paints the background's images within Shape, its
+   --  corners rounded by Radii, above the color and beneath the border.
    procedure Render_Panel (
-      Renderer : SDL_Renderer_Ptr;
-      Geom     : Rectangle;
-      Style    : Resolved_Style)
+      Renderer     : SDL_Renderer_Ptr;
+      Geom         : Rectangle;
+      Style        : Resolved_Style;
+      Paint_Layers : access procedure (Shape : SDL_FRect; Radii : Corner_Pixels) := null)
    is
       Border_W : Edge_Pixels;
       R, G, B, A : Uint8;
@@ -6731,6 +6735,7 @@ package body Adi.Widget is
       --  was released, which draws as no image.
       Gradient     : constant access constant Linear_Gradient_Value :=
         (if Style.Background_Image.Kind = Linear_Gradient_Image
+           and then Paint_Layers = null
          then Gradient_Of (Style.Background_Image.Gradient) else null);
       Has_Gradient : Boolean;
       Op           : constant Float := Float (Style.Opacity);
@@ -7078,6 +7083,9 @@ package body Adi.Widget is
                         Min_Segments => Seg);
                   end if;
                end if;
+               if Paint_Layers /= null then
+                  Paint_Layers (Inner, Inner_Radii);
+               end if;
 
                --  Inner AA fringe (always render — smooths border inner
                --  edge regardless of background transparency)
@@ -7218,6 +7226,9 @@ package body Adi.Widget is
                         Bordered     => Shown);
                   end if;
                end if;
+               if Paint_Layers /= null then
+                  Paint_Layers (Rect, Radius_Px);
+               end if;
 
                if Has_Border then
                   Render_Edge_Ring
@@ -7248,6 +7259,9 @@ package body Adi.Widget is
          if Has_Gradient then
             Render_Gradient_Rect
               (Renderer, Rect, Gradient.all, Op);
+         end if;
+         if Paint_Layers /= null then
+            Paint_Layers (Rect, Radius_Px);
          end if;
 
          if Has_Border then
@@ -8065,6 +8079,289 @@ package body Adi.Widget is
       end;
    end Render_Image_Item;
 
+   --  The tiles drawn since the last flush for them.
+   Unflushed_Tiles : Natural := 0;
+
+   --  L in the background of the box at Geom, within Shape. Blend is
+   --  SDL_BLENDMODE_NONE to draw on nothing.
+   procedure Render_Layer
+     (Ctx     : in out Render_Context;
+      Geom    : Rectangle;
+      Shape   : SDL_FRect;
+      L       : Painted_Layer;
+      Opacity : Float;
+      Blend   : SDL_BlendMode := SDL_BLENDMODE_BLEND)
+   is
+      Renderer : constant SDL_Renderer_Ptr := Get_Renderer (Ctx);
+      Software : constant Boolean := Is_Software (Renderer);
+
+      --  One axis: where the first tile starts and its size, and the
+      --  part of Shape the tiles cover between Seen and Seen_End.
+      procedure Place
+        (Box, Box_Size, Shape_At, Shape_Size, Offset, Size : Float;
+         Seen, Seen_End   : Float;
+         Repeat           : Boolean;
+         Tile_At, Tile_Size, Area_At, Area_Size : out Float)
+      is
+         --  The pixels a color fills.
+         Outer : constant Side_Lines := Pixel_Sides (Box, Box_Size, 0.0, 0.0, Software);
+         Sides : constant Side_Lines := Pixel_Sides (Shape_At, Shape_Size, 0.0, 0.0, Software);
+         Whole : constant Float := Float'Max (1.0, Float'Rounding (Size));
+         Last  : Float := Float'Min (Seen_End, Sides (3));
+      begin
+         Tile_At := Float'Rounding (Outer (0) + Offset);
+         Tile_Size := (if Repeat and then abs (Size - Whole) > 0.02 and then Size > 1.0
+                       then Size else Whole);
+         --  One that ends where the box does ends on its last pixel:
+         --  stretched to it from the box's start, else moved.
+         if abs (Offset + Size - Box_Size) < 0.5 then
+            if abs Offset < 0.5 then
+               Tile_Size := Float'Max (1.0, Float'Rounding (Outer (3)) - Tile_At);
+            else
+               Tile_At := Float'Rounding (Outer (3)) - Tile_Size;
+            end if;
+         end if;
+         Area_At := Float'Max (Seen, Sides (0));
+         if not Repeat then
+            Area_At := Float'Max (Area_At, Tile_At);
+            Last := Float'Min (Last, Tile_At + Tile_Size);
+         end if;
+         Area_Size := Last - Area_At;
+      end Place;
+
+      Prev, Clip     : aliased Adi.SDL.SDL_Rect;
+      Enabled, Saved : Boolean;
+      Tile, Area     : SDL_FRect;
+      Unused         : Adi.SDL.C_bool;
+   begin
+      Save_Clip (Renderer, Prev'Access, Enabled, Saved, Image_Item);
+      if not Saved then
+         if not Boolean (SDL_GetRenderViewport (Renderer, Prev'Access)) then
+            return;
+         end if;
+         Prev.x := 0;
+         Prev.y := 0;
+      end if;
+      Place (Float (Geom.X), Float (Geom.Width), Shape.x, Shape.w,
+             Float (L.Tile.X), Float (L.Tile.Width),
+             Float (Prev.x), Float (Prev.x + Prev.w), L.Repeat_X,
+             Tile.x, Tile.w, Area.x, Area.w);
+      Place (Float (Geom.Y), Float (Geom.Height), Shape.y, Shape.h,
+             Float (L.Tile.Y), Float (L.Tile.Height),
+             Float (Prev.y), Float (Prev.y + Prev.h), L.Repeat_Y,
+             Tile.y, Tile.h, Area.y, Area.h);
+      if not (Area.w > 0.0 and then Area.h > 0.0) then
+         return;
+      end if;
+
+      declare
+         Lease : constant Adi.Texture_Cache.Texture_Ref :=
+           Adi.Image.Acquire_Texture (L.Image, Ctx, Pixel_Type (Tile.w), Pixel_Type (Tile.h));
+         Tex   : aliased SDL_FPoint := (0.0, 0.0);
+
+         --  The tiles Area shows along one axis, first and last.
+         function First (Tile_At, Size, Area_At : Float) return Integer is
+           (Device_Floor (Float'Floor ((Area_At - Tile_At) / Size)));
+         function Last (Tile_At, Size, Area_At, Area_Size : Float) return Integer is
+           (Device_Floor (Float'Ceiling ((Area_At + Area_Size - Tile_At) / Size)) - 1);
+         Column_1 : constant Integer := First (Tile.x, Tile.w, Area.x);
+         Column_N : constant Integer := Last (Tile.x, Tile.w, Area.x, Area.w);
+         Row_1    : constant Integer := First (Tile.y, Tile.h, Area.y);
+         Row_N    : constant Integer := Last (Tile.y, Tile.h, Area.y, Area.h);
+
+         function Tile_At (Column, Row : Integer) return SDL_FRect is
+            X : constant Float := Float'Rounding (Tile.x + Float (Column) * Tile.w);
+            Y : constant Float := Float'Rounding (Tile.y + Float (Row) * Tile.h);
+         begin
+            return (X, Y, Float'Rounding (Tile.x + Float (Column + 1) * Tile.w) - X,
+                    Float'Rounding (Tile.y + Float (Row + 1) * Tile.h) - Y);
+         end Tile_At;
+
+         function Is_Within (T : SDL_FRect) return Boolean is
+           (T.x >= Area.x and then T.y >= Area.y
+            and then T.x + T.w <= Area.x + Area.w and then T.y + T.h <= Area.y + Area.h);
+
+         --  Draw_Within needs none, and a clip each layer costs a batch.
+         Clips : constant Boolean :=
+           (Software or else L.Gradient.Stop_Count > 0)
+           and then Can_Replace_Clip (Enabled, Saved)
+           and then not (Is_Within (Tile_At (Column_1, Row_1))
+                         and then Is_Within (Tile_At (Column_N, Row_N)));
+
+         --  The renderer takes texels as whole numbers: those Area shows
+         --  of the tile at T0, TW wide, and where they go.
+         procedure Fit (T0, TW, A0, AW, Texels : Float; From, Size, At_Px, Extent : out Float) is
+            K : constant Float := TW / Texels;
+         begin
+            From := Float'Floor (Float'Max (0.0, (A0 - T0) / K));
+            Size := Float'Min (Texels, Float'Ceiling ((A0 + AW - T0) / K)) - From;
+            At_Px := T0 + From * K;
+            Extent := Size * K;
+         end Fit;
+
+         --  The part of the texture Area shows of one tile, and none
+         --  beyond it: filtered, a sprite's edge would take the color of
+         --  its neighbor, so the outer half texels are drawn as their
+         --  inner side is.
+         procedure Draw_Within (T : SDL_FRect) is
+            type Lines is array (0 .. 3) of Float;
+            procedure Cut (T0, TW, A0, AW, Texels : Float; At_Px, Coord : out Lines) is
+               S0 : constant Float := Float'Max (0.0, (A0 - T0) * Texels / TW);
+               S1 : constant Float := Float'Min (Texels, (A0 + AW - T0) * Texels / TW);
+               In_By : constant Float := Float'Max (0.0, Float'Min (0.5, (S1 - S0) / 2.0));
+            begin
+               At_Px := [S0, S0 + In_By, S1 - In_By, S1];
+               for V of At_Px loop
+                  V := T0 + V * TW / Texels;
+               end loop;
+               Coord := [0 | 1 => (S0 + In_By) / Texels, 2 | 3 => (S1 - In_By) / Texels];
+            end Cut;
+
+            X, Y, U, V : Lines;
+            Verts : SDL_Vertex_Array (0 .. 15);
+            Idxs  : Int_Array (0 .. 53);
+         begin
+            Cut (T.x, T.w, Area.x, Area.w, Tex.x, X, U);
+            Cut (T.y, T.h, Area.y, Area.h, Tex.y, Y, V);
+            for I in Verts'Range loop
+               Verts (I) := (position  => (X (I mod 4), Y (I / 4)),
+                             color     => (1.0, 1.0, 1.0, Opacity),
+                             tex_coord => (U (I mod 4), V (I / 4)));
+            end loop;
+            for Q in 0 .. 8 loop
+               declare
+                  I : constant int := int (Q / 3 * 4 + Q mod 3);
+               begin
+                  Idxs (6 * Q .. 6 * Q + 5) := [I, I + 1, I + 5, I, I + 5, I + 4];
+               end;
+            end loop;
+            Unused := SDL_RenderGeometry
+              (Renderer, Lease.Texture, Verts (0)'Access, 16, Idxs (0)'Access, 54);
+         end Draw_Within;
+
+         procedure Draw (T : SDL_FRect) is
+            Src, Dst : aliased SDL_FRect;
+         begin
+            if L.Gradient.Stop_Count > 0 then
+               Render_Gradient_Rect (Renderer, T, L.Gradient, Opacity, Blend);
+            elsif Is_Within (T) then
+               Dst := T;
+               Unused := SDL_RenderTexture (Renderer, Lease.Texture, null, Dst'Access);
+            elsif Software then
+               Fit (T.x, T.w, Area.x, Area.w, Tex.x, Src.x, Src.w, Dst.x, Dst.w);
+               Fit (T.y, T.h, Area.y, Area.h, Tex.y, Src.y, Src.h, Dst.y, Dst.h);
+               Unused := SDL_RenderTexture (Renderer, Lease.Texture, Src'Access, Dst'Access);
+            elsif T.w = Tex.x and then T.h = Tex.y then
+               --  Pixel by pixel: no filter reaches past the part shown.
+               Dst.x := Float'Max (T.x, Area.x);
+               Dst.y := Float'Max (T.y, Area.y);
+               Dst.w := Float'Min (T.x + T.w, Area.x + Area.w) - Dst.x;
+               Dst.h := Float'Min (T.y + T.h, Area.y + Area.h) - Dst.y;
+               Src := (Dst.x - T.x, Dst.y - T.y, Dst.w, Dst.h);
+               Unused := SDL_RenderTexture (Renderer, Lease.Texture, Src'Access, Dst'Access);
+            else
+               Draw_Within (T);
+            end if;
+         end Draw;
+      begin
+         if L.Gradient.Stop_Count = 0 then
+            if Lease.Texture = null
+              or else not Boolean (SDL_GetTextureSize (Lease.Texture, Tex.x'Access, Tex.y'Access))
+              or else Tex.x <= 0.0 or else Tex.y <= 0.0
+            then
+               return;
+            end if;
+            Unused := SDL_SetTextureBlendMode (Lease.Texture, Blend);
+            Unused := SDL_SetTextureColorModFloat (Lease.Texture, 1.0, 1.0, 1.0);
+            Unused := SDL_SetTextureAlphaModFloat (Lease.Texture, Opacity);
+         end if;
+         if Clips then
+            Clip := (int (Device_Round (Area.x)), int (Device_Round (Area.y)), 0, 0);
+            Clip.w := int (Device_Round (Area.x + Area.w)) - Clip.x;
+            Clip.h := int (Device_Round (Area.y + Area.h)) - Clip.y;
+            Set_Clip (Renderer, Clip'Access, Image_Item);
+         end if;
+         for Row in Row_1 .. Row_N loop
+            for Column in Column_1 .. Column_N loop
+               Draw (Tile_At (Column, Row));
+               Unflushed_Tiles := Unflushed_Tiles + 1;
+               if Unflushed_Tiles >= Tiles_Per_Flush then
+                  Unflushed_Tiles := 0;
+                  Unused := SDL_FlushRenderer (Renderer);
+               end if;
+            end loop;
+         end loop;
+         if Clips then
+            Restore_Clip (Renderer, Prev'Access, Saved, Image_Item);
+         end if;
+      end;
+   end Render_Layer;
+
+   function Drawn_Layer
+     (L : Painted_Layer; Width, Height : Positive; Radii : Corner_Pixels) return Image_Owner
+   is
+      Surf     : constant SDL_Surface_Ptr :=
+        SDL_Surface_Ptr (SDL_CreateSurface (int (Width), int (Height), SDL_PIXELFORMAT_ARGB8888));
+      Renderer : constant SDL_Renderer_Ptr :=
+        (if Surf = null then null else SDL_CreateSoftwareRenderer (Surf));
+      Ctx      : Render_Context;
+      Owner    : Image_Owner;
+      Unused   : Adi.SDL.C_bool;
+
+      --  Pixels a corner of radius R cuts are kept by how much of each
+      --  is inside.
+      procedure Round (R : Float; Right, Bottom : Boolean) is
+         use type Interfaces.Unsigned_32;
+         use type System.Storage_Elements.Storage_Offset;
+         Side : constant Integer :=
+           Integer'Min (Integer (Float'Ceiling (R)), Integer'Min (Width, Height));
+      begin
+         for Y in 0 .. Side - 1 loop
+            declare
+               Row : array (0 .. Width - 1) of Interfaces.Unsigned_32
+                 with Import, Address => System.Storage_Elements."+"
+                   (Surf.pixels,
+                    System.Storage_Elements.Storage_Offset (if Bottom then Height - 1 - Y else Y)
+                      * System.Storage_Elements.Storage_Offset (Surf.pitch));
+               DY  : constant Float := Float'Max (0.0, R - Float (Y) - 0.5);
+            begin
+               for X in 0 .. Side - 1 loop
+                  declare
+                     DX     : constant Float := Float'Max (0.0, R - Float (X) - 0.5);
+                     Inside : constant Float :=
+                       Float'Max (0.0, Float'Min (1.0, R + 0.5 - Sqrt (DX * DX + DY * DY)));
+                     Pixel  : Interfaces.Unsigned_32 renames
+                       Row (if Right then Width - 1 - X else X);
+                     Alpha  : constant Float := Float (Interfaces.Shift_Right (Pixel, 24)) * Inside;
+                  begin
+                     Pixel := (Pixel and 16#00FF_FFFF#)
+                       or Interfaces.Shift_Left (Interfaces.Unsigned_32 (Alpha), 24);
+                  end;
+               end loop;
+            end;
+         end loop;
+      end Round;
+   begin
+      if Renderer /= null then
+         Create (Ctx, Renderer);
+         Render_Layer
+           (Ctx, (0.0, 0.0, Pixel_Type (Width), Pixel_Type (Height)),
+            (0.0, 0.0, Float (Width), Float (Height)), L, 1.0, SDL_BLENDMODE_NONE);
+         Unused := SDL_FlushRenderer (Renderer);
+         Destroy (Ctx);
+         SDL_DestroyRenderer (Renderer);
+         Round (Radii.Top_Left, Right => False, Bottom => False);
+         Round (Radii.Top_Right, Right => True, Bottom => False);
+         Round (Radii.Bottom_Right, Right => True, Bottom => True);
+         Round (Radii.Bottom_Left, Right => False, Bottom => True);
+         Owner := Create_From_Surface (Surf);
+      end if;
+      if Surf /= null and then not Is_Owned (Owner) then
+         SDL_DestroySurface (Surf);
+      end if;
+      return Owner;
+   end Drawn_Layer;
+
    ---------------------------------------------------------------------------
    --  Public Rendering Interface
    ---------------------------------------------------------------------------
@@ -8131,6 +8428,23 @@ package body Adi.Widget is
    begin
       return False;
    end Clips_Own_Content;
+
+   function Background_Layers
+     (W : in out Widget; Index : Positive; Shape : Rectangle; Radii : Corner_Pixels)
+      return Painted_Layer_Vectors.Vector
+   is
+      pragma Unreferenced (W, Index, Shape, Radii);
+   begin
+      return Painted_Layer_Vectors.Empty_Vector;
+   end Background_Layers;
+
+   --  Whether It's background, in Style, is for Background_Layers: a
+   --  gradient by itself is the panel's own.
+   function Has_Layers (It : Item; Style : Resolved_Style) return Boolean is
+     (Style.Background_Image.Kind in Url_Image | Layered_Images
+      or else (Style.Background_Image.Kind = Linear_Gradient_Image
+               and then (Style.Background_Geometry /= No_Background_Geometry
+                         or else It.Text_Offset_Y /= 0.0)));
 
    procedure Render_Items (W : in out Widget'Class; Ctx : in out Render_Context) is
       Renderer : constant SDL_Renderer_Ptr := Get_Renderer (Ctx);
@@ -8352,7 +8666,27 @@ package body Adi.Widget is
                      if Style.Box_Shadow /= No_Shadow then
                         Render_Box_Shadow (Ctx, Current.Geometry, Style);
                      end if;
-                     Render_Panel (Renderer, Current.Geometry, Style);
+                     if Has_Layers (Current, Style) then
+                        declare
+                           Box : constant Rectangle := Current.Geometry;
+
+                           procedure Paint (Shape : SDL_FRect; Radii : Corner_Pixels) is
+                           begin
+                              for L of reverse Background_Layers
+                                (W, I,
+                                 (Pixel_Type (Shape.x) - Box.X, Pixel_Type (Shape.y) - Box.Y,
+                                  Pixel_Type (Shape.w), Pixel_Type (Shape.h)),
+                                 Radii)
+                              loop
+                                 Render_Layer (Ctx, Box, Shape, L, Float (Style.Opacity));
+                              end loop;
+                           end Paint;
+                        begin
+                           Render_Panel (Renderer, Current.Geometry, Style, Paint'Access);
+                        end;
+                     else
+                        Render_Panel (Renderer, Current.Geometry, Style);
+                     end if;
 
                   when Text_Item =>
                      Render_Text_Item (Ctx, Current);

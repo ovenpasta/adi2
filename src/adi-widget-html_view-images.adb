@@ -6,10 +6,14 @@ pragma Ada_2022;
 with Ada.Characters.Handling;
 with Ada.Strings;
 with Ada.Strings.Fixed;
+with Adi.Layout_Util;                   use Adi.Layout_Util;
 with Adi.SDL.Surface;
 with Adi.Widget.Html_View.Markup;      use Adi.Widget.Html_View.Markup;
 
+with Adi.Widget.Html_View.Cascade;     use Adi.Widget.Html_View.Cascade;
 with Adi.Widget.Html_View.Documents;
+with Adi.Widget.Html_View.Metrics;     use Adi.Widget.Html_View.Metrics;
+with Adi.Widget.Html_View.Work;
 
 package body Adi.Widget.Html_View.Images is
 
@@ -368,6 +372,317 @@ package body Adi.Widget.Html_View.Images is
          return Adi.Image.To_Handle (Own);
       end;
    end Mask_Silhouette;
+
+   function Placed_Image
+     (Box                  : Rectangle;
+      Size                 : Mask_Size_Value;
+      Position             : Object_Position_Value;
+      Natural_W, Natural_H : Pixel_Type;
+      Px                   : not null access function
+        (L : Length_Value; Of_Size : Pixel_Type) return Pixel_Type) return Rectangle
+   is
+      Sized : constant Boolean := Natural_W > 0.0 and then Natural_H > 0.0;
+      Nat_W : constant Pixel_Type := (if Sized then Natural_W else Box.Width);
+      Nat_H : constant Pixel_Type := (if Sized then Natural_H else Box.Height);
+      W, H  : Pixel_Type := 0.0;
+   begin
+      case Size.Kind is
+         when Mask_Auto =>
+            W := Nat_W;
+            H := Nat_H;
+         when Mask_Contain | Mask_Cover =>
+            declare
+               R : constant Pixel_Type :=
+                 (if Size.Kind = Mask_Contain
+                  then Pixel_Type'Min (Box.Width / Nat_W, Box.Height / Nat_H)
+                  else Pixel_Type'Max (Box.Width / Nat_W, Box.Height / Nat_H));
+            begin
+               W := Nat_W * R;
+               H := Nat_H * R;
+            end;
+         when Mask_Lengths =>
+            if not Size.Auto_Width then
+               W := Px (Size.Width, Box.Width);
+            end if;
+            if not Size.Auto_Height then
+               H := Px (Size.Height, Box.Height);
+            end if;
+            if Size.Auto_Width then
+               W := (if Size.Auto_Height or else not Sized then Nat_W else H * Nat_W / Nat_H);
+            end if;
+            if Size.Auto_Height then
+               H := (if Size.Auto_Width or else not Sized then Nat_H else W * Nat_H / Nat_W);
+            end if;
+      end case;
+      --  NaN too.
+      if not (W > 0.0 and then H > 0.0) then
+         return (0.0, 0.0, 0.0, 0.0);
+      end if;
+      W := Pixel_Type'Min (W, Max_Mask_Extent);
+      H := Pixel_Type'Min (H, Max_Mask_Extent);
+      return
+        (X      => Box.X + Px (Position.X_Offset, Box.Width - W),
+         Y      => Box.Y + Px (Position.Y_Offset, Box.Height - H),
+         Width  => W,
+         Height => H);
+   end Placed_Image;
+
+   --  A style's images as a list, one of its own for a single image.
+   function Image_List (Style : Resolved_Style) return Background_Layer is
+     (case Style.Background_Image.Kind is
+         when No_Image       => (others => <>),
+         when Layered_Images =>
+           (if Style.Background_Image.Layers = No_Background_Layers then (others => <>)
+            else Layer_Of (Style.Background_Image.Layers)),
+         when others         => (Image => Style.Background_Image, others => <>));
+
+   procedure Load_Backgrounds
+     (Self   : in out Html_View;
+      L      : Document_Layout;
+      Absent : in out Absent_Maps.Map)
+   is
+      procedure Ask (URI : String) is
+         Key : constant Unbounded_String := To_Unbounded_String (URI);
+      begin
+         if not Absent.Contains (Key) then
+            declare
+               Answer : constant Asset_Result := Load_Asset (Self, URI);
+            begin
+               if Answer.State /= Available then
+                  Absent.Include (Key, Answer.State = Failed);
+               end if;
+            end;
+         end if;
+      end Ask;
+
+      Last : Resolved_Handle := Default_Handle;
+   begin
+      for It of L.Items loop
+         if It.Has_Style_Override and then It.Kind = Panel_Item
+           and then It.Style_Override /= Last and then Has_Visible_Area (It.Geometry)
+         then
+            Last := It.Style_Override;
+            declare
+               Style : Resolved_Style renames Ref (It.Style_Override).all;
+               Layer : Background_Layer;
+            begin
+               if Style.Background_Image.Kind in Url_Image | Layered_Images
+                 and then not Is_Unseen (Style)
+               then
+                  Layer := Image_List (Style);
+                  loop
+                     Work.Charge (Self.Doc, Layout_Phase, 1);
+                     if Layer.Image.Kind = Url_Image then
+                        Ask (Text_Of (Layer.Image.URI));
+                     end if;
+                     exit when Layer.Next = No_Background_Layers;
+                     Layer := Layer_Of (Layer.Next);
+                  end loop;
+               end if;
+            end;
+         end if;
+      end loop;
+   end Load_Backgrounds;
+
+   function Painted_Layers
+     (Self : in out Html_View; Index : Positive; Shape : Rectangle; Radii : Corner_Pixels)
+      return Painted_Layer_Vectors.Vector
+   is
+      It      : Item renames Self.Items.Reference (Index).Element.all;
+      Style   : Resolved_Style renames Ref (It.Computed_Style).all;
+      Border  : constant Edge_Pixels := Get_Border_Width_Px (Style);
+      Laid    : Document_Layout renames Self.Doc.Layout_Cache;
+      View    : constant Rectangle :=
+        Content_Box (Self.Geometry, Ref (Get_Resolved_Part_Handle (Self, Main_Part)).all);
+      Font    : constant Pixel_Type :=
+        Html_Font_Size_Px
+          (Style.Font_Size, Self.Content_Scale, Laid.Root_Font_Px, View.Width, View.Height);
+      --  The padding box. Text_Offset_Y tells a panel that is not its own:
+      --  the canvas's (negative) is the root element's; a piece of an inline
+      --  box (its index in Strips) starts Text_Offset_X into the whole box's.
+      Box     : constant Rectangle :=
+        (if It.Text_Offset_Y < 0.0 then Laid.Canvas_Area
+         else (X      => Border.Left - It.Text_Offset_X,
+               Y      => Border.Top,
+               Width  =>
+                 (if It.Text_Offset_Y > 0.0 then Laid.Strips (Positive (It.Text_Offset_Y))
+                  else Pixel_Type'Max (0.0, It.Geometry.Width - Border.Left - Border.Right)),
+               Height =>
+                 Pixel_Type'Max (0.0, It.Geometry.Height - Border.Top - Border.Bottom)));
+
+      function Px (L : Length_Value; Of_Size : Pixel_Type) return Pixel_Type is
+        (Html_Length_To_Px
+           (L, Self.Content_Scale, Of_Size, Font, Laid.Root_Font_Px, View.Width, View.Height));
+
+      --  Each list goes round again where the images outnumber it.
+      Geometry : constant Background_Geometry := Geometry_Of (Style.Background_Geometry);
+      At_Id    : Background_Geometry := Geometry;
+
+      function Next_Of (K : Background_Longhand) return Background_Layer is
+         V : constant Background_Layer :=
+           (if At_Id (K) = No_Background_Layers then (others => <>) else Layer_Of (At_Id (K)));
+      begin
+         At_Id (K) := (if V.Next = No_Background_Layers then Geometry (K) else V.Next);
+         return V;
+      end Next_Of;
+
+      Layer  : Background_Layer := Image_List (Style);
+      Result : Painted_Layer_Vectors.Vector;
+
+      --  P over Width by Height, which its tile is relative to, drawn
+      --  once; none past the budget.
+      function As_Image
+        (P : Painted_Layer; Width, Height : Pixel_Type; Radii : Corner_Pixels)
+         return Image_Handle
+      is
+         Side : constant Pixel_Type := Pixel_Type (Adi.Image.Max_SVG_Side);
+         W    : constant Positive := Positive (Pixel_Type'Max (1.0, Pixel_Type'Min (Side, Width)));
+         H    : constant Positive := Positive (Pixel_Type'Max (1.0, Pixel_Type'Min (Side, Height)));
+         Key  : constant String :=
+           "__adi_layer__:" & Self.Doc_Generation'Image & Layer.Image'Image
+           & Used_Current_Color (Style)'Image & P.Tile'Image & P.Repeat_X'Image & P.Repeat_Y'Image
+           & W'Image & H'Image & Radii'Image;
+         Held : constant Image_Handle := Lookup_Image (Self, Key);
+         Own  : Image_Owner;
+      begin
+         if Held /= Null_Image_Handle then
+            return Held;
+         elsif Width > Side or else Height > Side or else not May_Derive (Self, W * H) then
+            return Null_Image_Handle;
+         end if;
+         Own := Drawn_Layer (P, W, H, Radii);
+         if Is_Owned (Own) then
+            Add_Image (Self, Key, To_Handle (Own), Own, W * H);
+         end if;
+         return To_Handle (Own);
+      end As_Image;
+
+      --  How many times a tile Size wide goes into a pattern: as many as
+      --  come nearest to whole pixels.
+      function Times (Size : Pixel_Type; Repeat : Boolean) return Pixel_Type is
+         function Off (N : Integer) return Pixel_Type is
+           (abs (Pixel_Type (N) * Size - Pixel_Type'Rounding (Pixel_Type (N) * Size)));
+         Best : Positive := 1;
+      begin
+         if Repeat then
+            for N in 2 .. Integer (Pixel_Type'Floor (Pattern_Side / Size)) loop
+               if Off (N) <= Off (Best) + 0.01 then
+                  Best := N;
+               end if;
+            end loop;
+         end if;
+         return Pixel_Type (Best);
+      end Times;
+
+      --  What P shows of Shape is at one of its rounded corners.
+      function Is_Cut (P : Painted_Layer) return Boolean is
+         function Left (R : Float) return Boolean is
+           (R >= 1.0 and then (P.Repeat_X or else P.Tile.X < Shape.X + Pixel_Type (R)));
+         function Top (R : Float) return Boolean is
+           (R >= 1.0 and then (P.Repeat_Y or else P.Tile.Y < Shape.Y + Pixel_Type (R)));
+         function Right (R : Float) return Boolean is
+           (R >= 1.0
+            and then (P.Repeat_X
+                      or else P.Tile.X + P.Tile.Width > Shape.X + Shape.Width - Pixel_Type (R)));
+         function Bottom (R : Float) return Boolean is
+           (R >= 1.0
+            and then (P.Repeat_Y
+                      or else P.Tile.Y + P.Tile.Height > Shape.Y + Shape.Height - Pixel_Type (R)));
+      begin
+         return (Left (Radii.Top_Left) and then Top (Radii.Top_Left))
+           or else (Right (Radii.Top_Right) and then Top (Radii.Top_Right))
+           or else (Right (Radii.Bottom_Right) and then Bottom (Radii.Bottom_Right))
+           or else (Left (Radii.Bottom_Left) and then Bottom (Radii.Bottom_Left));
+      end Is_Cut;
+
+      procedure Take (P : in out Painted_Layer) is
+         W : Pixel_Type renames P.Tile.Width;
+         H : Pixel_Type renames P.Tile.Height;
+      begin
+         if not (W > 0.0 and then H > 0.0) then
+            return;
+         end if;
+         if Pixel_Type'Max (W, H) <= Pattern_Side
+           and then (if P.Repeat_X then Shape.Width / Pixel_Type'Max (1.0, W) else 1.0)
+                      * (if P.Repeat_Y then Shape.Height / Pixel_Type'Max (1.0, H) else 1.0)
+                    > Few_Tiles
+         then
+            W := Pixel_Type'Max (1.0, W);
+            H := Pixel_Type'Max (1.0, H);
+            declare
+               Wide : constant Pixel_Type := Times (W, P.Repeat_X) * W;
+               High : constant Pixel_Type := Times (H, P.Repeat_Y) * H;
+               Tile : constant Rectangle := (0.0, 0.0, W, H);
+            begin
+               P.Image := As_Image ((P with delta Tile => Tile), Wide, High, (others => 0.0));
+               P.Gradient.Stop_Count := 0;
+               W := Wide;
+               H := High;
+               if not Is_Valid (P.Image) then
+                  return;
+               end if;
+            end;
+         end if;
+         if Is_Cut (P) then
+            declare
+               Tile : constant Rectangle :=
+                 (P.Tile.X - Shape.X, P.Tile.Y - Shape.Y, P.Tile.Width, P.Tile.Height);
+               Whole : constant Image_Handle :=
+                 As_Image ((P with delta Tile => Tile), Shape.Width, Shape.Height, Radii);
+            begin
+               if Is_Valid (Whole) then
+                  P := (Image => Whole, Tile => Shape, others => <>);
+               end if;
+            end;
+         end if;
+         Result.Append (P);
+      end Take;
+   begin
+      loop
+         declare
+            Position : constant Object_Position_Value := Next_Of (Layer_Position).Position;
+            Size     : constant Mask_Size_Value := Next_Of (Layer_Size).Size;
+            Repeat   : constant Background_Layer := Next_Of (Layer_Repeat);
+            P        : Painted_Layer :=
+              (Repeat_X => Repeat.Repeat_X, Repeat_Y => Repeat.Repeat_Y, others => <>);
+            W, H     : Pixel_Type := 0.0;
+         begin
+            case Layer.Image.Kind is
+               when Url_Image | Picture_Image =>
+                  P.Image :=
+                    (if Layer.Image.Kind = Picture_Image then Layer.Image.Image
+                     else Peek_Image (Self, Text_Of (Layer.Image.URI)));
+                  if Is_Valid (P.Image) then
+                     Get_Size (P.Image, W, H);
+                  end if;
+               when Linear_Gradient_Image =>
+                  declare
+                     G : constant access constant Linear_Gradient_Value :=
+                       Gradient_Of (Layer.Image.Gradient);
+                  begin
+                     if G /= null then
+                        P.Gradient := G.all;
+                        for I in 1 .. G.Stop_Count loop
+                           P.Gradient.Stops (I).Color :=
+                             Used_Color (G.Stops (I).Color, Used_Current_Color (Style));
+                        end loop;
+                     end if;
+                  end;
+               when No_Image | Layered_Images =>
+                  null;
+            end case;
+            if P.Gradient.Stop_Count > 0 or else (W > 0.0 and then H > 0.0) then
+               P.Tile :=
+                 Placed_Image (Box, Size, Position, W * Self.Content_Scale,
+                               H * Self.Content_Scale, Px'Access);
+               Take (P);
+            end if;
+         end;
+         exit when Layer.Next = No_Background_Layers;
+         Layer := Layer_Of (Layer.Next);
+      end loop;
+      return Result;
+   end Painted_Layers;
 
    function Current_Color_Of (Style : Resolved_Style) return Color_8 is
       R, G, B, A : Adi.SDL.Uint8;

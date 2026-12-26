@@ -6,6 +6,7 @@ with Adi.Core;            use Adi.Core;
 with Adi.CSS_Parser;
 with Adi.CSS_Styles;      use Adi.CSS_Styles;
 with Adi.Font;
+with Adi.Image;
 with Adi.Render;
 with Adi.SDL;             use Adi.SDL;
 with Adi.SDL.Render;      use Adi.SDL.Render;
@@ -17,12 +18,14 @@ with Adi.Widget.Box;
 with Adi.Widget.Html_View;
 with Adi.Widget_Styles;   use Adi.Widget_Styles;
 with Interfaces.C;        use Interfaces.C;
+with System.Storage_Elements;
 with Test_Support;        use Test_Support;
 
 --  Geometry past what a pixel coordinate holds, drawn with a software
 --  renderer: lengths as large as a float, infinite or not a number once
 --  computed, on clipped, positioned, scrolled and decorated boxes, and
---  widgets placed there. Each draws without raising.
+--  widgets placed there. Each draws without raising. And where a
+--  document's background images paint.
 
 procedure Paint_Range_Test is
 
@@ -423,6 +426,243 @@ procedure Paint_Range_Test is
       end loop;
    end Test_Widget_Geometry;
 
+   --  Quad: 4 by 4, a quarter each red, green, blue and white, from the
+   --  top left; Dot: one red pixel; Sprite: 20 by 10, its left half
+   --  red, its right green.
+   Quad, Dot, Sprite : Adi.Image.Image_Owner;
+   Sprite_There      : Boolean := True;
+   Asked             : Unbounded_String;
+
+   function Load
+     (Self : HV.Html_View_Handle; URI : String) return HV.Asset_Result
+   is
+      pragma Unreferenced (Self);
+      function Answer (O : Adi.Image.Image_Owner) return HV.Asset_Result is
+        ((State => HV.Available, Image => Adi.Image.To_Handle (O)));
+   begin
+      Append (Asked, URI & ";");
+      return (if URI = "quad" then Answer (Quad)
+              elsif URI = "dot" then Answer (Dot)
+              elsif URI = "sprite" and then Sprite_There then Answer (Sprite)
+              elsif URI = "sprite" then (State => HV.Pending)
+              else (State => HV.Failed));
+   end Load;
+
+   --  An image of Rows, "/" between them, each pixel R, G, B or W.
+   function Made (Rows : String) return Adi.Image.Image_Owner is
+      W      : Natural := 0;
+      H      : Positive := 1;
+      S      : SDL_Surface_Ptr;
+      X, Y   : Natural := 0;
+   begin
+      for C of Rows loop
+         H := H + Boolean'Pos (C = '/');
+      end loop;
+      W := (Rows'Length - (H - 1)) / H;
+      S := SDL_CreateSurface (int (W), int (H), SDL_PIXELFORMAT_RGBA32);
+      for C of Rows loop
+         if C = '/' then
+            X := 0;
+            Y := Y + 1;
+         else
+            declare
+               use type System.Storage_Elements.Storage_Offset;
+               Px : array (1 .. 4) of Uint8
+                 with Import, Address => System.Storage_Elements."+"
+                   (S.pixels,
+                    System.Storage_Elements.Storage_Offset (Y)
+                      * System.Storage_Elements.Storage_Offset (S.pitch)
+                    + System.Storage_Elements.Storage_Offset (4 * X));
+            begin
+               Px := [(if C in 'R' | 'W' then 255 else 0), (if C in 'G' | 'W' then 255 else 0),
+                      (if C in 'B' | 'W' then 255 else 0), 255];
+            end;
+            X := X + 1;
+         end if;
+      end loop;
+      return Adi.Image.Create_From_Surface (S);
+   end Made;
+
+   --  The colour drawn at X, Y: R, G, B, W, K for black, "." for the
+   --  backdrop, "?" for another.
+   function Drawn (X, Y : Natural) return Character is
+      use type Uint8;
+      R, G, B, A : aliased Uint8;
+   begin
+      if not Boolean (SDL_ReadSurfacePixel
+                        (Canvas, int (X), int (Y), R'Access, G'Access, B'Access, A'Access))
+      then
+         return '!';
+      end if;
+      return (if R = 255 and then G = 255 and then B = 255 then 'W'
+              elsif R = 255 and then G = 0 and then B = 0 then 'R'
+              elsif R = 0 and then G = 255 and then B = 0 then 'G'
+              elsif R = 0 and then G = 0 and then B = 255 then 'B'
+              elsif R = 0 and then G = 0 and then B = 0 then 'K'
+              elsif R = 60 and then G = 60 and then B = 60 then '.'
+              else '?');
+   end Drawn;
+
+   --  "X,Y=C X,Y=C ...": each pixel drawn in its colour.
+   procedure Check_Pixels (Wants, What : String) is
+      Got          : Unbounded_String;
+      First        : Positive := Wants'First;
+      Comma, Equal : Natural := 0;
+   begin
+      for K in Wants'Range loop
+         case Wants (K) is
+            when ','    => Comma := K;
+            when '='    =>
+               Equal := K;
+               Append (Got, Wants (First .. Equal)
+                       & Drawn (Natural'Value (Wants (First .. Comma - 1)),
+                                Natural'Value (Wants (Comma + 1 .. Equal - 1))));
+            when ' '    =>
+               Append (Got, ' ');
+               First := K + 1;
+            when others => null;
+         end case;
+      end loop;
+      Assert (To_String (Got) = Wants, What & ": " & To_String (Got));
+   end Check_Pixels;
+
+   procedure Check_Page (HTML, Wants, What : String) is
+      W : constant HV.Html_View_Handle := HV.Create_Handle;
+   begin
+      HV.Set_On_Load_Asset_Result (W, Load'Unrestricted_Access);
+      HV.Set_HTML (W, "<!DOCTYPE html><style>body{margin:0}</style>" & HTML);
+      Paint (HV."+" (W), (0.0, 0.0, 120.0, 120.0), What);
+      Check_Pixels (Wants, What);
+   end Check_Page;
+
+   --  A div 40 by 40 of Style.
+   procedure Check_Box (Style, Wants : String) is
+   begin
+      Check_Page ("<div style=""width:40px;height:40px;" & Style & """></div>", Wants, Style);
+   end Check_Box;
+
+   procedure Test_Background_Images is
+      W : HV.Html_View_Handle;
+   begin
+      Section ("background images of a document");
+      Quad := Made ("RRGG/RRGG/BBWW/BBWW");
+      Dot := Made ("R");
+      Sprite := Made ("RRRRRRRRRRGGGGGGGGGG/RRRRRRRRRRGGGGGGGGGG/RRRRRRRRRRGGGGGGGGGG"
+                      & "/RRRRRRRRRRGGGGGGGGGG");
+
+      Check_Box ("background-image:url(quad)",
+                 "0,0=R 2,0=G 0,2=B 3,3=W 4,4=R 37,37=R 39,39=W 40,39=. 39,40=.");
+      Check_Box ("background:url(quad) no-repeat", "0,0=R 3,3=W 4,0=. 0,4=.");
+      Check_Box ("background:url(quad) repeat-x", "0,0=R 38,0=G 0,4=.");
+      Check_Box ("background:url(quad) repeat-y", "0,0=R 0,38=B 4,0=.");
+      Check_Box ("background:blue url(quad) right bottom no-repeat", "0,0=B 36,36=R 39,39=W 35,39=B");
+      Check_Box ("background:url(quad) center no-repeat", "17,20=. 18,18=R 21,21=W 22,20=.");
+      Check_Box ("background:url(quad) right 10px top 5px no-repeat", "25,5=. 26,5=R 29,8=W 30,8=.");
+      Check_Box ("background:url(quad) 2px 1px", "0,0=W 1,0=W 2,0=B 2,1=R 0,1=G");
+      Check_Box ("background:url(quad) 0 0/20px 20px", "0,0=R 19,0=G 0,19=B 20,20=R");
+      Check_Box ("background:url(quad) no-repeat;background-size:cover", "1,1=R 38,1=G 1,38=B 38,38=W");
+      Check_Box ("background:url(sprite) no-repeat 0 0/contain", "1,1=R 38,1=G 1,9=.");
+      Check_Box ("background:url(sprite) no-repeat;width:10px;height:4px;"
+                 & "background-position:-10px 0", "0,0=G 9,3=G 10,0=.");
+      Check_Box ("background-image:url(quad),url(dot);background-repeat:no-repeat,repeat",
+                 "0,0=R 2,0=G 4,0=R 39,39=R");
+      Check_Box ("background:url(quad) no-repeat,url(dot) no-repeat 10px 0,blue",
+                 "2,0=G 10,0=R 11,0=B");
+      Check_Box ("background:url(dot);border-radius:20px", "0,0=. 20,20=R 39,39=. 20,1=R");
+      Check_Box ("background:url(dot) no-repeat 0 0/8px 8px;border-radius:20px", "0,0=. 10,10=.");
+      Check_Box ("background:url(quad);border:4px solid blue;width:32px;height:32px",
+                 "0,0=B 3,3=B 4,4=R 6,4=G 36,36=B");
+      Check_Box ("background:url(quad) no-repeat;border:4px solid transparent", "3,3=. 4,4=R 8,8=.");
+      Check_Box ("background:url(quad);border:4px solid transparent", "0,0=R 3,3=W 4,4=R");
+      Check_Box ("background:linear-gradient(red,red) no-repeat 0 100%/100% 2px",
+                 "0,37=. 0,38=R 39,39=R");
+      Check_Box ("background:linear-gradient(90deg,red 50%,blue 50%) 0 0/4px 4px",
+                 "0,0=R 1,0=R 2,0=B 3,0=B 4,0=R 38,39=B");
+      Check_Box ("background-image:url(quad);background:blue", "0,0=B 39,39=B");
+      Check_Box ("background:url(quad);background:none", "0,0=.");
+      Check_Box ("background:url(dot) round", "0,0=.");
+      --  What the shorthand leaves out is initial.
+      Check_Box ("background-position:5px 5px;background-size:8px;background-repeat:no-repeat;"
+                 & "background:url(quad)", "0,0=R 3,3=W 4,4=R");
+      Check_Box ("background-color:blue;background:url(quad) no-repeat", "0,0=R 9,9=.");
+      Check_Box ("background-image:url(dot),url(dot),url(sprite);background-repeat:no-repeat;"
+                 & "background-position:0 0,30px 30px", "0,0=R 30,30=R 19,3=G 20,0=.");
+      Check_Box ("opacity:0.5;background:url(quad) no-repeat", "0,0=? 9,9=.");
+      Check_Box ("color:red;background:linear-gradient(currentcolor,currentcolor) no-repeat 0 0/4px 4px",
+                 "3,3=R 4,4=.");
+      Check_Box ("font-size:5px;background:url(quad) no-repeat 2em 0", "9,0=. 10,0=R");
+      Check_Box ("mask-image:url(gone);background:url(dot)", "0,0=.");
+      --  A corner's edge is antialiased.
+      Check_Box ("background:url(quad) 0 0/40px 40px;border-radius:20px", "5,5=. 6,5=? 10,10=R 30,30=W");
+      --  No height to place in, but a border to paint under.
+      Check_Box ("height:0;border:4px solid transparent;background:url(dot)", "0,0=R 47,7=R 0,8=.");
+      Check_Page ("<style>body{background:url(dot)}</style><div style='position:absolute'>x</div>",
+                  "119,119=R", "the canvas of a root without height");
+      Check_Page ("<style>body{background:url(dot)/**/no-repeat}</style>", "0,0=R 1,0=.",
+                  "a comment between two values");
+      Check_Page ("<style>body{height:40px;background:linear-gradient(red,red) no-repeat}</style>",
+                  "0,39=R 0,40=.", "the canvas's gradient fills the root's box");
+      Check_Page ("<style>html{width:60px;background:url(quad) no-repeat right 0}</style>",
+                  "56,0=R 59,3=W 60,0=. 116,0=.", "the canvas's images are placed in the root's box");
+      Check_Page ("<style>div{height:9px;background:linear-gradient(red,red) 0 0/2px 2px}</style>"
+                  & "<div></div><div style='background-image:linear-gradient(blue,blue)'></div>",
+                  "50,8=R 50,9=B", "two gradients on tiles alike");
+      Check_Page ("<div style='width:20px;font-size:10px;line-height:20px;color:transparent'><span style='background:"
+                  & "url(dot) repeat-y,linear-gradient(blue,blue) no-repeat 100% 0/1px 100%'>"
+                  & "MMM MMM MMM</span></div>", "0,10=R 0,30=. 0,50=.", "one image over an inline box's lines");
+      declare
+         Boxes : Unbounded_String;
+      begin
+         for K in 1 .. 600 loop
+            Append (Boxes, "<b style='float:left;width:4px;height:4px;background:linear-gradient("
+                    & K'Image (2 .. K'Image'Last) & "deg,red,red) no-repeat 0 0/2px 2px'></b>");
+         end loop;
+         Check_Page (To_String (Boxes), "0,0=R 116,76=R 118,76=.", "each of 600 gradients");
+      end;
+      Check_Page ("<span style='background:url(dot)'>&nbsp;&nbsp;&nbsp;</span>", "4,8=R", "an inline box");
+      Check_Page ("<table cellspacing=0 cellpadding=0><tr><td style='width:40px;height:40px;"
+                  & "background:url(dot)'></table>", "20,20=R", "a table cell");
+      Check_Page ("<style>body{background:url(quad) no-repeat right 0}</style><p>x",
+                  "0,0=. 116,0=R 119,3=W 119,119=.", "the canvas takes body's");
+
+      --  Not shown, not asked for; asked for again, once it may be there.
+      Sprite_There := False;
+      Asked := Null_Unbounded_String;
+      W := HV.Create_Handle;
+      HV.Set_On_Load_Asset_Result (W, Load'Unrestricted_Access);
+      HV.Set_HTML
+        (W, "<!DOCTYPE html><style>body{margin:0} div{width:20px;height:4px}"
+            & " i{display:none;background:url(quad)}</style>"
+            & "<div style='background:url(sprite)'></div><div style='background:url(sprite)'></div>"
+            & "<div style='background:url(gone),green'></div><i>x</i>"
+            & "<div style='visibility:hidden;background:url(dot)'></div>");
+      Paint (HV."+" (W), (0.0, 0.0, 120.0, 120.0), "images on their way");
+      Assert (To_String (Asked) = "sprite;gone;",
+              "each image shown is asked for once a layout: " & To_String (Asked));
+      Check_Pixels ("0,0=. 0,4=.", "an image on its way");
+      Sprite_There := True;
+      HV.Assets_Changed (W);
+      Paint (HV."+" (W), (0.0, 0.0, 120.0, 120.0), "an image arrived");
+      Check_Pixels ("0,0=R 19,3=G 19,7=G", "an image arrived");
+
+      --  Any size and position end, and draw nothing past the box.
+      for L of Lengths loop
+         for Repeated in Boolean loop
+            Check_Box ("background:url(quad) " & (if Repeated then "repeat" else "no-repeat")
+                       & ";background-position:"
+                       & L.all & " " & L.all, "41,41=. 119,119=.");
+            Check_Box ("background:url(quad) " & (if Repeated then "repeat" else "no-repeat")
+                       & ";background-size:"
+                       & L.all & " 3px", "41,41=. 119,119=.");
+         end loop;
+      end loop;
+      Check_Box ("background:url(quad);background-size:0", "0,0=. 41,41=.");
+      Check_Box ("background:linear-gradient(red,blue);background-size:3e9px 3e9px", "41,41=.");
+      Adi.Image.Release (Quad);
+      Adi.Image.Release (Dot);
+      Adi.Image.Release (Sprite);
+   end Test_Background_Images;
+
 begin
    Start_Suite ("Paint Range Test");
 
@@ -452,6 +692,7 @@ begin
          Test_Numbers;
          Test_Scrolled_Documents;
          Test_Widget_Geometry;
+         Test_Background_Images;
          SDL_DestroyRenderer (Renderer);
       end if;
       SDL_DestroySurface (Canvas);

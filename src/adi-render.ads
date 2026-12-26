@@ -17,9 +17,17 @@ package Adi.Render is
 
    procedure Create
      (Ctx      : in out Render_Context;
-      Renderer : Adi.SDL.Render.SDL_Renderer_Ptr);
+      Renderer : Adi.SDL.Render.SDL_Renderer_Ptr;
+      --  In place of one whose graphics device was reset or lost
+      Recovery : Boolean := False);
 
    procedure Destroy (Ctx : in out Render_Context);
+
+   --  Contexts created for a Recovery so far, and that count as Ctx was,
+   --  0 when it was not for one. A texture an application made at a lower
+   --  count is not on Ctx's device.
+   function Recoveries return Natural;
+   function Recovery (Ctx : Render_Context) return Natural;
 
    function Get_Renderer
      (Ctx : Render_Context) return Adi.SDL.Render.SDL_Renderer_Ptr;

@@ -141,8 +141,11 @@ package Adi.Widget.Texture_View is
 
    --  Empty once a texture has been shown. Otherwise why it could not
    --  be: usually that the texture's API is not the one SDL built the
-   --  renderer with, and otherwise that an upload was refused. Either
-   --  draws nothing on its own, so this is the only account of it.
+   --  renderer with, and otherwise that an upload was refused or that the
+   --  graphics device was reset, which takes the application's texture
+   --  with it: it is not drawn again until Set_Texture gives one. Pixels
+   --  are uploaded again. Each draws nothing on its own, so this is the
+   --  only account of it.
    function Last_Error (H : Texture_View_Handle) return String;
 
 private
@@ -167,6 +170,8 @@ private
       Name    : Interfaces.Unsigned_64 := 0;
       Layout  : Interfaces.Unsigned_64 := 0;
       Object  : System.Address := System.Null_Address;
+      --  Adi.Render.Recoveries when Name or Object was given
+      Given   : Natural := 0;
       Width   : Natural := 0;
       Height  : Natural := 0;
 

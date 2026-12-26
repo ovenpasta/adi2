@@ -120,6 +120,11 @@ package Adi.Window is
     --  left of its trees, to destroy again. A Destroy of the window from
     --  its teardown does nothing.
     procedure Destroy (H : in out Window_Handle);
+    --  Gives a window whose graphics device was reset or lost a new
+    --  renderer, on which its textures and text are made again as it is
+    --  next drawn, and carries out the destroys queued under a callback.
+    --  Raises Adi.SDL.SDL_Error at the end, and at each call until it can,
+    --  when SDL has no renderer for a window.
     procedure Pump_Window_Store;
 
     procedure Update (W : in out Window);
@@ -269,6 +274,8 @@ package Adi.Window is
 
     function Get_SDL_Window (W : Window) return SDL_Window_Ptr;
 
+    --  Another one after the graphics device was reset or lost: ask for it
+    --  at each use.
     function Get_Renderer (W : in out Window) return SDL_Renderer_Ptr;
 
     --  Mouse event handling

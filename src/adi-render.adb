@@ -31,6 +31,7 @@ package body Adi.Render is
       Text_Engine : TTF_TextEngine_Access := null;
       Textures    : Adi.Texture_Cache.Cache;
       Serial      : Context_Serial := 0;
+      Recovery    : Natural := 0;
       --  The text objects made with Text_Engine and not yet released.
       Texts       : Text_Sets.Set;
    end record;
@@ -45,6 +46,7 @@ package body Adi.Render is
    --  owner among by serial.
    Live        : Data_Vectors.Vector;
    Last_Serial : Context_Serial := 0;
+   Recovered   : Natural := 0;
 
    function Find_Live (Serial : Context_Serial) return Render_Data_Access is
    begin
@@ -64,17 +66,27 @@ package body Adi.Render is
 
    procedure Create
      (Ctx      : in out Render_Context;
-      Renderer : SDL_Renderer_Ptr)
+      Renderer : SDL_Renderer_Ptr;
+      Recovery : Boolean := False)
    is
    begin
       Ctx.Data := new Render_Data;
       Ctx.Data.Renderer := Renderer;
+      if Recovery then
+         Recovered := Recovered + 1;
+         Ctx.Data.Recovery := Recovered;
+      end if;
       Last_Serial := Last_Serial + 1;
       Ctx.Data.Serial := Last_Serial;
       Live.Append (Ctx.Data);
       Adi.Texture_Cache.Set_Budget
         (Ctx.Data.Textures, Default_Texture_Budget);
    end Create;
+
+   function Recoveries return Natural is (Recovered);
+
+   function Recovery (Ctx : Render_Context) return Natural is
+     (if Ctx.Data = null then 0 else Ctx.Data.Recovery);
 
    -------------------
    -- Texture cache --

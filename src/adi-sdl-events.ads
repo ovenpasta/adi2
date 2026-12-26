@@ -4,6 +4,9 @@
 
 pragma Ada_2022;
 
+with System;
+with Adi.SDL.Video;
+
 package Adi.SDL.Events is
 
 
@@ -600,5 +603,33 @@ package Adi.SDL.Events is
    with Import => True,
         Convention => C,
         External_Name => "SDL_PushEvent";
+
+   --  Null for an event of no window, or of one that is gone.
+   function SDL_GetWindowFromEvent
+     (event : access SDL_Event) return Adi.SDL.Video.SDL_Window_Ptr
+   with Import => True,
+        Convention => C,
+        External_Name => "SDL_GetWindowFromEvent";
+
+   --  Called as an event is pushed, on the thread that pushes it. A
+   --  watch's result is ignored.
+   type SDL_EventFilter is access function
+     (userdata : System.Address;
+      event    : access SDL_Event) return C_bool
+   with Convention => C;
+
+   function SDL_AddEventWatch
+     (filter   : SDL_EventFilter;
+      userdata : System.Address) return C_bool
+   with Import => True,
+        Convention => C,
+        External_Name => "SDL_AddEventWatch";
+
+   procedure SDL_RemoveEventWatch
+     (filter   : SDL_EventFilter;
+      userdata : System.Address)
+   with Import => True,
+        Convention => C,
+        External_Name => "SDL_RemoveEventWatch";
 
 end Adi.SDL.Events;

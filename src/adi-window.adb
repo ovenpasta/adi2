@@ -8,6 +8,7 @@ with Adi.Clock; use Adi.Clock;
 with Ada.Environment_Variables;
 with Interfaces.C; use Interfaces.C;
 with Interfaces.C.Strings;
+with System;
 with Ada.Strings.Unbounded;
 with Adi.Font;
 with Adi.Log;
@@ -156,10 +157,26 @@ package body Adi.Window is
       Root : Widget_Handle);
    procedure Release_Pressed_Widget (W : in out Window);
 
+   --  What SDL reported of a window's graphics device and is not made
+   --  good yet.
+   type Device_State is (Working, Targets_Reset, Device_Reset);
+
    type Internal is record
-      win : Adi.SDL.Video.SDL_Window_Ptr;
-      ren : Adi.SDL.Render.SDL_Renderer_Ptr;
+      win    : Adi.SDL.Video.SDL_Window_Ptr;
+      ren    : Adi.SDL.Render.SDL_Renderer_Ptr;
+      Device : Device_State := Working;
    end record;
+
+   --  An event watch: a device is reset or lost inside a drawing call,
+   --  most often the present, and nothing may be rebuilt there. Notes it
+   --  for Pump_Window_Store, in the window's Internal at Data.
+   function Note_Device_Event
+     (Data  : System.Address;
+      Event : access Adi.SDL.Events.SDL_Event) return Adi.SDL.C_bool
+     with Convention => C;
+
+   procedure Recover_Device (W : in out Window)
+     with Pre => W.Internal.Device /= Working;
 
    package Window_Access_Vectors is new Ada.Containers.Vectors
      (Positive, Window_Access);
@@ -238,17 +255,56 @@ package body Adi.Window is
    end Finalize;
 
    procedure Pump_Window_Store is
+      use Ada.Exceptions;
+      Failure : Exception_Occurrence;
    begin
+      if Dispatch_Depth = 0 then
+         for W of Live_Windows loop
+            begin
+               if W.Internal.Device /= Working and then not W.Destroying then
+                  Recover_Device (W.all);
+               end if;
+            exception
+               when E : others =>
+                  if Exception_Identity (Failure) = Null_Id then
+                     Save_Occurrence (Failure, E);
+                  end if;
+            end;
+         end loop;
+      end if;
+
       for Id of Pending_Destroy_Ids loop
          Window_Stores.Request_Destroy (Id);
       end loop;
       Pending_Destroy_Ids.Clear;
       Window_Stores.Pump;
+
+      Reraise_Occurrence (Failure);
    end Pump_Window_Store;
 
-   --  Still backed by SDL. Destroy frees Internal whole rather than
-   --  clearing the pointers, and creation raises on failure, so a live
-   --  window has both or the record is gone.
+   function Note_Device_Event
+     (Data  : System.Address;
+      Event : access Adi.SDL.Events.SDL_Event) return Adi.SDL.C_bool
+   is
+      use Adi.SDL.Events;
+      Noted : Internal with Import, Address => Data;
+      State : constant Device_State :=
+        (case Event.Event_Type is
+            when SDL_EVENT_RENDER_TARGETS_RESET => Targets_Reset,
+            when SDL_EVENT_RENDER_DEVICE_RESET
+               | SDL_EVENT_RENDER_DEVICE_LOST   => Device_Reset,
+            when others                         => Working);
+   begin
+      if State /= Working
+        and then SDL_GetWindowFromEvent (Event) = Noted.win
+      then
+         Noted.Device := Device_State'Max (Noted.Device, State);
+      end if;
+      return True;
+   end Note_Device_Event;
+
+   --  Can be drawn. Destroy frees Internal whole; the renderer alone is
+   --  missing while a lost device has no other.
    function Is_Live (W : Window) return Boolean is
      (W.Internal /= null
         and then W.Internal.win /= null
@@ -1103,6 +1159,56 @@ package body Adi.Window is
       return True;
    end Drop_Render_Driver_Preference;
 
+   function New_Renderer
+     (Win : Adi.SDL.Video.SDL_Window_Ptr) return SDL_Renderer_Ptr
+   is
+      use Interfaces.C.Strings;
+      Ren : SDL_Renderer_Ptr := SDL_CreateRenderer (Win, Null_Ptr);
+   begin
+      if Ren = null and then Drop_Render_Driver_Preference then
+         Ren := SDL_CreateRenderer (Win, Null_Ptr);
+      end if;
+      return Ren;
+   end New_Renderer;
+
+   --------------------
+   -- Recover_Device --
+   --------------------
+
+   procedure Recover_Device (W : in out Window) is
+      Budget : constant Adi.Texture_Cache.Byte_Count :=
+        Get_Texture_Stats (W).Budget;
+   begin
+      Request_Redraw (W);
+
+      --  SDL restores its textures itself here, and Adi draws into none:
+      --  only what was on the screen is gone.
+      if W.Internal.Device = Targets_Reset then
+         W.Internal.Device := Working;
+         return;
+      end if;
+
+      --  A new renderer after a reset too: SDL's own goes on with the
+      --  debug text atlas, and on Android the GL context, that it lost.
+      Adi.Render.Destroy (W.Ctx);
+      if W.Internal.ren /= null then
+         SDL_DestroyRenderer (W.Internal.ren);
+      end if;
+      W.Internal.ren := New_Renderer (W.Internal.win);
+      Adi.Render.Create (W.Ctx, W.Internal.ren, Recovery => True);
+      Adi.Render.Set_Texture_Budget (W.Ctx, Budget);
+      if W.Internal.ren = null then
+         raise Adi.SDL.SDL_Error with
+           "the graphics device was lost and no renderer could be created: "
+           & Interfaces.C.Strings.Value (Adi.SDL.SDL_GetError);
+      end if;
+
+      Apply_Render_Logical_Presentation (W);
+      Adi.Log.Warning
+        ("graphics device reset, now drawing with " & Render_Driver (W));
+      W.Internal.Device := Working;
+   end Recover_Device;
+
    -------------------
    -- Render_Driver --
    -------------------
@@ -1169,6 +1275,10 @@ package body Adi.Window is
       end if;
       Refresh_Viewport_Size (W.all);
       Register_Live_Window (W);
+      SDL_Assert
+        (Adi.SDL.Events.SDL_AddEventWatch
+           (Note_Device_Event'Access, W.Internal.all'Address),
+         "SDL_AddEventWatch");
       declare
          Id : constant Window_Stores.Object_Id :=
            Window_Stores.Register (Window_Class_Access (W));
@@ -4148,6 +4258,8 @@ function Get_Size (W : in out Window) return Size_2D is
 
       if W.Internal /= null then
          Unregister_Live_Window (W.Internal.win);
+         Adi.SDL.Events.SDL_RemoveEventWatch
+           (Note_Device_Event'Access, W.Internal.all'Address);
       end if;
       Adi.Render.Destroy (W.Ctx);
       if W.Internal /= null then
@@ -4496,10 +4608,7 @@ function Get_Size (W : in out Window) return Size_2D is
             Fail ("window size change was not applied");
          end if;
 
-         Ren := Adi.SDL.Render.SDL_CreateRenderer (Win, Null_Ptr);
-         if Ren = null and then Drop_Render_Driver_Preference then
-            Ren := Adi.SDL.Render.SDL_CreateRenderer (Win, Null_Ptr);
-         end if;
+         Ren := New_Renderer (Win);
          if Ren = null then
             Fail ("window renderer could not be created");
          end if;

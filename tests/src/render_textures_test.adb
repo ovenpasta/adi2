@@ -3,9 +3,14 @@ pragma Ada_2022;
 with Ada.Environment_Variables;
 with Ada.Strings.Fixed;
 with Ada.Text_IO;
+with Interfaces;
+with Interfaces.C.Strings;
 with Adi.SDL;             use Adi.SDL;
+with Adi.SDL.Events;
 with Adi.SDL.Render;      use Adi.SDL.Render;
 with Adi.SDL.Surface;     use Adi.SDL.Surface;
+with Adi.SDL.TTF;
+with Adi.SDL.Video;
 with Adi.SDL.PixelFormat; use Adi.SDL.PixelFormat;
 with Adi.Clock;
 with Adi.Core;            use Adi.Core;
@@ -17,7 +22,9 @@ with Adi.Shadow;
 with Adi.Texture_Cache;
 with Adi.Widget;          use Adi.Widget;
 with Adi.Widget.Box;
+with Adi.Widget.Html_View;
 with Adi.Widget.Image;
+with Adi.Widget.Texture_View;
 with Adi.Widget_Styles;   use Adi.Widget_Styles;
 with Adi.Window;
 with Test_Support;        use Test_Support;
@@ -31,6 +38,10 @@ with Test_Support;        use Test_Support;
 --  drive the widget render path and read the cache back through the
 --  context: what the shape of a shadow costs, that drawing it twice builds
 --  it once, and what a budget too small for two of them does.
+--
+--  No driver here resets its device, so the last sections push the events
+--  SDL sends when one does: they show what Adi rebuilds, not what a
+--  backend leaves behind.
 
 procedure Render_Textures_Test is
 
@@ -687,8 +698,298 @@ procedure Render_Textures_Test is
               "the call and SDL's error should be logged: " & Line (1 .. Last));
    end Test_Failed_Call_Is_Logged;
 
+   ---------------------------------------------------------------------------
+   --  Graphics device resets
+   ---------------------------------------------------------------------------
+
+   package Views renames Adi.Widget.Texture_View;
+   package Html renames Adi.Widget.Html_View;
+   use type Interfaces.Unsigned_32;
+   use type Interfaces.C.int;
+
+   Icon, Photo : Adi.Image.Image_Owner;
+
+   function Load_Asset
+     (Self : Html.Html_View_Handle; URI : String) return Html.Asset_Result
+   is
+      pragma Unreferenced (Self);
+   begin
+      return (State => Html.Available,
+              Image => Adi.Image.To_Handle
+                         (if URI = "icon.svg" then Icon else Photo));
+   end Load_Asset;
+
+   --  What Adi makes a texture or a text object for, and a gradient and a
+   --  mask besides.
+   Page : constant String :=
+     "<style>body { margin: 8px; font-size: 16px; }"
+     & " .s { width: 60px; height: 20px; border-radius: 6px;"
+     & " box-shadow: 0 3px 8px rgba(0, 0, 0, 0.6);"
+     & " background: linear-gradient(to right, red, blue); }"
+     & " .m { width: 30px; height: 30px; background-color: green;"
+     & " mask-image: url(icon.svg); mask-size: 20px; }</style>"
+     & "<div class='s'></div><p>Some text</p><div class='m'></div>"
+     & "<img src='icon.svg' width='24' height='24'><img src='photo.png'>";
+
+   function Sized (W, H : Float) return Widget_Style is
+     (From ((Width => Set (Size (Px (W))), Height => Set (Size (Px (H))),
+             others => <>)).Build);
+
+   function Scene_Window return Adi.Window.Window_Handle is
+      Win    : constant Adi.Window.Window_Handle :=
+        Adi.Window.Create_Window_Handle ("Device", (200.0, 240.0));
+      Root   : constant Adi.Widget.Box.Box_Handle :=
+        Adi.Widget.Box.Create_Handle;
+      Doc    : constant Html.Html_View_Handle := Html.Create_Handle;
+      View   : constant Views.Texture_View_Handle := Views.Create_Handle;
+      Pixels : constant array (1 .. 8 * 8) of Interfaces.Unsigned_32 :=
+        [others => 16#FF20_80C0#];
+   begin
+      Html.Set_On_Load_Asset_Result (Doc, Load_Asset'Unrestricted_Access);
+      Html.Set_HTML (Doc, Page);
+      Set_Part_Style (Html."+" (Doc), Main_Part, Sized (200.0, 200.0));
+      Views.Set_Pixels (View, Pixels'Address, 8, 8, Pitch => 32);
+      Set_Part_Style (Views."+" (View), Main_Part, Sized (30.0, 30.0));
+      Add_Child (Adi.Widget.Box."+" (Root), Html."+" (Doc));
+      Add_Child (Adi.Widget.Box."+" (Root), Views."+" (View));
+      Adi.Window.Set_Root (Win, Adi.Widget.Box."+" (Root));
+      return Win;
+   end Scene_Window;
+
+   --  FNV-1a over the frame a window is about to present
+   Frame_Hash : Interfaces.Unsigned_32 := 0;
+
+   procedure Hash_Frame
+     (Win : Adi.Window.Window_Handle; Renderer : SDL_Renderer_Ptr)
+   is
+      pragma Unreferenced (Win);
+      Shot : constant SDL_Surface_Ptr := SDL_RenderReadPixels (Renderer, null);
+   begin
+      Frame_Hash := 16#811C_9DC5#;
+      if Shot /= null then
+         declare
+            Bytes : constant array (1 .. Integer (Shot.pitch * Shot.h))
+              of Interfaces.Unsigned_8
+              with Import, Address => Shot.pixels;
+         begin
+            for B of Bytes loop
+               Frame_Hash :=
+                 (Frame_Hash xor Interfaces.Unsigned_32 (B)) * 16#0100_0193#;
+            end loop;
+         end;
+         SDL_DestroySurface (Shot);
+      end if;
+   end Hash_Frame;
+
+   function SDL_Window_Of
+     (Win : Adi.Window.Window_Handle) return Adi.SDL.Video.SDL_Window_Ptr
+   is
+      Ref : constant Adi.Window.Window_Ref := Adi.Window.Borrow (Win);
+   begin
+      return Adi.Window.Get_SDL_Window (Ref.Ptr.all);
+   end SDL_Window_Of;
+
+   procedure Push
+     (Win : Adi.Window.Window_Handle; Kind : Adi.SDL.Events.SDL_EventType)
+   is
+      function SDL_GetWindowID
+        (Window : Adi.SDL.Video.SDL_Window_Ptr) return Uint32
+        with Import, Convention => C, External_Name => "SDL_GetWindowID";
+      Event : aliased Adi.SDL.Events.SDL_Event :=
+        (Event_Type => Kind, others => <>);
+      --  SDL_RenderEvent.windowID follows the type, 4 bytes reserved and
+      --  the timestamp.
+      Id : Uint32 with Import, Address => Event.Storage (13)'Address;
+   begin
+      Id := SDL_GetWindowID (SDL_Window_Of (Win));
+      Assert (Boolean (Adi.SDL.Events.SDL_PushEvent (Event'Access)),
+              "the event should be pushed");
+   end Push;
+
+   --  As the frame loop does; returns the hash of what was drawn, 0 when
+   --  nothing was.
+   function Step
+     (Win : Adi.Window.Window_Handle) return Interfaces.Unsigned_32 is
+   begin
+      Frame_Hash := 0;
+      Adi.Window.Pump_Window_Store;
+      Adi.Window.Render (Win);
+      return Frame_Hash;
+   end Step;
+
+   function Stats
+     (Win : Adi.Window.Window_Handle) return Adi.Window.Texture_Stats
+     renames Adi.Window.Get_Texture_Stats;
+
+   procedure Test_Device_Reset is
+      use Adi.SDL.Events;
+      use type Uint32;
+      A : Adi.Window.Window_Handle := Scene_Window;
+      B : Adi.Window.Window_Handle := Scene_Window;
+      Drawn  : Interfaces.Unsigned_32;
+      Id     : Uint32;
+
+      --  Never reused, as a renderer's address may be
+      function Renderer_Id return Uint32 is
+         function SDL_GetRendererProperties
+           (Renderer : SDL_Renderer_Ptr) return Uint32
+           with Import, Convention => C,
+                External_Name => "SDL_GetRendererProperties";
+      begin
+         return SDL_GetRendererProperties (Adi.Window.Get_Renderer (A));
+      end Renderer_Id;
+
+      procedure Reset_In_Frame (Win : Adi.Window.Window_Handle) is
+      begin
+         Push (Win, SDL_EVENT_RENDER_DEVICE_RESET);
+         Adi.Window.Pump_Window_Store;
+         Assert (Renderer_Id = Id, "nothing is rebuilt under a callback");
+      end Reset_In_Frame;
+   begin
+      Section ("a device reset or lost rebuilds the window it happened in");
+
+      Adi.Window.Set_Texture_Budget (A, 8 * MB);
+      Adi.Window.Connect_Post_Render (A, Hash_Frame'Unrestricted_Access);
+      Adi.Window.Connect_Post_Render (B, Hash_Frame'Unrestricted_Access);
+      Drawn := Step (A);
+      Assert (Step (B) = Drawn, "two windows of one scene draw the same");
+      for K in Adi.Texture_Cache.Texture_Kind loop
+         Assert (Stats (A).By_Kind (K).Count > 0,
+                 "the scene should draw a " & K'Image);
+      end loop;
+
+      for Kind in SDL_EVENT_RENDER_DEVICE_RESET
+                    .. SDL_EVENT_RENDER_DEVICE_LOST
+      loop
+         Id := Renderer_Id;
+         Push (A, Kind);
+         Push (A, SDL_EVENT_RENDER_TARGETS_RESET);
+         Assert (Step (A) = Drawn, Kind'Image & " should be drawn over");
+         Assert (Renderer_Id /= Id, "on a new renderer");
+         Assert (Stats (A).Budget = 8 * MB and then Stats (A).Frames = 1,
+                 "with a new cache of the same budget");
+      end loop;
+      Assert (Step (A) = 0 and then Step (B) = 0,
+              "and nothing more, nor the other window");
+
+      Push (A, SDL_EVENT_RENDER_TARGETS_RESET);
+      Assert (Step (A) = Drawn and then Stats (A).Frames = 2,
+              "reset targets are drawn again with the textures there are");
+
+      Id := Renderer_Id;
+      declare
+         Frame : constant Adi.Window.Frame_Signals.Connection_Id :=
+           Adi.Window.Connect_Frame (A, Reset_In_Frame'Unrestricted_Access);
+      begin
+         Adi.Window.Request_Redraw (A);
+         Adi.Window.Render (A);
+         Adi.Window.Disconnect_Frame (A, Frame);
+      end;
+      Assert (Step (A) = Drawn and then Renderer_Id /= Id,
+              "but once it is over");
+
+      Adi.Window.Destroy (A);
+      Adi.Window.Destroy (B);
+   end Test_Device_Reset;
+
+   procedure Test_No_Renderer is
+      use Adi.SDL.Events;
+      use Interfaces.C.Strings;
+      A : Adi.Window.Window_Handle := Scene_Window;
+      B : Adi.Window.Window_Handle := Scene_Window;
+      Drawn : Interfaces.Unsigned_32;
+      Taken : SDL_Renderer_Ptr;
+      Hint  : chars_ptr := New_String (SDL_HINT_RENDER_DRIVER);
+      None  : chars_ptr := New_String ("none");
+
+      --  SDL_HINT_OVERRIDE: an environment variable outranks SDL_SetHint
+      function SDL_SetHintWithPriority
+        (Name, Value : chars_ptr; Priority : Interfaces.C.int) return C_bool
+        with Import, Convention => C,
+             External_Name => "SDL_SetHintWithPriority";
+      function SDL_ResetHint (Name : chars_ptr) return C_bool
+        with Import, Convention => C, External_Name => "SDL_ResetHint";
+
+      function Pump_Raises return Boolean is
+      begin
+         Adi.Window.Pump_Window_Store;
+         return False;
+      exception
+         when SDL_Error => return True;
+      end Pump_Raises;
+   begin
+      Section ("SDL_Error while there is no renderer for a lost device");
+
+      Adi.Window.Connect_Post_Render (A, Hash_Frame'Unrestricted_Access);
+      Adi.Window.Connect_Post_Render (B, Hash_Frame'Unrestricted_Access);
+      Drawn := Step (A);
+      Assert (Step (B) = Drawn, "two windows of one scene draw the same");
+
+      Assert (Boolean (SDL_SetHintWithPriority (Hint, None, 2)),
+              "no renderer should be to be had");
+      Push (A, SDL_EVENT_RENDER_DEVICE_LOST);
+      Assert (Pump_Raises, "the pump should raise");
+      Push (A, SDL_EVENT_RENDER_DEVICE_RESET);
+      Assert (Pump_Raises, "and again, whatever is reported meanwhile");
+      Assert (Boolean (SDL_ResetHint (Hint)), "the hint should be reset");
+
+      --  SDL makes no second renderer for a window
+      Taken := SDL_CreateRenderer (SDL_Window_Of (A), Null_Ptr);
+      Push (B, SDL_EVENT_RENDER_DEVICE_RESET);
+      Assert (Pump_Raises, "one window still has none");
+      Frame_Hash := 0;
+      Adi.Window.Render (B);
+      Assert (Frame_Hash = Drawn and then Stats (B).Frames = 1,
+              "the window after it should be recovered all the same");
+      SDL_DestroyRenderer (Taken);
+      Assert (Step (A) = Drawn, "and the first once there is one");
+
+      Free (Hint);
+      Free (None);
+      Adi.Window.Destroy (A);
+      Adi.Window.Destroy (B);
+   end Test_No_Renderer;
+
+   --  An application's own texture goes with the device, and wrapping its
+   --  handle again would have SDL read through it.
+   procedure Test_Foreign_Texture_Is_Dropped is
+      use Adi.SDL.Events;
+      Win  : Adi.Window.Window_Handle :=
+        Adi.Window.Create_Window_Handle ("Foreign", (40.0, 40.0));
+      View : constant Views.Texture_View_Handle := Views.Create_Handle;
+
+      procedure Give is
+      begin
+         Views.Set_Texture (View, Views.OpenGL, 7, 8, 8);
+      end Give;
+
+      function Reported return Boolean is
+         Unused : constant Interfaces.Unsigned_32 := Step (Win);
+      begin
+         return Ada.Strings.Fixed.Index
+                  (Views.Last_Error (View), "device was reset") > 0;
+      end Reported;
+   begin
+      Section ("an application's texture is asked for again");
+
+      Adi.Window.Set_Root (Win, Views."+" (View));
+      Give;
+      Assert (not Reported, "nothing was reset yet");
+      Push (Win, SDL_EVENT_RENDER_DEVICE_RESET);
+      Assert (Reported, "the reset is the reason, whatever failed before");
+      Give;
+      Assert (not Reported, "a texture given again should be tried");
+      Push (Win, SDL_EVENT_RENDER_DEVICE_LOST);
+      Give;
+      Assert (Reported, "one given before the recovery is gone too");
+
+      Adi.Window.Destroy (Win);
+   end Test_Foreign_Texture_Is_Dropped;
+
 begin
-   Ada.Environment_Variables.Set ("SDL_VIDEODRIVER", "dummy");
+   if not Ada.Environment_Variables.Exists ("SDL_VIDEODRIVER") then
+      Ada.Environment_Variables.Set ("SDL_VIDEODRIVER", "dummy");
+   end if;
 
    Start_Suite ("Render textures test");
 
@@ -725,6 +1026,14 @@ begin
 
    Test_Window_Budget_Is_Per_Window;
    Test_Only_Drawn_Frames_Age_The_Cache;
+
+   Assert (Boolean (Adi.SDL.TTF.TTF_Init), "TTF_Init should succeed");
+   Icon := Adi.Image.Load_SVG_From_String (Fixture_SVG);
+   Photo := Adi.Image.Create_From_Surface
+     (SDL_CreateSurface (12, 12, SDL_PIXELFORMAT_XRGB8888));
+   Test_Device_Reset;
+   Test_No_Renderer;
+   Test_Foreign_Texture_Is_Dropped;
 
    Finish;
 end Render_Textures_Test;

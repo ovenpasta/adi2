@@ -208,6 +208,7 @@ package body Adi.Widget.Texture_View is
          W.Source  := By_Name;
          W.Backend := Backend;
          W.Name    := Name;
+         W.Given   := Adi.Render.Recoveries;
          W.Layout  := Layout;
          W.Format  := Format;
          W.Alpha   := Alpha;
@@ -238,6 +239,7 @@ package body Adi.Widget.Texture_View is
          W.Source  := By_Pointer;
          W.Backend := Backend;
          W.Object  := Object;
+         W.Given   := Adi.Render.Recoveries;
          W.Format  := Format;
          W.Alpha   := Alpha;
          W.Width   := Width;
@@ -564,6 +566,16 @@ package body Adi.Widget.Texture_View is
       Held : Texture_Handle := Adi.Render.Find_Texture (Ctx, Key);
    begin
       if not Adi.Render.Is_Valid_Texture (Ctx, Held) then
+         --  The device the application's texture was on is gone, and SDL
+         --  would read through its handle.
+         if W.Source /= By_Pixels
+           and then W.Given < Adi.Render.Recovery (Ctx)
+         then
+            W.Error := To_Unbounded_String
+              ("the graphics device was reset; set the texture again");
+            return Null_Borrow;
+         end if;
+
          --  A description SDL has already refused is not tried again
          --  every frame; what failed is what it names.
          if W.Failed and then W.Failed_Key = Key then

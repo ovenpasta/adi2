@@ -3053,6 +3053,48 @@ package body Adi.Widget.Html_View.Lines is
       end case;
    end Text_Widths;
 
+   --  The space pending as a run of its own before the word of Text from
+   --  Start to Stop - 1, in Style, or the line broken there where the two
+   --  do not fit: with the word's first piece where it may be broken,
+   --  else with all that is glued to it.
+   procedure Place_Space
+     (C           : in out Layout_Context;
+      Text        : String;
+      Start, Stop : Positive;
+      Href        : String;
+      Style       : Resolved_Style)
+   is
+      Flow : Flow_State renames C.Flow;
+
+      function Overflows return Boolean is
+         function Width (S : String; In_Style : Resolved_Style) return Pixel_Type is
+           (Measure_Text (C.View.all.Doc.all, In_Style, S, C.View.all.Content_Scale,
+                          C.Root_Font_Px, C.Content.Width, C.Content.Height).Width);
+
+         Word    : String renames Text (Start .. Stop - 1);
+         Break   : constant Natural :=
+           (if Wrap_Allowed (Style) then Adi.Line_Breaks.Next_Break (Word, Start) else 0);
+         Outer_X : constant Pixel_Type := Flow.X;
+      begin
+         Flow.X := Flow.X + Width (" ", Flow.Space_Style);
+         Flow.Pending_Space := False;
+         return Result : constant Boolean :=
+           Flow.X + Width (Word (Start .. (if Break = 0 then Stop - 1 else Break)), Style)
+             > Line_End (C) + Fit_Slack
+           or else Glued_Overflows (C, Text, Start, Stop, Style)
+         do
+            Flow.X := Outer_X;
+            Flow.Pending_Space := True;
+         end return;
+      end Overflows;
+   begin
+      if Flow.Space_Breaks and then Has_Line_Content (C) and then Overflows then
+         Wrap_Line (C);
+      else
+         Write_Space (C, Href);
+      end if;
+   end Place_Space;
+
    procedure Process_Collapsed_Text
      (C     : in out Layout_Context;
       Text  : String;
@@ -3074,31 +3116,6 @@ package body Adi.Widget.Html_View.Lines is
          and then Its.Font_Weight = Style.Font_Weight
          and then Its.Font_Style = Style.Font_Style
          and then Its.Text_Decoration = Style.Text_Decoration);
-
-      --  The line has no room for a space drawn in Its and the word
-      --  from Start to Stop - 1 after it: for the word's first piece
-      --  where it may be broken, else with all that is glued to it.
-      function Overflows_After (Its : Resolved_Style) return Boolean is
-         function Width (S : String; In_Style : Resolved_Style) return Pixel_Type is
-           (Measure_Text (C.View.all.Doc.all, In_Style, S, C.View.all.Content_Scale,
-                          C.Root_Font_Px, C.Content.Width, C.Content.Height).Width);
-
-         Word    : String renames Text (Start .. Stop - 1);
-         Break   : constant Natural :=
-           (if Wrap_Allowed (Style) then Adi.Line_Breaks.Next_Break (Word, Start) else 0);
-         Outer_X : constant Pixel_Type := Flow.X;
-      begin
-         Flow.X := Flow.X + Width (" ", Its);
-         Pending_Space := False;
-         return Overflows : constant Boolean :=
-           Flow.X + Width (Word (Start .. (if Break = 0 then Stop - 1 else Break)), Style)
-             > Line_End (C) + Fit_Slack
-           or else Glued_Overflows (C, Text, Start, Stop, Style)
-         do
-            Flow.X := Outer_X;
-            Pending_Space := True;
-         end return;
-      end Overflows_After;
    begin
       while Start <= Text'Last loop
          if Is_Whitespace (Text (Start)) then
@@ -3135,13 +3152,7 @@ package body Adi.Widget.Html_View.Lines is
             if Foreign and then Pending_Space
               and then not Same_Space (Flow.Space_Style)
             then
-               if Flow.Space_Breaks and then Has_Line_Content (C)
-                 and then Overflows_After (Flow.Space_Style)
-               then
-                  Wrap_Line (C);
-               else
-                  Write_Space (C, Href);
-               end if;
+               Place_Space (C, Text, Start, Stop, Href, Style);
             end if;
 
             --  At a break opportunity, the line breaks unless the word
@@ -3231,6 +3242,9 @@ package body Adi.Widget.Html_View.Lines is
          if Style.White_Space = WS_Pre_Line then
             Process_Collapsed_Text (C, Text (From .. Last), Href, Style);
          else
+            if C.Flow.Pending_Space and then From <= Last then
+               Place_Space (C, Text, From, Last + 1, Href, Style);
+            end if;
             Add_Text_Run (C, Text (From .. Last), Href, Style, Source => From);
             C.Flow.Pending_Space := False;
          end if;

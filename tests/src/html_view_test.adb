@@ -8631,6 +8631,8 @@ procedure Html_View_Test is
                     else Adi.Widget.Get_Item (+W, At_Item).Geometry.X);
          end Start_Of;
 
+         Pre_Kinds : constant array (1 .. 2) of String (1 .. 8) := ["pre     ", "pre-wrap"];
+
          Small : constant Adi.Core.Pixel_Type :=
            Start_Of ("aa <span style='padding-left: 1px'>bb</span>", "bb")
            - Start_Of ("aa<span style='padding-left: 1px'>bb</span>", "bb");
@@ -8651,6 +8653,18 @@ procedure Html_View_Test is
                  "before an image too");
          Assert (Start_Of ("aa <b>" & [1 .. 60 => 'x'] & "</b>", [1 .. 60 => 'x']) = 0.0,
                  "and none starts a line");
+         for White_Space of Pre_Kinds loop
+            declare
+               Open : constant String := "<b style='white-space: " & White_Space & "'>";
+            begin
+               Assert (Nearly_Equal
+                         (Start_Of ("aa " & Open & "bb</b>", "bb") - Start_Of ("aa" & Open & "bb</b>", "bb"),
+                          Small, 0.1),
+                       "nor is it lost before preserved text," & White_Space);
+               Assert (Start_Of ("aa " & Open & [1 .. 60 => 'x'] & "</b>", [1 .. 60 => 'x']) = 0.0,
+                       "which goes to the next line whole," & White_Space);
+            end;
+         end loop;
       end;
 
       New_Line;
@@ -10749,6 +10763,11 @@ procedure Html_View_Test is
       for Width in 1 .. 8 loop
          Expect ("<p>aa <b style='font-size: 32px'>bb </b>cc <a href='x' style='font-size: 9px'> dd</a> ee</p>",
                  "aa bb cc dd ee", "spaces between fonts, wrapped at" & Integer'Image (Width * 25),
+                 Adi.Core.Pixel_Type (Width * 25));
+      end loop;
+      for Width in 1 .. 4 loop
+         Expect ("<p>aa <code style='white-space: pre'>b  b</code> cc</p>", "aa b  b cc",
+                 "a space before preserved text, wrapped at" & Integer'Image (Width * 25),
                  Adi.Core.Pixel_Type (Width * 25));
       end loop;
       Expect ("<p>" & CJK & "</p>", CJK, "CJK wrapped", 60.0);

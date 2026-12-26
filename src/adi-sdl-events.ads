@@ -52,6 +52,7 @@ package Adi.SDL.Events is
    SDL_SCANCODE_PAGEUP    : constant SDL_Scancode := 75;
    SDL_SCANCODE_END       : constant SDL_Scancode := 77;
    SDL_SCANCODE_PAGEDOWN  : constant SDL_Scancode := 78;
+   SDL_SCANCODE_KP_ENTER  : constant SDL_Scancode := 88;
 
    --  Keyboard modifier masks
    SDL_KMOD_SHIFT : constant SDL_Keymod := 16#0003#;

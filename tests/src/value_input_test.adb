@@ -327,6 +327,46 @@ procedure Value_Input_Test is
       end;
    end Test_Callback_On_Step;
 
+   Value_Activations : Natural := 0;
+
+   procedure Count_Value_Activation (W : Widget_Handle) is
+      pragma Unreferenced (W);
+   begin
+      Value_Activations := Value_Activations + 1;
+   end Count_Value_Activation;
+
+   procedure Test_Enter_Commits_And_Activates is
+      V  : constant Float_Input.Value_Input_Handle :=
+        Float_Input.Create_Handle (Min => 0.0, Max => 100.0, Value => 50.0);
+      TI : constant Adi.Widget.Text_Input.Text_Input_Handle :=
+        Adi.Widget.Text_Input.Try_As_Text_Input (+V);
+   begin
+      Put_Line ("Test: Return and keypad Enter commit, then activate");
+      Adi.Widget.Text_Input.Connect_Activated
+        (TI, Count_Value_Activation'Unrestricted_Access);
+      Float_Input.Connect_Value_Changed
+        (V, On_Val_Changed'Unrestricted_Access);
+      Value_Activations := 0;
+
+      Set_Text_Via_Handle (+V, "20");
+      Callback_Fired := False;
+      On_Key_Down (+V, SDL_SCANCODE_RETURN, 0, False);
+      Assert (Float_Input.Get_Value (V) = 20.0, "Return commits the text");
+      Assert (Callback_Fired, "Return fires Value_Changed");
+      Assert (Value_Activations = 1, "Return fires Activated once");
+
+      Set_Text_Via_Handle (+V, "500");
+      Callback_Fired := False;
+      On_Key_Down (+V, SDL_SCANCODE_KP_ENTER, 0, False);
+      Assert (Float_Input.Get_Value (V) = 100.0,
+              "keypad Enter commits the text, clamped");
+      Assert (Callback_Fired, "keypad Enter fires Value_Changed");
+      Assert (Value_Activations = 2, "keypad Enter fires Activated once");
+
+      On_Key_Down (+V, SDL_SCANCODE_UP, 0, False);
+      Assert (Value_Activations = 2, "a step does not activate");
+   end Test_Enter_Commits_And_Activates;
+
    -------------------------------------------
    --  Integer value input tests
    -------------------------------------------
@@ -554,6 +594,7 @@ begin
    Test_Text_After_Type_Over_Max_And_Focus_Lost;
    Test_Callback_Value_Matches_Text;
    Test_Callback_On_Step;
+   Test_Enter_Commits_And_Activates;
    Test_Round_Trip;
    New_Line;
 

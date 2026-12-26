@@ -264,21 +264,31 @@ package body Adi.Widget.Slider_Impl is
    is
       Result : constant Slider_Widget_Access := new Slider_Widget;
    begin
-      Set_Flag (Result.all, Clickable, True);
-      Set_Flag (Result.all, Focusable, True);
-      --  A finger drag moves the knob rather than scrolling the page
-      Set_Flag (Result.all, Draggable, True);
-      Set_Flag (Result.all, Visible, True);
-      Result.Min_Value := Min;
-      Result.Max_Value := Max;
-      Result.Value := Clamp (Value, Min, Max);
       declare
          P : constant access Widget'Class := Result.all'Unchecked_Access;
       begin
          Register_Widget (Widget_Access (P));
       end;
+      Result.Min_Value := Min;
+      Result.Max_Value := Max;
+      Result.Value := Clamp (Value, Min, Max);
       return Result;
    end Create;
+
+   ---------------
+   -- Construct --
+   ---------------
+
+   procedure Construct (W : in out Slider_Widget) is
+   begin
+      Set_Flag (W, Clickable, True);
+      Set_Flag (W, Focusable, True);
+      --  A finger drag moves the knob rather than scrolling the page
+      Set_Flag (W, Draggable, True);
+   end Construct;
+
+   package Construction is new Setup_Level (Slider_Widget, Construct);
+   pragma Unreferenced (Construction);
 
    function Create_Handle
      (Min   : Value_Type;

@@ -1301,4 +1301,10 @@ private
 
    type Html_View_Access is access all Html_View'Class;
 
+   --  Registered here, not in the body, so that it is in place before
+   --  anything elaborated later makes a view: the body names child
+   --  packages, which rules out the Elaborate_Body the other widgets use.
+   procedure Construct (W : in out Html_View);
+   package Construction is new Setup_Level (Html_View, Construct);
+
 end Adi.Widget.Html_View;

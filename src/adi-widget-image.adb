@@ -14,9 +14,8 @@ package body Adi.Widget.Image is
    function Create (Img : Adi.Image.Image_Handle := Adi.Image.Null_Image_Handle) return Image_Widget_Access is
       Result : constant Image_Widget_Access := new Image_Widget;
    begin
-      Result.Flags := [Visible => True, others => False];
-      Result.Img := Img;
       Register_Widget (Widget_Access (Result));
+      Result.Img := Img;
       return Result;
    end Create;
 

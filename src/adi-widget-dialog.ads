@@ -15,6 +15,10 @@ with Adi.Window;
 
 package Adi.Widget.Dialog is
 
+   --  The body registers this type's construction level, which must
+   --  be in place before anything elaborated later makes one.
+   pragma Elaborate_Body;
+
    type Dialog_Widget is new Widget with private;
 
    --  Typed handle

@@ -96,6 +96,8 @@ private
      (Index_Type   => Natural,
       Element_Type => Buffer_Snapshot);
 
+   --  No lines stands for one empty line, so a fresh buffer reads as a
+   --  cleared one does, with no history and nothing allocated.
    type Text_Buffer is tagged record
       Lines           : Line_Vectors.Vector;
       Caret           : Position := (Line => 1, Column => 0);

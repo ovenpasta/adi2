@@ -158,7 +158,7 @@ All 19 widget tags defined in `tools/widgets.xml`:
 | `button` | `Adi.Widget.Button` | children | no | `text`, `toggleable`, `on-clicked`, `on-toggled` |
 | `switch` | `Adi.Widget.Button.Switch` | children | no | `checked`, `on-toggled` |
 | `stack` | `Adi.Widget.Stack` | pages | yes | `generic`, `on-changed` |
-| `text-input` | `Adi.Widget.Text_Input` | children | no | `text`, `label`, `min-visible-chars`, `disabled`, `password-mode`, `password-character`, `on-changed` |
+| `text-input` | `Adi.Widget.Text_Input` | children | no | `text`, `label`, `min-visible-chars`, `disabled`, `password-mode`, `password-character`, `on-changed`, `on-activated` |
 | `text-editor` | `Adi.Widget.Text_Editor` | children | no | `text`, `disabled`, `read-only`, `on-changed` |
 | `combo-box` | `Adi.Widget.Combo_Box` | items | no | `on-selection-changed` |
 | `animated-image` | `Adi.Widget.Animated_Image` | children | no | `looping` |
@@ -274,6 +274,7 @@ On_Click : Adi.Widget.Button.Click_Callback := null;
 | `on-toggled` | button, switch | Toggle_Callback |
 | `on-changed` | stack | Page_Changed_Callback |
 | `on-changed` | text-input, text-editor | Change_Callback `(W : Widget_Handle; Text : String)` |
+| `on-activated` | text-input | Activate_Callback `(W : Widget_Handle)`, on Return or keypad Enter |
 | `on-changed` | slider, integer-slider | Change_Callback `(W : Widget_Handle; Value : Value_Type)` |
 | `on-selection-changed` | combo-box, list-box | Selection_Changed_Callback |
 | `on-value-changed` | value-input, integer-value-input | Value_Changed_Callback `(W : Widget_Handle; Value : Value_Type)` |
@@ -677,6 +678,9 @@ widget, and hands back a handle a typed `Create_Handle` wraps:
 
 `Card_Widget` has to be declared at library level, because the widget
 store holds it until `Destroy` and dispatches through its tag meanwhile.
+`New_Widget` gives it the state its library parent's `Create_Handle`
+gives that parent, then calls `On_Created`, which `Card_Widget` may
+override for setup of its own.
 Deriving from `Adi.Widget.Box` and re-exporting a handle of your own is the
 usual route; the widget packages under `src/adi-widget-*.ads` are the
 working examples of the pattern, and `docs/handle_ownership.md` covers the

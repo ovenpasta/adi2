@@ -41,4 +41,7 @@ package Adi.Widget.Testing is
         := Adi.Widget_Properties.Empty_Assignment)
       return Ada.Containers.Hash_Type;
 
+   --  Widgets the store holds, destroyed ones not yet freed excepted.
+   function Live_Widgets return Natural;
+
 end Adi.Widget.Testing;

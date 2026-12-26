@@ -43,4 +43,20 @@ package body Adi.Widget.Testing is
           Widget_State_Bits, Part_State_Bits, Main_Part_State_Bits,
           Adi.Font.Font_Generation (Font_Gen), Assigned));
 
+   function Live_Widgets return Natural is
+      Count : Natural := 0;
+      procedure Visit
+        (Id : Widget_Stores.Object_Id; Obj : not null Widget_Access) is
+         pragma Unreferenced (Obj);
+      begin
+         if Widget_Stores.Is_Valid (Id) then
+            Count := Count + 1;
+         end if;
+      end Visit;
+      procedure Walk is new Widget_Stores.For_Each_Alive (Visit);
+   begin
+      Walk;
+      return Count;
+   end Live_Widgets;
+
 end Adi.Widget.Testing;

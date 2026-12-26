@@ -13,6 +13,8 @@ package Adi.Widget.Introspection is
       Tag_Name    : Unbounded_String;
       Path        : Unbounded_String;
       Text        : Unbounded_String;
+      --  The overlay label of Set_Label, apart from the widget's text
+      Label       : Unbounded_String;
       Geometry    : Rectangle;
       States      : Widget_States;
       Flags       : Widget_Flags;
@@ -20,12 +22,17 @@ package Adi.Widget.Introspection is
       Items_Count : Natural;
    end record;
 
+   --  Which field of a widget a search matched
+   type Match_Field is (Text_Field, Label_Field, Type_Field);
+
    --  Compact match result for search operations
    type Widget_Match is record
       Id       : Natural;
       Path     : Unbounded_String;
       Tag_Name : Unbounded_String;
       Text     : Unbounded_String;
+      Label    : Unbounded_String;
+      Matched  : Match_Field;
    end record;
 
    package Match_Vectors is new Ada.Containers.Vectors
@@ -40,7 +47,8 @@ package Adi.Widget.Introspection is
      (H    : Widget_Handle;
       Path : String) return Widget_Info;
 
-   --  Query: text content (dispatches by tag)
+   --  Query: the widget's own text (dispatches by tag); empty for a
+   --  widget without text of its own.  The overlay label is not text.
    function Get_Text (H : Widget_Handle) return String;
 
    --  Lookup: by unique ID (recursive tree walk)
@@ -59,7 +67,8 @@ package Adi.Widget.Introspection is
      (Root   : Widget_Handle;
       Target : Widget_Handle) return String;
 
-   --  Search: by text (case-insensitive substring or exact)
+   --  Search: by text or overlay label (case-insensitive substring or
+   --  exact), one match per widget; Matched says which, text first.
    function Find_By_Text
      (Root  : Widget_Handle;
       Query : String;

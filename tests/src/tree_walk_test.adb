@@ -11,6 +11,7 @@ with Adi.SDL.Surface;     use Adi.SDL.Surface;
 with Adi.SDL.TTF;
 with Adi.Widget;          use Adi.Widget;
 with Adi.Widget.Box;
+with Adi.Widget.Button;
 with Adi.Widget.Combo_Box;
 with Adi.Widget.Dialog;
 with Adi.Widget.Value_Input;
@@ -668,6 +669,24 @@ procedure Tree_Walk_Test is
          Assert (not DL.Is_Valid (D) and then Overlay_Count (Win) = 0,
                  "hiding a dialog whose focused input destroys it on losing"
                  & " focus");
+      end;
+
+      declare
+         D : constant DL.Dialog_Handle := DL.Create_Handle;
+         V : constant VI.Value_Input_Handle := VI.Create_Handle (0.0, 10.0, 1.0);
+         B : Widget_Handle;
+      begin
+         Add_Child (Get_Root_Handle (Win), +V);
+         DL.Attach_Window (D, Win);
+         DL.Set_Yes_No (D);
+         B := Adi.Widget.Button."+" (DL.Get_Button_Handle (D, 1));
+         Adi.Window.Render (Win);
+         Set_Focus (Win, +V);
+         Refocus_To := B;
+         VI.Connect_Value_Changed (V, Refocus_On_Value'Unrestricted_Access);
+         DL.Show (D);
+         Assert (Get_Focus_Handle (Win) = B,
+                 "showing a dialog leaves the focus where a callback moved it");
       end;
       Destroy (Win);
    exception

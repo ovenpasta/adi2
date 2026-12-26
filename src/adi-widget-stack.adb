@@ -25,7 +25,6 @@ package body Adi.Widget.Stack is
       Result : constant Stack_Widget_Access := new Stack_Widget;
       P      : constant access Widget'Class := Result.all'Unchecked_Access;
    begin
-      Result.Flags := [Visible => True, others => False];
       Register_Widget (Widget_Access (P));
       return (Id => Get_Handle (Result.all).Id);
    end Create_Handle;

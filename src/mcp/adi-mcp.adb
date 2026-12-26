@@ -695,6 +695,7 @@ package body Adi.MCP is
    is
       Info : constant Widget_Info := Get_Info (Target, Path);
       Txt        : constant String := To_String (Info.Text);
+      Lbl        : constant String := To_String (Info.Label);
    begin
       W.Start_Object;
       W.Key_Value ("type", To_String (Info.Tag_Name));
@@ -711,6 +712,15 @@ package body Adi.MCP is
             W.Key_Value ("text", Txt);
          else
             W.Key_Value ("text", Txt (Txt'First .. Txt'First + 199));
+         end if;
+      end if;
+
+      --  Overlay label, when the widget has one (truncated likewise)
+      if Lbl'Length > 0 then
+         if Lbl'Length <= 200 then
+            W.Key_Value ("label", Lbl);
+         else
+            W.Key_Value ("label", Lbl (Lbl'First .. Lbl'First + 199));
          end if;
       end if;
 
@@ -771,6 +781,7 @@ package body Adi.MCP is
       W.Key_Value ("id", Adi.JSON.JSON_Integer (Info.Id));
       W.Key_Value ("path", Path);
       W.Key_Value ("text", To_String (Info.Text));
+      W.Key_Value ("label", To_String (Info.Label));
       W.Key_Value ("x", Long_Float (Info.Geometry.X));
       W.Key_Value ("y", Long_Float (Info.Geometry.Y));
       W.Key_Value ("w", Long_Float (Info.Geometry.Width));
@@ -811,6 +822,13 @@ package body Adi.MCP is
       W.Key_Value ("path", To_String (M.Path));
       W.Key_Value ("type", To_String (M.Tag_Name));
       W.Key_Value ("text", To_String (M.Text));
+      W.Key_Value ("label", To_String (M.Label));
+      W.Key_Value
+        ("matched",
+         (case M.Matched is
+             when Text_Field  => "text",
+             when Label_Field => "label",
+             when Type_Field  => "type"));
       W.End_Object;
    end Serialize_Match;
 
@@ -1799,7 +1817,11 @@ package body Adi.MCP is
                return Error_Response (Req_Id, "widget not found");
             end if;
 
-            Adi.Window.Set_Focus (Win, Target);
+            if not Adi.Window.Set_Focus (Win, Target) then
+               return Error_Response
+                 (Req_Id, "focus did not move: the widget cannot take focus"
+                  & " or is not in this window");
+            end if;
 
             W.Start_Object;
             W.Key_Value ("status", "ok");

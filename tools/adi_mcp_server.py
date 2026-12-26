@@ -282,8 +282,9 @@ def screenshot() -> str:
 def widget_tree() -> str:
     """Get the full widget tree of the running Adi application.
 
-    Returns JSON describing every widget: type, path, bounds,
-    states, flags, child_count, and nested children.
+    Returns JSON describing every widget: type, path, text, label
+    (the Set_Label overlay, when present), bounds, states, flags,
+    child_count, and nested children.
     """
     result = send_command({"command": "widget_tree"}, _target_pid)
     if result.get("status") != "ok":
@@ -300,7 +301,8 @@ def widget_info(id: int = 0, path: str = "") -> str:
         path: Dot-separated 1-based child indices (e.g. "1.2.3").
               Empty string for the root widget.
 
-    Returns JSON with type, bounds, all states, all flags, items count.
+    Returns JSON with type, text, label, bounds, all states, all flags,
+    items count.
     """
     result = send_command(
         {"command": "widget_info", "id": id, "path": path}, _target_pid
@@ -383,13 +385,14 @@ def set_texture_budget(bytes: int) -> str:
 
 @tool
 def find_by_text(query: str, exact: bool = False) -> str:
-    """Find widgets by their text content (case-insensitive).
+    """Find widgets by their text or label (case-insensitive).
 
     Args:
         query: Text to search for.
         exact: If True, match entire text exactly. If False, substring match.
 
-    Returns JSON array of matching widgets with id, path, type, and text.
+    Returns JSON array of matching widgets with id, path, type, text,
+    label, and matched ("text" or "label": which one matched, text first).
     """
     result = send_command(
         {"command": "find_by_text", "query": query, "exact": exact},
@@ -410,7 +413,8 @@ def find_by_type(type_name: str) -> str:
     Args:
         type_name: Type name to search for (e.g. "button", "label", "text_input").
 
-    Returns JSON array of matching widgets with id, path, type, and text.
+    Returns JSON array of matching widgets with id, path, type, text,
+    label, and matched ("type").
     """
     result = send_command(
         {"command": "find_by_type", "type_name": type_name}, _target_pid
@@ -737,6 +741,9 @@ def get_focus() -> str:
 @tool
 def set_focus(id: int) -> str:
     """Set keyboard focus to a widget.
+
+    Fails, leaving focus where it was, when the widget is not focusable,
+    visible, enabled, or in the window.
 
     Args:
         id: Unique widget ID.

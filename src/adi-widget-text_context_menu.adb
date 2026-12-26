@@ -111,11 +111,11 @@ package body Adi.Widget.Text_Context_Menu is
       end if;
    end On_Menu_Command;
 
-   procedure On_Context_Request
-     (W    : Adi.Widget.Widget_Handle;
-      X, Y : Pixel_Type)
+   procedure Answer_Request
+     (Target : Adi.Widget.Widget_Handle;
+      X, Y   : Pixel_Type)
    is
-      Idx  : constant Natural := Find_Request_Binding (W);
+      Idx  : constant Natural := Find_Request_Binding (Target);
       Host : Adi.Window.Window_Handle;
    begin
       if Idx = 0 then
@@ -123,7 +123,7 @@ package body Adi.Widget.Text_Context_Menu is
       end if;
 
       if Adi.Widget.Context_Menu.Is_Valid (Request_Bindings.Element (Idx).Menu) then
-         Host := Adi.Window.Find_Host_Window (W);
+         Host := Adi.Window.Find_Host_Window (Target);
          if Adi.Window.Is_Valid (Host) then
             Adi.Widget.Context_Menu.Attach_Window
               (Request_Bindings.Element (Idx).Menu, Host);
@@ -164,7 +164,7 @@ package body Adi.Widget.Text_Context_Menu is
          Adi.Widget.Context_Menu.Show_At
            (Request_Bindings.Element (Idx).Menu, X, Y);
       end if;
-   end On_Context_Request;
+   end Answer_Request;
 
    function Create_Default_Handle
      (Buffer       : Adi.Text_Buffer.Text_Buffer_Access;
@@ -236,7 +236,7 @@ package body Adi.Widget.Text_Context_Menu is
                  (R.Ptr.all, Request_Bindings.Element (I).Conn_Id);
             end if;
 
-            Conn := Connect_Context_Menu (R.Ptr.all, On_Context_Request'Access);
+            Conn := Connect_Context_Menu (R.Ptr.all, Answer_Request'Access);
             if I = 0 then
                Request_Bindings.Append
                  (New_Item => Request_Binding'(Target  => T_Handle,

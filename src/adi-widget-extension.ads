@@ -14,6 +14,7 @@ with Ada.Finalization;
 --        Reading : Float := 0.0;
 --     end record;
 --     overriding procedure Build_Items (W : in out Gauge);
+--     overriding procedure On_Created (W : in out Gauge);
 --
 --     package Gauges is new Adi.Widget.Extension (Gauge);
 --
@@ -33,6 +34,10 @@ with Ada.Finalization;
 --  Allocation and registration happen inside the library, so an
 --  application names no access type and holds no raw pointer.
 --
+--  A Gauge starts in the state Adi.Widget.Box.Create_Handle gives a
+--  box: the parent's construction runs whole and cannot be skipped.
+--  On_Created, called after it, is where the type does its own setup.
+--
 --  Custom_Widget must be declared at library level, because the widget
 --  store outlives nested masters: it holds the widget until Destroy, and
 --  dispatches through its tag while doing so.  A type declared inside a
@@ -46,10 +51,15 @@ package Adi.Widget.Extension is
    type Handle is private;
    Null_Handle : constant Handle;
 
-   --  Allocate a default-initialised Custom_Widget and register it in
-   --  the widget store, which owns it from here on.  Visible is set, as
-   --  it is for the library's own widgets.  The allocation is released
-   --  if registration fails.
+   --  Allocate a Custom_Widget, register it in the widget store, which
+   --  owns it from here on, and construct it: the library type it
+   --  derives from sets up its flags, owned sub-widgets and bindings as
+   --  its own Create_Handle does, then On_Created runs.  The parameters
+   --  of that Create_Handle (Text, Checked, ...) are left at their
+   --  defaults.  The allocation is released if registration fails, and
+   --  the widget destroyed if construction or On_Created raises.  The
+   --  widget is pinned while On_Created runs, so one that destroys its
+   --  own widget gets back a stale handle rather than a freed object.
    function New_Widget return Handle;
 
    function Is_Valid (H : Handle) return Boolean;

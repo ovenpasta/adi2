@@ -288,11 +288,11 @@ Each tool below is a subcommand of the same name. `--cli --help` lists them; `--
 | Tool | Description |
 |------|-------------|
 | `screenshot()` | Capture PNG screenshot, returns file path |
-| `widget_tree()` | Full widget hierarchy as JSON (type, id, path, text, bounds, states, flags, child_count, items_count, children, overlays) |
+| `widget_tree()` | Full widget hierarchy as JSON (type, id, path, text, label, bounds, states, flags, child_count, items_count, children, overlays) |
 | `widget_info(id, path)` | Detailed info for one widget by id or dot-path (e.g. `"1.2.3"`) |
 | `perf_stats()` | Frame timing, FPS, layout counts, texture residency, and `style_stores` occupancy (`rule_sets`, `styles`, `resolved`, `resolved_documents`, `text`, `gradients`, `paints` (+ `held_bytes`), `dash_arrays`, `calc`, `widget_properties`, `fonts`, each `count`/`bytes`; `values`, each value store by type, `count`/`bytes`/`held_bytes`; plus `resolved_cap`, `resolved_generation`, `font_idle_bytes`, `font_budget`, `font_evictions`) |
 | `set_texture_budget(bytes)` | Set the window's idle texture budget |
-| `find_by_text(query, exact)` | Find widgets by text content, case-insensitive |
+| `find_by_text(query, exact)` | Find widgets by text or label, case-insensitive; each match says which (`matched`) |
 | `find_by_type(type_name)` | Find widgets by type name, case-insensitive substring |
 | `click_widget(id, path)` | Mouse down+up at the widget's centre |
 | `scroll(dy, dx, id, path, x, y)` | Simulate mouse wheel notches |
@@ -305,7 +305,7 @@ Each tool below is a subcommand of the same name. `--cli --help` lists them; `--
 | `set_html(id, html, file)` | Set an HTML view's document, from text or a local file |
 | `html_stats(id)` | What an HTML view's document and last layout cost (parse, style, layout, cascade, text times; trials; the last load's and the last layout's work and the work budget; value and resolved-style bytes, entries and refusals) |
 | `get_focus()` | The currently focused widget |
-| `set_focus(id)` | Move keyboard focus to a widget |
+| `set_focus(id)` | Move keyboard focus to a widget; an error, focus unchanged, if it cannot take focus |
 | `css_values(id, path, part)` | Resolved CSS values for a widget part |
 | `quit_app()` | Ask the application to exit |
 

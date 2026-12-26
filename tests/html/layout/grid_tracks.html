@@ -1,0 +1,15 @@
+<style>
+  .grid { display: grid; gap: 4px; background-color: #eeeeee; margin: 6px 0px; }
+  .grid > div { background-color: #ccddee; }
+  .half { height: 50%; }
+</style>
+<div class="grid" style="grid-template-columns: 25% calc(25% - 10px) 1fr"><div>Quarter</div><div>Less ten</div><div>Rest</div></div>
+<div class="grid" style="grid-template-columns: fit-content(80px) minmax(auto, 60px) auto"><div>Fits its content up to a limit</div><div>Sixty</div><div>Stretches</div></div>
+<div class="grid" style="grid-template-columns: max-content min-content 0fr 1fr"><div>Two words</div><div>Two words</div><div>None</div><div>All</div></div>
+<div class="grid" style="grid-template-columns: auto auto; justify-content: start"><div style="grid-column: span 2; width: 200px">Spans both</div><div>One</div><div>Two</div></div>
+<div class="grid" style="grid-template-rows: 30px 1fr 2fr; height: 200px"><div>Thirty</div><div>One share</div><div>Two shares</div></div>
+<div class="grid" style="grid-template-rows: 25% auto; height: 120px"><div>Quarter</div><div>Stretches</div></div>
+<div class="grid" style="grid-template: 50px / 1fr 1fr"><div class="half">Half of fifty</div><div>Fifty</div><div class="half">Half of its row</div><div style="height: 40px">Forty</div></div>
+<div class="grid" style="grid-template-rows: 1fr 3fr; min-height: 160px"><div>One share</div><div>Three shares</div></div>
+<div class="grid" style="grid-template-rows: 50% auto"><div style="height: 40px">Half of a hundred and four</div><div style="height: 60px">Sixty</div></div>
+<div class="grid" style="float: left; grid-template-columns: 1fr 2fr"><div style="width: 40px">Forty</div><div style="width: 60px">Sixty</div></div>

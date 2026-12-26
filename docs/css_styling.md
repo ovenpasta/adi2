@@ -774,8 +774,10 @@ not kept. The `align-*` and `justify-content` values take `safe` or
 `align-self` take `first baseline` as `baseline`, `self-start` as `start`
 and `self-end` as `end`. A `place-content` of
 one value is dropped where `align-content` and `justify-content` do not
-both take it. No grid layout reads `justify-content`, `align-content` or
-`align-items` yet; a widget grid reads `align-self`.
+both take it. No grid layout places anything by `justify-content`, `align-content`
+or `align-items` yet; a widget grid reads `align-self`, and an HTML one
+stretches its `auto` tracks where the container's content alignment is
+`normal` or `stretch`.
 
 A line (CSS Grid 8.3) is `auto`; an integer other than zero, negative
 counting from the end of the explicit grid; a name, or a name with an
@@ -857,7 +859,11 @@ first table:
 | `minmax(min, max)` | `min` is the column's minimum: `auto`, its items' automatic minimum; a length (`0` too), its base size, which its items do not raise; `min-content` or `max-content`, its items' contributions. A length `max` is one the column grows to from its minimum, taking free space up to `max` before `fr` columns do; any other `max` sizes the column. `min` may not be `fr` |
 | `repeat(N, track list)` | The sizes and line names N times: `repeat(3, auto) 1fr` is `auto auto auto 1fr` |
 
-**Read, not laid out yet:**
+The table is what widgets lay out. The HTML view sizes columns and rows
+by CSS Grid 12, every size here in both (`docs/html_view_spec.md`), but
+for auto-repeat and `grid-auto-*`, below.
+
+**Read, not laid out yet, by widgets:**
 
 - A percentage, a viewport length, `dp`, a `calc()` that is not a plain
   length, `fit-content(length)`, `0fr`, `repeat(auto-fill, ...)` and
@@ -2328,7 +2334,7 @@ so a feature the HTML view has and widgets do not never passes silently.
 - **Selectors are one compound** — a widget's tag, classes, id, `[property]` conditions and pseudo-classes. Descendant and child combinators (`.parent .child`, `.parent > .child`) are outside the grammar
 - **`@media`** is outside the grammar of widget stylesheets; the HTML view resolves it (`docs/html_view_spec.md`)
 - **One `box-shadow` per rule** — of a comma-separated list, the first shadow is drawn
-- **Grid sizes and flow read and not laid out** — see [Track lists](#track-lists)
+- **Grid sizes and flow read and not laid out** by widgets, auto-repeat and `grid-auto-*` by the HTML view either — see [Track lists](#track-lists)
 - **No implicit columns** — a column line past the explicit grid, a name with too few lines among them, is held to the last column; a line before the first is read as the first
 - **16 tracks** — a template past `Max_Grid_Tracks` keeps its count and drops its sizes
 - **Line names are bounded** — `Adi.Grid_Lines`' limits (`docs/limits.md`): a track list past them is invalid and dropped, and so is an area name or a placement name longer than `Max_Name_Length`. Lines naming a name share a store (`Max_Grid_Line_Values`), as do items' sets of four (`Max_Grid_Line_Sets`): past them a new placement is dropped, or an item's lines read as unnamed

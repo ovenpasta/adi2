@@ -485,10 +485,82 @@ package Adi.Layout_Util is
    --  this.
    Max_Grid_Span : constant := 65_536;
 
-   --  The columns and rows as this solver takes them, until the CSS
-   --  track sizer (CSS Grid 12) replaces it. Track_Auto is auto and
-   --  max-content; the Track_Fit kinds are minmax(..., length), a track
-   --  that grows from its minimum into free space up to the length.
+   --  Track sizing on one axis (CSS Grid 12), lengths in pixels.
+
+   --  A track's min and max track sizing functions. A percentage of no
+   --  definite size is By_Auto (7.2.1).
+   type Sizing_Min (Kind : Track_Min_Kind := By_Auto) is record
+      case Kind is
+         when By_Length                 => Length : Pixel_Type := 0.0;
+         when By_Auto .. By_Max_Content => null;
+      end case;
+   end record;
+
+   type Sizing_Max (Kind : Track_Size_Kind := By_Auto) is record
+      case Kind is
+         when By_Length                 => Length : Pixel_Type := 0.0;
+         when By_Auto .. By_Max_Content => null;
+         when By_Flex                   => Factor : Flex_Factor := 1.0;
+      end case;
+   end record;
+
+   --  Fit is fit-content()'s limit, on a By_Auto minimum and a
+   --  By_Max_Content maximum; Pixel_Type'Last for none.
+   type Sizing_Track is record
+      Min : Sizing_Min := (Kind => By_Auto);
+      Max : Sizing_Max := (Kind => By_Auto);
+      Fit : Pixel_Type := Pixel_Type'Last;
+   end record;
+   type Sizing_Track_Array is array (Positive range <>) of Sizing_Track;
+
+   --  An item on tracks First to First + Span - 1 and its outer sizes
+   --  there: the least it may be, its automatic minimum size where that
+   --  is its content's (6.6), else Least, and its min-content and
+   --  max-content contributions.
+   type Track_Item is record
+      First       : Positive   := 1;
+      Span        : Positive   := 1;
+      Least       : Pixel_Type := 0.0;
+      Automatic   : Pixel_Type := 0.0;
+      Min_Content : Pixel_Type := 0.0;
+      Max_Content : Pixel_Type := 0.0;
+   end record;
+   type Track_Item_Array is array (Positive range <>) of Track_Item;
+
+   --  The space the tracks and their gaps have. Without a definite one
+   --  the container is as wide or tall as they come to, Least and Most
+   --  its own min- and max- sizes. Only fr tracks stop at Most.
+   type Space_Kind is (Definite, Min_Content_Constraint, Max_Content_Constraint);
+   type Track_Space (Kind : Space_Kind := Max_Content_Constraint) is record
+      case Kind is
+         when Definite => Size : Pixel_Type := 0.0;
+         when Min_Content_Constraint | Max_Content_Constraint =>
+            Least : Pixel_Type := 0.0;
+            Most  : Pixel_Type := Pixel_Type'Last;
+      end case;
+   end record;
+
+   --  Each track's size. Stretch: tracks of a By_Auto maximum take the
+   --  space left (12.8). Costs the tracks and what the items span, and a
+   --  sort of the items and of an item's tracks.
+   procedure Size_Tracks
+     (Tracks  : Sizing_Track_Array;
+      Items   : Track_Item_Array;
+      Gap     : Pixel_Type;
+      Space   : Track_Space;
+      Stretch : Boolean;
+      Sizes   : out Pixel_Array)
+   with Pre => Sizes'First = Tracks'First and then Sizes'Last = Tracks'Last
+     and then (for all I of Items =>
+                 I.First >= Tracks'First and then I.Span <= Tracks'Last - I.First + 1);
+
+   --  Sizes and the gaps between them.
+   function Tracks_Extent (Sizes : Pixel_Array; Gap : Pixel_Type) return Pixel_Type;
+
+   --  The columns and rows as the widgets' solver takes them, until they
+   --  move to Size_Tracks. Track_Auto is auto and max-content; the
+   --  Track_Fit kinds are minmax(..., length), a track that grows from
+   --  its minimum into free space up to the length.
    type Solver_Track_Kind is
      (Track_Auto, Track_Fr, Track_Px, Track_Pix, Track_Min_Content, Track_Em, Track_Rem,
       Track_Fit_Px, Track_Fit_Pix, Track_Fit_Em, Track_Fit_Rem);
@@ -539,10 +611,6 @@ package Adi.Layout_Util is
       --  change row heights.
       Use_Preferred_Floor_X : Boolean := False;
       Use_Preferred_Floor_Y : Boolean := False;
-      --  Sized under a max-content constraint: a flexible track, or one
-      --  growing up to a length, holds its items' Min_Width whatever its
-      --  minimum, as the free space is indefinite (CSS Grid 12.7.1).
-      Flex_Holds_Items      : Boolean := False;
       Column_Tracks       : Solver_Track_List;
       --  The container's grid-template-areas, which items name.
       Areas               : Adi.Grid_Areas.Area_Map := Adi.Grid_Areas.No_Areas;
@@ -565,9 +633,6 @@ package Adi.Layout_Util is
       Min_Height       : Pixel_Type := 0.0;
       Pref_Width       : Pixel_Type := 0.0;
       Pref_Height      : Pixel_Type := 0.0;
-      --  Its min-content contribution across, what a min-content track
-      --  holds (CSS Grid 12.5); negative for Min_Width, its minimum.
-      Min_Content_Width : Pixel_Type := -1.0;
 
       -- Output (computed by layout)
       Computed_X       : Pixel_Type := 0.0;
@@ -599,6 +664,11 @@ package Adi.Layout_Util is
    function Make_Grid_Context
      (Style     : Resolved_Style;
       Container : Rectangle) return Grid_Layout_Context;
+
+   --  The same for a container whose tracks Size_Tracks sizes: the
+   --  template as written, whatever its tracks, and no Column_Tracks. One
+   --  with an auto-repeat counts as none.
+   function Make_Explicit_Grid (Style : Resolved_Style) return Grid_Layout_Context;
 
    --  An active grid item placed by its own style's numeric fields.
    function Make_Grid_Child_Info

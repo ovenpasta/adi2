@@ -90,8 +90,8 @@
 89: TEXT_ITEM TEXT_PART z=1 [14.00,541.00 33.00x22.00] override wrap=FALSE off=0.00,0.00 text=" grid"
 90: TEXT_ITEM TEXT_PART z=1 [47.00,541.00 37.00x22.00] override wrap=FALSE off=0.00,0.00 text=" item"
 91: TEXT_ITEM TEXT_PART z=1 [84.00,541.00 41.00x22.00] override wrap=FALSE off=0.00,0.00 text=" table"
-92: PANEL_ITEM ANY_PART z=0 [131.00,536.00 509.00x32.00] override
-93: TEXT_ITEM TEXT_PART z=1 [131.00,537.00 33.00x22.00] override wrap=FALSE off=0.00,0.00 text="next"
+92: PANEL_ITEM ANY_PART z=0 [60.00,536.00 580.00x32.00] override
+93: TEXT_ITEM TEXT_PART z=1 [60.00,537.00 33.00x22.00] override wrap=FALSE off=0.00,0.00 text="next"
 94: PANEL_ITEM ANY_PART z=0 [0.00,568.00 222.00x26.00] override
 95: TEXT_ITEM TEXT_PART z=1 [1.00,570.00 220.00x22.00] override wrap=FALSE off=0.00,0.00 text="unbreakablewordinatablebox"
 96: PANEL_ITEM ANY_PART z=0 [141.00,296.00 159.00x32.00] override clip=[0.00,296.00 300.00x104.00]
@@ -198,8 +198,8 @@ doc: 640.00x594.00 scroll_h=2000.00
 89: TEXT_ITEM TEXT_PART z=1 [14.00,589.00 33.00x22.00] override wrap=FALSE off=0.00,0.00 text=" grid"
 90: TEXT_ITEM TEXT_PART z=1 [47.00,589.00 37.00x22.00] override wrap=FALSE off=0.00,0.00 text=" item"
 91: TEXT_ITEM TEXT_PART z=1 [84.00,589.00 41.00x22.00] override wrap=FALSE off=0.00,0.00 text=" table"
-92: PANEL_ITEM ANY_PART z=0 [131.00,584.00 189.00x32.00] override
-93: TEXT_ITEM TEXT_PART z=1 [131.00,585.00 33.00x22.00] override wrap=FALSE off=0.00,0.00 text="next"
+92: PANEL_ITEM ANY_PART z=0 [60.00,584.00 260.00x32.00] override
+93: TEXT_ITEM TEXT_PART z=1 [60.00,585.00 33.00x22.00] override wrap=FALSE off=0.00,0.00 text="next"
 94: PANEL_ITEM ANY_PART z=0 [0.00,616.00 222.00x26.00] override
 95: TEXT_ITEM TEXT_PART z=1 [1.00,618.00 220.00x22.00] override wrap=FALSE off=0.00,0.00 text="unbreakablewordinatablebox"
 96: PANEL_ITEM ANY_PART z=0 [141.00,344.00 159.00x32.00] override clip=[0.00,344.00 300.00x104.00]
@@ -306,8 +306,8 @@ doc: 320.00x642.00 scroll_h=2000.00
 89: TEXT_ITEM TEXT_PART z=1 [29.00,1082.00 66.00x44.00] override wrap=FALSE off=0.00,0.00 text=" grid"
 90: TEXT_ITEM TEXT_PART z=1 [95.00,1082.00 75.00x44.00] override wrap=FALSE off=0.00,0.00 text=" item"
 91: TEXT_ITEM TEXT_PART z=1 [170.00,1082.00 83.00x44.00] override wrap=FALSE off=0.00,0.00 text=" table"
-92: PANEL_ITEM ANY_PART z=0 [265.00,1072.00 1015.00x64.00] override
-93: TEXT_ITEM TEXT_PART z=1 [265.00,1074.00 65.00x44.00] override wrap=FALSE off=0.00,0.00 text="next"
+92: PANEL_ITEM ANY_PART z=0 [120.00,1072.00 1160.00x64.00] override
+93: TEXT_ITEM TEXT_PART z=1 [120.00,1074.00 65.00x44.00] override wrap=FALSE off=0.00,0.00 text="next"
 94: PANEL_ITEM ANY_PART z=0 [0.00,1136.00 444.00x52.00] override
 95: TEXT_ITEM TEXT_PART z=1 [2.00,1140.00 440.00x44.00] override wrap=FALSE off=0.00,0.00 text="unbreakablewordinatablebox"
 96: PANEL_ITEM ANY_PART z=0 [279.00,592.00 321.00x64.00] override clip=[0.00,592.00 600.00x208.00]

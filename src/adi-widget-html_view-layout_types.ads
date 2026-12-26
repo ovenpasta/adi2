@@ -13,6 +13,7 @@ with Ada.Strings.Unbounded.Hash;
 with Ada.Unchecked_Deallocation;
 with Adi.Bidi_Data;
 with Adi.Capped;
+with Adi.Grid_Placement;
 with Adi.Heap_Arrays;
 with Adi.HTML_Floats;
 with Adi.Layout_Util;       use Adi.Layout_Util;
@@ -38,6 +39,11 @@ private package Adi.Widget.Html_View.Layout_Types is
      (Flex_Line_Range, Flex_Line_Array, (others => <>));
    package Heap_Grid_Infos is new Adi.Heap_Arrays
      (Grid_Child_Info, Grid_Child_Info_Array, (others => <>));
+   package Heap_Track_Items is new Adi.Heap_Arrays
+     (Track_Item, Track_Item_Array, (others => <>));
+   package Heap_Tracks is new Adi.Heap_Arrays
+     (Sizing_Track, Sizing_Track_Array, (others => <>));
+   package Heap_Cells is new Adi.Heap_Arrays (Natural, Grid_Placement.Natural_Array, 1);
 
    --  A table's rows, as layout reads them. Here rather than in the
    --  layout, whose frame would hold the instance's dispatch table.
@@ -839,19 +845,26 @@ private package Adi.Widget.Html_View.Layout_Types is
 
    --  What a grid container keeps while its items are measured and
    --  laid out: on the heap.
-   type Grid_State (Count : Positive) is limited record
-      Left, Avail, Pct_Base, Of_H, Top : Pixel_Type := 0.0;
+   type Grid_State (Count : Natural) is limited record
+      Left, Avail, Top : Pixel_Type := 0.0;
+      --  The grid's own height, negative while its rows decide it.
+      Height           : Pixel_Type := -1.0;
+      --  Its columns and rows and the lines they are placed by.
       Ctx         : Grid_Layout_Context;
-      Cols        : Heap_Pixels.Array_Access;
       Kids_H      : Heap_Grid_Infos.Holder (1, Count);
+      Col_H, Col_Span_H, Row_H, Row_Span_H : Heap_Cells.Holder (1, Count);
+      --  Cells its items cover on each axis: what sizing one costs.
+      Col_Cover, Row_Cover : Natural := 0;
+      Col_Gap, Row_Gap   : Pixel_Type := 0.0;
+      Cols, Rows  : Heap_Pixels.Array_Access;
+      --  The items as the axis being sized takes them.
+      Needs_H     : Heap_Track_Items.Holder (1, Count);
+      --  Border boxes; their heights before their cells have one.
       Box_W_H     : Heap_Pixels.Holder (1, Count);
-      --  A replaced item's border-box height, from its width; the
-      --  others' are their cells'.
       Box_H_H     : Heap_Pixels.Holder (1, Count);
       Boxes_H     : Heap_Rectangles.Holder (1, Count);
       --  Each item's cell.
       Cells_H     : Heap_Rectangles.Holder (1, Count);
-      Bottom_Edge : Pixel_Type := 0.0;
    end record;
 
    type Grid_State_Access is access Grid_State;
@@ -1027,6 +1040,7 @@ private package Adi.Widget.Html_View.Layout_Types is
       Prev_Def_H        : Pixel_Type := 0.0;
       Prev_Def_Fill     : Boolean := False;
       Prev_Min_H        : Pixel_Type := 0.0;
+      Prev_Max_H        : Pixel_Type := Pixel_Type'Last;
       Box_Closed        : Boolean := False;
       --  Quirks mode: the bottom of the border box html or body fills
       --  to, before body's collapsed bottom margin; negative when it
@@ -1121,6 +1135,8 @@ private package Adi.Widget.Html_View.Layout_Types is
       --  The content height the innermost block's min-height asks for, 0
       --  for none: what a flex container lays its lines out in, at least.
       Block_Min_H           : Pixel_Type := 0.0;
+      --  The most its max-height lets it be; Pixel_Type'Last for none.
+      Block_Max_H           : Pixel_Type := Pixel_Type'Last;
       Absolutes             : Absolute_Vectors.Vector;
       --  The img sources the asset callback answered with no image in
       --  this layout, and whether it said they failed: asked once a

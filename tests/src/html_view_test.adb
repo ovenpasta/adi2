@@ -2568,6 +2568,37 @@ procedure Html_View_Test is
          & "height:20px;background:rgb(10,20,1);""></div></div>");
       Expect ("flex items: align-self: normal stretches", 1, 0.0, 0.0, 400.0, 20.0);
 
+      --  A template after its fallback is the one laid out: where the
+      --  second of four items goes in 800 pixels.
+      declare
+         type Pair is record
+            Css  : access constant String;
+            X, W : Adi.Core.Pixel_Type;
+         end record;
+         Pairs : constant array (Positive range <>) of Pair :=
+           [
+            (new String'("grid-template-columns: repeat(3, 1fr);"
+                         & "grid-template-columns: repeat(3, minmax(min(100%, 100px), 1fr))"), 266.667, 266.667),
+            (new String'("grid-template-columns: 200px 1fr} @media (min-width: 1px) {"
+                         & " .g {grid-template-columns: 25% 75%}"), 200.0, 600.0),
+            (new String'("grid-template-columns: 240px 1fr;"
+                         & "grid-template-columns: 240px calc(100% - 240px)"), 240.0, 560.0),
+            (new String'("grid-template-columns: auto 1fr;"
+                         & "grid-template-columns: fit-content(200px) 1fr"), 18.0, 782.0),
+            (new String'("grid-template-columns: 1fr 1fr; grid: auto-flow / 50% 50%"), 400.0, 400.0),
+            (new String'("grid-template-areas: 'a b'; grid-template-columns: 200px 1fr;"
+                         & "grid-template-columns: 30% 70%"), 240.0, 560.0)];
+      begin
+         for P of Pairs loop
+            Load
+              ("<!DOCTYPE html><style>body{margin:0} i{display:block;height:20px}"
+               & "b{display:block;width:18px} .g{display:grid;width:800px;" & P.Css.all & "}</style>"
+               & "<div class=g><i style='background:rgb(10,20,1)'><b></b></i>"
+               & "<i style='background:rgb(10,20,2)'></i><i></i><i></i></div>");
+            Expect ("grid: " & P.Css.all, 2, P.X, 0.0, P.W, 20.0);
+         end loop;
+      end;
+
       Load
         ("<!DOCTYPE html><style>body{margin:0;font-size:16px;line-height:1.0}td,th{pad"
          & "ding:0}</style><div style=""position:relative;width:400px;height:300px;displa"
@@ -5135,6 +5166,42 @@ procedure Html_View_Test is
               "grid-column-start places an item:" & Box_Of ("middlecell").X'Image);
       Assert (Box_Of ("widecell").X + Box_Of ("widecell").Width > 590.0,
               "a span to -1 reaches the last column");
+
+      --  An item that scrolls does not hold its track by its content,
+      --  with a definite space or without: a code block beside a sidebar,
+      --  a closed accordion, a dialog's body, a row of half the height.
+      --  Clipped cards keep their heights in a list that scrolls.
+      Adi.Widget.Html_View.Set_HTML
+        (W, "<style>body { margin: 0; } .s { overflow: auto; }</style>"
+            & "<div style='display: flex'><div style='width: 150px'>side</div>"
+            & "<div style='flex: 1; display: grid'><div class='s'><div style='width: 900px'>pre</div>"
+            & "</div><div style='text-align: right'>besidecode</div></div></div>");
+      Adi.Widget.Build_Items (+W);
+      Assert (abs (Box_Of ("besidecode").X + Box_Of ("besidecode").Width - 600.0) < 1.0,
+              "a code block leaves its grid the room a flex row has:" & Box_Of ("besidecode").X'Image);
+      Adi.Widget.Html_View.Set_HTML
+        (W, "<style>body { margin: 0; font-size: 16px; line-height: 1.0; } .h { height: 20px; }"
+            & " .s { overflow: auto; } .t { height: 200px; } .g { display: grid; }"
+            & " .c { overflow: hidden; } .c > div { height: 50px; }</style>"
+            & "<div class='g' style='grid-template-rows: 0fr'><div style='overflow: hidden'>"
+            & "<div class='t'>closed</div></div></div>"
+            & "<div class='g' style='max-height: 100px; grid-template-rows: auto 1fr auto'>"
+            & "<div class='h'>dialoghead</div><div class='s'><div class='t'>body</div></div>"
+            & "<div class='h'>dialogfoot</div></div>"
+            & "<div class='g' style='height: 100px; grid-template-rows: 1fr 1fr'>"
+            & "<div class='s'><div class='t'>half</div></div><div>otherhalf</div></div>"
+            & "<div class='g s' style='max-height: 100px; gap: 10px'>"
+            & "<div class='c'><div></div></div><div class='c'><div>nextcard</div></div>"
+            & "<div class='c'><div></div></div></div>");
+      Adi.Widget.Build_Items (+W);
+      Assert (abs Box_Of ("dialoghead").Y < 0.5,
+              "a closed accordion has no height:" & Box_Of ("dialoghead").Y'Image);
+      Assert (abs (Box_Of ("dialogfoot").Y - 80.0) < 0.5,
+              "a dialog's body leaves its foot in sight:" & Box_Of ("dialogfoot").Y'Image);
+      Assert (abs (Box_Of ("otherhalf").Y - 150.0) < 0.5,
+              "a scrolling item's row is its share:" & Box_Of ("otherhalf").Y'Image);
+      Assert (abs (Box_Of ("nextcard").Y - 260.0) < 0.5,
+              "a capped list scrolls its cards:" & Box_Of ("nextcard").Y'Image);
 
       --  Named lines (CSS Grid 7.2.2, 8.3): MDN's content column between
       --  two gutters, and the Guardian's centre column between two

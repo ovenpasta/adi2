@@ -9,6 +9,7 @@ package body Adi.Widget.Html_View.Layout_Types is
    begin
       if G /= null then
          Free (G.Cols);
+         Free (G.Rows);
          Free (G);
       end if;
    end Release;

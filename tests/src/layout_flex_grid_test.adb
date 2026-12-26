@@ -1088,27 +1088,6 @@ procedure Layout_Flex_Grid_Test is
          Assert_Close (Cols (1), 60.0, "min-content under a preferred floor");
       end;
 
-      --  A min-content track holds its items' min-content contributions,
-      --  not their automatic minimum: one of a definite width more than
-      --  its content's minimum, or of min-width: 0, holds that width.
-      declare
-         Ctx : Grid_Layout_Context :=
-           (Container => (0.0, 0.0, 1000.0, 0.0), Columns => 2, others => <>);
-         Kids : Grid_Child_Info_Array :=
-           [1 => (Grid_Column => 1, Grid_Row => 1, Pref_Width => 300.0,
-                  Min_Width => 0.0, Min_Content_Width => 300.0, others => <>),
-            2 => (Grid_Column => 2, Grid_Row => 1, others => <>)];
-         Cols : Adi.Layout_Util.Pixel_Array (1 .. 2);
-      begin
-         Ctx.Column_Tracks :=
-           (Count  => 2,
-            Tracks => [1 => (Track_Min_Content, 0.0, others => <>),
-                       2 => (Track_Fr, 1.0, others => <>), others => <>]);
-         Compute_Grid_Layout (Ctx, Kids, Cols);
-         Assert_Close (Cols (1), 300.0, "a min-content track holds its item's contribution");
-         Assert_Close (Cols (2), 700.0, "and the fr track the rest");
-      end;
-
       --  minmax()'s minimum: a length is the track's base size, and the
       --  items' automatic minimum floors only a track whose minimum is
       --  auto (CSS Grid 6.6).
@@ -1116,15 +1095,13 @@ procedure Layout_Flex_Grid_Test is
          procedure Check
            (Low  : Solver_Track;
             Want : Pixel_Type;
-            What : String;
-            Holds : Boolean := False)
+            What : String)
          is
             Ctx : Grid_Layout_Context :=
-              (Container => (0.0, 0.0, 600.0, 0.0), Columns => 2,
-               Flex_Holds_Items => Holds, others => <>);
+              (Container => (0.0, 0.0, 600.0, 0.0), Columns => 2, others => <>);
             Kids : Grid_Child_Info_Array :=
               [1 => (Grid_Column => 1, Grid_Row => 1, Min_Width => 500.0,
-                     Min_Content_Width => 520.0, Pref_Width => 800.0, others => <>),
+                     Pref_Width => 800.0, others => <>),
                2 => (Grid_Column => 2, Grid_Row => 1, Min_Width => 10.0,
                      Pref_Width => 10.0, others => <>)];
             Cols : Adi.Layout_Util.Pixel_Array (1 .. 2);
@@ -1140,17 +1117,14 @@ procedure Layout_Flex_Grid_Test is
                 "1fr is held at its item's automatic minimum");
          Check ((Track_Fr, 1.0, Min_Px, 400.0), 400.0,
                 "a length minimum floors a flexible track");
-         Check ((Track_Fr, 1.0, Min_Min_Content, 0.0), 520.0,
-                "minmax(min-content, 1fr) holds the item's min-content contribution");
+         Check ((Track_Fr, 1.0, Min_Min_Content, 0.0), 500.0,
+                "minmax(min-content, 1fr) is held at its item's minimum");
          Check ((Track_Fr, 1.0, Min_Max_Content, 0.0), 800.0,
                 "minmax(max-content, 1fr) holds its max-content contribution");
          Check ((Track_Fit_Px, 250.0, Min_Px, 0.0), 250.0,
                 "minmax(0, 250px) grows up to its length, its item aside");
          Check ((Track_Fit_Px, 250.0, others => <>), 500.0,
                 "minmax(auto, 250px) is held at its item's minimum");
-         Check ((Track_Fr, 1.0, Min_Px, 0.0), 500.0,
-                "under a max-content constraint a flexible track holds its item",
-                Holds => True);
          Check ((Track_Fit_Px, 100.0, Min_Px, 300.0), 300.0,
                 "minmax(300px, 100px): a maximum below the minimum is the minimum");
       end;
@@ -1162,7 +1136,7 @@ procedure Layout_Flex_Grid_Test is
            (Container => (0.0, 0.0, 150.0, 0.0), Columns => 2, others => <>);
          Kids : Grid_Child_Info_Array :=
            [1 => (Grid_Column => 1, Grid_Row => 1, Grid_Column_Span => 2,
-                  Min_Width => 500.0, Min_Content_Width => 500.0, Pref_Width => 500.0,
+                  Min_Width => 500.0, Pref_Width => 500.0,
                   others => <>)];
          Cols : Adi.Layout_Util.Pixel_Array (1 .. 2);
       begin
@@ -1221,6 +1195,139 @@ procedure Layout_Flex_Grid_Test is
          Assert_Close (Cols (2), 350.0, "the fr track takes the rest");
       end;
    end Test_Grid_Areas;
+
+   --  Size_Tracks, each case worked out by hand from CSS Grid 12.
+   procedure Test_Size_Tracks is
+      subtype Pixels is Adi.Layout_Util.Pixel_Array;
+
+      Auto_T : constant Sizing_Track := (others => <>);
+      Min_T  : constant Sizing_Track :=
+        ((Kind => By_Min_Content), (Kind => By_Min_Content), others => <>);
+      Max_T  : constant Sizing_Track :=
+        ((Kind => By_Max_Content), (Kind => By_Max_Content), others => <>);
+      function Px_T (W : Pixel_Type) return Sizing_Track is
+        ((By_Length, W), (By_Length, W), others => <>);
+      function Fr (F : Flex_Factor) return Sizing_Track is
+        ((Kind => By_Auto), (By_Flex, F), others => <>);
+      function Fr_From (W : Pixel_Type; F : Flex_Factor) return Sizing_Track is
+        ((By_Length, W), (By_Flex, F), others => <>);
+      function Up_To (W : Pixel_Type) return Sizing_Track is
+        ((Kind => By_Auto), (By_Length, W), others => <>);
+      function Fit (W : Pixel_Type) return Sizing_Track is
+        ((Kind => By_Auto), (Kind => By_Max_Content), W);
+
+      --  An item as wide as its content, Low to High.
+      function It (First : Positive; Low, High : Pixel_Type; Span : Positive := 1)
+        return Track_Item is ((First, Span, 0.0, Low, Low, High));
+      --  One of a definite width.
+      function Set (First : Positive; W : Pixel_Type; Span : Positive := 1)
+        return Track_Item is ((First, Span, W, W, W, W));
+      --  A scroll container.
+      function Scroll (First : Positive; W : Pixel_Type) return Track_Item is
+        ((First, 1, 0.0, 0.0, W, W));
+
+      In_300 : constant Track_Space := (Definite, 300.0);
+      At_Max : constant Track_Space := (Kind => Max_Content_Constraint, others => <>);
+      At_Min : constant Track_Space := (Kind => Min_Content_Constraint, others => <>);
+
+      procedure Check
+        (What    : String;
+         Tracks  : Sizing_Track_Array;
+         Items   : Track_Item_Array;
+         Want    : Pixels;
+         Space   : Track_Space := In_300;
+         Gap     : Pixel_Type := 0.0;
+         Stretch : Boolean := True)
+      is
+         Got : Pixels (Tracks'Range);
+      begin
+         Size_Tracks (Tracks, Items, Gap, Space, Stretch, Got);
+         Assert_True
+           ((for all T in Got'Range => abs (Got (T) - Want (T)) < 0.01),
+            "track sizing: " & What & Got'Image);
+      end Check;
+
+      One_Each : constant Track_Item_Array := [It (1, 10.0, 10.0), It (2, 10.0, 10.0)];
+   begin
+      Check ("auto tracks stretch", [Auto_T, Auto_T],
+             [It (1, 50.0, 50.0), It (2, 70.0, 70.0)], [140.0, 160.0]);
+      Check ("not under another alignment", [Auto_T, Auto_T],
+             [It (1, 50.0, 50.0), It (2, 70.0, 70.0)], [50.0, 70.0], Stretch => False);
+      Check ("auto tracks shrink below their max-content", [Auto_T, Auto_T],
+             [It (1, 100.0, 300.0), It (2, 100.0, 300.0)], [150.0, 150.0]);
+      Check ("growth stops at each limit", [Auto_T, Auto_T],
+             [It (1, 50.0, 60.0), It (2, 50.0, 300.0)], [60.0, 240.0]);
+      Check ("content keywords do not stretch", [Min_T, Max_T, Auto_T],
+             [It (1, 50.0, 90.0), It (2, 50.0, 90.0)], [50.0, 90.0, 160.0]);
+      Check ("fr shares past the fixed track and gap", [Px_T (80.0), Fr (1.0), Fr (3.0)],
+             One_Each, [80.0, 50.0, 150.0], Gap => 10.0);
+      Check ("factors under one leave space", [Fr (0.25), Fr (0.25)], One_Each, [75.0, 75.0]);
+      Check ("0fr is its content", [Fr (0.0), Fr (1.0)], [It (1, 40.0, 40.0)], [40.0, 260.0]);
+      Check ("an fr track no narrower than its item", [Fr (1.0), Fr (1.0)],
+             [It (1, 200.0, 200.0)], [200.0, 100.0]);
+      Check ("unless its minimum is a length", [Fr_From (0.0, 1.0), Fr (1.0)],
+             [It (1, 200.0, 200.0)], [150.0, 150.0]);
+      Check ("or the item scrolls", [Fr (1.0), Fr (1.0)], [Scroll (1, 200.0)], [150.0, 150.0]);
+      Check ("a length minimum freezes an fr track", [Fr_From (100.0, 1.0), Fr (3.0)],
+             One_Each, [100.0, 200.0]);
+      Check ("a fixed track stays fixed", [Px_T (50.0), Fr (1.0)],
+             [It (1, 120.0, 120.0)], [50.0, 250.0]);
+      Check ("an automatic minimum within a fixed maximum", [Up_To (100.0), Fr (1.0)],
+             [It (1, 150.0, 150.0)], [100.0, 200.0]);
+      Check ("a definite width past it", [Up_To (100.0), Fr (1.0)],
+             [Set (1, 150.0)], [150.0, 150.0]);
+      Check ("fit-content() at its limit", [Fit (100.0), Fr (1.0)],
+             [It (1, 50.0, 200.0)], [100.0, 200.0]);
+      Check ("at its content", [Fit (100.0), Fr (1.0)], [It (1, 50.0, 80.0)], [80.0, 220.0]);
+      Check ("at its minimum", [Fit (100.0), Fr (1.0)], [It (1, 150.0, 200.0)], [150.0, 150.0]);
+
+      Check ("a span grows its tracks alike", [Auto_T, Auto_T],
+             [It (1, 200.0, 200.0, Span => 2), It (1, 50.0, 50.0), It (2, 10.0, 10.0)],
+             [120.0, 80.0], Stretch => False);
+      Check ("the auto ones only", [Px_T (50.0), Auto_T],
+             [It (1, 200.0, 200.0, Span => 2)], [50.0, 150.0], Stretch => False);
+      Check ("up to a limit first", [Up_To (60.0), Auto_T],
+             [It (1, 200.0, 200.0, Span => 2), It (1, 10.0, 10.0), It (2, 10.0, 10.0)],
+             [60.0, 140.0], Stretch => False);
+      Check ("less the gap it covers", [Auto_T, Auto_T],
+             [It (1, 200.0, 200.0, Span => 2)], [90.0, 90.0], Gap => 20.0, Stretch => False);
+      Check ("shorter spans before longer", [Auto_T, Auto_T, Auto_T],
+             [It (1, 210.0, 210.0, Span => 3), It (1, 100.0, 100.0, Span => 2)],
+             [50.0, 50.0, 110.0], Stretch => False);
+      Check ("a span over fr tracks holds none by its content", [Fr (1.0), Fr (1.0)],
+             [It (1, 400.0, 400.0, Span => 2)], [150.0, 150.0]);
+      Check ("a definite one by the factors", [Fr (1.0), Fr (3.0)],
+             [Set (1, 400.0, Span => 2)], [100.0, 300.0]);
+      Check ("the rest alike where they add up to less than one", [Fr (0.2), Fr (0.6)],
+             [Set (1, 300.0, Span => 2)], [90.0, 210.0], (Definite, 100.0));
+      Check ("limits past growing, fit-content()'s too", [Auto_T, Px_T (30.0), Fit (185.0)],
+             [It (1, 30.0, 150.0, Span => 3), It (1, 50.0, 50.0), It (2, 10.0, 50.0, Span => 2)],
+             [75.0, 30.0, 45.0], Stretch => False);
+
+      Check ("max-content: an fr as wide as any track asks", [Fr (1.0), Fr (2.0)],
+             [It (1, 20.0, 50.0), It (2, 20.0, 70.0)], [50.0, 100.0], At_Max);
+      Check ("max-content: at the most of each", [Auto_T, Up_To (100.0)],
+             [It (1, 20.0, 50.0)], [50.0, 100.0], At_Max);
+      Check ("min-content: at the least of each", [Fr (1.0), Auto_T],
+             [It (1, 20.0, 50.0), It (2, 30.0, 70.0)], [20.0, 30.0], At_Min);
+      Check ("max-content: an item that scrolls holds no 0fr track", [Auto_T, Fr (0.0)],
+             [Scroll (1, 50.0), Scroll (2, 200.0)], [50.0, 0.0], At_Max);
+      Check ("min-content: nor any other", [Auto_T, Fr (1.0)],
+             [Scroll (1, 50.0), Scroll (2, 200.0)], [0.0, 0.0], At_Min);
+      Check ("fr tracks fill a minimum size", [Fr (1.0), Fr (3.0)], One_Each, [50.0, 150.0],
+             (Max_Content_Constraint, Least => 200.0, others => <>));
+      Check ("auto tracks too", [Auto_T, Auto_T],
+             [It (1, 10.0, 10.0), It (2, 30.0, 30.0)], [90.0, 110.0],
+             (Max_Content_Constraint, Least => 200.0, others => <>));
+      Check ("growth goes past a maximum size", [Up_To (100.0), Up_To (100.0)],
+             One_Each, [100.0, 100.0],
+             (Max_Content_Constraint, Most => 120.0, others => <>));
+
+      Check ("no space is not none given", [Fr (1.0), Fr (1.0)],
+             [It (1, 20.0, 50.0)], [20.0, 0.0], (Definite, 0.0));
+      Check ("fractions of any two sizes", [Fr (1.0E30), Fr (1.0E-30), Px_T (1.0E-37)],
+             [1 .. 0 => <>], [300.0, 0.0, 0.0]);
+   end Test_Size_Tracks;
 
    procedure Test_Relative_Subtree is
       --  A relative parent's descendants must move with the offset.
@@ -2197,6 +2304,7 @@ begin
    Test_Grid_Auto_And_Span;
    Test_Grid_Resize_And_Overflow_Policy;
    Test_Grid_Track_Sizing;
+   Test_Size_Tracks;
    Test_Grid_Fr_Content_Sized;
    Test_Grid_Fr_Ample_Space;
    Test_Flex_RTL;

@@ -1048,6 +1048,7 @@ package body Adi.Widget.Html_View.Layout_Items is
       Item_Style_For : Natural renames C.Item_Style_For;
       use type Ada.Containers.Count_Type;
       Pick : Baseline_Pick;
+      Outer_Def_H : constant Pixel_Type := C.Block_Def_H;
 
       --  The height the container gave It is definite for what It holds
       --  (CSS Flexbox 9.8, CSS Grid 6.2): one stretched across, or
@@ -1071,6 +1072,11 @@ package body Adi.Widget.Html_View.Layout_Items is
             Bottom : Pixel_Type;
             Extent : Pixel_Type;
          begin
+            --  A grid item's percentage heights are of its cell; inside a
+            --  trial it was measured without.
+            if Rows /= null and then C.Open_Trial = null then
+               C.Block_Def_H := Rows (I).Height;
+            end if;
             Know_Item (C, Src, Items (I).Style);
             if Src.Element > 0 and then Items (I).Style.Order /= 0 then
                C.Item_Orders.Include (Src.Element, Integer (Items (I).Style.Order));
@@ -1101,6 +1107,7 @@ package body Adi.Widget.Html_View.Layout_Items is
             Pick_Baselines (C, Pick, Items, I, Boxes (I), Rows);
          end;
       end loop;
+      C.Block_Def_H := Outer_Def_H;
       if Pick.First_I /= 0 and then Pick.Last_I /= 0 then
          Join_Baselines (C, Pick.First, Pick.Last);
       end if;

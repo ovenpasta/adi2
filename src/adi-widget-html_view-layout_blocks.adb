@@ -619,6 +619,9 @@ package body Adi.Widget.Html_View.Layout_Blocks is
             Min_Box_H := 0.0;
          end if;
          Block_Min_H := Pixel_Type'Max (0.0, Min_Box_H - Insets_H);
+         C.Block_Max_H :=
+           (if Max_Box_H = Pixel_Type'Last then Max_Box_H
+            else Pixel_Type'Max (Block_Min_H, Max_Box_H - Insets_H));
          Block_Def_H :=
            (if Decl_Box_H = Pixel_Type'Last then -1.0
             else Pixel_Type'Max
@@ -669,6 +672,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
          if As_Item and then Flow.Item_Def_H >= 0.0 then
             Block_Def_H := Pixel_Type'Max (0.0, Flow.Item_Def_H - Insets_H);
             Block_Min_H := 0.0;
+            C.Block_Max_H := Pixel_Type'Last;
          elsif As_Item then
             Block_Min_H := Pixel_Type'Max (Block_Min_H, Flow.Item_Min_H - Insets_H);
          end if;
@@ -1237,6 +1241,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       Block_Def_H := E.Prev_Def_H;
       C.Def_Is_Fill := E.Prev_Def_Fill;
       Block_Min_H := E.Prev_Min_H;
+      C.Block_Max_H := E.Prev_Max_H;
       Flow.Open_Boxes := E.Outer_Boxes;
       Clear_Line_Boxes (C);
 
@@ -1453,6 +1458,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
             E.Prev_Def_H := Block_Def_H;
             E.Prev_Def_Fill := C.Def_Is_Fill;
             E.Prev_Min_H := Block_Min_H;
+            E.Prev_Max_H := C.Block_Max_H;
             if E.Block_Flow then
                Note_Text_Break
                  (C, Node_Index, (if Tag = "p" then Paragraph_Break else Block_Break));

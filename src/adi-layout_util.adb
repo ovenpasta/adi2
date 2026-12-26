@@ -3,6 +3,7 @@
 
 pragma Ada_2022;
 
+with Ada.Containers.Generic_Array_Sort;
 with Adi.Bidi;
 with Adi.CSS_Calc;
 with Adi.Grid_Placement;
@@ -1687,6 +1688,550 @@ package body Adi.Layout_Util is
    end Flex_To_Rectangles;
 
    -------------------------------------------------
+   -- Track sizing (CSS Grid 12)
+   -------------------------------------------------
+
+   --  Sized in double precision: fractions and lengths of any two
+   --  magnitudes a sheet can write stay apart.
+   type Size_Array is array (Positive range <>) of Long_Float;
+   package Heap_Sizes is new Adi.Heap_Arrays (Long_Float, Size_Array, 0.0);
+
+   Unlimited : constant Long_Float := Long_Float'Last;
+
+   subtype Intrinsic_Kind is Track_Size_Kind range By_Auto .. By_Max_Content;
+
+   --  The tracks First to Last being sized, all arrays indexed by track.
+   type Track_Sizer (First : Positive; Last : Natural) is limited record
+      Tracks  : access constant Sizing_Track_Array;
+      Gap     : Long_Float := 0.0;
+      Base_H, Limit_H : Heap_Sizes.Holder (First, Last);
+      --  Its limit became finite in the last step (12.5, "infinitely
+      --  growable").
+      Growable_H : Heap_Flags.Holder (First, Last);
+      --  What the item under way adds to a track, and the most any item
+      --  of its group did, negative for a track none reached.
+      Added_H, Planned_H : Heap_Sizes.Holder (First, Last);
+      --  How far a track may still grow.
+      Room_H  : Heap_Sizes.Holder (First, Last);
+      --  Tracks a step picked, in the order it takes them.
+      Picked_H : Heap_Naturals.Holder (First, Last);
+      --  The flexible tracks up to each.
+      Flex_H  : Heap_Naturals.Holder (First, Last);
+   end record;
+
+   function Factor (T : Sizing_Track) return Long_Float is
+     (if T.Max.Kind = By_Flex then Long_Float (T.Max.Factor) else 0.0);
+
+   function Is_Flexible (T : Sizing_Track) return Boolean is (T.Max.Kind = By_Flex);
+
+   --  Gives Space to the tracks picked, From to To of Picked, in equal
+   --  shares, none past its room; Space is what is left.
+   procedure Fill (S : in out Track_Sizer; From, To : Natural; Space : in out Long_Float) is
+      Picked : Natural_Array renames S.Picked_H.Data.all;
+      Room   : Size_Array renames S.Room_H.Data.all;
+      Added  : Size_Array renames S.Added_H.Data.all;
+
+      function Less (A, B : Natural) return Boolean is (Room (A) < Room (B));
+      procedure Sort is new Ada.Containers.Generic_Array_Sort
+        (Positive, Natural, Natural_Array, Less);
+      Share : Long_Float;
+   begin
+      if To < From or else Space <= 0.0 then
+         return;
+      end if;
+      Share := Space / Long_Float (To - From + 1);
+      if (for some K in From .. To => Room (Picked (K)) < Share) then
+         Sort (Picked (From .. To));
+      end if;
+      for K in From .. To loop
+         Share := Space / Long_Float (To - K + 1);
+         declare
+            T    : constant Positive := Picked (K);
+            Give : constant Long_Float :=
+              Long_Float'Max (0.0, Long_Float'Min (Share, Room (T)));
+         begin
+            Added (T) := Added (T) + Give;
+            Room (T) := (if Room (T) = Unlimited then Unlimited else Room (T) - Give);
+            Space := Space - Give;
+         end;
+      end loop;
+   end Fill;
+
+   --  12.5's steps for spanning items, in order: what grows, and which
+   --  contribution it has to hold. Without a definite space they are the
+   --  same: an item counts its minimum contribution there, not its
+   --  limited content, as browsers have it.
+   type Growth_Step is
+     (Intrinsic_Minimums, Content_Minimums, Max_Content_Minimums,
+      Intrinsic_Maximums, Max_Content_Maximums);
+   subtype Base_Step is Growth_Step range Intrinsic_Minimums .. Max_Content_Minimums;
+
+   function Grows (T : Sizing_Track; Step : Growth_Step) return Boolean is
+     (case Step is
+         when Intrinsic_Minimums   => T.Min.Kind in Intrinsic_Kind,
+         when Content_Minimums     => T.Min.Kind in By_Min_Content | By_Max_Content,
+         when Max_Content_Minimums => T.Min.Kind = By_Max_Content,
+         when Intrinsic_Maximums   => T.Max.Kind in Intrinsic_Kind,
+         when Max_Content_Maximums => T.Max.Kind in By_Auto | By_Max_Content);
+
+   function Last_Of (I : Track_Item) return Positive is (I.First + (I.Span - 1));
+
+   function Gaps (S : Track_Sizer; I : Track_Item) return Long_Float is
+     (S.Gap * Long_Float (I.Span - 1));
+
+   function Crosses_Flex (S : Track_Sizer; I : Track_Item) return Boolean is
+     (S.Flex_H.Data (Last_Of (I))
+      > (if I.First = S.First then 0 else S.Flex_H.Data (I.First - 1)));
+
+   --  The minimum contribution of I (12.5): its content's size where its
+   --  automatic minimum is that, over an auto minimum and no flexible
+   --  track unless it is on that alone (6.6), within what tracks of
+   --  fixed maximums add up to.
+   function Minimum_Contribution (S : Track_Sizer; I : Track_Item) return Long_Float is
+      Tracks   : Sizing_Track_Array renames S.Tracks.all;
+      Has_Auto : Boolean := False;
+      Fixed    : Long_Float := Gaps (S, I);
+   begin
+      if I.Automatic <= I.Least or else (I.Span > 1 and then Crosses_Flex (S, I)) then
+         return Long_Float (I.Least);
+      end if;
+      for T in I.First .. Last_Of (I) loop
+         Has_Auto := Has_Auto or else Tracks (T).Min.Kind = By_Auto;
+         Fixed :=
+           (if Fixed = Unlimited or else Tracks (T).Max.Kind /= By_Length then Unlimited
+            else Fixed + Long_Float (Tracks (T).Max.Length));
+      end loop;
+      return
+        (if Has_Auto
+         then Long_Float'Max
+                (Long_Float (I.Least), Long_Float'Min (Fixed, Long_Float (I.Automatic)))
+         else Long_Float (I.Least));
+   end Minimum_Contribution;
+
+   function Contribution
+     (S : Track_Sizer; I : Track_Item; Step : Growth_Step) return Long_Float is
+     (case Step is
+         when Intrinsic_Minimums   => Minimum_Contribution (S, I),
+         when Content_Minimums | Intrinsic_Maximums => Long_Float (I.Min_Content),
+         when Max_Content_Minimums | Max_Content_Maximums => Long_Float (I.Max_Content));
+
+   --  Plans what I needs Step to add to its tracks (12.5.1), with Flex to
+   --  its flexible ones only, by their factors.
+   procedure Plan_Item
+     (S : in out Track_Sizer; I : Track_Item; Step : Growth_Step; Flex : Boolean)
+   is
+      Tracks   : Sizing_Track_Array renames S.Tracks.all;
+      Base     : Size_Array renames S.Base_H.Data.all;
+      Limit    : Size_Array renames S.Limit_H.Data.all;
+      Growable : Flag_Array renames S.Growable_H.Data.all;
+      Added    : Size_Array renames S.Added_H.Data.all;
+      Room     : Size_Array renames S.Room_H.Data.all;
+      Picked   : Natural_Array renames S.Picked_H.Data.all;
+      Planned  : Size_Array renames S.Planned_H.Data.all;
+      Count    : Natural := 0;
+      Beyond   : Natural := 0;
+      Factors  : Long_Float := 0.0;
+      Space    : Long_Float := Contribution (S, I, Step) - Gaps (S, I);
+
+      --  The size of T that Step grows.
+      function Size (T : Positive) return Long_Float is
+        (if Step in Base_Step or else Limit (T) = Unlimited then Base (T) else Limit (T));
+
+      --  What that and what is added leave of fit-content()'s limit.
+      function Left_To_Fit (T : Positive) return Long_Float is
+        (if Tracks (T).Fit = Pixel_Type'Last then Unlimited
+         else Long_Float'Max (0.0, Long_Float (Tracks (T).Fit) - Size (T) - Added (T)));
+
+      procedure Pick (T : Positive) is
+      begin
+         Count := Count + 1;
+         Picked (S.First + Count - 1) := T;
+      end Pick;
+   begin
+      for T in I.First .. Last_Of (I) loop
+         Space := Space - Size (T);
+         if Grows (Tracks (T), Step) and then (not Flex or else Is_Flexible (Tracks (T))) then
+            Pick (T);
+            Added (T) := 0.0;
+            Factors := Factors + Factor (Tracks (T));
+            Room (T) :=
+              (if Step in Base_Step
+               then Long_Float'Min
+                 ((if Limit (T) = Unlimited then Unlimited else Limit (T) - Base (T)),
+                  Left_To_Fit (T))
+               elsif Limit (T) = Unlimited or else Growable (T) then Left_To_Fit (T)
+               else 0.0);
+         end if;
+      end loop;
+      if Count = 0 then
+         return;
+      end if;
+
+      if Space > 0.0 and then Flex and then Factors > 0.0 then
+         --  Of factors adding up to less than one, only that share goes
+         --  by them.
+         for K in S.First .. S.First + Count - 1 loop
+            Added (Picked (K)) :=
+              Space * Long_Float'Min (1.0, Factors) * (Factor (Tracks (Picked (K))) / Factors)
+              + Space * Long_Float'Max (0.0, 1.0 - Factors) / Long_Float (Count);
+         end loop;
+      elsif Space > 0.0 then
+         Fill (S, S.First, S.First + Count - 1, Space);
+         if Space > 0.0 then
+            --  Beyond the limits: base sizes in tracks whose maximum the
+            --  content gives, those going first; else in all.
+            if Step in Base_Step then
+               for K in S.First .. S.First + Count - 1 loop
+                  declare
+                     T : constant Positive := Picked (K);
+                  begin
+                     if Tracks (T).Max.Kind in By_Auto | By_Max_Content
+                       or else (Tracks (T).Max.Kind = By_Min_Content
+                                and then Step in Intrinsic_Minimums | Content_Minimums)
+                     then
+                        Picked (K) := Picked (S.First + Beyond);
+                        Picked (S.First + Beyond) := T;
+                        Beyond := Beyond + 1;
+                        Room (T) := Left_To_Fit (T);
+                     end if;
+                  end;
+               end loop;
+               Fill (S, S.First, S.First + Beyond - 1, Space);
+            end if;
+            for K in S.First .. S.First + Count - 1 loop
+               Room (Picked (K)) :=
+                 (if Step in Base_Step then Unlimited else Left_To_Fit (Picked (K)));
+            end loop;
+            Fill (S, S.First, S.First + Count - 1, Space);
+         end if;
+      end if;
+      for K in S.First .. S.First + Count - 1 loop
+         Planned (Picked (K)) := Long_Float'Max (Planned (Picked (K)), Added (Picked (K)));
+      end loop;
+   end Plan_Item;
+
+   --  Adds what Step planned over I's tracks, once each.
+   procedure Apply_Plan (S : in out Track_Sizer; I : Track_Item; Step : Growth_Step) is
+      Base     : Size_Array renames S.Base_H.Data.all;
+      Limit    : Size_Array renames S.Limit_H.Data.all;
+      Growable : Flag_Array renames S.Growable_H.Data.all;
+      Planned  : Size_Array renames S.Planned_H.Data.all;
+   begin
+      for T in I.First .. Last_Of (I) loop
+         if Planned (T) >= 0.0 then
+            if Step in Base_Step then
+               Base (T) := Base (T) + Planned (T);
+            elsif Limit (T) = Unlimited then
+               Limit (T) := Base (T) + Planned (T);
+               Growable (T) := Step = Intrinsic_Maximums;
+            else
+               Limit (T) := Limit (T) + Planned (T);
+            end if;
+            Planned (T) := -1.0;
+         end if;
+         Limit (T) := Long_Float'Max (Limit (T), Base (T));
+      end loop;
+   end Apply_Plan;
+
+   --  Tracks grown to hold items of span 1 (12.5, step 2), none of them
+   --  flexible.
+   procedure Hold_Single (S : in out Track_Sizer; I : Track_Item) is
+      T     : constant Positive := I.First;
+      Track : Sizing_Track renames S.Tracks (T);
+      Base  : Long_Float renames S.Base_H.Data (T);
+      Limit : Long_Float renames S.Limit_H.Data (T);
+   begin
+      case Track.Min.Kind is
+         when By_Length      => null;
+         when By_Auto        =>
+            Base := Long_Float'Max (Base, Contribution (S, I, Intrinsic_Minimums));
+         when By_Min_Content => Base := Long_Float'Max (Base, Long_Float (I.Min_Content));
+         when By_Max_Content => Base := Long_Float'Max (Base, Long_Float (I.Max_Content));
+      end case;
+      if Track.Max.Kind in Intrinsic_Kind then
+         Limit := Long_Float'Max
+           ((if Limit = Unlimited then 0.0 else Limit),
+            (if Track.Max.Kind = By_Min_Content then Long_Float (I.Min_Content)
+             else Long_Float (Pixel_Type'Min (Track.Fit, I.Max_Content))));
+      end if;
+   end Hold_Single;
+
+   --  Items of one group, Order (From .. To), held step by step.
+   procedure Hold_Group
+     (S        : in out Track_Sizer;
+      Items    : Track_Item_Array;
+      Order    : Natural_Array;
+      From, To : Positive;
+      Flex     : Boolean) is
+   begin
+      for Step in Growth_Step loop
+         --  A flexible track's maximum is no content's.
+         exit when Flex and then Step not in Base_Step;
+         for K in From .. To loop
+            Plan_Item (S, Items (Order (K)), Step, Flex);
+         end loop;
+         for K in From .. To loop
+            Apply_Plan (S, Items (Order (K)), Step);
+         end loop;
+      end loop;
+      for K in From .. To loop
+         for T in Items (Order (K)).First .. Last_Of (Items (Order (K))) loop
+            S.Growable_H.Data (T) := False;
+         end loop;
+      end loop;
+   end Hold_Group;
+
+   --  Base sizes and growth limits from what the tracks hold (12.5).
+   procedure Resolve_Intrinsic (S : in out Track_Sizer; Items : Track_Item_Array) is
+      Order_H : Heap_Naturals.Holder (Items'First, Items'Last);
+      Order   : Natural_Array renames Order_H.Data.all;
+      Base    : Size_Array renames S.Base_H.Data.all;
+      Limit   : Size_Array renames S.Limit_H.Data.all;
+
+      --  Items crossing no flexible track by span, then the others.
+      function Rank (I : Positive) return Natural is
+        (if Crosses_Flex (S, Items (I)) then Natural'Last else Items (I).Span);
+      function Less (A, B : Natural) return Boolean is (Rank (A) < Rank (B));
+      procedure Sort is new Ada.Containers.Generic_Array_Sort
+        (Positive, Natural, Natural_Array, Less);
+      From, To : Positive := Items'First;
+   begin
+      for I in Items'Range loop
+         Order (I) := I;
+      end loop;
+      Sort (Order);
+      while From <= Items'Last and then Rank (Order (From)) = 1 loop
+         Hold_Single (S, Items (Order (From)));
+         From := From + 1;
+      end loop;
+      for T in S.First .. S.Last loop
+         Limit (T) := Long_Float'Max (Limit (T), Base (T));
+      end loop;
+      while From <= Items'Last loop
+         To := From;
+         while To < Items'Last and then Rank (Order (To + 1)) = Rank (Order (From)) loop
+            To := To + 1;
+         end loop;
+         Hold_Group (S, Items, Order, From, To, Flex => Rank (Order (From)) = Natural'Last);
+         From := To + 1;
+      end loop;
+      for T in S.First .. S.Last loop
+         if Limit (T) = Unlimited then
+            Limit (T) := Base (T);
+         end if;
+      end loop;
+   end Resolve_Intrinsic;
+
+   function Base_Sum (S : Track_Sizer) return Long_Float is
+      Sum : Long_Float := S.Gap * Long_Float (Integer'Max (0, S.Last - S.First));
+   begin
+      for B of S.Base_H.Data.all loop
+         Sum := Sum + B;
+      end loop;
+      return Sum;
+   end Base_Sum;
+
+   --  Equal shares of Free added to base sizes, each up to its room.
+   procedure Grow_Bases (S : in out Track_Sizer; Count : Natural; Free : Long_Float) is
+      Space : Long_Float := Free;
+   begin
+      for K in S.First .. S.First + Count - 1 loop
+         S.Added_H.Data (S.Picked_H.Data (K)) := 0.0;
+      end loop;
+      Fill (S, S.First, S.First + Count - 1, Space);
+      for K in S.First .. S.First + Count - 1 loop
+         declare
+            T : constant Positive := S.Picked_H.Data (K);
+         begin
+            S.Base_H.Data (T) := S.Base_H.Data (T) + S.Added_H.Data (T);
+         end;
+      end loop;
+   end Grow_Bases;
+
+   --  12.6: base sizes up to their limits as far as Room lets them.
+   procedure Maximise (S : in out Track_Sizer; Room : Long_Float) is
+      Free  : constant Long_Float := (if Room = Unlimited then Room else Room - Base_Sum (S));
+      Count : Natural := 0;
+   begin
+      if Free <= 0.0 then
+         return;
+      end if;
+      for T in S.First .. S.Last loop
+         if S.Limit_H.Data (T) > S.Base_H.Data (T) then
+            Count := Count + 1;
+            S.Picked_H.Data (S.First + Count - 1) := T;
+            S.Room_H.Data (T) := S.Limit_H.Data (T) - S.Base_H.Data (T);
+         end if;
+      end loop;
+      Grow_Bases (S, Count, Free);
+   end Maximise;
+
+   --  12.7.1: the size of an fr with which tracks From to To fill Space.
+   function Fr_Size (S : in out Track_Sizer; From, To : Positive; Space : Long_Float)
+     return Long_Float
+   is
+      Base   : Size_Array renames S.Base_H.Data.all;
+      Picked : Natural_Array renames S.Picked_H.Data.all;
+      Sums   : Size_Array renames S.Room_H.Data.all;
+      Count  : Natural := 0;
+      Left   : Long_Float := Space;
+
+      function F (T : Positive) return Long_Float is (Factor (S.Tracks (T)));
+      --  By the fr their base size is, compared without dividing.
+      function Less (A, B : Natural) return Boolean is (Base (A) * F (B) < Base (B) * F (A));
+      procedure Sort is new Ada.Containers.Generic_Array_Sort
+        (Positive, Natural, Natural_Array, Less);
+   begin
+      for T in From .. To loop
+         if F (T) > 0.0 then
+            Count := Count + 1;
+            Picked (S.First + Count - 1) := T;
+         else
+            Left := Left - Base (T);
+         end if;
+      end loop;
+      Sort (Picked (S.First .. S.First + Count - 1));
+      --  The factors of the tracks up to each, the smallest bases first.
+      for K in S.First .. S.First + Count - 1 loop
+         Sums (K) := F (Picked (K)) + (if K = S.First then 0.0 else Sums (K - 1));
+      end loop;
+      for K in reverse S.First .. S.First + Count - 1 loop
+         declare
+            Fr : constant Long_Float := Left / Long_Float'Max (1.0, Sums (K));
+         begin
+            if Fr * F (Picked (K)) >= Base (Picked (K)) then
+               return Fr;
+            end if;
+            --  Its base size is more: it is not flexible.
+            Left := Left - Base (Picked (K));
+         end;
+      end loop;
+      return 0.0;
+   end Fr_Size;
+
+   --  12.7: flexible tracks to one size of an fr.
+   procedure Expand_Flexible
+     (S : in out Track_Sizer; Items : Track_Item_Array; Space : Track_Space)
+   is
+      Base  : Size_Array renames S.Base_H.Data.all;
+      All_Gaps : constant Long_Float := S.Gap * Long_Float (S.Last - S.First);
+
+      function Filling (Size : Pixel_Type) return Long_Float is
+        (Fr_Size (S, S.First, S.Last, Long_Float (Size) - All_Gaps));
+
+      function Total (Fr : Long_Float) return Long_Float is
+         Sum : Long_Float := All_Gaps;
+      begin
+         for T in S.First .. S.Last loop
+            Sum := Sum + Long_Float'Max (Base (T), Fr * Factor (S.Tracks (T)));
+         end loop;
+         return Sum;
+      end Total;
+
+      Fr : Long_Float := 0.0;
+   begin
+      case Space.Kind is
+         when Min_Content_Constraint => return;
+         when Definite               => Fr := Filling (Space.Size);
+         when Max_Content_Constraint =>
+            for T in S.First .. S.Last loop
+               if Is_Flexible (S.Tracks (T)) then
+                  Fr := Long_Float'Max
+                    (Fr, Base (T) / Long_Float'Max (1.0, Factor (S.Tracks (T))));
+               end if;
+            end loop;
+            for I of Items loop
+               if Crosses_Flex (S, I) then
+                  Fr := Long_Float'Max
+                    (Fr,
+                     Fr_Size (S, I.First, Last_Of (I), Long_Float (I.Max_Content) - Gaps (S, I)));
+               end if;
+            end loop;
+            if Total (Fr) < Long_Float (Space.Least) then
+               Fr := Filling (Space.Least);
+            elsif Total (Fr) > Long_Float (Space.Most) then
+               Fr := Filling (Space.Most);
+            end if;
+      end case;
+      for T in S.First .. S.Last loop
+         Base (T) := Long_Float'Max (Base (T), Fr * Factor (S.Tracks (T)));
+      end loop;
+   end Expand_Flexible;
+
+   --  12.8: what is left of Room shared by the auto tracks.
+   procedure Stretch_Auto (S : in out Track_Sizer; Room : Long_Float) is
+      Count : Natural := 0;
+   begin
+      for T in S.First .. S.Last loop
+         if S.Tracks (T).Max.Kind = By_Auto then
+            Count := Count + 1;
+            S.Picked_H.Data (S.First + Count - 1) := T;
+            S.Room_H.Data (T) := Unlimited;
+         end if;
+      end loop;
+      Grow_Bases (S, Count, Room - Base_Sum (S));
+   end Stretch_Auto;
+
+   procedure Size_Tracks
+     (Tracks  : Sizing_Track_Array;
+      Items   : Track_Item_Array;
+      Gap     : Pixel_Type;
+      Space   : Track_Space;
+      Stretch : Boolean;
+      Sizes   : out Pixel_Array)
+   is
+      S    : Track_Sizer (Tracks'First, Tracks'Last);
+      Flex : Natural := 0;
+   begin
+      Sizes := [others => 0.0];
+      if Tracks'Length = 0 then
+         return;
+      end if;
+      S.Tracks := Tracks'Unrestricted_Access;
+      S.Gap := Long_Float (Gap);
+      --  12.4: initial sizes.
+      for T in Tracks'Range loop
+         if Tracks (T).Min.Kind = By_Length then
+            S.Base_H.Data (T) := Long_Float (Tracks (T).Min.Length);
+         end if;
+         S.Limit_H.Data (T) :=
+           (if Tracks (T).Max.Kind = By_Length
+            then Long_Float'Max (S.Base_H.Data (T), Long_Float (Tracks (T).Max.Length))
+            else Unlimited);
+         S.Planned_H.Data (T) := -1.0;
+         Flex := Flex + (if Is_Flexible (Tracks (T)) then 1 else 0);
+         S.Flex_H.Data (T) := Flex;
+      end loop;
+      Resolve_Intrinsic (S, Items);
+
+      case Space.Kind is
+         when Definite               => Maximise (S, Long_Float (Space.Size));
+         when Min_Content_Constraint => null;
+         when Max_Content_Constraint => Maximise (S, Unlimited);
+      end case;
+      if Flex > 0 then
+         Expand_Flexible (S, Items, Space);
+      end if;
+      if Stretch then
+         Stretch_Auto
+           (S, Long_Float ((if Space.Kind = Definite then Space.Size else Space.Least)));
+      end if;
+      for T in Tracks'Range loop
+         Sizes (T) :=
+           Pixel_Type (Long_Float'Min (S.Base_H.Data (T), Long_Float (Max_Length_Px)));
+      end loop;
+   end Size_Tracks;
+
+   function Tracks_Extent (Sizes : Pixel_Array; Gap : Pixel_Type) return Pixel_Type is
+      Sum : Long_Float := Long_Float (Gap) * Long_Float (Integer'Max (0, Sizes'Length - 1));
+   begin
+      for W of Sizes loop
+         Sum := Sum + Long_Float (W);
+      end loop;
+      return Pixel_Type (Long_Float'Max (0.0, Long_Float'Min (Sum, Long_Float (Max_Length_Px))));
+   end Tracks_Extent;
+
+   -------------------------------------------------
    -- Grid Layout
    -------------------------------------------------
 
@@ -1702,9 +2247,6 @@ package body Adi.Layout_Util is
    --  The last row Span rows from R cover, Natural'Last at most.
    function Last_Row (R, Span : Positive) return Positive is
      (if R > Natural'Last - (Span - 1) then Natural'Last else R + (Span - 1));
-
-   function Min_Content_Of (Child : Grid_Child_Info) return Pixel_Type is
-     (if Child.Min_Content_Width < 0.0 then Child.Min_Width else Child.Min_Content_Width);
 
    procedure Compute_Grid_Layout
      (Context  : Grid_Layout_Context;
@@ -1786,7 +2328,7 @@ package body Adi.Layout_Util is
                      then
                         declare
                            W : Pixel_Type :=
-                             (if Tracks (C).Kind = Track_Min_Content then Min_Content_Of (Child)
+                             (if Tracks (C).Kind = Track_Min_Content then Child.Min_Width
                               else Child.Pref_Width);
                         begin
                            if not Context.Use_Preferred_Floor_X
@@ -1878,7 +2420,6 @@ package body Adi.Layout_Util is
                      Req_H : Pixel_Type := Child.Min_Height;
                      Req_Per_Col : Pixel_Type;
                      Min_Per_Col : Pixel_Type;
-                     Content_Per_Col : Pixel_Type;
                      Pref_Per_Col : Pixel_Type;
                      Req_Per_Row : Pixel_Type;
                   begin
@@ -1896,7 +2437,6 @@ package body Adi.Layout_Util is
                           - Context.Column_Gap * Pixel_Type'Max (0.0, Pixel_Type (CS - 1)))
                        / Pixel_Type (CS);
                      Min_Per_Col := Per_Col (Child.Min_Width, CS);
-                     Content_Per_Col := Per_Col (Min_Content_Of (Child), CS);
                      Pref_Per_Col := Per_Col (Child.Pref_Width, CS);
                      Req_Per_Row :=
                        Pixel_Type'Max
@@ -1917,8 +2457,7 @@ package body Adi.Layout_Util is
                            --  length minimum is the track's own.
                            Floor : constant Pixel_Type :=
                              (case Min_Kind is
-                                 when Min_Auto        => Min_Per_Col,
-                                 when Min_Min_Content => Content_Per_Col,
+                                 when Min_Auto | Min_Min_Content => Min_Per_Col,
                                  when Min_Max_Content => Pref_Per_Col,
                                  when Length_Track_Min => 0.0);
                         begin
@@ -1934,7 +2473,7 @@ package body Adi.Layout_Util is
                               --  preferred width.
                               Col_Widths (K) :=
                                 Pixel_Type'Max
-                                  (Col_Widths (K), Pixel_Type'Max (Content_Per_Col, Floor));
+                                  (Col_Widths (K), Pixel_Type'Max (Min_Per_Col, Floor));
                            elsif not Listed
                              or else Context.Column_Tracks.Tracks (K).Kind
                                        not in Track_Fr | Fit_Track_Kind
@@ -1947,12 +2486,7 @@ package body Adi.Layout_Util is
                                     then Pixel_Type'Max (Floor, Pref_Per_Col)
                                     else Floor));
                            else
-                              Col_Floors (K) :=
-                                Pixel_Type'Max
-                                  (Col_Floors (K),
-                                   (if Context.Flex_Holds_Items
-                                    then Pixel_Type'Max (Floor, Min_Per_Col)
-                                    else Floor));
+                              Col_Floors (K) := Pixel_Type'Max (Col_Floors (K), Floor);
                            end if;
                         end;
                      end loop;
@@ -2597,13 +3131,39 @@ package body Adi.Layout_Util is
        Column_Gap            => Get_Column_Gap (Style.Gap),
        Use_Preferred_Floor_X => not Is_Scroll_Container (Style.Overflow_X),
        Use_Preferred_Floor_Y => not Is_Scroll_Container (Style.Overflow_Y),
-       Flex_Holds_Items      => False,
        Column_Tracks         => Tracks,
        Areas                 => Areas,
        Column_Names          => Adi.Grid_Lines.Read (Text_Of (Template.Column_Names)),
        Row_Names             => Adi.Grid_Lines.Read (Text_Of (Template.Row_Names)),
        Inline_Direction      => Style.Direction));
    end Make_Grid_Context;
+
+   function Make_Explicit_Grid (Style : Resolved_Style) return Grid_Layout_Context is
+      Areas   : constant Adi.Grid_Areas.Area_Map := Areas_Of (Style);
+      Columns : constant Grid_Track_List := Grid_Column_Tracks (Style);
+      Rows    : constant Grid_Track_List := Grid_Row_Tracks (Style);
+
+      --  Until an auto-repeat is repeated (7.2.3.2).
+      function Counted (N : Natural; List : Grid_Track_List) return Natural is
+        (if List.Repeat.Kind /= No_Auto_Repeat then 0
+         elsif List.Count > 0 then List.Count else N);
+      function Named (List : Grid_Track_List) return Adi.Grid_Lines.Line_Names is
+        (Adi.Grid_Lines.Read
+           (if List.Repeat.Kind = No_Auto_Repeat then Text_Of (List.Names) else ""));
+   begin
+      return
+        (Columns          =>
+           Natural'Max
+             (Natural'Max (1, Counted (Natural (Style.Grid_Columns), Columns)),
+              Adi.Grid_Areas.Columns (Areas)),
+         Explicit_Rows    =>
+           Natural'Max (Counted (Natural (Style.Grid_Rows), Rows), Adi.Grid_Areas.Rows (Areas)),
+         Areas            => Areas,
+         Column_Names     => Named (Columns),
+         Row_Names        => Named (Rows),
+         Inline_Direction => Style.Direction,
+         others           => <>);
+   end Make_Explicit_Grid;
 
    function Make_Grid_Child_Info
      (Style     : Resolved_Style;

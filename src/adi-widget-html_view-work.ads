@@ -27,13 +27,15 @@ pragma Ada_2022;
 --    Text_Bytes_Per_Unit of its text (and so an alt text), those laid
 --    out to measure content among them; a measurement standing for
 --    laying an item out, one; a table row read, a border line drawn,
---    one, and one for each cell or segment.
+--    one, and one for each cell or segment; a grid's axis sized, one,
+--    and one for each Tracks_Per_Unit tracks it has and items cover.
 --  - Float_Phase: a step a float query takes (Adi.HTML_Floats).
 private package Adi.Widget.Html_View.Work is
 
    Compound_Units      : constant := 4;
    Matched_Rule_Units  : constant := 16;
    Text_Bytes_Per_Unit : constant := 64;
+   Tracks_Per_Unit     : constant := 16;
 
    --  What one unit of Phase weighs in the meter.
    function Weight (Phase : Work_Phase) return Long_Long_Integer

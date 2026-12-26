@@ -337,6 +337,7 @@ package body Adi.Widget.Html_View.Parser is
    procedure Find_Details (Self : in out Html_View) is
       Last : constant Natural := Natural (Self.Doc.Nodes.Length);
    begin
+      Self.Doc.Source_Nodes := Last;
       Self.Doc.Details.Clear;
       for E in 1 .. Last loop
          if Self.Doc.Nodes (E).Kind = Element_Node and then Self.Doc.Nodes (E).Tag_Name = "details"

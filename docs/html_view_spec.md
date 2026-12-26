@@ -211,6 +211,11 @@ Package: `Adi.Widget.Html_View`
   - What a dropped document held is freed, but for what a container left busy holds: a busy map's nodes leak (the kept measurements, svg drawings, generated nodes, image index, details), a vector gives its elements back (the image cache's owned images among them). The view never retries a failed document by itself; the browser cancels what a failed page still fetches, so only the reader's own Reload or Back reads it again.
   - What stays fatal: on macOS (arm64) any stack overflow, the document's included ([build](build.md#stack-checking)); an overflow or exception outside the view (another widget, the application, `Adi.App.Run` has no handler); one in the view's mouse handlers; a boundary entered with too little stack for the failure document; a busy container outside the view, should the deepest frames have held a reference into one (none is known: views made after an overflow lay out).
 
+- **Selection**
+  - `procedure Select_All (H : Html_View_Handle);`, `function Selected_Text (H : Html_View_Handle) return String;`, and with the keyboard on the focused view Ctrl+A and Ctrl+C (to the clipboard); every other key scrolls. The view is focusable from the start (`Set_Focusable`). The selection is not drawn, and there is none by pointer yet.
+  - It outlives a new layout (a resize, a `details` opened) and ends when the document is read again or replaced. Both calls raise `Document_Busy` while the view works on its document.
+  - The text is what the last layout shows, in document order, as HTML's `innerText` gives it: collapsed white space is one space, at the end of a wrapped line too; a `br`, a preserved newline and a table row are a line feed; blocks are on lines of their own, a blank line around a `p`; cells are parted by a tab; none of these at the start or the end, but for the tab of an empty first cell. Left out: generated content, list markers, a `details` summary the page does not write, alt texts, SVG text, and what is hidden or has `opacity: 0`.
+
 - **Content scale**
   - `procedure Set_Content_Scale (Self : in out Html_View; Scale : Pixel_Type);`
   - `function Get_Content_Scale (Self : Html_View) return Pixel_Type;`
@@ -232,6 +237,7 @@ Package: `Adi.Widget.Html_View`
 - `Images`: the image cache, derived images (inline SVG, mask silhouettes), list marker images.
 - `Metrics`: lengths and font sizes in device pixels, text and line measurement (the sizes of short texts kept by the document, by face, until the fonts change: `Max_Kept_Measure_Bytes`, `Max_Kept_Measures`, [limits](limits.md); a document dropped for a failure takes them with it), timings.
 - `Bidi_Prep`: node directionality, whether bidi reordering is needed, levels of a standalone text.
+- `Selection`: what of the document is selected, and its text read from the runs the last layout recorded.
 - `Layout_Types`: the records, vectors and heap arrays layout keeps its state in.
 - `Layout_Boxes`: lengths, box edges and widths, replaced elements' used sizes, element styles and list item numbers as one layout resolves them, reading its context.
 - `Replaced`: what an img or svg is laid out as: its picture and natural size, or the box HTML renders for an img without its image.

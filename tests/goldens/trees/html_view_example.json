@@ -94,7 +94,7 @@
        {
         "child_count": 0,
         "clickable": true,
-        "focusable": false,
+        "focusable": true,
         "h": 599.0,
         "id": 9,
         "items_count": 99,

@@ -250,15 +250,12 @@ private package Adi.Widget.Html_View.Lines is
    --  A forced line break: rendered content, so it commits a pending
    --  margin, and the line it ends is its item's first line box if
    --  nothing came before it.
-   procedure Forced_Break (C : in out Layout_Context);
+   --  At_Place: the br, or where the newline is in the text node laid out, of
+   --  style Style.
+   procedure Forced_Break (C : in out Layout_Context; At_Place : Text_Position; Style : Resolved_Style);
 
+   --  Text whose newlines are kept.
    procedure Process_Pre_Text
-     (C     : in out Layout_Context;
-      Text  : String;
-      Href  : String;
-      Style : Resolved_Style);
-
-   procedure Process_Pre_Line_Text
      (C     : in out Layout_Context;
       Text  : String;
       Href  : String;

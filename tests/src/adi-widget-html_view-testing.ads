@@ -23,6 +23,10 @@ package Adi.Widget.Html_View.Testing is
    function Document_Item_Count (H : Html_View_Handle) return Natural;
    function Document_Item (H : Html_View_Handle; I : Positive) return Item;
 
+   --  Selects from the first text node holding First, at it, to the end
+   --  of Last in the first one from there holding it.
+   procedure Select_Between (H : Html_View_Handle; First, Last : String);
+
    function Document_Link_Count (H : Html_View_Handle) return Natural;
    function Document_Link_Geometry
      (H : Html_View_Handle; I : Positive) return Rectangle;

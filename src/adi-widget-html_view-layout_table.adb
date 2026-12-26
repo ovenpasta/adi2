@@ -301,6 +301,7 @@ package body Adi.Widget.Html_View.Layout_Table is
       begin
          if S.Display /= Display_None then
             if Rows.Append (Row_Record'(Element => Element, Style => S, Group => Group)) then
+               Note_Text_Break (C, Element, Row_Break);
                if New_Group then
                   Add_Group (T, Group_Element, Group_Style);
                end if;
@@ -1734,6 +1735,7 @@ package body Adi.Widget.Html_View.Layout_Table is
          Lay_Out_Item
            (C, Parent, T.Src, T.Row_Style.all, Link, T.Box, Zero_Edges, T.Pct_Base,
             Normal_Sizing, Bottom, Extent, Stand_In => True);
+         Note_Text_Break (C, T.Src.Element, Cell_Break);
          Stretch_Cell (C, T, CI, Down);
          Item_Baselines (C, Cell_Base_Box (C, T, CI), Cell_First, Cell_Last);
          if C.Item_Has_Base then

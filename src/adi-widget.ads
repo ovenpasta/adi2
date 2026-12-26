@@ -193,6 +193,9 @@ package Adi.Widget is
       --  The direction it is shaped in, when its owner decides it (the
       --  HTML view's bidi runs); Shape_Default leaves it to its style.
       Shaping        : Adi.Bidi.Shaping := Adi.Bidi.Shape_Default;
+      --  What it draws of its owner's text, by the owner's count (the
+      --  HTML view's runs); 0 for none.
+      Source         : Natural := 0;
 
       --  Image_Item fields (unused by other kinds)
       Image_Source   : Image_Handle := Null_Image_Handle;

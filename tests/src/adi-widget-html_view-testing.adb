@@ -41,6 +41,25 @@ package body Adi.Widget.Html_View.Testing is
    function Document_Item (H : Html_View_Handle; I : Positive) return Item is
      (View (H).Doc.Layout_Cache.Items.Element (I));
 
+   procedure Select_Between (H : Html_View_Handle; First, Last : String) is
+      Doc : Document_State renames
+        Html_View (Resolve_Handle (To_Widget_Handle (H)).all).Doc.all;
+
+      function Find (Needle : String; From : Positive) return Text_Position is
+      begin
+         for I in From .. Doc.Source_Nodes loop
+            if Doc.Nodes (I).Kind = Text_Node and then Index (Doc.Nodes (I).Text, Needle) > 0 then
+               return (I, Index (Doc.Nodes (I).Text, Needle));
+            end if;
+         end loop;
+         return (others => <>);
+      end Find;
+   begin
+      Doc.Selected.First := Find (First, 1);
+      Doc.Selected.Last := Find (Last, Doc.Selected.First.Node);
+      Doc.Selected.Last.Offset := Doc.Selected.Last.Offset + Last'Length;
+   end Select_Between;
+
    function Document_Link_Count (H : Html_View_Handle) return Natural is
      (if View (H) = null then 0
       else Natural (View (H).Doc.Layout_Cache.Links.Length));

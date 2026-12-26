@@ -411,6 +411,10 @@ private package Adi.Widget.Html_View.Layout_Types is
       --  The block's direction is rtl: its lines run from the right.
       Current_Line_RTL     : Boolean := False;
       Pending_Space : Boolean := False;
+      --  Where the document's own collapsed space was that no run has
+      --  yet: kept over a line's end, for the one after to have. Where
+      --  the document parts the lines, its text has a break instead.
+      Space_At      : Text_Position;
 
       --  Vertical margin collapsing: the margins pending, adjacent ones
       --  and those reaching through transparent parents, as the largest
@@ -1180,5 +1184,9 @@ private package Adi.Widget.Html_View.Layout_Types is
    --  Item, kept for a fragment of B, noted as painted by B's layer when
    --  that is B's own element's or not the layer open now.
    procedure Note_Box_Item (C : in out Layout_Context; B : Inline_Box; Item : Positive);
+
+   --  Element, as laid out, parts its text as Break says; the last said
+   --  holds.
+   procedure Note_Text_Break (C : Layout_Context; Element : Positive; Break : Text_Break);
 
 end Adi.Widget.Html_View.Layout_Types;

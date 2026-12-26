@@ -100,6 +100,33 @@ package body Adi.Widget.Html_View.Lines is
    --  over, they fall between it and the run before it.
    function Lead_Offset (C : Layout_Context; Text : String; Style : Resolved_Style) return Pixel_Type;
 
+   --  The bytes of the newline at Text (I), 0 for none: CR LF is one, and
+   --  so is a CR alone, as HTML reads them.
+   function Newline_At (Text : String; I : Positive) return Natural is
+     (case Text (I) is
+         when ASCII.LF => 1,
+         when ASCII.CR => (if I < Text'Last and then Text (I + 1) = ASCII.LF then 2 else 1),
+         when others   => 0);
+
+   --  Text of node Node, drawn in Style, is recorded: the source holds
+   --  it, it is laid out to be drawn and it shows.
+   function Is_Recorded
+     (C : Layout_Context; Node : Natural; Style : Resolved_Style) return Boolean is
+     (Node in 1 .. C.View.Doc.Source_Nodes and then C.Open_Trial = null
+      and then not Is_Unseen (Style));
+
+   --  The run of a piece of Length bytes from First in the text node
+   --  laid out (Bidi_Source), after the space due (Flow.Space_At) if any;
+   --  Length 0, of that space alone. 0 when it has none.
+   function Record_Run
+     (C      : in out Layout_Context;
+      First  : Positive;
+      Length : Natural;
+      Style  : Resolved_Style) return Natural;
+   --  The same for one no item draws.
+   procedure Record_Undrawn
+     (C : in out Layout_Context; First : Positive; Length : Natural; Style : Resolved_Style);
+
    --  A word that may break between its characters (CJK) as runs,
    --  each the longest that fits what is left of its line, cut where
    --  it may break: one run per line it takes, and its narrowest
@@ -1730,6 +1757,47 @@ package body Adi.Widget.Html_View.Lines is
       end;
    end Lead_Offset;
 
+   function Record_Run
+     (C      : in out Layout_Context;
+      First  : Positive;
+      Length : Natural;
+      Style  : Resolved_Style) return Natural
+   is
+      Runs  : Text_Run_Vectors.Vector renames C.Result.Runs;
+      Space : Text_Position renames C.Flow.Space_At;
+      Node  : constant Natural := (if Length = 0 then Space.Node else C.Bidi_Source);
+   begin
+      if C.Placing_Marker or else C.Placing_Inside_Marker or else C.Open_Trial /= null then
+         return 0;
+      elsif not Is_Recorded (C, Node, Style) then
+         --  The space before what is not the document's own is.
+         if Space.Node > 0 then
+            Runs.Append (Text_Run'(Start => Space, Length => 0, Kind => Collapsed_Space));
+            Space := (others => <>);
+         end if;
+         return 0;
+      end if;
+      Runs.Append
+        (Text_Run'
+           (Start  => (if Length = 0 then Space else (Node, First)),
+            Length => Length,
+            Kind   =>
+              (if Length = 0 then Collapsed_Space
+               elsif Space.Node = 0 then Words
+               else Spaced_Words)));
+      Space := (others => <>);
+      return Runs.Last_Index;
+   end Record_Run;
+
+   procedure Record_Undrawn
+     (C : in out Layout_Context; First : Positive; Length : Natural; Style : Resolved_Style)
+   is
+      Run : constant Natural := Record_Run (C, First, Length, Style);
+      pragma Unreferenced (Run);
+   begin
+      null;
+   end Record_Undrawn;
+
    procedure Add_Text_Run
      (C           : in out Layout_Context;
       Text        : String;
@@ -1815,6 +1883,10 @@ package body Adi.Widget.Html_View.Lines is
          while Slice_First <= Slice_Last and then Text (Slice_First) = ' ' loop
             Slice_First := Slice_First + 1;
          end loop;
+         --  The node's own spaces among them are not drawn, but copied.
+         if Source > 0 and then Slice_First > Text'First + Lead then
+            Record_Undrawn (C, Source, Slice_First - Text'First - Lead, Style);
+         end if;
       end if;
 
       if Slice_First > Slice_Last then
@@ -1877,11 +1949,14 @@ package body Adi.Widget.Html_View.Lines is
          function Piece_Shaping (Level : Natural) return Adi.Bidi.Shaping is
            (if Level mod 2 = 1 then Adi.Bidi.Shape_RTL else Adi.Bidi.Shape_LTR);
 
-         --  One item of Piece at X0, W wide; Level, 0 or more, on a
-         --  reordered line, shaped in its direction when Shape.
+         --  One item of Text (First .. Last) at X0, W wide; Level, 0 or
+         --  more, on a reordered line, shaped in its direction when Shape.
          procedure Emit_Piece
-           (Piece : String; X0, W : Pixel_Type; Level : Integer; Shape : Boolean)
+           (First, Last : Positive; X0, W : Pixel_Type; Level : Integer; Shape : Boolean)
          is
+            Piece : String renames Text (First .. Last);
+            --  Past the spaces before it, which are not the node's.
+            Own   : constant Positive := Positive'Max (First, Text'First + Lead);
             Geom : constant Rectangle :=
               (X => X0, Y => Y, Width => W, Height => Current_Line_H);
             It : Item :=
@@ -1908,6 +1983,9 @@ package body Adi.Widget.Html_View.Lines is
                Last_Run_Valid := True;
             end if;
             It.Style_Override := Last_Run_Handle;
+            It.Source :=
+              (if Source = 0 then Record_Run (C, 1, 0, Style)
+               else Record_Run (C, Source + (Own - Text'First - Lead), Last - Own + 1, Style));
             Reserve_Box_Slots (C, Level);
             Result.Items.Append (It);
 
@@ -1930,11 +2008,11 @@ package body Adi.Widget.Html_View.Lines is
          end Emit_Piece;
       begin
          if not Flow.Bidi_Block or else Placing_Marker then
-            Emit_Piece (To_String (Draw_Text), X, Run_W, -1, False);
+            Emit_Piece (Slice_First, Slice_Last, X, Run_W, -1, False);
             X := X + Run_W;
             return;
          elsif Placing_Inside_Marker then
-            Emit_Piece (To_String (Draw_Text), X, Run_W, Integer (Flow.Bidi_Para), False);
+            Emit_Piece (Slice_First, Slice_Last, X, Run_W, Integer (Flow.Bidi_Para), False);
             X := X + Run_W;
             return;
          end if;
@@ -2005,7 +2083,7 @@ package body Adi.Widget.Html_View.Lines is
                                 (if Guess then Adi.Bidi.Shape_Default
                                  else Piece_Shaping (Lv))).Width);
                   begin
-                     Emit_Piece (Piece, X, W, Lv, True);
+                     Emit_Piece (A, B, X, W, Lv, True);
                      X := X + W;
                   end;
                   A := B + 1;
@@ -2202,6 +2280,8 @@ package body Adi.Widget.Html_View.Lines is
          Add_Text_Run (C, " ", Outer_Link, Outer_Style);
          Flow.Ends_In_Space := True;
       end if;
+      --  One lost where the line broke is recorded before its content.
+      Record_Undrawn (C, 1, 0, Outer_Style);
 
       declare
          Para   : Bidi_Level;
@@ -3103,41 +3183,27 @@ package body Adi.Widget.Html_View.Lines is
       Min_W := 0.0;
       Max_W := 0.0;
       case Style.White_Space is
-         when WS_Pre | WS_Pre_Wrap =>
-            --  A line a run, its carriage returns dropped.
+         when WS_Pre | WS_Pre_Wrap | WS_Pre_Line =>
             declare
-               Buffer : Unbounded_String;
+               From : Positive := Text'First;
+
+               procedure Add_To (Last : Natural) is
+               begin
+                  if Style.White_Space = WS_Pre_Line then
+                     Collapsed (Text (From .. Last));
+                  elsif From <= Last then
+                     Max_W := Pixel_Type'Max (Max_W, Width (Text (From .. Last)));
+                     Min_W := Max_W;
+                  end if;
+               end Add_To;
             begin
                for I in Text'Range loop
-                  if Text (I) = ASCII.LF then
-                     Max_W := Pixel_Type'Max (Max_W, (if Length (Buffer) = 0 then 0.0
-                                                      else Width (To_String (Buffer))));
-                     Buffer := Null_Unbounded_String;
-                  elsif Text (I) /= ASCII.CR then
-                     Append (Buffer, Text (I));
+                  if I >= From and then Newline_At (Text, I) > 0 then
+                     Add_To (I - 1);
+                     From := I + Newline_At (Text, I);
                   end if;
                end loop;
-               if Length (Buffer) > 0 then
-                  Max_W := Pixel_Type'Max (Max_W, Width (To_String (Buffer)));
-               end if;
-               Min_W := Max_W;
-            end;
-         when WS_Pre_Line =>
-            declare
-               Seg : Integer := Text'First;
-               I   : Integer := Text'First;
-            begin
-               while I <= Text'Last loop
-                  if Text (I) in ASCII.LF | ASCII.CR then
-                     Collapsed (Text (Seg .. I - 1));
-                     if Text (I) = ASCII.CR and then I < Text'Last and then Text (I + 1) = ASCII.LF then
-                        I := I + 1;
-                     end if;
-                     Seg := I + 1;
-                  end if;
-                  I := I + 1;
-               end loop;
-               Collapsed (Text (Seg .. Text'Last));
+               Add_To (Text'Last);
             end;
          when others =>
             Collapsed (Text);
@@ -3173,6 +3239,9 @@ package body Adi.Widget.Html_View.Lines is
                   end;
                end if;
                Pending_Space := True;
+               if Flow.Space_At.Node = 0 and then Is_Recorded (C, Bidi_Source, Style) then
+                  Flow.Space_At := (Bidi_Source, Start);
+               end if;
                Flow.Space_Breaks := Wrap_Allowed (Style);
             end if;
             Start := Start + 1;
@@ -3217,9 +3286,12 @@ package body Adi.Widget.Html_View.Lines is
       end loop;
    end Process_Collapsed_Text;
 
-   procedure Forced_Break (C : in out Layout_Context) is
+   procedure Forced_Break (C : in out Layout_Context; At_Place : Text_Position; Style : Resolved_Style) is
       Flow : Flow_State renames C.Flow;
    begin
+      if Is_Recorded (C, At_Place.Node, Style) then
+         C.Result.Runs.Append (Text_Run'(Start => At_Place, Length => 0, Kind => Line_Break));
+      end if;
       Flush_Pending_Margin (C);
       if not Flow.Pending_Markers.Is_Empty then
          Place_Pending_Markers (C);
@@ -3233,75 +3305,29 @@ package body Adi.Widget.Html_View.Lines is
       Href  : String;
       Style : Resolved_Style)
    is
-      Pending_Space : Boolean renames C.Flow.Pending_Space;
-      Buffer : Unbounded_String := Null_Unbounded_String;
-      --  Where Buffer starts in Text, 0 once a dropped CR breaks it.
-      Buffer_At : Natural := 0;
+      --  Where the text not yet added starts.
+      From : Positive := Text'First;
+
+      procedure Add_To (Last : Natural) is
+      begin
+         if Style.White_Space = WS_Pre_Line then
+            Process_Collapsed_Text (C, Text (From .. Last), Href, Style);
+         else
+            Add_Text_Run (C, Text (From .. Last), Href, Style, Source => From);
+            C.Flow.Pending_Space := False;
+         end if;
+      end Add_To;
    begin
       for I in Text'Range loop
-         declare
-            C : constant Character := Text (I);
-         begin
-            if C = ASCII.CR then
-               if Length (Buffer) > 0 then
-                  Buffer_At := 0;
-               end if;
-            elsif C = ASCII.LF then
-               if Length (Buffer) > 0 then
-                  Add_Text_Run (Process_Pre_Text.C, To_String (Buffer), Href, Style, Source => Buffer_At);
-                  Buffer := Null_Unbounded_String;
-               end if;
-               --  A rendered newline is real content, like <br>.
-               Forced_Break (Process_Pre_Text.C);
-            else
-               if Length (Buffer) = 0 then
-                  Buffer_At := I;
-               end if;
-               Append (Buffer, C);
-            end if;
-         end;
-      end loop;
-
-      if Length (Buffer) > 0 then
-         Add_Text_Run (C, To_String (Buffer), Href, Style, Source => Buffer_At);
-      end if;
-
-      Pending_Space := False;
-   end Process_Pre_Text;
-
-   procedure Process_Pre_Line_Text
-     (C     : in out Layout_Context;
-      Text  : String;
-      Href  : String;
-      Style : Resolved_Style)
-   is
-      Pending_Space : Boolean renames C.Flow.Pending_Space;
-      Segment_Start : Integer := Text'First;
-      I             : Integer := Text'First;
-   begin
-      while I <= Text'Last loop
-         if Text (I) = ASCII.LF or else Text (I) = ASCII.CR then
-            if I > Segment_Start then
-               Process_Collapsed_Text (C, Text (Segment_Start .. I - 1), Href, Style);
-            end if;
-
+         if I >= From and then Newline_At (Text, I) > 0 then
+            Add_To (I - 1);
             --  A rendered newline is real content, like <br>.
-            Forced_Break (C);
-            Pending_Space := False;
-
-            if Text (I) = ASCII.CR and then I < Text'Last and then Text (I + 1) = ASCII.LF then
-               I := I + 1;
-            end if;
-            Segment_Start := I + 1;
+            Forced_Break (C, (C.Bidi_Source, I), Style);
+            From := I + Newline_At (Text, I);
          end if;
-
-         I := I + 1;
       end loop;
-
-      if Segment_Start <= Text'Last then
-         Process_Collapsed_Text (C, Text (Segment_Start .. Text'Last), Href, Style);
-      end if;
-   end Process_Pre_Line_Text;
+      Add_To (Text'Last);
+   end Process_Pre_Text;
 
    procedure Place_Markers_At_Top (C : in out Layout_Context) is
       Flow : Flow_State renames C.Flow;

@@ -29,6 +29,13 @@ package body Adi.Widget.Html_View.Layout_Types is
       end if;
    end Note_Box_Item;
 
+   procedure Note_Text_Break (C : Layout_Context; Element : Positive; Break : Text_Break) is
+   begin
+      if C.Open_Trial = null and then Element <= Natural (C.Result.Text_Breaks.Length) then
+         C.Result.Text_Breaks.Replace_Element (Element, Break);
+      end if;
+   end Note_Text_Break;
+
    overriding procedure Finalize (H : in out Context_Holder) is
       procedure Free is new Ada.Unchecked_Deallocation
         (Layout_Context, Layout_Context_Access);

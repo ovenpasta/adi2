@@ -1,6 +1,7 @@
 pragma Ada_2022;
 
 with Ada.Calendar;
+with Ada.Environment_Variables;
 with Ada.Exceptions;
 with Ada.Strings.Fixed;
 with Ada.Strings.UTF_Encoding.Wide_Wide_Strings;
@@ -11,6 +12,9 @@ with Adi.CSS_Styles;
 with Adi.Core;
 with Adi.Image;
 with Adi.Layout_Util;
+with Adi.OS;
+with Adi.SDL;
+with Adi.SDL.Events;
 with Adi.Resolved_Styles; use Adi.Resolved_Styles;
 with Adi.Widget_Styles;
 with Adi.Widget;
@@ -10134,6 +10138,162 @@ procedure Html_View_Test is
       New_Line;
    end Test_Height_Limits_And_Margins;
 
+   --  The document's text as Select_All and Selected_Text give it.
+   procedure Test_Selected_Text is
+      package HV renames Adi.Widget.Html_View;
+      use type HV.Testing.Layout_Pass_Counter;
+      LF : constant Character := ASCII.LF;
+      HT : constant Character := ASCII.HT;
+      W  : constant HV.Html_View_Handle := HV.Create_Handle;
+
+      procedure Lay_Out (Width : Adi.Core.Pixel_Type) is
+      begin
+         Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => Width, Height => 400.0));
+         Adi.Widget.Build_Items (+W);
+      end Lay_Out;
+
+      procedure Expect
+        (HTML, Want, What : String; Width : Adi.Core.Pixel_Type := 600.0) is
+      begin
+         HV.Set_HTML (W, HTML);
+         Lay_Out (Width);
+         HV.Select_All (W);
+         Assert (HV.Selected_Text (W) = Want, What & ": """ & HV.Selected_Text (W) & """");
+      end Expect;
+
+      CJK  : constant String := WW_Encode.Encode (Wide_Wide_String'("漢字仮名交じり文の折り返しを確かめる"));
+      RTL  : constant String := WW_Encode.Encode (Wide_Wide_String'("שלום abc 12 עולם"));
+      Code : constant String := "<code style='padding: 0 4px; background: red'>";
+      Line : constant String :=
+        "<p>one two <b>three</b> four " & Code & "five six</code> seven "
+        & "<span style='display: inline-block'>eight</span> <a href='x'>nine</a> ten, eleven</p>";
+      Said : constant String := "one two three four five six seven eight nine ten, eleven";
+   begin
+      Put_Line ("Test: selected text");
+
+      Expect ("<p>one <b>two</b> th<i>ree</i> <i> four</i></p>", "one two three four",
+              "inline elements add nothing");
+      Expect ("<p>run " & Code & "ls  -l</code>, " & Code & "cd</code>now</p>", "run ls -l, cdnow",
+              "nor do padded ones");
+      Expect (Line, Said, "a sentence on one line");
+      for Width in 4 .. 16 loop
+         Expect (Line, Said, "wrapped at" & Integer'Image (Width * 10),
+                 Adi.Core.Pixel_Type (Width * 10));
+      end loop;
+      Expect ("<p>" & CJK & "</p>", CJK, "CJK wrapped", 60.0);
+      Expect ("<p>a<br>b <br><br> c<br></p>", "a" & LF & "b" & LF & LF & "c", "br");
+      Expect ("<pre>a  b" & LF & "<b> c</b>d" & ASCII.CR & LF & LF & "e" & LF & "</pre>",
+              "a  b" & LF & " cd" & LF & LF & "e", "pre across spans");
+      Expect ("<pre>a" & ASCII.CR & "b" & ASCII.CR & LF & "c</pre>", "a" & LF & "b" & LF & "c",
+              "a CR alone is a newline");
+      for Width in 0 .. 9 loop
+         Expect ("<pre><span>if</span> <span>(x)</span>" & LF & "  <span>y;</span>  <b>  z</b></pre>",
+                 "if (x)" & LF & "  y;    z", "preserved spaces, wrapped at" & Integer'Image (3 + Width * 13),
+                 Adi.Core.Pixel_Type (3 + Width * 13));
+      end loop;
+      Expect ("<p style='white-space: pre-line'>a  b" & LF & " c</p>", "a b" & LF & "c", "pre-line");
+      Expect ("<div><div> a </div></div><div>b<div>c</div>d</div><p>e</p><p>f</p><div>g</div>",
+              "a" & LF & "b" & LF & "c" & LF & "d" & LF & LF & "e" & LF & LF & "f" & LF & LF & "g",
+              "blocks and paragraphs");
+      Expect ("<ul><li>a<li>b<ol style='list-style-position: inside'><li>c</ol></ul>",
+              "a" & LF & "b" & LF & "c", "lists, without their markers");
+      Expect ("<table><caption>t</caption><tr><th>a<td>b<td><tr><td><td>c <b>d</b></table>x",
+              "t" & LF & "a" & HT & "b" & HT & LF & HT & "c d" & LF & "x", "a table");
+      Expect ("<div>a</div><div style='position: absolute; top: 0'>b</div><div>c</div>",
+              "a" & LF & "b" & LF & "c", "an absolute box, in document order");
+      Expect ("<style>.g::before { content: 'g ' } .g::after { content: ' g' }</style>"
+              & "<p class='g'>a<span style='visibility: hidden'> b<br></span>"
+              & "<span style='opacity: 0'>c</span><span style='display: none'>d</span>e"
+              & " <img alt='f' src='x'> h</p>",
+              "ae h", "what is hidden, generated or an alt text is left out");
+      Expect ("<style>.c::before { display: block; content: '' }</style>"
+              & "<p>one <span class='c'>two</span></p><p>three </p>four <br> five",
+              "one two" & LF & LF & "three" & LF & LF & "four" & LF & "five",
+              "a generated block does not join the words around it");
+      Expect ("<p dir='rtl'>" & RTL & "</p>", RTL, "right to left, in logical order");
+      Expect ("<details><summary>s</summary><div>t</div></details>", "s", "a closed details");
+      Expect ("<details open>t</details>", "t", "a made summary is no text of the page");
+      Expect ("", "", "an empty document");
+
+      HV.Set_HTML (W, "<p>one <b>two</b></p><table><tr><td>a<td>three four</table>");
+      Lay_Out (600.0);
+      Assert (HV.Selected_Text (W) = "", "nothing is selected at first");
+      HV.Testing.Select_Between (W, "e", "a");
+      Assert (HV.Selected_Text (W) = "e two" & LF & LF & "a",
+              "from one text to another: """ & HV.Selected_Text (W) & """");
+      HV.Testing.Select_Between (W, "ree", "ee f");
+      Assert (HV.Selected_Text (W) = "ree f",
+              "within a text: """ & HV.Selected_Text (W) & """");
+
+      Expect ("<style>details:not([open]) b { color: red }</style>"
+              & "<details><summary>s</summary><div>a b</div></details>", "s", "closed");
+      declare
+         Passes : constant HV.Testing.Layout_Pass_Counter := HV.Testing.Layout_Pass_Count (W);
+         Box    : constant Adi.Core.Rectangle := HV.Testing.Document_Link_Geometry (W, 1);
+      begin
+         HV.Select_All (W);
+         Adi.Widget.Build_Items (+W);
+         Assert (HV.Testing.Layout_Pass_Count (W) = Passes, "selecting lays nothing out");
+         Adi.Widget.On_Mouse_Down (+W, Box.X + 2.0, Box.Y + 2.0, Adi.Core.Left_Button, 1);
+         Adi.Widget.On_Mouse_Up (+W, Box.X + 2.0, Box.Y + 2.0, Adi.Core.Left_Button);
+         Assert (HV.Selected_Text (W) = "s", "as last laid out");
+         Lay_Out (300.0);
+         Assert (HV.Selected_Text (W) = "s" & LF & "a b",
+                 "the selection outlives a resize and a details opened");
+         HV.Set_Default_Stylesheet_String (W, "p { color: red }");
+         Lay_Out (300.0);
+         Assert (HV.Selected_Text (W) = "", "not the document read again");
+         HV.Select_All (W);
+         HV.Set_HTML (W, "<p>new</p>");
+         Lay_Out (300.0);
+         Assert (HV.Selected_Text (W) = "", "nor replaced");
+      end;
+
+      declare
+         Refused : Boolean := False;
+
+         function Asset (Self : HV.Html_View_Handle; URI : String) return HV.Asset_Result is
+            pragma Unreferenced (URI);
+         begin
+            Refused := HV.Selected_Text (Self) = "not reached";
+            return (State => HV.Pending);
+         exception
+            when HV.Document_Busy =>
+               Refused := True;
+               return (State => HV.Pending);
+         end Asset;
+      begin
+         HV.Set_On_Load_Asset_Result (W, Asset'Unrestricted_Access);
+         HV.Set_HTML (W, "<img src='a.png'><p>new</p>");
+         Lay_Out (300.0);
+         Assert (Refused, "a callback under layout is refused the text");
+         HV.Set_On_Load_Asset_Result (W, null);
+      end;
+
+      Ada.Environment_Variables.Set ("SDL_VIDEODRIVER", "dummy");
+      Assert (Boolean (Adi.SDL.SDL_Init (Adi.SDL.SDL_INIT_VIDEO)), "the dummy driver starts");
+      declare
+         use Adi.SDL.Events;
+
+         function Takes (Key : SDL_Scancode; Mods : SDL_Keymod) return Boolean is
+           (Adi.Widget.Takes_Key (+W, Key, Mods));
+      begin
+         Assert (Adi.OS.Set_Clipboard_Text ("before"), "the clipboard takes text");
+         Adi.Widget.On_Key_Down (+W, SDL_SCANCODE_C, SDL_KMOD_CTRL, False);
+         Assert (Adi.OS.Get_Clipboard_Text = "before", "Ctrl+C copies no empty selection");
+         Adi.Widget.On_Key_Down (+W, SDL_SCANCODE_A, SDL_KMOD_CTRL, False);
+         Adi.Widget.On_Key_Down (+W, SDL_SCANCODE_C, SDL_KMOD_CTRL, False);
+         Assert (Adi.OS.Get_Clipboard_Text = "new", "Ctrl+A, Ctrl+C copies the document");
+         Assert (Takes (SDL_SCANCODE_A, SDL_KMOD_CTRL) and then Takes (SDL_SCANCODE_C, SDL_KMOD_CTRL)
+                 and then not Takes (SDL_SCANCODE_C, 0)
+                 and then not Takes (SDL_SCANCODE_SPACE, 0)
+                 and then not Takes (SDL_SCANCODE_DOWN, 0)
+                 and then not Takes (SDL_SCANCODE_PAGEDOWN, 0),
+                 "the other keys scroll");
+      end;
+      New_Line;
+   end Test_Selected_Text;
+
 begin
    Test_Support.Start_Suite ("HTML view widget test");
 
@@ -10223,6 +10383,7 @@ begin
    Test_NUL_In_Source;
    Test_Height_Limits_And_Margins;
    Test_Initial_Is_Not_Inherited;
+   Test_Selected_Text;
 
    Test_Support.Finish;
 end Html_View_Test;

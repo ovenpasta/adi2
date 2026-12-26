@@ -13,6 +13,7 @@ with Adi.CSS_Styles;
 with Adi.Font;
 with Adi.HTML_Refresh;
 with Adi.Image;
+with Adi.SDL.Events;
 private with Adi.CSS_Media;
 with Adi.CSS_Styles.Rule_Pools;
 private with Adi.HTML_Selectors;
@@ -370,6 +371,13 @@ package Adi.Widget.Html_View is
    procedure Disconnect_Failure
      (H : Html_View_Handle; Id : Failure_Signals.Connection_Id);
 
+   --  Selects the whole document: the selection lasts until the document
+   --  is read again or replaced. Document_Busy as for Set_HTML.
+   procedure Select_All (H : Html_View_Handle);
+   --  The selected text as the last layout shows it, as plain text; ""
+   --  without a selection. Document_Busy as for Set_HTML.
+   function Selected_Text (H : Html_View_Handle) return String;
+
    overriding procedure Build_Items (Self : in out Html_View);
    overriding procedure Render_Content
      (Self : in out Html_View;
@@ -390,6 +398,17 @@ package Adi.Widget.Html_View is
      (Self   : in out Html_View;
       X, Y   : Pixel_Type;
       Button : Mouse_Button);
+
+   --  Ctrl+A selects all, Ctrl+C copies the selected text.
+   overriding procedure On_Key_Down
+     (Self     : in out Html_View;
+      Scancode : Adi.SDL.Events.SDL_Scancode;
+      Key_Mod  : Adi.SDL.Events.SDL_Keymod;
+      Repeat   : Boolean);
+   overriding function Takes_Key
+     (Self     : Html_View;
+      Scancode : Adi.SDL.Events.SDL_Scancode;
+      Key_Mod  : Adi.SDL.Events.SDL_Keymod) return Boolean;
 
 private
    ----------------------------------------------------------------------
@@ -600,6 +619,40 @@ private
       Hash            => Ada.Strings.Hash,
       Equivalent_Keys => "=");
 
+   --  A place in the document: before byte Offset of text node Node, or
+   --  another node, at 1. Node 0: none.
+   type Text_Position is record
+      Node   : Natural := 0;
+      Offset : Positive := 1;
+   end record;
+
+   type Text_Selection is record
+      First, Last : Text_Position;
+   end record;
+
+   --  A piece of a text node, Length bytes from Start, Spaced_Words after
+   --  a collapsed space; a collapsed space apart from any; or a br or
+   --  preserved newline. The last two have no Length. One item draws a
+   --  run, or none: spaces a line wrapped at are in the text all the same.
+   type Run_Kind is (Words, Spaced_Words, Collapsed_Space, Line_Break);
+
+   type Text_Run is record
+      Start  : Text_Position;
+      Length : Natural := 0;
+      Kind   : Run_Kind := Words;
+   end record;
+
+   package Text_Run_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Text_Run);
+
+   --  How an element, as laid out, parts its text from the text around
+   --  it: a block on lines of its own, a p with a blank line too, a
+   --  table's row and cell from the ones before.
+   type Text_Break is (No_Break, Block_Break, Paragraph_Break, Row_Break, Cell_Break);
+
+   package Text_Break_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Text_Break);
+
    --  What one layout pass decided, before any of it reaches the
    --  widget. Item is the buffer: entries come from Make_* and so carry
    --  null renderer caches, and this vector is never rendered -- only
@@ -607,6 +660,10 @@ private
    type Document_Layout is record
       Items      : Items_List.Vector;
       Links      : Link_Fragment_Vectors.Vector;
+      --  The document's own text drawn, in the order laid out, which an
+      --  item's Source indexes; and each parsed node's Text_Break.
+      Runs        : Text_Run_Vectors.Vector;
+      Text_Breaks : Text_Break_Vectors.Vector;
       Content_W  : Pixel_Type := 0.0;
       Content_H  : Pixel_Type := 0.0;
       Scroll_H   : Pixel_Type := 0.0;
@@ -1003,6 +1060,10 @@ private
       Values    : Adi.Value_Arenas.Value_Arena := Adi.Value_Arenas.Global_Values;
       Source          : Unbounded_String := Null_Unbounded_String;
       Nodes           : Node_Vectors.Vector;
+      --  The first of them, which the source holds, in document order;
+      --  those after are made: a details' missing summary, generated.
+      Source_Nodes    : Natural := 0;
+      Selected        : Text_Selection;
       Links           : Link_Fragment_Vectors.Vector;
       Image_Cache     : Cached_Image_Vectors.Vector;
       Image_Index     : Image_Index_Maps.Map;

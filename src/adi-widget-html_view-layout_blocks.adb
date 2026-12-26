@@ -278,10 +278,8 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       --  Flush_Pending_Margin (C) is called inside Add_Text_Run / Add_Image_Run (C); whitespace-only text in collapsed mode never reaches those, so it must not commit a pending margin here.
 
       case Style.White_Space is
-         when WS_Pre | WS_Pre_Wrap =>
+         when WS_Pre | WS_Pre_Wrap | WS_Pre_Line =>
             Process_Pre_Text (C, Text, Href, Style);
-         when WS_Pre_Line =>
-            Process_Pre_Line_Text (C, Text, Href, Style);
          when others =>
             Process_Collapsed_Text (C, Text, Href, Style);
       end case;
@@ -474,7 +472,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
                   raise;
             end;
          when Break_Node =>
-            Forced_Break (C);
+            Forced_Break (C, (Node => Node_Index, Offset => 1), Parent_Style);
          when Element_Node =>
             null;
       end case;
@@ -1458,6 +1456,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
             Lay_Out_Replaced (C, E, Node_Index, As_Item);
 
          elsif Tag = "hr" then
+            Note_Text_Break (C, Node_Index, Block_Break);
             Add_Horizontal_Rule (C, Style, Aligned_By (Self, Node_Index));
 
          else
@@ -1497,6 +1496,8 @@ package body Adi.Widget.Html_View.Layout_Blocks is
             E.Prev_Def_Fill := C.Def_Is_Fill;
             E.Prev_Min_H := Block_Min_H;
             if E.Block_Flow then
+               Note_Text_Break
+                 (C, Node_Index, (if Tag = "p" then Paragraph_Break else Block_Break));
                Open_Block (C, E, Node_Index, As_Item);
             end if;
          end if;
@@ -1777,6 +1778,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
             Min_Content => Flow.Sizing = Min_Content_Sizing);
       end if;
       if As_Item or else Block_Level then
+         Note_Text_Break (C, Node_Index, Block_Break);
          Add_Block_Image
            (C, B.Img, W, H, Insets, Margins, Link, Style,
             (if As_Item then Align_None else Aligned_By (Self, Node_Index)),
@@ -1972,6 +1974,8 @@ package body Adi.Widget.Html_View.Layout_Blocks is
                   E.Atomic.Pct_Base, Normal_Sizing, E.Atomic.Bottom, E.Atomic.Extent);
             end if;
             Close_Atomic (C, E.all, Parent_Style);
+            --  A block inside, it is on a line of the text around it.
+            Note_Text_Break (C, Node_Index, No_Break);
             if E.Replaced.Mode = Fallback then
                C.Item_Style_For := 0;
             end if;

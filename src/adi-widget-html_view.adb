@@ -14,6 +14,7 @@ with Adi.CSS_Imports;
 with Adi.Dispatch;
 with Adi.Log;
 with Adi.Layout_Util;       use Adi.Layout_Util;
+with Adi.OS;
 with Adi.SDL.TTF;           use Adi.SDL.TTF;
 
 with Adi.Widget.Html_View.Bidi_Prep;   use Adi.Widget.Html_View.Bidi_Prep;
@@ -27,6 +28,7 @@ with Adi.Widget.Html_View.Lines;          use Adi.Widget.Html_View.Lines;
 with Adi.Widget.Html_View.Layout_Types; use Adi.Widget.Html_View.Layout_Types;
 with Adi.Widget.Html_View.Metrics;     use Adi.Widget.Html_View.Metrics;
 with Adi.Widget.Html_View.Parser;      use Adi.Widget.Html_View.Parser;
+with Adi.Widget.Html_View.Selection;
 with Adi.Widget.Html_View.Sheets;      use Adi.Widget.Html_View.Sheets;
 with Adi.Widget.Html_View.Work;
 
@@ -329,6 +331,9 @@ package body Adi.Widget.Html_View is
          Hold : Documents.Borrow (Self.Doc_Owner'Access);
          pragma Unreferenced (Hold);
       begin
+         --  Read again, the document has new nodes.
+         Self.Doc.Selected := (others => <>);
+         Self.Doc.Layout_Cache.Runs.Clear;
          Parse_HTML (Self, Source);
       exception
          when E : others =>
@@ -493,6 +498,10 @@ package body Adi.Widget.Html_View is
       Self.Doc.Float_Steps := 0;
       Result.Items.Clear;
       Result.Links.Clear;
+      Result.Runs.Clear;
+      Result.Text_Breaks :=
+        Text_Break_Vectors.To_Vector
+          (No_Break, Ada.Containers.Count_Type (Self.Doc.Source_Nodes));
       --  A placeholder so every index below lines up; emission gives it
       --  the widget's own box, which is not part of the document.
       Result.Items.Append
@@ -988,6 +997,7 @@ package body Adi.Widget.Html_View is
    begin
       W.Policy := Default_Policy;
       Set_Flag (W, Clickable, True);
+      Set_Flag (W, Focusable, True);
       --  No styles of its own: a fresh view brings neither appearance
       --  nor layout behaviour. Scrolling is opt-in, like any other
       --  widget -- declare overflow-y: auto to make it a viewport, or
@@ -1428,6 +1438,25 @@ package body Adi.Widget.Html_View is
       end if;
    end Disconnect_Failure;
 
+   procedure Select_All (H : Html_View_Handle) is
+      Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
+   begin
+      if Ptr /= null then
+         Refuse_If_Busy (Html_View (Ptr.all));
+         Selection.Select_All (Html_View (Ptr.all).Doc.all);
+      end if;
+   end Select_All;
+
+   function Selected_Text (H : Html_View_Handle) return String is
+      Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
+   begin
+      if Ptr = null then
+         return "";
+      end if;
+      Refuse_If_Busy (Html_View (Ptr.all));
+      return Selection.Text (Html_View (Ptr.all).Doc.all);
+   end Selected_Text;
+
    procedure Set_Content_Scale
      (Self  : in out Html_View;
       Scale : Pixel_Type)
@@ -1813,5 +1842,42 @@ package body Adi.Widget.Html_View is
          Mark_Dirty (Self);
       end if;
    end On_Mouse_Up;
+
+   overriding function Takes_Key
+     (Self     : Html_View;
+      Scancode : Adi.SDL.Events.SDL_Scancode;
+      Key_Mod  : Adi.SDL.Events.SDL_Keymod) return Boolean
+   is
+      pragma Unreferenced (Self);
+      use Adi.SDL.Events;
+   begin
+      return (Key_Mod and SDL_KMOD_CTRL) /= 0
+        and then (Scancode = SDL_SCANCODE_A or else Scancode = SDL_SCANCODE_C);
+   end Takes_Key;
+
+   overriding procedure On_Key_Down
+     (Self     : in out Html_View;
+      Scancode : Adi.SDL.Events.SDL_Scancode;
+      Key_Mod  : Adi.SDL.Events.SDL_Keymod;
+      Repeat   : Boolean)
+   is
+      pragma Unreferenced (Repeat);
+      use type Adi.SDL.Events.SDL_Scancode;
+      H : constant Html_View_Handle := Try_As_Html_View (Get_Handle (Widget'Class (Self)));
+   begin
+      if not Takes_Key (Self, Scancode, Key_Mod) then
+         return;
+      elsif Scancode = Adi.SDL.Events.SDL_SCANCODE_A then
+         Select_All (H);
+      else
+         declare
+            Text : constant String := Selected_Text (H);
+         begin
+            if Text'Length > 0 and then not Adi.OS.Set_Clipboard_Text (Text) then
+               Adi.Log.Error ("Html_View: the selected text did not reach the clipboard");
+            end if;
+         end;
+      end if;
+   end On_Key_Down;
 
 end Adi.Widget.Html_View;

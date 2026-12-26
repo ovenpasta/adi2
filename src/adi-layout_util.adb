@@ -901,6 +901,7 @@ package body Adi.Layout_Util is
         (if Is_Row then Style.Height.Kind else Style.Width.Kind) = Fixed;
 
       Info.Margin := Sizes.Margin;
+      Info.Main_Insets := Get_Main_Size (Sizes.Least, Direction);
       Info.Auto_Margin :=
         (Top    => (if Style.Margin (Top).Kind = Auto then 1.0 else 0.0),
          Right  => (if Style.Margin (Right).Kind = Auto then 1.0 else 0.0),
@@ -1069,6 +1070,12 @@ package body Adi.Layout_Util is
          Base_H : Heap_Pixels.Holder (Children'First, Children'Last);
          Base   : Pixel_Array renames Base_H.Data.all;
 
+         --  What item I shrinks in proportion to: its factor scaled by
+         --  its inner base size. CSS Flexbox 9.7 step 4c.
+         function Shrink_Weight (I : Positive) return Float is
+           (Children (I).Flex_Shrink
+            * Float (Pixel_Type'Max (0.0, Base (I) - Children (I).Main_Insets)));
+
          function Any_Unfrozen return Boolean is
            (for some F of Frozen => not F);
 
@@ -1146,7 +1153,7 @@ package body Adi.Layout_Util is
 
                --  The factors themselves, which is what decides whether
                --  the line is fully spoken for. Distinct from Weights,
-               --  which scales a shrink factor by the item's base.
+               --  which scales a shrink factor by the item's inner base.
                Factors : Float := 0.0;
 
                --  What the limits took back across the whole line. Which
@@ -1175,8 +1182,7 @@ package body Adi.Layout_Util is
                            Weights := Weights + Child.Flex_Grow;
                            Factors := Factors + Child.Flex_Grow;
                         else
-                           Weights := Weights + Child.Flex_Shrink
-                                                * Float (Base (I));
+                           Weights := Weights + Shrink_Weight (I);
                            Factors := Factors + Child.Flex_Shrink;
                         end if;
                      end;
@@ -1217,8 +1223,7 @@ package body Adi.Layout_Util is
                         Share : constant Float :=
                           (if Use_Grow
                            then Child.Flex_Grow / Weights
-                           else Child.Flex_Shrink * Float (Base (I))
-                                / Weights);
+                           else Shrink_Weight (I) / Weights);
                      begin
                         Child.Computed_Main :=
                           Base (I) + Pixel_Type (Float (Remain) * Share);

@@ -511,7 +511,7 @@ A percentage `width` or `height` needs a containing block, which only the layout
 | Block | `height` | the container's content height, whether the container's own height was declared or came from its content |
 | Block | `width` | the container's content width, on the same terms |
 | Flex | cross size (`height` in a row, `width` in a column) | the line's cross size, taken from the container's content box |
-| Flex | main size (`width` in a row, `height` in a column) | the container's content box. `flex-basis: 50%` and a `width: 50%` under the default `flex-basis: auto` both give the same base, since `auto` means *use the main size property*. That base is where `flex-grow`/`flex-shrink` start from, so a growing item still ends up larger. |
+| Flex | main size (`width` in a row, `height` in a column) | the container's content box. `flex-basis: 50%` and a `width: 50%` under the default `flex-basis: auto` both give the same base, since `auto` means *use the main size property*. That base is where `flex-grow`/`flex-shrink` start from, so a growing item still ends up larger. Items shrink in proportion to `flex-shrink` times that base less its padding and border (CSS Flexbox 9.7). |
 | Grid | `width`, `height` | the cell |
 
 A flex container whose own main size is still being decided — the question a percentage would resolve against — has nothing to take a fraction of. The item falls back to its content size there, which is what CSS does with an unresolvable percentage.

@@ -51,7 +51,7 @@
         "states": [],
         "type": "slider_example.float_slider.impl.slider_widget",
         "visible": true,
-        "w": 263.684,
+        "w": 250.82,
         "x": 272.0,
         "y": 116.0
        },
@@ -68,7 +68,7 @@
         "type": "adi.widget.label.label_widget",
         "visible": true,
         "w": 120.0,
-        "x": 559.684,
+        "x": 546.82,
         "y": 116.5
        },
        {
@@ -83,8 +83,8 @@
         "text": "0.5",
         "type": "slider_example.float_input.impl.value_input_widget",
         "visible": true,
-        "w": 70.316,
-        "x": 703.684,
+        "w": 83.18,
+        "x": 690.82,
         "y": 108.0
        }
       ],
@@ -164,7 +164,7 @@
         "states": [],
         "type": "slider_example.int_slider.impl.slider_widget",
         "visible": true,
-        "w": 263.684,
+        "w": 250.82,
         "x": 272.0,
         "y": 268.0
        },
@@ -181,7 +181,7 @@
         "type": "adi.widget.label.label_widget",
         "visible": true,
         "w": 120.0,
-        "x": 559.684,
+        "x": 546.82,
         "y": 272.5
        },
        {
@@ -196,8 +196,8 @@
         "text": "128",
         "type": "slider_example.int_input.impl.value_input_widget",
         "visible": true,
-        "w": 70.316,
-        "x": 703.684,
+        "w": 83.18,
+        "x": 690.82,
         "y": 264.0
        }
       ],

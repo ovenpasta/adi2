@@ -1807,7 +1807,8 @@ procedure Layout_Flex_Grid_Test is
          Declared    => (Pixel_Type'Last, Pixel_Type'Last),
          Max         => (200.0, 300.0),
          Max_Caps    => True,
-         Margin      => (1.0, 2.0, 3.0, 4.0));
+         Margin      => (1.0, 2.0, 3.0, 4.0),
+         Least       => (0.0, 0.0));
       Style : Resolved_Style :=
         (Flex_Grow   => 2.0,
          Flex_Shrink => 1.0,

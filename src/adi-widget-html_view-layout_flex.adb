@@ -180,6 +180,7 @@ package body Adi.Widget.Html_View.Layout_Flex is
       Sizes.Declared := (It.Decl_W, It.Decl_H);
       Sizes.Max      := (Max_W, Max_H);
       Sizes.Margin   := M;
+      Sizes.Least    := (Edge_W, Edge_H);
 
       if F.Is_Row then
          declare

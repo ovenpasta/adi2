@@ -5644,7 +5644,7 @@
             "text": "no shrinking past this",
             "type": "adi.widget.label.label_widget",
             "visible": true,
-            "w": 222.059,
+            "w": 219.383,
             "x": 631.0,
             "y": 8202.0
            },
@@ -5660,8 +5660,8 @@
             "text": "nor this one",
             "type": "adi.widget.label.label_widget",
             "visible": true,
-            "w": 133.941,
-            "x": 865.059,
+            "w": 136.617,
+            "x": 862.383,
             "y": 8202.0
            }
           ],

@@ -9044,6 +9044,7 @@ package body Adi.Widget is
            or else not Adi.CSS_Calc.Has_Percent (Style.Max_Height.Size)
            or else Part_Style_Again (Child.Parent.all, Main_Part).Height.Kind = Fixed;
          Sizes.Margin := Get_Margin_Px (Style);
+         Sizes.Least  := Outer_Size ((0.0, 0.0), Style);
 
          --  Down a column, an auto width is fit-content (CSS Flexbox 9.4).
          if not Is_Row_Direction (Direction) and then Width.Kind /= Fixed then
@@ -9581,10 +9582,12 @@ package body Adi.Widget is
                                             Assigned (I).Width).Height,
                                          Children_Info (I).Cap_Main),
                                       (if Float (Shrink) = 0.0
-                                       then Pixel_Type'Min
-                                              (Children_Info (I).Flex_Basis,
-                                               Children_Info (I).Max_Main)
-                                       else 0.0));
+                                       then Pixel_Type'Max
+                                              (Children_Info (I).Main_Insets,
+                                               Pixel_Type'Min
+                                                 (Children_Info (I).Flex_Basis,
+                                                  Children_Info (I).Max_Main))
+                                       else Children_Info (I).Main_Insets));
                               begin
                                  if abs (Floor
                                          - Children_Info (I).Min_Main) > 0.5

@@ -235,15 +235,15 @@ doc: 640.00x1160.00 scroll_h=2000.00
 101: TEXT_ITEM TEXT_PART z=1 [6.00,1076.00 39.00x24.00] override wrap=FALSE off=0.00,0.00 text="short"
 102: TEXT_ITEM TEXT_PART z=1 [45.00,1076.00 59.00x24.00] override wrap=FALSE off=0.00,0.00 text=" column"
 103: PANEL_ITEM ANY_PART z=0 [0.00,1070.00 320.00x52.00] override
-104: PANEL_ITEM ANY_PART z=0 [0.00,1070.00 198.04x52.00] override
-105: TEXT_ITEM TEXT_PART z=1 [17.52,1072.00 59.00x24.00] override wrap=FALSE off=0.00,0.00 text="Centred"
-106: TEXT_ITEM TEXT_PART z=1 [76.52,1072.00 33.00x24.00] override wrap=FALSE off=0.00,0.00 text=" text"
-107: TEXT_ITEM TEXT_PART z=1 [109.52,1072.00 18.00x24.00] override wrap=FALSE off=0.00,0.00 text=" in"
-108: TEXT_ITEM TEXT_PART z=1 [127.52,1072.00 13.00x24.00] override wrap=FALSE off=0.00,0.00 text=" a"
-109: TEXT_ITEM TEXT_PART z=1 [140.52,1072.00 40.00x24.00] override wrap=FALSE off=0.00,0.00 text=" fixed"
-110: TEXT_ITEM TEXT_PART z=1 [82.52,1096.00 33.00x24.00] override wrap=FALSE off=0.00,0.00 text="item"
-111: TEXT_ITEM TEXT_PART z=1 [218.52,1070.00 89.00x24.00] override wrap=FALSE off=0.00,0.00 text="Anonymous"
-112: TEXT_ITEM TEXT_PART z=1 [248.52,1094.00 29.00x24.00] override wrap=FALSE off=0.00,0.00 text="text"
+104: PANEL_ITEM ANY_PART z=0 [0.00,1070.00 198.34x52.00] override
+105: TEXT_ITEM TEXT_PART z=1 [17.67,1072.00 59.00x24.00] override wrap=FALSE off=0.00,0.00 text="Centred"
+106: TEXT_ITEM TEXT_PART z=1 [76.67,1072.00 33.00x24.00] override wrap=FALSE off=0.00,0.00 text=" text"
+107: TEXT_ITEM TEXT_PART z=1 [109.67,1072.00 18.00x24.00] override wrap=FALSE off=0.00,0.00 text=" in"
+108: TEXT_ITEM TEXT_PART z=1 [127.67,1072.00 13.00x24.00] override wrap=FALSE off=0.00,0.00 text=" a"
+109: TEXT_ITEM TEXT_PART z=1 [140.67,1072.00 40.00x24.00] override wrap=FALSE off=0.00,0.00 text=" fixed"
+110: TEXT_ITEM TEXT_PART z=1 [82.67,1096.00 33.00x24.00] override wrap=FALSE off=0.00,0.00 text="item"
+111: TEXT_ITEM TEXT_PART z=1 [218.67,1070.00 89.00x24.00] override wrap=FALSE off=0.00,0.00 text="Anonymous"
+112: TEXT_ITEM TEXT_PART z=1 [248.67,1094.00 29.00x24.00] override wrap=FALSE off=0.00,0.00 text="text"
 113: PANEL_ITEM ANY_PART z=0 [0.00,1122.00 167.00x28.00] override
 114: PANEL_ITEM ANY_PART z=0 [0.00,1122.00 167.00x28.00] override
 115: PANEL_ITEM ANY_PART z=0 [0.00,1122.00 84.00x28.00] override

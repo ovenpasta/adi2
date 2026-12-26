@@ -312,6 +312,10 @@ package Adi.Layout_Util is
       Margin      : Edge_Pixels := Zero_Edges;
       Auto_Margin : Edge_Pixels := Zero_Edges;
 
+      --  Its padding and border along the main axis, which its share of a
+      --  shrinking line leaves out (CSS Flexbox 9.7).
+      Main_Insets : Pixel_Type := 0.0;
+
       --  Output (computed by layout)
       Computed_Main  : Pixel_Type := 0.0;
       Computed_Cross : Pixel_Type := 0.0;
@@ -437,6 +441,8 @@ package Adi.Layout_Util is
       --  a height the content may have given is none (CSS 2.1 10.7).
       Max_Caps    : Boolean := True;
       Margin      : Edge_Pixels := Zero_Edges;
+      --  Its padding and border alone.
+      Least       : Size_2D := (0.0, 0.0);
    end record;
 
    --  A flex item's inputs from its own style and what it measured.

@@ -2761,6 +2761,20 @@ procedure Html_View_Test is
       Expect ("a zero basis stands over a height", 8, 0.0, 150.0, 100.0, 50.0);
       Expect ("both sharing alike", 9, 0.0, 200.0, 100.0, 50.0);
 
+      --  Items shrink in proportion to their inner base size (9.7).
+      Load
+        ("<!DOCTYPE html><style>body{margin:0}.c{display:flex;width:50px;height:50px}"
+         & ".c>div{box-sizing:border-box;width:40px;height:40px}</style>"
+         & "<div class=c><div style='background:rgb(10,20,1);padding:0 15px'></div>"
+         & "<div style='background:rgb(10,20,2)'></div></div>"
+         & "<div class=c style='flex-direction:column'>"
+         & "<div style='background:rgb(10,20,3);padding:10px 0;border:solid;border-width:5px 0'></div>"
+         & "<div style='background:rgb(10,20,4)'></div></div>");
+      Expect ("padding takes no part in shrinking", 1, 0.0, 0.0, 34.0, 40.0);
+      Expect ("the item beside it gives more", 2, 34.0, 0.0, 16.0, 40.0);
+      Expect ("nor does a border, down a column", 3, 0.0, 50.0, 40.0, 34.0);
+      Expect ("the item under it", 4, 0.0, 84.0, 40.0, 16.0);
+
       --  A wrapped column's items stretch to their line (CSS Flexbox
       --  9.4 steps 7, 8 and 11).
       Load

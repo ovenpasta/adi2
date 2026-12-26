@@ -3674,5 +3674,36 @@ begin
       end loop;
    end;
 
+   --  Items shrink in proportion to their inner base size: 10px and 40px
+   --  here (CSS Flexbox 9.7).
+   for Direction in Row .. Column loop
+      declare
+         Line : Widget_Handle := +Adi.Widget.Box.Create_Handle;
+         Kids : constant Widget_Pair (1 .. 2) := [others => +Adi.Widget.Box.Create_Handle];
+
+         function Main (K : Positive) return Pixel_Type is
+           (Get_Main_Size ((Get_Geometry (Kids (K)).Width, Get_Geometry (Kids (K)).Height),
+                           Direction));
+      begin
+         Set_Part_Style (Line, Main_Part, From
+           (Style_Rules'(Display => Set (Flex), Flex_Direction => Set (Direction),
+                         others  => <>)).Build);
+         for K in Kids'Range loop
+            Set_Part_Style (Kids (K), Main_Part, From
+              (Style_Rules'(Width   => Set (Size (Px (40.0))), Height => Set (Size (Px (40.0))),
+                            Padding => Set (CSS_Box (Px (if K = 1 then 15.0 else 0.0))),
+                            others  => <>)).Build);
+            Add_Child (Line, Kids (K));
+         end loop;
+         Set_Geometry (Line, (0.0, 0.0, 50.0, 50.0));
+         Layout (Line);
+         Test_Support.Assert
+           (abs (Main (1) - 34.0) < 0.01 and then abs (Main (2) - 16.0) < 0.01,
+            Direction'Image & ": padding takes no part in shrinking:"
+            & Main (1)'Image & Main (2)'Image);
+         Destroy (Line);
+      end;
+   end loop;
+
    Test_Support.Finish;
 end Min_Size_Test;

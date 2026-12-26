@@ -117,7 +117,7 @@
         "text": "Card One",
         "type": "adi.widget.label.label_widget",
         "visible": true,
-        "w": 552.22,
+        "w": 548.822,
         "x": 80.0,
         "y": 762.0
        },
@@ -133,7 +133,7 @@
         "text": "This style is loaded from disk at runtime.\nTry changing border radius, shadows, colors, and spacing.",
         "type": "adi.widget.label.label_widget",
         "visible": true,
-        "w": 552.22,
+        "w": 548.822,
         "x": 80.0,
         "y": 842.0
        }
@@ -147,7 +147,7 @@
       "states": [],
       "type": "adi.widget.box.box_widget",
       "visible": true,
-      "w": 652.22,
+      "w": 648.822,
       "x": 30.0,
       "y": 712.0
      },
@@ -166,8 +166,8 @@
         "text": "Card Two",
         "type": "adi.widget.label.label_widget",
         "visible": true,
-        "w": 451.78,
-        "x": 812.22,
+        "w": 455.178,
+        "x": 808.822,
         "y": 762.0
        },
        {
@@ -182,8 +182,8 @@
         "text": "Hover styles and typography changes also hot-reload.\nNo codegen step is needed.",
         "type": "adi.widget.label.label_widget",
         "visible": true,
-        "w": 451.78,
-        "x": 812.22,
+        "w": 455.178,
+        "x": 808.822,
         "y": 842.0
        }
       ],
@@ -196,8 +196,8 @@
       "states": [],
       "type": "adi.widget.box.box_widget",
       "visible": true,
-      "w": 551.78,
-      "x": 762.22,
+      "w": 555.178,
+      "x": 758.822,
       "y": 712.0
      }
     ],

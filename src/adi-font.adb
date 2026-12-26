@@ -2514,6 +2514,7 @@ package body Adi.Font is
    function Measure_Text (Attrs   : Font_Attributes;
                           Content : String) return Size_2D
    is
+      use type Adi.Bidi.Strong_Direction;
       F      : constant TTF_Font_Access := Get_TTF_Font (Attrs);
       Shown  : String renames Content (Content'First .. Adi.C_Text.Shown_Last (Content));
       W, H   : aliased int;
@@ -2537,7 +2538,13 @@ package body Adi.Font is
          return (0.0, 0.0);
       end if;
 
-      return (Pixel_Type (W), Pixel_Type (H));
+      --  Right-to-left as the shaper guesses it: with the space it begins
+      --  with, which W is without.
+      return
+        ((if Adi.Bidi.First_Strong (Shown) = Adi.Bidi.Strong_RTL
+          then Pixel_Type'Max (Pixel_Type (W), Measure_Text (Attrs, Shown, RTL => True).Width)
+          else Pixel_Type (W)),
+         Pixel_Type (H));
    end Measure_Text;
 
    function Measure_Text (Attrs   : Font_Attributes;
@@ -2549,6 +2556,7 @@ package body Adi.Font is
       Shown  : String renames Content (Content'First .. Adi.C_Text.Shown_Last (Content));
       Text   : TTF_Text_Access := null;
       W, H   : aliased int;
+      Start  : aliased TTF_SubString;
       Ok     : Adi.SDL.C_bool;
 
       procedure Create (C_Text : chars_ptr; Length : size_t) is
@@ -2563,7 +2571,7 @@ package body Adi.Font is
       Cover (F, Shown);
       Adi.C_Text.With_Text (Shown, Create'Access);
       if Text = null then
-         return Measure_Text (Attrs, Content);
+         return (0.0, 0.0);
       end if;
       --  Without HarfBuzz it keeps the font's direction.
       if not Boolean (TTF_SetTextDirection
@@ -2572,6 +2580,15 @@ package body Adi.Font is
          null;
       end if;
       Ok := TTF_GetTextSize (Text, W'Access, H'Access);
+      --  SDL_ttf sizes a right-to-left text to where its rightmost glyph
+      --  starts or its ink ends, so without the space it begins with,
+      --  drawn there: the text reaches that glyph's far edge.
+      if RTL and then Boolean (Ok)
+        and then Boolean (TTF_SetTextWrapWhitespaceVisible (Text, True))
+        and then Boolean (TTF_GetTextSubString (Text, 0, Start'Access))
+      then
+         W := int'Max (W, Start.rect.x + Start.rect.w);
+      end if;
       TTF_DestroyText (Text);
       if not Boolean (Ok) then
          return (0.0, 0.0);

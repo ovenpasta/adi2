@@ -9,6 +9,7 @@ with Ada.Text_IO;             use Ada.Text_IO;
 with Interfaces.C;            use Interfaces.C;
 with Adi.Core;                use Adi.Core;
 with Adi.CSS_Styles;          use Adi.CSS_Styles;
+with Adi.Font;
 with Adi.SDL;                 use Adi.SDL;
 with Adi.SDL.Render;          use Adi.SDL.Render;
 with Adi.SDL.Surface;         use Adi.SDL.Surface;
@@ -889,6 +890,69 @@ procedure Text_Overflow_Test is
          Assert (False, "Unexpected exception: " & Exception_Name (E));
    end Test_Html_Block_Clips_Its_Overflow;
 
+   --  Drawn in a face without a tab's glyph, which shows as a box.
+   procedure Test_White_Space_At_The_End is
+      Hebrew : constant String :=
+        Character'Val (16#D7#) & Character'Val (16#90#)
+        & Character'Val (16#D7#) & Character'Val (16#91#);
+      Ready  : Boolean;
+      Face   : Font_Handle;
+
+      --  The first inked column of Text at the window's left, and its ink.
+      procedure Draw (Text : String; First : out Integer; Ink : out Natural) is
+         W   : Adi.Window.Window_Handle :=
+           Adi.Window.Create_Window_Handle
+             ("White Space", (Pixel_Type (Win_W), Pixel_Type (Win_H)));
+         Root : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
+         Lbl : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle (Text);
+      begin
+         Set_Part_Style
+           (+Root, Main_Part,
+            From (Style_Rules'(Display          => Set (Flex),
+                               Background_Color => Set_Bg (RGB (0, 0, 0)),
+                               others           => <>)).Build);
+         Set_Part_Style
+           (+Lbl, Label_Part,
+            From (Style_Rules'(Color          => Set (RGB (255, 255, 255)),
+                               Font_Family    => Set (Face),
+                               Font_Size      => Set_Font (Px (40.0)),
+                               Text_Wrap_Mode => Set (TWM_Nowrap),
+                               others         => <>)).Build);
+         Adi.Window.Set_Enforce_Layout_Min_Size (W, False);
+         Add_Child (+Root, +Lbl);
+         Adi.Window.Set_Root (W, Widget_Handle'(+Root));
+         Adi.Window.Connect_Post_Render (W, Capture_Frame'Unrestricted_Access);
+         Adi.Window.Render (W);
+         Ink := Ink_Count (0, 0, Win_W - 1, Win_H - 1);
+         First := 0;
+         while First < Win_W and then Ink_Count (First, 0, First, Win_H - 1) = 0 loop
+            First := First + 1;
+         end loop;
+         Release_Capture;
+         Adi.Window.Destroy (W);
+      end Draw;
+
+      Bare_X, Spaced_X  : Integer;
+      Bare_Ink, Tab_Ink : Natural;
+   begin
+      Section ("white space at the end of an unwrapped text");
+      Ensure_SDL_Initialized (Ready);
+      if not Ready then
+         return;
+      end if;
+      Face := Adi.Font.Load ("vendor/noto-rtl/NotoSansHebrew-Regular.ttf");
+
+      Draw (Hebrew, Bare_X, Bare_Ink);
+      Draw (Hebrew & "  ", Spaced_X, Tab_Ink);
+      Assert (Bare_Ink > 0 and then Spaced_X - Bare_X > 10,
+              "a right-to-left text keeps it at its left");
+
+      Draw ("abc", Bare_X, Bare_Ink);
+      Draw ("abc" & ASCII.HT, Spaced_X, Tab_Ink);
+      Assert (Bare_Ink > 0 and then Tab_Ink = Bare_Ink and then Spaced_X = Bare_X,
+              "a left-to-right text draws none of it");
+   end Test_White_Space_At_The_End;
+
 begin
    Start_Suite ("Text Overflow Test");
    New_Line;
@@ -909,6 +973,8 @@ begin
    Test_Renderer_Does_Not_Break_Words;
 
    Test_Html_Block_Clips_Its_Overflow;
+   New_Line;
+   Test_White_Space_At_The_End;
    New_Line;
    Finish;
 end Text_Overflow_Test;

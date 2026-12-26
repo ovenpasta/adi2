@@ -1665,22 +1665,22 @@
 1664: TEXT_ITEM TEXT_PART z=1 [512.00,10617.20 32.00x17.00] override wrap=FALSE off=0.00,0.00 text=" right"
 1665: PANEL_ITEM ANY_PART z=0 [0.00,10646.05 640.00x45.20] override
 1666: TEXT_ITEM TEXT_PART z=1 [595.00,10657.05 32.00x22.00] override wrap=FALSE off=0.00,0.00 text="שלום" rtl bidi=BIDI_ISOLATE shape=rtl
-1667: TEXT_ITEM TEXT_PART z=1 [560.00,10657.05 35.00x22.00] override wrap=FALSE off=0.00,0.00 text=" עולם!" rtl bidi=BIDI_ISOLATE shape=rtl
-1668: TEXT_ITEM TEXT_PART z=1 [506.00,10657.05 54.00x22.00] override wrap=FALSE off=0.00,0.00 text=" הספרייה" rtl bidi=BIDI_ISOLATE shape=rtl
-1669: TEXT_ITEM TEXT_PART z=1 [502.00,10657.05 4.00x22.00] override wrap=FALSE off=0.00,0.00 text=" " rtl bidi=BIDI_ISOLATE shape=rtl
-1670: TEXT_ITEM TEXT_PART z=1 [439.00,10657.05 23.00x22.00] override wrap=FALSE off=0.00,0.00 text="Adi" rtl bidi=BIDI_ISOLATE shape=ltr
-1671: TEXT_ITEM TEXT_PART z=1 [462.00,10657.05 40.00x22.00] override wrap=FALSE off=0.00,0.00 text=" 2022" rtl bidi=BIDI_ISOLATE shape=ltr
-1672: TEXT_ITEM TEXT_PART z=1 [400.00,10657.05 39.00x22.00] override wrap=FALSE off=0.00,0.00 text=" מציגה" rtl bidi=BIDI_ISOLATE shape=rtl
-1673: TEXT_ITEM TEXT_PART z=1 [361.00,10657.05 39.00x22.00] override wrap=FALSE off=0.00,0.00 text=" טקסט" rtl bidi=BIDI_ISOLATE shape=rtl
-1674: TEXT_ITEM TEXT_PART z=1 [330.00,10657.05 31.00x22.00] override wrap=FALSE off=0.00,0.00 text=" מימין" rtl bidi=BIDI_ISOLATE shape=rtl
-1675: TEXT_ITEM TEXT_PART z=1 [280.00,10657.05 50.00x22.00] override wrap=FALSE off=0.00,0.00 text=" לשמאל," rtl bidi=BIDI_ISOLATE shape=rtl
-1676: TEXT_ITEM TEXT_PART z=1 [276.00,10657.05 4.00x22.00] override wrap=FALSE off=0.00,0.00 text=" " rtl bidi=BIDI_ISOLATE shape=rtl
-1677: TEXT_ITEM TEXT_PART z=1 [259.00,10657.05 17.00x22.00] override wrap=FALSE off=0.00,0.00 text="גם" rtl shape=rtl
-1678: TEXT_ITEM TEXT_PART z=1 [215.00,10657.05 44.00x22.00] override wrap=FALSE off=0.00,0.00 text=" מודגש" rtl shape=rtl
-1679: TEXT_ITEM TEXT_PART z=1 [211.00,10657.05 4.00x22.00] override wrap=FALSE off=0.00,0.00 text="," rtl bidi=BIDI_ISOLATE shape=rtl
-1680: TEXT_ITEM TEXT_PART z=1 [166.00,10657.05 45.00x22.00] override wrap=FALSE off=0.00,0.00 text=" ושוברת" rtl bidi=BIDI_ISOLATE shape=rtl
-1681: TEXT_ITEM TEXT_PART z=1 [129.00,10657.05 37.00x22.00] override wrap=FALSE off=0.00,0.00 text=" שורות" rtl bidi=BIDI_ISOLATE shape=rtl
-1682: TEXT_ITEM TEXT_PART z=1 [91.00,10657.05 38.00x22.00] override wrap=FALSE off=0.00,0.00 text=" כרגיל." rtl bidi=BIDI_ISOLATE shape=rtl
+1667: TEXT_ITEM TEXT_PART z=1 [556.00,10657.05 39.00x22.00] override wrap=FALSE off=0.00,0.00 text=" עולם!" rtl bidi=BIDI_ISOLATE shape=rtl
+1668: TEXT_ITEM TEXT_PART z=1 [498.00,10657.05 58.00x22.00] override wrap=FALSE off=0.00,0.00 text=" הספרייה" rtl bidi=BIDI_ISOLATE shape=rtl
+1669: TEXT_ITEM TEXT_PART z=1 [494.00,10657.05 4.00x22.00] override wrap=FALSE off=0.00,0.00 text=" " rtl bidi=BIDI_ISOLATE shape=rtl
+1670: TEXT_ITEM TEXT_PART z=1 [431.00,10657.05 23.00x22.00] override wrap=FALSE off=0.00,0.00 text="Adi" rtl bidi=BIDI_ISOLATE shape=ltr
+1671: TEXT_ITEM TEXT_PART z=1 [454.00,10657.05 40.00x22.00] override wrap=FALSE off=0.00,0.00 text=" 2022" rtl bidi=BIDI_ISOLATE shape=ltr
+1672: TEXT_ITEM TEXT_PART z=1 [388.00,10657.05 43.00x22.00] override wrap=FALSE off=0.00,0.00 text=" מציגה" rtl bidi=BIDI_ISOLATE shape=rtl
+1673: TEXT_ITEM TEXT_PART z=1 [345.00,10657.05 43.00x22.00] override wrap=FALSE off=0.00,0.00 text=" טקסט" rtl bidi=BIDI_ISOLATE shape=rtl
+1674: TEXT_ITEM TEXT_PART z=1 [310.00,10657.05 35.00x22.00] override wrap=FALSE off=0.00,0.00 text=" מימין" rtl bidi=BIDI_ISOLATE shape=rtl
+1675: TEXT_ITEM TEXT_PART z=1 [256.00,10657.05 54.00x22.00] override wrap=FALSE off=0.00,0.00 text=" לשמאל," rtl bidi=BIDI_ISOLATE shape=rtl
+1676: TEXT_ITEM TEXT_PART z=1 [252.00,10657.05 4.00x22.00] override wrap=FALSE off=0.00,0.00 text=" " rtl bidi=BIDI_ISOLATE shape=rtl
+1677: TEXT_ITEM TEXT_PART z=1 [235.00,10657.05 17.00x22.00] override wrap=FALSE off=0.00,0.00 text="גם" rtl shape=rtl
+1678: TEXT_ITEM TEXT_PART z=1 [187.00,10657.05 48.00x22.00] override wrap=FALSE off=0.00,0.00 text=" מודגש" rtl shape=rtl
+1679: TEXT_ITEM TEXT_PART z=1 [183.00,10657.05 4.00x22.00] override wrap=FALSE off=0.00,0.00 text="," rtl bidi=BIDI_ISOLATE shape=rtl
+1680: TEXT_ITEM TEXT_PART z=1 [134.00,10657.05 49.00x22.00] override wrap=FALSE off=0.00,0.00 text=" ושוברת" rtl bidi=BIDI_ISOLATE shape=rtl
+1681: TEXT_ITEM TEXT_PART z=1 [93.00,10657.05 41.00x22.00] override wrap=FALSE off=0.00,0.00 text=" שורות" rtl bidi=BIDI_ISOLATE shape=rtl
+1682: TEXT_ITEM TEXT_PART z=1 [51.00,10657.05 42.00x22.00] override wrap=FALSE off=0.00,0.00 text=" כרגיל." rtl bidi=BIDI_ISOLATE shape=rtl
 1683: PANEL_ITEM ANY_PART z=0 [0.00,10701.25 640.00x2.00] override
 1684: PANEL_ITEM ANY_PART z=0 [0.00,10725.25 640.00x34.80] override
 1685: TEXT_ITEM TEXT_PART z=1 [0.00,10725.25 35.00x33.00] override wrap=FALSE off=0.00,0.00 text="17)"
@@ -3645,22 +3645,22 @@ link [13.00,10337.10 614.00x23.20] ->
 1661: TEXT_ITEM TEXT_PART z=1 [201.00,12754.04 32.00x17.00] override wrap=FALSE off=0.00,0.00 text=" right"
 1662: PANEL_ITEM ANY_PART z=0 [0.00,12782.89 320.00x68.40] override
 1663: TEXT_ITEM TEXT_PART z=1 [275.00,12793.89 32.00x22.00] override wrap=FALSE off=0.00,0.00 text="שלום" rtl bidi=BIDI_ISOLATE shape=rtl
-1664: TEXT_ITEM TEXT_PART z=1 [240.00,12793.89 35.00x22.00] override wrap=FALSE off=0.00,0.00 text=" עולם!" rtl bidi=BIDI_ISOLATE shape=rtl
-1665: TEXT_ITEM TEXT_PART z=1 [186.00,12793.89 54.00x22.00] override wrap=FALSE off=0.00,0.00 text=" הספרייה" rtl bidi=BIDI_ISOLATE shape=rtl
-1666: TEXT_ITEM TEXT_PART z=1 [182.00,12793.89 4.00x22.00] override wrap=FALSE off=0.00,0.00 text=" " rtl bidi=BIDI_ISOLATE shape=rtl
-1667: TEXT_ITEM TEXT_PART z=1 [119.00,12793.89 23.00x22.00] override wrap=FALSE off=0.00,0.00 text="Adi" rtl bidi=BIDI_ISOLATE shape=ltr
-1668: TEXT_ITEM TEXT_PART z=1 [142.00,12793.89 40.00x22.00] override wrap=FALSE off=0.00,0.00 text=" 2022" rtl bidi=BIDI_ISOLATE shape=ltr
-1669: TEXT_ITEM TEXT_PART z=1 [80.00,12793.89 39.00x22.00] override wrap=FALSE off=0.00,0.00 text=" מציגה" rtl bidi=BIDI_ISOLATE shape=rtl
-1670: TEXT_ITEM TEXT_PART z=1 [41.00,12793.89 39.00x22.00] override wrap=FALSE off=0.00,0.00 text=" טקסט" rtl bidi=BIDI_ISOLATE shape=rtl
+1664: TEXT_ITEM TEXT_PART z=1 [236.00,12793.89 39.00x22.00] override wrap=FALSE off=0.00,0.00 text=" עולם!" rtl bidi=BIDI_ISOLATE shape=rtl
+1665: TEXT_ITEM TEXT_PART z=1 [178.00,12793.89 58.00x22.00] override wrap=FALSE off=0.00,0.00 text=" הספרייה" rtl bidi=BIDI_ISOLATE shape=rtl
+1666: TEXT_ITEM TEXT_PART z=1 [174.00,12793.89 4.00x22.00] override wrap=FALSE off=0.00,0.00 text=" " rtl bidi=BIDI_ISOLATE shape=rtl
+1667: TEXT_ITEM TEXT_PART z=1 [111.00,12793.89 23.00x22.00] override wrap=FALSE off=0.00,0.00 text="Adi" rtl bidi=BIDI_ISOLATE shape=ltr
+1668: TEXT_ITEM TEXT_PART z=1 [134.00,12793.89 40.00x22.00] override wrap=FALSE off=0.00,0.00 text=" 2022" rtl bidi=BIDI_ISOLATE shape=ltr
+1669: TEXT_ITEM TEXT_PART z=1 [68.00,12793.89 43.00x22.00] override wrap=FALSE off=0.00,0.00 text=" מציגה" rtl bidi=BIDI_ISOLATE shape=rtl
+1670: TEXT_ITEM TEXT_PART z=1 [25.00,12793.89 43.00x22.00] override wrap=FALSE off=0.00,0.00 text=" טקסט" rtl bidi=BIDI_ISOLATE shape=rtl
 1671: TEXT_ITEM TEXT_PART z=1 [277.00,12817.09 30.00x22.00] override wrap=FALSE off=0.00,0.00 text="מימין" rtl bidi=BIDI_ISOLATE shape=rtl
-1672: TEXT_ITEM TEXT_PART z=1 [227.00,12817.09 50.00x22.00] override wrap=FALSE off=0.00,0.00 text=" לשמאל," rtl bidi=BIDI_ISOLATE shape=rtl
-1673: TEXT_ITEM TEXT_PART z=1 [223.00,12817.09 4.00x22.00] override wrap=FALSE off=0.00,0.00 text=" " rtl bidi=BIDI_ISOLATE shape=rtl
-1674: TEXT_ITEM TEXT_PART z=1 [206.00,12817.09 17.00x22.00] override wrap=FALSE off=0.00,0.00 text="גם" rtl shape=rtl
-1675: TEXT_ITEM TEXT_PART z=1 [162.00,12817.09 44.00x22.00] override wrap=FALSE off=0.00,0.00 text=" מודגש" rtl shape=rtl
-1676: TEXT_ITEM TEXT_PART z=1 [158.00,12817.09 4.00x22.00] override wrap=FALSE off=0.00,0.00 text="," rtl bidi=BIDI_ISOLATE shape=rtl
-1677: TEXT_ITEM TEXT_PART z=1 [113.00,12817.09 45.00x22.00] override wrap=FALSE off=0.00,0.00 text=" ושוברת" rtl bidi=BIDI_ISOLATE shape=rtl
-1678: TEXT_ITEM TEXT_PART z=1 [76.00,12817.09 37.00x22.00] override wrap=FALSE off=0.00,0.00 text=" שורות" rtl bidi=BIDI_ISOLATE shape=rtl
-1679: TEXT_ITEM TEXT_PART z=1 [38.00,12817.09 38.00x22.00] override wrap=FALSE off=0.00,0.00 text=" כרגיל." rtl bidi=BIDI_ISOLATE shape=rtl
+1672: TEXT_ITEM TEXT_PART z=1 [223.00,12817.09 54.00x22.00] override wrap=FALSE off=0.00,0.00 text=" לשמאל," rtl bidi=BIDI_ISOLATE shape=rtl
+1673: TEXT_ITEM TEXT_PART z=1 [219.00,12817.09 4.00x22.00] override wrap=FALSE off=0.00,0.00 text=" " rtl bidi=BIDI_ISOLATE shape=rtl
+1674: TEXT_ITEM TEXT_PART z=1 [202.00,12817.09 17.00x22.00] override wrap=FALSE off=0.00,0.00 text="גם" rtl shape=rtl
+1675: TEXT_ITEM TEXT_PART z=1 [154.00,12817.09 48.00x22.00] override wrap=FALSE off=0.00,0.00 text=" מודגש" rtl shape=rtl
+1676: TEXT_ITEM TEXT_PART z=1 [150.00,12817.09 4.00x22.00] override wrap=FALSE off=0.00,0.00 text="," rtl bidi=BIDI_ISOLATE shape=rtl
+1677: TEXT_ITEM TEXT_PART z=1 [101.00,12817.09 49.00x22.00] override wrap=FALSE off=0.00,0.00 text=" ושוברת" rtl bidi=BIDI_ISOLATE shape=rtl
+1678: TEXT_ITEM TEXT_PART z=1 [60.00,12817.09 41.00x22.00] override wrap=FALSE off=0.00,0.00 text=" שורות" rtl bidi=BIDI_ISOLATE shape=rtl
+1679: TEXT_ITEM TEXT_PART z=1 [18.00,12817.09 42.00x22.00] override wrap=FALSE off=0.00,0.00 text=" כרגיל." rtl bidi=BIDI_ISOLATE shape=rtl
 1680: PANEL_ITEM ANY_PART z=0 [0.00,12861.29 320.00x2.00] override
 1681: PANEL_ITEM ANY_PART z=0 [0.00,12885.29 320.00x34.80] override
 1682: TEXT_ITEM TEXT_PART z=1 [0.00,12885.29 35.00x33.00] override wrap=FALSE off=0.00,0.00 text="17)"
@@ -5628,22 +5628,22 @@ link [13.00,12455.09 294.00x23.20] ->
 1664: TEXT_ITEM TEXT_PART z=1 [1025.00,21232.20 63.00x35.00] override wrap=FALSE off=0.00,0.00 text=" right"
 1665: PANEL_ITEM ANY_PART z=0 [0.00,21288.89 1280.00x90.40] override
 1666: TEXT_ITEM TEXT_PART z=1 [1189.00,21311.89 65.00x44.00] override wrap=FALSE off=0.00,0.00 text="שלום" rtl bidi=BIDI_ISOLATE shape=rtl
-1667: TEXT_ITEM TEXT_PART z=1 [1119.00,21311.89 70.00x44.00] override wrap=FALSE off=0.00,0.00 text=" עולם!" rtl bidi=BIDI_ISOLATE shape=rtl
-1668: TEXT_ITEM TEXT_PART z=1 [1010.00,21311.89 109.00x44.00] override wrap=FALSE off=0.00,0.00 text=" הספרייה" rtl bidi=BIDI_ISOLATE shape=rtl
-1669: TEXT_ITEM TEXT_PART z=1 [1002.00,21311.89 8.00x44.00] override wrap=FALSE off=0.00,0.00 text=" " rtl bidi=BIDI_ISOLATE shape=rtl
-1670: TEXT_ITEM TEXT_PART z=1 [874.00,21311.89 47.00x44.00] override wrap=FALSE off=0.00,0.00 text="Adi" rtl bidi=BIDI_ISOLATE shape=ltr
-1671: TEXT_ITEM TEXT_PART z=1 [921.00,21311.89 81.00x44.00] override wrap=FALSE off=0.00,0.00 text=" 2022" rtl bidi=BIDI_ISOLATE shape=ltr
-1672: TEXT_ITEM TEXT_PART z=1 [796.00,21311.89 78.00x44.00] override wrap=FALSE off=0.00,0.00 text=" מציגה" rtl bidi=BIDI_ISOLATE shape=rtl
-1673: TEXT_ITEM TEXT_PART z=1 [718.00,21311.89 78.00x44.00] override wrap=FALSE off=0.00,0.00 text=" טקסט" rtl bidi=BIDI_ISOLATE shape=rtl
-1674: TEXT_ITEM TEXT_PART z=1 [655.00,21311.89 63.00x44.00] override wrap=FALSE off=0.00,0.00 text=" מימין" rtl bidi=BIDI_ISOLATE shape=rtl
-1675: TEXT_ITEM TEXT_PART z=1 [555.00,21311.89 100.00x44.00] override wrap=FALSE off=0.00,0.00 text=" לשמאל," rtl bidi=BIDI_ISOLATE shape=rtl
-1676: TEXT_ITEM TEXT_PART z=1 [547.00,21311.89 8.00x44.00] override wrap=FALSE off=0.00,0.00 text=" " rtl bidi=BIDI_ISOLATE shape=rtl
-1677: TEXT_ITEM TEXT_PART z=1 [513.00,21311.89 34.00x44.00] override wrap=FALSE off=0.00,0.00 text="גם" rtl shape=rtl
-1678: TEXT_ITEM TEXT_PART z=1 [424.00,21311.89 89.00x44.00] override wrap=FALSE off=0.00,0.00 text=" מודגש" rtl shape=rtl
-1679: TEXT_ITEM TEXT_PART z=1 [416.00,21311.89 8.00x44.00] override wrap=FALSE off=0.00,0.00 text="," rtl bidi=BIDI_ISOLATE shape=rtl
-1680: TEXT_ITEM TEXT_PART z=1 [325.00,21311.89 91.00x44.00] override wrap=FALSE off=0.00,0.00 text=" ושוברת" rtl bidi=BIDI_ISOLATE shape=rtl
-1681: TEXT_ITEM TEXT_PART z=1 [250.00,21311.89 75.00x44.00] override wrap=FALSE off=0.00,0.00 text=" שורות" rtl bidi=BIDI_ISOLATE shape=rtl
-1682: TEXT_ITEM TEXT_PART z=1 [174.00,21311.89 76.00x44.00] override wrap=FALSE off=0.00,0.00 text=" כרגיל." rtl bidi=BIDI_ISOLATE shape=rtl
+1667: TEXT_ITEM TEXT_PART z=1 [1111.00,21311.89 78.00x44.00] override wrap=FALSE off=0.00,0.00 text=" עולם!" rtl bidi=BIDI_ISOLATE shape=rtl
+1668: TEXT_ITEM TEXT_PART z=1 [994.00,21311.89 117.00x44.00] override wrap=FALSE off=0.00,0.00 text=" הספרייה" rtl bidi=BIDI_ISOLATE shape=rtl
+1669: TEXT_ITEM TEXT_PART z=1 [986.00,21311.89 8.00x44.00] override wrap=FALSE off=0.00,0.00 text=" " rtl bidi=BIDI_ISOLATE shape=rtl
+1670: TEXT_ITEM TEXT_PART z=1 [858.00,21311.89 47.00x44.00] override wrap=FALSE off=0.00,0.00 text="Adi" rtl bidi=BIDI_ISOLATE shape=ltr
+1671: TEXT_ITEM TEXT_PART z=1 [905.00,21311.89 81.00x44.00] override wrap=FALSE off=0.00,0.00 text=" 2022" rtl bidi=BIDI_ISOLATE shape=ltr
+1672: TEXT_ITEM TEXT_PART z=1 [772.00,21311.89 86.00x44.00] override wrap=FALSE off=0.00,0.00 text=" מציגה" rtl bidi=BIDI_ISOLATE shape=rtl
+1673: TEXT_ITEM TEXT_PART z=1 [686.00,21311.89 86.00x44.00] override wrap=FALSE off=0.00,0.00 text=" טקסט" rtl bidi=BIDI_ISOLATE shape=rtl
+1674: TEXT_ITEM TEXT_PART z=1 [615.00,21311.89 71.00x44.00] override wrap=FALSE off=0.00,0.00 text=" מימין" rtl bidi=BIDI_ISOLATE shape=rtl
+1675: TEXT_ITEM TEXT_PART z=1 [507.00,21311.89 108.00x44.00] override wrap=FALSE off=0.00,0.00 text=" לשמאל," rtl bidi=BIDI_ISOLATE shape=rtl
+1676: TEXT_ITEM TEXT_PART z=1 [499.00,21311.89 8.00x44.00] override wrap=FALSE off=0.00,0.00 text=" " rtl bidi=BIDI_ISOLATE shape=rtl
+1677: TEXT_ITEM TEXT_PART z=1 [465.00,21311.89 34.00x44.00] override wrap=FALSE off=0.00,0.00 text="גם" rtl shape=rtl
+1678: TEXT_ITEM TEXT_PART z=1 [368.00,21311.89 97.00x44.00] override wrap=FALSE off=0.00,0.00 text=" מודגש" rtl shape=rtl
+1679: TEXT_ITEM TEXT_PART z=1 [360.00,21311.89 8.00x44.00] override wrap=FALSE off=0.00,0.00 text="," rtl bidi=BIDI_ISOLATE shape=rtl
+1680: TEXT_ITEM TEXT_PART z=1 [261.00,21311.89 99.00x44.00] override wrap=FALSE off=0.00,0.00 text=" ושוברת" rtl bidi=BIDI_ISOLATE shape=rtl
+1681: TEXT_ITEM TEXT_PART z=1 [178.00,21311.89 83.00x44.00] override wrap=FALSE off=0.00,0.00 text=" שורות" rtl bidi=BIDI_ISOLATE shape=rtl
+1682: TEXT_ITEM TEXT_PART z=1 [94.00,21311.89 84.00x44.00] override wrap=FALSE off=0.00,0.00 text=" כרגיל." rtl bidi=BIDI_ISOLATE shape=rtl
 1683: PANEL_ITEM ANY_PART z=0 [0.00,21399.29 1280.00x4.00] override
 1684: PANEL_ITEM ANY_PART z=0 [0.00,21447.29 1280.00x69.60] override
 1685: TEXT_ITEM TEXT_PART z=1 [0.00,21448.29 70.00x66.00] override wrap=FALSE off=0.00,0.00 text="17)"

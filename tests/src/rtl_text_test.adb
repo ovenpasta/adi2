@@ -6,6 +6,7 @@ with Adi.App;
 with Adi.Bidi;               use Adi.Bidi;
 with Adi.Core;               use Adi.Core;
 with Adi.CSS_Styles;         use Adi.CSS_Styles;
+with Adi.Font;
 with Adi.Image;
 with Adi.SDL;
 with Adi.SDL.TTF;            use Adi.SDL.TTF;
@@ -240,6 +241,52 @@ procedure Rtl_Text_Test is
 
    function Parts (Rules : Style_Rules) return Part_Style_Array is
      [Main_Part => (Style => From (Rules).Build, Enabled => True), others => <>];
+
+   procedure Test_Spaces is
+      Face  : constant Font_Handle := Adi.Font.Load ("vendor/noto-rtl/NotoSansHebrew-Regular.ttf");
+      Attrs : Adi.Font.Font_Attributes :=
+        Adi.Font.Make_Attributes
+          (Face, 24.0, Default_Font_Weight, Default_Font_Style, Default_Text_Decoration);
+
+      function Guessed (S : String) return Pixel_Type is
+        (Adi.Font.Measure_Text (Attrs, S).Width);
+      function As_RTL (S : String) return Pixel_Type is
+        (Adi.Font.Measure_Text (Attrs, S, RTL => True).Width);
+
+      Space : Pixel_Type := Guessed (" ");
+
+      --  Text is Hebrew and Spaces spaces: whole pixels of the sum.
+      procedure Check (Text : String; Spaces : Positive; Name : String) is
+      begin
+         Assert (abs (Guessed (Text) - Guessed (Hebrew) - Pixel_Type (Spaces) * Space) <= 1.0
+                   and then As_RTL (Text) = Guessed (Text),
+                 Name);
+      end Check;
+   begin
+      Section ("the spaces of a right-to-left run are measured");
+      Assert (Space > 2.0 and then As_RTL (" ") = Space, "a lone space");
+      Check (" " & Hebrew, 1, "a leading space");
+      Check ("  " & Hebrew, 2, "two of them");
+      Check (Hebrew & " ", 1, "a trailing space");
+      Check (" " & Hebrew & " ", 2, "one at each end");
+      Check (U ([16#A0#]) & Hebrew, 1, "a leading no-break space");
+      Assert (abs (As_RTL (" abc 12 ") - Guessed (" abc 12 ")) <= 1.0, "Latin forced right-to-left");
+
+      declare
+         Tall : Adi.Font.Font_Attributes := Attrs;
+      begin
+         Tall.Line_Skip := 90;
+         Assert (Adi.Font.Measure_Text (Tall, Hebrew).Height
+                   = Adi.Font.Measure_Text (Tall, "abc").Height,
+                 "a line skip leaves one line as tall in either direction");
+      end;
+
+      --  The face has no bold: SDL_ttf thickens it, and widens a space too.
+      Attrs := Adi.Font.Make_Attributes
+        (Face, 24.0, Weight_Bold, Default_Font_Style, Default_Text_Decoration);
+      Space := Guessed (" ");
+      Check (" " & Hebrew, 1, "a leading space in a synthesized bold");
+   end Test_Spaces;
 
    procedure Test_Label is
       Lbl : constant Adi.Widget.Label.Label_Handle :=
@@ -504,6 +551,7 @@ begin
 
    Test_Classes;
    Test_Shaping;
+   Test_Spaces;
    Test_Label;
    Test_Switch;
    Test_Box_Row;

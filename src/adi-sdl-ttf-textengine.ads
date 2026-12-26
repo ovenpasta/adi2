@@ -252,6 +252,15 @@ package Adi.SDL.TTF.TextEngine is
            Convention    => C,
            External_Name => "TTF_SetTextWrapWidth";
 
+   --  Keeps the white space at a line's ends in its layout, trimmed by
+   --  default.
+   function TTF_SetTextWrapWhitespaceVisible
+      (text    : TTF_Text_Access;
+       visible : C_bool) return C_bool
+      with Import        => True,
+           Convention    => C,
+           External_Name => "TTF_SetTextWrapWhitespaceVisible";
+
    --  The direction this text is shaped in, over its font's. INVALID
    --  hands it back to the font's, which by default leaves it to the
    --  shaper's guess from the script.

@@ -29,6 +29,7 @@ procedure Html_View_Rtl_Test is
    function "+" (H : HV.Html_View_Handle) return Adi.Widget.Widget_Handle renames HV."+";
 
    use type Adi.Widget.Item_Kind;
+   use type Adi.Widget.Part_Kind;
 
    W : HV.Html_View_Handle;
 
@@ -543,6 +544,25 @@ procedure Html_View_Rtl_Test is
               "Latin words in an rtl line keep their order");
       Assert (Right_Of ("three") < Geometry_Of (Alef).X and then Right_Of (Bet) <= Geometry_Of ("one").X + 0.5,
               "between the Hebrew words before and after them");
+
+      Lay_Out ("<p dir=""rtl"">" & Bet & "</p>");
+      declare
+         Alone : constant Pixel_Type := Geometry_Of (Bet).Width;
+         Panel : Rectangle := (others => 0.0);
+      begin
+         Lay_Out ("<p dir=""rtl"">" & Alef & " " & Bet & "</p>");
+         Assert (Geometry_Of (Bet).X + Alone < Geometry_Of (Alef).X - 2.0,
+                 "a space between two Hebrew words");
+         T.Select_Between (W, Bet, Bet);
+         Adi.Widget.Build_Items (+W);
+         for I in 1 .. Adi.Widget.Item_Count (+W) loop
+            if Adi.Widget.Get_Item (+W, I).Part = Adi.Widget.Selected_Part then
+               Panel := Adi.Widget.Get_Item (+W, I).Geometry;
+            end if;
+         end loop;
+         Assert (Near (Panel.X, Geometry_Of (Bet).X) and then abs (Panel.Width - Alone) <= 1.0,
+                 "the second one selected: highlighted without the space at its right");
+      end;
 
       Section ("bidi: a span of the other direction");
       Lay_Out ("<p dir=""rtl"">" & Alef & " <span dir=""ltr"" class=""lat"">abc def</span> " & Bet & "</p>");

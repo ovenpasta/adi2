@@ -7454,6 +7454,20 @@ package body Adi.Widget is
       else
          Success := TTF_SetTextWrapWidth (Text_Obj, 0);
       end if;
+      --  Unwrapped, a right-to-left text keeps the space it ends with at
+      --  its left, where its measured width has it.
+      SDL_Assert
+        (TTF_SetTextWrapWhitespaceVisible
+           (Text_Obj,
+            Adi.SDL.C_bool
+              (not It.Wrap_Text
+                 and then (case It.Shaping is
+                              when Adi.Bidi.Shape_RTL     => True,
+                              when Adi.Bidi.Shape_LTR     => False,
+                              when Adi.Bidi.Shape_Default =>
+                                Adi.Bidi.Is_Shaped_RTL
+                                  (Content, Style.Direction, Style.Unicode_Bidi)))),
+         "TTF_SetTextWrapWhitespaceVisible");
 
       --  No clip to the item's own box here. Text that does not fit is
       --  drawn outside it, which is what overflow: visible means; the

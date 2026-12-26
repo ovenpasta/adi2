@@ -27,7 +27,9 @@ private package Adi.Widget.Html_View.Customs is
    --  after the rest of it. Origin comes before specificity, as in CSS:
    --  of all of them, the default sheet's normal rules give way to the
    --  document's, and the document's !important ones to the default
-   --  sheet's.
+   --  sheet's. A property a declaration has take the parent's value
+   --  goes out of Into, and out of the rules Beneath that Into is to be
+   --  merged over: it inherits as one no rule names.
    procedure Merge_Matched
      (Self      : in out Html_View;
       Into      : in out Rule_Slots;
@@ -35,15 +37,17 @@ private package Adi.Widget.Html_View.Customs is
       Important : Boolean;
       Values    : Adi.CSS_Parser.Custom_Property_Maps.Map;
       Pseudo    : Adi.HTML_Selectors.Pseudo_Element := Adi.HTML_Selectors.No_Pseudo;
-      Origin    : Rule_Origin := Any_Origin);
+      Origin    : Rule_Origin := Any_Origin;
+      Beneath   : access Rule_Slots := null);
 
    --  Declarations naming a var(), settled from Values and merged into
-   --  Into.
+   --  Into, Beneath as for Merge_Matched.
    procedure Merge_Settled
      (Self    : in out Html_View;
       Into    : in out Rule_Slots;
       Pending : Adi.CSS_Parser.Declaration_Vectors.Vector;
-      Values  : Adi.CSS_Parser.Custom_Property_Maps.Map);
+      Values  : Adi.CSS_Parser.Custom_Property_Maps.Map;
+      Beneath : access Rule_Slots := null);
 
    --  Customs_Of, answering Parent without building anything for an
    --  element that declares no custom property, and for one whose own

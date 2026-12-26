@@ -243,9 +243,8 @@ package body Adi.Widget.Html_View.SVG is
             then
                return;
             end if;
-            --  inherit takes the parent's value; the declaration parser
-            --  drops it, which gives what an inherited property inherits
-            --  but the initial value of these two.
+            --  inherit takes the parent's value; no hint at all is that
+            --  for an inherited property, but not for these two.
             if Lower (V) = "inherit" and then Name in "opacity" | "display" then
                if Name = "opacity" then
                   Apply_Property (R, Prop_Opacity, Intern (Parent_Opacity));
@@ -258,6 +257,13 @@ package body Adi.Widget.Html_View.SVG is
             declare
                Got : constant Rule_Slots := Adi.CSS_Parser.Declaration_Slots (Name, V);
             begin
+               if Lower (V) in "inherit" | "unset"
+                 and then (for some P in CSS_Property =>
+                             Document_Inherited_Properties (P)
+                             and then State_Of (Got, P) /= Absent)
+               then
+                  return;
+               end if;
                --  A number is a length in px, as SVG reads lengths.
                if ((Name = "font-size" and then State_Of (Got, Prop_Font_Size) = Absent)
                    or else (Size and then State_Of (Got, (if Name = "width" then Prop_Width

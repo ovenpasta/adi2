@@ -4353,6 +4353,18 @@ package body Adi.CSS_Parser is
      (for some I in 1 .. T.Count =>
         Inheritable_Properties (T.Steps (I).Prop));
 
+   --  In a document, Value has all T names take the parent's values, as
+   --  if no rule named them: `inherit`, and `unset` where it is that.
+   --  Only the cascade, which has the rules beneath, can say so: a block
+   --  holding one is left to it (Rule.Pending). A colour's `inherit` is
+   --  a value of its own (Color_Reading).
+   function Takes_Parents (K : Decl_Name; T : Wide_Target; Value : String) return Boolean is
+     (Document_Sheet
+      and then (Value = "unset" or else (Value = "inherit" and then not Color_Reading (K)))
+      and then (for all I in 1 .. T.Count => Document_Inherited_Properties (T.Steps (I).Prop)));
+
+   --  The last declaration read is one (Takes_Parents).
+   Declaration_Waits : Boolean := False;
 
    procedure Read_Declaration (Slots    : in out Rule_Slots;
                                Selector : String;
@@ -4718,7 +4730,9 @@ package body Adi.CSS_Parser is
          declare
             Target : constant Wide_Target := Wide_Target_Of (Key);
          begin
-            if LV = "inherit"
+            if Takes_Parents (Key, Target, LV) then
+               Declaration_Waits := True;
+            elsif LV = "inherit"
               or else (LV = "unset" and then Inherits (Target))
             then
                Wide_Refused;
@@ -6434,6 +6448,7 @@ package body Adi.CSS_Parser is
         and then Key not in D_Stroke_Width | D_Stroke_Dasharray | D_Stroke_Dashoffset;
       Refuse_Negative := Non_Negative_Length (Key);
       Declaration_Refused := False;
+      Declaration_Waits := False;
       Declaration_Restored := False;
       if Adi.Build_Profile.Is_Development then
          Declarations_Read := Declarations_Read + 1;
@@ -7874,9 +7889,10 @@ package body Adi.CSS_Parser is
                               Weighty  : Parsed_Rule := Rule;
                               Weighty_Count : Natural := 0;
                               --  Every declaration but the custom ones, in
-                              --  order: a block naming a var() is read
-                              --  whole where it applies, so the last
-                              --  declaration of a property still wins.
+                              --  order: a block naming a var(), or taking
+                              --  a parent's value, is read whole where it
+                              --  applies, so the last declaration of a
+                              --  property still wins.
                               Rule_All, Weighty_All : Declaration_Vectors.Vector;
                               Rule_Var, Weighty_Var : Boolean := False;
                            begin
@@ -7948,6 +7964,7 @@ package body Adi.CSS_Parser is
                                                    Weighty_Var := Weighty_Var or else Uses_Var;
                                                    if not Uses_Var then
                                                       Apply_Declaration (Weighty_Style, Sel_Text, Name, Plain);
+                                                      Weighty_Var := Weighty_Var or else Declaration_Waits;
                                                       if Declaration_Refused then
                                                          Weighty_All.Delete_Last;
                                                          if not Declaration_Restored then
@@ -7965,6 +7982,7 @@ package body Adi.CSS_Parser is
                                                 end if;
                                                 if not Uses_Var then
                                                    Apply_Declaration (Rule_Style, Sel_Text, Name, Plain);
+                                                   Rule_Var := Rule_Var or else Declaration_Waits;
                                                    if Declaration_Refused then
                                                       Rule_All.Delete_Last;
                                                       if not Declaration_Restored then
@@ -8991,7 +9009,7 @@ package body Adi.CSS_Parser is
       Kept := Unsupported_Declarations = Unsupported
         and then Invalid_Declarations = Invalid
         and then not Declaration_Refused
-        and then Slot_Count (Slots) > 0;
+        and then (Slot_Count (Slots) > 0 or else LV in "inherit" | "unset");
       Restore;
       return Kept;
    exception

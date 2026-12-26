@@ -302,15 +302,14 @@ procedure CSS_SVG_Paint_Test is
               "as each property's initial value");
       Assert (Rules_For (Earlier & ".k { fill: initial; }").Fill = Opt_Fill.Cleared,
               "and stands against an earlier rule");
-      --  Every one inherits, so `unset` is `inherit`, which Adi carries
-      --  no further than a widget's parts: the declaration is dropped
-      --  and the cascade so far stands.
+      --  Every one inherits, so `unset` is `inherit`, which only a
+      --  document's cascade settles: the sheet's rules hold neither.
       Assert (Rules_For (Earlier & ".k { fill: inherit; stroke: unset; }").Fill
                 = Set_Fill (Paint (C (Red)))
                 and then Rules_For (Earlier & ".k { fill: inherit; stroke: unset; }").Stroke
                            = Set_Stroke (Paint (C (Blue))),
-              "inherit and unset are dropped");
-      Assert (not Accepts ("fill", "inherit") and then not Accepts ("stroke-width", "unset")
+              "inherit and unset read as no value");
+      Assert (Accepts ("fill", "inherit") and then Accepts ("stroke-width", "unset")
                 and then Accepts ("stroke-linejoin", "initial"),
               "and @supports says so");
    end Test_Wide_Keywords;
@@ -426,16 +425,13 @@ procedure CSS_SVG_Paint_Test is
       Assert (Adi.Widget.Html_View.Testing.Element_Style (W, "d", Found).Fill
                 = Context_Fill_Paint and then Found,
               "context-fill inherits as the keyword");
-      --  Adi's policy for every inherited property: `inherit`, and
-      --  `unset` that means it, are dropped in a document sheet too, and
-      --  the cascade so far stands.
       declare
          E : constant Resolved_Style :=
            Adi.Widget.Html_View.Testing.Element_Style (W, "e", Found);
       begin
-         Assert (Found and then Paint_Of (E.Fill) = Paint_Of (Paint (C (Blue))),
-                 "fill: inherit in a document sheet is dropped");
-         Assert (Paint_Of (E.Stroke) = Paint_Of (Paint (C (Red))), "and so is stroke: unset");
+         Assert (Found and then Paint_Of (E.Fill) = Paint_Of (Paint (RGB (9, 8, 7))),
+                 "fill: inherit takes the parent's over an earlier rule");
+         Assert (E.Stroke = No_Paint, "and so does stroke: unset");
       end;
    end Test_Document_Inheritance;
 

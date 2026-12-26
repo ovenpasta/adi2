@@ -1234,7 +1234,7 @@ package body Adi.Widget.Html_View.Cascade is
    procedure Compute_Cascade_Rules
      (Self    : in out Html_View;
       Element : Positive;
-      L       : out Rule_Slots;
+      L       : aliased out Rule_Slots;
       C       : out Computed_Cascade)
    is
       Tag    : constant String := To_String (Self.Doc.Nodes (Element).Tag_Name);
@@ -1315,17 +1315,17 @@ package body Adi.Widget.Html_View.Cascade is
          --  its own on center leaves center's alignment.
          Merge_Matched (Self, L, Hits, False, Values, Origin => Default_Origin);
          Merge_Into (L, Hints);
-         Merge_Matched (Self, Group, Hits, False, Values, Origin => Document_Origin);
+         Merge_Matched (Self, Group, Hits, False, Values, Origin => Document_Origin, Beneath => L'Access);
          Over_Group;
          Over (Inline.Rules);
-         Merge_Settled (Self, Group, Inline.Pending, Values);
+         Merge_Settled (Self, Group, Inline.Pending, Values, Beneath => L'Access);
          Over_Group;
-         Merge_Matched (Self, Group, Hits, True, Values, Origin => Document_Origin);
+         Merge_Matched (Self, Group, Hits, True, Values, Origin => Document_Origin, Beneath => L'Access);
          Over_Group;
          Over (Inline.Important);
-         Merge_Settled (Self, Group, Inline.Important_Pending, Values);
+         Merge_Settled (Self, Group, Inline.Important_Pending, Values, Beneath => L'Access);
          Over_Group;
-         Merge_Matched (Self, Group, Hits, True, Values, Origin => Default_Origin);
+         Merge_Matched (Self, Group, Hits, True, Values, Origin => Default_Origin, Beneath => L'Access);
          Over_Group;
          Intern_Lines (L);
          --  The root's overflow goes to the viewport, and, while it is
@@ -1340,11 +1340,14 @@ package body Adi.Widget.Html_View.Cascade is
          end if;
          --  The alignment travels with text-align, as browsers carry it:
          --  a text-align of the element's own ends it, and one of a rule
-         --  overrides the element's own alignment.
+         --  overrides the element's own alignment, or takes it away for
+         --  the parent's (`inherit`).
          C := (Valid      => True,
                Customs    => Customs,
                Align      =>
-                 (if Own /= Align_None and then not Above then Own
+                 (if Own /= Align_None and then not Above
+                    and then State_Of (L, Prop_Text_Align) = Valued
+                  then Own
                   elsif State_Of (L, Prop_Text_Align) = Valued then Align_None
                   else Inherited),
                Aligned_By => (if Has_Align then Align_None else Inherited));
@@ -1471,7 +1474,7 @@ package body Adi.Widget.Html_View.Cascade is
    procedure Store_Cascade (Self : in out Html_View; Element : Positive)
    with No_Inline
    is
-      L    : Rule_Slots;
+      L    : aliased Rule_Slots;
       C    : Computed_Cascade;
       Span : Rule_Span;
    begin

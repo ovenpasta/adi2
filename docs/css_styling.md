@@ -427,6 +427,11 @@ and the parser through `Adi.Log`. What the cascade already gave the
 property stands, and on a `::part` rule that is the widget's own value,
 through `Inherit_From`.
 
+A document's elements do have parents. There `inherit` of a property a
+document inherits (`Document_Inherited_Properties`), and `unset`, take
+the parent's value over any rule beneath, the default sheet's among them;
+`inherit` of any other property but a colour or `box-sizing` is dropped.
+
 `inherit` is also a `Named_Color`, and `Default_Color` is that entry, so
 the colour grammar reads it: `color`, `background-color`, the four
 `border-*-color` longhands, `outline-color`, and the `border`,
@@ -1059,11 +1064,6 @@ the renderer repeats an odd count and reads an all-zero list as `none`.
 More than `Adi.CSS_Styles.Max_Dash_Array_Length` (64) values make the
 declaration invalid. A value below 1 for `stroke-miterlimit` is invalid,
 as CSS Fill and Stroke 3 §4.2.5 says.
-
-`inherit`, and `unset` (which is `inherit` for these), are dropped in a
-document sheet as in a widget sheet, as for every inherited property: Adi
-carries a value from a widget into its parts and no further, and the
-cascade so far stands.
 
 A resolved style holds a paint as a `Paint_Id` and a dash list as a
 `Dash_Array_Id`, handles into stores `Adi.CSS_Styles` keeps (one entry per

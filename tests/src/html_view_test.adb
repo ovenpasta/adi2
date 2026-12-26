@@ -736,6 +736,45 @@ procedure Html_View_Test is
          Assert (I.Text_Wrap_Mode = Default_Text_Wrap_Mode, "text-wrap-mode: initial");
          Assert (I.Color = D.Color, "color: initial is the root's color");
       end;
+
+      --  `inherit`, and `unset` of what inherits, take the parent's over
+      --  every rule beneath, the default sheet's among them.
+      Adi.Widget.Html_View.Set_Default_Stylesheet_String
+        (W, "h2 { font-size: 24px; font-weight: bold; white-space: pre; margin: 5px }");
+      Adi.Widget.Html_View.Set_HTML
+        (W, "<style>body { font-size: 16px } h2 { font-size: inherit } "
+            & "#b { font: inherit; white-space: unset; margin: unset } "
+            & "#c { font-size: 20px } .d { font-size: inherit !important } #d { font-size: 9px } "
+            & "#e { --s: inherit; font-size: 9px; font-size: var(--s) }</style>"
+            & "<h2 id='a'>a</h2><h2 id='b'>b</h2><h2 id='c'>c</h2><h2 id='d' class='d'>d</h2>"
+            & "<h2 id='e'>e</h2><h2 id='f' style='font-weight: inherit'>f</h2>");
+      Adi.Widget.Build_Items (+W);
+      declare
+         function Of_Id (Id : String) return Resolved_Style is
+            Found : Boolean;
+         begin
+            return S : constant Resolved_Style :=
+              Adi.Widget.Html_View.Testing.Element_Style (W, Id, Found)
+            do
+               Assert (Found, Id & " has a style");
+            end return;
+         end Of_Id;
+
+         A : constant Resolved_Style := Of_Id ("a");
+         B : constant Resolved_Style := Of_Id ("b");
+      begin
+         Assert (A.Font_Size = Px (16) and then A.Font_Weight = Weight_Bold
+                   and then A.White_Space = WS_Pre,
+                 "font-size: inherit takes the parent's, and nothing else");
+         Assert (B.Font_Size = Px (16) and then B.Font_Weight = Default_Font_Weight
+                   and then B.White_Space = Default_White_Space
+                   and then B.Margin (Top) = Default_Margin,
+                 "a shorthand's inherit, and unset");
+         Assert (Of_Id ("c").Font_Size = Px (20), "a later rule still wins");
+         Assert (Of_Id ("d").Font_Size = Px (16), "an !important inherit over an id's rule");
+         Assert (Of_Id ("e").Font_Size = Px (16), "one from a var()");
+         Assert (Of_Id ("f").Font_Weight = Default_Font_Weight, "one of the style attribute");
+      end;
    end Test_Initial_Is_Not_Inherited;
 
    procedure Test_Cascade_Precedence is
@@ -8609,6 +8648,13 @@ procedure Html_View_Test is
             Assert (It.Geometry.X > 120.0, "text-align center shifts text away from left edge");
          end;
       end if;
+
+      Adi.Widget.Html_View.Set_HTML
+        (W, "<center style='text-align: inherit'><div style='width: 50px'>block</div></center>");
+      Adi.Widget.Build_Items (+W);
+      Idx := Find_Text_Item_Index (W, "block");
+      Assert (Idx > 0 and then Adi.Widget.Get_Item (+W, Positive (Idx)).Geometry.X = 0.0,
+              "text-align: inherit ends center's alignment of blocks");
 
       New_Line;
    end Test_Center_Alignment;

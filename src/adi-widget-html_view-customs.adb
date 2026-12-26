@@ -36,38 +36,78 @@ package body Adi.Widget.Html_View.Customs is
      return Custom_Set_Vectors.Constant_Reference_Type is
      (Self.Doc.Custom_Sets.Constant_Reference (Natural'Max (1, Id)));
 
-   --  A declaration naming a var(), its var()s replaced from Values and
-   --  then read, merged into Into. One Values cannot settle, or that
-   --  would pass Max_Var_Length replaced, is unset, as CSS has a value
-   --  invalid where it is computed.
+   --  A declaration left to the cascade, any var() in it replaced from
+   --  Values and then read, merged into Into. One Values cannot settle,
+   --  or that would pass Max_Var_Length replaced, is unset, as CSS has a
+   --  value invalid where it is computed. Beneath as for Merge_Matched.
    procedure Merge_Resolved
-     (Self   : in out Html_View;
-      Into   : in out Rule_Slots;
-      D      : Adi.CSS_Parser.Declaration;
-      Values : Adi.CSS_Parser.Custom_Property_Maps.Map)
+     (Self    : in out Html_View;
+      Into    : in out Rule_Slots;
+      D       : Adi.CSS_Parser.Declaration;
+      Values  : Adi.CSS_Parser.Custom_Property_Maps.Map;
+      Beneath : access Rule_Slots)
    is
-      Name : constant String := To_String (D.Name);
-      Fits : Boolean;
-      Text : constant String := Adi.CSS_Parser.Substitute_Vars (To_String (D.Value), Values, Fits);
-      Key  : constant String := Name & ":" & Text;
-      Position : constant Declaration_Rule_Maps.Cursor := Self.Doc.Declaration_Cache.Find (Key);
+      function Settled return String is
+         Fits : Boolean;
+         Text : constant String :=
+           Adi.CSS_Parser.Substitute_Vars (To_String (D.Value), Values, Fits);
+      begin
+         if not Fits
+           or else (Ada.Strings.Fixed.Index (Text, "(") > 0
+                    and then Ada.Strings.Fixed.Index (Lower (Text), "var(") > 0)
+         then
+            return "unset";
+         end if;
+         return Text;
+      end Settled;
+
+      Name  : constant String := To_String (D.Name);
+      Value : constant String := Settled;
+      Wide  : constant Boolean :=
+        Value'Length <= 7 and then Lower (Value) in "inherit" | "unset";
+      Key   : constant String := Name & ":" & Value;
+      Found : constant Declaration_Rule_Maps.Cursor := Self.Doc.Declaration_Cache.Find (Key);
+
+      procedure Take (Read : Rule_Span) is
+      begin
+         if Wide then
+            declare
+               Names : constant CSS_Property_Set :=
+                 Set_Properties (Self.Doc.Declaration_Slots, Read);
+            begin
+               if (for some P in Names'Range =>
+                     Names (P) and then Document_Inherited_Properties (P))
+               then
+                  for P in Names'Range loop
+                     if Names (P) then
+                        Remove_Property (Into, P);
+                        if Beneath /= null then
+                           Remove_Property (Beneath.all, P);
+                        end if;
+                     end if;
+                  end loop;
+                  return;
+               end if;
+            end;
+         end if;
+         Merge_Into (Into, Self.Doc.Declaration_Slots, Read);
+      end Take;
    begin
-      if not Fits then
-         Merge_Into (Into, Adi.CSS_Parser.Declaration_Slots (Name, "unset", Self.Doc.Mode = Quirks));
-         return;
-      elsif Declaration_Rule_Maps.Has_Element (Position) then
-         Merge_Into (Into, Self.Doc.Declaration_Slots, Declaration_Rule_Maps.Element (Position));
+      if Declaration_Rule_Maps.Has_Element (Found) then
+         Take (Declaration_Rule_Maps.Element (Found));
          return;
       end if;
       declare
          --  One that reads as nothing once replaced is dropped: a value
          --  Adi does not read is not always one CSS calls invalid.
-         Settles : constant Boolean := Ada.Strings.Fixed.Index (Lower (Text), "var(") = 0;
-         Rules   : constant Rule_Slots :=
-           Adi.CSS_Parser.Declaration_Slots
-             (Name, (if Settles then Text else "unset"), Self.Doc.Mode = Quirks);
-         Span    : Rule_Span;
+         Rules : Rule_Slots :=
+           Adi.CSS_Parser.Declaration_Slots (Name, Value, Self.Doc.Mode = Quirks);
+         Span  : Rule_Span;
       begin
+         --  The parent's reads so too: `initial` names its properties.
+         if Wide and then Slot_Count (Rules) = 0 and then Adi.CSS_Parser.Accepts (Name, Value) then
+            Rules := Adi.CSS_Parser.Declaration_Slots (Name, "initial");
+         end if;
          Intern_Lines (Rules);
          --  All forgotten once Max_Declarations, or keys of
          --  Max_Declaration_Bytes, would be kept.
@@ -82,8 +122,10 @@ package body Adi.Widget.Html_View.Customs is
             Add (Self.Doc.Declaration_Slots, Rules, Span);
             Self.Doc.Declaration_Cache.Insert (Key, Span);
             Self.Doc.Declaration_Bytes := Self.Doc.Declaration_Bytes + Key'Length;
+            Take (Span);
+         else
+            Merge_Into (Into, Rules);
          end if;
-         Merge_Into (Into, Rules);
       end;
    end Merge_Resolved;
 
@@ -94,7 +136,8 @@ package body Adi.Widget.Html_View.Customs is
       Important : Boolean;
       Values    : Adi.CSS_Parser.Custom_Property_Maps.Map;
       Pseudo    : Adi.HTML_Selectors.Pseudo_Element := Adi.HTML_Selectors.No_Pseudo;
-      Origin    : Rule_Origin := Any_Origin)
+      Origin    : Rule_Origin := Any_Origin;
+      Beneath   : access Rule_Slots := null)
    is
       use type Adi.HTML_Selectors.Pseudo_Element;
    begin
@@ -115,7 +158,7 @@ package body Adi.Widget.Html_View.Customs is
                then
                   Merge_Into (Into, Self.Doc.Sheet_Slots, Self.Doc.Sheet_Rules (R).Rules);
                   for D of Self.Doc.Sheet_Rules (R).Pending loop
-                     Merge_Resolved (Self, Into, D, Values);
+                     Merge_Resolved (Self, Into, D, Values, Beneath);
                   end loop;
                end if;
             end loop;
@@ -127,10 +170,11 @@ package body Adi.Widget.Html_View.Customs is
      (Self    : in out Html_View;
       Into    : in out Rule_Slots;
       Pending : Adi.CSS_Parser.Declaration_Vectors.Vector;
-      Values  : Adi.CSS_Parser.Custom_Property_Maps.Map) is
+      Values  : Adi.CSS_Parser.Custom_Property_Maps.Map;
+      Beneath : access Rule_Slots := null) is
    begin
       for D of Pending loop
-         Merge_Resolved (Self, Into, D, Values);
+         Merge_Resolved (Self, Into, D, Values, Beneath);
       end loop;
    end Merge_Settled;
 

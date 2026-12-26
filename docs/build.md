@@ -145,9 +145,11 @@ generated from (its header names it).
 (the WebAssembly port and the OpenGL demo do not). Each frame is probed,
 so overflowing a stack raises `Storage_Error` instead of writing past
 the guard page, which a task's stack, unlike the main thread's, does not
-survive. It costs nothing measurable on layout. gprbuild recompiles for
-changed switches only with `-s`; `run_tests.sh` and `build_examples.sh`
-pass it.
+survive. On macOS (arm64) an overflow ends the program, whatever handlers
+it has: GNAT's runtime cannot unwind past a frame whose probe faults, and
+reports `STORAGE_ERROR : stack overflow` as unhandled. Probing costs
+nothing measurable on layout. gprbuild recompiles for changed switches
+only with `-s`; `run_tests.sh` and `build_examples.sh` pass it.
 
 ## Stack usage
 

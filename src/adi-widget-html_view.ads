@@ -233,7 +233,8 @@ package Adi.Widget.Html_View is
    --  either policy, but for Storage_Error, which the document's depth
    --  may have caused. A stack overflow mostly reaches the view as
    --  Program_Error, raised by finalization the overflow left no room
-   --  for, rather than Storage_Error.
+   --  for, rather than Storage_Error; on macOS (arm64) it reaches no
+   --  handler and ends the program.
    type Failure_Policy is (Contain, Propagate);
 
    --  Raised by Set_HTML, Clear, the setters that read the document

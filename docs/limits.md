@@ -96,7 +96,8 @@ nodes do), and its styles go to the store.
 Private but for what `Statistics` and `Work_Exhausted` report against
 (`Max_Document_Nodes`, `Max_Bidi_Block_Characters`, `Max_Bidi_Line_Slots`,
 `Min_Document_Work`, `Document_Work_Factor`) and `Max_Depth`, whose
-documents the stack must hold. `Max_Alt_Text_Bytes` is in `Replaced`,
+documents the stack must hold (on macOS an overflow is fatal, see
+[build](build.md#stack-checking)). `Max_Alt_Text_Bytes` is in `Replaced`,
 `Max_Kept_Measure_Bytes` and `Max_Kept_Measures` in `Metrics`.
 
 | Constant | Value | Bounds | Past it |

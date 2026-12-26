@@ -4,6 +4,7 @@ with Ada.Exceptions;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ada.Text_IO;
 with Adi.Build_Profile;
+with Adi.Build_Target;
 with Adi.Core;
 with Adi.Dispatch;
 with Adi.CSS_Styles;      use Adi.CSS_Styles;
@@ -980,7 +981,14 @@ begin
    Adi.Font.Set_Default_Font
      (Adi.Font.Load ("vendor/open-sans/static/OpenSans-Regular.ttf"));
 
-   Test_Stack_Overflow;
+   --  GNAT's runtime for macOS on arm64 ends the program there: no
+   --  handler is reached (docs/html_view_spec.md, "What stays fatal").
+   if Adi.Build_Target."=" (Adi.Build_Target.Platform, Adi.Build_Target.macOS) then
+      Ada.Text_IO.Put_Line
+        ("skipped: a document past the stack: a stack overflow is fatal on macOS");
+   else
+      Test_Stack_Overflow;
+   end if;
    Test_Callbacks;
    Test_Destroyed_By_Callback;
    Test_Walks;

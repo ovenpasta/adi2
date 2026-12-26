@@ -75,7 +75,7 @@ Page-sized or input-sized data never lives on the primary stack, which holds a f
 - Recursion over input nesting is capped by a named limit. A level keeps on the heap (or as an `Adi.Resolved_Styles` handle) what it holds across the recursion, and does its other work in `No_Inline` helpers that return before it recurses.
 - Instances and access types live at library level, not in a recursive routine or the one enclosing it.
 
-Everything is compiled with `-fstack-check`, so an overflow raises `Storage_Error`. Unwinding it may leave no room for the finalization of the deepest frames, which then raises `Program_Error` and leaves the containers they referenced busy for good: state an overflow can reach is dropped whole, not reused (`Html_View` keeps a document on the heap and drops it at its failure boundary). `tools/stack_usage.py` checks the hostile-input units for new dynamic and oversized frames ([build](build.md#stack-usage)).
+Everything is compiled with `-fstack-check`, so an overflow raises `Storage_Error`, except on macOS (arm64), where it ends the program ([build](build.md#stack-checking)). Unwinding it may leave no room for the finalization of the deepest frames, which then raises `Program_Error` and leaves the containers they referenced busy for good: state an overflow can reach is dropped whole, not reused (`Html_View` keeps a document on the heap and drops it at its failure boundary). `tools/stack_usage.py` checks the hostile-input units for new dynamic and oversized frames ([build](build.md#stack-usage)).
 
 ## Widget API Conventions
 

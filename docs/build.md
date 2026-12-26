@@ -138,6 +138,34 @@ ADI_UNICODE_TESTS=~/ucd ./tests/bin/bidi_test
 Take the files of the Unicode version `src/adi-bidi_data.ads` was
 generated from (its header names it).
 
+### html5lib tree-construction cases
+
+`tests/bin/html5lib_test` reads html5lib's cases, as the Web Platform
+Tests keep them, and compares each tree with the one the HTML view
+builds: elements, attributes and text. The files are not in the
+repository; `ADI_HTML5LIB_TESTS` names a directory that holds them, and
+without it the test prints a note and passes:
+
+```bash
+git init -q ~/wpt && cd ~/wpt
+git sparse-checkout set html/syntax/parsing/resources
+git fetch --depth 1 --filter=blob:none https://github.com/web-platform-tests/wpt \
+    ce7ec4ba11aa2ceac6c330dbde92af3caa1494bc
+git checkout -q FETCH_HEAD
+cd -
+export ADI_HTML5LIB_TESTS=~/wpt/html/syntax/parsing/resources
+./tests/bin/html5lib_test
+```
+
+The Linux workflow (`.github/workflows/linux.yml`) fetches the same
+commit for the suite: change both together.
+
+Left out are the cases of fragments, of scripting, and of what the view
+documents it does not read (MathML, framesets, templates).
+`tests/goldens/html5lib.txt` lists the others that fail, by file and
+number: a case that fails and is not there fails the test, one there that
+passes is reported, and `--update` writes the list again.
+
 ## Stack checking
 
 `adi.gpr`, the tests, the examples, the browser and the projects

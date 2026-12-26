@@ -79,6 +79,12 @@ package Adi.Widget.Html_View.Testing is
    --  for ::before and ::after are left out.
    function Document_Tree (H : Html_View_Handle; Whole : Boolean := False) return String;
 
+   --  The document from the html element as html5lib's test files write
+   --  one: a line a node or attribute, "| " and two spaces a level before
+   --  it; <name>, <svg name>, the attributes by name, "text", text in a
+   --  row joined.
+   function Html5lib_Tree (H : Html_View_Handle) return String;
+
    --  The measurements the view keeps.
    function Kept_Trial_Count (H : Html_View_Handle) return Natural;
 

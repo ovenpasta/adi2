@@ -3,6 +3,8 @@
 
 pragma Ada_2022;
 
+with Ada.Containers.Indefinite_Ordered_Maps;
+with Ada.Strings.Fixed;
 with Ada.Unchecked_Conversion;
 with Interfaces;
 with Adi.CSS_Styles.Rule_Pools;
@@ -255,6 +257,81 @@ package body Adi.Widget.Html_View.Testing is
       end loop;
       return To_String (Result);
    end Document_Tree;
+
+   function Html5lib_Tree (H : Html_View_Handle) return String is
+      package Attribute_Maps is new Ada.Containers.Indefinite_Ordered_Maps (String, String);
+      V      : constant access constant Html_View := View (H);
+      Result : Unbounded_String;
+      --  Nodes to visit, last first, with their level; and the level of
+      --  the text the result ends in, -1 for none.
+      Todo, Levels : Node_Index_Vectors.Vector;
+      In_Text      : Integer := -1;
+
+      procedure Add_Attributes (N : Positive; Level : Natural) is
+         Raw   : constant String := To_String (V.Doc.Nodes (N).Attrs.Raw_Attrs);
+         Found : Attribute_Maps.Map;
+
+         procedure Take (Key : String; First : Positive; Last : Natural; Stop : out Boolean) is
+            Colon : constant Natural := Ada.Strings.Fixed.Index (Key, ":");
+            Name  : String :=
+              (if V.Doc.Nodes (N).Namespace = SVG_Namespace then Markup.SVG_Attribute_Name (Key) else Key);
+         begin
+            Stop := False;
+            if Colon > 0 and then V.Doc.Nodes (N).Namespace = SVG_Namespace
+              and then Markup.Foreign_Attribute_Namespace (Key) in Markup.XLink_Namespace | Markup.XML_Namespace
+            then
+               Name (Colon) := ' ';
+            end if;
+            if not Found.Contains (Name) then
+               Found.Insert (Name, Markup.Decode_Entities (Raw (First .. Last), In_Attribute => True));
+            end if;
+         end Take;
+      begin
+         Markup.Scan_Attributes (Raw, Take'Access);
+         for Position in Found.Iterate loop
+            Append (Result, "| " & Level * "  " & Attribute_Maps.Key (Position) & "=""");
+            Append (Result, Attribute_Maps.Element (Position) & """" & ASCII.LF);
+         end loop;
+      end Add_Attributes;
+   begin
+      if V = null or else V.Doc.Nodes.Is_Empty then
+         return "";
+      end if;
+      Todo.Append (1);
+      Levels.Append (0);
+      while not Todo.Is_Empty loop
+         declare
+            N     : constant Positive := Todo.Last_Element;
+            Level : constant Natural := Levels.Last_Element;
+            Space : constant String := "| " & Ada.Strings.Fixed."*" (Level, "  ");
+         begin
+            Todo.Delete_Last;
+            Levels.Delete_Last;
+            if V.Doc.Nodes (N).Kind = Text_Node and then In_Text = Level then
+               Head (Result, Length (Result) - 2);
+               Append (Result, V.Doc.Nodes (N).Text);
+               Append (Result, """" & ASCII.LF);
+            elsif not V.Doc.Nodes (N).Generated then
+               In_Text := (if V.Doc.Nodes (N).Kind = Text_Node then Level else -1);
+               case V.Doc.Nodes (N).Kind is
+                  when Text_Node =>
+                     Append (Result, Space & """" & V.Doc.Nodes (N).Text & """" & ASCII.LF);
+                  when Break_Node =>
+                     Append (Result, Space & "<br>" & ASCII.LF);
+                  when Element_Node =>
+                     Append (Result, Space & (if V.Doc.Nodes (N).Namespace = SVG_Namespace then "<svg " else "<")
+                             & V.Doc.Nodes (N).Tag_Name & ">" & ASCII.LF);
+                     Add_Attributes (N, Level + 1);
+                     for K in reverse 1 .. V.Doc.Nodes (N).Children.Last_Index loop
+                        Todo.Append (V.Doc.Nodes (N).Children (K));
+                        Levels.Append (Level + 1);
+                     end loop;
+               end case;
+            end if;
+         end;
+      end loop;
+      return To_String (Result);
+   end Html5lib_Tree;
 
    function Kept_Trial_Count (H : Html_View_Handle) return Natural is
      (if View (H) = null then 0 else Natural (View (H).Doc.Trials.Length));

@@ -24,6 +24,22 @@ jobs:
       - name: Build the library
         run: alr build -- -j0
 
+      #  Data html5lib_test reads (docs/build.md), at one commit, whose hash
+      #  git checks. The step fails when it cannot be had.
+      - name: Fetch the html5lib cases
+        run: |
+          git init -q "$RUNNER_TEMP/wpt" && cd "$RUNNER_TEMP/wpt"
+          git remote add origin https://github.com/web-platform-tests/wpt
+          git sparse-checkout set html/syntax/parsing/resources
+          for try in 1 2 3; do
+            git fetch -q --depth 1 --filter=blob:none origin \
+              ce7ec4ba11aa2ceac6c330dbde92af3caa1494bc \
+              && git checkout -q FETCH_HEAD && break
+            [ "$try" -lt 3 ]
+            sleep 10
+          done
+          echo "ADI_HTML5LIB_TESTS=$PWD/html/syntax/parsing/resources" >> "$GITHUB_ENV"
+
       #  TEST_TIMEOUT: a margin for a runner slower than a development
       #  machine; the PASS lines report what each test took.
       - name: Run the suite

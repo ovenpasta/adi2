@@ -1,0 +1,15 @@
+# html5lib tree-construction cases that fail: file, number, source.
+blocks 11 <!doctype html><p>foo<details>bar<p>baz
+blocks 12 <!doctype html><details><p>foo</details>bar
+domjs-unsafe 2 <svg><![CDATA[foo\0Dbar]]>
+domjs-unsafe 3 <svg><![CDATA[foo\0D\0Abar]]>
+plain-text-unsafe 29 <!DOCTYPE html><pre>\0D\0A\0D\0AA</pre>
+plain-text-unsafe 30 <!DOCTYPE html><pre>\0D\0DA</pre>
+tests20 7 <!doctype html><p><button><details>
+tests3 12 <!DOCTYPE html><pre>&#x0a;&#x0a;A</pre>
+webkit01 19 <bdy><br foo="bar"></body>
+webkit01 21 <bdy></body><br foo="bar">
+webkit02 45 <select><button><selectedcontent></button><option>X
+webkit02 46 <select><button><selectedcontent></button><option>x<i>i<b>ib</i>b
+webkit02 47 <select><button><selectedcontent></button><option>X<option>Y
+webkit02 48 <select><button><selectedcontent></button><option>X<option selected>Y

@@ -4003,6 +4003,37 @@ procedure Html_View_Test is
                  & "<div style='width: 10px; height: 80px'></div>" & Box & "</div>", "", 0.0, 30.0);
       Expect_In ("<div id=c class=f style='height: auto; max-height: 50px; align-items: flex-end'>"
                  & "<div style='width: 10px; height: 80px'></div>" & Box & "</div>", "", 0.0, 30.0);
+
+      --  Auto margins between insets (CSS 2.1 10.3.7, 10.6.4).
+      Expect ("", "inset: 0; margin: auto", 40.0, 40.0);
+      Expect ("", "inset: 0; margin: auto 5px 5px auto", 75.0, 75.0);
+      Expect ("", "left: 10px; right: 30px; margin: 0 auto", 30.0, 0.0);
+      Expect ("", "inset: 0; margin: auto; width: 140px; height: 140px", 0.0, -20.0);
+      Expect ("direction: rtl", "inset: 0; margin: auto; width: 140px", -40.0, 40.0);
+      Expect ("", "inset: 0; margin: auto; width: auto; max-width: 60px; height: auto", 20.0, 0.0);
+      Expect ("", "top: 0; bottom: 0; margin: auto", 0.0, 40.0);
+      --  Where insets pass each other the end one gives way (CSS
+      --  Position 3 4.1).
+      Expect ("", "left: 70px; right: 50px; margin: auto", 70.0, 0.0);
+      Expect ("direction: rtl", "left: 70px; right: 50px; margin: auto", 30.0, 0.0);
+      Expect ("direction: rtl", "inset: 90px; margin: 0 -10px; width: auto; height: auto", 0.0, 90.0);
+      Expect ("height: 20px", "top: 30px; bottom: 0; margin: auto; height: auto",
+              0.0, 30.0);
+      Expect ("height: 20px", "top: 30px; bottom: 0; margin: auto", 0.0, 20.0);
+      Expect ("height: 20px", "top: 30px; bottom: 0; margin: auto 0 0", 0.0, 10.0);
+      --  The containing block's direction, not the parent's or its own.
+      Expect_In ("<div id=c><div style='direction: rtl'>" & Box & "</div></div>",
+                 "inset: 0; margin: auto; width: 140px", 0.0, 40.0);
+      Expect_In ("<div id=c style='direction: rtl'><div style='direction: ltr'>" & Box
+                 & "</div></div>", "inset: 0; margin: auto; width: 140px", -40.0, 40.0);
+      Expect ("", "direction: rtl; inset: 0; margin: auto; width: 140px", 0.0, 40.0);
+      Expect ("direction: rtl", "position: fixed; left: 0; right: 0; margin: auto; width: 700px",
+              0.0, 0.0);
+      Expect_In ("<style>html { direction: rtl }</style><div id=c style='direction: ltr'>" & Box
+                 & "</div>", "position: fixed; left: 0; right: 0; margin: auto; width: 700px",
+                 -100.0, 0.0);
+      Expect ("display: flex; justify-content: flex-end", "top: 0; bottom: 0; margin: auto",
+              80.0, 40.0);
       New_Line;
    end Test_Absolute_Alignment;
 

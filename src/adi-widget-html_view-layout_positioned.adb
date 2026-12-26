@@ -753,38 +753,29 @@ package body Adi.Widget.Html_View.Layout_Positioned is
       end loop;
    end Apply_Shifts;
 
-   --  An absolutely positioned replaced box (CSS 2.1 10.3.8, 10.6.5):
-   --  its size Size_Replaced's, the room its insets leave what a ratio
-   --  without a natural size fills; then, where the insets on both
-   --  sides are set, auto margins share what is left, the start one
-   --  giving way when it is negative across. W and H are its border box.
-   procedure Size_Replaced_Absolute
-     (C          : Layout_Context;
-      Style      : Resolved_Style;
-      Nat        : Natural_Size;
+   --  Where the insets on both sides are set, auto margins share what a
+   --  W by H border box leaves between them, the start one giving way
+   --  when it is negative across (CSS 2.1 10.3.7, 10.3.8, 10.6.4,
+   --  10.6.5). RTL: the containing block's direction.
+   procedure Share_Auto_Margins
+     (Style      : Resolved_Style;
+      RTL        : Boolean;
       CB         : Rectangle;
       L, R, T, B : Pixel_Type;
-      Insets     : Edge_Pixels;
-      M          : in out Edge_Pixels;
-      W, H       : out Pixel_Type)
+      W, H       : Pixel_Type;
+      M          : in out Edge_Pixels)
    with No_Inline;
 
-   procedure Size_Replaced_Absolute
-     (C          : Layout_Context;
-      Style      : Resolved_Style;
-      Nat        : Natural_Size;
+   procedure Share_Auto_Margins
+     (Style      : Resolved_Style;
+      RTL        : Boolean;
       CB         : Rectangle;
       L, R, T, B : Pixel_Type;
-      Insets     : Edge_Pixels;
-      M          : in out Edge_Pixels;
-      W, H       : out Pixel_Type)
+      W, H       : Pixel_Type;
+      M          : in out Edge_Pixels)
    is
       None : constant Pixel_Type := Pixel_Type'Last;
-      function Set (V : Pixel_Type) return Pixel_Type is (if V = None then 0.0 else V);
    begin
-      Size_Replaced_Box
-        (C, Style, Nat, CB.Width, CB.Height, Insets,
-         CB.Width - Set (L) - Set (R) - M.Left - M.Right, W, H);
       if L /= None and then R /= None then
          declare
             Auto_L : constant Boolean := Style.Margin (Left).Kind = Auto;
@@ -795,7 +786,7 @@ package body Adi.Widget.Html_View.Layout_Positioned is
                if Free >= 0.0 then
                   M.Left := Free / 2.0;
                   M.Right := Free / 2.0;
-               elsif Style.Direction = Dir_RTL then
+               elsif RTL then
                   M.Left := Free;
                else
                   M.Right := Free;
@@ -823,7 +814,7 @@ package body Adi.Widget.Html_View.Layout_Positioned is
             end if;
          end;
       end if;
-   end Size_Replaced_Absolute;
+   end Share_Auto_Margins;
 
    --  Where a flex container's absolute child, a W by H border box, is
    --  put: aligned in Box, the container's content box, as its only item,
@@ -901,8 +892,11 @@ package body Adi.Widget.Html_View.Layout_Positioned is
             Font  : constant Pixel_Type := Local_Font_Size_Px (C, Style);
             N     : Node;
             Src   : constant Item_Source := (Element => E.Element, First => 1, Last => 1, others => <>);
-            M     : Edge_Pixels :=
+            --  Its margins, auto ones zero, as its own flow has them;
+            --  M is where they put it.
+            Flow_M : constant Edge_Pixels :=
               Resolve_Margin_Edges (C, Style.Margin, Style, CB.Width);
+            M     : Edge_Pixels := Flow_M;
             Pad   : constant Edge_Pixels :=
               Resolve_Box_Edges (C, Style.Padding, Style, CB.Width);
             Brd   : constant Edge_Pixels := Border_Edges (C, Style);
@@ -919,10 +913,25 @@ package body Adi.Widget.Html_View.Layout_Positioned is
                else Pixel_Type'Last);
 
             None : constant Pixel_Type := Pixel_Type'Last;
-            L : constant Pixel_Type := Px (Style.Left, CB.Width);
-            R : constant Pixel_Type := Px (Style.Right, CB.Width);
+
+            --  An inset on the end side gives way where the two pass each
+            --  other, so that they leave nothing, not less (CSS Position 3
+            --  4.1).
+            function Giving_Way (Inset, Start, Of_Size : Pixel_Type) return Pixel_Type is
+              (if Inset = None or else Start = None then Inset
+               else Pixel_Type'Min (Inset, Of_Size - Start));
+
+            --  The containing block's direction.
+            RTL : constant Boolean :=
+              (if E.Block = 0 then C.Root_Direction = Dir_RTL else Containing (E.Block).RTL);
+            Left_Px  : constant Pixel_Type := Px (Style.Left, CB.Width);
+            Right_Px : constant Pixel_Type := Px (Style.Right, CB.Width);
+            L : constant Pixel_Type :=
+              (if RTL then Giving_Way (Left_Px, Right_Px, CB.Width) else Left_Px);
+            R : constant Pixel_Type :=
+              (if RTL then Right_Px else Giving_Way (Right_Px, Left_Px, CB.Width));
             T : constant Pixel_Type := Px (Style.Top, CB.Height);
-            B : constant Pixel_Type := Px (Style.Bottom, CB.Height);
+            B : constant Pixel_Type := Giving_Way (Px (Style.Bottom, CB.Height), T, CB.Height);
 
             function Clamped
               (V : Pixel_Type; Min_S, Max_S : Size_Value; Of_Size, Edges : Pixel_Type)
@@ -947,13 +956,17 @@ package body Adi.Widget.Html_View.Layout_Positioned is
             C.Block_Def_H := CB.Height;
             Copy_Node (Self, E.Element, N);
             if RB.Mode = Picture then
-               Size_Replaced_Absolute
-                 (C, Style, RB.Nat, CB, L, R, T, B,
+               --  Its size Size_Replaced's, the room its insets leave
+               --  what a ratio without a natural size fills.
+               Size_Replaced_Box
+                 (C, Style, RB.Nat, CB.Width, CB.Height,
                   (Top    => Pad.Top + Brd.Top,
                    Right  => Pad.Right + Brd.Right,
                    Bottom => Pad.Bottom + Brd.Bottom,
                    Left   => Pad.Left + Brd.Left),
-                  M, W, H);
+                  CB.Width - (if L = None then 0.0 else L) - (if R = None then 0.0 else R)
+                  - Flow_M.Left - Flow_M.Right,
+                  W, H);
             else
                W := Box_Px (C, Style.Width, CB.Width, Style, Insets_W);
                --  A table is measured whatever its width: none is narrower
@@ -996,13 +1009,15 @@ package body Adi.Widget.Html_View.Layout_Positioned is
                end if;
             end if;
 
+            Share_Auto_Margins
+              (Style, RTL, CB, L, R, T, B, W, H, M);
             --  Its height, where its place depends on it; a table is no
             --  shorter than its content.
             Tall := H;
             if (H = None or else Is_Table) and then T = None
               and then (B /= None or else E.Container.Is_Flex)
             then
-               Tall := Height_At (C, N, Src, E.Parent_Style, M, CB.Width, W);
+               Tall := Height_At (C, N, Src, E.Parent_Style, Flow_M, CB.Width, W);
                if H /= None then
                   Tall := Pixel_Type'Max (H, Tall);
                end if;
@@ -1049,7 +1064,7 @@ package body Adi.Widget.Html_View.Layout_Positioned is
                Lay_Out_Absolutes.C.Open_Layer := E.Layer;
                Lay_Out_Item
                  (Lay_Out_Absolutes.C, N, Src, E.Parent_Style, To_String (E.Link), (Box_X, Box_Y, W, 0.0),
-                  (if RB.Mode = Picture then Zero_Edges else M),
+                  (if RB.Mode = Picture then Zero_Edges else Flow_M),
                   CB.Width, Normal_Sizing, Bottom, Extent,
                   Def_H => (if H = None then -1.0 else H));
                Lay_Out_Absolutes.C.Absolute_Layer := 0;

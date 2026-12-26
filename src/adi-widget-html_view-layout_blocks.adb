@@ -877,6 +877,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
                      Border => Border_Px,
                      DX     => Rel_DX,
                      DY     => Rel_DY,
+                     RTL    => Style.Direction = Dir_RTL,
                      Clip   => Open_Clip));
                E.Containing_Index := Natural (Containing.Last_Index);
                Open_Containing.Append (E.Containing_Index);

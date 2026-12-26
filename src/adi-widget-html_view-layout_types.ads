@@ -526,6 +526,7 @@ private package Adi.Widget.Html_View.Layout_Types is
       Panel  : Positive := 1;
       Border : Edge_Pixels := Zero_Edges;
       DX, DY : Pixel_Type := 0.0;
+      RTL    : Boolean := False;
       --  The innermost clip at it or around it: what clips the
       --  absolutes it contains.
       Clip   : Natural := 0;

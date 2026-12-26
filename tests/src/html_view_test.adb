@@ -3850,6 +3850,26 @@ procedure Html_View_Test is
             & "top: 50%; margin-top: -10px; height: 20px'>centred</div></div>");
       Expect ("centring by half the height", Geom ("centred").Y, 90.0);
 
+      --  An absolute box of automatic height under its limits.
+      Load ("<style>.m { position: absolute; left: 0; bottom: 0 }</style>"
+            & "<div style='position: relative; height: 200px'>"
+            & "<div class='m' style='min-height: 25%'>least</div>"
+            & "<div class='m' style='max-height: 10px'>most</div>"
+            & "<div class='m' style='min-height: 60px'><div style='height: 50%; display: flex; "
+            & "align-items: flex-end'><span>inside</span></div></div></div>");
+      Expect ("min-height", Geom ("least").Y, 150.0);
+      Expect ("max-height", Geom ("most").Y, 190.0);
+      Expect ("which stays indefinite", Geom ("inside").Y, 140.0);
+
+      --  Both insets and a width: the end one gives way.
+      Load ("<style>.o { position: absolute; left: 10px; right: 20px; width: 100px }</style>"
+            & "<div dir='rtl' style='position: relative; width: 300px'>"
+            & "<div class='o' dir='ltr'>left</div></div>"
+            & "<div style='position: relative; width: 300px'><div class='o' dir='rtl'>"
+            & "<span dir='ltr' style='float: left'>right</span></div></div>");
+      Expect ("left in rtl", Geom ("left").X, 180.0);
+      Expect ("else right", Geom ("right").X, 10.0);
+
       Load ("<p>top</p><div style='position: relative; margin-left: 40px; padding: 10px; "
             & "height: 100px'><p>in</p><div style='position: absolute; right: 0; bottom: 0; "
             & "width: 50px'>corner</div></div>");

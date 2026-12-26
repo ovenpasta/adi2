@@ -951,6 +951,7 @@ package body Adi.Widget.Html_View.Layout_Positioned is
 
             Is_Table : constant Boolean := Style.Display in Table | Inline_Table;
             W, H, Tall, Box_X, Box_Y : Pixel_Type;
+            Def_H              : Pixel_Type;
             Static_Box         : Rectangle;
             Bottom, Extent     : Pixel_Type;
             Min_C, Max_C       : Pixel_Type := 0.0;
@@ -1014,6 +1015,14 @@ package body Adi.Widget.Html_View.Layout_Positioned is
                      Clamped (H, Style.Min_Height, Style.Max_Height, CB.Height, Insets_H));
                end if;
             end if;
+            --  Limits on the content's height leave it indefinite.
+            Def_H := H;
+            if H = None and then (Style.Min_Height.Kind = Fixed or else Style.Max_Height.Kind = Fixed)
+            then
+               H := Clamped
+                 (Height_At (C, N, Src, E.Parent_Style, Flow_M, CB.Width, W),
+                  Style.Min_Height, Style.Max_Height, CB.Height, Insets_H);
+            end if;
 
             Share_Auto_Margins
               (Style, RTL, CB, L, R, T, B, W, H, M);
@@ -1043,7 +1052,7 @@ package body Adi.Widget.Html_View.Layout_Positioned is
                end;
             end if;
             Box_X :=
-              (if L /= None then CB.X + L + M.Left
+              (if L /= None and then (R = None or else not RTL) then CB.X + L + M.Left
                elsif R /= None then CB.X + CB.Width - R - M.Right - W
                elsif E.Container.Is_Flex then Static_Box.X
                elsif E.Static_RTL then E.Static_Right - M.Right - W
@@ -1069,10 +1078,11 @@ package body Adi.Widget.Html_View.Layout_Positioned is
                Lay_Out_Absolutes.C.Absolute_Layer := E.Layer;
                Lay_Out_Absolutes.C.Open_Layer := E.Layer;
                Lay_Out_Item
-                 (Lay_Out_Absolutes.C, N, Src, E.Parent_Style, To_String (E.Link), (Box_X, Box_Y, W, 0.0),
+                 (Lay_Out_Absolutes.C, N, Src, E.Parent_Style, To_String (E.Link),
+                  (Box_X, Box_Y, W, (if H = None then 0.0 else H)),
                   (if RB.Mode = Picture then Zero_Edges else Flow_M),
                   CB.Width, Normal_Sizing, Bottom, Extent,
-                  Def_H => (if H = None then -1.0 else H));
+                  Def_H => (if Def_H = None then -1.0 else Def_H));
                Lay_Out_Absolutes.C.Absolute_Layer := 0;
                Lay_Out_Absolutes.C.Open_Layer := 0;
                Link_Node := 0;

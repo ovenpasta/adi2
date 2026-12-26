@@ -288,6 +288,38 @@ procedure List_Box_Visibility_Test is
    end Test_Hit_Test_Grid;
 
    ---------------------------------------------------------------------------
+   --  Cells hold their rows' padding, and clicks go by the same cells.
+   ---------------------------------------------------------------------------
+
+   procedure Test_Cells_Hold_Row_Padding is
+      H : constant List_Box_Handle := Create_Handle;
+      function Row (I : Positive) return Rectangle is
+        (Get_Geometry (Get_Row_Handle (H, I)));
+   begin
+      Section ("columns narrower than the rows' padding");
+
+      Set_Part_Style
+        (+H, Main_Part,
+         From ((Grid_Columns => Set (Grid_Columns_Value (4)), others => <>)).Build);
+      for I in 1 .. 4 loop
+         Append_Sized_Row (H, "");
+         Set_Part_Style
+           (Get_Row_Handle (H, I), Main_Part,
+            From ((Height  => Set (Size (Px (20.0))),
+                   Padding => Set (CSS_Box (Px (0.0), Px (20.0))), others => <>)).Build);
+      end loop;
+      Connect_Item_Clicked (H, Note_Click'Unrestricted_Access);
+      Set_Geometry (+H, (0.0, 0.0, 100.0, 20.0));
+      Layout_Tree (+H);
+
+      for I in 1 .. 4 loop
+         Assert_Close (Row (I).X, 40.0 * Pixel_Type (I - 1), "row" & I'Image & " clears the last");
+         Assert_Close (Row (I).Width, 40.0, "and holds its padding");
+         Assert (Click_At (H, Row (I).X + 30.0, 10.0) = I, "a click on it reaches it");
+      end loop;
+   end Test_Cells_Hold_Row_Padding;
+
+   ---------------------------------------------------------------------------
    --  Row indices address rows: hiding one renumbers nothing.
    ---------------------------------------------------------------------------
 
@@ -619,6 +651,7 @@ begin
    Test_Hit_Test_Vertical;
    Test_Hit_Test_Origin;
    Test_Hit_Test_Grid;
+   Test_Cells_Hold_Row_Padding;
    Test_Indices_Are_Stable;
    Test_Ensure_Visible_Cell_Rects;
    Test_Ensure_Visible_Height_Cursor;

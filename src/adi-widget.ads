@@ -821,7 +821,8 @@ package Adi.Widget is
 
    --  How small a child can actually be made, per axis: its content
    --  minimum capped by a definite size it declares — CSS's specified
-   --  size suggestion — and then floored by the minimum it demands.
+   --  size suggestion — and then floored by the minimum it demands and
+   --  by its padding and border.
    --  Percentages resolve against a container that is itself still being
    --  measured, so they are not definite here and do not cap.
    --  Containers aggregate this rather than the raw content minimum.
@@ -987,7 +988,9 @@ package Adi.Widget is
 
    ---------------------------------------------------------------------------
    --  Layout helper for containers: lay out a child and mark its epoch
-   --  so Layout_Tree will not re-lay-out it.
+   --  so Layout_Tree will not re-lay-out it. A child given less than its
+   --  padding and border takes that much, keeping its top edge and the
+   --  one its parent's direction starts at.
    ---------------------------------------------------------------------------
 
    procedure Layout_Child (Child : in out Widget'Class);
@@ -1395,6 +1398,11 @@ private
                                P : Part_Kind) return not null Const_Style_Access;
 
    procedure Set_Geometry (W : in out Widget'Class; G : Rectangle);
+
+   --  W's padding and border alone, the least its border box measures: a
+   --  content size is no less than nothing (CSS Sizing 3, 3.3).
+   function  Least_Size (W : Widget'Class) return Size_2D;
+
    function  Get_Content_Box (W : Widget'Class) return Rectangle;
 
    procedure Set_Flag (W : in out Widget'Class; F : Widget_Flag; Value : Boolean);

@@ -256,7 +256,9 @@ package body Adi.Widget.Combo_Box is
       Desired_H   : constant Pixel_Type :=
         Outer_Size ((0.0, Content_H), Padding, Border).Height;
    begin
-      return Pixel_Type'Min (Max_H, Pixel_Type'Max (Min_H, Desired_H));
+      return Pixel_Type'Max
+        (Outer_Size ((0.0, 0.0), Padding, Border).Height,
+         Pixel_Type'Min (Max_H, Pixel_Type'Max (Min_H, Desired_H)));
    end Resolve_Popup_Height;
 
    procedure Sync_Selected_From_Popup (W : in out Combo_Box_Widget) is
@@ -658,6 +660,7 @@ package body Adi.Widget.Combo_Box is
    procedure Position_Popup (W : in out Combo_Box_Widget) is
       Anchor   : Rectangle;
       Win_Size : Size_2D;
+      Popup_W  : Pixel_Type;
       Popup_H  : Pixel_Type;
       X_Pos    : Pixel_Type;
       Y_Pos    : Pixel_Type;
@@ -672,10 +675,15 @@ package body Adi.Widget.Combo_Box is
       Anchor := Adi.Window.Geometry_In_Window (Get_Handle (W));
       Win_Size := Adi.Window.Get_Size (W.Host_Window);
       Popup_H := Resolve_Popup_Height (W, Win_Size);
+      declare
+         R : constant Widget_Ref := Borrow (+W.Popup);
+      begin
+         Popup_W := Pixel_Type'Max (Anchor.Width, Least_Size (R.Ptr.all).Width);
+      end;
 
       X_Pos := Anchor.X;
-      if X_Pos + Anchor.Width > Win_Size.Width then
-         X_Pos := Pixel_Type'Max (0.0, Win_Size.Width - Anchor.Width);
+      if X_Pos + Popup_W > Win_Size.Width then
+         X_Pos := Pixel_Type'Max (0.0, Win_Size.Width - Popup_W);
       end if;
 
       declare
@@ -696,7 +704,7 @@ package body Adi.Widget.Combo_Box is
       begin
          Set_Geometry
            (R.Ptr.all,
-            (X => X_Pos, Y => Y_Pos, Width => Anchor.Width, Height => Popup_H));
+            (X => X_Pos, Y => Y_Pos, Width => Popup_W, Height => Popup_H));
          Layout_Walked (R.Ptr.all);
       end;
    end Position_Popup;

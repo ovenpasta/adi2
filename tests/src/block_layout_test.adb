@@ -598,6 +598,127 @@ procedure Block_Layout_Test is
               "a flex child centres on and ends at the empty content box");
    end Test_Padding_Larger_Than_The_Box;
 
+   ---------------------------------------------------------------------------
+   --  A border box is no smaller than its padding and border, whatever
+   --  size it is given (CSS Sizing 3, 3.3; CSS Flexbox 9.7), and its
+   --  neighbours stand clear of it.
+   ---------------------------------------------------------------------------
+
+   procedure Test_Border_Box_Holds_Its_Padding is
+      Tiny : constant Style_Rules :=
+        (Width       => Set (Size (Px (10.0))),
+         Height      => Set (Size (Px (10.0))),
+         Padding     => Set (CSS_Box (Px (20.0))),
+         Flex_Shrink => Set (Flex_Shrink_Value (0.0)),
+         others      => <>);
+      Next_Rules : constant Style_Rules :=
+        (Width => Set (Size (Px (20.0))), Height => Set (Size (Px (20.0))),
+         others => <>);
+
+      --  A Tiny-like child and the one after it in a Parent-styled box
+      --  of 200 by 100 at the origin.
+      procedure Check
+        (Parent, Kid  : Style_Rules;
+         First, Second : Rectangle;
+         Message      : String;
+         Next         : Style_Rules := Next_Rules)
+      is
+         Box : constant Widget_Handle := Adi.Widget.Box."+" (Adi.Widget.Box.Create_Handle);
+         A   : constant Widget_Handle := Adi.Widget.Box."+" (Adi.Widget.Box.Create_Handle);
+         B   : constant Widget_Handle := Adi.Widget.Box."+" (Adi.Widget.Box.Create_Handle);
+      begin
+         Set_Part_Style (Box, Main_Part, From (Parent).Build);
+         Set_Part_Style (A, Main_Part, From (Kid).Build);
+         Set_Part_Style (B, Main_Part, From (Next).Build);
+         Add_Child (Box, A);
+         Add_Child (Box, B);
+         Set_Geometry (Box, (0.0, 0.0, 200.0, 100.0));
+         Layout (Box);
+         Assert (Get_Geometry (A) = First and then Get_Geometry (B) = Second,
+                 Message & " (got" & Get_Geometry (A)'Image & ","
+                 & Get_Geometry (B)'Image & ")");
+      end Check;
+
+      Flex_Row : constant Style_Rules :=
+        (Display => Set (Flex), Align_Items => Set (Flex_Start), others => <>);
+      Column_Rules : constant Style_Rules :=
+        (Flex_Row with delta Flex_Direction => Set (Column));
+      Grid_Rules : constant Style_Rules :=
+        (Display => Set (Grid), Grid_Columns => Set (Grid_Columns_Value (2)),
+         others => <>);
+      Shrinks : constant Style_Rules :=
+        (Width      => Set (Size (Px (150.0))),
+         Padding    => Set (CSS_Box (Px (45.0))),
+         Overflow_X => Set (Overflow_Hidden),
+         Overflow_Y => Set (Overflow_Hidden),
+         others     => <>);
+      Between : constant Style_Rules :=
+        (Position => Set (Absolute),
+         Left     => Set_Left (Inset (Px (95.0))),
+         Right    => Set_Right (Inset (Px (95.0))),
+         Padding  => Set (CSS_Box (Px (20.0))),
+         others   => <>);
+      Shares : constant Style_Rules :=
+        (Flex_Grow  => Set (Flex_Grow_Value (1.0)),
+         Flex_Basis => Set (Basis (Px (0.0))), others => <>);
+      Alone : constant Widget_Handle := Adi.Widget.Box."+" (Adi.Widget.Box.Create_Handle);
+      Roomy : constant Style_Rules :=
+        (Tiny with delta Width => Set (Size (Px (60.0))), Height => Set (Size (Px (50.0))));
+   begin
+      Section ("a border box holds its padding and border");
+
+      Set_Part_Style (Alone, Main_Part, From (Tiny).Build);
+      Assert (Get_Preferred_Size (Alone) = (40.0, 40.0), "asked what it prefers");
+
+      Check ((others => <>), Tiny, (0.0, 0.0, 40.0, 40.0), (0.0, 40.0, 20.0, 20.0),
+             "block");
+      Check ((Direction => Set (Dir_RTL), others => <>), Tiny,
+             (160.0, 0.0, 40.0, 40.0), (180.0, 40.0, 20.0, 20.0), "block, rtl");
+      Check ((others => <>),
+             (Tiny with delta Margin => Set_Margin (Zero_Margin, Auto_Margin,
+                                                    Zero_Margin, Auto_Margin)),
+             (80.0, 0.0, 40.0, 40.0), (0.0, 40.0, 20.0, 20.0), "block, auto margins");
+      Check (Flex_Row, Tiny, (0.0, 0.0, 40.0, 40.0), (40.0, 0.0, 20.0, 20.0), "row");
+      Check ((Flex_Row with delta Direction => Set (Dir_RTL)), Tiny,
+             (160.0, 0.0, 40.0, 40.0), (140.0, 0.0, 20.0, 20.0), "row, rtl");
+      Check (Column_Rules, Tiny, (0.0, 0.0, 40.0, 40.0), (0.0, 40.0, 20.0, 20.0),
+             "column");
+      Check (Column_Rules,
+             (Padding => Set (CSS_Box (Px (20.0))), Max_Height => Set (Size (Px (10.0))),
+              others  => <>),
+             (0.0, 0.0, 40.0, 40.0), (0.0, 40.0, 20.0, 20.0), "column, over max-height");
+      Check (Grid_Rules, Tiny, (0.0, 0.0, 40.0, 40.0), (100.0, 0.0, 20.0, 20.0),
+             "grid");
+      Check (Flex_Row,
+             (Tiny with delta Width => Set (Size (Px (100.0))),
+                              Max_Width => Set (Size (Px (10.0)))),
+             (0.0, 0.0, 40.0, 40.0), (40.0, 0.0, 20.0, 20.0), "over max-width");
+      Check (Flex_Row, Shrinks, (0.0, 0.0, 90.0, 90.0), (90.0, 0.0, 150.0, 20.0),
+             "and flex-shrink",
+             Next => (Next_Rules with delta Width => Set (Size (Px (150.0))),
+                                              Flex_Shrink => Set (Flex_Shrink_Value (0.0))));
+      Check ((others => <>),
+             (Tiny with delta Position => Set (Absolute), Right => Set_Right (Inset (Px (0.0))),
+                              Bottom => Set_Bottom (Inset (Px (0.0)))),
+             (160.0, 60.0, 40.0, 40.0), (0.0, 0.0, 20.0, 20.0),
+             "absolute, against its right and bottom edges");
+      Check ((others => <>), Between, (95.0, 0.0, 40.0, 40.0), (0.0, 0.0, 20.0, 20.0),
+             "absolute, between two insets");
+      Check ((Direction => Set (Dir_RTL), others => <>), Between,
+             (65.0, 0.0, 40.0, 40.0), (180.0, 0.0, 20.0, 20.0),
+             "absolute, between two insets, rtl");
+      Check ((others => <>), (Tiny with delta Height => Set (Size (Pct (5.0)))),
+             (0.0, 0.0, 40.0, 40.0), (0.0, 40.0, 20.0, 20.0), "a percentage height");
+      Check (Grid_Rules, (Tiny with delta Align_Self => Set (Align_Self_Value'(Center))),
+             (30.0, 30.0, 40.0, 40.0), (100.0, 0.0, 20.0, 100.0), "centred in a grid cell",
+             Next => (Next_Rules with delta Height => Set (Size (Px (100.0)))));
+      Check (Flex_Row, (Shares with delta Padding => Set (CSS_Box (Px (20.0)))),
+             (0.0, 0.0, 120.0, 40.0), (120.0, 0.0, 80.0, 0.0),
+             "a flex base of nothing", Next => Shares);
+      Check (Flex_Row, Roomy, (0.0, 0.0, 60.0, 50.0), (60.0, 0.0, 20.0, 20.0),
+             "with room to spare nothing changes");
+   end Test_Border_Box_Holds_Its_Padding;
+
    procedure Test_Negative_Lengths is
       Geom : constant Rectangle := (0.0, 0.0, 200.0, 100.0);
       Neg  : constant Length_Value := Calc (+Px (10.0) - (+Px (40.0)));
@@ -684,6 +805,7 @@ begin
    Test_Full_Percentage_Height_Fills_The_Container;
    Test_Percentage_Height_Under_Content_Sized_Parent;
    Test_Padding_Larger_Than_The_Box;
+   Test_Border_Box_Holds_Its_Padding;
    Test_Negative_Lengths;
 
    Finish;

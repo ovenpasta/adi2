@@ -474,9 +474,10 @@ invalid and both pipelines drop them. `none` is a maximum size only, and
 are read and laid out as `auto`.
 
 A widget's sizes are its border box: `width` and `height` include its
-padding and border. A widget sheet takes `box-sizing: border-box` without
-a report, setting nothing, and refuses the other values. A document in
-an HTML view sizes the box
+padding and border, and are never less than those
+([Layout minimums](layout_minimums.md)). A widget sheet takes
+`box-sizing: border-box` without a report, setting nothing, and refuses
+the other values. A document in an HTML view sizes the box
 `box-sizing` names, the content box unless it says `border-box`
 ([HTML view](html_view_spec.md), Box Sizing).
 

@@ -1806,9 +1806,9 @@ procedure Layout_Flex_Grid_Test is
          Content_Min => (40.0, 18.0),
          Declared    => (Pixel_Type'Last, Pixel_Type'Last),
          Max         => (200.0, 300.0),
-         Max_Caps    => True,
          Margin      => (1.0, 2.0, 3.0, 4.0),
-         Least       => (0.0, 0.0));
+         Least       => (0.0, 0.0),
+         Max_Caps    => True);
       Style : Resolved_Style :=
         (Flex_Grow   => 2.0,
          Flex_Shrink => 1.0,
@@ -1830,6 +1830,12 @@ procedure Layout_Flex_Grid_Test is
       Assert_Close (Info.Content_Cross, 20.0, "row: content cross is the preferred height");
       Assert_True (not Info.Cross_Is_Definite, "an auto height is not definite");
       Assert_Close (Info.Margin.Left, 4.0, "margins pass through");
+
+      Info := Make_Flex_Child_Info
+        (Style, Row, (Sizes with delta Max => (10.0, 10.0), Least => (50.0, 30.0)));
+      Assert_Close (Hypothetical_Main_Size (Info), 50.0,
+                    "padding and border hold against max-width");
+      Assert_Close (Info.Min_Cross, 30.0, "and across");
 
       Info := Make_Flex_Child_Info (Style, Column, Sizes);
       Assert_Close (Info.Min_Main, 18.0, "column: automatic minimum is the min-content height");

@@ -164,10 +164,14 @@ package body Adi.Widget.Box is
       Style : Resolved_Style renames
         Ref (Get_Resolved_Part_Handle (Child, Main_Part)).all;
    begin
-      if Style.Width.Kind = Fixed then
-         return Size_To_Px (Style.Width, Cell_Width);
+      if Style.Width.Kind /= Fixed then
+         return Cell_Width;
       end if;
-      return Cell_Width;
+      --  Past the cell Layout_Child grows it, on the side its direction
+      --  says.
+      return Pixel_Type'Max
+        (Size_To_Px (Style.Width, Cell_Width),
+         Pixel_Type'Min (Cell_Width, Outer_Size ((0.0, 0.0), Style).Width));
    end Grid_Child_Width;
 
    --  Children that take part in this box's own layout: visible, and in
@@ -269,7 +273,8 @@ package body Adi.Widget.Box is
          Result := Pixel_Type'Max
            (Result, Size_To_Px (Child_Style.Min_Width, Inner_Width));
       end if;
-      return Pixel_Type'Max (0.0, Result);
+      return Pixel_Type'Max
+        (Outer_Size ((0.0, 0.0), Child_Style).Width, Result);
    end Block_Child_Width;
 
    --  The used left margin of a block child, CSS 2.1 10.3.3. Inner_Width is
@@ -1454,6 +1459,7 @@ overriding procedure Layout (W : in out Box_Widget) is
                            if CS.Height.Kind = Fixed then
                               CH := Size_To_Px (CS.Height, Cell.Height);
                            end if;
+                           CH := Pixel_Type'Max (CH, Outer_Size ((0.0, 0.0), CS).Height);
 
                            if CW < Cell.Width then
                               case CS.Align_Self is
@@ -1571,7 +1577,9 @@ overriding procedure Layout (W : in out Box_Widget) is
                            Child_H : constant Pixel_Type :=
                              (if Child_Style.Height.Kind = Fixed
                                 and then Adi.CSS_Calc.Has_Percent (Child_Style.Height.Size)
-                              then Size_To_Px (Child_Style.Height, Content.Height)
+                              then Pixel_Type'Max
+                                     (Outer_Size ((0.0, 0.0), Child_Style).Height,
+                                      Size_To_Px (Child_Style.Height, Content.Height))
                               else Measure_At_Width
                                      (Child.all, Child_W).Height);
                         begin

@@ -3013,6 +3013,9 @@ package body Adi.Widget is
    --  Geometry and Layout
    ---------------------------------------------------------------------------
 
+   function Least_Size (W : Widget'Class) return Size_2D is
+     (Outer_Size ((0.0, 0.0), Part_Style_Again (W, Main_Part).all));
+
    procedure Set_Geometry (W : in out Widget'Class; G : Rectangle) is
    begin
       if W.Geometry /= G then
@@ -8816,7 +8819,7 @@ package body Adi.Widget is
             end;
          end if;
 
-         Result := (Pref_W, Pref_H);
+         Result := Max ((Pref_W, Pref_H), Outer_Size ((0.0, 0.0), Padding, Border));
 
          W_Mut.Cached_Pref_Size    := Result;
          W_Mut.Cached_Pref_Epoch   := Current_Layout_Epoch;
@@ -8915,7 +8918,9 @@ package body Adi.Widget is
          Pref_H := Measure_Content_At_Width (W, Assigned_Width).Height;
       end if;
 
-      return (Assigned_Width, Pref_H);
+      return (Assigned_Width,
+              Pixel_Type'Max
+                (Pref_H, Outer_Size ((0.0, 0.0), Padding, Border).Height));
    end Measure_At_Width;
 
    --  What Maximum leaves of a content minimum (CSS Flexbox 4.5). A
@@ -8925,7 +8930,10 @@ package body Adi.Widget is
       then Pixel_Type'Min (Content, Size_To_Px (Maximum))
       else Content);
 
-   function Effective_Min_Size (W : Widget'Class) return Size_2D is
+   --  Effective_Min_Size, W's content minimum being Content.
+   function Minimum_Over
+     (W : Widget'Class; Content : Size_2D) return Size_2D
+   is
       Style    : Resolved_Style renames
         Ref (Get_Resolved_Part_Handle (W, Main_Part)).all;
       --  Read before the dispatching calls below: a stored style does
@@ -8938,16 +8946,21 @@ package body Adi.Widget is
       Over_Y   : constant Overflow_Value := Style.Overflow_Y;
       Max_W    : constant Size_Value     := Style.Max_Width;
       Max_H    : constant Size_Value     := Style.Max_Height;
+      Least    : constant Size_2D := Outer_Size ((0.0, 0.0), Style);
       Demanded : constant Size_2D := Get_Min_Size (W);
-      Content  : constant Size_2D := Get_Content_Min_Size (W);
    begin
-      return (Width  =>
-                Axis_Minimum (Min_W, Decl_W, Over_X,
-                              Demanded.Width, Capped (Content.Width, Max_W)),
-              Height =>
-                Axis_Minimum (Min_H, Decl_H, Over_Y,
-                              Demanded.Height, Capped (Content.Height, Max_H)));
-   end Effective_Min_Size;
+      return Max
+        (Least,
+         (Width  =>
+            Axis_Minimum (Min_W, Decl_W, Over_X,
+                          Demanded.Width, Capped (Content.Width, Max_W)),
+          Height =>
+            Axis_Minimum (Min_H, Decl_H, Over_Y,
+                          Demanded.Height, Capped (Content.Height, Max_H))));
+   end Minimum_Over;
+
+   function Effective_Min_Size (W : Widget'Class) return Size_2D is
+     (Minimum_Over (W, Get_Content_Min_Size (W)));
 
    function Effective_Min_Size_W is new Wrap_Measure (Effective_Min_Size);
    function Effective_Min_Size (H : Widget_Handle) return Size_2D
@@ -9222,21 +9235,33 @@ package body Adi.Widget is
    is
       Style : Resolved_Style renames
         Ref (Get_Resolved_Part_Handle (Child, Main_Part)).all;
+      --  The child's padding and border, which its base holds. The
+      --  measured sizes auto takes hold them already.
+      function Least return Pixel_Type is
+        (Get_Main_Size (Outer_Size ((0.0, 0.0), Style), Direction));
    begin
       case Style.Flex_Basis.Kind is
          when Fixed =>
             return Pixel_Type'Max
-              (0.0, Length_To_Px (Style.Flex_Basis.Size, Container_Main));
+              (Least, Length_To_Px (Style.Flex_Basis.Size, Container_Main));
          when CSS_Styles.Content =>
             --  Sized from the content and nothing else. That is what
             --  separates it from auto, which lets a declared width or
             --  height stand in for the content first. Measure_Content
             --  and its width-aware form both leave CSS sizing off.
-            if Assigned_Width = Unknown_Assigned_Width then
-               return Get_Main_Size (Measure_Content (Child), Direction);
-            end if;
-            return Get_Main_Size
-              (Measure_Content_At_Width (Child, Assigned_Width), Direction);
+            declare
+               --  Read before the dispatching calls below: a stored
+               --  style does not stand across them.
+               Floor : constant Pixel_Type := Least;
+            begin
+               return Pixel_Type'Max
+                 (Floor,
+                  Get_Main_Size
+                    ((if Assigned_Width = Unknown_Assigned_Width
+                      then Measure_Content (Child)
+                      else Measure_Content_At_Width (Child, Assigned_Width)),
+                     Direction));
+            end;
          when Auto =>
             --  Defers to a declared main size, which is exactly what
             --  Measure_At_Width and Get_Preferred_Size apply on top --
@@ -9259,7 +9284,8 @@ package body Adi.Widget is
                  and then Adi.CSS_Calc.Has_Percent (Main_Size.Size)
                  and then Container_Main > 0.0
                then
-                  return Size_To_Px (Main_Size, Container_Main);
+                  return Pixel_Type'Max
+                    (Least, Size_To_Px (Main_Size, Container_Main));
                end if;
             end;
 
@@ -9272,31 +9298,8 @@ package body Adi.Widget is
    end Resolved_Flex_Base;
 
    function Effective_Min_Size_At_Width
-     (W : Widget'Class; Assigned_Width : Pixel_Type) return Size_2D
-   is
-      Style    : Resolved_Style renames
-        Ref (Get_Resolved_Part_Handle (W, Main_Part)).all;
-      --  Read before the dispatching calls below: a stored style does
-      --  not stand across them.
-      Min_W    : constant Size_Value     := Style.Min_Width;
-      Decl_W   : constant Size_Value     := Style.Width;
-      Over_X   : constant Overflow_Value := Style.Overflow_X;
-      Min_H    : constant Size_Value     := Style.Min_Height;
-      Decl_H   : constant Size_Value     := Style.Height;
-      Over_Y   : constant Overflow_Value := Style.Overflow_Y;
-      Max_W    : constant Size_Value     := Style.Max_Width;
-      Max_H    : constant Size_Value     := Style.Max_Height;
-      Demanded : constant Size_2D := Get_Min_Size (W);
-      Content  : constant Size_2D :=
-        Get_Content_Min_Size_At_Width (W, Assigned_Width);
-   begin
-      return (Width  =>
-                Axis_Minimum (Min_W, Decl_W, Over_X,
-                              Demanded.Width, Capped (Content.Width, Max_W)),
-              Height =>
-                Axis_Minimum (Min_H, Decl_H, Over_Y,
-                              Demanded.Height, Capped (Content.Height, Max_H)));
-   end Effective_Min_Size_At_Width;
+     (W : Widget'Class; Assigned_Width : Pixel_Type) return Size_2D is
+     (Minimum_Over (W, Get_Content_Min_Size_At_Width (W, Assigned_Width)));
 
    function Effective_Min_Size_At_Width_W is
      new Wrap_Measure_At (Effective_Min_Size_At_Width);
@@ -9357,7 +9360,8 @@ package body Adi.Widget is
       Bot_Fixed   : constant Boolean := Child_Style.Bottom.Kind = Fixed;
       Left_Auto   : constant Boolean := Child_Style.Left.Kind = Auto;
       Top_Auto    : constant Boolean := Child_Style.Top.Kind = Auto;
-      Pref : constant Size_2D := Get_Preferred_Size (Child);
+      Least : constant Size_2D := Outer_Size ((0.0, 0.0), Child_Style);
+      Pref  : constant Size_2D := Get_Preferred_Size (Child);
       CX   : Pixel_Type := Container.X + L;
       CY   : Pixel_Type := Container.Y + T;
       CW   : Pixel_Type := Pref.Width;
@@ -9365,11 +9369,12 @@ package body Adi.Widget is
    begin
       case Width.Kind is
          when Fixed =>
-            CW := Size_To_Px (Width, Container.Width);
+            CW := Pixel_Type'Max (Least.Width, Size_To_Px (Width, Container.Width));
          when others =>
-            --  Dual horizontal insets → derive width
+            --  Dual horizontal insets → derive width. One below Least is
+            --  left to Layout_Child, which knows the edge it grows from.
             if Left_Fixed and then Right_Fixed then
-               CW := Pixel_Type'Max (0.0, Container.Width - L - R);
+               CW := Container.Width - L - R;
             end if;
       end case;
 
@@ -9379,9 +9384,10 @@ package body Adi.Widget is
          when others =>
             --  Dual vertical insets → derive height
             if Top_Fixed and then Bot_Fixed then
-               CH := Pixel_Type'Max (0.0, Container.Height - T - B);
+               CH := Container.Height - T - B;
             end if;
       end case;
+      CH := Pixel_Type'Max (CH, Least.Height);
 
       --  Right-only anchor (left not set)
       if Left_Auto and then Right_Fixed then
@@ -9951,7 +9957,14 @@ procedure Rebuild_All_Items (H : Widget_Handle)
 ---------------------------------------------------------------------------
 
 procedure Layout_Child (Child : in out Widget'Class) is
+   G    : constant Rectangle := Child.Geometry;
+   Size : constant Size_2D := Max ((G.Width, G.Height), Least_Size (Child));
+   --  The start edge stays: the right one in a right-to-left parent.
+   X    : constant Pixel_Type :=
+     (if Size.Width > G.Width and then Inherited_Direction (Child) = Dir_RTL
+      then G.X + G.Width - Size.Width else G.X);
 begin
+   Set_Geometry (Child, (X, G.Y, Size.Width, Size.Height));
    Inc_Sat (Perf_Layout_Calls);
    Layout (Child);
    Child.Last_Layout_Epoch := Current_Layout_Epoch;

@@ -441,7 +441,9 @@ package Adi.Layout_Util is
       --  a height the content may have given is none (CSS 2.1 10.7).
       Max_Caps    : Boolean := True;
       Margin      : Edge_Pixels := Zero_Edges;
-      --  Its padding and border alone.
+      --  Its padding and border alone, which its hypothetical and flexed
+      --  sizes hold whatever Max and its minimum say (CSS Flexbox 9.2,
+      --  9.7).
       Least       : Size_2D := (0.0, 0.0);
    end record;
 
@@ -449,7 +451,11 @@ package Adi.Layout_Util is
    function Make_Flex_Child_Info
      (Style     : Resolved_Style;
       Direction : Flex_Direction_Value;
-      Sizes     : Flex_Item_Sizes) return Flex_Child_Info;
+      Sizes     : Flex_Item_Sizes) return Flex_Child_Info
+     with Post =>
+       Make_Flex_Child_Info'Result.Min_Main >= Get_Main_Size (Sizes.Least, Direction)
+       and then Make_Flex_Child_Info'Result.Min_Cross
+                  >= Get_Cross_Size (Sizes.Least, Direction);
 
    --  The container's flex settings over Container, its content box.
    function Make_Flex_Context

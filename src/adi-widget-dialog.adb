@@ -777,9 +777,10 @@ package body Adi.Widget.Dialog is
               (Margin.Left, Margin.Top,
                Win_Size.Width  - Margin.Left - Margin.Right,
                Win_Size.Height - Margin.Top  - Margin.Bottom);
-            Min_W    : Pixel_Type := 0.0;
+            Least    : constant Size_2D := Outer_Size ((0.0, 0.0), Panel_Style);
+            Min_W    : Pixel_Type := Least.Width;
             Max_W    : Pixel_Type := Viewport.Width;
-            Min_H    : Pixel_Type := 0.0;
+            Min_H    : Pixel_Type := Least.Height;
             Max_H    : Pixel_Type := Viewport.Height;
          begin
             Set_Geometry (W, (0.0, 0.0, Win_Size.Width, Win_Size.Height));
@@ -787,7 +788,8 @@ package body Adi.Widget.Dialog is
 
             case Panel_Style.Min_Width.Kind is
                when Fixed =>
-                  Min_W := Size_To_Px (Panel_Style.Min_Width, Win_Size.Width);
+                  Min_W := Pixel_Type'Max
+                    (Min_W, Size_To_Px (Panel_Style.Min_Width, Win_Size.Width));
                when others => null;
             end case;
             case Panel_Style.Max_Width.Kind is
@@ -799,7 +801,8 @@ package body Adi.Widget.Dialog is
 
             case Panel_Style.Min_Height.Kind is
                when Fixed =>
-                  Min_H := Size_To_Px (Panel_Style.Min_Height, Win_Size.Height);
+                  Min_H := Pixel_Type'Max
+                    (Min_H, Size_To_Px (Panel_Style.Min_Height, Win_Size.Height));
                when others => null;
             end case;
             case Panel_Style.Max_Height.Kind is

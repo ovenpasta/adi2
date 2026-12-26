@@ -311,6 +311,7 @@ package body Adi.Widget.Context_Menu is
          --  a stored style does not stand across them.
          Padding : constant Edge_Pixels := Get_Padding_Px (Popup_Style);
          Border  : constant Edge_Pixels := Get_Border_Width_Px (Popup_Style);
+         Least   : constant Size_2D := Outer_Size ((0.0, 0.0), Padding, Border);
       begin
          Content_Outer := Outer_Size
            ((Resolve_Content_Width (Menu), Resolve_Content_Height (Menu)),
@@ -319,8 +320,8 @@ package body Adi.Widget.Context_Menu is
          Wd := Pixel_Type'Max (Min_Width, Content_Outer.Width);
          Ht := Content_Outer.Height;
 
-         Wd := Pixel_Type'Min (Wd, Win_Size.Width);
-         Ht := Pixel_Type'Min (Ht, Win_Size.Height);
+         Wd := Pixel_Type'Max (Least.Width, Pixel_Type'Min (Wd, Win_Size.Width));
+         Ht := Pixel_Type'Max (Least.Height, Pixel_Type'Min (Ht, Win_Size.Height));
 
          X_Pos := X;
          Y_Pos := Y;

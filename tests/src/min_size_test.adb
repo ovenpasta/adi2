@@ -3068,6 +3068,65 @@ begin
          Test_Support.Assert
             (Get_Geometry (Page) = (20.0, 20.0, 0.0, 0.0),
              "a page of a stack smaller than its padding has no size");
+
+         Set_Part_Style (Page, Main_Part, From (Pad).Build);
+         Layout (W);
+         Test_Support.Assert
+            (Get_Geometry (Page) = (20.0, 20.0, 40.0, 40.0),
+             "but for its own padding");
+
+         Set_Part_Style
+           (W, Main_Part, From ((Pad with delta Direction => Set (Dir_RTL))).Build);
+         Layout (W);
+         Test_Support.Assert
+            (Get_Geometry (Page) = (-20.0, 20.0, 40.0, 40.0),
+             "which runs past the left edge in rtl");
+      end;
+
+      --  Nor does a flex item's maximum cut into them (CSS Flexbox 9.7).
+      for Down in Boolean loop
+         declare
+            Direction : constant Flex_Direction_Value := (if Down then Column else Row);
+            Line, Kid : constant Widget_Handle := +Adi.Widget.Box.Create_Handle;
+         begin
+            Set_Part_Style
+              (Line, Main_Part,
+               From ((Display => Set (Flex), Flex_Direction => Set (Direction),
+                      Align_Items => Set (Flex_Start), others => <>)).Build);
+            Set_Part_Style
+              (Kid, Main_Part,
+               From ((Padding    => Set (CSS_Box (Px (20.0))),
+                      Height     => Set (Size (Px (84.0))),
+                      Max_Width  => Set (Size (Px (8.0))),
+                      Max_Height => Set (Size (Px (8.0))), others => <>)).Build);
+            Add_Child (Line, Kid);
+            Set_Geometry (Line, (0.0, 0.0, 200.0, 100.0));
+            Layout (Line);
+            Test_Support.Assert
+              (Get_Geometry (Kid) = (0.0, 0.0, 40.0, 40.0),
+               Direction'Image & ": a maximum leaves the padding whole");
+         end;
+      end loop;
+
+      declare
+         Row, Scroller, Next : constant Widget_Handle := +Adi.Widget.Box.Create_Handle;
+      begin
+         Set_Part_Style
+           (Row, Main_Part, From ((Display => Set (Flex), others => <>)).Build);
+         Set_Part_Style
+           (Scroller, Main_Part,
+            From ((Padding    => Set (CSS_Box (Px (30.0))),
+                   Min_Height => Set (Size (Px (0.0))),
+                   Overflow_X => Set (Overflow_Auto),
+                   Overflow_Y => Set (Overflow_Auto), others => <>)).Build);
+         Set_Part_Style
+           (Next, Main_Part, From ((Min_Width => Set (Size (Px (10.0))), others => <>)).Build);
+         Add_Child (Row, Scroller);
+         Add_Child (Row, Next);
+         Test_Support.Assert
+            (Effective_Min_Size (Row) = (70.0, 60.0)
+             and then Effective_Min_Size (Scroller) = (60.0, 60.0),
+             "a scroller's padding counts in the window minimum");
       end;
    end;
 

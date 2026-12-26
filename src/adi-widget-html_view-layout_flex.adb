@@ -268,18 +268,6 @@ package body Adi.Widget.Html_View.Layout_Flex is
          Sizes.Preferred.Height := H;
       end if;
       F.Infos_H.Data (I) := Make_Flex_Child_Info (S, F.Dir, Sizes);
-      --  Its hypothetical and flexed sizes hold its padding and border
-      --  (CSS Flexbox 9.2, 9.7), whatever its automatic minimum.
-      declare
-         Info : Flex_Child_Info renames F.Infos_H.Data (I);
-      begin
-         Info.Min_Main := Pixel_Type'Max
-           (Info.Min_Main,
-            (if F.Is_Row then Layout_Boxes.Across (It.Insets) else Down (It.Insets)));
-         Info.Min_Cross := Pixel_Type'Max
-           (Info.Min_Cross,
-            (if F.Is_Row then Down (It.Insets) else Layout_Boxes.Across (It.Insets)));
-      end;
    end Finish_Flex_Item;
 
    function Lines_Cross

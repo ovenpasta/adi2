@@ -13,6 +13,15 @@ size and the parent decides what to do with it, because the rules
 depend on the parent's axis and the child's own styling — knowledge the
 child does not have.
 
+Under all three, a widget's border box is never smaller than its padding
+and border on either axis: its content size is no less than zero (CSS
+Sizing 3, 3.3). No `width`, `max-width`, `flex-basis`, inset or flex
+shrink goes below that, so `width: 0` does not hide a padded widget;
+`display: none` does. `Get_Min_Size` and `Get_Content_Min_Size` answer
+without this floor; `Effective_Min_Size`, what parents and the window
+minimum read, holds it. A size the application sets with `Set_Geometry`
+stays as given, as does the root's where `Enforce_Layout_Min_Size` is off.
+
 ## Automatic minimum size (flex)
 
 CSS Flexbox [§4.5](https://www.w3.org/TR/css-flexbox-1/#min-size-auto)
@@ -29,14 +38,15 @@ automatic minimum = min (specified size suggestion, content size suggestion)
   main axis, when definite. A declared size caps the floor: `height:
   10px` on a 19px-tall label means the label may shrink to 10px.
 - **maximum** — the item's `max-width`/`max-height` in the main axis
-  caps the floor the same way; a declared minimum still wins over it.
-  A percentage `max-height` does so only in a container that declares
-  its height.
-- The floor is **zero** when the item is its own scroll container in
-  that axis (`overflow: auto`/`scroll`/`hidden`). The axes compute
-  together (CSS Overflow 3, 3.1), so `overflow-y: auto` alone makes the
-  item a scroll container across as well, with no floor on either axis. It can scroll its own
-  content, so it does not need room for all of it.
+  caps the floor the same way; a declared minimum and the item's padding
+  and border still win over it. A percentage `max-height` does so only in
+  a container that declares its height.
+- The floor is **the item's padding and border** when it is its own
+  scroll container in that axis (`overflow: auto`/`scroll`/`hidden`).
+  The axes compute together (CSS Overflow 3, 3.1), so `overflow-y: auto`
+  alone makes the item a scroll container across as well, with no floor
+  beyond that on either axis. It can scroll its own content, so it does
+  not need room for all of it.
 - It applies on the **main axis only**. There is no automatic floor
   across the cross axis.
 
@@ -109,7 +119,7 @@ size makes its content render outside its own box:
 - **Controls** with intrinsic chrome — their measured content.
 
 Everything else inherits the default of zero, meaning "squeeze me
-freely".
+down to my padding and border".
 
 ## Grid
 

@@ -190,7 +190,6 @@ package Html_View_Example_Styles is
    Stack_Class_Widget : constant Widget_Style :=
      Style_Of
         .Flex_Grow (1.0)
-        .Min_Height (Size (Px (0.0)))
      .Build;
 
    --  Part styles bundle for class 'stack'
@@ -206,7 +205,6 @@ package Html_View_Example_Styles is
         .Display (Flex)
         .Flex_Direction (Column)
         .Flex_Grow (1.0)
-        .Min_Height (Size (Px (0.0)))
      .Build;
 
    --  Part styles bundle for class 'page-preview'
@@ -222,7 +220,6 @@ package Html_View_Example_Styles is
         .Display (Flex)
         .Flex_Direction (Column)
         .Flex_Grow (1.0)
-        .Min_Height (Size (Px (0.0)))
      .Build;
 
    --  Part styles bundle for class 'page-source'

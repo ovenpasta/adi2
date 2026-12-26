@@ -737,7 +737,10 @@ package body Adi.Widget.List_Box is
                                Grid_Row         => 0,
                                Grid_Column_Span => 1,
                                Grid_Row_Span    => 1,
-                               Min_Width        => 0.0,
+                               Min_Width        =>
+                                 (if Active
+                                  then Least_Size (Row_At (W, I).all).Width
+                                  else 0.0),
                                Min_Height       => 0.0,
                                Pref_Width       => 0.0,
                                Pref_Height      =>

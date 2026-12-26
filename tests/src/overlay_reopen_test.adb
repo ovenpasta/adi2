@@ -4,6 +4,8 @@
 pragma Ada_2022;
 
 with Ada.Environment_Variables;
+with Adi.Core;                 use Adi.Core;
+with Adi.CSS_Styles;           use Adi.CSS_Styles;
 with Adi.SDL;                  use Adi.SDL;
 with Adi.SDL.TTF;
 with Adi.Widget;               use Adi.Widget;
@@ -11,13 +13,15 @@ with Adi.Widget.Box;
 with Adi.Widget.Combo_Box;
 with Adi.Widget.Context_Menu;
 with Adi.Widget.Dialog;
+with Adi.Widget_Styles;        use Adi.Widget_Styles;
 with Adi.Window;               use Adi.Window;
 with Test_Support;             use Test_Support;
 
 --  A context menu, a combo box's dropdown and a dialog are open while
 --  they are overlays of their window. Overlays the window drops by other
 --  means (Clear_Overlays, Remove_Overlay) leave them closed, and they
---  open again.
+--  open again. None is smaller than its padding, whatever the window's
+--  size and its own maximum.
 procedure Overlay_Reopen_Test is
 
    use type Adi.Widget.Box.Box_Handle;
@@ -95,6 +99,63 @@ procedure Overlay_Reopen_Test is
               "hidden as usual");
    end Test_Dialog;
 
+   procedure Test_Padding_Holds is
+      package CM renames Adi.Widget.Context_Menu;
+      package CB renames Adi.Widget.Combo_Box;
+      package DL renames Adi.Widget.Dialog;
+
+      function Padded (By : Float) return Style_Rules is
+        (Padding    => Set (CSS_Box (Px (By))),
+         Max_Width  => Set (Size (Px (10.0))),
+         Max_Height => Set (Size (Px (10.0))), others => <>);
+      function Parts (By : Float) return Part_Style_Array is
+        ([Main_Part => (Style => From (Padded (By)).Build, Enabled => True),
+          others => <>]);
+
+      procedure Check (Got, Expected : Rectangle; Message : String) is
+      begin
+         Assert (Got = Expected, Message & " (got" & Got'Image & ")");
+      end Check;
+
+      Menu  : CM.Menu_Handle := CM.Create_Handle;
+      Combo : constant CB.Combo_Box_Handle := CB.Create_Handle;
+      D     : constant DL.Dialog_Handle := DL.Create_Handle;
+   begin
+      Section ("padding larger than the room");
+      CM.Attach_Window (Menu, Win);
+      CM.Add_Item (Menu, "Copy");
+      CM.Set_Menu_Part_Styles (Menu, Parts (200.0));
+      CM.Show_At (Menu, 20.0, 20.0);
+      Check (Get_Geometry (Get_Overlay_Handle (Win, Overlay_Count (Win))),
+             (0.0, 0.0, 400.0, 400.0), "context menu");
+      CM.Destroy (Menu);
+
+      --  At the window's right edge, which its wider popup keeps clear of
+      Set_Part_Style
+        (+Combo, Main_Part,
+         From ((Position => Set (Absolute),
+                Left     => Set_Left (Inset (Px (290.0))),
+                Top      => Set_Top (Inset (Px (0.0))),
+                Width    => Set (Size (Px (30.0))),
+                Height   => Set (Size (Px (20.0))), others => <>)).Build);
+      CB.Set_Dropdown_Part_Styles (Combo, Parts (100.0));
+      CB.Add_Item (Combo, "One");
+      Add_Child (+Root, +Combo);
+      Render (Win);
+      CB.Open_Dropdown (Combo);
+      Check (Get_Geometry (Get_Overlay_Handle (Win, Overlay_Count (Win))),
+             (120.0, 24.0, 200.0, 200.0), "combo box dropdown");
+      CB.Close_Dropdown (Combo);
+
+      DL.Attach_Window (D, Win);
+      DL.Set_Panel_Style (D, Parts (200.0));
+      DL.Show (D);
+      Render (Win);
+      Check (Get_Geometry (+DL.Get_Content_Panel_Handle (D)),
+             (-40.0, -80.0, 400.0, 400.0), "dialog panel");
+      DL.Hide (D);
+   end Test_Padding_Holds;
+
 begin
    Start_Suite ("Overlay Reopen Test");
 
@@ -114,6 +175,7 @@ begin
    Test_Context_Menu;
    Test_Combo_Box;
    Test_Dialog;
+   Test_Padding_Holds;
 
    Destroy (Win);
    Finish;

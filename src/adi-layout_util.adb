@@ -869,16 +869,18 @@ package body Adi.Layout_Util is
          Info.Cap_Main := Info.Max_Main;
       end if;
 
-      Info.Min_Cross := Get_Cross_Size (Sizes.Demand, Direction);
+      Info.Min_Cross := Get_Cross_Size (Max (Sizes.Demand, Sizes.Least), Direction);
       --  Main axis only. See docs/layout_minimums.md. The maximum caps it
       --  as a declared size does (CSS Flexbox 4.5).
-      Info.Min_Main := Automatic_Minimum
-        (Minimum_Declared => Min_Declared,
-         Declared_Size    => Pixel_Type'Min
-           (Get_Main_Size (Sizes.Declared, Direction), Info.Cap_Main),
-         Overflow         => Main_Axis_Overflow (Style, Direction),
-         Demand           => Get_Main_Size (Sizes.Demand, Direction),
-         Content_Min      => Get_Main_Size (Sizes.Content_Min, Direction));
+      Info.Min_Main := Pixel_Type'Max
+        (Get_Main_Size (Sizes.Least, Direction),
+         Automatic_Minimum
+           (Minimum_Declared => Min_Declared,
+            Declared_Size    => Pixel_Type'Min
+              (Get_Main_Size (Sizes.Declared, Direction), Info.Cap_Main),
+            Overflow         => Main_Axis_Overflow (Style, Direction),
+            Demand           => Get_Main_Size (Sizes.Demand, Direction),
+            Content_Min      => Get_Main_Size (Sizes.Content_Min, Direction)));
 
       --  An item that cannot shrink is laid out at its flex base, so that
       --  base is its floor, capped by the maximum. Not the preferred

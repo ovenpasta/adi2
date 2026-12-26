@@ -30,7 +30,7 @@ end My_Feature_Test;
 
 `Test_Support` provides:
 
-- `Start_Suite (Name)` — prints the suite header
+- `Start_Suite (Name)` — prints the suite header, and makes the vendored Open Sans the default font (`ADI_FALLBACK_FONT`, unless it is set) so that text measures the same on every machine. A test naming a generic family (`serif`) still gets the machine's: load a vendored face under that name, as `html_view_golden_test` does
 - `Section (Name)` — prints a `-- Name --` marker between test groups
 - `Assert (Condition, Message)` — counts the check; failures print `[FAIL] Message`, passes are silent
 - `Finish` — prints the pass/fail summary and sets a failing process exit status if any check failed. Call it as the last statement of the main procedure.

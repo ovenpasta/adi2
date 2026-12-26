@@ -300,27 +300,34 @@ procedure Html_View_Golden_Test is
          "Open Sans " & Face & " loads into the Regular family");
    end Load_Face;
 
-   Monospace : Adi.CSS_Styles.Font_Handle := Adi.CSS_Styles.Null_Font;
-
-   procedure Load_Rtl_Face (Face : String) is
+   procedure Load_Noto (Path : String) is
    begin
       Test_Support.Assert
-        (Adi.Font.Load ("vendor/noto-rtl/" & Face & "-Regular.ttf")
-           /= Adi.CSS_Styles.Null_Font,
-         Face & " loads");
-   end Load_Rtl_Face;
+        (Adi.Font.Load ("vendor/" & Path) /= Adi.CSS_Styles.Null_Font, Path & " loads");
+   end Load_Noto;
 
-   procedure Load_Monospace (Face : String) is
-      H : constant Adi.CSS_Styles.Font_Handle :=
-        Adi.Font.Load (Font_Dir & "/OpenSans_Condensed-" & Face & ".ttf", "monospace");
+   --  Name, a generic family a case asks for, which would otherwise be
+   --  whatever the machine has, as the vendored family Files.
+   procedure Load_Generic (Name, Files : String) is
+      Family : Adi.CSS_Styles.Font_Handle := Adi.CSS_Styles.Null_Font;
+
+      procedure Load_Face (Face : String) is
+         H : constant Adi.CSS_Styles.Font_Handle :=
+           Adi.Font.Load (Font_Dir & "/" & Files & "-" & Face & ".ttf", Name);
+      begin
+         if Family = Adi.CSS_Styles.Null_Font then
+            Family := H;
+         end if;
+         Test_Support.Assert
+           (H /= Adi.CSS_Styles.Null_Font and then H = Family,
+            Files & " " & Face & " loads as " & Name);
+      end Load_Face;
    begin
-      if Monospace = Adi.CSS_Styles.Null_Font then
-         Monospace := H;
-      end if;
-      Test_Support.Assert
-        (H /= Adi.CSS_Styles.Null_Font and then H = Monospace,
-         "Open Sans Condensed " & Face & " loads as monospace");
-   end Load_Monospace;
+      Load_Face ("Regular");
+      Load_Face ("Bold");
+      Load_Face ("Italic");
+      Load_Face ("BoldItalic");
+   end Load_Generic;
 
 begin
    Test_Support.Start_Suite ("html_view_golden_test");
@@ -347,17 +354,22 @@ begin
    Load_Face ("BoldItalic");
    Adi.Font.Set_Default_Font (Regular);
 
-   --  The example's stylesheet asks for monospace, which would otherwise
-   --  be whatever the machine has.
-   Load_Monospace ("Regular");
-   Load_Monospace ("Bold");
-   Load_Monospace ("Italic");
-   Load_Monospace ("BoldItalic");
+   Load_Generic ("monospace", "OpenSans_Condensed");
+   Load_Generic ("sans-serif", "OpenSans_SemiCondensed");
+   Load_Generic ("serif", "OpenSans_Condensed");
 
    --  Hebrew and Arabic, which Open Sans has no glyphs for: the rtl case
    --  names them by family.
-   Load_Rtl_Face ("NotoSansHebrew");
-   Load_Rtl_Face ("NotoSansArabic");
+   Load_Noto ("noto-rtl/NotoSansHebrew-Regular.ttf");
+   Load_Noto ("noto-rtl/NotoSansArabic-Regular.ttf");
+
+   --  The ideographs of line_breaks come from the first coverage face of
+   --  the platform (Adi.Font.Cover): Noto Sans CJK JP on Linux, and these
+   --  names on macOS and Windows.
+   Load_Noto ("noto-cjk/NotoSansCJKjp-Regular-Subset.otf");
+   Load_Noto ("noto-cjk/NotoSansCJKjp-Bold-Subset.otf");
+   Adi.Font.Register_Name ("PingFang SC", Adi.Font.Lookup ("Noto Sans CJK JP"));
+   Adi.Font.Register_Name ("Microsoft YaHei", Adi.Font.Lookup ("Noto Sans CJK JP"));
 
    Cat := Adi.Image.Load_From_File ("tests/assets/cat.svg");
 

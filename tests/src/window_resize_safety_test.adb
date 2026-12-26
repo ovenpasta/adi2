@@ -2121,9 +2121,7 @@ procedure Window_Resize_Safety_Test is
 
 
 begin
-   Put_Line ("========================================");
-   Put_Line ("   Window Resize Safety Tests");
-   Put_Line ("========================================");
+   Start_Suite ("Window Resize Safety Tests");
    New_Line;
 
    Test_Zero_Height_Render_Does_Not_Raise;

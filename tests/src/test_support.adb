@@ -5,6 +5,7 @@ with Adi.Image; use type Adi.Image.Image_Owner;
 with Adi.Widget.Html_View;
 
 with Ada.Command_Line;
+with Ada.Environment_Variables;
 with Ada.Text_IO;
 
 package body Test_Support is
@@ -25,11 +26,18 @@ package body Test_Support is
    -----------------
 
    procedure Start_Suite (Name : String) is
+      Fallback : constant String := "ADI_FALLBACK_FONT";
    begin
       Ada.Text_IO.Put_Line ("=== " & Name & " ===");
       --  A document that fails raises in a test, rather than being
       --  contained, so a test cannot pass for want of an exception.
       Adi.Widget.Html_View.Set_Default_Failure_Policy (Adi.Widget.Html_View.Propagate);
+      --  The default font is a vendored one, not the machine's, unless
+      --  the caller names another.
+      if not Ada.Environment_Variables.Exists (Fallback) then
+         Ada.Environment_Variables.Set
+           (Fallback, "vendor/open-sans/static/OpenSans-Regular.ttf");
+      end if;
    end Start_Suite;
 
    -------------

@@ -7810,6 +7810,9 @@ procedure Html_View_Test is
       Check ("&&amp;", "&&", "a bare ampersand before a reference");
       Check ("&amp", "&", "HTML's oldest names need no semicolon");
       Check ("&copy2020", U (16#A9#) & "2020", "whatever follows");
+      Check ("&check;&NotEqualTilde;&Kopf;", U (16#2713#) & U (16#2242#) & U (16#338#) & U (16#1D542#),
+             "names of HTML's, one of two characters, one past the basic plane");
+      Check ("&lang;&notinva;", U (16#27E8#) & U (16#2209#), "and as HTML maps them");
       Check ("&notit;", U (16#AC#) & "it;", "the longest one there");
       Check ("&hellip", "&hellip", "other names do");
       Check ("&#65b", "Ab", "a numeric reference does not");

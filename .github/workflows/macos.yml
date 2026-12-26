@@ -36,4 +36,6 @@ jobs:
       - name: Run the suite
         env:
           TEST_TIMEOUT: 300
+          #  Its baseline holds the frames of x86-64 Linux.
+          ADI_SKIP_STACK_USAGE: 1
         run: alr exec -- tools/run_tests.sh

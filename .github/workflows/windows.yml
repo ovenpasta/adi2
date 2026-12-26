@@ -32,6 +32,8 @@ jobs:
           PYTHON: python
           ADI_SKIP_TREE_GOLDENS: 1
           TEST_TIMEOUT: 300
+          #  Its baseline holds the frames of x86-64 Linux.
+          ADI_SKIP_STACK_USAGE: 1
         run: |
           $msys = "$env:LOCALAPPDATA\alire\cache\msys64"
           $env:PATH = "$msys\mingw64\bin;$msys\usr\bin;$env:PATH"

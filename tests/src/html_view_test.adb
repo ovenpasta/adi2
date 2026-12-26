@@ -2396,12 +2396,11 @@ procedure Html_View_Test is
       end Box;
 
       procedure Expect
-        (What : String; K : Natural; X, Y, Width, Height : Adi.Core.Pixel_Type;
-         Size_Only : Boolean := False)
+        (What : String; K : Natural; X, Y, Width, Height : Adi.Core.Pixel_Type)
       is
          G : constant Adi.Core.Rectangle := Box (K);
       begin
-         Assert ((Size_Only or else (abs (G.X - X) < 0.5 and then abs (G.Y - Y) < 0.5))
+         Assert (abs (G.X - X) < 0.5 and then abs (G.Y - Y) < 0.5
                  and then abs (G.Width - Width) < 0.5
                  and then abs (G.Height - Height) < 0.5,
                  What & ", box" & K'Image & ":" & G.X'Image & G.Y'Image
@@ -2639,7 +2638,7 @@ procedure Html_View_Test is
          What : constant String :=
            "hr";
       begin
-         Expect (What, 1, 0.0, 0.0, 112.0, 6.0, Size_Only => True);
+         Expect (What, 1, 0.0, 0.0, 112.0, 6.0);
       end;
 
       Load
@@ -2750,8 +2749,8 @@ procedure Html_View_Test is
          What : constant String :=
            "the floor: hr";
       begin
-         Expect (What, 1, 0.0, 0.0, 14.0, 14.0, Size_Only => True);
-         Expect (What, 2, 0.0, 34.0, 56.0, 6.0, Size_Only => True);
+         Expect (What, 1, 0.0, 0.0, 14.0, 14.0);
+         Expect (What, 2, 0.0, 34.0, 56.0, 6.0);
       end;
 
       Load
@@ -9622,24 +9621,12 @@ procedure Html_View_Test is
                A  : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, Positive (A_Idx));
                H  : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, Positive (Hr_Idx));
                C  : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, Positive (C_Idx));
-               Top_Gap : constant Adi.Core.Pixel_Type :=
-                 H.Geometry.Y - (A.Geometry.Y + A.Geometry.Height);
-               Bot_Gap : constant Adi.Core.Pixel_Type :=
-                 C.Geometry.Y - (H.Geometry.Y + H.Geometry.Height);
             begin
-               --  Sibling collapse on top side: max(20, 30) = 30. The hr
-               --  is centered within Current_Line_H so the rendered Y is
-               --  offset by up to half a line height (~8px); allow that.
-               Assert (Top_Gap >= 26.0 and then Top_Gap <= 42.0,
-                       "hr top sibling collapse: gap ~30-40px (got" & Top_Gap'Image & ")");
-               Assert (Top_Gap < 46.0,
-                       "hr top: not the additive sum of margins (50)");
-               --  Sibling collapse on bottom side: max(30, 30) = 30, same
-               --  centering offset.
-               Assert (Bot_Gap >= 22.0 and then Bot_Gap <= 42.0,
-                       "hr bottom sibling collapse: gap ~30-40px (got" & Bot_Gap'Image & ")");
-               Assert (Bot_Gap < 56.0,
-                       "hr bottom: not the additive sum of margins (60)");
+               --  Each line is 16px, its text as far over it as the other's.
+               Assert (abs (H.Geometry.Y - 16.0 - 30.0) < 0.01,
+                       "hr's top margin collapses:" & H.Geometry.Y'Image);
+               Assert (abs (C.Geometry.Y - A.Geometry.Y - 46.0 - 1.0 - 30.0) < 0.01,
+                       "and its bottom one, the rule as tall as its height:" & C.Geometry.Y'Image);
             end;
          end if;
       end;

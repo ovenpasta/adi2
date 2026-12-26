@@ -272,7 +272,6 @@ Package: `Adi.Widget.Html_View`
   - Atomic inline items for `img`, inline `svg`, inline `code` segments, and elements of an atomic inline display.
 - `br` is an element, which rules match and siblings count. Unless its `display` is `none` or `contents` it is a forced line break in the active inline context, whatever else its style: its font and `line-height` can raise the line it ends, and `clear` puts what follows below the floats. Its `clear` attribute is not read.
 - `display: contents` makes no box: the element's children are laid out in its place, inheriting from it.
-- `hr` creates a dedicated block separator box.
 
 ## Flow and Layout Rules
 
@@ -280,7 +279,7 @@ Package: `Adi.Widget.Html_View`
 - Parent block content is laid out top-to-bottom.
 - A block fills its container's content width less its margins, unless `width`, `min-width` or `max-width` set it. Sizes are of the box `box-sizing` names (Box Sizing, below). With a set width, leftover space goes to `auto` margins: both centre the block, `margin-left: auto` alone pushes it right. Percentage widths are of the container's content width.
 - `height`, `min-height` and `max-height` set a block's height; content that does not fit overflows. The automatic height comes first, then `min-height` and `max-height` (CSS 2.1 10.6.3, 10.7). It holds the last child's bottom margin where that margin cannot collapse with the block's own (8.3.1): under a declared height, in a block holding a formatting context of its own, in an item, or above bottom padding or border. Otherwise the margin collapses through, unless the limits change the height: that keeps it inside, as Chromium does. A percentage height is of the nearest block with a declared height, and `auto` where there is none. html's is of the view's content height, the initial containing block's (CSS 2.1 10.1), and body's of html's, auto when html has none; a percentage height inside body is definite when body's height is (`html, body { height: 100% }`). A flex or grid container lays its items out in that declared height; a min-height alone grows the container without stretching them.
-- `hr` takes `width`, its limits, horizontal and `auto` margins, and `height`, as a block does.
+- `hr` is an empty block: as tall as its `height`, padding and border.
 
 ### Box Sizing
 - `box-sizing` (CSS Sizing 3, 3.3): `content-box`, the initial value, or `border-box`; not inherited, and `inherit` takes the parent's (html's, the initial value). `width`, `height`, `min-width`, `max-width`, `min-height`, `max-height` and `flex-basis` size the content box under `content-box`, the padding and border coming on top, and the border box under `border-box`, which leaves the content what the padding and border do not take. So in flow, as floats, atomic inlines, absolutely positioned boxes (the insets' equations size the border box either way), flex and grid items and containers, tables and cells (`width` and `height` attributes are those properties), `hr`, html and body; a percentage is of the containing block, then sizes the named box. A content box is no less than nothing, so no box is narrower or shorter than its padding and border: not by a size or a limit, the insets' equations, the room a grid cell or a stretch gives, nor a flex item's hypothetical or flexed size (CSS Flexbox 9.2, 9.7). A `table` is `border-box` by default. A cell's percentage `width` sizes its border box whatever its `box-sizing`, and in quirks mode so does its `height`, as Chromium has them; a cell's border, where borders collapse, is the half of each line beside it its box holds.
@@ -366,7 +365,7 @@ Package: `Adi.Widget.Html_View`
   inset by.
 
 ### Atomic Inlines
-- An element other than `img`, `svg` and `hr` whose `display` is `inline-block`, `inline-flex`, `inline-grid` or `inline-table` is an atomic inline (CSS 2.1 9.2.2, CSS Display 3 2.1): one unbreakable box on its line, laid out inside as a block container, a flex, grid or table container in a flow of its own, which keeps its floats and is a block formatting context. A flex or grid item, a float and an absolutely positioned element are blockified instead.
+- An element other than `img` and `svg` whose `display` is `inline-block`, `inline-flex`, `inline-grid` or `inline-table` is an atomic inline (CSS 2.1 9.2.2, CSS Display 3 2.1): one unbreakable box on its line, laid out inside as a block container, a flex, grid or table container in a flow of its own, which keeps its floats and is a block formatting context. A flex or grid item, a float and an absolutely positioned element are blockified instead.
 - Width: the declared one, else shrink-to-fit, the room its line's block has less its margins kept between its min- and max-content widths, measured by the trial layouts that size floats and items (CSS 2.1 10.3.9); within `min-width` and `max-width`. Height: the declared one, else its content's (10.6.6); within `min-height` and `max-height`. Sizes are of the box `box-sizing` names; `auto` margins are zero. Its padding, border and margins take room on the line; vertical margins do not collapse and grow the line.
 - Baseline (CSS 2.1 10.8.1, CSS Inline 3): an `inline-block`'s is its last line box's, else the bottom of its margin box, as it is when its `overflow` is not `visible`; an `inline-flex`, `inline-grid` or `inline-table` container's is its first one (its first item's, or its first cell's), else the bottom of its margin box. The last line box is the last of its flow, in its blocks and the flex, grid and table containers among them; floats, absolutely positioned elements and atomic inlines inside keep theirs.
 - `vertical-align` places it as an image: on the baseline, `sub`, `super`, `text-top`, `text-bottom`, `middle`, or against the line's `top` or `bottom`. The line is as tall as its margin box needs.
@@ -391,8 +390,6 @@ The renderer implements CSS-style vertical margin collapsing:
   - Inline content (text run, `<img>`, `<svg>`).
   - `<br>` and rendered newlines inside `white-space: pre`, `pre-wrap`,
     or `pre-line`.
-  - `<hr>` (rendered as a replaced block; participates in collapsing on
-    both sides but does not allow collapse through itself).
 - **Formatting contexts**: a block that holds a block formatting context
   of its own (CSS 2.1 9.4.1: `overflow` other than `visible` and `clip`,
   `display: flow-root`, a table, a flex or grid container) keeps its
@@ -560,7 +557,7 @@ The renderer implements CSS-style vertical margin collapsing:
 - Character references: every name of HTML's table, without its semicolon where HTML allows it (`&copy`, `&amp`), the longest that matches; in an attribute one without its semicolon stays as written before a letter, a digit or `=`. Numeric references, decimal or hex, with or without the semicolon, to any Unicode scalar value; `&#128;` to `&#159;` decode as windows-1252, and zero, surrogates and values past U+10FFFF as U+FFFD. Unknown references remain literal text.
 - U+0000: in text, dropped, after it has ended a character reference it interrupts; in foreign content's text and CDATA, U+FFFD, but dropped at an integration point. In a tag's name, an attribute's name or value, an inline svg's source, a style element's text and every sheet the document loads (linked or imported, before its imports are read), U+FFFD; `Max_Import_Bytes` counts an imported sheet after that, three bytes a NUL. So too in the elements that hold text.
 
-## Images (`img`/`svg`) and `hr`
+## Images (`img`/`svg`)
 - `img`:
   - It is `inline` unless a rule says otherwise, as in browsers' sheets (so is an `svg`); whatever its display, it is a replaced box.
   - Source resolution is callback-driven through `Set_On_Load_Asset_Result`. The callback is asked once a layout for a source it answered with no image, however many `img` elements and measurements name it; that answer, pending or failed, holds for the layout.
@@ -574,9 +571,6 @@ The renderer implements CSS-style vertical margin collapsing:
   - The svg is drawn through `Adi.Image.Load_SVG_From_String`, its `currentColor` the element's `color`, from its nodes with the document's CSS (Drawing inline SVG, below). Its source as written is the document's text from the `svg` start tag to its end tag; an `svg` ended otherwise (a breakout tag, an HTML end tag, the end of the document) is closed with end tags for the elements still open in it. A self-closed `<svg/>` draws an empty svg. Whether it draws at all, and its budget, are decided on that source.
   - One that draws only through `<use>` naming another file, an icon sprite, is not fetched and draws nothing.
   - Its `width` and `height` attributes, a bare number being px, are its `width` and `height` as presentation attributes, below every rule (SVG 2 8.2). Its natural size is those attributes where they are absolute lengths (a number is px; `em` and `ex` are of its font; a percentage is none), its ratio theirs when both are, else its `viewBox`'s; with neither, it is 300 by 150. Edges and sizing are as for `img`. The picture is stretched to the content box: `preserveAspectRatio` is not read for the box.
-- `hr`:
-  - Block element with default thin line style and vertical margins.
-  - Implemented using standard box rendering primitives for themeability.
 
 ## Inline SVG content
 - An `svg` element's content is parsed as HTML's foreign content ("rules for parsing tokens in foreign content") into nodes of the SVG namespace under it: elements and text, a `/>` closing an element, `<![CDATA[...]]>` text as written (to its `]]>` or the end), comments dropped. Tag and attribute names end at HTML's white space (form feed among it) and fold ASCII letters alone to lower case. Element names go through HTML's SVG tag-name table (`foreignObject`, `linearGradient`, ...), attribute names through its SVG attribute table (`viewBox`, `preserveAspectRatio`, ...); attributes are read as HTML's tokenizer reads them, the first of duplicates kept, character references decoded, and are kept written back escaped. Foreign attributes (`xlink:href`, `xml:lang`, `xmlns:xlink`, ...) keep their prefixed names, which name their namespace.

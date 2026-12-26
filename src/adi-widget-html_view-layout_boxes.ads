@@ -29,13 +29,13 @@ private package Adi.Widget.Html_View.Layout_Boxes is
 
    --  A non-replaced element of an atomic inline display: one box on its
    --  line, laid out inside as a block container, flex, grid or table
-   --  container in a flow of its own (CSS 2.1 9.2.2). An img, svg or hr
+   --  container in a flow of its own (CSS 2.1 9.2.2). An img or svg
    --  keeps its own box. Display_Set: the element's rules name its
    --  display.
    function Is_Atomic_Inline
      (Tag : String; Display_Set : Boolean; Style : Resolved_Style) return Boolean is
      (Display_Set and then Is_Atomic_Display (Style)
-      and then Tag /= "img" and then Tag /= "svg" and then Tag /= "hr");
+      and then Tag /= "img" and then Tag /= "svg");
 
    function Local_Font_Size_Px (C : Layout_Context; Style : Resolved_Style) return Pixel_Type;
 

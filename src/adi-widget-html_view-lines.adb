@@ -2536,75 +2536,6 @@ package body Adi.Widget.Html_View.Lines is
       Set_Pending (C, M.Bottom);
    end Add_Block_Image;
 
-   procedure Add_Horizontal_Rule
-     (C : in out Layout_Context; Style : Resolved_Style; Aligned : Descendant_Align)
-   is
-      Result : Document_Layout renames C.Result.all;
-      Block_Def_H : Pixel_Type renames C.Block_Def_H;
-      Block_Left : Pixel_Type renames C.Flow.Block_Left;
-      Y : Pixel_Type renames C.Flow.Y;
-      Pending_Space : Boolean renames C.Flow.Pending_Space;
-      Margin_Edges : Edge_Pixels :=
-        Resolve_Margin_Edges (C, Style.Margin, Style, Block_Width (C));
-      Edges  : constant Edge_Pixels := Box_Insets (C, Style, Block_Width (C));
-      Rule_H : Pixel_Type := 1.0;
-      Rule_W : Pixel_Type;
-      Claim  : Pixel_Type;
-      Cap    : Pixel_Type;
-      Sized  : Boolean;
-      Rule_Geom : Rectangle;
-   begin
-      Size_Block_Width
-        (C, Style, Block_Width (C), Block_Width (C), Across (Edges),
-         Margin_Edges, Sized, Rule_W, Claim, Cap, Aligned => Aligned);
-
-      if Has_Line_Content (C) or else Pending_Space then
-         New_Line (C);
-      end if;
-
-      Clear_Floats (C, Style.Clear_Mode, Margin_Edges.Top);
-
-      --  Collapse hr's top margin with anything pending (siblings or a
-      --  transparent parent), then commit Y so the rule lands beneath
-      --  the collapsed gap.
-      Collapse_Into (C, Margin_Edges.Top);
-      Flush_Pending_Margin (C);
-
-      declare
-         Decl_H : constant Pixel_Type :=
-           Box_Px (C, Style.Height, Pixel_Type'Max (0.0, Block_Def_H), Style, Down (Edges));
-      begin
-         if Decl_H /= Pixel_Type'Last then
-            Rule_H := Pixel_Type'Max (1.0, Decl_H);
-         end if;
-         --  Its border box holds its padding and border.
-         Rule_H := Pixel_Type'Max (Rule_H, Down (Edges));
-      end;
-
-      Rule_Geom :=
-        (X      => Block_Left + Margin_Edges.Left,
-         Y      => Y,
-         Width  => Rule_W,
-         Height => Rule_H);
-
-      declare
-         It : Item := Make_Panel (Any_Part, Rule_Geom, 1);
-      begin
-         It.Has_Style_Override := True;
-         It.Style_Override := Intern_Used (Panel_Style (Style, Border_Edges (C, Style)));
-         Result.Items.Append (It);
-      end;
-
-      Y := Y + Rule_H;
-      C.Flow.Current_Line := Strut_Extent (C);
-      C.Flow.X := Line_Start (C);
-      Pending_Space := False;
-
-      --  Defer hr's bottom margin so it collapses with the next
-      --  sibling or propagates outward through a transparent parent.
-      Set_Pending (C, Margin_Edges.Bottom);
-   end Add_Horizontal_Rule;
-
    procedure Add_Breakable_Word
      (C            : in out Layout_Context;
       Prefix, Word : String;
@@ -2865,7 +2796,7 @@ package body Adi.Widget.Html_View.Lines is
             then
                Free (F);
                return;
-            elsif Tag = "img" or else Tag = "svg" or else Tag = "hr"
+            elsif Tag = "img" or else Tag = "svg"
               or else Is_Atomic_Inline (Tag, Display_Set, F.Style)
               or else Is_Block_Element (Tag, Display_Set, F.Style)
             then

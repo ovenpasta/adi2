@@ -245,9 +245,6 @@ private package Adi.Widget.Html_View.Lines is
       Aligned    : Descendant_Align;
       Keep_Empty : Boolean := False);
 
-   procedure Add_Horizontal_Rule
-     (C : in out Layout_Context; Style : Resolved_Style; Aligned : Descendant_Align);
-
    --  The min- and max-content widths of Text in Style laid out alone,
    --  as Process_Text_Node lays it out: broken where it breaks (white
    --  space that wraps, Line_Breaks' opportunities inside a word, a

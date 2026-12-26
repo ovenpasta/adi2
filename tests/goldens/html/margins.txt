@@ -43,7 +43,7 @@
 42: TEXT_ITEM TEXT_PART z=1 [20.00,379.00 40.00x22.00] override wrap=FALSE off=0.00,0.00 text=" does"
 43: TEXT_ITEM TEXT_PART z=1 [60.00,379.00 13.00x22.00] override wrap=FALSE off=0.00,0.00 text=" a"
 44: TEXT_ITEM TEXT_PART z=1 [73.00,379.00 59.00x22.00] override wrap=FALSE off=0.00,0.00 text=" border."
-45: PANEL_ITEM ANY_PART z=1 [0.00,442.00 640.00x1.00] override
+45: PANEL_ITEM ANY_PART z=0 [0.00,442.00 640.00x1.00] override
 46: PANEL_ITEM ANY_PART z=0 [0.00,453.00 640.00x24.00] override
 47: TEXT_ITEM TEXT_PART z=1 [0.00,454.00 37.00x22.00] override wrap=FALSE off=0.00,0.00 text="After"
 48: TEXT_ITEM TEXT_PART z=1 [37.00,454.00 28.00x22.00] override wrap=FALSE off=0.00,0.00 text=" the"
@@ -102,7 +102,7 @@ doc: 640.00x601.00 scroll_h=2000.00
 42: TEXT_ITEM TEXT_PART z=1 [20.00,379.00 40.00x22.00] override wrap=FALSE off=0.00,0.00 text=" does"
 43: TEXT_ITEM TEXT_PART z=1 [60.00,379.00 13.00x22.00] override wrap=FALSE off=0.00,0.00 text=" a"
 44: TEXT_ITEM TEXT_PART z=1 [73.00,379.00 59.00x22.00] override wrap=FALSE off=0.00,0.00 text=" border."
-45: PANEL_ITEM ANY_PART z=1 [0.00,442.00 320.00x1.00] override
+45: PANEL_ITEM ANY_PART z=0 [0.00,442.00 320.00x1.00] override
 46: PANEL_ITEM ANY_PART z=0 [0.00,453.00 320.00x24.00] override
 47: TEXT_ITEM TEXT_PART z=1 [0.00,454.00 37.00x22.00] override wrap=FALSE off=0.00,0.00 text="After"
 48: TEXT_ITEM TEXT_PART z=1 [37.00,454.00 28.00x22.00] override wrap=FALSE off=0.00,0.00 text=" the"
@@ -161,7 +161,7 @@ doc: 320.00x601.00 scroll_h=2000.00
 42: TEXT_ITEM TEXT_PART z=1 [40.00,758.00 80.00x44.00] override wrap=FALSE off=0.00,0.00 text=" does"
 43: TEXT_ITEM TEXT_PART z=1 [120.00,758.00 26.00x44.00] override wrap=FALSE off=0.00,0.00 text=" a"
 44: TEXT_ITEM TEXT_PART z=1 [146.00,758.00 119.00x44.00] override wrap=FALSE off=0.00,0.00 text=" border."
-45: PANEL_ITEM ANY_PART z=1 [0.00,884.00 1280.00x2.00] override
+45: PANEL_ITEM ANY_PART z=0 [0.00,884.00 1280.00x2.00] override
 46: PANEL_ITEM ANY_PART z=0 [0.00,906.00 1280.00x48.00] override
 47: TEXT_ITEM TEXT_PART z=1 [0.00,908.00 73.00x44.00] override wrap=FALSE off=0.00,0.00 text="After"
 48: TEXT_ITEM TEXT_PART z=1 [73.00,908.00 57.00x44.00] override wrap=FALSE off=0.00,0.00 text=" the"

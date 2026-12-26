@@ -233,7 +233,7 @@ package body Adi.Widget.Html_View.Bidi_Levels is
             Add (if S.Unicode_Bidi in Bidi_Embed | Bidi_Override
                  then (if S.Direction = Dir_RTL then 16#200F# else 16#200E#)
                  else 16#FFFC#);
-         elsif Tag = "hr" or else Tag = "img" or else Tag = "svg"
+         elsif Tag = "img" or else Tag = "svg"
            or else Is_Block_Element (Tag, Display_Set, S)
          then
             Break_Paragraph;

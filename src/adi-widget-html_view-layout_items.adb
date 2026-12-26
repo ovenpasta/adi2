@@ -387,7 +387,7 @@ package body Adi.Widget.Html_View.Layout_Items is
         (if Src.Element > 0 then Element_Style (C, Src.Element, Style)
          else Resolve_Element_Style (Empty_Rule_Slots, Style, True));
       It.Margin :=
-        (if Src.Element > 0 and then Tag_Of (C, Src) /= "hr"
+        (if Src.Element > 0
          then Resolve_Margin_Edges (C, It.Style.Margin, It.Style, Pct_Base)
          else Zero_Edges);
       It.Replaced := False;
@@ -404,7 +404,7 @@ package body Adi.Widget.Html_View.Layout_Items is
          end;
       end if;
       It.Flow_Margin :=
-        (if It.Replaced or else Tag_Of (C, Src) = "hr" then Zero_Edges else It.Margin);
+        (if It.Replaced then Zero_Edges else It.Margin);
       It.Insets :=
         (if Src.Element > 0 then Box_Insets (C, It.Style, Pct_Base) else Zero_Edges);
    end Measure_Style;
@@ -1058,7 +1058,6 @@ package body Adi.Widget.Html_View.Layout_Items is
             --  box the layout gave it overrides its content.
             if Src.Element > 0
               and then not Items (I).Replaced
-              and then Tag_Of (C, Src) /= "hr"
               and then Result.Items.Length > Mark
             then
                Result.Items.Reference (Positive (Mark) + 1).Geometry := Boxes (I);

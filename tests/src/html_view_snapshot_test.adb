@@ -68,8 +68,8 @@ procedure Html_View_Snapshot_Test is
 
    Expected : constant String :=
        "1: PANEL_ITEM MAIN_PART z=0 [0.00,0.00 320.00x240.00]" & ASCII.LF
-     & "2: PANEL_ITEM ANY_PART z=0 [0.00,0.00 320.00x154.60] override" & ASCII.LF
-     & "3: PANEL_ITEM ANY_PART z=0 [0.00,0.00 320.00x154.60] override" & ASCII.LF
+     & "2: PANEL_ITEM ANY_PART z=0 [0.00,0.00 320.00x153.60] override" & ASCII.LF
+     & "3: PANEL_ITEM ANY_PART z=0 [0.00,0.00 320.00x153.60] override" & ASCII.LF
      & "4: PANEL_ITEM ANY_PART z=0 [0.00,0.00 320.00x19.20] override" & ASCII.LF
      & "5: TEXT_ITEM TEXT_PART z=1 [0.00,0.00 61.60x19.20] override wrap=FALSE off=0.00,0.00 text=""Heading""" & ASCII.LF
      & "6: PANEL_ITEM ANY_PART z=0 [0.00,19.20 320.00x76.80] override" & ASCII.LF
@@ -97,25 +97,25 @@ procedure Html_View_Snapshot_Test is
      & "28: TEXT_ITEM INDICATOR_PART z=1 [228.80,57.60 52.80x19.20] override wrap=FALSE off=0.00,0.00 text="" break""" & ASCII.LF
      & "29: TEXT_ITEM TEXT_PART z=1 [0.00,76.80 52.80x19.20] override wrap=FALSE off=0.00,0.00 text=""inside""" & ASCII.LF
      & "30: TEXT_ITEM TEXT_PART z=1 [52.80,76.80 35.20x19.20] override wrap=FALSE off=0.00,0.00 text="" it.""" & ASCII.LF
-     & "31: PANEL_ITEM ANY_PART z=1 [0.00,96.00 320.00x1.00] override" & ASCII.LF
-     & "32: PANEL_ITEM ANY_PART z=0 [0.00,97.00 320.00x38.40] override" & ASCII.LF
-     & "33: PANEL_ITEM ANY_PART z=0 [0.00,97.00 320.00x19.20] override" & ASCII.LF
-     & "34: IMAGE_ITEM ICON_PART z=1 [-16.16,101.80 10.56x10.56] override bg=FALSE src=set" & ASCII.LF
-     & "35: TEXT_ITEM TEXT_PART z=1 [0.00,97.00 44.00x19.20] override wrap=FALSE off=0.00,0.00 text=""first""" & ASCII.LF
-     & "36: TEXT_ITEM TEXT_PART z=1 [44.00,97.00 44.00x19.20] override wrap=FALSE off=0.00,0.00 text="" item""" & ASCII.LF
-     & "37: PANEL_ITEM ANY_PART z=0 [0.00,116.20 320.00x19.20] override" & ASCII.LF
-     & "38: IMAGE_ITEM ICON_PART z=1 [-16.16,121.00 10.56x10.56] override bg=FALSE src=set" & ASCII.LF
-     & "39: TEXT_ITEM TEXT_PART z=1 [0.00,116.20 52.80x19.20] override wrap=FALSE off=0.00,0.00 text=""second""" & ASCII.LF
-     & "40: TEXT_ITEM TEXT_PART z=1 [52.80,116.20 8.80x19.20] override wrap=FALSE off=0.00,0.00 text="" """ & ASCII.LF
-     & "41: TEXT_ITEM INDICATOR_PART z=1 [61.60,116.20 35.20x19.20] override wrap=FALSE off=0.00,0.00 text=""item""" & ASCII.LF
-     & "42: PANEL_ITEM ANY_PART z=0 [0.00,135.40 320.00x19.20] override" & ASCII.LF
-     & "43: PANEL_ITEM ANY_PART z=0 [0.00,135.40 70.40x19.20] override" & ASCII.LF
-     & "44: PANEL_ITEM ANY_PART z=0 [0.00,135.40 70.40x19.20] override" & ASCII.LF
-     & "45: TEXT_ITEM TEXT_PART z=1 [0.00,135.40 26.40x19.20] override clip=[0.00,135.40 70.40x19.20] wrap=FALSE off=0.00,0.00 text=""alt""" & ASCII.LF
-     & "46: TEXT_ITEM TEXT_PART z=1 [26.40,135.40 44.00x19.20] override clip=[0.00,135.40 70.40x19.20] wrap=FALSE off=0.00,0.00 text="" text""" & ASCII.LF
-     & "47: TEXT_ITEM TEXT_PART z=1 [70.40,135.40 79.20x19.20] override wrap=FALSE off=0.00,0.00 text="" trailing""" & ASCII.LF
-     & "48: TEXT_ITEM TEXT_PART z=1 [149.60,135.40 61.60x19.20] override wrap=FALSE off=0.00,0.00 text="" prose.""" & ASCII.LF
-     & "doc: 320.00x154.60 scroll_h=240.00" & ASCII.LF
+     & "31: PANEL_ITEM ANY_PART z=0 [0.00,96.00 320.00x0.00] override" & ASCII.LF
+     & "32: PANEL_ITEM ANY_PART z=0 [0.00,96.00 320.00x38.40] override" & ASCII.LF
+     & "33: PANEL_ITEM ANY_PART z=0 [0.00,96.00 320.00x19.20] override" & ASCII.LF
+     & "34: IMAGE_ITEM ICON_PART z=1 [-16.16,100.80 10.56x10.56] override bg=FALSE src=set" & ASCII.LF
+     & "35: TEXT_ITEM TEXT_PART z=1 [0.00,96.00 44.00x19.20] override wrap=FALSE off=0.00,0.00 text=""first""" & ASCII.LF
+     & "36: TEXT_ITEM TEXT_PART z=1 [44.00,96.00 44.00x19.20] override wrap=FALSE off=0.00,0.00 text="" item""" & ASCII.LF
+     & "37: PANEL_ITEM ANY_PART z=0 [0.00,115.20 320.00x19.20] override" & ASCII.LF
+     & "38: IMAGE_ITEM ICON_PART z=1 [-16.16,120.00 10.56x10.56] override bg=FALSE src=set" & ASCII.LF
+     & "39: TEXT_ITEM TEXT_PART z=1 [0.00,115.20 52.80x19.20] override wrap=FALSE off=0.00,0.00 text=""second""" & ASCII.LF
+     & "40: TEXT_ITEM TEXT_PART z=1 [52.80,115.20 8.80x19.20] override wrap=FALSE off=0.00,0.00 text="" """ & ASCII.LF
+     & "41: TEXT_ITEM INDICATOR_PART z=1 [61.60,115.20 35.20x19.20] override wrap=FALSE off=0.00,0.00 text=""item""" & ASCII.LF
+     & "42: PANEL_ITEM ANY_PART z=0 [0.00,134.40 320.00x19.20] override" & ASCII.LF
+     & "43: PANEL_ITEM ANY_PART z=0 [0.00,134.40 70.40x19.20] override" & ASCII.LF
+     & "44: PANEL_ITEM ANY_PART z=0 [0.00,134.40 70.40x19.20] override" & ASCII.LF
+     & "45: TEXT_ITEM TEXT_PART z=1 [0.00,134.40 26.40x19.20] override clip=[0.00,134.40 70.40x19.20] wrap=FALSE off=0.00,0.00 text=""alt""" & ASCII.LF
+     & "46: TEXT_ITEM TEXT_PART z=1 [26.40,134.40 44.00x19.20] override clip=[0.00,134.40 70.40x19.20] wrap=FALSE off=0.00,0.00 text="" text""" & ASCII.LF
+     & "47: TEXT_ITEM TEXT_PART z=1 [70.40,134.40 79.20x19.20] override wrap=FALSE off=0.00,0.00 text="" trailing""" & ASCII.LF
+     & "48: TEXT_ITEM TEXT_PART z=1 [149.60,134.40 61.60x19.20] override wrap=FALSE off=0.00,0.00 text="" prose.""" & ASCII.LF
+     & "doc: 320.00x153.60 scroll_h=240.00" & ASCII.LF
      & "link@21 [264.00,38.40 8.80x19.20] -> https://example.com/one" & ASCII.LF
      & "link@22 [272.80,38.40 44.00x19.20] -> https://example.com/one" & ASCII.LF
      & "link@23 [0.00,57.60 35.20x19.20] -> https://example.com/one" & ASCII.LF
@@ -124,7 +124,7 @@ procedure Html_View_Snapshot_Test is
      & "link@26 [132.00,57.60 61.60x19.20] -> https://example.com/one" & ASCII.LF
      & "link@27 [193.60,57.60 35.20x19.20] -> https://example.com/one" & ASCII.LF
      & "link@28 [228.80,57.60 52.80x19.20] -> https://example.com/one" & ASCII.LF
-     & "link@41 [61.60,116.20 35.20x19.20] -> #two" & ASCII.LF;
+     & "link@41 [61.60,115.20 35.20x19.20] -> #two" & ASCII.LF;
 
    W : constant HV.Html_View_Handle := HV.Create_Handle;
 

@@ -1416,10 +1416,6 @@ package body Adi.Widget.Html_View.Layout_Blocks is
          elsif E.Replaced.Mode = Picture then
             Lay_Out_Replaced (C, E, Node_Index, As_Item);
 
-         elsif Tag = "hr" then
-            Note_Text_Break (C, Node_Index, Block_Break);
-            Add_Horizontal_Rule (C, Style, Aligned_By (Self, Node_Index));
-
          else
             --  A flex or grid item is a block whatever its tag,
             --  and its margins do not collapse with what is
@@ -1774,7 +1770,6 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       X : Pixel_Type renames C.Flow.X;
       Y : Pixel_Type renames C.Flow.Y;
       use type Ada.Containers.Count_Type;
-      Tag      : constant String := To_String (N.Tag_Name);
       Src      : constant Item_Source := (Element => Element, First => 1, Last => 1, others => <>);
       Normal   : constant Boolean := Flow.Sizing = Normal_Sizing;
       CB_W     : constant Pixel_Type := Block_Width (C);
@@ -1824,9 +1819,8 @@ package body Adi.Widget.Html_View.Layout_Blocks is
 
       if Result.Items.Length > Mark then
          --  A declared height or a limit sizes its panel, the first
-         --  thing a block adds; a replaced float or a rule is its own
-         --  size.
-         if not Is_Picture and then Tag /= "hr" then
+         --  thing a block adds; a replaced float is its own size.
+         if not Is_Picture then
             Result.Items.Reference (Positive (Mark) + 1).Geometry.Height := H;
          end if;
          Float_Ranges.Append

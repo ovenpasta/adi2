@@ -19,7 +19,11 @@ package body Adi.Widget.Html_View.Layout_Flex is
    procedure Start_Flex (C : Layout_Context; F : in out Flex_State; Style : Resolved_Style)
      with No_Inline;
 
-   function Stretches
+   --  Whether item I of a column is as wide as the container before its
+   --  lines form: stretched, and the container one line (CSS Flexbox
+   --  9.8). In one that wraps an item is as wide as its content until
+   --  its line has a width (9.4 step 7).
+   function Fills_Column
      (Items : Item_Measure_Array; I : Positive; Style : Resolved_Style) return Boolean;
 
    --  Item I known as the item laid out next, its source in F.Src.
@@ -113,12 +117,13 @@ package body Adi.Widget.Html_View.Layout_Flex is
       F.Cross_Gap := (if F.Is_Row then F.Row_Gap else F.Column_Gap);
    end Start_Flex;
 
-   function Stretches
+   function Fills_Column
      (Items : Item_Measure_Array; I : Positive; Style : Resolved_Style) return Boolean
    is
-     ((Items (I).Style.Align_Self = Stretch
-       or else (Items (I).Style.Align_Self = Auto
-                and then Style.Align_Items = Stretch))
+     (Style.Flex_Wrap = No_Wrap
+      and then (Items (I).Style.Align_Self = Stretch
+                or else (Items (I).Style.Align_Self = Auto
+                         and then Style.Align_Items = Stretch))
       and then Items (I).Decl_W = Pixel_Type'Last);
 
    procedure Know_Flex_Item
@@ -188,7 +193,7 @@ package body Adi.Widget.Html_View.Layout_Flex is
          begin
             Sizes.Preferred.Width := Clamp_W
               (if It.Decl_W /= Pixel_Type'Last then It.Decl_W
-               elsif Stretches (Items, I, Style) then Room
+               elsif Fills_Column (Items, I, Style) then Room
                else Pixel_Type'Min (It.Max_C, Pixel_Type'Max (It.Min_C, Room)));
             Across := Sizes.Preferred.Width;
          end;
@@ -220,6 +225,11 @@ package body Adi.Widget.Html_View.Layout_Flex is
          Sizes.Content_Min := (It.Min_C, H);
          Sizes.Preferred.Height := H;
       end if;
+      --  A maximum caps the content an automatic minimum keeps (CSS
+      --  Flexbox 4.5).
+      Sizes.Content_Min :=
+        (Pixel_Type'Min (Sizes.Content_Min.Width, Sizes.Max.Width),
+         Pixel_Type'Min (Sizes.Content_Min.Height, Sizes.Max.Height));
       F.Infos_H.Data (I) := Make_Flex_Child_Info (S, F.Dir, Sizes);
       --  Its hypothetical and flexed sizes hold its padding and border
       --  (CSS Flexbox 9.2, 9.7), whatever its automatic minimum.

@@ -2705,6 +2705,39 @@ procedure Html_View_Test is
       begin
          Expect (What, 1, 0.0, 0.0, 40.0, 40.0);
       end;
+
+      --  A maximum caps the automatic minimum too (CSS Flexbox 4.5).
+      Load
+        ("<!DOCTYPE html><style>body{margin:0}</style>"
+         & "<div style='display:flex;flex-direction:column;width:100px;height:200px'>"
+         & "<div style='height:40px;max-height:30px;background:rgb(10,20,1)'></div>"
+         & "<div style='height:20px;background:rgb(10,20,2)'></div></div>"
+         & "<div style='display:flex;width:100px;height:20px'>"
+         & "<div style='max-width:30px;background:rgb(10,20,3)'><div style='width:50px'></div></div>"
+         & "</div>");
+      Expect ("a column item's max-height", 1, 0.0, 0.0, 100.0, 30.0);
+      Expect ("and the item after it", 2, 0.0, 30.0, 100.0, 20.0);
+      Expect ("a row item's max-width", 3, 0.0, 200.0, 30.0, 20.0);
+
+      --  A wrapped column's items stretch to their line (CSS Flexbox
+      --  9.4 steps 7, 8 and 11).
+      Load
+        ("<!DOCTYPE html><style>body{margin:0}div div{height:40px}p{margin:0}</style>"
+         & "<div style='display:flex;flex-flow:column wrap;align-content:flex-start;"
+         & "width:100px;height:100px'>"
+         & "<div style='background:rgb(10,20,1)'><p style='width:10px'></p></div>"
+         & "<div style='background:rgb(10,20,2)'><p style='width:20px'></p></div>"
+         & "<div style='background:rgb(10,20,3)'><p style='width:30px'></p></div></div>"
+         & "<div style='display:flex;flex-flow:column wrap;width:100px;height:100px'>"
+         & "<div style='background:rgb(10,20,4)'><p style='width:10px'></p></div>"
+         & "<div style='background:rgb(10,20,5)'><p style='width:20px'></p></div>"
+         & "<div style='background:rgb(10,20,6)'><p style='width:30px'></p></div></div>");
+      Expect ("a wrapped column's first line", 1, 0.0, 0.0, 20.0, 40.0);
+      Expect ("is as wide as its widest item", 2, 0.0, 40.0, 20.0, 40.0);
+      Expect ("and the next starts there", 3, 20.0, 0.0, 30.0, 40.0);
+      Expect ("stretched lines share the room left", 4, 0.0, 100.0, 45.0, 40.0);
+      Expect ("as do their items", 5, 0.0, 140.0, 45.0, 40.0);
+      Expect ("each with its own", 6, 45.0, 100.0, 55.0, 40.0);
       New_Line;
    end Test_Box_Sizing;
 

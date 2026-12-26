@@ -309,5 +309,42 @@ begin
                     "line 2 has nothing to space and stays at the start");
    end;
 
+   --  Auto margins take the free space of their line, whichever way it
+   --  runs, and none where it overflows (CSS Flexbox 8.1, 9.5, 9.6).
+   Ada.Text_IO.Put_Line ("--- auto margins ---");
+   declare
+      --  Three 40px items, 20 deep, the second with Auto margins.
+      procedure Check
+        (Name      : String; Ctx : Flex_Layout_Context; Auto : Edge_Pixels;
+         At_1, At_2, At_3, Cross_2 : Pixel_Type)
+      is
+         Kids : Flex_Child_Info_Array (1 .. 3) := [others => Rigid (40.0)];
+      begin
+         Kids (2).Auto_Margin := Auto;
+         Compute_Flex_Layout (Ctx, Kids);
+         Assert_Close (Kids (1).Computed_Pos_Main, At_1, Name & ", first");
+         Assert_Close (Kids (2).Computed_Pos_Main, At_2, Name & ", second");
+         Assert_Close (Kids (3).Computed_Pos_Main, At_3, Name & ", third");
+         Assert_Close (Kids (2).Computed_Pos_Cross, Cross_2, Name & ", across");
+      end Check;
+
+      Before : constant Edge_Pixels := (Left => 1.0, others => 0.0);
+      All_Of : constant Edge_Pixels := (others => 1.0);
+      RTL    : Flex_Layout_Context := Context (200.0, 100.0, Center);
+   begin
+      RTL.Inline_Direction := Dir_RTL;
+      Check ("a row", Context (200.0, 100.0, Center), Before, 0.0, 120.0, 160.0, 0.0);
+      Check ("reversed", Context (200.0, 100.0, Center, Row_Reverse), Before,
+             160.0, 120.0, 0.0, 0.0);
+      Check ("right to left", RTL, Before, 160.0, 120.0, 0.0, 0.0);
+      Check ("all round, between", Context (200.0, 100.0, Space_Between), All_Of,
+             0.0, 80.0, 160.0, 40.0);
+      Check ("overflowing", Context (100.0, 10.0, Flex_End), All_Of, -20.0, 20.0, 60.0, 0.0);
+      Check ("wrap-reverse",
+             (Context (200.0, 100.0, Center) with delta
+                Wrap => Wrap_Reverse, Align_Content => Stretch),
+             (Bottom => 1.0, others => 0.0), 40.0, 80.0, 120.0, 0.0);
+   end;
+
    Test_Support.Finish;
 end Flex_Justify_Test;

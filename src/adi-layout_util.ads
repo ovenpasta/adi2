@@ -307,8 +307,10 @@ package Adi.Layout_Util is
       --  their cross size to the layout.
       Cross_Is_Definite : Boolean := False;
 
-      --  Margins
-      Margin : Edge_Pixels := Zero_Edges;
+      --  Margins; an auto side is zero in Margin and 1.0 in Auto_Margin,
+      --  the parts of the free space it takes (CSS Flexbox 8.1).
+      Margin      : Edge_Pixels := Zero_Edges;
+      Auto_Margin : Edge_Pixels := Zero_Edges;
 
       --  Output (computed by layout)
       Computed_Main  : Pixel_Type := 0.0;

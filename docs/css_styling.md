@@ -500,7 +500,7 @@ A `min-width` above a `max-width` wins, and likewise for the heights — CSS 2.1
 >
 > A child narrower than the content area stays where the content starts unless its side margins say otherwise. `margin: 0 auto` centres it, one auto side margin pushes it to the other edge — CSS 2.1 [§10.3.3](https://www.w3.org/TR/CSS21/visudet.html#blockwidth). Neither `gap` nor `justify-content` reaches block layout. Use `display: flex` for anything the stack cannot express, and `flex-grow` to divide what is left over.
 >
-> Auto margins are distributed in block layout only. A flex child's auto margin counts as zero: Flexbox §8.1 gives it a different meaning, and that is not implemented.
+> In a flex container auto margins take the line's free space on both axes instead (see the flex section). In a grid they count as zero.
 
 #### What a percentage size resolves against
 
@@ -728,7 +728,7 @@ Building rules in Ada follows the same shape: `Gap (L)` and `Gap (Row, Column)` 
 | `align-self` | `auto`, `flex-start`, `flex-end`, `center`, `baseline`, `stretch` | `align-self: center;` |
 | `order` | integer | `order: -1;` |
 
-`margin: auto` parses on a flex child but does nothing there: the side counts as zero. Flexbox [§8.1](https://www.w3.org/TR/css-flexbox-1/#auto-margins) has an auto margin absorb all free space *before* `justify-content` runs and suppress it entirely, which the distribution pass does not implement. Reach for `justify-content`, a `flex-grow: 1` spacer, or a nested flex box instead. Block layout does distribute auto margins — see the box-model section.
+A flex child's `auto` margins take the free space left once `flex-grow` has had its share, before `justify-content` and `align-self` ([§8.1](https://www.w3.org/TR/css-flexbox-1/#auto-margins)): along the line all of its auto margins share it alike, across it each child takes what the line leaves it. So `margin: auto` centres a child both ways and `margin-left: auto` pushes it, and what follows, to the end of a row. A child with an auto margin across is not stretched. Where nothing is left they are zero.
 
 In a container with `direction: rtl` a row runs from the right: `flex-start` and `start` are the right edge, the first item is rightmost, its right margin is its starting one, and `row-reverse` runs from the left. A column's cross-start is the right edge, so `align-items: flex-start` puts its items at the right. Widgets laying out their own parts in a row (a label's or button's icon and text, a combo box's icon, text and arrow) mirror the same way.
 

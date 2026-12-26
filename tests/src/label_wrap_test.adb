@@ -715,5 +715,39 @@ begin
 
    New_Line;
 
+   Put_Line ("--- a column child that is not stretched wraps ---");
+   declare
+      procedure Check_Wraps (Name : String; Box, Kid : Style_Rules) is
+         Column_Box : Widget_Handle := +Adi.Widget.Box.Create_Handle;
+         Lbl : constant Widget_Handle :=
+           +Adi.Widget.Label.Create_Handle ("aaaa bbbb cccc dddd eeee");
+         G : Rectangle;
+      begin
+         Set_Part_Style (Column_Box, Main_Part, From
+           ((Box with delta Display => Set (Flex), Flex_Direction => Set (Column))).Build);
+         Set_Part_Style (Lbl, Main_Part, From
+           ((Kid with delta Text_Wrap_Mode => Set (TWM_Wrap),
+                            Font_Size      => Set_Font (Px (20)))).Build);
+         Add_Child (Column_Box, Lbl);
+         Set_Geometry (Column_Box, (0.0, 0.0, 100.0, 200.0));
+         Layout (Column_Box);
+         G := Get_Geometry (Lbl);
+         Check (Name & G'Image,
+                G.X >= 0.0 and then G.X + G.Width <= 100.0
+                and then G.Height = Measure_At_Width (Lbl, G.Width).Height
+                and then G.Height > Get_Preferred_Size (Lbl).Height);
+         Destroy (Column_Box);
+      end Check_Wraps;
+   begin
+      Check_Wraps
+        ("margin: 0 auto", (others => <>),
+         (Margin => Set_Margin (Zero_Margin, Auto_Margin, Zero_Margin, Auto_Margin),
+          others => <>));
+      Check_Wraps
+        ("align-items: center", (Align_Items => Set (Center), others => <>), (others => <>));
+   end;
+
+   New_Line;
+
    Test_Support.Finish;
 end Label_Wrap_Test;

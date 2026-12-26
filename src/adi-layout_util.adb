@@ -901,6 +901,11 @@ package body Adi.Layout_Util is
         (if Is_Row then Style.Height.Kind else Style.Width.Kind) = Fixed;
 
       Info.Margin := Sizes.Margin;
+      Info.Auto_Margin :=
+        (Top    => (if Style.Margin (Top).Kind = Auto then 1.0 else 0.0),
+         Right  => (if Style.Margin (Right).Kind = Auto then 1.0 else 0.0),
+         Bottom => (if Style.Margin (Bottom).Kind = Auto then 1.0 else 0.0),
+         Left   => (if Style.Margin (Left).Kind = Auto then 1.0 else 0.0));
       return Info;
    end Make_Flex_Child_Info;
 
@@ -1334,13 +1339,25 @@ package body Adi.Layout_Util is
          Free_Space     : Pixel_Type;
          Current_Pos    : Pixel_Type := 0.0;
          Space_Per_Item : Pixel_Type := 0.0;
+         Autos          : Pixel_Type := 0.0;
+         Auto_Share     : Pixel_Type := 0.0;
       begin
          for I in First .. Last loop
             Actual_Used := Actual_Used + Children (I).Computed_Main
               + Main_Before (Children (I).Margin)
               + Main_After (Children (I).Margin);
+            Autos := Autos + Main_Before (Children (I).Auto_Margin)
+              + Main_After (Children (I).Auto_Margin);
          end loop;
          Free_Space := (Container_Main - Total_Gaps) - Actual_Used;
+
+         --  Auto margins take the free space and leave justify-content
+         --  none; where the line overflows they are zero (CSS Flexbox
+         --  8.1, 9.5).
+         if Autos > 0.0 and then Free_Space > 0.0 then
+            Auto_Share := Free_Space / Autos;
+            Free_Space := 0.0;
+         end if;
 
          --  flex-end and center keep their edge when the line overflows:
          --  the items run off the start instead, which is what CSS asks
@@ -1376,8 +1393,10 @@ package body Adi.Layout_Util is
          for I in First .. Last loop
             declare
                Child : Flex_Child_Info renames Children (I);
-               Before : constant Pixel_Type := Main_Before (Child.Margin);
-               After  : constant Pixel_Type := Main_After (Child.Margin);
+               Before : constant Pixel_Type :=
+                 Main_Before (Child.Margin) + Auto_Share * Main_Before (Child.Auto_Margin);
+               After  : constant Pixel_Type :=
+                 Main_After (Child.Margin) + Auto_Share * Main_After (Child.Auto_Margin);
             begin
                if Is_Reversed (Context.Direction) then
                   Current_Pos := Current_Pos - After - Child.Computed_Main;
@@ -1535,6 +1554,8 @@ package body Adi.Layout_Util is
                  Pixel_Type'Max (0.0, Line_Cross - Before - After);
                Effective_Align : Align_Items_Value;
                Cross_Start : Pixel_Type;
+               Autos : constant Pixel_Type :=
+                 Cross_Before (Child.Auto_Margin) + Cross_After (Child.Auto_Margin);
             begin
                if Child.Align_Self = Auto then
                   Effective_Align := Context.Align_Items;
@@ -1553,6 +1574,11 @@ package body Adi.Layout_Util is
                      when Adi.CSS_Styles.Stretch =>
                         Effective_Align := Adi.CSS_Styles.Stretch;
                   end case;
+               end if;
+               --  An auto margin across leaves alignment nothing to do
+               --  (CSS Flexbox 8.1).
+               if Autos > 0.0 then
+                  Effective_Align := Adi.CSS_Styles.Flex_Start;
                end if;
 
                case Effective_Align is
@@ -1584,7 +1610,14 @@ package body Adi.Layout_Util is
                end case;
 
                Child.Computed_Pos_Cross := Lines (L).Cross_Pos
-                 + (if Rev
+                 + (if Autos > 0.0
+                    --  Taking what the line leaves, zero where the item
+                    --  overflows it, whichever way lines stack (9.6).
+                    then Cross_Before (Child.Margin)
+                         + Cross_Before (Child.Auto_Margin) / Autos
+                           * Pixel_Type'Max
+                               (0.0, Line_Cross - Before - After - Child.Computed_Cross)
+                    elsif Rev
                     then Line_Cross - Cross_Start - Child.Computed_Cross
                     else Cross_Start);
             end;

@@ -9045,6 +9045,15 @@ package body Adi.Widget is
            or else Part_Style_Again (Child.Parent.all, Main_Part).Height.Kind = Fixed;
          Sizes.Margin := Get_Margin_Px (Style);
 
+         --  Down a column, an auto width is fit-content (CSS Flexbox 9.4).
+         if not Is_Row_Direction (Direction) and then Width.Kind /= Fixed then
+            Sizes.Preferred.Width := Pixel_Type'Min
+              (Sizes.Preferred.Width,
+               Pixel_Type'Max
+                 (Sizes.Content_Min.Width,
+                  Content.Width - Sizes.Margin.Left - Sizes.Margin.Right));
+         end if;
+
          return Make_Flex_Child_Info (Style, Direction, Sizes);
       end;
    end Make_Flex_Child_Info;

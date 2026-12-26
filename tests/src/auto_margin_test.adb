@@ -441,46 +441,62 @@ procedure Auto_Margin_Test is
    end Test_Centring_Respects_Padding;
 
    ---------------------------------------------------------------------------
-   --  Flex is out of scope for auto-margin distribution. What matters
-   --  here is that a flex child carrying one does something sane rather
-   --  than crashing or laying out absurdly: auto counts as zero.
+   --  In a flex container auto margins take the free space on either
+   --  axis, before justify-content and align-items (CSS Flexbox 8.1).
    ---------------------------------------------------------------------------
 
-   procedure Test_Flex_Treats_Auto_As_Zero is
-      Box_W : constant Pixel_Type := 200.0;
-      Kid_W : constant Pixel_Type := 60.0;
+   procedure Test_Flex_Auto_Takes_The_Free_Space is
+      --  A child, 60 by 20 or as large as its content, of a 200 by 100
+      --  box that would put it at the end.
+      procedure Check
+        (Direction : Flex_Direction_Value; Margin : Margin_Sides; X, Y : Pixel_Type;
+         Message   : String; Align : Align_Items_Value := Flex_End; Sized : Boolean := True)
+      is
+         Box : Widget_Handle :=
+           Adi.Widget.Box."+" (Adi.Widget.Box.Create_Handle);
+         Kid : constant Widget_Handle :=
+           Adi.Widget.Box."+" (Adi.Widget.Box.Create_Handle);
+         Held : constant Widget_Handle :=
+           Adi.Widget.Box."+" (Adi.Widget.Box.Create_Handle);
+         Rules : constant Style_Rules :=
+           (Width => Set (Size (Px (60.0))), Height => Set (Size (Px (20.0))), others => <>);
+         Kid_Rules : Style_Rules := (if Sized then Rules else (others => <>));
+      begin
+         Kid_Rules.Margin :=
+           Set_Margin (Margin (Top), Margin (Right), Margin (Bottom), Margin (Left));
+         Set_Part_Style (Box, Main_Part, From
+           (Style_Rules'(Display         => Set (Flex),
+                         Flex_Direction  => Set (Direction),
+                         Justify_Content => Set (Flex_End),
+                         Align_Items     => Set (Align),
+                         others          => <>)).Build);
+         Set_Part_Style (Kid, Main_Part, From (Kid_Rules).Build);
+         Set_Part_Style (Held, Main_Part, From (Rules).Build);
+         Add_Child (Kid, Held);
+         Add_Child (Box, Kid);
+         Set_Geometry (Box, (0.0, 0.0, 200.0, 100.0));
+         Layout (Box);
+         Assert_Close (Get_Geometry (Kid).X, X, Message & ", x");
+         Assert_Close (Get_Geometry (Kid).Y, Y, Message & ", y");
+         Assert_Close (Get_Geometry (Kid).Width, 60.0, Message & ", width");
+         Assert_Close (Get_Geometry (Kid).Height, 20.0, Message & ", height");
+         Destroy (Box);
+      end Check;
 
-      Box : constant Widget_Handle :=
-        Adi.Widget.Box."+" (Adi.Widget.Box.Create_Handle);
-      Kid : constant Widget_Handle :=
-        Adi.Widget.Label."+" (Adi.Widget.Label.Create_Handle (""));
-
-      Row_Rules : constant Style_Rules :=
-        (Display        => Set (Flex),
-         Flex_Direction => Set (Row),
-         others         => <>);
-      Kid_Rules : constant Style_Rules :=
-        (Width       => Set (Size (Px (Float (Kid_W)))),
-         Height      => Set (Size (Px (20.0))),
-         Flex_Grow   => Set (0.0),
-         Flex_Shrink => Set (0.0),
-         Margin      => Set_Margin (Zero_Margin, Auto_Margin,
-                                    Zero_Margin, Auto_Margin),
-         others      => <>);
+      A : Margin_Value renames Auto_Margin;
+      Z : Margin_Value renames Zero_Margin;
    begin
-      Section ("a flex child with an auto margin treats it as zero");
+      Section ("a flex child's auto margins take the free space");
 
-      Set_Part_Style (Box, Main_Part, From (Row_Rules).Build);
-      Set_Part_Style (Kid, Main_Part, From (Kid_Rules).Build);
-      Add_Child (Box, Kid);
-      Set_Geometry (Box, (0.0, 0.0, Box_W, 300.0));
-      Layout (Box);
-
-      Assert_Close (Get_Geometry (Kid).Width, Kid_W,
-                    "the flex child keeps its basis width");
-      Assert_Close (Get_Geometry (Kid).X, 0.0,
-                    "and stays at flex-start rather than centring");
-   end Test_Flex_Treats_Auto_As_Zero;
+      Check (Row, [Z, A, Z, A], 70.0, 80.0, "auto sides centre along a row");
+      Check (Row, [Z, A, Z, Z], 0.0, 80.0, "an auto end margin beats justify-content");
+      Check (Row, [A, A, A, A], 70.0, 40.0, "auto all round centres in a row");
+      Check (Column, [A, A, A, A], 70.0, 40.0, "and in a column");
+      Check (Row, [Z, Z, A, Z], 140.0, 0.0, "auto below beats align-items",
+             Align => Stretch, Sized => False);
+      Check (Column, [Z, Z, Z, A], 140.0, 80.0, "a column child with an auto side is not stretched",
+             Align => Stretch, Sized => False);
+   end Test_Flex_Auto_Takes_The_Free_Space;
 
    ---------------------------------------------------------------------------
    --  tools/css_to_ada.py merges at build time and Adi.CSS_Parser at run time; a stylesheet's margins must resolve the same regardless of which loaded it.
@@ -605,7 +621,7 @@ begin
    Test_Over_Constrained_Adjusts_The_Right_Margin;
    Test_Vertical_Autos_Are_Zero;
    Test_Centring_Respects_Padding;
-   Test_Flex_Treats_Auto_As_Zero;
+   Test_Flex_Auto_Takes_The_Free_Space;
    Test_Pipeline_Agreement;
 
    Finish;

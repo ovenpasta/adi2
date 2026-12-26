@@ -20,9 +20,9 @@ package body Adi.Widget.Html_View.Layout_Flex is
      with No_Inline;
 
    --  Whether item I of a column is as wide as the container before its
-   --  lines form: stretched, and the container one line (CSS Flexbox
-   --  9.8). In one that wraps an item is as wide as its content until
-   --  its line has a width (9.4 step 7).
+   --  lines form: stretched, neither margin across auto, and the
+   --  container one line (CSS Flexbox 9.8). In one that wraps an item is
+   --  as wide as its content until its line has a width (9.4 step 7).
    function Fills_Column
      (Items : Item_Measure_Array; I : Positive; Style : Resolved_Style) return Boolean;
 
@@ -135,7 +135,9 @@ package body Adi.Widget.Html_View.Layout_Flex is
       and then (Items (I).Style.Align_Self = Stretch
                 or else (Items (I).Style.Align_Self = Auto
                          and then Style.Align_Items = Stretch))
-      and then Items (I).Decl_W = Pixel_Type'Last);
+      and then Items (I).Decl_W = Pixel_Type'Last
+      and then Items (I).Style.Margin (Left).Kind /= Auto
+      and then Items (I).Style.Margin (Right).Kind /= Auto);
 
    procedure Know_Flex_Item
      (C : in out Layout_Context; F : in out Flex_State; Items : aliased Item_Measure_Array;

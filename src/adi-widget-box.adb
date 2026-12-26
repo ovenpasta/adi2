@@ -221,10 +221,12 @@ package body Adi.Widget.Box is
          return Size_To_Px (Child_Style.Width, Inner_Width);
       else
          --  Column: stretch is the default, so a child without a width
-         --  of its own spans the line.
-         if Child_Style.Align_Self = Adi.CSS_Styles.Stretch
-           or else (Child_Style.Align_Self = Auto
-                    and then Style.Align_Items = Adi.CSS_Styles.Stretch)
+         --  of its own, nor an auto margin across, spans the line.
+         if (Child_Style.Align_Self = Adi.CSS_Styles.Stretch
+             or else (Child_Style.Align_Self = Auto
+                      and then Style.Align_Items = Adi.CSS_Styles.Stretch))
+           and then Child_Style.Margin (Left).Kind /= Auto
+           and then Child_Style.Margin (Right).Kind /= Auto
          then
             return Room;
          end if;

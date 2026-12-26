@@ -3797,6 +3797,21 @@ procedure Html_View_Test is
       Assert (Find_Text_Item_Index (W, "abs") > Find_Text_Item_Index (W, "second"),
               "drawn after the flow, over it");
 
+      Load ("<style>.n { position: absolute; margin: -10px -20px -30px -40px; width: 100px }</style>"
+            & "<p>flow</p><div class='n' style='left: 100px; top: 100px'>topleft</div>"
+            & "<div class='n' style='right: 100px; bottom: 100px'>lowright</div>"
+            & "<div class='n'>static</div><div style='display: flex; margin-top: 84px'>"
+            & "<div style='margin-top: -10px'>item</div></div>");
+      Expect ("a negative left margin counts once", Geom ("topleft").X, 60.0);
+      Expect ("a top one", Geom ("topleft").Y, 90.0);
+      Expect ("a right one", Geom ("lowright").X, 420.0);
+      Expect ("a bottom one", Geom ("lowright").Y, 900.0 - 100.0 + 30.0 - 16.0);
+      Expect ("at the static position", Geom ("static").Y, 6.0);
+      Expect ("and a flex item's", Geom ("item").Y, 90.0);
+      Load ("<div style='position: relative; height: 200px'><div style='position: absolute; "
+            & "top: 50%; margin-top: -10px; height: 20px'>centred</div></div>");
+      Expect ("centring by half the height", Geom ("centred").Y, 90.0);
+
       Load ("<p>top</p><div style='position: relative; margin-left: 40px; padding: 10px; "
             & "height: 100px'><p>in</p><div style='position: absolute; right: 0; bottom: 0; "
             & "width: 50px'>corner</div></div>");

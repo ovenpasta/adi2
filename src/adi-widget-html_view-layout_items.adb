@@ -434,7 +434,7 @@ package body Adi.Widget.Html_View.Layout_Items is
         (Block_Left            => Box.X - Margin.Left,
          Block_Right           => Box.X + Box.Width + Margin.Right,
          X                    => Box.X - Margin.Left,
-         Y                    => Box.Y - Pixel_Type'Max (0.0, Margin.Top),
+         Y                    => Box.Y - Margin.Top,
          Strut                => Outer.Strut,
          Current_Line         => Strut_Extent (C),
          Current_Line_Align   => Outer.Current_Line_Align,

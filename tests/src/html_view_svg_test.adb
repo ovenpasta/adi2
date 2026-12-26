@@ -351,8 +351,9 @@ procedure Html_View_Svg_Test is
         ("<svg><g></br>x",
          "<svg:svg>" & LF
          & "  <svg:g> ^" & LF
+         & "<br>" & LF
          & """x""" & LF,
-         "and a br end tag");
+         "and a br end tag, a line break");
       Expect_Tree
         ("<svg><foreignObject><svg><g><div>d</div></g></svg></foreignObject></svg>",
          "<svg:svg>" & LF
@@ -742,7 +743,7 @@ procedure Html_View_Svg_Test is
 
       Section ("end tag floods");
       declare
-         --  Each end tag and list item is looked up by name: the parser's
+         --  Each end tag is looked up by name: the parser's
          --  work (its share of Load_Work) lies from the work measured to a
          --  quarter above it, where a walk of the open elements for each
          --  would read about Max_Depth entries. Each flood is read with
@@ -751,7 +752,7 @@ procedure Html_View_Svg_Test is
          function Parse_Work return Long_Long_Integer is
            (T.Load_Units (W, T.Parse_Share));
 
-         function Within (Measured : Positive) return Boolean is
+         function Within (Measured : Natural) return Boolean is
            (not T.Counts_Work
             or else (Parse_Work >= Long_Long_Integer (Measured)
             and then Parse_Work <= Long_Long_Integer (Measured + Measured / 4)));
@@ -785,12 +786,11 @@ procedure Html_View_Svg_Test is
          end loop;
          Append (Page, "flood1");
          Lay_Out (To_String (Page));
-         --  Measured 1,450,257: 6 an end tag, 4 each b left unopened
-         --  but the first, and one each element opened.
-         Assert (Shown ("flood1") and then Within (1_450_257),
+         --  Measured 175,000: one an end tag.
+         Assert (Shown ("flood1") and then Within (175_000),
                  "175,000 unmatched end tags past 100,000 unopened HTML elements:"
                  & Parse_Work'Image & " parse work");
-         Within_Default ("that flood", 17_488_224);
+         Within_Default ("that flood", 2_185_140);
 
          Page := Null_Unbounded_String;
          for K in 1 .. HV.Max_Depth - 2 loop
@@ -805,12 +805,12 @@ procedure Html_View_Svg_Test is
          end loop;
          Append (Page, "</svg>flood2");
          Lay_Out (To_String (Page));
-         --  Measured 2,575,259: 13 an end tag, 3 each g left unopened but
-         --  the first, and one each element opened.
-         Assert (Shown ("flood2") and then Within (2_575_259),
+         --  Measured 1,325,006: 3 an end tag, 8 each g but the first,
+         --  opened and closed.
+         Assert (Shown ("flood2") and then Within (1_325_006),
                  "and past 100,000 unopened SVG elements:"
                  & Parse_Work'Image & " parse work");
-         Within_Default ("that flood", 30_988_248);
+         Within_Default ("that flood", 15_985_212);
 
          Page := Null_Unbounded_String;
          for K in 1 .. HV.Max_Depth loop
@@ -825,12 +825,11 @@ procedure Html_View_Svg_Test is
          end loop;
          Append (Page, "flood3");
          Lay_Out (To_String (Page));
-         --  Measured 5,200,245: 48 a list item but the first, 4 each b
-         --  left unopened, and one each element opened.
-         Assert (Shown ("flood3") and then Within (5_200_245),
+         --  Measured 0: HTML's own names are filed by tag.
+         Assert (Shown ("flood3") and then Within (0),
                  "and 100,000 list items past 100,000 unopened elements:"
                  & Parse_Work'Image & " parse work");
-         Within_Default ("that flood", 62_488_080);
+         Within_Default ("that flood", 85_140);
          T.Set_Work_Budget (W, 0);
       end;
    end Test_Review;

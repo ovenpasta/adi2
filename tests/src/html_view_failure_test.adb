@@ -185,9 +185,9 @@ procedure Html_View_Failure_Test is
    function Nested_Fault return String is
       Page : Unbounded_String;
    begin
-      Append (Page, 60 * "<div><table><tr><td>");
+      Append (Page, 50 * "<div><table><tr><td>");
       Append (Page, "<span id='fault'>x</span>");
-      Append (Page, 60 * "</td></tr></table></div>");
+      Append (Page, 50 * "</td></tr></table></div>");
       return To_String (Page);
    end Nested_Fault;
 

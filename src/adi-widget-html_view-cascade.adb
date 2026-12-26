@@ -47,8 +47,11 @@ package body Adi.Widget.Html_View.Cascade is
       elsif Tag = "center" then
          return Center_Default;
 
-      --  head's content is metadata, not rendered.
-      elsif Tag = "head" then
+      --  HTML's hidden elements, and an iframe's text.
+      elsif Tag = "head" or else Tag = "area" or else Tag = "base" or else Tag = "basefont"
+        or else Tag = "datalist" or else Tag = "link" or else Tag = "meta" or else Tag = "noembed"
+        or else Tag = "noframes" or else Tag = "param" or else Tag = "template" or else Tag = "iframe"
+      then
          return Hidden_Default;
 
       --  Block elements
@@ -91,7 +94,7 @@ package body Adi.Widget.Html_View.Cascade is
          return Table_Default;
 
       --  Pre: block with whitespace preservation (structural, not visual)
-      elsif Tag = "pre" then
+      elsif Tag = "pre" or else Tag = "listing" or else Tag = "xmp" or else Tag = "plaintext" then
          return Pre_Default;
 
       --  Table parts. Rows and their groups centre their cells' content

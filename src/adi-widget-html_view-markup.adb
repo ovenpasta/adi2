@@ -5,10 +5,8 @@ pragma Ada_2022;
 
 with Ada.Characters.Handling;
 with Ada.Containers.Indefinite_Hashed_Maps;
-with Ada.Containers.Indefinite_Hashed_Sets;
 with Ada.Strings;
 with Ada.Strings.Fixed;
-with Ada.Strings.Hash;
 with Adi.C_Text;
 with Adi.UTF8;
 
@@ -80,6 +78,9 @@ package body Adi.Widget.Html_View.Markup is
         or else Name = "ol"
         or else Name = "li"
         or else Name = "pre"
+        or else Name = "listing"
+        or else Name = "xmp"
+        or else Name = "plaintext"
         or else Name = "blockquote"
         or else Name = "dl"
         or else Name = "dt"
@@ -101,70 +102,160 @@ package body Adi.Widget.Html_View.Markup is
         or else Name = "caption";
    end Is_Block_Tag;
 
-   function Closed_By (Name, Open : String) return Boolean is
-     (if Name = "li" then Open = "li"
-      elsif Name = "td" or else Name = "th" then Open = "td" or else Open = "th"
-      elsif Name = "tr" then Open = "tr"
-      elsif Name = "tbody" or else Name = "thead" or else Name = "tfoot" then
-        Open = "tbody" or else Open = "thead" or else Open = "tfoot"
-      else False);
+   package Tag_Maps is new Ada.Containers.Indefinite_Hashed_Maps
+     (Key_Type => String, Element_Type => HTML_Tag,
+      Hash => Ada.Strings.Hash, Equivalent_Keys => "=");
 
-   function Implied_Scope (Name : String) return String is
-     (if Name = "li" then " ul ol table td th "
-      elsif Name = "td" or else Name = "th" then " tr table "
-      elsif Name = "tr" then " tbody thead tfoot table "
-      elsif Name = "tbody" or else Name = "thead" or else Name = "tfoot" then " table "
-      else "");
+   Tags_By_Name : Tag_Maps.Map;
 
-   function Is_Void_Tag (Name : String) return Boolean is
+   function Tag_Of (Name : String) return HTML_Tag is
+      Position : constant Tag_Maps.Cursor :=
+        (if Name'Length in 1 .. 10 then Tags_By_Name.Find (Name) else Tag_Maps.No_Element);
    begin
-      return Name = "br"
-        or else Name = "hr"
-        or else Name = "img"
-        or else Name = "link"
-        or else Name = "meta"
-        or else Name = "base"
-        or else Name = "basefont"
-        or else Name = "bgsound"
-        or else Name = "input";
-   end Is_Void_Tag;
+      return (if Tag_Maps.Has_Element (Position) then Tag_Maps.Element (Position) else Unknown);
+   end Tag_Of;
 
-   function Is_Self_Closing
-     (Raw_Tag : String;
-      Name    : String) return Boolean
+   function Name_Of (Tag : HTML_Tag) return String is
+     (ASCII_Lower (Ada.Strings.Fixed.Delete (Tag'Image, 1, 4)));
+
+   --  An attribute's name and value in a tag's text, the value empty
+   --  where none is written.
+   type Attribute_Span is record
+      Name_First, Value_First : Positive := 1;
+      Name_Last, Value_Last   : Natural := 0;
+   end record;
+
+   --  HTML's tokenizer from "before attribute name": the attribute at or
+   --  after I, I left after it. Found False at the tag's end, a > or the
+   --  end of S, where I is left; Slash then tells whether a / came right
+   --  before it. A quote no other closes leaves I past S.
+   procedure Next_Attribute
+     (S : String; I : in out Natural; Found : out Boolean; A : out Attribute_Span; Slash : out Boolean)
    is
-      T : constant String := Trimmed (Raw_Tag);
+      procedure Skip_Spaces is
+      begin
+         while I <= S'Last and then Is_HTML_Space (S (I)) loop
+            I := I + 1;
+         end loop;
+      end Skip_Spaces;
    begin
-      if Is_Void_Tag (Name) then
-         return True;
-      end if;
-
-      return T'Length > 0 and then T (T'Last) = '/';
-   end Is_Self_Closing;
-
-   function Find_Tag_End
-     (Source   : String;
-      Open_Pos : Positive) return Natural
-   is
-      I        : Positive := Open_Pos;
-      In_Quote : Character := ASCII.NUL;
-   begin
-      while I <= Source'Last loop
-         if In_Quote = ASCII.NUL then
-            if Source (I) = '"' or else Source (I) = ''' then
-               In_Quote := Source (I);
-            elsif Source (I) = '>' then
-               return I;
-            end if;
-         elsif Source (I) = In_Quote then
-            In_Quote := ASCII.NUL;
-         end if;
-
+      Slash := False;
+      A := (others => <>);
+      while I <= S'Last and then (S (I) = '/' or else Is_HTML_Space (S (I))) loop
+         Slash := S (I) = '/';
          I := I + 1;
       end loop;
+      Found := I <= S'Last and then S (I) /= '>';
+      if not Found then
+         return;
+      end if;
+      --  An = first is the name's.
+      A.Name_First := I;
+      loop
+         I := I + 1;
+         exit when I > S'Last or else S (I) in '/' | '>' | '=' or else Is_HTML_Space (S (I));
+      end loop;
+      A.Name_Last := I - 1;
+      Skip_Spaces;
+      if I > S'Last or else S (I) /= '=' then
+         return;
+      end if;
+      I := I + 1;
+      Skip_Spaces;
+      if I <= S'Last and then S (I) in '"' | ''' then
+         declare
+            Quote : constant Character := S (I);
+         begin
+            I := I + 1;
+            A.Value_First := I;
+            while I <= S'Last and then S (I) /= Quote loop
+               I := I + 1;
+            end loop;
+            A.Value_Last := I - 1;
+            I := I + 1;
+         end;
+      elsif I <= S'Last then
+         A.Value_First := I;
+         while I <= S'Last and then S (I) /= '>' and then not Is_HTML_Space (S (I)) loop
+            I := I + 1;
+         end loop;
+         A.Value_Last := I - 1;
+      end if;
+   end Next_Attribute;
 
-      return 0;
+   --  Past the name of the tag whose text S is, from I.
+   procedure Skip_Tag_Name (S : String; I : in out Natural) is
+   begin
+      while I <= S'Last and then S (I) not in '/' | '>' and then not Is_HTML_Space (S (I)) loop
+         I := I + 1;
+      end loop;
+   end Skip_Tag_Name;
+
+   function Find_Tag_End (Source : String; First : Positive) return Natural is
+      I            : Natural := First;
+      Found, Slash : Boolean := True;
+      A            : Attribute_Span;
+   begin
+      Skip_Tag_Name (Source, I);
+      while Found loop
+         Next_Attribute (Source, I, Found, A, Slash);
+      end loop;
+      return (if I <= Source'Last then I else 0);
    end Find_Tag_End;
+
+   function Comment_End (Source : String; First : Positive) return Natural is
+   begin
+      --  <!--> and <!---> end where they start.
+      if First <= Source'Last and then Source (First) = '>' then
+         return First;
+      elsif First < Source'Last and then Source (First .. First + 1) = "->" then
+         return First + 1;
+      end if;
+      for I in First .. Source'Last - 2 loop
+         if Source (I) = '-' and then Source (I + 1) = '-' then
+            if Source (I + 2) = '>' then
+               return I + 2;
+            elsif Source (I + 2) = '!' and then I + 3 <= Source'Last and then Source (I + 3) = '>' then
+               return I + 3;
+            end if;
+         end if;
+      end loop;
+      return 0;
+   end Comment_End;
+
+   function Text_End (Source : String; First : Positive; Name : String) return Positive is
+
+      --  Name, in any case, is at I, and ends there as a tag's.
+      function Names (I : Positive) return Boolean is
+        (I + Name'Length <= Source'Last
+         and then (Source (I + Name'Length) in '/' | '>' or else Is_HTML_Space (Source (I + Name'Length)))
+         and then ASCII_Lower (Source (I .. I + Name'Length - 1)) = Name);
+
+      --  In a script, after <!--; and inside it, after a script start tag.
+      Escaped, Nested : Boolean := False;
+      Script          : constant Boolean := Name = "script";
+   begin
+      for I in First .. Source'Last - 2 loop
+         if Source (I) = '<' then
+            if Source (I + 1) = '/' and then Names (I + 2) then
+               if not Nested then
+                  return I;
+               end if;
+               Nested := False;
+            elsif not Script then
+               null;
+            elsif Escaped then
+               Nested := Nested or else Names (I + 1);
+            elsif I + 3 <= Source'Last and then Source (I + 1 .. I + 3) = "!--" then
+               Escaped := True;
+            end if;
+         elsif Escaped and then Source (I .. I + 2) = "-->" then
+            Escaped := False;
+            Nested := False;
+         end if;
+      end loop;
+      return Source'Last + 1;
+   end Text_End;
 
    ---------------------------------------------------------------------------
    --  The document's mode, as HTML's initial insertion mode sets it.
@@ -228,10 +319,6 @@ package body Adi.Widget.Html_View.Markup is
      & "-//w3o//dtd w3 html 3.0//" & ASCII.LF
      & "-//webtechs//dtd mozilla html 2.0//" & ASCII.LF
      & "-//webtechs//dtd mozilla html//" & ASCII.LF;
-
-   --  HTML's whitespace, form feed included.
-   function Is_HTML_Space (C : Character) return Boolean is
-     (Is_Whitespace (C) or else C = ASCII.FF);
 
    --  Whether S, lower-cased, starts with Prefix (lower case).
    function Starts_With (S, Prefix : String) return Boolean is
@@ -398,15 +485,7 @@ package body Adi.Widget.Html_View.Markup is
             if Starts_With (Rest, "<!doctype") then
                return Doctype_Mode (Source (I + 9 .. Source'Last));
             elsif Starts_With (Rest, "<!--") then
-               --  <!--> and <!---> end where they start.
-               if Starts_With (Source (I + 4 .. Source'Last), ">") then
-                  Stop := I + 4;
-               elsif Starts_With (Source (I + 4 .. Source'Last), "->") then
-                  Stop := I + 5;
-               else
-                  Stop := Fix.Index (Source (I + 4 .. Source'Last), "-->");
-                  Stop := (if Stop = 0 then 0 else Stop + 2);
-               end if;
+               Stop := Comment_End (Source, I + 4);
             elsif Rest (I + 1) = '!' or else Rest (I + 1) = '?' then
                --  A bogus comment, to the next >.
                Stop := Fix.Index (Source (I + 2 .. Source'Last), ">");
@@ -435,142 +514,30 @@ package body Adi.Widget.Html_View.Markup is
    end ASCII_Lower;
 
    function Raw_Tag_Name (S : String; NULs : Boolean := True) return String is
-      I : Positive := S'First;
-      J : Natural := 0;
+      I : Natural := S'First;
    begin
-      while I <= S'Last and then Is_HTML_Space (S (I)) loop
-         I := I + 1;
-      end loop;
-
-      if I <= S'Last and then S (I) = '/' then
-         I := I + 1;
-      end if;
-
-      J := I;
-      while J <= S'Last loop
-         exit when Is_HTML_Space (S (J))
-           or else S (J) = '/'
-           or else S (J) = '>';
-         J := J + 1;
-      end loop;
-
-      if I > S'Last or else J <= I then
-         return "";
-      end if;
-
-      if NULs and then Has_NUL (S (I .. J - 1)) then
-         return NUL_Replaced (S (I .. J - 1));
-      end if;
-      return S (I .. J - 1);
+      Skip_Tag_Name (S, I);
+      return (if NULs and then Has_NUL (S (S'First .. I - 1))
+              then NUL_Replaced (S (S'First .. I - 1)) else S (S'First .. I - 1));
    end Raw_Tag_Name;
 
    function Extract_Tag_Name (S : String; NULs : Boolean := True) return String is
      (ASCII_Lower (Raw_Tag_Name (S, NULs)));
-
-   function Is_Closing_Tag (S : String) return Boolean is
-      I : Positive := S'First;
-   begin
-      while I <= S'Last and then Is_HTML_Space (S (I)) loop
-         I := I + 1;
-      end loop;
-
-      return I <= S'Last and then S (I) = '/';
-   end Is_Closing_Tag;
 
    procedure Scan_Attributes
      (Tag_Content : String;
       Process     : not null access procedure
         (Key : String; First : Positive; Last : Natural; Stop : out Boolean))
    is
-      I    : Integer := Tag_Content'First;
-      Stop : Boolean := False;
-
-      procedure Skip_Spaces is
-      begin
-         while I <= Tag_Content'Last and then Is_HTML_Space (Tag_Content (I)) loop
-            I := I + 1;
-         end loop;
-      end Skip_Spaces;
-
-      function Read_Ident return String is
-         Start : constant Integer := I;
-      begin
-         while I <= Tag_Content'Last loop
-            exit when Is_HTML_Space (Tag_Content (I))
-              or else Tag_Content (I) = '='
-              or else Tag_Content (I) = '>';
-            I := I + 1;
-         end loop;
-
-         if Start > Tag_Content'Last or else I <= Start then
-            return "";
-         end if;
-
-         return Lower (Tag_Content (Start .. I - 1));
-      end Read_Ident;
-
-      --  The value at I: First .. Last of Tag_Content, empty (Last
-      --  below First) where there is none or its quote is not closed.
-      procedure Read_Value (First : out Positive; Last : out Natural) is
-         Quote : Character;
-      begin
-         First := I;
-         Last := I - 1;
-         if I > Tag_Content'Last then
-            return;
-         end if;
-
-         if Tag_Content (I) = '"' or else Tag_Content (I) = ''' then
-            Quote := Tag_Content (I);
-            I := I + 1;
-            First := I;
-            while I <= Tag_Content'Last and then Tag_Content (I) /= Quote loop
-               I := I + 1;
-            end loop;
-
-            Last := (if I <= Tag_Content'Last then I - 1 else First - 1);
-            --  Past the closing quote, which starts no attribute.
-            if I <= Tag_Content'Last then
-               I := I + 1;
-            end if;
-            return;
-         end if;
-
-         while I <= Tag_Content'Last loop
-            exit when Is_HTML_Space (Tag_Content (I)) or else Tag_Content (I) = '>';
-            I := I + 1;
-         end loop;
-         Last := I - 1;
-      end Read_Value;
+      I            : Natural := Tag_Content'First;
+      Found, Slash : Boolean;
+      Stop         : Boolean := False;
+      A            : Attribute_Span;
    begin
-      while I <= Tag_Content'Last loop
-         Skip_Spaces;
-         exit when I > Tag_Content'Last;
-         exit when Tag_Content (I) = '>';
-
-         declare
-            Key : constant String := Read_Ident;
-         begin
-            if Key'Length = 0 then
-               I := I + 1;
-            else
-               Skip_Spaces;
-               if I <= Tag_Content'Last and then Tag_Content (I) = '=' then
-                  I := I + 1;
-                  Skip_Spaces;
-                  declare
-                     First : Positive;
-                     Last  : Natural;
-                  begin
-                     Read_Value (First, Last);
-                     Process (Key, First, Last, Stop);
-                  end;
-               else
-                  Process (Key, I, I - 1, Stop);
-               end if;
-               exit when Stop;
-            end if;
-         end;
+      while not Stop loop
+         Next_Attribute (Tag_Content, I, Found, A, Slash);
+         exit when not Found;
+         Process (ASCII_Lower (Tag_Content (A.Name_First .. A.Name_Last)), A.Value_First, A.Value_Last, Stop);
       end loop;
    end Scan_Attributes;
 
@@ -579,7 +546,7 @@ package body Adi.Widget.Html_View.Markup is
       Name        : String;
       Found       : out Boolean) return String
    is
-      Name_Low : constant String := Lower (Name);
+      Name_Low : constant String := ASCII_Lower (Name);
       Hit      : Boolean := False;
       Result   : Unbounded_String;
 
@@ -588,7 +555,7 @@ package body Adi.Widget.Html_View.Markup is
          Stop := Key = Name_Low;
          if Stop then
             Hit := True;
-            Result := To_Unbounded_String (Decode_Entities (Tag_Content (First .. Last)));
+            Result := To_Unbounded_String (Decode_Entities (Tag_Content (First .. Last), In_Attribute => True));
          end if;
       end Take;
    begin
@@ -609,120 +576,105 @@ package body Adi.Widget.Html_View.Markup is
    function Attribute_Text (Raw_Tag : String; NULs : Boolean := True) return String is
       I : Natural := Raw_Tag'First;
    begin
-      while I <= Raw_Tag'Last and then Is_HTML_Space (Raw_Tag (I)) loop
-         I := I + 1;
-      end loop;
-      while I <= Raw_Tag'Last
-        and then not Is_HTML_Space (Raw_Tag (I))
-        and then Raw_Tag (I) /= '/'
-      loop
-         I := I + 1;
-      end loop;
+      Skip_Tag_Name (Raw_Tag, I);
       if NULs and then Has_NUL (Raw_Tag (I .. Raw_Tag'Last)) then
          return NUL_Replaced (Raw_Tag (I .. Raw_Tag'Last));
       end if;
       return Raw_Tag (I .. Raw_Tag'Last);
    end Attribute_Text;
 
-   --  The HTML 4 named character references, sorted by name.
-   type Named_Reference is record
-      Name : String (1 .. 8);
-      Last : Positive;
-      Code : Natural;
-   end record;
+   function Hex_Digit (C : Character) return Natural is
+     (case C is
+         when '0' .. '9' => Character'Pos (C) - Character'Pos ('0'),
+         when 'a' .. 'f' => Character'Pos (C) - Character'Pos ('a') + 10,
+         when 'A' .. 'F' => Character'Pos (C) - Character'Pos ('A') + 10,
+         when others     => 0);
 
-   function Named (Name : String; Code : Natural) return Named_Reference is
-      Result : Named_Reference := (Name => [others => ' '], Last => Name'Length, Code => Code);
+   function Is_Hex (C : Character) return Boolean is
+     (C in '0' .. '9' | 'a' .. 'f' | 'A' .. 'F');
+
+   --  Named character references, HTML 4's and those HTML reads bare, sorted by
+   --  name: each name, a colon, or an equals sign for one read without
+   --  its semicolon too, its code points in hex joined by a plus sign,
+   --  and a space.
+   Named_References : constant String :=
+     "AElig=C6 AMP=26 Aacute=C1 Acirc=C2 Agrave=C0 Alpha:391 Aring=C5 Atilde=C3 Auml=C4 Beta:392 "
+     & "COPY=A9 Ccedil=C7 Chi:3A7 Dagger:2021 Delta:394 ETH=D0 Eacute=C9 Ecirc=CA Egrave=C8 "
+     & "Epsilon:395 Eta:397 Euml=CB GT=3E Gamma:393 Iacute=CD Icirc=CE Igrave=CC Iota:399 Iuml=CF "
+     & "Kappa:39A LT=3C Lambda:39B Mu:39C Ntilde=D1 Nu:39D OElig:152 Oacute=D3 Ocirc=D4 Ograve=D2 "
+     & "Omega:3A9 Omicron:39F Oslash=D8 Otilde=D5 Ouml=D6 Phi:3A6 Pi:3A0 Prime:2033 Psi:3A8 QUOT=22 "
+     & "REG=AE Rho:3A1 Scaron:160 Sigma:3A3 THORN=DE TRADE:2122 Tau:3A4 Theta:398 Uacute=DA "
+     & "Ucirc=DB Ugrave=D9 Upsilon:3A5 Uuml=DC Xi:39E Yacute=DD Yuml:178 Zeta:396 aacute=E1 "
+     & "acirc=E2 acute=B4 aelig=E6 agrave=E0 alefsym:2135 alpha:3B1 amp=26 and:2227 ang:2220 "
+     & "apos:27 aring=E5 asymp:2248 atilde=E3 auml=E4 bdquo:201E beta:3B2 brvbar=A6 bull:2022 "
+     & "cap:2229 ccedil=E7 cedil=B8 cent=A2 chi:3C7 circ:2C6 clubs:2663 cong:2245 copy=A9 "
+     & "crarr:21B5 cup:222A curren=A4 dArr:21D3 dagger:2020 darr:2193 deg=B0 delta:3B4 diams:2666 "
+     & "divide=F7 eacute=E9 ecirc=EA egrave=E8 empty:2205 emsp:2003 ensp:2002 epsilon:3B5 "
+     & "equiv:2261 eta:3B7 eth=F0 euml=EB euro:20AC exist:2203 fnof:192 forall:2200 frac12=BD "
+     & "frac14=BC frac34=BE frasl:2044 gamma:3B3 ge:2265 gt=3E hArr:21D4 harr:2194 hearts:2665 "
+     & "hellip:2026 iacute=ED icirc=EE iexcl=A1 igrave=EC image:2111 infin:221E int:222B iota:3B9 "
+     & "iquest=BF isin:2208 iuml=EF kappa:3BA lArr:21D0 lambda:3BB lang:27E8 laquo=AB larr:2190 "
+     & "lceil:2308 ldquo:201C le:2264 lfloor:230A lowast:2217 loz:25CA lrm:200E lsaquo:2039 "
+     & "lsquo:2018 lt=3C macr=AF mdash:2014 micro=B5 middot=B7 minus:2212 mu:3BC nabla:2207 nbsp=A0 "
+     & "ndash:2013 ne:2260 ni:220B not=AC notin:2209 nsub:2284 ntilde=F1 nu:3BD oacute=F3 ocirc=F4 "
+     & "oelig:153 ograve=F2 oline:203E omega:3C9 omicron:3BF oplus:2295 or:2228 ordf=AA ordm=BA "
+     & "oslash=F8 otilde=F5 otimes:2297 ouml=F6 para=B6 part:2202 permil:2030 perp:22A5 phi:3C6 "
+     & "pi:3C0 piv:3D6 plusmn=B1 pound=A3 prime:2032 prod:220F prop:221D psi:3C8 quot=22 rArr:21D2 "
+     & "radic:221A rang:27E9 raquo=BB rarr:2192 rceil:2309 rdquo:201D real:211C reg=AE rfloor:230B "
+     & "rho:3C1 rlm:200F rsaquo:203A rsquo:2019 sbquo:201A scaron:161 sdot:22C5 sect=A7 shy=AD "
+     & "sigma:3C3 sigmaf:3C2 sim:223C spades:2660 sub:2282 sube:2286 sum:2211 sup:2283 sup1=B9 "
+     & "sup2=B2 sup3=B3 supe:2287 szlig=DF tau:3C4 there4:2234 theta:3B8 thetasym:3D1 thinsp:2009 "
+     & "thorn=FE tilde:2DC times=D7 trade:2122 uArr:21D1 uacute=FA uarr:2191 ucirc=FB ugrave=F9 "
+     & "uml=A8 upsih:3D2 upsilon:3C5 uuml=FC weierp:2118 xi:3BE yacute=FD yen=A5 yuml=FF zeta:3B6 "
+     & "zwj:200D zwnj:200C ";
+   Longest_Reference      : constant := 8;
+   Longest_Bare_Reference : constant := 6;
+
+   --  Where each starts there.
+   Reference_Starts : array (1 .. 260) of Positive;
+   Reference_Count  : Natural := 0;
+
+   --  Where Name's character codes start in Named_References, 0 for no
+   --  such name, or, with Bare, one that needs its semicolon.
+   function Find_Reference (Name : String; Bare : Boolean) return Natural is
+      Low  : Positive := 1;
+      High : Natural := Reference_Count;
    begin
-      Result.Name (1 .. Name'Length) := Name;
-      return Result;
-   end Named;
+      while Low <= High loop
+         declare
+            Middle : constant Positive := (Low + High) / 2;
+            First  : constant Positive := Reference_Starts (Middle);
+            Last   : Natural := First;
+         begin
+            while Named_References (Last + 1) not in ':' | '=' loop
+               Last := Last + 1;
+            end loop;
+            if Named_References (First .. Last) = Name then
+               return (if Bare and then Named_References (Last + 1) = ':' then 0 else Last + 2);
+            elsif Named_References (First .. Last) < Name then
+               Low := Middle + 1;
+            else
+               High := Middle - 1;
+            end if;
+         end;
+      end loop;
+      return 0;
+   end Find_Reference;
 
-   Named_References : constant array (Positive range <>) of Named_Reference :=
-     [Named ("AElig", 198), Named ("Aacute", 193), Named ("Acirc", 194),
-      Named ("Agrave", 192), Named ("Alpha", 913), Named ("Aring", 197),
-      Named ("Atilde", 195), Named ("Auml", 196), Named ("Beta", 914),
-      Named ("Ccedil", 199), Named ("Chi", 935), Named ("Dagger", 8225),
-      Named ("Delta", 916), Named ("ETH", 208), Named ("Eacute", 201),
-      Named ("Ecirc", 202), Named ("Egrave", 200), Named ("Epsilon", 917),
-      Named ("Eta", 919), Named ("Euml", 203), Named ("Gamma", 915),
-      Named ("Iacute", 205), Named ("Icirc", 206), Named ("Igrave", 204),
-      Named ("Iota", 921), Named ("Iuml", 207), Named ("Kappa", 922),
-      Named ("Lambda", 923), Named ("Mu", 924), Named ("Ntilde", 209),
-      Named ("Nu", 925), Named ("OElig", 338), Named ("Oacute", 211),
-      Named ("Ocirc", 212), Named ("Ograve", 210), Named ("Omega", 937),
-      Named ("Omicron", 927), Named ("Oslash", 216), Named ("Otilde", 213),
-      Named ("Ouml", 214), Named ("Phi", 934), Named ("Pi", 928),
-      Named ("Prime", 8243), Named ("Psi", 936), Named ("Rho", 929),
-      Named ("Scaron", 352), Named ("Sigma", 931), Named ("THORN", 222),
-      Named ("Tau", 932), Named ("Theta", 920), Named ("Uacute", 218),
-      Named ("Ucirc", 219), Named ("Ugrave", 217), Named ("Upsilon", 933),
-      Named ("Uuml", 220), Named ("Xi", 926), Named ("Yacute", 221),
-      Named ("Yuml", 376), Named ("Zeta", 918), Named ("aacute", 225),
-      Named ("acirc", 226), Named ("acute", 180), Named ("aelig", 230),
-      Named ("agrave", 224), Named ("alefsym", 8501), Named ("alpha", 945),
-      Named ("amp", 38), Named ("and", 8743), Named ("ang", 8736),
-      Named ("aring", 229), Named ("asymp", 8776), Named ("atilde", 227),
-      Named ("auml", 228), Named ("bdquo", 8222), Named ("beta", 946),
-      Named ("brvbar", 166), Named ("bull", 8226), Named ("cap", 8745),
-      Named ("ccedil", 231), Named ("cedil", 184), Named ("cent", 162),
-      Named ("chi", 967), Named ("circ", 710), Named ("clubs", 9827),
-      Named ("cong", 8773), Named ("copy", 169), Named ("crarr", 8629),
-      Named ("cup", 8746), Named ("curren", 164), Named ("dArr", 8659),
-      Named ("dagger", 8224), Named ("darr", 8595), Named ("deg", 176),
-      Named ("delta", 948), Named ("diams", 9830), Named ("divide", 247),
-      Named ("eacute", 233), Named ("ecirc", 234), Named ("egrave", 232),
-      Named ("empty", 8709), Named ("emsp", 8195), Named ("ensp", 8194),
-      Named ("epsilon", 949), Named ("equiv", 8801), Named ("eta", 951),
-      Named ("eth", 240), Named ("euml", 235), Named ("euro", 8364),
-      Named ("exist", 8707), Named ("fnof", 402), Named ("forall", 8704),
-      Named ("frac12", 189), Named ("frac14", 188), Named ("frac34", 190),
-      Named ("frasl", 8260), Named ("gamma", 947), Named ("ge", 8805),
-      Named ("gt", 62), Named ("hArr", 8660), Named ("harr", 8596),
-      Named ("hearts", 9829), Named ("hellip", 8230), Named ("iacute", 237),
-      Named ("icirc", 238), Named ("iexcl", 161), Named ("igrave", 236),
-      Named ("image", 8465), Named ("infin", 8734), Named ("int", 8747),
-      Named ("iota", 953), Named ("iquest", 191), Named ("isin", 8712),
-      Named ("iuml", 239), Named ("kappa", 954), Named ("lArr", 8656),
-      Named ("lambda", 955), Named ("lang", 9001), Named ("laquo", 171),
-      Named ("larr", 8592), Named ("lceil", 8968), Named ("ldquo", 8220),
-      Named ("le", 8804), Named ("lfloor", 8970), Named ("lowast", 8727),
-      Named ("loz", 9674), Named ("lrm", 8206), Named ("lsaquo", 8249),
-      Named ("lsquo", 8216), Named ("lt", 60), Named ("macr", 175),
-      Named ("mdash", 8212), Named ("micro", 181), Named ("middot", 183),
-      Named ("minus", 8722), Named ("mu", 956), Named ("nabla", 8711),
-      Named ("nbsp", 160), Named ("ndash", 8211), Named ("ne", 8800),
-      Named ("ni", 8715), Named ("not", 172), Named ("notin", 8713),
-      Named ("nsub", 8836), Named ("ntilde", 241), Named ("nu", 957),
-      Named ("oacute", 243), Named ("ocirc", 244), Named ("oelig", 339),
-      Named ("ograve", 242), Named ("oline", 8254), Named ("omega", 969),
-      Named ("omicron", 959), Named ("oplus", 8853), Named ("or", 8744),
-      Named ("ordf", 170), Named ("ordm", 186), Named ("oslash", 248),
-      Named ("otilde", 245), Named ("otimes", 8855), Named ("ouml", 246),
-      Named ("para", 182), Named ("part", 8706), Named ("permil", 8240),
-      Named ("perp", 8869), Named ("phi", 966), Named ("pi", 960),
-      Named ("piv", 982), Named ("plusmn", 177), Named ("pound", 163),
-      Named ("prime", 8242), Named ("prod", 8719), Named ("prop", 8733),
-      Named ("psi", 968), Named ("quot", 34), Named ("rArr", 8658),
-      Named ("radic", 8730), Named ("rang", 9002), Named ("raquo", 187),
-      Named ("rarr", 8594), Named ("rceil", 8969), Named ("rdquo", 8221),
-      Named ("real", 8476), Named ("reg", 174), Named ("rfloor", 8971),
-      Named ("rho", 961), Named ("rlm", 8207), Named ("rsaquo", 8250),
-      Named ("rsquo", 8217), Named ("sbquo", 8218), Named ("scaron", 353),
-      Named ("sdot", 8901), Named ("sect", 167), Named ("shy", 173),
-      Named ("sigma", 963), Named ("sigmaf", 962), Named ("sim", 8764),
-      Named ("spades", 9824), Named ("sub", 8834), Named ("sube", 8838),
-      Named ("sum", 8721), Named ("sup", 8835), Named ("sup1", 185),
-      Named ("sup2", 178), Named ("sup3", 179), Named ("supe", 8839),
-      Named ("szlig", 223), Named ("tau", 964), Named ("there4", 8756),
-      Named ("theta", 952), Named ("thetasym", 977), Named ("thinsp", 8201),
-      Named ("thorn", 254), Named ("tilde", 732), Named ("times", 215),
-      Named ("trade", 8482), Named ("uArr", 8657), Named ("uacute", 250),
-      Named ("uarr", 8593), Named ("ucirc", 251), Named ("ugrave", 249),
-      Named ("uml", 168), Named ("upsih", 978), Named ("upsilon", 965),
-      Named ("uuml", 252), Named ("weierp", 8472), Named ("xi", 958),
-      Named ("yacute", 253), Named ("yen", 165), Named ("yuml", 255),
-      Named ("zeta", 950), Named ("zwj", 8205), Named ("zwnj", 8204)];
+   --  The characters whose codes start at First there.
+   procedure Append_Reference (To : in out Unbounded_String; First : Positive) is
+      Code : Natural := 0;
+   begin
+      for K in First .. Named_References'Last loop
+         if Named_References (K) in ' ' | '+' then
+            Append (To, UTF8.Encode (Code));
+            exit when Named_References (K) = ' ';
+            Code := 0;
+         else
+            Code := Code * 16 + Hex_Digit (Named_References (K));
+         end if;
+      end loop;
+   end Append_Reference;
 
    --  What HTML decodes a numeric reference to 128 .. 159 as: the
    --  windows-1252 character there, or the code itself where that has
@@ -736,90 +688,72 @@ package body Adi.Widget.Html_View.Markup is
 
    Replacement_Character : constant := 16#FFFD#;
 
-   --  Character references: the HTML 4 names, case-sensitive, with the
-   --  five XML ones in any case; and numeric ones, decimal or hex, to any
-   --  Unicode scalar value. A reference that names nothing stays as
-   --  written. A NUL is U+FFFD, or dropped when Drop_NUL.
-   function Decode_Entities (S : String; Drop_NUL : Boolean := False) return String is
+   function Decode_Entities
+     (S            : String;
+      Drop_NUL     : Boolean := False;
+      In_Attribute : Boolean := False) return String
+   is
       Result : Unbounded_String := Null_Unbounded_String;
       I      : Positive := S'First;
 
-      function Hex_Value (C : Character) return Integer is
+      --  The characters the numeric reference at I, an & and a #, stands
+      --  for appended, I past it; False when no digit follows.
+      function Numeric return Boolean is
+         Hex  : constant Boolean := I + 2 <= S'Last and then S (I + 2) in 'x' | 'X';
+         J    : Positive := I + (if Hex then 3 else 2);
+         From : constant Positive := J;
+         Code : Natural := 0;
       begin
-         if C in '0' .. '9' then
-            return Character'Pos (C) - Character'Pos ('0');
-         elsif C in 'a' .. 'f' then
-            return 10 + Character'Pos (C) - Character'Pos ('a');
-         elsif C in 'A' .. 'F' then
-            return 10 + Character'Pos (C) - Character'Pos ('A');
-         else
-            return -1;
+         while J <= S'Last and then (if Hex then Is_Hex (S (J)) else S (J) in '0' .. '9') loop
+            Code := Natural'Min (16#110000#, Code * (if Hex then 16 else 10) + Hex_Digit (S (J)));
+            J := J + 1;
+         end loop;
+         if J = From then
+            return False;
          end if;
-      end Hex_Value;
+         Append (Result, UTF8.Encode
+           (if Code = 0 or else Code > 16#10FFFF# or else Code in 16#D800# .. 16#DFFF#
+            then Replacement_Character
+            elsif Code in Windows_1252'Range then Windows_1252 (Code)
+            else Code));
+         I := J + (if J <= S'Last and then S (J) = ';' then 1 else 0);
+         return True;
+      end Numeric;
 
-      --  The code a named reference stands for, or -1.
-      function Named_Code (Name : String) return Integer is
+      --  The same for a named reference: the longest name there, one of
+      --  those HTML reads without its semicolon if it has none.
+      function Named return Boolean is
+         Last  : Natural := I;
+         Entry_At : Natural;
       begin
-         for R of Named_References loop
-            if R.Name (1 .. R.Last) = Name then
-               return R.Code;
+         while Last < S'Last and then Last - I < Longest_Reference
+           and then S (Last + 1) in 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9'
+         loop
+            Last := Last + 1;
+         end loop;
+         if Last < S'Last and then S (Last + 1) = ';' then
+            Entry_At := Find_Reference (S (I + 1 .. Last), Bare => False);
+            if Entry_At > 0 then
+               Append_Reference (Result, Entry_At);
+               I := Last + 2;
+               return True;
+            end if;
+         end if;
+         for J in reverse I + 2 .. Natural'Min (Last, I + Longest_Bare_Reference) loop
+            Entry_At := Find_Reference (S (I + 1 .. J), Bare => True);
+            if Entry_At > 0 then
+               if In_Attribute and then J < S'Last
+                 and then S (J + 1) in 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '='
+               then
+                  return False;
+               end if;
+               Append_Reference (Result, Entry_At);
+               I := J + 1;
+               return True;
             end if;
          end loop;
-
-         if Name'Length > 4 then
-            return -1;
-         end if;
-
-         declare
-            Folded : constant String := Lower (Name);
-         begin
-            return (if Folded = "amp" then 38
-                    elsif Folded = "lt" then 60
-                    elsif Folded = "gt" then 62
-                    elsif Folded = "quot" then 34
-                    elsif Folded = "apos" then 39
-                    else -1);
-         end;
-      end Named_Code;
-
-      --  The code a numeric reference ("#65", "#x41") stands for, -1 when
-      --  it is not one, or the replacement character when it names no
-      --  Unicode scalar value.
-      function Numeric_Code (Body_Text : String) return Integer is
-         Hex   : constant Boolean :=
-           Body_Text'Length > 1
-           and then Body_Text (Body_Text'First) in 'x' | 'X';
-         First : constant Positive := Body_Text'First + (if Hex then 1 else 0);
-         Code  : Long_Long_Integer := 0;
-      begin
-         if First > Body_Text'Last then
-            return -1;
-         end if;
-         for K in First .. Body_Text'Last loop
-            declare
-               D : constant Integer :=
-                 (if Hex then Hex_Value (Body_Text (K))
-                  elsif Body_Text (K) in '0' .. '9'
-                  then Character'Pos (Body_Text (K)) - Character'Pos ('0')
-                  else -1);
-            begin
-               if D < 0 then
-                  return -1;
-               end if;
-               Code := Long_Long_Integer'Min
-                 (16#110000#, Code * (if Hex then 16 else 10) + Long_Long_Integer (D));
-            end;
-         end loop;
-
-         if Code = 0 or else Code > 16#10FFFF#
-           or else Code in 16#D800# .. 16#DFFF#
-         then
-            return Replacement_Character;
-         elsif Code in 128 .. 159 then
-            return Windows_1252 (Integer (Code));
-         end if;
-         return Integer (Code);
-      end Numeric_Code;
+         return False;
+      end Named;
    begin
       while I <= S'Last loop
          if S (I) = ASCII.NUL then
@@ -827,49 +761,11 @@ package body Adi.Widget.Html_View.Markup is
                Append (Result, Replacement);
             end if;
             I := I + 1;
-         elsif S (I) /= '&' then
+         elsif S (I) /= '&' or else I = S'Last
+           or else not (if S (I + 1) = '#' then Numeric else Named)
+         then
             Append (Result, S (I));
             I := I + 1;
-         else
-            declare
-               --  A reference is letters and digits after an optional #, and
-               --  ends at a semicolon; the search stops at anything else.
-               function Reference_End return Natural is
-                  J : Positive := I + 1;
-               begin
-                  if J <= S'Last and then S (J) = '#' then
-                     J := J + 1;
-                  end if;
-                  while J <= S'Last
-                    and then S (J) in 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9'
-                  loop
-                     J := J + 1;
-                  end loop;
-                  return (if J <= S'Last and then S (J) = ';' then J else 0);
-               end Reference_End;
-
-               Semi : constant Natural := Reference_End;
-               Code : Integer := -1;
-            begin
-               if Semi > I + 1 then
-                  declare
-                     Ref_Text : String renames S (I + 1 .. Semi - 1);
-                  begin
-                     Code :=
-                       (if Ref_Text (Ref_Text'First) = '#'
-                        then Numeric_Code (Ref_Text (Ref_Text'First + 1 .. Ref_Text'Last))
-                        else Named_Code (Ref_Text));
-                  end;
-               end if;
-
-               if Code >= 0 then
-                  Append (Result, UTF8.Encode (Code));
-                  I := Semi + 1;
-               else
-                  Append (Result, '&');
-                  I := I + 1;
-               end if;
-            end;
          end if;
       end loop;
 
@@ -885,9 +781,6 @@ package body Adi.Widget.Html_View.Markup is
    package Name_Maps is new Ada.Containers.Indefinite_Hashed_Maps
      (Key_Type => String, Element_Type => String,
       Hash => Ada.Strings.Hash, Equivalent_Keys => "=");
-
-   package Name_Sets is new Ada.Containers.Indefinite_Hashed_Sets
-     (Element_Type => String, Hash => Ada.Strings.Hash, Equivalent_Elements => "=");
 
    --  HTML's SVG tag-name and attribute-name adjustment tables.
    SVG_Tags : constant String :=
@@ -984,20 +877,10 @@ package body Adi.Widget.Html_View.Markup is
       Self_Closing : out Boolean;
       NULs         : Boolean := True)
    is
-      --  HTML's tokenizer states from "before attribute name" on; the
-      --  tag's > ends the text.
-      type State is
-        (Before_Name, In_Name, After_Name, Before_Value, Quoted, Unquoted,
-         After_Quoted, Slash);
-      S           : State := Before_Name;
-      Quote       : Character := '"';
-      Name_First  : Positive := Raw_Tag'First;
-      Name_Last   : Natural := 0;
-      Value_First : Positive := Raw_Tag'First;
-      Value_Last  : Natural := 0;
-      Has_Value   : Boolean := False;
-      Seen        : Name_Sets.Set;
-      I           : Natural := Raw_Tag'First;
+      I            : Natural := Raw_Tag'First;
+      Found, Slash : Boolean;
+      A            : Attribute_Span;
+      Seen         : Name_Sets.Set;
 
       procedure Escaped (Text : String) is
       begin
@@ -1015,143 +898,31 @@ package body Adi.Widget.Html_View.Markup is
          end loop;
       end Escaped;
 
-      --  The attribute read so far, kept unless one of its name was.
-      procedure Finish is
-      begin
-         if Name_Last >= Name_First then
-            declare
-               Written : String renames Raw_Tag (Name_First .. Name_Last);
-               Name    : constant String :=
-                 (if NULs and then Has_NUL (Written)
-                  then NUL_Replaced (SVG_Attribute_Name (ASCII_Lower (Written)))
-                  else SVG_Attribute_Name (ASCII_Lower (Written)));
-            begin
-               if not Seen.Contains (Name) then
-                  Seen.Insert (Name);
-                  Append (Attributes, ' ');
-                  Append (Attributes, Name);
-                  Append (Attributes, "=""");
-                  if Has_Value and then Value_Last >= Value_First then
-                     Escaped (Decode_Entities (Raw_Tag (Value_First .. Value_Last)));
-                  end if;
-                  Append (Attributes, '"');
-               end if;
-            end;
-         end if;
-         Name_First := Raw_Tag'First;
-         Name_Last := Raw_Tag'First - 1;
-         Has_Value := False;
-      end Finish;
-
-      procedure Start_Name is
-      begin
-         Name_First := I;
-         Name_Last := I;
-         S := In_Name;
-      end Start_Name;
    begin
       Attributes := Null_Unbounded_String;
-      Self_Closing := False;
-      Name_Last := Raw_Tag'First - 1;
-      --  Past the tag's name.
-      while I <= Raw_Tag'Last and then Is_HTML_Space (Raw_Tag (I)) loop
-         I := I + 1;
-      end loop;
-      if I <= Raw_Tag'Last and then Raw_Tag (I) = '/' then
-         I := I + 1;
-      end if;
-      while I <= Raw_Tag'Last and then not Is_HTML_Space (Raw_Tag (I))
-        and then Raw_Tag (I) /= '/'
+      Skip_Tag_Name (Raw_Tag, I);
       loop
-         I := I + 1;
-      end loop;
-      while I <= Raw_Tag'Last loop
+         Next_Attribute (Raw_Tag, I, Found, A, Slash);
+         exit when not Found;
          declare
-            C     : constant Character := Raw_Tag (I);
-            Again : Boolean := False;
+            Written : String renames Raw_Tag (A.Name_First .. A.Name_Last);
+            Name    : constant String :=
+              (if NULs and then Has_NUL (Written)
+               then NUL_Replaced (SVG_Attribute_Name (ASCII_Lower (Written)))
+               else SVG_Attribute_Name (ASCII_Lower (Written)));
          begin
-            case S is
-               when Before_Name =>
-                  if C = '/' then
-                     S := Slash;
-                  elsif not Is_HTML_Space (C) then
-                     Start_Name;
-                  end if;
-               when In_Name =>
-                  if Is_HTML_Space (C) then
-                     S := After_Name;
-                  elsif C = '/' then
-                     Finish;
-                     S := Slash;
-                  elsif C = '=' and then I > Name_First then
-                     S := Before_Value;
-                  else
-                     Name_Last := I;
-                  end if;
-               when After_Name =>
-                  if C = '/' then
-                     Finish;
-                     S := Slash;
-                  elsif C = '=' then
-                     S := Before_Value;
-                  elsif not Is_HTML_Space (C) then
-                     Finish;
-                     Start_Name;
-                  end if;
-               when Before_Value =>
-                  if C = '"' or else C = ''' then
-                     Quote := C;
-                     Has_Value := True;
-                     Value_First := I + 1;
-                     Value_Last := I;
-                     S := Quoted;
-                  elsif not Is_HTML_Space (C) then
-                     Has_Value := True;
-                     Value_First := I;
-                     Value_Last := I;
-                     S := Unquoted;
-                  end if;
-               when Quoted =>
-                  if C = Quote then
-                     Finish;
-                     S := After_Quoted;
-                  else
-                     Value_Last := I;
-                  end if;
-               when Unquoted =>
-                  if Is_HTML_Space (C) then
-                     Finish;
-                     S := Before_Name;
-                  else
-                     Value_Last := I;
-                  end if;
-               when After_Quoted =>
-                  if Is_HTML_Space (C) then
-                     S := Before_Name;
-                  elsif C = '/' then
-                     S := Slash;
-                  else
-                     S := Before_Name;
-                     Again := True;
-                  end if;
-               when Slash =>
-                  --  A / not right before the tag's end is nothing.
-                  S := Before_Name;
-                  Again := True;
-            end case;
-            if not Again then
-               I := I + 1;
+            --  The first of a name is kept.
+            if not Seen.Contains (Name) then
+               Seen.Insert (Name);
+               Append (Attributes, ' ');
+               Append (Attributes, Name);
+               Append (Attributes, "=""");
+               Escaped (Decode_Entities (Raw_Tag (A.Value_First .. A.Value_Last), In_Attribute => True));
+               Append (Attributes, '"');
             end if;
          end;
       end loop;
-      case S is
-         when In_Name | After_Name | Before_Value | Quoted | Unquoted =>
-            Finish;
-         when Slash =>
-            Self_Closing := True;
-         when Before_Name | After_Quoted =>
-            null;
-      end case;
+      Self_Closing := Slash;
    end Read_Foreign_Tag;
 
    function Dimension_Attribute
@@ -1229,16 +1000,6 @@ package body Adi.Widget.Html_View.Markup is
       Value := (if Valid then Integer'Min (V, Integer (Max_Attribute_Value)) else 0);
       return Valid;
    end Integer_Attribute;
-
-   function Hex_Digit (C : Character) return Natural is
-     (case C is
-         when '0' .. '9' => Character'Pos (C) - Character'Pos ('0'),
-         when 'a' .. 'f' => Character'Pos (C) - Character'Pos ('a') + 10,
-         when 'A' .. 'F' => Character'Pos (C) - Character'Pos ('A') + 10,
-         when others     => 0);
-
-   function Is_Hex (C : Character) return Boolean is
-     (C in '0' .. '9' | 'a' .. 'f' | 'A' .. 'F');
 
    function Legacy_Color (Value : String; Result : out Color_Value) return Boolean
    is
@@ -1389,6 +1150,15 @@ package body Adi.Widget.Html_View.Markup is
    end Legacy_Font_Size;
 
 begin
+   for Tag in HTML_Tag range HTML_Tag'Succ (Unknown) .. HTML_Tag'Last loop
+      Tags_By_Name.Insert (Name_Of (Tag), Tag);
+   end loop;
+   for K in Named_References'First .. Named_References'Last - 1 loop
+      if K = 1 or else Named_References (K - 1) = ' ' then
+         Reference_Count := Reference_Count + 1;
+         Reference_Starts (Reference_Count) := K;
+      end if;
+   end loop;
    Fill (SVG_Tag_Map, SVG_Tags);
    Fill (SVG_Attribute_Map, SVG_Attributes);
 end Adi.Widget.Html_View.Markup;

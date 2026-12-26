@@ -1627,9 +1627,8 @@ procedure MCP_Test is
                        and then S.Work_Budget = Adi.Widget.Html_View.Min_Document_Work,
                        "and the work its passes did, and their budget: " & R);
                Assert (not HVT.Counts_Work
-                       or else (HVT.Load_Units (V, HVT.Parse_Share) = 5 and then S.Load_Work = Load),
-                       "the load's, its parse's a probe for each of html, head, body and p"
-                       & " filed and one for its end tag:" & Load'Image & " " & R);
+                       or else (HVT.Load_Units (V, HVT.Parse_Share) = 0 and then S.Load_Work = Load),
+                       "the load's, HTML's own names filed without a look-up:" & Load'Image & " " & R);
             end;
             Assert (Ada.Strings.Fixed.Index (R, """values_refused"":0") > 0
                     and then Ada.Strings.Fixed.Index (R, """value_bytes"":") > 0,

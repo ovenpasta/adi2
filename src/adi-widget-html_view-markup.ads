@@ -3,6 +3,9 @@
 
 pragma Ada_2022;
 
+with Ada.Containers.Indefinite_Hashed_Sets;
+with Ada.Strings.Hash;
+
 --  HTML source text read without a view: tag names and classes, start
 --  tags and their attributes, character references, the doctype's mode,
 --  HTML's attribute microsyntaxes (dimensions, integers, legacy colours
@@ -19,6 +22,13 @@ private package Adi.Widget.Html_View.Markup is
    function Is_Whitespace (C : Character) return Boolean
      with Inline;
 
+   --  HTML's whitespace, form feed included.
+   function Is_HTML_Space (C : Character) return Boolean is
+     (Is_Whitespace (C) or else C = ASCII.FF);
+
+   package Name_Sets is new Ada.Containers.Indefinite_Hashed_Sets
+     (Element_Type => String, Hash => Ada.Strings.Hash, Equivalent_Elements => "=");
+
    --  HTML's tokenizer reads a NUL in a tag's name, an attribute or a
    --  style element's text as U+FFFD, and CSS one in a sheet; its tree
    --  builder drops one in HTML text.
@@ -28,20 +38,85 @@ private package Adi.Widget.Html_View.Markup is
 
    function Is_Block_Tag (Name : String) return Boolean;
 
-   --  Whether a start tag Name closes an open element Open, and the
-   --  elements, space separated, whose content bounds that search; ""
-   --  for a tag that closes nothing.
-   function Closed_By (Name, Open : String) return Boolean;
+   --  The elements HTML's parser has rules for, by their names, and
+   --  Unknown for every other.
+   type HTML_Tag is
+     (Unknown, Tag_A, Tag_Address, Tag_Applet, Tag_Area, Tag_Article, Tag_Aside,
+      Tag_B, Tag_Base, Tag_Basefont, Tag_Bgsound, Tag_Big, Tag_Blockquote, Tag_Body,
+      Tag_Br, Tag_Button, Tag_Caption, Tag_Center, Tag_Code, Tag_Col, Tag_Colgroup,
+      Tag_Dd, Tag_Details, Tag_Dialog, Tag_Dir, Tag_Div, Tag_Dl, Tag_Dt, Tag_Em,
+      Tag_Embed, Tag_Fieldset, Tag_Figcaption, Tag_Figure, Tag_Font, Tag_Footer,
+      Tag_Form, Tag_Frame, Tag_Frameset, Tag_H1, Tag_H2, Tag_H3, Tag_H4, Tag_H5,
+      Tag_H6, Tag_Head, Tag_Header, Tag_Hgroup, Tag_Hr, Tag_Html, Tag_I, Tag_Iframe,
+      Tag_Image, Tag_Img, Tag_Input, Tag_Keygen, Tag_Li, Tag_Link, Tag_Listing,
+      Tag_Main, Tag_Marquee, Tag_Menu, Tag_Meta, Tag_Nav, Tag_Nobr, Tag_Noembed,
+      Tag_Noframes, Tag_Noscript, Tag_Object, Tag_Ol, Tag_Optgroup, Tag_Option, Tag_P,
+      Tag_Param, Tag_Plaintext, Tag_Pre, Tag_Rb, Tag_Rp, Tag_Rt, Tag_Rtc, Tag_Ruby,
+      Tag_S, Tag_Script, Tag_Search, Tag_Section, Tag_Select, Tag_Small, Tag_Source,
+      Tag_Strike, Tag_Strong, Tag_Style, Tag_Summary, Tag_Svg, Tag_Table, Tag_Tbody,
+      Tag_Td, Tag_Template, Tag_Textarea, Tag_Tfoot, Tag_Th, Tag_Thead, Tag_Title,
+      Tag_Tr, Tag_Track, Tag_Tt, Tag_U, Tag_Ul, Tag_Wbr, Tag_Xmp);
 
-   function Implied_Scope (Name : String) return String;
+   --  The element Name, in lower case, names; and its name.
+   function Tag_Of (Name : String) return HTML_Tag;
+   function Name_Of (Tag : HTML_Tag) return String
+     with Pre => Tag /= Unknown;
 
-   function Is_Self_Closing
-     (Raw_Tag : String;
-      Name    : String) return Boolean;
+   subtype Cell_Tag is HTML_Tag with Static_Predicate => Cell_Tag in Tag_Td | Tag_Th;
+   subtype Row_Group_Tag is HTML_Tag
+     with Static_Predicate => Row_Group_Tag in Tag_Tbody | Tag_Tfoot | Tag_Thead;
+   --  The elements a table's own rules place.
+   subtype Table_Part_Tag is HTML_Tag
+     with Static_Predicate =>
+       Table_Part_Tag in Cell_Tag | Row_Group_Tag | Tag_Tr | Tag_Caption | Tag_Col | Tag_Colgroup;
+   subtype Heading_Tag is HTML_Tag range Tag_H1 .. Tag_H6;
+   --  HTML's formatting elements.
+   subtype Formatting_Tag is HTML_Tag
+     with Static_Predicate =>
+       Formatting_Tag in Tag_A | Tag_B | Tag_Big | Tag_Code | Tag_Em | Tag_Font | Tag_I | Tag_Nobr
+                       | Tag_S | Tag_Small | Tag_Strike | Tag_Strong | Tag_Tt | Tag_U;
+   --  Those whose end tags HTML implies.
+   subtype Implied_End_Tag is HTML_Tag
+     with Static_Predicate =>
+       Implied_End_Tag in Tag_Dd | Tag_Dt | Tag_Li | Tag_Optgroup | Tag_Option | Tag_P
+                        | Tag_Rb | Tag_Rp | Tag_Rt | Tag_Rtc;
+   --  Those that open a block, closing a p before them, and that their
+   --  end tag closes when in scope.
+   subtype Block_Tag is HTML_Tag
+     with Static_Predicate =>
+       Block_Tag in Tag_Address | Tag_Article | Tag_Aside | Tag_Blockquote | Tag_Center | Tag_Details
+                  | Tag_Dialog | Tag_Dir | Tag_Div | Tag_Dl | Tag_Fieldset | Tag_Figcaption | Tag_Figure
+                  | Tag_Footer | Tag_Header | Tag_Hgroup | Tag_Listing | Tag_Main | Tag_Menu | Tag_Nav
+                  | Tag_Ol | Tag_Pre | Tag_Search | Tag_Section | Tag_Summary | Tag_Ul;
+   --  Those without content or end tag.
+   subtype Void_Tag is HTML_Tag
+     with Static_Predicate =>
+       Void_Tag in Tag_Area | Tag_Base | Tag_Basefont | Tag_Bgsound | Tag_Br | Tag_Col | Tag_Embed
+                 | Tag_Hr | Tag_Img | Tag_Input | Tag_Keygen | Tag_Link | Tag_Meta | Tag_Param
+                 | Tag_Source | Tag_Track | Tag_Wbr;
+   --  Those whose content is text to their own end tag.
+   subtype Text_Tag is HTML_Tag
+     with Static_Predicate =>
+       Text_Tag in Tag_Iframe | Tag_Noembed | Tag_Noframes | Tag_Script | Tag_Style | Tag_Textarea
+                 | Tag_Title | Tag_Xmp;
+   --  Those that belong in head when met before the body.
+   subtype Head_Content_Tag is HTML_Tag
+     with Static_Predicate =>
+       Head_Content_Tag in Tag_Base | Tag_Basefont | Tag_Bgsound | Tag_Link | Tag_Meta | Tag_Noframes
+                         | Tag_Script | Tag_Style | Tag_Template | Tag_Title;
 
-   function Find_Tag_End
-     (Source   : String;
-      Open_Pos : Positive) return Natural;
+   --  The > that ends the tag whose name starts at First, or 0: one in a
+   --  quoted attribute value ends nothing.
+   function Find_Tag_End (Source : String; First : Positive) return Natural;
+
+   --  The last character of the comment whose text starts at First, after
+   --  its <!--, or 0 when it never ends.
+   function Comment_End (Source : String; First : Positive) return Natural;
+
+   --  Where the end tag of the Text_Tag element Name starts, its text
+   --  starting at First; past Source when there is none. A script's is
+   --  not one in a script inside <!-- and -->.
+   function Text_End (Source : String; First : Positive; Name : String) return Positive;
 
    --  Whitespace, comments and processing instructions may come before
    --  the doctype; anything else first, or none, is quirks.
@@ -58,11 +133,14 @@ private package Adi.Widget.Html_View.Markup is
    function Raw_Tag_Name (S : String; NULs : Boolean := True) return String;
    function Extract_Tag_Name (S : String; NULs : Boolean := True) return String;
 
-   function Is_Closing_Tag (S : String) return Boolean;
-
    --  S with its character references decoded and a NUL as U+FFFD, or
    --  dropped when Drop_NUL, as in HTML's text. A NUL ends a reference.
-   function Decode_Entities (S : String; Drop_NUL : Boolean := False) return String;
+   --  In_Attribute: a reference without a semicolon stays as written
+   --  before a letter, a digit or an equals sign.
+   function Decode_Entities
+     (S            : String;
+      Drop_NUL     : Boolean := False;
+      In_Attribute : Boolean := False) return String;
 
    --  Each attribute of a tag's text in the order written, its name in
    --  lower case and its value as written, Tag_Content (First .. Last)

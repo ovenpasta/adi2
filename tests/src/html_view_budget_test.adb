@@ -240,14 +240,14 @@ procedure Html_View_Budget_Test is
       --  A flood of stray end tags, and of names left unopened past
       --  Max_Depth then stray end tags looked up among them.
       Check ("a million stray end tags",
-             "<p>x</p>" & 1_000_000 * To_Unbounded_String ("</x>"), HV.Loading, Default => 12_001_380);
+             "<p>x</p>" & 1_000_000 * To_Unbounded_String ("</x>"), HV.Loading, Default => 12_001_320);
       Page := (Max_Depth + 4) * To_Unbounded_String ("<div>");
       for I in 1 .. 100_000 loop
          Append (Page, "<n" & Ada.Strings.Fixed.Trim (I'Image, Ada.Strings.Left) & ">");
       end loop;
       Append (Page, 200_000 * To_Unbounded_String ("</m>"));
       Check ("100,000 names left unopened, then 200,000 stray end tags", Page, HV.Loading,
-             Default => 79_097_922);
+             Default => 71_897_922);
       New_Line;
    end Test_Exhaustion;
 

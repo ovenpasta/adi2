@@ -307,11 +307,9 @@ procedure Html_View_Work_Test is
    --  the work the units add to the page without them is the same at
    --  both, and from the work measured to a quarter above it. A walk of
    --  the open elements would read about Depth entries a tag at the
-   --  deeper one; names kept once closed would be probed again by each
-   --  tag whose name collides with theirs. (A development build also
-   --  checks, at the end of every document, that the open elements filed
-   --  by name are those open, and the table holds their names alone, and
-   --  that those left unopened are filed under their names.)
+   --  deeper one. (A development build also checks, at the end of
+   --  every document, that the elements filed by name are those on the
+   --  stack.)
    procedure Test_Parse_Work is
       W : constant Adi.Widget.Html_View.Html_View_Handle :=
         Adi.Widget.Html_View.Create_Handle;
@@ -334,10 +332,11 @@ procedure Html_View_Work_Test is
       --  Units opening Room elements at most add the same work 4 levels
       --  deep and as deep as leaves them and the last paragraph open, and
       --  from Measured to a quarter above it; past Max_Depth (Unopened),
-      --  10 and 1,000 levels past it.
+      --  10 and 1,000 levels past it. Nodes placed before others have
+      --  all numbered again, the levels too (Moves).
       procedure Check
-        (What : String; Units : Unbounded_String; Room : Natural; Measured : Positive;
-         Unopened : Boolean := False; Open : String := ""; Level : String := "<div>")
+        (What : String; Units : Unbounded_String; Room, Measured : Natural;
+         Unopened, Moves : Boolean := False; Open : String := ""; Level : String := "<div>")
       is
          Opened  : constant Natural := Ada.Strings.Fixed.Count (Open, "<");
          Tags    : constant Natural := Ada.Strings.Unbounded.Count (Units, "<");
@@ -353,7 +352,7 @@ procedure Html_View_Work_Test is
       begin
          Put_Line ("  " & What & ":" & Shallow'Image & " and" & Deep'Image & " for" & Tags'Image
                    & " tags," & Low'Image & " and" & High'Image & " deep");
-         Assert (Shallow = Deep, What & ": the same work" & Low'Image & " and" & High'Image
+         Assert (Deep = Shallow + (if Moves then High - Low else 0), What & ": the same work" & Low'Image & " and" & High'Image
                  & " deep:" & Shallow'Image & Deep'Image);
          Assert (Deep >= Measured and then Deep <= Measured + Measured / 4,
                  What & ": the work measured," & Measured'Image & ", to a quarter above it:"
@@ -420,53 +419,60 @@ procedure Html_View_Work_Test is
       --  Room for the floods below, past what their size buys.
       HVT.Set_Work_Budget (W, 2 ** 40);
       --  Measured: the work the units add at either depth, here; Count
-      --  for Count stray end tags, one probe each.
+      --  for Count stray end tags, one look-up each. A name HTML_Tag has
+      --  costs none; another, filed, looked up or closed, one and the
+      --  names compared.
       Check ("stray end tags", Repeated ("</x>"), Room => 0, Measured => Count);
       Check ("stray end tags of many names",
              Repeated ("</b></li></td></tr></table></svg></g></foreignObject></p></html>"),
-             Room => 0, Measured => 18_000);
-      Check ("matched end tags", Repeated ("<p>x</p>"), Room => 1, Measured => 4_000);
-      Check ("implied list item ends", Repeated ("<ul><li><b>a<li><i>b<li>c</ul>"),
-             Room => 3, Measured => 40_000);
-      Check ("self-closed list items", Repeated ("<li/>"), Room => 0, Measured => 2_000);
+             Room => 0, Measured => 4_000);
+      Check ("matched end tags", Repeated ("<p>x</p>"), Room => 1, Measured => 0);
+      Check ("implied list item ends", Repeated ("<ul><li><span>a<li><cite>b<li>c</ul>"),
+             Room => 3, Measured => 16_000);
+      Check ("list items without end tags", Repeated ("<li/>"), Room => 1, Measured => 0);
       Check ("implied cell and row ends", Repeated ("<table><tr><td>a<td>b<th>c<tr><td>d</table>"),
-             Room => 3, Measured => 44_000);
-      Check ("mis-nested formatting", Repeated ("<b><i>x</b>y</i>"), Room => 2, Measured => 8_000);
+             Room => 4, Measured => 0);
+      Check ("mis-nested formatting", Repeated ("<b><i>x</b>y</i>"), Room => 2, Measured => 12_000);
+      --  The list of active formatting elements and the stack are read
+      --  from the elements mis-nested alone, not from those around them.
+      Check ("formatting opened again", Repeated ("<p><b><i>x</p>y</i></b>"), Room => 3, Measured => 14_000);
+      --  Each copy of an element is charged its attributes' text.
+      Check ("a long attribute opened again", Repeated ("<p>x"), Room => 2, Measured => 1_000 * Count,
+             Open => "<p><b title=" & [1 .. 994 => 'x'] & ">");
+      Check ("blocks adopted", Repeated ("<b><i><div>x</b>y</i></div>"), Room => 4,
+             Measured => 64_009, Moves => True);
+      Check ("content before its table", Repeated ("<table>x<b>y</b><tr>z</table>"), Room => 3,
+             Measured => 30_009, Moves => True);
       Check ("svg content",
              Repeated ("<svg><g><rect/></x></g><foreignObject><div>t</div></foreignObject></svg>"),
-             Room => 4, Measured => 20_000);
-      Check ("breakouts", Repeated ("<svg><g><g><p>x</p>"), Room => 4, Measured => 16_000);
-      --  Past Max_Depth a look-up among those left unopened, filing one
-      --  and closing it each count one and the names compared: 6 a stray
-      --  end tag, one name compared, and 128 a unit.
-      Check ("stray end tags past Max_Depth", Repeated ("</x>"), Room => 0, Measured => 12_000,
+             Room => 4, Measured => 60_000);
+      Check ("breakouts", Repeated ("<svg><g><g><p>x</p>"), Room => 4, Measured => 36_000);
+      Check ("stray end tags past Max_Depth", Repeated ("</x>"), Room => 0, Measured => 2_000,
              Unopened => True);
-      Check ("list items past Max_Depth", Repeated ("<ul><li><b>a<li><i>b<li>c</ul>"),
-             Room => 0, Measured => 256_000, Unopened => True);
-      Check ("stray end tags in svg content", Repeated ("</x>"), Room => 0, Measured => 4_000,
+      Check ("list items past Max_Depth", Repeated ("<ul><li><span>a<li><cite>b<li>c</ul>"),
+             Room => 0, Measured => 16_000, Unopened => True);
+      Check ("stray end tags in svg content", Repeated ("</x>"), Room => 0, Measured => 6_000,
              Open => "<svg>", Level => "<g>");
       Check ("matched end tags in svg content", Repeated ("<g><rect/></g>"), Room => 1,
-             Measured => 4_000, Open => "<svg>", Level => "<g>");
+             Measured => 24_000, Open => "<svg>", Level => "<g>");
       Check ("stray end tags in an integration point", Repeated ("</x>"), Room => 0,
              Measured => Count, Open => "<svg><foreignObject>");
       Check ("colliding names opened and closed, then stray end tags",
-             Opened_And_Closed (Collide), Room => 1, Measured => 6_000);
-      Check ("the same in svg content", Opened_And_Closed (Collide), Room => 1, Measured => 8_000,
+             Opened_And_Closed (Collide), Room => 1, Measured => 16_000);
+      Check ("the same in svg content", Opened_And_Closed (Collide), Room => 1, Measured => 28_000,
              Open => "<svg>", Level => "<g>");
       Check ("sequential names opened and closed, then stray end tags",
-             Opened_And_Closed (Ordered), Room => 1, Measured => 6_002);
-      Check ("the same in svg content", Opened_And_Closed (Ordered), Room => 1, Measured => 8_006,
+             Opened_And_Closed (Ordered), Room => 1, Measured => 16_000);
+      Check ("the same in svg content", Opened_And_Closed (Ordered), Room => 1, Measured => 28_000,
              Open => "<svg>", Level => "<g>");
-      --  Colliding names open at once are probed by each tag of a name
-      --  colliding with theirs: at most the names open, Max_Depth + 1.
       Check ("200 colliding names open at once, then stray end tags",
-             Open_At_Once (Collide, 200), Room => 200, Measured => 299_370);
+             Open_At_Once (Collide, 200), Room => 200, Measured => 25_074);
       Check ("200 sequential names open at once, then stray end tags",
-             Open_At_Once (Ordered, 200), Room => 200, Measured => 2_432);
+             Open_At_Once (Ordered, 200), Room => 200, Measured => 33_884);
       New_Line;
    end Test_Parse_Work;
 
-   --  Past Max_Depth the elements left unopened are filed by name in a
+   --  Elements whose names HTML_Tag does not have are filed by name in a
    --  balanced tree ordered by name, the parse's work counting each look-up
    --  and each name it compares: a look-up compares at most 2 log2 (N +
    --  1) + 1 of the N names filed, however they hash (colliding: alike
@@ -475,13 +481,9 @@ procedure Html_View_Work_Test is
    --  short). Each case leaves Population names unopened at once inside
    --  divs past Max_Depth, then adds Strays end tags of a name none of
    --  them has. Both lie from the work measured to a quarter above it.
-   --  A stray end tag's work is its look-up, the three of the
-   --  integration points left unopened and the probe of the names open,
-   --  5, and the names its look-up compares; a name's filing is 1 and
-   --  the names it compares. So the strays' work is at most Strays times
-   --  5 and the bound (the divs' name filed too), and the filing's at
-   --  most Population times 1 and the bound. A
-   --  name leaves when its last element left unopened closes: a look-up
+   --  A look-up's work, a filing's too, is 1 and the names it compares:
+   --  at most Strays, or Population, times 1 and the bound. A name leaves
+   --  when its last element closes: a look-up
    --  past 20,000 names unopened and closed again compares at most the
    --  two names filed.
    procedure Test_Unopened_Work is
@@ -556,7 +558,7 @@ procedure Html_View_Work_Test is
          Assert (Strayed >= Looking_Up and then Strayed <= Looking_Up + Looking_Up / 4,
                  What & ": the stray end tags, the work measured," & Looking_Up'Image
                  & ", to a quarter above it:" & Strayed'Image);
-         Assert (Strayed <= Strays * (5 + Bound),
+         Assert (Strayed <= Strays * (1 + Bound),
                  What & ": the look-ups compare at most" & Bound'Image & " names each, on average:" & Strayed'Image);
       end Check;
 
@@ -572,22 +574,21 @@ procedure Html_View_Work_Test is
       end if;
       HVT.Set_Work_Budget (W, 2 ** 40);
       --  Measured, the work filing the names and the strays' (each stray's
-      --  names compared: its work less 5): colliding 1,622 and 26,000 (8),
-      --  287,517 and 40,000 (15); sequential 2,424 and 36,000 (13), 502,777
-      --  and 62,000 (26); long 2,439 and 38,000 (14), 502,813 and 64,000
-      --  (27); ordinary 2,230 and 30,000 (10), 435,202 and 46,000 (18).
-      Check ("200 colliding names", Collide, 200, Filing => 1_622, Looking_Up => 26_000);
-      Check ("20,000 colliding names", Collide, 20_000, Filing => 287_517, Looking_Up => 40_000);
-      Check ("200 sequential names", Ordered, 200, Filing => 2_424, Looking_Up => 36_000);
-      Check ("20,000 sequential names", Ordered, 20_000, Filing => 502_777, Looking_Up => 62_000);
-      Check ("200 long names", Prefixed, 200, Filing => 2_439, Looking_Up => 38_000);
-      Check ("20,000 long names", Prefixed, 20_000, Filing => 502_813, Looking_Up => 64_000);
-      Check ("200 ordinary names", Plain, 200, Filing => 2_230, Looking_Up => 30_000);
-      Check ("20,000 ordinary names", Plain, 20_000, Filing => 435_202, Looking_Up => 46_000);
+      --  names compared: its work less 1): colliding 1,584 and 18,000 (8),
+      --  287,368 and 32,000 (15); sequential and long 2,392 and 28,000
+      --  (13), 502,714 and 54,000 (26); ordinary 2,164 and 26,000 (12),
+      --  438,040 and 46,000 (22).
+      Check ("200 colliding names", Collide, 200, Filing => 1_584, Looking_Up => 18_000);
+      Check ("20,000 colliding names", Collide, 20_000, Filing => 287_368, Looking_Up => 32_000);
+      Check ("200 sequential names", Ordered, 200, Filing => 2_392, Looking_Up => 28_000);
+      Check ("20,000 sequential names", Ordered, 20_000, Filing => 502_714, Looking_Up => 54_000);
+      Check ("200 long names", Prefixed, 200, Filing => 2_392, Looking_Up => 28_000);
+      Check ("20,000 long names", Prefixed, 20_000, Filing => 502_714, Looking_Up => 54_000);
+      Check ("200 ordinary names", Plain, 200, Filing => 2_164, Looking_Up => 26_000);
+      Check ("20,000 ordinary names", Plain, 20_000, Filing => 438_040, Looking_Up => 46_000);
 
       --  20,000 names each left unopened and closed inside one kept
-      --  unopened: the names filed are div and keep again. Measured
-      --  12,000, one name compared a stray.
+      --  unopened: the name filed is keep again. Measured 4,000, one name compared a stray.
       declare
          Page : Unbounded_String := Deep & "<keep>";
          Base, Strayed : Natural;
@@ -599,8 +600,8 @@ procedure Html_View_Work_Test is
          Append (Page, Strays * ("</" & Ordinary (20_000) & ">"));
          Strayed := Work (Page) - Base;
          Put_Line ("  names closed again:" & Strayed'Image & " for" & Strays'Image & " stray end tags");
-         Assert (Strayed >= 12_000 and then Strayed <= 12_000 + 12_000 / 4
-                   and then Strayed <= Strays * (5 + Compared_At_Most (2)),
+         Assert (Strayed >= 4_000 and then Strayed <= 4_000 + 4_000 / 4
+                   and then Strayed <= Strays * (1 + Compared_At_Most (1)),
                  "a name leaves when its last element left unopened closes:" & Strayed'Image);
       end;
       New_Line;

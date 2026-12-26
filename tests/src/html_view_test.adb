@@ -583,6 +583,8 @@ procedure Html_View_Test is
       --  deepest open is 255.
       declare
          Opens : constant String := To_String (300 * "<div>");
+         --  An end tag of no rule of its own reaches past these.
+         Spans : constant String := To_String (300 * "<span>");
 
          function Level (Text : String) return Integer is
             Tree : constant String := Adi.Widget.Html_View.Testing.Document_Tree (W);
@@ -599,7 +601,7 @@ procedure Html_View_Test is
          end Level;
       begin
          Adi.Widget.Html_View.Set_HTML
-           (W, "<x@a@z>" & Opens & "<x@a@z></xaba;></x@a@z>deep1</x@a@z>top1");
+           (W, "<x@a@z>" & Spans & "<x@a@z></xaba;></x@a@z>deep1</x@a@z>top1");
          Assert (Level ("deep1") = 255 and then Level ("top1") = 0,
                  "an end tag closes no element left unopened whose name hashes alike:"
                  & Level ("deep1")'Image & Level ("top1")'Image);
@@ -610,7 +612,7 @@ procedure Html_View_Test is
                  "each end tag of a name left unopened several times closes one, in any case:"
                  & Level ("deep1")'Image & Level ("deep2")'Image & Level ("deep3")'Image & Level ("top1")'Image);
          Adi.Widget.Html_View.Set_HTML
-           (W, "<x@a@z>" & Opens & "<i><x@a@z><xaba;></i>deep1</x@a@z>top1");
+           (W, "<x@a@z>" & Spans & "<i><x@a@z><xaba;></i>deep1</x@a@z>top1");
          Assert (Level ("deep1") = 255 and then Level ("top1") = 0,
                  "it closes those left unopened inside the one it closes: an end tag of their name"
                  & " then closes one open:" & Level ("deep1")'Image & Level ("top1")'Image);
@@ -630,6 +632,12 @@ procedure Html_View_Test is
          Assert (Adi.Widget.Html_View.Testing.Inline_SVG_Source (W, 2) = "<svg><g><a><x></x></x></a></g></svg>",
                  "and SVG ones: " & Adi.Widget.Html_View.Testing.Inline_SVG_Source (W, 2));
       end;
+
+      --  A form's end tag leaves what is open in it open, and in it: the
+      --  tree is no deeper for it.
+      Adi.Widget.Html_View.Set_HTML (W, To_String (400 * "<form><div></form>" & "deepest"));
+      Assert (Adi.Widget.Html_View.Testing.Tree_Depth (W) = Adi.Widget.Html_View.Max_Depth - 1,
+              "forms ended early nest no deeper:" & Adi.Widget.Html_View.Testing.Tree_Depth (W)'Image);
 
       --  Unmatched closing tags in bulk parse. No count sees the parser's
       --  work: a hang guard.
@@ -3411,8 +3419,8 @@ procedure Html_View_Test is
          Expect (D.all & ": its content on the line's baseline", Glyph_Top ("aa"),
                  Glyph_Top ("before"));
       end loop;
-      Load ("<p>x<table style='display: inline-table' class='a'><tr><td>c1</td><td>c2</td></tr>"
-            & "</table>y</p>");
+      Load ("<div>x<table style='display: inline-table' class='a'><tr><td>c1</td><td>c2</td></tr>"
+            & "</table>y</div>");
       Assert (Text ("x").Y = Text ("c1").Y and then Text ("c2").Y = Text ("y").Y
               and then Text ("c1").X < Text ("c2").X,
               "a table displayed inline-table keeps its cells, on the line");
@@ -3569,13 +3577,13 @@ procedure Html_View_Test is
 
       --  The baseline items: first and last in order-modified document
       --  order, a grid's in its first and last rows.
-      Load ("<p>X <span class='a' style='display: inline-flex; align-items: flex-start'>"
-            & "<div style='padding-top: 30px'>fa</div><div style='order: -1'>fb</div></span> Y</p>");
+      Load ("<div>X <span class='a' style='display: inline-flex; align-items: flex-start'>"
+            & "<div style='padding-top: 30px'>fa</div><div style='order: -1'>fb</div></span> Y</div>");
       Expect ("inline-flex: the item first in order gives the baseline", Glyph_Top ("fb"),
               Glyph_Top ("X"));
-      Load ("<p>X <span class='a' style='display: inline-grid; grid-template-columns: auto auto; "
+      Load ("<div>X <span class='a' style='display: inline-grid; grid-template-columns: auto auto; "
             & "align-items: start'><div style='padding-top: 30px'>ga</div>"
-            & "<div style='order: -1'>gb</div></span> Y</p>");
+            & "<div style='order: -1'>gb</div></span> Y</div>");
       Expect ("inline-grid: the first row's item first in order", Glyph_Top ("gb"),
               Glyph_Top ("X"));
       Load ("<p>X <span class='a' style='display: inline-block'><span style='display: grid; "
@@ -4735,8 +4743,7 @@ procedure Html_View_Test is
               (600.0 - Geom ("divcell").Width) / 2.0);
       Load ("<table style='margin: 0 auto'><div style='display: contents'>"
             & "<caption>wrapwordcaption</caption></div><tr><td>wrapcell</td></tr></table>");
-      Expect ("a caption inside display: contents", Geom ("wrapcell").X,
-              (600.0 - Geom ("wrapcell").Width) / 2.0);
+      Expect ("the parser moves the wrapper out: the caption is the table's", Geom ("wrapcell").Y, 16.0);
 
       Load ("<table><tr><td><table><tr><td>in1</td><td>in2</td></tr></table></td>"
             & "<td>out</td></tr></table>");
@@ -7128,7 +7135,7 @@ procedure Html_View_Test is
          Expect ("placed by its used width", Panel (1, 2, 3).X + Panel (1, 2, 3).Width, 600.0);
          Expect_Inside ("float");
 
-         Load ("<p>x <table style='display: inline-table; width: 100px'>" & Cell & "</table> y</p>");
+         Load ("<div>x <table style='display: inline-table; width: 100px'>" & Cell & "</table> y</div>");
          Expect ("an inline table", Panel (1, 2, 3).Width, Min_W);
          Expect ("its line goes on after it", Text ("y").X,
                  Panel (1, 2, 3).X + Panel (1, 2, 3).Width);
@@ -7762,7 +7769,8 @@ procedure Html_View_Test is
         (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 200.0));
 
       Check ("&amp;", "&", "amp");
-      Check ("&AMP;", "&", "the XML five match in any case");
+      Check ("&AMP;", "&", "AMP");
+      Check ("&Amp;", "&Amp;", "Amp is no name");
       Check ("&nbsp;", U (16#A0#), "nbsp is a no-break space");
       Check ("&copy;", U (16#A9#), "copy");
       Check ("&eacute;", U (16#E9#), "eacute");
@@ -7800,7 +7808,11 @@ procedure Html_View_Test is
       Check ("&#xFDD0;", U (16#FDD0#), "a noncharacter within it");
       Check ("&#x81;", U (16#81#), "a C1 code windows-1252 leaves unmapped");
       Check ("&&amp;", "&&", "a bare ampersand before a reference");
-      Check ("&amp", "&amp", "a reference without its semicolon stays as written");
+      Check ("&amp", "&", "HTML's oldest names need no semicolon");
+      Check ("&copy2020", U (16#A9#) & "2020", "whatever follows");
+      Check ("&notit;", U (16#AC#) & "it;", "the longest one there");
+      Check ("&hellip", "&hellip", "other names do");
+      Check ("&#65b", "Ab", "a numeric reference does not");
       Check ("&lt;b&gt;", "<b>", "decoded angle brackets are text, not a tag");
       Check ("a&nbsp;&nbsp;b", "a" & U (16#A0#) & U (16#A0#) & "b",
              "no-break spaces neither collapse nor break the word");
@@ -9906,6 +9918,155 @@ procedure Html_View_Test is
       New_Line;
    end Test_End_Tag_Bounds;
 
+   --  Markup as pages write it, end tags left out, mis-nested or never
+   --  finished: what shows, and where, by HTML's tree construction.
+   procedure Test_Everyday_Markup is
+      W  : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+      LF : constant Character := ASCII.LF;
+
+      function Place (Needle : String) return Adi.Core.Rectangle is
+         Idx : constant Natural := Find_Text_Item_Index (W, Needle);
+      begin
+         Assert (Idx > 0, Needle & " is drawn");
+         return Adi.Widget.Get_Item (+W, (if Idx > 0 then Idx else 1)).Geometry;
+      end Place;
+
+      procedure Load (Source : String) is
+      begin
+         Adi.Widget.Html_View.Set_HTML (W, Source);
+         Adi.Widget.Build_Items (+W);
+      end Load;
+
+      --  Source draws Expected, spaces apart.
+      procedure Expect_Text (Source, Expected : String) is
+         Got : Unbounded_String;
+      begin
+         Load (Source);
+         for I in 1 .. Adi.Widget.Item_Count (+W) loop
+            for C of To_String (Adi.Widget.Get_Item (+W, I).Text_Content) loop
+               if C /= ' ' then
+                  Append (Got, C);
+               end if;
+            end loop;
+         end loop;
+         Assert (Got = Expected, Source & " draws " & To_String (Got) & ", not " & Expected);
+      end Expect_Text;
+
+      --  In Source, First is drawn above Second, both as far from the
+      --  left: neither is inside the other's padding.
+      procedure Expect_Below (Source, First, Second : String) is
+      begin
+         Load ("<style>p, h1, h2, li, dt, dd, option, table, div { padding-left: 10px; display: block }</style>"
+               & Source);
+         Assert (Place (First).Y < Place (Second).Y and then Nearly_Equal (Place (First).X, Place (Second).X),
+                 Source & ":" & Place (First).X'Image & Place (Second).X'Image);
+      end Expect_Below;
+
+      procedure Expect_Tree (Source, Expected : String) is
+      begin
+         Load (Source);
+         declare
+            Got : constant String := Adi.Widget.Html_View.Testing.Document_Tree (W);
+         begin
+            Assert (Got = Expected, Source & ":" & LF & Got & "expected:" & LF & Expected);
+         end;
+      end Expect_Tree;
+   begin
+      Put_Line ("Test: everyday markup");
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
+
+      --  Implied end tags.
+      Expect_Below ("<p>One<p>Two", "One", "Two");
+      Expect_Below ("<p>One<div>Two</div>", "One", "Two");
+      Expect_Below ("<p><span>One<h2>Two</h2>", "One", "Two");
+      Expect_Below ("<h1>One<h2>Two</h2>", "One", "Two");
+      Expect_Below ("<dl><dt>One<dd>Two<dt>Three</dl>", "One", "Two");
+      Expect_Below ("<dl><dt>One<dd>Two<dt>Three</dl>", "Two", "Three");
+      Expect_Below ("<select><option>One<option>Two</select>", "One", "Two");
+      Expect_Below ("<ul><li><p>One<li><p>Two</ul>", "One", "Two");
+      Expect_Tree ("<button><p>a<button>b", "<button>" & LF & "  <p>" & LF & "    ""a""" & LF
+                   & "<button>" & LF & "  ""b""" & LF);
+      Expect_Tree ("<div/>a", "<div/>" & LF & "  ""a""" & LF);
+      Expect_Tree ("<form><div></form>a", "<form>" & LF & "  <div>" & LF & "    ""a""" & LF);
+
+      --  Text that starts no tag, and tags and comments that never end.
+      Expect_Text ("<p>FOO <", "FOO<");
+      Expect_Text ("<p>a < b, 3<4, </ i>x", "a<b,3<4,x");
+      Expect_Text ("<p>FOO<!-- a --!>BAZ", "FOOBAZ");
+      Expect_Text ("<p>FOO<!-->BAZ<!--->QUX", "FOOBAZQUX");
+      Expect_Text ("<p>FOO<!-- BAZ", "FOO");
+      Expect_Text ("<p>FOO<a href='BAZ>QUX", "FOO");
+      Expect_Text ("<p title=don't>FOO</p>BAZ", "FOOBAZ");
+
+      --  Tables without their row groups, rows or cell ends.
+      Load ("<style>table > tbody > tr > td { padding: 0 0 0 40px }</style>"
+            & "<table><colgroup><col><col><td>One<td>Two<tr><td>Three</table>");
+      Assert (Nearly_Equal (Place ("One").Y, Place ("Two").Y) and then Place ("One").X < Place ("Two").X,
+              "cells without a row share one");
+      Assert (Place ("Three").Y > Place ("One").Y and then Nearly_Equal (Place ("Three").X, Place ("One").X),
+              "the next row's cell is under the first");
+      Assert (Place ("One").X >= 40.0, "a sheet's tbody and tr select the ones implied");
+      Load ("<table>stray<tr><td>cell<tr><b>bold</b></table>after");
+      Assert (Place ("stray").Y < Place ("cell").Y and then Place ("bold").Y < Place ("cell").Y
+              and then Place ("cell").Y < Place ("after").Y,
+              "what a table cannot hold goes before it");
+      Expect_Tree ("<table><form><input type=hidden><tr></table>",
+                   "<table>" & LF & "  <form>" & LF & "  <input type=hidden>" & LF & "  <tbody>" & LF
+                   & "    <tr>" & LF);
+
+      Expect_Tree ("<table> <tr></table>", "<table>" & LF & "  "" """ & LF & "  <tbody>" & LF
+                   & "    <tr>" & LF);
+      Adi.Widget.Html_View.Set_Quirks_Detection (W, True);
+      Expect_Tree ("<p>a<table></table>", "<p>" & LF & "  ""a""" & LF & "  <table>" & LF);
+      Adi.Widget.Html_View.Set_Quirks_Detection (W, False);
+
+      --  An end tag that is none of head's, body's, html's or br's comes
+      --  before the head.
+      Load ("</s><head id=x>");
+      Assert (Ada.Strings.Fixed.Index
+                (Adi.Widget.Html_View.Testing.Document_Tree (W, Whole => True), "<head id=x>") > 0,
+              "a stray end tag before the head leaves it its attributes");
+
+      --  Mis-nested formatting: an element open across a block is opened
+      --  again in it, or after it.
+      Expect_Tree ("<b>a<p>b</b>c", "<b>" & LF & "  ""a""" & LF & "<p>" & LF & "  <b>" & LF
+                   & "    ""b""" & LF & "  ""c""" & LF);
+      Expect_Tree ("<p><i class=x>a<p>b", "<p>" & LF & "  <i class=x>" & LF & "    ""a""" & LF
+                   & "<p>" & LF & "  <i class=x>" & LF & "    ""b""" & LF);
+      Expect_Tree ("<b>a<i>b</b>c</i>d", "<b>" & LF & "  ""a""" & LF & "  <i>" & LF & "    ""b""" & LF
+                   & "<i>" & LF & "  ""c""" & LF & """d""" & LF);
+      Expect_Tree ("<a href=1>a<a href=2>b", "<a href=1>" & LF & "  ""a""" & LF & "<a href=2>" & LF
+                   & "  ""b""" & LF);
+      Expect_Tree ("<table><td><b>x<td>y</table>", "<table>" & LF & "  <tbody>" & LF & "    <tr>" & LF
+                   & "      <td>" & LF & "        <b>" & LF & "          ""x""" & LF
+                   & "      <td>" & LF & "        ""y""" & LF);
+      Expect_Tree ("<p><b><b><b><b>x<p>y", "<p>" & LF & "  <b>" & LF & "    <b>" & LF & "      <b>" & LF
+                   & "        <b>" & LF & "          ""x""" & LF & "<p>" & LF & "  <b>" & LF & "    <b>" & LF
+                   & "      <b>" & LF & "        ""y""" & LF);
+      --  An object its table closed leaves its marker in the list.
+      Expect_Tree ("<em><u><table><object></table><em id=1></u></em>x",
+                   "<em>" & LF & "  <u>" & LF & "    <object>" & LF & "    <table>" & LF
+                   & "    <em id=1>" & LF & "  ""x""" & LF);
+      --  The parent a node is given last still hands its direction on.
+      Load ("<b dir=rtl><div><p>one</p></b></div>");
+      Assert (Place ("one").X > 300.0, "a block in a copied element is right to left as it is");
+
+      --  A reference without its semicolon stays as written in a URL.
+      Load ("<a href='?a=1&copy=2&amp;b'>link</a>");
+      Assert (Adi.Widget.Html_View.Testing.Document_Link_Href (W, 1) = "?a=1&copy=2&b",
+              Adi.Widget.Html_View.Testing.Document_Link_Href (W, 1));
+
+      --  Elements whose content is text, shown or not.
+      Expect_Text ("<textarea><b>a</b> &amp; b</textarea>c", "<b>a</b>&bc");
+      Expect_Text ("<xmp><b>a</b> &amp;</xmp>c", "<b>a</b>&amp;c");
+      Expect_Text ("<iframe><p>a</iframe><noembed><p>b</noembed><noframes><p>c</noframes>d", "d");
+      Expect_Text ("<template><p>a</template>b", "b");
+      Expect_Text ("<script>'<!--<script>'</script>'-->'</script>a", "a");
+      Expect_Text ("<plaintext>a</plaintext><b>", "a</plaintext><b>");
+      New_Line;
+   end Test_Everyday_Markup;
+
    --  U+0000 in a page, as HTML's tokenizer and tree builder read it: in
    --  text, dropped (a NUL character token is ignored in body); in
    --  foreign content's text and CDATA, U+FFFD, but dropped at an
@@ -9967,7 +10128,8 @@ procedure Html_View_Test is
       Expect_Tree (NUL & "<p>x</p>", "<p>" & LF & "  ""x""" & LF,
                    "a NUL before the body starts it, and is dropped");
       Expect_Tree ("<table><tr><td>a" & NUL & "b</td></tr></table>",
-                   "<table>" & LF & "  <tr>" & LF & "    <td>" & LF & "      ""ab""" & LF,
+                   "<table>" & LF & "  <tbody>" & LF & "    <tr>" & LF & "      <td>" & LF
+                   & "        ""ab""" & LF,
                    "in a table cell too");
 
       Expect_Tree ("<svg><g>a" & NUL & "b</g></svg>",
@@ -10941,6 +11103,7 @@ begin
    Test_Root_Font_Size_Drives_Rem;
    Test_Html_And_Body_Boxes;
    Test_End_Tag_Bounds;
+   Test_Everyday_Markup;
    Test_NUL_In_Source;
    Test_Height_Limits_And_Margins;
    Test_Initial_Is_Not_Inherited;

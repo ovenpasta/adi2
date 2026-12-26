@@ -127,14 +127,10 @@ package body Adi.Widget.Html_View.Bidi_Levels is
                      Add (Code);
                   end if;
                when WS_Pre_Line =>
-                  if Code = 16#0D#
-                    or else (Code = 16#0A# and then (I = Text'First or else Text (I - 1) /= ASCII.CR))
-                  then
-                     Add (16#0A#);
+                  if Code = 16#0A# then
+                     Add (Code);
                      Start_Paragraph;
-                  elsif Code = 16#0A# then
-                     Add (None_C);
-                  elsif Code = 16#09# then
+                  elsif Code in 16#09# | 16#0D# then
                      Add (16#20#);
                   else
                      Add (Code);
@@ -217,7 +213,11 @@ package body Adi.Widget.Html_View.Bidi_Levels is
          Tag : constant String := To_String (Self.Doc.Nodes (C).Tag_Name);
          Display_Set : constant Boolean := Cascaded (Self, C, Prop_Display) = Valued;
       begin
-         if S.Display = Display_Contents then
+         if Tag = "br" then
+            if S.Display not in Display_None | Display_Contents then
+               Break_Paragraph;
+            end if;
+         elsif S.Display = Display_Contents then
             Push (C, Generated (C).Children, S, Controls => False);
          elsif S.Display = Display_None
            or else S.Position in Absolute | Fixed
@@ -300,8 +300,6 @@ package body Adi.Widget.Html_View.Bidi_Levels is
                      case Self.Doc.Nodes (C).Kind is
                         when Text_Node =>
                            Add_Text (C, Frames (Top).Style.White_Space);
-                        when Break_Node =>
-                           Break_Paragraph;
                         when Element_Node =>
                            Visit_Element (C, Top);
                      end case;

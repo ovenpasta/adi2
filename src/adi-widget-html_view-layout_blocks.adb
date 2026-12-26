@@ -54,7 +54,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
    procedure Close_Inline (C : in out Layout_Context; Ends : Inline_Ends)
      with No_Inline;
 
-   --  A text node or a line break.
+   --  A text node or a br.
    procedure Lay_Out_Leaf
      (C            : in out Layout_Context;
       Node_Index   : Positive;
@@ -128,7 +128,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
      (C : in out Layout_Context; E : in out Element_State; Node_Index : Positive)
      with No_Inline;
 
-   function Is_Element (C : Layout_Context; Node_Index : Positive) return Boolean
+   function Is_Leaf (C : Layout_Context; Node_Index : Positive) return Boolean
      with No_Inline;
 
    --  A float: as wide as its width says, or as its content within
@@ -471,10 +471,8 @@ package body Adi.Widget.Html_View.Layout_Blocks is
                   Bidi_Source := 0;
                   raise;
             end;
-         when Break_Node =>
-            Forced_Break (C, (Node => Node_Index, Offset => 1), Parent_Style);
          when Element_Node =>
-            null;
+            Lay_Out_Break (C, Node_Index, Parent_Style);
       end case;
    end Lay_Out_Leaf;
 
@@ -1530,8 +1528,9 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       Link_Node := E.Outer_Link_Node;
    end End_Element;
 
-   function Is_Element (C : Layout_Context; Node_Index : Positive) return Boolean is
-     (C.View.all.Doc.Nodes (Node_Index).Kind = Element_Node);
+   function Is_Leaf (C : Layout_Context; Node_Index : Positive) return Boolean is
+     (C.View.all.Doc.Nodes (Node_Index).Kind = Text_Node
+      or else C.View.all.Doc.Nodes (Node_Index).Tag_Name = "br");
 
    procedure Size_Own_Box
      (C            : in out Layout_Context;
@@ -1927,7 +1926,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       E : Element_State_Access;
    begin
       Count_Work (C, Node_Index);
-      if not Is_Element (C, Node_Index) then
+      if Is_Leaf (C, Node_Index) then
          Lay_Out_Leaf (C, Node_Index, Parent_Style, Active_Link);
          return;
       end if;

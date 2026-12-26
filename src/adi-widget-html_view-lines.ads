@@ -254,6 +254,12 @@ private package Adi.Widget.Html_View.Lines is
    --  style Style.
    procedure Forced_Break (C : in out Layout_Context; At_Place : Text_Position; Style : Resolved_Style);
 
+   --  Element, a br: a forced break, whatever its style but display none
+   --  or contents, on a line as high as its font and line-height ask, what
+   --  follows below the floats its clear names.
+   procedure Lay_Out_Break (C : in out Layout_Context; Element : Positive; Parent_Style : Resolved_Style)
+     with No_Inline;
+
    --  Text whose newlines are kept.
    procedure Process_Pre_Text
      (C     : in out Layout_Context;

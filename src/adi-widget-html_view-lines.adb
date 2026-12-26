@@ -100,13 +100,11 @@ package body Adi.Widget.Html_View.Lines is
    --  over, they fall between it and the run before it.
    function Lead_Offset (C : Layout_Context; Text : String; Style : Resolved_Style) return Pixel_Type;
 
-   --  The bytes of the newline at Text (I), 0 for none: CR LF is one, and
-   --  so is a CR alone, as HTML reads them.
-   function Newline_At (Text : String; I : Positive) return Natural is
-     (case Text (I) is
-         when ASCII.LF => 1,
-         when ASCII.CR => (if I < Text'Last and then Text (I + 1) = ASCII.LF then 2 else 1),
-         when others   => 0);
+   --  A piece of text in Style, its newlines kept, ends at C: a newline,
+   --  or a carriage return, which draws nothing among preserved spaces and
+   --  is one of those that collapse.
+   function Ends_Piece (C : Character; Style : Resolved_Style) return Boolean is
+     (C = ASCII.LF or else (C = ASCII.CR and then Style.White_Space /= WS_Pre_Line));
 
    --  Text of node Node, drawn in Style, is recorded: the source holds
    --  it, it is laid out to be drawn and it shows.
@@ -1798,6 +1796,36 @@ package body Adi.Widget.Html_View.Lines is
       null;
    end Record_Undrawn;
 
+   --  The line made high enough for a box in Style on it, Height high and
+   --  reaching Ascent above the baseline and Descent below: those as its
+   --  vertical-align moves it.
+   procedure Raise_Line
+     (C               : in out Layout_Context;
+      Style           : Resolved_Style;
+      Height          : Pixel_Type;
+      Ascent, Descent : in out Pixel_Type)
+   is
+      Line_H       : Pixel_Type renames C.Flow.Current_Line_H;
+      Line_Ascent  : Pixel_Type renames C.Flow.Current_Line_Ascent;
+      Line_Descent : Pixel_Type renames C.Flow.Current_Line_Descent;
+      Shift        : Pixel_Type;
+   begin
+      if Line_Edge_Aligned (C, Style) then
+         Line_H := Pixel_Type'Max (Line_H, Ascent + Descent);
+         return;
+      end if;
+      Shift := Baseline_Shift (C, Style, Ascent, Descent);
+      Ascent := Ascent - Shift;
+      Descent := Descent + Shift;
+      if Ascent > Line_Ascent then
+         Shift := Ascent - Line_Ascent;
+         Line_Ascent := Ascent;
+         Shift_Line (C, Shift);
+      end if;
+      Line_Descent := Pixel_Type'Max (Line_Descent, Descent);
+      Line_H := Pixel_Type'Max (Line_H, Pixel_Type'Max (Height, Line_Ascent + Line_Descent));
+   end Raise_Line;
+
    procedure Add_Text_Run
      (C           : in out Layout_Context;
       Text        : String;
@@ -1822,7 +1850,6 @@ package body Adi.Widget.Html_View.Lines is
       Y : Pixel_Type renames C.Flow.Y;
       Current_Line_H : Pixel_Type renames C.Flow.Current_Line_H;
       Current_Line_Ascent : Pixel_Type renames C.Flow.Current_Line_Ascent;
-      Current_Line_Descent : Pixel_Type renames C.Flow.Current_Line_Descent;
       Line_Runs : Line_Run_Vectors.Vector renames C.Flow.Line_Runs;
       Slice_First : Integer := Text'First;
       Slice_Last  : constant Integer := Text'Last;
@@ -1915,35 +1942,7 @@ package body Adi.Widget.Html_View.Lines is
          Run_Descent := Line.Descent;
       end;
 
-      if Line_Edge_Aligned (C, Style) then
-         Current_Line_H :=
-           Pixel_Type'Max (Current_Line_H, Run_Ascent + Run_Descent);
-      else
-         declare
-            Shift : constant Pixel_Type := Baseline_Shift (C, Style, Run_Ascent, Run_Descent);
-         begin
-            Run_Ascent := Run_Ascent - Shift;
-            Run_Descent := Run_Descent + Shift;
-         end;
-
-         if Run_Ascent > Current_Line_Ascent then
-            declare
-               Shift_Amount : constant Pixel_Type := Run_Ascent - Current_Line_Ascent;
-            begin
-               Current_Line_Ascent := Run_Ascent;
-               Shift_Line (C, Shift_Amount);
-            end;
-         end if;
-
-         if Run_Descent > Current_Line_Descent then
-            Current_Line_Descent := Run_Descent;
-         end if;
-
-         Current_Line_H :=
-           Pixel_Type'Max
-             (Current_Line_H,
-              Pixel_Type'Max (Run_H, Current_Line_Ascent + Current_Line_Descent));
-      end if;
+      Raise_Line (C, Style, Run_H, Run_Ascent, Run_Descent);
 
       declare
          function Piece_Shaping (Level : Natural) return Adi.Bidi.Shaping is
@@ -2129,9 +2128,7 @@ package body Adi.Widget.Html_View.Lines is
       Placing_Inside_Marker : Boolean renames C.Placing_Inside_Marker;
       X : Pixel_Type renames C.Flow.X;
       Y : Pixel_Type renames C.Flow.Y;
-      Current_Line_H : Pixel_Type renames C.Flow.Current_Line_H;
       Current_Line_Ascent : Pixel_Type renames C.Flow.Current_Line_Ascent;
-      Current_Line_Descent : Pixel_Type renames C.Flow.Current_Line_Descent;
       Line_Runs : Line_Run_Vectors.Vector renames C.Flow.Line_Runs;
       Run_Ascent  : Pixel_Type := Height;
       Run_Descent : Pixel_Type := 0.0;
@@ -2157,34 +2154,7 @@ package body Adi.Widget.Html_View.Lines is
          Wrap_Line (C);
       end if;
 
-      if Line_Edge_Aligned (C, Style) then
-         Current_Line_H := Pixel_Type'Max (Current_Line_H, Height);
-      else
-         declare
-            Shift : constant Pixel_Type := Baseline_Shift (C, Style, Run_Ascent, Run_Descent);
-         begin
-            Run_Ascent := Run_Ascent - Shift;
-            Run_Descent := Run_Descent + Shift;
-         end;
-
-         if Run_Ascent > Current_Line_Ascent then
-            declare
-               Shift_Amount : constant Pixel_Type := Run_Ascent - Current_Line_Ascent;
-            begin
-               Current_Line_Ascent := Run_Ascent;
-               Shift_Line (C, Shift_Amount);
-            end;
-         end if;
-
-         if Run_Descent > Current_Line_Descent then
-            Current_Line_Descent := Run_Descent;
-         end if;
-
-         Current_Line_H :=
-           Pixel_Type'Max
-             (Current_Line_H,
-              Pixel_Type'Max (Height, Current_Line_Ascent + Current_Line_Descent));
-      end if;
+      Raise_Line (C, Style, Height, Run_Ascent, Run_Descent);
 
       Top_Y := Y + (Current_Line_Ascent - Run_Ascent);
       Full_Geom :=
@@ -2350,39 +2320,13 @@ package body Adi.Widget.Html_View.Lines is
       Flow : Flow_State renames C.Flow;
       X : Pixel_Type renames C.Flow.X;
       Y : Pixel_Type renames C.Flow.Y;
-      Current_Line_H : Pixel_Type renames C.Flow.Current_Line_H;
       Current_Line_Ascent : Pixel_Type renames C.Flow.Current_Line_Ascent;
-      Current_Line_Descent : Pixel_Type renames C.Flow.Current_Line_Descent;
       Run_Ascent  : Pixel_Type := Ascent;
       Run_Descent : Pixel_Type := Outer_H - Ascent;
       Top_Y       : Pixel_Type;
       Run         : Line_Run_Record;
    begin
-      if Line_Edge_Aligned (C, Style) then
-         Current_Line_H := Pixel_Type'Max (Current_Line_H, Outer_H);
-      else
-         declare
-            Shift : constant Pixel_Type := Baseline_Shift (C, Style, Run_Ascent, Run_Descent);
-         begin
-            Run_Ascent := Run_Ascent - Shift;
-            Run_Descent := Run_Descent + Shift;
-         end;
-         if Run_Ascent > Current_Line_Ascent then
-            declare
-               Shift_Amount : constant Pixel_Type := Run_Ascent - Current_Line_Ascent;
-            begin
-               Current_Line_Ascent := Run_Ascent;
-               Shift_Line (C, Shift_Amount);
-            end;
-         end if;
-         if Run_Descent > Current_Line_Descent then
-            Current_Line_Descent := Run_Descent;
-         end if;
-         Current_Line_H :=
-           Pixel_Type'Max
-             (Current_Line_H,
-              Pixel_Type'Max (Outer_H, Current_Line_Ascent + Current_Line_Descent));
-      end if;
+      Raise_Line (C, Style, Outer_H, Run_Ascent, Run_Descent);
 
       Top_Y := Y + (Current_Line_Ascent - Run_Ascent);
       Result.Items.Reference (A.Slot).Geometry :=
@@ -2895,8 +2839,8 @@ package body Adi.Widget.Html_View.Lines is
                elsif J > I then
                   Add (Text (I .. J - 1), S);
                end if;
-               Done := Done or else J <= Text'Last;
-               I := J;
+               Done := Done or else (J <= Text'Last and then Text (J) = ASCII.LF);
+               I := J + 1;
             elsif Is_Whitespace (Text (I)) then
                if Wrap_Allowed (S) or else S.White_Space not in WS_Normal | WS_Nowrap then
                   Done := True;
@@ -2947,6 +2891,10 @@ package body Adi.Widget.Html_View.Lines is
          begin
             if F.Style.Display = Display_Contents then
                null;
+            elsif Tag = "br" and then F.Style.Display /= Display_None then
+               Done := True;
+               Free (F);
+               return;
             elsif F.Style.Display = Display_None
               or else F.Style.Position in Absolute | Fixed
               or else F.Style.Float_Mode /= Float_None
@@ -2975,15 +2923,12 @@ package body Adi.Widget.Html_View.Lines is
             raise;
       end Open_Kid;
 
-      --  Kid, a child taking Parent's style: its text, a forced break, or
-      --  an element.
+      --  Kid, a child taking Parent's style: its text, or an element.
       procedure Enter (Kid : Positive; Parent : Resolved_Style) is
       begin
          case Self.Doc.Nodes (Kid).Kind is
             when Text_Node =>
                Scan (To_String (Self.Doc.Nodes (Kid).Text), Parent);
-            when Break_Node =>
-               Done := True;
             when Element_Node =>
                Open_Kid (Kid, Parent);
          end case;
@@ -3186,21 +3131,24 @@ package body Adi.Widget.Html_View.Lines is
          when WS_Pre | WS_Pre_Wrap | WS_Pre_Line =>
             declare
                From : Positive := Text'First;
+               Line : Pixel_Type := 0.0;
 
                procedure Add_To (Last : Natural) is
                begin
                   if Style.White_Space = WS_Pre_Line then
                      Collapsed (Text (From .. Last));
                   elsif From <= Last then
-                     Max_W := Pixel_Type'Max (Max_W, Width (Text (From .. Last)));
+                     Line := Line + Width (Text (From .. Last));
+                     Max_W := Pixel_Type'Max (Max_W, Line);
                      Min_W := Max_W;
                   end if;
+                  From := Last + 2;
                end Add_To;
             begin
                for I in Text'Range loop
-                  if I >= From and then Newline_At (Text, I) > 0 then
+                  if Ends_Piece (Text (I), Style) then
                      Add_To (I - 1);
-                     From := I + Newline_At (Text, I);
+                     Line := (if Text (I) = ASCII.LF then 0.0 else Line);
                   end if;
                end loop;
                Add_To (Text'Last);
@@ -3299,6 +3247,24 @@ package body Adi.Widget.Html_View.Lines is
       New_Line (C);
    end Forced_Break;
 
+   procedure Lay_Out_Break (C : in out Layout_Context; Element : Positive; Parent_Style : Resolved_Style) is
+      Style : constant Resolved_Style := Element_Style (C, Element, Parent_Style);
+   begin
+      if Style.Display in Display_None | Display_Contents then
+         return;
+      end if;
+      declare
+         Line : Line_Metrics := Line_Of (C, Style);
+      begin
+         Raise_Line (C, Style, Line.Height, Line.Ascent, Line.Descent);
+      end;
+      Forced_Break (C, (Node => Element, Offset => 1), Style);
+      if Style.Clear_Mode /= Clear_None then
+         Clear_Floats (C, Style.Clear_Mode, 0.0);
+         C.Flow.X := Line_Start (C);
+      end if;
+   end Lay_Out_Break;
+
    procedure Process_Pre_Text
      (C     : in out Layout_Context;
       Text  : String;
@@ -3316,14 +3282,16 @@ package body Adi.Widget.Html_View.Lines is
             Add_Text_Run (C, Text (From .. Last), Href, Style, Source => From);
             C.Flow.Pending_Space := False;
          end if;
+         From := Last + 2;
       end Add_To;
    begin
       for I in Text'Range loop
-         if I >= From and then Newline_At (Text, I) > 0 then
+         if Ends_Piece (Text (I), Style) then
             Add_To (I - 1);
             --  A rendered newline is real content, like <br>.
-            Forced_Break (C, (C.Bidi_Source, I), Style);
-            From := I + Newline_At (Text, I);
+            if Text (I) = ASCII.LF then
+               Forced_Break (C, (C.Bidi_Source, I), Style);
+            end if;
          end if;
       end loop;
       Add_To (Text'Last);

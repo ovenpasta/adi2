@@ -95,8 +95,6 @@ package body Adi.Widget.Html_View.Bidi_Prep is
                               Stack.Append (Self.Doc.Nodes (C).Children (K));
                            end loop;
                         end if;
-                     when Break_Node =>
-                        null;
                   end case;
                end if;
             end;

@@ -490,7 +490,7 @@ private
    Max_Indexed_Attributes : constant := 2 ** 20;
    Max_Indexed_Name_Bytes : constant := 2 ** 22;
 
-   type Node_Kind is (Element_Node, Text_Node, Break_Node);
+   type Node_Kind is (Element_Node, Text_Node);
 
    type Element_Attributes is record
       Id_Attr    : Unbounded_String := Null_Unbounded_String;
@@ -527,7 +527,7 @@ private
       --  the end of the nodes, and in no element's children. Its element
       --  is its Parent.
       Generated : Boolean := False;
-      --  An element's namespace; HTML for text and line breaks.
+      --  An element's namespace; HTML for text.
       Namespace : Node_Namespace := HTML_Namespace;
       --  Inside an svg element: its SVG content, and the HTML of its
       --  integration points. The svg draws it as part of its image; the
@@ -540,8 +540,6 @@ private
             Children : Node_Index_Vectors.Vector;
          when Text_Node =>
             Text : Unbounded_String := Null_Unbounded_String;
-         when Break_Node =>
-            null;
       end case;
    end record;
 

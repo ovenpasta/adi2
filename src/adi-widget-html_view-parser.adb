@@ -313,24 +313,6 @@ package body Adi.Widget.Html_View.Parser is
       Attach (Self, Parent, Self.Doc.Nodes.Last_Index, Before);
    end Append_Text;
 
-   procedure Append_Break_Node (Self : in out Html_View; Parent : Positive; Before : Natural) is
-   begin
-      if Natural (Self.Doc.Nodes.Length) >= Max_Document_Nodes then
-         return;
-      end if;
-      Work.Charge (Self.Doc, Node_Phase, 1);
-      Self.Doc.Nodes.Append
-        (New_Item =>
-           Node'
-             (Kind      => Break_Node,
-              Parent    => Parent,
-              Position  => 0,
-              Generated => False,
-              Namespace => HTML_Namespace,
-              In_SVG    => Under_SVG (Self, Parent)));
-      Attach (Self, Parent, Self.Doc.Nodes.Last_Index, Before);
-   end Append_Break_Node;
-
    --  The nodes numbered in document order, as they are but for those
    --  placed before others or moved: a node before its content, and that
    --  before what follows it. The view takes that order for granted.
@@ -457,7 +439,8 @@ package body Adi.Widget.Html_View.Parser is
       end loop;
    end Find_Details;
 
-   procedure Parse_HTML (Self : in out Html_View; Source : String) is
+   --  Parse_HTML of Source, its newlines line feeds.
+   procedure Read_Source (Self : in out Html_View; Source : String) is
       --  One search of the source for a NUL: a document without one is
       --  not searched again, token by token.
       Source_NULs : constant Boolean := Has_NUL (Source);
@@ -490,6 +473,10 @@ package body Adi.Widget.Html_View.Parser is
       Before_Head : Boolean := True;
       --  A node was placed before another, or moved: Order_Nodes is due.
       Out_Of_Order : Boolean := False;
+      --  The start tag just read is a pre's, listing's or textarea's: a
+      --  newline right after it, written as itself or as a reference, is
+      --  dropped.
+      Drop_Newline : Boolean := False;
       --  HTML's form element pointer.
       Form        : Natural := 0;
       --  Where the token being read starts in Source, and a start tag's
@@ -879,9 +866,15 @@ package body Adi.Widget.Html_View.Parser is
          end if;
       end Find_Place;
 
+      --  What is read now belongs to an svg left unopened, while the
+      --  deepest element opened is outside it: it is dropped.
+      function Lost return Boolean is
+        (Last (Any_SVG) > Opened and then not Under_SVG (Self, Node_At (Opened)));
+
       --  An element named Name inserted for a start tag, its name written
       --  at Raw_First .. Raw_Last, and, but for a Leaf, made the current
-      --  node; past Max_Depth it is left unopened.
+      --  node; past Max_Depth it is left unopened, but for a br, which goes
+      --  where text does.
       procedure Insert
         (Name      : String;
          Tag       : HTML_Tag;
@@ -897,8 +890,8 @@ package body Adi.Widget.Html_View.Parser is
       begin
          if Full then
             return;
-         elsif Has_Room then
-            Find_Place (Top, Foster, Parent, Before);
+         elsif Has_Room or else (Tag = Tag_Br and then not Lost) then
+            Find_Place (Opened, Foster, Parent, Before);
             Idx := Append_Element_Node
               (Self, Parent, Name, Attrs, (if SVG then SVG_Namespace else HTML_Namespace), Before);
          end if;
@@ -1320,20 +1313,16 @@ package body Adi.Widget.Html_View.Parser is
            (Self, Parent, (if First = 1 then Text else Unbounded_Slice (Text, First, Length (Text))), Before);
       end Add_Characters;
 
-      --  What is read now belongs to an svg left unopened, while the
-      --  deepest element opened is outside it: it is dropped.
-      function Lost return Boolean is
-        (Last (Any_SVG) > Opened and then not Under_SVG (Self, Node_At (Opened)));
-
-      procedure Add_Break is
-         Parent : Positive;
-         Before : Natural;
+      --  Characters of Text, a piece of Source, less a first newline that
+      --  Drop_Newline says to drop.
+      function Characters_Read (Text : String; Foreign, Decode : Boolean) return Unbounded_String is
+         Result : Unbounded_String := Characters (Text, Foreign, Decode, NULs => Source_NULs);
       begin
-         if not Lost then
-            Find_Place (Opened, Foster => True, Parent => Parent, Before => Before);
-            Append_Break_Node (Self, Parent, Before);
+         if Drop_Newline and then Length (Result) > 0 and then Element (Result, 1) = ASCII.LF then
+            Delete (Result, 1, 1);
          end if;
-      end Add_Break;
+         return Result;
+      end Characters_Read;
 
       --  Source (First .. Last_Read) as text, its character references
       --  decoded when Decode; in foreign content it goes in the current
@@ -1346,7 +1335,7 @@ package body Adi.Widget.Html_View.Parser is
          end if;
          declare
             Text : constant Unbounded_String :=
-              Characters (Source (First .. Last_Read), Foreign, Decode, NULs => Source_NULs);
+              Characters_Read (Source (First .. Last_Read), Foreign, Decode);
          begin
             if Foreign then
                Append_Text (Self, Node_At (Opened), Text);
@@ -1589,10 +1578,7 @@ package body Adi.Widget.Html_View.Parser is
                      Close_P;
                   end if;
                   Insert_It;
-               when Tag_Br =>
-                  Reconstruct;
-                  Add_Break;
-               when Tag_Area | Tag_Embed | Tag_Img | Tag_Keygen | Tag_Wbr =>
+               when Tag_Area | Tag_Br | Tag_Embed | Tag_Img | Tag_Keygen | Tag_Wbr =>
                   Reconstruct;
                   Insert_It (Leaf => True);
                when Tag_Input =>
@@ -1764,7 +1750,7 @@ package body Adi.Widget.Html_View.Parser is
                   null;
                when Tag_Br =>
                   Reconstruct;
-                  Add_Break;
+                  Insert (Name, Tag, Leaf => True);
                when Tag_P =>
                   if Last (Paragraph) <= Last (Button_Scope) then
                      Insert (Name, Tag);
@@ -1980,8 +1966,7 @@ package body Adi.Widget.Html_View.Parser is
                if Opened = Top or else Tag in Tag_Textarea | Tag_Xmp then
                   Append_Text
                     (Self, Node_At (Opened),
-                     Characters (Source (I .. Stop - 1), Foreign => True,
-                                 Decode => Tag = Tag_Textarea, NULs => Source_NULs));
+                     Characters_Read (Source (I .. Stop - 1), Foreign => True, Decode => Tag = Tag_Textarea));
                end if;
                Pop;
             end if;
@@ -2006,22 +1991,13 @@ package body Adi.Widget.Html_View.Parser is
                return;
             end if;
             Start_Tag (Tag, Name, Raw_Tag);
-            --  HTML drops one newline right after the start tag of pre,
-            --  listing and textarea.
-            if Tag in Tag_Pre | Tag_Listing | Tag_Textarea and then I <= Source'Last then
-               if Source (I) = ASCII.CR then
-                  I := I + 1;
-               end if;
-               if I <= Source'Last and then Source (I) = ASCII.LF then
-                  I := I + 1;
-               end if;
-            end if;
+            Drop_Newline := Tag in Tag_Pre | Tag_Listing | Tag_Textarea;
             if Tag in Text_Tag then
                Read_Text (Tag, Name);
             elsif Tag = Tag_Plaintext then
                --  As in the other elements of text, a NUL is U+FFFD.
                Add_Characters
-                 (Characters (Source (I .. Source'Last), Foreign => True, Decode => False, NULs => Source_NULs));
+                 (Characters_Read (Source (I .. Source'Last), Foreign => True, Decode => False));
                I := Source'Last + 1;
             end if;
          end Read_Tag;
@@ -2036,6 +2012,7 @@ package body Adi.Widget.Html_View.Parser is
             else
                Token_First := I;
                Add_Text (Text_Start, I - 1);
+               Drop_Newline := False;
                --  A comment, a tag, ... the source ends in is dropped, but
                --  for CDATA, which is text to there.
                Stop :=
@@ -2100,6 +2077,15 @@ package body Adi.Widget.Html_View.Parser is
       Work.End_Load (Self);
       if Adi.Build_Profile.Is_Development and then Self.Test_Fault = Loading then
          raise Constraint_Error with "Html_View test fault";
+      end if;
+   end Read_Source;
+
+   procedure Parse_HTML (Self : in out Html_View; Source : String) is
+   begin
+      if (for some C of Source => C = ASCII.CR) then
+         Read_Source (Self, LF_Newlines (Source));
+      else
+         Read_Source (Self, Source);
       end if;
    end Parse_HTML;
 

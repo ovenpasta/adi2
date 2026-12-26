@@ -239,8 +239,6 @@ package body Adi.Widget.Html_View.Testing is
                      Append (Result, '"');
                      Append (Result, V.Doc.Nodes (N).Text);
                      Append (Result, '"');
-                  when Break_Node =>
-                     Append (Result, "<br>");
                end case;
                if V.Doc.Nodes (N).In_SVG then
                   Append (Result, " ^");
@@ -316,8 +314,6 @@ package body Adi.Widget.Html_View.Testing is
                case V.Doc.Nodes (N).Kind is
                   when Text_Node =>
                      Append (Result, Space & """" & V.Doc.Nodes (N).Text & """" & ASCII.LF);
-                  when Break_Node =>
-                     Append (Result, Space & "<br>" & ASCII.LF);
                   when Element_Node =>
                      Append (Result, Space & (if V.Doc.Nodes (N).Namespace = SVG_Namespace then "<svg " else "<")
                              & V.Doc.Nodes (N).Tag_Name & ">" & ASCII.LF);

@@ -35,7 +35,6 @@ package body Adi.Widget.Html_View.Selection is
          begin
             case N.Kind is
                when Text_Node    => return (Last, Length (N.Text) + 1);
-               when Break_Node   => null;
                when Element_Node =>
                   for K of reverse N.Children loop
                      Kid := K;

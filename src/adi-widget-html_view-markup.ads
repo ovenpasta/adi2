@@ -36,6 +36,10 @@ private package Adi.Widget.Html_View.Markup is
    function NUL_Replaced (S : String) return String;
    function NUL_Dropped (S : String) return String;
 
+   --  S, each CR LF and each CR alone a line feed, as HTML reads its
+   --  input.
+   function LF_Newlines (S : String) return String;
+
    function Is_Block_Tag (Name : String) return Boolean;
 
    --  The elements HTML's parser has rules for, by their names, and

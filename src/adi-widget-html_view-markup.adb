@@ -62,6 +62,23 @@ package body Adi.Widget.Html_View.Markup is
       return To_String (Result);
    end NUL_Dropped;
 
+   function LF_Newlines (S : String) return String is
+      Result : Unbounded_String;
+      From   : Positive := S'First;
+   begin
+      for I in S'Range loop
+         if S (I) = ASCII.CR then
+            Append (Result, S (From .. I - 1));
+            if I = S'Last or else S (I + 1) /= ASCII.LF then
+               Append (Result, ASCII.LF);
+            end if;
+            From := I + 1;
+         end if;
+      end loop;
+      Append (Result, S (From .. S'Last));
+      return To_String (Result);
+   end LF_Newlines;
+
    function Is_Block_Tag (Name : String) return Boolean is
    begin
       return Name = "html"

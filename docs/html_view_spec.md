@@ -259,7 +259,7 @@ Package: `Adi.Widget.Html_View`
 - The document is HTML's tree: node 1 is the html element, holding head and then body, made whether the tags are written or not. White space before the body is dropped. A later `html` or `body` start tag, anywhere, gives its element the attributes it lacks; what follows `</body>` and `</html>` is the body's. How the rest is built is under [Parser Recovery Rules](#parser-recovery-rules).
 - The nodes read are numbered in document order, a parent before its children, which the view's units rely on: once the source is read, a document with nodes placed before others or moved is numbered again in one pass. The summaries the view makes come after them.
 - Parse source into a small normalized tree:
-  - Node kinds: `Element_Node`, `Text_Node`, `Line_Break_Node`.
+  - Node kinds: `Element_Node`, `Text_Node`.
   - Element stores: tag kind, filtered attributes, inline style text, children, and its namespace (HTML or SVG).
 - Tag names are ASCII case-insensitive (`DIV`, `Div`, `div` are equivalent).
 - `script`, `style` and `title` make no node: a sheet's text is read, the others' dropped, and nothing runs. As scripting is off, `noscript` content is ordinary markup, parsed and shown.
@@ -270,7 +270,7 @@ Package: `Adi.Widget.Html_View`
   - Block box list for block tags.
   - Inline run sequence for text-level content.
   - Atomic inline items for `img`, inline `svg`, inline `code` segments, and elements of an atomic inline display.
-- `br` inserts a forced line break in the active inline context.
+- `br` is an element, which rules match and siblings count. Unless its `display` is `none` or `contents` it is a forced line break in the active inline context, whatever else its style: its font and `line-height` can raise the line it ends, and `clear` puts what follows below the floats. Its `clear` attribute is not read.
 - `display: contents` makes no box: the element's children are laid out in its place, inheriting from it.
 - `hr` creates a dedicated block separator box.
 
@@ -537,15 +537,15 @@ The renderer implements CSS-style vertical margin collapsing:
 ## Parser Recovery Rules
 - Tags, comments, character references and text are tokenized, and the tree built from them, as the WHATWG standard says (13.2.5 and 13.2.6), by its own terms: the stack of open elements and its scopes, implied end tags, the insertion modes, the list of active formatting elements with the adoption agency algorithm, and foster parenting. So `<p>` ends at the next block, `tbody` and `tr` are made where a cell needs them, what a table cannot hold goes before it, `<b><p></b>` closes the `b` in the paragraph too, `<div/>` opens a `div`, a `<` that starts no tag is text, and a tag or comment the source ends in is dropped.
 - The insertion mode is not kept but read from the stack: the innermost `html`, `head`, `body`, `template`, `table` or table part sets it.
+- CR LF and a lone CR in the source are read as LF. `&#13;` is a carriage return: it collapses as a space does, and draws nothing where spaces are preserved.
 - `textarea`, `xmp`, `iframe`, `noembed`, `noframes`, `script`, `style` and `title` hold text to their end tag, `plaintext` to the end of the source.
 - What differs:
   - `frameset` and `frame` are ignored.
   - MathML is read as HTML, but for `/>`, which closes an element in `math`.
   - A `template`'s content is in the tree, hidden, and read as a body's: a cell or row straight in it is ignored. Its sheets and `meta` are not the document's.
   - `<select>`'s `selectedcontent` is not filled.
-  - A carriage return stays in the text; layout reads CRLF, CR and LF alike.
   - Two formatting elements are alike, for the three the list keeps, when their attributes are written alike.
-  - Past `Max_Depth` ([limits](limits.md)) an element is not opened but waits for its end tag, and an end tag closes what is inside it: mis-nested elements are not adopted there, nor formatting opened again.
+  - Past `Max_Depth` ([limits](limits.md)) an element is not opened but waits for its end tag (a `br` goes where text does), and an end tag closes what is inside it: mis-nested elements are not adopted there, nor formatting opened again.
 - Each element on the stack holds the places of the innermost element of each kind the rules ask for (a scope's bound, a special element, a `p`, ...), so a start tag finds what it closes without walking the stack. An end tag finds its element by name: among the elements open in a table holding their names alone (at most `Max_Depth` + 1), a probe passing at most the names open; among those left unopened in a red-black tree ordered by name, HTML and SVG ones apart, comparing at most 2 log2 (N + 1) + 1 of the N names filed. The adoption agency walks the elements open and the formatting elements since the last marker, at most `Max_Depth` of each. The parse charges to the document's budget ([work budget](#work-budget)) each look-up, name compared and slot probed, each entry those walks read, each child moved, and each node numbered again.
 - Character references: every name of HTML's table, without its semicolon where HTML allows it (`&copy`, `&amp`), the longest that matches; in an attribute one without its semicolon stays as written before a letter, a digit or `=`. Numeric references, decimal or hex, with or without the semicolon, to any Unicode scalar value; `&#128;` to `&#159;` decode as windows-1252, and zero, surrogates and values past U+10FFFF as U+FFFD. Unknown references remain literal text.
 - U+0000: in text, dropped, after it has ended a character reference it interrupts; in foreign content's text and CDATA, U+FFFD, but dropped at an integration point. In a tag's name, an attribute's name or value, an inline svg's source, a style element's text and every sheet the document loads (linked or imported, before its imports are read), U+FFFD; `Max_Import_Bytes` counts an imported sheet after that, three bytes a NUL. So too in the elements that hold text.

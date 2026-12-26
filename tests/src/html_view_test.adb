@@ -10067,6 +10067,35 @@ procedure Html_View_Test is
       Expect_Text ("<template><p>a</template>b", "b");
       Expect_Text ("<script>'<!--<script>'</script>'-->'</script>a", "a");
       Expect_Text ("<plaintext>a</plaintext><b>", "a</plaintext><b>");
+
+      --  Newlines: CR LF and CR are read as LF; a CR written as a
+      --  reference stays one, and draws nothing where spaces are kept.
+      Expect_Tree ("<p id='a" & ASCII.CR & LF & "b'>c" & ASCII.CR & "d" & ASCII.CR & LF & "e&#13;f",
+                   "<p id='a" & LF & "b'>" & LF & "  ""c" & LF & "d" & LF & "e" & ASCII.CR & "f""" & LF);
+      Expect_Tree ("<pre>&#10;" & LF & "a</pre><textarea>&#x0a;b</textarea><listing>" & ASCII.CR & "c",
+                   "<pre>" & LF & "  """ & LF & "a""" & LF & "<textarea>" & LF & "  ""b""" & LF
+                   & "<listing>" & LF & "  ""c""" & LF);
+      Expect_Tree ("<pre><b>" & LF & "a</b>", "<pre>" & LF & "  <b>" & LF & "    """ & LF & "a""" & LF);
+      for Wraps in Boolean loop
+         Load ("<p style='float: left; white-space: pre" & (if Wraps then "-wrap" else "")
+               & "'>one&#13;two</p>");
+         Assert (Nearly_Equal (Place ("two").Y, Place ("one").Y)
+                 and then Nearly_Equal (Place ("two").X, Place ("one").X + Place ("one").Width),
+                 "a carriage return kept takes no room, wrapping " & Wraps'Image);
+      end loop;
+
+      --  A br is an element: rules reach it, and siblings count it.
+      Expect_Tree ("a<br class=b>c</br>", """a""" & LF & "<br class=b>" & LF & """c""" & LF & "<br>" & LF);
+      Load ("<style>.off { display: none } br + b { margin-left: 50px } #tall { line-height: 90px }"
+            & " i { float: left; height: 200px } .clear { clear: both; float: left }</style>"
+            & "one<br class=off>two<br><b>three</b><br>four<br id=tall>five<i>zz</i><br class=clear>six");
+      Assert (Nearly_Equal (Place ("two").Y, Place ("one").Y), "a br of display none does not break");
+      Assert (Place ("three").Y > Place ("two").Y and then Place ("three").X >= 50.0, "a br is a sibling");
+      Assert (Place ("five").Y - Place ("four").Y > 50.0, "a br's line-height raises its line");
+      Assert (Place ("six").Y >= Place ("zz").Y + 200.0, "and its clear moves the next below the floats");
+      Load ("<div style='display: flex'>one<br>two</div>");
+      Assert (Place ("two").Y > Place ("one").Y and then Nearly_Equal (Place ("two").X, Place ("one").X),
+              "in a flex container it is part of the text around it");
       New_Line;
    end Test_Everyday_Markup;
 

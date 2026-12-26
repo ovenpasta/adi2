@@ -208,7 +208,7 @@ package body Adi.Widget.Html_View.Layout_Items is
          Has_Text := False;
          Style_H := Default_Handle;
          Link := Holder_Link;
-         if C.Kind = Element_Node then
+         if C.Kind = Element_Node and then C.Tag_Name /= "br" then
             declare
                S : constant Resolved_Style := Element_Style (Item_Sources.C, Idx, Holder_Style);
             begin

@@ -99,7 +99,7 @@
 98: TEXT_ITEM TEXT_PART z=1 [34.00,635.00 46.00x22.00] override wrap=FALSE off=0.00,0.00 text=" world" shape=ltr
 99: PANEL_ITEM ANY_PART z=0 [0.00,674.00 640.00x24.00] override
 100: TEXT_ITEM TEXT_PART z=1 [615.00,675.00 25.00x22.00] override wrap=FALSE off=0.00,0.00 text="אבג" bidi=BIDI_ISOLATE_OVERRIDE shape=ltr
-101: TEXT_ITEM TEXT_PART z=1 [611.00,675.00 4.00x22.00] override wrap=FALSE off=0.00,0.00 text=" " bidi=BIDI_ISOLATE shape=rtl
+101: TEXT_ITEM TEXT_PART z=1 [611.00,675.00 4.00x22.00] override wrap=FALSE off=0.00,0.00 text=" " rtl bidi=BIDI_ISOLATE shape=rtl
 102: TEXT_ITEM TEXT_PART z=1 [585.00,675.00 26.00x22.00] override wrap=FALSE off=0.00,0.00 text="abc" bidi=BIDI_ISOLATE shape=ltr
 103: PANEL_ITEM ANY_PART z=0 [0.00,714.00 640.00x24.00] override
 104: TEXT_ITEM TEXT_PART z=1 [483.00,715.00 16.00x22.00] override wrap=FALSE off=0.00,0.00 text="ltr" rtl shape=ltr
@@ -213,7 +213,7 @@ link@65 [492.00,309.00 29.00x22.00] -> #3
 98: TEXT_ITEM TEXT_PART z=1 [34.00,659.00 46.00x22.00] override wrap=FALSE off=0.00,0.00 text=" world" shape=ltr
 99: PANEL_ITEM ANY_PART z=0 [0.00,698.00 320.00x24.00] override
 100: TEXT_ITEM TEXT_PART z=1 [295.00,699.00 25.00x22.00] override wrap=FALSE off=0.00,0.00 text="אבג" bidi=BIDI_ISOLATE_OVERRIDE shape=ltr
-101: TEXT_ITEM TEXT_PART z=1 [291.00,699.00 4.00x22.00] override wrap=FALSE off=0.00,0.00 text=" " bidi=BIDI_ISOLATE shape=rtl
+101: TEXT_ITEM TEXT_PART z=1 [291.00,699.00 4.00x22.00] override wrap=FALSE off=0.00,0.00 text=" " rtl bidi=BIDI_ISOLATE shape=rtl
 102: TEXT_ITEM TEXT_PART z=1 [265.00,699.00 26.00x22.00] override wrap=FALSE off=0.00,0.00 text="abc" bidi=BIDI_ISOLATE shape=ltr
 103: PANEL_ITEM ANY_PART z=0 [0.00,738.00 320.00x24.00] override
 104: TEXT_ITEM TEXT_PART z=1 [163.00,739.00 16.00x22.00] override wrap=FALSE off=0.00,0.00 text="ltr" rtl shape=ltr
@@ -327,7 +327,7 @@ link@65 [172.00,333.00 29.00x22.00] -> #3
 98: TEXT_ITEM TEXT_PART z=1 [69.00,1270.00 93.00x44.00] override wrap=FALSE off=0.00,0.00 text=" world" shape=ltr
 99: PANEL_ITEM ANY_PART z=0 [0.00,1348.00 1280.00x48.00] override
 100: TEXT_ITEM TEXT_PART z=1 [1230.00,1350.00 50.00x44.00] override wrap=FALSE off=0.00,0.00 text="אבג" bidi=BIDI_ISOLATE_OVERRIDE shape=ltr
-101: TEXT_ITEM TEXT_PART z=1 [1222.00,1350.00 8.00x44.00] override wrap=FALSE off=0.00,0.00 text=" " bidi=BIDI_ISOLATE shape=rtl
+101: TEXT_ITEM TEXT_PART z=1 [1222.00,1350.00 8.00x44.00] override wrap=FALSE off=0.00,0.00 text=" " rtl bidi=BIDI_ISOLATE shape=rtl
 102: TEXT_ITEM TEXT_PART z=1 [1170.00,1350.00 52.00x44.00] override wrap=FALSE off=0.00,0.00 text="abc" bidi=BIDI_ISOLATE shape=ltr
 103: PANEL_ITEM ANY_PART z=0 [0.00,1428.00 1280.00x48.00] override
 104: TEXT_ITEM TEXT_PART z=1 [965.00,1430.00 32.00x44.00] override wrap=FALSE off=0.00,0.00 text="ltr" rtl shape=ltr

@@ -159,6 +159,10 @@ private package Adi.Widget.Html_View.Lines is
       Source      : Natural := 0;
       Lead        : Natural := 0);
 
+   --  The space pending, if any, as a run of its own, in the style of the
+   --  text it was written in, before content it is outside of.
+   procedure Write_Space (C : in out Layout_Context; Href : String);
+
    --  Node: the img or svg element, whose level a reordered line
    --  places it by.
    procedure Add_Image_Run
@@ -173,8 +177,8 @@ private package Adi.Widget.Html_View.Lines is
    --  An atomic inline Outer_W by Outer_H with its margins starts on the
    --  line (CSS 2.1 9.2.2): a pending margin committed; the line broken
    --  before it when it does not fit, a line breaking there when Wraps
-   --  (CSS Text 3 5.1), else the space pending before it written in
-   --  Outer_Style and Outer_Link, outside it; the open boxes' items
+   --  (CSS Text 3 5.1), else the space pending before it written in its
+   --  own style and in Outer_Link, outside it; the open boxes' items
    --  kept; and an item that draws nothing kept for its margin box, in
    --  A.Slot. Node: the element, whose level a reordered line places it
    --  by, in A.Level.
@@ -185,8 +189,7 @@ private package Adi.Widget.Html_View.Lines is
       Outer_W     : Pixel_Type;
       Outer_H     : Pixel_Type;
       Wraps       : Boolean;
-      Outer_Link  : String;
-      Outer_Style : Resolved_Style);
+      Outer_Link  : String);
 
    --  The atomic inline A opened, its content laid out after A.Slot with
    --  its margin box's corner at From_X, From_Y, goes on the line by
@@ -209,10 +212,9 @@ private package Adi.Widget.Html_View.Lines is
    --  (Open_Atomic_Run, Close_Atomic_Run), its baseline its margin box's
    --  bottom (CSS 2.1 10.8.1). Its border box is a panel when it paints
    --  (Replaced_Items); without edges or margins, the picture is the
-   --  run's own item. Outer_Style: that of the element holding it, which
-   --  the space before it takes. Node: the element, whose level a
-   --  reordered line places it by. Without an image, it has a picture
-   --  item only with Keep_Empty: an img's box waiting for its image.
+   --  run's own item. Node: the element, whose level a reordered line
+   --  places it by. Without an image, it has a picture item only with
+   --  Keep_Empty: an img's box waiting for its image.
    procedure Add_Replaced_Run
      (C          : in out Layout_Context;
       Img        : Adi.Image.Image_Handle;
@@ -222,7 +224,6 @@ private package Adi.Widget.Html_View.Lines is
       Margins    : Edge_Pixels;
       Href       : String;
       Style      : Resolved_Style;
-      Outer_Style : Resolved_Style;
       Node       : Positive;
       Keep_Empty : Boolean := False);
 

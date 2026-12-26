@@ -127,30 +127,31 @@
 126: TEXT_ITEM TEXT_PART z=1 [42.00,850.00 50.00x22.00] override wrap=FALSE off=0.00,0.00 text=" words"
 127: TEXT_ITEM TEXT_PART z=1 [92.00,850.00 57.00x22.00] override wrap=FALSE off=0.00,0.00 text=" written"
 128: TEXT_ITEM TEXT_PART z=1 [149.00,850.00 53.00x22.00] override wrap=FALSE off=0.00,0.00 text=" before"
-129: TEXT_ITEM TEXT_PART z=1 [202.00,850.00 13.00x22.00] override wrap=FALSE off=0.00,0.00 text=" a"
-130: TEXT_ITEM TEXT_PART z=1 [0.00,874.00 16.00x22.00] override wrap=FALSE off=0.00,0.00 text="漢"
-131: TEXT_ITEM TEXT_PART z=1 [16.00,874.00 112.00x22.00] override wrap=FALSE off=0.00,0.00 text="字漢字漢字漢字"
-132: TEXT_ITEM TEXT_PART z=1 [128.00,874.00 48.00x22.00] override wrap=FALSE off=0.00,0.00 text=" more."
-133: PANEL_ITEM ANY_PART z=0 [0.00,913.00 220.00x48.00] override
-134: TEXT_ITEM TEXT_PART z=1 [0.00,914.00 48.00x22.00] override wrap=FALSE off=0.00,0.00 text="Words"
-135: TEXT_ITEM TEXT_PART z=1 [48.00,914.00 34.00x22.00] override wrap=FALSE off=0.00,0.00 text=" that"
-136: TEXT_ITEM TEXT_PART z=1 [82.00,914.00 32.00x22.00] override wrap=FALSE off=0.00,0.00 text=" end"
-137: TEXT_ITEM TEXT_PART z=1 [114.00,914.00 38.00x22.00] override wrap=FALSE off=0.00,0.00 text=" near"
-138: TEXT_ITEM TEXT_PART z=1 [152.00,914.00 28.00x22.00] override wrap=FALSE off=0.00,0.00 text=" the"
-139: TEXT_ITEM TEXT_PART z=1 [180.00,914.00 40.00x22.00] override wrap=FALSE off=0.00,0.00 text=" edge"
-140: TEXT_ITEM TEXT_PART z=1 [0.00,938.00 34.00x22.00] override wrap=FALSE off=0.00,0.00 text="here"
-141: TEXT_ITEM TEXT_PART z=1 [34.00,938.00 41.00x22.00] override wrap=FALSE off=0.00,0.00 text=" next."
-142: PANEL_ITEM ANY_PART z=0 [200.00,705.00 20.00x10.00] override
-143: PANEL_ITEM ANY_PART z=0 [0.00,721.00 220.00x48.00] override
-144: TEXT_ITEM TEXT_PART z=1 [0.00,722.00 48.00x22.00] override wrap=FALSE off=0.00,0.00 text="Words"
-145: TEXT_ITEM TEXT_PART z=1 [48.00,722.00 38.00x22.00] override wrap=FALSE off=0.00,0.00 text=" then"
-146: TEXT_ITEM TEXT_PART z=1 [0.00,746.00 57.00x22.00] override wrap=FALSE off=0.00,0.00 text="nowrap"
-147: TEXT_ITEM TEXT_PART z=1 [57.00,746.00 40.00x22.00] override wrap=FALSE off=0.00,0.00 text=" span"
-148: TEXT_ITEM TEXT_PART z=1 [97.00,746.00 20.00x22.00] override wrap=FALSE off=0.00,0.00 text=" of"
-149: TEXT_ITEM TEXT_PART z=1 [117.00,746.00 50.00x22.00] override wrap=FALSE off=0.00,0.00 text=" words"
-150: TEXT_ITEM TEXT_PART z=1 [167.00,746.00 36.00x22.00] override wrap=FALSE off=0.00,0.00 text=" end."
-151: PANEL_ITEM ANY_PART z=0 [0.00,721.00 26.00x24.00] override
-152: TEXT_ITEM TEXT_PART z=1 [0.00,722.00 26.00x22.00] override wrap=FALSE off=0.00,0.00 text="abs"
+129: TEXT_ITEM TEXT_PART z=1 [202.00,850.00 4.00x22.00] override wrap=FALSE off=0.00,0.00 text=" "
+130: TEXT_ITEM TEXT_PART z=1 [206.00,850.00 9.00x22.00] override wrap=FALSE off=0.00,0.00 text="a"
+131: TEXT_ITEM TEXT_PART z=1 [0.00,874.00 16.00x22.00] override wrap=FALSE off=0.00,0.00 text="漢"
+132: TEXT_ITEM TEXT_PART z=1 [16.00,874.00 112.00x22.00] override wrap=FALSE off=0.00,0.00 text="字漢字漢字漢字"
+133: TEXT_ITEM TEXT_PART z=1 [128.00,874.00 48.00x22.00] override wrap=FALSE off=0.00,0.00 text=" more."
+134: PANEL_ITEM ANY_PART z=0 [0.00,913.00 220.00x48.00] override
+135: TEXT_ITEM TEXT_PART z=1 [0.00,914.00 48.00x22.00] override wrap=FALSE off=0.00,0.00 text="Words"
+136: TEXT_ITEM TEXT_PART z=1 [48.00,914.00 34.00x22.00] override wrap=FALSE off=0.00,0.00 text=" that"
+137: TEXT_ITEM TEXT_PART z=1 [82.00,914.00 32.00x22.00] override wrap=FALSE off=0.00,0.00 text=" end"
+138: TEXT_ITEM TEXT_PART z=1 [114.00,914.00 38.00x22.00] override wrap=FALSE off=0.00,0.00 text=" near"
+139: TEXT_ITEM TEXT_PART z=1 [152.00,914.00 28.00x22.00] override wrap=FALSE off=0.00,0.00 text=" the"
+140: TEXT_ITEM TEXT_PART z=1 [180.00,914.00 40.00x22.00] override wrap=FALSE off=0.00,0.00 text=" edge"
+141: TEXT_ITEM TEXT_PART z=1 [0.00,938.00 34.00x22.00] override wrap=FALSE off=0.00,0.00 text="here"
+142: TEXT_ITEM TEXT_PART z=1 [34.00,938.00 41.00x22.00] override wrap=FALSE off=0.00,0.00 text=" next."
+143: PANEL_ITEM ANY_PART z=0 [200.00,705.00 20.00x10.00] override
+144: PANEL_ITEM ANY_PART z=0 [0.00,721.00 220.00x48.00] override
+145: TEXT_ITEM TEXT_PART z=1 [0.00,722.00 48.00x22.00] override wrap=FALSE off=0.00,0.00 text="Words"
+146: TEXT_ITEM TEXT_PART z=1 [48.00,722.00 38.00x22.00] override wrap=FALSE off=0.00,0.00 text=" then"
+147: TEXT_ITEM TEXT_PART z=1 [0.00,746.00 57.00x22.00] override wrap=FALSE off=0.00,0.00 text="nowrap"
+148: TEXT_ITEM TEXT_PART z=1 [57.00,746.00 40.00x22.00] override wrap=FALSE off=0.00,0.00 text=" span"
+149: TEXT_ITEM TEXT_PART z=1 [97.00,746.00 20.00x22.00] override wrap=FALSE off=0.00,0.00 text=" of"
+150: TEXT_ITEM TEXT_PART z=1 [117.00,746.00 50.00x22.00] override wrap=FALSE off=0.00,0.00 text=" words"
+151: TEXT_ITEM TEXT_PART z=1 [167.00,746.00 36.00x22.00] override wrap=FALSE off=0.00,0.00 text=" end."
+152: PANEL_ITEM ANY_PART z=0 [0.00,721.00 26.00x24.00] override
+153: TEXT_ITEM TEXT_PART z=1 [0.00,722.00 26.00x22.00] override wrap=FALSE off=0.00,0.00 text="abs"
 doc: 640.00x977.00 scroll_h=2000.00
 link@6 [0.00,1.00 32.00x22.00] -> #a
 link@7 [32.00,1.00 31.00x22.00] -> #a
@@ -299,30 +300,31 @@ link@35 [84.00,113.00 21.00x16.00] -> #r46
 126: TEXT_ITEM TEXT_PART z=1 [42.00,850.00 50.00x22.00] override wrap=FALSE off=0.00,0.00 text=" words"
 127: TEXT_ITEM TEXT_PART z=1 [92.00,850.00 57.00x22.00] override wrap=FALSE off=0.00,0.00 text=" written"
 128: TEXT_ITEM TEXT_PART z=1 [149.00,850.00 53.00x22.00] override wrap=FALSE off=0.00,0.00 text=" before"
-129: TEXT_ITEM TEXT_PART z=1 [202.00,850.00 13.00x22.00] override wrap=FALSE off=0.00,0.00 text=" a"
-130: TEXT_ITEM TEXT_PART z=1 [0.00,874.00 16.00x22.00] override wrap=FALSE off=0.00,0.00 text="漢"
-131: TEXT_ITEM TEXT_PART z=1 [16.00,874.00 112.00x22.00] override wrap=FALSE off=0.00,0.00 text="字漢字漢字漢字"
-132: TEXT_ITEM TEXT_PART z=1 [128.00,874.00 48.00x22.00] override wrap=FALSE off=0.00,0.00 text=" more."
-133: PANEL_ITEM ANY_PART z=0 [0.00,913.00 220.00x48.00] override
-134: TEXT_ITEM TEXT_PART z=1 [0.00,914.00 48.00x22.00] override wrap=FALSE off=0.00,0.00 text="Words"
-135: TEXT_ITEM TEXT_PART z=1 [48.00,914.00 34.00x22.00] override wrap=FALSE off=0.00,0.00 text=" that"
-136: TEXT_ITEM TEXT_PART z=1 [82.00,914.00 32.00x22.00] override wrap=FALSE off=0.00,0.00 text=" end"
-137: TEXT_ITEM TEXT_PART z=1 [114.00,914.00 38.00x22.00] override wrap=FALSE off=0.00,0.00 text=" near"
-138: TEXT_ITEM TEXT_PART z=1 [152.00,914.00 28.00x22.00] override wrap=FALSE off=0.00,0.00 text=" the"
-139: TEXT_ITEM TEXT_PART z=1 [180.00,914.00 40.00x22.00] override wrap=FALSE off=0.00,0.00 text=" edge"
-140: TEXT_ITEM TEXT_PART z=1 [0.00,938.00 34.00x22.00] override wrap=FALSE off=0.00,0.00 text="here"
-141: TEXT_ITEM TEXT_PART z=1 [34.00,938.00 41.00x22.00] override wrap=FALSE off=0.00,0.00 text=" next."
-142: PANEL_ITEM ANY_PART z=0 [200.00,705.00 20.00x10.00] override
-143: PANEL_ITEM ANY_PART z=0 [0.00,721.00 220.00x48.00] override
-144: TEXT_ITEM TEXT_PART z=1 [0.00,722.00 48.00x22.00] override wrap=FALSE off=0.00,0.00 text="Words"
-145: TEXT_ITEM TEXT_PART z=1 [48.00,722.00 38.00x22.00] override wrap=FALSE off=0.00,0.00 text=" then"
-146: TEXT_ITEM TEXT_PART z=1 [0.00,746.00 57.00x22.00] override wrap=FALSE off=0.00,0.00 text="nowrap"
-147: TEXT_ITEM TEXT_PART z=1 [57.00,746.00 40.00x22.00] override wrap=FALSE off=0.00,0.00 text=" span"
-148: TEXT_ITEM TEXT_PART z=1 [97.00,746.00 20.00x22.00] override wrap=FALSE off=0.00,0.00 text=" of"
-149: TEXT_ITEM TEXT_PART z=1 [117.00,746.00 50.00x22.00] override wrap=FALSE off=0.00,0.00 text=" words"
-150: TEXT_ITEM TEXT_PART z=1 [167.00,746.00 36.00x22.00] override wrap=FALSE off=0.00,0.00 text=" end."
-151: PANEL_ITEM ANY_PART z=0 [0.00,721.00 26.00x24.00] override
-152: TEXT_ITEM TEXT_PART z=1 [0.00,722.00 26.00x22.00] override wrap=FALSE off=0.00,0.00 text="abs"
+129: TEXT_ITEM TEXT_PART z=1 [202.00,850.00 4.00x22.00] override wrap=FALSE off=0.00,0.00 text=" "
+130: TEXT_ITEM TEXT_PART z=1 [206.00,850.00 9.00x22.00] override wrap=FALSE off=0.00,0.00 text="a"
+131: TEXT_ITEM TEXT_PART z=1 [0.00,874.00 16.00x22.00] override wrap=FALSE off=0.00,0.00 text="漢"
+132: TEXT_ITEM TEXT_PART z=1 [16.00,874.00 112.00x22.00] override wrap=FALSE off=0.00,0.00 text="字漢字漢字漢字"
+133: TEXT_ITEM TEXT_PART z=1 [128.00,874.00 48.00x22.00] override wrap=FALSE off=0.00,0.00 text=" more."
+134: PANEL_ITEM ANY_PART z=0 [0.00,913.00 220.00x48.00] override
+135: TEXT_ITEM TEXT_PART z=1 [0.00,914.00 48.00x22.00] override wrap=FALSE off=0.00,0.00 text="Words"
+136: TEXT_ITEM TEXT_PART z=1 [48.00,914.00 34.00x22.00] override wrap=FALSE off=0.00,0.00 text=" that"
+137: TEXT_ITEM TEXT_PART z=1 [82.00,914.00 32.00x22.00] override wrap=FALSE off=0.00,0.00 text=" end"
+138: TEXT_ITEM TEXT_PART z=1 [114.00,914.00 38.00x22.00] override wrap=FALSE off=0.00,0.00 text=" near"
+139: TEXT_ITEM TEXT_PART z=1 [152.00,914.00 28.00x22.00] override wrap=FALSE off=0.00,0.00 text=" the"
+140: TEXT_ITEM TEXT_PART z=1 [180.00,914.00 40.00x22.00] override wrap=FALSE off=0.00,0.00 text=" edge"
+141: TEXT_ITEM TEXT_PART z=1 [0.00,938.00 34.00x22.00] override wrap=FALSE off=0.00,0.00 text="here"
+142: TEXT_ITEM TEXT_PART z=1 [34.00,938.00 41.00x22.00] override wrap=FALSE off=0.00,0.00 text=" next."
+143: PANEL_ITEM ANY_PART z=0 [200.00,705.00 20.00x10.00] override
+144: PANEL_ITEM ANY_PART z=0 [0.00,721.00 220.00x48.00] override
+145: TEXT_ITEM TEXT_PART z=1 [0.00,722.00 48.00x22.00] override wrap=FALSE off=0.00,0.00 text="Words"
+146: TEXT_ITEM TEXT_PART z=1 [48.00,722.00 38.00x22.00] override wrap=FALSE off=0.00,0.00 text=" then"
+147: TEXT_ITEM TEXT_PART z=1 [0.00,746.00 57.00x22.00] override wrap=FALSE off=0.00,0.00 text="nowrap"
+148: TEXT_ITEM TEXT_PART z=1 [57.00,746.00 40.00x22.00] override wrap=FALSE off=0.00,0.00 text=" span"
+149: TEXT_ITEM TEXT_PART z=1 [97.00,746.00 20.00x22.00] override wrap=FALSE off=0.00,0.00 text=" of"
+150: TEXT_ITEM TEXT_PART z=1 [117.00,746.00 50.00x22.00] override wrap=FALSE off=0.00,0.00 text=" words"
+151: TEXT_ITEM TEXT_PART z=1 [167.00,746.00 36.00x22.00] override wrap=FALSE off=0.00,0.00 text=" end."
+152: PANEL_ITEM ANY_PART z=0 [0.00,721.00 26.00x24.00] override
+153: TEXT_ITEM TEXT_PART z=1 [0.00,722.00 26.00x22.00] override wrap=FALSE off=0.00,0.00 text="abs"
 doc: 320.00x977.00 scroll_h=2000.00
 link@6 [0.00,1.00 32.00x22.00] -> #a
 link@7 [32.00,1.00 31.00x22.00] -> #a
@@ -471,30 +473,31 @@ link@35 [84.00,113.00 21.00x16.00] -> #r46
 126: TEXT_ITEM TEXT_PART z=1 [84.00,1700.00 100.00x44.00] override wrap=FALSE off=0.00,0.00 text=" words"
 127: TEXT_ITEM TEXT_PART z=1 [184.00,1700.00 114.00x44.00] override wrap=FALSE off=0.00,0.00 text=" written"
 128: TEXT_ITEM TEXT_PART z=1 [298.00,1700.00 106.00x44.00] override wrap=FALSE off=0.00,0.00 text=" before"
-129: TEXT_ITEM TEXT_PART z=1 [404.00,1700.00 27.00x44.00] override wrap=FALSE off=0.00,0.00 text=" a"
-130: TEXT_ITEM TEXT_PART z=1 [0.00,1748.00 32.00x44.00] override wrap=FALSE off=0.00,0.00 text="漢"
-131: TEXT_ITEM TEXT_PART z=1 [32.00,1748.00 224.00x44.00] override wrap=FALSE off=0.00,0.00 text="字漢字漢字漢字"
-132: TEXT_ITEM TEXT_PART z=1 [256.00,1748.00 96.00x44.00] override wrap=FALSE off=0.00,0.00 text=" more."
-133: PANEL_ITEM ANY_PART z=0 [0.00,1826.00 440.00x96.00] override
-134: TEXT_ITEM TEXT_PART z=1 [0.00,1828.00 96.00x44.00] override wrap=FALSE off=0.00,0.00 text="Words"
-135: TEXT_ITEM TEXT_PART z=1 [96.00,1828.00 68.00x44.00] override wrap=FALSE off=0.00,0.00 text=" that"
-136: TEXT_ITEM TEXT_PART z=1 [164.00,1828.00 65.00x44.00] override wrap=FALSE off=0.00,0.00 text=" end"
-137: TEXT_ITEM TEXT_PART z=1 [229.00,1828.00 76.00x44.00] override wrap=FALSE off=0.00,0.00 text=" near"
-138: TEXT_ITEM TEXT_PART z=1 [305.00,1828.00 57.00x44.00] override wrap=FALSE off=0.00,0.00 text=" the"
-139: TEXT_ITEM TEXT_PART z=1 [0.00,1876.00 72.00x44.00] override wrap=FALSE off=0.00,0.00 text="edge"
-140: TEXT_ITEM TEXT_PART z=1 [72.00,1876.00 76.00x44.00] override wrap=FALSE off=0.00,0.00 text=" here"
-141: TEXT_ITEM TEXT_PART z=1 [148.00,1876.00 82.00x44.00] override wrap=FALSE off=0.00,0.00 text=" next."
-142: PANEL_ITEM ANY_PART z=0 [400.00,1410.00 40.00x20.00] override
-143: PANEL_ITEM ANY_PART z=0 [0.00,1442.00 440.00x96.00] override
-144: TEXT_ITEM TEXT_PART z=1 [0.00,1444.00 96.00x44.00] override wrap=FALSE off=0.00,0.00 text="Words"
-145: TEXT_ITEM TEXT_PART z=1 [96.00,1444.00 76.00x44.00] override wrap=FALSE off=0.00,0.00 text=" then"
-146: TEXT_ITEM TEXT_PART z=1 [0.00,1492.00 114.00x44.00] override wrap=FALSE off=0.00,0.00 text="nowrap"
-147: TEXT_ITEM TEXT_PART z=1 [114.00,1492.00 80.00x44.00] override wrap=FALSE off=0.00,0.00 text=" span"
-148: TEXT_ITEM TEXT_PART z=1 [194.00,1492.00 40.00x44.00] override wrap=FALSE off=0.00,0.00 text=" of"
-149: TEXT_ITEM TEXT_PART z=1 [234.00,1492.00 100.00x44.00] override wrap=FALSE off=0.00,0.00 text=" words"
-150: TEXT_ITEM TEXT_PART z=1 [334.00,1492.00 73.00x44.00] override wrap=FALSE off=0.00,0.00 text=" end."
-151: PANEL_ITEM ANY_PART z=0 [0.00,1442.00 52.00x48.00] override
-152: TEXT_ITEM TEXT_PART z=1 [0.00,1444.00 52.00x44.00] override wrap=FALSE off=0.00,0.00 text="abs"
+129: TEXT_ITEM TEXT_PART z=1 [404.00,1700.00 8.00x44.00] override wrap=FALSE off=0.00,0.00 text=" "
+130: TEXT_ITEM TEXT_PART z=1 [412.00,1700.00 19.00x44.00] override wrap=FALSE off=0.00,0.00 text="a"
+131: TEXT_ITEM TEXT_PART z=1 [0.00,1748.00 32.00x44.00] override wrap=FALSE off=0.00,0.00 text="漢"
+132: TEXT_ITEM TEXT_PART z=1 [32.00,1748.00 224.00x44.00] override wrap=FALSE off=0.00,0.00 text="字漢字漢字漢字"
+133: TEXT_ITEM TEXT_PART z=1 [256.00,1748.00 96.00x44.00] override wrap=FALSE off=0.00,0.00 text=" more."
+134: PANEL_ITEM ANY_PART z=0 [0.00,1826.00 440.00x96.00] override
+135: TEXT_ITEM TEXT_PART z=1 [0.00,1828.00 96.00x44.00] override wrap=FALSE off=0.00,0.00 text="Words"
+136: TEXT_ITEM TEXT_PART z=1 [96.00,1828.00 68.00x44.00] override wrap=FALSE off=0.00,0.00 text=" that"
+137: TEXT_ITEM TEXT_PART z=1 [164.00,1828.00 65.00x44.00] override wrap=FALSE off=0.00,0.00 text=" end"
+138: TEXT_ITEM TEXT_PART z=1 [229.00,1828.00 76.00x44.00] override wrap=FALSE off=0.00,0.00 text=" near"
+139: TEXT_ITEM TEXT_PART z=1 [305.00,1828.00 57.00x44.00] override wrap=FALSE off=0.00,0.00 text=" the"
+140: TEXT_ITEM TEXT_PART z=1 [0.00,1876.00 72.00x44.00] override wrap=FALSE off=0.00,0.00 text="edge"
+141: TEXT_ITEM TEXT_PART z=1 [72.00,1876.00 76.00x44.00] override wrap=FALSE off=0.00,0.00 text=" here"
+142: TEXT_ITEM TEXT_PART z=1 [148.00,1876.00 82.00x44.00] override wrap=FALSE off=0.00,0.00 text=" next."
+143: PANEL_ITEM ANY_PART z=0 [400.00,1410.00 40.00x20.00] override
+144: PANEL_ITEM ANY_PART z=0 [0.00,1442.00 440.00x96.00] override
+145: TEXT_ITEM TEXT_PART z=1 [0.00,1444.00 96.00x44.00] override wrap=FALSE off=0.00,0.00 text="Words"
+146: TEXT_ITEM TEXT_PART z=1 [96.00,1444.00 76.00x44.00] override wrap=FALSE off=0.00,0.00 text=" then"
+147: TEXT_ITEM TEXT_PART z=1 [0.00,1492.00 114.00x44.00] override wrap=FALSE off=0.00,0.00 text="nowrap"
+148: TEXT_ITEM TEXT_PART z=1 [114.00,1492.00 80.00x44.00] override wrap=FALSE off=0.00,0.00 text=" span"
+149: TEXT_ITEM TEXT_PART z=1 [194.00,1492.00 40.00x44.00] override wrap=FALSE off=0.00,0.00 text=" of"
+150: TEXT_ITEM TEXT_PART z=1 [234.00,1492.00 100.00x44.00] override wrap=FALSE off=0.00,0.00 text=" words"
+151: TEXT_ITEM TEXT_PART z=1 [334.00,1492.00 73.00x44.00] override wrap=FALSE off=0.00,0.00 text=" end."
+152: PANEL_ITEM ANY_PART z=0 [0.00,1442.00 52.00x48.00] override
+153: TEXT_ITEM TEXT_PART z=1 [0.00,1444.00 52.00x44.00] override wrap=FALSE off=0.00,0.00 text="abs"
 doc: 1280.00x1954.00 scroll_h=4000.00
 link@6 [0.00,2.00 64.00x44.00] -> #a
 link@7 [64.00,2.00 61.00x44.00] -> #a

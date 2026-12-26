@@ -2048,6 +2048,17 @@ package body Adi.Widget.Html_View.Lines is
       end;
    end Add_Text_Run;
 
+   procedure Write_Space (C : in out Layout_Context; Href : String) is
+      Flow : Flow_State renames C.Flow;
+   begin
+      if Flow.Pending_Space and then Has_Line_Content (C) then
+         Add_Text_Run (C, " ", Href, Flow.Space_Style);
+         Flow.Pending_Space := False;
+         Flow.Ends_In_Space := True;
+         Flow.Break_Next := Flow.Space_Breaks;
+      end if;
+   end Write_Space;
+
    --  An image item at Geom, its box drawn in Style.
    function Image_Item
      (C     : Layout_Context;
@@ -2159,8 +2170,7 @@ package body Adi.Widget.Html_View.Lines is
       Outer_W     : Pixel_Type;
       Outer_H     : Pixel_Type;
       Wraps       : Boolean;
-      Outer_Link  : String;
-      Outer_Style : Resolved_Style)
+      Outer_Link  : String)
    is
       Self : Html_View renames C.View.all;
       Result : Document_Layout renames C.Result.all;
@@ -2190,7 +2200,7 @@ package body Adi.Widget.Html_View.Lines is
       if Space then
          Space_W :=
            Measure_Text
-             (C.View.all.Doc.all, Outer_Style, " ", Self.Content_Scale, C.Root_Font_Px, C.Content.Width,
+             (C.View.all.Doc.all, Flow.Space_Style, " ", Self.Content_Scale, C.Root_Font_Px, C.Content.Width,
               C.Content.Height).Width;
       end if;
       --  A space before it, outside it, unless the line breaks there.
@@ -2199,11 +2209,11 @@ package body Adi.Widget.Html_View.Lines is
       then
          Wrap_Line (C);
       elsif Space then
-         Add_Text_Run (C, " ", Outer_Link, Outer_Style);
+         Add_Text_Run (C, " ", Outer_Link, Flow.Space_Style);
          Flow.Ends_In_Space := True;
       end if;
       --  One lost where the line broke is recorded before its content.
-      Record_Undrawn (C, 1, 0, Outer_Style);
+      Record_Undrawn (C, 1, 0, Flow.Space_Style);
 
       declare
          Para   : Bidi_Level;
@@ -2419,7 +2429,6 @@ package body Adi.Widget.Html_View.Lines is
       Margins    : Edge_Pixels;
       Href       : String;
       Style      : Resolved_Style;
-      Outer_Style : Resolved_Style;
       Node       : Positive;
       Keep_Empty : Boolean := False)
    is
@@ -2437,7 +2446,7 @@ package body Adi.Widget.Html_View.Lines is
    begin
       A.Links := Natural (Result.Links.Length);
       A.Absolutes := Natural (C.Absolutes.Length);
-      Open_Atomic_Run (C, A, Node, Outer_W, Outer_H, Wraps, Href, Outer_Style);
+      Open_Atomic_Run (C, A, Node, Outer_W, Outer_H, Wraps, Href);
       A.Links := Natural (Result.Links.Length);
       From_X := C.Flow.X;
       From_Y := Line_Top (C);
@@ -3124,6 +3133,41 @@ package body Adi.Widget.Html_View.Lines is
       Pending_Space : Boolean renames C.Flow.Pending_Space;
       Start : Integer := Text'First;
       Stop  : Integer := Text'First;
+      --  The space pending is of a text before this one.
+      Foreign : Boolean := Pending_Space;
+
+      --  It is measured and drawn as one of this text.
+      function Same_Space (Its : Resolved_Style) return Boolean is
+        (Its.Font_Size = Style.Font_Size
+         and then Its.Font_Family = Style.Font_Family
+         and then Its.Font_Weight = Style.Font_Weight
+         and then Its.Font_Style = Style.Font_Style
+         and then Its.Text_Decoration = Style.Text_Decoration);
+
+      --  The line has no room for a space drawn in Its and the word
+      --  from Start to Stop - 1 after it: for the word's first piece
+      --  where it may be broken, else with all that is glued to it.
+      function Overflows_After (Its : Resolved_Style) return Boolean is
+         function Width (S : String; In_Style : Resolved_Style) return Pixel_Type is
+           (Measure_Text (C.View.all.Doc.all, In_Style, S, C.View.all.Content_Scale,
+                          C.Root_Font_Px, C.Content.Width, C.Content.Height).Width);
+
+         Word    : String renames Text (Start .. Stop - 1);
+         Break   : constant Natural :=
+           (if Wrap_Allowed (Style) then Adi.Line_Breaks.Next_Break (Word, Start) else 0);
+         Outer_X : constant Pixel_Type := Flow.X;
+      begin
+         Flow.X := Flow.X + Width (" ", Its);
+         Pending_Space := False;
+         return Overflows : constant Boolean :=
+           Flow.X + Width (Word (Start .. (if Break = 0 then Stop - 1 else Break)), Style)
+             > Line_End (C) + Fit_Slack
+           or else Glued_Overflows (C, Text, Start, Stop, Style)
+         do
+            Flow.X := Outer_X;
+            Pending_Space := True;
+         end return;
+      end Overflows_After;
    begin
       while Start <= Text'Last loop
          if Is_Whitespace (Text (Start)) then
@@ -3132,6 +3176,7 @@ package body Adi.Widget.Html_View.Lines is
             --  set this flag, otherwise block-enter would call New_Line (C)
             --  and bump Y by a line height for nothing.
             if Has_Line_Content (C) and then not Flow.Ends_In_Space then
+               Foreign := Foreign and then Pending_Space;
                if not Pending_Space and then Flow.Bidi_Block then
                   declare
                      Para : Bidi_Level;
@@ -3153,6 +3198,20 @@ package body Adi.Widget.Html_View.Lines is
             while Stop <= Text'Last and then not Is_Whitespace (Text (Stop)) loop
                Stop := Stop + 1;
             end loop;
+
+            --  A space of another font is a run of its own, unless the
+            --  line breaks there.
+            if Foreign and then Pending_Space
+              and then not Same_Space (Flow.Space_Style)
+            then
+               if Flow.Space_Breaks and then Has_Line_Content (C)
+                 and then Overflows_After (Flow.Space_Style)
+               then
+                  Wrap_Line (C);
+               else
+                  Write_Space (C, Href);
+               end if;
+            end if;
 
             --  At a break opportunity, the line breaks unless the word
             --  fits with all that is glued to it.
@@ -3187,6 +3246,9 @@ package body Adi.Widget.Html_View.Lines is
             Start := Stop;
          end if;
       end loop;
+      if Pending_Space and then not Foreign then
+         Flow.Space_Style := Style;
+      end if;
    end Process_Collapsed_Text;
 
    procedure Forced_Break (C : in out Layout_Context; At_Place : Text_Position; Style : Resolved_Style) is

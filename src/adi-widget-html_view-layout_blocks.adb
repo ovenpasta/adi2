@@ -119,11 +119,10 @@ package body Adi.Widget.Html_View.Layout_Blocks is
    --  Size_Replaced: on a line, as a block-level box, or, in an item's
    --  flow, filling the border box its container gave it.
    procedure Lay_Out_Replaced
-     (C            : in out Layout_Context;
-      E            : in out Element_State;
-      Node_Index   : Positive;
-      Parent_Style : Resolved_Style;
-      As_Item      : Boolean)
+     (C          : in out Layout_Context;
+      E          : in out Element_State;
+      Node_Index : Positive;
+      As_Item    : Boolean)
      with No_Inline;
 
    --  A fallback box's content (E.Replaced.Content): its alt text, or
@@ -304,7 +303,6 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       Open_Shift : Natural renames C.Open_Shift;
       X : Pixel_Type renames C.Flow.X;
       Current_Line_RTL : Boolean renames C.Flow.Current_Line_RTL;
-      Pending_Space : Boolean renames C.Flow.Pending_Space;
       Of_W    : constant Pixel_Type := Block_Width (C);
       Margin  : constant Edge_Pixels := Resolve_Margin_Edges (C, Style.Margin, Style, Of_W);
       Border  : constant Edge_Pixels := Border_Edges (C, Style);
@@ -341,12 +339,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
                others      => <>);
       if Drawn or else Offsets then
          --  A space before the element is outside its box.
-         if Pending_Space and then Has_Line_Content (C) then
-            Add_Text_Run (C, " ", Outer_Link, Outer_Style);
-            Pending_Space := False;
-            Flow.Ends_In_Space := True;
-            Flow.Break_Next := Flow.Space_Breaks;
-         end if;
+         Write_Space (C, Outer_Link);
          X := X + Margin_Start;
       end if;
 
@@ -1284,7 +1277,6 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       Block_Right : Pixel_Type renames C.Flow.Block_Right;
       Current_Line_Align : Text_Align_Value renames C.Flow.Current_Line_Align;
       Current_Line_RTL : Boolean renames C.Flow.Current_Line_RTL;
-      Pending_Space : Boolean renames C.Flow.Pending_Space;
       N     : Node renames E.N;
       Style : Resolved_Style renames E.Style;
    begin
@@ -1334,10 +1326,8 @@ package body Adi.Widget.Html_View.Layout_Blocks is
          --  Keep separator space preceding a link outside the link run
          --  so underline/click hit regions do not extend into that
          --  left-side collapsed gap.
-         if Tag = "a" and then Pending_Space and then Has_Line_Content (C) then
-            Add_Text_Run (C, " ", "", Parent_Style);
-            Pending_Space := False;
-            Flow.Break_Next := Flow.Space_Breaks;
+         if Tag = "a" then
+            Write_Space (C, "");
          end if;
 
          --  An element of display: contents makes no box: its
@@ -1424,7 +1414,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
             null;
 
          elsif E.Replaced.Mode = Picture then
-            Lay_Out_Replaced (C, E, Node_Index, Parent_Style, As_Item);
+            Lay_Out_Replaced (C, E, Node_Index, As_Item);
 
          elsif Tag = "hr" then
             Note_Text_Break (C, Node_Index, Block_Break);
@@ -1613,8 +1603,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
          Outer_W     => A.Margin.Left + A.W + A.Margin.Right,
          Outer_H     => A.Margin.Top + A.H + A.Margin.Bottom,
          Wraps       => Wrap_Allowed (Parent_Style),
-         Outer_Link  => Link,
-         Outer_Style => Parent_Style);
+         Outer_Link  => Link);
       A.Box := (C.Flow.X + A.Margin.Left, Line_Top (C) + A.Margin.Top, A.W, 0.0);
       A.Links := Natural (Result.Links.Length);
       A.Absolutes := Natural (C.Absolutes.Length);
@@ -1693,11 +1682,10 @@ package body Adi.Widget.Html_View.Layout_Blocks is
    end Classify_Element;
 
    procedure Lay_Out_Replaced
-     (C            : in out Layout_Context;
-      E            : in out Element_State;
-      Node_Index   : Positive;
-      Parent_Style : Resolved_Style;
-      As_Item      : Boolean)
+     (C          : in out Layout_Context;
+      E          : in out Element_State;
+      Node_Index : Positive;
+      As_Item    : Boolean)
    is
       Self    : Html_View renames C.View.all;
       Flow    : Flow_State renames C.Flow;
@@ -1747,7 +1735,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
             Keep_Empty => Img_Box);
       else
          Add_Replaced_Run
-           (C, B.Img, W, H, Insets, Margins, Link, Style, Parent_Style, Node_Index,
+           (C, B.Img, W, H, Insets, Margins, Link, Style, Node_Index,
             Keep_Empty => Img_Box);
       end if;
    end Lay_Out_Replaced;

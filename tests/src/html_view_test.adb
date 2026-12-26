@@ -8565,6 +8565,42 @@ procedure Html_View_Test is
          end;
       end if;
 
+      --  Beside an element of another font too, the space is of the text
+      --  it is written in.
+      declare
+         function Start_Of (Markup, Word : String) return Adi.Core.Pixel_Type is
+            At_Item : Natural;
+         begin
+            Adi.Widget.Html_View.Set_HTML
+              (W, "<style>p { font-size: 16px } b { font: 48px sans-serif }</style><p>" & Markup);
+            Adi.Widget.Build_Items (+W);
+            At_Item := Find_Text_Item_Index (W, Word);
+            return (if At_Item = 0 then -1.0
+                    else Adi.Widget.Get_Item (+W, At_Item).Geometry.X);
+         end Start_Of;
+
+         Small : constant Adi.Core.Pixel_Type :=
+           Start_Of ("aa <span style='padding-left: 1px'>bb</span>", "bb")
+           - Start_Of ("aa<span style='padding-left: 1px'>bb</span>", "bb");
+         Large : constant Adi.Core.Pixel_Type :=
+           Start_Of ("<b>aa </b><a href='x'>bb</a>", "bb") - Start_Of ("<b>aa</b><a href='x'>bb</a>", "bb");
+      begin
+         Assert (Nearly_Equal (Large, 3.0 * Small, 1.0), "a space's width follows its own font:"
+                 & Small'Image & Large'Image);
+         Assert (Nearly_Equal
+                   (Start_Of ("aa <b>bb</b>", "bb") - Start_Of ("aa<b>bb</b>", "bb"), Small, 0.1),
+                 "before an element of another font, it is the outer text's");
+         Assert (Nearly_Equal
+                   (Start_Of ("<b>aa </b>bb", "bb") - Start_Of ("<b>aa</b>bb", "bb"), Large, 0.1),
+                 "at the end of one, the element's");
+         Assert (Nearly_Equal
+                   (Start_Of ("<b>aa </b><img width='9' height='9'>bb", "bb")
+                    - Start_Of ("<b>aa</b><img width='9' height='9'>bb", "bb"), Large, 0.1),
+                 "before an image too");
+         Assert (Start_Of ("aa <b>" & [1 .. 60 => 'x'] & "</b>", [1 .. 60 => 'x']) = 0.0,
+                 "and none starts a line");
+      end;
+
       New_Line;
    end Test_Link_Does_Not_Consume_Leading_Space;
 
@@ -10669,6 +10705,11 @@ procedure Html_View_Test is
       for Width in 4 .. 16 loop
          Expect (Line, Said, "wrapped at" & Integer'Image (Width * 10),
                  Adi.Core.Pixel_Type (Width * 10));
+      end loop;
+      for Width in 1 .. 8 loop
+         Expect ("<p>aa <b style='font-size: 32px'>bb </b>cc <a href='x' style='font-size: 9px'> dd</a> ee</p>",
+                 "aa bb cc dd ee", "spaces between fonts, wrapped at" & Integer'Image (Width * 25),
+                 Adi.Core.Pixel_Type (Width * 25));
       end loop;
       Expect ("<p>" & CJK & "</p>", CJK, "CJK wrapped", 60.0);
       Expect ("<p>a<br>b <br><br> c<br></p>", "a" & LF & "b" & LF & LF & "c", "br");

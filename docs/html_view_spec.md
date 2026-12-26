@@ -441,6 +441,7 @@ The renderer implements CSS-style vertical margin collapsing:
 - Outside `code`, consecutive ASCII whitespace collapses to a single space.
 - Leading/trailing collapsible whitespace around block boundaries is trimmed.
 - Newline characters in source are treated as collapsible whitespace.
+- A collapsed space is measured and drawn in the style of the text it was written in, not of the text it comes before (CSS Text 3 4.1.1).
 - Inside `code`, whitespace is preserved (subject to clipping/wrapping policy below).
 
 ### `code` Behavior

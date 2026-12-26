@@ -4,6 +4,7 @@
 pragma Ada_2022;
 
 with Ada.Containers;
+with Adi.CSS_Calc;
 with Adi.HTML_Floats;
 with Adi.Widget.Html_View.Cascade;     use Adi.Widget.Html_View.Cascade;
 with Adi.Widget.Html_View.Layout_Boxes;   use Adi.Widget.Html_View.Layout_Boxes;
@@ -353,6 +354,19 @@ package body Adi.Widget.Html_View.Layout_Items is
       Auto_H   : Boolean := False) return Trial_Key
    is
       N : constant Positive := First_Node (C, Parent, Src);
+
+      function Of_Height (V : Size_Value) return Boolean is
+        (V.Kind = Fixed and then Adi.CSS_Calc.Has_Percent (V.Size));
+      function Of_Height (V : Inset_Value) return Boolean is
+        (V.Kind = Fixed and then Adi.CSS_Calc.Has_Percent (V.Length));
+
+      --  An element is laid out alike in any height unless one of its
+      --  own sizes or insets is a percentage of it.
+      Any_Height : constant Boolean :=
+        Src.Element > 0 and then C.Item_Style_For = Src.Element
+        and then not (Of_Height (C.Item_Style.Height) or else Of_Height (C.Item_Style.Min_Height)
+                      or else Of_Height (C.Item_Style.Max_Height)
+                      or else Of_Height (C.Item_Style.Top) or else Of_Height (C.Item_Style.Bottom));
    begin
       --  Only the table passing over its captions, and those captions,
       --  hold what that passes over.
@@ -361,7 +375,7 @@ package body Adi.Widget.Html_View.Layout_Items is
          Sizing => Sizing,
          Width  => (if Sizing = Normal_Sizing then Sixty_Fourths (Width) else 0),
          Base   => Sixty_Fourths (Pct_Base),
-         Of_H   => (if C.Block_Def_H < 0.0 then -1 else Sixty_Fourths (C.Block_Def_H)),
+         Of_H   => (if C.Block_Def_H < 0.0 or else Any_Height then -1 else Sixty_Fourths (C.Block_Def_H)),
          Auto_H => Auto_H,
          Captionless =>
            (if C.Captionless /= 0
@@ -529,6 +543,7 @@ package body Adi.Widget.Html_View.Layout_Items is
       Open_Item_Flow (C, Outer.all, Box, Margin, Pct_Base, Sizing);
       C.Flow.Item_Def_H := Def_H;
       C.Flow.Item_Auto_H := Auto_H;
+      C.Flow.Item_Min_H := Box.Height;
 
       if Src.Element > 0 then
          if Src.Holder > 0 then
@@ -795,6 +810,8 @@ package body Adi.Widget.Html_View.Layout_Items is
    is
       T : Trial_State_Access :=
         Open_Trial (C, Parent, Src, Pct_Base, Sizing, Width, Auto_H, Bottom, Extent);
+      Known     : constant Style_Ref := C.Item_Style;
+      Known_For : constant Natural := C.Item_Style_For;
    begin
       if T = null then
          return;
@@ -812,6 +829,9 @@ package body Adi.Widget.Html_View.Layout_Items is
       end;
       C.Open_Trial := T.Outer;
       Close_Trial (C, T, Bottom, Extent);
+      --  The items inside were known in its place.
+      C.Item_Style := Known;
+      C.Item_Style_For := Known_For;
    exception
       when others =>
          Free (T);
@@ -1028,6 +1048,20 @@ package body Adi.Widget.Html_View.Layout_Items is
       Item_Style_For : Natural renames C.Item_Style_For;
       use type Ada.Containers.Count_Type;
       Pick : Baseline_Pick;
+
+      --  The height the container gave It is definite for what It holds
+      --  (CSS Flexbox 9.8, CSS Grid 6.2): one stretched across, or
+      --  flexed along a column of definite height.
+      function Is_Definite (It : Item_Measure) return Boolean is
+        (if Style.Display in Flex | Inline_Flex
+           and then not Is_Row_Direction (Style.Flex_Direction)
+         then C.Block_Def_H >= 0.0 and then not C.Def_Is_Fill
+         else It.Decl_H = Pixel_Type'Last
+           and then It.Style.Margin (Top).Kind /= Auto
+           and then It.Style.Margin (Bottom).Kind /= Auto
+           and then (It.Style.Align_Self = Stretch
+                     or else (It.Style.Align_Self = Auto
+                              and then Style.Align_Items = Stretch)));
    begin
       Start_Pick (Pick, Rows);
       for I in Items'Range loop
@@ -1041,7 +1075,8 @@ package body Adi.Widget.Html_View.Layout_Items is
             if Src.Element > 0 and then Items (I).Style.Order /= 0 then
                C.Item_Orders.Include (Src.Element, Integer (Items (I).Style.Order));
             end if;
-            --  A replaced item fills the box it was given.
+            --  Inside a trial a measurement stands in: the box given is
+            --  what counts, whatever the content makes of its height.
             Lay_Out_Item
               (C, Parent, Src, Style, Link, Boxes (I), Items (I).Flow_Margin,
                Pct_Base, Normal_Sizing, Bottom, Extent,
@@ -1052,6 +1087,7 @@ package body Adi.Widget.Html_View.Layout_Items is
                  (if Items (I).Replaced
                     or else (Items (I).Decl_H /= Pixel_Type'Last
                              and then Boxes (I).Height /= Items (I).Decl_H)
+                    or else (C.Open_Trial = null and then Is_Definite (Items (I)))
                   then Boxes (I).Height else -1.0));
             Item_Style_For := 0;
             --  The item's own panel is the first thing it added; the

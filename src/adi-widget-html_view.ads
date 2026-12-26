@@ -733,8 +733,8 @@ private
    --  A measurement of an item: the node, how and at what width (in
    --  sixty-fourths of a pixel; zero for the width-free modes), what
    --  its percentages are of across and down (the definite height it
-   --  is measured in, -1 while that is auto), whether its own declared
-   --  height is passed over for auto, and, when the node is a
+   --  is measured in, -1 while that is auto or none is), whether its own
+   --  declared height is passed over for auto, and, when the node is a
    --  table measured passing over its captions or one of those
    --  captions, that table.
    type Trial_Key is record

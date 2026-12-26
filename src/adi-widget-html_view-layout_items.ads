@@ -31,14 +31,14 @@ private package Adi.Widget.Html_View.Layout_Items is
      (C : in out Layout_Context; Src : Item_Source; Style : aliased Resolved_Style);
 
    --  Lay out one item with its border box at Box.X, Box.Y, Box.Width,
-   --  in a flow of its own, and report where it ended. Box.Height is
-   --  not read: the content decides, unless Def_H, when not negative,
-   --  gives the item's border-box height, definite for what it holds
-   --  (Item_Def_H); Auto_H passes over the height it declares. Margin is
-   --  the item's as its own
-   --  block entry will resolve it against Pct_Base; zero for an
-   --  atomic item, which places none. The flow around it waits on the
-   --  heap. With Stand_In, inside a trial, a placeable measurement kept
+   --  in a flow of its own, and report where it ended. The content
+   --  decides its height, unless Def_H, when not negative, gives the
+   --  border-box height, definite for what it holds (Item_Def_H);
+   --  Box.Height is one it has though not definite (Item_Min_H); Auto_H
+   --  passes over the height it declares. Margin is the item's as its own
+   --  block entry will resolve it against Pct_Base; zero for an atomic
+   --  item, which places none. The flow around it waits on the heap. With
+   --  Stand_In, inside a trial, a placeable measurement kept
    --  of the item at Box.Width stands for laying it out: where it ended
    --  and its baselines are the measurement's, from Box, and it adds
    --  nothing.

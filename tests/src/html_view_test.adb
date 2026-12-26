@@ -3945,6 +3945,39 @@ procedure Html_View_Test is
             & "<p>item</p><div style='position: absolute; bottom: 0; left: 0'>low</div></div></div>");
       Expect ("a stretched flex item contains at its stretched height", Geom ("low").Y, 100.0 - 16.0);
 
+      --  The height a container gives an item is definite for what it
+      --  holds (CSS Flexbox 9.8, CSS Grid 6.2).
+      declare
+         procedure Check (Kind : String) is
+            procedure Fill (Align, Text : String; Bottom : Adi.Core.Pixel_Type) is
+            begin
+               Load ("<div style='display: " & Kind & "'><div style='height: 80px'>tall</div>"
+                     & "<div style='" & Align & "'><div style='height: 100%; display: flex; "
+                     & "align-items: flex-end'><span>" & Text & "</span></div></div></div>");
+               Expect (Kind & ", " & Text, Geom (Text).Y + Geom (Text).Height, Bottom);
+            end Fill;
+         begin
+            Fill ("", "filled", 80.0);
+            Fill ("align-self: flex-start", "unstretched", 16.0);
+            Load ("<div style='display: " & Kind & "'><div style='height: 80px'>tall</div>"
+                  & "<div style='display: flex; align-items: center'>nested</div></div>");
+            Expect (Kind & ", a nested container", Geom ("nested").Y, 32.0);
+         end Check;
+      begin
+         Check ("flex");
+         Check ("grid; grid-template-columns: 100px 100px");
+      end;
+      Load ("<div style='display: flex; flex-direction: column; height: 200px'>"
+            & "<div style='flex-grow: 1'><div style='height: 50%; display: flex; "
+            & "align-items: flex-end'><span>column</span></div></div></div>");
+      Expect ("a column's flexed item", Geom ("column").Y + Geom ("column").Height, 100.0);
+      Load ("<div style='display: flex; flex-direction: column; min-height: 200px'>"
+            & "<div style='flex-grow: 1; display: flex; align-items: center'><span>least</span>"
+            & "<div style='height: 100%'><div style='height: 100%; display: flex; "
+            & "align-items: flex-end'><span>auto</span></div></div></div></div>");
+      Expect ("a nested container in a column of a least height", Geom ("least").Y, 92.0);
+      Expect ("which is no base for percentages", Geom ("auto").Y, 92.0);
+
       --  The root's percentage height is of the view (CSS 2.1 10.1).
       Load ("<style>html, body { height: 100% }</style><div style='height: 50%; display: flex; "
             & "align-items: flex-end'><span>rootpct</span></div>");

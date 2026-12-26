@@ -669,6 +669,8 @@ package body Adi.Widget.Html_View.Layout_Blocks is
          if As_Item and then Flow.Item_Def_H >= 0.0 then
             Block_Def_H := Pixel_Type'Max (0.0, Flow.Item_Def_H - Insets_H);
             Block_Min_H := 0.0;
+         elsif As_Item then
+            Block_Min_H := Pixel_Type'Max (Block_Min_H, Flow.Item_Min_H - Insets_H);
          end if;
 
          if not As_Item then

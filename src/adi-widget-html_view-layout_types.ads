@@ -474,6 +474,9 @@ private package Adi.Widget.Html_View.Layout_Types is
       --  (an absolutely positioned box's, CSS 2.1 10.6.4): definite for
       --  its own content. Negative when its content decides.
       Item_Def_H  : Pixel_Type := -1.0;
+      --  A border-box height the item has all the same, not definite: a
+      --  flex container lays its own items out in no less.
+      Item_Min_H  : Pixel_Type := 0.0;
       --  The item is measured as if its declared height were auto.
       Item_Auto_H : Boolean := False;
 

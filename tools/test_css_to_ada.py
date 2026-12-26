@@ -39,7 +39,7 @@ from css_to_ada import (
     parse_css_with_diagnostics,
     parse_stylesheet_with_diagnostics,
     strip_comments,
-    parse_grid_tracks,
+    parse_tracks,
     parse_grid_placement,
     MAX_GRID_TRACKS,
     parse_list_style_shorthand,
@@ -475,29 +475,28 @@ class TestParseGridTracks(unittest.TestCase):
     """
 
     def test_repeat(self):
-        self.assertEqual(parse_grid_tracks("repeat(3, 1fr)")[0], 3)
+        self.assertEqual(parse_tracks("repeat(3, 1fr)").count, 3)
 
     def test_explicit_tracks(self):
-        self.assertEqual(parse_grid_tracks("1fr 1fr 1fr")[0], 3)
+        self.assertEqual(parse_tracks("1fr 1fr 1fr").count, 3)
 
     def test_none(self):
-        self.assertIsNone(parse_grid_tracks("none"))
+        self.assertEqual(parse_tracks("none"), css_to_ada.GridTracks())
 
     def test_number(self):
-        self.assertEqual(parse_grid_tracks("4")[0], 4)
+        self.assertEqual(parse_tracks("4").count, 4)
 
     def test_a_token_outside_the_grammar_names_no_track(self):
         for value in ("red blue", "-1fr 1fr", "-50px 1fr", "1fr junk",
                       "repeat(3, garbage)", "repeat(x, 1fr)", "0",
                       "1fr /", "10 20"):
-            self.assertIsNone(parse_grid_tracks(value), value)
+            self.assertIsNone(parse_tracks(value), value)
 
     def test_repeats_add_up(self):
         #  Two repeats past the cap between them: the sizes go and the
         #  count is the sum, not the first repeat's.
-        count, specs = parse_grid_tracks("repeat(10, 1fr) repeat(10, auto)")
-        self.assertEqual(count, 20)
-        self.assertIsNone(specs)
+        self.assertEqual(parse_tracks("repeat(10, 1fr) repeat(10, auto)"),
+                         css_to_ada.GridTracks(20))
 
     def test_the_cap_matches_the_ada_constant(self):
         ads = os.path.join(
@@ -520,28 +519,25 @@ class TestParseGridTracks(unittest.TestCase):
     def test_at_the_cap_keeps_the_sizes(self):
         value = self._sizes(MAX_GRID_TRACKS)
         self.assertEqual(
-            parse_grid_tracks(value)[1],
-            [("px", float(i)) for i in range(1, MAX_GRID_TRACKS + 1)],
+            parse_tracks(value).tracks,
+            [f"Length_Track (Px ({float(i)}))" for i in range(1, MAX_GRID_TRACKS + 1)],
         )
         ada = "\n".join(
             generate_style_chain_ada({"grid-template-columns": value}))
         self.assertIn(f"Grid_Columns (Grid_Columns_Value ({MAX_GRID_TRACKS}))",
                       ada)
-        self.assertIn(f"Grid_Columns ((Count => {MAX_GRID_TRACKS}, ", ada)
-        self.assertIn(f"{MAX_GRID_TRACKS} => (Track_Px, "
-                      f"{float(MAX_GRID_TRACKS)}, others => <>)", ada)
+        self.assertIn("Grid_Columns (Track_List ([1 => ", ada)
+        self.assertIn(f"{MAX_GRID_TRACKS} => Length_Track (Px ({float(MAX_GRID_TRACKS)}))",
+                      ada)
 
     def test_past_the_cap_falls_back_to_the_bare_count(self):
         over = MAX_GRID_TRACKS + 1
         value = self._sizes(over)
-        count, specs = parse_grid_tracks(value)
-        self.assertIsNone(specs)
-        #  The count still parses, and is what the generator emits alone.
-        self.assertEqual(count, over)
+        self.assertEqual(parse_tracks(value), css_to_ada.GridTracks(over))
         ada = "\n".join(
             generate_style_chain_ada({"grid-template-columns": value}))
         self.assertIn(f"Grid_Columns (Grid_Columns_Value ({over}))", ada)
-        self.assertNotIn("Count =>", ada)
+        self.assertIn("Grid_Columns (Default_Grid_Track_List)", ada)
 
 
 class TestParseGridPlacement(unittest.TestCase):
@@ -1324,10 +1320,7 @@ class TestGenerateStyleRulesAda(unittest.TestCase):
         ada = self._gen({"grid-template-columns": "repeat(3, 1fr)"})
         self.assertIn("Grid_Columns (Grid_Columns_Value (3))", ada)
         # Grid_Column_Tracks should carry three fr(1.0) specs
-        self.assertIn("Grid_Columns ((Count =>", ada)
-        self.assertIn("Count => 3", ada)
-        self.assertIn("1 => (Track_Fr, 1.0, others => <>)", ada)
-        self.assertIn("3 => (Track_Fr, 1.0, others => <>)", ada)
+        self.assertIn("Grid_Columns (Track_List ([1 .. 3 => Fr_Track (1.0)]))", ada)
 
     def test_grid_template_areas(self):
         ada = self._gen({"grid-template-areas": "'a a a' \"b ... c\""})
@@ -1387,13 +1380,16 @@ class TestGenerateStyleRulesAda(unittest.TestCase):
                          "min-content 1fr min-content / 12.25rem minmax(0,1fr)"})
         self.assertIn("Grid_Rows (Grid_Rows_Value (3))", ada)
         self.assertIn("Grid_Columns (Grid_Columns_Value (2))", ada)
-        self.assertIn("1 => (Track_Rem, 12.25, others => <>)", ada)
-        self.assertIn("2 => (Track_Fr, 1.0, Min_Px, 0.0)", ada)
+        self.assertIn("1 => Length_Track (Root_Em (12.25))", ada)
+        self.assertIn("2 => Minmax_Track ((By_Length, Px (0.0)), (By_Flex, 1.0))", ada)
+        self.assertIn("Grid_Rows (Track_List ([1 => Min_Content_Track, "
+                      "2 => Fr_Track (1.0), 3 => Min_Content_Track]))", ada)
         self.assertIn("Grid_Template_Areas (No_Grid_Areas)", ada)
         ada = self._gen({"grid-template": "none"})
         self.assertIn("Grid_Columns (Default_Grid_Track_List)", ada)
         self.assertIn("Grid_Template_Areas (No_Grid_Areas)", ada)
-        for value in ("1fr", "1fr / 1fr / 1fr", "'a' 1fr / 1fr", "1fr / red"):
+        for value in ("1fr", "1fr / 1fr / 1fr", "'a' 1fr 2fr / 1fr", "1fr / red",
+                      "'a' / repeat(2, 1fr)", "'a' / none", "'a b' 'c' / 1fr", "1fr 'a' / 1fr"):
             self.assertNotIn("Grid_", self._gen({"grid-template": value}), value)
 
     def test_grid_line_longhands(self):
@@ -1418,15 +1414,17 @@ class TestGenerateStyleRulesAda(unittest.TestCase):
             self.assertEqual(self._gen({prop: value}), "", (prop, value))
 
     def test_grid_line_names_in_track_lists(self):
-        """The names Adi.CSS_Parser.Parse_Grid_Tracks gives a track
+        """The names Adi.CSS_Parser.Parse_Tracks gives a track
         list's lines, in Adi.Grid_Lines' normal form (css_parser_test
         reads the same values)."""
-        parse = css_to_ada.parse_grid_track_list
+        def parse(value):
+            t = parse_tracks(value, "rows")
+            return None if t is None else (t.count, t.tracks or None, t.names)
         cases = (
             ("[full-start] minmax(1rem,1fr) [content-start] minmax(0,60rem)"
              " [content-end] minmax(1rem,1fr) [full-end]",
              3, "1 full-start/2 content-start/3 content-end/4 full-end"),
-            ("[a] [b A a] 1fr[c]2fr", 2, "1 a b A/2 c"),
+            ("[a b A a] 1fr[c]2fr", 2, "1 a b A/2 c"),
             ("[x] repeat(2, [col] 1fr [gap] 10px) [y]", 4,
              "1 x col/2 gap/3 col/4 gap/5 y"),
             ("repeat(2, 1fr [e]) [f] auto", 3, "2 e/3 e f"),
@@ -1440,8 +1438,8 @@ class TestGenerateStyleRulesAda(unittest.TestCase):
             parsed = parse(value)
             self.assertIsNotNone(parsed, value)
             self.assertEqual((parsed[0], parsed[2]), (count, names), value)
-        self.assertEqual([s[0] for s in parse("repeat(2, 1fr 20px)")[1]],
-                         ["fr", "px", "fr", "px"])
+        self.assertEqual(parse("repeat(2, 1fr 20px)")[1],
+                         ["Fr_Track (1.0)", "Length_Track (Px (20.0))"] * 2)
         over = parse("[a] repeat(20, 1fr) [b]")
         self.assertEqual((over[0], over[1]), (20, None))
         self.assertEqual(parse("repeat(20, [r] auto)")[2],
@@ -1454,19 +1452,20 @@ class TestGenerateStyleRulesAda(unittest.TestCase):
 
     def test_grid_line_names_emitted(self):
         ada = self._gen({"grid-template-columns": "[a] 1fr [b] 2fr [c]"})
-        self.assertIn('Names => Line_Names ("1 a/2 b/3 c")', ada)
+        self.assertIn('2 => Fr_Track (2.0)], Line_Names ("1 a/2 b/3 c"))', ada)
         ada = self._gen({"grid-template-columns": "1fr 2fr"})
-        self.assertIn("Names => No_Line_Names", ada)
+        self.assertNotIn("Line_Names", ada)
         self.assertEqual(
             self._gen({"grid-template-rows": "[top] auto [mid] 1fr [bottom]"}),
             "Grid_Rows (Grid_Rows_Value (2))\n"
-            'Grid_Rows (Line_Names ("1 top/2 mid/3 bottom"))')
+            'Grid_Rows (Track_List ([1 => Auto_Track, 2 => Fr_Track (1.0)], '
+            'Line_Names ("1 top/2 mid/3 bottom")))')
         self.assertEqual(
             self._gen({"grid-template-rows": "none"}),
-            "Grid_Rows (Grid_Rows_Value (0))\nGrid_Rows (No_Line_Names)")
+            "Grid_Rows (Grid_Rows_Value (0))\nGrid_Rows (Default_Grid_Track_List)")
         ada = self._gen({"grid-template": "[a] auto [b] / [c] 1fr [d]"})
-        self.assertIn('Grid_Rows (Line_Names ("1 a/2 b"))', ada)
-        self.assertIn('Names => Line_Names ("1 c/2 d")', ada)
+        self.assertIn('Grid_Rows (Track_List ([1 => Auto_Track], Line_Names ("1 a/2 b")))', ada)
+        self.assertIn('Line_Names ("1 c/2 d")', ada)
 
     def test_grid_placement_by_name(self):
         """The lines Adi.CSS_Parser.Parse_Placement reads (css_parser_test
@@ -1507,9 +1506,9 @@ class TestGenerateStyleRulesAda(unittest.TestCase):
         """Digits are ASCII and keywords ASCII case-insensitive, as
         Adi.CSS_Parser reads them: an Arabic-Indic digit is a name."""
         self.assertEqual(css_to_ada.parse_grid_line("\u0663"), (0, "\u0663", False))
-        self.assertIsNone(css_to_ada.parse_grid_track_list("repeat(\u0663, 1fr)"))
-        self.assertIsNone(css_to_ada.parse_grid_track_list("\u0663"))
-        self.assertIsNone(css_to_ada.parse_grid_track_list("\u0663fr"))
+        self.assertIsNone(parse_tracks("repeat(\u0663, 1fr)"))
+        self.assertIsNone(parse_tracks("\u0663"))
+        self.assertIsNone(parse_tracks("\u0663fr"))
         self.assertEqual(css_to_ada.parse_grid_line("SPAN 2"), (2, "", True))
         self.assertEqual(css_to_ada.parse_grid_line("Auto"), (0, "", False))
         self.assertEqual(self._gen({"grid-column-start": "\u0663"}),
@@ -1714,31 +1713,31 @@ class TestGenerateStyleRulesAda(unittest.TestCase):
         ada = self._gen({"grid-template-columns":
                          "min-content max-content minmax(100px, 2fr) 2em"
                          " minmax(auto, 30px) repeat(2, minmax(0, 1fr))"})
-        self.assertIn("Count => 7", ada)
-        self.assertIn("1 => (Track_Min_Content, 0.0, others => <>)", ada)
-        self.assertIn("2 => (Track_Auto, 0.0, others => <>)", ada)
-        self.assertIn("3 => (Track_Fr, 2.0, Min_Px, 100.0)", ada)
-        self.assertIn("4 => (Track_Em, 2.0, others => <>)", ada)
-        self.assertIn("5 => (Track_Fit_Px, 30.0, others => <>)", ada)
-        self.assertIn("7 => (Track_Fr, 1.0, Min_Px, 0.0)", ada)
+        self.assertIn("Grid_Columns_Value (7)", ada)
+        self.assertIn("1 => Min_Content_Track", ada)
+        self.assertIn("2 => Max_Content_Track", ada)
+        self.assertIn("3 => Minmax_Track ((By_Length, Px (100.0)), (By_Flex, 2.0))", ada)
+        self.assertIn("4 => Length_Track (Em (2.0))", ada)
+        self.assertIn("5 => Minmax_Track ((Kind => By_Auto), (By_Length, Px (30.0)))", ada)
+        self.assertIn("6 .. 7 => Minmax_Track ((By_Length, Px (0.0)), (By_Flex, 1.0))", ada)
         ada = self._gen({"grid-template-columns":
                          "minmax(0, 59.25rem) minmax(10px, 2em) minmax(0, 3pix)"})
-        self.assertIn("1 => (Track_Fit_Rem, 59.25, Min_Px, 0.0)", ada)
-        self.assertIn("2 => (Track_Fit_Em, 2.0, Min_Px, 10.0)", ada)
-        self.assertIn("3 => (Track_Fit_Pix, 3.0, Min_Px, 0.0)", ada)
+        self.assertIn("1 => Minmax_Track ((By_Length, Px (0.0)), (By_Length, Root_Em (59.25)))", ada)
+        self.assertIn("2 => Minmax_Track ((By_Length, Px (10.0)), (By_Length, Em (2.0)))", ada)
+        self.assertIn("3 => Minmax_Track ((By_Length, Px (0.0)), (By_Length, Pix (3.0)))", ada)
         #  The minimum, as the runtime parser keeps it.
         ada = self._gen({"grid-template-columns":
                          "minmax(min-content, 1fr) minmax(max-content, 2fr)"
                          " minmax(2em, auto) minmax(1.5rem, min-content)"
                          " minmax(4pix, 10px) minmax(auto, 1fr)"
                          " minmax(300px, 100px)"})
-        self.assertIn("1 => (Track_Fr, 1.0, Min_Min_Content, 0.0)", ada)
-        self.assertIn("2 => (Track_Fr, 2.0, Min_Max_Content, 0.0)", ada)
-        self.assertIn("3 => (Track_Auto, 0.0, Min_Em, 2.0)", ada)
-        self.assertIn("4 => (Track_Min_Content, 0.0, Min_Rem, 1.5)", ada)
-        self.assertIn("5 => (Track_Fit_Px, 10.0, Min_Pix, 4.0)", ada)
-        self.assertIn("6 => (Track_Fr, 1.0, others => <>)", ada)
-        self.assertIn("7 => (Track_Fit_Px, 100.0, Min_Px, 300.0)", ada)
+        self.assertIn("1 => Minmax_Track ((Kind => By_Min_Content), (By_Flex, 1.0))", ada)
+        self.assertIn("2 => Minmax_Track ((Kind => By_Max_Content), (By_Flex, 2.0))", ada)
+        self.assertIn("3 => Minmax_Track ((By_Length, Em (2.0)), (Kind => By_Auto))", ada)
+        self.assertIn("4 => Minmax_Track ((By_Length, Root_Em (1.5)), (Kind => By_Min_Content))", ada)
+        self.assertIn("5 => Minmax_Track ((By_Length, Pix (4.0)), (By_Length, Px (10.0)))", ada)
+        self.assertIn("6 => Minmax_Track ((Kind => By_Auto), (By_Flex, 1.0))", ada)
+        self.assertIn("7 => Minmax_Track ((By_Length, Px (300.0)), (By_Length, Px (100.0)))", ada)
         for value in ("minmax(1fr, 2fr)", "minmax(0, minmax(0, 1fr))",
                       "minmax(10px)", "-2em"):
             self.assertNotIn("Grid_Columns",
@@ -1747,19 +1746,13 @@ class TestGenerateStyleRulesAda(unittest.TestCase):
     def test_grid_template_columns_mixed(self):
         ada = self._gen({"grid-template-columns": "auto auto 1fr"})
         self.assertIn("Grid_Columns (Grid_Columns_Value (3))", ada)
-        self.assertIn("Grid_Columns ((Count =>", ada)
-        self.assertIn("Count => 3", ada)
-        self.assertIn("1 => (Track_Auto, 0.0, others => <>)", ada)
-        self.assertIn("2 => (Track_Auto, 0.0, others => <>)", ada)
-        self.assertIn("3 => (Track_Fr, 1.0, others => <>)", ada)
+        self.assertIn("Grid_Columns (Track_List (", ada)
+        self.assertIn("1 .. 2 => Auto_Track, 3 => Fr_Track (1.0)", ada)
 
     def test_grid_template_columns_repeat_mixed(self):
         ada = self._gen({"grid-template-columns": "repeat(2, auto) 1fr"})
         self.assertIn("Grid_Columns (Grid_Columns_Value (3))", ada)
-        self.assertIn("Count => 3", ada)
-        self.assertIn("1 => (Track_Auto, 0.0, others => <>)", ada)
-        self.assertIn("2 => (Track_Auto, 0.0, others => <>)", ada)
-        self.assertIn("3 => (Track_Fr, 1.0, others => <>)", ada)
+        self.assertIn("1 .. 2 => Auto_Track, 3 => Fr_Track (1.0)", ada)
 
     # A negative size names no track, so the value is one the property
     # can hold none of and the whole declaration goes: neither the list
@@ -1786,15 +1779,12 @@ class TestGenerateStyleRulesAda(unittest.TestCase):
         ada = self._gen({"grid-template-columns": "none"})
         self.assertIn("Grid_Columns (Grid_Columns_Value (0))", ada)
         self.assertIn("Grid_Columns (Default_Grid_Track_List)", ada)
-        self.assertNotIn("Count =>", ada)
 
     def test_grid_template_rows(self):
         ada = self._gen({"grid-template-rows": "1fr 1fr"})
         self.assertIn("Grid_Rows (Grid_Rows_Value (2))", ada)
 
     def test_grid_template_rows_none(self):
-        #  Rows carry a count and no list, so none is that one value at
-        #  zero.
         ada = self._gen({"grid-template-rows": "none"})
         self.assertIn("Grid_Rows (Grid_Rows_Value (0))", ada)
 
@@ -2448,16 +2438,16 @@ class TestGenerateLengthAndColor(unittest.TestCase):
         declaration dropped.
         """
         self.assertEqual(
-            parse_grid_tracks("40pix 1fr")[1], [("pix", 40.0), ("fr", 1.0)])
+            parse_tracks("40pix 1fr").tracks,
+            ["Length_Track (Pix (40.0))", "Fr_Track (1.0)"])
         self.assertEqual(
-            parse_grid_tracks("repeat(2, 8pix)")[1],
-            [("pix", 8.0), ("pix", 8.0)])
+            parse_tracks("repeat(2, 8pix)").tracks, ["Length_Track (Pix (8.0))"] * 2)
 
         rules = parse_css(".g { grid-template-columns: 40pix 1fr; }")
         ada = generate_ada_package(group_rules_by_widget(rules),
                                    "Pix_Grid_Styles")
-        self.assertIn("Track_Pix, 40.0", ada)
-        self.assertIn("Track_Fr, 1.0", ada)
+        self.assertIn("Length_Track (Pix (40.0))", ada)
+        self.assertIn("Fr_Track (1.0)", ada)
         self.assertIn("Grid_Columns_Value (2)", ada)
 
     def test_pix_unit(self):
@@ -3594,6 +3584,20 @@ class TestRuntimeParserVocabulary(unittest.TestCase):
                                  [] if valid else ["invalid-property-value"],
                                  f"{name}: {value}")
 
+    def test_grid_declarations_as_css_parser_test_has_them(self):
+        with open(os.path.join(self._root(), "tests", "src", "css_parser_test.adb"),
+                  encoding="utf-8") as f:
+            source = f.read()
+        for table, valid in (("Grid_Refused", False), ("Grid_Read", True)):
+            text = re.search(table + r" : constant Decl_List :=\n(.*?)\];", source, re.S)
+            cases = re.findall(r"String'\(\"(.*?)\"\), new String'\(\"(.*?)\"\)\)",
+                               text.group(1))
+            self.assertGreater(len(cases), 25)
+            for name, value in cases:
+                value = value.replace('""', '"')
+                self.assertEqual(validate_property_value(name, value), valid,
+                                 f"{name}: {value}")
+
     def test_a_refused_value_leaves_the_earlier_one(self):
         rules = parse_css(".u { width: 100px; width: -5px; padding: 3px;"
                           " padding-left: -1px; height: -5px;"
@@ -4169,7 +4173,7 @@ class TestCSSWideKeywords(unittest.TestCase):
         edge fails here whichever pipeline moved it.
         """
         targets = self.ada_wide_targets()
-        self.assertEqual(len(targets), 155)
+        self.assertEqual(len(targets), 159)
         for name, keys in sorted(targets.items()):
             if name in HTML_ONLY_PROPERTIES:
                 #  The HTML view's alone; the generator refuses it.
@@ -4554,7 +4558,9 @@ class TestBoxAlignment(unittest.TestCase):
         self.assertIn("Align_Content (Space_Between)", ada)
         self.assertIn("Justify_Content (Center)", ada)
         self.assertFalse(validate_property_value("place-items", "center legacy"))
-        self.assertFalse(validate_property_value("place-content", "stretch"))
+        self.assertFalse(validate_property_value("place-content", "baseline"))
+        ada = self._gen({"place-content": "stretch"})
+        self.assertIn("Justify_Content (Stretch)", ada)
 
     def test_multiword_halves(self):
         ada = self._gen({"place-items": "safe center"})

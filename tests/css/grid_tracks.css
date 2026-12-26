@@ -60,3 +60,46 @@ box {
 .named-row {
   grid-row: 3;
 }
+
+/*  Every size, the auto tracks and the two shorthands. */
+.sizes {
+  grid-template-columns: 50% calc(10% + 2em) fit-content(20vw) minmax(min-content, 0fr);
+  grid-template-rows: 50px 1fr repeat(2, 10%);
+  grid-auto-rows: minmax(10px, auto) 2fr;
+  grid-auto-columns: 5dp;
+  grid-auto-flow: dense;
+}
+
+.auto-repeat {
+  grid-template-columns: [a] 10px repeat(auto-fill, [b] minmax(100px, 1fr) [c]) [d] 5%;
+}
+
+.areas {
+  grid-auto-flow: column;
+  grid-template: [top] "a b" 40px "c c" [end] / auto 1fr;
+}
+
+.flow {
+  grid: auto-flow dense 20px / 100px;
+}
+
+.flow-columns {
+  grid: 1fr 2fr / auto-flow calc(1px + 1%);
+}
+
+.flow-columns-dense {
+  grid: 1fr 2fr / auto-flow dense min-content;
+}
+
+/*  A calc() below zero is zero, and one auto track is the initial value
+    of grid-auto-rows however it is written. */
+.edges {
+  grid-template-columns: calc(10px - 40px) minmax(min(1px, 2%), max(3px, 4em));
+  grid-template-rows: [a] fit-content(3em) [b];
+  grid-auto-rows: minmax(auto, auto);
+  grid-auto-columns: auto;
+}
+
+.area-names {
+  grid-template: [x] "a b" 40px [y] [z] "c c" [w] / [e] auto 1fr [f];
+}

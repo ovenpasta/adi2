@@ -396,7 +396,6 @@ procedure Layout_Flex_Grid_Test is
       Kids (3) := (Active => False, others => <>);
       Ctx.Column_Tracks :=
         (Count => 3,
-         Names  => No_Line_Names,
          Tracks => [1 => (Kind => Track_Px, Value => 40.0, others => <>),
                     2 => (Kind => Track_Px, Value => 50.0, others => <>),
                     3 => (Kind => Track_Px, Value => 60.0, others => <>),
@@ -528,9 +527,8 @@ procedure Layout_Flex_Grid_Test is
       --  400px container, 4 columns: auto auto auto 1fr, no gaps.
       --  Cols 1-3 are sized to child preferred widths (60, 80, 40).
       --  Col 4 (1fr) gets the remaining 220px.
-      Tracks_4 : constant Grid_Track_List :=
+      Tracks_4 : constant Solver_Track_List :=
         (Count  => 4,
-         Names  => No_Line_Names,
          Tracks => [1 => (Track_Auto, 0.0, others => <>),
                     2 => (Track_Auto, 0.0, others => <>),
                     3 => (Track_Auto, 0.0, others => <>),
@@ -577,9 +575,8 @@ procedure Layout_Flex_Grid_Test is
       --  Container 300, cols: auto(60) auto(80) fr(2) fr(1) -- only 4 cols, so:
       --  Actually reuse ctx with a 2fr+1fr pair across two columns.
       declare
-         Tracks_2fr : constant Grid_Track_List :=
+         Tracks_2fr : constant Solver_Track_List :=
            (Count  => 2,
-            Names  => No_Line_Names,
             Tracks => [1 => (Track_Fr, 2.0, others => <>),
                        2 => (Track_Fr, 1.0, others => <>),
                        others => <>]);
@@ -628,9 +625,8 @@ procedure Layout_Flex_Grid_Test is
 
    --  3 columns: auto(60) auto(40) 1fr(child=120), gap=8; container = 236, so the fr column should get 236-16-60-40 = 120.
    procedure Test_Grid_Fr_Content_Sized is
-      Tracks : constant Grid_Track_List :=
+      Tracks : constant Solver_Track_List :=
         (Count  => 3,
-         Names  => No_Line_Names,
          Tracks => [1 => (Track_Auto, 0.0, others => <>),
                     2 => (Track_Auto, 0.0, others => <>),
                     3 => (Track_Fr,   1.0, others => <>),
@@ -703,19 +699,19 @@ procedure Layout_Flex_Grid_Test is
    --  Placement by line: names, numbers and spans resolved against a
    --  template's line names and its areas' (CSS Grid 8.3, 8.3.1).
    procedure Test_Grid_Line_Names is
-      Fr : constant Grid_Track_Spec := (Track_Fr, 1.0, others => <>);
       --  [full-start] 1fr [content-start x] 1fr [content-end] 1fr
       --  [full-end x], over rows [top] auto [mid] auto [bottom].
       Container : constant Resolved_Style :=
         (Display            => Grid,
          Grid_Columns       => 3,
          Column_Tracks =>
-           Tracks_Id ((Count  => 3,
-            Names  => Line_Names
-              ("1 full-start/2 content-start x/3 content-end/4 full-end x"),
-            Tracks => [others => Fr])),
+           Tracks_Id
+             (Track_List
+                ([1 .. 3 => Fr_Track (1.0)],
+                 Line_Names ("1 full-start/2 content-start x/3 content-end/4 full-end x"))),
          Grid_Rows          => 2,
-         Grid_Row_Names     => Line_Names ("1 top/2 mid/3 bottom"),
+         Row_Tracks         =>
+           Tracks_Id (Track_List ([1 .. 2 => Auto_Track], Line_Names ("1 top/2 mid/3 bottom"))),
          others             => <>);
       Ctx : constant Grid_Layout_Context :=
         Make_Grid_Context (Container, (0.0, 0.0, 300.0, 0.0));
@@ -919,10 +915,7 @@ procedure Layout_Flex_Grid_Test is
            (Display             => Grid,
             Grid_Columns        => 2,
             Column_Tracks  =>
-              Tracks_Id ((Count  => 2,
-               Names  => No_Line_Names,
-               Tracks => [1 => (Track_Px, 100.0, others => <>),
-                          2 => (Track_Fr, 1.0, others => <>), others => <>])),
+              Tracks_Id (Track_List ([1 => Length_Track (Px (100.0)), 2 => Fr_Track (1.0)])),
             Grid_Template_Areas => Grid_Areas ("head head/nav main/foot foot"),
             others              => <>);
          Ctx : constant Grid_Layout_Context :=
@@ -968,6 +961,22 @@ procedure Layout_Flex_Grid_Test is
          Assert_True (Ctx.Columns = 3, "the areas' columns stand over a smaller template");
       end;
 
+      --  A list counts its own tracks, whatever stands beside it.
+      declare
+         Alone : constant Solver_Template := Template_Of
+           ((Column_Tracks => Tracks_Id (Track_List ([Length_Track (Px (100.0)), Fr_Track (1.0)])),
+             Row_Tracks    => Tracks_Id (Track_List ([1 .. 3 => Length_Track (Pct (10.0))])),
+             others        => <>));
+         Zero  : constant Solver_Template := Template_Of
+           ((Column_Tracks => Tracks_Id (Track_List ([Fr_Track (1.0), Fr_Track (0.0)])),
+             others        => <>));
+      begin
+         Assert_True (Alone.Columns = 2 and then Alone.Column_Tracks.Count = 2,
+                      "a list of columns without a count");
+         Assert_True (Alone.Rows = 3, "rows are counted whatever their sizes");
+         Assert_True (Zero.Columns = 0, "0fr is no column of this solver");
+      end;
+
       --  A box lays its children out by the areas they name.
       declare
          Box : constant Widget_Handle := +Adi.Widget.Box.Create_Handle;
@@ -979,11 +988,8 @@ procedure Layout_Flex_Grid_Test is
          Set_Part_Styles
            (Box, [Main_Part => (Style => Style_Of.Display (Grid)
                                   .Grid_Columns (Grid_Columns_Value (2))
-                                  .Grid_Columns ((Count  => 2,
-                                                  Names  => No_Line_Names,
-                                                  Tracks => [1 => (Track_Px, 80.0, others => <>),
-                                                             2 => (Track_Fr, 1.0, others => <>),
-                                                             others => <>]))
+                                  .Grid_Columns
+                                     (Track_List ([Length_Track (Px (80.0)), Fr_Track (1.0)]))
                                   .Grid_Template_Areas ("'side body'")
                                   .Build,
                                 Enabled => True),
@@ -1021,7 +1027,6 @@ procedure Layout_Flex_Grid_Test is
       begin
          Ctx.Column_Tracks :=
            (Count => 3,
-            Names  => No_Line_Names,
             Tracks => [1 => (Track_Min_Content, 0.0, others => <>),
                        2 => (Track_Em, 2.0, others => <>),
                        3 => (Track_Rem, 3.0, others => <>), others => <>]);
@@ -1049,7 +1054,6 @@ procedure Layout_Flex_Grid_Test is
          begin
             Ctx.Column_Tracks :=
               (Count => 3,
-               Names  => No_Line_Names,
                Tracks => [1 => (Track_Fit_Px, 600.0, others => <>),
                           2 => (Track_Min_Content, 0.0, others => <>),
                           3 => (Track_Fr, 1.0, others => <>), others => <>]);
@@ -1077,7 +1081,7 @@ procedure Layout_Flex_Grid_Test is
          Cols : Adi.Layout_Util.Pixel_Array (1 .. 2);
       begin
          Ctx.Column_Tracks :=
-           (Count => 2, Names => No_Line_Names, Tracks => [1 => (Track_Min_Content, 0.0, others => <>),
+           (Count => 2, Tracks => [1 => (Track_Min_Content, 0.0, others => <>),
                                    2 => (Track_Fr, 1.0, others => <>),
                                    others => <>]);
          Compute_Grid_Layout (Ctx, Kids, Cols);
@@ -1098,7 +1102,6 @@ procedure Layout_Flex_Grid_Test is
       begin
          Ctx.Column_Tracks :=
            (Count  => 2,
-            Names  => No_Line_Names,
             Tracks => [1 => (Track_Min_Content, 0.0, others => <>),
                        2 => (Track_Fr, 1.0, others => <>), others => <>]);
          Compute_Grid_Layout (Ctx, Kids, Cols);
@@ -1111,7 +1114,7 @@ procedure Layout_Flex_Grid_Test is
       --  auto (CSS Grid 6.6).
       declare
          procedure Check
-           (Low  : Grid_Track_Spec;
+           (Low  : Solver_Track;
             Want : Pixel_Type;
             What : String;
             Holds : Boolean := False)
@@ -1126,7 +1129,7 @@ procedure Layout_Flex_Grid_Test is
                      Pref_Width => 10.0, others => <>)];
             Cols : Adi.Layout_Util.Pixel_Array (1 .. 2);
          begin
-            Ctx.Column_Tracks := (Count => 2, Names => No_Line_Names, Tracks => [1 | 2 => Low, others => <>]);
+            Ctx.Column_Tracks := (Count => 2, Tracks => [1 | 2 => Low, others => <>]);
             Compute_Grid_Layout (Ctx, Kids, Cols);
             Assert_Close (Cols (1), Want, What);
          end Check;
@@ -1165,7 +1168,6 @@ procedure Layout_Flex_Grid_Test is
       begin
          Ctx.Column_Tracks :=
            (Count  => 2,
-            Names  => No_Line_Names,
             Tracks => [1 => (Track_Fr, 1.0, Min_Px, 100.0),
                        2 => (Track_Fr, 1.0, Min_Px, 0.0), others => <>]);
          Compute_Grid_Layout (Ctx, Kids, Cols);
@@ -1187,7 +1189,6 @@ procedure Layout_Flex_Grid_Test is
       begin
          Ctx.Column_Tracks :=
            (Count  => 2,
-            Names  => No_Line_Names,
             Tracks => [1 => (Track_Auto, 0.0, Min_Px, 120.0),
                        2 => (Track_Auto, 0.0, Min_Px, 10.0), others => <>]);
          Compute_Grid_Layout (Ctx, Kids, Cols);
@@ -1202,9 +1203,7 @@ procedure Layout_Flex_Grid_Test is
            Make_Grid_Context
              ((Grid_Columns => 2,
                Column_Tracks =>
-                 Tracks_Id ((Count => 2, Names => No_Line_Names, Tracks => [1 => (Track_Px, 200.0, others => <>),
-                                         2 => (Track_Fr, 1.0, others => <>),
-                                         others => <>])),
+                 Tracks_Id (Track_List ([1 => Length_Track (Px (200.0)), 2 => Fr_Track (1.0)])),
                Grid_Template_Areas => Grid_Areas ("a b c"),
                others => <>),
               (0.0, 0.0, 600.0, 0.0));
@@ -1447,9 +1446,8 @@ procedure Layout_Flex_Grid_Test is
    procedure Test_Grid_Fr_Ample_Space is
       --  2 columns: auto(80) 1fr, container=400, no gap.
       --  Fr column should get 400-80 = 320.
-      Tracks : constant Grid_Track_List :=
+      Tracks : constant Solver_Track_List :=
         (Count  => 2,
-         Names  => No_Line_Names,
          Tracks => [1 => (Track_Auto, 0.0, others => <>),
                     2 => (Track_Fr,   1.0, others => <>),
                     others => <>]);
@@ -1942,7 +1940,6 @@ procedure Layout_Flex_Grid_Test is
    begin
       Ctx.Column_Tracks :=
         (Count  => 3,
-         Names  => No_Line_Names,
          Tracks => [1 => (Kind => Track_Auto, Value => 0.0, others => <>),
                     2 => (Kind => Track_Px, Value => 60.0, others => <>),
                     3 => (Kind => Track_Fr, Value => 1.0, others => <>),
@@ -1955,7 +1952,7 @@ procedure Layout_Flex_Grid_Test is
                     "the spanning item covers the columns reported");
 
       Kids := [others => (Active => False, others => <>)];
-      Compute_Grid_Layout ((Ctx with delta Column_Tracks => Default_Grid_Track_List),
+      Compute_Grid_Layout ((Ctx with delta Column_Tracks => (others => <>)),
                            Kids (1 .. 0), Cols);
       Assert_True (Cols = [0.0, 0.0, 0.0], "an empty grid reports zero columns");
    end Test_Grid_Reports_Column_Widths;

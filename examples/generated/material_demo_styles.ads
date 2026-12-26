@@ -365,7 +365,7 @@ package Material_Demo_Styles is
      Style_Of
         .Display (Grid)
         .Grid_Columns (Grid_Columns_Value (3))
-        .Grid_Columns ((Count => 3, Names => No_Line_Names, Tracks => [1 => (Track_Fr, 1.0, others => <>), 2 => (Track_Fr, 1.0, others => <>), 3 => (Track_Fr, 1.0, others => <>), others => <>]))
+        .Grid_Columns (Track_List ([1 .. 3 => Fr_Track (1.0)]))
         .Gap (Gap (Dip (12.0), Dip (16.0)))
         .Align_Items (Center)
         .Padding (CSS_Box (Dip (4.0), Dip (0.0), Dip (4.0), Dip (0.0)))

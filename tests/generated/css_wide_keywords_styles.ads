@@ -36,7 +36,7 @@ package CSS_Wide_Keywords_Styles is
         .Opacity (0.25)
         .Gap (Gap (Px (11.0)))
         .Grid_Columns (Grid_Columns_Value (3))
-        .Grid_Columns ((Count => 3, Names => No_Line_Names, Tracks => [1 => (Track_Fr, 1.0, others => <>), 2 => (Track_Fr, 2.0, others => <>), 3 => (Track_Fr, 3.0, others => <>), others => <>]))
+        .Grid_Columns (Track_List ([1 => Fr_Track (1.0), 2 => Fr_Track (2.0), 3 => Fr_Track (3.0)]))
         .Outline_Width (Px (2.0))
         .Outline_Style (Outline_Solid)
         .Outline_Color (RGB (9, 9, 9))

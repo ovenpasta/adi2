@@ -173,14 +173,7 @@ begin
          (Display            => Set (Grid),
           Grid_Columns       => Set (Grid_Columns_Value (4)),
           Grid_Column_Tracks =>
-             Set ((Count  => 4,
-                   Names  => No_Line_Names,
-                   Tracks =>
-                      [1      => (Track_Auto, 0.0, others => <>),
-                       2      => (Track_Auto, 0.0, others => <>),
-                       3      => (Track_Auto, 0.0, others => <>),
-                       4      => (Track_Fr, 1.0, others => <>),
-                       others => <>])),
+             Set (Track_List ([1 .. 3 => Auto_Track, 4 => Fr_Track (1.0)])),
           others             => <>);
       Grid_WS    : constant Widget_Style := From (Grid_Style).Build;
       Grid_Parts : constant Part_Style_Array :=
@@ -242,12 +235,7 @@ begin
          (Display            => Set (Grid),
           Grid_Columns       => Set (Grid_Columns_Value (2)),
           Grid_Column_Tracks =>
-             Set ((Count  => 2,
-                   Names  => No_Line_Names,
-                   Tracks =>
-                      [1      => (Track_Auto, 0.0, others => <>),
-                       2      => (Track_Fr, 1.0, others => <>),
-                       others => <>])),
+             Set (Track_List ([1 => Auto_Track, 2 => Fr_Track (1.0)])),
           others             => <>);
       Grid_WS    : constant Widget_Style := From (Grid_Style).Build;
       Grid_Parts : constant Part_Style_Array :=
@@ -310,12 +298,7 @@ begin
          (Display            => Set (Grid),
           Grid_Columns       => Set (Grid_Columns_Value (2)),
           Grid_Column_Tracks =>
-             Set ((Count  => 2,
-                   Names  => No_Line_Names,
-                   Tracks =>
-                      [1      => (Track_Auto, 0.0, others => <>),
-                       2      => (Track_Fr, 1.0, others => <>),
-                       others => <>])),
+             Set (Track_List ([1 => Auto_Track, 2 => Fr_Track (1.0)])),
           others             => <>);
       Grid_WS    : constant Widget_Style := From (Grid_Style).Build;
       Grid_Parts : constant Part_Style_Array :=
@@ -387,12 +370,7 @@ begin
          (Display            => Set (Grid),
           Grid_Columns       => Set (Grid_Columns_Value (2)),
           Grid_Column_Tracks =>
-             Set ((Count  => 2,
-                   Names  => No_Line_Names,
-                   Tracks =>
-                      [1      => (Track_Auto, 0.0, others => <>),
-                       2      => (Track_Fr, 1.0, others => <>),
-                       others => <>])),
+             Set (Track_List ([1 => Auto_Track, 2 => Fr_Track (1.0)])),
           others             => <>);
       Grid_WS    : constant Widget_Style := From (Grid_Style).Build;
       Grid_Parts : constant Part_Style_Array :=
@@ -592,12 +570,7 @@ begin
          (Display            => Set (Grid),
           Grid_Columns       => Set (Grid_Columns_Value (2)),
           Grid_Column_Tracks =>
-             Set ((Count  => 2,
-                   Names  => No_Line_Names,
-                   Tracks =>
-                      [1      => (Track_Auto, 0.0, others => <>),
-                       2      => (Track_Fr, 1.0, others => <>),
-                       others => <>])),
+             Set (Track_List ([1 => Auto_Track, 2 => Fr_Track (1.0)])),
           others             => <>);
       Grid_WS    : constant Widget_Style := From (Grid_Style).Build;
       Grid_Parts : constant Part_Style_Array :=
@@ -671,12 +644,7 @@ begin
          (Display            => Set (Grid),
           Grid_Columns       => Set (Grid_Columns_Value (2)),
           Grid_Column_Tracks =>
-             Set ((Count  => 2,
-                   Names  => No_Line_Names,
-                   Tracks =>
-                      [1      => (Track_Auto, 0.0, others => <>),
-                       2      => (Track_Fr, 1.0, others => <>),
-                       others => <>])),
+             Set (Track_List ([1 => Auto_Track, 2 => Fr_Track (1.0)])),
           others             => <>);
       Grid_WS    : constant Widget_Style := From (Grid_Style).Build;
       Grid_Parts : constant Part_Style_Array :=
@@ -1232,12 +1200,7 @@ begin
          (Display            => Set (Grid),
           Grid_Columns       => Set (Grid_Columns_Value (2)),
           Grid_Column_Tracks =>
-             Set ((Count  => 2,
-                   Names  => No_Line_Names,
-                   Tracks =>
-                      [1      => (Track_Fr, 1.0, others => <>),
-                       2      => (Track_Fr, 1.0, others => <>),
-                       others => <>])),
+             Set (Track_List ([1 .. 2 => Fr_Track (1.0)])),
           Gap                => Set (Gap (Px (30.0))),
           others             => <>);
       Grid_Parts : constant Part_Style_Array :=
@@ -1349,9 +1312,7 @@ begin
          (Display            => Set (Grid),
           Grid_Columns       => Set (Grid_Columns_Value (1)),
           Grid_Column_Tracks =>
-             Set ((Count  => 1,
-                   Names  => No_Line_Names,
-                   Tracks => [1 => (Track_Fr, 1.0, others => <>), others => <>])),
+             Set (Track_List ([1 => Fr_Track (1.0)])),
           Gap                => Set (Gap (Px (Row_Gap_Px))),
           others             => <>);
 
@@ -1441,9 +1402,7 @@ begin
          (Display            => Set (Grid),
           Grid_Columns       => Set (Grid_Columns_Value (1)),
           Grid_Column_Tracks =>
-             Set ((Count  => 1,
-                   Names  => No_Line_Names,
-                   Tracks => [1 => (Track_Fr, 1.0, others => <>), others => <>])),
+             Set (Track_List ([1 => Fr_Track (1.0)])),
           others             => <>);
       Wrap_Style : constant Style_Rules :=
          (Text_Wrap_Mode => Set (TWM_Wrap), others => <>);
@@ -2785,13 +2744,7 @@ begin
          (Display            => Set (Grid),
           Grid_Columns       => Set (Grid_Columns_Value (3)),
           Grid_Column_Tracks =>
-             Set ((Count  => 3,
-                   Names  => No_Line_Names,
-                   Tracks =>
-                      [1      => (Track_Fr, 1.0, others => <>),
-                       2      => (Track_Fr, 1.0, others => <>),
-                       3      => (Track_Fr, 1.0, others => <>),
-                       others => <>])),
+             Set (Track_List ([1 .. 3 => Fr_Track (1.0)])),
           others             => <>);
 
       function Floor_Of (W : Float) return Part_Style_Array is
@@ -2845,9 +2798,7 @@ begin
          (Display            => Set (Grid),
           Grid_Columns       => Set (Grid_Columns_Value (1)),
           Grid_Column_Tracks =>
-             Set ((Count  => 1,
-                   Names  => No_Line_Names,
-                   Tracks => [1 => (Track_Fr, 0.5, others => <>), others => <>])),
+             Set (Track_List ([1 => Fr_Track (0.5)])),
           others             => <>);
    begin
       Set_Part_Styles
@@ -2873,13 +2824,11 @@ begin
       Grid_Box : constant Widget_Handle := +Adi.Widget.Box.Create_Handle;
       Wide     : constant Widget_Handle := +Adi.Widget.Box.Create_Handle;
 
-      function Grid_Of (Low : Grid_Track_Min_Kind; Amount : Float) return Style_Rules is
+      function Grid_Of (Low : Track_Min) return Style_Rules is
         (Display            => Set (Grid),
          Grid_Columns       => Set (Grid_Columns_Value (1)),
          Grid_Column_Tracks =>
-            Set ((Count  => 1,
-                  Names  => No_Line_Names,
-                  Tracks => [1 => (Track_Fr, 1.0, Low, Amount), others => <>])),
+            Set (Track_List ([1 => Minmax_Track (Low, (By_Flex, 1.0))])),
          others             => <>);
       Wide_Style : constant Style_Rules :=
          (Min_Width => Set (Size (Px (150.0))), others => <>);
@@ -2890,14 +2839,14 @@ begin
       Add_Child (Grid_Box, Wide);
 
       Set_Part_Styles
-         (Grid_Box, [Main_Part => (Style => From (Grid_Of (Min_Auto, 0.0)).Build,
+         (Grid_Box, [Main_Part => (Style => From (Grid_Of ((Kind => By_Auto))).Build,
                                    Enabled => True), others => <>]);
       Test_Support.Assert
          (abs (Get_Content_Min_Size (Grid_Box).Width - 150.0) < 0.001,
           "1fr: the grid's minimum holds its item's");
 
       Set_Part_Styles
-         (Grid_Box, [Main_Part => (Style => From (Grid_Of (Min_Px, 40.0)).Build,
+         (Grid_Box, [Main_Part => (Style => From (Grid_Of ((By_Length, Px (40.0)))).Build,
                                    Enabled => True), others => <>]);
       Test_Support.Assert
          (abs (Get_Content_Min_Size (Grid_Box).Width - 40.0) < 0.001,
@@ -3218,13 +3167,7 @@ begin
          (Display            => Set (Adi.CSS_Styles.Grid),
           Grid_Columns       => Set (Grid_Columns_Value (3)),
           Grid_Column_Tracks =>
-             Set ((Count  => 3,
-                   Names  => No_Line_Names,
-                   Tracks =>
-                      [1      => (Track_Fr, 1.0, others => <>),
-                       2      => (Track_Fr, 1.0, others => <>),
-                       3      => (Track_Fr, 1.0, others => <>),
-                       others => <>])),
+             Set (Track_List ([1 .. 3 => Fr_Track (1.0)])),
           others             => <>);
 
       function Floor_Of (W : Float) return Part_Style_Array is
@@ -3428,7 +3371,7 @@ begin
 
    Ada.Text_IO.New_Line;
 
-   --  A Track_Px track carries an unresolved CSS number, not a pixel count,
+   --  A px track carries an unresolved CSS number, not a pixel count,
    --  so it takes the px -> dip mapping like every other length. At a 2.0
    --  scale a 120px track is 240 device pixels on all three paths that read
    --  the track list: the child's laid-out width, the grid's preferred
@@ -3454,9 +3397,7 @@ begin
             (Display            => Set (Adi.CSS_Styles.Grid),
              Grid_Columns       => Set (Grid_Columns_Value (1)),
              Grid_Column_Tracks =>
-                Set ((Count  => 1,
-                      Names  => No_Line_Names,
-                      Tracks => [1 => (Track_Px, 120.0, others => <>), others => <>])),
+                Set (Track_List ([1 => Length_Track (Px (120.0))])),
              others             => <>);
       begin
          Child := +Adi.Widget.Box.Create_Handle;
@@ -3527,15 +3468,13 @@ begin
       Saved_UI   : constant Pixel_Type := Adi.Layout_Util.Get_Active_UI_Scale;
       Saved_Text : constant Pixel_Type := Adi.Layout_Util.Get_Active_Text_Scale;
 
-      function Track_Grid (Spec : Grid_Track_Spec) return Widget_Handle is
+      function Track_Grid (Spec : Grid_Track) return Widget_Handle is
          G : constant Widget_Handle := +Adi.Widget.Box.Create_Handle;
          R : constant Style_Rules :=
             (Display            => Set (Adi.CSS_Styles.Grid),
              Grid_Columns       => Set (Grid_Columns_Value (1)),
              Grid_Column_Tracks =>
-                Set ((Count  => 1,
-                      Names  => No_Line_Names,
-                      Tracks => [1 => Spec, others => <>])),
+                Set (Track_List ([1 => Spec])),
              others             => <>);
       begin
          Set_Part_Styles
@@ -3589,8 +3528,8 @@ begin
       --  A track in each unit, measured and laid out.
       Adi.Layout_Util.Set_Px_Maps_To_Dip (True);
       declare
-         Scaled : constant Widget_Handle := Track_Grid ((Track_Px, 40.0, others => <>));
-         Exact  : constant Widget_Handle := Track_Grid ((Track_Pix, 40.0, others => <>));
+         Scaled : constant Widget_Handle := Track_Grid (Length_Track (Px (40.0)));
+         Exact  : constant Widget_Handle := Track_Grid (Length_Track (Pix (40.0)));
       begin
          Ada.Text_IO.Put_Line
             ("  40px track=" & Pixel_Type'Image (Get_Geometry (Get_Child_Handle (Scaled, 1)).Width)

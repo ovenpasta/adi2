@@ -257,13 +257,24 @@ package Adi.Layout_Util is
    -- Flex Layout Types
    -------------------------------------------------
 
+   --  What flex lays out of each alignment property. Make_Flex_Context
+   --  reads normal and stretch as the start in justify-content, and
+   --  normal as stretch in align-items and align-content.
+   subtype Flex_Justify is Justify_Content_Value range Flex_Start .. Space_Evenly;
+   subtype Flex_Align is Align_Items_Value range Flex_Start .. Stretch;
+   subtype Flex_Lines is Align_Content_Value range Flex_Start .. Stretch;
+   subtype Flex_Self is Align_Self_Value range Auto .. Stretch;
+
+   function To_Flex_Self (A : Align_Self_Value) return Flex_Self is
+     (if A = Normal then Stretch else A);
+
    type Flex_Layout_Context is record
       Container       : Rectangle;
       Direction       : Flex_Direction_Value;
       Wrap            : Flex_Wrap_Value;
-      Justify_Content : Justify_Content_Value;
-      Align_Items     : Align_Items_Value;
-      Align_Content   : Align_Content_Value;
+      Justify_Content : Flex_Justify;
+      Align_Items     : Flex_Align;
+      Align_Content   : Flex_Lines;
       --  Named by axis, not by CSS longhand: on a row the main gap is
       --  column-gap and the cross gap is row-gap, and on a column they
       --  swap. Get_Main_Gap and Get_Cross_Gap do that mapping.
@@ -288,7 +299,7 @@ package Adi.Layout_Util is
       --  else can tell them apart.
       Basis_Is_Definite : Boolean := False;
 
-      Align_Self   : Align_Self_Value := Auto;
+      Align_Self   : Flex_Self := Auto;
 
       --  Size constraints
       Min_Main     : Pixel_Type := 0.0;
@@ -474,6 +485,49 @@ package Adi.Layout_Util is
    --  this.
    Max_Grid_Span : constant := 65_536;
 
+   --  The columns and rows as this solver takes them, until the CSS
+   --  track sizer (CSS Grid 12) replaces it. Track_Auto is auto and
+   --  max-content; the Track_Fit kinds are minmax(..., length), a track
+   --  that grows from its minimum into free space up to the length.
+   type Solver_Track_Kind is
+     (Track_Auto, Track_Fr, Track_Px, Track_Pix, Track_Min_Content, Track_Em, Track_Rem,
+      Track_Fit_Px, Track_Fit_Pix, Track_Fit_Em, Track_Fit_Rem);
+   subtype Fit_Track_Kind is Solver_Track_Kind range Track_Fit_Px .. Track_Fit_Rem;
+
+   type Solver_Min_Kind is
+     (Min_Auto, Min_Px, Min_Pix, Min_Em, Min_Rem, Min_Min_Content, Min_Max_Content);
+   subtype Length_Track_Min is Solver_Min_Kind range Min_Px .. Min_Rem;
+
+   --  Value is fr units or the length as written, Min_Value the
+   --  minimum's: neither is a pixel count (Definite_Track_Px).
+   type Solver_Track is record
+      Kind      : Solver_Track_Kind := Track_Fr;
+      Value     : Float             := 1.0;
+      Min_Kind  : Solver_Min_Kind   := Min_Auto;
+      Min_Value : Float             := 0.0;
+   end record;
+
+   type Solver_Track_Array is array (Grid_Track_Index) of Solver_Track;
+
+   --  Count 0: the columns share the width evenly.
+   type Solver_Track_List is record
+      Count  : Natural            := 0;
+      Tracks : Solver_Track_Array := [others => <>];
+   end record;
+
+   type Solver_Template is record
+      Columns, Rows : Natural := 0;
+      Column_Tracks : Solver_Track_List;
+      Column_Names  : Grid_Line_Names_Value := No_Line_Names;
+      Row_Names     : Grid_Line_Names_Value := No_Line_Names;
+   end record;
+
+   --  Style's two templates for this solver. Columns naming a track it
+   --  cannot size -- a percentage, a calc(), a viewport or dp length,
+   --  0fr, fit-content() or an auto-repeat -- read as none. Rows are
+   --  counted, whatever their sizes.
+   function Template_Of (Style : Resolved_Style) return Solver_Template;
+
    type Grid_Layout_Context is record
       Container           : Rectangle;
       Columns             : Natural := 1;
@@ -489,7 +543,7 @@ package Adi.Layout_Util is
       --  growing up to a length, holds its items' Min_Width whatever its
       --  minimum, as the free space is indefinite (CSS Grid 12.7.1).
       Flex_Holds_Items      : Boolean := False;
-      Column_Tracks       : Grid_Track_List := Default_Grid_Track_List;
+      Column_Tracks       : Solver_Track_List;
       --  The container's grid-template-areas, which items name.
       Areas               : Adi.Grid_Areas.Area_Map := Adi.Grid_Areas.No_Areas;
       --  The names its column and row track lists give their lines.
@@ -538,7 +592,10 @@ package Adi.Layout_Util is
    function Grid_To_Rectangles(
       Children : Grid_Child_Info_Array) return Rectangle_Array;
 
-   --  The container's grid settings over Container, its content box.
+   --  The container's grid settings over Container, its content box. Its
+   --  explicit grid is its template's columns and rows, or its areas',
+   --  whichever are more, at least one column; columns its areas add past
+   --  its track list are auto.
    function Make_Grid_Context
      (Style     : Resolved_Style;
       Container : Rectangle) return Grid_Layout_Context;
@@ -559,18 +616,6 @@ package Adi.Layout_Util is
    --  A container's grid-template-areas.
    function Areas_Of (Style : Resolved_Style) return Adi.Grid_Areas.Area_Map;
 
-   --  The explicit grid of a container: its template's columns and rows,
-   --  or its areas', whichever are more; at least one column.
-   function Grid_Column_Count
-     (Style : Resolved_Style; Areas : Adi.Grid_Areas.Area_Map) return Positive;
-   function Grid_Row_Count
-     (Style : Resolved_Style; Areas : Adi.Grid_Areas.Area_Map) return Natural;
-
-   --  The container's column tracks, as many as its explicit grid has:
-   --  columns its areas add past the track list are auto.
-   function Grid_Tracks
-     (Style : Resolved_Style; Areas : Adi.Grid_Areas.Area_Map) return Grid_Track_List;
-
    --  An item's first column and row, 0 for auto, and the columns and
    --  rows it spans, in Context's grid (CSS Grid 8.3, 8.3.1). Each of
    --  its four lines is the one its style names (Grid_Lines), or where
@@ -588,14 +633,14 @@ package Adi.Layout_Util is
       Column_Span, Row_Span  : out Natural);
 
    --  A definite track's width, in pixels, and whether it is one.
-   function Is_Definite_Track (Spec : Grid_Track_Spec) return Boolean;
-   function Definite_Track_Px (Spec : Grid_Track_Spec) return Pixel_Type;
+   function Is_Definite_Track (Spec : Solver_Track) return Boolean;
+   function Definite_Track_Px (Spec : Solver_Track) return Pixel_Type;
 
    --  The most a Track_Fit track grows to, in pixels.
-   function Fit_Track_Limit_Px (Spec : Grid_Track_Spec) return Pixel_Type
+   function Fit_Track_Limit_Px (Spec : Solver_Track) return Pixel_Type
      with Pre => Spec.Kind in Fit_Track_Kind;
 
    --  A track's minimum length, in pixels: its base size.
-   function Track_Min_Px (Spec : Grid_Track_Spec) return Pixel_Type
+   function Track_Min_Px (Spec : Solver_Track) return Pixel_Type
      with Pre => Spec.Min_Kind in Length_Track_Min;
 end Adi.Layout_Util;

@@ -151,8 +151,12 @@ SUPPORTED_PROPERTIES: dict[str, PropertySpec] = {
     "flex-shrink": PropertySpec("flex-shrink", "number-non-negative"),
     "flex-basis": PropertySpec("flex-basis", "flex-basis"),
     "order": PropertySpec("order", "int"),
-    "grid-template-columns": PropertySpec("grid-template-columns", "grid-template-columns"),
-    "grid-template-rows": PropertySpec("grid-template-rows", "grid-template-rows"),
+    "grid": PropertySpec("grid", "grid-tracks"),
+    "grid-auto-columns": PropertySpec("grid-auto-columns", "grid-tracks"),
+    "grid-auto-flow": PropertySpec("grid-auto-flow", "grid-tracks"),
+    "grid-auto-rows": PropertySpec("grid-auto-rows", "grid-tracks"),
+    "grid-template-columns": PropertySpec("grid-template-columns", "grid-tracks"),
+    "grid-template-rows": PropertySpec("grid-template-rows", "grid-tracks"),
     "grid-column": PropertySpec("grid-column", "grid-placement"),
     "grid-row": PropertySpec("grid-row", "grid-placement"),
     "grid-column-start": PropertySpec("grid-column-start", "grid-line-start"),
@@ -160,7 +164,7 @@ SUPPORTED_PROPERTIES: dict[str, PropertySpec] = {
     "grid-column-end": PropertySpec("grid-column-end", "grid-column-end"),
     "grid-row-end": PropertySpec("grid-row-end", "grid-row-end"),
     "grid-area": PropertySpec("grid-area", "grid-area"),
-    "grid-template": PropertySpec("grid-template", "grid-template"),
+    "grid-template": PropertySpec("grid-template", "grid-tracks"),
     "grid-template-areas": PropertySpec("grid-template-areas", "grid-template-areas"),
     # Effects and outline
     "box-shadow": PropertySpec("box-shadow", "box-shadow"),
@@ -215,6 +219,8 @@ NON_NEGATIVE_PROPERTIES = frozenset({
     "outline", "outline-width",
     "width", "height", "min-width", "max-width", "min-height", "max-height",
     "gap", "row-gap", "column-gap", "grid-gap", "grid-row-gap", "grid-column-gap",
+    "grid", "grid-auto-columns", "grid-auto-rows", "grid-template",
+    "grid-template-columns", "grid-template-rows",
     "flex", "flex-basis", "font", "font-size", "line-height",
 })
 

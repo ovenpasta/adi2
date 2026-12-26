@@ -219,7 +219,7 @@ begin
       function Overrun (Justify : Justify_Content_Value) return Triple is
         (Places (Justify, Width => 90.0));
    begin
-      for J in Justify_Content_Value loop
+      for J in Flex_Justify loop
          declare
             P : constant Triple := Overrun (J);
          begin

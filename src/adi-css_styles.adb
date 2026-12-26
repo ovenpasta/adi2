@@ -1250,9 +1250,11 @@ package body Adi.CSS_Styles is
          Gap              => Opt_Gap.Resolve (S.Gap),
          Grid_Columns       => Opt_Grid_Cols.Resolve (S.Grid_Columns),
          Grid_Rows          => Opt_Grid_Rows.Resolve (S.Grid_Rows),
-         Grid_Row_Names     => Opt_Line_Names.Resolve (S.Grid_Row_Names),
-         Column_Tracks      =>
-           Tracks_Id (Opt_Grid_Tracks.Resolve (S.Grid_Column_Tracks)),
+         Column_Tracks      => Opt_Grid_Tracks.Resolve (S.Grid_Column_Tracks),
+         Row_Tracks         => Opt_Grid_Tracks.Resolve (S.Grid_Row_Tracks),
+         Auto_Columns       => Opt_Grid_Tracks.Resolve (S.Grid_Auto_Columns),
+         Auto_Rows          => Opt_Grid_Tracks.Resolve (S.Grid_Auto_Rows),
+         Grid_Auto_Flow     => Opt_Grid_Flow.Resolve (S.Grid_Auto_Flow),
          Grid_Template_Areas => Opt_Grid_Areas.Resolve (S.Grid_Template_Areas),
 
          -- Flexbox Item
@@ -1399,9 +1401,12 @@ package body Adi.CSS_Styles is
             Target.Column_Tracks := Source.Column_Tracks;
          when Prop_Grid_Rows =>
             Target.Grid_Rows := Source.Grid_Rows;
-            Target.Grid_Row_Names := Source.Grid_Row_Names;
+            Target.Row_Tracks := Source.Row_Tracks;
          when Prop_Grid_Template_Areas =>
             Target.Grid_Template_Areas := Source.Grid_Template_Areas;
+         when Prop_Grid_Auto_Columns => Target.Auto_Columns := Source.Auto_Columns;
+         when Prop_Grid_Auto_Rows => Target.Auto_Rows := Source.Auto_Rows;
+         when Prop_Grid_Auto_Flow => Target.Grid_Auto_Flow := Source.Grid_Auto_Flow;
          when Prop_Align_Self => Target.Align_Self := Source.Align_Self;
          when Prop_Justify_Self => Target.Justify_Self := Source.Justify_Self;
          when Prop_Flex_Grow => Target.Flex_Grow := Source.Flex_Grow;
@@ -1521,9 +1526,12 @@ package body Adi.CSS_Styles is
               or else L.Column_Tracks /= R.Column_Tracks;
          when Prop_Grid_Rows =>
             return L.Grid_Rows /= R.Grid_Rows
-              or else L.Grid_Row_Names /= R.Grid_Row_Names;
+              or else L.Row_Tracks /= R.Row_Tracks;
          when Prop_Grid_Template_Areas =>
             return L.Grid_Template_Areas /= R.Grid_Template_Areas;
+         when Prop_Grid_Auto_Columns => return L.Auto_Columns /= R.Auto_Columns;
+         when Prop_Grid_Auto_Rows => return L.Auto_Rows /= R.Auto_Rows;
+         when Prop_Grid_Auto_Flow => return L.Grid_Auto_Flow /= R.Grid_Auto_Flow;
          when Prop_Align_Self => return L.Align_Self /= R.Align_Self;
          when Prop_Justify_Self => return L.Justify_Self /= R.Justify_Self;
          when Prop_Flex_Grow => return L.Flex_Grow /= R.Flex_Grow;
@@ -1755,15 +1763,33 @@ package body Adi.CSS_Styles is
             when List_Image_URL  => Mix (Mix (H, 41), Digest (L.URI)),
             when List_Image_None => Mix (H, 42));
 
+      function Add (H : Digest; T : Track_Min) return Digest is
+        (case T.Kind is
+            when By_Length                 => Add (H, T.Length),
+            when By_Auto .. By_Max_Content => Mix (H, Track_Size_Kind'Pos (T.Kind)));
+
+      function Add (H : Digest; T : Track_Max) return Digest is
+        (case T.Kind is
+            when By_Length                 => Add (H, T.Length),
+            when By_Flex                   => Mix (Mix (H, 43), Num (T.Factor)),
+            when By_Auto .. By_Max_Content => Mix (H, Track_Size_Kind'Pos (T.Kind)));
+
+      function Add (H : Digest; T : Grid_Track) return Digest is
+        (case T.Form is
+            when Track_Minmax      => Add (Add (Mix (H, 44), T.Min), T.Max),
+            when Track_Fit_Content => Add (Mix (H, 45), T.Limit));
+
       function Add (H : Digest; G : Grid_Track_List) return Digest is
          Result : Digest := Mix (Mix (H, Digest (G.Count)), Digest (G.Names.Names));
       begin
-         for I in 1 .. G.Count loop
-            Result := Mix (Mix (Mix (Mix (Result,
-                                          Grid_Track_Kind'Pos (G.Tracks (I).Kind)),
-                                     Num (G.Tracks (I).Value)),
-                                Grid_Track_Min_Kind'Pos (G.Tracks (I).Min_Kind)),
-                           Num (G.Tracks (I).Min_Value));
+         if G.Repeat.Kind /= No_Auto_Repeat then
+            Result := Mix (Mix (Mix (Mix (Result, Auto_Repeat_Kind'Pos (G.Repeat.Kind)),
+                                     Digest (G.Repeat.First)),
+                                Digest (G.Repeat.Last)),
+                           Digest (G.Repeat.Names.Names));
+         end if;
+         for T of G.Tracks (1 .. G.Count) loop
+            Result := Add (Result, T);
          end loop;
          return Result;
       end Add;
@@ -2140,13 +2166,13 @@ package body Adi.CSS_Styles is
      (Z_Index_Store, Z_Index_Value, Z_Index_Digest,
       Default_Z_Index, Z_Index_Vectors);
 
-   --  The two a rule set names through a slot and a chain step never
-   --  does: one margin side, and the track list travelling with
-   --  grid-template-columns.
+   --  One margin side, which a rule set names through a slot and a chain
+   --  step never does.
    package Margin_Vectors is new Ada.Containers.Vectors
      (Positive, Margin_Value);
    package Margin_Values is new Value_Store
      (Margin_Store, Margin_Value, Value_Hash.Add, Zero_Margin, Margin_Vectors);
+   --  Grid_Tracks_Id N is entry N; No_Grid_Tracks has none.
    package Track_Vectors is new Ada.Containers.Vectors
      (Positive, Grid_Track_List);
    package Track_Values is new Value_Store
@@ -2426,8 +2452,26 @@ package body Adi.CSS_Styles is
    function Home is new Nowhere (Z_Index_Value);
    function Home (V : Margin_Value) return Value_Arena is
      (if V.Kind = Fixed then Home (V.Length) else Global_Values);
+   function Home (V : Track_Min) return Value_Arena is
+     (if V.Kind = By_Length then Home (V.Length) else Global_Values);
+   function Home (V : Track_Max) return Value_Arena is
+     (if V.Kind = By_Length then Home (V.Length) else Global_Values);
+   function Home (V : Grid_Track) return Value_Arena is
+     (case V.Form is
+         when Track_Minmax      => Either (Home (V.Min), Home (V.Max)),
+         when Track_Fit_Content => Home (V.Limit));
    function Home (V : Grid_Track_List) return Value_Arena is
-     (Arenas.Arena_Of_Id (Natural (V.Names.Names)));
+      A : Value_Arena := Arenas.Arena_Of_Id (Natural (V.Names.Names));
+   begin
+      if V.Repeat.Kind /= No_Auto_Repeat then
+         A := Either (A, Arenas.Arena_Of_Id (Natural (V.Repeat.Names.Names)));
+      end if;
+      for T of V.Tracks (1 .. V.Count) loop
+         exit when A /= Global_Values;
+         A := Home (T);
+      end loop;
+      return A;
+   end Home;
    function Home (V : Grid_Line_Value) return Value_Arena is
      (Arenas.Arena_Of_Id (Natural (V.Name)));
    function Home (V : Grid_Line_Set) return Value_Arena is
@@ -2488,8 +2532,10 @@ package body Adi.CSS_Styles is
       Take (Home (S.Box_Shadow));
       Take (Home (S.Object_Position));
       Take (Home (S.Gap));
-      Take (Id (Natural (S.Grid_Row_Names.Names)));
       Take (Id (Natural (S.Column_Tracks)));
+      Take (Id (Natural (S.Row_Tracks)));
+      Take (Id (Natural (S.Auto_Columns)));
+      Take (Id (Natural (S.Auto_Rows)));
       Take (Id (Natural (S.Grid_Template_Areas.Template)));
       Take (Home (S.Flex_Basis));
       Take (Id (Natural (S.Grid_Lines)));
@@ -2653,9 +2699,6 @@ package body Adi.CSS_Styles is
    function Is_Stored (R : Value_Ref) return Boolean is
      ((R and Store_Bit) /= 0);
 
-   function Stored_Index (R : Value_Ref) return Positive is
-     (Positive (R and Payload_Mask));
-
    --  V interned in arena A as a stored reference.
    generic
       with package Values is new Value_Store (<>);
@@ -2734,7 +2777,6 @@ package body Adi.CSS_Styles is
    function Ref_Order is new Read_Ref (Order_Values, Orders_In);
    function Ref_Z_Index is new Read_Ref (Z_Index_Values, Z_Indexes_In);
    function Ref_Margin is new Read_Ref (Margin_Values, Margins_In);
-   function Ref_Tracks is new Read_Ref (Track_Values, Tracks_In);
    function Ref_Grid_Line is new Read_Ref (Grid_Line_Values, Grid_Lines_In);
 
    --  The readers of an id.
@@ -3807,7 +3849,7 @@ package body Adi.CSS_Styles is
 
    ---------------------------------------------------------------------
    --  What a slot carries where a chain step carries the whole group:
-   --  one margin side, one border-style edge, and the track list.
+   --  one margin side, one border-style edge, one placement line.
    ---------------------------------------------------------------------
 
    function Intern (V : Margin_Value) return Value_Ref is
@@ -3820,26 +3862,51 @@ package body Adi.CSS_Styles is
    function Edge_Style_Of (R : Value_Ref) return Border_Style_Kind is
      (Border_Style_Kind'Val (Payload (R)));
 
-   function Intern (V : Grid_Track_List) return Value_Ref is
-     (Store_Tracks (V, Scope_Values));
-   function Tracks_Of (R : Value_Ref) return Grid_Track_List is
-     (Ref_Tracks (R));
+   -------------------------------------------------
+   -- Grid tracks
+   -------------------------------------------------
 
-   --  Grid_Tracks_Id N is entry N of Track_Values; No_Grid_Tracks has
-   --  none.
-   --  A local one is the local id, which the stored reference carries.
+   function Track_List
+     (Tracks : Grid_Track_Array;
+      Names  : Grid_Line_Names_Value := No_Line_Names;
+      Repeat : Auto_Repeat           := (Kind => No_Auto_Repeat)) return Grid_Track_List is
+   begin
+      return List : Grid_Track_List do
+         List.Count := Tracks'Length;
+         List.Names := Names;
+         List.Repeat := Repeat;
+         List.Tracks (1 .. List.Count) := Tracks;
+      end return;
+   end Track_List;
+
+   --  An id is what a stored reference carries: an index or a local id.
+   --  A list an arena refuses is none.
    function Tracks_Id (List : Grid_Track_List) return Grid_Tracks_Id is
-     (if List = Default_Grid_Track_List then No_Grid_Tracks
-      else Grid_Tracks_Id (Payload (Store_Tracks (List, Scope_Values))));
+   begin
+      if List = Default_Grid_Track_List then
+         return No_Grid_Tracks;
+      end if;
+      declare
+         Id : constant Natural := Payload (Store_Tracks (List, Scope_Values));
+      begin
+         return (if Arenas.Is_Local_Id (Id) and then Arenas.Local_Index (Id) = 0
+                 then No_Grid_Tracks else Grid_Tracks_Id (Id));
+      end;
+   end Tracks_Id;
 
    function Tracks_Of (Id : Grid_Tracks_Id) return Grid_Track_List is
      (if Id = No_Grid_Tracks then Default_Grid_Track_List
       else Read_Tracks (Natural (Id)));
 
-   function Intern (V : Grid_Line_Names_Value) return Value_Ref is
-     (Immediate (Natural (V.Names)));
-   function Line_Names_Of (R : Value_Ref) return Grid_Line_Names_Value is
-     ((Names => CSS_Text_Id (Payload (R))));
+   function Intern (V : Grid_Tracks_Id) return Value_Ref is
+     (if V = No_Grid_Tracks then No_Value_Ref else Stored (Positive (V)));
+   function Tracks_Id_Of (R : Value_Ref) return Grid_Tracks_Id is
+     (Grid_Tracks_Id (Payload (R)));
+
+   function Intern (V : Grid_Auto_Flow_Value) return Value_Ref is
+     (Immediate (Grid_Auto_Flow_Value'Pos (V)));
+   function Grid_Auto_Flow_Of (R : Value_Ref) return Grid_Auto_Flow_Value is
+     (Grid_Auto_Flow_Value'Val (Payload (R)));
 
    --  A line without a name and with a number within Inline_Line_Number
    --  sits in the reference: the number offset by Line_Offset, Span the
@@ -4075,6 +4142,12 @@ package body Adi.CSS_Styles is
             S.Grid_Rows := Set (Grid_Rows_Of (R));
          when Prop_Grid_Template_Areas =>
             S.Grid_Template_Areas := Set (Grid_Areas_Of (R));
+         when Prop_Grid_Auto_Columns =>
+            S.Grid_Auto_Columns := Set (Tracks_Id_Of (R));
+         when Prop_Grid_Auto_Rows =>
+            S.Grid_Auto_Rows := Set (Tracks_Id_Of (R));
+         when Prop_Grid_Auto_Flow =>
+            S.Grid_Auto_Flow := Set (Grid_Auto_Flow_Of (R));
          when Prop_Grid_Column =>
             S.Grid_Column := Set (Grid_Column_Of (R));
          when Prop_Grid_Row =>
@@ -4217,9 +4290,12 @@ package body Adi.CSS_Styles is
             S.Grid_Column_Tracks := Opt_Grid_Tracks.Cleared;
          when Prop_Grid_Rows        =>
             S.Grid_Rows := Opt_Grid_Rows.Cleared;
-            S.Grid_Row_Names := Opt_Line_Names.Cleared;
+            S.Grid_Row_Tracks := Opt_Grid_Tracks.Cleared;
          when Prop_Grid_Template_Areas =>
             S.Grid_Template_Areas := Opt_Grid_Areas.Cleared;
+         when Prop_Grid_Auto_Columns => S.Grid_Auto_Columns := Opt_Grid_Tracks.Cleared;
+         when Prop_Grid_Auto_Rows    => S.Grid_Auto_Rows := Opt_Grid_Tracks.Cleared;
+         when Prop_Grid_Auto_Flow    => S.Grid_Auto_Flow := Opt_Grid_Flow.Cleared;
          when Prop_Grid_Column   => S.Grid_Column := Opt_Grid_Column.Cleared;
          when Prop_Grid_Row      => S.Grid_Row := Opt_Grid_Row.Cleared;
          when Prop_Grid_Column_Span =>
@@ -4319,20 +4395,19 @@ package body Adi.CSS_Styles is
                          else Set (Axis));
             end;
 
-         --  The track list has no CSS_Property literal and travels
-         --  with grid-template-columns, so it is that property's
-         --  second part and cascades beside the count.
+         --  A template's track list has no CSS_Property literal: it is
+         --  the second part of grid-template-columns or -rows and
+         --  cascades beside the count.
          when Prop_Grid_Columns =>
             if Part = Tracks_Part then
-               S.Grid_Column_Tracks := Set (Tracks_Of (R));
+               S.Grid_Column_Tracks := Set (Tracks_Id_Of (R));
             else
                S.Grid_Columns := Set (Grid_Columns_Of (R));
             end if;
 
-         --  The row line names travel with grid-template-rows alike.
          when Prop_Grid_Rows =>
-            if Part = Line_Names_Part then
-               S.Grid_Row_Names := Set (Line_Names_Of (R));
+            if Part = Tracks_Part then
+               S.Grid_Row_Tracks := Set (Tracks_Id_Of (R));
             else
                S.Grid_Rows := Set (Grid_Rows_Of (R));
             end if;
@@ -4398,8 +4473,8 @@ package body Adi.CSS_Styles is
             end if;
 
          when Prop_Grid_Rows =>
-            if Part = Line_Names_Part then
-               S.Grid_Row_Names := Opt_Line_Names.Cleared;
+            if Part = Tracks_Part then
+               S.Grid_Row_Tracks := Opt_Grid_Tracks.Cleared;
             else
                S.Grid_Rows := Opt_Grid_Rows.Cleared;
             end if;
@@ -4557,9 +4632,8 @@ package body Adi.CSS_Styles is
                   Emit (P, Gap_Column_Part, Intern (Zero_Length));
                end if;
 
-            --  The track list has no CSS_Property literal and travels
-            --  with grid-template-columns, so it is that property's
-            --  second part and cascades beside the count.
+            --  A template's track list is the second part of
+            --  grid-template-columns or -rows, beside the count.
             when Prop_Grid_Columns =>
                if Opt_Grid_Cols.Is_Set (S.Grid_Columns) then
                   Emit (P, First_Part, Intern (S.Grid_Columns.Value));
@@ -4914,15 +4988,33 @@ package body Adi.CSS_Styles is
                elsif Opt_Grid_Rows.Is_None (S.Grid_Rows) then
                   Wipe (P, First_Part);
                end if;
-               if Opt_Line_Names.Is_Set (S.Grid_Row_Names) then
-                  Emit (P, Line_Names_Part, Intern (S.Grid_Row_Names.Value));
-               elsif Opt_Line_Names.Is_None (S.Grid_Row_Names) then
-                  Wipe (P, Line_Names_Part);
+               if Opt_Grid_Tracks.Is_Set (S.Grid_Row_Tracks) then
+                  Emit (P, Tracks_Part, Intern (S.Grid_Row_Tracks.Value));
+               elsif Opt_Grid_Tracks.Is_None (S.Grid_Row_Tracks) then
+                  Wipe (P, Tracks_Part);
                end if;
             when Prop_Grid_Template_Areas =>
                if Opt_Grid_Areas.Is_Set (S.Grid_Template_Areas) then
                   Emit (P, First_Part, Intern (S.Grid_Template_Areas.Value));
                elsif Opt_Grid_Areas.Is_None (S.Grid_Template_Areas) then
+                  Wipe (P, First_Part);
+               end if;
+            when Prop_Grid_Auto_Columns =>
+               if Opt_Grid_Tracks.Is_Set (S.Grid_Auto_Columns) then
+                  Emit (P, First_Part, Intern (S.Grid_Auto_Columns.Value));
+               elsif Opt_Grid_Tracks.Is_None (S.Grid_Auto_Columns) then
+                  Wipe (P, First_Part);
+               end if;
+            when Prop_Grid_Auto_Rows =>
+               if Opt_Grid_Tracks.Is_Set (S.Grid_Auto_Rows) then
+                  Emit (P, First_Part, Intern (S.Grid_Auto_Rows.Value));
+               elsif Opt_Grid_Tracks.Is_None (S.Grid_Auto_Rows) then
+                  Wipe (P, First_Part);
+               end if;
+            when Prop_Grid_Auto_Flow =>
+               if Opt_Grid_Flow.Is_Set (S.Grid_Auto_Flow) then
+                  Emit (P, First_Part, Intern (S.Grid_Auto_Flow.Value));
+               elsif Opt_Grid_Flow.Is_None (S.Grid_Auto_Flow) then
                   Wipe (P, First_Part);
                end if;
             when Prop_Align_Self =>
@@ -5224,6 +5316,9 @@ package body Adi.CSS_Styles is
          when Prop_Align_Content    => R.Align_Content := Align_Content_Of (V);
          when Prop_Justify_Items    => R.Justify_Items := Justify_Of (V);
          when Prop_Grid_Template_Areas => R.Grid_Template_Areas := Grid_Areas_Of (V);
+         when Prop_Grid_Auto_Columns => R.Auto_Columns := Tracks_Id_Of (V);
+         when Prop_Grid_Auto_Rows   => R.Auto_Rows := Tracks_Id_Of (V);
+         when Prop_Grid_Auto_Flow   => R.Grid_Auto_Flow := Grid_Auto_Flow_Of (V);
          when Prop_Align_Self       => R.Align_Self := Align_Self_Of (V);
          when Prop_Justify_Self     => R.Justify_Self := Justify_Of (V);
          when Prop_Flex_Grow        => R.Flex_Grow := Flex_Grow_Of (V);
@@ -5269,17 +5364,6 @@ package body Adi.CSS_Styles is
    --  another's -- the edge groups, gap's two axes, the placement lines,
    --  outline-width under outline-style, the overflow pair -- are
    --  gathered and settled after the walk.
-   --  No tracks is none, the initial list.
-   procedure Resolve_Tracks (R : in out Resolved_Style; V : Value_Ref)
-   with No_Inline;
-
-   procedure Resolve_Tracks (R : in out Resolved_Style; V : Value_Ref) is
-   begin
-      R.Column_Tracks :=
-        (if Tracks_Of (V).Count = 0 then No_Grid_Tracks
-         else Grid_Tracks_Id (Stored_Index (V)));
-   end Resolve_Tracks;
-
    procedure Resolve_Into
      (R : in out Resolved_Style; Slots : Slot_List; Into : Value_Arena) is
       Radius      : Corner_Radii := [others => Opt_Length.Get_Default];
@@ -5361,15 +5445,15 @@ package body Adi.CSS_Styles is
                when Prop_Grid_Columns =>
                   if Set then
                      if E.Part = Tracks_Part then
-                        Resolve_Tracks (R, V);
+                        R.Column_Tracks := Tracks_Id_Of (V);
                      else
                         R.Grid_Columns := Grid_Columns_Of (V);
                      end if;
                   end if;
                when Prop_Grid_Rows =>
                   if Set then
-                     if E.Part = Line_Names_Part then
-                        R.Grid_Row_Names := Line_Names_Of (V);
+                     if E.Part = Tracks_Part then
+                        R.Row_Tracks := Tracks_Id_Of (V);
                      else
                         R.Grid_Rows := Grid_Rows_Of (V);
                      end if;
@@ -5639,19 +5723,13 @@ package body Adi.CSS_Styles is
 
    function Edge_Part (E : Edge) return Slot_Part is (Slot_Part (Edge'Pos (E)));
 
-   --  grid-template-columns' track list: a list of no tracks is `none`,
-   --  the part named as holding nothing.
-   procedure Put_Tracks (L : in out Rule_Slots; R : Value_Ref)
-   with No_Inline;
-
-   procedure Put_Tracks (L : in out Rule_Slots; R : Value_Ref) is
-      T : constant Grid_Track_List := Tracks_Of (R);
+   --  A track list P names at Part: none is the part named as holding
+   --  nothing.
+   procedure Put_Tracks
+     (L : in out Rule_Slots; P : CSS_Property; Part : Slot_Part; Id : Grid_Tracks_Id) is
    begin
-      if T.Count = 0 then
-         Put (L, (Prop_Grid_Columns, Tracks_Part, Clear_Value, No_Value_Ref));
-      else
-         Put (L, (Prop_Grid_Columns, Tracks_Part, Set_Value, Intern (T)));
-      end if;
+      Put (L, (if Id = No_Grid_Tracks then (P, Part, Clear_Value, No_Value_Ref)
+               else (P, Part, Set_Value, Intern (Id))));
    end Put_Tracks;
 
    --  The slots a whole value of P comes to, which are the slots
@@ -5806,6 +5884,9 @@ package body Adi.CSS_Styles is
          when Prop_Justify_Items | Prop_Justify_Self =>
             Emit (First_Part, Intern (Justify_Of (R)));
          when Prop_Grid_Template_Areas => Emit (First_Part, Intern (Grid_Areas_Of (R)));
+         when Prop_Grid_Auto_Columns | Prop_Grid_Auto_Rows =>
+            Put_Tracks (L, P, First_Part, Tracks_Id_Of (R));
+         when Prop_Grid_Auto_Flow => Emit (First_Part, Intern (Grid_Auto_Flow_Of (R)));
          when Prop_Align_Self    => Emit (First_Part, Intern (Align_Self_Of (R)));
          when Prop_Flex_Grow     => Emit (First_Part, Intern (Flex_Grow_Of (R)));
          when Prop_Flex_Shrink   => Emit (First_Part, Intern (Flex_Shrink_Of (R)));
@@ -5886,16 +5967,15 @@ package body Adi.CSS_Styles is
          when Prop_Gap =>
             Emit ((if Part = Gap_Row_Part then Gap_Row_Part else Gap_Column_Part),
                   Intern (Length_Of (R)));
-         --  No tracks is `none`, which names the list as holding nothing.
          when Prop_Grid_Columns =>
             if Part = Tracks_Part then
-               Put_Tracks (L, R);
+               Put_Tracks (L, P, Part, Tracks_Id_Of (R));
             else
                Emit (First_Part, Intern (Grid_Columns_Of (R)));
             end if;
          when Prop_Grid_Rows =>
-            if Part = Line_Names_Part then
-               Emit (Line_Names_Part, Intern (Line_Names_Of (R)));
+            if Part = Tracks_Part then
+               Put_Tracks (L, P, Part, Tracks_Id_Of (R));
             else
                Emit (First_Part, Intern (Grid_Rows_Of (R)));
             end if;
@@ -5942,12 +6022,9 @@ package body Adi.CSS_Styles is
          when Prop_Gap =>
             Put (L, (P, Gap_Row_Part, Set_Value, Intern (Zero_Length)));
             Put (L, (P, Gap_Column_Part, Set_Value, Intern (Zero_Length)));
-         when Prop_Grid_Columns =>
+         when Prop_Grid_Columns | Prop_Grid_Rows =>
             Wipe (First_Part);
             Wipe (Tracks_Part);
-         when Prop_Grid_Rows =>
-            Wipe (First_Part);
-            Wipe (Line_Names_Part);
          when Prop_Overflow =>
             Put (L, (Prop_Overflow_X, First_Part, Clear_Value, No_Value_Ref));
             Put (L, (Prop_Overflow_Y, First_Part, Clear_Value, No_Value_Ref));
@@ -6269,11 +6346,10 @@ package body Adi.CSS_Styles is
    function Slot_Arena (E : Prop_Slot) return Value_Arena is
      (if Is_Stored (E.Val) then Ref_Arena (E.Val)
       elsif E.Op = Set_Value
-        and then (E.Prop in Prop_Fill | Prop_Stroke | Prop_Stroke_Dasharray
-                          | Prop_Border_Spacing
-                          | Prop_Grid_Template_Areas
-                  or else (E.Prop = Prop_Grid_Rows and then E.Part = Line_Names_Part)
-                  or else Is_Geometry (E))
+       and then (E.Prop in Prop_Fill | Prop_Stroke | Prop_Stroke_Dasharray
+                         | Prop_Border_Spacing
+                         | Prop_Grid_Template_Areas
+                 or else Is_Geometry (E))
       then Arenas.Arena_Of_Id (Payload (E.Val))
       else Global_Values);
 

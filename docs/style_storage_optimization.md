@@ -50,20 +50,20 @@ the life of the process.
 of rule sets. What the store holds is a `Rule_Slots` value: the
 properties the rule set names and nothing else, one eight-byte slot each,
 in property order. A rule naming three properties is 24 bytes where the
-`Style_Rules` record is 1,352.
+`Style_Rules` record is 1,176.
 
 A slot is a `CSS_Property`, the part of it the slot carries, whether the
 slot sets or clears, and a `Value_Ref`. A property whose values cascade
 one at a time carries a slot per value: the four edges of `border-width`,
 `border-color`, `border-style`, `padding` and `margin`, the four corners
-of `border-radius`, the two axes of `gap`, the track list travelling
-with `grid-template-columns` as the second part of `Prop_Grid_Columns`,
-the row line names as the second part of `Prop_Grid_Rows`, the four
+of `border-radius`, the two axes of `gap`, the track lists travelling
+with `grid-template-columns` and `-rows` as the second parts of
+`Prop_Grid_Columns` and `Prop_Grid_Rows`, the four
 placement lines as the parts of `Prop_Grid_Area`, and
 `background-position`, `-size` and `-repeat` as the parts after the
 first of `Prop_Background_Image`, lists in the background-layer store.
 `overflow` carries none — a rule set holds it as its two axes. `Max_Rule_Slots` is the
-sum, 119, so a rule set naming the whole
+sum, 122, so a rule set naming the whole
 vocabulary fills the list exactly and no merge or inheritance pass
 composes past it. The sum does not fold at compile time, so
 `tests/src/style_property_table_test.adb` measures it through `Slots_Of`
@@ -108,7 +108,7 @@ what it gets. Each element's rule set goes into one
 `Adi.CSS_Styles.Rule_Pools.Rule_Pool`, the slots laid end to end, and the
 element keeps a `Rule_Span`, where it starts and how many slots it holds.
 An element naming eight properties takes 64 bytes of slots where a
-`Style_Rules` is 1,352. Dropping the cascades (a new document or sheet,
+`Style_Rules` is 1,176. Dropping the cascades (a new document or sheet,
 a hover the sheet selects on) empties the pool and keeps its block.
 
 The rules the view cascades from are held the same way: each sheet
@@ -393,7 +393,7 @@ reports and `tests/src/style_handle_test.adb` pins:
 
 | | bytes |
 |---|---|
-| `Style_Rules`, the aggregate | 1,352 |
+| `Style_Rules`, the aggregate | 1,176 |
 | a stored rule set, at the 3.15 properties a rule names | 25 |
 | `State_Rule` | 16 |
 | `Widget_Style` | 4 |
@@ -401,7 +401,7 @@ reports and `tests/src/style_handle_test.adb` pins:
 | `Part_Style` | 8 |
 | `Part_Style_Array` | 112 |
 | `Stylesheet_Metadata` | 128 |
-| `Resolved_Style` | 864 |
+| `Resolved_Style` | 856 |
 
 A widget's fourteen part slots are 112 bytes, and every layer that stores or
 passes a style — a registered selector, a parsed selector, a stylesheet's
@@ -594,7 +594,7 @@ scattered through a sheet still merge onto one entry, and that
 
 ## Resolved Styles
 
-A `Resolved_Style` is 864 bytes of concrete values. `Adi.Resolved_Styles`
+A `Resolved_Style` is 856 bytes of concrete values. `Adi.Resolved_Styles`
 holds each distinct value once and answers with a `Resolved_Handle`;
 interning is canonical, so equal handles carry equal values and a handle
 comparison is a value comparison. A widget names its styles by handle:
@@ -603,7 +603,7 @@ pair per part across `Transitions`; each `Item` names two more.
 
 | | bytes |
 |---|---|
-| `Resolved_Style` | 864 |
+| `Resolved_Style` | 856 |
 | `Resolved_Handle` | 8 |
 | `Cached_Resolved`, fourteen parts | 112 |
 | `Last_Target`, fourteen parts | 112 |
@@ -630,13 +630,12 @@ before the call, or reads it again after it through
 
 ### Values held by handle
 
-The grid-template-columns track list (200 bytes) is held as a
-`Grid_Tracks_Id`, a handle into the store `Intern (Grid_Track_List)`
-fills for rule slots, on the terms of `Grid_Lines_Id`: `No_Grid_Tracks`
-is the default list, and equal lists share one handle, so comparing and
-hashing a resolved style compare the handle. Resolving a slot takes the
-slot's own entry; `Tracks_Id` interns a list a `Style_Rules` carries.
-`Grid_Column_Tracks (Style)` reads the list.
+A grid track list (472 bytes) is held as a `Grid_Tracks_Id`, in rules,
+slots and resolved styles alike: a handle into the store `Tracks_Id`
+fills, on the terms of `Grid_Lines_Id`. `No_Grid_Tracks` is the initial
+list, and equal lists share one handle, so comparing and hashing compare
+the handle. `Tracks_Of` reads it, `Grid_Column_Tracks` and
+`Grid_Row_Tracks` off a resolved style.
 
 The box shadow stays inline: a transition lerps it every frame, its
 colour too where it follows currentcolor, and a handle would intern each
@@ -728,7 +727,7 @@ kept; nothing in the library asks for a document's, so a region holds
 the styles its document used and no projections (on the real pages the
 projections were a third to two fifths of the entries). A new entry, a
 projection included, is charged to the arena's budget (`Take`):
-`Region_Entry_Bytes`, the 864-byte value and `Entry_Overhead`. A style
+`Region_Entry_Bytes`, the 856-byte value and `Entry_Overhead`. A style
 the budget refuses takes the default handle and is counted with the
 document's refusals; an entry whose projection is refused is its own
 projection, so a layout comparison through it reports a change.

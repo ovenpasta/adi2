@@ -136,10 +136,9 @@ procedure Value_Arena_Test is
    function Make_Z return Z_Index_Value is (-5);
    function Make_Margin return Margin_Value is (Margin (Px (1.5)));
    function Make_Tracks return Grid_Track_List is
-     ((Count  => 1,
-       Names  => Line_Names ("[a] [b]"),
-       Tracks => [1 => (Kind => Track_Px, Value => 12.0, others => <>),
-                  others => (Kind => Track_Fr, Value => 1.0, others => <>)]));
+     (Track_List ([1 => Length_Track (Px (12.0))], Line_Names ("1 a/2 b")));
+   function Intern_Tracks (V : Grid_Track_List) return Value_Ref is (Intern (Tracks_Id (V)));
+   function Read_Tracks (R : Value_Ref) return Grid_Track_List is (Tracks_Of (Tracks_Id_Of (R)));
    function Make_Line return Grid_Line_Value is
      (Grid_Line (Number => 2, Name => "arena-line"));
 
@@ -208,7 +207,7 @@ procedure Value_Arena_Test is
       procedure Marg is new Round_Trip
         (Margin_Value, Make_Margin, Read => Margin_Of, None => Zero_Margin);
       procedure Tracks is new Round_Trip
-        (Grid_Track_List, Make_Tracks, Read => Tracks_Of,
+        (Grid_Track_List, Make_Tracks, Intern_Tracks, Read => Read_Tracks,
          None => Default_Grid_Track_List);
       procedure Line is new Round_Trip
         (Grid_Line_Value, Make_Line, Read => Grid_Line_Of, None => Auto_Grid_Line);
@@ -390,6 +389,13 @@ procedure Value_Arena_Test is
       List.Count := 1;
       List.Names := (Names => T);
       Assert (VA.Arena_Of (Tracks_Id (List)) = A, "a track list naming it");
+      Assert (VA.Arena_Of (Tracks_Id (Track_List ([Auto_Track, Fit_Content_Track (L)]))) = A
+              and then VA.Arena_Of (Tracks_Id (Track_List ([Minmax_Track ((By_Length, L), (By_Flex, 1.0))])))
+                         = A,
+              "a track list holding a calc() length of the arena's");
+      Assert (VA.Arena_Of (Tracks_Id (Track_List
+                ([1 => Length_Track (Px (5.0))], Repeat => (Auto_Fill, 1, 1, (Names => T))))) = A,
+              "a track list whose auto-repeat names it");
       Assert (VA.Arena_Of (Intern_Paint ((Kind => Paint_URL, Reference => T, others => <>))) = A,
               "a paint naming it");
       Assert (VA.Arena_Of (Dashes ([Px (1), L])) = A, "a dash array holding the length");
@@ -1018,8 +1024,9 @@ procedure Value_Arena_Test is
               and then Text_Of (S.Mask_Image.URI) = "arena/mask.png", "a mask image");
       Assert (VA.Arena_Of (S.Grid_Template_Areas.Template) = A
               and then Text_Of (S.Grid_Template_Areas) /= "", "grid template areas");
-      Assert (VA.Arena_Of (S.Grid_Row_Names.Names) = A
-              and then Ada.Strings.Fixed.Index (Text_Of (S.Grid_Row_Names), "arena-row") > 0,
+      Assert (VA.Arena_Of (S.Row_Tracks) = A
+              and then VA.Arena_Of (Grid_Row_Tracks (S).Names.Names) = A
+              and then Text_Of (Grid_Row_Tracks (S).Names) = "1 arena-row",
               "grid row line names");
       Assert (VA.Arena_Of (Areas.Template) = A and then Text_Of (Areas) /= ""
               and then VA.Arena_Of (Area.Name) = A and then Text_Of (Area) = "arena-cell"
@@ -1030,7 +1037,7 @@ procedure Value_Arena_Test is
       Assert (Text_Of (S.Background_Image.URI) = "" and then Text_Of (S.List_Style_Type.Marker) = ""
               and then Text_Of (S.List_Style_Image.URI) = "" and then Text_Of (S.Content.Text) = ""
               and then Text_Of (S.Mask_Image.URI) = "" and then Text_Of (S.Grid_Template_Areas) = ""
-              and then Text_Of (S.Grid_Row_Names) = "" and then Text_Of (Areas) = ""
+              and then Grid_Row_Tracks (S) = Default_Grid_Track_List and then Text_Of (Areas) = ""
               and then Text_Of (Area) = "" and then Text_Of (Names) = "" and then Text_Of (T) = "",
               "released, each reads as empty");
    end Test_Text_Readers;

@@ -331,7 +331,7 @@ package Adi.Widget is
                                   P : Part_Kind) return Style_Rules;
 
    --  The same rule set as its slots, which is what a reader on a
-   --  runtime path asks: no 1,352-byte record is built.
+   --  runtime path asks: no 1,176-byte record is built.
    function Get_Part_Rule_Slots (H : Widget_Handle;
                                  P : Part_Kind) return Rule_Slots;
 

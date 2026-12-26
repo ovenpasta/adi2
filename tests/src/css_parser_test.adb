@@ -1441,9 +1441,8 @@ procedure Css_Parser_Test is
          "1pix is the hairline border width");
       Test_Support.Assert
         (Grid_Column_Tracks (Pix_Main).Count = 2
-           and then Grid_Column_Tracks (Pix_Main).Tracks (1).Kind = Track_Pix
-           and then Grid_Column_Tracks (Pix_Main).Tracks (1).Value = 40.0
-           and then Grid_Column_Tracks (Pix_Main).Tracks (2).Kind = Track_Fr,
+           and then Grid_Column_Tracks (Pix_Main).Tracks (1) = Length_Track (Pix (40.0))
+           and then Grid_Column_Tracks (Pix_Main).Tracks (2) = Fr_Track (1.0),
          "a pix grid track parses as its own kind");
    end Test_Pix_Unit;
 
@@ -1783,12 +1782,9 @@ procedure Css_Parser_Test is
               "grid-template-columns repeat(3) should parse to 3");
       Test_Support.Assert (Grid_Column_Tracks (Gridcon_Main).Count = 3,
               "grid-template-columns repeat(3,1fr) track count should be 3");
-      Test_Support.Assert (Grid_Column_Tracks (Gridcon_Main).Tracks (1).Kind = Track_Fr,
-              "grid-template-columns repeat(3,1fr) track 1 kind should be Track_Fr");
-      Test_Support.Assert (abs (Grid_Column_Tracks (Gridcon_Main).Tracks (1).Value - 1.0) < 0.001,
-              "grid-template-columns repeat(3,1fr) track 1 value should be 1.0");
-      Test_Support.Assert (Grid_Column_Tracks (Gridcon_Main).Tracks (3).Kind = Track_Fr,
-              "grid-template-columns repeat(3,1fr) track 3 kind should be Track_Fr");
+      Test_Support.Assert
+        ((for all I in 1 .. 3 => Grid_Column_Tracks (Gridcon_Main).Tracks (I) = Fr_Track (1.0)),
+         "grid-template-columns repeat(3,1fr) tracks should be 1fr");
       Test_Support.Assert (Gridcon_Main.Grid_Rows = 2,
               "grid-template-rows should parse track count");
       Test_Support.Assert (Gridcon_Main.Gap.Kind = Gap_Uniform
@@ -1796,14 +1792,10 @@ procedure Css_Parser_Test is
               "gap 1-value should parse to uniform gap");
       Test_Support.Assert (Grid_Column_Tracks (Gridmixed_Main).Count = 3,
               "grid-template-columns auto auto 1fr track count should be 3");
-      Test_Support.Assert (Grid_Column_Tracks (Gridmixed_Main).Tracks (1).Kind = Track_Auto,
-              "grid-template-columns auto auto 1fr track 1 should be Track_Auto");
-      Test_Support.Assert (Grid_Column_Tracks (Gridmixed_Main).Tracks (2).Kind = Track_Auto,
-              "grid-template-columns auto auto 1fr track 2 should be Track_Auto");
-      Test_Support.Assert (Grid_Column_Tracks (Gridmixed_Main).Tracks (3).Kind = Track_Fr,
-              "grid-template-columns auto auto 1fr track 3 should be Track_Fr");
-      Test_Support.Assert (abs (Grid_Column_Tracks (Gridmixed_Main).Tracks (3).Value - 1.0) < 0.001,
-              "grid-template-columns auto auto 1fr track 3 fr value should be 1.0");
+      Test_Support.Assert
+        (Grid_Column_Tracks (Gridmixed_Main)
+           = Track_List ([Auto_Track, Auto_Track, Fr_Track (1.0)]),
+         "grid-template-columns auto auto 1fr should keep its sizes");
       Test_Support.Assert (Griditem_Main.Grid_Column = 1,
               "grid-column start should parse");
       Test_Support.Assert (Griditem_Main.Grid_Column_Span = 2,
@@ -2820,7 +2812,8 @@ procedure Css_Parser_Test is
 
    --  A negative length or number as written is no value of the properties
    --  CSS restricts; one from a calc() is, and the layout takes it as zero.
-   --  tools/test_css_to_ada.py reads these tables too.
+   --  The Grid tables are the track grammar and its alignment keywords.
+   --  tools/test_css_to_ada.py reads the tables too.
    procedure Test_Negative_Literals is
       use type Adi.CSS_Parser.Testing.Count;
       type Text is access constant String;
@@ -2898,6 +2891,161 @@ procedure Css_Parser_Test is
          (new String'("box-shadow"), new String'("1px 1px -2px red")),
          (new String'("box-shadow"), new String'("red 1px 1px -2px 3px"))];
 
+      Grid_Refused : constant Decl_List :=
+        [
+         (new String'("grid-template-columns"), new String'("repeat(auto-fill, 1fr)")),
+         (new String'("grid-template-columns"), new String'("repeat(auto-fit, auto)")),
+         (new String'("grid-template-columns"), new String'("repeat(auto-fill, minmax(auto, 1fr))")),
+         (new String'("grid-template-columns"), new String'("repeat(auto-fill, fit-content(10px))")),
+         (new String'("grid-template-columns"), new String'("1fr repeat(auto-fill, 100px)")),
+         (new String'("grid-template-columns"), new String'("repeat(auto-fill, 100px) repeat(auto-fit, 10px)")),
+         (new String'("grid-template-columns"), new String'("repeat(auto-fill, 100px) repeat(auto-fill, 100px)")),
+         (new String'("grid-template-columns"), new String'("repeat(auto-fill, [a])")),
+         (new String'("grid-template-columns"), new String'("repeat(auto-fill)")),
+         (new String'("grid-template-columns"), new String'("repeat(2, repeat(auto-fill, 10px))")),
+         (new String'("grid-template-columns"), new String'("repeat(0, 1fr)")),
+         (new String'("grid-template-columns"), new String'("repeat(-1, 1fr)")),
+         (new String'("grid-template-columns"), new String'("repeat(1.5, 1fr)")),
+         (new String'("grid-template-columns"), new String'("repeat(2 1fr)")),
+         (new String'("grid-template-columns"), new String'("minmax(1fr, 100px)")),
+         (new String'("grid-template-columns"), new String'("minmax(10px, fit-content(10px))")),
+         (new String'("grid-template-columns"), new String'("minmax(10px, 20px, 30px)")),
+         (new String'("grid-template-columns"), new String'("minmax(10, 1fr)")),
+         (new String'("grid-template-columns"), new String'("fit-content(auto)")),
+         (new String'("grid-template-columns"), new String'("fit-content(1fr)")),
+         (new String'("grid-template-columns"), new String'("fit-content(-5px)")),
+         (new String'("grid-template-columns"), new String'("fit-content(10)")),
+         (new String'("grid-template-columns"), new String'("fit-content()")),
+         (new String'("grid-template-columns"), new String'("calc(1fr + 10px)")),
+         (new String'("grid-template-columns"), new String'("-5%")),
+         (new String'("grid-template-columns"), new String'("-1px")),
+         (new String'("grid-template-columns"), new String'("[a] [b] 1fr")),
+         (new String'("grid-template-columns"), new String'("repeat(2, 1fr [a] [b])")),
+         (new String'("grid-template-columns"), new String'("subgrid")),
+         (new String'("grid-template-columns"), new String'("masonry")),
+         (new String'("grid-template-columns"), new String'("none 1fr")),
+         (new String'("grid-template-columns"), new String'("1fr none")),
+         (new String'("grid-template-columns"), new String'("50% 20")),
+         (new String'("grid-template-columns"), new String'("1fr / 1fr")),
+         (new String'("grid-template-rows"), new String'("1fr -1px")),
+         (new String'("grid-template-rows"), new String'("repeat(auto-fill, min-content)")),
+         (new String'("grid-auto-rows"), new String'("none")),
+         (new String'("grid-auto-rows"), new String'("repeat(2, 1fr)")),
+         (new String'("grid-auto-rows"), new String'("[a] 1fr")),
+         (new String'("grid-auto-rows"), new String'("2")),
+         (new String'("grid-auto-rows"), new String'("-1px")),
+         (new String'("grid-auto-rows"), new String'("minmax(1fr, 1fr)")),
+         (new String'("grid-auto-rows"), new String'("1px,2px")),
+         (new String'("grid-auto-columns"), new String'("3 1fr")),
+         (new String'("grid-auto-columns"), new String'("dense")),
+         (new String'("grid-auto-flow"), new String'("rows")),
+         (new String'("grid-auto-flow"), new String'("row column")),
+         (new String'("grid-auto-flow"), new String'("dense dense")),
+         (new String'("grid-auto-flow"), new String'("row dense dense")),
+         (new String'("grid-auto-flow"), new String'("normal")),
+         (new String'("grid-template"), new String'("1fr")),
+         (new String'("grid-template"), new String'("'a' 1fr 2fr / 1fr")),
+         (new String'("grid-template"), new String'("'a' / repeat(2, 1fr)")),
+         (new String'("grid-template"), new String'("'a' repeat(2, 1fr)")),
+         (new String'("grid-template"), new String'("'a' / none")),
+         (new String'("grid-template"), new String'("1fr 'a' / 1fr")),
+         (new String'("grid-template"), new String'("'a b' 'c'")),
+         (new String'("grid-template"), new String'("'a' [b] 1fr")),
+         (new String'("grid-template"), new String'("'a")),
+         (new String'("grid-template"), new String'("[x] [y] 'a'")),
+         (new String'("grid-template"), new String'("'a' [x] [y] [z] 'b'")),
+         (new String'("grid-template"), new String'("'a' [x] [y]")),
+         (new String'("grid-template"), new String'("'a' / [x] [y] 1fr")),
+         (new String'("grid-template"), new String'("[a] / 1fr")),
+         (new String'("grid-template"), new String'("1fr / 'a'")),
+         (new String'("grid-template"), new String'("1fr / 1fr / 1fr")),
+         (new String'("grid-template"), new String'("'a' / 1fr / 1fr")),
+         (new String'("grid"), new String'("auto-flow")),
+         (new String'("grid"), new String'("1fr")),
+         (new String'("grid"), new String'("auto-flow / auto-flow")),
+         (new String'("grid"), new String'("1fr / dense")),
+         (new String'("grid"), new String'("auto-flow 1fr dense / 1fr")),
+         (new String'("grid"), new String'("auto-flow none / 1fr")),
+         (new String'("grid"), new String'("1fr / auto-flow repeat(2, 1fr)")),
+         (new String'("grid"), new String'("row / 1fr")),
+         (new String'("grid"), new String'("auto-flow / 'a'")),
+         (new String'("justify-content"), new String'("baseline")),
+         (new String'("align-content"), new String'("normal stretch")),
+         (new String'("align-items"), new String'("space-evenly")),
+         (new String'("align-self"), new String'("safe normal")),
+         (new String'("align-content"), new String'("self-start")),
+         (new String'("justify-content"), new String'("safe self-end"))];
+
+      Grid_Read : constant Decl_List :=
+        [
+         (new String'("grid-template-columns"), new String'("0fr 1fr")),
+         (new String'("grid-template-columns"), new String'("50% 25%")),
+         (new String'("grid-template-columns"), new String'("calc(100% - 20px) 1fr")),
+         (new String'("grid-template-columns"), new String'("calc(10px - 40px) 1fr")),
+         (new String'("grid-template-columns"), new String'("min(10px, 5%) minmax(min(1px, 2%), max(3px, 4em))")),
+         (new String'("grid-template-columns"), new String'("10vw 5dp 1in 2ch")),
+         (new String'("grid-template-columns"), new String'("1fr 0")),
+         (new String'("grid-template-columns"), new String'("minmax(0.0, 1fr)")),
+         (new String'("grid-template-columns"), new String'("max-content min-content auto")),
+         (new String'("grid-template-columns"), new String'("minmax(20%, max-content)")),
+         (new String'("grid-template-columns"), new String'("minmax(auto, 0fr)")),
+         (new String'("grid-template-columns"), new String'("fit-content(20%) fit-content( calc(1px + 2%) )")),
+         (new String'("grid-template-columns"), new String'("repeat(auto-fill, 100px)")),
+         (new String'("grid-template-columns"), new String'("repeat(auto-fit, minmax(100px, 1fr))")),
+         (new String'("grid-template-columns"), new String'("[a] 10px repeat(auto-fill, [b] minmax(auto, 10%) [c]) [d] minmax(5px, auto)")),
+         (new String'("grid-template-columns"), new String'("repeat(2, 20px) repeat(auto-fit, 10% 20px)")),
+         (new String'("grid-template-columns"), new String'("REPEAT(Auto-Fill, 1PX)")),
+         (new String'("grid-template-columns"), new String'("minmax( 10px , 1FR )")),
+         (new String'("grid-template-columns"), new String'("+3")),
+         (new String'("grid-template-columns"), new String'(".5fr")),
+         (new String'("grid-template-columns"), new String'("[a b] 1fr[c]")),
+         (new String'("grid-template-columns"), new String'("[a] repeat(2, [b] 1fr [c]) [d]")),
+         (new String'("grid-template-rows"), new String'("50px 1fr 30px")),
+         (new String'("grid-template-rows"), new String'("repeat(auto-fill, 20px)")),
+         (new String'("grid-template-rows"), new String'("none")),
+         (new String'("grid-template-rows"), new String'("4")),
+         (new String'("grid-template-rows"), new String'("[a] fit-content(3em) [b]")),
+         (new String'("grid-auto-rows"), new String'("auto")),
+         (new String'("grid-auto-rows"), new String'("min-content")),
+         (new String'("grid-auto-rows"), new String'("100px 20%")),
+         (new String'("grid-auto-rows"), new String'("minmax(100px, auto)")),
+         (new String'("grid-auto-rows"), new String'("0")),
+         (new String'("grid-auto-rows"), new String'("fit-content(10px) 2fr")),
+         (new String'("grid-auto-columns"), new String'("1fr")),
+         (new String'("grid-auto-columns"), new String'("calc(1px + 1%)")),
+         (new String'("grid-auto-flow"), new String'("row")),
+         (new String'("grid-auto-flow"), new String'("column")),
+         (new String'("grid-auto-flow"), new String'("dense")),
+         (new String'("grid-auto-flow"), new String'("row dense")),
+         (new String'("grid-auto-flow"), new String'("Dense  Column")),
+         (new String'("grid-template"), new String'("none")),
+         (new String'("grid-template"), new String'("none / none")),
+         (new String'("grid-template"), new String'("none / 1fr 2fr")),
+         (new String'("grid-template"), new String'("'a'")),
+         (new String'("grid-template"), new String'("'a b' 'c c'")),
+         (new String'("grid-template"), new String'("[x] 'a b' 40px [y] [z] 'c c' [w] / auto 1fr [e]")),
+         (new String'("grid-template"), new String'("""a"" calc(10px / 2) / calc(1px / 2)")),
+         (new String'("grid-template"), new String'("repeat(2, 1fr) / 3")),
+         (new String'("grid"), new String'("none")),
+         (new String'("grid"), new String'("none / auto-flow")),
+         (new String'("grid"), new String'("auto-flow / 1fr 1fr")),
+         (new String'("grid"), new String'("auto-flow dense 20px 1fr / none")),
+         (new String'("grid"), new String'("DENSE auto-flow / 100px")),
+         (new String'("grid"), new String'("1fr 2fr / auto-flow dense")),
+         (new String'("grid"), new String'("[a] 1fr / auto-flow 10%")),
+         (new String'("grid"), new String'("'a b' 1fr / auto 1fr")),
+         (new String'("grid"), new String'("2 / 3")),
+         (new String'("justify-content"), new String'("normal")),
+         (new String'("justify-content"), new String'("stretch")),
+         (new String'("align-content"), new String'("normal")),
+         (new String'("align-content"), new String'("space-evenly")),
+         (new String'("align-items"), new String'("normal")),
+         (new String'("align-self"), new String'("normal")),
+         (new String'("align-items"), new String'("self-start")),
+         (new String'("align-self"), new String'("unsafe self-end")),
+         (new String'("place-content"), new String'("stretch")),
+         (new String'("place-items"), new String'("normal"))];
+
       Negative_Read : constant Decl_List :=
         [
          (new String'("width"), new String'("-0px")),
@@ -2951,13 +3099,13 @@ procedure Css_Parser_Test is
          return Adi.CSS_Parser.Testing.Invalid_Value_Count;
       end Reports;
    begin
-      Put_Line ("Test: negative literals");
-      for D of Decl_List'(Negative_Refused & Flex_Flow_Refused) loop
+      Put_Line ("Test: negative literals and grid values");
+      for D of Decl_List'(Negative_Refused & Flex_Flow_Refused & Grid_Refused) loop
          Test_Support.Assert
            (Reports (D) = 1 and then not Adi.CSS_Parser.Accepts (D.Name.all, D.Val.all),
             "a widget sheet and a document's refuse " & D.Name.all & ": " & D.Val.all);
       end loop;
-      for D of Decl_List'(Negative_Read & Flex_Flow_Read) loop
+      for D of Decl_List'(Negative_Read & Flex_Flow_Read & Grid_Read) loop
          Test_Support.Assert
            (Reports (D) = 0 and then Adi.CSS_Parser.Accepts (D.Name.all, D.Val.all),
             "a widget sheet and a document's read " & D.Name.all & ": " & D.Val.all);
@@ -3325,8 +3473,9 @@ procedure Css_Parser_Test is
         & ".jbad { justify-items: start; justify-items: auto; justify-self: legacy; }"
         & ".pi { place-items: center; } .ps { place-self: end stretch; }"
         & ".pc { place-content: space-between center; }"
-        & ".pbad { place-items: start; place-items: center legacy; place-content: stretch; }"
-        & ".fr { display: flow-root; }"
+        & ".pbad { place-items: start; place-items: center legacy; place-content: baseline; }"
+        & ".fr { display: flow-root; } .pcs { place-content: stretch; }"
+        & ".nrm { align-items: normal; align-self: normal; align-content: space-evenly; }"
         & ".pw { place-items: safe center; } .pf { place-self: first baseline; }"
         & ".pu { place-items: center unsafe end; } .as { align-items: safe  end; }";
       A_Sheet : Adi.CSS_Parser.Stylesheet;
@@ -3358,9 +3507,16 @@ procedure Css_Parser_Test is
         (R ("pc").Align_Content = Space_Between and then R ("pc").Justify_Content = Center,
          "place-content: space-between center");
       Test_Support.Assert
+        (R ("pcs").Align_Content = Stretch and then R ("pcs").Justify_Content = Stretch
+           and then R ("nrm").Align_Items = Normal and then R ("nrm").Align_Self = Normal
+           and then R ("nrm").Align_Content = Space_Evenly
+           and then R ("ji").Justify_Content = Normal and then R ("ji").Align_Items = Normal
+           and then R ("ji").Align_Content = Normal and then R ("ji").Align_Self = Auto,
+         "stretch, normal and space-evenly, and the initial values");
+      Test_Support.Assert
         (R ("pbad").Align_Items = Flex_Start and then R ("pbad").Justify_Items = Justify_Start
            and then R ("pbad").Align_Content = Default_Align_Content,
-         "place-items with a legacy value and place-content: stretch are dropped");
+         "place-items with a legacy value and place-content: baseline are dropped");
       Test_Support.Assert
         (R ("pw").Align_Items = Center and then R ("pw").Justify_Items = Justify_Center
            and then R ("pf").Align_Self = Baseline and then R ("pf").Justify_Self = Justify_Baseline
@@ -3794,9 +3950,11 @@ procedure Css_Parser_Test is
       begin
          Test_Support.Assert
            (Dropped = 0 and then S.Grid_Rows = 3 and then S.Grid_Columns = 2
-            and then Grid_Column_Tracks (S).Count = 2
-            and then Grid_Column_Tracks (S).Tracks (1) = (Track_Rem, 12.25, Min_Auto, 0.0)
-            and then Grid_Column_Tracks (S).Tracks (2) = (Track_Fr, 1.0, Min_Px, 0.0)
+            and then Grid_Column_Tracks (S) = Track_List
+              ([Length_Track (Root_Em (12.25)),
+                Minmax_Track ((By_Length, Zero_Length), (By_Flex, 1.0))])
+            and then Grid_Row_Tracks (S) = Track_List
+              ([Min_Content_Track, Fr_Track (1.0), Min_Content_Track])
             and then S.Grid_Template_Areas = No_Grid_Areas,
             "grid-template: rows / columns, and the areas reset");
       end;
@@ -3819,10 +3977,87 @@ procedure Css_Parser_Test is
             and then Grid_Column_Tracks (S).Count = 0,
             "grid-template: none");
       end;
-      Bad ("grid-template: 1fr");
-      Bad ("grid-template: 1fr / 1fr / 1fr");
-      Bad ("grid-template: 'a' 1fr / 1fr");
       Bad ("grid-template: 1fr / red");
+
+      --  Area strings: each row's size and names, auto without a size.
+      declare
+         S : constant Resolved_Style := Load
+           ("grid-auto-rows: 10px; grid-auto-flow: column;"
+            & " grid-template: [x] 'a b' 40px [y] [z] 'c c' [w] / auto 1fr;");
+      begin
+         Test_Support.Assert
+           (Dropped = 0 and then S.Grid_Rows = 2 and then S.Grid_Columns = 2
+            and then Text_Of (S.Grid_Template_Areas) = "a b/c c"
+            and then Grid_Row_Tracks (S) = Track_List
+              ([Length_Track (Px (40.0)), Auto_Track], Line_Names ("1 x/2 y z/3 w"))
+            and then Grid_Column_Tracks (S) = Track_List ([Auto_Track, Fr_Track (1.0)])
+            and then S.Auto_Rows /= No_Grid_Tracks and then S.Grid_Auto_Flow = Flow_Column,
+            "grid-template with areas, the auto tracks and flow left alone");
+      end;
+
+      --  grid sets every value it covers.
+      declare
+         Before : constant String :=
+           "grid-template: 'a' 1px / 2px; grid-auto-rows: 3px; grid-auto-columns: 4px;"
+           & " grid-auto-flow: column; ";
+         Rows : constant Resolved_Style :=
+           Load (Before & "grid: auto-flow dense 20px 1fr / [n] 100px;");
+         Cols : constant Resolved_Style := Load (Before & "grid: 1fr 0fr / auto-flow 10%;");
+         None : constant Resolved_Style := Load (Before & "grid: none;");
+      begin
+         Test_Support.Assert
+           (Rows.Grid_Rows = 0 and then Rows.Row_Tracks = No_Grid_Tracks
+            and then Rows.Grid_Template_Areas = No_Grid_Areas
+            and then Rows.Grid_Columns = 1
+            and then Grid_Column_Tracks (Rows)
+                       = Track_List ([Length_Track (Px (100.0))], Line_Names ("1 n"))
+            and then Tracks_Of (Rows.Auto_Rows)
+                       = Track_List ([Length_Track (Px (20.0)), Fr_Track (1.0)])
+            and then Rows.Auto_Columns = No_Grid_Tracks
+            and then Rows.Grid_Auto_Flow = Flow_Row_Dense,
+            "grid: auto-flow rows / columns");
+         Test_Support.Assert
+           (Cols.Grid_Rows = 2 and then Cols.Grid_Columns = 0
+            and then Grid_Row_Tracks (Cols) = Track_List ([Fr_Track (1.0), Fr_Track (0.0)])
+            and then Cols.Column_Tracks = No_Grid_Tracks and then Cols.Auto_Rows = No_Grid_Tracks
+            and then Tracks_Of (Cols.Auto_Columns) = Track_List ([Length_Track (Pct (10.0))])
+            and then Cols.Grid_Auto_Flow = Flow_Column,
+            "grid: rows / auto-flow columns");
+         Test_Support.Assert
+           (None.Grid_Rows = 0 and then None.Grid_Columns = 0
+            and then None.Row_Tracks = No_Grid_Tracks and then None.Column_Tracks = No_Grid_Tracks
+            and then None.Auto_Rows = No_Grid_Tracks and then None.Auto_Columns = No_Grid_Tracks
+            and then None.Grid_Auto_Flow = Flow_Row
+            and then None.Grid_Template_Areas = No_Grid_Areas,
+            "grid: none");
+      end;
+
+      --  An auto-repeat is held once, its own lines' names beside it.
+      declare
+         S : constant Resolved_Style := Load
+           ("grid-template-columns: [a] 10px repeat(auto-fit, [b] 20% [c] 1em) [d] 5px;");
+      begin
+         Test_Support.Assert
+           (Dropped = 0 and then S.Grid_Columns = 4
+            and then Grid_Column_Tracks (S) = Track_List
+              ([Length_Track (Px (10.0)), Length_Track (Pct (20.0)), Length_Track (Em (1.0)),
+                Length_Track (Px (5.0))],
+               Line_Names ("1 a/4 d"), (Auto_Fit, 2, 3, Line_Names ("1 b/2 c"))),
+            "repeat(auto-fit, ...)");
+      end;
+      --  Rows written as a count name no sizes; a calc() that comes out
+      --  negative is zero.
+      declare
+         S : constant Resolved_Style := Load
+           ("grid-template-rows: 1fr; grid-template-rows: 3;"
+            & " grid-template-columns: calc(10px - 40px) fit-content(50%);");
+      begin
+         Test_Support.Assert
+           (S.Grid_Rows = 3 and then S.Row_Tracks = No_Grid_Tracks
+            and then Grid_Column_Tracks (S) = Track_List
+              ([Length_Track (Zero_Length), Fit_Content_Track (Pct (50.0))]),
+            "a row count, a negative calc() and fit-content()");
+      end;
 
       declare
          S : constant Resolved_Style := Load
@@ -3831,13 +4066,13 @@ procedure Css_Parser_Test is
       begin
          Test_Support.Assert
            (Dropped = 0 and then Grid_Column_Tracks (S).Count = 7
-            and then Grid_Column_Tracks (S).Tracks (1).Kind = Track_Min_Content
-            and then Grid_Column_Tracks (S).Tracks (2).Kind = Track_Auto
-            and then Grid_Column_Tracks (S).Tracks (3) = (Track_Fr, 2.0, Min_Px, 100.0)
-            and then Grid_Column_Tracks (S).Tracks (4) = (Track_Em, 2.0, Min_Auto, 0.0)
-            and then Grid_Column_Tracks (S).Tracks (5) = (Track_Fit_Px, 30.0, Min_Auto, 0.0)
-            and then Grid_Column_Tracks (S).Tracks (6) = (Track_Fr, 1.0, Min_Px, 0.0)
-            and then Grid_Column_Tracks (S).Tracks (7) = (Track_Fr, 1.0, Min_Px, 0.0),
+            and then Grid_Column_Tracks (S).Tracks (1 .. 7) =
+              [Min_Content_Track, Max_Content_Track,
+               Minmax_Track ((By_Length, Px (100.0)), (By_Flex, 2.0)),
+               Length_Track (Em (2.0)),
+               Minmax_Track ((Kind => By_Auto), (By_Length, Px (30.0))),
+               Minmax_Track ((By_Length, Px (0.0)), (By_Flex, 1.0)),
+               Minmax_Track ((By_Length, Px (0.0)), (By_Flex, 1.0))],
             "min-content, max-content, minmax, em and rem tracks");
       end;
       declare
@@ -3845,9 +4080,10 @@ procedure Css_Parser_Test is
            ("grid-template-columns: minmax(0, 59.25rem) minmax(10px, 2em) minmax(0, 3pix);");
       begin
          Test_Support.Assert
-           (Grid_Column_Tracks (S).Tracks (1) = (Track_Fit_Rem, 59.25, Min_Px, 0.0)
-            and then Grid_Column_Tracks (S).Tracks (2) = (Track_Fit_Em, 2.0, Min_Px, 10.0)
-            and then Grid_Column_Tracks (S).Tracks (3) = (Track_Fit_Pix, 3.0, Min_Px, 0.0),
+           (Grid_Column_Tracks (S) = Track_List
+              ([Minmax_Track ((By_Length, Px (0.0)), (By_Length, Root_Em (59.25))),
+                Minmax_Track ((By_Length, Px (10.0)), (By_Length, Em (2.0))),
+                Minmax_Track ((By_Length, Px (0.0)), (By_Length, Pix (3.0)))]),
             "minmax with a length maximum grows up to it");
       end;
       declare
@@ -3858,13 +4094,14 @@ procedure Css_Parser_Test is
       begin
          Test_Support.Assert
            (Dropped = 0 and then Grid_Column_Tracks (S).Count = 7
-            and then Grid_Column_Tracks (S).Tracks (1) = (Track_Fr, 1.0, Min_Min_Content, 0.0)
-            and then Grid_Column_Tracks (S).Tracks (2) = (Track_Fr, 2.0, Min_Max_Content, 0.0)
-            and then Grid_Column_Tracks (S).Tracks (3) = (Track_Auto, 0.0, Min_Em, 2.0)
-            and then Grid_Column_Tracks (S).Tracks (4) = (Track_Min_Content, 0.0, Min_Rem, 1.5)
-            and then Grid_Column_Tracks (S).Tracks (5) = (Track_Fit_Px, 10.0, Min_Pix, 4.0)
-            and then Grid_Column_Tracks (S).Tracks (6) = (Track_Fr, 1.0, Min_Auto, 0.0)
-            and then Grid_Column_Tracks (S).Tracks (7) = (Track_Fit_Px, 100.0, Min_Px, 300.0),
+            and then Grid_Column_Tracks (S).Tracks (1 .. 7) =
+              [Minmax_Track ((Kind => By_Min_Content), (By_Flex, 1.0)),
+               Minmax_Track ((Kind => By_Max_Content), (By_Flex, 2.0)),
+               Minmax_Track ((By_Length, Em (2.0)), (Kind => By_Auto)),
+               Minmax_Track ((By_Length, Root_Em (1.5)), (Kind => By_Min_Content)),
+               Minmax_Track ((By_Length, Pix (4.0)), (By_Length, Px (10.0))),
+               Minmax_Track ((Kind => By_Auto), (By_Flex, 1.0)),
+               Minmax_Track ((By_Length, Px (300.0)), (By_Length, Px (100.0)))],
             "minmax keeps its minimum");
       end;
       declare
@@ -4556,7 +4793,7 @@ procedure Css_Parser_Test is
          Names ("grid-template-columns: [full-start] minmax(1rem,1fr) [content-start]"
                 & " minmax(0,60rem) [content-end] minmax(1rem,1fr) [full-end]",
                 "1 full-start/2 content-start/3 content-end/4 full-end", 3);
-         Names ("grid-template-columns: [a] [b A a] 1fr[c]2fr", "1 a b A/2 c", 2);
+         Names ("grid-template-columns: [a b A a] 1fr[c]2fr", "1 a b A/2 c", 2);
          Names ("grid-template-columns: [x] repeat(2, [col] 1fr [gap] 10px) [y]",
                 "1 x col/2 gap/3 col/4 gap/5 y", 4);
          Names ("grid-template-columns: repeat(2, 1fr [e]) [f] auto",
@@ -4568,11 +4805,9 @@ procedure Css_Parser_Test is
               Load ("grid-template-columns: repeat(2, 1fr 20px);");
          begin
             Test_Support.Assert
-              (Dropped = 0 and then Grid_Column_Tracks (S).Count = 4
-               and then Grid_Column_Tracks (S).Tracks (1).Kind = Track_Fr
-               and then Grid_Column_Tracks (S).Tracks (2).Kind = Track_Px
-               and then Grid_Column_Tracks (S).Tracks (3).Kind = Track_Fr
-               and then Grid_Column_Tracks (S).Tracks (4).Kind = Track_Px,
+              (Dropped = 0
+               and then Grid_Column_Tracks (S) = Track_List
+                 ([1 | 3 => Fr_Track (1.0), 2 | 4 => Length_Track (Px (20.0))]),
                "repeat() of two sizes repeats both, in order");
          end;
          declare
@@ -4590,9 +4825,9 @@ procedure Css_Parser_Test is
          begin
             Test_Support.Assert
               (Dropped = 0 and then S.Grid_Rows = 2
-               and then Text_Of (S.Grid_Row_Names) = "1 top/2 mid/3 bottom",
+               and then Text_Of (Grid_Row_Tracks (S).Names) = "1 top/2 mid/3 bottom",
                "grid-template-rows names its lines, got """
-               & Text_Of (S.Grid_Row_Names) & """");
+               & Text_Of (Grid_Row_Tracks (S).Names) & """");
          end;
          declare
             S : constant Resolved_Style :=
@@ -4601,7 +4836,7 @@ procedure Css_Parser_Test is
             Test_Support.Assert
               (Dropped = 0 and then S.Grid_Rows = 20
                and then Adi.Grid_Lines.Count
-                          (Adi.Grid_Lines.Read (Text_Of (S.Grid_Row_Names)), "r") = 20,
+                          (Adi.Grid_Lines.Read (Text_Of (Grid_Row_Tracks (S).Names)), "r") = 20,
                "rows keep their names past the track cap");
          end;
          declare
@@ -4609,7 +4844,7 @@ procedure Css_Parser_Test is
               Load ("grid-template-rows: [a] auto; grid-template-rows: 2;");
          begin
             Test_Support.Assert
-              (Dropped = 0 and then S.Grid_Rows = 2 and then S.Grid_Row_Names = No_Line_Names,
+              (Dropped = 0 and then S.Grid_Rows = 2 and then S.Row_Tracks = No_Grid_Tracks,
                "grid-template-rows without names takes the names off");
          end;
          declare
@@ -4618,7 +4853,7 @@ procedure Css_Parser_Test is
          begin
             Test_Support.Assert
               (Dropped = 0 and then S.Grid_Rows = 1
-               and then Text_Of (S.Grid_Row_Names) = "1 a/2 b"
+               and then Text_Of (Grid_Row_Tracks (S).Names) = "1 a/2 b"
                and then Text_Of (Grid_Column_Tracks (S).Names) = "1 c/2 d",
                "grid-template names the lines of both lists");
          end;
@@ -5013,7 +5248,7 @@ procedure Css_Parser_Test is
            (Natural (R.Grid_Columns) = Max_Grid_Tracks
               and then Grid_Column_Tracks (R).Count = Max_Grid_Tracks
               and then Grid_Column_Tracks (R).Tracks (Max_Grid_Tracks) =
-                         (Track_Px, Float (Max_Grid_Tracks), Min_Auto, 0.0),
+                         Length_Track (Px (Float (Max_Grid_Tracks))),
             "and keeps every size");
       end;
 

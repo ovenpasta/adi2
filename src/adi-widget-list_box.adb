@@ -23,7 +23,7 @@ package body Adi.Widget.List_Box is
       Style : Resolved_Style renames
         Ref (Get_Resolved_Part_Handle (W, Main_Part)).all;
    begin
-      return Natural (Style.Grid_Columns);
+      return Template_Of (Style).Columns;
    end Get_Grid_Cols;
 
    --  Row Index while it is alive and still a child of W, else null.
@@ -684,7 +684,7 @@ package body Adi.Widget.List_Box is
         Ref (Get_Resolved_Part_Handle (W, Main_Part)).all;
       R_Gap   : constant Pixel_Type := Get_Row_Gap (Style.Gap);
       C_Gap   : constant Pixel_Type := Get_Column_Gap (Style.Gap);
-      Cols    : constant Natural := Natural (Style.Grid_Columns);
+      Cols    : constant Natural := Template_Of (Style).Columns;
       N       : constant Natural := Natural (W.Rows.Length);
       Row_H   : Pixel_Type;
    begin

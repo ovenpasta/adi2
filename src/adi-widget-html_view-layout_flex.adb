@@ -132,9 +132,9 @@ package body Adi.Widget.Html_View.Layout_Flex is
      (Items : Item_Measure_Array; I : Positive; Style : Resolved_Style) return Boolean
    is
      (Style.Flex_Wrap = No_Wrap
-      and then (Items (I).Style.Align_Self = Stretch
+      and then (Items (I).Style.Align_Self in Normal | Stretch
                 or else (Items (I).Style.Align_Self = Auto
-                         and then Style.Align_Items = Stretch))
+                         and then Style.Align_Items in Normal | Stretch))
       and then Items (I).Decl_W = Pixel_Type'Last
       and then Items (I).Style.Margin (Left).Kind /= Auto
       and then Items (I).Style.Margin (Right).Kind /= Auto);

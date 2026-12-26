@@ -561,17 +561,18 @@ package Adi.Widget_Styles is
      (C : Composer; V : Align_Content_Value) return Composer;
    function Justify_Items (C : Composer; V : Justify_Value) return Composer;
    function Gap (C : Composer; V : Gap_Value) return Composer;
-   --  The column count, and the track sizes travelling with it. The
-   --  track list has no CSS_Property literal of its own, so it is
-   --  grid-template-columns' second part and cascades beside the count:
-   --  a chain naming both takes two steps.
+   --  A template's track count, and the track list travelling with it.
+   --  The list has no CSS_Property literal of its own, so it is the
+   --  second part of grid-template-columns or -rows and cascades beside
+   --  the count: a chain naming both takes two steps.
    function Grid_Columns
      (C : Composer; V : Grid_Columns_Value) return Composer;
    function Grid_Columns (C : Composer; V : Grid_Track_List) return Composer;
    function Grid_Rows (C : Composer; V : Grid_Rows_Value) return Composer;
-   --  The row lines' names, grid-template-rows' second part.
-   function Grid_Rows
-     (C : Composer; V : Grid_Line_Names_Value) return Composer;
+   function Grid_Rows (C : Composer; V : Grid_Track_List) return Composer;
+   function Grid_Auto_Columns (C : Composer; V : Grid_Track_List) return Composer;
+   function Grid_Auto_Rows (C : Composer; V : Grid_Track_List) return Composer;
+   function Grid_Auto_Flow (C : Composer; V : Grid_Auto_Flow_Value) return Composer;
    function Grid_Template_Areas
      (C : Composer; V : Grid_Areas_Value) return Composer;
    --  The template as a sheet writes it, one quoted string per row:

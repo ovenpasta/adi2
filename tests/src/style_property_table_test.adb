@@ -62,7 +62,10 @@ procedure Style_Property_Table_Test is
       or else L.Gap               /= R.Gap
       or else L.Grid_Columns      /= R.Grid_Columns
       or else L.Grid_Rows         /= R.Grid_Rows
-      or else L.Grid_Row_Names    /= R.Grid_Row_Names
+      or else Grid_Row_Tracks (L) /= Grid_Row_Tracks (R)
+      or else L.Auto_Columns      /= R.Auto_Columns
+      or else L.Auto_Rows         /= R.Auto_Rows
+      or else L.Grid_Auto_Flow    /= R.Grid_Auto_Flow
       or else Grid_Column_Tracks (L) /= Grid_Column_Tracks (R)
       or else L.Grid_Template_Areas /= R.Grid_Template_Areas
       or else L.Align_Self        /= R.Align_Self
@@ -154,13 +157,13 @@ procedure Style_Property_Table_Test is
       Gap                 => Gap (Px (14.0)),
       Grid_Columns        => 3,
       Grid_Rows           => 4,
-      Grid_Row_Names      => Line_Names ("1 top"),
       Column_Tracks       =>
-        Tracks_Id ((Count  => 1,
-                    Names  => Line_Names ("1 left"),
-                    Tracks => [others => (Kind  => Track_Px,
-                                          Value => 20.0,
-                                          others => <>)])),
+        Tracks_Id (Track_List ([1 => Length_Track (Px (20.0))], Line_Names ("1 left"))),
+      Row_Tracks          =>
+        Tracks_Id (Track_List ([1 => Fr_Track (0.0)], Line_Names ("1 top"))),
+      Auto_Columns        => Tracks_Id (Track_List ([1 => Min_Content_Track])),
+      Auto_Rows           => Tracks_Id (Track_List ([1 => Fit_Content_Track (Pct (50.0))])),
+      Grid_Auto_Flow      => Flow_Column_Dense,
       Grid_Template_Areas => Grid_Areas ("a b"),
       Align_Self          => Flex_Start,
       Justify_Self        => Justify_End,
@@ -209,6 +212,7 @@ procedure Style_Property_Table_Test is
       Prop_Direction           | Prop_Unicode_Bidi     |
       Prop_Text_Wrap_Mode      | Prop_Object_Fit       | Prop_Object_Position |
       Prop_Grid_Template_Areas | Prop_Grid_Area        |
+      Prop_Grid_Auto_Columns   | Prop_Grid_Auto_Rows   | Prop_Grid_Auto_Flow |
       Prop_Fill                | Prop_Stroke           | Prop_Fill_Rule    |
       Prop_Stroke_Linecap      | Prop_Stroke_Linejoin  | Prop_Stroke_Dasharray |
       Prop_Border_Collapse     | Prop_Border_Spacing   | Prop_Z_Index          | Prop_Box_Sizing
@@ -284,12 +288,12 @@ procedure Style_Property_Table_Test is
       Gap                 => Set (Gap (Px (14.0))),
       Grid_Columns        => Set (Grid_Columns_Value'(3)),
       Grid_Rows           => Set (Grid_Rows_Value'(4)),
-      Grid_Row_Names      => Set (Line_Names ("1 top")),
-      Grid_Column_Tracks  => Set ((Count  => 1,
-                                   Names  => Line_Names ("1 left"),
-                                   Tracks => [others => (Kind  => Track_Px,
-                                                         Value => 20.0,
-                                                         others => <>)])),
+      Grid_Column_Tracks  =>
+        Set (Track_List ([1 => Length_Track (Px (20.0))], Line_Names ("1 left"))),
+      Grid_Row_Tracks     => Set (Track_List ([1 => Fr_Track (0.0)], Line_Names ("1 top"))),
+      Grid_Auto_Columns   => Set (Track_List ([1 => Min_Content_Track])),
+      Grid_Auto_Rows      => Set (Track_List ([1 => Fit_Content_Track (Pct (50.0))])),
+      Grid_Auto_Flow      => Set (Flow_Column_Dense),
       Grid_Template_Areas => Set (Grid_Areas ("a b")),
       Align_Self          => Set (Align_Self_Value'(Flex_Start)),
       Justify_Self        => Set_Justify_Self (Justify_End),
@@ -401,6 +405,15 @@ procedure Style_Property_Table_Test is
          Assert (Layout_Affecting_Diff (Base, Tracks_Only)
                    = Reference_Layout_Affecting_Diff (Base, Tracks_Only),
                  "a change to the track list alone is classified as before");
+         Tracks_Only := Base;
+         Tracks_Only.Row_Tracks := Contrast.Row_Tracks;
+         Assert (Property_Differs (Prop_Grid_Rows, Base, Tracks_Only)
+                 and then Layout_Affecting_Diff (Base, Tracks_Only)
+                            = Reference_Layout_Affecting_Diff (Base, Tracks_Only),
+                 "the rows' list travels with grid-template-rows likewise");
+         Tracks_Only := Base;
+         Copy_Property (Prop_Grid_Rows, Contrast, Tracks_Only);
+         Assert (Tracks_Only.Row_Tracks = Contrast.Row_Tracks, "and is copied with it");
       end;
    end Test_Layout_Diff_Matches_The_Chain;
 

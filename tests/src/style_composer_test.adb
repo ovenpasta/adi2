@@ -595,9 +595,19 @@ procedure Style_Composer_Test is
             (Grid_Lines => Set (Grid_Lines (Area_Lines (Grid_Area ("main")))),
              others => <>),
             "grid-area");
-      Same (Style_Of.Grid_Rows (Line_Names ("1 top/3 bottom")).Build,
-            (Grid_Row_Names => Set (Line_Names ("1 top/3 bottom")), others => <>),
-            "grid-template-rows' line names");
+      declare
+         Rows : constant Grid_Track_List :=
+           Track_List ([Auto_Track, Length_Track (Pct (20.0))], Line_Names ("1 top/3 bottom"));
+      begin
+         Same (Style_Of.Grid_Rows (Rows).Grid_Auto_Rows (Rows).Build,
+               (Grid_Row_Tracks => Set (Rows), Grid_Auto_Rows => Set (Rows), others => <>),
+               "grid-template-rows' tracks and grid-auto-rows");
+         Same (Style_Of.Grid_Auto_Columns (Default_Grid_Track_List)
+                 .Grid_Auto_Flow (Flow_Row_Dense).Build,
+               (Grid_Auto_Columns => Opt_Grid_Tracks.Cleared,
+                Grid_Auto_Flow    => Set (Flow_Row_Dense), others => <>),
+               "grid-auto-columns at its initial value, and grid-auto-flow");
+      end;
       declare
          Lines : Grid_Line_Set := Unnamed_Lines;
       begin
@@ -841,34 +851,34 @@ procedure Style_Composer_Test is
                    others             => <>),
                   "grid-columns");
       Same_Clear (Prop_Grid_Rows,
-                  (Grid_Rows      => Opt_Grid_Rows.Cleared,
-                   Grid_Row_Names => Opt_Line_Names.Cleared,
-                   others         => <>),
+                  (Grid_Rows       => Opt_Grid_Rows.Cleared,
+                   Grid_Row_Tracks => Opt_Grid_Tracks.Cleared,
+                   others          => <>),
                   "grid-rows");
+      Same_Clear (Prop_Grid_Auto_Columns,
+                  (Grid_Auto_Columns => Opt_Grid_Tracks.Cleared, others => <>),
+                  "grid-auto-columns");
+      Same_Clear (Prop_Grid_Auto_Rows,
+                  (Grid_Auto_Rows => Opt_Grid_Tracks.Cleared, others => <>), "grid-auto-rows");
+      Same_Clear (Prop_Grid_Auto_Flow,
+                  (Grid_Auto_Flow => Opt_Grid_Flow.Cleared, others => <>), "grid-auto-flow");
 
       --  Same_Clear reads the fields a clear names. This reads what a
       --  clear costs the chain ahead of it, the track list being the
       --  half of grid-template-columns a caller reaches separately.
       declare
          Tracks : constant Grid_Track_List :=
-           (Count  => 3,
-            Names  => No_Line_Names,
-            Tracks => [1 => (Track_Fr, 1.0, others => <>),
-                       2 => (Track_Fr, 2.0, others => <>),
-                       3 => (Track_Fr, 1.0, others => <>),
-                       others => <>]);
+           Track_List ([1 => Fr_Track (1.0), 2 => Fr_Track (2.0), 3 => Fr_Track (1.0)]);
          Kept    : constant Widget_Style :=
            Style_Of.Grid_Columns (Tracks).Build;
          Cleared : constant Widget_Style :=
            Style_Of.Grid_Columns (Tracks).Clear (Prop_Grid_Columns).Build;
       begin
-         Assert (Opt_Grid_Tracks.Resolve
-                   (Rules_Of (Definition (Kept).Base)
-                      .Grid_Column_Tracks).Count = 3,
+         Assert (Tracks_Of (Opt_Grid_Tracks.Resolve (Rules_Of (Definition (Kept).Base)
+                      .Grid_Column_Tracks)).Count = 3,
                  "a chain naming a track list carries it");
-         Assert (Opt_Grid_Tracks.Resolve
-                   (Rules_Of (Definition (Cleared).Base)
-                      .Grid_Column_Tracks).Count = 0,
+         Assert (Tracks_Of (Opt_Grid_Tracks.Resolve (Rules_Of (Definition (Cleared).Base)
+                      .Grid_Column_Tracks)).Count = 0,
                  "and clearing grid-template-columns takes the track list "
                  & "with the count, both being the property's");
       end;
@@ -1185,10 +1195,7 @@ procedure Style_Composer_Test is
    --  part and a chain naming both takes two steps.
    procedure Test_Grid_Tracks is
       Tracks : constant Grid_Track_List :=
-        (Count  => 2,
-         Names  => No_Line_Names,
-         Tracks => [1 => (Track_Px, 120.0, others => <>), 2 => (Track_Fr, 1.0, others => <>),
-                    others => <>]);
+        Track_List ([1 => Length_Track (Px (120.0)), 2 => Fr_Track (1.0)]);
 
       Source : constant String :=
         ".g { grid-template-columns: 120px 1fr; }" & ASCII.LF;
@@ -1451,7 +1458,7 @@ procedure Style_Composer_Test is
           .Flex_Basis (Basis (Px (120.0)))
           .Order (-2)
           .Grid_Rows (2)
-          .Grid_Rows (No_Line_Names)
+          .Grid_Rows (Track_List ([1 .. 2 => Length_Track (Px (40.0))]))
           .Grid_Column (2)
           .Grid_Column_Span (3)
           .Grid_Line (Column_Start_Line, Grid_Line (Number => 2))
@@ -1902,6 +1909,9 @@ procedure Style_Composer_Test is
         when Prop_Grid_Column_Span => Intern (Grid_Column_Span_Value (3)),
         when Prop_Grid_Row_Span    => Intern (Grid_Row_Span_Value (2)),
         when Prop_Grid_Template_Areas => Intern (Grid_Areas ("a b")),
+        when Prop_Grid_Auto_Columns | Prop_Grid_Auto_Rows =>
+          Intern (Tracks_Id (Track_List ([Fr_Track (2.0)]))),
+        when Prop_Grid_Auto_Flow   => Intern (Flow_Column),
         when Prop_Grid_Area        => Intern (Grid_Area ("a")),
         when Prop_Overflow         => Intern (Overflow_Hidden),
         when Prop_Fill             => Intern (Paint (RGB (1, 2, 3))),
@@ -2004,13 +2014,12 @@ procedure Style_Composer_Test is
          end if;
       end loop;
 
-      Assert (Composable = 93,
-              "all ninety-three properties compose, not"
+      Assert (Composable = 96,
+              "all ninety-six properties compose, not"
               & Composable'Image);
 
-      Assert (Opt_Grid_Tracks.Resolve
-                (Rules_Of (Definition (Style_Of.Grid_Columns (3).Build).Base)
-                   .Grid_Column_Tracks).Count = 0,
+      Assert (Tracks_Of (Opt_Grid_Tracks.Resolve (Rules_Of (Definition (Style_Of.Grid_Columns (3).Build).Base)
+                   .Grid_Column_Tracks)).Count = 0,
               "and a chain naming the column count alone leaves the track "
               & "list empty, that being the property's other value");
    end Test_Residue;

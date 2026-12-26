@@ -68,6 +68,62 @@ package body Grid_Tracks_Styles is
    end Register_Selectors_9;
    pragma No_Inline (Register_Selectors_9);
 
+   procedure Register_Selectors_10
+     (S : in out Adi.CSS_Source.Style_Source) is
+   begin
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("sizes", Sizes_Class_Part_Styles));
+   end Register_Selectors_10;
+   pragma No_Inline (Register_Selectors_10);
+
+   procedure Register_Selectors_11
+     (S : in out Adi.CSS_Source.Style_Source) is
+   begin
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("auto-repeat", Auto_Repeat_Class_Part_Styles));
+   end Register_Selectors_11;
+   pragma No_Inline (Register_Selectors_11);
+
+   procedure Register_Selectors_12
+     (S : in out Adi.CSS_Source.Style_Source) is
+   begin
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("areas", Areas_Class_Part_Styles));
+   end Register_Selectors_12;
+   pragma No_Inline (Register_Selectors_12);
+
+   procedure Register_Selectors_13
+     (S : in out Adi.CSS_Source.Style_Source) is
+   begin
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("flow", Flow_Class_Part_Styles));
+   end Register_Selectors_13;
+   pragma No_Inline (Register_Selectors_13);
+
+   procedure Register_Selectors_14
+     (S : in out Adi.CSS_Source.Style_Source) is
+   begin
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("flow-columns", Flow_Columns_Class_Part_Styles));
+   end Register_Selectors_14;
+   pragma No_Inline (Register_Selectors_14);
+
+   procedure Register_Selectors_15
+     (S : in out Adi.CSS_Source.Style_Source) is
+   begin
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("flow-columns-dense", Flow_Columns_Dense_Class_Part_Styles));
+   end Register_Selectors_15;
+   pragma No_Inline (Register_Selectors_15);
+
+   procedure Register_Selectors_16
+     (S : in out Adi.CSS_Source.Style_Source) is
+   begin
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("edges", Edges_Class_Part_Styles));
+   end Register_Selectors_16;
+   pragma No_Inline (Register_Selectors_16);
+
+   procedure Register_Selectors_17
+     (S : in out Adi.CSS_Source.Style_Source) is
+   begin
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("area-names", Area_Names_Class_Part_Styles));
+   end Register_Selectors_17;
+   pragma No_Inline (Register_Selectors_17);
+
    procedure Register_Selectors
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
@@ -80,6 +136,14 @@ package body Grid_Tracks_Styles is
       Register_Selectors_7 (S);
       Register_Selectors_8 (S);
       Register_Selectors_9 (S);
+      Register_Selectors_10 (S);
+      Register_Selectors_11 (S);
+      Register_Selectors_12 (S);
+      Register_Selectors_13 (S);
+      Register_Selectors_14 (S);
+      Register_Selectors_15 (S);
+      Register_Selectors_16 (S);
+      Register_Selectors_17 (S);
    end Register_Selectors;
 
 end Grid_Tracks_Styles;

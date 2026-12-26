@@ -1286,14 +1286,22 @@ package body Adi.Widget_Styles is
      return Composer is (Set_Slot (C, Prop_Grid_Columns, Intern (V)));
 
    function Grid_Columns (C : Composer; V : Grid_Track_List) return Composer is
-     (Set_Part_Slot (C, Prop_Grid_Columns, Tracks_Part, Intern (V)));
+     (Set_Part_Slot (C, Prop_Grid_Columns, Tracks_Part, Intern (Tracks_Id (V))));
 
    function Grid_Rows (C : Composer; V : Grid_Rows_Value) return Composer is
      (Set_Slot (C, Prop_Grid_Rows, Intern (V)));
 
-   function Grid_Rows
-     (C : Composer; V : Grid_Line_Names_Value) return Composer is
-     (Set_Part_Slot (C, Prop_Grid_Rows, Line_Names_Part, Intern (V)));
+   function Grid_Rows (C : Composer; V : Grid_Track_List) return Composer is
+     (Set_Part_Slot (C, Prop_Grid_Rows, Tracks_Part, Intern (Tracks_Id (V))));
+
+   function Grid_Auto_Columns (C : Composer; V : Grid_Track_List) return Composer is
+     (Set_Slot (C, Prop_Grid_Auto_Columns, Intern (Tracks_Id (V))));
+
+   function Grid_Auto_Rows (C : Composer; V : Grid_Track_List) return Composer is
+     (Set_Slot (C, Prop_Grid_Auto_Rows, Intern (Tracks_Id (V))));
+
+   function Grid_Auto_Flow (C : Composer; V : Grid_Auto_Flow_Value) return Composer is
+     (Set_Slot (C, Prop_Grid_Auto_Flow, Intern (V)));
 
    function Align_Self (C : Composer; V : Align_Self_Value) return Composer is
      (Set_Slot (C, Prop_Align_Self, Intern (V)));

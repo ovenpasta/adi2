@@ -55,6 +55,7 @@ Declared in the private part.
 | `Max_Gradients` | 16,384 | distinct `linear-gradient`s the gradient store holds, a widget's taken to its `currentcolor` among them (~8 MB) | a new gradient reads as `none` (`No_Image`), the first refusal reported; one held is still found |
 | `Max_Paints` | 32,768 | paints the paint store holds, the four it starts with among them (~4 MB) | a new paint reads as `none` (`No_Paint`), reported; one held is still found |
 | `Max_Dash_Arrays` | 8,192 | lists the dash-array store holds, `border-spacing`'s among them (≤ 4 MB of lengths) | a new list reads as `none` (`No_Dashes`), reported; one held is still found |
+| `Max_Grid_Tracks` | 16 | tracks a list holds, an auto-repeat's counted once | a template keeps its count and gives up its sizes; one with an auto-repeat, or a `grid-auto-*` list, is invalid and dropped |
 | `Max_Grid_Line_Sets` | 65,536 | sets of an item's four placement lines the grid-line store holds (~4 MB) | a new set reads as unnamed (`No_Grid_Lines`): all four lines read as unnamed and the item is placed by its numeric fields; the first refusal reported; one held is still found |
 | `Max_Grid_Line_Values` | 65,536 | placement lines a slot holds in a store: those naming a line, or a number past `Inline_Line_Number` (2²⁹ − 1); the rest sit in the slot | a new one is refused (`Line_Fits`): the parser drops the declaration and reports it, the composer names nothing, `Intern` answers auto, the first time reported; one held is still found |
 

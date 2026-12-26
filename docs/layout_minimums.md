@@ -150,7 +150,7 @@ Where Adi parts from CSS Grid:
   through that common fraction.
 - An item spanning several tracks divides its contribution equally,
   whatever the tracks' frozen bases.
-- A track's minimum (`Grid_Track_Spec.Min_Kind`, `minmax()`'s first
+- A track's minimum (`Solver_Track.Min_Kind`, `minmax()`'s first
   argument) floors it; the items' automatic minimum floors only a track
   whose minimum is `auto` (CSS Grid 6.6), so `minmax(0, Nfr)` shrinks past
   its content. A plain length track still grows to hold its items' minimum.

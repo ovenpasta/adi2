@@ -47,9 +47,12 @@ procedure Style_Handle_Test is
               "a Part_Style_Array is 112 bytes");
       Assert (State_Rule'Object_Size = 16 * 8,
               "a State_Rule is a selector, a rules handle and a priority");
-      Assert (Style_Rules'Object_Size = 1352 * 8,
-              "a Style_Rules stays 1352 bytes, behind the handle, not"
+      Assert (Style_Rules'Object_Size = 1176 * 8,
+              "a Style_Rules stays 1176 bytes, behind the handle, not"
               & Natural'Image (Style_Rules'Object_Size / 8));
+      Assert (Resolved_Style'Object_Size = 856 * 8,
+              "a Resolved_Style stays 856 bytes, not"
+              & Natural'Image (Resolved_Style'Object_Size / 8));
       Assert (Style_Definition'Object_Size <= 288 * 8,
               "a Style_Definition is the sixteen slots and their counts");
    end Test_Widths;

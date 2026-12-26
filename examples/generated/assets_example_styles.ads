@@ -101,7 +101,7 @@ package Assets_Example_Styles is
      Style_Of
         .Display (Grid)
         .Grid_Columns (Grid_Columns_Value (6))
-        .Grid_Columns ((Count => 6, Names => No_Line_Names, Tracks => [1 => (Track_Fr, 1.0, others => <>), 2 => (Track_Fr, 1.0, others => <>), 3 => (Track_Fr, 1.0, others => <>), 4 => (Track_Fr, 1.0, others => <>), 5 => (Track_Fr, 1.0, others => <>), 6 => (Track_Fr, 1.0, others => <>), others => <>]))
+        .Grid_Columns (Track_List ([1 .. 6 => Fr_Track (1.0)]))
         .Gap (Gap (Px (12.0)))
      .Build;
 
@@ -138,7 +138,7 @@ package Assets_Example_Styles is
      Style_Of
         .Display (Grid)
         .Grid_Columns (Grid_Columns_Value (4))
-        .Grid_Columns ((Count => 4, Names => No_Line_Names, Tracks => [1 => (Track_Fr, 1.0, others => <>), 2 => (Track_Fr, 1.0, others => <>), 3 => (Track_Fr, 1.0, others => <>), 4 => (Track_Fr, 1.0, others => <>), others => <>]))
+        .Grid_Columns (Track_List ([1 .. 4 => Fr_Track (1.0)]))
         .Gap (Gap (Px (12.0)))
      .Build;
 
@@ -175,7 +175,7 @@ package Assets_Example_Styles is
      Style_Of
         .Display (Grid)
         .Grid_Columns (Grid_Columns_Value (3))
-        .Grid_Columns ((Count => 3, Names => No_Line_Names, Tracks => [1 => (Track_Fr, 1.0, others => <>), 2 => (Track_Fr, 1.0, others => <>), 3 => (Track_Fr, 1.0, others => <>), others => <>]))
+        .Grid_Columns (Track_List ([1 .. 3 => Fr_Track (1.0)]))
         .Gap (Gap (Px (12.0)))
      .Build;
 

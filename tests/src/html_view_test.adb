@@ -2563,6 +2563,12 @@ procedure Html_View_Test is
       end;
 
       Load
+        ("<!DOCTYPE html><style>body{margin:0}</style><div style=""width:400px;display:flex;"
+         & "flex-direction:column;align-items:flex-start""><div id=B1 style=""align-self:normal;"
+         & "height:20px;background:rgb(10,20,1);""></div></div>");
+      Expect ("flex items: align-self: normal stretches", 1, 0.0, 0.0, 400.0, 20.0);
+
+      Load
         ("<!DOCTYPE html><style>body{margin:0;font-size:16px;line-height:1.0}td,th{pad"
          & "ding:0}</style><div style=""position:relative;width:400px;height:300px;displa"
          & "y:flex;flex-direction:column;align-items:flex-start""><div id=B1 style=""flex:"

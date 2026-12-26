@@ -7,8 +7,6 @@ with Adi.Assets;
 with Adi.CSS_Styles;  use Adi.CSS_Styles;
 with Adi.Layout_Util; use Adi.Layout_Util;
 
-with Adi.Grid_Areas;
-
 with Adi.CSS_Calc;
 
 package body Adi.Widget.Box is
@@ -226,9 +224,9 @@ package body Adi.Widget.Box is
       else
          --  Column: stretch is the default, so a child without a width
          --  of its own, nor an auto margin across, spans the line.
-         if (Child_Style.Align_Self = Adi.CSS_Styles.Stretch
+         if (Child_Style.Align_Self in Normal | Adi.CSS_Styles.Stretch
              or else (Child_Style.Align_Self = Auto
-                      and then Style.Align_Items = Adi.CSS_Styles.Stretch))
+                      and then Style.Align_Items in Normal | Adi.CSS_Styles.Stretch))
            and then Child_Style.Margin (Left).Kind /= Auto
            and then Child_Style.Margin (Right).Kind /= Auto
          then
@@ -596,12 +594,11 @@ package body Adi.Widget.Box is
          Result := Make_Size (Main_Sum, Cross_Max, Direction);
       elsif Style.Display = Grid or else Style.Display = Inline_Grid then
          declare
-            Areas       : constant Adi.Grid_Areas.Area_Map := Areas_Of (Style);
             Ctx         : constant Grid_Layout_Context :=
               Make_Grid_Context (Style, (0.0, 0.0, 0.0, 0.0));
-            Cols        : constant Natural := Grid_Column_Count (Style, Areas);
-            Tracks      : constant Grid_Track_List := Grid_Tracks (Style, Areas);
-            Explicit_Rows : constant Natural := Grid_Row_Count (Style, Areas);
+            Cols        : Natural renames Ctx.Columns;
+            Tracks      : Solver_Track_List renames Ctx.Column_Tracks;
+            Explicit_Rows : Natural renames Ctx.Explicit_Rows;
             Max_Child_H : Pixel_Type := 0.0;
             Rows        : Natural := 0;
          begin
@@ -1044,12 +1041,11 @@ package body Adi.Widget.Box is
             --  Again: Row_Items above may have dispatched.
             Grid_Style : Resolved_Style renames
               Part_Style_Again (W, Main_Part).all;
-            Areas  : constant Adi.Grid_Areas.Area_Map := Areas_Of (Grid_Style);
             Ctx    : constant Grid_Layout_Context :=
               Make_Grid_Context (Grid_Style, (0.0, 0.0, 0.0, 0.0));
-            Cols   : constant Natural := Grid_Column_Count (Grid_Style, Areas);
-            Tracks : constant Grid_Track_List := Grid_Tracks (Grid_Style, Areas);
-            Explicit_Rows : constant Natural := Grid_Row_Count (Grid_Style, Areas);
+            Cols   : Natural renames Ctx.Columns;
+            Tracks : Solver_Track_List renames Ctx.Column_Tracks;
+            Explicit_Rows : Natural renames Ctx.Explicit_Rows;
             N      : constant Natural := Child_Count (W);
 
             type Child_Min_Info is record

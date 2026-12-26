@@ -268,6 +268,7 @@ procedure Parser_Slots_Test is
      & " row-gap: 1px; column-gap: 2px;"
      & " grid-template-columns: 1fr 2fr; grid-template-rows: 3;"
      & " grid-template-areas: 'a b';"
+     & " grid-auto-columns: 1px; grid-auto-rows: 1px 2px; grid-auto-flow: dense;"
      & " align-self: center; flex-grow: 1; flex-shrink: 2;"
      & " flex-basis: 10px; order: 3; grid-area: a;"
      & " grid-column: 2 / span 2; grid-row: 3 / span 3;"
@@ -342,15 +343,13 @@ procedure Parser_Slots_Test is
       Assert (Slot_Count (Tracks) = 2,
               "grid-template-columns carries the track list beside its"
               & " count, not" & Natural'Image (Slot_Count (Tracks)));
-      Assert (Opt_Grid_Tracks.Resolve
-                (Rules_Of (Tracks).Grid_Column_Tracks).Count = 3,
+      Assert (Tracks_Of (Opt_Grid_Tracks.Resolve (Rules_Of (Tracks).Grid_Column_Tracks)).Count = 3,
               "with the tracks the value named");
       Assert (Slot_Count (Dropped) = 2,
               "and `none` names the track list beside the count rather"
               & " than leaving it to the cascade, at"
               & Natural'Image (Slot_Count (Dropped)));
-      Assert (Opt_Grid_Tracks.Resolve
-                (Rules_Of (Dropped).Grid_Column_Tracks).Count = 0,
+      Assert (Tracks_Of (Opt_Grid_Tracks.Resolve (Rules_Of (Dropped).Grid_Column_Tracks)).Count = 0,
               "with no track list beside it");
 
       Assert (Slot_Count (Flow) = 2,
@@ -519,6 +518,12 @@ procedure Parser_Slots_Test is
       D ("grid-template: 1fr / 1fr 2fr",
          "grid_columns/0 grid_columns/1 grid_rows/0 grid_rows/1 grid_template_areas/0"),
       D ("grid-template-areas: 'a b'", "grid_template_areas/0"),
+      D ("grid: auto-flow 1px / 2px",
+         "grid_columns/0 grid_columns/1 grid_rows/0 grid_rows/1 grid_template_areas/0"
+         & " grid_auto_columns/0 grid_auto_rows/0 grid_auto_flow/0"),
+      D ("grid-auto-columns: 1px", "grid_auto_columns/0"),
+      D ("grid-auto-rows: 1px", "grid_auto_rows/0"),
+      D ("grid-auto-flow: column", "grid_auto_flow/0"),
       D ("grid-column-start: 2", "grid_column/0 grid_area/1"),
       D ("grid-column-end: span 2", "grid_column_span/0 grid_area/3"),
       D ("grid-row-start: 2", "grid_row/0 grid_area/0"),

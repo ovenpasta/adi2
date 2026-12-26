@@ -10054,20 +10054,7 @@ package body Adi.Widget is
                Info.Flex_Shrink := Item.Flex.Shrink;
                Info.Flex_Basis  := Pixel_Type (Item.Flex.Basis);
 
-               case Item.Flex.Align_Self is
-                  when Auto =>
-                     Info.Align_Self := Auto;
-                  when Flex_Start =>
-                     Info.Align_Self := Flex_Start;
-                  when Flex_End =>
-                     Info.Align_Self := Flex_End;
-                  when Center =>
-                     Info.Align_Self := Center;
-                  when Baseline =>
-                     Info.Align_Self := Baseline;
-                  when Stretch =>
-                     Info.Align_Self := Stretch;
-               end case;
+               Info.Align_Self := To_Flex_Self (Item.Flex.Align_Self);
 
                --  Size constraints (convert to main/cross axis)
                if Is_Row_Direction (Container_Style.Flex_Direction) then

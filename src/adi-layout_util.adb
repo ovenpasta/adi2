@@ -861,7 +861,7 @@ package body Adi.Layout_Util is
       --  Auto and content both derive the basis from the item, so only a
       --  declared one is definite.
       Info.Basis_Is_Definite := Style.Flex_Basis.Kind = Fixed;
-      Info.Align_Self := Style.Align_Self;
+      Info.Align_Self := To_Flex_Self (Style.Align_Self);
 
       Info.Max_Main  := Get_Main_Size (Sizes.Max, Direction);
       Info.Max_Cross := Get_Cross_Size (Sizes.Max, Direction);
@@ -918,9 +918,12 @@ package body Adi.Layout_Util is
      ((Container       => Container,
        Direction       => Style.Flex_Direction,
        Wrap            => Style.Flex_Wrap,
-       Justify_Content => Style.Justify_Content,
-       Align_Items     => Style.Align_Items,
-       Align_Content   => Style.Align_Content,
+       Justify_Content =>
+         (if Style.Justify_Content in Flex_Justify then Style.Justify_Content else Flex_Start),
+       Align_Items     =>
+         (if Style.Align_Items in Flex_Align then Style.Align_Items else Stretch),
+       Align_Content   =>
+         (if Style.Align_Content in Flex_Lines then Style.Align_Content else Stretch),
        Main_Gap        => Get_Main_Gap (Style.Gap, Style.Flex_Direction),
        Cross_Gap       => Get_Cross_Gap (Style.Gap, Style.Flex_Direction),
        Inline_Direction => Style.Direction));
@@ -1514,6 +1517,10 @@ package body Adi.Layout_Util is
                Between := Pixel_Type'Max (0.0, Free_Cross)
                  / Pixel_Type (Line_Count);
                Pos := Between / 2.0;
+            when Adi.CSS_Styles.Space_Evenly =>
+               Between := Pixel_Type'Max (0.0, Free_Cross)
+                 / Pixel_Type (Line_Count + 1);
+               Pos := Between;
             when Adi.CSS_Styles.Stretch =>
                --  Only free space is shared out; lines never shrink to
                --  fit a container smaller than their content.
@@ -1559,7 +1566,7 @@ package body Adi.Layout_Util is
                Line_Cross : constant Pixel_Type := Lines (L).Cross_Size;
                Room : constant Pixel_Type :=
                  Pixel_Type'Max (0.0, Line_Cross - Before - After);
-               Effective_Align : Align_Items_Value;
+               Effective_Align : Flex_Align;
                Cross_Start : Pixel_Type;
                Autos : constant Pixel_Type :=
                  Cross_Before (Child.Auto_Margin) + Cross_After (Child.Auto_Margin);
@@ -1761,7 +1768,7 @@ package body Adi.Layout_Util is
          --  list is provided, otherwise fall back to equal distribution.
          if Context.Column_Tracks.Count = Cols then
             declare
-               Tracks : Grid_Track_Array renames Context.Column_Tracks.Tracks;
+               Tracks : Solver_Track_Array renames Context.Column_Tracks.Tracks;
                Auto_W_H : Heap_Pixels.Holder (1, Cols);
                Auto_W : Pixel_Array renames Auto_W_H.Data.all;
             begin
@@ -1901,7 +1908,7 @@ package body Adi.Layout_Util is
                      for K in C .. C + CS - 1 loop
                         declare
                            Listed : constant Boolean := Context.Column_Tracks.Count = Cols;
-                           Min_Kind : constant Grid_Track_Min_Kind :=
+                           Min_Kind : constant Solver_Min_Kind :=
                              (if Listed then Context.Column_Tracks.Tracks (K).Min_Kind
                               else Min_Auto);
                            --  What the item holds the track to by its
@@ -1961,7 +1968,7 @@ package body Adi.Layout_Util is
          --  expansion of the auto/px columns left.
          if Context.Column_Tracks.Count = Cols then
             declare
-               Tracks     : Grid_Track_Array renames Context.Column_Tracks.Tracks;
+               Tracks     : Solver_Track_Array renames Context.Column_Tracks.Tracks;
                Fixed_Post : Pixel_Type := 0.0;
                Fr_Px      : Pixel_Type;
             begin
@@ -2182,15 +2189,6 @@ package body Adi.Layout_Util is
 
    function Areas_Of (Style : Resolved_Style) return Adi.Grid_Areas.Area_Map is
      (Adi.Grid_Areas.Read (Text_Of (Style.Grid_Template_Areas)));
-
-   function Grid_Column_Count
-     (Style : Resolved_Style; Areas : Adi.Grid_Areas.Area_Map) return Positive is
-     (Positive'Max (1, Natural'Max (Natural (Style.Grid_Columns),
-                                    Adi.Grid_Areas.Columns (Areas))));
-
-   function Grid_Row_Count
-     (Style : Resolved_Style; Areas : Adi.Grid_Areas.Area_Map) return Natural is
-     (Natural'Max (Natural (Style.Grid_Rows), Adi.Grid_Areas.Rows (Areas)));
 
    --  The lines of one axis that carry the name Name & Suffix,
    --  ascending: the template's, and an area's -start or -end line.
@@ -2446,12 +2444,12 @@ package body Adi.Layout_Util is
          Row, Row_Span);
    end Place_Item;
 
-   function Is_Definite_Track (Spec : Grid_Track_Spec) return Boolean is
+   function Is_Definite_Track (Spec : Solver_Track) return Boolean is
      (case Spec.Kind is
          when Track_Auto | Track_Fr | Track_Min_Content | Fit_Track_Kind => False,
          when Track_Px | Track_Pix | Track_Em | Track_Rem => True);
 
-   function Track_Length_Px (Kind : Grid_Track_Kind; Value : Float) return Pixel_Type is
+   function Track_Length_Px (Kind : Solver_Track_Kind; Value : Float) return Pixel_Type is
      (case Kind is
          when Track_Px | Track_Fit_Px   => Length_To_Px (Px (Value)),
          when Track_Pix | Track_Fit_Pix => Length_To_Px (Pix (Value)),
@@ -2459,13 +2457,13 @@ package body Adi.Layout_Util is
          when Track_Rem | Track_Fit_Rem => Length_To_Px ((Amount => Value, Unit => Root_Em)),
          when Track_Auto | Track_Fr | Track_Min_Content => 0.0);
 
-   function Definite_Track_Px (Spec : Grid_Track_Spec) return Pixel_Type is
+   function Definite_Track_Px (Spec : Solver_Track) return Pixel_Type is
      (if Is_Definite_Track (Spec) then Track_Length_Px (Spec.Kind, Spec.Value) else 0.0);
 
-   function Fit_Track_Limit_Px (Spec : Grid_Track_Spec) return Pixel_Type is
+   function Fit_Track_Limit_Px (Spec : Solver_Track) return Pixel_Type is
      (Track_Length_Px (Spec.Kind, Spec.Value));
 
-   function Track_Min_Px (Spec : Grid_Track_Spec) return Pixel_Type is
+   function Track_Min_Px (Spec : Solver_Track) return Pixel_Type is
      (Track_Length_Px
         ((case Length_Track_Min'(Spec.Min_Kind) is
              when Min_Px  => Track_Px,
@@ -2474,42 +2472,136 @@ package body Adi.Layout_Util is
              when Min_Rem => Track_Rem),
          Spec.Min_Value));
 
-   function Grid_Tracks
-     (Style : Resolved_Style; Areas : Adi.Grid_Areas.Area_Map) return Grid_Track_List
-   is
-      Result : Grid_Track_List := Grid_Column_Tracks (Style);
-      Want   : constant Positive := Grid_Column_Count (Style, Areas);
+   --  Track as this solver takes it; False where it cannot size it.
+   function To_Solver (Track : Grid_Track; S : out Solver_Track) return Boolean is
+      Kind : Solver_Track_Kind;
+
+      --  A length's kind among the four the solver holds.
+      function Length_Kind (L : Length_Value; Kind : out Solver_Track_Kind) return Boolean is
+      begin
+         Kind := (case L.Unit is
+                     when Pix     => Track_Pix,
+                     when Em      => Track_Em,
+                     when Root_Em => Track_Rem,
+                     when others  => Track_Px);
+         return L.Unit in Px | Pix | Em | Root_Em;
+      end Length_Kind;
+
+      function Sized (Size : Track_Max) return Boolean is
+      begin
+         case Size.Kind is
+            when By_Length =>
+               if not Length_Kind (Size.Length, Kind) then
+                  return False;
+               end if;
+               S := (Kind, Size.Length.Amount, others => <>);
+            when By_Auto | By_Max_Content => S := (Track_Auto, 0.0, others => <>);
+            when By_Min_Content           => S := (Track_Min_Content, 0.0, others => <>);
+            when By_Flex                  => S := (Track_Fr, Size.Factor, others => <>);
+         end case;
+         return S.Kind /= Track_Fr or else S.Value > 0.0;
+      end Sized;
    begin
-      if Result.Count in 1 .. Want - 1 and then Want <= Max_Grid_Tracks then
-         for C in Result.Count + 1 .. Want loop
-            Result.Tracks (C) := (Track_Auto, 0.0, others => <>);
-         end loop;
-         Result.Count := Want;
+      S := (others => <>);
+      case Track.Form is
+         when Track_Fit_Content => return False;
+         when Track_Minmax      =>
+            if not Sized (Track.Max) then
+               return False;
+            elsif Track in Auto_Track | Min_Content_Track | Max_Content_Track
+              or else (Track.Max.Kind = By_Length
+                       and then Track = Length_Track (Track.Max.Length))
+            then
+               return True;
+            end if;
+            --  A length maximum is one the track grows up to.
+            S.Kind := (case S.Kind is
+                          when Track_Px  => Track_Fit_Px,
+                          when Track_Pix => Track_Fit_Pix,
+                          when Track_Em  => Track_Fit_Em,
+                          when Track_Rem => Track_Fit_Rem,
+                          when others    => S.Kind);
+            case Track.Min.Kind is
+               when By_Auto        => S.Min_Kind := Min_Auto;
+               when By_Min_Content => S.Min_Kind := Min_Min_Content;
+               when By_Max_Content => S.Min_Kind := Min_Max_Content;
+               when By_Length      =>
+                  if not Length_Kind (Track.Min.Length, Kind) then
+                     return False;
+                  end if;
+                  S.Min_Kind := (case Kind is
+                                    when Track_Pix => Min_Pix,
+                                    when Track_Em  => Min_Em,
+                                    when Track_Rem => Min_Rem,
+                                    when others    => Min_Px);
+                  S.Min_Value := Track.Min.Length.Amount;
+            end case;
+            return True;
+      end case;
+   end To_Solver;
+
+   function To_Solver (List : Grid_Track_List; S : out Solver_Track_List) return Boolean is
+     (List.Repeat.Kind = No_Auto_Repeat
+      and then (for all I in 1 .. List.Count => To_Solver (List.Tracks (I), S.Tracks (I))));
+
+   function Template_Of (Style : Resolved_Style) return Solver_Template is
+      T    : Solver_Template;
+      List : Grid_Track_List;
+   begin
+      T.Columns := Natural (Style.Grid_Columns);
+      T.Rows := Natural (Style.Grid_Rows);
+      if Style.Column_Tracks /= No_Grid_Tracks then
+         List := Grid_Column_Tracks (Style);
+         if To_Solver (List, T.Column_Tracks) then
+            T.Column_Tracks.Count := List.Count;
+            if List.Count > 0 then
+               T.Columns := List.Count;
+            end if;
+            T.Column_Names := List.Names;
+         else
+            T.Columns := 0;
+         end if;
       end if;
-      return Result;
-   end Grid_Tracks;
+      if Style.Row_Tracks /= No_Grid_Tracks then
+         List := Grid_Row_Tracks (Style);
+         T.Row_Names := List.Names;
+         if List.Count > 0 then
+            T.Rows := List.Count;
+         end if;
+      end if;
+      return T;
+   end Template_Of;
 
    function Make_Grid_Context
      (Style     : Resolved_Style;
       Container : Rectangle) return Grid_Layout_Context
    is
-      Areas : constant Adi.Grid_Areas.Area_Map := Areas_Of (Style);
+      Areas    : constant Adi.Grid_Areas.Area_Map := Areas_Of (Style);
+      Template : Solver_Template := Template_Of (Style);
+      Columns  : constant Positive :=
+        Positive'Max (1, Natural'Max (Template.Columns, Adi.Grid_Areas.Columns (Areas)));
+      Tracks   : Solver_Track_List renames Template.Column_Tracks;
    begin
+      if Tracks.Count in 1 .. Columns - 1 and then Columns <= Max_Grid_Tracks then
+         for C in Tracks.Count + 1 .. Columns loop
+            Tracks.Tracks (C) := (Track_Auto, 0.0, others => <>);
+         end loop;
+         Tracks.Count := Columns;
+      end if;
       return
      ((Container             => Container,
-       Columns               => Grid_Column_Count (Style, Areas),
-       Explicit_Rows         => Grid_Row_Count (Style, Areas),
+       Columns               => Columns,
+       Explicit_Rows         =>
+         Natural'Max (Template.Rows, Adi.Grid_Areas.Rows (Areas)),
        Row_Gap               => Get_Row_Gap (Style.Gap),
        Column_Gap            => Get_Column_Gap (Style.Gap),
        Use_Preferred_Floor_X => not Is_Scroll_Container (Style.Overflow_X),
        Use_Preferred_Floor_Y => not Is_Scroll_Container (Style.Overflow_Y),
        Flex_Holds_Items      => False,
-       Column_Tracks         => Grid_Tracks (Style, Areas),
+       Column_Tracks         => Tracks,
        Areas                 => Areas,
-       Column_Names          =>
-         Adi.Grid_Lines.Read (Text_Of (Grid_Column_Tracks (Style).Names)),
-       Row_Names             =>
-         Adi.Grid_Lines.Read (Text_Of (Style.Grid_Row_Names)),
+       Column_Names          => Adi.Grid_Lines.Read (Text_Of (Template.Column_Names)),
+       Row_Names             => Adi.Grid_Lines.Read (Text_Of (Template.Row_Names)),
        Inline_Direction      => Style.Direction));
    end Make_Grid_Context;
 

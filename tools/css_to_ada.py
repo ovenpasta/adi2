@@ -253,6 +253,8 @@ FLEX_WRAP_MAP = {
 
 # CSS justify-content values to Ada
 JUSTIFY_CONTENT_MAP = {
+    "normal": "Normal",
+    "stretch": "Stretch",
     "flex-start": "Flex_Start",
     "start": "Flex_Start",
     "flex-end": "Flex_End",
@@ -265,10 +267,13 @@ JUSTIFY_CONTENT_MAP = {
 
 # CSS align-items values to Ada
 ALIGN_ITEMS_MAP = {
+    "normal": "Normal",
     "flex-start": "Flex_Start",
     "start": "Flex_Start",
+    "self-start": "Flex_Start",
     "flex-end": "Flex_End",
     "end": "Flex_End",
+    "self-end": "Flex_End",
     "center": "Center",
     "baseline": "Baseline",
     "stretch": "Stretch",
@@ -276,11 +281,14 @@ ALIGN_ITEMS_MAP = {
 
 # CSS align-self values to Ada
 ALIGN_SELF_MAP = {
+    "normal": "Normal",
     "auto": "Auto",
     "flex-start": "Flex_Start",
     "start": "Flex_Start",
+    "self-start": "Flex_Start",
     "flex-end": "Flex_End",
     "end": "Flex_End",
+    "self-end": "Flex_End",
     "center": "Center",
     "baseline": "Baseline",
     "stretch": "Stretch",
@@ -288,6 +296,7 @@ ALIGN_SELF_MAP = {
 
 # CSS align-content values to Ada
 ALIGN_CONTENT_MAP = {
+    "normal": "Normal",
     "flex-start": "Flex_Start",
     "start": "Flex_Start",
     "flex-end": "Flex_End",
@@ -295,6 +304,7 @@ ALIGN_CONTENT_MAP = {
     "center": "Center",
     "space-between": "Space_Between",
     "space-around": "Space_Around",
+    "space-evenly": "Space_Evenly",
     "stretch": "Stretch",
 }
 
@@ -342,7 +352,8 @@ def unqualified(value: str, baseline: bool) -> str:
     for overflow in ("safe ", "unsafe "):
         if v.startswith(overflow):
             rest = v[len(overflow):]
-            return rest if rest in ("start", "end", "flex-start", "flex-end", "center") else ""
+            return rest if rest in ("start", "end", "self-start", "self-end",
+                                    "flex-start", "flex-end", "center") else ""
     if baseline and v == "first baseline":
         return "baseline"
     return v
@@ -840,120 +851,12 @@ def is_negative_length(token: str) -> bool:
     return length is not None and length.amount < 0.0
 
 
-#  Adi.CSS_Styles.Max_Grid_Tracks in src/adi-css_styles.ads, the length
-#  of the Grid_Track_Array a Grid_Track_List holds. A longer list is
-#  refused here and the sizes dropped, leaving the bare column count, so
-#  a value below the Ada one would drop tracks the runtime parser keeps.
-MAX_GRID_TRACKS = 16
-
-
 def _finite(text: str) -> float:
     """A CSS <number> (parse_css_number); ValueError where it is none."""
     v = parse_css_number(text)
     if v is None:
         raise ValueError(text)
     return v
-
-
-def _parse_one_track_token(token: str) -> Optional[tuple]:
-    """Parse a single size token into (kind, value), or (kind, value,
-    min_kind, min_value) for a minmax() whose minimum is not auto.
-    kind is 'auto', 'fr', 'px', 'pix', 'min-content', 'em' or 'rem', or a
-    'fit-' length; min_kind 'px', 'pix', 'em', 'rem', 'min-content' or
-    'max-content'. minmax(min, max) grows from its min, a track size other
-    than fr or 0, up to its max. Returns None on unknown syntax.
-    Adi.CSS_Parser.Parse_Grid_Tracks reads the same."""
-    t = token.strip().lower()
-    if t in ("auto", "max-content"):
-        return ("auto", 0.0)
-    if t == "min-content":
-        return ("min-content", 0.0)
-    if t.startswith("minmax(") and t.endswith(")") and len(t) > 8:
-        inner = t[7:-1]
-        if "," not in inner:
-            return None
-        lo, hi = (x.strip() for x in inner.split(",", 1))
-        if lo == "0":
-            low = ("px", 0.0)
-        elif lo in ("auto", "min-content", "max-content"):
-            low = (lo, 0.0)
-        else:
-            low = _parse_one_track_token(lo)
-            if low is None or low[0] not in ("px", "pix", "em", "rem"):
-                return None
-        if not hi or hi.startswith("minmax("):
-            return None
-        high = _parse_one_track_token(hi)
-        if high is None:
-            return None
-        #  A length maximum is one the track grows up to.
-        fit = {"px": "fit-px", "pix": "fit-pix", "em": "fit-em", "rem": "fit-rem"}
-        kind = fit.get(high[0], high[0])
-        if low[0] == "auto":
-            return (kind, high[1])
-        return (kind, high[1], low[0], low[1])
-    if t.endswith("rem"):
-        try:
-            v = _finite(t[:-3])
-            return ("rem", v) if v >= 0.0 else None
-        except ValueError:
-            return None
-    if t.endswith("em"):
-        try:
-            v = _finite(t[:-2])
-            return ("em", v) if v >= 0.0 else None
-        except ValueError:
-            return None
-    if t.endswith("fr"):
-        try:
-            v = _finite(t[:-2])
-            return ("fr", v) if v > 0.0 else None
-        except ValueError:
-            return None
-    # Before px: pix ends in "ix", so the px branch would not claim it,
-    # but the two are easy to reorder by accident.
-    if t.endswith("pix"):
-        try:
-            v = _finite(t[:-3])
-            return ("pix", v) if v >= 0.0 else None
-        except ValueError:
-            return None
-    if t.endswith("px"):
-        try:
-            v = _finite(t[:-2])
-            return ("px", v) if v >= 0.0 else None
-        except ValueError:
-            return None
-    return None
-
-
-def _tokenize_track_list(value: str) -> Optional[list[str]]:
-    """Split a track-list value into tokens, respecting repeat(...) as one token."""
-    tokens: list[str] = []
-    i = 0
-    while i < len(value):
-        if value[i] in (" ", "\t"):
-            i += 1
-            continue
-        start = i
-        depth = 0
-        while i < len(value):
-            c = value[i]
-            if c == "(":
-                depth += 1
-            elif c == ")":
-                if depth > 0:
-                    depth -= 1
-                if depth == 0:
-                    i += 1  # include ')'
-                    break
-            elif c in (" ", "\t") and depth == 0:
-                break
-            i += 1
-        tok = value[start:i].strip()
-        if tok:
-            tokens.append(tok)
-    return tokens if tokens else None
 
 
 def _ada_int(text: str) -> int:
@@ -1032,143 +935,407 @@ class _LineNames:
         return "/".join(f"{line} " + " ".join(names) for line, names in self.groups)
 
 
-def parse_grid_track_list(
-    value: str,
-) -> Optional[tuple[int, Optional[list[tuple]], str]]:
-    """A grid-template-* value as (count, specs, names): parse_grid_tracks'
-    two, and the names its lines carry in Adi.Grid_Lines' normal form
-    ("" for none). Line names come in brackets before, between and
-    after sizes, inside repeat() too; repeat() takes a track list.
-    Adi.CSS_Parser.Parse_Grid_Tracks reads the same grammar."""
+#  Adi.CSS_Styles.Max_Grid_Tracks: past it a list gives up its sizes and
+#  its count stands alone.
+MAX_GRID_TRACKS = 16
+
+#  A track as its Ada expression, and whether it is CSS's <fixed-size>.
+Track = tuple[str, bool]
+
+_BREADTH_KINDS = {"auto": "By_Auto", "min-content": "By_Min_Content",
+                  "max-content": "By_Max_Content"}
+_KEYWORD_TRACKS = {"By_Auto": "Auto_Track", "By_Min_Content": "Min_Content_Track",
+                   "By_Max_Content": "Max_Content_Track"}
+
+
+def _parse_track_breadth(t: str) -> Optional[tuple[str, str]]:
+    """A <track-breadth> as its Adi.CSS_Styles.Track_Size_Kind and its
+    factor or length in Ada, as Adi.CSS_Parser.Parse_Track_Breadth."""
+    t = t.strip(" \t\n\r").lower()
+    if t in _BREADTH_KINDS:
+        return (_BREADTH_KINDS[t], "")
+    if t.endswith("fr"):
+        factor = parse_css_number(t[:-2])
+        return ("By_Flex", format_float(factor)) if factor is not None and factor >= 0.0 else None
+    #  A number but 0 is no length here, nor is a negative one; what a
+    #  calc() folds to is held to zero.
+    length = parse_length(t)
+    if length is None or parse_css_number(t) not in (None, 0.0):
+        return None
+    if length.unit != "Calc" and length.amount < 0.0:
+        if not is_math_function(t):
+            return None
+        length = ParsedLength(0.0, length.unit)
+    return ("By_Length", generate_length_ada(length))
+
+
+def _parse_track_size(t: str) -> Optional[Track]:
+    """A <track-size>, as Adi.CSS_Parser.Parse_Track_Size reads it."""
+    def bound(kind: str, value: str) -> str:
+        return f"({kind}, {value})" if value else f"(Kind => {kind})"
+
+    if len(t) > 8 and t.startswith("minmax(") and t.endswith(")"):
+        inner = t[7:-1]
+        first = _first_list_item(inner)
+        low = _parse_track_breadth(first)
+        high = _parse_track_breadth(inner[len(first) + 1:]) if first != inner else None
+        if low is None or high is None or low[0] == "By_Flex":
+            return None
+        if low == high:
+            return _parse_track_size(first.strip(" \t\n\r"))
+        return (f"Minmax_Track ({bound(*low)}, {bound(*high)})",
+                "By_Length" in (low[0], high[0]))
+    if len(t) > 13 and t.startswith("fit-content(") and t.endswith(")"):
+        limit = _parse_track_breadth(t[12:-1])
+        if limit is None or limit[0] != "By_Length":
+            return None
+        return (f"Fit_Content_Track ({limit[1]})", False)
+    size = _parse_track_breadth(t)
+    if size is None:
+        return None
+    kind, value = size
+    if kind == "By_Length":
+        return (f"Length_Track ({value})", True)
+    if kind == "By_Flex":
+        return (f"Fr_Track ({value})", False)
+    return (_KEYWORD_TRACKS[kind], False)
+
+
+def _track_token_end(v: str, i: int, hi: int) -> int:
+    """Past the track token starting at v[i]: a function to its closing
+    parenthesis, else up to a space, a bracket or a quote."""
+    depth = 0
+    for k in range(i, hi):
+        if v[k] == "(":
+            depth += 1
+        elif v[k] == ")":
+            if depth <= 1:
+                return k + 1
+            depth -= 1
+        elif depth == 0 and k > i and (v[k] in _CSS_SPACE or v[k] in "[]\"'"):
+            return k
+    return hi
+
+
+@dataclass
+class GridTracks:
+    """A track list: how many tracks it names, their Ada expressions
+    where they are held, its lines' names in Adi.Grid_Lines' normal form
+    and its auto-repeat (kind, first, last, names)."""
+    count: int = 0
+    tracks: list[str] = field(default_factory=list)
+    names: str = ""
+    repeat: Optional[tuple[str, int, int, str]] = None
+
+    def ada(self) -> str:
+        if not self.tracks:
+            return (f"(Names => {_line_names_ada(self.names)}, others => <>)"
+                    if self.names else "Default_Grid_Track_List")
+        runs: list[list] = []
+        for i, track in enumerate(self.tracks, 1):
+            if runs and runs[-1][2] == track:
+                runs[-1][1] = i
+            else:
+                runs.append([i, i, track])
+        text = ", ".join(f"{a} => {t}" if a == b else f"{a} .. {b} => {t}" for a, b, t in runs)
+        more = f", {_line_names_ada(self.names)}" if self.names else ""
+        if self.repeat:
+            kind, first, last, names = self.repeat
+            more += f", Repeat => ({kind}, {first}, {last}, {_line_names_ada(names)})"
+        return f"Track_List ([{text}]{more})"
+
+
+def parse_tracks(value: str, used: str = "columns") -> Optional[GridTracks]:
+    """A track list written for "columns" or "rows", a template; for
+    "areas", a template beside area strings; or for "auto",
+    grid-auto-columns and -rows. None where the grammar refuses it.
+    Adi.CSS_Parser.Parse_Tracks reads the same."""
     src = value.strip(" \t\n\r")
     v = _ascii_lower(src)
-    if not v or v == "none":
+    template = used in ("columns", "rows")
+    if not v:
         return None
+    if template and v == "none":
+        return GridTracks()
+    if template and re.match(r"^\+?[0-9]+$", v):
+        #  As many equal columns; rows sized by their content.
+        n = _ada_int(v)
+        if n <= 0:
+            return None
+        equal = used == "columns" and n <= MAX_GRID_TRACKS
+        return GridTracks(n, ["Fr_Track (1.0)"] * n if equal else [])
 
     count = 0
-    specs: list[tuple] = []
+    tracks: list[Track] = []
     names = _LineNames()
+    pattern = _LineNames()
+    repeat: Optional[tuple[str, int, int, str]] = None
+    before = 0
     natural_last = 2**31 - 1
 
-    def append(spec) -> None:
-        nonlocal count
-        if len(specs) < MAX_GRID_TRACKS:
-            specs.append(spec)
-        count = min(natural_last, count + 1)
-
-    def read_names(first: int, last: int) -> bool:
-        if count >= GRID_MAX_NAMED_LINE:
+    def read_names(first: int, last: int, to: _LineNames, offset: int) -> bool:
+        if count >= GRID_MAX_NAMED_LINE or used == "auto":
             return False
         for word in re.split(r"[ \t\n\r\f]+", src[first:last]):
             if not word:
                 continue
             if not is_grid_line_name(word):
                 return False
-            names.add(count + 1, word)
-        return names.ok
+            to.add(count - offset + 1, word)
+        return to.ok
 
     def read_repeat(token: str, at: int) -> bool:
         """repeat(N, list), token the whole of it, from v[at]."""
-        nonlocal count
-        comma = token.find(",", 7, len(token) - 1)
-        if comma < 0:
+        nonlocal count, repeat, before
+        comma = token.find(",")
+        if not template or comma < 0 or comma + 1 > len(token) - 2:
             return False
-        reps_text = token[7:comma].strip(" \t\n\r")
-        if not re.match(r"^[0-9]+$", reps_text):
-            return False
-        reps = _ada_int(reps_text)
-        if reps <= 0 or comma + 1 > len(token) - 2:
-            return False
-        for r in range(1, reps + 1):
+        times = token[7:comma].strip(" \t\n\r")
+        lo, hi = at + comma + 1, at + len(token) - 1
+        if times in ("auto-fill", "auto-fit"):
             before = count
+            if (repeat is not None or not read_list(lo, hi, "auto-repeat")
+                    or count > MAX_GRID_TRACKS):
+                return False
+            repeat = ("Auto_Fill" if times == "auto-fill" else "Auto_Fit",
+                      before + 1, count, pattern.normal_form())
+            return True
+        reps = _ada_int(times) if re.match(r"^\+?[0-9]+$", times) else 0
+        for r in range(1, reps + 1):
+            count_before = count
             named_before = names.normal_form()
-            sizes = read_list(at + comma + 1, at + len(token) - 1, True)
-            if sizes is None or sizes == 0:
+            if not read_list(lo, hi, "repeat"):
                 return False
             if (count > MAX_GRID_TRACKS and r < reps
                     and names.normal_form() == named_before):
-                each = count - before
-                if each == 0:
-                    break
+                each = count - count_before
                 count = min(natural_last, count + (reps - r) * each)
                 break
-        return True
+        return reps > 0
 
-    def read_list(lo: int, hi: int, in_repeat: bool) -> Optional[int]:
+    def read_list(lo: int, hi: int, place: str) -> int:
+        """The sizes v[lo:hi] names, 0 where it is refused."""
+        nonlocal count
         i = lo
         sizes = 0
+        named = False
         while i < hi:
-            c = v[i]
-            if c in _CSS_SPACE:
+            if v[i] in _CSS_SPACE:
                 i += 1
-            elif c == "[":
+            elif v[i] == "[":
                 close = v.find("]", i, hi)
-                if close < 0 or not read_names(i + 1, close):
-                    return None
+                to, offset = (pattern, before) if place == "auto-repeat" else (names, 0)
+                if close < 0 or named or not read_names(i + 1, close, to, offset):
+                    return 0
+                named = True
                 i = close + 1
             else:
-                start = i
-                depth = 0
-                while i < hi:
-                    c = v[i]
-                    if c == "(":
-                        depth += 1
-                    elif c == ")":
-                        if depth > 0:
-                            depth -= 1
-                        if depth == 0:
-                            i += 1
-                            break
-                    elif depth == 0 and (c in _CSS_SPACE or c in "[]"):
-                        break
-                    i += 1
-                token = v[start:i]
+                end = _track_token_end(v, i, hi)
+                token = v[i:end]
                 if len(token) > 7 and token.startswith("repeat(") and token.endswith(")"):
-                    if in_repeat:
-                        return None
-                    if not read_repeat(token, start):
-                        return None
+                    if place != "outside" or not read_repeat(token, i):
+                        return 0
                 else:
-                    spec = _parse_one_track_token(token)
-                    if spec is None:
-                        return None
-                    append(spec)
+                    track = _parse_track_size(token)
+                    if track is None:
+                        return 0
+                    count = min(natural_last, count + 1)
+                    if count <= MAX_GRID_TRACKS:
+                        tracks.append(track)
                 sizes += 1
+                named = False
+                i = end
         return sizes
 
-    if re.match(r"^[0-9]+$", v):
-        n = _ada_int(v)
-        if n <= 0:
+    if not read_list(0, len(v), "outside"):
+        return None
+    if repeat is not None and not all(fixed for _, fixed in tracks):
+        return None
+    if count > MAX_GRID_TRACKS:
+        if used == "auto" or repeat is not None:
             return None
-        count = n
-        specs = [("fr", 1.0)] * min(n, MAX_GRID_TRACKS)
-    elif read_list(0, len(v), False) is None:
+        return GridTracks(count, names="" if used == "columns" else names.normal_form())
+    codes = [code for code, _ in tracks]
+    if used == "auto" and codes == ["Auto_Track"]:
+        return GridTracks()
+    return GridTracks(count, codes, names.normal_form(), repeat)
+
+
+@dataclass
+class GridParts:
+    """What the grid shorthand sets, each at its initial value."""
+    columns: GridTracks = field(default_factory=GridTracks)
+    rows: GridTracks = field(default_factory=GridTracks)
+    auto_columns: GridTracks = field(default_factory=GridTracks)
+    auto_rows: GridTracks = field(default_factory=GridTracks)
+    areas: str = ""
+    flow: str = "Flow_Row"
+
+
+def _slash_in(v: str) -> int:
+    """The first '/' outside quotes and parentheses, -1 for none."""
+    depth, quote = 0, ""
+    for i, c in enumerate(v):
+        if quote:
+            quote = "" if c == quote else quote
+        elif c in "\"'":
+            quote = c
+        elif c == "(":
+            depth += 1
+        elif c == ")":
+            depth = max(depth, 1) - 1
+        elif c == "/" and depth == 0:
+            return i
+    return -1
+
+
+def _parse_area_rows(v: str) -> Optional[GridParts]:
+    """[ names? string size? names? ]+, as Adi.CSS_Parser.Parse_Area_Rows:
+    a row without a size is auto."""
+    strings: list[str] = []
+    sizes: list[str] = []
+    unsized = False
+    groups = 1
+    i = 0
+    while i < len(v):
+        c = v[i]
+        if c in _CSS_SPACE:
+            i += 1
+            continue
+        if c in "\"'[":
+            end = v.find("]" if c == "[" else c, i + 1) + 1
+            if end == 0:
+                return None
+            if unsized:
+                sizes.append("auto")
+            unsized = c != "["
+            groups = groups + 1 if c == "[" else 0
+            if groups > 2:
+                return None
+        elif unsized:
+            end = _track_token_end(v, i, len(v))
+            unsized = False
+        else:
+            return None
+        if c == "[" and sizes and sizes[-1].endswith("]"):
+            #  Both groups name the one line between the rows.
+            sizes[-1] = sizes[-1][:-1] + " " + v[i + 1:end]
+        else:
+            (strings if c in "\"'" else sizes).append(v[i:end])
+        i = end
+    if groups == 2:
+        return None
+    if unsized:
+        sizes.append("auto")
+    areas = grid_areas_normal_form(" ".join(strings))
+    rows = parse_tracks(" ".join(sizes), "areas")
+    if areas is None or not css_text_fits(areas) or rows is None:
+        return None
+    return GridParts(rows=rows, areas=areas)
+
+
+def parse_grid_template(value: str) -> Optional[GridParts]:
+    """grid-template, as Adi.CSS_Parser.Parse_Grid_Template reads it."""
+    slash = _slash_in(value)
+    rows_text = value if slash < 0 else value[:slash]
+    cols_text = None if slash < 0 else value[slash + 1:]
+    if cols_text is None and value.strip().lower() == "none":
+        return GridParts()
+    if "'" in rows_text or '"' in rows_text:
+        parts = _parse_area_rows(rows_text)
+        if parts is None or cols_text is None:
+            return parts
+        columns = parse_tracks(cols_text, "areas")
+    elif cols_text is None:
+        return None
+    else:
+        rows = parse_tracks(rows_text, "rows")
+        parts = GridParts(rows=rows) if rows is not None else None
+        columns = parse_tracks(cols_text, "columns")
+    if parts is None or columns is None:
+        return None
+    parts.columns = columns
+    return parts
+
+
+def parse_grid(value: str) -> Optional[GridParts]:
+    """grid, as Adi.CSS_Parser.Parse_Grid reads it."""
+    parts = parse_grid_template(value)
+    if parts is not None:
+        return parts
+    slash = _slash_in(value)
+    if slash < 0:
         return None
 
-    if count == 0:
+    def read_flow(text: str) -> Optional[tuple[str, GridTracks]]:
+        words = " ".join(text.lower().split()) + " "
+        for start, dense in (("auto-flow dense ", "_Dense"), ("dense auto-flow ", "_Dense"),
+                             ("auto-flow ", "")):
+            if words.startswith(start):
+                rest = words[len(start):]
+                tracks = parse_tracks(rest, "auto") if rest else GridTracks()
+                return None if tracks is None else (dense, tracks)
         return None
-    return (count, specs if count <= MAX_GRID_TRACKS else None, names.normal_form())
+
+    left, right = value[:slash], value[slash + 1:]
+    flow = read_flow(left)
+    if flow is not None:
+        columns = parse_tracks(right, "columns")
+        return None if columns is None else GridParts(
+            columns=columns, auto_rows=flow[1], flow="Flow_Row" + flow[0])
+    flow = read_flow(right)
+    rows = parse_tracks(left, "rows")
+    if flow is None or rows is None:
+        return None
+    return GridParts(rows=rows, auto_columns=flow[1], flow="Flow_Column" + flow[0])
 
 
-def parse_grid_tracks(
-    value: str,
-) -> Optional[tuple[int, Optional[list[tuple]]]]:
-    """Parse a grid-template-* value into (count, specs).
+#  grid-auto-flow to Adi.CSS_Styles.Grid_Auto_Flow_Value.
+GRID_AUTO_FLOW_MAP = {
+    "row": "Flow_Row", "column": "Flow_Column",
+    "dense": "Flow_Row_Dense", "row dense": "Flow_Row_Dense", "dense row": "Flow_Row_Dense",
+    "column dense": "Flow_Column_Dense", "dense column": "Flow_Column_Dense",
+}
 
-    Reads:
-    - Plain integer N  → N copies of ("fr", 1.0)  (legacy equal-column form)
-    - repeat(N, list)  → the list's sizes N times
-    - Space-separated  → one spec per token, line names between
 
-    count is how many tracks the value names, and stands whether or not
-    their sizes fit: past MAX_GRID_TRACKS there is nowhere to put them,
-    so specs comes back None and the count travels alone. That
-    degradation is for a list this grammar reads. A token outside it
-    returns None, which is the declaration the caller drops.
-    Adi.CSS_Parser.Parse_Grid_Tracks reads the same grammar.
-    """
-    parsed = parse_grid_track_list(value)
-    return None if parsed is None else (parsed[0], parsed[1])
+def parse_grid_track_property(prop: str, value: str) -> Optional[list[str]]:
+    """The composer steps of a declaration naming tracks: a shorthand sets
+    every value it covers. None where the grammar refuses value."""
+    if prop == "grid-auto-flow":
+        flow = GRID_AUTO_FLOW_MAP.get(" ".join(value.lower().split()))
+        return None if flow is None else [f"Grid_Auto_Flow ({flow})"]
+    if prop in ("grid", "grid-template"):
+        parts = parse_grid(value) if prop == "grid" else parse_grid_template(value)
+    else:
+        axis = "columns" if prop.endswith("columns") else "rows"
+        auto = prop.startswith("grid-auto-")
+        tracks = parse_tracks(value, "auto" if auto else axis)
+        parts = None if tracks is None else GridParts(**{("auto_" if auto else "") + axis: tracks})
+    if parts is None:
+        return None
+    fields = []
+    if prop in ("grid", "grid-template", "grid-template-rows"):
+        fields += [f"Grid_Rows (Grid_Rows_Value ({parts.rows.count}))",
+                   f"Grid_Rows ({parts.rows.ada()})"]
+    if prop in ("grid", "grid-template", "grid-template-columns"):
+        fields += [f"Grid_Columns (Grid_Columns_Value ({parts.columns.count}))",
+                   f"Grid_Columns ({parts.columns.ada()})"]
+    if prop in ("grid", "grid-template"):
+        fields.append(_grid_areas_field(parts.areas))
+    if prop in ("grid", "grid-auto-rows"):
+        fields.append(f"Grid_Auto_Rows ({parts.auto_rows.ada()})")
+    if prop in ("grid", "grid-auto-columns"):
+        fields.append(f"Grid_Auto_Columns ({parts.auto_columns.ada()})")
+    if prop == "grid":
+        fields.append(f"Grid_Auto_Flow ({parts.flow})")
+    return fields
+
+
+def _grid_areas_field(normal: str) -> str:
+    if not normal:
+        return "Grid_Template_Areas (No_Grid_Areas)"
+    quoted = " ".join(f"'{row}'" for row in normal.split("/"))
+    return f'Grid_Template_Areas ("{quoted}")'
 
 
 def _css_integer(text: str) -> Optional[int]:
@@ -1384,46 +1551,6 @@ def parse_grid_area(value: str):
     row = lines[0][0]
     col = lines[1][0] if len(lines) > 1 else 0
     return ("lines", [row, col, span_of(row, 2), span_of(col, 3)])
-
-
-_TRACK_KINDS = {
-    "auto": "Track_Auto", "fr": "Track_Fr", "px": "Track_Px",
-    "pix": "Track_Pix", "min-content": "Track_Min_Content",
-    "em": "Track_Em", "rem": "Track_Rem",
-    "fit-px": "Track_Fit_Px", "fit-pix": "Track_Fit_Pix",
-    "fit-em": "Track_Fit_Em", "fit-rem": "Track_Fit_Rem",
-}
-
-#  Adi.CSS_Styles.Grid_Track_Min_Kind, a minmax() minimum other than auto.
-_TRACK_MIN_KINDS = {
-    "px": "Min_Px", "pix": "Min_Pix", "em": "Min_Em", "rem": "Min_Rem",
-    "min-content": "Min_Min_Content", "max-content": "Min_Max_Content",
-}
-
-
-def _grid_columns_fields(count: int, track_list, names: str = "") -> list[str]:
-    """The composer steps for a column count and its track list, which
-    carries its lines' names. Past the cap the sizes are given up, the
-    names with them, and the count stands alone, leaving the tracks to a
-    less specific rule."""
-    fields = [f"Grid_Columns (Grid_Columns_Value ({count}))"]
-    if track_list is not None:
-        entries = []
-        for idx, track in enumerate(track_list, 1):
-            kind, val = track[0], track[1]
-            ada_kind = _TRACK_KINDS[kind]
-            amount = "0.0" if kind in ("auto", "min-content") else format_float(val)
-            if len(track) > 2:
-                low = "0.0" if track[2] in ("min-content", "max-content") \
-                    else format_float(track[3])
-                entries.append(f"{idx} => ({ada_kind}, {amount}, "
-                               f"{_TRACK_MIN_KINDS[track[2]]}, {low})")
-            else:
-                entries.append(f"{idx} => ({ada_kind}, {amount}, others => <>)")
-        tracks_str = ", ".join(entries) + ", others => <>"
-        fields.append(f"Grid_Columns ((Count => {count}, "
-                      f"Names => {_line_names_ada(names)}, Tracks => [{tracks_str}]))")
-    return fields
 
 
 #  Adi.CSS_Styles.Grid_Span_To_End: a column span reaching the last line.
@@ -3628,22 +3755,13 @@ def validate_property_value(property_name: str, value: str) -> bool:
         return lengths is not None and len(lengths) >= 1
     if validator == "flex-basis":
         return low in {"auto", "content"} or parse_length(value) is not None
-    if validator in ("grid-template-columns", "grid-template-rows"):
-        #  none is the property's initial value: it names no explicit
-        #  track. Adi.CSS_Parser reads it as a count of zero.
-        return low == "none" or parse_grid_tracks(value) is not None
+    if validator == "grid-tracks":
+        return parse_grid_track_property(property_name, value) is not None
     if validator == "grid-template-areas":
         normal = grid_areas_normal_form(value)
         return low == "none" or (normal is not None and css_text_fits(normal))
     if validator == "grid-area":
         return parse_grid_placement_lines(value, GRID_LINE_EDGES) is not None
-    if validator == "grid-template":
-        if low == "none":
-            return True
-        if "'" in value or '"' in value or value.count("/") != 1:
-            return False
-        rows, cols = value.split("/")
-        return parse_grid_tracks(rows) is not None and parse_grid_tracks(cols) is not None
     if validator == "flex":
         return parse_flex_shorthand(value) is not None
     if validator in ("grid-line-start", "grid-column-end", "grid-row-end"):
@@ -4483,6 +4601,12 @@ INITIAL_CLEARS: dict[str, list[str]] = {
                   "Clear (Prop_Grid_Column_Span)"],
     "grid-template": ["Clear (Prop_Grid_Rows)", "Clear (Prop_Grid_Columns)",
                       "Clear (Prop_Grid_Template_Areas)"],
+    "grid": ["Clear (Prop_Grid_Rows)", "Clear (Prop_Grid_Columns)",
+             "Clear (Prop_Grid_Template_Areas)", "Clear (Prop_Grid_Auto_Rows)",
+             "Clear (Prop_Grid_Auto_Columns)", "Clear (Prop_Grid_Auto_Flow)"],
+    "grid-auto-columns": ["Clear (Prop_Grid_Auto_Columns)"],
+    "grid-auto-rows": ["Clear (Prop_Grid_Auto_Rows)"],
+    "grid-auto-flow": ["Clear (Prop_Grid_Auto_Flow)"],
     "grid-template-areas": ["Clear (Prop_Grid_Template_Areas)"],
     "grid-column-start": ["Clear (Prop_Grid_Column)",
                           "Clear (Prop_Grid_Area, Line_Part (Column_Start_Line))"],
@@ -4697,6 +4821,10 @@ GENERATED_PROPERTY_NAMES = {
     "padding-inline",
     "grid-template",
     "grid-template-areas",
+    "grid",
+    "grid-auto-columns",
+    "grid-auto-rows",
+    "grid-auto-flow",
     "grid-column-start",
     "grid-row-start",
     "grid-column-end",
@@ -5466,55 +5594,17 @@ def generate_style_chain_ada(properties: dict[str, str]) -> list[str]:
                 ada_field = f"Order ({val})"
 
         # Grid container
-        elif prop == "grid-template-columns":
-            if value.strip().lower() == "none":
-                #  The count and the track list are two values of one
-                #  property, so `none` names both: a count of zero, and
-                #  the list of no tracks that clears the track key.
-                fields.append("Grid_Columns (Grid_Columns_Value (0))")
-                fields.append("Grid_Columns (Default_Grid_Track_List)")
-                continue
-            parsed = parse_grid_track_list(value)
-            if parsed is None:
-                continue
-            fields.extend(_grid_columns_fields(*parsed))
-            continue
-
-        elif prop == "grid-template":
-            low = value.strip().lower()
-            if low == "none":
-                fields.append("Grid_Rows (Grid_Rows_Value (0))")
-                fields.append("Grid_Rows (No_Line_Names)")
-                fields.append("Grid_Columns (Default_Grid_Track_List)")
-                fields.append("Grid_Columns (Grid_Columns_Value (0))")
-                fields.append("Grid_Template_Areas (No_Grid_Areas)")
-                continue
-            #  rows / columns; the form with area strings is not read.
-            if "'" in value or '"' in value or value.count("/") != 1:
-                continue
-            rows_text, cols_text = value.split("/")
-            rows = parse_grid_track_list(rows_text)
-            cols = parse_grid_track_list(cols_text)
-            if rows is None or cols is None:
-                continue
-            fields.append(f"Grid_Rows (Grid_Rows_Value ({rows[0]}))")
-            fields.append(f"Grid_Rows ({_line_names_ada(rows[2])})")
-            fields.extend(_grid_columns_fields(*cols))
-            if cols[1] is None:
-                #  The shorthand sets every value it covers: past the
-                #  cap the count stands with no track list.
-                fields.append("Grid_Columns (Default_Grid_Track_List)")
-            fields.append("Grid_Template_Areas (No_Grid_Areas)")
+        elif property_validator(prop) == "grid-tracks":
+            fields.extend(parse_grid_track_property(prop, value) or [])
             continue
 
         elif prop == "grid-template-areas":
             if value.strip().lower() == "none":
-                ada_field = "Grid_Template_Areas (No_Grid_Areas)"
+                ada_field = _grid_areas_field("")
             else:
                 normal = grid_areas_normal_form(value)
                 if normal is not None and css_text_fits(normal):
-                    quoted = " ".join(f"'{row}'" for row in normal.split("/"))
-                    ada_field = f'Grid_Template_Areas ("{quoted}")'
+                    ada_field = _grid_areas_field(normal)
 
         #  A placement declaration names its lines, grid-area's parts,
         #  and the numeric fields as well where they hold the value.
@@ -5557,20 +5647,6 @@ def generate_style_chain_ada(properties: dict[str, str]) -> list[str]:
                 fields.append(f"Grid_Row_Span (Grid_Row_Span_Value ({row_span}))")
                 fields.append(f"Grid_Column_Span (Grid_Column_Span_Value ({col_span}))")
             fields.extend(_grid_lines_fields(lines))
-            continue
-
-        elif prop == "grid-template-rows":
-            if value.strip().lower() == "none":
-                fields.append("Grid_Rows (Grid_Rows_Value (0))")
-                fields.append("Grid_Rows (No_Line_Names)")
-            else:
-                #  Rows carry a count and their lines' names, no sizes,
-                #  so the list the same grammar builds is read for its
-                #  length.
-                parsed = parse_grid_track_list(value)
-                if parsed is not None:
-                    fields.append(f"Grid_Rows (Grid_Rows_Value ({parsed[0]}))")
-                    fields.append(f"Grid_Rows ({_line_names_ada(parsed[2])})")
             continue
 
         # Grid item placement

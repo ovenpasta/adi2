@@ -93,7 +93,7 @@ package body Adi.Widget.Html_View.Layout_Grid is
          --  scaled already and so become renderer pixels.
          for T in 1 .. Ctx.Column_Tracks.Count loop
             declare
-               Track : Grid_Track_Spec renames Ctx.Column_Tracks.Tracks (T);
+               Track : Solver_Track renames Ctx.Column_Tracks.Tracks (T);
                Scale : constant Float := Float (Pixel_Type'Max (0.01, Self.Content_Scale));
             begin
                case Track.Kind is

@@ -15,19 +15,15 @@ with Test_Support;      use Test_Support;
 --  grid with none. The count beside the list says the same thing, so
 --  every case below reads both.
 --
---  grid-template-rows carries a count alone, which is the same cascade
---  through one ordinary optional, and is checked here beside the pair.
+--  grid-template-rows carries the same pair.
 
 procedure Grid_Tracks_Test is
-
-   function Image (T : Grid_Track_Spec) return String is
-     (T.Kind'Image & T.Value'Image);
 
    procedure Put_Tracks (L : Grid_Track_List) is
    begin
       Put ("      got" & L.Count'Image & " tracks:");
       for I in 1 .. L.Count loop
-         Put (" " & Image (L.Tracks (I)));
+         Put (" " & L.Tracks (I)'Image);
       end loop;
       New_Line;
    end Put_Tracks;
@@ -54,19 +50,17 @@ procedure Grid_Tracks_Test is
    procedure Assert_Track
      (R     : Resolved_Style;
       I     : Positive;
-      Kind  : Grid_Track_Kind;
-      Value : Float;
+      Want  : Grid_Track;
       Msg   : String)
    is
       OK : constant Boolean :=
         Grid_Column_Tracks (R).Count >= I
-        and then Grid_Column_Tracks (R).Tracks (I).Kind = Kind
-        and then abs (Grid_Column_Tracks (R).Tracks (I).Value - Value) < 0.001;
+        and then Grid_Column_Tracks (R).Tracks (I) = Want;
    begin
       Assert (OK, Msg);
       if not OK then
          Put_Line ("      want track" & I'Image & " as "
-                   & Kind'Image & Value'Image);
+                   & Want'Image);
          Put_Tracks (Grid_Column_Tracks (R));
       end if;
    end Assert_Track;
@@ -125,8 +119,8 @@ procedure Grid_Tracks_Test is
       begin
          Assert_Columns (R, 2, "none in the base leaves the override's"
                          & " track list standing");
-         Assert_Track (R, 1, Track_Px, 60.0, "with the first track it named");
-         Assert_Track (R, 2, Track_Px, 40.0, "and the second");
+         Assert_Track (R, 1, Length_Track (Px (60.0)), "with the first track it named");
+         Assert_Track (R, 2, Length_Track (Px (40.0)), "and the second");
       end;
 
       Assert_Columns (Bound ("plain"), 0,
@@ -166,13 +160,12 @@ procedure Grid_Tracks_Test is
          R : constant Resolved_Style := Bound ("list-after-none");
       begin
          Assert_Columns (R, 2, "and a track list after none wins");
-         Assert_Track (R, 1, Track_Px, 60.0, "with the tracks it named");
-         Assert_Track (R, 2, Track_Px, 40.0, "both of them");
+         Assert_Track (R, 1, Length_Track (Px (60.0)), "with the tracks it named");
+         Assert_Track (R, 2, Length_Track (Px (40.0)), "both of them");
       end;
    end Test_Within_One_Rule;
 
-   --  grid-template-rows carries a count and no list, so its none is one
-   --  optional taking the value zero. The cascade reads the same.
+   --  grid-template-rows' count, whose none is zero, cascades alike.
    procedure Test_Rows is
       Source : Adi.CSS_Source.Style_Source;
       Ok     : Boolean := False;
@@ -253,8 +246,11 @@ procedure Grid_Tracks_Test is
                  Label & ": the column counts agree between the pipelines");
          Assert (G.Grid_Rows = P.Grid_Rows,
                  Label & ": the row counts agree between the pipelines");
-         Assert (G.Grid_Row_Names = P.Grid_Row_Names,
-                 Label & ": the row line names agree between the pipelines");
+         Assert (G.Row_Tracks = P.Row_Tracks and then G.Auto_Rows = P.Auto_Rows
+                 and then G.Auto_Columns = P.Auto_Columns
+                 and then G.Grid_Auto_Flow = P.Grid_Auto_Flow
+                 and then G.Grid_Template_Areas = P.Grid_Template_Areas,
+                 Label & ": the rows, auto tracks, flow and areas agree between the pipelines");
          Assert (G.Grid_Lines = P.Grid_Lines
                  and then G.Grid_Column = P.Grid_Column
                  and then G.Grid_Column_Span = P.Grid_Column_Span
@@ -285,6 +281,14 @@ procedure Grid_Tracks_Test is
                Tag_Name => "box", Class_Name => "wide", Id_Name => "pin");
       Case_Of ("none last in one rule", 0, Class_Name => "last-wins");
       Case_Of ("a list last in one rule", 2, Class_Name => "list-after-none");
+      Case_Of ("percentages, calc() and fit-content()", 4, Class_Name => "sizes");
+      Case_Of ("an auto-repeat", 3, Class_Name => "auto-repeat");
+      Case_Of ("grid-template with areas", 2, Class_Name => "areas");
+      Case_Of ("grid over them", 1, Class_Name => "areas flow");
+      Case_Of ("grid: rows / auto-flow dense", 0, Class_Name => "flow-columns-dense");
+      Case_Of ("a calc() held to zero, a lone auto minmax", 2, Class_Name => "sizes edges");
+      Case_Of ("names merged at area rows", 2, Class_Name => "area-names");
+      Case_Of ("grid: rows / auto-flow", 0, Class_Name => "areas flow-columns");
       Case_Of ("named lines", 3, Tag_Name => "box", Class_Name => "named");
       Case_Of ("named lines, the rows renumbered", 3,
                Tag_Name => "box", Class_Name => "named named-row");
@@ -295,7 +299,7 @@ procedure Grid_Tracks_Test is
       begin
          Assert (Text_Of (Grid_Column_Tracks (G).Names)
                    = "1 full-start/2 content-start/3 content-end/4 full-end"
-                 and then Text_Of (G.Grid_Row_Names) = "1 top/2 bottom",
+                 and then Text_Of (Grid_Row_Tracks (G).Names) = "1 top/2 bottom",
                  "the generated sheet names both templates' lines");
          Assert (Text_Of (Lines (Column_Start_Line).Line.Name) = "content"
                  and then Text_Of (Lines (Column_End_Line).Line.Name) = "content"
@@ -339,10 +343,7 @@ procedure Grid_Tracks_Test is
       Source : Adi.CSS_Source.Style_Source;
       Ok     : Boolean := False;
       List   : constant Grid_Track_List :=
-        (Count  => 2,
-         Names  => No_Line_Names,
-         Tracks => [1      => (Kind => Track_Px, Value => 60.0, others => <>),
-                    others => (Kind => Track_Fr, Value => 1.0, others => <>)]);
+        Track_List ([Length_Track (Px (60.0)), Fr_Track (1.0)]);
 
       Sheet_Text : constant String :=
         ".one { grid-template-columns: 60px 1fr; }" & ASCII.LF &
@@ -364,8 +365,12 @@ procedure Grid_Tracks_Test is
               "a list interns to one handle");
       Assert (Tracks_Of (Tracks_Id (List)) = List,
               "which reads back the list");
-      Assert (Tracks_Id ((List with delta Count => 1)) /= Tracks_Id (List),
+      Assert (Tracks_Id (Track_List ([Length_Track (Px (60.0))])) /= Tracks_Id (List),
               "a different list has a different handle");
+      Assert (Length_Track (Px (60.0)) = Minmax_Track ((By_Length, Px (60.0)), (By_Length, Px (60.0)))
+              and then Fr_Track (2.0) = Minmax_Track ((Kind => By_Auto), (By_Flex, 2.0))
+              and then Auto_Track = Minmax_Track ((Kind => By_Auto), (Kind => By_Auto)),
+              "a size is the minmax() it stands for");
 
       Adi.CSS_Source.Add_Dynamic_String (Source, Sheet_Text, Ok);
       Assert (Ok, "the handle stylesheet parses");

@@ -1267,30 +1267,34 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    type Flex_Direction_Value is (Row, Row_Reverse, Column, Column_Reverse);
    type Flex_Wrap_Value is (No_Wrap, Wrap, Wrap_Reverse);
 
+   --  Normal, the initial value but for Align_Self, is what the layout
+   --  mode makes it (CSS Box Alignment 3): a flex container packs its
+   --  items at the start and stretches its lines and items. What flex
+   --  itself lays out is a range of each (Adi.Layout_Util).
    type Justify_Content_Value is (
-      Flex_Start, Flex_End, Center,
+      Normal, Stretch, Flex_Start, Flex_End, Center,
       Space_Between, Space_Around, Space_Evenly
    );
 
    type Align_Items_Value is (
-      Flex_Start, Flex_End, Center, Baseline, Stretch
+      Normal, Flex_Start, Flex_End, Center, Baseline, Stretch
    );
 
    type Align_Self_Value is (
-      Auto, Flex_Start, Flex_End, Center, Baseline, Stretch
+      Normal, Auto, Flex_Start, Flex_End, Center, Baseline, Stretch
    );
 
    type Align_Content_Value is (
-      Flex_Start, Flex_End, Center,
-      Space_Between, Space_Around, Stretch
+      Normal, Flex_Start, Flex_End, Center,
+      Space_Between, Space_Around, Space_Evenly, Stretch
    );
 
    Default_Flex_Direction  : constant Flex_Direction_Value := Row;
    Default_Flex_Wrap       : constant Flex_Wrap_Value := No_Wrap;
-   Default_Justify_Content : constant Justify_Content_Value := Flex_Start;
-   Default_Align_Items     : constant Align_Items_Value := Stretch;
+   Default_Justify_Content : constant Justify_Content_Value := Normal;
+   Default_Align_Items     : constant Align_Items_Value := Normal;
    Default_Align_Self      : constant Align_Self_Value := Auto;
-   Default_Align_Content   : constant Align_Content_Value := Stretch;
+   Default_Align_Content   : constant Align_Content_Value := Normal;
 
    --  justify-items and justify-self (CSS Box Alignment 3 6.2, 6.3),
    --  read and kept; no layout reads them yet (docs/css_styling.md).
@@ -1509,72 +1513,142 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    function Interned_Grid_Line_Sets return Natural;
    function Interned_Grid_Line_Values return Natural;
 
-   -- Per-column track sizing for grid-template-columns
-   --  Track_Min_Content is sized to its items' min-content contributions;
-   --  Track_Em and Track_Rem hold a length in em and rem. The Track_Fit
-   --  kinds are minmax(..., length): a track that starts at its minimum
-   --  and grows into free space up to the length, in px, pix, em or rem.
-   type Grid_Track_Kind is
-     (Track_Auto, Track_Fr, Track_Px, Track_Pix, Track_Min_Content, Track_Em, Track_Rem,
-      Track_Fit_Px, Track_Fit_Pix, Track_Fit_Em, Track_Fit_Rem);
+   --  Grid tracks (CSS Grid 7.2). A track is a size, a minmax() or a
+   --  fit-content(), and holds what that form takes and nothing else.
 
-   subtype Fit_Track_Kind is Grid_Track_Kind range Track_Fit_Px .. Track_Fit_Rem;
+   --  A length, percentage or calc(). Not negative as written; what a
+   --  calc() comes to is held to zero where it is resolved.
+   subtype Track_Length is Length_Value
+     with Dynamic_Predicate =>
+       Track_Length.Unit = Calc or else Track_Length.Amount >= 0.0;
 
-   --  A track's min sizing function, minmax()'s first argument (CSS Grid
-   --  7.2.3): Min_Auto, its items' automatic minimum, for a track
-   --  without one; a length in px, pix, em or rem, its base size; or its
-   --  items' min- or max-content contributions.
-   type Grid_Track_Min_Kind is
-     (Min_Auto, Min_Px, Min_Pix, Min_Em, Min_Rem, Min_Min_Content, Min_Max_Content);
+   subtype Flex_Factor is Float range 0.0 .. Float'Last;
 
-   subtype Length_Track_Min is Grid_Track_Min_Kind range Min_Px .. Min_Rem;
+   type Track_Size_Kind is
+     (By_Length, By_Auto, By_Min_Content, By_Max_Content, By_Flex);
 
-   type Grid_Track_Spec is record
-      Kind  : Grid_Track_Kind := Track_Fr;
-      --  fr units, or for Track_Px/Track_Pix the unresolved CSS number;
-      --  unused for
-      --  Track_Auto. A Track_Px value is not a pixel count: resolve it
-      --  through Length_To_Px (Px (Value)) so it takes the px -> dip
-      --  mapping every other length takes. Track_Pix resolves through
-      --  Pix and stays at renderer pixels.
-      Value : Float           := 1.0;
-      --  The minimum, and its length as Value holds one.
-      Min_Kind  : Grid_Track_Min_Kind := Min_Auto;
-      Min_Value : Float               := 0.0;
+   --  A minimum is never flexible.
+   subtype Track_Min_Kind is Track_Size_Kind range By_Length .. By_Max_Content;
+
+   type Track_Min (Kind : Track_Min_Kind := By_Auto) is record
+      case Kind is
+         when By_Length                => Length : Track_Length := Zero_Length;
+         when By_Auto .. By_Max_Content => null;
+      end case;
    end record;
 
-   --  The two kinds side by side: every style holds Max_Grid_Tracks of
-   --  these.
-   for Grid_Track_Spec use record
-      Kind      at 0 range 0 .. 7;
-      Min_Kind  at 1 range 0 .. 7;
-      Value     at 4 range 0 .. 31;
-      Min_Value at 8 range 0 .. 31;
+   type Track_Max (Kind : Track_Size_Kind := By_Auto) is record
+      case Kind is
+         when By_Length                => Length : Track_Length := Zero_Length;
+         when By_Auto .. By_Max_Content => null;
+         when By_Flex                  => Factor : Flex_Factor := 1.0;
+      end case;
    end record;
+
+   --  Every <track-size> but fit-content() is the minmax() it stands for
+   --  (CSS Grid 7.2): 100px is minmax(100px, 100px), 1fr minmax(auto, 1fr)
+   --  and auto minmax(auto, auto).
+   type Grid_Track_Form is (Track_Minmax, Track_Fit_Content);
+
+   type Grid_Track (Form : Grid_Track_Form := Track_Minmax) is record
+      case Form is
+         when Track_Minmax      => Min   : Track_Min;
+                                   Max   : Track_Max;
+         when Track_Fit_Content => Limit : Track_Length := Zero_Length;
+      end case;
+   end record;
+
+   Auto_Track        : constant Grid_Track := (others => <>);
+   Min_Content_Track : constant Grid_Track :=
+     (Track_Minmax, (Kind => By_Min_Content), (Kind => By_Min_Content));
+   Max_Content_Track : constant Grid_Track :=
+     (Track_Minmax, (Kind => By_Max_Content), (Kind => By_Max_Content));
+
+   function Length_Track (L : Track_Length) return Grid_Track is
+     ((Track_Minmax, (By_Length, L), (By_Length, L)));
+   function Fr_Track (Factor : Flex_Factor) return Grid_Track is
+     ((Track_Minmax, (Kind => By_Auto), (By_Flex, Factor)));
+   function Minmax_Track (Min : Track_Min; Max : Track_Max) return Grid_Track is
+     ((Track_Minmax, Min, Max));
+   function Fit_Content_Track (Limit : Track_Length) return Grid_Track is
+     ((Track_Fit_Content, Limit));
+
+   --  CSS's <fixed-size>, what a list with an auto-repeat is made of.
+   function Is_Fixed (T : Grid_Track) return Boolean is
+     (case T.Form is
+         when Track_Minmax      => T.Min.Kind = By_Length or else T.Max.Kind = By_Length,
+         when Track_Fit_Content => False);
 
    Max_Grid_Tracks : constant := 16;
 
-   type Grid_Track_Array is array (1 .. Max_Grid_Tracks) of Grid_Track_Spec;
+   subtype Grid_Track_Count is Natural range 0 .. Max_Grid_Tracks;
+   subtype Grid_Track_Index is Grid_Track_Count range 1 .. Max_Grid_Tracks;
 
+   type Grid_Track_Array is array (Positive range <>) of Grid_Track;
+
+   --  repeat(auto-fill, ...) or repeat(auto-fit, ...), the one a list
+   --  may hold: tracks First .. Last of the list are its pattern, written
+   --  once, and Names the names of the pattern's own lines, numbered
+   --  from 1.
+   type Auto_Repeat_Kind is (No_Auto_Repeat, Auto_Fill, Auto_Fit);
+
+   type Auto_Repeat (Kind : Auto_Repeat_Kind := No_Auto_Repeat) is record
+      case Kind is
+         when No_Auto_Repeat       => null;
+         when Auto_Fill | Auto_Fit =>
+            First, Last : Grid_Track_Index      := 1;
+            Names       : Grid_Line_Names_Value := No_Line_Names;
+      end case;
+   end record;
+
+   --  The tracks of grid-template-columns, grid-template-rows,
+   --  grid-auto-columns or grid-auto-rows. No tracks is the initial
+   --  value: none for a template, auto for the others, which name no line
+   --  and hold no auto-repeat. A template's Grid_Columns or
+   --  Grid_Rows counts only where its list holds no tracks: one written
+   --  as a count alone, or past Max_Grid_Tracks.
    type Grid_Track_List is record
-      Count  : Natural         := 0;  -- 0 = not set; layout falls back to equal distribution
-      --  The names of lines 1 .. Count + 1.
+      Count  : Grid_Track_Count      := 0;
+      --  The names of lines 1 .. Count + 1, as written outside the
+      --  auto-repeat.
       Names  : Grid_Line_Names_Value := No_Line_Names;
-      Tracks : Grid_Track_Array := [others => (Kind => Track_Fr, Value => 1.0, others => <>)];
+      Repeat : Auto_Repeat;
+      Tracks : Grid_Track_Array (Grid_Track_Index);
    end record;
 
    Default_Grid_Track_List : constant Grid_Track_List := (others => <>);
 
-   --  A track list as a handle into the store Intern (Grid_Track_List)
-   --  fills, on the terms of Grid_Lines_Id (compared across stores by
-   --  Tracks_Of): equal lists share one handle. No_Grid_Tracks is
+   function Track_List
+     (Tracks : Grid_Track_Array;
+      Names  : Grid_Line_Names_Value := No_Line_Names;
+      Repeat : Auto_Repeat           := (Kind => No_Auto_Repeat)) return Grid_Track_List
+   with Pre => Tracks'Length <= Max_Grid_Tracks;
+
+   --  Whether List's auto-repeat, if any, lies within its tracks and
+   --  stands beside fixed ones only (CSS Grid 7.2.3.2).
+   function Is_Valid (List : Grid_Track_List) return Boolean is
+     (List.Repeat.Kind = No_Auto_Repeat
+      or else (List.Repeat.First <= List.Repeat.Last
+               and then List.Repeat.Last <= List.Count
+               and then (for all I in 1 .. List.Count => Is_Fixed (List.Tracks (I)))));
+
+   --  A track list as a handle into the store Tracks_Id fills, on the
+   --  terms of Grid_Lines_Id (compared across stores by Tracks_Of):
+   --  equal lists share one handle. No_Grid_Tracks is
    --  Default_Grid_Track_List.
    type Grid_Tracks_Id is new Natural;
 
    No_Grid_Tracks : constant Grid_Tracks_Id := 0;
 
-   function Tracks_Id (List : Grid_Track_List) return Grid_Tracks_Id;
+   function Tracks_Id (List : Grid_Track_List) return Grid_Tracks_Id
+   with Pre => Is_Valid (List);
    function Tracks_Of (Id : Grid_Tracks_Id) return Grid_Track_List;
+
+   --  grid-auto-flow (CSS Grid 7.7).
+   type Grid_Auto_Flow_Value is
+     (Flow_Row, Flow_Column, Flow_Row_Dense, Flow_Column_Dense);
+
+   Default_Grid_Auto_Flow : constant Grid_Auto_Flow_Value := Flow_Row;
 
    -------------------------------------------------
    -- Display
@@ -1643,7 +1717,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    package Opt_Gap           is new Optional_Values (Gap_Value, Default_Gap);
    package Opt_Order         is new Optional_Values (Order_Value, Default_Order);
    package Opt_Grid_Cols     is new Optional_Values (Grid_Columns_Value, Default_Grid_Columns);
-   package Opt_Grid_Tracks   is new Optional_Values (Grid_Track_List, Default_Grid_Track_List);
+   package Opt_Grid_Tracks   is new Optional_Values (Grid_Tracks_Id, No_Grid_Tracks);
    package Opt_Grid_Rows     is new Optional_Values (Grid_Rows_Value, Default_Grid_Rows);
    package Opt_Grid_Column   is new Optional_Values (Grid_Column_Value, Default_Grid_Column);
    package Opt_Grid_Row      is new Optional_Values (Grid_Row_Value, Default_Grid_Row);
@@ -1651,7 +1725,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    package Opt_Grid_Row_Span is new Optional_Values (Grid_Row_Span_Value, Default_Grid_Row_Span);
    package Opt_Grid_Areas    is new Optional_Values (Grid_Areas_Value, No_Grid_Areas);
    package Opt_Grid_Area     is new Optional_Values (Grid_Area_Value, No_Grid_Area);
-   package Opt_Line_Names    is new Optional_Values (Grid_Line_Names_Value, No_Line_Names);
+   package Opt_Grid_Flow     is new Optional_Values (Grid_Auto_Flow_Value, Default_Grid_Auto_Flow);
    package Opt_Grid_Lines    is new Optional_Values (Grid_Lines_Id, No_Grid_Lines);
 
    package Opt_Text_Align    is new Optional_Values (Text_Align_Value, Default_Text_Align);
@@ -1902,14 +1976,17 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Justify_Content  : Opt_Justify.Optional      := Opt_Justify.Unset;
       Align_Items      : Opt_Align_Items.Optional  := Opt_Align_Items.Unset;
       Align_Content    : Opt_Align_Content.Optional := Opt_Align_Content.Unset;
-      --  Here, and Justify_Self below, in what would be alignment
-      --  padding before the next field.
+      --  The next two, and Justify_Self below, sit in what would be
+      --  alignment padding.
       Justify_Items    : Opt_Justify_Items.Optional := Opt_Justify_Items.Unset;
+      Grid_Auto_Flow   : Opt_Grid_Flow.Optional    := Opt_Grid_Flow.Unset;
       Gap              : Opt_Gap.Optional          := Opt_Gap.Unset;
       Grid_Columns     : Opt_Grid_Cols.Optional    := Opt_Grid_Cols.Unset;
       Grid_Rows        : Opt_Grid_Rows.Optional    := Opt_Grid_Rows.Unset;
-      Grid_Row_Names   : Opt_Line_Names.Optional   := Opt_Line_Names.Unset;
       Grid_Column_Tracks : Opt_Grid_Tracks.Optional := Opt_Grid_Tracks.Unset;
+      Grid_Row_Tracks    : Opt_Grid_Tracks.Optional := Opt_Grid_Tracks.Unset;
+      Grid_Auto_Columns  : Opt_Grid_Tracks.Optional := Opt_Grid_Tracks.Unset;
+      Grid_Auto_Rows     : Opt_Grid_Tracks.Optional := Opt_Grid_Tracks.Unset;
       Grid_Template_Areas : Opt_Grid_Areas.Optional := Opt_Grid_Areas.Unset;
 
       -- Flexbox Item
@@ -1960,7 +2037,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  A rule set stored once and named by a four-byte handle. What the
    --  store holds is the slot list below -- the properties the rule set
    --  names and nothing else, eight bytes each -- so an entry costs the
-   --  properties it carries rather than the 1,352 bytes of the record.
+   --  properties it carries rather than the 1,176 bytes of the record.
    --  Interning is canonical, so equal rule sets share one handle and
    --  comparing two handles compares two values. The store holds an
    --  entry for the life of the process.
@@ -2022,6 +2099,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Prop_Flex_Direction, Prop_Flex_Wrap, Prop_Justify_Content,
       Prop_Align_Items, Prop_Align_Content, Prop_Justify_Items, Prop_Gap,
       Prop_Grid_Columns, Prop_Grid_Rows, Prop_Grid_Template_Areas,
+      Prop_Grid_Auto_Columns, Prop_Grid_Auto_Rows, Prop_Grid_Auto_Flow,
       --  Flexbox Item
       Prop_Align_Self, Prop_Justify_Self, Prop_Flex_Grow, Prop_Flex_Shrink, Prop_Flex_Basis,
       Prop_Order, Prop_Grid_Column, Prop_Grid_Row,
@@ -2196,6 +2274,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    function Intern (V : Grid_Row_Value)         return Value_Ref;
    function Intern (V : Grid_Column_Span_Value) return Value_Ref;
    function Intern (V : Grid_Row_Span_Value)    return Value_Ref;
+   function Intern (V : Grid_Tracks_Id)         return Value_Ref;
+   function Intern (V : Grid_Auto_Flow_Value)   return Value_Ref;
    function Intern (V : Grid_Areas_Value)       return Value_Ref;
    function Intern (V : Grid_Area_Value)        return Value_Ref;
 
@@ -2278,6 +2358,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    function Grid_Row_Of         (R : Value_Ref) return Grid_Row_Value;
    function Grid_Column_Span_Of (R : Value_Ref) return Grid_Column_Span_Value;
    function Grid_Row_Span_Of    (R : Value_Ref) return Grid_Row_Span_Value;
+   function Tracks_Id_Of        (R : Value_Ref) return Grid_Tracks_Id;
+   function Grid_Auto_Flow_Of   (R : Value_Ref) return Grid_Auto_Flow_Value;
    function Grid_Areas_Of       (R : Value_Ref) return Grid_Areas_Value;
    function Grid_Area_Of        (R : Value_Ref) return Grid_Area_Value;
 
@@ -2293,19 +2375,14 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    function Z_Index_Of         (R : Value_Ref) return Z_Index_Value;
 
    --  What a reference carries where the property's value cascades one
-   --  part at a time: one margin side, one border-style edge, and the
-   --  track list travelling with grid-template-columns, the row line
-   --  names with grid-template-rows, one placement longhand's line.
+   --  part at a time: one margin side, one border-style edge, one
+   --  placement longhand's line.
    function Intern (V : Margin_Value)      return Value_Ref;
    function Intern (V : Border_Style_Kind) return Value_Ref;
-   function Intern (V : Grid_Track_List)   return Value_Ref;
-   function Intern (V : Grid_Line_Names_Value) return Value_Ref;
    function Intern (V : Grid_Line_Value)   return Value_Ref;
 
    function Margin_Of     (R : Value_Ref) return Margin_Value;
    function Edge_Style_Of (R : Value_Ref) return Border_Style_Kind;
-   function Tracks_Of     (R : Value_Ref) return Grid_Track_List;
-   function Line_Names_Of (R : Value_Ref) return Grid_Line_Names_Value;
    function Grid_Line_Of  (R : Value_Ref) return Grid_Line_Value;
 
    --  Whether the reference reached a store rather than holding its
@@ -2327,10 +2404,10 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
 
    --  Which of a property's values a slot carries. First_Part is the
    --  one most properties use; an edge or corner uses the position of
-   --  its Edge or Corner literal, a gap axis its own, the grid track
-   --  list the second of grid-template-columns', the row line names the
-   --  second of grid-template-rows', a placement longhand the
-   --  position of its Grid_Line_Edge literal in grid-area, and
+   --  its Edge or Corner literal, a gap axis its own, a grid template's
+   --  track list the second of grid-template-columns' and -rows', a
+   --  placement longhand the position of its Grid_Line_Edge literal in
+   --  grid-area, and
    --  background-position, -size and -repeat those after the first of
    --  background-image's.
    type Slot_Part is range 0 .. 3;
@@ -2339,7 +2416,6 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    Gap_Row_Part    : constant Slot_Part := 0;
    Gap_Column_Part : constant Slot_Part := 1;
    Tracks_Part     : constant Slot_Part := 1;
-   Line_Names_Part : constant Slot_Part := 1;
 
    function Line_Part (E : Grid_Line_Edge) return Slot_Part is
      (Slot_Part (Grid_Line_Edge'Pos (E)));
@@ -2428,11 +2504,11 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  A rule set as it is stored and worked on: the properties it names
    --  and nothing else, one eight-byte slot each, in property order. A
    --  rule naming three properties is 24 bytes where the record naming
-   --  all eighty-nine is 1,352.
+   --  all ninety-five is 1,176.
    --
    --  Merging, inheriting and interning are comparisons of keys, so
    --  none of them names a property: each walks two ordered lists at
-   --  the three properties a rule carries rather than eighty-nine fields.
+   --  the three properties a rule carries rather than ninety-five fields.
    --  Slots_Of and Rules_Of below convert, which is what leaves the
    --  aggregate as the form an author writes; Adi.CSS_Parser fills slots.
    type Rule_Slots is private;
@@ -2441,15 +2517,14 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    Empty_Rule_Slots : constant Rule_Slots;
 
    --  A property whose values cascade one at a time -- a border or
-   --  padding edge, a border-radius corner, a gap axis, the track list
-   --  and row line names travelling with grid-template-columns and
-   --  -rows, a placement longhand of grid-area, the position, size and
+   --  padding edge, a border-radius corner, a gap axis, the track
+   --  lists travelling with grid-template-columns and -rows, a placement longhand of grid-area, the position, size and
    --  repeat of background-image -- carries a slot per
    --  value, so border-top-width from one rule and border-left-width
    --  from another both stand. Every other property carries one, and
    --  the shorthand `overflow` carries none: it is stored as its two
    --  axes. So a rule set naming the whole vocabulary at once is
-   --  eighty-one single slots and thirty-eight group slots, and
+   --  eighty-four single slots and thirty-eight group slots, and
    --  nothing composes past that -- merging and inheriting each answer
    --  with the union of two such lists.
    --
@@ -2457,7 +2532,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  is style_property_table_test, which measures it through Slots_Of
    --  on a rule set naming every property. A part added without raising
    --  this fails there rather than indexing past the list.
-   Max_Rule_Slots : constant := 119;
+   Max_Rule_Slots : constant := 122;
 
    function Slots_Of (S : Style_Rules)  return Rule_Slots;
    function Slots_Of (H : Rules_Handle) return Rule_Slots;
@@ -2482,9 +2557,9 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  form takes every key P owns, so `padding` reaches its four edges
    --  and a longhand ahead of it stands aside; the four-argument form
    --  takes the one part it names and leaves P's other parts to the
-   --  cascade. A track list of no tracks names grid-template-columns'
-   --  second part as holding nothing, so a rule naming `none` takes the
-   --  tracks off a rule ahead of it.
+   --  cascade. No_Grid_Tracks names a template's second part as holding
+   --  nothing, so a rule naming `none` takes the tracks off a rule ahead
+   --  of it.
    --
    --  `overflow` reaches two keys by naming two properties rather than
    --  two parts of one: Prop_Overflow owns no slot, and the rule set
@@ -2646,8 +2721,10 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       -- Layout (stored per-axis; `overflow` shorthand expands to both)
       Display          : Display_Value := Default_Display;
       Position         : Position_Value := Default_Position;
-      --  Here, in what would be alignment padding before the next field.
+      --  These two, Object_Fit and Border_Collapse below sit in what
+      --  would be alignment padding before the next field.
       Box_Sizing       : Box_Sizing_Value := Default_Box_Sizing;
+      Clear_Mode       : Clear_Kind := Default_Clear;
       Top              : Inset_Value := Default_Inset;
       Right            : Inset_Value := Default_Inset;
       Bottom           : Inset_Value := Default_Inset;
@@ -2656,7 +2733,6 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Overflow_Y       : Overflow_Value := Default_Overflow;
       Visibility       : Visibility_Value := Default_Visibility;
       Float_Mode       : Float_Kind := Default_Float;
-      Clear_Mode       : Clear_Kind := Default_Clear;
       Content          : Content_Value := Default_Content;
       --  Here, in what would be alignment padding before the next field.
       Border_Spacing   : Dash_Array_Id := Default_Border_Spacing;
@@ -2670,10 +2746,10 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       -- Visual
       Opacity          : Opacity_Value := Default_Opacity;
       Cursor           : Cursor_Value := Default_Cursor;
+      Object_Fit       : Object_Fit_Value := Default_Object_Fit;
       Box_Shadow       : Box_Shadow_Value := Default_Box_Shadow;
 
       -- Object/Image
-      Object_Fit       : Object_Fit_Value := Default_Object_Fit;
       Object_Position  : Object_Position_Value := Default_Object_Position;
 
       -- Flexbox Container
@@ -2683,12 +2759,16 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Align_Items      : Align_Items_Value := Default_Align_Items;
       Align_Content    : Align_Content_Value := Default_Align_Content;
       Justify_Items    : Justify_Value := Default_Justify_Items;
+      Grid_Auto_Flow   : Grid_Auto_Flow_Value := Default_Grid_Auto_Flow;
       Gap              : Gap_Value := Default_Gap;
       Grid_Columns       : Grid_Columns_Value  := Default_Grid_Columns;
       Grid_Rows          : Grid_Rows_Value    := Default_Grid_Rows;
-      Grid_Row_Names     : Grid_Line_Names_Value := No_Line_Names;
-      --  grid-template-columns' track list; Grid_Column_Tracks reads it.
+      --  The track lists; Grid_Column_Tracks and Grid_Row_Tracks read
+      --  the first two, Tracks_Of any.
       Column_Tracks      : Grid_Tracks_Id     := No_Grid_Tracks;
+      Row_Tracks         : Grid_Tracks_Id     := No_Grid_Tracks;
+      Auto_Columns       : Grid_Tracks_Id     := No_Grid_Tracks;
+      Auto_Rows          : Grid_Tracks_Id     := No_Grid_Tracks;
       Grid_Template_Areas : Grid_Areas_Value  := No_Grid_Areas;
 
       -- Flexbox Item
@@ -2714,12 +2794,10 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Fill_Rule         : Fill_Rule_Value := Default_Fill_Rule;
       Stroke_Linecap    : Stroke_Linecap_Value := Default_Stroke_Linecap;
       Stroke_Linejoin   : Stroke_Linejoin_Value := Default_Stroke_Linejoin;
+      Border_Collapse   : Border_Collapse_Value := Default_Border_Collapse;
       Stroke_Dasharray  : Dash_Array_Id := Default_Stroke_Dasharray;
       Stroke_Dashoffset : Length_Value := Default_Stroke_Dashoffset;
       Stroke_Miterlimit : Miter_Limit_Value := Default_Stroke_Miterlimit;
-
-      -- Tables
-      Border_Collapse   : Border_Collapse_Value := Default_Border_Collapse;
 
       -- Stacking
       Z_Index           : Z_Index_Value := Default_Z_Index;
@@ -2731,6 +2809,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
 
    function Grid_Column_Tracks (S : Resolved_Style) return Grid_Track_List is
      (Tracks_Of (S.Column_Tracks));
+   function Grid_Row_Tracks (S : Resolved_Style) return Grid_Track_List is
+     (Tracks_Of (S.Row_Tracks));
 
    function Resolve (S : Style_Rules) return Resolved_Style;
    function Resolve (L : Rule_Slots) return Resolved_Style;
@@ -2832,6 +2912,9 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Prop_Grid_Columns        => True,
       Prop_Grid_Rows           => True,
       Prop_Grid_Template_Areas => True,
+      Prop_Grid_Auto_Columns   => True,
+      Prop_Grid_Auto_Rows      => True,
+      Prop_Grid_Auto_Flow      => True,
       Prop_Align_Self          => True,
       Prop_Justify_Self        => True,
       Prop_Flex_Grow           => True,
@@ -3025,11 +3108,14 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    function Set (V : Grid_Columns_Value) return Opt_Grid_Cols.Optional renames Opt_Grid_Cols.Val;
    function Set (V : Grid_Rows_Value) return Opt_Grid_Rows.Optional renames Opt_Grid_Rows.Val;
 
-   --  A list of no tracks is what `none` names, and the only list of
-   --  none, so the two spellings are one value: the property's second
-   --  part named and holding nothing.
+   --  The initial list is what `none` names, so the two spellings are
+   --  one value: the property's second part named and holding nothing.
+   function Set (V : Grid_Tracks_Id) return Opt_Grid_Tracks.Optional is
+     (if V = No_Grid_Tracks then Opt_Grid_Tracks.Cleared else Opt_Grid_Tracks.Val (V));
    function Set (V : Grid_Track_List) return Opt_Grid_Tracks.Optional is
-     (if V.Count = 0 then Opt_Grid_Tracks.Cleared else Opt_Grid_Tracks.Val (V));
+     (Set (Tracks_Id (V)));
+
+   function Set (V : Grid_Auto_Flow_Value) return Opt_Grid_Flow.Optional renames Opt_Grid_Flow.Val;
 
    function Set (V : Grid_Column_Value) return Opt_Grid_Column.Optional renames Opt_Grid_Column.Val;
    function Set (V : Grid_Row_Value) return Opt_Grid_Row.Optional renames Opt_Grid_Row.Val;
@@ -3037,7 +3123,6 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    function Set (V : Grid_Row_Span_Value) return Opt_Grid_Row_Span.Optional renames Opt_Grid_Row_Span.Val;
    function Set (V : Grid_Areas_Value) return Opt_Grid_Areas.Optional renames Opt_Grid_Areas.Val;
    function Set (V : Grid_Area_Value) return Opt_Grid_Area.Optional renames Opt_Grid_Area.Val;
-   function Set (V : Grid_Line_Names_Value) return Opt_Line_Names.Optional renames Opt_Line_Names.Val;
    function Set (V : Grid_Lines_Id) return Opt_Grid_Lines.Optional renames Opt_Grid_Lines.Val;
 
    --  grid-template-areas from its normal form, and grid-area from a
@@ -3161,8 +3246,8 @@ private
 
    --  Prop and Part say how Val reads, and a slot is read only through
    --  the property it names, so a variant record has nothing to add --
-   --  and a variant would stand as wide as Grid_Track_List rather than
-   --  at these eight bytes.
+   --  and a variant would stand as wide as the widest value rather
+   --  than at these eight bytes.
    type Prop_Slot is record
       Prop : CSS_Property := CSS_Property'First;
       Part : Slot_Part    := First_Part;

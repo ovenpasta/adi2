@@ -61,10 +61,10 @@ package body Adi.CSS_Parser is
    Quirks_Mode : Boolean := False;
 
    --  What Parse_Length refuses in the declaration being read, set from
-   --  its property (Apply_Declaration): in a document's sheet a number
-   --  other than 0 without a unit, which a widget sheet takes as px, and
-   --  in either a negative amount. A calc() that comes out negative is
-   --  left to the layout.
+   --  its property (Apply_Declaration): in a document's sheet, and in
+   --  a track list, a number other than 0 without a unit, which a widget
+   --  sheet takes as px; and a negative amount. A calc() that comes out
+   --  negative is left to the layout.
    Refuse_Unitless : Boolean := False;
    Refuse_Negative : Boolean := False;
 
@@ -963,322 +963,6 @@ package body Adi.CSS_Parser is
       end loop;
       return True;
    end Parse_Placement;
-
-   --  Parse a "grid-template-columns" or "grid-template-rows" value.
-   --  Supports: plain integer N (-> N equal fr tracks), space-separated
-   --  size tokens, repeat(N, track list), and line names in brackets
-   --  before, between and after them, inside repeat() too (CSS Grid
-   --  7.2.2): List.Names holds them in Adi.Grid_Lines' normal form.
-   --
-   --  Count is how many tracks the value names, and stands whether or
-   --  not their sizes fit: past Max_Grid_Tracks there is nowhere to put
-   --  them, so List comes back empty and the count travels alone; Named
-   --  holds the names either way. That
-   --  degradation is for a list this grammar reads. A token outside it,
-   --  or names past Adi.Grid_Lines' limits, return False, which is the
-   --  declaration the caller drops.
-   function Parse_Grid_Tracks
-     (Input : String;
-      List  : out Grid_Track_List;
-      Count : out Natural;
-      Named : out Grid_Line_Names_Value) return Boolean
-   is
-      --  As written, for the names, and lowered, for the rest.
-      Src     : constant String  := Trimmed (Input);
-      V       : constant String  := Lower (Src);
-      Num     : Float;
-      N_Plain : Natural;
-      Names   : Adi.Grid_Lines.Name_Builder;
-
-      --  Times comes from repeat(), which names as many tracks as it
-      --  likes: the sizes stop at the array's end and the count runs
-      --  on, saturating rather than raising on a pair of huge repeats.
-      procedure Append (Spec : Grid_Track_Spec; Times : Positive := 1) is
-         Room : constant Natural :=
-           (if Count >= Max_Grid_Tracks then 0
-            else Max_Grid_Tracks - Count);
-      begin
-         for K in 1 .. Natural'Min (Times, Room) loop
-            List.Tracks (Count + K) := Spec;
-         end loop;
-         Count := (if Times > Natural'Last - Count then Natural'Last
-                   else Count + Times);
-      end Append;
-
-      function Token_To_Spec
-        (T : String; Spec : out Grid_Track_Spec) return Boolean is
-      begin
-         if T = "auto" or else T = "max-content" then
-            Spec := (Track_Auto, 0.0, others => <>);
-            return True;
-         elsif T = "min-content" then
-            Spec := (Track_Min_Content, 0.0, others => <>);
-            return True;
-         elsif T'Length > 8 and then T (T'First .. T'First + 6) = "minmax("
-           and then T (T'Last) = ')'
-         then
-            --  Sized up to its maximum from its minimum, which is a track
-            --  size other than fr, or a zero.
-            declare
-               Inner : constant String := T (T'First + 7 .. T'Last - 1);
-               Comma : constant Natural := Ada.Strings.Fixed.Index (Inner, ",");
-               Low   : Grid_Track_Spec;
-            begin
-               if Comma = 0 then
-                  return False;
-               end if;
-               declare
-                  Lo : constant String := Trimmed (Inner (Inner'First .. Comma - 1));
-                  Hi : constant String := Trimmed (Inner (Comma + 1 .. Inner'Last));
-               begin
-                  if Lo = "0" then
-                     Low := (Track_Px, 0.0, others => <>);
-                  elsif Lo = "auto" or else Lo = "min-content" or else Lo = "max-content" then
-                     Low := (Track_Auto, 0.0, others => <>);
-                  elsif not Token_To_Spec (Lo, Low)
-                    or else Low.Kind not in Track_Px | Track_Pix | Track_Em | Track_Rem
-                  then
-                     return False;
-                  end if;
-                  if not (Hi'Length > 0
-                          and then (Hi'Length < 7 or else Hi (Hi'First .. Hi'First + 6) /= "minmax(")
-                          and then Token_To_Spec (Hi, Spec))
-                  then
-                     return False;
-                  end if;
-                  --  A length maximum is one the track grows up to.
-                  case Spec.Kind is
-                     when Track_Px  => Spec.Kind := Track_Fit_Px;
-                     when Track_Pix => Spec.Kind := Track_Fit_Pix;
-                     when Track_Em  => Spec.Kind := Track_Fit_Em;
-                     when Track_Rem => Spec.Kind := Track_Fit_Rem;
-                     when others    => null;
-                  end case;
-                  Spec.Min_Value := Low.Value;
-                  Spec.Min_Kind :=
-                    (if Lo = "min-content" then Min_Min_Content
-                     elsif Lo = "max-content" then Min_Max_Content
-                     else (case Low.Kind is
-                              when Track_Px  => Min_Px,
-                              when Track_Pix => Min_Pix,
-                              when Track_Em  => Min_Em,
-                              when Track_Rem => Min_Rem,
-                              when others    => Min_Auto));
-                  return True;
-               end;
-            end;
-         elsif T'Length > 3 and then T (T'Last - 2 .. T'Last) = "rem" then
-            if Parse_Number (T (T'First .. T'Last - 3), Num) and then Num >= 0.0 then
-               Spec := (Track_Rem, Num, others => <>);
-               return True;
-            end if;
-         elsif T'Length > 2 and then T (T'Last - 1 .. T'Last) = "em" then
-            if Parse_Number (T (T'First .. T'Last - 2), Num) and then Num >= 0.0 then
-               Spec := (Track_Em, Num, others => <>);
-               return True;
-            end if;
-         elsif T'Length > 2 and then T (T'Last - 1 .. T'Last) = "fr" then
-            if Parse_Number (T (T'First .. T'Last - 2), Num) and then Num > 0.0 then
-               Spec := (Track_Fr, Num, others => <>);
-               return True;
-            end if;
-         elsif T'Length > 3 and then T (T'Last - 2 .. T'Last) = "pix" then
-            if Parse_Number (T (T'First .. T'Last - 3), Num) and then Num >= 0.0 then
-               Spec := (Track_Pix, Num, others => <>);
-               return True;
-            end if;
-         elsif T'Length > 2 and then T (T'Last - 1 .. T'Last) = "px" then
-            if Parse_Number (T (T'First .. T'Last - 2), Num) and then Num >= 0.0 then
-               Spec := (Track_Px, Num, others => <>);
-               return True;
-            end if;
-         end if;
-         return False;
-      end Token_To_Spec;
-
-      --  The names of one bracketed group, V (First .. Last) inside
-      --  the brackets, as written, given to the line after the tracks
-      --  so far.
-      function Read_Names (First, Last : Positive) return Boolean is
-         K : Positive := First;
-      begin
-         if Count >= Adi.Grid_Lines.Max_Named_Line then
-            return False;
-         end if;
-         while K <= Last loop
-            if Is_CSS_Space (V (K)) then
-               K := K + 1;
-            else
-               declare
-                  Start : constant Positive := K;
-               begin
-                  while K <= Last and then not Is_CSS_Space (V (K)) loop
-                     K := K + 1;
-                  end loop;
-                  declare
-                     Name : String renames
-                       Src (Src'First + (Start - V'First) .. Src'First + (K - 1 - V'First));
-                  begin
-                     if not Adi.Grid_Lines.Is_Name (Name) then
-                        return False;
-                     end if;
-                     Adi.Grid_Lines.Add (Names, Count + 1, Name);
-                  end;
-               end;
-            end if;
-         end loop;
-         return Adi.Grid_Lines.Valid (Names);
-      end Read_Names;
-
-      function Read_List
-        (First, Last : Positive; In_Repeat : Boolean; Sizes : out Natural)
-         return Boolean;
-
-      --  repeat(N, list), T (First .. Last) the whole token: the list N
-      --  times. Once the sizes are past the cap and the list names no
-      --  line, the rest of the repeats only count.
-      function Read_Repeat (First, Last : Positive) return Boolean is
-         Comma     : Natural := 0;
-         Rep_Count : Natural;
-         Sizes     : Natural;
-         Before    : Natural;
-      begin
-         for J in First + 7 .. Last - 1 loop
-            if V (J) = ',' then
-               Comma := J;
-               exit;
-            end if;
-         end loop;
-         if Comma = 0
-           or else not Parse_Natural (Trimmed (V (First + 7 .. Comma - 1)), Rep_Count)
-           or else Rep_Count = 0
-           or else Comma + 1 > Last - 1
-         then
-            return False;
-         end if;
-         for R in 1 .. Rep_Count loop
-            Before := Count;
-            declare
-               Named_Before : constant String := Adi.Grid_Lines.Normal_Form (Names);
-            begin
-               if not Read_List (Comma + 1, Last - 1, True, Sizes) or else Sizes = 0 then
-                  return False;
-               end if;
-               if Count > Max_Grid_Tracks and then R < Rep_Count
-                 and then Adi.Grid_Lines.Normal_Form (Names) = Named_Before
-               then
-                  declare
-                     Each : constant Natural := Count - Before;
-                     Rest : constant Natural := Rep_Count - R;
-                  begin
-                     exit when Each = 0;
-                     Count := (if Rest > (Natural'Last - Count) / Each
-                               then Natural'Last
-                               else Count + Rest * Each);
-                  end;
-                  exit;
-               end if;
-            end;
-         end loop;
-         return True;
-      end Read_Repeat;
-
-      --  Tokens of V (First .. Last): bracketed names, sizes, and
-      --  outside a repeat, repeat(); Sizes is the sizes read.
-      function Read_List
-        (First, Last : Positive; In_Repeat : Boolean; Sizes : out Natural)
-         return Boolean
-      is
-         I     : Natural := First;
-         Start : Natural;
-         Depth : Natural;
-         Spec  : Grid_Track_Spec;
-      begin
-         Sizes := 0;
-         while I <= Last loop
-            if Is_CSS_Space (V (I)) then
-               I := I + 1;
-            elsif V (I) = '[' then
-               Start := I + 1;
-               while I <= Last and then V (I) /= ']' loop
-                  I := I + 1;
-               end loop;
-               if I > Last or else not Read_Names (Start, I - 1) then
-                  return False;
-               end if;
-               I := I + 1;
-            else
-               Start := I;
-               Depth := 0;
-               --  To the token's end, parentheses held together.
-               while I <= Last loop
-                  if V (I) = '(' then
-                     Depth := Depth + 1;
-                  elsif V (I) = ')' then
-                     if Depth > 0 then
-                        Depth := Depth - 1;
-                     end if;
-                     if Depth = 0 then
-                        I := I + 1;
-                        exit;
-                     end if;
-                  elsif Depth = 0 and then (Is_CSS_Space (V (I)) or else V (I) in '[' | ']')
-                  then
-                     exit;
-                  end if;
-                  I := I + 1;
-               end loop;
-               declare
-                  T : String renames V (Start .. I - 1);
-               begin
-                  if T'Length > 7 and then T (T'First .. T'First + 6) = "repeat("
-                    and then T (T'Last) = ')'
-                  then
-                     if In_Repeat or else not Read_Repeat (T'First, T'Last) then
-                        return False;
-                     end if;
-                  elsif Token_To_Spec (T, Spec) then
-                     Append (Spec);
-                  else
-                     return False;
-                  end if;
-                  Sizes := Sizes + 1;
-               end;
-            end if;
-         end loop;
-         return True;
-      end Read_List;
-
-      Sizes : Natural;
-   begin
-      List := Default_Grid_Track_List;
-      Count := 0;
-      Named := No_Line_Names;
-
-      if V'Length = 0 then
-         return False;
-      elsif Parse_Natural (V, N_Plain) and then N_Plain > 0 then
-         Append ((Kind => Track_Fr, Value => 1.0, others => <>), N_Plain);
-      elsif not Read_List (V'First, V'Last, False, Sizes) then
-         return False;
-      end if;
-
-      if Count = 0 then
-         return False;
-      end if;
-
-      Named := Line_Names (Adi.Grid_Lines.Normal_Form (Names));
-      if Count <= Max_Grid_Tracks then
-         List.Count := Count;
-         List.Names := Named;
-      else
-         --  Over the cap the sizes are a partial list, which is worse
-         --  than none: the count stands and the tracks are given up,
-         --  and the names with them.
-         List := Default_Grid_Track_List;
-      end if;
-      return True;
-   end Parse_Grid_Tracks;
 
    function Parse_Length (Input : String; L : out Parsed_Length) return Boolean is
       V : constant String := Lower (Trimmed (Input));
@@ -3011,7 +2695,8 @@ package body Adi.CSS_Parser is
    --  "" where safe or unsafe stands before anything else.
    function Unqualified (V : String; Baseline : Boolean) return String is
       function Position (P : String) return String is
-        (if P in "start" | "end" | "flex-start" | "flex-end" | "center"
+        (if P in "start" | "end" | "self-start" | "self-end"
+               | "flex-start" | "flex-end" | "center"
          then P else "");
    begin
       if V'Length > 5 and then V (V'First .. V'First + 4) = "safe " then
@@ -3024,13 +2709,528 @@ package body Adi.CSS_Parser is
       return V;
    end Unqualified;
 
-   --  The box alignment values the flex properties take, V lower case
-   --  and single-spaced: start and end read as flex-start and flex-end.
+   -------------------------------------------------
+   --  Grid tracks (CSS Grid 7.2, 7.4, 7.6 to 7.8)
+   -------------------------------------------------
+
+   --  A <track-breadth>, T lower case and trimmed.
+   function Parse_Track_Breadth (T : String; Size : out Track_Max) return Boolean is
+      Num : Float;
+      L   : Parsed_Length;
+   begin
+      Size := (Kind => By_Auto);
+      if T = "min-content" then
+         Size := (Kind => By_Min_Content);
+      elsif T = "max-content" then
+         Size := (Kind => By_Max_Content);
+      elsif Ends_With (T, "fr") then
+         if not Parse_Number (T (T'First .. T'Last - 2), Num) or else Num < 0.0 then
+            return False;
+         end if;
+         Size := (By_Flex, Num);
+      elsif T /= "auto" then
+         if not Parse_Length (T, L) then
+            return False;
+         end if;
+         --  Negative only where a calc() folded to a plain length.
+         if L.Unit /= Calc then
+            L.Amount := Float'Max (0.0, L.Amount);
+         end if;
+         Size := (By_Length, To_Length (L));
+      end if;
+      return True;
+   end Parse_Track_Breadth;
+
+   --  A <track-size>, T lower case and trimmed.
+   function Parse_Track_Size (T : String; Track : out Grid_Track) return Boolean is
+      function Is_Call (Name : String) return Boolean is
+        (T'Length > Name'Length + 1
+         and then T (T'First .. T'First + Name'Length - 1) = Name
+         and then T (T'Last) = ')');
+      Low, High : Track_Max;
+
+      --  Size as a minimum; an fr on its own has an auto one.
+      function As_Minimum (Size : Track_Max) return Track_Min is
+        (case Size.Kind is
+            when By_Length         => (By_Length, Size.Length),
+            when By_Auto | By_Flex => (Kind => By_Auto),
+            when By_Min_Content    => (Kind => By_Min_Content),
+            when By_Max_Content    => (Kind => By_Max_Content));
+   begin
+      Track := Auto_Track;
+      if Is_Call ("minmax(") then
+         declare
+            Inner : String renames T (T'First + 7 .. T'Last - 1);
+            First : constant String := First_List_Item (Inner);
+         begin
+            if First'Length = Inner'Length
+              or else not Parse_Track_Breadth (Trimmed (First), Low)
+              or else not Parse_Track_Breadth
+                (Trimmed (Inner (Inner'First + First'Length + 1 .. Inner'Last)), High)
+              or else Low.Kind = By_Flex
+            then
+               return False;
+            end if;
+            Track := Minmax_Track (As_Minimum (Low), High);
+         end;
+      elsif Is_Call ("fit-content(") then
+         if not Parse_Track_Breadth (Trimmed (T (T'First + 12 .. T'Last - 1)), High)
+           or else High.Kind /= By_Length
+         then
+            return False;
+         end if;
+         Track := Fit_Content_Track (High.Length);
+      elsif Parse_Track_Breadth (T, High) then
+         Track := Minmax_Track (As_Minimum (High), High);
+      else
+         return False;
+      end if;
+      return True;
+   end Parse_Track_Size;
+
+   --  The last character of the track token starting at From: a function
+   --  to its closing parenthesis, else up to a space, a bracket or a
+   --  quote.
+   function Track_Token_End (V : String; From : Positive) return Positive is
+      Depth : Natural := 0;
+   begin
+      for K in From .. V'Last loop
+         if V (K) = '(' then
+            Depth := Depth + 1;
+         elsif V (K) = ')' then
+            if Depth <= 1 then
+               return K;
+            end if;
+            Depth := Depth - 1;
+         elsif Depth = 0 and then K > From
+           and then (Is_CSS_Space (V (K)) or else V (K) in '[' | ']' | '"' | ''')
+         then
+            return K - 1;
+         end if;
+      end loop;
+      return V'Last;
+   end Track_Token_End;
+
+   --  A track list and how many tracks it names. Count stands where the
+   --  sizes are not held: a list of more than Max_Grid_Tracks, or rows
+   --  written as a count.
+   type Counted_Tracks is record
+      Count : Natural := 0;
+      List  : Grid_Track_List;
+   end record;
+
+   --  What a track list is written for: a template's columns or rows,
+   --  `none`, a plain count (Adi's own) and repeat() among its values; a
+   --  template beside area strings, without the three; or
+   --  grid-auto-columns and grid-auto-rows, sizes alone.
+   type Track_List_Use is (For_Columns, For_Rows, For_Areas, For_Auto_Tracks);
+
+   --  Input as a track list (CSS Grid 7.2). Past Max_Grid_Tracks a list
+   --  gives up its sizes, and columns their line names; one with an
+   --  auto-repeat, whose count is not known, and one of auto tracks are
+   --  refused there. Names past Adi.Grid_Lines' limits refuse the list.
+   function Parse_Tracks
+     (Input : String; Used : Track_List_Use; T : out Counted_Tracks) return Boolean
+   is
+      --  As written, for the names, and lowered, for the rest.
+      Src     : constant String  := Trimmed (Input);
+      V       : constant String  := Lower (Src);
+      Names   : Adi.Grid_Lines.Name_Builder;
+      --  An auto-repeat's own names, and the tracks before it.
+      Pattern : Adi.Grid_Lines.Name_Builder;
+      Before  : Natural := 0;
+      N       : Integer;
+
+      --  A count of tracks as written; CSS_Integer saturates past it.
+      subtype Track_Count is Integer range 1 .. Integer'Last - 1;
+
+      procedure Append (Track : Grid_Track) is
+      begin
+         if T.Count < Natural'Last then
+            T.Count := T.Count + 1;
+         end if;
+         if T.Count <= Max_Grid_Tracks then
+            T.List.Tracks (T.Count) := Track;
+         end if;
+      end Append;
+
+      --  The names of one bracketed group, V (First .. Last) inside the
+      --  brackets, as written, given to the line after the tracks so far.
+      function Read_Names
+        (First, Last : Positive; To : in out Adi.Grid_Lines.Name_Builder; Offset : Natural)
+         return Boolean
+      is
+         K : Positive := First;
+      begin
+         if T.Count >= Adi.Grid_Lines.Max_Named_Line or else Used = For_Auto_Tracks then
+            return False;
+         end if;
+         while K <= Last loop
+            if Is_CSS_Space (V (K)) then
+               K := K + 1;
+            else
+               declare
+                  Start : constant Positive := K;
+               begin
+                  while K <= Last and then not Is_CSS_Space (V (K)) loop
+                     K := K + 1;
+                  end loop;
+                  declare
+                     Name : String renames
+                       Src (Src'First + (Start - V'First) .. Src'First + (K - 1 - V'First));
+                  begin
+                     if not Adi.Grid_Lines.Is_Name (Name) then
+                        return False;
+                     end if;
+                     Adi.Grid_Lines.Add (To, T.Count - Offset + 1, Name);
+                  end;
+               end;
+            end if;
+         end loop;
+         return Adi.Grid_Lines.Valid (To);
+      end Read_Names;
+
+      type List_Place is (Outside, In_Repeat, In_Auto_Repeat);
+
+      function Read_List
+        (First, Last : Positive; Place : List_Place; Sizes : out Natural) return Boolean;
+
+      --  repeat(N, list), V (First .. Last) the whole token: the list N
+      --  times, or once for auto-fill and auto-fit. Once the sizes are
+      --  past the cap and the list names no line, the rest of the
+      --  repeats only count.
+      function Read_Repeat (First, Last : Positive) return Boolean is
+         Comma : constant Natural := Ada.Strings.Fixed.Index (V (First .. Last), ",");
+         Times : Integer;
+         Sizes : Natural;
+      begin
+         if Used in For_Areas | For_Auto_Tracks or else Comma = 0 or else Comma + 1 > Last - 1 then
+            return False;
+         end if;
+         declare
+            Count : constant String := Trimmed (V (First + 7 .. Comma - 1));
+         begin
+            if Count in "auto-fill" | "auto-fit" then
+               Before := T.Count;
+               if T.List.Repeat.Kind /= No_Auto_Repeat
+                 or else not Read_List (Comma + 1, Last - 1, In_Auto_Repeat, Sizes)
+                 or else Sizes = 0 or else T.Count > Max_Grid_Tracks
+               then
+                  return False;
+               end if;
+               T.List.Repeat :=
+                 (if Count = "auto-fill"
+                  then (Auto_Fill, Before + 1, T.Count,
+                        Line_Names (Adi.Grid_Lines.Normal_Form (Pattern)))
+                  else (Auto_Fit, Before + 1, T.Count,
+                        Line_Names (Adi.Grid_Lines.Normal_Form (Pattern))));
+               return True;
+            elsif not CSS_Integer (Count, Times) or else Times not in Track_Count then
+               return False;
+            end if;
+         end;
+         for R in 1 .. Times loop
+            declare
+               Count_Before : constant Natural := T.Count;
+               Named_Before : constant String := Adi.Grid_Lines.Normal_Form (Names);
+            begin
+               if not Read_List (Comma + 1, Last - 1, In_Repeat, Sizes) or else Sizes = 0 then
+                  return False;
+               end if;
+               if T.Count > Max_Grid_Tracks and then R < Times
+                 and then Adi.Grid_Lines.Normal_Form (Names) = Named_Before
+               then
+                  declare
+                     Each : constant Natural := T.Count - Count_Before;
+                     Rest : constant Natural := Times - R;
+                  begin
+                     exit when Each = 0;
+                     T.Count := (if Rest > (Natural'Last - T.Count) / Each
+                                 then Natural'Last
+                                 else T.Count + Rest * Each);
+                  end;
+                  exit;
+               end if;
+            end;
+         end loop;
+         return True;
+      end Read_Repeat;
+
+      --  Tokens of V (First .. Last): bracketed names, sizes, and
+      --  outside a repeat, repeat(); Sizes is the sizes read.
+      function Read_List
+        (First, Last : Positive; Place : List_Place; Sizes : out Natural) return Boolean
+      is
+         I     : Positive := First;
+         Close : Natural;
+         Track : Grid_Track;
+         --  Whether a bracketed group was the last token: two never meet.
+         Named : Boolean := False;
+      begin
+         Sizes := 0;
+         while I <= Last loop
+            if Is_CSS_Space (V (I)) then
+               I := I + 1;
+            elsif V (I) = '[' then
+               Close := Ada.Strings.Fixed.Index (V (I .. Last), "]");
+               if Close = 0 or else Named
+                 or else not (if Place = In_Auto_Repeat
+                              then Read_Names (I + 1, Close - 1, Pattern, Before)
+                              else Read_Names (I + 1, Close - 1, Names, 0))
+               then
+                  return False;
+               end if;
+               Named := True;
+               I := Close + 1;
+            else
+               Close := Track_Token_End (V (I .. Last), I);
+               if Close - I > 6 and then V (I .. I + 6) = "repeat(" and then V (Close) = ')' then
+                  if Place /= Outside or else not Read_Repeat (I, Close) then
+                     return False;
+                  end if;
+               elsif Parse_Track_Size (V (I .. Close), Track) then
+                  Append (Track);
+               else
+                  return False;
+               end if;
+               Sizes := Sizes + 1;
+               Named := False;
+               I := Close + 1;
+            end if;
+         end loop;
+         return True;
+      end Read_List;
+
+      Sizes : Natural;
+   begin
+      T := (others => <>);
+      if V'Length = 0 then
+         return False;
+      elsif Used in For_Columns | For_Rows and then V = "none" then
+         return True;
+      elsif Used in For_Columns | For_Rows and then CSS_Integer (V, N) then
+         --  As many equal columns; rows sized by their content.
+         if N not in Track_Count then
+            return False;
+         end if;
+         T.Count := N;
+         if Used = For_Columns and then N <= Max_Grid_Tracks then
+            for K in 1 .. N loop
+               T.List.Tracks (K) := Fr_Track (1.0);
+            end loop;
+            T.List.Count := N;
+         end if;
+         return True;
+      elsif not Read_List (V'First, V'Last, Outside, Sizes) or else T.Count = 0 then
+         return False;
+      end if;
+
+      if T.Count <= Max_Grid_Tracks then
+         T.List.Count := T.Count;
+      elsif Used = For_Auto_Tracks or else T.List.Repeat.Kind /= No_Auto_Repeat then
+         return False;
+      else
+         T.List := Default_Grid_Track_List;
+      end if;
+      if T.List.Count > 0 or else Used /= For_Columns then
+         T.List.Names := Line_Names (Adi.Grid_Lines.Normal_Form (Names));
+      end if;
+      if Used = For_Auto_Tracks and then T.Count = 1 and then T.List.Tracks (1) = Auto_Track then
+         T := (others => <>);
+      end if;
+      return Is_Valid (T.List);
+   end Parse_Tracks;
+
+   --  What the grid shorthand sets, each at its initial value.
+   type Grid_Parts is record
+      Columns, Rows           : Counted_Tracks;
+      Auto_Columns, Auto_Rows : Counted_Tracks;
+      Areas                   : Grid_Areas_Value     := No_Grid_Areas;
+      Flow                    : Grid_Auto_Flow_Value := Default_Grid_Auto_Flow;
+   end record;
+
+   --  The first '/' of V outside quotes and parentheses, 0 for none.
+   function Slash_In (V : String) return Natural is
+      Depth : Natural := 0;
+      Quote : Character := ASCII.NUL;
+   begin
+      for K in V'Range loop
+         if Quote /= ASCII.NUL then
+            if V (K) = Quote then
+               Quote := ASCII.NUL;
+            end if;
+         else
+            case V (K) is
+               when '"' | ''' => Quote := V (K);
+               when '('       => Depth := Depth + 1;
+               when ')'       => Depth := Natural'Max (Depth, 1) - 1;
+               when '/'       => if Depth = 0 then return K; end if;
+               when others    => null;
+            end case;
+         end if;
+      end loop;
+      return 0;
+   end Slash_In;
+
+   --  [ names? string size? names? ]+, the rows of a grid-template with
+   --  its areas: a row without a size is auto.
+   function Parse_Area_Rows (V : String; G : in out Grid_Parts) return Boolean is
+      Strings, Sizes : Unbounded_String;
+      --  Whether the last string still waits for its size.
+      Unsized : Boolean := False;
+      --  Groups of names since the last string: one ends its row and one
+      --  starts the next. Only the latter may stand before the first.
+      Groups  : Natural range 0 .. 2 := 1;
+      I       : Positive := V'First;
+      Close   : Natural;
+
+      procedure Settle is
+      begin
+         if Unsized then
+            Append (Sizes, " auto");
+         end if;
+         Unsized := False;
+      end Settle;
+   begin
+      while I <= V'Last loop
+         if Is_CSS_Space (V (I)) then
+            I := I + 1;
+         else
+            if V (I) in '"' | ''' then
+               Close := Ada.Strings.Fixed.Index (V (I + 1 .. V'Last), [V (I)]);
+               Settle;
+               Unsized := True;
+               Groups := 0;
+            elsif V (I) = '[' then
+               if Groups = 2 then
+                  return False;
+               end if;
+               Groups := Groups + 1;
+               Close := Ada.Strings.Fixed.Index (V (I .. V'Last), "]");
+               Settle;
+            elsif Unsized then
+               Close := Track_Token_End (V, I);
+               Unsized := False;
+            else
+               return False;
+            end if;
+            if Close = 0 then
+               return False;
+            end if;
+            if V (I) in '"' | ''' then
+               Append (Strings, V (I .. Close));
+               Append (Strings, ' ');
+            elsif V (I) = '[' and then Length (Sizes) > 0
+              and then Element (Sizes, Length (Sizes)) = ']'
+            then
+               --  Both groups name the one line between the rows.
+               Replace_Element (Sizes, Length (Sizes), ' ');
+               Append (Sizes, V (I + 1 .. Close));
+            else
+               Append (Sizes, ' ');
+               Append (Sizes, V (I .. Close));
+            end if;
+            I := Close + 1;
+         end if;
+      end loop;
+      if Groups = 2 then
+         return False;
+      end if;
+      Settle;
+      declare
+         Normal : constant String := Adi.Grid_Areas.Normal_Form (To_String (Strings));
+         Areas  : constant Opt_Grid_Areas.Optional :=
+           (if Normal = "" then Opt_Grid_Areas.Unset else Set_Grid_Areas (Normal));
+      begin
+         if not Opt_Grid_Areas.Is_Set (Areas) then
+            return False;
+         end if;
+         G.Areas := Areas.Value;
+      end;
+      return Parse_Tracks (To_String (Sizes), For_Areas, G.Rows);
+   end Parse_Area_Rows;
+
+   --  grid-template (CSS Grid 7.4): none, rows / columns, or area strings
+   --  with their rows' sizes and names, and the columns.
+   function Parse_Grid_Template (V : String; G : out Grid_Parts) return Boolean is
+      Slash : constant Natural := Slash_In (V);
+      Rows  : String renames V (V'First .. (if Slash = 0 then V'Last else Slash - 1));
+   begin
+      G := (others => <>);
+      if Slash = 0 and then Lower (Trimmed (V)) = "none" then
+         return True;
+      elsif (for some C of Rows => C in '"' | ''') then
+         return Parse_Area_Rows (Rows, G)
+           and then (Slash = 0
+                     or else Parse_Tracks (V (Slash + 1 .. V'Last), For_Areas, G.Columns));
+      end if;
+      return Slash > 0
+        and then Parse_Tracks (Rows, For_Rows, G.Rows)
+        and then Parse_Tracks (V (Slash + 1 .. V'Last), For_Columns, G.Columns);
+   end Parse_Grid_Template;
+
+   --  grid (CSS Grid 7.8): a grid-template, or auto-flow with dense or
+   --  not on one side of the slash, that side's auto tracks after it, and
+   --  the other side's template.
+   function Parse_Grid (V : String; G : out Grid_Parts) return Boolean is
+      Slash : constant Natural := Slash_In (V);
+
+      --  "[ auto-flow && dense? ] auto-tracks?"
+      function Read_Flow
+        (Text : String; Dense : out Boolean; Tracks : out Counted_Tracks) return Boolean
+      is
+         W    : constant String := One_Spaced (Lower (Text)) & " ";
+         Skip : constant Natural :=
+           (if Fix.Index (W, "auto-flow dense ") = W'First
+              or else Fix.Index (W, "dense auto-flow ") = W'First then 16
+            elsif Fix.Index (W, "auto-flow ") = W'First then 10
+            else 0);
+         Rest : String renames W (W'First + Skip .. W'Last);
+      begin
+         Dense := Skip = 16;
+         Tracks := (others => <>);
+         return Skip > 0
+           and then (Rest'Length = 0 or else Parse_Tracks (Rest, For_Auto_Tracks, Tracks));
+      end Read_Flow;
+
+      Dense : Boolean;
+   begin
+      if Parse_Grid_Template (V, G) then
+         return True;
+      end if;
+      G := (others => <>);
+      if Slash = 0 then
+         return False;
+      elsif Read_Flow (V (V'First .. Slash - 1), Dense, G.Auto_Rows) then
+         G.Flow := (if Dense then Flow_Row_Dense else Flow_Row);
+         return Parse_Tracks (V (Slash + 1 .. V'Last), For_Columns, G.Columns);
+      elsif Read_Flow (V (Slash + 1 .. V'Last), Dense, G.Auto_Columns) then
+         G.Flow := (if Dense then Flow_Column_Dense else Flow_Column);
+         return Parse_Tracks (V (V'First .. Slash - 1), For_Rows, G.Rows);
+      end if;
+      return False;
+   end Parse_Grid;
+
+   --  grid-auto-flow, V lower case and single-spaced.
+   function Parse_Auto_Flow (V : String; F : out Grid_Auto_Flow_Value) return Boolean is
+   begin
+      F := (if V = "column" then Flow_Column
+            elsif V in "dense" | "row dense" | "dense row" then Flow_Row_Dense
+            elsif V in "column dense" | "dense column" then Flow_Column_Dense
+            else Flow_Row);
+      return F /= Flow_Row or else V = "row";
+   end Parse_Auto_Flow;
+
+   --  The box alignment values of the flex and grid properties, V lower case
+   --  and single-spaced: start and end read as flex-start and flex-end, and
+   --  so do an item's self-start and self-end.
    function Parse_Justify_Content (Text : String; J : out Justify_Content_Value) return Boolean is
       V : constant String := Unqualified (Text, False);
    begin
-      J := Flex_Start;
-      if V in "flex-start" | "start" then J := Flex_Start;
+      J := Default_Justify_Content;
+      if V = "normal" then J := Normal;
+      elsif V = "stretch" then J := Stretch;
+      elsif V in "flex-start" | "start" then J := Flex_Start;
       elsif V in "flex-end" | "end" then J := Flex_End;
       elsif V = "center" then J := Center;
       elsif V = "space-between" then J := Space_Between;
@@ -3070,9 +3270,10 @@ package body Adi.CSS_Parser is
    function Parse_Align_Items (Text : String; A : out Align_Items_Value) return Boolean is
       V : constant String := Unqualified (Text, True);
    begin
-      A := Stretch;
-      if V in "flex-start" | "start" then A := Flex_Start;
-      elsif V in "flex-end" | "end" then A := Flex_End;
+      A := Default_Align_Items;
+      if V = "normal" then A := Normal;
+      elsif V in "flex-start" | "start" | "self-start" then A := Flex_Start;
+      elsif V in "flex-end" | "end" | "self-end" then A := Flex_End;
       elsif V = "center" then A := Center;
       elsif V = "baseline" then A := Baseline;
       elsif V = "stretch" then A := Stretch;
@@ -3087,8 +3288,9 @@ package body Adi.CSS_Parser is
    begin
       A := Auto;
       if V = "auto" then A := Auto;
-      elsif V in "flex-start" | "start" then A := Flex_Start;
-      elsif V in "flex-end" | "end" then A := Flex_End;
+      elsif V = "normal" then A := Normal;
+      elsif V in "flex-start" | "start" | "self-start" then A := Flex_Start;
+      elsif V in "flex-end" | "end" | "self-end" then A := Flex_End;
       elsif V = "center" then A := Center;
       elsif V = "baseline" then A := Baseline;
       elsif V = "stretch" then A := Stretch;
@@ -3101,12 +3303,14 @@ package body Adi.CSS_Parser is
    function Parse_Align_Content (Text : String; A : out Align_Content_Value) return Boolean is
       V : constant String := Unqualified (Text, False);
    begin
-      A := Stretch;
-      if V in "flex-start" | "start" then A := Flex_Start;
+      A := Default_Align_Content;
+      if V = "normal" then A := Normal;
+      elsif V in "flex-start" | "start" then A := Flex_Start;
       elsif V in "flex-end" | "end" then A := Flex_End;
       elsif V = "center" then A := Center;
       elsif V = "space-between" then A := Space_Between;
       elsif V = "space-around" then A := Space_Around;
+      elsif V = "space-evenly" then A := Space_Evenly;
       elsif V = "stretch" then A := Stretch;
       else
          return False;
@@ -4015,7 +4219,11 @@ package body Adi.CSS_Parser is
       D_Font_Style,
       D_Font_Weight,
       D_Gap,
+      D_Grid,
       D_Grid_Area,
+      D_Grid_Auto_Columns,
+      D_Grid_Auto_Flow,
+      D_Grid_Auto_Rows,
       D_Grid_Column,
       D_Grid_Column_End,
       D_Grid_Column_Gap,
@@ -4175,7 +4383,11 @@ package body Adi.CSS_Parser is
       ("font-style                ", D_Font_Style),
       ("font-weight               ", D_Font_Weight),
       ("gap                       ", D_Gap),
+      ("grid                      ", D_Grid),
       ("grid-area                 ", D_Grid_Area),
+      ("grid-auto-columns         ", D_Grid_Auto_Columns),
+      ("grid-auto-flow            ", D_Grid_Auto_Flow),
+      ("grid-auto-rows            ", D_Grid_Auto_Rows),
       ("grid-column               ", D_Grid_Column),
       ("grid-column-end           ", D_Grid_Column_End),
       ("grid-column-gap           ", D_Grid_Column_Gap),
@@ -4334,9 +4546,9 @@ package body Adi.CSS_Parser is
       Whole : Boolean      := True;
    end record;
 
-   --  The widest are grid-area's five; grid-row and grid-column take
-   --  four.
-   Max_Wide_Steps : constant := 5;
+   --  The widest are grid's six; grid-area takes five, grid-row and
+   --  grid-column four.
+   Max_Wide_Steps : constant := 6;
 
    type Wide_Step_List is array (1 .. Max_Wide_Steps) of Wide_Step;
 
@@ -4375,7 +4587,17 @@ package body Adi.CSS_Parser is
                  2 => (P2, First_Part, True),
                  3 => (P3, First_Part, True),
                  4 => (P4, First_Part, True),
-                 5 => (P5, First_Part, True)]));
+                 5 => (P5, First_Part, True),
+                 others => <>]));
+
+   function Whole_Of (P1, P2, P3, P4, P5, P6 : CSS_Property) return Wide_Target is
+     ((Count => 6,
+       Steps => [1 => (P1, First_Part, True),
+                 2 => (P2, First_Part, True),
+                 3 => (P3, First_Part, True),
+                 4 => (P4, First_Part, True),
+                 5 => (P5, First_Part, True),
+                 6 => (P6, First_Part, True)]));
 
    function Part_Of (P : CSS_Property; Part : Slot_Part) return Wide_Target is
      ((Count => 1, Steps => [1 => (P, Part, False), others => <>]));
@@ -4527,6 +4749,12 @@ package body Adi.CSS_Parser is
         when D_Grid_Area       =>
            Whole_Of (Prop_Grid_Area, Prop_Grid_Row, Prop_Grid_Column,
                      Prop_Grid_Row_Span, Prop_Grid_Column_Span),
+        when D_Grid            =>
+           Whole_Of (Prop_Grid_Rows, Prop_Grid_Columns, Prop_Grid_Template_Areas,
+                     Prop_Grid_Auto_Rows, Prop_Grid_Auto_Columns, Prop_Grid_Auto_Flow),
+        when D_Grid_Auto_Columns => Whole_Of (Prop_Grid_Auto_Columns),
+        when D_Grid_Auto_Flow    => Whole_Of (Prop_Grid_Auto_Flow),
+        when D_Grid_Auto_Rows    => Whole_Of (Prop_Grid_Auto_Rows),
         when D_Grid_Template   =>
            Whole_Of (Prop_Grid_Rows, Prop_Grid_Columns, Prop_Grid_Template_Areas),
         when D_Grid_Template_Areas => Whole_Of (Prop_Grid_Template_Areas),
@@ -4664,9 +4892,6 @@ package body Adi.CSS_Parser is
       Ls : Length_Vectors.Vector;
       F : Float;
       I : Integer;
-      N : Natural;
-      Tracks : Grid_Track_List;
-      Named_Lines : Grid_Line_Names_Value;
       Overflow_Val : Overflow_Value;
       Border_Side  : Border_Style_Kind;
       Has_Border_Width : Boolean := False;
@@ -4724,6 +4949,58 @@ package body Adi.CSS_Parser is
          end loop;
          return True;
       end Take_Lines;
+
+      --  The declarations that name tracks. A shorthand sets every value
+      --  it covers, what V leaves out to its initial value.
+      procedure Read_Grid_Tracks with No_Inline;
+
+      procedure Read_Grid_Tracks is
+         G : Grid_Parts;
+
+         procedure Take_Columns is
+         begin
+            Take (Prop_Grid_Columns, Tracks_Part, Intern (Tracks_Id (G.Columns.List)));
+            Take (Prop_Grid_Columns, First_Part, Intern (Grid_Columns_Value (G.Columns.Count)));
+         end Take_Columns;
+
+         procedure Take_Rows is
+         begin
+            Take (Prop_Grid_Rows, Tracks_Part, Intern (Tracks_Id (G.Rows.List)));
+            Take (Prop_Grid_Rows, First_Part, Intern (Grid_Rows_Value (G.Rows.Count)));
+         end Take_Rows;
+
+         function Read return Boolean is
+           (case Key is
+               when D_Grid_Template_Columns => Parse_Tracks (V, For_Columns, G.Columns),
+               when D_Grid_Template_Rows    => Parse_Tracks (V, For_Rows, G.Rows),
+               when D_Grid_Auto_Columns     => Parse_Tracks (V, For_Auto_Tracks, G.Auto_Columns),
+               when D_Grid_Auto_Rows        => Parse_Tracks (V, For_Auto_Tracks, G.Auto_Rows),
+               when D_Grid_Template         => Parse_Grid_Template (V, G),
+               when others                  => Parse_Grid (V, G));
+      begin
+         if not Read then
+            Bad_Value;
+            return;
+         end if;
+         if Key in D_Grid | D_Grid_Template | D_Grid_Template_Rows then
+            Take_Rows;
+         end if;
+         if Key in D_Grid | D_Grid_Template | D_Grid_Template_Columns then
+            Take_Columns;
+         end if;
+         if Key in D_Grid | D_Grid_Template then
+            Take (Prop_Grid_Template_Areas, Intern (G.Areas));
+         end if;
+         if Key in D_Grid | D_Grid_Auto_Rows then
+            Take (Prop_Grid_Auto_Rows, Intern (Tracks_Id (G.Auto_Rows.List)));
+         end if;
+         if Key in D_Grid | D_Grid_Auto_Columns then
+            Take (Prop_Grid_Auto_Columns, Intern (Tracks_Id (G.Auto_Columns.List)));
+         end if;
+         if Key = D_Grid then
+            Take (Prop_Grid_Auto_Flow, Intern (G.Flow));
+         end if;
+      end Read_Grid_Tracks;
 
       --  font (CSS Fonts 4 2.8): [ style || small-caps || weight ||
       --  width ]? size [ / line-height ]? family-list, or a system font
@@ -6214,30 +6491,16 @@ package body Adi.CSS_Parser is
          end if;
       elsif Key = D_Order then
          if Parse_Integer (V, I) or else Integer_Calc (V, I) then Take (Prop_Order, Intern (Order_Value (I))); else Bad_Value; end if;
-      elsif Key = D_Grid_Template_Columns then
-         if LV = "none" then
-            --  The property's initial value: this names no explicit
-            --  track. CSS leaves the tracks to the implicit grid and
-            --  grid-auto-columns, which Adi carries as a count of
-            --  zero, the way Grid_Rows already carries auto. The
-            --  list of no tracks is the cleared track key, so the
-            --  declaration takes the tracks off an earlier rule
-            --  rather than leaving them to it.
-            Take (Prop_Grid_Columns, Tracks_Part,
-                  Intern (Default_Grid_Track_List));
-            Take (Prop_Grid_Columns, First_Part,
-                  Intern (Grid_Columns_Value (0)));
-         elsif Parse_Grid_Tracks (V, Tracks, N, Named_Lines) then
-            --  Past the cap the sizes are given up and the count is
-            --  taken alone, leaving the tracks to a less specific rule.
-            if Tracks.Count > 0 then
-               Take (Prop_Grid_Columns, Tracks_Part, Intern (Tracks));
-            end if;
-            Take (Prop_Grid_Columns, First_Part,
-                  Intern (Grid_Columns_Value (N)));
-         else
-            Bad_Value;
-         end if;
+      elsif Key in D_Grid | D_Grid_Template | D_Grid_Template_Columns | D_Grid_Template_Rows
+                 | D_Grid_Auto_Columns | D_Grid_Auto_Rows
+      then
+         Read_Grid_Tracks;
+      elsif Key = D_Grid_Auto_Flow then
+         declare
+            F : Grid_Auto_Flow_Value;
+         begin
+            if Parse_Auto_Flow (One_Spaced (LV), F) then Take (Prop_Grid_Auto_Flow, Intern (F)); else Bad_Value; end if;
+         end;
       elsif Key = D_Grid_Template_Areas then
          if LV = "none" then
             Take (Prop_Grid_Template_Areas, Intern (No_Grid_Areas));
@@ -6249,43 +6512,6 @@ package body Adi.CSS_Parser is
             begin
                if Opt_Grid_Areas.Is_Set (Areas) then
                   Take (Prop_Grid_Template_Areas, Intern (Areas.Value));
-               else
-                  Bad_Value;
-               end if;
-            end;
-         end if;
-      elsif Key = D_Grid_Template then
-         --  rows / columns, or none. The form with area strings is not
-         --  read.
-         if LV = "none" then
-            Take (Prop_Grid_Rows, First_Part, Intern (Grid_Rows_Value (0)));
-            Take (Prop_Grid_Rows, Line_Names_Part, Intern (No_Line_Names));
-            Take (Prop_Grid_Columns, Tracks_Part, Intern (Default_Grid_Track_List));
-            Take (Prop_Grid_Columns, First_Part, Intern (Grid_Columns_Value (0)));
-            Take (Prop_Grid_Template_Areas, Intern (No_Grid_Areas));
-         else
-            declare
-               Slash : constant Natural := Ada.Strings.Fixed.Index (V, "/");
-               Row_List, Col_List   : Grid_Track_List;
-               Row_N, Col_N         : Natural;
-               Row_Named, Col_Named : Grid_Line_Names_Value;
-            begin
-               if Slash > 0
-                 and then Ada.Strings.Fixed.Index (V, "/", Slash + 1) = 0
-                 and then Ada.Strings.Fixed.Index (V, "'") = 0
-                 and then Ada.Strings.Fixed.Index (V, """") = 0
-                 and then Parse_Grid_Tracks
-                   (V (V'First .. Slash - 1), Row_List, Row_N, Row_Named)
-                 and then Parse_Grid_Tracks
-                   (V (Slash + 1 .. V'Last), Col_List, Col_N, Col_Named)
-               then
-                  Take (Prop_Grid_Rows, First_Part, Intern (Grid_Rows_Value (Row_N)));
-                  Take (Prop_Grid_Rows, Line_Names_Part, Intern (Row_Named));
-                  --  The shorthand sets every value it covers: past the
-                  --  cap the column count stands with no track list.
-                  Take (Prop_Grid_Columns, Tracks_Part, Intern (Col_List));
-                  Take (Prop_Grid_Columns, First_Part, Intern (Grid_Columns_Value (Col_N)));
-                  Take (Prop_Grid_Template_Areas, Intern (No_Grid_Areas));
                else
                   Bad_Value;
                end if;
@@ -6380,18 +6606,6 @@ package body Adi.CSS_Parser is
                   end if;
                end if;
             end;
-         end if;
-      elsif Key = D_Grid_Template_Rows then
-         if LV = "none" then
-            Take (Prop_Grid_Rows, First_Part, Intern (Grid_Rows_Value (0)));
-            Take (Prop_Grid_Rows, Line_Names_Part, Intern (No_Line_Names));
-         elsif Parse_Grid_Tracks (V, Tracks, N, Named_Lines) then
-            --  Rows carry a count and their lines' names, no sizes, so
-            --  the list the same grammar builds is read for its length.
-            Take (Prop_Grid_Rows, First_Part, Intern (Grid_Rows_Value (N)));
-            Take (Prop_Grid_Rows, Line_Names_Part, Intern (Named_Lines));
-         else
-            Bad_Value;
          end if;
       elsif Key in D_Grid_Column_Start | D_Grid_Row_Start then
          if not Take_Lines
@@ -6703,8 +6917,8 @@ package body Adi.CSS_Parser is
          | D_Padding | D_Padding_Top | D_Padding_Right | D_Padding_Bottom | D_Padding_Left);
 
    --  The properties whose lengths a negative amount makes invalid: the
-   --  sizes, paddings, border and outline widths, radii, gaps, a flex
-   --  basis, font sizes, line heights and mask sizes. tools/css_spec.py's
+   --  sizes, paddings, border and outline widths, radii, gaps, grid
+   --  tracks, a flex basis, font sizes, line heights and mask sizes. tools/css_spec.py's
    --  NON_NEGATIVE_PROPERTIES is the widget sheet's part of them.
    function Non_Negative_Length (K : Decl_Name) return Boolean is
      (K in D_Padding | D_Padding_Top | D_Padding_Right | D_Padding_Bottom | D_Padding_Left
@@ -6718,6 +6932,8 @@ package body Adi.CSS_Parser is
          | D_Outline | D_Outline_Width
          | D_Width | D_Height | D_Min_Width | D_Max_Width | D_Min_Height | D_Max_Height
          | D_Gap | D_Row_Gap | D_Column_Gap | D_Grid_Gap | D_Grid_Row_Gap | D_Grid_Column_Gap
+         | D_Grid | D_Grid_Auto_Columns | D_Grid_Auto_Rows | D_Grid_Template
+         | D_Grid_Template_Columns | D_Grid_Template_Rows
          | D_Flex | D_Flex_Basis | D_Font | D_Font_Size | D_Line_Height | D_Mask_Size
          | D_Background_Size);
 
@@ -6777,9 +6993,11 @@ package body Adi.CSS_Parser is
       Key : constant Decl_Name := Decl_Of (Lower (Trimmed (Name)));
    begin
       --  A number is one of the SVG stroke lengths' values in itself.
-      Refuse_Unitless := Document_Sheet
+      Refuse_Unitless := (Document_Sheet
         and then not (Quirks_Mode and then Quirky_Length (Key))
-        and then Key not in D_Stroke_Width | D_Stroke_Dasharray | D_Stroke_Dashoffset;
+        and then Key not in D_Stroke_Width | D_Stroke_Dasharray | D_Stroke_Dashoffset)
+        or else Key in D_Grid | D_Grid_Auto_Columns .. D_Grid_Auto_Rows
+                     | D_Grid_Template .. D_Grid_Template_Rows;
       Refuse_Negative := Non_Negative_Length (Key);
       Declaration_Refused := False;
       Declaration_Waits := False;

@@ -348,6 +348,7 @@ begin
       Centred : constant Placement := Lines_At (Adi.CSS_Styles.Center);
       Between : constant Placement := Lines_At (Adi.CSS_Styles.Space_Between);
       Around  : constant Placement := Lines_At (Adi.CSS_Styles.Space_Around);
+      Evenly    : constant Placement := Lines_At (Adi.CSS_Styles.Space_Evenly);
       Stretched : constant Placement := Lines_At (Stretch);
    begin
       Ada.Text_IO.Put_Line
@@ -365,6 +366,8 @@ begin
       Assert_Close (Between (1), 0.0, "space-between starts at 0");
       Assert_Close (Between (2), 180.0, "space-between pushes the last line out");
       Assert_Close (Around (1), 40.0, "space-around halves the outer space");
+      Assert_Close (Evenly (1), 53.333, "space-evenly leaves a third before the first line");
+      Assert_Close (Evenly (2), 126.667, "and between the two");
       Assert_Close (Stretched (1), 0.0, "stretch starts at 0");
       Assert_Close (Stretched (2), 100.0, "stretch shares the space into the lines");
 

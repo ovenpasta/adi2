@@ -86,6 +86,32 @@ procedure CSS_Imports_Test is
       Expect (R ("a:b/c.css", "../d:e.css"), "a:d:e.css", "a base with a scheme of its own");
    end Test_Resolve;
 
+   --  The url()s of a sheet that has a reference.
+   procedure Test_Images is
+      procedure Check (Value, Want : String; Base : String := "css/a.css") is
+      begin
+         Expect (Expanded ("p{background:" & Value & "}", Base), "p{background:" & Want & "}", Value);
+      end Check;
+   begin
+      Section ("url() against its sheet");
+      Check ("url(../i.png) 0 0", "url(""i.png"") 0 0");
+      Check ("URL( ""i(1).png"" ),url('b.png')", "url(""css/i(1).png"" ),url(""css/b.png"")");
+      Check ("url(/i.png)", "url(""/i.png"")");
+      Check ("url(i.png)", "url(""https://h/s/i.png"")", "https://h/s/a.css");
+      Check ("url(i.png)", "url(""d%22%5C/i.png"")", "d""\/a.css");
+      Check ("url(i.png)", "url(i.png)", "");
+      Check ("url(#f)", "url(#f)");
+      Check ("url(data:image/png;x)", "url(data:image/png;x)");
+      Check ("url(http://h/i.png)", "url(http://h/i.png)");
+      Check ("url()", "url()");
+      Check ("""url(i.png)""", """url(i.png)""");
+      Check ("my-url(i.png)", "my-url(i.png)");
+      Sheets.Include ("css/b.css", "b{mask-image:url(b.svg)}");
+      Assert (Has (Expanded ("@import 'b.css';", "css/a.css"), "url(""css/b.svg"")"),
+              "an imported sheet's");
+      Sheets.Clear;
+   end Test_Images;
+
    procedure Test_Placement_And_Order is
       E : Unbounded_String;
    begin
@@ -653,6 +679,7 @@ procedure CSS_Imports_Test is
 begin
    Start_Suite ("CSS Imports Test");
    Test_Resolve;
+   Test_Images;
    Test_Placement_And_Order;
    Test_Syntax;
    Test_Media;

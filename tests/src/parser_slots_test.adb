@@ -60,18 +60,25 @@ procedure Parser_Slots_Test is
    --  where the parser wrote what Slots_Of would have written.
    --  Resolve reads the slots themselves; resolving the record they
    --  name is the reference it answers to.
+   --  background-position, -size and -repeat are slots alone.
    procedure Check_Resolves (L : Rule_Slots; Where : String) is
+      Got : constant Resolved_Style :=
+        (Resolve (L) with delta Background_Geometry => No_Background_Geometry);
    begin
-      Assert (Resolve (L) = Resolve (Rules_Of (L)),
+      Assert (Got = Resolve (Rules_Of (L)),
               Where & ": resolving the slots answers what resolving the"
               & " rule set they name answers");
    end Check_Resolves;
+
+   function Has_Geometry (L : Rule_Slots) return Boolean is
+     (for some I in 1 .. Slot_Count (L) =>
+        Slot_Property (L, I) = Prop_Background_Image and then Slot_Part_Of (L, I) /= First_Part);
 
    procedure Check_Canonical (L : Rule_Slots; Where : String) is
    begin
       Lists_Read := Lists_Read + 1;
       Check_Resolves (L, Where);
-      Assert (Slots_Of (Rules_Of (L)) = L,
+      Assert (Has_Geometry (L) or else Slots_Of (Rules_Of (L)) = L,
               Where & ": the slots the parser built are the slots"
               & " Slots_Of builds from the rule set they name");
       Assert (Slot_Count (L) <= Max_Rule_Slots,
@@ -187,7 +194,10 @@ procedure Parser_Slots_Test is
    begin
       Adi.CSS_Parser.Load_Rules (Sheet, CSS, OK);
       Assert (OK, "the document sheet under test parses");
-      return Slots_Of (Adi.CSS_Parser.Base_Rules (Sheet, Adi.CSS_Parser.Class_Selector, Class));
+      Assert (Adi.CSS_Parser.Written_Count (Sheet) = 1
+                and then Adi.CSS_Parser.Written_Selector (Sheet, 1) = "." & Class,
+              "it is one rule");
+      return Adi.CSS_Parser.Written_Slots (Sheet, 1);
    end Document_Slots_For;
 
    function Rules_For (CSS : String; Class : String) return Style_Rules is
@@ -214,7 +224,7 @@ procedure Parser_Slots_Test is
    --  Every key a rule set can carry, written twice over, so the list
    --  fills exactly and the repeats replace rather than append. A
    --  parser appending per declaration overflows Slot_Array here.
-   Whole_Vocabulary : constant String :=
+   In_A_Rule_Set : constant String :=
      ".every {"
      & " color: #010203; background-color: #040506;"
      & " background-image: url(bg.png);"
@@ -266,6 +276,9 @@ procedure Parser_Slots_Test is
      & " stroke-linecap: round; stroke-linejoin: bevel;"
      & " stroke-dasharray: 4 2; stroke-dashoffset: 1; stroke-miterlimit: 8;"
      & " transition: 0.2s;";
+   Whole_Vocabulary : constant String :=
+     In_A_Rule_Set
+     & " background-position: right; background-size: 1px; background-repeat: no-repeat;";
 
    procedure Test_A_Rule_Filling_The_List is
       Once  : constant Rule_Slots := Document_Slots_For (Whole_Vocabulary & " }",
@@ -284,7 +297,9 @@ procedure Parser_Slots_Test is
               "and naming them all a second time replaces rather than"
               & " appends, at" & Natural'Image (Slot_Count (Twice)));
       Assert (Twice = Once, "to the same list");
-      Check_Canonical (Once, "the whole vocabulary");
+      Check_Resolves (Once, "the whole vocabulary");
+      Check_Canonical (Document_Slots_For (In_A_Rule_Set & " }", "every"),
+                       "all of it a rule set holds");
    end Test_A_Rule_Filling_The_List;
 
    --  §3.5's four: gap's two axis keys, the track list beside the
@@ -431,6 +446,9 @@ procedure Parser_Slots_Test is
       D ("background: #010203", "background_color/0"),
       D ("background-color: #010203", "background_color/0"),
       D ("background-image: url(bg.png)", "background_image/0"),
+      D ("background-position: 1px 2px", "background_image/1"),
+      D ("background-repeat: repeat-x, no-repeat", "background_image/3"),
+      D ("background-size: cover", "background_image/2"),
       D ("border: 1px solid red",
          "border_width/0 border_width/1 border_width/2 border_width/3"
          & " border_color/0 border_color/1 border_color/2 border_color/3"

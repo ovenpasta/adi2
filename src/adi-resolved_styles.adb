@@ -196,6 +196,7 @@ package body Adi.Resolved_Styles is
       H := Add (H, S.Color);
       H := Add (H, S.Background_Color);
       H := Mix (H, Background_Image_Kind'Pos (S.Background_Image.Kind));
+      H := Mix (H, Hash_Type (S.Background_Geometry));
       H := Add (H, S.Border_Radius);
       H := Add (H, S.Border_Width);
       H := Add (H, S.Border_Color);

@@ -58,10 +58,12 @@ one at a time carries a slot per value: the four edges of `border-width`,
 `border-color`, `border-style`, `padding` and `margin`, the four corners
 of `border-radius`, the two axes of `gap`, the track list travelling
 with `grid-template-columns` as the second part of `Prop_Grid_Columns`,
-the row line names as the second part of `Prop_Grid_Rows`, and the four
-placement lines as the parts of `Prop_Grid_Area`. `overflow` carries
-none — a rule set holds it as its two axes. `Max_Rule_Slots` is the
-sum, 116, so a rule set naming the whole
+the row line names as the second part of `Prop_Grid_Rows`, the four
+placement lines as the parts of `Prop_Grid_Area`, and
+`background-position`, `-size` and `-repeat` as the parts after the
+first of `Prop_Background_Image`, lists in the background-layer store.
+`overflow` carries none — a rule set holds it as its two axes. `Max_Rule_Slots` is the
+sum, 119, so a rule set naming the whole
 vocabulary fills the list exactly and no merge or inheritance pass
 composes past it. The sum does not fold at compile time, so
 `tests/src/style_property_table_test.adb` measures it through `Slots_Of`
@@ -399,7 +401,7 @@ reports and `tests/src/style_handle_test.adb` pins:
 | `Part_Style` | 8 |
 | `Part_Style_Array` | 112 |
 | `Stylesheet_Metadata` | 128 |
-| `Resolved_Style` | 856 |
+| `Resolved_Style` | 864 |
 
 A widget's fourteen part slots are 112 bytes, and every layer that stores or
 passes a style — a registered selector, a parsed selector, a stylesheet's
@@ -592,7 +594,7 @@ scattered through a sheet still merge onto one entry, and that
 
 ## Resolved Styles
 
-A `Resolved_Style` is 856 bytes of concrete values. `Adi.Resolved_Styles`
+A `Resolved_Style` is 864 bytes of concrete values. `Adi.Resolved_Styles`
 holds each distinct value once and answers with a `Resolved_Handle`;
 interning is canonical, so equal handles carry equal values and a handle
 comparison is a value comparison. A widget names its styles by handle:
@@ -601,7 +603,7 @@ pair per part across `Transitions`; each `Item` names two more.
 
 | | bytes |
 |---|---|
-| `Resolved_Style` | 856 |
+| `Resolved_Style` | 864 |
 | `Resolved_Handle` | 8 |
 | `Cached_Resolved`, fourteen parts | 112 |
 | `Last_Target`, fourteen parts | 112 |
@@ -726,7 +728,7 @@ kept; nothing in the library asks for a document's, so a region holds
 the styles its document used and no projections (on the real pages the
 projections were a third to two fifths of the entries). A new entry, a
 projection included, is charged to the arena's budget (`Take`):
-`Region_Entry_Bytes`, the 856-byte value and `Entry_Overhead`. A style
+`Region_Entry_Bytes`, the 864-byte value and `Entry_Overhead`. A style
 the budget refuses takes the default handle and is counted with the
 document's refusals; an entry whose projection is refused is its own
 projection, so a layout comparison through it reports a change.

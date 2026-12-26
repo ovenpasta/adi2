@@ -1226,6 +1226,7 @@ package body Adi.CSS_Styles is
          Float_Mode       => Opt_Float.Resolve (S.Float_Mode),
          Clear_Mode       => Opt_Clear.Resolve (S.Clear_Mode),
          Content          => Opt_Content.Resolve (S.Content),
+         Background_Geometry => No_Background_Geometry,
          Mask_Image       => Opt_Bg_Image.Resolve (S.Mask_Image),
          Mask_Size        => Opt_Mask_Size.Resolve (S.Mask_Size),
          Mask_Position    => Opt_Mask_Pos.Resolve (S.Mask_Position),
@@ -1303,6 +1304,7 @@ package body Adi.CSS_Styles is
               Source.Current_Colored (CC_Background);
          when Prop_Background_Image =>
             Target.Background_Image := Source.Background_Image;
+            Target.Background_Geometry := Source.Background_Geometry;
          when Prop_Border_Radius =>
             Target.Border_Radius := Source.Border_Radius;
          when Prop_Border_Width => Target.Border_Width := Source.Border_Width;
@@ -1439,7 +1441,8 @@ package body Adi.CSS_Styles is
          when Prop_Background_Color =>
             return L.Background_Color /= R.Background_Color;
          when Prop_Background_Image =>
-            return L.Background_Image /= R.Background_Image;
+            return L.Background_Image /= R.Background_Image
+              or else L.Background_Geometry /= R.Background_Geometry;
          when Prop_Border_Radius => return L.Border_Radius /= R.Border_Radius;
          when Prop_Border_Width => return L.Border_Width /= R.Border_Width;
          when Prop_Border_Color => return L.Border_Color /= R.Border_Color;
@@ -1723,7 +1726,8 @@ package body Adi.CSS_Styles is
             when Url_Image     => Mix (Mix (H, 34), Digest (B.URI)),
             when Linear_Gradient_Image =>
               (if B.Gradient = No_Gradient then Mix (H, 35)
-               else Mix (Mix (H, 36), Digest (Gradient_Number (B.Gradient)))));
+               else Mix (Mix (H, 36), Digest (Gradient_Number (B.Gradient)))),
+            when Layered_Images => Mix (Mix (H, 46), Digest (B.Layers)));
 
       function Add (H : Digest; F : Font_Family_Value) return Digest is
         (case F.Kind is
@@ -2161,6 +2165,32 @@ package body Adi.CSS_Styles is
      (Grid_Line_Set_Store, Grid_Line_Set, Value_Hash.Add,
       Unnamed_Lines, Line_Set_Vectors);
 
+   --  A layer, or a set of geometry longhands: Background_Layers_Id and
+   --  Background_Geometry_Id N are entry N.
+   type Background_Entry (Is_Geometry : Boolean := False) is record
+      case Is_Geometry is
+         when False => Layer    : Background_Layer;
+         when True  => Geometry : Background_Geometry;
+      end case;
+   end record;
+
+   function Background_Digest (H : Value_Hash.Digest; V : Background_Entry)
+     return Value_Hash.Digest is
+     (case V.Is_Geometry is
+         when False =>
+           Mix (Mix (Mix (Add (Add (Add (H, V.Layer.Image), V.Layer.Position), V.Layer.Size),
+                          Boolean'Pos (V.Layer.Repeat_X)),
+                     Boolean'Pos (V.Layer.Repeat_Y)),
+                Digest (V.Layer.Next)),
+         when True =>
+           [for L of V.Geometry => Digest (L)]'Reduce (Mix, H));
+
+   package Background_Vectors is new Ada.Containers.Vectors
+     (Positive, Background_Entry);
+   package Background_Values is new Value_Store
+     (Background_Layer_Store, Background_Entry, Background_Digest,
+      (Is_Geometry => False, Layer => (others => <>)), Background_Vectors);
+
    --  A Paint_Id is the store index less one, so the four constants
    --  name the four entries interned first, below.
    package Paint_Vectors is new Ada.Containers.Vectors
@@ -2238,6 +2268,7 @@ package body Adi.CSS_Styles is
       Tracks          : aliased Track_Values.Store;
       Grid_Lines      : aliased Grid_Line_Values.Store;
       Line_Sets       : aliased Line_Set_Values.Store;
+      Backgrounds     : aliased Background_Values.Store;
       Paints          : aliased Paint_Values.Store;
       Texts           : Text_Store;
       Gradients       : Gradient_Store;
@@ -2367,6 +2398,7 @@ package body Adi.CSS_Styles is
      (case V.Kind is
          when Url_Image             => Arenas.Arena_Of_Id (Natural (V.URI)),
          when Linear_Gradient_Image => Gradient_Arena (V.Gradient),
+         when Layered_Images        => Arenas.Arena_Of_Id (Natural (V.Layers)),
          when No_Image | Picture_Image => Global_Values);
    function Home (V : Font_Family_Value) return Value_Arena is
      (if V.Kind = By_Name then Arenas.Arena_Of_Id (Natural (V.Name)) else Global_Values);
@@ -2380,6 +2412,16 @@ package body Adi.CSS_Styles is
      (Arenas.Arena_Of_Id (Natural (V.Text)));
    function Home (V : Mask_Size_Value) return Value_Arena is
      (Either (Home (V.Width), Home (V.Height)));
+   function Home (V : Background_Geometry) return Value_Arena is
+     (Either (Arenas.Arena_Of_Id (Natural (V (Layer_Position))),
+              Either (Arenas.Arena_Of_Id (Natural (V (Layer_Size))),
+                      Arenas.Arena_Of_Id (Natural (V (Layer_Repeat))))));
+   function Home (V : Background_Entry) return Value_Arena is
+     (case V.Is_Geometry is
+         when False =>
+           Either (Either (Home (V.Layer.Image), Home (V.Layer.Position)),
+                   Either (Home (V.Layer.Size), Arenas.Arena_Of_Id (Natural (V.Layer.Next)))),
+         when True  => Home (V.Geometry));
    function Home is new Nowhere (Order_Value);
    function Home is new Nowhere (Z_Index_Value);
    function Home (V : Margin_Value) return Value_Arena is
@@ -2439,6 +2481,7 @@ package body Adi.CSS_Styles is
       Take (Home (S.Bottom));
       Take (Home (S.Left));
       Take (Home (S.Content));
+      Take (Id (Natural (S.Background_Geometry)));
       Take (Home (S.Mask_Image));
       Take (Home (S.Mask_Size));
       Take (Home (S.Mask_Position));
@@ -2584,6 +2627,8 @@ package body Adi.CSS_Styles is
      return not null access Grid_Line_Values.Store is (S.Grid_Lines'Access);
    function Line_Sets_In (S : not null Store_Set_Access)
      return not null access Line_Set_Values.Store is (S.Line_Sets'Access);
+   function Backgrounds_In (S : not null Store_Set_Access)
+     return not null access Background_Values.Store is (S.Backgrounds'Access);
    function Paints_In (S : not null Store_Set_Access)
      return not null access Paint_Values.Store is (S.Paints'Access);
 
@@ -2695,10 +2740,12 @@ package body Adi.CSS_Styles is
    --  The readers of an id.
    function Read_Tracks is new Read_Id (Track_Values, Tracks_In);
    function Read_Line_Set is new Read_Id (Line_Set_Values, Line_Sets_In);
+   function Read_Background is new Read_Id (Background_Values, Backgrounds_In);
    function Read_Paint is new Read_Id (Paint_Values, Paints_In);
 
    function Local_Grid_Line is new Intern_Local (Grid_Line_Values, Grid_Lines_In);
    function Local_Line_Set is new Intern_Local (Line_Set_Values, Line_Sets_In);
+   function Local_Background is new Intern_Local (Background_Values, Backgrounds_In);
    function Local_Paint is new Intern_Local (Paint_Values, Paints_In);
 
    -------------------------------------------------
@@ -2873,6 +2920,44 @@ package body Adi.CSS_Styles is
      (Angle : Float; Stops : Gradient_Stop_Array; Count : Natural)
       return Background_Image_Value is
      (Linear_Gradient_In (Angle, Stops, Count, Scope_Values));
+
+   -------------------------------------------------
+   -- Background layers
+   -------------------------------------------------
+
+   --  The id V is held under, zero where an arena refused it.
+   function Background_Id (V : Background_Entry) return Natural is
+      Where : constant Value_Arena := Place (Home (V), Scope_Values);
+   begin
+      if Where in Arena_Number then
+         declare
+            I : constant Natural := Local_Background (V, Where);
+         begin
+            return (if I = 0 then 0 else Arenas.Local_Id (Where, I));
+         end;
+      end if;
+      return Background_Values.Intern (Global.Backgrounds, V, Global_Values);
+   end Background_Id;
+
+   function Background_Layers (First : Background_Layer) return Background_Layers_Id is
+     (Background_Layers_Id (Background_Id ((Is_Geometry => False, Layer => First))));
+
+   function Layer_Of (Id : Background_Layers_Id) return Background_Layer is
+      V : constant Background_Entry := Read_Background (Natural (Id));
+   begin
+      return (if V.Is_Geometry then (others => <>) else V.Layer);
+   end Layer_Of;
+
+   function Geometry_Id (G : Background_Geometry) return Background_Geometry_Id is
+     (if G = [G'Range => No_Background_Layers] then No_Background_Geometry
+      else Background_Geometry_Id (Background_Id ((Is_Geometry => True, Geometry => G))));
+
+   function Geometry_Of (Id : Background_Geometry_Id) return Background_Geometry is
+      V : constant Background_Entry :=
+        (if Id = No_Background_Geometry then (others => <>) else Read_Background (Natural (Id)));
+   begin
+      return (if V.Is_Geometry then V.Geometry else [others => No_Background_Layers]);
+   end Geometry_Of;
 
    -------------------------------------------------
    -- Grid line sets
@@ -3201,6 +3286,7 @@ package body Adi.CSS_Styles is
          when Grid_Track_Store       => Track_Values.Shape (Set.Tracks),
          when Grid_Line_Store        => Grid_Line_Values.Shape (Set.Grid_Lines),
          when Grid_Line_Set_Store    => Line_Set_Values.Shape (Set.Line_Sets),
+         when Background_Layer_Store => Background_Values.Shape (Set.Backgrounds),
          when Paint_Store            => Paint_Values.Shape (Set.Paints));
 
    function Store_Entries (Store : Stats.Value_Store_Name) return Natural is
@@ -3674,6 +3760,11 @@ package body Adi.CSS_Styles is
      (Immediate (Natural (V)));
    function Dash_Array_Of (R : Value_Ref) return Dash_Array_Id is
      (Dash_Array_Id (Payload (R)));
+
+   function Intern (V : Background_Layers_Id) return Value_Ref is
+     (Immediate (Natural (V)));
+   function Background_Layers_Of (R : Value_Ref) return Background_Layers_Id is
+     (Background_Layers_Id (Payload (R)));
 
    function Intern (V : Fill_Rule_Value) return Value_Ref is
      (Immediate (Fill_Rule_Value'Pos (V)));
@@ -5021,6 +5112,19 @@ package body Adi.CSS_Styles is
    --  Slots to Style_Rules
    ---------------------------------------------------------------------
 
+   --  E a slot of background-position, -size or -repeat, which a rule set
+   --  does not hold: a widget sheet refuses them.
+   function Is_Geometry (E : Prop_Slot) return Boolean is
+     (E.Prop = Prop_Background_Image and then E.Part /= First_Part);
+
+   procedure Take_Geometry (G : in out Background_Geometry; E : Prop_Slot)
+     with Pre => Is_Geometry (E)
+   is
+   begin
+      G (Background_Longhand'Val (E.Part)) :=
+        (if E.Op = Set_Value then Background_Layers_Of (E.Val) else No_Background_Layers);
+   end Take_Geometry;
+
    --  Apply_Property and Clear_Property answer for every property whose
    --  slot carries the whole field, which is all but the eight that
    --  carry a value per part.
@@ -5040,7 +5144,7 @@ package body Adi.CSS_Styles is
                      when Set_Value   => (Line_Named, Grid_Line_Of (E.Val)),
                      when Clear_Value => (State => Line_Cleared, others => <>));
                Named := True;
-            else
+            elsif not Is_Geometry (E) then
                case E.Op is
                   when Set_Value   => Apply_Property (S, E.Prop, E.Part, E.Val);
                   when Clear_Value => Clear_Property (S, E.Prop, E.Part);
@@ -5066,7 +5170,6 @@ package body Adi.CSS_Styles is
       case P is
          when Prop_Color            => R.Color := Color_Of (V);
          when Prop_Background_Color => R.Background_Color := Color_Of (V);
-         when Prop_Background_Image => R.Background_Image := Background_Image_Of (V);
          when Prop_Outline_Color    => R.Outline_Color := Color_Of (V);
          when Prop_Outline_Style    => R.Outline_Style := Outline_Style_Of (V);
          when Prop_Outline_Offset   => R.Outline_Offset := Length_Of (V);
@@ -5149,7 +5252,8 @@ package body Adi.CSS_Styles is
          when Prop_Border_Radius | Prop_Border_Width | Prop_Border_Color
             | Prop_Border_Style | Prop_Outline_Width | Prop_Padding | Prop_Margin
             | Prop_Overflow | Prop_Overflow_X | Prop_Overflow_Y | Prop_Gap
-            | Prop_Grid_Columns | Prop_Grid_Rows | Prop_Grid_Area =>
+            | Prop_Grid_Columns | Prop_Grid_Rows | Prop_Grid_Area
+            | Prop_Background_Image =>
             null;
       end case;
    end Resolve_Slot;
@@ -5186,6 +5290,7 @@ package body Adi.CSS_Styles is
       Pad         : CSS_Box_Sides := [others => Opt_Length.Get_Default];
       Gaps        : Gap_Value := Default_Gap;
       Lines       : Grid_Line_Set := Unnamed_Lines;
+      Geometry    : Background_Geometry := [others => No_Background_Layers];
       Outline_W   : Length_Value := Opt_Outline_Width.Get_Default;
       Over_X      : Overflow_Value := Opt_Overflow.Get_Default;
       Over_Y      : Overflow_Value := Opt_Overflow.Get_Default;
@@ -5247,6 +5352,12 @@ package body Adi.CSS_Styles is
                   Lines (Grid_Line_Edge'Val (Natural (E.Part))) :=
                     (if Set then (Line_Named, Grid_Line_Of (V))
                      else (State => Line_Cleared, others => <>));
+               when Prop_Background_Image =>
+                  if Is_Geometry (E) then
+                     Take_Geometry (Geometry, E);
+                  elsif Set then
+                     R.Background_Image := Background_Image_Of (V);
+                  end if;
                when Prop_Grid_Columns =>
                   if Set then
                      if E.Part = Tracks_Part then
@@ -5307,6 +5418,7 @@ package body Adi.CSS_Styles is
       if Lines_Named then
          R.Grid_Lines := Grid_Lines_In (Lines, Into);
       end if;
+      R.Background_Geometry := Geometry_Id (Geometry);
       R.Outline_Width :=
         (if R.Outline_Style = Outline_None then Default_Outline_Width else Outline_W);
       --  The axes compute together (CSS Overflow 3, 3.1).
@@ -5329,6 +5441,8 @@ package body Adi.CSS_Styles is
       Lines : Grid_Line_Set := Unnamed_Lines;
       Named : Boolean := False;
       Id    : Grid_Lines_Id with Unreferenced;
+      Geometry : Background_Geometry := [others => No_Background_Layers];
+      Held     : Background_Geometry_Id with Unreferenced;
    begin
       for I in 1 .. L.Count loop
          if L.Items (I).Prop = Prop_Grid_Area then
@@ -5337,11 +5451,14 @@ package body Adi.CSS_Styles is
                   when Set_Value   => (Line_Named, Grid_Line_Of (L.Items (I).Val)),
                   when Clear_Value => (State => Line_Cleared, others => <>));
             Named := True;
+         elsif Is_Geometry (L.Items (I)) then
+            Take_Geometry (Geometry, L.Items (I));
          end if;
       end loop;
       if Named then
          Id := Grid_Lines_In (Lines, Into);
       end if;
+      Held := Geometry_Id (Geometry);
    end Intern_Lines;
 
    function Is_Current (C : Color_Value) return Boolean is
@@ -5756,7 +5873,7 @@ package body Adi.CSS_Styles is
    begin
       Take_Out (L, P, Part);
       case P is
-         when Prop_Grid_Area =>
+         when Prop_Grid_Area | Prop_Background_Image =>
             Put (L, (P, Part, Set_Value, R));
          when Prop_Border_Radius | Prop_Border_Width | Prop_Padding =>
             Emit (Part, Intern (Length_Of (R)));
@@ -5846,7 +5963,7 @@ package body Adi.CSS_Styles is
    begin
       if P = Prop_Gap then
          Apply_Property (L, P, Part, Intern (Zero_Length));
-      elsif Parted_Properties (P) then
+      elsif Parted_Properties (P) or else P = Prop_Background_Image then
          Put (L, (P, Part, Clear_Value, No_Value_Ref));
       else
          Clear_Property (L, P);
@@ -6155,7 +6272,8 @@ package body Adi.CSS_Styles is
         and then (E.Prop in Prop_Fill | Prop_Stroke | Prop_Stroke_Dasharray
                           | Prop_Border_Spacing
                           | Prop_Grid_Template_Areas
-                  or else (E.Prop = Prop_Grid_Rows and then E.Part = Line_Names_Part))
+                  or else (E.Prop = Prop_Grid_Rows and then E.Part = Line_Names_Part)
+                  or else Is_Geometry (E))
       then Arenas.Arena_Of_Id (Payload (E.Val))
       else Global_Values);
 

@@ -347,8 +347,14 @@ package Adi.CSS_Styles is
    -- Background Image
    -------------------------------------------------
 
+   --  A list of background layers, the first on top, as a handle into a
+   --  store the body holds, on the terms of Paint_Id.
+   type Background_Layers_Id is new Natural;
+   No_Background_Layers : constant Background_Layers_Id := 0;
+
+   --  Layered_Images, two images or more, is a document's alone.
    type Background_Image_Kind is
-     (No_Image, Picture_Image, Url_Image, Linear_Gradient_Image);
+     (No_Image, Picture_Image, Url_Image, Linear_Gradient_Image, Layered_Images);
 
    type Background_Image_Value (Kind : Background_Image_Kind := No_Image) is record
       case Kind is
@@ -360,6 +366,8 @@ package Adi.CSS_Styles is
             URI : CSS_Text_Id := No_CSS_Text;
          when Linear_Gradient_Image =>
             Gradient : Gradient_Id := No_Gradient;
+         when Layered_Images =>
+            Layers   : Background_Layers_Id := No_Background_Layers;
       end case;
    end record
    --  A pointer's alignment, which the record has had: the size of
@@ -1072,6 +1080,36 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    Default_Mask_Size     : constant Mask_Size_Value := (others => <>);
    Default_Mask_Position : constant Object_Position_Value :=
      Object_Position (Pct (0.0), Pct (0.0));
+
+   -------------------------------------------------
+   -- Background layers (documents)
+   -------------------------------------------------
+
+   --  One entry of a list: what the longhand the list is of gives one
+   --  layer, the other components at their initial values.
+   type Background_Layer is record
+      Image              : Background_Image_Value := Default_Background_Image;
+      Position           : Object_Position_Value := Default_Mask_Position;
+      Size               : Mask_Size_Value := Default_Mask_Size;
+      Repeat_X, Repeat_Y : Boolean := True;
+      Next               : Background_Layers_Id := No_Background_Layers;
+   end record;
+
+   --  The list First starts.
+   function Background_Layers (First : Background_Layer) return Background_Layers_Id;
+   function Layer_Of (Id : Background_Layers_Id) return Background_Layer
+     with Pre => Id /= No_Background_Layers;
+
+   --  background-image, -position, -size and -repeat, each a list.
+   type Background_Longhand is (Layer_Image, Layer_Position, Layer_Size, Layer_Repeat);
+   type Background_Geometry is
+     array (Background_Longhand range Layer_Position .. Layer_Repeat) of Background_Layers_Id;
+
+   --  The lists of the last three as a handle into the layers' store;
+   --  No_Background_Geometry when all are initial.
+   type Background_Geometry_Id is new Natural;
+   No_Background_Geometry : constant Background_Geometry_Id := 0;
+   function Geometry_Of (Id : Background_Geometry_Id) return Background_Geometry;
 
    -------------------------------------------------
    -- SVG painting (SVG 2 §13, CSS Fill and Stroke 3)
@@ -2163,6 +2201,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
 
    function Intern (V : Paint_Id)               return Value_Ref;
    function Intern (V : Dash_Array_Id)          return Value_Ref;
+   function Intern (V : Background_Layers_Id)   return Value_Ref;
    function Intern (V : Fill_Rule_Value)        return Value_Ref;
    function Intern (V : Stroke_Linecap_Value)   return Value_Ref;
    function Intern (V : Stroke_Linejoin_Value)  return Value_Ref;
@@ -2244,6 +2283,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
 
    function Paint_Id_Of        (R : Value_Ref) return Paint_Id;
    function Dash_Array_Of      (R : Value_Ref) return Dash_Array_Id;
+   function Background_Layers_Of (R : Value_Ref) return Background_Layers_Id;
    function Fill_Rule_Of       (R : Value_Ref) return Fill_Rule_Value;
    function Stroke_Linecap_Of  (R : Value_Ref) return Stroke_Linecap_Value;
    function Stroke_Linejoin_Of (R : Value_Ref) return Stroke_Linejoin_Value;
@@ -2289,8 +2329,10 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  one most properties use; an edge or corner uses the position of
    --  its Edge or Corner literal, a gap axis its own, the grid track
    --  list the second of grid-template-columns', the row line names the
-   --  second of grid-template-rows', and a placement longhand the
-   --  position of its Grid_Line_Edge literal in grid-area.
+   --  second of grid-template-rows', a placement longhand the
+   --  position of its Grid_Line_Edge literal in grid-area, and
+   --  background-position, -size and -repeat those after the first of
+   --  background-image's.
    type Slot_Part is range 0 .. 3;
 
    First_Part      : constant Slot_Part := 0;
@@ -2301,6 +2343,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
 
    function Line_Part (E : Grid_Line_Edge) return Slot_Part is
      (Slot_Part (Grid_Line_Edge'Pos (E)));
+   function Geometry_Part (L : Background_Longhand) return Slot_Part is
+     (Slot_Part (Background_Longhand'Pos (L)));
 
    --  Properties whose values cascade one part at a time, and so the
    --  ones the four-argument Apply_Property and Clear_Property below
@@ -2358,7 +2402,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
          List_Style_Type_Store, List_Style_Image_Store, Content_Store,
          Mask_Size_Store, Order_Store, Z_Index_Store, Margin_Store,
          Grid_Track_Store, Grid_Line_Store, Grid_Line_Set_Store,
-         Paint_Store);
+         Background_Layer_Store, Paint_Store);
 
       --  Entries the store holds, and the storage elements they occupy.
       function Entries (Store : Value_Store_Name) return Natural;
@@ -2399,12 +2443,13 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  A property whose values cascade one at a time -- a border or
    --  padding edge, a border-radius corner, a gap axis, the track list
    --  and row line names travelling with grid-template-columns and
-   --  -rows, a placement longhand of grid-area -- carries a slot per
+   --  -rows, a placement longhand of grid-area, the position, size and
+   --  repeat of background-image -- carries a slot per
    --  value, so border-top-width from one rule and border-left-width
    --  from another both stand. Every other property carries one, and
    --  the shorthand `overflow` carries none: it is stored as its two
    --  axes. So a rule set naming the whole vocabulary at once is
-   --  eighty-two single slots and thirty-four group slots, and
+   --  eighty-one single slots and thirty-eight group slots, and
    --  nothing composes past that -- merging and inheriting each answer
    --  with the union of two such lists.
    --
@@ -2412,7 +2457,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  is style_property_table_test, which measures it through Slots_Of
    --  on a rule set naming every property. A part added without raising
    --  this fails there rather than indexing past the list.
-   Max_Rule_Slots : constant := 116;
+   Max_Rule_Slots : constant := 119;
 
    function Slots_Of (S : Style_Rules)  return Rule_Slots;
    function Slots_Of (H : Rules_Handle) return Rule_Slots;
@@ -2500,9 +2545,10 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  Every key of P out of L, which is then silent on P.
    procedure Remove_Property (L : in out Rule_Slots; P : CSS_Property);
 
-   --  The set of placement lines L names interned, as Resolve interns
-   --  it: a cascade keeping its slots fixes the set's place in the store
-   --  when it is computed, not when it is first read.
+   --  The set of placement lines and the background geometry L names
+   --  interned, as Resolve interns them: a cascade keeping its slots
+   --  fixes their place in the store when it is computed, not when it is
+   --  first read.
    procedure Intern_Lines (L : Rule_Slots);
 
    --  Each key Parent names that Child does not, where the property is
@@ -2614,6 +2660,9 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Content          : Content_Value := Default_Content;
       --  Here, in what would be alignment padding before the next field.
       Border_Spacing   : Dash_Array_Id := Default_Border_Spacing;
+      --  Background_Image's position, size and repeat; here, in what
+      --  would be alignment padding before the next field.
+      Background_Geometry : Background_Geometry_Id := No_Background_Geometry;
       Mask_Image       : Background_Image_Value := Default_Background_Image;
       Mask_Size        : Mask_Size_Value := Default_Mask_Size;
       Mask_Position    : Object_Position_Value := Default_Mask_Position;

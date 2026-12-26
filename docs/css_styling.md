@@ -553,7 +553,7 @@ A corner longhand takes one length.
 |----------|--------|---------|
 | `color` | color value | `color: white;` |
 | `background-color` | color value | `background-color: rgb(30, 41, 59);` |
-| `background` | color value; an alias for `background-color` | `background: #1e293b;` |
+| `background` | color value; an alias for `background-color`. In an HTML view's document, the whole shorthand ([HTML view](html_view_spec.md)) | `background: #1e293b;` |
 | `opacity` | 0.0–1.0 | `opacity: 0.7;` |
 
 ### Typography
@@ -919,7 +919,7 @@ The initial width is `medium`, 3px, and an outline of style `none` computes to w
 
 | Property | Values | Example |
 |----------|--------|---------|
-| `background-image` | `none`, `url(...)`, `linear-gradient(...)` | `background-image: linear-gradient(to bottom, #fff, #000);` |
+| `background-image` | `none`, `url(...)`, `linear-gradient(...)`; one image, but in a document | `background-image: linear-gradient(to bottom, #fff, #000);` |
 
 #### Linear gradients
 
@@ -2297,6 +2297,8 @@ differ:
 | `float`, `clear` | refused, any value (runtime report, `html-view-only` diagnostic) | laid out |
 | `content` | refused, any value (runtime report, `html-view-only` diagnostic) | strings, for `::before` and `::after` |
 | `mask-image`, `mask-size`, `mask-position` | refused, any value (runtime report, `html-view-only` diagnostic) | the background painted through the image's alpha |
+| `background-position`, `background-size`, `background-repeat` | refused, any value (runtime report, `html-view-only` diagnostic) | laid out |
+| `background` past a color; several images | invalid | laid out |
 | `border-collapse`, `border-spacing` | refused, any value (runtime report, `html-view-only` diagnostic) | a table's cell borders merged, or its cells spaced |
 | `z-index` | refused, any value (runtime report, `html-view-only` diagnostic) | stack level and stacking contexts |
 | `box-sizing` | `border-box` taken without a report, `!important` and all, setting nothing: sizes are the border box. `content-box`, `initial`, `unset` and `inherit` refused (runtime report, `html-view-only` diagnostic, both saying so); another value invalid | the content box, initially, or the border box |

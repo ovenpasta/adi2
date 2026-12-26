@@ -23,7 +23,8 @@ with Ada.Strings.Unbounded;
 --  References stay relative to the document: one written in an imported
 --  sheet is resolved against the reference that named the sheet
 --  (Resolve), so a caller resolving references against the document's
---  address reads it against the sheet's.
+--  address reads it against the sheet's. The url()s of a sheet with a
+--  Base are written so too, but for fragments.
 --
 --  Every sheet Expand appends, imported or not, is closed: what it
 --  leaves open at its end (a comment, a string, an unquoted url(, an
@@ -47,7 +48,9 @@ package Adi.CSS_Imports is
    --  Imports one document follows: past it, the rest are not.
    Max_Imports : constant := 256;
    --  Characters the sheets one document imports bring, each counted
-   --  with what closing it adds: an import past it is not followed.
+   --  with what closing it adds, and the references its sheets' url()s
+   --  are resolved against, each time: past it, an import is not
+   --  followed and a url() is left as written.
    Max_Import_Bytes : constant := 16 * 2 ** 20;
 
    --  What one document's imports have spent of those limits, carried

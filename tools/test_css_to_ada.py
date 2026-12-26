@@ -3575,7 +3575,7 @@ class TestRuntimeParserVocabulary(unittest.TestCase):
         literals = set(re.findall(r"D_\w+", body.group(1)))
         self.assertEqual(
             {name for name, literal in self._table() if literal in literals},
-            css_to_ada.NON_NEGATIVE_PROPERTIES | {"mask-size", "border-spacing"})
+            css_to_ada.NON_NEGATIVE_PROPERTIES | {"mask-size", "border-spacing", "background-size"})
 
     def test_declarations_as_css_parser_test_has_them(self):
         with open(os.path.join(self._root(), "tests", "src", "css_parser_test.adb"),
@@ -4035,7 +4035,7 @@ class TestCSSWideKeywords(unittest.TestCase):
             whole = re.search(r"Whole_Of\s*\(([^)]*)\)", value)
             part = re.search(
                 r"Part_Of\s*\(\s*(Prop_\w+)\s*,\s*"
-                r"(?:(?:Edge_Part|Corner_Part)\s*\(\s*(\w+)\s*\)|(\w+))\s*\)",
+                r"(?:(?:Edge_Part|Corner_Part|Geometry_Part)\s*\(\s*(\w+)\s*\)|(\w+))\s*\)",
                 value)
             side = re.search(r"Side_Of\s*\(\s*(\w+)\s*\)", value)
             line = re.search(
@@ -4169,13 +4169,23 @@ class TestCSSWideKeywords(unittest.TestCase):
         edge fails here whichever pipeline moved it.
         """
         targets = self.ada_wide_targets()
-        self.assertEqual(len(targets), 152)
+        self.assertEqual(len(targets), 155)
         for name, keys in sorted(targets.items()):
             if name in HTML_ONLY_PROPERTIES:
                 #  The HTML view's alone; the generator refuses it.
+                #  A background image's geometry is parts of the image.
+                last = name.removeprefix("background-").capitalize()
                 prop = "Prop_" + "_".join(w.capitalize() for w in name.split("-"))
-                self.assertEqual(keys, {(prop, None)}, name)
+                self.assertEqual(
+                    keys,
+                    {("Prop_Background_Image", "Layer_" + last)}
+                    if name.startswith("background-") else {(prop, None)}, name)
                 continue
+            if name == "background-image":
+                #  A document's keeps its geometry, the parts after the
+                #  first; a widget sheet has none to keep.
+                self.assertEqual(keys, {("Prop_Background_Image", "First_Part")})
+                keys = {("Prop_Background_Image", None)}
             self.assertEqual(self.generated_clear_keys(name), keys, name)
 
     def test_the_colour_carve_out_matches_the_parser(self):

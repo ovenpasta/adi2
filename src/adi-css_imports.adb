@@ -437,7 +437,7 @@ package body Adi.CSS_Imports is
       In_At   : Boolean := False;
       --  What ends the literal the text ended inside, if any.
       Tail    : Unbounded_String;
-      --  Characters the closing added.
+      --  Characters the closing and the references resolved added.
       Extra   : Natural := 0;
    end record;
 
@@ -445,9 +445,33 @@ package body Adi.CSS_Imports is
    function Escaped (Brace : Character) return String is
      (if Brace = '{' then "\7b " else "\7d ");
 
-   --  Appends Text to Result, its braces inside literals escaped, and
+   --  S as a double-quoted string may hold it: its Unsafe characters as
+   --  a reference writes them.
+   function Percent_Encoded (S : String; Unsafe : Ada.Strings.Maps.Character_Set) return String is
+      Hex    : constant String := "0123456789ABCDEF";
+      Result : Unbounded_String;
+   begin
+      for Ch of S loop
+         if Ada.Strings.Maps.Is_In (Ch, Unsafe) then
+            Append (Result, '%' & Hex (Character'Pos (Ch) / 16 + 1)
+                            & Hex (Character'Pos (Ch) mod 16 + 1));
+         else
+            Append (Result, Ch);
+         end if;
+      end loop;
+      return To_String (Result);
+   end Percent_Encoded;
+
+   --  Appends Text, of the sheet Base names, to Result, its braces inside
+   --  literals escaped and the references of its url()s resolved, and
    --  notes what it leaves open.
-   procedure Feed (C : in out Closer; Text : String; Result : in out Unbounded_String) is
+   procedure Feed
+     (C      : in out Closer;
+      Text   : String;
+      Base   : String;
+      Spent  : in out Budget;
+      Result : in out Unbounded_String)
+   is
       K    : Positive := Text'First;
       From : Positive := Text'First;
 
@@ -456,11 +480,52 @@ package body Adi.CSS_Imports is
       begin
          Append (Result, Text (From .. At_K - 1));
          Append (Result, Instead);
-         C.Extra := C.Extra + Instead'Length - (Past - At_K);
+         C.Extra := Integer'Max (0, C.Extra + Instead'Length - (Past - At_K));
          From := Past;
       end Replace;
+
+      --  Writes the reference of the url( at K resolved, and goes past it.
+      --  Left as it is: a fragment, which names an element of the document
+      --  whatever the sheet, an absolute one, one with a brace, and those
+      --  past Max_Import_Bytes.
+      procedure Resolve_Reference is
+         First : Positive := K + 4;
+      begin
+         while First < Text'Last and then Is_Space (Text (First)) loop
+            First := First + 1;
+         end loop;
+         declare
+            Quoted : constant Boolean := First <= Text'Last and then Text (First) in '"' | ''';
+            L      : constant Adi.CSS_Media.Literal := Literal_At (Text, (if Quoted then First else K));
+            --  At the ")", or past the quote.
+            Stop   : constant Positive := (if Quoted then L.Stop else Positive'Max (1, L.Stop - 1));
+            Ref    : String renames
+              Text ((if Quoted then First + 1 else First) .. (if Quoted then Stop - 2 else Stop - 1));
+         begin
+            if L.Open or else L.Kind = Adi.CSS_Media.No_Literal or else Ref'Length = 0
+              or else (Quoted and then Text (Stop - 1) /= Text (First))
+              or else Ref (Ref'First) = '#' or else Scheme_End (Ref) > 0
+              or else (for some Ch of Ref => Ch in '{' | '}')
+              or else Base'Length > Max_Import_Bytes - Integer'Min (Spent.Bytes, Max_Import_Bytes)
+            then
+               return;
+            end if;
+            Spent.Bytes := Spent.Bytes + Base'Length;
+            Replace (K, Stop,
+                     "url(" & '"'
+                     & Percent_Encoded (Resolve (Base, Ref), Ada.Strings.Maps.To_Set ('"')) & '"');
+            Append (C.Open, '(');
+            C.Pending := C.Pending or else C.Depth = 0;
+            K := Stop;
+         end;
+      end Resolve_Reference;
    begin
       while K <= Text'Last loop
+         if Base /= "" and then URL_At (Text, K)
+           and then (K = Text'First or else not Is_Name_Char (Text (K - 1)))
+         then
+            Resolve_Reference;
+         end if;
          declare
             L : constant Adi.CSS_Media.Literal := Literal_At (Text, K);
          begin
@@ -686,6 +751,9 @@ package body Adi.CSS_Imports is
       K      : Positive := Sheet'First;
       Copied : Positive := Sheet'First;
       C      : Closer;
+      Base   : constant String :=
+        Percent_Encoded (To_String (Chain (Depth)),
+                         Ada.Strings.Maps.To_Set ("\{}" & '"' & ASCII.LF & ASCII.CR & ASCII.FF));
    begin
       loop
          K := Skip_Blank (Sheet, K);
@@ -703,7 +771,7 @@ package body Adi.CSS_Imports is
             begin
                exit when Block or else Name not in "import" | "charset" | "layer";
                if Name = "import" then
-                  Feed (C, Sheet (Copied .. K - 1), Result);
+                  Feed (C, Sheet (Copied .. K - 1), Base, Spent, Result);
                   Follow (Sheet (Name_End .. Stop - 1), Depth, Chain, Fetch, Spent, Result);
                   Copied := Stop + 1;
                end if;
@@ -712,7 +780,7 @@ package body Adi.CSS_Imports is
          end;
       end loop;
       if Copied <= Sheet'Last then
-         Feed (C, Sheet (Copied .. Sheet'Last), Result);
+         Feed (C, Sheet (Copied .. Sheet'Last), Base, Spent, Result);
       end if;
       Finish (C, Result);
       Extra := C.Extra;

@@ -242,6 +242,8 @@ package body Adi.CSS_Parser is
      (Index_Type => Positive,
       Element_Type => Unbounded_String);
 
+   package Layer_Vectors is new Ada.Containers.Vectors (Positive, Background_Layer);
+
    --  What a Rule_Sheet holds: the rules each selector's main part
    --  folds to, indexed by name exactly as a Stylesheet indexes its
    --  selectors, each a span of the sheet's pool.
@@ -1689,69 +1691,77 @@ package body Adi.CSS_Parser is
       return False;
    end Parse_List_Style_Position_Value;
 
+   --  Apart: "/" is a token of its own, and one ends at the ")" that
+   --  closes it, as CSS has them with no space written.
    procedure Split_Whitespace_Tokens
      (Input      : String;
-      Out_Tokens : in out Token_Vectors.Vector)
+      Out_Tokens : in out Token_Vectors.Vector;
+      Apart      : Boolean := False)
    is
-      I           : Integer := Input'First;
       Token_Start : Integer := Input'First;
       In_Quote    : Character := ASCII.NUL;
       Paren_Depth : Natural := 0;
+
+      --  The token up to Last, the next one starting at Next.
+      procedure Take (Last : Integer; Next : Integer) is
+         Tok : constant String := Trimmed (Input (Token_Start .. Last));
+      begin
+         if Tok'Length > 0 then
+            Out_Tokens.Append (To_Unbounded_String (Tok));
+         end if;
+         Token_Start := Next;
+      end Take;
    begin
       Out_Tokens.Clear;
 
-      while I <= Input'Last loop
-         if In_Quote = ASCII.NUL then
-            if Input (I) = '"' or else Input (I) = ''' then
-               In_Quote := Input (I);
-            elsif Input (I) = '(' then
-               Paren_Depth := Paren_Depth + 1;
-            elsif Input (I) = ')' then
-               if Paren_Depth > 0 then
-                  Paren_Depth := Paren_Depth - 1;
-               end if;
-            elsif Is_Whitespace (Input (I)) and then Paren_Depth = 0 then
-               if I > Token_Start then
-                  declare
-                     Tok : constant String := Trimmed (Input (Token_Start .. I - 1));
-                  begin
-                     if Tok'Length > 0 then
-                        Out_Tokens.Append (To_Unbounded_String (Tok));
-                     end if;
-                  end;
-               end if;
-               Token_Start := I + 1;
+      for I in Input'Range loop
+         if In_Quote /= ASCII.NUL then
+            if Input (I) = In_Quote then
+               In_Quote := ASCII.NUL;
             end if;
-         elsif Input (I) = In_Quote then
-            In_Quote := ASCII.NUL;
+         elsif Input (I) = '"' or else Input (I) = ''' then
+            In_Quote := Input (I);
+         elsif Input (I) = '(' then
+            Paren_Depth := Paren_Depth + 1;
+         elsif Input (I) = ')' then
+            if Paren_Depth > 0 then
+               Paren_Depth := Paren_Depth - 1;
+            end if;
+            if Apart and then Paren_Depth = 0 then
+               Take (I, I + 1);
+            end if;
+         elsif Paren_Depth = 0 and then Is_Whitespace (Input (I)) then
+            Take (I - 1, I + 1);
+         elsif Paren_Depth = 0 and then Apart and then Input (I) = '/' then
+            Take (I - 1, I);
+            Take (I, I + 1);
          end if;
-
-         I := I + 1;
       end loop;
-
-      if Token_Start <= Input'Last then
-         declare
-            Tok : constant String := Trimmed (Input (Token_Start .. Input'Last));
-         begin
-            if Tok'Length > 0 then
-               Out_Tokens.Append (To_Unbounded_String (Tok));
-            end if;
-         end;
-      end if;
+      Take (Input'Last, Input'Last);
    end Split_Whitespace_Tokens;
 
    --  Split on commas at paren-depth 0 (so rgb(r,g,b) is not split).
+   --  An empty part is skipped, but with Empty_Parts, where a list with
+   --  one is invalid.
    procedure Split_Comma_Tokens
-     (Input      : String;
-      Out_Tokens : in out Token_Vectors.Vector)
+     (Input       : String;
+      Out_Tokens  : in out Token_Vectors.Vector;
+      Empty_Parts : Boolean := False)
    is
-      I           : Integer := Input'First;
       Token_Start : Integer := Input'First;
       Paren_Depth : Natural := 0;
+
+      procedure Take (Last : Integer) is
+         Tok : constant String := Trimmed (Input (Token_Start .. Last));
+      begin
+         if Tok'Length > 0 or else Empty_Parts then
+            Out_Tokens.Append (To_Unbounded_String (Tok));
+         end if;
+      end Take;
    begin
       Out_Tokens.Clear;
 
-      while I <= Input'Last loop
+      for I in Input'Range loop
          if Input (I) = '(' then
             Paren_Depth := Paren_Depth + 1;
          elsif Input (I) = ')' then
@@ -1759,27 +1769,11 @@ package body Adi.CSS_Parser is
                Paren_Depth := Paren_Depth - 1;
             end if;
          elsif Input (I) = ',' and then Paren_Depth = 0 then
-            declare
-               Tok : constant String := Trimmed (Input (Token_Start .. I - 1));
-            begin
-               if Tok'Length > 0 then
-                  Out_Tokens.Append (To_Unbounded_String (Tok));
-               end if;
-            end;
+            Take (I - 1);
             Token_Start := I + 1;
          end if;
-         I := I + 1;
       end loop;
-
-      if Token_Start <= Input'Last then
-         declare
-            Tok : constant String := Trimmed (Input (Token_Start .. Input'Last));
-         begin
-            if Tok'Length > 0 then
-               Out_Tokens.Append (To_Unbounded_String (Tok));
-            end if;
-         end;
-      end if;
+      Take (Input'Last);
    end Split_Comma_Tokens;
 
    function Parse_List_Style_Shorthand
@@ -2360,6 +2354,251 @@ package body Adi.CSS_Parser is
       Out_Val := Linear_Gradient (Angle, Stops, Stop_Count);
       return True;
    end Parse_Linear_Gradient;
+
+   function Is_Layer_Size (T : String) return Boolean is
+      L : Parsed_Length;
+   begin
+      return T in "auto" | "contain" | "cover" or else Parse_Length (T, L);
+   end Is_Layer_Size;
+
+   --  mask-size and one layer of background-size: auto, contain, cover,
+   --  or one or two of a length and auto. A negative length is refused
+   --  whatever the property the declaration is of.
+   function Parse_Layer_Size (Text : String; Size : out Mask_Size_Value) return Boolean is
+      Tokens : Token_Vectors.Vector;
+
+      function Side (Tok : String; L : out Length_Value; Auto : out Boolean) return Boolean is
+         P : Parsed_Length;
+      begin
+         L := Zero_Length;
+         Auto := Lower (Tok) = "auto";
+         if Auto then
+            return True;
+         elsif not Parse_Length (Tok, P) or else (P.Amount < 0.0 and then not Adi.CSS_Calc.Is_Math_Function (Tok))
+         then
+            return False;
+         end if;
+         L := To_Length (P);
+         return True;
+      end Side;
+
+      LT : constant String := Lower (Trimmed (Text));
+   begin
+      Size := Default_Mask_Size;
+      Split_Whitespace_Tokens (Text, Tokens);
+      if LT in "auto" | "contain" | "cover" then
+         Size.Kind := (if LT = "contain" then Mask_Contain
+                       elsif LT = "cover" then Mask_Cover else Mask_Auto);
+         return True;
+      end if;
+      Size.Kind := Mask_Lengths;
+      return Natural (Tokens.Length) in 1 .. 2
+        and then Side (To_String (Tokens (1)), Size.Width, Size.Auto_Width)
+        and then (Tokens.Length = 1
+                  or else Side (To_String (Tokens (2)), Size.Height, Size.Auto_Height));
+   end Parse_Layer_Size;
+
+   function Is_Horizontal (T : String) return Boolean is (T in "left" | "right");
+   function Is_Vertical (T : String) return Boolean is (T in "top" | "bottom");
+
+   function Is_Layer_Position (T : String) return Boolean is
+      L : Parsed_Length;
+   begin
+      return Is_Horizontal (T) or else Is_Vertical (T) or else T = "center"
+        or else Parse_Length (T, L);
+   end Is_Layer_Position;
+
+   --  mask-position and one layer of background-position (CSS Backgrounds
+   --  3 3.6): one to four of a side, center and a length, a side's
+   --  offset after it. Each axis is the length it comes to, a side's as
+   --  a percentage.
+   function Parse_Layer_Position
+     (Text : String; Position : out Object_Position_Value) return Boolean
+   is
+      Tokens       : Token_Vectors.Vector;
+      X, Y         : Length_Value := Pct (50.0);
+      Has_X, Has_Y : Boolean := False;
+      --  The axes named, by center too.
+      Named        : Natural := 0;
+      I            : Positive := 1;
+      L            : Parsed_Length;
+
+      function Offset_At (K : Positive) return Boolean is
+        (K <= Tokens.Last_Index and then Parse_Length (To_String (Tokens (K)), L));
+
+      --  How far from the start a side is, L off it when Off.
+      function Side (At_End, Off : Boolean) return Length_Value is
+         use Adi.CSS_Calc;
+      begin
+         return (if not Off then Pct (if At_End then 100.0 else 0.0)
+                 elsif not At_End then To_Length (L)
+                 elsif L.Unit = Pct then Pct (100.0 - L.Amount)
+                 else Calc (+Pct (100.0) - (+To_Length (L))));
+      end Side;
+   begin
+      Position := Default_Mask_Position;
+      Split_Whitespace_Tokens (Text, Tokens);
+      if Natural (Tokens.Length) not in 1 .. 4 then
+         return False;
+      end if;
+      while I <= Tokens.Last_Index loop
+         declare
+            T   : constant String := Lower (To_String (Tokens (I)));
+            Off : constant Boolean :=
+              Tokens.Length > 2 and then T /= "center" and then Offset_At (I + 1);
+         begin
+            if Is_Horizontal (T) and then not Has_X then
+               X := Side (T = "right", Off);
+               Has_X := True;
+            elsif Is_Vertical (T) and then not Has_Y then
+               Y := Side (T = "bottom", Off);
+               Has_Y := True;
+            elsif Tokens.Length <= 2 and then not (if I = 1 then Has_X else Has_Y)
+              and then Offset_At (I)
+            then
+               --  Of one or two values, x and then y.
+               if I = 1 then
+                  X := To_Length (L);
+                  Has_X := True;
+               else
+                  Y := To_Length (L);
+                  Has_Y := True;
+               end if;
+            elsif T /= "center" then
+               return False;
+            end if;
+            Named := Named + 1;
+            I := I + (if Off then 2 else 1);
+         end;
+      end loop;
+      Position := Object_Position (X, Y);
+      return Named <= 2;
+   end Parse_Layer_Position;
+
+   --  One layer of background-repeat; space and round are not laid out,
+   --  and refused.
+   function Parse_Layer_Repeat (Text : String; X, Y : out Boolean) return Boolean is
+      Tokens : Token_Vectors.Vector;
+      T      : constant String := Lower (Trimmed (Text));
+   begin
+      X := T in "repeat-x" | "repeat";
+      Y := T in "repeat-y" | "repeat";
+      if T in "repeat-x" | "repeat-y" | "repeat" | "no-repeat" then
+         return True;
+      end if;
+      Split_Whitespace_Tokens (T, Tokens);
+      if Tokens.Length /= 2
+        or else (for some K of Tokens => To_String (K) not in "repeat" | "no-repeat")
+      then
+         return False;
+      end if;
+      X := To_String (Tokens (1)) = "repeat";
+      Y := To_String (Tokens (2)) = "repeat";
+      return True;
+   end Parse_Layer_Repeat;
+
+   --  One layer of background-image.
+   function Parse_Layer_Image (Text : String; Image : out Background_Image_Value) return Boolean is
+      URI : Unbounded_String;
+   begin
+      Image := No_Background_Image;
+      if Lower (Trimmed (Text)) = "none" or else Parse_Linear_Gradient (Text, Image) then
+         return True;
+      elsif Parse_URL_Function (Text, URI) then
+         Image := Background_Image_URL (To_String (URI));
+         return True;
+      end if;
+      return False;
+   end Parse_Layer_Image;
+
+   --  One layer of the background shorthand (CSS Backgrounds 3 3.10);
+   --  background-attachment, -origin and -clip values are read and not
+   --  laid out. Has_Color: the layer names Color, which only the last
+   --  may.
+   function Parse_Background_Layer
+     (Text      : String;
+      Layer     : out Background_Layer;
+      Color     : out Color_Value;
+      Has_Color : out Boolean) return Boolean
+   is
+      Tokens : Token_Vectors.Vector;
+      I      : Positive := 1;
+      Has_Image, Has_Position, Has_Repeat, Has_Attachment : Boolean := False;
+      Boxes  : Natural := 0;
+
+      --  The tokens from I, Most of them at most, that Fits takes.
+      function Run_Of
+        (Most : Positive; Fits : not null access function (T : String) return Boolean)
+         return String
+      is
+         Result : Unbounded_String;
+         Taken  : Natural := 0;
+      begin
+         while Taken < Most and then I <= Tokens.Last_Index
+           and then Fits (Lower (To_String (Tokens (I))))
+         loop
+            Append (Result, " ");
+            Append (Result, Tokens (I));
+            Taken := Taken + 1;
+            I := I + 1;
+         end loop;
+         return To_String (Result);
+      end Run_Of;
+
+      function Is_Repeat (T : String) return Boolean is
+        (T in "repeat" | "no-repeat" | "repeat-x" | "repeat-y");
+   begin
+      Layer := (others => <>);
+      Color := C (Transparent);
+      Has_Color := False;
+      Split_Whitespace_Tokens (Text, Tokens, Apart => True);
+      if Tokens.Is_Empty then
+         return False;
+      end if;
+
+      while I <= Tokens.Last_Index loop
+         declare
+            Tok : constant String := To_String (Tokens (I));
+            T   : constant String := Lower (Tok);
+         begin
+            if Is_Repeat (T) then
+               if Has_Repeat
+                 or else not Parse_Layer_Repeat
+                               (Run_Of (2, Is_Repeat'Access), Layer.Repeat_X, Layer.Repeat_Y)
+               then
+                  return False;
+               end if;
+               Has_Repeat := True;
+            elsif T in "scroll" | "fixed" | "local" and then not Has_Attachment then
+               Has_Attachment := True;
+               I := I + 1;
+            elsif T in "border-box" | "padding-box" | "content-box" and then Boxes < 2 then
+               Boxes := Boxes + 1;
+               I := I + 1;
+            elsif not Has_Position and then Is_Layer_Position (T) then
+               if not Parse_Layer_Position (Run_Of (4, Is_Layer_Position'Access), Layer.Position) then
+                  return False;
+               end if;
+               Has_Position := True;
+               if I <= Tokens.Last_Index and then Tokens (I) = "/" then
+                  I := I + 1;
+                  if not Parse_Layer_Size (Run_Of (2, Is_Layer_Size'Access), Layer.Size) then
+                     return False;
+                  end if;
+               end if;
+            elsif not Has_Image and then Parse_Layer_Image (Tok, Layer.Image) then
+               Has_Image := True;
+               I := I + 1;
+            elsif not Has_Color and then T /= "inherit" and then Parse_Color (Tok, Color) then
+               Has_Color := True;
+               I := I + 1;
+            else
+               return False;
+            end if;
+         end;
+      end loop;
+      return True;
+   end Parse_Background_Layer;
 
    function Parse_Length_List (Input : String; Out_List : out Length_Vectors.Vector) return Boolean is
       I : Positive := Input'First;
@@ -3719,6 +3958,9 @@ package body Adi.CSS_Parser is
       D_Background,
       D_Background_Color,
       D_Background_Image,
+      D_Background_Position,
+      D_Background_Repeat,
+      D_Background_Size,
       D_Border,
       D_Border_Bottom,
       D_Border_Bottom_Color,
@@ -3876,6 +4118,9 @@ package body Adi.CSS_Parser is
       ("background                ", D_Background),
       ("background-color          ", D_Background_Color),
       ("background-image          ", D_Background_Image),
+      ("background-position       ", D_Background_Position),
+      ("background-repeat         ", D_Background_Repeat),
+      ("background-size           ", D_Background_Size),
       ("border                    ", D_Border),
       ("border-bottom             ", D_Border_Bottom),
       ("border-bottom-color       ", D_Border_Bottom_Color),
@@ -4178,7 +4423,13 @@ package body Adi.CSS_Parser is
         when D_Align_Self      => Whole_Of (Prop_Align_Self),
         when D_Background | D_Background_Color =>
            Whole_Of (Prop_Background_Color),
-        when D_Background_Image => Whole_Of (Prop_Background_Image),
+        when D_Background_Image => Part_Of (Prop_Background_Image, First_Part),
+        when D_Background_Position =>
+           Part_Of (Prop_Background_Image, Geometry_Part (Layer_Position)),
+        when D_Background_Repeat =>
+           Part_Of (Prop_Background_Image, Geometry_Part (Layer_Repeat)),
+        when D_Background_Size =>
+           Part_Of (Prop_Background_Image, Geometry_Part (Layer_Size)),
 
         when D_Border =>
            Whole_Of (Prop_Border_Width, Prop_Border_Color,
@@ -4409,7 +4660,6 @@ package body Adi.CSS_Parser is
       List_Image_Set : Boolean := False;
       List_Position_Set : Boolean := False;
       URI_Text : Unbounded_String;
-      Grad_Val : Background_Image_Value;
       Object_Pos_Val : Object_Position_Value;
       Ls : Length_Vectors.Vector;
       F : Float;
@@ -4654,6 +4904,95 @@ package body Adi.CSS_Parser is
          end;
       end Read_Font_Shorthand;
 
+      --  Layers' values for one longhand, a list of one image as the
+      --  image itself, of one initial value as no list.
+      procedure Take_List (Layers : Layer_Vectors.Vector; K : Background_Longhand) is
+         List : Background_Layers_Id := No_Background_Layers;
+      begin
+         if K = Layer_Image and then Layers.Length = 1 then
+            Take (Prop_Background_Image, First_Part, Intern (Layers (1).Image));
+            return;
+         end if;
+         for L of reverse Layers loop
+            exit when Layers.Length = 1 and then L = (others => <>);
+            List := Background_Layers
+              (case K is
+                  when Layer_Image    => (Image => L.Image, Next => List, others => <>),
+                  when Layer_Position => (Position => L.Position, Next => List, others => <>),
+                  when Layer_Size     => (Size => L.Size, Next => List, others => <>),
+                  when Layer_Repeat   =>
+                    (Repeat_X => L.Repeat_X, Repeat_Y => L.Repeat_Y, Next => List, others => <>));
+         end loop;
+         Take (Prop_Background_Image, Geometry_Part (K),
+               (if K = Layer_Image
+                then Intern (Background_Image_Value'(Kind => Layered_Images, Layers => List))
+                else Intern (List)));
+      end Take_List;
+
+      procedure Read_Background_Longhand (K : Background_Longhand) is
+         Tokens : Token_Vectors.Vector;
+         Layers : Layer_Vectors.Vector;
+      begin
+         --  A widget paints one image.
+         if Document_Sheet then
+            Split_Comma_Tokens (V, Tokens, Empty_Parts => True);
+         else
+            Tokens.Append (To_Unbounded_String (V));
+         end if;
+         for Tok of Tokens loop
+            declare
+               Text : constant String := To_String (Tok);
+               L    : Background_Layer;
+            begin
+               if not (case K is
+                          when Layer_Image    => Parse_Layer_Image (Text, L.Image),
+                          when Layer_Position => Parse_Layer_Position (Text, L.Position),
+                          when Layer_Size     => Parse_Layer_Size (Text, L.Size),
+                          when Layer_Repeat   => Parse_Layer_Repeat (Text, L.Repeat_X, L.Repeat_Y))
+               then
+                  Bad_Value;
+                  return;
+               end if;
+               Layers.Append (L);
+            end;
+         end loop;
+         Take_List (Layers, K);
+      end Read_Background_Longhand;
+
+      --  background in a document: every longhand set, those the value
+      --  omits to their initial values.
+      procedure Read_Background is
+         Tokens    : Token_Vectors.Vector;
+         Layers    : Layer_Vectors.Vector;
+         Color     : Color_Value := C (Transparent);
+         Has_Color : Boolean := False;
+      begin
+         Split_Comma_Tokens
+           ((if LV in "initial" | "unset" | "inherit" then "none" else V), Tokens,
+            Empty_Parts => True);
+         for Tok of Tokens loop
+            declare
+               L : Background_Layer;
+            begin
+               if Has_Color or else not Parse_Background_Layer (To_String (Tok), L, Color, Has_Color)
+               then
+                  Bad_Value;
+                  return;
+               end if;
+               Layers.Append (L);
+            end;
+         end loop;
+         --  Of what is above, the color alone is inherited.
+         if LV = "inherit" and then not Parse_Color (V, Color) then
+            Bad_Value;
+            return;
+         end if;
+         Take (Prop_Background_Color, Intern (Color));
+         for K in Background_Longhand loop
+            Take_List (Layers, K);
+         end loop;
+      end Read_Background;
+
       --  A value only a document lays out, in a widget stylesheet.
       procedure Widget_Refused is
       begin
@@ -4708,9 +5047,11 @@ package body Adi.CSS_Parser is
          return;
       end if;
 
-      --  Floats, generated content, masks, table borders and stack
-      --  levels are the HTML view's, keywords and all.
+      --  Floats, generated content, masks, a background image's
+      --  geometry, table borders and stack levels are the HTML view's,
+      --  keywords and all.
       if Key in D_Float | D_Clear | D_Content | D_Mask_Image | D_Mask_Size | D_Mask_Position
+              | D_Background_Position | D_Background_Repeat | D_Background_Size
               | D_Border_Collapse | D_Border_Spacing | D_Z_Index
         and then not Document_Sheet
       then
@@ -4745,6 +5086,11 @@ package body Adi.CSS_Parser is
       --  name, and claiming it would claim a cascade Adi has not got.
       --  A document's box-sizing holds `inherit` as a value, which the
       --  view resolves against the element's parent, as color's.
+      if Key = D_Background and then Document_Sheet then
+         Read_Background;
+         return;
+      end if;
+
       if LV = "initial" or else LV = "unset"
         or else (LV = "inherit" and then not Color_Reading (Key) and then Key /= D_Box_Sizing)
       then
@@ -4776,7 +5122,7 @@ package body Adi.CSS_Parser is
 
       if Key = D_Color then
          if Parse_Color (V, CVal) then Take (Prop_Color, Intern (CVal)); else Bad_Value; end if;
-      elsif Key = D_Background_Color or else Key = D_Background then
+      elsif Key in D_Background_Color | D_Background then
          if Parse_Color (V, CVal) then Take (Prop_Background_Color, Intern (CVal)); else Bad_Value; end if;
       elsif Key = D_Padding then
          if Parse_Box (V, Box) then Take (Prop_Padding, Intern (Box)); else Bad_Value; end if;
@@ -5162,16 +5508,13 @@ package body Adi.CSS_Parser is
             Bad_Value;
          end if;
       elsif Key = D_Background_Image then
-         if LV = "none" then
-            Take (Prop_Background_Image, Intern (No_Background_Image));
-         elsif Parse_Linear_Gradient (V, Grad_Val) then
-            Take (Prop_Background_Image, Intern (Grad_Val));
-         elsif Parse_URL_Function (V, URI_Text) then
-            Take (Prop_Background_Image,
-                  Intern (Background_Image_URL (To_String (URI_Text))));
-         else
-            Bad_Value;
-         end if;
+         Read_Background_Longhand (Layer_Image);
+      elsif Key = D_Background_Position then
+         Read_Background_Longhand (Layer_Position);
+      elsif Key = D_Background_Repeat then
+         Read_Background_Longhand (Layer_Repeat);
+      elsif Key = D_Background_Size then
+         Read_Background_Longhand (Layer_Size);
       elsif Key = D_List_Style_Image then
          if LV = "none" then
             Take (Prop_List_Style_Image, Intern (No_List_Image));
@@ -5614,45 +5957,16 @@ package body Adi.CSS_Parser is
             Bad_Value;
          end if;
       elsif Key = D_Mask_Position then
-         if Parse_Object_Position_Value (V, Object_Pos_Val) then
+         if Parse_Layer_Position (V, Object_Pos_Val) then
             Take (Prop_Mask_Position, Intern (Object_Pos_Val));
          else
             Bad_Value;
          end if;
       elsif Key = D_Mask_Size then
          declare
-            Tokens : Token_Vectors.Vector;
-            Size   : Mask_Size_Value;
-            OK     : Boolean := True;
-
-            procedure Side (Tok : String; L : out Length_Value; Auto : out Boolean) is
-               P : Parsed_Length;
-            begin
-               L := Zero_Length;
-               Auto := Lower (Tok) = "auto";
-               if not Auto then
-                  if Parse_Length (Tok, P) then
-                     L := To_Length (P);
-                  else
-                     OK := False;
-                  end if;
-               end if;
-            end Side;
+            Size : Mask_Size_Value;
          begin
-            Split_Whitespace_Tokens (V, Tokens);
-            if LV in "auto" | "contain" | "cover" then
-               Size.Kind := (if LV = "contain" then Mask_Contain
-                             elsif LV = "cover" then Mask_Cover else Mask_Auto);
-            elsif Natural (Tokens.Length) in 1 .. 2 then
-               Size.Kind := Mask_Lengths;
-               Side (To_String (Tokens (1)), Size.Width, Size.Auto_Width);
-               if Tokens.Length = 2 then
-                  Side (To_String (Tokens (2)), Size.Height, Size.Auto_Height);
-               end if;
-            else
-               OK := False;
-            end if;
-            if OK then
+            if Parse_Layer_Size (V, Size) then
                Take (Prop_Mask_Size, Intern (Size));
             else
                Bad_Value;
@@ -6383,7 +6697,7 @@ package body Adi.CSS_Parser is
      (K in D_Border_Width | D_Border_Top_Width | D_Border_Right_Width
          | D_Border_Bottom_Width | D_Border_Left_Width
          | D_Top | D_Right | D_Bottom | D_Left
-         | D_Font_Size | D_Vertical_Align | D_Border_Spacing
+         | D_Font_Size | D_Vertical_Align | D_Border_Spacing | D_Background_Position
          | D_Width | D_Height | D_Min_Width | D_Max_Width | D_Min_Height | D_Max_Height
          | D_Margin | D_Margin_Top | D_Margin_Right | D_Margin_Bottom | D_Margin_Left
          | D_Padding | D_Padding_Top | D_Padding_Right | D_Padding_Bottom | D_Padding_Left);
@@ -6404,7 +6718,8 @@ package body Adi.CSS_Parser is
          | D_Outline | D_Outline_Width
          | D_Width | D_Height | D_Min_Width | D_Max_Width | D_Min_Height | D_Max_Height
          | D_Gap | D_Row_Gap | D_Column_Gap | D_Grid_Gap | D_Grid_Row_Gap | D_Grid_Column_Gap
-         | D_Flex | D_Flex_Basis | D_Font | D_Font_Size | D_Line_Height | D_Mask_Size);
+         | D_Flex | D_Flex_Basis | D_Font | D_Font_Size | D_Line_Height | D_Mask_Size
+         | D_Background_Size);
 
    --  Whether the last declaration Apply_Declaration read named a value
    --  its document's arena refused (Adi.Value_Arenas.Max_Arena_Bytes).

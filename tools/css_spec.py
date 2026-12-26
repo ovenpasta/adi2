@@ -112,6 +112,9 @@ SUPPORTED_PROPERTIES: dict[str, PropertySpec] = {
     "float": PropertySpec("float", "html-only"),
     "clear": PropertySpec("clear", "html-only"),
     "content": PropertySpec("content", "html-only"),
+    "background-position": PropertySpec("background-position", "html-only"),
+    "background-repeat": PropertySpec("background-repeat", "html-only"),
+    "background-size": PropertySpec("background-size", "html-only"),
     "mask-image": PropertySpec("mask-image", "html-only"),
     "mask-size": PropertySpec("mask-size", "html-only"),
     "mask-position": PropertySpec("mask-position", "html-only"),
@@ -199,7 +202,7 @@ COLOR_READING_VALIDATORS = frozenset(
 
 #  The properties a negative length, or line-height's negative number,
 #  makes invalid: Adi.CSS_Parser's Non_Negative_Length, the HTML view's
-#  mask-size aside.
+#  mask-size and background-size aside.
 NON_NEGATIVE_PROPERTIES = frozenset({
     "padding", "padding-top", "padding-right", "padding-bottom", "padding-left",
     "padding-block", "padding-block-start", "padding-block-end",

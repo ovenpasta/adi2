@@ -88,6 +88,7 @@ procedure Style_Property_Table_Test is
      (Color               => RGB (1, 2, 3),
       Background_Color    => RGB (4, 5, 6),
       Background_Image    => Background_Image_URL ("bg.png"),
+      Background_Geometry => 1,
       Border_Radius       => Radius (Px (3.0)),
       Border_Width        => Border_Width (Px (2.0)),
       Border_Color        => Border_Color (RGB (7, 8, 9)),
@@ -392,6 +393,9 @@ procedure Style_Property_Table_Test is
          Tracks_Only : Resolved_Style := Base;
       begin
          Tracks_Only.Column_Tracks := Contrast.Column_Tracks;
+         Assert (Property_Differs (Prop_Background_Image, Base,
+                                   (Base with delta Background_Geometry => 1)),
+                 "and background-image, its geometry");
          Assert (Property_Differs (Prop_Grid_Columns, Base, Tracks_Only),
                  "the grid track list travels with grid-template-columns");
          Assert (Layout_Affecting_Diff (Base, Tracks_Only)
@@ -496,15 +500,16 @@ procedure Style_Property_Table_Test is
    --
    --  All_Set is a named aggregate over every Style_Rules component, so
    --  a new field stops this unit compiling until it is named there
-   --  too.
+   --  too. A document's sheet alone sets background-image's geometry: a
+   --  rule set holds none.
    procedure Test_Slot_Bound_Holds_The_Vocabulary is
       Every : constant Rule_Slots := Slots_Of (All_Set);
    begin
       Section ("Max_Rule_Slots is what the whole vocabulary fills");
 
-      Assert (Slot_Count (Every) = Max_Rule_Slots,
-              "a rule set naming every property fills the list exactly,"
-              & " not" & Natural'Image (Slot_Count (Every)) & " of"
+      Assert (Slot_Count (Every) + Background_Geometry'Length = Max_Rule_Slots,
+              "a rule set naming every property fills the list, but for the"
+              & " background's geometry, not" & Natural'Image (Slot_Count (Every)) & " of"
               & Natural'Image (Max_Rule_Slots));
    end Test_Slot_Bound_Holds_The_Vocabulary;
 

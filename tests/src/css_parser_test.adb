@@ -4105,14 +4105,59 @@ procedure Css_Parser_Test is
                and then Adi.CSS_Calc.Image (Size.Width) = "calc(1em - 4px)",
                "mask-size takes a length and auto");
             Test_Support.Assert
-              (Pos.Kind = Keyword_Pos and then Pos.H_Keyword = Pos_Right
-               and then Pos.V_Keyword = Pos_Bottom,
-               "mask-position takes object-position's keywords");
+              (Pos = Object_Position (Pct (100.0), Pct (100.0)),
+               "mask-position takes keywords, as the percentages they are");
             Test_Support.Assert
               (Opt_Mask_Size.Resolve (E.Mask_Size).Kind = Mask_Contain
                and then Opt_Bg_Image.Resolve (E.Mask_Image).Kind = No_Image,
                "contain, and none");
          end;
+      end;
+
+      --  The background longhands past the image, and the shorthand's full
+      --  grammar, are a document's; a widget sheet reads what it did.
+      declare
+         S : constant Resolved_Style :=
+           Load ("background-image: url(a.png); background: red; background-size: cover;"
+                 & " background: url(b.png) no-repeat;");
+      begin
+         Test_Support.Assert
+           (Dropped = 2 and then S.Background_Color = C (Red)
+            and then S.Background_Image = Background_Image_URL ("a.png")
+            and then S.Background_Geometry = No_Background_Geometry,
+            "a widget sheet's background is a color, its image one:" & Dropped'Image);
+      end;
+      declare
+         function A (Name, Value : String) return Boolean renames Adi.CSS_Parser.Accepts;
+         Taken : constant array (Positive range <>) of Unbounded_String :=
+           [To_Unbounded_String ("none"), To_Unbounded_String ("#fff"),
+            To_Unbounded_String ("#fff url(a/b.png) no-repeat scroll 0 0"),
+            To_Unbounded_String ("url('a,b.png') center/cover no-repeat, red"),
+            To_Unbounded_String ("url(a.png) right 10px bottom 20% / auto 5px repeat-x fixed"),
+            To_Unbounded_String ("left 5px top padding-box url(a.png) border-box"),
+            To_Unbounded_String ("linear-gradient(red, blue) 0 0 / 4px 4px, url(a.png), #000"),
+            To_Unbounded_String ("url(a.png)no-repeat"), To_Unbounded_String ("url(""a.png"")0 0/4px")];
+         Refused : constant array (Positive range <>) of Unbounded_String :=
+           [To_Unbounded_String ("red blue"), To_Unbounded_String ("red, url(a.png)"),
+            To_Unbounded_String ("url(a.png) url(b.png)"), To_Unbounded_String ("url(a.png) / cover"),
+            To_Unbounded_String ("url(a.png) 0 0 / -1px"), To_Unbounded_String ("url(a.png) left left"),
+            To_Unbounded_String ("url(a.png) 5px left"), To_Unbounded_String ("url(a.png) round"),
+            To_Unbounded_String ("url(a.png),"), To_Unbounded_String (",url(a.png)"),
+            To_Unbounded_String ("url(a.png), inherit"), To_Unbounded_String ("center center 5px")];
+      begin
+         for V of Taken loop
+            Test_Support.Assert (A ("background", To_String (V)), "background: " & To_String (V));
+         end loop;
+         for V of Refused loop
+            Test_Support.Assert
+              (not A ("background", To_String (V)), "refused, background: " & To_String (V));
+         end loop;
+         Test_Support.Assert
+           (A ("background-position", "-16px 0, center") and then A ("background-repeat", "repeat no-repeat")
+            and then not A ("background-size", "-1px") and then not A ("background-repeat", "space")
+            and then not A ("background-position", "top 1px bottom")
+            and then not A ("background-position", "5px,"),
+            "the longhands' grammars");
       end;
 
       --  calc(), min(), max() and clamp() wherever a length goes.

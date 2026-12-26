@@ -125,7 +125,7 @@ package body Adi.Widget.Box is
             when Url_Image =>
                Bg_It.Image_Source := Adi.Assets.Get_Image
                  (Text_Of (Style.Background_Image.URI));
-            when No_Image | Linear_Gradient_Image =>
+            when No_Image | Linear_Gradient_Image | Layered_Images =>
                Bg_It.Image_Source := Adi.Image.Null_Image_Handle;
          end case;
          --  Inset by resolved per-edge border widths so the image does not

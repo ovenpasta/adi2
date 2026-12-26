@@ -403,8 +403,10 @@ procedure RLottie_Widget_Test is
          Adi.Window.Render (H);
       end loop;
 
-      --  The animation has one anchor, not one per viewer. These ticks set
-      --  it; the measured span starts there.
+      --  The animation has one anchor, not one per viewer. Pumping set it,
+      --  so the playhead has run since: Reset drops it, and these ticks set
+      --  it again; the measured span starts there.
+      Reset (Anim);
       Before_Anchor := Adi.Clock.Now;
       Tick_All (Wins, Nominal_DT);
       After_Anchor := Adi.Clock.Now;

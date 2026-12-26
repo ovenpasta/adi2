@@ -498,6 +498,105 @@ procedure Auto_Margin_Test is
              Align => Stretch, Sized => False);
    end Test_Flex_Auto_Takes_The_Free_Space;
 
+   --  An absolute child's auto margins share what its insets leave (CSS
+   --  2.1 10.3.7, 10.6.4); without insets a flex container aligns it as
+   --  its only item (CSS Flexbox 4.1).
+   procedure Test_Absolute_Child is
+      --  A 60 by 20 child of a 200 by 100 box.
+      procedure Check
+        (Box, Kid : Style_Rules; X, Y : Pixel_Type; Message : String;
+         Width    : Pixel_Type := 60.0; Sized : Boolean := True)
+      is
+         Outer, Inner : Widget_Handle := Adi.Widget.Box."+" (Adi.Widget.Box.Create_Handle);
+      begin
+         Set_Part_Style (Outer, Main_Part, From (Box).Build);
+         Set_Part_Style (Inner, Main_Part, From
+           ((if Sized
+             then (Kid with delta Position => Set (Absolute),
+                                  Width    => Set (Size (Px (Float (Width)))),
+                                  Height   => Set (Size (Px (20.0))))
+             else (Kid with delta Position => Set (Absolute)))).Build);
+         Add_Child (Outer, Inner);
+         Set_Geometry (Outer, (0.0, 0.0, 200.0, 100.0));
+         Layout (Outer);
+         Assert_Close (Get_Geometry (Inner).X, X, Message & ", x");
+         Assert_Close (Get_Geometry (Inner).Y, Y, Message & ", y");
+         if not Sized then
+            Assert_Close (Get_Geometry (Inner).Width, Width, Message & ", width");
+         end if;
+         Destroy (Outer);
+      end Check;
+
+      A : Margin_Value renames Auto_Margin;
+      Z : Margin_Value renames Zero_Margin;
+      Plain : constant Style_Rules := (others => <>);
+      RTL   : constant Style_Rules := (Direction => Set (Dir_RTL), others => <>);
+      Flexed : constant Style_Rules :=
+        (Display     => Set (Flex), Justify_Content => Set (Flex_End),
+         Align_Items => Set (Center), others => <>);
+
+      function Pinned (Top, Right, Bottom, Left : Margin_Value) return Style_Rules is
+        (Top    => Set_Top (Inset (Px (0.0))), Right => Set_Right (Inset (Px (0.0))),
+         Bottom => Set_Bottom (Inset (Px (0.0))), Left => Set_Left (Inset (Px (0.0))),
+         Margin => Set_Margin (Top, Right, Bottom, Left), others => <>);
+   begin
+      Section ("an absolute child's auto margins and static position");
+
+      Check (Plain, Pinned (A, A, A, A), 70.0, 40.0, "inset: 0 and margin: auto centre");
+      Check (Flexed, Pinned (A, A, A, A), 70.0, 40.0, "in a flex container too");
+      Check (Plain, Pinned (A, Z, Z, A), 140.0, 80.0, "one auto margin takes it all");
+      Check (Plain, Pinned (Z, A, A, Z), 0.0, 0.0, "on the end side too");
+      Check (Plain, Pinned (Z, A, Z, A), 0.0, 0.0, "without room the start side holds", 260.0);
+      Check (RTL, Pinned (Z, A, Z, A), -60.0, 0.0, "which is the right in rtl", 260.0);
+
+      Check (Plain, (Pinned (A, A, A, A) with delta Max_Width  => Set (Size (Px (80.0))),
+                                                    Max_Height => Set (Size (Pct (40.0)))),
+             60.0, 30.0, "a maximum centres what fills the insets", 80.0, Sized => False);
+      Check (Plain, (Pinned (A, A, A, A) with delta Max_Width => Set (Size (Px (40.0)))),
+             80.0, 40.0, "and caps a declared width");
+      Check (RTL, (Pinned (Z, A, Z, A) with delta Min_Width => Set (Size (Px (240.0))),
+                                                  Max_Width => Set (Size (Px (80.0)))),
+             -40.0, 0.0, "a minimum wins over it", 240.0, Sized => False);
+
+      Check (Flexed, Plain, 140.0, 40.0, "no insets: the container's alignment");
+      Check ((Flexed with delta Flex_Direction => Set (Column)), Plain, 70.0, 80.0, "in a column");
+      Check (Flexed, (Align_Self => Set (Flex_End), others => <>), 140.0, 80.0, "align-self wins");
+      Check (Flexed, (Left => Set_Left (Inset (Px (8.0))), others => <>), 8.0, 40.0,
+             "an inset settles its own axis alone");
+      Check (Plain, Plain, 0.0, 0.0, "a block container has it at its corner");
+      Check (RTL, (Margin => Set_Margin (Margin (Px (5.0)), Margin (Px (7.0)),
+                                         Margin (Px (9.0)), Margin (Px (11.0))),
+                   others => <>),
+             133.0, 5.0, "the right one in rtl, by its margins");
+
+      --  Three 40 by 20 boxes wrap in a declared width of 100.
+      declare
+         Outer, Inner : Widget_Handle := Adi.Widget.Box."+" (Adi.Widget.Box.Create_Handle);
+      begin
+         Set_Part_Style (Inner, Main_Part, From
+           (Style_Rules'(Position  => Set (Absolute), Display => Set (Flex),
+                         Flex_Wrap => Set (Wrap), Width => Set (Size (Px (100.0))),
+                         others    => <>)).Build);
+         for K in 1 .. 3 loop
+            declare
+               Held : constant Widget_Handle :=
+                 Adi.Widget.Box."+" (Adi.Widget.Box.Create_Handle);
+            begin
+               Set_Part_Style (Held, Main_Part, From
+                 (Style_Rules'(Width  => Set (Size (Px (40.0))),
+                               Height => Set (Size (Px (20.0))), others => <>)).Build);
+               Add_Child (Inner, Held);
+            end;
+         end loop;
+         Add_Child (Outer, Inner);
+         Set_Geometry (Outer, (0.0, 0.0, 200.0, 100.0));
+         Layout (Outer);
+         Assert_Close (Get_Geometry (Inner).Height, 40.0,
+                       "an auto height is the content's at a declared width");
+         Destroy (Outer);
+      end;
+   end Test_Absolute_Child;
+
    ---------------------------------------------------------------------------
    --  tools/css_to_ada.py merges at build time and Adi.CSS_Parser at run time; a stylesheet's margins must resolve the same regardless of which loaded it.
    ---------------------------------------------------------------------------
@@ -622,6 +721,7 @@ begin
    Test_Vertical_Autos_Are_Zero;
    Test_Centring_Respects_Padding;
    Test_Flex_Auto_Takes_The_Free_Space;
+   Test_Absolute_Child;
    Test_Pipeline_Agreement;
 
    Finish;

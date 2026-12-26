@@ -771,113 +771,6 @@ package body Adi.Widget.Html_View.Layout_Positioned is
       end loop;
    end Leave_Out_Captions;
 
-   --  Where the insets on both sides are set, auto margins share what a
-   --  W by H border box leaves between them, the start one giving way
-   --  when it is negative across (CSS 2.1 10.3.7, 10.3.8, 10.6.4,
-   --  10.6.5). RTL: the containing block's direction.
-   procedure Share_Auto_Margins
-     (Style      : Resolved_Style;
-      RTL        : Boolean;
-      CB         : Rectangle;
-      L, R, T, B : Pixel_Type;
-      W, H       : Pixel_Type;
-      M          : in out Edge_Pixels)
-   with No_Inline;
-
-   procedure Share_Auto_Margins
-     (Style      : Resolved_Style;
-      RTL        : Boolean;
-      CB         : Rectangle;
-      L, R, T, B : Pixel_Type;
-      W, H       : Pixel_Type;
-      M          : in out Edge_Pixels)
-   is
-      None : constant Pixel_Type := Pixel_Type'Last;
-   begin
-      if L /= None and then R /= None then
-         declare
-            Auto_L : constant Boolean := Style.Margin (Left).Kind = Auto;
-            Auto_R : constant Boolean := Style.Margin (Right).Kind = Auto;
-            Free   : constant Pixel_Type := CB.Width - L - R - W - M.Left - M.Right;
-         begin
-            if Auto_L and then Auto_R then
-               if Free >= 0.0 then
-                  M.Left := Free / 2.0;
-                  M.Right := Free / 2.0;
-               elsif RTL then
-                  M.Left := Free;
-               else
-                  M.Right := Free;
-               end if;
-            elsif Auto_L then
-               M.Left := Free;
-            elsif Auto_R then
-               M.Right := Free;
-            end if;
-         end;
-      end if;
-      if T /= None and then B /= None then
-         declare
-            Auto_T : constant Boolean := Style.Margin (Top).Kind = Auto;
-            Auto_B : constant Boolean := Style.Margin (Bottom).Kind = Auto;
-            Free   : constant Pixel_Type := CB.Height - T - B - H - M.Top - M.Bottom;
-         begin
-            if Auto_T and then Auto_B then
-               M.Top := Free / 2.0;
-               M.Bottom := Free / 2.0;
-            elsif Auto_T then
-               M.Top := Free;
-            elsif Auto_B then
-               M.Bottom := Free;
-            end if;
-         end;
-      end if;
-   end Share_Auto_Margins;
-
-   --  Where a flex container's absolute child, a W by H border box, is
-   --  put: aligned in Box, the container's content box, as its only item,
-   --  both of a fixed size (CSS Flexbox 4.1). That box is its line, so
-   --  align-content has no say, and stretch is flex-start.
-   function Static_In_Flex
-     (Container : Flex_Layout_Context; Box : Rectangle;
-      Item      : Resolved_Style; M : Edge_Pixels; W, H : Pixel_Type) return Rectangle
-   with No_Inline;
-
-   function Static_In_Flex
-     (Container : Flex_Layout_Context; Box : Rectangle;
-      Item      : Resolved_Style; M : Edge_Pixels; W, H : Pixel_Type) return Rectangle
-   is
-      Is_Row  : constant Boolean := Is_Row_Direction (Container.Direction);
-      Swapped : constant Boolean := Container.Wrap = Wrap_Reverse;
-      Align   : constant Align_Self_Value :=
-        Used_Align_Self
-          (Item.Align_Self, Container.Align_Items,
-           Swapped =>
-             (not Is_Row and then Item.Direction /= Container.Inline_Direction) /= Swapped);
-      Ctx     : Flex_Layout_Context := Container;
-      Child   : Flex_Child_Info_Array (1 .. 1);
-   begin
-      Ctx.Container := Box;
-      Ctx.Wrap := No_Wrap;
-      --  wrap-reverse swaps the line's flex-start and flex-end, but not
-      --  the start a baseline falls back to (CSS Box Alignment 3 4.2).
-      Child (1) :=
-        (Flex_Shrink       => 0.0,
-         Flex_Basis        => (if Is_Row then W else H),
-         Basis_Is_Definite => True,
-         Align_Self        =>
-           (if Align = Center then Center
-            elsif Align = Baseline then Flex_Start
-            elsif (Align = Flex_End) /= Swapped then Flex_End
-            else Flex_Start),
-         Content_Cross     => (if Is_Row then H else W),
-         Cross_Is_Definite => True,
-         Margin            => M,
-         others            => <>);
-      Compute_Flex_Layout (Ctx, Child);
-      return Flex_To_Rectangles (Ctx, Child) (1);
-   end Static_In_Flex;
-
    procedure Lay_Out_Absolutes (C : in out Layout_Context) is
       Self : Html_View renames C.View.all;
       Result : Document_Layout renames C.Result.all;
@@ -912,11 +805,9 @@ package body Adi.Widget.Html_View.Layout_Positioned is
             Font  : constant Pixel_Type := Local_Font_Size_Px (C, Style);
             N     : Node;
             Src   : constant Item_Source := (Element => E.Element, First => 1, Last => 1, others => <>);
-            --  Its margins, auto ones zero, as its own flow has them;
-            --  M is where they put it.
+            --  Its margins, auto ones zero.
             Flow_M : constant Edge_Pixels :=
               Resolve_Margin_Edges (C, Style.Margin, Style, CB.Width);
-            M     : Edge_Pixels := Flow_M;
             Pad   : constant Edge_Pixels :=
               Resolve_Box_Edges (C, Style.Padding, Style, CB.Width);
             Brd   : constant Edge_Pixels := Border_Edges (C, Style);
@@ -964,9 +855,9 @@ package body Adi.Widget.Html_View.Layout_Positioned is
             end Clamped;
 
             Is_Table : constant Boolean := Style.Display in Table | Inline_Table;
-            W, H, Tall, Box_X, Box_Y : Pixel_Type;
+            W, H, Tall         : Pixel_Type;
             Def_H              : Pixel_Type;
-            Static_Box         : Rectangle;
+            Static, Box        : Point;
             Bottom, Extent     : Pixel_Type;
             Min_C, Max_C       : Pixel_Type := 0.0;
             Mark : constant Ada.Containers.Count_Type := Result.Items.Length;
@@ -994,21 +885,21 @@ package body Adi.Widget.Html_View.Layout_Positioned is
                --  than its content (CSS 2.1 17.5.2.2).
                if Is_Table then
                   Table_Content_Widths
-                    (C, N, Src, E.Parent_Style, M, CB.Width, Min_C, Max_C);
+                    (C, N, Src, E.Parent_Style, Flow_M, CB.Width, Min_C, Max_C);
                elsif W = None and then (L = None or else R = None) and then RB.Mode = Fallback then
                   Fallback_Widths
                     (C, E.Element, RB.Content, Style, Insets_W, CB.Width, Min_C, Max_C);
                elsif W = None and then (L = None or else R = None) then
-                  Content_Widths (C, N, Src, E.Parent_Style, M, CB.Width, Min_C, Max_C);
+                  Content_Widths (C, N, Src, E.Parent_Style, Flow_M, CB.Width, Min_C, Max_C);
                end if;
                if W = None then
                   if L /= None and then R /= None then
-                     W := Pixel_Type'Max (0.0, CB.Width - L - R - M.Left - M.Right);
+                     W := Pixel_Type'Max (0.0, CB.Width - L - R - Flow_M.Left - Flow_M.Right);
                   else
                      declare
                         Room : constant Pixel_Type := Pixel_Type'Max
                           (0.0, CB.Width - (if L = None then 0.0 else L)
-                                - (if R = None then 0.0 else R) - M.Left - M.Right);
+                                - (if R = None then 0.0 else R) - Flow_M.Left - Flow_M.Right);
                      begin
                         W := Pixel_Type'Min (Max_C, Pixel_Type'Max (Min_C, Room));
                      end;
@@ -1021,7 +912,7 @@ package body Adi.Widget.Html_View.Layout_Positioned is
 
                H := Box_Px (C, Style.Height, CB.Height, Style, Insets_H);
                if H = None and then T /= None and then B /= None then
-                  H := Pixel_Type'Max (0.0, CB.Height - T - B - M.Top - M.Bottom);
+                  H := Pixel_Type'Max (0.0, CB.Height - T - B - Flow_M.Top - Flow_M.Bottom);
                end if;
                if H /= None then
                   H := Pixel_Type'Max
@@ -1038,8 +929,6 @@ package body Adi.Widget.Html_View.Layout_Positioned is
                   Style.Min_Height, Style.Max_Height, CB.Height, Insets_H);
             end if;
 
-            Share_Auto_Margins
-              (Style, RTL, CB, L, R, T, B, W, H, M);
             --  Its height, where its place depends on it; a table is no
             --  shorter than its content.
             Tall := H;
@@ -1056,27 +945,21 @@ package body Adi.Widget.Html_View.Layout_Positioned is
                   Outer  : Rectangle renames Result.Items (E.Container.Panel).Geometry;
                   Insets : Edge_Pixels renames E.Container.Insets;
                begin
-                  Static_Box :=
+                  Static :=
                     Static_In_Flex
                       (E.Container.Context,
                        (E.Static_X, E.Static_Y,
                         Pixel_Type'Max (0.0, Outer.Width - Across (Insets)),
                         Pixel_Type'Max (0.0, Outer.Height - Down (Insets))),
-                       Style, M, W, (if Tall = None then 0.0 else Tall));
+                       Style, Flow_M, W, (if Tall = None then 0.0 else Tall));
                end;
+            else
+               Static :=
+                 (X => (if E.Static_RTL then E.Static_Right - Flow_M.Right - W
+                        else E.Static_X + Flow_M.Left),
+                  Y => E.Static_Y + Flow_M.Top);
             end if;
-            Box_X :=
-              (if L /= None and then (R = None or else not RTL) then CB.X + L + M.Left
-               elsif R /= None then CB.X + CB.Width - R - M.Right - W
-               elsif E.Container.Is_Flex then Static_Box.X
-               elsif E.Static_RTL then E.Static_Right - M.Right - W
-               else E.Static_X + M.Left);
-            Box_Y :=
-              (if T /= None then CB.Y + T + M.Top
-               elsif B /= None then
-                 CB.Y + CB.Height - B - M.Bottom - Tall
-               elsif E.Container.Is_Flex then Static_Box.Y
-               else E.Static_Y + M.Top);
+            Box := Absolute_Corner (Style, RTL, CB, L, R, T, B, W, Tall, Flow_M, Static);
 
             declare
                --  The clips at or around its containing block clip it,
@@ -1093,7 +976,7 @@ package body Adi.Widget.Html_View.Layout_Positioned is
                Lay_Out_Absolutes.C.Open_Layer := E.Layer;
                Lay_Out_Item
                  (Lay_Out_Absolutes.C, N, Src, E.Parent_Style, To_String (E.Link),
-                  (Box_X, Box_Y, W, (if H = None then 0.0 else H)),
+                  (Box.X, Box.Y, W, (if H = None then 0.0 else H)),
                   (if RB.Mode = Picture then Zero_Edges else Flow_M),
                   CB.Width, Normal_Sizing, Bottom, Extent,
                   Def_H => (if Def_H = None then -1.0 else Def_H));
@@ -1136,7 +1019,7 @@ package body Adi.Widget.Html_View.Layout_Positioned is
             if H /= None and then RB.Mode /= Picture and then Result.Items.Length > Mark then
                --  A table is no shorter than its content.
                Result.Items.Reference (Positive (Mark) + 1).Geometry.Height :=
-                 (if Is_Table then Pixel_Type'Max (H, Bottom - Box_Y) else H);
+                 (if Is_Table then Pixel_Type'Max (H, Bottom - Box.Y) else H);
             end if;
             C.Block_Def_H := Outer_Def_H;
          end;

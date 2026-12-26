@@ -694,79 +694,93 @@ package body Demo_Flex_Styles is
    procedure Register_Selectors_99
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("text-bar", Text_Bar_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("centred", Centred_Class_Part_Styles));
    end Register_Selectors_99;
    pragma No_Inline (Register_Selectors_99);
 
    procedure Register_Selectors_100
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("grow-even", Grow_Even_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("adrift", Adrift_Class_Part_Styles));
    end Register_Selectors_100;
    pragma No_Inline (Register_Selectors_100);
 
    procedure Register_Selectors_101
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("basis-zero", Basis_Zero_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("text-bar", Text_Bar_Class_Part_Styles));
    end Register_Selectors_101;
    pragma No_Inline (Register_Selectors_101);
 
    procedure Register_Selectors_102
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("w160-item", W160_Item_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("grow-even", Grow_Even_Class_Part_Styles));
    end Register_Selectors_102;
    pragma No_Inline (Register_Selectors_102);
 
    procedure Register_Selectors_103
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("basis-content", Basis_Content_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("basis-zero", Basis_Zero_Class_Part_Styles));
    end Register_Selectors_103;
    pragma No_Inline (Register_Selectors_103);
 
    procedure Register_Selectors_104
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("nowrap-text", Nowrap_Text_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("w160-item", W160_Item_Class_Part_Styles));
    end Register_Selectors_104;
    pragma No_Inline (Register_Selectors_104);
 
    procedure Register_Selectors_105
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("alt-item", Alt_Item_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("basis-content", Basis_Content_Class_Part_Styles));
    end Register_Selectors_105;
    pragma No_Inline (Register_Selectors_105);
 
    procedure Register_Selectors_106
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("min-zero", Min_Zero_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("nowrap-text", Nowrap_Text_Class_Part_Styles));
    end Register_Selectors_106;
    pragma No_Inline (Register_Selectors_106);
 
    procedure Register_Selectors_107
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("col-bar", Col_Bar_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("alt-item", Alt_Item_Class_Part_Styles));
    end Register_Selectors_107;
    pragma No_Inline (Register_Selectors_107);
 
    procedure Register_Selectors_108
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("low", Low_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("min-zero", Min_Zero_Class_Part_Styles));
    end Register_Selectors_108;
    pragma No_Inline (Register_Selectors_108);
 
    procedure Register_Selectors_109
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("nested-col", Nested_Col_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("col-bar", Col_Bar_Class_Part_Styles));
    end Register_Selectors_109;
    pragma No_Inline (Register_Selectors_109);
+
+   procedure Register_Selectors_110
+     (S : in out Adi.CSS_Source.Style_Source) is
+   begin
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("low", Low_Class_Part_Styles));
+   end Register_Selectors_110;
+   pragma No_Inline (Register_Selectors_110);
+
+   procedure Register_Selectors_111
+     (S : in out Adi.CSS_Source.Style_Source) is
+   begin
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("nested-col", Nested_Col_Class_Part_Styles));
+   end Register_Selectors_111;
+   pragma No_Inline (Register_Selectors_111);
 
    procedure Register_Selectors
      (S : in out Adi.CSS_Source.Style_Source) is
@@ -880,6 +894,8 @@ package body Demo_Flex_Styles is
       Register_Selectors_107 (S);
       Register_Selectors_108 (S);
       Register_Selectors_109 (S);
+      Register_Selectors_110 (S);
+      Register_Selectors_111 (S);
    end Register_Selectors;
 
 end Demo_Flex_Styles;

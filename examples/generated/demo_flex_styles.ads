@@ -1478,6 +1478,42 @@ package Demo_Flex_Styles is
       others => <>
    ];
 
+   --  Style for class 'centred'
+   Centred_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Position_Mode (Absolute)
+        .Top (Inset (Px (0.0)))
+        .Right (Inset (Px (0.0)))
+        .Bottom (Inset (Px (0.0)))
+        .Left (Inset (Px (0.0)))
+        .Background (RGB (163, 190, 140))
+        .Margin (Top, Auto_Margin)
+        .Margin (Right, Auto_Margin)
+        .Margin (Bottom, Auto_Margin)
+        .Margin (Left, Auto_Margin)
+     .Build;
+
+   --  Part styles bundle for class 'centred'
+   Centred_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => Centred_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
+   --  Style for class 'adrift'
+   Adrift_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Position_Mode (Absolute)
+        .Background (RGB (180, 142, 173))
+     .Build;
+
+   --  Part styles bundle for class 'adrift'
+   Adrift_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => Adrift_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
    --  Style for class 'text-bar'
    Text_Bar_Class_Widget : constant Widget_Style :=
      Style_Of

@@ -440,6 +440,18 @@
   background-color: rgb(191, 97, 106);
 }
 
+.centred {
+  position: absolute;
+  inset: 0px;
+  margin: auto;
+  background-color: rgb(163, 190, 140);
+}
+
+.adrift {
+  position: absolute;
+  background-color: rgb(180, 142, 173);
+}
+
 /* flex-basis auto, 0 and content */
 
 /*  A bar sized by its label: the text decides its width. */

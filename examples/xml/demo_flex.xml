@@ -603,7 +603,7 @@
       <!-- absolute children -->
       <box class="section">
         <label text="absolute children" class="caption"/>
-        <label text="position: absolute takes a child out of the line: it gets no room and no gap, and its insets count from its parent's content box. The badge hangs over its card's top right corner; the yellow strip is held 8px from the left and right and stretches with its card. On the right, the red item sits between 1 and 2 in the source, and they stand side by side as if it were not there."
+        <label text="position: absolute takes a child out of the line: it gets no room and no gap, and its insets count from its parent's content box. The badge hangs over its card's top right corner; the yellow strip is held 8px from the left and right and stretches with its card. The red item sits between 1 and 2 in the source, and they stand side by side as if it were not there. The green item is centred by its auto margins between four insets of 0; the purple one has no insets, so its container's justify-content and align-items place it."
                class="note"/>
         <box class="cases">
           <box class="case">
@@ -628,6 +628,19 @@
               <label text="1" class="item"/>
               <label text="A" class="item corner"/>
               <label text="2" class="item"/>
+            </box>
+          </box>
+          <box class="case">
+            <label text="inset: 0, margin: auto" class="case-label"/>
+            <box class="demo tall">
+              <label text="1" class="item"/>
+              <label text="A" class="item centred"/>
+            </box>
+          </box>
+          <box class="case">
+            <label text="no insets, both flex-end" class="case-label"/>
+            <box class="demo tall just-end align-end">
+              <label text="A" class="item adrift"/>
             </box>
           </box>
         </box>

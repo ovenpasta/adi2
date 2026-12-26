@@ -507,7 +507,7 @@ package body Demo_Flex_UI is
       Label_221 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("4");
       Box_200 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
       Label_222 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("absolute children");
-      Label_223 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("position: absolute takes a child out of the line: it gets no room and no gap, and its insets count from its parent's content box. The badge hangs over its card's top right corner; the yellow strip is held 8px from the left and right and stretches with its card. On the right, the red item sits between 1 and 2 in the source, and they stand side by side as if it were not there.");
+      Label_223 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("position: absolute takes a child out of the line: it gets no room and no gap, and its insets count from its parent's content box. The badge hangs over its card's top right corner; the yellow strip is held 8px from the left and right and stretches with its card. The red item sits between 1 and 2 in the source, and they stand side by side as if it were not there. The green item is centred by its auto margins between four insets of 0; the purple one has no insets, so its container's justify-content and align-items place it.");
       Box_201 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
       Box_202 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
       Label_224 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("top and right: -8px");
@@ -526,63 +526,72 @@ package body Demo_Flex_UI is
       Label_229 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("A");
       Label_230 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("2");
       Box_211 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
-      Label_231 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("flex-basis: auto, 0 and content");
-      Label_232 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("In the first two 480px rows both items grow by 1. With auto each starts from its own width, so the longer label stays wider; with 0 they start from nothing and come out equal. In the third neither grows: both declare width: 160px, and the second, with flex-basis: content, starts from its text instead.");
-      Label_233 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("auto");
+      Label_231 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("inset: 0, margin: auto");
       Box_212 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
-      Label_234 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("short");
-      Label_235 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("a much longer label");
-      Label_236 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("0");
+      Label_232 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("1");
+      Label_233 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("A");
       Box_213 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
-      Label_237 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("short");
-      Label_238 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("a much longer label");
-      Label_239 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("content, against width: 160px");
+      Label_234 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("no insets, both flex-end");
       Box_214 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
-      Label_240 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("width 160px");
-      Label_241 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("content");
+      Label_235 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("A");
       Box_215 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
-      Label_242 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("the automatic minimum");
-      Label_243 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("Two labels that will not wrap in a 200px row. Left to min-width: auto they cannot shrink below their text and the row overflows; with min-width: 0 and overflow: hidden they shrink to share the row and clip.");
+      Label_236 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("flex-basis: auto, 0 and content");
+      Label_237 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("In the first two 480px rows both items grow by 1. With auto each starts from its own width, so the longer label stays wider; with 0 they start from nothing and come out equal. In the third neither grows: both declare width: 160px, and the second, with flex-basis: content, starts from its text instead.");
+      Label_238 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("auto");
       Box_216 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
+      Label_239 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("short");
+      Label_240 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("a much longer label");
+      Label_241 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("0");
       Box_217 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
-      Label_244 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("min-width: auto");
+      Label_242 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("short");
+      Label_243 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("a much longer label");
+      Label_244 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("content, against width: 160px");
       Box_218 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
-      Label_245 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("no shrinking past this");
-      Label_246 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("nor this one");
+      Label_245 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("width 160px");
+      Label_246 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("content");
       Box_219 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
-      Label_247 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("min-width: 0");
+      Label_247 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("the automatic minimum");
+      Label_248 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("Two labels that will not wrap in a 200px row. Left to min-width: auto they cannot shrink below their text and the row overflows; with min-width: 0 and overflow: hidden they shrink to share the row and clip.");
       Box_220 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
-      Label_248 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("no shrinking past this");
-      Label_249 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("nor this one");
       Box_221 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
-      Label_250 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("a column's main axis");
-      Label_251 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("In a 150px column, grow shares out height rather than width, and justify-content spreads the items down the column. A max-height holds there as a max-width does in a row: the red item stops at 30px and the other takes the rest.");
+      Label_249 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("min-width: auto");
       Box_222 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
+      Label_250 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("no shrinking past this");
+      Label_251 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("nor this one");
       Box_223 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
-      Label_252 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("grow 1, 2");
+      Label_252 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("min-width: 0");
       Box_224 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
+      Label_253 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("no shrinking past this");
+      Label_254 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("nor this one");
       Box_225 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
+      Label_255 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("a column's main axis");
+      Label_256 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("In a 150px column, grow shares out height rather than width, and justify-content spreads the items down the column. A max-height holds there as a max-width does in a row: the red item stops at 30px and the other takes the rest.");
       Box_226 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
       Box_227 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
-      Label_253 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("space-between");
+      Label_257 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("grow 1, 2");
       Box_228 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
-      Label_254 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("1");
-      Label_255 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("2");
-      Label_256 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("3");
       Box_229 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
-      Label_257 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("max-height: 30px on the red one");
       Box_230 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
       Box_231 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
+      Label_258 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("space-between");
       Box_232 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
+      Label_259 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("1");
+      Label_260 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("2");
+      Label_261 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("3");
       Box_233 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
-      Label_258 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("nesting");
-      Label_259 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("An item can be a flex container itself. The middle item is a column of two and grows to take the row's free space; its own children keep their 26px.");
+      Label_262 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("max-height: 30px on the red one");
       Box_234 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
-      Label_260 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("1");
       Box_235 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
-      Label_261 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("a");
-      Label_262 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("b");
-      Label_263 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("3");
+      Box_236 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
+      Box_237 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
+      Label_263 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("nesting");
+      Label_264 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("An item can be a flex container itself. The middle item is a column of two and grows to take the row's free space; its own children keep their 26px.");
+      Box_238 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
+      Label_265 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("1");
+      Box_239 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
+      Label_266 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("a");
+      Label_267 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("b");
+      Label_268 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("3");
    begin
       --  Create widgets
       Root := Adi.Widget.Box.Create_Handle;
@@ -2827,77 +2836,47 @@ package body Demo_Flex_UI is
         (Source     => Source,
          W          => +Box_211,
          Tag_Name   => "box",
-         Class_Name => "section");
+         Class_Name => "case");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
          W          => +Label_231,
-         Tag_Name   => "label",
-         Class_Name => "caption");
-      Adi.CSS_Source.Bind_Selector_Set
-        (Source     => Source,
-         W          => +Label_232,
-         Tag_Name   => "label",
-         Class_Name => "note");
-      Adi.CSS_Source.Bind_Selector_Set
-        (Source     => Source,
-         W          => +Label_233,
          Tag_Name   => "label",
          Class_Name => "case-label");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
          W          => +Box_212,
          Tag_Name   => "box",
-         Class_Name => "demo short w480");
+         Class_Name => "demo tall");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
-         W          => +Label_234,
+         W          => +Label_232,
          Tag_Name   => "label",
-         Class_Name => "item bar text-bar grow-even");
+         Class_Name => "item");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
-         W          => +Label_235,
+         W          => +Label_233,
          Tag_Name   => "label",
-         Class_Name => "item bar text-bar grow-even");
-      Adi.CSS_Source.Bind_Selector_Set
-        (Source     => Source,
-         W          => +Label_236,
-         Tag_Name   => "label",
-         Class_Name => "case-label");
+         Class_Name => "item centred");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
          W          => +Box_213,
          Tag_Name   => "box",
-         Class_Name => "demo short w480");
+         Class_Name => "case");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
-         W          => +Label_237,
-         Tag_Name   => "label",
-         Class_Name => "item bar text-bar grow-even basis-zero");
-      Adi.CSS_Source.Bind_Selector_Set
-        (Source     => Source,
-         W          => +Label_238,
-         Tag_Name   => "label",
-         Class_Name => "item bar text-bar grow-even basis-zero");
-      Adi.CSS_Source.Bind_Selector_Set
-        (Source     => Source,
-         W          => +Label_239,
+         W          => +Label_234,
          Tag_Name   => "label",
          Class_Name => "case-label");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
          W          => +Box_214,
          Tag_Name   => "box",
-         Class_Name => "demo short w480");
+         Class_Name => "demo tall just-end align-end");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
-         W          => +Label_240,
+         W          => +Label_235,
          Tag_Name   => "label",
-         Class_Name => "item bar text-bar w160-item");
-      Adi.CSS_Source.Bind_Selector_Set
-        (Source     => Source,
-         W          => +Label_241,
-         Tag_Name   => "label",
-         Class_Name => "item bar text-bar w160-item basis-content");
+         Class_Name => "item adrift");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
          W          => +Box_215,
@@ -2905,24 +2884,54 @@ package body Demo_Flex_UI is
          Class_Name => "section");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
-         W          => +Label_242,
+         W          => +Label_236,
          Tag_Name   => "label",
          Class_Name => "caption");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
-         W          => +Label_243,
+         W          => +Label_237,
          Tag_Name   => "label",
          Class_Name => "note");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
+         W          => +Label_238,
+         Tag_Name   => "label",
+         Class_Name => "case-label");
+      Adi.CSS_Source.Bind_Selector_Set
+        (Source     => Source,
          W          => +Box_216,
          Tag_Name   => "box",
-         Class_Name => "cases");
+         Class_Name => "demo short w480");
+      Adi.CSS_Source.Bind_Selector_Set
+        (Source     => Source,
+         W          => +Label_239,
+         Tag_Name   => "label",
+         Class_Name => "item bar text-bar grow-even");
+      Adi.CSS_Source.Bind_Selector_Set
+        (Source     => Source,
+         W          => +Label_240,
+         Tag_Name   => "label",
+         Class_Name => "item bar text-bar grow-even");
+      Adi.CSS_Source.Bind_Selector_Set
+        (Source     => Source,
+         W          => +Label_241,
+         Tag_Name   => "label",
+         Class_Name => "case-label");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
          W          => +Box_217,
          Tag_Name   => "box",
-         Class_Name => "case");
+         Class_Name => "demo short w480");
+      Adi.CSS_Source.Bind_Selector_Set
+        (Source     => Source,
+         W          => +Label_242,
+         Tag_Name   => "label",
+         Class_Name => "item bar text-bar grow-even basis-zero");
+      Adi.CSS_Source.Bind_Selector_Set
+        (Source     => Source,
+         W          => +Label_243,
+         Tag_Name   => "label",
+         Class_Name => "item bar text-bar grow-even basis-zero");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
          W          => +Label_244,
@@ -2932,62 +2941,62 @@ package body Demo_Flex_UI is
         (Source     => Source,
          W          => +Box_218,
          Tag_Name   => "box",
-         Class_Name => "demo short w200");
+         Class_Name => "demo short w480");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
          W          => +Label_245,
          Tag_Name   => "label",
-         Class_Name => "item bar text-bar nowrap-text");
+         Class_Name => "item bar text-bar w160-item");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
          W          => +Label_246,
          Tag_Name   => "label",
-         Class_Name => "item bar text-bar nowrap-text alt-item");
+         Class_Name => "item bar text-bar w160-item basis-content");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
          W          => +Box_219,
          Tag_Name   => "box",
-         Class_Name => "case");
+         Class_Name => "section");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
          W          => +Label_247,
          Tag_Name   => "label",
-         Class_Name => "case-label");
-      Adi.CSS_Source.Bind_Selector_Set
-        (Source     => Source,
-         W          => +Box_220,
-         Tag_Name   => "box",
-         Class_Name => "demo short w200");
+         Class_Name => "caption");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
          W          => +Label_248,
          Tag_Name   => "label",
-         Class_Name => "item bar text-bar nowrap-text min-zero");
+         Class_Name => "note");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
-         W          => +Label_249,
-         Tag_Name   => "label",
-         Class_Name => "item bar text-bar nowrap-text alt-item min-zero");
+         W          => +Box_220,
+         Tag_Name   => "box",
+         Class_Name => "cases");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
          W          => +Box_221,
          Tag_Name   => "box",
-         Class_Name => "section");
+         Class_Name => "case");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
-         W          => +Label_250,
+         W          => +Label_249,
          Tag_Name   => "label",
-         Class_Name => "caption");
-      Adi.CSS_Source.Bind_Selector_Set
-        (Source     => Source,
-         W          => +Label_251,
-         Tag_Name   => "label",
-         Class_Name => "note");
+         Class_Name => "case-label");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
          W          => +Box_222,
          Tag_Name   => "box",
-         Class_Name => "cases");
+         Class_Name => "demo short w200");
+      Adi.CSS_Source.Bind_Selector_Set
+        (Source     => Source,
+         W          => +Label_250,
+         Tag_Name   => "label",
+         Class_Name => "item bar text-bar nowrap-text");
+      Adi.CSS_Source.Bind_Selector_Set
+        (Source     => Source,
+         W          => +Label_251,
+         Tag_Name   => "label",
+         Class_Name => "item bar text-bar nowrap-text alt-item");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
          W          => +Box_223,
@@ -3002,50 +3011,40 @@ package body Demo_Flex_UI is
         (Source     => Source,
          W          => +Box_224,
          Tag_Name   => "box",
-         Class_Name => "demo h150 dir-col align-stretch");
-      Adi.CSS_Source.Bind_Selector_Set
-        (Source     => Source,
-         W          => +Box_225,
-         Tag_Name   => "box",
-         Class_Name => "item col-bar grow-1");
-      Adi.CSS_Source.Bind_Selector_Set
-        (Source     => Source,
-         W          => +Box_226,
-         Tag_Name   => "box",
-         Class_Name => "item col-bar grow-2");
-      Adi.CSS_Source.Bind_Selector_Set
-        (Source     => Source,
-         W          => +Box_227,
-         Tag_Name   => "box",
-         Class_Name => "case");
+         Class_Name => "demo short w200");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
          W          => +Label_253,
          Tag_Name   => "label",
-         Class_Name => "case-label");
-      Adi.CSS_Source.Bind_Selector_Set
-        (Source     => Source,
-         W          => +Box_228,
-         Tag_Name   => "box",
-         Class_Name => "demo h150 dir-col just-between");
+         Class_Name => "item bar text-bar nowrap-text min-zero");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
          W          => +Label_254,
          Tag_Name   => "label",
-         Class_Name => "item");
+         Class_Name => "item bar text-bar nowrap-text alt-item min-zero");
+      Adi.CSS_Source.Bind_Selector_Set
+        (Source     => Source,
+         W          => +Box_225,
+         Tag_Name   => "box",
+         Class_Name => "section");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
          W          => +Label_255,
          Tag_Name   => "label",
-         Class_Name => "item");
+         Class_Name => "caption");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
          W          => +Label_256,
          Tag_Name   => "label",
-         Class_Name => "item");
+         Class_Name => "note");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
-         W          => +Box_229,
+         W          => +Box_226,
+         Tag_Name   => "box",
+         Class_Name => "cases");
+      Adi.CSS_Source.Bind_Selector_Set
+        (Source     => Source,
+         W          => +Box_227,
          Tag_Name   => "box",
          Class_Name => "case");
       Adi.CSS_Source.Bind_Selector_Set
@@ -3055,39 +3054,39 @@ package body Demo_Flex_UI is
          Class_Name => "case-label");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
-         W          => +Box_230,
+         W          => +Box_228,
          Tag_Name   => "box",
          Class_Name => "demo h150 dir-col align-stretch");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
-         W          => +Box_231,
-         Tag_Name   => "box",
-         Class_Name => "item col-bar grow-1 low");
-      Adi.CSS_Source.Bind_Selector_Set
-        (Source     => Source,
-         W          => +Box_232,
+         W          => +Box_229,
          Tag_Name   => "box",
          Class_Name => "item col-bar grow-1");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
-         W          => +Box_233,
+         W          => +Box_230,
          Tag_Name   => "box",
-         Class_Name => "section");
+         Class_Name => "item col-bar grow-2");
+      Adi.CSS_Source.Bind_Selector_Set
+        (Source     => Source,
+         W          => +Box_231,
+         Tag_Name   => "box",
+         Class_Name => "case");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
          W          => +Label_258,
          Tag_Name   => "label",
-         Class_Name => "caption");
+         Class_Name => "case-label");
+      Adi.CSS_Source.Bind_Selector_Set
+        (Source     => Source,
+         W          => +Box_232,
+         Tag_Name   => "box",
+         Class_Name => "demo h150 dir-col just-between");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
          W          => +Label_259,
          Tag_Name   => "label",
-         Class_Name => "note");
-      Adi.CSS_Source.Bind_Selector_Set
-        (Source     => Source,
-         W          => +Box_234,
-         Tag_Name   => "box",
-         Class_Name => "demo tall");
+         Class_Name => "item");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
          W          => +Label_260,
@@ -3095,22 +3094,77 @@ package body Demo_Flex_UI is
          Class_Name => "item");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
-         W          => +Box_235,
-         Tag_Name   => "box",
-         Class_Name => "item bar nested-col grow-1");
-      Adi.CSS_Source.Bind_Selector_Set
-        (Source     => Source,
          W          => +Label_261,
          Tag_Name   => "label",
          Class_Name => "item");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
+         W          => +Box_233,
+         Tag_Name   => "box",
+         Class_Name => "case");
+      Adi.CSS_Source.Bind_Selector_Set
+        (Source     => Source,
          W          => +Label_262,
+         Tag_Name   => "label",
+         Class_Name => "case-label");
+      Adi.CSS_Source.Bind_Selector_Set
+        (Source     => Source,
+         W          => +Box_234,
+         Tag_Name   => "box",
+         Class_Name => "demo h150 dir-col align-stretch");
+      Adi.CSS_Source.Bind_Selector_Set
+        (Source     => Source,
+         W          => +Box_235,
+         Tag_Name   => "box",
+         Class_Name => "item col-bar grow-1 low");
+      Adi.CSS_Source.Bind_Selector_Set
+        (Source     => Source,
+         W          => +Box_236,
+         Tag_Name   => "box",
+         Class_Name => "item col-bar grow-1");
+      Adi.CSS_Source.Bind_Selector_Set
+        (Source     => Source,
+         W          => +Box_237,
+         Tag_Name   => "box",
+         Class_Name => "section");
+      Adi.CSS_Source.Bind_Selector_Set
+        (Source     => Source,
+         W          => +Label_263,
+         Tag_Name   => "label",
+         Class_Name => "caption");
+      Adi.CSS_Source.Bind_Selector_Set
+        (Source     => Source,
+         W          => +Label_264,
+         Tag_Name   => "label",
+         Class_Name => "note");
+      Adi.CSS_Source.Bind_Selector_Set
+        (Source     => Source,
+         W          => +Box_238,
+         Tag_Name   => "box",
+         Class_Name => "demo tall");
+      Adi.CSS_Source.Bind_Selector_Set
+        (Source     => Source,
+         W          => +Label_265,
          Tag_Name   => "label",
          Class_Name => "item");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
-         W          => +Label_263,
+         W          => +Box_239,
+         Tag_Name   => "box",
+         Class_Name => "item bar nested-col grow-1");
+      Adi.CSS_Source.Bind_Selector_Set
+        (Source     => Source,
+         W          => +Label_266,
+         Tag_Name   => "label",
+         Class_Name => "item");
+      Adi.CSS_Source.Bind_Selector_Set
+        (Source     => Source,
+         W          => +Label_267,
+         Tag_Name   => "label",
+         Class_Name => "item");
+      Adi.CSS_Source.Bind_Selector_Set
+        (Source     => Source,
+         W          => +Label_268,
          Tag_Name   => "label",
          Class_Name => "item");
 
@@ -3526,66 +3580,75 @@ package body Demo_Flex_UI is
       Adi.Widget.Add_Child (+Box_210, +Label_230);
       Adi.Widget.Add_Child (+Box_209, +Label_227);
       Adi.Widget.Add_Child (+Box_209, +Box_210);
+      Adi.Widget.Add_Child (+Box_212, +Label_232);
+      Adi.Widget.Add_Child (+Box_212, +Label_233);
+      Adi.Widget.Add_Child (+Box_211, +Label_231);
+      Adi.Widget.Add_Child (+Box_211, +Box_212);
+      Adi.Widget.Add_Child (+Box_214, +Label_235);
+      Adi.Widget.Add_Child (+Box_213, +Label_234);
+      Adi.Widget.Add_Child (+Box_213, +Box_214);
       Adi.Widget.Add_Child (+Box_201, +Box_202);
       Adi.Widget.Add_Child (+Box_201, +Box_205);
       Adi.Widget.Add_Child (+Box_201, +Box_209);
+      Adi.Widget.Add_Child (+Box_201, +Box_211);
+      Adi.Widget.Add_Child (+Box_201, +Box_213);
       Adi.Widget.Add_Child (+Box_200, +Label_222);
       Adi.Widget.Add_Child (+Box_200, +Label_223);
       Adi.Widget.Add_Child (+Box_200, +Box_201);
-      Adi.Widget.Add_Child (+Box_212, +Label_234);
-      Adi.Widget.Add_Child (+Box_212, +Label_235);
-      Adi.Widget.Add_Child (+Box_213, +Label_237);
-      Adi.Widget.Add_Child (+Box_213, +Label_238);
-      Adi.Widget.Add_Child (+Box_214, +Label_240);
-      Adi.Widget.Add_Child (+Box_214, +Label_241);
-      Adi.Widget.Add_Child (+Box_211, +Label_231);
-      Adi.Widget.Add_Child (+Box_211, +Label_232);
-      Adi.Widget.Add_Child (+Box_211, +Label_233);
-      Adi.Widget.Add_Child (+Box_211, +Box_212);
-      Adi.Widget.Add_Child (+Box_211, +Label_236);
-      Adi.Widget.Add_Child (+Box_211, +Box_213);
-      Adi.Widget.Add_Child (+Box_211, +Label_239);
-      Adi.Widget.Add_Child (+Box_211, +Box_214);
+      Adi.Widget.Add_Child (+Box_216, +Label_239);
+      Adi.Widget.Add_Child (+Box_216, +Label_240);
+      Adi.Widget.Add_Child (+Box_217, +Label_242);
+      Adi.Widget.Add_Child (+Box_217, +Label_243);
       Adi.Widget.Add_Child (+Box_218, +Label_245);
       Adi.Widget.Add_Child (+Box_218, +Label_246);
-      Adi.Widget.Add_Child (+Box_217, +Label_244);
-      Adi.Widget.Add_Child (+Box_217, +Box_218);
-      Adi.Widget.Add_Child (+Box_220, +Label_248);
-      Adi.Widget.Add_Child (+Box_220, +Label_249);
-      Adi.Widget.Add_Child (+Box_219, +Label_247);
-      Adi.Widget.Add_Child (+Box_219, +Box_220);
-      Adi.Widget.Add_Child (+Box_216, +Box_217);
-      Adi.Widget.Add_Child (+Box_216, +Box_219);
-      Adi.Widget.Add_Child (+Box_215, +Label_242);
-      Adi.Widget.Add_Child (+Box_215, +Label_243);
+      Adi.Widget.Add_Child (+Box_215, +Label_236);
+      Adi.Widget.Add_Child (+Box_215, +Label_237);
+      Adi.Widget.Add_Child (+Box_215, +Label_238);
       Adi.Widget.Add_Child (+Box_215, +Box_216);
-      Adi.Widget.Add_Child (+Box_224, +Box_225);
-      Adi.Widget.Add_Child (+Box_224, +Box_226);
+      Adi.Widget.Add_Child (+Box_215, +Label_241);
+      Adi.Widget.Add_Child (+Box_215, +Box_217);
+      Adi.Widget.Add_Child (+Box_215, +Label_244);
+      Adi.Widget.Add_Child (+Box_215, +Box_218);
+      Adi.Widget.Add_Child (+Box_222, +Label_250);
+      Adi.Widget.Add_Child (+Box_222, +Label_251);
+      Adi.Widget.Add_Child (+Box_221, +Label_249);
+      Adi.Widget.Add_Child (+Box_221, +Box_222);
+      Adi.Widget.Add_Child (+Box_224, +Label_253);
+      Adi.Widget.Add_Child (+Box_224, +Label_254);
       Adi.Widget.Add_Child (+Box_223, +Label_252);
       Adi.Widget.Add_Child (+Box_223, +Box_224);
-      Adi.Widget.Add_Child (+Box_228, +Label_254);
-      Adi.Widget.Add_Child (+Box_228, +Label_255);
-      Adi.Widget.Add_Child (+Box_228, +Label_256);
-      Adi.Widget.Add_Child (+Box_227, +Label_253);
+      Adi.Widget.Add_Child (+Box_220, +Box_221);
+      Adi.Widget.Add_Child (+Box_220, +Box_223);
+      Adi.Widget.Add_Child (+Box_219, +Label_247);
+      Adi.Widget.Add_Child (+Box_219, +Label_248);
+      Adi.Widget.Add_Child (+Box_219, +Box_220);
+      Adi.Widget.Add_Child (+Box_228, +Box_229);
+      Adi.Widget.Add_Child (+Box_228, +Box_230);
+      Adi.Widget.Add_Child (+Box_227, +Label_257);
       Adi.Widget.Add_Child (+Box_227, +Box_228);
-      Adi.Widget.Add_Child (+Box_230, +Box_231);
-      Adi.Widget.Add_Child (+Box_230, +Box_232);
-      Adi.Widget.Add_Child (+Box_229, +Label_257);
-      Adi.Widget.Add_Child (+Box_229, +Box_230);
-      Adi.Widget.Add_Child (+Box_222, +Box_223);
-      Adi.Widget.Add_Child (+Box_222, +Box_227);
-      Adi.Widget.Add_Child (+Box_222, +Box_229);
-      Adi.Widget.Add_Child (+Box_221, +Label_250);
-      Adi.Widget.Add_Child (+Box_221, +Label_251);
-      Adi.Widget.Add_Child (+Box_221, +Box_222);
-      Adi.Widget.Add_Child (+Box_235, +Label_261);
-      Adi.Widget.Add_Child (+Box_235, +Label_262);
-      Adi.Widget.Add_Child (+Box_234, +Label_260);
+      Adi.Widget.Add_Child (+Box_232, +Label_259);
+      Adi.Widget.Add_Child (+Box_232, +Label_260);
+      Adi.Widget.Add_Child (+Box_232, +Label_261);
+      Adi.Widget.Add_Child (+Box_231, +Label_258);
+      Adi.Widget.Add_Child (+Box_231, +Box_232);
       Adi.Widget.Add_Child (+Box_234, +Box_235);
-      Adi.Widget.Add_Child (+Box_234, +Label_263);
-      Adi.Widget.Add_Child (+Box_233, +Label_258);
-      Adi.Widget.Add_Child (+Box_233, +Label_259);
+      Adi.Widget.Add_Child (+Box_234, +Box_236);
+      Adi.Widget.Add_Child (+Box_233, +Label_262);
       Adi.Widget.Add_Child (+Box_233, +Box_234);
+      Adi.Widget.Add_Child (+Box_226, +Box_227);
+      Adi.Widget.Add_Child (+Box_226, +Box_231);
+      Adi.Widget.Add_Child (+Box_226, +Box_233);
+      Adi.Widget.Add_Child (+Box_225, +Label_255);
+      Adi.Widget.Add_Child (+Box_225, +Label_256);
+      Adi.Widget.Add_Child (+Box_225, +Box_226);
+      Adi.Widget.Add_Child (+Box_239, +Label_266);
+      Adi.Widget.Add_Child (+Box_239, +Label_267);
+      Adi.Widget.Add_Child (+Box_238, +Label_265);
+      Adi.Widget.Add_Child (+Box_238, +Box_239);
+      Adi.Widget.Add_Child (+Box_238, +Label_268);
+      Adi.Widget.Add_Child (+Box_237, +Label_263);
+      Adi.Widget.Add_Child (+Box_237, +Label_264);
+      Adi.Widget.Add_Child (+Box_237, +Box_238);
       Adi.Widget.Add_Child (+Root, +Label_1);
       Adi.Widget.Add_Child (+Root, +Box_1);
       Adi.Widget.Add_Child (+Root, +Box_11);
@@ -3609,10 +3672,10 @@ package body Demo_Flex_UI is
       Adi.Widget.Add_Child (+Root, +Box_191);
       Adi.Widget.Add_Child (+Root, +Box_193);
       Adi.Widget.Add_Child (+Root, +Box_200);
-      Adi.Widget.Add_Child (+Root, +Box_211);
       Adi.Widget.Add_Child (+Root, +Box_215);
-      Adi.Widget.Add_Child (+Root, +Box_221);
-      Adi.Widget.Add_Child (+Root, +Box_233);
+      Adi.Widget.Add_Child (+Root, +Box_219);
+      Adi.Widget.Add_Child (+Root, +Box_225);
+      Adi.Widget.Add_Child (+Root, +Box_237);
 
       --  Auto-wire CSS live reload
       Adi.Window.Connect_Tick (W, Tick_Styles_CB'Unrestricted_Access);

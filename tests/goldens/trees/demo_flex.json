@@ -6814,7 +6814,7 @@
       "child_count": 0,
       "clickable": false,
       "focusable": false,
-      "h": 132.0,
+      "h": 198.0,
       "id": 423,
       "items_count": 3,
       "path": "23.2",
@@ -6827,7 +6827,7 @@
       "y": 9888.0
      },
      {
-      "child_count": 3,
+      "child_count": 5,
       "children": [
        {
         "child_count": 2,
@@ -6844,9 +6844,9 @@
           "text": "top and right: -8px",
           "type": "adi.widget.label.label_widget",
           "visible": true,
-          "w": 335.0,
+          "w": 238.5,
           "x": 40.0,
-          "y": 10032.0
+          "y": 10098.0
          },
          {
           "child_count": 1,
@@ -6867,8 +6867,8 @@
               "type": "adi.widget.label.label_widget",
               "visible": true,
               "w": 40.0,
-              "x": 319.0,
-              "y": 10078.0
+              "x": 222.5,
+              "y": 10144.0
              }
             ],
             "clickable": false,
@@ -6880,9 +6880,9 @@
             "states": [],
             "type": "adi.widget.box.box_widget",
             "visible": true,
-            "w": 287.0,
+            "w": 190.5,
             "x": 56.0,
-            "y": 10094.0
+            "y": 10160.0
            }
           ],
           "clickable": false,
@@ -6894,9 +6894,9 @@
           "states": [],
           "type": "adi.widget.box.box_widget",
           "visible": true,
-          "w": 335.0,
+          "w": 238.5,
           "x": 40.0,
-          "y": 10070.0
+          "y": 10136.0
          }
         ],
         "clickable": false,
@@ -6908,9 +6908,9 @@
         "states": [],
         "type": "adi.widget.box.box_widget",
         "visible": true,
-        "w": 335.0,
+        "w": 238.5,
         "x": 40.0,
-        "y": 10032.0
+        "y": 10098.0
        },
        {
         "child_count": 2,
@@ -6927,9 +6927,9 @@
           "text": "left, right and bottom: 8px",
           "type": "adi.widget.label.label_widget",
           "visible": true,
-          "w": 414.0,
-          "x": 399.0,
-          "y": 10032.0
+          "w": 317.5,
+          "x": 302.5,
+          "y": 10098.0
          },
          {
           "child_count": 1,
@@ -6948,9 +6948,9 @@
               "states": [],
               "type": "adi.widget.box.box_widget",
               "visible": true,
-              "w": 334.0,
-              "x": 431.0,
-              "y": 10158.0
+              "w": 237.5,
+              "x": 334.5,
+              "y": 10224.0
              }
             ],
             "clickable": false,
@@ -6962,9 +6962,9 @@
             "states": [],
             "type": "adi.widget.box.box_widget",
             "visible": true,
-            "w": 366.0,
-            "x": 415.0,
-            "y": 10094.0
+            "w": 269.5,
+            "x": 318.5,
+            "y": 10160.0
            }
           ],
           "clickable": false,
@@ -6976,9 +6976,9 @@
           "states": [],
           "type": "adi.widget.box.box_widget",
           "visible": true,
-          "w": 414.0,
-          "x": 399.0,
-          "y": 10070.0
+          "w": 317.5,
+          "x": 302.5,
+          "y": 10136.0
          }
         ],
         "clickable": false,
@@ -6990,9 +6990,9 @@
         "states": [],
         "type": "adi.widget.box.box_widget",
         "visible": true,
-        "w": 414.0,
-        "x": 399.0,
-        "y": 10032.0
+        "w": 317.5,
+        "x": 302.5,
+        "y": 10098.0
        },
        {
         "child_count": 2,
@@ -7009,9 +7009,9 @@
           "text": "right: 0, bottom: 0",
           "type": "adi.widget.label.label_widget",
           "visible": true,
-          "w": 329.0,
-          "x": 837.0,
-          "y": 10032.0
+          "w": 232.5,
+          "x": 644.0,
+          "y": 10098.0
          },
          {
           "child_count": 3,
@@ -7029,8 +7029,8 @@
             "type": "adi.widget.label.label_widget",
             "visible": true,
             "w": 52.0,
-            "x": 853.0,
-            "y": 10086.0
+            "x": 660.0,
+            "y": 10152.0
            },
            {
             "child_count": 0,
@@ -7045,8 +7045,8 @@
             "type": "adi.widget.label.label_widget",
             "visible": true,
             "w": 52.0,
-            "x": 1098.0,
-            "y": 10142.0
+            "x": 808.5,
+            "y": 10208.0
            },
            {
             "child_count": 0,
@@ -7061,8 +7061,8 @@
             "type": "adi.widget.label.label_widget",
             "visible": true,
             "w": 52.0,
-            "x": 917.0,
-            "y": 10086.0
+            "x": 724.0,
+            "y": 10152.0
            }
           ],
           "clickable": false,
@@ -7074,9 +7074,9 @@
           "states": [],
           "type": "adi.widget.box.box_widget",
           "visible": true,
-          "w": 329.0,
-          "x": 837.0,
-          "y": 10070.0
+          "w": 232.5,
+          "x": 644.0,
+          "y": 10136.0
          }
         ],
         "clickable": false,
@@ -7088,14 +7088,162 @@
         "states": [],
         "type": "adi.widget.box.box_widget",
         "visible": true,
-        "w": 329.0,
-        "x": 837.0,
-        "y": 10032.0
+        "w": 232.5,
+        "x": 644.0,
+        "y": 10098.0
+       },
+       {
+        "child_count": 2,
+        "children": [
+         {
+          "child_count": 0,
+          "clickable": false,
+          "focusable": false,
+          "h": 30.0,
+          "id": 442,
+          "items_count": 3,
+          "path": "23.3.4.1",
+          "states": [],
+          "text": "inset: 0, margin: auto",
+          "type": "adi.widget.label.label_widget",
+          "visible": true,
+          "w": 265.5,
+          "x": 900.5,
+          "y": 10098.0
+         },
+         {
+          "child_count": 2,
+          "children": [
+           {
+            "child_count": 0,
+            "clickable": false,
+            "focusable": false,
+            "h": 52.0,
+            "id": 444,
+            "items_count": 3,
+            "path": "23.3.4.2.1",
+            "states": [],
+            "text": "1",
+            "type": "adi.widget.label.label_widget",
+            "visible": true,
+            "w": 52.0,
+            "x": 916.5,
+            "y": 10180.0
+           },
+           {
+            "child_count": 0,
+            "clickable": false,
+            "focusable": false,
+            "h": 52.0,
+            "id": 445,
+            "items_count": 3,
+            "path": "23.3.4.2.2",
+            "states": [],
+            "text": "A",
+            "type": "adi.widget.label.label_widget",
+            "visible": true,
+            "w": 52.0,
+            "x": 1007.25,
+            "y": 10180.0
+           }
+          ],
+          "clickable": false,
+          "focusable": false,
+          "h": 140.0,
+          "id": 443,
+          "items_count": 2,
+          "path": "23.3.4.2",
+          "states": [],
+          "type": "adi.widget.box.box_widget",
+          "visible": true,
+          "w": 265.5,
+          "x": 900.5,
+          "y": 10136.0
+         }
+        ],
+        "clickable": false,
+        "focusable": false,
+        "h": 178.0,
+        "id": 441,
+        "items_count": 2,
+        "path": "23.3.4",
+        "states": [],
+        "type": "adi.widget.box.box_widget",
+        "visible": true,
+        "w": 265.5,
+        "x": 900.5,
+        "y": 10098.0
+       },
+       {
+        "child_count": 2,
+        "children": [
+         {
+          "child_count": 0,
+          "clickable": false,
+          "focusable": false,
+          "h": 30.0,
+          "id": 447,
+          "items_count": 3,
+          "path": "23.3.5.1",
+          "states": [],
+          "text": "no insets, both flex-end",
+          "type": "adi.widget.label.label_widget",
+          "visible": true,
+          "w": 1126.0,
+          "x": 40.0,
+          "y": 10300.0
+         },
+         {
+          "child_count": 1,
+          "children": [
+           {
+            "child_count": 0,
+            "clickable": false,
+            "focusable": false,
+            "h": 52.0,
+            "id": 449,
+            "items_count": 3,
+            "path": "23.3.5.2.1",
+            "states": [],
+            "text": "A",
+            "type": "adi.widget.label.label_widget",
+            "visible": true,
+            "w": 52.0,
+            "x": 1098.0,
+            "y": 10410.0
+           }
+          ],
+          "clickable": false,
+          "focusable": false,
+          "h": 140.0,
+          "id": 448,
+          "items_count": 2,
+          "path": "23.3.5.2",
+          "states": [],
+          "type": "adi.widget.box.box_widget",
+          "visible": true,
+          "w": 1126.0,
+          "x": 40.0,
+          "y": 10338.0
+         }
+        ],
+        "clickable": false,
+        "focusable": false,
+        "h": 178.0,
+        "id": 446,
+        "items_count": 2,
+        "path": "23.3.5",
+        "states": [],
+        "type": "adi.widget.box.box_widget",
+        "visible": true,
+        "w": 1126.0,
+        "x": 40.0,
+        "y": 10300.0
        }
       ],
       "clickable": false,
       "focusable": false,
-      "h": 178.0,
+      "h": 380.0,
       "id": 424,
       "items_count": 2,
       "path": "23.3",
@@ -7104,12 +7252,12 @@
       "visible": true,
       "w": 1126.0,
       "x": 40.0,
-      "y": 10032.0
+      "y": 10098.0
      }
     ],
     "clickable": false,
     "focusable": false,
-    "h": 373.0,
+    "h": 641.0,
     "id": 421,
     "items_count": 2,
     "path": "23",
@@ -7128,7 +7276,7 @@
       "clickable": false,
       "focusable": false,
       "h": 39.0,
-      "id": 442,
+      "id": 451,
       "items_count": 3,
       "path": "24.1",
       "states": [],
@@ -7137,14 +7285,14 @@
       "visible": true,
       "w": 1126.0,
       "x": 40.0,
-      "y": 10246.0
+      "y": 10514.0
      },
      {
       "child_count": 0,
       "clickable": false,
       "focusable": false,
       "h": 132.0,
-      "id": 443,
+      "id": 452,
       "items_count": 3,
       "path": "24.2",
       "states": [],
@@ -7153,14 +7301,14 @@
       "visible": true,
       "w": 1126.0,
       "x": 40.0,
-      "y": 10297.0
+      "y": 10565.0
      },
      {
       "child_count": 0,
       "clickable": false,
       "focusable": false,
       "h": 30.0,
-      "id": 444,
+      "id": 453,
       "items_count": 3,
       "path": "24.3",
       "states": [],
@@ -7169,7 +7317,7 @@
       "visible": true,
       "w": 1126.0,
       "x": 40.0,
-      "y": 10441.0
+      "y": 10709.0
      },
      {
       "child_count": 2,
@@ -7179,7 +7327,7 @@
         "clickable": false,
         "focusable": false,
         "h": 52.0,
-        "id": 446,
+        "id": 455,
         "items_count": 3,
         "path": "24.4.1",
         "states": [],
@@ -7188,14 +7336,14 @@
         "visible": true,
         "w": 363.0,
         "x": 56.0,
-        "y": 10503.0
+        "y": 10771.0
        },
        {
         "child_count": 0,
         "clickable": false,
         "focusable": false,
         "h": 52.0,
-        "id": 447,
+        "id": 456,
         "items_count": 3,
         "path": "24.4.2",
         "states": [],
@@ -7204,13 +7352,13 @@
         "visible": true,
         "w": 553.0,
         "x": 431.0,
-        "y": 10503.0
+        "y": 10771.0
        }
       ],
       "clickable": false,
       "focusable": false,
       "h": 92.0,
-      "id": 445,
+      "id": 454,
       "items_count": 2,
       "path": "24.4",
       "states": [],
@@ -7218,14 +7366,14 @@
       "visible": true,
       "w": 960.0,
       "x": 40.0,
-      "y": 10483.0
+      "y": 10751.0
      },
      {
       "child_count": 0,
       "clickable": false,
       "focusable": false,
       "h": 30.0,
-      "id": 448,
+      "id": 457,
       "items_count": 3,
       "path": "24.5",
       "states": [],
@@ -7234,7 +7382,7 @@
       "visible": true,
       "w": 1126.0,
       "x": 40.0,
-      "y": 10587.0
+      "y": 10855.0
      },
      {
       "child_count": 2,
@@ -7244,7 +7392,7 @@
         "clickable": false,
         "focusable": false,
         "h": 52.0,
-        "id": 450,
+        "id": 459,
         "items_count": 3,
         "path": "24.6.1",
         "states": [],
@@ -7253,14 +7401,14 @@
         "visible": true,
         "w": 458.0,
         "x": 56.0,
-        "y": 10649.0
+        "y": 10917.0
        },
        {
         "child_count": 0,
         "clickable": false,
         "focusable": false,
         "h": 52.0,
-        "id": 451,
+        "id": 460,
         "items_count": 3,
         "path": "24.6.2",
         "states": [],
@@ -7269,13 +7417,13 @@
         "visible": true,
         "w": 458.0,
         "x": 526.0,
-        "y": 10649.0
+        "y": 10917.0
        }
       ],
       "clickable": false,
       "focusable": false,
       "h": 92.0,
-      "id": 449,
+      "id": 458,
       "items_count": 2,
       "path": "24.6",
       "states": [],
@@ -7283,14 +7431,14 @@
       "visible": true,
       "w": 960.0,
       "x": 40.0,
-      "y": 10629.0
+      "y": 10897.0
      },
      {
       "child_count": 0,
       "clickable": false,
       "focusable": false,
       "h": 30.0,
-      "id": 452,
+      "id": 461,
       "items_count": 3,
       "path": "24.7",
       "states": [],
@@ -7299,7 +7447,7 @@
       "visible": true,
       "w": 1126.0,
       "x": 40.0,
-      "y": 10733.0
+      "y": 11001.0
      },
      {
       "child_count": 2,
@@ -7309,7 +7457,7 @@
         "clickable": false,
         "focusable": false,
         "h": 52.0,
-        "id": 454,
+        "id": 463,
         "items_count": 3,
         "path": "24.8.1",
         "states": [],
@@ -7318,14 +7466,14 @@
         "visible": true,
         "w": 320.0,
         "x": 56.0,
-        "y": 10795.0
+        "y": 11063.0
        },
        {
         "child_count": 0,
         "clickable": false,
         "focusable": false,
         "h": 52.0,
-        "id": 455,
+        "id": 464,
         "items_count": 3,
         "path": "24.8.2",
         "states": [],
@@ -7334,13 +7482,13 @@
         "visible": true,
         "w": 131.0,
         "x": 388.0,
-        "y": 10795.0
+        "y": 11063.0
        }
       ],
       "clickable": false,
       "focusable": false,
       "h": 92.0,
-      "id": 453,
+      "id": 462,
       "items_count": 2,
       "path": "24.8",
       "states": [],
@@ -7348,13 +7496,13 @@
       "visible": true,
       "w": 960.0,
       "x": 40.0,
-      "y": 10775.0
+      "y": 11043.0
      }
     ],
     "clickable": false,
     "focusable": false,
     "h": 621.0,
-    "id": 441,
+    "id": 450,
     "items_count": 2,
     "path": "24",
     "states": [],
@@ -7362,7 +7510,7 @@
     "visible": true,
     "w": 1154.0,
     "x": 40.0,
-    "y": 10246.0
+    "y": 10514.0
    },
    {
     "child_count": 3,
@@ -7372,7 +7520,7 @@
       "clickable": false,
       "focusable": false,
       "h": 39.0,
-      "id": 457,
+      "id": 466,
       "items_count": 3,
       "path": "25.1",
       "states": [],
@@ -7381,14 +7529,14 @@
       "visible": true,
       "w": 1126.0,
       "x": 40.0,
-      "y": 10903.0
+      "y": 11171.0
      },
      {
       "child_count": 0,
       "clickable": false,
       "focusable": false,
       "h": 99.0,
-      "id": 458,
+      "id": 467,
       "items_count": 3,
       "path": "25.2",
       "states": [],
@@ -7397,7 +7545,7 @@
       "visible": true,
       "w": 1126.0,
       "x": 40.0,
-      "y": 10954.0
+      "y": 11222.0
      },
      {
       "child_count": 2,
@@ -7410,7 +7558,7 @@
           "clickable": false,
           "focusable": false,
           "h": 30.0,
-          "id": 461,
+          "id": 470,
           "items_count": 3,
           "path": "25.3.1.1",
           "states": [],
@@ -7419,7 +7567,7 @@
           "visible": true,
           "w": 551.0,
           "x": 40.0,
-          "y": 11065.0
+          "y": 11333.0
          },
          {
           "child_count": 2,
@@ -7429,7 +7577,7 @@
             "clickable": false,
             "focusable": false,
             "h": 52.0,
-            "id": 463,
+            "id": 472,
             "items_count": 3,
             "path": "25.3.1.2.1",
             "states": [],
@@ -7438,14 +7586,14 @@
             "visible": true,
             "w": 315.0,
             "x": 56.0,
-            "y": 11123.0
+            "y": 11391.0
            },
            {
             "child_count": 0,
             "clickable": false,
             "focusable": false,
             "h": 52.0,
-            "id": 464,
+            "id": 473,
             "items_count": 3,
             "path": "25.3.1.2.2",
             "states": [],
@@ -7454,13 +7602,13 @@
             "visible": true,
             "w": 190.0,
             "x": 383.0,
-            "y": 11123.0
+            "y": 11391.0
            }
           ],
           "clickable": false,
           "focusable": false,
           "h": 92.0,
-          "id": 462,
+          "id": 471,
           "items_count": 2,
           "path": "25.3.1.2",
           "states": [],
@@ -7468,13 +7616,13 @@
           "visible": true,
           "w": 400.0,
           "x": 40.0,
-          "y": 11103.0
+          "y": 11371.0
          }
         ],
         "clickable": false,
         "focusable": false,
         "h": 130.0,
-        "id": 460,
+        "id": 469,
         "items_count": 2,
         "path": "25.3.1",
         "states": [],
@@ -7482,156 +7630,8 @@
         "visible": true,
         "w": 551.0,
         "x": 40.0,
-        "y": 11065.0
+        "y": 11333.0
        },
-       {
-        "child_count": 2,
-        "children": [
-         {
-          "child_count": 0,
-          "clickable": false,
-          "focusable": false,
-          "h": 30.0,
-          "id": 466,
-          "items_count": 3,
-          "path": "25.3.2.1",
-          "states": [],
-          "text": "min-width: 0",
-          "type": "adi.widget.label.label_widget",
-          "visible": true,
-          "w": 551.0,
-          "x": 615.0,
-          "y": 11065.0
-         },
-         {
-          "child_count": 2,
-          "children": [
-           {
-            "child_count": 0,
-            "clickable": false,
-            "focusable": false,
-            "h": 52.0,
-            "id": 468,
-            "items_count": 3,
-            "path": "25.3.2.2.1",
-            "states": [],
-            "text": "no shrinking past this",
-            "type": "adi.widget.label.label_widget",
-            "visible": true,
-            "w": 219.383,
-            "x": 631.0,
-            "y": 11123.0
-           },
-           {
-            "child_count": 0,
-            "clickable": false,
-            "focusable": false,
-            "h": 52.0,
-            "id": 469,
-            "items_count": 3,
-            "path": "25.3.2.2.2",
-            "states": [],
-            "text": "nor this one",
-            "type": "adi.widget.label.label_widget",
-            "visible": true,
-            "w": 136.617,
-            "x": 862.383,
-            "y": 11123.0
-           }
-          ],
-          "clickable": false,
-          "focusable": false,
-          "h": 92.0,
-          "id": 467,
-          "items_count": 2,
-          "path": "25.3.2.2",
-          "states": [],
-          "type": "adi.widget.box.box_widget",
-          "visible": true,
-          "w": 400.0,
-          "x": 615.0,
-          "y": 11103.0
-         }
-        ],
-        "clickable": false,
-        "focusable": false,
-        "h": 130.0,
-        "id": 465,
-        "items_count": 2,
-        "path": "25.3.2",
-        "states": [],
-        "type": "adi.widget.box.box_widget",
-        "visible": true,
-        "w": 551.0,
-        "x": 615.0,
-        "y": 11065.0
-       }
-      ],
-      "clickable": false,
-      "focusable": false,
-      "h": 130.0,
-      "id": 459,
-      "items_count": 2,
-      "path": "25.3",
-      "states": [],
-      "type": "adi.widget.box.box_widget",
-      "visible": true,
-      "w": 1126.0,
-      "x": 40.0,
-      "y": 11065.0
-     }
-    ],
-    "clickable": false,
-    "focusable": false,
-    "h": 292.0,
-    "id": 456,
-    "items_count": 2,
-    "path": "25",
-    "states": [],
-    "type": "adi.widget.box.box_widget",
-    "visible": true,
-    "w": 1154.0,
-    "x": 40.0,
-    "y": 10903.0
-   },
-   {
-    "child_count": 3,
-    "children": [
-     {
-      "child_count": 0,
-      "clickable": false,
-      "focusable": false,
-      "h": 39.0,
-      "id": 471,
-      "items_count": 3,
-      "path": "26.1",
-      "states": [],
-      "text": "a column's main axis",
-      "type": "adi.widget.label.label_widget",
-      "visible": true,
-      "w": 1126.0,
-      "x": 40.0,
-      "y": 11231.0
-     },
-     {
-      "child_count": 0,
-      "clickable": false,
-      "focusable": false,
-      "h": 99.0,
-      "id": 472,
-      "items_count": 3,
-      "path": "26.2",
-      "states": [],
-      "text": "In a 150px column, grow shares out height rather than width, and justify-content spreads the items down the column. A max-height holds there as a max-width does in a row: the red item stops at 30px an",
-      "type": "adi.widget.label.label_widget",
-      "visible": true,
-      "w": 1126.0,
-      "x": 40.0,
-      "y": 11282.0
-     },
-     {
-      "child_count": 3,
-      "children": [
        {
         "child_count": 2,
         "children": [
@@ -7642,14 +7642,14 @@
           "h": 30.0,
           "id": 475,
           "items_count": 3,
-          "path": "26.3.1.1",
+          "path": "25.3.2.1",
           "states": [],
-          "text": "grow 1, 2",
+          "text": "min-width: 0",
           "type": "adi.widget.label.label_widget",
           "visible": true,
-          "w": 258.333,
-          "x": 40.0,
-          "y": 11393.0
+          "w": 551.0,
+          "x": 615.0,
+          "y": 11333.0
          },
          {
           "child_count": 2,
@@ -7658,265 +7658,89 @@
             "child_count": 0,
             "clickable": false,
             "focusable": false,
-            "h": 85.333,
+            "h": 52.0,
             "id": 477,
-            "items_count": 2,
-            "path": "26.3.1.2.1",
+            "items_count": 3,
+            "path": "25.3.2.2.1",
             "states": [],
-            "type": "adi.widget.box.box_widget",
+            "text": "no shrinking past this",
+            "type": "adi.widget.label.label_widget",
             "visible": true,
-            "w": 226.333,
-            "x": 56.0,
-            "y": 11447.0
+            "w": 219.383,
+            "x": 631.0,
+            "y": 11391.0
            },
            {
             "child_count": 0,
             "clickable": false,
             "focusable": false,
-            "h": 170.667,
+            "h": 52.0,
             "id": 478,
-            "items_count": 2,
-            "path": "26.3.1.2.2",
+            "items_count": 3,
+            "path": "25.3.2.2.2",
             "states": [],
-            "type": "adi.widget.box.box_widget",
+            "text": "nor this one",
+            "type": "adi.widget.label.label_widget",
             "visible": true,
-            "w": 226.333,
-            "x": 56.0,
-            "y": 11544.333
+            "w": 136.617,
+            "x": 862.383,
+            "y": 11391.0
            }
           ],
           "clickable": false,
           "focusable": false,
-          "h": 300.0,
+          "h": 92.0,
           "id": 476,
           "items_count": 2,
-          "path": "26.3.1.2",
+          "path": "25.3.2.2",
           "states": [],
           "type": "adi.widget.box.box_widget",
           "visible": true,
-          "w": 258.333,
-          "x": 40.0,
-          "y": 11431.0
+          "w": 400.0,
+          "x": 615.0,
+          "y": 11371.0
          }
         ],
         "clickable": false,
         "focusable": false,
-        "h": 338.0,
+        "h": 130.0,
         "id": 474,
         "items_count": 2,
-        "path": "26.3.1",
+        "path": "25.3.2",
         "states": [],
         "type": "adi.widget.box.box_widget",
         "visible": true,
-        "w": 258.333,
-        "x": 40.0,
-        "y": 11393.0
-       },
-       {
-        "child_count": 2,
-        "children": [
-         {
-          "child_count": 0,
-          "clickable": false,
-          "focusable": false,
-          "h": 30.0,
-          "id": 480,
-          "items_count": 3,
-          "path": "26.3.2.1",
-          "states": [],
-          "text": "space-between",
-          "type": "adi.widget.label.label_widget",
-          "visible": true,
-          "w": 320.333,
-          "x": 322.333,
-          "y": 11393.0
-         },
-         {
-          "child_count": 3,
-          "children": [
-           {
-            "child_count": 0,
-            "clickable": false,
-            "focusable": false,
-            "h": 52.0,
-            "id": 482,
-            "items_count": 3,
-            "path": "26.3.2.2.1",
-            "states": [],
-            "text": "1",
-            "type": "adi.widget.label.label_widget",
-            "visible": true,
-            "w": 52.0,
-            "x": 456.5,
-            "y": 11447.0
-           },
-           {
-            "child_count": 0,
-            "clickable": false,
-            "focusable": false,
-            "h": 52.0,
-            "id": 483,
-            "items_count": 3,
-            "path": "26.3.2.2.2",
-            "states": [],
-            "text": "2",
-            "type": "adi.widget.label.label_widget",
-            "visible": true,
-            "w": 52.0,
-            "x": 456.5,
-            "y": 11555.0
-           },
-           {
-            "child_count": 0,
-            "clickable": false,
-            "focusable": false,
-            "h": 52.0,
-            "id": 484,
-            "items_count": 3,
-            "path": "26.3.2.2.3",
-            "states": [],
-            "text": "3",
-            "type": "adi.widget.label.label_widget",
-            "visible": true,
-            "w": 52.0,
-            "x": 456.5,
-            "y": 11663.0
-           }
-          ],
-          "clickable": false,
-          "focusable": false,
-          "h": 300.0,
-          "id": 481,
-          "items_count": 2,
-          "path": "26.3.2.2",
-          "states": [],
-          "type": "adi.widget.box.box_widget",
-          "visible": true,
-          "w": 320.333,
-          "x": 322.333,
-          "y": 11431.0
-         }
-        ],
-        "clickable": false,
-        "focusable": false,
-        "h": 338.0,
-        "id": 479,
-        "items_count": 2,
-        "path": "26.3.2",
-        "states": [],
-        "type": "adi.widget.box.box_widget",
-        "visible": true,
-        "w": 320.333,
-        "x": 322.333,
-        "y": 11393.0
-       },
-       {
-        "child_count": 2,
-        "children": [
-         {
-          "child_count": 0,
-          "clickable": false,
-          "focusable": false,
-          "h": 30.0,
-          "id": 486,
-          "items_count": 3,
-          "path": "26.3.3.1",
-          "states": [],
-          "text": "max-height: 30px on the red one",
-          "type": "adi.widget.label.label_widget",
-          "visible": true,
-          "w": 499.333,
-          "x": 666.667,
-          "y": 11393.0
-         },
-         {
-          "child_count": 2,
-          "children": [
-           {
-            "child_count": 0,
-            "clickable": false,
-            "focusable": false,
-            "h": 60.0,
-            "id": 488,
-            "items_count": 2,
-            "path": "26.3.3.2.1",
-            "states": [],
-            "type": "adi.widget.box.box_widget",
-            "visible": true,
-            "w": 467.333,
-            "x": 682.667,
-            "y": 11447.0
-           },
-           {
-            "child_count": 0,
-            "clickable": false,
-            "focusable": false,
-            "h": 196.0,
-            "id": 489,
-            "items_count": 2,
-            "path": "26.3.3.2.2",
-            "states": [],
-            "type": "adi.widget.box.box_widget",
-            "visible": true,
-            "w": 467.333,
-            "x": 682.667,
-            "y": 11519.0
-           }
-          ],
-          "clickable": false,
-          "focusable": false,
-          "h": 300.0,
-          "id": 487,
-          "items_count": 2,
-          "path": "26.3.3.2",
-          "states": [],
-          "type": "adi.widget.box.box_widget",
-          "visible": true,
-          "w": 499.333,
-          "x": 666.667,
-          "y": 11431.0
-         }
-        ],
-        "clickable": false,
-        "focusable": false,
-        "h": 338.0,
-        "id": 485,
-        "items_count": 2,
-        "path": "26.3.3",
-        "states": [],
-        "type": "adi.widget.box.box_widget",
-        "visible": true,
-        "w": 499.333,
-        "x": 666.667,
-        "y": 11393.0
+        "w": 551.0,
+        "x": 615.0,
+        "y": 11333.0
        }
       ],
       "clickable": false,
       "focusable": false,
-      "h": 338.0,
-      "id": 473,
+      "h": 130.0,
+      "id": 468,
       "items_count": 2,
-      "path": "26.3",
+      "path": "25.3",
       "states": [],
       "type": "adi.widget.box.box_widget",
       "visible": true,
       "w": 1126.0,
       "x": 40.0,
-      "y": 11393.0
+      "y": 11333.0
      }
     ],
     "clickable": false,
     "focusable": false,
-    "h": 500.0,
-    "id": 470,
+    "h": 292.0,
+    "id": 465,
     "items_count": 2,
-    "path": "26",
+    "path": "25",
     "states": [],
     "type": "adi.widget.box.box_widget",
     "visible": true,
     "w": 1154.0,
     "x": 40.0,
-    "y": 11231.0
+    "y": 11171.0
    },
    {
     "child_count": 3,
@@ -7926,7 +7750,331 @@
       "clickable": false,
       "focusable": false,
       "h": 39.0,
-      "id": 491,
+      "id": 480,
+      "items_count": 3,
+      "path": "26.1",
+      "states": [],
+      "text": "a column's main axis",
+      "type": "adi.widget.label.label_widget",
+      "visible": true,
+      "w": 1126.0,
+      "x": 40.0,
+      "y": 11499.0
+     },
+     {
+      "child_count": 0,
+      "clickable": false,
+      "focusable": false,
+      "h": 99.0,
+      "id": 481,
+      "items_count": 3,
+      "path": "26.2",
+      "states": [],
+      "text": "In a 150px column, grow shares out height rather than width, and justify-content spreads the items down the column. A max-height holds there as a max-width does in a row: the red item stops at 30px an",
+      "type": "adi.widget.label.label_widget",
+      "visible": true,
+      "w": 1126.0,
+      "x": 40.0,
+      "y": 11550.0
+     },
+     {
+      "child_count": 3,
+      "children": [
+       {
+        "child_count": 2,
+        "children": [
+         {
+          "child_count": 0,
+          "clickable": false,
+          "focusable": false,
+          "h": 30.0,
+          "id": 484,
+          "items_count": 3,
+          "path": "26.3.1.1",
+          "states": [],
+          "text": "grow 1, 2",
+          "type": "adi.widget.label.label_widget",
+          "visible": true,
+          "w": 258.333,
+          "x": 40.0,
+          "y": 11661.0
+         },
+         {
+          "child_count": 2,
+          "children": [
+           {
+            "child_count": 0,
+            "clickable": false,
+            "focusable": false,
+            "h": 85.333,
+            "id": 486,
+            "items_count": 2,
+            "path": "26.3.1.2.1",
+            "states": [],
+            "type": "adi.widget.box.box_widget",
+            "visible": true,
+            "w": 226.333,
+            "x": 56.0,
+            "y": 11715.0
+           },
+           {
+            "child_count": 0,
+            "clickable": false,
+            "focusable": false,
+            "h": 170.667,
+            "id": 487,
+            "items_count": 2,
+            "path": "26.3.1.2.2",
+            "states": [],
+            "type": "adi.widget.box.box_widget",
+            "visible": true,
+            "w": 226.333,
+            "x": 56.0,
+            "y": 11812.333
+           }
+          ],
+          "clickable": false,
+          "focusable": false,
+          "h": 300.0,
+          "id": 485,
+          "items_count": 2,
+          "path": "26.3.1.2",
+          "states": [],
+          "type": "adi.widget.box.box_widget",
+          "visible": true,
+          "w": 258.333,
+          "x": 40.0,
+          "y": 11699.0
+         }
+        ],
+        "clickable": false,
+        "focusable": false,
+        "h": 338.0,
+        "id": 483,
+        "items_count": 2,
+        "path": "26.3.1",
+        "states": [],
+        "type": "adi.widget.box.box_widget",
+        "visible": true,
+        "w": 258.333,
+        "x": 40.0,
+        "y": 11661.0
+       },
+       {
+        "child_count": 2,
+        "children": [
+         {
+          "child_count": 0,
+          "clickable": false,
+          "focusable": false,
+          "h": 30.0,
+          "id": 489,
+          "items_count": 3,
+          "path": "26.3.2.1",
+          "states": [],
+          "text": "space-between",
+          "type": "adi.widget.label.label_widget",
+          "visible": true,
+          "w": 320.333,
+          "x": 322.333,
+          "y": 11661.0
+         },
+         {
+          "child_count": 3,
+          "children": [
+           {
+            "child_count": 0,
+            "clickable": false,
+            "focusable": false,
+            "h": 52.0,
+            "id": 491,
+            "items_count": 3,
+            "path": "26.3.2.2.1",
+            "states": [],
+            "text": "1",
+            "type": "adi.widget.label.label_widget",
+            "visible": true,
+            "w": 52.0,
+            "x": 456.5,
+            "y": 11715.0
+           },
+           {
+            "child_count": 0,
+            "clickable": false,
+            "focusable": false,
+            "h": 52.0,
+            "id": 492,
+            "items_count": 3,
+            "path": "26.3.2.2.2",
+            "states": [],
+            "text": "2",
+            "type": "adi.widget.label.label_widget",
+            "visible": true,
+            "w": 52.0,
+            "x": 456.5,
+            "y": 11823.0
+           },
+           {
+            "child_count": 0,
+            "clickable": false,
+            "focusable": false,
+            "h": 52.0,
+            "id": 493,
+            "items_count": 3,
+            "path": "26.3.2.2.3",
+            "states": [],
+            "text": "3",
+            "type": "adi.widget.label.label_widget",
+            "visible": true,
+            "w": 52.0,
+            "x": 456.5,
+            "y": 11931.0
+           }
+          ],
+          "clickable": false,
+          "focusable": false,
+          "h": 300.0,
+          "id": 490,
+          "items_count": 2,
+          "path": "26.3.2.2",
+          "states": [],
+          "type": "adi.widget.box.box_widget",
+          "visible": true,
+          "w": 320.333,
+          "x": 322.333,
+          "y": 11699.0
+         }
+        ],
+        "clickable": false,
+        "focusable": false,
+        "h": 338.0,
+        "id": 488,
+        "items_count": 2,
+        "path": "26.3.2",
+        "states": [],
+        "type": "adi.widget.box.box_widget",
+        "visible": true,
+        "w": 320.333,
+        "x": 322.333,
+        "y": 11661.0
+       },
+       {
+        "child_count": 2,
+        "children": [
+         {
+          "child_count": 0,
+          "clickable": false,
+          "focusable": false,
+          "h": 30.0,
+          "id": 495,
+          "items_count": 3,
+          "path": "26.3.3.1",
+          "states": [],
+          "text": "max-height: 30px on the red one",
+          "type": "adi.widget.label.label_widget",
+          "visible": true,
+          "w": 499.333,
+          "x": 666.667,
+          "y": 11661.0
+         },
+         {
+          "child_count": 2,
+          "children": [
+           {
+            "child_count": 0,
+            "clickable": false,
+            "focusable": false,
+            "h": 60.0,
+            "id": 497,
+            "items_count": 2,
+            "path": "26.3.3.2.1",
+            "states": [],
+            "type": "adi.widget.box.box_widget",
+            "visible": true,
+            "w": 467.333,
+            "x": 682.667,
+            "y": 11715.0
+           },
+           {
+            "child_count": 0,
+            "clickable": false,
+            "focusable": false,
+            "h": 196.0,
+            "id": 498,
+            "items_count": 2,
+            "path": "26.3.3.2.2",
+            "states": [],
+            "type": "adi.widget.box.box_widget",
+            "visible": true,
+            "w": 467.333,
+            "x": 682.667,
+            "y": 11787.0
+           }
+          ],
+          "clickable": false,
+          "focusable": false,
+          "h": 300.0,
+          "id": 496,
+          "items_count": 2,
+          "path": "26.3.3.2",
+          "states": [],
+          "type": "adi.widget.box.box_widget",
+          "visible": true,
+          "w": 499.333,
+          "x": 666.667,
+          "y": 11699.0
+         }
+        ],
+        "clickable": false,
+        "focusable": false,
+        "h": 338.0,
+        "id": 494,
+        "items_count": 2,
+        "path": "26.3.3",
+        "states": [],
+        "type": "adi.widget.box.box_widget",
+        "visible": true,
+        "w": 499.333,
+        "x": 666.667,
+        "y": 11661.0
+       }
+      ],
+      "clickable": false,
+      "focusable": false,
+      "h": 338.0,
+      "id": 482,
+      "items_count": 2,
+      "path": "26.3",
+      "states": [],
+      "type": "adi.widget.box.box_widget",
+      "visible": true,
+      "w": 1126.0,
+      "x": 40.0,
+      "y": 11661.0
+     }
+    ],
+    "clickable": false,
+    "focusable": false,
+    "h": 500.0,
+    "id": 479,
+    "items_count": 2,
+    "path": "26",
+    "states": [],
+    "type": "adi.widget.box.box_widget",
+    "visible": true,
+    "w": 1154.0,
+    "x": 40.0,
+    "y": 11499.0
+   },
+   {
+    "child_count": 3,
+    "children": [
+     {
+      "child_count": 0,
+      "clickable": false,
+      "focusable": false,
+      "h": 39.0,
+      "id": 500,
       "items_count": 3,
       "path": "27.1",
       "states": [],
@@ -7935,14 +8083,14 @@
       "visible": true,
       "w": 1126.0,
       "x": 40.0,
-      "y": 11767.0
+      "y": 12035.0
      },
      {
       "child_count": 0,
       "clickable": false,
       "focusable": false,
       "h": 66.0,
-      "id": 492,
+      "id": 501,
       "items_count": 3,
       "path": "27.2",
       "states": [],
@@ -7951,7 +8099,7 @@
       "visible": true,
       "w": 1126.0,
       "x": 40.0,
-      "y": 11818.0
+      "y": 12086.0
      },
      {
       "child_count": 3,
@@ -7961,7 +8109,7 @@
         "clickable": false,
         "focusable": false,
         "h": 52.0,
-        "id": 494,
+        "id": 503,
         "items_count": 3,
         "path": "27.3.1",
         "states": [],
@@ -7970,7 +8118,7 @@
         "visible": true,
         "w": 52.0,
         "x": 56.0,
-        "y": 11940.0
+        "y": 12208.0
        },
        {
         "child_count": 2,
@@ -7980,7 +8128,7 @@
           "clickable": false,
           "focusable": false,
           "h": 52.0,
-          "id": 496,
+          "id": 505,
           "items_count": 3,
           "path": "27.3.2.1",
           "states": [],
@@ -7989,14 +8137,14 @@
           "visible": true,
           "w": 52.0,
           "x": 577.0,
-          "y": 11910.0
+          "y": 12178.0
          },
          {
           "child_count": 0,
           "clickable": false,
           "focusable": false,
           "h": 52.0,
-          "id": 497,
+          "id": 506,
           "items_count": 3,
           "path": "27.3.2.2",
           "states": [],
@@ -8005,13 +8153,13 @@
           "visible": true,
           "w": 52.0,
           "x": 577.0,
-          "y": 11970.0
+          "y": 12238.0
          }
         ],
         "clickable": false,
         "focusable": false,
         "h": 128.0,
-        "id": 495,
+        "id": 504,
         "items_count": 2,
         "path": "27.3.2",
         "states": [],
@@ -8019,14 +8167,14 @@
         "visible": true,
         "w": 966.0,
         "x": 120.0,
-        "y": 11902.0
+        "y": 12170.0
        },
        {
         "child_count": 0,
         "clickable": false,
         "focusable": false,
         "h": 52.0,
-        "id": 498,
+        "id": 507,
         "items_count": 3,
         "path": "27.3.3",
         "states": [],
@@ -8035,13 +8183,13 @@
         "visible": true,
         "w": 52.0,
         "x": 1098.0,
-        "y": 11940.0
+        "y": 12208.0
        }
       ],
       "clickable": false,
       "focusable": false,
       "h": 140.0,
-      "id": 493,
+      "id": 502,
       "items_count": 2,
       "path": "27.3",
       "states": [],
@@ -8049,13 +8197,13 @@
       "visible": true,
       "w": 1126.0,
       "x": 40.0,
-      "y": 11896.0
+      "y": 12164.0
      }
     ],
     "clickable": false,
     "focusable": false,
     "h": 269.0,
-    "id": 490,
+    "id": 499,
     "items_count": 2,
     "path": "27",
     "states": [],
@@ -8063,13 +8211,13 @@
     "visible": true,
     "w": 1154.0,
     "x": 40.0,
-    "y": 11767.0
+    "y": 12035.0
    }
   ],
   "clickable": false,
   "focusable": false,
   "h": 1234.0,
-  "id": 499,
+  "id": 508,
   "items_count": 2,
   "path": "",
   "states": [],

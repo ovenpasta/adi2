@@ -669,7 +669,7 @@ The axes compute together, for widgets and documents alike (CSS Overflow 3, 3.1)
 
 `position: relative` — child stays in normal flow. After placement, a visual offset is applied: `x += left - right`, `y += top - bottom`. Flow space is unchanged.
 
-`position: absolute` — child is removed from flow (excluded from flex/grid sizing and placement). The containing block is the direct parent's content box. Inset offsets position the child within that box. If both horizontal insets are set and width is not explicit, width is derived as `content_width - left - right`. Same for vertical. If only `right` (or `bottom`) is set with a known size, the child anchors from that edge.
+`position: absolute` — child is removed from flow (excluded from flex/grid sizing and placement). The containing block is the direct parent's content box. Inset offsets position the child within that box. If both horizontal insets are set and width is not explicit, width is derived as `content_width - left - right`. Same for vertical. If only `right` (or `bottom`) is set with a known size, the child anchors from that edge. Its margins count: between two insets of an axis `auto` ones share the space left, so `inset: 0; margin: auto` centres a child of a set size, or of one its `max-width` and `max-height` cap (CSS 2.1 §10.3.7, §10.6.4). `min-*` and `max-*` limit the size whichever way it is found, a minimum winning. On an axis without insets a flex container places it by `justify-content` and `align-items`/`align-self`, as if it were its only item (CSS Flexbox §4.1); any other container, at the content box's start.
 
 `fixed` and `sticky` are parsed and have no layout effect.
 

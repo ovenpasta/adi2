@@ -22,6 +22,7 @@ with Adi.Image;             use Adi.Image;
 with Ada.Containers;
 with Ada.Finalization;
 with Adi.Handle_Store;
+private with Adi.Layout_Util;
 with Interfaces;
 
 package Adi.Widget is
@@ -1459,6 +1460,28 @@ private
    procedure CSS_Color_To_SDL
       (C : Color_Value;
        R, G, B, A : out Adi.SDL.Uint8);
+
+   --  Where a flex container's absolute child, a W by H border box, is
+   --  put: aligned in Box, the container's content box, as its only item,
+   --  both of a fixed size (CSS Flexbox 4.1). That box is its line, so
+   --  align-content has no say, and stretch is flex-start.
+   function Static_In_Flex
+     (Container : Adi.Layout_Util.Flex_Layout_Context; Box : Rectangle;
+      Item      : Resolved_Style; M : Adi.Layout_Util.Edge_Pixels; W, H : Pixel_Type) return Point;
+
+   --  Where a W by H absolute box goes in its containing block, whose
+   --  direction RTL gives. L, R, T and B are its insets, Pixel_Type'Last
+   --  for auto; M its margins, an auto one zero, which between two insets
+   --  shares what they leave (CSS 2.1 10.3.7, 10.6.4); Static, where the
+   --  flow puts it on an axis without insets.
+   function Absolute_Corner
+     (Style      : Resolved_Style;
+      RTL        : Boolean;
+      CB         : Rectangle;
+      L, R, T, B : Pixel_Type;
+      W, H       : Pixel_Type;
+      M          : Adi.Layout_Util.Edge_Pixels;
+      Static     : Point) return Point;
 
    --  Position layout helpers (shared by flex and grid layout paths)
    procedure Position_Absolute_Child

@@ -9671,6 +9671,93 @@ package body Adi.Widget is
       return Style.Display = Flex or Style.Display = Inline_Flex;
    end Is_Flex_Container;
 
+   function Static_In_Flex
+     (Container : Flex_Layout_Context; Box : Rectangle;
+      Item      : Resolved_Style; M : Edge_Pixels; W, H : Pixel_Type) return Point
+   is
+      Is_Row  : constant Boolean := Is_Row_Direction (Container.Direction);
+      Swapped : constant Boolean := Container.Wrap = Wrap_Reverse;
+      Align   : constant Align_Self_Value :=
+        Used_Align_Self
+          (Item.Align_Self, Container.Align_Items,
+           Swapped =>
+             (not Is_Row and then Item.Direction /= Container.Inline_Direction) /= Swapped);
+      Ctx     : Flex_Layout_Context := Container;
+      Child   : Flex_Child_Info_Array (1 .. 1);
+   begin
+      Ctx.Container := Box;
+      Ctx.Wrap := No_Wrap;
+      --  wrap-reverse swaps the line's flex-start and flex-end, but not
+      --  the start a baseline falls back to (CSS Box Alignment 3 4.2).
+      Child (1) :=
+        (Flex_Shrink       => 0.0,
+         Flex_Basis        => (if Is_Row then W else H),
+         Basis_Is_Definite => True,
+         Align_Self        =>
+           (if Align = Center then Center
+            elsif Align = Baseline then Flex_Start
+            elsif (Align = Flex_End) /= Swapped then Flex_End
+            else Flex_Start),
+         Content_Cross     => (if Is_Row then H else W),
+         Cross_Is_Definite => True,
+         Margin            => M,
+         others            => <>);
+      Compute_Flex_Layout (Ctx, Child);
+      declare
+         R : Rectangle renames Flex_To_Rectangles (Ctx, Child) (1);
+      begin
+         return (R.X, R.Y);
+      end;
+   end Static_In_Flex;
+
+   function Absolute_Corner
+     (Style      : Resolved_Style;
+      RTL        : Boolean;
+      CB         : Rectangle;
+      L, R, T, B : Pixel_Type;
+      W, H       : Pixel_Type;
+      M          : Edge_Pixels;
+      Static     : Point) return Point
+   is
+      None : constant Pixel_Type := Pixel_Type'Last;
+
+      --  Along one axis, Room long. Holds: the start holds where the box
+      --  is larger than its room, From_End: that start is the far edge.
+      function Along
+        (Room, First, Last, Size, M_First, M_Last, Static : Pixel_Type;
+         Auto_First, Auto_Last, Holds, From_End : Boolean) return Pixel_Type
+      is
+         Free : Pixel_Type;
+      begin
+         if First = None and then Last = None then
+            return Static;
+         elsif Last = None then
+            return First + M_First;
+         end if;
+         Free := Room - Last - M_Last - Size;
+         if First = None then
+            return Free;
+         end if;
+         Free := Free - First - M_First;
+         return First + M_First
+           + (if Auto_First and then Auto_Last and then (Free >= 0.0 or else not Holds)
+              then Free / 2.0
+              elsif Auto_First and then not Auto_Last then Free
+              elsif From_End and then Auto_First = Auto_Last then Free
+              else 0.0);
+      end Along;
+
+      function Is_Auto (Side : Edge) return Boolean is (Style.Margin (Side).Kind = Auto);
+      X : constant Pixel_Type :=
+        Along (CB.Width, L, R, W, M.Left, M.Right, Static.X - CB.X,
+               Is_Auto (Left), Is_Auto (Right), Holds => True, From_End => RTL);
+      Y : constant Pixel_Type :=
+        Along (CB.Height, T, B, H, M.Top, M.Bottom, Static.Y - CB.Y,
+               Is_Auto (Top), Is_Auto (Bottom), Holds => False, From_End => False);
+   begin
+      return (CB.X + X, CB.Y + Y);
+   end Absolute_Corner;
+
    --  Resolve inset offsets and position an absolute child within a container
    --  content box.  Applies top/right/bottom/left offsets, with dual-inset
    --  sizing when both horizontal or both vertical insets are present and no
@@ -9680,60 +9767,67 @@ package body Adi.Widget is
       Child_Style : Resolved_Style;
       Container   : Rectangle)
    is
-      L : constant Pixel_Type := Inset_To_Px (Child_Style.Left, Container.Width);
-      R : constant Pixel_Type := Inset_To_Px (Child_Style.Right, Container.Width);
-      T : constant Pixel_Type := Inset_To_Px (Child_Style.Top, Container.Height);
-      B : constant Pixel_Type := Inset_To_Px (Child_Style.Bottom, Container.Height);
-      --  Read before Get_Preferred_Size, which dispatches: Child_Style
-      --  may be a stored value, which does not stand across it.
-      Width       : constant Size_Value := Child_Style.Width;
-      Height      : constant Size_Value := Child_Style.Height;
-      Left_Fixed  : constant Boolean := Child_Style.Left.Kind = Fixed;
-      Right_Fixed : constant Boolean := Child_Style.Right.Kind = Fixed;
-      Top_Fixed   : constant Boolean := Child_Style.Top.Kind = Fixed;
-      Bot_Fixed   : constant Boolean := Child_Style.Bottom.Kind = Fixed;
-      Left_Auto   : constant Boolean := Child_Style.Left.Kind = Auto;
-      Top_Auto    : constant Boolean := Child_Style.Top.Kind = Auto;
-      Least : constant Size_2D := Outer_Size ((0.0, 0.0), Child_Style);
-      Pref  : constant Size_2D := Get_Preferred_Size (Child);
-      CX   : Pixel_Type := Container.X + L;
-      CY   : Pixel_Type := Container.Y + T;
-      CW   : Pixel_Type := Pref.Width;
-      CH   : Pixel_Type := Pref.Height;
+      function Px (V : Inset_Value; Of_Size : Pixel_Type) return Pixel_Type is
+        (if V.Kind = Fixed then Inset_To_Px (V, Of_Size) else Pixel_Type'Last);
+
+      function Limit (V : Size_Value; Of_Size, Unset : Pixel_Type) return Pixel_Type is
+        (if V.Kind = Fixed then Size_To_Px (V, Of_Size) else Unset);
+
+      None : constant Pixel_Type := Pixel_Type'Last;
+      L : constant Pixel_Type := Px (Child_Style.Left, Container.Width);
+      R : constant Pixel_Type := Px (Child_Style.Right, Container.Width);
+      T : constant Pixel_Type := Px (Child_Style.Top, Container.Height);
+      B : constant Pixel_Type := Px (Child_Style.Bottom, Container.Height);
+      M : constant Edge_Pixels := Get_Margin_Px (Child_Style);
+      --  Read before the dispatching calls below: Child_Style may be a
+      --  stored value, which does not stand across them.
+      Width  : constant Size_Value := Child_Style.Width;
+      Height : constant Size_Value := Child_Style.Height;
+      Low    : constant Size_2D :=
+        (Limit (Child_Style.Min_Width, Container.Width, 0.0),
+         Limit (Child_Style.Min_Height, Container.Height, 0.0));
+      High   : constant Size_2D :=
+        (Limit (Child_Style.Max_Width, Container.Width, None),
+         Limit (Child_Style.Max_Height, Container.Height, None));
+      Least  : constant Size_2D := Outer_Size ((0.0, 0.0), Child_Style);
+      CW     : Pixel_Type := Get_Preferred_Size (Child).Width;
+      CH     : Pixel_Type;
    begin
-      case Width.Kind is
-         when Fixed =>
-            CW := Pixel_Type'Max (Least.Width, Size_To_Px (Width, Container.Width));
-         when others =>
-            --  Dual horizontal insets → derive width. One below Least is
-            --  left to Layout_Child, which knows the edge it grows from.
-            if Left_Fixed and then Right_Fixed then
-               CW := Container.Width - L - R;
-            end if;
-      end case;
-
-      case Height.Kind is
-         when Fixed =>
-            CH := Size_To_Px (Height, Container.Height);
-         when others =>
-            --  Dual vertical insets → derive height
-            if Top_Fixed and then Bot_Fixed then
-               CH := Container.Height - T - B;
-            end if;
-      end case;
-      CH := Pixel_Type'Max (CH, Least.Height);
-
-      --  Right-only anchor (left not set)
-      if Left_Auto and then Right_Fixed then
-         CX := Container.X + Container.Width - R - CW;
+      if Width.Kind = Fixed then
+         CW := Size_To_Px (Width, Container.Width);
+      elsif L /= None and then R /= None then
+         CW := Container.Width - L - R - M.Left - M.Right;
       end if;
+      --  The minimum wins over the maximum (CSS 2.1 10.4, 10.7).
+      CW := Pixel_Type'Max
+        (Pixel_Type'Max (Low.Width, Least.Width), Pixel_Type'Min (CW, High.Width));
 
-      --  Bottom-only anchor (top not set)
-      if Top_Auto and then Bot_Fixed then
-         CY := Container.Y + Container.Height - B - CH;
+      if Height.Kind = Fixed then
+         CH := Size_To_Px (Height, Container.Height);
+      elsif T /= None and then B /= None then
+         CH := Container.Height - T - B - M.Top - M.Bottom;
+      else
+         CH := Measure_At_Width (Child, CW).Height;
       end if;
+      CH := Pixel_Type'Max
+        (Pixel_Type'Max (Low.Height, Least.Height), Pixel_Type'Min (CH, High.Height));
 
-      Set_Geometry (Child, (CX, CY, CW, CH));
+      declare
+         Style  : Resolved_Style renames Part_Style_Again (Child, Main_Part).all;
+         Up     : Resolved_Style renames Part_Style_Again (Child.Parent.all, Main_Part).all;
+         Static : constant Point :=
+           (if Up.Display in Flex | Inline_Flex
+            then Static_In_Flex (Make_Flex_Context (Up, Container), Container, Style, M, CW, CH)
+            else (X => (if Up.Direction = Dir_RTL
+                        then Container.X + Container.Width - M.Right - CW
+                        else Container.X + M.Left),
+                  Y => Container.Y + M.Top));
+         At_Corner : constant Point :=
+           Absolute_Corner
+             (Style, Up.Direction = Dir_RTL, Container, L, R, T, B, CW, CH, M, Static);
+      begin
+         Set_Geometry (Child, (At_Corner.X, At_Corner.Y, CW, CH));
+      end;
       Layout_Child (Child);
    end Position_Absolute_Child;
 

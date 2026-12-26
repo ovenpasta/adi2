@@ -217,10 +217,30 @@ end My_App;
 ## External Dependencies
 - **SDL3**, **SDL3_ttf**, **SDL3_image** — all required
 
-### Windows `PATH`
-On `PATH`, the GNAT toolchain's `bin` comes first, then MSYS2's
-`mingw64\bin`, then everything else. Other directories such as Git's or
-Strawberry Perl's ship incompatible DLLs under the same names.
+### Windows
+Alire installs only SDL3 there: MSYS2 no longer packages SDL3_ttf and
+SDL3_image for `mingw64`, the environment Alire uses. Take all three from
+SDL's own releases instead, so that they match:
+
+1. Download `SDL3-devel-<version>-mingw.tar.gz`,
+   `SDL3_ttf-devel-<version>-mingw.tar.gz` and
+   `SDL3_image-devel-<version>-mingw.tar.gz` from the releases of
+   [SDL](https://github.com/libsdl-org/SDL/releases),
+   [SDL_ttf](https://github.com/libsdl-org/SDL_ttf/releases) and
+   [SDL_image](https://github.com/libsdl-org/SDL_image/releases). The
+   versions CI builds with are in `.github/workflows/windows.yml`.
+2. Copy what each holds under `x86_64-w64-mingw32` into one directory,
+   say `C:\sdl3`.
+3. Set `LIBRARY_PATH` to `C:\sdl3\lib`, where the linker finds them, and
+   put `C:\sdl3\bin` on `PATH`, where a program finds the DLLs. Ship the
+   DLLs beside your program.
+
+Alire still lists `libsdl3_ttf` and `libsdl3_image` as missing, and
+builds.
+
+On `PATH`, the GNAT toolchain's `bin` comes first, then `C:\sdl3\bin`,
+then MSYS2's `mingw64\bin`, then everything else. Other directories such
+as Git's or Strawberry Perl's ship incompatible DLLs under the same names.
 
 ## Vendored Dependencies
 - **plutosvg** / **plutovg** — SVG rendering (in `vendor/plutosvg/`)

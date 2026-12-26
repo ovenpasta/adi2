@@ -5,7 +5,8 @@ counts presses. First with XML and CSS, then the same program written
 directly in Ada.
 
 You need Alire 2.x with a GNAT toolchain, SDL3 with SDL3_ttf and
-SDL3_image installed, and Python 3 for the code generators.
+SDL3_image installed (on Windows, [by hand](build.md#windows)), and
+Python 3 for the code generators.
 
 ## 1. Create the project
 

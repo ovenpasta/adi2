@@ -4625,6 +4625,34 @@ package body Adi.Widget is
          Positive'Max (8, Safe_Floor_To_Natural (Radius * 0.5) + 1));
    end Segments_For_Radius;
 
+   type RGBA_8 is record
+      R, G, B, A : Uint8 := 0;
+   end record;
+
+   type FRect_Array is array (Positive range <>) of aliased SDL_FRect;
+
+   --  Fills Rects, which do not overlap unless C is opaque. It sets the
+   --  blend mode as it sets the colour, so nothing depends on what the
+   --  drawing before left: NONE for an opaque colour, the same pixels and
+   --  the faster fill. A transparent one draws nothing.
+   procedure Fill_Rects
+     (Renderer : SDL_Renderer_Ptr; Rects : FRect_Array; C : RGBA_8) is
+   begin
+      if C.A = 0 or else Rects'Length = 0 then
+         return;
+      end if;
+      SDL_Assert (SDL_SetRenderDrawBlendMode
+                    (Renderer,
+                     (if C.A = 255 then SDL_BLENDMODE_NONE
+                      else SDL_BLENDMODE_BLEND)),
+                  "SDL_SetRenderDrawBlendMode");
+      SDL_Assert (SDL_SetRenderDrawColor (Renderer, C.R, C.G, C.B, C.A),
+                  "SDL_SetRenderDrawColor");
+      SDL_Assert (SDL_RenderFillRects
+                    (Renderer, Rects (Rects'First)'Access, Rects'Length),
+                  "SDL_RenderFillRects");
+   end Fill_Rects;
+
    procedure Render_Rounded_Rect
       (Renderer      : SDL_Renderer_Ptr;
        Rect          : SDL_FRect;
@@ -4725,15 +4753,8 @@ package body Adi.Widget is
       end if;
 
       if Rad < 1.0 then
-         declare
-            R2 : aliased SDL_FRect := Rect;
-         begin
-            SDL_Assert (SDL_SetRenderDrawColor (Renderer, R, G, B, A),
-                        "SDL_SetRenderDrawColor");
-            SDL_Assert (SDL_RenderFillRect (Renderer, R2'Access),
-                        "SDL_RenderFillRect");
-            return;
-         end;
+         Fill_Rects (Renderer, [Rect], (R, G, B, A));
+         return;
       end if;
 
       Add_Rect (X0 + Rad, Y0 + Rad, X1 - Rad, Y1 - Rad);
@@ -4844,15 +4865,8 @@ package body Adi.Widget is
       end if;
 
       if Max_R < 1.0 then
-         declare
-            R2 : aliased SDL_FRect := Rect;
-         begin
-            SDL_Assert (SDL_SetRenderDrawColor (Renderer, R, G, B, A),
-                        "SDL_SetRenderDrawColor");
-            SDL_Assert (SDL_RenderFillRect (Renderer, R2'Access),
-                        "SDL_RenderFillRect");
-            return;
-         end;
+         Fill_Rects (Renderer, [Rect], (R, G, B, A));
+         return;
       end if;
 
       Center_Idx := VI;
@@ -6308,6 +6322,224 @@ package body Adi.Widget is
          Num_Indices  => int (II));
    end Render_Gradient_AA_Fringe;
 
+   --  Per edge, its width, 0 for one not drawn, and its colour
+   type Edge_Floats is array (Edge) of Float;
+   type Edge_Colors is array (Edge) of RGBA_8;
+
+   function Is_Software (Renderer : SDL_Renderer_Ptr) return Boolean is
+      use Interfaces.C.Strings;
+      Name : constant chars_ptr := SDL_GetRendererName (Renderer);
+   begin
+      return Name /= Null_Ptr and then String'(Value (Name)) = "software";
+   end Is_Software;
+
+   --  A box's outer and inner sides along one axis
+   type Side_Lines is array (0 .. 3) of Float;
+
+   --  Where the renderer puts the sides of a box from Start, Extent long,
+   --  with edges First and Last wide: 0 for none, 1 at least for one
+   --  drawn, which then covers a pixel at least. SDL's software renderer
+   --  truncates a rectangle's position and size apart; the others fill
+   --  the pixels whose centre it covers. A side through a centre stays
+   --  there, for the renderer to give the pixel to one or the other.
+   function Pixel_Sides
+     (Start, Extent, First, Last : Float; Truncates : Boolean)
+      return Side_Lines
+   is
+      function Line (V : Float) return Float is
+        (if Truncates then Float'Truncation (V)
+         elsif V - Float'Floor (V) = 0.5 then V
+         else Float'Ceiling (V - 0.5));
+
+      L : Side_Lines;
+   begin
+      L (0) := Line (Start);
+      L (1) :=
+        (if Truncates then L (0) + Line (First) else Line (Start + First));
+      L (2) := Line (Start + Float'Max (0.0, Extent - Last));
+      L (3) :=
+        (if not Truncates then Line (Start + Extent)
+         elsif Last = 0.0 then L (0) + Line (Extent)
+         else L (2) + Line (Last));
+      --  Edges that do not both fit: the last takes what the first leaves
+      L (3) := Float'Max (L (3), L (1));
+      L (2) := (if Last = 0.0 then L (3) else Float'Max (L (1), L (2)));
+      return L;
+   end Pixel_Sides;
+
+   --  The edges of a square border or outline, each a pixel wide at least.
+   --  Opaque ones are four rectangles, Left and Right over Top and Bottom
+   --  at the corners. With one that is not, they are cut on whole pixels,
+   --  so that none is painted twice or left bare: two edges of different
+   --  colours meet on the corner's diagonal, row by row in a thin border,
+   --  as triangles in a thick one, which could have any number of rows.
+   procedure Render_Square_Edges
+     (Renderer : SDL_Renderer_Ptr;
+      Box      : SDL_FRect;
+      Given    : Edge_Floats;
+      Colors   : Edge_Colors)
+   is
+      Widths : constant Edge_Floats :=
+        [for E in Edge =>
+           (if Given (E) > 0.0 then Float'Max (1.0, Given (E)) else 0.0)];
+
+      --  Rectangles of one colour, not filled yet: one SDL call for all.
+      Batch : FRect_Array (1 .. 64);
+      Count : Natural := 0;
+      Color : RGBA_8;
+
+      procedure Flush is
+      begin
+         Fill_Rects (Renderer, Batch (1 .. Count), Color);
+         Count := 0;
+      end Flush;
+
+      procedure Add (E : Edge; X, Y, W, H : Float) is
+      begin
+         if W <= 0.0 or else H <= 0.0 then
+            return;
+         end if;
+         if Count = Batch'Last or else Colors (E) /= Color then
+            Flush;
+         end if;
+         Color := Colors (E);
+         Count := Count + 1;
+         Batch (Count) := (X, Y, W, H);
+      end Add;
+
+      function Is_Opaque return Boolean is
+        (for all E in Edge => Widths (E) = 0.0 or else Colors (E).A = 255);
+
+      procedure Add_Opaque is
+      begin
+         if Widths (Top) > 0.0 then
+            Add (Top, Box.x, Box.y, Box.w, Widths (Top));
+         end if;
+         if Widths (Bottom) > 0.0 then
+            Add (Bottom, Box.x,
+                 Box.y + Float'Max (0.0, Box.h - Widths (Bottom)),
+                 Box.w, Widths (Bottom));
+         end if;
+         if Widths (Left) > 0.0 then
+            Add (Left, Box.x, Box.y, Widths (Left), Box.h);
+         end if;
+         if Widths (Right) > 0.0 then
+            Add (Right, Box.x + Float'Max (0.0, Box.w - Widths (Right)),
+                 Box.y, Widths (Right), Box.h);
+         end if;
+      end Add_Opaque;
+
+      procedure Add_On_Pixels is
+         function Is_Whole (V : Float) return Boolean is
+           (V = Float'Truncation (V));
+
+         --  Whole pixels are the same either way
+         Truncates : constant Boolean :=
+           not (Is_Whole (Box.x) and then Is_Whole (Box.y)
+                and then Is_Whole (Box.w) and then Is_Whole (Box.h)
+                and then (for all W of Widths => Is_Whole (W)))
+           and then Is_Software (Renderer);
+         X : constant Side_Lines :=
+           Pixel_Sides (Box.x, Box.w, Widths (Left), Widths (Right), Truncates);
+         Y : constant Side_Lines :=
+           Pixel_Sides (Box.y, Box.h, Widths (Top), Widths (Bottom), Truncates);
+
+         --  The most rows a band is cut into, on SDL's software renderer,
+         --  which is slow with triangles; on the others, one.
+         Max_Rows : constant := 4;
+
+         function Is_Thin (Height : Float) return Boolean is
+           (Height <= 1.0
+            or else (Height <= Float (Max_Rows)
+                     and then Is_Software (Renderer)));
+
+         function Meet (A, B : Edge) return Boolean is
+           (Widths (A) > 0.0 and then Widths (B) > 0.0
+            and then Colors (A) /= Colors (B));
+
+         procedure Draw_Ring is
+            Square : constant Corner_Pixels := (others => 0.0);
+            --  Edges that fill the box keep their widths: the ring takes
+            --  an inner rectangle with none to the box's middle.
+            Least  : constant Float := 1.0 / 1024.0;
+         begin
+            Render_Edge_Ring
+              (Renderer, (X (0), Y (0), X (3) - X (0), Y (3) - Y (0)), Square,
+               (X (1), Y (1), Float'Max (Least, X (2) - X (1)),
+                Float'Max (Least, Y (2) - Y (1))),
+               Square, Square,
+               [for E in Edge => To_FColor (Colors (E).R, Colors (E).G,
+                                            Colors (E).B, Colors (E).A)],
+               Shown   => [for E in Edge => Widths (E) > 0.0],
+               Num_Seg => 2);
+         end Draw_Ring;
+
+         --  Edge E, Top or Bottom, with its corners
+         procedure Add_Band (E : Edge; Y0, Y1 : Float) is
+            Height : constant Float := Y1 - Y0;
+
+            --  Of a corner Width wide, the pixels of the row Depth in
+            --  from the outside that are Side's
+            function Of_Side (Side : Edge; Width, Depth : Float) return Float is
+              (if Colors (Side) = Colors (E) then 0.0
+               else Float'Ceiling (Width * (Depth + 0.5) / Height - 0.5));
+
+            --  Part's pixels of the band, a rectangle a row
+            procedure Add_Rows (Part : Edge) is
+               --  Counted, as Y0 + 1.0 may be Y0 in a box this far off
+               Rows : constant Natural range 0 .. Max_Rows :=
+                 Natural (Float'Ceiling (Height));
+               Row, Depth, From, To : Float;
+            begin
+               for I in 0 .. Rows - 1 loop
+                  Row := Y0 + Float (I);
+                  Depth :=
+                    (if E = Top then Float (I) else Height - 1.0 - Float (I));
+                  From := X (0) + Of_Side (Left, X (1) - X (0), Depth);
+                  To := X (3) - Of_Side (Right, X (3) - X (2), Depth);
+                  if Part = Left then
+                     To := From;
+                     From := X (0);
+                  elsif Part = Right then
+                     From := To;
+                     To := X (3);
+                  end if;
+                  Add (Part, From, Row, To - From,
+                       Float'Min (1.0, Height - Float (I)));
+               end loop;
+            end Add_Rows;
+         begin
+            if not Meet (E, Left) and then not Meet (E, Right) then
+               Add (E, X (0), Y0, X (3) - X (0), Height);
+            else
+               Add_Rows (Left);
+               Add_Rows (E);
+               Add_Rows (Right);
+            end if;
+         end Add_Band;
+      begin
+         if (for some E in Edge =>
+               E in Top | Bottom
+                 and then (Meet (E, Left) or else Meet (E, Right)))
+           and then not Is_Thin (Float'Max (Y (1) - Y (0), Y (3) - Y (2)))
+         then
+            Draw_Ring;
+            return;
+         end if;
+         Add_Band (Top, Y (0), Y (1));
+         Add_Band (Bottom, Y (2), Y (3));
+         Add (Left, X (0), Y (1), X (1) - X (0), Y (2) - Y (1));
+         Add (Right, X (2), Y (1), X (3) - X (2), Y (2) - Y (1));
+      end Add_On_Pixels;
+   begin
+      if Is_Opaque then
+         Add_Opaque;
+      else
+         Add_On_Pixels;
+      end if;
+      Flush;
+   end Render_Square_Edges;
+
    procedure Render_Panel (
       Renderer : SDL_Renderer_Ptr;
       Geom     : Rectangle;
@@ -6358,8 +6590,6 @@ package body Adi.Widget is
                CSS_Color_To_SDL (Style.Border_Color.Edges (E), R, G, B, A);
          end case;
          A := Apply_Opacity (A, Op);
-         SDL_Assert (SDL_SetRenderDrawColor (Renderer, R, G, B, A),
-                     "SDL_SetRenderDrawColor");
       end Set_Edge_Color;
 
       --  Edge E's border colour as declared, before opacity
@@ -6389,75 +6619,21 @@ package body Adi.Widget is
       end Edge_FColor;
 
       procedure Draw_Edge_Borders is
-         Edge_Rect : aliased SDL_FRect;
-         Top_X     : Float;
-         Top_W     : Float;
-         Bottom_X  : Float;
-         Bottom_W  : Float;
-         Left_Y    : Float;
-         Left_H    : Float;
-         Right_Y   : Float;
-         Right_H   : Float;
+         BW     : constant Edge_Floats :=
+           [Top    => BW_Top,    Right => BW_Right,
+            Bottom => BW_Bottom, Left  => BW_Left];
+         Colors : Edge_Colors;
       begin
-         if Is_Visible_Edge (Top, BW_Top) then
-            Top_X := Rect.x;
-            Top_W := Rect.w;
-            if Top_W > 0.0 then
-               Set_Edge_Color (Top);
-               Edge_Rect :=
-                 (x => Top_X,
-                  y => Rect.y,
-                  w => Top_W,
-                  h => BW_Top);
-               SDL_Assert (SDL_RenderFillRect (Renderer, Edge_Rect'Access),
-                           "SDL_RenderFillRect");
+         for E in Edge loop
+            if E = Edge'First or else Style.Border_Color.Kind = Per_Edge then
+               Set_Edge_Color (E);
             end if;
-         end if;
-
-         if Is_Visible_Edge (Bottom, BW_Bottom) then
-            Bottom_X := Rect.x;
-            Bottom_W := Rect.w;
-            if Bottom_W > 0.0 then
-               Set_Edge_Color (Bottom);
-               Edge_Rect :=
-                 (x => Bottom_X,
-                  y => Rect.y + Float'Max (0.0, Rect.h - BW_Bottom),
-                  w => Bottom_W,
-                  h => BW_Bottom);
-               SDL_Assert (SDL_RenderFillRect (Renderer, Edge_Rect'Access),
-                           "SDL_RenderFillRect");
-            end if;
-         end if;
-
-         if Is_Visible_Edge (Left, BW_Left) then
-            Left_Y := Rect.y;
-            Left_H := Rect.h;
-            if Left_H > 0.0 then
-               Set_Edge_Color (Left);
-               Edge_Rect :=
-                 (x => Rect.x,
-                  y => Left_Y,
-                  w => BW_Left,
-                  h => Left_H);
-               SDL_Assert (SDL_RenderFillRect (Renderer, Edge_Rect'Access),
-                           "SDL_RenderFillRect");
-            end if;
-         end if;
-
-         if Is_Visible_Edge (Right, BW_Right) then
-            Right_Y := Rect.y;
-            Right_H := Rect.h;
-            if Right_H > 0.0 then
-               Set_Edge_Color (Right);
-               Edge_Rect :=
-                 (x => Rect.x + Float'Max (0.0, Rect.w - BW_Right),
-                  y => Right_Y,
-                  w => BW_Right,
-                  h => Right_H);
-               SDL_Assert (SDL_RenderFillRect (Renderer, Edge_Rect'Access),
-                           "SDL_RenderFillRect");
-            end if;
-         end if;
+            Colors (E) := (R, G, B, A);
+         end loop;
+         Render_Square_Edges
+           (Renderer, Rect,
+            [for E in Edge => (if Is_Visible_Edge (E, BW (E)) then BW (E) else 0.0)],
+            Colors);
       end Draw_Edge_Borders;
    begin
       if Style.Display = Display_None
@@ -6511,9 +6687,12 @@ package body Adi.Widget is
         and then Outline_Px (Style.Outline_Width) > 0.0
       then
          declare
-            OW : constant Float := Outline_Px (Style.Outline_Width);
+            --  A square one is a pixel wide at least, outside the box
+            Px : constant Float := Outline_Px (Style.Outline_Width);
+            OW : constant Float :=
+              (if Has_Radius then Px else Float'Max (1.0, Px));
             OO : constant Float := Outline_Px (Style.Outline_Offset);
-            Expand : constant Float := Float (Outline_Expansion (Style));
+            Expand : constant Float := OO + OW;
             Outline_Outer : aliased constant SDL_FRect :=
               (x => Rect.x - Expand,
                y => Rect.y - Expand,
@@ -6568,31 +6747,9 @@ package body Adi.Widget is
                      Inward => True);
                end;
             else
-               declare
-                  Edge_Rect : aliased SDL_FRect;
-               begin
-                  SDL_Assert (SDL_SetRenderDrawColor
-                    (Renderer, OR_Val, OG_Val, OB_Val, OA_Val),
-                    "SDL_SetRenderDrawColor");
-                  Edge_Rect := (x => Outline_Outer.x, y => Outline_Outer.y,
-                                w => Outline_Outer.w, h => OW);
-                  SDL_Assert (SDL_RenderFillRect (Renderer, Edge_Rect'Access),
-                              "SDL_RenderFillRect");
-                  Edge_Rect := (x => Outline_Outer.x,
-                                y => Outline_Outer.y + Outline_Outer.h - OW,
-                                w => Outline_Outer.w, h => OW);
-                  SDL_Assert (SDL_RenderFillRect (Renderer, Edge_Rect'Access),
-                              "SDL_RenderFillRect");
-                  Edge_Rect := (x => Outline_Outer.x, y => Outline_Outer.y,
-                                w => OW, h => Outline_Outer.h);
-                  SDL_Assert (SDL_RenderFillRect (Renderer, Edge_Rect'Access),
-                              "SDL_RenderFillRect");
-                  Edge_Rect := (x => Outline_Outer.x + Outline_Outer.w - OW,
-                                y => Outline_Outer.y,
-                                w => OW, h => Outline_Outer.h);
-                  SDL_Assert (SDL_RenderFillRect (Renderer, Edge_Rect'Access),
-                              "SDL_RenderFillRect");
-               end;
+               Render_Square_Edges
+                 (Renderer, Outline_Outer, [others => OW],
+                  [others => (OR_Val, OG_Val, OB_Val, OA_Val)]);
             end if;
          end;
       end if;
@@ -6916,10 +7073,7 @@ package body Adi.Widget is
          then
             CSS_Color_To_SDL (Style.Background_Color, R, G, B, A);
             A := Apply_Opacity (A, Op);
-            SDL_Assert (SDL_SetRenderDrawColor (Renderer, R, G, B, A),
-                        "SDL_SetRenderDrawColor");
-            SDL_Assert (SDL_RenderFillRect (Renderer, Rect'Access),
-                        "SDL_RenderFillRect");
+            Fill_Rects (Renderer, [Rect], (R, G, B, A));
          end if;
 
          if Has_Gradient then
@@ -7215,14 +7369,7 @@ package body Adi.Widget is
                w => Float (Deco_W),
                h => Float (Deco_H));
 
-            SDL_Assert
-              (SDL_SetRenderDrawBlendMode (Renderer, SDL_BLENDMODE_BLEND),
-               "SDL_SetRenderDrawBlendMode");
-            SDL_Assert
-              (SDL_SetRenderDrawColor (Renderer, R, G, B, A),
-               "SDL_SetRenderDrawColor");
-            SDL_Assert (SDL_RenderFillRect (Renderer, Deco_Rect'Access),
-                        "SDL_RenderFillRect");
+            Fill_Rects (Renderer, [Deco_Rect], (R, G, B, A));
          end if;
       end if;
 
@@ -8818,7 +8965,7 @@ package body Adi.Widget is
          return 0.0;
       end if;
       return Pixel_Type (Outline_Px (Style.Outline_Offset)
-                         + Outline_Px (Style.Outline_Width));
+                         + Float'Max (1.0, Outline_Px (Style.Outline_Width)));
    end Outline_Expansion;
 
    function Resolve_Shadow_Geometry

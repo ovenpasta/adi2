@@ -837,7 +837,8 @@ package Adi.Widget is
      (Style : Adi.CSS_Styles.Resolved_Style;
       Geom  : Rectangle) return Shadow_Geometry;
 
-   --  How far an outline reaches outside the border box. Raw amounts,
+   --  How far an outline reaches outside the border box, taken as a
+   --  pixel wide at least, as a square one is drawn. Raw amounts,
    --  clamped as lengths are (Clamp_Length), because that is what the
    --  renderer draws: putting them through
    --  Length_To_Px here would make culling disagree with painting

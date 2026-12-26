@@ -464,7 +464,8 @@ opened later and landing on the recycled address reads a stale line skip.
 3. **Layout**: Calculate geometry for widget and children
 4. **Render**: Draw items via `Render_Context`
    - Rounded borders: annulus ring + background fill
-   - Non-rounded: per-edge fills (asymmetric widths/colors supported)
+   - Non-rounded: per-edge fills (asymmetric widths/colors supported), each a pixel wide at least, the left and right over the top and bottom ones at the corners (`Render_Square_Edges`, outlines too). With a translucent edge they are cut on whole pixels instead, edges of different colours meeting on the corner's diagonal, so no pixel is painted twice or left bare
+   - What draws sets its own blend mode, from the colour where it fills rectangles (`Fill_Rects`): nothing depends on what the drawing before left set
    - Overflow clipping follows CSS (`visible` = no clip, `hidden/scroll/auto` = clip)
    - For clipped containers, descendants are skipped when the effective clip region is non-positive
    - Items draw in the order built (`Z_Order` is not read). An item with `Has_Clip` draws only inside its own `Clip` (same space as `Geometry`), narrowed by the widget's clip

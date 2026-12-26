@@ -1060,9 +1060,8 @@ package body Adi.Widget.Html_View.Layout_Items is
          else It.Decl_H = Pixel_Type'Last
            and then It.Style.Margin (Top).Kind /= Auto
            and then It.Style.Margin (Bottom).Kind /= Auto
-           and then (It.Style.Align_Self in Normal | Stretch
-                     or else (It.Style.Align_Self = Auto
-                              and then Style.Align_Items in Normal | Stretch)));
+           and then Used_Align_Self (It.Style.Align_Self, Style.Align_Items, Swapped => False)
+                      in Normal | Stretch);
    begin
       Start_Pick (Pick, Rows);
       for I in Items'Range loop

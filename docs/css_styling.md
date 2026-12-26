@@ -697,8 +697,8 @@ Additional part behavior:
 | `flex-direction` | `row`, `row-reverse`, `column`, `column-reverse` | `flex-direction: column;` |
 | `flex-wrap` | `nowrap`, `wrap`, `wrap-reverse` | `flex-wrap: wrap;` |
 | `flex-flow` | `flex-direction` and `flex-wrap`, either or both in either order; the one left out is reset | `flex-flow: column wrap;` |
-| `justify-content` | `normal`, `stretch`, `flex-start`, `flex-end`, `center`, `space-between`, `space-around`, `space-evenly` | `justify-content: center;` |
-| `align-items` | `normal`, `flex-start`, `flex-end`, `center`, `baseline`, `stretch` | `align-items: stretch;` |
+| `justify-content` | `normal`, `stretch`, `flex-start`, `flex-end`, `left`, `right`, `center`, `space-between`, `space-around`, `space-evenly` | `justify-content: center;` |
+| `align-items` | `normal`, `flex-start`, `flex-end`, `self-start`, `self-end`, `center`, `baseline`, `stretch` | `align-items: stretch;` |
 | `align-content` | `normal`, `flex-start`, `flex-end`, `center`, `space-between`, `space-around`, `space-evenly`, `stretch` | `align-content: center;` |
 | `gap` | one or two lengths (`row column`) | `gap: 12px;` / `gap: 4px 14px;` |
 | `row-gap` / `column-gap` | length | `row-gap: 4px;` |
@@ -722,7 +722,7 @@ Building rules in Ada follows the same shape: `Gap (L)` and `Gap (Row, Column)` 
 | `flex-shrink` | number | `flex-shrink: 0;` |
 | `flex-basis` | `auto`, `content`, length | `flex-basis: 200px;` |
 | `flex` | `none`, `auto`, or grow [shrink] and a basis in either order | `flex: 1;` / `flex: 0 0 200px;` |
-| `align-self` | `auto`, `normal`, `flex-start`, `flex-end`, `center`, `baseline`, `stretch` | `align-self: center;` |
+| `align-self` | `auto`, `normal`, `flex-start`, `flex-end`, `self-start`, `self-end`, `center`, `baseline`, `stretch` | `align-self: center;` |
 | `order` | integer | `order: -1;` |
 
 A flex child's `auto` margins take the free space left once `flex-grow` has had its share, before `justify-content` and `align-self` ([§8.1](https://www.w3.org/TR/css-flexbox-1/#auto-margins)): along the line all of its auto margins share it alike, across it each child takes what the line leaves it. So `margin: auto` centres a child both ways and `margin-left: auto` pushes it, and what follows, to the end of a row. A child with an auto margin across is not stretched. Where nothing is left they are zero.
@@ -755,20 +755,16 @@ Two values are read and have no effect:
 | `place-self` | `align-self` [`justify-self`] | `place-self: start end;` |
 | `place-content` | `align-content` [`justify-content`] | `place-content: center space-between;` |
 
-`justify-items` and `justify-self` (CSS Box Alignment 3 §6.2, §6.3) are
-read and kept in the style, and no layout reads them yet: grid alignment
-is not implemented, flex layout ignores them as CSS does, and block
-layout does not justify boxes. `self-start` and `flex-start` are read as
-`start`, `self-end` and `flex-end` as `end`, and `safe` and `unsafe` are
-not kept. The `align-*` and `justify-content` values take `safe` or
-`unsafe` before a position and do not keep it, and `align-items` and
-`align-self` take `first baseline` as `baseline`, `self-start` as `start`
-and `self-end` as `end`. A `place-content` of
+`justify-items` and `justify-self` (CSS Box Alignment 3 §6.2, §6.3) apply
+in an HTML view's grids; flex layout ignores them as CSS does, and block
+layout does not justify boxes. `flex-start` is read as `start` and
+`flex-end` as `end`. `self-start` and `self-end` are the sides the item's
+own `direction` starts and ends at, wherever a value takes them. `safe`
+and `unsafe` are read before a position and not kept: a position
+overflows either side. `first baseline` is `baseline`. A `place-content` of
 one value is dropped where `align-content` and `justify-content` do not
-both take it. No grid layout places anything by `justify-content`, `align-content`
-or `align-items` yet; a widget grid reads `align-self`, and an HTML one
-stretches its `auto` tracks where the container's content alignment is
-`normal` or `stretch`.
+both take it. An HTML view's grid aligns its tracks and items
+(`docs/html_view_spec.md`); a widget grid reads `align-self` alone.
 
 A line (CSS Grid 8.3) is `auto`; an integer other than zero, negative
 counting from the end of the explicit grid; a name, or a name with an

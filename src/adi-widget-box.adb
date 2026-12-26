@@ -224,9 +224,8 @@ package body Adi.Widget.Box is
       else
          --  Column: stretch is the default, so a child without a width
          --  of its own, nor an auto margin across, spans the line.
-         if (Child_Style.Align_Self in Normal | Adi.CSS_Styles.Stretch
-             or else (Child_Style.Align_Self = Auto
-                      and then Style.Align_Items in Normal | Adi.CSS_Styles.Stretch))
+         if Used_Align_Self (Child_Style.Align_Self, Style.Align_Items, Swapped => False)
+              in Normal | Adi.CSS_Styles.Stretch
            and then Child_Style.Margin (Left).Kind /= Auto
            and then Child_Style.Margin (Right).Kind /= Auto
          then
@@ -1462,7 +1461,7 @@ overriding procedure Layout (W : in out Box_Widget) is
                                  when Adi.CSS_Styles.Center =>
                                     Cell.X := Cell.X +
                                       (Cell.Width - CW) / 2.0;
-                                 when Adi.CSS_Styles.Flex_End =>
+                                 when Adi.CSS_Styles.Flex_End | Self_End =>
                                     Cell.X := Cell.X +
                                       Cell.Width - CW;
                                  when others =>
@@ -1475,7 +1474,7 @@ overriding procedure Layout (W : in out Box_Widget) is
                                  when Adi.CSS_Styles.Center =>
                                     Cell.Y := Cell.Y +
                                       (Cell.Height - CH) / 2.0;
-                                 when Adi.CSS_Styles.Flex_End =>
+                                 when Adi.CSS_Styles.Flex_End | Self_End =>
                                     Cell.Y := Cell.Y +
                                       Cell.Height - CH;
                                  when others =>

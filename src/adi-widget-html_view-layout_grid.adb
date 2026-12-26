@@ -89,19 +89,53 @@ package body Adi.Widget.Html_View.Layout_Grid is
       Sizes   : Heap_Pixels.Array_Access)
      with No_Inline;
 
-   --  Each item's cell, from the tracks; Y and Height once there are
-   --  rows.
-   procedure Find_Cells (G : in out Grid_State)
+   --  Each item's cell, from the tracks as justify-content and
+   --  align-content place them; Y and Height once there are rows.
+   procedure Find_Cells (C : Layout_Context; G : in out Grid_State; Style : Resolved_Style)
      with No_Inline;
 
-   --  Item I's border-box width in its cell.
+   --  How It sits in its cell in a grid of Style, across and down.
+   function Justified (It : Item_Measure; Style : Resolved_Style) return Align_Self_Value is
+     (Used_Justify_Self
+        (It.Style.Justify_Self, Style.Justify_Items, It.Style.Direction, Style.Direction));
+   function Aligned (It : Item_Measure; Style : Resolved_Style) return Align_Self_Value is
+     (Used_Align_Self (It.Style.Align_Self, Style.Align_Items, Swapped => False));
+
+   --  Whether It, aligned by Align, fills its cell on the axis of Size,
+   --  its own there, and margins Before and After (CSS Grid 6.2).
+   function Fills
+     (It : Item_Measure; Align : Align_Self_Value; Size : Size_Value; Before, After : Edge)
+      return Boolean is
+     (Size.Kind = Auto
+      and then Align in Normal | Stretch
+      and then not (It.Replaced and then Align = Normal)
+      and then It.Style.Margin (Before).Kind /= Auto
+      and then It.Style.Margin (After).Kind /= Auto);
+
+   --  How far from its start side an item sits that leaves Free of its
+   --  cell: auto margins take what there is before Align does (CSS Grid
+   --  10.2).
+   function Offset
+     (It : Item_Measure; Align : Align_Self_Value; Before, After : Edge; Free : Pixel_Type)
+      return Pixel_Type;
+
+   --  Item I's border-box width in its cell in a grid of Style.
    procedure Size_Grid_Box
-     (C : Layout_Context; G : in out Grid_State; It : Item_Measure; I : Positive)
+     (C : Layout_Context; G : in out Grid_State; It : Item_Measure; I : Positive;
+      Style : Resolved_Style)
      with No_Inline;
 
-   --  Each item's box in its cell.
+   --  A replaced item's border box in its cell in a grid of Style; its
+   --  height before its cell has one where Cell_H is negative.
+   procedure Size_Replaced_Item
+     (C : Layout_Context; G : in out Grid_State; It : Item_Measure; I : Positive;
+      Style : Resolved_Style; Cell_H : Pixel_Type)
+     with No_Inline;
+
+   --  Each item's box in its cell in a grid of Style.
    procedure Place_Grid_Boxes
-     (C : Layout_Context; G : in out Grid_State; Items : Item_Measure_Array)
+     (C : Layout_Context; G : in out Grid_State; Items : Item_Measure_Array;
+      Style : Resolved_Style)
      with No_Inline;
 
    procedure Count_Repeats
@@ -383,10 +417,12 @@ package body Adi.Widget.Html_View.Layout_Grid is
       for T in Tracks'Range loop
          Tracks (T) := To_Sizing (Track_At (Axis, T));
       end loop;
-      --  An auto-fit's tracks no item covers collapse, each with a gap.
+      --  An auto-fit's tracks no item covers collapse, each with a gap:
+      --  less than nothing, by which Find_Cells knows them.
       if Axis.Template.Repeat.Kind = Auto_Fit then
          declare
             Held  : Heap_Flags.Holder (1, Sizes'Last);
+            Collapsed : constant Pixel_Type := -Pixel_Type'Max (Gap, 1.0E-30);
             First : constant Positive := Axis.Lead + Axis.Template.Repeat.First;
             Last  : constant Positive :=
               Axis.Lead + Track_Count (Axis.Template, Axis.Repeats)
@@ -399,7 +435,7 @@ package body Adi.Widget.Html_View.Layout_Grid is
             end loop;
             for T in First .. Positive'Min (Last, Tracks'Last) loop
                if not Held.Data (T) then
-                  Tracks (T) := ((By_Length, -Gap), (By_Length, -Gap), others => <>);
+                  Tracks (T) := ((By_Length, Collapsed), (By_Length, Collapsed), others => <>);
                end if;
             end loop;
          end;
@@ -558,37 +594,49 @@ package body Adi.Widget.Html_View.Layout_Grid is
       end if;
    end Size_Rows;
 
-   procedure Find_Cells (G : in out Grid_State) is
+   procedure Find_Cells (C : Layout_Context; G : in out Grid_State; Style : Resolved_Style) is
       Cells : Rectangle_Array renames G.Cells_H.Data.all;
 
-      --  Where each track starts past the first, and past the last.
+      --  Where each track starts, in Space shared out as How has it. A
+      --  collapsed one takes no share (CSS Grid 7.2.3.2).
       procedure Start_Tracks
-        (Sizes : Layout_Util.Pixel_Array; Gap : Pixel_Type; Starts : out Layout_Util.Pixel_Array)
+        (Sizes      : Layout_Util.Pixel_Array;
+         Gap, Space : Pixel_Type;
+         How        : Justify_Content_Value;
+         Starts     : out Layout_Util.Pixel_Array)
       is
-         At_Px : Pixel_Type := 0.0;
+         Count          : Natural := 0;
+         At_Px, Between : Pixel_Type;
       begin
+         for Size of Sizes loop
+            Count := Count + Boolean'Pos (Size >= 0.0);
+         end loop;
+         Distribute (How, Space - Tracks_Extent (Sizes, Gap), Count, At_Px, Between);
          for T in Sizes'Range loop
             Starts (T) := At_Px;
-            At_Px := At_Px + Sizes (T) + Gap;
+            At_Px := At_Px + Sizes (T) + Gap + (if Sizes (T) < 0.0 then 0.0 else Between);
          end loop;
-         Starts (Starts'Last) := At_Px;
       end Start_Tracks;
 
-      Lefts_H : Heap_Pixels.Holder (1, G.Cols'Last + 1);
-      Tops_H  : Heap_Pixels.Holder (1, G.Rows'Last + 1);
+      Lefts_H : Heap_Pixels.Holder (1, G.Cols'Last);
+      Tops_H  : Heap_Pixels.Holder (1, G.Rows'Last);
       Lefts   : Layout_Util.Pixel_Array renames Lefts_H.Data.all;
       Tops    : Layout_Util.Pixel_Array renames Tops_H.Data.all;
    begin
-      Start_Tracks (G.Cols.all, G.Col_Gap, Lefts);
-      Start_Tracks (G.Rows.all, G.Row_Gap, Tops);
+      Start_Tracks
+        (G.Cols.all, G.Col_Gap, G.Avail,
+         Sided (Style.Justify_Content, Left_First => G.Ctx.Inline_Direction = Dir_LTR), Lefts);
+      Start_Tracks
+        (G.Rows.all, G.Row_Gap,
+         Pixel_Type'Max (C.Block_Min_H, Pixel_Type'Min (C.Block_Max_H, G.Height)),
+         To_Justify (Style.Align_Content), Tops);
       for I in Cells'Range loop
          declare
-            Col : constant Positive := G.Col_H.Data (I);
-            Row : constant Positive := G.Row_H.Data (I);
-            X   : constant Pixel_Type := Lefts (Col);
-            Y   : constant Pixel_Type := Tops (Row);
-            W   : constant Pixel_Type :=
-              Lefts (Col + G.Col_Span_H.Data (I)) - G.Col_Gap - X;
+            Last_Col : constant Positive := G.Col_H.Data (I) + G.Col_Span_H.Data (I) - 1;
+            Last_Row : constant Positive := G.Row_H.Data (I) + G.Row_Span_H.Data (I) - 1;
+            X : constant Pixel_Type := Lefts (G.Col_H.Data (I));
+            Y : constant Pixel_Type := Tops (G.Row_H.Data (I));
+            W : constant Pixel_Type := Lefts (Last_Col) + G.Cols (Last_Col) - X;
          begin
             Cells (I) :=
               --  In rtl column 1 is at the right.
@@ -596,17 +644,35 @@ package body Adi.Widget.Html_View.Layout_Grid is
                                    then G.Avail - X - W else X),
                Y      => G.Top + Y,
                Width  => Pixel_Type'Max (0.0, W),
-               Height =>
-                 Pixel_Type'Max (0.0, Tops (Row + G.Row_Span_H.Data (I)) - G.Row_Gap - Y));
+               Height => Pixel_Type'Max (0.0, Tops (Last_Row) + G.Rows (Last_Row) - Y));
          end;
       end loop;
    end Find_Cells;
 
+   function Offset
+     (It : Item_Measure; Align : Align_Self_Value; Before, After : Edge; Free : Pixel_Type)
+      return Pixel_Type
+   is
+      Auto_Before : constant Boolean := It.Style.Margin (Before).Kind = Auto;
+      Auto_After  : constant Boolean := It.Style.Margin (After).Kind = Auto;
+   begin
+      if Free > 0.0 and then (Auto_Before or else Auto_After) then
+         return (if not Auto_Before then 0.0 elsif Auto_After then Free / 2.0 else Free);
+      end if;
+      return
+        (case Align is
+            when Center   => Free / 2.0,
+            when Flex_End => Free,
+            when others   => 0.0);
+   end Offset;
+
    procedure Size_Grid_Box
-     (C : Layout_Context; G : in out Grid_State; It : Item_Measure; I : Positive)
+     (C : Layout_Context; G : in out Grid_State; It : Item_Measure; I : Positive;
+      Style : Resolved_Style)
    is
       S      : Resolved_Style renames It.Style;
       Cell   : constant Pixel_Type := G.Cells_H.Data (I).Width;
+      Room   : constant Pixel_Type := Pixel_Type'Max (0.0, Cell - Across (It.Margin));
       Edge_W : constant Pixel_Type := Across (It.Insets);
       Decl_W : constant Pixel_Type := Box_Px (C, S.Width, Cell, S, Edge_W);
    begin
@@ -614,48 +680,80 @@ package body Adi.Widget.Html_View.Layout_Grid is
         (Least_Width (C, It, Cell),
          Pixel_Type'Min
            (Box_Px (C, S.Max_Width, Cell, S, Edge_W),
-            (if Decl_W /= Pixel_Type'Last
-             then Decl_W
-             else Pixel_Type'Max (0.0, Cell - Across (It.Margin)))));
+            (if Decl_W /= Pixel_Type'Last then Decl_W
+             --  A percentage of nothing.
+             elsif S.Width.Kind = Fixed then Edge_W
+             elsif Fills (It, Justified (It, Style), S.Width, Left, Right) then Room
+             elsif S.Width.Kind = Min_Content then It.Min_C
+             elsif S.Width.Kind = Max_Content then It.Max_C
+             else Pixel_Type'Min (It.Max_C, Pixel_Type'Max (It.Min_C, Room)))));
    end Size_Grid_Box;
 
+   procedure Size_Replaced_Item
+     (C : Layout_Context; G : in out Grid_State; It : Item_Measure; I : Positive;
+      Style : Resolved_Style; Cell_H : Pixel_Type)
+   is
+      S    : Resolved_Style renames It.Style;
+      Cell : constant Pixel_Type := G.Cells_H.Data (I).Width;
+      Room : constant Pixel_Type := Cell - Across (It.Margin);
+   begin
+      Size_Replaced_Box
+        (C, S, It.Nat, Cell, Cell_H, It.Insets, Room, G.Box_W_H.Data (I), G.Box_H_H.Data (I),
+         Stretch_W =>
+           (if Fills (It, Justified (It, Style), S.Width, Left, Right)
+            then Pixel_Type'Max (0.0, Room) else -1.0),
+         Stretch_H =>
+           (if Cell_H >= 0.0 and then Fills (It, Aligned (It, Style), S.Height, Top, Bottom)
+            then Pixel_Type'Max (0.0, Cell_H - Down (It.Margin)) else -1.0));
+   end Size_Replaced_Item;
+
    procedure Place_Grid_Boxes
-     (C : Layout_Context; G : in out Grid_State; Items : Item_Measure_Array)
+     (C : Layout_Context; G : in out Grid_State; Items : Item_Measure_Array;
+      Style : Resolved_Style)
    is
       Box_W : Layout_Util.Pixel_Array renames G.Box_W_H.Data.all;
-      Cells : Rectangle_Array renames G.Cells_H.Data.all;
+      Box_H : Layout_Util.Pixel_Array renames G.Box_H_H.Data.all;
+      RTL   : constant Boolean := G.Ctx.Inline_Direction = Dir_RTL;
    begin
       for I in Items'Range loop
          declare
             It     : Item_Measure renames Items (I);
             S      : Resolved_Style renames It.Style;
             M      : Edge_Pixels renames It.Margin;
-            Cell   : constant Pixel_Type := Cells (I).Height;
+            Cell   : Rectangle renames G.Cells_H.Data (I);
             Edge_H : constant Pixel_Type := Down (It.Insets);
-            Decl_H : constant Pixel_Type := Box_Px (C, S.Height, Cell, S, Edge_H);
+            Decl_H : constant Pixel_Type := Box_Px (C, S.Height, Cell.Height, S, Edge_H);
+            From_Start, From_Top : Pixel_Type;
          begin
-            --  A percentage height is of the cell, known only now.
-            if It.Replaced and then Is_Pct (S.Height) then
-               Size_Replaced_Box
-                 (C, S, It.Nat, Cells (I).Width, Cell, It.Insets,
-                  Cells (I).Width - Across (M), Box_W (I), G.Box_H_H.Data (I));
+            --  Percentages down are of the cell, known only now.
+            if It.Replaced then
+               Size_Replaced_Item (C, G, It, I, Style, Cell.Height);
+            else
+               Box_H (I) := Pixel_Type'Max
+                 (Minimum_Px (C, S.Min_Height, Cell.Height, S, Edge_H),
+                  Pixel_Type'Min
+                    (Box_Px (C, S.Max_Height, Cell.Height, S, Edge_H),
+                     (if Decl_H /= Pixel_Type'Last then Decl_H
+                      elsif S.Height.Kind = Fixed then Edge_H
+                      elsif Fills (It, Aligned (It, Style), S.Height, Top, Bottom)
+                      then Pixel_Type'Max (0.0, Cell.Height - Down (M))
+                      else Box_H (I))));
             end if;
+            From_Start :=
+              Offset (It, Justified (It, Style),
+                      Before => (if RTL then Right else Left),
+                      After  => (if RTL then Left else Right),
+                      Free   => Cell.Width - Across (M) - Box_W (I));
+            From_Top :=
+              Offset (It, Aligned (It, Style), Top, Bottom,
+                      Free => Cell.Height - Down (M) - Box_H (I));
             G.Boxes_H.Data (I) :=
-              --  At its cell's start: the right in rtl.
               (X      =>
-                 (if G.Ctx.Inline_Direction = Dir_RTL
-                  then Cells (I).X + Cells (I).Width - M.Right - Box_W (I)
-                  else Cells (I).X + M.Left),
-               Y      => Cells (I).Y + M.Top,
+                 (if RTL then Cell.X + Cell.Width - M.Right - From_Start - Box_W (I)
+                  else Cell.X + M.Left + From_Start),
+               Y      => Cell.Y + M.Top + From_Top,
                Width  => Box_W (I),
-               Height =>
-                 (if It.Replaced then G.Box_H_H.Data (I)
-                  else Pixel_Type'Max
-                         (Minimum_Px (C, S.Min_Height, Cell, S, Edge_H),
-                          Pixel_Type'Min
-                            (Box_Px (C, S.Max_Height, Cell, S, Edge_H),
-                             (if Decl_H /= Pixel_Type'Last then Decl_H
-                              else Pixel_Type'Max (0.0, Cell - Down (M)))))));
+               Height => Box_H (I));
          end;
       end loop;
    end Place_Grid_Boxes;
@@ -686,19 +784,14 @@ package body Adi.Widget.Html_View.Layout_Grid is
       function Height_Of (Items : Item_Measure_Array; I : Positive) return Pixel_Type is
          It   : Item_Measure renames Items (I);
          S    : Resolved_Style renames It.Style;
-         Cell : constant Pixel_Type := G.Cells_H.Data (I).Width;
          Edge_H : constant Pixel_Type := Down (It.Insets);
          H    : Pixel_Type;
       begin
-         --  A replaced item is its own size, at its cell's start: normal
-         --  alignment does not stretch it (CSS Grid 6.2, 11.3).
          if It.Replaced then
-            Size_Replaced_Box
-              (C, S, It.Nat, Cell, -1.0, It.Insets, Cell - Across (It.Margin),
-               G.Box_W_H.Data (I), H);
-            return H;
+            Size_Replaced_Item (C, G.all, It, I, Style, Cell_H => -1.0);
+            return G.Box_H_H.Data (I);
          end if;
-         Size_Grid_Box (C, G.all, It, I);
+         Size_Grid_Box (C, G.all, It, I, Style);
          if It.Decl_H /= Pixel_Type'Last then
             H := It.Decl_H;
          else
@@ -744,13 +837,13 @@ package body Adi.Widget.Html_View.Layout_Grid is
             return;
          end if;
 
-         Find_Cells (G.all);
+         Find_Cells (C, G.all, Style);
          for I in Items'Range loop
             G.Box_H_H.Data (I) := Height_Of (Items, I);
          end loop;
          Size_Rows (C, G.all, Items, Style);
-         Find_Cells (G.all);
-         Place_Grid_Boxes (C, G.all, Items);
+         Find_Cells (C, G.all, Style);
+         Place_Grid_Boxes (C, G.all, Items, Style);
          Place_Items
            (C, Parent, Style, Link, Sources, Items, G.Boxes_H.Data.all, Pct_Base,
             Rows => G.Cells_H.Data);

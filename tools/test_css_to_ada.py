@@ -4544,6 +4544,10 @@ class TestBoxAlignment(unittest.TestCase):
         self.assertIn("Justify_Self (Justify_Last_Baseline)",
                       self._gen({"justify-self": "last baseline"}))
         self.assertIn("Justify_Self (Justify_End)", self._gen({"justify-self": "flex-end"}))
+        ada = self._gen({"place-items": "self-start", "place-self": "safe self-end"})
+        for call in ("Align_Items (Self_Start)", "Justify_Items (Justify_Self_Start)",
+                     "Align_Self (Self_End)", "Justify_Self (Justify_Self_End)"):
+            self.assertIn(call, ada)
         self.assertFalse(validate_property_value("justify-items", "auto"))
         self.assertFalse(validate_property_value("justify-self", "legacy"))
 

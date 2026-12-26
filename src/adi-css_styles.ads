@@ -1270,18 +1270,20 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  Normal, the initial value but for Align_Self, is what the layout
    --  mode makes it (CSS Box Alignment 3): a flex container packs its
    --  items at the start and stretches its lines and items. What flex
-   --  itself lays out is a range of each (Adi.Layout_Util).
+   --  itself lays out is a range of each (Adi.Layout_Util). Self_Start
+   --  and Self_End are the sides the item's own direction starts and
+   --  ends at.
    type Justify_Content_Value is (
-      Normal, Stretch, Flex_Start, Flex_End, Center,
+      Normal, Stretch, Justify_Left, Justify_Right, Flex_Start, Flex_End, Center,
       Space_Between, Space_Around, Space_Evenly
    );
 
    type Align_Items_Value is (
-      Normal, Flex_Start, Flex_End, Center, Baseline, Stretch
+      Normal, Self_Start, Self_End, Flex_Start, Flex_End, Center, Baseline, Stretch
    );
 
    type Align_Self_Value is (
-      Normal, Auto, Flex_Start, Flex_End, Center, Baseline, Stretch
+      Normal, Auto, Self_Start, Self_End, Flex_Start, Flex_End, Center, Baseline, Stretch
    );
 
    type Align_Content_Value is (
@@ -1297,15 +1299,15 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    Default_Align_Content   : constant Align_Content_Value := Normal;
 
    --  justify-items and justify-self (CSS Box Alignment 3 6.2, 6.3),
-   --  read and kept; no layout reads them yet (docs/css_styling.md).
-   --  self-start and flex-start are Justify_Start, self-end and flex-end
-   --  Justify_End, first baseline Justify_Baseline; safe and unsafe are
-   --  read and not kept. Auto is justify-self's alone, the legacy forms
-   --  justify-items'.
+   --  which a document's grids read (docs/css_styling.md). flex-start is
+   --  Justify_Start, flex-end Justify_End, first baseline
+   --  Justify_Baseline; safe and unsafe are read and not kept. Auto is
+   --  justify-self's alone, the legacy forms justify-items'.
    type Justify_Value is (
       Justify_Auto, Justify_Normal, Justify_Stretch,
       Justify_Baseline, Justify_Last_Baseline,
-      Justify_Start, Justify_End, Justify_Center, Justify_Left, Justify_Right,
+      Justify_Start, Justify_End, Justify_Self_Start, Justify_Self_End,
+      Justify_Center, Justify_Left, Justify_Right,
       Justify_Legacy, Justify_Legacy_Left, Justify_Legacy_Right, Justify_Legacy_Center
    );
 

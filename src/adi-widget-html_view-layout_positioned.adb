@@ -828,18 +828,20 @@ package body Adi.Widget.Html_View.Layout_Positioned is
    --  align-content has no say, and stretch is flex-start.
    function Static_In_Flex
      (Container : Flex_Layout_Context; Box : Rectangle;
-      Align     : Align_Self_Value; M : Edge_Pixels; W, H : Pixel_Type) return Rectangle
+      Item      : Resolved_Style; M : Edge_Pixels; W, H : Pixel_Type) return Rectangle
    with No_Inline;
 
    function Static_In_Flex
      (Container : Flex_Layout_Context; Box : Rectangle;
-      Align     : Align_Self_Value; M : Edge_Pixels; W, H : Pixel_Type) return Rectangle
+      Item      : Resolved_Style; M : Edge_Pixels; W, H : Pixel_Type) return Rectangle
    is
       Is_Row  : constant Boolean := Is_Row_Direction (Container.Direction);
       Swapped : constant Boolean := Container.Wrap = Wrap_Reverse;
-
-      function Aligned (Self : Align_Self_Value; Items : Align_Items_Value) return Boolean is
-        (Align = Self or else (Align = Auto and then Container.Align_Items = Items));
+      Align   : constant Align_Self_Value :=
+        Used_Align_Self
+          (Item.Align_Self, Container.Align_Items,
+           Swapped =>
+             (not Is_Row and then Item.Direction /= Container.Inline_Direction) /= Swapped);
       Ctx     : Flex_Layout_Context := Container;
       Child   : Flex_Child_Info_Array (1 .. 1);
    begin
@@ -852,9 +854,9 @@ package body Adi.Widget.Html_View.Layout_Positioned is
          Flex_Basis        => (if Is_Row then W else H),
          Basis_Is_Definite => True,
          Align_Self        =>
-           (if Aligned (Center, Center) then Center
-            elsif Aligned (Baseline, Baseline) then Flex_Start
-            elsif Aligned (Flex_End, Flex_End) /= Swapped then Flex_End
+           (if Align = Center then Center
+            elsif Align = Baseline then Flex_Start
+            elsif (Align = Flex_End) /= Swapped then Flex_End
             else Flex_Start),
          Content_Cross     => (if Is_Row then H else W),
          Cross_Is_Definite => True,
@@ -1048,7 +1050,7 @@ package body Adi.Widget.Html_View.Layout_Positioned is
                        (E.Static_X, E.Static_Y,
                         Pixel_Type'Max (0.0, Outer.Width - Across (Insets)),
                         Pixel_Type'Max (0.0, Outer.Height - Down (Insets))),
-                       Style.Align_Self, M, W, (if Tall = None then 0.0 else Tall));
+                       Style, M, W, (if Tall = None then 0.0 else Tall));
                end;
             end if;
             Box_X :=

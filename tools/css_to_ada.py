@@ -260,6 +260,8 @@ JUSTIFY_CONTENT_MAP = {
     "flex-end": "Flex_End",
     "end": "Flex_End",
     "center": "Center",
+    "left": "Justify_Left",
+    "right": "Justify_Right",
     "space-between": "Space_Between",
     "space-around": "Space_Around",
     "space-evenly": "Space_Evenly",
@@ -270,10 +272,10 @@ ALIGN_ITEMS_MAP = {
     "normal": "Normal",
     "flex-start": "Flex_Start",
     "start": "Flex_Start",
-    "self-start": "Flex_Start",
+    "self-start": "Self_Start",
     "flex-end": "Flex_End",
     "end": "Flex_End",
-    "self-end": "Flex_End",
+    "self-end": "Self_End",
     "center": "Center",
     "baseline": "Baseline",
     "stretch": "Stretch",
@@ -285,10 +287,10 @@ ALIGN_SELF_MAP = {
     "auto": "Auto",
     "flex-start": "Flex_Start",
     "start": "Flex_Start",
-    "self-start": "Flex_Start",
+    "self-start": "Self_Start",
     "flex-end": "Flex_End",
     "end": "Flex_End",
-    "self-end": "Flex_End",
+    "self-end": "Self_End",
     "center": "Center",
     "baseline": "Baseline",
     "stretch": "Stretch",
@@ -312,8 +314,8 @@ ALIGN_CONTENT_MAP = {
 #  Adi.CSS_Parser's Parse_Justify reads them; safe and unsafe are read
 #  and not kept.
 JUSTIFY_POSITIONS = {
-    "start": "Justify_Start", "self-start": "Justify_Start", "flex-start": "Justify_Start",
-    "end": "Justify_End", "self-end": "Justify_End", "flex-end": "Justify_End",
+    "start": "Justify_Start", "self-start": "Justify_Self_Start", "flex-start": "Justify_Start",
+    "end": "Justify_End", "self-end": "Justify_Self_End", "flex-end": "Justify_End",
     "center": "Justify_Center", "left": "Justify_Left", "right": "Justify_Right",
 }
 JUSTIFY_KEYWORDS = {
@@ -353,7 +355,8 @@ def unqualified(value: str, baseline: bool) -> str:
         if v.startswith(overflow):
             rest = v[len(overflow):]
             return rest if rest in ("start", "end", "self-start", "self-end",
-                                    "flex-start", "flex-end", "center") else ""
+                                    "flex-start", "flex-end", "center",
+                                    "left", "right") else ""
     if baseline and v == "first baseline":
         return "baseline"
     return v

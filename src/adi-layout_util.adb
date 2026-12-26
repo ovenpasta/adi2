@@ -862,7 +862,8 @@ package body Adi.Layout_Util is
       --  Auto and content both derive the basis from the item, so only a
       --  declared one is definite.
       Info.Basis_Is_Definite := Style.Flex_Basis.Kind = Fixed;
-      Info.Align_Self := To_Flex_Self (Style.Align_Self);
+      Info.Align_Self := Style.Align_Self;
+      Info.Inline_Direction := Style.Direction;
 
       Info.Max_Main  := Get_Main_Size (Sizes.Max, Direction);
       Info.Max_Cross := Get_Cross_Size (Sizes.Max, Direction);
@@ -920,7 +921,14 @@ package body Adi.Layout_Util is
        Direction       => Style.Flex_Direction,
        Wrap            => Style.Flex_Wrap,
        Justify_Content =>
-         (if Style.Justify_Content in Flex_Justify then Style.Justify_Content else Flex_Start),
+         (if Style.Justify_Content in Flex_Justify then Style.Justify_Content
+          elsif Style.Justify_Content in Normal | Stretch then Flex_Start
+          elsif Is_Row_Direction (Style.Flex_Direction)
+          then Sided (Style.Justify_Content,
+                      Left_First => (Style.Direction = Dir_LTR)
+                                      /= Is_Reversed (Style.Flex_Direction))
+          elsif Is_Reversed (Style.Flex_Direction) then Flex_End
+          else Flex_Start),
        Align_Items     =>
          (if Style.Align_Items in Flex_Align then Style.Align_Items else Stretch),
        Align_Content   =>
@@ -932,6 +940,71 @@ package body Adi.Layout_Util is
    -------------------------------------------------
    -- Flex Layout Algorithm
    -------------------------------------------------
+
+   function Used_Align_Self
+     (Self : Align_Self_Value; Items : Align_Items_Value; Swapped : Boolean)
+      return Align_Self_Value
+   is
+      Own : constant Align_Self_Value :=
+        (if Self /= Auto then Self
+         else (case Items is
+                  when Normal     => Normal,
+                  when Self_Start => Self_Start,
+                  when Self_End   => Self_End,
+                  when Flex_Start => Flex_Start,
+                  when Flex_End   => Flex_End,
+                  when Center     => Center,
+                  when Baseline   => Baseline,
+                  when Stretch    => Stretch));
+   begin
+      return
+        (case Own is
+            when Self_Start => (if Swapped then Flex_End else Flex_Start),
+            when Self_End   => (if Swapped then Flex_Start else Flex_End),
+            when others     => Own);
+   end Used_Align_Self;
+
+   function Used_Justify_Self
+     (Self, Items : Justify_Value; Own, Outer : Direction_Value) return Align_Self_Value
+   is
+      function Side (At_Start : Boolean) return Align_Self_Value is
+        (if At_Start then Flex_Start else Flex_End);
+   begin
+      return
+        (case (if Self = Justify_Auto then Items else Self) is
+            when Justify_Auto | Justify_Normal | Justify_Legacy => Normal,
+            when Justify_Stretch                                => Stretch,
+            when Justify_Center | Justify_Legacy_Center         => Center,
+            when Justify_Start | Justify_Baseline               => Flex_Start,
+            when Justify_End | Justify_Last_Baseline            => Flex_End,
+            when Justify_Self_Start                             => Side (Own = Outer),
+            when Justify_Self_End                               => Side (Own /= Outer),
+            when Justify_Left | Justify_Legacy_Left             => Side (Outer = Dir_LTR),
+            when Justify_Right | Justify_Legacy_Right           => Side (Outer = Dir_RTL));
+   end Used_Justify_Self;
+
+   procedure Distribute
+     (How            : Justify_Content_Value;
+      Free           : Pixel_Type;
+      Count          : Natural;
+      Start, Between : out Pixel_Type)
+   is
+      Share : constant Pixel_Type := Pixel_Type'Max (0.0, Free);
+   begin
+      Between :=
+        (case How is
+            when Space_Between => Share / Pixel_Type (Integer'Max (1, Count - 1)),
+            when Space_Around  => Share / Pixel_Type (Integer'Max (1, Count)),
+            when Space_Evenly  => Share / Pixel_Type (Count + 1),
+            when others        => 0.0);
+      Start :=
+        (case How is
+            when Flex_End     => Free,
+            when Center       => Free / 2.0,
+            when Space_Around => Between / 2.0,
+            when Space_Evenly => Between,
+            when others       => 0.0);
+   end Distribute;
 
    procedure Form_Flex_Lines
      (Container_Main : Pixel_Type;
@@ -1348,8 +1421,8 @@ package body Adi.Layout_Util is
            (if Count > 1 then Main_Gap * Pixel_Type (Count - 1) else 0.0);
          Actual_Used    : Pixel_Type := 0.0;
          Free_Space     : Pixel_Type;
-         Current_Pos    : Pixel_Type := 0.0;
-         Space_Per_Item : Pixel_Type := 0.0;
+         Current_Pos    : Pixel_Type;
+         Space_Per_Item : Pixel_Type;
          Autos          : Pixel_Type := 0.0;
          Auto_Share     : Pixel_Type := 0.0;
       begin
@@ -1372,30 +1445,8 @@ package body Adi.Layout_Util is
 
          --  flex-end and center keep their edge when the line overflows:
          --  the items run off the start instead, which is what CSS asks
-         --  for. The distributing values clamp their spacing to zero
-         --  instead, so items never pile back over one another.
-         case Context.Justify_Content is
-            when Flex_Start =>
-               Current_Pos := 0.0;
-            when Flex_End =>
-               Current_Pos := Free_Space;
-            when Center =>
-               Current_Pos := Free_Space / 2.0;
-            when Space_Between =>
-               Current_Pos := 0.0;
-               if Count > 1 then
-                  Space_Per_Item :=
-                    Pixel_Type'Max (0.0, Free_Space) / Pixel_Type (Count - 1);
-               end if;
-            when Space_Around =>
-               Space_Per_Item :=
-                 Pixel_Type'Max (0.0, Free_Space) / Pixel_Type (Count);
-               Current_Pos := Space_Per_Item / 2.0;
-            when Space_Evenly =>
-               Space_Per_Item :=
-                 Pixel_Type'Max (0.0, Free_Space) / Pixel_Type (Count + 1);
-               Current_Pos := Space_Per_Item;
-         end case;
+         --  for.
+         Distribute (Context.Justify_Content, Free_Space, Count, Current_Pos, Space_Per_Item);
 
          if Is_Reversed (Context.Direction) then
             Current_Pos := Container_Main - Current_Pos;
@@ -1421,12 +1472,7 @@ package body Adi.Layout_Util is
                   Current_Pos :=
                     Child.Computed_Pos_Main + Child.Computed_Main + After;
                   if I < Last then
-                     Current_Pos := Current_Pos + Main_Gap;
-                     if Context.Justify_Content in
-                          Space_Between | Space_Around | Space_Evenly
-                     then
-                        Current_Pos := Current_Pos + Space_Per_Item;
-                     end if;
+                     Current_Pos := Current_Pos + Main_Gap + Space_Per_Item;
                   end if;
                end if;
             end;
@@ -1494,44 +1540,21 @@ package body Adi.Layout_Util is
            (if Line_Count > 1 then Cross_Gap * Pixel_Type (Line_Count - 1)
             else 0.0);
          Free_Cross     : Pixel_Type;
-         Pos            : Pixel_Type := 0.0;
-         Between        : Pixel_Type := 0.0;
+         Pos            : Pixel_Type;
+         Between        : Pixel_Type;
       begin
          for L in 1 .. Line_Count loop
             Total_Lines_Cross := Total_Lines_Cross + Lines (L).Cross_Size;
          end loop;
-         Free_Cross := Container_Cross - Total_Lines_Cross;
-
-         case Context.Align_Content is
-            when Adi.CSS_Styles.Flex_Start =>
-               Pos := 0.0;
-            when Adi.CSS_Styles.Flex_End =>
-               Pos := Pixel_Type'Max (0.0, Free_Cross);
-            when Adi.CSS_Styles.Center =>
-               Pos := Pixel_Type'Max (0.0, Free_Cross) / 2.0;
-            when Adi.CSS_Styles.Space_Between =>
-               if Line_Count > 1 then
-                  Between := Pixel_Type'Max (0.0, Free_Cross)
-                    / Pixel_Type (Line_Count - 1);
-               end if;
-            when Adi.CSS_Styles.Space_Around =>
-               Between := Pixel_Type'Max (0.0, Free_Cross)
-                 / Pixel_Type (Line_Count);
-               Pos := Between / 2.0;
-            when Adi.CSS_Styles.Space_Evenly =>
-               Between := Pixel_Type'Max (0.0, Free_Cross)
-                 / Pixel_Type (Line_Count + 1);
-               Pos := Between;
-            when Adi.CSS_Styles.Stretch =>
-               --  Only free space is shared out; lines never shrink to
-               --  fit a container smaller than their content.
-               if Free_Cross > 0.0 then
-                  for L in 1 .. Line_Count loop
-                     Lines (L).Cross_Size := Lines (L).Cross_Size
-                       + Free_Cross / Pixel_Type (Line_Count);
-                  end loop;
-               end if;
-         end case;
+         --  Only free space is shared out; lines never shrink to fit a
+         --  container smaller than their content.
+         Free_Cross := Pixel_Type'Max (0.0, Container_Cross - Total_Lines_Cross);
+         Distribute (To_Justify (Context.Align_Content), Free_Cross, Line_Count, Pos, Between);
+         if Context.Align_Content = Stretch then
+            for L in 1 .. Line_Count loop
+               Lines (L).Cross_Size := Lines (L).Cross_Size + Free_Cross / Pixel_Type (Line_Count);
+            end loop;
+         end if;
 
          for L in 1 .. Line_Count loop
             Lines (L).Cross_Pos := Pos;
@@ -1567,37 +1590,22 @@ package body Adi.Layout_Util is
                Line_Cross : constant Pixel_Type := Lines (L).Cross_Size;
                Room : constant Pixel_Type :=
                  Pixel_Type'Max (0.0, Line_Cross - Before - After);
-               Effective_Align : Flex_Align;
-               Cross_Start : Pixel_Type;
                Autos : constant Pixel_Type :=
                  Cross_Before (Child.Auto_Margin) + Cross_After (Child.Auto_Margin);
+               --  A column's children may read the other way; wrap-reverse
+               --  turns the line, not them. An auto margin across leaves
+               --  alignment nothing to do (CSS Flexbox 8.1).
+               Effective_Align : constant Align_Self_Value :=
+                 (if Autos > 0.0 then Adi.CSS_Styles.Flex_Start
+                  else Used_Align_Self
+                    (Child.Align_Self, Context.Align_Items,
+                     Swapped =>
+                       (not Is_Row_Direction (Context.Direction)
+                        and then Child.Inline_Direction /= Context.Inline_Direction) /= Rev));
+               Cross_Start : Pixel_Type;
             begin
-               if Child.Align_Self = Auto then
-                  Effective_Align := Context.Align_Items;
-               else
-                  case Child.Align_Self is
-                     when Auto =>
-                        Effective_Align := Context.Align_Items;
-                     when Adi.CSS_Styles.Flex_Start =>
-                        Effective_Align := Adi.CSS_Styles.Flex_Start;
-                     when Adi.CSS_Styles.Flex_End =>
-                        Effective_Align := Adi.CSS_Styles.Flex_End;
-                     when Adi.CSS_Styles.Center =>
-                        Effective_Align := Adi.CSS_Styles.Center;
-                     when Adi.CSS_Styles.Baseline =>
-                        Effective_Align := Adi.CSS_Styles.Baseline;
-                     when Adi.CSS_Styles.Stretch =>
-                        Effective_Align := Adi.CSS_Styles.Stretch;
-                  end case;
-               end if;
-               --  An auto margin across leaves alignment nothing to do
-               --  (CSS Flexbox 8.1).
-               if Autos > 0.0 then
-                  Effective_Align := Adi.CSS_Styles.Flex_Start;
-               end if;
-
                case Effective_Align is
-                  when Adi.CSS_Styles.Stretch =>
+                  when Normal | Stretch =>
                      --  A child that states its cross size keeps it and
                      --  overflows if the line is shallower; stretch is
                      --  for the ones that left that size to the layout.

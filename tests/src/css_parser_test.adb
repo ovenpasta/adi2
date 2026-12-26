@@ -3037,6 +3037,7 @@ procedure Css_Parser_Test is
          (new String'("grid"), new String'("2 / 3")),
          (new String'("justify-content"), new String'("normal")),
          (new String'("justify-content"), new String'("stretch")),
+         (new String'("justify-content"), new String'("safe left")),
          (new String'("align-content"), new String'("normal")),
          (new String'("align-content"), new String'("space-evenly")),
          (new String'("align-items"), new String'("normal")),
@@ -3477,7 +3478,8 @@ procedure Css_Parser_Test is
         & ".fr { display: flow-root; } .pcs { place-content: stretch; }"
         & ".nrm { align-items: normal; align-self: normal; align-content: space-evenly; }"
         & ".pw { place-items: safe center; } .pf { place-self: first baseline; }"
-        & ".pu { place-items: center unsafe end; } .as { align-items: safe  end; }";
+        & ".pu { place-items: center unsafe end; } .as { align-items: safe  end; }"
+        & ".own { place-items: self-start; place-self: safe self-end; }";
       A_Sheet : Adi.CSS_Parser.Stylesheet;
       A_OK    : Boolean;
 
@@ -3523,6 +3525,11 @@ procedure Css_Parser_Test is
            and then R ("pu").Align_Items = Center and then R ("pu").Justify_Items = Justify_End
            and then R ("as").Align_Items = Flex_End,
          "either half of a place-* value may be words, safe and first baseline among them");
+      Test_Support.Assert
+        (R ("own").Align_Items = Self_Start and then R ("own").Justify_Items = Justify_Self_Start
+           and then R ("own").Align_Self = Self_End
+           and then R ("own").Justify_Self = Justify_Self_End,
+         "self-start and self-end are not start and end");
       Test_Support.Assert
         (R ("fr").Display = Default_Display,
          "display: flow-root is the HTML view's");

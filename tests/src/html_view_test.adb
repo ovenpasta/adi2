@@ -6413,6 +6413,103 @@ procedure Html_View_Test is
       New_Line;
    end Test_Measurement_Contexts;
 
+   --  Where grid and flex put an item that holds 40 by 10 (CSS Grid
+   --  10, CSS Box Alignment 3): boxes Chromium gives, but for the auto
+   --  margins that overflow, which CSS Grid 10.2 decides.
+   procedure Test_Grid_Alignment is
+      W : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+
+      --  An item of a container 300 wide, Before it another; Image: an
+      --  svg four times as wide as high.
+      procedure Check
+        (Container, Item : String; X, Y, Width, Height : Adi.Core.Pixel_Type; Before : String := "";
+         Image : Boolean := False)
+      is
+         Box : Adi.Core.Rectangle := (-1.0, -1.0, 0.0, 0.0);
+      begin
+         Adi.Widget.Html_View.Set_HTML
+           (W, "<style>body { margin: 0; }</style><div style='width: 300px; " & Container & "'>"
+               & Before & (if Image then "<svg viewBox='0 0 40 10'" else "<div")
+               & " style='background: rgb(1, 2, 3); " & Item
+               & (if Image then "'></svg></div>"
+                  else "'><div style='width: 40px; height: 10px'></div></div></div>"));
+         Adi.Widget.Build_Items (+W);
+         for I in 1 .. Adi.Widget.Item_Count (+W) loop
+            declare
+               It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, I);
+            begin
+               if Adi.Widget."=" (It.Kind, Adi.Widget.Panel_Item)
+                 and then It.Has_Style_Override
+                 and then Adi.CSS_Styles."="
+                   (Ref (It.Style_Override).Background_Color, Adi.CSS_Styles.RGB (1, 2, 3))
+               then
+                  Box := It.Geometry;
+               end if;
+            end;
+         end loop;
+         Assert (abs (Box.X - X) < 0.5 and then abs (Box.Y - Y) < 0.5
+                 and then abs (Box.Width - Width) < 0.5 and then abs (Box.Height - Height) < 0.5,
+                 Container & " / " & Item & ":" & Box'Image);
+      end Check;
+
+      Cell   : constant String :=
+        "display: grid; grid-template-columns: 100px; grid-template-rows: 50px; ";
+      Tracks : constant String :=
+        "display: grid; grid-template-columns: 60px 60px; grid-template-rows: 20px; ";
+      First  : constant String := "<div></div>";
+   begin
+      Put_Line ("Test: grid alignment");
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 800.0, Height => 600.0));
+
+      Check (Tracks & "justify-content: end", "", 240.0, 0.0, 60.0, 20.0, First);
+      Check (Tracks & "justify-content: space-between", "", 240.0, 0.0, 60.0, 20.0, First);
+      Check (Tracks & "justify-content: space-around; direction: rtl", "",
+             45.0, 0.0, 60.0, 20.0, First);
+      Check (Tracks & "justify-content: left; direction: rtl", "",
+             0.0, 0.0, 60.0, 20.0, First);
+      Check ("display: flex; justify-content: left; flex-direction: row-reverse", "",
+             0.0, 0.0, 40.0, 10.0);
+      Check (Tracks & "justify-content: space-between", "grid-column: span 2",
+             0.0, 0.0, 300.0, 20.0);
+      Check (Tracks & "height: 100px; align-content: center", "", 0.0, 40.0, 60.0, 20.0);
+      Check ("display: grid; grid-template-columns: 200px 200px; justify-content: center", "",
+             150.0, 0.0, 200.0, 10.0, First);
+      --  Collapsed tracks take no share, with a gap or without.
+      Check ("display: grid; grid-template-columns: repeat(auto-fit, 60px); "
+             & "justify-content: space-evenly", "", 180.0, 0.0, 60.0, 10.0, First);
+      Check ("display: grid; grid-template-columns: repeat(auto-fit, 60px); column-gap: 15px; "
+             & "justify-content: space-between", "", 240.0, 0.0, 60.0, 10.0, First);
+
+      Check (Cell, "", 0.0, 0.0, 100.0, 50.0);
+      Check (Cell & "place-items: end center", "", 30.0, 40.0, 40.0, 10.0);
+      Check (Cell & "place-items: center", "place-self: stretch", 0.0, 0.0, 100.0, 50.0);
+      Check (Cell, "", 0.0, 0.0, 100.0, 25.0, Image => True);
+      Check (Cell, "place-self: stretch", 0.0, 0.0, 100.0, 50.0, Image => True);
+      Check (Cell, "margin: 5px 10px; place-self: end", 50.0, 35.0, 40.0, 10.0);
+      Check (Cell, "margin: auto", 30.0, 20.0, 40.0, 10.0);
+      Check (Cell, "margin-left: auto; justify-self: start", 60.0, 0.0, 40.0, 50.0);
+      Check (Cell, "margin: 0 auto; width: 140px; justify-self: center", -20.0, 0.0, 140.0, 50.0);
+      Check ("display: grid; grid-template-columns: 0px; grid-template-rows: 0px",
+             "width: 50%; height: 50%; place-self: center", 0.0, 0.0, 0.0, 0.0);
+      Check (Cell & "direction: rtl", "margin-left: auto", 260.0, 0.0, 40.0, 50.0);
+      Check (Cell & "direction: rtl", "justify-self: left", 200.0, 0.0, 40.0, 50.0);
+      Check (Cell & "direction: rtl", "direction: ltr; justify-self: self-start",
+             200.0, 0.0, 40.0, 50.0);
+      Check ("display: grid; grid-template-rows: minmax(auto, 0px)", "align-self: start",
+             0.0, 0.0, 300.0, 10.0);
+
+      Check ("display: flex; flex-wrap: wrap-reverse; height: 50px", "align-self: self-start",
+             0.0, 0.0, 40.0, 10.0);
+      Check ("display: flex; flex-direction: column; direction: rtl",
+             "direction: ltr; align-self: self-start", 0.0, 0.0, 40.0, 10.0);
+      Check ("display: flex; flex-direction: column; align-items: self-end", "direction: rtl",
+             0.0, 0.0, 40.0, 10.0);
+      Check ("display: flex; flex-direction: column; direction: rtl; position: relative",
+             "position: absolute; direction: ltr; align-self: self-start", 0.0, 0.0, 40.0, 10.0);
+      New_Line;
+   end Test_Grid_Alignment;
+
    procedure Test_Max_Width_Measures_Content is
       W : constant Adi.Widget.Html_View.Html_View_Handle :=
         Adi.Widget.Html_View.Create_Handle;
@@ -11607,6 +11704,7 @@ begin
    Test_Link_Media;
    Test_Visibility_And_Opacity;
    Test_Grid_Template_Areas;
+   Test_Grid_Alignment;
    Test_Border_Insets_At_Scale;
    Test_Character_References;
    Test_Outside_Markers;

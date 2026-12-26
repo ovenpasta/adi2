@@ -258,15 +258,56 @@ package Adi.Layout_Util is
    -------------------------------------------------
 
    --  What flex lays out of each alignment property. Make_Flex_Context
-   --  reads normal and stretch as the start in justify-content, and
+   --  reads normal and stretch as the start in justify-content, left and
+   --  right as the side they are in a row and the top in a column, and
    --  normal as stretch in align-items and align-content.
    subtype Flex_Justify is Justify_Content_Value range Flex_Start .. Space_Evenly;
-   subtype Flex_Align is Align_Items_Value range Flex_Start .. Stretch;
+   subtype Flex_Align is Align_Items_Value range Self_Start .. Stretch;
    subtype Flex_Lines is Align_Content_Value range Flex_Start .. Stretch;
-   subtype Flex_Self is Align_Self_Value range Auto .. Stretch;
 
-   function To_Flex_Self (A : Align_Self_Value) return Flex_Self is
-     (if A = Normal then Stretch else A);
+   --  How an item whose align-self is Self sits in a container whose
+   --  align-items is Items (CSS Box Alignment 3 6.1, 6.4). Swapped: the
+   --  item's own direction starts where the container's ends.
+   function Used_Align_Self
+     (Self : Align_Self_Value; Items : Align_Items_Value; Swapped : Boolean)
+      return Align_Self_Value
+     with Post => Used_Align_Self'Result not in Auto | Self_Start | Self_End;
+
+   --  The same of justify-self and justify-items, for an item of
+   --  direction Own in a container of direction Outer. A baseline is the
+   --  side it falls back to.
+   function Used_Justify_Self
+     (Self, Items : Justify_Value; Own, Outer : Direction_Value) return Align_Self_Value
+     with Post => Used_Justify_Self'Result in Normal | Stretch | Center | Flex_Start | Flex_End;
+
+   --  Where the first of Count things starts and what goes between two,
+   --  the space they leave shared out as How has it (CSS Box Alignment 3
+   --  5.1). Past Free, only the distributing values keep to the start.
+   procedure Distribute
+     (How            : Justify_Content_Value;
+      Free           : Pixel_Type;
+      Count          : Natural;
+      Start, Between : out Pixel_Type);
+
+   --  How, left and right as the start or the end; Left_First: the axis
+   --  starts at the left.
+   function Sided (How : Justify_Content_Value; Left_First : Boolean)
+     return Justify_Content_Value is
+     (case How is
+         when Justify_Left  => (if Left_First then Flex_Start else Flex_End),
+         when Justify_Right => (if Left_First then Flex_End else Flex_Start),
+         when others        => How);
+
+   function To_Justify (A : Align_Content_Value) return Justify_Content_Value is
+     (case A is
+         when Normal        => Normal,
+         when Stretch       => Stretch,
+         when Flex_Start    => Flex_Start,
+         when Flex_End      => Flex_End,
+         when Center        => Center,
+         when Space_Between => Space_Between,
+         when Space_Around  => Space_Around,
+         when Space_Evenly  => Space_Evenly);
 
    type Flex_Layout_Context is record
       Container       : Rectangle;
@@ -299,7 +340,9 @@ package Adi.Layout_Util is
       --  else can tell them apart.
       Basis_Is_Definite : Boolean := False;
 
-      Align_Self   : Flex_Self := Auto;
+      Align_Self   : Align_Self_Value := Auto;
+      --  The child's own `direction`, for self-start and self-end.
+      Inline_Direction : Direction_Value := Dir_LTR;
 
       --  Size constraints
       Min_Main     : Pixel_Type := 0.0;

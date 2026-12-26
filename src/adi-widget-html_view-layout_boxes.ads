@@ -170,7 +170,8 @@ private package Adi.Widget.Html_View.Layout_Boxes is
    --  (Min_Content), one sized by a percentage width or max-width is
    --  compressible: those resolve against zero (CSS Sizing 3 5.2.2). With
    --  Fixed_W not negative, the width is that, its height following it:
-   --  the size a container gave it, laid out.
+   --  the size a container gave it, laid out. Stretch_W and Stretch_H,
+   --  not negative, are what alignment stretches an auto one to.
    procedure Size_Replaced
      (C       : Layout_Context;
       Style   : Resolved_Style;
@@ -181,11 +182,13 @@ private package Adi.Widget.Html_View.Layout_Boxes is
       W, H    : out Pixel_Type;
       Fill        : Pixel_Type := -1.0;
       Fixed_W     : Pixel_Type := -1.0;
+      Stretch_W, Stretch_H : Pixel_Type := -1.0;
       Min_Content : Boolean := False);
 
    --  Size_Replaced as a border box W by H, for a box placed by its own
    --  margins: the content fills what Room, the width its margin box may
-   --  take, leaves less Insets; Of_W negative, it is measured.
+   --  take, leaves less Insets; Of_W negative, it is measured. Stretch_W
+   --  and Stretch_H are border-box sizes.
    procedure Size_Replaced_Box
      (C          : Layout_Context;
       Style      : Resolved_Style;
@@ -194,6 +197,7 @@ private package Adi.Widget.Html_View.Layout_Boxes is
       Insets     : Edge_Pixels;
       Room       : Pixel_Type;
       W, H       : out Pixel_Type;
+      Stretch_W, Stretch_H : Pixel_Type := -1.0;
       Min_Content : Boolean := False);
 
    function Element_Style

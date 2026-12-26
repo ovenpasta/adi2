@@ -372,6 +372,7 @@ package body Adi.Widget.Html_View.Layout_Boxes is
       W, H    : out Pixel_Type;
       Fill        : Pixel_Type := -1.0;
       Fixed_W     : Pixel_Type := -1.0;
+      Stretch_W, Stretch_H : Pixel_Type := -1.0;
       Min_Content : Boolean := False)
    is
       Self    : Html_View renames C.View.all;
@@ -391,8 +392,10 @@ package body Adi.Widget.Html_View.Layout_Boxes is
          return (if P = None then None else Pixel_Type'Max (0.0, P - Insets_Sum));
       end Content;
 
-      Decl_W : constant Pixel_Type := Content (Style.Width, Of_W, In_W);
-      Decl_H : constant Pixel_Type := Content (Style.Height, Of_H, In_H);
+      Decl_W : constant Pixel_Type :=
+        (if Stretch_W >= 0.0 then Stretch_W else Content (Style.Width, Of_W, In_W));
+      Decl_H : constant Pixel_Type :=
+        (if Stretch_H >= 0.0 then Stretch_H else Content (Style.Height, Of_H, In_H));
       Min_W  : constant Pixel_Type :=
         (if Content (Style.Min_Width, Of_W, In_W) = None then 0.0
          else Content (Style.Min_Width, Of_W, In_W));
@@ -551,12 +554,18 @@ package body Adi.Widget.Html_View.Layout_Boxes is
       Insets     : Edge_Pixels;
       Room       : Pixel_Type;
       W, H       : out Pixel_Type;
+      Stretch_W, Stretch_H : Pixel_Type := -1.0;
       Min_Content : Boolean := False)
    is
       CW, CH : Pixel_Type;
+
+      function Inside (Size, Edges : Pixel_Type) return Pixel_Type is
+        (if Size < 0.0 then Size else Pixel_Type'Max (0.0, Size - Edges));
    begin
       Size_Replaced
         (C, Style, Nat, Of_W, Of_H, Insets, CW, CH,
+         Stretch_W => Inside (Stretch_W, Across (Insets)),
+         Stretch_H => Inside (Stretch_H, Down (Insets)),
          Fill => (if Of_W < 0.0 then 0.0 else Pixel_Type'Max (0.0, Room - Across (Insets))),
          Min_Content => Min_Content);
       W := CW + Across (Insets);

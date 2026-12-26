@@ -2696,7 +2696,7 @@ package body Adi.CSS_Parser is
    function Unqualified (V : String; Baseline : Boolean) return String is
       function Position (P : String) return String is
         (if P in "start" | "end" | "self-start" | "self-end"
-               | "flex-start" | "flex-end" | "center"
+               | "flex-start" | "flex-end" | "center" | "left" | "right"
          then P else "");
    begin
       if V'Length > 5 and then V (V'First .. V'First + 4) = "safe " then
@@ -3233,6 +3233,8 @@ package body Adi.CSS_Parser is
       elsif V in "flex-start" | "start" then J := Flex_Start;
       elsif V in "flex-end" | "end" then J := Flex_End;
       elsif V = "center" then J := Center;
+      elsif V = "left" then J := Justify_Left;
+      elsif V = "right" then J := Justify_Right;
       elsif V = "space-between" then J := Space_Between;
       elsif V = "space-around" then J := Space_Around;
       elsif V = "space-evenly" then J := Space_Evenly;
@@ -3272,8 +3274,10 @@ package body Adi.CSS_Parser is
    begin
       A := Default_Align_Items;
       if V = "normal" then A := Normal;
-      elsif V in "flex-start" | "start" | "self-start" then A := Flex_Start;
-      elsif V in "flex-end" | "end" | "self-end" then A := Flex_End;
+      elsif V in "flex-start" | "start" then A := Flex_Start;
+      elsif V in "flex-end" | "end" then A := Flex_End;
+      elsif V = "self-start" then A := Self_Start;
+      elsif V = "self-end" then A := Self_End;
       elsif V = "center" then A := Center;
       elsif V = "baseline" then A := Baseline;
       elsif V = "stretch" then A := Stretch;
@@ -3289,8 +3293,10 @@ package body Adi.CSS_Parser is
       A := Auto;
       if V = "auto" then A := Auto;
       elsif V = "normal" then A := Normal;
-      elsif V in "flex-start" | "start" | "self-start" then A := Flex_Start;
-      elsif V in "flex-end" | "end" | "self-end" then A := Flex_End;
+      elsif V in "flex-start" | "start" then A := Flex_Start;
+      elsif V in "flex-end" | "end" then A := Flex_End;
+      elsif V = "self-start" then A := Self_Start;
+      elsif V = "self-end" then A := Self_End;
       elsif V = "center" then A := Center;
       elsif V = "baseline" then A := Baseline;
       elsif V = "stretch" then A := Stretch;
@@ -3324,8 +3330,10 @@ package body Adi.CSS_Parser is
       --  A position after safe or unsafe.
       function Position (P : String) return Boolean is
       begin
-         if P in "start" | "self-start" | "flex-start" then J := Justify_Start;
-         elsif P in "end" | "self-end" | "flex-end" then J := Justify_End;
+         if P in "start" | "flex-start" then J := Justify_Start;
+         elsif P in "end" | "flex-end" then J := Justify_End;
+         elsif P = "self-start" then J := Justify_Self_Start;
+         elsif P = "self-end" then J := Justify_Self_End;
          elsif P = "center" then J := Justify_Center;
          elsif P = "left" then J := Justify_Left;
          elsif P = "right" then J := Justify_Right;

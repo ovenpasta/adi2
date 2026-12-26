@@ -12,6 +12,7 @@ with Adi.SDL.Surface;     use Adi.SDL.Surface;
 with Adi.SDL.TTF;
 with Adi.SDL.Video;
 with Adi.SDL.PixelFormat; use Adi.SDL.PixelFormat;
+with Adi.Build_Target;
 with Adi.Clock;
 with Adi.Core;            use Adi.Core;
 with Adi.CSS_Styles;      use Adi.CSS_Styles;
@@ -682,7 +683,7 @@ procedure Render_Textures_Test is
    procedure Test_Failed_Call_Is_Logged is
       Log  : Ada.Text_IO.File_Type;
       Line : String (1 .. 200);
-      Last : Natural;
+      Last : Natural := 0;
    begin
       Section ("a failed SDL call is logged, not raised");
 
@@ -690,8 +691,16 @@ procedure Render_Textures_Test is
       Ada.Text_IO.Set_Output (Log);
       SDL_Assert (SDL_RenderClear (null), "SDL_RenderClear");
       Ada.Text_IO.Set_Output (Ada.Text_IO.Standard_Output);
-      Ada.Text_IO.Reset (Log, Ada.Text_IO.In_File);
-      Ada.Text_IO.Get_Line (Log, Line, Last);
+      if Adi.Build_Target.Platform in Adi.Build_Target.Windows then
+         --  Adi.Log appends to this file there.
+         Ada.Text_IO.Close (Log);
+         Ada.Text_IO.Open (Log, Ada.Text_IO.In_File, "debug.log");
+      else
+         Ada.Text_IO.Reset (Log, Ada.Text_IO.In_File);
+      end if;
+      while not Ada.Text_IO.End_Of_File (Log) loop
+         Ada.Text_IO.Get_Line (Log, Line, Last);
+      end loop;
       Ada.Text_IO.Close (Log);
 
       Assert (Ada.Strings.Fixed.Index

@@ -70,9 +70,10 @@ private package Adi.Widget.Html_View.Layout_Positioned is
    --  tree order. A link painted later is found first.
    procedure Order_Paint (C : Layout_Context);
 
-   --  Each clipping block's padding box, where it ended up, clips the
-   --  items inside it on the axes it clips, and the links too, so
-   --  what is hidden takes no clicks.
+   --  Links that are a panel's box take its place; then each clipping
+   --  block's padding box, where it ended up, clips the items inside it on
+   --  the axes it clips, and the links too, so what is hidden takes no
+   --  clicks.
    procedure Apply_Clips (C : Layout_Context);
 
    procedure Apply_Shifts (C : Layout_Context);

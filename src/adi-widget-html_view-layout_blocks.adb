@@ -119,7 +119,11 @@ package body Adi.Widget.Html_View.Layout_Blocks is
    --  Size_Replaced: on a line, as a block-level box, or, in an item's
    --  flow, filling the border box its container gave it.
    procedure Lay_Out_Replaced
-     (C : in out Layout_Context; E : in out Element_State; Node_Index : Positive; As_Item : Boolean)
+     (C            : in out Layout_Context;
+      E            : in out Element_State;
+      Node_Index   : Positive;
+      Parent_Style : Resolved_Style;
+      As_Item      : Boolean)
      with No_Inline;
 
    --  A fallback box's content (E.Replaced.Content): its alt text, or
@@ -320,14 +324,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       Boxed   : constant Boolean :=
         Drawn or else Toggle /= 0 or else Linked
         or else (Flow.Bidi_Block and then Offsets);
-      Font_Line    : constant Line_Metrics := Line_Of (C, Style);
-      Font_Ascent  : Pixel_Type renames Font_Line.Ascent;
-      Font_Descent : Pixel_Type renames Font_Line.Descent;
-      --  Its box is off the baseline as its text is.
-      Box_Shift    : constant Pixel_Type :=
-        Baseline_Shift (C, Style, Font_Ascent, Font_Descent);
-      Box_Ascent   : constant Pixel_Type := Font_Ascent - Box_Shift;
-      Box_Descent  : constant Pixel_Type := Font_Descent + Box_Shift;
+      Line    : constant Line_Metrics := Line_Of (C, Style);
       --  The line is laid out from its start and mirrored when rtl, so
       --  the start edges are the right ones there: once mirrored they
       --  sit at the right, as physical edges do.
@@ -339,7 +336,9 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       Ends := (Boxed       => Boxed,
                Margin_End  => (if RTL then Margin.Left else Margin.Right),
                Border_End  => (if RTL then Border.Left else Border.Right),
-               Padding_End => (if RTL then Padding.Left else Padding.Right));
+               Padding_End => (if RTL then Padding.Left else Padding.Right),
+               Outer       => Flow.Open_Inlines,
+               others      => <>);
       if Drawn or else Offsets then
          --  A space before the element is outside its box.
          if Pending_Space and then Has_Line_Content (C) then
@@ -363,8 +362,8 @@ package body Adi.Widget.Html_View.Layout_Blocks is
                Toggles => Toggle /= 0 and then Link'Length = 0,
                Border  => Border,
                Padding => Padding,
-               Ascent  => Box_Ascent,
-               Descent => Box_Descent,
+               Line    => Line,
+               Lowered => Baseline_Shift (C, Style, Line.Above, Line.Below),
                Frag_X  => X,
                First   => True,
                Slot    => 0,
@@ -382,6 +381,14 @@ package body Adi.Widget.Html_View.Layout_Blocks is
          Reserve_Box_Slots (C);
       end if;
       X := X + Border_Start + Padding_Start;
+      Ends.Start_X := X;
+      Ends.Start_Y := Flow.Y;
+      --  In quirks mode an inline box without padding or border at its
+      --  sides counts by its text alone (Quirks Mode 3.3).
+      if C.View.Doc.Mode = No_Quirks or else Across (Border) + Across (Padding) > 0.0 then
+         Flow.Open_Inlines :=
+           Union (Flow.Open_Inlines, Box_Extent (C, Style, Line.Above, Line.Below));
+      end if;
    end Open_Inline;
 
    procedure Close_Inline (C : in out Layout_Context; Ends : Inline_Ends) is
@@ -390,6 +397,11 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       X : Pixel_Type renames C.Flow.X;
       Boxed : Boolean renames Ends.Boxed;
    begin
+      --  With nothing in it, it is on the line all the same.
+      if X = Ends.Start_X and then Flow.Y = Ends.Start_Y then
+         Grow_Line (C, Nothing);
+      end if;
+      Flow.Open_Inlines := Ends.Outer;
       --  Its end edges start a fragment of their own on a line its
       --  content has not reached, after a block inside it.
       if Boxed and then Flow.Open_Boxes.Last_Element.Frag_X < 0.0
@@ -705,12 +717,6 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       Block_Right : Pixel_Type renames C.Flow.Block_Right;
       X : Pixel_Type renames C.Flow.X;
       Y : Pixel_Type renames C.Flow.Y;
-      Line_Base_H : Pixel_Type renames C.Flow.Line_Base_H;
-      Line_Base_Ascent : Pixel_Type renames C.Flow.Line_Base_Ascent;
-      Line_Base_Descent : Pixel_Type renames C.Flow.Line_Base_Descent;
-      Current_Line_H : Pixel_Type renames C.Flow.Current_Line_H;
-      Current_Line_Ascent : Pixel_Type renames C.Flow.Current_Line_Ascent;
-      Current_Line_Descent : Pixel_Type renames C.Flow.Current_Line_Descent;
       Current_Line_Align : Text_Align_Value renames C.Flow.Current_Line_Align;
       Current_Line_RTL : Boolean renames C.Flow.Current_Line_RTL;
       Pending_Space : Boolean renames C.Flow.Pending_Space;
@@ -926,27 +932,22 @@ package body Adi.Widget.Html_View.Layout_Blocks is
          Prepare_Bidi (C, Node_Index, N, Style);
       end if;
 
-      declare
-         Line : constant Line_Metrics := Line_Of (C, Style);
-      begin
-         Line_Base_H := Pixel_Type'Max (1.0, Line.Height);
-         Line_Base_Ascent := Pixel_Type'Max (1.0, Line.Ascent);
-         Line_Base_Descent := Pixel_Type'Max (0.0, Line.Descent);
-      end;
-      Current_Line_H := Line_Base_H;
-      Current_Line_Ascent := Line_Base_Ascent;
-      Current_Line_Descent := Line_Base_Descent;
+      Flow.Strut := Line_Of (C, Style);
+      Flow.Open_Inlines := Nothing;
+      Flow.Current_Line := Strut_Extent (C);
       Pending_Space := False;
 
-      --  A shown summary answers clicks over its box, and, laid out
-      --  as a block, has a marker as a list item does.
-      if Summary_Of /= 0 then
+      --  A shown summary, and a block that is or is in a link, answers
+      --  clicks over its box.
+      E.Shown_Summary := Summary_Of /= 0;
+      if Summary_Of /= 0 or else Length (E.Link_Href) > 0 then
          Result.Links.Append
-           (Link_Fragment'(Geometry => (0.0, 0.0, 0.0, 0.0),
-                           Href     => Null_Unbounded_String,
-                           Node     => Node_Index,
-                           Hidden   => Is_Unseen (Style)));
-         E.Toggle_Link := Natural (Result.Links.Last_Index);
+           (Link_Fragment'(Href     =>
+                             (if Summary_Of /= 0 then Null_Unbounded_String else E.Link_Href),
+                           Node     => (if Summary_Of /= 0 then Node_Index else C.Link_Node),
+                           Hidden   => Is_Unseen (Style),
+                           Panel    => Block_Item_Index,
+                           others   => <>));
       end if;
 
       --  An li of an atomic inline display is no list item.
@@ -1082,12 +1083,6 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       Block_Right : Pixel_Type renames C.Flow.Block_Right;
       X : Pixel_Type renames C.Flow.X;
       Y : Pixel_Type renames C.Flow.Y;
-      Line_Base_H : Pixel_Type renames C.Flow.Line_Base_H;
-      Line_Base_Ascent : Pixel_Type renames C.Flow.Line_Base_Ascent;
-      Line_Base_Descent : Pixel_Type renames C.Flow.Line_Base_Descent;
-      Current_Line_H : Pixel_Type renames C.Flow.Current_Line_H;
-      Current_Line_Ascent : Pixel_Type renames C.Flow.Current_Line_Ascent;
-      Current_Line_Descent : Pixel_Type renames C.Flow.Current_Line_Descent;
       Current_Line_Align : Text_Align_Value renames C.Flow.Current_Line_Align;
       Current_Line_RTL : Boolean renames C.Flow.Current_Line_RTL;
       Pending_Space : Boolean renames C.Flow.Pending_Space;
@@ -1107,7 +1102,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
    begin
       --  An item with no content of its own still
       --  shows its marker.
-      if (E.N.Tag_Name = "li" or else E.Toggle_Link /= 0)
+      if (E.N.Tag_Name = "li" or else E.Shown_Summary)
         and then not Flow.Pending_Markers.Is_Empty
       then
          Place_Pending_Markers (C);
@@ -1220,16 +1215,12 @@ package body Adi.Widget.Html_View.Layout_Blocks is
               Result.Items.Reference
                 (Positive (Block_Item_Index)).Geometry.Y;
             Block_Bottom_Y : constant Pixel_Type := Y;
-            Box : constant Rectangle :=
+         begin
+            Result.Items.Reference (Positive (Block_Item_Index)).Geometry :=
               (X      => Block_Left_X,
                Y      => Final_Top,
                Width  => Panel_Width,
                Height => Pixel_Type'Max (0.0, Block_Bottom_Y - Final_Top));
-         begin
-            Result.Items.Reference (Positive (Block_Item_Index)).Geometry := Box;
-            if E.Toggle_Link in 1 .. Natural (Result.Links.Length) then
-               Result.Links.Reference (E.Toggle_Link).Geometry := Box;
-            end if;
          end;
       end if;
 
@@ -1275,12 +1266,9 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       Flow.Bidi_Block := E.Prev_Bidi_Block;
       Flow.Bidi_Para := E.Prev_Bidi_Para;
 
-      Line_Base_H := E.Prev_Base_H;
-      Line_Base_Ascent := E.Prev_Base_Ascent;
-      Line_Base_Descent := E.Prev_Base_Descent;
-      Current_Line_H := Line_Base_H;
-      Current_Line_Ascent := Line_Base_Ascent;
-      Current_Line_Descent := Line_Base_Descent;
+      Flow.Strut := E.Prev_Strut;
+      Flow.Open_Inlines := E.Prev_Open_Inlines;
+      Flow.Current_Line := Strut_Extent (C);
       X := Line_Start (C);
       Pending_Space := False;
    end Close_Block;
@@ -1308,9 +1296,6 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       Item_Style_For : Natural renames C.Item_Style_For;
       Block_Left : Pixel_Type renames C.Flow.Block_Left;
       Block_Right : Pixel_Type renames C.Flow.Block_Right;
-      Line_Base_H : Pixel_Type renames C.Flow.Line_Base_H;
-      Line_Base_Ascent : Pixel_Type renames C.Flow.Line_Base_Ascent;
-      Line_Base_Descent : Pixel_Type renames C.Flow.Line_Base_Descent;
       Current_Line_Align : Text_Align_Value renames C.Flow.Current_Line_Align;
       Current_Line_RTL : Boolean renames C.Flow.Current_Line_RTL;
       Pending_Space : Boolean renames C.Flow.Pending_Space;
@@ -1453,7 +1438,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
             null;
 
          elsif E.Replaced.Mode = Picture then
-            Lay_Out_Replaced (C, E, Node_Index, As_Item);
+            Lay_Out_Replaced (C, E, Node_Index, Parent_Style, As_Item);
 
          elsif Tag = "hr" then
             Note_Text_Break (C, Node_Index, Block_Break);
@@ -1469,9 +1454,8 @@ package body Adi.Widget.Html_View.Layout_Blocks is
               As_Item or else E.Replaced.Mode = Fallback
               or else Is_Block_Element (Tag, Display_Set, Style);
             E.Prev_Right_Inset := Flow.Right_Inset;
-            E.Prev_Base_H := Line_Base_H;
-            E.Prev_Base_Ascent := Line_Base_Ascent;
-            E.Prev_Base_Descent := Line_Base_Descent;
+            E.Prev_Strut := Flow.Strut;
+            E.Prev_Open_Inlines := Flow.Open_Inlines;
             E.Prev_Block_Left := Block_Left;
             E.Prev_Block_Right := Block_Right;
             E.Outer_Left := Block_Left;
@@ -1637,7 +1621,6 @@ package body Adi.Widget.Html_View.Layout_Blocks is
    is
       Result : Document_Layout renames C.Result.all;
       A      : Atomic_Inline renames E.Atomic;
-      Style  : Resolved_Style renames E.Style;
    begin
       Open_Atomic_Run
         (C, A, Node_Index,
@@ -1649,15 +1632,6 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       A.Box := (C.Flow.X + A.Margin.Left, Line_Top (C) + A.Margin.Top, A.W, 0.0);
       A.Links := Natural (Result.Links.Length);
       A.Absolutes := Natural (C.Absolutes.Length);
-      --  In a link, its whole box is in the link's hit area.
-      if A.Content and then Length (E.Link_Href) > 0 then
-         Result.Links.Append
-           (Link_Fragment'(Geometry => A.Box,
-                           Href     => E.Link_Href,
-                           Node     => C.Link_Node,
-                           Hidden   => Is_Unseen (Style)));
-         A.Box_Link := Natural (Result.Links.Last_Index);
-      end if;
    end Open_Atomic;
 
    procedure Close_Atomic
@@ -1712,9 +1686,6 @@ package body Adi.Widget.Html_View.Layout_Blocks is
         (C, A, M.Left + A.W + M.Right, M.Top + A.H + M.Bottom, From_X, From_Y,
          (if Has_Base then Ascent else M.Top + A.H + M.Bottom), Style,
          Wraps => Wrap_Allowed (Parent_Style));
-      if Laid and then A.Box_Link /= 0 then
-         Result.Links.Reference (A.Box_Link).Geometry := Result.Items (Panel).Geometry;
-      end if;
       if Laid then
          C.Atomic_Ranges.Append
            (Item_Range'(First => Panel, Last => Positive (Result.Items.Last_Index)));
@@ -1736,7 +1707,11 @@ package body Adi.Widget.Html_View.Layout_Blocks is
    end Classify_Element;
 
    procedure Lay_Out_Replaced
-     (C : in out Layout_Context; E : in out Element_State; Node_Index : Positive; As_Item : Boolean)
+     (C            : in out Layout_Context;
+      E            : in out Element_State;
+      Node_Index   : Positive;
+      Parent_Style : Resolved_Style;
+      As_Item      : Boolean)
    is
       Self    : Html_View renames C.View.all;
       Flow    : Flow_State renames C.Flow;
@@ -1786,7 +1761,8 @@ package body Adi.Widget.Html_View.Layout_Blocks is
             Keep_Empty => Img_Box);
       else
          Add_Replaced_Run
-           (C, B.Img, W, H, Insets, Margins, Link, Style, Node_Index, Keep_Empty => Img_Box);
+           (C, B.Img, W, H, Insets, Margins, Link, Style, Parent_Style, Node_Index,
+            Keep_Empty => Img_Box);
       end if;
    end Lay_Out_Replaced;
 
@@ -1823,7 +1799,6 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       Block_Right : Pixel_Type renames C.Flow.Block_Right;
       X : Pixel_Type renames C.Flow.X;
       Y : Pixel_Type renames C.Flow.Y;
-      Current_Line_H : Pixel_Type renames C.Flow.Current_Line_H;
       use type Ada.Containers.Count_Type;
       Tag      : constant String := To_String (N.Tag_Name);
       Src      : constant Item_Source := (Element => Element, First => 1, Last => 1, others => <>);
@@ -1859,7 +1834,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
          Top : constant Pixel_Type :=
            Adi.HTML_Floats.Clear_Y
              (Flow.Floats, Clear,
-              (if Was_Empty then Line_Top (C) else Y + Current_Line_H));
+              (if Was_Empty then Line_Top (C) else Y + Height (Flow.Current_Line)));
       begin
          Box := Adi.HTML_Floats.Place
            (Flow.Floats, Side,

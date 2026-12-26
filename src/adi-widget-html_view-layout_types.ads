@@ -137,8 +137,10 @@ private package Adi.Widget.Html_View.Layout_Types is
       Link_Index : Natural := 0;
       --  vertical-align: top or bottom place the run against the
       --  finished line; it is Height tall.
+      --  Its item's top is Lead below its own, a text's by its half-leading.
       Align      : Vertical_Align_Value := VA_Baseline;
       Height     : Pixel_Type := 0.0;
+      Lead       : Pixel_Type := 0.0;
       --  An outside list marker, which sits beside the line rather than
       --  in it.
       Marker     : Boolean := False;
@@ -188,8 +190,7 @@ private package Adi.Widget.Html_View.Layout_Types is
    --  An inline element with a box: one that draws a background or a
    --  border, or a link's padded or bordered element, whose box is in
    --  the link's hit area. Its line fragments sit on the baseline, as
-   --  tall as its font with its vertical padding and border, and do
-   --  not change the line's height.
+   --  tall as its font (Line) with its vertical padding and border.
    type Inline_Box is record
       Style   : Resolved_Style;
       Drawn   : Boolean := True;
@@ -201,8 +202,9 @@ private package Adi.Widget.Html_View.Layout_Types is
       Toggles : Boolean := False;
       Border  : Edge_Pixels := Zero_Edges;
       Padding : Edge_Pixels := Zero_Edges;
-      Ascent  : Pixel_Type := 0.0;
-      Descent : Pixel_Type := 0.0;
+      Line    : Line_Metrics;
+      --  How far vertical-align moves it down.
+      Lowered : Pixel_Type := 0.0;
       --  Where its fragment on the current line starts; negative
       --  until its content reaches the line.
       Frag_X  : Pixel_Type := -1.0;
@@ -390,6 +392,33 @@ private package Adi.Widget.Html_View.Layout_Types is
    package Box_Fragment_Vectors is new Ada.Containers.Vectors
      (Index_Type => Positive, Element_Type => Box_Fragment);
 
+   --  How far a line, or a box on it, reaches above and below its
+   --  baseline, and the tallest boxes vertical-align puts against the
+   --  line's top and bottom: they grow it away from that edge.
+   --  A line nothing is on yet holds Nothing where the block's own font
+   --  gives it no height.
+   type Line_Extent is record
+      Above, Below : Pixel_Type := -Max_Length_Px;
+      Top, Bottom  : Pixel_Type := 0.0;
+   end record;
+
+   Nothing : constant Line_Extent := (others => <>);
+
+   function Height (E : Line_Extent) return Pixel_Type is
+     (Pixel_Type'Max (E.Above + E.Below, Pixel_Type'Max (E.Top, E.Bottom)));
+
+   --  Where E's baseline is below its top.
+   function Baseline (E : Line_Extent) return Pixel_Type is
+     (if E.Above = Nothing.Above then 0.0
+      elsif E.Bottom > E.Top then Pixel_Type'Max (E.Above, E.Bottom - E.Below)
+      else E.Above);
+
+   function Union (A, B : Line_Extent) return Line_Extent is
+     (Above  => Pixel_Type'Max (A.Above, B.Above),
+      Below  => Pixel_Type'Max (A.Below, B.Below),
+      Top    => Pixel_Type'Max (A.Top, B.Top),
+      Bottom => Pixel_Type'Max (A.Bottom, B.Bottom));
+
    --  The flow cursor, in one record so it can be saved and restored
    --  whole. Document space: the origin is the top-left of the
    --  content box and the scroll offset is not in it. Emit_Items
@@ -401,12 +430,13 @@ private package Adi.Widget.Html_View.Layout_Types is
       X : Pixel_Type := 0.0;
       Y : Pixel_Type := 0.0;
 
-      Line_Base_H       : Pixel_Type := 1.0;
-      Line_Base_Ascent  : Pixel_Type := 1.0;
-      Line_Base_Descent : Pixel_Type := 0.0;
-      Current_Line_H       : Pixel_Type := 1.0;
-      Current_Line_Ascent  : Pixel_Type := 1.0;
-      Current_Line_Descent : Pixel_Type := 0.0;
+      --  The block's own font: its lines' strut (CSS 2.1 10.8.1), and
+      --  what vertical-align takes as the parent's.
+      Strut        : Line_Metrics;
+      --  The inline elements open around the content: on each line they
+      --  have content on. And the line being filled.
+      Open_Inlines : Line_Extent;
+      Current_Line : Line_Extent;
       Current_Line_Align   : Text_Align_Value := Text_Start;
       --  The block's direction is rtl: its lines run from the right.
       Current_Line_RTL     : Boolean := False;
@@ -879,6 +909,9 @@ private package Adi.Widget.Html_View.Layout_Types is
       Margin_End  : Pixel_Type := 0.0;
       Border_End  : Pixel_Type := 0.0;
       Padding_End : Pixel_Type := 0.0;
+      --  Where its content starts, and the inline elements around it.
+      Start_X, Start_Y : Pixel_Type := 0.0;
+      Outer       : Line_Extent;
    end record;
 
    --  What Layout_Node does with an element Begin_Element opened: lay
@@ -890,8 +923,7 @@ private package Adi.Widget.Html_View.Layout_Types is
    --  border-box size and margins, the width its line's block has, and
    --  what its percentages resolve against; its bidi level on a reordered line, else -1; the item
    --  kept for its margin box on the line, and the links and absolutely
-   --  positioned elements before its content, and the link fragment its
-   --  box is in a link's hit area by, 0 for none; the box its content is
+   --  positioned elements before its content; the box its content is
    --  laid out at before the line places it, and where that content
    --  ended. Content: it is laid out, not only measured.
    type Atomic_Inline is record
@@ -904,7 +936,6 @@ private package Adi.Widget.Html_View.Layout_Types is
       Slot      : Natural := 0;
       Links     : Natural := 0;
       Absolutes : Natural := 0;
-      Box_Link  : Natural := 0;
       Box       : Rectangle := (others => 0.0);
       Bottom    : Pixel_Type := 0.0;
       Extent    : Pixel_Type := 0.0;
@@ -927,9 +958,8 @@ private package Adi.Widget.Html_View.Layout_Types is
       --  A box: laid out as a block, or inline.
       Block_Flow        : Boolean := False;
       Prev_Right_Inset  : Pixel_Type := 0.0;
-      Prev_Base_H       : Pixel_Type := 0.0;
-      Prev_Base_Ascent  : Pixel_Type := 0.0;
-      Prev_Base_Descent : Pixel_Type := 0.0;
+      Prev_Strut        : Line_Metrics;
+      Prev_Open_Inlines : Line_Extent;
       Prev_Block_Left   : Pixel_Type := 0.0;
       Prev_Block_Right  : Pixel_Type := 0.0;
       --  The edges it is laid out between: its containing block's,
@@ -957,9 +987,8 @@ private package Adi.Widget.Html_View.Layout_Types is
       --  the panel's edge.
       Inset_Edges       : Edge_Pixels := Zero_Edges;
       List_Context_Pushed : Boolean := False;
-      --  A shown summary: its entry in the links, which its box answers
-      --  clicks for; 0 otherwise.
-      Toggle_Link       : Natural := 0;
+      --  The summary its details element shows.
+      Shown_Summary     : Boolean := False;
       Block_Item_Index  : Natural := 0;
       Block_Top_Y       : Pixel_Type := 0.0;
       Block_Left_X      : Pixel_Type := 0.0;

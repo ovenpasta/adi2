@@ -23,6 +23,10 @@ package Adi.Widget.Html_View.Testing is
    function Document_Item_Count (H : Html_View_Handle) return Natural;
    function Document_Item (H : Html_View_Handle; I : Positive) return Item;
 
+   --  Widget item I; a text's box is its inline box, as tall as its line
+   --  height, where the item's own is its font's content area.
+   function Line_Item (H : Html_View_Handle; I : Positive) return Item;
+
    --  Selects from the first text node holding First, at it, to the end
    --  of Last in the first one from there holding it.
    procedure Select_Between (H : Html_View_Handle; First, Last : String);

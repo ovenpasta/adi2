@@ -45,6 +45,13 @@ private package Adi.Widget.Html_View.Selection is
       From, To : out Natural)
    with Post => From <= To and then To <= Length;
 
+   --  It, an item drawing Run, from its line's top to its bottom: the
+   --  same for all of a line, and the next line's begins where it ends.
+   function Line_Band (Run : Text_Run; It : Item) return Rectangle is
+     (It.Geometry with delta
+        Y      => It.Geometry.Y - Run.Above,
+        Height => Pixel_Type'Max (0.0, It.Geometry.Height + Run.Above + Run.Below));
+
    --  Where in It, a text item, the first Column bytes of its text end:
    --  its right edge for none of a right-to-left one. Measured in the
    --  item's own style.

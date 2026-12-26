@@ -103,22 +103,24 @@ package body Adi.Widget.Html_View.Selection is
       for I in L.Items.First_Index .. L.Items.Last_Index loop
          declare
             It : Item renames L.Items.Constant_Reference (I).Element.all;
+            Band          : Rectangle;
             Left, Top     : Pixel_Type;
             Right, Bottom : Pixel_Type;
             DX, DY        : Pixel_Type;
          begin
             if It.Source in 1 .. L.Runs.Last_Index then
-               Left := It.Geometry.X;
-               Top := It.Geometry.Y;
-               Right := Left + It.Geometry.Width;
-               Bottom := Top + It.Geometry.Height;
+               Band := Line_Band (L.Runs (It.Source), It);
+               Left := Band.X;
+               Top := Band.Y;
+               Right := Left + Band.Width;
+               Bottom := Top + Band.Height;
                if It.Has_Clip then
                   Left := Pixel_Type'Max (Left, It.Clip.X);
                   Top := Pixel_Type'Max (Top, It.Clip.Y);
                   Right := Pixel_Type'Min (Right, It.Clip.X + It.Clip.Width);
                   Bottom := Pixel_Type'Min (Bottom, It.Clip.Y + It.Clip.Height);
                end if;
-               if Left < Right and then Top < Bottom then
+               if Left < Right and then (Top < Bottom or else not It.Has_Clip) then
                   DX := Distance (PX, Left, Right);
                   DY := Distance (PY, Top, Bottom);
                   --  The last of equals is drawn on top.

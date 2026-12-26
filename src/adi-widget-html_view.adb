@@ -452,12 +452,6 @@ package body Adi.Widget.Html_View is
       Bidi_Gate   : Boolean renames C.Bidi_Gate;
 
       Y : Pixel_Type renames Flow.Y;
-      Line_Base_H       : Pixel_Type renames Flow.Line_Base_H;
-      Line_Base_Ascent  : Pixel_Type renames Flow.Line_Base_Ascent;
-      Line_Base_Descent : Pixel_Type renames Flow.Line_Base_Descent;
-      Current_Line_H       : Pixel_Type renames Flow.Current_Line_H;
-      Current_Line_Ascent  : Pixel_Type renames Flow.Current_Line_Ascent;
-      Current_Line_Descent : Pixel_Type renames Flow.Current_Line_Descent;
       Current_Line_Align   : Text_Align_Value renames Flow.Current_Line_Align;
       Current_Line_RTL     : Boolean renames Flow.Current_Line_RTL;
 
@@ -540,16 +534,8 @@ package body Adi.Widget.Html_View is
       --  the view's content box, which is definite (CSS 2.1 10.1).
       C.Block_Def_H := Content.Height;
 
-      declare
-         Line : constant Line_Metrics := Line_Of (C, Document_Style);
-      begin
-         Line_Base_H := Pixel_Type'Max (1.0, Line.Height);
-         Line_Base_Ascent := Pixel_Type'Max (1.0, Line.Ascent);
-         Line_Base_Descent := Pixel_Type'Max (0.0, Line.Descent);
-      end;
-      Current_Line_H := Line_Base_H;
-      Current_Line_Ascent := Line_Base_Ascent;
-      Current_Line_Descent := Line_Base_Descent;
+      Flow.Strut := Line_Of (C, Document_Style);
+      Flow.Current_Line := Strut_Extent (C);
       Current_Line_Align := Document_Style.Text_Align;
       Current_Line_RTL := Document_Style.Direction = Dir_RTL;
 
@@ -603,7 +589,7 @@ package body Adi.Widget.Html_View is
 
       declare
          Content_End_Y : Pixel_Type :=
-           (if Has_Line_Content (C) then Y + Current_Line_H else Y);
+           (if Has_Line_Content (C) then Y + Height (Flow.Current_Line) else Y);
          --  The quirks-mode fill is the view's height, not the content's:
          --  the measured height leaves it out (Layout_Blocks.Fill_Box).
          Flow_End_Y    : Pixel_Type :=
@@ -728,9 +714,12 @@ package body Adi.Widget.Html_View is
       --  starts at that one's edge, so no pixel between them is painted
       --  twice or left out.
       procedure Add_Highlight (It : Item) is
-         function Snap (V : Pixel_Type) return Pixel_Type is (Pixel_Type (Device_Round (V)));
-         Top         : constant Pixel_Type := Snap (It.Geometry.Y);
-         Height      : constant Pixel_Type := Snap (It.Geometry.Y + It.Geometry.Height) - Top;
+         --  To the 64th first: the bands of a line's texts, each found
+         --  from its own, differ by a rounding.
+         function Snap (V : Pixel_Type) return Pixel_Type is
+           (Pixel_Type (Device_Round (Pixel_Type'Rounding (V * 64.0) / 64.0)));
+         Band        : Rectangle;
+         Top, Height : Pixel_Type;
          From, To    : Natural := 0;
          Edge, Left, Right : Pixel_Type;
          Beside      : Boolean := False;
@@ -743,6 +732,11 @@ package body Adi.Widget.Html_View is
             Shared := 0;
             return;
          end if;
+         Band := Selection.Line_Band (L.Runs (It.Source), It);
+         --  Text taller than its line is covered whole, as in browsers.
+         Top := Snap (Pixel_Type'Min (Band.Y, It.Geometry.Y));
+         Height :=
+           Snap (Pixel_Type'Max (Band.Y + Band.Height, It.Geometry.Y + It.Geometry.Height)) - Top;
          Edge := Snap (Selection.Edge_Of (Self, It, From));
          Right := Snap (Selection.Edge_Of (Self, It, To));
          Left := Pixel_Type'Min (Edge, Right);
@@ -824,7 +818,7 @@ package body Adi.Widget.Html_View is
                  (Link_Fragment'(Geometry => Clipped (Placed_Frag),
                                  Href     => Frag.Href,
                                  Node     => Frag.Node,
-                                 Hidden   => False));
+                                 others   => <>));
             end if;
          end;
       end loop;

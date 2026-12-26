@@ -571,6 +571,9 @@ private
       --  Drawn invisible: visibility hidden, or no opacity. It answers
       --  no click.
       Hidden   : Boolean := False;
+      --  While it is laid out: the panel item whose box it is, 0 for one
+      --  with a box of its own.
+      Panel    : Natural := 0;
    end record;
 
    package Link_Fragment_Vectors is new Ada.Containers.Vectors
@@ -649,6 +652,9 @@ private
       Start  : Text_Position;
       Length : Natural := 0;
       Kind   : Run_Kind := Words;
+      --  How far the line reaches over its item's top and under its
+      --  bottom, negative inside it.
+      Above, Below : Pixel_Type := 0.0;
    end record;
 
    package Text_Run_Vectors is new Ada.Containers.Vectors

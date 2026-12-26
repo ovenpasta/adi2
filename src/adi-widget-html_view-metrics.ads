@@ -64,17 +64,13 @@ private package Adi.Widget.Html_View.Metrics is
       Viewport_Height : Pixel_Type;
       Shaping : Adi.Bidi.Shaping := Adi.Bidi.Shape_Default) return Size_2D;
 
-   function Measure_Line_Height
-     (Style : Resolved_Style;
-      Scale : Pixel_Type;
-      Root_Font_Size : Pixel_Type;
-      Viewport_Width : Pixel_Type;
-      Viewport_Height : Pixel_Type) return Pixel_Type;
-
-   --  A line of Style's text: Measure_Line_Height, and the ascent and
-   --  descent of a line that high, from one look at its face.
+   --  An inline box of Style's text (CSS 2.1 10.8.1): its content area,
+   --  the font's Ascent and Descent, and its reach Above and Below the
+   --  baseline, the line height, whose surplus over the content area,
+   --  negative too, is split on both sides, to a whole pixel above.
    type Line_Metrics is record
-      Height, Ascent, Descent : Pixel_Type := 0.0;
+      Ascent, Descent : Pixel_Type := 0.0;
+      Above, Below    : Pixel_Type := 0.0;
    end record;
 
    function Measure_Line

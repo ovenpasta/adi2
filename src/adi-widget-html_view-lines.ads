@@ -94,6 +94,19 @@ private package Adi.Widget.Html_View.Lines is
 
    function Line_Of (C : in out Layout_Context; Style : Resolved_Style) return Line_Metrics;
 
+   --  What the block's strut gives each line: nothing in quirks and
+   --  limited-quirks mode (Quirks Mode 3.4).
+   function Strut_Extent (C : Layout_Context) return Line_Extent;
+
+   --  What a box of Style, reaching Above and Below its own baseline,
+   --  gives its line, by its vertical-align.
+   function Box_Extent
+     (C : Layout_Context; Style : Resolved_Style; Above, Below : Pixel_Type) return Line_Extent;
+
+   --  Content of extent By goes on the line, in the inline elements open
+   --  around it: the runs on it move down with its baseline.
+   procedure Grow_Line (C : in out Layout_Context; By : Line_Extent);
+
    --  Places the outside markers still waiting for a line on the
    --  current one, each at its own item's content edge. CSS puts an
    --  outside marker on its item's first line box, which may be inside
@@ -121,11 +134,11 @@ private package Adi.Widget.Html_View.Lines is
    procedure Note_Run (C : in out Layout_Context; Run_X : Pixel_Type; Level : Integer := -1);
 
    --  How far vertical-align moves a run's baseline down from the
-   --  line's, for a run Ascent above it and Descent below. The parent's
-   --  font is taken from the enclosing block's line metrics.
+   --  line's, for a run that reaches Above and Below its own. The
+   --  parent's font is taken as the enclosing block's (Flow_State.Strut).
    function Baseline_Shift
      (C     : Layout_Context;
-      Style : Resolved_Style; Ascent, Descent : Pixel_Type) return Pixel_Type;
+      Style : Resolved_Style; Above, Below : Pixel_Type) return Pixel_Type;
 
    function Wrap_Allowed (Style : Resolved_Style) return Boolean;
 
@@ -195,9 +208,10 @@ private package Adi.Widget.Html_View.Lines is
    --  (Open_Atomic_Run, Close_Atomic_Run), its baseline its margin box's
    --  bottom (CSS 2.1 10.8.1). Its border box is a panel when it paints
    --  (Replaced_Items); without edges or margins, the picture is the
-   --  run's own item. Node: the element, whose level a reordered line
-   --  places it by. Without an image, it has a picture item only with
-   --  Keep_Empty: an img's box waiting for its image.
+   --  run's own item. Outer_Style: that of the element holding it, which
+   --  the space before it takes. Node: the element, whose level a
+   --  reordered line places it by. Without an image, it has a picture
+   --  item only with Keep_Empty: an img's box waiting for its image.
    procedure Add_Replaced_Run
      (C          : in out Layout_Context;
       Img        : Adi.Image.Image_Handle;
@@ -207,6 +221,7 @@ private package Adi.Widget.Html_View.Lines is
       Margins    : Edge_Pixels;
       Href       : String;
       Style      : Resolved_Style;
+      Outer_Style : Resolved_Style;
       Node       : Positive;
       Keep_Empty : Boolean := False);
 
@@ -228,7 +243,8 @@ private package Adi.Widget.Html_View.Lines is
       Aligned    : Descendant_Align;
       Keep_Empty : Boolean := False);
 
-   procedure Add_Horizontal_Rule (C : in out Layout_Context; Style : Resolved_Style; Aligned : Descendant_Align);
+   procedure Add_Horizontal_Rule
+     (C : in out Layout_Context; Style : Resolved_Style; Aligned : Descendant_Align);
 
    --  The min- and max-content widths of Text in Style laid out alone,
    --  as Process_Text_Node lays it out: broken where it breaks (white

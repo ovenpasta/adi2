@@ -63,7 +63,7 @@ procedure Html_View_Quirks_Test is
 
    function Height_Of (Needle : String) return Adi.Core.Pixel_Type is
      (if Text_Item (Needle) = 0 then -1.0
-      else Adi.Widget.Get_Item (+W, Text_Item (Needle)).Geometry.Height);
+      else T.Line_Item (W, Text_Item (Needle)).Geometry.Height);
 
    function Rules (Id : String) return Style_Rules is
       Found : Boolean;
@@ -262,6 +262,45 @@ procedure Html_View_Quirks_Test is
               "quirks: a div displayed as a table inherits");
    end Test_Table_Quirk;
 
+   --  Quirks 3.3 and 3.4: no strut, and an inline element without text
+   --  or edges is left out. No font opens: a 10px text is 12 tall.
+   procedure Test_Line_Height_Quirk is
+      procedure Check (Doctype : String; Quirky : Boolean) is
+         procedure One (Markup : String; Quirks, Standards : Adi.Core.Pixel_Type) is
+            Want : constant Adi.Core.Pixel_Type := (if Quirky then Quirks else Standards);
+            Got  : Adi.Core.Pixel_Type;
+         begin
+            Lay_Out (Doctype & "<style>body { margin: 0 }</style>"
+                     & "<div style=""line-height: 40px"">" & Markup
+                     & "</div><div style=""font-size: 10px; line-height: 12px"">next</div>");
+            Assert (Text_Item ("next") > 0, "the text below is drawn");
+            Got := Adi.Widget.Get_Item (+W, Natural'Max (1, Text_Item ("next"))).Geometry.Y;
+            Assert (abs (Got - Want) < 0.02,
+                    HV.Get_Document_Mode (W)'Image & ": " & Markup & Got'Image & " /=" & Want'Image);
+         end One;
+      begin
+         One ("<span style=""line-height: 20px"">a</span>", 20.0, 40.0);
+         One ("<b><span style=""line-height: 20px"">a</span></b>", 20.0, 40.0);
+         One ("<b style=""padding-left: 1px""><span style=""line-height: 20px"">a</span></b>", 40.0, 40.0);
+         One ("a", 40.0, 40.0);
+         One ("<a style=""margin-left: 3px""><svg width=""9"" height=""50""></svg></a>", 50.0, 64.64);
+         One ("<br>a", 80.0, 80.0);
+         One ("<svg width=""9"" height=""50""></svg><br>a", 90.0, 104.64);
+
+         Lay_Out (Doctype & "<style>body { margin: 0 }</style>"
+                  & "<div style=""float: left; width: 50px; height: 30px""></div>"
+                  & "<div style=""line-height: 0"">beside</div>");
+         Assert (Adi.Widget.Get_Item (+W, Natural'Max (1, Text_Item ("beside"))).Geometry.X = 50.0,
+                 "a line without height is beside the float at its top");
+      end Check;
+   begin
+      Section ("line height quirks");
+      HV.Set_Quirks_Detection (W, True);
+      Check ("", True);
+      Check (HTML4_Transitional & " ""http://www.w3.org/TR/html4/loose.dtd"">", True);
+      Check ("<!DOCTYPE html>", False);
+   end Test_Line_Height_Quirk;
+
    --  A doctype, or a processing instruction, makes no element.
    procedure Test_Doctype_Node is
       function Blue (Id : String) return Boolean is
@@ -290,6 +329,7 @@ begin
    Test_Detection;
    Test_Setting;
    Test_Table_Quirk;
+   Test_Line_Height_Quirk;
    Test_Doctype_Node;
    Finish;
 end Html_View_Quirks_Test;

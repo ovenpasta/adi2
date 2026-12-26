@@ -72,6 +72,10 @@ procedure Html_View_Test is
       return 0;
    end Find_Text_Item_Index;
 
+   function Line_Item
+     (H : Adi.Widget.Html_View.Html_View_Handle; I : Positive) return Adi.Widget.Item
+     renames Adi.Widget.Html_View.Testing.Line_Item;
+
    function Find_Link_Text_Item_Index
      (W      : Adi.Widget.Html_View.Html_View_Handle;
       Needle : String) return Natural
@@ -758,7 +762,7 @@ procedure Html_View_Test is
       Assert (Idx > 0, "inline-style paragraph text item exists");
       if Idx > 0 then
          declare
-            It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, Positive (Idx));
+            It : constant Adi.Widget.Item := Line_Item (W, Positive (Idx));
          begin
             Assert
               (Is_RGB (Ref (It.Computed_Style).Color, 77, 88, 99),
@@ -780,7 +784,7 @@ procedure Html_View_Test is
       Assert (Idx > 0, "id-style paragraph text item exists");
       if Idx > 0 then
          declare
-            It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, Positive (Idx));
+            It : constant Adi.Widget.Item := Line_Item (W, Positive (Idx));
          begin
             Assert
               (Is_RGB (Ref (It.Computed_Style).Color, 30, 60, 90),
@@ -801,7 +805,7 @@ procedure Html_View_Test is
       Assert (Idx > 0, "class-style paragraph text item exists");
       if Idx > 0 then
          declare
-            It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, Positive (Idx));
+            It : constant Adi.Widget.Item := Line_Item (W, Positive (Idx));
          begin
             Assert
               (Is_RGB (Ref (It.Computed_Style).Color, 20, 40, 60),
@@ -933,7 +937,7 @@ procedure Html_View_Test is
          Assert (Idx > 0, What & ": an image");
          if Idx > 0 then
             declare
-               G : constant Adi.Core.Rectangle := Adi.Widget.Get_Item (+W, Positive (Idx)).Geometry;
+               G : constant Adi.Core.Rectangle := Line_Item (W, Positive (Idx)).Geometry;
             begin
                Assert (abs (G.Width - Want_W) < 0.01 and then abs (G.Height - Want_H) < 0.01,
                        What & ":" & G.Width'Image & " x" & G.Height'Image);
@@ -1049,7 +1053,7 @@ procedure Html_View_Test is
          if Idx > 0 then
             declare
                It : constant Adi.Widget.Item :=
-                 Adi.Widget.Get_Item (+W, Positive (Idx));
+                 Line_Item (W, Positive (Idx));
             begin
                Assert (abs (It.Geometry.Width - 12.0) < Tol,
                        "sized icon keeps requested width");
@@ -1081,7 +1085,7 @@ procedure Html_View_Test is
          if Idx > 0 then
             declare
                It : constant Adi.Widget.Item :=
-                 Adi.Widget.Get_Item (+W, Positive (Idx));
+                 Line_Item (W, Positive (Idx));
             begin
                Assert (abs (It.Geometry.Height - 24.0) < Tol,
                        "unsized icon keeps intrinsic height " &
@@ -1128,7 +1132,7 @@ procedure Html_View_Test is
          if Idx > 0 then
             declare
                G : constant Adi.Core.Rectangle :=
-                 Adi.Widget.Get_Item (+W, Positive (Idx)).Geometry;
+                 Line_Item (W, Positive (Idx)).Geometry;
             begin
                Assert (abs (G.Width - Want_W) < Tol and then abs (G.Height - Want_H) < Tol,
                        What & ": expected" & Want_W'Image & " x" & Want_H'Image
@@ -1247,7 +1251,7 @@ procedure Html_View_Test is
 
       function Text (Needle : String) return Adi.Core.Rectangle is
         (if Find_Text_Item_Index (W, Needle) = 0 then (-1.0, -1.0, 0.0, 0.0)
-         else Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, Needle)).Geometry);
+         else Line_Item (W, Find_Text_Item_Index (W, Needle)).Geometry);
 
       function Near (A, B : Adi.Core.Pixel_Type) return Boolean is (abs (A - B) < 0.6);
 
@@ -1845,7 +1849,7 @@ procedure Html_View_Test is
       Idx := Find_Text_Item_Index (W, "r");
       Assert (Idx > 0, "second cell text exists");
       if Idx > 0 then
-         Assert (abs (Adi.Widget.Get_Item (+W, Positive (Idx)).Geometry.X - 200.0) < 0.5,
+         Assert (abs (Line_Item (W, Positive (Idx)).Geometry.X - 200.0) < 0.5,
                  "a 100px track is 200 wide at content scale 2");
       end if;
       New_Line;
@@ -1878,7 +1882,7 @@ procedure Html_View_Test is
          Adi.Widget.Build_Items (+W);
          Idx := Find_Text_Item_Index (W, Needle);
          Assert (Idx > 0, Needle & " exists at scale" & Scale'Image);
-         return (if Idx > 0 then Adi.Widget.Get_Item (+W, Positive (Idx)).Geometry
+         return (if Idx > 0 then Line_Item (W, Positive (Idx)).Geometry
                  else (0.0, 0.0, 0.0, 0.0));
       end Geometry_Of;
 
@@ -1914,7 +1918,7 @@ procedure Html_View_Test is
          Idx : constant Natural := Find_Text_Item_Index (W, Needle);
       begin
          Assert (Idx > 0, Needle & " exists");
-         return (if Idx > 0 then Adi.Widget.Get_Item (+W, Positive (Idx))
+         return (if Idx > 0 then Line_Item (W, Positive (Idx))
                  else Adi.Widget.Get_Item (+W, 1));
       end Item_Of;
    begin
@@ -1984,7 +1988,7 @@ procedure Html_View_Test is
       begin
          Assert (Idx > 0, Needle & " exists");
          return (if Idx > 0
-                 then Float (Adi.Widget.Get_Item (+W, Positive (Idx)).Geometry.Height)
+                 then Float (Line_Item (W, Positive (Idx)).Geometry.Height)
                  else 0.0);
       end Size_Of;
 
@@ -2177,7 +2181,7 @@ procedure Html_View_Test is
       --  with the cascades.
       Adi.Widget.Html_View.Set_HTML
         (W, Base
-            & "li:nth-child(2):hover { font-size: 24px; } "
+            & "li:nth-child(2):hover a { font-size: 24px; } "
             & "li:nth-last-child(2) a { font-size: 20px; }</style>"
             & "<ul><li><a href='#1'>one</a></li><li><a href='#2'>two</a></li>"
             & "<li><a href='#3'>three</a></li></ul>");
@@ -2233,7 +2237,7 @@ procedure Html_View_Test is
          Idx : constant Natural := Find_Text_Item_Index (W, Needle);
       begin
          Assert (Idx > 0, Needle & " exists");
-         return (if Idx > 0 then Adi.Widget.Get_Item (+W, Positive (Idx)).Geometry
+         return (if Idx > 0 then Line_Item (W, Positive (Idx)).Geometry
                  else (0.0, 0.0, 0.0, 0.0));
       end Geom;
 
@@ -2806,7 +2810,7 @@ procedure Html_View_Test is
          Idx : constant Natural := Find_Text_Item_Index (W, Needle);
       begin
          Assert (Idx > 0, Needle & " exists");
-         return (if Idx > 0 then Adi.Widget.Get_Item (+W, Positive (Idx)).Geometry
+         return (if Idx > 0 then Line_Item (W, Positive (Idx)).Geometry
                  else (0.0, 0.0, 0.0, 0.0));
       end Geom;
 
@@ -3100,7 +3104,7 @@ procedure Html_View_Test is
          Idx : constant Natural := Find_Text_Item_Index (W, Needle);
       begin
          Assert (Idx > 0, Needle & " exists");
-         return (if Idx > 0 then Adi.Widget.Get_Item (+W, Positive (Idx)).Geometry
+         return (if Idx > 0 then Line_Item (W, Positive (Idx)).Geometry
                  else (0.0, 0.0, 0.0, 0.0));
       end Geom;
 
@@ -3372,10 +3376,9 @@ procedure Html_View_Test is
       function Text (Needle : String) return Adi.Core.Rectangle is
         (Item_Of (Needle).Geometry);
 
-      --  Where the run's glyphs start down the line: runs of one font
-      --  on one baseline start at the same height.
+      --  Runs of one font on one baseline start at the same height.
       function Glyph_Top (Needle : String) return Adi.Core.Pixel_Type is
-        (Item_Of (Needle).Geometry.Y + Item_Of (Needle).Text_Offset_Y);
+        (Text (Needle).Y);
 
       --  The panel painted in rgb(R, G, B).
       function Panel (R, G, B : Natural) return Adi.Core.Rectangle is
@@ -3467,15 +3470,15 @@ procedure Html_View_Test is
       --  Declared sizes; empty, it is still drawn, its bottom on the
       --  baseline.
       Load ("<p>ab<span class='a' style='display: inline-block; width: 40px; height: 30px'></span>"
-            & "cd</p>");
+            & "cd</p><p>below</p>");
       Expect ("its declared width", A.Width, 40.0);
       Expect ("its declared height", A.Height, 30.0);
       Expect ("after the text before it", A.X, Text ("ab").X + Text ("ab").Width);
       Expect ("the text after it follows it", Text ("cd").X, A.X + 40.0);
-      Expect ("the line's top is the box's", A.Y, Text ("ab").Y);
-      Assert (Text ("ab").Height > 30.0, "the line holds it and the text's descent:"
-              & Text ("ab").Height'Image);
-      Ascent := 30.0 - Item_Of ("ab").Text_Offset_Y;
+      Expect ("the line's top is the box's", A.Y, 0.0);
+      Assert (Text ("below").Y > 30.0, "the line holds it and the text's descent:"
+              & Text ("below").Y'Image);
+      Ascent := 30.0 - Glyph_Top ("ab");
       Assert (Ascent > 8.0 and then Ascent < 20.0, "the font's ascent:" & Ascent'Image);
 
       Load ("<p>ab<span class='a' style='display: inline-block; padding: 4px 6px; "
@@ -3485,7 +3488,7 @@ procedure Html_View_Test is
       Expect ("border-box width", A.Width, Text ("in").Width + 16.0);
       Expect ("margin after it", Text ("cd").X, A.X + A.Width + 8.0);
       Expect ("its text on the baseline", Glyph_Top ("in"), Glyph_Top ("ab"));
-      Expect ("its top margin and edges grow the line", A.Y - Text ("ab").Y, 10.0);
+      Expect ("its top margin and edges grow the line", A.Y, 10.0);
 
       --  Baselines: an inline-block's last line box; none, or overflow
       --  not visible: its bottom margin edge.
@@ -3753,7 +3756,7 @@ procedure Html_View_Test is
          Idx : constant Natural := Find_Text_Item_Index (W, Needle);
       begin
          Assert (Idx > 0, Needle & " exists");
-         return (if Idx > 0 then Adi.Widget.Get_Item (+W, Positive (Idx)).Geometry
+         return (if Idx > 0 then Line_Item (W, Positive (Idx)).Geometry
                  else (0.0, 0.0, 0.0, 0.0));
       end Geom;
 
@@ -3993,8 +3996,9 @@ procedure Html_View_Test is
       Assert (To_String (Clicked) = "#box", "a moved link's padding moves with it");
 
       Load ("<p>flow</p><div style='position: absolute; top: 700px'>far</div>");
+      --  The text is 19.2 tall on its line of 16, its lower 1.2 past it.
       Expect ("an absolute does not size the document", Adi.Widget.Get_Preferred_Size (+W).Height,
-              16.0);
+              17.2);
 
       Load ("<p><a href='#under'>underneath</a></p>"
             & "<a href='#over' style='position: absolute; left: 0; top: 0'>OVERLAY</a>");
@@ -4432,9 +4436,9 @@ procedure Html_View_Test is
       Assert (not Get ("below").Has_Clip, "what follows the block is not clipped");
       Assert (not Get ("above").Has_Clip, "nor what precedes it");
 
-      --  "two" runs from 39 to 55, across the padding box's bottom edge
+      --  "two" runs from 37 to 56.2, across the padding box's bottom edge
       --  at 44: a click above the edge takes, one below it does not.
-      Expect ("the link line straddles the edge", Get ("two").Geometry.Y, 39.0);
+      Expect ("the link line straddles the edge", Get ("two").Geometry.Y, 37.0);
       Clicks := 0;
       Adi.Widget.On_Mouse_Down
         (+W, X => Get ("two").Geometry.X + 4.0, Y => 50.0,
@@ -4528,6 +4532,94 @@ procedure Html_View_Test is
       New_Line;
    end Test_Overflow_Clip;
 
+   --  CSS 2.1 10.8 and 10.8.1. No font opens here, so a 16px text is
+   --  15.36 above its baseline and 3.84 below, 19.2 in all.
+   procedure Test_Line_Boxes is
+      W : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+
+      function Text (Needle : String) return Adi.Core.Rectangle is
+        (Adi.Widget.Get_Item (+W, Positive'Max (1, Find_Text_Item_Index (W, Needle))).Geometry);
+
+      procedure Expect (What : String; Got, Want : Adi.Core.Pixel_Type) is
+      begin
+         Assert (abs (Got - Want) < 0.02, What & ":" & Got'Image & " /=" & Want'Image);
+      end Expect;
+
+      --  Markup in a block of line height LH, then a text of line height
+      --  20, whose own top is its line's: the block's height.
+      procedure Check (What, LH, Markup : String; Height, Text_Y : Adi.Core.Pixel_Type) is
+      begin
+         Adi.Widget.Html_View.Set_HTML
+           (W, "<style>body { font-size: 16px } i { display: inline-block; width: 10px }</style>"
+               & "<div style='line-height: " & LH & "'>" & Markup & "</div>"
+               & "<div style='line-height: 20px'>next</div>");
+         Adi.Widget.Build_Items (+W);
+         Expect (What & ", its height", Text ("next").Y, Height);
+         if Find_Text_Item_Index (W, "tx") > 0 then
+            Expect (What & ", its text", Text ("tx").Y, Text_Y);
+            Expect (What & ", as tall as the font", Text ("tx").Height, 19.2);
+         end if;
+      end Check;
+   begin
+      Put_Line ("Test: line boxes");
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
+
+      Check ("half the surplus above", "40px", "tx", 40.0, 10.0);
+      Check ("half the lack too", "10px", "a<br>tx", 20.0, 5.0);
+      Check ("no line height", "0", "tx", 0.0, -10.0);
+      Check ("an empty line", "30px", "a<br><br>tx", 90.0, 65.0);
+      Check ("a newline in pre", "30px", "<pre style='margin: 0'>a" & ASCII.LF & ASCII.LF & "tx</pre>",
+             90.0, 65.0);
+      Check ("the tallest inline box", "20px", "tx <b style='line-height: 40px'>b</b>", 40.0, 10.0);
+      Check ("an empty one", "20px", "tx<b style='line-height: 40px'></b>", 40.0, 10.0);
+      Check ("one around a box", "20px", "tx<b style='line-height: 40px'><i></i></b>", 40.0, 10.0);
+      Check ("not one the line broke before", "20px",
+             "<div style='width: 40px'>tx <b style='line-height: 40px'>bbbbb</b></div>", 60.0, 0.0);
+      Check ("the strut below a tall box", "40px", "tx<i style='height: 50px'></i>", 64.64, 34.64);
+      Check ("no strut below it", "0", "<i style='height: 50px'></i>", 50.0, 0.0);
+      Check ("a text at the line's top", "60px",
+             "a<b style='vertical-align: top; line-height: 20px'>tx</b>", 60.0, 0.0);
+      Check ("at its bottom", "60px",
+             "a<b style='vertical-align: bottom; line-height: 20px'>tx</b>", 60.0, 40.0);
+      Check ("a taller box at the bottom grows it up", "20px",
+             "tx<i style='vertical-align: bottom; height: 50px'></i>", 50.0, 30.0);
+      Check ("one at the top, down", "20px",
+             "tx<i style='vertical-align: top; height: 50px'></i>", 50.0, 0.0);
+      Check ("at the parent's font's top", "60px",
+             "a<b style='vertical-align: text-top; line-height: 30px'>tx</b>", 60.0, 25.0);
+      Check ("the taller of them decides", "20px",
+             "tx<i style='vertical-align: top; height: 30px'></i>"
+             & "<i style='vertical-align: bottom; height: 50px'></i>", 50.0, 30.0);
+      Check ("the space before a picture is the text's", "32px",
+             "tx <svg width='9' height='9' style='font-size: 40px; vertical-align: text-bottom'></svg>",
+             32.0, 6.0);
+      Check ("a rule has no line", "40px", "tx<hr style='margin: 0; height: 4px'>", 44.0, 10.0);
+      Check ("the line after one is new", "20px",
+             "<b style='line-height: 60px'></b><hr style='margin: 0; height: 4px'>tx", 24.0, 4.0);
+      Check ("and after a block picture", "20px",
+             "<b style='line-height: 60px'></b><svg width='9' height='9' style='display: block'></svg>tx",
+             29.0, 9.0);
+
+      --  What is drawn and pressed is where the text is.
+      Check ("a link", "40px", "<a href='#x' style='background-color: rgb(1, 2, 3)'>tx</a>", 40.0, 10.0);
+      Assert (Adi.Core."=" (Adi.Widget.Html_View.Testing.Document_Link_Geometry (W, 1), Text ("tx")),
+              "its link is its text's box");
+      Check ("a block link", "40px", "<a href='#x' style='display: block'>tx</a>", 40.0, 10.0);
+      Assert (Adi.Core."=" (Adi.Widget.Html_View.Testing.Document_Link_Geometry (W, 1),
+                            (0.0, 0.0, 600.0, 40.0)),
+              "its link is its box");
+      Check ("a link stretched as a flex item", "40px",
+             "<div style='display: flex; height: 60px'><a href='#x'>tx</a></div>", 60.0, 10.0);
+      Expect ("its link is as tall", Adi.Widget.Html_View.Testing.Document_Link_Geometry (W, 1).Height, 60.0);
+      Check ("a drawn link", "40px", "<a href='#x' style='background-color: rgb(1, 2, 3)'>tx</a>", 40.0, 10.0);
+      Assert ((for some I in 2 .. Adi.Widget.Item_Count (+W) =>
+                 Adi.Widget."=" (Adi.Widget.Get_Item (+W, I).Kind, Adi.Widget.Panel_Item)
+                 and then abs (Adi.Widget.Get_Item (+W, I).Geometry.Y - 10.0) < 0.02
+                 and then abs (Adi.Widget.Get_Item (+W, I).Geometry.Height - 19.2) < 0.02),
+              "and so is its background");
+   end Test_Line_Boxes;
+
    --  vertical-align moves a run off the baseline, or to the line's top
    --  or bottom, and sub and sup default to it. Runs of one font size
    --  compare by their text offsets alone.
@@ -4542,9 +4634,11 @@ procedure Html_View_Test is
          return Adi.Widget.Get_Item (+W, (if Idx > 0 then Positive (Idx) else 1));
       end Get;
 
-      --  Where the run's glyphs start down the line.
       function Top_Of (Needle : String) return Adi.Core.Pixel_Type is
-        (Get (Needle).Geometry.Y + Get (Needle).Text_Offset_Y);
+        (Get (Needle).Geometry.Y);
+
+      function Box_Top (Needle : String) return Adi.Core.Pixel_Type is
+        (Line_Item (W, Positive'Max (1, Find_Text_Item_Index (W, Needle))).Geometry.Y);
 
       procedure Expect (What : String; Got, Want : Adi.Core.Pixel_Type) is
       begin
@@ -4572,19 +4666,17 @@ procedure Html_View_Test is
       Expect ("vertical-align: super from a stylesheet", Top_Of ("css"), Top_Of ("xc") - 8.0);
       Expect ("what is inside a sup rises with it", Top_Of ("inner"), Top_Of ("xd") - 8.0);
       Expect ("a block's own vertical-align does not move its text",
-              Top_Of ("block") - Get ("block").Geometry.Y,
-              Top_Of ("plain") - Get ("plain").Geometry.Y);
-      Assert (Get ("xa").Geometry.Height > 16.0, "a raised run grows its line");
+              Top_Of ("plain") - Top_Of ("block"), 16.0);
+      Expect ("a raised run grows its line", Box_Top ("up"), 0.0);
 
       Load ("<p>big<span style='font-size: 40px'>BIG</span>"
             & "<span style='vertical-align: top'>tt</span>"
             & "<span style='vertical-align: bottom'>bb</span>"
             & "<span style='vertical-align: text-top; font-size: 8px'>xt</span></p>");
-      Expect ("top sits at the line's top", Get ("tt").Text_Offset_Y, 0.0);
-      Assert (Get ("bb").Text_Offset_Y > Get ("big").Text_Offset_Y,
-              "bottom sits below the baseline's runs");
-      Expect ("text-top lifts a small run to its parent's font top",
-              Get ("xt").Text_Offset_Y, Get ("big").Text_Offset_Y);
+      Expect ("top sits at the line's top", Box_Top ("tt"), 0.0);
+      Assert (Top_Of ("bb") > Top_Of ("big"), "bottom sits below the baseline's runs");
+      Expect ("text-top lifts a small run to its parent's font top", Box_Top ("xt"),
+              Top_Of ("big"));
 
       --  A top-aligned element's box sits against the line's top with
       --  its text, not on the baseline.
@@ -4621,7 +4713,7 @@ procedure Html_View_Test is
          Idx : constant Natural := Find_Text_Item_Index (W, Needle);
       begin
          Assert (Idx > 0, Needle & " exists");
-         return (if Idx > 0 then Adi.Widget.Get_Item (+W, Positive (Idx)).Geometry
+         return (if Idx > 0 then Line_Item (W, Positive (Idx)).Geometry
                  else (0.0, 0.0, 0.0, 0.0));
       end Geom;
 
@@ -4858,7 +4950,7 @@ procedure Html_View_Test is
          Idx : constant Natural := Find_Text_Item_Index (W, Needle);
       begin
          Assert (Idx > 0, Needle & " exists");
-         return (if Idx > 0 then Adi.Widget.Get_Item (+W, Positive (Idx)).Geometry
+         return (if Idx > 0 then Line_Item (W, Positive (Idx)).Geometry
                  else (0.0, 0.0, 0.0, 0.0));
       end Box_Of;
    begin
@@ -4997,7 +5089,7 @@ procedure Html_View_Test is
       end Click;
 
       function Y_Of (Needle : String) return Adi.Core.Pixel_Type is
-        (Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, Needle)).Geometry.Y);
+        (Line_Item (W, Find_Text_Item_Index (W, Needle)).Geometry.Y);
 
       Shown_Y : Adi.Core.Pixel_Type;
    begin
@@ -5325,7 +5417,7 @@ procedure Html_View_Test is
 
       function Text (Needle : String) return Adi.Core.Rectangle is
         (if Find_Text_Item_Index (W, Needle) = 0 then (-1.0, -1.0, 0.0, 0.0)
-         else Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, Needle)).Geometry);
+         else Line_Item (W, Find_Text_Item_Index (W, Needle)).Geometry);
 
       function Near (A, B : Adi.Core.Pixel_Type) return Boolean is (abs (A - B) < 1.0);
 
@@ -5431,7 +5523,8 @@ procedure Html_View_Test is
             & "<p><span style='padding-left: 10px; background: rgb(7, 8, 9)'>boxedword</span></p>");
       Assert (Text ("boxedword").Y >= 30.0
               and then Near (Panel (7, 8, 9).X, 200.0)
-              and then Panel (7, 8, 9).Y >= 30.0,
+              and then Panel (7, 8, 9).Y
+                = Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, "boxedword")).Geometry.Y,
               "and an inline box's background goes with its text:"
               & Panel (7, 8, 9).X'Image & Panel (7, 8, 9).Y'Image);
       Load ("<div class='l' style='width: 200px; height: 100px'></div>"
@@ -5729,7 +5822,7 @@ procedure Html_View_Test is
 
       function Text (Needle : String) return Adi.Core.Rectangle is
         (if Find_Text_Item_Index (W, Needle) = 0 then (-1.0, -1.0, 0.0, 0.0)
-         else Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, Needle)).Geometry);
+         else Line_Item (W, Find_Text_Item_Index (W, Needle)).Geometry);
 
       function Count (Needle : String) return Natural is
          N : Natural := 0;
@@ -5893,7 +5986,7 @@ procedure Html_View_Test is
 
       function Text (Needle : String) return Adi.Core.Rectangle is
         (if Find_Text_Item_Index (W, Needle) = 0 then (-1.0, -1.0, 0.0, 0.0)
-         else Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, Needle)).Geometry);
+         else Line_Item (W, Find_Text_Item_Index (W, Needle)).Geometry);
 
       Raised : constant String :=
         "<span style='font-size: 32px; line-height: 40px'>Big</span> "
@@ -6169,7 +6262,7 @@ procedure Html_View_Test is
 
       function Text (Needle : String) return Adi.Core.Rectangle is
         (if Find_Text_Item_Index (W, Needle) = 0 then (-1.0, -1.0, 0.0, 0.0)
-         else Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, Needle)).Geometry);
+         else Line_Item (W, Find_Text_Item_Index (W, Needle)).Geometry);
 
       --  Wider than the text, narrower than the cap.
       function Fits (G : Adi.Core.Rectangle; Want : Adi.Core.Pixel_Type) return Boolean is
@@ -6311,7 +6404,7 @@ procedure Html_View_Test is
 
       function Text (Needle : String) return Adi.Core.Rectangle is
         (if Find_Text_Item_Index (W, Needle) = 0 then (-1.0, -1.0, 0.0, 0.0)
-         else Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, Needle)).Geometry);
+         else Line_Item (W, Find_Text_Item_Index (W, Needle)).Geometry);
 
       function Near (A, B : Adi.Core.Pixel_Type) return Boolean is (abs (A - B) < 1.0);
 
@@ -6370,9 +6463,10 @@ procedure Html_View_Test is
       Assert (Image (1).X >= Text ("inlineimg").X + Text ("inlineimg").Width - 0.5
               and then Text ("afterimg").X >= Image (1).X + 64.0 - 0.5
               and then Near (Text ("afterimg").Y, Text ("inlineimg").Y)
-              and then Image (1).Y >= Text ("inlineimg").Y - 0.5
-              and then Image (1).Y + 32.0 <= Text ("inlineimg").Y + Text ("inlineimg").Height + 0.5,
-              "an inline one shares its line box with the text around it:"
+              and then Near
+                (Image (1).Y + 32.0,
+                 Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, "inlineimg")).Geometry.Y + 15.36),
+              "an inline one stands on the baseline of the text around it:"
               & Image (1).X'Image & Image (1).Y'Image & Text ("afterimg").X'Image & Text ("afterimg").Y'Image);
       New_Line;
    end Test_Block_Images;
@@ -7105,7 +7199,7 @@ procedure Html_View_Test is
 
       function Text (Needle : String) return Adi.Core.Rectangle is
         (if Find_Text_Item_Index (W, Needle) = 0 then (-1.0, -1.0, 0.0, 0.0)
-         else Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, Needle)).Geometry);
+         else Line_Item (W, Find_Text_Item_Index (W, Needle)).Geometry);
 
       procedure Expect (What : String; Got, Want : Adi.Core.Pixel_Type) is
       begin
@@ -7258,7 +7352,7 @@ procedure Html_View_Test is
 
       function Text (Needle : String) return Adi.Core.Rectangle is
         (if Find_Text_Item_Index (W, Needle) = 0 then (-1.0, -1.0, 0.0, 0.0)
-         else Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, Needle)).Geometry);
+         else Line_Item (W, Find_Text_Item_Index (W, Needle)).Geometry);
 
       function Right (R : Adi.Core.Rectangle) return Adi.Core.Pixel_Type is (R.X + R.Width);
 
@@ -7675,7 +7769,7 @@ procedure Html_View_Test is
          Idx : constant Natural := Find_Text_Item_Index (W, Needle);
       begin
          Assert (Idx > 0, Needle & " exists");
-         return (if Idx > 0 then Adi.Widget.Get_Item (+W, Positive (Idx)).Geometry.Height else 0.0);
+         return (if Idx > 0 then Line_Item (W, Positive (Idx)).Geometry.Height else 0.0);
       end Height_Of;
 
       procedure Expect (What : String; Got, Want : Adi.Core.Pixel_Type) is
@@ -7755,7 +7849,7 @@ procedure Html_View_Test is
          Assert (Idx > 0, "the text exists");
          if Idx > 0 then
             declare
-               Text  : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, Positive (Idx));
+               Text  : constant Adi.Widget.Item := Line_Item (W, Positive (Idx));
                Panel : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, Positive (Idx) - 1);
                Edges : constant Adi.Layout_Util.Edge_Pixels :=
                  Adi.Layout_Util.Get_Border_Width_Px (Ref (Panel.Computed_Style).all);
@@ -7797,7 +7891,7 @@ procedure Html_View_Test is
             Idx : constant Natural := Find_Text_Item_Index (W, "[");
             Got : constant String :=
               (if Idx = 0 then "<none>"
-               else To_String (Adi.Widget.Get_Item (+W, Positive (Idx)).Text_Content));
+               else To_String (Line_Item (W, Positive (Idx)).Text_Content));
          begin
             Assert (Got = "[" & Expected & "]", What & ": got " & Got);
          end;
@@ -7936,7 +8030,7 @@ procedure Html_View_Test is
          Idx : constant Natural := Find_Text_Item_Index (W, Needle);
       begin
          Assert (Idx > 0, Needle & " exists");
-         return (if Idx > 0 then Adi.Widget.Get_Item (+W, Positive (Idx)).Geometry.Y else -1.0);
+         return (if Idx > 0 then Line_Item (W, Positive (Idx)).Geometry.Y else -1.0);
       end Top_Of;
    begin
       Put_Line ("Test: a newline right after <pre> is dropped");
@@ -8021,18 +8115,15 @@ procedure Html_View_Test is
             B : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, Positive (B_Idx));
             C : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, Positive (C_Idx));
          begin
+            --  No font opens here: its ascent is .96 of the font size.
             Assert
-              (Nearly_Equal (A.Geometry.Y, B.Geometry.Y)
-               and then Nearly_Equal (B.Geometry.Y, C.Geometry.Y),
-               "mixed inline runs share the same line-box top");
+              (Nearly_Equal (A.Geometry.Y + 0.96 * 16.0, B.Geometry.Y + 0.96 * 34.0, 0.01)
+               and then Nearly_Equal (C.Geometry.Y + 0.96 * 12.0, B.Geometry.Y + 0.96 * 34.0, 0.01),
+               "mixed inline runs share the baseline");
 
             Assert
-              (A.Text_Offset_Y > 0.0 and then C.Text_Offset_Y > 0.0,
-               "smaller inline runs are baseline-shifted within line");
-
-            Assert
-              (B.Text_Offset_Y <= A.Text_Offset_Y,
-               "larger inline run anchors line baseline");
+              (B.Geometry.Y < A.Geometry.Y and then A.Geometry.Y < C.Geometry.Y,
+               "the larger the run, the higher its top");
          end;
       end if;
 
@@ -8311,7 +8402,7 @@ procedure Html_View_Test is
       Assert (Idx > 0, "link text item exists");
       if Idx > 0 then
          declare
-            It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, Positive (Idx));
+            It : constant Adi.Widget.Item := Line_Item (W, Positive (Idx));
             S  : constant String := To_String (It.Text_Content);
          begin
             Assert
@@ -8383,7 +8474,7 @@ procedure Html_View_Test is
       Assert (Idx > 0, "center tag text item exists");
       if Idx > 0 then
          declare
-            It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, Positive (Idx));
+            It : constant Adi.Widget.Item := Line_Item (W, Positive (Idx));
          begin
             Assert (It.Geometry.X > 120.0, "center tag shifts text away from left edge");
          end;
@@ -8398,7 +8489,7 @@ procedure Html_View_Test is
       Assert (Idx > 0, "text-align center paragraph text item exists");
       if Idx > 0 then
          declare
-            It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, Positive (Idx));
+            It : constant Adi.Widget.Item := Line_Item (W, Positive (Idx));
          begin
             Assert (It.Geometry.X > 120.0, "text-align center shifts text away from left edge");
          end;
@@ -8427,7 +8518,7 @@ procedure Html_View_Test is
       Assert (Idx > 0, "baseline inherited text item exists");
       if Idx > 0 then
          declare
-            It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, Positive (Idx));
+            It : constant Adi.Widget.Item := Line_Item (W, Positive (Idx));
          begin
             H1 := It.Geometry.Height;
             Assert
@@ -8448,7 +8539,7 @@ procedure Html_View_Test is
       Assert (Idx > 0, "large inherited text item exists");
       if Idx > 0 then
          declare
-            It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, Positive (Idx));
+            It : constant Adi.Widget.Item := Line_Item (W, Positive (Idx));
          begin
             H2 := It.Geometry.Height;
             Assert
@@ -8645,7 +8736,7 @@ procedure Html_View_Test is
       Assert (Idx > 0, "overline text item exists");
       if Idx > 0 then
          declare
-            It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, Positive (Idx));
+            It : constant Adi.Widget.Item := Line_Item (W, Positive (Idx));
          begin
             Assert
               (Ref (It.Computed_Style).Text_Decoration = Adi.CSS_Styles.Decoration_Overline,
@@ -8679,7 +8770,7 @@ procedure Html_View_Test is
       Assert (Idx > 0, "scale baseline text item exists");
       if Idx > 0 then
          declare
-            It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, Positive (Idx));
+            It : constant Adi.Widget.Item := Line_Item (W, Positive (Idx));
          begin
             W1 := It.Geometry.Width;
          end;
@@ -8692,7 +8783,7 @@ procedure Html_View_Test is
       Idx := Find_Text_Item_Index (W, "scale");
       if Idx > 0 then
          declare
-            It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, Positive (Idx));
+            It : constant Adi.Widget.Item := Line_Item (W, Positive (Idx));
          begin
             W2 := It.Geometry.Width;
             Assert (W2 > W1 * 1.7, "content scale increases absolute-unit text metrics");
@@ -8707,7 +8798,7 @@ procedure Html_View_Test is
       Assert (Idx > 0, "vw sample text item exists");
       if Idx > 0 then
          declare
-            It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, Positive (Idx));
+            It : constant Adi.Widget.Item := Line_Item (W, Positive (Idx));
          begin
             VW1 := It.Geometry.Width;
          end;
@@ -8718,7 +8809,7 @@ procedure Html_View_Test is
       Idx := Find_Text_Item_Index (W, "vw");
       if Idx > 0 then
          declare
-            It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, Positive (Idx));
+            It : constant Adi.Widget.Item := Line_Item (W, Positive (Idx));
          begin
             VW2 := It.Geometry.Width;
             Assert (Nearly_Equal (VW1, VW2, 2.0),
@@ -8763,7 +8854,7 @@ procedure Html_View_Test is
       Assert (Idx > 0, "vw/vh html text item exists at small viewport");
       if Idx > 0 then
          declare
-            It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, Positive (Idx));
+            It : constant Adi.Widget.Item := Line_Item (W, Positive (Idx));
          begin
             H1 := It.Geometry.Height;
             Assert
@@ -8778,7 +8869,7 @@ procedure Html_View_Test is
       Idx := Find_Text_Item_Index (W, "vwvh");
       if Idx > 0 then
          declare
-            It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, Positive (Idx));
+            It : constant Adi.Widget.Item := Line_Item (W, Positive (Idx));
          begin
             H2 := It.Geometry.Height;
             Assert (H2 > H1 * 1.7, "html vw/vh resolve against html viewport size");
@@ -8795,7 +8886,7 @@ procedure Html_View_Test is
       Adi.Widget.Build_Items (+W);
       declare
          function Geom (Needle : String) return Adi.Core.Rectangle is
-           (Adi.Widget.Get_Item (+W, Positive'Max (1, Find_Text_Item_Index (W, Needle))).Geometry);
+           (Line_Item (W, Positive'Max (1, Find_Text_Item_Index (W, Needle))).Geometry);
       begin
          Assert (Nearly_Equal (Geom ("svhprobe").Y, 112.0, 0.01),
                  "28svh is 28% of the view's height:" & Geom ("svhprobe").Y'Image);
@@ -9081,7 +9172,7 @@ procedure Html_View_Test is
          Idx : constant Natural := Find_Text_Item_Index (W, Needle);
       begin
          Assert (Idx > 0, Needle & " exists");
-         return (if Idx > 0 then Adi.Widget.Get_Item (+W, Positive (Idx)).Geometry
+         return (if Idx > 0 then Line_Item (W, Positive (Idx)).Geometry
                  else (0.0, 0.0, 0.0, 0.0));
       end Geom;
 
@@ -9629,7 +9720,7 @@ procedure Html_View_Test is
       --  The resolved font size of the paragraph, in pixels.
       function Probe_Font_Size return Adi.Core.Pixel_Type is
          It : constant Adi.Widget.Item :=
-           Adi.Widget.Get_Item (+W, Positive (Idx));
+           Line_Item (W, Positive (Idx));
       begin
          return Adi.Core.Pixel_Type
            (Ref (It.Computed_Style).Font_Size.Amount);
@@ -9708,7 +9799,7 @@ procedure Html_View_Test is
          Idx : constant Natural := Find_Text_Item_Index (W, Needle);
       begin
          Assert (Idx > 0, Needle & " is drawn");
-         return Adi.Widget.Get_Item (+W, (if Idx > 0 then Idx else 1));
+         return Line_Item (W, (if Idx > 0 then Idx else 1));
       end At_Text;
 
       procedure Expect_At (Needle : String; X, Y : Adi.Core.Pixel_Type; What : String) is
@@ -10602,7 +10693,8 @@ procedure Html_View_Test is
          Assert (HV.Testing.Layout_Pass_Count (W) = Passes, "without a layout");
          Assert (P.Last_Index = 1, "words side by side share a panel");
          Expect (P (1), Text_Box ("one").X, Right_Of (Text_Box ("three")), "over all of them");
-         Assert (P (1).Y = Text_Box ("one").Y and then P (1).Height = Text_Box ("one").Height,
+         Assert (P (1).Y = Text_Box ("one").Y
+                 and then Nearly_Equal (P (1).Height, Text_Box ("one").Height, 0.01),
                  "as tall as their line");
          Assert (Adi.Widget.Get_Item (+W, First).Part = Adi.Widget.Selected_Part
                  and then Find_Text_Item_Index (W, "one") = First + 1,
@@ -10614,6 +10706,23 @@ procedure Html_View_Test is
       P := Highlights (W);
       Assert (P.Last_Index = 2, "a panel a line:" & P.Last_Index'Image);
       Assert (P (1).Y + P (1).Height = P (2).Y, "the lines' panels meet");
+
+      Show ("<p style='margin: 0; line-height: 1.5'>one <span style='font-size: 10px'>two</span>"
+            & " <big style='font-size: 25px'>three</big> x<sup>2</sup><br>four</p>");
+      HV.Select_All (W);
+      Adi.Widget.Build_Items (+W);
+      P := Highlights (W);
+      Assert (P.Last_Index = 2 and then P (1).Y = 0.0 and then P (1).Height > 37.0
+              and then P (2) = (0.0, P (1).Height, Text_Box ("four").Width, 30.0),
+              "one panel a line, as tall as it, whatever its fonts");
+
+      --  Its edges fall between two pixels.
+      Show ("<p style='margin: 0; font-size: 15px; line-height: 27.5px'>a<br>one "
+            & "<span style='font-size: 10px'>two</span></p>");
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 1.0, Width => 600.0, Height => 400.0));
+      Select_From ("one", "two");
+      P := Highlights (W);
+      Assert (P.Last_Index = 1, "and where that is:" & P'Image);
 
       Show ("<div>A<span>BC</span>D</div><p>ABCD</p>");
       Select_From ("BCD", "BC");
@@ -10904,6 +11013,28 @@ procedure Html_View_Test is
       Expect ("in", "what is clipped away is passed over");
       Release (0.0, 0.0);
 
+      Show ("<div style='line-height: 60px'>up<br>low</div>");
+      Press (X_Of ("up", Start), 1.0);
+      Adi.Widget.On_Mouse_Move (+W, 500.0, 59.0);
+      Expect ("up", "a line is reached over all its height");
+      Adi.Widget.On_Mouse_Move (+W, 500.0, 61.0);
+      Expect ("up" & LF & "low", "up to the next");
+      Release (500.0, 61.0);
+
+      Show ("<div style='line-height: 12px'>up<br>low</div>");
+      Press (X_Of ("up", Start), 1.0);
+      Adi.Widget.On_Mouse_Move (+W, 500.0, 11.0);
+      Expect ("up", "where lines overlap, by their height too");
+      Adi.Widget.Build_Items (+W);
+      Assert (Highlights (W).First_Element.Y = Adi.Core.Pixel_Type'Rounding (Text_Box ("up").Y)
+              and then Highlights (W).First_Element.Height >= 23.0,
+              "with all of the text highlighted");
+      Release (500.0, 11.0);
+
+      Show ("<div style='line-height: 0'>flat</div>");
+      Drag ("flat", Start, "flat", Stop);
+      Expect ("flat", "one of no height too");
+
       Show ("<style>a:hover { color: red }</style><p><a href='x'>link</a> text more</p>");
       Adi.Widget.Set_Hovered (+W, True);
       Adi.Widget.Build_Items (+W);
@@ -11119,6 +11250,7 @@ begin
    Test_Absolute_Alignment;
    Test_Stacking;
    Test_Overflow_Clip;
+   Test_Line_Boxes;
    Test_Vertical_Align;
    Test_Tables;
    Test_Media_Queries;

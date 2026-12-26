@@ -32,7 +32,6 @@ package body Adi.Widget.Html_View.Layout_Positioned is
       Block_Right : Pixel_Type renames C.Flow.Block_Right;
       X : Pixel_Type renames C.Flow.X;
       Y : Pixel_Type renames C.Flow.Y;
-      Current_Line_H : Pixel_Type renames C.Flow.Current_Line_H;
    begin
       Absolutes.Append
         (Absolute_Entry'
@@ -42,7 +41,7 @@ package body Adi.Widget.Html_View.Layout_Positioned is
             Static_X     => (if Block_Level then Block_Left else X) + Rel_DX,
             Static_Y     =>
               (if not Block_Level then Y
-               elsif Has_Line_Content (C) then Y + Current_Line_H
+               elsif Has_Line_Content (C) then Y + Height (C.Flow.Current_Line)
                else Y + Pending_Margin (C)) + Rel_DY,
             Static_RTL   => Block_Level and then C.Flow.Current_Line_RTL,
             Static_Right => Block_Right + Rel_DX,
@@ -706,6 +705,11 @@ package body Adi.Widget.Html_View.Layout_Positioned is
 
       Far : constant Pixel_Type := 1.0E7;
    begin
+      for Link of Result.Links loop
+         if Link.Panel /= 0 then
+            Link.Geometry := Result.Items (Link.Panel).Geometry;
+         end if;
+      end loop;
       for C of Clips loop
          declare
             G   : constant Rectangle := Result.Items (C.Panel).Geometry;

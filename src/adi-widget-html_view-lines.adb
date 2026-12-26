@@ -49,12 +49,6 @@ package body Adi.Widget.Html_View.Lines is
      (Style          : Resolved_Style;
       Ordered_Number : Integer) return String;
 
-   procedure Sync_Line_Heights (C : Layout_Context);
-
-   --  A run aligned to the line's top or bottom sits outside the
-   --  baseline's metrics; the line is at least as tall as it.
-   function Line_Edge_Aligned (C : Layout_Context; Style : Resolved_Style) return Boolean;
-
    --  A break before content that does not fit. A box whose content
    --  has not started yet goes to the next line whole, its start edge
    --  with it, rather than leaving that edge behind.
@@ -197,7 +191,8 @@ package body Adi.Widget.Html_View.Lines is
       end loop;
    end Closed_Offsets;
 
-   function Pending_Margin (C : Layout_Context) return Pixel_Type is (C.Flow.Pending_Pos + C.Flow.Pending_Neg);
+   function Pending_Margin (C : Layout_Context) return Pixel_Type is
+     (C.Flow.Pending_Pos + C.Flow.Pending_Neg);
 
    function Pending_With (C : Layout_Context; M : Pixel_Type) return Pixel_Type is
      (Pixel_Type'Max (C.Flow.Pending_Pos, M) + Pixel_Type'Min (C.Flow.Pending_Neg, M));
@@ -218,18 +213,23 @@ package body Adi.Widget.Html_View.Lines is
 
    function Line_Top (C : Layout_Context) return Pixel_Type is (C.Flow.Y + Pending_Margin (C));
 
+   --  How far down the line keeps clear of floats: as tall as it is, and
+   --  of those at its top while it has no height.
+   Least_Float_Reach : constant Pixel_Type := 0.1;
+   function Float_Reach (C : Layout_Context) return Pixel_Type is
+     (Pixel_Type'Max (Least_Float_Reach, Height (C.Flow.Current_Line)));
+
    procedure Line_Range (C : Layout_Context; Start, Stop : out Pixel_Type) is
       Flow : Flow_State renames C.Flow;
       Block_Left : Pixel_Type renames C.Flow.Block_Left;
       Block_Right : Pixel_Type renames C.Flow.Block_Right;
-      Current_Line_H : Pixel_Type renames C.Flow.Current_Line_H;
    begin
       if Adi.HTML_Floats.Is_Empty (Flow.Floats) then
          Start := Block_Left;
          Stop := Block_Right;
       else
          Adi.HTML_Floats.Free_Range
-           (Flow.Floats, Line_Top (C), Current_Line_H, Block_Left, Block_Right, Start, Stop,
+           (Flow.Floats, Line_Top (C), Float_Reach (C), Block_Left, Block_Right, Start, Stop,
             C.View.all.Doc.Float_Steps);
       end if;
    end Line_Range;
@@ -271,7 +271,6 @@ package body Adi.Widget.Html_View.Lines is
       Block_Right : Pixel_Type renames C.Flow.Block_Right;
       X : Pixel_Type renames C.Flow.X;
       Y : Pixel_Type renames C.Flow.Y;
-      Current_Line_H : Pixel_Type renames C.Flow.Current_Line_H;
       Old_Start : constant Pixel_Type := Line_Start (C);
       New_Y, Start, Stop : Pixel_Type;
    begin
@@ -279,7 +278,8 @@ package body Adi.Widget.Html_View.Lines is
          return;
       end if;
       Adi.HTML_Floats.Fit
-        (Flow.Floats, Need + (X - Old_Start), Pixel_Type'Max (Height, Current_Line_H), Line_Top (C),
+        (Flow.Floats, Need + (X - Old_Start),
+         Pixel_Type'Max (Height, Float_Reach (C)), Line_Top (C),
          Block_Left, Block_Right, New_Y, Start, Stop, C.View.all.Doc.Float_Steps);
       if New_Y > Line_Top (C) then
          Y := New_Y - Pending_Margin (C);
@@ -343,6 +343,8 @@ package body Adi.Widget.Html_View.Lines is
       Self : Html_View renames C.View.all;
       Root_Font_Px : Pixel_Type renames C.Root_Font_Px;
       Content : Rectangle renames C.Content;
+      --  The item's font: its strut is set by now.
+      Font_H : constant Pixel_Type := C.Flow.Strut.Ascent + C.Flow.Strut.Descent;
    begin
       Marker := (Kind => No_Marker);
       Marker_Width := 0.0;
@@ -355,14 +357,7 @@ package body Adi.Widget.Html_View.Lines is
             Img : constant Adi.Image.Image_Handle := Resolve_Image (Self, URI);
             W   : Pixel_Type := 0.0;
             H   : Pixel_Type := 0.0;
-            Target_H : constant Pixel_Type := Pixel_Type'Max
-              (4.0,
-              Measure_Line_Height
-                 (Style,
-                  Self.Content_Scale,
-                  Root_Font_Px,
-                  Content.Width,
-                  Content.Height) * 0.72);
+            Target_H : constant Pixel_Type := Pixel_Type'Max (4.0, Font_H * 0.72);
          begin
             if Adi.Image.Is_Valid (Img) then
                Adi.Image.Get_Size (Img, W, H);
@@ -383,14 +378,7 @@ package body Adi.Widget.Html_View.Lines is
             declare
                Img : constant Image_Handle :=
                  Marker_Image_For (Style.List_Style_Type.Kind);
-               Target_H : constant Pixel_Type := Pixel_Type'Max
-                 (4.0,
-                  Measure_Line_Height
-                    (Style,
-                     Self.Content_Scale,
-                     Root_Font_Px,
-                     Content.Width,
-                     Content.Height) * 0.55);
+               Target_H : constant Pixel_Type := Pixel_Type'Max (4.0, Font_H * 0.55);
             begin
                if Img /= Adi.Image.Null_Image_Handle then
                   Marker_Height := Target_H;
@@ -423,14 +411,7 @@ package body Adi.Widget.Html_View.Lines is
               Content.Width,
               Content.Height);
          Marker_Width := Pixel_Type'Max (1.0, Marker_Size.Width);
-         Marker_Height := Pixel_Type'Max
-           (1.0,
-            Measure_Line_Height
-              (Style,
-               Self.Content_Scale,
-               Root_Font_Px,
-               Content.Width,
-               Content.Height));
+         Marker_Height := Font_H;
          Marker := (Kind => Text_Marker,
                     Text => To_Unbounded_String (Marker_Text));
       end;
@@ -446,8 +427,6 @@ package body Adi.Widget.Html_View.Lines is
       Outside          : out Boolean)
    is
       Self : Html_View renames C.View.all;
-      Root_Font_Px : Pixel_Type renames C.Root_Font_Px;
-      Content : Rectangle renames C.Content;
       Own_Type, Own_Position : Boolean;
    begin
       Ensure_Cascade (Self, Summary);
@@ -460,39 +439,13 @@ package body Adi.Widget.Html_View.Lines is
          return;
       end if;
       Ensure_Marker_Images;
-      Marker_Height := Pixel_Type'Max
-        (4.0,
-         Measure_Line_Height
-           (Style, Self.Content_Scale, Root_Font_Px, Content.Width, Content.Height)
-         * 0.55);
+      Marker_Height := Pixel_Type'Max (4.0, (C.Flow.Strut.Ascent + C.Flow.Strut.Descent) * 0.55);
       Marker_Width := Marker_Height;
       Marker := (Kind => Image_Marker,
                  Img  => Adi.Image.To_Handle
                            (if Self.Doc.Details.Element (Details).Open then Open_Marker
                             else Closed_Marker));
    end Resolve_Summary_Marker;
-
-   procedure Sync_Line_Heights (C : Layout_Context) is
-      Result : Document_Layout renames C.Result.all;
-      Current_Line_H : Pixel_Type renames C.Flow.Current_Line_H;
-      Line_Runs : Line_Run_Vectors.Vector renames C.Flow.Line_Runs;
-   begin
-      for Run of Line_Runs loop
-         declare
-            Item_Ref : Item renames Result.Items.Reference (Run.Item_Index).Element.all;
-         begin
-            --  Images are replaced content: they render at their used
-            --  size (explicit CSS box or intrinsic dimensions) and are
-            --  never stretched to the line box — standard CSS
-            --  behavior. Only text runs take the line-box height;
-            --  their geometry is the line box (selection/backgrounds)
-            --  and the glyphs are unaffected by it.
-            if Item_Ref.Kind /= Image_Item and then not Run.Atomic then
-               Item_Ref.Geometry.Height := Pixel_Type'Max (Item_Ref.Geometry.Height, Current_Line_H);
-            end if;
-         end;
-      end loop;
-   end Sync_Line_Heights;
 
    procedure Clear_Line_Boxes (C : in out Layout_Context) is
       Flow : Flow_State renames C.Flow;
@@ -513,7 +466,6 @@ package body Adi.Widget.Html_View.Lines is
       Flow : Flow_State renames C.Flow;
       X : Pixel_Type renames C.Flow.X;
       Y : Pixel_Type renames C.Flow.Y;
-      Current_Line_H : Pixel_Type renames C.Flow.Current_Line_H;
       Current_Line_Align : Text_Align_Value renames C.Flow.Current_Line_Align;
       Current_Line_RTL : Boolean renames C.Flow.Current_Line_RTL;
       Line_Runs : Line_Run_Vectors.Vector renames C.Flow.Line_Runs;
@@ -999,25 +951,20 @@ package body Adi.Widget.Html_View.Lines is
          X := Line_Start (C) + Used_Width;
       end Reorder_Line;
    begin
-      Sync_Line_Heights (C);
-
       --  Runs aligned to the line's top or bottom, now that its height
       --  is known.
       for Run of Line_Runs loop
          if Run.Align in VA_Top | VA_Bottom then
             declare
-               It  : Item renames Result.Items.Reference (Run.Item_Index).Element.all;
-               Off : constant Pixel_Type :=
-                 (if Run.Align = VA_Top then 0.0 else Current_Line_H - Run.Height);
+               G   : Rectangle renames Result.Items.Reference (Run.Item_Index).Element.Geometry;
+               Top : constant Pixel_Type :=
+                 Y + Run.Lead
+                 + (if Run.Align = VA_Top then 0.0 else Height (Flow.Current_Line) - Run.Height);
             begin
-               if It.Kind = Text_Item then
-                  It.Text_Offset_Y := Off;
-               else
-                  Move_Atomic (C, Run, 0.0, Y + Off - It.Geometry.Y);
-                  It.Geometry.Y := Y + Off;
-                  if Run.Link_Index > 0 then
-                     Result.Links.Reference (Run.Link_Index).Geometry.Y := Y + Off;
-                  end if;
+               Move_Atomic (C, Run, 0.0, Top - G.Y);
+               G.Y := Top;
+               if Run.Link_Index > 0 then
+                  Result.Links.Reference (Run.Link_Index).Geometry.Y := Top;
                end if;
             end;
          end if;
@@ -1057,7 +1004,7 @@ package body Adi.Widget.Html_View.Lines is
          return;
       end if;
 
-      Flow.Last_Base := Y + C.Flow.Current_Line_Ascent;
+      Flow.Last_Base := Y + Baseline (Flow.Current_Line);
       if not Flow.Has_Base then
          Flow.First_Base := Flow.Last_Base;
          Flow.Has_Base := True;
@@ -1095,6 +1042,15 @@ package body Adi.Widget.Html_View.Lines is
             Shift : constant Pixel_Type := (if Run.Marker then Marker_Shift else Shift_X);
          begin
             Item_Ref.Geometry.X := Item_Ref.Geometry.X + Shift;
+            if Item_Ref.Source > 0 then
+               declare
+                  Text : Text_Run renames Result.Runs.Reference (Item_Ref.Source).Element.all;
+               begin
+                  Text.Above := Item_Ref.Geometry.Y - Y;
+                  Text.Below :=
+                    Height (Flow.Current_Line) - Text.Above - Item_Ref.Geometry.Height;
+               end;
+            end if;
             if Run.Link_Index > 0 and then Run.Link_Index <= Natural (Result.Links.Length) then
                declare
                   Link_Ref : Link_Fragment renames
@@ -1140,29 +1096,18 @@ package body Adi.Widget.Html_View.Lines is
       Flow : Flow_State renames C.Flow;
       X : Pixel_Type renames C.Flow.X;
       Y : Pixel_Type renames C.Flow.Y;
-      Line_Base_H : Pixel_Type renames C.Flow.Line_Base_H;
-      Line_Base_Ascent : Pixel_Type renames C.Flow.Line_Base_Ascent;
-      Line_Base_Descent : Pixel_Type renames C.Flow.Line_Base_Descent;
-      Current_Line_H : Pixel_Type renames C.Flow.Current_Line_H;
-      Current_Line_Ascent : Pixel_Type renames C.Flow.Current_Line_Ascent;
-      Current_Line_Descent : Pixel_Type renames C.Flow.Current_Line_Descent;
       Pending_Space : Boolean renames C.Flow.Pending_Space;
       Line_Runs : Line_Run_Vectors.Vector renames C.Flow.Line_Runs;
    begin
       Finalize_Line (C);
-      Y := Y + Current_Line_H;
-      Current_Line_H := Line_Base_H;
-      Current_Line_Ascent := Line_Base_Ascent;
-      Current_Line_Descent := Line_Base_Descent;
+      Y := Y + Height (Flow.Current_Line);
+      Flow.Current_Line := Strut_Extent (C);
       X := Line_Start (C);
       Line_Runs.Clear;
       Pending_Space := False;
       Flow.Ends_In_Space := False;
       Flow.Break_Next := False;
    end New_Line;
-
-   function Line_Edge_Aligned (C : Layout_Context; Style : Resolved_Style) return Boolean is
-     (Style.Vertical_Align in VA_Top | VA_Bottom);
 
    procedure Wrap_Line (C : in out Layout_Context) is
       Flow : Flow_State renames C.Flow;
@@ -1234,9 +1179,6 @@ package body Adi.Widget.Html_View.Lines is
       Result : Document_Layout renames C.Result.all;
       Flow : Flow_State renames C.Flow;
       Y : Pixel_Type renames C.Flow.Y;
-      Current_Line_H : Pixel_Type renames C.Flow.Current_Line_H;
-      Current_Line_Ascent : Pixel_Type renames C.Flow.Current_Line_Ascent;
-      Baseline : constant Pixel_Type := Y + Current_Line_Ascent;
    begin
       for F of Flow.Line_Fragments loop
          declare
@@ -1246,14 +1188,15 @@ package body Adi.Widget.Html_View.Lines is
             --  Its content area: on the baseline, or against the line's
             --  top or bottom edge.
             Content_Top : constant Pixel_Type :=
-              (case B.Align is
-                  when VA_Top    => Y,
-                  when VA_Bottom => Y + Current_Line_H - (B.Ascent + B.Descent),
-                  when others    => Baseline - B.Ascent);
+              Y - B.Line.Ascent
+              + (case B.Align is
+                    when VA_Top    => B.Line.Above,
+                    when VA_Bottom => Height (Flow.Current_Line) - B.Line.Below,
+                    when others    => Baseline (Flow.Current_Line) + B.Lowered);
             Top    : constant Pixel_Type :=
               Content_Top - B.Padding.Top - Border.Top;
             Bottom : constant Pixel_Type :=
-              Content_Top + B.Ascent + B.Descent + B.Padding.Bottom + Border.Bottom;
+              Content_Top + B.Line.Ascent + B.Line.Descent + B.Padding.Bottom + Border.Bottom;
             Style  : Resolved_Style;
             It     : Item :=
               Make_Panel
@@ -1306,7 +1249,7 @@ package body Adi.Widget.Html_View.Lines is
                   G.Y := G.Y + DY;
                   Result.Links.Append
                     (Link_Fragment'(Geometry => G, Href => B.Href, Node => B.Node,
-                                    Hidden => Is_Unseen (B.Style)));
+                                    Hidden => Is_Unseen (B.Style), others => <>));
                end;
             end if;
          end;
@@ -1520,6 +1463,31 @@ package body Adi.Widget.Html_View.Lines is
       return Last_Line;
    end Line_Of;
 
+   function Strut_Extent (C : Layout_Context) return Line_Extent is
+     (if C.View.Doc.Mode = No_Quirks
+      then (Above => C.Flow.Strut.Above, Below => C.Flow.Strut.Below, others => 0.0)
+      else Nothing);
+
+   function Box_Extent
+     (C : Layout_Context; Style : Resolved_Style; Above, Below : Pixel_Type) return Line_Extent
+   is
+      Shift : constant Pixel_Type := Baseline_Shift (C, Style, Above, Below);
+   begin
+      return
+        (case Style.Vertical_Align is
+            when VA_Top    => (Nothing with delta Top => Above + Below),
+            when VA_Bottom => (Nothing with delta Bottom => Above + Below),
+            when others    => (Above => Above - Shift, Below => Below + Shift, others => 0.0));
+   end Box_Extent;
+
+   procedure Grow_Line (C : in out Layout_Context; By : Line_Extent) is
+      Line   : Line_Extent renames C.Flow.Current_Line;
+      Before : constant Pixel_Type := Baseline (Line);
+   begin
+      Line := Union (Line, Union (C.Flow.Open_Inlines, By));
+      Shift_Line (C, Baseline (Line) - Before);
+   end Grow_Line;
+
    procedure Add_Outside_Marker_Run
      (C            : in out Layout_Context;
       Marker       : List_Marker_Run;
@@ -1610,19 +1578,15 @@ package body Adi.Widget.Html_View.Lines is
       Result : Document_Layout renames C.Result.all;
       Line_Runs : Line_Run_Vectors.Vector renames C.Flow.Line_Runs;
    begin
-      if Delta_Y <= 0.0 then
+      if Delta_Y = 0.0 then
          return;
       end if;
 
       for Run of Line_Runs loop
          declare
-            Item_Ref : Item renames Result.Items.Reference (Run.Item_Index).Element.all;
+            G : Rectangle renames Result.Items.Reference (Run.Item_Index).Element.Geometry;
          begin
-            if Item_Ref.Kind = Text_Item then
-               Item_Ref.Text_Offset_Y := Item_Ref.Text_Offset_Y + Delta_Y;
-            else
-               Item_Ref.Geometry.Y := Item_Ref.Geometry.Y + Delta_Y;
-            end if;
+            G.Y := G.Y + Delta_Y;
          end;
          Move_Atomic (C, Run, 0.0, Delta_Y);
 
@@ -1684,21 +1648,18 @@ package body Adi.Widget.Html_View.Lines is
 
    function Baseline_Shift
      (C     : Layout_Context;
-      Style : Resolved_Style; Ascent, Descent : Pixel_Type) return Pixel_Type
+      Style : Resolved_Style; Above, Below : Pixel_Type) return Pixel_Type
    is
-      Line_Base_Ascent : Pixel_Type renames C.Flow.Line_Base_Ascent;
-      Line_Base_Descent : Pixel_Type renames C.Flow.Line_Base_Descent;
-      Font : constant Pixel_Type := Local_Font_Size_Px (C, Style);
    begin
       case Style.Vertical_Align is
          when VA_Baseline | VA_Top | VA_Bottom => return 0.0;
-         when VA_Sub      => return 0.3 * Font;
-         when VA_Super    => return -0.5 * Font;
-         when VA_Text_Top => return Ascent - Line_Base_Ascent;
-         when VA_Text_Bottom => return Line_Base_Descent - Descent;
+         when VA_Sub      => return 0.3 * Local_Font_Size_Px (C, Style);
+         when VA_Super    => return -0.5 * Local_Font_Size_Px (C, Style);
+         when VA_Text_Top => return Above - C.Flow.Strut.Ascent;
+         when VA_Text_Bottom => return C.Flow.Strut.Descent - Below;
          --  The middle of the run on the parent's baseline raised by
          --  half its x-height, taken as half its ascent.
-         when VA_Middle   => return (Ascent - Descent) / 2.0 - Line_Base_Ascent / 4.0;
+         when VA_Middle   => return (Above - Below) / 2.0 - C.Flow.Strut.Ascent / 4.0;
       end case;
    end Baseline_Shift;
 
@@ -1725,7 +1686,8 @@ package body Adi.Widget.Html_View.Lines is
         (New_Item => Link_Fragment'(Geometry => Geom,
                                     Href     => To_Unbounded_String (Href),
                                     Node     => Link_Node,
-                                    Hidden   => Hidden));
+                                    Hidden   => Hidden,
+                                    others   => <>));
       return Natural (Result.Links.Last_Index);
    end Add_Link_Fragment;
 
@@ -1770,7 +1732,7 @@ package body Adi.Widget.Html_View.Lines is
       elsif not Is_Recorded (C, Node, Style) then
          --  The space before what is not the document's own is.
          if Space.Node > 0 then
-            Runs.Append (Text_Run'(Start => Space, Length => 0, Kind => Collapsed_Space));
+            Runs.Append (Text_Run'(Start => Space, Length => 0, Kind => Collapsed_Space, others => <>));
             Space := (others => <>);
          end if;
          return 0;
@@ -1782,7 +1744,8 @@ package body Adi.Widget.Html_View.Lines is
             Kind   =>
               (if Length = 0 then Collapsed_Space
                elsif Space.Node = 0 then Words
-               else Spaced_Words)));
+               else Spaced_Words),
+            others => <>));
       Space := (others => <>);
       return Runs.Last_Index;
    end Record_Run;
@@ -1795,36 +1758,6 @@ package body Adi.Widget.Html_View.Lines is
    begin
       null;
    end Record_Undrawn;
-
-   --  The line made high enough for a box in Style on it, Height high and
-   --  reaching Ascent above the baseline and Descent below: those as its
-   --  vertical-align moves it.
-   procedure Raise_Line
-     (C               : in out Layout_Context;
-      Style           : Resolved_Style;
-      Height          : Pixel_Type;
-      Ascent, Descent : in out Pixel_Type)
-   is
-      Line_H       : Pixel_Type renames C.Flow.Current_Line_H;
-      Line_Ascent  : Pixel_Type renames C.Flow.Current_Line_Ascent;
-      Line_Descent : Pixel_Type renames C.Flow.Current_Line_Descent;
-      Shift        : Pixel_Type;
-   begin
-      if Line_Edge_Aligned (C, Style) then
-         Line_H := Pixel_Type'Max (Line_H, Ascent + Descent);
-         return;
-      end if;
-      Shift := Baseline_Shift (C, Style, Ascent, Descent);
-      Ascent := Ascent - Shift;
-      Descent := Descent + Shift;
-      if Ascent > Line_Ascent then
-         Shift := Ascent - Line_Ascent;
-         Line_Ascent := Ascent;
-         Shift_Line (C, Shift);
-      end if;
-      Line_Descent := Pixel_Type'Max (Line_Descent, Descent);
-      Line_H := Pixel_Type'Max (Line_H, Pixel_Type'Max (Height, Line_Ascent + Line_Descent));
-   end Raise_Line;
 
    procedure Add_Text_Run
      (C           : in out Layout_Context;
@@ -1848,16 +1781,13 @@ package body Adi.Widget.Html_View.Lines is
       Bidi_Source : Natural renames C.Bidi_Source;
       X : Pixel_Type renames C.Flow.X;
       Y : Pixel_Type renames C.Flow.Y;
-      Current_Line_H : Pixel_Type renames C.Flow.Current_Line_H;
-      Current_Line_Ascent : Pixel_Type renames C.Flow.Current_Line_Ascent;
       Line_Runs : Line_Run_Vectors.Vector renames C.Flow.Line_Runs;
       Slice_First : Integer := Text'First;
       Slice_Last  : constant Integer := Text'Last;
       Draw_Text   : Unbounded_String := Null_Unbounded_String;
       Run_W       : Pixel_Type := 0.0;
-      Run_H       : Pixel_Type := 1.0;
-      Run_Ascent  : Pixel_Type := 1.0;
-      Run_Descent : Pixel_Type := 0.0;
+      Line        : constant Line_Metrics := Line_Of (C, Style);
+      Content_Y   : Pixel_Type;
    begin
       if Text'Length = 0 then
          return;
@@ -1882,7 +1812,7 @@ package body Adi.Widget.Html_View.Lines is
                       (C.View.all.Doc.all, Style, Text (First .. Text'Last), Self.Content_Scale, Root_Font_Px,
                        Content.Width, Content.Height);
                begin
-                  Make_Room (C, Size.Width, Size.Height);
+                  Make_Room (C, Size.Width, Line.Above + Line.Below);
                end;
             end if;
          end;
@@ -1934,15 +1864,10 @@ package body Adi.Widget.Html_View.Lines is
            Root_Font_Px,
            Content.Width,
            Content.Height).Width;
-      declare
-         Line : constant Line_Metrics := Line_Of (C, Style);
-      begin
-         Run_H := Line.Height;
-         Run_Ascent := Line.Ascent;
-         Run_Descent := Line.Descent;
-      end;
-
-      Raise_Line (C, Style, Run_H, Run_Ascent, Run_Descent);
+      Grow_Line (C, Box_Extent (C, Style, Line.Above, Line.Below));
+      Content_Y :=
+        Y + Baseline (Flow.Current_Line)
+        + Baseline_Shift (C, Style, Line.Above, Line.Below) - Line.Ascent;
 
       declare
          function Piece_Shaping (Level : Natural) return Adi.Bidi.Shaping is
@@ -1957,7 +1882,7 @@ package body Adi.Widget.Html_View.Lines is
             --  Past the spaces before it, which are not the node's.
             Own   : constant Positive := Positive'Max (First, Text'First + Lead);
             Geom : constant Rectangle :=
-              (X => X0, Y => Y, Width => W, Height => Current_Line_H);
+              (X => X0, Y => Content_Y, Width => W, Height => Line.Ascent + Line.Descent);
             It : Item :=
               Make_Text
                  ((if Href'Length > 0 then Indicator_Part else Text_Part),
@@ -1969,7 +1894,6 @@ package body Adi.Widget.Html_View.Lines is
             Render_Style : Resolved_Style := Style;
          begin
             It.Wrap_Text := False;
-            It.Text_Offset_Y := Current_Line_Ascent - Run_Ascent;
             It.Text_Offset_X := (if Level >= 0 then 0.0 else Lead_Offset (C, Piece, Style));
             It.Has_Style_Override := True;
             Render_Style.Font_Size := Pixels_As_Length (Local_Font_Size_Px (C, Style));
@@ -1998,7 +1922,8 @@ package body Adi.Widget.Html_View.Lines is
                    (Item_Index => Item_Index,
                     Link_Index => Link_Index,
                     Align      => Style.Vertical_Align,
-                    Height     => Run_Ascent + Run_Descent,
+                    Height     => Line.Above + Line.Below,
+                    Lead       => Line.Above - Line.Ascent,
                     Marker     => False,
                     Level      => Bidi_Level (Integer'Max (0, Level)),
                     Box        => Innermost_Box (C),
@@ -2128,11 +2053,7 @@ package body Adi.Widget.Html_View.Lines is
       Placing_Inside_Marker : Boolean renames C.Placing_Inside_Marker;
       X : Pixel_Type renames C.Flow.X;
       Y : Pixel_Type renames C.Flow.Y;
-      Current_Line_Ascent : Pixel_Type renames C.Flow.Current_Line_Ascent;
       Line_Runs : Line_Run_Vectors.Vector renames C.Flow.Line_Runs;
-      Run_Ascent  : Pixel_Type := Height;
-      Run_Descent : Pixel_Type := 0.0;
-      Top_Y       : Pixel_Type := 0.0;
       Full_Geom   : Rectangle := (0.0, 0.0, 0.0, 0.0);
    begin
       if Width <= 0.0 or else Height <= 0.0 then
@@ -2154,12 +2075,10 @@ package body Adi.Widget.Html_View.Lines is
          Wrap_Line (C);
       end if;
 
-      Raise_Line (C, Style, Height, Run_Ascent, Run_Descent);
-
-      Top_Y := Y + (Current_Line_Ascent - Run_Ascent);
+      Grow_Line (C, Box_Extent (C, Style, Height, 0.0));
       Full_Geom :=
         (X      => X,
-         Y      => Top_Y,
+         Y      => Y + Baseline (Flow.Current_Line) + Baseline_Shift (C, Style, Height, 0.0) - Height,
          Width  => Width,
          Height => Height);
 
@@ -2320,15 +2239,13 @@ package body Adi.Widget.Html_View.Lines is
       Flow : Flow_State renames C.Flow;
       X : Pixel_Type renames C.Flow.X;
       Y : Pixel_Type renames C.Flow.Y;
-      Current_Line_Ascent : Pixel_Type renames C.Flow.Current_Line_Ascent;
-      Run_Ascent  : Pixel_Type := Ascent;
-      Run_Descent : Pixel_Type := Outer_H - Ascent;
       Top_Y       : Pixel_Type;
       Run         : Line_Run_Record;
    begin
-      Raise_Line (C, Style, Outer_H, Run_Ascent, Run_Descent);
-
-      Top_Y := Y + (Current_Line_Ascent - Run_Ascent);
+      Grow_Line (C, Box_Extent (C, Style, Ascent, Outer_H - Ascent));
+      Top_Y :=
+        Y + Baseline (Flow.Current_Line)
+        + Baseline_Shift (C, Style, Ascent, Outer_H - Ascent) - Ascent;
       Result.Items.Reference (A.Slot).Geometry :=
         (X      => X,
          Y      => Top_Y,
@@ -2469,6 +2386,7 @@ package body Adi.Widget.Html_View.Lines is
       Margins    : Edge_Pixels;
       Href       : String;
       Style      : Resolved_Style;
+      Outer_Style : Resolved_Style;
       Node       : Positive;
       Keep_Empty : Boolean := False)
    is
@@ -2486,7 +2404,7 @@ package body Adi.Widget.Html_View.Lines is
    begin
       A.Links := Natural (Result.Links.Length);
       A.Absolutes := Natural (C.Absolutes.Length);
-      Open_Atomic_Run (C, A, Node, Outer_W, Outer_H, Wraps, Href, Style);
+      Open_Atomic_Run (C, A, Node, Outer_W, Outer_H, Wraps, Href, Outer_Style);
       A.Links := Natural (Result.Links.Length);
       From_X := C.Flow.X;
       From_Y := Line_Top (C);
@@ -2570,17 +2488,19 @@ package body Adi.Widget.Html_View.Lines is
       Flow.Extent :=
         Pixel_Type'Max (Flow.Extent, Geom.X + Box_W + M.Right + Flow.Right_Inset);
       Y := Y + Pixel_Type'Max (0.0, Box_H);
+      Flow.Current_Line := Strut_Extent (C);
       Flow.X := Line_Start (C);
       Flow.Pending_Space := False;
       Set_Pending (C, M.Bottom);
    end Add_Block_Image;
 
-   procedure Add_Horizontal_Rule (C : in out Layout_Context; Style : Resolved_Style; Aligned : Descendant_Align) is
+   procedure Add_Horizontal_Rule
+     (C : in out Layout_Context; Style : Resolved_Style; Aligned : Descendant_Align)
+   is
       Result : Document_Layout renames C.Result.all;
       Block_Def_H : Pixel_Type renames C.Block_Def_H;
       Block_Left : Pixel_Type renames C.Flow.Block_Left;
       Y : Pixel_Type renames C.Flow.Y;
-      Current_Line_H : Pixel_Type renames C.Flow.Current_Line_H;
       Pending_Space : Boolean renames C.Flow.Pending_Space;
       Margin_Edges : Edge_Pixels :=
         Resolve_Margin_Edges (C, Style.Margin, Style, Block_Width (C));
@@ -2619,12 +2539,11 @@ package body Adi.Widget.Html_View.Lines is
          Rule_H := Pixel_Type'Max (Rule_H, Down (Edges));
       end;
 
-       Current_Line_H := Pixel_Type'Max (Current_Line_H, Rule_H);
-       Rule_Geom :=
-         (X      => Block_Left + Margin_Edges.Left,
-          Y      => Y + (Current_Line_H - Rule_H) / 2.0,
-          Width  => Rule_W,
-          Height => Rule_H);
+      Rule_Geom :=
+        (X      => Block_Left + Margin_Edges.Left,
+         Y      => Y,
+         Width  => Rule_W,
+         Height => Rule_H);
 
       declare
          It : Item := Make_Panel (Any_Part, Rule_Geom, 1);
@@ -2634,7 +2553,10 @@ package body Adi.Widget.Html_View.Lines is
          Result.Items.Append (It);
       end;
 
-      New_Line (C);
+      Y := Y + Rule_H;
+      C.Flow.Current_Line := Strut_Extent (C);
+      C.Flow.X := Line_Start (C);
+      Pending_Space := False;
 
       --  Defer hr's bottom margin so it collapses with the next
       --  sibling or propagates outward through a transparent parent.
@@ -3238,12 +3160,21 @@ package body Adi.Widget.Html_View.Lines is
       Flow : Flow_State renames C.Flow;
    begin
       if Is_Recorded (C, At_Place.Node, Style) then
-         C.Result.Runs.Append (Text_Run'(Start => At_Place, Length => 0, Kind => Line_Break));
+         C.Result.Runs.Append (Text_Run'(Start => At_Place, Length => 0, Kind => Line_Break, others => <>));
       end if;
       Flush_Pending_Margin (C);
       if not Flow.Pending_Markers.Is_Empty then
          Place_Pending_Markers (C);
       end if;
+      declare
+         Line : constant Line_Metrics := Line_Of (C, Style);
+      begin
+         --  Alone on its line it counts in quirks mode too (Quirks Mode
+         --  3.3).
+         if C.View.Doc.Mode = No_Quirks or else not Has_Line_Content (C) then
+            Grow_Line (C, Box_Extent (C, Style, Line.Above, Line.Below));
+         end if;
+      end;
       New_Line (C);
    end Forced_Break;
 
@@ -3253,11 +3184,6 @@ package body Adi.Widget.Html_View.Lines is
       if Style.Display in Display_None | Display_Contents then
          return;
       end if;
-      declare
-         Line : Line_Metrics := Line_Of (C, Style);
-      begin
-         Raise_Line (C, Style, Line.Height, Line.Ascent, Line.Descent);
-      end;
       Forced_Break (C, (Node => Element, Offset => 1), Style);
       if Style.Clear_Mode /= Clear_None then
          Clear_Floats (C, Style.Clear_Mode, 0.0);
@@ -3300,12 +3226,6 @@ package body Adi.Widget.Html_View.Lines is
    procedure Place_Markers_At_Top (C : in out Layout_Context) is
       Flow : Flow_State renames C.Flow;
       X : Pixel_Type renames C.Flow.X;
-      Line_Base_H : Pixel_Type renames C.Flow.Line_Base_H;
-      Line_Base_Ascent : Pixel_Type renames C.Flow.Line_Base_Ascent;
-      Line_Base_Descent : Pixel_Type renames C.Flow.Line_Base_Descent;
-      Current_Line_H : Pixel_Type renames C.Flow.Current_Line_H;
-      Current_Line_Ascent : Pixel_Type renames C.Flow.Current_Line_Ascent;
-      Current_Line_Descent : Pixel_Type renames C.Flow.Current_Line_Descent;
       Line_Runs : Line_Run_Vectors.Vector renames C.Flow.Line_Runs;
    begin
       if Flow.Pending_Markers.Is_Empty then
@@ -3314,10 +3234,8 @@ package body Adi.Widget.Html_View.Lines is
       Place_Pending_Markers (C);
       Finalize_Line (C);
       Line_Runs.Clear;
+      Flow.Current_Line := Strut_Extent (C);
       X := Line_Start (C);
-      Current_Line_H := Line_Base_H;
-      Current_Line_Ascent := Line_Base_Ascent;
-      Current_Line_Descent := Line_Base_Descent;
    end Place_Markers_At_Top;
 
    procedure Mark_Isolate (C : in out Layout_Context; Element : Natural; Closing : Boolean) is

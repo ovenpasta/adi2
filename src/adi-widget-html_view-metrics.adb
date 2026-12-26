@@ -247,60 +247,30 @@ package body Adi.Widget.Html_View.Metrics is
         (if Face.Valid and then Face.M_Height > 0.0 then Pixel_Type (Face.M_Height)
          else Pixel_Type'Max (1.0, Font_Px * 1.2));
       Natural_Line : Pixel_Type := Pixel_Type'Max (1.0, M_H);
-      Result : Pixel_Type := 0.0;
    begin
       if Face.Valid then
          Natural_Line := Pixel_Type'Max (Natural_Line, Pixel_Type (Face.Line_Skip));
       end if;
 
-      case Style.Line_Height.Kind is
-         when LH_Normal =>
-            Result := Natural_Line;
-         when LH_Number =>
-            Result := Pixel_Type'Max
-              (1.0, Clamp_Length (Clamp_Length (Font_Px)
-                                  * Pixel_Type (Clamp_Length (Style.Line_Height.Multiplier))));
-         when LH_Length =>
-            Result := Pixel_Type'Max
-              (1.0,
-               Html_Length_To_Px
-                 (Style.Line_Height.Height,
-                  Scale,
-                  Container_Size => Font_Px,
-                  Font_Size      => Font_Px,
-                  Root_Font_Size => Root_Font_Size,
-                  Viewport_Width => Viewport_Width,
-                  Viewport_Height => Viewport_Height));
-      end case;
-
-      return Pixel_Type'Max (1.0, Result);
+      return
+        (case Style.Line_Height.Kind is
+            when LH_Normal => Natural_Line,
+            when LH_Number =>
+              Pixel_Type'Max
+                (0.0, Clamp_Length (Clamp_Length (Font_Px)
+                                    * Pixel_Type (Clamp_Length (Style.Line_Height.Multiplier)))),
+            when LH_Length =>
+              Pixel_Type'Max
+                (0.0,
+                 Html_Length_To_Px
+                   (Style.Line_Height.Height,
+                    Scale,
+                    Container_Size => Font_Px,
+                    Font_Size      => Font_Px,
+                    Root_Font_Size => Root_Font_Size,
+                    Viewport_Width => Viewport_Width,
+                    Viewport_Height => Viewport_Height)));
    end Line_Height_In;
-
-   function Measure_Line_Height
-     (Style : Resolved_Style;
-      Scale : Pixel_Type;
-      Root_Font_Size : Pixel_Type;
-      Viewport_Width : Pixel_Type;
-      Viewport_Height : Pixel_Type) return Pixel_Type
-   is
-      Font_Px : constant Pixel_Type :=
-        Html_Font_Size_To_Px
-          (Style, Scale, Root_Font_Size, Viewport_Width, Viewport_Height);
-   begin
-      return Line_Height_In
-        (Style, Face_Metrics (Style, Font_Px), Font_Px,
-         Scale, Root_Font_Size, Viewport_Width, Viewport_Height);
-   end Measure_Line_Height;
-
-   --  The ascent of a line Line_H high in Face.
-   function Ascent_In (Face : Adi.Font.Font_Metrics; Line_H : Pixel_Type) return Pixel_Type is
-      Asc : Pixel_Type := (if Face.Valid then Pixel_Type (Face.Ascent) else Line_H * 0.8);
-   begin
-      if Asc <= 0.0 then
-         Asc := Line_H * 0.8;
-      end if;
-      return Pixel_Type'Min (Line_H, Pixel_Type'Max (1.0, Asc));
-   end Ascent_In;
 
    function Measure_Line
      (Style           : Resolved_Style;
@@ -313,18 +283,21 @@ package body Adi.Widget.Html_View.Metrics is
         Html_Font_Size_To_Px
           (Style, Scale, Root_Font_Size, Viewport_Width, Viewport_Height);
       Face    : constant Adi.Font.Font_Metrics := Face_Metrics (Style, Font_Px);
-      Desc    : constant Pixel_Type := (if Face.Valid then Pixel_Type (Face.Descent) else 0.0);
+      --  No face, or one that says nothing: the shares of a usual one.
+      Known   : constant Boolean := Face.Valid and then Face.Ascent > 0.0;
+      Ascent  : constant Pixel_Type := (if Known then Pixel_Type (Face.Ascent) else Font_Px * 0.96);
+      Descent : constant Pixel_Type :=
+        (if Known then Pixel_Type'Max (0.0, Pixel_Type (Face.Descent)) else Font_Px * 0.24);
       Line_H  : constant Pixel_Type :=
         Line_Height_In
           (Style, Face, Font_Px, Scale, Root_Font_Size, Viewport_Width, Viewport_Height);
-      Ascent  : constant Pixel_Type := Ascent_In (Face, Line_H);
+      Above   : constant Pixel_Type :=
+        Ascent + Pixel_Type'Floor ((Line_H - Ascent - Descent) / 2.0);
    begin
-      --  No face, or one that says nothing: what the ascent leaves.
-      return (Height  => Line_H,
-              Ascent  => Ascent,
-              Descent =>
-                (if Desc <= 0.0 then Pixel_Type'Max (0.0, Line_H - Ascent)
-                 else Pixel_Type'Min (Line_H, Desc)));
+      return (Ascent  => Ascent,
+              Descent => Descent,
+              Above   => Above,
+              Below   => Line_H - Above);
    end Measure_Line;
 
    function Line_Key_Of (S : Resolved_Style) return Line_Key is

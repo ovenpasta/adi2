@@ -8,9 +8,12 @@ with Ada.Strings.Fixed;
 with Ada.Unchecked_Conversion;
 with Interfaces;
 with Adi.CSS_Styles.Rule_Pools;
+with Adi.Layout_Util;       use Adi.Layout_Util;
+with Adi.Resolved_Styles;
 with Adi.Widget.Html_View.Cascade;
 with Adi.Widget.Html_View.Images;
 with Adi.Widget.Html_View.Markup;
+with Adi.Widget.Html_View.Metrics;
 with Adi.Widget.Html_View.Replaced;
 with Adi.Widget.Html_View.Work;
 with Adi.Build_Profile;
@@ -42,6 +45,29 @@ package body Adi.Widget.Html_View.Testing is
 
    function Document_Item (H : Html_View_Handle; I : Positive) return Item is
      (View (H).Doc.Layout_Cache.Items.Element (I));
+
+   function Line_Item (H : Html_View_Handle; I : Positive) return Item is
+      V     : Html_View renames View (H).all;
+      It    : Item := Get_Item (To_Widget_Handle (H), I);
+      Style : Resolved_Style;
+      Line  : Metrics.Line_Metrics;
+   begin
+      if It.Kind = Text_Item and then It.Has_Style_Override then
+         --  Its font size has the scale in it.
+         Style := Adi.Resolved_Styles.Ref (It.Style_Override).all;
+         Style.Font_Size :=
+           Pixels_As_Length (Length_To_Px (Style.Font_Size) / V.Content_Scale);
+         Line :=
+           Metrics.Measure_Line
+             (Style, V.Content_Scale,
+              Metrics.Html_Root_Font_Size_Px
+                (V.Doc.Root_Font_Size, V.Content_Scale, V.Geometry.Width, V.Geometry.Height),
+              V.Geometry.Width, V.Geometry.Height);
+         It.Geometry.Y := It.Geometry.Y - (Line.Above - Line.Ascent);
+         It.Geometry.Height := Line.Above + Line.Below;
+      end if;
+      return It;
+   end Line_Item;
 
    procedure Select_Between (H : Html_View_Handle; First, Last : String) is
       Doc : Document_State renames

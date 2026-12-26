@@ -699,6 +699,7 @@ Additional part behavior:
 |----------|--------|---------|
 | `flex-direction` | `row`, `row-reverse`, `column`, `column-reverse` | `flex-direction: column;` |
 | `flex-wrap` | `nowrap`, `wrap`, `wrap-reverse` | `flex-wrap: wrap;` |
+| `flex-flow` | `flex-direction` and `flex-wrap`, either or both in either order; the one left out is reset | `flex-flow: column wrap;` |
 | `justify-content` | `flex-start`, `flex-end`, `center`, `space-between`, `space-around`, `space-evenly` | `justify-content: center;` |
 | `align-items` | `flex-start`, `flex-end`, `center`, `baseline`, `stretch` | `align-items: stretch;` |
 | `align-content` | `flex-start`, `flex-end`, `center`, `space-between`, `space-around`, `stretch` | `align-content: center;` |

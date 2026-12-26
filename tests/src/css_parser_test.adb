@@ -163,6 +163,8 @@ procedure Css_Parser_Test is
        ".ovfinitial { overflow: hidden auto; overflow: initial; }" & ASCII.LF &
        ".ovfunset { overflow: scroll clip; overflow: unset; }" & ASCII.LF &
        ".ovflong { overflow: visible scroll; overflow-x: clip; }" & ASCII.LF &
+       ".flowwrap { flex-direction: column; flex-flow: wrap; }" & ASCII.LF &
+       ".flowlong { flex-flow: wrap column-reverse; flex-wrap: nowrap; }" & ASCII.LF &
        ".flexextra { flex-wrap: wrap; align-self: stretch; align-content: space-between; }" & ASCII.LF &
        ".gridcontainer { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: 1fr 1fr; gap: 10px; }" & ASCII.LF &
        ".gridmixed { display: grid; grid-template-columns: auto auto 1fr; }" & ASCII.LF &
@@ -1737,6 +1739,10 @@ procedure Css_Parser_Test is
         Adi.CSS_Parser.Styles_For_Class (Sheet, "gapcas3");
       Gapcas4_Styles : constant Part_Style_Array :=
         Adi.CSS_Parser.Styles_For_Class (Sheet, "gapcas4");
+      function Flow (Class : String) return Resolved_Style is
+        (Compute_Resolved
+           (Adi.CSS_Parser.Styles_For_Class (Sheet, Class) (Main_Part).Style,
+            No_States, No_States));
       Flexextra_Main : constant Resolved_Style :=
         Compute_Resolved (Flexextra_Styles (Main_Part).Style, No_States, No_States);
       Gridcon_Main   : constant Resolved_Style :=
@@ -1758,6 +1764,13 @@ procedure Css_Parser_Test is
       Gapcas4_Main : constant Resolved_Style :=
         Compute_Resolved (Gapcas4_Styles (Main_Part).Style, No_States, No_States);
    begin
+      Test_Support.Assert
+        (Flow ("flowwrap").Flex_Wrap = Wrap and then Flow ("flowwrap").Flex_Direction = Row,
+         "flex-flow resets the direction it leaves out");
+      Test_Support.Assert
+        (Flow ("flowlong").Flex_Wrap = No_Wrap
+           and then Flow ("flowlong").Flex_Direction = Column_Reverse,
+         "a longhand after flex-flow replaces its half alone");
       Test_Support.Assert (Flexextra_Main.Flex_Wrap = Wrap,
               "flex-wrap wrap should parse");
       Test_Support.Assert (Flexextra_Main.Align_Self = Stretch,
@@ -2211,7 +2224,7 @@ procedure Css_Parser_Test is
         (Dropped (".u { color: red; }") = 0,
          "a sheet the parser carries whole drops nothing");
       Test_Support.Assert
-        (Dropped (".u { flex-flow: row wrap; }") = 1,
+        (Dropped (".u { text-transform: uppercase; }") = 1,
          "a name outside the table is dropped and counted");
       Test_Support.Assert
         (Dropped (".u { -webkit-box-shadow: 0 0 2px red; }") = 1,
@@ -2220,13 +2233,13 @@ procedure Css_Parser_Test is
       --  The :root block reaches Apply_Property through
       --  Build_Root_Metadata, which is a second call site.
       Test_Support.Assert
-        (Dropped (":root { flex-flow: row; }") = 1,
+        (Dropped (":root { text-transform: uppercase; }") = 1,
          "a :root declaration is counted too");
 
       --  Both pipelines walk a selector list rule by rule, so a
       --  declaration under two selectors is reported under each.
       Test_Support.Assert
-        (Dropped (".u, .v { flex-flow: row; }") = 2,
+        (Dropped (".u, .v { text-transform: uppercase; }") = 2,
          "a selector list reports the declaration once per selector");
 
       --  Decl_Of copies a name into a fixed-width key, so it answers a
@@ -2240,7 +2253,7 @@ procedure Css_Parser_Test is
         (Dropped (".u { COLOR: red; }") = 0,
          "an upper-case name the parser carries is carried");
       Test_Support.Assert
-        (Dropped (".u { FLEX-FLOW: row; }") = 1,
+        (Dropped (".u { TEXT-TRANSFORM: uppercase; }") = 1,
          "and one it does not is still counted");
 
       --  Custom properties leave the declaration stream before
@@ -2258,7 +2271,7 @@ procedure Css_Parser_Test is
          OK_S : Boolean;
       begin
          Adi.CSS_Parser.Load_String
-           (S, ".u { flex-flow: row; color: rgb(1, 2, 3); }", OK_S);
+           (S, ".u { text-transform: uppercase; color: rgb(1, 2, 3); }", OK_S);
          Test_Support.Assert (OK_S, "the sheet loads");
          declare
             Styles : constant Part_Style_Array :=
@@ -2807,7 +2820,7 @@ procedure Css_Parser_Test is
 
    --  A negative length or number as written is no value of the properties
    --  CSS restricts; one from a calc() is, and the layout takes it as zero.
-   --  tools/test_css_to_ada.py reads these two tables too.
+   --  tools/test_css_to_ada.py reads these tables too.
    procedure Test_Negative_Literals is
       use type Adi.CSS_Parser.Testing.Count;
       type Text is access constant String;
@@ -2906,6 +2919,24 @@ procedure Css_Parser_Test is
          (new String'("stroke-dashoffset"), new String'("-1px")),
          (new String'("order"), new String'("-1"))];
 
+      Flex_Flow_Refused : constant Decl_List :=
+        [
+         (new String'("flex-flow"), new String'("row column")),
+         (new String'("flex-flow"), new String'("wrap nowrap")),
+         (new String'("flex-flow"), new String'("wrap wrap")),
+         (new String'("flex-flow"), new String'("column wrap row")),
+         (new String'("flex-flow"), new String'("column, wrap")),
+         (new String'("flex-flow"), new String'("column banana")),
+         (new String'("flex-flow"), new String'("initial wrap"))];
+
+      Flex_Flow_Read : constant Decl_List :=
+        [
+         (new String'("flex-flow"), new String'("column")),
+         (new String'("flex-flow"), new String'("wrap-reverse")),
+         (new String'("flex-flow"), new String'("row-reverse  wrap")),
+         (new String'("flex-flow"), new String'("NoWrap Column-Reverse")),
+         (new String'("flex-flow"), new String'("initial"))];
+
       Sheet : Adi.CSS_Parser.Stylesheet;
       OK    : Boolean;
 
@@ -2921,12 +2952,12 @@ procedure Css_Parser_Test is
       end Reports;
    begin
       Put_Line ("Test: negative literals");
-      for D of Negative_Refused loop
+      for D of Decl_List'(Negative_Refused & Flex_Flow_Refused) loop
          Test_Support.Assert
            (Reports (D) = 1 and then not Adi.CSS_Parser.Accepts (D.Name.all, D.Val.all),
             "a widget sheet and a document's refuse " & D.Name.all & ": " & D.Val.all);
       end loop;
-      for D of Negative_Read loop
+      for D of Decl_List'(Negative_Read & Flex_Flow_Read) loop
          Test_Support.Assert
            (Reports (D) = 0 and then Adi.CSS_Parser.Accepts (D.Name.all, D.Val.all),
             "a widget sheet and a document's read " & D.Name.all & ": " & D.Val.all);

@@ -480,6 +480,7 @@ procedure Parser_Slots_Test is
       D ("flex: 1", "flex_grow/0 flex_shrink/0 flex_basis/0"),
       D ("flex-basis: 10px", "flex_basis/0"),
       D ("flex-direction: column", "flex_direction/0"),
+      D ("flex-flow: wrap", "flex_direction/0 flex_wrap/0"),
       D ("flex-grow: 1", "flex_grow/0"),
       D ("flex-shrink: 1", "flex_shrink/0"),
       D ("flex-wrap: wrap", "flex_wrap/0"),

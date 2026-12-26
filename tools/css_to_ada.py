@@ -2668,6 +2668,23 @@ def parse_border_shorthand_components(
     return width, style, color
 
 
+def parse_flex_flow(value: str) -> Optional[tuple[str, str]]:
+    """flex-flow as Ada's (direction, wrap): either or both, in either
+    order, the one left out initial (CSS Flexbox 5.3); None when it is
+    not one."""
+    direction = wrap = None
+    for word in value.lower().split():
+        if direction is None and word in FLEX_DIRECTION_MAP:
+            direction = FLEX_DIRECTION_MAP[word]
+        elif wrap is None and word in FLEX_WRAP_MAP:
+            wrap = FLEX_WRAP_MAP[word]
+        else:
+            return None
+    if direction is None and wrap is None:
+        return None
+    return direction or "Row", wrap or "No_Wrap"
+
+
 def parse_flex_shorthand(value: str):
     """flex as (grow, shrink, basis) with basis "auto", "content" or a
     parsed length; None when it is not one. Adi.CSS_Parser reads the same:
@@ -3586,6 +3603,8 @@ def validate_property_value(property_name: str, value: str) -> bool:
         return low in FLEX_DIRECTION_MAP
     if validator == "flex-wrap":
         return low in FLEX_WRAP_MAP
+    if validator == "flex-flow":
+        return parse_flex_flow(value) is not None
     if validator == "justify-content":
         return align_value(JUSTIFY_CONTENT_MAP, value, False) is not None
     if validator == "align-items":
@@ -4428,6 +4447,7 @@ INITIAL_CLEARS: dict[str, list[str]] = {
               "Clear (Prop_Left)"],
     "flex-direction": ["Clear (Prop_Flex_Direction)"],
     "flex-wrap": ["Clear (Prop_Flex_Wrap)"],
+    "flex-flow": ["Clear (Prop_Flex_Direction)", "Clear (Prop_Flex_Wrap)"],
     "justify-content": ["Clear (Prop_Justify_Content)"],
     "align-items": ["Clear (Prop_Align_Items)"],
     "align-self": ["Clear (Prop_Align_Self)"],
@@ -4647,6 +4667,7 @@ GENERATED_PROPERTY_NAMES = {
     "inset",
     "flex-direction",
     "flex-wrap",
+    "flex-flow",
     "justify-content",
     "align-items",
     "align-self",
@@ -5329,6 +5350,12 @@ def generate_style_chain_ada(properties: dict[str, str]) -> list[str]:
             if value.lower() in FLEX_WRAP_MAP:
                 ada_field = f"Flex_Wrap ({FLEX_WRAP_MAP[value.lower()]})"
         
+        elif prop == "flex-flow":
+            flow = parse_flex_flow(value)
+            if flow:
+                fields.extend((f"Flex_Direction ({flow[0]})", f"Flex_Wrap ({flow[1]})"))
+            continue
+
         # Justify content
         elif prop == "justify-content":
             align = align_value(JUSTIFY_CONTENT_MAP, value, False)

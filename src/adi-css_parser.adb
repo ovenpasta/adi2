@@ -2782,6 +2782,31 @@ package body Adi.CSS_Parser is
       return True;
    end Parse_Justify_Content;
 
+   function Parse_Flex_Direction (V : String; D : out Flex_Direction_Value) return Boolean is
+   begin
+      D := Default_Flex_Direction;
+      if V = "row" then D := Row;
+      elsif V = "row-reverse" then D := Row_Reverse;
+      elsif V = "column" then D := Column;
+      elsif V = "column-reverse" then D := Column_Reverse;
+      else
+         return False;
+      end if;
+      return True;
+   end Parse_Flex_Direction;
+
+   function Parse_Flex_Wrap (V : String; W : out Flex_Wrap_Value) return Boolean is
+   begin
+      W := Default_Flex_Wrap;
+      if V = "nowrap" then W := No_Wrap;
+      elsif V = "wrap" then W := Wrap;
+      elsif V = "wrap-reverse" then W := Wrap_Reverse;
+      else
+         return False;
+      end if;
+      return True;
+   end Parse_Flex_Wrap;
+
    function Parse_Align_Items (Text : String; A : out Align_Items_Value) return Boolean is
       V : constant String := Unqualified (Text, True);
    begin
@@ -3716,6 +3741,7 @@ package body Adi.CSS_Parser is
       D_Flex,
       D_Flex_Basis,
       D_Flex_Direction,
+      D_Flex_Flow,
       D_Flex_Grow,
       D_Flex_Shrink,
       D_Flex_Wrap,
@@ -3872,6 +3898,7 @@ package body Adi.CSS_Parser is
       ("flex                      ", D_Flex),
       ("flex-basis                ", D_Flex_Basis),
       ("flex-direction            ", D_Flex_Direction),
+      ("flex-flow                 ", D_Flex_Flow),
       ("flex-grow                 ", D_Flex_Grow),
       ("flex-shrink               ", D_Flex_Shrink),
       ("flex-wrap                 ", D_Flex_Wrap),
@@ -4209,6 +4236,7 @@ package body Adi.CSS_Parser is
            Whole_Of (Prop_Flex_Grow, Prop_Flex_Shrink, Prop_Flex_Basis),
         when D_Flex_Basis      => Whole_Of (Prop_Flex_Basis),
         when D_Flex_Direction  => Whole_Of (Prop_Flex_Direction),
+        when D_Flex_Flow       => Whole_Of (Prop_Flex_Direction, Prop_Flex_Wrap),
         when D_Flex_Grow       => Whole_Of (Prop_Flex_Grow),
         when D_Flex_Shrink     => Whole_Of (Prop_Flex_Shrink),
         when D_Flex_Wrap       => Whole_Of (Prop_Flex_Wrap),
@@ -5596,20 +5624,44 @@ package body Adi.CSS_Parser is
             end if;
          end;
       elsif Key = D_Flex_Direction then
-         if LV = "row" then Take (Prop_Flex_Direction, Intern (Flex_Direction_Value'(Row)));
-         elsif LV = "row-reverse" then Take (Prop_Flex_Direction, Intern (Flex_Direction_Value'(Row_Reverse)));
-         elsif LV = "column" then Take (Prop_Flex_Direction, Intern (Flex_Direction_Value'(Column)));
-         elsif LV = "column-reverse" then Take (Prop_Flex_Direction, Intern (Flex_Direction_Value'(Column_Reverse)));
-         else
-            Bad_Value;
-         end if;
+         declare
+            D : Flex_Direction_Value;
+         begin
+            if Parse_Flex_Direction (LV, D) then Take (Prop_Flex_Direction, Intern (D)); else Bad_Value; end if;
+         end;
       elsif Key = D_Flex_Wrap then
-         if LV = "nowrap" then Take (Prop_Flex_Wrap, Intern (Flex_Wrap_Value'(No_Wrap)));
-         elsif LV = "wrap" then Take (Prop_Flex_Wrap, Intern (Flex_Wrap_Value'(Wrap)));
-         elsif LV = "wrap-reverse" then Take (Prop_Flex_Wrap, Intern (Flex_Wrap_Value'(Wrap_Reverse)));
-         else
-            Bad_Value;
-         end if;
+         declare
+            W : Flex_Wrap_Value;
+         begin
+            if Parse_Flex_Wrap (LV, W) then Take (Prop_Flex_Wrap, Intern (W)); else Bad_Value; end if;
+         end;
+      elsif Key = D_Flex_Flow then
+         --  Either or both, in either order; the one left out is
+         --  initial (CSS Flexbox 5.3).
+         declare
+            Tokens : Token_Vectors.Vector;
+            D      : Flex_Direction_Value := Default_Flex_Direction;
+            W      : Flex_Wrap_Value := Default_Flex_Wrap;
+            Has_D, Has_W : Boolean := False;
+            Read   : Boolean := True;
+         begin
+            Split_Whitespace_Tokens (LV, Tokens);
+            for T of Tokens loop
+               if not Has_D and then Parse_Flex_Direction (To_String (T), D) then
+                  Has_D := True;
+               elsif not Has_W and then Parse_Flex_Wrap (To_String (T), W) then
+                  Has_W := True;
+               else
+                  Read := False;
+               end if;
+            end loop;
+            if Read and then (Has_D or else Has_W) then
+               Take (Prop_Flex_Direction, Intern (D));
+               Take (Prop_Flex_Wrap, Intern (W));
+            else
+               Bad_Value;
+            end if;
+         end;
       elsif Key = D_Justify_Content then
          declare
             J : Justify_Content_Value;

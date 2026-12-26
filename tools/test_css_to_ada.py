@@ -1233,6 +1233,14 @@ class TestGenerateStyleRulesAda(unittest.TestCase):
         ada = self._gen({"flex-wrap": "wrap"})
         self.assertIn("Flex_Wrap (Wrap)", ada)
 
+    def test_flex_flow(self):
+        for value, direction, wrap in (("column", "Column", "No_Wrap"),
+                                       ("wrap", "Row", "Wrap"),
+                                       ("wrap-reverse  Row-Reverse", "Row_Reverse", "Wrap_Reverse")):
+            ada = self._gen({"flex-flow": value})
+            self.assertIn(f"Flex_Direction ({direction})", ada)
+            self.assertIn(f"Flex_Wrap ({wrap})", ada)
+
     def test_justify_content(self):
         ada = self._gen({"justify-content": "space-between"})
         self.assertIn("Justify_Content (Space_Between)", ada)
@@ -3554,14 +3562,16 @@ class TestRuntimeParserVocabulary(unittest.TestCase):
             {name for name, literal in self._table() if literal in literals},
             css_to_ada.NON_NEGATIVE_PROPERTIES | {"mask-size", "border-spacing"})
 
-    def test_negative_literals_as_css_parser_test_has_them(self):
+    def test_declarations_as_css_parser_test_has_them(self):
         with open(os.path.join(self._root(), "tests", "src", "css_parser_test.adb"),
                   encoding="utf-8") as f:
             source = f.read()
-        for table, valid in (("Negative_Refused", False), ("Negative_Read", True)):
+        for table, least, valid in (
+                ("Negative_Refused", 15, False), ("Negative_Read", 15, True),
+                ("Flex_Flow_Refused", 4, False), ("Flex_Flow_Read", 4, True)):
             text = re.search(table + r" : constant Decl_List :=\n(.*?)\];", source, re.S)
             cases = re.findall(r"String'\(\"(.*?)\"\), new String'\(\"(.*?)\"\)", text.group(1))
-            self.assertGreater(len(cases), 15)
+            self.assertGreater(len(cases), least)
             for name, value in cases:
                 _, diags = css_to_ada.parse_css_with_diagnostics(
                     f".u {{ {name}: {value}; }}")
@@ -4144,7 +4154,7 @@ class TestCSSWideKeywords(unittest.TestCase):
         edge fails here whichever pipeline moved it.
         """
         targets = self.ada_wide_targets()
-        self.assertEqual(len(targets), 151)
+        self.assertEqual(len(targets), 152)
         for name, keys in sorted(targets.items()):
             if name in HTML_ONLY_PROPERTIES:
                 #  The HTML view's alone; the generator refuses it.

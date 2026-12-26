@@ -83,55 +83,14 @@ package body Adi.Widget.Text_Input is
       return (Mods and Mask) /= 0;
    end Is_Mod_Active;
 
-   function Is_Word_Char_At (Line : String; Col : Natural) return Boolean is
-      B : Natural;
-      C : Character;
-   begin
-      if Col >= Line'Length then
-         return False;
-      end if;
-
-      B := Character'Pos (Line (Integer (Col + 1)));
-      if B >= 16#80# then
-         return True;
-      end if;
-
-      C := Line (Integer (Col + 1));
-      return (C in 'a' .. 'z')
-        or else (C in 'A' .. 'Z')
-        or else (C in '0' .. '9')
-        or else C = '_';
-   end Is_Word_Char_At;
-
    procedure Select_Word_At_Caret (W : in out Text_Input_Widget) is
-      Line : constant String := Get_Line (W.Buffer, 1);
-      Cur  : constant Position := Get_Caret (W.Buffer);
-      C    : Natural := Normalize_Column (Line, Cur.Column);
-      S    : Natural;
-      E    : Natural;
-      Want_Word : Boolean;
+      First, Last : Natural;
    begin
-      if Line'Length = 0 then
-         return;
+      Adi.UTF8.Word_At (Get_Line (W.Buffer, 1), Get_Caret (W.Buffer).Column, First, Last);
+      if First < Last then
+         Set_Caret (W.Buffer, (Line => 1, Column => First));
+         Set_Caret (W.Buffer, (Line => 1, Column => Last), Extend_Selection => True);
       end if;
-
-      if C = Line'Length and then C > 0 then
-         C := Prev_Column (Line, C);
-      end if;
-
-      Want_Word := Is_Word_Char_At (Line, C);
-      S := C;
-      while S > 0 and then Is_Word_Char_At (Line, Prev_Column (Line, S)) = Want_Word loop
-         S := Prev_Column (Line, S);
-      end loop;
-
-      E := Next_Column (Line, C);
-      while E < Line'Length and then Is_Word_Char_At (Line, E) = Want_Word loop
-         E := Next_Column (Line, E);
-      end loop;
-
-      Set_Caret (W.Buffer, (Line => 1, Column => S));
-      Set_Caret (W.Buffer, (Line => 1, Column => E), Extend_Selection => True);
    end Select_Word_At_Caret;
 
    --  The characters of Text, a mask each: those Next_Column steps over.

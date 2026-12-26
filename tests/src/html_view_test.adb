@@ -10698,6 +10698,163 @@ procedure Html_View_Test is
       New_Line;
    end Test_Selection_By_Pointer;
 
+   procedure Test_Selection_In_Window is
+      package HV renames Adi.Widget.Html_View;
+      use Adi.CSS_Styles;
+      use Adi.Window;
+      LF     : constant Character := ASCII.LF;
+      W      : constant HV.Html_View_Handle := HV.Create_Handle;
+      Win    : Window_Handle := Create_Window_Handle ("Selection", (300.0, 100.0));
+      Clicks : Natural := 0;
+      Old    : Adi.Core.Pixel_Type;
+
+      procedure On_Link (Self : HV.Html_View_Handle; Href : String) is
+      begin
+         Clicks := Clicks + 1;
+         if Href = "next" then
+            HV.Set_HTML (Self, "<p><a href='last'>link</a></p>");
+         end if;
+      end On_Link;
+
+      procedure Show (HTML : String) is
+      begin
+         HV.Set_HTML (W, "<style>body, p { margin: 0; font-size: 20px }</style>" & HTML);
+         Render (Win);
+      end Show;
+
+      --  The middle of the item showing Needle, By from its left.
+      function Point (Needle : String; By : Adi.Core.Pixel_Type := 3.0) return Adi.Core.Rectangle is
+        (Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, Needle)).Geometry with delta
+         X => Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, Needle)).Geometry.X + By,
+         Y => Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, Needle)).Geometry.Y + 10.0);
+
+      procedure Click (Needle : String; Times : Positive; By : Adi.Core.Pixel_Type := 3.0) is
+         P : constant Adi.Core.Rectangle := Point (Needle, By);
+      begin
+         On_Mouse_Down (Win, P.X, P.Y, Adi.Core.Left_Button, Times);
+         On_Mouse_Up (Win, P.X, P.Y, Adi.Core.Left_Button);
+      end Click;
+
+      --  A long press on Needle, from At_Time.
+      procedure Hold (Needle : String; At_Time : Duration) is
+         P : constant Adi.Core.Rectangle := Point (Needle);
+      begin
+         On_Finger_Down (Win, 1, P.X, P.Y, At_Time);
+         Tick (Win, 0.1);
+         Tick (Win, 2.0);
+         On_Finger_Up (Win, 1, P.X, P.Y, At_Time + 2.1);
+      end Hold;
+
+      procedure Expect (Want, What : String) is
+      begin
+         Assert (HV.Selected_Text (W) = Want, What & ": """ & HV.Selected_Text (W) & """");
+      end Expect;
+
+      function Offset return Adi.Core.Pixel_Type is (Adi.Widget.Get_Scroll_Offset_Y (+W));
+   begin
+      Put_Line ("Test: selection of words and blocks, and by scrolling");
+      Adi.Widget.Set_Part_Style
+        (+W, Adi.Widget.Main_Part,
+         Adi.Widget_Styles.From (Style_Rules'(Overflow_Y => Set (Overflow_Auto), others => <>)).Build);
+      HV.Connect_Link_Click (W, On_Link'Unrestricted_Access);
+      Set_Enforce_Layout_Min_Size (Win, False);
+      Set_Root (Win, +W);
+
+      Show ("<div>lead<p>one t_2-x <b>bo</b>ld <a href='x'>link</a></p><p>next</p>tail</div>");
+      Click ("t_2-x", 2, 16.0);
+      Expect ("t_2", "a double click selects the word");
+      Click ("link", 2);
+      Expect ("link", "of a link");
+      Assert (Clicks = 1, "and follows it");
+      Click ("one", 3);
+      Expect ("one t_2-x bold link", "a triple click selects the block");
+      Click ("bo", 3);
+      Expect ("one t_2-x bold link", "from inside an inline element too");
+      Click ("one", 2, Point ("one", 0.0).Width - 1.0);
+      Expect ("one", "a double click on a word's last letter, the word");
+      Click ("tail", 3);
+      Expect ("tail", "and beside blocks, the text between them");
+      Click ("lead", 3);
+      Expect ("lead", "on either side");
+
+      Hold ("link", 1.0);
+      Expect ("link", "a long press selects the word");
+      Assert (Clicks = 1, "and follows no link");
+
+      Clicks := 0;
+      Show ("<p><a href='next'>link</a></p>");
+      for Count in 1 .. 2 loop
+         Click ("link", Count);
+         Render (Win);
+      end loop;
+      Assert (Clicks = 2, "a quick second click follows a link of the document the first loaded");
+      Clicks := 0;
+      Show ("<p><a href='next'>link</a></p>");
+      for Count in 1 .. 2 loop
+         declare
+            P : constant Adi.Core.Rectangle := Point ("link");
+         begin
+            On_Finger_Down (Win, 1, P.X, P.Y, 10.0 + 0.15 * Count);
+            On_Finger_Up (Win, 1, P.X, P.Y, 10.05 + 0.15 * Count);
+            Render (Win);
+         end;
+      end loop;
+      Assert (Clicks = 2, "and a quick second tap");
+
+      Show ("<details><summary>sum</summary>body</details>");
+      for Count in 1 .. 4 loop
+         Click ("sum", Count);
+         Render (Win);
+         Assert ((Find_Text_Item_Index (W, "body") > 0) = (Count mod 2 = 1),
+                 "quick clicks each toggle a summary:" & Count'Image);
+      end loop;
+      Hold ("sum", 20.0);
+      Render (Win);
+      Expect ("sum", "a long press selects its word");
+      Assert (Find_Text_Item_Index (W, "body") = 0, "and does not toggle it");
+
+      Show ("<details open><summary>sum</summary>body</details><p>after</p>");
+      Click ("after", 2);
+      Click ("sum", 1);
+      Render (Win);
+      Expect ("", "a click on a summary clears");
+      HV.Select_All (W);
+      Expect ("sum" & LF & LF & "after", "what a closed details hides is not text");
+
+      Show ("<p>top</p>" & [for I in 1 .. 60 => 'x'] & "<div style='height: 400px'></div><p>end</p>");
+      declare
+         P : constant Adi.Core.Rectangle := Point ("top", 0.0);
+      begin
+         On_Mouse_Down (Win, P.X, P.Y, Adi.Core.Left_Button, 1);
+         On_Mouse_Move (Win, 290.0, 60.0);
+         Tick (Win, 0.1);
+         Assert (Offset = 0.0, "a drag inside does not scroll");
+         On_Mouse_Move (Win, 290.0, 140.0);
+         Tick (Win, 0.1);
+         Old := Offset;
+         Assert (Old > 0.0, "one below the view does");
+         Tick (Win, 0.1);
+         Assert (Offset > Old, "for as long as it is there");
+         for I in 1 .. 50 loop
+            Tick (Win, 0.1);
+         end loop;
+         Old := Offset;
+         Assert (Nearly_Equal
+                   (Old, Adi.Widget.Get_Scroll_Content_Height (+W) - 100.0, 1.0),
+                 "to the end:" & Old'Image);
+         Expect ("top" & LF & LF & [for I in 1 .. 60 => 'x'] & LF & LF & "end", "selecting on the way");
+         On_Mouse_Move (Win, 0.0, -20.0);
+         Tick (Win, 0.1);
+         Assert (Offset < Old, "and back above it");
+         On_Mouse_Up (Win, 0.0, -20.0, Adi.Core.Left_Button);
+         Old := Offset;
+         Tick (Win, 0.1);
+         Assert (Offset = Old, "until the release");
+      end;
+      Destroy (Win);
+      New_Line;
+   end Test_Selection_In_Window;
+
 begin
    Test_Support.Start_Suite ("HTML view widget test");
 
@@ -10791,6 +10948,7 @@ begin
    Test_Selection_Highlight;
    Test_Highlight_Pixels;
    Test_Selection_By_Pointer;
+   Test_Selection_In_Window;
 
    Test_Support.Finish;
 end Html_View_Test;

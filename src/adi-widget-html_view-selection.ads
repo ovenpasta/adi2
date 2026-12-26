@@ -13,12 +13,19 @@ private package Adi.Widget.Html_View.Selection is
 
    --  The place in the document's text nearest X, Y: in the last layout's
    --  nearest line down, then its nearest item across, the nearest edge
-   --  between characters. Node 0 without text.
-   function Position_At (Self : in out Html_View; X, Y : Pixel_Type) return Text_Position;
+   --  between characters or, Under, where the character there starts.
+   --  Node 0 without text.
+   function Position_At
+     (Self : in out Html_View; X, Y : Pixel_Type; Under : Boolean := False) return Text_Position;
 
    --  Everything between P and the end that stays (Document_State.Anchor)
    --  selected, or, with Restart, nothing, P being that end.
    procedure Move_To (Self : in out Html_View; P : Text_Position; Restart : Boolean := False);
+
+   --  The word at X, Y selected, within its text node (Adi.UTF8.Word_At);
+   --  or the block's own text there, up to the blocks beside or in it.
+   procedure Select_Word (Self : in out Html_View; X, Y : Pixel_Type);
+   procedure Select_Block (Self : in out Html_View; X, Y : Pixel_Type);
 
    --  The whole document, with what a later layout shows of it.
    procedure Select_All (Doc : in out Document_State);

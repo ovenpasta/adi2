@@ -122,8 +122,8 @@ An operation reached through a handle borrows for the length of its call
 when that call can reach an application callback. That is: the four
 wrapper generics the `Widget_Handle` overloads are built from
 (`Wrap_CW_Proc`, `Wrap_Prim_Proc`, `Wrap_CW_Func`, `Wrap_Prim_Func`); the
-ten hand-written event overloads (`Handle_Scroll_Mouse_Down/Move/Up`,
-`On_Mouse_Down/Move/Up/Wheel`, `On_Key_Down/Up`, `On_Text_Input`); the
+eleven hand-written event overloads (`Handle_Scroll_Mouse_Down/Move/Up`,
+`On_Mouse_Down/Move/Up/Wheel`, `On_Long_Press`, `On_Key_Down/Up`, `On_Text_Input`); the
 typed-handle setters that end in an emit — `Set_Scroll_Offset_Y`,
 `Stack.Set_Active`, `Combo_Box.Set_Selected_Index`,
 `List_Box.Select_Row`, `Toggle_Row_Selected`, `Clear_Selection`,

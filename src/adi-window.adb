@@ -157,6 +157,16 @@ package body Adi.Window is
       Root : Widget_Handle);
    procedure Release_Pressed_Widget (W : in out Window);
 
+   --  A press at X, Y, focused and held as On_Mouse_Down has it, and
+   --  handed to the widget there as Kind says.
+   type Press_Kind is (Button_Press, Long_Press);
+   procedure Route_Press
+     (W      : in out Window;
+      X, Y   : Pixel_Type;
+      Button : Adi.Core.Mouse_Button;
+      Clicks : Natural;
+      Kind   : Press_Kind);
+
    --  What SDL reported of a window's graphics device and is not made
    --  good yet.
    type Device_State is (Working, Targets_Reset, Device_Reset);
@@ -2895,6 +2905,17 @@ procedure On_Mouse_Move (W : in out Window; X, Y : Pixel_Type) is
        Button : Adi.Core.Mouse_Button;
        Clicks : Natural := 1)
     is
+   begin
+      Route_Press (W, X, Y, Button, Clicks, Button_Press);
+   end On_Mouse_Down;
+
+   procedure Route_Press
+     (W      : in out Window;
+      X, Y   : Pixel_Type;
+      Button : Adi.Core.Mouse_Button;
+      Clicks : Natural;
+      Kind   : Press_Kind)
+   is
       Guard : Dispatch_Guard;
       pragma Unreferenced (Guard);
       Click_Target  : Widget_Handle := Null_Handle;
@@ -2967,17 +2988,20 @@ procedure On_Mouse_Move (W : in out Window; X, Y : Pixel_Type) is
             if Is_Scrollbar_Part (W.Pressed_Part) then
                W.Scroll_Claimed :=
                  Handle_Scroll_Mouse_Down (Click_Target, CX, CY, Button);
-               if not W.Scroll_Claimed then
-                  Adi.Widget.On_Mouse_Down (Click_Target, CX, CY, Button, Clicks);
-               end if;
-            else
-               Adi.Widget.On_Mouse_Down (Click_Target, CX, CY, Button, Clicks);
+            end if;
+            if not W.Scroll_Claimed then
+               case Kind is
+                  when Button_Press =>
+                     Adi.Widget.On_Mouse_Down (Click_Target, CX, CY, Button, Clicks);
+                  when Long_Press   =>
+                     Adi.Widget.On_Long_Press (Click_Target, CX, CY);
+               end case;
             end if;
          end;
       end if;
 
       Set_Focused_Widget (W, Focus_Target);
-   end On_Mouse_Down;
+   end Route_Press;
 
    --  A release completes a click only while the pointer is still over
    --  the widget that was pressed. Ask the hit test rather than
@@ -3540,7 +3564,7 @@ procedure On_Mouse_Move (W : in out Window; X, Y : Pixel_Type) is
          --  the word; dragged, it selects from here to the finger
          W.Touch.Phase := Touch_Captured;
          W.Touch.Menu_On_Lift := True;
-         On_Mouse_Down (W, X, Y, Left_Button, Clicks => 2);
+         Route_Press (W, X, Y, Left_Button, 2, Long_Press);
       else
          W.Touch.Phase := Touch_Spent;
          On_Mouse_Down (W, X, Y, Right_Button);

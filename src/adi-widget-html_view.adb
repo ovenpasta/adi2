@@ -1839,13 +1839,60 @@ package body Adi.Widget.Html_View is
       end if;
    end Follow_Hover;
 
+   --  How far below the view's content the pointer is, negative above it.
+   function Pointer_Past (Self : Html_View) return Pixel_Type is
+      Content : constant Rectangle :=
+        Content_Box (Self.Geometry, Ref (Get_Resolved_Part_Handle (Self, Main_Part)).all);
+      Y       : Pixel_Type renames Self.Doc.Pointer_Y;
+   begin
+      return Pixel_Type'Min (0.0, Y - Content.Y)
+        + Pixel_Type'Max (0.0, Y - (Content.Y + Content.Height));
+   end Pointer_Past;
+
+   --  The selection up to the pointer, or to what shows nearest it.
+   procedure Select_To_Pointer (Self : in out Html_View) is
+      Past : constant Pixel_Type := Pointer_Past (Self);
+   begin
+      Selection.Move_To
+        (Self, Selection.Position_At (Self, Self.Doc.Pointer_X, Self.Doc.Pointer_Y - Past));
+      if Past /= 0.0 and then Is_Scroll_Enabled_Y (Self) then
+         Request_Tick (Self);
+      end if;
+   end Select_To_Pointer;
+
+   overriding procedure On_Tick (Self : in out Html_View; DT : Duration) is
+      --  Pixels a second for each the pointer is past the edge.
+      Rate : constant := 10.0;
+      Old  : Pixel_Type;
+      Past : Pixel_Type;
+   begin
+      Tick_Scroll_Animations (Self, DT);
+      if Self.Doc = null then
+         return;
+      end if;
+      Drop_Lost_Gesture (Self);
+      if Self.Doc.Gesture /= Drag_Selecting then
+         return;
+      end if;
+      Past := Pointer_Past (Self);
+      if Past /= 0.0 and then Is_Scroll_Enabled_Y (Self) then
+         Old := Get_Scroll_Offset_Y (Self);
+         Set_Scroll_Offset_Y (Self, Old + Past * Rate * Pixel_Type (DT));
+         --  An observer of it may have set another document.
+         if Get_Scroll_Offset_Y (Self) /= Old and then Self.Doc /= null
+           and then Self.Doc.Gesture = Drag_Selecting
+         then
+            Select_To_Pointer (Self);
+         end if;
+      end if;
+   end On_Tick;
+
    overriding procedure On_Mouse_Down
      (Self   : in out Html_View;
       X, Y   : Pixel_Type;
       Button : Mouse_Button;
       Clicks : Natural := 1)
    is
-      pragma Unreferenced (Clicks);
       use Adi.SDL.Events;
       Href   : constant String := Find_Link_At (Self, X, Y);
       Extend : constant Boolean := (SDL_GetModState and SDL_KMOD_SHIFT) /= 0;
@@ -1876,13 +1923,27 @@ package body Adi.Widget.Html_View is
       end if;
 
       Self.Doc.Gesture := Press_Held;
-      Self.Doc.Press_X := X;
-      Self.Doc.Press_Y := Y;
+      Self.Doc.Pointer_X := X;
+      Self.Doc.Pointer_Y := Y;
       if Extend then
          Cancel_Click (Self);
       end if;
-      Selection.Move_To (Self, Selection.Position_At (Self, X, Y), Restart => not Extend);
+      if Clicks <= 1 then
+         Selection.Move_To (Self, Selection.Position_At (Self, X, Y), Restart => not Extend);
+      elsif Clicks = 2 then
+         Selection.Select_Word (Self, X, Y);
+      else
+         Selection.Select_Block (Self, X, Y);
+      end if;
    end On_Mouse_Down;
+
+   overriding procedure On_Long_Press (Self : in out Html_View; X, Y : Pixel_Type) is
+   begin
+      On_Mouse_Down (Self, X, Y, Left_Button, Clicks => 2);
+      if Self.Doc /= null then
+         Cancel_Click (Self);
+      end if;
+   end On_Long_Press;
 
    overriding procedure On_Mouse_Move
      (Self : in out Html_View;
@@ -1896,13 +1957,15 @@ package body Adi.Widget.Html_View is
 
       Drop_Lost_Gesture (Self);
       if Self.Doc.Gesture = Press_Held
-        and then Is_Drag (X - Self.Doc.Press_X, Y - Self.Doc.Press_Y)
+        and then Is_Drag (X - Self.Doc.Pointer_X, Y - Self.Doc.Pointer_Y)
       then
          Self.Doc.Gesture := Drag_Selecting;
          Cancel_Click (Self);
       end if;
       if Self.Doc.Gesture = Drag_Selecting then
-         Selection.Move_To (Self, Selection.Position_At (Self, X, Y));
+         Self.Doc.Pointer_X := X;
+         Self.Doc.Pointer_Y := Y;
+         Select_To_Pointer (Self);
       else
          Follow_Hover (Self, X, Y);
       end if;

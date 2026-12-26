@@ -4044,6 +4044,21 @@ package body Adi.Widget is
       end if;
    end On_Mouse_Down;
 
+   procedure On_Long_Press
+     (H    : Widget_Handle;
+      X, Y : Pixel_Type)
+   is
+      Ptr : constant Widget_Access := Resolve_Handle (H);
+   begin
+      if Ptr /= null then
+         declare
+            Pin : constant Widget_Ref := Borrow (H);
+         begin
+            On_Long_Press (Pin.Ptr.all, X, Y);
+         end;
+      end if;
+   end On_Long_Press;
+
    procedure On_Mouse_Move
      (H    : Widget_Handle;
       X, Y : Pixel_Type)
@@ -4612,6 +4627,14 @@ package body Adi.Widget is
          return;
       end if;
    end On_Mouse_Down;
+
+   procedure On_Long_Press
+     (W    : in out Widget;
+      X, Y : Pixel_Type)
+   is
+   begin
+      On_Mouse_Down (Widget'Class (W), X, Y, Left_Button, Clicks => 2);
+   end On_Long_Press;
 
    procedure On_Mouse_Move
      (W    : in out Widget;

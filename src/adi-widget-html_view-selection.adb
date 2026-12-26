@@ -20,20 +20,41 @@ package body Adi.Widget.Html_View.Selection is
       elsif P.Node = Run.Start.Node then Natural'Min (Run.Length, P.Offset - Run.Start.Offset)
       else Run.Length);
 
-   procedure Select_All (Doc : in out Document_State) is
-      Last : constant Natural := Doc.Source_Nodes;
+   function Break_Of (Doc : Document_State; Node : Positive) return Text_Break is
+     (if Node <= Natural (Doc.Layout_Cache.Text_Breaks.Length)
+      then Doc.Layout_Cache.Text_Breaks (Node) else No_Break);
+
+   --  The end of what Root holds: of its last descendant.
+   function End_Of (Doc : Document_State; Root : Positive) return Text_Position is
+      Last : Positive := Root;
    begin
-      if Last = 0 then
-         Doc.Selected := (others => <>);
-         return;
-      end if;
+      loop
+         declare
+            N   : Node renames Doc.Nodes.Constant_Reference (Last).Element.all;
+            Kid : Natural := 0;
+         begin
+            case N.Kind is
+               when Text_Node    => return (Last, Length (N.Text) + 1);
+               when Break_Node   => null;
+               when Element_Node =>
+                  for K of reverse N.Children loop
+                     Kid := K;
+                     exit when Kid /= 0;
+                  end loop;
+            end case;
+            if Kid = 0 then
+               return (Last, 1);
+            end if;
+            Last := Kid;
+         end;
+      end loop;
+   end End_Of;
+
+   procedure Select_All (Doc : in out Document_State) is
+   begin
       Doc.Selected :=
-        (First => (Node => 1, Offset => 1),
-         Last  =>
-           (Node   => Last,
-            Offset =>
-              (if Doc.Nodes (Last).Kind = Text_Node then Length (Doc.Nodes (Last).Text) + 1
-               else 1)));
+        (if Doc.Source_Nodes = 0 then (others => <>)
+         else (First => (Node => 1, Offset => 1), Last => End_Of (Doc, 1)));
       Doc.Anchor := Doc.Selected.First;
    end Select_All;
 
@@ -65,7 +86,9 @@ package body Adi.Widget.Html_View.Selection is
       return (Run.Start.Node, Offset);
    end Place_Of;
 
-   function Position_At (Self : in out Html_View; X, Y : Pixel_Type) return Text_Position is
+   function Position_At
+     (Self : in out Html_View; X, Y : Pixel_Type; Under : Boolean := False) return Text_Position
+   is
       L       : Document_Layout renames Self.Doc.Layout_Cache;
       Content : constant Rectangle :=
         Content_Box (Self.Geometry, Ref (Get_Resolved_Part_Handle (Self, Main_Part)).all);
@@ -135,7 +158,8 @@ package body Adi.Widget.Html_View.Selection is
          end loop;
          return Place_Of
            (Self.Doc.all, L.Runs (It.Source), Text'Length,
-            (if abs (Edge_Of (Self, It, Low) - PX) < abs (Edge_Of (Self, It, High) - PX)
+            (if Under
+               or else abs (Edge_Of (Self, It, Low) - PX) < abs (Edge_Of (Self, It, High) - PX)
              then Low else High));
       end;
    end Position_At;
@@ -155,6 +179,56 @@ package body Adi.Widget.Html_View.Selection is
       end if;
    end Move_To;
 
+   --  Selects from First to Last, First staying while the pointer moves.
+   procedure Select_Between (Self : in out Html_View; First, Last : Text_Position) is
+   begin
+      Move_To (Self, First, Restart => True);
+      Move_To (Self, Last);
+   end Select_Between;
+
+   procedure Select_Word (Self : in out Html_View; X, Y : Pixel_Type) is
+      P           : constant Text_Position := Position_At (Self, X, Y, Under => True);
+      First, Last : Natural;
+   begin
+      if P.Node /= 0 then
+         UTF8.Word_At (To_String (Self.Doc.Nodes (P.Node).Text), P.Offset - 1, First, Last);
+         Select_Between (Self, (P.Node, First + 1), (P.Node, Last + 1));
+      end if;
+   end Select_Word;
+
+   procedure Select_Block (Self : in out Html_View; X, Y : Pixel_Type) is
+      Doc   : Document_State renames Self.Doc.all;
+      Low   : Natural := Position_At (Self, X, Y).Node;
+      High  : Natural;
+      Block : Natural;
+   begin
+      if Low = 0 then
+         return;
+      end if;
+      Block := Doc.Nodes (Low).Parent;
+      while Block /= 0 and then Break_Of (Doc, Block) = No_Break loop
+         Low := Block;
+         Block := Doc.Nodes (Low).Parent;
+      end loop;
+      High := Low;
+      if Block /= 0 then
+         declare
+            Kids : constant Node_Index_Vectors.Vector := Doc.Nodes (Block).Children;
+            At_Kid : constant Natural := Doc.Nodes (Low).Position;
+         begin
+            for K in reverse 1 .. At_Kid - 1 loop
+               exit when Kids (K) /= 0 and then Break_Of (Doc, Kids (K)) /= No_Break;
+               Low := (if Kids (K) = 0 then Low else Kids (K));
+            end loop;
+            for K in At_Kid + 1 .. Kids.Last_Index loop
+               exit when Kids (K) /= 0 and then Break_Of (Doc, Kids (K)) /= No_Break;
+               High := (if Kids (K) = 0 then High else Kids (K));
+            end loop;
+         end;
+      end if;
+      Select_Between (Self, (Low, 1), End_Of (Doc, High));
+   end Select_Block;
+
    function Text (Doc : Document_State) return String is
       First : Text_Position renames Doc.Selected.First;
       Last  : Text_Position renames Doc.Selected.Last;
@@ -169,10 +243,6 @@ package body Adi.Widget.Html_View.Selection is
       Parting : Text_Break := No_Break;
       --  The elements around the node reached, innermost last.
       Open    : Node_Index_Vectors.Vector;
-
-      function Break_Of (Element : Positive) return Text_Break is
-        (if Element <= Natural (Doc.Layout_Cache.Text_Breaks.Length)
-         then Doc.Layout_Cache.Text_Breaks (Element) else No_Break);
 
       procedure Part (Lines : Positive) is
       begin
@@ -202,7 +272,7 @@ package body Adi.Widget.Html_View.Selection is
 
       procedure Enter (Element : Positive) is
       begin
-         case Break_Of (Element) is
+         case Break_Of (Doc, Element) is
             when No_Break        => null;
             when Block_Break     => Part (1);
             when Paragraph_Break => Part (2);
@@ -220,7 +290,7 @@ package body Adi.Widget.Html_View.Selection is
       end Enter;
 
       procedure Leave (Element : Positive) is
-         Break : constant Text_Break := Break_Of (Element);
+         Break : constant Text_Break := Break_Of (Doc, Element);
       begin
          case Break is
             when No_Break              => null;

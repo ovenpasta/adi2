@@ -101,26 +101,6 @@ package body Adi.Widget.Text_Editor is
                  (Float'Max (0.0, Float (Viewport_H / Line_Skip))))));
    end Lines_Per_Page_From_Viewport;
 
-   function Is_Word_Char_At (Line : String; Col : Natural) return Boolean is
-      B : Natural;
-      C : Character;
-   begin
-      if Col >= Line'Length then
-         return False;
-      end if;
-
-      B := Character'Pos (Line (Integer (Col + 1)));
-      if B >= 16#80# then
-         return True;
-      end if;
-
-      C := Line (Integer (Col + 1));
-      return (C in 'a' .. 'z')
-        or else (C in 'A' .. 'Z')
-        or else (C in '0' .. '9')
-        or else C = '_';
-   end Is_Word_Char_At;
-
    procedure Ensure_Caret_Visible
      (W         : in out Text_Editor_Widget;
       Caret_Row : Positive;
@@ -237,39 +217,14 @@ package body Adi.Widget.Text_Editor is
    end Selection_Columns_For_Row;
 
    procedure Select_Word_At_Caret (W : in out Text_Editor_Widget) is
-      Caret : constant Position := Get_Caret (W.Buffer);
-      Line  : constant String := Get_Line (W.Buffer, Caret.Line);
-      C     : Natural := Normalize_Column (Line, Caret.Column);
-      S     : Natural;
-      E     : Natural;
-      Want_Word : Boolean;
+      Caret       : constant Position := Get_Caret (W.Buffer);
+      First, Last : Natural;
    begin
-      if Line'Length = 0 then
-         return;
+      Adi.UTF8.Word_At (Get_Line (W.Buffer, Caret.Line), Caret.Column, First, Last);
+      if First < Last then
+         Set_Caret (W.Buffer, (Line => Caret.Line, Column => First));
+         Set_Caret (W.Buffer, (Line => Caret.Line, Column => Last), Extend_Selection => True);
       end if;
-
-      if C = Line'Length and then C > 0 then
-         C := Prev_Column (Line, C);
-      end if;
-
-      Want_Word := Is_Word_Char_At (Line, C);
-      S := C;
-      while S > 0
-        and then Is_Word_Char_At (Line, Prev_Column (Line, S)) = Want_Word
-      loop
-         S := Prev_Column (Line, S);
-      end loop;
-
-      E := Next_Column (Line, C);
-      while E < Line'Length
-        and then Is_Word_Char_At (Line, E) = Want_Word
-      loop
-         E := Next_Column (Line, E);
-      end loop;
-
-      Set_Caret (W.Buffer, (Line => Caret.Line, Column => S));
-      Set_Caret (W.Buffer, (Line => Caret.Line, Column => E),
-                 Extend_Selection => True);
    end Select_Word_At_Caret;
 
    procedure Fire_Changed (W : in out Text_Editor_Widget'Class) is

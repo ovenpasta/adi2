@@ -593,7 +593,7 @@ package Adi.Widget is
 
    --  Whether a long press of a finger selects the word under it, before
    --  the context menu opens, as it does in text widgets. The window then
-   --  delivers it as a double click. Default False.
+   --  delivers it to On_Long_Press. Default False.
    function Selects_Word_On_Long_Press (W : Widget) return Boolean
    is (False);
    function Selects_Word_On_Long_Press (H : Widget_Handle) return Boolean;
@@ -613,6 +613,14 @@ package Adi.Widget is
       X, Y   : Pixel_Type;
       Button : Mouse_Button;
       Clicks : Natural := 1);
+   --  A finger held still where Selects_Word_On_Long_Press. By default a
+   --  double click's press: On_Mouse_Down with the left button, Clicks 2.
+   procedure On_Long_Press
+     (W    : in out Widget;
+      X, Y : Pixel_Type);
+   procedure On_Long_Press
+     (H    : Widget_Handle;
+      X, Y : Pixel_Type);
    procedure On_Mouse_Move
      (W    : in out Widget;
       X, Y : Pixel_Type);

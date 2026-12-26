@@ -57,4 +57,10 @@ private package Adi.UTF8 is
    with Pre  => Col < Text'Length,
         Post => First <= Col and then Col < Last and then Last <= Text'Length;
 
+   --  The word Col is in, or before at the end of Text, as a double click
+   --  selects it: from column First to Last, letters, digits, underscores
+   --  and all past ASCII, or else the run of others there.
+   procedure Word_At (Text : String; Col : Natural; First, Last : out Natural)
+   with Post => First <= Last and then Last <= Text'Length;
+
 end Adi.UTF8;

@@ -399,6 +399,13 @@ package Adi.Widget.Html_View is
       X, Y   : Pixel_Type;
       Button : Mouse_Button);
 
+   --  Selecting past its top or bottom, a view that scrolls does.
+   overriding procedure On_Tick (Self : in out Html_View; DT : Duration);
+
+   overriding function Selects_Word_On_Long_Press (Self : Html_View) return Boolean is (True);
+   --  Selects the word, and activates no link or summary.
+   overriding procedure On_Long_Press (Self : in out Html_View; X, Y : Pixel_Type);
+
    --  Ctrl+A selects all, Ctrl+C copies the selected text.
    overriding procedure On_Key_Down
      (Self     : in out Html_View;
@@ -1069,10 +1076,10 @@ private
       Source_Nodes    : Natural := 0;
       Selected        : Text_Selection;
       --  The end of it that stays while the pointer moves the other; what
-      --  the pointer is doing, and where it went down.
+      --  the pointer is doing, and where it went down or, selecting, is.
       Anchor          : Text_Position;
       Gesture         : Pointer_Gesture := No_Gesture;
-      Press_X, Press_Y : Pixel_Type := 0.0;
+      Pointer_X, Pointer_Y : Pixel_Type := 0.0;
       Links           : Link_Fragment_Vectors.Vector;
       Image_Cache     : Cached_Image_Vectors.Vector;
       Image_Index     : Image_Index_Maps.Map;

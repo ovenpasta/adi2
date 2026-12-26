@@ -122,4 +122,27 @@ package body Adi.UTF8 is
       end loop;
    end Letter_At;
 
+   procedure Word_At (Text : String; Col : Natural; First, Last : out Natural) is
+      function In_Word (C : Natural) return Boolean is
+        (Text (Text'First + C) in 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_'
+                                  | Character'Val (16#80#) .. Character'Val (16#FF#));
+      Word : Boolean;
+   begin
+      First := Normalize_Column (Text, Col);
+      if First = Text'Length then
+         First := Prev_Column (Text, First);
+      end if;
+      Last := First;
+      if Text'Length = 0 then
+         return;
+      end if;
+      Word := In_Word (First);
+      while First > 0 and then In_Word (Prev_Column (Text, First)) = Word loop
+         First := Prev_Column (Text, First);
+      end loop;
+      while Last < Text'Length and then In_Word (Last) = Word loop
+         Last := Next_Column (Text, Last);
+      end loop;
+   end Word_At;
+
 end Adi.UTF8;

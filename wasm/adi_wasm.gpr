@@ -30,6 +30,7 @@ project Adi_Wasm is
 
    for Source_Dirs use
      ("src",                     --  WASM substitute bodies (__wasm)
+      "obj/rts",                 --  runtime units, copied by the Makefile
       "../src",
       "../src/svg",
       "../src/svg/plutosvg",
@@ -83,6 +84,9 @@ project Adi_Wasm is
       --  them ("literal out of range of Standard.Character").
       for Default_Switches ("Ada") use
         ("--target=wasm32", "-O1", "-gnat2022", "-gnatX0");
+      --  A descendant of System compiles only as a runtime unit.
+      for Switches ("system-img_wchar.adb") use
+        ("--target=wasm32", "-O1", "-gnatg");
    end Compiler;
 
 end Adi_Wasm;

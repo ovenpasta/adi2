@@ -3,8 +3,10 @@
 
 pragma Ada_2022;
 
+--  Some units only the private part uses are not "private with": GNAT-LLVM
+--  for wasm32 loses sight of those past the first container there.
 with Ada.Containers.Vectors;
-private with Ada.Finalization;
+with Ada.Finalization;
 with Adi.Bidi.Algorithm;
 with Adi.CSS_Parser;
 with Adi.CSS_Styles;
@@ -12,13 +14,13 @@ with Adi.Font;
 with Adi.HTML_Refresh;
 with Adi.Image;
 private with Adi.CSS_Media;
-private with Adi.CSS_Styles.Rule_Pools;
+with Adi.CSS_Styles.Rule_Pools;
 private with Adi.HTML_Selectors;
 private with Adi.Value_Arenas;
-private with Ada.Containers.Indefinite_Hashed_Maps;
-private with Ada.Containers.Ordered_Maps;
+with Ada.Containers.Indefinite_Hashed_Maps;
+with Ada.Containers.Ordered_Maps;
 private with Interfaces;
-private with Ada.Strings.Hash;
+with Ada.Strings.Hash;
 with Adi.Signal;
 
 package Adi.Widget.Html_View is

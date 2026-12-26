@@ -126,9 +126,9 @@ documents the stack must hold (on macOS an overflow is fatal, see
 | `Max_Table_Rows` | 65,536 | rows a table lays out | not laid out |
 | `Max_Table_Cells` | 4 Mi | a table's grid cells | fewer columns |
 | `Max_Rowspan_Columns` | 64 | columns a rowspan adds past the widest row | the cell is dropped |
-| `Max_Grid_Row_Line` | 65,536 | a grid item's row line and row span, a grid's declared rows | read as it |
+| `Max_Grid_Row_Line` | 65,536 | a grid item's row line and row span, a grid's declared and repeated rows | read as it |
 | `Max_Grid_Row_Spans` | 65,536 | rows past their first a grid's items span together (one-row items cost nothing); each row they cover costs about 450 bytes at `Max_Grid_Columns`, the worst grid taking some 40 MB and 0.3 s | the item spans one row |
-| `Max_Grid_Columns` | 1,024 | a grid's columns | read as it |
+| `Max_Grid_Columns` | 1,024 | a grid's columns, implicit and repeated ones among them | read as it; under `grid-auto-flow: column` items past the last go there |
 | `Max_Alt_Text_Bytes` | 4,096 | bytes of an `img`'s alt text its fallback box lays out | cut at a character's start |
 | `Max_Attribute_Value` | 10⁷ | a presentational attribute's length (`width`, `cellpadding`, `hspace`, ...) | read as it |
 | `Max_Legacy_Color_Length` | 128 | characters of a legacy colour value (`bgcolor`, `color`, ...) read past its named and `#rgb` forms | ignored |

@@ -554,7 +554,8 @@ package Adi.Layout_Util is
      and then (for all I of Items =>
                  I.First >= Tracks'First and then I.Span <= Tracks'Last - I.First + 1);
 
-   --  Sizes and the gaps between them.
+   --  Sizes and the gaps between them. A collapsed track (7.2.3.2) is one
+   --  of -Gap, here and in Size_Tracks: it takes up one gap beside it.
    function Tracks_Extent (Sizes : Pixel_Array; Gap : Pixel_Type) return Pixel_Type;
 
    --  The columns and rows as the widgets' solver takes them, until they
@@ -666,9 +667,18 @@ package Adi.Layout_Util is
       Container : Rectangle) return Grid_Layout_Context;
 
    --  The same for a container whose tracks Size_Tracks sizes: the
-   --  template as written, whatever its tracks, and no Column_Tracks. One
-   --  with an auto-repeat counts as none.
-   function Make_Explicit_Grid (Style : Resolved_Style) return Grid_Layout_Context;
+   --  template as written, whatever its tracks, and no Column_Tracks;
+   --  no columns where neither template nor areas have any. An auto-repeat
+   --  is repeated as many times as given.
+   function Make_Explicit_Grid
+     (Style : Resolved_Style; Column_Repeats, Row_Repeats : Positive := 1)
+      return Grid_Layout_Context;
+
+   --  How many tracks List names, its auto-repeat repeated Repeats times.
+   function Track_Count (List : Grid_Track_List; Repeats : Positive) return Natural is
+     (List.Count
+      + (if List.Repeat.Kind = No_Auto_Repeat then 0
+         else (Repeats - 1) * (List.Repeat.Last - List.Repeat.First + 1)));
 
    --  An active grid item placed by its own style's numeric fields.
    function Make_Grid_Child_Info
@@ -686,16 +696,27 @@ package Adi.Layout_Util is
    --  A container's grid-template-areas.
    function Areas_Of (Style : Resolved_Style) return Adi.Grid_Areas.Area_Map;
 
-   --  An item's first column and row, 0 for auto, and the columns and
+   --  A line that is auto.
+   Auto_Line : constant Integer := Integer'First;
+
+   --  An item's first column and row, or Auto_Line, and the columns and
    --  rows it spans, in Context's grid (CSS Grid 8.3, 8.3.1). Each of
    --  its four lines is the one its style names (Grid_Lines), or where
    --  none is named, its numeric field's: Grid_Column or Grid_Row as a
    --  line, the span fields as a span. A name is looked up among the
    --  template's line names and the -start and -end lines each area
-   --  gives; lines past the explicit grid all carry every name. Lines
-   --  before the first, and columns past the last, are not tracks Adi
-   --  makes: a line before the grid is read as its first, and
-   --  Grid_Placement holds a column within the grid.
+   --  gives; lines outside the explicit grid all carry every name, those
+   --  before its first being less than 1.
+   procedure Place_Lines
+     (Context                : Grid_Layout_Context;
+      Item                   : Resolved_Style;
+      Column, Row            : out Integer;
+      Column_Span, Row_Span  : out Positive);
+
+   --  The same, 0 for auto, in a widget's grid, which makes no track
+   --  before the first and no column past the last: a line before the
+   --  grid is read as its first, and Grid_Placement holds a column
+   --  within the grid.
    procedure Place_Item
      (Context                : Grid_Layout_Context;
       Item                   : Resolved_Style;

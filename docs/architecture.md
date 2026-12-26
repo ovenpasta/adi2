@@ -303,7 +303,7 @@ opened later and landing on the recycled address reads a stale line skip.
 **Adi.Layout_Util** (`adi-layout_util.ads`): Layout algorithms.
 - Box model, edge/border extraction, alignment
 - Flexbox and grid layout (`Compute_Grid_Layout` / `Grid_To_Rectangles`); the contexts carry the container's `direction`, and `rtl` mirrors the inline axis
-- Grid item placement: `Adi.Grid_Placement` (`adi-grid_placement.ads`), CSS Grid 8.5, sparse, no implicit columns
+- Grid item placement: `Adi.Grid_Placement` (`adi-grid_placement.ads`), CSS Grid 8.5, sparse or dense; documents add implicit columns, widgets do not
   - Taken cells are a bit set of columns per covered row
   - The auto-placement cursor keeps the columns its window of rows takes as a queue of unions and slides it a row at a time
   - A search costs the rows and words it reads, not the items already placed

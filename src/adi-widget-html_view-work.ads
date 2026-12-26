@@ -28,7 +28,8 @@ pragma Ada_2022;
 --    out to measure content among them; a measurement standing for
 --    laying an item out, one; a table row read, a border line drawn,
 --    one, and one for each cell or segment; a grid's axis sized, one,
---    and one for each Tracks_Per_Unit tracks it has and items cover.
+--    and one for each Tracks_Per_Unit tracks it has and items cover;
+--    one for each Steps_Per_Unit steps Adi.Grid_Placement takes.
 --  - Float_Phase: a step a float query takes (Adi.HTML_Floats).
 private package Adi.Widget.Html_View.Work is
 
@@ -36,6 +37,7 @@ private package Adi.Widget.Html_View.Work is
    Matched_Rule_Units  : constant := 16;
    Text_Bytes_Per_Unit : constant := 64;
    Tracks_Per_Unit     : constant := 16;
+   Steps_Per_Unit      : constant := 256;
 
    --  What one unit of Phase weighs in the meter.
    function Weight (Phase : Work_Phase) return Long_Long_Integer

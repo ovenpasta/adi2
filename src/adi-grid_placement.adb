@@ -69,6 +69,21 @@ package body Adi.Grid_Placement is
       Work := Work + Steps;
    end Tick;
 
+   --  Where the last item of a shape went, packing densely: cells are
+   --  only ever taken, so the next one goes no earlier.
+   type Shape is record
+      Column, Row_Span, Col_Span : Natural;
+   end record;
+   type Cell is record
+      Row, Column : Positive := 1;
+   end record;
+   function Shape_Hash (S : Shape) return Ada.Containers.Hash_Type is
+     (Ada.Containers.Hash_Type'Mod
+        ((Long_Long_Integer (S.Column) * 65_599 + Long_Long_Integer (S.Row_Span)) * 65_599
+         + Long_Long_Integer (S.Col_Span)));
+   package Shape_Maps is new Ada.Containers.Hashed_Maps
+     (Key_Type => Shape, Element_Type => Cell, Hash => Shape_Hash, Equivalent_Keys => "=");
+
    --  The cells items take, and a window of rows the cursor tries.
    --
    --  The window is a queue of rows: a front, Top to Front_Last, keeps
@@ -78,9 +93,11 @@ package body Adi.Grid_Placement is
    --  to the back; once Top passes the front, the window is built again
    --  as a front. Placing an item drops the window.
    type Occupancy is new Ada.Finalization.Limited_Controlled with record
-      Cols, Words : Positive := 1;
-      --  Rows' bit sets, Words to a row, in the order rows are first
-      --  taken; Slots of them in use.
+      --  Words of a row the grid's columns reach.
+      Words      : Positive := 1;
+      --  Rows' bit sets, Stride words to a row, in the order rows are
+      --  first taken; Slots of them in use.
+      Stride     : Positive := 1;
       Pool       : Word_Array_Access;
       Slots      : Natural := 0;
       Slot_Of    : Row_Slot_Maps.Map;
@@ -113,8 +130,8 @@ package body Adi.Grid_Placement is
 
    procedure Init (O : in out Occupancy; Cols : Positive) is
    begin
-      O.Cols    := Cols;
       O.Words   := Word_Of (Cols);
+      O.Stride  := O.Words;
       O.Pool    := new Word_Array'(1 .. 4 * O.Words => 0);
       O.Suffix  := new Word_Array'(1 .. O.Words => 0);
       O.Back    := new Word_Array'(1 .. O.Words => 0);
@@ -134,7 +151,7 @@ package body Adi.Grid_Placement is
       Position := O.Slot_Of.Find (R);
       return
         (if Row_Slot_Maps.Has_Element (Position)
-         then (Row_Slot_Maps.Element (Position) - 1) * O.Words
+         then (Row_Slot_Maps.Element (Position) - 1) * O.Stride
          else -1);
    end Base_Of;
 
@@ -145,7 +162,7 @@ package body Adi.Grid_Placement is
       if Base >= 0 then
          return Base;
       end if;
-      if (O.Slots + 1) * O.Words > O.Pool'Length then
+      if (O.Slots + 1) * O.Stride > O.Pool'Length then
          declare
             Grown : constant Word_Array_Access :=
               new Word_Array'(1 .. 2 * O.Pool'Length => 0);
@@ -159,7 +176,7 @@ package body Adi.Grid_Placement is
       O.Slots := O.Slots + 1;
       O.Slot_Of.Insert (R, O.Slots);
       O.Max_Row := Natural'Max (O.Max_Row, R);
-      return (O.Slots - 1) * O.Words;
+      return (O.Slots - 1) * O.Stride;
    end New_Base;
 
    --  The window as a front of rows First to Last.
@@ -197,7 +214,7 @@ package body Adi.Grid_Placement is
                      O.Window (K) := O.Window (K) or O.Pool (Base + K);
                   end loop;
                end if;
-               O.Suffix (At_R + 1 .. At_R + W) := O.Window.all;
+               O.Suffix (At_R + 1 .. At_R + W) := O.Window (1 .. W);
                Tick (Work_Count (W));
             end;
          end loop;
@@ -243,7 +260,7 @@ package body Adi.Grid_Placement is
             end loop;
          end;
       else
-         O.Window.all := O.Back.all;
+         O.Window (1 .. W) := O.Back (1 .. W);
          Tick (Work_Count (W));
       end if;
    end Set_Window;
@@ -348,10 +365,6 @@ package body Adi.Grid_Placement is
       return 0;
    end Find_Run;
 
-   --  The last row Span rows from R cover, Natural'Last at most.
-   function Last_Row (R, Span : Positive) return Positive is
-     (if R > Natural'Last - (Span - 1) then Natural'Last else R + (Span - 1));
-
    --  The first row from From on where rows of Span rows take none of
    --  columns C to C + CS - 1.
    function First_Free_Row (O : Occupancy; From, Span : Positive; C, CS : Positive) return Positive is
@@ -379,24 +392,76 @@ package body Adi.Grid_Placement is
       Col_Span      : out Natural_Array;
       Rows          : out Natural)
    is
-      Cols : constant Positive := Columns;
-      O    : Occupancy;
+      Cols : Natural := Columns;
+   begin
+      Rows := Explicit_Rows;
+      Place (Cols, Rows, Columns, Natural'Last, False,
+             Children, Row_Start, Col_Start, Row_Span, Col_Span);
+   end Place;
 
-      procedure Put (I : Positive; R, C : Positive) is
-         Last : constant Positive := Last_Row (R, Row_Span (I));
+   procedure Place
+     (Columns      : in out Natural;
+      Rows         : in out Natural;
+      Most_Columns : Positive;
+      Most_Rows    : Positive;
+      Dense        : Boolean;
+      Children     : Adi.Layout_Util.Grid_Child_Info_Array;
+      Row_Start    : out Natural_Array;
+      Col_Start    : out Natural_Array;
+      Row_Span     : out Natural_Array;
+      Col_Span     : out Natural_Array;
+      Charge       : access procedure (Steps : Natural) := null)
+   is
+      Cols    : Natural renames Columns;
+      O       : Occupancy;
+      Charged : Work_Count := 0;
+      --  The columns there may come to be.
+      Room    : Natural;
+
+      procedure Put (I : Positive; At_Row, C : Positive) is
+         R    : constant Positive := Positive'Min (At_Row, Most_Rows);
+         Last : constant Positive := Positive'Min (Last_Row (R, Row_Span (I)), Most_Rows);
       begin
          Row_Start (I) := R;
          Col_Start (I) := C;
          Mark (O, R, Last, C, Col_Span (I));
          Rows := Natural'Max (Rows, Last);
+         if Charge /= null then
+            Charge (Natural (Work_Count'Min (Work - Charged, Work_Count (Natural'Last))));
+            Charged := Work;
+         end if;
       end Put;
    begin
       Work := 0;
-      Rows := Explicit_Rows;
       if Children'Length = 0 then
          return;
       end if;
-      Init (O, Cols);
+
+      --  The columns the items' lines and spans need; those with only a
+      --  row may take more, one after another at worst.
+      if Cols < Most_Columns then
+         for Child of Children loop
+            if Child.Active then
+               Cols := Natural'Max
+                 (Cols,
+                  Natural'Min
+                    (Most_Columns,
+                     Natural'Max (1, Natural'Min (Child.Grid_Column, Most_Columns))
+                     + Natural'Max (1, Natural'Min (Child.Grid_Column_Span, Max_Grid_Span)) - 1));
+            end if;
+         end loop;
+         Cols := Natural'Max (Cols, 1);
+      end if;
+      Room := Cols;
+      for Child of Children loop
+         exit when Room = Most_Columns;
+         if Child.Active and then Child.Grid_Column = 0 and then Child.Grid_Row > 0 then
+            Room := Natural'Min
+              (Most_Columns,
+               Room + Natural'Max (1, Natural'Min (Child.Grid_Column_Span, Max_Grid_Span)));
+         end if;
+      end loop;
+      Init (O, Room);
 
       --  Spans first: a span never reaches past the last column.
       for I in Children'Range loop
@@ -442,11 +507,11 @@ package body Adi.Grid_Placement is
             then
                declare
                   R     : constant Positive := Children (I).Grid_Row;
-                  Last  : constant Positive := Cols - Col_Span (I) + 1;
+                  Last  : constant Positive := Room - Col_Span (I) + 1;
                   From  : Positive := 1;
                   Found : Natural := 0;
                begin
-                  if Cursors.Contains (R) then
+                  if not Dense and then Cursors.Contains (R) then
                      From := Cursors.Element (R);
                   end if;
                   if From <= Last then
@@ -455,23 +520,35 @@ package body Adi.Grid_Placement is
                   end if;
                   Put (I, R, (if Found > 0 then Found else 1));
                   Cursors.Include (R, Col_Start (I) + Col_Span (I));
+                  Cols := Natural'Max (Cols, Col_Start (I) + Col_Span (I) - 1);
                end;
             end if;
          end loop;
       end;
+      O.Words := Word_Of (Cols);
 
       --  The rest, by the cursor.
       declare
-         Cursor_R : Positive := 1;
-         Cursor_C : Positive := 1;
+         Cursor   : Cell;
+         Cursor_R : Positive renames Cursor.Row;
+         Cursor_C : Positive renames Cursor.Column;
+         Lasts    : Shape_Maps.Map;
+         Position : Shape_Maps.Cursor;
+         Key      : Shape;
       begin
          for I in Children'Range loop
             if Children (I).Active and then Children (I).Grid_Row = 0 then
+               if Dense then
+                  Key := (Natural'Min (Children (I).Grid_Column, Cols), Row_Span (I), Col_Span (I));
+                  Position := Lasts.Find (Key);
+                  Cursor := (if Shape_Maps.Has_Element (Position)
+                             then Shape_Maps.Element (Position) else (others => <>));
+               end if;
                if Children (I).Grid_Column > 0 then
                   declare
                      C : constant Positive := Natural'Min (Children (I).Grid_Column, Cols);
                   begin
-                     if C < Cursor_C then
+                     if not Dense and then C < Cursor_C then
                         Cursor_R := Cursor_R + 1;
                      end if;
                      Cursor_C := C;
@@ -496,6 +573,9 @@ package body Adi.Grid_Placement is
                   end loop;
                end if;
                Put (I, Cursor_R, Cursor_C);
+               if Dense then
+                  Lasts.Include (Key, Cursor);
+               end if;
             end if;
          end loop;
       end;

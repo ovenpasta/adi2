@@ -1,0 +1,15 @@
+<style>
+  .grid { display: grid; gap: 4px; background-color: #eeeeee; margin: 6px 0px; }
+  .grid > div { background-color: #ccddee; }
+</style>
+<div class="grid" style="grid-template-columns: repeat(auto-fill, minmax(150px, 1fr))"><div>One</div><div>Two</div><div>Three</div></div>
+<div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(150px, 1fr))"><div>Fills</div><div>The row</div></div>
+<div class="grid" style="grid-template-columns: [side] 40px repeat(auto-fill, [col] 80px) [end]; grid-auto-columns: 30px"><div style="grid-column: col 2">Second</div><div style="grid-column: end">Past</div></div>
+<div class="grid" style="grid-template-rows: repeat(auto-fill, 30px); min-height: 90px"><div>One of three</div></div>
+<div class="grid" style="grid-template-columns: 50px; grid-auto-columns: 20px 40px"><div style="grid-column: -4">Before</div><div style="grid-column: 3">After</div></div>
+<div class="grid" style="grid-auto-rows: 20px 40px; grid-template-rows: 30px"><div>Thirty</div><div>Twenty</div><div>Forty</div><div>Twenty</div></div>
+<div class="grid" style="grid: 30px 30px / auto-flow 1fr"><div>One</div><div>Below</div><div>Beside</div></div>
+<div class="grid" style="grid-auto-flow: dense; grid-template-columns: repeat(3, 1fr)"><div style="grid-column: span 2">Wide</div><div style="grid-column: span 2">Wide</div><div>Fills the hole</div></div>
+<div class="grid" style="grid-auto-flow: column; justify-content: start"><div>Sized</div><div>by content</div></div>
+<div class="grid" style="float: left; grid-template-columns: repeat(auto-fill, 60px); max-width: 200px"><div>One</div></div>
+<div class="grid" style="grid-template-columns: 30px repeat(auto-fit, 40px 20px) minmax(75px, 1fr)"><div>Thirty</div><div style="grid-column: -2">The rest</div></div>

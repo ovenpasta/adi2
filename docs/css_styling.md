@@ -443,15 +443,6 @@ would be `initial` under another name, and reading it would claim a
 cascade Adi has not got; it reaches the property's own grammar and is
 dropped there.
 
-One property parts company with CSS here. `grid-template-columns: none`
-— which CSS calls that property's initial value — is read as a count of
-zero, while the property's cleared state resolves to
-`Default_Grid_Columns`, which is one. So `grid-template-columns:
-initial` clears the track list and leaves the count at one, where
-`grid-template-columns: none` leaves it at zero. Every reader of the
-count floors it at one, so nothing lays out differently; what differs is
-the value introspection reads back.
-
 ### Box Model
 
 | Property | Values | Example |
@@ -788,31 +779,33 @@ shorthand given one name sets its end line to that name too, and
 
 In a container with `direction: rtl` column 1 is at the right and the tracks run leftwards from the container's right edge.
 
-Items are placed as CSS Grid's sparse auto-placement places them, with
-no implicit columns. An item with both a column and a row goes there,
-overlapping or not. An item with only a row takes the first free columns
-in that row, or the first column when none are free. The rest follow one cursor row by row to the first area
-nothing placed covers; an item with only a column moves down to the first
-row where that column is free. A span is clamped to the columns there
-are.
+A widget grid's items are placed as CSS Grid's sparse auto-placement
+places them, with no implicit columns; the HTML view adds those, and
+reads `grid-auto-flow` (`docs/html_view_spec.md`). An item with both a
+column and a row goes there, overlapping or not. An item with only a row
+takes the first free columns in that row, or the first column when none
+are free. The rest follow one cursor row by row to the first area
+nothing placed covers; an item with only a column moves down to the
+first row where that column is free. A span is clamped to the columns
+there are.
 
 #### Named lines
 
-Brackets in a track list name the line they stand at, before, between
-or after the sizes, inside `repeat()` too; a line has one pair of
-brackets. Each area of `grid-template-areas` names its edges `name-start`
-and `name-end` as well. A line resolves as CSS Grid 8.3 and 8.3.1 say:
-a name alone first takes the first `name-start` (for a start line) or
+Brackets in a track list name the line they stand at, before, between or
+after the sizes, inside `repeat()` too; a line has one pair of
+brackets. Each area of `grid-template-areas` names its edges `name-start` and
+`name-end` as well. A line resolves as CSS Grid 8.3 and 8.3.1 say: a
+name alone first takes the first `name-start` (for a start line) or
 `name-end` (for an end line), so `grid-column: content` spans the lines
 `[content-start]` and `[content-end]`, and `grid-area: main` an area's
 rows and columns; otherwise the N-th line of the name, counted from the
 end for a negative N. Lines past the explicit grid carry every name, so
-a name with too few lines lands past the grid: a row there is an
-implicit row; a column there is held to the last, Adi making no implicit
-column. A line before the first is read as the first. Two lines the
-wrong way round swap, an equal pair spans one track, of two spans the
-end's is dropped, and a span of a name with nothing to count from spans
-one track.
+a name with too few lines lands past the grid, on an implicit track. A
+widget grid makes implicit rows after the grid alone: a column past the
+last is held to it, and a line before the first is read as the first.
+Two lines the wrong way round swap, an equal pair spans one track, of
+two spans the end's is dropped, and a span of a name with nothing to
+count from spans one track.
 
 Each of the four lines cascades on its own: `grid-row: 3` in one rule
 and `grid-column: content` in another both stand.
@@ -860,8 +853,8 @@ first table:
 | `repeat(N, track list)` | The sizes and line names N times: `repeat(3, auto) 1fr` is `auto auto auto 1fr` |
 
 The table is what widgets lay out. The HTML view sizes columns and rows
-by CSS Grid 12, every size here in both (`docs/html_view_spec.md`), but
-for auto-repeat and `grid-auto-*`, below.
+by CSS Grid 12, every size here in both, auto-repeat and `grid-auto-*`
+too (`docs/html_view_spec.md`).
 
 **Read, not laid out yet, by widgets:**
 
@@ -2334,8 +2327,8 @@ so a feature the HTML view has and widgets do not never passes silently.
 - **Selectors are one compound** — a widget's tag, classes, id, `[property]` conditions and pseudo-classes. Descendant and child combinators (`.parent .child`, `.parent > .child`) are outside the grammar
 - **`@media`** is outside the grammar of widget stylesheets; the HTML view resolves it (`docs/html_view_spec.md`)
 - **One `box-shadow` per rule** — of a comma-separated list, the first shadow is drawn
-- **Grid sizes and flow read and not laid out** by widgets, auto-repeat and `grid-auto-*` by the HTML view either — see [Track lists](#track-lists)
-- **No implicit columns** — a column line past the explicit grid, a name with too few lines among them, is held to the last column; a line before the first is read as the first
+- **Grid sizes and flow read and not laid out** by widgets — see [Track lists](#track-lists)
+- **No implicit columns** in widgets — a column line past the explicit grid, a name with too few lines among them, is held to the last column; a line before the first is read as the first
 - **16 tracks** — a template past `Max_Grid_Tracks` keeps its count and drops its sizes
 - **Line names are bounded** — `Adi.Grid_Lines`' limits (`docs/limits.md`): a track list past them is invalid and dropped, and so is an area name or a placement name longer than `Max_Name_Length`. Lines naming a name share a store (`Max_Grid_Line_Values`), as do items' sets of four (`Max_Grid_Line_Sets`): past them a new placement is dropped, or an item's lines read as unnamed
 - **First transition wins** — Comma-separated transitions use the first entry's timing for all properties

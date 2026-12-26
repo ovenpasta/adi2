@@ -43,6 +43,8 @@ private package Adi.Widget.Html_View.Layout_Types is
      (Track_Item, Track_Item_Array, (others => <>));
    package Heap_Tracks is new Adi.Heap_Arrays
      (Sizing_Track, Sizing_Track_Array, (others => <>));
+   type Line_Array is array (Positive range <>) of Integer;
+   package Heap_Lines is new Adi.Heap_Arrays (Integer, Line_Array, 0);
    package Heap_Cells is new Adi.Heap_Arrays (Natural, Grid_Placement.Natural_Array, 1);
 
    --  A table's rows, as layout reads them. Here rather than in the
@@ -849,8 +851,12 @@ private package Adi.Widget.Html_View.Layout_Types is
       Left, Avail, Top : Pixel_Type := 0.0;
       --  The grid's own height, negative while its rows decide it.
       Height           : Pixel_Type := -1.0;
-      --  Its columns and rows and the lines they are placed by.
+      --  Its explicit columns and rows and the lines they are placed by,
+      --  how often either template's auto-repeat is repeated, and the
+      --  implicit tracks before them.
       Ctx         : Grid_Layout_Context;
+      Col_Repeats, Row_Repeats : Positive := 1;
+      Col_Lead, Row_Lead       : Natural := 0;
       Kids_H      : Heap_Grid_Infos.Holder (1, Count);
       Col_H, Col_Span_H, Row_H, Row_Span_H : Heap_Cells.Holder (1, Count);
       --  Cells its items cover on each axis: what sizing one costs.

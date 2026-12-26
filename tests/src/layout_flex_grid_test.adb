@@ -776,6 +776,9 @@ procedure Layout_Flex_Grid_Test is
       Columns ("1 / span x 3: past the grid", Item (L (1), L (3, "x", True)), 1, 4);
       Columns ("span x / 4", Item (L (1, "x", True), L (4)), 2, 2);
       Columns ("span x 2 / 4: before the grid", Item (L (2, "x", True), L (4)), 1, 3);
+      Columns ("span x / 6: lines past the grid are not of the name",
+               Item (L (1, "x", True), L (6)), 4, 2);
+      Columns ("span y / -6: before the grid", Item (L (1, "y", True), L (-6)), 1, 1);
       Columns ("3 / 1 swaps", Item (L (3), L (1)), 1, 2);
       Columns ("2 / 2 spans one", Item (L (2), L (2)), 2, 1);
       Columns ("1 / -1", Item (L (1), L (-1)), 1, 3);

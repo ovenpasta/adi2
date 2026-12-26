@@ -2119,11 +2119,18 @@ package body Adi.Layout_Util is
       function Filling (Size : Pixel_Type) return Long_Float is
         (Fr_Size (S, S.First, S.Last, Long_Float (Size) - All_Gaps));
 
+      --  A track's size with an fr of Fr; a fixed one, collapsed among
+      --  them, keeps its own.
+      function Expanded (T : Positive; Fr : Long_Float) return Long_Float is
+        (if Is_Flexible (S.Tracks (T))
+         then Long_Float'Max (Base (T), Fr * Factor (S.Tracks (T)))
+         else Base (T));
+
       function Total (Fr : Long_Float) return Long_Float is
          Sum : Long_Float := All_Gaps;
       begin
          for T in S.First .. S.Last loop
-            Sum := Sum + Long_Float'Max (Base (T), Fr * Factor (S.Tracks (T)));
+            Sum := Sum + Expanded (T, Fr);
          end loop;
          return Sum;
       end Total;
@@ -2154,7 +2161,7 @@ package body Adi.Layout_Util is
             end if;
       end case;
       for T in S.First .. S.Last loop
-         Base (T) := Long_Float'Max (Base (T), Fr * Factor (S.Tracks (T)));
+         Base (T) := Expanded (T, Fr);
       end loop;
    end Expand_Flexible;
 
@@ -2243,10 +2250,6 @@ package body Adi.Layout_Util is
    begin
       Compute_Grid_Layout (Context, Children, Columns_H.Data.all);
    end Compute_Grid_Layout;
-
-   --  The last row Span rows from R cover, Natural'Last at most.
-   function Last_Row (R, Span : Positive) return Positive is
-     (if R > Natural'Last - (Span - 1) then Natural'Last else R + (Span - 1));
 
    procedure Compute_Grid_Layout
      (Context  : Grid_Layout_Context;
@@ -2490,7 +2493,7 @@ package body Adi.Layout_Util is
                            end if;
                         end;
                      end loop;
-                     for K in R .. Last_Row (R, RS) loop
+                     for K in R .. Adi.Grid_Placement.Last_Row (R, RS) loop
                         Row_Heights (K) := Pixel_Type'Max (Row_Heights (K), Req_Per_Row);
                      end loop;
                   end;
@@ -2678,7 +2681,7 @@ package body Adi.Layout_Util is
                   for K in C .. C + CS - 1 loop
                      CW := CW + Col_Widths (K);
                   end loop;
-                  for K in R .. Last_Row (R, RS) loop
+                  for K in R .. Adi.Grid_Placement.Last_Row (R, RS) loop
                      CH := CH + Row_Heights (K);
                   end loop;
                else
@@ -2781,16 +2784,16 @@ package body Adi.Layout_Util is
       end if;
    end Lines_Named;
 
-   --  One axis of an item: its first line, 0 for auto, and its span,
-   --  from its start and end lines over Last explicit lines.
+   --  One axis of an item: its first line, Auto_Line for auto, and its
+   --  span, from its start and end lines over Last explicit lines.
    procedure Resolve_Axis
      (Start_Line, End_Line : Grid_Line_Value;
       Names    : Adi.Grid_Lines.Line_Names;
       Areas    : Adi.Grid_Areas.Area_Map;
       Rows     : Boolean;
       Last     : Positive;
-      Line     : out Natural;
-      Span     : out Natural)
+      Line     : out Integer;
+      Span     : out Positive)
    is
       Bound : constant := Max_Grid_Span;
 
@@ -2861,15 +2864,8 @@ package body Adi.Layout_Util is
             end;
          else
             declare
-               --  Lines past the explicit grid and before From all
-               --  carry the name.
-               After : constant Natural := Natural'Max (0, From - 1 - Last);
-               Seen  : Natural := 0;
+               Seen : Natural := 0;
             begin
-               if After >= K then
-                  return From - K;
-               end if;
-               Seen := After;
                for I in reverse 1 .. Count loop
                   if List (I) < From then
                      Seen := Seen + 1;
@@ -2878,7 +2874,7 @@ package body Adi.Layout_Util is
                      end if;
                   end if;
                end loop;
-               return 1 - (K - Seen);
+               return Integer'Min (From, 1) - (K - Seen);
             end;
          end if;
       end Spanned;
@@ -2887,7 +2883,7 @@ package body Adi.Layout_Util is
       Is_Auto_End   : Boolean := End_Line = Auto_Grid_Line;
       S, E          : Integer := 0;
    begin
-      Line := 0;
+      Line := Auto_Line;
       Span := 1;
       --  Two spans: the end's is dropped.
       if Start_Line.Span and then End_Line.Span then
@@ -2935,11 +2931,8 @@ package body Adi.Layout_Util is
          return;
       end if;
 
-      --  No track before the first line.
-      S := Integer'Max (1, S);
-      E := Integer'Max (S + 1, E);
-      Line := Natural (S);
-      Span := Natural (E - S);
+      Line := S;
+      Span := E - S;
    end Resolve_Axis;
 
    --  An edge's line: the one Lines names, else its numeric field's.
@@ -2960,9 +2953,30 @@ package body Adi.Layout_Util is
       Column, Row            : out Natural;
       Column_Span, Row_Span  : out Natural)
    is
+      C, R   : Integer;
+      CS, RS : Positive;
+
+      --  No track before the first line.
+      procedure Hold (First : Integer; Span : Positive; Line, Width : out Natural) is
+      begin
+         Line := (if First = Auto_Line then 0 else Integer'Max (1, First));
+         Width := (if First = Auto_Line then Span else Integer'Max (1, First + Span - Line));
+      end Hold;
+   begin
+      Place_Lines (Context, Item, C, R, CS, RS);
+      Hold (C, CS, Column, Column_Span);
+      Hold (R, RS, Row, Row_Span);
+   end Place_Item;
+
+   procedure Place_Lines
+     (Context                : Grid_Layout_Context;
+      Item                   : Resolved_Style;
+      Column, Row            : out Integer;
+      Column_Span, Row_Span  : out Positive)
+   is
       Lines : constant Grid_Line_Set := Lines_Of (Item.Grid_Lines);
       Last_Column : constant Positive :=
-        Natural'Min (Natural'Max (1, Context.Columns), Max_Grid_Span) + 1;
+        Natural'Min (Context.Columns, Max_Grid_Span) + 1;
       Last_Row : constant Positive :=
         Natural'Min (Context.Explicit_Rows, Max_Grid_Span) + 1;
    begin
@@ -2976,7 +2990,7 @@ package body Adi.Layout_Util is
          Line_Or (Lines, Row_End_Line, Natural (Item.Grid_Row_Span), True),
          Context.Row_Names, Context.Areas, True, Last_Row,
          Row, Row_Span);
-   end Place_Item;
+   end Place_Lines;
 
    function Is_Definite_Track (Spec : Solver_Track) return Boolean is
      (case Spec.Kind is
@@ -3138,29 +3152,41 @@ package body Adi.Layout_Util is
        Inline_Direction      => Style.Direction));
    end Make_Grid_Context;
 
-   function Make_Explicit_Grid (Style : Resolved_Style) return Grid_Layout_Context is
+   function Make_Explicit_Grid
+     (Style : Resolved_Style; Column_Repeats, Row_Repeats : Positive := 1)
+      return Grid_Layout_Context
+   is
       Areas   : constant Adi.Grid_Areas.Area_Map := Areas_Of (Style);
       Columns : constant Grid_Track_List := Grid_Column_Tracks (Style);
       Rows    : constant Grid_Track_List := Grid_Row_Tracks (Style);
 
-      --  Until an auto-repeat is repeated (7.2.3.2).
-      function Counted (N : Natural; List : Grid_Track_List) return Natural is
-        (if List.Repeat.Kind /= No_Auto_Repeat then 0
-         elsif List.Count > 0 then List.Count else N);
-      function Named (List : Grid_Track_List) return Adi.Grid_Lines.Line_Names is
-        (Adi.Grid_Lines.Read
-           (if List.Repeat.Kind = No_Auto_Repeat then Text_Of (List.Names) else ""));
+      function Named (List : Grid_Track_List; Repeats : Positive)
+        return Adi.Grid_Lines.Line_Names
+      is
+         Outer : constant Adi.Grid_Lines.Line_Names :=
+           Adi.Grid_Lines.Read (Text_Of (List.Names));
+      begin
+         return
+           (if List.Repeat.Kind = No_Auto_Repeat then Outer
+            else Adi.Grid_Lines.Repeated
+                   (Outer, Adi.Grid_Lines.Read (Text_Of (List.Repeat.Names)),
+                    List.Repeat.First, List.Repeat.Last, Repeats));
+      end Named;
    begin
       return
         (Columns          =>
            Natural'Max
-             (Natural'Max (1, Counted (Natural (Style.Grid_Columns), Columns)),
+             ((if Columns.Count > 0 then Track_Count (Columns, Column_Repeats)
+               else Natural (Style.Grid_Columns)),
               Adi.Grid_Areas.Columns (Areas)),
          Explicit_Rows    =>
-           Natural'Max (Counted (Natural (Style.Grid_Rows), Rows), Adi.Grid_Areas.Rows (Areas)),
+           Natural'Max
+             ((if Rows.Count > 0 then Track_Count (Rows, Row_Repeats)
+               else Natural (Style.Grid_Rows)),
+              Adi.Grid_Areas.Rows (Areas)),
          Areas            => Areas,
-         Column_Names     => Named (Columns),
-         Row_Names        => Named (Rows),
+         Column_Names     => Named (Columns, Column_Repeats),
+         Row_Names        => Named (Rows, Row_Repeats),
          Inline_Direction => Style.Direction,
          others           => <>);
    end Make_Explicit_Grid;

@@ -35,9 +35,15 @@ package body Adi.Widget.Html_View.Layout_Grid is
              when Min_Content | Fit_Content => It.Min_C,
              when Max_Content               => It.Max_C)));
 
+   --  How often each template's auto-repeat is repeated, and the gaps.
+   procedure Count_Repeats
+     (C : Layout_Context; G : in out Grid_State; Style : Resolved_Style)
+     with No_Inline;
+
    --  Where the items go, within the view's limits.
    procedure Place_On_Lines
-     (G : in out Grid_State; Items : Item_Measure_Array; Style : Resolved_Style)
+     (C : in out Layout_Context; G : in out Grid_State; Items : Item_Measure_Array;
+      Style : Resolved_Style)
      with No_Inline;
 
    --  The columns from what the items need across.
@@ -57,13 +63,24 @@ package body Adi.Widget.Html_View.Layout_Grid is
       Style : Resolved_Style)
      with No_Inline;
 
-   --  One axis of Style's grid: its tracks, List's and those past them,
-   --  over the items' Needs. Covered: how many tracks these cover in all.
+   --  What the tracks of one axis are written as: Lead implicit ones, the
+   --  template's, its auto-repeat repeated Repeats times, and implicit
+   --  ones again. Counted: how many it names where it has no sizes.
+   type Axis_Tracks is record
+      Template, Auto : Grid_Track_List;
+      Counted, Lead  : Natural;
+      Repeats        : Positive;
+   end record;
+
+   --  The size track T of the axis is written with (CSS Grid 7.6).
+   function Track_At (A : Axis_Tracks; T : Positive) return Grid_Track;
+
+   --  One axis of Style's grid, sized over the items' Needs. Covered: how
+   --  many tracks these cover in all.
    procedure Size_Axis
      (C       : in out Layout_Context;
       Style   : Resolved_Style;
-      List    : Grid_Track_List;
-      Counted : Natural;
+      Axis    : Axis_Tracks;
       Needs   : Track_Item_Array;
       Gap     : Pixel_Type;
       Space   : Track_Space;
@@ -87,50 +104,236 @@ package body Adi.Widget.Html_View.Layout_Grid is
      (C : Layout_Context; G : in out Grid_State; Items : Item_Measure_Array)
      with No_Inline;
 
-   procedure Place_On_Lines
-     (G : in out Grid_State; Items : Item_Measure_Array; Style : Resolved_Style)
+   procedure Count_Repeats
+     (C : Layout_Context; G : in out Grid_State; Style : Resolved_Style)
    is
-      Kids : Grid_Child_Info_Array renames G.Kids_H.Data.all;
-      Rows : Natural;
+      Pct_Base : constant Pixel_Type := (if C.Flow.Sizing = Normal_Sizing then G.Avail else 0.0);
+      Font_Px  : constant Pixel_Type := Local_Font_Size_Px (C, Style);
+
+      --  The most repetitions of List's auto-repeat Space holds, or where
+      --  Fill, the least that fill it; one at least (CSS Grid 7.2.3.2).
+      function Repeats_In
+        (List : Grid_Track_List; Space, Gap : Pixel_Type; Most : Positive; Fill : Boolean := False)
+         return Positive
+      is
+         --  Rounding does not cost a repetition.
+         Slack : constant := 1.0 / 64.0;
+         Width : constant Positive := List.Repeat.Last - List.Repeat.First + 1;
+         --  What a repetition and the other tracks take, each its gap.
+         Each  : Long_Float := 0.0;
+         Free  : Long_Float := Long_Float (Space) + Long_Float (Gap);
+
+         function To_Px (L : Length_Value) return Pixel_Type is
+           (Local_Length_To_Px (C, L, Space, Font_Px));
+         function Size_Of (T : Grid_Track) return Long_Float is
+           (Long_Float
+              (Pixel_Type'Max
+                 (0.0,
+                  Pixel_Type'Max
+                    ((if T.Min.Kind = By_Length then To_Px (T.Min.Length) else 0.0),
+                     (if T.Max.Kind = By_Length then To_Px (T.Max.Length) else 0.0)))));
+      begin
+         for I in 1 .. List.Count loop
+            if I in List.Repeat.First .. List.Repeat.Last then
+               Each := Each + Long_Float'Max (1.0, Size_Of (List.Tracks (I))) + Long_Float (Gap);
+            else
+               Free := Free - Size_Of (List.Tracks (I)) - Long_Float (Gap);
+            end if;
+         end loop;
+         return
+           Positive
+             (Long_Float'Max
+                (1.0,
+                 Long_Float'Min
+                   (Long_Float ((Most - (List.Count - Width)) / Width),
+                    (if Fill then Long_Float'Ceiling ((Free - Slack) / Each)
+                     else Long_Float'Floor ((Free + Slack) / Each)))));
+      end Repeats_In;
+
+      Columns : constant Grid_Track_List := Grid_Column_Tracks (Style);
+      Rows    : constant Grid_Track_List := Grid_Row_Tracks (Style);
+
+      --  The content width a size of the grid's own gives it, a percentage
+      --  none: its container is being measured.
+      function Own_Width (S : Size_Value) return Pixel_Type is
+         Edges : constant Pixel_Type := Across (Box_Insets (C, Style, 0.0));
+      begin
+         return Before_Cell (S, Box_Px (C, S, 0.0, Style, Edges)) - Edges;
+      end Own_Width;
+   begin
+      G.Col_Gap := Gap_Px (C, Style.Gap, False, Pct_Base, Style);
+      G.Row_Gap := Gap_Px (C, Style.Gap, True, Pixel_Type'Max (0.0, G.Height), Style);
+      if Columns.Repeat.Kind /= No_Auto_Repeat then
+         if C.Flow.Sizing = Normal_Sizing then
+            G.Col_Repeats := Repeats_In (Columns, G.Avail, G.Col_Gap, Max_Grid_Columns);
+         elsif Style.Max_Width.Kind = Fixed and then not Is_Pct (Style.Max_Width) then
+            G.Col_Repeats :=
+              Repeats_In (Columns, Own_Width (Style.Max_Width), G.Col_Gap, Max_Grid_Columns);
+         elsif Style.Min_Width.Kind = Fixed and then not Is_Pct (Style.Min_Width) then
+            G.Col_Repeats :=
+              Repeats_In (Columns, Own_Width (Style.Min_Width), G.Col_Gap, Max_Grid_Columns,
+                          Fill => True);
+         end if;
+      end if;
+      if Rows.Repeat.Kind /= No_Auto_Repeat then
+         if G.Height >= 0.0 or else C.Block_Max_H /= Pixel_Type'Last then
+            G.Row_Repeats :=
+              Repeats_In (Rows, (if G.Height >= 0.0 then G.Height else C.Block_Max_H),
+                          G.Row_Gap, Max_Grid_Row_Line);
+         else
+            G.Row_Repeats :=
+              Repeats_In (Rows, C.Block_Min_H, G.Row_Gap, Max_Grid_Row_Line, Fill => True);
+         end if;
+      end if;
+   end Count_Repeats;
+
+   procedure Place_On_Lines
+     (C : in out Layout_Context; G : in out Grid_State; Items : Item_Measure_Array;
+      Style : Resolved_Style)
+   is
+      Kids      : Grid_Child_Info_Array renames G.Kids_H.Data.all;
+      By_Column : constant Boolean := Style.Grid_Auto_Flow in Flow_Column | Flow_Column_Dense;
+      Dense     : constant Boolean := Style.Grid_Auto_Flow in Flow_Row_Dense | Flow_Column_Dense;
+      Col_Line, Row_Line   : Heap_Lines.Holder (1, Items'Last);
+      First_Col, First_Row : Integer := 1;
+      Columns, Rows        : Natural;
       --  The row spans the grid's items take so far.
       Row_Spans : Natural := 0;
+      --  Steps of the placement not charged yet.
+      Owed : Natural := 0;
+
+      procedure Charge (Steps : Natural) is
+      begin
+         Owed := Owed + Natural'Min (Steps, Natural'Last - Owed);
+         if Owed >= Work.Steps_Per_Unit then
+            Add_Work (C, Owed / Work.Steps_Per_Unit);
+            Owed := Owed mod Work.Steps_Per_Unit;
+         end if;
+      end Charge;
+
+      --  Line past Lead tracks, 0 for auto; the tracks before the first
+      --  there is are cut from Span.
+      procedure Shift (Line : Integer; Lead : Natural; Start, Span : in out Natural) is
+      begin
+         Start := (if Line = Auto_Line then 0 else Integer'Max (1, Line + Lead));
+         if Start > 0 and then Line + Lead < 1 then
+            Span := Integer'Max (1, Span + Line + Lead - 1);
+         end if;
+      end Shift;
    begin
-      G.Ctx := Make_Explicit_Grid (Style);
+      G.Ctx := Make_Explicit_Grid (Style, G.Col_Repeats, G.Row_Repeats);
       G.Ctx.Columns := Natural'Min (G.Ctx.Columns, Max_Grid_Columns);
       G.Ctx.Explicit_Rows := Natural'Min (G.Ctx.Explicit_Rows, Max_Grid_Row_Line);
       for I in Items'Range loop
-         Kids (I) := Make_Grid_Child_Info (G.Ctx, Items (I).Style, (0.0, 0.0), (0.0, 0.0));
-         Kids (I).Grid_Row := Natural'Min (Kids (I).Grid_Row, Max_Grid_Row_Line);
-         Kids (I).Grid_Row_Span := Natural'Min (Kids (I).Grid_Row_Span, Max_Grid_Row_Line);
-         --  The rows past its first an item spans are charged to the
-         --  grid's budget; past it, the item spans one.
-         if Natural'Max (1, Kids (I).Grid_Row_Span) - 1 > Max_Grid_Row_Spans - Row_Spans then
-            Kids (I).Grid_Row_Span := 1;
+         Place_Lines (G.Ctx, Items (I).Style, Col_Line.Data (I), Row_Line.Data (I),
+                      Kids (I).Grid_Column_Span, Kids (I).Grid_Row_Span);
+         if Col_Line.Data (I) /= Auto_Line then
+            First_Col := Integer'Min (First_Col, Col_Line.Data (I));
          end if;
-         Row_Spans := Row_Spans + (Natural'Max (1, Kids (I).Grid_Row_Span) - 1);
+         if Row_Line.Data (I) /= Auto_Line then
+            First_Row := Integer'Min (First_Row, Row_Line.Data (I));
+         end if;
       end loop;
-      Adi.Grid_Placement.Place
-        (Columns       => G.Ctx.Columns,
-         Explicit_Rows => G.Ctx.Explicit_Rows,
-         Children      => Kids,
-         Row_Start     => G.Row_H.Data.all,
-         Col_Start     => G.Col_H.Data.all,
-         Row_Span      => G.Row_Span_H.Data.all,
-         Col_Span      => G.Col_Span_H.Data.all,
-         Rows          => Rows);
-      G.Cols := new Layout_Util.Pixel_Array'(1 .. G.Ctx.Columns => 0.0);
+      G.Col_Lead := Natural'Min (1 - First_Col, Max_Grid_Columns - G.Ctx.Columns);
+      G.Row_Lead := Natural'Min (1 - First_Row, Max_Grid_Row_Line - G.Ctx.Explicit_Rows);
+      Columns := G.Col_Lead + G.Ctx.Columns;
+      Rows := G.Row_Lead + G.Ctx.Explicit_Rows;
+
+      for I in Items'Range loop
+         declare
+            Kid : Grid_Child_Info renames Kids (I);
+         begin
+            Shift (Col_Line.Data (I), G.Col_Lead, Kid.Grid_Column, Kid.Grid_Column_Span);
+            Shift (Row_Line.Data (I), G.Row_Lead, Kid.Grid_Row, Kid.Grid_Row_Span);
+            Kid.Grid_Column := Natural'Min (Kid.Grid_Column, Max_Grid_Columns);
+            Kid.Grid_Row := Natural'Min (Kid.Grid_Row, Max_Grid_Row_Line);
+            Kid.Grid_Row_Span := Natural'Min (Kid.Grid_Row_Span, Max_Grid_Row_Line);
+            --  The rows past its first an item spans are charged to the
+            --  grid's budget; past it, the item spans one.
+            if Kid.Grid_Row_Span - 1 > Max_Grid_Row_Spans - Row_Spans then
+               Kid.Grid_Row_Span := 1;
+            end if;
+            Row_Spans := Row_Spans + (Kid.Grid_Row_Span - 1);
+            if By_Column then
+               Kid := (Grid_Column      => Kid.Grid_Row,
+                       Grid_Row         => Kid.Grid_Column,
+                       Grid_Column_Span => Kid.Grid_Row_Span,
+                       Grid_Row_Span    => Kid.Grid_Column_Span,
+                       others           => <>);
+            end if;
+         end;
+      end loop;
+
+      if By_Column then
+         Adi.Grid_Placement.Place
+           (Columns      => Rows,
+            Rows         => Columns,
+            Most_Columns => Natural'Last,
+            Most_Rows    => Max_Grid_Columns,
+            Dense        => Dense,
+            Children     => Kids,
+            Row_Start    => G.Col_H.Data.all,
+            Col_Start    => G.Row_H.Data.all,
+            Row_Span     => G.Col_Span_H.Data.all,
+            Col_Span     => G.Row_Span_H.Data.all,
+            Charge       => Charge'Access);
+      else
+         Adi.Grid_Placement.Place
+           (Columns      => Columns,
+            Rows         => Rows,
+            Most_Columns => Max_Grid_Columns,
+            Most_Rows    => Natural'Last,
+            Dense        => Dense,
+            Children     => Kids,
+            Row_Start    => G.Row_H.Data.all,
+            Col_Start    => G.Col_H.Data.all,
+            Row_Span     => G.Row_Span_H.Data.all,
+            Col_Span     => G.Col_Span_H.Data.all,
+            Charge       => Charge'Access);
+      end if;
+      G.Cols := new Layout_Util.Pixel_Array'(1 .. Columns => 0.0);
       G.Rows := new Layout_Util.Pixel_Array'(1 .. Rows => 0.0);
       for I in Items'Range loop
+         G.Col_Span_H.Data (I) :=
+           Natural'Min (G.Col_Span_H.Data (I), Columns - G.Col_H.Data (I) + 1);
          G.Col_Cover := G.Col_Cover + G.Col_Span_H.Data (I);
          G.Row_Cover := G.Row_Cover + G.Row_Span_H.Data (I);
       end loop;
    end Place_On_Lines;
 
+   function Track_At (A : Axis_Tracks; T : Positive) return Grid_Track is
+      List   : Grid_Track_List renames A.Template;
+      Listed : constant Natural :=
+        (if List.Count > 0 then Track_Count (List, A.Repeats) else A.Counted);
+      I      : constant Integer := T - A.Lead;
+   begin
+      if I in 1 .. Listed then
+         if List.Count = 0 then
+            return Fr_Track (1.0);
+         elsif List.Repeat.Kind = No_Auto_Repeat or else I < List.Repeat.First then
+            return List.Tracks (I);
+         end if;
+         declare
+            Width : constant Positive := List.Repeat.Last - List.Repeat.First + 1;
+            After : constant Integer := I - (A.Repeats - 1) * Width;
+         begin
+            return List.Tracks
+              (if After > List.Repeat.Last then After
+               else List.Repeat.First + (I - List.Repeat.First) mod Width);
+         end;
+      elsif A.Auto.Count = 0 then
+         return Auto_Track;
+      end if;
+      --  The pattern runs on after the template and backwards before it.
+      return A.Auto.Tracks
+        ((if I < 1 then A.Auto.Count - (-I) mod A.Auto.Count
+          else 1 + (I - Listed - 1) mod A.Auto.Count));
+   end Track_At;
+
    procedure Size_Axis
      (C       : in out Layout_Context;
       Style   : Resolved_Style;
-      List    : Grid_Track_List;
-      Counted : Natural;
+      Axis    : Axis_Tracks;
       Needs   : Track_Item_Array;
       Gap     : Pixel_Type;
       Space   : Track_Space;
@@ -177,13 +380,30 @@ package body Adi.Widget.Html_View.Layout_Grid is
                (if Sized (T.Limit) then To_Px (T.Limit) else Pixel_Type'Last)));
    begin
       Add_Work (C, 1 + (Sizes'Length + Covered) / Work.Tracks_Per_Unit);
-      for T in 1 .. Natural'Min (List.Count, Tracks'Last) loop
-         Tracks (T) := To_Sizing (List.Tracks (T));
+      for T in Tracks'Range loop
+         Tracks (T) := To_Sizing (Track_At (Axis, T));
       end loop;
-      --  Tracks a template counts and has no sizes for share the space.
-      for T in 1 .. Natural'Min (Counted, Tracks'Last) loop
-         Tracks (T) := ((Kind => By_Auto), (By_Flex, 1.0), others => <>);
-      end loop;
+      --  An auto-fit's tracks no item covers collapse, each with a gap.
+      if Axis.Template.Repeat.Kind = Auto_Fit then
+         declare
+            Held  : Heap_Flags.Holder (1, Sizes'Last);
+            First : constant Positive := Axis.Lead + Axis.Template.Repeat.First;
+            Last  : constant Positive :=
+              Axis.Lead + Track_Count (Axis.Template, Axis.Repeats)
+              - (Axis.Template.Count - Axis.Template.Repeat.Last);
+         begin
+            for N of Needs loop
+               for T in N.First .. N.First + N.Span - 1 loop
+                  Held.Data (T) := True;
+               end loop;
+            end loop;
+            for T in First .. Positive'Min (Last, Tracks'Last) loop
+               if not Held.Data (T) then
+                  Tracks (T) := ((By_Length, -Gap), (By_Length, -Gap), others => <>);
+               end if;
+            end loop;
+         end;
+      end if;
       Size_Tracks (Tracks, Needs, Gap, Space, Stretch, Sizes.all);
    end Size_Axis;
 
@@ -194,7 +414,6 @@ package body Adi.Widget.Html_View.Layout_Grid is
       Style : Resolved_Style)
    is
       Pct_Base : constant Pixel_Type := (if C.Flow.Sizing = Normal_Sizing then G.Avail else 0.0);
-      List     : constant Grid_Track_List := Grid_Column_Tracks (Style);
 
       function Needs_Of (It : Item_Measure; First, Span : Positive) return Track_Item is
          S      : Resolved_Style renames It.Style;
@@ -231,13 +450,16 @@ package body Adi.Widget.Html_View.Layout_Grid is
             Max_Content => Max_C);
       end Needs_Of;
    begin
-      G.Col_Gap := Gap_Px (C, Style.Gap, False, Pct_Base, Style);
       for I in Items'Range loop
          G.Needs_H.Data (I) := Needs_Of (Items (I), G.Col_H.Data (I), G.Col_Span_H.Data (I));
       end loop;
       Size_Axis
-        (C, Style, List,
-         Counted => (if List.Count = 0 then Natural (Style.Grid_Columns) else 0),
+        (C, Style,
+         (Template => Grid_Column_Tracks (Style),
+          Auto     => Tracks_Of (Style.Auto_Columns),
+          Counted  => Natural (Style.Grid_Columns),
+          Lead     => G.Col_Lead,
+          Repeats  => G.Col_Repeats),
          Needs   => G.Needs_H.Data.all,
          Gap     => G.Col_Gap,
          Space   =>
@@ -256,16 +478,20 @@ package body Adi.Widget.Html_View.Layout_Grid is
       Items : Item_Measure_Array;
       Style : Resolved_Style)
    is
-      List : constant Grid_Track_List := Grid_Row_Tracks (Style);
+      Axis : constant Axis_Tracks :=
+        (Template => Grid_Row_Tracks (Style),
+         Auto     => Tracks_Of (Style.Auto_Rows),
+         --  A row counted has no size of its own.
+         Counted  => 0,
+         Lead     => G.Row_Lead,
+         Repeats  => G.Row_Repeats);
 
       procedure Size (Space : Track_Space) is
       begin
          G.Row_Gap :=
            Gap_Px (C, Style.Gap, True, (if Space.Kind = Definite then Space.Size else 0.0), Style);
          Size_Axis
-           (C, Style, List,
-            --  A row counted has no size of its own.
-            Counted => 0,
+           (C, Style, Axis,
             Needs   => G.Needs_H.Data.all,
             Gap     => G.Row_Gap,
             Space   => Space,
@@ -295,20 +521,23 @@ package body Adi.Widget.Html_View.Layout_Grid is
             Max_Content => Outer);
       end Needs_Of;
 
+      function Of_Height (List : Grid_Track_List) return Boolean is
+        (for some T of List.Tracks (1 .. List.Count) =>
+           (case T.Form is
+               when Track_Minmax      =>
+                 (T.Min.Kind = By_Length and then Adi.CSS_Calc.Has_Percent (T.Min.Length))
+                 or else (T.Max.Kind = By_Length
+                          and then Adi.CSS_Calc.Has_Percent (T.Max.Length)),
+               when Track_Fit_Content => Adi.CSS_Calc.Has_Percent (T.Limit)));
+
       --  Whether a row or their gap is of the grid's height.
       function Of_Height return Boolean is
         (Adi.CSS_Calc.Has_Percent
            (case Style.Gap.Kind is
                when Gap_Uniform  => Style.Gap.All_Gap,
                when Gap_Separate => Style.Gap.Row_Gap)
-         or else (for some T of List.Tracks (1 .. List.Count) =>
-                    (case T.Form is
-                        when Track_Minmax      =>
-                          (T.Min.Kind = By_Length
-                           and then Adi.CSS_Calc.Has_Percent (T.Min.Length))
-                          or else (T.Max.Kind = By_Length
-                                   and then Adi.CSS_Calc.Has_Percent (T.Max.Length)),
-                        when Track_Fit_Content => Adi.CSS_Calc.Has_Percent (T.Limit))));
+         or else Of_Height (Axis.Template)
+         or else Of_Height (Axis.Auto));
    begin
       for I in Items'Range loop
          G.Needs_H.Data (I) :=
@@ -500,7 +729,8 @@ package body Adi.Widget.Html_View.Layout_Grid is
          Items : constant Item_Measure_Array :=
            Measure_Items (C, Parent, Style, Sources, Pct_Base, -1.0, Grid => True);
       begin
-         Place_On_Lines (G.all, Items, Style);
+         Count_Repeats (C, G.all, Style);
+         Place_On_Lines (C, G.all, Items, Style);
          Size_Columns (C, G.all, Items, Style);
 
          if Flow.Sizing /= Normal_Sizing then

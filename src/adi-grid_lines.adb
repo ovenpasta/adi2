@@ -155,6 +155,50 @@ package body Adi.Grid_Lines is
       return Map;
    end Read;
 
+   function Repeated
+     (Names, Pattern : Line_Names; First, Last, Times : Positive) return Line_Names
+   is
+      use type Ada.Containers.Count_Type;
+      Width : constant Positive := Last - First + 1;
+      Room  : Natural := Max_Template_Names - Natural (Names.Entries.Length);
+      Map   : Line_Names := (Text => Names.Text & Pattern.Text, others => <>);
+
+      --  A name a line has already is given once.
+      procedure Add (E : Entry_Span) is
+         Name : constant String := Slice (Map.Text, E.First, E.Last);
+      begin
+         for Held of reverse Map.Entries loop
+            exit when Held.Line < E.Line;
+            if Slice (Map.Text, Held.First, Held.Last) = Name then
+               return;
+            end if;
+         end loop;
+         Map.Entries.Append (E);
+      end Add;
+   begin
+      for E of Names.Entries loop
+         if E.Line <= First then
+            Add (E);
+         end if;
+      end loop;
+      for T in 0 .. Times - 1 loop
+         exit when Room = 0 or else Pattern.Entries.Length = 0;
+         for E of Pattern.Entries loop
+            exit when Room = 0;
+            Add ((Line  => First + T * Width + E.Line - 1,
+                  First => Length (Names.Text) + E.First,
+                  Last  => Length (Names.Text) + E.Last));
+            Room := Room - 1;
+         end loop;
+      end loop;
+      for E of Names.Entries loop
+         if E.Line > First then
+            Add ((E.Line + (Times - 1) * Width, E.First, E.Last));
+         end if;
+      end loop;
+      return Map;
+   end Repeated;
+
    function Named
      (Map : Line_Names; E : Entry_Span; Name, Suffix : String) return Boolean
    is

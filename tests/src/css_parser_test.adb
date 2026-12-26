@@ -5365,16 +5365,8 @@ procedure Css_Parser_Test is
          Test_Support.Assert
            (Nearly_Equal (Float (R.Opacity), Float (Default_Opacity)),
             "and opacity to its own");
-         --  The clear reaches both of grid-template-columns' values:
-         --  the track list goes empty, and the count goes to
-         --  Default_Grid_Columns, which is 1. `none` -- which CSS calls
-         --  this property's initial value -- names a count of 0
-         --  instead, so the two spellings part company on the count.
-         --  Every reader of the count takes 0 and 1 alike, so nothing
-         --  lays out differently; what differs is the value
-         --  introspection reads back, and 0 is not reachable through
-         --  the clear. Test_Grid_Template_None and grid_tracks_test
-         --  hold the count `none` answers with.
+         --  The clear reaches both of grid-template-columns' values, the
+         --  track list and the count, and reads as `none` does.
          Test_Support.Assert
            (Grid_Column_Tracks (R).Count = 0,
             "grid-template-columns: initial clears the track list");
@@ -5382,12 +5374,11 @@ procedure Css_Parser_Test is
            (R.Grid_Columns = Default_Grid_Columns,
             "and takes the count to the property's default");
          Test_Support.Assert
-           (Merged ("base", "none-tracks").Grid_Columns /= R.Grid_Columns,
-            "where `none` answers a different count, so the two"
-            & " spellings of the initial value differ");
+           (Merged ("base", "none-tracks").Grid_Columns = R.Grid_Columns,
+            "as `none` does");
          Test_Support.Assert
            (Grid_Column_Tracks (Merged ("base", "none-tracks")).Count = 0,
-            "agreeing on the track list alone");
+            "whose track list is empty too");
          Test_Support.Assert
            (R.Overflow_X = Default_Overflow
               and then R.Overflow_Y = Default_Overflow,

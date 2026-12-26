@@ -2577,6 +2577,10 @@ procedure Html_View_Test is
          end record;
          Pairs : constant array (Positive range <>) of Pair :=
            [
+            (new String'("grid-template-columns: 1fr 1fr;"
+                         & "grid-template-columns: repeat(auto-fill, minmax(200px, 1fr))"), 200.0, 200.0),
+            (new String'("gap: 10px; grid-template-columns: repeat(4, 1fr);"
+                         & "grid-template-columns: repeat(auto-fit, minmax(100px, 1fr))"), 202.5, 192.5),
             (new String'("grid-template-columns: repeat(3, 1fr);"
                          & "grid-template-columns: repeat(3, minmax(min(100%, 100px), 1fr))"), 266.667, 266.667),
             (new String'("grid-template-columns: 200px 1fr} @media (min-width: 1px) {"

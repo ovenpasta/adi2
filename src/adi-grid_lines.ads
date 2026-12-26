@@ -61,6 +61,14 @@ package Adi.Grid_Lines is
    --  one.
    function Read (Normal : String) return Line_Names;
 
+   --  The names of a list whose auto-repeat, its tracks First to Last,
+   --  is repeated Times times: Names those outside it, by their line in
+   --  the list as written, and Pattern its own, by the line in it. Of
+   --  the pattern's no more than leave Max_Template_Names in all.
+   function Repeated
+     (Names, Pattern : Line_Names; First, Last, Times : Positive) return Line_Names
+   with Pre => First <= Last;
+
    --  How many lines carry the name Name & Suffix.
    function Count (Map : Line_Names; Name : String; Suffix : String := "")
      return Natural;

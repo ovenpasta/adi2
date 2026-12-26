@@ -41,15 +41,19 @@ procedure Grid_Placement_Test is
      (if R > Natural'Last - (Span - 1) then Natural'Last else R + (Span - 1));
 
    procedure Reference_Place
-     (Cols          : Positive;
+     (Columns       : Positive;
       Explicit_Rows : Natural;
       Children      : Grid_Child_Info_Array;
       Row_Start, Col_Start, Row_Span, Col_Span : out Natural_Array;
-      Rows          : out Natural)
+      Rows          : out Natural;
+      Final_Columns : out Positive;
+      Most_Columns  : Positive;
+      Dense         : Boolean)
    is
       --  The items placed so far, in the order placed.
       Placed      : Index_Vectors.Vector;
       Needed_Rows : Natural := Explicit_Rows;
+      Cols        : Positive := Columns;
 
       --  The first item placed so far that overlaps rows R .. R + RS - 1
       --  and columns C .. C + CS - 1, or 0. An item of CS columns starting
@@ -72,7 +76,7 @@ procedure Grid_Placement_Test is
 
       --  The first column, From or past it, where an item of RS x CS at
       --  row R overlaps none placed and ends within the grid, or 0.
-      function First_Free (R, From, RS, CS : Positive) return Natural is
+      function First_Free (R, From, RS, CS, Cols : Positive) return Natural is
          C : Positive := From;
          J : Natural;
       begin
@@ -95,9 +99,20 @@ procedure Grid_Placement_Test is
       end Place;
    begin
       Rows := Explicit_Rows;
+      Final_Columns := Columns;
       if Children'Length = 0 then
          return;
       end if;
+
+      for Child of Children loop
+         if Child.Active then
+            Cols := Positive'Max
+              (Cols, Positive'Min
+                       (Most_Columns,
+                        Natural'Max (1, Natural'Min (Child.Grid_Column, Max_Grid_Span))
+                        + Natural'Max (1, Natural'Min (Child.Grid_Column_Span, Max_Grid_Span)) - 1));
+         end if;
+      end loop;
 
       for I in Children'Range loop
          declare
@@ -142,12 +157,13 @@ procedure Grid_Placement_Test is
                   From  : Positive := 1;
                   Found : Natural := 0;
                begin
-                  if Cursors.Contains (R) then
+                  if not Dense and then Cursors.Contains (R) then
                      From := Cursors.Element (R);
                   end if;
-                  Found := First_Free (R, From, Row_Span (I), Col_Span (I));
+                  Found := First_Free (R, From, Row_Span (I), Col_Span (I), Most_Columns);
                   Place (I, R, (if Found > 0 then Found else 1));
                   Cursors.Include (R, Col_Start (I) + Col_Span (I));
+                  Cols := Positive'Max (Cols, Col_Start (I) + Col_Span (I) - 1);
                end;
             end if;
          end loop;
@@ -160,6 +176,10 @@ procedure Grid_Placement_Test is
       begin
          for I in Children'Range loop
             if Children (I).Active and then Children (I).Grid_Row = 0 then
+               if Dense then
+                  Cursor_R := 1;
+                  Cursor_C := 1;
+               end if;
                if Children (I).Grid_Column > 0 then
                   declare
                      C : constant Positive := Natural'Min (Children (I).Grid_Column, Cols);
@@ -174,7 +194,7 @@ procedure Grid_Placement_Test is
                   end;
                else
                   loop
-                     Found := First_Free (Cursor_R, Cursor_C, Row_Span (I), Col_Span (I));
+                     Found := First_Free (Cursor_R, Cursor_C, Row_Span (I), Col_Span (I), Cols);
                      exit when Found > 0;
                      Cursor_R := Cursor_R + 1;
                      Cursor_C := 1;
@@ -186,6 +206,7 @@ procedure Grid_Placement_Test is
          end loop;
       end;
       Rows := Needed_Rows;
+      Final_Columns := Cols;
    end Reference_Place;
 
    ---------------------------------------------------------------------------
@@ -206,14 +227,27 @@ procedure Grid_Placement_Test is
    --  Grids compared, and those placed otherwise than the reference.
    Compared, Differing : Natural := 0;
 
-   procedure Compare (Cols : Positive; Explicit_Rows : Natural; Kids : Grid_Child_Info_Array; What : String) is
+   --  Most_Columns past Cols: columns are added for the items needing them.
+   procedure Compare
+     (Cols : Positive; Explicit_Rows : Natural; Kids : Grid_Child_Info_Array; What : String;
+      Most_Columns : Natural := 0; Dense : Boolean := False)
+   is
       A_Row, A_Col, A_RS, A_CS, B_Row, B_Col, B_RS, B_CS : Natural_Array (Kids'Range) := [others => 0];
       A_Rows, B_Rows : Natural;
+      A_Cols : Positive;
+      B_Cols : Natural := Cols;
+      Most   : constant Positive := Natural'Max (Cols, Most_Columns);
       Same : Boolean;
    begin
-      Reference_Place (Cols, Explicit_Rows, Kids, A_Row, A_Col, A_RS, A_CS, A_Rows);
-      Adi.Grid_Placement.Place (Cols, Explicit_Rows, Kids, B_Row, B_Col, B_RS, B_CS, B_Rows);
-      Same := A_Rows = B_Rows;
+      Reference_Place (Cols, Explicit_Rows, Kids, A_Row, A_Col, A_RS, A_CS, A_Rows, A_Cols, Most, Dense);
+      if Most > Cols or else Dense then
+         B_Rows := Explicit_Rows;
+         Adi.Grid_Placement.Place
+           (B_Cols, B_Rows, Most, Natural'Last, Dense, Kids, B_Row, B_Col, B_RS, B_CS);
+      else
+         Adi.Grid_Placement.Place (Cols, Explicit_Rows, Kids, B_Row, B_Col, B_RS, B_CS, B_Rows);
+      end if;
+      Same := A_Rows = B_Rows and then A_Cols = B_Cols;
       if Kids'Length > 0 then
          Same := Same
            and then A_Row = B_Row and then A_Col = B_Col
@@ -303,6 +337,14 @@ procedure Grid_Placement_Test is
             end loop;
             Total := Total + N;
             Compare (Cols, Explicit_Rows, Kids, What & " #" & G'Image);
+            --  With implicit columns, now and then few, and packed densely.
+            if G mod 4 = 0 then
+               Compare (Cols, Explicit_Rows, Kids, What & " growing #" & G'Image,
+                        Most_Columns => (if G mod 8 = 0 then Cols + 2 else 65_536),
+                        Dense        => G mod 16 >= 8);
+            elsif G mod 4 = 1 then
+               Compare (Cols, Explicit_Rows, Kids, What & " dense #" & G'Image, Dense => True);
+            end if;
          end;
       end loop;
       Put_Line ("  " & What & ":" & Count'Image & " grids," & Total'Image & " items,"
@@ -417,6 +459,22 @@ procedure Grid_Placement_Test is
                  "runs are found across word boundaries");
       end;
 
+      --  Columns are added for a line and for a full row's next item, and
+      --  auto-placed items use them; rows stop at the most there may be.
+      declare
+         Kids  : constant Grid_Child_Info_Array :=
+           [Item (Row => 1, Column => 4), Item (Row => 1, Column_Span => 2), Item (Row => 1),
+            Item (Row => 1, Column_Span => 2), Item (Column_Span => 6), Item (Row => 9)];
+         R, C, RS, CS : Natural_Array (Kids'Range);
+         Cols  : Natural := 2;
+         Rows  : Natural := 0;
+      begin
+         Adi.Grid_Placement.Place (Cols, Rows, 1_024, 3, False, Kids, R, C, RS, CS);
+         Assert (Cols = 6 and then Rows = 3
+                 and then C = [4, 1, 3, 5, 1, 1] and then R = [1, 1, 1, 1, 2, 3],
+                 "implicit columns, and a row past the last");
+      end;
+
       --  Columns as Context.Columns gives them: 0 is read as 1.
       declare
          Ctx  : Grid_Layout_Context;
@@ -476,6 +534,22 @@ procedure Grid_Placement_Test is
          Spans := Spans + K (I).Grid_Row_Span;
       end loop;
       Run ("tall and short auto items in turn", (Spans + Cols) * (Words + 1));
+
+      --  Dense packing goes on from where the last item of a shape went:
+      --  wide items leave holes in every row that small ones fill.
+      declare
+         Columns : Natural := Cols;
+      begin
+         K := [for I in 1 .. N => Item (Column_Span => (if I <= N / 2 then 600 else 1 + I mod 2))];
+         Rows := 0;
+         Adi.Grid_Placement.Place
+           (Columns, Rows, Cols, Natural'Last, True, K,
+            R.Data.all, C.Data.all, RS.Data.all, CS.Data.all);
+         Put_Line ("  dense:" & Adi.Grid_Placement.Testing.Last_Work'Image & " steps");
+         Assert (Adi.Grid_Placement.Testing.Last_Work
+                   <= Interfaces.Unsigned_64 (4 * 3 * N * (Words + 1)),
+                 "a dense grid takes steps within its shapes times its rows and items");
+      end;
    end Test_Cost;
 
 begin

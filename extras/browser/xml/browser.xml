@@ -6,6 +6,7 @@
   <callback name="On_Forward" type="Adi.Widget.Button.Click_Callback"/>
   <callback name="On_Reload"  type="Adi.Widget.Button.Click_Callback"/>
   <callback name="On_Go"      type="Adi.Widget.Button.Click_Callback"/>
+  <callback name="On_Enter"   type="Adi.Widget.Text_Input.Activate_Callback"/>
 
   <window title="Adi Browser" width="1280dp" height="720dp">
     <box class="page">
@@ -14,7 +15,7 @@
         <button id="Forward_Button" text="" icon="icons.svg?id=forward" class="nav" on-clicked="On_Forward"/>
         <!-- Reload, or Stop while a page is loading. -->
         <button id="Reload_Button" text="" icon="icons.svg?id=reload" class="nav" on-clicked="On_Reload"/>
-        <text-input id="Address" class="address"/>
+        <text-input id="Address" class="address" on-activated="On_Enter"/>
         <rlottie id="Spinner" looping="true" class="spinner"/>
         <button id="Go_Button" text="Go" class="go" on-clicked="On_Go"/>
       </box>

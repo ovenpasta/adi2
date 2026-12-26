@@ -81,6 +81,7 @@ begin
    UI.On_Forward := Browser_Session.On_Forward'Access;
    UI.On_Reload  := Browser_Session.On_Reload'Access;
    UI.On_Go      := Browser_Session.On_Go'Access;
+   UI.On_Enter   := Browser_Session.On_Go'Access;
 
    Adi.Widget.Context_Menu.Set_Default_Menu_Styles
      (Browser_Styles.Context_Menu_Class_Part_Styles);

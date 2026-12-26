@@ -282,6 +282,7 @@ package body Adi.Resolved_Styles is
       H := Mix (H, Num (Float (S.Stroke_Miterlimit)));
       H := Mix (H, Border_Collapse_Value'Pos (S.Border_Collapse));
       H := Mix (H, Hash_Type (S.Border_Spacing));
+      H := Mix (H, Caption_Side_Value'Pos (S.Caption_Side));
       H := Mix (H, Box_Sizing_Value'Pos (S.Box_Sizing));
       H := Mix (H, Hash_Type (Integer (S.Z_Index) mod 2 ** 24));
       H := Add (H, S.Transition);

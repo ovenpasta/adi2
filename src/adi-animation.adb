@@ -191,7 +191,8 @@ package body Adi.Animation is
       Prop_Grid_Auto_Flow |
       Prop_Grid_Area | Prop_Fill | Prop_Stroke | Prop_Fill_Rule |
       Prop_Stroke_Linecap | Prop_Stroke_Linejoin | Prop_Stroke_Dasharray |
-      Prop_Border_Collapse | Prop_Border_Spacing | Prop_Z_Index | Prop_Box_Sizing
+      Prop_Border_Collapse | Prop_Border_Spacing | Prop_Z_Index | Prop_Box_Sizing |
+      Prop_Caption_Side
         => True,
       Prop_Color | Prop_Background_Color | Prop_Background_Image |
       Prop_Border_Radius | Prop_Border_Width | Prop_Border_Color |

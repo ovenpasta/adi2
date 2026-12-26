@@ -4557,6 +4557,31 @@ procedure Css_Parser_Test is
          Doc ("border-collapse: collapse; border-collapse: merge;", Collapse_Borders, Drops => 1);
       end;
 
+      --  caption-side: a document's top and bottom.
+      Test_Support.Assert
+        (Load ("caption-side: bottom;").Caption_Side = Caption_Top and then Dropped = 1,
+         "a widget sheet refuses caption-side");
+      declare
+         procedure Doc (Decls : String; S : Caption_Side_Value; Drops : Natural := 0) is
+            Doc_Sheet : Adi.CSS_Parser.Rule_Sheet;
+            OK_D      : Boolean;
+         begin
+            Adi.CSS_Parser.Testing.Reset_Reports;
+            Adi.CSS_Parser.Load_Rules (Doc_Sheet, ".d { " & Decls & " }", OK_D, Report => False);
+            Test_Support.Assert
+              (OK_D and then Dropped = Drops
+               and then Opt_Caption_Side.Resolve
+                          (Adi.CSS_Parser.Base_Rules
+                             (Doc_Sheet, Adi.CSS_Parser.Class_Selector, "d").Caption_Side)
+                        = S,
+               "a document sheet reads " & Decls);
+         end Doc;
+      begin
+         Doc ("caption-side: BOTTOM; caption-side: left;", Caption_Bottom, Drops => 1);
+         Doc ("caption-side: bottom; caption-side: top;", Caption_Top);
+         Doc ("caption-side: bottom; caption-side: initial;", Caption_Top);
+      end;
+
       --  border-spacing: a document's one or two lengths, none negative,
       --  no percentage.
       Test_Support.Assert

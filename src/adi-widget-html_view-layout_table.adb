@@ -145,8 +145,15 @@ package body Adi.Widget.Html_View.Layout_Table is
    procedure Measure_Table_Cells (C : in out Layout_Context; T : in out Table_State; Parent : Node)
      with No_Inline;
 
-   --  The captions: none narrower than its content can be; then each
-   --  above the rows, with its margins.
+   --  The table's box as wide as each caption's content needs.
+   procedure Widen_To_Captions
+     (C : in out Layout_Context; T : in out Table_State; Parent : Node; Style : Resolved_Style)
+     with No_Inline;
+
+   --  The captions, each with its margins, on their sides of the table's
+   --  box, which those above move down, once its rows' heights are
+   --  known; T.Panel's Caption_Room is kept, and its clip is then its
+   --  wrapper's border box, as Chromium has it.
    procedure Lay_Out_Captions
      (C : in out Layout_Context;
       T : in out Table_State; Parent : Node; Style : Resolved_Style; Link : String)
@@ -206,18 +213,15 @@ package body Adi.Widget.Html_View.Layout_Table is
    procedure Restore_Cell (C : in out Layout_Context; T : Table_State)
      with No_Inline;
 
-   --  Where T's table ends, its rows laid out.
-   function Table_Bottom (T : Table_State) return Pixel_Type
+   --  The content height of T's table, its rows' heights known.
+   function Table_Height (T : Table_State) return Pixel_Type
      with No_Inline;
 
-   --  Caption K as the caption measured next.
-   procedure Start_Caption (T : in out Table_State; K : Positive)
-     with No_Inline;
-
-   --  Caption K as the caption laid out next, with its margins, at
-   --  the table's top.
+   --  Caption K as the caption laid out next, with its margins, its
+   --  margin box W wide, its top at Y.
    procedure Start_Caption_Box
-     (C : Layout_Context; T : in out Table_State; K : Positive; Style : Resolved_Style)
+     (C : Layout_Context; T : in out Table_State; K : Positive; Style : Resolved_Style;
+      Y, W : Pixel_Type)
      with No_Inline;
 
    --  Rows as tall as their cells: single-row cells first, then those
@@ -1560,11 +1564,11 @@ package body Adi.Widget.Html_View.Layout_Table is
       T.Collapse := Style.Border_Collapse = Collapse_Borders;
    end Start_Table;
 
-   function Table_Bottom (T : Table_State) return Pixel_Type is
-     (if T.Row_Count > 0
-      then T.Sizes.Row_Y.Data (T.Row_Count) + T.Sizes.Row_H.Data (T.Row_Count)
-           + T.Gap_Y + T.Grid_In.Bottom
-      else T.Top + T.Grid_In.Top + T.Grid_In.Bottom);
+   function Table_Height (T : Table_State) return Pixel_Type is
+     (Pixel_Type'Max
+        (T.Least_H,
+         Down (T.Grid_In)
+         + (if T.Row_Count > 0 then Rows_Height (T, 1, T.Row_Count) + 2.0 * T.Gap_Y else 0.0)));
 
    procedure Restore_Cell (C : in out Layout_Context; T : Table_State) is
    begin
@@ -1614,28 +1618,62 @@ package body Adi.Widget.Html_View.Layout_Table is
       end loop;
    end Measure_Table_Cells;
 
+   procedure Widen_To_Captions
+     (C : in out Layout_Context; T : in out Table_State; Parent : Node; Style : Resolved_Style)
+   is
+      Min_C, Max_C : Pixel_Type;
+   begin
+      for Caption of T.Captions loop
+         Content_Widths
+           (C, Parent, Element_Source (Caption), Style, Zero_Edges, T.Pct_Base, Min_C, Max_C);
+         T.Used_W :=
+           Pixel_Type'Max (T.Used_W, Min_C - Across (T.Insets) - (Outer_W (T) - T.Used_W));
+      end loop;
+      C.Flow.Extent :=
+        Pixel_Type'Max (C.Flow.Extent, T.Left + Outer_W (T) + C.Flow.Right_Inset);
+   end Widen_To_Captions;
+
    procedure Lay_Out_Captions
      (C : in out Layout_Context;
       T : in out Table_State; Parent : Node; Style : Resolved_Style; Link : String)
    is
-      Flow : Flow_State renames C.Flow;
-      Min_C, Max_C, Bottom, Extent : Pixel_Type;
+      Top    : constant Pixel_Type := T.Top - T.Insets.Top;
+      W      : constant Pixel_Type := Outer_W (T) + Across (T.Insets);
+      Y      : Pixel_Type := Top;
+      Box_End, Bottom, Extent : Pixel_Type;
    begin
-      for K in 1 .. Natural (T.Captions.Length) loop
-         Start_Caption (T, K);
-         Content_Widths (C, Parent, T.Src, Style, Zero_Edges, T.Pct_Base, Min_C, Max_C);
-         T.Used_W := Pixel_Type'Max (T.Used_W, Min_C - (Outer_W (T) - T.Used_W));
+      if T.Captions.Is_Empty then
+         return;
+      end if;
+      for Side in Caption_Side_Value loop
+         for K in 1 .. Natural (T.Captions.Length) loop
+            if Element_Style (C, T.Captions (K), Style).Caption_Side = Side then
+               Start_Caption_Box (C, T, K, Style, Y, W);
+               Lay_Out_Item
+                 (C, Parent, T.Src, Style, Link, T.Box, T.Margin, W, Normal_Sizing,
+                  Bottom, Extent);
+               Y := Bottom + T.Margin.Bottom;
+            end if;
+         end loop;
+         if Side = Caption_Top then
+            T.Top := Y + T.Insets.Top;
+            Y := T.Top + Table_Height (T) + T.Insets.Bottom;
+            Box_End := Y;
+         end if;
       end loop;
+      T.Below := Y - Box_End;
 
-      Flow.Extent := Pixel_Type'Max (Flow.Extent, T.Left + Outer_W (T) + Flow.Right_Inset);
-
-      for K in 1 .. Natural (T.Captions.Length) loop
-         Start_Caption_Box (C, T, K, Style);
-         Lay_Out_Item
-           (C, Parent, T.Src, Style, Link, T.Box, T.Margin, T.Pct_Base, Flow.Sizing,
-            Bottom, Extent);
-         T.Top := Bottom + T.Margin.Bottom;
-      end loop;
+      if T.Panel /= 0 then
+         declare
+            Above : constant Pixel_Type := T.Top - T.Insets.Top - Top;
+         begin
+            C.Caption_Rooms.Append (Caption_Room'(T.Panel, Above, T.Below));
+            if C.Open_Clip /= 0 and then C.Clips (C.Open_Clip).Panel = T.Panel then
+               C.Clips.Reference (C.Open_Clip).Border :=
+                 (Top => -Above, Bottom => -T.Below, others => 0.0);
+            end if;
+         end;
+      end if;
    end Lay_Out_Captions;
 
    function Spans_Rows (T : Table_State; CI : Positive) return Boolean is
@@ -1680,20 +1718,17 @@ package body Adi.Widget.Html_View.Layout_Table is
       T.Link_Mark := Natural (Result.Links.Length);
    end Start_Cell_Box;
 
-   procedure Start_Caption (T : in out Table_State; K : Positive) is
-   begin
-      T.Src := Element_Source (T.Captions (K));
-   end Start_Caption;
-
    procedure Start_Caption_Box
-     (C : Layout_Context; T : in out Table_State; K : Positive; Style : Resolved_Style)
+     (C : Layout_Context; T : in out Table_State; K : Positive; Style : Resolved_Style;
+      Y, W : Pixel_Type)
    is
       M : Edge_Pixels renames T.Margin;
    begin
-      Start_Caption (T, K);
-      M := Caption_Margins (C, T.Captions (K), Style, Outer_W (T));
+      T.Src := Element_Source (T.Captions (K));
+      M := Caption_Margins (C, T.Captions (K), Style, W);
       T.Box :=
-        (T.Left + M.Left, T.Top + M.Top, Pixel_Type'Max (0.0, Outer_W (T) - M.Left - M.Right), 0.0);
+        (T.Left - T.Insets.Left + M.Left, Y + M.Top,
+         Pixel_Type'Max (0.0, W - M.Left - M.Right), 0.0);
    end Start_Caption_Box;
 
    procedure Fit_Table_Rows (C : in out Layout_Context; T : in out Table_State; Parent : Node) is
@@ -1758,7 +1793,9 @@ package body Adi.Widget.Html_View.Layout_Table is
      (C      : in out Layout_Context;
       Parent : Node;
       Style  : Resolved_Style;
-      Link   : String)
+      Link   : String;
+      Panel  : Positive;
+      Insets : Edge_Pixels)
    is
       X : Pixel_Type renames C.Flow.X;
       Y : Pixel_Type renames C.Flow.Y;
@@ -1766,6 +1803,10 @@ package body Adi.Widget.Html_View.Layout_Table is
       T : Table_State_Access := new Table_State;
    begin
       Start_Table (C, T.all, Style);
+      if Style.Display in Table | Inline_Table then
+         T.Panel := Panel;
+         T.Insets := Insets;
+      end if;
 
       Enqueue_Absolute_Children (C, Parent, Style, Link);
       Flush_Pending_Margin (C);
@@ -1777,7 +1818,7 @@ package body Adi.Widget.Html_View.Layout_Table is
       Measure_Table_Cells (C, T.all, Parent);
       Restore_Cell (C, T.all);
       Share_Columns (T.all);
-      Lay_Out_Captions (C, T.all, Parent, Style, Link);
+      Widen_To_Captions (C, T.all, Parent, Style);
 
       if T.Measuring then
          Y := T.Top;
@@ -1785,10 +1826,12 @@ package body Adi.Widget.Html_View.Layout_Table is
          Start_Rows (C, T.all);
          Fit_Table_Rows (C, T.all, Parent);
          Distribute_Height (C, T.all);
+         Restore_Cell (C, T.all);
+         Lay_Out_Captions (C, T.all, Parent, Style, Link);
          Place_Rows (C, T.all);
          Lay_Out_Table_Cells (C, T.all, Parent, Link);
          Collapse_Edges (C, T.all, Style, Emit => True);
-         Y := Pixel_Type'Max (Table_Bottom (T.all), T.Top + T.Least_H);
+         Y := T.Top + Table_Height (T.all) + T.Below;
       end if;
 
       X := Line_Start (C);

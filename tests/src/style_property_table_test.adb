@@ -81,10 +81,11 @@ procedure Style_Property_Table_Test is
       or else L.Grid_Lines        /= R.Grid_Lines
       or else L.Border_Collapse   /= R.Border_Collapse
       or else L.Border_Spacing    /= R.Border_Spacing
+      or else L.Caption_Side      /= R.Caption_Side
       or else L.Z_Index           /= R.Z_Index
       or else L.Box_Sizing        /= R.Box_Sizing);
 
-   --  A style that differs from the default in every one of the 94
+   --  A style that differs from the default in every one of the 95
    --  value fields, so copying one property's fields out of it is a change
    --  the test can see.
    Contrast : constant Resolved_Style :=
@@ -189,6 +190,7 @@ procedure Style_Property_Table_Test is
       Stroke_Miterlimit   => 8.0,
       Border_Collapse     => Collapse_Borders,
       Border_Spacing      => Dashes ([Px (5.0), Px (6.0)]),
+      Caption_Side        => Caption_Bottom,
       Z_Index             => Z_Level (-3),
       Transition          => (Duration   => 0.5,
                               Easing     => Ease_In,
@@ -215,7 +217,8 @@ procedure Style_Property_Table_Test is
       Prop_Grid_Auto_Columns   | Prop_Grid_Auto_Rows   | Prop_Grid_Auto_Flow |
       Prop_Fill                | Prop_Stroke           | Prop_Fill_Rule    |
       Prop_Stroke_Linecap      | Prop_Stroke_Linejoin  | Prop_Stroke_Dasharray |
-      Prop_Border_Collapse     | Prop_Border_Spacing   | Prop_Z_Index          | Prop_Box_Sizing
+      Prop_Border_Collapse     | Prop_Border_Spacing   | Prop_Z_Index          | Prop_Box_Sizing |
+      Prop_Caption_Side
         => True,
       others => False];
 
@@ -319,6 +322,7 @@ procedure Style_Property_Table_Test is
       Stroke_Miterlimit   => Set_Stroke_Miterlimit (8.0),
       Border_Collapse     => Set (Collapse_Borders),
       Border_Spacing      => Set_Border_Spacing (Dashes ([Px (5.0), Px (6.0)])),
+      Caption_Side        => Set (Caption_Bottom),
       Z_Index             => Set (Z_Level (-3)),
       Transition          => Set (Transition_Spec'(Duration   => 0.5,
                                                    Easing     => Ease_In,
@@ -338,7 +342,8 @@ procedure Style_Property_Table_Test is
       Prop_Fill | Prop_Stroke | Prop_Stroke_Width | Prop_Fill_Opacity |
       Prop_Stroke_Opacity | Prop_Fill_Rule | Prop_Stroke_Linecap |
       Prop_Stroke_Linejoin | Prop_Stroke_Dasharray | Prop_Stroke_Dashoffset |
-      Prop_Stroke_Miterlimit | Prop_Border_Collapse | Prop_Border_Spacing
+      Prop_Stroke_Miterlimit | Prop_Border_Collapse | Prop_Border_Spacing |
+      Prop_Caption_Side
         => True,
       others => False];
 

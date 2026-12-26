@@ -759,6 +759,18 @@ package body Adi.Widget.Html_View.Layout_Positioned is
       end loop;
    end Apply_Shifts;
 
+   procedure Leave_Out_Captions (C : Layout_Context) is
+   begin
+      for R of C.Caption_Rooms loop
+         declare
+            G : Rectangle renames C.Result.Items.Reference (R.Panel).Element.Geometry;
+         begin
+            G.Y := G.Y + R.Above;
+            G.Height := Pixel_Type'Max (0.0, G.Height - R.Above - R.Below);
+         end;
+      end loop;
+   end Leave_Out_Captions;
+
    --  Where the insets on both sides are set, auto margins share what a
    --  W by H border box leaves between them, the start one giving way
    --  when it is negative across (CSS 2.1 10.3.7, 10.3.8, 10.6.4,

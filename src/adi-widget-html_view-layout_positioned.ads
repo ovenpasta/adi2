@@ -78,6 +78,10 @@ private package Adi.Widget.Html_View.Layout_Positioned is
 
    procedure Apply_Shifts (C : Layout_Context);
 
+   --  The panel of each table with captions, its wrapper's box until the
+   --  absolutes are placed, taken to the table's box.
+   procedure Leave_Out_Captions (C : Layout_Context);
+
    --  Lays out each absolutely positioned element against its
    --  containing block: by its insets where it has them, else where the
    --  flow would have put it; as wide as its width, its two horizontal

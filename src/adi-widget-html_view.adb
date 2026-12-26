@@ -587,6 +587,7 @@ package body Adi.Widget.Html_View is
       --  document for a container that measures it.
       Flow_Items := Natural (Result.Items.Length);
       Lay_Out_Absolutes (C);
+      Leave_Out_Captions (C);
       Apply_Shifts (C);
       for Panel of Masked loop
          Fill_Mask (C, Panel);

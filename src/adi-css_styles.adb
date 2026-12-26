@@ -1284,6 +1284,7 @@ package body Adi.CSS_Styles is
          Stroke_Miterlimit => Opt_Stroke_Miterlimit.Resolve (S.Stroke_Miterlimit),
          Border_Collapse   => Opt_Border_Collapse.Resolve (S.Border_Collapse),
          Border_Spacing    => Opt_Border_Spacing.Resolve (S.Border_Spacing),
+         Caption_Side      => Opt_Caption_Side.Resolve (S.Caption_Side),
          Z_Index           => Opt_Z_Index.Resolve (S.Z_Index),
 
          -- Animation
@@ -1433,6 +1434,7 @@ package body Adi.CSS_Styles is
          when Prop_Stroke_Miterlimit => Target.Stroke_Miterlimit := Source.Stroke_Miterlimit;
          when Prop_Border_Collapse => Target.Border_Collapse := Source.Border_Collapse;
          when Prop_Border_Spacing => Target.Border_Spacing := Source.Border_Spacing;
+         when Prop_Caption_Side => Target.Caption_Side := Source.Caption_Side;
          when Prop_Z_Index => Target.Z_Index := Source.Z_Index;
          when Prop_Transition => Target.Transition := Source.Transition;
       end case;
@@ -1557,6 +1559,7 @@ package body Adi.CSS_Styles is
          when Prop_Stroke_Miterlimit => return L.Stroke_Miterlimit /= R.Stroke_Miterlimit;
          when Prop_Border_Collapse => return L.Border_Collapse /= R.Border_Collapse;
          when Prop_Border_Spacing => return L.Border_Spacing /= R.Border_Spacing;
+         when Prop_Caption_Side => return L.Caption_Side /= R.Caption_Side;
          when Prop_Z_Index => return L.Z_Index /= R.Z_Index;
          when Prop_Transition => return L.Transition /= R.Transition;
       end case;
@@ -3831,6 +3834,10 @@ package body Adi.CSS_Styles is
      (Immediate (Border_Collapse_Value'Pos (V)));
    function Border_Collapse_Of (R : Value_Ref) return Border_Collapse_Value is
      (Border_Collapse_Value'Val (Payload (R)));
+   function Intern (V : Caption_Side_Value) return Value_Ref is
+     (Immediate (Caption_Side_Value'Pos (V)));
+   function Caption_Side_Of (R : Value_Ref) return Caption_Side_Value is
+     (Caption_Side_Value'Val (Payload (R)));
    function Intern (V : Box_Sizing_Value) return Value_Ref is
      (Immediate (Box_Sizing_Value'Pos (V)));
    function Box_Sizing_Of (R : Value_Ref) return Box_Sizing_Value is
@@ -4190,6 +4197,8 @@ package body Adi.CSS_Styles is
             S.Border_Collapse := Set (Border_Collapse_Of (R));
          when Prop_Border_Spacing =>
             S.Border_Spacing := Set_Border_Spacing (Dash_Array_Of (R));
+         when Prop_Caption_Side =>
+            S.Caption_Side := Set (Caption_Side_Of (R));
          when Prop_Z_Index =>
             S.Z_Index := Set (Z_Index_Of (R));
       end case;
@@ -4336,6 +4345,8 @@ package body Adi.CSS_Styles is
             S.Border_Collapse := Opt_Border_Collapse.Cleared;
          when Prop_Border_Spacing =>
             S.Border_Spacing := Opt_Border_Spacing.Cleared;
+         when Prop_Caption_Side =>
+            S.Caption_Side := Opt_Caption_Side.Cleared;
          when Prop_Z_Index =>
             S.Z_Index := Opt_Z_Index.Cleared;
       end case;
@@ -5177,6 +5188,12 @@ package body Adi.CSS_Styles is
                elsif Opt_Border_Collapse.Is_None (S.Border_Collapse) then
                   Wipe (P, First_Part);
                end if;
+            when Prop_Caption_Side =>
+               if Opt_Caption_Side.Is_Set (S.Caption_Side) then
+                  Emit (P, First_Part, Intern (S.Caption_Side.Value));
+               elsif Opt_Caption_Side.Is_None (S.Caption_Side) then
+                  Wipe (P, First_Part);
+               end if;
             when Prop_Border_Spacing =>
                if Opt_Border_Spacing.Is_Set (S.Border_Spacing) then
                   Emit (P, First_Part, Intern (S.Border_Spacing.Value));
@@ -5342,6 +5359,7 @@ package body Adi.CSS_Styles is
          when Prop_Stroke_Miterlimit => R.Stroke_Miterlimit := Miter_Limit_Of (V);
          when Prop_Border_Collapse  => R.Border_Collapse := Border_Collapse_Of (V);
          when Prop_Border_Spacing   => R.Border_Spacing := Dash_Array_Of (V);
+         when Prop_Caption_Side     => R.Caption_Side := Caption_Side_Of (V);
          when Prop_Z_Index          => R.Z_Index := Z_Index_Of (V);
          when Prop_Transition       => R.Transition := Transition_Of (V);
          when Prop_Border_Radius | Prop_Border_Width | Prop_Border_Color
@@ -5903,6 +5921,7 @@ package body Adi.CSS_Styles is
             Emit (First_Part, Intern (Dash_Array_Of (R)));
          when Prop_Stroke_Miterlimit => Emit (First_Part, Intern (Miter_Limit_Of (R)));
          when Prop_Border_Collapse => Emit (First_Part, Intern (Border_Collapse_Of (R)));
+         when Prop_Caption_Side  => Emit (First_Part, Intern (Caption_Side_Of (R)));
          when Prop_Z_Index       => Emit (First_Part, Intern (Z_Index_Of (R)));
       end case;
    end Put_Whole;

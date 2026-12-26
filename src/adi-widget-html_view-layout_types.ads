@@ -688,6 +688,17 @@ private package Adi.Widget.Html_View.Layout_Types is
    package Clip_Vectors is new Ada.Containers.Vectors
      (Index_Type => Positive, Element_Type => Clip_Entry);
 
+   --  A table with captions: its panel, laid out as its wrapper's box, and
+   --  the room its captions take in it above and below the table's box,
+   --  which the panel ends as (CSS 2.1 17.4).
+   type Caption_Room is record
+      Panel        : Positive := 1;
+      Above, Below : Pixel_Type := 0.0;
+   end record;
+
+   package Caption_Room_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Caption_Room);
+
    --  One flex or grid item: an element child, or a run of text and
    --  breaks among the children of Holder (the container when 0), First
    --  to Last. Held in an element of display: contents, it inherits
@@ -711,7 +722,8 @@ private package Adi.Widget.Html_View.Layout_Types is
    --  What a trial undoes: how long what layout makes was before it,
    --  the positioned blocks among it, and the list contexts open.
    type Trial_Marks is record
-      Items, Links, Absolutes, Containing, Floats, Atomics, Shifts, Clips, Masks, Layers, Owned :
+      Items, Links, Absolutes, Containing, Floats, Atomics, Shifts, Clips, Masks, Layers, Owned,
+      Captions :
         Ada.Containers.Count_Type := 0;
       Lists    : List_Context_Vectors.Vector;
    end record;
@@ -915,6 +927,12 @@ private package Adi.Widget.Html_View.Layout_Types is
       Sizes       : Table_Sizes_Access;
       Used_W      : Pixel_Type := 0.0;
       Top         : Pixel_Type := 0.0;
+      --  Its panel, and the padding and border its captions are outside of;
+      --  0 and none for table markup displayed otherwise.
+      Panel       : Natural := 0;
+      Insets      : Edge_Pixels := Zero_Edges;
+      --  The room its captions take below its box.
+      Below       : Pixel_Type := 0.0;
       --  Its direction is rtl: column 1 is at the right.
       RTL         : Boolean := False;
       --  The cell or caption being measured or laid out: its source;
@@ -1174,6 +1192,7 @@ private package Adi.Widget.Html_View.Layout_Types is
       Open_Containing       : Node_Index_Vectors.Vector;
       Clips                 : Clip_Vectors.Vector;
       Masked                : Node_Index_Vectors.Vector;
+      Caption_Rooms         : Caption_Room_Vectors.Vector;
       --  The innermost clip open around the flow, or 0.
       Open_Clip             : Natural := 0;
       Shifts                : Shift_Vectors.Vector;

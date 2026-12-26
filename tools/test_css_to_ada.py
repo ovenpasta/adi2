@@ -1615,8 +1615,8 @@ class TestGenerateStyleRulesAda(unittest.TestCase):
     def test_table_borders_are_refused_whatever_the_value(self):
         rules, diags = css_to_ada.parse_css_with_diagnostics(
             ".a { border-collapse: collapse; color: red; border-collapse: initial;"
-            " border-spacing: 2px; }")
-        self.assertEqual([d.code for d in diags], ["html-view-only"] * 3)
+            " border-spacing: 2px; caption-side: bottom; }")
+        self.assertEqual([d.code for d in diags], ["html-view-only"] * 4)
         self.assertEqual(list(rules[0].properties), ["color"])
 
     def test_z_index_is_refused_whatever_the_value(self):
@@ -4173,7 +4173,7 @@ class TestCSSWideKeywords(unittest.TestCase):
         edge fails here whichever pipeline moved it.
         """
         targets = self.ada_wide_targets()
-        self.assertEqual(len(targets), 159)
+        self.assertEqual(len(targets), 160)
         for name, keys in sorted(targets.items()):
             if name in HTML_ONLY_PROPERTIES:
                 #  The HTML view's alone; the generator refuses it.

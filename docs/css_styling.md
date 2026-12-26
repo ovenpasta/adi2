@@ -638,6 +638,7 @@ The policy approximates CSS `overflow-wrap: normal`: flooring the whole column a
 | `float` | `none`, `left`, `right`, `inline-start`, `inline-end`; the HTML view only | `float: right;` |
 | `clear` | `none`, `left`, `right`, `both`, `inline-start`, `inline-end`; the HTML view only | `clear: both;` |
 | `border-collapse` | `separate`, `collapse`; inherited; the HTML view only | `border-collapse: collapse;` |
+| `caption-side` | `top`, `bottom`; inherited; the HTML view only | `caption-side: bottom;` |
 | `border-spacing` | one or two lengths (across, down), no `%`; inherited; the HTML view only | `border-spacing: 2px 4px;` |
 | `z-index` | `auto`, integer, or a `calc()` of numbers, rounded; the HTML view only | `z-index: 10;` |
 | `top` | `auto`, length (`px`, `%`, `dp`/`dip`, `em`, `rem`, viewport units) | `top: 10px;` |
@@ -2311,7 +2312,7 @@ differ:
 | `mask-image`, `mask-size`, `mask-position` | refused, any value (runtime report, `html-view-only` diagnostic) | the background painted through the image's alpha |
 | `background-position`, `background-size`, `background-repeat` | refused, any value (runtime report, `html-view-only` diagnostic) | laid out |
 | `background` past a color; several images | invalid | laid out |
-| `border-collapse`, `border-spacing` | refused, any value (runtime report, `html-view-only` diagnostic) | a table's cell borders merged, or its cells spaced |
+| `border-collapse`, `border-spacing`, `caption-side` | refused, any value (runtime report, `html-view-only` diagnostic) | a table's cell borders merged, its cells spaced, its caption above or below |
 | `z-index` | refused, any value (runtime report, `html-view-only` diagnostic) | stack level and stacking contexts |
 | `box-sizing` | `border-box` taken without a report, `!important` and all, setting nothing: sizes are the border box. `content-box`, `initial`, `unset` and `inherit` refused (runtime report, `html-view-only` diagnostic, both saying so); another value invalid | the content box, initially, or the border box |
 

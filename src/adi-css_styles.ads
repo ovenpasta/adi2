@@ -1255,6 +1255,11 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    type Border_Collapse_Value is (Separate_Borders, Collapse_Borders);
    Default_Border_Collapse : constant Border_Collapse_Value := Separate_Borders;
 
+   --  caption-side (CSS 2.1 17.4.1): a caption above its table's box, or
+   --  below it.
+   type Caption_Side_Value is (Caption_Top, Caption_Bottom);
+   Default_Caption_Side : constant Caption_Side_Value := Caption_Top;
+
    --  border-spacing (CSS 2.1 17.6.1): a list of the lengths across and
    --  down, one when they are equal, in stroke-dasharray's store, so a
    --  spacing the store refuses is none.
@@ -1771,6 +1776,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    package Opt_Stroke_Dashoffset is new Optional_Values (Length_Value, Default_Stroke_Dashoffset);
    package Opt_Stroke_Miterlimit is new Optional_Values (Miter_Limit_Value, Default_Stroke_Miterlimit);
    package Opt_Border_Collapse is new Optional_Values (Border_Collapse_Value, Default_Border_Collapse);
+   package Opt_Caption_Side is new Optional_Values (Caption_Side_Value, Default_Caption_Side);
    package Opt_Border_Spacing is new Optional_Values (Dash_Array_Id, Default_Border_Spacing);
    package Opt_Z_Index is new Optional_Values (Z_Index_Value, Default_Z_Index);
 
@@ -1927,6 +1933,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       --  Here, and Stroke_Linejoin below, in what would be alignment
       --  padding before the next field.
       Border_Collapse  : Opt_Border_Collapse.Optional := Opt_Border_Collapse.Unset;
+      Caption_Side     : Opt_Caption_Side.Optional := Opt_Caption_Side.Unset;
       List_Style_Type  : Opt_List_Style_Type.Optional := Opt_List_Style_Type.Unset;
       List_Style_Image : Opt_List_Style_Image.Optional := Opt_List_Style_Image.Unset;
       List_Style_Position : Opt_List_Style_Position.Optional := Opt_List_Style_Position.Unset;
@@ -2105,7 +2112,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Prop_Stroke_Linecap, Prop_Stroke_Linejoin, Prop_Stroke_Dasharray,
       Prop_Stroke_Dashoffset, Prop_Stroke_Miterlimit,
       --  Tables
-      Prop_Border_Collapse, Prop_Border_Spacing,
+      Prop_Border_Collapse, Prop_Border_Spacing, Prop_Caption_Side,
       --  Stacking
       Prop_Z_Index,
       --  Animation
@@ -2142,7 +2149,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Prop_Fill_Opacity    | Prop_Stroke_Opacity | Prop_Fill_Rule       |
       Prop_Stroke_Linecap  | Prop_Stroke_Linejoin | Prop_Stroke_Dasharray |
       Prop_Stroke_Dashoffset | Prop_Stroke_Miterlimit |
-      Prop_Border_Collapse | Prop_Border_Spacing => True,
+      Prop_Border_Collapse | Prop_Border_Spacing | Prop_Caption_Side => True,
       others => False];
 
    --  Properties an element of a document (Adi.Widget.Html_View) takes
@@ -2168,7 +2175,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Prop_Fill_Opacity    | Prop_Stroke_Opacity | Prop_Fill_Rule       |
       Prop_Stroke_Linecap  | Prop_Stroke_Linejoin | Prop_Stroke_Dasharray |
       Prop_Stroke_Dashoffset | Prop_Stroke_Miterlimit |
-      Prop_Border_Collapse | Prop_Border_Spacing => True,
+      Prop_Border_Collapse | Prop_Border_Spacing | Prop_Caption_Side => True,
       others => False];
 
    --  Inherit inheritable CSS properties from Parent into Child.
@@ -2282,6 +2289,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    function Intern (V : Stroke_Linejoin_Value)  return Value_Ref;
    function Intern (V : Miter_Limit_Value)      return Value_Ref;
    function Intern (V : Border_Collapse_Value)  return Value_Ref;
+   function Intern (V : Caption_Side_Value)     return Value_Ref;
    function Intern (V : Box_Sizing_Value)       return Value_Ref;
    function Intern (V : Z_Index_Value)          return Value_Ref;
 
@@ -2366,6 +2374,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    function Stroke_Linejoin_Of (R : Value_Ref) return Stroke_Linejoin_Value;
    function Miter_Limit_Of     (R : Value_Ref) return Miter_Limit_Value;
    function Border_Collapse_Of (R : Value_Ref) return Border_Collapse_Value;
+   function Caption_Side_Of    (R : Value_Ref) return Caption_Side_Value;
    function Box_Sizing_Of      (R : Value_Ref) return Box_Sizing_Value;
    function Z_Index_Of         (R : Value_Ref) return Z_Index_Value;
 
@@ -2519,7 +2528,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  from another both stand. Every other property carries one, and
    --  the shorthand `overflow` carries none: it is stored as its two
    --  axes. So a rule set naming the whole vocabulary at once is
-   --  eighty-four single slots and thirty-eight group slots, and
+   --  eighty-five single slots and thirty-eight group slots, and
    --  nothing composes past that -- merging and inheriting each answer
    --  with the union of two such lists.
    --
@@ -2527,7 +2536,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  is style_property_table_test, which measures it through Slots_Of
    --  on a rule set naming every property. A part added without raising
    --  this fails there rather than indexing past the list.
-   Max_Rule_Slots : constant := 122;
+   Max_Rule_Slots : constant := 123;
 
    function Slots_Of (S : Style_Rules)  return Rule_Slots;
    function Slots_Of (H : Rules_Handle) return Rule_Slots;
@@ -2790,6 +2799,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Stroke_Linecap    : Stroke_Linecap_Value := Default_Stroke_Linecap;
       Stroke_Linejoin   : Stroke_Linejoin_Value := Default_Stroke_Linejoin;
       Border_Collapse   : Border_Collapse_Value := Default_Border_Collapse;
+      Caption_Side      : Caption_Side_Value := Default_Caption_Side;
       Stroke_Dasharray  : Dash_Array_Id := Default_Stroke_Dasharray;
       Stroke_Dashoffset : Length_Value := Default_Stroke_Dashoffset;
       Stroke_Miterlimit : Miter_Limit_Value := Default_Stroke_Miterlimit;
@@ -2934,6 +2944,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Prop_Stroke_Miterlimit   => False,
       Prop_Border_Collapse     => True,
       Prop_Border_Spacing      => True,
+      Prop_Caption_Side        => True,
       Prop_Z_Index             => True,
       Prop_Transition          => False];
 
@@ -3150,6 +3161,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    -- Tables
    function Set (V : Border_Collapse_Value) return Opt_Border_Collapse.Optional
      renames Opt_Border_Collapse.Val;
+   function Set (V : Caption_Side_Value) return Opt_Caption_Side.Optional
+     renames Opt_Caption_Side.Val;
    function Set_Border_Spacing (V : Dash_Array_Id) return Opt_Border_Spacing.Optional
      renames Opt_Border_Spacing.Val;
 

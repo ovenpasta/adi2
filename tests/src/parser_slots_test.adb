@@ -255,7 +255,7 @@ procedure Parser_Slots_Test is
      & " display: flex; position: absolute;"
      & " overflow-x: auto; overflow-y: scroll; visibility: hidden;"
      & " float: left; clear: both; content: ""x""; border-collapse: collapse; z-index: 2;"
-     & " border-spacing: 1px 2px;"
+     & " border-spacing: 1px 2px; caption-side: bottom;"
      & " box-sizing: border-box;"
      & " mask-image: url(m.svg); mask-size: cover; mask-position: right bottom;"
      & " top: 1px; right: 2px; bottom: 3px; left: 4px;"
@@ -613,6 +613,7 @@ procedure Parser_Slots_Test is
       D ("border-collapse: collapse", "border_collapse/0"),
       D ("border-spacing: 1px 2px", "border_spacing/0"),
       D ("box-sizing: border-box", "box_sizing/0"),
+      D ("caption-side: bottom", "caption_side/0"),
       D ("clear: both", "clear/0"),
       D ("content: ""x""", "content/0"),
       D ("float: left", "float/0"),

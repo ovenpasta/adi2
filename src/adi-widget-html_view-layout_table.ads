@@ -24,7 +24,9 @@ private package Adi.Widget.Html_View.Layout_Table is
       Min_W, Max_W : out Pixel_Type);
 
    --  Lay out a table's captions and rows in the content box its block
-   --  left open, as Layout_Grid_Container does for grid items. Cells
+   --  left open, as Layout_Grid_Container does for grid items; the
+   --  captions outside its padding and border, Insets, Panel its panel,
+   --  where it is displayed as a table. Cells
    --  sit on a grid by colspan and rowspan; columns share the width by
    --  their cells' min- and max-content widths; rows are as tall as
    --  their tallest cell, and every cell stretches to its rows, its
@@ -39,6 +41,8 @@ private package Adi.Widget.Html_View.Layout_Table is
      (C      : in out Layout_Context;
       Parent : Node;
       Style  : Resolved_Style;
-      Link   : String);
+      Link   : String;
+      Panel  : Positive;
+      Insets : Edge_Pixels);
 
 end Adi.Widget.Html_View.Layout_Table;

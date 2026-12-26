@@ -1928,6 +1928,7 @@ procedure Style_Composer_Test is
         when Prop_Stroke_Miterlimit => Intern (Miter_Limit_Value'(6.0)),
         when Prop_Border_Collapse   => Intern (Collapse_Borders),
         when Prop_Border_Spacing    => Intern (Dashes ([Px (5.0), Px (6.0)])),
+        when Prop_Caption_Side      => Intern (Caption_Bottom),
         when Prop_Z_Index           => Intern (Z_Level (-7)),
         when Prop_Box_Sizing        => Intern (Content_Box_Sizing));
 
@@ -2014,8 +2015,8 @@ procedure Style_Composer_Test is
          end if;
       end loop;
 
-      Assert (Composable = 96,
-              "all ninety-six properties compose, not"
+      Assert (Composable = 97,
+              "all ninety-seven properties compose, not"
               & Composable'Image);
 
       Assert (Tracks_Of (Opt_Grid_Tracks.Resolve (Rules_Of (Definition (Style_Of.Grid_Columns (3).Build).Base)

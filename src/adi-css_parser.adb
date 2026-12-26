@@ -4203,6 +4203,7 @@ package body Adi.CSS_Parser is
       D_Bottom,
       D_Box_Shadow,
       D_Box_Sizing,
+      D_Caption_Side,
       D_Clear,
       D_Color,
       D_Column_Gap,
@@ -4367,6 +4368,7 @@ package body Adi.CSS_Parser is
       ("bottom                    ", D_Bottom),
       ("box-shadow                ", D_Box_Shadow),
       ("box-sizing                ", D_Box_Sizing),
+      ("caption-side              ", D_Caption_Side),
       ("clear                     ", D_Clear),
       ("color                     ", D_Color),
       ("column-gap                ", D_Column_Gap),
@@ -4671,6 +4673,7 @@ package body Adi.CSS_Parser is
 
         when D_Border_Collapse => Whole_Of (Prop_Border_Collapse),
         when D_Border_Spacing => Whole_Of (Prop_Border_Spacing),
+        when D_Caption_Side  => Whole_Of (Prop_Caption_Side),
         when D_Border_Color  => Whole_Of (Prop_Border_Color),
         when D_Border_Top_Color =>
            Part_Of (Prop_Border_Color, Edge_Part (Top)),
@@ -5333,11 +5336,11 @@ package body Adi.CSS_Parser is
       end if;
 
       --  Floats, generated content, masks, a background image's
-      --  geometry, table borders and stack levels are the HTML view's,
+      --  geometry, table borders, caption sides and stack levels are the HTML view's,
       --  keywords and all.
       if Key in D_Float | D_Clear | D_Content | D_Mask_Image | D_Mask_Size | D_Mask_Position
               | D_Background_Position | D_Background_Repeat | D_Background_Size
-              | D_Border_Collapse | D_Border_Spacing | D_Z_Index
+              | D_Border_Collapse | D_Border_Spacing | D_Caption_Side | D_Z_Index
         and then not Document_Sheet
       then
          Widget_Refused;
@@ -6132,6 +6135,12 @@ package body Adi.CSS_Parser is
       elsif Key = D_Border_Collapse then
          if LV = "separate" then Take (Prop_Border_Collapse, Intern (Separate_Borders));
          elsif LV = "collapse" then Take (Prop_Border_Collapse, Intern (Collapse_Borders));
+         else
+            Bad_Value;
+         end if;
+      elsif Key = D_Caption_Side then
+         if LV = "top" then Take (Prop_Caption_Side, Intern (Caption_Top));
+         elsif LV = "bottom" then Take (Prop_Caption_Side, Intern (Caption_Bottom));
          else
             Bad_Value;
          end if;

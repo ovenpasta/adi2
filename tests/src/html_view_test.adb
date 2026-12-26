@@ -7748,6 +7748,56 @@ procedure Html_View_Test is
                          (Style_Of (Panel_Index (9, 9, 9)).Border_Width.Edges (CS.Top)) = 0.0,
               "the table's own border is not drawn by its box");
 
+      --  A caption is outside its table's box (CSS 2.1 17.4).
+      for Model in CS.Border_Collapse_Value loop
+         Load ("<table style='border: 4px solid; padding: 3px; overflow: hidden; margin-top: 5px;"
+               & (if CS."=" (Model, CS.Separate_Borders) then " border-collapse: separate" else "")
+               & "'><caption style='text-align: right'>cap</caption><tr><td>boxed</td></tr></table>");
+         declare
+            Box : constant Adi.Core.Rectangle := Panel (9, 9, 9);
+            In_By : constant Adi.Core.Pixel_Type :=
+              (if CS."=" (Model, CS.Separate_Borders) then 7.0 else 4.0);
+         begin
+            Expect (Model'Image & ": the margin is above the caption", Text ("cap").Y, 5.0);
+            Expect (Model'Image & ": the table's box starts below it", Box.Y, 21.0);
+            Expect (Model'Image & ": its border and padding inside", Text ("boxed").Y, 21.0 + In_By);
+            Expect (Model'Image & ": and ends with its rows", Box.Height, 16.0 + 2.0 * In_By);
+            Expect (Model'Image & ": the caption is as wide as the box",
+                    Right (Text ("cap")), Right (Box));
+         end;
+      end loop;
+
+      --  Its clip is around the caption too, absolute boxes in it as well.
+      Load ("<table style='border-collapse: separate; position: relative; overflow: hidden;"
+            & " border: 4px solid'><caption>cap<div style='position: absolute; top: 0; left: 0;"
+            & " width: 33px; height: 10px; background: rgb(8, 8, 8)'></div></caption>"
+            & "<tr><td>clipped</td></tr></table>");
+      Expect ("an absolute box over the caption", Panel (8, 8, 8).Y, 4.0);
+      for I in 1 .. Adi.Widget.Item_Count (+W) loop
+         declare
+            It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, I);
+         begin
+            if It.Has_Clip then
+               Expect ("a captioned table's clip, its caption's top", It.Clip.Y, 0.0);
+               Expect ("to its box's bottom border edge", It.Clip.Height, 16.0 + 24.0);
+            end if;
+         end;
+      end loop;
+      Assert (Adi.Widget.Get_Item (+W, Panel_Index (8, 8, 8)).Has_Clip, "the box is clipped by it");
+
+      Load ("<table style='border-collapse: separate; width: 300px; border: 4px solid; padding: 5px'>"
+            & "<caption style='margin-left: 10%; text-align: left'>pct</caption><tr><td>x</td></tr></table>");
+      Expect ("a caption's percentage is of the table's border box", Text ("pct").X, 30.0);
+
+      Load ("<table style='border: 4px solid; margin-bottom: 5px; height: 50px; caption-side: bottom'>"
+            & "<caption style='margin-top: 3px'>low</caption><caption style='caption-side: top'>high</caption>"
+            & "<tr><td>mid</td></tr></table>after");
+      Expect ("caption-side: top, over its table's", Text ("high").Y, 0.0);
+      Expect ("the box between the captions", Panel (9, 9, 9).Y, 16.0);
+      Expect ("as tall as the table's height", Panel (9, 9, 9).Height, 50.0);
+      Expect ("caption-side: bottom, inherited, its margin above it", Text ("low").Y, 69.0);
+      Expect ("the table's margin below it", Text ("after").Y, 90.0);
+
       Load ("<table style='border: 1px solid'><tr><td style='white-space: nowrap'>cc</td></tr></table>");
       Expect ("a 1px border: the cell half a pixel in", Panel (9, 9, 9).Width, Text ("cc").Width + 2.0);
       Expect ("its content past the other half", Text ("cc").X, 1.0);
@@ -10963,6 +11013,8 @@ procedure Html_View_Test is
               "a" & LF & "b" & LF & "c", "lists, without their markers");
       Expect ("<table><caption>t</caption><tr><th>a<td>b<td><tr><td><td>c <b>d</b></table>x",
               "t" & LF & "a" & HT & "b" & HT & LF & HT & "c d" & LF & "x", "a table");
+      Expect ("<table><caption style='caption-side: bottom'>t</caption><tr><td>a</table>x",
+              "t" & LF & "a" & LF & "x", "a caption below its table, in document order");
       Expect ("<div>a</div><div style='position: absolute; top: 0'>b</div><div>c</div>",
               "a" & LF & "b" & LF & "c", "an absolute box, in document order");
       Expect ("<style>.g::before { content: 'g ' } .g::after { content: ' g' }</style>"

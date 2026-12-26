@@ -128,6 +128,13 @@
 .wcap { max-width: 160px; }
 .w280 { width: 280px; }
 
+/* min(), max() and clamp() */
+
+.half-wide { width: 50%; background-color: rgb(163, 190, 140); }
+.at-least  { width: max(50%, 220px); }
+.at-most   { width: min(100%, 400px); }
+.between   { width: clamp(200px, 50%, 250px); }
+
 /*  A margin is outside the width: it comes off the line an automatic
     width would have spanned, and moves a declared one over without
     narrowing it. One side, cascading over .bar's bottom margin, which

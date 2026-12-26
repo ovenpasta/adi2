@@ -13,6 +13,9 @@ with Adi.Widget_Styles; use Adi.Widget_Styles;
 --  stores behind Intern_Rules and Build are wanted first.
 pragma Elaborate_All (Adi.Widget_Styles);
 
+with Adi.CSS_Calc; use Adi.CSS_Calc;
+pragma Elaborate_All (Adi.CSS_Calc);
+
 package Demo_Flex_Styles is
 
    function Has_Root_Font_Size return Boolean is (False);
@@ -411,6 +414,51 @@ package Demo_Flex_Styles is
       others => <>
    ];
 
+   --  Style for class 'inner-140'
+   Inner_140_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Flex_Basis (Basis (Px (140.0)))
+        .Min_Width (Size (Px (0.0)))
+        .Background (RGB (163, 190, 140))
+     .Build;
+
+   --  Part styles bundle for class 'inner-140'
+   Inner_140_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => Inner_140_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
+   --  Style for class 'bordered'
+   Bordered_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Flex_Basis (Basis (Px (220.0)))
+        .Border_Width (Border_Width (Px (0.0), Px (40.0)))
+        .Border_Style (Border_Style (Solid))
+        .Border_Color (Border_Color (RGB (180, 142, 173)))
+     .Build;
+
+   --  Part styles bundle for class 'bordered'
+   Bordered_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => Bordered_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
+   --  Style for class 'zero-wide'
+   Zero_Wide_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Flex_Basis (Auto_Basis)
+        .Width (Size (Px (0.0)))
+     .Build;
+
+   --  Part styles bundle for class 'zero-wide'
+   Zero_Wide_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => Zero_Wide_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
    --  Style for class 'basis-40'
    Basis_40_Class_Widget : constant Widget_Style :=
      Style_Of
@@ -501,6 +549,20 @@ package Demo_Flex_Styles is
       others => <>
    ];
 
+   --  Style for class 'third'
+   Third_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Width (Size (Calc ((((+Pct (100.0)) - (+Px (12.0))) / Num (3.0)))))
+        .Background (RGB (163, 190, 140))
+     .Build;
+
+   --  Part styles bundle for class 'third'
+   Third_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => Third_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
    --  Style for class 'just-start'
    Just_Start_Class_Widget : constant Widget_Style :=
      Style_Of
@@ -537,6 +599,32 @@ package Demo_Flex_Styles is
    Just_End_Class_Part_Styles : constant Part_Style_Array :=
      [
       Main_Part => (Style => Just_End_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
+   --  Style for class 'just-left'
+   Just_Left_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Justify_Content (Justify_Left)
+     .Build;
+
+   --  Part styles bundle for class 'just-left'
+   Just_Left_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => Just_Left_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
+   --  Style for class 'just-right'
+   Just_Right_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Justify_Content (Justify_Right)
+     .Build;
+
+   --  Part styles bundle for class 'just-right'
+   Just_Right_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => Just_Right_Class_Widget, Enabled => True),
       others => <>
    ];
 
@@ -776,6 +864,34 @@ package Demo_Flex_Styles is
       others => <>
    ];
 
+   --  Style for class 'flow-col-wrap'
+   Flow_Col_Wrap_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Flex_Direction (Column)
+        .Flex_Wrap (Wrap)
+     .Build;
+
+   --  Part styles bundle for class 'flow-col-wrap'
+   Flow_Col_Wrap_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => Flow_Col_Wrap_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
+   --  Style for class 'flow-col-reverse'
+   Flow_Col_Reverse_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Flex_Direction (Column)
+        .Flex_Wrap (Wrap_Reverse)
+     .Build;
+
+   --  Part styles bundle for class 'flow-col-reverse'
+   Flow_Col_Reverse_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => Flow_Col_Reverse_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
    --  Style for class 'self-center'
    Self_Center_Class_Widget : constant Widget_Style :=
      Style_Of
@@ -946,6 +1062,19 @@ package Demo_Flex_Styles is
       others => <>
    ];
 
+   --  Style for class 'ac-evenly'
+   Ac_Evenly_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Align_Content (Space_Evenly)
+     .Build;
+
+   --  Part styles bundle for class 'ac-evenly'
+   Ac_Evenly_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => Ac_Evenly_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
    --  Style for class 'ac-stretch'
    Ac_Stretch_Class_Widget : constant Widget_Style :=
      Style_Of
@@ -1097,6 +1226,22 @@ package Demo_Flex_Styles is
       others => <>
    ];
 
+   --  Style for class 'frac-third'
+   Frac_Third_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Flex_Basis (Basis (Px (0.0)))
+        .Flex_Grow (0.3333333432674408)
+        .Min_Width (Size (Px (0.0)))
+        .Background (RGB (180, 142, 173))
+     .Build;
+
+   --  Part styles bundle for class 'frac-third'
+   Frac_Third_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => Frac_Third_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
    --  Style for class 'frac-quarter'
    Frac_Quarter_Class_Widget : constant Widget_Style :=
      Style_Of
@@ -1220,6 +1365,119 @@ package Demo_Flex_Styles is
       others => <>
    ];
 
+   --  Style for class 'm-auto'
+   M_Auto_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Margin (Top, Auto_Margin)
+        .Margin (Right, Auto_Margin)
+        .Margin (Bottom, Auto_Margin)
+        .Margin (Left, Auto_Margin)
+     .Build;
+
+   --  Part styles bundle for class 'm-auto'
+   M_Auto_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => M_Auto_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
+   --  Style for class 'm-top-auto'
+   M_Top_Auto_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Background (RGB (163, 190, 140))
+        .Margin (Top, Auto_Margin)
+     .Build;
+
+   --  Part styles bundle for class 'm-top-auto'
+   M_Top_Auto_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => M_Top_Auto_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
+   --  Style for class 'm-left-auto'
+   M_Left_Auto_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Background (RGB (163, 190, 140))
+        .Margin (Left, Auto_Margin)
+     .Build;
+
+   --  Part styles bundle for class 'm-left-auto'
+   M_Left_Auto_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => M_Left_Auto_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
+   --  Style for class 'card'
+   Card_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Flex_Grow (1.0)
+        .Height (Auto_Size)
+        .Background (RGB (76, 86, 106))
+        .Margin (CSS_Box (Px (4.0), Px (8.0), Px (0.0), Px (0.0)))
+     .Build;
+
+   --  Part styles bundle for class 'card'
+   Card_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => Card_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
+   --  Style for class 'badge'
+   Badge_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Position_Mode (Absolute)
+        .Top (Inset (Px (-8.0)))
+        .Right (Inset (Px (-8.0)))
+        .Width (Size (Px (20.0)))
+        .Height (Size (Px (20.0)))
+        .Background (RGB (191, 97, 106))
+        .Radius (Radius (Px (10.0)))
+     .Build;
+
+   --  Part styles bundle for class 'badge'
+   Badge_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => Badge_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
+   --  Style for class 'strip'
+   Strip_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Position_Mode (Absolute)
+        .Left (Inset (Px (8.0)))
+        .Right (Inset (Px (8.0)))
+        .Bottom (Inset (Px (8.0)))
+        .Height (Size (Px (10.0)))
+        .Background (RGB (235, 203, 139))
+     .Build;
+
+   --  Part styles bundle for class 'strip'
+   Strip_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => Strip_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
+   --  Style for class 'corner'
+   Corner_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Position_Mode (Absolute)
+        .Right (Inset (Px (0.0)))
+        .Bottom (Inset (Px (0.0)))
+        .Background (RGB (191, 97, 106))
+     .Build;
+
+   --  Part styles bundle for class 'corner'
+   Corner_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => Corner_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
    --  Style for class 'text-bar'
    Text_Bar_Class_Widget : constant Widget_Style :=
      Style_Of
@@ -1340,6 +1598,20 @@ package Demo_Flex_Styles is
    Col_Bar_Class_Part_Styles : constant Part_Style_Array :=
      [
       Main_Part => (Style => Col_Bar_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
+   --  Style for class 'low'
+   Low_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Max_Height (Size (Px (30.0)))
+        .Background (RGB (191, 97, 106))
+     .Build;
+
+   --  Part styles bundle for class 'low'
+   Low_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => Low_Class_Widget, Enabled => True),
       others => <>
    ];
 

@@ -13,6 +13,9 @@ with Adi.Widget_Styles; use Adi.Widget_Styles;
 --  stores behind Intern_Rules and Build are wanted first.
 pragma Elaborate_All (Adi.Widget_Styles);
 
+with Adi.CSS_Calc; use Adi.CSS_Calc;
+pragma Elaborate_All (Adi.CSS_Calc);
+
 package Demo_Block_Styles is
 
    function Has_Root_Font_Size return Boolean is (False);
@@ -278,6 +281,59 @@ package Demo_Block_Styles is
    W280_Class_Part_Styles : constant Part_Style_Array :=
      [
       Main_Part => (Style => W280_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
+   --  Style for class 'half-wide'
+   Half_Wide_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Width (Size (Pct (50.0)))
+        .Background (RGB (163, 190, 140))
+     .Build;
+
+   --  Part styles bundle for class 'half-wide'
+   Half_Wide_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => Half_Wide_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
+   --  Style for class 'at-least'
+   At_Least_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Width (Size (Calc (Max ((+Pct (50.0)), (+Px (220.0))))))
+     .Build;
+
+   --  Part styles bundle for class 'at-least'
+   At_Least_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => At_Least_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
+   --  Style for class 'at-most'
+   At_Most_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Width (Size (Calc (Min ((+Pct (100.0)), (+Px (400.0))))))
+     .Build;
+
+   --  Part styles bundle for class 'at-most'
+   At_Most_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => At_Most_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
+   --  Style for class 'between'
+   Between_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Width (Size (Calc (Max ((+Px (200.0)), Min ((+Pct (50.0)), (+Px (250.0)))))))
+     .Build;
+
+   --  Part styles bundle for class 'between'
+   Between_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => Between_Class_Widget, Enabled => True),
       others => <>
    ];
 

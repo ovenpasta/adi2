@@ -141,219 +141,317 @@ package body Grid_Example_Styles is
    procedure Register_Selectors_20
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("board", Board_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("minmax-least", Minmax_Least_Class_Part_Styles));
    end Register_Selectors_20;
    pragma No_Inline (Register_Selectors_20);
 
    procedure Register_Selectors_21
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("span-2col", Span_2col_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("minmax-most", Minmax_Most_Class_Part_Styles));
    end Register_Selectors_21;
    pragma No_Inline (Register_Selectors_21);
 
    procedure Register_Selectors_22
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("span-2row", Span_2row_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("w300", W300_Class_Part_Styles));
    end Register_Selectors_22;
    pragma No_Inline (Register_Selectors_22);
 
    procedure Register_Selectors_23
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("at-4-1", At_4_1_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("board", Board_Class_Part_Styles));
    end Register_Selectors_23;
    pragma No_Inline (Register_Selectors_23);
 
    procedure Register_Selectors_24
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("at-1-2", At_1_2_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("span-2col", Span_2col_Class_Part_Styles));
    end Register_Selectors_24;
    pragma No_Inline (Register_Selectors_24);
 
    procedure Register_Selectors_25
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("at-2-2", At_2_2_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("span-2row", Span_2row_Class_Part_Styles));
    end Register_Selectors_25;
    pragma No_Inline (Register_Selectors_25);
 
    procedure Register_Selectors_26
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("at-4-2", At_4_2_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("at-4-1", At_4_1_Class_Part_Styles));
    end Register_Selectors_26;
    pragma No_Inline (Register_Selectors_26);
 
    procedure Register_Selectors_27
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("at-1-3", At_1_3_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("at-1-2", At_1_2_Class_Part_Styles));
    end Register_Selectors_27;
    pragma No_Inline (Register_Selectors_27);
 
    procedure Register_Selectors_28
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("span-3col", Span_3col_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("at-2-2", At_2_2_Class_Part_Styles));
    end Register_Selectors_28;
    pragma No_Inline (Register_Selectors_28);
 
    procedure Register_Selectors_29
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("gap-both", Gap_Both_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("at-4-2", At_4_2_Class_Part_Styles));
    end Register_Selectors_29;
    pragma No_Inline (Register_Selectors_29);
 
    procedure Register_Selectors_30
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("gap-row", Gap_Row_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("at-1-3", At_1_3_Class_Part_Styles));
    end Register_Selectors_30;
    pragma No_Inline (Register_Selectors_30);
 
    procedure Register_Selectors_31
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("gap-col", Gap_Col_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("span-3col", Span_3col_Class_Part_Styles));
    end Register_Selectors_31;
    pragma No_Inline (Register_Selectors_31);
 
    procedure Register_Selectors_32
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("floor-grid", Floor_Grid_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("lines", Lines_Class_Part_Styles));
    end Register_Selectors_32;
    pragma No_Inline (Register_Selectors_32);
 
    procedure Register_Selectors_33
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("floor-wide", Floor_Wide_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("on-full", On_Full_Class_Part_Styles));
    end Register_Selectors_33;
    pragma No_Inline (Register_Selectors_33);
 
    procedure Register_Selectors_34
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("floor-medium", Floor_Medium_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("on-content", On_Content_Class_Part_Styles));
    end Register_Selectors_34;
    pragma No_Inline (Register_Selectors_34);
 
    procedure Register_Selectors_35
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("floor-rest", Floor_Rest_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("on-breakout", On_Breakout_Class_Part_Styles));
    end Register_Selectors_35;
    pragma No_Inline (Register_Selectors_35);
 
    procedure Register_Selectors_36
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("clip-grid", Clip_Grid_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("on-ends", On_Ends_Class_Part_Styles));
    end Register_Selectors_36;
    pragma No_Inline (Register_Selectors_36);
 
    procedure Register_Selectors_37
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("wide", Wide_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("areas", Areas_Class_Part_Styles));
    end Register_Selectors_37;
    pragma No_Inline (Register_Selectors_37);
 
    procedure Register_Selectors_38
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("clipped", Clipped_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("area-head", Area_Head_Class_Part_Styles));
    end Register_Selectors_38;
    pragma No_Inline (Register_Selectors_38);
 
    procedure Register_Selectors_39
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("scroll-grid", Scroll_Grid_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("area-nav", Area_Nav_Class_Part_Styles));
    end Register_Selectors_39;
    pragma No_Inline (Register_Selectors_39);
 
    procedure Register_Selectors_40
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("auto-board", Auto_Board_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("area-main", Area_Main_Class_Part_Styles));
    end Register_Selectors_40;
    pragma No_Inline (Register_Selectors_40);
 
    procedure Register_Selectors_41
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("auto-span-2col", Auto_Span_2col_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("area-side", Area_Side_Class_Part_Styles));
    end Register_Selectors_41;
    pragma No_Inline (Register_Selectors_41);
 
    procedure Register_Selectors_42
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("auto-span-2row", Auto_Span_2row_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("area-foot", Area_Foot_Class_Part_Styles));
    end Register_Selectors_42;
    pragma No_Inline (Register_Selectors_42);
 
    procedure Register_Selectors_43
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("col-only-2", Col_Only_2_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("gap-both", Gap_Both_Class_Part_Styles));
    end Register_Selectors_43;
    pragma No_Inline (Register_Selectors_43);
 
    procedure Register_Selectors_44
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("row-only-3", Row_Only_3_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("gap-row", Gap_Row_Class_Part_Styles));
    end Register_Selectors_44;
    pragma No_Inline (Register_Selectors_44);
 
    procedure Register_Selectors_45
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("cols-2fr", Cols_2fr_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("gap-col", Gap_Col_Class_Part_Styles));
    end Register_Selectors_45;
    pragma No_Inline (Register_Selectors_45);
 
    procedure Register_Selectors_46
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("rows-shared", Rows_Shared_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("floor-grid", Floor_Grid_Class_Part_Styles));
    end Register_Selectors_46;
    pragma No_Inline (Register_Selectors_46);
 
    procedure Register_Selectors_47
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("wrapping", Wrapping_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("floor-wide", Floor_Wide_Class_Part_Styles));
    end Register_Selectors_47;
    pragma No_Inline (Register_Selectors_47);
 
    procedure Register_Selectors_48
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("cols-count", Cols_Count_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("floor-medium", Floor_Medium_Class_Part_Styles));
    end Register_Selectors_48;
    pragma No_Inline (Register_Selectors_48);
 
    procedure Register_Selectors_49
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("nested-row", Nested_Row_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("floor-rest", Floor_Rest_Class_Part_Styles));
    end Register_Selectors_49;
    pragma No_Inline (Register_Selectors_49);
 
    procedure Register_Selectors_50
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("nested-grid", Nested_Grid_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("clip-grid", Clip_Grid_Class_Part_Styles));
    end Register_Selectors_50;
    pragma No_Inline (Register_Selectors_50);
+
+   procedure Register_Selectors_51
+     (S : in out Adi.CSS_Source.Style_Source) is
+   begin
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("wide", Wide_Class_Part_Styles));
+   end Register_Selectors_51;
+   pragma No_Inline (Register_Selectors_51);
+
+   procedure Register_Selectors_52
+     (S : in out Adi.CSS_Source.Style_Source) is
+   begin
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("clipped", Clipped_Class_Part_Styles));
+   end Register_Selectors_52;
+   pragma No_Inline (Register_Selectors_52);
+
+   procedure Register_Selectors_53
+     (S : in out Adi.CSS_Source.Style_Source) is
+   begin
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("scroll-grid", Scroll_Grid_Class_Part_Styles));
+   end Register_Selectors_53;
+   pragma No_Inline (Register_Selectors_53);
+
+   procedure Register_Selectors_54
+     (S : in out Adi.CSS_Source.Style_Source) is
+   begin
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("auto-board", Auto_Board_Class_Part_Styles));
+   end Register_Selectors_54;
+   pragma No_Inline (Register_Selectors_54);
+
+   procedure Register_Selectors_55
+     (S : in out Adi.CSS_Source.Style_Source) is
+   begin
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("auto-span-2col", Auto_Span_2col_Class_Part_Styles));
+   end Register_Selectors_55;
+   pragma No_Inline (Register_Selectors_55);
+
+   procedure Register_Selectors_56
+     (S : in out Adi.CSS_Source.Style_Source) is
+   begin
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("auto-span-2row", Auto_Span_2row_Class_Part_Styles));
+   end Register_Selectors_56;
+   pragma No_Inline (Register_Selectors_56);
+
+   procedure Register_Selectors_57
+     (S : in out Adi.CSS_Source.Style_Source) is
+   begin
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("col-only-2", Col_Only_2_Class_Part_Styles));
+   end Register_Selectors_57;
+   pragma No_Inline (Register_Selectors_57);
+
+   procedure Register_Selectors_58
+     (S : in out Adi.CSS_Source.Style_Source) is
+   begin
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("row-only-3", Row_Only_3_Class_Part_Styles));
+   end Register_Selectors_58;
+   pragma No_Inline (Register_Selectors_58);
+
+   procedure Register_Selectors_59
+     (S : in out Adi.CSS_Source.Style_Source) is
+   begin
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("cols-2fr", Cols_2fr_Class_Part_Styles));
+   end Register_Selectors_59;
+   pragma No_Inline (Register_Selectors_59);
+
+   procedure Register_Selectors_60
+     (S : in out Adi.CSS_Source.Style_Source) is
+   begin
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("rows-shared", Rows_Shared_Class_Part_Styles));
+   end Register_Selectors_60;
+   pragma No_Inline (Register_Selectors_60);
+
+   procedure Register_Selectors_61
+     (S : in out Adi.CSS_Source.Style_Source) is
+   begin
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("wrapping", Wrapping_Class_Part_Styles));
+   end Register_Selectors_61;
+   pragma No_Inline (Register_Selectors_61);
+
+   procedure Register_Selectors_62
+     (S : in out Adi.CSS_Source.Style_Source) is
+   begin
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("cols-count", Cols_Count_Class_Part_Styles));
+   end Register_Selectors_62;
+   pragma No_Inline (Register_Selectors_62);
+
+   procedure Register_Selectors_63
+     (S : in out Adi.CSS_Source.Style_Source) is
+   begin
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("nested-row", Nested_Row_Class_Part_Styles));
+   end Register_Selectors_63;
+   pragma No_Inline (Register_Selectors_63);
+
+   procedure Register_Selectors_64
+     (S : in out Adi.CSS_Source.Style_Source) is
+   begin
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("nested-grid", Nested_Grid_Class_Part_Styles));
+   end Register_Selectors_64;
+   pragma No_Inline (Register_Selectors_64);
 
    procedure Register_Selectors
      (S : in out Adi.CSS_Source.Style_Source) is
@@ -408,6 +506,20 @@ package body Grid_Example_Styles is
       Register_Selectors_48 (S);
       Register_Selectors_49 (S);
       Register_Selectors_50 (S);
+      Register_Selectors_51 (S);
+      Register_Selectors_52 (S);
+      Register_Selectors_53 (S);
+      Register_Selectors_54 (S);
+      Register_Selectors_55 (S);
+      Register_Selectors_56 (S);
+      Register_Selectors_57 (S);
+      Register_Selectors_58 (S);
+      Register_Selectors_59 (S);
+      Register_Selectors_60 (S);
+      Register_Selectors_61 (S);
+      Register_Selectors_62 (S);
+      Register_Selectors_63 (S);
+      Register_Selectors_64 (S);
    end Register_Selectors;
 
 end Grid_Example_Styles;

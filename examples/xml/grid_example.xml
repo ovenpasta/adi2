@@ -58,6 +58,29 @@
         </box>
       </box>
 
+      <!-- minmax() -->
+      <box class="section">
+        <label text="minmax()" class="caption"/>
+        <label text="A least and a greatest size for one track. The first grid is minmax(150px, 1fr) 1fr 1fr: three equal columns while a third of the row is more than 150px, and the first stays at 150px where it is less, as in the 300px grid under it. The last is minmax(60px, 160px) 1fr: its first column stops growing at 160px and the second takes the rest."
+               class="note"/>
+        <label text="minmax(150px, 1fr) 1fr 1fr" class="case-label"/>
+        <box class="demo minmax-least">
+          <label text="at least 150px" class="cell warm"/>
+          <label text="1fr" class="cell"/>
+          <label text="1fr" class="cell"/>
+        </box>
+        <box class="demo minmax-least w300">
+          <label text="at least 150px" class="cell warm"/>
+          <label text="1fr" class="cell"/>
+          <label text="1fr" class="cell"/>
+        </box>
+        <label text="minmax(60px, 160px) 1fr" class="case-label"/>
+        <box class="demo minmax-most">
+          <label text="at most 160px" class="cell alt"/>
+          <label text="1fr" class="cell"/>
+        </box>
+      </box>
+
       <!-- spans and placement -->
       <box class="section">
         <label text="grid-column and grid-row" class="caption"/>
@@ -72,6 +95,33 @@
           <label text="col 4, row 2" class="cell at-4-2"/>
           <label text="col 1, row 3" class="cell at-1-3"/>
           <label text="2 / span 3" class="cell warm span-3col"/>
+        </box>
+      </box>
+
+      <!-- named lines -->
+      <box class="section">
+        <label text="named lines" class="caption"/>
+        <label text="Three columns with names on their lines: full from edge to edge, content the 300px in the middle. grid-column: full or content takes the span between a name's start and end; the third row runs from content-start to full-end, and the last from line 1 to line -1, the end of the grid. As the window narrows the side columns give way first."
+               class="note"/>
+        <box class="demo lines">
+          <label text="full" class="cell on-full"/>
+          <label text="content" class="cell alt on-content"/>
+          <label text="content-start / full-end" class="cell rose on-breakout"/>
+          <label text="1 / -1" class="cell warm on-ends"/>
+        </box>
+      </box>
+
+      <!-- named areas -->
+      <box class="section">
+        <label text="grid-template-areas" class="caption"/>
+        <label text="The template draws the page: 'head head head' over 'nav main side' over 'foot foot foot', with columns of 90px, 1fr and 90px. Each item names its area, so main stands in the middle although it is written first."
+               class="note"/>
+        <box class="demo areas">
+          <label text="main" class="cell alt area-main"/>
+          <label text="head" class="cell area-head"/>
+          <label text="nav" class="cell warm area-nav"/>
+          <label text="side" class="cell warm area-side"/>
+          <label text="foot" class="cell area-foot"/>
         </box>
       </box>
 

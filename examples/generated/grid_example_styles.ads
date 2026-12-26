@@ -354,6 +354,47 @@ package Grid_Example_Styles is
       others => <>
    ];
 
+   --  Style for class 'minmax-least'
+   Minmax_Least_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Grid_Columns (Grid_Columns_Value (3))
+        .Grid_Columns (Track_List ([1 => Minmax_Track ((By_Length, Px (150.0)), (By_Flex, 1.0)), 2 .. 3 => Fr_Track (1.0)]))
+     .Build;
+
+   --  Part styles bundle for class 'minmax-least'
+   Minmax_Least_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => Minmax_Least_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
+   --  Style for class 'minmax-most'
+   Minmax_Most_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Grid_Columns (Grid_Columns_Value (2))
+        .Grid_Columns (Track_List ([1 => Minmax_Track ((By_Length, Px (60.0)), (By_Length, Px (160.0))), 2 => Fr_Track (1.0)]))
+     .Build;
+
+   --  Part styles bundle for class 'minmax-most'
+   Minmax_Most_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => Minmax_Most_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
+   --  Style for class 'w300'
+   W300_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Width (Size (Px (300.0)))
+     .Build;
+
+   --  Part styles bundle for class 'w300'
+   W300_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => W300_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
    --  Style for class 'board'
    Board_Class_Widget : constant Widget_Style :=
      Style_Of
@@ -514,6 +555,205 @@ package Grid_Example_Styles is
    Span_3col_Class_Part_Styles : constant Part_Style_Array :=
      [
       Main_Part => (Style => Span_3col_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
+   --  Style for class 'lines'
+   Lines_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Grid_Columns (Grid_Columns_Value (3))
+        .Grid_Columns (Track_List ([1 => Fr_Track (1.0), 2 => Minmax_Track ((By_Length, Px (0.0)), (By_Length, Px (300.0))), 3 => Fr_Track (1.0)], Line_Names ("1 full-start/2 content-start/3 content-end/4 full-end")))
+     .Build;
+
+   --  Part styles bundle for class 'lines'
+   Lines_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => Lines_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
+   --  Style for class 'on-full'
+   On_Full_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Grid_Line (Column_Start_Line, Grid_Line (Name => "full"))
+        .Grid_Line (Column_End_Line, Grid_Line (Name => "full"))
+        .Grid_Row (Grid_Row_Value (1))
+        .Grid_Line (Row_Start_Line, Grid_Line (Number => 1))
+        .Grid_Line (Row_End_Line, Auto_Grid_Line)
+     .Build;
+
+   --  Part styles bundle for class 'on-full'
+   On_Full_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => On_Full_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
+   --  Style for class 'on-content'
+   On_Content_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Grid_Line (Column_Start_Line, Grid_Line (Name => "content"))
+        .Grid_Line (Column_End_Line, Grid_Line (Name => "content"))
+        .Grid_Row (Grid_Row_Value (2))
+        .Grid_Line (Row_Start_Line, Grid_Line (Number => 2))
+        .Grid_Line (Row_End_Line, Auto_Grid_Line)
+     .Build;
+
+   --  Part styles bundle for class 'on-content'
+   On_Content_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => On_Content_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
+   --  Style for class 'on-breakout'
+   On_Breakout_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Grid_Line (Column_Start_Line, Grid_Line (Name => "content-start"))
+        .Grid_Line (Column_End_Line, Grid_Line (Name => "full-end"))
+        .Grid_Row (Grid_Row_Value (3))
+        .Grid_Line (Row_Start_Line, Grid_Line (Number => 3))
+        .Grid_Line (Row_End_Line, Auto_Grid_Line)
+     .Build;
+
+   --  Part styles bundle for class 'on-breakout'
+   On_Breakout_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => On_Breakout_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
+   --  Style for class 'on-ends'
+   On_Ends_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Grid_Column (Grid_Column_Value (1))
+        .Grid_Column_Span (Grid_Column_Span_Value (4096))
+        .Grid_Line (Column_Start_Line, Grid_Line (Number => 1))
+        .Grid_Line (Column_End_Line, Grid_Line (Number => -1))
+        .Grid_Row (Grid_Row_Value (4))
+        .Grid_Line (Row_Start_Line, Grid_Line (Number => 4))
+        .Grid_Line (Row_End_Line, Auto_Grid_Line)
+     .Build;
+
+   --  Part styles bundle for class 'on-ends'
+   On_Ends_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => On_Ends_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
+   --  Style for class 'areas'
+   Areas_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Grid_Template_Areas ("'head head head' 'nav main side' 'foot foot foot'")
+        .Grid_Columns (Grid_Columns_Value (3))
+        .Grid_Columns (Track_List ([1 => Length_Track (Px (90.0)), 2 => Fr_Track (1.0), 3 => Length_Track (Px (90.0))]))
+     .Build;
+
+   --  Part styles bundle for class 'areas'
+   Areas_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => Areas_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
+   --  Style for class 'area-head'
+   Area_Head_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Grid_Row (Grid_Row_Value (0))
+        .Grid_Column (Grid_Column_Value (0))
+        .Grid_Row_Span (Grid_Row_Span_Value (1))
+        .Grid_Column_Span (Grid_Column_Span_Value (1))
+        .Grid_Line (Row_Start_Line, Grid_Line (Name => "head"))
+        .Grid_Line (Column_Start_Line, Grid_Line (Name => "head"))
+        .Grid_Line (Row_End_Line, Grid_Line (Name => "head"))
+        .Grid_Line (Column_End_Line, Grid_Line (Name => "head"))
+     .Build;
+
+   --  Part styles bundle for class 'area-head'
+   Area_Head_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => Area_Head_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
+   --  Style for class 'area-nav'
+   Area_Nav_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Grid_Row (Grid_Row_Value (0))
+        .Grid_Column (Grid_Column_Value (0))
+        .Grid_Row_Span (Grid_Row_Span_Value (1))
+        .Grid_Column_Span (Grid_Column_Span_Value (1))
+        .Grid_Line (Row_Start_Line, Grid_Line (Name => "nav"))
+        .Grid_Line (Column_Start_Line, Grid_Line (Name => "nav"))
+        .Grid_Line (Row_End_Line, Grid_Line (Name => "nav"))
+        .Grid_Line (Column_End_Line, Grid_Line (Name => "nav"))
+     .Build;
+
+   --  Part styles bundle for class 'area-nav'
+   Area_Nav_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => Area_Nav_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
+   --  Style for class 'area-main'
+   Area_Main_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Grid_Row (Grid_Row_Value (0))
+        .Grid_Column (Grid_Column_Value (0))
+        .Grid_Row_Span (Grid_Row_Span_Value (1))
+        .Grid_Column_Span (Grid_Column_Span_Value (1))
+        .Grid_Line (Row_Start_Line, Grid_Line (Name => "main"))
+        .Grid_Line (Column_Start_Line, Grid_Line (Name => "main"))
+        .Grid_Line (Row_End_Line, Grid_Line (Name => "main"))
+        .Grid_Line (Column_End_Line, Grid_Line (Name => "main"))
+     .Build;
+
+   --  Part styles bundle for class 'area-main'
+   Area_Main_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => Area_Main_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
+   --  Style for class 'area-side'
+   Area_Side_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Grid_Row (Grid_Row_Value (0))
+        .Grid_Column (Grid_Column_Value (0))
+        .Grid_Row_Span (Grid_Row_Span_Value (1))
+        .Grid_Column_Span (Grid_Column_Span_Value (1))
+        .Grid_Line (Row_Start_Line, Grid_Line (Name => "side"))
+        .Grid_Line (Column_Start_Line, Grid_Line (Name => "side"))
+        .Grid_Line (Row_End_Line, Grid_Line (Name => "side"))
+        .Grid_Line (Column_End_Line, Grid_Line (Name => "side"))
+     .Build;
+
+   --  Part styles bundle for class 'area-side'
+   Area_Side_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => Area_Side_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
+   --  Style for class 'area-foot'
+   Area_Foot_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Grid_Row (Grid_Row_Value (0))
+        .Grid_Column (Grid_Column_Value (0))
+        .Grid_Row_Span (Grid_Row_Span_Value (1))
+        .Grid_Column_Span (Grid_Column_Span_Value (1))
+        .Grid_Line (Row_Start_Line, Grid_Line (Name => "foot"))
+        .Grid_Line (Column_Start_Line, Grid_Line (Name => "foot"))
+        .Grid_Line (Row_End_Line, Grid_Line (Name => "foot"))
+        .Grid_Line (Column_End_Line, Grid_Line (Name => "foot"))
+     .Build;
+
+   --  Part styles bundle for class 'area-foot'
+   Area_Foot_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => Area_Foot_Class_Widget, Enabled => True),
       others => <>
    ];
 

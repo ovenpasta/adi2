@@ -79,12 +79,13 @@ through `Adi.OS`.
 
 ### demo_flex
 Flex layout reference: `flex-direction`, `justify-content`, `align-items`,
-wrapping and gaps, each with a worked panel.
+growing and shrinking, wrapping, gaps, auto margins, `calc()` widths and
+absolute children, each with a worked panel.
 
 ### demo_block
 Block layout reference: what a box does when no rule declares `display`, how a
-child's declared width and height are read, and what a percentage resolves
-against.
+child's declared width and height are read, `min()`, `max()` and `clamp()`
+widths, and what a percentage resolves against.
 
 ### demo_box
 Box painting reference: border widths and per-edge colours, corner radius,
@@ -105,8 +106,8 @@ Overlay-based combo box dropdowns with styled option rows.
 Compares `overflow: visible` and `overflow: hidden` clipping behavior.
 
 ### grid_example
-CSS grid layout (`display: grid`) with template rows/columns, gaps, and item
-spans.
+CSS grid layout (`display: grid`) with template rows/columns, `minmax()`,
+named lines and areas, gaps, and item spans.
 
 ### dialog_example
 `Adi.Widget.Dialog`: alert, confirm, a custom dialog, and one defined in XML,

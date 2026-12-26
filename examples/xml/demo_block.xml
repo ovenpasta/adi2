@@ -36,6 +36,19 @@
         </box>
       </box>
 
+      <!-- sizes that compare -->
+      <box class="section">
+        <label text="min(), max() and clamp()" class="caption"/>
+        <label text="Each compares a share of the box with lengths; the green bar is half the box. max() is never narrower than 220px, min() never wider than 400px, and clamp() stays between 200px and 250px. Resize the window: every bar follows the box until it reaches a length of its own."
+               class="note"/>
+        <box class="demo">
+          <label text="50%" class="bar half-wide"/>
+          <label text="max(50%, 220px)" class="bar at-least"/>
+          <label text="min(100%, 400px)" class="bar at-most"/>
+          <label text="clamp(200px, 50%, 250px)" class="bar between"/>
+        </box>
+      </box>
+
       <!-- auto margins -->
       <box class="section">
         <label text="An auto margin takes what is left over" class="caption"/>

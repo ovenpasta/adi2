@@ -142,7 +142,7 @@ private package Adi.Widget.Html_View.Layout_Types is
       Height     : Pixel_Type := 0.0;
       Lead       : Pixel_Type := 0.0;
       --  An outside list marker, which sits beside the line rather than
-      --  in it.
+      --  in it, where it was put.
       Marker     : Boolean := False;
       --  In a block whose lines are reordered (Flow_State.Bidi_Block):
       --  its bidi level, and the innermost inline box around it on the
@@ -173,14 +173,19 @@ private package Adi.Widget.Html_View.Layout_Types is
    --  at zero width for the min-content size, at unbounded width for
    --  the max-content size.
 
-   --  An outside list marker, and where its item's content starts: its
-   --  left edge, or its right edge in rtl.
+   --  An outside list marker: it ends Gap before its item's border box,
+   --  which starts Inset before its content, at Own; or as much further
+   --  in as a float beside the item starts its line, at Edge. Clip: the
+   --  clip open around the item's content, 0 for none.
    type Pending_Marker is record
       Marker : List_Marker_Run;
       Width  : Pixel_Type := 0.0;
       Height : Pixel_Type := 0.0;
       Gap    : Pixel_Type := 0.0;
-      Left   : Pixel_Type := 0.0;
+      Inset  : Pixel_Type := 0.0;
+      Own    : Pixel_Type := 0.0;
+      Edge   : Pixel_Type := 0.0;
+      Clip   : Natural := 0;
       Style  : Resolved_Style;
    end record;
 
@@ -657,6 +662,9 @@ private package Adi.Widget.Html_View.Layout_Types is
       Clip_X, Clip_Y        : Boolean := True;
       First_Item, Last_Item : Natural := 0;
       First_Link, Last_Link : Natural := 0;
+      --  The items of the outside markers of the items it opens, which
+      --  it does not clip.
+      First_Free, Last_Free : Natural := 0;
       --  The clip open around it, or 0.
       Parent                : Natural := 0;
    end record;

@@ -726,12 +726,14 @@ package body Adi.Widget.Html_View.Layout_Positioned is
                   else 2.0 * Far));
          begin
             for K in C.First_Item .. Natural'Min (C.Last_Item, Natural (Result.Items.Length)) loop
-               declare
-                  It : Item renames Result.Items.Reference (K);
-               begin
-                  It.Clip := (if It.Has_Clip then Meet (It.Clip, Box) else Box);
-                  It.Has_Clip := True;
-               end;
+               if K not in C.First_Free .. C.Last_Free then
+                  declare
+                     It : Item renames Result.Items.Reference (K);
+                  begin
+                     It.Clip := (if It.Has_Clip then Meet (It.Clip, Box) else Box);
+                     It.Has_Clip := True;
+                  end;
+               end if;
             end loop;
             for K in C.First_Link .. Natural'Min (C.Last_Link, Natural (Result.Links.Length)) loop
                Result.Links.Reference (K).Geometry :=
@@ -1099,7 +1101,7 @@ package body Adi.Widget.Html_View.Layout_Positioned is
                            Last_Item  => Natural (Result.Items.Length),
                            First_Link => Link_Mark + 1,
                            Last_Link  => Natural (Result.Links.Length),
-                           Parent     => 0));
+                           others     => <>));
                      C := Around.Parent;
                   end;
                end loop;

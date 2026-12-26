@@ -740,7 +740,6 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       Marker_W        : Pixel_Type := 0.0;
       Marker_H        : Pixel_Type := 0.0;
       Marker_Gap      : Pixel_Type := 0.0;
-      Marker_Gutter   : Pixel_Type := 0.0;
       Ordered_Number  : Integer := 0;
       Outside         : Boolean := False;
       Summary_Of      : constant Natural :=
@@ -950,8 +949,8 @@ package body Adi.Widget.Html_View.Layout_Blocks is
                            others   => <>));
       end if;
 
-      --  An li of an atomic inline display is no list item.
-      if (Tag = "li" and then not Is_Atomic_Display (Style))
+      --  An li of another display (flex, inline-block, ...) is no list item.
+      if (Tag = "li" and then Style.Display = Block)
         or else (Summary_Of /= 0 and then Style.Display in Block | Flow_Root)
       then
          if Tag = "li" then
@@ -972,30 +971,17 @@ package body Adi.Widget.Html_View.Layout_Blocks is
             Marker_Gap := Pixel_Type'Max (4.0, Local_Font_Size_Px (C, Style) * 0.35);
 
             if Outside then
-               --  The gutter is on the item's start side: the right
-               --  in rtl.
-               Marker_Gutter := Marker_W + Marker_Gap;
-               if Style.Direction = Dir_RTL then
-                  Block_Right := Block_Right - Marker_Gutter;
-                  if Block_Right < Block_Left then
-                     Block_Left := Block_Right;
-                  end if;
-               else
-                  Block_Left := Block_Left + Marker_Gutter;
-                  if Block_Right < Block_Left then
-                     Block_Right := Block_Left;
-                  end if;
-               end if;
-
-               X := Line_Start (C);
                Flow.Pending_Markers.Append
                  (Pending_Marker'
                     (Marker => Marker,
                      Width  => Marker_W,
                      Height => Marker_H,
                      Gap    => Marker_Gap,
-                     Left   =>
-                       (if Style.Direction = Dir_RTL then Block_Right else Block_Left),
+                     Inset  =>
+                       (if Style.Direction = Dir_RTL then Inset_Edges.Right else Inset_Edges.Left),
+                     Own    => (if Style.Direction = Dir_RTL then Block_Right else Block_Left),
+                     Edge   => (if Style.Direction = Dir_RTL then Line_End (C) else Line_Start (C)),
+                     Clip   => C.Open_Clip,
                      Style  => Style));
             else
                Add_Inside_Marker_Run

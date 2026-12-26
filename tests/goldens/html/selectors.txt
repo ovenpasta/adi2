@@ -58,17 +58,17 @@
 57: TEXT_ITEM TEXT_PART z=1 [100.00,292.52 37.00x22.00] override wrap=FALSE off=0.00,0.00 text=" only."
 58: PANEL_ITEM ANY_PART z=0 [0.00,331.52 640.00x78.00] override
 59: PANEL_ITEM ANY_PART z=0 [40.00,331.52 600.00x24.00] override
-60: IMAGE_ITEM ICON_PART z=1 [40.00,338.42 12.10x12.10] override bg=FALSE src=set
-61: TEXT_ITEM TEXT_PART z=1 [57.70,332.52 32.00x22.00] override wrap=FALSE off=0.00,0.00 text="First"
-62: TEXT_ITEM TEXT_PART z=1 [89.70,332.52 37.00x22.00] override wrap=FALSE off=0.00,0.00 text=" item"
+60: IMAGE_ITEM ICON_PART z=1 [22.30,338.42 12.10x12.10] override bg=FALSE src=set
+61: TEXT_ITEM TEXT_PART z=1 [40.00,332.52 32.00x22.00] override wrap=FALSE off=0.00,0.00 text="First"
+62: TEXT_ITEM TEXT_PART z=1 [72.00,332.52 37.00x22.00] override wrap=FALSE off=0.00,0.00 text=" item"
 63: PANEL_ITEM ANY_PART z=0 [40.00,355.52 600.00x24.00] override
-64: IMAGE_ITEM ICON_PART z=1 [40.00,362.42 12.10x12.10] override bg=FALSE src=set
-65: TEXT_ITEM TEXT_PART z=1 [57.70,356.52 51.00x22.00] override wrap=FALSE off=0.00,0.00 text="Middle"
-66: TEXT_ITEM TEXT_PART z=1 [108.70,356.52 37.00x22.00] override wrap=FALSE off=0.00,0.00 text=" item"
+64: IMAGE_ITEM ICON_PART z=1 [22.30,362.42 12.10x12.10] override bg=FALSE src=set
+65: TEXT_ITEM TEXT_PART z=1 [40.00,356.52 51.00x22.00] override wrap=FALSE off=0.00,0.00 text="Middle"
+66: TEXT_ITEM TEXT_PART z=1 [91.00,356.52 37.00x22.00] override wrap=FALSE off=0.00,0.00 text=" item"
 67: PANEL_ITEM ANY_PART z=0 [40.00,379.52 600.00x30.00] override
-68: IMAGE_ITEM ICON_PART z=1 [40.00,387.67 14.85x14.85] override bg=FALSE src=set
-69: TEXT_ITEM TEXT_PART z=1 [61.85,380.52 38.00x27.00] override wrap=FALSE off=0.00,0.00 text="Last"
-70: TEXT_ITEM TEXT_PART z=1 [99.85,380.52 47.00x27.00] override wrap=FALSE off=0.00,0.00 text=" item"
+68: IMAGE_ITEM ICON_PART z=1 [18.15,387.67 14.85x14.85] override bg=FALSE src=set
+69: TEXT_ITEM TEXT_PART z=1 [40.00,380.52 38.00x27.00] override wrap=FALSE off=0.00,0.00 text="Last"
+70: TEXT_ITEM TEXT_PART z=1 [78.00,380.52 47.00x27.00] override wrap=FALSE off=0.00,0.00 text=" item"
 71: PANEL_ITEM ANY_PART z=0 [0.00,425.52 640.00x24.00] override
 72: TEXT_ITEM INDICATOR_PART z=1 [0.00,426.52 10.00x22.00] override wrap=FALSE off=0.00,0.00 text="A"
 73: TEXT_ITEM INDICATOR_PART z=1 [10.00,426.52 30.00x22.00] override wrap=FALSE off=0.00,0.00 text=" link"
@@ -151,17 +151,17 @@ link@73 [10.00,426.52 30.00x22.00] -> #top
 57: TEXT_ITEM TEXT_PART z=1 [100.00,373.52 37.00x22.00] override wrap=FALSE off=0.00,0.00 text=" only."
 58: PANEL_ITEM ANY_PART z=0 [0.00,412.52 320.00x78.00] override
 59: PANEL_ITEM ANY_PART z=0 [40.00,412.52 280.00x24.00] override
-60: IMAGE_ITEM ICON_PART z=1 [40.00,419.42 12.10x12.10] override bg=FALSE src=set
-61: TEXT_ITEM TEXT_PART z=1 [57.70,413.52 32.00x22.00] override wrap=FALSE off=0.00,0.00 text="First"
-62: TEXT_ITEM TEXT_PART z=1 [89.70,413.52 37.00x22.00] override wrap=FALSE off=0.00,0.00 text=" item"
+60: IMAGE_ITEM ICON_PART z=1 [22.30,419.42 12.10x12.10] override bg=FALSE src=set
+61: TEXT_ITEM TEXT_PART z=1 [40.00,413.52 32.00x22.00] override wrap=FALSE off=0.00,0.00 text="First"
+62: TEXT_ITEM TEXT_PART z=1 [72.00,413.52 37.00x22.00] override wrap=FALSE off=0.00,0.00 text=" item"
 63: PANEL_ITEM ANY_PART z=0 [40.00,436.52 280.00x24.00] override
-64: IMAGE_ITEM ICON_PART z=1 [40.00,443.42 12.10x12.10] override bg=FALSE src=set
-65: TEXT_ITEM TEXT_PART z=1 [57.70,437.52 51.00x22.00] override wrap=FALSE off=0.00,0.00 text="Middle"
-66: TEXT_ITEM TEXT_PART z=1 [108.70,437.52 37.00x22.00] override wrap=FALSE off=0.00,0.00 text=" item"
+64: IMAGE_ITEM ICON_PART z=1 [22.30,443.42 12.10x12.10] override bg=FALSE src=set
+65: TEXT_ITEM TEXT_PART z=1 [40.00,437.52 51.00x22.00] override wrap=FALSE off=0.00,0.00 text="Middle"
+66: TEXT_ITEM TEXT_PART z=1 [91.00,437.52 37.00x22.00] override wrap=FALSE off=0.00,0.00 text=" item"
 67: PANEL_ITEM ANY_PART z=0 [40.00,460.52 280.00x30.00] override
-68: IMAGE_ITEM ICON_PART z=1 [40.00,468.67 14.85x14.85] override bg=FALSE src=set
-69: TEXT_ITEM TEXT_PART z=1 [61.85,461.52 38.00x27.00] override wrap=FALSE off=0.00,0.00 text="Last"
-70: TEXT_ITEM TEXT_PART z=1 [99.85,461.52 47.00x27.00] override wrap=FALSE off=0.00,0.00 text=" item"
+68: IMAGE_ITEM ICON_PART z=1 [18.15,468.67 14.85x14.85] override bg=FALSE src=set
+69: TEXT_ITEM TEXT_PART z=1 [40.00,461.52 38.00x27.00] override wrap=FALSE off=0.00,0.00 text="Last"
+70: TEXT_ITEM TEXT_PART z=1 [78.00,461.52 47.00x27.00] override wrap=FALSE off=0.00,0.00 text=" item"
 71: PANEL_ITEM ANY_PART z=0 [0.00,506.52 320.00x24.00] override
 72: TEXT_ITEM INDICATOR_PART z=1 [0.00,507.52 10.00x22.00] override wrap=FALSE off=0.00,0.00 text="A"
 73: TEXT_ITEM INDICATOR_PART z=1 [10.00,507.52 30.00x22.00] override wrap=FALSE off=0.00,0.00 text=" link"
@@ -244,17 +244,17 @@ link@73 [10.00,507.52 30.00x22.00] -> #top
 57: TEXT_ITEM TEXT_PART z=1 [201.00,585.04 75.00x44.00] override wrap=FALSE off=0.00,0.00 text=" only."
 58: PANEL_ITEM ANY_PART z=0 [0.00,663.04 1280.00x156.00] override
 59: PANEL_ITEM ANY_PART z=0 [80.00,663.04 1200.00x48.00] override
-60: IMAGE_ITEM ICON_PART z=1 [80.00,675.84 24.20x24.20] override bg=FALSE src=set
-61: TEXT_ITEM TEXT_PART z=1 [115.40,665.04 64.00x44.00] override wrap=FALSE off=0.00,0.00 text="First"
-62: TEXT_ITEM TEXT_PART z=1 [179.40,665.04 75.00x44.00] override wrap=FALSE off=0.00,0.00 text=" item"
+60: IMAGE_ITEM ICON_PART z=1 [44.60,675.84 24.20x24.20] override bg=FALSE src=set
+61: TEXT_ITEM TEXT_PART z=1 [80.00,665.04 64.00x44.00] override wrap=FALSE off=0.00,0.00 text="First"
+62: TEXT_ITEM TEXT_PART z=1 [144.00,665.04 75.00x44.00] override wrap=FALSE off=0.00,0.00 text=" item"
 63: PANEL_ITEM ANY_PART z=0 [80.00,711.04 1200.00x48.00] override
-64: IMAGE_ITEM ICON_PART z=1 [80.00,723.84 24.20x24.20] override bg=FALSE src=set
-65: TEXT_ITEM TEXT_PART z=1 [115.40,713.04 102.00x44.00] override wrap=FALSE off=0.00,0.00 text="Middle"
-66: TEXT_ITEM TEXT_PART z=1 [217.40,713.04 75.00x44.00] override wrap=FALSE off=0.00,0.00 text=" item"
+64: IMAGE_ITEM ICON_PART z=1 [44.60,723.84 24.20x24.20] override bg=FALSE src=set
+65: TEXT_ITEM TEXT_PART z=1 [80.00,713.04 102.00x44.00] override wrap=FALSE off=0.00,0.00 text="Middle"
+66: TEXT_ITEM TEXT_PART z=1 [182.00,713.04 75.00x44.00] override wrap=FALSE off=0.00,0.00 text=" item"
 67: PANEL_ITEM ANY_PART z=0 [80.00,759.04 1200.00x60.00] override
-68: IMAGE_ITEM ICON_PART z=1 [80.00,775.34 29.70x29.70] override bg=FALSE src=set
-69: TEXT_ITEM TEXT_PART z=1 [123.70,762.04 76.00x54.00] override wrap=FALSE off=0.00,0.00 text="Last"
-70: TEXT_ITEM TEXT_PART z=1 [199.70,762.04 94.00x54.00] override wrap=FALSE off=0.00,0.00 text=" item"
+68: IMAGE_ITEM ICON_PART z=1 [36.30,775.34 29.70x29.70] override bg=FALSE src=set
+69: TEXT_ITEM TEXT_PART z=1 [80.00,762.04 76.00x54.00] override wrap=FALSE off=0.00,0.00 text="Last"
+70: TEXT_ITEM TEXT_PART z=1 [156.00,762.04 94.00x54.00] override wrap=FALSE off=0.00,0.00 text=" item"
 71: PANEL_ITEM ANY_PART z=0 [0.00,851.04 1280.00x48.00] override
 72: TEXT_ITEM INDICATOR_PART z=1 [0.00,853.04 19.00x44.00] override wrap=FALSE off=0.00,0.00 text="A"
 73: TEXT_ITEM INDICATOR_PART z=1 [19.00,853.04 59.00x44.00] override wrap=FALSE off=0.00,0.00 text=" link"

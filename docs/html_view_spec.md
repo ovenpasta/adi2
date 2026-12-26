@@ -70,7 +70,7 @@ HTML's rendering section maps these to CSS as presentational hints: above the de
 - Limits: `Max_Bidi_*` ([limits](limits.md)). `Statistics` counts the blocks reordered, those left unreordered and the fragments not drawn.
 - A block is reordered only when its paragraphs hold a right-to-left character (bidi class R or AL), an Arabic number, a right-to-left embedding, override or isolate control, an inline element with `direction: rtl` and `unicode-bidi` other than `normal` or with `unicode-bidi: plaintext`, or when it is `rtl` itself; and only in a document with such a character, an element whose directionality is `rtl`, or a style giving `direction: rtl` (a layout that first meets that style lays out once more). Any other block is laid out as it was without reordering, its runs shaped as SDL_ttf guesses. Text not read with its block (the runs of an anonymous flex or grid item) keeps one order: a line in an `rtl` block of that kind is mirrored whole, its runs shaped by their first strong character.
 - With `unicode-bidi: plaintext` on a block, a paragraph's direction orders its line, but alignment and the side its markers sit on follow the block's `direction`.
-- An outside list marker sits at the right of an `rtl` item, its gutter inside the item's right edge; a decimal marker reads `.1`.
+- An outside list marker sits at the right of an `rtl` item; a decimal marker reads `.1`.
 - A table with `direction: rtl` puts column 1 at the right; flex rows and grid columns run from the right (`docs/css_styling.md`), and a grid item narrower than its cell sits at the cell's right.
 - A block whose width, `min-width` or `max-width` decides its width, with neither side margin `auto`, sits at the right of an `rtl` containing block, one wider than it reaching out at the left (CSS 2.1 10.3.3, the left margin giving way). `auto` margins, floats and `clear` are physical and unchanged.
 - A block-level absolutely positioned element with `left` and `right` both `auto` is put by its right edge at the right edge of the `rtl` block it would have been in (CSS 2.1 10.3.7): that block's direction decides, not its own.
@@ -355,7 +355,6 @@ Package: `Adi.Widget.Html_View`
 - A space before the element is outside its box. When the element's first word wraps, its start edge goes with it.
 - Inside a link, an inline element's padding and border are in the link's hit area, drawn or not; a block's whole box is, the link's own when it is one.
 - A block inside an inline element splits it: the block's lines are not in the box, and the box's start and end edges sit on lines of their own before and after the block, as in CSS. An unknown tag is inline, so a box style on one wrapping blocks does this.
-- An outside list marker's gutter is inside its `li`, so a sized `li` holds the marker too.
 - While a flex or grid item, a float, an absolutely positioned box or a table cell is measured for its min- or max-content width, percentage sizes count as `auto` and `auto` margins as zero; a block with a fixed width counts at that width, capped by `max-width`; one of `auto` width counts as its content, at least its `min-width` and at most its `max-width`, content reaching past it not counted (CSS Sizing 3 5.2).
 - The html element is the root box, in the view's content box, the initial containing block: a block whatever its `display` (`inline` and `inline-block` are `block`, `inline-flex` `flex`, `contents` `block`; CSS Display 3, 2.5 and 2.7), holding a block formatting context of its own. body is a block box in it like any other: its margins collapse with its first and last child's, not through html.
 - Vertical margins/padding/border participate via existing style resolution.
@@ -373,7 +372,6 @@ Package: `Adi.Widget.Html_View`
 - `vertical-align` places it as an image: on the baseline, `sub`, `super`, `text-top`, `text-bottom`, `middle`, or against the line's `top` or `bottom`. The line is as tall as its margin box needs.
 - It takes part in `text-align`, in bidi reordering as U+FFFC (a neutral, as an image), in line breaking (a break before and after it, where the white space of the element holding it wraps and no GL, WJ or ZWJ character but U+00A0 is beside it; one that does not fit its line goes to the next whole), and in the min- and max-content widths of what holds it at its own outer width.
 - Its background and border are its box's; `overflow` clips its content to its padding box. It paints as a whole (CSS 2.1 Appendix E): the floats inside it paint after the rest of its content, not above what follows it. In a link, its whole box is in the link's hit area. Positioned, it is the containing block of its absolutely positioned descendants.
-- An `li` of an atomic inline display has no marker.
 - Not done: the content glued to it by a GL, WJ or ZWJ character does not move to the next line with it, nor it with the word before it, when they do not fit (each overflows instead); baseline alignment inside flex and grid containers; a table's baseline is its first cell's, not its first row's aligned one; percentage `left` and `top` of a relatively positioned one resolve against its own box's flow.
 
 ### Vertical Margin Collapsing
@@ -452,18 +450,24 @@ The renderer implements CSS-style vertical margin collapsing:
   - Wraps at normal whitespace boundaries.
 
 ### Lists (`ul`/`ol`/`li`)
-- Each `li` is a block row with marker area + content area.
+- An `li` is a block with a marker. One of another `display` (`flex`, `flow-root`, `inline-block`, ...) is no list item and has none; `display: block` still has one, the default `list-item` not being told from it.
 - Marker rules are style-driven from `list-style*` properties:
   - `list-style-type`: `disc`, `circle`, `square`, `decimal`, `none`, or quoted custom marker text.
   - `list-style-image`: `none` or callback-loaded `url(...)` marker asset.
   - `list-style-position`: `outside` and `inside`.
 - Ordered lists count from `<ol start="N">`, and `<li value="N">` resets the count; both take any integer.
-- Wrapped lines in an `li` align to the content area (not marker origin).
-- An outside marker sits on its item's first line, also when a block opens the
-  item; an item with no content shows it on its own line. An inside marker is
-  inline content, so a block that opens the item starts below it. In an `rtl`
-  item the marker and its gutter are at the right.
-- Nesting increases indentation by a fixed style-driven step.
+- An outside marker lies outside its item's border box, before its start edge
+  (the right one in `rtl`), in the room the list's padding leaves: it takes no
+  width, and `text-align` does not move it. Without that padding, which a
+  default stylesheet gives, it is over what is there, or out of view. A float
+  beside the item that moves its line in moves the marker in too, and paints
+  over it; a line that goes below the float has its marker back at the item.
+  The `overflow` of a block opening the item does not clip it, the item's own
+  does.
+- It sits on its item's first line, also when a block opens the item, whose
+  line goes down to the marker's baseline; an item with no content shows it on
+  its own line. An inside marker is inline content, so a block that opens the
+  item starts below it.
 
 ### `center`
 - Treated as block container with default `text-align: center` for descendant inline formatting context, and centres its descendants' narrower boxes (see Presentational attributes).
@@ -471,7 +475,7 @@ The renderer implements CSS-style vertical margin collapsing:
 ### `details` and `summary`
 - Both are blocks. A `details` element shows its first `summary` child; while it is closed, nothing else of its content is laid out (whatever its style says, and its images are not asked for). With the `open` attribute it lays out all its children, other summaries included.
 - A `details` element without a `summary` child is given one, as its first child, holding `Details`, while the document has room for it under `Max_Document_Nodes`; selectors see it like any other child, so it shifts `:first-child`, `+` and the like for the children written after it, as a browser's own summary does not.
-- The shown summary, laid out as a block, has a marker as a list item does: a triangle pointing right while closed and down while open, inside its box, in its text colour. A `list-style-type` or `list-style-image` of its own rules replaces it (`list-style: none` removes it), and a `list-style-position` of its own places it; a summary of another `display` (`flex`, ...) has none.
+- The shown summary, laid out as a block, has a marker as a list item does: a triangle pointing right while closed and down while open, inside its box as inline content, in its text colour. A `list-style-type` or `list-style-image` of its own rules replaces it (`list-style: none` removes it), and a `list-style-position` of its own places it; a summary of another `display` (`flex`, ...) has none.
 - A click on the shown summary opens or closes its `details` element: on its box when it is laid out as a box (a block, a flex or grid container or item), on each line's fragment of it when it is laid out inline (`inline`), and on its box as an atomic inline (`inline-block` and the other atomic inline displays). `[open]` then matches as the state says, and the document is styled and laid out again. A link inside the summary is followed instead.
 - The state is the view's, and lasts until the next `Set_HTML`: setting the document again, as a host does when its sheets arrive, starts every `details` element as its `open` attribute says.
 - Summaries toggle by pointer only, as links activate: there is no keyboard focus or activation for either yet.
@@ -640,6 +644,7 @@ The renderer implements CSS-style vertical margin collapsing:
 - Stacking (`Test_Stacking`): negative levels beneath in-flow blocks and text, positive above `auto`, positioned after floats and in-flow content, `auto` against `0`, nested contexts against what is outside them, equal levels in tree order, flex and grid items with a level, `z-index` on a static box ignored, opacity and `fixed` making contexts, an absolute flex child and an `::after` in tree order, flex and grid items in order-modified document order, an inline context's fragments beneath its negative level, an outer box's fragments on a reordered line beneath a positioned box inside it, clips kept, and the link painted last taking the click. `html_view_depth_test` nests contexts `Max_Depth` deep; `html_view_work_test` orders 50,000 leveled siblings with as many absolutes, and chains of layers starting at one item.
 - Box sizing (`Test_Box_Sizing`): `content-box` and `border-box` against Chromium's boxes for the same documents: sizes, a percentage and `calc()`, limits, a border box smaller than its padding and border, `border-box` on a parent only, a `*` reset with `content-box` under it, an `inherit` chain and html's `inherit`, floats and inline-blocks, absolutely positioned boxes by size and by insets, flex items (width, `flex-basis`, limits) in rows and columns, grid items, a `table`, a `display: table`, a cell's length and percentage widths, a quirks-mode cell's height, `hr`; and no border box below its padding and border, for each kind of box, a flex item's basis and shrunk size among them.
 - Line boxes (`Test_Line_Boxes`): the height of a line and where its text is, by line heights over, under and at zero, empty lines, inline elements, images and `vertical-align`.
+- Outside markers (`Test_Outside_Markers`): the text's and the marker's edges by the list's and the item's padding and border, floats, clips, nesting, alignment, direction and `display`.
 - Atomic inlines (`Test_Atomic_Inlines`): every atomic display on one line and shrink-to-fit, declared and empty boxes, edges and margins, baselines (last line, none, `overflow`, flex and grid first items, nested), `vertical-align`, wrapping inside and breaks around, contributions to flex items, cells and floats, `text-align`, rtl and reordered lines, link hit areas, absolutely positioned children, `li`.
 - `css_imports_test`: `@import` reading, placement, order, media, `supports()`, relative references, cycles, limits, closing, and imports through a view, late ones included.
 - `css_media_test`: media queries (math functions among their lengths), `@supports` conditions (declarations, `selector()`, `not`/`and`/`or`, unknown functions, nesting, hostile depth and length), and sheets resolved through `@media`, `@supports` and `@layer`, nested in each other.

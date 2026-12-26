@@ -32,20 +32,20 @@
 31: TEXT_ITEM TEXT_PART z=1 [414.00,81.00 31.00x22.00] override wrap=FALSE off=0.00,0.00 text=" עברי" rtl shape=rtl
 32: PANEL_ITEM ANY_PART z=0 [0.00,120.00 640.00x48.00] override
 33: PANEL_ITEM ANY_PART z=0 [0.00,120.00 600.00x24.00] override
-34: IMAGE_ITEM ICON_PART z=1 [587.90,126.90 12.10x12.10] override bg=FALSE src=set
-35: TEXT_ITEM TEXT_PART z=1 [550.30,121.00 32.00x22.00] override wrap=FALSE off=0.00,0.00 text="פריט" rtl shape=rtl
-36: TEXT_ITEM TEXT_PART z=1 [511.30,121.00 39.00x22.00] override wrap=FALSE off=0.00,0.00 text=" ראשון" rtl shape=rtl
+34: IMAGE_ITEM ICON_PART z=1 [605.60,126.90 12.10x12.10] override bg=FALSE src=set
+35: TEXT_ITEM TEXT_PART z=1 [568.00,121.00 32.00x22.00] override wrap=FALSE off=0.00,0.00 text="פריט" rtl shape=rtl
+36: TEXT_ITEM TEXT_PART z=1 [529.00,121.00 39.00x22.00] override wrap=FALSE off=0.00,0.00 text=" ראשון" rtl shape=rtl
 37: PANEL_ITEM ANY_PART z=0 [0.00,144.00 600.00x24.00] override
-38: IMAGE_ITEM ICON_PART z=1 [587.90,150.90 12.10x12.10] override bg=FALSE src=set
-39: TEXT_ITEM TEXT_PART z=1 [550.30,145.00 32.00x22.00] override wrap=FALSE off=0.00,0.00 text="פריט" rtl shape=rtl
-40: TEXT_ITEM TEXT_PART z=1 [528.30,145.00 22.00x22.00] override wrap=FALSE off=0.00,0.00 text=" שני" rtl shape=rtl
+38: IMAGE_ITEM ICON_PART z=1 [605.60,150.90 12.10x12.10] override bg=FALSE src=set
+39: TEXT_ITEM TEXT_PART z=1 [568.00,145.00 32.00x22.00] override wrap=FALSE off=0.00,0.00 text="פריט" rtl shape=rtl
+40: TEXT_ITEM TEXT_PART z=1 [546.00,145.00 22.00x22.00] override wrap=FALSE off=0.00,0.00 text=" שני" rtl shape=rtl
 41: PANEL_ITEM ANY_PART z=0 [0.00,184.00 640.00x48.00] override
 42: PANEL_ITEM ANY_PART z=0 [0.00,184.00 600.00x24.00] override
-43: TEXT_ITEM TEXT_PART z=1 [587.00,179.00 13.00x33.00] override wrap=FALSE off=0.00,0.00 text=".1" rtl
-44: TEXT_ITEM TEXT_PART z=1 [553.40,179.00 28.00x33.00] override wrap=FALSE off=0.00,0.00 text="واحد" rtl shape=rtl
+43: TEXT_ITEM TEXT_PART z=1 [605.60,179.00 13.00x33.00] override wrap=FALSE off=0.00,0.00 text=".1" rtl
+44: TEXT_ITEM TEXT_PART z=1 [572.00,179.00 28.00x33.00] override wrap=FALSE off=0.00,0.00 text="واحد" rtl shape=rtl
 45: PANEL_ITEM ANY_PART z=0 [0.00,208.00 600.00x24.00] override
-46: TEXT_ITEM TEXT_PART z=1 [587.00,203.00 13.00x33.00] override wrap=FALSE off=0.00,0.00 text=".2" rtl
-47: TEXT_ITEM TEXT_PART z=1 [553.40,203.00 28.00x33.00] override wrap=FALSE off=0.00,0.00 text="اثنان" rtl shape=rtl
+46: TEXT_ITEM TEXT_PART z=1 [605.60,203.00 13.00x33.00] override wrap=FALSE off=0.00,0.00 text=".2" rtl
+47: TEXT_ITEM TEXT_PART z=1 [572.00,203.00 28.00x33.00] override wrap=FALSE off=0.00,0.00 text="اثنان" rtl shape=rtl
 48: PANEL_ITEM ANY_PART z=0 [546.00,248.00 94.00x58.00] override
 49: PANEL_ITEM ANY_PART z=0 [608.00,249.00 31.00x28.00] override
 50: TEXT_ITEM TEXT_PART z=1 [610.00,252.00 27.00x22.00] override wrap=FALSE off=0.00,0.00 text="אלף" rtl shape=rtl
@@ -146,20 +146,20 @@ link@65 [492.00,309.00 29.00x22.00] -> #3
 31: TEXT_ITEM TEXT_PART z=1 [94.00,105.00 31.00x22.00] override wrap=FALSE off=0.00,0.00 text=" עברי" rtl shape=rtl
 32: PANEL_ITEM ANY_PART z=0 [0.00,144.00 320.00x48.00] override
 33: PANEL_ITEM ANY_PART z=0 [0.00,144.00 280.00x24.00] override
-34: IMAGE_ITEM ICON_PART z=1 [267.90,150.90 12.10x12.10] override bg=FALSE src=set
-35: TEXT_ITEM TEXT_PART z=1 [230.30,145.00 32.00x22.00] override wrap=FALSE off=0.00,0.00 text="פריט" rtl shape=rtl
-36: TEXT_ITEM TEXT_PART z=1 [191.30,145.00 39.00x22.00] override wrap=FALSE off=0.00,0.00 text=" ראשון" rtl shape=rtl
+34: IMAGE_ITEM ICON_PART z=1 [285.60,150.90 12.10x12.10] override bg=FALSE src=set
+35: TEXT_ITEM TEXT_PART z=1 [248.00,145.00 32.00x22.00] override wrap=FALSE off=0.00,0.00 text="פריט" rtl shape=rtl
+36: TEXT_ITEM TEXT_PART z=1 [209.00,145.00 39.00x22.00] override wrap=FALSE off=0.00,0.00 text=" ראשון" rtl shape=rtl
 37: PANEL_ITEM ANY_PART z=0 [0.00,168.00 280.00x24.00] override
-38: IMAGE_ITEM ICON_PART z=1 [267.90,174.90 12.10x12.10] override bg=FALSE src=set
-39: TEXT_ITEM TEXT_PART z=1 [230.30,169.00 32.00x22.00] override wrap=FALSE off=0.00,0.00 text="פריט" rtl shape=rtl
-40: TEXT_ITEM TEXT_PART z=1 [208.30,169.00 22.00x22.00] override wrap=FALSE off=0.00,0.00 text=" שני" rtl shape=rtl
+38: IMAGE_ITEM ICON_PART z=1 [285.60,174.90 12.10x12.10] override bg=FALSE src=set
+39: TEXT_ITEM TEXT_PART z=1 [248.00,169.00 32.00x22.00] override wrap=FALSE off=0.00,0.00 text="פריט" rtl shape=rtl
+40: TEXT_ITEM TEXT_PART z=1 [226.00,169.00 22.00x22.00] override wrap=FALSE off=0.00,0.00 text=" שני" rtl shape=rtl
 41: PANEL_ITEM ANY_PART z=0 [0.00,208.00 320.00x48.00] override
 42: PANEL_ITEM ANY_PART z=0 [0.00,208.00 280.00x24.00] override
-43: TEXT_ITEM TEXT_PART z=1 [267.00,203.00 13.00x33.00] override wrap=FALSE off=0.00,0.00 text=".1" rtl
-44: TEXT_ITEM TEXT_PART z=1 [233.40,203.00 28.00x33.00] override wrap=FALSE off=0.00,0.00 text="واحد" rtl shape=rtl
+43: TEXT_ITEM TEXT_PART z=1 [285.60,203.00 13.00x33.00] override wrap=FALSE off=0.00,0.00 text=".1" rtl
+44: TEXT_ITEM TEXT_PART z=1 [252.00,203.00 28.00x33.00] override wrap=FALSE off=0.00,0.00 text="واحد" rtl shape=rtl
 45: PANEL_ITEM ANY_PART z=0 [0.00,232.00 280.00x24.00] override
-46: TEXT_ITEM TEXT_PART z=1 [267.00,227.00 13.00x33.00] override wrap=FALSE off=0.00,0.00 text=".2" rtl
-47: TEXT_ITEM TEXT_PART z=1 [233.40,227.00 28.00x33.00] override wrap=FALSE off=0.00,0.00 text="اثنان" rtl shape=rtl
+46: TEXT_ITEM TEXT_PART z=1 [285.60,227.00 13.00x33.00] override wrap=FALSE off=0.00,0.00 text=".2" rtl
+47: TEXT_ITEM TEXT_PART z=1 [252.00,227.00 28.00x33.00] override wrap=FALSE off=0.00,0.00 text="اثنان" rtl shape=rtl
 48: PANEL_ITEM ANY_PART z=0 [226.00,272.00 94.00x58.00] override
 49: PANEL_ITEM ANY_PART z=0 [288.00,273.00 31.00x28.00] override
 50: TEXT_ITEM TEXT_PART z=1 [290.00,276.00 27.00x22.00] override wrap=FALSE off=0.00,0.00 text="אלף" rtl shape=rtl
@@ -260,20 +260,20 @@ link@65 [172.00,333.00 29.00x22.00] -> #3
 31: TEXT_ITEM TEXT_PART z=1 [826.00,162.00 62.00x44.00] override wrap=FALSE off=0.00,0.00 text=" עברי" rtl shape=rtl
 32: PANEL_ITEM ANY_PART z=0 [0.00,240.00 1280.00x96.00] override
 33: PANEL_ITEM ANY_PART z=0 [0.00,240.00 1200.00x48.00] override
-34: IMAGE_ITEM ICON_PART z=1 [1175.80,252.80 24.20x24.20] override bg=FALSE src=set
-35: TEXT_ITEM TEXT_PART z=1 [1100.60,242.00 64.00x44.00] override wrap=FALSE off=0.00,0.00 text="פריט" rtl shape=rtl
-36: TEXT_ITEM TEXT_PART z=1 [1021.60,242.00 79.00x44.00] override wrap=FALSE off=0.00,0.00 text=" ראשון" rtl shape=rtl
+34: IMAGE_ITEM ICON_PART z=1 [1211.20,252.80 24.20x24.20] override bg=FALSE src=set
+35: TEXT_ITEM TEXT_PART z=1 [1136.00,242.00 64.00x44.00] override wrap=FALSE off=0.00,0.00 text="פריט" rtl shape=rtl
+36: TEXT_ITEM TEXT_PART z=1 [1057.00,242.00 79.00x44.00] override wrap=FALSE off=0.00,0.00 text=" ראשון" rtl shape=rtl
 37: PANEL_ITEM ANY_PART z=0 [0.00,288.00 1200.00x48.00] override
-38: IMAGE_ITEM ICON_PART z=1 [1175.80,300.80 24.20x24.20] override bg=FALSE src=set
-39: TEXT_ITEM TEXT_PART z=1 [1100.60,290.00 64.00x44.00] override wrap=FALSE off=0.00,0.00 text="פריט" rtl shape=rtl
-40: TEXT_ITEM TEXT_PART z=1 [1056.60,290.00 44.00x44.00] override wrap=FALSE off=0.00,0.00 text=" שני" rtl shape=rtl
+38: IMAGE_ITEM ICON_PART z=1 [1211.20,300.80 24.20x24.20] override bg=FALSE src=set
+39: TEXT_ITEM TEXT_PART z=1 [1136.00,290.00 64.00x44.00] override wrap=FALSE off=0.00,0.00 text="פריט" rtl shape=rtl
+40: TEXT_ITEM TEXT_PART z=1 [1092.00,290.00 44.00x44.00] override wrap=FALSE off=0.00,0.00 text=" שני" rtl shape=rtl
 41: PANEL_ITEM ANY_PART z=0 [0.00,368.00 1280.00x96.00] override
 42: PANEL_ITEM ANY_PART z=0 [0.00,368.00 1200.00x48.00] override
-43: TEXT_ITEM TEXT_PART z=1 [1174.00,358.00 26.00x67.00] override wrap=FALSE off=0.00,0.00 text=".1" rtl
-44: TEXT_ITEM TEXT_PART z=1 [1106.80,358.00 56.00x67.00] override wrap=FALSE off=0.00,0.00 text="واحد" rtl shape=rtl
+43: TEXT_ITEM TEXT_PART z=1 [1211.20,358.00 26.00x67.00] override wrap=FALSE off=0.00,0.00 text=".1" rtl
+44: TEXT_ITEM TEXT_PART z=1 [1144.00,358.00 56.00x67.00] override wrap=FALSE off=0.00,0.00 text="واحد" rtl shape=rtl
 45: PANEL_ITEM ANY_PART z=0 [0.00,416.00 1200.00x48.00] override
-46: TEXT_ITEM TEXT_PART z=1 [1174.00,406.00 26.00x67.00] override wrap=FALSE off=0.00,0.00 text=".2" rtl
-47: TEXT_ITEM TEXT_PART z=1 [1105.80,406.00 57.00x67.00] override wrap=FALSE off=0.00,0.00 text="اثنان" rtl shape=rtl
+46: TEXT_ITEM TEXT_PART z=1 [1211.20,406.00 26.00x67.00] override wrap=FALSE off=0.00,0.00 text=".2" rtl
+47: TEXT_ITEM TEXT_PART z=1 [1143.00,406.00 57.00x67.00] override wrap=FALSE off=0.00,0.00 text="اثنان" rtl shape=rtl
 48: PANEL_ITEM ANY_PART z=0 [1091.00,496.00 189.00x116.00] override
 49: PANEL_ITEM ANY_PART z=0 [1215.00,498.00 63.00x56.00] override
 50: TEXT_ITEM TEXT_PART z=1 [1219.00,504.00 55.00x44.00] override wrap=FALSE off=0.00,0.00 text="אלף" rtl shape=rtl

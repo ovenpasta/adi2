@@ -30,8 +30,6 @@ package body Adi.Widget.Html_View.Lines is
    --  edges, less the floats beside the line.
    procedure Line_Range (C : Layout_Context; Start, Stop : out Pixel_Type);
 
-   function Line_End (C : Layout_Context) return Pixel_Type;
-
    function Current_Line_Width (C : Layout_Context) return Pixel_Type;
 
    --  A line nothing is on yet, beside floats leaving it too little
@@ -219,19 +217,23 @@ package body Adi.Widget.Html_View.Lines is
    function Float_Reach (C : Layout_Context) return Pixel_Type is
      (Pixel_Type'Max (Least_Float_Reach, Height (C.Flow.Current_Line)));
 
-   procedure Line_Range (C : Layout_Context; Start, Stop : out Pixel_Type) is
-      Flow : Flow_State renames C.Flow;
-      Block_Left : Pixel_Type renames C.Flow.Block_Left;
-      Block_Right : Pixel_Type renames C.Flow.Block_Right;
+   --  What the floats beside the line leave of Left .. Right.
+   procedure Free_Range
+     (C : Layout_Context; Left, Right : Pixel_Type; Start, Stop : out Pixel_Type) is
    begin
-      if Adi.HTML_Floats.Is_Empty (Flow.Floats) then
-         Start := Block_Left;
-         Stop := Block_Right;
+      if Adi.HTML_Floats.Is_Empty (C.Flow.Floats) then
+         Start := Left;
+         Stop := Right;
       else
          Adi.HTML_Floats.Free_Range
-           (Flow.Floats, Line_Top (C), Float_Reach (C), Block_Left, Block_Right, Start, Stop,
+           (C.Flow.Floats, Line_Top (C), Float_Reach (C), Left, Right, Start, Stop,
             C.View.all.Doc.Float_Steps);
       end if;
+   end Free_Range;
+
+   procedure Line_Range (C : Layout_Context; Start, Stop : out Pixel_Type) is
+   begin
+      Free_Range (C, C.Flow.Block_Left, C.Flow.Block_Right, Start, Stop);
    end Line_Range;
 
    function Line_Start (C : Layout_Context) return Pixel_Type is
@@ -472,8 +474,6 @@ package body Adi.Widget.Html_View.Lines is
       Used_Width : Pixel_Type := Pixel_Type'Max (0.0, X - Line_Start (C));
       Available_Width : constant Pixel_Type := Current_Line_Width (C);
       Shift_X : Pixel_Type := 0.0;
-      --  How far an outside marker moves: with the line's start edge.
-      Marker_Shift : Pixel_Type := 0.0;
 
       --  An rtl line is laid out from the left and mirrored within the
       --  width it takes, its markers aside: its first run ends up
@@ -1032,14 +1032,11 @@ package body Adi.Widget.Html_View.Lines is
          when Text_Left =>
             null;
       end case;
-      Marker_Shift :=
-        (if Current_Line_RTL and then Used_Width < Available_Width
-         then Shift_X - (Available_Width - Used_Width) else Shift_X);
 
       for Run of Line_Runs loop
          declare
             Item_Ref : Item renames Result.Items.Reference (Run.Item_Index).Element.all;
-            Shift : constant Pixel_Type := (if Run.Marker then Marker_Shift else Shift_X);
+            Shift : constant Pixel_Type := (if Run.Marker then 0.0 else Shift_X);
          begin
             Item_Ref.Geometry.X := Item_Ref.Geometry.X + Shift;
             if Item_Ref.Source > 0 then
@@ -1500,12 +1497,19 @@ package body Adi.Widget.Html_View.Lines is
       X : Pixel_Type renames C.Flow.X;
       Line_Runs : Line_Run_Vectors.Vector renames C.Flow.Line_Runs;
       Saved_X  : constant Pixel_Type := X;
-      --  Before the content edge Saved_X: at its right in rtl.
+      --  Before the item's edge Saved_X: at its right in rtl.
       Marker_X : constant Pixel_Type :=
         (if Style.Direction = Dir_RTL then Saved_X + Marker_Gap
          else Saved_X - Marker_Gap - Marker_Width);
       Runs     : constant Natural := Natural (Line_Runs.Length);
+      Line     : constant Line_Metrics := Line_Of (C, Style);
    begin
+      --  On a line of its item it counts as text there does; the line
+      --  of a block opening the item goes down to its baseline.
+      Grow_Line
+        (C, (Above  => Line.Above,
+             Below  => (if Line = C.Flow.Strut then Line.Below else -Line.Above),
+             others => 0.0));
       Placing_Marker := True;
       case Marker.Kind is
          when No_Marker =>
@@ -1531,11 +1535,32 @@ package body Adi.Widget.Html_View.Lines is
       X : Pixel_Type renames C.Flow.X;
       Waiting : constant Pending_Marker_Vectors.Vector := Flow.Pending_Markers;
       Saved_X : constant Pixel_Type := X;
+      Start, Stop : Pixel_Type;
+      Runs, Clip  : Natural;
    begin
       Flow.Pending_Markers.Clear;
       for M of Waiting loop
-         X := M.Left;
+         --  A line that went below the floats beside the item takes its
+         --  marker back.
+         Free_Range (C, M.Own, M.Own, Start, Stop);
+         X := (if M.Style.Direction = Dir_RTL then Pixel_Type'Max (M.Edge, Stop) + M.Inset
+               else Pixel_Type'Min (M.Edge, Start) - M.Inset);
+         Runs := Natural (Flow.Line_Runs.Length);
          Add_Outside_Marker_Run (C, M.Marker, M.Width, M.Height, M.Gap, M.Style);
+         if Natural (Flow.Line_Runs.Length) > Runs then
+            Clip := C.Open_Clip;
+            while Clip not in 0 | M.Clip loop
+               declare
+                  Inner : Clip_Entry renames C.Clips.Reference (Clip);
+               begin
+                  if Inner.First_Free = 0 then
+                     Inner.First_Free := Flow.Line_Runs (Runs + 1).Item_Index;
+                  end if;
+                  Inner.Last_Free := Flow.Line_Runs.Last_Element.Item_Index;
+                  Clip := Inner.Parent;
+               end;
+            end loop;
+         end if;
       end loop;
       X := Saved_X;
    end Place_Pending_Markers;
@@ -1627,6 +1652,10 @@ package body Adi.Widget.Html_View.Lines is
    procedure Note_Run (C : in out Layout_Context; Run_X : Pixel_Type; Level : Integer := -1) is
       Flow : Flow_State renames C.Flow;
    begin
+      --  An outside marker is no content of the boxes open around it.
+      if C.Placing_Marker then
+         return;
+      end if;
       for B of Flow.Open_Boxes loop
          if B.Frag_X < 0.0 then
             B.Frag_X := Run_X;
@@ -1864,7 +1893,9 @@ package body Adi.Widget.Html_View.Lines is
            Root_Font_Px,
            Content.Width,
            Content.Height).Width;
-      Grow_Line (C, Box_Extent (C, Style, Line.Above, Line.Below));
+      if not Placing_Marker then
+         Grow_Line (C, Box_Extent (C, Style, Line.Above, Line.Below));
+      end if;
       Content_Y :=
         Y + Baseline (Flow.Current_Line)
         + Baseline_Shift (C, Style, Line.Above, Line.Below) - Line.Ascent;
@@ -2075,7 +2106,9 @@ package body Adi.Widget.Html_View.Lines is
          Wrap_Line (C);
       end if;
 
-      Grow_Line (C, Box_Extent (C, Style, Height, 0.0));
+      if not Placing_Marker then
+         Grow_Line (C, Box_Extent (C, Style, Height, 0.0));
+      end if;
       Full_Geom :=
         (X      => X,
          Y      => Y + Baseline (Flow.Current_Line) + Baseline_Shift (C, Style, Height, 0.0) - Height,

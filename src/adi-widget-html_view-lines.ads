@@ -29,6 +29,7 @@ private package Adi.Widget.Html_View.Lines is
    function Line_Top (C : Layout_Context) return Pixel_Type;
 
    function Line_Start (C : Layout_Context) return Pixel_Type;
+   function Line_End (C : Layout_Context) return Pixel_Type;
 
    function Has_Line_Content (C : Layout_Context) return Boolean;
 
@@ -108,9 +109,9 @@ private package Adi.Widget.Html_View.Lines is
    procedure Grow_Line (C : in out Layout_Context; By : Line_Extent);
 
    --  Places the outside markers still waiting for a line on the
-   --  current one, each at its own item's content edge. CSS puts an
-   --  outside marker on its item's first line box, which may be inside
-   --  a block that opens the item.
+   --  current one, each before its own item. CSS puts an outside marker
+   --  on its item's first line box, which may be inside a block that
+   --  opens the item.
    procedure Place_Pending_Markers (C : in out Layout_Context);
 
    procedure Add_Inside_Marker_Run

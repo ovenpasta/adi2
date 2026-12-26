@@ -100,14 +100,14 @@ procedure Html_View_Snapshot_Test is
      & "31: PANEL_ITEM ANY_PART z=1 [0.00,96.00 320.00x1.00] override" & ASCII.LF
      & "32: PANEL_ITEM ANY_PART z=0 [0.00,97.00 320.00x38.40] override" & ASCII.LF
      & "33: PANEL_ITEM ANY_PART z=0 [0.00,97.00 320.00x19.20] override" & ASCII.LF
-     & "34: IMAGE_ITEM ICON_PART z=1 [0.00,101.80 10.56x10.56] override bg=FALSE src=set" & ASCII.LF
-     & "35: TEXT_ITEM TEXT_PART z=1 [16.16,97.00 44.00x19.20] override wrap=FALSE off=0.00,0.00 text=""first""" & ASCII.LF
-     & "36: TEXT_ITEM TEXT_PART z=1 [60.16,97.00 44.00x19.20] override wrap=FALSE off=0.00,0.00 text="" item""" & ASCII.LF
+     & "34: IMAGE_ITEM ICON_PART z=1 [-16.16,101.80 10.56x10.56] override bg=FALSE src=set" & ASCII.LF
+     & "35: TEXT_ITEM TEXT_PART z=1 [0.00,97.00 44.00x19.20] override wrap=FALSE off=0.00,0.00 text=""first""" & ASCII.LF
+     & "36: TEXT_ITEM TEXT_PART z=1 [44.00,97.00 44.00x19.20] override wrap=FALSE off=0.00,0.00 text="" item""" & ASCII.LF
      & "37: PANEL_ITEM ANY_PART z=0 [0.00,116.20 320.00x19.20] override" & ASCII.LF
-     & "38: IMAGE_ITEM ICON_PART z=1 [0.00,121.00 10.56x10.56] override bg=FALSE src=set" & ASCII.LF
-     & "39: TEXT_ITEM TEXT_PART z=1 [16.16,116.20 52.80x19.20] override wrap=FALSE off=0.00,0.00 text=""second""" & ASCII.LF
-     & "40: TEXT_ITEM TEXT_PART z=1 [68.96,116.20 8.80x19.20] override wrap=FALSE off=0.00,0.00 text="" """ & ASCII.LF
-     & "41: TEXT_ITEM INDICATOR_PART z=1 [77.76,116.20 35.20x19.20] override wrap=FALSE off=0.00,0.00 text=""item""" & ASCII.LF
+     & "38: IMAGE_ITEM ICON_PART z=1 [-16.16,121.00 10.56x10.56] override bg=FALSE src=set" & ASCII.LF
+     & "39: TEXT_ITEM TEXT_PART z=1 [0.00,116.20 52.80x19.20] override wrap=FALSE off=0.00,0.00 text=""second""" & ASCII.LF
+     & "40: TEXT_ITEM TEXT_PART z=1 [52.80,116.20 8.80x19.20] override wrap=FALSE off=0.00,0.00 text="" """ & ASCII.LF
+     & "41: TEXT_ITEM INDICATOR_PART z=1 [61.60,116.20 35.20x19.20] override wrap=FALSE off=0.00,0.00 text=""item""" & ASCII.LF
      & "42: PANEL_ITEM ANY_PART z=0 [0.00,135.40 320.00x19.20] override" & ASCII.LF
      & "43: PANEL_ITEM ANY_PART z=0 [0.00,135.40 70.40x19.20] override" & ASCII.LF
      & "44: PANEL_ITEM ANY_PART z=0 [0.00,135.40 70.40x19.20] override" & ASCII.LF
@@ -124,7 +124,7 @@ procedure Html_View_Snapshot_Test is
      & "link@26 [132.00,57.60 61.60x19.20] -> https://example.com/one" & ASCII.LF
      & "link@27 [193.60,57.60 35.20x19.20] -> https://example.com/one" & ASCII.LF
      & "link@28 [228.80,57.60 52.80x19.20] -> https://example.com/one" & ASCII.LF
-     & "link@41 [77.76,116.20 35.20x19.20] -> #two" & ASCII.LF;
+     & "link@41 [61.60,116.20 35.20x19.20] -> #two" & ASCII.LF;
 
    W : constant HV.Html_View_Handle := HV.Create_Handle;
 

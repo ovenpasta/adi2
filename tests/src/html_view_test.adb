@@ -7989,6 +7989,106 @@ procedure Html_View_Test is
       New_Line;
    end Test_Character_References;
 
+   --  An outside marker lies outside its item's border box, 5.6 before
+   --  it in a 16px font, and takes no room.
+   procedure Test_Outside_Markers is
+      W : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+
+      function Text return Adi.Core.Rectangle is
+        (Adi.Widget.Get_Item (+W, Positive'Max (1, Find_Text_Item_Index (W, "tx"))).Geometry);
+
+      type Name_List is array (Positive range <>) of Unbounded_String;
+
+      --  Marker N's box, or one at -999.
+      function Marker (N : Positive) return Adi.Core.Rectangle is
+         Seen : Natural := 0;
+      begin
+         for I in 1 .. Adi.Widget.Item_Count (+W) loop
+            if Adi.Widget."=" (Adi.Widget.Get_Item (+W, I).Kind, Adi.Widget.Image_Item) then
+               Seen := Seen + 1;
+               if Seen = N then
+                  return Adi.Widget.Get_Item (+W, I).Geometry;
+               end if;
+            end if;
+         end loop;
+         return (-999.0, -999.0, 0.0, 0.0);
+      end Marker;
+
+      procedure Expect (What : String; Got, Want : Adi.Core.Pixel_Type) is
+      begin
+         Assert (abs (Got - Want) < 0.02, What & ":" & Got'Image & " /=" & Want'Image);
+      end Expect;
+
+      --  The text's left edge, and the first marker's right one.
+      procedure Check (What, Markup : String; Text_X, Marker_End : Adi.Core.Pixel_Type) is
+      begin
+         Adi.Widget.Html_View.Set_HTML
+           (W, "<style>body { font-size: 16px } ul { padding-left: 40px }"
+               & " .f { float: left; height: 30px }</style>" & Markup);
+         Adi.Widget.Build_Items (+W);
+         Expect (What & ", its text", Text.X, Text_X);
+         Expect (What & ", its marker", Marker (1).X + Marker (1).Width, Marker_End);
+      end Check;
+   begin
+      Put_Line ("Test: outside markers");
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 600.0, Height => 400.0));
+
+      Check ("in the list's padding", "<ul><li>tx</ul>", 40.0, 34.4);
+      Check ("no padding", "<ul style='padding: 0'><li>tx</ul>", 0.0, -5.6);
+      Check ("the item's own padding", "<ul><li style='padding-left: 20px'>tx</ul>", 60.0, 34.4);
+      Check ("its border", "<ul><li style='border-left: 10px solid red'>tx</ul>", 50.0, 34.4);
+      Check ("a block opening it", "<ul><li><div style='margin-left: 30px'>tx</div></ul>", 70.0, 34.4);
+      Check ("an inline box opening it",
+             "<ul><li><b style='background-color: red; padding-left: 3px'>tx</b></ul>", 43.0, 34.4);
+      Check ("its start edge, on the line of its first word",
+             "<ul><li style='width: 5px'><b style='background-color: red; padding-left: 3px'>tx</b></ul>",
+             43.0, 34.4);
+      Check ("a float in it", "<ul><li><div class='f' style='width: 30px'></div>tx</ul>", 70.0, 34.4);
+      Check ("a float beside it", "<div class='f' style='width: 90px'></div><ul><li>tx</ul>", 90.0, 84.4);
+      Check ("a narrower one", "<div class='f' style='width: 30px'></div><ul><li>tx</ul>", 40.0, 34.4);
+      Check ("one its line goes below",
+             "<div class='f' style='width: 550px'></div><ul><li>tx" & String'(1 .. 60 => 'x') & "</ul>", 40.0, 34.4);
+      Expect ("beside it", Marker (1).Y, Text.Y + 4.8);
+      Check ("a clipped block opening it", "<ul><li><div style='overflow: hidden'>tx</div></ul>", 40.0, 34.4);
+      Assert ((for all I in 1 .. Adi.Widget.Item_Count (+W) =>
+                 Adi.Widget."/=" (Adi.Widget.Get_Item (+W, I).Kind, Adi.Widget.Image_Item)
+                 or else not Adi.Widget.Get_Item (+W, I).Has_Clip),
+              "does not clip its marker");
+      Check ("an absolute item", "<ul><li style='position: absolute; left: 200px'>tx</ul>", 200.0, 194.4);
+      --  A line of 30 reaches 20.36 above its baseline, one of 10 10.36.
+      Check ("a block of smaller lines opening it",
+             "<ul><li style='line-height: 30px; vertical-align: top'>"
+             & "<div style='line-height: 10px'>tx</div></ul>", 40.0, 34.4);
+      Expect ("is on its baseline", Text.Y, 5.0);
+      Check ("an aligned item", "<ul><li style='vertical-align: super'>tx</ul>", 40.0, 34.4);
+      Expect ("has it on its baseline", Marker (1).Y, Text.Y + 4.8);
+      Check ("a nested list opening it", "<ul><li><ul><li>tx</ul></ul>", 80.0, 34.4);
+      Expect ("and the nested item's own", Marker (2).X + Marker (2).Width, 74.4);
+
+      Check ("a float as wide as its text", "<ul class='f' style='padding: 0'><li>tx</ul>x", 0.0, -5.6);
+      Expect ("what follows it is beside the text",
+              Adi.Widget.Get_Item
+                (+W, Positive'Max (1, Find_Exact_Text_Item_Index (W, "x"))).Geometry.X, Text.Width);
+
+      --  The marker stays where its item starts whatever the alignment.
+      Check ("centred", "<ul><li style='text-align: center'>tx</ul>", 320.0 - Text.Width / 2.0, 34.4);
+      Adi.Widget.Html_View.Set_HTML
+        (W, "<ul dir='rtl' style='font-size: 16px; padding-right: 40px'><li>tx</ul>");
+      Adi.Widget.Build_Items (+W);
+      Expect ("rtl, its text", Text.X + Text.Width, 560.0);
+      Expect ("rtl, its marker", Marker (1).X, 565.6);
+
+      --  Any other display makes no list item.
+      for Display of Name_List'
+        [To_Unbounded_String ("flex"), To_Unbounded_String ("flow-root"),
+         To_Unbounded_String ("inline-block")]
+      loop
+         Check (To_String (Display), "<ul><li style='display: " & To_String (Display) & "'>tx</ul>",
+                40.0, -999.0);
+      end loop;
+   end Test_Outside_Markers;
+
    --  An outside marker sits on its item's first line box, even when a
    --  block opens the item.
    procedure Test_Marker_Beside_Opening_Block is
@@ -11269,6 +11369,7 @@ begin
    Test_Grid_Template_Areas;
    Test_Border_Insets_At_Scale;
    Test_Character_References;
+   Test_Outside_Markers;
    Test_Marker_Beside_Opening_Block;
    Test_Pre_Leading_Newline;
    Test_Ordered_List_Start;

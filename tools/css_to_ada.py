@@ -21,7 +21,9 @@ from dataclasses import dataclass, field
 from typing import Optional, Union
 from enum import Enum
 
-from css_calc import absolute_px, f32, is_math_function, to_ada as calc_to_ada, viewport_unit
+from css_calc import (
+    absolute_px, f32, is_math_function, parse_number as calc_number, to_ada as calc_to_ada,
+    viewport_unit)
 import css_color
 from css_spec import (
     HTML_ONLY_PROPERTIES,
@@ -750,6 +752,31 @@ def parse_css_number(text: str) -> Optional[float]:
         return None
     v = float(t)
     return v if math.isfinite(v) else None
+
+
+def number_value(text: str, least: float = -math.inf) -> Optional[float]:
+    """A <number> no less than least, None for any other text: a literal,
+    or a math function, which is taken as least below it (CSS Values 4,
+    10.12)."""
+    v = parse_css_number(text)
+    if v is not None:
+        return v if v >= least else None
+    if not is_math_function(text):
+        return None
+    v = calc_number(text.lower())
+    return None if v is None else max(least, v)
+
+
+def integer_value(text: str) -> Optional[int]:
+    """An <integer>, a math function's rounded to the nearest, half up,
+    within Ada's Integer (CSS Values 4, 10.9)."""
+    if is_math_function(text):
+        v = number_value(text)
+        return None if v is None else max(-2**31, min(2**31 - 1, math.floor(v + 0.5)))
+    try:
+        return int(text)
+    except ValueError:
+        return None
 
 
 def parse_length(value: str) -> Optional[ParsedLength]:
@@ -2339,21 +2366,21 @@ def parse_alpha(value: str) -> Optional[float]:
     """An <alpha-value>, a number or a percentage, clamped to [0, 1]
     (SVG 2 §13.4.3)."""
     v = value.strip()
-    try:
-        if len(v) > 1 and v.endswith("%"):
-            if v[-2].isspace():
-                return None
-            amount = _finite(v[:-1]) / 100.0
-        else:
-            amount = _finite(v)
-    except ValueError:
+    percent = len(v) > 1 and v.endswith("%")
+    if percent and v[-2].isspace():
         return None
-    return min(1.0, max(0.0, amount))
+    amount = parse_css_number(v[:-1]) if percent else number_value(v)
+    if amount is None:
+        return None
+    return min(1.0, max(0.0, amount / 100.0 if percent else amount))
 
 
 def parse_svg_length(value: str, non_negative: bool) -> Optional[ParsedLength]:
     """<length-percentage> | <number> (SVG 2 §13.5.3), a number in px.
     A calc() is left to the renderer."""
+    number = number_value(value, 0.0 if non_negative else -math.inf)
+    if number is not None:
+        return ParsedLength(number, "Px")
     length = parse_length(value)
     if length is None:
         return None
@@ -2409,11 +2436,7 @@ def parse_dasharray(value: str) -> Optional[list[ParsedLength]]:
 
 def parse_miterlimit(value: str) -> Optional[float]:
     """A <number> of at least one (CSS Fill and Stroke 3 §4.2.5)."""
-    try:
-        limit = _finite(value.strip())
-    except ValueError:
-        return None
-    return limit if limit >= 1.0 else None
+    return number_value(value, 1.0)
 
 
 def split_css_whitespace_tokens(value: str) -> list[str]:
@@ -2706,13 +2729,8 @@ def parse_flex_shorthand(value: str):
         after_number, last_was_number = last_was_number, False
         number = None
         if numbers == 0 or (numbers == 1 and after_number):
-            try:
-                number = _finite(tok)
-            except ValueError:
-                number = None
+            number = number_value(tok, 0.0)
         if number is not None:
-            if number < 0.0:
-                return None
             if numbers == 0:
                 grow = number
             else:
@@ -2721,7 +2739,7 @@ def parse_flex_shorthand(value: str):
             last_was_number = True
         elif basis is None and tok.lower() in ("auto", "content"):
             basis = tok.lower()
-        elif basis is None and parse_length(tok):
+        elif basis is None and parse_length(tok) and not is_negative_length(tok):
             basis = parse_length(tok)
         else:
             return None
@@ -2838,7 +2856,7 @@ def parse_line_height_ada(value: str) -> Optional[str]:
     low = value.strip().lower()
     if low == "normal":
         return "Normal_Line_Height"
-    number = parse_css_number(low)
+    number = number_value(low, 0.0)
     if number is not None:
         return f"Line_Height ({format_float(number)})"
     length = parse_length(value)
@@ -2905,13 +2923,13 @@ def parse_font_shorthand(value: str) -> Optional[list[str]]:
     line_height = None
     if rest.startswith("/"):
         rest = rest[1:].lstrip()
-        m = re.match(r'\S+', rest)
-        if not m:
-            return None
-        line_height = parse_line_height_ada(m.group())
+        #  Up to white space outside parentheses.
+        stop = next((k for k, c, depth in _scan(rest, 0, len(rest) - 1)
+                     if depth == 0 and c in _CSS_SPACE), len(rest))
+        line_height = parse_line_height_ada(rest[:stop])
         if line_height is None:
             return None
-        rest = rest[m.end():].lstrip()
+        rest = rest[stop:].lstrip()
     if not rest or not _validate_font_family(rest):
         return None
     return [f"Font_Style ({style})" if style else "Clear (Prop_Font_Style)",
@@ -3303,14 +3321,6 @@ def _is_float(value: str) -> bool:
     return parse_css_number(value) is not None
 
 
-def _is_int(value: str) -> bool:
-    try:
-        int(value)
-        return True
-    except ValueError:
-        return False
-
-
 def _validate_border_or_outline_shorthand(
     value: str,
     style_map: dict[str, str],
@@ -3566,11 +3576,7 @@ def validate_property_value(property_name: str, value: str) -> bool:
     if validator == "text-wrap-mode":
         return low in TEXT_WRAP_MODE_MAP
     if validator == "line-height":
-        return (
-            low == "normal"
-            or _is_float(value)
-            or parse_length(value) is not None
-        )
+        return parse_line_height_ada(value) is not None
     if validator == "object-fit":
         return low in OBJECT_FIT_MAP
     if validator == "object-position":
@@ -3582,11 +3588,11 @@ def validate_property_value(property_name: str, value: str) -> bool:
     if validator == "list-style-shorthand":
         return _validate_list_style_shorthand(value)
     if validator == "number":
-        return _is_float(value)
+        return number_value(value) is not None
     if validator == "number-non-negative":
-        return _is_float(value) and float(value) >= 0.0
+        return number_value(value, 0.0) is not None
     if validator == "int":
-        return _is_int(value)
+        return integer_value(value) is not None
     if validator == "overflow":
         return low in OVERFLOW_MAP
     if validator == "overflow-shorthand":
@@ -5257,11 +5263,9 @@ def generate_style_chain_ada(properties: dict[str, str]) -> list[str]:
         elif prop == "opacity":
             # Defined over every number and clamped to the range, which is
             # also all Opacity_Value can hold.
-            try:
-                val = min(1.0, max(0.0, float(value)))
-                ada_field = f"Opacity ({format_float(val)})"
-            except ValueError:
-                pass
+            val = number_value(value)
+            if val is not None:
+                ada_field = f"Opacity ({format_float(min(1.0, max(0.0, val)))})"
 
         # Overflow shorthand/longhands.
         # There is no standalone Overflow field in Style_Rules: shorthand writes both axes.
@@ -5419,21 +5423,15 @@ def generate_style_chain_ada(properties: dict[str, str]) -> list[str]:
         elif prop == "flex-grow":
             # A negative factor is invalid CSS, and Flex_Grow_Value starts
             # at zero, so emitting one yields Ada that will not compile.
-            try:
-                val = float(value)
-                if val >= 0.0:
-                    ada_field = f"Flex_Grow ({format_float(val)})"
-            except ValueError:
-                pass
+            val = number_value(value, 0.0)
+            if val is not None:
+                ada_field = f"Flex_Grow ({format_float(val)})"
         
         # Flex shrink
         elif prop == "flex-shrink":
-            try:
-                val = float(value)
-                if val >= 0.0:
-                    ada_field = f"Flex_Shrink ({format_float(val)})"
-            except ValueError:
-                pass
+            val = number_value(value, 0.0)
+            if val is not None:
+                ada_field = f"Flex_Shrink ({format_float(val)})"
         
         # Flex basis
         elif prop == "flex":
@@ -5463,11 +5461,9 @@ def generate_style_chain_ada(properties: dict[str, str]) -> list[str]:
         
         # Order
         elif prop == "order":
-            try:
-                val = int(value)
+            val = integer_value(value)
+            if val is not None:
                 ada_field = f"Order ({val})"
-            except ValueError:
-                pass
 
         # Grid container
         elif prop == "grid-template-columns":

@@ -4169,6 +4169,32 @@ procedure Css_Parser_Test is
             "an expression the grammar refuses is dropped and reported");
       end;
 
+      --  One of numbers alone goes where a number does, taken at the end
+      --  of the property's range it is past (CSS Values 4, 10.12).
+      declare
+         S : constant Resolved_Style :=
+           Load ("line-height: calc(1.5/1.25); opacity: calc(1 / 4); flex: calc(1 + 1) calc(-1) 3px;"
+                 & " order: calc(5 / 2); stroke-width: max(2, 3); stroke-miterlimit: calc(1 / 2);");
+      begin
+         Test_Support.Assert
+           (Dropped = 0
+            and then S.Line_Height.Kind = LH_Number
+            and then Nearly_Equal (S.Line_Height.Multiplier, 1.2)
+            and then S.Opacity = 0.25
+            and then S.Flex_Grow = 2.0 and then S.Flex_Shrink = 0.0
+            and then S.Order = 3
+            and then S.Stroke_Width = Px (3.0) and then S.Stroke_Miterlimit = 1.0,
+            "a math function of numbers is a number, dropped:" & Dropped'Image);
+      end;
+      declare
+         S : constant Resolved_Style :=
+           Load ("line-height: calc(-1); flex-grow: 3; flex-grow: calc(1px);");
+      begin
+         Test_Support.Assert
+           (Dropped = 1 and then S.Line_Height.Multiplier = 0.0 and then S.Flex_Grow = 3.0,
+            "but one of lengths is not, dropped:" & Dropped'Image);
+      end;
+
       --  float and clear are the HTML view's: a widget sheet refuses
       --  them, CSS-wide keywords too, and a document's reads them.
       declare

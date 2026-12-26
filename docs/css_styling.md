@@ -1183,10 +1183,12 @@ holds, is dropped and reported (`invalid-property-value`).
 A division by zero is zero. Expressions live in one table shared by
 every style, each kept once; it is never emptied, holds at most
 `Adi.CSS_Calc.Max_Nodes` nodes, and, like the style value stores, is for
-the task that loads styles. Not supported: `var()` inside an
-expression, `e`, `pi` and `infinity`, expressions in grid track sizes,
-and in the number-valued properties (`opacity`, `flex-grow`, a unitless
-`line-height`). A transition into or out of an expression jumps at the
+the task that loads styles. An expression of numbers alone goes where a
+number does (`line-height: calc(1.75 / 1.25)`, `flex-grow`, `opacity`)
+and, rounded to the nearest, where `order`'s integer does; below the
+property's range it is the least the range holds. Not supported: `var()`
+inside an expression, `e`, `pi` and `infinity`, and expressions in grid
+track sizes and line numbers. A transition into or out of an expression jumps at the
 halfway point; a window extent cannot be one.
 
 The root font size (for `rem`) is stored per-window as a `CSS_Styles.Length_Value` and re-evaluated every frame, so expressing it in `dip` units (e.g. `16dip`) keeps `rem`-based sizes correctly scaled across monitor changes. Use `Set_Root_Font_Size` to set it directly, or call `CSS_Source.Attach_Window` to have `:root { font-size }` in the stylesheet drive it automatically — including on hot-reload.

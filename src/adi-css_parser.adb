@@ -705,6 +705,23 @@ package body Adi.CSS_Parser is
       return True;
    end CSS_Integer;
 
+   --  A <number> no less than Least: as Parse_Number reads it, or a
+   --  math function resolving to one, which is not refused below Least
+   --  but taken as Least (CSS Values 4, 10.12).
+   function Number_Value
+     (S : String; Value : out Float; Least : Float := Float'First) return Boolean is
+   begin
+      if Parse_Number (S, Value) then
+         return Value >= Least;
+      elsif not Adi.CSS_Calc.Is_Math_Function (Trimmed (S))
+        or else not Adi.CSS_Calc.Parse_Number (S, Value)
+      then
+         return False;
+      end if;
+      Value := Float'Max (Least, Value);
+      return True;
+   end Number_Value;
+
    --  A math function resolving to a number, taken as a CSS <integer>
    --  (CSS Values 4, 10.9): rounded to the nearest, half up, saturating.
    function Integer_Calc (S : String; Value : out Integer) return Boolean is
@@ -2075,7 +2092,7 @@ package body Adi.CSS_Parser is
             return False;
          end if;
          F := F / 100.0;
-      elsif not Parse_Number (V, F) then
+      elsif not Number_Value (V, F) then
          return False;
       end if;
       A := Opacity_Value (Float'Max (0.0, Float'Min (1.0, F)));
@@ -2088,9 +2105,13 @@ package body Adi.CSS_Parser is
       Non_Negative : Boolean) return Boolean
    is
       P : Parsed_Length;
+      F : Float;
    begin
       L := Zero_Length;
-      if not Parse_Length (Input, P)
+      if Number_Value (Input, F, Least => (if Non_Negative then 0.0 else Float'First)) then
+         L := Px (F);
+         return True;
+      elsif not Parse_Length (Input, P)
         or else (Non_Negative and then P.Unit /= Calc and then P.Amount < 0.0)
       then
          return False;
@@ -2689,9 +2710,9 @@ package body Adi.CSS_Parser is
       LH := Normal_Line_Height;
       if V = "normal" then
          return True;
-      elsif Parse_Number (V, F) then
+      elsif Number_Value (V, F, Least => 0.0) then
          LH := Line_Height (F);
-         return not (Refuse_Negative and then F < 0.0);
+         return True;
       elsif Parse_Length (V, P) then
          LH := Line_Height (To_Length (P));
          return True;
@@ -5406,7 +5427,7 @@ package body Adi.CSS_Parser is
       --  clamps on the way in. Same computed result, and it only shows
       --  where the specified value is read back rather than used.
       elsif Key = D_Opacity then
-         if Parse_Number (V, F) then
+         if Number_Value (V, F) then
             Take (Prop_Opacity,
                   Intern (Opacity_Value
                             (Float'Max (0.0, Float'Min (1.0, F)))));
@@ -5463,7 +5484,7 @@ package body Adi.CSS_Parser is
          end;
       elsif Key = D_Stroke_Miterlimit then
          --  CSS Fill and Stroke 3 §4.2.5: below one is invalid.
-         if Parse_Number (V, F) and then F >= 1.0 and then F <= Float'Last then
+         if Number_Value (V, F, Least => 1.0) then
             Take (Prop_Stroke_Miterlimit, Intern (Miter_Limit_Value (F)));
          else
             Bad_Value;
@@ -5787,13 +5808,13 @@ package body Adi.CSS_Parser is
       --  bracketed range invalid rather than clamped. So a negative one
       --  is dropped, where an out-of-range opacity above is not.
       elsif Key = D_Flex_Grow then
-         if Parse_Number (V, F) and then F >= 0.0 then
+         if Number_Value (V, F, Least => 0.0) then
             Take (Prop_Flex_Grow, Intern (Flex_Grow_Value (F)));
          else
             Bad_Value;
          end if;
       elsif Key = D_Flex_Shrink then
-         if Parse_Number (V, F) and then F >= 0.0 then
+         if Number_Value (V, F, Least => 0.0) then
             Take (Prop_Flex_Shrink, Intern (Flex_Shrink_Value (F)));
          else
             Bad_Value;
@@ -5834,11 +5855,9 @@ package body Adi.CSS_Parser is
                      --  A bare number is the grow factor, or the shrink
                      --  factor right after it; any other is the basis.
                      if (Numbers = 0 or else (Numbers = 1 and then After_Number))
-                       and then Parse_Number (Tok, Num)
+                       and then Number_Value (Tok, Num, Least => 0.0)
                      then
-                        if Num < 0.0 then
-                           Read := False;
-                        elsif Numbers = 0 then
+                        if Numbers = 0 then
                            Grow := Num;
                         else
                            Shrink := Num;
@@ -5880,7 +5899,7 @@ package body Adi.CSS_Parser is
             Bad_Value;
          end if;
       elsif Key = D_Order then
-         if Parse_Integer (V, I) then Take (Prop_Order, Intern (Order_Value (I))); else Bad_Value; end if;
+         if Parse_Integer (V, I) or else Integer_Calc (V, I) then Take (Prop_Order, Intern (Order_Value (I))); else Bad_Value; end if;
       elsif Key = D_Grid_Template_Columns then
          if LV = "none" then
             --  The property's initial value: this names no explicit

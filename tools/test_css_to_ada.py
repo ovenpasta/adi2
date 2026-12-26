@@ -3491,6 +3491,21 @@ class TestCalcGrammar(unittest.TestCase):
         self.assertTrue(any("Max ((+Px (10.0)), Min ((+Pct (50.0)), (+Em (20.0))))" in step
                             for step in steps), steps)
 
+    def test_a_math_function_of_numbers_is_a_number(self):
+        rules, diags = css_to_ada.parse_css_with_diagnostics(
+            ".a { line-height: calc(1.5/1.25); opacity: calc(1 / 4);"
+            " flex: calc(1 + 1) calc(-1) 3px; order: calc(5 / 2); stroke-width: max(2, 3);"
+            " stroke-miterlimit: calc(1 / 2); }"
+            " .b { font: 12px/calc(1 - 2) serif; flex-grow: calc(1px); }")
+        self.assertEqual([d.code for d in diags], ["invalid-property-value"])
+        steps = "\n".join(css_to_ada.generate_style_chain_ada(rules[0].properties))
+        self.assertRegex(steps, r"Line_Height \(Line_Height \(1\.2")
+        for field in ("Opacity (0.25)", "Flex_Grow (2.0)", "Flex_Shrink (0.0)", "Order (3)",
+                      "Stroke_Width (Px (3.0))", "Stroke_Miterlimit (1.0)"):
+            self.assertIn(field, steps)
+        self.assertIn("Line_Height (0.0)", "\n".join(
+            css_to_ada.generate_style_chain_ada(rules[1].properties)))
+
     def test_the_package_comes_before_the_unit(self):
         code = css_to_ada.with_calc_context(
             "with Adi.CSS_Styles;\n\npackage P is\n   X : L := Calc (((+Px (1.0)) + (+Pct (1.0))));\nend P;")

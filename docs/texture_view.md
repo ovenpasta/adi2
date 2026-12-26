@@ -165,10 +165,14 @@ A description SDL refuses is recorded once; the view retries nothing.
 A graphics device that is reset or lost (a driver update, a GPU removed)
 takes the application's textures with it, and the window gets a new
 renderer, perhaps another driver's. The view does not draw a texture it
-was given before that, and `Last_Error` says the device was reset. Make
-the texture again on the device `Adi.Window.Get_Renderer` has now, asking
-`Render_Driver` again, and `Set_Texture`. Pixels given to `Set_Pixels`
-are kept by the view and need nothing.
+was given before that, and `Last_Error` says the device was reset. In a
+handler connected with `Adi.Window.Connect_Device_Reset`, called before
+the window's next frame, make the texture again on the device
+`Adi.Window.Get_Renderer` has now, asking `Render_Driver` again, and
+`Set_Texture`. A producer that calls `Set_Texture` every frame must stop
+giving its old handles there: the view cannot tell them from new ones,
+and SDL would draw through a destroyed object. Pixels given to
+`Set_Pixels` are kept by the view and need nothing.
 
 ## In XML
 

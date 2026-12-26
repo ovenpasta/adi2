@@ -22,6 +22,7 @@ with Adi.Shadow;
 with Adi.Texture_Cache;
 with Adi.Widget;          use Adi.Widget;
 with Adi.Widget.Box;
+with Adi.Widget.Dialog;
 with Adi.Widget.Html_View;
 with Adi.Widget.Image;
 with Adi.Widget.Texture_View;
@@ -839,11 +840,20 @@ procedure Render_Textures_Test is
          return SDL_GetRendererProperties (Adi.Window.Get_Renderer (A));
       end Renderer_Id;
 
+      Told : Natural := 0;
+
+      procedure On_Reset (Win : Adi.Window.Window_Handle) is
+         pragma Unreferenced (Win);
+      begin
+         Told := Told + 1;
+      end On_Reset;
+
       procedure Reset_In_Frame (Win : Adi.Window.Window_Handle) is
       begin
          Push (Win, SDL_EVENT_RENDER_DEVICE_RESET);
          Adi.Window.Pump_Window_Store;
-         Assert (Renderer_Id = Id, "nothing is rebuilt under a callback");
+         Assert (Renderer_Id = Id and then Told = 0,
+                 "nothing is rebuilt or told under a callback");
       end Reset_In_Frame;
    begin
       Section ("a device reset or lost rebuilds the window it happened in");
@@ -877,6 +887,7 @@ procedure Render_Textures_Test is
               "reset targets are drawn again with the textures there are");
 
       Id := Renderer_Id;
+      Adi.Window.Connect_Device_Reset (A, On_Reset'Unrestricted_Access);
       declare
          Frame : constant Adi.Window.Frame_Signals.Connection_Id :=
            Adi.Window.Connect_Frame (A, Reset_In_Frame'Unrestricted_Access);
@@ -885,7 +896,7 @@ procedure Render_Textures_Test is
          Adi.Window.Render (A);
          Adi.Window.Disconnect_Frame (A, Frame);
       end;
-      Assert (Step (A) = Drawn and then Renderer_Id /= Id,
+      Assert (Step (A) = Drawn and then Renderer_Id /= Id and then Told = 1,
               "but once it is over");
 
       Adi.Window.Destroy (A);
@@ -986,6 +997,109 @@ procedure Render_Textures_Test is
       Adi.Window.Destroy (Win);
    end Test_Foreign_Texture_Is_Dropped;
 
+   procedure Test_Device_Reset_Signal is
+      use Adi.SDL.Events;
+      use type Adi.Window.Window_Handle;
+      package Dialogs renames Adi.Widget.Dialog;
+      type Deed is (Nothing, Make, Open, Swap, Fail, Replace);
+
+      A : Adi.Window.Window_Handle :=
+        Adi.Window.Create_Window_Handle ("Signal A", (80.0, 80.0));
+      B : Adi.Window.Window_Handle :=
+        Adi.Window.Create_Window_Handle ("Signal B", (80.0, 80.0));
+      Made   : Adi.Window.Window_Handle;
+      View   : constant Views.Texture_View_Handle := Views.Create_Handle;
+      Box    : constant Dialogs.Dialog_Handle := Dialogs.Create_Handle;
+      Id     : Adi.Window.Device_Reset_Signals.Connection_Id;
+      Next   : Deed := Nothing;
+      Heard  : Adi.Window.Window_Handle;
+      Calls, Later : Natural := 0;
+      Handler_Error : exception;
+
+      procedure Count_Later (Win : Adi.Window.Window_Handle) is
+         pragma Unreferenced (Win);
+      begin
+         Later := Later + 1;
+      end Count_Later;
+
+      procedure On_Reset (Win : Adi.Window.Window_Handle) is
+         Gone : Adi.Window.Window_Handle := Win;
+         Tex  : SDL_Texture_Ptr;
+      begin
+         Calls := Calls + 1;
+         Heard := Win;
+         case Next is
+            when Nothing => null;
+            when Make =>
+               Tex := SDL_CreateTexture
+                 (Adi.Window.Get_Renderer (Win), SDL_PIXELFORMAT_RGBA32,
+                  SDL_TEXTUREACCESS_STATIC, 8, 8);
+               Assert (Tex /= null and then Stats (Win).Frames = 0,
+                       "a texture can be made before the next frame");
+               SDL_DestroyTexture (Tex);
+               Views.Set_Texture (View, Views.OpenGL, 7, 8, 8);
+            when Open => Dialogs.Show (Box);
+            when Swap =>
+               Adi.Window.Disconnect_Device_Reset (Win, Id);
+               Adi.Window.Connect_Device_Reset
+                 (Win, Count_Later'Unrestricted_Access);
+            when Fail => raise Handler_Error;
+            when Replace =>
+               Next := Nothing;
+               Made := Adi.Window.Create_Window_Handle ("Made", (80.0, 80.0));
+               Adi.Window.Destroy (Gone);
+         end case;
+      end On_Reset;
+
+      --  Two frames, for a handler called again
+      procedure Check (Kind : SDL_EventType; Then_Do : Deed; Count : Natural) is
+         Unused : Interfaces.Unsigned_32;
+      begin
+         Calls := 0;
+         Next := Then_Do;
+         Push (A, Kind);
+         begin
+            Unused := Step (A);
+            Assert (Then_Do /= Fail, "a handler's exception leaves the pump");
+         exception
+            when Handler_Error => null;
+         end;
+         Unused := Step (A);
+         Assert (Calls = Count and then Stats (A).Frames > 0,
+                 Then_Do'Image & ": handler calls" & Calls'Image);
+      end Check;
+   begin
+      Section ("an application hears of a device reset, once");
+      Adi.Window.Set_Root (A, Views."+" (View));
+      Dialogs.Attach_Window (Box, A);
+      Id := Adi.Window.Connect_Device_Reset (A, On_Reset'Unrestricted_Access);
+      Adi.Window.Connect_Device_Reset (B, On_Reset'Unrestricted_Access);
+
+      Check (SDL_EVENT_RENDER_TARGETS_RESET, Nothing, 0);
+      Check (SDL_EVENT_RENDER_DEVICE_LOST, Make, 1);
+      Assert (Ada.Strings.Fixed.Index
+                (Views.Last_Error (View), "device was reset") = 0,
+              "the texture a handler gave should be tried");
+      Check (SDL_EVENT_RENDER_DEVICE_RESET, Open, 1);
+      Assert (Dialogs.Is_Shown (Box), "a handler may open a dialog");
+      Push (B, SDL_EVENT_RENDER_DEVICE_RESET);
+      Check (SDL_EVENT_RENDER_DEVICE_RESET, Fail, 2);
+      Check (SDL_EVENT_RENDER_DEVICE_RESET, Swap, 1);
+      Check (SDL_EVENT_RENDER_DEVICE_RESET, Nothing, 0);
+      Assert (Later = 1, "a handler connected meanwhile hears the next");
+
+      Adi.Window.Connect_Device_Reset (A, On_Reset'Unrestricted_Access);
+      Next := Replace;
+      Push (A, SDL_EVENT_RENDER_DEVICE_RESET);
+      Push (B, SDL_EVENT_RENDER_DEVICE_RESET);
+      Adi.Window.Pump_Window_Store;
+      Assert (not Adi.Window.Is_Valid (A) and then Adi.Window.Is_Valid (Made)
+              and then Calls = 2 and then Heard = B,
+              "a handler may replace its window, and the next one hears");
+      Adi.Window.Destroy (B);
+      Adi.Window.Destroy (Made);
+   end Test_Device_Reset_Signal;
+
 begin
    if not Ada.Environment_Variables.Exists ("SDL_VIDEODRIVER") then
       Ada.Environment_Variables.Set ("SDL_VIDEODRIVER", "dummy");
@@ -1034,6 +1148,7 @@ begin
    Test_Device_Reset;
    Test_No_Renderer;
    Test_Foreign_Texture_Is_Dropped;
+   Test_Device_Reset_Signal;
 
    Finish;
 end Render_Textures_Test;

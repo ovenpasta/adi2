@@ -175,6 +175,7 @@ Existing widget signals:
 | Window | `Post_Render` | `(Win : Window_Handle; Renderer : SDL_Renderer_Ptr)` |
 | Window | `Frame` | `(Win : Window_Handle)` |
 | Window | `Close_Request` | `(Win : Window_Handle; Allow : in out Boolean)` |
+| Window | `Device_Reset` | `(Win : Window_Handle)` |
 
 ### Usage Example
 

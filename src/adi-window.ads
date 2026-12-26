@@ -122,9 +122,10 @@ package Adi.Window is
     procedure Destroy (H : in out Window_Handle);
     --  Gives a window whose graphics device was reset or lost a new
     --  renderer, on which its textures and text are made again as it is
-    --  next drawn, and carries out the destroys queued under a callback.
-    --  Raises Adi.SDL.SDL_Error at the end, and at each call until it can,
-    --  when SDL has no renderer for a window.
+    --  next drawn, tells Device_Reset, and carries out the destroys queued
+    --  under a callback. Raises at the end what a handler did, or
+    --  Adi.SDL.SDL_Error, at each call until it can, when SDL has no
+    --  renderer for a window.
     procedure Pump_Window_Store;
 
     procedure Update (W : in out Window);
@@ -555,6 +556,31 @@ package Adi.Window is
     procedure Disconnect_Frame
       (H : Window_Handle; Id : Frame_Signals.Connection_Id);
 
+    --  The window's graphics device was reset or lost, and the window can
+    --  draw again. What the application made or set with its renderer is
+    --  gone: make it anew here on Get_Renderer (Win), a new one, and give
+    --  each Texture_View its new texture. Once a handler raises, the ones
+    --  after it on that window are not told of that reset.
+    type Device_Reset_Callback is access procedure (Win : Window_Handle);
+
+    package Device_Reset_Signals is new Adi.Signal
+      (Device_Reset_Callback, null);
+
+    procedure Connect_Device_Reset
+      (W : in out Window; CB : Device_Reset_Callback);
+    function Connect_Device_Reset
+      (W : in out Window; CB : Device_Reset_Callback)
+       return Device_Reset_Signals.Connection_Id;
+    procedure Disconnect_Device_Reset
+      (W : in out Window; Id : Device_Reset_Signals.Connection_Id);
+    procedure Connect_Device_Reset
+      (H : Window_Handle; CB : Device_Reset_Callback);
+    function Connect_Device_Reset
+      (H : Window_Handle; CB : Device_Reset_Callback)
+       return Device_Reset_Signals.Connection_Id;
+    procedure Disconnect_Device_Reset
+      (H : Window_Handle; Id : Device_Reset_Signals.Connection_Id);
+
     --  Close-request callback. Fired when the user requests window close
     --  (title-bar X) or application quit (Cmd+Q / Alt+F4).
     --  Set Allow to False to prevent closing.
@@ -734,6 +760,7 @@ private
         Key_Down_Sig   : Key_Down_Signals.Signal;
         Post_Render    : Post_Render_Signals.Signal;
         Frame          : Frame_Signals.Signal;
+        Device_Reset   : Device_Reset_Signals.Signal;
         Close_Request  : Close_Request_Signals.Signal;
         --  Debug stats overlay
         Debug_Stats_On     : Boolean  := False;

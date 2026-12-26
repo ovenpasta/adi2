@@ -257,21 +257,31 @@ package body Adi.Window is
    procedure Pump_Window_Store is
       use Ada.Exceptions;
       Failure : Exception_Occurrence;
+      I       : Positive := 1;
    begin
-      if Dispatch_Depth = 0 then
-         for W of Live_Windows loop
-            begin
-               if W.Internal.Device /= Working and then not W.Destroying then
-                  Recover_Device (W.all);
+      --  Before the destroys, so that a window its Device_Reset handler
+      --  destroys is not drawn again. The length read each time: a handler
+      --  may create one.
+      while Dispatch_Depth = 0 and then I <= Natural (Live_Windows.Length)
+      loop
+         declare
+            W : constant Window_Access := Live_Windows.Element (I);
+         begin
+            if W.Internal.Device /= Working and then not W.Destroying then
+               Recover_Device (W.all);
+            end if;
+         exception
+            when E : others =>
+               if Exception_Identity (Failure) = Null_Id then
+                  Save_Occurrence (Failure, E);
+               else
+                  Adi.Log.Warning
+                    ("Pump_Window_Store: another exception, dropped: "
+                     & Exception_Information (E));
                end if;
-            exception
-               when E : others =>
-                  if Exception_Identity (Failure) = Null_Id then
-                     Save_Occurrence (Failure, E);
-                  end if;
-            end;
-         end loop;
-      end if;
+         end;
+         I := I + 1;
+      end loop;
 
       for Id of Pending_Destroy_Ids loop
          Window_Stores.Request_Destroy (Id);
@@ -1207,6 +1217,16 @@ package body Adi.Window is
       Adi.Log.Warning
         ("graphics device reset, now drawing with " & Render_Driver (W));
       W.Internal.Device := Working;
+
+      declare
+         Guard : Dispatch_Guard;
+         pragma Unreferenced (Guard);
+         H : constant Window_Handle := Get_Handle (W);
+         procedure Call (CB : Device_Reset_Callback) is begin CB (H); end Call;
+         procedure Emit is new Device_Reset_Signals.For_Each (Call);
+      begin
+         Emit (W.Device_Reset);
+      end;
    end Recover_Device;
 
    -------------------
@@ -4402,6 +4422,25 @@ function Get_Size (W : in out Window) return Size_2D is
        W.Frame.Disconnect (Id);
     end Disconnect_Frame;
 
+    procedure Connect_Device_Reset
+      (W : in out Window; CB : Device_Reset_Callback) is
+    begin
+       W.Device_Reset.Connect (CB);
+    end Connect_Device_Reset;
+
+    function Connect_Device_Reset
+      (W : in out Window; CB : Device_Reset_Callback)
+       return Device_Reset_Signals.Connection_Id is
+    begin
+       return W.Device_Reset.Connect (CB);
+    end Connect_Device_Reset;
+
+    procedure Disconnect_Device_Reset
+      (W : in out Window; Id : Device_Reset_Signals.Connection_Id) is
+    begin
+       W.Device_Reset.Disconnect (Id);
+    end Disconnect_Device_Reset;
+
     procedure Connect_Close_Request
       (W : in out Window; CB : Close_Request_Callback) is
     begin
@@ -4881,6 +4920,36 @@ function Get_Size (W : in out Window) return Size_2D is
          Disconnect_Frame (Ptr.all, Id);
       end if;
    end Disconnect_Frame;
+
+   procedure Connect_Device_Reset
+     (H : Window_Handle; CB : Device_Reset_Callback)
+   is
+      Ptr : constant Window_Access := Live (H);
+   begin
+      if Ptr /= null then
+         Connect_Device_Reset (Ptr.all, CB);
+      end if;
+   end Connect_Device_Reset;
+
+   function Connect_Device_Reset
+     (H : Window_Handle; CB : Device_Reset_Callback)
+      return Device_Reset_Signals.Connection_Id
+   is
+      Ptr : constant Window_Access := Live (H);
+   begin
+      return (if Ptr = null then Device_Reset_Signals.No_Connection
+              else Connect_Device_Reset (Ptr.all, CB));
+   end Connect_Device_Reset;
+
+   procedure Disconnect_Device_Reset
+     (H : Window_Handle; Id : Device_Reset_Signals.Connection_Id)
+   is
+      Ptr : constant Window_Access := Live (H);
+   begin
+      if Ptr /= null then
+         Disconnect_Device_Reset (Ptr.all, Id);
+      end if;
+   end Disconnect_Device_Reset;
 
    function Connect_Close_Request
      (H : Window_Handle; CB : Close_Request_Callback)

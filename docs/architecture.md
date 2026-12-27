@@ -129,10 +129,11 @@
 - CSS `background-image: url(...)` resolves through this module — widgets call `Get_Image(URI)` in `Build_Items`
 
 **Adi.SVG** (`src/svg/adi-svg.ads`): SVG loading/raster API used by `Adi.Image` and HTML image flows.
-- Rendering backend lives in `src/svg/plutosvg` and uses the vendored plutosvg / plutovg C libraries under `vendor/plutosvg/`
-- Public API surface: `Load_From_File`, `Load_From_String`, `Get_Size`, `Render_ARGB32`, `Destroy`, `Backend_Name`
-- The SVG path parser (`src/svg/adi-svg-parser.ads`) is shared and also drives `Adi.SVG_Sprites`
-- plutosvg parses `clipPath` and `clip-path` and ignores them (`TAG_CLIP_PATH` in `vendor/plutosvg/source/plutosvg.c`, upstream included), so clipped content draws unclipped. An asset that relies on a clip needs it baked into its geometry
+- `Render_ARGB32` gives pixels; `Tree` gives the document's DOM
+- `Adi.SVG_DOM` is the tree: find, walk, read, edit, write back as source. `Adi.SVG_DOM.Drawing`, generic over the canvas, draws it, reading attributes as it goes, so an edit shows at the next draw
+- `Adi.VG` (`src/vg`) is the vector graphics under it, a port of plutovg: paths, stroker, FreeType-style coverage rasterizer. An instance of `Canvases` names a target's type and operations (fill, stroke, clips, opacity layers); `Software.Software_Canvas` draws to premultiplied ARGB pixels
+- All of it is SPARK, but for `Adi.SVG`, which reads files and decodes images, and the body of `Adi.SVG_DOM.Colors`, which calls `Adi.CSS_Color`. Types own their storage: call `Free`
+- Not drawn: text, markers, patterns, masks, filters
 
 **Adi.SVG_Sprites** (`adi-svg_sprites.ads`): SVG sprite sheet loader for icon fonts (e.g. FontAwesome).
 - Parses `<symbol>` elements from SVG sprite files, keyed by `id`

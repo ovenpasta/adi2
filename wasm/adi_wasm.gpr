@@ -33,7 +33,7 @@ project Adi_Wasm is
       "obj/rts",                 --  runtime units, copied by the Makefile
       "../src",
       "../src/svg",
-      "../src/svg/plutosvg",
+      "../src/vg",
       "../src/mcp_stub",         --  MCP is always the no-op stub on WASM
       "../vendor/rlottie/inc",   --  rlottie C API, linked from the Makefile
       "../config/posix",

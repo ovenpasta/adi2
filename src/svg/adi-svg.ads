@@ -5,8 +5,12 @@ pragma Ada_2022;
 
 with Adi.Core; use Adi.Core;
 with Adi.SDL;  use Adi.SDL;
-with System;
+with Adi.SVG_DOM;
+with Adi.VG;
 
+--  SVG documents: loaded, drawn to pixels, and their tree, which an instance
+--  of Adi.SVG_DOM.Drawing draws on any canvas. A document that does not load
+--  is not valid, never null.
 package Adi.SVG is
 
    type Document is tagged private;
@@ -31,20 +35,26 @@ package Adi.SVG is
       Height  : Positive;
       Current : Color_8 := (R => 0, G => 0, B => 0, A => 255)) return Pixel_Buffer_Access;
 
+   --  What Doc draws from, to read and edit; it lives until Destroy. The
+   --  size of Get_Size stays the one Doc loaded with.
+   function Tree (Doc : Document) return not null Adi.SVG_DOM.Document_Access
+     with Pre => Is_Valid (Doc);
+
+   --  The embedded picture in Data, through SDL_image; null for none. What
+   --  an instance of Adi.SVG_DOM.Drawing decodes with.
+   procedure Decode (Data : String; Image : out Adi.VG.Picture_Access);
+
    procedure Destroy (Doc : in out Document);
 
    function Backend_Name return String;
 
 private
 
-   type String_Access is access all String;
-
    type Document is tagged record
-      Valid  : Boolean := False;
       Width  : Pixel_Type := 0.0;
       Height : Pixel_Type := 0.0;
-      Source : String_Access := null;
-      Handle : System.Address := System.Null_Address;
+      --  Null: not valid.
+      Tree   : Adi.SVG_DOM.Document_Access;
    end record;
 
 end Adi.SVG;

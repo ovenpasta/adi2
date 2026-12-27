@@ -1,8 +1,8 @@
 #  WebAssembly build of adi2 examples.
 #
 #  Pipeline: gprbuild (GNAT-LLVM, wasm32, EH runtime) compiles + binds the
-#  Ada closure of one example into obj/<example>/; plutosvg/plutovg C is
-#  compiled once with emcc into obj/plutosvg/; emcc links everything with
+#  Ada closure of one example into obj/<example>/; rlottie's C++ is
+#  compiled once with em++ into obj/rlottie/; emcc links everything with
 #  the static SDL3 wasm libs into build/<example>.html/.js/.wasm.
 #
 #    alr exec -- make EXAMPLE=label_example SDL3_ROOT=...
@@ -102,17 +102,6 @@ EMCC_FLAGS += -sINVOKE_RUN=0
 PRE_JS_FLAGS = --pre-js $(ENV_PRE_JS) --pre-js pre-js/sdl3_ada_pre.js
 endif
 
-#  ---- plutosvg / plutovg (plain C, compiled once for all examples) ----
-PLUTO_DIR = ../vendor/plutosvg
-PLUTO_SRCS = $(PLUTO_DIR)/source/plutosvg.c $(wildcard $(PLUTO_DIR)/plutovg/source/*.c)
-PLUTO_OBJS = $(patsubst %.c,obj/plutosvg/%.o,$(notdir $(PLUTO_SRCS)))
-#  -fwasm-exceptions: plutovg's ft-raster uses setjmp/longjmp, which must
-#  use wasm-SJLJ to coexist with the EH runtime's wasm exceptions.
-PLUTO_CFLAGS = -O2 -std=c99 -fwasm-exceptions \
-  -DPLUTOVG_BUILD -DPLUTOVG_BUILD_STATIC \
-  -DPLUTOSVG_BUILD -DPLUTOSVG_BUILD_STATIC \
-  -I$(PLUTO_DIR)/source -I$(PLUTO_DIR)/plutovg/source -I$(PLUTO_DIR)/plutovg/include
-
 #  ---- rlottie (C++, compiled once for all examples) ----
 #  LOTTIE_NO_THREADS keeps config.h from defining LOTTIE_THREAD_SUPPORT,
 #  and LOTTIE_LOGGING_SUPPORT is never defined; those two guard every
@@ -133,13 +122,8 @@ RL_CXXFLAGS = -O2 -std=c++14 -fwasm-exceptions -fno-rtti \
   -I$(RL_DIR)/src/vector/freetype -I$(RL_DIR)/src/vector/stb \
   -I$(RL_DIR)/src/binding/c
 
-VPATH = $(PLUTO_DIR)/source:$(PLUTO_DIR)/plutovg/source:\
-$(RL_DIR)/src/lottie:$(RL_DIR)/src/lottie/zip:$(RL_DIR)/src/vector:\
+VPATH = $(RL_DIR)/src/lottie:$(RL_DIR)/src/lottie/zip:$(RL_DIR)/src/vector:\
 $(RL_DIR)/src/vector/freetype:$(RL_DIR)/src/vector/stb:$(RL_DIR)/src/binding/c
-
-obj/plutosvg/%.o: %.c
-	@mkdir -p obj/plutosvg
-	$(EM_ENV) $(EMCC) $(PLUTO_CFLAGS) -c $< -o $@
 
 obj/rlottie/%.o: %.cpp
 	@mkdir -p obj/rlottie
@@ -185,7 +169,7 @@ MAINS_RE := b__.*|$(shell echo $(EXAMPLE_MAINS) | tr ' ' '|')
 #  default emscripten developer shell.
 SHELL_FILE = site/shell.html
 
-build/$(EXAMPLE).html: ada-objs $(PLUTO_OBJS) $(RL_OBJS) $(ADA_JS_LIBRARY) $(ENV_PRE_JS) $(SHELL_FILE)
+build/$(EXAMPLE).html: ada-objs $(RL_OBJS) $(ADA_JS_LIBRARY) $(ENV_PRE_JS) $(SHELL_FILE)
 	@mkdir -p build
 	objs="$$(ls obj/$(LOOP)/*.o | grep -v -E '/($(MAINS_RE))\.o$$')"; \
 	$(EM_ENV) $(EMCC) $(EMCC_FLAGS) \
@@ -193,7 +177,6 @@ build/$(EXAMPLE).html: ada-objs $(PLUTO_OBJS) $(RL_OBJS) $(ADA_JS_LIBRARY) $(ENV
 	  $(PRE_JS_FLAGS) --js-library $(ADA_JS_LIBRARY) \
 	  $$objs \
 	  obj/$(LOOP)/$(EXAMPLE).o obj/$(LOOP)/b__$(EXAMPLE).o \
-	  $(PLUTO_OBJS) \
 	  $(RL_OBJS) \
 	  $(ADA_RUNTIME_LIB) \
 	  $(SDL3_TTF_PREFIX)/lib/libSDL3_ttf.a \
@@ -219,7 +202,7 @@ SHOWCASE_EXAMPLES = \
   dialog_example html_view_example overflow_example demo_flex demo_block demo_box \
   svg_example
 
-showcase: $(PLUTO_OBJS) $(RL_OBJS)
+showcase: $(RL_OBJS)
 	@fail=""; \
 	for e in $(SHOWCASE_EXAMPLES); do \
 	  echo "=== $$e"; \

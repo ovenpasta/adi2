@@ -97,6 +97,14 @@ package Adi.SDL.Surface is
         Convention => C,
         External_Name => "SDL_BlitSurface";
 
+   --  A copy of Surface in Format, null on failure.
+   function SDL_ConvertSurface
+     (Surface : SDL_Surface_Ptr;
+      Format  : SDL_PixelFormat) return SDL_Surface_Ptr
+   with Import => True,
+        Convention => C,
+        External_Name => "SDL_ConvertSurface";
+
    --  One pixel as RGBA, whatever the surface's own format is.
    function SDL_ReadSurfacePixel
      (Surface    : SDL_Surface_Ptr;

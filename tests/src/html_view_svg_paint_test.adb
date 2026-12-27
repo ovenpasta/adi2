@@ -20,7 +20,7 @@ with Test_Support;          use Test_Support;
 
 --  Inline SVG drawn from its nodes with the document's CSS: presentation
 --  attributes, rules, the style attribute and inheritance, checked on the
---  pixels plutosvg draws from the text the view draws the svg from.
+--  pixels Adi.SVG draws from the text the view draws the svg from.
 procedure Html_View_Svg_Paint_Test is
 
    package HV renames Adi.Widget.Html_View;
@@ -77,7 +77,7 @@ procedure Html_View_Svg_Paint_Test is
    end Item_Image;
 
    --  The pixel at X, Y of the K-th svg as the view draws it, ARGB:
-   --  its text drawn by plutosvg in its currentColor.
+   --  its text drawn by Adi.SVG in its currentColor.
    function Pixel (X, Y : Natural; K : Positive := 1) return Interfaces.Unsigned_32 is
       Doc    : Adi.SVG.Document_Access := Adi.SVG.Load_From_String (Source (K));
       Px     : Adi.SVG.Pixel_Buffer_Access;
@@ -384,7 +384,7 @@ procedure Html_View_Svg_Paint_Test is
 
       Lay_Out (SVG ("<foreignObject width='10' height='10'><div>html</div></foreignObject>"
                     & "<text>t</text><rect width='5' height='10' fill='#00ff00'/>"));
-      Expect_Pixel (2, 5, Green, "what plutosvg cannot draw is left out");
+      Expect_Pixel (2, 5, Green, "what Adi.SVG cannot draw is left out");
       Assert (not Has (Source, "foreignObject") and then not Has (Source, "html")
               and then not Has (Source, "<text"), "foreignObject and text are not written: " & Source);
 
@@ -392,7 +392,7 @@ procedure Html_View_Svg_Paint_Test is
       Expect_Pixel (2, 5, Green, "an a draws as a g");
 
       Lay_Out (SVG ("<path d='M0 0H5&#10;V10&#9;H0Z' fill='#00ff00' data-x='&quot;&lt;'/>"));
-      Expect_Pixel (2, 5, Green, "values are written as plutosvg reads them: references decoded");
+      Expect_Pixel (2, 5, Green, "values are written as Adi.SVG reads them: references decoded");
 
       Lay_Out (SVG ("<defs><linearGradient id='g'><stop offset='0' style='stop-color: #00ff00 !important'/>"
                     & "</linearGradient></defs><rect width='10' height='10' fill='url(#g)'/>"));
@@ -403,7 +403,7 @@ procedure Html_View_Svg_Paint_Test is
       Expect_Pixel (5, 5, Green, "a url() to another file is its fallback");
 
       Lay_Out ("<style>rect { fill: url('#a)b') #00ff00 }</style>" & SVG ("<rect width='10' height='10'/>"));
-      Expect_Pixel (5, 5, Green, "a reference plutosvg cannot read is its fallback");
+      Expect_Pixel (5, 5, Green, "a reference Adi.SVG cannot read is its fallback");
 
       Lay_Out ("<style>path { stroke: #0000ff; stroke-width: 0.2em; fill: none }</style>"
                & SVG ("<path d='M0 5H10'/>", " font-size='20'"));

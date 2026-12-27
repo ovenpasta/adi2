@@ -854,7 +854,7 @@ procedure Text_Nul_Test is
               "a text whose bounds end at Positive'Last measures to its NUL");
    end Test_Null_Ranges;
 
-   --  An SVG source ending mid-token, carved: plutosvg refuses it, and
+   --  An SVG source ending mid-token, carved: Adi.SVG refuses it, and
    --  draws the whole one (that it reads nothing past either is seen
    --  under valgrind).
    procedure Test_SVG_Cut is

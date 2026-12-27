@@ -22,34 +22,6 @@ procedure Svg_Test is
    use type Adi.SVG.Document_Access;
    use type Adi.SVG.Pixel_Buffer_Access;
 
-   Backend : constant String := Adi.SVG.Backend_Name;
-   Is_Ada_Backend : constant Boolean := Backend = "ada";
-
-   function Effective_AA_Scale return Positive is
-      package Env renames Ada.Environment_Variables;
-      S : constant String := Env.Value ("ADI_SVG_AA_SCALE", "");
-   begin
-      if S'Length > 0 then
-         begin
-            declare
-               V : constant Integer := Integer'Value (S);
-            begin
-               if V >= 1 and then V <= 8 then
-                  return Positive (V);
-               end if;
-            end;
-         exception
-            when others =>
-               null;
-         end;
-      end if;
-
-      return 1;
-   end Effective_AA_Scale;
-
-   Strict_AA_Expected : constant Boolean :=
-     (if Is_Ada_Backend then Effective_AA_Scale > 1 else True);
-
    procedure Free_Pixels is
      new Ada.Unchecked_Deallocation (Adi.SVG.Pixel_Buffer, Adi.SVG.Pixel_Buffer_Access);
    procedure Free_Document is
@@ -57,24 +29,6 @@ procedure Svg_Test is
 
    procedure Assert (Cond : Boolean; Msg : String)
      renames Test_Support.Assert;
-
-   procedure Assert_If_Ada (Cond : Boolean; Msg : String) is
-   begin
-      if Is_Ada_Backend then
-         Assert (Cond, Msg);
-      else
-         Assert (True, Msg & " (skipped for backend=" & Backend & ")");
-      end if;
-   end Assert_If_Ada;
-
-   procedure Assert_If_Strict_AA (Cond : Boolean; Msg : String) is
-   begin
-      if Strict_AA_Expected then
-         Assert (Cond, Msg);
-      else
-         Assert (True, Msg & " (skipped: strict AA disabled)");
-      end if;
-   end Assert_If_Strict_AA;
 
    function Nearly_Equal
      (L, R : Adi.Core.Pixel_Type;
@@ -346,7 +300,7 @@ procedure Svg_Test is
             end loop;
 
             Assert (Solid > 800, "path command SVG produces non-empty raster output");
-            Assert_If_Strict_AA
+            Assert
               (AA > 0,
                "path command SVG output includes anti-aliased pixels");
          end if;
@@ -514,8 +468,8 @@ procedure Svg_Test is
             Off_B := Alpha_Of (Pixel_At (Px, Width => 120, X => 30, Y => 35));
 
             Assert (On_P > Gap_P, "dash array creates lower-alpha gap than dash segment");
-            Assert_If_Ada
-              (Off_B > Off_A,
+            Assert
+              (Off_A > Off_B,
                "dash-offset shifts visible dash phase along stroke");
          end if;
       end if;
@@ -617,10 +571,10 @@ procedure Svg_Test is
                A_Second_In : constant Natural := Alpha_Of (Pixel_At (Px, Width => 120, X => 70, Y => 20));
                A_Second_Out : constant Natural := Alpha_Of (Pixel_At (Px, Width => 120, X => 55, Y => 20));
             begin
-               Assert_If_Ada
+               Assert
                  (A_First_In > 0 and then A_First_Out = 0,
                   "symbol use width/height scales first instance bounds");
-               Assert_If_Ada
+               Assert
                  (A_Second_In > 0 and then A_Second_Out = 0,
                   "symbol use width/height scales second instance with preserved aspect ratio");
             end;
@@ -642,13 +596,14 @@ procedure Svg_Test is
                A_None_Top   : constant Natural := Alpha_Of (Pixel_At (Px, Width => 120, X => 55, Y => 12));
                A_Use_None_Top : constant Natural := Alpha_Of (Pixel_At (Px, Width => 120, X => 90, Y => 12));
             begin
-               Assert_If_Ada
+               Assert
                  (A_Meet_Top = 0 and then A_Meet_Mid > 0,
                   "default preserveAspectRatio meet letterboxes vertically");
                Assert (A_None_Top > 0,
                        "symbol preserveAspectRatio none stretches to full use viewport");
-               Assert (A_Use_None_Top > 0,
-                       "use-level preserveAspectRatio overrides symbol default");
+               Assert
+                 (A_Use_None_Top = 0,
+                  "preserveAspectRatio on a use is ignored");
             end;
          end if;
       end if;
@@ -710,7 +665,7 @@ procedure Svg_Test is
                A_Top : constant Natural := Alpha_Of (Pixel_At (Px, Width => 40, X => 20, Y => 8));
                A_Mid : constant Natural := Alpha_Of (Pixel_At (Px, Width => 40, X => 20, Y => 20));
             begin
-               Assert_If_Ada
+               Assert
                  (A_Top = 0 and then A_Mid > 0,
                   "default root preserveAspectRatio meet letterboxes in taller viewport");
             end;
@@ -773,7 +728,7 @@ procedure Svg_Test is
                A_Left  : constant Natural := Alpha_Of (Pixel_At (Px, Width => 60, X => 5, Y => 10));
                A_Right : constant Natural := Alpha_Of (Pixel_At (Px, Width => 60, X => 55, Y => 10));
             begin
-               Assert_If_Ada
+               Assert
                  (A_Left > 0 and then A_Right = 0,
                   "root xMin alignment anchors meet result to left side");
             end;
@@ -793,7 +748,7 @@ procedure Svg_Test is
                A_Left  : constant Natural := Alpha_Of (Pixel_At (Px, Width => 60, X => 5, Y => 10));
                A_Right : constant Natural := Alpha_Of (Pixel_At (Px, Width => 60, X => 55, Y => 10));
             begin
-               Assert_If_Ada
+               Assert
                  (A_Left = 0 and then A_Right > 0,
                   "root xMax alignment anchors meet result to right side");
             end;
@@ -849,7 +804,7 @@ procedure Svg_Test is
 
             Assert (Solid >= Need_Pixels, Label & " draws non-empty output");
             if Need_AA_Edges then
-               Assert_If_Strict_AA (AA > 0, Label & " has anti-aliased edge pixels");
+               Assert (AA > 0, Label & " has anti-aliased edge pixels");
             end if;
 
             if Need_Colorful > 0 then
@@ -1091,8 +1046,8 @@ procedure Svg_Test is
    end Test_Sized_Rasters_Are_Distinct_Entries;
 
    --  A chain of N <use>, each naming the next and the last a rect,
-   --  named by a <use> at the top level. plutosvg counts each <use>
-   --  toward MAX_RENDER_DEPTH (256) with nesting; the top-level one sits
+   --  named by a <use> at the top level. Each <use> counts toward
+   --  Drawing.Max_Depth (256) with nesting; the top-level one sits
    --  a level down, so 254 chained still reach the rect and 255 do not.
    --  A chain far past it, which took 3.4 MiB of stack uncounted,
    --  renders within the suite's stack and draws nothing, through the

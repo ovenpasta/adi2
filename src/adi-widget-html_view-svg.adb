@@ -17,7 +17,7 @@ package body Adi.Widget.Html_View.SVG is
 
    package Fix renames Ada.Strings.Fixed;
 
-   --  An svg's text as written for plutosvg: past Max_SVG_Text it is
+   --  An svg's text as written for Adi.SVG: past Max_SVG_Text it is
    --  drawn from its source.
    package SVG_Texts is new Adi.Capped.Strings (Max_SVG_Text);
 
@@ -48,7 +48,7 @@ package body Adi.Widget.Html_View.SVG is
             | "stroke-dashoffset" | "stroke-miterlimit" | "opacity" | "color"
             | "display" | "visibility" | "font-size");
 
-   --  The elements plutosvg reads; it passes over any other with all
+   --  The elements Adi.SVG reads; it passes over any other with all
    --  inside it, so those are not written. An `a` draws as a `g`.
    function Is_Read (Tag : String) return Boolean is
      (Tag in "a" | "circle" | "clipPath" | "defs" | "ellipse" | "g" | "image" | "line"
@@ -66,7 +66,7 @@ package body Adi.Widget.Html_View.SVG is
    function Is_Container (Tag : String) return Boolean is
      (Tag in "a" | "g" | "svg" | "use");
 
-   --  The attributes plutosvg reads that the cascade does not give:
+   --  The attributes Adi.SVG reads that the cascade does not give:
    --  geometry, references, gradient stops and clipping, written as the
    --  element has them.
    function Is_Kept (Name : String) return Boolean is
@@ -76,15 +76,11 @@ package body Adi.Widget.Html_View.SVG is
             | "stop-color" | "stop-opacity" | "transform" | "viewBox" | "width" | "x"
             | "x1" | "x2" | "xlink:href" | "y" | "y1" | "y2");
 
-   --  The properties plutosvg reads in a style attribute that the view
+   --  The properties Adi.SVG reads in a style attribute that the view
    --  does not cascade: written as attributes after the element's own,
-   --  which plutosvg reads in their place.
+   --  which Adi.SVG reads in their place.
    function Is_Style_Kept (Name : String) return Boolean is
      (Name in "stop-color" | "stop-opacity" | "clip-path" | "clip-rule");
-
-   --  The name an element is written by.
-   function Written_Name (Tag : String) return String is
-     (if Tag = "a" then "g" else Tag);
 
    ---------------------------------------------------------------------------
    --  Attributes as the parser keeps an SVG element's: each ` name="value"`,
@@ -306,7 +302,7 @@ package body Adi.Widget.Html_View.SVG is
    end Add_Outer_Presentation_Hints;
 
    ---------------------------------------------------------------------------
-   --  Values as plutosvg reads them
+   --  Values as Adi.SVG reads them
    ---------------------------------------------------------------------------
 
    --  V in decimal, to millionths, without trailing zeros.
@@ -376,7 +372,7 @@ package body Adi.Widget.Html_View.SVG is
       return Text (1 .. (if Alpha = 255 then 7 else 9));
    end Color_Text;
 
-   --  A reference plutosvg can follow: a fragment, read to its `)`.
+   --  A reference Adi.SVG can follow: a fragment, read to its `)`.
    function Is_Local_Reference (Ref : String) return Boolean is
      (Ref'Length >= 2 and then Ref (Ref'First) = '#'
       and then (for all C of Ref (Ref'First + 1 .. Ref'Last) =>
@@ -402,7 +398,7 @@ package body Adi.Widget.Html_View.SVG is
    ---------------------------------------------------------------------------
 
    --  Root, an outermost svg styled Style, written into D from its nodes:
-   --  each element plutosvg reads, its attributes but those the cascade
+   --  each element Adi.SVG reads, its attributes but those the cascade
    --  gives, then the painting properties its cascade specifies, computed;
    --  the root's computed values where they are not the initial ones.
    procedure Write_Drawing
@@ -443,20 +439,21 @@ package body Adi.Widget.Html_View.SVG is
          Put ("""");
       end Close;
 
-      --  ` name="value"`. plutosvg reads a value as written, to its
-      --  closing quote, references and all: quotes are escaped, and angle
-      --  brackets, which no value it reads holds but an id or a href
-      --  may, so that the text stays well formed.
+      --  ` name="value"`, escaped.
       procedure Put_Attribute (Name, Value : String) is
          First : Positive := Value'First;
       begin
          Open (Name);
          for K in Value'Range loop
-            if Value (K) in '"' | '<' | '>' then
+            if Value (K) in '"' | '&' | '<' | '>' then
                if K > First then
                   Put (Value (First .. K - 1));
                end if;
-               Put ((case Value (K) is when '"' => "&quot;", when '<' => "&lt;", when others => "&gt;"));
+               Put ((case Value (K) is
+                        when '"'    => "&quot;",
+                        when '&'    => "&amp;",
+                        when '<'    => "&lt;",
+                        when others => "&gt;"));
                First := K + 1;
             end if;
          end loop;
@@ -516,7 +513,7 @@ package body Adi.Widget.Html_View.SVG is
          Close;
       end Put_Color;
 
-      --  A length as plutosvg reads it: a percentage as written, which it
+      --  A length as Adi.SVG reads it: a percentage as written, which it
       --  takes of the viewport (its diagonal for stroke lengths) as SVG
       --  does; anything else in user units.
       procedure Put_Length_Value (L : Length_Value; Font_Px : Float) is
@@ -558,7 +555,7 @@ package body Adi.Widget.Html_View.SVG is
       --  A computed paint as drawn: context-fill and context-stroke as
       --  none; a url() to another file, which is not fetched, as its
       --  fallback colour, else none. A url() without a colour names no
-      --  fallback: plutosvg paints nothing where it names no gradient.
+      --  fallback: Adi.SVG paints nothing where it names no gradient.
       procedure Put_Paint (Name : String; Id : Paint_Id) is
          V : constant Paint_Value := Paint_Of (Used_Paint (Id));
       begin
@@ -612,24 +609,15 @@ package body Adi.Widget.Html_View.SVG is
          end;
       end Font_Of;
 
-      --  E's attributes plutosvg reads that the cascade does not give,
+      --  E's attributes Adi.SVG reads that the cascade does not give,
       --  and the properties of that kind in its style attribute.
       procedure Put_Kept (E : Positive) is
-         --  href is written last: plutosvg reads the last of href and
-         --  xlink:href, and SVG 2 has href win.
          procedure Keep (Name, Value : String) is
          begin
-            if Is_Kept (Name) and then Name /= "href" then
+            if Is_Kept (Name) then
                Put_Attribute (Name, Unescaped (Value));
             end if;
          end Keep;
-
-         procedure Keep_Href (Name, Value : String) is
-         begin
-            if Name = "href" then
-               Put_Attribute (Name, Unescaped (Value));
-            end if;
-         end Keep_Href;
 
          procedure Keep_Declared (Name, Value : String) is
          begin
@@ -641,14 +629,13 @@ package body Adi.Widget.Html_View.SVG is
          Attrs : Element_Attributes renames Self.Doc.Nodes.Constant_Reference (E).Attrs;
       begin
          Each_Attribute (To_String (Attrs.Raw_Attrs), Keep'Access);
-         Each_Attribute (To_String (Attrs.Raw_Attrs), Keep_Href'Access);
          if Length (Attrs.Style_Attr) > 0 then
             Each_Declaration (To_String (Attrs.Style_Attr), Keep_Declared'Access);
          end if;
       end Put_Kept;
 
       --  The root's computed painting values that are not the initial
-      --  ones, which plutosvg starts from; its colour is the currentColor
+      --  ones, which Adi.SVG starts from; its colour is the currentColor
       --  it is drawn with, and its opacity the view's to apply.
       procedure Put_Root_Values is
          S : Resolved_Style renames Style;
@@ -692,7 +679,7 @@ package body Adi.Widget.Html_View.SVG is
       end Put_Root_Values;
 
       --  The painting properties R specifies, computed. Whatever it
-      --  leaves unspecified plutosvg inherits, from the element's parent
+      --  leaves unspecified Adi.SVG inherits, from the element's parent
       --  or, in an instance, from the `use` (SVG 2 5.6.3).
       procedure Put_Values (R : Rule_Slots; Font_Px : Float) is
          function Named (P : CSS_Property) return Boolean is (State_Of (R, P) /= Absent);
@@ -772,7 +759,7 @@ package body Adi.Widget.Html_View.SVG is
                end if;
             end;
          end if;
-         --  Opacity is the element's alone: plutosvg applies it to it and
+         --  Opacity is the element's alone: Adi.SVG applies it to it and
          --  all inside it.
          if Given (Prop_Opacity) and then Opacity_Of (V (Prop_Opacity)) /= Opacity_Opaque then
             Put_Number ("opacity", Float (Opacity_Of (V (Prop_Opacity))));
@@ -801,14 +788,14 @@ package body Adi.Widget.Html_View.SVG is
            Is_Rendered (Tag)
            and then (Shown = Display_None
                      or else (Shown = Display_Contents and then not Is_Container (Tag)));
-         --  An element display: none is kept, as plutosvg's own
+         --  An element display: none is kept, as Adi.SVG's own
          --  display="none", where a reference may reach what is inside.
          if Hidden and then not Has_Ids then
             return;
          end if;
          Font_Px := Font_Of (Rules, Parent.Font_Px);
          Put ("<");
-         Put (Written_Name (Tag));
+         Put (Tag);
          Put_Kept (Child);
          Put_Values (Rules, Font_Px);
          if Hidden then
@@ -906,7 +893,7 @@ package body Adi.Widget.Html_View.SVG is
                end if;
             else
                Put ("</");
-               Put (Written_Name (To_String (Self.Doc.Nodes.Constant_Reference (Top.Node).Tag_Name)));
+               Put (To_String (Self.Doc.Nodes.Constant_Reference (Top.Node).Tag_Name));
                Put (">");
                Stack.Delete_Last;
             end if;

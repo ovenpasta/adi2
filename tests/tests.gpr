@@ -39,6 +39,7 @@ project Tests is
       "html_view_svg_test",
       "html_view_svg_paint_test",
       "svg_test",
+      "svg_dom_test",
       "svg_perf_test",
       "disabled_test",
       "image_widget_test",

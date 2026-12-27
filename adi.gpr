@@ -6,7 +6,6 @@
 --  than a debug one. tools/configure.sh writes a stub when the file is
 --  absent, which is what keeps a build without Alire working.
 with "config/adi2_config.gpr";
-with "vendor/plutosvg/plutosvg.gpr";
 with "vendor/rlottie/rlottie.gpr";
 
 project Adi is
@@ -41,11 +40,10 @@ project Adi is
       when others    => Target_Config_Dir := "config/posix";
    end case;
 
-   --  SVG rendering goes through the vendored plutosvg backend.
    for Source_Dirs use
      ("src/",
       "src/svg",
-      "src/svg/plutosvg",
+      "src/vg",
       Target_Config_Dir,
       Profile_Config_Dir,
       "vendor/json-ada/src",

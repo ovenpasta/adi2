@@ -4,6 +4,7 @@
 pragma Ada_2022;
 
 with Adi.Image; use Adi.Image;
+with Adi.SVG_DOM;
 
 package Adi.SVG_Sprites is
 
@@ -56,16 +57,9 @@ package Adi.SVG_Sprites is
 
 private
 
-   type Symbol_Entry;
-   type Symbol_Entry_Access is access Symbol_Entry;
-
-   --  Simple chained hash map (id string -> symbol data).
-   type Bucket_Array is array (Natural range <>) of Symbol_Entry_Access;
-   type Bucket_Array_Access is access Bucket_Array;
-
    type Sprite_Sheet is tagged record
-      Buckets : Bucket_Array_Access := null;
-      Count   : Natural := 0;
+      Tree  : Adi.SVG_DOM.Document_Access;
+      Count : Natural := 0;
    end record;
 
 end Adi.SVG_Sprites;

@@ -82,7 +82,6 @@ fi
 BUILD_DIR="$(mkdir -p "${BUILD_DIR}" && cd "${BUILD_DIR}" && pwd)"
 mkdir -p "${BUILD_DIR}/config" "${BUILD_DIR}/projects"
 mkdir -p "${BUILD_DIR}/adi/obj" "${BUILD_DIR}/adi/lib"
-mkdir -p "${BUILD_DIR}/vendor/plutosvg/obj" "${BUILD_DIR}/vendor/plutosvg/lib"
 mkdir -p "${BUILD_DIR}/vendor/rlottie/obj" "${BUILD_DIR}/vendor/rlottie/lib"
 mkdir -p "${BUILD_DIR}/tests/obj" "${BUILD_DIR}/tests/bin"
 mkdir -p "${BUILD_DIR}/examples/obj" "${BUILD_DIR}/examples/bin"
@@ -196,14 +195,6 @@ abstract project Adi_Linker_Config is
 end Adi_Linker_Config;
 EOF
 
-cat > "${BUILD_DIR}/projects/plutosvg_build.gpr" <<EOF
-project PlutoSVG_Build extends "${SOURCE_DIR}/vendor/plutosvg/plutosvg.gpr" is
-   for Object_Dir use "${BUILD_DIR}/vendor/plutosvg/obj";
-   for Library_Dir use "${BUILD_DIR}/vendor/plutosvg/lib";
-   for Create_Missing_Dirs use "True";
-end PlutoSVG_Build;
-EOF
-
 cat > "${BUILD_DIR}/projects/rlottie_build.gpr" <<EOF
 project RLottie_Build extends "${SOURCE_DIR}/vendor/rlottie/rlottie.gpr" is
    for Object_Dir use "${BUILD_DIR}/vendor/rlottie/obj";
@@ -213,7 +204,6 @@ end RLottie_Build;
 EOF
 
 cat > "${BUILD_DIR}/projects/adi_build.gpr" <<EOF
-with "plutosvg_build.gpr";
 with "rlottie_build.gpr";
 
 project Adi_Build extends "${SOURCE_DIR}/adi.gpr" is

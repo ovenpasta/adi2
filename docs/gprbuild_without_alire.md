@@ -30,7 +30,7 @@ tools/configure.sh --build-dir build-macos --target darwin \
 The darwin target adds `-Wl,-syslibroot,<sdk>`, `-L/opt/homebrew/lib`,
 `-Wl,-rpath,/opt/homebrew/lib`, and `-lc++` to the linker switches. SDL3 is
 expected at the Homebrew default prefix; install via `brew install sdl3
-sdl3_image sdl3_ttf`. Vendor C/C++ (rlottie, plutosvg) uses Apple `clang`
+sdl3_image sdl3_ttf`. Vendor C/C++ (rlottie) uses Apple `clang`
 on darwin (set by the project gpr files via `-XADI_PLATFORM=darwin`).
 
 Optional explicit source dir:
@@ -42,7 +42,7 @@ tools/configure.sh --source-dir /path/to/adi --build-dir /tmp/adi-build
 Generated files:
 - `<build-dir>/config/adi_linker_config.gpr` (link flags from pkg-config, with defaults if unavailable)
 - `<build-dir>/projects/adi_build.gpr`
-- `<build-dir>/projects/plutosvg_build.gpr` and `rlottie_build.gpr`, which it withs
+- `<build-dir>/projects/rlottie_build.gpr`, which it withs
 - `<build-dir>/projects/tests_build.gpr`
 - `<build-dir>/projects/examples_build.gpr`
 - `<build-dir>/build_all.sh` (full build command using configured paths/options)

@@ -8,7 +8,7 @@ with Adi.Image;
 --  Inline SVG drawn from its document nodes with the document's CSS: SVG
 --  presentation attributes as presentational hints, each element's
 --  painting properties cascaded, and the svg written back as the SVG
---  source plutosvg reads, its computed painting values as attributes.
+--  source Adi.SVG reads, its computed painting values as attributes.
 --  The svg is walked with a stack on the heap, never recursively.
 private package Adi.Widget.Html_View.SVG is
 

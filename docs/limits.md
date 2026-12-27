@@ -229,14 +229,23 @@ The grids of widgets and documents.
 | `Max_SVG_Pixels` | 16 Mi | an SVG raster's pixels | drawn at the most allowed, shape kept |
 | `Max_SVG_Request` | 10¹⁵ | a size asked of an SVG | read as it |
 
-## plutosvg (`vendor/plutosvg`)
-
-A define in `source/plutosvg.c`; counting `<use>` is a local patch
-(`vendor/plutosvg/VENDORED_SOURCES.md`).
+## SVG (`Adi.SVG_DOM`, `Adi.VG`)
 
 | Constant | Value | Bounds | Past it |
 |----------|-------|--------|---------|
-| `MAX_RENDER_DEPTH` | 256 | element nesting and `<use>` indirections one render walks into, together | not drawn |
+| `SVG_DOM.Max_Source` | 128 MiB | source of one document | does not load |
+| `SVG_DOM.Max_Text` | 256 MiB | text one document holds: source, decoded values and edits | the edit is not made |
+| `Drawing.Max_Depth` | 256 | elements, `<use>` references and clips nested in the root in one draw, together | not drawn |
+| `Drawing.Max_Work` | 1,000,000 | work of one draw, what `<use>` or a clip repeats counted each time: 1 for a node looked at, more for one deep in the tree, for 64 characters of path data or picture, for 1,024 pixels of a picture | the rest is not drawn |
+| `Drawing.Max_Gradient_Links` | 128 | gradients followed by `href` | not followed |
+| `VG.Dash_Number` | 128 | lengths of one `stroke-dasharray` | not read |
+| `VG.Stop_Number` | 64 | stops of one gradient | not read |
+| `VG.Side` | 32,767 | sides of a canvas or an embedded picture | not drawn |
+| `VG.Max_Magnitude` | 10¹⁵ | coordinates and matrix entries | read as it |
+| `VG.Buffers.Max_Count` | 64 Mi | elements of one growing array: nodes, path points, spans | not added |
+| `VG.Paths.Max_Dashes` | 1,000,000 | dashes of one stroked path | the rest is not dashed |
+| `VG.Software.Max_Layers` | 8 | group opacities within one another that hold pixels | the opacity multiplies each shape's |
+| `VG.Software.Max_Clips` | 16 | clips within one another | not drawn |
 
 ## Browser (`extras/browser`)
 

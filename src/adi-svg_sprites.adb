@@ -5,78 +5,24 @@ pragma Ada_2022;
 
 with Ada.Directories;
 with Ada.Streams.Stream_IO;
-with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ada.Unchecked_Deallocation;
 with Adi.Log;
-with Adi.SVG.Parser;
 
 package body Adi.SVG_Sprites is
 
-   type Symbol_Entry is record
-      Id       : Unbounded_String;
-      View_Box : Unbounded_String;  --  e.g. "0 0 320 512"
-      Content  : Unbounded_String;  --  inner XML between <symbol> and </symbol>
-      Next     : Symbol_Entry_Access := null;
-   end record;
+   use Adi.SVG_DOM;
 
-   procedure Free_Entry is
-     new Ada.Unchecked_Deallocation (Symbol_Entry, Symbol_Entry_Access);
-   procedure Free_Buckets is
-     new Ada.Unchecked_Deallocation (Bucket_Array, Bucket_Array_Access);
+   procedure Free is new Ada.Unchecked_Deallocation (Document, Document_Access);
 
-   Num_Buckets : constant := 256;
-
-   function Hash (S : String) return Natural is
-      H : Natural := 5381;
+   --  No_Node when Id names no symbol.
+   function Lookup (Sheet : Sprite_Sheet; Id : String) return Node is
+      N : constant Node :=
+        (if Sheet.Tree = null then No_Node else Find (Sheet.Tree.all, Id));
    begin
-      for C of S loop
-         H := H * 33 + Character'Pos (C);
-         H := H mod 2 ** 24;
-      end loop;
-      return H mod Num_Buckets;
-   end Hash;
-
-   function Lookup
-     (Sheet : Sprite_Sheet;
-      Id    : String) return Symbol_Entry_Access
-   is
-      E : Symbol_Entry_Access;
-   begin
-      if Sheet.Buckets = null then
-         return null;
-      end if;
-      E := Sheet.Buckets (Hash (Id));
-      while E /= null loop
-         if To_String (E.Id) = Id then
-            return E;
-         end if;
-         E := E.Next;
-      end loop;
-      return null;
+      return (if N /= No_Node and then Kind (Sheet.Tree.all, N) = Symbol
+              then N else No_Node);
    end Lookup;
-
-   procedure Insert
-     (Sheet : in out Sprite_Sheet;
-      Id    : String;
-      VB    : String;
-      Content : String)
-   is
-      Idx : constant Natural := Hash (Id);
-      E   : Symbol_Entry_Access;
-   begin
-      if Sheet.Buckets = null then
-         Sheet.Buckets := new Bucket_Array'(0 .. Num_Buckets - 1 => null);
-      end if;
-
-      E := new Symbol_Entry'
-        (Id       => To_Unbounded_String (Id),
-         View_Box => To_Unbounded_String (VB),
-         Content  => To_Unbounded_String (Content),
-         Next     => Sheet.Buckets (Idx));
-      Sheet.Buckets (Idx) := E;
-      Sheet.Count := Sheet.Count + 1;
-   end Insert;
 
    ---------------------------------------------------------------------------
    --  File reading (same pattern as Adi.CSS_Source)
@@ -104,168 +50,6 @@ package body Adi.SVG_Sprites is
    end Read_File;
 
    ---------------------------------------------------------------------------
-   --  Parse viewBox to extract width and height (3rd and 4th numbers)
-   ---------------------------------------------------------------------------
-
-   procedure Parse_View_Box
-     (VB     : String;
-      Width  : out Natural;
-      Height : out Natural)
-   is
-      use Adi.SVG.Parser;
-      I     : Integer := VB'First;
-      Num   : Natural := 0;
-      Token_Start : Integer;
-   begin
-      Width  := 0;
-      Height := 0;
-
-      while I <= VB'Last and then Num < 4 loop
-         while I <= VB'Last
-           and then (VB (I) = ' ' or else VB (I) = ',' or else VB (I) = ASCII.HT)
-         loop
-            I := I + 1;
-         end loop;
-         exit when I > VB'Last;
-
-         Token_Start := I;
-         while I <= VB'Last
-           and then VB (I) /= ' ' and then VB (I) /= ',' and then VB (I) /= ASCII.HT
-         loop
-            I := I + 1;
-         end loop;
-
-         Num := Num + 1;
-         if Num = 3 then
-            Width := Natural (Float'Rounding (Parse_Number (VB (Token_Start .. I - 1))));
-         elsif Num = 4 then
-            Height := Natural (Float'Rounding (Parse_Number (VB (Token_Start .. I - 1))));
-         end if;
-      end loop;
-   end Parse_View_Box;
-
-   ---------------------------------------------------------------------------
-   --  Parse all <symbol> elements from SVG source
-   ---------------------------------------------------------------------------
-
-   procedure Parse_Symbols
-     (Sheet  : in out Sprite_Sheet;
-      Source : String)
-   is
-      use Adi.SVG.Parser;
-      I : Integer := Source'First;
-      Tag_End  : Natural;
-   begin
-      while I <= Source'Last loop
-         while I <= Source'Last and then Source (I) /= '<' loop
-            I := I + 1;
-         end loop;
-         exit when I > Source'Last;
-
-         if I + 3 <= Source'Last and then Source (I .. I + 3) = "<!--" then
-            declare
-               J : Integer := I + 4;
-            begin
-               while J + 2 <= Source'Last loop
-                  exit when Source (J .. J + 2) = "-->";
-                  J := J + 1;
-               end loop;
-               I := J + 3;
-            end;
-         elsif I + 1 <= Source'Last and then Source (I + 1) = '?' then
-            declare
-               J : Integer := I + 2;
-            begin
-               while J + 1 <= Source'Last loop
-                  exit when Source (J .. J + 1) = "?>";
-                  J := J + 1;
-               end loop;
-               I := J + 2;
-            end;
-         else
-            Tag_End := Find_Tag_End (Source, I);
-            exit when Tag_End = 0;
-
-            declare
-               Tag_Content : constant String := Source (I + 1 .. Tag_End - 1);
-               Name        : constant String := Tag_Name (Tag_Content);
-            begin
-               if Name = "symbol" and then not Is_Closing_Tag (Tag_Content) then
-                  declare
-                     Id : constant String := Attribute_Value (Tag_Content, "id");
-                     VB : constant String := Attribute_Value (Tag_Content, "viewBox");
-                  begin
-                     if Id'Length > 0 then
-                        if Is_Self_Closing_Tag (Tag_Content) then
-                           Insert (Sheet, Id, VB, "");
-                        else
-                           declare
-                              Content_Start : constant Integer := Tag_End + 1;
-                              J : Integer := Content_Start;
-                              Depth : Natural := 1;
-                              Inner_Tag_End : Natural;
-                           begin
-                              while J <= Source'Last and then Depth > 0 loop
-                                 while J <= Source'Last and then Source (J) /= '<' loop
-                                    J := J + 1;
-                                 end loop;
-                                 exit when J > Source'Last;
-
-                                 Inner_Tag_End := Find_Tag_End (Source, J);
-                                 exit when Inner_Tag_End = 0;
-
-                                 declare
-                                    Inner_Tag : constant String :=
-                                      Source (J + 1 .. Inner_Tag_End - 1);
-                                    Inner_Name : constant String := Tag_Name (Inner_Tag);
-                                 begin
-                                    if Inner_Name = "symbol" then
-                                       if Is_Closing_Tag (Inner_Tag) then
-                                          Depth := Depth - 1;
-                                       elsif not Is_Self_Closing_Tag (Inner_Tag) then
-                                          Depth := Depth + 1;
-                                       end if;
-                                    end if;
-                                 end;
-
-                                 J := Inner_Tag_End + 1;
-                              end loop;
-
-                              --  J is left just past '>' of </symbol>; the loop below walks back from J-1 to its '<'.
-                              declare
-                                 Close_Start : Integer := J - 1;
-                              begin
-                                 while Close_Start >= Content_Start
-                                   and then Source (Close_Start) /= '<'
-                                 loop
-                                    Close_Start := Close_Start - 1;
-                                 end loop;
-
-                                 if Close_Start >= Content_Start then
-                                    Insert
-                                      (Sheet, Id, VB,
-                                       Source (Content_Start .. Close_Start - 1));
-                                 else
-                                    Insert (Sheet, Id, VB, "");
-                                 end if;
-                              end;
-
-                              I := J;
-                           end;
-                        end if;
-                     else
-                        I := Tag_End + 1;
-                     end if;
-                  end;
-               else
-                  I := Tag_End + 1;
-               end if;
-            end;
-         end if;
-      end loop;
-   end Parse_Symbols;
-
-   ---------------------------------------------------------------------------
    --  Public API
    ---------------------------------------------------------------------------
 
@@ -276,109 +60,89 @@ package body Adi.SVG_Sprites is
          return null;
       end if;
 
-      declare
-         Source : constant String := Read_File (Path);
-      begin
-         if Source'Length = 0 then
-            Adi.Log.Error ("SVG sprite file is empty: " & Path);
-            return null;
+      return Sheet : constant Sprite_Sheet_Access :=
+        Load_From_String (Read_File (Path))
+      do
+         if Sheet = null then
+            Adi.Log.Error ("SVG sprite file does not load: " & Path);
          end if;
-         return Load_From_String (Source);
-      end;
+      end return;
    end Load;
 
    function Load_From_String (Source : String) return Sprite_Sheet_Access is
-      Sheet : Sprite_Sheet_Access;
+      Tree  : Document_Access := new Document;
+      Count : Natural := 0;
+      Loaded : Boolean;
+
+      --  The symbols in the tree, wherever they are.
+      procedure Count_Symbols is
+         N : Node := Root (Tree.all);
+      begin
+         while N /= No_Node loop
+            if Kind (Tree.all, N) = Symbol and then Has_Attribute (Tree.all, N, "id") then
+               Count := Count + 1;
+            end if;
+            N := Following (Tree.all, N, Root (Tree.all));
+         end loop;
+      end Count_Symbols;
    begin
-      if Source'Length = 0 then
+      Load (Tree.all, Source, Loaded);
+      if not Loaded then
+         Free (Tree.all);
+         Free (Tree);
          return null;
       end if;
 
-      Sheet := new Sprite_Sheet;
-      Parse_Symbols (Sprite_Sheet (Sheet.all), Source);
-
-      if Sheet.Count = 0 then
+      Prepare (Tree.all);
+      Count_Symbols;
+      if Count = 0 then
          Adi.Log.Warning ("No <symbol> elements found in SVG sprite source");
       end if;
-
-      return Sheet;
+      return new Sprite_Sheet'(Tree => Tree, Count => Count);
    end Load_From_String;
 
    function Has_Symbol
      (Sheet : Sprite_Sheet;
-      Id    : String) return Boolean
-   is
-   begin
-      return Lookup (Sheet, Id) /= null;
-   end Has_Symbol;
+      Id    : String) return Boolean is (Lookup (Sheet, Id) /= No_Node);
 
-   function Symbol_Count (Sheet : Sprite_Sheet) return Natural is
-   begin
-      return Sheet.Count;
-   end Symbol_Count;
+   function Symbol_Count (Sheet : Sprite_Sheet) return Natural is (Sheet.Count);
 
    function Get_Image
      (Sheet    : Sprite_Sheet;
       Id       : String;
       Tintable : Boolean := False) return Image_Owner
    is
-      E  : constant Symbol_Entry_Access := Lookup (Sheet, Id);
-      VB : Unbounded_String;
-      W, H : Natural;
-      W_Str, H_Str : Unbounded_String;
-      SVG_Source : Unbounded_String;
-      Fill_Attr : constant String :=
-        (if Tintable then " fill=""#ffffff""" else "");
+      N      : constant Node := Lookup (Sheet, Id);
+      Source : Unbounded_String;
    begin
-      if E = null then
+      if N = No_Node then
          return Null_Image_Owner;
       end if;
 
-      VB := E.View_Box;
-      Parse_View_Box (To_String (VB), W, H);
-
-      if W = 0 then
-         W := 512;
+      Append (Source, "<svg xmlns=""http://www.w3.org/2000/svg""");
+      if Tintable then
+         Append (Source, " fill=""#ffffff""");
       end if;
-      if H = 0 then
-         H := 512;
+      --  Without a size of its own, an svg has its viewBox's.
+      if Has_Attribute (Sheet.Tree.all, N, "viewBox") then
+         Append (Source,
+                 " viewBox=""" & Attribute (Sheet.Tree.all, N, "viewBox") & """>");
+      else
+         Append (Source, " width=""512"" height=""512"">");
       end if;
-
-      declare
-         function Trim_Img (V : Natural) return String is
-           (Ada.Strings.Fixed.Trim (Natural'Image (V), Ada.Strings.Both));
-      begin
-         W_Str := To_Unbounded_String (Trim_Img (W));
-         H_Str := To_Unbounded_String (Trim_Img (H));
-      end;
-
-      SVG_Source :=
-        To_Unbounded_String
-          ("<svg xmlns=""http://www.w3.org/2000/svg""" & Fill_Attr
-           & " viewBox=""" & To_String (VB)
-           & """ width=""" & To_String (W_Str)
-           & """ height=""" & To_String (H_Str) & """>"
-           & To_String (E.Content)
-           & "</svg>");
+      Append (Source, To_Source (Sheet.Tree.all, N, Children_Only => True));
+      Append (Source, "</svg>");
 
       return Adi.Image.Load_SVG_From_String
-        (Source   => To_String (SVG_Source),
+        (Source   => To_String (Source),
          Tintable => Tintable);
    end Get_Image;
 
    procedure Destroy (Sheet : in out Sprite_Sheet) is
-      E, Next : Symbol_Entry_Access;
    begin
-      if Sheet.Buckets /= null then
-         for I in Sheet.Buckets'Range loop
-            E := Sheet.Buckets (I);
-            while E /= null loop
-               Next := E.Next;
-               Free_Entry (E);
-               E := Next;
-            end loop;
-         end loop;
-         Free_Buckets (Sheet.Buckets);
+      if Sheet.Tree /= null then
+         Free (Sheet.Tree.all);
+         Free (Sheet.Tree);
       end if;
       Sheet.Count := 0;
    end Destroy;

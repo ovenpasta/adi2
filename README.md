@@ -18,7 +18,7 @@ A widget toolkit written in Ada on SDL3: CSS styling with live reload, XML layou
 
 - **CSS.** Selectors, pseudo-classes, parts, transitions, gradients and box shadows in ordinary `.css`. Edit the file, save, and the running window restyles. The same rules are plain Ada aggregates of `Style_Rules`, written by hand where a stylesheet is unwanted (snippet below).
 - **XML, or Ada.** `<button>`, `<grid>`, `<text-editor>` in XML become typed Ada packages, or the same tree is built in Ada with handle-based constructors. Both reach one API.
-- **Rich content.** An HTML view widget renders documentation-style markup with cascading styles, including flex and grid layout. Raster images through SDL3_image, SVG through the bundled plutosvg, Lottie animations through the bundled rlottie.
+- **Rich content.** An HTML view widget renders documentation-style markup with cascading styles, including flex and grid layout. Raster images through SDL3_image, SVG through its own renderer, Lottie animations through the bundled rlottie.
 - **One binary.** CSS, fonts, images, translations and SVG sprites bundle into the executable, so the program runs from any directory.
 - **Translation.** Gettext-compatible i18n with contexts, plural forms, locale detection, and `.po` to Ada compilation.
 - **Transitions.** CSS transitions on `color`, `background-color`, `border-color`, `border-width`, `border-radius`, `padding`, `margin`, `opacity`, `box-shadow` and `font-size`.
@@ -361,7 +361,7 @@ Every file in the repository carries a declared licence and copyright, checked i
 
 Vendored third-party code under [`vendor/`](vendor/) is mostly permissive — MIT, Apache-2.0, BSD-style, OFL. Two obligations do not follow automatically from shipping that inventory, and apply to anyone distributing a binary built from this source:
 
-- **FreeType.** Both `vendor/rlottie/src/vector/freetype/` and plutovg's `plutovg-ft-*` files are under the FreeType Licence, and Adi2 links them statically. A binary distribution must state in its documentation that the software is based in part of the work of the FreeType Team. Redistributing the source instead requires retaining `FTL.TXT` unaltered, preserving the original copyright notices, and marking any changes.
+- **FreeType.** Both `vendor/rlottie/src/vector/freetype/` and what `src/vg/adi-vg-raster.adb` and `adi-vg-strokes.adb` port are under the FreeType Licence, and Adi2 links them statically. A binary distribution must state in its documentation that the software is based in part of the work of the FreeType Team. Redistributing the source instead requires retaining `FTL.TXT` unaltered, preserving the original copyright notices, and marking any changes.
 - **MPL-2.0.** `vendor/rlottie/src/vector/vinterpolator.cpp` is file-level copyleft, and so is `vendor/mozilla-ca/cacert.pem`, which the browser embeds. Distributing a build that contains either obliges telling recipients how to obtain that file's source form; modifications to it must be made available under the same licence.
 
 Example assets under [`examples/assets/`](examples/assets/) are demonstration content rather than part of the library; those with known third-party terms are attributed in [`examples/assets/NOTICE.md`](examples/assets/NOTICE.md).

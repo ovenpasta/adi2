@@ -68,8 +68,21 @@ configure to refresh it from the source tree.
 
 ### SVG rendering
 
-SVG is rendered through the vendored plutosvg / plutovg C library
-(`vendor/plutosvg/`), built as part of the library.
+SVG is rendered in Ada (`src/svg`, `src/vg`): no library of its own.
+
+Its units are SPARK, but for `Adi.SVG` and the body of
+`Adi.SVG_DOM.Colors`. With GNATprove (`alr get gnatprove`) on the path:
+
+```bash
+gnatprove -P proof/svg_proof.gpr -j0 -u adi-vg.adb adi-vg-scan.adb \
+    adi-vg-paths.adb adi-vg-raster.adb adi-vg-strokes.adb \
+    adi-vg-software.adb adi-svg_dom.adb adi-svg_dom-proof_drawing.ads
+```
+
+proves no run-time error, leak or endless loop: any message but a warning
+is a fault. The renderer is proven for a canvas of nothing but its
+profiles, so for any whose operations have no precondition, use no
+global state and always return.
 
 ### Valid TEST_KIND values
 The `Test_Kind` enumeration in `tests/tests.gpr` is the single source of
@@ -271,7 +284,6 @@ then MSYS2's `mingw64\bin`, then everything else. Other directories such
 as Git's or Strawberry Perl's ship incompatible DLLs under the same names.
 
 ## Vendored Dependencies
-- **plutosvg** / **plutovg** — SVG rendering (in `vendor/plutosvg/`)
 - **rlottie** — Lottie animation rendering (in `vendor/rlottie/`)
 
 ## Library Type
@@ -320,7 +332,7 @@ Writes only under `--build-dir`, except `config/adi2_config.gpr` in the source
 tree, written only when absent (see
 [docs/gprbuild_without_alire.md](gprbuild_without_alire.md)):
 - `config/adi_linker_config.gpr` — linker switches from pkg-config (sdl3, sdl3-ttf, sdl3-image)
-- `projects/{adi_build.gpr, tests_build.gpr, examples_build.gpr}`, and `plutosvg_build.gpr` and `rlottie_build.gpr` for the vendored C libraries `adi_build.gpr` withs
+- `projects/{adi_build.gpr, tests_build.gpr, examples_build.gpr}`, and `rlottie_build.gpr` for the vendored C++ library `adi_build.gpr` withs
 - `build_all.sh` — full build script
 
 Target selection:

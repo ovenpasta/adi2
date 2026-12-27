@@ -1,5 +1,6 @@
 pragma Ada_2022;
 with Ada.Text_IO;      use Ada.Text_IO;
+with Adi.Core;         use type Adi.Core.Pixel_Type;
 with Adi.Widget;       use Adi.Widget;
 with Adi.SDL.Events;   use Adi.SDL.Events;
 with Adi.Widget.Text_Input;  use type Adi.Widget.Text_Input.Text_Input_Handle;
@@ -570,6 +571,65 @@ procedure Value_Input_Test is
       end;
    end Test_Label_Items_Part;
 
+   procedure Test_Int_Step_Takes_Text is
+      V     : constant Int_Input.Value_Input_Handle :=
+        Int_Input.Create_Handle (Min => 0, Max => 1000, Value => 5);
+      Fired : Natural := 0;
+
+      procedure On_Changed (W : Widget_Handle; Value : Integer) is
+         pragma Unreferenced (W, Value);
+      begin
+         Fired := Fired + 1;
+      end On_Changed;
+
+      --  The value and the text are Expected, Value_Changed fired Fires times
+      procedure Check (Expected : String; Fires : Natural; Message : String) is
+         Value : constant String := Int_Input.Get_Value (V)'Image;
+         Text  : constant String := Get_Text_Via_Handle (+V);
+      begin
+         Assert (Value = " " & Expected and then Text = Expected
+                 and then Fired = Fires,
+                 Message & ": value" & Value & ", text """ & Text
+                 & """, fired" & Fired'Image);
+         Fired := 0;
+      end Check;
+   begin
+      Put_Line ("Test: a step starts from the text");
+      Int_Input.Connect_Value_Changed (V, On_Changed'Unrestricted_Access);
+      Set_Text_Via_Handle (+V, "42");
+      On_Key_Down (+V, SDL_SCANCODE_UP, 0, False);
+      Check ("52", 1, "Up adds a step to it");
+      Set_Text_Via_Handle (+V, "300");
+      On_Mouse_Wheel (+V, 0.0, -1.0);
+      Check ("290", 1, "so does the wheel");
+      Set_Text_Via_Handle (+V, "5000");
+      On_Key_Down (+V, SDL_SCANCODE_PAGEDOWN, 0, False);
+      Check ("900", 1, "it is clamped first");
+      Set_Text_Via_Handle (+V, "1-2");
+      On_Key_Down (+V, SDL_SCANCODE_UP, 0, False);
+      Check ("910", 1, "not a number: from the last value");
+      Set_Text_Via_Handle (+V, "900");
+      On_Key_Down (+V, SDL_SCANCODE_UP, 0, False);
+      Check ("910", 0, "back at the last value: no change to report");
+      Set_Text_Via_Handle (+V, "1000");
+      On_Key_Down (+V, SDL_SCANCODE_UP, 0, False);
+      Check ("1000", 1, "at the limit: the typed value is reported");
+      Set_Text_Via_Handle (+V, "");
+      On_Key_Down (+V, SDL_SCANCODE_RETURN, 0, False);
+      Check ("1000", 0, "Return on no number: the last value, no report");
+   end Test_Int_Step_Takes_Text;
+
+   --  The text shows six decimals at most.
+   procedure Test_Shown_Text_Keeps_Precision is
+      Third : constant Float := 1.0 / 3.0 / 1024.0;
+      V     : constant Float_Input.Value_Input_Handle :=
+        Float_Input.Create_Handle (Min => 0.0, Max => 100.0, Value => Third);
+   begin
+      Put_Line ("Test: text nobody edited keeps the value's digits");
+      On_Focus_Lost (+V);
+      Assert (Float_Input.Get_Value (V) = Third, "when the focus goes");
+   end Test_Shown_Text_Keeps_Precision;
+
 begin
    Start_Suite ("Value Input Widget Tests");
    New_Line;
@@ -604,6 +664,8 @@ begin
    Test_Int_Text_After_Create;
    Test_Int_Text_After_Set_Value;
    Test_Int_Text_After_Focus_Lost;
+   Test_Int_Step_Takes_Text;
+   Test_Shown_Text_Keeps_Precision;
    New_Line;
 
    Test_Text_Filter;

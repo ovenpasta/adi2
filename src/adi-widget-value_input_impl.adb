@@ -47,6 +47,22 @@ package body Adi.Widget.Value_Input_Impl is
       Emit (W.Value_Changed);
    end Fire_Value_Changed;
 
+   --  Takes the text as the value, clamped. Text that is not a number
+   --  leaves the value as it is, as does the value's own text, which may
+   --  show fewer digits than the value has.
+   procedure Take_Text (W : in out Value_Input_Widget; Is_Number : out Boolean)
+   is
+      Text : constant String := Get_Text (W);
+   begin
+      if Text /= Image (W.Num_Value) then
+         W.Num_Value := Clamp (Parse (Text), W.Min_Value, W.Max_Value);
+      end if;
+      Is_Number := True;
+   exception
+      when others =>
+         Is_Number := False;
+   end Take_Text;
+
    procedure Apply_Step
      (W          : in out Value_Input_Widget;
       Up         : Boolean;
@@ -56,7 +72,7 @@ package body Adi.Widget.Value_Input_Impl is
       Range_F : constant Float := To_Float (W.Max_Value - W.Min_Value);
       Inc     : Value_Type;
       Old_Val : constant Value_Type := W.Num_Value;
-      New_Val : Value_Type;
+      Ignored : Boolean;
    begin
       if Step_F > 0.0 then
          Inc := From_Float (Step_F * Multiplier);
@@ -66,16 +82,14 @@ package body Adi.Widget.Value_Input_Impl is
          return;
       end if;
 
-      if Up then
-         New_Val := Clamp (W.Num_Value + Inc, W.Min_Value, W.Max_Value);
-      else
-         New_Val := Clamp (W.Num_Value - Inc, W.Min_Value, W.Max_Value);
-      end if;
+      Take_Text (W, Ignored);
+      W.Num_Value :=
+        Clamp ((if Up then W.Num_Value + Inc else W.Num_Value - Inc),
+               W.Min_Value, W.Max_Value);
+      Update_Text_From_Value (W);
+      Mark_Dirty (W);
 
-      if To_Float (New_Val) /= To_Float (Old_Val) then
-         W.Num_Value := New_Val;
-         Update_Text_From_Value (W);
-         Mark_Dirty (W);
+      if W.Num_Value < Old_Val or else Old_Val < W.Num_Value then
          Fire_Value_Changed (W);
       end if;
    end Apply_Step;
@@ -365,16 +379,14 @@ package body Adi.Widget.Value_Input_Impl is
          --  Commit, then on to Text_Input, which fires Activated
          when SDL_SCANCODE_RETURN | SDL_SCANCODE_KP_ENTER =>
             declare
-               Text : constant String := Get_Text (W);
+               Is_Number : Boolean;
             begin
-               W.Num_Value := Clamp (Parse (Text), W.Min_Value, W.Max_Value);
+               Take_Text (W, Is_Number);
                Update_Text_From_Value (W);
                Mark_Dirty (W);
-               Fire_Value_Changed (W);
-            exception
-               when others =>
-                  Update_Text_From_Value (W);
-                  Mark_Dirty (W);
+               if Is_Number then
+                  Fire_Value_Changed (W);
+               end if;
             end;
 
          when others =>
@@ -386,16 +398,9 @@ package body Adi.Widget.Value_Input_Impl is
    end On_Key_Down;
 
    overriding procedure On_Focus_Lost (W : in out Value_Input_Widget) is
+      Ignored : Boolean;
    begin
-      declare
-         Text : constant String := Get_Text (W);
-      begin
-         W.Num_Value := Clamp (Parse (Text), W.Min_Value, W.Max_Value);
-      exception
-         when others =>
-            null;  -- Keep current value on parse failure
-      end;
-
+      Take_Text (W, Ignored);
       Update_Text_From_Value (W);
       Fire_Value_Changed (W);
 

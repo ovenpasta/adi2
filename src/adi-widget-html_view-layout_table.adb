@@ -1633,6 +1633,13 @@ package body Adi.Widget.Html_View.Layout_Table is
         Pixel_Type'Max (C.Flow.Extent, T.Left + Outer_W (T) + C.Flow.Right_Inset);
    end Widen_To_Captions;
 
+   --  Caption K's side: its style stays off the frame nested tables stack.
+   function Side_Of
+     (C : Layout_Context; T : Table_State; K : Positive; Style : Resolved_Style)
+      return Caption_Side_Value
+   is (Element_Style (C, T.Captions (K), Style).Caption_Side)
+     with No_Inline;
+
    procedure Lay_Out_Captions
      (C : in out Layout_Context;
       T : in out Table_State; Parent : Node; Style : Resolved_Style; Link : String)
@@ -1647,7 +1654,7 @@ package body Adi.Widget.Html_View.Layout_Table is
       end if;
       for Side in Caption_Side_Value loop
          for K in 1 .. Natural (T.Captions.Length) loop
-            if Element_Style (C, T.Captions (K), Style).Caption_Side = Side then
+            if Side_Of (C, T, K, Style) = Side then
                Start_Caption_Box (C, T, K, Style, Y, W);
                Lay_Out_Item
                  (C, Parent, T.Src, Style, Link, T.Box, T.Margin, W, Normal_Sizing,

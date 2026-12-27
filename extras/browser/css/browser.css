@@ -153,7 +153,11 @@
     background-color: rgba(31, 38, 51, 0.45);
 }
 
+/* One line, cut short: an address is one long word, and must not widen
+ * the window. */
 .status {
+    min-width: 0;
+    overflow: hidden;
     padding: 4px 10px;
     gap: 6px;
     background-color: #eceef3;
@@ -161,6 +165,7 @@
 }
 
 .status::label {
+    white-space: nowrap;
     font-size: 12px;
     color: #4a5263;
 }

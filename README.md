@@ -212,27 +212,16 @@ Direct3D, Vulkan, or plain CPU pixels — in
 
 ![adi_browser](extras/browser/screenshot.png)
 
-A small web browser: the HTML view over [AHT](https://github.com/ovenpasta/aht), with an address bar, back, forward, and reload that turns into stop while a page loads, and a status line. It opens http and https pages with their stylesheets and PNG, JPEG, GIF and SVG images, fetched off the main thread.
-
-It runs no scripts and sends no cookies. Only http and https are fetched or followed; certificates are always verified (see below); redirects stop at five and never leave https for http; a secure page loads nothing over http; a public page reaches nothing on the local network, by name or by the address a name leads to; a page, its sheets and its images are each capped in size and number, and its images in decoded pixels; images are decoded only when their type and their first bytes agree. Linux and macOS, as AHT is.
+A small web browser for reading: the HTML view over [AHT](https://github.com/ovenpasta/aht), with an address bar that also searches, back, forward, reload and a status line. It opens http and https pages with their stylesheets and PNG, JPEG, GIF and SVG images. JavaScript is not currently supported.
 
 ```bash
 cd extras/browser
 ./gen.sh
 alr build
 ./bin/adi_browser https://example.com/
-./bin/browser_tests
 ```
 
-Certificates are verified against one source of trust anchors, chosen at start and named on the start page's status line and in the log:
-
-1. `tls.ca_path` in the settings file (`Adi.Settings`, Org `Adi`, App `Browser`; [`docs/settings.md`](docs/settings.md)), when not empty: the absolute path of a PEM file, or of a directory of certificates (with OpenSSL, `c_rehash` names). Nothing else is trusted; if it does not exist, no secure page opens.
-2. Else the system store, read once through AHT's `Root_Store`: `SSL_CERT_FILE` and `SSL_CERT_DIR` when either is set, else the platform's bundle or directory.
-3. Else, when the platform's store yields no certificate or was cut short at one of AHT's limits, the Mozilla roots built into the browser: curl's extract, [`vendor/mozilla-ca/`](vendor/mozilla-ca/VENDORED_SOURCES.md), refreshed with `tools/refresh_ca_bundle.sh`.
-
-Where what was asked for cannot be had, nothing is trusted and no secure page opens, rather than trusting more: a settings file that does not read as a JSON object, a `tls.ca_path` that is not a string or not absolute, or `SSL_CERT_FILE`/`SSL_CERT_DIR` set but yielding no certificate (or cut short). The browser never rewrites an existing settings file.
-
-The settings file also holds `search.engine`, the address-bar search URL with `%s` where the query goes.
+How to use it, its settings, certificates and rules for pages: [`extras/browser/README.md`](extras/browser/README.md).
 
 ---
 

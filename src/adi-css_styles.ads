@@ -1933,7 +1933,6 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       --  Here, and Stroke_Linejoin below, in what would be alignment
       --  padding before the next field.
       Border_Collapse  : Opt_Border_Collapse.Optional := Opt_Border_Collapse.Unset;
-      Caption_Side     : Opt_Caption_Side.Optional := Opt_Caption_Side.Unset;
       List_Style_Type  : Opt_List_Style_Type.Optional := Opt_List_Style_Type.Unset;
       List_Style_Image : Opt_List_Style_Image.Optional := Opt_List_Style_Image.Unset;
       List_Style_Position : Opt_List_Style_Position.Optional := Opt_List_Style_Position.Unset;
@@ -1978,10 +1977,11 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Justify_Content  : Opt_Justify.Optional      := Opt_Justify.Unset;
       Align_Items      : Opt_Align_Items.Optional  := Opt_Align_Items.Unset;
       Align_Content    : Opt_Align_Content.Optional := Opt_Align_Content.Unset;
-      --  The next two, and Justify_Self below, sit in what would be
+      --  The next three, and Justify_Self below, sit in what would be
       --  alignment padding.
       Justify_Items    : Opt_Justify_Items.Optional := Opt_Justify_Items.Unset;
       Grid_Auto_Flow   : Opt_Grid_Flow.Optional    := Opt_Grid_Flow.Unset;
+      Caption_Side     : Opt_Caption_Side.Optional := Opt_Caption_Side.Unset;
       Gap              : Opt_Gap.Optional          := Opt_Gap.Unset;
       Grid_Columns     : Opt_Grid_Cols.Optional    := Opt_Grid_Cols.Unset;
       Grid_Rows        : Opt_Grid_Rows.Optional    := Opt_Grid_Rows.Unset;
@@ -2712,6 +2712,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Text_Align       : Text_Align_Value := Default_Text_Align;
       Vertical_Align   : Vertical_Align_Value := Default_Vertical_Align;
       Text_Decoration  : Text_Decoration_Value := Default_Text_Decoration;
+      --  Here, in what would be alignment padding before List_Style_Image.
+      Caption_Side     : Caption_Side_Value := Default_Caption_Side;
       List_Style_Type  : List_Style_Type_Value := Default_List_Style_Type;
       List_Style_Image : List_Style_Image_Value := No_List_Image;
       List_Style_Position : List_Style_Position_Value := Default_List_Style_Position;
@@ -2799,7 +2801,6 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Stroke_Linecap    : Stroke_Linecap_Value := Default_Stroke_Linecap;
       Stroke_Linejoin   : Stroke_Linejoin_Value := Default_Stroke_Linejoin;
       Border_Collapse   : Border_Collapse_Value := Default_Border_Collapse;
-      Caption_Side      : Caption_Side_Value := Default_Caption_Side;
       Stroke_Dasharray  : Dash_Array_Id := Default_Stroke_Dasharray;
       Stroke_Dashoffset : Length_Value := Default_Stroke_Dashoffset;
       Stroke_Miterlimit : Miter_Limit_Value := Default_Stroke_Miterlimit;

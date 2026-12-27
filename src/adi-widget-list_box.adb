@@ -191,6 +191,48 @@ package body Adi.Widget.List_Box is
       end if;
    end Select_Range;
 
+   --  Whether W is not Focusable, as a dropdown's or a menu's list: it
+   --  has the keys as the uppermost overlay, or the window's root.
+   function Is_Popup (W : List_Box_Widget) return Boolean is
+     (not Has_Flag (W, Focusable));
+
+   --  The row a popup highlights, 0 for none: the selected one; where
+   --  none can be, the hovered one, which keys and pointer both move;
+   --  where several can be, the current one.
+   function Highlighted_Row (W : List_Box_Widget) return Natural is
+   begin
+      if W.Mode in Multi_Selection | Range_Selection then
+         return W.Current_Row;
+      end if;
+      for I in 1 .. Natural (W.Rows.Length) loop
+         if Row_Participates (W, I)
+           and then (if W.Mode = No_Selection
+                     then Has_State (Row_At (W, I).all, State_Hovered)
+                     else W.Selected.Element (I))
+         then
+            return I;
+         end if;
+      end loop;
+      return 0;
+   end Highlighted_Row;
+
+   --  Whether the keys stop at row Index. A popup's disabled rows are
+   --  passed over.
+   function Takes_Keys (W : List_Box_Widget; Index : Positive) return Boolean is
+     (Row_Participates (W, Index)
+      and then not (Is_Popup (W) and then Is_Disabled (Row_At (W, Index).all)));
+
+   procedure Fire_Item_Clicked
+     (W : in out List_Box_Widget; Index : Positive; Clicks : Natural)
+   is
+      H : constant Widget_Handle := Get_Handle (W);
+      procedure Call (CB : Item_Clicked_Callback) is
+      begin CB (H, Index, Clicks); end Call;
+      procedure Emit is new Item_Clicked_Signals.For_Each (Call);
+   begin
+      Emit (W.Item_Clicked);
+   end Fire_Item_Clicked;
+
    procedure Move_Current
      (W            : in out List_Box_Widget;
       Step         : Integer;
@@ -198,7 +240,8 @@ package body Adi.Widget.List_Box is
       Ctrl_Move    : Boolean)
    is
       Count : constant Natural := Natural (W.Rows.Length);
-      Old_Current : Natural := W.Current_Row;
+      Old_Current : Natural :=
+        (if Is_Popup (W) then Highlighted_Row (W) else W.Current_Row);
       Direction : constant Integer := (if Step < 0 then -1 else 1);
       Remaining : Natural := abs Step;
       Probe     : Integer;
@@ -209,21 +252,23 @@ package body Adi.Widget.List_Box is
          return;
       end if;
 
+      --  With no row highlighted, a popup is entered from its end.
       if Old_Current = 0 then
-         Old_Current := 1;
+         Old_Current :=
+           (if not Is_Popup (W) then 1 elsif Step < 0 then Count + 1 else 0);
       end if;
 
       --  Walk index by index, counting down one step per participating row
       --  met, and settle on the last one reached.
       Probe := Integer (Old_Current);
-      if Row_Participates (W, Old_Current) then
+      if Old_Current > 0 and then Row_Participates (W, Old_Current) then
          Landed := Old_Current;
       end if;
 
       while Remaining > 0 loop
          Probe := Probe + Direction;
          exit when Probe < 1 or else Probe > Count;
-         if Row_Participates (W, Positive (Probe)) then
+         if Takes_Keys (W, Positive (Probe)) then
             Landed := Probe;
             Remaining := Remaining - 1;
          end if;
@@ -237,7 +282,7 @@ package body Adi.Widget.List_Box is
          loop
             Probe := Probe - Direction;
             exit when Probe < 1 or else Probe > Count;
-            if Row_Participates (W, Positive (Probe)) then
+            if Takes_Keys (W, Positive (Probe)) then
                Landed := Probe;
                exit;
             end if;
@@ -252,6 +297,9 @@ package body Adi.Widget.List_Box is
       W.Current_Row := Natural (New_Row);
 
       if W.Mode = No_Selection then
+         if Is_Popup (W) and then Hover_In_Window /= null then
+            Hover_In_Window (W.Rows.Element (New_Row));
+         end if;
          Ensure_Row_Visible (W, New_Row);
          Mark_Dirty (W);
          return;
@@ -393,7 +441,6 @@ package body Adi.Widget.List_Box is
       Set_Scroll_Offset_Y (W, 0.0);
       W.Current_Row := 0;
       W.Anchor_Row := 0;
-      W.Hovered_Row := 0;
       Mark_Dirty (W);
       Fire_Selection_Changed (W);
    end Clear_Rows;
@@ -841,14 +888,7 @@ package body Adi.Widget.List_Box is
 
       Ensure_Row_Visible (W, Positive (Index));
 
-      declare
-         Idx : constant Positive := Positive (Index);
-         procedure Call_Click (CB : Item_Clicked_Callback) is
-         begin CB (H, Idx, Clicks); end Call_Click;
-         procedure Emit_Click is new Item_Clicked_Signals.For_Each (Call_Click);
-      begin
-         Emit_Click (W.Item_Clicked);
-      end;
+      Fire_Item_Clicked (W, Positive (Index), Clicks);
       if Clicks >= 2 then
          declare
             Idx : constant Positive := Positive (Index);
@@ -875,26 +915,8 @@ package body Adi.Widget.List_Box is
      (W    : in out List_Box_Widget;
       X, Y : Pixel_Type)
    is
-      Hit : constant Natural := Row_Index_At (W, X, Y);
    begin
       Handle_Scroll_Mouse_Move (W, X, Y);
-
-      if Hit /= W.Hovered_Row then
-         declare
-            Old_Row : constant Row_Widget_Access :=
-              (if W.Hovered_Row = 0 then null else Row_At (W, W.Hovered_Row));
-            New_Row : constant Row_Widget_Access :=
-              (if Hit = 0 then null else Row_At (W, Hit));
-         begin
-            if Old_Row /= null then
-               Set_State (Old_Row.all, State_Hovered, False);
-            end if;
-            if New_Row /= null then
-               Set_State (New_Row.all, State_Hovered, True);
-            end if;
-         end;
-         W.Hovered_Row := Hit;
-      end if;
    end On_Mouse_Move;
 
    overriding procedure On_Mouse_Up
@@ -921,7 +943,6 @@ package body Adi.Widget.List_Box is
       Key_Mod  : SDL_Keymod;
       Repeat   : Boolean)
    is
-      pragma Unreferenced (Repeat);
       Shift : constant Boolean := Is_Mod_Active (Key_Mod, SDL_KMOD_SHIFT);
       Ctrl  : constant Boolean := Is_Mod_Active (Key_Mod, SDL_KMOD_CTRL);
       Count : constant Natural := Natural (W.Rows.Length);
@@ -960,6 +981,17 @@ package body Adi.Widget.List_Box is
             Move_Current (W, -Integer (Count), Shift, Ctrl);
          when SDL_SCANCODE_END =>
             Move_Current (W, Integer (Count), Shift, Ctrl);
+         when SDL_SCANCODE_RETURN | SDL_SCANCODE_KP_ENTER =>
+            --  In a popup, a click on the highlighted row
+            if Is_Popup (W) and then not Repeat then
+               declare
+                  Row : constant Natural := Highlighted_Row (W);
+               begin
+                  if Row > 0 then
+                     Fire_Item_Clicked (W, Row, Clicks => 1);
+                  end if;
+               end;
+            end if;
          when others =>
             null;
       end case;

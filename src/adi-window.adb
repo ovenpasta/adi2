@@ -2677,6 +2677,31 @@ package body Adi.Window is
       end if;
    end Set_Hover_For_Part;
 
+   function Part_Under_Pointer (W : Window; H : Widget_Handle) return Part_Kind
+   is (if Is_Valid (H)
+       then Get_Part_At (H, Mapped_X (H, W.Mouse_X, W.Mouse_Y),
+                         Mapped_Y (H, W.Mouse_X, W.Mouse_Y))
+       else Main_Part);
+
+   procedure Move_Hover
+     (W : in out Window; To : Widget_Handle; Part : Part_Kind) is
+   begin
+      Update_Hover_Ancestors (W.Hovered_Widget, To);
+      Clear_Hover_For_Part (W.Hovered_Widget, W.Hovered_Part);
+      Set_Hover_For_Part (To, Part);
+      W.Hovered_Widget := To;
+      W.Hovered_Part := Part;
+   end Move_Hover;
+
+   --  Installed as Adi.Widget's Hover_In_Window.
+   procedure Hover_In_Host (H : Widget_Handle) is
+      Host : constant Window_Access := Live (Find_Host_Window (H));
+   begin
+      if Host /= null then
+         Move_Hover (Host.all, H, Main_Part);
+      end if;
+   end Hover_In_Host;
+
    --  Hover is withdrawn from the subtree rooted at Root.  The pointer
    --  has not moved, so the first ancestor outside that subtree is still
    --  under it: it keeps its hover and takes over as the hovered widget.
@@ -2688,19 +2713,7 @@ package body Adi.Window is
    is
       Anchor : constant Widget_Handle := Get_Parent_Handle (Root);
    begin
-      Update_Hover_Ancestors (W.Hovered_Widget, Anchor);
-      Clear_Hover_For_Part (W.Hovered_Widget, W.Hovered_Part);
-
-      W.Hovered_Widget := Anchor;
-      if Is_Valid (Anchor) then
-         W.Hovered_Part :=
-           Get_Part_At (Anchor,
-                        Mapped_X (Anchor, W.Mouse_X, W.Mouse_Y),
-                        Mapped_Y (Anchor, W.Mouse_X, W.Mouse_Y));
-         Set_Hover_For_Part (Anchor, W.Hovered_Part);
-      else
-         W.Hovered_Part := Main_Part;
-      end if;
+      Move_Hover (W, Anchor, Part_Under_Pointer (W, Anchor));
    end Release_Hover_In_Subtree;
 
    --  Pressed state, unlike hover, is only ever held by the pressed
@@ -2847,34 +2860,10 @@ procedure On_Mouse_Move (W : in out Window; X, Y : Pixel_Type) is
       if not Is_Valid (New_Hovered) then
          New_Hovered := Find_Widget_At (W, X, Y);
       end if;
+      New_Part := Part_Under_Pointer (W, New_Hovered);
 
-      if New_Hovered /= W.Hovered_Widget then
-         Update_Hover_Ancestors (W.Hovered_Widget, New_Hovered);
-
-         if Is_Valid (W.Hovered_Widget) then
-            Clear_Hover_For_Part (W.Hovered_Widget, W.Hovered_Part);
-         end if;
-
-         if Is_Valid (New_Hovered) then
-            New_Part := Get_Part_At (New_Hovered,
-                                     Mapped_X (New_Hovered, X, Y),
-                                     Mapped_Y (New_Hovered, X, Y));
-            Set_Hover_For_Part (New_Hovered, New_Part);
-            W.Hovered_Part := New_Part;
-         else
-            W.Hovered_Part := Main_Part;
-         end if;
-
-         W.Hovered_Widget := New_Hovered;
-      elsif Is_Valid (W.Hovered_Widget) then
-         New_Part := Get_Part_At (W.Hovered_Widget,
-                                  Mapped_X (W.Hovered_Widget, X, Y),
-                                  Mapped_Y (W.Hovered_Widget, X, Y));
-         if New_Part /= W.Hovered_Part then
-            Clear_Hover_For_Part (W.Hovered_Widget, W.Hovered_Part);
-            Set_Hover_For_Part (W.Hovered_Widget, New_Part);
-            W.Hovered_Part := New_Part;
-         end if;
+      if New_Hovered /= W.Hovered_Widget or else New_Part /= W.Hovered_Part then
+         Move_Hover (W, New_Hovered, New_Part);
       end if;
 
       if W.Mouse_Down and then Is_Valid (W.Pressed_Widget)
@@ -3865,6 +3854,12 @@ procedure On_Mouse_Move (W : in out Window; X, Y : Pixel_Type) is
       Handled    : Boolean := False;
       Taken      : Boolean := False;
    begin
+      --  Before the hook, which may take the press or close the overlay
+      if not Repeat then
+         W.Key_Press_Overlay :=
+           (if Key_Root = W.Root then Null_Handle else Key_Root);
+      end if;
+
       declare
          SC : constant Adi.SDL.Events.SDL_Scancode := Scancode;
          KC : constant Adi.SDL.Events.SDL_Keycode  := Keycode;
@@ -3882,6 +3877,15 @@ procedure On_Mouse_Move (W : in out Window; X, Y : Pixel_Type) is
       --  app shortcuts (Esc, Space-to-advance, F-keys) win over whatever
       --  widget happens to have focus.
       if Handled then
+         return;
+      end if;
+
+      --  A key held on after closing the overlay it was pressed in does
+      --  nothing to what is behind.
+      if Repeat and then W.Key_Press_Overlay /= Null_Handle
+        and then (Overlay_Index (W, W.Key_Press_Overlay) = 0
+                  or else not Widget_Participates (W.Key_Press_Overlay))
+      then
          return;
       end if;
 
@@ -5018,6 +5022,7 @@ begin
    Adi.Widget.Window_Bridge.Install_Destroy_Notice
      (On_Widget_Destroy'Access);
    Adi.Widget.Window_Bridge.Install_Busy_Query (Host_Is_Busy'Access);
+   Adi.Widget.Window_Bridge.Install_Hover_Mover (Hover_In_Host'Access);
 
 
 

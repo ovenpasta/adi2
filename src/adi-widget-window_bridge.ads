@@ -42,6 +42,11 @@ package Adi.Widget.Window_Bridge is
    function Is_Destroying (H : Widget_Handle) return Boolean;
    procedure Install_Busy_Query (Query : not null Busy_Query);
 
+   --  How a list opened as a popup shows the row the keys reached: the
+   --  hover of the window holding H moves to it.
+   type Hover_Mover is access procedure (H : Widget_Handle);
+   procedure Install_Hover_Mover (Move : not null Hover_Mover);
+
    --  Whether H is a window's root or one of its overlays, as the window
    --  marks it when it takes or drops one: then Add_Child of it raises
    --  Program_Error, and making it another root or overlay too.

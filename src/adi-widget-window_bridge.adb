@@ -31,6 +31,11 @@ package body Adi.Widget.Window_Bridge is
       Adi.Widget.Window_Busy := Adi.Widget.Busy_Query_Func (Query);
    end Install_Busy_Query;
 
+   procedure Install_Hover_Mover (Move : not null Hover_Mover) is
+   begin
+      Adi.Widget.Hover_In_Window := Adi.Widget.Hover_Proc (Move);
+   end Install_Hover_Mover;
+
    function Is_Window_Top (H : Widget_Handle) return Boolean is
       Obj : constant Widget_Access := Widget_Stores.Get (H.Id);
    begin

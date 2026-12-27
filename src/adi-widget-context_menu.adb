@@ -433,7 +433,8 @@ package body Adi.Widget.Context_Menu is
       Register_Widget (Popup);
       PH := Popup_Lists.Try_As_List_Box (Get_Handle (Popup.all));
       Result.Popup := PH;
-      Popup_Lists.Set_Selection_Mode (PH, Popup_Lists.Single_Selection);
+      --  The hovered entry is the highlighted one, by pointer or keys.
+      Popup_Lists.Set_Selection_Mode (PH, Popup_Lists.No_Selection);
       Set_Flag (+PH, Focusable, False);
       Popup_Lists.Connect_Item_Clicked (PH, On_Popup_Item_Clicked'Access);
 

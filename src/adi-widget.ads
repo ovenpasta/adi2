@@ -1360,6 +1360,11 @@ private
    type Busy_Query_Func is access function (H : Widget_Handle) return Boolean;
    Window_Busy : Busy_Query_Func := null;
 
+   --  Moves a window's hover to a widget, as if the pointer were there,
+   --  until the pointer next moves. Installed through Window_Bridge.
+   type Hover_Proc is access procedure (H : Widget_Handle);
+   Hover_In_Window : Hover_Proc := null;
+
    type Widget_Ref (Ptr : access Widget'Class) is
      limited new Ada.Finalization.Limited_Controlled with record
        Id : Widget_Stores.Object_Id := Widget_Stores.Null_Id;

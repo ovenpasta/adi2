@@ -734,6 +734,8 @@ private
         --  Where the last press landed: the keys scroll from there
         --  while nothing has focus.
         Key_Scroll_Anchor : Widget_Handle := Null_Handle;
+        --  The overlay the last key was pressed in, null for the root.
+        Key_Press_Overlay : Widget_Handle := Null_Handle;
         Overlays       : Overlay_Vectors.Vector;
         --  Layout and render walks of the window's trees under way: its
         --  overlays may not change (Adi.Widget.Tree_Busy).

@@ -16,6 +16,7 @@ with Adi.Widget.Combo_Box;
 with Adi.Widget.Context_Menu;
 with Adi.Widget.Dialog;
 with Adi.Widget.Html_View;
+with Adi.Widget.Text_Editor;
 with Adi.Widget_Styles;        use Adi.Widget_Styles;
 with Adi.Window;               use Adi.Window;
 with Test_Support;             use Test_Support;
@@ -467,8 +468,188 @@ procedure Overlay_Reopen_Test is
       Key (SDL_SCANCODE_ESCAPE);
       Key (SDL_SCANCODE_RETURN);
       Assert (Highlighted = 0, "nor does the next opening keep a row Escape left");
+      Key (SDL_SCANCODE_DOWN);
+      Assert (Highlighted = 1, "and Down starts at the first row");
       CB.Close_Dropdown (Combo);
    end Test_Dropdown_Keys;
+
+   --  The keys in an open menu, over a focused editor.
+   procedure Test_Menu_Keys is
+      package CM renames Adi.Widget.Context_Menu;
+      package TE renames Adi.Widget.Text_Editor;
+      use Adi.SDL.Events;
+      Menu   : CM.Menu_Handle := CM.Create_Handle;
+      Editor : constant Widget_Handle := TE."+" (TE.Create_Handle ("text"));
+      Chosen : Natural := 0;
+      Times  : Natural := 0;
+
+      procedure Key (Scancode : SDL_Scancode; Repeat : Boolean := False) is
+      begin
+         On_Key_Down (Win, Scancode, 0, 0, Repeat);
+         Render (Win);
+      end Key;
+
+      procedure Show is
+      begin
+         CM.Show_At (Menu, 20.0, 20.0);
+         Render (Win);
+      end Show;
+
+      procedure On_Choice (Self : CM.Menu_Handle; Index : Positive; Text : String) is
+         pragma Unreferenced (Self, Text);
+      begin
+         Chosen := Index;
+         Times := Times + 1;
+      end On_Choice;
+
+      function Entry_At (Index : Positive) return Widget_Handle is
+        (Get_Child_Handle (Get_Overlay_Handle (Win, Overlay_Count (Win)), Index));
+
+      --  Exactly the entry Index is hovered, or none for 0
+      procedure Check (Index : Natural; Message : String) is
+      begin
+         Assert ((for all I in 1 .. 5 =>
+                    Has_State (Entry_At (I), State_Hovered) = (I = Index)),
+                 Message & " (expected" & Index'Image & ", hovered"
+                 & [for I in 1 .. 5 =>
+                      (if Has_State (Entry_At (I), State_Hovered)
+                       then Character'Val (48 + I) else '-')] & ")");
+      end Check;
+
+      procedure Point_At (Index : Positive; Offset : Pixel_Type := 0.0) is
+         G : constant Rectangle := Geometry_In_Window (Entry_At (Index));
+      begin
+         On_Mouse_Move (Win, G.X + 5.0 + Offset, G.Y + G.Height / 2.0);
+      end Point_At;
+   begin
+      Section ("keys in an open menu");
+      CM.Attach_Window (Menu, Win);
+      for I in 1 .. 5 loop
+         CM.Add_Item (Menu, "Entry" & I'Image);
+         CM.Set_Item_Disabled (Menu, I, I mod 2 = 1);
+      end loop;
+      CM.Connect_Item_Selected (Menu, On_Choice'Unrestricted_Access);
+      Add_Child (+Root, Editor);
+      Render (Win);
+      Set_Focus (Win, Editor);
+
+      Show;
+      Check (0, "it opens with none highlighted");
+      Key (SDL_SCANCODE_RETURN);
+      Assert (CM.Is_Shown (Menu) and then Times = 0, "and Return chooses none");
+      Key (SDL_SCANCODE_DOWN);
+      Check (2, "Down goes to the first enabled entry");
+      Key (SDL_SCANCODE_DOWN);
+      Check (4, "and past a disabled one");
+      Key (SDL_SCANCODE_DOWN);
+      Check (4, "and stays at the last");
+      Key (SDL_SCANCODE_UP);
+      Check (2, "Up comes back");
+      Key (SDL_SCANCODE_END);
+      Check (4, "End");
+      Key (SDL_SCANCODE_HOME);
+      Check (2, "Home");
+
+      Point_At (4);
+      Check (4, "the pointer takes the highlight");
+      Key (SDL_SCANCODE_UP);
+      Check (2, "the keys go on from there");
+      Point_At (4, Offset => 1.0);
+      Check (4, "and the pointer takes it back within the same entry");
+      Point_At (3);
+      Key (SDL_SCANCODE_RETURN);
+      Assert (CM.Is_Shown (Menu) and then Times = 0,
+              "Return on a disabled entry chooses none, as a click");
+      Key (SDL_SCANCODE_DOWN);
+      Check (4, "Down goes on from it");
+      Point_At (5);
+      Key (SDL_SCANCODE_DOWN);
+      Check (5, "from a disabled last entry Down goes nowhere");
+      Point_At (1);
+      Key (SDL_SCANCODE_UP);
+      Check (1, "nor Up from a disabled first one");
+      Point_At (3);
+      declare
+         G : constant Rectangle := Geometry_In_Window (Entry_At (3));
+      begin
+         On_Mouse_Down (Win, G.X + 5.0, G.Y + G.Height / 2.0, Left_Button);
+      end;
+      Point_At (4, Offset => 280.0);
+      Check (0, "beside the menu none is highlighted, the button held");
+      Point_At (2);
+      On_Mouse_Up (Win, 310.0, 230.0, Left_Button);
+
+      Key (SDL_SCANCODE_RETURN);
+      Assert (Chosen = 2 and then Times = 1 and then not CM.Is_Shown (Menu)
+              and then Get_Focus_Handle (Win) = Editor,
+              "Return chooses the entry, closes, and leaves the focus");
+      Key (SDL_SCANCODE_RETURN, Repeat => True);
+      Assert (Times = 1 and then TE.Get_Text (TE.Try_As_Text_Editor (Editor)) = "text",
+              "held, it does nothing more, nor to the editor behind");
+
+      Show;
+      Check (0, "opened again, none is highlighted");
+      Key (SDL_SCANCODE_UP);
+      Check (4, "Up starts at the last entry");
+      Key (SDL_SCANCODE_KP_ENTER);
+      Assert (Chosen = 4 and then Times = 2, "keypad Enter chooses too");
+      CM.Destroy (Menu);
+   end Test_Menu_Keys;
+
+   --  Backspace held while its window changes under it.
+   procedure Test_Held_Key is
+      package TE renames Adi.Widget.Text_Editor;
+      First   : constant TE.Text_Editor_Handle := TE.Create_Handle ("first");
+      Second  : constant TE.Text_Editor_Handle := TE.Create_Handle ("second");
+      Overlay : constant Widget_Handle := +Adi.Widget.Box.Create_Handle;
+      W2      : Window_Handle := Create_Window_Handle ("Held", (320.0, 240.0));
+
+      procedure Backspace (Repeat : Boolean) is
+      begin
+         On_Key_Down (W2, Adi.SDL.Events.SDL_SCANCODE_BACKSPACE, 0, 0, Repeat);
+      end Backspace;
+
+      procedure Close_Overlay
+        (Scancode : Adi.SDL.Events.SDL_Scancode;
+         Keycode  : Adi.SDL.Events.SDL_Keycode;
+         Key_Mod  : Adi.SDL.Events.SDL_Keymod;
+         Repeat   : Boolean;
+         Handled  : in out Boolean)
+      is
+         pragma Unreferenced (Scancode, Keycode, Key_Mod);
+      begin
+         if not Repeat and then Overlay_Count (W2) > 0 then
+            Remove_Overlay (W2, Overlay);
+            Handled := True;
+         end if;
+      end Close_Overlay;
+
+      Hook : Key_Down_Signals.Connection_Id;
+   begin
+      Section ("a key held on");
+      Set_Root (W2, TE."+" (First));
+      Set_Focus (W2, TE."+" (First));
+      Backspace (Repeat => False);
+      Set_Root (W2, TE."+" (Second));
+      Set_Focus (W2, TE."+" (Second));
+      Backspace (Repeat => True);
+      Assert (TE.Get_Text (Second) = "secon", "goes on in a new root");
+
+      Add_Overlay (W2, Overlay);
+      Hook := Connect_Key_Down (W2, Close_Overlay'Unrestricted_Access);
+      Backspace (Repeat => False);
+      Backspace (Repeat => True);
+      Assert (Overlay_Count (W2) = 0 and then TE.Get_Text (Second) = "secon",
+              "stops with an overlay the application's hook closed");
+      Disconnect_Key_Down (W2, Hook);
+
+      Add_Overlay (W2, Overlay);
+      Backspace (Repeat => False);
+      Set_Visible (Overlay, False);
+      Backspace (Repeat => True);
+      Assert (TE.Get_Text (Second) = "secon", "and with one hidden");
+      Destroy (W2);
+   end Test_Held_Key;
 
 begin
    Start_Suite ("Overlay Reopen Test");
@@ -493,6 +674,8 @@ begin
    Test_Escape_Closes_Menu;
    Test_Dismissal;
    Test_Dropdown_Keys;
+   Test_Menu_Keys;
+   Test_Held_Key;
 
    Destroy (Win);
    Finish;

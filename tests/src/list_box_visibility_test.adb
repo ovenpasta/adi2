@@ -435,6 +435,25 @@ procedure List_Box_Visibility_Test is
               & Get_Current_Row (H)'Image & ")");
    end Test_Keyboard_Steps_Over_Hidden;
 
+   procedure Test_Range_Without_Focus is
+      H : constant List_Box_Handle := New_List (6);
+   begin
+      Section ("Shift and arrows in a list that takes no focus");
+
+      Set_Geometry (+H, (0.0, 0.0, 100.0, 300.0));
+      Set_Flag (+H, Focusable, False);
+      Set_Selection_Mode (H, Multi_Selection);
+      Layout_Tree (+H);
+
+      On_Key_Down (+H, SDL_SCANCODE_HOME, No_Mods, False);
+      for I in 1 .. 3 loop
+         On_Key_Down (+H, SDL_SCANCODE_DOWN, SDL_KMOD_SHIFT, False);
+      end loop;
+      Assert (Get_Current_Row (H) = 4 and then Get_Selected_Count (H) = 4,
+              "each step selects a row more (got"
+              & Get_Selected_Count (H)'Image & ")");
+   end Test_Range_Without_Focus;
+
    procedure Test_Keyboard_Steps_Over_Run is
       H : constant List_Box_Handle := New_List (7);
    begin
@@ -716,6 +735,7 @@ begin
    Test_Ensure_Visible_Height_Cursor;
    Test_Keyboard_Steps_Over_Hidden;
    Test_Keyboard_Steps_Over_Run;
+   Test_Range_Without_Focus;
    Test_Home_And_End;
    Test_Cursor_On_Hidden_Row;
    Test_Selection_Survives_Hiding;

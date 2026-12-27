@@ -34,8 +34,7 @@ package body Adi.Widget.Combo_Box is
    --  and not to the combo box, which keeps the focus.
    type Dropdown_List is new Popup_Lists.List_Box_Widget with null record;
 
-   --  Escape closes it, the value as it was. Return and keypad Enter do
-   --  what a click on the highlighted row does.
+   --  Escape closes it, the value as it was.
    overriding procedure On_Key_Down
      (W        : in out Dropdown_List;
       Scancode : SDL_Scancode;
@@ -304,21 +303,13 @@ package body Adi.Widget.Combo_Box is
       Repeat   : Boolean)
    is
       Owner : constant Combo_Box_Widget_Access := Owner_Of (Get_Handle (W));
-      Row   : constant Natural := Get_Current_Row (W);
    begin
-      case Scancode is
-         when SDL_SCANCODE_ESCAPE =>
-            if not Repeat and then Owner /= null then
-               Close_Dropdown (Owner.all);
-            end if;
-         when SDL_SCANCODE_RETURN | SDL_SCANCODE_KP_ENTER =>
-            if not Repeat and then Row > 0 and then Is_Row_Selected (W, Row) then
-               On_Popup_Item_Clicked (Get_Handle (W), Row, Clicks => 1);
-            end if;
-         when others =>
-            Popup_Lists.On_Key_Down
-              (Popup_Lists.List_Box_Widget (W), Scancode, Key_Mod, Repeat);
-      end case;
+      if Scancode = SDL_SCANCODE_ESCAPE and then not Repeat and then Owner /= null then
+         Close_Dropdown (Owner.all);
+      else
+         Popup_Lists.On_Key_Down
+           (Popup_Lists.List_Box_Widget (W), Scancode, Key_Mod, Repeat);
+      end if;
    end On_Key_Down;
 
    ---------------

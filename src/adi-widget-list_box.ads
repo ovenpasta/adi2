@@ -188,7 +188,6 @@ private
       Columns        : Natural := 0;
       Current_Row    : Natural := 0;
       Anchor_Row     : Natural := 0;
-      Hovered_Row    : Natural := 0;
       Mode           : Selection_Mode := Single_Selection;
       Item_Clicked       : Item_Clicked_Signals.Signal;
       Item_Activated     : Item_Activated_Signals.Signal;

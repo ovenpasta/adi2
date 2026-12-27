@@ -141,8 +141,10 @@ procedure Html_View_Failure_Test is
    procedure Test_Stack_Overflow is
       Overflowed : Natural := 0;
    begin
-      Section ("a document past the stack");
       for K in 1 .. 12 loop
+         --  Named first: an overflow a platform cannot unwind ends the
+         --  program there.
+         Section ("a document past a stack of" & Natural'Image (K * 48) & " KiB");
          declare
             V       : constant HV.Html_View_Handle := New_View;
             Stack   : constant Natural := K * 48 * 1024;

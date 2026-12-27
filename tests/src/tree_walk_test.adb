@@ -431,6 +431,8 @@ procedure Tree_Walk_Test is
               "a child destroying the container measuring it: refused, the"
               & " tree kept");
 
+      --  Changed, so that it is measured again rather than remembered.
+      Mark_Dirty (+K);
       Target := +K;
       Refused := False;
       M := Get_Min_Size (B);

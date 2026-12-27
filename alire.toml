@@ -5,12 +5,14 @@ version = "0.9.0"
 authors = ["Aldo Nicolas Bruno"]
 maintainers = ["Aldo Nicolas Bruno <ovenpasta@pizzahack.eu>"]
 maintainers-logins = ["ovenpasta"]
-#  Adi2's own code is Apache-2.0. The rest are vendored sources that are
+#  Adi2's own code is Apache-2.0. The rest are ported and vendored sources
 #  compiled into libAdi.a, so a binary linking Adi2 carries them too:
-#  MPL-2.0 is vendor/rlottie/src/vector/vinterpolator.cpp, FTL the two
-#  FreeType copies, BSD-3-Clause varenaalloc and msinttypes, MIT the bulk
-#  of plutosvg, plutovg, rlottie, pixman and rapidjson. See REUSE.toml for
-#  the per-file inventory and README.md for the obligations that follow.
+#  MPL-2.0 is vendor/rlottie/src/vector/vinterpolator.cpp, FTL rlottie's
+#  FreeType copy and what src/vg ports of FreeType, BSD-3-Clause
+#  varenaalloc and msinttypes, MIT the bulk of rlottie, pixman and
+#  rapidjson and what src/vg and src/svg port of plutovg and plutosvg. See
+#  REUSE.toml and the file headers for the inventory and README.md for the
+#  obligations that follow.
 licenses = "Apache-2.0 AND MIT AND FTL AND MPL-2.0 AND BSD-3-Clause"
 website = "https://github.com/ovenpasta/adi2"
 tags = ["gui", "sdl", "widgets", "css", "ui", "graphics"]

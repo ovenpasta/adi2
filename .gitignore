@@ -27,8 +27,6 @@
 /deps/
 
 # Vendored library build artifacts
-/vendor/plutosvg/obj/
-/vendor/plutosvg/lib/
 /vendor/rlottie/obj/
 /vendor/rlottie/lib/
 

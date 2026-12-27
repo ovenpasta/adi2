@@ -117,34 +117,6 @@ precedence = "override"
 SPDX-FileCopyrightText = "2026 Aldo Nicolas Bruno"
 SPDX-License-Identifier = "Apache-2.0"
 
-#  ---- vendor/plutosvg ----
-
-[[annotations]]
-path = "vendor/plutosvg/**"
-precedence = "aggregate"
-SPDX-FileCopyrightText = "2020-2026 Samuel Ugochukwu <sammycageagle@gmail.com>"
-SPDX-License-Identifier = "MIT"
-
-[[annotations]]
-path = "vendor/plutosvg/plutovg/**"
-precedence = "aggregate"
-SPDX-FileCopyrightText = "2020-2025 Samuel Ugochukwu <sammycageagle@gmail.com>"
-SPDX-License-Identifier = "MIT"
-
-#  FreeType-derived rasteriser, stroker and fixed-point maths. plutovg
-#  vendors its own FTL.TXT beside them.
-[[annotations]]
-path = "vendor/plutosvg/plutovg/source/plutovg-ft-*"
-precedence = "aggregate"
-SPDX-FileCopyrightText = "2000-2014 David Turner, Robert Wilhelm, and Werner Lemberg"
-SPDX-License-Identifier = "FTL"
-
-[[annotations]]
-path = "vendor/plutosvg/plutovg/source/plutovg-stb-*"
-precedence = "aggregate"
-SPDX-FileCopyrightText = "2017 Sean Barrett"
-SPDX-License-Identifier = "MIT OR Unlicense"
-
 #  ---- vendor/rlottie ----
 
 [[annotations]]

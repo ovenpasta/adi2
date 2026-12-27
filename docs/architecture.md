@@ -402,6 +402,7 @@ opened later and landing on the recycled address reads a stale line skip.
 - **Preferred height policy**: With auto height, preferred height is bounded by min-height + chrome floor (not total row content height), since list-box scrolling is internal.
 
 **Combo_Box**: Dropdown using Main/Text/Indicator/Icon parts + List_Box overlay popup.
+- **Keys**: Up, Down and Return open the dropdown at the selected row. In it, the list's keys move the highlight, Return and keypad Enter choose the highlighted row, and Escape closes it, the value as it was.
 - Items are stored as `Combo_Item` records `(Text, Icon, Data)`. `Icon` is an `Adi.Image.Image_Handle`
   shown in the selected-item display (`Icon_Part`) and in each popup row (via `Label.Set_Icon`).
   `Data` is an `Item_Data_Access` — a borrowed reference to any user-defined tagged type derived

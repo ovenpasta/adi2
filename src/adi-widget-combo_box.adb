@@ -34,7 +34,8 @@ package body Adi.Widget.Combo_Box is
    --  and not to the combo box, which keeps the focus.
    type Dropdown_List is new Popup_Lists.List_Box_Widget with null record;
 
-   --  Escape closes it, the value as it was.
+   --  Escape closes it, the value as it was. Return and keypad Enter do
+   --  what a click on the highlighted row does.
    overriding procedure On_Key_Down
      (W        : in out Dropdown_List;
       Scancode : SDL_Scancode;
@@ -88,22 +89,6 @@ package body Adi.Widget.Combo_Box is
       end loop;
       return null;
    end Owner_Of;
-
-   overriding procedure On_Key_Down
-     (W        : in out Dropdown_List;
-      Scancode : SDL_Scancode;
-      Key_Mod  : SDL_Keymod;
-      Repeat   : Boolean)
-   is
-      Owner : constant Combo_Box_Widget_Access := Owner_Of (Get_Handle (W));
-   begin
-      if Scancode = SDL_SCANCODE_ESCAPE and then not Repeat and then Owner /= null then
-         Close_Dropdown (Owner.all);
-      else
-         Popup_Lists.On_Key_Down
-           (Popup_Lists.List_Box_Widget (W), Scancode, Key_Mod, Repeat);
-      end if;
-   end On_Key_Down;
 
    procedure Register_Binding
      (Popup_H : Popup_Lists.List_Box_Handle;
@@ -287,25 +272,6 @@ package body Adi.Widget.Combo_Box is
          Pixel_Type'Min (Max_H, Pixel_Type'Max (Min_H, Desired_H)));
    end Resolve_Popup_Height;
 
-   procedure Sync_Selected_From_Popup (W : in out Combo_Box_Widget) is
-      Current : Natural;
-   begin
-      if not Popup_Lists.Is_Valid (W.Popup) then
-         return;
-      end if;
-
-      Current := Popup_Lists.Get_Current_Row (W.Popup);
-      if Current > Natural (W.Options.Length) then
-         Current := 0;
-      end if;
-
-      if W.Selected /= Current then
-         W.Selected := Current;
-         Fire_Changed (W);
-      end if;
-      Mark_Dirty (W);
-   end Sync_Selected_From_Popup;
-
    procedure On_Popup_Item_Clicked
      (W      : Widget_Handle;
       Index  : Positive;
@@ -330,6 +296,30 @@ package body Adi.Widget.Combo_Box is
          end if;
       end;
    end On_Popup_Item_Clicked;
+
+   overriding procedure On_Key_Down
+     (W        : in out Dropdown_List;
+      Scancode : SDL_Scancode;
+      Key_Mod  : SDL_Keymod;
+      Repeat   : Boolean)
+   is
+      Owner : constant Combo_Box_Widget_Access := Owner_Of (Get_Handle (W));
+      Row   : constant Natural := Get_Current_Row (W);
+   begin
+      case Scancode is
+         when SDL_SCANCODE_ESCAPE =>
+            if not Repeat and then Owner /= null then
+               Close_Dropdown (Owner.all);
+            end if;
+         when SDL_SCANCODE_RETURN | SDL_SCANCODE_KP_ENTER =>
+            if not Repeat and then Row > 0 and then Is_Row_Selected (W, Row) then
+               On_Popup_Item_Clicked (Get_Handle (W), Row, Clicks => 1);
+            end if;
+         when others =>
+            Popup_Lists.On_Key_Down
+              (Popup_Lists.List_Box_Widget (W), Scancode, Key_Mod, Repeat);
+      end case;
+   end On_Key_Down;
 
    ---------------
    -- Construct --
@@ -788,15 +778,18 @@ package body Adi.Widget.Combo_Box is
       Dismiss := Dismiss_Of (W);
       Position_Dismiss_Layer (W);
       Position_Popup (W);
+      --  Measures how far it scrolls, to bring the selected row in view.
+      Layout_Tree (+W.Popup);
 
       if W.Selected > 0 then
          Popup_Lists.Select_Row (W.Popup, Positive (W.Selected));
-         Popup_Lists.Ensure_Row_Visible (W.Popup, Positive (W.Selected));
          if not Is_Valid (Self) or else not Popup_Lists.Is_Valid (W.Popup)
            or else not Adi.Window.Is_Valid (W.Host_Window)
          then
             return;
          end if;
+      else
+         Popup_Lists.Clear_Selection (W.Popup);
       end if;
 
       if Is_Valid (Dismiss) then
@@ -1159,31 +1152,16 @@ package body Adi.Widget.Combo_Box is
       Key_Mod  : SDL_Keymod;
       Repeat   : Boolean)
    is
+      pragma Unreferenced (Key_Mod);
    begin
-      case Scancode is
-         when SDL_SCANCODE_DOWN | SDL_SCANCODE_UP =>
-            if not Is_Open (W) then
-               Open_Dropdown (W);
-            elsif Popup_Lists.Is_Valid (W.Popup) then
-               declare
-                  R : constant Widget_Ref := Borrow (+W.Popup);
-               begin
-                  On_Key_Down
-                    (R.Ptr.all, Scancode, Key_Mod, Repeat);
-               end;
-               Sync_Selected_From_Popup (W);
-            end if;
-         when SDL_SCANCODE_RETURN =>
-            Toggle_Dropdown (W);
-         when SDL_SCANCODE_ESCAPE =>
-            Close_Dropdown (W);
-         when others =>
-            null;
-      end case;
+      if Scancode in SDL_SCANCODE_DOWN | SDL_SCANCODE_UP
+        or else (Scancode = SDL_SCANCODE_RETURN and then not Repeat)
+      then
+         Open_Dropdown (W);
+      end if;
    end On_Key_Down;
 
-   --  Up and Down open it and move in it, Return and Escape toggle and
-   --  close it.
+   --  The keys that open it; once open, its dropdown has them all.
    overriding function Takes_Key
      (W        : Combo_Box_Widget;
       Scancode : Adi.SDL.Events.SDL_Scancode;
@@ -1192,7 +1170,7 @@ package body Adi.Widget.Combo_Box is
       pragma Unreferenced (W, Key_Mod);
    begin
       return Scancode in SDL_SCANCODE_UP | SDL_SCANCODE_DOWN
-                       | SDL_SCANCODE_RETURN | SDL_SCANCODE_ESCAPE;
+                       | SDL_SCANCODE_RETURN;
    end Takes_Key;
 
    overriding procedure On_Focus_Lost (W : in out Combo_Box_Widget) is

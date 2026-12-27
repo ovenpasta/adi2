@@ -3921,10 +3921,11 @@ procedure On_Mouse_Move (W : in out Window; X, Y : Pixel_Type) is
             Adi.Widget.On_Key_Down (Key_Root, Scancode, Key_Mod, Repeat);
          end if;
       elsif Is_Valid (Key_Root) then
+         Taken := Takes_Key (Key_Root, Scancode, Key_Mod);
          Adi.Widget.On_Key_Down (Key_Root, Scancode, Key_Mod, Repeat);
       end if;
 
-      --  What the focused widget leaves, scrolls: from the focus, or
+      --  What the widget given the key leaves, scrolls: from the focus, or
       --  where the last press landed while nothing has it, or the
       --  root (as Chromium scrolls from the focused or last clicked
       --  node, else the document).

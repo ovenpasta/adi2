@@ -349,6 +349,127 @@ procedure Overlay_Reopen_Test is
       DL.Hide (D);
    end Test_Padding_Holds;
 
+   --  The keys in an open dropdown. More rows than it shows.
+   procedure Test_Dropdown_Keys is
+      package CB renames Adi.Widget.Combo_Box;
+      use Adi.SDL.Events;
+      Combo   : constant CB.Combo_Box_Handle := CB.Create_Handle;
+      Changes : Natural := 0;
+
+      procedure Key (Scancode : SDL_Scancode; Repeat : Boolean := False) is
+      begin
+         On_Key_Down (Win, Scancode, 0, 0, Repeat);
+         Render (Win);
+      end Key;
+
+      procedure On_Change (Self : Widget_Handle; Index : Natural; Text : String) is
+         pragma Unreferenced (Self, Index, Text);
+      begin
+         Changes := Changes + 1;
+      end On_Change;
+
+      --  The row the open dropdown highlights, 0 for none
+      function Highlighted return Natural is
+         Popup : constant Widget_Handle := Get_Overlay_Handle (Win, Overlay_Count (Win));
+      begin
+         for I in 1 .. CB.Option_Count (Combo) loop
+            if Has_State (Get_Child_Handle (Popup, I), State_Selected) then
+               return I;
+            end if;
+         end loop;
+         return 0;
+      end Highlighted;
+
+      procedure Check_Row (Row : Positive; Message : String) is
+         Popup : constant Widget_Handle := Get_Overlay_Handle (Win, Overlay_Count (Win));
+         V     : constant Rectangle := Geometry_In_Window (Popup);
+         R     : constant Rectangle := Geometry_In_Window (Get_Child_Handle (Popup, Row));
+      begin
+         Assert (Highlighted = Row, Message & " (row" & Highlighted'Image & ")");
+         Assert (R.Y >= V.Y - 0.5 and then R.Y + R.Height <= V.Y + V.Height + 0.5,
+                 "and in view (at" & R.Y'Image & ", dropdown" & V.Y'Image
+                 & " +" & V.Height'Image & ")");
+      end Check_Row;
+
+      Row : Natural;
+   begin
+      Section ("keys in an open dropdown");
+      for I in 1 .. 40 loop
+         CB.Add_Item (Combo, "Row" & I'Image);
+      end loop;
+      CB.Set_Dropdown_Part_Styles
+        (Combo,
+         [Main_Part => (Style => Style_Of .Overflow_Y (Overflow_Auto) .Build,
+                        Enabled => True),
+          others => <>]);
+      CB.Set_Selected_Index (Combo, 20);
+      CB.Connect_Selection_Changed (Combo, On_Change'Unrestricted_Access);
+      Add_Child (+Root, +Combo);
+      Render (Win);
+      Set_Focus (Win, +Combo);
+
+      Key (SDL_SCANCODE_RETURN);
+      Check_Row (20, "it opens at the selected row");
+      Key (SDL_SCANCODE_RETURN, Repeat => True);
+      Assert (CB.Is_Open (Combo), "Return held leaves it open");
+      Key (SDL_SCANCODE_DOWN);
+      Check_Row (21, "Down goes a row down");
+      Key (SDL_SCANCODE_UP);
+      Key (SDL_SCANCODE_UP);
+      Check_Row (19, "Up a row up");
+      Key (SDL_SCANCODE_PAGEDOWN);
+      Row := Highlighted;
+      Assert (Row in 21 .. 39, "Page Down goes further (row" & Row'Image & ")");
+      Check_Row (Row, "to a row");
+      Key (SDL_SCANCODE_PAGEUP);
+      Check_Row (19, "Page Up back");
+      Key (SDL_SCANCODE_HOME);
+      Check_Row (1, "Home to the first");
+      Key (SDL_SCANCODE_DOWN);
+      Check_Row (2, "from there Down scrolls no further than its row");
+      Key (SDL_SCANCODE_END);
+      Check_Row (40, "End to the last");
+      Assert (CB.Get_Selected_Index (Combo) = 20 and then Changes = 0,
+              "the value stays meanwhile");
+
+      Key (SDL_SCANCODE_RETURN);
+      Assert (CB.Get_Selected_Index (Combo) = 40 and then Changes = 1,
+              "Return chooses the row");
+      Assert (not CB.Is_Open (Combo) and then Overlay_Count (Win) = 0
+              and then Get_Focus_Handle (Win) = +Combo,
+              "closes the dropdown and leaves the focus");
+      Key (SDL_SCANCODE_RETURN, Repeat => True);
+      Assert (not CB.Is_Open (Combo), "held, it does not open it again");
+
+      Key (SDL_SCANCODE_DOWN);
+      Key (SDL_SCANCODE_UP);
+      Key (SDL_SCANCODE_KP_ENTER);
+      Assert (CB.Get_Selected_Index (Combo) = 39 and then Changes = 2
+              and then not CB.Is_Open (Combo),
+              "keypad Enter chooses too");
+      Key (SDL_SCANCODE_RETURN);
+      Key (SDL_SCANCODE_HOME);
+      Key (SDL_SCANCODE_ESCAPE);
+      Key (SDL_SCANCODE_RETURN);
+      Check_Row (39, "after Escape it opens at the value again");
+      Key (SDL_SCANCODE_RETURN);
+      Assert (Changes = 2 and then not CB.Is_Open (Combo),
+              "the selected row chosen again: closed, no change");
+
+      CB.Set_Selected_Index (Combo, 0);
+      Changes := 0;
+      Key (SDL_SCANCODE_RETURN);
+      Key (SDL_SCANCODE_RETURN);
+      Assert (Highlighted = 0 and then CB.Is_Open (Combo)
+              and then CB.Get_Selected_Index (Combo) = 0 and then Changes = 0,
+              "no row highlighted: Return chooses none");
+      Key (SDL_SCANCODE_UP);
+      Key (SDL_SCANCODE_ESCAPE);
+      Key (SDL_SCANCODE_RETURN);
+      Assert (Highlighted = 0, "nor does the next opening keep a row Escape left");
+      CB.Close_Dropdown (Combo);
+   end Test_Dropdown_Keys;
+
 begin
    Start_Suite ("Overlay Reopen Test");
 
@@ -371,6 +492,7 @@ begin
    Test_Padding_Holds;
    Test_Escape_Closes_Menu;
    Test_Dismissal;
+   Test_Dropdown_Keys;
 
    Destroy (Win);
    Finish;

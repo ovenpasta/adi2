@@ -30,6 +30,7 @@ package body Browser_Session is
 
    use Adi.Widget.Html_View;
    use type Ada.Containers.Count_Type;
+   use type Adi.Core.Pixel_Type;
 
    package String_Sets is new Ada.Containers.Indefinite_Hashed_Sets
      (String, Ada.Strings.Hash, "=");
@@ -56,6 +57,8 @@ package body Browser_Session is
    --  public, and the text typed for it when that named no scheme.
    Chain_Hops   : Natural := 0;
    Chain_Public : Boolean := False;
+   --  It is Back, Forward or Reload: to the place its entry was left at.
+   Returning    : Boolean := False;
    Typed_Text   : Unbounded_String;
 
    Engine : Unbounded_String := To_Unbounded_String (Browser_URLs.Default_Search_Engine);
@@ -66,6 +69,17 @@ package body Browser_Session is
    History : Browser_History.History;
 
    function Position return Natural is (Browser_History.Position (History));
+
+   --  Where the page that arrived last was to be shown: at its address's
+   --  fragment when not Known.
+   Arrival : Browser_History.Place;
+
+   --  The offset the view is on its way to, while Placing: the page is
+   --  not tall enough yet. Placed_At is how far it got: at another
+   --  offset, the reader has scrolled, and is left there.
+   Placing   : Boolean := False;
+   Wanted    : Adi.Core.Pixel_Type := 0.0;
+   Placed_At : Adi.Core.Pixel_Type := 0.0;
 
    --  The page shown: its address, the base of what it refers to, and
    --  its source, set again once its stylesheets are in.
@@ -190,22 +204,95 @@ package body Browser_Session is
    end Show_Progress;
 
    --  Scrolls to what the address's fragment names, as written or else
-   --  decoded; to the top without one, and nowhere when the page lacks it.
-   procedure Show_Fragment is
+   --  decoded; to the top without one. False when the page lacks it.
+   function Show_Fragment return Boolean is
       Fragment : constant String := Browser_URLs.Fragment_Of (To_String (Current_URL));
-      Ignored  : constant Boolean :=
-        Scroll_To_Id (View_H, Fragment)
-        or else Scroll_To_Id (View_H, Browser_URLs.Decoded_Fragment (Fragment));
    begin
-      null;
+      return Scroll_To_Id (View_H, Fragment)
+        or else Scroll_To_Id (View_H, Browser_URLs.Decoded_Fragment (Fragment));
    end Show_Fragment;
+
+   function Offset return Adi.Core.Pixel_Type is (Adi.Widget.Get_Scroll_Offset_Y (+View_H));
+
+   --  Whether the view is still on its way to Wanted: a page that became
+   --  shorter took it back to its end, else the reader scrolled.
+   function Still_Placing return Boolean is
+     (Placing
+      and then Offset = Adi.Core.Pixel_Type'Min
+                          (Placed_At, Adi.Widget.Get_Scroll_Max_Offset_Y (+View_H)));
+
+   --  Goes to Wanted, or as near as the page reaches, for as long as it
+   --  may still grow.
+   procedure Approach is
+   begin
+      Adi.Widget.Set_Scroll_Offset_Y (+View_H, Wanted);
+      Placed_At := Offset;
+      Placing := Placed_At < Wanted and then (Busy or else Relayout_Due);
+   end Approach;
+
+   --  Shows the document set at To. Its fragment comes first in any case:
+   --  that opens the details elements around it.
+   procedure Go_To_Place (To : Browser_History.Place) is
+      Ignored : Boolean := Show_Fragment;
+   begin
+      Placing := False;
+      if To.Known then
+         --  Laid out, it has a height and has asked for its images.
+         Adi.Widget.Build_Items (+View_H);
+         --  The view holds the fragment no more, and no fling runs.
+         Ignored := Scroll_To_Id (View_H, "");
+         Wanted := To.Offset;
+         Approach;
+      end if;
+   end Go_To_Place;
+
+   --  Sets Source again, for its stylesheets, and goes to To.
+   procedure Display_Again (To : Browser_History.Place) is
+   begin
+      Set_HTML (View_H, To_String (Source));
+      Go_To_Place (To);
+   end Display_Again;
 
    procedure Display (HTML : String) is
    begin
       Source := To_Unbounded_String (HTML);
-      Set_HTML (View_H, HTML);
-      Show_Fragment;
+      Display_Again (Arrival);
    end Display;
+
+   --  Where the reader is, or is being taken.
+   function Reader_Offset return Adi.Core.Pixel_Type is
+     (if Still_Placing then Wanted else Offset);
+
+   --  The place that keeps the reader where they are as the page is set
+   --  again: its fragment, while the view is where that puts it.
+   function Reader_Place return Browser_History.Place is
+      At_Fragment : Boolean := False;
+   begin
+      if not Still_Placing and then Browser_URLs.Fragment_Of (To_String (Current_URL)) /= "" then
+         Adi.Widget.Build_Items (+View_H);
+         declare
+            Before : constant Adi.Core.Pixel_Type := Offset;
+         begin
+            if Show_Fragment then
+               Adi.Widget.Build_Items (+View_H);
+               At_Fragment := Offset = Before;
+               Adi.Widget.Set_Scroll_Offset_Y (+View_H, Before);
+            end if;
+         end;
+      end if;
+      return (if At_Fragment then (Known => False)
+              else (Known => True, Offset => Reader_Offset));
+   end Reader_Place;
+
+   --  The page shown is about to be left, or read again. One that failed
+   --  leaves its entry as it was.
+   procedure Keep_Place is
+   begin
+      if not Page_Failed then
+         Browser_History.Leave (History, Reader_Place);
+      end if;
+      Placing := False;
+   end Keep_Place;
 
    ---------------------------------------------------------------------------
    --  What the view asks for while it parses and lays out a page.
@@ -454,6 +541,7 @@ package body Browser_Session is
       pragma Unreferenced (Self);
    begin
       Page_Failed := True;
+      Placing := False;
       Page_Note := To_Unbounded_String
         ("Failed: " & Browser_Pages.Failure_Title & " (" & To_String (Failure.Name) & ").");
       if not Loading then
@@ -471,6 +559,7 @@ package body Browser_Session is
    begin
       Adi.Log.Error ("Browser_Session: " & Ada.Exceptions.Exception_Information (E));
       Loading := False;
+      Arrival := (Known => False);
       Display (Browser_Pages.Failure_Page);
       Page_Failed := True;
       Page_Note := To_Unbounded_String
@@ -493,9 +582,13 @@ package body Browser_Session is
             begin
                case R.Kind is
                   when Browser_Net.Page =>
+                     Keep_Place;
                      Loading := False;
                      Browser_History.Arrived
                        (History, To_String (if R.OK then R.Final_URL else R.URL));
+                     Arrival := (if R.OK and then Returning and then R.Redirects = 0
+                                 then Browser_History.Place_At (History, Position)
+                                 else (Known => False));
                      if R.OK then
                         Show_Page (R);
                         Follow_Refresh (R);
@@ -534,11 +627,11 @@ package body Browser_Session is
                            Browser_Pages.To_UTF8
                              (To_String (R.Data),
                               Browser_Pages.Charset_Of (To_String (R.Content_Type))));
-                        Sheets_Arrived := True;
                      else
                         --  Asked for no more: an empty sheet answers it.
                         Sheets.Include (To_String (R.URL), "");
                      end if;
+                     Sheets_Arrived := True;
 
                   when Browser_Net.Image =>
                      Images_Waiting.Exclude (To_String (R.URL));
@@ -565,10 +658,11 @@ package body Browser_Session is
       end loop;
 
       --  The page parsed before its sheets were in: once the last one
-      --  is, parse it again with them. Its images are kept.
+      --  is, parse it again with them. Its images are kept, and the
+      --  reader's place.
       if Sheets_Arrived and then Sheets_Waiting.Is_Empty then
-         Display (To_String (Source));
          Relayout_Due := False;
+         Display_Again (Reader_Place);
       elsif Images_Arrived then
          Relayout_Due := True;
          Tick (Adi.Window.Null_Window_Handle);
@@ -584,6 +678,7 @@ package body Browser_Session is
       use type Ada.Real_Time.Time_Span;
       Now : constant Ada.Real_Time.Time := Ada.Real_Time.Clock;
    begin
+      Placing := Still_Placing;
       if Relayout_Due
         and then (Images_Waiting.Is_Empty
                   or else Now - Last_Relayout
@@ -595,6 +690,10 @@ package body Browser_Session is
          Assets_Changed (View_H);
          Relayout_Due := False;
          Last_Relayout := Now;
+         if Placing then
+            Adi.Widget.Build_Items (+View_H);
+            Approach;
+         end if;
       end if;
 
       --  Images a layout asked for start the spinner and Stop, and the
@@ -616,12 +715,15 @@ package body Browser_Session is
    --  its stylesheets as it is parsed.
    procedure Go_Within_Page (URL : String; New_Entry : Boolean; Target : Natural) is
       Parse_Again : constant Boolean := Loading and then Sheets_Cut;
+      To          : constant Browser_History.Place :=
+        (if New_Entry then (Known => False) else Browser_History.Place_At (History, Target));
    begin
+      Keep_Place;
       if Loading then
+         Sheets_Cut := False;
          Stop;
          Stopped := False;
          Reserved := 0;
-         Sheets_Cut := False;
       end if;
       if not New_Entry then
          Browser_History.Start_Return (History, Target);
@@ -632,9 +734,9 @@ package body Browser_Session is
       Current_URL := To_Unbounded_String (URL);
       Adi.Widget.Text_Input.Set_Text (Address_H, URL);
       if Parse_Again then
-         Display (To_String (Source));
+         Display_Again (To);
       else
-         Show_Fragment;
+         Go_To_Place (To);
       end if;
       Update_Buttons;
    end Go_Within_Page;
@@ -668,6 +770,7 @@ package body Browser_Session is
       end if;
       Chain_Hops := Hops;
       Chain_Public := Public;
+      Returning := not New_Entry and then Hops = 0;
       Typed_Text := To_Unbounded_String (Typed);
 
       Generation := Generation + 1;
@@ -780,6 +883,10 @@ package body Browser_Session is
    end Reload;
 
    procedure Stop is
+      --  Some stylesheets came, and the page waits for the rest to be
+      --  parsed with them.
+      Parse_Again : constant Boolean :=
+        not Sheets.Is_Empty and then (Sheets_Cut or else not Sheets_Waiting.Is_Empty);
    begin
       if not Busy then
          return;
@@ -801,6 +908,9 @@ package body Browser_Session is
       Set_Status ("Stopped.", (if Position = 0 then Neutral else Page_Kind));
       Update_Buttons;
 
+      if Parse_Again then
+         Display_Again (Reader_Place);
+      end if;
       --  What the page shown waited for will not come: laid out again,
       --  its images answer so (Load_Asset).
       Relayout_Due := True;
@@ -893,7 +1003,6 @@ package body Browser_Session is
 
    procedure Show_Page_Menu (W : Adi.Widget.Widget_Handle; X, Y : Adi.Core.Pixel_Type) is
       use Adi.Widget.Context_Menu;
-      use type Adi.Core.Pixel_Type;
       --  What the view's scrolled parents move it by: the point is the
       --  window's.
       Shift : constant Adi.Core.Rectangle := Adi.Window.To_Window_Space (W, (others => 0.0));

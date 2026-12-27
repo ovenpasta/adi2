@@ -5,6 +5,8 @@ pragma Ada_2022;
 
 private with Ada.Containers.Indefinite_Vectors;
 
+with Adi.Core;
+
 --  The back and forward list. A navigation changes it only once its page
 --  is in: navigations that overlap, or one that is stopped, leave it as
 --  the pages shown made it. No secondary stack: every subprogram but
@@ -14,6 +16,14 @@ package Browser_History is
 
    type History is private;
 
+   --  The scroll offset an entry was left at; not Known, its fragment.
+   type Place (Known : Boolean := False) is record
+      case Known is
+         when True  => Offset : Adi.Core.Pixel_Type;
+         when False => null;
+      end case;
+   end record;
+
    --  The entry shown, from 1; 0 before the first page.
    function Position (H : History) return Natural
      with Local_Restrictions => (No_Secondary_Stack);
@@ -21,6 +31,14 @@ package Browser_History is
      with Local_Restrictions => (No_Secondary_Stack);
    function Entry_At (H : History; Index : Positive) return String
      with Pre => Index <= Length (H);
+
+   --  The entry shown is left, or read again, at To: a return to it
+   --  goes there. Nothing before the first page.
+   procedure Leave (H : in out History; To : Place)
+     with Local_Restrictions => (No_Secondary_Stack);
+   function Place_At (H : History; Index : Positive) return Place
+     with Pre                => Index <= Length (H),
+          Local_Restrictions => (No_Secondary_Stack);
 
    --  The entry Back and Forward count from: the one a return in flight
    --  goes to, so two quick clicks go two entries.
@@ -50,10 +68,15 @@ package Browser_History is
 
 private
 
-   package String_Vectors is new Ada.Containers.Indefinite_Vectors (Positive, String);
+   type History_Entry (Last : Natural) is record
+      URL  : String (1 .. Last);
+      Left : Place;
+   end record;
+
+   package Entry_Vectors is new Ada.Containers.Indefinite_Vectors (Positive, History_Entry);
 
    type History is record
-      Entries  : String_Vectors.Vector;
+      Entries  : Entry_Vectors.Vector;
       Shown    : Natural := 0;
       Pending  : Boolean := False;
       New_One  : Boolean := False;

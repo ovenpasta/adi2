@@ -14,8 +14,9 @@ what the HTML view can do and is where real pages test it.
 - **CSS laid out as the standards say**: block and inline flow, floats,
   positioning, flex, grid, tables, media queries, custom properties,
   right-to-left text, and old pages in quirks mode.
-- **An address bar that also searches**, back and forward, reload that turns
-  into stop, text selection and copy, links, also to a place in a page.
+- **An address bar that also searches**, back and forward to where
+  you were on the page, reload that keeps the place and turns into stop, text
+  selection and copy, links, also to a place in a page.
 - **An example of using the widget**: fetching, the history and what may be
   loaded are the browser's code; the HTML view only asks for what a page
   names.

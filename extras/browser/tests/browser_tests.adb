@@ -917,6 +917,25 @@ begin
       Check (Length (H) = 3 and then Entry_At (H, 3) = "e" and then not Can_Forward (H),
              "a new page drops the forward entries");
 
+      --  Each entry keeps the offset it was left at.
+      Check (not Place_At (H, 3).Known, "an entry not left yet has no place");
+      Leave (H, (Known => True, Offset => 30.0));
+      Start_Return (H, 2);
+      Check (Place_At (H, 2) = (Known => False), "nor has one on the way back to it");
+      Arrived (H, "b2");
+      Leave (H, (Known => True, Offset => 20.0));
+      Leave (H, (Known => True, Offset => 25.0));
+      Start_Return (H, 3);
+      Arrived (H, "e");
+      Check (Place_At (H, 2) = (Known => True, Offset => 25.0)
+             and then Place_At (H, 3) = (Known => True, Offset => 30.0),
+             "an entry keeps the last one, through a return to it");
+      Start_Return (H, 2);
+      Arrived (H, "b");
+      Start_New (H);
+      Arrived (H, "e");
+      Check (not Place_At (H, 3).Known, "a new entry in its place starts without");
+
       --  Within a page an entry starts and arrives at once.
       Start_New (H);
       Arrived (H, "e#x");
@@ -1651,6 +1670,14 @@ begin
       Status  : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle;
       Server, Peer : Socket_Type := No_Socket;
 
+      --  As the window does between events.
+      procedure Frame is
+      begin
+         Adi.Dispatch.Drain;
+         Adi.Widget.Build_Items (Adi.Widget.Html_View."+" (View));
+         Browser_Session.Tick (Adi.Window.Null_Window_Handle);
+      end Frame;
+
       --  The path of the next request, left waiting; "" if none comes.
       function Asked (Within : Positive := 500) return String is
          From   : Sock_Addr_Type;
@@ -1660,7 +1687,7 @@ begin
          Line   : Unbounded_String;
       begin
          for Tries in 1 .. Within loop
-            Adi.Dispatch.Drain;
+            Frame;
             Accept_Socket (Server, Peer, From, 0.01, Status => Result);
             if Result = Completed then
                Receive_Socket (Peer, Head, Last);
@@ -1674,30 +1701,50 @@ begin
          return "";
       end Asked;
 
-      procedure Answer (Media, Content : String) is
+      procedure Answer
+        (Media, Content : String; Status : String := "200 OK"; Header : String := "") is
          Channel : constant Stream_Access := Stream (Peer);
       begin
          String'Write
-           (Channel, "HTTP/1.1 200 OK" & CRLF & "Content-Type: " & Media & CRLF
+           (Channel, "HTTP/1.1 " & Status & CRLF & Header & "Content-Type: " & Media & CRLF
             & "Connection: close" & CRLF & "Content-Length:" & Content'Length'Image
             & CRLF & CRLF & Content);
          Close_Socket (Peer);
       end Answer;
 
-      procedure Wait_Done is
+      --  Until the status line starts with Text.
+      procedure Wait_For (Text : String) is
       begin
          for Tries in 1 .. 500 loop
-            Adi.Dispatch.Drain;
-            exit when Ada.Strings.Fixed.Index (Adi.Widget.Label.Get_Text (Status), "Done.") = 1;
+            Frame;
+            exit when Ada.Strings.Fixed.Index (Adi.Widget.Label.Get_Text (Status), Text) = 1;
             delay 0.01;
          end loop;
+      end Wait_For;
+
+      procedure Wait_Done is
+      begin
+         Wait_For ("Done.");
       end Wait_Done;
 
-      --  The address shown, past the server's, and the scroll offset.
+      procedure Set_Height (Height : Adi.Core.Pixel_Type) is
+      begin
+         Adi.Widget.Set_Geometry
+           (Adi.Widget.Html_View."+" (View),
+            (X => 0.0, Y => 0.0, Width => 800.0, Height => Height));
+      end Set_Height;
+
+      procedure Reader_Scrolls (To : Adi.Core.Pixel_Type) is
+      begin
+         Adi.Widget.Set_Scroll_Offset_Y (Adi.Widget.Html_View."+" (View), To);
+      end Reader_Scrolls;
+
+      --  A frame, then the address shown, past the server's, and the
+      --  scroll offset.
       function Shown return String is
          Text : constant String := Adi.Widget.Text_Input.Get_Text (Address);
       begin
-         Adi.Widget.Build_Items (Adi.Widget.Html_View."+" (View));
+         Frame;
          return Text (Ada.Strings.Fixed.Index (Text, "/p") .. Text'Last)
            & Natural (Adi.Widget.Get_Scroll_Offset_Y (Adi.Widget.Html_View."+" (View)))'Image;
       end Shown;
@@ -1725,13 +1772,21 @@ begin
          Spinner => Adi.Widget.RLottie.Create_Handle,
          Default_CSS => "");
       declare
+         --  Tall by itself, by its stylesheet, and by its picture.
+         Tall    : constant String :=
+           "<link rel=stylesheet href=s.css><style>body { margin: 0 } div { height: 1000px }</style>"
+           & "<div></div><div id=a></div><div id=b></div>";
+         Styled  : constant String := "<link rel=stylesheet href=s.css><div></div>";
+         Block   : constant String :=
+           "<style>body { margin: 0 } div { height: 1000px } img { display: block }</style><div></div>";
+         Picture : constant String := "<svg xmlns='http://www.w3.org/2000/svg' width='9' height='2000'/>";
+
          Port : constant String := Local.Port'Image;
          Base : constant String := "http://127.0.0.1:" & Port (Port'First + 1 .. Port'Last);
       begin
          Browser_Session.Go_To (Base & "/p#a");
          Expect (Asked, "/p", "the page is asked for");
-         Answer ("text/html", "<link rel=stylesheet href=s.css><style>body { margin: 0 }"
-                 & " div { height: 1000px }</style><div></div><div id=a></div><div id=b></div>");
+         Answer ("text/html", Tall);
          Expect (Asked, "/s.css", "and its stylesheet");
          Expect (Shown, "/p#a 1000", "a page opens at its fragment");
          Close_Socket (Peer);
@@ -1748,9 +1803,193 @@ begin
          Browser_Session.Forward;
          Expect (Shown, "/p#b 2050", "and Forward");
          Expect (Asked (Within => 20), "", "and neither fetches");
+
+         --  Back, Forward and Reload go to where the entry was left.
+         Reader_Scrolls (1700.0);
+         Browser_Session.Back;
+         Frame;  --  At #a before the reader scrolls on from it.
+         Reader_Scrolls (1234.0);
+         Browser_Session.Forward;
+         Expect (Shown, "/p#b 1700", "Forward to where the reader was, within the page");
+         Browser_Session.Back;
+         Expect (Shown, "/p#a 1234", "and Back, not to the fragment");
          Browser_Session.Reload;
-         Expect (Asked, "/p", "Reload does");
-         Close_Socket (Peer);
+         Expect (Asked, "/p", "Reload fetches");
+         Answer ("text/html", Tall);
+         Expect (Asked, "/s.css", "its stylesheet too");
+         Expect (Shown, "/p#a 1234", "and keeps the place");
+         Reader_Scrolls (700.0);
+         Answer ("text/css", "p { color: red }");
+         Wait_Done;
+         Expect (Shown, "/p#a 700", "the last stylesheet leaves the reader in place");
+
+         Browser_Session.Go_To (Base & "/pstyled");
+         Expect (Asked, "/pstyled", "a page its stylesheet makes tall");
+         Answer ("text/html", Styled);
+         Expect (Asked, "/s.css", "asks for it");
+         Answer ("text/css", "div { height: 3000px }");
+         Wait_Done;
+         Expect (Shown, "/pstyled 0", "a new page starts at its top");
+         Reader_Scrolls (1500.0);
+         Browser_Session.Back;
+         Expect (Asked, "/p", "Back to another page fetches it");
+         Reader_Scrolls (1600.0);
+         Answer ("text/html", Tall);
+         Expect (Asked, "/s.css", "and its stylesheet");
+         Answer ("text/css", "");
+         Wait_Done;
+         Expect (Shown, "/p#a 700", "and goes to where the reader was");
+         Browser_Session.Forward;
+         Expect (Asked, "/pstyled", "as Forward does");
+         Answer ("text/html", Styled);
+         Expect (Asked, "/s.css", "a page still short");
+         Expect (Shown, "/pstyled 0", "waits");
+         Answer ("text/css", "div { height: 3000px }");
+         Wait_Done;
+         Expect (Shown, "/pstyled 1600", "until it is tall enough, left while the next one loaded");
+
+         Browser_Session.Go_To (Base & "/ppic");
+         Expect (Asked, "/ppic", "a page its picture makes tall");
+         Answer ("text/html", Block & "<img src=i.svg>");
+         for Scrolled in Boolean loop
+            Expect (Asked, "/i.svg", "asks for it");
+            if Scrolled then
+               Reader_Scrolls (100.0);
+            end if;
+            Answer ("image/svg+xml", Picture);
+            Wait_Done;
+            Expect (Shown, (if Scrolled then "/ppic 100" else "/ppic 0"),
+                    "a reader who scrolls first is left there");
+            Reader_Scrolls (1500.0);
+            Browser_Session.Reload;
+            Expect (Asked, "/ppic", "reloaded");
+            Answer ("text/html", Block & "<img src=i.svg>");
+         end loop;
+         Expect (Asked, "/i.svg", "once more");
+         Check (Shown /= "/ppic 1500", "as near as it reaches");
+         Answer ("image/svg+xml", Picture);
+         Wait_Done;
+         Expect (Shown, "/ppic 1500", "then all the way");
+         Browser_Session.Reload;
+         Expect (Asked, "/ppic", "a page now shorter");
+         Answer ("text/html", Block);
+         Wait_Done;
+         Expect (Shown, "/ppic 400", "ends at its end");
+
+         --  A page that fails starts at its top and leaves its entry as
+         --  it was. The view is low enough for the message to scroll.
+         Browser_Session.Reload;
+         Expect (Asked, "/ppic", "tall again");
+         Answer ("text/html", Block & "<img src=i.svg>");
+         Expect (Asked, "/i.svg", "with its picture");
+         Answer ("image/svg+xml", Picture);
+         Wait_Done;
+         Reader_Scrolls (1500.0);
+         Browser_Session.Reload;
+         Expect (Asked, "/ppic", "a page that fails");
+         Set_Height (40.0);
+         Answer ("text/html", "", "302 Found", "Location: ftp://h/" & CRLF);
+         Wait_For ("Failed");
+         Expect (Shown, "/ppic 0", "is shown from its top");
+         Set_Height (600.0);
+         Browser_Session.Reload;
+         Expect (Asked, "/ppic", "and once it does not");
+         Answer ("text/html", Block & "<img src=i.svg>");
+         Expect (Asked, "/i.svg", "with its picture still out");
+         Expect (Shown, "/ppic 400", "it goes towards where it was left");
+         Set_Height (300.0);
+         Expect (Shown, "/ppic 400", "a page the reader made longer does not move");
+         Set_Height (600.0);
+
+         --  A link that is stopped by one within the page.
+         Browser_Session.Go_To (Base & "/slow");
+         Expect (Asked, "/slow", "left while its picture is out");
+         Browser_Session.Go_To (Base & "/ppic#x");
+         Expect (Asked, "/i.svg", "a page come back to asks for it again");
+         Answer ("image/svg+xml", Picture);
+         Wait_Done;
+         Reader_Scrolls (1500.0);
+         Browser_Session.Reload;
+         Expect (Asked, "/ppic", "an address");
+         Answer ("text/html", "", "302 Found", "Location: /pnew" & CRLF);
+         Expect (Asked, "/pnew", "that leads elsewhere now");
+         Answer ("text/html", Block & Block);
+         Wait_Done;
+         Expect (Shown, "/pnew#x 0", "is a new page");
+
+         --  Left at its fragment, a page returns to that and not to an
+         --  offset.
+         Browser_Session.Go_To (Base & "/pfrag#x");
+         for Reloaded in Boolean loop
+            Expect (Asked, "/pfrag", "a picture above the fragment");
+            Answer ("text/html", Block & "<img src=i.svg><div id=x></div>");
+            Expect (Asked, "/i.svg", "is asked for");
+            if not Reloaded then
+               Expect (Shown, "/pfrag#x 1000", "the fragment, without it");
+               Browser_Session.Reload;
+            end if;
+         end loop;
+         Answer ("image/svg+xml", Picture);
+         Wait_Done;
+         Expect (Shown, "/pfrag#x 3000", "Reload stays at the fragment as it arrives");
+
+         --  A fragment in closed details, and the reader past it.
+         Browser_Session.Go_To (Base & "/pdet#x");
+         for Reloaded in Boolean loop
+            Expect (Asked, "/pdet", "details");
+            Answer ("text/html", Block & "<details><summary style='height: 20px'>s</summary>"
+                    & "<div></div><div id=x></div></details>");
+            Wait_Done;
+            if not Reloaded then
+               Expect (Shown, "/pdet#x 2020", "are opened for a fragment");
+               Reader_Scrolls (2300.0);
+               Browser_Session.Reload;
+            end if;
+         end loop;
+         Expect (Shown, "/pdet#x 2300", "and again on a return past it");
+
+         Browser_Session.Go_To (Base & "/p#missing");
+         Expect (Asked, "/p", "a fragment the page lacks");
+         Answer ("text/html", Tall);
+         Expect (Asked, "/s.css", "its stylesheet late");
+         Reader_Scrolls (879.0);
+         Answer ("text/css", "");
+         Wait_Done;
+         Expect (Shown, "/p#missing 879", "the reader stays");
+
+         --  One stylesheet in, the other failed or stopped.
+         for Stopped in Boolean loop
+            Browser_Session.Go_To (Base & (if Stopped then "/ptwo?s" else "/ptwo"));
+            Expect (Asked, (if Stopped then "/ptwo?s" else "/ptwo"), "two stylesheets");
+            Answer ("text/html", "<link rel=stylesheet href=good.css><link rel=stylesheet href=bad.css>"
+                    & "<div></div>");
+            declare
+               Good, Bad : Socket_Type := No_Socket;
+            begin
+               for K in 1 .. 2 loop
+                  if Asked = "/good.css" then
+                     Good := Peer;
+                  else
+                     Bad := Peer;
+                  end if;
+               end loop;
+               Peer := Good;
+               Answer ("text/css", "div { height: 3000px }");
+               Wait_For ("Loading 1");
+               Peer := Bad;
+               if Stopped then
+                  Browser_Session.Stop;
+                  Close_Socket (Peer);
+               else
+                  Answer ("text/html", "");
+                  Wait_Done;
+               end if;
+            end;
+            Frame;
+            Reader_Scrolls (500.0);
+            Expect (Shown, (if Stopped then "/ptwo?s 500" else "/ptwo 500"),
+                    "the one that came styles the page");
+         end loop;
       end;
       Close_Socket (Server);
    end;

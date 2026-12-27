@@ -133,7 +133,7 @@ begin
 
    declare
       W : constant Window_Handle :=
-        Create_Window_Handle ("Dialog Example", Adi.Window.Extent (Px (480.0), Px (343.0)));
+        Create_Window_Handle ("Dialog Example", Adi.Window.Extent (Px (480.0), Px (438.0)));
 
       Root      : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
       Container : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;

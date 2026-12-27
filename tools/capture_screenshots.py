@@ -59,31 +59,26 @@ class Example:
     settle: float = 0.3
 
 
+def pages(name: str, count: int) -> list[Shot]:
+    """count shots, each a little less than a 617px screen on, to the end."""
+    return ([Shot(name)]
+            + [Shot(f"{name}_{i}", scroll=-15) for i in range(2, count)]
+            + [Shot(f"{name}_{count}", scroll=-40)])
+
+
 #  Examples whose gallery entry is more than a single screen. Anything not
 #  listed gets one capture under its own name.
 MULTI_SHOT: dict[str, Example] = {
-    #  Five screens of reference; the shots step through it so no
-    #  section falls between two of them. The last step overruns the
-    #  document and clamps at the end.
-    "demo_flex": Example(
-        shots=[Shot("demo_flex"),
-               Shot("demo_flex_2", scroll=-6),
-               Shot("demo_flex_3", scroll=-6),
-               Shot("demo_flex_4", scroll=-6),
-               Shot("demo_flex_5", scroll=-40)]
-    ),
-    "demo_block": Example(
-        shots=[Shot("demo_block"), Shot("demo_block_2", scroll=-40)]
-    ),
+    #  Pages of reference; the shots step through them so no section falls
+    #  between two. The last step overruns the document and clamps at the
+    #  end.
+    "demo_flex": Example(shots=pages("demo_flex", 13)),
+    "demo_block": Example(shots=pages("demo_block", 4)),
     "demo_box": Example(
         shots=[Shot("demo_box"), Shot("demo_box_2", scroll=-40)]
     ),
-    "grid_example": Example(
-        shots=[Shot("grid_example"), Shot("grid_example_2", scroll=-40)]
-    ),
-    "font_example": Example(
-        shots=[Shot("font_example"), Shot("font_example_2", scroll=-40)]
-    ),
+    "grid_example": Example(shots=pages("grid_example", 7)),
+    "font_example": Example(shots=pages("font_example", 3)),
     #  One tab holds only a few controls, so the gallery walks them.
     "material_demo": Example(
         shots=[Shot("material_demo"),
@@ -91,10 +86,15 @@ MULTI_SHOT: dict[str, Example] = {
                Shot("material_demo_3", click="Settings"),
                Shot("material_demo_4", click="Controls")]
     ),
-    #  Preview and Source are the two halves of the widget.
+    #  The top, grids, backgrounds, positioning and text, then the other
+    #  half of the widget.
     "html_view_example": Example(
         shots=[Shot("html_view_example"),
-               Shot("html_view_example_2", click="Source")]
+               Shot("html_view_example_2", scroll=-225),
+               Shot("html_view_example_3", scroll=-77),
+               Shot("html_view_example_4", scroll=-17),
+               Shot("html_view_example_5", scroll=-24),
+               Shot("html_view_example_6", click="Source")]
     ),
     #  The buttons alone say nothing about what the example is for.
     "dialog_example": Example(
@@ -136,11 +136,16 @@ def capture(name: str, spec: Example, out_dir: Path, timeout: float) -> list[str
                 # captured unscrolled, quietly duplicating the previous
                 # shot -- which is what happens with --no-build against a
                 # binary predating the scroll command.
-                app.ask(pid, {"command": "scroll", "dy": shot.scroll,
-                              "dx": 0, "id": 0, "path": "", "x": -1, "y": -1},
-                        shot.name)
-                #  Let the scroll inertia settle before capturing.
-                time.sleep(0.8)
+                #  In steps, each settled: inertia swallows part of a long
+                #  one.
+                left = shot.scroll
+                while left:
+                    step = max(-15, min(15, left))
+                    app.ask(pid, {"command": "scroll", "dy": step,
+                                  "dx": 0, "id": 0, "path": "", "x": -1, "y": -1},
+                            shot.name)
+                    left -= step
+                    time.sleep(0.8)
             reply = app.ask(pid, {"command": "screenshot"}, shot.name)
             dest = out_dir / f"{shot.name}.png"
             shutil.copyfile(reply["path"], dest)

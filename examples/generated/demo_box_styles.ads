@@ -205,6 +205,7 @@ package Demo_Box_Styles is
    Swatch_Class_Widget : constant Widget_Style :=
      Style_Of
         .Height (Size (Px (52.0)))
+        .Border_Width (Border_Width (Px (0.0)))
         .Border_Style (Border_Style (Solid))
      .Build;
 

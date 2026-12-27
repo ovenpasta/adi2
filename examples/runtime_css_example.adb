@@ -33,7 +33,7 @@ begin
 
    declare
       W : constant Adi.Window.Window_Handle :=
-        Adi.Window.Create_Window_Handle ("Runtime CSS Example", Adi.Window.Extent (Px (672.0), Px (439.0)));
+        Adi.Window.Create_Window_Handle ("Runtime CSS Example", Adi.Window.Extent (Px (672.0), Px (551.0)));
 
       Source : Adi.CSS_Source.Style_Source
         renames Runtime_Css_Live_Root.Source;

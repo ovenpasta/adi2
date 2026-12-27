@@ -43,7 +43,7 @@ begin
    A.Set_Target_FPS (60);
 
    declare
-      W : constant Window_Handle := Create_Window_Handle ("Text Input Example", Adi.Window.Extent (Px (521.0), Px (288.0)));
+      W : constant Window_Handle := Create_Window_Handle ("Text Input Example", Adi.Window.Extent (Px (521.0), Px (444.0)));
 
       Root      : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
       Container : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;

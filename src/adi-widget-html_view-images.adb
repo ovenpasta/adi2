@@ -538,10 +538,20 @@ package body Adi.Widget.Html_View.Images is
          Side : constant Pixel_Type := Pixel_Type (Adi.Image.Max_SVG_Side);
          W    : constant Positive := Positive (Pixel_Type'Max (1.0, Pixel_Type'Min (Side, Width)));
          H    : constant Positive := Positive (Pixel_Type'Max (1.0, Pixel_Type'Min (Side, Height)));
+         Ink  : constant Color_8 := Current_Color_Of (Style);
+         --  Field by field: 'Image of a record needs a unit the
+         --  WebAssembly runtime leaves out.
          Key  : constant String :=
-           "__adi_layer__:" & Self.Doc_Generation'Image & Layer.Image'Image
-           & Used_Current_Color (Style)'Image & P.Tile'Image & P.Repeat_X'Image & P.Repeat_Y'Image
-           & W'Image & H'Image & Radii'Image;
+           "__adi_layer__:" & Self.Doc_Generation'Image & Layer.Image.Kind'Image
+           & (case Layer.Image.Kind is
+                 when Url_Image             => Layer.Image.URI'Image,
+                 when Linear_Gradient_Image => Layer.Image.Gradient'Image,
+                 when others                => "")
+           & Ink.R'Image & Ink.G'Image & Ink.B'Image & Ink.A'Image
+           & P.Tile.X'Image & P.Tile.Y'Image & P.Tile.Width'Image & P.Tile.Height'Image
+           & P.Repeat_X'Image & P.Repeat_Y'Image & W'Image & H'Image
+           & Radii.Top_Left'Image & Radii.Top_Right'Image
+           & Radii.Bottom_Right'Image & Radii.Bottom_Left'Image;
          Held : constant Image_Handle := Lookup_Image (Self, Key);
          Own  : Image_Owner;
       begin

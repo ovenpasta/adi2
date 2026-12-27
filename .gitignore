@@ -56,3 +56,5 @@ tools/__pycache__/
 
 # Adi.Log writes here when the platform has no console.
 debug.log
+/vendor/wuffada/obj/
+/vendor/wuffada/lib/

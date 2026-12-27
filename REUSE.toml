@@ -117,6 +117,16 @@ precedence = "override"
 SPDX-FileCopyrightText = "2026 Aldo Nicolas Bruno"
 SPDX-License-Identifier = "Apache-2.0"
 
+#  ---- vendor/wuffada ----
+#  Wuffs' standard library compiled to Ada, on a base library ported from
+#  Wuffs' C one: vendor/wuffada/VENDORED_SOURCES.md.
+
+[[annotations]]
+path = "vendor/wuffada/**"
+precedence = "aggregate"
+SPDX-FileCopyrightText = ["The Wuffs Authors", "2026 Aldo Nicolas Bruno"]
+SPDX-License-Identifier = "Apache-2.0 OR MIT"
+
 #  ---- vendor/rlottie ----
 
 [[annotations]]

@@ -1,0 +1,68 @@
+--  Copyright (C) 2026 Aldo Nicolas Bruno
+--  SPDX-License-Identifier: Apache-2.0
+--
+--  wuffada's image decoders as Adi builds them: VENDORED_SOURCES.md.
+library project Wuffada is
+
+   type Build_Profile_Kind is ("release", "validation", "development");
+   Build_Profile : Build_Profile_Kind := external ("ADI_BUILD_PROFILE", "development");
+   Platform_Name := external ("ADI_PLATFORM", "linux");
+
+   --  The SSE4.2, AVX2 and BMI2 versions, chosen at run time: x86-64 only.
+   type Simd_Kind is ("on", "off");
+   Simd : Simd_Kind := external ("ADI_WUFFS_SIMD", "off");
+
+   Simd_Dirs := ();
+   Simd_Suffix := "";
+   case Simd is
+      when "on" =>
+         Simd_Dirs := ("src/simd", "src/simd/cpu", "gen/simd");
+         Simd_Suffix := "-simd";
+      when "off" =>
+         Simd_Dirs := ("gen/scalar");
+   end case;
+
+   for Languages use ("Ada");
+   for Source_Dirs use
+     ("src/root", "src/base", "src/pixel", "src/ycck", "src/token",
+      "src/runtime", "target", "gen") & Simd_Dirs;
+   for Object_Dir use "obj/" & Platform_Name & "-" & Build_Profile & Simd_Suffix;
+   for Create_Missing_Dirs use "True";
+   for Library_Dir use "lib/" & Build_Profile & Simd_Suffix;
+   for Library_Name use "wuffada";
+
+   type Library_Type_Type is ("relocatable", "static", "static-pic");
+   Library_Type : Library_Type_Type :=
+     external ("ADI_LIBRARY_TYPE", external ("LIBRARY_TYPE", "static"));
+   for Library_Kind use Library_Type;
+
+   --  wuffada's own two profiles; it does not support -O0.
+   Common := ("-gnat2022", "-gnatec=" & Project'Project_Dir & "gnat.adc", "-g");
+   Switches := ();
+   case Build_Profile is
+      when "release" =>
+         Switches := Common & ("-O2", "-gnatp");
+      when "validation" | "development" =>
+         Switches := Common & ("-O2", "-gnata", "-gnato", "-gnatVa", "-fstack-check");
+   end case;
+
+   SSE42 := ("-msse4.2", "-mpclmul", "-mpopcnt");
+
+   package Compiler is
+      for Default_Switches ("Ada") use Switches;
+      for Switches ("wuffs-base-pixel_swizzler_ycck.adb") use Switches & ("-O3");
+      case Simd is
+         when "on" =>
+            for Switches ("wuffs-runtime-x86-sse42.adb") use Switches & SSE42;
+            for Switches ("wuffs-runtime-x86-avx2.ads") use Switches & SSE42 & ("-mavx2");
+            for Switches ("wuffs-std-adler32-x86_sse42.adb") use Switches & SSE42;
+            for Switches ("wuffs-std-crc32-x86_sse42.adb") use Switches & SSE42;
+            for Switches ("wuffs-std-png-x86_sse42.adb") use Switches & SSE42;
+            for Switches ("wuffs-std-jpeg-x86_avx2.adb") use Switches & SSE42 & ("-mavx2");
+            for Switches ("wuffs-std-deflate-x86_bmi2.adb") use Switches & ("-mbmi2");
+         when "off" =>
+            null;
+      end case;
+   end Compiler;
+
+end Wuffada;

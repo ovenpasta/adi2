@@ -1372,7 +1372,8 @@ private
       --  a document set over is dropped.
       Document_Set : Document_Generation := 0;
       --  The view's work moved the scroll offset, a drop to the top or a
-      --  layout to Doc.Target, without telling observers yet.
+      --  layout to Doc.Target or the document's end, without telling
+      --  observers yet.
       Scroll_Moved      : Boolean := False;
       Scroll_Moved_From : Pixel_Type := 0.0;
       --  Set by Html_View.Testing, read in development builds only:

@@ -12072,6 +12072,86 @@ procedure Html_View_Test is
       New_Line;
    end Test_Scroll_To_Id;
 
+   --  A layout that shortens the document leaves the view no further down
+   --  than its new end.
+   procedure Test_Offset_Ends_With_The_Document is
+      package HV renames Adi.Widget.Html_View;
+      use Adi.CSS_Styles;
+      W    : constant HV.Html_View_Handle := HV.Create_Handle;
+      Told : Natural := 0;
+      Seen : Adi.Core.Pixel_Type := -1.0;
+
+      --  Scroll_To_Id raises within the view's work.
+      procedure On_Scroll (S : not null access Adi.Widget.Widget'Class) is
+      begin
+         Told := Told + 1;
+         Seen := Adi.Widget.Get_Scroll_Offset_Y (S.all);
+         Assert (not HV.Scroll_To_Id (W, "none"), "observers run outside the view's work");
+      end On_Scroll;
+
+      --  A frame of a window Width wide.
+      procedure Frame (Width : Adi.Core.Pixel_Type) is
+      begin
+         Adi.Widget.Set_Geometry (+W, (0.0, 0.0, Width => Width, Height => 100.0));
+         Adi.Widget.Layout_Tree (+W);
+         Adi.Widget.Build_Items (+W);
+      end Frame;
+
+      procedure Expect (Offset : Adi.Core.Pixel_Type; What : String) is
+      begin
+         Assert (Adi.Widget.Get_Scroll_Offset_Y (+W) = Offset,
+                 What & ": at" & Adi.Widget.Get_Scroll_Offset_Y (+W)'Image);
+      end Expect;
+
+      Watch : constant Adi.Widget.Scroll_Signals.Connection_Id :=
+        Adi.Widget.Connect_Scroll_Changed (On_Scroll'Unrestricted_Access);
+      Boxes : Unbounded_String;
+   begin
+      Put_Line ("Test: the scroll offset ends with the document");
+      Adi.Widget.Set_Part_Style
+        (+W, Adi.Widget.Main_Part,
+         Adi.Widget_Styles.From (Style_Rules'(Overflow_Y => Set (Overflow_Auto), others => <>)).Build);
+      for I in 1 .. 40 loop
+         Append (Boxes, "<b" & (if I = 21 then " id='t'" else "") & "></b>");
+      end loop;
+      HV.Set_HTML
+        (W, "<style>body, p { margin: 0 } b { float: left; width: 50px; height: 40px;"
+            & " background: red }</style>" & To_String (Boxes) & "<p style='clear: left'>end</p>");
+
+      --  Two boxes a row, then eight: 800px of them, then 200.
+      Frame (100.0);
+      Adi.Widget.Set_Scroll_Offset_Y (+W, 10_000.0);
+      Adi.Widget.Set_Scroll_Inertia_Enabled (True);
+      Adi.Widget.Set_Scroll_Velocity_Y (+W, -500.0);
+      Told := 0;
+      Frame (400.0);
+      Expect (Adi.Widget.Get_Scroll_Max_Offset_Y (+W), "a wider view at its end stays there");
+      Assert (Find_Text_Item_Index (W, "end") > 0, "and shows it");
+      Assert (Told = 1 and then Seen = Adi.Widget.Get_Scroll_Offset_Y (+W),
+              "observers are told once:" & Told'Image);
+      Assert (Adi.Widget.Get_Scroll_Velocity_Y (+W) = -500.0, "a fling goes on");
+      Adi.Widget.Set_Scroll_Inertia_Enabled (False);
+      Frame (4_000.0);
+      Expect (0.0, "one that shows it all has no offset");
+
+      Frame (100.0);
+      Assert (HV.Scroll_To_Id (W, "t"), "the target is found");
+      Frame (100.0);
+      Expect (400.0, "at the target");
+      Frame (400.0);
+      Expect (80.0, "a wider view follows it");
+      Frame (100.0);
+      Expect (400.0, "and back");
+
+      Adi.Widget.Set_Scroll_Offset_Y (+W, 90.0);
+      Told := 0;
+      Frame (400.0);
+      Expect (90.0, "an offset within the document stays");
+      Assert (Told = 0, "and nobody is told");
+      Adi.Widget.Disconnect_Scroll_Changed (Watch);
+      New_Line;
+   end Test_Offset_Ends_With_The_Document;
+
    procedure Test_Selection_In_Window is
       package HV renames Adi.Widget.Html_View;
       use Adi.CSS_Styles;
@@ -12358,6 +12438,7 @@ begin
    Test_Link_At;
    Test_Selection_In_Window;
    Test_Scroll_To_Id;
+   Test_Offset_Ends_With_The_Document;
 
    Test_Support.Finish;
 end Html_View_Test;

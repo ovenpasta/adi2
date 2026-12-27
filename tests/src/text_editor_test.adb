@@ -1,6 +1,7 @@
 pragma Ada_2022;
 
 with Ada.Text_IO; use Ada.Text_IO;
+with Adi.Core; use type Adi.Core.Pixel_Type;
 with Adi.Text_Buffer; use Adi.Text_Buffer;
 with Adi.Widget; use Adi.Widget;
 with Adi.Widget.Text_Editor; use Adi.Widget.Text_Editor;
@@ -294,6 +295,32 @@ procedure Text_Editor_Test is
               "an empty editor has the one step its clear made");
    end Test_Create_History;
 
+   --  A log set again shorter, its caret still at the start.
+   procedure Test_Offset_Ends_With_The_Text is
+      E : constant Text_Editor_Handle := Create_Handle ("");
+
+      procedure Show (Lines : Positive) is
+      begin
+         Set_Text (E, "");
+         Append_Text (E, [1 .. Lines => ASCII.LF]);
+         Set_Geometry (+E, (0.0, 0.0, Width => 100.0, Height => 100.0));
+         Layout_Tree (+E);
+         Build_Items (+E);
+      end Show;
+   begin
+      Put_Line ("Test: the scroll offset ends with the text");
+      Show (100);
+      Set_Scroll_Offset_Y (+E, 1_000.0);
+      Test_Support.Assert (Get_Scroll_Offset_Y (+E) = 1_000.0, "scrolled down");
+      Show (20);
+      Test_Support.Assert
+        (Get_Scroll_Offset_Y (+E) > 0.0
+         and then Get_Scroll_Offset_Y (+E) = Get_Scroll_Max_Offset_Y (+E),
+         "a shorter text is shown at its end: at" & Get_Scroll_Offset_Y (+E)'Image
+         & " of" & Get_Scroll_Max_Offset_Y (+E)'Image);
+      New_Line;
+   end Test_Offset_Ends_With_The_Text;
+
 begin
    Put_Line ("Text editor test");
    Put_Line ("");
@@ -310,6 +337,7 @@ begin
    Test_Read_Only_Allows_Navigation;
    Test_Context_Menu_Disabled_State;
    Test_Create_History;
+   Test_Offset_Ends_With_The_Text;
 
    Test_Support.Finish;
 end Text_Editor_Test;

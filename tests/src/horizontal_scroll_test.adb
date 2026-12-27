@@ -340,6 +340,21 @@ procedure Horizontal_Scroll_Test is
       Assert (Get_Scroll_Content_Height (S) >= 800.0, "and 800 down");
       Set_Scroll_Offset_Y (S, 400.0);
       Assert_Close (Get_Scroll_Offset_Y (S), 400.0, "the box scrolls down");
+      Set_Geometry (S, (0.0, 0.0, Viewport, 600.0));
+      Layout_Tree (S);
+      Assert_Close (Get_Scroll_Offset_Y (S), Get_Scroll_Max_Offset_Y (S),
+                    "a box that grows keeps no more than it can show");
+      Set_Part_Style (Child, Main_Part, Sized (800.0));
+      Layout_Tree (S);
+      Assert_Close (Get_Scroll_Offset_Y (S), 0.0, "nor does one whose child shrinks");
+      Set_Part_Style (Child, Main_Part, Sized (100.0));
+      Set_Scroll_Offset_X (S, 500.0);
+      Layout_Tree (S);
+      Assert_Close (Get_Scroll_Offset_X (S), 0.0, "across either");
+      Set_Part_Style (Child, Main_Part,
+                      Style_Of .Width (Size (Px (800.0))) .Min_Height (Size (Px (800.0))) .Build);
+      Lay_Out (S);
+      Set_Scroll_Offset_Y (S, 400.0);
 
       Remove_Child (S, Child);
       Destroy (Child);

@@ -3098,11 +3098,8 @@ package body Adi.Widget is
      renames Is_Scroll_Enabled_Y_W;
 
    procedure Clamp_Scroll_Offset (W : in out Widget'Class) is
-      Max_Offset : constant Pixel_Type :=
-        Pixel_Type'Max
-          (0.0, Get_Scroll_Content_Height (W) - W.Scroll_Viewport_H);
    begin
-      W.Scroll_Offset_Y := Clamp (W.Scroll_Offset_Y, 0.0, Max_Offset);
+      W.Scroll_Offset_Y := Clamp (W.Scroll_Offset_Y, 0.0, Get_Scroll_Max_Offset_Y (W));
    end Clamp_Scroll_Offset;
 
    function Get_Scroll_Max_Offset_Y (W : Widget'Class) return Pixel_Type is

@@ -889,15 +889,22 @@ package body Adi.Widget.Html_View is
             end if;
          end;
       end loop;
+   end Emit_Items;
 
+   --  Takes the document's extent from L, and no more of the scroll offset
+   --  than it leaves.
+   procedure Take_Extent (Self : in out Html_View; L : Document_Layout) is
+   begin
       if L.Sized then
          Self.Scroll_Content_H  := L.Scroll_H;
          Self.Doc.Cached_Content_W  := L.Content_W;
          Self.Doc.Cached_Content_H  := L.Content_H;
          Self.Scroll_Viewport_H := L.Viewport_H;
+         Move_Scroll
+           (Self, Pixel_Type'Min (Self.Scroll_Offset_Y, Get_Scroll_Max_Offset_Y (Self)));
          Update_Scrollbar_Geometry (Self);
       end if;
-   end Emit_Items;
+   end Take_Extent;
 
    function Current_Key (Self : Html_View) return Cache_Key is
       Main_Style : constant Resolved_Handle :=
@@ -1142,6 +1149,7 @@ package body Adi.Widget.Html_View is
          if Laid_Out or else Self.Doc.Target_Due then
             Follow_Target (Self, Self.Doc.Layout_Cache);
          end if;
+         Take_Extent (Self, Self.Doc.Layout_Cache);
          Emit_Items (Self, Self.Doc.Layout_Cache);
          Self.Stats.Emit_Time := Since (Started);
       end;

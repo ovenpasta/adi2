@@ -645,10 +645,11 @@ package body Adi.Widget.Text_Editor is
       W.Scroll_Content_H := Pixel_Type'Max (Pixel_Type (Total_Rows) * LS, Content.Height);
       W.Scroll_Viewport_H := Content.Height;
 
-      if W.Scroll_To_End_Pending then
-         W.Scroll_To_End_Pending := False;
-         Set_Scroll_Offset_Y (W, Get_Scroll_Max_Offset_Y (W));
-      end if;
+      --  No further down than the rows there are now.
+      Set_Scroll_Offset_Y
+        (W, (if W.Scroll_To_End_Pending then Get_Scroll_Max_Offset_Y (W)
+             else Get_Scroll_Offset_Y (W)));
+      W.Scroll_To_End_Pending := False;
 
       --  Only snap scroll to caret when the caret actually moved (keyboard
       --  navigation, typing), not on every rebuild (which would fight mouse

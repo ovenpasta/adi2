@@ -141,13 +141,15 @@ procedure Html_View_Failure_Test is
    procedure Test_Stack_Overflow is
       Overflowed : Natural := 0;
    begin
-      for K in 1 .. 12 loop
+      --  From 96 KiB: near 40 there is no room for the failure document
+      --  either, which stays fatal, and frames are larger on Windows.
+      for K in 6 .. 17 loop
          --  Named first: an overflow a platform cannot unwind ends the
          --  program there.
-         Section ("a document past a stack of" & Natural'Image (K * 48) & " KiB");
+         Section ("a document past a stack of" & Natural'Image (K * 16) & " KiB");
          declare
             V       : constant HV.Html_View_Handle := New_View;
-            Stack   : constant Natural := K * 48 * 1024;
+            Stack   : constant Natural := K * 16 * 1024;
             Escaped : Unbounded_String;
          begin
             HV.Set_Failure_HTML (V, "<p>Undisplayable</p>");

@@ -1551,7 +1551,6 @@ begin
 
       Choose ("Select all");
       Expect (Adi.Widget.Html_View.Selected_Text (View), "alpha", "Select all");
-      Adi.Dispatch.Drain;
       Check (Adi.Window.Get_Focus_Handle (Win) = View_W, "and the page has the focus");
       Click (50.0, 300.0, Right);
       Expect (Menu, "Copy," & Plain, "the menu with a selection");

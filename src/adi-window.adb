@@ -2922,6 +2922,8 @@ procedure On_Mouse_Move (W : in out Window; X, Y : Pixel_Type) is
       Focus_Target  : Widget_Handle := Null_Handle;
       Scroll_Target : Widget_Handle := Null_Handle;
       Any_Target    : Widget_Handle := Null_Handle;
+      Keeps_Focus   : Boolean;
+      Request       : constant Focus_Request_Count := W.Focus_Requests;
    begin
       W.Mouse_X := X;
       W.Mouse_Y := Y;
@@ -2966,6 +2968,15 @@ procedure On_Mouse_Move (W : in out Window; X, Y : Pixel_Type) is
          end if;
       end if;
 
+      --  A menu, a dropdown and the layer behind them never hold the
+      --  focus: pressed, they leave it where it is. So does a dialog that
+      --  has not taken it, for the field behind to have when it closes.
+      --  Asked now, as the press may close them.
+      Keeps_Focus :=
+        (for some O of W.Overlays =>
+           Is_In_Subtree (O, W.Key_Scroll_Anchor)
+           and then not Is_In_Subtree (O, W.Focused_Widget));
+
       --  A press whose release never arrived -- the pointer left the
       --  window, or another button went down meanwhile -- must not leave
       --  its target stuck.
@@ -3000,7 +3011,13 @@ procedure On_Mouse_Move (W : in out Window; X, Y : Pixel_Type) is
          end;
       end if;
 
-      Set_Focused_Widget (W, Focus_Target);
+      --  With nothing to focus under it, a press takes the focus away,
+      --  but not one that a callback has just set.
+      if Is_Valid (Focus_Target)
+        or else (not Keeps_Focus and then W.Focus_Requests = Request)
+      then
+         Set_Focused_Widget (W, Focus_Target);
+      end if;
    end Route_Press;
 
    --  A release completes a click only while the pointer is still over

@@ -939,9 +939,12 @@ package body Adi.Widget.Dialog is
       Key_Mod  : SDL_Keymod;
       Repeat   : Boolean)
    is
-      pragma Unreferenced (Key_Mod, Repeat);
+      pragma Unreferenced (Key_Mod);
    begin
-      if Scancode = SDL_SCANCODE_ESCAPE and then W.Dismiss_On_Escape_Flag then
+      --  A held Escape may have closed something over the dialog.
+      if Scancode = SDL_SCANCODE_ESCAPE and then not Repeat
+        and then W.Dismiss_On_Escape_Flag
+      then
          Fire_Dismiss (W);
       end if;
    end On_Key_Down;

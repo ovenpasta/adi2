@@ -16,7 +16,6 @@ with System.Storage_Elements;
 
 with Adi.Assets;
 with Adi.Core;
-with Adi.Dispatch;
 with Adi.HTML_Refresh;
 with Adi.Image;
 with Adi.Log;
@@ -921,12 +920,6 @@ package body Browser_Session is
       end if;
    end Copy;
 
-   procedure Focus_Page is
-      W : constant Adi.Widget.Widget_Handle := +View_H;
-   begin
-      Adi.Window.Set_Focus (Adi.Window.Find_Host_Window (W), W);
-   end Focus_Page;
-
    procedure Page_Menu_Chosen
      (Menu  : Adi.Widget.Context_Menu.Menu_Handle;
       Index : Positive;
@@ -943,12 +936,12 @@ package body Browser_Session is
             when Go_Forward     => Forward;
             when Reload_Page    => Reload;
             when Stop_Loading   => Stop;
-            when Select_Page    => Select_All (View_H);
+            when Select_Page    =>
+               Select_All (View_H);
+               --  Ctrl+C is to copy it, wherever the focus was.
+               Adi.Window.Set_Focus (Adi.Window.Find_Host_Window (+View_H), +View_H);
          end case;
       end loop;
-      --  The press on the menu takes the focus away once this returns;
-      --  Ctrl+C is to copy what Select all selected.
-      Adi.Dispatch.Post (Focus_Page'Access);
    end Page_Menu_Chosen;
 
    procedure Attach

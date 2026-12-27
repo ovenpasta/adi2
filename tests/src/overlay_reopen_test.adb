@@ -11,6 +11,7 @@ with Adi.SDL.Events;
 with Adi.SDL.TTF;
 with Adi.Widget;               use Adi.Widget;
 with Adi.Widget.Box;
+with Adi.Widget.Button;
 with Adi.Widget.Combo_Box;
 with Adi.Widget.Context_Menu;
 with Adi.Widget.Dialog;
@@ -27,6 +28,7 @@ with Test_Support;             use Test_Support;
 procedure Overlay_Reopen_Test is
 
    use type Adi.Widget.Box.Box_Handle;
+   use type Adi.Widget.Button.Button_Handle;
    use type Adi.Widget.Combo_Box.Combo_Box_Handle;
 
    Win  : Window_Handle;
@@ -147,6 +149,149 @@ procedure Overlay_Reopen_Test is
       Remove_Child (+Root, +View);
    end Test_Escape_Closes_Menu;
 
+   --  Closing a menu or a dropdown leaves the focus where it was, and one
+   --  press of Escape closes one thing.
+   procedure Test_Dismissal is
+      package CM renames Adi.Widget.Context_Menu;
+      package CB renames Adi.Widget.Combo_Box;
+      package DL renames Adi.Widget.Dialog;
+      Menu    : CM.Menu_Handle := CM.Create_Handle;
+      Field   : constant CB.Combo_Box_Handle := CB.Create_Handle;
+      Combo   : constant CB.Combo_Box_Handle := CB.Create_Handle;
+      D       : constant DL.Dialog_Handle := DL.Create_Handle;
+      Changes : Natural := 0;
+
+      procedure Escape (Repeat : Boolean := False) is
+      begin
+         On_Key_Down (Win, Adi.SDL.Events.SDL_SCANCODE_ESCAPE, 0, 0, Repeat);
+      end Escape;
+
+      procedure Press (X, Y : Pixel_Type) is
+      begin
+         On_Mouse_Down (Win, X, Y, Left_Button);
+         On_Mouse_Up (Win, X, Y, Left_Button);
+      end Press;
+
+      --  Presses the open popup's row Index.
+      procedure Press_Row (Index : Positive) is
+         G : constant Rectangle := Geometry_In_Window
+           (Get_Child_Handle (Get_Overlay_Handle (Win, Overlay_Count (Win)), Index));
+      begin
+         Press (G.X + G.Width / 2.0, G.Y + G.Height / 2.0);
+      end Press_Row;
+
+      procedure Focus_Combo (Self : CM.Menu_Handle; Index : Positive; Text : String) is
+         pragma Unreferenced (Self, Text);
+      begin
+         if Index = 2 then
+            Set_Focus (Win, +Combo);
+         end if;
+      end Focus_Combo;
+
+      procedure On_Change (Self : Widget_Handle; Index : Natural; Text : String) is
+         pragma Unreferenced (Self, Index, Text);
+      begin
+         Changes := Changes + 1;
+      end On_Change;
+
+      procedure Focus_Field
+        (Self : Widget_Handle; Index : Natural; Text : String) is
+         pragma Unreferenced (Self, Index, Text);
+      begin
+         Set_Focus (Win, +Field);
+      end Focus_Field;
+
+      procedure Mouse_Down_On (H : Widget_Handle) is
+         G : constant Rectangle := Geometry_In_Window (H);
+      begin
+         On_Mouse_Down (Win, G.X + 1.0, G.Y + 1.0, Left_Button);
+      end Mouse_Down_On;
+   begin
+      Section ("closing a menu or a dropdown");
+      CM.Attach_Window (Menu, Win);
+      CM.Add_Item (Menu, "Copy");
+      CM.Add_Item (Menu, "Go to the combo box");
+      CM.Connect_Item_Selected (Menu, Focus_Combo'Unrestricted_Access);
+      CB.Add_Item (Combo, "One");
+      CB.Add_Item (Combo, "Two");
+      CB.Connect_Selection_Changed (Combo, On_Change'Unrestricted_Access);
+      Add_Child (+Root, +Field);
+      Add_Child (+Root, +Combo);
+      Render (Win);
+
+      Set_Focus (Win, +Field);
+      CM.Show_At (Menu, 20.0, 20.0);
+      Press (310.0, 230.0);
+      Assert (not CM.Is_Shown (Menu) and then Get_Focus_Handle (Win) = +Field,
+              "a click elsewhere closes the menu and leaves the focus");
+      CM.Show_At (Menu, 20.0, 20.0);
+      Render (Win);
+      Press_Row (1);
+      Assert (not CM.Is_Shown (Menu) and then Get_Focus_Handle (Win) = +Field,
+              "so does choosing an entry");
+      CM.Show_At (Menu, 20.0, 20.0);
+      Render (Win);
+      Press_Row (2);
+      Assert (Get_Focus_Handle (Win) = +Combo, "unless its callback moves the focus");
+
+      CB.Open_Dropdown (Combo);
+      Press (310.0, 230.0);
+      Assert (not CB.Is_Open (Combo) and then Get_Focus_Handle (Win) = +Combo,
+              "a click elsewhere closes the dropdown and leaves the focus");
+      CB.Open_Dropdown (Combo);
+      On_Key_Down (Win, Adi.SDL.Events.SDL_SCANCODE_DOWN, 0, 0, False);
+      Escape;
+      Assert (not CB.Is_Open (Combo) and then Overlay_Count (Win) = 0,
+              "Escape closes the dropdown");
+      Assert (Get_Focus_Handle (Win) = +Combo, "and leaves the focus");
+      Assert (CB.Get_Selected_Index (Combo) = 1 and then Changes = 0, "and the value");
+      CB.Open_Dropdown (Combo);
+      Render (Win);
+      Press_Row (2);
+      Assert (CB.Get_Selected_Index (Combo) = 2 and then Get_Focus_Handle (Win) = +Combo,
+              "choosing a row leaves the focus");
+
+      DL.Attach_Window (D, Win);
+      DL.Add_Button (D, "OK");
+      DL.Show (D);
+      CM.Show_At (Menu, 20.0, 20.0);
+      Escape;
+      Escape (Repeat => True);
+      Assert (not CM.Is_Shown (Menu) and then DL.Is_Shown (D),
+              "Escape held closes the menu and not the dialog under it");
+      Escape;
+      Assert (not DL.Is_Shown (D), "pressed again, the dialog");
+      CB.Open_Dropdown (Combo);
+      CM.Show_At (Menu, 20.0, 20.0);
+      Escape (Repeat => True);
+      Assert (CM.Is_Shown (Menu), "nor does a held Escape close a menu");
+      Escape;
+      Escape (Repeat => True);
+      Assert (not CM.Is_Shown (Menu) and then CB.Is_Open (Combo), "or a dropdown");
+      Escape;
+
+      DL.Set_Message (D, "Sure?");
+      Set_Focus (Win, +Field);
+      DL.Show (D);
+      Render (Win);
+      Mouse_Down_On (+DL.Get_Button_Handle (D, 1));
+      Assert (Get_Focus_Handle (Win) = +DL.Get_Button_Handle (D, 1),
+              "a dialog's button takes the focus from the field behind it");
+      Mouse_Down_On (Get_Child_Handle (DL.To_Widget_Handle (D), 1));
+      Assert (Get_Focus_Handle (Win) = Null_Handle,
+              "and a press beside it takes the focus away");
+      DL.Hide (D);
+      DL.Set_Default_Button (D, 1);
+      DL.Set_Dismiss_On_Backdrop (D);
+      DL.Connect_Result (D, Focus_Field'Unrestricted_Access);
+      DL.Show (D);
+      Render (Win);
+      Press (2.0, 2.0);
+      Assert (not DL.Is_Shown (D) and then Get_Focus_Handle (Win) = +Field,
+              "a press on the backdrop leaves the focus its callback sets");
+      CM.Destroy (Menu);
+   end Test_Dismissal;
+
    procedure Test_Padding_Holds is
       package CM renames Adi.Widget.Context_Menu;
       package CB renames Adi.Widget.Combo_Box;
@@ -225,6 +370,7 @@ begin
    Test_Dialog;
    Test_Padding_Holds;
    Test_Escape_Closes_Menu;
+   Test_Dismissal;
 
    Destroy (Win);
    Finish;

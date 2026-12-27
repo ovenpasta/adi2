@@ -30,6 +30,17 @@ package body Adi.Widget.Combo_Box is
       Button : Mouse_Button;
       Clicks : Natural := 1);
 
+   --  The dropdown: uppermost overlay while open, so the keys go to it
+   --  and not to the combo box, which keeps the focus.
+   type Dropdown_List is new Popup_Lists.List_Box_Widget with null record;
+
+   --  Escape closes it, the value as it was.
+   overriding procedure On_Key_Down
+     (W        : in out Dropdown_List;
+      Scancode : SDL_Scancode;
+      Key_Mod  : SDL_Keymod;
+      Repeat   : Boolean);
+
    use type Popup_Lists.List_Box_Handle;
 
    type Popup_Binding is record
@@ -67,17 +78,32 @@ package body Adi.Widget.Combo_Box is
    Default_Arrow_Down : Image_Handle := Adi.Image.Null_Image_Handle;
    Default_Arrow_Up   : Image_Handle := Adi.Image.Null_Image_Handle;
 
-   function Find_Owner
-     (Dismiss : Dismiss_Layer_Widget_Access) return Combo_Box_Widget_Access
-   is
+   --  The combo box whose dropdown or dismiss layer H is, or null.
+   function Owner_Of (H : Widget_Handle) return Combo_Box_Widget_Access is
    begin
-      for I in 1 .. Natural (Popup_Bindings.Length) loop
-         if Popup_Bindings.Element (I).Dismiss = Dismiss then
-            return Popup_Bindings.Element (I).Owner;
+      for B of Popup_Bindings loop
+         if H in B.Popup_WH | B.Dismiss_WH then
+            return B.Owner;
          end if;
       end loop;
       return null;
-   end Find_Owner;
+   end Owner_Of;
+
+   overriding procedure On_Key_Down
+     (W        : in out Dropdown_List;
+      Scancode : SDL_Scancode;
+      Key_Mod  : SDL_Keymod;
+      Repeat   : Boolean)
+   is
+      Owner : constant Combo_Box_Widget_Access := Owner_Of (Get_Handle (W));
+   begin
+      if Scancode = SDL_SCANCODE_ESCAPE and then not Repeat and then Owner /= null then
+         Close_Dropdown (Owner.all);
+      else
+         Popup_Lists.On_Key_Down
+           (Popup_Lists.List_Box_Widget (W), Scancode, Key_Mod, Repeat);
+      end if;
+   end On_Key_Down;
 
    procedure Register_Binding
      (Popup_H : Popup_Lists.List_Box_Handle;
@@ -139,7 +165,7 @@ package body Adi.Widget.Combo_Box is
       Clicks : Natural := 1)
    is
       pragma Unreferenced (X, Y, Clicks);
-      Owner : constant Combo_Box_Widget_Access := Find_Owner (W'Unchecked_Access);
+      Owner : constant Combo_Box_Widget_Access := Owner_Of (Get_Handle (W));
    begin
       if Button /= Left_Button or else Owner = null then
          return;
@@ -286,15 +312,8 @@ package body Adi.Widget.Combo_Box is
       Clicks : Natural)
    is
       pragma Unreferenced (Clicks);
-      Owner : Combo_Box_Widget_Access := null;
+      Owner : constant Combo_Box_Widget_Access := Owner_Of (W);
    begin
-      for I in 1 .. Natural (Popup_Bindings.Length) loop
-         if Popup_Bindings.Element (I).Popup_WH = W then
-            Owner := Popup_Bindings.Element (I).Owner;
-            exit;
-         end if;
-      end loop;
-
       if Owner = null then
          return;
       end if;
@@ -320,12 +339,14 @@ package body Adi.Widget.Combo_Box is
    --  exists, so a step that raises leaves nothing behind: the popup
    --  through W.Popup, the dismiss layer through its binding.
    procedure Construct (W : in out Combo_Box_Widget) is
-      Self : constant Combo_Box_Widget_Access := W'Unchecked_Access;
+      Self  : constant Combo_Box_Widget_Access := W'Unchecked_Access;
+      Popup : constant Widget_Access := new Dropdown_List;
    begin
       Set_Flag (W, Clickable, True);
       Set_Flag (W, Focusable, True);
 
-      W.Popup := Popup_Lists.Create_Handle;
+      Register_Widget (Popup);
+      W.Popup := Popup_Lists.Try_As_List_Box (Get_Handle (Popup.all));
       Popup_Lists.Set_Selection_Mode (W.Popup, Popup_Lists.Single_Selection);
       Set_Flag (+W.Popup, Focusable, False);
       Popup_Lists.Connect_Item_Clicked (W.Popup, On_Popup_Item_Clicked'Access);

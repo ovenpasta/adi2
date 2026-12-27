@@ -140,7 +140,9 @@ package body Adi.Widget.Context_Menu is
       use type Adi.SDL.Events.SDL_Scancode;
       Owner : constant Context_Menu_Access := Owner_Of (Get_Handle (W));
    begin
-      if Scancode = Adi.SDL.Events.SDL_SCANCODE_ESCAPE and then Owner /= null then
+      if Scancode = Adi.SDL.Events.SDL_SCANCODE_ESCAPE and then not Repeat
+        and then Owner /= null
+      then
          Hide (Owner.all);
       else
          Popup_Lists.On_Key_Down

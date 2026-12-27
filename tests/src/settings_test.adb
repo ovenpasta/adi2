@@ -660,6 +660,58 @@ procedure Settings_Test is
    end Test_Missing_File;
 
    ---------------------------------------------------------------------------
+   --  Test: Is_Loaded tells a damaged file from an absent one
+   ---------------------------------------------------------------------------
+
+   procedure Test_Is_Loaded is
+      Store : Settings_Store;
+
+      procedure Remove_File is
+      begin
+         if Ada.Directories.Exists (Store.File_Path) then
+            Ada.Directories.Delete_File (Store.File_Path);
+         end if;
+      end Remove_File;
+
+      procedure Expect
+        (Text : String; Loaded : Boolean; Value : Long_Integer; What : String)
+      is
+         F : File_Type;
+      begin
+         Create (F, Out_File, Store.File_Path);
+         Put (F, Text);
+         Close (F);
+         Store.Load;
+         Assert (Store.Is_Loaded = Loaded, "Is_Loaded: " & What);
+         Assert (Store.Get_Integer ("a", Default => 7) = Value,
+                 "Value after loading: " & What);
+      end Expect;
+   begin
+      Put_Line ("-- Is_Loaded Tests --");
+
+      Store.Initialize ("test_org", "settings_test");
+      Remove_File;
+      Assert (not Store.Is_Loaded, "Is_Loaded: before any Load");
+      Store.Load;
+      Assert (Store.Is_Loaded, "Is_Loaded: absent file");
+      Assert (Store.Get_Integer ("a", Default => 7) = 7,
+              "Value after loading: absent file");
+
+      Expect ("{""a"": 1}", True, 1, "good file");
+      Expect ("{""a"": 2", False, 7, "damaged file");
+      Expect ("{""a"": 3}", True, 3, "good file after a damaged one");
+      Expect ("[1]", False, 7, "a list");
+      Expect ("null", False, 7, "null");
+      Expect ("", False, 7, "an empty file");
+
+      Remove_File;
+      Ada.Directories.Create_Directory (Store.File_Path);
+      Store.Load;
+      Assert (not Store.Is_Loaded, "Is_Loaded: a file that cannot be read");
+      Ada.Directories.Delete_Directory (Store.File_Path);
+   end Test_Is_Loaded;
+
+   ---------------------------------------------------------------------------
    --  Test: Save to an unwritable path propagates the failure
    ---------------------------------------------------------------------------
 
@@ -837,6 +889,7 @@ begin
    Test_Control_Chars;
    Test_Escaped_Keys;
    Test_Missing_File;
+   Test_Is_Loaded;
    Test_Save_Failure_Raises;
    Test_Empty_Store;
    Test_Nested_Structures;

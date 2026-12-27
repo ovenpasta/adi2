@@ -18,7 +18,6 @@ with Adi.Log;
 with Adi.MCP;
 with Adi.OS;
 with Adi.Settings;
-with Adi.Settings.JSON_Backend;
 with Adi.Widget.Context_Menu;
 with Adi.Window;
 
@@ -121,18 +120,7 @@ begin
                              & " is no http or https URL with %s: the default is used");
          end if;
       end;
-      --  Read apart from the store, which reads a file that does not
-      --  parse as an empty one: that must not drop an override.
-      declare
-         Backend : Adi.Settings.JSON_Backend.JSON_Settings_Backend;
-      begin
-         Browser_Trust.Read_Override
-           (Root     => Backend.Load (Settings.File_Path),
-            Exists   => Ada.Directories.Exists (Settings.File_Path),
-            File     => Settings.File_Path,
-            Override => CA_Path,
-            Problem  => CA_Problem);
-      end;
+      Browser_Trust.Read_Override (Settings, Override => CA_Path, Problem => CA_Problem);
       if not Ada.Directories.Exists (Settings.File_Path) then
          Settings.Set (Search_Engine_Key, Browser_URLs.Default_Search_Engine);
          Settings.Set (CA_Path_Key, "");

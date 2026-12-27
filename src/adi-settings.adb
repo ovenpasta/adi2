@@ -479,16 +479,22 @@ package body Adi.Settings is
    ---------------------------------------------------------------------------
 
    procedure Load (Store : in out Settings_Store) is
+      use type Adi.OS.Path_Kind;
    begin
       if Store.Backend = null then
          raise Program_Error with
            "Settings_Store: not initialized. Call Initialize first.";
       end if;
+      Store.Loaded := False;
       Store.Root := Store.Backend.Load (To_String (Store.Path));
-      if Kind (Store.Root) /= Map_Kind then
+      if Kind (Store.Root) = Map_Kind then
+         Store.Loaded := True;
+      else
+         --  Nothing to load is a success; a file that gave no map is not.
          Store.Root := Empty_Map;
+         Store.Loaded :=
+           Adi.OS.Get_Path_Info (To_String (Store.Path)).Kind = Adi.OS.None;
       end if;
-      Store.Loaded := True;
    end Load;
 
    procedure Save (Store : in out Settings_Store) is

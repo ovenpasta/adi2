@@ -146,7 +146,7 @@ Store.Clear;                    --  Remove all settings
 ### Query
 
 ```ada
-Store.Is_Loaded  --  True after a successful Load
+Store.Is_Loaded  --  True after a successful Load; an absent file is one, a damaged one is not
 Store.File_Path  --  Full path to the settings file
 ```
 

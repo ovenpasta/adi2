@@ -44,15 +44,11 @@ package Browser_Trust is
       Warning     : Boolean := False;
    end record;
 
-   --  The override in a settings file at File, as the JSON backend
-   --  loaded it into Root (Null_Value when missing or unreadable), and
-   --  Exists whether the file does. Override is its tls.ca_path, ""
-   --  for none; Problem why the file or the value cannot be used, ""
-   --  when they can.
+   --  The override in Settings after its Load. Override is its
+   --  tls.ca_path, "" for none; Problem why the file or the value
+   --  cannot be used, "" when they can.
    procedure Read_Override
-     (Root     : Adi.Settings.Setting_Value;
-      Exists   : Boolean;
-      File     : String;
+     (Settings : Adi.Settings.Settings_Store;
       Override : out Unbounded_String;
       Problem  : out Unbounded_String);
 

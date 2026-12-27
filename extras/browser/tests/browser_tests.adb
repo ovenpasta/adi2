@@ -1048,41 +1048,53 @@ begin
 
       --  The settings file: tls.ca_path when it reads, else why not.
       declare
-         use Adi.Settings;
-         function Map (Key : String; V : Setting_Value) return Setting_Value is
-            M : Setting_Value := Empty_Map;
-         begin
-            Insert (M, Key, V);
-            return M;
-         end Map;
+         Settings : Adi.Settings.Settings_Store;
          Override, Problem : Unbounded_String;
 
-         procedure Expect_Read
-           (Root : Setting_Value; Exists : Boolean; Want_Override, Want_Problem, What : String) is
+         procedure Expect_Read (Text, Want_Override, Want_Problem, What : String) is
+            F : File_Type;
          begin
-            Read_Override (Root, Exists, "f.json", Override, Problem);
+            Create (F, Out_File, Settings.File_Path);
+            Put (F, Text);
+            Close (F);
+            Settings.Load;
+            Read_Override (Settings, Override, Problem);
             Expect (To_String (Override) & "|" & To_String (Problem),
                     Want_Override & "|" & Want_Problem, What);
          end Expect_Read;
+
+         No_Object : constant String := " does not read as a JSON object";
       begin
-         Expect_Read (Null_Value, False, "", "", "no file");
-         Expect_Read (Map ("tls", Map ("ca_path", To_Value ("/etc/ca.pem"))), True,
-                      "/etc/ca.pem", "", "an override");
-         Expect_Read (Map ("tls", Map ("ca_path", To_Value (""))), True, "", "", "an empty one");
-         Expect_Read (Empty_Map, True, "", "", "an empty object");
-         Expect_Read (Map ("search", Empty_Map), True, "", "", "no tls");
-         Expect_Read (Map ("tls", Empty_Map), True, "", "", "no tls.ca_path");
-         Expect_Read (Null_Value, True, "",
-                      "the settings file f.json does not read as a JSON object",
-                      "a file that does not parse, or is empty");
-         Expect_Read (Empty_List, True, "",
-                      "the settings file f.json does not read as a JSON object", "a list");
-         Expect_Read (Map ("tls", To_Value ("x")), True, "", "tls in f.json is not an object",
-                      "tls of the wrong kind");
-         Expect_Read (Map ("tls", Map ("ca_path", To_Value (Long_Integer'(3)))), True, "",
-                      "tls.ca_path in f.json is not a string", "tls.ca_path a number");
-         Expect_Read (Map ("tls", Map ("ca_path", Null_Value)), True, "",
-                      "tls.ca_path in f.json is not a string", "tls.ca_path null");
+         Settings.Initialize ("test_org", "browser_tests");
+         declare
+            File : constant String := Settings.File_Path;
+         begin
+            if Ada.Directories.Exists (File) then
+               Ada.Directories.Delete_File (File);
+            end if;
+            Settings.Load;
+            Read_Override (Settings, Override, Problem);
+            Expect (To_String (Override & "|" & Problem), "|", "no file");
+            Expect_Read ("{""tls"": {""ca_path"": ""/etc/ca.pem""}}", "/etc/ca.pem", "",
+                         "an override");
+            Expect_Read ("{""tls"": {""ca_path"": ""/etc/ca.pem""}", "",
+                         "the settings file " & File & No_Object, "a file that does not parse");
+            Expect_Read ("", "", "the settings file " & File & No_Object, "an empty file");
+            Expect_Read ("[]", "", "the settings file " & File & No_Object, "a list");
+            Expect_Read ("{""tls"": {""ca_path"": """"}}", "", "", "an empty one");
+            Expect_Read ("{}", "", "", "an empty object");
+            Expect_Read ("{""search"": {}}", "", "", "no tls");
+            Expect_Read ("{""tls"": {}}", "", "", "no tls.ca_path");
+            Expect_Read ("{""tls"": ""x""}", "", "tls in " & File & " is not an object",
+                         "tls of the wrong kind");
+            Expect_Read ("{""tls"": null}", "", "tls in " & File & " is not an object",
+                         "tls null");
+            Expect_Read ("{""tls"": {""ca_path"": 3}}", "",
+                         "tls.ca_path in " & File & " is not a string", "tls.ca_path a number");
+            Expect_Read ("{""tls"": {""ca_path"": null}}", "",
+                         "tls.ca_path in " & File & " is not a string", "tls.ca_path null");
+            Ada.Directories.Delete_File (File);
+         end;
       end;
 
       --  Only whole CERTIFICATE blocks that begin a line are taken.

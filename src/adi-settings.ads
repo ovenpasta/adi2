@@ -133,7 +133,8 @@ package Adi.Settings is
 
    procedure Clear (Store : in out Settings_Store);
 
-   --  Query
+   --  True after a Load that read the file or found none; False before
+   --  any, and after one whose file exists but does not read as a map.
    function Is_Loaded  (Store : Settings_Store) return Boolean;
    function File_Path  (Store : Settings_Store) return String;
 

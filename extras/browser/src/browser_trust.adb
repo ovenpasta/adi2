@@ -76,40 +76,26 @@ package body Browser_Trust is
      (Ada.Strings.Fixed.Trim (N'Image, Ada.Strings.Left));
 
    procedure Read_Override
-     (Root     : Adi.Settings.Setting_Value;
-      Exists   : Boolean;
-      File     : String;
+     (Settings : Adi.Settings.Settings_Store;
       Override : out Unbounded_String;
       Problem  : out Unbounded_String)
    is
       use Adi.Settings;
+      File : constant String := Settings.File_Path;
    begin
       Override := Null_Unbounded_String;
       Problem := Null_Unbounded_String;
-      if not Exists then
-         return;
-      elsif Kind (Root) /= Map_Kind then
-         Append (Problem, "the settings file ");
-         Append (Problem, File);
-         Append (Problem, " does not read as a JSON object");
-      elsif Contains (Root, "tls") then
-         declare
-            TLS : constant Setting_Value := Get (Root, "tls");
-         begin
-            if Kind (TLS) /= Map_Kind then
-               Append (Problem, "tls in ");
-               Append (Problem, File);
-               Append (Problem, " is not an object");
-            elsif Contains (TLS, "ca_path") then
-               if Kind (Get (TLS, "ca_path")) /= String_Kind then
-                  Append (Problem, "tls.ca_path in ");
-                  Append (Problem, File);
-                  Append (Problem, " is not a string");
-               else
-                  Override := To_Unbounded_String (As_String (Get (TLS, "ca_path")));
-               end if;
-            end if;
-         end;
+      --  By kind: Get_String and Contains read a wrong one as none.
+      if not Settings.Is_Loaded then
+         Append (Problem, "the settings file " & File & " does not read as a JSON object");
+      elsif Settings.Contains ("tls") and then Kind (Settings.Get ("tls")) /= Map_Kind then
+         Append (Problem, "tls in " & File & " is not an object");
+      elsif Settings.Contains ("tls.ca_path") then
+         if Kind (Settings.Get ("tls.ca_path")) = String_Kind then
+            Append (Override, Settings.Get_String ("tls.ca_path"));
+         else
+            Append (Problem, "tls.ca_path in " & File & " is not a string");
+         end if;
       end if;
    end Read_Override;
 

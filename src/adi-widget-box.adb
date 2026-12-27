@@ -227,6 +227,31 @@ package body Adi.Widget.Box is
         (Outer_Size ((0.0, 0.0), Child_Style).Width, Result);
    end Block_Child_Width;
 
+   --  Height, the one a child asks for, within its min-height and
+   --  max-height: a minimum above a maximum wins (CSS 2.1 10.7).
+   --  Percentages resolve against Of_Height, the content box's height,
+   --  and limit nothing while that is Unknown_Height.
+   Unknown_Height : constant Pixel_Type := -1.0;
+
+   function Limited_Height
+     (Child     : Widget'Class;
+      Height    : Pixel_Type;
+      Of_Height : Pixel_Type := Unknown_Height) return Pixel_Type
+   is
+      Style : Resolved_Style renames
+        Ref (Get_Resolved_Part_Handle (Child, Main_Part)).all;
+
+      function Limit (V : Size_Value; Unset : Pixel_Type) return Pixel_Type is
+        (if V.Kind = Fixed
+           and then (Of_Height /= Unknown_Height or else not Adi.CSS_Calc.Has_Percent (V.Size))
+         then Size_To_Px (V, Of_Height) else Unset);
+   begin
+      return Pixel_Type'Max
+        (Pixel_Type'Max
+           (Limit (Style.Min_Height, 0.0), Outer_Size ((0.0, 0.0), Style).Height),
+         Pixel_Type'Min (Height, Limit (Style.Max_Height, Pixel_Type'Last)));
+   end Limited_Height;
+
    --  The used left margin of a block child, CSS 2.1 10.3.3. Inner_Width is
    --  the line the child sits on and Child_W the width already resolved
    --  for the child, so the leftover is what the auto sides share out.
@@ -385,10 +410,12 @@ package body Adi.Widget.Box is
                           Get_Margin_Px (Child_Style);
                      begin
                         Total := Total
-                          + Measure_At_Width
+                          + Limited_Height
                               (Child.all,
-                               Block_Child_Width
-                                 (Child_Style, Content_W, Line, Margin)).Height
+                               Measure_At_Width
+                                 (Child.all,
+                                  Block_Child_Width
+                                    (Child_Style, Content_W, Line, Margin)).Height)
                           + Margin.Top + Margin.Bottom;
                      end;
                   end if;
@@ -435,10 +462,11 @@ package body Adi.Widget.Box is
                   declare
                      Margin : constant Edge_Pixels :=
                        Get_Margin_Px (Child_Style);
-                     Kid : constant Size_2D :=
-                       Measure_At_Width (Child.all, Child_Width (Child.all));
                      Outer_H : constant Pixel_Type :=
-                       Kid.Height + Margin.Top + Margin.Bottom;
+                       Limited_Height
+                         (Child.all,
+                          Measure_At_Width (Child.all, Child_Width (Child.all)).Height)
+                       + Margin.Top + Margin.Bottom;
                   begin
                      if Is_Row_Direction (Direction) then
                         --  Deepest item on each line; the lines are
@@ -512,7 +540,8 @@ package body Adi.Widget.Box is
                           Effective_Child_Min (Child.all);
                         Effective : constant Size_2D :=
                           (Width  => Pixel_Type'Max (Pref.Width, Min.Width),
-                           Height => Pixel_Type'Max (Pref.Height, Min.Height));
+                           Height => Pixel_Type'Max
+                             (Limited_Height (Child.all, Pref.Height), Min.Height));
                         Main_Margins : constant Pixel_Type :=
                           (if Is_Row_Direction (Direction)
                            then Margin.Left + Margin.Right
@@ -562,8 +591,8 @@ package body Adi.Widget.Box is
                         Effective : constant Size_2D :=
                           (Width  =>
                              Pixel_Type'Max (Pref.Width, Min.Width),
-                           Height =>
-                             Pixel_Type'Max (Pref.Height, Min.Height));
+                           Height => Pixel_Type'Max
+                             (Limited_Height (Child.all, Pref.Height), Min.Height));
                      begin
                         Result.Width := Pixel_Type'Max
                           (Result.Width,
@@ -678,11 +707,6 @@ package body Adi.Widget.Box is
                              then Effective_Child_Min (Child.all)
                            else Effective_Min_Size_At_Width
                                   (Child.all, Child_W));
-                        Base_Cap : constant Pixel_Type :=
-                          (if Main_Limit.Kind = Fixed
-                             and then not Adi.CSS_Calc.Has_Percent (Main_Limit.Size)
-                           then Size_To_Px (Main_Limit)
-                           else Pixel_Type'Last);
                         --  A child that cannot shrink is laid out at its
                         --  flex base, so the box needs room for that base
                         --  even though the child would allow less. Zero is
@@ -690,16 +714,16 @@ package body Adi.Widget.Box is
                         Base_Floor : constant Pixel_Type :=
                           (if Content_Min
                              and then Float (Shrink) = 0.0
-                           then Pixel_Type'Min
-                                  (Base_Cap,
-                                   Resolved_Flex_Base
+                           then Capped
+                                  (Resolved_Flex_Base
                                      (Child          => Child.all,
                                       Direction      => Direction,
                                       Assigned_Width =>
                                         (if Child_W = Unknown_Width
                                          then Unknown_Assigned_Width
                                          else Child_W),
-                                      Container_Main => 0.0))
+                                      Container_Main => 0.0),
+                                   Main_Limit)
                            else 0.0);
                         Main_Margins : constant Pixel_Type :=
                           (if Is_Row_Direction (Direction)
@@ -839,10 +863,13 @@ package body Adi.Widget.Box is
       CSS_Min : constant Size_2D := Get_Min_Size (Widget (W));
       Result  : constant Size_2D :=
         Aggregate_Child_Minimums (W, Content_Min => False);
+      Style   : Resolved_Style renames
+        Ref (Get_Resolved_Part_Handle (W, Main_Part)).all;
    begin
+      --  What its children demand past its own maximum overflows it.
       return
-        (Width  => Pixel_Type'Max (CSS_Min.Width, Result.Width),
-         Height => Pixel_Type'Max (CSS_Min.Height, Result.Height));
+        (Width  => Pixel_Type'Max (CSS_Min.Width, Capped (Result.Width, Style.Max_Width)),
+         Height => Pixel_Type'Max (CSS_Min.Height, Capped (Result.Height, Style.Max_Height)));
    end Get_Min_Size;
 
    overriding function Get_Content_Min_Size (W : Box_Widget) return Size_2D is
@@ -918,13 +945,13 @@ overriding procedure Layout (W : in out Box_Widget) is
                            --  take rather than for the single line it
                            --  would like unconstrained.
                            Child_H : constant Pixel_Type :=
-                             (if Child_Style.Height.Kind = Fixed
-                                and then Adi.CSS_Calc.Has_Percent (Child_Style.Height.Size)
-                              then Pixel_Type'Max
-                                     (Outer_Size ((0.0, 0.0), Child_Style).Height,
-                                      Size_To_Px (Child_Style.Height, Content.Height))
-                              else Measure_At_Width
-                                     (Child.all, Child_W).Height);
+                             Limited_Height
+                               (Child.all,
+                                (if Child_Style.Height.Kind = Fixed
+                                   and then Adi.CSS_Calc.Has_Percent (Child_Style.Height.Size)
+                                 then Size_To_Px (Child_Style.Height, Content.Height)
+                                 else Measure_At_Width (Child.all, Child_W).Height),
+                                Content.Height);
                         begin
                            Set_Geometry (Child.all, (
                               X      => Child_X,

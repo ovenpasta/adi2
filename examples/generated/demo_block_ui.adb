@@ -95,82 +95,84 @@ package body Demo_Block_UI is
       Box_5 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
       Box_6 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
       Label_4 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("A declared width is honoured");
-      Label_5 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("A child is laid out at the width it declares, in pixels or as a fraction of the container's content area. Declaring none spans that area instead, and max-width caps whichever of the two applies. What is left over stays to the right unless a margin says otherwise.");
+      Label_5 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("A child is laid out at the width it declares, in pixels or as a fraction of the container's content area. Declaring none spans that area instead, and max-width caps whichever of the two applies. min-height and max-height limit the 22px every bar declares. What is left over stays to the right unless a margin says otherwise.");
       Label_6 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("The last three are the two edges of the box. A margin sits outside the width, so it comes off an automatic one and only moves a declared one along. Padding sits inside it, so both of the bottom pair are the same box with the text starting further in.");
       Box_7 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
       Label_7 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("no width");
       Label_8 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("width: 120px");
       Label_9 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("width: 45%");
       Label_10 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("max-width: 160px");
-      Label_11 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("margin-left: 48px");
-      Label_12 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("same margin, width: 280px");
-      Label_13 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("same width, padding-left: 48px");
+      Label_11 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("min-height: 36px");
+      Label_12 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("max-height: 16px");
+      Label_13 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("margin-left: 48px");
+      Label_14 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("same margin, width: 280px");
+      Label_15 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("same width, padding-left: 48px");
       Box_8 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
-      Label_14 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("min(), max() and clamp()");
-      Label_15 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("Each compares a share of the box with lengths; the green bar is half the box. max() is never narrower than 220px, min() never wider than 400px, and clamp() stays between 200px and 250px. Resize the window: every bar follows the box until it reaches a length of its own.");
+      Label_16 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("min(), max() and clamp()");
+      Label_17 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("Each compares a share of the box with lengths; the green bar is half the box. max() is never narrower than 220px, min() never wider than 400px, and clamp() stays between 200px and 250px. Resize the window: every bar follows the box until it reaches a length of its own.");
       Box_9 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
-      Label_16 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("50%");
-      Label_17 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("max(50%, 220px)");
-      Label_18 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("min(100%, 400px)");
-      Label_19 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("clamp(200px, 50%, 250px)");
+      Label_18 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("50%");
+      Label_19 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("max(50%, 220px)");
+      Label_20 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("min(100%, 400px)");
+      Label_21 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("clamp(200px, 50%, 250px)");
       Box_10 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
-      Label_20 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("An auto margin takes what is left over");
-      Label_21 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("With a width to leave something over, one auto margin swallows all of it and pushes the child to the far edge, and two split it evenly, which is how a block centres. Without a width there is nothing left to take: the child spans the container and both margins come out zero.");
+      Label_22 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("An auto margin takes what is left over");
+      Label_23 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("With a width to leave something over, one auto margin swallows all of it and pushes the child to the far edge, and two split it evenly, which is how a block centres. Without a width there is nothing left to take: the child spans the container and both margins come out zero.");
       Box_11 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
-      Label_22 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("margin-left and -right: auto");
-      Label_23 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("margin-left: auto");
-      Label_24 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("both auto, no width");
+      Label_24 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("margin-left and -right: auto");
+      Label_25 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("margin-left: auto");
+      Label_26 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("both auto, no width");
       Box_12 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
-      Label_25 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("A declared height is honoured");
-      Label_26 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("The height a child declares is taken the same way its width is. A child that declares none gets its content's height, which for a box with nothing in it is the next section.");
+      Label_27 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("A declared height is honoured");
+      Label_28 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("The height a child declares is taken the same way its width is. A child that declares none gets its content's height, which for a box with nothing in it is the next section.");
       Box_13 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
-      Label_27 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("height: 20px");
-      Label_28 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("height: 34px");
-      Label_29 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("height: 48px");
+      Label_29 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("height: 20px");
+      Label_30 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("height: 34px");
+      Label_31 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("height: 48px");
       Box_14 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
-      Label_30 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("A child with nothing in it takes no height");
-      Label_31 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("The right-hand box carries two extra children between its bars, each with height: auto and nothing inside. An empty child measures nothing and is never stretched to fill, so the two boxes are indistinguishable.");
+      Label_32 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("A child with nothing in it takes no height");
+      Label_33 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("The right-hand box carries two extra children between its bars, each with height: auto and nothing inside. An empty child measures nothing and is never stretched to fill, so the two boxes are indistinguishable.");
       Box_15 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
       Box_16 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
-      Label_32 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("two bars");
+      Label_34 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("two bars");
       Box_17 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
       Box_18 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
       Box_19 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
       Box_20 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
-      Label_33 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("two bars, two empty children");
+      Label_35 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("two bars, two empty children");
       Box_21 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
       Box_22 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
       Box_23 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
       Box_24 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
       Box_25 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
       Box_26 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
-      Label_34 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("A percentage height");
-      Label_35 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("A percentage resolves against the container's content box, not against whatever height the child came in with, so it holds on every pass. These three take all of it, half of it and a quarter of it.");
+      Label_36 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("A percentage height");
+      Label_37 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("A percentage resolves against the container's content box, not against whatever height the child came in with, so it holds on every pass. These three take all of it, half of it and a quarter of it.");
       Box_27 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
       Box_28 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
-      Label_36 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("height: 100%");
+      Label_38 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("height: 100%");
       Box_29 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
       Box_30 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
       Box_31 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
-      Label_37 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("height: 50%");
+      Label_39 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("height: 50%");
       Box_32 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
       Box_33 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
       Box_34 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
-      Label_38 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("height: 25%");
+      Label_40 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("height: 25%");
       Box_35 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
       Box_36 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
       Box_37 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
-      Label_39 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("Block and flex");
-      Label_40 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("The same three children, once under a box that declares nothing and once under display: flex. Both give each child the width it asks for; block stacks them down the content area while flex ranges them along a row and divides what is left over. demo_flex is the reference for what flex does from there.");
+      Label_41 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("Block and flex");
+      Label_42 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("The same three children, once under a box that declares nothing and once under display: flex. Both give each child the width it asks for; block stacks them down the content area while flex ranges them along a row and divides what is left over. demo_flex is the reference for what flex does from there.");
       Box_38 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
       Box_39 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
-      Label_41 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("no display");
+      Label_43 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("no display");
       Box_40 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
       Box_41 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
       Box_42 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
       Box_43 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
       Box_44 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
-      Label_42 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("display: flex");
+      Label_44 : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle ("display: flex");
       Box_45 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
       Box_46 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
       Box_47 : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
@@ -304,15 +306,25 @@ package body Demo_Block_UI is
         (Source     => Source,
          W          => +Label_11,
          Tag_Name   => "label",
-         Class_Name => "bar indent");
+         Class_Name => "bar hmin");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
          W          => +Label_12,
          Tag_Name   => "label",
-         Class_Name => "bar w280 indent");
+         Class_Name => "bar hcap");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
          W          => +Label_13,
+         Tag_Name   => "label",
+         Class_Name => "bar indent");
+      Adi.CSS_Source.Bind_Selector_Set
+        (Source     => Source,
+         W          => +Label_14,
+         Tag_Name   => "label",
+         Class_Name => "bar w280 indent");
+      Adi.CSS_Source.Bind_Selector_Set
+        (Source     => Source,
+         W          => +Label_15,
          Tag_Name   => "label",
          Class_Name => "bar w280 inset");
       Adi.CSS_Source.Bind_Selector_Set
@@ -322,12 +334,12 @@ package body Demo_Block_UI is
          Class_Name => "section");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
-         W          => +Label_14,
+         W          => +Label_16,
          Tag_Name   => "label",
          Class_Name => "caption");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
-         W          => +Label_15,
+         W          => +Label_17,
          Tag_Name   => "label",
          Class_Name => "note");
       Adi.CSS_Source.Bind_Selector_Set
@@ -337,22 +349,22 @@ package body Demo_Block_UI is
          Class_Name => "demo");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
-         W          => +Label_16,
+         W          => +Label_18,
          Tag_Name   => "label",
          Class_Name => "bar half-wide");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
-         W          => +Label_17,
+         W          => +Label_19,
          Tag_Name   => "label",
          Class_Name => "bar at-least");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
-         W          => +Label_18,
+         W          => +Label_20,
          Tag_Name   => "label",
          Class_Name => "bar at-most");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
-         W          => +Label_19,
+         W          => +Label_21,
          Tag_Name   => "label",
          Class_Name => "bar between");
       Adi.CSS_Source.Bind_Selector_Set
@@ -362,12 +374,12 @@ package body Demo_Block_UI is
          Class_Name => "section");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
-         W          => +Label_20,
+         W          => +Label_22,
          Tag_Name   => "label",
          Class_Name => "caption");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
-         W          => +Label_21,
+         W          => +Label_23,
          Tag_Name   => "label",
          Class_Name => "note");
       Adi.CSS_Source.Bind_Selector_Set
@@ -377,17 +389,17 @@ package body Demo_Block_UI is
          Class_Name => "demo");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
-         W          => +Label_22,
+         W          => +Label_24,
          Tag_Name   => "label",
          Class_Name => "bar centred");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
-         W          => +Label_23,
+         W          => +Label_25,
          Tag_Name   => "label",
          Class_Name => "bar pushed");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
-         W          => +Label_24,
+         W          => +Label_26,
          Tag_Name   => "label",
          Class_Name => "bar auto-width");
       Adi.CSS_Source.Bind_Selector_Set
@@ -397,12 +409,12 @@ package body Demo_Block_UI is
          Class_Name => "section");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
-         W          => +Label_25,
+         W          => +Label_27,
          Tag_Name   => "label",
          Class_Name => "caption");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
-         W          => +Label_26,
+         W          => +Label_28,
          Tag_Name   => "label",
          Class_Name => "note");
       Adi.CSS_Source.Bind_Selector_Set
@@ -412,17 +424,17 @@ package body Demo_Block_UI is
          Class_Name => "demo");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
-         W          => +Label_27,
+         W          => +Label_29,
          Tag_Name   => "label",
          Class_Name => "bar h20");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
-         W          => +Label_28,
+         W          => +Label_30,
          Tag_Name   => "label",
          Class_Name => "bar h34");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
-         W          => +Label_29,
+         W          => +Label_31,
          Tag_Name   => "label",
          Class_Name => "bar h48");
       Adi.CSS_Source.Bind_Selector_Set
@@ -432,12 +444,12 @@ package body Demo_Block_UI is
          Class_Name => "section");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
-         W          => +Label_30,
+         W          => +Label_32,
          Tag_Name   => "label",
          Class_Name => "caption");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
-         W          => +Label_31,
+         W          => +Label_33,
          Tag_Name   => "label",
          Class_Name => "note");
       Adi.CSS_Source.Bind_Selector_Set
@@ -452,7 +464,7 @@ package body Demo_Block_UI is
          Class_Name => "case");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
-         W          => +Label_32,
+         W          => +Label_34,
          Tag_Name   => "label",
          Class_Name => "case-label");
       Adi.CSS_Source.Bind_Selector_Set
@@ -477,7 +489,7 @@ package body Demo_Block_UI is
          Class_Name => "case");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
-         W          => +Label_33,
+         W          => +Label_35,
          Tag_Name   => "label",
          Class_Name => "case-label");
       Adi.CSS_Source.Bind_Selector_Set
@@ -512,12 +524,12 @@ package body Demo_Block_UI is
          Class_Name => "section");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
-         W          => +Label_34,
+         W          => +Label_36,
          Tag_Name   => "label",
          Class_Name => "caption");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
-         W          => +Label_35,
+         W          => +Label_37,
          Tag_Name   => "label",
          Class_Name => "note");
       Adi.CSS_Source.Bind_Selector_Set
@@ -532,7 +544,7 @@ package body Demo_Block_UI is
          Class_Name => "case");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
-         W          => +Label_36,
+         W          => +Label_38,
          Tag_Name   => "label",
          Class_Name => "case-label");
       Adi.CSS_Source.Bind_Selector_Set
@@ -552,7 +564,7 @@ package body Demo_Block_UI is
          Class_Name => "case");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
-         W          => +Label_37,
+         W          => +Label_39,
          Tag_Name   => "label",
          Class_Name => "case-label");
       Adi.CSS_Source.Bind_Selector_Set
@@ -572,7 +584,7 @@ package body Demo_Block_UI is
          Class_Name => "case");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
-         W          => +Label_38,
+         W          => +Label_40,
          Tag_Name   => "label",
          Class_Name => "case-label");
       Adi.CSS_Source.Bind_Selector_Set
@@ -592,12 +604,12 @@ package body Demo_Block_UI is
          Class_Name => "section");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
-         W          => +Label_39,
+         W          => +Label_41,
          Tag_Name   => "label",
          Class_Name => "caption");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
-         W          => +Label_40,
+         W          => +Label_42,
          Tag_Name   => "label",
          Class_Name => "note");
       Adi.CSS_Source.Bind_Selector_Set
@@ -612,7 +624,7 @@ package body Demo_Block_UI is
          Class_Name => "case");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
-         W          => +Label_41,
+         W          => +Label_43,
          Tag_Name   => "label",
          Class_Name => "case-label");
       Adi.CSS_Source.Bind_Selector_Set
@@ -642,7 +654,7 @@ package body Demo_Block_UI is
          Class_Name => "case");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
-         W          => +Label_42,
+         W          => +Label_44,
          Tag_Name   => "label",
          Class_Name => "case-label");
       Adi.CSS_Source.Bind_Selector_Set
@@ -680,73 +692,75 @@ package body Demo_Block_UI is
       Adi.Widget.Add_Child (+Box_7, +Label_11);
       Adi.Widget.Add_Child (+Box_7, +Label_12);
       Adi.Widget.Add_Child (+Box_7, +Label_13);
+      Adi.Widget.Add_Child (+Box_7, +Label_14);
+      Adi.Widget.Add_Child (+Box_7, +Label_15);
       Adi.Widget.Add_Child (+Box_6, +Label_4);
       Adi.Widget.Add_Child (+Box_6, +Label_5);
       Adi.Widget.Add_Child (+Box_6, +Label_6);
       Adi.Widget.Add_Child (+Box_6, +Box_7);
-      Adi.Widget.Add_Child (+Box_9, +Label_16);
-      Adi.Widget.Add_Child (+Box_9, +Label_17);
       Adi.Widget.Add_Child (+Box_9, +Label_18);
       Adi.Widget.Add_Child (+Box_9, +Label_19);
-      Adi.Widget.Add_Child (+Box_8, +Label_14);
-      Adi.Widget.Add_Child (+Box_8, +Label_15);
+      Adi.Widget.Add_Child (+Box_9, +Label_20);
+      Adi.Widget.Add_Child (+Box_9, +Label_21);
+      Adi.Widget.Add_Child (+Box_8, +Label_16);
+      Adi.Widget.Add_Child (+Box_8, +Label_17);
       Adi.Widget.Add_Child (+Box_8, +Box_9);
-      Adi.Widget.Add_Child (+Box_11, +Label_22);
-      Adi.Widget.Add_Child (+Box_11, +Label_23);
       Adi.Widget.Add_Child (+Box_11, +Label_24);
-      Adi.Widget.Add_Child (+Box_10, +Label_20);
-      Adi.Widget.Add_Child (+Box_10, +Label_21);
+      Adi.Widget.Add_Child (+Box_11, +Label_25);
+      Adi.Widget.Add_Child (+Box_11, +Label_26);
+      Adi.Widget.Add_Child (+Box_10, +Label_22);
+      Adi.Widget.Add_Child (+Box_10, +Label_23);
       Adi.Widget.Add_Child (+Box_10, +Box_11);
-      Adi.Widget.Add_Child (+Box_13, +Label_27);
-      Adi.Widget.Add_Child (+Box_13, +Label_28);
       Adi.Widget.Add_Child (+Box_13, +Label_29);
-      Adi.Widget.Add_Child (+Box_12, +Label_25);
-      Adi.Widget.Add_Child (+Box_12, +Label_26);
+      Adi.Widget.Add_Child (+Box_13, +Label_30);
+      Adi.Widget.Add_Child (+Box_13, +Label_31);
+      Adi.Widget.Add_Child (+Box_12, +Label_27);
+      Adi.Widget.Add_Child (+Box_12, +Label_28);
       Adi.Widget.Add_Child (+Box_12, +Box_13);
       Adi.Widget.Add_Child (+Box_17, +Box_18);
       Adi.Widget.Add_Child (+Box_17, +Box_19);
-      Adi.Widget.Add_Child (+Box_16, +Label_32);
+      Adi.Widget.Add_Child (+Box_16, +Label_34);
       Adi.Widget.Add_Child (+Box_16, +Box_17);
       Adi.Widget.Add_Child (+Box_21, +Box_22);
       Adi.Widget.Add_Child (+Box_21, +Box_23);
       Adi.Widget.Add_Child (+Box_21, +Box_24);
       Adi.Widget.Add_Child (+Box_21, +Box_25);
-      Adi.Widget.Add_Child (+Box_20, +Label_33);
+      Adi.Widget.Add_Child (+Box_20, +Label_35);
       Adi.Widget.Add_Child (+Box_20, +Box_21);
       Adi.Widget.Add_Child (+Box_15, +Box_16);
       Adi.Widget.Add_Child (+Box_15, +Box_20);
-      Adi.Widget.Add_Child (+Box_14, +Label_30);
-      Adi.Widget.Add_Child (+Box_14, +Label_31);
+      Adi.Widget.Add_Child (+Box_14, +Label_32);
+      Adi.Widget.Add_Child (+Box_14, +Label_33);
       Adi.Widget.Add_Child (+Box_14, +Box_15);
       Adi.Widget.Add_Child (+Box_29, +Box_30);
-      Adi.Widget.Add_Child (+Box_28, +Label_36);
+      Adi.Widget.Add_Child (+Box_28, +Label_38);
       Adi.Widget.Add_Child (+Box_28, +Box_29);
       Adi.Widget.Add_Child (+Box_32, +Box_33);
-      Adi.Widget.Add_Child (+Box_31, +Label_37);
+      Adi.Widget.Add_Child (+Box_31, +Label_39);
       Adi.Widget.Add_Child (+Box_31, +Box_32);
       Adi.Widget.Add_Child (+Box_35, +Box_36);
-      Adi.Widget.Add_Child (+Box_34, +Label_38);
+      Adi.Widget.Add_Child (+Box_34, +Label_40);
       Adi.Widget.Add_Child (+Box_34, +Box_35);
       Adi.Widget.Add_Child (+Box_27, +Box_28);
       Adi.Widget.Add_Child (+Box_27, +Box_31);
       Adi.Widget.Add_Child (+Box_27, +Box_34);
-      Adi.Widget.Add_Child (+Box_26, +Label_34);
-      Adi.Widget.Add_Child (+Box_26, +Label_35);
+      Adi.Widget.Add_Child (+Box_26, +Label_36);
+      Adi.Widget.Add_Child (+Box_26, +Label_37);
       Adi.Widget.Add_Child (+Box_26, +Box_27);
       Adi.Widget.Add_Child (+Box_40, +Box_41);
       Adi.Widget.Add_Child (+Box_40, +Box_42);
       Adi.Widget.Add_Child (+Box_40, +Box_43);
-      Adi.Widget.Add_Child (+Box_39, +Label_41);
+      Adi.Widget.Add_Child (+Box_39, +Label_43);
       Adi.Widget.Add_Child (+Box_39, +Box_40);
       Adi.Widget.Add_Child (+Box_45, +Box_46);
       Adi.Widget.Add_Child (+Box_45, +Box_47);
       Adi.Widget.Add_Child (+Box_45, +Box_48);
-      Adi.Widget.Add_Child (+Box_44, +Label_42);
+      Adi.Widget.Add_Child (+Box_44, +Label_44);
       Adi.Widget.Add_Child (+Box_44, +Box_45);
       Adi.Widget.Add_Child (+Box_38, +Box_39);
       Adi.Widget.Add_Child (+Box_38, +Box_44);
-      Adi.Widget.Add_Child (+Box_37, +Label_39);
-      Adi.Widget.Add_Child (+Box_37, +Label_40);
+      Adi.Widget.Add_Child (+Box_37, +Label_41);
+      Adi.Widget.Add_Child (+Box_37, +Label_42);
       Adi.Widget.Add_Child (+Box_37, +Box_38);
       Adi.Widget.Add_Child (+Root, +Label_1);
       Adi.Widget.Add_Child (+Root, +Box_1);

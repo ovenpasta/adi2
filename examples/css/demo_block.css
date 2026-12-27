@@ -126,6 +126,8 @@
 .w120 { width: 120px; }
 .w45  { width: 45%; }
 .wcap { max-width: 160px; }
+.hmin { min-height: 36px; }
+.hcap { max-height: 16px; }
 .w280 { width: 280px; }
 
 /* min(), max() and clamp() */

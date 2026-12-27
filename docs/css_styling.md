@@ -513,6 +513,8 @@ A percentage `width` or `height` needs a containing block, which only the layout
 
 A flex container whose own main size is still being decided — the question a percentage would resolve against — has nothing to take a fraction of. The item falls back to its content size there, which is what CSS does with an unresolvable percentage.
 
+`min-height` and `max-height` limit a block child's height, a minimum above a maximum winning (CSS 2.1 §10.7); a percentage is of the same basis as `height`'s, and limits nothing while the container is measured.
+
 `height: 100%` on a block child fills the container's content box, and `height: 50%` takes half of it, on every layout pass; `width` behaves the same way across the other axis. Unlike CSS 2.1 §10.5, the basis does not have to be a *declared* height: a container sized by its own content, or by the window, is still a basis. The alternative — treating the percentage as `auto` unless the container declares a height — would leave `height: 100%` at `0` for the common case of a root panel that the window sizes, which is the case that most needs to work.
 
 ### Borders

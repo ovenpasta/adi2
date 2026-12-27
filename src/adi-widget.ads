@@ -1505,6 +1505,10 @@ private
    --  Children in layout and not absolutely positioned.
    function In_Flow_Count (W : Widget'Class) return Natural;
 
+   --  What Maximum leaves of a content minimum (CSS Flexbox 4.5). A
+   --  percentage has no container to resolve against here.
+   function Capped (Content : Pixel_Type; Maximum : Size_Value) return Pixel_Type;
+
    --  Get_Min_Size, and Get_Content_Min_Size or, where Width is known,
    --  Get_Content_Min_Size_At_Width, asked once a layout as
    --  Get_Preferred_Size and Measure_At_Width are.

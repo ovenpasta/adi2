@@ -9316,8 +9316,6 @@ package body Adi.Widget is
       return Result;
    end Measure_At_Width;
 
-   --  What Maximum leaves of a content minimum (CSS Flexbox 4.5). A
-   --  percentage has no container to resolve against here.
    function Capped (Content : Pixel_Type; Maximum : Size_Value) return Pixel_Type is
      (if Maximum.Kind = Fixed and then not Adi.CSS_Calc.Has_Percent (Maximum.Size)
       then Pixel_Type'Min (Content, Size_To_Px (Maximum))

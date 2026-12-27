@@ -21,7 +21,7 @@
       <!-- a declared width is honoured -->
       <box class="section">
         <label text="A declared width is honoured" class="caption"/>
-        <label text="A child is laid out at the width it declares, in pixels or as a fraction of the container's content area. Declaring none spans that area instead, and max-width caps whichever of the two applies. What is left over stays to the right unless a margin says otherwise."
+        <label text="A child is laid out at the width it declares, in pixels or as a fraction of the container's content area. Declaring none spans that area instead, and max-width caps whichever of the two applies. min-height and max-height limit the 22px every bar declares. What is left over stays to the right unless a margin says otherwise."
                class="note"/>
         <label text="The last three are the two edges of the box. A margin sits outside the width, so it comes off an automatic one and only moves a declared one along. Padding sits inside it, so both of the bottom pair are the same box with the text starting further in."
                class="note"/>
@@ -30,6 +30,8 @@
           <label text="width: 120px" class="bar w120"/>
           <label text="width: 45%" class="bar w45"/>
           <label text="max-width: 160px" class="bar wcap"/>
+          <label text="min-height: 36px" class="bar hmin"/>
+          <label text="max-height: 16px" class="bar hcap"/>
           <label text="margin-left: 48px" class="bar indent"/>
           <label text="same margin, width: 280px" class="bar w280 indent"/>
           <label text="same width, padding-left: 48px" class="bar w280 inset"/>

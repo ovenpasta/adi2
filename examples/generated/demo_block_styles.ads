@@ -271,6 +271,32 @@ package Demo_Block_Styles is
       others => <>
    ];
 
+   --  Style for class 'hmin'
+   Hmin_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Min_Height (Size (Px (36.0)))
+     .Build;
+
+   --  Part styles bundle for class 'hmin'
+   Hmin_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => Hmin_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
+   --  Style for class 'hcap'
+   Hcap_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Max_Height (Size (Px (16.0)))
+     .Build;
+
+   --  Part styles bundle for class 'hcap'
+   Hcap_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => Hcap_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
    --  Style for class 'w280'
    W280_Class_Widget : constant Widget_Style :=
      Style_Of

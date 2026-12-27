@@ -3,6 +3,7 @@
 
 pragma Ada_2022;
 
+with Adi.CSS_Calc;
 with Adi.Bidi;
 with Adi.Font;
 with Adi.Layout_Util; use Adi.Layout_Util;
@@ -664,9 +665,15 @@ package body Adi.Widget.Label is
                         Needed := Content_H
                                   + Pad.Top + Pad.Bottom
                                   + Border.Top + Border.Bottom;
-                        if Needed > W.Geometry.Height then
-                           W.Geometry.Height := Needed;
+                        --  Text past its max-height overflows it (CSS 2.1
+                        --  10.7).
+                        if Main_Style.Max_Height.Kind = Fixed
+                          and then not Adi.CSS_Calc.Has_Percent (Main_Style.Max_Height.Size)
+                        then
+                           Needed := Pixel_Type'Min
+                             (Needed, Size_To_Px (Main_Style.Max_Height));
                         end if;
+                        W.Geometry.Height := Pixel_Type'Max (W.Geometry.Height, Needed);
 
                         Reflow_Content := Content_Box
                           (W.Geometry, Main_Style);

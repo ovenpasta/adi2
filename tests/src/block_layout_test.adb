@@ -792,6 +792,72 @@ procedure Block_Layout_Test is
       Assert (Placed (Row, Geom, Kid) = (-30.0, 0.0, 24.0, 24.0), "and so does an offset");
    end Test_Negative_Lengths;
 
+   --  min-height and max-height bound a child's height, and with it the
+   --  parent measured around it -- CSS 2.1 10.7.
+   procedure Test_Height_Is_Limited is
+      Stack  : constant Style_Rules := (others => <>);
+      Column_Rules : constant Style_Rules :=
+        (Display => Set (Flex), Flex_Direction => Set (Column), others => <>);
+      Row_Rules    : constant Style_Rules :=
+        (Display => Set (Flex), Align_Items => Set (Flex_Start), others => <>);
+
+      --  Kid, over content 30 high, and a box 10 high in a Middle box of
+      --  a 200 by 100 one.
+      procedure Check
+        (Name : String; Middle, Kid : Style_Rules; Kid_H, Middle_H : Pixel_Type;
+         Held : Style_Rules := (Height => Set (Size (Px (30.0))),
+                                Min_Height => Set (Size (Px (30.0))), others => <>);
+         Held_H : Pixel_Type := 30.0)
+      is
+         Boxes : array (1 .. 5) of Widget_Handle :=
+           [others => Adi.Widget.Box."+" (Adi.Widget.Box.Create_Handle)];
+         Rules : constant array (1 .. 5) of Style_Rules :=
+           [Stack, Middle, Kid, Held, (Height => Set (Size (Px (10.0))), others => <>)];
+      begin
+         for I in Boxes'Range loop
+            Set_Part_Style (Boxes (I), Main_Part, From (Rules (I)).Build);
+         end loop;
+         Add_Child (Boxes (3), Boxes (4));
+         Add_Child (Boxes (2), Boxes (3));
+         Add_Child (Boxes (2), Boxes (5));
+         Add_Child (Boxes (1), Boxes (2));
+         Set_Geometry (Boxes (1), (0.0, 0.0, 200.0, 100.0));
+         for Pass in 1 .. 2 loop
+            Layout (Boxes (1));
+            Assert_Close (Get_Geometry (Boxes (3)).Height, Kid_H, Name & ", pass" & Pass'Image);
+            Assert_Close (Get_Geometry (Boxes (2)).Height, Middle_H, Name & ", its parent");
+            Assert_Close (Get_Geometry (Boxes (4)).Height, Held_H, Name & ", its content");
+         end loop;
+         Destroy (Boxes (1));
+      end Check;
+
+      function Limits (Low, High : Length_Value) return Style_Rules is
+        (Min_Height => Set (Size (Low)), Max_Height => Set (Size (High)), others => <>);
+      Tall : constant Style_Rules := (Height => Set (Size (Px (80.0))), others => <>);
+   begin
+      Section ("a child's height is clamped by its limits");
+
+      Check ("min-height", Stack, (Min_Height => Set (Size (Px (50.0))), others => <>), 50.0, 60.0);
+      Check ("max-height", Stack, (Max_Height => Set (Size (Px (20.0))), others => <>), 20.0, 30.0);
+      Check ("the minimum wins", Stack, Limits (Px (40.0), Px (20.0)), 40.0, 50.0);
+      Check ("over a declared height", Stack,
+             (Limits (Px (0.0), Px (25.0)) with delta Height => Set (Size (Px (60.0)))),
+             25.0, 35.0);
+      Check ("not below its padding", Stack,
+             (Limits (Px (0.0), Px (5.0)) with delta Padding => Set (CSS_Box (Px (15.0)))),
+             30.0, 40.0);
+      Check ("a percentage min-height", Tall, Limits (Pct (50.0), Pct (90.0)), 40.0, 80.0);
+      Check ("a percentage max-height", Tall, Limits (Px (0.0), Pct (25.0)), 20.0, 80.0);
+      Check ("a percentage of a content-sized parent", Stack, Limits (Px (0.0), Pct (50.0)),
+             20.0, 40.0);
+      Check ("in a column", Column_Rules, Limits (Px (0.0), Px (20.0)), 20.0, 30.0);
+      Check ("a minimum in a column", Column_Rules, Limits (Px (50.0), Px (60.0)), 50.0, 60.0);
+      Check ("in a row", Row_Rules, Limits (Px (0.0), Px (20.0)), 20.0, 20.0);
+      Check ("a flex container fills it", Stack,
+             (Row_Rules with delta Align_Items => Set (Stretch), Min_Height => Set (Size (Px (50.0)))),
+             50.0, 60.0, Held => (Width => Set (Size (Px (20.0))), others => <>), Held_H => 50.0);
+   end Test_Height_Is_Limited;
+
 begin
    Start_Suite ("Block Layout Test");
 
@@ -808,6 +874,7 @@ begin
    Test_Padding_Larger_Than_The_Box;
    Test_Border_Box_Holds_Its_Padding;
    Test_Negative_Lengths;
+   Test_Height_Is_Limited;
 
    Finish;
 end Block_Layout_Test;

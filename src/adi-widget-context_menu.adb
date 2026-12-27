@@ -6,6 +6,7 @@ pragma Ada_2022;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Adi.CSS_Styles;         use Adi.CSS_Styles;
 with Adi.Layout_Util;        use Adi.Layout_Util;
+with Adi.SDL.Events;
 
 package body Adi.Widget.Context_Menu is
 
@@ -53,6 +54,17 @@ package body Adi.Widget.Context_Menu is
       X, Y   : Pixel_Type;
       Button : Mouse_Button;
       Clicks : Natural := 1);
+
+   --  The rows. Uppermost overlay while the menu is open, so a key goes to
+   --  it whatever holds the focus, which stays where it is.
+   type Menu_Popup is new Popup_Lists.List_Box_Widget with null record;
+
+   --  Escape closes the menu.
+   overriding procedure On_Key_Down
+     (W        : in out Menu_Popup;
+      Scancode : Adi.SDL.Events.SDL_Scancode;
+      Key_Mod  : Adi.SDL.Events.SDL_Keymod;
+      Repeat   : Boolean);
 
    use type Popup_Lists.List_Box_Handle;
 
@@ -108,17 +120,33 @@ package body Adi.Widget.Context_Menu is
    Default_Menu_Styles : Part_Style_Holders.Holder;
    Default_Item_Styles : Part_Style_Holders.Holder;
 
-   function Find_Owner
-     (Dismiss : Dismiss_Layer_Widget_Access) return Context_Menu_Access
-   is
+   --  The menu whose popup or dismiss layer H is, or null.
+   function Owner_Of (H : Widget_Handle) return Context_Menu_Access is
    begin
-      for I in 1 .. Natural (Menu_Bindings.Length) loop
-         if Menu_Bindings.Element (I).Dismiss = Dismiss then
-            return Menu_Bindings.Element (I).Owner;
+      for B of Menu_Bindings loop
+         if H in B.Popup_WH | B.Dismiss_WH then
+            return B.Owner;
          end if;
       end loop;
       return null;
-   end Find_Owner;
+   end Owner_Of;
+
+   overriding procedure On_Key_Down
+     (W        : in out Menu_Popup;
+      Scancode : Adi.SDL.Events.SDL_Scancode;
+      Key_Mod  : Adi.SDL.Events.SDL_Keymod;
+      Repeat   : Boolean)
+   is
+      use type Adi.SDL.Events.SDL_Scancode;
+      Owner : constant Context_Menu_Access := Owner_Of (Get_Handle (W));
+   begin
+      if Scancode = Adi.SDL.Events.SDL_SCANCODE_ESCAPE and then Owner /= null then
+         Hide (Owner.all);
+      else
+         Popup_Lists.On_Key_Down
+           (Popup_Lists.List_Box_Widget (W), Scancode, Key_Mod, Repeat);
+      end if;
+   end On_Key_Down;
 
    procedure Register_Binding
      (Popup_H : Popup_Lists.List_Box_Handle;
@@ -181,7 +209,7 @@ package body Adi.Widget.Context_Menu is
       Clicks : Natural := 1)
    is
       pragma Unreferenced (X, Y, Clicks);
-      Owner : constant Context_Menu_Access := Find_Owner (W'Unchecked_Access);
+      Owner : constant Context_Menu_Access := Owner_Of (Get_Handle (W));
    begin
       if Button /= Left_Button or else Owner = null then
          return;
@@ -347,16 +375,9 @@ package body Adi.Widget.Context_Menu is
       Clicks : Natural)
    is
       pragma Unreferenced (Clicks);
-      Owner : Context_Menu_Access := null;
+      Owner : constant Context_Menu_Access := Owner_Of (W);
       Label_Text : Unbounded_String := Null_Unbounded_String;
    begin
-      for I in 1 .. Natural (Menu_Bindings.Length) loop
-         if Menu_Bindings.Element (I).Popup_WH = W then
-            Owner := Menu_Bindings.Element (I).Owner;
-            exit;
-         end if;
-      end loop;
-
       if Owner = null then
          return;
       end if;
@@ -404,8 +425,11 @@ package body Adi.Widget.Context_Menu is
    function Create return Context_Menu_Access is
       Result  : constant Context_Menu_Access := new Context_Menu_Impl;
       Dismiss : constant Dismiss_Layer_Widget_Access := new Dismiss_Layer_Widget;
-      PH      : constant Popup_Lists.List_Box_Handle := Popup_Lists.Create_Handle;
+      Popup   : constant Widget_Access := new Menu_Popup;
+      PH      : Popup_Lists.List_Box_Handle;
    begin
+      Register_Widget (Popup);
+      PH := Popup_Lists.Try_As_List_Box (Get_Handle (Popup.all));
       Result.Popup := PH;
       Popup_Lists.Set_Selection_Mode (PH, Popup_Lists.Single_Selection);
       Set_Flag (+PH, Focusable, False);

@@ -623,6 +623,8 @@ begin
    Expect (Form_Of ("", "ab" & ASCII.NUL)'Image, "UNKNOWN", "a binary byte");
    Check (Ada.Strings.Fixed.Index (Text_Page (ASCII.LF & "x"), ">" & ASCII.LF & ASCII.LF & "x<") > 0,
           "a newline that opens a text is kept");
+   Check (Ada.Strings.Fixed.Index (Text_Page ("x"), "overflow-wrap: anywhere") > 0,
+          "a line of text without spaces breaks");
    Expect (To_UTF8 (BOM & "caf" & Character'Val (16#C3#) & Character'Val (16#A9#), "iso-8859-1"),
            "caf" & Character'Val (16#C3#) & Character'Val (16#A9#), "a byte order mark outdoes the charset");
    Expect (To_UTF8 (BOM & BOM & "a", ""), BOM & "a", "and is taken off once");

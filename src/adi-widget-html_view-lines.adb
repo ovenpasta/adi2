@@ -127,6 +127,7 @@ package body Adi.Widget.Html_View.Lines is
    --  text that wraps, as runs, each the longest that fits what is left
    --  of its line, cut where it may break: one run per line it takes,
    --  and its narrowest piece what a minimum it is measured for sees.
+   --  A piece that fits no line is cut where Breaks_Inside has it.
    procedure Add_Breakable_Word
      (C            : in out Layout_Context;
       Prefix, Word : String;
@@ -139,6 +140,31 @@ package body Adi.Widget.Html_View.Lines is
 
    --  Text without the spaces it ends with.
    function Unspaced_End (Text : String) return Natural;
+
+   --  A run in Style, which wraps, breaks between any two letters where
+   --  it fits no line (overflow-wrap; CSS Text 3, 5.5): a min-content
+   --  width counts that for `anywhere` alone.
+   function Breaks_Inside (C : Layout_Context; Style : Resolved_Style) return Boolean is
+     (Style.Overflow_Wrap /= Wrap_Normal
+      and then (C.Flow.Sizing /= Min_Content_Sizing or else Style.Overflow_Wrap = Wrap_Anywhere));
+
+   --  The last byte of the letter of Text that holds the byte at I.
+   function Letter_End (Text : String; I : Positive) return Positive;
+
+   --  Where the widest letter of Text is.
+   procedure Widest_Letter
+     (C : Layout_Context; Text : String; Style : Resolved_Style; First, Last : out Positive)
+     with Pre => Text /= "";
+
+   --  Line_Breaks breaks between Before, one character, and After.
+   function Breaks_Between (Before, After : String) return Boolean;
+
+   --  A line may break before Text after what is on it.
+   function Opens_Break (C : Layout_Context; Text : String) return Boolean;
+
+   --  Text in Style, which does not wrap, follows text that may be cut
+   --  after its last letter.
+   function Breaks_After_Cut (C : Layout_Context; Style : Resolved_Style) return Boolean;
 
    --  What Count tabs take, X past their block's start edge: to the
    --  next multiple of eight of its spaces, half a space away at least,
@@ -175,14 +201,16 @@ package body Adi.Widget.Html_View.Lines is
    --  breaks between the characters either side of an element's edge, a
    --  forced break, a block, an image or other atomic inline, the end of
    --  the block. Content out of flow takes none. Past Room, it stops
-   --  there.
+   --  there. Ends_Only: up to the next content of any kind, so the end
+   --  edges of the boxes that end first.
    function Glued_Width
      (C      : in out Layout_Context;
       Word   : String;
       Rest   : String;
       Style  : Resolved_Style;
       Source : Natural;
-      Room   : Pixel_Type) return Pixel_Type
+      Room   : Pixel_Type;
+      Ends_Only : Boolean := False) return Pixel_Type
      with No_Inline;
 
    --  The word Text (Start .. Stop - 1), at a break opportunity, with
@@ -1928,7 +1956,7 @@ package body Adi.Widget.Html_View.Lines is
             Render_Style : Resolved_Style := Style;
          begin
             if Style.White_Space in WS_Pre | WS_Pre_Wrap then
-               Work.Charge (Self.Doc, Layout_Phase, 1);
+               Work.Charge (Self.Doc, Run_Phase, 1);
             end if;
             It.Wrap_Text := False;
             It.Text_Offset_X := (if Level >= 0 then 0.0 else Lead_Offset (C, Piece, Style));
@@ -2568,130 +2596,277 @@ package body Adi.Widget.Html_View.Lines is
       Style        : Resolved_Style)
    is
       Self : Html_View renames C.View.all;
-      Root_Font_Px : Pixel_Type renames C.Root_Font_Px;
-      Content : Rectangle renames C.Content;
       Flow : Flow_State renames C.Flow;
-      X : Pixel_Type renames C.Flow.X;
       Hanging : constant Boolean := Hangs (Style);
+      Inside  : constant Boolean := Breaks_Inside (C, Style);
+      Line    : constant Line_Metrics := Line_Of (C, Style);
       --  Found once: each piece starts after one of them.
       Ends  : constant Node_Index_Vectors.Vector := Piece_Ends (Word);
       First : Integer := Word'First;
       Start : Positive := Ends.First_Index;
       Lead  : Boolean := True;
-      --  The line was broken for the piece at First.
+      --  The line was broken for what is at First.
       Fresh : Boolean := False;
+      --  The piece at Start is being cut: that it does not fit is known.
+      Cutting : Boolean := False;
+      --  Then where its letters end, found once: spaces may follow by the
+      --  thousand.
+      Letters_End : Natural := 0;
 
-      procedure Place (Head : String; Last : Natural) is
+      function Head return String is (if Lead then Prefix else "");
+
+      --  The pieces to Index less the spaces they end with, which hang.
+      function Solid (Index : Positive) return Natural is
+        (if Cutting and then Index = Start then Letters_End
+         else Unspaced_End (Word (First .. Ends (Index))));
+
+      function Width (To : Natural) return Pixel_Type is
+        (Measure_Text
+           (Self.Doc.all, Style, Joined (Head, Word (First .. To)), Self.Content_Scale,
+            C.Root_Font_Px, C.Content.Width, C.Content.Height).Width);
+
+      --  What the boxes that end with the word take after it.
+      End_W : constant Pixel_Type :=
+        (if Inside and then C.Bidi_Source /= 0
+           and then Word'Last = Length (Self.Doc.Nodes (C.Bidi_Source).Text)
+         then Glued_Width (C, "", "", Style, C.Bidi_Source, Pixel_Type'Last, Ends_Only => True)
+         else 0.0);
+
+      function Fits (To : Natural) return Boolean is
+        (Width (To) + (if To = Word'Last then End_W else 0.0) <= Line_End (C) + Fit_Slack - Flow.X);
+
+      function Piece_Fits (Index : Positive) return Boolean is
+        (Solid (Index) < First or else Fits (Solid (Index)));
+
+      --  The last byte of what fits of Word up to Last, 0 for none, in
+      --  whole pieces or letters: twice the length is tried until it
+      --  does not fit, then the gap is halved, so a line costs
+      --  measurements of about its own length rather than the rest of
+      --  the word. Pieces are counted from Low, letters by their bytes.
+      function Longest (Low, Last : Positive; Letters : Boolean) return Natural is
+         function Stop_Of (I : Positive) return Positive is
+           (if Letters then Letter_End (Word (First .. Last), I) else I);
+         function Good_At (Stop : Positive) return Boolean is
+           (if Letters then Fits (Stop) else Piece_Fits (Stop));
+
+         Good  : Natural := 0;
+         Step  : Positive := 1;
+         Lo    : Positive := Low;
+         Hi    : Natural := Last;
+         Grows : Boolean := True;
+         Probe, Stop : Positive;
+      begin
+         while Lo <= Hi loop
+            Probe := (if Grows then Natural'Min (Hi, Lo + Step - 1) else (Lo + Hi) / 2);
+            Stop := Stop_Of (Probe);
+            if Good_At (Stop) then
+               Good := Stop;
+               Lo := Stop + 1;
+               Step := Step * 2;
+            else
+               Hi := Probe - 1;
+               Grows := False;
+            end if;
+         end loop;
+         return Good;
+      end Longest;
+
+      procedure Place (From, To : Natural) is
       begin
          Add_Text_Run
-           (C, Joined (Head, Word (First .. Last)), Href, Style,
-            Space_Break => Head'Length > 0 and then Flow.Space_Breaks,
-            Source      => First,
+           (C, Joined (Head, Word (From .. To)), Href, Style,
+            Space_Break => Head /= "" and then Flow.Space_Breaks,
+            Source      => From,
             Lead        => Head'Length);
-         First := Last + 1;
+         Lead := False;
+         Fresh := False;
       end Place;
+
+      procedure Break_Line is
+      begin
+         Wrap_Line (C);
+         Lead := False;
+         Fresh := True;
+      end Break_Line;
+
+      procedure Go_Past (Piece : Positive) is
+      begin
+         First := Ends (Piece) + 1;
+         Start := Piece + 1;
+         Cutting := False;
+      end Go_Past;
+
+      --  What is left of the pieces to Pick, on one line. Reordered, the
+      --  spaces are at the paragraph's level, which a run of their own
+      --  takes.
+      procedure Place_Pieces (Pick : Positive) is
+         Stop : constant Positive := Ends (Pick);
+         Last : constant Natural := Solid (Pick);
+      begin
+         if (Flow.Bidi_Block or else Flow.Current_Line_RTL) and then Hanging
+           and then Last in First .. Stop - 1
+         then
+            Place (First, Last);
+            Place (Last + 1, Stop);
+         else
+            Place (First, Stop);
+         end if;
+         Go_Past (Pick);
+      end Place_Pieces;
+
+      --  What fits the line of the piece at Start, one letter at least.
+      procedure Cut_Piece is
+         Last : constant Positive := Solid (Start);
+         Cut  : Natural := Longest (First, Last, Letters => True);
+      begin
+         if Cut = 0 and then not Fresh and then Has_Line_Content (C) then
+            Break_Line;
+            return;
+         elsif Cut = 0 then
+            Cut := Letter_End (Word (First .. Last), First);
+         end if;
+         --  Add_Text_Run charges the runs of preserved text.
+         if Style.White_Space /= WS_Pre_Wrap then
+            Work.Charge (Self.Doc, Run_Phase, 1);
+         end if;
+         if Cut = Last then
+            Place_Pieces (Start);
+         else
+            Place (First, Cut);
+            First := Cut + 1;
+            Letters_End := Last;
+            Cutting := True;
+            --  The line is full, whatever a letter by itself would measure.
+            Break_Line;
+         end if;
+      end Cut_Piece;
+
+      --  Its widest letter is what a min-content width sees of it.
+      procedure Place_Widest is
+         From, To : Positive;
+      begin
+         Widest_Letter (C, Word (First .. Solid (Start)), Style, From, To);
+         Place (From, To);
+         Go_Past (Start);
+      end Place_Widest;
+
+      Pick : Natural;
    begin
       while First <= Word'Last loop
-         --  Beside floats, before the room is read.
-         if Room_Wanted (C) then
-            declare
-               Line  : constant Line_Metrics := Line_Of (C, Style);
-               Solid : constant Natural := Unspaced_End (Word (First .. Ends (Start)));
-            begin
-               if Solid >= First then
-                  Flush_Pending_Margin (C);
-                  Make_Room
-                    (C,
-                     Measure_Text
-                       (Self.Doc.all, Style, Word (First .. Solid), Self.Content_Scale,
-                        Root_Font_Px, Content.Width, Content.Height).Width,
-                     Line.Above + Line.Below);
-               end if;
-            end;
+         --  Beside floats, before the room is read: for the piece, or a
+         --  letter of one that may be cut.
+         if Room_Wanted (C) and then Solid (Start) >= First then
+            Flush_Pending_Margin (C);
+            Make_Room
+              (C,
+               Width (if Inside then Letter_End (Word (First .. Solid (Start)), First)
+                      else Solid (Start)),
+               Line.Above + Line.Below);
          end if;
-         declare
-            Head : constant String := (if Lead then Prefix else "");
-            Room : constant Pixel_Type := Line_End (C) + Fit_Slack - X;
-            Last : constant Positive := Ends.Last_Index;
-
-            function Width (To : Natural) return Pixel_Type is
-              (Measure_Text
-                 (C.View.all.Doc.all, Style, Joined (Head, Word (First .. To)), Self.Content_Scale,
-                  Root_Font_Px, Content.Width, Content.Height).Width);
-
-            --  What it ends with hangs, spaces alone too.
-            function Fits (Index : Positive) return Boolean is
-              (Unspaced_End (Word (First .. Ends (Index))) < First
-               or else Width (Unspaced_End (Word (First .. Ends (Index)))) <= Room);
-
-            --  The longest piece that fits, else the shortest: pieces
-            --  of twice the length are tried until one does not fit,
-            --  then the gap is halved, so a piece costs measurements of
-            --  about its own length rather than the rest of the word.
-            Good  : Natural := 0;
-            Bad   : Positive := Last + 1;
-            Probe : Positive := Start;
-            Step  : Positive := 1;
-            Pick  : Positive := Start;
-            Lo, Hi : Natural;
-         begin
-            loop
-               if Fits (Probe) then
-                  Good := Probe;
-                  exit when Probe = Last;
-                  Probe := Natural'Min (Last, Probe + Step);
-                  Step := Step * 2;
-               else
-                  Bad := Probe;
-                  exit;
-               end if;
-            end loop;
-            if Good /= 0 then
-               Pick := Good;
-               Lo := Good + 1;
-               Hi := Bad - 1;
-               while Lo <= Hi loop
-                  declare
-                     Mid : constant Positive := (Lo + Hi) / 2;
-                  begin
-                     if Fits (Mid) then
-                        Pick := Mid;
-                        Lo := Mid + 1;
-                     else
-                        Hi := Mid - 1;
-                     end if;
-                  end;
-               end loop;
-            end if;
-
-            if Hanging and then Good = 0 and then not Fresh and then Has_Line_Content (C)
-              and then not (After_Atomic (C)
-                            and then Adi.Line_Breaks.Glues_Atomic
-                                       (Word (First .. Word'Last), Before => False))
-            then
-               Wrap_Line (C);
-               Fresh := True;
-            else
-               --  Reordered, the spaces are at the paragraph's level, which
-               --  a run of their own takes.
-               if Hanging and then (Flow.Bidi_Block or else Flow.Current_Line_RTL)
-                 and then Unspaced_End (Word (First .. Ends (Pick))) in First .. Ends (Pick) - 1
-               then
-                  Place (Head, Unspaced_End (Word (First .. Ends (Pick))));
-                  Place ("", Ends (Pick));
-               else
-                  Place (Head, Ends (Pick));
-               end if;
-               Start := Pick + 1;
-               Lead := False;
-               Fresh := False;
-            end if;
-         end;
+         Pick := (if Cutting then 0 else Longest (Start, Ends.Last_Index, Letters => False));
+         if Cutting then
+            Cut_Piece;
+         elsif Pick /= 0 then
+            Place_Pieces (Pick);
+         elsif (Hanging or else Inside) and then not Fresh and then Has_Line_Content (C)
+           and then (not Inside or else First > Word'First
+                     or else (Head /= "" and then Flow.Space_Breaks)
+                     or else Opens_Break (C, Word))
+           and then not (After_Atomic (C)
+                         and then Adi.Line_Breaks.Glues_Atomic
+                                    (Word (First .. Word'Last), Before => False))
+         then
+            Break_Line;
+         elsif not Inside then
+            Place_Pieces (Start);
+         elsif Flow.Sizing = Min_Content_Sizing then
+            Place_Widest;
+         else
+            Cut_Piece;
+         end if;
       end loop;
       if Flow.Hang > 0.0 then
          Flow.Break_Next := True;
       end if;
    end Add_Breakable_Word;
+
+   function Letter_End (Text : String; I : Positive) return Positive is
+      First, Last : Natural;
+   begin
+      UTF8.Letter_At (Text, I - Text'First, First, Last);
+      return Text'First + Last - 1;
+   end Letter_End;
+
+   procedure Widest_Letter
+     (C : Layout_Context; Text : String; Style : Resolved_Style; First, Last : out Positive)
+   is
+      From : Positive := Text'First;
+      Stop : Positive;
+      Most : Pixel_Type := -1.0;
+      W    : Pixel_Type;
+   begin
+      First := From;
+      Last := From;
+      while From <= Text'Last loop
+         Stop := Letter_End (Text (From .. Text'Last), From);
+         W := Measure_Text
+                (C.View.all.Doc.all, Style, Text (From .. Stop), C.View.all.Content_Scale,
+                 C.Root_Font_Px, C.Content.Width, C.Content.Height).Width;
+         if W > Most then
+            Most := W;
+            First := From;
+            Last := Stop;
+         end if;
+         From := Stop + 1;
+      end loop;
+   end Widest_Letter;
+
+   function Breaks_Between (Before, After : String) return Boolean is
+      First : constant Positive :=
+        Natural'Min (After'Length, UTF8.Sequence_Length (After (After'First)));
+      Pair  : String (1 .. 8) := [others => ' '];
+   begin
+      Pair (1 .. Before'Length) := Before;
+      Pair (Before'Length + 1 .. Before'Length + First) := After (After'First .. After'First + First - 1);
+      return Adi.Line_Breaks.Next_Break (Pair (1 .. Before'Length + First), 1) = Before'Length;
+   end Breaks_Between;
+
+   function Opens_Break (C : Layout_Context; Text : String) return Boolean is
+   begin
+      --  Nothing but a box's start is on the line: it stays with Text.
+      if C.Flow.Line_Runs.Is_Empty then
+         return False;
+      elsif C.Flow.Break_Next or else After_Atomic (C) then
+         return True;
+      end if;
+      declare
+         It   : Item renames
+           C.Result.Items.Constant_Reference (C.Flow.Line_Runs.Last_Element.Item_Index);
+         Size : constant Natural := Length (It.Text_Content);
+         Tail : constant String :=
+           (if It.Kind = Text_Item then Slice (It.Text_Content, Natural'Max (1, Size - 3), Size) else "");
+      begin
+         return Tail = "" or else Tail (Tail'Last) = ' '
+           or else Breaks_Between
+                     (Tail (UTF8.Character_Start (Tail, Tail'Last) .. Tail'Last), Text);
+      end;
+   end Opens_Break;
+
+   function Breaks_After_Cut (C : Layout_Context; Style : Resolved_Style) return Boolean is
+   begin
+      if Wrap_Allowed (Style) or else C.Flow.Line_Runs.Is_Empty
+        or else C.Flow.Line_Runs.Last_Element.Marker
+      then
+         return False;
+      end if;
+      declare
+         It : Item renames
+           C.Result.Items.Constant_Reference (C.Flow.Line_Runs.Last_Element.Item_Index);
+      begin
+         return It.Kind = Text_Item and then Wrap_Allowed (Ref (It.Style_Override).all)
+           and then Breaks_Inside (C, Ref (It.Style_Override).all);
+      end;
+   end Breaks_After_Cut;
 
    function Unspaced_End (Text : String) return Natural is
       Last : Natural := Text'Last;
@@ -2785,7 +2960,8 @@ package body Adi.Widget.Html_View.Lines is
       Rest   : String;
       Style  : Resolved_Style;
       Source : Natural;
-      Room   : Pixel_Type) return Pixel_Type
+      Room   : Pixel_Type;
+      Ends_Only : Boolean := False) return Pixel_Type
    is
       Self  : Html_View renames C.View.all;
       Acc   : Pixel_Type := 0.0;
@@ -2809,19 +2985,8 @@ package body Adi.Widget.Html_View.Lines is
       --  it across an element's edge, Text being in S.
       function Breaks_Before (Text : String; S : Resolved_Style) return Boolean is
       begin
-         if Last_Length = 0 or else Text'Length = 0 or else not Wrap_Allowed (S) then
-            return False;
-         end if;
-         declare
-            First : constant Positive :=
-              Natural'Min (Text'Length, UTF8.Sequence_Length (Text (Text'First)));
-            Pair  : String (1 .. 8) := [others => ' '];
-         begin
-            Pair (1 .. Last_Length) := Last (1 .. Last_Length);
-            Pair (Last_Length + 1 .. Last_Length + First) :=
-              Text (Text'First .. Text'First + First - 1);
-            return Adi.Line_Breaks.Next_Break (Pair (1 .. Last_Length + First), 1) = Last_Length;
-         end;
+         return Last_Length > 0 and then Text /= "" and then Wrap_Allowed (S)
+           and then Breaks_Between (Last (1 .. Last_Length), Text);
       end Breaks_Before;
 
       procedure Add (Text : String; S : Resolved_Style) is
@@ -2903,7 +3068,7 @@ package body Adi.Widget.Html_View.Lines is
          begin
             if F.Style.Display = Display_Contents then
                null;
-            elsif Tag = "br" and then F.Style.Display /= Display_None then
+            elsif Tag in "br" | "wbr" and then F.Style.Display /= Display_None then
                Done := True;
                Free (F);
                return;
@@ -2938,6 +3103,10 @@ package body Adi.Widget.Html_View.Lines is
       --  Kid, a child taking Parent's style: its text, or an element.
       procedure Enter (Kid : Positive; Parent : Resolved_Style) is
       begin
+         if Ends_Only then
+            Done := True;
+            return;
+         end if;
          case Self.Doc.Nodes (Kid).Kind is
             when Text_Node =>
                Scan (To_String (Self.Doc.Nodes (Kid).Text), Parent);
@@ -3085,6 +3254,21 @@ package body Adi.Widget.Html_View.Lines is
         (Measure_Text (C.View.all.Doc.all, Style, S, Self.Content_Scale, C.Root_Font_Px,
                        C.Content.Width, C.Content.Height).Width);
 
+      --  The pieces of T each on a line, cut where that counts.
+      procedure Take_Pieces (T : String) is
+         From : Positive := T'First;
+         Last : Natural;
+      begin
+         for Stop of Piece_Ends (T) loop
+            Last := Unspaced_End (T (From .. Stop));
+            if Style.Overflow_Wrap = Wrap_Anywhere and then From <= Last then
+               Widest_Letter (C, T (From .. Last), Style, From, Last);
+            end if;
+            Min_W := Pixel_Type'Max (Min_W, Width (T (From .. Last)));
+            From := Stop + 1;
+         end loop;
+      end Take_Pieces;
+
       --  T's words on one line, each run as Process_Collapsed_Text adds
       --  it at no width limit; and its pieces as it adds them on lines
       --  of no width.
@@ -3107,24 +3291,8 @@ package body Adi.Widget.Html_View.Lines is
                   Run_W : constant Pixel_Type := Width (Joined ((if First then "" else " "), Word));
                begin
                   Line := Line + Run_W;
-                  if Wraps and then Adi.Line_Breaks.Has_Break (Word) then
-                     declare
-                        From : Positive := Word'First;
-                        B    : Natural := Adi.Line_Breaks.Next_Break (Word, Word'First);
-                     begin
-                        loop
-                           declare
-                              Last : constant Positive := (if B = 0 then Word'Last else B);
-                           begin
-                              Min_W := Pixel_Type'Max (Min_W, Width (Word (From .. Last)));
-                              exit when Last >= Word'Last;
-                              From := Last + 1;
-                              B := Adi.Line_Breaks.Next_Break (Word (From .. Word'Last), From);
-                           end;
-                        end loop;
-                     end;
-                  elsif Wraps then
-                     Min_W := Pixel_Type'Max (Min_W, (if First then Run_W else Width (Word)));
+                  if Wraps then
+                     Take_Pieces (Word);
                   end if;
                   First := False;
                end;
@@ -3153,11 +3321,7 @@ package body Adi.Widget.Html_View.Lines is
                      Line := Line + Width (Text (From .. Last));
                      Max_W := Pixel_Type'Max (Max_W, Line);
                      if Wraps then
-                        for Stop of Piece_Ends (Text (From .. Last)) loop
-                           Min_W := Pixel_Type'Max
-                             (Min_W, Width (Text (From .. Unspaced_End (Text (From .. Stop)))));
-                           From := Stop + 1;
-                        end loop;
+                        Take_Pieces (Text (From .. Last));
                      else
                         Min_W := Max_W;
                      end if;
@@ -3293,7 +3457,8 @@ package body Adi.Widget.Html_View.Lines is
                         or else (Flow.Break_Next
                                  and then not (After_Atomic (C)
                                                and then Adi.Line_Breaks.Glues_Atomic
-                                                          (Text (Start .. Stop - 1), Before => False))))
+                                                          (Text (Start .. Stop - 1), Before => False)))
+                        or else Breaks_After_Cut (C, Style))
               and then Glued_Overflows (C, Text, Start, Stop, Style)
             then
                Wrap_Line (C);
@@ -3304,7 +3469,10 @@ package body Adi.Widget.Html_View.Lines is
                  (if Pending_Space and then Has_Line_Content (C) then " " else "");
                Word : String renames Text (Start .. Stop - 1);
             begin
-               if Wrap_Allowed (Style) and then Adi.Line_Breaks.Has_Break (Word) then
+               if Wrap_Allowed (Style)
+                 and then (Adi.Line_Breaks.Has_Break (Word)
+                           or else Breaks_Inside (C, Style))
+               then
                   Add_Breakable_Word (C, Prefix, Word, Href, Style);
                else
                   Add_Text_Run
@@ -3351,6 +3519,9 @@ package body Adi.Widget.Html_View.Lines is
    begin
       if Style.Display in Display_None | Display_Contents then
          return;
+      elsif C.View.all.Doc.Nodes (Element).Tag_Name = "wbr" then
+         C.Flow.Break_Next := True;
+         return;
       end if;
       Forced_Break (C, (Node => Element, Offset => 1), Style);
       if Style.Clear_Mode /= Clear_None then
@@ -3389,7 +3560,9 @@ package body Adi.Widget.Html_View.Lines is
                else
                   Add_Text_Run
                     (C, Text (From .. Last), Href, Style, Source => From,
-                     Space_Break => C.Flow.Break_Next and then not After_Atomic (C));
+                     Space_Break =>
+                       (C.Flow.Break_Next and then not After_Atomic (C))
+                       or else Breaks_After_Cut (C, Style));
                end if;
             end if;
          end if;

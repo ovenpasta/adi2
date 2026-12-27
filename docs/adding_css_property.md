@@ -233,7 +233,7 @@ that equality settles, never a wrong answer.
 A `CSS_Property_Set` aggregate that stops one literal short is still
 legal Ada, so `Adi.CSS_Styles` pins `CSS_Property'Last`: a literal
 appended past `Prop_Transition` is a compile error naming the tables.
-`tests/src/style_property_table_test.adb` walks all 93 properties against
+`tests/src/style_property_table_test.adb` walks all 99 properties against
 the field lists these tables replaced.
 
 ### 2e. The composer
@@ -252,8 +252,8 @@ axis -- also carries a four-argument `Apply_Property` branch and a setter
 taking the `Edge` or `Corner`, so a longhand composes as a sheet writes
 it and leaves the rest to the cascade.
 
-`Composable_Properties` is `[Prop_Transform => False, others => True]`
-(only a document's slots hold a transform), so a new literal is
+`Composable_Properties` is `[Prop_Transform | Prop_Overflow_Wrap => False,
+others => True]` (only a document's slots hold those two), so a new literal is
 composable by declaration; the two `case` statements have no `others`,
 which is what makes the branches compulsory. A property owning no field
 of its own is still composable if its expansion is defined —

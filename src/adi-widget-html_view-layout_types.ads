@@ -503,7 +503,8 @@ private package Adi.Widget.Html_View.Layout_Types is
       --  The style of the text it was written in, once that text ends.
       Space_Style    : Resolved_Style;
       --  A space a line may break at was written as a run of its own,
-      --  ahead of an inline box: the next content may start a line.
+      --  ahead of an inline box, or a wbr: the next content may start a
+      --  line.
       Break_Next     : Boolean := False;
 
       --  The floats of the block formatting context being laid out.

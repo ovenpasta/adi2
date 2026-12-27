@@ -1234,6 +1234,7 @@ package body Adi.CSS_Styles is
          -- Visual
          Opacity          => Opt_Opacity.Resolve (S.Opacity),
          Translation      => No_Value_Ref,
+         Overflow_Wrap    => Default_Overflow_Wrap,
          Cursor           => Opt_Cursor.Resolve (S.Cursor),
          Box_Shadow       => Opt_Box_Shadow.Resolve (S.Box_Shadow),
 
@@ -1437,6 +1438,7 @@ package body Adi.CSS_Styles is
          when Prop_Border_Collapse => Target.Border_Collapse := Source.Border_Collapse;
          when Prop_Border_Spacing => Target.Border_Spacing := Source.Border_Spacing;
          when Prop_Caption_Side => Target.Caption_Side := Source.Caption_Side;
+         when Prop_Overflow_Wrap => Target.Overflow_Wrap := Source.Overflow_Wrap;
          when Prop_Z_Index => Target.Z_Index := Source.Z_Index;
          when Prop_Transition => Target.Transition := Source.Transition;
       end case;
@@ -1563,6 +1565,7 @@ package body Adi.CSS_Styles is
          when Prop_Border_Collapse => return L.Border_Collapse /= R.Border_Collapse;
          when Prop_Border_Spacing => return L.Border_Spacing /= R.Border_Spacing;
          when Prop_Caption_Side => return L.Caption_Side /= R.Caption_Side;
+         when Prop_Overflow_Wrap => return L.Overflow_Wrap /= R.Overflow_Wrap;
          when Prop_Z_Index => return L.Z_Index /= R.Z_Index;
          when Prop_Transition => return L.Transition /= R.Transition;
       end case;
@@ -3840,8 +3843,12 @@ package body Adi.CSS_Styles is
      (Border_Collapse_Value'Val (Payload (R)));
    function Intern (V : Caption_Side_Value) return Value_Ref is
      (Immediate (Caption_Side_Value'Pos (V)));
+   function Intern (V : Overflow_Wrap_Value) return Value_Ref is
+     (Immediate (Overflow_Wrap_Value'Pos (V)));
    function Caption_Side_Of (R : Value_Ref) return Caption_Side_Value is
      (Caption_Side_Value'Val (Payload (R)));
+   function Overflow_Wrap_Of (R : Value_Ref) return Overflow_Wrap_Value is
+     (Overflow_Wrap_Value'Val (Payload (R)));
    function Intern (V : Box_Sizing_Value) return Value_Ref is
      (Immediate (Box_Sizing_Value'Pos (V)));
    function Box_Sizing_Of (R : Value_Ref) return Box_Sizing_Value is
@@ -4051,7 +4058,7 @@ package body Adi.CSS_Styles is
          when Prop_Overflow_Y =>
             S.Overflow_Y := Set (Overflow_Of (R));
          --  A Style_Rules holds none.
-         when Prop_Transform =>
+         when Prop_Transform | Prop_Overflow_Wrap =>
             null;
          when Prop_Opacity =>
             S.Opacity := Set (Opacity_Of (R));
@@ -4242,7 +4249,7 @@ package body Adi.CSS_Styles is
          when Prop_Overflow_X       => S.Overflow_X := Opt_Overflow.Cleared;
          when Prop_Overflow_Y       => S.Overflow_Y := Opt_Overflow.Cleared;
          when Prop_Opacity          => S.Opacity := Opt_Opacity.Cleared;
-         when Prop_Transform        => null;
+         when Prop_Transform | Prop_Overflow_Wrap => null;
          when Prop_Cursor           => S.Cursor := Opt_Cursor.Cleared;
          when Prop_Box_Shadow       => S.Box_Shadow := Opt_Box_Shadow.Cleared;
          when Prop_Flex_Direction   => S.Flex_Direction := Opt_Flex_Dir.Cleared;
@@ -4666,9 +4673,9 @@ package body Adi.CSS_Styles is
                end if;
 
             --  The shorthand owns no field: a rule set holds it as its
-            --  two axes, and those are the slots it carries. Nor does
-            --  transform, a document's alone.
-            when Prop_Overflow | Prop_Transform =>
+            --  two axes, and those are the slots it carries. Nor do
+            --  transform and overflow-wrap, a document's alone.
+            when Prop_Overflow | Prop_Transform | Prop_Overflow_Wrap =>
                null;
 
             when Prop_Color =>
@@ -5369,6 +5376,7 @@ package body Adi.CSS_Styles is
          when Prop_Border_Collapse  => R.Border_Collapse := Border_Collapse_Of (V);
          when Prop_Border_Spacing   => R.Border_Spacing := Dash_Array_Of (V);
          when Prop_Caption_Side     => R.Caption_Side := Caption_Side_Of (V);
+         when Prop_Overflow_Wrap    => R.Overflow_Wrap := Overflow_Wrap_Of (V);
          when Prop_Z_Index          => R.Z_Index := Z_Index_Of (V);
          when Prop_Transition       => R.Transition := Transition_Of (V);
          when Prop_Border_Radius | Prop_Border_Width | Prop_Border_Color
@@ -5964,6 +5972,7 @@ package body Adi.CSS_Styles is
          when Prop_Stroke_Miterlimit => Emit (First_Part, Intern (Miter_Limit_Of (R)));
          when Prop_Border_Collapse => Emit (First_Part, Intern (Border_Collapse_Of (R)));
          when Prop_Caption_Side  => Emit (First_Part, Intern (Caption_Side_Of (R)));
+         when Prop_Overflow_Wrap => Emit (First_Part, Intern (Overflow_Wrap_Of (R)));
          when Prop_Z_Index       => Emit (First_Part, Intern (Z_Index_Of (R)));
       end case;
    end Put_Whole;

@@ -774,7 +774,7 @@ geometry. `tests/src/style_property_table_test.adb` pins the handle
 comparison against `Adi.CSS_Styles.Layout_Affecting_Diff` property by
 property.
 
-Thirty-four of the 93 properties stay outside the projection, so the layout
+Thirty-four of the 99 properties stay outside the projection, so the layout
 entries are a fraction of the style entries.
 
 ### Hashing a resolved style

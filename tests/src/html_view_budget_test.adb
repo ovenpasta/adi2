@@ -231,7 +231,7 @@ procedure Html_View_Budget_Test is
              HV.Laying_Out, Default => 84_388_676);
       Check ("a run for each letter and each tab",
              "<pre>" & 1_000 * ("<b>" & 50 * ("a" & ASCII.HT) & "</b>") & "</pre>",
-             HV.Laying_Out, Default => 65_922_560);
+             HV.Laying_Out, Default => 17_922_560);
       --  Each layout mode nested past Max_Depth, each measuring the next.
       Check ("every layout mode nested past Max_Depth",
              "<p>" & 50 * To_Unbounded_String
@@ -702,6 +702,59 @@ procedure Html_View_Budget_Test is
       New_Line;
    end Test_Pass_Budget;
 
+   --  A run overflow-wrap cuts is charged for its lines, takes time for
+   --  its length whatever spaces follow it, and measured in the boxes
+   --  around it stays well within its budget.
+   procedure Test_Cut_Run is
+      use type Ada.Calendar.Time;
+      package HV renames Adi.Widget.Html_View;
+      Cutting : constant String := "white-space: pre-wrap; overflow-wrap: anywhere; ";
+
+      --  The time Page takes to lay out, and its share of its budget.
+      procedure Lay (Page : Unbounded_String; Took : out Duration; Share : out Long_Float) is
+         W     : constant HV.Html_View_Handle := HV.Create_Handle;
+         Start : Ada.Calendar.Time;
+      begin
+         HV.Set_HTML (W, To_String (Page));
+         Start := Ada.Calendar.Clock;
+         Place (W);
+         Adi.Widget.Build_Items (+W);
+         Took := Ada.Calendar.Clock - Start;
+         Share := Long_Float (HV.Statistics (W).Layout_Work) / Long_Float (HV.Statistics (W).Work_Budget);
+         Kill (W);
+      end Lay;
+
+      Alone, Spaced, Took : Duration;
+      Share : Long_Float;
+
+      function Work (Wrap : String; Letters : Positive; Items : out Natural) return Long_Long_Integer is
+         W : constant HV.Html_View_Handle := HV.Create_Handle;
+      begin
+         HV.Set_HTML (W, "<p style='overflow-wrap: " & Wrap & "'>" & Ada.Strings.Fixed."*" (Letters, "a"));
+         Place (W);
+         Adi.Widget.Build_Items (+W);
+         Items := HVT.Document_Item_Count (W);
+         return Result : constant Long_Long_Integer := HV.Statistics (W).Layout_Work do
+            Kill (W);
+         end return;
+      end Work;
+
+      Lines, Ignored : Natural;
+      Whole : constant Long_Long_Integer := Work ("normal", 50_000, Ignored);
+      Cut   : constant Long_Long_Integer := Work ("anywhere", 50_000, Lines);
+   begin
+      Put_Line ("Test: a run cut");
+      Assert (Lines > 200 and then Cut - Whole >= Long_Long_Integer (Lines) - 1,
+              "each line is work:" & Lines'Image & Whole'Image & Cut'Image);
+      Lay ("<p style='width: 20px; " & Cutting & "'>" & 100_000 * 'a', Alone, Share);
+      Lay ("<p style='width: 20px; " & Cutting & "'>" & 100_000 * 'a' & 400_000 * ' ', Spaced, Share);
+      Assert (Spaced < 6 * Alone + 1.0, "spaces after it are read once:" & Alone'Image & Spaced'Image);
+      Lay ("<div style='width: 1px'>" & 3 * "<div style='float: left'>" & "<p style='" & Cutting & "'>"
+           & 100_000 * 'a', Took, Share);
+      Assert (Share < 0.5, "a letter a line, in floats:" & Share'Image);
+      New_Line;
+   end Test_Cut_Run;
+
    --  The documents the goldens and tests/html hold, at three widths:
    --  reading each, and each layout, take less than 3% of its budget,
    --  the same work every time, and laid out again at the same width,
@@ -797,6 +850,7 @@ begin
    Test_Sibling_States;
    Test_Budget_Boundary;
    Test_Pass_Budget;
+   Test_Cut_Run;
    Test_Ordinary_Pages;
    Finish;
 end Html_View_Budget_Test;

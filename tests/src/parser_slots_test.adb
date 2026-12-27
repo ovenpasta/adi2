@@ -60,12 +60,13 @@ procedure Parser_Slots_Test is
    --  where the parser wrote what Slots_Of would have written.
    --  Resolve reads the slots themselves; resolving the record they
    --  name is the reference it answers to.
-   --  background-position, -size and -repeat, transform and translate
-   --  are slots alone.
+   --  background-position, -size and -repeat, transform, translate and
+   --  overflow-wrap are slots alone.
    procedure Check_Resolves (L : Rule_Slots; Where : String) is
       Got : constant Resolved_Style :=
         (Resolve (L) with delta Background_Geometry => No_Background_Geometry,
-                                Translation         => No_Value_Ref);
+                                Translation         => No_Value_Ref,
+                                Overflow_Wrap       => Default_Overflow_Wrap);
    begin
       Assert (Got = Resolve (Rules_Of (L)),
               Where & ": resolving the slots answers what resolving the"
@@ -74,7 +75,7 @@ procedure Parser_Slots_Test is
 
    function Slots_Alone (L : Rule_Slots) return Boolean is
      (for some I in 1 .. Slot_Count (L) =>
-        Slot_Property (L, I) = Prop_Transform
+        Slot_Property (L, I) in Prop_Transform | Prop_Overflow_Wrap
         or else (Slot_Property (L, I) = Prop_Background_Image
                  and then Slot_Part_Of (L, I) /= First_Part));
 
@@ -259,7 +260,7 @@ procedure Parser_Slots_Test is
      & " display: flex; position: absolute;"
      & " overflow-x: auto; overflow-y: scroll; visibility: hidden;"
      & " float: left; clear: both; content: ""x""; border-collapse: collapse; z-index: 2;"
-     & " border-spacing: 1px 2px; caption-side: bottom;"
+     & " border-spacing: 1px 2px; caption-side: bottom; overflow-wrap: anywhere;"
      & " box-sizing: border-box;"
      & " mask-image: url(m.svg); mask-size: cover; mask-position: right bottom;"
      & " top: 1px; right: 2px; bottom: 3px; left: 4px;"
@@ -621,6 +622,8 @@ procedure Parser_Slots_Test is
       D ("border-spacing: 1px 2px", "border_spacing/0"),
       D ("box-sizing: border-box", "box_sizing/0"),
       D ("caption-side: bottom", "caption_side/0"),
+      D ("overflow-wrap: anywhere", "overflow_wrap/0"),
+      D ("word-wrap: anywhere", "overflow_wrap/0"),
       D ("clear: both", "clear/0"),
       D ("content: ""x""", "content/0"),
       D ("float: left", "float/0"),

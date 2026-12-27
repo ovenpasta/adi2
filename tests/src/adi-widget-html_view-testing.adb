@@ -487,6 +487,7 @@ package body Adi.Widget.Html_View.Testing is
          when Node_Share    => Node_Phase,
          when Cascade_Share => Cascade_Phase,
          when Layout_Share  => Layout_Phase,
+         when Run_Share     => Run_Phase,
          when Float_Share   => Float_Phase);
 
    function Load_Units (H : Html_View_Handle; Phase : Work_Phase_Name) return Long_Long_Integer is

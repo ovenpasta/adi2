@@ -5810,6 +5810,189 @@ procedure Html_View_Test is
       New_Line;
    end Test_Link_Media;
 
+   --  overflow-wrap (CSS Text 3, 5.5): where a run too wide for its line
+   --  is cut, and what a min-content width makes of it.
+   procedure Test_Overflow_Wrap is
+      W : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+
+      procedure Load (Markup : String) is
+      begin
+         Adi.Widget.Html_View.Set_HTML
+           (W, "<style>body { margin: 0; font-size: 16px; line-height: 1; } p, pre { margin: 0; }"
+               & " pre { font: inherit } .b { overflow-wrap: break-word; }"
+               & " .a { overflow-wrap: anywhere; }</style>" & Markup);
+         Adi.Widget.Build_Items (+W);
+      end Load;
+
+      --  The text drawn, its lines apart by "|".
+      function Lines return String is
+         R    : Unbounded_String;
+         Last : Adi.Core.Pixel_Type := 0.0;
+      begin
+         for I in 1 .. Adi.Widget.Item_Count (+W) loop
+            declare
+               It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, I);
+            begin
+               if Adi.Widget."=" (It.Kind, Adi.Widget.Text_Item) then
+                  if Length (R) > 0 and then abs (It.Geometry.Y - Last) > 2.0 then
+                     Append (R, "|");
+                  end if;
+                  Last := It.Geometry.Y;
+                  Append (R, It.Text_Content);
+               end if;
+            end;
+         end loop;
+         return To_String (R);
+      end Lines;
+
+      --  The width of the box painted red.
+      function Red return Adi.Core.Pixel_Type is
+      begin
+         for I in 1 .. Adi.Widget.Item_Count (+W) loop
+            declare
+               It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, I);
+            begin
+               if Adi.Widget."=" (It.Kind, Adi.Widget.Panel_Item) and then It.Has_Style_Override
+                 and then Adi.CSS_Styles."="
+                   (Ref (It.Style_Override).Background_Color, Adi.CSS_Styles.RGB (255, 0, 0))
+               then
+                  return It.Geometry.Width;
+               end if;
+            end;
+         end loop;
+         return -1.0;
+      end Red;
+
+      Unit : Adi.Core.Pixel_Type;
+
+      --  A style wide enough for Letters of the letter a, and half another.
+      function Wide (Letters : Natural) return String is
+        ("width:" & Integer'Image (Integer (Unit * (Adi.Core.Pixel_Type (Letters) + 0.5))) & "px");
+
+      procedure Expect (Markup, Want, What : String) is
+      begin
+         Load (Markup);
+         Assert (Lines = Want, What & ": " & Lines);
+      end Expect;
+
+      function Para (Class, Text : String; Style : String := "") return String is
+        ("<p class='" & Class & "' style='" & Wide (4) & ";" & Style & "'>" & Text & "</p>");
+
+      Run   : constant String := "aaaaaaaaaa";
+      Cut   : constant String := "aaaa|aaaa|aa";
+      Acute : constant String := WW_Encode.Encode (Wide_Wide_String'("e" & Wide_Wide_Character'Val (16#301#)));
+      E_Acute : constant String := WW_Encode.Encode (Wide_Wide_String'("é"));
+      Zhong : constant String := WW_Encode.Encode (Wide_Wide_String'("中"));
+      Alef  : constant String := WW_Encode.Encode (Wide_Wide_String'("א"));
+   begin
+      Put_Line ("Test: overflow-wrap");
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 800.0, Height => 600.0));
+      Load ("<span>" & Run & Run & "</span>");
+      Unit := Line_Item (W, Find_Text_Item_Index (W, Run)).Geometry.Width / 20.0;
+
+      Expect (Para ("", Run), Run, "normal keeps a word whole");
+      Expect (Para ("b", Run), Cut, "break-word cuts it where the line ends");
+      Expect (Para ("a", Run), Cut, "as anywhere does");
+      Expect (Para ("", Run, "word-wrap: break-word"), Cut, "word-wrap is its other name");
+      Expect (Para ("", Run, "word-break: break-word"), Cut, "word-break: break-word is anywhere");
+      Expect ("<div class='b'>" & Para ("", Run) & "</div>", Cut, "inherited");
+      Expect (Para ("b", Run & " a"), Cut & " a", "the words after it go on beside its end");
+      Expect (Para ("b", "a " & Run), "a|" & Cut, "a space before it is used first");
+      Expect (Para ("b", "aa aa"), "aa|aa", "and words that fit are not cut");
+      Expect (Para ("b", Run, "white-space: nowrap"), Run, "nowrap is not cut");
+      Expect (Para ("b", Run, "white-space: pre"), Run, "nor pre");
+      Expect (Para ("b", Run, "white-space: pre-wrap"), Cut, "pre-wrap is");
+      Expect (Para ("b", "a " & Run & "  a", "white-space: pre-wrap"), "a |" & Cut & "  |a",
+              "with its spaces hanging");
+      Expect (Para ("b", "a" & ASCII.LF & Run, "white-space: pre-line"), "a|" & Cut, "and pre-line");
+
+      Expect ("<div style='" & Wide (4) & "'><div style='float: left; height: 20px; " & Wide (4)
+              & "'></div>" & Para ("b", Run) & "</div>", Cut, "below a float that leaves no room");
+      declare
+         One_Each : Boolean := True;
+      begin
+         for Width in 20 .. 80 loop
+            Load ("<p class='b' style='width:" & Width'Image & "px'>" & Run & Run & "</p>");
+            declare
+               Shown : constant String := Lines;
+               Items : Natural := 0;
+            begin
+               for I in 1 .. Adi.Widget.Item_Count (+W) loop
+                  if Adi.Widget."=" (Adi.Widget.Get_Item (+W, I).Kind, Adi.Widget.Text_Item) then
+                     Items := Items + 1;
+                  end if;
+               end loop;
+               One_Each := One_Each and then Items = 1 + Ada.Strings.Fixed.Count (Shown, "|");
+            end;
+         end loop;
+         Assert (One_Each, "a full line takes no more, whatever a letter by itself measures");
+      end;
+
+      Expect (Para ("b", "<b style='font-weight: normal'>aa</b>" & Run), "aaaa|aaaa|aaaa",
+              "no opportunity between elements: the rest of the line is filled");
+      Expect (Para ("b", "<a href='x'>" & Run & "</a>"), Cut, "a link");
+      Expect (Para ("b", "<span style='padding-left:" & Integer'Image (Integer (Unit)) & "px'>" & Run & "</span>"),
+              "aaa|aaaa|aaa", "beside the padding of the box it starts");
+      Expect (Para ("b", "<b style='font-weight: normal; padding-right:" & Integer'Image (Integer (Unit))
+                         & "px'>aaaa</b>"),
+              "aaa|a", "room is left for the end of the box it ends");
+      Expect (Para ("b", "aa<span style='white-space: nowrap'>aa a</span>"), "aa|aa a",
+              "text that does not wrap goes to the next line");
+      Expect (Para ("b", "aa<span style='white-space: pre'>aa a</span>"), "aa|aa a", "preserved too");
+      Expect (Para ("", "aa<span style='white-space: nowrap'>aa a</span>"), "aaaa a", "but not after normal");
+      Expect (Para ("b", "aa<wbr>aaaa"), "aa|aaaa", "a wbr is used before a cut");
+      Expect (Para ("", "a aa<wbr>aaaa"), "a aa|aaaa", "and without one: what is before it stays");
+      Expect (Para ("", "aa<wbr>aaaa", "white-space: nowrap"), "aa|aaaa", "where nothing else wraps too");
+      Expect (Para ("", "aa<wbr>aaaa", "white-space: pre"), "aa|aaaa", "or is preserved");
+      Expect (Para ("b", Zhong & Run), Zhong & "|" & Cut, "the break beside an ideograph is used first");
+      Expect (Para ("b", "<svg width='5' height='5'></svg>" & Run), Cut, "and the one after a picture");
+      Expect ("<p class='b' style='width: 0'>" & Acute & E_Acute & Acute & "</p>",
+              Acute & "|" & E_Acute & "|" & Acute, "one letter at least, its marks with it");
+      Load (Para ("b", "<span dir='rtl'>" & Alef & Alef & Alef & Alef & Alef & Alef & Alef & Alef & Alef & Alef & "</span>", "direction: rtl"));
+      declare
+         Shown : constant String := Lines;
+         Total : Natural := 0;
+         Inside : Boolean := True;
+      begin
+         for I in 1 .. Adi.Widget.Item_Count (+W) loop
+            declare
+               It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, I);
+            begin
+               if Adi.Widget."=" (It.Kind, Adi.Widget.Text_Item) then
+                  Total := Total + Length (It.Text_Content);
+                  Inside := Inside and then It.Geometry.X >= -0.1
+                    and then It.Geometry.X + It.Geometry.Width <= 4.6 * Unit;
+               end if;
+            end;
+         end loop;
+         Assert (Inside and then Total = 20 and then (for some C of Shown => C = '|'),
+                 "right to left, inside its box: " & Shown);
+      end;
+
+      for Kind in 1 .. 3 loop
+         declare
+            --  A float, a table cell and a flex item, each with no room.
+            function Box (Class : String) return String is
+              (case Kind is
+                 when 1 => "<div style='width: 0'><div class='" & Class
+                           & "' style='float: left; background: rgb(255, 0, 0)'>" & Run & "</div></div>",
+                 when 2 => "<table style='width: 1px; border-spacing: 0'><tr><td class='" & Class
+                           & "' style='padding: 0; background: rgb(255, 0, 0)'>" & Run & "</table>",
+                 when others => "<div style='display: flex; width: 1px'><div class='" & Class
+                           & "' style='background: rgb(255, 0, 0)'>" & Run & "</div></div>");
+         begin
+            Load (Box ("a"));
+            Assert (abs (Red - Unit) < 1.0,
+                    "anywhere is one letter wide at the narrowest:" & Kind'Image & Red'Image);
+            Load (Box ("b"));
+            Assert (abs (Red - 10.0 * Unit) < 1.0,
+                    "break-word its whole word:" & Kind'Image & Red'Image);
+         end;
+      end loop;
+      New_Line;
+   end Test_Overflow_Wrap;
+
    --  display: table sizes an element to its content, whatever its tag;
    --  table markup displayed as a block fills its line.
    procedure Test_Floats is
@@ -11345,6 +11528,10 @@ procedure Html_View_Test is
                  Adi.Core.Pixel_Type (Width * 25));
       end loop;
       Expect ("<p>" & CJK & "</p>", CJK, "CJK wrapped", 60.0);
+      Expect ("<p style='white-space: pre-wrap; overflow-wrap: anywhere'>onelongword  two</p>",
+              "onelongword  two", "a word cut over lines", 30.0);
+      Expect ("<p style='overflow-wrap: anywhere'>a onelongword <b>anotherlongword</b> two</p>",
+              "a onelongword anotherlongword two", "words cut over lines", 30.0);
       Expect ("<p>a<br>b <br><br> c<br></p>", "a" & LF & "b" & LF & LF & "c", "br");
       Expect ("<pre>a  b" & LF & "<b> c</b>d" & ASCII.CR & LF & LF & "e" & LF & "</pre>",
               "a  b" & LF & " cd" & LF & LF & "e", "pre across spans");
@@ -12478,6 +12665,7 @@ begin
    Test_Tables;
    Test_Media_Queries;
    Test_Display_Table;
+   Test_Overflow_Wrap;
    Test_Floats;
    Test_Pseudo_Elements;
    Test_Custom_Properties;

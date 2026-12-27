@@ -4371,6 +4371,7 @@ package body Adi.CSS_Parser is
       D_Outline_Style,
       D_Outline_Width,
       D_Overflow,
+      D_Overflow_Wrap,
       D_Overflow_X,
       D_Overflow_Y,
       D_Padding,
@@ -4407,6 +4408,8 @@ package body Adi.CSS_Parser is
       D_Visibility,
       D_White_Space,
       D_Width,
+      D_Word_Break,
+      D_Word_Wrap,
       D_Z_Index);
 
    Max_Decl_Name : constant := 26;
@@ -4542,6 +4545,7 @@ package body Adi.CSS_Parser is
       ("outline-style             ", D_Outline_Style),
       ("outline-width             ", D_Outline_Width),
       ("overflow                  ", D_Overflow),
+      ("overflow-wrap             ", D_Overflow_Wrap),
       ("overflow-x                ", D_Overflow_X),
       ("overflow-y                ", D_Overflow_Y),
       ("padding                   ", D_Padding),
@@ -4582,6 +4586,8 @@ package body Adi.CSS_Parser is
       ("visibility                ", D_Visibility),
       ("white-space               ", D_White_Space),
       ("width                     ", D_Width),
+      ("word-break                ", D_Word_Break),
+      ("word-wrap                 ", D_Word_Wrap),
       ("z-index                   ", D_Z_Index)
      ];
 
@@ -4768,6 +4774,7 @@ package body Adi.CSS_Parser is
         when D_Border_Collapse => Whole_Of (Prop_Border_Collapse),
         when D_Border_Spacing => Whole_Of (Prop_Border_Spacing),
         when D_Caption_Side  => Whole_Of (Prop_Caption_Side),
+        when D_Overflow_Wrap | D_Word_Wrap | D_Word_Break => Whole_Of (Prop_Overflow_Wrap),
         when D_Border_Color  => Whole_Of (Prop_Border_Color),
         when D_Border_Top_Color =>
            Part_Of (Prop_Border_Color, Edge_Part (Top)),
@@ -5432,12 +5439,12 @@ package body Adi.CSS_Parser is
       end if;
 
       --  Floats, generated content, masks, a background image's
-      --  geometry, table borders, caption sides, stack levels and
-      --  transforms are the HTML view's, keywords and all.
+      --  geometry, table borders, caption sides, breaks inside words,
+      --  stack levels and transforms are the HTML view's, keywords and all.
       if Key in D_Float | D_Clear | D_Content | D_Mask_Image | D_Mask_Size | D_Mask_Position
               | D_Background_Position | D_Background_Repeat | D_Background_Size
               | D_Border_Collapse | D_Border_Spacing | D_Caption_Side | D_Z_Index
-              | D_Transform | D_Translate
+              | D_Overflow_Wrap | D_Word_Wrap | D_Word_Break | D_Transform | D_Translate
         and then not Document_Sheet
       then
          Widget_Refused;
@@ -5455,6 +5462,16 @@ package body Adi.CSS_Parser is
             null;
          elsif LV in "content-box" | "initial" | "unset" | "inherit" then
             Box_Sizing_Refused;
+         else
+            Bad_Value;
+         end if;
+         return;
+      end if;
+
+      --  word-break is read for the one value that is another property's
+      --  (CSS Text 3, 5.2), and is none of its own to clear or inherit.
+      if Key = D_Word_Break then
+         if LV = "break-word" then Take (Prop_Overflow_Wrap, Intern (Wrap_Anywhere));
          else
             Bad_Value;
          end if;
@@ -6232,6 +6249,13 @@ package body Adi.CSS_Parser is
       elsif Key = D_Border_Collapse then
          if LV = "separate" then Take (Prop_Border_Collapse, Intern (Separate_Borders));
          elsif LV = "collapse" then Take (Prop_Border_Collapse, Intern (Collapse_Borders));
+         else
+            Bad_Value;
+         end if;
+      elsif Key in D_Overflow_Wrap | D_Word_Wrap then
+         if LV = "normal" then Take (Prop_Overflow_Wrap, Intern (Wrap_Normal));
+         elsif LV = "break-word" then Take (Prop_Overflow_Wrap, Intern (Wrap_Break_Word));
+         elsif LV = "anywhere" then Take (Prop_Overflow_Wrap, Intern (Wrap_Anywhere));
          else
             Bad_Value;
          end if;

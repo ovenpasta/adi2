@@ -1530,7 +1530,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
 
    function Is_Leaf (C : Layout_Context; Node_Index : Positive) return Boolean is
      (C.View.all.Doc.Nodes (Node_Index).Kind = Text_Node
-      or else C.View.all.Doc.Nodes (Node_Index).Tag_Name = "br");
+      or else To_String (C.View.all.Doc.Nodes (Node_Index).Tag_Name) in "br" | "wbr");
 
    procedure Size_Own_Box
      (C            : in out Layout_Context;

@@ -1074,7 +1074,8 @@ private
 
    --  The work a pass is charged, by who charged it
    --  (Adi.Widget.Html_View.Work), each in units of its own.
-   type Work_Phase is (Parse_Phase, Node_Phase, Cascade_Phase, Layout_Phase, Float_Phase);
+   type Work_Phase is
+     (Parse_Phase, Node_Phase, Cascade_Phase, Layout_Phase, Run_Phase, Float_Phase);
    type Phase_Units is array (Work_Phase) of Long_Long_Integer;
 
    type Document_State;

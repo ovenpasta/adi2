@@ -96,9 +96,10 @@ package Adi.Widget.Html_View.Testing is
    --  The work meter (Document_Work_Factor). Who charges a pass, each in
    --  units of their own (Adi.Widget.Html_View.Work): the parser's
    --  entries read finding what a tag closes, and the nodes it makes;
-   --  the cascades' matching; layout's nodes and measurements; the float
-   --  queries' steps.
-   type Work_Phase_Name is (Parse_Share, Node_Share, Cascade_Share, Layout_Share, Float_Share);
+   --  the cascades' matching; layout's nodes and measurements, and its runs
+   --  of text; the float queries' steps.
+   type Work_Phase_Name is
+     (Parse_Share, Node_Share, Cascade_Share, Layout_Share, Run_Share, Float_Share);
 
    --  Whether the units below are counted and Set_Work_Budget is
    --  honoured: in development builds alone.

@@ -1620,6 +1620,12 @@ class TestGenerateStyleRulesAda(unittest.TestCase):
         self.assertEqual([d.code for d in diags], ["html-view-only"] * 4)
         self.assertEqual(list(rules[0].properties), ["color"])
 
+    def test_overflow_wrap_is_refused_whatever_the_value(self):
+        rules, diags = css_to_ada.parse_css_with_diagnostics(
+            ".a { overflow-wrap: anywhere; color: red; word-wrap: normal; word-break: break-word; }")
+        self.assertEqual([d.code for d in diags], ["html-view-only"] * 3)
+        self.assertEqual(list(rules[0].properties), ["color"])
+
     def test_z_index_is_refused_whatever_the_value(self):
         rules, diags = css_to_ada.parse_css_with_diagnostics(
             ".a { z-index: 3; color: red; z-index: auto; z-index: initial;"
@@ -4181,7 +4187,7 @@ class TestCSSWideKeywords(unittest.TestCase):
         edge fails here whichever pipeline moved it.
         """
         targets = self.ada_wide_targets()
-        self.assertEqual(len(targets), 162)
+        self.assertEqual(len(targets), 165)
         for name, keys in sorted(targets.items()):
             if name in HTML_ONLY_PROPERTIES:
                 #  The HTML view's alone; the generator refuses it.
@@ -4195,6 +4201,7 @@ class TestCSSWideKeywords(unittest.TestCase):
                     if name.startswith("background-")
                     else {("Prop_Transform", "First_Part")} if name == "transform"
                     else {("Prop_Transform", "Translate_Part")} if name == "translate"
+                    else {("Prop_Overflow_Wrap", None)} if name in ("word-wrap", "word-break")
                     else {(prop, None)}, name)
                 continue
             if name == "background-image":

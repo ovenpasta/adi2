@@ -121,7 +121,7 @@ package body Browser_Pages is
    function Text_Page (Text : String) return String is
       --  A parser drops the newline that opens a pre.
       R : Unbounded_String :=
-        To_Unbounded_String ("<pre style='white-space: pre-wrap; margin: 12px'>" & ASCII.LF);
+        To_Unbounded_String ("<pre style='white-space: pre-wrap; overflow-wrap: anywhere; margin: 12px'>" & ASCII.LF);
    begin
       Append (R, Escape (Text));
       Append (R, "</pre>");

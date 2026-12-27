@@ -4497,6 +4497,9 @@ procedure Css_Parser_Test is
       Test_Support.Assert
         (Adi.CSS_Parser.Accepts ("transform", "translate(-50%, 0)")
          and then Adi.CSS_Parser.Accepts ("translate", "1px")
+         and then Adi.CSS_Parser.Accepts ("overflow-wrap", "anywhere")
+         and then Adi.CSS_Parser.Accepts ("word-wrap", "break-word")
+         and then not Adi.CSS_Parser.Accepts ("word-break", "break-all")
          and then not Adi.CSS_Parser.Accepts ("transform", "rotate(1deg)")
          and then not Adi.CSS_Parser.Accepts ("transform", "scale(2)")
          and then Adi.CSS_Parser.Accepts ("transform", "rotate(0) scale(1)")
@@ -4680,6 +4683,32 @@ procedure Css_Parser_Test is
          Doc ("caption-side: BOTTOM; caption-side: left;", Caption_Bottom, Drops => 1);
          Doc ("caption-side: bottom; caption-side: top;", Caption_Top);
          Doc ("caption-side: bottom; caption-side: initial;", Caption_Top);
+      end;
+
+      --  overflow-wrap, by its two names, and the word-break that is it.
+      Test_Support.Assert
+        (Load ("overflow-wrap: anywhere; word-wrap: normal; word-break: break-word;").Overflow_Wrap
+           = Wrap_Normal and then Dropped = 3,
+         "a widget sheet refuses overflow-wrap");
+      declare
+         procedure Doc (Decls : String; V : Overflow_Wrap_Value; Drops : Natural := 0) is
+            Doc_Sheet : Adi.CSS_Parser.Rule_Sheet;
+            OK_D      : Boolean;
+         begin
+            Adi.CSS_Parser.Testing.Reset_Reports;
+            Adi.CSS_Parser.Load_Rules (Doc_Sheet, ".d { " & Decls & " }", OK_D, Report => False);
+            Test_Support.Assert
+              (OK_D and then Dropped = Drops
+               and then Resolve (Adi.CSS_Parser.Written_Slots (Doc_Sheet, 1)).Overflow_Wrap = V,
+               "a document sheet reads " & Decls);
+         end Doc;
+      begin
+         Doc ("overflow-wrap: ANYWHERE; overflow-wrap: any;", Wrap_Anywhere, Drops => 1);
+         Doc ("overflow-wrap: anywhere; word-wrap: break-word;", Wrap_Break_Word);
+         Doc ("word-wrap: break-word; overflow-wrap: normal;", Wrap_Normal);
+         Doc ("overflow-wrap: anywhere; word-wrap: initial;", Wrap_Normal);
+         Doc ("word-break: break-word; word-break: break-all; word-break: initial;",
+              Wrap_Anywhere, Drops => 2);
       end;
 
       --  border-spacing: a document's one or two lengths, none negative,

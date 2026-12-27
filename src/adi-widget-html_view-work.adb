@@ -18,6 +18,7 @@ package body Adi.Widget.Html_View.Work is
       Node_Phase    => 330,
       Cascade_Phase => 6,
       Layout_Phase  => 640,
+      Run_Phase     => 160,
       Float_Phase   => 1];
 
    function Weight (Phase : Work_Phase) return Long_Long_Integer is (Weights (Phase));

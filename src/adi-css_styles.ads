@@ -1260,6 +1260,12 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    type Caption_Side_Value is (Caption_Top, Caption_Bottom);
    Default_Caption_Side : constant Caption_Side_Value := Caption_Top;
 
+   --  overflow-wrap (CSS Text 3, 5.5): whether a line may break inside a
+   --  run that fits none; Anywhere counts those breaks in a min-content
+   --  width.
+   type Overflow_Wrap_Value is (Wrap_Normal, Wrap_Break_Word, Wrap_Anywhere);
+   Default_Overflow_Wrap : constant Overflow_Wrap_Value := Wrap_Normal;
+
    --  border-spacing (CSS 2.1 17.6.1): a list of the lengths across and
    --  down, one when they are equal, in stroke-dasharray's store, so a
    --  spacing the store refuses is none.
@@ -2085,7 +2091,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Prop_Font_Family, Prop_Font_Size, Prop_Font_Weight, Prop_Font_Style,
       Prop_Text_Align, Prop_Vertical_Align, Prop_Text_Decoration,
       Prop_List_Style_Type, Prop_List_Style_Image, Prop_List_Style_Position,
-      Prop_White_Space, Prop_Text_Overflow, Prop_Text_Wrap_Mode, Prop_Line_Height,
+      Prop_White_Space, Prop_Text_Overflow, Prop_Text_Wrap_Mode, Prop_Overflow_Wrap, Prop_Line_Height,
       Prop_Direction, Prop_Unicode_Bidi,
       --  Layout
       --  Prop_Overflow is shorthand metadata only (expands to both axes).
@@ -2141,7 +2147,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
      [Prop_Color           | Prop_Font_Family    | Prop_Font_Size       |
       Prop_Font_Weight     | Prop_Font_Style     | Prop_Text_Align      |
       Prop_Vertical_Align  | Prop_Text_Decoration |
-      Prop_Text_Overflow   | Prop_Text_Wrap_Mode | Prop_Line_Height     |
+      Prop_Text_Overflow   | Prop_Text_Wrap_Mode | Prop_Overflow_Wrap   |
+      Prop_Line_Height     |
       Prop_White_Space     | Prop_Cursor         | Prop_Visibility      |
       Prop_List_Style_Type | Prop_List_Style_Image |
       Prop_List_Style_Position | Prop_Direction |
@@ -2167,7 +2174,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
      [Prop_Color           | Prop_Font_Family    | Prop_Font_Size       |
       Prop_Font_Weight     | Prop_Font_Style     | Prop_Text_Align      |
       Prop_Vertical_Align  | Prop_Text_Decoration |
-      Prop_Text_Wrap_Mode  | Prop_Line_Height    |
+      Prop_Text_Wrap_Mode  | Prop_Overflow_Wrap  | Prop_Line_Height    |
       Prop_White_Space     | Prop_Visibility      |
       Prop_List_Style_Type | Prop_List_Style_Image |
       Prop_List_Style_Position | Prop_Direction |
@@ -2290,6 +2297,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    function Intern (V : Miter_Limit_Value)      return Value_Ref;
    function Intern (V : Border_Collapse_Value)  return Value_Ref;
    function Intern (V : Caption_Side_Value)     return Value_Ref;
+   function Intern (V : Overflow_Wrap_Value)    return Value_Ref;
    function Intern (V : Box_Sizing_Value)       return Value_Ref;
    function Intern (V : Z_Index_Value)          return Value_Ref;
 
@@ -2375,6 +2383,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    function Miter_Limit_Of     (R : Value_Ref) return Miter_Limit_Value;
    function Border_Collapse_Of (R : Value_Ref) return Border_Collapse_Value;
    function Caption_Side_Of    (R : Value_Ref) return Caption_Side_Value;
+   function Overflow_Wrap_Of   (R : Value_Ref) return Overflow_Wrap_Value;
    function Box_Sizing_Of      (R : Value_Ref) return Box_Sizing_Value;
    function Z_Index_Of         (R : Value_Ref) return Z_Index_Value;
 
@@ -2395,9 +2404,9 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
 
    --  The properties Apply_Property and Clear_Property carry, and so
    --  the ones Adi.Widget_Styles' composer offers a setter for: every
-   --  CSS_Property but Prop_Transform, which a document's slots alone
-   --  hold and a Style_Rules has no field for. Composing does not ask for a
-   --  field of one's own -- Prop_Overflow owns none and names both
+   --  CSS_Property but Prop_Transform and Prop_Overflow_Wrap, which a
+   --  document's slots alone hold and a Style_Rules has no field for.
+   --  Composing does not ask for a field of one's own -- Prop_Overflow owns none and names both
    --  axes through Set_Overflow_Shorthand above, which is the same
    --  expansion Adi.CSS_Parser gives the declaration.
    --
@@ -2406,7 +2415,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  It stands as the answer a caller deciding whether to emit a chain
    --  step reads, and as what the composer's tests hold the set to.
    Composable_Properties : constant CSS_Property_Set :=
-     [Prop_Transform => False, others => True];
+     [Prop_Transform | Prop_Overflow_Wrap => False, others => True];
 
    --  Which of a property's values a slot carries. First_Part is the
    --  one most properties use; an edge or corner uses the position of
@@ -2534,7 +2543,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  from another both stand. Every other property carries one, and
    --  the shorthand `overflow` carries none: it is stored as its two
    --  axes. So a rule set naming the whole vocabulary at once is
-   --  eighty-five single slots and forty group slots, and
+   --  eighty-six single slots and forty group slots, and
    --  nothing composes past that -- merging and inheriting each answer
    --  with the union of two such lists.
    --
@@ -2542,7 +2551,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  is style_property_table_test, which measures it through Slots_Of
    --  on a rule set naming every property. A part added without raising
    --  this fails there rather than indexing past the list.
-   Max_Rule_Slots : constant := 125;
+   Max_Rule_Slots : constant := 126;
 
    function Slots_Of (S : Style_Rules)  return Rule_Slots;
    function Slots_Of (H : Rules_Handle) return Rule_Slots;
@@ -2720,6 +2729,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Text_Decoration  : Text_Decoration_Value := Default_Text_Decoration;
       --  Here, in what would be alignment padding before List_Style_Image.
       Caption_Side     : Caption_Side_Value := Default_Caption_Side;
+      Overflow_Wrap    : Overflow_Wrap_Value := Default_Overflow_Wrap;
       List_Style_Type  : List_Style_Type_Value := Default_List_Style_Type;
       List_Style_Image : List_Style_Image_Value := No_List_Image;
       List_Style_Position : List_Style_Position_Value := Default_List_Style_Position;
@@ -2896,6 +2906,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Prop_White_Space         => True,
       Prop_Text_Overflow       => True,
       Prop_Text_Wrap_Mode      => True,
+      Prop_Overflow_Wrap       => True,
       Prop_Line_Height         => True,
       Prop_Direction           => True,
       Prop_Unicode_Bidi        => True,

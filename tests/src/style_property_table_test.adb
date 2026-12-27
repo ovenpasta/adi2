@@ -9,7 +9,7 @@ with Test_Support;   use Test_Support;
 --  Layout_Affecting_Properties for the layout/repaint decision, and the
 --  snap set Interpolate applies below T = 0.5. Neither changed what the
 --  code does, and this test is what says so — the old lists are kept
---  here and every one of the 93 properties is classified against them.
+--  here and every one of the 99 properties is classified against them.
 --  justify-items, justify-self and box-sizing came after the tables,
 --  classified as layout-affecting and snapping, as their neighbours are.
 
@@ -82,6 +82,7 @@ procedure Style_Property_Table_Test is
       or else L.Border_Collapse   /= R.Border_Collapse
       or else L.Border_Spacing    /= R.Border_Spacing
       or else L.Caption_Side      /= R.Caption_Side
+      or else L.Overflow_Wrap     /= R.Overflow_Wrap
       or else L.Z_Index           /= R.Z_Index
       or else L.Translation       /= R.Translation
       or else L.Box_Sizing        /= R.Box_Sizing);
@@ -193,6 +194,7 @@ procedure Style_Property_Table_Test is
       Border_Collapse     => Collapse_Borders,
       Border_Spacing      => Dashes ([Px (5.0), Px (6.0)]),
       Caption_Side        => Caption_Bottom,
+      Overflow_Wrap       => Wrap_Anywhere,
       Z_Index             => Z_Level (-3),
       Transition          => (Duration   => 0.5,
                               Easing     => Ease_In,
@@ -220,7 +222,7 @@ procedure Style_Property_Table_Test is
       Prop_Fill                | Prop_Stroke           | Prop_Fill_Rule    |
       Prop_Stroke_Linecap      | Prop_Stroke_Linejoin  | Prop_Stroke_Dasharray |
       Prop_Border_Collapse     | Prop_Border_Spacing   | Prop_Z_Index          | Prop_Box_Sizing |
-      Prop_Caption_Side        | Prop_Transform
+      Prop_Caption_Side        | Prop_Overflow_Wrap       | Prop_Transform
         => True,
       others => False];
 
@@ -345,7 +347,7 @@ procedure Style_Property_Table_Test is
       Prop_Stroke_Opacity | Prop_Fill_Rule | Prop_Stroke_Linecap |
       Prop_Stroke_Linejoin | Prop_Stroke_Dasharray | Prop_Stroke_Dashoffset |
       Prop_Stroke_Miterlimit | Prop_Border_Collapse | Prop_Border_Spacing |
-      Prop_Caption_Side
+      Prop_Caption_Side | Prop_Overflow_Wrap
         => True,
       others => False];
 
@@ -493,7 +495,7 @@ procedure Style_Property_Table_Test is
       Section ("Inherit_From carries what the inheritance table claims");
 
       Assert (Set_Properties (All_Set)
-                = CSS_Property_Set'[Prop_Overflow | Prop_Transform => False, others => True],
+                = CSS_Property_Set'[Prop_Overflow | Prop_Transform | Prop_Overflow_Wrap => False, others => True],
               "the parent style names every property a rule set holds");
 
       --  Two claims, and the table is only honest if both hold: that it
@@ -505,8 +507,8 @@ procedure Style_Property_Table_Test is
       end loop;
 
       for P in CSS_Property loop
-         Assert (Carried (P) = Inheritable_Properties (P),
-                 P'Image & " is inherited exactly when the table says so");
+         Assert (Carried (P) = (Inheritable_Properties (P) and then Composable_Properties (P)),
+                 P'Image & " is inherited exactly when the table says so and a rule set holds it");
       end loop;
    end Test_Inheritance_Table_Matches;
 
@@ -521,16 +523,16 @@ procedure Style_Property_Table_Test is
    --  All_Set is a named aggregate over every Style_Rules component, so
    --  a new field stops this unit compiling until it is named there
    --  too. A document's sheet alone sets background-image's geometry,
-   --  transform and translate: a rule set holds none.
+   --  transform, translate and overflow-wrap: a rule set holds none.
    procedure Test_Slot_Bound_Holds_The_Vocabulary is
       Every : constant Rule_Slots := Slots_Of (All_Set);
-      Moves : constant := 2;
+      Alone : constant := 3;
    begin
       Section ("Max_Rule_Slots is what the whole vocabulary fills");
 
-      Assert (Slot_Count (Every) + Background_Geometry'Length + Moves = Max_Rule_Slots,
+      Assert (Slot_Count (Every) + Background_Geometry'Length + Alone = Max_Rule_Slots,
               "a rule set naming every property fills the list, but for the"
-              & " background's geometry and the transforms, not" & Natural'Image (Slot_Count (Every)) & " of"
+              & " background's geometry, the transforms and overflow-wrap, not" & Natural'Image (Slot_Count (Every)) & " of"
               & Natural'Image (Max_Rule_Slots));
    end Test_Slot_Bound_Holds_The_Vocabulary;
 

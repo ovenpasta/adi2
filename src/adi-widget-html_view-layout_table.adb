@@ -1771,8 +1771,25 @@ package body Adi.Widget.Html_View.Layout_Table is
      (C : in out Layout_Context; T : in out Table_State; Parent : Node; Link : String)
    is
       Bottom, Extent, Down, Cell_First, Cell_Last, First, Last : Pixel_Type := 0.0;
+      Row, Group : Natural := 0;
+
+      --  The rows up to Upto, and the groups they start, are where their
+      --  first cell is.
+      procedure Note_Rows (Upto : Positive) is
+         Nodes : Node_Vectors.Vector renames C.View.Doc.Nodes;
+      begin
+         while Row < Upto loop
+            Row := Row + 1;
+            if Nodes (T.Rows (Row).Element).Parent /= Group then
+               Group := Nodes (T.Rows (Row).Element).Parent;
+               Note_Target (C, Group);
+            end if;
+            Note_Target (C, T.Rows (Row).Element);
+         end loop;
+      end Note_Rows;
    begin
       for CI in 1 .. Natural (T.Cells.Length) loop
+         Note_Rows (T.Cells (CI).Row);
          Start_Cell_Box (C, T, CI);
          Lay_Out_Item
            (C, Parent, T.Src, T.Row_Style.all, Link, T.Box, Zero_Edges, T.Pct_Base,

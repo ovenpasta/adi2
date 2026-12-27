@@ -11612,6 +11612,212 @@ procedure Html_View_Test is
       Expect (HV.Link_At (W, 395.0, 150.0), "", "on the scrollbar");
    end Test_Link_At;
 
+   procedure Test_Scroll_To_Id is
+      package HV renames Adi.Widget.Html_View;
+      use Adi.CSS_Styles;
+      W     : constant HV.Html_View_Handle := HV.Create_Handle;
+      Owner : Adi.Image.Image_Owner;
+      Ready : Boolean := False;
+      Seen  : Adi.Core.Pixel_Type := -1.0;
+
+      function Late
+        (Self : HV.Html_View_Handle with Unreferenced; URI : String with Unreferenced)
+         return HV.Asset_Result is
+        (if Ready then (State => HV.Available, Image => Adi.Image.To_Handle (Owner))
+         else (State => HV.Pending));
+
+      procedure On_Scroll (S : not null access Adi.Widget.Widget'Class) is
+      begin
+         Seen := Adi.Widget.Get_Scroll_Offset_Y (S.all);
+      end On_Scroll;
+
+      function Offset return Adi.Core.Pixel_Type is (Adi.Widget.Get_Scroll_Offset_Y (+W));
+
+      procedure Build is
+      begin
+         Adi.Widget.Build_Items (+W);
+      end Build;
+
+      --  Content below a 300px block, with room to scroll to all of it.
+      procedure Show
+        (HTML  : String;
+         Above : String := "<div style='height: 300px'></div>";
+         Below : String := "<div style='height: 1000px'></div>") is
+      begin
+         HV.Set_HTML
+           (W, "<style>body, p, ul { margin: 0; font-size: 20px; line-height: 40px }</style>"
+               & Above & HTML & Below);
+      end Show;
+
+      procedure Goes (Id : String; Want : Adi.Core.Pixel_Type; What : String) is
+         Found : constant Boolean := HV.Scroll_To_Id (W, Id);
+      begin
+         Build;
+         Assert (Found and then abs (Offset - Want) < 0.01,
+                 What & ": at" & Offset'Image & ", not" & Want'Image);
+      end Goes;
+
+      --  Goes to Id, whose place is the text Needle's.
+      procedure Goes_To_Text (Id, Needle, What : String) is
+         Found : constant Boolean := HV.Scroll_To_Id (W, Id);
+         I     : Natural;
+      begin
+         Build;
+         I := Find_Text_Item_Index (W, Needle);
+         Assert (Found and then I > 0 and then Offset >= 300.0
+                 and then abs (Adi.Widget.Get_Item (+W, Positive'Max (1, I)).Geometry.Y) < 0.01,
+                 What & ": at" & Offset'Image);
+      end Goes_To_Text;
+      Watch : constant Adi.Widget.Scroll_Signals.Connection_Id :=
+        Adi.Widget.Connect_Scroll_Changed (On_Scroll'Unrestricted_Access);
+
+      --  30px down in a box measured before it is laid out, after another.
+      Inside : constant String :=
+        "'><p>a</p><div style='width: 50px'><div style='height: 30px'></div><p id='i'>x</p></div></div>";
+      Image  : constant String := "<img id='i' src='i.svg' width='50' height='100'>";
+
+      function U (Text : String) return Unbounded_String
+        renames To_Unbounded_String;
+      type Place is record
+         HTML : Unbounded_String;
+         Y    : Adi.Core.Pixel_Type;
+      end record;
+      Places : constant array (Positive range <>) of Place :=
+        [(U ("<div style='display: flex" & Inside), 330.0),
+         (U ("<div style='display: grid" & Inside), 370.0),
+         (U ("<div style='float: left" & Inside), 370.0),
+         (U ("<div style='display: inline-block" & Inside), 370.0),
+         (U (Image), 300.0),
+         (U ("<p>text " & Image & "</p>"), 300.0),
+         (U ("<table id='i'><caption>c</caption><tr><td>x</td></tr></table>"), 300.0),
+         (U ("<div style='position: relative; top: 5px'><table id='i'><caption>c</caption>"
+             & "<tr><td>x</td></tr></table></div>"), 305.0)];
+
+      Fling_Ids : constant array (1 .. 2) of Unbounded_String := [U ("b"), U ("")];
+
+      --  What happens before an image above the target arrives.
+      type Event is (Nothing, Scrolled, Summary_Clicked, At_The_End);
+   begin
+      Put_Line ("Test: Scroll_To_Id");
+      Adi.Widget.Set_Part_Style
+        (+W, Adi.Widget.Main_Part,
+         Adi.Widget_Styles.From (Style_Rules'(Overflow_Y => Set (Overflow_Auto), others => <>)).Build);
+      Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 200.0, Height => 100.0));
+
+      Show ("<div id='a' style='margin-top: 30px; border: 5px solid; padding: 5px'>block</div>");
+      Goes ("a", 330.0, "before any layout, a block's border box");
+      Assert (Seen = Offset, "observers are told");
+      Goes ("", 0.0, "the empty id is the top");
+      Goes ("a", 330.0, "once laid out");
+      Goes ("ToP", 0.0, "and so is top, in any case");
+      Goes ("a", 330.0, "there again");
+      Assert (not HV.Scroll_To_Id (W, "A"), "ids match by case");
+      Build;
+      Assert (Offset = 330.0, "a missing id scrolls nothing");
+
+      Show ("<p>one <a id='b'>two</a> <a name='n'></a>three</p><p><a name='m'></a>four</p>"
+            & "<ul><li><a id='l'></a>five</li></ul><p id='top'>six</p><p>seven<a id='e'></a></p>"
+            & "<p>eight<br id='br'>nine</p>");
+      Goes_To_Text ("b", "two", "an inline element");
+      Goes_To_Text ("n", "two", "an empty a by name, on its line");
+      Goes_To_Text ("m", "four", "one starting a line");
+      Goes_To_Text ("l", "five", "one after an outside marker");
+      Goes_To_Text ("e", "seven", "an empty one ending a block");
+      Goes_To_Text ("br", "eight", "a br");
+      Goes ("top", 420.0, "an element whose id is top");
+
+      --  A fling running ends.
+      Adi.Widget.Set_Scroll_Inertia_Enabled (True);
+      for Id of Fling_Ids loop
+         Adi.Widget.Set_Scroll_Velocity_Y (+W, 500.0);
+         Assert (Adi.Widget.Get_Scroll_Velocity_Y (+W) = 500.0
+                 and then HV.Scroll_To_Id (W, To_String (Id))
+                 and then Adi.Widget.Get_Scroll_Velocity_Y (+W) = 0.0,
+                 "a fling ends: " & To_String (Id));
+      end loop;
+      Adi.Widget.Set_Scroll_Inertia_Enabled (False);
+
+      Show ("<p><a name='x'>name</a></p><p id='x'>id</p><p id='x'>again</p>");
+      Goes ("x", 340.0, "the first id goes before a name");
+
+      Show ("<div style='position: relative; top: 7px; margin-top: 10px'><div style='height: 50px'></div>"
+            & "<div style='position: absolute; top: 20px'><div style='height: 8px'></div>"
+            & "<b id='deep' style='display: block'>x</b></div></div>");
+      Goes ("deep", 345.0, "inside nested positioned boxes");
+
+      Show ("<table style='border-spacing: 0'><tbody id='g'><tr id='r1'><td style='padding: 0'>1</td></tr>"
+            & "<tr id='r2'><td style='padding: 0; vertical-align: bottom'>2</td>"
+            & "<td style='padding: 0; height: 90px'></td></tr></tbody></table>");
+      Goes ("g", 300.0, "a row group");
+      Goes ("r2", 340.0, "a row");
+
+      Show ("<p id='none' style='display: none'>x</p><details><summary id='s'>sum</summary>"
+            & "<p style='height: 60px'>y</p><p id='in'>z</p></details>");
+      Goes ("none", 0.0, "an element without a box is found, and scrolls nothing");
+      Goes ("s", 300.0, "a closed details' summary");
+      Assert (Find_Text_Item_Index (W, "z") = 0, "which opens nothing");
+      Goes ("in", 400.0, "inside a closed details, opened");
+      Assert (Find_Text_Item_Index (W, "z") > 0, "and shown");
+
+      HV.Set_HTML (W, "<div style='height: 300px'></div><p id='end'>end</p>");
+      Assert (HV.Scroll_To_Id (W, "end"), "the last element is found");
+      Build;
+      Assert (Offset > 0.0 and then Offset = Adi.Widget.Get_Scroll_Max_Offset_Y (+W),
+              "the end of the document bounds it");
+
+      Owner := Adi.Image.Load_SVG_From_String
+        ("<svg xmlns='http://www.w3.org/2000/svg' width='50' height='50'/>");
+      HV.Set_On_Load_Asset_Result (W, Late'Unrestricted_Access);
+      Ready := True;
+      for P of Places loop
+         Show (To_String (P.HTML));
+         Goes ("i", P.Y, To_String (P.HTML));
+      end loop;
+
+      for Before_It in Event loop
+         Ready := False;
+         Show ("<p id='t'>t</p><details><summary>sum</summary>in</details>",
+               Above => "<img src='i.svg' style='display: block'><div style='height: 300px'></div>",
+               Below => (if Before_It = At_The_End then ""
+                         else "<div style='height: 1000px'></div>"));
+         Assert (HV.Scroll_To_Id (W, "t"), "the target is found");
+         Build;
+         case Before_It is
+            when Nothing | At_The_End =>
+               null;
+            when Scrolled =>
+               Adi.Widget.Set_Scroll_Offset_Y (+W, 120.0);
+            when Summary_Clicked =>
+               Adi.Widget.On_Mouse_Down
+                 (+W, X => 100.0, Y => 60.0, Button => Adi.Core.Left_Button, Clicks => 1);
+               Adi.Widget.On_Mouse_Up (+W, X => 100.0, Y => 60.0, Button => Adi.Core.Left_Button);
+               Build;
+               Assert (Find_Text_Item_Index (W, "in") > 0, "the click opens the details");
+         end case;
+         declare
+            Before : constant Adi.Core.Pixel_Type := Offset;
+         begin
+            Ready := True;
+            HV.Assets_Changed (W);
+            Build;
+            case Before_It is
+               when Scrolled | Summary_Clicked =>
+                  Assert (Offset = Before, "a reader is left there: " & Before_It'Image);
+               when Nothing =>
+                  Assert (Offset = 350.0 and then Before < Offset and then Seen = Offset,
+                          "the target is kept at the top as an image arrives");
+               when At_The_End =>
+                  Assert (Before < Offset and then Offset < 350.0
+                          and then Offset = Adi.Widget.Get_Scroll_Max_Offset_Y (+W),
+                          "and one near the end, as near as it goes");
+            end case;
+         end;
+      end loop;
+      Adi.Widget.Disconnect_Scroll_Changed (Watch);
+      Adi.Image.Release (Owner);
+      New_Line;
+   end Test_Scroll_To_Id;
+
    procedure Test_Selection_In_Window is
       package HV renames Adi.Widget.Html_View;
       use Adi.CSS_Styles;
@@ -11896,6 +12102,7 @@ begin
    Test_Selection_By_Pointer;
    Test_Link_At;
    Test_Selection_In_Window;
+   Test_Scroll_To_Id;
 
    Test_Support.Finish;
 end Html_View_Test;

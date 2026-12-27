@@ -219,6 +219,11 @@ Package: `Adi.Widget.Html_View`
   - It outlives a new layout (a resize, a `details` opened) and ends when the document is read again or replaced. Both calls raise `Document_Busy` while the view works on its document.
   - The text is what the last layout shows, in document order, as HTML's `innerText` gives it: collapsed white space is one space, at the end of a wrapped line too; a `br`, a preserved newline and a table row are a line feed; blocks are on lines of their own, a blank line around a `p`; cells are parted by a tab; none of these at the start or the end, but for the tab of an empty first cell. Left out: generated content, list markers, a `details` summary the page does not write, alt texts, SVG text, and what is hidden or has `opacity: 0`.
 
+- **Scrolling to an element**
+  - `function Scroll_To_Id (Self : in out Html_View; Id : String) return Boolean;`, and on the handle: puts the top of an element's border box (a table's captions included) at the top of a view that scrolls, as far as the document reaches, ending a fling, and returns whether the document has it. `Id` is matched as given: the first element in tree order with that `id`, else the first `a` with that `name`, else, for `""` and `top` in any case, the top of the document. The view follows no link by itself: a table of contents' application calls this from its link callback with what follows the `#`, percent-decoded if it may be encoded.
+  - An inline element is at its first text or box; an empty one on the line it is in, or at what follows it; a table row or group at its first cell. An element in closed `details` has them opened (HTML's ancestor revealing). One without a box (`display: none` or `contents`) is found and scrolls nothing. `scroll-margin` and `scroll-padding` are not read.
+  - It takes effect at the next layout, so it may follow `Set_HTML` at once. Later layouts (an image arriving, a resize) keep the element there until the view is scrolled otherwise, a summary is clicked, or another document is set. `Document_Busy` as for `Set_HTML`.
+
 - **Content scale**
   - `procedure Set_Content_Scale (Self : in out Html_View; Scale : Pixel_Type);`
   - `function Get_Content_Scale (Self : Html_View) return Pixel_Type;`
@@ -685,6 +690,7 @@ The renderer implements CSS-style vertical margin collapsing:
   - `vw`/`vh` context checks (active viewport and html-local viewport).
 - Link behavior:
   - `<a href>` fragment hit-test mapping.
+  - `Scroll_To_Id`: blocks, inline and empty anchors, names, table rows, positioned boxes, closed `details`, no box, before a layout, kept as an image arrives until the reader scrolls.
   - Click callback called with exact `href`.
   - No callback call when pointer down/up are on different fragments.
 - Clipping:

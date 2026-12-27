@@ -714,6 +714,7 @@ package body Adi.Widget.Html_View.Layout_Items is
       M.Layers := C.Layers.Length;
       M.Owned := C.Owned.Length;
       M.Captions := C.Caption_Rooms.Length;
+      M.Targets := Result.Targets.Length;
    end Mark_Trial;
 
    procedure Undo_Trial
@@ -744,6 +745,7 @@ package body Adi.Widget.Html_View.Layout_Items is
       C.Layers.Set_Length (M.Layers);
       C.Owned.Set_Length (M.Owned);
       C.Caption_Rooms.Set_Length (M.Captions);
+      Result.Targets.Set_Length (M.Targets);
       R.Placeable := List_Context_Vectors."=" (List_Stack, M.Lists);
       List_Stack := M.Lists;
       --  The key was not kept when the trial opened, and the trials

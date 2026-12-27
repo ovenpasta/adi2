@@ -202,6 +202,12 @@ package Adi.Widget.Html_View is
    function Statistics (H : Html_View_Handle) return Html_Statistics;
    procedure Clear (Self : in out Html_View);
 
+   --  Puts what a link's #Id names at the view's top from the next layout
+   --  on, until the view is scrolled otherwise; False if the document has
+   --  none. docs/html_view_spec.md, Scrolling to an element, has the
+   --  rules. Document_Busy as for Set_HTML.
+   function Scroll_To_Id (Self : in out Html_View; Id : String) return Boolean;
+
    procedure Set_Content_Scale
      (Self  : in out Html_View;
       Scale : Pixel_Type);
@@ -343,6 +349,7 @@ package Adi.Widget.Html_View is
    function  Get_Quirks_Detection (H : Html_View_Handle) return Boolean;
    function  Get_Refresh (H : Html_View_Handle) return Adi.HTML_Refresh.Refresh;
    procedure Clear (H : Html_View_Handle);
+   function  Scroll_To_Id (H : Html_View_Handle; Id : String) return Boolean;
    procedure Set_Content_Scale (H : Html_View_Handle; Scale : Pixel_Type);
    function  Get_Content_Scale (H : Html_View_Handle) return Pixel_Type;
    procedure Connect_Link_Click
@@ -678,6 +685,17 @@ private
 
    package Pixel_Vectors is new Ada.Containers.Vectors (Positive, Pixel_Type);
 
+   --  Where an element Scroll_To_Id may name was laid out: the item its
+   --  box, or the first thing in it or after it, is; and once the layout
+   --  is final, that item's top, or its captions' for a table.
+   type Target_Place is record
+      Node, Item : Positive;
+      Y          : Pixel_Type := 0.0;
+   end record;
+
+   package Target_Place_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Target_Place);
+
    --  What one layout pass decided, before any of it reaches the
    --  widget. Item is the buffer: entries come from Make_* and so carry
    --  null renderer caches, and this vector is never rendered -- only
@@ -689,6 +707,8 @@ private
       --  item's Source indexes; and each parsed node's Text_Break.
       Runs        : Text_Run_Vectors.Vector;
       Text_Breaks : Text_Break_Vectors.Vector;
+      --  The elements with an id, and every a, with a box.
+      Targets     : Target_Place_Vectors.Vector;
       Content_W  : Pixel_Type := 0.0;
       Content_H  : Pixel_Type := 0.0;
       Scroll_H   : Pixel_Type := 0.0;
@@ -1106,6 +1126,12 @@ private
       Gesture         : Pointer_Gesture := No_Gesture;
       Pointer_X, Pointer_Y : Pixel_Type := 0.0;
       Links           : Link_Fragment_Vectors.Vector;
+      --  The node Scroll_To_Id keeps at the top, or 0; whether it is
+      --  still to go there, and else the offset that put it there: at
+      --  another, the view was scrolled since.
+      Target          : Natural := 0;
+      Target_Due      : Boolean := False;
+      Target_Offset   : Pixel_Type := 0.0;
       Image_Cache     : Cached_Image_Vectors.Vector;
       Image_Index     : Image_Index_Maps.Map;
       --  The derived images cached, the pixels of the silhouettes among
@@ -1345,10 +1371,10 @@ private
       --  Set_HTML and Clear made since the view was: a queued report for
       --  a document set over is dropped.
       Document_Set : Document_Generation := 0;
-      --  A drop reset the scroll offset from Scroll_Reset_From without
-      --  telling observers yet.
-      Scroll_Reset      : Boolean := False;
-      Scroll_Reset_From : Pixel_Type := 0.0;
+      --  The view's work moved the scroll offset, a drop to the top or a
+      --  layout to Doc.Target, without telling observers yet.
+      Scroll_Moved      : Boolean := False;
+      Scroll_Moved_From : Pixel_Type := 0.0;
       --  Set by Html_View.Testing, read in development builds only:
       --  Constraint_Error is raised at the end of a parse (Loading), at
       --  the element whose id is "fault" (Laying_Out), or once the items

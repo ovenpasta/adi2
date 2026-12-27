@@ -86,6 +86,17 @@ package Browser_URLs is
      (Search_URL (Template, "q") /= "");
 
    function Without_Fragment (URL : String) return String;
+   --  What follows its #, as written; "" without one.
+   function Fragment_Of (URL : String) return String;
+   --  Fragment percent-decoded, as the bytes of its UTF-8; a malformed
+   --  escape in it stays as it is.
+   function Decoded_Fragment (Fragment : String) return String;
+
+   --  Whether a link on the page at From to To goes to a place in that
+   --  page, with nothing to fetch: To differs by its fragment at most,
+   --  and has one.
+   function Is_Within_Page (From, To : String) return Boolean is
+     (Without_Fragment (From) = Without_Fragment (To) and then Without_Fragment (To) /= To);
 
    --  Whether going from From to To leaves https for plain http: a
    --  secure page loads nothing that way, and a secure fetch is not

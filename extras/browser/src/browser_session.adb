@@ -88,6 +88,8 @@ package body Browser_Session is
 
    Sheets         : Sheet_Maps.Map;
    Sheets_Waiting : String_Sets.Set;
+   --  A navigation cancelled stylesheets the page shown waited for.
+   Sheets_Cut     : Boolean := False;
    Images         : Image_Maps.Map;
    Images_Waiting : String_Sets.Set;
    Images_Failed  : String_Sets.Set;
@@ -188,10 +190,22 @@ package body Browser_Session is
       end if;
    end Show_Progress;
 
+   --  Scrolls to what the address's fragment names, as written or else
+   --  decoded; to the top without one, and nowhere when the page lacks it.
+   procedure Show_Fragment is
+      Fragment : constant String := Browser_URLs.Fragment_Of (To_String (Current_URL));
+      Ignored  : constant Boolean :=
+        Scroll_To_Id (View_H, Fragment)
+        or else Scroll_To_Id (View_H, Browser_URLs.Decoded_Fragment (Fragment));
+   begin
+      null;
+   end Show_Fragment;
+
    procedure Display (HTML : String) is
    begin
       Source := To_Unbounded_String (HTML);
       Set_HTML (View_H, HTML);
+      Show_Fragment;
    end Display;
 
    ---------------------------------------------------------------------------
@@ -279,12 +293,7 @@ package body Browser_Session is
       pragma Unreferenced (Self);
       URL : constant String := Browser_URLs.Resolve (To_String (Current_URL), Href);
    begin
-      if Browser_URLs.Without_Fragment (URL)
-           = Browser_URLs.Without_Fragment (To_String (Current_URL))
-        and then URL /= Browser_URLs.Without_Fragment (URL)
-      then
-         Note ("Links within a page are not followed yet.", Neutral);
-      elsif not Browser_URLs.Is_Web (URL) then
+      if not Browser_URLs.Is_Web (URL) then
          Note ("Blocked a link to " & Browser_URLs.Scheme_Of (URL)
                & ": only http and https addresses are opened.", Failure);
       else
@@ -341,6 +350,7 @@ package body Browser_Session is
       Image_Maps.Move (Old_Images, Images);
       Sheets.Clear;
       Sheets_Waiting.Clear;
+      Sheets_Cut := False;
       Images_Waiting.Clear;
       Images_Failed.Clear;
       Requested := 0;
@@ -558,7 +568,7 @@ package body Browser_Session is
       --  The page parsed before its sheets were in: once the last one
       --  is, parse it again with them. Its images are kept.
       if Sheets_Arrived and then Sheets_Waiting.Is_Empty then
-         Set_HTML (View_H, To_String (Source));
+         Display (To_String (Source));
          Relayout_Due := False;
       elsif Images_Arrived then
          Relayout_Due := True;
@@ -600,8 +610,39 @@ package body Browser_Session is
    --  Navigation.
    ---------------------------------------------------------------------------
 
+   --  Goes to URL, the page shown at another place in it, fetching
+   --  nothing: to a new entry, unless URL is the address shown, or back to
+   --  the entry Target. A page on its way is stopped, and the one shown
+   --  asks again for what it still lacks: its images as it is laid out,
+   --  its stylesheets as it is parsed.
+   procedure Go_Within_Page (URL : String; New_Entry : Boolean; Target : Natural) is
+      Parse_Again : constant Boolean := Loading and then Sheets_Cut;
+   begin
+      if Loading then
+         Stop;
+         Stopped := False;
+         Reserved := 0;
+         Sheets_Cut := False;
+      end if;
+      if not New_Entry then
+         Browser_History.Start_Return (History, Target);
+      elsif URL /= To_String (Current_URL) then
+         Browser_History.Start_New (History);
+      end if;
+      Browser_History.Arrived (History, URL);
+      Current_URL := To_Unbounded_String (URL);
+      Adi.Widget.Text_Input.Set_Text (Address_H, URL);
+      if Parse_Again then
+         Display (To_String (Source));
+      else
+         Show_Fragment;
+      end if;
+      Update_Buttons;
+   end Go_Within_Page;
+
    --  A navigation to URL: a new entry after the current one, or a
-   --  return to the entry Target. Typed is the text it was read from
+   --  return to the entry Target; within the page shown when only the
+   --  fragment differs. Typed is the text it was read from
    --  when that named no scheme. Hops redirects and refreshes led to
    --  it, Public says whether one of them was public: a refresh's.
    procedure Navigate
@@ -614,6 +655,16 @@ package body Browser_Session is
    begin
       if not Browser_URLs.Is_Web (URL) then
          Note ("Only http and https addresses are opened.", Failure);
+         return;
+      end if;
+      --  Reload, and a page that failed, are fetched all the same.
+      if not Page_Failed
+        and then (if New_Entry then Browser_URLs.Is_Within_Page (To_String (Current_URL), URL)
+                  else Target /= Position
+                       and then Browser_URLs.Without_Fragment (URL)
+                                = Browser_URLs.Without_Fragment (To_String (Current_URL)))
+      then
+         Go_Within_Page (URL, New_Entry, Target);
          return;
       end if;
       Chain_Hops := Hops;
@@ -631,6 +682,7 @@ package body Browser_Session is
       end if;
 
       --  What the old page still waits for will not come.
+      Sheets_Cut := Sheets_Cut or else not Sheets_Waiting.Is_Empty;
       Sheets_Waiting.Clear;
       Images_Waiting.Clear;
 

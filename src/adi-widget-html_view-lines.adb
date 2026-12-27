@@ -1506,6 +1506,7 @@ package body Adi.Widget.Html_View.Lines is
       Saved_X : constant Pixel_Type := X;
       Start, Stop : Pixel_Type;
       Runs, Clip  : Natural;
+      First       : constant Positive := Natural (C.Result.Items.Length) + 1;
    begin
       Flow.Pending_Markers.Clear;
       for M of Waiting loop
@@ -1532,6 +1533,8 @@ package body Adi.Widget.Html_View.Lines is
          end if;
       end loop;
       X := Saved_X;
+      --  What waits for the next item is at the text, not at a marker.
+      Move_Targets (C, From => First, To => Natural (C.Result.Items.Length) + 1);
    end Place_Pending_Markers;
 
    procedure Add_Inside_Marker_Run
@@ -2178,7 +2181,12 @@ package body Adi.Widget.Html_View.Lines is
       then
          Wrap_Line (C);
       elsif Space then
-         Add_Text_Run (C, " ", Outer_Link, Flow.Space_Style);
+         declare
+            First : constant Positive := Natural (Result.Items.Length) + 1;
+         begin
+            Add_Text_Run (C, " ", Outer_Link, Flow.Space_Style);
+            Move_Targets (C, From => First, To => Natural (Result.Items.Length) + 1);
+         end;
          Flow.Ends_In_Space := True;
       end if;
       --  One lost where the line broke is recorded before its content.

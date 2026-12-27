@@ -713,7 +713,7 @@ private package Adi.Widget.Html_View.Layout_Types is
    --  the positioned blocks among it, and the list contexts open.
    type Trial_Marks is record
       Items, Links, Absolutes, Containing, Floats, Atomics, Shifts, Clips, Masks, Layers, Owned,
-      Captions :
+      Captions, Targets :
         Ada.Containers.Count_Type := 0;
       Lists    : List_Context_Vectors.Vector;
    end record;
@@ -1246,5 +1246,11 @@ private package Adi.Widget.Html_View.Layout_Types is
    --  Element, as laid out, parts its text as Break says; the last said
    --  holds.
    procedure Note_Text_Break (C : Layout_Context; Element : Positive; Break : Text_Break);
+
+   --  Element, if Scroll_To_Id may name it, is where the next item goes.
+   procedure Note_Target (C : Layout_Context; Element : Positive);
+
+   --  The targets noted at item From or later are at item To instead.
+   procedure Move_Targets (C : Layout_Context; From, To : Positive);
 
 end Adi.Widget.Html_View.Layout_Types;

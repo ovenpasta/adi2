@@ -26,6 +26,7 @@ with Adi.Widget.Html_View.Layout_Blocks; use Adi.Widget.Html_View.Layout_Blocks;
 with Adi.Widget.Html_View.Layout_Positioned; use Adi.Widget.Html_View.Layout_Positioned;
 with Adi.Widget.Html_View.Lines;          use Adi.Widget.Html_View.Lines;
 with Adi.Widget.Html_View.Layout_Types; use Adi.Widget.Html_View.Layout_Types;
+with Adi.Widget.Html_View.Markup;      use Adi.Widget.Html_View.Markup;
 with Adi.Widget.Html_View.Metrics;     use Adi.Widget.Html_View.Metrics;
 with Adi.Widget.Html_View.Parser;      use Adi.Widget.Html_View.Parser;
 with Adi.Widget.Html_View.Selection;
@@ -58,19 +59,29 @@ package body Adi.Widget.Html_View is
       Documents.Ensure (Self.Doc_Owner);
    end Refuse_If_Busy;
 
-   --  A drop resets the scroll offset without telling observers, which
-   --  must not run inside the view's work; this tells them once it is
-   --  done.
-   procedure Announce_Scroll_Reset (Self : in out Html_View) is
-      From : constant Pixel_Type := Self.Scroll_Reset_From;
+   --  Moves the scroll offset inside the view's work, where observers
+   --  must not run; Announce_Scroll tells them once it is done.
+   procedure Move_Scroll (Self : in out Html_View; To : Pixel_Type) is
    begin
-      if Self.Scroll_Reset and then Self.Scroll_Offset_Y = 0.0 then
-         Self.Scroll_Reset := False;
-         Self.Scroll_Offset_Y := From;
-         Set_Scroll_Offset_Y (Self, 0.0);
+      if Self.Scroll_Offset_Y /= To then
+         if not Self.Scroll_Moved then
+            Self.Scroll_Moved := True;
+            Self.Scroll_Moved_From := Self.Scroll_Offset_Y;
+         end if;
+         Self.Scroll_Offset_Y := To;
+         Update_Scrollbar_Geometry (Self);
       end if;
-      Self.Scroll_Reset := False;
-   end Announce_Scroll_Reset;
+   end Move_Scroll;
+
+   procedure Announce_Scroll (Self : in out Html_View) is
+      To : constant Pixel_Type := Self.Scroll_Offset_Y;
+   begin
+      if Self.Scroll_Moved then
+         Self.Scroll_Moved := False;
+         Self.Scroll_Offset_Y := Self.Scroll_Moved_From;
+         Set_Scroll_Offset_Y (Self, To);
+      end if;
+   end Announce_Scroll;
 
    --  The document dropped whole for an empty one, with what the widget
    --  shows of it; the view's settings and connections stay. Nothing of
@@ -82,14 +93,7 @@ package body Adi.Widget.Html_View is
       Documents.Replace (Self.Doc_Owner);
       Self.Doc_Generation := Self.Doc_Generation + 1;
       Clear_Items (Self);
-      if Self.Scroll_Offset_Y /= 0.0 then
-         if not Self.Scroll_Reset then
-            Self.Scroll_Reset := True;
-            Self.Scroll_Reset_From := Self.Scroll_Offset_Y;
-         end if;
-         Self.Scroll_Offset_Y := 0.0;
-         Update_Scrollbar_Geometry (Self);
-      end if;
+      Move_Scroll (Self, 0.0);
       Mark_Dirty (Self);
    end Drop_Document;
 
@@ -341,10 +345,10 @@ package body Adi.Widget.Html_View is
          when E : others =>
             Fail (Self, Loading, E);
       end;
-      Announce_Scroll_Reset (Self);
+      Announce_Scroll (Self);
    exception
       when others =>
-         Announce_Scroll_Reset (Self);
+         Announce_Scroll (Self);
          raise;
    end Read_Document;
 
@@ -500,6 +504,7 @@ package body Adi.Widget.Html_View is
       Result.Items.Clear;
       Result.Links.Clear;
       Result.Runs.Clear;
+      Result.Targets.Clear;
       Result.Text_Breaks :=
         Text_Break_Vectors.To_Vector
           (No_Break, Ada.Containers.Count_Type (Self.Doc.Source_Nodes));
@@ -658,6 +663,11 @@ package body Adi.Widget.Html_View is
          Result.Content_W := Content.Width;
          Result.Content_H := Pixel_Type'Max (0.0, Flow_End_Y);
       end;
+
+      for T of Result.Targets loop
+         T.Y := T.Y + (if T.Item <= Natural (Result.Items.Length)
+                       then Result.Items (T.Item).Geometry.Y else Result.Scroll_H);
+      end loop;
 
       Load_Backgrounds (Self, Result, C.Absent_Images);
 
@@ -1008,7 +1018,49 @@ package body Adi.Widget.Html_View is
       end;
    end Keep_Trials;
 
+   --  The element Scroll_To_Id takes for Id, or 0.
+   function Target_Node (Self : Html_View; Id : String) return Natural is
+      Nodes : Node_Vectors.Vector renames Self.Doc.Nodes;
+   begin
+      for I in 1 .. Self.Doc.Source_Nodes loop
+         if Nodes (I).Kind = Element_Node and then Nodes (I).Attrs.Id_Attr = Id then
+            return I;
+         end if;
+      end loop;
+      for I in 1 .. Self.Doc.Source_Nodes loop
+         if Nodes (I).Kind = Element_Node and then Nodes (I).Tag_Name = "a"
+           and then Extract_Attribute (To_String (Nodes (I).Attrs.Raw_Attrs), "name") = Id
+         then
+            return I;
+         end if;
+      end loop;
+      return 0;
+   end Target_Node;
+
+   --  Puts the document's target at the view's top, as L has it, unless
+   --  the view was scrolled since it last did.
+   procedure Follow_Target (Self : in out Html_View; L : Document_Layout) is
+      Doc : Document_State renames Self.Doc.all;
+   begin
+      if Doc.Target = 0 or else not L.Sized then
+         return;
+      end if;
+      if Doc.Target_Due or else Self.Scroll_Offset_Y = Doc.Target_Offset then
+         Doc.Target_Due := False;
+         for T of L.Targets loop
+            if T.Node = Doc.Target and then Is_Scroll_Enabled_Y (Self) then
+               Doc.Target_Offset :=
+                 Pixel_Type'Max (0.0, Pixel_Type'Min (T.Y, L.Scroll_H - L.Viewport_H));
+               Move_Scroll (Self, Doc.Target_Offset);
+               return;
+            end if;
+         end loop;
+      end if;
+      Doc.Target := 0;
+   end Follow_Target;
+
    procedure Layout_And_Build (Self : in out Html_View) is
+      Laid_Out : Boolean := False;
    begin
       Work.Start_Layout (Self);
       Follow_Media (Self);
@@ -1016,6 +1068,7 @@ package body Adi.Widget.Html_View is
          Key : constant Cache_Key := Current_Key (Self);
       begin
       if not Self.Doc.Layout_Key.Valid or else Self.Doc.Layout_Key /= Key then
+         Laid_Out := True;
          Self.Layout_Passes := Self.Layout_Passes + 1;
          --  Generated nodes go only with the cascade they came from.
          Follow_Pointer (Self);
@@ -1063,6 +1116,9 @@ package body Adi.Widget.Html_View is
       declare
          Started : constant Adi.Clock.Time := Adi.Clock.Now;
       begin
+         if Laid_Out or else Self.Doc.Target_Due then
+            Follow_Target (Self, Self.Doc.Layout_Cache);
+         end if;
          Emit_Items (Self, Self.Doc.Layout_Cache);
          Self.Stats.Emit_Time := Since (Started);
       end;
@@ -1199,6 +1255,19 @@ package body Adi.Widget.Html_View is
       end if;
    end Clear;
 
+   function Scroll_To_Id (H : Html_View_Handle; Id : String) return Boolean is
+   begin
+      if Widget_Stores.Get (H.Id) = null then
+         return False;
+      end if;
+      declare
+         --  Pinned: going to the top reaches the scroll observers.
+         Ref : constant Widget_Ref := Borrow (To_Widget_Handle (H));
+      begin
+         return Scroll_To_Id (Html_View (Ref.Ptr.all), Id);
+      end;
+   end Scroll_To_Id;
+
    procedure Set_Content_Scale (H : Html_View_Handle; Scale : Pixel_Type) is
       Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
    begin
@@ -1334,7 +1403,7 @@ package body Adi.Widget.Html_View is
       Self.Document_Set := Self.Document_Set + 1;
       Replace_Document (Self, Reading => True);
       Self.Doc.Source := To_Unbounded_String (Source);
-      Announce_Scroll_Reset (Self);
+      Announce_Scroll (Self);
       declare
          Started : constant Adi.Clock.Time := Adi.Clock.Now;
       begin
@@ -1428,7 +1497,7 @@ package body Adi.Widget.Html_View is
       Self.Document_Set := Self.Document_Set + 1;
       Replace_Document (Self, Reading => False);
       Load_Combined_CSS (Self, "");
-      Announce_Scroll_Reset (Self);
+      Announce_Scroll (Self);
 
       --  Styling belongs to whoever applied it, and stays.
       Mark_Dirty (Self);
@@ -1792,10 +1861,10 @@ package body Adi.Widget.Html_View is
                Lay_Out_Replacement (Self);
          end;
       end;
-      Announce_Scroll_Reset (Self);
+      Announce_Scroll (Self);
    exception
       when others =>
-         Announce_Scroll_Reset (Self);
+         Announce_Scroll (Self);
          raise;
    end Build_Items;
 
@@ -1849,8 +1918,59 @@ package body Adi.Widget.Html_View is
       return Outer_Size ((W, H), Main_Style);
    end Measure_Content;
 
+   --  A details element opened or closed: the document is styled and laid
+   --  out again.
+   procedure Details_Changed (Self : in out Html_View) is
+   begin
+      Self.Doc_Generation := Self.Doc_Generation + 1;
+      Drop_Cascades (Self);
+      Self.Doc.Cached_Content_W := 0.0;
+      Self.Doc.Cached_Content_H := 0.0;
+      Mark_Dirty (Self);
+   end Details_Changed;
+
+   function Scroll_To_Id (Self : in out Html_View; Id : String) return Boolean is
+      Node   : Natural;
+      Opened : Boolean := False;
+   begin
+      Refuse_If_Busy (Self);
+      Node := (if Id = "" then 0 else Target_Node (Self, Id));
+      if Node = 0 and then Id /= "" and then Lower (Id) /= "top" then
+         return False;
+      end if;
+      --  A fling still running would carry the view on.
+      Self.Scroll_Velocity_Y := 0.0;
+      Self.Doc.Target := Node;
+      if Node = 0 then
+         Set_Scroll_Offset_Y (Self, 0.0);
+         return True;
+      end if;
+      Self.Doc.Target_Due := True;
+      --  HTML's ancestor revealing: the details elements it is in, but
+      --  for one whose shown summary holds it.
+      while Self.Doc.Nodes (Node).Parent /= 0 loop
+         declare
+            Around : constant Positive := Self.Doc.Nodes (Node).Parent;
+         begin
+            if Self.Doc.Details.Contains (Around)
+              and then Self.Doc.Details.Element (Around).Summary /= Node
+              and then not Self.Doc.Details.Element (Around).Open
+            then
+               Self.Doc.Details.Reference (Around).Open := True;
+               Opened := True;
+            end if;
+            Node := Around;
+         end;
+      end loop;
+      if Opened then
+         Details_Changed (Self);
+      end if;
+      Mark_Dirty (Self);
+      return True;
+   end Scroll_To_Id;
+
    --  Opens or closes the details element whose shown summary is
-   --  Summary: the document is styled and laid out again.
+   --  Summary, which stays where it is.
    procedure Toggle_Summary (Self : in out Html_View; Summary : Positive) is
       Details : constant Natural := Details_Of_Summary (Self, Summary);
    begin
@@ -1858,11 +1978,8 @@ package body Adi.Widget.Html_View is
          return;
       end if;
       Self.Doc.Details.Reference (Details).Open := not Self.Doc.Details.Element (Details).Open;
-      Self.Doc_Generation := Self.Doc_Generation + 1;
-      Drop_Cascades (Self);
-      Self.Doc.Cached_Content_W := 0.0;
-      Self.Doc.Cached_Content_H := 0.0;
-      Mark_Dirty (Self);
+      Self.Doc.Target := 0;
+      Details_Changed (Self);
    end Toggle_Summary;
 
    --  The link or summary pressed is not activated by the release.

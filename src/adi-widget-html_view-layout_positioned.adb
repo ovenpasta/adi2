@@ -760,7 +760,18 @@ package body Adi.Widget.Html_View.Layout_Positioned is
    end Apply_Shifts;
 
    procedure Leave_Out_Captions (C : Layout_Context) is
+      function Top (T : Target_Place) return Pixel_Type is
+        (if T.Item <= Natural (C.Result.Items.Length)
+         then C.Result.Items (T.Item).Geometry.Y else 0.0);
    begin
+      if C.Caption_Rooms.Is_Empty then
+         return;
+      end if;
+      --  A table's target stays at its captions: Y is what is left out
+      --  above the panel.
+      for T of C.Result.Targets loop
+         T.Y := Top (T);
+      end loop;
       for R of C.Caption_Rooms loop
          declare
             G : Rectangle renames C.Result.Items.Reference (R.Panel).Element.Geometry;
@@ -768,6 +779,9 @@ package body Adi.Widget.Html_View.Layout_Positioned is
             G.Y := G.Y + R.Above;
             G.Height := Pixel_Type'Max (0.0, G.Height - R.Above - R.Below);
          end;
+      end loop;
+      for T of C.Result.Targets loop
+         T.Y := T.Y - Top (T);
       end loop;
    end Leave_Out_Captions;
 

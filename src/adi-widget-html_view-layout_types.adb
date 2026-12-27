@@ -28,6 +28,23 @@ package body Adi.Widget.Html_View.Layout_Types is
       end if;
    end Note_Text_Break;
 
+   procedure Note_Target (C : Layout_Context; Element : Positive) is
+      N : Node renames C.View.Doc.Nodes.Constant_Reference (Element).Element.all;
+   begin
+      if Length (N.Attrs.Id_Attr) > 0 or else N.Tag_Name = "a" then
+         C.Result.Targets.Append
+           (Target_Place'(Node => Element, Item => Natural (C.Result.Items.Length) + 1, Y => 0.0));
+      end if;
+   end Note_Target;
+
+   procedure Move_Targets (C : Layout_Context; From, To : Positive) is
+   begin
+      for T of reverse C.Result.Targets loop
+         exit when T.Item < From;
+         T.Item := To;
+      end loop;
+   end Move_Targets;
+
    overriding procedure Finalize (H : in out Context_Holder) is
       procedure Free is new Ada.Unchecked_Deallocation
         (Layout_Context, Layout_Context_Access);

@@ -34,6 +34,7 @@ with Adi.Widget_Styles;
 with Adi.Window;
 
 with GNAT.SHA256;
+with GNAT.Sockets;
 
 with Browser_History;
 with Browser_Net;
@@ -435,6 +436,20 @@ begin
       end;
    end;
    Expect (Without_Fragment ("http://h/p#x"), "http://h/p", "without fragment");
+   Expect (Fragment_Of ("http://h/p?q#x#y"), "x#y", "a fragment is all after the first #");
+   Expect (Fragment_Of ("http://h/p"), "", "no fragment");
+   Expect (Decoded_Fragment ("caf%C3%A9%20b"), "caf" & Character'Val (16#C3#)
+           & Character'Val (16#A9#) & " b", "a fragment decodes to UTF-8");
+   Expect (Decoded_Fragment ("100%"), "100%", "a malformed escape leaves a fragment as it is");
+   Expect (Decoded_Fragment ("100%25%4%zz%%41"), "100%%4%zz%A", "and the escapes around it decode");
+   Check (Is_Within_Page ("http://h/p", "http://h/p#x")
+          and then Is_Within_Page ("http://h/p#x", "http://h/p#x")
+          and then Is_Within_Page ("http://h/p#x", "http://h/p#"),
+          "a link differing by its fragment stays on the page");
+   Check (not Is_Within_Page ("http://h/p#x", "http://h/p")
+          and then not Is_Within_Page ("http://h/p", "http://h/p?q#x")
+          and then not Is_Within_Page ("", "http://h/p#x"),
+          "a link without one, or to another query, is fetched");
 
    --  What the browser does with a refresh: one followed goes as a
    --  redirect does, and counts as one.
@@ -901,6 +916,15 @@ begin
       Arrived (H, "e");
       Check (Length (H) = 3 and then Entry_At (H, 3) = "e" and then not Can_Forward (H),
              "a new page drops the forward entries");
+
+      --  Within a page an entry starts and arrives at once.
+      Start_New (H);
+      Arrived (H, "e#x");
+      Arrived (H, "e#x");
+      Check (Length (H) = 4 and then Entry_At (H, 4) = "e#x", "a place in the page is one entry");
+      Start_Return (H, 3);
+      Arrived (H, "e");
+      Check (Position (H) = 3 and then Can_Forward (H), "back to the page without its fragment");
    end;
 
    --  A page as large as Browser_Net lets one be is converted and
@@ -1612,6 +1636,124 @@ begin
       Expect (Adi.Widget.Html_View.Selected_Text (View), "", "a new document selects nothing");
       Choose ("Copy");
       Expect (Adi.OS.Get_Clipboard_Text, "alpha", "the text selected when the menu opened");
+   end;
+
+   --  Places within a page, served here a request at a time. A link to
+   --  one while another page loads: the page shown asks again for the
+   --  stylesheet the navigation cancelled.
+   declare
+      use GNAT.Sockets;
+      use Ada.Strings.Unbounded;
+      CRLF    : constant String := ASCII.CR & ASCII.LF;
+      View    : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+      Address : constant Adi.Widget.Text_Input.Text_Input_Handle :=
+        Adi.Widget.Text_Input.Create_Handle;
+      Status  : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle;
+      Server, Peer : Socket_Type := No_Socket;
+
+      --  The path of the next request, left waiting; "" if none comes.
+      function Asked (Within : Positive := 500) return String is
+         From   : Sock_Addr_Type;
+         Result : Selector_Status;
+         Head   : Ada.Streams.Stream_Element_Array (1 .. 2_000);
+         Last   : Ada.Streams.Stream_Element_Offset;
+         Line   : Unbounded_String;
+      begin
+         for Tries in 1 .. Within loop
+            Adi.Dispatch.Drain;
+            Accept_Socket (Server, Peer, From, 0.01, Status => Result);
+            if Result = Completed then
+               Receive_Socket (Peer, Head, Last);
+               for B of Head (5 .. Last) loop
+                  exit when Character'Val (B) = ' ';
+                  Append (Line, Character'Val (B));
+               end loop;
+               return To_String (Line);
+            end if;
+         end loop;
+         return "";
+      end Asked;
+
+      procedure Answer (Media, Content : String) is
+         Channel : constant Stream_Access := Stream (Peer);
+      begin
+         String'Write
+           (Channel, "HTTP/1.1 200 OK" & CRLF & "Content-Type: " & Media & CRLF
+            & "Connection: close" & CRLF & "Content-Length:" & Content'Length'Image
+            & CRLF & CRLF & Content);
+         Close_Socket (Peer);
+      end Answer;
+
+      procedure Wait_Done is
+      begin
+         for Tries in 1 .. 500 loop
+            Adi.Dispatch.Drain;
+            exit when Ada.Strings.Fixed.Index (Adi.Widget.Label.Get_Text (Status), "Done.") = 1;
+            delay 0.01;
+         end loop;
+      end Wait_Done;
+
+      --  The address shown, past the server's, and the scroll offset.
+      function Shown return String is
+         Text : constant String := Adi.Widget.Text_Input.Get_Text (Address);
+      begin
+         Adi.Widget.Build_Items (Adi.Widget.Html_View."+" (View));
+         return Text (Ada.Strings.Fixed.Index (Text, "/p") .. Text'Last)
+           & Natural (Adi.Widget.Get_Scroll_Offset_Y (Adi.Widget.Html_View."+" (View)))'Image;
+      end Shown;
+
+      Local : Sock_Addr_Type := (Family_Inet, Loopback_Inet_Addr, Any_Port);
+   begin
+      Create_Socket (Server);
+      Bind_Socket (Server, Local);
+      Listen_Socket (Server);
+      Local := Get_Socket_Name (Server);
+      Adi.Widget.Set_Part_Style
+        (Adi.Widget.Html_View."+" (View), Adi.Widget.Main_Part,
+         Adi.Widget_Styles.From
+           (Adi.CSS_Styles.Style_Rules'
+              (Overflow_Y => Adi.CSS_Styles.Set (Adi.CSS_Styles.Overflow_Auto), others => <>)).Build);
+      Adi.Widget.Set_Geometry
+        (Adi.Widget.Html_View."+" (View), (X => 0.0, Y => 0.0, Width => 800.0, Height => 600.0));
+      Browser_Session.Attach
+        (View    => View,
+         Address => Address,
+         Status  => Status,
+         Back    => Adi.Widget.Button.Create_Handle,
+         Forward => Adi.Widget.Button.Create_Handle,
+         Reload  => Adi.Widget.Button.Create_Handle,
+         Spinner => Adi.Widget.RLottie.Create_Handle,
+         Default_CSS => "");
+      declare
+         Port : constant String := Local.Port'Image;
+         Base : constant String := "http://127.0.0.1:" & Port (Port'First + 1 .. Port'Last);
+      begin
+         Browser_Session.Go_To (Base & "/p#a");
+         Expect (Asked, "/p", "the page is asked for");
+         Answer ("text/html", "<link rel=stylesheet href=s.css><style>body { margin: 0 }"
+                 & " div { height: 1000px }</style><div></div><div id=a></div><div id=b></div>");
+         Expect (Asked, "/s.css", "and its stylesheet");
+         Expect (Shown, "/p#a 1000", "a page opens at its fragment");
+         Close_Socket (Peer);
+         Browser_Session.Go_To (Base & "/slow");
+         Expect (Asked, "/slow", "another page is asked for");
+         Close_Socket (Peer);
+         Browser_Session.Go_To (Base & "/p#b");
+         Expect (Asked, "/s.css", "a link within the page asks for its stylesheet again");
+         Answer ("text/css", "#b { margin-top: 50px }");
+         Wait_Done;
+         Expect (Shown, "/p#b 2050", "and stays there as it arrives");
+         Browser_Session.Back;
+         Expect (Shown, "/p#a 1000", "Back goes within the page");
+         Browser_Session.Forward;
+         Expect (Shown, "/p#b 2050", "and Forward");
+         Expect (Asked (Within => 20), "", "and neither fetches");
+         Browser_Session.Reload;
+         Expect (Asked, "/p", "Reload does");
+         Close_Socket (Peer);
+      end;
+      Close_Socket (Server);
    end;
    Browser_Net.Stop;
 

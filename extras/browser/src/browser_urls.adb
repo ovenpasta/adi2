@@ -8,6 +8,8 @@ with Ada.Containers.Vectors;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 
+with AHT.URL.Encoding;
+
 with Browser_TLDs;
 
 package body Browser_URLs is
@@ -266,6 +268,30 @@ package body Browser_URLs is
    begin
       return (if K = 0 then URL else URL (URL'First .. K - 1));
    end Without_Fragment;
+
+   function Fragment_Of (URL : String) return String is
+      K : constant Natural := Ada.Strings.Fixed.Index (URL, "#");
+   begin
+      return (if K = 0 then "" else URL (K + 1 .. URL'Last));
+   end Fragment_Of;
+
+   function Decoded_Fragment (Fragment : String) return String is
+      use Ada.Characters.Handling;
+      --  Fragment with the % of each malformed escape escaped.
+      Escaped : Unbounded_String;
+   begin
+      for I in Fragment'Range loop
+         Append (Escaped, Fragment (I));
+         if Fragment (I) = '%'
+           and then not (I + 2 <= Fragment'Last
+                         and then Is_Hexadecimal_Digit (Fragment (I + 1))
+                         and then Is_Hexadecimal_Digit (Fragment (I + 2)))
+         then
+            Append (Escaped, "25");
+         end if;
+      end loop;
+      return AHT.URL.Encoding.Percent_Decode (To_String (Escaped));
+   end Decoded_Fragment;
 
    function Host_Of (URL : String) return String is
       P : constant Parts := Split (Trim (URL));

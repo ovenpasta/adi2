@@ -54,6 +54,10 @@ package body Adi.Widget.Html_View.Layout_Blocks is
    procedure Close_Inline (C : in out Layout_Context; Ends : Inline_Ends)
      with No_Inline;
 
+   --  The elements noted since the last item, with nothing in them, are
+   --  on the line of the text before them, if any.
+   procedure Settle_Targets (C : Layout_Context);
+
    --  A text node or a br.
    procedure Lay_Out_Leaf
      (C            : in out Layout_Context;
@@ -342,6 +346,9 @@ package body Adi.Widget.Html_View.Layout_Blocks is
          Write_Space (C, Outer_Link);
          X := X + Margin_Start;
       end if;
+      if Element /= 0 then
+         Note_Target (C, Element);
+      end if;
 
       if Boxed then
          Flow.Open_Boxes.Append
@@ -450,7 +457,17 @@ package body Adi.Widget.Html_View.Layout_Blocks is
          end;
       end if;
       X := X + Ends.Margin_End;
+      Settle_Targets (C);
    end Close_Inline;
+
+   procedure Settle_Targets (C : Layout_Context) is
+   begin
+      if not C.Flow.Line_Runs.Is_Empty then
+         Move_Targets
+           (C, From => Natural (C.Result.Items.Length) + 1,
+            To => C.Flow.Line_Runs.Last_Element.Item_Index);
+      end if;
+   end Settle_Targets;
 
    procedure Lay_Out_Leaf
      (C            : in out Layout_Context;
@@ -477,6 +494,8 @@ package body Adi.Widget.Html_View.Layout_Blocks is
                   raise;
             end;
          when Element_Node =>
+            Note_Target (C, Node_Index);
+            Settle_Targets (C);
             Lay_Out_Break (C, Node_Index, Parent_Style);
       end case;
    end Lay_Out_Leaf;
@@ -1421,6 +1440,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
             null;
 
          elsif E.Replaced.Mode = Picture then
+            Note_Target (C, Node_Index);
             Lay_Out_Replaced (C, E, Node_Index, As_Item);
 
          else
@@ -1463,6 +1483,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
                Note_Text_Break
                  (C, Node_Index, (if Tag = "p" then Paragraph_Break else Block_Break));
                Open_Block (C, E, Node_Index, As_Item);
+               Note_Target (C, Node_Index);
             end if;
          end if;
       end;

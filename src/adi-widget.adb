@@ -1079,159 +1079,29 @@ package body Adi.Widget is
    --  Render_Box_Shadow
    ---------------------------------------------------------------------------
 
-   ---------------------------------------------------------------------------
-   --  Render_Nine_Grid
-   ---------------------------------------------------------------------------
+   --  How many pixels inside its border edge a box hides what is beneath,
+   --  Float'Last for one that is opaque throughout
+   function Hidden_Depth (Style : Resolved_Style) return Float;
 
-   --  SDL_RenderTexture9Grid's nine pieces of a Tex_W by Tex_H texture,
-   --  in its order and sizes, each drawn by Render_Piece. Along an axis
-   --  where a piece is more than twice the visible area (the clip, else
-   --  the viewport) it is cut to it first: SDL's software renderer
-   --  scales a texture crossing the viewport's edge through a surface the
-   --  size of its whole destination. Along the axis an edge or the centre
-   --  is stretched, the texture is uniform, so only the destination is
-   --  cut; along a scaled axis the cut falls on whole texels, as that
-   --  renderer truncates a fractional source, unless one texel alone
-   --  spans more than twice the visible area. Corner sizes in the
-   --  destination are at most half of it, so corners never overlap.
-   procedure Render_Nine_Grid
-     (Renderer                 : SDL_Renderer_Ptr;
-      Texture                  : SDL_Texture_Ptr;
-      Tex_W, Tex_H             : Float;
-      Left, Right, Top, Bottom : Float;
-      Scale                    : Float;
-      Dst                      : SDL_FRect)
-   is
-      Viewport : aliased Adi.SDL.SDL_Rect := (0, 0, 0, 0);
-      Clip     : aliased Adi.SDL.SDL_Rect := (0, 0, 0, 0);
-      VX1, VY1, VX2, VY2 : Float := 0.0;
-      Known : Boolean;
+   --  The nine-grid of a square texture stretched over Dst, its corners
+   --  Border_X by Border_Y texels drawn Scale times as large, outside the
+   --  rounded box Hole only, as one mesh. Straight sides are cut where
+   --  Hole's own fill starts. Corners go row by row and fade over a pixel
+   --  of the arc, or beneath the Hidden pixels inside it.
+   procedure Render_Nine_Grid_Outside
+     (Renderer           : SDL_Renderer_Ptr;
+      Texture            : SDL_Texture_Ptr;
+      Tex_Size           : Float;
+      Border_X, Border_Y : Float;
+      Scale              : Float;
+      Dst                : SDL_FRect;
+      Hole               : SDL_FRect;
+      Radii              : Corner_Pixels;
+      Hidden             : Float;
+      Color              : SDL_FColor);
 
-      --  One axis of a piece, its source S0, SW and destination D0, DW,
-      --  against the visible V0 .. V1; Empty when nothing of it shows.
-      procedure Cut
-        (S0, SW, D0, DW : in out Float;
-         V0, V1         : Float;
-         Uniform        : Boolean;
-         Empty          : out Boolean)
-      is
-         I0 : constant Float := Float'Max (D0, V0);
-         I1 : constant Float := Float'Min (D0 + DW, V1);
-      begin
-         Empty := False;
-         if DW <= 2.0 * (V1 - V0) then
-            return;
-         elsif I1 <= I0 then
-            Empty := True;
-            return;
-         end if;
-         if Uniform then
-            D0 := I0;
-            DW := I1 - I0;
-            return;
-         end if;
-         declare
-            K  : constant Float := SW / DW;
-            T0 : constant Float := S0 + (I0 - D0) * K;
-            T1 : constant Float := S0 + (I1 - D0) * K;
-            A  : constant Float := Float'Max (S0, Float'Floor (T0));
-            B  : constant Float := Float'Min (S0 + SW, Float'Ceiling (T1));
-         begin
-            if (B - A) / K <= 2.0 * (V1 - V0) then
-               D0 := D0 + (A - S0) / K;
-               DW := (B - A) / K;
-               S0 := A;
-               SW := B - A;
-            else
-               D0 := I0;
-               DW := I1 - I0;
-               S0 := T0;
-               SW := T1 - T0;
-            end if;
-         end;
-      end Cut;
-
-      procedure Render_Piece
-        (Src_X, Src_Y, Src_W, Src_H : Float;
-         Dst_X, Dst_Y, Dst_W, Dst_H : Float;
-         Uniform_X, Uniform_Y       : Boolean)
-      is
-         SX : Float := Src_X;
-         SY : Float := Src_Y;
-         SW : Float := Src_W;
-         SH : Float := Src_H;
-         DX : Float := Dst_X;
-         DY : Float := Dst_Y;
-         DW : Float := Dst_W;
-         DH : Float := Dst_H;
-         Empty  : Boolean := False;
-         Unused : Adi.SDL.C_bool;
-      begin
-         if SW <= 0.0 or else SH <= 0.0 or else DW <= 0.0 or else DH <= 0.0 then
-            return;
-         end if;
-         if Known then
-            Cut (SX, SW, DX, DW, VX1, VX2, Uniform_X, Empty);
-            if Empty then
-               return;
-            end if;
-            Cut (SY, SH, DY, DH, VY1, VY2, Uniform_Y, Empty);
-            if Empty then
-               return;
-            end if;
-         end if;
-         declare
-            S : aliased constant SDL_FRect := (SX, SY, SW, SH);
-            D : aliased constant SDL_FRect := (DX, DY, DW, DH);
-         begin
-            Unused := SDL_RenderTexture (Renderer, Texture, S'Access, D'Access);
-         end;
-      end Render_Piece;
-
-      Half_W : constant Float := Float'Floor (Dst.w / 2.0);
-      Half_H : constant Float := Float'Floor (Dst.h / 2.0);
-      DL : constant Float := Float'Min (Half_W, Float'Ceiling (Left * Scale));
-      DR : constant Float := Float'Min (Half_W, Float'Ceiling (Right * Scale));
-      DT : constant Float := Float'Min (Half_H, Float'Ceiling (Top * Scale));
-      DB : constant Float := Float'Min (Half_H, Float'Ceiling (Bottom * Scale));
-      MW : constant Float := Tex_W - Left - Right;
-      MH : constant Float := Tex_H - Top - Bottom;
-      DW : constant Float := Dst.w - DL - DR;
-      DH : constant Float := Dst.h - DT - DB;
-   begin
-      Known := Boolean (SDL_GetRenderViewport (Renderer, Viewport'Access))
-        and then Viewport.w > 0 and then Viewport.h > 0;
-      if Known then
-         VX2 := Float (Viewport.w);
-         VY2 := Float (Viewport.h);
-         if Boolean (SDL_RenderClipEnabled (Renderer))
-           and then Boolean (SDL_GetRenderClipRect (Renderer, Clip'Access))
-         then
-            VX1 := Float'Max (VX1, Float (Clip.x));
-            VY1 := Float'Max (VY1, Float (Clip.y));
-            VX2 := Float'Min (VX2, Float (Clip.x) + Float (Clip.w));
-            VY2 := Float'Min (VY2, Float (Clip.y) + Float (Clip.h));
-         end if;
-         Known := VX2 > VX1 and then VY2 > VY1;
-      end if;
-
-      --  Centre, corners, then left, right, top and bottom edges.
-      Render_Piece (Left, Top, MW, MH, Dst.x + DL, Dst.y + DT, DW, DH, True, True);
-      Render_Piece (0.0, 0.0, Left, Top, Dst.x, Dst.y, DL, DT, False, False);
-      Render_Piece (Tex_W - Right, 0.0, Right, Top, Dst.x + Dst.w - DR, Dst.y, DR, DT,
-                    False, False);
-      Render_Piece (Tex_W - Right, Tex_H - Bottom, Right, Bottom,
-                    Dst.x + Dst.w - DR, Dst.y + Dst.h - DB, DR, DB, False, False);
-      Render_Piece (0.0, Tex_H - Bottom, Left, Bottom, Dst.x, Dst.y + Dst.h - DB, DL, DB,
-                    False, False);
-      Render_Piece (0.0, Top, Left, MH, Dst.x, Dst.y + DT, DL, DH, False, True);
-      Render_Piece (Tex_W - Right, Top, Right, MH, Dst.x + Dst.w - DR, Dst.y + DT, DR, DH,
-                    False, True);
-      Render_Piece (Left, 0.0, MW, Top, Dst.x + DL, Dst.y, DW, DT, True, False);
-      Render_Piece (Left, Tex_H - Bottom, MW, Bottom, Dst.x + DL, Dst.y + Dst.h - DB, DW, DB,
-                    True, False);
-   end Render_Nine_Grid;
-
+   --  The outer shadow of a box, seen only outside its border edge (CSS
+   --  Backgrounds 3, 7.1).
    procedure Render_Box_Shadow
       (Ctx   : in out Render_Context;
        Geom  : Rectangle;
@@ -1288,10 +1158,8 @@ package body Adi.Widget is
       --  generation cannot drift apart.
       Shadow_Geom : constant Adi.Shadow.Geometry :=
         Adi.Shadow.Geometry_For (Blur_Px, Effective_Rad);
-      Grid_Left   : Float;
-      Grid_Right  : Float;
-      Grid_Top    : Float;
-      Grid_Bottom : Float;
+      Border_X    : Float;
+      Border_Y    : Float;
 
       --  Blur and radius are the whole of a shadow's shape: the colour is
       --  modulated at draw time, so one texture serves every tint.
@@ -1320,22 +1188,28 @@ package body Adi.Widget is
       Dst : aliased SDL_FRect;
 
       procedure Draw (Texture : SDL_Texture_Ptr) is
-         Unused : Adi.SDL.C_bool;
+         Hidden : constant Float := Hidden_Depth (Style);
+         --  Beneath an opaque box the hole need not follow the corners: a
+         --  square one inside them is cheaper
+         Whole  : constant Boolean := Hidden = Float'Last;
+         Inner  : constant Float :=
+           (if Whole then 2.0 + 0.3 * Float (Full_Rad) else 0.0);
       begin
-         --  Texture stores only alpha; tint and alpha applied at draw time.
-         Unused := SDL_SetTextureColorMod (Texture, SR, SG, SB);
-         Unused := SDL_SetTextureAlphaMod (Texture, SA);
-
-         Render_Nine_Grid
+         Render_Nine_Grid_Outside
            (Renderer, Texture,
-            Tex_W  => Float (Shadow_Geom.Tex_Size),
-            Tex_H  => Float (Shadow_Geom.Tex_Size),
-            Left   => Grid_Left,
-            Right  => Grid_Right,
-            Top    => Grid_Top,
-            Bottom => Grid_Bottom,
-            Scale  => Grid_Scale,
-            Dst    => Dst);
+            Tex_Size => Float (Shadow_Geom.Tex_Size),
+            Border_X => Border_X,
+            Border_Y => Border_Y,
+            Scale    => Grid_Scale,
+            Dst      => Dst,
+            Hole     =>
+              (Float (Geom.X) + Inner, Float (Geom.Y) + Inner,
+               Float'Max (0.0, Float (Geom.Width) - 2.0 * Inner),
+               Float'Max (0.0, Float (Geom.Height) - 2.0 * Inner)),
+            Radii    => (if Whole then Zero_Corners else Radius_Vals),
+            Hidden   => Hidden,
+            Color    => (r => Float (SR) / 255.0, g => Float (SG) / 255.0,
+                         b => Float (SB) / 255.0, a => Float (SA) / 255.0));
       end Draw;
 
    begin
@@ -1357,10 +1231,8 @@ package body Adi.Widget is
       --  Slice where the blur has developed, but never so wide that the
       --  two sides meet: SDL would draw the shared line from both quads
       --  and blend it twice, leaving a dark seam across the shadow.
-      Grid_Left := Adi.Shadow.Slice_Border (Shadow_Geom, Dst.w / Grid_Scale);
-      Grid_Right := Grid_Left;
-      Grid_Top := Adi.Shadow.Slice_Border (Shadow_Geom, Dst.h / Grid_Scale);
-      Grid_Bottom := Grid_Top;
+      Border_X := Adi.Shadow.Slice_Border (Shadow_Geom, Dst.w / Grid_Scale);
+      Border_Y := Adi.Shadow.Slice_Border (Shadow_Geom, Dst.h / Grid_Scale);
 
       Handle := Find_Texture (Ctx, Key);
 
@@ -6535,6 +6407,246 @@ package body Adi.Widget is
       L (2) := (if Last = 0.0 then L (3) else Float'Max (L (1), L (2)));
       return L;
    end Pixel_Sides;
+
+   function Hidden_Depth (Style : Resolved_Style) return Float is
+      Widths : constant Edge_Pixels := Get_Border_Width_Px (Style);
+      Width  : constant Edge_Floats :=
+        [Top    => Float (Widths.Top),    Right => Float (Widths.Right),
+         Bottom => Float (Widths.Bottom), Left  => Float (Widths.Left)];
+
+      function Is_Opaque (C : Color_Value) return Boolean is
+        (CSS_Color_To_SDL_F (C, Float (Style.Opacity)).a >= 1.0);
+
+      function Is_Shown (E : Edge) return Boolean is
+        (Width (E) > 0.0
+         and then (if Style.Border_Style.Kind = Gap_Uniform
+                   then Style.Border_Style.All_Edges
+                   else Style.Border_Style.Edges (E))
+           not in None_Style | Hidden);
+
+      Gradient : constant access constant Linear_Gradient_Value :=
+        (if Style.Background_Image.Kind = Linear_Gradient_Image
+         then Gradient_Of (Style.Background_Image.Gradient) else null);
+   begin
+      if (for some E in Edge =>
+            Is_Shown (E)
+              and then not Is_Opaque
+                (if Style.Border_Color.Kind = Gap_Uniform
+                 then Style.Border_Color.All_Edges
+                 else Style.Border_Color.Edges (E)))
+      then
+         return 0.0;
+      elsif Is_Opaque (Style.Background_Color) then
+         return Float'Last;
+      elsif Gradient /= null
+        and then Gradient.Stop_Count > 1
+        and then (for all I in 1 .. Gradient.Stop_Count =>
+                    Is_Opaque (Gradient.Stops (I).Color))
+        --  Over the whole box: position, size and repeat as they start
+        and then (for all L of Geometry_Of (Style.Background_Geometry) =>
+                    L = No_Background_Layers
+                      or else Layer_Of (L) = Background_Layer'(others => <>))
+      then
+         return 2.0;
+      elsif (for all E in Edge => Is_Shown (E)) then
+         return Float'Min (Float'Min (Width (Top), Width (Bottom)),
+                           Float'Min (Width (Left), Width (Right)));
+      else
+         return 0.0;
+      end if;
+   end Hidden_Depth;
+
+   procedure Render_Nine_Grid_Outside
+     (Renderer           : SDL_Renderer_Ptr;
+      Texture            : SDL_Texture_Ptr;
+      Tex_Size           : Float;
+      Border_X, Border_Y : Float;
+      Scale              : Float;
+      Dst                : SDL_FRect;
+      Hole               : SDL_FRect;
+      Radii              : Corner_Pixels;
+      Hidden             : Float;
+      Color              : SDL_FColor)
+   is
+      Software : constant Boolean := Is_Software (Renderer);
+      Hole_X   : constant Side_Lines :=
+        Pixel_Sides (Hole.x, Hole.w, 0.0, 0.0, Software);
+      Hole_Y   : constant Side_Lines :=
+        Pixel_Sides (Hole.y, Hole.h, 0.0, 0.0, Software);
+      R        : constant Corner_Pixels :=
+        Clamp_Corner_Radii_To_Max (Radii, Half_Min_Dimension_Non_Neg (Hole));
+
+      --  The grid's lines along an axis, on whole pixels, and the texture's
+      function Lines (Start, Extent, Border : Float) return Side_Lines is
+         Sides  : constant Side_Lines :=
+           Pixel_Sides (Start, Extent, 0.0, 0.0, Software);
+         Corner : constant Float :=
+           Float'Min (Float'Floor ((Sides (3) - Sides (0)) / 2.0),
+                      Float'Ceiling (Border * Scale));
+      begin
+         return [Sides (0), Sides (0) + Corner, Sides (3) - Corner, Sides (3)];
+      end Lines;
+
+      Xs : constant Side_Lines := Lines (Dst.x, Dst.w, Border_X);
+      Ys : constant Side_Lines := Lines (Dst.y, Dst.h, Border_Y);
+      Us : constant Side_Lines :=
+        [0.0, Border_X, Tex_Size - Border_X, Tex_Size];
+      Vs : constant Side_Lines :=
+        [0.0, Border_Y, Tex_Size - Border_Y, Tex_Size];
+
+      --  What can be seen: the clip, else the viewport
+      View    : aliased Adi.SDL.SDL_Rect := (0, 0, 0, 0);
+      Clipped : constant Boolean := Boolean (SDL_RenderClipEnabled (Renderer));
+      Known   : constant Boolean :=
+        Boolean (if Clipped then SDL_GetRenderClipRect (Renderer, View'Access)
+                 else SDL_GetRenderViewport (Renderer, View'Access));
+      Left    : constant Float := (if Clipped then Float (View.x) else 0.0);
+      Top     : constant Float := (if Clipped then Float (View.y) else 0.0);
+      Right   : constant Float := Float'Min (Xs (3), Left + Float (View.w));
+      Bottom  : constant Float := Float'Min (Ys (3), Top + Float (View.h));
+
+      Verts  : SDL_Vertex_Array (0 .. 1023);
+      Idxs   : Int_Array (0 .. Verts'Length / 4 * 6 - 1);
+      VI, II : Natural := 0;
+
+      procedure Flush is
+         Unused : Adi.SDL.C_bool;
+      begin
+         if II > 0 then
+            Unused := SDL_RenderGeometry
+              (Renderer, Texture, Verts (0)'Access, int (VI),
+               Idxs (0)'Access, int (II));
+         end if;
+         VI := 0;
+         II := 0;
+      end Flush;
+
+      --  Where P lies in the texture, as a fraction. The middle cell is
+      --  one texel stretched, the one its corner ends at: a small box's
+      --  corners leave out the darker rest. SDL's software renderer
+      --  truncates a piece's start and length to whole texels, so both are
+      --  a hair more.
+      function Texel
+        (P : Float; At_End : Boolean; Cell : Positive; Grid, Tex : Side_Lines)
+         return Float
+      is
+        (((if Cell = 2 then Tex (1) + (if At_End then 1.0 else 0.0)
+           else Tex (Cell - 1) + (P - Grid (Cell - 1)) / Scale)
+          + (if At_End then 2.0 else 1.0) / 256.0) / Tex_Size);
+
+      --  Row Y1 .. Y2 of the shadow from X1 to X2, its alpha from A1 to A2
+      procedure Add_Span (X1, X2, A1, A2, Y1, Y2 : Float; Row : Positive) is
+         V    : constant Float := Texel (Y1, False, Row, Ys, Vs);
+         L, H : Float;
+      begin
+         for Col in 1 .. 3 loop
+            L := Float'Max (Float'Max (X1, Left), Xs (Col - 1));
+            H := Float'Min (Float'Min (X2, Right), Xs (Col));
+            if H > L then
+               if VI = Verts'Length then
+                  Flush;
+               end if;
+               for K in 0 .. 3 loop
+                  declare
+                     X : constant Float := (if K in 1 .. 2 then H else L);
+                     Y : constant Float := (if K >= 2 then Y2 else Y1);
+                  begin
+                     Verts (VI + K) :=
+                       (position  => (X, Y),
+                        color     =>
+                          (Color with delta a => Color.a
+                             * (A1 + (A2 - A1) * (X - X1) / (X2 - X1))),
+                        tex_coord =>
+                          (Texel (X, K in 1 .. 2, Col, Xs, Us),
+                           (if K < 2 then V
+                            --  A row of an enlarged one is less than a texel
+                            else Float'Max (V + (257.0 / 256.0) / Tex_Size,
+                                            Texel (Y, True, Row, Ys, Vs)))));
+                  end;
+               end loop;
+               Idxs (II .. II + 5) :=
+                 [int (VI), int (VI + 1), int (VI + 2),
+                  int (VI), int (VI + 2), int (VI + 3)];
+               VI := VI + 4;
+               II := II + 6;
+            end if;
+         end loop;
+      end Add_Span;
+
+      --  The arcs fade over a pixel, centred on them or beneath the border
+      Fade : constant Float := (if Hidden >= 1.0 then Hidden - 1.0 else -0.5);
+
+      --  Where the edge of Hole's Side, 0 or 3, runs at Y, its arcs shrunk
+      --  by Depth. SDL's software renderer truncates the corners of what
+      --  it draws, which moves a border half a pixel up and left and leaves
+      --  its outline ragged: half a pixel more goes beneath it.
+      function Edge_At
+        (Y : Float; Side : Natural; Top_R, Bottom_R, Depth : Float) return Float
+      is
+         V    : constant Float := (if Software then Y + 0.5 else Y);
+         Rad  : constant Float :=
+           (if V < Hole.y + Hole.h / 2.0 then Top_R else Bottom_R);
+         Rise : constant Float :=
+           Float'Max (Hole.y + Rad - V, V - (Hole.y + Hole.h - Rad));
+         X    : constant Float :=
+           Rad - Sqrt (Float'Max
+             (0.0, Float'Max (0.0, Rad - Depth) ** 2 - Rise ** 2))
+           + (if Software and then Hidden >= 1.0 then 0.5 else 0.0);
+         At_X : constant Float :=
+           (if Side = 0 then Hole.x + X else Hole.x + Hole.w - X);
+      begin
+         return (if Rise <= 0.0 then Hole_X (Side)
+                 elsif Software then Float'Floor (At_X)
+                 else At_X);
+      end Edge_At;
+
+      Arcs_End : constant Float :=
+        Float'Ceiling (Hole.y + Float'Max (R.Top_Left, R.Top_Right));
+      Arcs_On  : constant Float :=
+        Float'Floor (Hole.y + Hole.h
+                     - Float'Max (R.Bottom_Left, R.Bottom_Right));
+      Breaks   : constant array (1 .. 6) of Float :=
+        [Ys (1), Ys (2), Hole_Y (0), Hole_Y (3), Arcs_End, Arcs_On];
+
+      Y, Next  : Float := Float'Max (Ys (0), Top);
+      Row      : Positive;
+   begin
+      while Known and then Y < Bottom and then Float'Max (Left, Xs (0)) < Right
+      loop
+         Next := Bottom;
+         for Line of Breaks loop
+            if Line > Y then
+               Next := Float'Min (Next, Line);
+            end if;
+         end loop;
+         Row := (if Y < Ys (1) then 1 elsif Y < Ys (2) then 2 else 3);
+         if Y < Hole_Y (0) or else Y >= Hole_Y (3) then
+            Add_Span (Xs (0), Xs (3), 1.0, 1.0, Y, Next, Row);
+         else
+            if Y < Arcs_End or else Y >= Arcs_On then
+               Next := Float'Min (Next, Float'Floor (Y) + 1.0);
+            end if;
+            declare
+               Mid : constant Float := Float'Floor (Y) + 0.5;
+               L1  : constant Float :=
+                 Edge_At (Mid, 0, R.Top_Left, R.Bottom_Left, Fade);
+               L2  : constant Float :=
+                 Edge_At (Mid, 0, R.Top_Left, R.Bottom_Left, Fade + 1.0);
+               R1  : constant Float :=
+                 Edge_At (Mid, 3, R.Top_Right, R.Bottom_Right, Fade);
+               R2  : constant Float :=
+                 Edge_At (Mid, 3, R.Top_Right, R.Bottom_Right, Fade + 1.0);
+            begin
+               Add_Span (Xs (0), L1, 1.0, 1.0, Y, Next, Row);
+               Add_Span (L1, L2, 1.0, 0.0, Y, Next, Row);
+               Add_Span (R2, R1, 0.0, 1.0, Y, Next, Row);
+               Add_Span (R1, Xs (3), 1.0, 1.0, Y, Next, Row);
+            end;
+         end if;
+         Y := Next;
+      end loop;
+      Flush;
+   end Render_Nine_Grid_Outside;
 
    --  The edges of a square border or outline, each a pixel wide at least.
    --  Opaque ones are four rectangles, Left and Right over Top and Bottom

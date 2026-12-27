@@ -1,6 +1,7 @@
 pragma Ada_2022;
 
 with Ada.Environment_Variables;
+with Ada.Numerics.Elementary_Functions;
 with Ada.Strings.Fixed;
 with Ada.Text_IO;
 with Interfaces;
@@ -679,6 +680,205 @@ procedure Render_Textures_Test is
    end Test_Budget_Retains_Idle_Shadows;
 
    ---------------------------------------------------------------------------
+   --  An outer shadow shows only outside the border edge (CSS Backgrounds 3,
+   --  7.1).
+   ---------------------------------------------------------------------------
+
+   procedure Test_Shadow_Is_Outside_The_Box is
+      Side : constant := 140;
+      subtype Pixel is Natural range 0 .. Side - 1;
+      type Darkness is array (Pixel, Pixel) of Natural;  --  Y, X; 0 white
+
+      Black       : constant Color_Value := RGBA (0, 0, 0, 1.0);
+      Transparent : constant Color_Value := RGBA (0, 0, 0, 0.0);
+
+      --  A 60px box at At_X, At_X on white, in shades of grey
+      function Drawn
+        (Background : Color_Value;
+         Radius_Px  : Float;
+         Border_Px  : Float := 0.0;
+         At_X       : Float := 40.0;
+         Offset     : Float := 0.0;
+         Blur       : Float := 0.0;
+         Spread     : Float := 0.0) return Darkness
+      is
+         Surface : constant SDL_Surface_Ptr :=
+           SDL_CreateSurface (Side, Side, SDL_PIXELFORMAT_RGBA32);
+         Target  : constant SDL_Renderer_Ptr :=
+           SDL_CreateSoftwareRenderer (Surface);
+         Ctx     : Adi.Render.Render_Context;
+         Box     : constant Adi.Widget.Box.Box_Handle :=
+           Adi.Widget.Box.Create_Handle
+             (Pixel_Type (At_X), Pixel_Type (At_X), 60.0, 60.0);
+         Rules   : Style_Rules;
+         Result  : Darkness;
+      begin
+         Rules.Background_Color := Set_Bg (Background);
+         Rules.Border_Radius := Set (Radius (Px (Radius_Px)));
+         if Border_Px > 0.0 then
+            Rules.Border_Width := Set (Border_Width (Px (Border_Px)));
+            Rules.Border_Style := Set (Border_Style (Solid));
+            Rules.Border_Color := Set (Border_Color (Black));
+         end if;
+         Rules.Box_Shadow := Set (Shadow (Offset_X => Px (Offset),
+                                          Offset_Y => Px (Offset),
+                                          Blur     => Px (Blur),
+                                          Spread   => Px (Spread),
+                                          Color    => Black));
+         Set_Part_Style (Adi.Widget.Box.To_Widget_Handle (Box), Main_Part,
+                         From (Rules).Build);
+         Adi.Render.Create (Ctx, Target);
+         SDL_Assert (SDL_SetRenderDrawColor (Target, 255, 255, 255, 255),
+                     "SDL_SetRenderDrawColor");
+         SDL_Assert (SDL_RenderClear (Target), "SDL_RenderClear");
+         Draw_Once (Ctx, Box);
+         SDL_Assert (SDL_FlushRenderer (Target), "SDL_FlushRenderer");
+         declare
+            Bytes : constant array (0 .. Integer (Surface.pitch) * Side - 1)
+              of Interfaces.Unsigned_8
+              with Import, Address => Surface.pixels;
+         begin
+            for Y in Pixel loop
+               for X in Pixel loop
+                  Result (Y, X) :=
+                    255 - Natural (Bytes (Y * Integer (Surface.pitch) + 4 * X));
+               end loop;
+            end loop;
+         end;
+         Drop (Box);
+         Adi.Render.Destroy (Ctx);
+         SDL_DestroyRenderer (Target);
+         SDL_DestroySurface (Surface);
+         return Result;
+      end Drawn;
+
+      --  In or beside the square of a corner, where the shadow fades row by
+      --  row. SDL's software renderer takes the rows' ends to whole pixels, so
+      --  they are held to that.
+      function In_Corner (Y, X : Pixel; Radius_Px : Float) return Boolean is
+        (Radius_Px > 0.0
+         and then X in 39 .. 100 and then Y in 39 .. 100
+         and then X not in 56 .. 83 and then Y not in 56 .. 83);
+
+      --  How far a pixel's centre is outside the box's edge, less than
+      --  zero within it
+      function Outside (Y, X : Pixel; At_X, Radius_Px : Float) return Float is
+         package Math renames Ada.Numerics.Elementary_Functions;
+         function Past (P : Pixel) return Float is
+           (abs (Float (P) + 0.5 - At_X - 30.0) - 30.0 + Radius_Px);
+         DX : constant Float := Past (X);
+         DY : constant Float := Past (Y);
+      begin
+         return Math.Sqrt (Float'Max (DX, 0.0) ** 2 + Float'Max (DY, 0.0) ** 2)
+           + Float'Min (0.0, Float'Max (DX, DY)) - Radius_Px;
+      end Outside;
+   begin
+      Section ("an outer shadow is drawn outside the border edge only");
+
+      --  Near, then far enough out for the box to leave a sliver of the
+      --  grid's middle
+      for Case_No in 0 .. 3 loop
+         declare
+            R      : constant Float := 16.0 * Float (Case_No mod 2);
+            Offset : constant Float := (if Case_No < 2 then 4.0 else 18.0);
+            Open   : constant Darkness :=
+              Drawn (Transparent, R, Offset => Offset, Blur => 5.0);
+            Filled : constant Darkness :=
+              Drawn (RGBA (255, 255, 255, 1.0), R, Offset => Offset,
+                     Blur => 5.0);
+            Within, Beyond, Near : Natural := 0;
+         begin
+            for Y in Pixel loop
+               for X in Pixel loop
+                  if In_Corner (Y, X, R) then
+                     if Outside (Y, X, 40.0, R) < -1.5 then
+                        Within := Natural'Max (Within, Open (Y, X));
+                     elsif Outside (Y, X, 40.0, R) > 1.5 then
+                        Near := Natural'Max
+                          (Near, abs (Open (Y, X) - Filled (Y, X)));
+                     end if;
+                  elsif Outside (Y, X, 40.0, R) < 0.0 then
+                     Within := Natural'Max (Within, Open (Y, X));
+                  elsif Outside (Y, X, 40.0, R) > 1.0 then
+                     Beyond := Natural'Max
+                       (Beyond, abs (Open (Y, X) - Filled (Y, X)));
+                  end if;
+               end loop;
+            end loop;
+            Assert (Open (90, 101) > 100, "the shadow should be drawn");
+            Assert (Within = 0,
+                    "a transparent box should show none of it, case"
+                    & Case_No'Image & ":" & Within'Image);
+            Assert (Beyond = 0 and then Near <= 30,
+                    "and it should be as an opaque box's outside, case"
+                    & Case_No'Image & ":" & Beyond'Image & Near'Image);
+         end;
+      end loop;
+
+      --  Enlarged past the largest texture, its one-pixel rows beside the
+      --  corners are as the whole ones above them
+      declare
+         Page  : constant Darkness :=
+           Drawn (Transparent, 16.0, At_X => 90.0, Blur => 400.0);
+         Apart : Natural := 0;
+      begin
+         for X in Pixel range 0 .. 88 loop
+            Apart := Natural'Max (Apart, abs (Page (98, X) - Page (88, X)));
+         end loop;
+         Assert (Apart <= 6, "rows beside a corner should be as those above:"
+                 & Apart'Image);
+      end;
+
+      --  Black on black: whatever is lighter between the box and its
+      --  shadow is a seam. A border of one pixel has its own fringe inside,
+      --  and SDL's software renderer frays its outline.
+      for Border in 0 .. 3 loop
+         for Tenths in 0 .. 9 loop
+            declare
+               At_X : constant Float := 40.0 + Float (Tenths) / 10.0;
+               Page : constant Darkness :=
+                 Drawn ((if Border > 0 then Transparent else Black), 16.0,
+                        Border_Px => Float (Border),
+                        At_X => At_X, Spread => 8.0);
+               Lightest : Natural := 255;
+            begin
+               for Y in Pixel loop
+                  for X in Pixel loop
+                     if Outside (Y, X, At_X, 16.0) in
+                       (if Border in 1 .. 2 then 0.0 else -1.5) .. 4.0
+                     then
+                        Lightest := Natural'Min (Lightest, Page (Y, X));
+                     end if;
+                  end loop;
+               end loop;
+               Assert (Lightest >= (if Border = 1 then 240 else 253),
+                       "no seam at" & At_X'Image & ", border"
+                       & Border'Image & ":" & Lightest'Image);
+            end;
+         end loop;
+      end loop;
+
+      --  A sharp shadow of a square box: the L its offset leaves, whole
+      declare
+         Page  : constant Darkness := Drawn (Transparent, 0.0, Offset => 12.0);
+         Wrong : Natural := 0;
+      begin
+         for Y in Pixel loop
+            for X in Pixel loop
+               if Page (Y, X) /=
+                 (if X in 52 .. 111 and then Y in 52 .. 111
+                    and then not (X in 40 .. 99 and then Y in 40 .. 99)
+                  then 255 else 0)
+               then
+                  Wrong := Wrong + 1;
+               end if;
+            end loop;
+         end loop;
+         Assert (Wrong = 0, "a sharp shadow should be exact:" & Wrong'Image);
+      end;
+   end Test_Shadow_Is_Outside_The_Box;
+
+   ---------------------------------------------------------------------------
 
    procedure Test_Failed_Call_Is_Logged is
       Log  : Ada.Text_IO.File_Type;
@@ -1142,6 +1342,7 @@ begin
    Test_Large_Radius_Is_Scaled;
    Test_Distinct_Shapes_Are_Distinct_Entries;
    Test_Budget_Retains_Idle_Shadows;
+   Test_Shadow_Is_Outside_The_Box;
    Test_Failed_Call_Is_Logged;
 
    SDL_DestroyRenderer (Renderer);

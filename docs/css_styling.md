@@ -915,7 +915,7 @@ The initial width is `medium`, 3px, and an outline of style `none` computes to w
 
 | Property | Values | Example |
 |----------|--------|---------|
-| `box-shadow` | offset-x offset-y blur spread color, the color in any form and either side of the lengths | `box-shadow: 0 4px 12px rgba(0,0,0,0.2);` `box-shadow: 0 2px 4px #1e293b;` |
+| `box-shadow` | offset-x offset-y blur spread color, the color in any form and either side of the lengths; drawn outside the border edge only, so a translucent box shows none of it | `box-shadow: 0 4px 12px rgba(0,0,0,0.2);` `box-shadow: 0 2px 4px #1e293b;` |
 | `cursor` | `auto`, `default`, `pointer`, `text`, `move`, `not-allowed`, `wait`, `crosshair`, `grab`, `grabbing`, `ns-resize`, `ew-resize`, `nesw-resize`, `nwse-resize` | `cursor: pointer;` |
 
 ### Background Images

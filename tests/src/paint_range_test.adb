@@ -594,6 +594,9 @@ procedure Paint_Range_Test is
       Check_Box ("mask-image:url(gone);background:url(dot)", "0,0=.");
       --  A corner's edge is antialiased.
       Check_Box ("background:url(quad) 0 0/40px 40px;border-radius:20px", "5,5=. 6,5=? 10,10=R 30,30=W");
+      --  A gradient on a part of the box hides none of a shadow within it.
+      Check_Box ("background:linear-gradient(red,red) no-repeat 0 0/4px 4px;border-radius:12px;"
+                 & "box-shadow:0 0 0 6px blue", "20,2=. 35,3=. 34,35=. 40,20=B 38,38=B");
       --  No height to place in, but a border to paint under.
       Check_Box ("height:0;border:4px solid transparent;background:url(dot)", "0,0=R 47,7=R 0,8=.");
       Check_Page ("<style>body{background:url(dot)}</style><div style='position:absolute'>x</div>",

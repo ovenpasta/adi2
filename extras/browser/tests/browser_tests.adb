@@ -35,6 +35,7 @@ with Adi.Window;
 
 with GNAT.SHA256;
 with GNAT.Sockets;
+with Interfaces.C;
 
 with Browser_History;
 with Browser_Net;
@@ -361,6 +362,10 @@ begin
                         ("TCP connect to x.example: DNS lookup did not answer within 8.0s")
              and then not Is_Name_Lookup_Failure ("TCP connect: all candidates failed: refused"),
              "name lookup failures");
+      Check (Is_Connect_Timeout ("TCP connect timed out: connect timed out [192.0.2.1: 80]")
+             and then not Is_Connect_Timeout ("TCP connect: all candidates failed: refused")
+             and then not Is_Connect_Timeout ("TCP read deadline expired"),
+             "connect timeouts");
 
       --  AHT's messages, as the pinned AHT writes them. What cannot be
       --  found fails a check, saying why.
@@ -416,6 +421,11 @@ begin
                      then
                         return TCP & " no longer says a lookup failed as "
                                & "Is_Name_Lookup_Failure reads it";
+                     elsif Ada.Strings.Fixed.Index
+                             (Source, """" & Connect_Timeout_Marker & """") = 0
+                     then
+                        return TCP & " no longer says a connection timed out as "
+                               & "Is_Connect_Timeout reads it";
                      end if;
                   end;
                end;
@@ -1678,6 +1688,16 @@ begin
          Browser_Session.Tick (Adi.Window.Null_Window_Handle);
       end Frame;
 
+      --  AHT's resolver replaced by one answering after Sleep_Ms, with
+      --  127.0.0.1 or, for no Addresses, that it found none; and how
+      --  many times it was asked.
+      procedure Fake_Lookups (Sleep_Ms, Addresses : Interfaces.C.int)
+        with Import, Convention => C, External_Name => "aht_dns_install_fake_for_test";
+      function Lookups return Interfaces.C.int
+        with Import, Convention => C, External_Name => "aht_dns_fake_completions_for_test";
+      procedure Restore_Lookups
+        with Import, Convention => C, External_Name => "aht_dns_restore_real_for_test";
+
       --  The path of the next request, left waiting; "" if none comes.
       function Asked (Within : Positive := 500) return String is
          From   : Sock_Addr_Type;
@@ -1990,6 +2010,69 @@ begin
             Expect (Shown, (if Stopped then "/ptwo?s 500" else "/ptwo 500"),
                     "the one that came styles the page");
          end loop;
+
+         --  A host not reached is tried once more; an answer never is.
+         declare
+            use type Interfaces.C.int;
+            Named : constant String := "http://name.test:" & Port (Port'First + 1 .. Port'Last);
+            Asked_Before : Interfaces.C.int;
+         begin
+            Fake_Lookups (0, 0);
+            Asked_Before := Lookups;
+            Browser_Session.Go_To (Named & "/p");
+            Wait_For ("Failed: The site's name could not be found.");
+            Expect (Interfaces.C.int'Image (Lookups - Asked_Before), " 2", "a name not found is looked up twice");
+
+            Fake_Lookups (300, 0);
+            Asked_Before := Lookups;
+            Browser_Session.Go_To (Named & "/pagain");
+            while Lookups = Asked_Before loop
+               delay 0.01;
+            end loop;
+            Fake_Lookups (300, 1);
+            Expect (Asked, "/pagain", "found the second time, the page is asked for");
+            Answer ("text/html", "here");
+            Wait_Done;
+
+            Fake_Lookups (200, 0);
+            Asked_Before := Lookups;
+            Browser_Session.Go_To (Named & "/pstop");
+            delay 0.05;
+            Browser_Session.Stop;
+            delay 0.6;
+            Expect (Interfaces.C.int'Image (Lookups - Asked_Before), " 1", "stopped, it is not tried again");
+
+            Fake_Lookups (0, 0);
+            Asked_Before := Lookups;
+            Browser_Session.Go_To (Base & "/pmoved");
+            Expect (Asked, "/pmoved", "a page that moved");
+            Answer ("text/html", "", "302 Found", "Location: http://gone.test/" & CRLF);
+            Wait_For ("Failed: The site's name");
+            Expect (Interfaces.C.int'Image (Lookups - Asked_Before), " 1", "to a name not found is not asked for again");
+            Restore_Lookups;
+
+            Browser_Session.Go_To (Base & "/pcut");
+            Expect (Asked, "/pcut", "a server that hangs up");
+            Close_Socket (Peer);
+            Wait_For ("Failed");
+            Expect (Asked (Within => 20), "", "is not asked again");
+
+            --  Nothing listens on a port just let go.
+            declare
+               Free_Port : Sock_Addr_Type := (Family_Inet, Loopback_Inet_Addr, Any_Port);
+               Unused    : Socket_Type;
+            begin
+               Create_Socket (Unused);
+               Bind_Socket (Unused, Free_Port);
+               Free_Port := Get_Socket_Name (Unused);
+               Close_Socket (Unused);
+               Browser_Session.Go_To
+                 ("http://127.0.0.1:" & Ada.Strings.Fixed.Trim (Free_Port.Port'Image, Ada.Strings.Both) & "/");
+               Wait_For ("Failed: The site refused the connection.");
+               Expect (Ada.Strings.Fixed.Head (Adi.Widget.Label.Get_Text (Status), 40),
+                       "Failed: The site refused the connection.", "nothing listening");
+            end;
+         end;
       end;
       Close_Socket (Server);
    end;

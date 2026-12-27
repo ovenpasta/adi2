@@ -258,7 +258,7 @@ The grids of widgets and documents.
 | `Browser_Net.Limit` | 8 / 1 / 4 MiB | a page, stylesheet or image, decoded | the fetch fails |
 | `Browser_Net.Max_Redirects` | 5 | redirects one navigation follows, its fetches' and the refreshes its pages declare together | the fetch fails; a refresh is only offered as a link |
 | `Browser_Net.Timeout` | 20 s | reading a response | times out |
-| `Browser_Net.Reach_Timeout` | 8 s | resolving, connecting, handshaking | times out |
+| `Browser_Net.Reach_Timeout` | 8 s | resolving, connecting, handshaking | times out; a first host not found or not connected to is tried once more, on `Timeout`'s time |
 | `Browser_Net.Max_Idle_Connections` | 16 | idle connections kept | closed |
 | `Browser_Net.Idle_Seconds` | 30 s | how long one is kept | closed |
 | `Browser_Net.Worker_Stack_Size` | 1 MiB | a fetching task's stack; a fetch takes about 200 KiB | the fetch fails |

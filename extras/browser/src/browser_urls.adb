@@ -1165,6 +1165,9 @@ package body Browser_URLs is
    function Is_Name_Lookup_Failure (Message : String) return Boolean is
      (Ada.Strings.Fixed.Index (Message, Name_Lookup_Marker) > 0);
 
+   function Is_Connect_Timeout (Message : String) return Boolean is
+     (Ada.Strings.Fixed.Index (Message, Connect_Timeout_Marker) > 0);
+
    function Follows_Refresh
      (From, To       : String;
       Seconds        : Natural;

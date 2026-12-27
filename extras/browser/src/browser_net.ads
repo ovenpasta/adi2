@@ -38,6 +38,9 @@ package Browser_Net is
    Max_Redirects : constant := 5;
    --  Seconds a response may take to read, and to reach the server
    --  (resolve, connect, handshake): past either, the fetch times out.
+   --  One whose first host's name did not resolve, or that did not
+   --  connect in time, is tried once more, the first try's time taken
+   --  from the reading's.
    Timeout       : constant := 20;
    Reach_Timeout : constant Duration := 8.0;
    --  Idle connections kept, and seconds one is kept: past either, it

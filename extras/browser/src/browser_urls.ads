@@ -192,6 +192,10 @@ package Browser_URLs is
    function Is_Name_Lookup_Failure (Message : String) return Boolean;
    Name_Lookup_Marker : constant String := ": DNS lookup ";
 
+   --  The same of a connection no address answered in time.
+   function Is_Connect_Timeout (Message : String) return Boolean;
+   Connect_Timeout_Marker : constant String := "TCP connect timed out: ";
+
    --  A numeric IPv4 or IPv6 address, as a resolver gives it, on the
    --  public internet: neither local nor reserved, as for Is_Private.
    function Is_Public_Address (Address : String) return Boolean;

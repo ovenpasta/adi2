@@ -5,6 +5,8 @@ pragma Ada_2022;
 
 with Ada.Containers.Vectors;
 with Ada.Exceptions;
+with Ada.Real_Time;
+with Ada.Strings.Fixed;
 with Ada.Unchecked_Deallocation;
 
 with AHT.Bytes;
@@ -244,10 +246,14 @@ package body Browser_Net is
      (Browser_URLs.Is_Name_Lookup_Failure (Ada.Exceptions.Exception_Message (E)));
 
    --  One request, redirects and all, into R. Nothing raises out of it.
+   --  Unreached: its first host was not found or did not connect in time,
+   --  so nothing was asked of it. Spent: seconds an earlier try took.
    procedure Fetch
-     (J      : Job;
-      Cancel : in out AHT.HTTP.Client.Cancel_Handle;
-      R      : out Result)
+     (J         : Job;
+      Cancel    : in out AHT.HTTP.Client.Cancel_Handle;
+      R         : out Result;
+      Unreached : out Boolean;
+      Spent     : Natural := 0)
    is
       Client    : AHT.HTTP.Client.Client_Type;
       Body_Text : Unbounded_String;
@@ -314,6 +320,7 @@ package body Browser_Net is
       end On_Address;
    begin
       R := (Kind => J.Kind, Generation => J.Generation, URL => J.URL, others => <>);
+      Unreached := False;
       if not Browser_URLs.Is_Web (To_String (J.URL)) then
          R.Error := To_Unbounded_String ("Only http and https addresses are fetched.");
          return;
@@ -324,7 +331,7 @@ package body Browser_Net is
       end if;
 
       Client.User_Agent := To_Unbounded_String ("AdiBrowser/0.1");
-      Client.Timeout_Seconds := Timeout;
+      Client.Timeout_Seconds := Integer'Max (1, Timeout - Spent);
       Client.Resolve_Timeout := AHT.HTTP.Client.Seconds (Reach_Timeout);
       Client.Connect_Timeout := AHT.HTTP.Client.Seconds (Reach_Timeout);
       Client.Handshake_Deadline := AHT.HTTP.Client.Seconds (Reach_Timeout);
@@ -365,8 +372,13 @@ package body Browser_Net is
          R.Error := To_Unbounded_String ("Cancelled.");
       when E : AHT.Transport.Timeout_Error =>
          R.Name_Unknown := Names_Lookup (E);
+         Unreached := R.Redirects = 0
+           and then (R.Name_Unknown
+                     or else Browser_URLs.Is_Connect_Timeout (Ada.Exceptions.Exception_Message (E)));
          R.Error := To_Unbounded_String
-           (if R.Name_Unknown then "The host's name did not resolve in time." else "Timed out.");
+           (if R.Name_Unknown
+            then "Looking up the site's name took too long. Check the connection, then reload."
+            else "The site did not answer in time. Reload to try again.");
       when E : AHT.Transport.TLS.TLS_Error =>
          R.Error := To_Unbounded_String ("The secure connection failed: ");
          Append (R.Error, Ada.Exceptions.Exception_Message (E));
@@ -379,9 +391,15 @@ package body Browser_Net is
          end if;
       when E : AHT.Transport.Transport_Error =>
          R.Name_Unknown := Names_Lookup (E);
+         Unreached := R.Name_Unknown and then R.Redirects = 0;
          R.Error := To_Unbounded_String
            ((if Dialled and then not May_Reach_Local and then not Dialled_Public
              then "A public page cannot reach an address on this machine or its network."
+             elsif R.Name_Unknown
+             then "The site's name could not be found. Check the address and the connection."
+             elsif Ada.Strings.Fixed.Index
+                     (Ada.Exceptions.Exception_Message (E), "Connection refused") > 0
+             then "The site refused the connection. Check the address, or reload later."
              else "Could not connect: " & Ada.Exceptions.Exception_Message (E)));
       when E : AHT.HTTP.Redirect_Error =>
          R.Error := To_Unbounded_String
@@ -401,6 +419,8 @@ package body Browser_Net is
    task type Worker with Storage_Size => Worker_Stack_Size;
 
    task body Worker is
+      use type Ada.Real_Time.Time;
+
       J    : Job;
       Done : Boolean;
    begin
@@ -408,8 +428,10 @@ package body Browser_Net is
          Queue.Get (J, Done);
          exit when Done;
          declare
-            Handle   : Cancel_Access;
-            R        : Result :=
+            Handle    : Cancel_Access;
+            Started   : constant Ada.Real_Time.Time := Ada.Real_Time.Clock;
+            Unreached : Boolean;
+            R         : Result :=
               (Kind => J.Kind, Generation => J.Generation, URL => J.URL, others => <>);
          begin
             --  Whatever goes wrong, the worker goes on and a result says
@@ -418,7 +440,14 @@ package body Browser_Net is
             begin
                Handle := new AHT.HTTP.Client.Cancel_Handle;
                Queue.Running (J, Handle);
-               Fetch (J, Handle.all, R);
+               Fetch (J, Handle.all, R, Unreached);
+               --  Cancelled since, Handle stops this one before it dials.
+               if Unreached then
+                  Fetch
+                    (J, Handle.all, R, Unreached,
+                     Spent => Natural (Ada.Real_Time.To_Duration
+                                         (Ada.Real_Time.Clock - Started)));
+               end if;
             exception
                when others =>
                   R.OK := False;

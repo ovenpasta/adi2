@@ -1060,11 +1060,8 @@ def parse_tracks(value: str, used: str = "columns") -> Optional[GridTracks]:
         return None
     if template and v == "none":
         return GridTracks()
-    if template and re.match(r"^\+?[0-9]+$", v):
-        #  As many equal columns; rows sized by their content.
-        n = _ada_int(v)
-        if n <= 0:
-            return None
+    if template and re.match(r"^\+?[0-9]+$", v) and (n := _ada_int(v)) != 0:
+        #  As many equal columns; rows sized by their content. 0 is a length.
         equal = used == "columns" and n <= MAX_GRID_TRACKS
         return GridTracks(n, ["Fr_Track (1.0)"] * n if equal else [])
 

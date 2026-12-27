@@ -1105,6 +1105,34 @@ private
    Scroll_Changed : Scroll_Signals.Signal;
 
    ---------------------------------------------------------------------------
+   --  Remembered Measurements
+   ---------------------------------------------------------------------------
+
+   --  What a widget is measured for: what it demands (Get_Min_Size), the
+   --  least its content takes, or what it prefers.
+   type Size_Basis is (Demanded, Content_Minimum, Preferred);
+
+   --  What a measurement holds for: one layout, and the widget's style,
+   --  content (Mark_Dirty), states and geometry. No layout is
+   --  Natural'Last.
+   type Measure_Key is record
+      Epoch, Laid_Out : Natural := Natural'Last;
+      Style, Content  : Natural := 0;
+      States          : Widget_States := No_States;
+      Width, Height   : Pixel_Type := 0.0;
+   end record;
+
+   type Measured_Size is record
+      Known : Boolean := False;
+      --  The width it was asked at.
+      Width : Pixel_Type := 0.0;
+      Size  : Size_2D := (0.0, 0.0);
+   end record;
+
+   --  One without a width and the last at one, for each basis.
+   type Measured_Sizes is array (Size_Basis, Boolean) of Measured_Size;
+
+   ---------------------------------------------------------------------------
    --  Widget Record
    ---------------------------------------------------------------------------
 
@@ -1231,18 +1259,9 @@ private
       --  content mutations that don't affect Style_Version.
       Content_Version : Natural := 0;
 
-      --  Preferred size cache (pass-scoped + mutation-keyed).
-      --  Keyed on (epoch, Style_Version, Content_Version, effective
-      --  states, geometry, Last_Layout_Epoch).  Epoch = Natural'Last initially so that
-      --  the cache never false-hits before the first Layout_Tree call.
-      Cached_Pref_Size       : Size_2D := (0.0, 0.0);
-      Cached_Pref_Epoch      : Natural := Natural'Last;
-      Cached_Pref_Version    : Natural := 0;
-      Cached_Pref_Content    : Natural := 0;
-      Cached_Pref_States     : Widget_States := No_States;
-      Cached_Pref_Geom_W     : Pixel_Type := 0.0;
-      Cached_Pref_Geom_H     : Pixel_Type := 0.0;
-      Cached_Pref_Layout_Epoch : Natural := 0;
+      --  What the widget answered while Measured_For held.
+      Measured_For : Measure_Key;
+      Measured     : Measured_Sizes;
 
       --  Animation state
       Transitions       : Part_Transition_Array := [others => No_Part_Transition];
@@ -1482,6 +1501,28 @@ private
       W, H       : Pixel_Type;
       M          : Adi.Layout_Util.Edge_Pixels;
       Static     : Point) return Point;
+
+   --  Children in layout and not absolutely positioned.
+   function In_Flow_Count (W : Widget'Class) return Natural;
+
+   --  Get_Min_Size, and Get_Content_Min_Size or, where Width is known,
+   --  Get_Content_Min_Size_At_Width, asked once a layout as
+   --  Get_Preferred_Size and Measure_At_Width are.
+   function Demanded_Size (W : Widget'Class) return Size_2D;
+   function Content_Least
+     (W : Widget'Class; Width : Pixel_Type := Unknown_Assigned_Width) return Size_2D;
+
+   --  The content size of W, laid out as a grid (Adi.Grid_Placement), in
+   --  a content box of Width where that is known. The minimums' width is
+   --  one at any Width.
+   function Grid_Content_Size
+     (W : Widget'Class; Basis : Size_Basis; Width : Pixel_Type := Unknown_Assigned_Width)
+      return Size_2D;
+
+   --  W's children laid out in its grid, and its columns, implicit ones
+   --  included. One that prefers no height takes Row_Height.
+   procedure Perform_Grid_Layout
+     (W : in out Widget'Class; Columns : out Natural; Row_Height : Pixel_Type := 0.0);
 
    --  Position layout helpers (shared by flex and grid layout paths)
    procedure Position_Absolute_Child

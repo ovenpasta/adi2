@@ -14,6 +14,7 @@ with Ada.Unchecked_Conversion;
 with Ada.Unchecked_Deallocation;
 with Adi.Bidi;
 with Adi.C_Text;
+with Adi.Grid_Placement; use Adi.Grid_Placement;
 with Adi.Heap_Arrays;
 with Adi.Layout_Util; use Adi.Layout_Util;
 with Adi.Log;
@@ -47,8 +48,6 @@ package body Adi.Widget is
      (Flex_Child_Info, Flex_Child_Info_Array, (others => <>));
    package Heap_Flex_Lines is new Adi.Heap_Arrays
      (Flex_Line_Range, Flex_Line_Array, (others => <>));
-   package Heap_Rectangles is new Adi.Heap_Arrays
-     (Rectangle, Rectangle_Array, (others => 0.0));
 
    Wheel_Impulse_Px_S  : constant Pixel_Type := 820.0;
    Max_Scroll_Speed    : constant Pixel_Type := 2200.0;
@@ -9038,6 +9037,65 @@ package body Adi.Widget is
    function Measure_Content (H : Widget_Handle) return Size_2D
      renames Measure_Content_W;
 
+   function Measure_Key_Of (W : Widget'Class) return Measure_Key is
+     ((Epoch    => Current_Layout_Epoch,
+       Laid_Out => W.Last_Layout_Epoch,
+       Style    => W.Style_Version,
+       Content  => W.Content_Version,
+       States   => Get_States (W),
+       Width    => W.Geometry.Width,
+       Height   => W.Geometry.Height));
+
+   --  Whether W has answered this since anything it depends on changed,
+   --  and the answer. At_Width: Width is given.
+   function Remembered
+     (W : Widget'Class; Basis : Size_Basis; At_Width : Boolean; Width : Pixel_Type;
+      Size : out Size_2D) return Boolean
+   is
+      M : Measured_Size renames W.Measured (Basis, At_Width);
+   begin
+      Size := M.Size;
+      return M.Known and then M.Width = Width and then W.Measured_For = Measure_Key_Of (W);
+   end Remembered;
+
+   procedure Remember
+     (W : Widget'Class; Basis : Size_Basis; At_Width : Boolean; Width : Pixel_Type;
+      Size : Size_2D)
+   is
+      W_Mut : constant access Widget'Class := W'Unrestricted_Access;
+      Key   : constant Measure_Key := Measure_Key_Of (W);
+   begin
+      if W_Mut.Measured_For /= Key then
+         W_Mut.Measured_For := Key;
+         W_Mut.Measured := [others => [others => <>]];
+      end if;
+      W_Mut.Measured (Basis, At_Width) := (True, Width, Size);
+   end Remember;
+
+   function Demanded_Size (W : Widget'Class) return Size_2D is
+   begin
+      return Size : Size_2D do
+         if not Remembered (W, Demanded, False, 0.0, Size) then
+            Size := Get_Min_Size (W);
+            Remember (W, Demanded, False, 0.0, Size);
+         end if;
+      end return;
+   end Demanded_Size;
+
+   function Content_Least
+     (W : Widget'Class; Width : Pixel_Type := Unknown_Assigned_Width) return Size_2D
+   is
+      At_Width : constant Boolean := Width /= Unknown_Assigned_Width;
+   begin
+      return Size : Size_2D do
+         if not Remembered (W, Content_Minimum, At_Width, Width, Size) then
+            Size := (if At_Width then Get_Content_Min_Size_At_Width (W, Width)
+                     else Get_Content_Min_Size (W));
+            Remember (W, Content_Minimum, At_Width, Width, Size);
+         end if;
+      end return;
+   end Content_Least;
+
    --  A percentage counts as zero: its containing block is unknown here
    --  (CSS Sizing 3, 5.2.1, a cyclic percentage in an intrinsic
    --  contribution), and block layout applies it where it is known.
@@ -9080,25 +9138,13 @@ package body Adi.Widget is
    end Get_Content_Min_Size;
 
    function Get_Preferred_Size (W : Widget'Class) return Size_2D is
-      W_Mut : constant access Widget'Class := W'Unrestricted_Access;
-      Eff   : constant Widget_States := Get_States (W);
+      Result : Size_2D;
    begin
       Inc_Sat (Perf_Pref_Calls);
 
-      --  Cache hit?  Same epoch + style version + content version +
-      --  states + geometry + layout epoch.  Content_Version detects mutations like
-      --  Set_Text or Add_Child that affect Measure_Content without
-      --  changing Style_Version.
-      if W_Mut.Cached_Pref_Epoch = Current_Layout_Epoch
-        and then W_Mut.Cached_Pref_Version = W.Style_Version
-        and then W_Mut.Cached_Pref_Content = W.Content_Version
-        and then W_Mut.Cached_Pref_States = Eff
-        and then W_Mut.Cached_Pref_Geom_W = W.Geometry.Width
-        and then W_Mut.Cached_Pref_Geom_H = W.Geometry.Height
-        and then W_Mut.Cached_Pref_Layout_Epoch = W.Last_Layout_Epoch
-      then
+      if Remembered (W, Preferred, False, 0.0, Result) then
          Inc_Sat (Perf_Pref_Hits);
-         return W_Mut.Cached_Pref_Size;
+         return Result;
       end if;
 
       declare
@@ -9129,13 +9175,12 @@ package body Adi.Widget is
          Pref_W, Pref_H : Pixel_Type := 0.0;
          Need_Content_W : Boolean := False;
          Need_Content_H : Boolean := False;
-         Result : Size_2D;
       begin
          if Sized_W then
             Pref_W := Size_To_Px (Style.Width, W.Geometry.Width);
          elsif Scrollable_X then
             Pref_W := Outer_Size
-              ((Get_Min_Size (W).Width, 0.0), Padding, Border).Width;
+              ((Demanded_Size (W).Width, 0.0), Padding, Border).Width;
          else
             Need_Content_W := True;
          end if;
@@ -9149,7 +9194,7 @@ package body Adi.Widget is
             --  Always include padding + border so the container chrome
             --  is never clipped.
             Pref_H := Outer_Size
-              ((0.0, Get_Min_Size (W).Height), Padding, Border).Height;
+              ((0.0, Demanded_Size (W).Height), Padding, Border).Height;
          else
             Need_Content_H := True;
          end if;
@@ -9169,14 +9214,7 @@ package body Adi.Widget is
 
          Result := Max ((Pref_W, Pref_H), Outer_Size ((0.0, 0.0), Padding, Border));
 
-         W_Mut.Cached_Pref_Size    := Result;
-         W_Mut.Cached_Pref_Epoch   := Current_Layout_Epoch;
-         W_Mut.Cached_Pref_Version := W.Style_Version;
-         W_Mut.Cached_Pref_Content := W.Content_Version;
-         W_Mut.Cached_Pref_States  := Eff;
-         W_Mut.Cached_Pref_Geom_W  := W.Geometry.Width;
-         W_Mut.Cached_Pref_Geom_H  := W.Geometry.Height;
-         W_Mut.Cached_Pref_Layout_Epoch := W.Last_Layout_Epoch;
+         Remember (W, Preferred, False, 0.0, Result);
          return Result;
       end;
    end Get_Preferred_Size;
@@ -9236,7 +9274,12 @@ package body Adi.Widget is
       Scrollable_Y : constant Boolean := Is_Scroll_Enabled_Y (W);
       Pref_H : Pixel_Type := 0.0;
       Need_Content_H : Boolean := False;
+      Result : Size_2D;
    begin
+      if Remembered (W, Preferred, True, Assigned_Width, Result) then
+         return Result;
+      end if;
+
       --  Assigned_Width is the width the caller resolved and will render
       --  at, so it is reported back unchanged. Resolving the widget's own
       --  width again here would apply a percentage twice: a width: 50%
@@ -9256,7 +9299,7 @@ package body Adi.Widget is
                --  A scroll container reports its floor, not its content:
                --  the content is what it scrolls.
                Pref_H :=
-                 Outer_Size ((0.0, Get_Min_Size (W).Height), Padding, Border).Height;
+                 Outer_Size ((0.0, Demanded_Size (W).Height), Padding, Border).Height;
             else
                Need_Content_H := True;
             end if;
@@ -9266,9 +9309,11 @@ package body Adi.Widget is
          Pref_H := Measure_Content_At_Width (W, Assigned_Width).Height;
       end if;
 
-      return (Assigned_Width,
-              Pixel_Type'Max
-                (Pref_H, Outer_Size ((0.0, 0.0), Padding, Border).Height));
+      Result := (Assigned_Width,
+                 Pixel_Type'Max
+                   (Pref_H, Outer_Size ((0.0, 0.0), Padding, Border).Height));
+      Remember (W, Preferred, True, Assigned_Width, Result);
+      return Result;
    end Measure_At_Width;
 
    --  What Maximum leaves of a content minimum (CSS Flexbox 4.5). A
@@ -9295,20 +9340,20 @@ package body Adi.Widget is
       Max_W    : constant Size_Value     := Style.Max_Width;
       Max_H    : constant Size_Value     := Style.Max_Height;
       Least    : constant Size_2D := Outer_Size ((0.0, 0.0), Style);
-      Demanded : constant Size_2D := Get_Min_Size (W);
+      Least_Own : constant Size_2D := Demanded_Size (W);
    begin
       return Max
         (Least,
          (Width  =>
             Axis_Minimum (Min_W, Decl_W, Over_X,
-                          Demanded.Width, Capped (Content.Width, Max_W)),
+                          Least_Own.Width, Capped (Content.Width, Max_W)),
           Height =>
             Axis_Minimum (Min_H, Decl_H, Over_Y,
-                          Demanded.Height, Capped (Content.Height, Max_H))));
+                          Least_Own.Height, Capped (Content.Height, Max_H))));
    end Minimum_Over;
 
    function Effective_Min_Size (W : Widget'Class) return Size_2D is
-     (Minimum_Over (W, Get_Content_Min_Size (W)));
+     (Minimum_Over (W, Content_Least (W)));
 
    function Effective_Min_Size_W is new Wrap_Measure (Effective_Min_Size);
    function Effective_Min_Size (H : Widget_Handle) return Size_2D
@@ -9321,7 +9366,7 @@ package body Adi.Widget is
    begin
       --  Class-wide, or a widget that overrides only the widthless
       --  primitive would be bypassed by its own default.
-      return Get_Content_Min_Size (Widget'Class (W));
+      return Content_Least (W);
    end Get_Content_Min_Size_At_Width;
 
    --  One construction of a flex item's inputs, used by the layout that
@@ -9377,7 +9422,7 @@ package body Adi.Widget is
          end if;
       end;
 
-      Sizes.Demand := Get_Min_Size (Child);
+      Sizes.Demand := Demanded_Size (Child);
 
       --  No width assigned yet, so the base comes from the unconstrained
       --  preference; the pass after placement asks again once a width is
@@ -9388,7 +9433,7 @@ package body Adi.Widget is
          Assigned_Width => Unknown_Assigned_Width,
          Container_Main => Get_Main_Size (Content_Size, Direction));
 
-      Sizes.Content_Min := Get_Content_Min_Size_At_Width (Child, Assigned_Width);
+      Sizes.Content_Min := Content_Least (Child, Assigned_Width);
       Sizes.Declared    :=
         (Declared_Px (Width, Content.Width),
          Declared_Px (Height, Content.Height));
@@ -9647,7 +9692,7 @@ package body Adi.Widget is
 
    function Effective_Min_Size_At_Width
      (W : Widget'Class; Assigned_Width : Pixel_Type) return Size_2D is
-     (Minimum_Over (W, Get_Content_Min_Size_At_Width (W, Assigned_Width)));
+     (Minimum_Over (W, Content_Least (W, Assigned_Width)));
 
    function Effective_Min_Size_At_Width_W is
      new Wrap_Measure_At (Effective_Min_Size_At_Width);
@@ -10127,6 +10172,343 @@ package body Adi.Widget is
          end loop;
       end;
    end Perform_Flex_Layout;
+
+   ---------------------------------------------------------------------------
+   --  Grid Layout
+   ---------------------------------------------------------------------------
+
+   type Size_Array is array (Positive range <>) of Size_2D;
+   package Heap_Sizes is new Adi.Heap_Arrays (Size_2D, Size_Array, (0.0, 0.0));
+
+   --  A grid's children in flow while they are placed.
+   type Grid_Children (Count : Natural) is limited record
+      Frame     : Grid_Frame (Count);
+      Kids_H    : Heap_Children.Holder (1, Count);
+      --  Border boxes: the least and the most their content takes, and
+      --  what they come to.
+      Low_H, High_H, Box_H : Heap_Sizes.Holder (1, Count);
+   end record;
+
+   function In_Flow (Child : Widget'Class) return Boolean is
+     (Widget_Participates (Child)
+      and then Ref (Get_Resolved_Part_Handle (Child, Main_Part)).Position /= Absolute);
+
+   function In_Flow_Count (W : Widget'Class) return Natural is
+      Count : Natural := 0;
+   begin
+      for Child of W.Children loop
+         Count := Count + Boolean'Pos (In_Flow (Child.all));
+      end loop;
+      return Count;
+   end In_Flow_Count;
+
+   function In_Px (L : Length_Value; Of_Size : Pixel_Type) return Pixel_Type is
+     (Length_To_Px (L, Of_Size));
+
+   --  S of Of_Size, None where it leaves the size open; a percentage does
+   --  where Of_Size is not known.
+   function Set_Px
+     (S : Size_Value; Of_Size : Pixel_Type := Unknown_Assigned_Width;
+      None : Pixel_Type := Pixel_Type'Last) return Pixel_Type is
+     (if S.Kind = Fixed
+        and then (Of_Size /= Unknown_Assigned_Width or else not Adi.CSS_Calc.Has_Percent (S.Size))
+      then Size_To_Px (S, Pixel_Type'Max (0.0, Of_Size)) else None);
+
+   --  What a box of Style has across or down as it is written, of a cell
+   --  of Of_Size, Content its content's: Item_Extent's arguments.
+   function Extent_In_Cell
+     (Style, Container : Resolved_Style; Axis : Grid_Axis; Of_Size : Pixel_Type;
+      Low, High : Size_2D) return Pixel_Type
+   is
+      Margin : constant Edge_Pixels := Get_Margin_Px (Style);
+      Insets : constant Size_2D := Outer_Size ((0.0, 0.0), Style);
+   begin
+      return
+        (case Axis is
+            when Column_Axis =>
+              Item_Extent
+                (Style.Width, Fills (Style, Container, Column_Axis),
+                 Declared    => Set_Px (Style.Width, Of_Size),
+                 Least       =>
+                   Pixel_Type'Max (Insets.Width, Set_Px (Style.Min_Width, Of_Size, None => 0.0)),
+                 Most        => Set_Px (Style.Max_Width, Of_Size),
+                 Room        => Of_Size - Margin.Left - Margin.Right,
+                 Min_Content => Low.Width,
+                 Max_Content => High.Width,
+                 Insets      => Insets.Width),
+            when Row_Axis    =>
+              Item_Extent
+                (Style.Height, Fills (Style, Container, Row_Axis),
+                 Declared    => Set_Px (Style.Height, Of_Size),
+                 Least       =>
+                   Pixel_Type'Max (Insets.Height, Set_Px (Style.Min_Height, Of_Size, None => 0.0)),
+                 Most        => Set_Px (Style.Max_Height, Of_Size),
+                 Room        => Of_Size - Margin.Top - Margin.Bottom,
+                 Min_Content => Low.Height,
+                 Max_Content => High.Height,
+                 Insets      => Insets.Height));
+   end Extent_In_Cell;
+
+   --  W's children placed, and its columns sized, in a content box of
+   --  Width by Height, each negative where it is not known.
+   --  Any_Width: Width is room for any number of columns, and no more
+   --  are repeated than the children reach.
+   procedure Size_Grid_Columns
+     (W : Widget'Class; G : in out Grid_Children; Style : Resolved_Style;
+      Basis : Size_Basis; Width, Height : Pixel_Type; Any_Width : Boolean := False)
+   is
+      F      : Grid_Frame renames G.Frame;
+      Insets : constant Size_2D := Outer_Size ((0.0, 0.0), Style);
+
+      procedure Put_On_Lines is
+         I : Natural := 0;
+      begin
+         Start_Grid (F, Style);
+         for Child of W.Children loop
+            if In_Flow (Child.all) then
+               I := I + 1;
+               G.Kids_H.Data (I) := Child;
+               Put_On_Lines (F, I, Part_Style_Again (Child.all, Main_Part).all);
+            end if;
+         end loop;
+      end Put_On_Lines;
+
+      --  The room a size of the grid's own gives its tracks.
+      function Own_Px (S : Size_Value; Insets, None : Pixel_Type) return Pixel_Type is
+        (if Set_Px (S) = Pixel_Type'Last then None else Set_Px (S) - Insets);
+      Repeats : Positive;
+   begin
+      Repeats := Repeats_Of
+        (Style, Column_Axis,
+         Size  => Width,
+         Least => Own_Px (Style.Min_Width, Insets.Width, 0.0),
+         Most  => Own_Px (Style.Max_Width, Insets.Width, Pixel_Type'Last),
+         To_Px => In_Px'Access);
+      F.Rows.Repeats := Repeats_Of
+        (Style, Row_Axis,
+         Size  => Height,
+         Least => Own_Px (Style.Min_Height, Insets.Height, 0.0),
+         Most  => Own_Px (Style.Max_Height, Insets.Height, Pixel_Type'Last),
+         To_Px => In_Px'Access);
+      if Any_Width then
+         Put_On_Lines;
+         Repeats := Positive'Min (Repeats, Columns_Reached (F));
+      end if;
+      F.Cols.Repeats := Repeats;
+      Put_On_Lines;
+      Place_Items (F, Style);
+
+      for K in 1 .. G.Count loop
+         declare
+            Child : Widget'Class renames G.Kids_H.Data (K).all;
+            Low   : Size_2D renames G.Low_H.Data (K);
+            High  : Size_2D renames G.High_H.Data (K);
+         begin
+            if Basis = Demanded then
+               Low := Demanded_Size (Child);
+               High := Low;
+            else
+               Low := Content_Least (Child);
+               High := Max (Low, Get_Preferred_Size (Child));
+               --  How low the child goes, its own sizes counted.
+               Low.Height := Minimum_Over (Child, Low).Height;
+            end if;
+            declare
+               S      : Resolved_Style renames Part_Style_Again (Child, Main_Part).all;
+               Margin : constant Edge_Pixels := Get_Margin_Px (S);
+               Decl   : constant Pixel_Type := Set_Px (S.Width);
+               Own    : constant Boolean := Basis /= Demanded and then Decl /= Pixel_Type'Last;
+            begin
+               Set_Need
+                 (F, Column_Axis, K,
+                  Least       =>
+                    Pixel_Type'Max
+                      (Outer_Size ((0.0, 0.0), S).Width, Set_Px (S.Min_Width, None => 0.0)),
+                  Most        => Set_Px (S.Max_Width),
+                  Min_Content => (if Own then Decl else Low.Width),
+                  Max_Content =>
+                    (if Own then Decl
+                     --  An fr column prefers its least: text in one wraps.
+                     elsif Width < 0.0 and then In_Flexible (F, Style, K) then Low.Width
+                     else High.Width),
+                  Margins     => Margin.Left + Margin.Right,
+                  Definite    =>
+                    Basis = Demanded or else Own or else S.Width.Kind not in Auto | Fixed,
+                  Automatic   =>
+                    S.Min_Width.Kind = Auto and then not Is_Scroll_Container (S.Overflow_X));
+            end;
+         end;
+      end loop;
+      Size_Columns
+        (F, Style,
+         (if Width >= 0.0 then (Definite, Width)
+          elsif Basis = Preferred then (Kind => Max_Content_Constraint, others => <>)
+          else (Kind => Min_Content_Constraint, others => <>)),
+         In_Px'Access);
+   end Size_Grid_Columns;
+
+   --  What the children need of its rows, at the widths their columns
+   --  give them; Row_Height where they prefer no height.
+   procedure Measure_Grid_Rows
+     (W : Widget'Class; G : in out Grid_Children; Style : Resolved_Style;
+      Basis : Size_Basis; Width : Pixel_Type; Row_Height : Pixel_Type := 0.0)
+   is
+      F : Grid_Frame renames G.Frame;
+   begin
+      Find_Cells
+        (F, Style,
+         (0.0, 0.0,
+          (if Width >= 0.0 then Width else Tracks_Extent (F.Cols.Sizes.all, F.Cols.Gap)), 0.0));
+      for K in 1 .. G.Count loop
+         declare
+            Child : Widget'Class renames G.Kids_H.Data (K).all;
+            Box   : Size_2D renames G.Box_H.Data (K);
+         begin
+            Box.Width := Extent_In_Cell
+              (Part_Style_Again (Child, Main_Part).all, Style, Column_Axis,
+               F.Cells_H.Data (K).Width, G.Low_H.Data (K), G.High_H.Data (K));
+            Box.Height :=
+              (if Basis = Preferred then Measure_At_Width (Child, Box.Width).Height
+               elsif Basis = Demanded or else Width < 0.0 then G.Low_H.Data (K).Height
+               else Effective_Min_Size_At_Width (Child, Box.Width).Height);
+            declare
+               S      : Resolved_Style renames Part_Style_Again (Child, Main_Part).all;
+               Margin : constant Edge_Pixels := Get_Margin_Px (S);
+               Decl   : constant Pixel_Type := Set_Px (S.Height);
+            begin
+               if Basis /= Demanded and then Decl /= Pixel_Type'Last then
+                  Box.Height := Decl;
+               elsif Box.Height = 0.0 then
+                  Box.Height := Row_Height;
+               end if;
+               Set_Need
+                 (F, Row_Axis, K,
+                  Least       =>
+                    Pixel_Type'Max
+                      (Outer_Size ((0.0, 0.0), S).Height, Set_Px (S.Min_Height, None => 0.0)),
+                  Most        => Set_Px (S.Max_Height),
+                  Min_Content => Box.Height,
+                  Max_Content => Box.Height,
+                  Margins     => Margin.Top + Margin.Bottom,
+                  Definite    => Basis = Demanded or else Decl /= Pixel_Type'Last,
+                  Automatic   =>
+                    S.Min_Height.Kind /= Fixed
+                    --  A widget that scrolls its rows does not squeeze them.
+                    and then (Has_Flag (W, Scrollable_Y)
+                              or else not Is_Scroll_Container (S.Overflow_Y)));
+            end;
+         end;
+      end loop;
+   end Measure_Grid_Rows;
+
+   --  Its rows; Height is that of its content box, or what they come to
+   --  where it is negative.
+   procedure Size_Grid_Rows
+     (G : in out Grid_Children; Style : Resolved_Style; Basis : Size_Basis;
+      Height : in out Pixel_Type) is
+   begin
+      Size_Rows
+        (G.Frame, Style,
+         (if Height >= 0.0 then (Definite, Height)
+          elsif Basis = Preferred then (Kind => Max_Content_Constraint, others => <>)
+          else (Kind => Min_Content_Constraint, others => <>)),
+         In_Px'Access, Height);
+   end Size_Grid_Rows;
+
+   function Grid_Content_Size
+     (W : Widget'Class; Basis : Size_Basis; Width : Pixel_Type := Unknown_Assigned_Width)
+      return Size_2D
+   is
+      --  Copied: a stored style does not stand across a dispatching call.
+      Style : constant Resolved_Style := Ref (Get_Resolved_Part_Handle (W, Main_Part)).all;
+      Count : constant Natural := In_Flow_Count (W);
+
+      --  What the tracks come to in Width; no rows, no height.
+      function Extent
+        (Width : Pixel_Type; Any_Width : Boolean := False; Rows : Boolean := True) return Size_2D
+      is
+         G      : Grid_Children (Count);
+         Height : Pixel_Type := -1.0;
+      begin
+         Size_Grid_Columns (W, G, Style, Basis, Width, Height, Any_Width);
+         if Rows then
+            Measure_Grid_Rows
+              (W, G, Style, Basis, (if Any_Width then Unknown_Assigned_Width else Width));
+            Size_Grid_Rows (G, Style, Basis, Height);
+         end if;
+         return (Tracks_Extent (G.Frame.Cols.Sizes.all, G.Frame.Cols.Gap), Height);
+      end Extent;
+
+      Result : Size_2D;
+   begin
+      if Basis = Preferred then
+         return Extent (Width);
+      elsif Width < 0.0 and then Grid_Column_Tracks (Style).Repeat.Kind = No_Auto_Repeat then
+         return Extent (Unknown_Assigned_Width);
+      end if;
+      Result := Extent (Unknown_Assigned_Width, Rows => False);
+      Result.Height :=
+        (if Width >= 0.0 then Extent (Width).Height
+         --  A minimum height is one at any width: all the columns wanted.
+         else Extent (1.0E6, Any_Width => True).Height);
+      return Result;
+   end Grid_Content_Size;
+
+   procedure Perform_Grid_Layout
+     (W : in out Widget'Class; Columns : out Natural; Row_Height : Pixel_Type := 0.0)
+   is
+      --  Copied: a stored style does not stand across a dispatching call.
+      Style   : constant Resolved_Style := Ref (Get_Resolved_Part_Handle (W, Main_Part)).all;
+      Content : Rectangle := Content_Box (W.Geometry, Style);
+      G       : Grid_Children (In_Flow_Count (W));
+      Height  : Pixel_Type := Content.Height;
+   begin
+      Size_Grid_Columns (W, G, Style, Preferred, Content.Width, Content.Height);
+      Measure_Grid_Rows (W, G, Style, Preferred, Content.Width, Row_Height);
+      Size_Grid_Rows (G, Style, Preferred, Height);
+      --  A height left to the content is no less than it, but for
+      --  max-height.
+      if Style.Height.Kind /= Fixed
+        and then not Is_Scroll_Enabled_Y (W)
+        and then not Is_Scroll_Container (Style.Overflow_Y)
+        and then Tracks_Extent (G.Frame.Rows.Sizes.all, G.Frame.Rows.Gap) > Content.Height
+      then
+         Height := -1.0;
+         Size_Grid_Rows (G, Style, Preferred, Height);
+         Height := Pixel_Type'Max
+           (Content.Height,
+            (if Set_Px (Style.Max_Height) = Pixel_Type'Last then Height
+             else Pixel_Type'Min
+                    (Height,
+                     Set_Px (Style.Max_Height) - Outer_Size ((0.0, 0.0), Style).Height)));
+         Size_Grid_Rows (G, Style, Preferred, Height);
+         W.Geometry.Height :=
+           Pixel_Type'Max (W.Geometry.Height, Outer_Size ((0.0, Height), Style).Height);
+         Content.Height := Height;
+      end if;
+      Find_Cells (G.Frame, Style, Content);
+      Columns := G.Frame.Cols.Sizes'Length;
+      for K in 1 .. G.Count loop
+         declare
+            Child : Widget'Class renames G.Kids_H.Data (K).all;
+            Cell  : Rectangle renames G.Frame.Cells_H.Data (K);
+            Box   : Size_2D renames G.Box_H.Data (K);
+            S     : Resolved_Style renames Ref (Get_Resolved_Part_Handle (Child, Main_Part)).all;
+         begin
+            Box.Height := Extent_In_Cell (S, Style, Row_Axis, Cell.Height, Box, Box);
+            Set_Geometry (Child, In_Cell (Cell, Box, Get_Margin_Px (S), S, Style));
+            Layout_Child (Child);
+            Apply_Relative_Offset (Child, Content);
+         end;
+      end loop;
+
+      for Child of W.Children loop
+         if Widget_Participates (Child.all) and then not In_Flow (Child.all) then
+            Position_Absolute_Child
+              (Child.all, Ref (Get_Resolved_Part_Handle (Child.all, Main_Part)).all, Content);
+         end if;
+      end loop;
+   end Perform_Grid_Layout;
 
    ---------------------------------------------------------------------------
    --  Perform_Item_Flex_Layout - Flex layout for items within a widget

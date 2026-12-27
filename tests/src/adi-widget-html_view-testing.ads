@@ -4,6 +4,7 @@
 pragma Ada_2022;
 
 with Adi.CSS_Styles.Testing;
+with Adi.Grid_Placement;
 
 --  Instrumentation the tests need and applications do not.
 package Adi.Widget.Html_View.Testing is
@@ -203,9 +204,9 @@ private
    Max_Table_Span         : constant Natural := Adi.Widget.Html_View.Max_Table_Span;
    Max_Table_Rows         : constant Natural := Adi.Widget.Html_View.Max_Table_Rows;
    Max_Table_Cells        : constant Natural := Adi.Widget.Html_View.Max_Table_Cells;
-   Max_Grid_Row_Line      : constant Natural := Adi.Widget.Html_View.Max_Grid_Row_Line;
-   Max_Grid_Row_Spans     : constant Natural := Adi.Widget.Html_View.Max_Grid_Row_Spans;
-   Max_Grid_Columns       : constant Natural := Adi.Widget.Html_View.Max_Grid_Columns;
+   Max_Grid_Row_Line      : constant Natural := Adi.Grid_Placement.Max_Grid_Row_Line;
+   Max_Grid_Row_Spans     : constant Natural := Adi.Grid_Placement.Max_Grid_Row_Spans;
+   Max_Grid_Columns       : constant Natural := Adi.Grid_Placement.Max_Grid_Columns;
    Max_Bidi_Run_Pieces    : constant Natural := Adi.Widget.Html_View.Max_Bidi_Run_Pieces;
    Max_Indexed_Classes    : constant Natural := Adi.Widget.Html_View.Max_Indexed_Classes;
    Max_Indexed_Attributes : constant Natural := Adi.Widget.Html_View.Max_Indexed_Attributes;

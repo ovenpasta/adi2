@@ -19,13 +19,6 @@ package body Adi.Widget.List_Box is
       return Widget_Access (P);
    end To_Widget_Access;
 
-   function Get_Grid_Cols (W : List_Box_Widget'Class) return Natural is
-      Style : Resolved_Style renames
-        Ref (Get_Resolved_Part_Handle (W, Main_Part)).all;
-   begin
-      return Template_Of (Style).Columns;
-   end Get_Grid_Cols;
-
    --  Row Index while it is alive and still a child of W, else null.
    function Row_At
      (W : List_Box_Widget'Class; Index : Positive) return Row_Widget_Access
@@ -102,7 +95,7 @@ package body Adi.Widget.List_Box is
          return 0;
       end if;
 
-      if Get_Grid_Cols (W) > 1 and then Natural (W.Cell_Rects.Length) > 0 then
+      if W.Columns > 0 and then Natural (W.Cell_Rects.Length) > 0 then
          --  Grid mode: check cached cell rectangles.
          declare
             Local_X : constant Pixel_Type :=
@@ -683,8 +676,8 @@ package body Adi.Widget.List_Box is
       Style   : Resolved_Style renames
         Ref (Get_Resolved_Part_Handle (W, Main_Part)).all;
       R_Gap   : constant Pixel_Type := Get_Row_Gap (Style.Gap);
-      C_Gap   : constant Pixel_Type := Get_Column_Gap (Style.Gap);
-      Cols    : constant Natural := Template_Of (Style).Columns;
+      In_Grid : constant Boolean :=
+        Style.Grid_Columns > 1 or else Style.Column_Tracks /= No_Grid_Tracks;
       N       : constant Natural := Natural (W.Rows.Length);
       Row_H   : Pixel_Type;
    begin
@@ -711,74 +704,20 @@ package body Adi.Widget.List_Box is
          end;
       end loop;
 
-      if Cols > 1 and then N > 0 then
-         declare
-            Ctx : constant Grid_Layout_Context :=
-              (Container          => (X => 0.0, Y => 0.0,
-                                      Width => Content.Width,
-                                      Height => Content.Height),
-               Columns            => Cols,
-               Explicit_Rows      => 0,
-               Row_Gap            => R_Gap,
-               Column_Gap         => C_Gap,
-               Use_Preferred_Floor_X => True,
-               Use_Preferred_Floor_Y => True,
-               --  Columns from the right in rtl.
-               Inline_Direction   => Style.Direction,
-               others             => <>);
-            Kids : Grid_Child_Info_Array (1 .. N);
-         begin
-            for I in 1 .. N loop
-               declare
-                  Active : constant Boolean := Row_Participates (W, I);
-               begin
-                  Kids (I) := (Active           => Active,
-                               Grid_Column      => 0,
-                               Grid_Row         => 0,
-                               Grid_Column_Span => 1,
-                               Grid_Row_Span    => 1,
-                               Min_Width        =>
-                                 (if Active
-                                  then Least_Size (Row_At (W, I).all).Width
-                                  else 0.0),
-                               Min_Height       => 0.0,
-                               Pref_Width       => 0.0,
-                               Pref_Height      =>
-                                 (if Active then W.Row_Heights.Element (I) else 0.0),
-                               Computed_X       => 0.0,
-                               Computed_Y       => 0.0,
-                               Computed_Width   => 0.0,
-                               Computed_Height  => 0.0,
-                               others           => <>);
-               end;
-            end loop;
-
-            Compute_Grid_Layout (Ctx, Kids);
-
-            --  Cache cell positions (local to content box) and apply to children.
-            W.Cell_Rects.Clear;
-            for I in 1 .. N loop
+      W.Columns := 0;
+      if In_Grid then
+         Perform_Grid_Layout (W, W.Columns, Row_Height => Default_Row_Height);
+         W.Cell_Rects.Clear;
+         for I in 1 .. N loop
+            declare
+               G : constant Rectangle :=
+                 (if Row_Participates (W, I) then Get_Geometry (Row_At (W, I).all)
+                  else (Content.X, Content.Y, 0.0, 0.0));
+            begin
                W.Cell_Rects.Append
-                 (Rectangle'(X      => Kids (I).Computed_X,
-                             Y      => Kids (I).Computed_Y,
-                             Width  => Kids (I).Computed_Width,
-                             Height => Kids (I).Computed_Height));
-
-               declare
-                  Row : constant Row_Widget_Access := Row_At (W, I);
-               begin
-                  if Row /= null and then Row_Participates (W, I) then
-                     Set_Geometry
-                       (Row.all,
-                        (X      => Content.X + Kids (I).Computed_X,
-                         Y      => Content.Y + Kids (I).Computed_Y,
-                         Width  => Kids (I).Computed_Width,
-                         Height => Kids (I).Computed_Height));
-                     Layout_Child (Row.all);
-                  end if;
-               end;
-            end loop;
-         end;
+                 (Rectangle'(G.X - Content.X, G.Y - Content.Y, G.Width, G.Height));
+            end;
+         end loop;
       else
          W.Cell_Rects.Clear;
          declare
@@ -994,7 +933,7 @@ package body Adi.Widget.List_Box is
          else Default_Row_Height);
       Page_Rows : constant Integer :=
         Integer'Max (1, Device_Round (Content.Height / Pixel_Type'Max (1.0, Avg_Row_H)));
-      Cols : constant Natural := Get_Grid_Cols (W);
+      Cols : constant Natural := W.Columns;
    begin
       if Live_Count = 0 then
          return;

@@ -643,6 +643,63 @@ procedure List_Box_Visibility_Test is
               "the band the hidden last row would have taken reaches no row");
    end Test_Last_Row_Hidden;
 
+   --  A grid of one column, written or left by an auto-fill, hits the row
+   --  where it is laid out: rows of 20, none and 20, spread
+   --  over the box.
+   procedure Test_Hit_Test_One_Column_Grid is
+      procedure Check (Tracks : Grid_Track_List; Width, Height : Pixel_Type; What : String) is
+         H : constant List_Box_Handle := Create_Handle;
+      begin
+         Set_Part_Style
+           (+H, Main_Part,
+            From ((Display => Set (Grid), Grid_Column_Tracks => Set (Tracks), others => <>)).Build);
+         Connect_Item_Clicked (H, Note_Click'Unrestricted_Access);
+         Append_Sized_Row (H, "one");
+         Append_Row (H, Adi.Widget.Label."+" (Adi.Widget.Label.Create_Handle ("")));
+         Append_Sized_Row (H, "three");
+         Set_Geometry (+H, (0.0, 0.0, Width, Height));
+         Layout_Tree (+H);
+         for I in 1 .. 3 loop
+            Assert (Click_At (H, 5.0, Row_Y (H, I) + 5.0) = I, What & ": row" & I'Image);
+         end loop;
+         Assert (Get_Geometry (Get_Row_Handle (H, 2)).Height >= Default_Row_H,
+                 What & ": a row that prefers no height has the default one");
+      end Check;
+
+      Filled : constant Grid_Track_List :=
+        Track_List ([1 => Minmax_Track ((By_Length, Px (150.0)), (By_Flex, 1.0))],
+                    Repeat => (Auto_Fill, First => 1, Last => 1, Names => No_Line_Names));
+   begin
+      Section ("clicks in a grid of one column");
+      Check (Track_List ([1 => Fr_Track (1.0)]), 160.0, 400.0, "1fr");
+      Check (Filled, 200.0, 400.0, "auto-fill");
+   end Test_Hit_Test_One_Column_Grid;
+
+   --  Rows that hide their overflow are scrolled to, not squeezed.
+   procedure Test_Clipping_Rows_Keep_Their_Height is
+      H : constant List_Box_Handle := Create_Handle;
+   begin
+      Section ("clipping rows of a grid");
+      Set_Part_Style
+        (+H, Main_Part,
+         From ((Display            => Set (Grid),
+                Grid_Column_Tracks => Set (Track_List ([1 => Fr_Track (1.0)])),
+                others             => <>)).Build);
+      for I in 1 .. 4 loop
+         declare
+            Row : constant Widget_Handle :=
+              Adi.Widget.Label."+" (Adi.Widget.Label.Create_Handle (""));
+         begin
+            Set_Part_Style
+              (Row, Main_Part, From ((Overflow_Y => Set (Overflow_Hidden), others => <>)).Build);
+            Append_Row (H, Row);
+         end;
+      end loop;
+      Set_Geometry (+H, (0.0, 0.0, 100.0, 40.0));
+      Layout_Tree (+H);
+      Assert_Close (Row_Y (H, 4), 3.0 * Default_Row_H, "rows past the box keep their heights");
+   end Test_Clipping_Rows_Keep_Their_Height;
+
 begin
    Start_Suite ("List Box Row Visibility Test");
 
@@ -651,6 +708,8 @@ begin
    Test_Hit_Test_Vertical;
    Test_Hit_Test_Origin;
    Test_Hit_Test_Grid;
+   Test_Hit_Test_One_Column_Grid;
+   Test_Clipping_Rows_Keep_Their_Height;
    Test_Cells_Hold_Row_Padding;
    Test_Indices_Are_Stable;
    Test_Ensure_Visible_Cell_Rects;

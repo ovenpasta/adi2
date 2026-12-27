@@ -433,6 +433,19 @@ package Material_Demo_Light_Styles is
       others => <>
    ];
 
+   --  Style for class 'grid-centered'
+   Grid_Centered_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Justify_Self (Justify_Center)
+     .Build;
+
+   --  Part styles bundle for class 'grid-centered'
+   Grid_Centered_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => Grid_Centered_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
    --  Style for class 'btn'
    Btn_Class_Widget : constant Widget_Style :=
      Style_Of

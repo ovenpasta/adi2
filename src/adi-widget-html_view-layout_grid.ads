@@ -5,8 +5,8 @@ pragma Ada_2022;
 
 with Adi.Widget.Html_View.Layout_Types; use Adi.Widget.Html_View.Layout_Types;
 
---  Grid containers in one layout: tracks sized and items placed in
---  their cells for Adi.Layout_Util's grid solver.
+--  Grid containers in one layout: their items measured for
+--  Adi.Grid_Placement and laid out in the cells it gives.
 private package Adi.Widget.Html_View.Layout_Grid is
 
    --  Lay out Parent's children as grid items, as Layout_Flex_Container

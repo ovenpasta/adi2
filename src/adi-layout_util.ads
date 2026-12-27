@@ -601,118 +601,28 @@ package Adi.Layout_Util is
    --  of -Gap, here and in Size_Tracks: it takes up one gap beside it.
    function Tracks_Extent (Sizes : Pixel_Array; Gap : Pixel_Type) return Pixel_Type;
 
-   --  The columns and rows as the widgets' solver takes them, until they
-   --  move to Size_Tracks. Track_Auto is auto and max-content; the
-   --  Track_Fit kinds are minmax(..., length), a track that grows from
-   --  its minimum into free space up to the length.
-   type Solver_Track_Kind is
-     (Track_Auto, Track_Fr, Track_Px, Track_Pix, Track_Min_Content, Track_Em, Track_Rem,
-      Track_Fit_Px, Track_Fit_Pix, Track_Fit_Em, Track_Fit_Rem);
-   subtype Fit_Track_Kind is Solver_Track_Kind range Track_Fit_Px .. Track_Fit_Rem;
-
-   type Solver_Min_Kind is
-     (Min_Auto, Min_Px, Min_Pix, Min_Em, Min_Rem, Min_Min_Content, Min_Max_Content);
-   subtype Length_Track_Min is Solver_Min_Kind range Min_Px .. Min_Rem;
-
-   --  Value is fr units or the length as written, Min_Value the
-   --  minimum's: neither is a pixel count (Definite_Track_Px).
-   type Solver_Track is record
-      Kind      : Solver_Track_Kind := Track_Fr;
-      Value     : Float             := 1.0;
-      Min_Kind  : Solver_Min_Kind   := Min_Auto;
-      Min_Value : Float             := 0.0;
-   end record;
-
-   type Solver_Track_Array is array (Grid_Track_Index) of Solver_Track;
-
-   --  Count 0: the columns share the width evenly.
-   type Solver_Track_List is record
-      Count  : Natural            := 0;
-      Tracks : Solver_Track_Array := [others => <>];
-   end record;
-
-   type Solver_Template is record
-      Columns, Rows : Natural := 0;
-      Column_Tracks : Solver_Track_List;
-      Column_Names  : Grid_Line_Names_Value := No_Line_Names;
-      Row_Names     : Grid_Line_Names_Value := No_Line_Names;
-   end record;
-
-   --  Style's two templates for this solver. Columns naming a track it
-   --  cannot size -- a percentage, a calc(), a viewport or dp length,
-   --  0fr, fit-content() or an auto-repeat -- read as none. Rows are
-   --  counted, whatever their sizes.
-   function Template_Of (Style : Resolved_Style) return Solver_Template;
-
    type Grid_Layout_Context is record
-      Container           : Rectangle;
-      Columns             : Natural := 1;
-      Explicit_Rows       : Natural := 0;  -- 0 => auto
-      Row_Gap             : Pixel_Type := 0.0;
-      Column_Gap          : Pixel_Type := 0.0;
-      --  Whether tracks are floored at their items' preferred size, per
-      --  axis. One flag for both let a horizontal overflow setting
-      --  change row heights.
-      Use_Preferred_Floor_X : Boolean := False;
-      Use_Preferred_Floor_Y : Boolean := False;
-      Column_Tracks       : Solver_Track_List;
+      Columns             : Natural := 0;
+      Explicit_Rows       : Natural := 0;
       --  The container's grid-template-areas, which items name.
       Areas               : Adi.Grid_Areas.Area_Map := Adi.Grid_Areas.No_Areas;
       --  The names its column and row track lists give their lines.
       Column_Names        : Adi.Grid_Lines.Line_Names := Adi.Grid_Lines.No_Names;
       Row_Names           : Adi.Grid_Lines.Line_Names := Adi.Grid_Lines.No_Names;
-      --  The container's `direction`: in rtl column 1 is at the right
-      --  and the tracks run leftwards from the container's right edge.
-      Inline_Direction    : Direction_Value := Dir_LTR;
    end record;
 
    type Grid_Child_Info is record
-      -- Input properties
-      Active           : Boolean := True;
       Grid_Column      : Natural := 0; -- 0 => auto
       Grid_Row         : Natural := 0; -- 0 => auto
       Grid_Column_Span : Natural := 1;
       Grid_Row_Span    : Natural := 1;
-      Min_Width        : Pixel_Type := 0.0;
-      Min_Height       : Pixel_Type := 0.0;
-      Pref_Width       : Pixel_Type := 0.0;
-      Pref_Height      : Pixel_Type := 0.0;
-
-      -- Output (computed by layout)
-      Computed_X       : Pixel_Type := 0.0;
-      Computed_Y       : Pixel_Type := 0.0;
-      Computed_Width   : Pixel_Type := 0.0;
-      Computed_Height  : Pixel_Type := 0.0;
    end record;
 
    type Grid_Child_Info_Array is array (Positive range <>) of Grid_Child_Info;
 
-   procedure Compute_Grid_Layout(
-      Context  : Grid_Layout_Context;
-      Children : in out Grid_Child_Info_Array);
-
-   --  Also reports the width each column came to.
-   procedure Compute_Grid_Layout
-     (Context  : Grid_Layout_Context;
-      Children : in out Grid_Child_Info_Array;
-      Columns  : out Pixel_Array)
-   with Pre => Columns'Length = Natural'Max (1, Context.Columns);
-
-   function Grid_To_Rectangles(
-      Children : Grid_Child_Info_Array) return Rectangle_Array;
-
-   --  The container's grid settings over Container, its content box. Its
-   --  explicit grid is its template's columns and rows, or its areas',
-   --  whichever are more, at least one column; columns its areas add past
-   --  its track list are auto.
-   function Make_Grid_Context
-     (Style     : Resolved_Style;
-      Container : Rectangle) return Grid_Layout_Context;
-
-   --  The same for a container whose tracks Size_Tracks sizes: the
-   --  template as written, whatever its tracks, and no Column_Tracks;
-   --  no columns where neither template nor areas have any. An auto-repeat
-   --  is repeated as many times as given.
+   --  Style's explicit grid (CSS Grid 7.1): its template's columns and
+   --  rows, or its areas', whichever are more. An auto-repeat is repeated
+   --  as many times as given.
    function Make_Explicit_Grid
      (Style : Resolved_Style; Column_Repeats, Row_Repeats : Positive := 1)
       return Grid_Layout_Context;
@@ -722,19 +632,6 @@ package Adi.Layout_Util is
      (List.Count
       + (if List.Repeat.Kind = No_Auto_Repeat then 0
          else (Repeats - 1) * (List.Repeat.Last - List.Repeat.First + 1)));
-
-   --  An active grid item placed by its own style's numeric fields.
-   function Make_Grid_Child_Info
-     (Style     : Resolved_Style;
-      Preferred : Size_2D;
-      Minimum   : Size_2D) return Grid_Child_Info;
-
-   --  The same, placed by its lines in Context's grid (Place_Item).
-   function Make_Grid_Child_Info
-     (Context   : Grid_Layout_Context;
-      Style     : Resolved_Style;
-      Preferred : Size_2D;
-      Minimum   : Size_2D) return Grid_Child_Info;
 
    --  A container's grid-template-areas.
    function Areas_Of (Style : Resolved_Style) return Adi.Grid_Areas.Area_Map;
@@ -756,25 +653,4 @@ package Adi.Layout_Util is
       Column, Row            : out Integer;
       Column_Span, Row_Span  : out Positive);
 
-   --  The same, 0 for auto, in a widget's grid, which makes no track
-   --  before the first and no column past the last: a line before the
-   --  grid is read as its first, and Grid_Placement holds a column
-   --  within the grid.
-   procedure Place_Item
-     (Context                : Grid_Layout_Context;
-      Item                   : Resolved_Style;
-      Column, Row            : out Natural;
-      Column_Span, Row_Span  : out Natural);
-
-   --  A definite track's width, in pixels, and whether it is one.
-   function Is_Definite_Track (Spec : Solver_Track) return Boolean;
-   function Definite_Track_Px (Spec : Solver_Track) return Pixel_Type;
-
-   --  The most a Track_Fit track grows to, in pixels.
-   function Fit_Track_Limit_Px (Spec : Solver_Track) return Pixel_Type
-     with Pre => Spec.Kind in Fit_Track_Kind;
-
-   --  A track's minimum length, in pixels: its base size.
-   function Track_Min_Px (Spec : Solver_Track) return Pixel_Type
-     with Pre => Spec.Min_Kind in Length_Track_Min;
 end Adi.Layout_Util;

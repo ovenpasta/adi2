@@ -31,21 +31,11 @@ private package Adi.Widget.Html_View.Layout_Types is
    package Heap_Indices is new Adi.Heap_Arrays (Natural, Index_Array, 0);
    package Heap_Pixels is new Adi.Heap_Arrays
      (Pixel_Type, Adi.Layout_Util.Pixel_Array, 0.0);
-   package Heap_Rectangles is new Adi.Heap_Arrays
-     (Rectangle, Adi.Layout_Util.Rectangle_Array, (others => 0.0));
+   package Heap_Rectangles renames Adi.Grid_Placement.Heap_Rectangles;
    package Heap_Flex_Infos is new Adi.Heap_Arrays
      (Flex_Child_Info, Flex_Child_Info_Array, (others => <>));
    package Heap_Flex_Lines is new Adi.Heap_Arrays
      (Flex_Line_Range, Flex_Line_Array, (others => <>));
-   package Heap_Grid_Infos is new Adi.Heap_Arrays
-     (Grid_Child_Info, Grid_Child_Info_Array, (others => <>));
-   package Heap_Track_Items is new Adi.Heap_Arrays
-     (Track_Item, Track_Item_Array, (others => <>));
-   package Heap_Tracks is new Adi.Heap_Arrays
-     (Sizing_Track, Sizing_Track_Array, (others => <>));
-   type Line_Array is array (Positive range <>) of Integer;
-   package Heap_Lines is new Adi.Heap_Arrays (Integer, Line_Array, 0);
-   package Heap_Cells is new Adi.Heap_Arrays (Natural, Grid_Placement.Natural_Array, 1);
 
    --  A table's rows, as layout reads them. Here rather than in the
    --  layout, whose frame would hold the instance's dispatch table.
@@ -863,36 +853,16 @@ private package Adi.Widget.Html_View.Layout_Types is
       Left, Avail, Top : Pixel_Type := 0.0;
       --  The grid's own height, negative while its rows decide it.
       Height           : Pixel_Type := -1.0;
-      --  Its explicit columns and rows and the lines they are placed by,
-      --  how often either template's auto-repeat is repeated, and the
-      --  implicit tracks before them.
-      Ctx         : Grid_Layout_Context;
-      Col_Repeats, Row_Repeats : Positive := 1;
-      Col_Lead, Row_Lead       : Natural := 0;
-      Kids_H      : Heap_Grid_Infos.Holder (1, Count);
-      Col_H, Col_Span_H, Row_H, Row_Span_H : Heap_Cells.Holder (1, Count);
-      --  Cells its items cover on each axis: what sizing one costs.
-      Col_Cover, Row_Cover : Natural := 0;
-      Col_Gap, Row_Gap   : Pixel_Type := 0.0;
-      Cols, Rows  : Heap_Pixels.Array_Access;
-      --  The items as the axis being sized takes them.
-      Needs_H     : Heap_Track_Items.Holder (1, Count);
+      Frame       : Grid_Placement.Grid_Frame (Count);
       --  Border boxes; their heights before their cells have one.
       Box_W_H     : Heap_Pixels.Holder (1, Count);
       Box_H_H     : Heap_Pixels.Holder (1, Count);
       Boxes_H     : Heap_Rectangles.Holder (1, Count);
-      --  Each item's cell.
-      Cells_H     : Heap_Rectangles.Holder (1, Count);
    end record;
 
    type Grid_State_Access is access Grid_State;
 
    procedure Free is new Ada.Unchecked_Deallocation (Grid_State, Grid_State_Access);
-
-   procedure Free is new Ada.Unchecked_Deallocation
-     (Layout_Util.Pixel_Array, Heap_Pixels.Array_Access);
-
-   procedure Release (G : in out Grid_State_Access);
 
    --  The rows, captions and cells Collect_Table found, and the table's
    --  sizes; on the heap, held while its cells are laid out.

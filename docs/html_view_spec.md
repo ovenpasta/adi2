@@ -247,7 +247,7 @@ Package: `Adi.Widget.Html_View`
 - `Layout_Positioned`: absolutely positioned elements queued and laid out after the flow, clips and relative offsets applied, the items put in painting order (stacking contexts, stack levels, floats).
 - `Layout_Table`: tables' rows, captions and cells collected, columns and rows sized, cells stretched to their rows, collapsed borders chosen and drawn.
 - `Layout_Flex`: flex items sized and gathered into lines for the flex solver, and lines sized across.
-- `Layout_Grid`: what a grid's items need on each axis, for `Layout_Util.Size_Tracks`, and their boxes in their cells.
+- `Layout_Grid`: what a grid's items need on each axis, for `Adi.Grid_Placement`, and their boxes in their cells.
 - `Layout_Items`: a container's in-flow children as items, each laid out in a flow of its own and measured by trial layouts kept between layouts.
 - `Layout_Blocks`: each element opened as a block, an inline box or an atomic inline, its content laid out, and the element closed.
 

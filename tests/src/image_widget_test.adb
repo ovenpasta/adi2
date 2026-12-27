@@ -8,7 +8,6 @@ with Adi.Widget;           use Adi.Widget;
 with Adi.Widget_Styles;    use Adi.Widget_Styles;
 with Adi.Widget.Image;     use Adi.Widget.Image;
 with Adi.Widget.Box;       use type Adi.Widget.Box.Box_Handle;
-with Adi.Layout_Util;      use Adi.Layout_Util;
 with Test_Support;
 
 procedure Image_Widget_Test is
@@ -175,53 +174,30 @@ procedure Image_Widget_Test is
       W1     : constant Adi.Widget.Image.Image_Handle := Create_Handle (Img);
       W2     : constant Adi.Widget.Image.Image_Handle := Create_Handle (Img);
       Pref1 : Size_2D;
-      Pref2 : Size_2D;
 
-      Ctx : Grid_Layout_Context;
-      Kids : Grid_Child_Info_Array (1 .. 2);
-      Rects : Rectangle_Array (1 .. 2);
+      Grid_Box : constant Widget_Handle := +Adi.Widget.Box.Create_Handle;
    begin
       Put_Line ("Test: Large image does not blow out grid columns");
 
       Pref1 := Get_Preferred_Size (+W1);
-      Pref2 := Get_Preferred_Size (+W2);
 
       Assert_Close (Pref1.Width, 0.0, "Preferred width should be 0");
       Assert_Close (Pref1.Height, 0.0, "Preferred height should be 0");
 
-      Ctx := (
-         Container           => (0.0, 0.0, 400.0, 300.0),
-         Columns             => 2,
-         Explicit_Rows       => 1,
-         Row_Gap             => 0.0,
-         Column_Gap          => 0.0,
-         Use_Preferred_Floor_X => True,
-         Use_Preferred_Floor_Y => True,
-         others              => <>
-      );
-      Kids (1) := (Active => True,
-                   Grid_Column => 1, Grid_Row => 1,
-                   Grid_Column_Span => 1, Grid_Row_Span => 1,
-                   Min_Width => 0.0, Min_Height => 0.0,
-                   Pref_Width => Pref1.Width,
-                   Pref_Height => Pref1.Height,
-                   others => <>);
-      Kids (2) := (Active => True,
-                   Grid_Column => 2, Grid_Row => 1,
-                   Grid_Column_Span => 1, Grid_Row_Span => 1,
-                   Min_Width => 0.0, Min_Height => 0.0,
-                   Pref_Width => Pref2.Width,
-                   Pref_Height => Pref2.Height,
-                   others => <>);
+      Set_Part_Style
+        (Grid_Box, Main_Part,
+         From ((Display => Set (Grid), Grid_Columns => Set (Grid_Columns_Value (2)),
+                others  => <>)).Build);
+      Add_Child (Grid_Box, +W1);
+      Add_Child (Grid_Box, +W2);
+      Set_Geometry (Grid_Box, (0.0, 0.0, 400.0, 300.0));
+      Layout_Tree (Grid_Box);
 
-      Compute_Grid_Layout (Ctx, Kids);
-      Rects := Grid_To_Rectangles (Kids);
-
-      Assert_Close (Rects (1).Width, 200.0,
+      Assert_Close (Get_Geometry (+W1).Width, 200.0,
                     "First image column should be 200px (400/2)");
-      Assert_Close (Rects (2).Width, 200.0,
+      Assert_Close (Get_Geometry (+W2).Width, 200.0,
                     "Second image column should be 200px (400/2)");
-      Assert_Close (Rects (2).X, 200.0,
+      Assert_Close (Get_Geometry (+W2).X, 200.0,
                     "Second column should start at 200px");
    end Test_Grid_Not_Blown_Out;
 

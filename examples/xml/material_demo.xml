@@ -80,8 +80,8 @@
                 <text-input id="Disabled_Input" text="Read-only" class="text-field grid-cell" disabled="true"/>
                 <!-- Switch row -->
                 <label text="Switch" class="label-inline grid-label"/>
-                <switch checked="true" class="setting-switch grid-cell"/>
-                <switch checked="true" class="setting-switch grid-cell" disabled="true"/>
+                <switch checked="true" class="setting-switch grid-cell grid-centered"/>
+                <switch checked="true" class="setting-switch grid-cell grid-centered" disabled="true"/>
                 <!-- Combo Box row -->
                 <label text="Combo Box" class="label-inline grid-label"/>
                 <combo-box id="Enabled_Combo" class="combo grid-cell">
@@ -92,12 +92,12 @@
                 </combo-box>
                 <!-- Slider row -->
                 <label text="Slider" class="label-inline grid-label"/>
-                <slider id="Enabled_Slider" generic="Float_Slider" min="0.0" max="100.0" value="50.0" class="slider grid-cell grid-slider" on-changed="On_Control_Slider"/>
-                <slider id="Disabled_Slider" generic="Float_Slider" min="0.0" max="100.0" value="75.0" class="slider grid-cell grid-slider" disabled="true"/>
+                <slider id="Enabled_Slider" generic="Float_Slider" min="0.0" max="100.0" value="50.0" class="slider grid-cell grid-slider grid-centered" on-changed="On_Control_Slider"/>
+                <slider id="Disabled_Slider" generic="Float_Slider" min="0.0" max="100.0" value="75.0" class="slider grid-cell grid-slider grid-centered" disabled="true"/>
                 <!-- Value Input row -->
                 <label text="Value Input" class="label-inline grid-label"/>
-                <value-input id="Enabled_Value_Input" generic="Float_Value_Input" min="0.0" max="100.0" value="50.0" class="num-field grid-cell" on-value-changed="On_Control_Value"/>
-                <integer-value-input id="Disabled_Value_Input" generic="Int_Value_Input" min="0" max="100" value="75" class="num-field grid-cell" disabled="true"/>
+                <value-input id="Enabled_Value_Input" generic="Float_Value_Input" min="0.0" max="100.0" value="50.0" class="num-field grid-cell grid-centered" on-value-changed="On_Control_Value"/>
+                <integer-value-input id="Disabled_Value_Input" generic="Int_Value_Input" min="0" max="100" value="75" class="num-field grid-cell grid-centered" disabled="true"/>
               </box>
             </box>
           </box>

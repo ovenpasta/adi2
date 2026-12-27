@@ -485,10 +485,11 @@ class TestParseGridTracks(unittest.TestCase):
 
     def test_number(self):
         self.assertEqual(parse_tracks("4").count, 4)
+        self.assertEqual(parse_tracks("0"), parse_tracks("0px"))
 
     def test_a_token_outside_the_grammar_names_no_track(self):
         for value in ("red blue", "-1fr 1fr", "-50px 1fr", "1fr junk",
-                      "repeat(3, garbage)", "repeat(x, 1fr)", "0",
+                      "repeat(3, garbage)", "repeat(x, 1fr)", "-4",
                       "1fr /", "10 20"):
             self.assertIsNone(parse_tracks(value), value)
 
@@ -3738,7 +3739,7 @@ class TestGridTemplateInvalidTracks(unittest.TestCase):
         "repeat(3, garbage)",
         "repeat(2, red)",
         "repeat(3, -1fr)",
-        "0",
+        "-3",
         "10 20",
     ]
 
@@ -3750,6 +3751,7 @@ class TestGridTemplateInvalidTracks(unittest.TestCase):
         "40pix 1fr": 2,
         "repeat(2, auto) 1fr": 3,
         "3": 3,
+        "0": 1,
     }
 
     def test_a_refused_token_costs_the_declaration(self):

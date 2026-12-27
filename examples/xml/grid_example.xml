@@ -21,9 +21,9 @@
             </box>
           </box>
           <box class="case">
-            <label text="120px 1fr" class="case-label"/>
+            <label text="80px 1fr" class="case-label"/>
             <box class="demo cols-px-fr">
-              <label text="120px" class="cell warm"/>
+              <label text="80px" class="cell warm"/>
               <label text="1fr" class="cell"/>
             </box>
           </box>
@@ -61,7 +61,7 @@
       <!-- minmax() -->
       <box class="section">
         <label text="minmax()" class="caption"/>
-        <label text="A least and a greatest size for one track. The first grid is minmax(150px, 1fr) 1fr 1fr: three equal columns while a third of the row is more than 150px, and the first stays at 150px where it is less, as in the 300px grid under it. The last is minmax(60px, 160px) 1fr: its first column stops growing at 160px and the second takes the rest."
+        <label text="A least and a greatest size for one track. The first grid is minmax(150px, 1fr) 1fr 1fr: three equal columns while a third of the row is more than 150px, and the first stays at 150px where it is less, as in the 300px grid under it. The third is minmax(60px, 160px) 1fr: its first column stops growing at 160px and the second takes the rest. In the last the second column keeps 200px of the 300px, and the first has the 78px between."
                class="note"/>
         <label text="minmax(150px, 1fr) 1fr 1fr" class="case-label"/>
         <box class="demo minmax-least">
@@ -78,6 +78,11 @@
         <box class="demo minmax-most">
           <label text="at most 160px" class="cell alt"/>
           <label text="1fr" class="cell"/>
+        </box>
+        <label text="minmax(60px, 160px) minmax(200px, 1fr)" class="case-label"/>
+        <box class="demo minmax-both w300">
+          <label text="78px" class="cell alt"/>
+          <label text="at least 200px" class="cell warm"/>
         </box>
       </box>
 
@@ -114,7 +119,7 @@
       <!-- named areas -->
       <box class="section">
         <label text="grid-template-areas" class="caption"/>
-        <label text="The template draws the page: 'head head head' over 'nav main side' over 'foot foot foot', with columns of 90px, 1fr and 90px. Each item names its area, so main stands in the middle although it is written first."
+        <label text="The template draws the page: 'head head head' over 'nav main side' over 'foot foot foot', with columns of 90px, 1fr and 90px and rows of auto, 1fr and auto in a height of 180px. Each item names its area, so main stands in the middle although it is written first."
                class="note"/>
         <box class="demo areas">
           <label text="main" class="cell alt area-main"/>
@@ -122,6 +127,38 @@
           <label text="nav" class="cell warm area-nav"/>
           <label text="side" class="cell warm area-side"/>
           <label text="foot" class="cell area-foot"/>
+        </box>
+      </box>
+
+      <!-- columns by the room -->
+      <box class="section">
+        <label text="as many columns as fit" class="caption"/>
+        <label text="repeat(auto-fill, minmax(110px, 1fr)) makes a column for each 110px of the row and shares what is left. repeat(auto-fit, ...) drops the columns no item is in, so three items fill the row."
+               class="note"/>
+        <label text="repeat(auto-fill, minmax(110px, 1fr))" class="case-label"/>
+        <box class="demo cols-fill">
+          <label text="1" class="cell"/>
+          <label text="2" class="cell"/>
+          <label text="3" class="cell"/>
+        </box>
+        <label text="repeat(auto-fit, minmax(110px, 1fr))" class="case-label"/>
+        <box class="demo cols-fit">
+          <label text="1" class="cell alt"/>
+          <label text="2" class="cell alt"/>
+          <label text="3" class="cell alt"/>
+        </box>
+      </box>
+
+      <!-- alignment -->
+      <box class="section">
+        <label text="alignment in a cell" class="caption"/>
+        <label text="justify-self moves an item across its cell and align-self up and down; justify-items and align-items on the grid do it for all of its items. An item that is not stretched is as large as its content."
+               class="note"/>
+        <box class="demo aligned">
+          <label text="stretch" class="cell"/>
+          <label text="start" class="cell alt at-start"/>
+          <label text="center" class="cell warm at-center"/>
+          <label text="end" class="cell rose at-end"/>
         </box>
       </box>
 
@@ -222,12 +259,23 @@
           <label text="column 2" class="cell warm col-only-2"/>
           <label text="row 3" class="cell red row-only-3"/>
         </box>
+        <label text="With grid-auto-flow: column the items go down the rows first, and each further column is an implicit one, of the size grid-auto-columns gives."
+               class="note"/>
+        <box class="demo auto-columns">
+          <label text="1" class="cell alt"/>
+          <label text="2" class="cell alt"/>
+          <label text="3" class="cell alt"/>
+          <label text="4" class="cell alt"/>
+          <label text="5" class="cell alt"/>
+          <label text="6" class="cell alt"/>
+          <label text="7" class="cell alt"/>
+        </box>
       </box>
 
       <!-- row heights -->
       <box class="section">
         <label text="row heights" class="caption"/>
-        <label text="A row is as tall as its tallest item: the long label wraps in its 1fr column and takes its neighbour with it. With a declared height and grid-template-rows: repeat(2, 1fr), the rows share that height instead."
+        <label text="A row is as tall as its tallest item: the long label wraps in its 1fr column and takes its neighbour with it. With a declared height and grid-template-rows: repeat(2, 1fr), the rows share that height instead, and 40px 1fr 30px gives each its own."
                class="note"/>
         <box class="cases">
           <box class="case">
@@ -246,6 +294,14 @@
               <label text="2" class="cell"/>
               <label text="3" class="cell rose"/>
               <label text="4" class="cell rose"/>
+            </box>
+          </box>
+          <box class="case">
+            <label text="40px 1fr 30px" class="case-label"/>
+            <box class="demo rows-each">
+              <label text="40px" class="cell warm low"/>
+              <label text="1fr" class="cell low"/>
+              <label text="30px" class="cell rose low"/>
             </box>
           </box>
         </box>

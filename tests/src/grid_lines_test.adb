@@ -244,13 +244,13 @@ procedure Grid_Lines_Test is
              .Grid_Column (3).Grid_Row_Span (2).Build;
          S : constant Resolved_Style := Compute_Resolved (W, No_States, No_States);
          Ctx : constant Grid_Layout_Context :=
-           Make_Grid_Context ((Display => Grid, Grid_Columns => 4, others => <>),
-                              (0.0, 0.0, 100.0, 0.0));
-         C, R, CS, RS : Natural;
+           Make_Explicit_Grid ((Grid_Columns => 4, others => <>));
+         C, R   : Integer;
+         CS, RS : Positive;
       begin
          Assert (S.Grid_Lines = No_Grid_Lines, "a new set reads as unnamed");
-         Place_Item (Ctx, S, C, R, CS, RS);
-         Assert (C = 3 and then R = 0 and then CS = 1 and then RS = 2,
+         Place_Lines (Ctx, S, C, R, CS, RS);
+         Assert (C = 3 and then R = Auto_Line and then CS = 1 and then RS = 2,
                  "and the item is placed by its numeric fields");
       end;
    end Test_Set_Cap;

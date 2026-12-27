@@ -4,7 +4,6 @@ with Ada.Containers.Hashed_Maps;
 with Ada.Containers.Vectors;
 with Ada.Numerics.Discrete_Random;
 with Ada.Text_IO;      use Ada.Text_IO;
-with Adi.Core;         use Adi.Core;
 with Adi.Grid_Placement;
 with Adi.Grid_Placement.Testing;
 with Adi.Heap_Arrays;
@@ -105,13 +104,11 @@ procedure Grid_Placement_Test is
       end if;
 
       for Child of Children loop
-         if Child.Active then
-            Cols := Positive'Max
-              (Cols, Positive'Min
-                       (Most_Columns,
-                        Natural'Max (1, Natural'Min (Child.Grid_Column, Max_Grid_Span))
-                        + Natural'Max (1, Natural'Min (Child.Grid_Column_Span, Max_Grid_Span)) - 1));
-         end if;
+         Cols := Positive'Max
+           (Cols, Positive'Min
+                    (Most_Columns,
+                     Natural'Max (1, Natural'Min (Child.Grid_Column, Max_Grid_Span))
+                     + Natural'Max (1, Natural'Min (Child.Grid_Column_Span, Max_Grid_Span)) - 1));
       end loop;
 
       for I in Children'Range loop
@@ -127,17 +124,11 @@ procedure Grid_Placement_Test is
                      (if Child.Grid_Column > 0
                       then Cols - Natural'Min (Child.Grid_Column, Cols) + 1
                       else Cols)));
-            if not Child.Active then
-               Col_Span (I) := 1;
-               Row_Span (I) := 1;
-               Needed_Rows := Natural'Max (Needed_Rows, 1);
-            end if;
          end;
       end loop;
 
       for I in Children'Range loop
-         if Children (I).Active
-           and then Children (I).Grid_Column > 0
+         if Children (I).Grid_Column > 0
            and then Children (I).Grid_Row > 0
          then
             Place (I, Children (I).Grid_Row, Natural'Min (Children (I).Grid_Column, Cols));
@@ -148,8 +139,7 @@ procedure Grid_Placement_Test is
          Cursors : Row_Column_Maps.Map;
       begin
          for I in Children'Range loop
-            if Children (I).Active
-              and then Children (I).Grid_Column = 0
+            if Children (I).Grid_Column = 0
               and then Children (I).Grid_Row > 0
             then
                declare
@@ -175,7 +165,7 @@ procedure Grid_Placement_Test is
          Found    : Natural;
       begin
          for I in Children'Range loop
-            if Children (I).Active and then Children (I).Grid_Row = 0 then
+            if Children (I).Grid_Row = 0 then
                if Dense then
                   Cursor_R := 1;
                   Cursor_C := 1;
@@ -214,14 +204,12 @@ procedure Grid_Placement_Test is
    ---------------------------------------------------------------------------
 
    function Item
-     (Row, Column : Natural := 0; Row_Span, Column_Span : Natural := 1;
-      Active : Boolean := True) return Grid_Child_Info is
-     ((Active => Active, Grid_Row => Row, Grid_Column => Column,
-       Grid_Row_Span => Row_Span, Grid_Column_Span => Column_Span, others => <>));
+     (Row, Column : Natural := 0; Row_Span, Column_Span : Natural := 1) return Grid_Child_Info is
+     ((Grid_Row => Row, Grid_Column => Column,
+       Grid_Row_Span => Row_Span, Grid_Column_Span => Column_Span));
 
    function Image (K : Grid_Child_Info) return String is
-     ((if K.Active then "" else "inactive ")
-      & "row" & K.Grid_Row'Image & " col" & K.Grid_Column'Image
+     ("row" & K.Grid_Row'Image & " col" & K.Grid_Column'Image
       & " span" & K.Grid_Row_Span'Image & " x" & K.Grid_Column_Span'Image);
 
    --  Grids compared, and those placed otherwise than the reference.
@@ -240,13 +228,9 @@ procedure Grid_Placement_Test is
       Same : Boolean;
    begin
       Reference_Place (Cols, Explicit_Rows, Kids, A_Row, A_Col, A_RS, A_CS, A_Rows, A_Cols, Most, Dense);
-      if Most > Cols or else Dense then
-         B_Rows := Explicit_Rows;
-         Adi.Grid_Placement.Place
-           (B_Cols, B_Rows, Most, Natural'Last, Dense, Kids, B_Row, B_Col, B_RS, B_CS);
-      else
-         Adi.Grid_Placement.Place (Cols, Explicit_Rows, Kids, B_Row, B_Col, B_RS, B_CS, B_Rows);
-      end if;
+      B_Rows := Explicit_Rows;
+      Adi.Grid_Placement.Place
+        (B_Cols, B_Rows, Most, Natural'Last, Dense, Kids, B_Row, B_Col, B_RS, B_CS);
       Same := A_Rows = B_Rows and then A_Cols = B_Cols;
       if Kids'Length > 0 then
          Same := Same
@@ -331,8 +315,7 @@ procedure Grid_Placement_Test is
                     (Row         => (if Kind in 0 .. 1 | 2 .. 3 then Row else 0),
                      Column      => (if Kind in 0 .. 1 | 4 .. 5 then Col else 0),
                      Row_Span    => Span (S.Max_Span),
-                     Column_Span => Span (Natural'Max (1, Natural'Min (S.Max_Span, Cols))),
-                     Active      => Below (12) /= 0);
+                     Column_Span => Span (Natural'Max (1, Natural'Min (S.Max_Span, Cols))));
                end;
             end loop;
             Total := Total + N;
@@ -384,9 +367,10 @@ procedure Grid_Placement_Test is
       Rows, Cols_Of, Spans, Col_Spans : Natural_Array; Grid_Rows : Natural; What : String)
    is
       R, C, RS, CS : Natural_Array (Kids'Range);
-      N : Natural;
+      Columns : Natural := Cols;
+      N       : Natural := Explicit_Rows;
    begin
-      Adi.Grid_Placement.Place (Cols, Explicit_Rows, Kids, R, C, RS, CS, N);
+      Adi.Grid_Placement.Place (Columns, N, Cols, Natural'Last, False, Kids, R, C, RS, CS);
       Assert (R = Rows and then C = Cols_Of and then RS = Spans and then CS = Col_Spans
               and then N = Grid_Rows, What);
       Compare (Cols, Explicit_Rows, Kids, What);
@@ -424,14 +408,6 @@ procedure Grid_Placement_Test is
                Item (Row => Natural'Last - 5, Row_Span => 10)],
               [Natural'Last - 2, Natural'Last - 5], [1, 2], [10, 10], [1, 1], Natural'Last,
               "rows past Natural'Last end at it");
-
-      Expect (4, 5,
-              [Item (Active => False), Item (Row => 2, Column => 3, Active => False)],
-              [1, 1], [1, 1], [1, 1], [1, 1], 5,
-              "inactive items take no cells");
-
-      Expect (2, 0, [Item (Active => False)], [1], [1], [1], [1], 1,
-              "and make a grid of one row at least");
 
       Expect (3, 4, [1 .. 0 => Item], [1 .. 0 => 0], [1 .. 0 => 0], [1 .. 0 => 0], [1 .. 0 => 0], 4,
               "no items: the declared rows");
@@ -475,22 +451,6 @@ procedure Grid_Placement_Test is
                  "implicit columns, and a row past the last");
       end;
 
-      --  Columns as Context.Columns gives them: 0 is read as 1.
-      declare
-         Ctx  : Grid_Layout_Context;
-         A, B : Grid_Child_Info_Array := [for I in 1 .. 3 => Item];
-      begin
-         Ctx.Container := (0.0, 0.0, 100.0, 90.0);
-         Ctx.Columns := 0;
-         Compute_Grid_Layout (Ctx, A);
-         Ctx.Columns := 1;
-         Compute_Grid_Layout (Ctx, B);
-         Assert (Grid_To_Rectangles (A) = Grid_To_Rectangles (B)
-                 and then A (3).Computed_Y > A (2).Computed_Y
-                 and then A (2).Computed_Y > A (1).Computed_Y,
-                 "a grid of no columns lays out as one of one");
-      end;
-
       Assert (Differing = Before, "every edge case places as the reference does");
    end Test_Edges;
 
@@ -511,9 +471,13 @@ procedure Grid_Placement_Test is
       Spans : Natural := 0;
 
       procedure Run (What : String; Model : Natural) is
-         Steps : Interfaces.Unsigned_64;
+         Steps   : Interfaces.Unsigned_64;
+         Columns : Natural := Cols;
       begin
-         Adi.Grid_Placement.Place (Cols, 0, K, R.Data.all, C.Data.all, RS.Data.all, CS.Data.all, Rows);
+         Rows := 0;
+         Adi.Grid_Placement.Place
+           (Columns, Rows, Cols, Natural'Last, False, K,
+            R.Data.all, C.Data.all, RS.Data.all, CS.Data.all);
          Steps := Adi.Grid_Placement.Testing.Last_Work;
          Put_Line ("  " & What & ":" & Steps'Image & " steps, model" & Model'Image);
          Assert (Steps <= 4 * Interfaces.Unsigned_64 (Model),

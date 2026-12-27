@@ -302,7 +302,7 @@ package Grid_Example_Styles is
    Cols_Px_Fr_Class_Widget : constant Widget_Style :=
      Style_Of
         .Grid_Columns (Grid_Columns_Value (2))
-        .Grid_Columns (Track_List ([1 => Length_Track (Px (120.0)), 2 => Fr_Track (1.0)]))
+        .Grid_Columns (Track_List ([1 => Length_Track (Px (80.0)), 2 => Fr_Track (1.0)]))
      .Build;
 
    --  Part styles bundle for class 'cols-px-fr'
@@ -379,6 +379,20 @@ package Grid_Example_Styles is
    Minmax_Most_Class_Part_Styles : constant Part_Style_Array :=
      [
       Main_Part => (Style => Minmax_Most_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
+   --  Style for class 'minmax-both'
+   Minmax_Both_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Grid_Columns (Grid_Columns_Value (2))
+        .Grid_Columns (Track_List ([1 => Minmax_Track ((By_Length, Px (60.0)), (By_Length, Px (160.0))), 2 => Minmax_Track ((By_Length, Px (200.0)), (By_Flex, 1.0))]))
+     .Build;
+
+   --  Part styles bundle for class 'minmax-both'
+   Minmax_Both_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => Minmax_Both_Class_Widget, Enabled => True),
       others => <>
    ];
 
@@ -577,9 +591,6 @@ package Grid_Example_Styles is
      Style_Of
         .Grid_Line (Column_Start_Line, Grid_Line (Name => "full"))
         .Grid_Line (Column_End_Line, Grid_Line (Name => "full"))
-        .Grid_Row (Grid_Row_Value (1))
-        .Grid_Line (Row_Start_Line, Grid_Line (Number => 1))
-        .Grid_Line (Row_End_Line, Auto_Grid_Line)
      .Build;
 
    --  Part styles bundle for class 'on-full'
@@ -594,9 +605,6 @@ package Grid_Example_Styles is
      Style_Of
         .Grid_Line (Column_Start_Line, Grid_Line (Name => "content"))
         .Grid_Line (Column_End_Line, Grid_Line (Name => "content"))
-        .Grid_Row (Grid_Row_Value (2))
-        .Grid_Line (Row_Start_Line, Grid_Line (Number => 2))
-        .Grid_Line (Row_End_Line, Auto_Grid_Line)
      .Build;
 
    --  Part styles bundle for class 'on-content'
@@ -611,9 +619,6 @@ package Grid_Example_Styles is
      Style_Of
         .Grid_Line (Column_Start_Line, Grid_Line (Name => "content-start"))
         .Grid_Line (Column_End_Line, Grid_Line (Name => "full-end"))
-        .Grid_Row (Grid_Row_Value (3))
-        .Grid_Line (Row_Start_Line, Grid_Line (Number => 3))
-        .Grid_Line (Row_End_Line, Auto_Grid_Line)
      .Build;
 
    --  Part styles bundle for class 'on-breakout'
@@ -630,9 +635,6 @@ package Grid_Example_Styles is
         .Grid_Column_Span (Grid_Column_Span_Value (4096))
         .Grid_Line (Column_Start_Line, Grid_Line (Number => 1))
         .Grid_Line (Column_End_Line, Grid_Line (Number => -1))
-        .Grid_Row (Grid_Row_Value (4))
-        .Grid_Line (Row_Start_Line, Grid_Line (Number => 4))
-        .Grid_Line (Row_End_Line, Auto_Grid_Line)
      .Build;
 
    --  Part styles bundle for class 'on-ends'
@@ -648,6 +650,9 @@ package Grid_Example_Styles is
         .Grid_Template_Areas ("'head head head' 'nav main side' 'foot foot foot'")
         .Grid_Columns (Grid_Columns_Value (3))
         .Grid_Columns (Track_List ([1 => Length_Track (Px (90.0)), 2 => Fr_Track (1.0), 3 => Length_Track (Px (90.0))]))
+        .Grid_Rows (Grid_Rows_Value (3))
+        .Grid_Rows (Track_List ([1 => Auto_Track, 2 => Fr_Track (1.0), 3 => Auto_Track]))
+        .Height (Size (Px (180.0)))
      .Build;
 
    --  Part styles bundle for class 'areas'
@@ -754,6 +759,92 @@ package Grid_Example_Styles is
    Area_Foot_Class_Part_Styles : constant Part_Style_Array :=
      [
       Main_Part => (Style => Area_Foot_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
+   --  Style for class 'cols-fill'
+   Cols_Fill_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Grid_Columns (Grid_Columns_Value (1))
+        .Grid_Columns (Track_List ([1 => Minmax_Track ((By_Length, Px (110.0)), (By_Flex, 1.0))], Repeat => (Auto_Fill, 1, 1, No_Line_Names)))
+     .Build;
+
+   --  Part styles bundle for class 'cols-fill'
+   Cols_Fill_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => Cols_Fill_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
+   --  Style for class 'cols-fit'
+   Cols_Fit_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Grid_Columns (Grid_Columns_Value (1))
+        .Grid_Columns (Track_List ([1 => Minmax_Track ((By_Length, Px (110.0)), (By_Flex, 1.0))], Repeat => (Auto_Fit, 1, 1, No_Line_Names)))
+     .Build;
+
+   --  Part styles bundle for class 'cols-fit'
+   Cols_Fit_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => Cols_Fit_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
+   --  Style for class 'aligned'
+   Aligned_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Grid_Columns (Grid_Columns_Value (4))
+        .Grid_Columns (Track_List ([1 .. 4 => Fr_Track (1.0)]))
+        .Grid_Rows (Grid_Rows_Value (1))
+        .Grid_Rows (Track_List ([1 => Length_Track (Px (70.0))]))
+     .Build;
+
+   --  Part styles bundle for class 'aligned'
+   Aligned_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => Aligned_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
+   --  Style for class 'at-start'
+   At_Start_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Justify_Self (Justify_Start)
+        .Align_Self (Flex_Start)
+     .Build;
+
+   --  Part styles bundle for class 'at-start'
+   At_Start_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => At_Start_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
+   --  Style for class 'at-center'
+   At_Center_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Justify_Self (Justify_Center)
+        .Align_Self (Center)
+     .Build;
+
+   --  Part styles bundle for class 'at-center'
+   At_Center_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => At_Center_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
+   --  Style for class 'at-end'
+   At_End_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Justify_Self (Justify_End)
+        .Align_Self (Flex_End)
+     .Build;
+
+   --  Part styles bundle for class 'at-end'
+   At_End_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => At_End_Class_Widget, Enabled => True),
       others => <>
    ];
 
@@ -1005,6 +1096,22 @@ package Grid_Example_Styles is
       others => <>
    ];
 
+   --  Style for class 'auto-columns'
+   Auto_Columns_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Grid_Rows (Grid_Rows_Value (2))
+        .Grid_Rows (Track_List ([1 .. 2 => Auto_Track]))
+        .Grid_Auto_Flow (Flow_Column)
+        .Grid_Auto_Columns (Track_List ([1 => Fr_Track (1.0)]))
+     .Build;
+
+   --  Part styles bundle for class 'auto-columns'
+   Auto_Columns_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => Auto_Columns_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
    --  Style for class 'cols-2fr'
    Cols_2fr_Class_Widget : constant Widget_Style :=
      Style_Of
@@ -1033,6 +1140,35 @@ package Grid_Example_Styles is
    Rows_Shared_Class_Part_Styles : constant Part_Style_Array :=
      [
       Main_Part => (Style => Rows_Shared_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
+   --  Style for class 'rows-each'
+   Rows_Each_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Grid_Rows (Grid_Rows_Value (3))
+        .Grid_Rows (Track_List ([1 => Length_Track (Px (40.0)), 2 => Fr_Track (1.0), 3 => Length_Track (Px (30.0))]))
+        .Height (Size (Px (160.0)))
+     .Build;
+
+   --  Part styles bundle for class 'rows-each'
+   Rows_Each_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => Rows_Each_Class_Widget, Enabled => True),
+      others => <>
+   ];
+
+   --  Style for class 'low'
+   Low_Class_Widget : constant Widget_Style :=
+     Style_Of
+        .Min_Height (Size (Px (0.0)))
+        .Padding (CSS_Box (Px (2.0), Px (8.0), Px (2.0), Px (8.0)))
+     .Build;
+
+   --  Part styles bundle for class 'low'
+   Low_Class_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => Low_Class_Widget, Enabled => True),
       others => <>
    ];
 

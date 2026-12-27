@@ -123,36 +123,25 @@ down to my padding and border".
 
 ## Grid
 
-CSS Grid's bare `Nfr` is `minmax(auto, Nfr)`, so a flexible track may not
-shrink below its items' minimum contribution. Adi honours that floor:
-each `fr` track records one, and track sizing allocates by flex factor,
-freezes any track landing below its floor, and shares what is left among
-those still flexible — repeating, because freezing one track shrinks the
-pool for the others. Flex factors summing below 1 divide by 1, so a lone
-`0.5fr` track takes half the space rather than all of it.
+CSS Grid's bare `Nfr` is `minmax(auto, Nfr)`, so a flexible track does
+not shrink below its items' minimum contribution, and the other flexible
+tracks share what is left (CSS Grid 12.7.1). `minmax(0, Nfr)` shrinks past
+its content (6.6), and a length track is no wider for its items. The
+minimum is the item's *minimum* width, not its preferred one, so text
+wraps.
 
-The floor comes from the item's *minimum* width, never from `Req_W`:
-under visible overflow that carries the preferred width, and freezing on
-it would pin wrapping content at its full unwrapped width.
-
-When the floors together exceed the space available, every track freezes
-and **the grid overflows**. `tests/src/min_size_test.adb` covers the
+When the minimums together exceed the space available, **the grid
+overflows**. `tests/src/min_size_test.adb` covers the
 cascade (three `1fr` tracks in 300px with floors 150/90/0 settling at
 150/90/60) and the overflow case.
 
 Where Adi parts from CSS Grid:
 
-- Indefinite preferred sizing measures `fr` tracks from their minimum
-  contribution, so a one-column `1fr` grid reports the same preferred
-  and min-content width. CSS derives a common flex fraction from
-  max-content contributions.
-- Weighted tracks (`1fr 2fr`) sum each track independently rather than
-  through that common fraction.
-- An item spanning several tracks divides its contribution equally,
-  whatever the tracks' frozen bases.
-- A track's minimum (`Solver_Track.Min_Kind`, `minmax()`'s first
-  argument) floors it; the items' automatic minimum floors only a track
-  whose minimum is `auto` (CSS Grid 6.6), so `minmax(0, Nfr)` shrinks past
-  its content. A plain length track still grows to hold its items' minimum.
-- Widget preferred sizing does not read a track's minimum; the content
-  minimum takes a length minimum in place of the items'.
+- A widget grid's preferred width takes `fr` tracks from their items'
+  minimum contribution, so a one-column `1fr` grid reports the same
+  preferred and min-content width. CSS takes the max-content
+  contributions.
+- An item that hides or scrolls its overflow has no content minimum, so
+  one that is not stretched may be narrower than its min-content width.
+- A widget grid whose height is left to its content grows to its rows
+  where its parent gave it less.

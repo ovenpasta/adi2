@@ -339,6 +339,14 @@ begin
          return Get_Geometry (Host).Height;
       end Grid_Height;
 
+      --  The text's height at Width, outside any grid.
+      function Text_Height (Width : Pixel_Type) return Pixel_Type is
+         Lbl : constant Widget_Handle := +Adi.Widget.Label.Create_Handle (Long_Text);
+      begin
+         Set_Part_Style (Lbl, Main_Part, From (Kid_Rules).Build);
+         return Measure_At_Width (Lbl, Width).Height;
+      end Text_Height;
+
       Full    : constant Pixel_Type := Grid_Height (Kid_Rules);
       Narrow  : constant Pixel_Type := Grid_Height (Kid_Rules (Width_Px => 100.0));
       Fixed_H : constant Pixel_Type := Grid_Height (Kid_Rules (Height_Px => 30.0));
@@ -347,13 +355,10 @@ begin
                 & " child width:100px=" & Pixel_Type'Image (Narrow)
                 & " child height:30px=" & Pixel_Type'Image (Fixed_H));
 
-      --  The narrow case is the one that separates the two widths: its
-      --  cell is 300 wide while the child is 100, so measuring at the
-      --  cell would report roughly two lines. Measured at the width it
-      --  is actually rendered at, it needs many more.
-      Check ("a wrapping cell is measured at its own declared width, "
-             & "not at the track's",
-             Narrow > 3.0 * Full);
+      Check ("a wrapping cell is as tall as its text at the track's width",
+             abs (Full - Text_Height (300.0)) < 0.5);
+      Check ("one with a width of its own, as its text at that width",
+             abs (Narrow - Text_Height (100.0)) < 0.5 and then Narrow > Full + 0.5);
       Check ("a declared height survives the width-constrained measurement",
              abs (Fixed_H - 30.0) < 0.5);
    end;

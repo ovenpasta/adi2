@@ -121,7 +121,7 @@
 /* grid-template-columns */
 
 .cols-3fr    { grid-template-columns: repeat(3, 1fr); }
-.cols-px-fr  { grid-template-columns: 120px 1fr; }
+.cols-px-fr  { grid-template-columns: 80px 1fr; }
 .cols-auto   { grid-template-columns: auto 1fr; }
 .cols-weight { grid-template-columns: 1fr 2fr 1fr; }
 
@@ -133,6 +133,7 @@
 
 .minmax-least { grid-template-columns: minmax(150px, 1fr) 1fr 1fr; }
 .minmax-most  { grid-template-columns: minmax(60px, 160px) 1fr; }
+.minmax-both  { grid-template-columns: minmax(60px, 160px) minmax(200px, 1fr); }
 .w300         { width: 300px; }
 
 /* spans and explicit placement */
@@ -157,10 +158,10 @@
   grid-template-columns: [full-start] 1fr [content-start] minmax(0px, 300px) [content-end] 1fr [full-end];
 }
 
-.on-full     { grid-column: full; grid-row: 1; }
-.on-content  { grid-column: content; grid-row: 2; }
-.on-breakout { grid-column: content-start / full-end; grid-row: 3; }
-.on-ends     { grid-column: 1 / -1; grid-row: 4; }
+.on-full     { grid-column: full; }
+.on-content  { grid-column: content; }
+.on-breakout { grid-column: content-start / full-end; }
+.on-ends     { grid-column: 1 / -1; }
 
 /* named areas */
 
@@ -169,6 +170,8 @@
                        'nav main side'
                        'foot foot foot';
   grid-template-columns: 90px 1fr 90px;
+  grid-template-rows: auto 1fr auto;
+  height: 180px;
 }
 
 .area-head { grid-area: head; }
@@ -176,6 +179,22 @@
 .area-main { grid-area: main; }
 .area-side { grid-area: side; }
 .area-foot { grid-area: foot; }
+
+/* as many columns as fit */
+
+.cols-fill { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); }
+.cols-fit  { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); }
+
+/* alignment in a cell */
+
+.aligned {
+  grid-template-columns: repeat(4, 1fr);
+  grid-template-rows: 70px;
+}
+
+.at-start  { justify-self: start; align-self: start; }
+.at-center { justify-self: center; align-self: center; }
+.at-end    { justify-self: end; align-self: end; }
 
 /* gap per axis */
 
@@ -238,6 +257,12 @@
 .col-only-2     { grid-column: 2; }
 .row-only-3     { grid-row: 3; }
 
+.auto-columns {
+  grid-template-rows: repeat(2, auto);
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+}
+
 /* row heights */
 
 .cols-2fr { grid-template-columns: repeat(2, 1fr); }
@@ -247,6 +272,14 @@
   grid-template-rows: repeat(2, 1fr);
   height: 160px;
 }
+
+.rows-each {
+  grid-template-rows: 40px 1fr 30px;
+  height: 160px;
+}
+
+/*  Its rows are lower than the cells' own least height. */
+.low { min-height: 0px; padding: 2px 8px; }
 
 .wrapping::label { text-wrap-mode: wrap; }
 

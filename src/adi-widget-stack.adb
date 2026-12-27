@@ -281,7 +281,7 @@ package body Adi.Widget.Stack is
             declare
                --  Same cap-and-floor rule Box applies to its children.
                Min : constant Size_2D :=
-                 (if not Content_Min then Get_Min_Size (Child.all)
+                 (if not Content_Min then Demanded_Size (Child.all)
                   elsif Page_Width = Unknown_Assigned_Width
                     then Effective_Min_Size (Child.all)
                   else Effective_Min_Size_At_Width (Child.all, Page_Width));

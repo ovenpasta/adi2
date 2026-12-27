@@ -471,14 +471,6 @@ private
    Max_Table_Cells     : constant := 4 * 2 ** 20;
    Max_Rowspan_Columns : constant := 64;
 
-   --  A grid item's row line and span, a grid's declared rows, and its
-   --  columns: larger are read as these.
-   Max_Grid_Row_Line : constant := 65_536;
-   Max_Grid_Columns  : constant := 1024;
-   --  Rows past their first a grid's items span together: past it, an
-   --  item spans one row.
-   Max_Grid_Row_Spans : constant := 65_536;
-
    --  A presentational attribute's length: larger is read as this.
    Max_Attribute_Value : constant := 1.0E7;
    --  Characters of a legacy colour value read: the rest is ignored.

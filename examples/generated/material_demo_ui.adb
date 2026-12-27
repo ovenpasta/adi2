@@ -446,12 +446,12 @@ package body Material_Demo_UI is
         (Source     => Source,
          W          => +Switch_1,
          Tag_Name   => "switch",
-         Class_Name => "setting-switch grid-cell");
+         Class_Name => "setting-switch grid-cell grid-centered");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
          W          => +Switch_2,
          Tag_Name   => "switch",
-         Class_Name => "setting-switch grid-cell");
+         Class_Name => "setting-switch grid-cell grid-centered");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
          W          => +Label_13,
@@ -478,13 +478,13 @@ package body Material_Demo_UI is
         (Source     => Source,
          W          => +Enabled_Slider,
          Tag_Name   => "slider",
-         Class_Name => "slider grid-cell grid-slider",
+         Class_Name => "slider grid-cell grid-slider grid-centered",
          Id_Name    => "Enabled_Slider");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
          W          => +Disabled_Slider,
          Tag_Name   => "slider",
-         Class_Name => "slider grid-cell grid-slider",
+         Class_Name => "slider grid-cell grid-slider grid-centered",
          Id_Name    => "Disabled_Slider");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
@@ -495,13 +495,13 @@ package body Material_Demo_UI is
         (Source     => Source,
          W          => +Enabled_Value_Input,
          Tag_Name   => "value-input",
-         Class_Name => "num-field grid-cell",
+         Class_Name => "num-field grid-cell grid-centered",
          Id_Name    => "Enabled_Value_Input");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,
          W          => +Disabled_Value_Input,
          Tag_Name   => "integer-value-input",
-         Class_Name => "num-field grid-cell",
+         Class_Name => "num-field grid-cell grid-centered",
          Id_Name    => "Disabled_Value_Input");
       Adi.CSS_Source.Bind_Selector_Set
         (Source     => Source,

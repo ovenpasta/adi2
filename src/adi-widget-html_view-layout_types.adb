@@ -5,15 +5,6 @@ pragma Ada_2022;
 
 package body Adi.Widget.Html_View.Layout_Types is
 
-   procedure Release (G : in out Grid_State_Access) is
-   begin
-      if G /= null then
-         Free (G.Cols);
-         Free (G.Rows);
-         Free (G);
-      end if;
-   end Release;
-
    procedure Release (T : in out Table_State_Access) is
    begin
       if T /= null then

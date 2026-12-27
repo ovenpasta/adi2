@@ -1,8 +1,10 @@
 pragma Ada_2022;
 
 with Adi.Core;         use Adi.Core;
+with Adi.CSS_Parser;
 with Adi.CSS_Styles;   use Adi.CSS_Styles;
 with Adi.Grid_Areas;
+with Adi.Grid_Placement; use Adi.Grid_Placement;
 with Adi.Layout_Util;  use Adi.Layout_Util;
 with Adi.Widget;       use Adi.Widget;
 with Adi.Widget.Box;   use type Adi.Widget.Box.Box_Handle;
@@ -23,6 +25,86 @@ procedure Layout_Flex_Grid_Test is
         (abs (Actual - Expected) <= Eps,
          Msg & " actual=" & Actual'Image & " expected=" & Expected'Image);
    end Assert_Close;
+
+   subtype Pixels is Adi.Layout_Util.Pixel_Array;
+
+   --  A grid item: its style, and its min-content and max-content sizes.
+   type Item is record
+      Style     : Resolved_Style;
+      Low, High : Size_2D := (0.0, 0.0);
+   end record;
+   type Item_Array is array (Positive range <>) of Item;
+
+   function At_Cell (Column, Row : Natural := 0; Column_Span, Row_Span : Positive := 1)
+     return Resolved_Style is
+     ((Grid_Column      => Grid_Column_Value (Column),
+       Grid_Row         => Grid_Row_Value (Row),
+       Grid_Column_Span => Grid_Column_Span_Value (Column_Span),
+       Grid_Row_Span    => Grid_Row_Span_Value (Row_Span),
+       others           => <>));
+
+   --  A grid of the columns Tracks.
+   function Of_Columns (Tracks : Grid_Track_Array) return Resolved_Style is
+     ((Display => Grid, Column_Tracks => Tracks_Id (Track_List (Tracks)), others => <>));
+
+   --  Where Items go in a grid of Style in Box, rows as tall as they need
+   --  where it has no height, and the grid's columns.
+   procedure Lay_Out
+     (Style   : Resolved_Style;
+      Box     : Rectangle;
+      Items   : Item_Array;
+      Cells   : out Rectangle_Array;
+      Columns : out Pixels)
+   is
+      G      : Grid_Frame (Items'Last);
+      Height : Pixel_Type;
+
+      function In_Px (L : Length_Value; Of_Size : Pixel_Type) return Pixel_Type is
+        (Length_To_Px (L, Of_Size));
+
+      --  An item with no minimum of its own, which a hidden overflow
+      --  lets shrink to nothing.
+      procedure Need (Axis : Grid_Axis; I : Positive; Low, High : Pixel_Type) is
+      begin
+         Set_Need
+           (G, Axis, I,
+            Least       => 0.0,
+            Most        => Pixel_Type'Last,
+            Min_Content => Low,
+            Max_Content => High,
+            Margins     => 0.0,
+            Definite    => False,
+            Automatic   =>
+              not Is_Scroll_Container
+                    (if Axis = Column_Axis then Items (I).Style.Overflow_X
+                     else Items (I).Style.Overflow_Y));
+      end Need;
+   begin
+      Start_Grid (G, Style);
+      for I in Items'Range loop
+         Put_On_Lines (G, I, Items (I).Style);
+      end loop;
+      Place_Items (G, Style);
+      for I in Items'Range loop
+         Need (Column_Axis, I, Items (I).Low.Width, Items (I).High.Width);
+      end loop;
+      Size_Columns (G, Style, (Definite, Box.Width), In_Px'Access);
+      for I in Items'Range loop
+         Need (Row_Axis, I, Items (I).High.Height, Items (I).High.Height);
+      end loop;
+      Size_Rows
+        (G, Style,
+         (if Box.Height > 0.0 then (Definite, Box.Height)
+          else (Kind => Max_Content_Constraint, others => <>)),
+         In_Px'Access, Height);
+      Find_Cells (G, Style, (Box.X, Box.Y, Box.Width, Height));
+      for I in Items'Range loop
+         Cells (I) := G.Cells_H.Data (I);
+      end loop;
+      Assert_True (G.Cols.Sizes'Length = Columns'Length,
+                   "the grid's columns:" & G.Cols.Sizes'Length'Image);
+      Columns := G.Cols.Sizes.all (Columns'Range);
+   end Lay_Out;
 
    procedure Test_Flex_Grow_Resize is
       Ctx : Flex_Layout_Context;
@@ -375,59 +457,37 @@ procedure Layout_Flex_Grid_Test is
    --  In rtl column 1 is the rightmost, the tracks running leftwards
    --  from the container's right edge.
    procedure Test_Grid_RTL is
-      Ctx : Grid_Layout_Context :=
-        (Container => (20.0, 0.0, 300.0, 100.0),
-         Columns => 3,
-         Explicit_Rows => 0,
-         Row_Gap => 0.0,
-         Column_Gap => 10.0,
-         Use_Preferred_Floor_X => False,
-         Use_Preferred_Floor_Y => False,
-         Inline_Direction => Dir_RTL,
-         others => <>);
-      Kids  : Grid_Child_Info_Array (1 .. 3);
-      Rects : Rectangle_Array (1 .. 3);
+      Style : Resolved_Style :=
+        (Of_Columns ([Length_Track (Px (40.0)), Length_Track (Px (50.0)), Length_Track (Px (60.0))])
+         with delta Direction => Dir_RTL, Gap => Gap (Px (0.0), Px (10.0)));
+      Items : constant Item_Array := [(Style => At_Cell (1, 1), others => <>),
+                                      (Style => At_Cell (2, 1, Column_Span => 2), others => <>)];
+      Rects : Rectangle_Array (1 .. 2);
+      Cols  : Pixels (1 .. 3);
    begin
       Test_Support.Section ("grid columns in rtl");
-      Kids (1) := (Active => True, Grid_Column => 1, Grid_Row => 1,
-                   Grid_Column_Span => 1, Grid_Row_Span => 1, others => <>);
-      Kids (2) := (Active => True, Grid_Column => 2, Grid_Row => 1,
-                   Grid_Column_Span => 2, Grid_Row_Span => 1, others => <>);
-      Kids (3) := (Active => False, others => <>);
-      Ctx.Column_Tracks :=
-        (Count => 3,
-         Tracks => [1 => (Kind => Track_Px, Value => 40.0, others => <>),
-                    2 => (Kind => Track_Px, Value => 50.0, others => <>),
-                    3 => (Kind => Track_Px, Value => 60.0, others => <>),
-                    others => <>]);
-
-      Compute_Grid_Layout (Ctx, Kids);
-      Rects := Grid_To_Rectangles (Kids);
+      Lay_Out (Style, (20.0, 0.0, 300.0, 100.0), Items, Rects, Cols);
       Assert_Close (Rects (1).X, 280.0, "rtl grid: column 1 at the right edge");
       Assert_Close (Rects (1).Width, 40.0, "rtl grid: column 1 keeps its width");
       Assert_Close (Rects (2).X, 280.0 - 10.0 - 120.0, "rtl grid: the span left of column 1");
       Assert_Close (Rects (2).Width, 120.0, "rtl grid: the span covers two tracks and their gap");
-      Assert_Close (Rects (3).X, 0.0, "an inactive item stays unplaced");
 
-      Ctx.Inline_Direction := Dir_LTR;
-      Compute_Grid_Layout (Ctx, Kids);
-      Rects := Grid_To_Rectangles (Kids);
+      Style.Direction := Dir_LTR;
+      Lay_Out (Style, (20.0, 0.0, 300.0, 100.0), Items, Rects, Cols);
       Assert_Close (Rects (1).X, 20.0, "ltr grid: column 1 at the left edge");
       Assert_Close (Rects (2).X, 70.0, "ltr grid: the span right of column 1");
    end Test_Grid_RTL;
 
-   --  The contexts carry the container's direction.
+   --  The context carries the container's direction.
    procedure Test_Contexts_Carry_Direction is
       Style : Resolved_Style := (others => <>);
    begin
-      Test_Support.Section ("contexts carry direction");
-      Assert_True (Make_Flex_Context (Style, (0.0, 0.0, 10.0, 10.0)).Inline_Direction = Dir_LTR
-                   and then Make_Grid_Context (Style, (0.0, 0.0, 10.0, 10.0)).Inline_Direction = Dir_LTR,
+      Test_Support.Section ("the context carries direction");
+      Assert_True (Make_Flex_Context (Style, (0.0, 0.0, 10.0, 10.0)).Inline_Direction = Dir_LTR,
                    "ltr by default");
       Style.Direction := Dir_RTL;
-      Assert_True (Make_Flex_Context (Style, (0.0, 0.0, 10.0, 10.0)).Inline_Direction = Dir_RTL
-                   and then Make_Grid_Context (Style, (0.0, 0.0, 10.0, 10.0)).Inline_Direction = Dir_RTL,
-                   "a style's rtl reaches both");
+      Assert_True (Make_Flex_Context (Style, (0.0, 0.0, 10.0, 10.0)).Inline_Direction = Dir_RTL,
+                   "a style's rtl reaches it");
       Assert_True (Align_H_From_CSS (Text_Start, Dir_RTL) = H_Right
                    and then Align_H_From_CSS (Text_End, Dir_RTL) = H_Left
                    and then Align_H_From_CSS (Text_Start) = H_Left
@@ -438,31 +498,13 @@ procedure Layout_Flex_Grid_Test is
    end Test_Contexts_Carry_Direction;
 
    procedure Test_Grid_Auto_And_Span is
-      Ctx : Grid_Layout_Context := (
-         Container => (0.0, 0.0, 300.0, 150.0),
-         Columns => 3,
-         Explicit_Rows => 0,
-         Row_Gap => 0.0,
-         Column_Gap => 0.0,
-         Use_Preferred_Floor_X => False,
-         Use_Preferred_Floor_Y => False,
-         others => <>
-      );
-      Kids : Grid_Child_Info_Array (1 .. 4);
       Rects : Rectangle_Array (1 .. 4);
+      Cols  : Pixels (1 .. 3);
    begin
-      Kids (1) := (Active => True, Grid_Column => 0, Grid_Row => 0,
-                   Grid_Column_Span => 1, Grid_Row_Span => 1, others => <>);
-      Kids (2) := (Active => True, Grid_Column => 0, Grid_Row => 0,
-                   Grid_Column_Span => 2, Grid_Row_Span => 1, others => <>);
-      Kids (3) := (Active => True, Grid_Column => 0, Grid_Row => 0,
-                   Grid_Column_Span => 1, Grid_Row_Span => 1, others => <>);
-      Kids (4) := (Active => True, Grid_Column => 0, Grid_Row => 0,
-                   Grid_Column_Span => 1, Grid_Row_Span => 2, others => <>);
-
-      Compute_Grid_Layout (Ctx, Kids);
-      Rects := Grid_To_Rectangles (Kids);
-
+      Lay_Out ((Grid_Columns => 3, others => <>), (0.0, 0.0, 300.0, 150.0),
+               [(others => <>), (Style => At_Cell (Column_Span => 2), others => <>),
+                (others => <>), (Style => At_Cell (Row_Span => 2), others => <>)],
+               Rects, Cols);
       Assert_Close (Rects (1).X, 0.0, "grid auto first col");
       Assert_Close (Rects (1).Y, 0.0, "grid auto first row");
       Assert_Close (Rects (1).Width, 100.0, "grid cell width");
@@ -474,194 +516,69 @@ procedure Layout_Flex_Grid_Test is
       Assert_Close (Rects (4).Height, 100.0, "grid row span height");
    end Test_Grid_Auto_And_Span;
 
+   --  A column counted is 1fr: no narrower than the least its items take
+   --  (CSS Grid 6.6), nothing where they hide what overflows.
    procedure Test_Grid_Resize_And_Overflow_Policy is
-      Kids : Grid_Child_Info_Array (1 .. 2) := (
-         1 => (Active => True, Grid_Column => 1, Grid_Row => 1,
-               Grid_Column_Span => 1, Grid_Row_Span => 1,
-               Min_Width => 0.0, Min_Height => 0.0,
-               Pref_Width => 140.0, Pref_Height => 40.0, others => <>),
-         2 => (Active => True, Grid_Column => 2, Grid_Row => 1,
-               Grid_Column_Span => 1, Grid_Row_Span => 1,
-               Min_Width => 0.0, Min_Height => 0.0,
-               Pref_Width => 60.0, Pref_Height => 40.0, others => <>)
-      );
-      Ctx : Grid_Layout_Context := (
-         Container => (0.0, 0.0, 240.0, 80.0),
-         Columns => 2,
-         Explicit_Rows => 1,
-         Row_Gap => 0.0,
-         Column_Gap => 0.0,
-         Use_Preferred_Floor_X => False,
-         Use_Preferred_Floor_Y => False,
-         others => <>
-      );
+      Two   : constant Resolved_Style := (Grid_Columns => 2, others => <>);
+      Items : Item_Array := [(At_Cell (1, 1), (140.0, 40.0), (200.0, 40.0)),
+                             (At_Cell (2, 1), (60.0, 40.0), (60.0, 40.0))];
       Rects : Rectangle_Array (1 .. 2);
+      Cols  : Pixels (1 .. 2);
    begin
-      --  Shrink: no preferred floor (overflow hidden-style policy).
-      Compute_Grid_Layout (Ctx, Kids);
-      Rects := Grid_To_Rectangles (Kids);
-      Assert_Close (Rects (1).Width, 120.0, "grid shrink width hidden policy item1");
-      Assert_Close (Rects (2).Width, 120.0, "grid shrink width hidden policy item2");
+      Lay_Out (Two, (0.0, 0.0, 240.0, 80.0), Items, Rects, Cols);
+      Assert_Close (Rects (1).Width, 140.0, "a column keeps its item's minimum");
+      Assert_Close (Rects (2).Width, 100.0, "and the other takes what is left");
+      Assert_Close (Rects (2).X, 140.0, "beside it");
 
-      --  Enable preferred floor (overflow visible policy): item1 keeps 140.
-      Ctx.Use_Preferred_Floor_X := True;
-      Ctx.Use_Preferred_Floor_Y := True;
-      Compute_Grid_Layout (Ctx, Kids);
-      Rects := Grid_To_Rectangles (Kids);
-      Assert_True (Rects (1).Width >= 140.0 - Eps,
-                   "grid visible policy keeps preferred width");
-      Assert_True (Rects (2).X >= Rects (1).X + Rects (1).Width - Eps,
-                   "grid visible policy remains non-overlapping");
+      Lay_Out (Two, (0.0, 0.0, 320.0, 80.0), Items, Rects, Cols);
+      Assert_Close (Rects (1).Width, 160.0, "a wider grid shares its width evenly");
+      Assert_Close (Rects (2).Width, 160.0, "between both columns");
 
-      --  Grow container and re-run.
-      Ctx.Container.Width := 320.0;
-      Compute_Grid_Layout (Ctx, Kids);
-      Rects := Grid_To_Rectangles (Kids);
-      Assert_True (Rects (1).Width > 140.0 + Eps,
-                   "grid grow expands track width");
-      Assert_True (Rects (2).Width > 100.0 + Eps,
-                   "grid grow expands second track width");
+      Items (1).Style.Overflow_X := Overflow_Hidden;
+      Lay_Out (Two, (0.0, 0.0, 240.0, 80.0), Items, Rects, Cols);
+      Assert_Close (Rects (1).Width, 120.0, "an item hiding its overflow has no minimum");
+      Assert_Close (Rects (2).Width, 120.0, "and the columns are even");
    end Test_Grid_Resize_And_Overflow_Policy;
 
+   --  A grid of Tracks in Width, its Items over them.
+   procedure Check_Columns
+     (What   : String;
+      Tracks : Grid_Track_Array;
+      Items  : Item_Array;
+      Width  : Pixel_Type;
+      Want   : Pixels;
+      Gap_W  : Float := 0.0)
+   is
+      Rects : Rectangle_Array (Items'Range);
+      Cols  : Pixels (Want'Range);
+   begin
+      Lay_Out ((Of_Columns (Tracks) with delta Gap => Gap (Px (0.0), Px (Gap_W))),
+               (0.0, 0.0, Width, 0.0), Items, Rects, Cols);
+      Assert_True ((for all C in Want'Range => abs (Cols (C) - Want (C)) <= Eps),
+                   "columns: " & What & Cols'Image);
+   end Check_Columns;
+
+   --  An item in Column, as wide as its content.
+   function Wide (Column : Positive; Low, High : Pixel_Type; Span : Positive := 1) return Item is
+     ((At_Cell (Column, 1, Column_Span => Span), (Low, 0.0), (High, 0.0)));
+
    procedure Test_Grid_Track_Sizing is
-      --  400px container, 4 columns: auto auto auto 1fr, no gaps.
-      --  Cols 1-3 are sized to child preferred widths (60, 80, 40).
-      --  Col 4 (1fr) gets the remaining 220px.
-      Tracks_4 : constant Solver_Track_List :=
-        (Count  => 4,
-         Tracks => [1 => (Track_Auto, 0.0, others => <>),
-                    2 => (Track_Auto, 0.0, others => <>),
-                    3 => (Track_Auto, 0.0, others => <>),
-                    4 => (Track_Fr, 1.0, others => <>),
-                    others => <>]);
-      Ctx : Grid_Layout_Context :=
-        (Container     => (0.0, 0.0, 400.0, 50.0),
-         Columns       => 4,
-         Explicit_Rows => 1,
-         Row_Gap       => 0.0,
-         Column_Gap    => 0.0,
-         Column_Tracks => Tracks_4,
-         others        => <>);
-      Kids : Grid_Child_Info_Array (1 .. 4) :=
-        (1 => (Active => True, Grid_Column => 1, Grid_Row => 1,
-               Grid_Column_Span => 1, Grid_Row_Span => 1,
-               Pref_Width => 60.0, Min_Width => 0.0, others => <>),
-         2 => (Active => True, Grid_Column => 2, Grid_Row => 1,
-               Grid_Column_Span => 1, Grid_Row_Span => 1,
-               Pref_Width => 80.0, Min_Width => 0.0, others => <>),
-         3 => (Active => True, Grid_Column => 3, Grid_Row => 1,
-               Grid_Column_Span => 1, Grid_Row_Span => 1,
-               Pref_Width => 40.0, Min_Width => 0.0, others => <>),
-         4 => (Active => True, Grid_Column => 4, Grid_Row => 1,
-               Grid_Column_Span => 1, Grid_Row_Span => 1,
-               Pref_Width => 50.0, Min_Width => 0.0, others => <>));
-      Rects : Rectangle_Array (1 .. 4);
+      Auto_T : Grid_Track renames Auto_Track;
+      Fr     : constant Grid_Track := Fr_Track (1.0);
    begin
-      Compute_Grid_Layout (Ctx, Kids);
-      Rects := Grid_To_Rectangles (Kids);
-
-      --  Auto columns = child pref width
-      Assert_Close (Rects (1).Width, 60.0,  "track auto col1 width");
-      Assert_Close (Rects (2).Width, 80.0,  "track auto col2 width");
-      Assert_Close (Rects (3).Width, 40.0,  "track auto col3 width");
-      --  Fr column = remaining 400 - 60 - 80 - 40 = 220
-      Assert_Close (Rects (4).Width, 220.0, "track fr col4 width");
-      --  Columns are left-to-right, no overlap
-      Assert_Close (Rects (2).X, Rects (1).X + 60.0, "track col2 x");
-      Assert_Close (Rects (3).X, Rects (2).X + 80.0, "track col3 x");
-      Assert_Close (Rects (4).X, Rects (3).X + 40.0, "track col4 x");
-
-      --  2fr / 1fr split: col4 gets 2/3 and col5 gets 1/3 of remaining 120.
-      --  Container 300, cols: auto(60) auto(80) fr(2) fr(1) -- only 4 cols, so:
-      --  Actually reuse ctx with a 2fr+1fr pair across two columns.
-      declare
-         Tracks_2fr : constant Solver_Track_List :=
-           (Count  => 2,
-            Tracks => [1 => (Track_Fr, 2.0, others => <>),
-                       2 => (Track_Fr, 1.0, others => <>),
-                       others => <>]);
-         Ctx2 : Grid_Layout_Context :=
-           (Container     => (0.0, 0.0, 300.0, 50.0),
-            Columns       => 2,
-            Explicit_Rows => 1,
-            Row_Gap       => 0.0,
-            Column_Gap    => 0.0,
-            Column_Tracks => Tracks_2fr,
-            others        => <>);
-         Kids2 : Grid_Child_Info_Array (1 .. 2) :=
-           (1 => (Active => True, Grid_Column => 1, Grid_Row => 1,
-                  Grid_Column_Span => 1, Grid_Row_Span => 1, others => <>),
-            2 => (Active => True, Grid_Column => 2, Grid_Row => 1,
-                  Grid_Column_Span => 1, Grid_Row_Span => 1, others => <>));
-         Rects2 : Rectangle_Array (1 .. 2);
-      begin
-         Compute_Grid_Layout (Ctx2, Kids2);
-         Rects2 := Grid_To_Rectangles (Kids2);
-         Assert_Close (Rects2 (1).Width, 200.0, "2fr col width");
-         Assert_Close (Rects2 (2).Width, 100.0, "1fr col width");
-      end;
-
-      --  Legacy: no track list → equal distribution still works.
-      declare
-         Ctx3 : Grid_Layout_Context :=
-           (Container     => (0.0, 0.0, 300.0, 50.0),
-            Columns       => 3,
-            Explicit_Rows => 1,
-            Row_Gap       => 0.0,
-            Column_Gap    => 0.0,
-            others        => <>);  --  Column_Tracks.Count = 0
-         Kids3 : Grid_Child_Info_Array (1 .. 3) :=
-           (others => (Active => True, Grid_Column => 0, Grid_Row => 0,
-                       Grid_Column_Span => 1, Grid_Row_Span => 1, others => <>));
-         Rects3 : Rectangle_Array (1 .. 3);
-      begin
-         Compute_Grid_Layout (Ctx3, Kids3);
-         Rects3 := Grid_To_Rectangles (Kids3);
-         Assert_Close (Rects3 (1).Width, 100.0, "legacy equal col1 width");
-         Assert_Close (Rects3 (2).Width, 100.0, "legacy equal col2 width");
-         Assert_Close (Rects3 (3).Width, 100.0, "legacy equal col3 width");
-      end;
+      Check_Columns ("auto columns their items' width, the fr one the rest",
+                     [Auto_T, Auto_T, Auto_T, Fr],
+                     [Wide (1, 0.0, 60.0), Wide (2, 0.0, 80.0), Wide (3, 0.0, 40.0),
+                      Wide (4, 0.0, 50.0)],
+                     400.0, [60.0, 80.0, 40.0, 220.0]);
+      Check_Columns ("2fr and 1fr", [Fr_Track (2.0), Fr], [Wide (1, 0.0, 0.0), Wide (2, 0.0, 0.0)],
+                     300.0, [200.0, 100.0]);
+      Check_Columns ("the fr column fits its item to the pixel", [Auto_T, Auto_T, Fr],
+                     [Wide (1, 60.0, 60.0), Wide (2, 40.0, 40.0), Wide (3, 120.0, 120.0)],
+                     236.0, [60.0, 40.0, 120.0], Gap_W => 8.0);
+      Check_Columns ("the fr column takes ample space", [Auto_T, Fr],
+                     [Wide (1, 80.0, 80.0), Wide (2, 50.0, 50.0)], 400.0, [80.0, 320.0]);
    end Test_Grid_Track_Sizing;
-
-   --  3 columns: auto(60) auto(40) 1fr(child=120), gap=8; container = 236, so the fr column should get 236-16-60-40 = 120.
-   procedure Test_Grid_Fr_Content_Sized is
-      Tracks : constant Solver_Track_List :=
-        (Count  => 3,
-         Tracks => [1 => (Track_Auto, 0.0, others => <>),
-                    2 => (Track_Auto, 0.0, others => <>),
-                    3 => (Track_Fr,   1.0, others => <>),
-                    others => <>]);
-      Ctx : Grid_Layout_Context :=
-        (Container     => (0.0, 0.0, 236.0, 50.0),
-         Columns       => 3,
-         Explicit_Rows => 1,
-         Row_Gap       => 0.0,
-         Column_Gap    => 8.0,
-         Column_Tracks => Tracks,
-         others        => <>);
-      Kids : Grid_Child_Info_Array (1 .. 3) :=
-        (1 => (Active => True, Grid_Column => 1, Grid_Row => 1,
-               Grid_Column_Span => 1, Grid_Row_Span => 1,
-               Pref_Width => 60.0, Min_Width => 60.0, others => <>),
-         2 => (Active => True, Grid_Column => 2, Grid_Row => 1,
-               Grid_Column_Span => 1, Grid_Row_Span => 1,
-               Pref_Width => 40.0, Min_Width => 40.0, others => <>),
-         3 => (Active => True, Grid_Column => 3, Grid_Row => 1,
-               Grid_Column_Span => 1, Grid_Row_Span => 1,
-               Pref_Width => 120.0, Min_Width => 120.0, others => <>));
-      Rects : Rectangle_Array (1 .. 3);
-   begin
-      Compute_Grid_Layout (Ctx, Kids);
-      Rects := Grid_To_Rectangles (Kids);
-
-      --  Auto columns keep their content widths.
-      Assert_Close (Rects (1).Width, 60.0, "fr-content-sized auto col1 width");
-      Assert_Close (Rects (2).Width, 40.0, "fr-content-sized auto col2 width");
-
-      --  Fr column gets the remaining space = 120 (matches its content).
-      Assert_Close (Rects (3).Width, 120.0,
-                    "fr-content-sized fr col3 width = 120 (not collapsed)");
-   end Test_Grid_Fr_Content_Sized;
 
    function Make_Flex_Container
      (W, H : Pixel_Type) return Widget_Handle
@@ -713,8 +630,7 @@ procedure Layout_Flex_Grid_Test is
          Row_Tracks         =>
            Tracks_Id (Track_List ([1 .. 2 => Auto_Track], Line_Names ("1 top/2 mid/3 bottom"))),
          others             => <>);
-      Ctx : constant Grid_Layout_Context :=
-        Make_Grid_Context (Container, (0.0, 0.0, 300.0, 0.0));
+      Ctx : constant Grid_Layout_Context := Make_Explicit_Grid (Container);
 
       function L (Number : Integer := 0; Name : String := ""; Span : Boolean := False)
         return Grid_Line_Value renames Grid_Line;
@@ -733,22 +649,24 @@ procedure Layout_Flex_Grid_Test is
       end Item;
 
       procedure Columns (Name : String; Style : Resolved_Style;
-                         Want_Column, Want_Span : Natural;
+                         Want_Column, Want_Span : Integer;
                          In_Ctx : Grid_Layout_Context := Ctx) is
-         C, R, CS, RS : Natural;
+         C, R   : Integer;
+         CS, RS : Positive;
       begin
-         Place_Item (In_Ctx, Style, C, R, CS, RS);
+         Place_Lines (In_Ctx, Style, C, R, CS, RS);
          Assert_True (C = Want_Column and then CS = Want_Span,
                       Name & ": column" & Want_Column'Image & " span" & Want_Span'Image
                       & ", got" & C'Image & " span" & CS'Image);
       end Columns;
 
       procedure Rows (Name : String; Style : Resolved_Style;
-                      Want_Row, Want_Span : Natural;
+                      Want_Row, Want_Span : Integer;
                       In_Ctx : Grid_Layout_Context := Ctx) is
-         C, R, CS, RS : Natural;
+         C, R   : Integer;
+         CS, RS : Positive;
       begin
-         Place_Item (In_Ctx, Style, C, R, CS, RS);
+         Place_Lines (In_Ctx, Style, C, R, CS, RS);
          Assert_True (R = Want_Row and then RS = Want_Span,
                       Name & ": row" & Want_Row'Image & " span" & Want_Span'Image
                       & ", got" & R'Image & " span" & RS'Image);
@@ -769,23 +687,22 @@ procedure Layout_Flex_Grid_Test is
       Columns ("x -1", Item (L (-1, "x"), Auto_Grid_Line), 4, 1);
       Columns ("x -2", Item (L (-2, "x"), Auto_Grid_Line), 2, 1);
       Columns ("x 3: one implicit line past the grid", Item (L (3, "x"), Auto_Grid_Line), 5, 1);
-      Columns ("x -3: before the grid, read as its first line",
-               Item (L (-3, "x"), Auto_Grid_Line), 1, 1);
+      Columns ("x -3: before the grid", Item (L (-3, "x"), Auto_Grid_Line), 0, 1);
       Columns ("1 / span x", Item (L (1), L (1, "x", True)), 1, 1);
       Columns ("1 / span x 2", Item (L (1), L (2, "x", True)), 1, 3);
       Columns ("1 / span x 3: past the grid", Item (L (1), L (3, "x", True)), 1, 4);
       Columns ("span x / 4", Item (L (1, "x", True), L (4)), 2, 2);
-      Columns ("span x 2 / 4: before the grid", Item (L (2, "x", True), L (4)), 1, 3);
+      Columns ("span x 2 / 4: before the grid", Item (L (2, "x", True), L (4)), 0, 4);
       Columns ("span x / 6: lines past the grid are not of the name",
                Item (L (1, "x", True), L (6)), 4, 2);
-      Columns ("span y / -6: before the grid", Item (L (1, "y", True), L (-6)), 1, 1);
+      Columns ("span y / -6: before the grid", Item (L (1, "y", True), L (-6)), -2, 1);
       Columns ("3 / 1 swaps", Item (L (3), L (1)), 1, 2);
       Columns ("2 / 2 spans one", Item (L (2), L (2)), 2, 1);
       Columns ("1 / -1", Item (L (1), L (-1)), 1, 3);
       Columns ("-2", Item (L (-2), Auto_Grid_Line), 3, 1);
       Columns ("span 2 / span 3: the end's span is dropped",
-               Item (L (2, Span => True), L (3, Span => True)), 0, 2);
-      Columns ("span x alone spans one", Item (L (1, "x", True), Auto_Grid_Line), 0, 1);
+               Item (L (2, Span => True), L (3, Span => True)), Auto_Line, 2);
+      Columns ("span x alone spans one", Item (L (1, "x", True), Auto_Grid_Line), Auto_Line, 1);
       Columns ("auto / 3", Item (Auto_Grid_Line, L (3)), 2, 1);
 
       Rows ("mid / bottom",
@@ -801,15 +718,18 @@ procedure Layout_Flex_Grid_Test is
       --  Integers past any grid are held to Max_Grid_Span; a span counts
       --  one line at least, whatever a composer gave it.
       Columns ("Integer'Last", Item (L (Integer'Last), Auto_Grid_Line), Max_Grid_Span, 1);
-      Columns ("Integer'First", Item (L (Integer'First), Auto_Grid_Line), 1, 1);
+      Columns ("Integer'First", Item (L (Integer'First), Auto_Grid_Line),
+               5 - Max_Grid_Span, 1);
       Columns ("x Integer'Last", Item (L (Integer'Last, "x"), Auto_Grid_Line),
                Max_Grid_Span + 2, 1);
-      Columns ("x Integer'First", Item (L (Integer'First, "x"), Auto_Grid_Line), 1, 1);
-      Columns ("span -3 alone", Item (L (-3, Span => True), Auto_Grid_Line), 0, 1);
-      Columns ("span 0 alone", Item (L (0, Span => True), Auto_Grid_Line), 0, 1);
-      Columns ("auto / span x -3", Item (Auto_Grid_Line, L (-3, "x", True)), 0, 1);
+      Columns ("x Integer'First", Item (L (Integer'First, "x"), Auto_Grid_Line),
+               3 - Max_Grid_Span, 1);
+      Columns ("span -3 alone", Item (L (-3, Span => True), Auto_Grid_Line), Auto_Line, 1);
+      Columns ("span 0 alone", Item (L (0, Span => True), Auto_Grid_Line), Auto_Line, 1);
+      Columns ("auto / span x -3", Item (Auto_Grid_Line, L (-3, "x", True)), Auto_Line, 1);
       Columns ("1 / span Integer'First", Item (L (1), L (Integer'First, Span => True)), 1, 1);
-      Columns ("span Integer'Last / 2", Item (L (Integer'Last, Span => True), L (2)), 1, 1);
+      Columns ("span Integer'Last / 2", Item (L (Integer'Last, Span => True), L (2)),
+               2 - Max_Grid_Span, Max_Grid_Span);
       Columns ("1 / span Integer'Last", Item (L (1), L (Integer'Last, Span => True)),
                1, Max_Grid_Span);
       Columns ("numeric fields past any grid",
@@ -841,10 +761,9 @@ procedure Layout_Flex_Grid_Test is
       --  The areas' implicit names, beside the template's.
       declare
          Areas_Ctx : constant Grid_Layout_Context :=
-           Make_Grid_Context
+           Make_Explicit_Grid
              ((Container with delta
-                 Grid_Template_Areas => Grid_Areas ("head head head/nav main side")),
-              (0.0, 0.0, 300.0, 0.0));
+                 Grid_Template_Areas => Grid_Areas ("head head head/nav main side")));
       begin
          Columns ("main-start / main-end",
                   Item (L (Name => "main-start"), L (Name => "main-end")), 2, 1, Areas_Ctx);
@@ -862,19 +781,19 @@ procedure Layout_Flex_Grid_Test is
 
       --  A grid of items placed by name.
       declare
-         Kids : Grid_Child_Info_Array :=
-           [Make_Grid_Child_Info
-              (Ctx, Item (L (Name => "full-start"), L (Name => "full-end")),
-               Preferred => (10.0, 10.0), Minimum => (0.0, 10.0)),
-            Make_Grid_Child_Info
-              (Ctx, Item (L (Name => "content"), L (Name => "content")),
-               Preferred => (10.0, 10.0), Minimum => (0.0, 10.0))];
+         Rects : Rectangle_Array (1 .. 2);
+         Cols  : Pixels (1 .. 3);
       begin
-         Compute_Grid_Layout (Ctx, Kids);
-         Assert_Close (Kids (1).Computed_Width, 300.0, "a full-bleed item spans the grid");
-         Assert_Close (Kids (2).Computed_X, 100.0, "the content item sits in the middle");
-         Assert_Close (Kids (2).Computed_Width, 100.0, "the content item spans its track");
-         Assert_Close (Kids (2).Computed_Y, 10.0, "the content item takes the next row");
+         Lay_Out (Container, (0.0, 0.0, 300.0, 0.0),
+                  [(Item (L (Name => "full-start"), L (Name => "full-end")),
+                    (0.0, 10.0), (10.0, 10.0)),
+                   (Item (L (Name => "content"), L (Name => "content")),
+                    (0.0, 10.0), (10.0, 10.0))],
+                  Rects, Cols);
+         Assert_Close (Rects (1).Width, 300.0, "a full-bleed item spans the grid");
+         Assert_Close (Rects (2).X, 100.0, "the content item sits in the middle");
+         Assert_Close (Rects (2).Width, 100.0, "the content item spans its track");
+         Assert_Close (Rects (2).Y, 10.0, "the content item takes the next row");
       end;
    end Test_Grid_Line_Names;
 
@@ -910,74 +829,57 @@ procedure Layout_Flex_Grid_Test is
 
       --  Items in any order land on their areas; an item naming no area
       --  of the template takes the first line past the explicit grid,
-      --  which every name labels (CSS Grid 8.3): a row of its own after
-      --  an empty one, and Adi making no implicit column, the last
-      --  column.
+      --  which every name labels (CSS Grid 8.3): a row and a column of
+      --  its own, each after an empty one.
       declare
          Container : constant Resolved_Style :=
-           (Display             => Grid,
-            Grid_Columns        => 2,
-            Column_Tracks  =>
+           (Column_Tracks       =>
               Tracks_Id (Track_List ([1 => Length_Track (Px (100.0)), 2 => Fr_Track (1.0)])),
             Grid_Template_Areas => Grid_Areas ("head head/nav main/foot foot"),
             others              => <>);
-         Ctx : constant Grid_Layout_Context :=
-           Make_Grid_Context (Container, (0.0, 0.0, 400.0, 0.0));
+         Ctx : constant Grid_Layout_Context := Make_Explicit_Grid (Container);
 
-         function Item (Area : String) return Grid_Child_Info is
-           (Make_Grid_Child_Info
-              (Ctx, (Grid_Lines => Grid_Lines (Area_Lines (Grid_Area (Area))),
-                     others => <>),
-               Preferred => (10.0, 10.0), Minimum => (0.0, 10.0)));
+         function Area (Name : String) return Item is
+           (((Grid_Lines => Grid_Lines (Area_Lines (Grid_Area (Name))), others => <>),
+             (0.0, 10.0), (10.0, 10.0)));
 
-         Kids : Grid_Child_Info_Array :=
-           [Item ("foot"), Item ("main"), Item ("head"), Item ("nav"), Item ("elsewhere")];
+         Rects : Rectangle_Array (1 .. 5);
+         Cols  : Pixels (1 .. 4);
       begin
          Assert_True (Ctx.Columns = 2 and then Ctx.Explicit_Rows = 3,
                       "the areas set the explicit grid");
-         Compute_Grid_Layout (Ctx, Kids);
-         Assert_True (Kids (3).Computed_X = 0.0 and then Kids (3).Computed_Y = 0.0,
-                      "head is first");
-         Assert_Close (Kids (3).Computed_Width, 400.0, "head spans both columns");
-         Assert_Close (Kids (4).Computed_Width, 100.0, "nav is the px column");
-         Assert_Close (Kids (2).Computed_X, 100.0, "main is the second column");
-         Assert_Close (Kids (2).Computed_Width, 300.0, "main takes the fr column");
-         Assert_Close (Kids (2).Computed_Y, Kids (4).Computed_Y, "main sits beside nav");
-         Assert_Close (Kids (1).Computed_Y, 20.0, "foot is the third row");
-         Assert_True (Kids (5).Grid_Row = 5 and then Kids (5).Grid_Row_Span = 1
-                      and then Kids (5).Grid_Column = 4,
-                      "an unknown name resolves past the explicit grid");
-         Assert_Close (Kids (5).Computed_Y, 30.0,
+         Lay_Out (Container, (0.0, 0.0, 400.0, 0.0),
+                  [Area ("foot"), Area ("main"), Area ("head"), Area ("nav"), Area ("elsewhere")],
+                  Rects, Cols);
+         Assert_True (Rects (3).X = 0.0 and then Rects (3).Y = 0.0, "head is first");
+         Assert_Close (Rects (3).Width, 390.0, "head spans both columns");
+         Assert_Close (Rects (4).Width, 100.0, "nav is the px column");
+         Assert_Close (Rects (2).X, 100.0, "main is the second column");
+         Assert_Close (Rects (2).Width, 290.0, "main takes the fr column");
+         Assert_Close (Rects (2).Y, Rects (4).Y, "main sits beside nav");
+         Assert_Close (Rects (1).Y, 20.0, "foot is the third row");
+         Assert_Close (Rects (5).Y, 30.0,
                        "an unknown name's row follows an empty implicit one");
-         Assert_Close (Kids (5).Computed_X, 100.0,
-                       "an unknown name's column is held to the last");
+         Assert_Close (Rects (5).X, 390.0, "and so does its column");
+         Assert_Close (Rects (5).Width, 10.0, "as wide as the item");
       end;
 
       --  Areas wider than the template's columns widen the grid.
-      declare
-         Ctx : constant Grid_Layout_Context :=
-           Make_Grid_Context ((Grid_Columns => 1,
-                               Grid_Template_Areas => Grid_Areas ("a b c"),
-                               others => <>),
-                              (0.0, 0.0, 300.0, 0.0));
-      begin
-         Assert_True (Ctx.Columns = 3, "the areas' columns stand over a smaller template");
-      end;
+      Assert_True
+        (Make_Explicit_Grid
+           ((Grid_Columns => 1, Grid_Template_Areas => Grid_Areas ("a b c"), others => <>)).Columns
+           = 3,
+         "the areas' columns stand over a smaller template");
 
       --  A list counts its own tracks, whatever stands beside it.
       declare
-         Alone : constant Solver_Template := Template_Of
+         Alone : constant Grid_Layout_Context := Make_Explicit_Grid
            ((Column_Tracks => Tracks_Id (Track_List ([Length_Track (Px (100.0)), Fr_Track (1.0)])),
              Row_Tracks    => Tracks_Id (Track_List ([1 .. 3 => Length_Track (Pct (10.0))])),
              others        => <>));
-         Zero  : constant Solver_Template := Template_Of
-           ((Column_Tracks => Tracks_Id (Track_List ([Fr_Track (1.0), Fr_Track (0.0)])),
-             others        => <>));
       begin
-         Assert_True (Alone.Columns = 2 and then Alone.Column_Tracks.Count = 2,
-                      "a list of columns without a count");
-         Assert_True (Alone.Rows = 3, "rows are counted whatever their sizes");
-         Assert_True (Zero.Columns = 0, "0fr is no column of this solver");
+         Assert_True (Alone.Columns = 2, "a list of columns without a count");
+         Assert_True (Alone.Explicit_Rows = 3, "rows are counted whatever their sizes");
       end;
 
       --  A box lays its children out by the areas they name.
@@ -1016,188 +918,88 @@ procedure Layout_Flex_Grid_Test is
                        "a box: both on one row");
       end;
 
-      --  min-content sizes to the minimum, not the preferred width; em
-      --  and rem tracks are lengths.
-      declare
-         Ctx : Grid_Layout_Context :=
-           (Container => (0.0, 0.0, 1000.0, 0.0), Columns => 3, others => <>);
-         Kids : Grid_Child_Info_Array :=
-           [1 => (Grid_Column => 1, Grid_Row => 1, Pref_Width => 200.0,
-                  Min_Width => 50.0, others => <>),
-            2 => (Grid_Column => 2, Grid_Row => 1, others => <>),
-            3 => (Grid_Column => 3, Grid_Row => 1, others => <>)];
-         Cols : Adi.Layout_Util.Pixel_Array (1 .. 3);
-      begin
-         Ctx.Column_Tracks :=
-           (Count => 3,
-            Tracks => [1 => (Track_Min_Content, 0.0, others => <>),
-                       2 => (Track_Em, 2.0, others => <>),
-                       3 => (Track_Rem, 3.0, others => <>), others => <>]);
-         Compute_Grid_Layout (Ctx, Kids, Cols);
-         Assert_Close (Cols (1), 50.0, "a min-content column is its content's minimum");
-         Assert_Close (Cols (2), 2.0 * Default_Root_Font_Size_Px, "an em column");
-         Assert_Close (Cols (3), 3.0 * Default_Root_Font_Size_Px, "a rem column");
-      end;
+   end Test_Grid_Areas;
 
-      --  minmax(0, length): the track grows into free space up to its
-      --  length, ahead of fr tracks, and gives way to its neighbours
-      --  down to its items' minimum.
-      declare
-         procedure Check (Width, Item_Min : Pixel_Type; Want_Fit, Want_Side : Pixel_Type;
-                          What : String) is
-            Ctx : Grid_Layout_Context :=
-              (Container => (0.0, 0.0, Width, 0.0), Columns => 3, others => <>);
-            Kids : Grid_Child_Info_Array :=
-              [1 => (Grid_Column => 1, Grid_Row => 1, Min_Width => Item_Min,
-                     Pref_Width => 2000.0, others => <>),
-               2 => (Grid_Column => 2, Grid_Row => 1, Min_Width => 150.0,
-                     Pref_Width => 150.0, others => <>),
-               3 => (Grid_Column => 3, Grid_Row => 1, others => <>)];
-            Cols : Adi.Layout_Util.Pixel_Array (1 .. 3);
-         begin
-            Ctx.Column_Tracks :=
-              (Count => 3,
-               Tracks => [1 => (Track_Fit_Px, 600.0, others => <>),
-                          2 => (Track_Min_Content, 0.0, others => <>),
-                          3 => (Track_Fr, 1.0, others => <>), others => <>]);
-            Compute_Grid_Layout (Ctx, Kids, Cols);
-            Assert_Close (Cols (1), Want_Fit, What & ": the fit track");
-            Assert_Close (Cols (2), 150.0, What & ": the min-content track");
-            Assert_Close (Cols (3), Want_Side, What & ": the fr track takes what is left");
-         end Check;
-      begin
-         Check (1000.0, 0.0, 600.0, 250.0, "room to spare");
-         Check (500.0, 0.0, 350.0, 0.0, "shrunk below its length");
-         Check (300.0, 200.0, 200.0, 0.0, "held at its item's minimum");
-      end;
+   --  Tracks as they are written.
+   procedure Test_Grid_Written_Tracks is
+      Fr   : constant Grid_Track := Fr_Track (1.0);
+      Em_W : Pixel_Type renames Default_Root_Font_Size_Px;
 
-      --  A min-content track keeps its items' minimum where the preferred
-      --  width floors the other tracks.
-      declare
-         Ctx : Grid_Layout_Context :=
-           (Container => (0.0, 0.0, 1000.0, 0.0), Columns => 2,
-            Use_Preferred_Floor_X => True, others => <>);
-         Kids : Grid_Child_Info_Array :=
-           [1 => (Grid_Column => 1, Grid_Row => 1, Pref_Width => 400.0,
-                  Min_Width => 60.0, others => <>),
-            2 => (Grid_Column => 2, Grid_Row => 1, others => <>)];
-         Cols : Adi.Layout_Util.Pixel_Array (1 .. 2);
-      begin
-         Ctx.Column_Tracks :=
-           (Count => 2, Tracks => [1 => (Track_Min_Content, 0.0, others => <>),
-                                   2 => (Track_Fr, 1.0, others => <>),
-                                   others => <>]);
-         Compute_Grid_Layout (Ctx, Kids, Cols);
-         Assert_Close (Cols (1), 60.0, "min-content under a preferred floor");
-      end;
+      function Between (Low : Track_Min; High : Track_Max) return Grid_Track
+        renames Minmax_Track;
+      function Px_Min (W : Float) return Track_Min is ((By_Length, Px (W)));
+      function Px_Max (W : Float) return Track_Max is ((By_Length, Px (W)));
+      One_Fr : constant Track_Max := (By_Flex, 1.0);
 
-      --  minmax()'s minimum: a length is the track's base size, and the
-      --  items' automatic minimum floors only a track whose minimum is
-      --  auto (CSS Grid 6.6).
-      declare
-         procedure Check
-           (Low  : Solver_Track;
-            Want : Pixel_Type;
-            What : String)
-         is
-            Ctx : Grid_Layout_Context :=
-              (Container => (0.0, 0.0, 600.0, 0.0), Columns => 2, others => <>);
-            Kids : Grid_Child_Info_Array :=
-              [1 => (Grid_Column => 1, Grid_Row => 1, Min_Width => 500.0,
-                     Pref_Width => 800.0, others => <>),
-               2 => (Grid_Column => 2, Grid_Row => 1, Min_Width => 10.0,
-                     Pref_Width => 10.0, others => <>)];
-            Cols : Adi.Layout_Util.Pixel_Array (1 .. 2);
-         begin
-            Ctx.Column_Tracks := (Count => 2, Tracks => [1 | 2 => Low, others => <>]);
-            Compute_Grid_Layout (Ctx, Kids, Cols);
-            Assert_Close (Cols (1), Want, What);
-         end Check;
+      --  Two such columns in 600px, an item of 500 to 800 on the first.
+      procedure Check (Track : Grid_Track; Want : Pixels; What : String) is
       begin
-         Check ((Track_Fr, 1.0, Min_Px, 0.0), 300.0,
-                "minmax(0, 1fr) shares the width whatever its item's minimum");
-         Check ((Track_Fr, 1.0, others => <>), 500.0,
-                "1fr is held at its item's automatic minimum");
-         Check ((Track_Fr, 1.0, Min_Px, 400.0), 400.0,
-                "a length minimum floors a flexible track");
-         Check ((Track_Fr, 1.0, Min_Min_Content, 0.0), 500.0,
-                "minmax(min-content, 1fr) is held at its item's minimum");
-         Check ((Track_Fr, 1.0, Min_Max_Content, 0.0), 800.0,
-                "minmax(max-content, 1fr) holds its max-content contribution");
-         Check ((Track_Fit_Px, 250.0, Min_Px, 0.0), 250.0,
-                "minmax(0, 250px) grows up to its length, its item aside");
-         Check ((Track_Fit_Px, 250.0, others => <>), 500.0,
-                "minmax(auto, 250px) is held at its item's minimum");
-         Check ((Track_Fit_Px, 100.0, Min_Px, 300.0), 300.0,
-                "minmax(300px, 100px): a maximum below the minimum is the minimum");
-      end;
+         Check_Columns (What, [Track, Track], [Wide (1, 500.0, 800.0), Wide (2, 10.0, 10.0)],
+                        600.0, Want);
+      end Check;
 
-      --  An item spanning tracks with length minimums floors none of
-      --  them: each keeps its own minimum.
-      declare
-         Ctx : Grid_Layout_Context :=
-           (Container => (0.0, 0.0, 150.0, 0.0), Columns => 2, others => <>);
-         Kids : Grid_Child_Info_Array :=
-           [1 => (Grid_Column => 1, Grid_Row => 1, Grid_Column_Span => 2,
-                  Min_Width => 500.0, Pref_Width => 500.0,
-                  others => <>)];
-         Cols : Adi.Layout_Util.Pixel_Array (1 .. 2);
+      procedure Check_Fit (Width, Item_Min, Want_Fit, Want_Side : Pixel_Type; What : String) is
       begin
-         Ctx.Column_Tracks :=
-           (Count  => 2,
-            Tracks => [1 => (Track_Fr, 1.0, Min_Px, 100.0),
-                       2 => (Track_Fr, 1.0, Min_Px, 0.0), others => <>]);
-         Compute_Grid_Layout (Ctx, Kids, Cols);
-         Assert_Close (Cols (1), 100.0, "a spanned track with a length minimum keeps it");
-         Assert_Close (Cols (2), 50.0, "and the other takes what is left, not the item's share");
-      end;
+         Check_Columns (What, [Between (Px_Min (0.0), Px_Max (600.0)), Min_Content_Track, Fr],
+                        [Wide (1, Item_Min, 2000.0), Wide (2, 150.0, 150.0), Wide (3, 0.0, 0.0)],
+                        Width, [Want_Fit, 150.0, Want_Side]);
+      end Check_Fit;
+   begin
+      Test_Support.Section ("tracks as written");
+      Check_Columns ("min-content, em and rem",
+                     [Min_Content_Track, Length_Track ((2.0, Em)), Length_Track ((3.0, Root_Em))],
+                     [Wide (1, 50.0, 200.0)], 1000.0, [50.0, 2.0 * Em_W, 3.0 * Em_W]);
+      Check_Columns ("min-content beside 1fr", [Min_Content_Track, Fr], [Wide (1, 60.0, 400.0)],
+                     1000.0, [60.0, 940.0]);
+      Check_Columns ("a percentage and calc()", [Length_Track (Pct (25.0)), Fr], [Wide (1, 0.0, 0.0)],
+                     400.0, [100.0, 300.0]);
 
-      --  An auto track with a length minimum is at least that wide, its
-      --  items' automatic minimum aside.
-      declare
-         Ctx : Grid_Layout_Context :=
-           (Container => (0.0, 0.0, 1000.0, 0.0), Columns => 2, others => <>);
-         Kids : Grid_Child_Info_Array :=
-           [1 => (Grid_Column => 1, Grid_Row => 1, Pref_Width => 20.0,
-                  Min_Width => 20.0, others => <>),
-            2 => (Grid_Column => 2, Grid_Row => 1, Pref_Width => 30.0,
-                  Min_Width => 30.0, others => <>)];
-         Cols : Adi.Layout_Util.Pixel_Array (1 .. 2);
-      begin
-         Ctx.Column_Tracks :=
-           (Count  => 2,
-            Tracks => [1 => (Track_Auto, 0.0, Min_Px, 120.0),
-                       2 => (Track_Auto, 0.0, Min_Px, 10.0), others => <>]);
-         Compute_Grid_Layout (Ctx, Kids, Cols);
-         Assert_Close (Cols (1), 120.0, "minmax(120px, auto) is at least its minimum");
-         Assert_Close (Cols (2), 30.0, "minmax(10px, auto) grows to its item");
-      end;
+      --  minmax(0, 600px) grows up to its length, ahead of 1fr.
+      Check_Fit (1000.0, 0.0, 600.0, 250.0, "room to spare");
+      Check_Fit (500.0, 0.0, 350.0, 0.0, "shrunk below its length");
+      Check_Fit (300.0, 200.0, 150.0, 0.0, "whatever its item's minimum");
+      --  Its maximum shares the space with the other column's minimum.
+      Check_Columns ("minmax(60px, 160px) beside minmax(200px, 1fr)",
+                     [Between (Px_Min (60.0), Px_Max (160.0)), Between (Px_Min (200.0), One_Fr)],
+                     [Wide (1, 20.0, 40.0), Wide (2, 20.0, 40.0)], 300.0, [78.0, 200.0],
+                     Gap_W => 22.0);
+
+      Check (Between (Px_Min (0.0), One_Fr), [300.0, 300.0],
+             "minmax(0, 1fr) shares the width whatever its item's minimum");
+      Check (Fr, [500.0, 100.0], "1fr is held at its item's automatic minimum");
+      Check (Between (Px_Min (400.0), One_Fr), [400.0, 400.0],
+             "a length minimum floors a flexible track");
+      Check (Between ((Kind => By_Min_Content), One_Fr), [500.0, 100.0],
+             "minmax(min-content, 1fr) is held at its item's minimum");
+      Check (Between ((Kind => By_Max_Content), One_Fr), [800.0, 10.0],
+             "minmax(max-content, 1fr) holds its max-content contribution");
+      Check (Between (Px_Min (0.0), Px_Max (250.0)), [250.0, 250.0],
+             "minmax(0, 250px) grows up to its length, its item aside");
+      Check (Between ((Kind => By_Auto), Px_Max (250.0)), [250.0, 250.0],
+             "an automatic minimum stops at a fixed maximum");
+      Check (Between (Px_Min (300.0), Px_Max (100.0)), [300.0, 300.0],
+             "minmax(300px, 100px): a maximum below the minimum is the minimum");
+
+      Check_Columns ("a span leaves length minimums alone",
+                     [Between (Px_Min (100.0), One_Fr), Between (Px_Min (0.0), One_Fr)],
+                     [Wide (1, 500.0, 500.0, Span => 2)], 150.0, [100.0, 50.0]);
+      Check_Columns ("auto maximums grow from their minimums and stretch",
+                     [Between (Px_Min (120.0), (Kind => By_Auto)),
+                      Between (Px_Min (10.0), (Kind => By_Auto))],
+                     [Wide (1, 20.0, 20.0), Wide (2, 30.0, 30.0)], 1000.0, [545.0, 455.0]);
 
       --  Columns the areas add past the track list are auto; the listed
       --  ones keep their sizes.
       declare
-         Ctx : constant Grid_Layout_Context :=
-           Make_Grid_Context
-             ((Grid_Columns => 2,
-               Column_Tracks =>
-                 Tracks_Id (Track_List ([1 => Length_Track (Px (200.0)), 2 => Fr_Track (1.0)])),
-               Grid_Template_Areas => Grid_Areas ("a b c"),
-               others => <>),
-              (0.0, 0.0, 600.0, 0.0));
-         Kids : Grid_Child_Info_Array :=
-           [1 => (Grid_Column => 3, Grid_Row => 1, Pref_Width => 50.0, Min_Width => 50.0,
-                  others => <>)];
-         Cols : Adi.Layout_Util.Pixel_Array (1 .. 3);
+         Rects : Rectangle_Array (1 .. 1);
+         Cols  : Pixels (1 .. 3);
       begin
-         Assert_True (Ctx.Column_Tracks.Count = 3
-                      and then Ctx.Column_Tracks.Tracks (3).Kind = Track_Auto,
-                      "an area column past the list is auto");
-         Compute_Grid_Layout (Ctx, Kids, Cols);
-         Assert_Close (Cols (1), 200.0, "the listed px track keeps its size");
-         Assert_Close (Cols (3), 50.0, "the added auto track fits its item");
-         Assert_Close (Cols (2), 350.0, "the fr track takes the rest");
+         Lay_Out ((Of_Columns ([Length_Track (Px (200.0)), Fr])
+                   with delta Grid_Template_Areas => Grid_Areas ("a b c")),
+                  (0.0, 0.0, 600.0, 0.0), [Wide (3, 50.0, 50.0)], Rects, Cols);
+         Assert_True (Cols = [200.0, 350.0, 50.0], "an area's column is auto:" & Cols'Image);
       end;
-   end Test_Grid_Areas;
+   end Test_Grid_Written_Tracks;
 
    --  Size_Tracks, each case worked out by hand from CSS Grid 12.
    procedure Test_Size_Tracks is
@@ -1553,44 +1355,7 @@ procedure Layout_Flex_Grid_Test is
                     "zero-inset: H = 200-0-0 (top:0 and bottom:0 both set)");
    end Test_Absolute_Zero_Inset_Explicit;
 
-   procedure Test_Grid_Fr_Ample_Space is
-      --  2 columns: auto(80) 1fr, container=400, no gap.
-      --  Fr column should get 400-80 = 320.
-      Tracks : constant Solver_Track_List :=
-        (Count  => 2,
-         Tracks => [1 => (Track_Auto, 0.0, others => <>),
-                    2 => (Track_Fr,   1.0, others => <>),
-                    others => <>]);
-      Ctx : Grid_Layout_Context :=
-        (Container     => (0.0, 0.0, 400.0, 50.0),
-         Columns       => 2,
-         Explicit_Rows => 1,
-         Row_Gap       => 0.0,
-         Column_Gap    => 0.0,
-         Column_Tracks => Tracks,
-         others        => <>);
-      Kids : Grid_Child_Info_Array (1 .. 2) :=
-        (1 => (Active => True, Grid_Column => 1, Grid_Row => 1,
-               Grid_Column_Span => 1, Grid_Row_Span => 1,
-               Pref_Width => 80.0, Min_Width => 80.0, others => <>),
-         2 => (Active => True, Grid_Column => 2, Grid_Row => 1,
-               Grid_Column_Span => 1, Grid_Row_Span => 1,
-               Pref_Width => 50.0, Min_Width => 50.0, others => <>));
-      Rects : Rectangle_Array (1 .. 2);
-   begin
-      Compute_Grid_Layout (Ctx, Kids);
-      Rects := Grid_To_Rectangles (Kids);
 
-      Assert_Close (Rects (1).Width, 80.0, "fr-ample auto col width");
-      Assert_Close (Rects (2).Width, 320.0, "fr-ample fr col gets remaining 320");
-      Assert_Close (Rects (2).X, 80.0, "fr-ample fr col position");
-   end Test_Grid_Fr_Ample_Space;
-
-   --  The preferred-size floor is chosen per axis. One flag for both
-   --  meant a horizontal overflow setting silently changed row heights.
-   --  Min and preferred are kept apart here so only the policy can
-   --  decide the answer: a definite size would be promoted into
-   --  Min_Height and both policies would agree regardless.
    --  A column flex container stretches its children across the cross
    --  axis, but only those that left that size to the layout. A child
    --  that states width: 430px keeps it and overflows if the container
@@ -1779,70 +1544,6 @@ procedure Layout_Flex_Grid_Test is
                     "a declared height still wins over the measurement");
    end Test_Measure_At_Width_Reports_The_Assigned_Width;
 
-   procedure Test_Preferred_Floor_Is_Per_Axis is
-      function Row_Height (Floor_X, Floor_Y : Boolean) return Pixel_Type is
-         Ctx : Grid_Layout_Context :=
-           (Container             => (0.0, 0.0, 40.0, 40.0),
-            Columns               => 1,
-            Explicit_Rows         => 1,
-            Row_Gap               => 0.0,
-            Column_Gap            => 0.0,
-            Use_Preferred_Floor_X => Floor_X,
-            Use_Preferred_Floor_Y => Floor_Y,
-            others                => <>);
-         Kids  : Grid_Child_Info_Array (1 .. 1);
-         Rects : Rectangle_Array (1 .. 1);
-      begin
-         Kids (1) := (Active      => True,
-                      Grid_Column => 1, Grid_Row => 1,
-                      Min_Width   => 20.0, Pref_Width  => 70.0,
-                      Min_Height  => 20.0, Pref_Height => 70.0,
-                      others      => <>);
-         Compute_Grid_Layout (Ctx, Kids);
-         Rects := Grid_To_Rectangles (Kids);
-         return Rects (1).Height;
-      end Row_Height;
-
-      function Row_Width (Floor_X, Floor_Y : Boolean) return Pixel_Type is
-         Ctx : Grid_Layout_Context :=
-           (Container             => (0.0, 0.0, 40.0, 40.0),
-            Columns               => 1,
-            Explicit_Rows         => 1,
-            Row_Gap               => 0.0,
-            Column_Gap            => 0.0,
-            Use_Preferred_Floor_X => Floor_X,
-            Use_Preferred_Floor_Y => Floor_Y,
-            others                => <>);
-         Kids  : Grid_Child_Info_Array (1 .. 1);
-         Rects : Rectangle_Array (1 .. 1);
-      begin
-         Kids (1) := (Active      => True,
-                      Grid_Column => 1, Grid_Row => 1,
-                      Min_Width   => 20.0, Pref_Width  => 70.0,
-                      Min_Height  => 20.0, Pref_Height => 70.0,
-                      others      => <>);
-         Compute_Grid_Layout (Ctx, Kids);
-         Rects := Grid_To_Rectangles (Kids);
-         return Rects (1).Width;
-      end Row_Width;
-   begin
-      --  The container is 40x40 while the child prefers 70x70 and needs
-      --  only 20x20. With the floor on, the track keeps 70 and overflows;
-      --  with it off the track starts at 20 and grows to fill the 40
-      --  available. Those two outcomes are what tells the policies apart.
-      Assert_Close (Row_Height (Floor_X => False, Floor_Y => True), 70.0,
-                    "row keeps its preferred height under the Y policy");
-      Assert_Close (Row_Width (Floor_X => False, Floor_Y => True), 40.0,
-                    "column ignores preferred width when the X policy "
-                    & "is off");
-
-      --  Swapping the policies swaps which axis overflows.
-      Assert_Close (Row_Height (Floor_X => True, Floor_Y => False), 40.0,
-                    "row ignores preferred height when the Y policy is off");
-      Assert_Close (Row_Width (Floor_X => True, Floor_Y => False), 70.0,
-                    "column keeps its preferred width under the X policy");
-   end Test_Preferred_Floor_Is_Per_Axis;
-
    procedure Test_Automatic_Minimum is
    begin
       Assert_Close
@@ -1860,33 +1561,6 @@ procedure Layout_Flex_Grid_Test is
       Assert_Close
         (Automatic_Minimum (False, 30.0, Overflow_Visible, 5.0, 80.0),
          30.0, "a declared size caps the content floor");
-
-      --  A grid that clips keeps its items' floor (CSS Grid 6.6); one
-      --  that hides its overflow does not.
-      declare
-         function Column (Overflow : Overflow_Value) return Pixel_Type is
-            Ctx : constant Grid_Layout_Context :=
-              Make_Grid_Context
-                ((Display => Grid, Grid_Columns => 1,
-                  Overflow_X => Overflow, Overflow_Y => Overflow, others => <>),
-                 (0.0, 0.0, 40.0, 40.0));
-            Kids  : Grid_Child_Info_Array (1 .. 1);
-         begin
-            Kids (1) := (Active      => True,
-                         Grid_Column => 1, Grid_Row => 1,
-                         Min_Width   => 20.0, Pref_Width  => 70.0,
-                         Min_Height  => 20.0, Pref_Height => 70.0,
-                         others      => <>);
-            Compute_Grid_Layout (Ctx, Kids);
-            return Grid_To_Rectangles (Kids) (1).Width;
-         end Column;
-      begin
-         Assert_Close (Column (Overflow_Clip), Column (Overflow_Visible),
-                       "a clipping grid keeps a wide child's floor as a visible one does");
-         Assert_True (Column (Overflow_Clip) > Column (Overflow_Hidden),
-                      "and a hidden one lets it go:" & Column (Overflow_Clip)'Image
-                      & Column (Overflow_Hidden)'Image);
-      end;
 
       Assert_Close
         (Axis_Minimum (Size (Px (0.0)), Size (Px (30.0)), Overflow_Visible,
@@ -2011,9 +1685,7 @@ procedure Layout_Flex_Grid_Test is
          Overflow_Y      => Overflow_Auto,
          others          => <>);
       F : constant Flex_Layout_Context := Make_Flex_Context (Style, Box);
-      G : constant Grid_Layout_Context := Make_Grid_Context (Style, Box);
-      C : constant Grid_Child_Info :=
-        Make_Grid_Child_Info (Style, Preferred => (50.0, 20.0), Minimum => (10.0, 5.0));
+      G : constant Grid_Layout_Context := Make_Explicit_Grid (Style);
    begin
       Assert_True (F.Container = Box and then F.Direction = Column
                    and then F.Wrap = Wrap and then F.Justify_Content = Space_Between
@@ -2022,109 +1694,85 @@ procedure Layout_Flex_Grid_Test is
       Assert_Close (F.Main_Gap, 5.0, "column: the main gap is row-gap");
       Assert_Close (F.Cross_Gap, 7.0, "column: the cross gap is column-gap");
 
-      Assert_True (G.Container = Box and then G.Columns = 3 and then G.Explicit_Rows = 2,
-                   "the grid context carries columns and rows");
-      Assert_Close (G.Row_Gap, 5.0, "grid row gap");
-      Assert_Close (G.Column_Gap, 7.0, "grid column gap");
-      Assert_True (G.Use_Preferred_Floor_X and then not G.Use_Preferred_Floor_Y,
-                   "the preferred floor follows each axis's overflow");
-
-      Assert_True (C.Active and then C.Grid_Column = 2 and then C.Grid_Row = 1
-                   and then C.Grid_Column_Span = 2 and then C.Grid_Row_Span = 1,
-                   "a grid item is placed by its style");
-      Assert_Close (C.Pref_Width, 50.0, "grid item preferred width");
-      Assert_Close (C.Min_Height, 5.0, "grid item minimum height");
+      Assert_True (G.Columns = 3 and then G.Explicit_Rows = 2,
+                   "the explicit grid has the columns and rows counted");
    end Test_Make_Contexts;
 
    procedure Test_Grid_Reports_Column_Widths is
-      Ctx  : Grid_Layout_Context :=
-        (Container  => (0.0, 0.0, 310.0, 0.0),
-         Columns    => 3,
-         Column_Gap => 5.0,
-         others     => <>);
-      Kids : Grid_Child_Info_Array (1 .. 2) :=
-        [1 => (Pref_Width => 40.0, Min_Width => 40.0, others => <>),
-         2 => (Grid_Column => 2, Grid_Row => 1, Grid_Column_Span => 2,
-               Min_Width => 250.0, others => <>)];
-      Cols : Adi.Layout_Util.Pixel_Array (1 .. 3);
+      Rects : Rectangle_Array (1 .. 2);
+      Cols  : Pixels (1 .. 3);
    begin
-      Ctx.Column_Tracks :=
-        (Count  => 3,
-         Tracks => [1 => (Kind => Track_Auto, Value => 0.0, others => <>),
-                    2 => (Kind => Track_Px, Value => 60.0, others => <>),
-                    3 => (Kind => Track_Fr, Value => 1.0, others => <>),
-                    others => <>]);
-      Compute_Grid_Layout (Ctx, Kids, Cols);
+      Lay_Out ((Of_Columns ([Auto_Track, Length_Track (Px (60.0)), Fr_Track (1.0)])
+                with delta Gap => Gap (Px (5.0))),
+               (0.0, 0.0, 310.0, 0.0),
+               [Wide (1, 40.0, 40.0), Wide (2, 250.0, 250.0, Span => 2)], Rects, Cols);
       Assert_Close (Cols (1), 40.0, "an auto column reports its content width");
-      Assert_Close (Cols (2), 122.5, "a px column a spanning item widens reports that width");
-      Assert_Close (Cols (3), 137.5, "a flexible column reports its share");
-      Assert_Close (Kids (2).Computed_Width, Cols (2) + 5.0 + Cols (3),
+      Assert_Close (Cols (2), 60.0, "a px column keeps its width under a wider span");
+      Assert_Close (Cols (3), 200.0, "a flexible column reports its share");
+      Assert_Close (Rects (2).Width, Cols (2) + 5.0 + Cols (3),
                     "the spanning item covers the columns reported");
-
-      Kids := [others => (Active => False, others => <>)];
-      Compute_Grid_Layout ((Ctx with delta Column_Tracks => (others => <>)),
-                           Kids (1 .. 0), Cols);
-      Assert_True (Cols = [0.0, 0.0, 0.0], "an empty grid reports zero columns");
    end Test_Grid_Reports_Column_Widths;
 
    --  Three 100-wide columns and 10-high rows, so a cell's position
    --  reads back as its column and row.
    procedure Test_Grid_Auto_Placement is
-      Ctx : constant Grid_Layout_Context :=
-        (Container             => (0.0, 0.0, 300.0, 0.0),
-         Columns               => 3,
-         Use_Preferred_Floor_Y => True,
-         others                => <>);
-
       function Item
         (Column, Row : Natural := 0; Column_Span, Row_Span : Positive := 1)
-         return Grid_Child_Info is
-        ((Grid_Column => Column, Grid_Row => Row,
-          Grid_Column_Span => Column_Span, Grid_Row_Span => Row_Span,
-          Pref_Height => 10.0, others => <>));
+         return Layout_Flex_Grid_Test.Item is
+        ((At_Cell (Column, Row, Column_Span, Row_Span), (0.0, 0.0), (0.0, 10.0)));
+
+      --  Where Items go, three columns or as many as Columns.
+      function Placed (Items : Item_Array; Columns : Positive := 3; Rows : Natural := 0)
+        return Rectangle_Array
+      is
+         Cols : Pixels (1 .. Columns);
+      begin
+         return R : Rectangle_Array (Items'Range) do
+            Lay_Out ((Of_Columns ([1 .. 3 => Length_Track (Px (100.0))])
+                      with delta Grid_Rows => Grid_Rows_Value (Rows)),
+                     (0.0, 0.0, 300.0, 0.0), Items, R, Cols);
+         end return;
+      end Placed;
 
       procedure Expect
-        (Kids : Grid_Child_Info_Array; I : Positive; Column, Row : Positive;
+        (Kids : Rectangle_Array; I : Positive; Column, Row : Positive;
          What : String) is
       begin
          Assert_True
-           (abs (Kids (I).Computed_X - 100.0 * Pixel_Type (Column - 1)) < Eps
-            and then abs (Kids (I).Computed_Y - 10.0 * Pixel_Type (Row - 1)) < Eps,
+           (abs (Kids (I).X - 100.0 * Pixel_Type (Column - 1)) < Eps
+            and then abs (Kids (I).Y - 10.0 * Pixel_Type (Row - 1)) < Eps,
             What & ": expected column" & Column'Image & " row" & Row'Image
-            & ", got x" & Kids (I).Computed_X'Image & " y" & Kids (I).Computed_Y'Image);
+            & ", got x" & Kids (I).X'Image & " y" & Kids (I).Y'Image);
       end Expect;
    begin
       declare
-         Kids : Grid_Child_Info_Array :=
-           [Item (Column => 1, Row => 1, Column_Span => 2), Item, Item];
+         Kids : constant Rectangle_Array := Placed
+           ([Item (Column => 1, Row => 1, Column_Span => 2), Item, Item]);
       begin
-         Compute_Grid_Layout (Ctx, Kids);
          Expect (Kids, 2, 3, 1, "an auto item skips cells a span covers");
          Expect (Kids, 3, 1, 2, "and the next one wraps to the next row");
       end;
 
       declare
-         Kids : Grid_Child_Info_Array :=
-           [Item (Row_Span => 2), Item, Item, Item, Item];
+         Kids : constant Rectangle_Array := Placed
+           ([Item (Row_Span => 2), Item, Item, Item, Item]);
       begin
-         Compute_Grid_Layout (Ctx, Kids);
          Expect (Kids, 4, 2, 2, "a row span keeps its column taken below it");
          Expect (Kids, 5, 3, 2, "the row continues past it");
       end;
 
       declare
-         Kids : Grid_Child_Info_Array := [Item, Item (Column => 1), Item];
+         Kids : constant Rectangle_Array := Placed
+           ([Item, Item (Column => 1), Item]);
       begin
-         Compute_Grid_Layout (Ctx, Kids);
          Expect (Kids, 2, 1, 2, "a column-only item moves down to a free row");
          Expect (Kids, 3, 2, 2, "auto items continue from it");
       end;
 
       declare
-         Kids : Grid_Child_Info_Array :=
-           [Item, Item (Row => 2), Item (Row => 2), Item, Item];
+         Kids : constant Rectangle_Array := Placed
+           ([Item, Item (Row => 2), Item (Row => 2), Item, Item]);
       begin
-         Compute_Grid_Layout (Ctx, Kids);
          Expect (Kids, 2, 1, 2, "a row-only item takes the row's first column");
          Expect (Kids, 3, 2, 2, "the next one in that row takes the next column");
          Expect (Kids, 4, 2, 1, "auto items fill around row-only ones");
@@ -2132,83 +1780,70 @@ procedure Layout_Flex_Grid_Test is
       end;
 
       declare
-         Kids : Grid_Child_Info_Array :=
-           [Item, Item (Column_Span => 3), Item (Column_Span => 9)];
+         Kids : constant Rectangle_Array := Placed
+           ([Item, Item (Column_Span => 3)]);
       begin
-         Compute_Grid_Layout (Ctx, Kids);
          Expect (Kids, 2, 1, 2, "a span that does not fit the row starts the next");
-         Expect (Kids, 3, 1, 3, "a span past the grid is clamped to it");
-         Assert_Close (Kids (3).Computed_Width, 300.0, "the clamped span covers every column");
+         Assert_Close (Kids (2).Width, 300.0, "and covers every column");
       end;
 
       declare
-         Kids : Grid_Child_Info_Array :=
-           [Item (Column => 2, Row => 1), Item (Column => 2, Row => 1)];
+         Kids : constant Rectangle_Array := Placed
+           ([Item (Column => 2, Row => 1), Item (Column => 2, Row => 1)]);
       begin
-         Compute_Grid_Layout (Ctx, Kids);
          Expect (Kids, 1, 2, 1, "an item with both lines goes where it asks");
          Expect (Kids, 2, 2, 1, "even onto another");
       end;
 
       declare
-         Kids : Grid_Child_Info_Array := [Item, Item, Item (Column => 1)];
+         Kids : constant Rectangle_Array := Placed
+           ([Item, Item, Item (Column => 1)]);
       begin
-         Compute_Grid_Layout (Ctx, Kids);
          Expect (Kids, 3, 1, 2, "a column before the cursor's starts the next row");
       end;
 
       declare
-         Kids : Grid_Child_Info_Array :=
-           [(Item (Column => 1, Row => 1) with delta Active => False), Item];
+         Kids : constant Rectangle_Array := Placed
+           ([Item (Column => 9, Row => 1, Column_Span => 2)], Columns => 10);
       begin
-         Compute_Grid_Layout (Ctx, Kids);
-         Expect (Kids, 2, 1, 1, "an inactive item reserves nothing");
+         Expect (Kids, 1, 4, 1, "a column past the template is an implicit one, after empty ones");
+         Assert_Close (Kids (1).Width, 0.0, "as wide as the item needs");
       end;
 
       declare
-         Kids : Grid_Child_Info_Array := [Item (Column => 9, Row => 1, Column_Span => 2)];
+         Kids : constant Rectangle_Array := Placed
+           ([Item (Column_Span => 3), Item (Column_Span => 3), Item]);
       begin
-         Compute_Grid_Layout (Ctx, Kids);
-         Expect (Kids, 1, 3, 1, "a column past the grid is its last");
-         Assert_Close (Kids (1).Computed_Width, 100.0, "with its span cut to fit");
-      end;
-
-      declare
-         Kids : Grid_Child_Info_Array :=
-           [Item (Column_Span => 3), Item (Column_Span => 3), Item];
-      begin
-         Compute_Grid_Layout (Ctx, Kids);
          Expect (Kids, 2, 1, 2, "full-width spans stack");
          Expect (Kids, 3, 1, 3, "and the next item goes below them");
       end;
 
       declare
-         Kids : Grid_Child_Info_Array := [Item, Item (Column => 1, Row => 1)];
+         Kids : constant Rectangle_Array := Placed
+           ([Item, Item (Column => 1, Row => 1)]);
       begin
-         Compute_Grid_Layout (Ctx, Kids);
          Expect (Kids, 1, 2, 1, "an item placed later in order still claims its cell first");
       end;
 
       declare
-         Kids : Grid_Child_Info_Array := [Item (Row => 1, Column_Span => 3), Item (Row => 1)];
+         Kids : constant Rectangle_Array := Placed
+           ([Item (Row => 1, Column_Span => 3), Item (Row => 1)], Columns => 4);
       begin
-         Compute_Grid_Layout (Ctx, Kids);
-         Expect (Kids, 2, 1, 1, "a row-only item with no room left takes the first column");
+         Expect (Kids, 2, 4, 1, "a row-only item with no room left takes an implicit column");
       end;
 
       declare
-         Kids : Grid_Child_Info_Array := [for I in 1 .. 6 => Item];
+         Kids : constant Rectangle_Array := Placed
+           ([for I in 1 .. 6 => Item], Rows => 1);
       begin
-         Compute_Grid_Layout ((Ctx with delta Explicit_Rows => 1), Kids);
          Expect (Kids, 6, 3, 2, "items run past the declared row count");
       end;
 
       --  Row spans, a column-only span and auto items packed around them.
       declare
-         Kids : Grid_Child_Info_Array :=
-           [Item (Row_Span => 3), Item (Column => 2, Row_Span => 2), Item, Item, Item];
+         Kids : constant Rectangle_Array := Placed
+           ([Item (Row_Span => 3), Item (Column => 2, Row_Span => 2), Item, Item, Item]);
       begin
-         Compute_Grid_Layout (Ctx, Kids);
          Expect (Kids, 2, 2, 1, "a column-only span takes its column in the cursor's row");
          Expect (Kids, 3, 3, 1, "an auto item takes the cell left in that row");
          Expect (Kids, 4, 3, 2, "the next skips the cells both spans cover");
@@ -2217,23 +1852,22 @@ procedure Layout_Flex_Grid_Test is
 
       --  A span past Max_Grid_Span is read as it, and lays out at once.
       declare
-         Kids : Grid_Child_Info_Array :=
-           [Item (Row_Span => Natural'Last), Item (Column_Span => Natural'Last), Item];
+         Kids : constant Rectangle_Array := Placed
+           ([Item (Row_Span => Natural'Last), Item (Column_Span => Natural'Last), Item],
+            Columns => Max_Grid_Columns);
       begin
-         Compute_Grid_Layout (Ctx, Kids);
-         Assert_True (Kids (2).Computed_Y >= Kids (1).Computed_Y + Kids (1).Computed_Height - Eps
-                      and then abs (Kids (2).Computed_Width - 300.0) < Eps,
+         Assert_True (Kids (2).Y >= Kids (1).Y + Kids (1).Height - Eps
+                      and then abs (Kids (2).Width - 300.0) < Eps,
                       "a huge column span is cut to the grid and goes below the huge row span");
-         Assert_True (Kids (3).Computed_Y > Kids (2).Computed_Y,
+         Assert_True (Kids (3).Y > Kids (2).Y,
                       "and the next item after it, the cursor never going back");
       end;
 
       --  Row-only items in rows met in any order each continue their row.
       declare
-         Kids : Grid_Child_Info_Array :=
-           [Item (Row => 2), Item (Row => 1), Item (Row => 2), Item (Row => 1), Item (Row => 2)];
+         Kids : constant Rectangle_Array := Placed
+           ([Item (Row => 2), Item (Row => 1), Item (Row => 2), Item (Row => 1), Item (Row => 2)]);
       begin
-         Compute_Grid_Layout (Ctx, Kids);
          Expect (Kids, 3, 2, 2, "a row-only item follows the last one placed in its row");
          Expect (Kids, 4, 2, 1, "in each row");
          Expect (Kids, 5, 3, 2, "to the row's end");
@@ -2267,22 +1901,209 @@ procedure Layout_Flex_Grid_Test is
                        "on the last of the lines");
       end;
       declare
-         type Grid_Kids_Access is access Grid_Child_Info_Array;
-         Kids : constant Grid_Kids_Access :=
-           new Grid_Child_Info_Array'(1 .. Count => (Pref_Height => 10.0, others => <>));
-         Ctx : constant Grid_Layout_Context :=
-           (Container => (0.0, 0.0, 200.0, 0.0), Columns => 2,
-            Use_Preferred_Floor_Y => True, others => <>);
+         Style  : constant Resolved_Style := (Grid_Columns => 2, others => <>);
+         G      : Grid_Frame (Count);
+         Height : Pixel_Type;
+
+         function In_Px (L : Length_Value; Of_Size : Pixel_Type) return Pixel_Type is
+           (Length_To_Px (L, Of_Size));
       begin
-         Compute_Grid_Layout (Ctx, Kids.all);
-         Assert_Close (Kids (Count).Computed_X, 100.0, "the last of 2M grid items takes the second column");
-         Assert_Close (Kids (Count).Computed_Y, 10.0 * Pixel_Type (Count / 2 - 1), "of the last row");
+         Start_Grid (G, Style);
+         for I in 1 .. Count loop
+            Put_On_Lines (G, I, Style);
+         end loop;
+         Place_Items (G, Style);
+         Size_Columns (G, Style, (Definite, 200.0), In_Px'Access);
+         for I in 1 .. Count loop
+            Set_Need (G, Row_Axis, I,
+                      Least       => 0.0,
+                      Most        => Pixel_Type'Last,
+                      Min_Content => 10.0,
+                      Max_Content => 10.0,
+                      Margins     => 0.0,
+                      Definite    => True,
+                      Automatic   => False);
+         end loop;
+         Size_Rows (G, Style, (Kind => Max_Content_Constraint, others => <>), In_Px'Access, Height);
+         Find_Cells (G, Style, (0.0, 0.0, 200.0, Height));
+         Assert_Close (G.Cells_H.Data (Count).X, 100.0,
+                       "the last of 2M grid items takes the second column");
+         Assert_Close (G.Cells_H.Data (Count).Y, 10.0 * Pixel_Type (Count / 2 - 1), "of the last row");
       end;
    end Test_Huge_Child_Counts;
+
+   --  Grids of boxes in a block 300 wide, a box after each one; the
+   --  expected boxes are Chromium's.
+   procedure Test_Widget_Grids is
+      subtype Edges is Adi.Layout_Util.Pixel_Array (1 .. 4);
+      type Edges_Array is array (Positive range <>) of Edges;
+      Root, Grid, After : Widget_Handle;
+      Items : array (1 .. 5) of Widget_Handle;
+      Last  : Natural := 0;
+
+      function Styled (CSS : String) return Widget_Handle is
+         Sheet : Adi.CSS_Parser.Stylesheet;
+         Ok    : Boolean;
+      begin
+         return H : constant Widget_Handle := +Adi.Widget.Box.Create_Handle do
+            Sheet.Load_String (".x {" & CSS & "}", Ok);
+            Assert_True (Ok, "a sheet: " & CSS);
+            Set_Part_Styles (H, Sheet.Styles_For_Class ("x"));
+            Sheet.Destroy;
+         end return;
+      end Styled;
+
+      procedure Start (CSS : String; Root_CSS : String := "display: block;") is
+      begin
+         Root := Styled (Root_CSS);
+         Grid := Styled ("display: grid;" & CSS);
+         After := Styled ("height: 10px;");
+         Add_Child (Root, Grid);
+         Add_Child (Root, After);
+         Last := 0;
+      end Start;
+
+      --  An item of Style holding Count boxes of W by H, wrapping.
+      procedure Add
+        (CSS : String := ""; Count : Positive := 1; W : Positive := 10; H : Positive := 10)
+      is
+         Item : constant Widget_Handle := Styled
+           ("display: flex; flex-wrap: wrap; align-items: flex-start;"
+            & "align-content: flex-start;" & CSS);
+      begin
+         Add_Child (Grid, Item);
+         Last := Last + 1;
+         Items (Last) := Item;
+         for K in 1 .. Count loop
+            Add_Child
+              (Item, Styled ("flex: none; width:" & W'Image & "px; height:" & H'Image & "px;"));
+         end loop;
+      end Add;
+
+      --  The grid is Height high, and its items stand at Boxes.
+      procedure Expect (Height : Pixel_Type; Boxes : Edges_Array; What : String) is
+      begin
+         Set_Geometry (Root, (0.0, 0.0, 300.0, 1000.0));
+         Layout_Tree (Root);
+         Assert_Close (Get_Geometry (Grid).Height, Height, What & ": the grid's height");
+         Assert_Close (Get_Geometry (After).Y, Height, What & ": what follows starts below it");
+         for K in Boxes'Range loop
+            declare
+               G : constant Rectangle := Get_Geometry (Items (K));
+            begin
+               Assert_True
+                 ((for all E in Edges'Range =>
+                     abs (Edges'[G.X, G.Y, G.Width, G.Height] (E) - Boxes (K) (E)) <= 0.01),
+                  What & ": item" & K'Image & G'Image);
+            end;
+         end loop;
+         Destroy (Root);
+      end Expect;
+   begin
+      Start ("grid-template-columns: repeat(4, 1fr); gap: 10px 0px;");
+      Add ("grid-column: 1 / span 2;");
+      Add ("grid-column: 3; grid-row: 1 / span 2;");
+      Add;
+      Add;
+      Add ("grid-column: span 3;");
+      Expect (50.0,
+              [[0.0, 0.0, 150.0, 10.0], [150.0, 0.0, 75.0, 30.0], [225.0, 0.0, 75.0, 10.0],
+               [0.0, 20.0, 75.0, 10.0], [0.0, 40.0, 225.0, 10.0]],
+              "columns and spans");
+
+      Start ("grid-template-columns: 1fr 1fr;");
+      Add;
+      Add (H => 40);
+      Add;
+      Add;
+      Expect (50.0,
+              [[0.0, 0.0, 150.0, 40.0], [150.0, 0.0, 150.0, 40.0],
+               [0.0, 40.0, 150.0, 10.0], [150.0, 40.0, 150.0, 10.0]],
+              "each row as tall as its own items");
+
+      Start ("grid-template-columns: min-content 1fr;");
+      Add (Count => 2, W => 50);
+      Add (Count => 3, W => 100);
+      Expect (20.0, [[0.0, 0.0, 50.0, 20.0], [50.0, 0.0, 250.0, 20.0]],
+              "items wrapped at their columns' widths");
+
+      Start ("padding: 8px; gap: 6px;"
+             & "grid-template-columns: minmax(60px, 160px) minmax(200px, 1fr);");
+      Add;
+      Add;
+      Expect (26.0, [[8.0, 8.0, 78.0, 10.0], [92.0, 8.0, 200.0, 10.0]],
+              "a column gives way to the other's least");
+
+      Start ("height: 300px; grid-template-rows: 50px 1fr 25%;");
+      Add;
+      Add;
+      Add;
+      Expect (300.0,
+              [[0.0, 0.0, 300.0, 50.0], [0.0, 50.0, 300.0, 175.0], [0.0, 225.0, 300.0, 75.0]],
+              "rows of their own sizes");
+
+      Start ("grid-template-columns: repeat(3, 50px); grid-auto-columns: 40px;"
+             & "grid-auto-rows: 20px;");
+      Add ("grid-column: 4;");
+      Add;
+      Expect (40.0, [[150.0, 0.0, 40.0, 20.0], [0.0, 20.0, 50.0, 20.0]], "implicit tracks");
+
+      Start ("grid-auto-flow: column; grid-template-rows: 20px 20px; grid-auto-columns: 1fr;");
+      Add;
+      Add;
+      Add;
+      Expect (40.0,
+              [[0.0, 0.0, 150.0, 20.0], [0.0, 20.0, 150.0, 20.0], [150.0, 0.0, 150.0, 20.0]],
+              "items flowing down");
+
+      Start ("grid-template-columns: repeat(auto-fill, minmax(90px, 1fr));");
+      Add;
+      Expect (10.0, [1 => [0.0, 0.0, 100.0, 10.0]], "auto-fill keeps its empty columns");
+
+      Start ("grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));");
+      Add;
+      Add;
+      Expect (10.0, [[0.0, 0.0, 150.0, 10.0], [150.0, 0.0, 150.0, 10.0]],
+              "auto-fit drops them");
+
+      Start ("grid-template-columns: 100px 100px 100px; grid-template-rows: 60px;"
+             & "justify-items: center; align-items: end;");
+      Add (W => 20);
+      Add ("justify-self: end; align-self: center;", W => 20);
+      Add ("margin: 0px auto 6px 5px;", W => 20);
+      Expect (60.0,
+              [[40.0, 50.0, 20.0, 10.0], [180.0, 25.0, 20.0, 10.0], [205.0, 44.0, 20.0, 10.0]],
+              "alignment and margins");
+
+      --  In flex containers, which give the grid a height of their own.
+      Start ("grid-auto-rows: 60%; flex: 1;", "display: flex; height: 100px;");
+      Add;
+      Add;
+      Set_Geometry (Root, (0.0, 0.0, 300.0, 100.0));
+      Layout_Tree (Root);
+      Assert_Close (Get_Geometry (Grid).Height, 100.0, "a stretched grid keeps its height");
+      Assert_Close (Get_Geometry (Items (2)).Y, 60.0, "its percentage rows are of that");
+      Destroy (Root);
+
+      Start ("max-height: 60px;", "display: flex; flex-direction: column;");
+      Add (H => 50);
+      Add (H => 60);
+      Expect (60.0, [[0.0, 0.0, 300.0, 50.0], [0.0, 50.0, 300.0, 60.0]],
+              "rows past a max-height");
+
+      Start ("grid-template-columns: repeat(auto-fill, minmax(90px, 1fr));");
+      Add ("grid-column: span 2;");
+      Add;
+      Add;
+      Assert_Close (Get_Content_Min_Size (Grid).Height, 10.0,
+                    "a minimum height is with all the columns the items reach");
+      Destroy (Root);
+   end Test_Widget_Grids;
 
 begin
    Test_Support.Start_Suite ("layout_flex_grid_test");
 
+   Test_Widget_Grids;
    Test_Grid_Auto_Placement;
    Test_Huge_Child_Counts;
 
@@ -2301,15 +2122,12 @@ begin
    Test_Percentage_Cross_Size_Resolves_Against_The_Line;
    Test_Percentage_Main_Size_Resolves_Against_The_Container;
    Test_Measure_At_Width_Reports_The_Assigned_Width;
-   Test_Preferred_Floor_Is_Per_Axis;
    Test_Definite_Zero_Basis;
    Test_Flex_Margins;
    Test_Grid_Auto_And_Span;
    Test_Grid_Resize_And_Overflow_Policy;
    Test_Grid_Track_Sizing;
    Test_Size_Tracks;
-   Test_Grid_Fr_Content_Sized;
-   Test_Grid_Fr_Ample_Space;
    Test_Flex_RTL;
    Test_Grid_RTL;
    Test_Contexts_Carry_Direction;
@@ -2317,6 +2135,7 @@ begin
    --  Position layout tests
    Test_Relative_Subtree;
    Test_Grid_Areas;
+   Test_Grid_Written_Tracks;
    Test_Grid_Line_Names;
    Test_Relative_Offset_Px;
    Test_Absolute_Basic;

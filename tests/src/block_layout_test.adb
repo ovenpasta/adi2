@@ -709,7 +709,8 @@ procedure Block_Layout_Test is
              "absolute, between two insets, rtl");
       Check ((others => <>), (Tiny with delta Height => Set (Size (Pct (5.0)))),
              (0.0, 0.0, 40.0, 40.0), (0.0, 40.0, 20.0, 20.0), "a percentage height");
-      Check (Grid_Rules, (Tiny with delta Align_Self => Set (Align_Self_Value'(Center))),
+      Check (Grid_Rules, (Tiny with delta Align_Self   => Set (Align_Self_Value'(Center)),
+                                          Justify_Self => Set_Justify_Self (Justify_Center)),
              (30.0, 30.0, 40.0, 40.0), (100.0, 0.0, 20.0, 100.0), "centred in a grid cell",
              Next => (Next_Rules with delta Height => Set (Size (Px (100.0)))));
       Check (Flex_Row, (Shares with delta Padding => Set (CSS_Box (Px (20.0)))),

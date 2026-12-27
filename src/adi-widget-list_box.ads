@@ -184,6 +184,8 @@ private
       Selected       : Bool_Vectors.Vector;
       Row_Heights    : Height_Vectors.Vector;
       Cell_Rects     : Rect_Vectors.Vector;
+      --  The columns of its grid, 0 where its rows are stacked.
+      Columns        : Natural := 0;
       Current_Row    : Natural := 0;
       Anchor_Row     : Natural := 0;
       Hovered_Row    : Natural := 0;

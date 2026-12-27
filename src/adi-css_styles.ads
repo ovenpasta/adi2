@@ -1304,7 +1304,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    Default_Align_Content   : constant Align_Content_Value := Normal;
 
    --  justify-items and justify-self (CSS Box Alignment 3 6.2, 6.3),
-   --  which a document's grids read (docs/css_styling.md). flex-start is
+   --  which grids read (docs/css_styling.md). flex-start is
    --  Justify_Start, flex-end Justify_End, first baseline
    --  Justify_Baseline; safe and unsafe are read and not kept. Auto is
    --  justify-self's alone, the legacy forms justify-items'.

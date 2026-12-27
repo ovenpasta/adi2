@@ -223,6 +223,11 @@
   align-self: center;
 }
 
+/*  A control with a width of its own does not fill its cell. */
+.grid-centered {
+  justify-self: center;
+}
+
 /* ── Buttons ─────────────────────────────────── */
 
 .btn::main {

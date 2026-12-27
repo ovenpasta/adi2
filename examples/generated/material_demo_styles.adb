@@ -127,163 +127,170 @@ package body Material_Demo_Styles is
    procedure Register_Selectors_18
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("btn", Btn_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("grid-centered", Grid_Centered_Class_Part_Styles));
    end Register_Selectors_18;
    pragma No_Inline (Register_Selectors_18);
 
    procedure Register_Selectors_19
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("btn-primary", Btn_Primary_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("btn", Btn_Class_Part_Styles));
    end Register_Selectors_19;
    pragma No_Inline (Register_Selectors_19);
 
    procedure Register_Selectors_20
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("btn-secondary", Btn_Secondary_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("btn-primary", Btn_Primary_Class_Part_Styles));
    end Register_Selectors_20;
    pragma No_Inline (Register_Selectors_20);
 
    procedure Register_Selectors_21
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("btn-row", Btn_Row_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("btn-secondary", Btn_Secondary_Class_Part_Styles));
    end Register_Selectors_21;
    pragma No_Inline (Register_Selectors_21);
 
    procedure Register_Selectors_22
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("field-label", Field_Label_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("btn-row", Btn_Row_Class_Part_Styles));
    end Register_Selectors_22;
    pragma No_Inline (Register_Selectors_22);
 
    procedure Register_Selectors_23
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("text-field", Text_Field_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("field-label", Field_Label_Class_Part_Styles));
    end Register_Selectors_23;
    pragma No_Inline (Register_Selectors_23);
 
    procedure Register_Selectors_24
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("combo", Combo_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("text-field", Text_Field_Class_Part_Styles));
    end Register_Selectors_24;
    pragma No_Inline (Register_Selectors_24);
 
    procedure Register_Selectors_25
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("setting-row", Setting_Row_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("combo", Combo_Class_Part_Styles));
    end Register_Selectors_25;
    pragma No_Inline (Register_Selectors_25);
 
    procedure Register_Selectors_26
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("setting-label", Setting_Label_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("setting-row", Setting_Row_Class_Part_Styles));
    end Register_Selectors_26;
    pragma No_Inline (Register_Selectors_26);
 
    procedure Register_Selectors_27
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("setting-switch", Setting_Switch_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("setting-label", Setting_Label_Class_Part_Styles));
    end Register_Selectors_27;
    pragma No_Inline (Register_Selectors_27);
 
    procedure Register_Selectors_28
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("combo-dropdown", Combo_Dropdown_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("setting-switch", Setting_Switch_Class_Part_Styles));
    end Register_Selectors_28;
    pragma No_Inline (Register_Selectors_28);
 
    procedure Register_Selectors_29
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("combo-option", Combo_Option_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("combo-dropdown", Combo_Dropdown_Class_Part_Styles));
    end Register_Selectors_29;
    pragma No_Inline (Register_Selectors_29);
 
    procedure Register_Selectors_30
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("dialog-backdrop", Dialog_Backdrop_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("combo-option", Combo_Option_Class_Part_Styles));
    end Register_Selectors_30;
    pragma No_Inline (Register_Selectors_30);
 
    procedure Register_Selectors_31
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("dialog-panel", Dialog_Panel_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("dialog-backdrop", Dialog_Backdrop_Class_Part_Styles));
    end Register_Selectors_31;
    pragma No_Inline (Register_Selectors_31);
 
    procedure Register_Selectors_32
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("dialog-message", Dialog_Message_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("dialog-panel", Dialog_Panel_Class_Part_Styles));
    end Register_Selectors_32;
    pragma No_Inline (Register_Selectors_32);
 
    procedure Register_Selectors_33
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("dialog-title", Dialog_Title_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("dialog-message", Dialog_Message_Class_Part_Styles));
    end Register_Selectors_33;
    pragma No_Inline (Register_Selectors_33);
 
    procedure Register_Selectors_34
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("dialog-btn-row", Dialog_Btn_Row_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("dialog-title", Dialog_Title_Class_Part_Styles));
    end Register_Selectors_34;
    pragma No_Inline (Register_Selectors_34);
 
    procedure Register_Selectors_35
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("dialog-btn", Dialog_Btn_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("dialog-btn-row", Dialog_Btn_Row_Class_Part_Styles));
    end Register_Selectors_35;
    pragma No_Inline (Register_Selectors_35);
 
    procedure Register_Selectors_36
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("grid-slider", Grid_Slider_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("dialog-btn", Dialog_Btn_Class_Part_Styles));
    end Register_Selectors_36;
    pragma No_Inline (Register_Selectors_36);
 
    procedure Register_Selectors_37
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("slider", Slider_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("grid-slider", Grid_Slider_Class_Part_Styles));
    end Register_Selectors_37;
    pragma No_Inline (Register_Selectors_37);
 
    procedure Register_Selectors_38
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("num-field", Num_Field_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("slider", Slider_Class_Part_Styles));
    end Register_Selectors_38;
    pragma No_Inline (Register_Selectors_38);
 
    procedure Register_Selectors_39
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("context-menu", Context_Menu_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("num-field", Num_Field_Class_Part_Styles));
    end Register_Selectors_39;
    pragma No_Inline (Register_Selectors_39);
 
    procedure Register_Selectors_40
      (S : in out Adi.CSS_Source.Style_Source) is
    begin
-      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("context-menu-item", Context_Menu_Item_Class_Part_Styles));
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("context-menu", Context_Menu_Class_Part_Styles));
    end Register_Selectors_40;
    pragma No_Inline (Register_Selectors_40);
+
+   procedure Register_Selectors_41
+     (S : in out Adi.CSS_Source.Style_Source) is
+   begin
+      Adi.CSS_Source.Add_Static_Entry (S, Adi.CSS_Source.Class_Entry ("context-menu-item", Context_Menu_Item_Class_Part_Styles));
+   end Register_Selectors_41;
+   pragma No_Inline (Register_Selectors_41);
 
    procedure Register_Selectors
      (S : in out Adi.CSS_Source.Style_Source) is
@@ -328,6 +335,7 @@ package body Material_Demo_Styles is
       Register_Selectors_38 (S);
       Register_Selectors_39 (S);
       Register_Selectors_40 (S);
+      Register_Selectors_41 (S);
    end Register_Selectors;
 
 end Material_Demo_Styles;

@@ -3008,8 +3008,8 @@ package body Adi.CSS_Parser is
          return False;
       elsif Used in For_Columns | For_Rows and then V = "none" then
          return True;
-      elsif Used in For_Columns | For_Rows and then CSS_Integer (V, N) then
-         --  As many equal columns; rows sized by their content.
+      elsif Used in For_Columns | For_Rows and then CSS_Integer (V, N) and then N /= 0 then
+         --  As many equal columns; rows sized by their content. 0 is a length.
          if N not in Track_Count then
             return False;
          end if;

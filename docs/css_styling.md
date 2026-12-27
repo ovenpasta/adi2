@@ -497,7 +497,7 @@ A `min-width` above a `max-width` wins, and likewise for the heights — CSS 2.1
 >
 > A child narrower than the content area stays where the content starts unless its side margins say otherwise. `margin: 0 auto` centres it, one auto side margin pushes it to the other edge — CSS 2.1 [§10.3.3](https://www.w3.org/TR/CSS21/visudet.html#blockwidth). Neither `gap` nor `justify-content` reaches block layout. Use `display: flex` for anything the stack cannot express, and `flex-grow` to divide what is left over.
 >
-> In a flex container auto margins take the line's free space on both axes instead (see the flex section). In a grid they count as zero.
+> In a flex container auto margins take the line's free space on both axes instead (see the flex section). In a grid they take the free space of the item's cell, before alignment does.
 
 #### What a percentage size resolves against
 
@@ -757,15 +757,18 @@ Two values are read and have no effect:
 | `place-content` | `align-content` [`justify-content`] | `place-content: center space-between;` |
 
 `justify-items` and `justify-self` (CSS Box Alignment 3 §6.2, §6.3) apply
-in an HTML view's grids; flex layout ignores them as CSS does, and block
+in grids; flex layout ignores them as CSS does, and block
 layout does not justify boxes. `flex-start` is read as `start` and
 `flex-end` as `end`. `self-start` and `self-end` are the sides the item's
 own `direction` starts and ends at, wherever a value takes them. `safe`
 and `unsafe` are read before a position and not kept: a position
 overflows either side. `first baseline` is `baseline`. A `place-content` of
 one value is dropped where `align-content` and `justify-content` do not
-both take it. An HTML view's grid aligns its tracks and items
-(`docs/html_view_spec.md`); a widget grid reads `align-self` alone.
+both take it. A grid places its tracks by `justify-content` and
+`align-content`, and an item in its cell by `justify-self` across and
+`align-self` down, else the grid's `justify-items` and `align-items`. An
+item whose size is `auto` fills its cell under `stretch` and `normal`;
+otherwise it is as large as its content.
 
 A line (CSS Grid 8.3) is `auto`; an integer other than zero, negative
 counting from the end of the explicit grid; a name, or a name with an
@@ -776,15 +779,13 @@ shorthand given one name sets its end line to that name too, and
 
 In a container with `direction: rtl` column 1 is at the right and the tracks run leftwards from the container's right edge.
 
-A widget grid's items are placed as CSS Grid's sparse auto-placement
-places them, with no implicit columns; the HTML view adds those, and
-reads `grid-auto-flow` (`docs/html_view_spec.md`). An item with both a
-column and a row goes there, overlapping or not. An item with only a row
-takes the first free columns in that row, or the first column when none
-are free. The rest follow one cursor row by row to the first area
-nothing placed covers; an item with only a column moves down to the
-first row where that column is free. A span is clamped to the columns
-there are.
+Items are placed by CSS Grid 8.5. An item with both a column and a row
+goes there, overlapping or not. An item with only a row takes the first
+free columns in that row. The rest follow one cursor row by row to the
+first area nothing placed covers; an item with only a column moves down to
+the first row where that column is free. `dense` starts each from the
+first cell again, and `column` swaps rows and columns. Items past the
+template, or before it, make implicit tracks.
 
 #### Named lines
 
@@ -797,9 +798,7 @@ name alone first takes the first `name-start` (for a start line) or
 `[content-start]` and `[content-end]`, and `grid-area: main` an area's
 rows and columns; otherwise the N-th line of the name, counted from the
 end for a negative N. Lines past the explicit grid carry every name, so
-a name with too few lines lands past the grid, on an implicit track. A
-widget grid makes implicit rows after the grid alone: a column past the
-last is held to it, and a line before the first is read as the first.
+a name with too few lines lands past the grid, on an implicit track.
 Two lines the wrong way round swap, an equal pair spans one track, of
 two spans the end's is dropped, and a span of a name with nothing to
 count from spans one track.
@@ -833,38 +832,22 @@ end line `span 2`), so they cascade as the longhands do.
 #### Track lists
 
 A track list is sizes between spaces, with `[line names]` and `repeat()`
-(CSS Grid 7.2). Every size and both forms of `repeat()` are read and kept
-in the style. Layout uses the columns alone, and only the sizes in the
-first table:
+(CSS Grid 7.2). Columns and rows are sized by CSS Grid 12, in widgets and
+the HTML view alike:
 
-| Column size | Meaning |
+| Size | Meaning |
 |-------|---------|
-| `auto` | Column sizes to fit its content |
-| `Xfr` | Column takes a fractional share of remaining space (e.g. `1fr`, `2fr`) |
-| `Xpx` | Column has a fixed pixel width, following the `px` convention |
-| `Xpix` | Column is exactly X renderer pixels |
-| `Xem`, `Xrem` | Column is X times the default font size, or for `rem` the root font size |
-| `min-content` | Column sizes to its items' min-content contributions (an item of a definite width contributes that width), whatever the overflow |
-| `max-content` | Laid out as `auto` |
-| `minmax(min, max)` | `min` is the column's minimum: `auto`, its items' automatic minimum; a length (`0` too), its base size, which its items do not raise; `min-content` or `max-content`, its items' contributions. A length `max` is one the column grows to from its minimum, taking free space up to `max` before `fr` columns do; any other `max` sizes the column. `min` may not be `fr` |
+| a length, a percentage, `calc()` | That size. A percentage is of the grid's content box, and `auto` while that is not known |
+| `auto` | Between the items' minimum and their preferred size, sharing free space under `justify-content` or `align-content` `normal` and `stretch` |
+| `Xfr` | A share of the space the other tracks leave (e.g. `1fr`, `2fr`), no less than the items' minimum |
+| `min-content`, `max-content` | The items' min-content or max-content contributions |
+| `minmax(min, max)` | From `min` up to `max`; `min` may not be `fr`. `minmax(0, 1fr)` does not hold its items' minimum |
+| `fit-content(length)` | The items' preferred size, up to the length, no less than their minimum |
 | `repeat(N, track list)` | The sizes and line names N times: `repeat(3, auto) 1fr` is `auto auto auto 1fr` |
+| `repeat(auto-fill, ...)`, `repeat(auto-fit, ...)` | As many times as fit; `auto-fit` drops the tracks no item is in |
 
-The table is what widgets lay out. The HTML view sizes columns and rows
-by CSS Grid 12, every size here in both, auto-repeat and `grid-auto-*`
-too (`docs/html_view_spec.md`).
-
-**Read, not laid out yet, by widgets:**
-
-- A percentage, a viewport length, `dp`, a `calc()` that is not a plain
-  length, `fit-content(length)`, `0fr`, `repeat(auto-fill, ...)` and
-  `repeat(auto-fit, ...)`. A template naming one of them is laid out as
-  `none`: one column, or as many as its areas have. It still replaces an
-  earlier declaration.
-- Row sizes: rows are counted, and each is as tall as its content and an
-  equal share of the height left.
-- `grid-auto-rows`, `grid-auto-columns` and `grid-auto-flow`: rows past
-  the template are sized by their content, items flow by row, and no
-  column is added.
+Implicit tracks take `grid-auto-rows` and `grid-auto-columns`, `auto`
+where those are not set.
 
 A list holds one auto-repeat, beside sizes that have a length or a
 percentage on one side at least (CSS Grid 7.2.3.2): `1fr repeat(auto-fill,
@@ -887,9 +870,8 @@ grid-template-columns: 3;
 ```
 
 **Sizing semantics:**
-- `auto` columns are sized to the maximum preferred width of their single-span children; they expand for `min-width` constraints.
-- `fr` columns receive a proportional share of the space left after all `auto` and `px` columns are sized. During content measurement (e.g. when the grid is inside a flex parent and sized by its content), `fr` columns contribute their children's intrinsic minimum width — not the full preferred width. This follows CSS `minmax(auto, Xfr)` semantics: the grid is wide enough to display `fr` content at its minimum, but `fr` columns remain shrinkable so text can wrap when the container is constrained. `minmax(0, Xfr)` contributes nothing of its children: its content overflows the column rather than holding it open (CSS Grid 6.6).
-- A template counts the tracks its list holds; `Grid_Columns` and `Grid_Rows` count where the list has none. `grid-template-columns: 3` is three `1fr` columns, `grid-template-rows: 3` a count of rows without sizes.
+- A widget grid sized by its content (e.g. inside a flex parent) counts its `fr` columns at their items' minimum width, not the preferred one, so text in them wraps ([Layout minimums](layout_minimums.md#grid)).
+- A template counts the tracks its list holds; `Grid_Columns` and `Grid_Rows` count where the list has none. `grid-template-columns: 3` is three `1fr` columns, `grid-template-rows: 3` a count of rows without sizes, and `0` a track of 0px.
 - `grid-template-columns: none` is the property's initial value and names both: a count of zero and a track list of no tracks. Both are named values rather than absences, so a rule declaring `none` takes the tracks off a less specific rule.
 - A value outside the grammar is invalid, and the whole declaration is dropped: `grid-template-columns: red blue` leaves the property to the cascade rather than becoming two columns.
 - A template past `Max_Grid_Tracks` (16) keeps its count and gives up its sizes, and columns their line names; with an auto-repeat it is invalid, as is a `grid-auto-*` list past it.
@@ -2324,8 +2306,6 @@ so a feature the HTML view has and widgets do not never passes silently.
 - **Selectors are one compound** — a widget's tag, classes, id, `[property]` conditions and pseudo-classes. Descendant and child combinators (`.parent .child`, `.parent > .child`) are outside the grammar
 - **`@media`** is outside the grammar of widget stylesheets; the HTML view resolves it (`docs/html_view_spec.md`)
 - **One `box-shadow` per rule** — of a comma-separated list, the first shadow is drawn
-- **Grid sizes and flow read and not laid out** by widgets — see [Track lists](#track-lists)
-- **No implicit columns** in widgets — a column line past the explicit grid, a name with too few lines among them, is held to the last column; a line before the first is read as the first
 - **16 tracks** — a template past `Max_Grid_Tracks` keeps its count and drops its sizes
 - **Line names are bounded** — `Adi.Grid_Lines`' limits (`docs/limits.md`): a track list past them is invalid and dropped, and so is an area name or a placement name longer than `Max_Name_Length`. Lines naming a name share a store (`Max_Grid_Line_Values`), as do items' sets of four (`Max_Grid_Line_Sets`): past them a new placement is dropped, or an item's lines read as unnamed
 - **First transition wins** — Comma-separated transitions use the first entry's timing for all properties

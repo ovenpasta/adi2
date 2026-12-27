@@ -5189,7 +5189,7 @@ procedure Css_Parser_Test is
          new String'("repeat(3, garbage)"),
          new String'("repeat(2, red)"),
          new String'("repeat(3, -1fr)"),
-         new String'("0"),
+         new String'("-3"),
          new String'("10 20")];
 
       type Read_Case is record
@@ -5205,7 +5205,8 @@ procedure Css_Parser_Test is
          (new String'("auto 1fr"), 2),
          (new String'("40pix 1fr"), 2),
          (new String'("repeat(2, auto) 1fr"), 3),
-         (new String'("3"), 3)];
+         (new String'("3"), 3),
+         (new String'("0"), 1)];
 
       Over : constant Positive := Max_Grid_Tracks + 1;
    begin

@@ -2094,7 +2094,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Prop_Mask_Image, Prop_Mask_Size, Prop_Mask_Position,
       Prop_Top, Prop_Right, Prop_Bottom, Prop_Left,
       --  Visual
-      Prop_Opacity, Prop_Cursor, Prop_Box_Shadow,
+      Prop_Opacity, Prop_Transform, Prop_Cursor, Prop_Box_Shadow,
       --  Object/Image
       Prop_Object_Fit, Prop_Object_Position,
       --  Flexbox Container
@@ -2395,7 +2395,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
 
    --  The properties Apply_Property and Clear_Property carry, and so
    --  the ones Adi.Widget_Styles' composer offers a setter for: every
-   --  CSS_Property, with no exception. Composing does not ask for a
+   --  CSS_Property but Prop_Transform, which a document's slots alone
+   --  hold and a Style_Rules has no field for. Composing does not ask for a
    --  field of one's own -- Prop_Overflow owns none and names both
    --  axes through Set_Overflow_Shorthand above, which is the same
    --  expansion Adi.CSS_Parser gives the declaration.
@@ -2404,22 +2405,24 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  per property, and the two case statements above have no `others`.
    --  It stands as the answer a caller deciding whether to emit a chain
    --  step reads, and as what the composer's tests hold the set to.
-   Composable_Properties : constant CSS_Property_Set := [others => True];
+   Composable_Properties : constant CSS_Property_Set :=
+     [Prop_Transform => False, others => True];
 
    --  Which of a property's values a slot carries. First_Part is the
    --  one most properties use; an edge or corner uses the position of
    --  its Edge or Corner literal, a gap axis its own, a grid template's
    --  track list the second of grid-template-columns' and -rows', a
    --  placement longhand the position of its Grid_Line_Edge literal in
-   --  grid-area, and
+   --  grid-area,
    --  background-position, -size and -repeat those after the first of
-   --  background-image's.
+   --  background-image's, and `translate` the one after `transform`.
    type Slot_Part is range 0 .. 3;
 
    First_Part      : constant Slot_Part := 0;
    Gap_Row_Part    : constant Slot_Part := 0;
    Gap_Column_Part : constant Slot_Part := 1;
    Tracks_Part     : constant Slot_Part := 1;
+   Translate_Part  : constant Slot_Part := 1;
 
    function Line_Part (E : Grid_Line_Edge) return Slot_Part is
      (Slot_Part (Grid_Line_Edge'Pos (E)));
@@ -2433,7 +2436,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    Parted_Properties : constant CSS_Property_Set :=
      [Prop_Padding | Prop_Margin | Prop_Border_Width | Prop_Border_Color
       | Prop_Border_Style | Prop_Border_Radius | Prop_Gap
-      | Prop_Grid_Columns | Prop_Grid_Rows | Prop_Grid_Area => True,
+      | Prop_Grid_Columns | Prop_Grid_Rows | Prop_Grid_Area
+      | Prop_Transform => True,
       others => False];
 
    --  Sets P in S to the value R names, reading R as the type P holds.
@@ -2441,7 +2445,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  The three-argument form names the property's whole value, so
    --  `padding` takes a CSS_Box_Value and reaches all four edges.
    procedure Apply_Property
-     (S : in out Style_Rules; P : CSS_Property; R : Value_Ref);
+     (S : in out Style_Rules; P : CSS_Property; R : Value_Ref)
+     with Pre => Composable_Properties (P);
 
    --  One part of a property whose values cascade separately: the edge
    --  or corner at Part's position, a gap axis, or the track list. The
@@ -2450,7 +2455,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  reads Part as First_Part and takes its whole value.
    procedure Apply_Property
      (S : in out Style_Rules; P : CSS_Property; Part : Slot_Part;
-      R : Value_Ref);
+      R : Value_Ref)
+     with Pre => Composable_Properties (P);
 
    --  Takes P in S to cleared: named, and holding no value, which is
    --  what stops an earlier rule in the cascade showing through.
@@ -2523,12 +2529,12 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  A property whose values cascade one at a time -- a border or
    --  padding edge, a border-radius corner, a gap axis, the track
    --  lists travelling with grid-template-columns and -rows, a placement longhand of grid-area, the position, size and
-   --  repeat of background-image -- carries a slot per
+   --  repeat of background-image, transform beside translate -- carries a slot per
    --  value, so border-top-width from one rule and border-left-width
    --  from another both stand. Every other property carries one, and
    --  the shorthand `overflow` carries none: it is stored as its two
    --  axes. So a rule set naming the whole vocabulary at once is
-   --  eighty-five single slots and thirty-eight group slots, and
+   --  eighty-five single slots and forty group slots, and
    --  nothing composes past that -- merging and inheriting each answer
    --  with the union of two such lists.
    --
@@ -2536,7 +2542,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  is style_property_table_test, which measures it through Slots_Of
    --  on a rule set naming every property. A part added without raising
    --  this fails there rather than indexing past the list.
-   Max_Rule_Slots : constant := 123;
+   Max_Rule_Slots : constant := 125;
 
    function Slots_Of (S : Style_Rules)  return Rule_Slots;
    function Slots_Of (H : Rules_Handle) return Rule_Slots;
@@ -2722,13 +2728,16 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Unicode_Bidi     : Unicode_Bidi_Value := Default_Unicode_Bidi;
       Text_Overflow    : Text_Overflow_Value := Default_Text_Overflow;
       Text_Wrap_Mode   : Text_Wrap_Mode_Value := Default_Text_Wrap_Mode;
+      --  These two, in what would be alignment padding.
+      Cursor           : Cursor_Value := Default_Cursor;
+      Object_Fit       : Object_Fit_Value := Default_Object_Fit;
       Line_Height      : Line_Height_Value := Default_Line_Height;
 
       -- Layout (stored per-axis; `overflow` shorthand expands to both)
       Display          : Display_Value := Default_Display;
       Position         : Position_Value := Default_Position;
-      --  These two, Object_Fit and Border_Collapse below sit in what
-      --  would be alignment padding before the next field.
+      --  These two and Border_Collapse below sit in what would be
+      --  alignment padding before the next field.
       Box_Sizing       : Box_Sizing_Value := Default_Box_Sizing;
       Clear_Mode       : Clear_Kind := Default_Clear;
       Top              : Inset_Value := Default_Inset;
@@ -2751,8 +2760,11 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
 
       -- Visual
       Opacity          : Opacity_Value := Default_Opacity;
-      Cursor           : Cursor_Value := Default_Cursor;
-      Object_Fit       : Object_Fit_Value := Default_Object_Fit;
+      --  The moves of transform and of translate, which add up: an
+      --  interned CSS_Box_Value, transform's x and y its Top and Right,
+      --  translate's its Bottom and Left. No_Value_Ref when both are
+      --  none, which a move by zero is not.
+      Translation      : Value_Ref := No_Value_Ref;
       Box_Shadow       : Box_Shadow_Value := Default_Box_Shadow;
 
       -- Object/Image
@@ -2904,6 +2916,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Prop_Bottom              => True,
       Prop_Left                => True,
       Prop_Opacity             => False,
+      Prop_Transform           => True,
       Prop_Cursor              => False,
       Prop_Box_Shadow          => False,
       Prop_Object_Fit          => False,

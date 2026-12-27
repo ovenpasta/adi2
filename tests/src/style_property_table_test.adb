@@ -83,9 +83,10 @@ procedure Style_Property_Table_Test is
       or else L.Border_Spacing    /= R.Border_Spacing
       or else L.Caption_Side      /= R.Caption_Side
       or else L.Z_Index           /= R.Z_Index
+      or else L.Translation       /= R.Translation
       or else L.Box_Sizing        /= R.Box_Sizing);
 
-   --  A style that differs from the default in every one of the 95
+   --  A style that differs from the default in every one of the 96
    --  value fields, so copying one property's fields out of it is a change
    --  the test can see.
    Contrast : constant Resolved_Style :=
@@ -144,6 +145,7 @@ procedure Style_Property_Table_Test is
       Mask_Size           => (Kind => Mask_Cover, others => <>),
       Mask_Position       => Object_Position (Pos_Right, Pos_Bottom),
       Opacity             => 0.5,
+      Translation         => Intern (CSS_Box (Px (1.0), Px (2.0), Px (3.0), Px (4.0))),
       Cursor              => Cursor_Pointer,
       Box_Shadow          => Shadow (Px (1.0), Px (2.0), Px (3.0), Px (4.0),
                                      RGB (13, 14, 15)),
@@ -218,7 +220,7 @@ procedure Style_Property_Table_Test is
       Prop_Fill                | Prop_Stroke           | Prop_Fill_Rule    |
       Prop_Stroke_Linecap      | Prop_Stroke_Linejoin  | Prop_Stroke_Dasharray |
       Prop_Border_Collapse     | Prop_Border_Spacing   | Prop_Z_Index          | Prop_Box_Sizing |
-      Prop_Caption_Side
+      Prop_Caption_Side        | Prop_Transform
         => True,
       others => False];
 
@@ -491,8 +493,8 @@ procedure Style_Property_Table_Test is
       Section ("Inherit_From carries what the inheritance table claims");
 
       Assert (Set_Properties (All_Set)
-                = CSS_Property_Set'[Prop_Overflow => False, others => True],
-              "the parent style names every property");
+                = CSS_Property_Set'[Prop_Overflow | Prop_Transform => False, others => True],
+              "the parent style names every property a rule set holds");
 
       --  Two claims, and the table is only honest if both hold: that it
       --  still says what the hand-written Inherit_From did, and that the
@@ -518,16 +520,17 @@ procedure Style_Property_Table_Test is
    --
    --  All_Set is a named aggregate over every Style_Rules component, so
    --  a new field stops this unit compiling until it is named there
-   --  too. A document's sheet alone sets background-image's geometry: a
-   --  rule set holds none.
+   --  too. A document's sheet alone sets background-image's geometry,
+   --  transform and translate: a rule set holds none.
    procedure Test_Slot_Bound_Holds_The_Vocabulary is
       Every : constant Rule_Slots := Slots_Of (All_Set);
+      Moves : constant := 2;
    begin
       Section ("Max_Rule_Slots is what the whole vocabulary fills");
 
-      Assert (Slot_Count (Every) + Background_Geometry'Length = Max_Rule_Slots,
+      Assert (Slot_Count (Every) + Background_Geometry'Length + Moves = Max_Rule_Slots,
               "a rule set naming every property fills the list, but for the"
-              & " background's geometry, not" & Natural'Image (Slot_Count (Every)) & " of"
+              & " background's geometry and the transforms, not" & Natural'Image (Slot_Count (Every)) & " of"
               & Natural'Image (Max_Rule_Slots));
    end Test_Slot_Bound_Holds_The_Vocabulary;
 

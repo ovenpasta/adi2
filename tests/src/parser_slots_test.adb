@@ -60,25 +60,29 @@ procedure Parser_Slots_Test is
    --  where the parser wrote what Slots_Of would have written.
    --  Resolve reads the slots themselves; resolving the record they
    --  name is the reference it answers to.
-   --  background-position, -size and -repeat are slots alone.
+   --  background-position, -size and -repeat, transform and translate
+   --  are slots alone.
    procedure Check_Resolves (L : Rule_Slots; Where : String) is
       Got : constant Resolved_Style :=
-        (Resolve (L) with delta Background_Geometry => No_Background_Geometry);
+        (Resolve (L) with delta Background_Geometry => No_Background_Geometry,
+                                Translation         => No_Value_Ref);
    begin
       Assert (Got = Resolve (Rules_Of (L)),
               Where & ": resolving the slots answers what resolving the"
               & " rule set they name answers");
    end Check_Resolves;
 
-   function Has_Geometry (L : Rule_Slots) return Boolean is
+   function Slots_Alone (L : Rule_Slots) return Boolean is
      (for some I in 1 .. Slot_Count (L) =>
-        Slot_Property (L, I) = Prop_Background_Image and then Slot_Part_Of (L, I) /= First_Part);
+        Slot_Property (L, I) = Prop_Transform
+        or else (Slot_Property (L, I) = Prop_Background_Image
+                 and then Slot_Part_Of (L, I) /= First_Part));
 
    procedure Check_Canonical (L : Rule_Slots; Where : String) is
    begin
       Lists_Read := Lists_Read + 1;
       Check_Resolves (L, Where);
-      Assert (Has_Geometry (L) or else Slots_Of (Rules_Of (L)) = L,
+      Assert (Slots_Alone (L) or else Slots_Of (Rules_Of (L)) = L,
               Where & ": the slots the parser built are the slots"
               & " Slots_Of builds from the rule set they name");
       Assert (Slot_Count (L) <= Max_Rule_Slots,
@@ -279,7 +283,8 @@ procedure Parser_Slots_Test is
      & " transition: 0.2s;";
    Whole_Vocabulary : constant String :=
      In_A_Rule_Set
-     & " background-position: right; background-size: 1px; background-repeat: no-repeat;";
+     & " background-position: right; background-size: 1px; background-repeat: no-repeat;"
+     & " transform: translateX(1px); translate: 2px 3px;";
 
    procedure Test_A_Rule_Filling_The_List is
       Once  : constant Rule_Slots := Document_Slots_For (Whole_Vocabulary & " }",
@@ -603,7 +608,9 @@ procedure Parser_Slots_Test is
       D ("text-overflow: ellipsis", "text_overflow/0"),
       D ("text-wrap-mode: nowrap", "text_wrap_mode/0"),
       D ("top: 1px", "top/0"),
+      D ("transform: translate(1px, 2px)", "transform/0"),
       D ("transition: 0.2s", "transition/0"),
+      D ("translate: 1px", "transform/1"),
       D ("unicode-bidi: isolate", "unicode_bidi/0"),
       D ("vertical-align: middle", "vertical_align/0"),
       D ("visibility: hidden", "visibility/0"),

@@ -173,8 +173,8 @@ private package Adi.Widget.Html_View.Layout_Types is
 
    --  An outside list marker: it ends Gap before its item's border box,
    --  which starts Inset before its content, at Own; or as much further
-   --  in as a float beside the item starts its line, at Edge. Clip: the
-   --  clip open around the item's content, 0 for none.
+   --  in as a float beside the item starts its line, at Edge. Clip and
+   --  Layer: those open around the item's content, 0 for none.
    type Pending_Marker is record
       Marker : List_Marker_Run;
       Width  : Pixel_Type := 0.0;
@@ -184,6 +184,7 @@ private package Adi.Widget.Html_View.Layout_Types is
       Own    : Pixel_Type := 0.0;
       Edge   : Pixel_Type := 0.0;
       Clip   : Natural := 0;
+      Layer  : Natural := 0;
       Style  : Resolved_Style;
    end record;
 
@@ -565,13 +566,16 @@ private package Adi.Widget.Html_View.Layout_Types is
       Link_Node    : Natural := 0;
       --  Its entry in Layers, made where the flow met it.
       Layer        : Natural := 0;
+      --  The containing block of a fixed box in it, 0 for the view.
+      Fixed_Block  : Natural := 0;
    end record;
 
    package Absolute_Vectors is new Ada.Containers.Vectors
      (Index_Type => Positive, Element_Type => Absolute_Entry);
 
-   --  A positioned block: its panel, its border, and the relative
-   --  offsets open around it, which move it once the layout is done.
+   --  A positioned or transformed block: its panel, its border, and the
+   --  relative offsets open around it, which move it once the layout is
+   --  done.
    --  Its padding box is read from the panel when its absolutes are
    --  laid out, after anything that sizes the panel late.
    type Containing_Block is record
@@ -582,6 +586,8 @@ private package Adi.Widget.Html_View.Layout_Types is
       --  The innermost clip at it or around it: what clips the
       --  absolutes it contains.
       Clip   : Natural := 0;
+      --  Transformed, so fixed boxes are of it too.
+      Fixed  : Boolean := False;
    end record;
 
    package Containing_Vectors is new Ada.Containers.Vectors
@@ -611,6 +617,14 @@ private package Adi.Widget.Html_View.Layout_Types is
       --  context.
       Level   : Integer := 0;
       Context : Boolean := False;
+      --  Its translation (Resolved_Style's), Font the px of its em, and
+      --  the panel whose border box percentages are of, 0 once Move is
+      --  known. Move, how far it goes; from Resolve_Moves on, with the
+      --  layers around it.
+      Translation : Value_Ref := No_Value_Ref;
+      Font        : Pixel_Type := 0.0;
+      Panel       : Natural := 0;
+      Move        : Point := (0.0, 0.0);
    end record;
 
    package Paint_Layer_Vectors is new Ada.Containers.Vectors
@@ -1153,6 +1167,11 @@ private package Adi.Widget.Html_View.Layout_Types is
       Open_Layer            : Natural := 0;
       Absolute_Layer        : Natural := 0;
       Owned                 : Owned_Item_Vectors.Vector;
+      --  A layer has a translation.
+      Moved                 : Boolean := False;
+      --  The containing block of a fixed box in the absolute being laid
+      --  out, unless a transformed block inside it is.
+      Fixed_Block           : Natural := 0;
       Item_Orders           : Item_Order_Maps.Map;
       --  The table whose widest content is being measured, whose
       --  captions that measure passes over; 0 for none.

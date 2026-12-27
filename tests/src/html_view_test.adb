@@ -4272,6 +4272,8 @@ procedure Html_View_Test is
 
       --  Its area in a grid is its containing block (CSS Grid 9.1).
       Expect (Tracks, "grid-area: 2 / 2 / 3 / 3; right: 0; bottom: 0", 65.0, 65.0);
+      Expect (Tracks & "; position: static; transform: translate(10px, 20px)",
+              "grid-area: 2 / 2 / 3 / 3; right: 0; bottom: 0", 75.0, 85.0);
       Expect (Tracks, "grid-area: 2 / 2 / 3 / 3; left: 50%; top: 50%", 65.0, 60.0);
       Expect (Tracks, "grid-area: 2 / 2 / 3 / 3; inset: 0; margin: auto", 55.0, 50.0);
       Expect (Tracks, "grid-area: 2 / 2 / 3 / 3; inset: 0 0 auto auto; width: 50%", 65.0, 35.0);
@@ -4618,6 +4620,168 @@ procedure Html_View_Test is
 
    --  overflow: hidden clips a block's content to its padding box, per
    --  item, and keeps hidden links from taking clicks.
+   --  A translated box and what it holds are drawn, clicked, hovered and
+   --  selected where they went; the flow stays.
+   procedure Test_Transforms is
+      package HV renames Adi.Widget.Html_View;
+      W       : constant HV.Html_View_Handle := HV.Create_Handle;
+      Clicked : Unbounded_String;
+
+      procedure On_Link (Self : HV.Html_View_Handle; Href : String) is
+         pragma Unreferenced (Self);
+      begin
+         Clicked := To_Unbounded_String (Href);
+      end On_Link;
+
+      procedure Show (Body_HTML : String; Rules : String := "") is
+      begin
+         HV.Set_HTML
+           (W, "<style>body { margin: 0; font-size: 10px; line-height: 20px } p { margin: 0 }"
+               & Rules & "</style>" & Body_HTML);
+         Adi.Widget.Set_Geometry (+W, (0.0, 0.0, 400.0, 300.0));
+         Adi.Widget.Build_Items (+W);
+      end Show;
+
+      function Box (Needle : String) return Adi.Core.Rectangle is
+         Idx : constant Natural := Find_Text_Item_Index (W, Needle);
+      begin
+         Assert (Idx > 0, Needle & " is drawn");
+         return (if Idx = 0 then (others => 0.0) else Line_Item (W, Idx).Geometry);
+      end Box;
+
+      procedure At_Y (Needle : String; Want : Adi.Core.Pixel_Type) is
+      begin
+         Assert (Nearly_Equal (Box (Needle).Y, Want),
+                 Needle & " is at" & Want'Image & ", not" & Box (Needle).Y'Image);
+      end At_Y;
+
+      procedure At_X (Needle : String; Want : Adi.Core.Pixel_Type) is
+      begin
+         Assert (Nearly_Equal (Box (Needle).X, Want),
+                 Needle & " is from" & Want'Image & ", not" & Box (Needle).X'Image);
+      end At_X;
+
+      function Click (X, Y : Adi.Core.Pixel_Type) return String is
+      begin
+         Clicked := Null_Unbounded_String;
+         Adi.Widget.On_Mouse_Down (+W, X, Y, Adi.Core.Left_Button, 1);
+         Adi.Widget.On_Mouse_Up (+W, X, Y, Adi.Core.Left_Button);
+         return To_String (Clicked);
+      end Click;
+
+      function Link_Size return Float is
+        (Ref (Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, "link")).Style_Override)
+           .Font_Size.Amount);
+
+      Moved : constant String := "<p>first</p><p class='m'><a href='go'>link words</a></p><p>last</p>";
+   begin
+      Put_Line ("Test: transforms");
+      HV.Connect_Link_Click (W, On_Link'Unrestricted_Access);
+
+      --  Percentages are of its own border box; the flow stays.
+      Show (Moved, ".m { transform: translate(50%, 100px); translate: 10px 100% }");
+      At_X ("link", 210.0);
+      At_Y ("link", 140.0);
+      At_Y ("last", 40.0);
+      Assert (Click (215.0, 150.0) = "go", "a click where the link went follows it");
+      Assert (Click (5.0, 30.0) = "", "one where it was does not");
+
+      Show (Moved, ".m { transform: translateY(100px) } a:hover { font-size: 8px }");
+      Adi.Widget.Set_Hovered (+W);
+      Adi.Widget.On_Mouse_Move (+W, 5.0, 30.0);
+      Adi.Widget.Build_Items (+W);
+      Assert (Link_Size = 10.0, "the pointer where the link was hovers nothing");
+      Adi.Widget.On_Mouse_Move (+W, 5.0, 130.0);
+      Adi.Widget.Build_Items (+W);
+      Assert (Link_Size = 8.0, "where it went, the link");
+      Adi.Widget.Set_Hovered (+W, False);
+
+      --  A drag over the moved text selects it, highlighted there.
+      Show (Moved, ".m { transform: translateY(100px) }");
+      Adi.Widget.Set_Pressed (+W, True);
+      Adi.Widget.On_Mouse_Down (+W, 1.0, 130.0, Adi.Core.Left_Button, 1);
+      Adi.Widget.On_Mouse_Move (+W, 390.0, 130.0);
+      Adi.Widget.On_Mouse_Up (+W, 390.0, 130.0, Adi.Core.Left_Button);
+      Adi.Widget.Set_Pressed (+W, False);
+      Adi.Widget.Build_Items (+W);
+      Assert (HV.Selected_Text (W) = "link words", "a drag selects moved text: " & HV.Selected_Text (W));
+      declare
+         Marked : Natural := 0;
+      begin
+         for I in 1 .. Adi.Widget.Item_Count (+W) loop
+            declare
+               It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, I);
+            begin
+               if Adi.Widget."=" (It.Part, Adi.Widget.Selected_Part) then
+                  Marked := Marked + 1;
+                  Assert (Nearly_Equal (It.Geometry.Y, 120.0) and then Nearly_Equal (It.Geometry.Height, 20.0),
+                          "and is highlighted where it is, not at" & It.Geometry.Y'Image);
+               end if;
+            end;
+         end loop;
+         Assert (Marked = 1, "by one highlight, not" & Marked'Image);
+      end;
+
+      --  What scrolls ends where the boxes went; what measures the
+      --  document does not see them move, nor through a clip.
+      Show (Moved, ".m { transform: translateY(500px) }");
+      Assert (Nearly_Equal (Adi.Widget.Get_Scroll_Content_Height (+W), 540.0),
+              "a box moved down scrolls:" & Adi.Widget.Get_Scroll_Content_Height (+W)'Image);
+      Assert (Nearly_Equal (Adi.Widget.Measure_Content (+W).Height, 60.0),
+              "and leaves the document's height:" & Adi.Widget.Measure_Content (+W).Height'Image);
+      Show ("<div style='height: 400px'></div><p class='m'>up</p>", ".m { transform: translateY(-900px) }");
+      Assert (Nearly_Equal (Adi.Widget.Get_Scroll_Content_Height (+W), 420.0)
+              and then Nearly_Equal (Adi.Widget.Measure_Content (+W).Height, 420.0),
+              "one moved off the top changes neither");
+      Show ("<div style='height: 100px; overflow: hidden'><div class='m' style='height: 500px'>in</div></div>",
+            ".m { transform: translateY(-50px) }");
+      Assert (Nearly_Equal (Adi.Widget.Measure_Content (+W).Height, 100.0),
+              "a clipped box moved under its clip measures as the clip:"
+              & Adi.Widget.Measure_Content (+W).Height'Image);
+
+      --  It contains absolute and fixed boxes, by its padding box, an
+      --  absolute's own fixed ones too.
+      Show ("<p>top</p><div class='m'><p style='position: fixed; top: 5px'>fixed</p>"
+            & "<div style='position: absolute; top: 30px'>abs"
+            & "<p style='position: fixed; top: 60px'>deep</p></div></div>",
+            ".m { transform: translateY(0); border-top: 10px solid red; height: 90px }");
+      At_Y ("fixed", 35.0);
+      At_Y ("abs", 60.0);
+      At_Y ("deep", 90.0);
+
+      --  Nested moves add up; a stacking context paints over what follows.
+      Show ("<div class='m'>outer<p class='m'>inner</p></div><p>after</p>", ".m { translate: 0 10px }");
+      At_Y ("outer", 10.0);
+      At_Y ("inner", 40.0);
+      Assert (Find_Text_Item_Index (W, "after") < Find_Text_Item_Index (W, "outer"),
+              "a translated box paints above the flow");
+      Show ("<div class='m'><p class='m'><a href='go'>link words</a></p></div>", ".m { translate: 0 40px }");
+      Assert (Click (5.0, 90.0) = "go", "a link in both goes where its text does");
+
+      --  An em is of the box's own font; what it clips goes with it.
+      Show ("<p class='m'>words</p>",
+            ".m { font-size: 12px; translate: 2em 100px; height: 50px; overflow: hidden }");
+      At_X ("words", 24.0);
+      Assert (Adi.Core."=" (Line_Item (W, Find_Text_Item_Index (W, "words")).Clip, (24.0, 100.0, 400.0, 50.0)),
+              "a moved box clips where it went");
+
+      --  Not applied to a non-replaced inline box; to an inline-block
+      --  it is, its line and the inline around it staying.
+      Show ("<p>a <span class='m'>inline</span> <b style='background-color: rgb(1, 2, 3)'>x"
+            & "<span class='m' style='display: inline-block'>atomic</span></b></p>",
+            ".m { transform: translateY(50px) }");
+      At_Y ("inline", 0.0);
+      At_Y ("atomic", 50.0);
+      At_Y ("x", 0.0);
+
+      --  A marker is its item's, not the moved block's in it.
+      Show ("<ol><li><div class='m'>entry</div></li></ol>",
+            "ol { margin: 0 } .m { transform: translateY(50px) }");
+      At_Y ("entry", 50.0);
+      At_Y ("1.", 0.0);
+      New_Line;
+   end Test_Transforms;
+
    procedure Test_Overflow_Clip is
       W : constant Adi.Widget.Html_View.Html_View_Handle :=
         Adi.Widget.Html_View.Create_Handle;
@@ -11780,7 +11944,8 @@ procedure Html_View_Test is
          (U ("<p>text " & Image & "</p>"), 300.0),
          (U ("<table id='i'><caption>c</caption><tr><td>x</td></tr></table>"), 300.0),
          (U ("<div style='position: relative; top: 5px'><table id='i'><caption>c</caption>"
-             & "<tr><td>x</td></tr></table></div>"), 305.0)];
+             & "<tr><td>x</td></tr></table></div>"), 305.0),
+         (U ("<p id='i' style='transform: translateY(-30px)'>x</p>"), 270.0)];
 
       Fling_Ids : constant array (1 .. 2) of Unbounded_String := [U ("b"), U ("")];
 
@@ -12122,6 +12287,7 @@ begin
    Test_Positioning;
    Test_Absolute_Alignment;
    Test_Stacking;
+   Test_Transforms;
    Test_Overflow_Clip;
    Test_Line_Boxes;
    Test_Vertical_Align;

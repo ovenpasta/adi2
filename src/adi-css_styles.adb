@@ -1233,6 +1233,7 @@ package body Adi.CSS_Styles is
 
          -- Visual
          Opacity          => Opt_Opacity.Resolve (S.Opacity),
+         Translation      => No_Value_Ref,
          Cursor           => Opt_Cursor.Resolve (S.Cursor),
          Box_Shadow       => Opt_Box_Shadow.Resolve (S.Box_Shadow),
 
@@ -1379,6 +1380,7 @@ package body Adi.CSS_Styles is
          when Prop_Bottom => Target.Bottom := Source.Bottom;
          when Prop_Left => Target.Left := Source.Left;
          when Prop_Opacity => Target.Opacity := Source.Opacity;
+         when Prop_Transform => Target.Translation := Source.Translation;
          when Prop_Cursor => Target.Cursor := Source.Cursor;
          when Prop_Box_Shadow =>
             Target.Box_Shadow := Source.Box_Shadow;
@@ -1509,6 +1511,7 @@ package body Adi.CSS_Styles is
          when Prop_Bottom => return L.Bottom /= R.Bottom;
          when Prop_Left => return L.Left /= R.Left;
          when Prop_Opacity => return L.Opacity /= R.Opacity;
+         when Prop_Transform => return L.Translation /= R.Translation;
          when Prop_Cursor => return L.Cursor /= R.Cursor;
          when Prop_Box_Shadow => return L.Box_Shadow /= R.Box_Shadow;
          when Prop_Object_Fit => return L.Object_Fit /= R.Object_Fit;
@@ -2532,6 +2535,7 @@ package body Adi.CSS_Styles is
       Take (Home (S.Mask_Image));
       Take (Home (S.Mask_Size));
       Take (Home (S.Mask_Position));
+      Take (if Is_Stored (S.Translation) then Ref_Arena (S.Translation) else Global_Values);
       Take (Home (S.Box_Shadow));
       Take (Home (S.Object_Position));
       Take (Home (S.Gap));
@@ -4046,6 +4050,9 @@ package body Adi.CSS_Styles is
             S.Overflow_X := Set (Overflow_Of (R));
          when Prop_Overflow_Y =>
             S.Overflow_Y := Set (Overflow_Of (R));
+         --  A Style_Rules holds none.
+         when Prop_Transform =>
+            null;
          when Prop_Opacity =>
             S.Opacity := Set (Opacity_Of (R));
          when Prop_Cursor =>
@@ -4235,6 +4242,7 @@ package body Adi.CSS_Styles is
          when Prop_Overflow_X       => S.Overflow_X := Opt_Overflow.Cleared;
          when Prop_Overflow_Y       => S.Overflow_Y := Opt_Overflow.Cleared;
          when Prop_Opacity          => S.Opacity := Opt_Opacity.Cleared;
+         when Prop_Transform        => null;
          when Prop_Cursor           => S.Cursor := Opt_Cursor.Cleared;
          when Prop_Box_Shadow       => S.Box_Shadow := Opt_Box_Shadow.Cleared;
          when Prop_Flex_Direction   => S.Flex_Direction := Opt_Flex_Dir.Cleared;
@@ -4658,8 +4666,9 @@ package body Adi.CSS_Styles is
                end if;
 
             --  The shorthand owns no field: a rule set holds it as its
-            --  two axes, and those are the slots it carries.
-            when Prop_Overflow =>
+            --  two axes, and those are the slots it carries. Nor does
+            --  transform, a document's alone.
+            when Prop_Overflow | Prop_Transform =>
                null;
 
             when Prop_Color =>
@@ -5253,7 +5262,7 @@ package body Adi.CSS_Styles is
                      when Set_Value   => (Line_Named, Grid_Line_Of (E.Val)),
                      when Clear_Value => (State => Line_Cleared, others => <>));
                Named := True;
-            elsif not Is_Geometry (E) then
+            elsif not Is_Geometry (E) and then Composable_Properties (E.Prop) then
                case E.Op is
                   when Set_Value   => Apply_Property (S, E.Prop, E.Part, E.Val);
                   when Clear_Value => Clear_Property (S, E.Prop, E.Part);
@@ -5366,10 +5375,30 @@ package body Adi.CSS_Styles is
             | Prop_Border_Style | Prop_Outline_Width | Prop_Padding | Prop_Margin
             | Prop_Overflow | Prop_Overflow_X | Prop_Overflow_Y | Prop_Gap
             | Prop_Grid_Columns | Prop_Grid_Rows | Prop_Grid_Area
-            | Prop_Background_Image =>
+            | Prop_Background_Image | Prop_Transform =>
             null;
       end case;
    end Resolve_Slot;
+
+   --  The value of each part of Prop_Transform, none as No_Value_Ref.
+   type Translations is array (First_Part .. Translate_Part) of Value_Ref;
+
+   --  Both moves as Resolved_Style.Translation holds them.
+   function Both (Moves : Translations) return Value_Ref is
+      function Held (P : Slot_Part) return Object_Position_Value is
+         V : constant Object_Position_Value :=
+           (if Moves (P) = No_Value_Ref then Default_Object_Position
+            else Object_Position_Of (Moves (P)));
+      begin
+         --  One a full arena refused reads as no length either.
+         return (if V.Kind = Length_Pos then V else Object_Position (Zero_Length, Zero_Length));
+      end Held;
+      A : constant Object_Position_Value := Held (First_Part);
+      B : constant Object_Position_Value := Held (Translate_Part);
+   begin
+      return Intern (CSS_Box (Top    => A.X_Offset, Right => A.Y_Offset,
+                              Bottom => B.X_Offset, Left  => B.Y_Offset));
+   end Both;
 
    --  What a rule set naming nothing resolves to: every field at its
    --  initial value, the groups at their narrowest shape.
@@ -5393,6 +5422,7 @@ package body Adi.CSS_Styles is
       Gaps        : Gap_Value := Default_Gap;
       Lines       : Grid_Line_Set := Unnamed_Lines;
       Geometry    : Background_Geometry := [others => No_Background_Layers];
+      Moves       : Translations := [others => No_Value_Ref];
       Outline_W   : Length_Value := Opt_Outline_Width.Get_Default;
       Over_X      : Overflow_Value := Opt_Overflow.Get_Default;
       Over_Y      : Overflow_Value := Opt_Overflow.Get_Default;
@@ -5460,6 +5490,8 @@ package body Adi.CSS_Styles is
                   elsif Set then
                      R.Background_Image := Background_Image_Of (V);
                   end if;
+               when Prop_Transform =>
+                  Moves (E.Part) := V;
                when Prop_Grid_Columns =>
                   if Set then
                      if E.Part = Tracks_Part then
@@ -5521,6 +5553,9 @@ package body Adi.CSS_Styles is
          R.Grid_Lines := Grid_Lines_In (Lines, Into);
       end if;
       R.Background_Geometry := Geometry_Id (Geometry);
+      if Moves /= [Moves'Range => No_Value_Ref] then
+         R.Translation := Both (Moves);
+      end if;
       R.Outline_Width :=
         (if R.Outline_Style = Outline_None then Default_Outline_Width else Outline_W);
       --  The axes compute together (CSS Overflow 3, 3.1).
@@ -5545,6 +5580,8 @@ package body Adi.CSS_Styles is
       Id    : Grid_Lines_Id with Unreferenced;
       Geometry : Background_Geometry := [others => No_Background_Layers];
       Held     : Background_Geometry_Id with Unreferenced;
+      Moves    : Translations := [others => No_Value_Ref];
+      Moved    : Value_Ref with Unreferenced;
    begin
       for I in 1 .. L.Count loop
          if L.Items (I).Prop = Prop_Grid_Area then
@@ -5555,12 +5592,17 @@ package body Adi.CSS_Styles is
             Named := True;
          elsif Is_Geometry (L.Items (I)) then
             Take_Geometry (Geometry, L.Items (I));
+         elsif L.Items (I).Prop = Prop_Transform then
+            Moves (L.Items (I).Part) := L.Items (I).Val;
          end if;
       end loop;
       if Named then
          Id := Grid_Lines_In (Lines, Into);
       end if;
       Held := Geometry_Id (Geometry);
+      if Moves /= [Moves'Range => No_Value_Ref] then
+         Moved := Both (Moves);
+      end if;
    end Intern_Lines;
 
    function Is_Current (C : Color_Value) return Boolean is
@@ -5839,7 +5881,7 @@ package body Adi.CSS_Styles is
          when Prop_Line_Height   => Emit (First_Part, Intern (Line_Height_Of (R)));
          when Prop_Content       => Emit (First_Part, Intern (Content_Of (R)));
          when Prop_Mask_Size     => Emit (First_Part, Intern (Mask_Size_Of (R)));
-         when Prop_Mask_Position | Prop_Object_Position =>
+         when Prop_Mask_Position | Prop_Object_Position | Prop_Transform =>
             Emit (First_Part, Intern (Object_Position_Of (R)));
          when Prop_Top | Prop_Right | Prop_Bottom | Prop_Left =>
             Emit (First_Part, Intern (Inset_Of (R)));
@@ -5973,7 +6015,7 @@ package body Adi.CSS_Styles is
    begin
       Take_Out (L, P, Part);
       case P is
-         when Prop_Grid_Area | Prop_Background_Image =>
+         when Prop_Grid_Area | Prop_Background_Image | Prop_Transform =>
             Put (L, (P, Part, Set_Value, R));
          when Prop_Border_Radius | Prop_Border_Width | Prop_Padding =>
             Emit (Part, Intern (Length_Of (R)));
@@ -6041,7 +6083,7 @@ package body Adi.CSS_Styles is
          when Prop_Gap =>
             Put (L, (P, Gap_Row_Part, Set_Value, Intern (Zero_Length)));
             Put (L, (P, Gap_Column_Part, Set_Value, Intern (Zero_Length)));
-         when Prop_Grid_Columns | Prop_Grid_Rows =>
+         when Prop_Grid_Columns | Prop_Grid_Rows | Prop_Transform =>
             Wipe (First_Part);
             Wipe (Tracks_Part);
          when Prop_Overflow =>

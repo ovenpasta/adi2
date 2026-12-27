@@ -667,6 +667,27 @@ package body Adi.CSS_Parser is
          return False;
    end Parse_Number;
 
+   --  An <angle>, in degrees.
+   function Parse_Angle (S : String; Degrees : out Float) return Boolean is
+      V : constant String := Lower (Trimmed (S));
+
+      function Is_In (Unit : String) return Boolean is
+        (Ends_With (V, Unit)
+         and then Parse_Number (V (V'First .. V'Last - Unit'Length), Degrees));
+   begin
+      Degrees := 0.0;
+      if Is_In ("grad") then
+         Degrees := Degrees * 360.0 / 400.0;
+      elsif Is_In ("rad") then
+         Degrees := Degrees * 180.0 / Ada.Numerics.Pi;
+      elsif Is_In ("turn") then
+         Degrees := Degrees * 360.0;
+      else
+         return Is_In ("deg");
+      end if;
+      return True;
+   end Parse_Angle;
+
    function Parse_Integer (S : String; Value : out Integer) return Boolean is
    begin
       Value := Integer'Value (Trimmed (S));
@@ -1943,42 +1964,8 @@ package body Adi.CSS_Parser is
             Angle := 225.0; Start := 2;
          elsif FTL = "to top left" or else FTL = "to left top" then
             Angle := 315.0; Start := 2;
-         elsif FTL'Length >= 4
-           and then FTL (FTL'Last - 2 .. FTL'Last) = "deg"
-         then
-            if Parse_Number
-              (First_Tok (First_Tok'First .. First_Tok'Last - 3), F)
-            then
-               Angle := F;
-               Start := 2;
-            end if;
-         elsif FTL'Length >= 5
-           and then FTL (FTL'Last - 3 .. FTL'Last) = "grad"
-         then
-            if Parse_Number
-              (First_Tok (First_Tok'First .. First_Tok'Last - 4), F)
-            then
-               Angle := F * 360.0 / 400.0;
-               Start := 2;
-            end if;
-         elsif FTL'Length >= 4
-           and then FTL (FTL'Last - 2 .. FTL'Last) = "rad"
-         then
-            if Parse_Number
-              (First_Tok (First_Tok'First .. First_Tok'Last - 3), F)
-            then
-               Angle := F * 180.0 / Ada.Numerics.Pi;
-               Start := 2;
-            end if;
-         elsif FTL'Length >= 5
-           and then FTL (FTL'Last - 3 .. FTL'Last) = "turn"
-         then
-            if Parse_Number
-              (First_Tok (First_Tok'First .. First_Tok'Last - 4), F)
-            then
-               Angle := F * 360.0;
-               Start := 2;
-            end if;
+         elsif Parse_Angle (FTL, F) then
+            Angle := F;     Start := 2;
          end if;
          --  Otherwise Start stays 1 (first token treated as a color stop)
       end;
@@ -2158,6 +2145,118 @@ package body Adi.CSS_Parser is
       Position := Object_Position (X, Y);
       return Named <= 2;
    end Parse_Layer_Position;
+
+   --  Tok as a length of the zero a move in depth has to be here.
+   function Is_No_Depth (Tok : String) return Boolean is
+      Z : Parsed_Length;
+   begin
+      return Parse_Length (Tok, Z) and then Z.Unit not in Pct | Calc and then Z.Amount = 0.0;
+   end Is_No_Depth;
+
+   --  X, and Y and Z when there, as `translate` and translate3d() take
+   --  them (CSS Transforms 2).
+   function Parse_Move
+     (Parts : Token_Vectors.Vector; Move : out Object_Position_Value) return Boolean
+   is
+      X, Y : Parsed_Length;
+   begin
+      Move := Object_Position (Zero_Length, Zero_Length);
+      if Natural (Parts.Length) not in 1 .. 3
+        or else not Parse_Length (To_String (Parts (1)), X)
+        or else (Parts.Length > 1 and then not Parse_Length (To_String (Parts (2)), Y))
+        or else (Parts.Length > 2 and then not Is_No_Depth (To_String (Parts (3))))
+      then
+         return False;
+      end if;
+      Move := Object_Position
+        (To_Length (X), (if Parts.Length > 1 then To_Length (Y) else Zero_Length));
+      return True;
+   end Parse_Move;
+
+   --  Whether Name (Args) draws nothing: a turn or skew of no angle, a
+   --  scale of one.
+   function Is_Still (Name : String; Args : Token_Vectors.Vector) return Boolean is
+      type Still_Function is record
+         Name  : String (1 .. 7);
+         Most  : Positive;
+         Value : Float;
+      end record;
+      Still : constant array (Positive range <>) of Still_Function :=
+        [("rotate ", 1, 0.0), ("rotatex", 1, 0.0), ("rotatey", 1, 0.0), ("rotatez", 1, 0.0),
+         ("skew   ", 2, 0.0), ("skewx  ", 1, 0.0), ("skewy  ", 1, 0.0),
+         ("scale  ", 2, 1.0), ("scalex ", 1, 1.0), ("scaley ", 1, 1.0), ("scalez ", 1, 1.0)];
+
+      function Is_Value (Arg : String; Value : Float) return Boolean is
+         F : Float;
+      begin
+         return (Parse_Number (Arg, F) or else (Value = 0.0 and then Parse_Angle (Arg, F)))
+           and then F = Value;
+      end Is_Value;
+   begin
+      return (for some S of Still =>
+                Trimmed (S.Name) = Name and then Natural (Args.Length) in 1 .. S.Most
+                and then (for all A of Args => Is_Value (To_String (A), S.Value)));
+   end Is_Still;
+
+   --  A transform list of functions that move a box in its plane, their
+   --  moves added up, and of ones that do nothing. Any other refuses
+   --  the list: a transform not drawn is to be ignored whole (CSS
+   --  Transforms 1, "Partial implementations").
+   function Parse_Transform (Text : String; Move : out Object_Position_Value) return Boolean is
+      use Adi.CSS_Calc;
+      List : Token_Vectors.Vector;
+      X, Y : Length_Value := Zero_Length;
+
+      function Sum (A, B : Length_Value) return Length_Value is
+        (if A = Zero_Length then B else Calc (+A + (+B)));
+
+      function Add (Call : String) return Boolean is
+         Open : constant Natural := Ada.Strings.Fixed.Index (Call, "(");
+         Args : Token_Vectors.Vector;
+         Step : Object_Position_Value;
+         Down : Boolean;
+      begin
+         if Open = 0 or else Call (Call'Last) /= ')' then
+            return False;
+         end if;
+         Split_Comma_Tokens (Call (Open + 1 .. Call'Last - 1), Args, Empty_Parts => True);
+         declare
+            Name  : constant String := Lower (Call (Call'First .. Open - 1));
+            Count : constant Natural := Natural (Args.Length);
+         begin
+            if Is_Still (Name, Args) then
+               return True;
+            elsif Name = "translatez" then
+               return Count = 1 and then Is_No_Depth (To_String (Args (1)));
+            elsif not (if Name = "translate" then Count <= 2
+                       elsif Name = "translate3d" then Count = 3
+                       else Name in "translatex" | "translatey" and then Count = 1)
+              or else not Parse_Move (Args, Step)
+            then
+               return False;
+            end if;
+            Down := Name = "translatey";
+         end;
+         if Down then
+            Y := Sum (Y, Step.X_Offset);
+         else
+            X := Sum (X, Step.X_Offset);
+            Y := Sum (Y, Step.Y_Offset);
+         end if;
+         return True;
+      end Add;
+   begin
+      Move := Object_Position (Zero_Length, Zero_Length);
+      Split_Whitespace_Tokens (Text, List, Apart => True);
+      if List.Is_Empty or else (for some Call of List => not Add (To_String (Call))) then
+         return False;
+      end if;
+      Move := Object_Position (X, Y);
+      return True;
+   exception
+      --  Past what an expression or the table of them holds.
+      when Constraint_Error => return False;
+   end Parse_Transform;
 
    --  One layer of background-repeat; space and round are not laid out,
    --  and refused.
@@ -2643,20 +2742,11 @@ package body Adi.CSS_Parser is
       return False;
    end Parse_Line_Height;
 
-   --  An <angle> an oblique font-style takes: -90deg to 90deg, in deg,
-   --  grad, rad or turn.
+   --  An <angle> an oblique font-style takes: -90deg to 90deg.
    function Is_Oblique_Angle (Input : String) return Boolean is
-      V : constant String := Lower (Trimmed (Input));
       F : Float;
-
-      function Degrees (Unit : String; Per : Float) return Boolean is
-        (Ends_With (V, Unit)
-         and then Parse_Number (V (V'First .. V'Last - Unit'Length), F)
-         and then abs (F * Per) <= 90.0);
    begin
-      return Degrees ("deg", 1.0) or else Degrees ("grad", 0.9)
-        or else Degrees ("turn", 360.0)
-        or else (not Ends_With (V, "grad") and then Degrees ("rad", 180.0 / Ada.Numerics.Pi));
+      return Parse_Angle (Input, F) and then abs F <= 90.0;
    end Is_Oblique_Angle;
 
    --  The font system keywords (CSS Fonts 4 2.8), the fonts of the
@@ -4309,7 +4399,9 @@ package body Adi.CSS_Parser is
       D_Text_Overflow,
       D_Text_Wrap_Mode,
       D_Top,
+      D_Transform,
       D_Transition,
+      D_Translate,
       D_Unicode_Bidi,
       D_Vertical_Align,
       D_Visibility,
@@ -4482,7 +4574,9 @@ package body Adi.CSS_Parser is
       ("text-overflow             ", D_Text_Overflow),
       ("text-wrap-mode            ", D_Text_Wrap_Mode),
       ("top                       ", D_Top),
+      ("transform                 ", D_Transform),
       ("transition                ", D_Transition),
+      ("translate                 ", D_Translate),
       ("unicode-bidi              ", D_Unicode_Bidi),
       ("vertical-align            ", D_Vertical_Align),
       ("visibility                ", D_Visibility),
@@ -4848,7 +4942,9 @@ package body Adi.CSS_Parser is
         when D_Text_Overflow   => Whole_Of (Prop_Text_Overflow),
         when D_Text_Wrap_Mode  => Whole_Of (Prop_Text_Wrap_Mode),
         when D_Top             => Whole_Of (Prop_Top),
+        when D_Transform       => Part_Of (Prop_Transform, First_Part),
         when D_Transition      => Whole_Of (Prop_Transition),
+        when D_Translate       => Part_Of (Prop_Transform, Translate_Part),
         when D_Unicode_Bidi    => Whole_Of (Prop_Unicode_Bidi),
         when D_Vertical_Align  => Whole_Of (Prop_Vertical_Align),
         when D_Visibility      => Whole_Of (Prop_Visibility),
@@ -5336,11 +5432,12 @@ package body Adi.CSS_Parser is
       end if;
 
       --  Floats, generated content, masks, a background image's
-      --  geometry, table borders, caption sides and stack levels are the HTML view's,
-      --  keywords and all.
+      --  geometry, table borders, caption sides, stack levels and
+      --  transforms are the HTML view's, keywords and all.
       if Key in D_Float | D_Clear | D_Content | D_Mask_Image | D_Mask_Size | D_Mask_Position
               | D_Background_Position | D_Background_Repeat | D_Background_Size
               | D_Border_Collapse | D_Border_Spacing | D_Caption_Side | D_Z_Index
+              | D_Transform | D_Translate
         and then not Document_Sheet
       then
          Widget_Refused;
@@ -6250,6 +6347,23 @@ package body Adi.CSS_Parser is
          else
             Bad_Value;
          end if;
+      elsif Key in D_Transform | D_Translate then
+         declare
+            Part  : constant Slot_Part :=
+              (if Key = D_Transform then First_Part else Translate_Part);
+            Parts : Token_Vectors.Vector;
+         begin
+            Split_Whitespace_Tokens (V, Parts);
+            if LV = "none" then
+               Clear_Property (Slots, Prop_Transform, Part);
+            elsif (if Key = D_Transform then Parse_Transform (V, Object_Pos_Val)
+                   else Parse_Move (Parts, Object_Pos_Val))
+            then
+               Apply_Property (Slots, Prop_Transform, Part, Intern (Object_Pos_Val));
+            else
+               Bad_Value;
+            end if;
+         end;
       elsif Key = D_Mask_Position then
          if Parse_Layer_Position (V, Object_Pos_Val) then
             Take (Prop_Mask_Position, Intern (Object_Pos_Val));

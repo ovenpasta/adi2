@@ -32,7 +32,13 @@ package body Adi.Widget.Html_View.Layout_Positioned is
       Block_Right : Pixel_Type renames C.Flow.Block_Right;
       X : Pixel_Type renames C.Flow.X;
       Y : Pixel_Type renames C.Flow.Y;
+      Fixed_Block : Natural := C.Fixed_Block;
    begin
+      for B of Open_Containing loop
+         if C.Containing (B).Fixed then
+            Fixed_Block := B;
+         end if;
+      end loop;
       Absolutes.Append
         (Absolute_Entry'
            (Element      => Element,
@@ -46,8 +52,10 @@ package body Adi.Widget.Html_View.Layout_Positioned is
             Static_RTL   => Block_Level and then C.Flow.Current_Line_RTL,
             Static_Right => Block_Right + Rel_DX,
             Block        =>
-              (if Fixed or else Open_Containing.Is_Empty then 0
+              (if Fixed then Fixed_Block
+               elsif Open_Containing.Is_Empty then 0
                else Open_Containing.Last_Element),
+            Fixed_Block  => Fixed_Block,
             Link_Node    => Link_Node,
             Layer        => Natural (C.Layers.Length) + 1,
             others       => <>));
@@ -114,6 +122,7 @@ package body Adi.Widget.Html_View.Layout_Positioned is
       Style        : Resolved_Style;
       Parent_Style : Resolved_Style;
       Item         : Boolean;
+      Inline       : Boolean;
       Layer        : out Natural;
       Outer        : out Natural)
    is
@@ -123,8 +132,11 @@ package body Adi.Widget.Html_View.Layout_Positioned is
                                             | Display_Contents;
       Has_Level  : constant Boolean :=
         (Positioned or else In_Box) and then Style.Z_Index /= Auto_Z_Index;
+      Moved      : constant Boolean :=
+        not Inline and then Style.Translation /= No_Value_Ref;
       Context    : constant Boolean :=
         Has_Level
+        or else Moved
         or else Style.Position in Fixed | Sticky
         or else Style.Opacity < Parent_Style.Opacity
         or else Style.Mask_Image.Kind /= No_Image;
@@ -150,6 +162,11 @@ package body Adi.Widget.Html_View.Layout_Positioned is
          L.First_Link := Natural (C.Result.Links.Length) + 1;
          L.Level := (if Has_Level then Integer (Style.Z_Index) else 0);
          L.Context := Context;
+         if Moved then
+            L.Translation := Style.Translation;
+            L.Font := Local_Font_Size_Px (C, Style);
+            C.Moved := True;
+         end if;
       end;
       C.Open_Layer := Layer;
    end Open_Layer;
@@ -773,6 +790,78 @@ package body Adi.Widget.Html_View.Layout_Positioned is
       end loop;
    end Apply_Shifts;
 
+   procedure Resolve_Move
+     (C : Layout_Context; L : in out Paint_Layer; Width, Height : Pixel_Type)
+   is
+      By : constant CSS_Box_Value :=
+        (if L.Translation = No_Value_Ref then Default_CSS_Box else Box_Of (L.Translation));
+
+      function Px (V : Length_Value; Size : Pixel_Type) return Pixel_Type is
+        (Local_Length_To_Px (C, V, Size, L.Font));
+   begin
+      --  One a full arena refused has no sides.
+      if By.Kind = Per_Side then
+         L.Move := (Px (By.Sides (Top), Width) + Px (By.Sides (Bottom), Width),
+                    Px (By.Sides (Right), Height) + Px (By.Sides (Left), Height));
+      end if;
+   end Resolve_Move;
+
+   procedure Resolve_Moves (C : in out Layout_Context) is
+   begin
+      --  A layer is after the one around it.
+      for L of C.Layers loop
+         if L.Panel /= 0 then
+            declare
+               G : constant Rectangle := C.Result.Items (L.Panel).Geometry;
+            begin
+               Resolve_Move (C, L, G.Width, G.Height);
+            end;
+         end if;
+         if L.Parent /= 0 then
+            declare
+               Around : constant Point := C.Layers (L.Parent).Move;
+            begin
+               L.Move := (L.Move.X + Around.X, L.Move.Y + Around.Y);
+            end;
+         end if;
+      end loop;
+   end Resolve_Moves;
+
+   procedure Apply_Moves (C : Layout_Context) is
+      Result : Document_Layout renames C.Result.all;
+      --  The layer moving each item and link, the innermost it is in.
+      Of_Item : Heap_Indices.Holder (1, Natural (Result.Items.Length));
+      Of_Link : Heap_Indices.Holder (1, Natural (Result.Links.Length));
+
+      procedure Move (G : in out Rectangle; Layer : Natural) is
+      begin
+         if Layer /= 0 then
+            G.X := G.X + C.Layers (Layer).Move.X;
+            G.Y := G.Y + C.Layers (Layer).Move.Y;
+         end if;
+      end Move;
+   begin
+      for M in 1 .. Natural (C.Layers.Length) loop
+         if Has_Items (C, M) then
+            Of_Item.Data (C.Layers (M).First_Item .. C.Layers (M).Last_Item) := [others => M];
+         end if;
+         if Has_Links (C, M) then
+            Of_Link.Data (C.Layers (M).First_Link .. C.Layers (M).Last_Link) := [others => M];
+         end if;
+      end loop;
+      for O of C.Owned loop
+         if O.Item <= Of_Item.Data'Last then
+            Of_Item.Data (O.Item) := O.Layer;
+         end if;
+      end loop;
+      for K in Of_Item.Data'Range loop
+         Move (Result.Items.Reference (K).Geometry, Of_Item.Data (K));
+      end loop;
+      for K in Of_Link.Data'Range loop
+         Move (Result.Links.Reference (K).Geometry, Of_Link.Data (K));
+      end loop;
+   end Apply_Moves;
+
    procedure Leave_Out_Captions (C : Layout_Context) is
       function Top (T : Target_Place) return Pixel_Type is
         (if T.Item <= Natural (C.Result.Items.Length)
@@ -1044,6 +1133,7 @@ package body Adi.Widget.Html_View.Layout_Positioned is
                --  It takes up its layer, and what it holds opens inside.
                Lay_Out_Absolutes.C.Absolute_Layer := E.Layer;
                Lay_Out_Absolutes.C.Open_Layer := E.Layer;
+               Lay_Out_Absolutes.C.Fixed_Block := E.Fixed_Block;
                Lay_Out_Item
                  (Lay_Out_Absolutes.C, N, Src, E.Parent_Style, To_String (E.Link),
                   (Box.X, Box.Y, W, (if H = None then 0.0 else H)),
@@ -1052,6 +1142,7 @@ package body Adi.Widget.Html_View.Layout_Positioned is
                   Def_H => (if Def_H = None then -1.0 else Def_H));
                Lay_Out_Absolutes.C.Absolute_Layer := 0;
                Lay_Out_Absolutes.C.Open_Layer := 0;
+               Lay_Out_Absolutes.C.Fixed_Block := 0;
                Link_Node := 0;
                Open_Clip := 0;
                if E.Layer in 1 .. Natural (Lay_Out_Absolutes.C.Layers.Length) then

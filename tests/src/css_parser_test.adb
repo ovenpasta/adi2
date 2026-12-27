@@ -4404,6 +4404,106 @@ procedure Css_Parser_Test is
             "the longhands' grammars");
       end;
 
+      --  transform and translate: lists that move a box in its plane,
+      --  added up; one with any other function is dropped whole.
+      declare
+         S : constant Resolved_Style :=
+           Load ("transform: translateX(1px); translate: 1px; transform: none; opacity: 0.5;");
+      begin
+         Test_Support.Assert
+           (Dropped = 3 and then S.Opacity = 0.5 and then S.Translation = No_Value_Ref,
+            "a widget sheet refuses transform and translate, and moves nothing");
+      end;
+      declare
+         use type Adi.CSS_Calc.Expr;
+
+         --  Decls in a document, both parts added: its two lengths, or
+         --  "none".
+         function Moved (Decls : String; Drops : Natural := 0) return String is
+            Doc_Sheet : Adi.CSS_Parser.Rule_Sheet;
+            OK_D      : Boolean;
+         begin
+            Adi.CSS_Parser.Testing.Reset_Reports;
+            Adi.CSS_Parser.Load_Rules (Doc_Sheet, ".d { " & Decls & " }", OK_D, Report => False);
+            Test_Support.Assert
+              (OK_D and then Dropped = Drops, "dropped of " & Decls & ":" & Dropped'Image);
+            declare
+               S : constant Resolved_Style :=
+                 Resolve (Adi.CSS_Parser.Written_Slots (Doc_Sheet, 1));
+               B : CSS_Box_Value;
+            begin
+               if S.Translation = No_Value_Ref then
+                  return "none";
+               end if;
+               B := Box_Of (S.Translation);
+               return Adi.CSS_Calc.Image (Adi.CSS_Calc.Calc (+B.Sides (Top) + (+B.Sides (Bottom))))
+                 & ", " & Adi.CSS_Calc.Image (Adi.CSS_Calc.Calc (+B.Sides (Right) + (+B.Sides (Left))));
+            end;
+         end Moved;
+
+         procedure Doc (Decls, Want : String; Drops : Natural := 0) is
+            Got : constant String := Moved (Decls, Drops);
+         begin
+            Test_Support.Assert (Got = Want, Decls & " moves " & Got & ", not " & Want);
+         end Doc;
+
+         P1_2 : constant String := Moved ("translate: 1px 2px");
+         Kept : constant String := "transform: translate(1px, 2px); transform: ";
+         Refused : constant array (Positive range <>) of Unbounded_String :=
+           [To_Unbounded_String ("scale(2)"), To_Unbounded_String ("scaleX(0)"),
+            To_Unbounded_String ("scale(1, 2)"), To_Unbounded_String ("scale(1, 1, 1)"),
+            To_Unbounded_String ("scale(1deg)"), To_Unbounded_String ("scaleX(1, 1)"),
+            To_Unbounded_String ("scale()"), To_Unbounded_String ("rotate(1)"),
+            To_Unbounded_String ("rotate(0px)"), To_Unbounded_String ("rotate(0, 0)"),
+            To_Unbounded_String ("rotate()"), To_Unbounded_String ("skewX(1deg)"),
+            To_Unbounded_String ("skew(0, 1turn)"), To_Unbounded_String ("scale3d(1, 1, 1)"),
+            To_Unbounded_String ("matrix(1, 0, 0, 1, 0, 0)")];
+      begin
+         Doc ("transform: translate(1px, 2px)", P1_2);
+         Doc ("transform: TranslateX(1px)translateY( 2px )", P1_2);
+         Doc ("transform: translate(3px) translate(-2px, 2px)", P1_2);
+         Doc ("transform: translate3d(1px, 2px, 0) translateZ(0px)", P1_2);
+         Doc ("translate: 1px 2px 0px", P1_2);
+         Doc ("transform: translateX(1px); translate: 0 2px", P1_2);
+         Doc ("transform: translate(-50%, 4px) translateY(100%)", "-50%, calc((4px + 100%) + 0px)");
+         Doc ("transform: translateX(-50%); translate: 8px", "calc(-50% + 8px), 0px");
+         Doc ("transform: none; translate: none", "none");
+         Doc ("transform: translateX(5px); transform: none; translate: 1px 2px", P1_2);
+         Doc ("transform: translateX(5px); translate: 1px 2px; transform: initial", P1_2);
+         Test_Support.Assert (Moved ("translate: 0px") /= "none", "a move by nothing is not none");
+         Doc (Kept & "rotate(45deg)", P1_2, Drops => 1);
+         --  Functions that do nothing, as Tailwind 3 writes them.
+         Doc ("transform: translate(1px, 2px) rotate(0) skewX(0) skewY(0) scaleX(1) scaleY(1)", P1_2);
+         Doc ("transform: scale(1, 1.0) SCALE(1) scaleZ(1) skew(0deg, 0) rotateX(0turn)"
+              & " rotateY(0rad) rotateZ(-0grad) translate(1px, 2px)", P1_2);
+         Test_Support.Assert (Moved ("transform: rotate(0deg)") /= "none", "nor is a turn by nothing");
+         for Call of Refused loop
+            Doc (Kept & "translateX(9px) " & To_String (Call), P1_2, Drops => 1);
+         end loop;
+         Doc (Kept & "translate3d(9px, 0, 1px)", P1_2, Drops => 1);
+         Doc (Kept & "translate3d(9px, 0)", P1_2, Drops => 1);
+         Doc (Kept & "translateZ(0%)", P1_2, Drops => 1);
+         Doc (Kept & "translate(9px, 9px, 0px)", P1_2, Drops => 1);
+         Doc (Kept & "translateY(9px, 9px)", P1_2, Drops => 1);
+         Doc (Kept & "translate()", P1_2, Drops => 1);
+         Doc (Kept & "translate(9px,)", P1_2, Drops => 1);
+         Doc (Kept & "translate(9)", P1_2, Drops => 1);
+         Doc (Kept & "translateX (9px)", P1_2, Drops => 1);
+         Doc (Kept & "translateX(9px), translateY(9px)", P1_2, Drops => 1);
+         Doc (Kept & "none translateX(9px)", P1_2, Drops => 1);
+         Doc ("translate: 1px 2px; translate: 9px, 9px", P1_2, Drops => 1);
+         Doc ("translate: 1px 2px; translate: 9px 9px 9px", P1_2, Drops => 1);
+      end;
+      Test_Support.Assert
+        (Adi.CSS_Parser.Accepts ("transform", "translate(-50%, 0)")
+         and then Adi.CSS_Parser.Accepts ("translate", "1px")
+         and then not Adi.CSS_Parser.Accepts ("transform", "rotate(1deg)")
+         and then not Adi.CSS_Parser.Accepts ("transform", "scale(2)")
+         and then Adi.CSS_Parser.Accepts ("transform", "rotate(0) scale(1)")
+         and then not Adi.CSS_Parser.Accepts ("rotate", "1deg")
+         and then not Adi.CSS_Parser.Accepts ("scale", "2"),
+         "supports answers for what is drawn");
+
       --  calc(), min(), max() and clamp() wherever a length goes.
       declare
          S : constant Resolved_Style :=

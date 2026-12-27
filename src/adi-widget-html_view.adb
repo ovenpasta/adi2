@@ -597,12 +597,9 @@ package body Adi.Widget.Html_View is
       --  document for a container that measures it.
       Flow_Items := Natural (Result.Items.Length);
       Lay_Out_Absolutes (C);
+      Resolve_Moves (C);
       Leave_Out_Captions (C);
       Apply_Shifts (C);
-      for Panel of Masked loop
-         Fill_Mask (C, Panel);
-      end loop;
-      Apply_Clips (C);
 
       declare
          Content_End_Y : Pixel_Type :=
@@ -611,27 +608,53 @@ package body Adi.Widget.Html_View is
          --  the measured height leaves it out (Layout_Blocks.Fill_Box).
          Flow_End_Y    : Pixel_Type :=
            (if C.Unfilled_Bottom >= 0.0 then C.Unfilled_Bottom else Content_End_Y);
-      begin
-         for I in 2 .. Natural (Result.Items.Length) loop
-            declare
-               It : constant Item := Result.Items.Element (I);
-               --  What a box clips does not reach past it (CSS Overflow
-               --  3, 2.2): it adds to no scrollable overflow outside.
-               Bottom : constant Pixel_Type :=
-                 (if It.Has_Clip
-                  then Pixel_Type'Min
-                         (It.Geometry.Y + It.Geometry.Height, It.Clip.Y + It.Clip.Height)
-                  else It.Geometry.Y + It.Geometry.Height);
-            begin
-               if Bottom > Content_End_Y then
-                  Content_End_Y := Bottom;
-               end if;
-               if I <= Flow_Items and then Bottom > Flow_End_Y
+
+         --  What a box clips does not reach past it (CSS Overflow
+         --  3, 2.2): it adds to no scrollable overflow outside.
+         function Bottom (It : Item) return Pixel_Type is
+           (if It.Has_Clip
+            then Pixel_Type'Min
+                   (It.Geometry.Y + It.Geometry.Height, It.Clip.Y + It.Clip.Height)
+            else It.Geometry.Y + It.Geometry.Height);
+
+         procedure Reach_Flow_End is
+         begin
+            for I in 2 .. Flow_Items loop
+               if Bottom (Result.Items (I)) > Flow_End_Y
                  and then not C.Filled_Panels.Contains (I)
                then
-                  Flow_End_Y := Bottom;
+                  Flow_End_Y := Bottom (Result.Items (I));
                end if;
-            end;
+            end loop;
+         end Reach_Flow_End;
+
+         --  A transform moves what is drawn and what scrolls, and
+         --  leaves the flow: its end is found before the move, clipped
+         --  as it then is.
+         procedure Move_Layers with No_Inline is
+            Whole : constant Link_Fragment_Vectors.Vector := Result.Links;
+         begin
+            Apply_Clips (C);
+            Reach_Flow_End;
+            Result.Links := Whole;
+            for It of Result.Items loop
+               It.Has_Clip := False;
+            end loop;
+            Apply_Moves (C);
+         end Move_Layers;
+      begin
+         if C.Moved then
+            Move_Layers;
+         end if;
+         for Panel of Masked loop
+            Fill_Mask (C, Panel);
+         end loop;
+         Apply_Clips (C);
+         if not C.Moved then
+            Reach_Flow_End;
+         end if;
+         for I in 2 .. Natural (Result.Items.Length) loop
+            Content_End_Y := Pixel_Type'Max (Content_End_Y, Bottom (Result.Items (I)));
          end loop;
 
          Result.Scroll_H :=

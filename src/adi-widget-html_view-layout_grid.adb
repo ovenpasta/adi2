@@ -465,7 +465,9 @@ package body Adi.Widget.Html_View.Layout_Grid is
          Place_Items
            (C, Parent, Style, Link, Sources, Items, G.Boxes_H.Data.all, Pct_Base,
             Rows => G.Frame.Cells_H.Data);
-         if Style.Position /= Static then
+         if not C.Open_Containing.Is_Empty
+           and then C.Containing (C.Open_Containing.Last_Element).Panel = Panel
+         then
             Find_Areas (C, G.all, Style, Insets, First_Absolute);
          end if;
 

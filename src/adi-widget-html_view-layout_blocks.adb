@@ -840,6 +840,8 @@ package body Adi.Widget.Html_View.Layout_Blocks is
                  0);
             Box_Style : Resolved_Style :=
               Panel_Style (Style, (if E.Collapsed then Zero_Edges else Border_Px));
+            Transformed : constant Boolean :=
+              E.Layer > 0 and then C.Layers (E.Layer).Translation /= No_Value_Ref;
          begin
             --  Its background is the canvas's.
             if Node_Index = Canvas_Node then
@@ -869,7 +871,8 @@ package body Adi.Widget.Html_View.Layout_Blocks is
             --  levels.
             if E.Layer > 0 then
                for K in Block_Item_Index .. Natural (Result.Items.Length) loop
-                  C.Owned.Append (Owned_Item'(Item => K, Layer => E.Layer, Background => True));
+                  C.Owned.Append
+                    (Owned_Item'(Item => K, Layer => E.Layer, Background => True));
                end loop;
             end if;
             --  A sized fallback box clips its alt text, its layout as
@@ -891,7 +894,10 @@ package body Adi.Widget.Html_View.Layout_Blocks is
                E.Clip_Index := Natural (Clips.Last_Index);
                Open_Clip := E.Clip_Index;
             end if;
-            if Style.Position /= Static then
+            if Transformed then
+               C.Layers.Reference (E.Layer).Panel := Block_Item_Index;
+            end if;
+            if Style.Position /= Static or else Transformed then
                Containing.Append
                  (Containing_Block'
                     (Panel  => Block_Item_Index,
@@ -899,7 +905,8 @@ package body Adi.Widget.Html_View.Layout_Blocks is
                      DX     => Rel_DX,
                      DY     => Rel_DY,
                      RTL    => Style.Direction = Dir_RTL,
-                     Clip   => Open_Clip));
+                     Clip   => Open_Clip,
+                     Fixed  => Transformed));
                E.Containing_Index := Natural (Containing.Last_Index);
                Open_Containing.Append (E.Containing_Index);
             end if;
@@ -1000,6 +1007,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
                      Own    => (if Style.Direction = Dir_RTL then Block_Right else Block_Left),
                      Edge   => (if Style.Direction = Dir_RTL then Line_End (C) else Line_Start (C)),
                      Clip   => C.Open_Clip,
+                     Layer  => C.Open_Layer,
                      Style  => Style));
             else
                Add_Inside_Marker_Run
@@ -1428,7 +1436,12 @@ package body Adi.Widget.Html_View.Layout_Blocks is
          end if;
 
          if Style.Display /= Display_None then
-            Open_Layer (C, Node_Index, Style, Parent_Style, As_Item, E.Layer, E.Outer_Layer);
+            Open_Layer
+              (C, Node_Index, Style, Parent_Style, As_Item,
+               Inline => not As_Item and then E.Replaced.Mode not in Picture | Fallback
+                         and then not Is_Block_Element (Tag, Display_Set, Style),
+               Layer  => E.Layer,
+               Outer  => E.Outer_Layer);
          end if;
 
          --  A caption of the table being measured for its widest
@@ -1751,6 +1764,9 @@ package body Adi.Widget.Html_View.Layout_Blocks is
             Fill => (if Normal then Pixel_Type'Max (0.0, CB_W - Across (Margins) - Across (Insets))
                      else 0.0),
             Min_Content => Flow.Sizing = Min_Content_Sizing);
+      end if;
+      if E.Layer > 0 then
+         Resolve_Move (C, C.Layers.Reference (E.Layer), W + Across (Insets), H + Down (Insets));
       end if;
       if As_Item or else Block_Level then
          Note_Text_Break (C, Node_Index, Block_Break);

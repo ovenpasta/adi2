@@ -1627,6 +1627,12 @@ class TestGenerateStyleRulesAda(unittest.TestCase):
         self.assertEqual([d.code for d in diags], ["html-view-only"] * 4)
         self.assertEqual(list(rules[0].properties), ["color"])
 
+    def test_transforms_are_refused_whatever_the_value(self):
+        rules, diags = css_to_ada.parse_css_with_diagnostics(
+            ".a { transform: translateX(1px); color: red; transform: none; translate: 1px 2px; }")
+        self.assertEqual([d.code for d in diags], ["html-view-only"] * 3)
+        self.assertEqual(list(rules[0].properties), ["color"])
+
     def test_box_sizing_is_refused_but_border_box(self):
         #  A widget's box is its border box; only a document reads the
         #  others. TestWidgetBoxSizing has the rest.
@@ -4175,17 +4181,21 @@ class TestCSSWideKeywords(unittest.TestCase):
         edge fails here whichever pipeline moved it.
         """
         targets = self.ada_wide_targets()
-        self.assertEqual(len(targets), 160)
+        self.assertEqual(len(targets), 162)
         for name, keys in sorted(targets.items()):
             if name in HTML_ONLY_PROPERTIES:
                 #  The HTML view's alone; the generator refuses it.
                 #  A background image's geometry is parts of the image.
                 last = name.removeprefix("background-").capitalize()
                 prop = "Prop_" + "_".join(w.capitalize() for w in name.split("-"))
+                #  transform and translate are parts of one.
                 self.assertEqual(
                     keys,
                     {("Prop_Background_Image", "Layer_" + last)}
-                    if name.startswith("background-") else {(prop, None)}, name)
+                    if name.startswith("background-")
+                    else {("Prop_Transform", "First_Part")} if name == "transform"
+                    else {("Prop_Transform", "Translate_Part")} if name == "translate"
+                    else {(prop, None)}, name)
                 continue
             if name == "background-image":
                 #  A document's keeps its geometry, the parts after the

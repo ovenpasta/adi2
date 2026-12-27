@@ -1853,6 +1853,7 @@ procedure Style_Composer_Test is
         when Prop_Transition    =>
           Intern (Transition_Spec'(0.2, Ease_Out, All_Properties)),
         when Prop_Opacity       => Intern (Opacity_Value (0.5)),
+        when Prop_Transform     => No_Value_Ref,
         when Prop_Flex_Grow     => Intern (Flex_Grow_Value (2.0)),
         when Prop_Flex_Shrink   => Intern (Flex_Shrink_Value (3.0)),
         when Prop_Display       => Intern (Flex),
@@ -1961,8 +1962,14 @@ procedure Style_Composer_Test is
       Section ("what being in the composed set means");
 
       for P in CSS_Property loop
-         Assert (Composable_Properties (P),
-                 CSS_Property'Image (P) & " composes");
+         Assert (Composable_Properties (P) = (P /= Prop_Transform),
+                 CSS_Property'Image (P) & " composes, but for transform");
+         if not Composable_Properties (P) then
+            Applied := Empty_Style;
+            Clear_Property (Applied, P);
+            Assert (Applied = Empty_Style, "a rule set holds no " & CSS_Property'Image (P));
+            goto Next_Property;
+         end if;
          Composable := Composable + 1;
 
          Applied := Empty_Style;
@@ -2013,10 +2020,11 @@ procedure Style_Composer_Test is
                     "the parted form at First_Part writes what the whole "
                     & "form writes for " & CSS_Property'Image (P));
          end if;
+         <<Next_Property>>
       end loop;
 
       Assert (Composable = 97,
-              "all ninety-seven properties compose, not"
+              "ninety-seven properties compose, not"
               & Composable'Image);
 
       Assert (Tracks_Of (Opt_Grid_Tracks.Resolve (Rules_Of (Definition (Style_Of.Grid_Columns (3).Build).Base)

@@ -42,19 +42,22 @@ private package Adi.Widget.Html_View.Layout_Positioned is
    --  Element, styled Style, laid out from here: when it is positioned
    --  or makes a stacking context, its entry in C.Layers is opened as
    --  Layer, the one open around it kept in Outer; else Layer is 0.
+   --  Inline: a non-replaced inline box, which no transform applies to.
    --  Item: laid out as an item of its container (As_Item). The
    --  absolute C.Absolute_Layer names takes up its entry. It makes a
    --  stacking context when it has a z-index other than auto, which
    --  applies to positioned boxes and flex and grid items (CSS 2.1
    --  9.9.1, CSS Flexbox 4.3, CSS Grid 9.5); when it is fixed or sticky
    --  (CSS Positioned Layout 3); and when its opacity is below 1 or it
-   --  has a mask-image (CSS Color 4, CSS Masking 1).
+   --  has a mask-image (CSS Color 4, CSS Masking 1) or a translation
+   --  (CSS Transforms 1, 3).
    procedure Open_Layer
      (C            : in out Layout_Context;
       Element      : Positive;
       Style        : Resolved_Style;
       Parent_Style : Resolved_Style;
       Item         : Boolean;
+      Inline       : Boolean;
       Layer        : out Natural;
       Outer        : out Natural);
 
@@ -80,6 +83,18 @@ private package Adi.Widget.Html_View.Layout_Positioned is
    procedure Apply_Clips (C : Layout_Context);
 
    procedure Apply_Shifts (C : Layout_Context);
+
+   --  How far L's translation takes it, its border box Width by Height.
+   procedure Resolve_Move
+     (C : Layout_Context; L : in out Paint_Layer; Width, Height : Pixel_Type);
+
+   --  Each layer's Move, from its panel once every panel has its size,
+   --  the wrapper's box for a table with captions; the moves of the
+   --  layers around it added.
+   procedure Resolve_Moves (C : in out Layout_Context);
+
+   --  Each layer's items and links, moved.
+   procedure Apply_Moves (C : Layout_Context);
 
    --  The panel of each table with captions, its wrapper's box until the
    --  absolutes are placed, taken to the table's box.

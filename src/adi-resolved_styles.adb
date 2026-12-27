@@ -244,6 +244,9 @@ package body Adi.Resolved_Styles is
       H := Mix (H, Clear_Kind'Pos (S.Clear_Mode));
       H := Mix (H, Content_Kind'Pos (S.Content.Kind));
       H := Mix (H, Num (Float (S.Opacity)));
+      if S.Translation /= No_Value_Ref then
+         H := Add (H, Box_Of (S.Translation));
+      end if;
       H := Mix (H, Cursor_Value'Pos (S.Cursor));
       H := Add (H, S.Box_Shadow);
       H := Mix (H, Object_Fit_Value'Pos (S.Object_Fit));

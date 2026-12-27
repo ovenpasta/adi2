@@ -1530,6 +1530,13 @@ package body Adi.Widget.Html_View.Lines is
                   Clip := Inner.Parent;
                end;
             end loop;
+            if M.Layer /= C.Open_Layer then
+               for K in Runs + 1 .. Natural (Flow.Line_Runs.Length) loop
+                  C.Owned.Append
+                    (Owned_Item'(Item => Flow.Line_Runs (K).Item_Index, Layer => M.Layer,
+                                 Background => False));
+               end loop;
+            end if;
          end if;
       end loop;
       X := Saved_X;

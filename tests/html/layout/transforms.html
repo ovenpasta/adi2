@@ -1,0 +1,35 @@
+<style>
+ body { margin: 0; }
+ div { box-sizing: border-box; }
+ .t1 { width: 200px; height: 40px; transform: translate(50%, -200%); background-color: #e00; }
+ .t2 { width: 300px; height: 60px; padding: 10px; translate: 20px 10px; background-color: #0e0; overflow: hidden; }
+ .in { width: 100px; height: 80px; transform: translateX(25%) translate3d(25%, 0, 0); translate: 0 50%; background-color: #00e; }
+ .ab { position: absolute; right: 0; bottom: 0; width: 30px; height: 20px; background-color: #ee0; }
+ .fx { position: fixed; left: 0; top: 0; width: 25px; height: 15px; background-color: #0ee; }
+ .hs { position: relative; height: 200px; background-color: #eef; }
+ .ce { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 5px; background-color: #ccc; }
+ .cc { width: 80px; height: 30px; background-color: #aaa; }
+ .rl { position: relative; left: 5px; top: 7px; transform: translateX(10px); width: 50px; height: 20px; background-color: #123; }
+ .ib { display: inline-block; width: 40px; height: 20px; transform: translateY(100%); background-color: #321; }
+ .ar { border: 2px solid #f00; background-color: #fdd; }
+ .fl { display: flex; } .fl div { width: 50px; } .fl .b { height: 70px; background-color: #555; }
+ .fl .a { translate: 0 50%; order: 1; background-color: #777; }
+ table { border-spacing: 0; transform: translate(50%, 50%); background-color: #dfd; }
+ .cp { height: 30px; } td { padding: 0; width: 100px; height: 20px; }
+ .td { transform: translate(-10%, 50%); background-color: #bdb; }
+ .rt { direction: rtl; } .rt div { width: 60px; height: 20px; transform: translateX(-50%); background-color: #99f; }
+ .ms { width: 40px; height: 40px; transform: translate(100%, 0); background-color: #909; mask-image: url(cat.svg); }
+ .no { width: 40px; height: 20px; transform: translateX(5px); transform: translateX(90px) rotate(10deg); background-color: #444; }
+ .im { width: 30px; height: 20px; translate: 2em 50%; }
+</style>
+<div class="t1"></div>
+<div class="t2"><div class="in"><div class="ab"></div><div class="fx"></div></div><div class="ab"></div></div>
+<div class="hs"><div class="ce"><div class="cc"></div></div></div>
+<div class="rl"></div>
+<div><span class="ar"><span class="ib"></span></span></div>
+<div class="fl"><div class="a"></div><div class="b"></div></div>
+<table><caption><div class="cp"></div></caption><tr><td></td><td class="td"></td></tr></table>
+<div class="rt"><div></div></div>
+<div class="ms"></div>
+<div class="no"></div>
+<div><img class="im" src="cat.svg"><svg class="im"><rect width="30" height="20"/></svg></div>

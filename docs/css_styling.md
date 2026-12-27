@@ -643,6 +643,8 @@ The policy approximates CSS `overflow-wrap: normal`: flooring the whole column a
 | `caption-side` | `top`, `bottom`; inherited; the HTML view only | `caption-side: bottom;` |
 | `border-spacing` | one or two lengths (across, down), no `%`; inherited; the HTML view only | `border-spacing: 2px 4px;` |
 | `z-index` | `auto`, integer, or a `calc()` of numbers, rounded; the HTML view only | `z-index: 10;` |
+| `transform` | `none`, or a list of `translate()`, `translateX()`, `translateY()`, `translate3d()` and `translateZ()` with a zero z, and functions that do nothing: `rotate()`, `rotateX()`, `rotateY()`, `rotateZ()`, `skew()`, `skewX()`, `skewY()` of 0, `scale()`, `scaleX()`, `scaleY()`, `scaleZ()` of 1; any other drops the declaration; the HTML view only | `transform: translate(-50%, 4px);` |
+| `translate` | `none`, or one or two lengths and a zero z; the HTML view only | `translate: 0 100%;` |
 | `top` | `auto`, length (`px`, `%`, `dp`/`dip`, `em`, `rem`, viewport units) | `top: 10px;` |
 | `right` | `auto`, length | `right: 20%;` |
 | `bottom` | `auto`, length | `bottom: 5dp;` |
@@ -1772,10 +1774,10 @@ entry here as they are one value everywhere else.
 
 ### Which properties compose
 
-`Adi.CSS_Styles.Composable_Properties` is `[others => True]`: all 93
-`CSS_Property` literals compose, and every one has a setter. The set has
-no exception because composing asks for a defined expansion rather than a
-field of one's own, which is what lets `Prop_Overflow` in.
+`Adi.CSS_Styles.Composable_Properties` is every `CSS_Property` literal but
+`Prop_Transform`, which only a document's slots hold; each of the others
+has a setter. Composing asks for a defined expansion rather than a field
+of one's own, which is what lets `Prop_Overflow` in.
 
 That the default is `True` is safe because the two `case` statements it
 serves — `Apply_Property` and `Clear_Property` on the record, and
@@ -2298,6 +2300,7 @@ differ:
 | `background` past a color; several images | invalid | laid out |
 | `border-collapse`, `border-spacing`, `caption-side` | refused, any value (runtime report, `html-view-only` diagnostic) | a table's cell borders merged, its cells spaced, its caption above or below |
 | `z-index` | refused, any value (runtime report, `html-view-only` diagnostic) | stack level and stacking contexts |
+| `transform`, `translate` | refused, any value (runtime report, `html-view-only` diagnostic) | the box moved, the flow left as it was |
 | `box-sizing` | `border-box` taken without a report, `!important` and all, setting nothing: sizes are the border box. `content-box`, `initial`, `unset` and `inherit` refused (runtime report, `html-view-only` diagnostic, both saying so); another value invalid | the content box, initially, or the border box |
 
 A selector outside the widget grammar is reported and its rule dropped,

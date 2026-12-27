@@ -229,6 +229,9 @@ procedure Html_View_Budget_Test is
              "<p>" & 160 * To_Unbounded_String ("<div style='float: left; margin-left: 2%'>a ") & "deep"
              & 160 * To_Unbounded_String ("</div>") & "</p>",
              HV.Laying_Out, Default => 84_388_676);
+      Check ("a run for each letter and each tab",
+             "<pre>" & 1_000 * ("<b>" & 50 * ("a" & ASCII.HT) & "</b>") & "</pre>",
+             HV.Laying_Out, Default => 65_922_560);
       --  Each layout mode nested past Max_Depth, each measuring the next.
       Check ("every layout mode nested past Max_Depth",
              "<p>" & 50 * To_Unbounded_String

@@ -297,7 +297,8 @@ package body Adi.Widget.Html_View.Metrics is
       return (Ascent  => Ascent,
               Descent => Descent,
               Above   => Above,
-              Below   => Line_H - Above);
+              Below   => Line_H - Above,
+              others  => <>);
    end Measure_Line;
 
    function Line_Key_Of (S : Resolved_Style) return Line_Key is

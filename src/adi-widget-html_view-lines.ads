@@ -59,13 +59,15 @@ private package Adi.Widget.Html_View.Lines is
    --  The line's boxes forgotten, once it is laid out.
    procedure Clear_Line_Boxes (C : in out Layout_Context);
 
-   procedure Finalize_Line (C : in out Layout_Context);
+   --  Soft: broken where it may wrap, all that hangs at its end left out
+   --  of its width; at a forced break what is past its room alone is.
+   procedure Finalize_Line (C : in out Layout_Context; Soft : Boolean := False);
 
    --  The open boxes up to Upto with an entry in Flow.Line_Boxes, the
    --  outer ones first.
    procedure Join_Line (C : in out Layout_Context; Upto : Natural);
 
-   procedure New_Line (C : in out Layout_Context);
+   procedure New_Line (C : in out Layout_Context; Soft : Boolean := False);
 
    --  Border widths as drawn: a side whose style is none or hidden has
    --  none. Lengths resolve at the content scale.
@@ -150,6 +152,7 @@ private package Adi.Widget.Html_View.Lines is
    --  from it. On a reordered line a run takes its characters' levels:
    --  the node's, the pending space's for the Lead bytes and for a
    --  run of spaces, else those Text has as a paragraph of its own.
+   --  Advance: the width it takes, a tab's; 0, its own.
    procedure Add_Text_Run
      (C           : in out Layout_Context;
       Text        : String;
@@ -157,7 +160,8 @@ private package Adi.Widget.Html_View.Lines is
       Style       : Resolved_Style;
       Space_Break : Boolean := False;
       Source      : Natural := 0;
-      Lead        : Natural := 0);
+      Lead        : Natural := 0;
+      Advance     : Pixel_Type := 0.0);
 
    --  The space pending, if any, as a run of its own, in the style of the
    --  text it was written in, before content it is outside of.

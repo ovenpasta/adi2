@@ -238,7 +238,7 @@ package body Browser_Net is
 
    function Accept_Header (Kind : Request_Kind) return String is
      (case Kind is
-         when Page       => "text/html, text/plain;q=0.8, image/*;q=0.5",
+         when Page       => "text/html, application/xhtml+xml, text/plain;q=0.8, */*;q=0.5",
          when Stylesheet => "text/css",
          when Image      => "image/png, image/jpeg, image/gif, image/svg+xml");
 

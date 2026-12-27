@@ -10,7 +10,8 @@ what the HTML view can do and is where real pages test it.
 
 - **A reader for http and https pages**, with their stylesheets and their
   PNG, JPEG, GIF and SVG images. Documentation, articles, encyclopedia pages
-  and search results are what it is for.
+  and search results are what it is for. JSON, XML, logs and other text
+  files show as they are, in monospace.
 - **CSS laid out as the standards say**: block and inline flow, floats,
   positioning, flex, grid, tables, media queries, custom properties,
   right-to-left text, and old pages in quirks mode.

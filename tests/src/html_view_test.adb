@@ -1498,10 +1498,15 @@ procedure Html_View_Test is
          begin
             for I in 1 .. Adi.Widget.Item_Count (+W) loop
                declare
-                  It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, I);
+                  It    : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, I);
+                  T     : constant String := To_String (It.Text_Content);
+                  Solid : constant Natural := Ada.Strings.Fixed.Trim (T, Ada.Strings.Right)'Length;
                begin
+                  --  Of one advance; what hangs is not reached.
                   if It.Kind = Adi.Widget.Text_Item then
-                     R := Adi.Core.Pixel_Type'Max (R, It.Geometry.X + It.Geometry.Width);
+                     R := Adi.Core.Pixel_Type'Max
+                       (R, It.Geometry.X
+                           + It.Geometry.Width * Adi.Core.Pixel_Type (Solid) / Adi.Core.Pixel_Type (T'Length));
                   end if;
                end;
             end loop;
@@ -6206,6 +6211,98 @@ procedure Html_View_Test is
       Load ("<pre style='width: 100px; white-space: pre'>foo <span>   prestaysonthislinefarpastitsend</span></pre>");
       Assert (Near (Text ("prestays").Y, Text ("foo").Y),
               "preformatted text does not wrap at its own spaces");
+      Load ("<p style='width: 120px; white-space: pre-wrap; margin: 0'>first   second   third   fourth</p>");
+      Assert (Text ("fourth").Y > Text ("third").Y and then Text ("third").Y > Text ("first").Y - 0.1
+                and then Text ("first").X < 1.0 and then Text ("fourth").X < 1.0
+                and then Text ("first").Width <= 120.02 and then Text ("fourth").Width <= 120.02,
+              "pre-wrap text breaks at its spaces:" & Text ("fourth").Y'Image);
+      Load ("<div style='float: left; white-space: pre-wrap; background: rgb(1, 2, 3)'>aa bb</div>");
+      Assert (Near (Text ("aa bb").Width, Panel (1, 2, 3).Width), "and is as wide as its line where there is room");
+      declare
+         HT : constant Character := ASCII.HT;
+         LF : constant Character := ASCII.LF;
+      begin
+         Load ("<pre style='margin: 0 0 0 30px'>" & HT & "one" & LF & "ii" & HT & "two" & LF & HT & HT & "three" & LF
+               & "jj        kk" & LF & "jjkk</pre>");
+         Assert (Near (Text ("one").X - 30.0, Text ("jj  ").Width - Text ("jjkk").Width)
+                   and then Near (Text ("two").X, Text ("one").X)
+                   and then Near (Text ("three").X - 30.0, 2.0 * (Text ("one").X - 30.0)),
+                 "tabs reach the next multiple of eight spaces:" & Text ("one").X'Image
+                 & Text ("two").X'Image & Text ("three").X'Image);
+      end;
+      --  What hangs at the end of a line that wraps (CSS Text 3, 4.1.3),
+      --  in lines of ten characters, C wide.
+      declare
+         HT : constant Character := ASCII.HT;
+         LF : constant Character := ASCII.LF;
+         C, Line : Adi.Core.Pixel_Type;
+
+         procedure Lay (Content : String; Style : String := "") is
+         begin
+            Load ("<div style='font-family: monospace; white-space: pre-wrap; width:"
+                  & Adi.Core.Pixel_Type'Image (10.0 * C + 1.0) & "px; background: rgb(7, 8, 9); " & Style
+                  & "'>" & Content & "</div>");
+         end Lay;
+
+         procedure At_Place (What, Word : String; Column, Row : Adi.Core.Pixel_Type) is
+         begin
+            Assert (abs (Text (Word).X - Column * C) < 1.1
+                      and then abs (Text (Word).Y - Row * Line) < 1.1,
+                    What & ":" & Text (Word).X'Image & Text (Word).Y'Image);
+         end At_Place;
+      begin
+         Load ("<pre style='font-family: monospace; margin: 0'>aaaaaaaaaa" & LF & "b</pre>");
+         C := Text ("aaaa").Width / 10.0;
+         Line := Text ("b").Y - Text ("aaaa").Y;
+
+         Lay ("aaaa bbb      cc", "text-align: right");
+         At_Place ("spaces at a wrapped line's end are not aligned", "aaaa", 2.0, 0.0);
+         At_Place ("nor kept on the next", "cc", 8.0, 1.0);
+         Lay ("aaaa  " & LF & "bb", "text-align: right");
+         At_Place ("those that fit before a newline are", "aaaa", 4.0, 0.0);
+         Lay ("aaaa        " & LF & "bb", "text-align: right");
+         At_Place ("those past the line are not", "aaaa", 0.0, 0.0);
+
+         Lay ("<i style='background: rgb(1, 2, 3)'>aaaaaaa      </i>bb");
+         Assert (abs (Panel (1, 2, 3).Width - 13.0 * C) < 1.1,
+                 "an inline background covers what hangs:" & Panel (1, 2, 3).Width'Image);
+         At_Place ("after which the line is full", "bb", 0.0, 1.0);
+         Lay ("aaaaaaaaaa<i>   </i>bb");
+         At_Place ("spaces starting an element hang too", "bb", 0.0, 1.0);
+         Lay ("aaaaaaaaaaaa<i>   </i>bb");
+         At_Place ("where the line is over full already", "bb", 0.0, 1.0);
+         Lay ("aaaaaaaaaa" & HT & HT & "bb");
+         At_Place ("and tabs", "bb", 0.0, 1.0);
+         Lay ("aaa <span style='white-space: pre'>ccccccccc</span>");
+         At_Place ("a line breaks after them before text that does not wrap", "ccc", 0.0, 1.0);
+         Lay ("<span style='white-space: normal'>qrs </span> <i>tuvwxyzab cd</i>");
+         At_Place ("a collapsed space before preserved ones makes no line", "tuv", 0.0, 1.0);
+
+         Lay ("              x", "margin-top: 20px");
+         Assert (abs (Text ("x").Y - Panel (7, 8, 9).Y - Line) < 1.1
+                   and then abs (Panel (7, 8, 9).Height - 2.0 * Line) < 1.1
+                   and then abs (Panel (7, 8, 9).Y - 20.0) < 1.1,
+                 "spaces alone make a line, below its margin:" & Text ("x").Y'Image
+                 & Panel (7, 8, 9).Y'Image & Panel (7, 8, 9).Height'Image);
+
+         Lay ("<span style='float: left; height: 5px; width:" & Adi.Core.Pixel_Type'Image (6.0 * C)
+              & "px'></span>aaaaaa bb");
+         Assert (abs (Text ("aaaaaa").X) < 1.1 and then abs (Text ("aaaaaa").Y - Text ("bb").Y) < 0.1
+                   and then Text ("aaaaaa").Y > 4.0,
+                 "what does not fit beside a float is measured below it:" & Text ("bb").X'Image
+                 & Text ("bb").Y'Image);
+         Lay ("<span style='float: left; height: 5px; width:" & Adi.Core.Pixel_Type'Image (6.0 * C)
+              & "px'></span><b style='padding-left: 8px'>aaaaaa</b> bb");
+         Assert (abs (Text ("aaaaaa").X - 8.0) < 1.1 and then Text ("aaaaaa").Y > 4.0,
+                 "with the box it starts:" & Text ("aaaaaa").X'Image & Text ("aaaaaa").Y'Image);
+
+         Load ("<pre style='margin: 0; font-family: monospace'>ab<b style='font-size: 2em'>" & HT & "cd</b></pre>");
+         Assert (abs (Text ("cd").X - 8.0 * C) < 1.1,
+                 "tab stops are the block's:" & Text ("cd").X'Image);
+         Load ("<pre>" & Ada.Strings.Fixed."*" (1_000, HT) & "x</pre>");
+         Assert (Adi.Widget.Item_Count (+W) < 10,
+                 "tabs in a row share an item:" & Adi.Widget.Item_Count (+W)'Image);
+      end;
       Load ("<div style='white-space: nowrap; width: 100px'>"
             & "<svg width='10' height='10'><rect width='10' height='10'/></svg>"
             & " afterimagenowrapwordfarpasttheend</div>");
@@ -11256,6 +11353,13 @@ procedure Html_View_Test is
       for Width in 0 .. 9 loop
          Expect ("<pre><span>if</span> <span>(x)</span>" & LF & "  <span>y;</span>  <b>  z</b></pre>",
                  "if (x)" & LF & "  y;    z", "preserved spaces, wrapped at" & Integer'Image (3 + Width * 13),
+                 Adi.Core.Pixel_Type (3 + Width * 13));
+      end loop;
+      for Width in 0 .. 9 loop
+         Expect ("<p style='white-space: pre-wrap'>  if" & ASCII.HT & "(x)   <b> y </b>  z" & LF & LF
+                 & ASCII.HT & ASCII.HT & "end  " & LF & "f</p>",
+                 "  if" & ASCII.HT & "(x)    y   z" & LF & LF & ASCII.HT & ASCII.HT & "end  " & LF & "f",
+                 "preserved text that wraps, at" & Integer'Image (3 + Width * 13),
                  Adi.Core.Pixel_Type (3 + Width * 13));
       end loop;
       Expect ("<p style='white-space: pre-line'>a  b" & LF & " c</p>", "a b" & LF & "c", "pre-line");

@@ -449,29 +449,35 @@ package body Browser_Session is
       Page_Note := To_Unbounded_String
         (if R.Status >= 400 then "HTTP" & Natural'Image (R.Status) & ".  " else "");
 
-      if Media in "text/html" | "application/xhtml+xml" | "" then
-         Display (Browser_Pages.To_UTF8 (To_String (R.Data), Charset));
-      elsif Media = "text/plain" then
-         Display (Browser_Pages.Text_Page (Browser_Pages.To_UTF8 (To_String (R.Data), Charset)));
-      elsif Media'Length > 6 and then Media (Media'First .. Media'First + 5) = "image/" then
-         declare
-            Owner : Adi.Image.Image_Owner;
-         begin
-            if Decode_Image (R, Owner) then
-               Images.Include (Final, Owner);
-               Display ("<p style='text-align: center'><img src=""" & Browser_Pages.Escape (Final)
-                        & """></p>");
-            else
-               Display (Browser_Pages.Message_Page
-                          ("This image cannot be shown",
-                           "It is not a PNG, JPEG, GIF or SVG image, or it is damaged."));
-            end if;
-         end;
-      else
-         Display (Browser_Pages.Message_Page
-                    ("This page cannot be shown",
-                     "The server sent " & Media & ", which this browser does not display."));
-      end if;
+      case Browser_Pages.Form_Of (Media, To_String (R.Data)) is
+         when Browser_Pages.Markup =>
+            Display (Browser_Pages.To_UTF8 (To_String (R.Data), Charset));
+         when Browser_Pages.Text =>
+            --  JSON is UTF-8 (RFC 8259, 8.1).
+            Display (Browser_Pages.Text_Page
+                       (Browser_Pages.To_UTF8
+                          (To_String (R.Data),
+                           (if Ada.Strings.Fixed.Tail (Media, 4) = "json" then "" else Charset))));
+         when Browser_Pages.Picture =>
+            declare
+               Owner : Adi.Image.Image_Owner;
+            begin
+               if Decode_Image (R, Owner) then
+                  Images.Include (Final, Owner);
+                  Display ("<p style='text-align: center'><img src=""" & Browser_Pages.Escape (Final)
+                           & """></p>");
+               else
+                  Display (Browser_Pages.Message_Page
+                             ("This image cannot be shown",
+                              "It is not a PNG, JPEG, GIF or SVG image, or it is damaged."));
+               end if;
+            end;
+         when Browser_Pages.Unknown =>
+            Display (Browser_Pages.Message_Page
+                       ("This page cannot be shown",
+                        "The server sent " & (if Media = "" then "data of no known type" else Media)
+                        & ", which this browser does not display."));
+      end case;
       Old_Images.Clear;
    end Show_Page;
 

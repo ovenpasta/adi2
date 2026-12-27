@@ -119,13 +119,76 @@ package body Browser_Pages is
    end With_Notice;
 
    function Text_Page (Text : String) return String is
+      --  A parser drops the newline that opens a pre.
       R : Unbounded_String :=
-        To_Unbounded_String ("<pre style='white-space: pre-wrap; margin: 12px'>");
+        To_Unbounded_String ("<pre style='white-space: pre-wrap; margin: 12px'>" & ASCII.LF);
    begin
       Append (R, Escape (Text));
       Append (R, "</pre>");
       return To_String (R);
    end Text_Page;
+
+   --  What the MIME Sniffing Standard takes a resource without a type
+   --  for, from its first bytes.
+   function Sniffed_Form (Data : String) return Page_Form is
+      Last : constant Natural := Natural'Min (Data'Last, Data'First + 1444);
+      From : Positive := Data'First;
+
+      function Is_Space (C : Character) return Boolean is
+        (C in ' ' | ASCII.HT | ASCII.LF | ASCII.FF | ASCII.CR);
+
+      --  Tag opens it, ended by white space, as Chromium has it, or ">".
+      function Opens (Tag : String) return Boolean is
+        (Last - From >= Tag'Length
+         and then Lower (Data (From .. From + Tag'Length - 1)) = Tag
+         and then (Is_Space (Data (From + Tag'Length)) or else Data (From + Tag'Length) = '>'));
+   begin
+      while From <= Last and then Is_Space (Data (From)) loop
+         From := From + 1;
+      end loop;
+      if (Last - From >= 3 and then Data (From .. From + 3) = "<!--")
+        or else Opens ("<!doctype html") or else Opens ("<html") or else Opens ("<head")
+        or else Opens ("<script") or else Opens ("<iframe") or else Opens ("<h1")
+        or else Opens ("<div") or else Opens ("<font") or else Opens ("<table")
+        or else Opens ("<a") or else Opens ("<style") or else Opens ("<title")
+        or else Opens ("<b") or else Opens ("<body") or else Opens ("<br") or else Opens ("<p")
+      then
+         return Markup;
+      elsif Sniff_Image (Data, "") /= None then
+         return Picture;
+      elsif Data'Length >= 5 and then Data (Data'First .. Data'First + 4) = "%PDF-" then
+         return Unknown;
+      end if;
+      return (if (for some C of Data (Data'First .. Last) =>
+                    C in Character'Val (0) .. Character'Val (8) | Character'Val (16#B#)
+                       | Character'Val (16#E#) .. Character'Val (16#1A#)
+                       | Character'Val (16#1C#) .. Character'Val (16#1F#))
+              then Unknown else Text);
+   end Sniffed_Form;
+
+   function Form_Of (Media_Type, Data : String) return Page_Form is
+      M : String renames Media_Type;
+
+      function Starts (Prefix : String) return Boolean is
+        (M'Length >= Prefix'Length
+         and then M (M'First .. M'First + Prefix'Length - 1) = Prefix);
+      function Ends (Suffix : String) return Boolean is
+        (M'Length >= Suffix'Length and then M (M'Last - Suffix'Length + 1 .. M'Last) = Suffix);
+   begin
+      return
+        (if M = "" then Sniffed_Form (Data)
+         elsif M in "text/html" | "application/xhtml+xml" then Markup
+         elsif Starts ("image/") then Picture
+         elsif Starts ("text/") or else Ends ("+json") or else Ends ("+xml")
+           or else M in "application/json" | "application/xml"
+                      | "application/javascript" | "application/x-javascript"
+                      | "application/ecmascript" | "application/x-ecmascript"
+                      | "application/x-ndjson" | "application/ndjson" | "application/jsonl"
+                      | "application/json5" | "application/sql" | "application/x-sh"
+                      | "application/yaml" | "application/x-yaml" | "application/toml"
+         then Text
+         else Unknown);
+   end Form_Of;
 
    function Media_Type_Of (Content_Type : String) return String is
       K : constant Natural := Ada.Strings.Fixed.Index (Content_Type, ";");
@@ -176,10 +239,15 @@ package body Browser_Pages is
             Character'Val (16#80# + Code mod 64)]);
 
    function To_UTF8 (Data : String; Charset : String) return String is
+      BOM : constant String :=
+        Character'Val (16#EF#) & Character'Val (16#BB#) & Character'Val (16#BF#);
+      Marked : constant Boolean :=
+        Data'Length >= 3 and then Data (Data'First .. Data'First + 2) = BOM;
       R : Unbounded_String;
    begin
-      if Charset in "iso-8859-1" | "latin1" | "latin-1" | "us-ascii"
-                  | "windows-1252" | "cp1252"
+      if not Marked
+        and then Charset in "iso-8859-1" | "latin1" | "latin-1" | "us-ascii"
+                          | "windows-1252" | "cp1252"
       then
          --  Pages that say Latin-1 are Windows-1252 in practice, as
          --  browsers take them.
@@ -200,7 +268,7 @@ package body Browser_Pages is
       end if;
 
       declare
-         I : Natural := Data'First;
+         I : Natural := Data'First + (if Marked then 3 else 0);
 
          function Byte (K : Positive) return Natural is (Character'Pos (Data (K)));
          function Cont (K : Positive) return Boolean is
@@ -247,14 +315,21 @@ package body Browser_Pages is
       function Starts (Magic : String) return Boolean is
         (Data'Length >= Magic'Length
          and then Data (Data'First .. Data'First + Magic'Length - 1) = Magic);
+
+      Named : constant Boolean := Media_Type /= "";
    begin
-      if Media_Type = "image/png" then
-         return (if Starts (Character'Val (16#89#) & "PNG") then Raster else None);
-      elsif Media_Type in "image/jpeg" | "image/jpg" then
-         return (if Starts (Character'Val (16#FF#) & Character'Val (16#D8#) & Character'Val (16#FF#))
-                 then Raster else None);
-      elsif Media_Type = "image/gif" then
-         return (if Starts ("GIF87a") or else Starts ("GIF89a") then Raster else None);
+      if (Media_Type = "image/png" or else not Named)
+        and then Starts (Character'Val (16#89#) & "PNG")
+      then
+         return Raster;
+      elsif (Media_Type in "image/jpeg" | "image/jpg" or else not Named)
+        and then Starts (Character'Val (16#FF#) & Character'Val (16#D8#) & Character'Val (16#FF#))
+      then
+         return Raster;
+      elsif (Media_Type = "image/gif" or else not Named)
+        and then (Starts ("GIF87a") or else Starts ("GIF89a"))
+      then
+         return Raster;
       elsif Media_Type = "image/svg+xml" then
          --  Markup first, after any byte order mark and white space.
          declare

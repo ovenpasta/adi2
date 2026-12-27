@@ -65,6 +65,16 @@ procedure Browser_Tests is
    end Expect;
 
    Base : constant String := "http://a/b/c/d;p?q";
+
+   type Text_Access is access constant String;
+   Pages_Of_Text : constant array (Positive range <>) of Text_Access :=
+     [new String'("text/plain"), new String'("text/css"), new String'("text/xml"),
+      new String'("application/json"), new String'("application/ld+json"),
+      new String'("application/xml"), new String'("application/atom+xml"),
+      new String'("application/javascript"), new String'("application/yaml"), new String'("application/x-ndjson"),
+      new String'("application/toml")];
+   BOM : constant String :=
+     Character'Val (16#EF#) & Character'Val (16#BB#) & Character'Val (16#BF#);
 begin
    --  RFC 3986, section 5.4.1 and 5.4.2.
    Expect (Resolve (Base, "g:h"), "g:h", "g:h");
@@ -590,6 +600,32 @@ begin
           "a message page escapes what it is given");
 
    Expect (Media_Type_Of ("Text/HTML; charset=UTF-8"), "text/html", "media type");
+   for Media of Pages_Of_Text loop
+      Expect (Form_Of (Media.all, "<p>")'Image, "TEXT", Media.all);
+   end loop;
+   Expect (Form_Of ("text/html", "")'Image, "MARKUP", "HTML");
+   Expect (Form_Of ("application/xhtml+xml", "")'Image, "MARKUP", "XHTML");
+   Expect (Form_Of ("image/svg+xml", "")'Image, "PICTURE", "SVG");
+   Expect (Form_Of ("application/octet-stream", "plain")'Image, "UNKNOWN", "a binary is not text");
+   Expect (Form_Of ("application/pdf", "%PDF-")'Image, "UNKNOWN", "nor is a PDF");
+   Expect (Form_Of ("", " " & ASCII.LF & "<!DOCTYPE HTML><p>")'Image, "MARKUP", "no type: a doctype");
+   Expect (Form_Of ("", "<p>x")'Image, "MARKUP", "a tag");
+   Expect (Form_Of ("", "<!-- x -->")'Image, "MARKUP", "a comment");
+   Expect (Form_Of ("", "<html" & ASCII.LF & "lang=en>")'Image, "MARKUP", "a tag ended by a newline");
+   Expect (Form_Of ("", "<body" & ASCII.HT & "bgcolor=red>")'Image, "MARKUP", "or a tab");
+   Expect (Form_Of ("", "<html")'Image, "TEXT", "but no tag that does not end");
+   Expect (Form_Of ("", "<bold>")'Image, "TEXT", "or goes on");
+   Expect (Form_Of ("", Character'Val (16#89#) & "PNG....")'Image, "PICTURE", "a picture");
+   Expect (Form_Of ("", "%PDF-1.7")'Image, "UNKNOWN", "a PDF");
+   Expect (Form_Of ("", "<pre>")'Image, "TEXT", "nor one HTML is not told by");
+   Expect (Form_Of ("", "a < b" & ASCII.HT & ASCII.ESC & "[0m")'Image, "TEXT", "text");
+   Expect (Form_Of ("", "")'Image, "TEXT", "nothing at all");
+   Expect (Form_Of ("", "ab" & ASCII.NUL)'Image, "UNKNOWN", "a binary byte");
+   Check (Ada.Strings.Fixed.Index (Text_Page (ASCII.LF & "x"), ">" & ASCII.LF & ASCII.LF & "x<") > 0,
+          "a newline that opens a text is kept");
+   Expect (To_UTF8 (BOM & "caf" & Character'Val (16#C3#) & Character'Val (16#A9#), "iso-8859-1"),
+           "caf" & Character'Val (16#C3#) & Character'Val (16#A9#), "a byte order mark outdoes the charset");
+   Expect (To_UTF8 (BOM & BOM & "a", ""), BOM & "a", "and is taken off once");
    Expect (Charset_Of ("text/html; charset=""ISO-8859-1"""), "iso-8859-1", "charset");
    Expect (Charset_Of ("text/html"), "", "no charset");
 
@@ -1688,6 +1724,8 @@ begin
          Browser_Session.Tick (Adi.Window.Null_Window_Handle);
       end Frame;
 
+      Request : Unbounded_String;  --  The last one's head.
+
       --  AHT's resolver replaced by one answering after Sleep_Ms, with
       --  127.0.0.1 or, for no Addresses, that it found none; and how
       --  many times it was asked.
@@ -1706,15 +1744,16 @@ begin
          Last   : Ada.Streams.Stream_Element_Offset;
          Line   : Unbounded_String;
       begin
+         Request := Null_Unbounded_String;
          for Tries in 1 .. Within loop
             Frame;
             Accept_Socket (Server, Peer, From, 0.01, Status => Result);
             if Result = Completed then
                Receive_Socket (Peer, Head, Last);
-               for B of Head (5 .. Last) loop
-                  exit when Character'Val (B) = ' ';
-                  Append (Line, Character'Val (B));
+               for B of Head (1 .. Last) loop
+                  Append (Request, Character'Val (B));
                end loop;
+               Line := Unbounded_Slice (Request, 5, Index (Request, " HTTP/") - 1);
                return To_String (Line);
             end if;
          end loop;
@@ -2072,6 +2111,30 @@ begin
                Expect (Ada.Strings.Fixed.Head (Adi.Widget.Label.Get_Text (Status), 40),
                        "Failed: The site refused the connection.", "nothing listening");
             end;
+         end;
+
+         --  Text is shown as it is, and copies as it was sent.
+         declare
+            LF     : constant Character := ASCII.LF;
+            Source : constant String :=
+              "{""a"": ""<b>&amp;""," & LF & ASCII.HT & """caf"
+              & Character'Val (16#C3#) & Character'Val (16#A9#) & """:  1}" & LF & LF & "end";
+         begin
+            for Media of Pages_Of_Text loop
+               Browser_Session.Go_To (Base & "/ptext");
+               Expect (Asked, "/ptext", "a file of text");
+               Check (Ada.Strings.Fixed.Index (To_String (Request), "*/*;q=") > 0, "any type is accepted");
+               Answer (Media.all, Source);
+               Wait_Done;
+               Adi.Widget.Html_View.Select_All (View);
+               Expect (Adi.Widget.Html_View.Selected_Text (View), Source, "copied: " & Media.all);
+            end loop;
+            Browser_Session.Go_To (Base & "/ptext");
+            Expect (Asked, "/ptext", "JSON said to be Latin-1");
+            Answer ("application/json; charset=iso-8859-1", Source);
+            Wait_Done;
+            Adi.Widget.Html_View.Select_All (View);
+            Expect (Adi.Widget.Html_View.Selected_Text (View), Source, "is UTF-8 still");
          end;
       end;
       Close_Socket (Server);

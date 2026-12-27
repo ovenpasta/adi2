@@ -82,6 +82,8 @@ private package Adi.Widget.Html_View.Metrics is
    type Line_Metrics is record
       Ascent, Descent : Pixel_Type := 0.0;
       Above, Below    : Pixel_Type := 0.0;
+      --  A space's width, which Lines.Line_Of measures.
+      Space           : Pixel_Type := 0.0;
    end record;
 
    function Measure_Line

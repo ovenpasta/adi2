@@ -388,6 +388,9 @@ package body Adi.Widget.Html_View.Selection is
       Width : constant Pixel_Type :=
         (if Column = 0 then 0.0
          elsif Column >= Text'Length then It.Geometry.Width
+         --  Spaces are of one width, and those a tab is drawn as of its.
+         elsif (for all K of Text => K = ' ') then
+           It.Geometry.Width * Pixel_Type (Column) / Pixel_Type (Text'Length)
          else Pixel_Type'Min
                 (It.Geometry.Width,
                  --  Its font size is in device pixels: no other is read.

@@ -493,6 +493,10 @@ private package Adi.Widget.Html_View.Layout_Types is
       --  The line's content ends in a space, which a following one
       --  collapses into.
       Ends_In_Space  : Boolean := False;
+      --  What the preserved spaces and tabs it ends with take, which
+      --  hang there (CSS Text 3, 4.1.3): in X, but no part of the width
+      --  the line is aligned by or its content reaches.
+      Hang           : Pixel_Type := 0.0;
       --  The pending space was written where lines may wrap: a line
       --  may break at it whatever follows it.
       Space_Breaks   : Boolean := True;

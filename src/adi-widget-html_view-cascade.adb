@@ -129,7 +129,7 @@ package body Adi.Widget.Html_View.Cascade is
          when Img_Default     => (Display => Set (Inline), others => <>),
          when Pre_Default     =>
            (Display     => Set (Block),
-            White_Space => Set (WS_Pre_Wrap),
+            White_Space => Set (WS_Pre),
             others      => <>),
          when UL_Default      =>
            (Display             => Set (Block),

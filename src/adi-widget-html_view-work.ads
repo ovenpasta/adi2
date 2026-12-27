@@ -24,9 +24,10 @@ pragma Ada_2022;
 --    Matched_Rule_Units more, for sorting and merging it; a class an
 --    element's names carry for those below it, one.
 --  - Layout_Phase: a node laid out, one, a text node one more for each
---    Text_Bytes_Per_Unit of its text (and so an alt text), those laid
---    out to measure content among them; a measurement standing for
---    laying an item out, one; a table row read, a border line drawn,
+--    Text_Bytes_Per_Unit of its text (and so an alt text) and one for
+--    each run preserved text makes on a line, those laid out to measure
+--    content among them; a measurement standing for laying an item out,
+--    one; a table row read, a border line drawn,
 --    one, and one for each cell or segment; a grid's axis sized, one,
 --    and one for each Tracks_Per_Unit tracks it has and items cover;
 --    one for each Steps_Per_Unit steps Adi.Grid_Placement takes.

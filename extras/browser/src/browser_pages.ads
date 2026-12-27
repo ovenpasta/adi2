@@ -38,18 +38,26 @@ package Browser_Pages is
    --  Plain text shown as it is.
    function Text_Page (Text : String) return String;
 
+   --  What a page of Media_Type is shown as: Markup as HTML, Text as it
+   --  is (Text_Page), Unknown not at all. Without a type its bytes say,
+   --  as the MIME Sniffing Standard reads them (7.1).
+   type Page_Form is (Markup, Text, Picture, Unknown);
+   function Form_Of (Media_Type, Data : String) return Page_Form;
+
    --  The media type of a Content-Type value, lower case, without
    --  parameters; and its charset parameter, lower case, or "".
    function Media_Type_Of (Content_Type : String) return String;
    function Charset_Of (Content_Type : String) return String;
 
    --  Data in Charset as UTF-8: Latin-1 and Windows-1252 converted,
-   --  anything else taken as UTF-8. Sequences that are not UTF-8, and
-   --  NUL, become U+FFFD.
+   --  anything else taken as UTF-8, as what starts with its byte order
+   --  mark is, which is left out. Sequences that are not UTF-8, and NUL,
+   --  become U+FFFD.
    function To_UTF8 (Data : String; Charset : String) return String;
 
-   --  What an image claims to be and its first bytes agree on. None
-   --  for anything the browser will not decode.
+   --  What an image claims to be and its first bytes agree on, or
+   --  without a type what they say of a raster one. None for anything
+   --  the browser will not decode.
    type Image_Kind is (None, Raster, SVG);
    function Sniff_Image (Data : String; Media_Type : String) return Image_Kind
      with Local_Restrictions => (No_Secondary_Stack, No_Heap_Allocations);

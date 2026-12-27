@@ -6,6 +6,7 @@ pragma Ada_2022;
 with Ada.Command_Line;
 with Ada.Exceptions;
 with Ada.Directories;
+with Ada.Environment_Variables;
 with Ada.Streams.Stream_IO;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
@@ -14,15 +15,23 @@ with Ada.Text_IO; use Ada.Text_IO;
 with AHT.PEM;
 with AHT.Root_Store;
 
+with Adi.Core;
 with Adi.CSS_Imports;
+with Adi.CSS_Styles;
 with Adi.Dispatch;
+with Adi.OS;
+with Adi.SDL;
+with Adi.SDL.TTF;
 with Adi.Settings;
 with Adi.Widget;
+with Adi.Widget.Box;
 with Adi.Widget.Button;
 with Adi.Widget.Html_View;
 with Adi.Widget.Label;
 with Adi.Widget.RLottie;
 with Adi.Widget.Text_Input;
+with Adi.Widget_Styles;
+with Adi.Window;
 
 with GNAT.SHA256;
 
@@ -1382,6 +1391,227 @@ begin
       Browser_Session.Stop;
       Adi.Widget.Build_Items (Adi.Widget.Html_View."+" (View));
       Check (Shows_Alt, "stopped, it will not come: its alt text shows");
+   end;
+   --  The page's context menu, in a window whose root scrolls the view: a
+   --  right click opens it and neither follows a link nor clears the
+   --  selection; a click elsewhere closes it.
+   declare
+      use Adi.CSS_Styles;
+      use Adi.Widget;
+      use type Adi.Core.Pixel_Type;
+      use type Adi.SDL.SDL_InitFlags;
+
+      View    : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+      View_W  : constant Widget_Handle := Adi.Widget.Html_View."+" (View);
+      Root    : constant Widget_Handle := Adi.Widget.Box."+" (Adi.Widget.Box.Create_Handle);
+      Address : constant Adi.Widget.Text_Input.Text_Input_Handle :=
+        Adi.Widget.Text_Input.Create_Handle;
+      Status  : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle;
+      Win     : Adi.Window.Window_Handle;
+
+      procedure Click (X, Y : Adi.Core.Pixel_Type; Button : Adi.Core.Mouse_Button) is
+      begin
+         Adi.Window.On_Mouse_Down (Win, X, Y, Button);
+         Adi.Window.On_Mouse_Up (Win, X, Y, Button);
+         Adi.Window.Render (Win);
+      end Click;
+
+      function Popup return Widget_Handle is
+        (Adi.Window.Get_Overlay_Handle (Win, Adi.Window.Overlay_Count (Win)));
+
+      function Row_Text (I : Positive) return String is
+        (Adi.Widget.Label.Get_Text
+           (Adi.Widget.Label.Try_As_Label (Get_Child_Handle (Popup, I))));
+
+      --  The open menu's entries, each followed by a comma, a disabled
+      --  one in parentheses; "" when none is open.
+      function Menu return String is
+         use Ada.Strings.Unbounded;
+         Result : Unbounded_String;
+      begin
+         if Adi.Window.Overlay_Count (Win) > 0 then
+            for I in 1 .. Child_Count (Popup) loop
+               Append (Result,
+                       (if Is_Disabled (Get_Child_Handle (Popup, I))
+                        then "(" & Row_Text (I) & ")" else Row_Text (I)) & ",");
+            end loop;
+         end if;
+         return To_String (Result);
+      end Menu;
+
+      --  Presses the open menu's entry Text; none is a failed check.
+      procedure Choose (Text : String) is
+      begin
+         if Adi.Window.Overlay_Count (Win) > 0 then
+            for I in 1 .. Child_Count (Popup) when Row_Text (I) = Text loop
+               declare
+                  G : constant Adi.Core.Rectangle :=
+                    Adi.Window.Geometry_In_Window (Get_Child_Handle (Popup, I));
+               begin
+                  Click (G.X + G.Width / 2.0, G.Y + G.Height / 2.0, Adi.Core.Left_Button);
+                  return;
+               end;
+            end loop;
+         end if;
+         Check (False, "the menu offers " & Text);
+      end Choose;
+
+      procedure Show (Href : String) is
+      begin
+         Adi.Widget.Html_View.Set_HTML
+           (View, "<style>a { display: block; height: 100px }</style><a href='" & Href
+                  & "'>alpha</a><div style='height: 900px'></div><a href='far.html'></a>");
+         Adi.Window.Render (Win);
+      end Show;
+
+      --  Waits for the page asked for, which fails: there is no trust
+      --  anchor.
+      procedure Arrive is
+      begin
+         for Tries in 1 .. 500 loop
+            Adi.Dispatch.Drain;
+            exit when Ada.Strings.Fixed.Index
+                        (Adi.Widget.Html_View.Get_HTML (View), "cannot be opened") > 0;
+            delay 0.01;
+         end loop;
+      end Arrive;
+
+      function Shown_Address return String is (Adi.Widget.Text_Input.Get_Text (Address));
+
+      Right : Adi.Core.Mouse_Button renames Adi.Core.Right_Button;
+      Left  : Adi.Core.Mouse_Button renames Adi.Core.Left_Button;
+      Plain : constant String := "(Back),(Forward),(Reload),Select all,";
+      Links : constant String := "Open link,Copy link address,";
+
+      Page_1 : constant String := "https://127.0.0.1:1/dir/page";
+      Page_2 : constant String := "https://127.0.0.1:1/dir/two.html?x=1";
+   begin
+      Ada.Environment_Variables.Set ("SDL_VIDEO_DRIVER", "dummy");
+      Check (Boolean (Adi.SDL.SDL_Init (Adi.SDL.SDL_INIT_VIDEO or Adi.SDL.SDL_INIT_EVENTS))
+             and then Boolean (Adi.SDL.TTF.TTF_Init), "SDL starts");
+      Win := Adi.Window.Create_Window_Handle ("Menu", (800.0, 600.0));
+      Adi.Window.Set_Enforce_Layout_Min_Size (Win, False);
+      Set_Part_Style
+        (Root, Main_Part,
+         Adi.Widget_Styles.From
+           (Style_Rules'(Overflow_Y => Set (Overflow_Auto), others => <>)).Build);
+      Set_Part_Style
+        (View_W, Main_Part,
+         Adi.Widget_Styles.From
+           (Style_Rules'(Height => Set (Size (Px (2000.0))), others => <>)).Build);
+      Add_Child (Root, View_W);
+      Adi.Window.Set_Root (Win, Root);
+      Browser_Session.Attach
+        (View    => View,
+         Address => Address,
+         Status  => Status,
+         Back    => Adi.Widget.Button.Create_Handle,
+         Forward => Adi.Widget.Button.Create_Handle,
+         Reload  => Adi.Widget.Button.Create_Handle,
+         Spinner => Adi.Widget.RLottie.Create_Handle,
+         Default_CSS => "");
+      Show (Page_1);
+
+      Click (50.0, 300.0, Right);
+      Expect (Menu, Plain, "the menu beside a link, nothing selected");
+      Choose ("Back");
+      Expect (Menu, Plain, "a disabled entry does nothing");
+      Click (700.0, 500.0, Left);
+      Check (Adi.Window.Overlay_Count (Win) = 0, "a click elsewhere closes the menu");
+
+      Click (50.0, 50.0, Right);
+      Expect (Menu, Links & Plain, "the menu on a link");
+      Expect (Shown_Address, "", "a right click follows no link");
+      Expect (Adi.Widget.Html_View.Selected_Text (View), "", "nor selects");
+
+      Choose ("Select all");
+      Expect (Adi.Widget.Html_View.Selected_Text (View), "alpha", "Select all");
+      Adi.Dispatch.Drain;
+      Check (Adi.Window.Get_Focus_Handle (Win) = View_W, "and the page has the focus");
+      Click (50.0, 300.0, Right);
+      Expect (Menu, "Copy," & Plain, "the menu with a selection");
+      Expect (Adi.Widget.Html_View.Selected_Text (View), "alpha",
+              "a right click keeps the selection");
+      Choose ("Copy");
+      Expect (Adi.OS.Get_Clipboard_Text, "alpha", "Copy");
+
+      --  On its way, Stop. The result waits in Adi.Dispatch, not drained
+      --  here.
+      Click (50.0, 50.0, Left);
+      Expect (Shown_Address, Page_1, "a left click follows the link");
+      Click (50.0, 300.0, Right);
+      Expect (Menu, "(Back),(Forward),Stop,Select all,", "the menu while loading");
+      Choose ("Stop");
+      Click (50.0, 300.0, Right);
+      Expect (Menu, Plain, "stopped, Reload is back");
+      Click (700.0, 500.0, Left);
+
+      --  The page there fails, and is the one its links are read from.
+      Browser_Session.Go_To (Page_1);
+      Arrive;
+      Show ("two.html?x=1");
+      Click (50.0, 50.0, Right);
+      Choose ("Copy link address");
+      Expect (Adi.OS.Get_Clipboard_Text, Page_2,
+              "Copy link address");
+      Set_Scroll_Offset_Y (Root, 1000.0);
+      Adi.Window.Render (Win);
+      Click (50.0, 50.0, Right);
+      Choose ("Copy link address");
+      Expect (Adi.OS.Get_Clipboard_Text, "https://127.0.0.1:1/dir/far.html",
+              "of a link in a view its parent scrolled");
+      Set_Scroll_Offset_Y (Root, 0.0);
+
+      Show ("mailto:a@b.example");
+      Click (50.0, 50.0, Right);
+      Choose ("Open link");
+      Check (Ada.Strings.Fixed.Index
+               (Adi.Widget.Label.Get_Text (Status), "Blocked a link to mailto") > 0
+             and then Shown_Address = Page_1,
+             "Open link refuses what a click does");
+      Show ("two.html?x=1");
+      Click (50.0, 50.0, Right);
+      Choose ("Open link");
+      Expect (Shown_Address, Page_2, "Open link");
+      Arrive;
+
+      Show ("two.html?x=1");
+      Click (50.0, 300.0, Right);
+      Expect (Menu, "Back,(Forward),Reload,Select all,", "the menu on a second page");
+      Choose ("Back");
+      Expect (Shown_Address, Page_1, "Back");
+      Arrive;
+      Show ("two.html?x=1");
+      Click (50.0, 300.0, Right);
+      Expect (Menu, "(Back),Forward,Reload,Select all,", "the menu back on the first");
+      Choose ("Forward");
+      Expect (Shown_Address, Page_2, "Forward");
+      Arrive;
+      Show ("two.html?x=1");
+      Click (50.0, 300.0, Right);
+      Choose ("Reload");
+      Expect (Shown_Address, Page_2, "Reload stays");
+      Click (50.0, 300.0, Right);
+      Expect (Menu, "Back,(Forward),Stop,Select all,", "and loads");
+      Click (700.0, 500.0, Left);
+      Arrive;
+
+      --  Another page arrives under the open menu, whose entries still
+      --  mean what they were offered for.
+      Show ("two.html?x=1");
+      Click (50.0, 50.0, Right);
+      Browser_Session.Go_To ("https://127.0.0.1:1/other/page");
+      Arrive;
+      Choose ("Copy link address");
+      Expect (Adi.OS.Get_Clipboard_Text, Page_2, "the link the menu opened on");
+      Show ("two.html?x=1");
+      Adi.Widget.Html_View.Select_All (View);
+      Click (50.0, 50.0, Right);
+      Show ("three.html");
+      Expect (Adi.Widget.Html_View.Selected_Text (View), "", "a new document selects nothing");
+      Choose ("Copy");
+      Expect (Adi.OS.Get_Clipboard_Text, "alpha", "the text selected when the menu opened");
    end;
    Browser_Net.Stop;
 

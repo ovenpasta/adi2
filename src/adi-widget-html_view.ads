@@ -299,6 +299,12 @@ package Adi.Widget.Html_View is
    procedure Disconnect_Link_Click
      (Self : in out Html_View; Id : Link_Click_Signals.Connection_Id);
 
+   --  The href, as the document writes it, of the link a click at (X, Y)
+   --  would press, in the last layout; "" where there is none. (X, Y) is
+   --  in the space of On_Mouse_Down and Get_Geometry: a window point is
+   --  moved there by undoing Adi.Window.To_Window_Space.
+   function Link_At (Self : Html_View; X, Y : Pixel_Type) return String;
+
    --  The asset callback: one is in force at a time, the last set, so
    --  setting either replaces the other; null clears both.
    procedure Set_On_Load_Asset_Result
@@ -346,6 +352,7 @@ package Adi.Widget.Html_View is
       return Link_Click_Signals.Connection_Id;
    procedure Disconnect_Link_Click
      (H : Html_View_Handle; Id : Link_Click_Signals.Connection_Id);
+   function  Link_At (H : Html_View_Handle; X, Y : Pixel_Type) return String;
    procedure Set_On_Load_Asset
      (H : Html_View_Handle; Callback : Asset_Load_Callback)
    with Obsolescent => "use Set_On_Load_Asset_Result";

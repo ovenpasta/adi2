@@ -15,9 +15,13 @@ with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with System.Storage_Elements;
 
 with Adi.Assets;
+with Adi.Core;
+with Adi.Dispatch;
 with Adi.HTML_Refresh;
 with Adi.Image;
 with Adi.Log;
+with Adi.OS;
+with Adi.Widget.Context_Menu;
 
 with Browser_History;
 with Browser_Net;
@@ -40,6 +44,7 @@ package body Browser_Session is
    Status_H  : Adi.Widget.Label.Label_Handle;
    Back_H, Forward_H, Reload_H : Adi.Widget.Button.Button_Handle;
    Spinner_H : Adi.Widget.RLottie.RLottie_Handle;
+   Page_Menu : Adi.Widget.Context_Menu.Menu_Handle;
    --  Whether the Reload button shows Stop.
    Showing_Stop : Boolean := False;
 
@@ -793,6 +798,106 @@ package body Browser_Session is
       Go_To_Typed;
    end On_Go;
 
+   ---------------------------------------------------------------------------
+   --  The page's context menu.
+   ---------------------------------------------------------------------------
+
+   type Menu_Command is
+     (Open_Link, Copy_Link, Copy_Selection,
+      Go_Back, Go_Forward, Reload_Page, Stop_Loading, Select_Page);
+
+   --  The address of the link the menu was opened on and the text then
+   --  selected, "" for none: the page may be another when an entry is
+   --  chosen.
+   Menu_Link      : Unbounded_String;
+   Menu_Selection : Unbounded_String;
+
+   function Title (C : Menu_Command) return String is
+     (case C is
+         when Open_Link      => "Open link",
+         when Copy_Link      => "Copy link address",
+         when Copy_Selection => "Copy",
+         when Go_Back        => "Back",
+         when Go_Forward     => "Forward",
+         when Reload_Page    => "Reload",
+         when Stop_Loading   => "Stop",
+         when Select_Page    => "Select all");
+
+   function Is_Offered (C : Menu_Command) return Boolean is
+     (case C is
+         when Open_Link | Copy_Link => Length (Menu_Link) > 0,
+         when Copy_Selection        => Length (Menu_Selection) > 0,
+         when Reload_Page           => not Busy,
+         when Stop_Loading          => Busy,
+         when others                => True);
+
+   --  Whether C, offered, would do something.
+   function Is_Enabled (C : Menu_Command) return Boolean is
+     (case C is
+         when Go_Back     => Browser_History.Can_Back (History),
+         when Go_Forward  => Browser_History.Can_Forward (History),
+         when Reload_Page => Position > 0,
+         when Select_Page => Is_Selectable (View_H),
+         when others      => True);
+
+   procedure Show_Page_Menu (W : Adi.Widget.Widget_Handle; X, Y : Adi.Core.Pixel_Type) is
+      use Adi.Widget.Context_Menu;
+      use type Adi.Core.Pixel_Type;
+      --  What the view's scrolled parents move it by: the point is the
+      --  window's.
+      Shift : constant Adi.Core.Rectangle := Adi.Window.To_Window_Space (W, (others => 0.0));
+      Href  : constant String := Link_At (View_H, X - Shift.X, Y - Shift.Y);
+      Count : Natural := 0;
+   begin
+      Menu_Link := To_Unbounded_String
+        (if Href = "" then "" else Browser_URLs.Resolve (To_String (Current_URL), Href));
+      Menu_Selection := To_Unbounded_String (Selected_Text (View_H));
+      Attach_Window (Page_Menu, Adi.Window.Find_Host_Window (W));
+      Clear_Items (Page_Menu);
+      for C in Menu_Command when Is_Offered (C) loop
+         Add_Item (Page_Menu, Title (C));
+         Count := Count + 1;
+         Set_Item_Disabled (Page_Menu, Count, not Is_Enabled (C));
+      end loop;
+      Show_At (Page_Menu, X, Y);
+   end Show_Page_Menu;
+
+   procedure Copy (Text : String) is
+   begin
+      if not Adi.OS.Set_Clipboard_Text (Text) then
+         Note ("The text could not be copied.", Failure);
+      end if;
+   end Copy;
+
+   procedure Focus_Page is
+      W : constant Adi.Widget.Widget_Handle := +View_H;
+   begin
+      Adi.Window.Set_Focus (Adi.Window.Find_Host_Window (W), W);
+   end Focus_Page;
+
+   procedure Page_Menu_Chosen
+     (Menu  : Adi.Widget.Context_Menu.Menu_Handle;
+      Index : Positive;
+      Text  : String)
+   is
+      pragma Unreferenced (Menu, Index);
+   begin
+      for C in Menu_Command when Title (C) = Text loop
+         case C is
+            when Open_Link      => Link_Clicked (View_H, To_String (Menu_Link));
+            when Copy_Link      => Copy (To_String (Menu_Link));
+            when Copy_Selection => Copy (To_String (Menu_Selection));
+            when Go_Back        => Back;
+            when Go_Forward     => Forward;
+            when Reload_Page    => Reload;
+            when Stop_Loading   => Stop;
+            when Select_Page    => Select_All (View_H);
+         end case;
+      end loop;
+      --  The press on the menu takes the focus away once this returns;
+      --  Ctrl+C is to copy what Select all selected.
+      Adi.Dispatch.Post (Focus_Page'Access);
+   end Page_Menu_Chosen;
 
    procedure Attach
      (View    : Html_View_Handle;
@@ -821,6 +926,9 @@ package body Browser_Session is
       Set_On_Load_Asset_Result (View_H, Load_Asset'Access);
       Set_On_Load_Resource (View_H, Load_Resource'Access);
       Connect_Link_Click (View_H, Link_Clicked'Access);
+      Page_Menu := Adi.Widget.Context_Menu.Create_Handle;
+      Adi.Widget.Context_Menu.Connect_Item_Selected (Page_Menu, Page_Menu_Chosen'Access);
+      Adi.Widget.Connect_Context_Menu (+View_H, Show_Page_Menu'Access);
       Browser_Net.Start (Take_Results'Access);
       Update_Buttons;
    end Attach;

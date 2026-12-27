@@ -348,16 +348,24 @@ package body Adi.Widget.Html_View is
          raise;
    end Read_Document;
 
-   --  The link fragment under (X, Y), or 0.
+   --  The link fragment under (X, Y), or 0; none under a scrollbar, which
+   --  takes the presses on it (Handle_Scroll_Mouse_Down).
    --  A link under it wins over a summary's box, which may be laid out
    --  after the links inside it.
-   function Link_At
+   function Link_Index_At
      (Self : Html_View;
       X, Y : Pixel_Type) return Natural
    is
+      function Holds (G : Rectangle) return Boolean is
+        (X >= G.X and then X <= G.X + G.Width
+         and then Y >= G.Y and then Y <= G.Y + G.Height);
+
       Summary : Natural := 0;
    begin
-      if Self.Doc = null then
+      if Self.Doc = null
+        or else (Self.Scroll_Show_Bar and then Holds (Self.Scroll_Track_Geom))
+        or else (Self.Scroll_X_Show_Bar and then Holds (Self.Scroll_X_Track_Geom))
+      then
          return 0;
       end if;
       --  Last first: what was laid out later is drawn on top.
@@ -365,10 +373,7 @@ package body Adi.Widget.Html_View is
          declare
             G : constant Rectangle := Self.Doc.Links.Element (Positive (I)).Geometry;
          begin
-            if Has_Visible_Area (G)
-              and then X >= G.X and then X <= G.X + G.Width
-              and then Y >= G.Y and then Y <= G.Y + G.Height
-            then
+            if Has_Visible_Area (G) and then Holds (G) then
                if Length (Self.Doc.Links.Element (Positive (I)).Href) > 0 then
                   return I;
                elsif Summary = 0 then
@@ -379,16 +384,16 @@ package body Adi.Widget.Html_View is
       end loop;
 
       return Summary;
-   end Link_At;
+   end Link_Index_At;
 
-   function Find_Link_At
+   function Link_At
      (Self : Html_View;
       X, Y : Pixel_Type) return String
    is
-      I : constant Natural := Link_At (Self, X, Y);
+      I : constant Natural := Link_Index_At (Self, X, Y);
    begin
       return (if I = 0 then "" else To_String (Self.Doc.Links (I).Href));
-   end Find_Link_At;
+   end Link_At;
 
    function Document_Scope
      (Doc : not null Document_Access; Has_Content : Boolean)
@@ -410,7 +415,7 @@ package body Adi.Widget.Html_View is
      (Self : Html_View;
       X, Y : Pixel_Type) return Natural
    is
-      I : constant Natural := Link_At (Self, X, Y);
+      I : constant Natural := Link_Index_At (Self, X, Y);
    begin
       return (if I = 0 then 0 else Self.Doc.Links (I).Node);
    end Link_Node_At;
@@ -1549,6 +1554,12 @@ package body Adi.Widget.Html_View is
       return Selection.Text (Html_View (Ptr.all).Doc.all);
    end Selected_Text;
 
+   function Link_At (H : Html_View_Handle; X, Y : Pixel_Type) return String is
+      Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
+   begin
+      return (if Ptr = null then "" else Link_At (Html_View (Ptr.all), X, Y));
+   end Link_At;
+
    procedure Set_Selectable (H : Html_View_Handle; Value : Boolean) is
       Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
    begin
@@ -1877,7 +1888,7 @@ package body Adi.Widget.Html_View is
 
    --  What the pointer is over, for :hover.
    procedure Follow_Hover (Self : in out Html_View; X, Y : Pixel_Type) is
-      Href : constant String := Find_Link_At (Self, X, Y);
+      Href : constant String := Link_At (Self, X, Y);
       Node : constant Natural := Link_Node_At (Self, X, Y);
    begin
       if Href /= To_String (Self.Doc.Hovered_Href) then
@@ -1945,7 +1956,7 @@ package body Adi.Widget.Html_View is
       Clicks : Natural := 1)
    is
       use Adi.SDL.Events;
-      Href   : constant String := Find_Link_At (Self, X, Y);
+      Href   : constant String := Link_At (Self, X, Y);
       Extend : constant Boolean := (SDL_GetModState and SDL_KMOD_SHIFT) /= 0;
    begin
       if Button /= Left_Button then
@@ -2034,7 +2045,7 @@ package body Adi.Widget.Html_View is
       X, Y   : Pixel_Type;
       Button : Mouse_Button)
    is
-      Href : constant String := Find_Link_At (Self, X, Y);
+      Href : constant String := Link_At (Self, X, Y);
    begin
       Handle_Scroll_Mouse_Up (Self, Button);
       if Self.Doc = null then

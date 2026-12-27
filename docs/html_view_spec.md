@@ -109,8 +109,10 @@ Package: `Adi.Widget.Html_View`
        return Link_Click_Signals.Connection_Id;
     procedure Disconnect_Link_Click
       (Self : in out Html_View; Id : Link_Click_Signals.Connection_Id);
+    function Link_At (Self : Html_View; X, Y : Pixel_Type) return String;
     ```
   - Emitted on left-button release when the pointer is still over the same link run.
+  - `Link_At`, also on a handle: the exact `href` of the link at a point, `""` where there is none. The point is in the space of `Get_Geometry` and the mouse handlers; a window point, as a context menu request gives, is first moved by the scroll offsets of the view's parents (`Adi.Window.To_Window_Space`).
 
 - **Asset loading callback (`img` resources)**
   - ```ada

@@ -11551,6 +11551,67 @@ procedure Html_View_Test is
       New_Line;
    end Test_Selection_By_Pointer;
 
+   procedure Test_Link_At is
+      package HV renames Adi.Widget.Html_View;
+      W : constant HV.Html_View_Handle := HV.Create_Handle;
+
+      function Box (Needle : String) return Adi.Core.Rectangle is
+        (Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, Needle)).Geometry);
+
+      --  The link in the middle of G, moved by DX and DY.
+      function At_Middle
+        (G : Adi.Core.Rectangle; DX, DY : Adi.Core.Pixel_Type := 0.0) return String is
+        (HV.Link_At (W, G.X + G.Width / 2.0 + DX, G.Y + G.Height / 2.0 + DY));
+
+      procedure Expect (Got, Want, What : String) is
+      begin
+         Assert (Got = Want, What & ": """ & Got & """");
+      end Expect;
+   begin
+      Put_Line ("Test: Link_At");
+      Expect (HV.Link_At (HV.Null_Html_View_Handle, 0.0, 0.0), "", "no view");
+      Expect (HV.Link_At (W, 5.0, 5.0), "", "no document");
+      HV.Set_HTML
+        (W, "<style>body { margin: 0; font-size: 20px }</style>"
+            & "<a href='../a b?c#d'>first<br>second</a> plain"
+            & "<div style='height: 600px'></div><a href='far'>third</a>");
+      Expect (HV.Link_At (W, 5.0, 5.0), "", "not laid out yet");
+      --  Away from the origin: the point is not relative to the view.
+      Adi.Widget.Set_Geometry (+W, (X => 100.0, Y => 50.0, Width => 300.0, Height => 200.0));
+      Adi.Widget.Build_Items (+W);
+
+      Expect (At_Middle (Box ("first")), "../a b?c#d", "on a link, as written");
+      Expect (At_Middle (Box ("second")), "../a b?c#d", "on its second line");
+      Expect (At_Middle (Box ("first"), DX => 150.0), "", "beside it");
+      Expect (At_Middle (Box ("plain")), "", "on the text after it");
+
+      Adi.Widget.Set_Scroll_Offset_Y (+W, 500.0);
+      Adi.Widget.Build_Items (+W);
+      Assert (Adi.Widget.Get_Scroll_Offset_Y (+W) > 400.0, "the view scrolled");
+      Expect (At_Middle (Box ("third")), "far", "scrolled, where the link shows");
+      Expect (HV.Link_At (W, 105.0, 60.0), "", "and not where one was");
+
+      Adi.Widget.Set_Part_Style
+        (+W, Adi.Widget.Main_Part,
+         Adi.Widget_Styles.From
+           (Adi.CSS_Styles.Style_Rules'
+              (Overflow_Y => Adi.CSS_Styles.Set (Adi.CSS_Styles.Overflow_Auto),
+               others     => <>)).Build);
+      Adi.Widget.Set_Part_Style
+        (+W, Adi.Widget.Scroll_Part,
+         Adi.Widget_Styles.From
+           (Adi.CSS_Styles.Style_Rules'
+              (Width  => Adi.CSS_Styles.Set (Adi.CSS_Styles.Size (Adi.CSS_Styles.Px (10.0))),
+               others => <>)).Build);
+      HV.Set_HTML
+        (W, "<body style='margin: 0'><a href='tall' style='display: block; height: 900px'>x</a>");
+      Adi.Widget.Build_Items (+W);
+      Assert (Adi.Widget.Is_Scrollbar_Part (Adi.Widget.Get_Part_At (+W, 395.0, 150.0)),
+              "a scrollbar at the right edge");
+      Expect (HV.Link_At (W, 380.0, 150.0), "tall", "beside the scrollbar");
+      Expect (HV.Link_At (W, 395.0, 150.0), "", "on the scrollbar");
+   end Test_Link_At;
+
    procedure Test_Selection_In_Window is
       package HV renames Adi.Widget.Html_View;
       use Adi.CSS_Styles;
@@ -11833,6 +11894,7 @@ begin
    Test_Selection_Highlight;
    Test_Highlight_Pixels;
    Test_Selection_By_Pointer;
+   Test_Link_At;
    Test_Selection_In_Window;
 
    Test_Support.Finish;

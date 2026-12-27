@@ -176,8 +176,9 @@
     color: #6b7385;
 }
 
-/* The address bar's right-click menu. A menu is an overlay no element
- * here carries, so these reach it through the context menu defaults. */
+/* The right-click menus of the address bar and the page. A menu is an
+ * overlay no element here carries, so these reach it through the context
+ * menu defaults. */
 .context-menu {
     width: 190px;
     padding: 5px;

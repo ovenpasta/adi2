@@ -46,6 +46,8 @@ alr build
   word is a search. Start with `?` to search for anything. Enter or Go opens it.
 - **A name that does not resolve** offers a search for it. It is not searched
   for by itself, so a mistyped address is not sent to the search engine.
+- **Right click** on the page for a menu: open a link or copy its address, copy
+  the selection, back, forward, reload or stop, select all. Escape closes it.
 - **The status line** says what is loading, what failed or was blocked, and
   whether the page came over a secure connection.
 

@@ -3465,7 +3465,7 @@ adi-widget-html_view:adi-widget-html_view.ads:<	16	static	own
 adi-widget-html_view:adi-widget-html_view.ads:Has_Asset_Callback	16	static	own
 adi-widget-html_view:adi-widget-html_view.ads:Html_View	64	static	own
 adi_browser:adi_browser.adb:Adi_Browser	1120	dynamic,bounded	own
-browser_history:browser_history.adb:Arrived	96	static	own
+browser_history:browser_history.adb:Arrived	160	dynamic	own
 browser_history:browser_history.adb:Base	16	static	own
 browser_history:browser_history.adb:Cancel	16	static	own
 browser_history:browser_history.adb:Entry_At	128	static	own

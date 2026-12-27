@@ -10,6 +10,10 @@ with Adi.Layout_Util; use Adi.Layout_Util;
 
 package body Adi.Widget.Label is
 
+   --  Whether a label's text may break into lines.
+   function Wraps (Style : Resolved_Style) return Boolean is
+     (Style.Text_Wrap_Mode = TWM_Wrap and then Style.White_Space /= WS_NoWrap);
+
    Default_Icon_Size : constant Size_2D := (16.0, 16.0);
 
    ------------
@@ -235,9 +239,7 @@ package body Adi.Widget.Label is
                  Line_Skip  => Adi.Font.Line_Skip_Override
                    (Label_Style.Line_Height,
                     Font_Length_To_Px (Label_Style.Font_Size)));
-            Can_Wrap : constant Boolean :=
-              Label_Style.Text_Wrap_Mode = TWM_Wrap
-              and then Label_Style.White_Space /= WS_NoWrap;
+            Can_Wrap : constant Boolean := Wraps (Label_Style);
             Wrap_W : Pixel_Type := Content_W;
          begin
 
@@ -375,9 +377,7 @@ package body Adi.Widget.Label is
                  Line_Skip  => Adi.Font.Line_Skip_Override
                    (Label_Style.Line_Height,
                     Font_Length_To_Px (Label_Style.Font_Size)));
-            Can_Wrap    : constant Boolean :=
-              Label_Style.Text_Wrap_Mode = TWM_Wrap
-              and then Label_Style.White_Space /= WS_NoWrap;
+            Can_Wrap    : constant Boolean := Wraps (Label_Style);
          begin
             if Can_Wrap then
                Text_Min.Width := Adi.Font.Measure_Min_Text_Width
@@ -531,9 +531,7 @@ package body Adi.Widget.Label is
             Text_Size   : constant Size_2D :=
               Adi.Font.Measure_Text (Attrs => Font_Attrs,
                                      Content => To_String (W.Text));
-            Can_Wrap    : constant Boolean :=
-              Label_Style.Text_Wrap_Mode = TWM_Wrap
-              and then Label_Style.White_Space /= WS_NoWrap;
+            Can_Wrap    : constant Boolean := Wraps (Label_Style);
          begin
             Text_Item := (
                Part           => Label_Part,
@@ -579,7 +577,7 @@ package body Adi.Widget.Label is
                     Ref (Get_Resolved_Part_Handle (W, Label_Part)).all;
                   Wrapped_Changed : Boolean := False;
                begin
-                  if Label_Style.Text_Wrap_Mode = TWM_Wrap then
+                  if Wraps (Label_Style) then
                      for L_Item of W.Layout_Items loop
                         if L_Item.Part = Label_Part
                           and then L_Item.Geometry.Width > 0.0
@@ -727,9 +725,7 @@ package body Adi.Widget.Label is
          Found : Boolean := False;
       begin
          Text_It.Text_Content := W.Text;
-         Text_It.Wrap_Text :=
-           Label_Style.Text_Wrap_Mode = TWM_Wrap
-           and then Label_Style.White_Space /= WS_NoWrap;
+         Text_It.Wrap_Text := Wraps (Label_Style);
          Text_It.Geometry := (0.0, 0.0, 0.0, 0.0);
          Text_It.Text_Offset_X := 0.0;
          Text_It.Text_Offset_Y := 0.0;

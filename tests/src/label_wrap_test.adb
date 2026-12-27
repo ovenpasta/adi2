@@ -224,6 +224,21 @@ begin
 
    New_Line;
 
+   Put_Line ("--- white-space: nowrap text is aligned in a taller label ---");
+   declare
+      Lbl   : constant Widget_Handle := +Adi.Widget.Label.Create_Handle ("Hi");
+      Rules : constant Style_Rules :=
+        (White_Space => Set (WS_NoWrap), Text_Align => Set (Text_Center), others => <>);
+   begin
+      Set_Part_Style (Lbl, Main_Part, From (Rules).Build);
+      Set_Geometry (Lbl, (0.0, 0.0, 200.0, 60.0));
+      Layout (Lbl);
+      Update (Lbl);
+      Check ("text-align: center centres it",
+             abs (Get_Items_For_Part (Lbl, Label_Part).First_Element.Text_Offset_X
+                  - (200.0 - Get_Preferred_Size (Lbl).Width) / 2.0) < 1.0);
+   end;
+
    Put_Line ("--- a label smaller than its padding ---");
    declare
       Lbl   : constant Widget_Handle := +Adi.Widget.Label.Create_Handle ("Hi");

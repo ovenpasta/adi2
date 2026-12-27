@@ -885,23 +885,6 @@ package body Adi.Grid_Placement is
       Size_Tracks (Tracks, Needs, A.Gap, Space, Stretch, A.Sizes.all);
    end Size_Axis;
 
-   function Written_Columns (G : Grid_Frame; Style : Resolved_Style) return Axis_Tracks is
-     (Template => Grid_Column_Tracks (Style),
-      Auto     => Tracks_Of (Style.Auto_Columns),
-      Counted  => Natural (Style.Grid_Columns),
-      Lead     => G.Cols.Lead,
-      Repeats  => G.Cols.Repeats);
-
-   function In_Flexible (G : Grid_Frame; Style : Resolved_Style; I : Positive) return Boolean is
-      Written : constant Axis_Tracks := Written_Columns (G, Style);
-      First   : constant Positive := G.Cols.First_H.Data (I);
-   begin
-      return
-        (for some T in First .. First + G.Cols.Span_H.Data (I) - 1 =>
-           (declare Track : constant Grid_Track := Track_At (Written, T);
-            begin Track.Form = Track_Minmax and then Track.Max.Kind = By_Flex));
-   end In_Flexible;
-
    procedure Size_Columns
      (G     : in out Grid_Frame;
       Style : Resolved_Style;
@@ -910,8 +893,13 @@ package body Adi.Grid_Placement is
    is
    begin
       Size_Axis
-        (G.Cols, Written_Columns (G, Style), G.Needs_H.Data.all, Gap_Of (Style.Gap, Column_Axis),
-         Space,
+        (G.Cols,
+         (Template => Grid_Column_Tracks (Style),
+          Auto     => Tracks_Of (Style.Auto_Columns),
+          Counted  => Natural (Style.Grid_Columns),
+          Lead     => G.Cols.Lead,
+          Repeats  => G.Cols.Repeats),
+         G.Needs_H.Data.all, Gap_Of (Style.Gap, Column_Axis), Space,
          Stretch => Style.Justify_Content in Normal | Stretch,
          To_Px   => To_Px);
    end Size_Columns;

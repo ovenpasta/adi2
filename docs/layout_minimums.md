@@ -137,10 +137,6 @@ cascade (three `1fr` tracks in 300px with floors 150/90/0 settling at
 
 Where Adi parts from CSS Grid:
 
-- A widget grid's preferred width takes `fr` tracks from their items'
-  minimum contribution, so a one-column `1fr` grid reports the same
-  preferred and min-content width. CSS takes the max-content
-  contributions.
 - An item that hides or scrolls its overflow has no content minimum, so
   one that is not stretched may be narrower than its min-content width.
 - A widget grid whose height is left to its content grows to its rows

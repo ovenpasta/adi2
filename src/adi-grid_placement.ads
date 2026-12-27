@@ -162,9 +162,6 @@ package Adi.Grid_Placement is
       Definite, Automatic : Boolean)
    with Pre => G.Cols.Sizes /= null;
 
-   --  Whether a column item I covers is an fr one.
-   function In_Flexible (G : Grid_Frame; Style : Resolved_Style; I : Positive) return Boolean;
-
    --  The columns and rows of a grid of Style from what its items need.
    --  Height: the space the rows had, or what they came to where it is
    --  not definite; percentages are then of that (CSS Grid 7.2.1).

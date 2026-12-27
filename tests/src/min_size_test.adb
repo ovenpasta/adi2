@@ -627,9 +627,10 @@ begin
           "Fr column width >= content min (200px)");
    end;
 
-   --  fr column uses intrinsic minimum, not preferred, in measurement: CSS minmax(auto, Xfr)'s floor is the intrinsic minimum.
+   --  A preferred width takes fr columns at their items' max-content
+   --  widths (CSS Grid 12.7.1); given less, the text wraps.
    Ada.Text_IO.Put_Line
-      ("=== fr column uses min (not pref) in measurement ===");
+      ("=== fr column prefers its content's full width ===");
    Ada.Text_IO.New_Line;
    declare
       Grid_Box : constant Widget_Handle := +Adi.Widget.Box.Create_Handle;
@@ -670,18 +671,13 @@ begin
       Ada.Text_IO.Put_Line
          ("  Label preferred width: " & Pixel_Type'Image (Label_Pref.Width));
 
-      --  Grid preferred width must NOT include the label's full preferred width.
-      --  It should use only the label's min-width (intrinsic minimum).
       Grid_Pref := Get_Preferred_Size (Grid_Box);
       Ada.Text_IO.Put_Line
          ("  Grid preferred width:  " & Pixel_Type'Image (Grid_Pref.Width));
 
       Test_Support.Assert
-         (Grid_Pref.Width < Label_Pref.Width,
-          "Grid pref width < label pref width (fr uses min, not pref)");
-      Test_Support.Assert
-         (Grid_Pref.Width >= 80.0,
-          "Grid pref width >= auto col (80px)");
+         (abs (Grid_Pref.Width - (80.0 + Label_Pref.Width)) < 0.01,
+          "Grid pref width = auto col (80px) + label pref width");
 
       --  Layout at a width narrower than the label's preferred (but wide
       --  enough for wrapping).  Text in the fr column should wrap.

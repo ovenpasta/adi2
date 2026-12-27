@@ -310,7 +310,7 @@ opened later and landing on the recycled address reads a stale line skip.
   - A search costs the rows and words it reads, not the items already placed
 - Grid track sizing, either axis: `Size_Tracks` is CSS Grid 12.4 to 12.8 over tracks whose percentages are resolved (`Sizing_Track`) and items' contributions (`Track_Item`), in `Long_Float`. `Track_Space` is a definite size or a min- or max-content constraint, the last with the container's least and most. Cost: the tracks and what the items cover, and a sort of each
 - Widget grids: `Grid_Content_Size` measures and `Perform_Grid_Layout` places (`Adi.Widget`, private; the box and the list box use them), by the same placement and sizing. A grid whose height is left to its content grows to its rows
-- `fr` columns contribute their items' **minimum** width to a widget grid's preferred width, so text in them wraps when the container is constrained; `auto` columns contribute their preferred width. See `docs/layout_minimums.md`.
+- A widget grid's preferred width counts every item's preferred width, those in `fr` columns too; its minimum counts their minimums, so text wraps when the container is constrained. See `docs/layout_minimums.md`.
 - Low-level unit conversion state: `Length_To_Px` scales `dip` by OS DIP scale plus active user UI scale; `Font_Length_To_Px` also applies active text scale. App code should normally change user scaling through `Adi.Window`, not by mutating `Layout_Util` directly.
 
 **Adi.Window** (`adi-window.ads`): Window management.

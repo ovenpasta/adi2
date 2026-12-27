@@ -870,7 +870,7 @@ grid-template-columns: 3;
 ```
 
 **Sizing semantics:**
-- A widget grid sized by its content (e.g. inside a flex parent) counts its `fr` columns at their items' minimum width, not the preferred one, so text in them wraps ([Layout minimums](layout_minimums.md#grid)).
+- A grid sized by its content (e.g. centred in a flex column) has `fr` columns as wide as their content unwrapped, in the proportions they name; text in them wraps where the grid is given less ([Layout minimums](layout_minimums.md#grid)).
 - A template counts the tracks its list holds; `Grid_Columns` and `Grid_Rows` count where the list has none. `grid-template-columns: 3` is three `1fr` columns, `grid-template-rows: 3` a count of rows without sizes, and `0` a track of 0px.
 - `grid-template-columns: none` is the property's initial value and names both: a count of zero and a track list of no tracks. Both are named values rather than absences, so a rule declaring `none` takes the tracks off a less specific rule.
 - A value outside the grammar is invalid, and the whole declaration is dropped: `grid-template-columns: red blue` leaves the property to the cascade rather than becoming two columns.

@@ -10326,11 +10326,7 @@ package body Adi.Widget is
                       (Outer_Size ((0.0, 0.0), S).Width, Set_Px (S.Min_Width, None => 0.0)),
                   Most        => Set_Px (S.Max_Width),
                   Min_Content => (if Own then Decl else Low.Width),
-                  Max_Content =>
-                    (if Own then Decl
-                     --  An fr column prefers its least: text in one wraps.
-                     elsif Width < 0.0 and then In_Flexible (F, Style, K) then Low.Width
-                     else High.Width),
+                  Max_Content => (if Own then Decl else High.Width),
                   Margins     => Margin.Left + Margin.Right,
                   Definite    =>
                     Basis = Demanded or else Own or else S.Width.Kind not in Auto | Fixed,

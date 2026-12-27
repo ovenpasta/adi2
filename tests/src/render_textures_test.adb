@@ -858,6 +858,23 @@ procedure Render_Textures_Test is
          end loop;
       end loop;
 
+      --  A corner's arc ends a rounding error off the side: still no line
+      --  is bare within the box
+      declare
+         Page : constant Darkness := Drawn (Black, 16.0, At_X => 7.0);
+         Bare : Natural := 0;
+      begin
+         for Y in Pixel loop
+            for X in Pixel loop
+               if Outside (Y, X, 7.0, 16.0) < -1.0 and then Page (Y, X) < 255
+               then
+                  Bare := Bare + 1;
+               end if;
+            end loop;
+         end loop;
+         Assert (Bare = 0, "a filled box should have no bare pixel:" & Bare'Image);
+      end;
+
       --  A sharp shadow of a square box: the L its offset leaves, whole
       declare
          Page  : constant Darkness := Drawn (Transparent, 0.0, Offset => 12.0);

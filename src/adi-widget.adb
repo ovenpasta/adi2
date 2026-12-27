@@ -4691,6 +4691,44 @@ package body Adi.Widget is
                   "SDL_RenderFillRects");
    end Fill_Rects;
 
+   function Is_Software (Renderer : SDL_Renderer_Ptr) return Boolean is
+      use Interfaces.C.Strings;
+      Name : constant chars_ptr := SDL_GetRendererName (Renderer);
+   begin
+      return Name /= Null_Ptr and then String'(Value (Name)) = "software";
+   end Is_Software;
+
+   --  Untextured triangles. SDL's software renderer truncates each corner
+   --  to a pixel: a hair more keeps the end of an arc, 22.999998, on its
+   --  line. From SDL 3.4 on it draws two that make a rectangle of one
+   --  colour by its position and its size, truncated apart, which can leave
+   --  a line bare before the next piece: a colour a hair off, less than a
+   --  level, keeps them triangles.
+   procedure Render_Triangles
+     (Renderer : SDL_Renderer_Ptr;
+      Verts    : in out SDL_Vertex_Array;
+      Idxs     : Int_Array)
+   is
+      Hair   : constant := 1.0 / 256.0;
+      Unused : Adi.SDL.C_bool;
+   begin
+      if Idxs'Length = 0 then
+         return;
+      end if;
+      if Is_Software (Renderer) then
+         for I in Verts'Range loop
+            Verts (I).position.x := @ + Hair;
+            Verts (I).position.y := @ + Hair;
+            if I mod 2 = 1 then
+               Verts (I).color.r := @ - Hair / 256.0;
+            end if;
+         end loop;
+      end if;
+      Unused := SDL_RenderGeometry
+        (Renderer, null, Verts (Verts'First)'Access, Verts'Length,
+         Idxs (Idxs'First)'Access, Idxs'Length);
+   end Render_Triangles;
+
    procedure Render_Rounded_Rect
       (Renderer      : SDL_Renderer_Ptr;
        Rect          : SDL_FRect;
@@ -4783,8 +4821,6 @@ package body Adi.Widget is
       Y0 : constant Float := Rect.y;
       X1 : constant Float := Rect.x + Rect.w;
       Y1 : constant Float := Rect.y + Rect.h;
-
-      Unused : Adi.SDL.C_bool;
    begin
       if not Is_Visible_FRect (Rect) then
          return;
@@ -4815,13 +4851,7 @@ package body Adi.Widget is
       SDL_Assert (SDL_SetRenderDrawBlendMode (Renderer, SDL_BLENDMODE_BLEND),
                   "SDL_SetRenderDrawBlendMode");
 
-      Unused := SDL_RenderGeometry
-         (Renderer     => Renderer,
-          Texture      => null,
-          Vertices     => Verts (0)'Access,
-          Num_Vertices => int (VI),
-          Indices      => Idxs (0)'Access,
-          Num_Indices  => int (II));
+      Render_Triangles (Renderer, Verts (0 .. VI - 1), Idxs (0 .. II - 1));
    end Render_Rounded_Rect;
 
    --  Rounded rectangle with per-corner radii using center-fan triangulation.
@@ -4896,7 +4926,6 @@ package body Adi.Widget is
       Center_Idx    : Natural;
       First_Outline : Natural;
       Step : constant Float := Ada.Numerics.Pi / 2.0 / Float (Num_Seg);
-      Unused : Adi.SDL.C_bool;
    begin
       if not Is_Visible_FRect (Rect) then
          return;
@@ -4968,13 +4997,7 @@ package body Adi.Widget is
       SDL_Assert (SDL_SetRenderDrawBlendMode (Renderer, SDL_BLENDMODE_BLEND),
                   "SDL_SetRenderDrawBlendMode");
 
-      Unused := SDL_RenderGeometry
-         (Renderer     => Renderer,
-          Texture      => null,
-          Vertices     => Verts (0)'Access,
-          Num_Vertices => int (VI),
-          Indices      => Idxs (0)'Access,
-          Num_Indices  => int (II));
+      Render_Triangles (Renderer, Verts (0 .. VI - 1), Idxs (0 .. II - 1));
    end Render_Rounded_Rect;
 
    procedure Render_Rounded_Border_Ring
@@ -5058,7 +5081,6 @@ package body Adi.Widget is
 
       Outer_Start : Natural;
       Inner_Start : Natural;
-      Unused     : Adi.SDL.C_bool;
    begin
       if not Is_Visible_FRect (Outer_Rect) then
          return;
@@ -5164,13 +5186,7 @@ package body Adi.Widget is
       SDL_Assert (SDL_SetRenderDrawBlendMode (Renderer, SDL_BLENDMODE_BLEND),
                   "SDL_SetRenderDrawBlendMode");
 
-      Unused := SDL_RenderGeometry
-         (Renderer     => Renderer,
-          Texture      => null,
-          Vertices     => Verts (0)'Access,
-          Num_Vertices => int (VI),
-          Indices      => Idxs (0)'Access,
-          Num_Indices  => int (II));
+      Render_Triangles (Renderer, Verts (0 .. VI - 1), Idxs (0 .. II - 1));
    end Render_Rounded_Border_Ring;
 
    --  Render a 1px anti-aliasing fringe along the edge of a rounded
@@ -5256,7 +5272,6 @@ package body Adi.Widget is
       Y1 : constant Float := Rect.y + Rect.h;
 
       Step    : constant Float := Ada.Numerics.Pi / 2.0 / Float (Num_Seg);
-      Unused : Adi.SDL.C_bool;
    begin
       if not Is_Visible_FRect (Rect) then
          return;
@@ -5337,13 +5352,7 @@ package body Adi.Widget is
       SDL_Assert (SDL_SetRenderDrawBlendMode (Renderer, SDL_BLENDMODE_BLEND),
                   "SDL_SetRenderDrawBlendMode");
 
-      Unused := SDL_RenderGeometry
-         (Renderer     => Renderer,
-          Texture      => null,
-          Vertices     => Verts (0)'Access,
-          Num_Vertices => int (VI),
-          Indices      => Idxs (0)'Access,
-          Num_Indices  => int (II));
+      Render_Triangles (Renderer, Verts (0 .. VI - 1), Idxs (0 .. II - 1));
    end Render_AA_Fringe;
 
    --  One colour per border edge, for a ring or fringe whose edges differ
@@ -5481,7 +5490,6 @@ package body Adi.Widget is
       VI    : Natural := 0;
       II    : Natural := 0;
       Zero_TC : constant SDL_FPoint := (x => 0.0, y => 0.0);
-      Unused  : Adi.SDL.C_bool;
 
       procedure Add_Vertex (P : SDL_FPoint; C : SDL_FColor) is
       begin
@@ -5523,13 +5531,7 @@ package body Adi.Widget is
 
       SDL_Assert (SDL_SetRenderDrawBlendMode (Renderer, SDL_BLENDMODE_BLEND),
                   "SDL_SetRenderDrawBlendMode");
-      Unused := SDL_RenderGeometry
-         (Renderer     => Renderer,
-          Texture      => null,
-          Vertices     => Verts (0)'Access,
-          Num_Vertices => int (VI),
-          Indices      => Idxs (0)'Access,
-          Num_Indices  => int (II));
+      Render_Triangles (Renderer, Verts (0 .. VI - 1), Idxs (0 .. II - 1));
    end Render_Edge_Ring;
 
    --  The 1px AA fringe along an outline of Render_Edge_Ring, each segment
@@ -5553,7 +5555,6 @@ package body Adi.Widget is
       VI    : Natural := 0;
       II    : Natural := 0;
       Zero_TC : constant SDL_FPoint := (x => 0.0, y => 0.0);
-      Unused  : Adi.SDL.C_bool;
 
       procedure Add_Vertex (P : SDL_FPoint; C : SDL_FColor) is
       begin
@@ -5599,13 +5600,7 @@ package body Adi.Widget is
 
       SDL_Assert (SDL_SetRenderDrawBlendMode (Renderer, SDL_BLENDMODE_BLEND),
                   "SDL_SetRenderDrawBlendMode");
-      Unused := SDL_RenderGeometry
-         (Renderer     => Renderer,
-          Texture      => null,
-          Vertices     => Verts (0)'Access,
-          Num_Vertices => int (VI),
-          Indices      => Idxs (0)'Access,
-          Num_Indices  => int (II));
+      Render_Triangles (Renderer, Verts (0 .. VI - 1), Idxs (0 .. II - 1));
    end Render_Edge_Fringe;
 
    --  Render_Rounded_Border_Ring with a colour per edge: radii clamped as
@@ -5834,7 +5829,6 @@ package body Adi.Widget is
       Cx       : constant Float := Rect.x + W / 2.0;
       Cy       : constant Float := Rect.y + H / 2.0;
 
-      Unused   : Adi.SDL.C_bool;
       Zero_TC  : constant SDL_FPoint := (x => 0.0, y => 0.0);
 
       --  A convex polygon: the rectangle, cut down band by band
@@ -5930,13 +5924,7 @@ package body Adi.Widget is
             end loop;
             SDL_Assert (SDL_SetRenderDrawBlendMode (Renderer, Blend),
                         "SDL_SetRenderDrawBlendMode");
-            Unused := SDL_RenderGeometry
-              (Renderer     => Renderer,
-               Texture      => null,
-               Vertices     => Verts (0)'Access,
-               Num_Vertices => int (N),
-               Indices      => Idxs (0)'Access,
-               Num_Indices  => int (Idxs'Length));
+            Render_Triangles (Renderer, Verts (0 .. N - 1), Idxs);
          end;
       end Render_Band;
 
@@ -6019,7 +6007,6 @@ package body Adi.Widget is
       Y1 : constant Float := Rect.y + Rect.h;
 
       Step   : constant Float := Ada.Numerics.Pi / 2.0 / Float (Num_Seg);
-      Unused : Adi.SDL.C_bool;
 
       G_Stops : Resolved_Stop_Array;
       G_Count : Natural;
@@ -6124,13 +6111,7 @@ package body Adi.Widget is
             II := II + 3;
          end loop;
 
-         Unused := SDL_RenderGeometry
-           (Renderer     => Renderer,
-            Texture      => null,
-            Vertices     => Verts (0)'Access,
-            Num_Vertices => int (N_Band),
-            Indices      => Idxs (0)'Access,
-            Num_Indices  => int (II));
+         Render_Triangles (Renderer, Verts (0 .. N_Band - 1), Idxs (0 .. II - 1));
       end Emit_Band;
 
    begin
@@ -6285,7 +6266,6 @@ package body Adi.Widget is
       X1   : constant Float := Rect.x + Rect.w;
       Y1   : constant Float := Rect.y + Rect.h;
       Step : constant Float := Ada.Numerics.Pi / 2.0 / Float (Num_Seg);
-      Unused : Adi.SDL.C_bool;
    begin
       if not Is_Visible_FRect (Rect) then
          return;
@@ -6351,25 +6331,12 @@ package body Adi.Widget is
 
       SDL_Assert (SDL_SetRenderDrawBlendMode (Renderer, SDL_BLENDMODE_BLEND),
                   "SDL_SetRenderDrawBlendMode");
-      Unused := SDL_RenderGeometry
-        (Renderer     => Renderer,
-         Texture      => null,
-         Vertices     => Verts (0)'Access,
-         Num_Vertices => int (VI),
-         Indices      => Idxs (0)'Access,
-         Num_Indices  => int (II));
+      Render_Triangles (Renderer, Verts (0 .. VI - 1), Idxs (0 .. II - 1));
    end Render_Gradient_AA_Fringe;
 
    --  Per edge, its width, 0 for one not drawn, and its colour
    type Edge_Floats is array (Edge) of Float;
    type Edge_Colors is array (Edge) of RGBA_8;
-
-   function Is_Software (Renderer : SDL_Renderer_Ptr) return Boolean is
-      use Interfaces.C.Strings;
-      Name : constant chars_ptr := SDL_GetRendererName (Renderer);
-   begin
-      return Name /= Null_Ptr and then String'(Value (Name)) = "software";
-   end Is_Software;
 
    --  A box's outer and inner sides along one axis
    type Side_Lines is array (0 .. 3) of Float;

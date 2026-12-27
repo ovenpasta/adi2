@@ -99,8 +99,18 @@ private package Adi.Widget.Html_View.Layout_Items is
       Width        : Pixel_Type;
       Auto_H       : Boolean := False) return Pixel_Type;
 
+   --  It's margins and insets, their percentages of Pct_Base, and the
+   --  sizes measured with them: a grid's item once it has a cell.
+   procedure Resolve_Edges
+     (C        : Layout_Context;
+      It       : in out Item_Measure;
+      Src      : Item_Source;
+      Pct_Base : Pixel_Type);
+
    --  Styles, margins, declared sizes and min-/max-content widths.
-   --  Percentages resolve against Pct_Base across and Of_H down. A
+   --  Percentages resolve against Pct_Base across and Of_H down, but
+   --  those of a grid item's margins and padding count as nothing
+   --  (CSS Sizing 3 5.2.1) until Resolve_Edges. A
    --  replaced item with a ratio and no natural or declared size asks
    --  for the room Pct_Base leaves its margins, as Chromium's flex items
    --  do; in a grid (Grid), whose auto tracks are not stretched, no more

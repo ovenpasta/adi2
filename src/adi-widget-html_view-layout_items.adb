@@ -400,10 +400,6 @@ package body Adi.Widget.Html_View.Layout_Items is
       It.Style :=
         (if Src.Element > 0 then Element_Style (C, Src.Element, Style)
          else Resolve_Element_Style (Empty_Rule_Slots, Style, True));
-      It.Margin :=
-        (if Src.Element > 0
-         then Resolve_Margin_Edges (C, It.Style.Margin, It.Style, Pct_Base)
-         else Zero_Edges);
       It.Replaced := False;
       It.Fallback := False;
       if Tag_Of (C, Src) in "img" | "svg" and then It.Style.Display /= Display_None then
@@ -417,11 +413,32 @@ package body Adi.Widget.Html_View.Layout_Items is
             It.Content := Box.Content;
          end;
       end if;
-      It.Flow_Margin :=
-        (if It.Replaced then Zero_Edges else It.Margin);
-      It.Insets :=
-        (if Src.Element > 0 then Box_Insets (C, It.Style, Pct_Base) else Zero_Edges);
+      Resolve_Edges (C, It, Src, Pct_Base);
    end Measure_Style;
+
+   procedure Resolve_Edges
+     (C        : Layout_Context;
+      It       : in out Item_Measure;
+      Src      : Item_Source;
+      Pct_Base : Pixel_Type)
+   is
+      Before : constant Edge_Pixels := It.Insets;
+      Wider  : Pixel_Type;
+   begin
+      if Src.Element = 0 then
+         return;
+      end if;
+      It.Margin := Resolve_Margin_Edges (C, It.Style.Margin, It.Style, Pct_Base);
+      It.Flow_Margin := (if It.Replaced then Zero_Edges else It.Margin);
+      It.Insets := Box_Insets (C, It.Style, Pct_Base);
+      if It.Insets /= Before then
+         Wider := Across (It.Insets) - Across (Before);
+         It.Min_C := It.Min_C + Wider;
+         It.Max_C := It.Max_C + Wider;
+         It.Least_W := (if It.Least_W > 0.0 then It.Least_W + Wider else 0.0);
+         It.Decl_H := Box_Px (C, It.Style.Height, -1.0, It.Style, Down (It.Insets));
+      end if;
+   end Resolve_Edges;
 
    procedure Know_Item
      (C : in out Layout_Context; Src : Item_Source; Style : aliased Resolved_Style) is
@@ -907,6 +924,7 @@ package body Adi.Widget.Html_View.Layout_Items is
       Grid     : Boolean := False) return Item_Measure_Array
    is
       Item_Style_For : Natural renames C.Item_Style_For;
+      Edge_Base : constant Pixel_Type := (if Grid then 0.0 else Pct_Base);
    begin
       --  Built where it is returned, off the stack.
       return Items : Item_Measure_Array (1 .. Natural (Sources.Length)) do
@@ -915,7 +933,7 @@ package body Adi.Widget.Html_View.Layout_Items is
             Src : constant Item_Source := Sources.Element (I);
             It  : Item_Measure renames Items (I);
          begin
-            Measure_Style (C, It, Src, Style, Pct_Base);
+            Measure_Style (C, It, Src, Style, Edge_Base);
             Know_Item (C, Src, It.Style);
             --  A replaced item and an img's fallback box are measured
             --  without laying them out.
@@ -956,7 +974,7 @@ package body Adi.Widget.Html_View.Layout_Items is
                   It.Min_C, It.Max_C);
             else
                Item_Content_Widths
-                 (C, Parent, Src, It.Style, Style, It.Flow_Margin, Pct_Base, It.Min_C, It.Max_C);
+                 (C, Parent, Src, It.Style, Style, It.Flow_Margin, Edge_Base, It.Min_C, It.Max_C);
             end if;
             Item_Style_For := 0;
             It.Decl_W := Box_Px (C, It.Style.Width, Pct_Base, It.Style, Across (It.Insets));
@@ -1088,7 +1106,7 @@ package body Adi.Widget.Html_View.Layout_Items is
             --  what counts, whatever the content makes of its height.
             Lay_Out_Item
               (C, Parent, Src, Style, Link, Boxes (I), Items (I).Flow_Margin,
-               Pct_Base, Normal_Sizing, Bottom, Extent,
+               (if Rows = null then Pct_Base else Rows (I).Width), Normal_Sizing, Bottom, Extent,
                Stand_In => not Items (I).Replaced,
                --  A height flexed away from the declared one is the
                --  definite one (CSS Flexbox 9.8).

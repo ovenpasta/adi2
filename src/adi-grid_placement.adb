@@ -554,7 +554,6 @@ package body Adi.Grid_Placement is
 
    type Flag_Array is array (Positive range <>) of Boolean;
    package Heap_Flags is new Adi.Heap_Arrays (Boolean, Flag_Array, False);
-   package Heap_Pixels is new Adi.Heap_Arrays (Pixel_Type, Pixel_Array, 0.0);
    package Heap_Tracks is new Adi.Heap_Arrays
      (Sizing_Track, Sizing_Track_Array, (others => <>));
 
@@ -564,6 +563,8 @@ package body Adi.Grid_Placement is
    begin
       Free (G.Cols.Sizes);
       Free (G.Rows.Sizes);
+      Free (G.Cols.Starts);
+      Free (G.Rows.Starts);
    end Finalize;
 
    function Gap_Of (G : Gap_Value; Axis : Grid_Axis) return Length_Value is
@@ -957,10 +958,7 @@ package body Adi.Grid_Placement is
       --  Where each track starts, in Space shared out as How has it. A
       --  collapsed one takes no share (CSS Grid 7.2.3.2).
       procedure Start_Tracks
-        (A      : Axis_Frame;
-         Space  : Pixel_Type;
-         How    : Justify_Content_Value;
-         Starts : out Pixel_Array)
+        (A : in out Axis_Frame; Space : Pixel_Type; How : Justify_Content_Value)
       is
          Count          : Natural := 0;
          At_Px, Between : Pixel_Type;
@@ -969,25 +967,26 @@ package body Adi.Grid_Placement is
             Count := Count + Boolean'Pos (Size >= 0.0);
          end loop;
          Distribute (How, Space - Tracks_Extent (A.Sizes.all, A.Gap), Count, At_Px, Between);
-         for T in Starts'Range loop
-            Starts (T) := At_Px;
+         A.Break := A.Gap + Between;
+         Free (A.Starts);
+         A.Starts := new Pixel_Array (1 .. A.Sizes'Last + 1);
+         for T in A.Sizes'Range loop
+            A.Starts (T) := At_Px;
             At_Px := At_Px + A.Sizes (T) + A.Gap + (if A.Sizes (T) < 0.0 then 0.0 else Between);
          end loop;
+         A.Starts (A.Starts'Last) := At_Px;
       end Start_Tracks;
-
-      Lefts_H : Heap_Pixels.Holder (1, G.Cols.Sizes'Last);
-      Tops_H  : Heap_Pixels.Holder (1, G.Rows.Sizes'Last);
-      Lefts   : Pixel_Array renames Lefts_H.Data.all;
-      Tops    : Pixel_Array renames Tops_H.Data.all;
    begin
-      Start_Tracks (G.Cols, Box.Width, Sided (Style.Justify_Content, not RTL), Lefts);
-      Start_Tracks (G.Rows, Box.Height, To_Justify (Style.Align_Content), Tops);
+      Start_Tracks (G.Cols, Box.Width, Sided (Style.Justify_Content, not RTL));
+      Start_Tracks (G.Rows, Box.Height, To_Justify (Style.Align_Content));
       for I in 1 .. G.Count loop
          declare
             Col : constant Positive := G.Cols.First_H.Data (I);
             Row : constant Positive := G.Rows.First_H.Data (I);
             Last_Col : constant Positive := Col + G.Cols.Span_H.Data (I) - 1;
             Last_Row : constant Positive := Row + G.Rows.Span_H.Data (I) - 1;
+            Lefts : Pixel_Array renames G.Cols.Starts.all;
+            Tops  : Pixel_Array renames G.Rows.Starts.all;
             W : constant Pixel_Type := Lefts (Last_Col) + G.Cols.Sizes (Last_Col) - Lefts (Col);
          begin
             G.Cells_H.Data (I) :=

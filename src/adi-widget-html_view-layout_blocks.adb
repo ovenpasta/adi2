@@ -1968,7 +1968,8 @@ package body Adi.Widget.Html_View.Layout_Blocks is
                Layout_Flex_Container
                  (C, E.N, E.Style, To_String (E.Link_Href), E.Block_Item_Index, E.Inset_Edges);
             elsif E.Block_Flow and then E.Style.Display in Grid | Inline_Grid then
-               Layout_Grid_Container (C, E.N, E.Style, To_String (E.Link_Href));
+               Layout_Grid_Container
+                 (C, E.N, E.Style, To_String (E.Link_Href), E.Block_Item_Index, E.Inset_Edges);
             elsif E.Block_Flow and then E.N.Tag_Name = "table" then
                Layout_Table_Container
                  (C, E.N, E.Style, To_String (E.Link_Href), E.Block_Item_Index, E.Inset_Edges);

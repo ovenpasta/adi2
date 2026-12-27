@@ -5,7 +5,6 @@ pragma Ada_2022;
 
 with Adi.CSS_Calc;
 with Adi.Grid_Placement;    use Adi.Grid_Placement;
-with Adi.Layout_Util;       use Adi.Layout_Util;
 with Adi.Widget.Html_View.Layout_Boxes;   use Adi.Widget.Html_View.Layout_Boxes;
 with Adi.Widget.Html_View.Lines;          use Adi.Widget.Html_View.Lines;
 with Adi.Widget.Html_View.Layout_Flex; use Adi.Widget.Html_View.Layout_Flex;
@@ -69,8 +68,20 @@ package body Adi.Widget.Html_View.Layout_Grid is
       return Pixel_Type is
      (Local_Length_To_Px (C, L, Of_Size, Local_Font_Size_Px (C, Style)));
 
-   --  Each item's cell, from the tracks; Y and Height once there are rows.
-   procedure Find_Cells (C : Layout_Context; G : in out Grid_State; Style : Resolved_Style);
+   --  The grid's content box; Y and Height once there are rows.
+   function Content_Box (C : Layout_Context; G : Grid_State) return Rectangle is
+     (G.Left, G.Top, G.Avail,
+      Pixel_Type'Max (C.Block_Min_H, Pixel_Type'Min (C.Block_Max_H, G.Height)));
+
+   --  Gives the absolutes from First on whose containing block is this
+   --  grid, Insets its padding and border, their areas.
+   procedure Find_Areas
+     (C      : in out Layout_Context;
+      G      : Grid_State;
+      Style  : Resolved_Style;
+      Insets : Edge_Pixels;
+      First  : Positive)
+     with No_Inline;
 
    --  Item I's border-box width in its cell in a grid of Style.
    procedure Size_Grid_Box
@@ -231,14 +242,6 @@ package body Adi.Widget.Html_View.Layout_Grid is
          In_Px'Access, G.Height);
    end Size_Rows;
 
-   procedure Find_Cells (C : Layout_Context; G : in out Grid_State; Style : Resolved_Style) is
-   begin
-      Find_Cells
-        (G.Frame, Style,
-         (G.Left, G.Top, G.Avail,
-          Pixel_Type'Max (C.Block_Min_H, Pixel_Type'Min (C.Block_Max_H, G.Height))));
-   end Find_Cells;
-
    procedure Size_Grid_Box
      (C : Layout_Context; G : in out Grid_State; It : Item_Measure; I : Positive;
       Style : Resolved_Style)
@@ -311,11 +314,71 @@ package body Adi.Widget.Html_View.Layout_Grid is
       end loop;
    end Place_Grid_Boxes;
 
+   procedure Find_Areas
+     (C      : in out Layout_Context;
+      G      : Grid_State;
+      Style  : Resolved_Style;
+      Insets : Edge_Pixels;
+      First  : Positive)
+   is
+      Block  : constant Positive := C.Open_Containing.Last_Element;
+      Border : constant Edge_Pixels := C.Containing (Block).Border;
+      Box    : constant Rectangle := Content_Box (C, G);
+      RTL    : constant Boolean := Style.Direction = Dir_RTL;
+      X      : constant Pixel_Type :=
+        Insets.Left - Border.Left + (if RTL then Box.Width else 0.0);
+      Y      : constant Pixel_Type := Insets.Top - Border.Top;
+
+      --  Where Line, that of an item's L, is from Origin on; none where L
+      --  is auto or the grid has no such line.
+      function Side
+        (A : Axis_Frame; L : Grid_Line_Entry; Line : Integer; Finish : Boolean;
+         Origin : Pixel_Type; Back : Boolean := False) return Pixel_Type
+      is
+         T  : constant Integer := (if Line = Auto_Line then 0 else Line + A.Lead);
+         Px : Pixel_Type;
+      begin
+         if L.State /= Line_Named or else L.Line = Auto_Grid_Line or else T not in A.Starts'Range
+         then
+            return Pixel_Type'Last;
+         end if;
+         Px := (if Finish or else T = A.Starts'Last
+                then Pixel_Type'Max (A.Starts (1), A.Starts (T) - A.Break) else A.Starts (T));
+         return Origin + (if Back then -Px else Px);
+      end Side;
+   begin
+      for K in First .. Natural (C.Absolutes.Length) loop
+         if C.Absolutes.Constant_Reference (K).Block = Block then
+            declare
+               E        : Absolute_Entry renames C.Absolutes.Reference (K).Element.all;
+               S        : constant Resolved_Style := Element_Style (C, E.Element, E.Parent_Style);
+               Lines    : constant Grid_Line_Set := Lines_Of (S.Grid_Lines);
+               Col, Row : Integer;
+               Col_Span, Row_Span : Positive;
+               From, To : Pixel_Type;
+            begin
+               Place_Lines (G.Frame.Explicit, S, Col, Row, Col_Span, Row_Span);
+               From := Side (G.Frame.Cols, Lines (Column_Start_Line), Col, False, X, RTL);
+               To := Side (G.Frame.Cols, Lines (Column_End_Line),
+                           (if Col = Auto_Line then Col else Col + Col_Span), True, X, RTL);
+               E.Area :=
+                 (Left   => (if RTL then To else From),
+                  Right  => (if RTL then From else To),
+                  Top    => Side (G.Frame.Rows, Lines (Row_Start_Line), Row, False, Y),
+                  Bottom => Side (G.Frame.Rows, Lines (Row_End_Line),
+                                  (if Row = Auto_Line then Row else Row + Row_Span), True, Y));
+            end;
+         end if;
+      end loop;
+   end Find_Areas;
+
    procedure Layout_Grid_Container
      (C       : in out Layout_Context;
       Parent  : Node;
       Style   : Resolved_Style;
-      Link    : String)
+      Link    : String;
+      Panel   : Positive;
+      Insets  : Edge_Pixels)
    is
       Flow : Flow_State renames C.Flow;
       Item_Style_For : Natural renames C.Item_Style_For;
@@ -332,6 +395,7 @@ package body Adi.Widget.Html_View.Layout_Grid is
       Fixed_H : constant Pixel_Type := Fixed_Content_Height (C);
       Outer_Def_H : constant Pixel_Type := C.Block_Def_H;
       G       : Grid_State_Access;
+      First_Absolute : constant Positive := Natural (C.Absolutes.Length) + 1;
 
       --  Item I's border-box height at its width, before its cell has one.
       function Height_Of (Items : Item_Measure_Array; I : Positive) return Pixel_Type is
@@ -350,7 +414,7 @@ package body Adi.Widget.Html_View.Layout_Grid is
          else
             Know_Item (C, Sources.Element (I), S);
             H := Height_At (C, Parent, Sources.Element (I), Style, It.Flow_Margin,
-                            Pct_Base, G.Box_W_H.Data (I));
+                            G.Frame.Cells_H.Data (I).Width, G.Box_W_H.Data (I));
             Item_Style_For := 0;
          end if;
          return Pixel_Type'Max
@@ -358,7 +422,7 @@ package body Adi.Widget.Html_View.Layout_Grid is
             Pixel_Type'Min (Box_Px (C, S.Max_Height, 0.0, S, Edge_H), H));
       end Height_Of;
    begin
-      Enqueue_Sourced_Absolutes (C, Parent, Style, Link);
+      Enqueue_Sourced_Absolutes (C, Parent, Style, Link, Panel, Insets);
       Flush_Pending_Margin (C);
       Place_Markers_At_Top (C);
 
@@ -372,7 +436,7 @@ package body Adi.Widget.Html_View.Layout_Grid is
       C.Block_Def_H := -1.0;
 
       declare
-         Items : constant Item_Measure_Array :=
+         Items : Item_Measure_Array :=
            Measure_Items (C, Parent, Style, Sources, Pct_Base, -1.0, Grid => True);
       begin
          Count_Repeats (C, G.all, Style);
@@ -390,16 +454,20 @@ package body Adi.Widget.Html_View.Layout_Grid is
             return;
          end if;
 
-         Find_Cells (C, G.all, Style);
+         Find_Cells (G.Frame, Style, Content_Box (C, G.all));
          for I in Items'Range loop
+            Resolve_Edges (C, Items (I), Sources.Element (I), G.Frame.Cells_H.Data (I).Width);
             G.Box_H_H.Data (I) := Height_Of (Items, I);
          end loop;
          Size_Rows (C, G.all, Items, Style);
-         Find_Cells (C, G.all, Style);
+         Find_Cells (G.Frame, Style, Content_Box (C, G.all));
          Place_Grid_Boxes (C, G.all, Items, Style);
          Place_Items
            (C, Parent, Style, Link, Sources, Items, G.Boxes_H.Data.all, Pct_Base,
             Rows => G.Frame.Cells_H.Data);
+         if Style.Position /= Static then
+            Find_Areas (C, G.all, Style, Insets, First_Absolute);
+         end if;
 
          Y := G.Top + G.Height;
          C.Block_Def_H := Outer_Def_H;

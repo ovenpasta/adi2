@@ -6,7 +6,7 @@ pragma Ada_2022;
 with Ada.Containers;
 with Ada.Unchecked_Deallocation;
 with Adi.CSS_Calc;
-with Adi.Layout_Util;       use Adi.Layout_Util;
+with Adi.Grid_Placement;
 with Adi.Widget.Html_View.Cascade;     use Adi.Widget.Html_View.Cascade;
 with Adi.Widget.Html_View.Layout_Boxes;   use Adi.Widget.Html_View.Layout_Boxes;
 with Adi.Widget.Html_View.Lines;          use Adi.Widget.Html_View.Lines;
@@ -79,19 +79,33 @@ package body Adi.Widget.Html_View.Layout_Positioned is
 
    procedure Enqueue_Sourced_Absolutes
      (C      : in out Layout_Context;
-      Parent : Node; Parent_Style : Resolved_Style; Link : String) is
+      Parent : Node; Parent_Style : Resolved_Style; Link : String;
+      Panel  : Positive; Insets : Edge_Pixels)
+   is
       Sourced_Absolutes : Node_Index_Vectors.Vector renames C.Sourced_Absolutes;
       Sourced_Contents : Boolean renames C.Sourced_Contents;
+      First : constant Positive := Natural (C.Absolutes.Length) + 1;
    begin
       if Sourced_Contents then
          Enqueue_Absolute_Children (C, Parent, Parent_Style, Link);
-         return;
+      else
+         for K in 1 .. Natural (Sourced_Absolutes.Length) / 2 loop
+            Enqueue_Absolute
+              (C, Sourced_Absolutes (2 * K - 1), Parent_Style, Link, Block_Level => True,
+               Fixed => Sourced_Absolutes (2 * K) = 1);
+         end loop;
       end if;
-      for K in 1 .. Natural (Sourced_Absolutes.Length) / 2 loop
-         Enqueue_Absolute
-           (C, Sourced_Absolutes (2 * K - 1), Parent_Style, Link, Block_Level => True,
-            Fixed => Sourced_Absolutes (2 * K) = 1);
-      end loop;
+      if First <= Natural (C.Absolutes.Length) then
+         declare
+            Container : constant Aligning_Parent :=
+              (Is_Set => True, Style => Intern_Used (Parent_Style),
+               Panel  => Panel, Insets => Insets);
+         begin
+            for K in First .. Natural (C.Absolutes.Length) loop
+               C.Absolutes.Reference (K).Container := Container;
+            end loop;
+         end;
+      end if;
    end Enqueue_Sourced_Absolutes;
 
    procedure Open_Layer
@@ -785,6 +799,20 @@ package body Adi.Widget.Html_View.Layout_Positioned is
       end loop;
    end Leave_Out_Captions;
 
+   --  Where a grid of Style puts an absolute child's box of Size in Cell.
+   --  Its auto margins are zero, and take no space (CSS Grid 9.2). The
+   --  style without them is kept out of the caller's frame.
+   function Static_In_Grid
+     (Cell : Rectangle; Size : Size_2D; Margin : Edge_Pixels; Item, Style : Resolved_Style)
+      return Point
+     with No_Inline
+   is
+      Box : constant Rectangle := Adi.Grid_Placement.In_Cell
+        (Cell, Size, Margin, (Item with delta Margin => [others => Default_Margin]), Style);
+   begin
+      return (Box.X, Box.Y);
+   end Static_In_Grid;
+
    procedure Lay_Out_Absolutes (C : in out Layout_Context) is
       Self : Html_View renames C.View.all;
       Result : Document_Layout renames C.Result.all;
@@ -810,10 +838,33 @@ package body Adi.Widget.Html_View.Layout_Positioned is
                   Height => Pixel_Type'Max (0.0, G.Height - C.Border.Top - C.Border.Bottom));
             end Padding_Box;
 
-            --  Its padding box, where it will end up.
+            --  The containing block's direction.
+            RTL : constant Boolean :=
+              (if E.Block = 0 then C.Root_Direction = Dir_RTL else Containing (E.Block).RTL);
+
+            --  Its area in Box, its containing block's padding box. A side
+            --  of no size is Least: definite, where 0 reads as indefinite
+            --  and would make a percentage of it auto.
+            function Area_In (Box : Rectangle) return Rectangle is
+               Least : constant := 1.0E-30;
+               function Side (At_Px, Auto : Pixel_Type) return Pixel_Type is
+                 (if At_Px = Pixel_Type'Last then Auto else At_Px);
+               Left : constant Pixel_Type := Side (E.Area.Left, 0.0);
+               Top  : constant Pixel_Type := Side (E.Area.Top, 0.0);
+               W    : constant Pixel_Type :=
+                 Pixel_Type'Max (Least, Side (E.Area.Right, Box.Width) - Left);
+            begin
+               return
+                 (X      => Box.X + (if RTL then Side (E.Area.Right, Box.Width) - W else Left),
+                  Y      => Box.Y + Top,
+                  Width  => W,
+                  Height => Pixel_Type'Max (Least, Side (E.Area.Bottom, Box.Height) - Top));
+            end Area_In;
+
+            --  Its containing block, where it will end up.
             CB    : constant Rectangle :=
               (if E.Block = 0 then (0.0, 0.0, Content.Width, Content.Height)
-               else Padding_Box (Containing (E.Block)));
+               else Area_In (Padding_Box (Containing (E.Block))));
             RB    : Replaced_Box;
             Style : constant Resolved_Style := Classified_Style (C, E.Element, E.Parent_Style, RB);
             Font  : constant Pixel_Type := Local_Font_Size_Px (C, Style);
@@ -846,9 +897,6 @@ package body Adi.Widget.Html_View.Layout_Positioned is
               (if Inset = None or else Start = None then Inset
                else Pixel_Type'Min (Inset, Of_Size - Start));
 
-            --  The containing block's direction.
-            RTL : constant Boolean :=
-              (if E.Block = 0 then C.Root_Direction = Dir_RTL else Containing (E.Block).RTL);
             Left_Px  : constant Pixel_Type := Px (Style.Left, CB.Width);
             Right_Px : constant Pixel_Type := Px (Style.Right, CB.Width);
             L : constant Pixel_Type :=
@@ -947,25 +995,33 @@ package body Adi.Widget.Html_View.Layout_Positioned is
             --  shorter than its content.
             Tall := H;
             if (H = None or else Is_Table) and then T = None
-              and then (B /= None or else E.Container.Is_Flex)
+              and then (B /= None or else E.Container.Is_Set)
             then
                Tall := Height_At (C, N, Src, E.Parent_Style, Flow_M, CB.Width, W);
                if H /= None then
                   Tall := Pixel_Type'Max (H, Tall);
                end if;
             end if;
-            if E.Container.Is_Flex then
+            if E.Container.Is_Set then
                declare
+                  Up     : Resolved_Style renames Ref (E.Container.Style).all;
                   Outer  : Rectangle renames Result.Items (E.Container.Panel).Geometry;
                   Insets : Edge_Pixels renames E.Container.Insets;
+                  Room   : constant Rectangle :=
+                    (E.Static_X, E.Static_Y,
+                     Pixel_Type'Max (0.0, Outer.Width - Across (Insets)),
+                     Pixel_Type'Max (0.0, Outer.Height - Down (Insets)));
+                  Size   : constant Size_2D := (W, (if Tall = None then 0.0 else Tall));
                begin
-                  Static :=
-                    Static_In_Flex
-                      (E.Container.Context,
-                       (E.Static_X, E.Static_Y,
-                        Pixel_Type'Max (0.0, Outer.Width - Across (Insets)),
-                        Pixel_Type'Max (0.0, Outer.Height - Down (Insets))),
-                       Style, Flow_M, W, (if Tall = None then 0.0 else Tall));
+                  if Up.Display in Grid | Inline_Grid then
+                     Static := Static_In_Grid
+                       ((if E.Block /= 0 and then Containing (E.Block).Panel = E.Container.Panel
+                         then CB else Room),
+                        Size, Flow_M, Style, Up);
+                  else
+                     Static := Static_In_Flex
+                       (Make_Flex_Context (Up, Room), Room, Style, Flow_M, Size.Width, Size.Height);
+                  end if;
                end;
             else
                Static :=

@@ -110,6 +110,11 @@ package Adi.Grid_Placement is
       Covered : Natural := 0;
       Gap     : Pixel_Type := 0.0;
       Sizes   : Pixel_Array_Access;
+      --  From Find_Cells: where the track after each line starts, from
+      --  the content box's start side. The track before the line ends
+      --  Break earlier.
+      Starts  : Pixel_Array_Access;
+      Break   : Pixel_Type := 0.0;
    end record;
 
    --  What a grid of Count items keeps while it is laid out.

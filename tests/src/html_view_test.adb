@@ -4156,13 +4156,25 @@ procedure Html_View_Test is
       New_Line;
    end Test_Positioning;
 
-   --  Where absolute boxes with auto insets in a flex container, or
-   --  auto margins between insets, land.
+   --  Where absolute boxes with auto insets in a flex or grid container,
+   --  in a grid area, or with auto margins between insets, land.
    procedure Test_Absolute_Alignment is
       W : constant Adi.Widget.Html_View.Html_View_Handle :=
         Adi.Widget.Html_View.Create_Handle;
 
       Box : constant String := "<div id=a>x</div>";
+
+      --  Columns at 5 to 35 and 45 to 85, rows at 5 to 25 and 35 to 85,
+      --  in a padding box of 110px.
+      Tracks : constant String :=
+        "display: grid; grid-template: 20px 50px / 30px 40px; gap: 10px; padding: 5px";
+
+      --  Three columns of 20px, 60px apart, or two 80px apart where one
+      --  holds nothing and collapses.
+      Fit : constant String :=
+        "display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, 20px); "
+        & "justify-content: space-between";
+      Gapped : constant String := "<b></b><b style='grid-column: 3'></b>" & Box & "</div>";
 
       --  Where Box, an absolute 20px square styled Child, is in Markup.
       --  #c is a positioned 100px square.
@@ -4243,6 +4255,83 @@ procedure Html_View_Test is
                  & "<div style='width: 10px; height: 80px'></div>" & Box & "</div>", "", 0.0, 30.0);
       Expect_In ("<div id=c class=f style='height: auto; max-height: 50px; align-items: flex-end'>"
                  & "<div style='width: 10px; height: 80px'></div>" & Box & "</div>", "", 0.0, 30.0);
+
+      --  And in a grid container, or its area there (CSS Grid 9.2).
+      Expect ("display: grid", "", 0.0, 0.0);
+      Expect ("display: grid; justify-items: center; align-items: end", "", 40.0, 80.0);
+      Expect ("display: grid; padding: 5px",
+              "justify-self: end; align-self: center; margin: 4px 6px 0 0", 84.0, 47.0);
+      Expect ("display: grid; direction: rtl", "", 80.0, 0.0);
+      Expect ("display: grid; direction: rtl", "justify-self: end", 0.0, 0.0);
+      Expect ("display: grid; direction: rtl", "direction: ltr; justify-self: self-start", 0.0, 0.0);
+      Expect ("display: grid; place-items: center", "top: 3px", 40.0, 3.0);
+      Expect ("display: grid", "margin: auto", 0.0, 0.0);
+      Expect (Tracks, "grid-area: 2 / 2 / 3 / 3", 45.0, 35.0);
+      Expect_In ("<div id=c><div style='display: grid; height: 60px; align-items: end'>" & Box
+                 & "</div></div>", "", 0.0, 40.0);
+
+      --  Its area in a grid is its containing block (CSS Grid 9.1).
+      Expect (Tracks, "grid-area: 2 / 2 / 3 / 3; right: 0; bottom: 0", 65.0, 65.0);
+      Expect (Tracks, "grid-area: 2 / 2 / 3 / 3; left: 50%; top: 50%", 65.0, 60.0);
+      Expect (Tracks, "grid-area: 2 / 2 / 3 / 3; inset: 0; margin: auto", 55.0, 50.0);
+      Expect (Tracks, "grid-area: 2 / 2 / 3 / 3; inset: 0 0 auto auto; width: 50%", 65.0, 35.0);
+      Expect (Tracks, "grid-column: 2; left: 0; top: 0", 45.0, 0.0);
+      Expect (Tracks, "grid-column: 2; right: 0; bottom: 0", 90.0, 90.0);
+      Expect (Tracks, "grid-column: auto / 2; right: 0; top: 0", 15.0, 0.0);
+      Expect (Tracks, "grid-column: 2 / 9; right: 0; top: 0", 90.0, 0.0);
+      Expect (Tracks, "grid-column: span 2; right: 0; top: 0", 90.0, 0.0);
+      Expect (Tracks & "; direction: rtl", "grid-column: 2 / 3; left: 0; top: 0", 25.0, 0.0);
+      Expect (Tracks & "; direction: rtl", "grid-column: 2; right: 0; top: 0", 45.0, 0.0);
+      Expect_In ("<div id=c style='" & Tracks & "; grid-auto-columns: 10px'>"
+                 & "<div style='grid-column: 3'></div>" & Box & "</div>",
+                 "grid-column: 3 / 4; left: 0; top: 0", 95.0, 0.0);
+      Expect_In ("<div id=c style='" & Tracks & "'><div><div>" & Box & "</div></div></div>",
+                 "grid-column: 2 / 3; left: 0; top: 0", 45.0, 0.0);
+      Expect_In ("<div id=c style='display: grid; padding: 5px; gap: 10px; justify-content: end; "
+                 & "grid-template-columns: repeat(auto-fit, 20px)'><div></div>" & Box & "</div>",
+                 "grid-column: 1 / -1; right: 0; top: 0", 85.0, 0.0);
+      Expect_In ("<div id=c style='" & Fit & "'>" & Gapped,
+                 "grid-column: 1 / 3; right: 0; top: 0", 0.0, 0.0);
+      Expect_In ("<div id=c style='" & Fit & "; direction: rtl'>" & Gapped,
+                 "grid-column: 2 / 3; left: 0; top: 0", 20.0, 0.0);
+      Expect_In ("<div id=c style='" & Fit & "; direction: rtl'>" & Gapped,
+                 "grid-column: 2 / 3; right: 0; top: 0", 0.0, 0.0);
+      Expect_In ("<div id=c style='" & Fit & "; padding: 5px'><b style='grid-column: 2'></b>"
+                 & "<b style='grid-column: 3'></b>" & Box & "</div>",
+                 "grid-column: auto / 2; right: 0; top: 0", -15.0, 0.0);
+      Expect_In ("<div id=c style='display: grid; padding: 5px; border: 3px solid'><b></b>" & Box
+                 & "</div>", "grid-area: 1 / 1 / 2 / 2; left: 0; top: 0", 8.0, 8.0);
+      Expect_In ("<div id=c style='display: grid; height: auto; min-height: 80px; align-content: end'>"
+                 & "<b style='height: 30px'></b>" & Box & "</div>",
+                 "grid-row: 1 / 2; left: 0; top: 0", 0.0, 50.0);
+      Expect_In ("<div id=c style='display: grid; grid-template-columns: 30px 40px; "
+                 & "grid-auto-columns: 10px'><b style='grid-column: -5'></b>" & Box & "</div>",
+                 "grid-column: 1; left: 0; top: 0", 20.0, 0.0);
+      --  An area that ends before it starts, and a grid without tracks.
+      Expect ("display: grid; justify-content: end; grid-template-columns: 150px",
+              "grid-column: auto / 1; right: 0; top: 0", -20.0, 0.0);
+      Expect ("display: grid; place-content: space-evenly",
+              "grid-area: 1 / 1 / 2 / 2; left: 0; top: 0", 100.0, 100.0);
+      --  No size is still what percentages are of.
+      Expect_In ("<div id=c style='height: 0'><p style='height: 30px; margin: 0'></p>" & Box
+                 & "</div>", "top: 50%", 0.0, 0.0);
+
+      --  Percentage margins and padding of a grid item are of its cell.
+      Expect_In ("<div id=c style='display: grid; grid-template-columns: 40px 60px'><div></div>"
+                 & Box & "</div>", "position: static; margin: 10% 0 0 10%", 46.0, 6.0);
+      Expect_In ("<div id=c style='display: grid; grid-template-columns: 40px 60px'><div></div>"
+                 & "<div style='padding: 10%'>" & Box & "</div></div>", "", 46.0, 6.0);
+      --  They do not widen the column, but do count in the item's own size.
+      Expect_In ("<div id=c style='display: grid; grid-template-columns: auto auto; justify-content: "
+                 & "start'><div style='padding: 0 10%'><p style='margin: 0; width: 50px'></p></div>"
+                 & Box & "</div>", "position: static", 50.0, 0.0);
+      Expect_In ("<div id=c style='display: grid'><div style='justify-self: end; padding: 0 10%'>"
+                 & Box & "</div></div>", "position: static", 70.0, 0.0);
+      Expect_In ("<div id=c style='display: grid; align-content: end'><div style='height: 20px; "
+                 & "padding: 10% 0'>" & Box & "</div></div>", "position: static", 0.0, 70.0);
+      Expect_In ("<div id=c style='display: grid; grid-template-columns: 50px'><table style='width: "
+                 & "10px; place-self: start end; border-spacing: 0; padding: 0 10%'><tr>"
+                 & "<td style='padding: 0'>" & Box & "</table></div>", "position: static", 25.0, 0.0);
 
       --  Auto margins between insets (CSS 2.1 10.3.7, 10.6.4).
       Expect ("", "inset: 0; margin: auto", 40.0, 40.0);

@@ -4,6 +4,7 @@
 pragma Ada_2022;
 
 with Adi.Widget.Html_View.Layout_Types; use Adi.Widget.Html_View.Layout_Types;
+with Adi.Layout_Util;                   use Adi.Layout_Util;
 
 --  What one layout positions apart from the flow: absolutely positioned
 --  elements queued where the flow meets them and laid out after it, the
@@ -31,10 +32,12 @@ private package Adi.Widget.Html_View.Layout_Positioned is
       Parent : Node; Parent_Style : Resolved_Style; Link : String);
 
    --  Enqueue_Absolute_Children for the container Item_Sources has
-   --  just gathered, from what it met.
+   --  just gathered, from what it met; Panel is the container's, Insets
+   --  its padding and border.
    procedure Enqueue_Sourced_Absolutes
      (C      : in out Layout_Context;
-      Parent : Node; Parent_Style : Resolved_Style; Link : String);
+      Parent : Node; Parent_Style : Resolved_Style; Link : String;
+      Panel  : Positive; Insets : Edge_Pixels);
 
    --  Element, styled Style, laid out from here: when it is positioned
    --  or makes a stacking context, its entry in C.Layers is opened as

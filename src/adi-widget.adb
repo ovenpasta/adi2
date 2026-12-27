@@ -1137,17 +1137,13 @@ package body Adi.Widget is
       Full_Rad : constant Natural :=
          Natural'Max (0, Device_Round (Float'Min (Max_Rad, Max_Geom_Rad)));
 
-      --  Past Adi.Shadow's caps the texture is built for the blur and
-      --  radius divided by this, and its corners drawn this much larger:
-      --  the shadow keeps its shape, at a coarser resolution.
+      --  Past Max_Radius the texture is built for the blur and radius
+      --  divided by this, and its corners drawn this much larger: the
+      --  shadow keeps its shape, at a coarser resolution.
       Grid_Scale : constant Float :=
-        Float'Max
-          (1.0,
-           Float'Max (Float (Sh.Blur) / Float (Adi.Shadow.Max_Blur),
-                      Float (Full_Rad) / Float (Adi.Shadow.Max_Radius)));
+        Float'Max (1.0, Float (Full_Rad) / Float (Adi.Shadow.Max_Radius));
       Blur_Px : constant Natural :=
-        Natural'Min (Adi.Shadow.Max_Blur,
-                     Natural'Max (0, Device_Round (Float (Sh.Blur) / Grid_Scale)));
+        Device_Round (Float (Sh.Blur) / Grid_Scale);
       Effective_Rad : constant Natural :=
         Natural'Min (Adi.Shadow.Max_Radius,
                      Natural'Max (0, Device_Round (Float (Full_Rad) / Grid_Scale)));
@@ -9648,12 +9644,13 @@ package body Adi.Widget is
       Offset_Y : constant Pixel_Type :=
         Length_To_Px (Shadow.Offset_Y, Geom.Height);
       Blur : constant Natural :=
-        Natural'Max (0, Device_Round (Length_To_Px (Shadow.Blur_Radius, Geom.Width)));
+        Natural'Min
+          (Adi.Shadow.Max_Blur,
+           Natural'Max (0, Device_Round (Length_To_Px (Shadow.Blur_Radius, Geom.Width))));
       Spread : constant Pixel_Type :=
         Length_To_Px (Shadow.Spread_Radius, Geom.Width);
-      --  A blurred shadow fades out over three radii, so that is how far
-      --  the texture reaches beyond the spread.
-      Expand : constant Pixel_Type := Spread + 3.0 * Pixel_Type (Blur);
+      Expand : constant Pixel_Type :=
+        Spread + Pixel_Type (Adi.Shadow.Geometry_For (Blur, Radius => 0).Pad);
    begin
       return
         (Blur     => Blur,

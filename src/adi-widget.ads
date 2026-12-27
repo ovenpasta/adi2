@@ -873,8 +873,8 @@ package Adi.Widget is
      (Style : Adi.CSS_Styles.Resolved_Style) return Pixel_Type;
 
    --  The rectangle an item can paint into, which is not its geometry:
-   --  a shadow is drawn at its own offset expanded by spread plus three
-   --  blur radii, and an outline sits outside the border box. Anything
+   --  a shadow is drawn at its own offset expanded by spread plus one and a
+   --  half blur radii, and an outline sits outside the border box. Anything
    --  deciding what is worth drawing has to agree with what drawing
    --  actually covers, so both come through here.
    function Item_Paint_Bounds

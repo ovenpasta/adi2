@@ -177,9 +177,9 @@ begin
    --  sideways whether the widget is short or tall. This is what a plain
    --  stretched blit would break.
    declare
-      Short_G : Grey_Plane_Ptr := Render_Shadow (8, 8, 20.0, 20.0, 370.0, 87.0);
+      Short_G : Grey_Plane_Ptr := Render_Shadow (8, 8, 20.0, 20.0, 370.0, 47.0);
       Tall_G  : Grey_Plane_Ptr := Render_Shadow (8, 8, 20.0, 20.0, 370.0, 220.0);
-      Short_Reach : constant Natural := Horizontal_Reach (Short_G.all, 63);
+      Short_Reach : constant Natural := Horizontal_Reach (Short_G.all, 43);
       Tall_Reach  : constant Natural := Horizontal_Reach (Tall_G.all, 130);
    begin
       Assert (Short_Reach > 0, "Blur should reach sideways at all");
@@ -191,16 +191,16 @@ begin
       Free (Tall_G);
    end;
 
-   --  The case that produced the seam: 87 pixels of room, a 48-pixel
-   --  border on offer, and 43 taken so the two sides leave a pixel between
+   --  The case that produced the seam: 47 pixels of room, a 24-pixel
+   --  border on offer, and 23 taken so the two sides leave a pixel between
    --  them instead of meeting on one.
    declare
       Geom : constant Adi.Shadow.Geometry := Adi.Shadow.Geometry_For (8, 8);
    begin
-      Assert (Geom.Grid_Border = 48, "Blur 8 radius 8 should slice at 48");
-      Assert (Adi.Shadow.Slice_Border (Geom, 87.0) = 43.0,
-              "87 pixels of room should yield a 43-pixel border");
-      Assert (Adi.Shadow.Slice_Border (Geom, 220.0) = 48.0,
+      Assert (Geom.Grid_Border = 24, "Blur 8 radius 8 should slice at 24");
+      Assert (Adi.Shadow.Slice_Border (Geom, 47.0) = 23.0,
+              "47 pixels of room should yield a 23-pixel border");
+      Assert (Adi.Shadow.Slice_Border (Geom, 220.0) = 24.0,
               "Room enough should yield the full border");
    end;
 

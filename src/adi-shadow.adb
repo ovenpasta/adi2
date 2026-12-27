@@ -43,7 +43,7 @@ package body Adi.Shadow is
    --  whatever its width.
    --
    --  An entry carries a whole line where the window it is read back as
-   --  carries 2 * Blur + 1 samples, so the entries are held to wider
+   --  carries some Blur samples, so the entries are held to wider
    --  precision: the difference is then as accurate as summing the window
    --  on its own, and the line length cannot erode the result.
    type Running_Sum is array (Natural range <>) of Long_Float;
@@ -70,8 +70,8 @@ package body Adi.Shadow is
    end Finalize;
 
    function Geometry_For (Blur, Radius : Natural) return Geometry is
-      --  Three box passes carry the blur 3 * Blur beyond the shape edge.
-      Pad : constant Natural := 3 * Blur;
+      --  What three box passes carry beyond the shape edge
+      Pad : constant Natural := 3 * ((Blur + 1) / 2);
       --  The straight run each edge needs before the blur has finished:
       --  enough for the blur itself, and never less than the corner radius,
       --  or the corners would eat into the middle.
@@ -96,7 +96,18 @@ package body Adi.Shadow is
       Half     : constant Float := Float (G.Interior_Half);
       Centre   : constant Float := Float (Size) / 2.0;
       CR       : constant Float := Float'Min (Float (Radius), Half);
-      Span     : constant Long_Float := Long_Float (2 * Blur + 1);
+
+      --  A box window: Whole samples either side, and the next one weighted
+      --  End_Weight, so that the variance of three passes is the Gaussian's,
+      --  (Blur / 2) ** 2, and 1 / 12 for the width of a pixel: here four
+      --  times that.
+      Whole      : constant Natural := Integer'Max (0, Blur - 1) / 2;
+      Odd        : constant Long_Float := Long_Float (2 * Whole + 1);
+      Variance   : constant Long_Float := Long_Float (Blur ** 2) + 1.0 / 3.0;
+      End_Weight : constant Long_Float :=
+        Odd * (Variance + 1.0 - Odd ** 2)
+          / (2.0 * ((Odd + 1.0) ** 2 * 3.0 - Variance));
+      Span       : constant Long_Float := Odd + 2.0 * End_Weight;
 
       Plane : Scratch_Plane (Last => Size * Size - 1);
 
@@ -133,15 +144,18 @@ package body Adi.Shadow is
          Total  : Scratch_Line (Last => Size);
 
          --  One box pass along the Size samples that begin at Base and lie
-         --  Step apart. The window over Blur either side of a sample is the
-         --  integral's two ends subtracted, and samples beyond the line are
-         --  simply absent from it, so they count as transparent while the
-         --  divisor stays the full span.
+         --  Step apart. The sum of a window is the integral's two ends
+         --  subtracted, and samples beyond the line are simply absent from
+         --  it, so they count as transparent while the divisor stays the
+         --  full span.
          procedure Sweep (From, Into : Coverage_Access; Base, Step : Natural)
          is
             Sum : Long_Float := 0.0;
-            Lo  : Natural;
-            Hi  : Natural;
+
+            --  The samples within Reach of the one at I
+            function Window (I, Reach : Natural) return Long_Float is
+              (Total.Data (Natural'Min (Size, I + Reach + 1))
+               - Total.Data (Integer'Max (0, I - Reach)));
          begin
             Total.Data (0) := 0.0;
             for I in 0 .. Size - 1 loop
@@ -150,10 +164,9 @@ package body Adi.Shadow is
             end loop;
 
             for I in 0 .. Size - 1 loop
-               Lo := Integer'Max (0, I - Blur);
-               Hi := Integer'Min (Size - 1, I + Blur);
-               Into (Base + I * Step) :=
-                 Float ((Total.Data (Hi + 1) - Total.Data (Lo)) / Span);
+               Into (Base + I * Step) := Float
+                 (((1.0 - End_Weight) * Window (I, Whole)
+                   + End_Weight * Window (I, Whole + 1)) / Span);
             end loop;
          end Sweep;
 

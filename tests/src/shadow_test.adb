@@ -60,7 +60,7 @@ begin
             G : constant Adi.Shadow.Geometry :=
               Adi.Shadow.Geometry_For (Blur, Radius);
          begin
-            Assert (G.Pad = 3 * Blur,
+            Assert (G.Pad = 3 * ((Blur + 1) / 2),
                     "Pad should carry the three box passes");
             Assert (G.Grid_Border = G.Pad + Natural'Max (G.Pad, Radius),
                     "Grid border should clear the blur and the corner");

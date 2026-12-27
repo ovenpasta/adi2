@@ -34,8 +34,8 @@ Declared in the private part.
 
 | Constant | Value | Bounds | Past it |
 |----------|-------|--------|---------|
-| `Max_Blur` | 256 | the blur a box-shadow texture is built for, in device pixels | the texture is built for the blur and radius scaled down to fit, its corners drawn scaled up: the shape kept, at a coarser resolution |
-| `Max_Radius` | 1,024 | the corner radius a box-shadow texture is built for, in device pixels; with `Max_Blur`, a texture of at most 3,588² pixels | as `Max_Blur` |
+| `Max_Blur` | 256 | the blur a box-shadow texture is built for, in device pixels | drawn at it, as Chromium does |
+| `Max_Radius` | 1,024 | the corner radius a box-shadow texture is built for, in device pixels; with `Max_Blur`, a texture of at most 2,820² pixels | the texture is built for the blur and radius scaled down to fit, its corners drawn scaled up: the shape kept, at a coarser resolution |
 
 ## `Adi.HTML_Selectors`
 

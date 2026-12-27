@@ -698,10 +698,10 @@ begin
 
    --  Culling asks Item_Paint_Bounds what an item can paint over, and
    --  the renderer draws Resolve_Shadow_Geometry's rectangle. These pin
-   --  the arithmetic directly, since a shadow's reach is three blur
-   --  radii and dropping to one silently hides items whose shadow is
-   --  still on screen.
-   Put_Line ("--- a shadow reaches three blur radii ---");
+   --  the arithmetic directly, since a shadow's reach is one and a
+   --  half blur radii and dropping to one silently hides items whose shadow
+   --  is still on screen.
+   Put_Line ("--- a shadow reaches one and a half blur radii ---");
    declare
       Box : constant Rectangle := (X => 100.0, Y => 100.0,
                                    Width => 50.0, Height => 20.0);
@@ -746,11 +746,11 @@ begin
       B := Item_Paint_Bounds (Shadowed (Plain), Box);
       Put_Line ("  blur 40: bounds [" & Rect_Image (B) & "]");
       Test_Support.Assert
-        (abs (B.X - (Box.X - 120.0)) < 0.01,
-         "a 40 pixel blur expands the bounds by 120 on the left");
+        (abs (B.X - (Box.X - 60.0)) < 0.01,
+         "a 40 pixel blur expands the bounds by 60 on the left");
       Test_Support.Assert
-        (abs (B.Width - (Box.Width + 240.0)) < 0.01,
-         "and by 120 on each side");
+        (abs (B.Width - (Box.Width + 120.0)) < 0.01,
+         "and by 60 on each side");
 
       --  Offsets move the shadow rather than growing it symmetrically.
       G := Resolve_Shadow_Geometry (Shadowed (Offset), Box);

@@ -15,15 +15,15 @@ with Test_Support; use Test_Support;
 --  nine-grid stretches down every side of a widget -- and these catch it.
 --
 --  Clamping to the edge sample rather than padding is not caught, and cannot
---  be while the geometry holds: Pad is 3 * Blur, and each pass of a window
---  reaching Blur either side erodes that margin by Blur, so every sweep still
+--  be while the geometry holds: Pad is three times what a window reaches
+--  either side, and each pass erodes that margin by it, so every sweep still
 --  finds exactly 0.0 at both ends of the line it reads, and a clamp there
 --  replicates a zero. The last sweep sits on the limit. A fourth pass, or a
 --  smaller Pad, and the two conventions part company with nothing here to
 --  notice it.
 --
 --  These pin the mask, texel for texel, against the same three box passes
---  written out sample by sample.
+--  written out sample by sample, and the passes against the Gaussian.
 
 procedure Shadow_Blur_Test is
 
@@ -39,7 +39,19 @@ procedure Shadow_Blur_Test is
       Half   : constant Float := Float (G.Interior_Half);
       Centre : constant Float := Float (Size) / 2.0;
       CR     : constant Float := Float'Min (Float (Radius), Half);
-      Span   : constant Float := Float (2 * Blur + 1);
+
+      --  A window: whole samples, and one more at each end weighted so that
+      --  three passes have the variance of the Gaussian of deviation Blur / 2
+      --  on pixels, (Blur ** 2 + 1 / 3) / 4
+      Reach  : constant Natural := (Blur + 1) / 2;
+      Inside : Float := 0.0;  --  of the whole samples, the squares' sum
+
+      function Ends return Float is
+        ((Float (2 * Reach - 1) * (Float (Blur) ** 2 + 1.0 / 3.0) / 12.0 - Inside)
+         / (2.0 * (Float (Reach) ** 2 - (Float (Blur) ** 2 + 1.0 / 3.0) / 12.0)));
+      End_Weight, Span : Float;
+      function Weight (K : Integer) return Float is
+        (if abs K = Reach then End_Weight else 1.0);
 
       Plane  : constant Coverage_Access :=
         new Adi.Shadow.Coverage'(0 .. Size * Size - 1 => 0.0);
@@ -66,6 +78,11 @@ procedure Shadow_Blur_Test is
       end if;
 
       Buffer := new Adi.Shadow.Coverage'(0 .. Size * Size - 1 => 0.0);
+      for K in 1 .. Reach - 1 loop
+         Inside := Inside + 2.0 * Float (K) ** 2;
+      end loop;
+      End_Weight := Ends;
+      Span := Float (2 * Reach - 1) + 2.0 * End_Weight;
 
       for Pass in 1 .. 3 loop
          for Y in 0 .. Size - 1 loop
@@ -74,10 +91,10 @@ procedure Shadow_Blur_Test is
                   Sum : Float := 0.0;
                   KX  : Integer;
                begin
-                  for K in -Blur .. Blur loop
+                  for K in -Reach .. Reach loop
                      KX := X + K;
                      if KX >= 0 and then KX < Size then
-                        Sum := Sum + Plane (Y * Size + KX);
+                        Sum := Sum + Weight (K) * Plane (Y * Size + KX);
                      end if;
                   end loop;
                   Buffer (Y * Size + X) := Sum / Span;
@@ -91,10 +108,10 @@ procedure Shadow_Blur_Test is
                   Sum : Float := 0.0;
                   KY  : Integer;
                begin
-                  for K in -Blur .. Blur loop
+                  for K in -Reach .. Reach loop
                      KY := Y + K;
                      if KY >= 0 and then KY < Size then
-                        Sum := Sum + Buffer (KY * Size + X);
+                        Sum := Sum + Weight (K) * Buffer (KY * Size + X);
                      end if;
                   end loop;
                   Plane (Y * Size + X) := Sum / Span;
@@ -201,6 +218,40 @@ begin
    Ada.Text_IO.Put_Line
      ("  worst over all cases:" & Float'Image (Worst)
       & " (tolerance" & Float'Image (Tolerance) & ")");
+
+   Section ("mask against the Gaussian CSS asks for");
+
+   --  Across a straight edge the Gaussian of deviation Blur / 2, as
+   --  Chromium draws it, is the normal distribution.
+   for Blur in 1 .. 40 loop
+      declare
+         G    : constant Adi.Shadow.Geometry := Adi.Shadow.Geometry_For (Blur, 0);
+         Mask : constant Adi.Shadow.Coverage := Adi.Shadow.Build_Mask (Blur, 0);
+
+         --  The normal distribution, integrated in small steps from 0
+         function Normal (Z : Float) return Float is
+            Step : constant Float := Z / 200.0;
+            Sum  : Float := 0.0;
+         begin
+            for I in 0 .. 199 loop
+               Sum := Sum + Exp (-((Float (I) + 0.5) * Step) ** 2 / 2.0);
+            end loop;
+            return 0.5 + Sum * Step / Sqrt (2.0 * Ada.Numerics.Pi);
+         end Normal;
+
+         Far : Float := 0.0;
+      begin
+         for X in 0 .. G.Tex_Size / 2 - 1 loop
+            Far := Float'Max
+              (Far, abs (Mask (G.Tex_Size / 2 * G.Tex_Size + X)
+                         - Normal ((Float (X) + 0.5 - Float (G.Pad))
+                                   / (Float (Blur) / 2.0))));
+         end loop;
+         Assert (Far * 255.0 < 5.0,
+                 "an edge should be the Gaussian's within 5 levels at blur"
+                 & Blur'Image & ":" & Float'Image (Far * 255.0));
+      end;
+   end loop;
 
    Finish;
 end Shadow_Blur_Test;

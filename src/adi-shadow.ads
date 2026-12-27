@@ -17,19 +17,19 @@ package Adi.Shadow is
    --  Limits
 
    --  The blur a shadow texture is built for, in device pixels: its side
-   --  grows with six times it, its pixels with the square. Past it, or
-   --  past Max_Radius, the texture is built for the blur and radius
-   --  scaled down to fit and its corners drawn scaled up: the shadow
-   --  keeps its shape, at a coarser resolution.
+   --  grows with six times it, its pixels with the square. A wider one is
+   --  drawn at it, as in Chromium.
    Max_Blur : constant := 256;
 
-   --  The corner radius a shadow texture is built for, in device pixels,
-   --  as Max_Blur. A texture is at most 3,588 pixels on a side (some
-   --  51 MB, and as much again while it is built).
+   --  The corner radius a shadow texture is built for, in device pixels.
+   --  Past it the texture is built for the blur and radius scaled down to
+   --  fit and its corners drawn scaled up: the shadow keeps its shape, at a
+   --  coarser resolution. A texture is at most 2,820 pixels on a side (some
+   --  32 MB, and as much again while it is built).
    Max_Radius : constant := 1_024;
 
-   --  Pad           distance the blur carries beyond the shape edge, so the
-   --                texture's transparent margin
+   --  Pad           distance the blur carries beyond the shape edge, one and
+   --                a half times its radius: the texture's transparent margin
    --  Interior_Half half-extent of the opaque rounded rect before blurring,
    --                large enough that its centre survives the blur intact
    --  Grid_Border   nine-grid edge: texture edge to the developed middle
@@ -64,7 +64,9 @@ package Adi.Shadow is
    type Coverage is array (Natural range <>) of Float;
 
    --  The rounded rect of Geometry_For (Blur, Radius), blurred by three box
-   --  passes. Blur = 0 returns the unblurred mask.
+   --  passes to within a few levels of the Gaussian CSS asks for, its
+   --  standard deviation half of Blur (Backgrounds 3, 7.1.1). Blur = 0
+   --  returns the unblurred mask.
    function Build_Mask (Blur, Radius : Natural) return Coverage
      with Pre  => Blur <= Max_Blur and then Radius <= Max_Radius,
           Post => Build_Mask'Result'Length

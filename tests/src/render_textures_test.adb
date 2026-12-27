@@ -692,7 +692,7 @@ procedure Render_Textures_Test is
       Black       : constant Color_Value := RGBA (0, 0, 0, 1.0);
       Transparent : constant Color_Value := RGBA (0, 0, 0, 0.0);
 
-      --  A 60px box at At_X, At_X on white, in shades of grey
+      --  A box at At_X, At_X on white, in shades of grey
       function Drawn
         (Background : Color_Value;
          Radius_Px  : Float;
@@ -700,7 +700,8 @@ procedure Render_Textures_Test is
          At_X       : Float := 40.0;
          Offset     : Float := 0.0;
          Blur       : Float := 0.0;
-         Spread     : Float := 0.0) return Darkness
+         Spread     : Float := 0.0;
+         Box_Px     : Pixel_Type := 60.0) return Darkness
       is
          Surface : constant SDL_Surface_Ptr :=
            SDL_CreateSurface (Side, Side, SDL_PIXELFORMAT_RGBA32);
@@ -709,7 +710,7 @@ procedure Render_Textures_Test is
          Ctx     : Adi.Render.Render_Context;
          Box     : constant Adi.Widget.Box.Box_Handle :=
            Adi.Widget.Box.Create_Handle
-             (Pixel_Type (At_X), Pixel_Type (At_X), 60.0, 60.0);
+             (Pixel_Type (At_X), Pixel_Type (At_X), Box_Px, Box_Px);
          Rules   : Style_Rules;
          Result  : Darkness;
       begin
@@ -815,17 +816,21 @@ procedure Render_Textures_Test is
          end;
       end loop;
 
-      --  Enlarged past the largest texture, its one-pixel rows beside the
-      --  corners are as the whole ones above them
+      --  Enlarged past the largest texture, the one-pixel rows beside a
+      --  corner, whose arc crosses the canvas, are as the ones above them
       declare
          Page  : constant Darkness :=
-           Drawn (Transparent, 16.0, At_X => 90.0, Blur => 400.0);
+           Drawn (Transparent, 1100.0, At_X => -277.0, Blur => 60.0,
+                  Box_Px => 2200.0);
          Apart : Natural := 0;
       begin
-         for X in Pixel range 0 .. 88 loop
-            Apart := Natural'Max (Apart, abs (Page (98, X) - Page (88, X)));
+         for Y in Pixel range 1 .. 80 loop
+            for X in Pixel range 0 .. 80 - Y loop
+               Apart := Natural'Max (Apart, abs (Page (Y, X) - Page (Y - 1, X)));
+            end loop;
          end loop;
-         Assert (Apart <= 6, "rows beside a corner should be as those above:"
+         Assert (Page (40, 40) in 20 .. 235, "in the blur:" & Page (40, 40)'Image);
+         Assert (Apart <= 6, "rows beside a corner should be as the ones above:"
                  & Apart'Image);
       end;
 
